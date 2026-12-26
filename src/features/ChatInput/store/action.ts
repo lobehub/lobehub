@@ -9,13 +9,15 @@ import { fileChatSelectors, useFileStore } from '@/store/file';
 import { useUserStore } from '@/store/user';
 import { systemAgentSelectors, userProfileSelectors } from '@/store/user/selectors';
 
-import { removeDraft } from '../draftStorage';
-import { readDocument, writeDocument } from '../editorDocument';
+import { completeDraftHydration, removeDraft } from '../draftStorage';
+import { canSerialize, readDocument, writeDocument } from '../editorDocument';
 import { getInstalledSkillIdentifiers } from '../InputEditor/ActionTag/useInstalledSkillsAndTools';
 import {
   PRUNE_UNATTACHED_IMAGE_REFS_COMMAND,
   SYNC_IMAGE_REF_TAGS_COMMAND,
 } from '../InputEditor/ImageRefTag/ImageRefTagPlugin';
+import { SELECT_FIRST_INPUT_SLOT_COMMAND } from '../InputEditor/InputSlot/command';
+import { createInputTemplateDocument, storeInputSlots } from '../InputEditor/InputSlot/syntax';
 import {
   applyInstalledMarketAgents,
   collectPendingMarketAgents,
@@ -34,7 +36,8 @@ export interface Action {
   dismissInputCompletionError: () => void;
   getJSONState: () => Record<string, any> | undefined;
   getMarkdownContent: () => string;
-  handleSendButton: () => void;
+  /** `alternate`: sent with the alternate send key (see `resolveAlternateSend`). */
+  handleSendButton: (options?: { alternate?: boolean }) => void;
   handleStop: () => void;
   pauseInputCompletion: (error: State['inputCompletionError']) => void;
   setActiveAudioInputMode: (mode?: State['activeAudioInputMode']) => void;
@@ -42,6 +45,8 @@ export interface Action {
   setExpand: (expend: boolean) => void;
   setJSONState: (content: any) => void;
   setShowTypoBar: (show: boolean) => void;
+  /** Fill in a prompt template, its `[[hint]]` parts as slots with the first one selected. */
+  setTemplate: (template: string) => void;
   updateMarkdownContent: () => void;
 }
 
@@ -79,12 +84,13 @@ export const store: CreateStore = (publicState) => (set, get) => ({
   },
 
   getJSONState: () => {
-    return readDocument(get().editor, 'json') as Record<string, any> | undefined;
+    return storeInputSlots(readDocument(get().editor, 'json') as Record<string, any> | undefined);
   },
   getMarkdownContent: () => {
     return String(readDocument(get().editor, 'markdown', { format: false }) || '').trimEnd();
   },
-  handleSendButton: () => {
+  handleSendButton: (options) => {
+    const alternate = !!options?.alternate;
     const editor = get().editor;
     if (!editor) return;
 
@@ -98,10 +104,13 @@ export const store: CreateStore = (publicState) => (set, get) => ({
     // through this same path with whatever the composer holds by then, so an edit made
     // while waiting is sent too and a failed upload is left for the host to drop.
     const uploadKey = get().uploadContextKey ?? get().contextSelectionKey;
+    const queueSendWhileUploading = get().queueSendWhileUploading;
     if (
-      get().queueSendWhileUploading &&
+      queueSendWhileUploading &&
       uploadKey &&
-      fileChatSelectors.isUploadingFiles(uploadKey)(useFileStore.getState())
+      fileChatSelectors.isUploadingFiles(uploadKey)(useFileStore.getState()) &&
+      (typeof queueSendWhileUploading !== 'function' ||
+        queueSendWhileUploading({ editorData: get().getJSONState() }))
     ) {
       const queued = { draftKey: get().draftKey, unsubscribe: () => {} };
       set({ uploadQueuedSend: queued });
@@ -121,7 +130,7 @@ export const store: CreateStore = (publicState) => (set, get) => ({
         get().editor?.dispatchCommand(SYNC_IMAGE_REF_TAGS_COMMAND, {
           refs: getImageUploadRefs(fileChatSelectors.chatUploadFileList(uploadKey)(fileState)),
         });
-        get().handleSendButton();
+        get().handleSendButton({ alternate });
       });
       queued.unsubscribe = unsubscribe;
       return;
@@ -173,6 +182,7 @@ export const store: CreateStore = (publicState) => (set, get) => ({
       const sentDraftKey = get().draftKey;
 
       onSend?.({
+        ...(alternate && { alternate }),
         clearContent: () => {
           editor?.cleanDocument();
           if (sentDraftKey) removeDraft(sentDraftKey);
@@ -228,7 +238,7 @@ export const store: CreateStore = (publicState) => (set, get) => ({
         // The composer stays editable meanwhile: an edit may pick other Market
         // entries, so send its current content through the same preparation.
         if (JSON.stringify(get().getJSONState()) !== submitted) {
-          get().handleSendButton();
+          get().handleSendButton({ alternate });
           return;
         }
         commit(installedAgentIds);
@@ -273,10 +283,22 @@ export const store: CreateStore = (publicState) => (set, get) => ({
     set({ showTypoBar });
   },
 
-  updateMarkdownContent: () => {
-    if (!get().onMarkdownContentChange) return;
+  setTemplate: (template) => {
+    const editor = get().editor;
+    const document = createInputTemplateDocument(template);
+    if (!document) {
+      writeDocument(editor, 'text', template);
+      return;
+    }
+    writeDocument(editor, 'json', document);
+    if (canSerialize(editor)) editor!.dispatchCommand(SELECT_FIRST_INPUT_SLOT_COMMAND, undefined);
+  },
 
+  updateMarkdownContent: () => {
     const content = get().getMarkdownContent();
+    completeDraftHydration(get().draftKey, content);
+
+    if (!get().onMarkdownContentChange) return;
 
     if (content === get().markdownContent) return;
 

@@ -3,7 +3,11 @@ import type {
   WorkingDirConfig,
   WorkingDirConfigValue,
 } from '@lobechat/types';
-import { getWorkingDirEffectivePath, getWorkingDirSourcePath } from '@lobechat/types';
+import {
+  dropTopicWorktree,
+  getWorkingDirEffectivePath,
+  getWorkingDirSourcePath,
+} from '@lobechat/types';
 
 interface ResolveTargetDeviceIdOptions {
   workspaceScoped?: boolean;
@@ -35,11 +39,19 @@ export const resolveTargetDeviceId = (
       : currentDeviceId;
 };
 
-const toWorkingDirConfig = (
-  value: WorkingDirConfigValue | null | undefined,
+/**
+ * The agent's saved directory for a device. Older saves may still hold the
+ * worktree the app created for some earlier topic; a new one must not get it.
+ */
+export const getAgentDeviceWorkingDir = (
+  agencyConfig: LobeAgentAgencyConfig | undefined,
+  deviceId: string | undefined,
 ): WorkingDirConfig | undefined => {
+  const value: WorkingDirConfigValue | null | undefined = deviceId
+    ? agencyConfig?.workingDirByDevice?.[deviceId]
+    : undefined;
   if (!value) return;
-  return typeof value === 'string' ? { path: value } : value;
+  return typeof value === 'string' ? { path: value } : dropTopicWorktree(value);
 };
 
 /**
@@ -80,16 +92,23 @@ export const resolveAgentWorkingDirectoryConfig = (params: {
   const targetDeviceId = resolveTargetDeviceId(agencyConfig, currentDeviceId, {
     workspaceScoped,
   });
-  const agentChoice = toWorkingDirConfig(
-    targetDeviceId ? agencyConfig?.workingDirByDevice?.[targetDeviceId] : undefined,
-  );
+  const agentChoice = getAgentDeviceWorkingDir(agencyConfig, targetDeviceId);
   if (agentChoice) return agentChoice;
   // Legacy + desktop/home fallbacks belong to the current member's machine.
   // They are invalid when an unoverridden workspace config routes to a shared
-  // device (or sandbox), where only shared/device-scoped paths are meaningful.
-  if (!workspaceScoped && legacyAgentWorkingDirectory) return { path: legacyAgentWorkingDirectory };
+  // device (or sandbox), where only shared/device-scoped paths are meaningful,
+  // and when the run targets another device (such as a cloud machine): a path
+  // from this computer, like `/Users/me/Desktop`, does not exist there.
+  // Until this machine's own id resolves (and on web, which has none) nothing says the target is
+  // another device, so the paths are kept.
+  const targetsOtherDevice =
+    !!targetDeviceId && !!currentDeviceId && targetDeviceId !== currentDeviceId;
+  const usesThisMachinePaths = !workspaceScoped && !targetsOtherDevice;
+  if (usesThisMachinePaths && legacyAgentWorkingDirectory) {
+    return { path: legacyAgentWorkingDirectory };
+  }
   if (deviceDefaultCwd) return { path: deviceDefaultCwd };
-  if (!workspaceScoped && fallback) return { path: fallback };
+  if (usesThisMachinePaths && fallback) return { path: fallback };
 };
 
 export const resolveAgentWorkingDirectory = (

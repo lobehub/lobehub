@@ -1,49 +1,46 @@
 import { createStaticStyles, Flexbox } from '@lobehub/ui';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useUploadFiles } from '@/components/DragUploadZone';
 import { useHomeDailyBrief } from '@/hooks/useHomeDailyBrief';
 import { useInitAgentConfig } from '@/hooks/useInitAgentConfig';
+import { preloadRegisteredRoute } from '@/spa/router/routePreloadRegistry';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
+import { useDensity } from '@/styles/density';
 
+import { HOME_COMPOSER_ATTRIBUTE } from '../composerHandoff';
 import { HOME_NEW_MODELS_BANNER_ID, NewModelShortcuts } from '../NewModelShortcuts';
-import type { HomeMode } from '../types';
-import { HOME_INPUT_RESERVED_HEIGHT, HOME_UPLOAD_CONTEXT_KEY } from './constants';
+import { HOME_INPUT_METRICS, HOME_UPLOAD_CONTEXT_KEY } from './constants';
 import { EditorSlot } from './EditorSlot';
 import { stripMarkdownLinks } from './hintFormat';
 import { InputBannerQueue, InputBannerSegment } from './InputBanner';
 import InputDragUpload from './InputDragUpload';
-import MessengerBanner, { MESSENGER_BANNER_ID } from './MessengerBanner';
 import { useSend } from './useSend';
 
 const styles = createStaticStyles(({ css }) => ({
   inputSlot: css`
     width: 100%;
-    min-height: ${HOME_INPUT_RESERVED_HEIGHT}px;
+    min-height: ${HOME_INPUT_METRICS.loose.reservedHeight}px;
+
+    html[data-density='compact'] & {
+      min-height: ${HOME_INPUT_METRICS.compact.reservedHeight}px;
+    }
   `,
 }));
 
 interface InputAreaProps {
   inputValue: string;
-  mode: HomeMode;
   onInputValueChange: (value: string) => void;
-  onModeChange: (mode: HomeMode) => void;
-  showNewModelShortcuts?: boolean;
 }
 
-const InputArea = ({
-  inputValue,
-  mode,
-  onInputValueChange,
-  onModeChange,
-  showNewModelShortcuts,
-}: InputAreaProps) => {
+const InputArea = ({ inputValue, onInputValueChange }: InputAreaProps) => {
   const { t } = useTranslation('home');
-  const { agentId, contextSelectionKey, loading, send } = useSend(mode);
+  const { density } = useDensity();
+  const { agentId, contextSelectionKey, loading, send } = useSend();
   // Mount the config sync so `internal_refreshAgentConfig`'s revalidation has
   // a listener after toggleFile / toggleKnowledgeBase — otherwise the Library
   // submenu doesn't reflect server-side toggles. Pass `agentId` explicitly so
@@ -59,8 +56,13 @@ const InputArea = ({
   // the banner never see it flash on mount.
   const isStatusInit = useGlobalStore(systemStatusSelectors.isStatusInit);
   const chatInputRef = useRef<HTMLDivElement>(null);
+  // A send opens the conversation in place at `/topic`; have its chunk ready so the
+  // composer's slide starts from a mounted page, not a skeleton.
+  useEffect(() => {
+    void preloadRegisteredRoute('topic');
+  }, []);
 
-  const showInputBanners = mode === 'chat' && isStatusInit;
+  const showInputBanners = isStatusInit;
 
   // Get agent's model info for vision support check. Falls back to an empty
   // id while the agent id resolves; the selectors return DEFAULT_MODEL /
@@ -80,23 +82,18 @@ const InputArea = ({
   // Daily-generated input hint paired with the fixed Home greeting.
   const { currentPair } = useHomeDailyBrief();
   const dailyHint = currentPair?.hint ? stripMarkdownLinks(currentPair.hint) : undefined;
-  const placeholder =
-    mode === 'chat'
-      ? dailyHint || t('dashboard.placeholder.chat')
-      : t(`dashboard.placeholder.${mode}`);
+  const placeholder = dailyHint || t('dashboard.placeholder.chat');
 
   const editorSlot = (
-    <div className={styles.inputSlot}>
+    <div className={styles.inputSlot} {...{ [HOME_COMPOSER_ATTRIBUTE]: '' }}>
       <EditorSlot
         agentId={agentId}
         contextSelectionKey={contextSelectionKey}
         initialValue={inputValue}
         isAgentConfigLoading={isAgentConfigLoading}
         loading={loading}
-        mode={mode}
         placeholder={placeholder}
         send={send}
-        onModeChange={onModeChange}
         onValueChange={onInputValueChange}
       />
     </div>
@@ -106,7 +103,7 @@ const InputArea = ({
     <Flexbox>
       <Flexbox ref={chatInputRef}>
         <InputDragUpload
-          radius={20}
+          radius={HOME_INPUT_METRICS[density].radius}
           style={{ position: 'relative', zIndex: 1 }}
           onUploadFiles={handleUploadFiles}
         >
@@ -114,13 +111,9 @@ const InputArea = ({
         </InputDragUpload>
         {showInputBanners && (
           <InputBannerQueue>
-            {showNewModelShortcuts && (
-              <InputBannerSegment dismissId={HOME_NEW_MODELS_BANNER_ID}>
-                <NewModelShortcuts />
-              </InputBannerSegment>
-            )}
-            <InputBannerSegment dismissId={MESSENGER_BANNER_ID}>
-              <MessengerBanner />
+            {/* A marketing slot: shown in every Home layout until dismissed. */}
+            <InputBannerSegment dismissId={HOME_NEW_MODELS_BANNER_ID}>
+              <NewModelShortcuts />
             </InputBannerSegment>
           </InputBannerQueue>
         )}

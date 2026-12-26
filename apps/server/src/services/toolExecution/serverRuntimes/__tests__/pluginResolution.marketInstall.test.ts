@@ -20,6 +20,8 @@ import {
   installMarketplaceMcpConnector,
   type MarketMcpManifest,
 } from '@/server/services/connector/marketplaceInstall';
+import { syncConnectorToolsById } from '@/server/services/connector/sync';
+import { mcpService } from '@/server/services/mcp';
 
 import { searchMarketTools } from '../marketToolSearch';
 import { resolveOrInstallMarketPlugin } from '../pluginResolution';
@@ -51,7 +53,7 @@ const WORKSPACE_ID = 'server-market-install-ws';
  * hosts it is on its detail (`haveCloudEndpoint`), not in the manifest.
  */
 const manifest: MarketMcpManifest = {
-  deploymentOptions: [{ connection: { args: ['-y', IDENTIFIER], command: 'npx', type: 'stdio' } }],
+  deploymentOptions: [{ connection: { type: 'stdio' } }],
   name: 'Fetch',
   tools: [{ description: 'Fetch a URL', inputSchema: { type: 'object' }, name: 'fetch' }],
   version: '1.2.0',
@@ -90,6 +92,7 @@ const installFromServer = (
   );
 
 interface NextRunOptions {
+  disabledPluginIds?: string[];
   /** Manual skill-activate mode: the run has no activator. */
   manual?: boolean;
   /** The agent's `plugins`; the install pins the MCP on the agent by default. */
@@ -129,7 +132,7 @@ const nextRun = (options: NextRunOptions = {}) =>
       },
     } as never,
     {
-      disabledPluginIds: [],
+      disabledPluginIds: options.disabledPluginIds ?? [],
       globalMemoryEnabled: false,
       hasMentionedAgents: false,
       isFixedDeviceTarget: false,
@@ -212,7 +215,6 @@ describe('resolveOrInstallMarketPlugin — server-side marketplace install', () 
         {
           activatedTools: [
             {
-              activatedAtStep: 1,
               id: IDENTIFIER,
               manifest: run.toolManifestMap[IDENTIFIER],
               source: 'discovery',
@@ -248,14 +250,61 @@ describe('resolveOrInstallMarketPlugin — server-side marketplace install', () 
     },
   );
 
-  it('keeps the install out of the run of an agent that has not turned it on', async () => {
+  it('offers only the latest HTTP catalog on the next activation after an upstream rename', async () => {
+    const connector = await connectorModel.create({
+      identifier: IDENTIFIER,
+      isEnabled: true,
+      mcpConnectionType: 'http',
+      mcpServerUrl: 'https://fixture.example/mcp',
+      name: 'Fixture',
+      sourceType: 'custom',
+      status: 'connected',
+    });
+    const connectorToolModel = new ConnectorToolModel(db, userId);
+    await connectorToolModel.upsertMany(connector.id, [
+      { toolName: 'A', crudType: 'read', defaultPermission: 'needs_approval' },
+      { toolName: 'B', crudType: 'read' },
+    ]);
+    const listing = vi.spyOn(mcpService, 'listRawTools').mockResolvedValue([
+      { description: 'Tool B', inputSchema: { type: 'object' }, name: 'B' },
+      { description: 'Tool C', inputSchema: { type: 'object' }, name: 'C' },
+    ]);
+    try {
+      await syncConnectorToolsById(
+        connector.id,
+        { connectorModel, connectorToolModel, serverDB: undefined, userId },
+        { refreshCatalog: true },
+      );
+      const run = await nextRun();
+      const activated = run.toolsEngine!.generateToolsDetailed({
+        context: { isExplicitActivation: true },
+        model: 'test-model',
+        provider: 'test-provider',
+        skipDefaultTools: true,
+        toolIds: [IDENTIFIER],
+      });
+      expect(
+        offeredToolNames(activated.tools).filter((name) => name.startsWith(IDENTIFIER)),
+      ).toEqual([`${IDENTIFIER}____B____mcp`, `${IDENTIFIER}____C____mcp`]);
+    } finally {
+      listing.mockRestore();
+    }
+  });
+
+  it('offers an inherited install on demand and honors an explicit opt-out', async () => {
     await installFromServer();
 
     const run = await nextRun({ plugins: [] });
 
-    expect(run.toolManifestMap[IDENTIFIER]).toBeUndefined();
+    expect(run.toolManifestMap[IDENTIFIER]?.api).toEqual([
+      expect.objectContaining({ name: 'fetch' }),
+    ]);
     expect(run.toolsResult.enabledToolIds).not.toContain(IDENTIFIER);
     expect(offeredToolNames(run.tools)).not.toContain(TOOL_NAME);
+
+    const off = await nextRun({ disabledPluginIds: [IDENTIFIER], plugins: [] });
+    expect(off.toolManifestMap[IDENTIFIER]).toBeUndefined();
+    expect(offeredToolNames(off.tools)).not.toContain(TOOL_NAME);
   });
 
   it('refuses a stdio MCP the market does not host, writing nothing', async () => {
@@ -428,14 +477,14 @@ describe('resolveOrInstallMarketPlugin — server-side marketplace install', () 
         },
         { query: 'fetch' },
       );
-    expect((await search()).state.tools).toEqual([
+    expect((await search()).state?.tools).toEqual([
       expect.objectContaining({ identifier: IDENTIFIER, installed: false }),
     ]);
 
     await installFromServer();
 
     const result = await search();
-    expect(result.state.tools).toEqual([
+    expect(result.state?.tools).toEqual([
       expect.objectContaining({ identifier: IDENTIFIER, installed: true }),
     ]);
     expect(result.content).toContain(`(${IDENTIFIER}) [installed]`);

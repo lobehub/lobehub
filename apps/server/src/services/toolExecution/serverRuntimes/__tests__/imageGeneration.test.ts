@@ -7,8 +7,9 @@ import { imageGenerationRuntime } from '../imageGeneration';
 // assertions below without pulling in the full tRPC caller context type.
 interface ImageCallerContext {
   spendOrigin?: {
-    agentShare: { agentId: string; shareId: string; visitorUserId: string };
-    trigger: string;
+    agentShare?: { agentId: string; shareId: string; visitorUserId: string };
+    billingAgentId?: string;
+    trigger?: string;
   };
 }
 
@@ -45,6 +46,12 @@ vi.mock('@/server/routers/lambda/generationTopic', () => ({
 vi.mock('@/server/routers/lambda/image', () => ({
   imageRouter: { createCaller: callerMocks.image },
 }));
+vi.mock('@lobechat/business-model-bank/model-config', () => ({
+  loadModels: async () => [
+    { enabled: true, id: 'personal', providerId: 'custom', type: 'image' },
+    { enabled: true, id: 'managed', providerId: 'lobehub', type: 'image' },
+  ],
+}));
 
 describe('imageGenerationRuntime', () => {
   beforeEach(() => {
@@ -54,6 +61,44 @@ describe('imageGenerationRuntime', () => {
     callerMocks.generation.mockReturnValue({});
     callerMocks.generationTopic.mockReturnValue({});
     callerMocks.image.mockReturnValue({});
+  });
+
+  it('uses personal visitor storage, never the creator workspace or visitor provider list', async () => {
+    const ids = { agentId: 'agent', shareId: 'share', visitorUserId: 'visitor' };
+    const createTopic = vi.fn().mockResolvedValue('topic');
+    const createImage = vi.fn().mockResolvedValue({
+      data: { batch: { id: 'batch' }, generations: [{ asyncTaskId: 'task', id: 'gen' }] },
+      success: true,
+    });
+    callerMocks.generationTopic.mockReturnValue({ createTopic });
+    callerMocks.image.mockReturnValue({ createImage });
+    const runtime = imageGenerationRuntime.factory({
+      agentShareVisitor: { ...ids, visitorScope: { provider: 'lobehub', workspaceId: null } },
+      agentVisibility: 'public',
+      billingAgentId: 'creator-agent',
+      toolManifestMap: {},
+      topicId: 'conversation',
+      userId: 'creator',
+      workspaceId: 'creator-workspace',
+    });
+    const context = {
+      generationShareScope: { topicId: 'conversation', type: 'image' },
+      spendOrigin: { trigger: 'agent_share', visitorShare: { ...ids, workspaceId: null } },
+      userId: 'visitor',
+      workspaceId: undefined,
+    };
+    await runtime.generateImage({ prompt: 'A cat', waitUntilComplete: false });
+    expect(createTopic).toHaveBeenCalledWith({
+      title: 'A cat',
+      type: 'image',
+      visibility: 'private',
+    });
+    expect(createImage).toHaveBeenCalledWith(expect.objectContaining({ provider: 'lobehub' }));
+    expect(callerMocks.image).toHaveBeenCalledWith(context);
+    expect(callerMocks.generation).toHaveBeenCalledWith(context);
+    expect(callerMocks.generationTopic).toHaveBeenCalledWith(context);
+    expect(callerMocks.aiModel).not.toHaveBeenCalled();
+    expect(callerMocks.aiProvider).not.toHaveBeenCalled();
   });
 
   it('passes the request and workspace scope to every router caller', () => {
@@ -97,6 +142,35 @@ describe('imageGenerationRuntime', () => {
     // Permission fields of the runtime object must never leak into billing metadata.
     expect(callerContext.spendOrigin!.agentShare).not.toHaveProperty('allowReadMemory');
     expect(callerContext.spendOrigin!.agentShare).not.toHaveProperty('toolGrants');
+  });
+
+  it('carries the run root agent so generated images count toward that agent', () => {
+    imageGenerationRuntime.factory({
+      billingAgentId: 'agt_root',
+      toolManifestMap: {},
+      userId: 'user-1',
+    });
+
+    const [callerContext] = callerMocks.image.mock.calls.at(-1)!;
+    expect(callerContext.spendOrigin).toEqual({ billingAgentId: 'agt_root' });
+  });
+
+  it('keeps share attribution, not the billing agent, for a share-visitor run', () => {
+    imageGenerationRuntime.factory({
+      agentShareVisitor: {
+        agentId: 'agent-1',
+        allowReadMemory: false,
+        toolGrants: [{ identifier: 'lobe-image-generation' }],
+        shareId: 'share-1',
+        visitorUserId: 'visitor-1',
+      },
+      billingAgentId: 'agent-1',
+      toolManifestMap: {},
+      userId: 'creator-1',
+    });
+
+    const [callerContext] = callerMocks.image.mock.calls.at(-1)!;
+    expect(callerContext.spendOrigin).not.toHaveProperty('billingAgentId');
   });
 
   it('omits spend attribution for a non-share run', () => {
@@ -253,5 +327,44 @@ describe('imageGenerationRuntime', () => {
       success: true,
     });
     expect(getAiProviderModelList).not.toHaveBeenCalled();
+  });
+
+  it('gates terminal account error stop on acceptsImageToolErrorCard for client compatibility', async () => {
+    const errorStatus = {
+      error: {
+        body: { detail: 'Insufficient budget' },
+        name: 'SubscriptionPlanLimit',
+      },
+      generation: null,
+      status: 'error',
+    };
+    callerMocks.generation.mockReturnValue({
+      getGenerationStatus: vi.fn().mockResolvedValue(errorStatus),
+    });
+
+    // Older released client without `image_tool_error_card`: must not set `stop: true`.
+    const legacyRuntime = imageGenerationRuntime.factory({
+      toolManifestMap: {},
+      userId: 'user-1',
+    });
+    const legacyResult = await legacyRuntime.getImageGenerationStatus({
+      asyncTaskId: 'task-1',
+      generationId: 'gen-1',
+    });
+    expect(legacyResult.success).toBe(false);
+    expect(legacyResult.stop).toBeUndefined();
+
+    // New client declaring `image_tool_error_card`: stops after Step 1 so recovery card isn't duplicated.
+    const modernRuntime = imageGenerationRuntime.factory({
+      acceptsImageToolErrorCard: true,
+      toolManifestMap: {},
+      userId: 'user-1',
+    });
+    const modernResult = await modernRuntime.getImageGenerationStatus({
+      asyncTaskId: 'task-1',
+      generationId: 'gen-1',
+    });
+    expect(modernResult.success).toBe(false);
+    expect(modernResult.stop).toBe(true);
   });
 });

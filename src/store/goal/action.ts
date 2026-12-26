@@ -41,7 +41,8 @@ import { isTrpcErrorCode } from '@/utils/trpcError';
 import { goalArchivedForFilter, goalStatusesForFilter } from './goalListFilter';
 import { buildGoalTitleMessages } from './goalTitle';
 import { useGoalStore } from './index';
-import type { GoalListFilter, GoalState, GoalViewMode } from './initialState';
+import type { GoalListFilter, GoalSourceTopicEntry, GoalState, GoalViewMode } from './initialState';
+import { getPendingClarificationsPollInterval, getPendingIslandPollInterval } from './pendingPoll';
 import {
   GOAL_LIST_FILTERS,
   goalGraphResource,
@@ -52,6 +53,7 @@ import {
   goalListScopeParams,
   type GoalListValue,
   goalMetricSeriesResource,
+  goalSourceTopicResource,
   homeGoalListResource,
   topicGoalListResource,
 } from './projection';
@@ -101,7 +103,6 @@ const goalStatusPolled = (status: GoalStatus) =>
 
 /** Kept coarse on purpose — this is liveness, not a progress bar. */
 const GOAL_GRAPH_POLL_INTERVAL = 5000;
-const PENDING_CLARIFICATIONS_POLL_INTERVAL = 30_000;
 
 /**
  * Acceptance states in which the Goal's own delivery has nothing left in
@@ -204,6 +205,7 @@ export class GoalActionImpl {
   /** The list rows wherever they are held: the scope's tabs and the home rail. */
   readonly #goalListRows;
   readonly #goalMetricSeries;
+  readonly #goalSourceTopic;
   readonly #homeGoalList;
   readonly #set: Setter;
   readonly #topicGoalList;
@@ -288,6 +290,15 @@ export class GoalActionImpl {
       set,
       stateKey: 'goalMetricSeriesReplica',
       view: recordLens<GoalStore, MetricSeriesWithPoints[]>('goalMetricSeriesById'),
+    });
+
+    this.#goalSourceTopic = createReplicaSlice(goalSourceTopicResource, {
+      actionPrefix: 'goalSourceTopic',
+      fetcher: async (goalId) => ({ topic: await goalService.getSourceTopic(goalId) }),
+      get,
+      set,
+      stateKey: 'goalSourceTopicReplica',
+      view: recordLens<GoalStore, GoalSourceTopicEntry>('goalSourceTopicById'),
     });
   }
 
@@ -689,13 +700,14 @@ export class GoalActionImpl {
   /**
    * Clarifications waiting on the user across their goals — what the global
    * island asks when the user is not on that goal's page. A goal parks until
-   * answered, so a slow poll plus focus revalidation is enough.
+   * answered, so a slow poll plus focus revalidation is enough; it slows down
+   * further while nothing is waiting, which is most users most of the time.
    */
   useFetchPendingClarifications = (enabled: boolean) =>
     useClientDataSWR(
       enabled ? goalKeys.pendingClarifications() : null,
       () => goalService.pendingClarifications(),
-      { refreshInterval: PENDING_CLARIFICATIONS_POLL_INTERVAL, revalidateOnFocus: true },
+      { refreshInterval: getPendingClarificationsPollInterval, revalidateOnFocus: true },
     );
 
   /**
@@ -706,7 +718,7 @@ export class GoalActionImpl {
     useClientDataSWR(
       enabled ? goalKeys.pendingForIsland() : null,
       () => goalService.pendingForIsland(),
-      { refreshInterval: PENDING_CLARIFICATIONS_POLL_INTERVAL, revalidateOnFocus: true },
+      { refreshInterval: getPendingIslandPollInterval, revalidateOnFocus: true },
     );
 
   /**
@@ -772,6 +784,14 @@ export class GoalActionImpl {
     });
     return { ...sync, isLoading: sync.isValidating, mutate: sync.revalidate };
   };
+
+  /**
+   * The conversation the goal was created from, read through
+   * `goalSelectors.goalSourceTopic`. `enabled` is false for a goal bound to its
+   * supervision record, whose page never opens another conversation.
+   */
+  useFetchGoalSourceTopic = (goalId: string, enabled: boolean) =>
+    this.#goalSourceTopic.useSync(goalId, { enabled });
 
   refreshGoalMetricSeries = async (goalId: string): Promise<void> => {
     await this.#goalMetricSeries.revalidate(goalId);

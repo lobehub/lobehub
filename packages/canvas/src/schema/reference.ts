@@ -1,4 +1,4 @@
-import { CANVAS_COMPONENTS } from './components';
+import { CANVAS_COMPONENTS, CANVAS_ICON_NAMES } from './components';
 import type { CanvasAttributeSpec, CanvasComponentCategory, CanvasComponentSpec } from './types';
 
 const CATEGORY_TITLES: Record<CanvasComponentCategory, string> = {
@@ -32,10 +32,18 @@ const renderComponent = (spec: CanvasComponentSpec) => {
   return lines.join('\n');
 };
 
+const renderIcons = () =>
+  ['## Icons', 'Names accepted by every `icon` attribute:', CANVAS_ICON_NAMES.join(' ')].join(
+    '\n\n',
+  );
+
 export const buildCanvasComponentReference = () =>
-  CATEGORY_ORDER.map((category) =>
-    [
-      `## ${CATEGORY_TITLES[category]}`,
-      ...CANVAS_COMPONENTS.filter((spec) => spec.category === category).map(renderComponent),
-    ].join('\n\n'),
-  ).join('\n\n');
+  [
+    ...CATEGORY_ORDER.map((category) =>
+      [
+        `## ${CATEGORY_TITLES[category]}`,
+        ...CANVAS_COMPONENTS.filter((spec) => spec.category === category).map(renderComponent),
+      ].join('\n\n'),
+    ),
+    renderIcons(),
+  ].join('\n\n');

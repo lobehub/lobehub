@@ -1,6 +1,6 @@
 import type { AgentOperationStatus, TaskItem, TaskRunTrigger } from '@lobechat/types';
 import { IN_FLIGHT_OPERATION_STATUS_LIST } from '@lobechat/types';
-import { and, eq, inArray, isNotNull, isNull, notInArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, notInArray, type SQL, sql } from 'drizzle-orm';
 
 import type { AgentOperationError } from '../../schemas/agentOperations';
 import { agentOperations } from '../../schemas/agentOperations';
@@ -87,13 +87,16 @@ export const swapDispatchedScheduleOccurrence = async (
 };
 
 // Find stuck tasks (running but heartbeat timed out)
-// Only checks tasks that have both lastHeartbeatAt and heartbeatTimeout set
-export const findStuckTasks = async (db: LobeChatDatabase): Promise<TaskItem[]> => {
+// Only checks tasks that have both lastHeartbeatAt and heartbeatTimeout set.
+// `scope` narrows the scan to one caller's tasks; omit it only for the global
+// cron sweep.
+export const findStuckTasks = async (db: LobeChatDatabase, scope?: SQL): Promise<TaskItem[]> => {
   return db
     .select()
     .from(tasks)
     .where(
       and(
+        scope,
         eq(tasks.status, 'running'),
         notTrashed(tasks.isDeleted),
         isNotNull(tasks.lastHeartbeatAt),

@@ -2,6 +2,7 @@ import { type BuiltinAgentSlug } from '@lobechat/builtin-agents';
 import {
   BUILTIN_AGENT_SLUGS,
   getAgentRuntimeConfig,
+  getReplyLanguageInstruction,
   isCollaborativeBuiltinAgentRow,
 } from '@lobechat/builtin-agents';
 import { PageAgentIdentifier } from '@lobechat/builtin-tool-page-agent';
@@ -11,13 +12,18 @@ import { type LobeToolManifest } from '@lobechat/context-engine';
 import {
   type AgentModelConfig,
   type AgentModelOverride,
+  applyMemberModelOverrideToHeterogeneousProvider,
   type ChatCompletionTool,
+  type ConversationMode,
   getActivePluginIds,
+  getOptedInPluginIds,
   type LobeAgentChatConfig,
   type LobeAgentConfig,
   type MessageMapScope,
   resolveAgentModelConfig,
+  resolveEffectiveMemberModelOverride,
   resolveToolMode,
+  withConversationMode,
 } from '@lobechat/types';
 import debug from 'debug';
 import { produce } from 'immer';
@@ -37,28 +43,31 @@ const isBuiltinAgentSlug = (slug: string): slug is BuiltinAgentSlug => {
 };
 
 /**
- * Applies params adjustments based on chatConfig settings.
- *
- * This function handles the conditional enabling/disabling of certain params:
- * - max_tokens: Only included if chatConfig.enableMaxTokens is true
- * - reasoning_effort: Only included if chatConfig.enableReasoningEffort is true
- *
- * Uses immer to create a new object without mutating the original.
+ * Strips legacy Chat-mode sampling parameter overrides (`temperature`, `top_p`,
+ * `presence_penalty`, `frequency_penalty`, `max_tokens`, `reasoning_effort`)
+ * for Agent-mode runs without mutating the stored agent row or dropping
+ * non-sampling metadata (such as `forkedFromIdentifier`) stored in `params`.
  */
 const applyParamsFromChatConfig = (
   agentConfig: LobeAgentConfig,
   chatConfig: LobeAgentChatConfig,
 ): LobeAgentConfig => {
-  // If params is not defined, return agentConfig as-is
   if (!agentConfig?.params) {
     return agentConfig;
   }
 
   return produce(agentConfig, (draft) => {
-    // Only include max_tokens if enableMaxTokens is true
-    draft.params.max_tokens = chatConfig.enableMaxTokens ? draft.params.max_tokens : undefined;
+    if (resolveToolMode(chatConfig) !== 'custom') {
+      delete draft.params.frequency_penalty;
+      delete draft.params.max_tokens;
+      delete draft.params.presence_penalty;
+      delete draft.params.reasoning_effort;
+      delete draft.params.temperature;
+      delete draft.params.top_p;
+      return;
+    }
 
-    // Only include reasoning_effort if enableReasoningEffort is true
+    draft.params.max_tokens = chatConfig.enableMaxTokens ? draft.params.max_tokens : undefined;
     draft.params.reasoning_effort = chatConfig.enableReasoningEffort
       ? draft.params.reasoning_effort
       : undefined;
@@ -109,6 +118,8 @@ export interface AgentConfigSnapshot {
   canManage: boolean;
   /** The agent's stored chat config. */
   chatConfig: LobeAgentChatConfig;
+  /** Committed topic intent, applied after personal preferences. */
+  conversationMode?: ConversationMode;
   /** The group named by `groupId`, when the caller is running in group scope. */
   group?: {
     agents?: unknown[];
@@ -122,8 +133,6 @@ export interface AgentConfigSnapshot {
   isDev?: boolean;
   /** Workspace member's own model pick, when one applies. */
   memberModelOverride?: AgentModelOverride | null;
-  /** Workspace member's own mode pick, when one applies. */
-  memberModeOverride?: LobeAgentChatConfig['enableAgentMode'];
   /**
    * The agent's slug, which identifies a builtin agent — and, together with
    * `agent.virtual` and `agent.workspaceId`, a COLLABORATIVE one whose members
@@ -299,40 +308,48 @@ export const resolveAgentConfig = (
     virtual: agent?.virtual,
     workspaceId: agent?.workspaceId,
   });
-  const usesWorkspaceMemberSelection = isPublicWorkspaceAgent && !canManage;
   const memberModelOverride =
     isPublicWorkspaceAgent && (personalModelSelection || !canManage)
       ? snapshot.memberModelOverride
       : undefined;
-  const memberModeOverride = usesWorkspaceMemberSelection ? snapshot.memberModeOverride : undefined;
-  const agentConfig = {
+  const sharedModelConfig = {
     ...sharedAgentConfig,
-    ...resolveAgentModelConfig(
-      {
-        ...sharedAgentConfig,
-        canManage,
-        personalModelSelection,
-        visibility: agent?.visibility,
-        workspaceId: agent?.workspaceId,
-      },
-      memberModelOverride,
-      modelOverride,
-    ),
+    canManage,
+    personalModelSelection,
+    visibility: agent?.visibility,
+    workspaceId: agent?.workspaceId,
   };
+  // A heterogeneous Agent's row model is a runtime wrapper (e.g. `claude-code`);
+  // the CLI model lives in `heterogeneousProvider`. A member's choice for it
+  // names a CLI model, so it lands there and never replaces the wrapper.
+  const sharedHeterogeneousProvider = sharedAgentConfig?.agencyConfig?.heterogeneousProvider;
+  const agentConfig = sharedHeterogeneousProvider
+    ? {
+        ...sharedAgentConfig,
+        ...resolveAgentModelConfig(sharedModelConfig, undefined, modelOverride),
+        agencyConfig: {
+          ...sharedAgentConfig.agencyConfig,
+          heterogeneousProvider: applyMemberModelOverrideToHeterogeneousProvider(
+            sharedHeterogeneousProvider,
+            resolveEffectiveMemberModelOverride(sharedModelConfig, memberModelOverride),
+          ),
+        },
+      }
+    : {
+        ...sharedAgentConfig,
+        ...resolveAgentModelConfig(sharedModelConfig, memberModelOverride, modelOverride),
+      };
   // Runtime templates render `{{model}}` for the model the run will actually use.
   const model = ctx.model ?? agentConfig.model;
-  const sharedChatConfig = snapshot.chatConfig;
-  const chatConfig =
-    memberModeOverride === undefined
-      ? sharedChatConfig
-      : { ...sharedChatConfig, enableAgentMode: memberModeOverride };
+  const chatConfig = withConversationMode(snapshot.chatConfig, snapshot.conversationMode);
 
-  // Base plugins from agent config (pinned identifiers only — disabled entries excluded)
-  const savedPlugins = getActivePluginIds(agentConfig?.plugins);
+  // Base plugins from agent config: Agent mode loads on-demand builtins and `auto`
+  // entries through the activator; Chat and Custom modes have no activator by default,
+  // so every opted-in entry (`auto` or legacy `pinned`) joins the base toolset directly.
   const basePlugins =
     resolveToolMode(chatConfig) === 'agent'
-      ? savedPlugins.filter((id) => !isOnDemandBuiltinTool(id))
-      : savedPlugins;
+      ? getActivePluginIds(agentConfig?.plugins).filter((id) => !isOnDemandBuiltinTool(id))
+      : getOptedInPluginIds(agentConfig?.plugins);
 
   // Check if this is a builtin agent
   // Priority: supervisor check (when in group scope) > agent store slug
@@ -390,9 +407,7 @@ export const resolveAgentConfig = (
 
     // Inject response language preference into system role for regular agents
     const { userLocale } = snapshot;
-    const localeInstruction = userLocale
-      ? `Preferred reply language: ${userLocale}. Use this language unless the user explicitly asks to switch.`
-      : '';
+    const localeInstruction = userLocale && getReplyLanguageInstruction(userLocale);
     const systemRoleWithLocale = localeInstruction
       ? agentConfig.systemRole
         ? `${agentConfig.systemRole}\n\n${localeInstruction}`
@@ -554,10 +569,13 @@ export const resolveAgentConfig = (
       : basePlugins;
 
   // Merge chatConfig: runtime chatConfig overrides base chatConfig
-  let resolvedChatConfig: LobeAgentChatConfig = {
-    ...chatConfig,
-    ...runtimeConfig?.chatConfig,
-  };
+  let resolvedChatConfig: LobeAgentChatConfig = withConversationMode(
+    {
+      ...chatConfig,
+      ...runtimeConfig?.chatConfig,
+    },
+    snapshot.conversationMode,
+  );
   const resolvedAgencyConfig = runtimeConfig?.agencyConfig
     ? {
         ...agentConfig.agencyConfig,

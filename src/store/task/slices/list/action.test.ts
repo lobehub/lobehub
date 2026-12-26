@@ -255,6 +255,32 @@ describe('TaskListSliceAction', () => {
       );
     });
 
+    it('tells a refresh behind a painted list from a first load', async () => {
+      const { useClientDataSWR } = await import('@/libs/swr');
+      vi.mocked(useClientDataSWR).mockImplementation((() => ({
+        isValidating: true,
+        mutate: vi.fn(),
+      })) as never);
+      const read = () =>
+        renderHook(() => useTaskStore.getState().useFetchTaskList({ allAgents: true })).result
+          .current;
+
+      const first = read();
+      expect(first.isLoading).toBe(true);
+      expect(first.isRevalidating).toBe(false);
+
+      useTaskStore.setState({
+        taskListMap: { [first.queryKey!]: { items: [], total: 0 } as never },
+      });
+      const painted = read();
+      expect(painted.isLoading).toBe(false);
+      expect(painted.isRevalidating).toBe(true);
+      vi.mocked(useClientDataSWR).mockImplementation((() => ({
+        isValidating: false,
+        mutate: vi.fn(),
+      })) as never);
+    });
+
     it('has no query key while disabled, so it claims no rows', () => {
       const { result } = renderHook(() =>
         useTaskStore.getState().useFetchTaskList({ allAgents: true, enabled: false }),

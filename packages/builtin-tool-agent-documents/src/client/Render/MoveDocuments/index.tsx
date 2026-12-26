@@ -29,7 +29,13 @@ const MoveDocumentsRender = memo<
         <Text className={cardStyles.label}>
           {t('builtins.lobe-agent-documents.moveDocuments.destination')}
         </Text>
-        <DocumentRef strong lookup={lookup} refId={pluginState?.parentId ?? args?.parentId} />
+        <DocumentRef
+          strong
+          fallbackKind={'folder'}
+          fallbackTitle={pluginState?.parentTitle}
+          lookup={lookup}
+          refId={pluginState?.parentId ?? args?.parentId}
+        />
       </Flexbox>
       <Flexbox gap={2}>
         {results.map((item) => (

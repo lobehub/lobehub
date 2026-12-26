@@ -1,5 +1,7 @@
 import { createStaticStyles } from '@lobehub/ui';
 
+import { densityVars } from '@/styles/densityVars';
+
 export const styles = createStaticStyles(({ css, cssVar }) => ({
   container: css`
     pointer-events: auto;
@@ -22,10 +24,15 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
       padding-inline: 8px;
       border-radius: ${cssVar.borderRadiusSM};
     }
-  `,
-  groupHeader: css`
-    width: 100%;
-    color: ${cssVar.colorTextSecondary};
+
+    html[data-density='compact'] & [role='menuitem'] {
+      min-height: ${densityVars.controlHeight};
+      padding-block: calc((${densityVars.controlHeight} - 20px) / 2);
+      border-radius: ${densityVars.radius};
+
+      font-size: ${densityVars.fontSize};
+      line-height: 20px;
+    }
   `,
   list: css`
     position: relative;
@@ -46,12 +53,40 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
     padding-block: 8px;
     padding-inline: 8px;
     border-radius: ${cssVar.borderRadiusSM};
+
+    html[data-density='compact'] & {
+      min-height: ${densityVars.controlHeight};
+      padding-block: calc((${densityVars.controlHeight} - 20px) / 2);
+      border-radius: ${densityVars.radius};
+
+      font-size: ${densityVars.fontSize};
+      line-height: 20px;
+    }
+  `,
+  rowTrigger: css`
+    padding-block: 8px;
+    padding-inline: 8px;
+
+    html[data-density='compact'] & {
+      min-height: ${densityVars.controlHeight};
+      padding-block: calc((${densityVars.controlHeight} - 20px) / 2);
+      border-radius: ${densityVars.radius};
+
+      font-size: ${densityVars.fontSize};
+      line-height: 20px;
+    }
+  `,
+  // A listed model the viewer cannot pick: dimmed, and no pointer since a click does nothing.
+  rowDisabled: css`
+    cursor: not-allowed;
+    opacity: 0.5;
   `,
   menuItemActive: css`
     background: ${cssVar.colorFillTertiary};
   `,
   footer: css`
-    border-block-start: 1px solid ${cssVar.colorBorderSecondary};
+    /* colorBorderSecondary equals the popup background in dark theme, so it would not show */
+    border-block-start: 1px solid ${cssVar.colorSplit};
   `,
   toolbar: css`
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};

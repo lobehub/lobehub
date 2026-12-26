@@ -21,6 +21,8 @@ const MODEL_FACING_FILES = [
     .filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
     .map((name) => path.join(lobehubSkillDir, 'references', name)),
   path.join(repoRoot, 'apps/server/src/services/verify/executor.ts'),
+  path.join(repoRoot, 'packages/heterogeneous-agents/src/protocol/lobeHubCliGuide.ts'),
+  path.join(repoRoot, 'packages/trpc/src/lambda/middleware/apiKeyScope.ts'),
 ];
 
 const program = createProgram() as Command;
@@ -148,6 +150,15 @@ describe('model-facing lh CLI docs', () => {
       expect(problems).toEqual([]);
     },
   );
+
+  // An undocumented subcommand reads as a missing one: `upload` was left out here once.
+  it('documents every lh file subcommand in the file reference', () => {
+    const reference = readFileSync(path.join(lobehubSkillDir, 'references/file.ts'), 'utf8');
+    const missing = findSubcommand(program, 'file')!
+      .commands.map((sub) => `lh file ${sub.name()}`)
+      .filter((command) => !reference.includes('- \\`' + command));
+    expect(missing).toEqual([]);
+  });
 
   it('flags a stale command and a stale option', () => {
     expect(checkSnippet('lh config whoami')).toEqual(['unknown command "lh config"']);

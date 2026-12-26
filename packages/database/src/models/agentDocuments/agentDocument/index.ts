@@ -5,6 +5,7 @@ import { AgentDocumentRepository } from '../../../repositories/agentDocument';
 import type { LobeChatDatabase, Transaction } from '../../../type';
 import type {
   AgentDocument,
+  AgentDocumentContextQueryOptions,
   AgentDocumentContextRow,
   AgentDocumentListItem,
   AgentDocumentListSourceType,
@@ -280,8 +281,12 @@ export class AgentDocumentModel {
     return edits.movePath(this.ctx, documentId, params);
   }
 
-  async copy(documentId: string, newTitle?: string): Promise<AgentDocument | undefined> {
-    return this.repository.copy(documentId, newTitle);
+  async copy(
+    documentId: string,
+    newTitle?: string,
+    options?: Pick<AgentDocumentCreateParams, 'createdByAgentId'>,
+  ): Promise<AgentDocument | undefined> {
+    return this.repository.copy(documentId, newTitle, options);
   }
 
   async updateToolLoadRule(
@@ -354,8 +359,11 @@ export class AgentDocumentModel {
     return queries.findSkillDocsByAgent(this.ctx, agentId);
   }
 
-  async findContextByAgent(agentId: string): Promise<AgentDocumentContextRow[]> {
-    return queries.findContextByAgent(this.ctx, agentId);
+  async findContextByAgent(
+    agentId: string,
+    options?: AgentDocumentContextQueryOptions,
+  ): Promise<AgentDocumentContextRow[]> {
+    return queries.findContextByAgent(this.ctx, agentId, options);
   }
 
   async findByDocumentIds(
@@ -375,6 +383,29 @@ export class AgentDocumentModel {
 
   async listBindingStatesByRefs(agentId: string, refs: string[]) {
     return queries.listBindingStatesByRefs(this.ctx, agentId, refs);
+  }
+
+  /** Which of these document or file ids the agent keeps out of conversations others can see. */
+  async listPrivateDocumentIds(ids: string[], agentId?: string): Promise<string[]> {
+    return queries.listPrivateDocumentIds(this.ctx, ids, agentId);
+  }
+
+  /** Whether deleting this library would take a `private` document with it. */
+  async hasPrivateDocumentsInLibrary(knowledgeBaseId: string): Promise<boolean> {
+    return queries.hasPrivateDocumentsInLibrary(this.ctx, knowledgeBaseId);
+  }
+
+  /** Which of these document or file ids the current conversation may not use. */
+  async listHiddenDocumentIds(ids: string[], agentId?: string): Promise<string[]> {
+    return queries.listHiddenDocumentIds(this.ctx, ids, agentId);
+  }
+
+  async findParentDocumentId(agentId: string, documentId: string): Promise<string | null> {
+    return tree.findParentDocumentId(this.ctx, agentId, documentId);
+  }
+
+  async hasHiddenDescendants(agentId: string, documentId: string): Promise<boolean> {
+    return tree.hasHiddenDescendants(this.ctx, agentId, documentId);
   }
 
   async listRevokedFromAllAgents(documentIds: string[]): Promise<string[]> {
@@ -528,6 +559,16 @@ export class AgentDocumentModel {
     rootDocumentId: string,
   ): Promise<string[]> {
     return this.repository.permanentlyDeleteSubtree(agentId, rootDocumentId);
+  }
+
+  /**
+   * Trashed bindings of every owner deleted before `deletedBefore`, oldest first.
+   *
+   * Use when:
+   * - The recycle-bin sweep purges agent documents past the trash retention window.
+   */
+  static listExpiredTrash(db: LobeChatDatabase, options: { deletedBefore: Date; limit: number }) {
+    return queries.listExpiredTrash(db, options);
   }
 
   async deleteByAgent(agentId: string, deleteReason?: string): Promise<void> {

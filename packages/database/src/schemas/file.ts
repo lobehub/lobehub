@@ -16,7 +16,7 @@ import { createInsertSchema } from 'drizzle-zod';
 import { z } from 'zod';
 
 import type { LobeDocumentPage } from '@/types/document';
-import type { FileSource, FileUploadSessionStatus } from '@/types/files';
+import type { FileRefType, FileSource, FileUploadSessionStatus } from '@/types/files';
 
 import { idGenerator, randomSlug } from '../utils/idGenerator';
 import {
@@ -242,6 +242,10 @@ export const files = pgTable(
     size: integer('size').notNull(),
     url: text('url').notNull(),
     source: text('source').$type<FileSource>(),
+    /** What the file belongs to; empty for files that predate refs (treated as library). */
+    refType: text('ref_type').$type<FileRefType>(),
+    /** The referenced object's id; empty for library files and objects not created yet. */
+    refId: text('ref_id'),
 
     // Parent Folder or Document
     parentId: varchar('parent_id', { length: 255 }).references((): AnyPgColumn => documents.id, {
@@ -285,6 +289,7 @@ export const files = pgTable(
         table.userId,
       ),
       workspaceIdIdx: index('files_workspace_id_idx').on(table.workspaceId),
+      refIdx: index('files_ref_type_ref_id_idx').on(table.refType, table.refId),
       workspaceVisibilityIdx: index('files_workspace_visibility_idx').on(
         table.workspaceId,
         table.visibility,
@@ -325,6 +330,7 @@ export const fileUploads = pgTable(
     index('file_uploads_user_scope_status_idx').on(table.userId, table.workspaceId, table.status),
     index('file_uploads_workspace_status_idx').on(table.workspaceId, table.status),
     index('file_uploads_status_expires_at_idx').on(table.status, table.expiresAt),
+    index('file_uploads_file_id_idx').on(table.fileId).where(isNotNull(table.fileId)),
     index('file_uploads_status_updated_at_id_idx').on(table.status, table.updatedAt, table.id),
     uniqueIndex('file_uploads_live_pathname_unique')
       .on(table.pathname)

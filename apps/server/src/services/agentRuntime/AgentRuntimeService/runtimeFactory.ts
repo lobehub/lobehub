@@ -1,9 +1,14 @@
 import type { AgentRunLlmExecutor, AgentState } from '@lobechat/agent-runtime';
-import { AgentRuntime, findInMessages, GeneralChatAgent } from '@lobechat/agent-runtime';
 import {
-  AGENT_ACCOUNT_OUTBOUND_AUDIT,
-  createAgentAccountOutboundAudit,
-} from '@lobechat/builtin-tool-agent-account';
+  AgentRuntime,
+  findInMessages,
+  GeneralChatAgent,
+  resolveRunRootAgentId,
+} from '@lobechat/agent-runtime';
+import {
+  AGENT_EMAIL_OUTBOUND_AUDIT,
+  createAgentEmailOutboundAudit,
+} from '@lobechat/builtin-tool-agent-email';
 import { DASHBOARD_DRY_RUN_AUDIT } from '@lobechat/builtin-tool-dashboard';
 import { LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
 import { dynamicInterventionAudits } from '@lobechat/builtin-tools/dynamicInterventionAudits';
@@ -141,8 +146,10 @@ async function expireLocalDeferredShell(
           })
         ).content,
       controlCompletedToolResult: (input) => deps.controlCompletedToolResult(input),
+      // The state loaded above is the parked one: it names this call's row.
+      findParkedToolMessageId: async (_operationId, callId) =>
+        state.pendingToolMessageIds?.[callId],
       messageModel: deps.messageModel,
-      serverDB: deps.serverDB,
       tryResumeParentFromAsyncTool: (params, resumeOptions) =>
         deps.tryResumeParentFromAsyncTool(params, resumeOptions),
     },
@@ -245,6 +252,8 @@ export async function createAgentRuntime(
     abortSignal,
     agentState,
     bindAgentDocumentIndex,
+    bindSandboxContext,
+    bindSkillIndex,
     operationId,
     stepIndex,
     tracingContextEngine,
@@ -259,6 +268,8 @@ export async function createAgentRuntime(
      */
     agentState?: any;
     bindAgentDocumentIndex?: RuntimeExecutorContext['bindAgentDocumentIndex'];
+    bindSandboxContext?: RuntimeExecutorContext['bindSandboxContext'];
+    bindSkillIndex?: RuntimeExecutorContext['bindSkillIndex'];
     operationId: string;
     stepIndex: number;
     tracingContextEngine?: (input: unknown, output: unknown, metadata?: unknown) => void;
@@ -291,7 +302,7 @@ export async function createAgentRuntime(
       ...dynamicInterventionAudits,
       // A run that may be acting on mail from outside answers to whoever wrote
       // it: every send it makes waits for the owner's approval.
-      [AGENT_ACCOUNT_OUTBOUND_AUDIT]: createAgentAccountOutboundAudit({
+      [AGENT_EMAIL_OUTBOUND_AUDIT]: createAgentEmailOutboundAudit({
         holdEverySend: () => holdsMailFromOutside(deps.serverDB, origin),
       }),
       [DASHBOARD_DRY_RUN_AUDIT]: createWidgetDryRunAudit(
@@ -337,6 +348,8 @@ export async function createAgentRuntime(
   const executorContext: RuntimeExecutorContext = {
     abortSignal,
     bindAgentDocumentIndex,
+    bindSandboxContext,
+    bindSkillIndex,
     // The factory may be a Graph-aware dispatcher that still returns the
     // default agent for ordinary conversations. Keep the early visible
     // output end behavior tied to the actual agent, not factory presence.
@@ -348,6 +361,7 @@ export async function createAgentRuntime(
     // can exist. Deferring to the terminal `visible_output_end` lets loading
     // cover the export and the card land with `agent_runtime_end`.
     agentShareVisitor: principal?.actor?.shareVisitor,
+    billingAgentId: resolveRunRootAgentId(state?.origin),
     allowEarlyFinalAnswerVisibleOutputEnd:
       agent instanceof GeneralChatAgent && !stateHasEntityFileEdits(agentState),
     botContext: principal?.actor?.bot,
@@ -358,6 +372,7 @@ export async function createAgentRuntime(
     onGroupMemberResult: (params) => deps.completeGroupMemberBarrier(params),
     hookDispatcher,
     isInterrupted: deps.coordinator.isInterrupted.bind(deps.coordinator),
+    isolatedVisitorUserId: principal?.actor?.isolatedVisitorUserId,
     loadAgentState: deps.coordinator.loadAgentState.bind(deps.coordinator),
     messageModel: deps.messageModel,
     modelRuntimeConfig,
@@ -423,8 +438,13 @@ export async function computeDeviceContext(
       (msg) => {
         const activeDeviceId = msg.pluginState?.metadata?.activeDeviceId;
         if (activeDeviceId) {
+          const scope = msg.pluginState?.metadata?.activeDeviceScope;
           return {
             activeDeviceId,
+            activeDeviceScope:
+              scope === 'personal' || scope === 'workspace'
+                ? (scope as 'personal' | 'workspace')
+                : undefined,
             devicePlatform: msg.pluginState?.metadata?.devicePlatform as string | undefined,
             deviceSystemInfo: msg.pluginState?.metadata?.deviceSystemInfo as
               Record<string, string> | undefined,

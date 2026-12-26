@@ -10,6 +10,7 @@ import type {
   DocumentLoadRules,
   PolicyLoad,
 } from '@lobechat/agent-templates';
+import type { AgentDocumentAudience } from '@lobechat/types';
 
 export {
   AgentAccess,
@@ -85,6 +86,8 @@ export interface AgentDocumentWithRules extends AgentDocument, AgentDocumentDeri
 
 /** A document-tree entry with its optional original uploaded file. */
 export interface AgentDocumentListItem extends AgentDocumentDerivedFields {
+  /** Conversations the document may be used in. */
+  audience: AgentDocumentAudience;
   /** When the backing document was created. */
   createdAt: Date;
   description: string | null;
@@ -100,7 +103,10 @@ export interface AgentDocumentListItem extends AgentDocumentDerivedFields {
   fileType: string;
   id: string;
   loadPosition: DocumentLoadPositionType | undefined;
+  /** Token cap of an `always` document; missing means the whole text. */
+  maxTokens: number | undefined;
   parentId: string | null;
+  policyLoad: PolicyLoad;
   sourceType: AgentDocumentSourceType;
   templateId: string | null;
   title: string;
@@ -130,6 +136,18 @@ export interface AgentDocumentContextRow extends AgentDocumentDerivedFields {
   updatedAt: Date;
 }
 
+export interface AgentDocumentContextQueryOptions {
+  /**
+   * Leave out progressive documents, for a step that renders the index from an
+   * already pinned snapshot: an agent can have over 10k of them, and reading
+   * them on every step was the bulk of agent-document reads. Disabled documents
+   * are left out too, since they are never injected. Only `always` documents and
+   * folder rows stay, so the archived tool results under `.tool-results` are
+   * still recognized.
+   */
+  excludeProgressive?: boolean;
+}
+
 export interface AgentDocumentContextPayload {
   content: string;
   contentCharCount?: number;
@@ -153,6 +171,8 @@ export interface AgentDocumentContextPayload {
 }
 
 export interface ToolUpdateLoadRule {
+  /** Left out while a document becomes `always`, it falls back to `private`. */
+  audience?: AgentDocumentAudience;
   keywordMatchMode?: 'all' | 'any';
   keywords?: string[];
   maxDocuments?: number;

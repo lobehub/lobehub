@@ -1,12 +1,9 @@
 'use client';
 
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { Text } from '@lobehub/ui';
-import { cssVar, cx } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
-
-import { highlightTextStyles, inspectorTextStyles, shinyTextStyles } from '@/styles';
 
 import type { QueryTaxonomyOptionsParams, QueryTaxonomyOptionsState } from '../../../types';
 
@@ -31,40 +28,22 @@ export const QueryTaxonomyOptionsInspector = memo<
 
   const query = args?.q || partialArgs?.q || '';
   const resultCount = getTotalOptions(pluginState);
-  const hasResults = resultCount > 0;
 
-  if (isArgumentsStreaming && !query) {
-    return (
-      <div className={inspectorTextStyles.root}>
-        <span className={shinyTextStyles.shinyText}>
-          {t('builtins.lobe-user-memory.apiName.queryTaxonomyOptions')}
-        </span>
-      </div>
-    );
-  }
+  const active = isArgumentsStreaming || isLoading;
 
   return (
-    <div className={inspectorTextStyles.root}>
-      <span className={cx((isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText)}>
-        {t('builtins.lobe-user-memory.apiName.queryTaxonomyOptions')}:{' '}
-      </span>
-      {query && <span className={highlightTextStyles.primary}>{query}</span>}
-      {!isLoading &&
-        !isArgumentsStreaming &&
+    <InspectorRow
+      active={active}
+      subject={query}
+      title={t('builtins.lobe-user-memory.apiName.queryTaxonomyOptions')}
+      meta={
+        !active &&
         pluginState &&
-        (hasResults ? (
-          <span style={{ marginInlineStart: 4 }}>({resultCount})</span>
-        ) : (
-          <Text
-            as={'span'}
-            color={cssVar.colorTextDescription}
-            fontSize={12}
-            style={{ marginInlineStart: 4 }}
-          >
-            ({t('builtins.lobe-user-memory.inspector.noResults')})
-          </Text>
-        ))}
-    </div>
+        (resultCount > 0
+          ? t('builtins.inspector.results', { count: resultCount })
+          : t('builtins.lobe-user-memory.inspector.noResults'))
+      }
+    />
   );
 });
 

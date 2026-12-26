@@ -7,18 +7,24 @@ import { useTranslation } from 'react-i18next';
 import SideBarHeaderLayout from '@/features/NavPanel/SideBarHeaderLayout';
 import SortDropdown from '@/features/ResourceManager/components/Explorer/ToolBar/SortDropdown';
 import AddButton from '@/features/ResourceManager/components/Header/AddButton';
+import { knowledgeBaseSelectors, useKnowledgeBaseStore } from '@/store/library';
 
+import LibraryFavoriteButton from './LibraryFavoriteButton';
 import LibraryHead from './LibraryHead';
 import LibrarySearchBar from './LibrarySearchBar';
+import LibrarySettingsButton from './LibrarySettingsButton';
 import { useActiveLibraryId } from './useActiveLibraryId';
 
 const Header = memo(() => {
   const id = useActiveLibraryId();
   const { t } = useTranslation('common');
+  const isAgentLibrary = useKnowledgeBaseStore((s) =>
+    Boolean(knowledgeBaseSelectors.getKnowledgeBaseById(id)(s)?.agent),
+  );
   return (
     <>
       <SideBarHeaderLayout
-        backTo="/resource"
+        backTo={isAgentLibrary ? '/resource/library?tab=agents' : '/resource'}
         left={<LibraryHead id={id} />}
         breadcrumb={[
           {
@@ -26,6 +32,12 @@ const Header = memo(() => {
             title: t('tab.resource'),
           },
         ]}
+        right={
+          <>
+            <LibraryFavoriteButton id={id} />
+            <LibrarySettingsButton id={id} />
+          </>
+        }
       />
       {/*
         Search + create stay reachable from the sidebar no matter what the

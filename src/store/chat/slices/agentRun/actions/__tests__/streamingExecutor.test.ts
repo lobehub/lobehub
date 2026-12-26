@@ -1231,12 +1231,12 @@ describe('StreamingExecutor actions', () => {
         agentConfig: createMockAgentConfig(),
         chatConfig: createMockChatConfig(),
         isBuiltinAgent: false,
-        plugins: ['lobe-page-agent'],
+        plugins: ['builtin-page-agent'],
       });
       vi.spyOn(toolEngineering, 'createAgentToolsEngine').mockReturnValue({
         generateToolsDetailed: vi.fn().mockReturnValue({
           enabledManifests: [],
-          enabledToolIds: ['lobe-page-agent'],
+          enabledToolIds: ['builtin-page-agent'],
           tools: [],
         }),
       } as any);
@@ -1472,7 +1472,6 @@ describe('StreamingExecutor actions', () => {
         }),
       );
     });
-
     it.each([
       { isBuiltinAgent: true, skillActivateMode: 'manual' },
       { isBuiltinAgent: false, skillActivateMode: 'manual' },
@@ -1482,7 +1481,7 @@ describe('StreamingExecutor actions', () => {
       'keeps the activator and skill loader callable with $skillActivateMode preferences (builtin: $isBuiltinAgent)',
       ({ isBuiltinAgent, skillActivateMode }) => {
         const chatConfig = createMockChatConfig({ skillActivateMode });
-        const plugins = ['lobe-skill-store'];
+        const plugins = ['builtin-skill-store'];
         vi.spyOn(agentConfigResolver, 'resolveAgentConfig').mockReturnValue({
           agentConfig: createMockAgentConfig({ plugins }),
           chatConfig,
@@ -1495,9 +1494,10 @@ describe('StreamingExecutor actions', () => {
           agentId: TEST_IDS.SESSION_ID,
           messages: [userMessage],
           parentMessageId: userMessage.id,
+          uninstalledBuiltinTools: [],
         });
-        expect(agentConfig.enabledToolIds).toContain('lobe-skill-store');
-        expect(agentConfig.enabledToolIds).toContain('lobe-skills');
+        expect(agentConfig.enabledToolIds).toContain('builtin-skill-store');
+        expect(agentConfig.enabledToolIds).toContain('builtin-skills');
         expect(agentConfig.enabledToolIds).toContain('lobe-activator');
       },
     );

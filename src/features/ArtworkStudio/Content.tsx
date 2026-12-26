@@ -1,8 +1,6 @@
 'use client';
 
-import { imageUrl } from '@lobechat/const';
 import type { AgentArtworkComposition, AgentArtworkStyle } from '@lobechat/prompts';
-import { AGENT_ARTWORK_STYLES } from '@lobechat/prompts';
 import {
   AccordionHeader,
   AccordionItem,
@@ -11,7 +9,6 @@ import {
   AccordionTrigger,
   ActionIcon,
   Alert,
-  Avatar,
   Button,
   Center,
   createStaticStyles,
@@ -24,6 +21,8 @@ import {
   useModalContext,
 } from '@lobehub/ui';
 import {
+  ChevronDown,
+  ChevronUp,
   CircleUserRound,
   Frame,
   ImagePlus,
@@ -36,17 +35,16 @@ import {
 import { memo, type MouseEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import Avatar from '@/components/Avatar';
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import { avatarRemountKey, openFilePicker } from '@/features/AgentProfileArtwork/utils';
-import { CHIEF_AGENT_ARTWORKS, DEFAULT_CHIEF_AGENT_ARTWORK } from '@/features/ChiefAgent/artwork';
 import { HOME_PORTRAIT_VISIBLE_RATIO } from '@/features/Home/portraitFraming';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useAiInfraStore } from '@/store/aiInfra';
 import { aiProviderSelectors } from '@/store/aiInfra/selectors';
 
-const GALLERY_STYLES = AGENT_ARTWORK_STYLES;
-const LOBE_STYLE_PREVIEW =
-  CHIEF_AGENT_ARTWORKS.find((item) => item.id === 'sienna')?.avatar ??
-  DEFAULT_CHIEF_AGENT_ARTWORK.avatar;
+import { collapsedStyles, STYLE_GALLERY } from './styleGallery';
+import { stylePreviewImageUrl } from './styleReferences';
 
 /**
  * The avatar fills its own grid column and the full-body slot stretches to the
@@ -58,10 +56,12 @@ const AVATAR_INSET = 40;
 const PREVIEW_MAX_SIZE = 240;
 /**
  * The style gallery is a picker, not content. At full-bleed thumbnail size its
- * five saturated images outweighed the artwork the modal is actually about, so
- * it is sized as a control strip.
+ * saturated images outweighed the artwork the modal is actually about, so it is
+ * sized as a control strip: at the modal's full width every preset plus the
+ * reference tile fits in two rows.
  */
-const STYLE_THUMB_SIZE = 64;
+const STYLE_THUMB_SIZE = 60;
+const STYLE_TILE_SIZE = STYLE_THUMB_SIZE + 8;
 const GENERATE_SECTION_KEY = 'generate';
 /**
  * Vertical breathing room inside the full-body slot. The avatar gets a much
@@ -72,16 +72,17 @@ const FULL_BODY_INSET = 12;
 
 const styles = createStaticStyles(({ css }) => ({
   galleryGrid: css`
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    align-items: start;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(${STYLE_TILE_SIZE}px, 1fr));
+    row-gap: 8px;
+    justify-items: center;
   `,
   galleryItem: css`
     cursor: pointer;
 
-    width: ${STYLE_THUMB_SIZE + 8}px;
-    padding: 4px;
+    box-sizing: border-box;
+    width: ${STYLE_TILE_SIZE}px;
+    padding: 3px;
     border: 1px solid transparent;
     border-radius: ${cssVar.borderRadiusLG};
 
@@ -456,7 +457,7 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
     // Resume the subject's own last choice; a preset that no longer exists
     // falls back rather than leaving the gallery with nothing selected.
     const [style, setStyle] = useState<AgentArtworkStyle>(() =>
-      GALLERY_STYLES.includes(initialStyle as AgentArtworkStyle)
+      STYLE_GALLERY.includes(initialStyle as AgentArtworkStyle)
         ? (initialStyle as AgentArtworkStyle)
         : 'anime',
     );
@@ -466,6 +467,15 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
     // reference. Keeping the preset selected underneath means clearing the
     // reference lands back where they were instead of on nothing.
     const [useReference, setUseReference] = useState(false);
+    const [showAllStyles, setShowAllStyles] = useState(false);
+    // Fixed when the gallery collapses, not on every pick: the row must not
+    // rearrange under the pointer.
+    const [collapsedGallery, setCollapsedGallery] = useState(() => collapsedStyles(style));
+    const visibleStyles = showAllStyles ? STYLE_GALLERY : collapsedGallery;
+    const toggleAllStyles = useCallback(() => {
+      setCollapsedGallery(collapsedStyles(style));
+      setShowAllStyles((shown) => !shown);
+    }, [style]);
     const selectStyle = useCallback((next: AgentArtworkStyle) => {
       setStyle(next);
       setUseReference(false);
@@ -475,10 +485,10 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
       (next: AgentArtworkStyle) => (event: { key: string; preventDefault: () => void }) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
-          setStyle(next);
+          selectStyle(next);
         }
       },
-      [],
+      [selectStyle],
     );
 
     const isGenerating = (composition: AgentArtworkComposition) =>
@@ -508,7 +518,7 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
         <Center className={styles.generationOverlay} gap={8}>
           <Spin size="middle" variant="network" />
           <Text className={styles.generationOverlayTitle}>{generatingTitle}</Text>
-          <Button size={'small'} type={'fill'} onClick={onCancel}>
+          <Button size={'small'} variant={'secondary'} onClick={onCancel}>
             {t('artworkStudio.cancel')}
           </Button>
         </Center>
@@ -532,7 +542,7 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
             }}
           >
             <Flexbox horizontal align={'center'} gap={6}>
-              <Icon icon={CircleUserRound} size={16} />
+              <Icon icon={CircleUserRound} />
               <Text className={styles.sectionTitle}>{t('artworkStudio.composition.avatar')}</Text>
             </Flexbox>
             <Flexbox align={'center'} className={styles.outputColumn} gap={10}>
@@ -540,13 +550,18 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
                 <AvatarSlotImage avatar={avatar} />
                 {renderRemove('avatar', !!hasStoredAvatar)}
                 <Flexbox data-slot-actions horizontal className={styles.outputActions} gap={8}>
-                  <Button icon={UploadIcon} loading={uploading} style={{ flex: 1 }} type={'fill'}>
+                  <Button
+                    icon={UploadIcon}
+                    loading={uploading}
+                    style={{ flex: 1 }}
+                    variant={'secondary'}
+                  >
                     {t('artworkStudio.upload')}
                   </Button>
                   <Button
                     icon={WandSparkles}
                     style={{ flex: 1 }}
-                    type={'fill'}
+                    variant={'secondary'}
                     onClick={(event) => {
                       event.stopPropagation();
                       onGenerate(style, 'avatar', direction, useReference);
@@ -575,7 +590,7 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
             }}
           >
             <Flexbox horizontal align={'center'} gap={6}>
-              <Icon icon={PersonStanding} size={16} />
+              <Icon icon={PersonStanding} />
               <Text className={styles.sectionTitle}>{t('artworkStudio.composition.fullBody')}</Text>
             </Flexbox>
             <Flexbox align={'center'} className={styles.outputColumn} gap={10}>
@@ -587,7 +602,7 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
                     src={fullBody}
                   />
                 ) : (
-                  <Icon icon={PersonStanding} size={64} />
+                  <Icon icon={PersonStanding} size={ICON_DISPLAY_SIZE.xl} />
                 )}
                 {showFramePreview && fullBody ? (
                   <div className={styles.framePreview}>
@@ -612,13 +627,18 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
                 ) : null}
                 {renderRemove('fullBody', !!fullBody)}
                 <Flexbox data-slot-actions horizontal className={styles.outputActions} gap={8}>
-                  <Button icon={UploadIcon} loading={uploading} style={{ flex: 1 }} type={'fill'}>
+                  <Button
+                    icon={UploadIcon}
+                    loading={uploading}
+                    style={{ flex: 1 }}
+                    variant={'secondary'}
+                  >
                     {t('artworkStudio.upload')}
                   </Button>
                   <Button
                     icon={WandSparkles}
                     style={{ flex: 1 }}
-                    type={'fill'}
+                    variant={'secondary'}
                     onClick={(event) => {
                       event.stopPropagation();
                       onGenerate(style, 'fullBody', direction, useReference);
@@ -653,17 +673,33 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
                   <AccordionTrigger style={{ paddingBlock: 2, paddingInline: 0 }}>
                     <Text className={styles.controlLabel}>{t('artworkStudio.generateTitle')}</Text>
                   </AccordionTrigger>
+                  {generateExpanded ? (
+                    <Button
+                      aria-expanded={showAllStyles}
+                      icon={showAllStyles ? ChevronUp : ChevronDown}
+                      iconPosition={'end'}
+                      size={'small'}
+                      style={{ color: cssVar.colorTextSecondary, flex: 'none', fontWeight: 400 }}
+                      type={'text'}
+                      onClick={toggleAllStyles}
+                    >
+                      {showAllStyles
+                        ? t('artworkStudio.style.showLess')
+                        : t('artworkStudio.style.showAll', { total: STYLE_GALLERY.length })}
+                    </Button>
+                  ) : null}
                 </AccordionHeader>
                 <AccordionPanel>
                   <Flexbox gap={12} paddingBlock={'4px 0'}>
                     <div className={styles.galleryGrid}>
-                      {GALLERY_STYLES.map((item) => (
+                      {visibleStyles.map((item) => (
                         <Flexbox
                           className={`${styles.galleryItem} ${style === item && !useReference ? styles.galleryItemActive : ''}`}
                           gap={6}
                           key={item}
                           role={'button'}
                           tabIndex={0}
+                          title={t(`artworkStudio.style.${item}`)}
                           onClick={() => selectStyle(item)}
                           onKeyDown={keySelect(item)}
                         >
@@ -671,11 +707,8 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
                             <img
                               alt={t(`artworkStudio.style.${item}`)}
                               className={styles.galleryThumb}
-                              src={
-                                item === 'lobe'
-                                  ? LOBE_STYLE_PREVIEW
-                                  : imageUrl(`agent-artwork-styles/style-${item}.webp`)
-                              }
+                              loading={'lazy'}
+                              src={stylePreviewImageUrl(item)}
                             />
                           </div>
                           <Text ellipsis className={styles.galleryLabel}>
@@ -729,7 +762,7 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
                             </>
                           ) : (
                             <Center className={styles.referenceEmpty}>
-                              <Icon icon={ImagePlus} size={18} />
+                              <Icon icon={ImagePlus} size={ICON_SIZE.lg} />
                             </Center>
                           )}
                         </div>
@@ -748,7 +781,7 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
                       <Button
                         disabled={generating}
                         icon={WandSparkles}
-                        type={'fill'}
+                        variant={'secondary'}
                         onClick={() => onGenerate(style, undefined, direction, useReference)}
                       >
                         {t('artworkStudio.generate.characterSet')}
@@ -769,7 +802,7 @@ const ArtworkStudioContent = memo<ArtworkStudioContentProps>(
             </Text>
             <Button
               icon={SettingsIcon}
-              type={'fill'}
+              variant={'secondary'}
               onClick={() => {
                 close();
                 navigate('/settings/provider/all');

@@ -12,7 +12,9 @@ import { Database } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import NavItem from '@/features/NavPanel/components/NavItem';
+import SectionTitle, { useSectionTriggerStyle } from '@/features/NavPanel/components/SectionTitle';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
@@ -30,6 +32,7 @@ interface DatasetListProps {
  * this a captured dataset could be created but never found.
  */
 const DatasetList = memo<DatasetListProps>(({ activeKey, itemKey }) => {
+  const sectionTriggerStyle = useSectionTriggerStyle();
   const { t } = useTranslation('eval');
   const navigate = useWorkspaceAwareNavigate();
   const useFetchAllDatasets = useEvalStore((s) => s.useFetchAllDatasets);
@@ -40,12 +43,10 @@ const DatasetList = memo<DatasetListProps>(({ activeKey, itemKey }) => {
 
   return (
     <AccordionItem value={itemKey}>
-      <AccordionHeader style={{ paddingBlock: 4, paddingInline: '8px 4px' }}>
-        <AccordionTrigger>
+      <AccordionHeader>
+        <AccordionTrigger style={sectionTriggerStyle}>
           <Flexbox horizontal align="center" gap={4}>
-            <Text ellipsis fontSize={12} type={'secondary'} weight={500}>
-              {t('sidebar.datasets')}
-            </Text>
+            <SectionTitle>{t('sidebar.datasets')}</SectionTitle>
             {datasets.length > 0 && (
               <Text fontSize={12} type="secondary">
                 {datasets.length}
@@ -72,7 +73,7 @@ const DatasetList = memo<DatasetListProps>(({ activeKey, itemKey }) => {
                 <NavItem
                   active={activeKey === `dataset-${d.id}`}
                   icon={Database}
-                  iconSize={16}
+                  iconSize={ICON_SIZE.sm}
                   title={d.name}
                 />
               </WorkspaceLink>

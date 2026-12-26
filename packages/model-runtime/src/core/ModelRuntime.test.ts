@@ -523,6 +523,19 @@ describe('ModelRuntime', () => {
       schema: { name: 'test', schema: { type: 'object' as const, properties: {} } },
     };
 
+    it('keeps internal tool activation metadata outside the provider payload', async () => {
+      const { runtime, mockRuntimeAI } = createMockRuntime();
+      const plan = { results: [{ callId: 'call', content: 'Docs', toolNames: ['lookup'] }] };
+      const message = { role: 'tool' as const, tool_call_id: 'call', content: 'Activated' };
+      const payload = { ...chatPayload, messages: [{ ...message, toolActivationPlan: plan }] };
+      await runtime.chat(payload);
+      expect(mockRuntimeAI.chat).toHaveBeenCalledWith(
+        { ...payload, messages: [message] },
+        expect.objectContaining({ toolActivationPlan: plan }),
+      );
+      expect(payload.messages[0].toolActivationPlan).toBe(plan);
+    });
+
     describe('chat hooks', () => {
       it('beforeChat is called before runtime.chat', async () => {
         const beforeChat = vi.fn();
@@ -997,6 +1010,37 @@ describe('ModelRuntime', () => {
           { latencyMs: expect.any(Number), usage },
           { options, payload: transcribePayload },
         );
+      });
+
+      it('forwards provider-reported cost to both the caller and onTranscribeFinal', async () => {
+        const usage = { cost: 0.0004, inputAudioTokens: 59, outputTextTokens: 21 };
+        const callerOnProviderReportedCost = vi.fn();
+        const onTranscribeFinal = vi.fn();
+        const { runtime, mockRuntimeAI } = createMockRuntime({ onTranscribeFinal });
+        mockRuntimeAI.transcribe.mockImplementation(async (_payload: any, options: any) => {
+          await options.onUsage(usage);
+          await options.onProviderReportedCost(0.000_31);
+          return { text: 'hello' };
+        });
+
+        const options = { onProviderReportedCost: callerOnProviderReportedCost };
+        await runtime.transcribe(transcribePayload, options);
+
+        expect(callerOnProviderReportedCost).toHaveBeenCalledWith(0.000_31);
+        expect(onTranscribeFinal).toHaveBeenCalledWith(
+          { latencyMs: expect.any(Number), providerReportedCost: 0.000_31, usage },
+          { options, payload: transcribePayload },
+        );
+      });
+
+      it('omits providerReportedCost from onTranscribeFinal when the provider reports none', async () => {
+        const onTranscribeFinal = vi.fn();
+        const { runtime, mockRuntimeAI } = createMockRuntime({ onTranscribeFinal });
+        mockRuntimeAI.transcribe.mockResolvedValue({ text: 'hello' });
+
+        await runtime.transcribe(transcribePayload);
+
+        expect(onTranscribeFinal.mock.calls[0][0]).not.toHaveProperty('providerReportedCost');
       });
 
       it('still fires onTranscribeFinal without usage so reservations can be released', async () => {

@@ -7,6 +7,7 @@ import { AsyncTaskStatus } from '@/types/asyncTask';
 // ---- hoisted mocks (available inside vi.mock factories) ----
 
 const {
+  mockAssertFfmpegAvailable,
   mockCreateVideo,
   mockFillVideoPricingDefaults,
   mockFindPreviousGeneration,
@@ -33,6 +34,7 @@ const {
     },
     transaction: mockTransaction,
   };
+  const mockAssertFfmpegAvailable = vi.fn();
   const mockCreateVideo = vi.fn();
   const mockAfter = vi.fn(function (cb: () => void) {
     return cb();
@@ -51,6 +53,7 @@ const {
   const mockProcessBackgroundVideoPolling = vi.fn().mockResolvedValue(undefined);
   const mockResolveBusinessModelMapping = vi.fn();
   return {
+    mockAssertFfmpegAvailable,
     mockCreateVideo,
     mockFillVideoPricingDefaults,
     mockFindPreviousGeneration,
@@ -121,8 +124,14 @@ vi.mock('@lobechat/business-model-bank/model-config', () => ({
 vi.mock('@/server/services/generation/videoPricingDefaults', () => ({
   fillVideoPricingDefaults: mockFillVideoPricingDefaults,
 }));
+vi.mock('@/server/services/generation/visitorModels', () => ({
+  loadVisitorGenerationModels: vi.fn(async () => [{ id: 'test-model' }]),
+}));
 vi.mock('@/server/utils/scheduleAfterResponse', () => ({
   after: (cb: () => void) => mockAfter(cb),
+}));
+vi.mock('@/server/services/generation/ffmpeg', () => ({
+  assertFfmpegAvailable: mockAssertFfmpegAvailable,
 }));
 vi.mock('@/server/services/generation/videoBackgroundPolling', () => ({
   processBackgroundVideoPolling: mockProcessBackgroundVideoPolling,
@@ -234,9 +243,84 @@ describe('videoRouter', () => {
     mockServerDB.query.generationBatches.findFirst.mockResolvedValue(undefined);
     mockAppEnv.VIDEO_GENERATION_PREFER_WEBHOOK = false;
     mockAppEnv.WEBHOOK_PROXY_URL = undefined;
+    mockAssertFfmpegAvailable.mockResolvedValue(undefined);
   });
 
   describe('createVideo - async strategy routing', () => {
+    const visitorShare = {
+      agentId: 'agent',
+      shareId: 'share',
+      visitorUserId: 'test-user',
+      workspaceId: null,
+    };
+    const visitorCtx = {
+      ...mockCtx,
+      generationShareScope: { topicId: 'conversation', type: 'video' as const },
+      spendOrigin: { visitorShare },
+    };
+    const managedInput = { ...defaultInput, provider: 'lobehub' };
+
+    it('rejects visitor inputs referencing other assets before reading files or reserving credits', async () => {
+      const { mockGetKeyFromFullUrl } = setupMocks();
+      const caller = videoRouter.createCaller(visitorCtx);
+      for (const input of [
+        defaultInput,
+        { ...managedInput, previousGenerationId: 'other' },
+        {
+          ...managedInput,
+          params: { ...managedInput.params, imageUrl: 'private-key' },
+        },
+      ]) {
+        await expect(caller.createVideo(input)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      }
+      expect(mockGetKeyFromFullUrl).not.toHaveBeenCalled();
+      expect(mockFindPreviousGeneration).not.toHaveBeenCalled();
+      expect(mockTransaction).not.toHaveBeenCalled();
+    });
+
+    it('keeps visitor attribution through video submission and compensates a failed task insert', async () => {
+      const { mockUpdate } = setupMocks();
+      const { chargeBeforeGenerate } =
+        await import('@/business/server/video-generation/chargeBeforeGenerate');
+      const { chargeAfterGenerate } =
+        await import('@/business/server/video-generation/chargeAfterGenerate');
+      const { initModelRuntimeFromDB } = await import('@/server/modules/ModelRuntime');
+      const prechargeResult = { reservationKey: 'video-key' };
+      vi.mocked(chargeBeforeGenerate)
+        .mockResolvedValueOnce({ prechargeResult })
+        .mockResolvedValueOnce({ prechargeResult });
+      mockGenerationTopicFindById.mockResolvedValue({
+        id: 'topic-1',
+        type: 'video',
+        userId: 'test-user',
+        workspaceId: null,
+      });
+      mockCreateVideo.mockResolvedValue({ completionMode: 'webhook', inferenceId: 'inference' });
+      const caller = videoRouter.createCaller(visitorCtx);
+      await caller.createVideo(managedInput);
+      await expect(vi.mocked(initModelRuntimeFromDB).mock.calls[0][4]?.()).resolves.toBeUndefined();
+      expect(mockUpdate).toHaveBeenCalledWith(
+        'async-1',
+        expect.objectContaining({
+          metadata: expect.objectContaining({
+            precharge: prechargeResult,
+            shareTopicId: 'conversation',
+            spendOrigin: { visitorShare },
+          }),
+        }),
+      );
+      mockTransaction.mockRejectedValueOnce(new Error('rollback'));
+      await expect(caller.createVideo(managedInput)).rejects.toThrow('rollback');
+      expect(chargeAfterGenerate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          isError: true,
+          metadata: expect.objectContaining({ visitorShare }),
+          prechargeResult,
+          userId: 'test-user',
+        }),
+      );
+    });
+
     it('should use the webhook path when selected by the runtime', async () => {
       const { mockUpdate } = setupMocks();
       mockCreateVideo.mockResolvedValue({
@@ -632,6 +716,32 @@ describe('videoRouter', () => {
       expect(mockUpdate).toHaveBeenCalledWith(
         'async-1',
         expect.objectContaining({ status: AsyncTaskStatus.Error }),
+      );
+    });
+  });
+
+  describe('createVideo - ffmpeg', () => {
+    it('fails the task before the provider generates a video the deployment cannot process', async () => {
+      const { mockUpdate } = setupMocks();
+      mockAssertFfmpegAvailable.mockRejectedValue(
+        new Error('Install ffmpeg on PATH or set FFMPEG_PATH, or deploy LobeHub with Docker'),
+      );
+
+      const caller = videoRouter.createCaller(mockCtx);
+      const result = await caller.createVideo(defaultInput);
+
+      expect(result.success).toBe(true);
+      expect(mockCreateVideo).not.toHaveBeenCalled();
+      expect(mockUpdate).toHaveBeenCalledWith(
+        'async-1',
+        expect.objectContaining({
+          error: expect.objectContaining({
+            body: expect.objectContaining({
+              detail: expect.stringContaining('deploy LobeHub with Docker'),
+            }),
+          }),
+          status: AsyncTaskStatus.Error,
+        }),
       );
     });
   });

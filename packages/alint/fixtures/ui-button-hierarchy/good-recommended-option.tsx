@@ -1,6 +1,5 @@
 // Fixture: a mapped option row where only the recommended option is primary.
-import { Flexbox } from '@lobehub/ui';
-import { Button } from '@lobehub/ui';
+import { Button, Flexbox } from '@lobehub/ui';
 import { memo } from 'react';
 
 interface DecisionOption {
@@ -19,7 +18,7 @@ const DecisionBar = memo<DecisionBarProps>(({ onDecide, options, recommendedId }
     {options.map((option) => (
       <Button
         key={option.id}
-        type={option.id === recommendedId ? 'primary' : 'default'}
+        variant={option.id === recommendedId ? 'primary' : 'outline'}
         onClick={() => onDecide(option.id)}
       >
         {option.label}

@@ -1,21 +1,22 @@
 'use client';
 
 import type {
+  AntigravityQuotaBucket,
   AntigravityQuotaParams,
   AntigravityQuotaSnapshot,
 } from '@lobechat/heterogeneous-agents/quota';
-import { Flexbox, Progress, Text } from '@lobehub/ui';
-import { useMemo } from 'react';
+import { Flexbox, Text } from '@lobehub/ui';
+import type { TFunction } from 'i18next';
+import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useAgentId } from '@/features/ChatInput/hooks/useAgentId';
 import { antigravityQuotaService } from '@/services/antigravityQuota';
 
-import { antigravityQuotaCompact, isAntigravityQuotaStale } from './antigravityQuotaView';
-import type { QuotaMenuHelpers } from './QuotaMenu';
+import { antigravityGroupLabel, toAntigravityWindow } from './antigravityQuotaView';
+import type { QuotaBodyHelpers, QuotaWindowItem } from './QuotaMenu';
 import QuotaMenu, { createQuotaSourceKey } from './QuotaMenu';
 
-const noWindows = () => [];
 const hasBuckets = (quota: AntigravityQuotaSnapshot) =>
   quota.groups.some((group) => group.buckets.length > 0);
 const createErrorSnapshot = (): AntigravityQuotaSnapshot => ({
@@ -27,67 +28,49 @@ const createErrorSnapshot = (): AntigravityQuotaSnapshot => ({
   updatedAt: Date.now(),
 });
 
+const bucketLabel = (t: TFunction<'chat'>, bucket: AntigravityQuotaBucket) =>
+  bucket.window === 'weekly'
+    ? t('heteroAgent.quota.weekly')
+    : bucket.window === '5h'
+      ? t('heteroAgent.antigravityQuota.fiveHour')
+      : bucket.name;
+
+/** Buckets without a remaining fraction have no bar; say why in the same row position. */
+const bucketFallbackText = (t: TFunction<'chat'>, bucket: AntigravityQuotaBucket) =>
+  bucket.disabled
+    ? t('heteroAgent.antigravityQuota.disabled')
+    : bucket.remainingAmount !== null
+      ? t('heteroAgent.antigravityQuota.remainingAmount', { amount: bucket.remainingAmount })
+      : t('heteroAgent.antigravityQuota.unknown');
+
+/** Native groups as headings, each bucket as the shared window row used by Claude Code and Codex. */
 const AntigravityQuotaGroups = ({
   quota,
   now,
-  formatDuration,
+  renderWindow,
 }: {
   quota: AntigravityQuotaSnapshot;
-} & Pick<QuotaMenuHelpers<AntigravityQuotaSnapshot>, 'formatDuration' | 'now'>) => {
+} & Pick<QuotaBodyHelpers<AntigravityQuotaSnapshot>, 'now' | 'renderWindow'>) => {
   const { t } = useTranslation('chat');
   return (
-    <Flexbox gap={16}>
+    <Flexbox gap={12}>
       {quota.groups.map((group) => (
-        <Flexbox gap={8} key={group.name}>
-          <Text strong>{group.name}</Text>
+        <Flexbox gap={6} key={group.name}>
+          <Text strong style={{ fontSize: 12 }}>
+            {group.name}
+          </Text>
           {group.buckets.map((bucket) => {
-            const fraction = bucket.remainingFraction;
-            const label =
-              bucket.name === 'Weekly Limit Remaining'
-                ? t('heteroAgent.quota.weekly')
-                : bucket.name === 'Five Hour Limit Remaining'
-                  ? t('heteroAgent.antigravityQuota.fiveHour')
-                  : bucket.name;
-            const duration =
-              bucket.resetsAt === null ? undefined : formatDuration(bucket.resetsAt - now);
-            const value = bucket.disabled
-              ? t('heteroAgent.antigravityQuota.disabled')
-              : fraction !== null
-                ? `${fraction > 0 && fraction < 0.001 ? '<' : ''}${new Intl.NumberFormat(
-                    undefined,
-                    {
-                      style: 'percent',
-                      maximumFractionDigits: 1,
-                    },
-                  ).format(fraction > 0 && fraction < 0.001 ? 0.001 : fraction)}`
-                : bucket.remainingAmount !== null
-                  ? t('heteroAgent.antigravityQuota.remainingAmount', {
-                      amount: bucket.remainingAmount,
-                    })
-                  : t('heteroAgent.antigravityQuota.unknown');
+            const label = bucketLabel(t, bucket);
+            const window = toAntigravityWindow(bucket, now);
+            if (window) return renderWindow({ key: bucket.id, label, window });
             return (
-              <Flexbox gap={4} key={bucket.id}>
-                <Flexbox horizontal gap={8} justify="space-between">
-                  <Text>{label}</Text>
-                  <Text>{value}</Text>
-                </Flexbox>
-                {!bucket.disabled && fraction !== null && (
-                  <Progress
-                    aria-label={`${group.name}: ${label}`}
-                    percent={fraction * 100}
-                    showInfo={false}
-                    size="small"
-                  />
-                )}
-                {bucket.resetsAt !== null && !bucket.disabled && (
-                  <Text style={{ fontSize: 12 }} type="secondary">
-                    {bucket.resetsAt <= now
-                      ? t('heteroAgent.antigravityQuota.resetUnconfirmed')
-                      : duration
-                        ? t('heteroAgent.quota.resetsIn', { duration })
-                        : t('heteroAgent.quota.resetsSoon')}
-                  </Text>
-                )}
+              <Flexbox horizontal gap={8} justify="space-between" key={bucket.id}>
+                <Text style={{ fontSize: 12 }} type="secondary">
+                  {label}
+                </Text>
+                <Text style={{ fontSize: 12 }} type="secondary">
+                  {bucketFallbackText(t, bucket)}
+                </Text>
               </Flexbox>
             );
           })}
@@ -110,6 +93,23 @@ export const AntigravityQuotaMenu = ({
     () => (options?: { force?: boolean }) =>
       antigravityQuotaService.getQuota({ command, deviceId, env, force: options?.force }),
     [command, deviceId, env],
+  );
+  // Every bucket with a fraction is a window, so the trigger shows the tightest one per group
+  // (`Gemini 69% · Claude/GPT 100%`) without opening the panel.
+  const getWindows = useCallback(
+    (quota: AntigravityQuotaSnapshot): QuotaWindowItem[] => {
+      const now = Date.now();
+      return quota.groups.flatMap((group) =>
+        group.buckets.map((bucket) => ({
+          compactGroup: group.name,
+          compactLabel: antigravityGroupLabel(group),
+          key: `${group.name}:${bucket.id}`,
+          label: bucketLabel(t, bucket),
+          window: toAntigravityWindow(bucket, now),
+        })),
+      );
+    },
+    [t],
   );
   const errorText = (quota: AntigravityQuotaSnapshot) => {
     switch (quota.errorCode) {
@@ -136,21 +136,17 @@ export const AntigravityQuotaMenu = ({
       contentWidth={320}
       createErrorSnapshot={createErrorSnapshot}
       fetchQuota={fetchQuota}
-      getCompactItems={antigravityQuotaCompact}
       getErrorText={errorText}
       getRefreshErrorText={errorText}
       getUnavailableText={errorText}
-      getWindows={noWindows}
+      getWindows={getWindows}
       hasExtraData={hasBuckets}
-      renderBody={(quota, helpers) => <AntigravityQuotaGroups quota={quota} {...helpers} />}
       sourceKey={sourceKey}
       title={t('heteroAgent.antigravityQuota.title')}
       tooltip={t('heteroAgent.antigravityQuota.tooltip')}
-      getStaleNotice={(quota) =>
-        isAntigravityQuotaStale(quota, Date.now())
-          ? t('heteroAgent.antigravityQuota.stale')
-          : undefined
-      }
+      renderBody={(quota, { now, renderWindow }) => (
+        <AntigravityQuotaGroups now={now} quota={quota} renderWindow={renderWindow} />
+      )}
     />
   );
 };

@@ -1,3 +1,9 @@
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+import { readFileForExport } from '@lobechat/device-control/file-preview';
+import { initWorkspace } from '@lobechat/device-control/workspace';
 import type * as ModelBankModule from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -146,6 +152,7 @@ vi.mock('@/database/models/plugin', () => ({
 vi.mock('@/database/models/topic', () => ({
   TopicModel: vi.fn().mockImplementation(function () {
     return {
+      resolveConversationMode: vi.fn(async (_topicId: string, fallback: string) => fallback),
       create: vi.fn().mockResolvedValue({ id: 'topic-1' }),
       findById: mockTopicFindById,
       releaseTaskCallbackReservation: vi.fn().mockResolvedValue(undefined),
@@ -361,6 +368,86 @@ describe('AiAgentService.execAgent - topic working directory binding', () => {
     });
   });
 
+  it('can export from a cached external worktree on the first turn after desktop reconnects', async () => {
+    const dir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'resumed-worktree-')));
+    const repo = path.join(dir, 'repo');
+    const checkout = path.join(dir, 'worktree');
+    const config = { git: { activeWorktree: checkout }, path: repo };
+    const now = Date.now();
+    const home = vi.spyOn(os, 'homedir').mockReturnValue(dir);
+    try {
+      await Promise.all([mkdir(repo), mkdir(checkout)]);
+      const file = path.join(checkout, 'result.csv');
+      await writeFile(file, 'a,b');
+      // A restarted desktop restores the picker root, not the previously indexed checkout.
+      const approved = new Set([repo]);
+      mockInitWorkspace.mockImplementation(({ channel, scope }) =>
+        initWorkspace(
+          { scope },
+          channel === 'desktop'
+            ? {
+                approveProjectRoot: async (root) => {
+                  approved.add(await realpath(root));
+                },
+              }
+            : {},
+        ),
+      );
+      mockQueryDeviceList.mockResolvedValue([
+        {
+          channels: [
+            { channel: 'cli', connectedAt: new Date(now).toISOString() },
+            { channel: 'desktop', connectedAt: new Date(now - 1000).toISOString() },
+          ],
+          deviceId: DEVICE_ID,
+          online: true,
+          platform: 'darwin',
+        },
+      ]);
+      mockGetAgentConfig.mockResolvedValue(
+        createAgentConfig({ boundDeviceId: DEVICE_ID, executionTarget: 'device' }),
+      );
+      mockTopicFindById.mockResolvedValue({
+        id: 'topic-1',
+        metadata: {
+          boundDeviceId: DEVICE_ID,
+          workingDirectory: checkout,
+          workingDirectoryConfig: config,
+        },
+      });
+      const row = {
+        deviceId: DEVICE_ID,
+        workingDirs: [
+          {
+            ...config,
+            workspace: { instructions: [], skills: [] },
+            workspaceScannedAt: now - 2000,
+          },
+        ],
+      };
+      mockFindByDeviceId.mockResolvedValue(row);
+      mockUpdateDevice.mockImplementation((_id, update) => Object.assign(row, update));
+
+      await service.execAgent(topicRunInput());
+      await expect(
+        readFileForExport(
+          { approvedRoot: checkout, workingDirectory: checkout, path: file },
+          (root) => approved.has(root),
+        ),
+      ).resolves.toMatchObject({ base64: 'YSxi' });
+      await expect(
+        readFileForExport({ approvedRoot: dir, workingDirectory: dir, path: file }, (root) =>
+          approved.has(root),
+        ),
+      ).rejects.toThrow('outside the approved workspace');
+      await service.execAgent(topicRunInput());
+      expect(mockInitWorkspace).toHaveBeenCalledTimes(1);
+    } finally {
+      home.mockRestore();
+      await rm(dir, { force: true, recursive: true });
+    }
+  });
+
   it('serves a stale workspace scan and refreshes it after the response', async () => {
     // Two hours old: past the TTL, but still a usable description of the
     // project. The send must not wait on the device's directory walk.
@@ -382,6 +469,69 @@ describe('AiAgentService.execAgent - topic working directory binding', () => {
       boundDeviceId: DEVICE_ID,
       workingDirectory: '/repo/default',
       workingDirectoryConfig: { path: '/repo/default' },
+    });
+  });
+
+  describe('a skill picked for this turn', () => {
+    const skill = (name: string) => ({
+      description: `Use ${name}`,
+      name,
+      path: `/repo/default/.agents/skills/${name}/SKILL.md`,
+    });
+    const send = () =>
+      service.execAgent({
+        agentId: 'agent-1',
+        prompt: 'Hello',
+        selectedSkillIds: ['projectSkill:just-installed'],
+      });
+    const passedOperation = () => JSON.stringify(mockCreateOperation.mock.calls[0][0]);
+
+    const withFreshScan = (names: string[]) => {
+      mockFindByDeviceId.mockResolvedValue({
+        defaultCwd: '/repo/default',
+        deviceId: DEVICE_ID,
+        workingDirs: [
+          {
+            ...staleWorkspaceEntry(Date.now()),
+            workspace: { instructions: [], skills: names.map(skill) },
+          },
+        ],
+      });
+      mockGetAgentConfig.mockResolvedValue(
+        createAgentConfig({ boundDeviceId: DEVICE_ID, executionTarget: 'device' }),
+      );
+    };
+
+    it('scans again when the fresh cache does not know it yet', async () => {
+      // Regression: the composer lists skills live, but the run read a scan up
+      // to an hour old, so a skill installed since could be picked and not used.
+      withFreshScan(['old']);
+      mockInitWorkspace.mockResolvedValue({
+        instructions: [],
+        skills: [skill('old'), skill('just-installed')],
+      });
+
+      await send();
+
+      expect(mockInitWorkspace).toHaveBeenCalledTimes(1);
+      expect(passedOperation()).toContain('/just-installed/SKILL.md');
+    });
+
+    it('keeps the cached skills when that scan fails', async () => {
+      withFreshScan(['old']);
+      mockInitWorkspace.mockRejectedValue(new Error('device offline'));
+
+      await send();
+
+      expect(passedOperation()).toContain('/old/SKILL.md');
+    });
+
+    it('uses the cache when it already knows the skill', async () => {
+      withFreshScan(['just-installed']);
+
+      await send();
+
+      expect(mockInitWorkspace).not.toHaveBeenCalled();
     });
   });
 
@@ -496,6 +646,29 @@ describe('AiAgentService.execAgent - topic working directory binding', () => {
 
     expect(mockInitWorkspace).toHaveBeenCalledTimes(1);
     expect(mockUpdateDevice).toHaveBeenCalled();
+  });
+
+  it('keeps the topic directory for the prompt and tools when the device scan fails', async () => {
+    // The topic is pinned to a worktree on this device. The scan of it throws
+    // (gateway error, timeout); the directory itself came from the topic row,
+    // so the run must still start there instead of in the home folder.
+    mockTopicFindById.mockResolvedValue({
+      id: 'topic-1',
+      metadata: {
+        boundDeviceId: DEVICE_ID,
+        workingDirectory: WORKTREE_PATH,
+        workingDirectoryConfig: { git: { activeWorktree: WORKTREE_PATH }, path: SOURCE_PATH },
+      },
+    });
+    mockGetAgentConfig.mockResolvedValue(
+      createAgentConfig({ boundDeviceId: DEVICE_ID, executionTarget: 'device' }),
+    );
+    mockInitWorkspace.mockRejectedValue(new Error('gateway timeout'));
+
+    await service.execAgent(topicRunInput());
+
+    const operation = mockCreateOperation.mock.calls[0][0];
+    expect(operation.deviceSystemInfo?.workingDirectory).toBe(WORKTREE_PATH);
   });
 
   it('never rewrites a topic that is already pinned to a directory', async () => {
@@ -639,6 +812,63 @@ describe('AiAgentService.execAgent - topic working directory binding', () => {
     expect(mockUpdateTopicMetadata).not.toHaveBeenCalledWith(
       'topic-1',
       expect.objectContaining({ workingDirectory: expect.anything() }),
+    );
+  });
+
+  it('excludes disable-model-invocation and description-less skills from automatic discovery unless explicitly selected', async () => {
+    mockGetAgentConfig.mockResolvedValue(
+      createAgentConfig({ boundDeviceId: DEVICE_ID, executionTarget: 'device' }),
+    );
+    mockInitWorkspace.mockResolvedValue({
+      instructions: [],
+      skills: [
+        {
+          description: 'Visible device skill',
+          name: 'visible',
+          path: '/home/user/.agents/skills/visible/SKILL.md',
+          scope: 'device',
+        },
+        {
+          description: 'Manual-only deploy skill',
+          disableModelInvocation: true,
+          name: 'deploy',
+          path: '/home/user/.agents/skills/deploy/SKILL.md',
+          scope: 'device',
+        },
+        {
+          description: '   ',
+          name: 'undescribed',
+          path: '/project/.agents/skills/undescribed/SKILL.md',
+          scope: 'project',
+        },
+      ],
+    });
+
+    await service.execAgent(topicRunInput());
+
+    const defaultOperation = mockCreateOperation.mock.calls[0][0];
+    expect(defaultOperation.operationSkillSet?.skills).toEqual([
+      {
+        description: 'Visible device skill',
+        identifier: 'device:visible',
+        location: '/home/user/.agents/skills/visible/SKILL.md',
+        name: 'visible',
+        source: 'device',
+      },
+    ]);
+
+    mockCreateOperation.mockClear();
+    await service.execAgent({
+      ...topicRunInput(),
+      selectedSkillIds: ['projectSkill:deploy', 'projectSkill:undescribed'],
+    });
+
+    const selectedOperation = mockCreateOperation.mock.calls[0][0];
+    expect(
+      selectedOperation.operationSkillSet?.skills.map((s: { name: string }) => s.name),
+    ).toEqual(['visible', 'deploy', 'undescribed']);
+    expect(selectedOperation.operationSkillSet?.enabledPluginIds).toEqual(
+      expect.arrayContaining(['device:deploy', 'project:undescribed']),
     );
   });
 

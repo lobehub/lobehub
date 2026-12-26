@@ -22,6 +22,9 @@ export enum EventScore {
 
 type EventParams<T> = T & TraceEventBasePayload;
 
+const MODIFY_DIFF_MAX_EDIT_LENGTH = 2000;
+const MODIFY_DIFF_TIMEOUT_MS = 50;
+
 export class TraceEventClient {
   private _trace: LangfuseTraceClient;
   constructor(client: LangfuseTraceClient) {
@@ -108,7 +111,12 @@ export class TraceEventClient {
     const score = EventScore.Modify;
 
     // create update event
-    const diffs = diffChars(prev, next);
+    // the diff is best-effort metadata: give up on large or very different texts
+    // instead of spending unbounded CPU on it
+    const diffs = diffChars(prev, next, {
+      maxEditLength: MODIFY_DIFF_MAX_EDIT_LENGTH,
+      timeout: MODIFY_DIFF_TIMEOUT_MS,
+    });
     this._trace?.event({
       input: prev,
       metadata: { diffs, score },

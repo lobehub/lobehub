@@ -1,11 +1,12 @@
 import { stripAssistantReasoningForReplay } from '@lobechat/agent-runtime';
-import { getUnselectedBuiltinToolIds, getUserDisabledToolIds } from '@lobechat/builtin-tools';
+import { getUnavailableBuiltinToolIds, getUserDisabledToolIds } from '@lobechat/builtin-tools';
 import {
   REQUEST_AGENT_ID_HEADER,
   REQUEST_OPERATION_ID_HEADER,
   REQUEST_TOPIC_ID_HEADER,
   REQUEST_TRIGGER_HEADER,
 } from '@lobechat/const';
+import type { LobeToolManifest } from '@lobechat/context-engine';
 import { type FetchSSEOptions } from '@lobechat/fetch-sse';
 import { fetchSSE, standardizeAnimationStyle } from '@lobechat/fetch-sse';
 import type { ChatCompletionErrorPayload } from '@lobechat/model-runtime';
@@ -14,7 +15,10 @@ import { AgentRuntimeError } from '@lobechat/model-runtime/utils/createError';
 import {
   ChatErrorType,
   type ChatMessageError,
+  type ContextReplayInput,
+  type ContextReplaySnapshot,
   getAutoPluginIds,
+  getBuiltinOverrides,
   getOptedInPluginIds,
   type RequestTrigger,
   type RuntimeAdditionalContextFragment,
@@ -34,6 +38,8 @@ import { oneShotRelay } from '@/services/llmRelay';
 import { getAgentStoreState } from '@/store/agent';
 import { agentChatConfigSelectors, agentSelectors } from '@/store/agent/selectors';
 import { aiProviderSelectors, getAiInfraStoreState } from '@/store/aiInfra';
+import { getToolStoreState } from '@/store/tool';
+import { runtimeUninstalledBuiltinTools } from '@/store/tool/slices/builtin/projection';
 import { getUserStoreState, useUserStore } from '@/store/user';
 import {
   settingsSelectors,
@@ -49,7 +55,7 @@ import { API_ENDPOINTS } from '../_url';
 import { findDeploymentName, isEnableFetchOnClient, resolveRuntimeProvider } from './helper';
 import { type ResolvedAgentConfig } from './mecha';
 import {
-  contextEngineering,
+  contextEngineeringDetailed,
   getTargetAgentId,
   initializeWithClientStore,
   resolveBrowserModelParams,
@@ -73,6 +79,9 @@ export interface GetChatCompletionPayload extends Partial<Omit<ChatStreamPayload
    * budget is spent (planned by `shouldCompress`).
    */
   attachmentPreviewFileIds?: string[];
+  contextReplay?: ContextReplayInput;
+  discoveryExcludedToolIds?: string[];
+  discoveryManifests?: Record<string, LobeToolManifest>;
   groupId?: string;
   messages: UIChatMessage[];
   /**
@@ -84,6 +93,7 @@ export interface GetChatCompletionPayload extends Partial<Omit<ChatStreamPayload
 }
 
 export interface PreparedAssistantMessageContext {
+  contextReplaySnapshot?: ContextReplaySnapshot;
   options: FetchOptions;
   params: Partial<ChatStreamPayload>;
   /** Forced or configured `preserveThinking` for the payload, when the model supports it. */
@@ -150,10 +160,13 @@ class ChatService {
   buildAssistantMessageContext = async (
     {
       messages,
+      contextReplay,
       agentId,
       groupId,
       additionalContexts,
       attachmentPreviewFileIds,
+      discoveryExcludedToolIds,
+      discoveryManifests,
       topicId,
       resolvedAgentConfig,
       ...params
@@ -228,21 +241,24 @@ class ChatService {
 
     // Apply context engineering with preprocessing configuration
     // Note: agentConfig.systemRole is already resolved by resolveAgentConfig for builtin agents
-    const modelMessages = await contextEngineering({
+    const contextResult = await contextEngineeringDetailed({
+      contextReplay,
       agentId: targetAgentId,
       // `agentConfig.plugins` is the raw (pre-filter) field — `plugins` below
       // is already pinned-only (resolved upstream in agentConfigResolver).
       autoSkillIds: getAutoPluginIds(agentConfig.plugins),
-      // A connector the agent has not turned on is off for it, so it leaves the
-      // discovery list too; one this turn already enabled (an @-mention) stays.
+      // Apply the executing agent's connector preferences and scope to discovery.
       disabledPluginIds: [
         ...getUserDisabledToolIds(agentConfig.plugins, chatConfig),
-        ...getUnselectedBuiltinToolIds([
-          ...getOptedInPluginIds(agentConfig.plugins),
-          ...(enabledToolIds ?? []),
-        ]),
+        ...getUnavailableBuiltinToolIds(
+          [...getOptedInPluginIds(agentConfig.plugins), ...(enabledToolIds ?? [])],
+          chatConfig,
+          // A running conversation already has a scope-filtered manifest map.
+          discoveryManifests ? [] : runtimeUninstalledBuiltinTools(getToolStoreState()),
+          getBuiltinOverrides(agentConfig.plugins),
+        ),
         ...resolveAgentConnectorActivation(
-          { chatConfig, plugins: agentConfig.plugins },
+          { id: targetAgentId, chatConfig, plugins: agentConfig.plugins },
           enabledToolIds,
         ).offIds,
       ],
@@ -260,6 +276,8 @@ class ChatService {
       // Page editor context from agent runtime
       initialContext: options?.initialContext,
       inputTemplate: chatConfig.inputTemplate,
+      discoveryExcludedToolIds,
+      discoveryManifests,
       manifests: enabledManifests,
       messages: messagesForContext,
       model: payload.model,
@@ -276,13 +294,14 @@ class ChatService {
     });
 
     return {
+      contextReplaySnapshot: contextResult.metadata.contextReplaySnapshot,
       options: { ...options, agentId: targetAgentId, topicId },
       params: {
         ...params,
         ...modelParams.resolvedExtendParams,
         // Always present on the browser payload, even when unset.
         enabledSearch: modelParams.resolvedExtendParams?.enabledSearch,
-        messages: modelMessages,
+        messages: contextResult.messages,
         stream: modelParams.stream,
         tools,
       },
@@ -445,8 +464,8 @@ class ChatService {
     const { getBusinessTrpcHeaders } = await import('@/business/client/trpc-headers');
     Object.assign(headers as Record<string, string>, await getBusinessTrpcHeaders());
 
-    const { DEFAULT_MODEL_PROVIDER_LIST } = await import('model-bank/modelProviders');
-    const providerConfig = DEFAULT_MODEL_PROVIDER_LIST.find((item) => item.id === provider);
+    const { getDefaultModelProviderList } = await import('model-bank/modelProviders');
+    const providerConfig = getDefaultModelProviderList().find((item) => item.id === provider);
 
     const userPreferTransitionMode =
       userGeneralSettingsSelectors.transitionMode(getUserStoreState());

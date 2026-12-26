@@ -28,6 +28,7 @@ import {
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { getBenchmarkIcon } from '@/features/LobeBench/benchmarkIcon';
 import { openCreateBenchmarkModal } from '@/features/LobeBench/BenchmarkModal';
 import {
@@ -47,6 +48,7 @@ import {
   useLobeBenchExperiments,
 } from '@/features/LobeBench/useLobeBench';
 import NavItem from '@/features/NavPanel/components/NavItem';
+import SectionTitle, { useSectionTriggerStyle } from '@/features/NavPanel/components/SectionTitle';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
@@ -65,6 +67,7 @@ const useActiveKey = () => {
 };
 
 const Body = memo(() => {
+  const sectionTriggerStyle = useSectionTriggerStyle();
   const { t } = useTranslation('eval');
   const navigate = useWorkspaceAwareNavigate();
   const activeKey = useActiveKey();
@@ -124,12 +127,10 @@ const Body = memo(() => {
         style={{ gap: 8 }}
       >
         <AccordionItem value={'experiments'}>
-          <AccordionHeader style={{ paddingBlock: 4, paddingInline: '8px 4px' }}>
-            <AccordionTrigger>
+          <AccordionHeader>
+            <AccordionTrigger style={sectionTriggerStyle}>
               <Flexbox horizontal align="center" gap={4}>
-                <Text ellipsis fontSize={12} type={'secondary'} weight={500}>
-                  {t('lobeBench.sidebar.experiments')}
-                </Text>
+                <SectionTitle>{t('lobeBench.sidebar.experiments')}</SectionTitle>
                 {experiments.length > 0 && (
                   <Text fontSize={12} type="secondary">
                     {experiments.length}
@@ -155,7 +156,12 @@ const Body = memo(() => {
           <AccordionPanel>
             <Flexbox gap={1} paddingBlock={1}>
               {activeKey === 'new' && (
-                <NavItem active icon={Beaker} iconSize={16} title={t('lobeBench.sidebar.draft')} />
+                <NavItem
+                  active
+                  icon={Beaker}
+                  iconSize={ICON_SIZE.sm}
+                  title={t('lobeBench.sidebar.draft')}
+                />
               )}
               {!isInit && experiments.length === 0 ? (
                 <SkeletonList rows={2} />
@@ -172,7 +178,7 @@ const Body = memo(() => {
                     {
                       danger: true,
                       disabled: running,
-                      icon: <Trash2 size={16} />,
+                      icon: <Trash2 size="1em" />,
                       key: 'delete',
                       label: running ? t('lobeBench.experiment.delete.active') : t('common.delete'),
                       onClick: () =>
@@ -187,7 +193,7 @@ const Body = memo(() => {
                           active={current}
                           contextMenuItems={menu}
                           icon={Beaker}
-                          iconSize={16}
+                          iconSize={ICON_SIZE.sm}
                           loading={running}
                           title={experiment.name}
                           actions={
@@ -224,12 +230,10 @@ const Body = memo(() => {
         </AccordionItem>
         {/* Same three groups as the Evaluation Lab: experiments, benchmarks, datasets. */}
         <AccordionItem value={'benchmarks'}>
-          <AccordionHeader style={{ paddingBlock: 4, paddingInline: '8px 4px' }}>
-            <AccordionTrigger>
+          <AccordionHeader>
+            <AccordionTrigger style={sectionTriggerStyle}>
               <Flexbox horizontal align="center" gap={4}>
-                <Text ellipsis fontSize={12} type={'secondary'} weight={500}>
-                  {t('lobeBench.sidebar.benchmarks')}
-                </Text>
+                <SectionTitle>{t('lobeBench.sidebar.benchmarks')}</SectionTitle>
                 {benchmarks.length > 0 && (
                   <Text fontSize={12} type="secondary">
                     {benchmarks.length}
@@ -270,7 +274,7 @@ const Body = memo(() => {
                       <NavItem
                         active={activeKey === `benchmark-${benchmark.id}`}
                         icon={getBenchmarkIcon(benchmark.id)}
-                        iconSize={16}
+                        iconSize={ICON_SIZE.sm}
                         title={benchmark.name}
                       />,
                     )}
@@ -283,12 +287,10 @@ const Body = memo(() => {
         {/* The datasets the benchmarks are made of, then the account's own (cases
             picked from the library, or its own), flat like the Evaluation Lab's list. */}
         <AccordionItem value={'datasets'}>
-          <AccordionHeader style={{ paddingBlock: 4, paddingInline: '8px 4px' }}>
-            <AccordionTrigger>
+          <AccordionHeader>
+            <AccordionTrigger style={sectionTriggerStyle}>
               <Flexbox horizontal align="center" gap={4}>
-                <Text ellipsis fontSize={12} type={'secondary'} weight={500}>
-                  {t('lobeBench.sidebar.datasets')}
-                </Text>
+                <SectionTitle>{t('lobeBench.sidebar.datasets')}</SectionTitle>
                 {sidebarDatasets.length > 0 && (
                   <Text fontSize={12} type="secondary">
                     {sidebarDatasets.length}
@@ -327,7 +329,7 @@ const Body = memo(() => {
                       <NavItem
                         active={activeKey === `dataset-${dataset.id}`}
                         icon={Database}
-                        iconSize={16}
+                        iconSize={ICON_SIZE.sm}
                         title={dataset.name}
                       />,
                     )}

@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { memo, useCallback, useMemo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { benchmarkHomePath } from '@/features/LobeBench/experimentNavigation';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useEvalStore } from '@/store/eval';
@@ -95,7 +96,7 @@ const BenchmarkHead = memo<{ id: string }>(({ id }) => {
         <Center className={styles.menuIcon} style={{ minWidth: 16 }} width={16}>
           {(() => {
             const BIcon = getSystemIcon(b.id);
-            return <BIcon size={14} />;
+            return <BIcon size="1em" />;
           })()}
         </Center>
       ),
@@ -118,7 +119,7 @@ const BenchmarkHead = memo<{ id: string }>(({ id }) => {
       onClick={handleClick}
     >
       <Center style={{ minWidth: 32 }} width={32}>
-        <Icon size={18} />
+        <Icon size={ICON_SIZE.lg} />
       </Center>
       {!name ? (
         <Skeleton.Text width={80} />

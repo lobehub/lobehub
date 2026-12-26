@@ -5,8 +5,10 @@ import { t as i18nT } from 'i18next';
 import { DownloadIcon, InfoIcon, PanelRightCloseIcon } from 'lucide-react';
 import { memo, useState } from 'react';
 
+import FileUsageSection from '@/features/ResourceManager/components/FileUsage/FileUsageSection';
 import FileDetail from '@/features/ResourceManager/FileDetail';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
+import { useDensityTokens, useHeaderActionSize } from '@/styles/density';
 import { downloadFile } from '@/utils/client/downloadFile';
 
 import FilePreview from './FilePreview';
@@ -23,6 +25,8 @@ import { DETAIL_PANEL_MIN_WIDTH, useDetailPanelWidth } from './useDetailPanelWid
  */
 const FileDetailPanel = memo(() => {
   const theme = useTheme();
+  const { fontSize, headerHeight } = useDensityTokens();
+  const headerActionSize = useHeaderActionSize(true);
   const detailPanelId = useResourceManagerStore((s) => s.detailPanelId);
   const detailPanelIsPage = useResourceManagerStore((s) => s.detailPanelIsPage);
   const closeDetailPanel = useResourceManagerStore((s) => s.closeDetailPanel);
@@ -57,14 +61,14 @@ const FileDetailPanel = memo(() => {
             style={{
               flexShrink: 0,
               borderBottom: `1px solid ${cssVar.colorBorderSecondary}`,
-              minHeight: 48,
+              minHeight: headerHeight,
             }}
           >
             <span
               title={fileDetail.name}
               style={{
                 color: theme.colorText,
-                fontSize: 14,
+                fontSize,
                 fontWeight: 500,
                 minWidth: 0,
                 overflow: 'hidden',
@@ -78,6 +82,7 @@ const FileDetailPanel = memo(() => {
               {fileDetail.url && (
                 <ActionIcon
                   icon={DownloadIcon}
+                  size={headerActionSize}
                   title={i18nT('download', { ns: 'common' })}
                   onClick={() => {
                     if (fileDetail.url) downloadFile(fileDetail.url, fileDetail.name);
@@ -87,24 +92,43 @@ const FileDetailPanel = memo(() => {
               <ActionIcon
                 active={showProperties}
                 icon={InfoIcon}
+                size={headerActionSize}
                 title={i18nT('detail.basic.title', { ns: 'file' })}
                 onClick={() => setShowProperties((value) => !value)}
               />
               <ActionIcon
                 icon={PanelRightCloseIcon}
+                size={headerActionSize}
                 title={i18nT('close', { ns: 'common' })}
                 onClick={closeDetailPanel}
               />
             </Flexbox>
           </Flexbox>
           <Flexbox horizontal flex={1} style={{ minHeight: 0, overflow: 'hidden' }}>
-            <Flexbox flex={1} style={{ minHeight: 0, minWidth: 0, overflow: 'auto' }}>
-              {detailPanelIsPage && detailPanelId ? (
+            {detailPanelIsPage && detailPanelId ? (
+              <Flexbox flex={1} style={{ minHeight: 0, minWidth: 0, overflow: 'auto' }}>
                 <PagePreview id={detailPanelId} />
-              ) : (
-                <FilePreview file={fileDetail} />
-              )}
-            </Flexbox>
+              </Flexbox>
+            ) : (
+              <Flexbox flex={1} style={{ minHeight: 0, minWidth: 0 }}>
+                <Flexbox flex={1} style={{ minHeight: 0, overflow: 'auto' }}>
+                  <FilePreview file={fileDetail} />
+                </Flexbox>
+                {/* Under the preview, as wide as the dock: where the file is used. */}
+                <Flexbox
+                  style={{
+                    borderBlockStart: `1px solid ${cssVar.colorSplit}`,
+                    flexShrink: 0,
+                    maxHeight: '45%',
+                    overflow: 'auto',
+                    paddingBlock: 12,
+                    paddingInline: 16,
+                  }}
+                >
+                  <FileUsageSection fileId={fileDetail.fileId ?? fileDetail.id} />
+                </Flexbox>
+              </Flexbox>
+            )}
             {showProperties && (
               <Flexbox
                 style={{

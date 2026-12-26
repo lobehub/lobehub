@@ -26,7 +26,6 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
-import AddAgentMemberModal from '@/features/AddAgentMemberModal';
 import AssigneeAgentSelector from '@/features/AgentTasks/features/AssigneeAgentSelector';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { useAgentStore } from '@/store/agent';
@@ -35,9 +34,12 @@ import { useHomeStore } from '@/store/home';
 import { homeAgentListSelectors } from '@/store/home/selectors';
 import type { ProjectDetail } from '@/store/project';
 import { useProjectStore } from '@/store/project';
+import { useDensityTokens, useInterfaceDensity } from '@/styles/density';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { directoryAgentName } from '../WorkingDirectories/useDirectoryAgent';
 import { openEditMemberModal } from './EditMemberModal';
+import InviteAgentsModal from './InviteAgentsModal';
 
 type ProjectMember = NonNullable<ProjectDetail['agents']>[number];
 
@@ -45,7 +47,7 @@ const styles = stylex.create({
   agentLink: {
     display: 'flex',
     flex: '1',
-    gap: 12,
+    gap: densityTokens['--lobe-density-content-gap'],
     alignItems: 'center',
     minWidth: 0,
     color: 'inherit',
@@ -61,8 +63,10 @@ const rowStyle = (index: number) =>
 
 export function ProjectMemberSettings({ detail }: { detail: ProjectDetail }) {
   const { t } = useTranslation('project');
+  const { pageTitleFontSize } = useDensityTokens();
+  const compact = useInterfaceDensity() === 'compact';
+  const rowPaddingBlock = compact ? 8 : 16;
   const [inviteOpen, setInviteOpen] = useState(false);
-  const addProjectAgents = useProjectStore((s) => s.addProjectAgents);
   const updateProjectAgent = useProjectStore((s) => s.updateProjectAgent);
   const removeProjectAgent = useProjectStore((s) => s.removeProjectAgent);
   const replaceProjectCoordinator = useProjectStore((s) => s.replaceProjectCoordinator);
@@ -71,18 +75,6 @@ export function ProjectMemberSettings({ detail }: { detail: ProjectDetail }) {
   const members = detail.agents ?? [];
   // Other members cannot see a private agent, so a shared project only takes shared ones.
   const isShared = Boolean(detail.project.workspaceId) && detail.project.visibility === 'public';
-
-  const invite = async (agentIds: string[]) => {
-    try {
-      await addProjectAgents(projectId, agentIds);
-      setInviteOpen(false);
-      toast.success(t('members.invited', { count: agentIds.length }));
-    } catch (error) {
-      console.error('Failed to invite project agents', error);
-      toast.error(t('members.inviteFailed'));
-      throw error;
-    }
-  };
 
   const toggle = async (member: ProjectMember, enabled: boolean) => {
     try {
@@ -166,7 +158,7 @@ export function ProjectMemberSettings({ detail }: { detail: ProjectDetail }) {
     <Button
       disabled={!canManage}
       icon={UserPlusIcon}
-      type="primary"
+      variant="primary"
       onClick={() => setInviteOpen(true)}
     >
       {t('members.invite')}
@@ -177,7 +169,7 @@ export function ProjectMemberSettings({ detail }: { detail: ProjectDetail }) {
     <Flexbox gap={20}>
       <Flexbox horizontal align="flex-start" gap={16} justify="space-between">
         <Flexbox gap={6}>
-          <Text fontSize={16} weight={600}>
+          <Text fontSize={pageTitleFontSize} weight={600}>
             {t('settings.members')}
           </Text>
           <Text type="secondary">{t('members.description')}</Text>
@@ -203,7 +195,8 @@ export function ProjectMemberSettings({ detail }: { detail: ProjectDetail }) {
               align="center"
               gap={12}
               key={member.agent.id}
-              padding={16}
+              paddingBlock={rowPaddingBlock}
+              paddingInline={16}
               style={rowStyle(index)}
             >
               <WorkspaceLink
@@ -215,7 +208,7 @@ export function ProjectMemberSettings({ detail }: { detail: ProjectDetail }) {
                   avatar={member.agent.avatar}
                   background={member.agent.backgroundColor ?? undefined}
                   shape={'circle'}
-                  size={36}
+                  size={compact ? 28 : 36}
                   title={name}
                 />
                 <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
@@ -277,18 +270,17 @@ export function ProjectMemberSettings({ detail }: { detail: ProjectDetail }) {
           );
         })}
         {members.length <= 1 && (
-          <Flexbox gap={4} padding={16} style={rowStyle(members.length)}>
+          <Flexbox
+            gap={4}
+            paddingBlock={rowPaddingBlock}
+            paddingInline={16}
+            style={rowStyle(members.length)}
+          >
             <Text type="secondary">{t('members.empty')}</Text>
           </Flexbox>
         )}
       </Block>
-      <AddAgentMemberModal
-        existingMembers={members.map((member) => member.agent.id)}
-        open={inviteOpen}
-        sharedOnly={isShared}
-        onCancel={() => setInviteOpen(false)}
-        onConfirm={invite}
-      />
+      <InviteAgentsModal detail={detail} open={inviteOpen} onClose={() => setInviteOpen(false)} />
     </Flexbox>
   );
 }

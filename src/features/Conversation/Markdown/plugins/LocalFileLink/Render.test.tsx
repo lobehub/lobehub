@@ -137,7 +137,7 @@ describe('LocalFileLink Render', () => {
     fireEvent.click(link);
 
     expect(screen.getByTestId('file-icon')).toHaveAttribute('data-file-name', 'Group.tsx');
-    expect(screen.getByTestId('file-icon')).toHaveAttribute('data-size', '16');
+    expect(screen.getByTestId('file-icon')).toHaveAttribute('data-size', '14');
     expect(useChatStore.getState().openLocalFiles).toEqual([
       {
         allowExternalFilePreview: false,

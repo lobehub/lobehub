@@ -164,7 +164,7 @@ export const CriterionEditor = ({
         {onDelete ? (
           <Button
             danger
-            type={'text'}
+            variant={'ghost'}
             onClick={() => {
               onDelete();
               onClose();
@@ -180,7 +180,7 @@ export const CriterionEditor = ({
           <Button
             disabled={!draft.title.trim()}
             loading={saving}
-            type={'primary'}
+            variant={'primary'}
             onClick={handleSave}
           >
             {t(isNew ? 'criterion.add' : 'criterion.save')}

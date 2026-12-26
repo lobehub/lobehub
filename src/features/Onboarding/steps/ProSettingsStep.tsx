@@ -44,7 +44,7 @@ const ProSettingsStep = memo<ProSettingsStepProps>(({ onBack, onNext }) => {
         <Button
           disabled={isNavigating}
           icon={Undo2Icon}
-          type={'text'}
+          variant={'ghost'}
           style={{
             color: cssVar.colorTextDescription,
           }}
@@ -55,7 +55,7 @@ const ProSettingsStep = memo<ProSettingsStepProps>(({ onBack, onNext }) => {
         <Button
           disabled={isNavigating}
           style={{ minWidth: 120 }}
-          type="primary"
+          variant="primary"
           onClick={handleNext}
         >
           {t('next')}

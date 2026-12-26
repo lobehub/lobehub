@@ -11,11 +11,12 @@ import {
   FileTextIcon,
   Globe2Icon,
   GlobeIcon,
+  LibraryBigIcon,
   MessageCircleIcon,
   PanelRightCloseIcon,
   PlusIcon,
-  SearchIcon,
   Settings2Icon,
+  WrenchIcon,
 } from 'lucide-react';
 import { AnimatePresence } from 'motion/react';
 import * as m from 'motion/react-m';
@@ -33,7 +34,6 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
-import { DESKTOP_HEADER_ICON_SMALL_SIZE } from '@/const/layoutTokens';
 import { isDesktop } from '@/const/version';
 import {
   getPullRequestState,
@@ -51,8 +51,8 @@ import { getWorkingDirectoryPathString } from '@/helpers/workingDirectoryPath';
 import { useDeferredMount } from '@/hooks/useDeferredMount';
 import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useEffectiveWorkingDirectory } from '@/hooks/useEffectiveWorkingDirectory';
-import { useFindInTopicHotkey } from '@/hooks/useHotkeys';
 import { useLocalStorageState } from '@/hooks/useLocalStorageState';
+import { releaseClosedSidebarTabs } from '@/services/electron/browserTabs';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors, chatConfigByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
@@ -63,6 +63,14 @@ import { deviceSelectors, useDeviceStore } from '@/store/device';
 import { useElectronStore } from '@/store/electron';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
+import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
+import {
+  PanelDensityContext,
+  useDensityTokens,
+  useHeaderActionSize,
+  useInterfaceDensity,
+} from '@/styles/density';
+import { densityTokens, sidebarRow } from '@/styles/density.stylex';
 import { openTrustedExternalUrl } from '@/utils/openTrustedExternalUrl';
 
 import { type ComposerTarget, createComposerTarget, resolveThreadComposerTarget } from '../types';
@@ -73,23 +81,31 @@ import {
   BROWSER_TAB_PREFIX,
   type BrowserTabMetadata,
   isBrowserTab,
-  isCanvasTab,
   isDynamicTab,
   isMcpAppTab,
+  isWorkTab,
   type SidebarTabDescriptor,
 } from './dynamicTabs';
 import FilesPane from './Files/FilesPane';
 import { useFilesPaneLocation } from './Files/useFilesPaneLocation';
 import { sidebarWidthBudget } from './fitsBesidePortal';
-import { CANVAS_MIN_WIDTH, MAX_PANEL_WIDTH, MIN_PANEL_WIDTH, OVERVIEW_PANEL_WIDTH } from './layout';
+import {
+  CANVAS_MIN_WIDTH,
+  isResourceTab,
+  MAX_PANEL_WIDTH,
+  MIN_PANEL_WIDTH,
+  OVERVIEW_PANEL_WIDTH,
+  RESOURCE_MIN_WIDTH,
+} from './layout';
 import Overview from './Overview';
 import { getStatusDeviceId } from './Overview/overviewData';
+import { useShowWorkingOverview } from './overviewDefault';
 import OverviewSlot from './OverviewSlot';
 import PullRequestSidebarTab from './PullRequest/SidebarTab';
 import { useSidebarPullRequests } from './PullRequest/useSidebarPullRequests';
 import ResourcesSection from './ResourcesSection';
 import Review from './Review';
-import { TopicSearchPane } from './Search';
+import { useBrowserTabSync } from './useBrowserTabSync';
 import { useExtraWorkingSidebarTabs } from './useExtraWorkingSidebarTabs';
 import { useMcpAppSidebar } from './useMcpAppSidebar';
 import { useOpenMenuItems } from './useOpenMenuItems';
@@ -100,6 +116,7 @@ import WorkspaceTab from './WorkspaceTab';
 import WorksSection from './WorksSection';
 
 const ParamsSection = lazy(() => import('./ParamsSection'));
+const ToolsSection = lazy(() => import('./ToolsSection'));
 
 const styles = stylex.create({
   body: { overflowY: 'auto', flex: '1', minHeight: '0' },
@@ -107,7 +124,7 @@ const styles = stylex.create({
   header: { flexShrink: 0, minWidth: '0' },
   pane: { overflowY: 'auto', flex: '1', minHeight: '0' },
   paneHidden: { display: 'none' },
-  paramsLoading: { width: '100%', padding: '16px' },
+  paramsLoading: { width: '100%', padding: densityTokens['--lobe-density-card-padding'] },
   add: { flexShrink: 0 },
   overviewBody: { overflowY: 'auto', minHeight: '0' },
   overviewPanel: {
@@ -120,7 +137,7 @@ const styles = stylex.create({
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: cssVar.colorBorderSecondary,
-    borderRadius: '16px',
+    borderRadius: '12px',
     backgroundColor: cssVar.colorBgContainer,
     backgroundImage: 'none',
     boxShadow: cssVar.boxShadowTertiary,
@@ -133,7 +150,7 @@ const styles = stylex.create({
     height: '100%',
     paddingBlockStart: {
       'default': null,
-      '@container agent-chat-layout (min-width: 1200px)': '44px',
+      '@container agent-chat-layout (min-width: 1200px)': sidebarRow.headerHeight,
     },
   },
   tabs: {
@@ -141,7 +158,7 @@ const styles = stylex.create({
     'scrollbarWidth': 'none',
     'overflowX': 'auto',
     'display': 'flex',
-    'gap': '4px',
+    'gap': '2px',
     'alignItems': 'center',
     'minWidth': '0',
     '::-webkit-scrollbar': { display: 'none' },
@@ -167,6 +184,9 @@ interface AgentWorkingSidebarProps {
 }
 
 const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) => {
+  const interfaceDensity = useInterfaceDensity();
+  const { headerHeight } = useDensityTokens();
+  const headerActionSize = useHeaderActionSize(true);
   const { t } = useTranslation(['chat', 'setting']);
   // Keep the panel frame + tabs on the navigation commit; the pane contents
   // mount in a deferred follow-up pass behind a skeleton.
@@ -181,7 +201,6 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
     toggleTerminalPanel,
     setWorkingSidebarTab,
     showRightPanel,
-    showWorkingOverview,
     storedTab,
     tabRequest,
   ] = useGlobalStore((s) => [
@@ -197,10 +216,10 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
     // the resources pane's document fetch so a collapsed sidebar doesn't pull the
     // full agent-document list into the conversation's initial batch.
     s.status.showRightPanel,
-    systemStatusSelectors.showWorkingOverview(s),
     s.status.workingSidebarTab,
     s.status.workingSidebarTabRequest,
   ]);
+  const showWorkingOverview = useShowWorkingOverview();
   const overviewExitTransition = showRightPanel
     ? { ...OVERVIEW_TRANSITION, duration: 0.1 }
     : OVERVIEW_TRANSITION;
@@ -292,7 +311,6 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
   // WorkingDirectorySection: a persisted-worktree topic has no matching
   // `workingDirs` entry, and committing the worktree path as sourcePath would
   // rewrite the topic's repo source (see that component's comment).
-  const topicDeviceId = useChatStore((s) => topicSelectors.currentTopicMetadata(s)?.boundDeviceId);
   const deviceDirs = useDeviceStore(deviceSelectors.getDeviceWorkingDirs(targetDeviceId));
   const sourceWorkingDirectory = useMemo(() => {
     if (!workingDirectory) return undefined;
@@ -332,6 +350,7 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
     active: isSandboxExecution,
     directory: sandboxDirectory,
     directoryKnown: sandboxDirectoryKnown,
+    ephemeral: sandboxEphemeral,
     instanceId: sandboxInstanceId,
     topicId: sandboxTopicId,
   } = useSandboxFilesDirectory(activeAgentId ?? '', {
@@ -357,14 +376,6 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
   });
   const filesAvailable = !isChatMode && filesDirectory !== undefined;
   const reviewAvailable = (isLocalExecution || isDeviceMode) && !!workingDirectory && !!repoType;
-  const snapshotConfig =
-    (topicDeviceId ? topicDeviceId === targetDeviceId : isLocalExecution) &&
-    getWorkingDirEffectivePath(topicWorkingDirectoryConfig) === workingDirectory
-      ? topicWorkingDirectoryConfig
-      : deviceDirs.find((entry) => getWorkingDirEffectivePath(entry) === workingDirectory);
-  const isGithub =
-    repoType === 'github' || (!repoType && !!snapshotConfig?.git?.github?.pullRequest);
-  const gitPath = filesystemEnvironmentAvailable && isGithub ? workingDirectory : undefined;
   const {
     dismissPullRequest,
     linkPullRequest,
@@ -377,13 +388,11 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
   } = useSidebarPullRequests({
     available: filesystemEnvironmentAvailable && !!workingDirectory,
     deviceId: remoteDeviceId,
-    gitPath,
-    isGithub,
-    snapshot: snapshotConfig?.git,
     topicId,
     workingDirectory: sourceWorkingDirectory ?? workingDirectory,
   });
   const paramsAvailable = !isHetero;
+  const toolsAvailable = !isHetero && !isChatMode;
   // The in-app browser pages are renderer-retained Electron webviews — desktop only.
   const browserAvailable = isDesktop;
   const terminalAvailable = isDesktop;
@@ -412,27 +421,30 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
       ? currentPortalView.topicId
       : undefined;
   const isCurrentTopicComments = currentCommentTopicId === topicId;
-  const searchAvailable = !!topicId;
-  useFindInTopicHotkey(searchAvailable);
+  const agentLibraryEnabled = useServerConfigStore(serverConfigSelectors.enableAgentKnowledgeSpace);
   const tabDescriptors = useMemo<SidebarTabDescriptor[]>(
     () => [
       { icon: SkillsIcon, key: 'skills', label: t('workingPanel.resources.filter.skills') },
+      ...(toolsAvailable
+        ? [{ icon: WrenchIcon, key: 'tools', label: t('tools.picker.title', { ns: 'setting' }) }]
+        : []),
       // Documents / web resources are agent-document features — heterogeneous
       // agents only carry filesystem skills, so hide both tabs there.
       ...(isHetero
         ? []
         : [
             {
-              icon: FileTextIcon,
+              icon: agentLibraryEnabled ? LibraryBigIcon : FileTextIcon,
               key: 'documents',
-              label: t('workingPanel.resources.filter.documents'),
+              label: t(
+                agentLibraryEnabled
+                  ? 'workingPanel.resources.filter.library'
+                  : 'workingPanel.resources.filter.documents',
+              ),
             },
             { icon: GlobeIcon, key: 'web', label: t('workingPanel.resources.filter.web') },
           ]),
       { icon: BoxesIcon, key: 'works', label: t('workingPanel.works.title') },
-      ...(searchAvailable
-        ? [{ icon: SearchIcon, key: 'search', label: t('workingPanel.search.title') }]
-        : []),
       ...(commentsAvailable
         ? [{ icon: MessageCircleIcon, key: 'comments', label: t('topicComment.title') }]
         : []),
@@ -469,13 +481,14 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
       browserAvailable,
       extraTabs,
       commentsAvailable,
+      agentLibraryEnabled,
       filesAvailable,
       isHetero,
       paramsAvailable,
       pullRequest,
       reviewAvailable,
-      searchAvailable,
       t,
+      toolsAvailable,
     ],
   );
   const { enabled: mcpAppsEnabled } = useMcpAppSidebar(composerTarget);
@@ -488,7 +501,7 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
     (tab: string) =>
       availableTabs.has(tab) ||
       (browserAvailable && isBrowserTab(tab)) ||
-      isCanvasTab(tab) ||
+      isWorkTab(tab) ||
       (mcpAppsEnabled && isMcpAppTab(tab)),
     [availableTabs, browserAvailable, mcpAppsEnabled],
   );
@@ -496,12 +509,19 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
     ? `topic:${topicId}`
     : `draft:${activeAgentId ?? 'default'}:${workingDirectory ?? 'none'}`;
   const pinnedTabsAgentKey = activeAgentId ?? 'default';
+  const defaultBusinessTabs = useMemo(
+    () => extraTabs.filter((tab) => tab.defaultOpen),
+    [extraTabs],
+  );
   const defaultOpenedTabs = useMemo(
     () =>
-      [filesAvailable && 'files', 'skills', isHetero ? 'claudeMemory' : 'documents'].filter(
-        (tab): tab is string => !!tab && isAvailableTab(tab),
-      ),
-    [filesAvailable, isAvailableTab, isHetero],
+      [
+        filesAvailable && 'files',
+        'skills',
+        isHetero ? 'claudeMemory' : 'documents',
+        ...defaultBusinessTabs.map((tab) => tab.key),
+      ].filter((tab): tab is string => !!tab && isAvailableTab(tab)),
+    [defaultBusinessTabs, filesAvailable, isAvailableTab, isHetero],
   );
   const [openTabsByContext, setOpenTabsByContext] = useLocalStorageState<Record<string, string[]>>(
     OPEN_TABS_STORAGE_KEY,
@@ -556,6 +576,12 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
     },
     [defaultOpenedTabs, openTabsContextKey, setOpenTabsByContext],
   );
+
+  useBrowserTabSync({
+    baseSessionId: browserSessionId,
+    enabled: browserAvailable && !!topicId,
+    updateOpenedTabs,
+  });
 
   const updatePinnedTabs = useCallback(
     (updater: (tabs: string[]) => string[]) => {
@@ -676,6 +702,7 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
 
       const remainingTabs = openedTabs.filter((tab) => !removableTabs.has(tab));
       updateOpenedTabs(() => remainingTabs);
+      releaseClosedSidebarTabs(browserSessionId, [...removableTabs]);
       if (removableTabs.has(activeTab)) {
         const nextTab = remainingTabs.includes(fallbackTab)
           ? fallbackTab
@@ -689,6 +716,7 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
     },
     [
       activeTab,
+      browserSessionId,
       openedTabs,
       openTabsContextKey,
       pinnedTabsSet,
@@ -802,9 +830,11 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
   const reviewTwoPane = activeTab === 'review' && reviewAvailable && showReviewTree;
   const preferredMinWidth = reviewTwoPane
     ? TWO_PANE_MIN_WIDTH
-    : isCanvasTab(activeTab)
+    : isWorkTab(activeTab)
       ? CANVAS_MIN_WIDTH
-      : 0;
+      : isResourceTab(activeTab)
+        ? RESOURCE_MIN_WIDTH
+        : 0;
   const displayWidth = Math.max(storedWidth, preferredMinWidth);
   // Yield the row to conversation + portal when the three no longer fit. A
   // stored width that merely outgrew the current row (the user dragged the
@@ -838,6 +868,7 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
     scope: composerTarget.writable ? composerTarget.contextKey : undefined,
     terminalAvailable,
     toggleTerminalPanel,
+    topicId: topicId ?? undefined,
   });
 
   // The floating card keeps a 16px margin on each side.
@@ -867,6 +898,7 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
                 <Overview
                   active
                   agentId={activeAgentId}
+                  defaultBusinessTabs={defaultBusinessTabs}
                   deviceId={remoteDeviceId}
                   environmentAvailable={filesystemEnvironmentAvailable}
                   pullRequest={pullRequest}
@@ -894,7 +926,7 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
   );
 
   return (
-    <>
+    <PanelDensityContext value={interfaceDensity}>
       {overviewPanel}
       <TopicPullRequestProbes
         deviceId={remoteDeviceId}
@@ -923,9 +955,9 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
             align={'center'}
             className={stylex.props(styles.header).className}
             gap={4}
-            height={44}
+            height={headerHeight}
             justify={'space-between'}
-            paddingInline={4}
+            paddingInline={6}
           >
             <div {...stylex.props(styles.tabsArea)}>
               <div {...stylex.props(styles.tabs)} ref={tabsRef}>
@@ -958,7 +990,7 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
                 <ActionIcon
                   className={stylex.props(styles.add).className}
                   icon={PlusIcon}
-                  size={DESKTOP_HEADER_ICON_SMALL_SIZE}
+                  size={headerActionSize}
                   title={t('workingPanel.openMenu.title')}
                 />
               </DropdownMenu>
@@ -966,7 +998,7 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
             <ActionIcon
               className={stylex.props(styles.close).className}
               icon={PanelRightCloseIcon}
-              size={DESKTOP_HEADER_ICON_SMALL_SIZE}
+              size={headerActionSize}
               onClick={() => toggleRightPanel(false)}
             />
           </Flexbox>
@@ -982,6 +1014,7 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
               deviceId={filesDeviceId}
               directory={filesDirectory}
               prefetch={activeTab === 'files' && (!showRightPanel || !contentReady)}
+              sandboxEphemeral={sandboxEphemeral}
               sandboxInstanceId={isSandboxExecution ? sandboxInstanceId : undefined}
               sandboxTopicId={sandboxTopicId}
             />
@@ -998,20 +1031,6 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
                     <TopicCommentsSidebar />
                   </Flexbox>
                 )}
-                {!!topicId && (
-                  <Activity mode={showRightPanel && activeTab === 'search' ? 'visible' : 'hidden'}>
-                    <Flexbox
-                      className={stylex.props(styles.pane).className}
-                      style={{ overflow: 'hidden' }}
-                    >
-                      <TopicSearchPane
-                        active={!!showRightPanel && activeTab === 'search'}
-                        key={topicId}
-                        topicId={topicId}
-                      />
-                    </Flexbox>
-                  </Activity>
-                )}
                 {paramsAvailable && activeTab === 'params' && (
                   <Flexbox className={stylex.props(styles.pane).className}>
                     <Suspense
@@ -1023,6 +1042,23 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
                       }
                     >
                       <ParamsSection />
+                    </Suspense>
+                  </Flexbox>
+                )}
+                {toolsAvailable && activeTab === 'tools' && (
+                  <Flexbox
+                    className={stylex.props(styles.pane).className}
+                    style={{ overflow: 'hidden' }}
+                  >
+                    <Suspense
+                      fallback={
+                        <Skeleton.Text
+                          className={stylex.props(styles.paramsLoading).className}
+                          rows={6}
+                        />
+                      }
+                    >
+                      <ToolsSection />
                     </Suspense>
                   </Flexbox>
                 )}
@@ -1065,6 +1101,7 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
                   browserSessionId={browserSessionId}
                   composerTarget={composerTarget}
                   openedTabs={openedTabs}
+                  topicId={topicId ?? undefined}
                   visible={!!showRightPanel}
                   onCloseTab={closeTab}
                   onBrowserMetadataChange={(tab, metadata) => {
@@ -1117,7 +1154,7 @@ const AgentWorkingSidebar = memo<AgentWorkingSidebarProps>(({ availableWidth }) 
           </Flexbox>
         </Flexbox>
       </RightPanel>
-    </>
+    </PanelDensityContext>
   );
 });
 

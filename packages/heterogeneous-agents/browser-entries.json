@@ -1,1 +1,11 @@
-[".", "./client", "./errors", "./quota"]
+[
+  ".",
+  "./claudeCodePermission/shared",
+  "./codexAppServerArgs",
+  "./codexPlanMode",
+  "./connectAgent",
+  "./errors",
+  "./localSkillAgents",
+  "./quota",
+  "./textSnapshot"
+]

@@ -45,7 +45,7 @@ describe('FileShareModel', () => {
       const result = await shareModel.create(fileId);
 
       expect(result).toMatchObject({ fileId, userId, visibility: 'private' });
-      expect(result!.id).toHaveLength(16);
+      expect(result!.id).toMatch(/^[\w-]{22}$/);
     });
 
     it('creates a link share', async () => {
@@ -222,7 +222,7 @@ describe('FileShareModel', () => {
 
     it('scopes the share to the workspace', async () => {
       const share = await wsShareModel.create(wsFileId);
-      expect(share!.workspaceId).toBe(workspaceId);
+      expect(share).toMatchObject({ workspaceId });
     });
 
     it('still finds the share after switching visibility to link', async () => {

@@ -1,6 +1,14 @@
-import { Block, Divider, Flexbox, Highlighter, Text } from '@lobehub/ui';
+import {
+  ToolResult,
+  ToolResultCode,
+  ToolResultImages,
+  ToolResultSection,
+  ToolResultStatus,
+} from '@lobechat/shared-tool-ui/tool-result';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { imagesOf, withoutRenderedImageLinks } from '@/libs/toolResultImages';
 
 import Arguments from '../Arguments';
 
@@ -8,53 +16,59 @@ interface FallbackArgumentRenderProps {
   content: string;
   identifier?: string;
   messageId?: string;
+  pluginError?: { message?: string } | null;
+  pluginState?: unknown;
   requestArgs?: string;
   toolCallId: string;
 }
 
 export const FallbackArgumentRender = memo<FallbackArgumentRenderProps>(
-  ({ toolCallId, content, identifier, messageId, requestArgs }) => {
+  ({ toolCallId, content, identifier, messageId, pluginError, pluginState, requestArgs }) => {
     const { t } = useTranslation('plugin');
 
-    // Parse and display result content
-    const { data, language } = useMemo(() => {
+    // Parse and display result content after removing markdown copies of the
+    // images this card renders visually.
+    const { data, images, language, visibleContent } = useMemo(() => {
+      const images = imagesOf(pluginState);
+      const visibleContent = withoutRenderedImageLinks(content || '', images);
       try {
-        const parsed = JSON.parse(content || '');
+        const parsed = JSON.parse(visibleContent || '');
         // If parsed result is a string, return it directly
         if (typeof parsed === 'string') {
-          return { data: parsed, language: 'plaintext' };
+          return { data: parsed, images, language: 'plaintext', visibleContent };
         }
-        return { data: JSON.stringify(parsed, null, 2), language: 'json' };
+        return { data: JSON.stringify(parsed, null, 2), images, language: 'json', visibleContent };
       } catch {
-        return { data: content || '', language: 'plaintext' };
+        return { data: visibleContent || '', images, language: 'plaintext', visibleContent };
       }
-    }, [content]);
+    }, [content, pluginState]);
 
-    // Default render: show arguments and result
+    const errorMessage = pluginError?.message?.trim();
+    // A failed call usually carries the same sentence as its result, for the model.
+    const showResponse = !!visibleContent && visibleContent.trim() !== errorMessage;
+
+    // Default render: why it failed, then arguments and result
     return (
-      <Block id={toolCallId} variant={'outlined'} width={'100%'}>
-        <Arguments arguments={requestArgs} identifier={identifier} messageId={messageId} />
-        {content && (
-          <>
-            <Divider style={{ marginBlock: 0 }} />
-            <Flexbox paddingBlock={'8px 0'} paddingInline={16}>
-              <Text>{t('debug.response')}</Text>
-            </Flexbox>
-            <Highlighter
-              language={language}
-              variant={'filled'}
-              style={{
-                background: 'transparent',
-                borderRadius: 0,
-                maxHeight: 300,
-                overflow: 'auto',
-              }}
-            >
-              {data}
-            </Highlighter>
-          </>
+      <ToolResult id={toolCallId}>
+        {pluginError && (
+          <ToolResultStatus title={t('toolResult.failed')} tone={'error'}>
+            {errorMessage}
+          </ToolResultStatus>
         )}
-      </Block>
+        <ToolResultSection flush maxHeight={false}>
+          <Arguments arguments={requestArgs} identifier={identifier} messageId={messageId} />
+        </ToolResultSection>
+        {images.length > 0 && (
+          <ToolResultSection maxHeight={false}>
+            <ToolResultImages alt={`${identifier || 'tool'} tool result image`} images={images} />
+          </ToolResultSection>
+        )}
+        {showResponse && (
+          <ToolResultCode label={t('debug.response')} language={language} maxHeight={300}>
+            {data}
+          </ToolResultCode>
+        )}
+      </ToolResult>
     );
   },
 );

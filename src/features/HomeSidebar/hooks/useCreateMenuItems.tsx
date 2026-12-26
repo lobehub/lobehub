@@ -1,6 +1,6 @@
 import type { SFSymbol } from '@lobechat/electron-client-ipc';
 import type { ItemType } from '@lobehub/ui';
-import { Flexbox, Icon, Text, toast } from '@lobehub/ui';
+import { Icon, toast } from '@lobehub/ui';
 import { GroupBotSquareIcon } from '@lobehub/ui/icons';
 import {
   BotIcon,
@@ -8,7 +8,6 @@ import {
   FolderCogIcon,
   FolderPlus,
   ListPlusIcon,
-  MonitorSmartphone,
   Store,
 } from 'lucide-react';
 import { useCallback, useState } from 'react';
@@ -18,13 +17,13 @@ import useSWRMutation from 'swr/mutation';
 import { useGroupTemplates } from '@/components/ChatGroupWizard/templates';
 import { DEFAULT_CHAT_GROUP_CHAT_CONFIG } from '@/const/settings';
 import { useOpenCreateAgentModal } from '@/features/AgentIdentityModal/useOpenCreateAgentModal';
-import { openConnectAgentModal } from '@/features/ConnectAgent';
 import { useOptionalAgentModal } from '@/features/HomeSidebar/Body/Agent/ModalProvider';
 import { docsPagePath } from '@/features/ResourceHome/paths';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { usePermission } from '@/hooks/usePermission';
 import type { GroupMemberConfig } from '@/services/chatGroup';
 import { chatGroupService } from '@/services/chatGroup';
+import { isDocumentCountLimitError } from '@/services/document/countLimit';
 import { useAgentGroupStore } from '@/store/agentGroup';
 import { useHomeStore } from '@/store/home';
 import { pageActions } from '@/store/page';
@@ -247,7 +246,7 @@ export const useCreateMenuItems = () => {
         info.domEvent?.stopPropagation();
         if (!canCreate) return;
 
-        navigate('/community/agent');
+        navigate('/marketplace/agent');
       },
     }),
     [canCreate, navigate, t],
@@ -270,39 +269,6 @@ export const useCreateMenuItems = () => {
       },
     }),
     [navigate, t],
-  );
-
-  /**
-   * Connect Agent menu item — the unified device-first wizard for external
-   * agents installed on a local or connected machine.
-   */
-  const createConnectAgentMenuItem = useCallback(
-    (options?: CreateAgentOptions): MenuItem | null => {
-      return {
-        icon: <Icon icon={MonitorSmartphone} />,
-        disabled: !canCreate,
-        key: 'newPlatformAgent',
-        label: (
-          <Flexbox gap={1}>
-            <Text>{t('newPlatformAgent')}</Text>
-            <Text fontSize={12} type={'secondary'}>
-              {t('newPlatformAgentDesc')}
-            </Text>
-          </Flexbox>
-        ),
-        sfSymbol: 'laptopcomputer.and.iphone',
-        onClick: (info) => {
-          info.domEvent?.stopPropagation();
-          if (!canCreate) return;
-          openConnectAgentModal(
-            options?.groupId || options?.visibility
-              ? { groupId: options?.groupId, visibility: options?.visibility }
-              : undefined,
-          );
-        },
-      };
-    },
-    [t, canCreate],
   );
 
   /**
@@ -390,7 +356,9 @@ export const useCreateMenuItems = () => {
       navigate(docsPagePath(newPageId));
     } catch (error) {
       console.error('Failed to create page:', error);
-      toast.error(tFile('pageList.createFailed'));
+      if (!isDocumentCountLimitError(error)) {
+        toast.error(tFile('pageList.createFailed'));
+      }
     }
   }, [canCreate, tFile, navigate]);
 
@@ -418,15 +386,12 @@ export const useCreateMenuItems = () => {
    * Top-level create menu shown by the Agent section and header add buttons.
    *
    * Regression example: the Agent section + menu used to expose only local creation actions,
-   * so users had no visible entry to `/community/agent`.
+   * so users had no visible entry to `/marketplace/agent`.
    */
   const createTopLevelMenuItems = useCallback((): ItemType[] => {
-    const connectItem = createConnectAgentMenuItem();
-
     return [
       createAgentMenuItem(),
       createGroupChatMenuItem(),
-      ...(connectItem ? [{ type: 'divider' as const }, connectItem] : []),
       { type: 'divider' as const },
       createAgentListMenuItem(),
       createMarketAgentMenuItem(),
@@ -434,7 +399,6 @@ export const useCreateMenuItems = () => {
   }, [
     createAgentListMenuItem,
     createAgentMenuItem,
-    createConnectAgentMenuItem,
     createGroupChatMenuItem,
     createMarketAgentMenuItem,
   ]);
@@ -443,7 +407,6 @@ export const useCreateMenuItems = () => {
     configMenuItem,
     createAgentListMenuItem,
     createAgentMenuItem,
-    createConnectAgentMenuItem,
     createEmptyGroup,
     createGroupChatMenuItem,
     createGroupFromTemplate,

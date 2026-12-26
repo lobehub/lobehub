@@ -1,4 +1,10 @@
-import type { DeviceClient, DeviceMetricSample } from '@lobechat/types';
+import type {
+  AgentRunCredential,
+  CodexCollaborationMode,
+  DeviceClient,
+  DeviceMetricSample,
+  HeteroPermissionMode,
+} from '@lobechat/types';
 
 import {
   describeGatewayRequestFailure,
@@ -17,6 +23,10 @@ import type {
 } from './types';
 
 const DEFAULT_GATEWAY_TOOL_CALL_TIMEOUT_MS = 30_000;
+
+/** Replace every occurrence of `secret` in `text`. */
+const withoutSecret = (text: string, secret: string | undefined) =>
+  secret ? text.split(secret).join('[redacted]') : text;
 /**
  * Device *reads* are on the critical path of every routing decision, and `post`
  * has no deadline of its own — an unanswered read would otherwise hang for as
@@ -93,6 +103,11 @@ export type GatewayDispatchTarget =
 export interface GatewayHttpClientOptions {
   gatewayUrl: string;
   /**
+   * Extra headers for every request, e.g. one a proxy in front of the gateway looks for.
+   * `Authorization` and `Content-Type` are the client's own and ignored here.
+   */
+  headers?: Record<string, string>;
+  /**
    * Which device clients can serve a request, sent to the gateway as
    * `clientKinds` so it skips connections of other clients (one device can
    * hold the desktop app and `lh connect` at once). Return `undefined` when
@@ -104,11 +119,18 @@ export interface GatewayHttpClientOptions {
 
 export class GatewayHttpClient {
   private gatewayUrl: string;
+  private headers: Record<string, string>;
   private resolveClientKinds?: GatewayHttpClientOptions['resolveClientKinds'];
   private serviceToken: string;
 
   constructor(options: GatewayHttpClientOptions) {
     this.gatewayUrl = options.gatewayUrl;
+    // Header names are case-insensitive: `fetch` would join a second spelling with ours.
+    this.headers = Object.fromEntries(
+      Object.entries(options.headers ?? {}).filter(
+        ([name]) => !['authorization', 'content-type'].includes(name.toLowerCase()),
+      ),
+    );
     this.resolveClientKinds = options.resolveClientKinds;
     this.serviceToken = options.serviceToken;
   }
@@ -324,25 +346,49 @@ export class GatewayHttpClient {
   }
 
   async dispatchAgentRun(params: {
+    agentEnv?: Record<string, string>;
     agentId?: string;
     agentType: string;
     assistantMessageId: string;
     /** Resolved `lh hetero exec` wrapper args. */
     args?: string[];
+    /** See `AgentRunRequestMessage.brainExec`. */
+    brainExec?: AgentRunRequestMessage['brainExec'];
+    builtinTools?: AgentRunRequestMessage['builtinTools'];
+    callerTools?: AgentRunRequestMessage['callerTools'];
     claudeAccountRouting?: AgentRunRequestMessage['claudeAccountRouting'];
     claudeCodeEntrypoint?: string;
+    codexAccountRouting?: AgentRunRequestMessage['codexAccountRouting'];
     /** Restricts the run to connections of these clients; omitted means any client. */
     clientKinds?: DeviceClient[];
+    /** Codex Plan switch; see `AgentRunRequestMessage.collaborationMode`. */
+    collaborationMode?: CodexCollaborationMode;
+    /** Redeemed by the device for the run's credentials; see the request message. */
+    credentialTicket?: string;
     cwd?: string;
+    /** See `AgentRunRequestMessage.denyToolPermissions`. */
+    denyToolPermissions?: boolean;
     deviceId?: string;
+    /** See `AgentRunRequestMessage.handTools`. */
+    handTools?: AgentRunRequestMessage['handTools'];
     /** Image attachments forwarded into the `agent_run_request` message. */
     imageList?: Array<{ id?: string; url: string }>;
     jwt: string;
     operationId: string;
+    /** Claude Code permission mode; see `AgentRunRequestMessage.permissionMode`. */
+    permissionMode?: HeteroPermissionMode;
     prompt: string;
     resumeFallbackSystemContext?: string;
     resumeSessionId?: string;
+    /**
+     * Per-run credential; see `AgentRunRequestMessage.runCredential`. A secret:
+     * it travels only in the request body, which no failure path here echoes.
+     */
+    runCredential?: AgentRunCredential;
+    runtimePrompt?: AgentRunRequestMessage['runtimePrompt'];
     systemContext?: string;
+    /** See `AgentRunRequestMessage.systemPrompt`. */
+    systemPrompt?: string;
     timeout?: number;
     topicId: string;
     userId: string;
@@ -357,7 +403,12 @@ export class GatewayHttpClient {
   }): Promise<{ success: boolean; error?: string; errorData?: DeviceUnavailableErrorData }> {
     const res = await this.post('/api/device/agent/run', params);
     if (!res.ok) {
-      const text = await res.text().catch(() => '');
+      // A gateway that echoes the request in its error must not carry the
+      // run credential into the error this returns (and the logs it reaches).
+      const text = withoutSecret(
+        await res.text().catch(() => ''),
+        params.runCredential?.secret.token,
+      );
       const failure = describeGatewayResponseFailure(res.status, text, 'agent run', params);
       return {
         error: failure.error,
@@ -367,8 +418,14 @@ export class GatewayHttpClient {
     }
     const data = await res.json().catch(() => null);
     if (data && (data.success === false || data.status === 'rejected')) {
+      // A device's own refusal (`status: 'rejected'` + free-text reason) is tagged
+      // so callers can show its reason; a gateway code in `error` stays verbatim.
+      const rejection =
+        data.status === 'rejected' && typeof data.reason === 'string' && data.reason.trim()
+          ? `DEVICE_REJECTED: ${data.reason.trim()}`
+          : undefined;
       return {
-        error: data.error ?? data.reason ?? 'DEVICE_REJECTED',
+        error: rejection ?? data.error ?? data.reason ?? 'DEVICE_REJECTED',
         success: false,
       };
     }
@@ -560,6 +617,7 @@ export class GatewayHttpClient {
     return fetch(`${this.gatewayUrl}${path}`, {
       body: JSON.stringify(body),
       headers: {
+        ...this.headers,
         'Authorization': `Bearer ${this.serviceToken}`,
         'Content-Type': 'application/json',
       },
@@ -571,7 +629,7 @@ export class GatewayHttpClient {
   /** Bodyless service-authenticated call, for the registry's GET/DELETE routes. */
   private request(path: string, method: 'DELETE' | 'GET'): Promise<Response> {
     return fetch(`${this.gatewayUrl}${path}`, {
-      headers: { Authorization: `Bearer ${this.serviceToken}` },
+      headers: { ...this.headers, Authorization: `Bearer ${this.serviceToken}` },
       method,
       signal: AbortSignal.timeout(DEVICE_QUERY_TIMEOUT_MS),
     });

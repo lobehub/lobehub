@@ -11,7 +11,7 @@ vi.mock('@/components/StreamingMarkdown', () => ({
   default: ({ children }: { children?: string }) => children || null,
 }));
 
-describe('lobe-page-agent render gallery fixtures', () => {
+describe('builtin-page-agent render gallery fixtures', () => {
   beforeAll(() => {
     registerBuiltinToolSurfaces();
   });
@@ -26,7 +26,7 @@ describe('lobe-page-agent render gallery fixtures', () => {
   });
 
   it('renders the registered initPage streaming preview from the demo payload', async () => {
-    const Streaming = getBuiltinStreaming('lobe-page-agent', 'initPage');
+    const Streaming = getBuiltinStreaming('builtin-page-agent', 'initPage');
     const variant = lobePageAgent.fixtures.initPage.variants[0];
     const props = deriveFixtureProps(variant, 'streaming');
 
@@ -36,7 +36,7 @@ describe('lobe-page-agent render gallery fixtures', () => {
       createElement(Streaming as any, {
         apiName: 'initPage',
         args: props.args,
-        identifier: 'lobe-page-agent',
+        identifier: 'builtin-page-agent',
         messageId: 'demo-message',
         toolCallId: 'demo-tool-call',
       }),

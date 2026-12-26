@@ -3,21 +3,30 @@ import type { ReactNode } from 'react';
 import CouncilList from '../../AgentCouncil/components/CouncilList';
 import type { GroupChainView } from './groupChain';
 import {
-  hasPendingIntervention,
-  hasRenderedContentAfter,
   isEmptyBlock,
+  isWorkflowSegmentChromeComplete,
   shouldInlineWorkflowSegment,
   withMarkdownStreamingState,
 } from './groupChain';
 import GroupItem from './GroupItem';
+import { findRevealBlockIndex, type RevealTarget } from './revealTarget';
 import type { GroupRenderSegment } from './segments';
 import WorkflowCollapse, { type WorkflowExpandLevelDefault } from './WorkflowCollapse';
+import WorkflowExpandedList from './WorkflowExpandedList';
 
 export interface ChainSegmentRenderOptions {
+  /**
+   * Render a multi-tool workflow as its bare step list, without the
+   * `WorkflowCollapse` summary row. Set when the segment is the only workflow
+   * inside a `ProcessFold`: the fold header already summarizes and toggles the
+   * same work, so a nested "N calls" row would only cost the reader another click.
+   */
+  bareWorkflow?: boolean;
   defaultWorkflowExpandLevel?: WorkflowExpandLevelDefault;
   disableEditing?: boolean;
   enableProcessFold?: boolean;
   messageIndex: number;
+  revealTarget?: RevealTarget;
 }
 
 /**
@@ -37,19 +46,38 @@ export const getChainSegmentKey = (view: GroupChainView, segment: GroupRenderSeg
   return segment.block.renderKey ?? `${view.id}.${segment.block.id}.${index}`;
 };
 
+/**
+ * Whether a workflow segment renders behind its own "N calls" summary row
+ * (`WorkflowCollapse`). Standalone breakouts (e.g. image reads), tool-less
+ * segments (e.g. trailing reasoning after a breakout tool), and single-tool
+ * segments render inline instead, so they never add a summary row.
+ */
+export const isCollapsibleWorkflowSegment = (segment: GroupRenderSegment): boolean =>
+  segment.kind === 'workflow' &&
+  segment.blocks.length > 0 &&
+  !segment.standalone &&
+  !shouldInlineWorkflowSegment(segment.blocks);
+
 export const renderChainSegment = (
   view: GroupChainView,
   segment: GroupRenderSegment,
   options: ChainSegmentRenderOptions,
 ): ReactNode => {
   const { contentId, id, isGenerating, lastBlockId, segments } = view;
-  const { defaultWorkflowExpandLevel, disableEditing, enableProcessFold, messageIndex } = options;
+  const {
+    bareWorkflow,
+    defaultWorkflowExpandLevel,
+    disableEditing,
+    enableProcessFold,
+    messageIndex,
+    revealTarget,
+  } = options;
   const index = segments.indexOf(segment);
 
   if (segment.kind === 'workflow') {
     if (segment.blocks.length === 0) return null;
 
-    if (segment.standalone || shouldInlineWorkflowSegment(segment.blocks)) {
+    if (!isCollapsibleWorkflowSegment(segment)) {
       return segment.blocks.map((block, blockIndex) => {
         const item = withMarkdownStreamingState(block, lastBlockId);
         if (!isGenerating && isEmptyBlock(item)) return null;
@@ -67,6 +95,21 @@ export const renderChainSegment = (
       });
     }
 
+    if (bareWorkflow) {
+      const bareBlocks = segment.blocks.map((block) =>
+        withMarkdownStreamingState(block, lastBlockId),
+      );
+      return (
+        <WorkflowExpandedList
+          assistantId={id}
+          blocks={bareBlocks}
+          disableEditing={disableEditing}
+          key={segment.blocks[0]?.renderKey ?? `${id}.workflow.${index}`}
+          revealIndex={findRevealBlockIndex(bareBlocks, revealTarget?.messageId)}
+        />
+      );
+    }
+
     return (
       <WorkflowCollapse
         assistantMessageId={id}
@@ -74,6 +117,7 @@ export const renderChainSegment = (
         defaultWorkflowExpandLevel={defaultWorkflowExpandLevel}
         disableEditing={disableEditing}
         key={segment.blocks[0]?.renderKey ?? `${id}.workflow.${index}`}
+        revealTarget={revealTarget}
         // While the turn's operation is still running, process folding may
         // take over the moment it ends: the segment tree re-parents into
         // ProcessFold, which remounts WorkflowCollapse already collapsed —
@@ -83,10 +127,7 @@ export const renderChainSegment = (
         // (tool-only turn, no final answer), suppression releases and
         // WorkflowCollapse applies its completion level then.
         suppressAutoCollapse={!!enableProcessFold && view.hasActiveOperation}
-        workflowChromeComplete={
-          view.workflowChromeComplete ||
-          (hasRenderedContentAfter(segments, index) && !hasPendingIntervention(segment.blocks))
-        }
+        workflowChromeComplete={isWorkflowSegmentChromeComplete(view, index, segment.blocks)}
       />
     );
   }

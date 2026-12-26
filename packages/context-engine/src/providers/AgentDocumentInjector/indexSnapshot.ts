@@ -321,7 +321,10 @@ export interface ResolveAgentDocumentIndexInput {
    * refreshed for free. Same test as `StaleToolResultTrimProcessor`.
    */
   cacheTtlMs: number;
-  /** Live documents of the agent. */
+  /**
+   * Live documents of the agent. Unused when the pinned snapshot is reused
+   * (`reusablePinnedAgentDocumentIndex`).
+   */
   docs: AgentContextDocument[];
   /** The conversation the step runs on. */
   messages: TurnMessage[];
@@ -347,6 +350,26 @@ export interface ResolvedAgentDocumentIndex {
   store: boolean;
 }
 
+const latestCompressionId = (messages: TurnMessage[]): string | undefined =>
+  messages.findLast((m) => m.role === 'compressedGroup')?.id;
+
+/**
+ * The snapshot the run already pinned, when this step keeps rendering from it.
+ *
+ * Such a step reads no progressive document: the index renders the pinned rows,
+ * so a caller can skip loading them (an agent can hold over 10k). A new history
+ * compression takes a fresh snapshot, which needs them again.
+ */
+export function reusablePinnedAgentDocumentIndex({
+  messages,
+  pinned,
+}: Pick<ResolveAgentDocumentIndexInput, 'messages' | 'pinned'>):
+  AgentDocumentIndexSnapshot | undefined {
+  return isSnapshot(pinned) && pinned.compressionId === latestCompressionId(messages)
+    ? pinned
+    : undefined;
+}
+
 /**
  * Pick the snapshot a step renders from.
  *
@@ -366,11 +389,10 @@ export function resolveAgentDocumentIndex({
   stored,
   visibleMessages = messages,
 }: ResolveAgentDocumentIndexInput): ResolvedAgentDocumentIndex {
-  const compressionId = messages.findLast((m) => m.role === 'compressedGroup')?.id;
+  const reused = reusablePinnedAgentDocumentIndex({ messages, pinned });
+  if (reused) return { pin: false, snapshot: reused, store: false };
 
-  if (isSnapshot(pinned) && pinned.compressionId === compressionId) {
-    return { pin: false, snapshot: pinned, store: false };
-  }
+  const compressionId = latestCompressionId(messages);
 
   const lastUserIndex = messages.findLastIndex((m) => m.role === 'user');
   const lastUser = messages[lastUserIndex];
@@ -410,6 +432,27 @@ const formatChangeSize = (length: number | undefined): string => {
   return `${(length / 1_000_000).toFixed(1)}M`;
 };
 
+/** How many changes one note spells out; importing a folder of files changes hundreds at once. */
+export const AGENT_DOCUMENT_NOTE_MAX_ROWS = 50;
+
+/** What a reader must not miss first: a deleted document, then a stale one, then a new one. */
+const CHANGE_PRIORITY: Record<AgentDocumentChangeKind, number> = {
+  deleted: 0,
+  edited: 1,
+  created: 2,
+};
+
+const listedChanges = (changes: AgentDocumentChange[]): AgentDocumentChange[] =>
+  changes.length <= AGENT_DOCUMENT_NOTE_MAX_ROWS
+    ? changes
+    : [...changes]
+        .sort(
+          (a, b) =>
+            CHANGE_PRIORITY[a.kind] - CHANGE_PRIORITY[b.kind] ||
+            (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''),
+        )
+        .slice(0, AGENT_DOCUMENT_NOTE_MAX_ROWS);
+
 const CHANGE_LABEL: Record<AgentDocumentChangeKind, string> = {
   created: 'created',
   deleted: 'deleted',
@@ -424,7 +467,9 @@ const CHANGE_LABEL: Record<AgentDocumentChangeKind, string> = {
  *   deleted  Old draft     4be2…       —     —
  */
 export function formatAgentDocumentChanges(changes: AgentDocumentChange[]): string {
-  const rows = changes.map((change) => ({
+  const listed = listedChanges(changes);
+  const omitted = changes.length - listed.length;
+  const rows = listed.map((change) => ({
     change: CHANGE_LABEL[change.kind],
     id: change.id,
     size: change.kind === 'deleted' ? '—' : formatChangeSize(change.contentCharCount),
@@ -469,6 +514,9 @@ export function formatAgentDocumentChanges(changes: AgentDocumentChange[]): stri
       // until it was told so explicitly (agent-document-index-ab eval).
       (hasEdited
         ? ' Content read earlier from an edited document is outdated; read it again before using it.'
+        : '') +
+      (omitted > 0
+        ? ` ${omitted} more changed and are not listed here; call listDocuments for the current list.`
         : ''),
     '',
     line(['CHANGE', 'TITLE', 'ID', 'SIZE', 'UPDATED']),

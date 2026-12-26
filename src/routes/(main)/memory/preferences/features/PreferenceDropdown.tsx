@@ -42,14 +42,14 @@ const PreferenceDropdown = memo<PreferenceDropdownProps>(({ id, size = 'small' }
 
   const menuItems = [
     {
-      icon: <Pencil size={14} />,
+      icon: <Pencil size="1em" />,
       key: 'edit',
       label: t('preference.actions.edit'),
       onClick: handleMenuClick,
     },
     {
       danger: true,
-      icon: <Trash2 size={14} />,
+      icon: <Trash2 size="1em" />,
       key: 'delete',
       label: t('preference.actions.delete'),
       onClick: handleMenuClick,

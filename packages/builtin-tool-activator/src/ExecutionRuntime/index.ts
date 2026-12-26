@@ -1,4 +1,5 @@
 import type { BuiltinServerRuntimeOutput } from '@lobechat/types';
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 import { Md5 } from 'ts-md5';
 
 import type {
@@ -28,8 +29,20 @@ export interface ToolManifestInfo {
   type?: string;
 }
 
+export interface ActivateSkillOptions {
+  /**
+   * The name is an `activateTools` identifier that matched no tool, tried as a
+   * skill name. A miss then means the identifier names nothing, not that a
+   * skill failed to open.
+   */
+  probe?: boolean;
+}
+
 export interface ActivatorRuntimeService {
-  activateSkill?: (args: ActivateSkillParams) => Promise<BuiltinServerRuntimeOutput>;
+  activateSkill?: (
+    args: ActivateSkillParams,
+    options?: ActivateSkillOptions,
+  ) => Promise<BuiltinServerRuntimeOutput>;
   /**
    * Why an identifier that exists is withheld from this run, if the host knows.
    * A bare "Not found" for a tool the model has seen before reads as a typo, so
@@ -37,7 +50,11 @@ export interface ActivatorRuntimeService {
    */
   explainNotFound?: (identifier: string) => string | undefined;
   getActivatedToolIds: () => string[];
-  getToolManifests: (identifiers: string[]) => Promise<ToolManifestInfo[]>;
+  /**
+   * `run` is the conversation the activation runs in: what is discoverable
+   * (a private agent's own connectors among it) depends on it.
+   */
+  getToolManifests: (identifiers: string[], run?: ActivatorRun) => Promise<ToolManifestInfo[]>;
   /**
    * Full list of discoverable tool manifests for this run, when the host can
    * provide it. Two uses, both about requests the identifier-keyed
@@ -54,8 +71,14 @@ export interface ActivatorRuntimeService {
    * Scoping to discoverable tools stays the host's responsibility, same as
    * `getToolManifests`.
    */
-  listToolManifests?: () => Promise<ToolManifestInfo[]>;
+  listToolManifests?: (run?: ActivatorRun) => Promise<ToolManifestInfo[]>;
   markActivated: (identifiers: string[]) => void;
+}
+
+/** The conversation an activation runs in. */
+export interface ActivatorRun {
+  agentId?: string;
+  topicId?: string;
 }
 
 export interface ActivatorExecutionRuntimeOptions {
@@ -187,6 +210,15 @@ const resolveActivationIdentifier = (
  * - separator-free bare names (`search`) — no identifier to probe, and the
  *   unique bare-API match needs the full list's `apiDescriptions`.
  */
+/**
+ * A prompt, skill or earlier message may still name a builtin tool by the id it
+ * had before a rename, alone or as the first segment of a wire name.
+ */
+const toCurrentRequest = (requested: string): string => {
+  const [identifier, ...rest] = requested.split(TOOL_NAME_SEPARATOR);
+  return [normalizeBuiltinToolIdentifier(identifier), ...rest].join(TOOL_NAME_SEPARATOR);
+};
+
 const needsDiscoveryList = (identifiers: string[]): boolean =>
   identifiers.some((id) => {
     const separatorIndex = id.indexOf(TOOL_NAME_SEPARATOR);
@@ -212,8 +244,11 @@ export class ActivatorExecutionRuntime {
     return this.service.activateSkill(args);
   }
 
-  async activateTools(args: ActivateToolsParams): Promise<BuiltinServerRuntimeOutput> {
-    const { identifiers } = args;
+  async activateTools(
+    args: ActivateToolsParams,
+    run?: ActivatorRun,
+  ): Promise<BuiltinServerRuntimeOutput> {
+    const identifiers = args.identifiers?.map(toCurrentRequest);
 
     if (!identifiers || identifiers.length === 0) {
       return {
@@ -250,6 +285,7 @@ export class ActivatorExecutionRuntime {
           const prefix = id.slice(0, separatorIndex);
           return prefix !== id ? [id, prefix] : [id];
         }),
+        run,
       );
       const unresolved = identifiers.filter(
         (id) => resolveActivationIdentifier(id, discoveryManifests) === undefined,
@@ -259,7 +295,7 @@ export class ActivatorExecutionRuntime {
         needsDiscoveryList(unresolved) &&
         typeof this.service.listToolManifests === 'function'
       ) {
-        discoveryManifests = await this.service.listToolManifests();
+        discoveryManifests = await this.service.listToolManifests(run);
       }
       // Deduplicate after resolution: two wire names of the same plugin
       // (`lobe-web-browsing____search`, `…____crawlSinglePage`) both resolve
@@ -283,7 +319,7 @@ export class ActivatorExecutionRuntime {
       }
 
       // Fetch manifests for tools to activate
-      const manifests = await this.service.getToolManifests(toActivate);
+      const manifests = await this.service.getToolManifests(toActivate, run);
 
       const foundIdentifiers = new Set(manifests.map((m) => m.identifier));
       const notFoundAsTools = toActivate.filter((id) => !foundIdentifiers.has(id));
@@ -295,7 +331,7 @@ export class ActivatorExecutionRuntime {
       if (notFoundAsTools.length > 0 && this.service.activateSkill) {
         for (const id of notFoundAsTools) {
           try {
-            const skillResult = await this.service.activateSkill({ name: id });
+            const skillResult = await this.service.activateSkill({ name: id }, { probe: true });
             if (skillResult.success) {
               activatedSkillResults.push(skillResult);
             } else {
@@ -339,10 +375,8 @@ export class ActivatorExecutionRuntime {
         parts.push('Usage instructions for the activated items are in the system prompt.');
       }
 
-      if (activatedSkillResults.length > 0) {
-        for (const skillResult of activatedSkillResults) {
-          parts.push(skillResult.content);
-        }
+      for (const skillResult of activatedSkillResults) {
+        parts.push(skillResult.content);
       }
 
       if (alreadyActiveList.length > 0) {

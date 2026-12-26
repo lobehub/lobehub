@@ -3,6 +3,7 @@ import { searchElasticsearchCandidates } from './elasticsearch/candidates';
 import {
   hydrateAgents,
   hydrateChatGroups,
+  hydrateFileContents,
   hydrateFiles,
   hydrateFolders,
   hydrateKnowledgeBaseDocuments,
@@ -239,6 +240,23 @@ export class ElasticsearchFtsSearchBackend implements FtsSearchBackend {
             hits,
             request.scope,
             limit,
+            query,
+            request.filters.excludeKnowledgeBaseIds,
+            request.filters.excludeFileDerived,
+          ),
+        ),
+      };
+    }
+    if (target.documentKind === 'fileContent') {
+      return {
+        candidates,
+        items: await this.observe(entity, 'pg_hydration', () =>
+          hydrateFileContents(
+            this.db,
+            hits,
+            request.scope,
+            limit,
+            query,
             request.filters.excludeKnowledgeBaseIds,
           ),
         ),
@@ -311,6 +329,7 @@ export class ElasticsearchFtsSearchBackend implements FtsSearchBackend {
                 request.scope,
                 pageHits.length,
                 request.filters.agentId,
+                request.filters.sort,
               ),
             )
           : await this.observe(entity, 'pg_hydration', () =>
@@ -320,6 +339,7 @@ export class ElasticsearchFtsSearchBackend implements FtsSearchBackend {
                 request.scope,
                 pageHits.length,
                 request.filters.agentId,
+                request.filters.sort,
               ),
             );
       for (const item of pageItems) visibleItems.set(item.id, item);
@@ -343,11 +363,15 @@ export class ElasticsearchFtsSearchBackend implements FtsSearchBackend {
         const score = hitById.get(item.id)?.score ?? 0;
         return { ...item, relevance: maxScore > 0 ? 1 + 2 * (1 - score / maxScore) : 3 };
       })
-      .sort((left, right) =>
-        entity === 'topics'
-          ? right.updatedAt.getTime() - left.updatedAt.getTime()
-          : right.createdAt.getTime() - left.createdAt.getTime(),
-      )
+      .sort((left, right) => {
+        const recencyDelta =
+          entity === 'topics'
+            ? right.updatedAt.getTime() - left.updatedAt.getTime()
+            : right.createdAt.getTime() - left.createdAt.getTime();
+        return request.filters.sort === 'relevance'
+          ? left.relevance - right.relevance || recencyDelta
+          : recencyDelta;
+      })
       .slice(0, limit);
 
     return {

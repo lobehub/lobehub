@@ -1,4 +1,6 @@
 import { Flexbox } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
 import { memo, useCallback } from 'react';
 
@@ -6,6 +8,7 @@ import AssistantMessageNotice from '@/business/client/components/AssistantMessag
 import SafeBoundary from '@/components/ErrorBoundary';
 import { LOADING_FLAT } from '@/const/message';
 import ErrorMessageExtra, { useErrorContent } from '@/features/Conversation/Error';
+import { useDensity } from '@/styles/density';
 
 import ErrorContent from '../../../ChatItem/components/ErrorContent';
 import { dataSelectors, messageStateSelectors, useConversationStore } from '../../../store';
@@ -17,9 +20,58 @@ import MessageContent from './MessageContent';
 import TaskCompletionNotice from './TaskCompletionNotice';
 import type { RenderableAssistantContentBlock } from './types';
 
+const LOCATE_HIGHLIGHT = ':is([data-message-locate-highlight])';
+const REDUCED_MOTION = '@media (prefers-reduced-motion: reduce)';
+
+const backgroundReset = {
+  backgroundAttachment: 'initial',
+  backgroundClip: 'initial',
+  backgroundImage: 'initial',
+  backgroundOrigin: 'initial',
+  backgroundPositionX: 'initial',
+  backgroundPositionY: 'initial',
+  backgroundRepeat: 'initial',
+  backgroundSize: 'initial',
+} as const;
+
+const locateHighlight = stylex.keyframes({
+  '0%, 100%': { ...backgroundReset, backgroundColor: 'transparent' },
+  '15%, 55%': { ...backgroundReset, backgroundColor: cssVar.colorPrimaryBg },
+});
+
+const styles = stylex.create({
+  root: {
+    borderRadius: { default: null, [LOCATE_HIGHLIGHT]: cssVar.borderRadius },
+    backgroundColor: {
+      default: null,
+      [REDUCED_MOTION]: { default: null, [LOCATE_HIGHLIGHT]: cssVar.colorPrimaryBg },
+    },
+    backgroundImage: {
+      default: null,
+      [REDUCED_MOTION]: { default: null, [LOCATE_HIGHLIGHT]: 'none' },
+    },
+    animationName: {
+      default: null,
+      [LOCATE_HIGHLIGHT]: locateHighlight,
+      [REDUCED_MOTION]: { default: null, [LOCATE_HIGHLIGHT]: 'none' },
+    },
+    animationDuration: {
+      default: null,
+      [LOCATE_HIGHLIGHT]: '1400ms',
+      [REDUCED_MOTION]: { default: null, [LOCATE_HIGHLIGHT]: '0s' },
+    },
+    animationTimingFunction: {
+      default: null,
+      [LOCATE_HIGHLIGHT]: cssVar.motionEaseOut,
+      [REDUCED_MOTION]: { default: null, [LOCATE_HIGHLIGHT]: 'ease' },
+    },
+  },
+});
+
 interface ContentBlockProps extends RenderableAssistantContentBlock {
   assistantId: string;
   disableEditing?: boolean;
+  showLatestReasoningLine?: boolean;
 }
 const ContentBlock = memo<ContentBlockProps>(
   ({
@@ -34,12 +86,14 @@ const ContentBlock = memo<ContentBlockProps>(
     assistantId,
     disableEditing,
     disableMarkdownStreaming,
+    showLatestReasoningLine,
     hasToolsOverride,
     metadata,
     projectionKey,
     showTaskCompletionNotice,
   }) => {
     const errorContent = useErrorContent(error);
+    const { compact } = useDensity();
     const showImageItems = !!imageList && imageList.length > 0;
     const [isReasoning, retryFailedAssistantStep] = useConversationStore((s) => [
       messageStateSelectors.isMessageInReasoning(id)(s),
@@ -100,8 +154,9 @@ const ContentBlock = memo<ContentBlockProps>(
     ) : null;
 
     // Nothing was streamed before the turn died: the error stands in for the
-    // whole block.
-    if (error && (content === LOADING_FLAT || !content)) {
+    // whole block. Reasoning streamed before the error (e.g. a call stopped at
+    // its step deadline while thinking) was seen by the user and stays.
+    if (error && (content === LOADING_FLAT || !content) && !hasRenderableReasoning(reasoning)) {
       return taskCompletionNotice ? (
         <Flexbox gap={8}>
           {taskCompletionNotice}
@@ -121,13 +176,22 @@ const ContentBlock = memo<ContentBlockProps>(
       return null;
     }
 
+    // Compact tool and reasoning rows sit flush, like rows inside `Tools`, so a
+    // step boundary inside a run of rows doesn't open a visible gap. A persisted
+    // `finishType` (`tool_use` on every tool step) must not count here: the
+    // finish notice only shows for moderation stops, which emit no tool calls.
+    const onlyStepRows =
+      hasTools && !hasContent && !showImageItems && !errorBlock && !taskCompletionNotice;
+    let gap = 8;
+    if (compact) gap = onlyStepRows ? 0 : 4;
+
     return (
-      <Flexbox gap={8} id={domId ?? id}>
+      <Flexbox className={stylex.props(styles.root).className} gap={gap} id={domId ?? id}>
         {taskCompletionNotice}
 
         {showReasoning && (
           <SafeBoundary>
-            <Reasoning {...reasoning} id={id} />
+            <Reasoning {...reasoning} id={id} showLatestLine={showLatestReasoningLine} />
           </SafeBoundary>
         )}
 

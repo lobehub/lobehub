@@ -1,3 +1,5 @@
+import type { CanvasAddonName } from './addons';
+
 export interface CanvasRuntimeModule {
   code: string;
   id: string;
@@ -8,7 +10,7 @@ export interface CanvasRuntimeModule {
 
 export interface CanvasRuntimeManifest {
   base: string;
-  entries: { highlight: string; mermaid: string; runtime: string };
+  entries: Record<CanvasAddonName | 'runtime', string>;
   entryStyles?: Partial<Record<keyof CanvasRuntimeManifest['entries'], string[]>>;
   modules: Omit<CanvasRuntimeModule, 'code' | 'url'>[];
   styles: string[];

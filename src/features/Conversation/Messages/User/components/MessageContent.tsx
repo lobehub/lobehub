@@ -10,14 +10,15 @@ import { splitReferencedMessage } from '@/store/chat/utils/parseReferencedMessag
 import { type UIChatMessage } from '@/types/index';
 
 import { useStartTopicConversation } from '../../../hooks/useStartTopicConversation';
+import { readCardAction } from '../cardAction';
 import { hasRenderableEditorData } from '../editorData';
 import { useMarkdown } from '../useMarkdown';
 import AudioFileListViewer from './AudioFileListViewer';
+import CardActionContent from './CardActionContent';
 import ChannelPromptContent from './ChannelPromptContent';
 import FileListViewer from './FileListViewer';
 import ImageFileListViewer from './ImageFileListViewer';
 import PageSelections from './PageSelections';
-import ReferencedMessage from './ReferencedMessage';
 import RichTextMessage from './RichTextMessage';
 import VideoFileListViewer from './VideoFileListViewer';
 
@@ -25,25 +26,30 @@ const UserMessageContent = memo<UIChatMessage>(
   ({ id, content, editorData, imageList, videoList, audioList, fileList, metadata }) => {
     const markdownProps = useMarkdown(id);
     const startTopicConversation = useStartTopicConversation();
-    const selections = metadata?.contextSelections?.length
-      ? metadata.contextSelections
-      : metadata?.pageSelections;
+    const selections = useMemo(() => {
+      const contextSelections = metadata?.contextSelections?.filter(
+        (selection) => selection.source !== 'message',
+      );
+      return contextSelections?.length ? contextSelections : metadata?.pageSelections;
+    }, [metadata?.contextSelections, metadata?.pageSelections]);
     // IM-bot inbound rows carry prompt markup ahead of the user's text: a
     // `<speaker/>` tag (dropped; the sender is shown in the bubble header) and
-    // an optional `<referenced_message>` block (rendered as a quote below).
-    const { displayContent, reference } = useMemo(() => {
-      if (!content) return { displayContent: content, reference: undefined };
-      const { body, reference } = splitReferencedMessage(cleanSpeakerTag(content));
-      return { displayContent: body, reference };
-    }, [content]);
+    // an optional `<referenced_message>` block (shown as the reply line above the bubble).
+    const displayContent = useMemo(
+      () => (content ? splitReferencedMessage(cleanSpeakerTag(content)).body : content),
+      [content],
+    );
 
     // A Channel run's prompt shows as the request it answers, its context folded away.
     const channelPrompt = useMemo(() => parseChannelPrompt(content), [content]);
+    const cardAction = useMemo(() => readCardAction(content), [content]);
 
     const hasEditorData = hasRenderableEditorData(editorData);
 
     const textBody = channelPrompt ? (
       <ChannelPromptContent markdownProps={markdownProps} prompt={channelPrompt} />
+    ) : cardAction ? (
+      <CardActionContent action={cardAction} content={content} markdownProps={markdownProps} />
     ) : hasEditorData ? (
       // Rich-text folder chips render headlessly, so they receive the
       // conversation through context rather than props.
@@ -57,9 +63,10 @@ const UserMessageContent = memo<UIChatMessage>(
     return (
       <Flexbox gap={8} id={id}>
         {selections && selections.length > 0 && <PageSelections selections={selections} />}
-        {reference && <ReferencedMessage reference={reference} />}
         {textBody && <CollapsibleContent>{textBody}</CollapsibleContent>}
-        {imageList && imageList?.length > 0 && <ImageFileListViewer items={imageList} />}
+        {imageList && imageList?.length > 0 && (
+          <ImageFileListViewer items={imageList} messageId={id} />
+        )}
         {videoList && videoList?.length > 0 && <VideoFileListViewer items={videoList} />}
         {audioList && audioList?.length > 0 && (
           <AudioFileListViewer items={audioList} messageId={id} />

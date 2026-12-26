@@ -1,10 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { createWriteStream } from 'node:fs';
-import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 
+import { trackAgentCredentialRun } from '@lobechat/device-control/agent-credentials';
 import {
   HETEROGENEOUS_AGENT_CONFIGS,
   isLocalHeterogeneousType,
@@ -12,8 +9,6 @@ import {
   type LocalHeterogeneousAgentType,
   usesHeterogeneousSessionInitialModel,
 } from '@lobechat/heterogeneous-agents';
-import { AskUserBridge } from '@lobechat/heterogeneous-agents/askUser';
-import { LobeBuiltinMcpServer } from '@lobechat/heterogeneous-agents/builtinMcp';
 import { HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV } from '@lobechat/heterogeneous-agents/protocol';
 import { resolveHeteroSpawnCommand } from '@lobechat/heterogeneous-agents/resolveCliCommand';
 import {
@@ -22,9 +17,6 @@ import {
   preparePiRpcInput,
 } from '@lobechat/heterogeneous-agents/rpc';
 import type {
-  AgentContentBlock,
-  AgentImageSource,
-  AgentPromptInput,
   AgentStreamEvent,
   UploadHeterogeneousImage,
 } from '@lobechat/heterogeneous-agents/spawn';
@@ -33,24 +25,32 @@ import {
   createCodexAgentHandle,
   createFileStoreImageUploader,
   isHeteroStatusGuideErrorData,
+  resolveDshSpawnCommand,
   spawnAgent,
   spawnDshAcpSession,
 } from '@lobechat/heterogeneous-agents/spawn';
-import { isRecord } from '@lobechat/utils/object';
 import type { Command } from 'commander';
 
 import { getTrpcClient } from '../../api/client';
 import { cliVersion } from '../../pkg';
-import { CoalescingBatchIngester } from '../../utils/CoalescingBatchIngester';
+import type { CoalescingBatchIngester } from '../../utils/CoalescingBatchIngester';
 import { withHeteroSteer } from '../../utils/heteroSteer';
 import { HeteroTraceRecorder } from '../../utils/HeteroTraceRecorder';
 import { log } from '../../utils/logger';
 import { createOperationHeartbeat } from '../../utils/OperationHeartbeat';
 import { createOperationTokenRenewal } from '../../utils/OperationTokenRenewal';
 import { createLocalTraceStore } from '../../utils/traceStore';
-import { TrpcIngestSink } from '../../utils/TrpcIngestSink';
+import { createServerIngester, errorTail, TrpcIngestSink } from '../../utils/TrpcIngestSink';
 import type { HeteroCliArgumentOptions } from './buildExtraArgs';
 import { buildExtraArgs } from './buildExtraArgs';
+import { callerToolSpawnArgs, callerToolSpawnEnv, resolveBrainScratchCwd } from './callerTools';
+import { dispatchedModeSpawnOptions } from './dispatchedModes';
+import { startInterventionRelay } from './interventionRelay';
+import { type ResolvedPrompt, resolvePrompt } from './prompt';
+import { RawStreamDump } from './rawStreamDump';
+import { shouldRetryWithoutResume } from './resumeRetry';
+import { reportRoutedAccount } from './routedAccount';
+import { isSelfInterruptedEnd, resolveRunOutcome } from './runOutcome';
 
 const DSH_AGENT_TYPE = 'deepseek-harness';
 export const SUPPORTED_AGENT_TYPES = new Set<string>([
@@ -111,7 +111,7 @@ const spawnRuntimeRegistry: Partial<
     createPiRpcAgentHandle({
       ...(await preparePiRpcInput(spawnOpts.prompt, {
         args: spawnOpts.extraArgs ?? [],
-        lobeHubContext: !!spawnOpts.env?.LOBEHUB_TOPIC_ID,
+        lobeHubContext: !!spawnOpts.env?.LOBEHUB_TOPIC_ID && spawnOpts.lobeHubCli !== false,
       })),
       commandPath: spawnOpts.command!,
       cwd: spawnOpts.cwd ?? process.cwd(),
@@ -126,77 +126,35 @@ const spawnRuntimeRegistry: Partial<
 };
 
 /**
- * Spawn via the registered runtime factory, or the generic one-shot spawn.
- * `onRawStdout` (raw-dump tee) reaches both generic and registered runtimes;
- * RPC runtimes must install it before their eager handshake.
+ * Spawn native Codex, a registered runtime factory, or the generic one-shot spawn.
+ * `onRawStdout` (raw-dump tee) reaches all; RPC runtimes install it pre-handshake.
  */
 const spawnAgentOrRuntime = (
   spawnOpts: Parameters<typeof spawnAgent>[0],
   onRawStdout?: (chunk: Buffer) => void,
   onStartupControl?: (control: PiRpcStartupControl) => void,
-  nativeCodex?: boolean,
+  nativeCodex?: false | { onProcessGroupChange: (pgid: number, running: boolean) => void },
 ): Promise<Awaited<ReturnType<typeof spawnAgent>>> => {
   if (nativeCodex)
     return createCodexAgentHandle({
       askUserBridge: spawnOpts.askUserBridge,
       clientVersion: cliVersion,
       args: spawnOpts.extraArgs ?? [],
+      collaborationMode: spawnOpts.collaborationMode,
       commandPath: spawnOpts.command!,
       cwd: spawnOpts.cwd ?? process.cwd(),
       env: { ...process.env, ...spawnOpts.env },
+      onProcessGroupChange: nativeCodex.onProcessGroupChange,
       onRawStdout,
       onStartupControl,
       operationId: spawnOpts.operationId,
       prompt: spawnOpts.prompt,
       resumeSessionId: spawnOpts.resumeSessionId,
+      uploadImage: spawnOpts.uploadImage,
     });
   const runtimeFactory = spawnRuntimeRegistry[spawnOpts.agentType as LocalHeterogeneousAgentType];
   if (runtimeFactory) return runtimeFactory(spawnOpts, { onRawStdout, onStartupControl });
   return spawnAgent({ ...spawnOpts, onRawStdout });
-};
-
-/**
- * Patterns that indicate a `--resume <sessionId>` run should be retried
- * without `--resume`.  Two classes of failure:
- *
- *   1. Session file missing (sandbox recycled): the container is ephemeral
- *      (~1 h idle TTL), so a new sandbox has an empty `~/.claude/projects/`
- *      and the stored session id is stale.
- *
- *   2. Context overflow (long conversation): the resumed session carries all
- *      accumulated history; when the combined token count exceeds the model's
- *      context window the API rejects the request immediately after CC
- *      initialises.  Starting fresh (no `--resume`) drops the old history and
- *      lets CC respond to the new prompt alone.
- *
- * Checked against:
- *   - `error` stream events emitted by the CC adapter from CC's result event
- *   - Accumulated stderr output (fallback when CC exits without a result event)
- */
-const RESUME_RETRY_PATTERNS = [
-  // Session file missing — sandbox was recycled
-  /no conversation found/i,
-  /session.*not found/i,
-  /conversation.*not found/i,
-  /resume.*not found/i,
-  // Codex reports a missing saved thread (exec and app-server alike) as
-  // "thread/resume failed: no rollout found for thread id <id>".
-  /no rollout found/i,
-  // Context overflow — API rejected the resumed session's accumulated history
-  /prompt.*too long/i,
-  /context.*too long/i,
-  /context window.*exceed/i,
-  /maximum.*context.*length/i,
-] as const;
-
-const looksLikeNeedsRetryWithoutResume = (text: string): boolean =>
-  RESUME_RETRY_PATTERNS.some((p) => p.test(text));
-
-const isMissingGrokResumeSession = (data: Record<string, unknown> | undefined): boolean => {
-  if (data?.agentType !== 'grok-build' || !isRecord(data.details)) return false;
-  const { details } = data;
-  const rpcData = details.data;
-  return details.method === 'session/load' && isRecord(rpcData) && rpcData.code === 'FS_NOT_FOUND';
 };
 
 interface ExecOptions extends HeteroCliArgumentOptions {
@@ -234,212 +192,6 @@ interface ExecOptions extends HeteroCliArgumentOptions {
 
 const collectImage = (value: string, previous: string[] = []): string[] => [...previous, value];
 const collectAgentArg = (value: string, previous: string[] = []): string[] => [...previous, value];
-
-const readStdin = async (): Promise<string> => {
-  const chunks: Buffer[] = [];
-  for await (const chunk of process.stdin) {
-    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer));
-  }
-  return Buffer.concat(chunks).toString('utf8');
-};
-
-/**
- * Resolve a raw `--input-json` argument: `'-'` (or empty) reads stdin, anything
- * else is treated as a filesystem path.
- */
-const readInputJson = async (location: string): Promise<string> => {
-  if (location === '-' || location === '') return readStdin();
-  return readFile(location, 'utf8');
-};
-
-const looksLikeJsonInput = (value: string): boolean => {
-  const trimmed = value.trimStart();
-  return trimmed.startsWith('{') || trimmed.startsWith('[');
-};
-
-/**
- * Convert an `--image <value>` argument into an image source. Recognized
- * shapes: `https?://...` URL, `data:` URL, otherwise a filesystem path
- * resolved relative to the CLI's cwd.
- */
-const parseImageArg = (value: string): AgentImageSource => {
-  if (/^https?:\/\//i.test(value)) return { type: 'url', url: value };
-  if (value.startsWith('data:')) {
-    const match = value.match(/^data:([^;,]+);base64,(.+)$/);
-    if (!match) {
-      throw new Error(`Invalid data URL for --image: ${value.slice(0, 40)}…`);
-    }
-    return { data: match[2]!, mediaType: match[1]!, type: 'base64' };
-  }
-  return { path: path.resolve(process.cwd(), value), type: 'path' };
-};
-
-/**
- * Best-effort coercion of a JSON-decoded value into an `AgentPromptInput`.
- * Accepts:
- *   - `'plain text'` → single text block
- *   - `[{ type: 'text', text }, { type: 'image', source }]` → content blocks
- *   - `{ content: [...], resumeFallback?: [...] }` → unwraps the primary prompt
- *     and reserves the fallback for a retry without native resume
- *   - `{ type: 'text', ... } | { type: 'image', ... }` → single block
- */
-const coerceJsonPrompt = (
-  parsed: unknown,
-): Pick<ResolvedPrompt, 'prompt' | 'resumeFallbackPrompt'> => {
-  if (typeof parsed === 'string') return { prompt: parsed };
-  if (Array.isArray(parsed)) return { prompt: parsed as AgentContentBlock[] };
-  if (parsed && typeof parsed === 'object') {
-    const obj = parsed as Record<string, unknown>;
-    if (Array.isArray(obj.content)) {
-      return {
-        prompt: obj.content as AgentContentBlock[],
-        ...(Array.isArray(obj.resumeFallback)
-          ? { resumeFallbackPrompt: obj.resumeFallback as AgentContentBlock[] }
-          : {}),
-      };
-    }
-    if (obj.type === 'text' || obj.type === 'image') {
-      return { prompt: [obj as unknown as AgentContentBlock] };
-    }
-  }
-  throw new Error(
-    'Invalid --input-json shape: expected a string, array of content blocks, ' +
-      'or `{ content: [...] }` envelope.',
-  );
-};
-
-interface ResolvedPrompt {
-  /** Human-readable description for the empty-input check. */
-  describe: () => string;
-  prompt: AgentPromptInput;
-  /** Full prompt used only when native resume fails and the CLI retries fresh. */
-  resumeFallbackPrompt?: AgentPromptInput;
-}
-
-const buildPromptFromText = (text: string, images: string[]): ResolvedPrompt => {
-  if (images.length === 0) {
-    return { describe: () => text.trim(), prompt: text };
-  }
-  const blocks: AgentContentBlock[] = [];
-  if (text.length > 0) blocks.push({ text, type: 'text' });
-  for (const image of images) {
-    blocks.push({ source: parseImageArg(image), type: 'image' });
-  }
-  return {
-    describe: () =>
-      blocks
-        .map((b) => (b.type === 'text' ? b.text.trim() : '[image]'))
-        .filter(Boolean)
-        .join(' ')
-        .trim(),
-    prompt: blocks,
-  };
-};
-
-/**
- * Decide which input mode the user requested and produce a unified prompt.
- *
- * Mode resolution (mutually exclusive):
- *   1. `--input-json` → read JSON file or stdin, parse to content blocks
- *   2. `--prompt` (with optional `--image` flags) → text + images
- *   3. (default) read stdin: auto-detect JSON vs plain text by first char
- */
-const resolvePrompt = async (options: ExecOptions): Promise<ResolvedPrompt> => {
-  const images = options.image ?? [];
-
-  if (options.inputJson !== undefined) {
-    if (options.prompt !== undefined) {
-      throw new Error('--prompt and --input-json are mutually exclusive.');
-    }
-    if (images.length > 0) {
-      throw new Error('--image cannot be combined with --input-json (put images in the JSON).');
-    }
-    const raw = await readInputJson(options.inputJson);
-    return { describe: () => raw.trim(), ...coerceJsonPrompt(JSON.parse(raw)) };
-  }
-
-  if (options.prompt !== undefined && options.prompt !== '-') {
-    return buildPromptFromText(options.prompt, images);
-  }
-
-  // No --prompt or --prompt -: read stdin and auto-detect.
-  const raw = await readStdin();
-  if (looksLikeJsonInput(raw)) {
-    return { describe: () => raw.trim(), ...coerceJsonPrompt(JSON.parse(raw)) };
-  }
-  return buildPromptFromText(raw, images);
-};
-
-interface RawStreamDumpAttempt {
-  /** Flush + close both file streams. Resolves once the bytes are on disk. */
-  close: () => Promise<void>;
-  writeStderr: (chunk: Buffer) => void;
-  writeStdout: (chunk: Buffer) => void;
-}
-
-/**
- * Persists the agent process's RAW stdout/stderr — the untouched stream-json,
- * BEFORE the adapter — to disk for post-hoc debugging. The adapted/ingested
- * view can't tell a CC-side empty `tool_result` apart from an adapter
- * extraction bug; the raw dump can.
- *
- * Enabled via `lh hetero exec --raw-dump <dir>`. Each exec gets its own
- * `<dir>/<timestamp>-<operationId>/` session folder; each spawn attempt (the
- * resume retry is a second attempt) writes `<label>.stdout.jsonl` /
- * `<label>.stderr.log`. Fully best-effort: any dump failure is logged and
- * swallowed so it never affects the run or its exit code.
- *
- * Future: the server-side sandbox runner (`spawnHeteroSandbox`) and the
- * desktop device path (`spawnLhHeteroExec`) can pass `--raw-dump` pointing at
- * a collectable location to capture remote runs the same way.
- */
-class RawStreamDump {
-  private constructor(private readonly dir: string) {}
-
-  static async create(
-    root: string,
-    operationId: string,
-    meta: Record<string, unknown>,
-  ): Promise<RawStreamDump | undefined> {
-    try {
-      const safeTs = new Date().toISOString().replaceAll(/[.:]/g, '-');
-      const dir = path.join(path.resolve(root), `${safeTs}-${operationId}`);
-      await mkdir(dir, { recursive: true });
-      await writeFile(
-        path.join(dir, 'meta.json'),
-        `${JSON.stringify({ ...meta, operationId, startedAt: new Date().toISOString() }, null, 2)}\n`,
-      );
-      log.info(`Raw stream dump enabled → ${dir}`);
-      return new RawStreamDump(dir);
-    } catch (err) {
-      log.warn(
-        `Failed to initialize raw stream dump: ${err instanceof Error ? err.message : String(err)}`,
-      );
-      return undefined;
-    }
-  }
-
-  openAttempt(label: string): RawStreamDumpAttempt {
-    const stdout = createWriteStream(path.join(this.dir, `${label}.stdout.jsonl`));
-    const stderr = createWriteStream(path.join(this.dir, `${label}.stderr.log`));
-    // A failed dump write must never crash the run — drop write errors.
-    stdout.on('error', () => {});
-    stderr.on('error', () => {});
-    return {
-      close: () =>
-        Promise.all([
-          new Promise<void>((resolve) => stdout.end(() => resolve())),
-          new Promise<void>((resolve) => stderr.end(() => resolve())),
-        ]).then(() => undefined),
-      writeStderr: (chunk: Buffer) => {
-        stderr.write(chunk);
-      },
-      writeStdout: (chunk: Buffer) => {
-        stdout.write(chunk);
-      },
-    };
-  }
-}
 
 const exec = async (options: ExecOptions): Promise<void> => {
   if (!SUPPORTED_AGENT_TYPES.has(options.type)) {
@@ -515,6 +267,10 @@ const exec = async (options: ExecOptions): Promise<void> => {
   // Set for the duration of each spawn attempt (see `runOneAgent`): stops the
   // running agent when the server tells us its output is being discarded.
   let abortForIngestLoss: ((error: Error) => void) | undefined;
+  // Set when the device's installed credential was replaced under this run:
+  // it is stopped (it could write the old login back) and fails with this.
+  let credentialStopReason: string | undefined;
+  let abortForCredentialStop: (() => void) | undefined;
   // Uploader for tool_result images (CC `Read` on an image file). Reuses the
   // CLI's authenticated lambda client so the persisted event carries a
   // `{ fileId, url }` reference instead of heavy base64. Only wired in
@@ -524,6 +280,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
   let uploadImage: UploadHeterogeneousImage | undefined;
   if (serverIngest) {
     const client = await getTrpcClient();
+    reportRoutedAccount(client, operationId);
     sink = new TrpcIngestSink(
       client,
       agentType,
@@ -531,7 +288,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
       options.topic!,
       process.env.LOBEHUB_ASSISTANT_MESSAGE_ID,
     );
-    serverIngester = new CoalescingBatchIngester(sink, undefined, (error) => {
+    serverIngester = createServerIngester(sink, (error) => {
       // The server has stopped storing this run's events (its topic marker was
       // settled underneath it, or the operation is already terminal) and every
       // later batch would be discarded the same way. Waiting for `drain()` to
@@ -556,7 +313,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
     serverIngester && operationId
       ? createOperationHeartbeat({
           operationId,
-          push: (event) => serverIngester.push(event),
+          send: (event) => serverIngester.heartbeat(event),
         })
       : undefined;
 
@@ -572,9 +329,8 @@ const exec = async (options: ExecOptions): Promise<void> => {
         })
       : undefined;
 
-  // DSH is a protocol runtime (its `acp` profile) with no CLI descriptor. Keep
-  // it on the same public `hetero exec` surface, but drive its ACP session
-  // directly instead of passing it through `spawnAgent`.
+  // DSH (an `acp`-profile runtime, no CLI descriptor) keeps the CLI agents' surface and
+  // identity echo, but drives its ACP session directly on the validated `dsh` + its PATH.
   if (agentType === DSH_AGENT_TYPE) {
     const hasImages =
       typeof resolved.prompt !== 'string' &&
@@ -600,20 +356,20 @@ const exec = async (options: ExecOptions): Promise<void> => {
     abortForIngestLoss = (error) => {
       if (ingestLoss) return;
       ingestLoss = error;
-      log.error('Server is discarding this run output, stopping the agent:', error.message);
+      log.error('This run output can no longer be uploaded, stopping the agent:', error.message);
       void session?.dispose().catch(() => {});
     };
 
     try {
+      const dshCommand = await resolveDshSpawnCommand(options.command);
       session = spawnDshAcpSession({
         args: options.agentArg,
         clientVersion: 'lobehub-cli',
-        command: options.command,
+        command: dshCommand.command,
         cwd: options.cwd || process.cwd(),
-        // Same identity echo as the CLI agents, so `lh` commands the harness
-        // runs for this conversation can name its operation and topic.
         env: buildAgentProcessEnv({
           operationId: serverIngest ? operationId : undefined,
+          pathEnv: dshCommand.pathEnv,
           topicId: options.topic,
         }),
         model: options.model,
@@ -641,7 +397,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
       operationHeartbeat?.stop();
       await serverIngester?.drain();
       const finishError = terminalError
-        ? { message: terminalError, type: 'AgentRuntimeError' }
+        ? { message: terminalError, type: 'HeteroAgentRuntimeError' }
         : undefined;
       // Before the sink, so a failing server call still leaves a snapshot.
       await traceRecorder.finalize({
@@ -664,14 +420,14 @@ const exec = async (options: ExecOptions): Promise<void> => {
       log.error('DeepSeek Harness execution failed:', message);
       operationHeartbeat?.stop();
       await traceRecorder.finalize({
-        error: { message, type: 'AgentRuntimeError' },
+        error: { message, type: 'HeteroAgentRuntimeError' },
         result: 'error',
       });
       if (sink) {
         await serverIngester?.drain().catch(() => {});
         await sink
           .finish({
-            error: { message, type: 'AgentRuntimeError' },
+            error: { message, type: 'HeteroAgentRuntimeError' },
             result: 'error',
             sessionId: session?.sessionId ?? options.resume,
           })
@@ -692,118 +448,17 @@ const exec = async (options: ExecOptions): Promise<void> => {
     throw new TypeError(`Unsupported CLI-backed heterogeneous agent type: ${agentType}`);
   }
 
-  // ─── AskUserQuestion MCP — remote Human-in-the-loop ────────────────────────
-  //
-  // MCP and native Codex share the desktop's AskUserBridge. Requests flow
-  // through durable ingest to the question card; long-poll returns browser
-  // answers from the server's Redis stream to the blocked native callback.
-  // The bridge timeout bounds the wait, including native Codex requests.
-  const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-  let askServer: LobeBuiltinMcpServer | undefined;
-  let askBridge: AskUserBridge | undefined;
-  let askMcpConfigPath: string | undefined;
-  const askPollAbort = new AbortController();
-  if (
-    serverIngest &&
-    (agentType === 'claude-code' ||
-      (agentType === 'codex' && options.codexAppServer) ||
-      agentType === 'copilot' ||
-      agentType === 'cursor' ||
-      agentType === 'droid' ||
-      agentType === 'devin' ||
-      agentType === 'qoder') &&
-    serverIngester
-  ) {
-    if (
-      agentType === 'codex' ||
-      agentType === 'copilot' ||
-      agentType === 'cursor' ||
-      agentType === 'devin' ||
-      agentType === 'droid'
-    ) {
-      askBridge = new AskUserBridge(operationId, {
-        identifier: agentType === 'cursor' ? 'claude-code' : agentType,
-        provider: agentType,
-      });
-    } else {
-      askServer = new LobeBuiltinMcpServer();
-      await askServer.start();
-      askBridge = askServer.registerOperation(
-        operationId,
-        new AskUserBridge(operationId, { identifier: agentType, provider: agentType }),
-      );
-      askMcpConfigPath = path.join(os.tmpdir(), `lobe-cc-mcp-${operationId}.json`);
-      await writeFile(
-        askMcpConfigPath,
-        JSON.stringify({
-          mcpServers: {
-            lobe_cc: {
-              alwaysLoad: true,
-              type: 'http',
-              url: askServer.urlForOperation(operationId),
-            },
-          },
-        }),
-        'utf8',
-      );
-    }
-
-    // (i) Forward every bridge event into the same ordered durable ingest path
-    // as CC's. Browser submit already XADDed a response for producer delivery,
-    // but that is only transport acceptance. The bridge echo after resolve is
-    // the producer ACK (producerAck=true + resolutionRequestId) that transitions
-    // Cloud from `resolving` to terminal. Persistence de-dupes transitions by
-    // (operationId, toolCallId, transition).
-    void (async () => {
-      for await (const event of askBridge!.events()) {
-        serverIngester!.push(event as AgentStreamEvent);
-      }
-    })();
-
-    // (ii) Long-poll the server for the user's answer — only while a question is
-    // actually pending, so an idle run holds no server invocation.
-    void (async () => {
-      const client = await getTrpcClient();
-      // Start at the beginning of this operation stream. A response can be
-      // published after `pendingCount` flips but before the first XREAD; `$`
-      // would skip that already-present response and strand the CLI until the
-      // bridge timeout. Unknown/stale tool ids are harmless (`resolve` no-ops).
-      let lastEventId = '0-0';
-      while (!askPollAbort.signal.aborted) {
-        if (askBridge!.pendingCount === 0) {
-          await sleep(200);
-          continue;
-        }
-        try {
-          const res = await client.aiAgent.waitInterventionResponse.query({
-            lastEventId,
-            operationId,
-          });
-          lastEventId = res.lastEventId;
-          for (const event of res.events) {
-            const data = event.data as {
-              cancelReason?: 'session_ended' | 'timeout' | 'user_cancelled';
-              cancelled?: boolean;
-              result?: unknown;
-              resolutionRequestId?: string;
-              toolCallId: string;
-            };
-            // Idempotent: resolve() no-ops on an unknown / already-settled id.
-            askBridge!.resolve(data.toolCallId, {
-              cancelReason: data.cancelReason,
-              cancelled: data.cancelled,
-              result: data.result,
-              resolutionRequestId: data.resolutionRequestId,
-            });
-          }
-        } catch {
-          // Transient (server hiccup / token refresh) — back off and retry.
-          // The bridge's 10-min timeout still bounds the overall wait.
-          await sleep(1000);
-        }
-      }
-    })();
-  }
+  const {
+    askBridge,
+    askMcpConfigPath,
+    dispose: disposeInterventionRelay,
+  } = await startInterventionRelay({
+    agentType,
+    codexAppServer: options.codexAppServer,
+    operationId,
+    resolved,
+    serverIngester: serverIngest ? serverIngester : undefined,
+  });
 
   /**
    * Build the `finish` error payload. Process-level failures the agent CLI
@@ -814,7 +469,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
    * card. Unclassifiable failures keep the flat `{ message, type }` everything
    * downstream already handles.
    *
-   * A classified error is always typed `AgentRuntimeError` — matching how the
+   * A classified error is always typed `HeteroAgentRuntimeError` — matching how the
    * adapters' in-stream classified errors (overloaded / rate_limit) persist —
    * instead of leaking the transport-internal `type` the failure happened to
    * surface through (`stream_error` for a spawn ENOENT reads wrong on a
@@ -832,15 +487,18 @@ const exec = async (options: ExecOptions): Promise<void> => {
       errnoCode,
     });
     if (!classified) return { message, type };
-    return { body: { ...classified }, message: classified.message, type: 'AgentRuntimeError' };
+    return {
+      body: { ...classified },
+      message: classified.message,
+      type: 'HeteroAgentRuntimeError',
+    };
   };
 
   /**
    * Spawn one agent process and stream all its events into the server ingester.
    *
-   * When `interceptResumeErrors` is true, any `error`-type event whose
-   * message matches `RESUME_RETRY_PATTERNS` is withheld from the
-   * ingester and signals a retry instead.  This keeps the server's
+   * Before the first output, a recoverable resume error is withheld from
+   * the ingester and signals a retry instead. This keeps the server's
    * operation state clean: no terminal error event is pushed, so the
    * retry's events land on the same operationId without confusing the
    * renderer.
@@ -872,6 +530,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
     cancelled: boolean;
     code: number | null;
     ingestError: boolean;
+    endedInterrupted: boolean;
     resumeNotFound: boolean;
     sawTerminalError: boolean;
     sessionId: string | undefined;
@@ -890,6 +549,8 @@ const exec = async (options: ExecOptions): Promise<void> => {
     let handle: Awaited<ReturnType<typeof spawnAgent>> | undefined;
     let startupControl: PiRpcStartupControl | undefined;
     const cancellations: Promise<void>[] = [];
+    // Stops image downloads and the agent started beside them.
+    const startupAbort = new AbortController();
     let cancellationError: unknown;
     const cancelStartup = (control: PiRpcStartupControl, signal: NodeJS.Signals) => {
       cancellations.push(
@@ -918,13 +579,17 @@ const exec = async (options: ExecOptions): Promise<void> => {
     // desktop and connected-device dispatches are exactly the inherited case).
     // Native app-server owns a detached process even inside the connect wrapper group.
     const ownsSignalDelivery = () =>
-      options.codexAppServer || !inheritsWrapperProcessGroup || ingestLoss !== undefined;
+      options.codexAppServer ||
+      !inheritsWrapperProcessGroup ||
+      ingestLoss !== undefined ||
+      credentialStopReason !== undefined;
     const signalAgent = (signal: NodeJS.Signals) => {
       if (startupControl) cancelStartup(startupControl, signal);
       else handle?.kill(signal);
     };
     const applyCancellation = (signal: NodeJS.Signals) => {
       cancellationSignal = signal;
+      startupAbort.abort(new Error(`Cancelled by ${signal}`));
       if (!ownsSignalDelivery()) {
         // The process group already delivered the OS signal, so a second one
         // would be a duplicate — but session transports (ACP, RPC) carry a
@@ -950,6 +615,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
       process.off('SIGINT', onSigint);
       process.off('SIGTERM', onSigterm);
       abortForIngestLoss = undefined;
+      abortForCredentialStop = undefined;
     };
     process.on('SIGINT', onSigint);
     process.on('SIGTERM', onSigterm);
@@ -957,21 +623,20 @@ const exec = async (options: ExecOptions): Promise<void> => {
     abortForIngestLoss = (error) => {
       if (ingestLoss) return;
       ingestLoss = error;
-      log.error('Server is discarding this run output, stopping the agent:', error.message);
+      log.error('This run output can no longer be uploaded, stopping the agent:', error.message);
       applyCancellation('SIGTERM');
     };
+    abortForCredentialStop = () => applyCancellation('SIGTERM');
+    if (credentialStopReason) abortForCredentialStop();
 
-    // One raw-dump file pair per spawn attempt (the resume retry is a second
-    // attempt). The stdout tee runs inside `spawnAgent` before the adapter.
     const dumpAttempt = rawDump?.openAttempt(runLabel);
 
-    // `spawnAgent` is async and can reject DURING image normalization — fetch
-    // failures, missing local --image paths, decode errors. The runtime
-    // registry picks the transport: pi runs over RPC, everything else spawns
-    // one-shot (same handle shape, so the event loop below is unchanged).
+    // `spawnAgent` can reject DURING image normalization (fetch failures,
+    // missing --image paths, decode errors, a start-up cancel). pi runs over
+    // RPC, everything else one-shot; same handle shape.
     try {
       handle = await spawnAgentOrRuntime(
-        spawnOpts,
+        { ...spawnOpts, signal: startupAbort.signal },
         dumpAttempt?.writeStdout,
         (control) => {
           startupControl = control;
@@ -980,7 +645,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
           // when the process group already delivered the signal itself.
           if (cancellationSignal) cancelStartup(control, cancellationSignal);
         },
-        options.codexAppServer,
+        options.codexAppServer && { onProcessGroupChange: credentialRun.setProcessGroup },
       );
       if (cancellationSignal && !startupControl) {
         // Same split as `applyCancellation`: when the wrapper does not own
@@ -998,10 +663,11 @@ const exec = async (options: ExecOptions): Promise<void> => {
       }
       if (cancellationSignal) {
         return {
-          cancelled: !ingestLoss,
+          cancelled: !ingestLoss && !credentialStopReason,
           code: null,
           ingestError: ingestLoss !== undefined,
           resumeNotFound: false,
+          endedInterrupted: false,
           sawTerminalError: false,
           sessionId: undefined,
           signal: cancellationSignal,
@@ -1017,14 +683,14 @@ const exec = async (options: ExecOptions): Promise<void> => {
           : undefined;
       log.error('Failed to start agent:', message);
       await traceRecorder.finalize({
-        error: buildFinishError(message, 'AgentRuntimeError', errnoCode),
+        error: buildFinishError(message, 'HeteroAgentRuntimeError', errnoCode),
         result: 'error',
       });
       if (serverIngester && sink) {
         try {
           await serverIngester.drain();
           await sink.finish({
-            error: buildFinishError(message, 'AgentRuntimeError', errnoCode),
+            error: buildFinishError(message, 'HeteroAgentRuntimeError', errnoCode),
             result: 'error',
           });
         } catch {
@@ -1057,12 +723,20 @@ const exec = async (options: ExecOptions): Promise<void> => {
       return { code: 1, signal: null as NodeJS.Signals | null };
     });
 
-    // Stream events (steering Claude Code or native Codex, see withHeteroSteer); each is optionally written as JSONL
+    // Stream events (steering Claude Code, native Codex or Antigravity, see withHeteroSteer); each is optionally written as JSONL
     // and pushed into the ingester. A resume `error` is withheld and flags a retry instead.
     let resumeNotFound = false;
+    let canRetry = interceptResumeErrors;
+    let deferredVisibleOutputEnd: AgentStreamEvent | undefined;
+    let endedInterrupted = false;
     let sawTerminalError = false;
     let terminalErrorMessage: string | undefined;
     let terminalErrorData: Record<string, unknown> | undefined;
+    const flushDeferredVisibleOutputEnd = () => {
+      if (!deferredVisibleOutputEnd) return;
+      serverIngester?.push(deferredVisibleOutputEnd);
+      deferredVisibleOutputEnd = undefined;
+    };
     try {
       const steerContext = !!sink && {
         getTrpcClient,
@@ -1070,10 +744,22 @@ const exec = async (options: ExecOptions): Promise<void> => {
         operationId,
       };
       for await (const event of withHeteroSteer(handle, steerContext)) {
-        if (interceptResumeErrors && event.type === 'error') {
+        // A fresh attempt would replay work. Framing alone (including
+        // visible_output_end on a failed load) does not indicate any output.
+        if (
+          event.type === 'stream_chunk' ||
+          event.type.startsWith('tool_') ||
+          event.type === 'background_task' ||
+          event.type === 'agent_intervention_request' ||
+          event.type === 'caller_tool_request'
+        ) {
+          canRetry = false;
+        }
+        if (event.type === 'agent_runtime_end') endedInterrupted = isSelfInterruptedEnd(event);
+        if (event.type === 'error') {
           const data = event.data as Record<string, unknown> | undefined;
           const msg = String(data?.message ?? data?.error ?? '');
-          if (looksLikeNeedsRetryWithoutResume(msg) || isMissingGrokResumeSession(data)) {
+          if (canRetry && shouldRetryWithoutResume(agentType, msg, data)) {
             resumeNotFound = true;
             // Emit to JSONL for observability but do NOT push to ingester —
             // we are about to retry; the server must not see a terminal error.
@@ -1083,13 +769,10 @@ const exec = async (options: ExecOptions): Promise<void> => {
             traceRecorder.observe(event);
             continue;
           }
-        }
-        // A terminal `error` (e.g. a rate limit CC relays on stdout) fails the run even on
-        // exit 0; its message becomes the finish payload's task-level error detail.
-        if (event.type === 'error') {
+          // A terminal error wins over stderr and fails the run even on exit 0.
+          canRetry = false;
           sawTerminalError = true;
-          const data = event.data as Record<string, unknown> | undefined;
-          terminalErrorMessage = String(data?.message ?? data?.error ?? '') || undefined;
+          terminalErrorMessage = msg || undefined;
           // Keep the adapter's classified status-guide payload (overloaded / rate_limit carry
           // `agentType` + `code`): the finish leg's classifier only knows cli/auth failures.
           terminalErrorData = isHeteroStatusGuideErrorData(data) ? data : undefined;
@@ -1097,6 +780,14 @@ const exec = async (options: ExecOptions): Promise<void> => {
         if (emitJsonl) process.stdout.write(`${JSON.stringify(event)}\n`);
         operationHeartbeat?.observe(event);
         traceRecorder.observe(event);
+        if (canRetry && event.type === 'visible_output_end') {
+          // Hold `visible_output_end` (emitted by `AcpSessionAdapter.fail()` right
+          // before `error`) until we know Attempt 1 won't retry, so a retried
+          // load failure does not prematurely end the UI's loading indicator.
+          deferredVisibleOutputEnd = event;
+          continue;
+        }
+        flushDeferredVisibleOutputEnd();
         serverIngester?.push(event);
       }
     } catch (err) {
@@ -1114,6 +805,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
       });
       if (serverIngester && sink) {
         try {
+          flushDeferredVisibleOutputEnd();
           await serverIngester.drain();
           // A spawn failure (missing CLI binary / cwd) surfaces HERE, not via
           // `exit`: `spawnAgent` fails the event stream on the child's `error`
@@ -1151,14 +843,10 @@ const exec = async (options: ExecOptions): Promise<void> => {
 
     // Fallback stderr detection: CC may exit non-zero without emitting a
     // result event (e.g. it writes to stderr and quits immediately).
-    if (
-      interceptResumeErrors &&
-      !resumeNotFound &&
-      code !== 0 &&
-      looksLikeNeedsRetryWithoutResume(stderrContent)
-    ) {
-      resumeNotFound = true;
-    }
+    const retry =
+      canRetry &&
+      (resumeNotFound || (code !== 0 && shouldRetryWithoutResume(agentType, stderrContent)));
+    if (!retry) flushDeferredVisibleOutputEnd();
 
     return {
       cancelled: interrupted,
@@ -1168,7 +856,8 @@ const exec = async (options: ExecOptions): Promise<void> => {
       // retry would be dropped, with no second abort to stop it) nor report it
       // as anything but failed.
       ingestError: ingestLoss !== undefined,
-      resumeNotFound,
+      resumeNotFound: retry,
+      endedInterrupted,
       sawTerminalError,
       sessionId: handle.sessionId,
       signal,
@@ -1185,6 +874,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
     ...(buildExtraArgs(options) ?? []),
     // Point the supported CLI at the lobe_cc AskUserQuestion MCP server we just mounted.
     ...(askMcpConfigPath ? ['--mcp-config', askMcpConfigPath] : []),
+    ...callerToolSpawnArgs(options.type, resolved),
   ];
   // Resolve the CLI binary once, up front, and reuse it for both the initial
   // run and the resume-retry. For each provider's default bare command
@@ -1192,17 +882,23 @@ const exec = async (options: ExecOptions): Promise<void> => {
   // a broken `codex` shim shadows PATH — so sandbox/terminal runs no longer
   // ENOENT on a stale global install. Custom commands are used verbatim.
   const resolvedCommand = await resolveHeteroSpawnCommand(agentType, options.command);
-  const commandEnv = buildAgentProcessEnv({
+  const processEnv = buildAgentProcessEnv({
     operationId: serverIngest ? operationId : undefined,
     pathEnv: resolvedCommand.pathEnv,
     topicId: options.topic,
   });
+  const toolEnv = callerToolSpawnEnv(options.type, resolved);
+  const commandEnv = Object.keys(toolEnv).length > 0 ? { ...processEnv, ...toolEnv } : processEnv;
+  const spawnCwd =
+    resolved.handTools || resolved.brainExec
+      ? resolveBrainScratchCwd(options.topic)
+      : options.cwd || process.cwd();
   const spawnOptions = {
     agentType: options.type,
     askUserBridge: askBridge,
     command: resolvedCommand.command,
     commandVersion: resolvedCommand.version,
-    cwd: options.cwd || process.cwd(),
+    cwd: spawnCwd,
     detached: process.env[HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV] !== '1',
     env: commandEnv,
     extraArgs,
@@ -1215,9 +911,31 @@ const exec = async (options: ExecOptions): Promise<void> => {
     // early makes print mode kill background tasks after 10 minutes.
     liveInput: options.type === 'claude-code',
     operationId,
+    // Claude Code permission mode, Codex Plan switch.
+    ...dispatchedModeSpawnOptions(options.type, resolved),
     uploadImage,
   };
 
+  // Before the agent reads the credential, so a replacement can see this run.
+  const credentialRun = trackAgentCredentialRun({
+    env: process.env,
+    onStop: (reason) => {
+      credentialStopReason ??= reason;
+      log.error('Installed credential replaced, stopping the agent:', reason);
+      abortForCredentialStop?.();
+    },
+  });
+  const admissionError = await credentialRun.admitted.then(
+    () => undefined,
+    (error: Error) => buildFinishError(error.message, 'HeteroAgentRuntimeError'),
+  );
+  if (admissionError) {
+    // Never start an agent the installed credential's replacement cannot see.
+    log.error('Failed to start agent:', admissionError.message);
+    await traceRecorder.finalize({ error: admissionError, result: 'error' });
+    await sink?.finish({ error: admissionError, result: 'error' }).catch(() => {});
+    process.exit(1);
+  }
   const first = await runOneAgent(
     { ...spawnOptions, prompt: resolved.prompt, resumeSessionId: options.resume },
     interceptResume,
@@ -1238,7 +956,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
   // fresh session.  The server's `heteroSessionId` is updated with the new id,
   // breaking the stale-session loop.
   let result = first;
-  if (!first.cancelled && !first.ingestError && first.resumeNotFound) {
+  if (!first.cancelled && !first.ingestError && !credentialStopReason && first.resumeNotFound) {
     log.info('Resume failed (session not found or context overflow) — retrying without --resume');
     result = await runOneAgent(
       // No resumeSessionId — start fresh
@@ -1249,6 +967,8 @@ const exec = async (options: ExecOptions): Promise<void> => {
   }
 
   // ─── Drain + finish ───────────────────────────────────────────────────────
+  // The agent has exited; hold the lease until its app-server group has too.
+  await credentialRun.releaseAfterProcessGroups();
 
   const { code, signal, sessionId } = result;
 
@@ -1269,14 +989,8 @@ const exec = async (options: ExecOptions): Promise<void> => {
     }
   }
 
-  // CC relays API/rate-limit errors as an in-stream terminal `error` event but
-  // still exits 0, so the exit code alone would report `success`. Treat any
-  // pushed terminal error as a failed run so the topic/task is marked failed.
-  const exitedClean =
-    !result.cancelled &&
-    !result.ingestError &&
-    !result.sawTerminalError &&
-    (code === 0 || signal === 'SIGTERM');
+  const outcome = resolveRunOutcome({ ...result, credentialStopped: !!credentialStopReason });
+  const { exitedClean, result: runResult, selfInterrupted } = outcome;
 
   // When the run failed, pass an error detail so the server surfaces a useful
   // message instead of the generic "Agent execution failed" fallback. Prefer
@@ -1286,26 +1000,25 @@ const exec = async (options: ExecOptions): Promise<void> => {
   // Trim to the last 1 KB — the tail is most informative and keeps the tRPC
   // payload small.
   const stderrTail = result.stderrContent.trim();
-  const errorDetail = result.terminalErrorMessage || ingestErrorMessage || stderrTail;
+  const errorDetail =
+    credentialStopReason || result.terminalErrorMessage || ingestErrorMessage || stderrTail;
   // The adapter's in-stream classification (overloaded / rate_limit) already
   // carries the structured status-guide body — forward it verbatim instead of
   // re-deriving from the flattened message via the process-only classifier,
   // which would drop `agentType`/`code` and demote the client UI to the
   // generic error card.
   const finishError =
-    result.cancelled || exitedClean
+    result.cancelled || exitedClean || selfInterrupted
       ? undefined
-      : result.terminalErrorData
+      : result.terminalErrorData && !credentialStopReason
         ? {
             body: { ...result.terminalErrorData },
             message: String(result.terminalErrorData.message ?? errorDetail ?? ''),
-            type: 'AgentRuntimeError',
+            type: 'HeteroAgentRuntimeError',
           }
         : errorDetail
-          ? buildFinishError(errorDetail.slice(-1024), 'AgentRuntimeError')
+          ? buildFinishError(errorTail(sink, errorDetail), 'HeteroAgentRuntimeError')
           : undefined;
-
-  const runResult = result.cancelled ? 'cancelled' : exitedClean ? 'success' : 'error';
 
   // Close the local trace for EVERY run — the outcome is derived above from the
   // same signals the server finish uses, so a standalone run records the same
@@ -1331,20 +1044,15 @@ const exec = async (options: ExecOptions): Promise<void> => {
   // operation token, and either can sit in retries long enough for it to expire.
   operationTokenRenewal?.stop();
 
-  // Tear down the AskUserQuestion MCP: stop polling, cancel any in-flight
-  // pending (→ CC's tool returns cleanly), close the server, drop the temp
-  // config. Best-effort — the process is about to exit anyway.
-  askPollAbort.abort();
-  if (askServer) {
-    askServer.unregisterOperation(operationId);
-    await askServer.stop().catch(() => {});
-  } else askBridge?.cancelAll('session_ended');
-  if (askMcpConfigPath) await unlink(askMcpConfigPath).catch(() => {});
+  await disposeInterventionRelay();
 
   if (code !== null) {
     const hasRunError =
-      finishDeliveryFailed || result.ingestError || (!result.cancelled && result.sawTerminalError);
-    process.exit(hasRunError ? 1 : code);
+      finishDeliveryFailed ||
+      result.ingestError ||
+      !!credentialStopReason ||
+      (!result.cancelled && result.sawTerminalError);
+    process.exit(hasRunError ? 1 : selfInterrupted ? 0 : code);
   }
   if (signal === 'SIGINT') process.exit(130);
   if (signal === 'SIGTERM') process.exit(143);

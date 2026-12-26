@@ -1,10 +1,14 @@
 import { and, count, desc, eq, ilike, inArray, isNull, not, or, sql } from 'drizzle-orm';
 
 import { AgentModel } from '@/database/models/agent';
+import { ResourceTransferRequestModel } from '@/database/models/resourceTransferRequest';
 import type { FileItem, KnowledgeBaseItem, NewAgent } from '@/database/schemas';
 import { agents, agentsToSessions } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { getNewAgentPlugins } from '@/database/utils/agentConfig';
 import { idGenerator, randomSlug } from '@/database/utils/idGenerator';
+import { ensureAgentPluginMarketSkills } from '@/server/services/skill/ensure';
+import { TrashService } from '@/server/services/trash';
 import { isWorkspacePrimaryOwner } from '@/server/services/workspacePermission';
 
 import { BaseService } from '../common/base.service';
@@ -117,7 +121,7 @@ export class AgentService extends BaseService {
     this.log('info', 'create agent', { title: request.title });
 
     try {
-      return await this.db.transaction(async (tx) => {
+      const created = await this.db.transaction(async (tx) => {
         // Prepare creation data
         const newAgentData: NewAgent = {
           accessedAt: new Date(),
@@ -130,8 +134,7 @@ export class AgentService extends BaseService {
           metadata: request.personal ? { personal: true } : null,
           model: request.model || null,
           params: request.params ?? {},
-          // JSONB accepts mixed plugin entries; the legacy DB column remains string[].
-          plugins: request.plugins as unknown as string[] | undefined,
+          plugins: getNewAgentPlugins(request),
           provider: request.provider || null,
           slug: randomSlug(4), // Auto-generated slug
           systemRole: request.systemRole || null,
@@ -149,6 +152,17 @@ export class AgentService extends BaseService {
 
         return projectPublicAgent(createdAgent);
       });
+
+      if (this.userId && request.plugins?.length) {
+        await ensureAgentPluginMarketSkills({
+          db: this.db,
+          plugins: request.plugins,
+          userId: this.userId,
+          workspaceId: this.workspaceId,
+        });
+      }
+
+      return created;
     } catch (error) {
       this.handleServiceError(error, 'create agent');
     }
@@ -232,8 +246,7 @@ export class AgentService extends BaseService {
               : mergeJsonPatch(existingAgent.chatConfig, request.chatConfig);
         }
         if (request.description !== undefined) updateData.description = request.description ?? null;
-        if (request.plugins !== undefined)
-          updateData.plugins = request.plugins as unknown as string[];
+        if (request.plugins !== undefined) updateData.plugins = request.plugins;
         if (request.model !== undefined) updateData.model = request.model ?? null;
         if (request.provider !== undefined) updateData.provider = request.provider ?? null;
         if (request.systemRole !== undefined) updateData.systemRole = request.systemRole ?? null;
@@ -294,7 +307,7 @@ export class AgentService extends BaseService {
       });
 
       if (!targetAgent) {
-        throw this.createBusinessError(`Agent ID ${request.agentId} not found`);
+        throw this.createNotFoundError(`Agent ID ${request.agentId} not found`);
       }
 
       if (request.migrateSessionTo) {
@@ -316,15 +329,24 @@ export class AgentService extends BaseService {
           from: request.agentId,
           to: request.migrateSessionTo,
         });
+      }
 
-        // After migration, delete the agent itself directly; sessions have been transferred so cascade delete is not needed
-        await this.db
-          .delete(agents)
-          .where(and(eq(agents.id, request.agentId), this.buildWorkspaceWhere(agents)));
-      } else {
-        // No migration: reuse AgentModel.delete, which cascades deletion of associated sessions, messages, topics, etc.
-        const agentModel = new AgentModel(this.db, this.userId, this.workspaceId);
-        await agentModel.delete(request.agentId);
+      // Recycle bin, as the app's own delete: the agent, its session shells and
+      // every topic still under it are stamped, not dropped, so the deletion
+      // shows up in `GET /trash` and can be restored. The FK cascade only runs
+      // when the bin is purged.
+      const trashed = await new TrashService(this.db, this.userId, this.workspaceId).trashAgent(
+        request.agentId,
+      );
+      if (!trashed) throw this.createNotFoundError(`Agent ID ${request.agentId} not found`);
+
+      // A pending handover would move ownership of trashed content; void it,
+      // as the app does.
+      if (this.workspaceId) {
+        await new ResourceTransferRequestModel(this.db, this.workspaceId).invalidateForResources(
+          'agent',
+          [request.agentId],
+        );
       }
 
       this.log('info', 'agent deleted successfully', { agentId: request.agentId });

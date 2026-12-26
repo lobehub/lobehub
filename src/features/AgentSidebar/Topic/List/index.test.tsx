@@ -21,12 +21,19 @@ const chatStoreStateMock = vi.hoisted(() => ({
   isExpandingPageSize: false,
   isUndefinedTopics: false,
   topicLength: 0,
-  topics: [],
+  topics: [] as Array<{ channelRun?: object; id: string; title: string; updatedAt: number }>,
 }));
 const skeletonRenderCount = vi.hoisted(() => ({ value: 0 }));
 const userStoreStateMock = vi.hoisted(() => ({
   topicIncludeCompleted: false,
   topicSortBy: 'updatedAt',
+}));
+
+const groupModeMock = vi.hoisted(() => ({ mode: 'flat' }));
+vi.mock('@/features/ChannelRunTopics/ChannelRunTopicItem', () => ({
+  default: ({ topic }: { topic: { id: string } }) => (
+    <div data-testid={`channel-run-${topic.id}`} />
+  ),
 }));
 
 vi.mock('./TopicListSkeleton', () => ({
@@ -137,7 +144,7 @@ vi.mock('../AllTopicsDrawer', () => ({
 }));
 
 vi.mock('../hooks/useAgentTopicGroupMode', () => ({
-  useAgentTopicGroupMode: () => ({ topicGroupMode: 'flat' }),
+  useAgentTopicGroupMode: () => ({ topicGroupMode: groupModeMock.mode }),
 }));
 
 vi.mock('../TopicListContent/ByProjectMode', () => ({
@@ -149,7 +156,7 @@ vi.mock('../TopicListContent/ByTimeMode', () => ({
 }));
 
 vi.mock('./Item', () => ({
-  default: () => <div data-testid="topic-item" />,
+  default: ({ id }: { id: string }) => <div data-testid={`topic-item-${id}`} />,
 }));
 
 describe('Agent topic list', () => {
@@ -163,6 +170,7 @@ describe('Agent topic list', () => {
     chatStoreStateMock.topicLength = 0;
     chatStoreStateMock.topics = [];
     skeletonRenderCount.value = 0;
+    groupModeMock.mode = 'flat';
   });
 
   // The route loader seeds the persisted page before this mounts
@@ -210,5 +218,21 @@ describe('Agent topic list', () => {
     fireEvent.click(screen.getByRole('button', { name: 'topic.viewAll' }));
 
     expect(pushMock).toHaveBeenCalledWith('/agent/agent-1/topics');
+  });
+
+  it('renders the Channel runs of the list in the order the list gives', () => {
+    chatStoreStateMock.topicLength = 3;
+    chatStoreStateMock.topics = [
+      { id: 'own-new', title: 'Own new', updatedAt: Date.UTC(2026, 0, 3) },
+      { channelRun: {}, id: 'run-mid', title: 'Run', updatedAt: Date.UTC(2026, 0, 2) },
+      { id: 'own-old', title: 'Own old', updatedAt: Date.UTC(2026, 0, 1) },
+    ];
+
+    render(<TopicList />);
+
+    const order = [
+      ...document.querySelectorAll('[data-testid^="topic-item-"], [data-testid^="channel-run-"]'),
+    ].map((node) => node.getAttribute('data-testid'));
+    expect(order).toEqual(['topic-item-own-new', 'channel-run-run-mid', 'topic-item-own-old']);
   });
 });

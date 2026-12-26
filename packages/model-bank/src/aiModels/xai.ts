@@ -58,7 +58,7 @@ const xaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-09-21',
     settings: {
-      extendParams: ['grok4_7ReasoningEffort'],
+      reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high', 'xhigh'] },
       searchImpl: 'params',
     },
     type: 'chat',
@@ -122,7 +122,7 @@ const xaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-08-12',
     settings: {
-      extendParams: ['grok4_6ReasoningEffort'],
+      reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high', 'xhigh'] },
       searchImpl: 'params',
     },
     type: 'chat',
@@ -187,7 +187,7 @@ const xaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-07-08',
     settings: {
-      extendParams: ['grok4_5ReasoningEffort'],
+      reasoningEffort: { levels: ['low', 'medium', 'high'] },
       searchImpl: 'params',
     },
     type: 'chat',
@@ -248,7 +248,7 @@ const xaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-05-01',
     settings: {
-      extendParams: ['grok4_3ReasoningEffort'],
+      reasoningEffort: { levels: ['none', 'low', 'medium', 'high'] },
       searchImpl: 'params',
     },
     type: 'chat',
@@ -404,7 +404,7 @@ const xaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-03-09',
     settings: {
-      extendParams: ['grok4_20ReasoningEffort'],
+      reasoningEffort: { levels: ['low', 'medium', 'high', 'xhigh'] },
       searchImpl: 'params',
     },
     type: 'chat',
@@ -453,17 +453,23 @@ const xaiImageModels: AIImageModelCard[] = [
       },
       resolution: {
         default: '1k',
-        enum: ['1k', '2k'],
+        enum: ['1k', '1.5k', '2k'],
       },
     },
     pricing: {
       units: [
         {
-          // Output price per image by `${quality}_${resolution}`. xAI also lists 1.5K tiers
-          // ($0.05 low, $0.07 medium) but its resolution parameter only accepts 1k and 2k.
+          // Output price per image by `${quality}_${resolution}` across 1k, 1.5k, and 2k.
           // https://docs.x.ai/developers/pricing
           lookup: {
-            prices: { low_1k: 0.04, low_2k: 0.06, medium_1k: 0.06, medium_2k: 0.08 },
+            prices: {
+              'low_1.5k': 0.05,
+              'low_1k': 0.04,
+              'low_2k': 0.06,
+              'medium_1.5k': 0.07,
+              'medium_1k': 0.06,
+              'medium_2k': 0.08,
+            },
             pricingParams: ['quality', 'resolution'],
           },
           name: 'imageGeneration',

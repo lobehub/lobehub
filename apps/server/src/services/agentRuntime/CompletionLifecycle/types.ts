@@ -3,6 +3,7 @@ import type { MessageModel } from '@/database/models/message';
 import type { LobeChatDatabase } from '@/database/type';
 
 import type { SerializedHook } from '../hooks';
+import type { AgentRunSlotOwner } from '../runSlots';
 
 export type SignalEvent = { [key: string]: unknown; type: string };
 
@@ -80,6 +81,7 @@ export interface OperationCompletionInput {
   /** Trace / usage aggregates (llm calls, tokens, tool calls). */
   usage?: unknown;
   userId?: string;
+  worksRegistered?: boolean;
 }
 
 /** Options shared by {@link CompletionLifecycle.completeOperation} / `dispatchHooks`. */
@@ -98,6 +100,14 @@ export interface CompleteOperationOptions {
    * dispatch-failure path, which surfaces a device-specific `detail`).
    */
   skipErrorMessageWrite?: boolean;
+  /**
+   * The caller already moved the row to its terminal status with a compare-and-set it won (an
+   * abandonment claim), so this completion is the run's end even though the row already holds
+   * that status. Without it, the write reads as a replay of a settled run.
+   */
+  terminalClaimed?: boolean;
+  /** Only for a watchdog terminal without a runtime snapshot, read from the operation row. */
+  visitorRunOwner?: AgentRunSlotOwner;
 }
 
 /** What the extracted completion steps read off a `CompletionLifecycle` instance. */

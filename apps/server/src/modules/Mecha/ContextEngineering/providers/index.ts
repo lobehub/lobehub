@@ -1,6 +1,9 @@
 import { type AgentState, selectToolSourceMap } from '@lobechat/agent-runtime';
-import { formatWebOnboardingStateMessage } from '@lobechat/builtin-tool-web-onboarding/utils';
-import { defaultUninstalledBuiltinTools } from '@lobechat/builtin-tools';
+import { CredsIdentifier } from '@lobechat/builtin-tool-creds';
+import {
+  resolveUninstalledBuiltinTools,
+  type UninstalledBuiltinToolsScope,
+} from '@lobechat/builtin-tools';
 import { AGENT_PLAN_FILE_TYPE } from '@lobechat/const';
 import type { AvailablePluginInfo } from '@lobechat/context-engine';
 import {
@@ -8,21 +11,16 @@ import {
   agentDocumentChangesByMessage,
   type AgentDocumentIndexSnapshot,
   agentDocumentsFromSnapshot,
+  reusablePinnedAgentDocumentIndex,
 } from '@lobechat/context-engine/agent-document';
 import type { ContextFactProviders, ContextFactRequest } from '@lobechat/mecha';
-import {
-  agentShareDocumentAccessScope,
-  getActivePluginIds,
-  isLiveAgentAccount,
-  ordinaryDocumentAccessScope,
-} from '@lobechat/types';
+import { getOptedInPluginIds, isLiveAgentAccount, type ProviderConfig } from '@lobechat/types';
 
 import { loadModels } from '@/business/client/model-bank/loadModels';
 import { composioEnv } from '@/config/composio';
 import { AgentModel } from '@/database/models/agent';
 import { AgentAccountModel } from '@/database/models/agentAccount';
 import { AgentDocumentModel } from '@/database/models/agentDocuments';
-import { AiModelModel } from '@/database/models/aiModel';
 import { ChatGroupModel } from '@/database/models/chatGroup';
 import { ConnectorModel } from '@/database/models/connector';
 import { FileModel } from '@/database/models/file';
@@ -31,18 +29,27 @@ import { PluginModel } from '@/database/models/plugin';
 import { TopicModel } from '@/database/models/topic';
 import { TopicDocumentModel } from '@/database/models/topicDocument';
 import { UserModel } from '@/database/models/user';
-import { UserPersonaModel } from '@/database/models/userMemory/persona';
 import { WorkspaceModel } from '@/database/models/workspace';
+import { AiInfraRepos } from '@/database/repositories/aiInfra';
+import type { TopicItem, UserSettingsItem } from '@/database/schemas';
+import { visitorFileOwner } from '@/database/utils/visitorFile';
 import { appEnv } from '@/envs/app';
+import { getServerGlobalConfig } from '@/server/globalConfig';
 import { loadConnectedComposioIds } from '@/server/modules/AgentRuntime/adapters/composioConnectedIds';
 import type { RuntimeExecutorContext } from '@/server/modules/AgentRuntime/context';
 import { buildPostProcessUrl, log } from '@/server/modules/AgentRuntime/executorHelpers';
+import { resolveModelMediaCapabilities } from '@/server/modules/AgentRuntime/resolveModelMediaCapabilities';
+import { canViewTopic } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
+import { applyPlatformAgentOverlay } from '@/server/services/agent/platformAgent';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
+import { resolveConversationDocumentScope } from '@/server/services/agentDocuments/conversationScope';
 import { findRevokedDocumentReads } from '@/server/services/agentDocuments/revokedReads';
 import { AgentInboxService } from '@/server/services/agentIdentity/inbox';
+import { getUserScopedAiProviderRuntimeState } from '@/server/services/aiProviderAccess';
 import { MarketService } from '@/server/services/market';
-import { OnboardingService } from '@/server/services/onboarding';
+import { listCredentialFacts } from '@/server/services/market/listCredentialFacts';
 import { resolveSandboxSessionConfig } from '@/server/services/sandbox';
+import { listGatedToolIds } from '@/server/services/toolExecution/gatedToolIds';
 import { toAgentContextDocuments } from '@/utils/agentDocumentContextMapping';
 
 import { type AgentDocumentIndexTurn, resolveServerAgentDocumentIndex } from './agentDocumentIndex';
@@ -76,6 +83,14 @@ const getAppUrl = (): string | undefined => {
 };
 
 /**
+ * Server fact providers plus the request's shared run-topic read, which the
+ * context builder also hands to execution-binding resolution.
+ */
+export interface ServerContextFactProviders extends ContextFactProviders {
+  readRunTopic?: () => Promise<TopicItem | undefined>;
+}
+
+/**
  * How the server fetches the facts the shared context rules ask for. Every
  * method is a plain lookup against the database, the market service or the
  * run's own tool set; which facts a turn needs, and what a share visitor may
@@ -85,18 +100,32 @@ export const createServerContextFactProviders = ({
   ctx,
   documentIndexTurn,
   state,
-}: ServerContextFactSource): ContextFactProviders => {
+}: ServerContextFactSource): ServerContextFactProviders => {
   const { serverDB, userId } = ctx;
   if (!serverDB || !userId) return {};
   const db = serverDB;
   const workspaceId = state.origin?.workspaceId ?? ctx.workspaceId;
-  const documentAccessScope = ctx.agentShareVisitor
-    ? agentShareDocumentAccessScope({
-        shareId: ctx.agentShareVisitor.shareId,
-        topicId: state.origin?.topicId ?? ctx.topicId ?? '',
-        visitorUserId: ctx.agentShareVisitor.visitorUserId,
-      })
-    : ordinaryDocumentAccessScope;
+  const runTopicId = state.origin?.topicId ?? ctx.topicId;
+  let runTopicPromise: Promise<TopicItem | undefined> | undefined;
+  const readRunTopic = () => {
+    if (!runTopicPromise) {
+      runTopicPromise = runTopicId
+        ? new TopicModel(db, userId, ctx.workspaceId).findById(runTopicId)
+        : Promise.resolve(undefined);
+    }
+    return runTopicPromise;
+  };
+
+  let userSettingsPromise: Promise<UserSettingsItem | undefined> | undefined;
+  const readUserSettings = () => {
+    userSettingsPromise ??= new UserModel(db, userId).getUserSettings();
+    return userSettingsPromise;
+  };
+  const documentAccessScope = resolveConversationDocumentScope({
+    agentShareVisitor: ctx.agentShareVisitor,
+    botContext: ctx.botContext ?? state.principal?.actor?.bot,
+    topicId: runTopicId,
+  });
 
   // `listAgentDocuments` and `listAgentDocumentChanges` must render from the
   // same snapshot, and resolving one may write it, so resolve once per agent.
@@ -108,6 +137,15 @@ export const createServerContextFactProviders = ({
     let pending = agentDocumentIndexes.get(agentId);
     if (!pending) {
       pending = (async () => {
+        // A later step of a run renders the index from the snapshot its first
+        // step pinned, so it needs no progressive document. Skip reading them:
+        // an agent can hold over 10k, and every step used to read them all.
+        const pinned = documentIndexTurn
+          ? reusablePinnedAgentDocumentIndex({
+              messages: documentIndexTurn.messages,
+              pinned: state.binding?.agentDocumentIndex,
+            })
+          : undefined;
         const docs = toAgentContextDocuments(
           await new AgentDocumentsService(
             db,
@@ -115,8 +153,9 @@ export const createServerContextFactProviders = ({
             workspaceId,
             undefined,
             documentAccessScope,
-          ).getAgentContextDocuments(agentId),
+          ).getAgentContextDocuments(agentId, { excludeProgressive: !!pinned }),
         );
+        if (pinned) return { docs, snapshot: pinned };
         if (!documentIndexTurn) return { docs };
         try {
           const snapshot = await resolveServerAgentDocumentIndex({
@@ -158,8 +197,21 @@ export const createServerContextFactProviders = ({
       ),
 
     findTopic: async (topicId) => {
-      const topic = await new TopicModel(db, userId, ctx.workspaceId).findById(topicId);
+      const isRunTopic = topicId === runTopicId;
+      const topic = isRunTopic
+        ? await readRunTopic()
+        : await new TopicModel(db, userId, ctx.workspaceId).findById(topicId);
       if (!topic) return null;
+      // The run's own conversation was authorized when the run started. Any
+      // other topic is one a message names (`<refer_topic>`), and workspace
+      // ownership matches every member's topics — so it must be one this user
+      // may view.
+      if (
+        !isRunTopic &&
+        !(await canViewTopic({ db, userId, workspaceId: ctx.workspaceId }, topic))
+      ) {
+        return null;
+      }
       return {
         agentId: topic.agentId,
         groupId: topic.groupId,
@@ -171,13 +223,12 @@ export const createServerContextFactProviders = ({
     },
 
     getAgentDefinition: async (agentId) => {
-      const config = (await new AgentModel(db, userId, ctx.workspaceId).getAgentConfigById(
-        agentId,
-      )) as Record<string, any> | null;
+      const row = await new AgentModel(db, userId, ctx.workspaceId).getAgentConfigById(agentId);
+      const config = (row && (await applyPlatformAgentOverlay(row))) as Record<string, any> | null;
       if (!config) return null;
       return {
         ...config,
-        plugins: getActivePluginIds(Array.isArray(config.plugins) ? config.plugins : undefined),
+        plugins: getOptedInPluginIds(Array.isArray(config.plugins) ? config.plugins : undefined),
       };
     },
 
@@ -201,42 +252,6 @@ export const createServerContextFactProviders = ({
       };
     },
 
-    getOnboardingContext: async () => {
-      const onboardingService = new OnboardingService(db, userId);
-      const docService = new AgentDocumentsService(db, userId, workspaceId);
-      const personaModel = new UserPersonaModel(db, userId);
-
-      const [onboardingState, soulDoc, persona, userInfo] = await Promise.all([
-        onboardingService.getState(),
-        onboardingService
-          .getInboxAgentId()
-          .then((inboxAgentId) =>
-            inboxAgentId ? docService.getDocumentByFilename(inboxAgentId, 'SOUL.md') : null,
-          )
-          .catch((error) => {
-            log('Failed to fetch SOUL.md for onboarding context: %O', error);
-            return null;
-          }),
-        personaModel.getLatestPersonaDocument().catch((error) => {
-          log('Failed to fetch user persona for onboarding context: %O', error);
-          return null;
-        }),
-        onboardingService.getInitialUserInfo().catch((error) => {
-          log('Failed to fetch initial user info for onboarding context: %O', error);
-          return undefined;
-        }),
-      ]);
-
-      return {
-        discoveryUserMessageCount: onboardingState.discoveryUserMessageCount,
-        personaContent: persona?.persona ?? null,
-        phaseGuidance: formatWebOnboardingStateMessage(onboardingState),
-        remainingDiscoveryExchanges: onboardingState.remainingDiscoveryExchanges,
-        soulContent: soulDoc?.content ?? null,
-        userInfo,
-      };
-    },
-
     getPlanDocument: async (topicId) => {
       const [planDocument] = await new TopicDocumentModel(db, userId, workspaceId).findByTopicId(
         topicId,
@@ -256,7 +271,7 @@ export const createServerContextFactProviders = ({
 
     getUserInfo: async (targetUserId) => {
       const info = await UserModel.getInfoForAIGeneration(db, targetUserId ?? userId);
-      return { language: info.responseLanguage, username: info.userName };
+      return { language: info.preferredReplyLanguage, username: info.userName };
     },
 
     getWorkspaceContext: async (targetWorkspaceId) => {
@@ -325,7 +340,10 @@ export const createServerContextFactProviders = ({
     // discovered for this run (their manifests are only fetched for connected
     // providers, so presence in the tool set is the connection).
     listConnectedConnectorIds: async (agentId) => {
-      const connected = await loadConnectedComposioIds(db, userId, ctx.workspaceId, agentId);
+      const connected = await loadConnectedComposioIds(db, userId, ctx.workspaceId, {
+        agentId,
+        topicId: ctx.topicId,
+      });
       const sourceMap = selectToolSourceMap(state);
       for (const [identifier, source] of Object.entries(sourceMap)) {
         if (source === 'lobehubSkill') connected.add(identifier);
@@ -334,6 +352,11 @@ export const createServerContextFactProviders = ({
     },
 
     listCredentials: async ({ workspaceId: scopeWorkspaceId }) => {
+      // A bound eval connector can stand in for the builtin under the same id.
+      // Neither discovery nor activation should consult the live vault for it.
+      const source = selectToolSourceMap(state)[CredsIdentifier];
+      if (source && source !== 'builtin') return undefined;
+
       // Frozen when the operation was created, so a run renders {{CREDS_LIST}}
       // without a Market round trip per step. The scope must match: inside a
       // workspace the agent only sees that workspace's shared credentials.
@@ -345,7 +368,7 @@ export const createServerContextFactProviders = ({
       // anonymous trustedClientToken (which 401s on creds endpoints).
       let marketAccessToken: string | undefined;
       try {
-        const settings = await new UserModel(db, userId).getUserSettings();
+        const settings = await readUserSettings();
         marketAccessToken = (settings?.market as any)?.accessToken;
       } catch {
         // non-fatal — MarketService will fall back to trustedClientToken
@@ -354,21 +377,9 @@ export const createServerContextFactProviders = ({
         accessToken: marketAccessToken,
         userInfo: { userId },
       });
-      // Inside a workspace, the agent must only see the workspace's shared
-      // organization credentials — personal creds are not visible there.
-      const result = scopeWorkspaceId
-        ? await marketService.market.organizations.creds({ workspaceId: scopeWorkspaceId }).list()
-        : await marketService.market.creds.list();
-      const creds = (result as any)?.data ?? [];
+      const creds = await listCredentialFacts(marketService.market, scopeWorkspaceId);
       log('Fetched %d creds for {{CREDS_LIST}} substitution', creds.length);
-      return creds.map((cred: any) => ({
-        description: cred.description,
-        key: cred.key,
-        name: cred.name,
-        ownerDisplayName: cred.ownerDisplayName,
-        ownerType: cred.ownerType,
-        type: cred.type,
-      }));
+      return creds;
     },
 
     // Custom MCP servers the user installed, beyond the shared catalog: custom
@@ -404,39 +415,57 @@ export const createServerContextFactProviders = ({
       return [...plugins.values()];
     },
 
+    // Same source as the chat model picker: providers the workspace has enabled
+    // (builtin defaults included, so LobeHub's own models are listed even with no
+    // saved row), their enabled chat models, and the user's model access policy.
+    // Reading saved `ai_models` rows alone listed models of disabled providers and
+    // years-old rows, and left out the default models nobody had toggled.
     listEnabledProviders: async () => {
-      const [allUserModels, builtinModels] = await Promise.all([
-        new AiModelModel(db, userId).getAllModels(),
+      const [{ aiProvider }, builtinModels] = await Promise.all([
+        getServerGlobalConfig(),
         loadModels(),
       ]);
-      const providerMap = new Map<
-        string,
-        {
-          id: string;
-          models: { abilities?: any; description?: string; id: string; name: string }[];
-          name: string;
-        }
-      >();
-      for (const userModel of allUserModels) {
-        if (!userModel.enabled || userModel.type !== 'chat') continue;
-        const modelInfo = builtinModels.find(
-          (m) => m.id === userModel.id && m.providerId === userModel.providerId,
-        );
-        if (!providerMap.has(userModel.providerId)) {
-          providerMap.set(userModel.providerId, {
-            id: userModel.providerId,
-            models: [],
-            name: userModel.providerId,
-          });
-        }
-        providerMap.get(userModel.providerId)!.models.push({
-          abilities: userModel.abilities || modelInfo?.abilities,
-          description: modelInfo?.description,
-          id: userModel.id,
-          name: userModel.displayName || modelInfo?.displayName || userModel.id,
-        });
-      }
-      return [...providerMap.values()];
+      const repos = new AiInfraRepos(
+        db,
+        userId,
+        aiProvider as Record<string, ProviderConfig>,
+        workspaceId,
+      );
+      const { enabledAiModels, enabledChatAiProviders } = await getUserScopedAiProviderRuntimeState(
+        userId,
+        () => repos.getAiProviderRuntimeState(),
+      );
+
+      return enabledChatAiProviders
+        .map((provider) => ({
+          id: provider.id,
+          models: enabledAiModels
+            .filter((model) => model.providerId === provider.id && model.type === 'chat')
+            .map((model) => {
+              const modelInfo = builtinModels.find(
+                (m) => m.id === model.id && m.providerId === model.providerId,
+              );
+              return {
+                // Same resolution as the run itself, so the list can't promise media
+                // the run would drop: an empty row falls back to the card, a non-empty
+                // one replaces it.
+                abilities: {
+                  ...model.abilities,
+                  ...resolveModelMediaCapabilities({
+                    builtinModels,
+                    model: model.id,
+                    provider: model.providerId,
+                    userAbilities: model.abilities,
+                  }),
+                },
+                description: modelInfo?.description,
+                id: model.id,
+                name: model.displayName || modelInfo?.displayName || model.id,
+              };
+            }),
+          name: provider.name || provider.id,
+        }))
+        .filter((provider) => provider.models.length > 0);
     },
 
     listRecentAgents: async (limit) =>
@@ -447,28 +476,23 @@ export const createServerContextFactProviders = ({
         title: a.title,
       })),
 
+    listGatedToolIds: () => listGatedToolIds({ userId, workspaceId }),
+
     // The uninstalled list lives on the user's tool settings, one slot per
     // workspace plus the personal one — the same slot the tool store reads.
     listUninstalledBuiltinIds: async () => {
-      const settings = await new UserModel(db, userId).getUserSettings();
-      const tool = settings?.tool as
-        | {
-            uninstalledBuiltinTools?: string[];
-            uninstalledBuiltinToolsByWorkspace?: Record<string, string[] | undefined>;
-          }
-        | null
-        | undefined;
-      const stored = workspaceId
-        ? tool?.uninstalledBuiltinToolsByWorkspace?.[workspaceId]
-        : tool?.uninstalledBuiltinTools;
-      // Never configured (new account, or a workspace without its own slot)
-      // means the default seed — non-recommended builtins start uninstalled —
-      // exactly as the browser's tool store resolves it.
-      return stored === undefined ? defaultUninstalledBuiltinTools : stored;
+      const settings = await readUserSettings();
+      return resolveUninstalledBuiltinTools(
+        settings?.tool as UninstalledBuiltinToolsScope | undefined,
+        workspaceId,
+      );
     },
 
     listSandboxFiles: async (topicId) =>
-      new FileModel(db, userId).findFilesToInitInSandbox(topicId),
+      new FileModel(db, userId).findFilesToInitInSandbox(
+        topicId,
+        visitorFileOwner(ctx.agentShareVisitor),
+      ),
 
     // Resolved from the same inputs the cloud-sandbox runtime uses, so the model
     // is never told its files persist while its tools write to a directory that
@@ -476,10 +500,17 @@ export const createServerContextFactProviders = ({
     // the runtime is: that is the workspace the trust token carries, and the
     // entitlement has to agree with the token that presents it.
     resolveSandboxPersistence: async () => {
-      const { mode, cwd, claim, workingDir } = await resolveSandboxSessionConfig({
+      const sandboxTopicId = ctx.topicId ?? state.origin?.topicId;
+      // The sandbox resolves the topic in the run workspace and excludes share
+      // visitor topics; the shared run-topic read uses the same TopicModel
+      // scope only when both ids and workspaces agree.
+      const shareRunTopic =
+        !!sandboxTopicId && sandboxTopicId === runTopicId && workspaceId === ctx.workspaceId;
+      const { mode, cwd, claim, initialization, workingDir } = await resolveSandboxSessionConfig({
         isShareVisitorRun: Boolean(ctx.agentShareVisitor),
         serverDB: db,
-        topicId: ctx.topicId ?? state.origin?.topicId,
+        ...(shareRunTopic && { topic: readRunTopic }),
+        topicId: sandboxTopicId,
         userId,
         // The run's workspace, the same one every other fact here is scoped to.
         // Reading the raw context instead looked the topic up in the personal
@@ -489,7 +520,19 @@ export const createServerContextFactProviders = ({
         workspaceId,
       });
 
-      return claim ? { cwd, mode, workingDir } : undefined;
+      // What the topic's environment checks out, for the model to be told where
+      // each repository is — on any sandbox, persistent or not.
+      const repositories = (initialization?.sources ?? []).map((source) => ({
+        ...(source.path && source.path !== '.' && { folder: source.path }),
+        ...(source.ref && { ref: source.ref }),
+        repository: source.url
+          .replace(/^https:\/\/(www\.)?github\.com\//, '')
+          .replace(/\.git$/, '')
+          .replace(/\/$/, ''),
+      }));
+
+      if (claim) return { cwd, mode, workingDir, ...(repositories.length && { repositories }) };
+      return repositories.length ? { mode: 'ephemeral' as const, repositories } : undefined;
     },
 
     listTopicMessages: async (topic) => {
@@ -508,5 +551,7 @@ export const createServerContextFactProviders = ({
         role: message.role,
       }));
     },
+
+    readRunTopic,
   };
 };

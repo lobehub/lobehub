@@ -1,8 +1,13 @@
+import { AuvManifest } from '@lobechat/builtin-tool-auv';
+import { onDemandBuiltinToolIds } from '@lobechat/builtin-tools';
+import { isToolEnabledByFeatureFlags } from '@lobechat/builtin-tools/featureGates';
 import { type LobeToolManifest, ToolResolver } from '@lobechat/context-engine';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as FeatureFlagsModule from '@/server/featureFlags';
 import { buildToolDiscoveryConfig } from '@/server/modules/AgentRuntime/executorHelpers';
 
+import { toolSetsFrom } from '../../__tests__/helpers/connectorToolSets';
 import { discoverTools } from '../toolDiscovery';
 
 vi.mock('@/business/client/model-bank/loadModels', () => ({
@@ -36,6 +41,22 @@ vi.mock('@/server/services/deviceGateway', () => ({
   },
 }));
 
+// `agent_knowledge_space` decides whether the knowledge base is its own tool or
+// part of the documents tool; undefined keeps the deployment default.
+const libraryFlag = vi.hoisted(() => ({ value: undefined as boolean | undefined }));
+vi.mock('@/server/featureFlags', async (importOriginal) => {
+  const original = await importOriginal<typeof FeatureFlagsModule>();
+  return {
+    ...original,
+    getServerFeatureFlagsStateFromRuntimeConfig: async (userId?: string) => {
+      const state = await original.getServerFeatureFlagsStateFromRuntimeConfig(userId);
+      return libraryFlag.value === undefined
+        ? state
+        : { ...state, enableAgentKnowledgeSpace: libraryFlag.value };
+    },
+  };
+});
+
 const FEISHU = 'tituwork-feishu-mcp';
 
 /**
@@ -67,6 +88,9 @@ interface RunOptions {
   disabledPluginIds?: string[];
   /** A device gateway is configured for the deployment. */
   gatewayConfigured?: boolean;
+  /** Knowledge bases linked to the agent. */
+  knowledgeBases?: { enabled: boolean; id: string }[];
+  memoryEnabled?: boolean;
   /** The agent's legacy pinned entries, which also read as on. */
   plugins?: string[];
   /** This turn's @-mention picks. */
@@ -82,7 +106,10 @@ const run = (options: RunOptions = {}) => {
     {
       agentDocumentsService: { hasDocuments: vi.fn().mockResolvedValue(false) },
       composioService: { getComposioManifests: vi.fn().mockResolvedValue([]) },
-      connectorModel: { resolveByIdentifiers: vi.fn().mockResolvedValue([]) },
+      connectorModel: {
+        resolveByIdentifiers: vi.fn().mockResolvedValue([]),
+        resolveToolSets: toolSetsFrom(),
+      },
       connectorToolModel: {
         queryAllByConnectorIds: vi.fn().mockResolvedValue([]),
         queryByConnector: vi.fn().mockResolvedValue([]),
@@ -98,7 +125,11 @@ const run = (options: RunOptions = {}) => {
       userId: 'user-1',
     } as never,
     {
-      agentConfig: { chatConfig: options.chatConfig ?? {}, plugins: options.plugins ?? [] },
+      agentConfig: {
+        chatConfig: options.chatConfig ?? {},
+        knowledgeBases: options.knowledgeBases,
+        plugins: options.plugins ?? [],
+      },
       appContext: undefined,
       autoSkillIds: options.autoSkillIds ?? [],
       canUseDevice: false,
@@ -114,7 +145,7 @@ const run = (options: RunOptions = {}) => {
     } as never,
     {
       disabledPluginIds: options.disabledPluginIds ?? [],
-      globalMemoryEnabled: false,
+      globalMemoryEnabled: options.memoryEnabled ?? false,
       hasMentionedAgents: false,
       isFixedDeviceTarget: false,
       loadHistoryMessages: vi.fn().mockResolvedValue([]),
@@ -140,17 +171,151 @@ const offeredToolNames = (result: { tools?: { function: { name: string } }[] }) 
 const ON = { autoSkillIds: [FEISHU] };
 const MANUAL = { chatConfig: { skillActivateMode: 'manual' } };
 
-describe('discoverTools — installed plugins are opt-in per agent', () => {
-  it('only offers a configurable builtin to discovery when this agent opted in', async () => {
-    const id = 'lobe-skill-store';
-    expect((await run()).toolManifestMap[id]).toBeUndefined();
-    const on = await run({ autoSkillIds: [id] });
-    expect(availableToolIds(on.toolManifestMap, on.toolsResult.enabledToolIds)).toContain(id);
-    expect(on.toolsResult.enabledToolIds).not.toContain(id);
+describe('Agent first-turn tool payload', () => {
+  it.each([
+    {
+      discoverable: ['lobe-user-memory'],
+      enabled: ['builtin-skills', 'lobe-activator', 'lobe-web-browsing'],
+      explicitlyActivatable: ['lobe-agent-documents', 'lobe-user-memory', 'lobe-web-browsing'],
+      memory: true,
+      offeredCount: 14,
+      search: true,
+    },
+    {
+      discoverable: ['lobe-user-memory'],
+      enabled: ['builtin-skills', 'lobe-activator'],
+      explicitlyActivatable: ['lobe-agent-documents', 'lobe-user-memory'],
+      memory: true,
+      offeredCount: 11,
+      search: false,
+    },
+    {
+      discoverable: [],
+      enabled: ['builtin-skills', 'lobe-activator', 'lobe-web-browsing'],
+      explicitlyActivatable: ['lobe-agent-documents', 'lobe-web-browsing'],
+      memory: false,
+      offeredCount: 14,
+      search: true,
+    },
+    {
+      discoverable: [],
+      enabled: ['builtin-skills', 'lobe-activator'],
+      explicitlyActivatable: ['lobe-agent-documents'],
+      memory: false,
+      offeredCount: 11,
+      search: false,
+    },
+  ])(
+    'preloads web browsing when enabled and defers other available capabilities (memory=$memory, search=$search)',
+    async ({ discoverable, enabled, explicitlyActivatable, memory, offeredCount, search }) => {
+      const result = await run({
+        chatConfig: { searchMode: search ? 'auto' : 'off' },
+        memoryEnabled: memory,
+      });
+      const capabilities = ['lobe-user-memory', 'lobe-web-browsing'];
+      expect(result.toolsResult.enabledToolIds.toSorted()).toEqual(enabled);
+      expect(offeredToolNames(result)).toHaveLength(offeredCount);
+      expect(
+        availableToolIds(result.toolManifestMap, result.toolsResult.enabledToolIds)
+          .filter((id) => capabilities.includes(id))
+          .toSorted(),
+      ).toEqual(discoverable);
+      const activated = result.toolsEngine!.generateToolsDetailed({
+        context: { isExplicitActivation: true },
+        model: 'test-model',
+        provider: 'test-provider',
+        skipDefaultTools: true,
+        toolIds: [
+          ...capabilities,
+          'builtin-attachments',
+          'builtin-agent-mail',
+          'lobe-browser',
+          // Merged into the documents tool, which is what an activation gets instead.
+          'builtin-knowledge-base',
+          'lobe-agent-documents',
+          'builtin-mcp-events',
+        ],
+      });
+      expect(activated.enabledToolIds.toSorted()).toEqual(explicitlyActivatable);
+    },
+  );
+});
+
+describe.each([
+  { label: 'its own tool', merged: false, toolId: 'builtin-knowledge-base' },
+  { label: 'merged into the documents tool', merged: true, toolId: 'lobe-agent-documents' },
+])('Agent first turn with a knowledge base, $label', ({ merged, toolId }) => {
+  const search = `${toolId}____searchKnowledgeBase`;
+
+  beforeEach(() => {
+    libraryFlag.value = merged;
+  });
+  afterEach(() => {
+    libraryFlag.value = undefined;
   });
 
-  it('keeps an installed plugin the agent never turned on out of the run', async () => {
+  it('offers knowledge base search without an activation step when one is linked and on', async () => {
+    const result = await run({ knowledgeBases: [{ enabled: true, id: 'kb-1' }] });
+
+    expect(result.toolsResult.enabledToolIds).toContain(toolId);
+    expect(offeredToolNames(result)).toContain(search);
+    expect(
+      availableToolIds(result.toolManifestMap, result.toolsResult.enabledToolIds),
+    ).not.toContain(toolId);
+  });
+
+  it.each([
+    ['none is linked', undefined],
+    ['the linked one is off', [{ enabled: false, id: 'kb-1' }]],
+  ])('keeps the tool on demand when %s', async (_, knowledgeBases) => {
+    const result = await run({ knowledgeBases });
+
+    expect(offeredToolNames(result)).not.toContain(search);
+    expect(availableToolIds(result.toolManifestMap, result.toolsResult.enabledToolIds)).toContain(
+      toolId,
+    );
+  });
+
+  it('respects an agent that turned the tool off', async () => {
+    const result = await run({
+      disabledPluginIds: [toolId],
+      knowledgeBases: [{ enabled: true, id: 'kb-1' }],
+    });
+
+    expect(offeredToolNames(result)).not.toContain(search);
+  });
+});
+
+describe('discoverTools — installed plugin discovery', () => {
+  // This server fixture has no device and no optional feature flags.
+  const availableBuiltins = onDemandBuiltinToolIds.filter(
+    (id) => id !== AuvManifest.identifier && isToolEnabledByFeatureFlags(id, {}),
+  );
+  it.each(availableBuiltins)('defers %s until activation and respects opt-out', async (id) => {
     const result = await run();
+    expect(availableToolIds(result.toolManifestMap, result.toolsResult.enabledToolIds)).toContain(
+      id,
+    );
+    expect(result.toolsResult.enabledToolIds).not.toContain(id);
+    expect(offeredToolNames(result).filter((name) => name.startsWith(`${id}____`))).toEqual([]);
+    const activate = (engine: typeof result.toolsEngine) =>
+      engine!.generateToolsDetailed({
+        context: { isExplicitActivation: true },
+        model: 'test-model',
+        provider: 'test-provider',
+        skipDefaultTools: true,
+        toolIds: [id],
+      });
+    const activated = activate(result.toolsEngine);
+    expect(activated.enabledToolIds).toEqual([id]);
+    expect(offeredToolNames(activated)).toContainEqual(expect.stringMatching(`^${id}____`));
+    const off = await run({ disabledPluginIds: [id] });
+    expect(off.toolManifestMap[id]).toBeUndefined();
+    expect(activate(off.toolsEngine).enabledToolIds).not.toContain(id);
+  });
+
+  it('keeps a disabled installed plugin out of the run', async () => {
+    const result = await run({ disabledPluginIds: [FEISHU] });
 
     expect(result.toolManifestMap[FEISHU]).toBeUndefined();
     expect(result.toolsResult.enabledToolIds).not.toContain(FEISHU);
@@ -161,6 +326,7 @@ describe('discoverTools — installed plugins are opt-in per agent', () => {
   });
 
   it.each([
+    { label: 'inherits', options: {} },
     { label: 'turned on', options: ON },
     { label: 'turned on with an old manual preference', options: { ...ON, ...MANUAL } },
     { label: 'pinned with an old manual preference', options: { ...MANUAL, plugins: [FEISHU] } },
@@ -204,7 +370,7 @@ describe('discoverTools — installed plugins are opt-in per agent', () => {
   });
 
   it('keeps an installed plugin that is off out of a manual-mode run', async () => {
-    const result = await run(MANUAL);
+    const result = await run({ ...MANUAL, disabledPluginIds: [FEISHU] });
 
     expect(result.toolManifestMap[FEISHU]).toBeUndefined();
     expect(result.toolsResult.enabledToolIds).not.toContain(FEISHU);

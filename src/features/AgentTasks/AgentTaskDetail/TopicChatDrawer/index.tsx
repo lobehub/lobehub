@@ -17,8 +17,10 @@ import {
   toast,
 } from '@lobehub/ui';
 import {
+  Braces,
   Copy,
   ExternalLink,
+  Hash,
   Maximize2,
   Minimize2,
   MoreHorizontal,
@@ -28,6 +30,7 @@ import {
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import ChatList from '@/features/Conversation/ChatList';
 import { ConversationProvider } from '@/features/Conversation/ConversationProvider';
 import { TaskCardScopeProvider } from '@/features/Conversation/Markdown/plugins/Task';
@@ -36,11 +39,14 @@ import { PortalContent } from '@/features/Portal/router';
 import { useShareModal } from '@/features/ShareModal';
 import { LazySharePopover as SharePopover } from '@/features/SharePopover/lazy';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
+import { useAppOrigin } from '@/hooks/useAppOrigin';
 import { useGatewayReconnect } from '@/hooks/useGatewayReconnect';
 import { useOperationState } from '@/hooks/useOperationState';
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { useChatStore } from '@/store/chat';
+import { chatPortalSelectors } from '@/store/chat/selectors';
 import { useServerConfigStore } from '@/store/serverConfig';
 import { serverConfigSelectors } from '@/store/serverConfig/selectors';
 import { useTaskStore } from '@/store/task';
@@ -49,6 +55,8 @@ import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
 import { electronStylish } from '@/styles/electron';
 import { isForbiddenError } from '@/utils/forbiddenError';
+import { isMobileSurface } from '@/utils/mobileSurface';
+import { openTrustedExternalUrl } from '@/utils/openTrustedExternalUrl';
 
 import AssigneeAvatar from '../../features/AssigneeAvatar';
 import { useTopicDrawerArtifactPortal } from '../../hooks/useTopicDrawerArtifactPortal';
@@ -170,7 +178,7 @@ export interface TopicChatDrawerProps {
 }
 
 const TopicChatDrawer = memo<TopicChatDrawerProps>(({ defaultExpanded = false }) => {
-  const { t } = useTranslation(['chat', 'common']);
+  const { t } = useTranslation(['chat', 'common', 'verify']);
   const navigate = useWorkspaceAwareNavigate();
   const [expanded, setExpanded] = useState(defaultExpanded);
   const topicId = useTaskStore(taskDetailSelectors.activeTopicDrawerTopicId);
@@ -185,14 +193,18 @@ const TopicChatDrawer = memo<TopicChatDrawerProps>(({ defaultExpanded = false })
   const useFetchTaskDetail = useTaskStore((s) => s.useFetchTaskDetail);
   const showArtifactPortal = useTopicDrawerArtifactPortal();
   const closeArtifact = useChatStore((s) => s.closeArtifact);
+  const closeFilePreview = useChatStore((s) => s.closeFilePreview);
+  const isFilePreview = useChatStore(chatPortalSelectors.showFilePreview);
+  // The drawer hosts either an artifact or a file preview opened from its run.
+  const closeHostedPortal = isFilePreview ? closeFilePreview : closeArtifact;
 
-  // The portal state is global: an artifact left open when this drawer closes
-  // would make the next opening of the same topic land on the artifact instead
-  // of the conversation, so the drawer takes its artifact down with it.
+  // The portal state is global: an artifact or preview left open when this
+  // drawer closes would make the next opening of the same topic land on it
+  // instead of the conversation, so the drawer takes it down with it.
   const handleClose = useCallback(() => {
-    if (showArtifactPortal) closeArtifact();
+    if (showArtifactPortal) closeHostedPortal();
     closeTopicDrawer();
-  }, [closeArtifact, closeTopicDrawer, showArtifactPortal]);
+  }, [closeHostedPortal, closeTopicDrawer, showArtifactPortal]);
 
   // A request to write ("Continue chat") needs the conversation and its
   // composer. Each request is handled once, so an artifact the user opens
@@ -201,11 +213,13 @@ const TopicChatDrawer = memo<TopicChatDrawerProps>(({ defaultExpanded = false })
   useEffect(() => {
     if (!inputFocusRequest || inputFocusRequest === handledFocusRequestRef.current) return;
     handledFocusRequestRef.current = inputFocusRequest;
-    if (showArtifactPortal) closeArtifact();
-  }, [closeArtifact, inputFocusRequest, showArtifactPortal]);
+    if (showArtifactPortal) closeHostedPortal();
+  }, [closeHostedPortal, inputFocusRequest, showArtifactPortal]);
   const enableTopicLinkShare = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
   const { allowed: canShare, reason } = usePermission('edit_own_content');
   const { allowed: canEditTask } = usePermission('create_content');
+  const appOrigin = useAppOrigin();
+  const activeWorkspaceSlug = useActiveWorkspaceSlug();
 
   // Hydrate task detail when the drawer is opened outside of TaskDetailPage
   // (e.g. from a brief on home) so the header has agentId / status / seq.
@@ -226,6 +240,13 @@ const TopicChatDrawer = memo<TopicChatDrawerProps>(({ defaultExpanded = false })
     [agentId, topicId],
   );
   const { openShareModal } = useShareModal({ context: shareContext });
+
+  // Without an origin the URL is relative — the system browser has nothing to
+  // resolve it against.
+  const topicPageUrl =
+    appOrigin && agentId && topicId
+      ? `${appOrigin}${buildWorkspaceAwarePath(AGENT_CHAT_TOPIC_URL(agentId, topicId), activeWorkspaceSlug)}`
+      : undefined;
 
   const handleCopyTopicId = useCallback(() => {
     if (topicId) void copyToClipboard(topicId);
@@ -272,8 +293,30 @@ const TopicChatDrawer = memo<TopicChatDrawerProps>(({ defaultExpanded = false })
     });
   }, [closeTopicDrawer, deleteTopic, t, topicId]);
 
-  const menuItems = useMemo<DropdownItem[]>(
-    () => [
+  const menuItems = useMemo<DropdownItem[]>(() => {
+    const mobile = isMobileSurface();
+    const copyItems: DropdownItem[] = [
+      {
+        disabled: !topicId,
+        icon: Hash,
+        key: 'copyTopicId',
+        label: mobile
+          ? t('taskDetail.topicMenu.copyId', { defaultValue: 'Copy Topic ID' })
+          : t('taskDetail.topicMenu.copyMenu.topicId', { defaultValue: 'Topic ID' }),
+        onClick: handleCopyTopicId,
+      },
+      {
+        disabled: !activity?.operationId,
+        icon: Braces,
+        key: 'copyOperationId',
+        label: mobile
+          ? t('taskDetail.topicMenu.copyOperationId', { defaultValue: 'Copy Operation ID' })
+          : t('taskDetail.topicMenu.copyMenu.operationId', { defaultValue: 'Operation ID' }),
+        onClick: handleCopyOperationId,
+      },
+    ];
+
+    return [
       {
         disabled: !agentId || !topicId,
         icon: ExternalLink,
@@ -282,20 +325,17 @@ const TopicChatDrawer = memo<TopicChatDrawerProps>(({ defaultExpanded = false })
         onClick: handleOpenAgentTopic,
       },
       { type: 'divider' },
-      {
-        disabled: !topicId,
-        icon: Copy,
-        key: 'copyTopicId',
-        label: t('taskDetail.topicMenu.copyId', { defaultValue: 'Copy Topic ID' }),
-        onClick: handleCopyTopicId,
-      },
-      {
-        disabled: !activity?.operationId,
-        icon: Copy,
-        key: 'copyOperationId',
-        label: t('taskDetail.topicMenu.copyOperationId', { defaultValue: 'Copy Operation ID' }),
-        onClick: handleCopyOperationId,
-      },
+      ...(mobile
+        ? copyItems
+        : [
+            {
+              children: copyItems,
+              disabled: !topicId && !activity?.operationId,
+              icon: Copy,
+              key: 'copy',
+              label: t('copy', { ns: 'common' }),
+            },
+          ]),
       { type: 'divider' },
       {
         danger: true,
@@ -312,20 +352,19 @@ const TopicChatDrawer = memo<TopicChatDrawerProps>(({ defaultExpanded = false })
         label: t('taskDetail.topicMenu.delete', { defaultValue: 'Delete Run' }),
         onClick: handleDelete,
       },
-    ],
-    [
-      activity?.operationId,
-      activity?.status,
-      agentId,
-      canEditTask,
-      handleCopyOperationId,
-      handleCopyTopicId,
-      handleDelete,
-      handleOpenAgentTopic,
-      t,
-      topicId,
-    ],
-  );
+    ];
+  }, [
+    activity?.operationId,
+    activity?.status,
+    agentId,
+    canEditTask,
+    handleCopyOperationId,
+    handleCopyTopicId,
+    handleDelete,
+    handleOpenAgentTopic,
+    t,
+    topicId,
+  ]);
 
   const title = (
     <Flexbox
@@ -357,7 +396,11 @@ const TopicChatDrawer = memo<TopicChatDrawerProps>(({ defaultExpanded = false })
         </Text>
       )}
       <DropdownMenu items={menuItems}>
-        <ActionIcon icon={MoreHorizontal} size={'small'} />
+        <ActionIcon
+          aria-label={t('more', { defaultValue: 'More', ns: 'common' })}
+          icon={MoreHorizontal}
+          size={'small'}
+        />
       </DropdownMenu>
     </Flexbox>
   );
@@ -387,6 +430,16 @@ const TopicChatDrawer = memo<TopicChatDrawerProps>(({ defaultExpanded = false })
       ) : (
         shareIcon
       )}
+      <ActionIcon
+        disabled={!topicPageUrl}
+        icon={ExternalLink}
+        size={SHARE_ICON_SIZE}
+        title={t('report.actions.openInBrowser', { ns: 'verify' })}
+        onClick={() => {
+          if (!topicPageUrl) return;
+          openTrustedExternalUrl(topicPageUrl);
+        }}
+      />
     </Flexbox>
   );
 
@@ -430,7 +483,7 @@ const TopicChatDrawer = memo<TopicChatDrawerProps>(({ defaultExpanded = false })
         {open &&
           (showArtifactPortal ? (
             <Flexbox height={'100%'} style={{ minHeight: 0, overflow: 'hidden' }}>
-              <PortalContent onClose={closeArtifact} />
+              <PortalContent onClose={closeHostedPortal} />
             </Flexbox>
           ) : (
             <TopicChatDrawerBody

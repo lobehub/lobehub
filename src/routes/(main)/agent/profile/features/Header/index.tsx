@@ -1,15 +1,7 @@
 import { isDesktop } from '@lobechat/const';
 import { getOptedInPluginIds, type LobeAgentConfig } from '@lobechat/types';
-import {
-  ActionIcon,
-  confirmModal,
-  cssVar,
-  DropdownMenu,
-  Flexbox,
-  Icon,
-  type ModalInstance,
-  toast,
-} from '@lobehub/ui';
+import { type IEditor } from '@lobehub/editor';
+import { ActionIcon, cssVar, DropdownMenu, Flexbox, Icon, toast } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import type { TFunction } from 'i18next';
 import {
@@ -23,7 +15,7 @@ import {
   UserRound,
   UsersIcon,
 } from 'lucide-react';
-import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
+import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useAgentTransferMenuItem } from '@/business/client/hooks/useAgentTransferMenuItem';
@@ -32,8 +24,8 @@ import { useAuthorInfo } from '@/business/client/hooks/useAuthorInfo';
 import { useBusinessAgentImportMenuItem } from '@/business/client/hooks/useBusinessAgentImportMenuItem';
 import { useHasActiveWorkspace } from '@/business/client/hooks/useHasActiveWorkspace';
 import { useAgentShareSupported } from '@/business/client/useAgentShareSupported';
-import { DESKTOP_HEADER_ICON_SMALL_SIZE } from '@/const/layoutTokens';
 import AgentBreadcrumb from '@/features/AgentBreadcrumb';
+import { confirmRemoveAgent } from '@/features/AgentDeleteConfirm';
 import { useAgentMarketSubmission } from '@/features/AgentMarketSubmission/useAgentMarketSubmission';
 import AgentProfileTabs, { AGENT_PROFILE_TABS_CENTER_STYLE } from '@/features/AgentProfileTabs';
 import { type AgentProfileTab } from '@/features/AgentProfileTabs/tabOptions';
@@ -44,24 +36,48 @@ import { useResourceAccess } from '@/features/ResourcePermission/useResourceAcce
 import ToggleRightPanelButton from '@/features/RightPanel/ToggleRightPanelButton';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useCopyAgentIdMenuItem } from '@/hooks/useCopyAgentIdMenuItem';
+import { useOpenChatSettings } from '@/hooks/useInterceptingRoutes';
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors, builtinAgentSelectors } from '@/store/agent/selectors';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
 import { useHomeStore } from '@/store/home';
+import { useHeaderActionSize } from '@/styles/density';
 import { getDeleteErrorMessageKey } from '@/utils/forbiddenError';
+import { isMobileSurface } from '@/utils/mobileSurface';
 import { sanitizeFileName } from '@/utils/sanitizeFileName';
 
-import { openAgentSettingsModal } from '../AgentSettings';
 import { selectors as profileSelectors, useProfileStore } from '../store';
 import AgentForkTag from './AgentForkTag';
+import AgentSocialShare from './AgentSocialShare';
 import AgentVersionReviewTag from './AgentVersionReviewTag';
 
 type HeaderTranslation = TFunction<
   readonly ['setting', 'chat', 'file', 'common', 'agent'],
   undefined
 >;
+
+/**
+ * The prompt as the Instruction editor holds it, or `undefined` when that
+ * editor is not mounted. The profile store creates the editor up front for
+ * every profile page, but its `json` / `markdown` data sources are registered
+ * only while the Instruction page mounts it; anywhere else `getDocument` throws
+ * "DataSource ... is not registered", and the saved config is the prompt.
+ */
+const readMountedEditorPrompt = (
+  editor: IEditor | undefined,
+): Pick<LobeAgentConfig, 'editorData' | 'systemRole'> | undefined => {
+  if (!editor) return;
+  try {
+    return {
+      editorData: editor.getDocument('json') as LobeAgentConfig['editorData'],
+      systemRole: editor.getDocument('markdown') as unknown as string,
+    };
+  } catch {
+    return;
+  }
+};
 
 const buildAgentProfileMarkdown = (params: {
   description?: string;
@@ -118,6 +134,7 @@ interface HeaderProps {
 }
 
 const Header = memo<HeaderProps>(({ active = 'profile' }) => {
+  const headerActionSmallSize = useHeaderActionSize(true);
   const { i18n, t } = useTranslation(['setting', 'chat', 'file', 'common', 'agent']);
   const dateLocale = i18n?.resolvedLanguage || i18n?.language;
   const navigate = useWorkspaceAwareNavigate();
@@ -177,11 +194,11 @@ const Header = memo<HeaderProps>(({ active = 'profile' }) => {
 
   const handleDelete = useCallback(() => {
     if (!canManage || !activeAgentId) return;
-    confirmModal({
-      okButtonProps: { danger: true },
-      onOk: async () => {
+    confirmRemoveAgent({
+      agentId: activeAgentId,
+      onConfirm: async (options) => {
         try {
-          await removeAgent(activeAgentId);
+          await removeAgent(activeAgentId, options);
         } catch (error) {
           toast.error(t(getDeleteErrorMessageKey(error), { ns: 'common' }));
           return;
@@ -189,9 +206,6 @@ const Header = memo<HeaderProps>(({ active = 'profile' }) => {
         toast.success(t('confirmRemoveSessionSuccess', { ns: 'chat' }));
         navigate('/');
       },
-      content: t('confirmRemoveSessionItemAlert', { ns: 'chat' }),
-      okText: t('delete', { ns: 'common' }),
-      title: t('delete', { ns: 'common' }),
     });
   }, [activeAgentId, canManage, navigate, removeAgent, t]);
 
@@ -199,7 +213,7 @@ const Header = memo<HeaderProps>(({ active = 'profile' }) => {
     try {
       const editorMarkdown = isHeterogeneous
         ? undefined
-        : (editor?.getDocument('markdown') as string | null | undefined);
+        : readMountedEditorPrompt(editor)?.systemRole;
       const profileMarkdown = buildAgentProfileMarkdown({
         description: meta?.description,
         model: config?.model,
@@ -260,14 +274,7 @@ const Header = memo<HeaderProps>(({ active = 'profile' }) => {
   // Ownership handover to a workspace member — separate from the scope moves.
   const transferToMemberItem = useAgentTransferToMemberMenuItem(activeAgentId ?? undefined, meta);
 
-  const settingsModalRef = useRef<ModalInstance | null>(null);
-  useEffect(
-    () => () => {
-      settingsModalRef.current?.close();
-      settingsModalRef.current = null;
-    },
-    [],
-  );
+  const openAdvancedSettings = useOpenChatSettings();
 
   const { visible: shareVisible } = useAgentShareSupported(activeAgentId);
   // External sharing is stronger than General Access `edit`: only the Agent
@@ -279,12 +286,8 @@ const Header = memo<HeaderProps>(({ active = 'profile' }) => {
   const marketSubmission = useAgentMarketSubmission({
     agentId: activeAgentId,
     canSubmit: canSubmitToMarket,
-    getPrompt: () => ({
-      editorData: editor
-        ? (editor.getDocument('json') as LobeAgentConfig['editorData'])
-        : config?.editorData,
-      systemRole: editor ? (editor.getDocument('markdown') as unknown as string) : systemRole,
-    }),
+    getPrompt: () =>
+      readMountedEditorPrompt(editor) ?? { editorData: config?.editorData, systemRole },
   });
 
   // Share settings are a sibling tab of the profile group, not a popup — the
@@ -297,21 +300,25 @@ const Header = memo<HeaderProps>(({ active = 'profile' }) => {
   const menuItems = useMemo(() => {
     const businessTransferMenuItems = transferMenuItems ?? [];
 
+    // Desktop reaches these from the profile sidebar; mobile has no sidebar there.
+    const showConfigEntries = isMobileSurface();
+
     return [
-      {
-        // View/use-level members can't edit the agent config — keep the entry
-        // visible but disabled (project convention: disabled, not hidden).
-        disabled: !canConfigure,
-        icon: <Icon icon={Settings2Icon} />,
-        key: 'advanced-settings',
-        label: t('advancedSettings', { ns: 'setting' }),
-        onClick: () => {
-          if (!canConfigure) return;
-          settingsModalRef.current?.close();
-          settingsModalRef.current = openAgentSettingsModal();
-        },
-      },
-      showPermissionPageEntry
+      showConfigEntries
+        ? {
+            // View/use-level members can't edit the agent config — keep the entry
+            // visible but disabled (project convention: disabled, not hidden).
+            disabled: !canConfigure,
+            icon: <Icon icon={Settings2Icon} />,
+            key: 'advanced-settings',
+            label: t('advancedSettings', { ns: 'setting' }),
+            onClick: () => {
+              if (!canConfigure) return;
+              openAdvancedSettings();
+            },
+          }
+        : null,
+      showConfigEntries && showPermissionPageEntry
         ? {
             // Same gate the page itself applies (ResourceConfigAccessGate):
             // without edit-level access it redirects straight back with a
@@ -320,14 +327,14 @@ const Header = memo<HeaderProps>(({ active = 'profile' }) => {
             disabled: !canConfigure,
             icon: <Icon icon={UsersIcon} />,
             key: 'permission',
-            label: t('permission.page.entry', { ns: 'setting' }),
+            label: t('permission.page.agentEntry', { ns: 'setting' }),
             onClick: () => {
               if (!canConfigure) return;
               if (activeAgentId) navigate(`/agent/${activeAgentId}/permission`);
             },
           }
         : null,
-      { type: 'divider' as const },
+      showConfigEntries ? { type: 'divider' as const } : null,
       showMarketSubmission
         ? {
             disabled: !canSubmitToMarket || marketSubmission.isSubmitting,
@@ -409,6 +416,7 @@ const Header = memo<HeaderProps>(({ active = 'profile' }) => {
     marketSubmission.isSubmitting,
     marketSubmission.open,
     navigate,
+    openAdvancedSettings,
     showMarketSubmission,
     showPermissionPageEntry,
     t,
@@ -438,17 +446,19 @@ const Header = memo<HeaderProps>(({ active = 'profile' }) => {
       }
       right={
         <Flexbox horizontal align={'center'} gap={4}>
+          {/* Posts the agent's public Community page; disabled until it is published. */}
+          {showMarketSubmission && <AgentSocialShare />}
           {canShareAgent && (
             <ActionIcon
               icon={Share2Icon}
-              size={DESKTOP_HEADER_ICON_SMALL_SIZE}
+              size={headerActionSmallSize}
               title={t('share.entry', { ns: 'agent' })}
               tooltipProps={{ placement: 'bottom' }}
               onClick={handleOpenShare}
             />
           )}
           <DropdownMenu items={menuItems}>
-            <ActionIcon icon={MoreHorizontal} size={DESKTOP_HEADER_ICON_SMALL_SIZE} />
+            <ActionIcon icon={MoreHorizontal} size={headerActionSmallSize} />
           </DropdownMenu>
           {!isHeterogeneous && isStatusInit && !lockedByOther && !lockPending && (
             <ToggleRightPanelButton

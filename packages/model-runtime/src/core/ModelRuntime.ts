@@ -15,6 +15,7 @@ import type {
   DecisionPayload,
   DecisionQuestions,
   DecisionResponse,
+  DiscardedChatAttempt,
   EmbeddingsOptions,
   EmbeddingsPayload,
   GenerateObjectOptions,
@@ -138,6 +139,16 @@ export interface ModelRuntimeHooks {
   ) => Promise<void>;
   beforeTranscribe?: (payload: ASRPayload, options?: ASROptions) => Promise<void>;
   /**
+   * Called for each routed attempt RouterRuntime replaced with a retry or fallback. Its
+   * `onChatFinal` never runs, so this is where any usage the upstream still billed is recorded.
+   * Must not release request-level holds: a later attempt still serves the request.
+   */
+  onChatAttemptDiscarded?: (
+    attempt: DiscardedChatAttempt,
+    context: { options?: ChatMethodOptions; payload: ChatStreamPayload },
+  ) => void | Promise<void>;
+
+  /**
    * Called when chat() throws. Handle side effects (sanitize, log, DB record).
    * The error is re-thrown after the hook completes — callers still handle response formatting.
    */
@@ -242,7 +253,13 @@ export interface ModelRuntimeHooks {
    * `beforeTextToSpeech`.
    */
   onTextToSpeechFinal?: (
-    data: { latencyMs: number; routeAttempt?: RouteAttemptIdentity; usage?: ModelUsage },
+    data: {
+      latencyMs: number;
+      /** USD charge reported by the upstream provider. Server-side only, like chat's. */
+      providerReportedCost?: number;
+      routeAttempt?: RouteAttemptIdentity;
+      usage?: ModelUsage;
+    },
     context: { options?: TextToSpeechOptions; payload: TextToSpeechPayload },
   ) => void | Promise<void>;
 
@@ -257,7 +274,13 @@ export interface ModelRuntimeHooks {
    * settle or release anything taken in `beforeTranscribe`.
    */
   onTranscribeFinal?: (
-    data: { latencyMs: number; routeAttempt?: RouteAttemptIdentity; usage?: ModelUsage },
+    data: {
+      latencyMs: number;
+      /** USD charge reported by the upstream provider. Server-side only, like chat's. */
+      providerReportedCost?: number;
+      routeAttempt?: RouteAttemptIdentity;
+      usage?: ModelUsage;
+    },
     context: { options?: ASROptions; payload: ASRPayload },
   ) => void | Promise<void>;
 }
@@ -322,6 +345,22 @@ export class ModelRuntime {
 
     try {
       const hooksStartedAt = Date.now();
+      // Messages carry the plan between the context engine and server. Keep it off
+      // vendor payloads, including when a hosted route retries another provider.
+      const plan = payload.messages?.find(
+        (message) => message.toolActivationPlan,
+      )?.toolActivationPlan;
+      if (plan) {
+        payload = {
+          ...payload,
+          messages: payload.messages.map((message) => {
+            if (!message.toolActivationPlan) return message;
+            const { toolActivationPlan: _plan, ...rest } = message;
+            return rest;
+          }),
+        };
+        options = { ...options, toolActivationPlan: plan };
+      }
       const finalOptions = await this.applyHooks(payload, options);
       if (metadata) {
         timing(
@@ -423,14 +462,33 @@ export class ModelRuntime {
       );
     }
 
-    if (!this._hooks?.onChatFinal) return hookOptions;
+    const discardedHook = this._hooks?.onChatAttemptDiscarded;
+    const optionsWithDiscardHook: ChatMethodOptions | undefined = discardedHook
+      ? {
+          ...hookOptions,
+          callback: {
+            ...hookOptions?.callback,
+            async onAttemptDiscarded(attempt) {
+              await hookOptions?.callback?.onAttemptDiscarded?.(attempt);
+              try {
+                await discardedHook(attempt, { options, payload });
+              } catch (e) {
+                // Accounting for a replaced attempt must not break the attempt that replaces it
+                console.error('[ModelRuntime] onChatAttemptDiscarded hook error:', e);
+              }
+            },
+          },
+        }
+      : hookOptions;
+
+    if (!this._hooks?.onChatFinal) return optionsWithDiscardHook;
 
     const hookFn = this._hooks.onChatFinal;
-    const existingOnFinal = hookOptions?.callback?.onFinal;
+    const existingOnFinal = optionsWithDiscardHook?.callback?.onFinal;
     return {
-      ...hookOptions,
+      ...optionsWithDiscardHook,
       callback: {
-        ...hookOptions?.callback,
+        ...optionsWithDiscardHook?.callback,
         async onFinal(data) {
           const finalStartedAt = Date.now();
           if (metadata) {
@@ -659,10 +717,15 @@ export class ModelRuntime {
 
       const startTime = Date.now();
       let usage: ModelUsage | undefined;
+      let providerReportedCost: number | undefined;
       let routeAttempt: RouteAttemptIdentity | undefined;
       const finalOptions = this._hooks?.onTextToSpeechFinal
         ? {
             ...hookOptions,
+            onProviderReportedCost: async (cost: number) => {
+              providerReportedCost = cost;
+              await hookOptions?.onProviderReportedCost?.(cost);
+            },
             onUsage: async (reported: ModelUsage, context?: UsageReportContext) => {
               usage = reported;
               routeAttempt = context?.routeAttempt;
@@ -676,7 +739,12 @@ export class ModelRuntime {
       if (this._hooks?.onTextToSpeechFinal) {
         try {
           await this._hooks.onTextToSpeechFinal(
-            { latencyMs: Date.now() - startTime, routeAttempt, usage },
+            {
+              latencyMs: Date.now() - startTime,
+              ...(providerReportedCost !== undefined && { providerReportedCost }),
+              routeAttempt,
+              usage,
+            },
             { options, payload },
           );
         } catch (e) {
@@ -703,10 +771,15 @@ export class ModelRuntime {
 
       const startTime = Date.now();
       let usage: ModelUsage | undefined;
+      let providerReportedCost: number | undefined;
       let routeAttempt: RouteAttemptIdentity | undefined;
       const finalOptions = this._hooks?.onTranscribeFinal
         ? {
             ...hookOptions,
+            onProviderReportedCost: async (cost: number) => {
+              providerReportedCost = cost;
+              await hookOptions?.onProviderReportedCost?.(cost);
+            },
             onUsage: async (reported: ModelUsage, context?: UsageReportContext) => {
               usage = reported;
               routeAttempt = context?.routeAttempt;
@@ -720,7 +793,12 @@ export class ModelRuntime {
       if (this._hooks?.onTranscribeFinal) {
         try {
           await this._hooks.onTranscribeFinal(
-            { latencyMs: Date.now() - startTime, routeAttempt, usage },
+            {
+              latencyMs: Date.now() - startTime,
+              ...(providerReportedCost !== undefined && { providerReportedCost }),
+              routeAttempt,
+              usage,
+            },
             { options, payload },
           );
         } catch (e) {
@@ -871,13 +949,23 @@ export class ModelRuntime {
     >,
     hooks?: ModelRuntimeHooks,
   ) {
+    return new ModelRuntime(ModelRuntime.createProviderRuntime(provider, params), hooks);
+  }
+
+  /**
+   * Construct the bare provider implementation without wrapping it in a
+   * ModelRuntime, so callers can decorate it (e.g. the server's SSRF guard)
+   * before attaching hooks.
+   */
+  static createProviderRuntime(
+    provider: string,
+    params: Parameters<typeof ModelRuntime.initializeWithProvider>[1],
+  ): LobeRuntimeAI {
     // runtime map does not include every provider id (e.g. vertex), so index loosely
     const runtimeMap: Partial<Record<string, new (params: any) => LobeRuntimeAI>> =
       providerRuntimeMap;
     const providerAI = runtimeMap[provider] ?? LobeOpenAI;
 
-    const runtimeModel: LobeRuntimeAI = new providerAI(params);
-
-    return new ModelRuntime(runtimeModel, hooks);
+    return new providerAI(params);
   }
 }

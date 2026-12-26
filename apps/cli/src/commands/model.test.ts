@@ -86,7 +86,7 @@ describe('model command', () => {
         ...visibleModels,
         {
           displayName: 'LobeHub Onboarding',
-          id: 'lobehub-onboarding-v1',
+          id: 'hidden-chat-model',
           visible: false,
         },
       ]);

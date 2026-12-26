@@ -72,6 +72,44 @@ describe('ShellProcessManager', () => {
     fs.rmSync(tmpDir, { force: true, recursive: true });
   });
 
+  describe('onSettled', () => {
+    it('reports a command once its output has closed', async () => {
+      const child = createMockProcess();
+      manager.register('settled', createShellProcess(manager, 'settled', child));
+      const listener = vi.fn();
+      manager.onSettled(listener);
+
+      child.emit('exit', 0, null);
+      expect(listener).not.toHaveBeenCalled();
+      child.emit('close', 0, null);
+
+      expect(listener).toHaveBeenCalledWith('settled', { exitCode: 0, signal: null });
+    });
+
+    it('reports the signal that ended a command', () => {
+      const child = createMockProcess();
+      manager.register('killed', createShellProcess(manager, 'killed', child));
+      const listener = vi.fn();
+      manager.onSettled(listener);
+
+      child.emit('exit', null, 'SIGTERM');
+      child.emit('close', null, 'SIGTERM');
+
+      expect(listener).toHaveBeenCalledWith('killed', { exitCode: null, signal: 'SIGTERM' });
+    });
+
+    it('stops reporting after unsubscribe', () => {
+      const child = createMockProcess();
+      manager.register('quiet', createShellProcess(manager, 'quiet', child));
+      const listener = vi.fn();
+      manager.onSettled(listener)();
+
+      child.emit('close', 0, null);
+
+      expect(listener).not.toHaveBeenCalled();
+    });
+  });
+
   it('counts running background commands until exit or spawn failure', () => {
     const child = createMockProcess();
     const shell = createShellProcess(manager, 'background', child);
@@ -91,6 +129,36 @@ describe('ShellProcessManager', () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toContain('not found');
+    });
+
+    it('names the live sibling process that issued an unknown shell id', async () => {
+      const ownerPid = process.pid + 1;
+      const killSpy = vi.spyOn(process, 'kill').mockReturnValue(true);
+
+      const result = await manager.getOutput({ shell_id: `sh-abc123-${ownerPid.toString(36)}-4` });
+
+      expect(killSpy).toHaveBeenCalledWith(ownerPid, 0);
+      expect(result.success).toBe(false);
+      expect(result.error).toContain(`belongs to another running device process (pid ${ownerPid})`);
+      killSpy.mockRestore();
+    });
+
+    it('reports an unknown shell id from a process that is gone as not found', async () => {
+      const ownerPid = process.pid + 1;
+      const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => {
+        throw Object.assign(new Error('no such process'), { code: 'ESRCH' });
+      });
+
+      const result = await manager.getOutput({ shell_id: `sh-abc123-${ownerPid.toString(36)}-4` });
+
+      expect(result.error).toContain('not found in this device process');
+      killSpy.mockRestore();
+    });
+
+    it('issues shell ids that carry this process id', () => {
+      expect(manager.createShellId()).toMatch(
+        new RegExp(`^sh-[\\da-f]{6}-${process.pid.toString(36)}-1$`),
+      );
     });
 
     it('should retrieve merged output', async () => {

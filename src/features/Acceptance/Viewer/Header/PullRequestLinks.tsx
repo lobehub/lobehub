@@ -67,7 +67,7 @@ const PullRequestLinks = memo<PullRequestLinksProps>(({ pullRequests, fallback }
               }
             >
               <Flexbox horizontal align={'center'} gap={4}>
-                <Icon color={color} icon={icon} size={13} /> #{pullRequest.number}
+                <Icon color={color} icon={icon} /> #{pullRequest.number}
               </Flexbox>
             </a>
           );
@@ -78,7 +78,7 @@ const PullRequestLinks = memo<PullRequestLinksProps>(({ pullRequests, fallback }
   if (!fallback?.number) return null;
   const label = (
     <Flexbox horizontal align={'center'} gap={4}>
-      <Icon icon={GitPullRequest} size={13} /> #{fallback.number}
+      <Icon icon={GitPullRequest} /> #{fallback.number}
     </Flexbox>
   );
   return fallback.url ? (

@@ -79,6 +79,42 @@ export type BuiltinSkillManifest = Pick<
 
 export type SkillSource = 'builtin' | 'market' | 'user';
 
+// ===== Skill Registry (ownership, versions, bindings) =====
+
+/**
+ * Who can see a library skill inside its workspace; ignored in personal mode.
+ * A skill owned by one agent (`ownerAgentId`) mirrors that agent's visibility.
+ */
+export const SKILL_VISIBILITY = ['private', 'public'] as const;
+export type SkillVisibility = (typeof SKILL_VISIBILITY)[number];
+
+/**
+ * How an agent bound to a library skill picks its version: `latest` follows
+ * every new version, `pinned` stays on `pinnedVersion`.
+ */
+export const SKILL_BINDING_VERSION_POLICY = ['latest', 'pinned'] as const;
+export type SkillBindingVersionPolicy = (typeof SKILL_BINDING_VERSION_POLICY)[number];
+
+/**
+ * The upstream a skill was forked from, at the exact version it was copied
+ * from — the base of a later three-way merge with newer upstream versions.
+ */
+export type SkillForkSource =
+  | { kind: 'skill'; skillId: string; version: number }
+  | { identifier: string; kind: 'market'; version: string }
+  | { commit: string; kind: 'github'; owner: string; path: string; repo: string };
+
+/** Where a skill version came from, for history and audit surfaces. */
+export interface SkillVersionOrigin {
+  /** The agent that wrote it from a conversation, when one did. */
+  agentId?: string;
+  /** For `rollback`: the version whose content this one republishes. */
+  fromVersion?: number;
+  kind: 'agent' | 'editor' | 'fork' | 'import' | 'migration' | 'rollback' | 'system';
+  /** The operation the write ran in, when one did. */
+  operationId?: string;
+}
+
 // ===== Parsed Skill =====
 
 export interface ParsedSkill {
@@ -132,6 +168,23 @@ export interface SkillResourceContent {
 
 // ===== Skill Item (full structure, for detail queries) =====
 
+export interface GitHubSkillUpstream {
+  /** Absent when a legacy import did not record its installed revision. */
+  installedCommit?: string;
+  /** Fingerprint of editable fields when this package was installed. */
+  installedFingerprint?: string;
+  owner: string;
+  path: string;
+  /** HEAD follows the default branch. A full commit SHA is pinned. */
+  ref: string;
+  repo: string;
+}
+
+export type GitHubSkillCheck =
+  | { status: 'current' | 'missing' | 'unavailable' | 'limited' | 'pinned' }
+  | { revision: string; status: 'chooseRef' }
+  | { commit: string; localChanges: boolean; revision: string; status: 'update' };
+
 export interface SkillItem {
   content?: string | null;
   createdAt: Date;
@@ -139,13 +192,19 @@ export interface SkillItem {
   editorData?: Record<string, any> | null;
   id: string;
   identifier: string;
+  /** Newest published version; null for a skill written before versions existed. */
+  latestVersion?: number | null;
   manifest: SkillManifest;
   name: string;
+  /** The agent this skill belongs to; null for a library skill. */
+  ownerAgentId?: string | null;
   resources?: Record<string, SkillResourceMeta> | null;
   source: SkillSource;
   updatedAt: Date;
+  upstream?: GitHubSkillUpstream | null;
   /** Creator attribution — drives the workspace row-level manage gate. */
   userId?: string | null;
+  visibility?: SkillVisibility;
   zipFileHash?: string | null;
 }
 
@@ -156,12 +215,20 @@ export interface SkillListItem {
   description?: string | null;
   id: string;
   identifier: string;
+  /** Newest published version; null for a skill written before versions existed. */
+  latestVersion?: number | null;
   manifest: SkillManifest;
   name: string;
+  /** The agent this skill belongs to; null for a library skill. */
+  ownerAgentId?: string | null;
   source: SkillSource;
+  /** The first-level heading of its `SKILL.md`; null without one. */
+  title?: string | null;
   updatedAt: Date;
+  upstream?: GitHubSkillUpstream | null;
   /** Creator attribution — drives the workspace row-level manage gate. */
   userId?: string | null;
+  visibility?: SkillVisibility;
   zipFileHash?: string | null;
 }
 
@@ -176,6 +243,33 @@ export interface CreateSkillInput {
 
 export interface ImportZipInput {
   zipFileId: string;
+}
+
+export interface PublishSkillPackageInput {
+  /** The version the package was made from; `0` for a skill that has none yet. */
+  baseVersion?: number;
+  /** Publish even when the library moved past `baseVersion`. */
+  force?: boolean;
+  /** The skill to publish to. Without it the package's name decides. */
+  id?: string;
+  /** Shown in the version history. */
+  note?: string;
+  zipFileId: string;
+}
+
+/** A library skill as one consistent read: the version, and where its files are. */
+export interface SkillPackage {
+  /** `SKILL.md` without its front matter; newer than the archive's after an edit in the app. */
+  content: string;
+  description: string;
+  id: string;
+  manifest: SkillManifest;
+  name: string;
+  /** Files beside `SKILL.md`, by path. */
+  resourcePaths: string[];
+  version: number;
+  /** Null for a skill that was written in the app and never packaged. */
+  zipUrl: string | null;
 }
 
 export interface ImportGitHubInput {
@@ -202,4 +296,36 @@ export type SkillImportStatus = 'created' | 'updated' | 'unchanged';
 export interface SkillImportResult {
   skill: SkillItem;
   status: SkillImportStatus;
+}
+
+export interface GitHubSkillSelection {
+  path: string;
+  /** Installed row and revision observed during discovery, or null for a new skill. */
+  revision: string | null;
+}
+
+export interface GitHubSkillCandidate extends GitHubSkillSelection {
+  description: string;
+  name: string;
+  status: 'new' | 'update' | 'unchanged' | 'conflict' | 'forbidden' | 'invalid';
+}
+
+export interface GitHubSkillDiscovery {
+  candidates: GitHubSkillCandidate[];
+  /** Commit the scan was read at; the import pins the same one. */
+  commit: string;
+  /** Library the scan ran against; an import into another library is refused. */
+  scope: string;
+}
+
+export interface GitHubSkillBatchInput {
+  commit: string;
+  gitUrl: string;
+  scope: string;
+  selections: GitHubSkillSelection[];
+}
+
+export interface GitHubSkillOutcome {
+  path: string;
+  status: SkillImportStatus | 'failed' | 'conflict' | 'forbidden';
 }

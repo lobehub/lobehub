@@ -3,8 +3,11 @@ import { ArrowDown, ArrowUp } from 'lucide-react';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { getCreatorColumns } from '@/features/ResourceCreator/CreatorCell';
+import CreatorColumnHeader from '@/features/ResourceCreator/CreatorColumnHeader';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { useGlobalStore } from '@/store/global';
+import { densityVars } from '@/styles/densityVars';
 import type { FileListItem } from '@/types/files';
 import { SortType } from '@/types/files';
 
@@ -13,20 +16,19 @@ import {
   useExplorerSelectionSummary,
 } from '../hooks/useExplorerSelection';
 import ColumnResizeHandle from './ColumnResizeHandle';
-import { getListViewMinWidth } from './ListItem/constants';
+import {
+  CREATOR_WIDTH_KEYS,
+  getListViewMinWidth,
+  type ListColumnWidths,
+} from './ListItem/constants';
 import ListViewSelectAllHint from './ListViewSelectAllHint';
 import { styles } from './styles';
 
 interface ListViewHeaderProps {
-  columnWidths: {
-    date: number;
-    name: number;
-    size: number;
-    uploader: number;
-  };
+  columnWidths: ListColumnWidths;
   data: FileListItem[];
   hasMore: boolean;
-  showUploader?: boolean;
+  isWorkspace?: boolean;
   /** Size of the listed pool; defaults to the folder list's total. */
   total?: number;
 }
@@ -35,7 +37,7 @@ const ListViewHeader = ({
   columnWidths,
   data,
   hasMore,
-  showUploader = true,
+  isWorkspace = false,
   total: poolTotal,
 }: ListViewHeaderProps) => {
   const { t } = useTranslation(['components', 'file']);
@@ -44,6 +46,11 @@ const ListViewHeader = ({
   const sortType = useResourceManagerStore((s) => s.sortType);
   const setSorter = useResourceManagerStore((s) => s.setSorter);
   const setSortType = useResourceManagerStore((s) => s.setSortType);
+  const libraryId = useResourceManagerStore((s) => s.libraryId);
+  const creatorFilter = useResourceManagerStore((s) => s.creatorFilter);
+  const setCreatorFilter = useResourceManagerStore((s) => s.setCreatorFilter);
+  // Outside a library the explorer is the drive, which lists no pages.
+  const creatorListing = { filesOnly: !libraryId, libraryId };
 
   const { handleSelectAll, handleSelectAllResources } = useExplorerSelectionActions(data);
   const {
@@ -105,11 +112,7 @@ const ListViewHeader = ({
   );
   const renderSortIndicator = (field: 'createdAt' | 'name' | 'size') =>
     sorter === field ? (
-      <Icon
-        color={cssVar.colorPrimary}
-        icon={sortType === SortType.Asc ? ArrowUp : ArrowDown}
-        size={12}
-      />
+      <Icon color={cssVar.colorPrimary} icon={sortType === SortType.Asc ? ArrowUp : ArrowDown} />
     ) : null;
   // The name column doubles as the multi-select summary; that text is not a
   // sort control, so sorting is only wired while the column shows its label.
@@ -125,10 +128,10 @@ const ListViewHeader = ({
         style={{
           borderBlockEnd: `1px solid ${cssVar.colorBorderSecondary}`,
           fontSize: 12,
-          minWidth: getListViewMinWidth(showUploader),
+          minWidth: getListViewMinWidth(isWorkspace),
         }}
       >
-        <Center height={40} style={{ paddingInline: 4 }}>
+        <Center height={densityVars.toolbarHeight} style={{ paddingInline: 4 }}>
           <Checkbox
             checked={allSelected}
             disabled={!hasSelectableItems}
@@ -194,23 +197,33 @@ const ListViewHeader = ({
             onResize={(width) => updateColumnWidth('date', width)}
           />
         </Flexbox>
-        {showUploader && (
-          <Flexbox
-            className={styles.headerItem}
-            justify={'center'}
-            style={{ flexShrink: 0, paddingInlineEnd: 16, position: 'relative' }}
-            width={columnWidths.uploader}
-          >
-            {t('FileManager.title.uploader')}
-            <ColumnResizeHandle
-              column="uploader"
-              currentWidth={columnWidths.uploader}
-              maxWidth={300}
-              minWidth={120}
-              onResize={(width) => updateColumnWidth('uploader', width)}
-            />
-          </Flexbox>
-        )}
+        {getCreatorColumns(isWorkspace).map((column) => {
+          const widthKey = CREATOR_WIDTH_KEYS[column];
+          return (
+            <Flexbox
+              className={styles.headerItem}
+              justify={'center'}
+              key={column}
+              style={{ flexShrink: 0, paddingInlineEnd: 16, position: 'relative' }}
+              width={columnWidths[widthKey]}
+            >
+              <CreatorColumnHeader
+                column={column}
+                filter={creatorFilter}
+                isWorkspace={isWorkspace}
+                listing={creatorListing}
+                onFilterChange={setCreatorFilter}
+              />
+              <ColumnResizeHandle
+                column={widthKey}
+                currentWidth={columnWidths[widthKey]}
+                maxWidth={300}
+                minWidth={120}
+                onResize={(width) => updateColumnWidth(widthKey, width)}
+              />
+            </Flexbox>
+          );
+        })}
         <Flexbox
           className={cx(styles.headerItem, styles.headerItemSortable)}
           justify={'center'}
@@ -236,10 +249,10 @@ const ListViewHeader = ({
       </Flexbox>
       <ListViewSelectAllHint
         dataLength={selectableCount}
+        isWorkspace={isWorkspace}
         selectAllState={selectAllState}
         selectedCount={selectedCount}
         showSelectAllHint={showSelectAllHint}
-        showUploader={showUploader}
         total={total}
         onSelectAllResources={handleSelectAllResources}
       />

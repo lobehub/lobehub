@@ -21,6 +21,7 @@ import {
   resolveComputerUseHelperVersion,
   verifyComputerUseHelper,
 } from './scripts/computerUseHelper.mjs';
+import { uniquifyAppExecutableUuids } from './scripts/machoUuid.mjs';
 import { notarizeMacApp } from './scripts/notarizeMacApp.mjs';
 import { packBuiltinCore } from './scripts/packBuiltinCore.mjs';
 import { toSparkleBuildVersion } from './scripts/sparkleBuildVersion.mjs';
@@ -281,6 +282,18 @@ const config = {
     const appPath = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
     const resourcesPath = path.join(appPath, 'Contents', 'Resources');
 
+    const uuidChanges = await uniquifyAppExecutableUuids(
+      appPath,
+      `${appId}@${packageJSON.version}`,
+    );
+    for (const { changes, file } of uuidChanges) {
+      console.info(`🔑 ${file}: ${changes.map(({ from, to }) => `${from} → ${to}`).join(', ')}`);
+      // Unsigned builds are not re-signed later, and the edit broke Electron's linker signature.
+      if (!hasAppleCertificate) {
+        execSync(`codesign --force --sign - "${path.join(appPath, file)}"`, { stdio: 'inherit' });
+      }
+    }
+
     // The Mac App Store sandbox cannot register the helper's LaunchAgent.
     if (context.electronPlatformName === 'darwin') {
       await embedComputerUseHelper({
@@ -392,6 +405,7 @@ const config = {
   mac: {
     binaries: [
       'Contents/Resources/app.asar.unpacked/node_modules/font-list/libs/darwin/fontlist',
+      'Contents/Resources/app.asar.unpacked/node_modules/@lobechat/electron-mac-stream/build/Release/lobehub-drop',
       'Contents/Resources/bin/auv',
     ],
     // 'maximum' zips with 15-pass deflate: 7.7x slower for 0.2% smaller, up to 20 min on Intel CI. dmg.format keeps UDBZ separately.
@@ -414,6 +428,20 @@ const config = {
           }
         : {}),
       CFBundleIconName: 'AppIcon',
+      /**
+       * Claiming `public.folder` is what puts the app in Finder's "Open With"
+       * for a folder. Without it the only ways in are the shell command and a
+       * drop on the Dock icon — which is what a first-time user is least
+       * likely to guess.
+       */
+      CFBundleDocumentTypes: [
+        {
+          CFBundleTypeName: 'Folder',
+          CFBundleTypeRole: 'Viewer',
+          LSHandlerRank: 'Alternate',
+          LSItemContentTypes: ['public.folder'],
+        },
+      ],
       CFBundleURLTypes: [
         {
           CFBundleURLName: `${brandName} Protocol`,
@@ -422,6 +450,7 @@ const config = {
       ],
       NSAppleEventsUsageDescription:
         'Application needs to control System Settings to help you grant Full Disk Access automatically.',
+      NSAudioCaptureUsageDescription: `${brandName} records the sound of an iOS Simulator you stream to your other devices.`,
       NSCameraUsageDescription: "Application requests access to the device's camera.",
       NSDocumentsFolderUsageDescription:
         "Application requests access to the user's Documents folder.",

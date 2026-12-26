@@ -51,6 +51,28 @@ describe('GatewayHttpClient', () => {
     return res;
   }
 
+  it.each(['Authorization', 'authorization'])(
+    'sends extra headers on every call but never %s',
+    async (name) => {
+      client = new GatewayHttpClient({
+        gatewayUrl: 'https://gateway.test.com',
+        headers: { [name]: 'Bearer other', 'x-proxy-pass': 'pass' },
+        serviceToken: 'test-service-token',
+      });
+      mockFetch({ json: vi.fn().mockResolvedValue({}), ok: true });
+
+      await client.queryDeviceStatus('user-1');
+      await client['request']('/api/device/tunnels', 'GET');
+
+      expect(fetch).toHaveBeenCalledTimes(2);
+      for (const [, init] of vi.mocked(fetch).mock.calls) {
+        const headers = new Headers(init?.headers);
+        expect(headers.get('x-proxy-pass')).toBe('pass');
+        expect(headers.get('authorization')).toBe('Bearer test-service-token');
+      }
+    },
+  );
+
   describe('queryDeviceStatus', () => {
     it('should return device status on success', async () => {
       mockFetch({
@@ -555,7 +577,7 @@ describe('GatewayHttpClient', () => {
 
       const result = await client.dispatchAgentRun(createAgentRunInput());
 
-      expect(result).toEqual({ error: 'spawn failed', success: false });
+      expect(result).toEqual({ error: 'DEVICE_REJECTED: spawn failed', success: false });
     });
 
     it('should surface success false returned with HTTP 200', async () => {
@@ -579,6 +601,31 @@ describe('GatewayHttpClient', () => {
       const result = await client.dispatchAgentRun(createAgentRunInput());
 
       expect(result).toEqual({ error: 'DEVICE_OFFLINE', success: false });
+    });
+
+    it('sends the run credential in the body and never echoes it in a failure', async () => {
+      const token = 'sk-ant-oat01-run-credential';
+      const runCredential = {
+        provider: 'claude-code' as const,
+        secret: {
+          expiresAt: '2026-12-01T00:00:00.000Z',
+          token,
+          type: 'claude-oauth-token' as const,
+        },
+      };
+      mockFetch({
+        ok: false,
+        status: 400,
+        text: vi.fn().mockResolvedValue(`bad request: {"token":"${token}"}`),
+      });
+
+      const result = await client.dispatchAgentRun({ ...createAgentRunInput(), runCredential });
+
+      const body = JSON.parse(vi.mocked(fetch).mock.calls[0][1]!.body as string);
+      expect(body.runCredential).toEqual(runCredential);
+      expect(result.success).toBe(false);
+      expect(JSON.stringify(result)).not.toContain(token);
+      expect(result.error).toContain('[redacted]');
     });
 
     /** @example A pre-acceptance 404 keeps enough context for an outer agent to retry. */

@@ -7,7 +7,7 @@ import type {
 import { isRetiredTopicStatus } from '@lobechat/types';
 
 import { INBOX_SESSION_ID } from '@/const/session';
-import { TopicTrigger } from '@/const/topic';
+import { TopicTrigger, wantsChannelTopics } from '@/const/topic';
 import { lambdaClient } from '@/libs/trpc/client';
 import { afterTopicsRetired } from '@/services/ownedWorktree';
 import { type BatchTaskResult } from '@/types/service';
@@ -109,15 +109,20 @@ export class TopicService {
   };
 
   getTopics = async (params: QueryTopicParams): Promise<{ items: ChatTopic[]; total: number }> => {
+    const includeChannelTopics = wantsChannelTopics(params);
+
     return lambdaClient.topic.getTopics.query({
       agentId: params.agentId,
       current: params.current,
       editingAgentId: params.editingAgentId,
       editingGroupId: params.editingGroupId,
       excludeStatuses: params.excludeStatuses,
-      // Filter before pagination so internal Channel runs consume neither rows nor totals.
-      excludeTriggers: [...new Set([TopicTrigger.Channel, ...(params.excludeTriggers ?? [])])],
+      // Filter before pagination: Channel runs the list does not show consume neither rows nor totals.
+      excludeTriggers: includeChannelTopics
+        ? params.excludeTriggers
+        : [...new Set([TopicTrigger.Channel, ...(params.excludeTriggers ?? [])])],
       groupId: params.groupId,
+      includeChannelTopics,
       includeTriggers: params.includeTriggers,
       isInbox: params.isInbox,
       onlyMine: params.onlyMine,
@@ -190,8 +195,13 @@ export class TopicService {
     ) as unknown as ChatTopic[];
   };
 
-  updateTopic = async (id: string, data: Partial<ChatTopic>) => {
-    const result = await lambdaClient.topic.updateTopic.mutate({ id, value: data });
+  /** `runOperationId`: the run writing a status; the server drops it once that run settled. */
+  updateTopic = async (
+    id: string,
+    data: Partial<ChatTopic>,
+    options?: { runOperationId?: string },
+  ) => {
+    const result = await lambdaClient.topic.updateTopic.mutate({ id, value: data, ...options });
     // Archiving cleans up the worktree the app created for the topic.
     if (isRetiredTopicStatus(data.status)) afterTopicsRetired();
     return result;

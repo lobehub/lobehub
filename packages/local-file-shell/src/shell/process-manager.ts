@@ -83,15 +83,43 @@ export interface ShellProcess {
   startedAt?: number;
 }
 
+const shellOwnerPid = (shellId: string): number | undefined => {
+  const match = /^sh-[\da-f]+-([\da-z]+)-\d+$/.exec(shellId);
+  return match ? Number.parseInt(match[1], 36) : undefined;
+};
+
+const isProcessAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+};
+
 /**
  * Not-found text for a shell id this process never issued. Shell ids travel
  * through the model and the device gateway, so a lookup can land on a device
  * process other than the one that started the command (the app restarted, or
  * two device processes are connected for the same machine). Say so, so the
  * model re-runs the command instead of debugging a command that may be fine.
+ * The id carries the issuing pid, so a lookup can tell a live sibling process
+ * (status unknown here) from one that is gone.
  */
-const shellNotFoundError = (shellId: string): string =>
-  `Shell ID ${shellId} not found in this device process. It may have been started by a different or restarted process; its output is not available here.`;
+const shellNotFoundError = (shellId: string): string => {
+  const ownerPid = shellOwnerPid(shellId);
+  if (ownerPid && ownerPid !== process.pid && isProcessAlive(ownerPid)) {
+    return `Shell ID ${shellId} belongs to another running device process (pid ${ownerPid}); its output is not available here.`;
+  }
+  return `Shell ID ${shellId} not found in this device process. It may have been started by a different or restarted process; its output is not available here.`;
+};
+
+export interface ShellSettledOutcome {
+  exitCode: number | null;
+  signal: string | null;
+}
+
+export type ShellSettledListener = (shellId: string, outcome: ShellSettledOutcome) => void;
 
 export class ShellProcessManager {
   /** Default backend for commands spawned through this manager. */
@@ -110,6 +138,8 @@ export class ShellProcessManager {
   private readonly outputRunDir: string;
 
   private processes = new Map<string, ShellProcess>();
+
+  private readonly settledListeners = new Set<ShellSettledListener>();
 
   /** Includes commands whose observation window ended but whose process is still running. */
   get activeCount(): number {
@@ -136,7 +166,7 @@ export class ShellProcessManager {
   }
 
   createShellId(): string {
-    return `sh-${this.shellIdToken}-${this.nextShellId++}`;
+    return `sh-${this.shellIdToken}-${process.pid.toString(36)}-${this.nextShellId++}`;
   }
 
   createOutputFiles(shellId: string): ShellOutputFiles {
@@ -176,6 +206,23 @@ export class ShellProcessManager {
     };
   }
 
+  onSettled(listener: ShellSettledListener): () => void {
+    this.settledListeners.add(listener);
+    return () => {
+      this.settledListeners.delete(listener);
+    };
+  }
+
+  private notifySettled(shellId: string, outcome: ShellSettledOutcome): void {
+    for (const listener of this.settledListeners) {
+      try {
+        listener(shellId, outcome);
+      } catch (error) {
+        console.error('[ShellProcessManager] settled listener failed:', error);
+      }
+    }
+  }
+
   register(shellId: string, shellProcess: ShellProcess): void {
     shellProcess.startedAt ??= Date.now();
     if (shellProcess.exitCode !== null || shellProcess.process.exitCode !== null) {
@@ -193,11 +240,15 @@ export class ShellProcessManager {
     shellProcess.closed =
       shellProcess.closedAt === undefined
         ? new Promise<void>((resolve) => {
-            shellProcess.process.once('close', () => {
+            shellProcess.process.once('close', (code?: number | null, signal?: string | null) => {
               shellProcess.closedAt ??= Date.now();
               shellProcess.endedAt ??= shellProcess.closedAt;
               this.closeOutputFiles(shellProcess.outputFiles);
               resolve();
+              this.notifySettled(shellId, {
+                exitCode: code ?? shellProcess.exitCode ?? shellProcess.process.exitCode ?? null,
+                signal: signal ?? shellProcess.process.signalCode ?? null,
+              });
             });
           })
         : Promise.resolve();

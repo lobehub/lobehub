@@ -2,7 +2,9 @@ import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
+import { serverDBEnv } from '@/config/db';
 import { GenerationBatchModel } from '@/database/models/generationBatch';
+import { GenerationDeletionRepo } from '@/database/repositories/generationDeletion';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { FileService } from '@/server/services/file';
@@ -18,6 +20,7 @@ const generationBatchProcedure = wsCompatProcedure.use(serverDatabase).use(async
     ctx: {
       fileService: new FileService(ctx.serverDB, ctx.userId, wsId),
       generationBatchModel: new GenerationBatchModel(ctx.serverDB, ctx.userId, wsId),
+      generationDeletionRepo: new GenerationDeletionRepo(ctx.serverDB, ctx.userId, wsId),
     },
   });
 });
@@ -32,8 +35,11 @@ export const generationBatchRouter = router({
       if (!batch) return;
       assertWorkspaceRowManageable(ctx, batch.userId, 'generation batch');
 
-      // 1. Delete database records and get thumbnail URLs to clean
-      const result = await ctx.generationBatchModel.delete(input.batchId);
+      // 1. Delete database records (including the generated files) and get the storage keys to clean
+      const result = await ctx.generationDeletionRepo.deleteBatch(
+        input.batchId,
+        serverDBEnv.REMOVE_GLOBAL_FILE,
+      );
 
       // If batch not found, return early
       if (!result) {
@@ -56,6 +62,19 @@ export const generationBatchRouter = router({
       }
 
       return deletedBatch;
+    }),
+
+  /** Newest batches across every topic of the current space, one page at a time. */
+  listRecentBatches: generationBatchProcedure
+    .input(
+      z.object({
+        cursor: z.object({ createdAt: z.coerce.date(), id: z.string() }).optional(),
+        limit: z.number().int().min(1).max(100).default(30),
+        type: z.enum(['image', 'music', 'video']).optional(),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      return ctx.generationBatchModel.queryRecentWithGenerations(input);
     }),
 
   getGenerationBatches: generationBatchProcedure

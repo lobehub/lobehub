@@ -4,6 +4,7 @@ import { AgentRuntimeErrorType } from '@lobechat/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ModelRuntimeDiagnostics } from '../../types/providerDiagnostics';
+import { RemoteBinaryTooLargeError } from '../../utils/readBlobWithLimit';
 import { ContextExceededPreFlightError } from '../../utils/resolveSafeMaxTokens';
 import {
   buildDefaultAnthropicPayload,
@@ -225,7 +226,7 @@ describe('createAnthropicCompatibleRuntime', () => {
     });
 
     await expect(
-      new Runtime({ apiKey: 'test-key' }).chat({ model: 'deepseek-v4-flash' } as any),
+      new Runtime({ apiKey: 'test-key' }).chat({ messages: [], model: 'deepseek-v4-flash' } as any),
     ).rejects.toMatchObject({
       error: {
         ctx: 1_048_576,
@@ -235,6 +236,27 @@ describe('createAnthropicCompatibleRuntime', () => {
       errorType: AgentRuntimeErrorType.ExceededContextWindow,
     });
     expect(messagesCreate).not.toHaveBeenCalled();
+  });
+
+  it('classifies an oversized remote attachment as a terminal InputFileTooLarge error', async () => {
+    const Runtime = createAnthropicCompatibleRuntime({
+      chatCompletion: {
+        handlePayload: () => {
+          throw new RemoteBinaryTooLargeError(100 * 1024 * 1024);
+        },
+      },
+      customClient: {
+        createClient: () => ({ messages: { create: vi.fn() } }) as unknown as Anthropic,
+      },
+      provider: 'moonshot',
+    });
+
+    await expect(
+      new Runtime({ apiKey: 'test-key' }).chat({ model: 'kimi-k2.5' } as any),
+    ).rejects.toMatchObject({
+      error: { maxBytes: 100 * 1024 * 1024, type: 'input_file_too_large' },
+      errorType: AgentRuntimeErrorType.InputFileTooLarge,
+    });
   });
 
   it('classifies an upstream 413 response as an oversized request body', async () => {
@@ -253,7 +275,7 @@ describe('createAnthropicCompatibleRuntime', () => {
     });
 
     await expect(
-      new Runtime({ apiKey: 'test-key' }).chat({ model: 'deepseek-v4-flash' } as any),
+      new Runtime({ apiKey: 'test-key' }).chat({ messages: [], model: 'deepseek-v4-flash' } as any),
     ).rejects.toMatchObject({ errorType: AgentRuntimeErrorType.RequestBodyTooLarge });
   });
 
@@ -279,7 +301,7 @@ describe('createAnthropicCompatibleRuntime', () => {
     );
 
     await expect(
-      new Runtime({ apiKey: 'test-key' }).chat({ model: 'test-model' } as any),
+      new Runtime({ apiKey: 'test-key' }).chat({ messages: [], model: 'test-model' } as any),
     ).rejects.toMatchObject({ errorType: expectedErrorType });
   });
 

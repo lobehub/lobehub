@@ -7,6 +7,7 @@ import { Loader2Icon, PencilIcon } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import UserAvatar from '@/features/User/UserAvatar';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
@@ -85,7 +86,7 @@ const AvatarRow = () => {
           <Icon
             color={cssVar.colorTextLightSolid}
             icon={uploading ? Loader2Icon : PencilIcon}
-            size={16}
+            size={ICON_SIZE.md}
             spin={uploading}
           />
         </div>

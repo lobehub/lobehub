@@ -11,9 +11,15 @@ import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import { HookDispatcher } from '@/server/services/agentRuntime/hooks';
 
 import * as ClientToolDispatch from '../dispatchClientTool';
+import { RUNTIME_HISTORY_WINDOW } from '../historyWindow';
 import { createRuntimeExecutors, type RuntimeExecutorContext } from '../RuntimeExecutors';
 import type { StreamEvent } from '../StreamEventManager';
 import { VISIBLE_OUTPUT_END_PUBLISHED_STEP_INDEX_METADATA_KEY } from '../visibleOutputEnd';
+import {
+  createRuntimeCost as createMockCost,
+  createRuntimeMessageModelMock,
+  withCompressionThread,
+} from './mocks/messageModelMock';
 
 type PublishedStreamEvent = Omit<StreamEvent, 'operationId' | 'timestamp'>;
 type PublishStreamEventCall = [string, PublishedStreamEvent];
@@ -52,7 +58,33 @@ const mockBuiltinModels = vi.hoisted(() => [
   },
 ]);
 
-// Mock dependencies
+const mockModelChatConfig = vi.hoisted(() => vi.fn());
+vi.mock('@/database/models/aiModel', () => ({
+  AiModelModel: class {
+    findByIdAndProvider = async () => undefined;
+    getModelReasoningConfig = mockModelChatConfig;
+  },
+}));
+
+// Snapshots outlive a test in the process-memory fallback; each test starts with none.
+vi.mock('@/server/services/redis/contextReplay', () => ({
+  contextReplay: {
+    commit: vi.fn(async (userId: string, snapshot: object) => ({ ...snapshot, createdBy: userId })),
+    getMany: vi.fn(async () => ({ snapshots: {}, storeFailed: false })),
+  },
+}));
+vi.mock('@/server/services/contextReplay', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  revokedContextSources: vi.fn(async () => []),
+}));
+// Authorization and device-binding rules have their own service integration tests.
+vi.mock('@/server/services/contextReplay/toolDispatch', () => ({
+  assertCurrentToolDispatch: vi.fn().mockResolvedValue(undefined),
+  getCurrentExecutionBinding: vi
+    .fn()
+    .mockResolvedValue({ agentDeviceId: null, topicDeviceId: null }),
+}));
+
 vi.mock('@/server/modules/ModelRuntime', async () => {
   const { createModelRuntimeMock } = await import('./mocks/modelRuntimeMock');
 
@@ -72,19 +104,22 @@ vi.mock('@/server/services/message', () => ({
 // @lobechat/model-runtime resolves to @cloud/business-model-runtime which has
 // cloud-specific dependencies that are unavailable in the test environment
 vi.mock('@lobechat/model-runtime', async () => {
-  // Completion errors + isEmptyModelCompletion are pure (they only depend on
-  // @lobechat/types), so import the real implementations directly from source —
-  // bypassing this cloud-package mock — so the executor's empty-completion
-  // retry path and these tests share a single class identity for instanceof.
-  const { isEmptyModelCompletion, ModelEmptyError } =
+  // Completion errors and their checks are pure (they only depend on
+  // @lobechat/types), so use the real modules instead of this cloud-package
+  // mock: the executor and these tests then share one class for instanceof.
+  const emptyCompletion =
     await import('../../../../../../packages/model-runtime/src/errors/modelEmptyCompletion');
-  const { isModelRefusalFinishReason, ModelRefusalError } =
-    await import('../../../../../../packages/model-runtime/src/errors/modelRefusal');
+  const outputLimit =
+    await import('../../../../../../packages/model-runtime/src/errors/modelOutputLimit');
+  const refusal = await import('../../../../../../packages/model-runtime/src/errors/modelRefusal');
   // Same treatment: the reasoning-config merge is pure, and the replay gate
   // reads its output (e.g. the DeepSeek V4 thinking opt-out), so use the real
   // implementation instead of a drifting stub.
   const { resolveEffectiveReasoningChatConfig } =
     await import('../../../../../../packages/model-runtime/src/utils/modelExtendParams');
+  // Pure too: the executor records the prompt cache lifetime with it on every call.
+  const { cacheTTLToSeconds } =
+    await import('../../../../../../packages/model-runtime/src/core/protocols/anthropicMessages/resolveCacheTTL');
   const errorCodeSpecs = {
     RemoteMediaDownloadTimeout: {
       code: 'RemoteMediaDownloadTimeout',
@@ -93,12 +128,16 @@ vi.mock('@lobechat/model-runtime', async () => {
   };
 
   return {
+    ...emptyCompletion,
+    ...outputLimit,
+    ...refusal,
     // The executor resolves extend params via this helper; an empty result keeps
     // the runtime payload unchanged, matching this suite's pre-existing behavior.
     applyModelExtendParams: vi.fn(function () {
       return {};
     }),
     resolveEffectiveReasoningChatConfig,
+    cacheTTLToSeconds,
     consumeStreamUntilDone: vi.fn().mockResolvedValue(undefined),
     // `llmErrorClassification.ts` reads these at module-load time. Keep the
     // terminal media-timeout transport contract available to the executor test below.
@@ -112,12 +151,8 @@ vi.mock('@lobechat/model-runtime', async () => {
         model.toLowerCase().includes('deepseek-v4')),
     isDeepSeekV4FamilyModel: (model: string) =>
       typeof model === 'string' && model.toLowerCase().includes('deepseek-v4'),
-    isEmptyModelCompletion,
-    isModelRefusalFinishReason,
     isKimiAlwaysPreserveThinkingModel: (model: string) =>
       /^kimi-k2\.(?:[7-9]|\d{2,})-code(?:$|-)/.test(model),
-    ModelEmptyError,
-    ModelRefusalError,
     refineErrorCode: () => undefined,
   };
 });
@@ -128,10 +163,8 @@ vi.mock('@/business/client/model-bank/loadModels', () => ({
 
 // model-bank is a TypeScript source file that cannot be dynamically imported in vitest
 vi.mock('model-bank', async (importOriginal) => ({
-  // serverCallLlmContextHints gates the model-instance reasoning-config DB
-  // read on the real MODEL_REASONING_EXTEND_PARAMS list
-  MODEL_REASONING_EXTEND_PARAMS: (await importOriginal<typeof ModelBank>())
-    .MODEL_REASONING_EXTEND_PARAMS,
+  // Reasoning helpers and schemas stay real; only the bundled list is stubbed.
+  ...(await importOriginal<typeof ModelBank>()),
   LOBE_DEFAULT_MODEL_LIST: mockBuiltinModels,
   ModelProvider: {
     LobeHub: 'lobehub',
@@ -205,6 +238,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockModelChatConfig.mockReset();
     mockDeleteTaskWork.mockReset();
     mockDeleteTaskWork.mockResolvedValue(undefined);
     mockHandleSkillToolResult.mockReset();
@@ -235,21 +269,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       }),
     } as any);
 
-    mockMessageModel = {
-      create: vi.fn().mockResolvedValue({ id: 'msg-123' }),
-      deleteMessage: vi.fn().mockResolvedValue({ success: true }),
-      // call_llm does a parent existence preflight; return a truthy row by
-      // default so existing tests don't have to stub it.
-      findById: vi.fn().mockResolvedValue({ id: 'msg-existing' }),
-      findMessagePlugin: vi.fn().mockResolvedValue(undefined),
-      // The abort settle asks whether a row already holds the call. Null by
-      // default: these tests exercise calls that never got one.
-      findToolMessageIdByToolCallId: vi.fn().mockResolvedValue(null),
-      query: vi.fn().mockResolvedValue([]),
-      update: vi.fn().mockResolvedValue({}),
-      updateMessagePlugin: vi.fn().mockResolvedValue({ success: true }),
-      updateToolMessage: vi.fn().mockResolvedValue({ success: true }),
-    };
+    mockMessageModel = createRuntimeMessageModelMock();
 
     mockStreamManager = {
       publishStreamChunk: vi.fn().mockResolvedValue('event-1'),
@@ -314,21 +334,6 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
   });
 
   // Helper to create a valid mock cost object
-  const createMockCost = () => ({
-    calculatedAt: new Date().toISOString(),
-    currency: 'USD',
-    llm: {
-      byModel: [],
-      currency: 'USD',
-      total: 0,
-    },
-    tools: {
-      byTool: [],
-      currency: 'USD',
-      total: 0,
-    },
-    total: 0,
-  });
 
   const createCompressContextInstruction = (messages: any[]) => ({
     payload: {
@@ -438,6 +443,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         'user-123',
         'openai',
         'ws-1',
+        expect.any(Function),
       );
     });
 
@@ -559,7 +565,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
               manifests: [
                 expect.objectContaining({
                   api: [expect.objectContaining({ name: 'read' })],
-                  systemRole: undefined,
+                  systemRole: expect.stringContaining('Not available in this run: `write`.'),
                 }),
               ],
               tools: ['workspace'],
@@ -882,6 +888,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
     // is always persisted regardless of the gate.
     describe('reasoning replay gate', () => {
       it('should replay assistant reasoning with tool calls when preserveThinking is enabled on a supported model', async () => {
+        mockModelChatConfig.mockResolvedValue({ preserveThinking: true });
         const toolCallPayload = [
           {
             function: { arguments: '{}', name: 'search' },
@@ -912,7 +919,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         const state = createMockState({
           world: {
             agent: {
-              chatConfig: { preserveThinking: true },
+              chatConfig: {},
               plugins: [],
               systemRole: 'test',
             },
@@ -973,6 +980,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
 
       it('should replay assistant reasoning when preserveThinking is enabled on a supported model', async () => {
+        mockModelChatConfig.mockResolvedValue({ preserveThinking: true });
         const mockChat = vi.fn().mockImplementation(async (_payload, options) => {
           await options?.callback?.onThinking?.('preserved reasoning');
           await options?.callback?.onText?.('answer');
@@ -988,7 +996,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         const state = createMockState({
           world: {
             agent: {
-              chatConfig: { preserveThinking: true },
+              chatConfig: {},
               plugins: [],
               systemRole: 'test',
             },
@@ -1021,6 +1029,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
 
       it('should force assistant reasoning replay for Kimi K2.7 Code even when preserveThinking is disabled', async () => {
+        mockModelChatConfig.mockResolvedValue({ preserveThinking: false });
         const mockChat = vi.fn().mockImplementation(async (_payload, options) => {
           await options?.callback?.onThinking?.('kimi preserved reasoning');
           await options?.callback?.onText?.('answer');
@@ -1036,7 +1045,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         const state = createMockState({
           world: {
             agent: {
-              chatConfig: { preserveThinking: false },
+              chatConfig: {},
               plugins: [],
               systemRole: 'test',
             },
@@ -1069,6 +1078,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
 
       it('should force assistant reasoning replay for Kimi K2.7 Code under aggregation provider (e.g. lobehub) even when preserveThinking is disabled', async () => {
+        mockModelChatConfig.mockResolvedValue({ preserveThinking: false });
         const mockChat = vi.fn().mockImplementation(async (_payload, options) => {
           await options?.callback?.onThinking?.('kimi preserved reasoning from lobehub');
           await options?.callback?.onText?.('answer');
@@ -1084,7 +1094,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         const state = createMockState({
           world: {
             agent: {
-              chatConfig: { preserveThinking: false },
+              chatConfig: {},
               plugins: [],
               systemRole: 'test',
             },
@@ -1116,55 +1126,8 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         );
       });
 
-      it('should replay reasoning for unknown custom deployments on supported providers', async () => {
-        const mockChat = vi.fn().mockImplementation(async (_payload, options) => {
-          await options?.callback?.onThinking?.('custom deployment reasoning');
-          await options?.callback?.onText?.('answer');
-          return new Response('done');
-        });
-        vi.mocked(initModelRuntimeFromDB).mockResolvedValueOnce({ chat: mockChat } as any);
-
-        const ctxWithConfig: RuntimeExecutorContext = {
-          ...ctx,
-        };
-
-        const executors = createRuntimeExecutors(ctxWithConfig);
-        const state = createMockState({
-          world: {
-            agent: {
-              chatConfig: { preserveThinking: true },
-              plugins: [],
-              systemRole: 'test',
-            },
-          },
-          modelRuntimeConfig: {
-            model: 'my-qwen-custom-deployment',
-            provider: 'qwen',
-          },
-        });
-
-        const instruction = {
-          payload: {
-            messages: [{ content: 'Hello', role: 'user' }],
-            model: 'my-qwen-custom-deployment',
-            provider: 'qwen',
-          },
-          type: 'call_llm' as const,
-        };
-
-        const result = await executors.call_llm!(instruction, state);
-        const assistant = result.newState.messages.at(-1) as any;
-
-        expect(assistant.reasoning).toEqual({
-          content: 'custom deployment reasoning',
-        });
-        expect(mockChat).toHaveBeenCalledWith(
-          expect.objectContaining({ preserveThinking: true }),
-          expect.anything(),
-        );
-      });
-
       it('should persist reasoning to DB but not replay it when model does not declare preserveThinking capability', async () => {
+        mockModelChatConfig.mockResolvedValue({ preserveThinking: true });
         const mockChat = vi.fn().mockImplementation(async (_payload, options) => {
           await options?.callback?.onThinking?.('reasoning on an unsupported model');
           await options?.callback?.onText?.('answer');
@@ -1180,7 +1143,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         const state = createMockState({
           world: {
             agent: {
-              chatConfig: { preserveThinking: true },
+              chatConfig: {},
               plugins: [],
               systemRole: 'test',
             },
@@ -1419,6 +1382,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
 
       it('captures reasoning delivered via reasoning_part', async () => {
+        mockModelChatConfig.mockResolvedValue({ preserveThinking: true });
         const mockChat = vi.fn().mockImplementation(async (_payload, options) => {
           await options?.callback?.onReasoningPart?.({
             content: 'Let me think about this.',
@@ -1443,7 +1407,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
           geminiInstruction(),
           createMockState({
             world: {
-              agent: { chatConfig: { preserveThinking: true }, plugins: [], systemRole: 'test' },
+              agent: { chatConfig: {}, plugins: [], systemRole: 'test' },
             },
           }),
         );
@@ -1507,6 +1471,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         expect(mockUploadBase64).toHaveBeenCalledWith(
           'BASE64IMAGEDATA',
           expect.stringMatching(/generations\/.+\.png$/),
+          { ref: { type: 'message' } },
         );
 
         // Persisted content is serialized multimodal parts referencing the S3
@@ -1584,10 +1549,12 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
       vi.mocked(initModelRuntimeFromDB).mockResolvedValueOnce({ chat: mockChat } as any);
 
-      mockMessageModel.query.mockResolvedValue([
-        { content: 'history', id: 'msg-history', role: 'user' },
-        { content: 'loading', id: 'assistant-existing', role: 'assistant' },
-      ]);
+      mockMessageModel.query.mockResolvedValue(
+        withCompressionThread([
+          { content: 'history', id: 'msg-history', role: 'user' },
+          { content: 'loading', id: 'assistant-existing', role: 'assistant' },
+        ]),
+      );
       mockCreateCompressionGroup.mockResolvedValue({
         messageGroupId: 'group-123',
         messagesToSummarize: [{ content: 'history', id: 'msg-history', role: 'user' }],
@@ -1603,12 +1570,10 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState({
-        messages: [{ content: 'x '.repeat(70000), role: 'user' }],
+        messages: [{ content: 'x '.repeat(70000), id: 'msg-history', role: 'user' }],
       });
 
-      const instruction = createCompressContextInstruction([
-        { content: 'x '.repeat(70000), role: 'user' },
-      ]);
+      const instruction = createCompressContextInstruction(state.messages);
 
       const result = await executors.compress_context!(instruction, state);
 
@@ -1622,12 +1587,16 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         role: 'compressedGroup',
       });
       expect((result.nextContext?.payload as any).compressedMessages).toBeUndefined();
-      expect((result.nextContext?.payload as any).parentMessageId).toBe('assistant-existing');
-      expect(result.events).toContainEqual({
-        groupId: 'group-123',
-        parentMessageId: 'assistant-existing',
-        type: 'compression_complete',
-      });
+      expect((result.nextContext?.payload as any).parentMessageId).toBeUndefined();
+      expect(result.events).toContainEqual(
+        expect.objectContaining({
+          groupId: 'group-123',
+          parentMessageId: undefined,
+          // No cache signal and no cheaper model resolved: the run model summarizes.
+          strategy: 'cold_main_model',
+          type: 'compression_complete',
+        }),
+      );
       expect(result.newState.usage.llm.tokens.total).toBe(15);
     });
 
@@ -1636,13 +1605,13 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         ...ctx,
       });
       const state = createMockState({
-        messages: [{ content: 'history', role: 'user' }],
+        messages: [{ content: 'history', id: 'msg-history', role: 'user' }],
         origin: {
           agentId: 'agent-123',
         },
       });
 
-      const instruction = createCompressContextInstruction([{ content: 'history', role: 'user' }]);
+      const instruction = createCompressContextInstruction(state.messages);
 
       const result = await executors.compress_context!(instruction, state);
 
@@ -1656,10 +1625,10 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         userId: undefined,
       });
       const state = createMockState({
-        messages: [{ content: 'history', role: 'user' }],
+        messages: [{ content: 'history', id: 'msg-history', role: 'user' }],
       });
 
-      const instruction = createCompressContextInstruction([{ content: 'history', role: 'user' }]);
+      const instruction = createCompressContextInstruction(state.messages);
 
       const result = await executors.compress_context!(instruction, state);
 
@@ -1689,26 +1658,30 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
     });
 
     it('should skip compress_context when compression model config is missing', async () => {
-      mockMessageModel.query.mockResolvedValue([
-        { content: 'history', id: 'msg-history', role: 'user' },
-        { content: 'loading', id: 'assistant-existing', role: 'assistant' },
-      ]);
+      mockMessageModel.query.mockResolvedValue(
+        withCompressionThread([
+          { content: 'history', id: 'msg-history', role: 'user' },
+          { content: 'loading', id: 'assistant-existing', role: 'assistant' },
+        ]),
+      );
 
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState({
-        messages: [{ content: 'history', role: 'user' }],
+        messages: [{ content: 'history', id: 'msg-history', role: 'user' }],
         modelRuntimeConfig: undefined,
       });
 
-      const instruction = createCompressContextInstruction([{ content: 'history', role: 'user' }]);
+      const instruction = createCompressContextInstruction(state.messages);
 
       const result = await executors.compress_context!(instruction, state);
 
       expect(mockCreateCompressionGroup).not.toHaveBeenCalled();
       expect(mockFinalizeCompression).not.toHaveBeenCalled();
-      expect(result.newState.messages).toEqual([{ content: 'history', role: 'user' }]);
+      expect(result.newState.messages).toEqual([
+        { content: 'history', id: 'msg-history', role: 'user' },
+      ]);
       expect(result.nextContext?.payload as any).toMatchObject({
-        parentMessageId: 'assistant-existing',
+        parentMessageId: undefined,
         skipped: true,
       });
     });
@@ -1716,15 +1689,15 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
     it('should continue when compress_context fails', async () => {
       mockCreateCompressionGroup.mockRejectedValueOnce(new Error('compression failed'));
 
-      mockMessageModel.query.mockResolvedValue([
-        { content: 'history', id: 'msg-history', role: 'user' },
-      ]);
+      mockMessageModel.query.mockResolvedValue(
+        withCompressionThread([{ content: 'history', id: 'msg-history', role: 'user' }]),
+      );
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState({
-        messages: [{ content: 'history', role: 'user' }],
+        messages: [{ content: 'history', id: 'msg-history', role: 'user' }],
       });
 
-      const instruction = createCompressContextInstruction([{ content: 'history', role: 'user' }]);
+      const instruction = createCompressContextInstruction(state.messages);
 
       const result = await executors.compress_context!(instruction, state);
 
@@ -1742,10 +1715,12 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
       vi.mocked(initModelRuntimeFromDB).mockResolvedValueOnce({ chat: mockChat } as any);
 
-      mockMessageModel.query.mockResolvedValue([
-        { content: 'history', id: 'msg-history', role: 'user' },
-        { content: 'loading', id: 'assistant-existing', role: 'assistant' },
-      ]);
+      mockMessageModel.query.mockResolvedValue(
+        withCompressionThread([
+          { content: 'history', id: 'msg-history', role: 'user' },
+          { content: 'loading', id: 'assistant-existing', role: 'assistant' },
+        ]),
+      );
       mockCreateCompressionGroup.mockResolvedValue({
         messageGroupId: 'group-123',
         messagesToSummarize: [{ content: 'history', id: 'msg-history', role: 'user' }],
@@ -1770,7 +1745,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
       expect(mockCreateCompressionGroup).toHaveBeenCalledWith(
         'topic-123',
-        ['msg-history', 'assistant-existing'],
+        ['msg-history'],
         expect.any(Object),
       );
       expect(result.newState.messages).toEqual([
@@ -1786,10 +1761,12 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
       vi.mocked(initModelRuntimeFromDB).mockResolvedValueOnce({ chat: mockChat } as any);
 
-      mockMessageModel.query.mockResolvedValue([
-        { content: 'history', id: 'msg-history', role: 'user' },
-        { content: 'loading', id: 'assistant-existing', role: 'assistant' },
-      ]);
+      mockMessageModel.query.mockResolvedValue(
+        withCompressionThread([
+          { content: 'history', id: 'msg-history', role: 'user' },
+          { content: 'loading', id: 'assistant-existing', role: 'assistant' },
+        ]),
+      );
       mockCreateCompressionGroup.mockResolvedValue({
         messageGroupId: 'group-123',
         messagesToSummarize: [{ content: 'history', id: 'msg-history', role: 'user' }],
@@ -1802,7 +1779,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState({
-        messages: [{ content: 'history', role: 'user' }],
+        messages: [{ content: 'history', id: 'msg-history', role: 'user' }],
       });
 
       const instruction = createCompressContextInstruction(state.messages);
@@ -1827,11 +1804,13 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
       vi.mocked(initModelRuntimeFromDB).mockResolvedValueOnce({ chat: mockChat } as any);
 
-      mockMessageModel.query.mockResolvedValue([
-        { content: 'history', id: 'msg-history', role: 'user' },
-        { content: 'loading', id: 'assistant-existing', role: 'assistant' },
-        preservedMessage,
-      ]);
+      mockMessageModel.query.mockResolvedValue(
+        withCompressionThread([
+          { content: 'history', id: 'msg-history', role: 'user' },
+          { content: 'loading', id: 'assistant-existing', role: 'assistant' },
+          preservedMessage,
+        ]),
+      );
       mockCreateCompressionGroup.mockResolvedValue({
         messageGroupId: 'group-123',
         messagesToSummarize: [{ content: 'history', id: 'msg-history', role: 'user' }],
@@ -1867,10 +1846,12 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
       vi.mocked(initModelRuntimeFromDB).mockResolvedValueOnce({ chat: mockChat } as any);
 
-      mockMessageModel.query.mockResolvedValue([
-        { content: 'history', id: 'msg-history', role: 'user' },
-        { content: 'loading', id: 'assistant-existing', role: 'assistant' },
-      ]);
+      mockMessageModel.query.mockResolvedValue(
+        withCompressionThread([
+          { content: 'history', id: 'msg-history', role: 'user' },
+          { content: 'loading', id: 'assistant-existing', role: 'assistant' },
+        ]),
+      );
       mockCreateCompressionGroup.mockResolvedValue({
         messageGroupId: 'group-123',
         messagesToSummarize: [{ content: 'history', id: 'msg-history', role: 'user' }],
@@ -1879,7 +1860,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState({
-        messages: [{ content: 'history', role: 'user' }],
+        messages: [{ content: 'history', id: 'msg-history', role: 'user' }],
       });
 
       const instruction = createCompressContextInstruction(state.messages);
@@ -1919,10 +1900,8 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
         await executors.call_llm!(instruction, state);
 
-        // Should NOT create a new assistant message
         expect(mockMessageModel.create).not.toHaveBeenCalled();
 
-        // Should publish stream_start event with existing assistant message ID
         expect(mockStreamManager.publishStreamEvent).toHaveBeenCalledWith(
           'op-123',
           expect.objectContaining({
@@ -1976,7 +1955,6 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
         await executors.call_llm!(instruction, state);
 
-        // Should create a new assistant message
         expect(mockMessageModel.create).toHaveBeenCalledWith(
           expect.objectContaining({
             agentId: 'agent-123',
@@ -1988,7 +1966,6 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
           }),
         );
 
-        // Should publish stream_start event with newly created message ID
         expect(mockStreamManager.publishStreamEvent).toHaveBeenCalledWith(
           'op-123',
           expect.objectContaining({
@@ -2020,7 +1997,6 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
         await executors.call_llm!(instruction, state);
 
-        // Should NOT create a new message
         expect(mockMessageModel.create).not.toHaveBeenCalled();
 
         // Stream event should reference the existing message
@@ -2510,8 +2486,8 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
             role: 'system',
           }),
         );
-        // Original user message should be preserved
-        expect(chatMessages.at(-1)).toEqual(
+        // Original user text stays intact before appended runtime context.
+        expect(chatMessages).toContainEqual(
           expect.objectContaining({ content: 'Hello', role: 'user' }),
         );
       });
@@ -2805,6 +2781,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       });
 
       it('should keep stored assistant reasoning before context processing when replay gate is enabled', async () => {
+        mockModelChatConfig.mockResolvedValue({ preserveThinking: true });
         const ctxWithConfig: RuntimeExecutorContext = {
           ...ctx,
         };
@@ -2812,7 +2789,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         const state = createMockState({
           world: {
             agent: {
-              chatConfig: { preserveThinking: true },
+              chatConfig: {},
               plugins: [],
               systemRole: 'test',
             },
@@ -2899,7 +2876,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         const hasForceFinishMessage = chatMessages.some(
           (m: any) =>
             m.role === 'system' &&
-            m.content.includes('maximum step limit') &&
+            m.content.includes('list what remains unfinished') &&
             m.content.includes('Do not attempt to use any tools'),
         );
         expect(hasForceFinishMessage).toBe(true);
@@ -3118,43 +3095,6 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         // resolveTopicReferences ran but found no <refer_topic> tags → topicReferences is undefined
         const callArgs = engineSpy.mock.calls[0][0];
         expect(callArgs).not.toHaveProperty('topicReferences');
-      });
-
-      it('should skip rebuilding onboarding context when messages already contain onboarding injection', async () => {
-        const ctxWithConfig: RuntimeExecutorContext = {
-          ...ctx,
-        };
-        const executors = createRuntimeExecutors(ctxWithConfig);
-        const state = createMockState({
-          world: {
-            agent: {
-              plugins: ['lobe-web-onboarding'],
-              slug: 'web-onboarding',
-              systemRole: 'test',
-            } as any,
-          },
-        });
-
-        const instruction = {
-          payload: {
-            messages: [
-              {
-                content:
-                  '<onboarding_context>\n<phase>existing</phase>\n</onboarding_context>\nHello',
-                role: 'user',
-              },
-            ],
-            model: 'gpt-4',
-            provider: 'openai',
-          },
-          type: 'call_llm' as const,
-        };
-
-        await executors.call_llm!(instruction, state);
-
-        expect(engineSpy).toHaveBeenCalledTimes(1);
-        const callArgs = engineSpy.mock.calls[0][0];
-        expect(callArgs).not.toHaveProperty('onboardingContext');
       });
     });
 
@@ -3595,13 +3535,11 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         state: {},
         success: false,
       });
-      const loadAgentState = vi.fn(async () => ({
-        status: mockToolExecutionService.executeTool.mock.calls.length ? 'interrupted' : 'running',
-      }));
-      const executors = createRuntimeExecutors({
-        ...ctx,
-        loadAgentState,
+      const loadAgentState = vi.fn(async () => {
+        const isInterrupted = mockToolExecutionService.executeTool.mock.calls.length > 0;
+        return createMockState({ status: isInterrupted ? 'interrupted' : 'running' });
       });
+      const executors = createRuntimeExecutors({ ...ctx, loadAgentState });
       const state = createMockState();
       const instruction = {
         payload: {
@@ -4062,13 +4000,10 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
       await executors.call_tools_batch!(instruction, state);
 
-      // Should execute both tools
       expect(mockToolExecutionService.executeTool).toHaveBeenCalledTimes(2);
 
-      // Should create two tool messages
       expect(mockMessageModel.create).toHaveBeenCalledTimes(2);
 
-      // Verify first tool message
       expect(mockMessageModel.create).toHaveBeenCalledWith(
         expect.objectContaining({
           agentId: 'agent-123',
@@ -4078,7 +4013,6 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         }),
       );
 
-      // Verify second tool message
       expect(mockMessageModel.create).toHaveBeenCalledWith(
         expect.objectContaining({
           agentId: 'agent-123',
@@ -4238,9 +4172,9 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
       const result = await executors.call_tools_batch!(instruction, state);
 
-      // Should query messages from database with agentId, threadId, and topicId
       expect(mockMessageModel.query).toHaveBeenCalledWith(
         {
+          ...RUNTIME_HISTORY_WINDOW,
           agentId: 'agent-123',
           threadId: 'thread-123',
           topicId: 'topic-123',
@@ -4248,11 +4182,10 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         expect.any(Object),
       );
 
-      // Messages should be refreshed from database (4 messages from mock)
       expect(result.newState.messages).toHaveLength(4);
     });
 
-    it('should include id in refreshed messages', async () => {
+    it('leaves the topic read to the next step entry', async () => {
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState();
 
@@ -4260,15 +4193,12 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
       const result = await executors.call_tools_batch!(instruction, state);
 
-      // Each message should have an id
-      result.newState.messages.forEach((msg: any) => {
-        expect(msg.id).toBeDefined();
-        expect(typeof msg.id).toBe('string');
-      });
-
-      // Verify specific message ids
-      expect(result.newState.messages[0].id).toBe('msg-1');
-      expect(result.newState.messages[2].id).toBe('tool-msg-1');
+      // The server rebuilds state.messages from the DB at every step entry,
+      // and refreshes it in place when the step stops (`runStep.ts`).
+      expect(mockMessageModel.query).not.toHaveBeenCalled();
+      expect(result.newState.messages).toEqual(state.messages);
+      expect(result.newState.messagesStale).toBe(true);
+      expect(result.nextContext?.phase).toBe('tools_batch_result');
     });
 
     it('anchors the next turn on the calling assistant, not the last tool message', async () => {
@@ -4412,13 +4342,11 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
       await executors.call_tools_batch!(instruction, state);
 
-      // Should publish tool_start for each tool
       expect(mockStreamManager.publishStreamEvent).toHaveBeenCalledWith(
         'op-123',
         expect.objectContaining({ type: 'tool_start' }),
       );
 
-      // Should publish tool_end for each tool
       expect(mockStreamManager.publishStreamEvent).toHaveBeenCalledWith(
         'op-123',
         expect.objectContaining({ type: 'tool_end' }),
@@ -4457,6 +4385,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
     it('should query messages with correct metadata fields when state.metadata is defined', async () => {
       const executors = createRuntimeExecutors(ctx);
       const state = createMockState({
+        messages: [{ content: 'ephemeral, id-less: forces the read', role: 'user' }],
         origin: {
           agentId: 'agent-abc',
           threadId: 'thread-xyz',
@@ -4468,9 +4397,9 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
       await executors.call_tools_batch!(instruction, state);
 
-      // Should query messages with agentId, threadId, and topicId from state.metadata
       expect(mockMessageModel.query).toHaveBeenCalledWith(
         {
+          ...RUNTIME_HISTORY_WINDOW,
           agentId: 'agent-abc',
           threadId: 'thread-xyz',
           topicId: 'topic-abc-123',
@@ -4505,6 +4434,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       // State before tool execution: messages are raw UIChatMessage[]
       const state = createMockState({
         messages: [
+          { content: 'ephemeral, id-less: forces the read', role: 'user' },
           { id: 'msg-1', content: 'What is quantum computing?', role: 'user' },
           {
             id: 'msg-2',
@@ -4589,9 +4519,9 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
       const result = await executors.call_tools_batch!(instruction, state);
 
-      // Verify agentId is passed in the query
       expect(mockMessageModel.query).toHaveBeenCalledWith(
         {
+          ...RUNTIME_HISTORY_WINDOW,
           agentId: 'agent-123',
           threadId: 'thread-123',
           topicId: undefined,

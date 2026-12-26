@@ -8,6 +8,7 @@ import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { downloadFile } from '@/utils/client/downloadFile';
 
 const styles = stylex.create({
@@ -63,7 +64,7 @@ const AudioViewer = memo<AudioViewerProps>(({ url, fileName }) => {
     <Center height={'100%'} padding={16} width={'100%'}>
       <Flexbox gap={16} id="audio-renderer" {...stylex.props(styles.card)}>
         <Flexbox horizontal align={'center'} gap={12}>
-          <FileIcon fileName={name} size={40} />
+          <FileIcon fileName={name} size={ICON_DISPLAY_SIZE.md} />
           <Text title={name} {...stylex.props(styles.name)}>
             {name}
           </Text>

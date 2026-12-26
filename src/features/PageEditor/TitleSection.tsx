@@ -31,10 +31,11 @@ const TitleSection = memo(() => {
   return (
     <Flexbox
       gap={16}
-      paddingBlock={16}
       ref={containerRef}
       style={{
         cursor: 'default',
+        // The title leads the page: a wider gap than between paragraphs keeps it off the body.
+        paddingBlock: '16px 28px',
       }}
       onMouseEnter={() => setIsHoveringTitle(true)}
       onMouseLeave={() => setIsHoveringTitle(false)}
@@ -65,7 +66,7 @@ const TitleSection = memo(() => {
           disabled={!canEdit}
           icon={<Icon icon={SmilePlus} />}
           size="small"
-          type="text"
+          variant="ghost"
           style={{
             opacity: isHoveringTitle ? 1 : 0,
             transition: `opacity ${cssVar.motionDurationMid} ${cssVar.motionEaseInOut}`,
@@ -86,11 +87,13 @@ const TitleSection = memo(() => {
           placeholder={t('pageEditor.titlePlaceholder')}
           {...getTitleTextAreaInteractionProps(canEdit)}
           {...{ [PAGE_TITLE_INPUT_ATTRIBUTE]: true }}
+          styles={{ input: { lineHeight: 1.3 } }}
           value={title}
           variant={'borderless'}
           style={{
+            border: 'none',
             fontSize: 36,
-            fontWeight: 600,
+            fontWeight: 700,
             padding: 0,
             resize: 'none',
             width: '100%',

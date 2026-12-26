@@ -902,13 +902,13 @@ describe('ToolsEngine', () => {
         type: 'builtin',
       },
       {
-        identifier: 'lobe-skills',
+        identifier: 'builtin-skills',
         api: [{ name: 'run', description: 'Run skill', parameters: {} }],
         meta: { title: 'Skills' },
         type: 'builtin',
       },
       {
-        identifier: 'lobe-skill-store',
+        identifier: 'builtin-skill-store',
         api: [{ name: 'search', description: 'Search', parameters: {} }],
         meta: { title: 'Skill Store' },
         type: 'builtin',
@@ -920,7 +920,7 @@ describe('ToolsEngine', () => {
         type: 'builtin',
       },
       {
-        identifier: 'lobe-knowledge-base',
+        identifier: 'builtin-knowledge-base',
         api: [{ name: 'query', description: 'Query KB', parameters: {} }],
         meta: { title: 'Knowledge Base' },
         type: 'builtin',
@@ -943,10 +943,10 @@ describe('ToolsEngine', () => {
       const userSelectedPlugins = ['lobe-notebook'];
       const defaultToolIds = [
         'lobe-activator',
-        'lobe-skills',
-        'lobe-skill-store',
+        'builtin-skills',
+        'builtin-skill-store',
         'lobe-web-browsing',
-        'lobe-knowledge-base',
+        'builtin-knowledge-base',
         'lobe-user-memory',
       ];
 
@@ -956,9 +956,9 @@ describe('ToolsEngine', () => {
         ...Object.fromEntries(userSelectedPlugins.map((id) => [id, true])),
         // Always-on builtin tools
         'lobe-activator': true,
-        'lobe-skills': true,
+        'builtin-skills': true,
         // System-level rules
-        'lobe-knowledge-base': false, // no knowledge bases enabled
+        'builtin-knowledge-base': false, // no knowledge bases enabled
         'lobe-user-memory': false, // memory disabled
         'lobe-web-browsing': true, // search enabled
       };
@@ -976,14 +976,14 @@ describe('ToolsEngine', () => {
         provider: 'openai',
       });
 
-      // notebook + web-browsing + always-on builtins (lobe-activator, lobe-skills) should be enabled
+      // notebook + web-browsing + always-on builtins (lobe-activator, builtin-skills) should be enabled
       expect(result.enabledToolIds).toContain('lobe-notebook');
       expect(result.enabledToolIds).toContain('lobe-web-browsing');
       expect(result.enabledToolIds).toContain('lobe-activator');
-      expect(result.enabledToolIds).toContain('lobe-skills');
-      // lobe-skill-store should NOT be enabled (not always-on, not user-selected)
-      expect(result.enabledToolIds).not.toContain('lobe-skill-store');
-      expect(result.enabledToolIds).not.toContain('lobe-knowledge-base');
+      expect(result.enabledToolIds).toContain('builtin-skills');
+      // builtin-skill-store should NOT be enabled (not always-on, not user-selected)
+      expect(result.enabledToolIds).not.toContain('builtin-skill-store');
+      expect(result.enabledToolIds).not.toContain('builtin-knowledge-base');
       expect(result.enabledToolIds).not.toContain('lobe-user-memory');
     });
   });
@@ -1073,13 +1073,13 @@ describe('ToolsEngine', () => {
         type: 'builtin',
       },
       {
-        identifier: 'lobe-skills',
+        identifier: 'builtin-skills',
         api: [{ name: 'run', description: 'Run skill', parameters: {} }],
         meta: { title: 'Skills' },
         type: 'builtin',
       },
       {
-        identifier: 'lobe-skill-store',
+        identifier: 'builtin-skill-store',
         api: [{ name: 'search', description: 'Search', parameters: {} }],
         meta: { title: 'Skill Store' },
         type: 'builtin',
@@ -1100,15 +1100,15 @@ describe('ToolsEngine', () => {
 
     const defaultToolIds = [
       'lobe-activator',
-      'lobe-skills',
+      'builtin-skills',
       'lobe-web-browsing',
       'lobe-cloud-sandbox',
     ];
 
-    const alwaysOnToolIds = ['lobe-activator', 'lobe-skills'];
+    const alwaysOnToolIds = ['lobe-activator', 'builtin-skills'];
     const manualModeExcludeToolIds = ['lobe-activator'];
 
-    it('should NOT inject lobe-activator and lobe-skill-store in manual mode', () => {
+    it('should NOT inject lobe-activator and builtin-skill-store in manual mode', () => {
       const engine = new ToolsEngine({
         manifestSchemas: builtinManifests,
         defaultToolIds,
@@ -1131,9 +1131,9 @@ describe('ToolsEngine', () => {
 
       // Discovery tools should be excluded from defaults in manual mode
       expect(result.enabledToolIds).not.toContain('lobe-activator');
-      expect(result.enabledToolIds).not.toContain('lobe-skill-store');
+      expect(result.enabledToolIds).not.toContain('builtin-skill-store');
       // Execution tools and other defaults should still be available
-      expect(result.enabledToolIds).toContain('lobe-skills');
+      expect(result.enabledToolIds).toContain('builtin-skills');
       expect(result.enabledToolIds).toContain('lobe-web-browsing');
       expect(result.enabledToolIds).toContain('lobe-cloud-sandbox');
     });
@@ -1161,8 +1161,8 @@ describe('ToolsEngine', () => {
 
       // All default tools should be injected in auto mode
       expect(result.enabledToolIds).toContain('lobe-activator');
-      expect(result.enabledToolIds).not.toContain('lobe-skill-store');
-      expect(result.enabledToolIds).toContain('lobe-skills');
+      expect(result.enabledToolIds).not.toContain('builtin-skill-store');
+      expect(result.enabledToolIds).toContain('builtin-skills');
       expect(result.enabledToolIds).toContain('lobe-web-browsing');
       expect(result.enabledToolIds).toContain('lobe-cloud-sandbox');
     });

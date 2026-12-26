@@ -8,7 +8,9 @@ vi.setConfig({ testTimeout: 30_000 });
  * with. Under default branding they must read exactly as upstream wrote them;
  * under a renamed brand no upstream name may survive.
  */
-const loadPrompts = async (branding?: Partial<typeof BusinessConst>) => {
+const loadPrompts = async (
+  branding?: Partial<Record<'BRANDING_INBOX_TITLE' | 'BRANDING_NAME', string>>,
+) => {
   vi.resetModules();
   if (branding) {
     vi.doMock('@lobechat/business-const', async (importOriginal) => ({
@@ -29,7 +31,7 @@ const loadPrompts = async (branding?: Partial<typeof BusinessConst>) => {
   return {
     agentBuilder: agentBuilder.systemRoleTemplate,
     inbox: inbox.createSystemRole(),
-    inboxNamed: inbox.createSystemRole(undefined, { name: 'Mia' }),
+    inboxNamed: inbox.createSystemRole({ name: 'Mia' }),
     supervisor: supervisor.supervisorSystemRole,
   };
 };

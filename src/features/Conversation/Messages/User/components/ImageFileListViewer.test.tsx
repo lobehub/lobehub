@@ -16,7 +16,8 @@ describe('ImageFileListViewer', () => {
       <ImageFileListViewer
         items={[
           { alt: 'a', id: 'file-local', url: 'https://cdn/a.png' },
-          { alt: 'b', id: 'file-remote', url: 'https://cdn/b.png' },
+          // Small enough to load as a plain <img>, without a measured download
+          { alt: 'b', height: 64, id: 'file-remote', url: 'https://cdn/b.png', width: 64 },
         ]}
       />,
     );

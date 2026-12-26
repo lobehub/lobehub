@@ -21,7 +21,7 @@ const fakeState = (channel: Record<string, unknown> | undefined = undefined) => 
   return state;
 };
 
-const classify: WakeClassify = vi.fn(async () => ({
+const classify: WakeClassify = vi.fn<WakeClassify>(async () => ({
   addressedToBot: 0.2,
   kind: 'chitchat',
   reason: 'two people talking',
@@ -121,7 +121,7 @@ describe('bot-wake recorder policy set', () => {
   });
 
   it('never lets the classifier veto a watch-keyword wake: a keyword exists to wake the bot unaddressed', async () => {
-    const lowScore: WakeClassify = vi.fn(async () => ({
+    const lowScore: WakeClassify = vi.fn<WakeClassify>(async () => ({
       addressedToBot: 0,
       kind: 'other',
       reason: 'not for the bot',

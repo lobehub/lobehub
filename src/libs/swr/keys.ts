@@ -328,16 +328,6 @@ export const deviceKeys = {
     (workspaceId: string | null, deviceId: string, path?: string, cursor?: string) =>
       ['device:browseDirectory', workspaceId, deviceId, path, cursor] as const,
   ),
-  gitLinkedPR: def(
-    'device:gitLinkedPR',
-    (deviceId: string, path: string, branch: string, pullRequestNumber?: number) => [
-      'device:gitLinkedPR',
-      deviceId,
-      path,
-      branch,
-      ...(pullRequestNumber === undefined ? [] : [pullRequestNumber]),
-    ],
-  ),
   gitPullRequestDetail: def(
     'device:gitPullRequestDetail',
     (deviceId: string, path: string, number: number) => [
@@ -390,10 +380,6 @@ export const userMemoryKeys = {
   contexts: def('userMemory:contexts', (params: unknown) => ['userMemory:contexts', params]),
   contextStories: def('userMemory:contextStories', () => ['userMemory:contextStories']),
   contextStory: def('userMemory:contextStory', (id: string) => ['userMemory:contextStory', id]),
-  experiences: def('userMemory:experiences', (params: unknown) => [
-    'userMemory:experiences',
-    params,
-  ]),
   memoryDetail: def('userMemory:memoryDetail', (layer: string, id: string) => [
     'userMemory:memoryDetail',
     layer,
@@ -435,14 +421,20 @@ export const mcpAppKeys = {
         agentId,
         linkId,
         onThisDevice = false,
+        relayDeviceId,
+        relayWorkspaceId,
         server,
         toolArguments,
+        topicId,
       }: {
         agentId?: string;
         linkId?: string;
         onThisDevice?: boolean;
+        relayDeviceId?: string;
+        relayWorkspaceId?: string;
         server?: string;
         toolArguments?: string;
+        topicId?: string;
       },
     ) => [
       'mcpApp:resource',
@@ -453,6 +445,9 @@ export const mcpAppKeys = {
       server ?? null,
       toolArguments ?? null,
       linkId ?? null,
+      topicId ?? null,
+      relayDeviceId ?? null,
+      relayWorkspaceId ?? null,
     ],
   ),
 };

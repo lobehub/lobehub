@@ -3,7 +3,7 @@ import { eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
-import { agentHistoryJobs, topics, users } from '../../schemas';
+import { agentHistoryJobs, agents, messages, sessions, topics, users } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import {
   AgentTransferJobModel,
@@ -54,6 +54,102 @@ describe('AgentTransferJobModel coverage edges', () => {
       expect(executor.execute).not.toHaveBeenCalled();
     });
 
+    it('rewriteResidualMessageScope ORs several linkage arms into one residual', async () => {
+      await serverDB.insert(users).values({ id: 'atjcov-or-target' });
+      await serverDB.insert(sessions).values({ id: 'atjcov-or-s', slug: 'atjcov-or-s', userId });
+      await serverDB.insert(agents).values({ id: 'atjcov-or-agent', userId });
+      await serverDB.insert(messages).values([
+        { id: 'atjcov-or-by-session', role: 'user', sessionId: 'atjcov-or-s', userId },
+        { id: 'atjcov-or-by-agent', role: 'user', agentId: 'atjcov-or-agent', userId },
+        { id: 'atjcov-or-untouched', role: 'user', userId },
+      ]);
+
+      await rewriteResidualMessageScope(
+        serverDB,
+        { agentIds: ['atjcov-or-agent'], sessionIds: ['atjcov-or-s'] },
+        { userId: 'atjcov-or-target', workspaceId: null },
+      );
+
+      const rows = await serverDB
+        .select({ id: messages.id, userId: messages.userId })
+        .from(messages)
+        .where(
+          inArray(messages.id, [
+            'atjcov-or-by-session',
+            'atjcov-or-by-agent',
+            'atjcov-or-untouched',
+          ]),
+        );
+      const byId = Object.fromEntries(rows.map((row) => [row.id, row.userId]));
+
+      expect(byId).toEqual({
+        'atjcov-or-by-agent': 'atjcov-or-target',
+        'atjcov-or-by-session': 'atjcov-or-target',
+        'atjcov-or-untouched': userId,
+      });
+
+      await serverDB.delete(users).where(eq(users.id, 'atjcov-or-target'));
+    });
+
+    it('rewriteResidualMessageScope still moves the session residual of an already queued job', async () => {
+      await serverDB.insert(users).values({ id: 'atjcov-target' });
+      await serverDB.insert(sessions).values({ id: 'atjcov-s', slug: 'atjcov-s', userId });
+      await serverDB
+        .insert(messages)
+        .values({ id: 'atjcov-m', role: 'user', sessionId: 'atjcov-s', userId });
+
+      await rewriteResidualMessageScope(
+        serverDB,
+        { agentIds: [], sessionIds: ['atjcov-s'] },
+        { userId: 'atjcov-target', workspaceId: null },
+      );
+
+      const [row] = await serverDB.select().from(messages).where(eq(messages.id, 'atjcov-m'));
+      expect(row.userId).toBe('atjcov-target');
+      await serverDB.delete(users).where(eq(users.id, 'atjcov-target'));
+    });
+
+    it('a queued job clears held session references from in-topic and topicless rows', async () => {
+      await serverDB.insert(users).values({ id: 'atjcov-target' });
+      await serverDB.insert(sessions).values({ id: 'atjcov-held', slug: 'atjcov-held', userId });
+      await serverDB.insert(agents).values({ id: 'atjcov-agent', userId });
+      await serverDB.insert(messages).values([
+        {
+          agentId: 'atjcov-agent',
+          id: 'atjcov-in-topic',
+          role: 'user',
+          sessionId: 'atjcov-held',
+          topicId: topicIds[0],
+          userId,
+        },
+        {
+          agentId: 'atjcov-agent',
+          id: 'atjcov-topicless',
+          role: 'user',
+          sessionId: 'atjcov-held',
+          userId,
+        },
+      ]);
+      const jobId = await AgentTransferJobModel.createJob(serverDB, {
+        agentIds: ['atjcov-agent'],
+        detachSessionIds: ['atjcov-held'],
+        source: target,
+        target: { userId: 'atjcov-target', workspaceId: null },
+        topics: [{ activityAt: new Date(), id: topicIds[0] }],
+      });
+      createdJobIds.push(jobId);
+
+      await AgentTransferJobModel.drain(serverDB, jobId);
+
+      const rows = await serverDB
+        .select()
+        .from(messages)
+        .where(inArray(messages.id, ['atjcov-in-topic', 'atjcov-topicless']));
+      expect(rows).toHaveLength(2);
+      expect(rows.every((r) => r.sessionId === null && r.userId === 'atjcov-target')).toBe(true);
+      await serverDB.delete(users).where(eq(users.id, 'atjcov-target'));
+    });
+
     it('remapMessageAgentIdsForTopics issues no statement without remap pairs', async () => {
       const executor = { execute: vi.fn() };
 
@@ -101,7 +197,6 @@ describe('AgentTransferJobModel coverage edges', () => {
     const createJob = async () => {
       const jobId = await AgentTransferJobModel.createJob(serverDB, {
         agentIds: [],
-        sessionIds: [],
         source: target,
         target,
         topics: topicIds.map((id, index) => ({ activityAt: new Date(2026, 0, index + 1), id })),

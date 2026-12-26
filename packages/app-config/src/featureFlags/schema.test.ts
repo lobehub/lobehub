@@ -97,6 +97,58 @@ describe('FeatureFlagsSchema', () => {
     expect(result.success).toBe(true);
   });
 
+  it('should keep both business tab keys of a published snapshot', () => {
+    const result = FeatureFlagsSchema.safeParse({
+      cloud_device_bundle: ['user-123', 'rollout:10'],
+      cloud_device_bundle_workspaces: ['workspace-123'],
+      webhook: true,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.data).toMatchObject({
+      cloud_device_bundle: ['user-123', 'rollout:10'],
+      cloud_device_bundle_workspaces: ['workspace-123'],
+      webhook: true,
+    });
+  });
+
+  it('should reject a boolean business tab workspace scope', () => {
+    // Like dev_dock_workspaces: the whole snapshot is refused, so publishers must write a list.
+    expect(FeatureFlagsSchema.safeParse({ cloud_device_bundle_workspaces: true }).success).toBe(
+      false,
+    );
+  });
+
+  it('should keep the subscription account rollout of a published snapshot', () => {
+    for (const value of [true, false, ['user-123', 'rollout:10']]) {
+      const result = FeatureFlagsSchema.safeParse({ subscription_account: value, webhook: true });
+
+      expect(result.success).toBe(true);
+      expect(result.data).toMatchObject({ subscription_account: value, webhook: true });
+    }
+  });
+
+  it('should keep the workspace side of the subscription account rollout', () => {
+    for (const value of [true, false, ['workspace-123', 'workspace-456']]) {
+      const result = FeatureFlagsSchema.safeParse({
+        subscription_account_workspaces: value,
+        webhook: true,
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.data).toMatchObject({ subscription_account_workspaces: value, webhook: true });
+    }
+  });
+
+  it('should keep the subscription account rollout off by default', () => {
+    expect(DEFAULT_FEATURE_FLAGS.subscription_account).toBe(false);
+    expect(DEFAULT_FEATURE_FLAGS.subscription_account_workspaces).toBe(false);
+  });
+
+  it('should keep the business tab off by default', () => {
+    expect(DEFAULT_FEATURE_FLAGS.cloud_device_bundle).toBe(false);
+  });
+
   it('should reject a boolean DevDock workspace scope', () => {
     const result = FeatureFlagsSchema.safeParse({
       dev_dock_workspaces: true,
@@ -287,28 +339,22 @@ describe('mapFeatureFlagsEnvToState', () => {
     expect(mapFeatureFlagsEnvToState(config).enableDevDock).toBe(false);
   });
 
-  it('should keep agent share publishing off by default and enable it for listed creators', () => {
-    expect(DEFAULT_FEATURE_FLAGS.agent_share).toBe(false);
-    expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableAgentShare).toBe(false);
+  it.each([true, false])(
+    'should report retired rollouts by deployment (%s) for released clients that still read them',
+    (enabled) => {
+      businessConst.enabled = enabled;
+      const state = mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1');
 
-    const config = { agent_share: ['creator-123'] };
+      expect(state.enableAgentShare).toBe(enabled);
+      expect(state.enableManagedCloudDevice).toBe(enabled);
+    },
+  );
 
-    expect(mapFeatureFlagsEnvToState(config, 'creator-123').enableAgentShare).toBe(true);
-    expect(mapFeatureFlagsEnvToState(config, 'user-456').enableAgentShare).toBe(false);
-    expect(mapFeatureFlagsEnvToState(config).enableAgentShare).toBe(false);
-  });
+  it('should drop a retired flag a published snapshot still holds', () => {
+    const result = FeatureFlagsSchema.safeParse({ agent_share: true, webhook: true });
 
-  it('should keep mobile new-tier sales off by default and enable them for listed users', () => {
-    expect(DEFAULT_FEATURE_FLAGS.mobile_new_tier_sales).toBe(false);
-    expect(
-      mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableMobileNewTierSales,
-    ).toBe(false);
-
-    const config = { mobile_new_tier_sales: ['tester-123'] };
-
-    expect(mapFeatureFlagsEnvToState(config, 'tester-123').enableMobileNewTierSales).toBe(true);
-    expect(mapFeatureFlagsEnvToState(config, 'user-456').enableMobileNewTierSales).toBe(false);
-    expect(mapFeatureFlagsEnvToState(config).enableMobileNewTierSales).toBe(false);
+    expect(result.success).toBe(true);
+    expect(result.data).toEqual({ webhook: true });
   });
 
   it('should always report the new tiers as on for released clients that still read the flag', () => {
@@ -324,6 +370,19 @@ describe('mapFeatureFlagsEnvToState', () => {
     expect(
       mapFeatureFlagsEnvToState({ mobile_sandbox_grant: ['tester-123'] }, 'tester-123'),
     ).toEqual(mapFeatureFlagsEnvToState({}, 'tester-123'));
+  });
+
+  it('should keep the mobile purchase lock release off by default and out of the client state', () => {
+    expect(DEFAULT_FEATURE_FLAGS.mobile_purchase_lock_release).toBe(false);
+    expect(FeatureFlagsSchema.parse({ mobile_purchase_lock_release: ['tester-123'] })).toEqual({
+      mobile_purchase_lock_release: ['tester-123'],
+    });
+    expect(FeatureFlagsSchema.parse({ mobile_purchase_lock_release: true })).toEqual({
+      mobile_purchase_lock_release: true,
+    });
+    expect(mapFeatureFlagsEnvToState({ mobile_purchase_lock_release: true }, 'tester-123')).toEqual(
+      mapFeatureFlagsEnvToState({}, 'tester-123'),
+    );
   });
 
   it('should keep topic previews off by default and enable them for listed users', () => {
@@ -361,10 +420,24 @@ describe('mapFeatureFlagsEnvToState', () => {
     expect(mapFeatureFlagsEnvToState(config, 'user-456').enableMcpApps).toBe(false);
   });
 
-  it('should keep agent knowledge spaces off by default and enable them per user', () => {
-    expect(DEFAULT_FEATURE_FLAGS.agent_knowledge_space).toBe(false);
+  it('should keep the artboard off outside development and enable it per user or globally', () => {
+    expect(DEFAULT_FEATURE_FLAGS.artboard).toBe(false);
+    expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableArtboard).toBe(false);
+
+    expect(mapFeatureFlagsEnvToState({ artboard: true }).enableArtboard).toBe(true);
+
+    const config = { artboard: ['user-123'] };
+    expect(mapFeatureFlagsEnvToState(config, 'user-123').enableArtboard).toBe(true);
+    expect(mapFeatureFlagsEnvToState(config, 'user-456').enableArtboard).toBe(false);
+  });
+
+  it('should turn agent knowledge spaces on by default and still limit them per user', () => {
+    expect(DEFAULT_FEATURE_FLAGS.agent_knowledge_space).toBe(true);
     expect(
       mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableAgentKnowledgeSpace,
+    ).toBe(true);
+    expect(
+      mapFeatureFlagsEnvToState({ agent_knowledge_space: false }).enableAgentKnowledgeSpace,
     ).toBe(false);
 
     const config = { agent_knowledge_space: ['user-123'] };
@@ -384,35 +457,6 @@ describe('mapFeatureFlagsEnvToState', () => {
     expect(mapFeatureFlagsEnvToState(config).enableChannels).toBe(false);
   });
 
-  it('should keep managed cloud device creation off by default and enable it per user or globally', () => {
-    expect(DEFAULT_FEATURE_FLAGS.managed_cloud_device).toBe(false);
-    expect(
-      mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableManagedCloudDevice,
-    ).toBe(false);
-
-    expect(mapFeatureFlagsEnvToState({ managed_cloud_device: true }).enableManagedCloudDevice).toBe(
-      true,
-    );
-
-    const config = { managed_cloud_device: ['user-123'] };
-    expect(mapFeatureFlagsEnvToState(config, 'user-123').enableManagedCloudDevice).toBe(true);
-    expect(mapFeatureFlagsEnvToState(config, 'user-456').enableManagedCloudDevice).toBe(false);
-    expect(mapFeatureFlagsEnvToState(config).enableManagedCloudDevice).toBe(false);
-  });
-
-  it('should keep allowlisted users on while managed cloud device creation rolls out', () => {
-    const allowlistOnly = { managed_cloud_device: ['rollout:0', 'user-123'] };
-    expect(mapFeatureFlagsEnvToState(allowlistOnly, 'user-123').enableManagedCloudDevice).toBe(
-      true,
-    );
-    expect(mapFeatureFlagsEnvToState(allowlistOnly, 'user-456').enableManagedCloudDevice).toBe(
-      false,
-    );
-
-    const everyone = { managed_cloud_device: ['rollout:100', 'user-123'] };
-    expect(mapFeatureFlagsEnvToState(everyone, 'user-456').enableManagedCloudDevice).toBe(true);
-  });
-
   it('should correctly map boolean feature flags to state', () => {
     const config = {
       provider_settings: true,
@@ -424,7 +468,6 @@ describe('mapFeatureFlagsEnvToState', () => {
       welcome_suggest: true,
       knowledge_base: false,
       rag_eval: true,
-      agent_onboarding: true,
       auth_captcha: true,
       market: true,
       speech_to_text: true,
@@ -449,7 +492,6 @@ describe('mapFeatureFlagsEnvToState', () => {
       showWelcomeSuggest: true,
       enableKnowledgeBase: false,
       enableRAGEval: true,
-      enableAgentOnboarding: true,
       enableAuthCaptcha: true,
       showMarket: true,
       enableSTT: true,
@@ -463,7 +505,6 @@ describe('mapFeatureFlagsEnvToState', () => {
     const userId = 'user-123';
     const config = {
       edit_agent: ['user-123', 'user-456'],
-      agent_onboarding: ['user-123'],
       auth_captcha: ['user-123'],
       create_session: ['user-789'],
       dalle: true,
@@ -473,7 +514,6 @@ describe('mapFeatureFlagsEnvToState', () => {
     const mappedState = mapFeatureFlagsEnvToState(config, userId);
 
     expect(mappedState.isAgentEditable).toBe(true); // user-123 is in allowlist
-    expect(mappedState.enableAgentOnboarding).toBe(true); // user-123 is in allowlist
     expect(mappedState.enableAuthCaptcha).toBe(true); // user-123 is in allowlist
     expect(mappedState.enableKnowledgeBase).toBe(true); // user-123 is in allowlist
   });
@@ -493,13 +533,11 @@ describe('mapFeatureFlagsEnvToState', () => {
 
   it('should return false for array flags when no user ID provided', () => {
     const config = {
-      agent_onboarding: ['user-1'],
       edit_agent: ['user-123', 'user-456'],
       create_session: true,
     };
 
     const mappedState = mapFeatureFlagsEnvToState(config);
-    expect(mappedState.enableAgentOnboarding).toBe(false);
     expect(mappedState.isAgentEditable).toBe(false);
   });
 
@@ -507,7 +545,6 @@ describe('mapFeatureFlagsEnvToState', () => {
     const userId = 'user-123';
     const config = {
       edit_agent: ['user-123'],
-      agent_onboarding: ['user-123'],
       create_session: true,
       dalle: false,
       ai_image: ['user-456'],
@@ -518,7 +555,6 @@ describe('mapFeatureFlagsEnvToState', () => {
     const mappedState = mapFeatureFlagsEnvToState(config, userId);
 
     expect(mappedState.isAgentEditable).toBe(true);
-    expect(mappedState.enableAgentOnboarding).toBe(true);
     expect(mappedState.showAiImage).toBe(false);
     expect(mappedState.enableKnowledgeBase).toBe(true);
     expect(mappedState.enableRAGEval).toBe(true);
@@ -549,32 +585,6 @@ describe('mapFeatureFlagsEnvToState', () => {
       const config = FeatureFlagsSchema.parse({ agent_runtime_slim_state: ['user-1'] });
       expect(mapFeatureFlagsEnvToState(config, 'user-1').enableSlimAgentState).toBe(true);
       expect(mapFeatureFlagsEnvToState(config, 'user-2').enableSlimAgentState).toBe(false);
-    });
-  });
-
-  describe('agent_runtime_strip_operation_toolset', () => {
-    it('is off by default', () => {
-      expect(DEFAULT_FEATURE_FLAGS.agent_runtime_strip_operation_toolset).toBe(false);
-      expect(
-        mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableStripOperationToolset,
-      ).toBe(false);
-    });
-
-    it('maps true to enabled for every user', () => {
-      const config = { agent_runtime_strip_operation_toolset: true };
-
-      expect(mapFeatureFlagsEnvToState(config, 'user-1').enableStripOperationToolset).toBe(true);
-      expect(mapFeatureFlagsEnvToState(config).enableStripOperationToolset).toBe(true);
-    });
-
-    it('maps a user allowlist to the listed users only', () => {
-      const config = FeatureFlagsSchema.parse({
-        agent_runtime_strip_operation_toolset: ['user-1'],
-      });
-
-      expect(mapFeatureFlagsEnvToState(config, 'user-1').enableStripOperationToolset).toBe(true);
-      expect(mapFeatureFlagsEnvToState(config, 'user-2').enableStripOperationToolset).toBe(false);
-      expect(mapFeatureFlagsEnvToState(config).enableStripOperationToolset).toBe(false);
     });
   });
 });

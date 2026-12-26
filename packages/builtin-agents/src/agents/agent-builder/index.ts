@@ -1,6 +1,5 @@
 import { AgentBuilderIdentifier } from '@lobechat/builtin-tool-agent-builder';
-import { DEFAULT_PROVIDER } from '@lobechat/business-const';
-import { DEFAULT_AGENT_BUILDER_AVATAR, DEFAULT_MODEL } from '@lobechat/const';
+import { DEFAULT_AGENT_BUILDER_AVATAR } from '@lobechat/const';
 
 import type { BuiltinAgentDefinition } from '../../types';
 import { BUILTIN_AGENT_SLUGS } from '../../types';
@@ -18,7 +17,7 @@ import { systemRoleTemplate } from './systemRole';
  *   and modify the current agent (yourself)". With both toolsets present this is
  *   what makes an ambiguous "help me change ..." edit the builder's own config
  *   instead of the agent on the left.
- * - `lobe-group-management` / `lobe-group-agent-builder`: group agent CRUD /
+ * - `builtin-group-management` / `builtin-group-agent-builder`: group agent CRUD /
  *   callAgent — a second, overlapping "edit/orchestrate agents" surface.
  * - `lobe-agent`: sub-agent dispatch / planning / todos — orchestration noise
  *   that competes with the builder's single "configure this agent" job.
@@ -32,8 +31,8 @@ import { systemRoleTemplate } from './systemRole';
  */
 const AGENT_BUILDER_CONFLICTING_TOOLS = new Set<string>([
   'lobe-agent-management',
-  'lobe-group-management',
-  'lobe-group-agent-builder',
+  'builtin-group-management',
+  'builtin-group-agent-builder',
   'lobe-agent',
 ]);
 
@@ -43,11 +42,7 @@ const AGENT_BUILDER_CONFLICTING_TOOLS = new Set<string>([
 export const AGENT_BUILDER: BuiltinAgentDefinition = {
   avatar: DEFAULT_AGENT_BUILDER_AVATAR,
 
-  // Persist config - stored in database
-  persist: {
-    model: DEFAULT_MODEL,
-    provider: DEFAULT_PROVIDER,
-  },
+  // No persisted model: the agent follows the account default model (see mergeAgentDefaultConfig).
 
   // Runtime config - static systemRole
   runtime: (ctx) => ({

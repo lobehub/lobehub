@@ -19,14 +19,6 @@ export const FeatureFlagsSchema = z.object({
   api_key_manage: FeatureFlagValue.optional(),
   edit_agent: FeatureFlagValue.optional(),
 
-  /**
-   * Rollout gate for publishing or re-enabling Agent Share. Array values are
-   * creator user IDs. Visiting, chatting on, and managing existing shares do
-   * not require this flag. Deployment support is independently enforced by
-   * `ENABLE_BUSINESS_FEATURES` (see `_helpers/agentShareFeatureGate.ts`).
-   */
-  agent_share: FeatureFlagValue.optional(),
-
   ai_image: FeatureFlagValue.optional(),
   speech_to_text: FeatureFlagValue.optional(),
   token_counter: FeatureFlagValue.optional(),
@@ -49,14 +41,6 @@ export const FeatureFlagsSchema = z.object({
   agent_llm_relay: FeatureFlagValue.optional(),
 
   /**
-   * Rollout gate for deferring an operation's init: a plain chat send returns
-   * once its messages are durable and the step-0 worker runs tool discovery and
-   * context assembly. Off: the send path runs them before returning. Array
-   * values are user ids.
-   */
-  agent_deferred_init: FeatureFlagValue.optional(),
-
-  /**
    * Rollout gate for answering a plain chat send to a heterogeneous agent
    * (Claude Code, Codex, …) on an online device before the device dispatch
    * completes; the dispatch runs after the response and a failure lands on the
@@ -64,15 +48,6 @@ export const FeatureFlagsSchema = z.object({
    * Array values are user ids.
    */
   agent_deferred_hetero_dispatch: FeatureFlagValue.optional(),
-
-  /**
-   * Keep the immutable per-operation tool set out of the agent state blob that
-   * is rewritten at every step; it is written once to its own Redis key and
-   * re-attached on load. Off: the blob keeps its inline copy. Server only;
-   * `AGENT_RUNTIME_STRIP_OPERATION_TOOLSET=0|1` overrides it. Array values are
-   * user ids (the operation's owner).
-   */
-  agent_runtime_strip_operation_toolset: FeatureFlagValue.optional(),
 
   /**
    * Keep copies the per-operation tool set already holds out of the agent state
@@ -102,6 +77,14 @@ export const FeatureFlagsSchema = z.object({
   mcp_apps: FeatureFlagValue.optional(),
 
   /**
+   * Artboard: the agent's builtin-artboard tool in project conversations, the
+   * board card and side panel, and the Artboard Works tab. Off: the tool is
+   * never offered and artboard Works are not requested. Array values are user
+   * ids.
+   */
+  artboard: FeatureFlagValue.optional(),
+
+  /**
    * Inbound webhooks wake Agents: MCP Events subscriptions, generic webhooks (the Agent Profile
    * Webhook tab) and the Automations lists. Off: deliveries are still verified, stored and
    * acknowledged, but run nothing, and the subscription tools, the Webhook and Automations
@@ -110,9 +93,10 @@ export const FeatureFlagsSchema = z.object({
   webhook: FeatureFlagValue.optional(),
 
   /**
-   * Rollout gate for moving an agent's documents into its dedicated knowledge
-   * base at runtime, and for showing those spaces in the library. Off: no space
-   * is created and existing ones stay hidden. Array values are user ids.
+   * Shows every agent's own knowledge base in the library, the agent profile and the
+   * conversation sidebar, and gives agents one tool for documents and knowledge bases instead
+   * of two. On by default. Off: the libraries stay hidden and agents keep the two tools; their
+   * documents are filed into the libraries either way. Array values are user ids.
    */
   agent_knowledge_space: FeatureFlagValue.optional(),
 
@@ -124,25 +108,37 @@ export const FeatureFlagsSchema = z.object({
   channel: FeatureFlagValue.optional(),
 
   /**
-   * Rollout gate for creating managed cloud devices: the "Create in cloud" entry on the device
-   * list and every API that creates one or sets who can create one. Off: the entry does not render
-   * and those APIs refuse the call. Managed devices that already exist keep working: they list,
-   * wake, connect and can be removed. Array values are user ids, checked per member.
+   * Optional business settings tab, read by the server for personal settings. Off: hidden.
+   * Array values are user ids.
    */
-  managed_cloud_device: FeatureFlagValue.optional(),
+  cloud_device_bundle: FeatureFlagValue.optional(),
+  /**
+   * Workspace ids whose settings list the optional business settings tab. Membership is checked
+   * on the server. Empty or unset: no workspace lists it.
+   */
+  cloud_device_bundle_workspaces: z.array(z.string()).optional(),
+  /**
+   * Optional business rollout read by the server only. Off: every entry and API of it refuses.
+   * Array values are user ids (with an optional `rollout:<n>` token).
+   */
+  subscription_account: FeatureFlagValue.optional(),
+  /**
+   * The same rollout scoped to workspaces, read by the server: `true` opens it in every workspace,
+   * an array lists workspace ids (never user ids, no `rollout:<n>` token). Unset or false: off.
+   */
+  subscription_account_workspaces: FeatureFlagValue.optional(),
 
   topic_preview: FeatureFlagValue.optional(),
 
   // internal flag
-  agent_onboarding: FeatureFlagValue.optional(),
   dev_dock: FeatureFlagValue.optional(),
   dev_dock_workspaces: z.array(z.string()).optional(),
   // Cloud feature flag. Keep here until cloud owns a separate runtime flag domain.
   auth_captcha: FeatureFlagValue.optional(),
   cloud_promotion: FeatureFlagValue.optional(),
   onboarding_v2: FeatureFlagValue.optional(),
-  mobile_new_tier_sales: FeatureFlagValue.optional(),
   mobile_sandbox_grant: FeatureFlagValue.optional(),
+  mobile_purchase_lock_release: FeatureFlagValue.optional(),
 
   // the flags below can only be used with commercial license
   // if you want to use it in the commercial usage
@@ -210,12 +206,6 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
   api_key_manage: false,
   edit_agent: true,
 
-  // Cloud-only grayscale: off everywhere until an admin publishes a whitelist
-  // (array of user IDs) or flips it to true. Self-hosted deployments
-  // are additionally hard-blocked by ENABLE_BUSINESS_FEATURES on the server
-  // gate, so setting this env-side does not enable the feature there.
-  agent_share: false,
-
   ai_image: true,
 
   check_updates: true,
@@ -227,39 +217,44 @@ export const DEFAULT_FEATURE_FLAGS: IFeatureFlags = {
 
   // Off until the client executor ships everywhere; allowlist first.
   agent_llm_relay: false,
-  agent_deferred_init: false,
   agent_deferred_hetero_dispatch: false,
-  agent_runtime_strip_operation_toolset: false,
   agent_runtime_slim_state: false,
 
   // Off until an admin publishes a user allowlist or flips it to true.
   dashboard: false,
 
+  // On in development only; production needs an explicit allowlist.
+  artboard: isDev,
+
   // Off until an admin publishes a user allowlist or flips it to true.
   mcp_apps: false,
   webhook: false,
-  agent_knowledge_space: false,
+  agent_knowledge_space: true,
 
   // Off until an admin publishes a user allowlist or flips it to true.
   channel: false,
 
   // Off until an admin publishes a user allowlist or flips it to true.
-  managed_cloud_device: false,
+  cloud_device_bundle: false,
+
+  // Off until an admin publishes a user allowlist or flips it to true.
+  subscription_account: false,
+  subscription_account_workspaces: false,
 
   // Off until the backend replaces the preview read; allowlist first.
   topic_preview: false,
 
-  agent_onboarding: isDev,
   dev_dock: isDev,
   auth_captcha: true,
   cloud_promotion: false,
   onboarding_v2: isDev,
-  // Cloud-only grayscale for the new subscription tiers: off until an admin
-  // publishes a whitelist (array of user IDs) or flips it to true.
-  mobile_new_tier_sales: false,
   // Server-only: Cloud lets a store sandbox purchase grant entitlement only for user IDs listed
   // explicitly; `true` and percentage rollout count as off, and it never reaches the client state.
   mobile_sandbox_grant: false,
+  // Server-only: Cloud releases an unpaid Mobile purchase lock after its grace period for user IDs
+  // listed explicitly, or for everyone when `true`; percentage rollout counts as off, and it never
+  // reaches the client state.
+  mobile_purchase_lock_release: false,
 
   market: true,
   speech_to_text: true,
@@ -282,24 +277,16 @@ export const mapFeatureFlagsEnvToState = (
   return {
     isAgentEditable: evaluateFeatureFlag(config.edit_agent, userId, 'edit_agent'),
 
-    enableAgentShare: evaluateFeatureFlag(config.agent_share, userId, 'agent_share'),
+    // Deprecated compatibility field for released desktop clients; see IFeatureFlagsState.
+    enableAgentShare: ENABLE_BUSINESS_FEATURES,
     // Deprecated compatibility field for released LobeHub Mobile clients; see IFeatureFlagsState.
     enableGatewayMuxMobile: ENABLE_BUSINESS_FEATURES,
     enableLlmRelay: evaluateFeatureFlag(config.agent_llm_relay, userId, 'agent_llm_relay'),
-    enableDeferredInit: evaluateFeatureFlag(
-      config.agent_deferred_init,
-      userId,
-      'agent_deferred_init',
-    ),
+    enableArtboard: evaluateFeatureFlag(config.artboard, userId, 'artboard'),
     enableDeferredHeteroDispatch: evaluateFeatureFlag(
       config.agent_deferred_hetero_dispatch,
       userId,
       'agent_deferred_hetero_dispatch',
-    ),
-    enableStripOperationToolset: evaluateFeatureFlag(
-      config.agent_runtime_strip_operation_toolset,
-      userId,
-      'agent_runtime_strip_operation_toolset',
     ),
     enableSlimAgentState: evaluateFeatureFlag(
       config.agent_runtime_slim_state,
@@ -315,11 +302,8 @@ export const mapFeatureFlagsEnvToState = (
       'agent_knowledge_space',
     ),
     enableChannels: evaluateFeatureFlag(config.channel, userId, 'channel'),
-    enableManagedCloudDevice: evaluateFeatureFlag(
-      config.managed_cloud_device,
-      userId,
-      'managed_cloud_device',
-    ),
+    // Deprecated compatibility field for released desktop clients; see IFeatureFlagsState.
+    enableManagedCloudDevice: ENABLE_BUSINESS_FEATURES,
     enableTopicPreview: evaluateFeatureFlag(config.topic_preview, userId, 'topic_preview'),
     showProvider: evaluateFeatureFlag(config.provider_settings, userId, 'provider_settings'),
 
@@ -336,17 +320,11 @@ export const mapFeatureFlagsEnvToState = (
 
     enableKnowledgeBase: evaluateFeatureFlag(config.knowledge_base, userId, 'knowledge_base'),
     enableRAGEval: evaluateFeatureFlag(config.rag_eval, userId, 'rag_eval'),
-    enableAgentOnboarding: evaluateFeatureFlag(config.agent_onboarding, userId, 'agent_onboarding'),
     enableDevDock: evaluateFeatureFlag(config.dev_dock, userId, 'dev_dock'),
     enableAuthCaptcha: evaluateFeatureFlag(config.auth_captcha, userId, 'auth_captcha'),
     enableOnboardingV2: evaluateFeatureFlag(config.onboarding_v2, userId, 'onboarding_v2'),
     // Deprecated constant for released desktop clients; see IFeatureFlagsState.
     enableNewTierPlans: true,
-    enableMobileNewTierSales: evaluateFeatureFlag(
-      config.mobile_new_tier_sales,
-      userId,
-      'mobile_new_tier_sales',
-    ),
 
     showCloudPromotion: evaluateFeatureFlag(config.cloud_promotion, userId, 'cloud_promotion'),
     // Deprecated compatibility field for released LobeHub Mobile clients; see IFeatureFlagsState.

@@ -1,6 +1,6 @@
 import type { DropdownItem } from '@lobehub/ui';
 import { act, renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useGoalItemMenu, useGoalMenuItems } from './useGoalMenuItems';
 
@@ -73,6 +73,10 @@ describe('useGoalItemMenu', () => {
     mocks.store.resumeGoal.mockResolvedValue(undefined);
   });
 
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   // The row renders its status from the list, which the store's status
   // actions do not refresh: without the refetch the row keeps the old status.
   it('refetches the project list a status change was made from', async () => {
@@ -127,6 +131,35 @@ describe('useGoalItemMenu', () => {
     expect(mocks.deleteOptions?.onDeleted).toBeTypeOf('function');
   });
 
+  it('groups copy actions into a Copy submenu on desktop and keeps them flat on mobile', () => {
+    const { result } = renderHook(() =>
+      useGoalItemMenu({ agentId: 'agt_1', goal, routeAgentId: 'agt_1' }),
+    );
+    const copyMenu = result.current.find(
+      (item) => item && 'key' in item && item.key === 'copy',
+    ) as { children?: { key: string; label: string }[]; label?: string };
+
+    expect(copyMenu).toMatchObject({ label: 'copy' });
+    expect(copyMenu.children).toMatchObject([
+      { key: 'copyId', label: 'taskList.contextMenu.copyMenu.id' },
+      { key: 'copyLink', label: 'taskList.contextMenu.copyMenu.link' },
+    ]);
+
+    vi.stubGlobal('__MOBILE__', true);
+    const { result: mobileResult } = renderHook(() =>
+      useGoalItemMenu({ agentId: 'agt_1', goal, routeAgentId: 'agt_1' }),
+    );
+    expect(
+      mobileResult.current.find((item) => item && 'key' in item && item.key === 'copy'),
+    ).toBeUndefined();
+    expect(
+      mobileResult.current.find((item) => item && 'key' in item && item.key === 'copyId'),
+    ).toMatchObject({ label: 'taskList.contextMenu.copyId' });
+    expect(
+      mobileResult.current.find((item) => item && 'key' in item && item.key === 'copyLink'),
+    ).toMatchObject({ label: 'taskList.contextMenu.copyLink' });
+  });
+
   it('places the cross-workspace copy entry above the delete group', () => {
     mocks.transferItems = [{ key: 'copy-goal', label: 'Copy to…' }];
     const { result } = renderHook(() =>
@@ -134,7 +167,7 @@ describe('useGoalItemMenu', () => {
     );
 
     const keys = result.current.map((item) => (item && 'key' in item ? item.key : item?.type));
-    expect(keys.slice(-5)).toEqual(['copyLink', 'copy-goal', 'divider', 'archive', 'delete']);
+    expect(keys.slice(-5)).toEqual(['copy', 'copy-goal', 'divider', 'archive', 'delete']);
   });
 
   // The detail header shows archive as its own button beside the favorite star.

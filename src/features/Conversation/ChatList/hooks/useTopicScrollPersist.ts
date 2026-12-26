@@ -105,6 +105,16 @@ const findDeepLinkElement = (
   return displayMessageElement ? { element: displayMessageElement, exact: false } : undefined;
 };
 
+const readCenteredScrollTop = (element: HTMLElement, scroller: HTMLElement): number | undefined => {
+  if (typeof scroller.getBoundingClientRect !== 'function') return undefined;
+  const scrollerRect = scroller.getBoundingClientRect();
+  if (scrollerRect.height <= 0) return undefined;
+  const elementRect = element.getBoundingClientRect();
+  const offsetTop = scroller.scrollTop + elementRect.top - scrollerRect.top;
+  const centerInset = Math.max(0, (scrollerRect.height - elementRect.height) / 2);
+  return Math.max(0, Math.round(offsetTop - centerInset));
+};
+
 /**
  * Persists per-topic chat scroll position to localStorage.
  *
@@ -296,7 +306,7 @@ export const useTopicScrollPersist = ({
 
       const container = containerRef?.current;
       if (!container) {
-        targetDeepLink.onHandled?.();
+        targetDeepLink.onHandled?.(targetDeepLink);
         finalize(false);
         return;
       }
@@ -323,12 +333,52 @@ export const useTopicScrollPersist = ({
         );
         if (targetMatch?.exact) {
           targetMatch.element.scrollIntoView({ block: 'center' });
-          targetDeepLink.onHandled?.();
+          targetDeepLink.onHandled?.(targetDeepLink);
+
+          // virtua's scrollToIndex re-applies row-center on every item resize within
+          // 150ms, which can yank a freshly expanded multi-step workflow away from an
+          // early nested step. Settle directly against the target element's centered
+          // scrollTop until layout stabilizes or the user scrolls.
+          const scroller = getScroller();
+          const initialTarget = scroller
+            ? readCenteredScrollTop(targetMatch.element, scroller)
+            : undefined;
+          if (scroller && initialTarget !== undefined) {
+            scroller.scrollTop = initialTarget;
+            settleScrollTarget({
+              aimAt: (target) => {
+                scroller.scrollTop = target;
+              },
+              initialTarget,
+              isStale: () => restoreSequenceRef.current !== restoreSequence,
+              maxMs: BOTTOM_SETTLE_MAX_MS,
+              onDone: () => finalize(false),
+              quietMs: BOTTOM_SETTLE_QUIET_MS,
+              readTarget: () => {
+                const latest = findDeepLinkElement(
+                  container,
+                  targetDeepLink.id,
+                  targetDeepLink.displayMessageId,
+                );
+                return latest?.exact ? readCenteredScrollTop(latest.element, scroller) : undefined;
+              },
+              scroller,
+              stopEvents: USER_SCROLL_INPUT_EVENTS,
+            });
+            return;
+          }
+
           finalize(false);
           return;
         }
 
         if (attempts >= DEEP_LINK_MAX_ATTEMPTS) {
+          if (targetMatch && targetDeepLink.settleOnOwningRow) {
+            targetMatch.element.scrollIntoView({ block: 'center' });
+            targetDeepLink.onHandled?.(targetDeepLink);
+            finalize(false);
+            return;
+          }
           // A nested message can be absent while its process fold is collapsed
           // or its compressed group is showing the summary tab. Keep the hash
           // pending instead of consuming the deep link at the owning row, so a

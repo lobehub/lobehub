@@ -19,9 +19,13 @@ interface MockGlobalConfigOptions {
   agentGatewayProtocol?: number;
   agentGatewayUrl?: string;
   appUrl?: string;
+  authEnv?: { OIDC_PUBLIC_URL?: string; OIDC_SERVICE_URL?: string };
+  edgeUrl?: string;
   enableAgentGateway?: boolean;
   enablePageCollab?: boolean;
   enableWorkspacePageCollab?: boolean;
+  filesConfigEnv?: string;
+  lobehubUrl?: string;
   toolNameMaxLengthEnv?: string;
 }
 
@@ -48,6 +52,8 @@ const mockGlobalConfigDependencies = (
         : { AGENT_GATEWAY_PROTOCOL: options.agentGatewayProtocol }),
       ...(options.agentGatewayUrl ? { AGENT_GATEWAY_URL: options.agentGatewayUrl } : {}),
       ...(options.appUrl ? { APP_URL: options.appUrl } : {}),
+      ...(options.edgeUrl ? { EDGE_URL: options.edgeUrl } : {}),
+      ...(options.lobehubUrl ? { LOBEHUB_URL: options.lobehubUrl } : {}),
       ...(options.enableAgentGateway === undefined
         ? {}
         : { ENABLE_AGENT_GATEWAY: options.enableAgentGateway }),
@@ -66,6 +72,7 @@ const mockGlobalConfigDependencies = (
       AUTH_EMAIL_VERIFICATION: false,
       AUTH_ENABLE_MAGIC_LINK: false,
       AUTH_SSO_PROVIDERS: '',
+      ...options.authEnv,
     },
   }));
 
@@ -81,7 +88,7 @@ const mockGlobalConfigDependencies = (
 
   vi.doMock('@/envs/knowledge', () => ({
     knowledgeEnv: {
-      DEFAULT_FILES_CONFIG: undefined,
+      DEFAULT_FILES_CONFIG: options.filesConfigEnv,
     },
   }));
 
@@ -116,7 +123,10 @@ const mockGlobalConfigDependencies = (
   }));
 
   vi.doMock('./parseFilesConfig', () => ({
-    parseFilesConfig: vi.fn(() => ({})),
+    parseFilesConfig: vi.fn((envString?: string) => {
+      if (envString === 'invalid') throw new Error('Invalid environment variable format.');
+      return envString ? { embeddingModel: { model: envString, provider: 'ollama' } } : {};
+    }),
   }));
 
   vi.doMock('./parseMemoryExtractionConfig', () => ({
@@ -174,7 +184,9 @@ describe('getServerGlobalConfig', () => {
 
     expect(providerConfig[ModelProvider.LobeHub]).toBeUndefined();
     expect(providerConfig[ModelProvider.OpenAI]).toBeUndefined();
-    expect(providerConfig[ModelProvider.DeepSeek].enabled).toBe(true);
+    expect(providerConfig[ModelProvider.DeepSeek]).toEqual({
+      enabledKey: 'ENABLED_DEEPSEEK',
+    });
   });
 
   it('should enable gateway mode for business builds', async () => {
@@ -302,6 +314,18 @@ describe('getServerGlobalConfig', () => {
     ).resolves.toHaveProperty('oidcIssuer', 'https://chat.example.com/oidc');
   });
 
+  it('names the domain of the OIDC service only while this server uses the service', async () => {
+    const OIDC_PUBLIC_URL = 'https://id.example.com';
+    await expect(
+      loadServerConfig(false, {
+        authEnv: { OIDC_PUBLIC_URL, OIDC_SERVICE_URL: 'http://oidc.internal:3311' },
+      }),
+    ).resolves.toHaveProperty('oidcPublicUrl', OIDC_PUBLIC_URL);
+    await expect(
+      loadServerConfig(false, { authEnv: { OIDC_PUBLIC_URL } }),
+    ).resolves.not.toHaveProperty('oidcPublicUrl');
+  });
+
   it('reports internal device gateway configuration independently of its public URL', async () => {
     vi.stubEnv('DEVICE_GATEWAY_URL', undefined);
     vi.stubEnv('DEVICE_GATEWAY_PUBLIC_URL', 'https://public-gateway.example.com');
@@ -312,6 +336,40 @@ describe('getServerGlobalConfig', () => {
     const config = await loadServerConfig(false);
     expect(config.deviceGatewayConfigured).toBe(true);
     expect(config.deviceGatewayUrl).toBeUndefined();
+  });
+
+  it('should show the DEFAULT_FILES_CONFIG embedding model as the file embedding default', async () => {
+    const config = await loadServerConfig(false, { filesConfigEnv: 'bge-m3' });
+
+    expect(config.systemAgent?.fileEmbedding).toEqual({ model: 'bge-m3', provider: 'ollama' });
+  });
+
+  it('should not fail the client config on an invalid DEFAULT_FILES_CONFIG', async () => {
+    const config = await loadServerConfig(false, { filesConfigEnv: 'invalid' });
+
+    expect(config.systemAgent?.fileEmbedding).toBeUndefined();
+  });
+
+  it('should expose the LOBEHUB_URL origin that file links are built on', async () => {
+    await expect(
+      loadServerConfig(false, { lobehubUrl: 'https://files.example.com/' }),
+    ).resolves.toHaveProperty('fileLinkOrigin', 'https://files.example.com');
+    await expect(loadServerConfig(false)).resolves.not.toHaveProperty('fileLinkOrigin');
+  });
+
+  it('should expose the EDGE_URL origin ahead of LOBEHUB_URL', async () => {
+    await expect(
+      loadServerConfig(false, {
+        edgeUrl: 'https://edge.example.com',
+        lobehubUrl: 'https://files.example.com',
+      }),
+    ).resolves.toHaveProperty('fileLinkOrigin', 'https://edge.example.com');
+  });
+
+  it('should not expose an origin when LOBEHUB_URL carries a path, which an origin cannot express', async () => {
+    await expect(
+      loadServerConfig(false, { lobehubUrl: 'https://cdn.example.com/lobehub' }),
+    ).resolves.not.toHaveProperty('fileLinkOrigin');
   });
 
   it('should omit the OIDC issuer when APP_URL is not configured', async () => {

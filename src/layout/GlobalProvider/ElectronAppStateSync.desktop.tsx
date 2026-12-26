@@ -9,6 +9,7 @@ import { useDrainWorktreeCleanups } from '@/features/Electron/system/useDrainWor
 import { useMacWindowFullscreen } from '@/features/Electron/system/useMacWindowFullscreen';
 import { rendererOtaService } from '@/services/electron/rendererOta';
 import { useElectronStore } from '@/store/electron';
+import { setDesktopWindowHidden } from '@/utils/client/pageVisibility';
 
 /**
  * Hydrate the electron app state (default shell, user paths, locale) into the
@@ -27,6 +28,9 @@ const ElectronAppStateSync = () => {
   const { t: tElectron } = useTranslation('electron');
   const { t } = useTranslation('common');
   const dismissConfirmation = useRef<(() => void) | null>(null);
+  useWatchBroadcast('windowVisibilityChanged', ({ visible }) => {
+    setDesktopWindowHidden(!visible);
+  });
   useWatchBroadcast('reloadConfirmationRequested', () => {
     dismissConfirmation.current?.();
     let resolved = false;
@@ -49,7 +53,7 @@ const ElectronAppStateSync = () => {
             {t('cancel')}
           </Button>
           <Button
-            type={'primary'}
+            variant={'primary'}
             onClick={() => {
               void resolve(true);
               modal.close();

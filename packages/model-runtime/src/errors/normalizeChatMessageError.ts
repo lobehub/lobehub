@@ -2,7 +2,8 @@ import { AgentRuntimeErrorType, ChatErrorType, type ChatMessageError } from '@lo
 
 import { isRecord } from '../utils/object';
 import { refineErrorCode } from './refine';
-import { getErrorCodeSpec } from './specs';
+import { formatErrorRef, getErrorCodeSpec } from './specs';
+import { hasExplicitUpstreamQuota } from './upstreamQuota';
 
 /** Pull a usable HTTP status out of the nested upstream error object. */
 const extractHttpStatus = (body: unknown): number | undefined => {
@@ -138,42 +139,52 @@ const truncateStack = (stack: string | undefined): string | undefined => {
  * JSONB, S3 trace snapshots, agent-gateway WS push, dashboards) all get the
  * same shape without re-running pattern matching themselves.
  */
-/** The model gateway's message for a model tier the user's plan does not include. */
-const PLAN_GATE_PATTERN = /available on paid plans only/i;
+/** The model gate's messages for a model the user's plan does not include. */
+export const PLAN_GATE_PATTERN =
+  /available on paid plans only|is not included in this plan|needs a Plus, Pro or Max subscription|requires Auto or a top-up package|require a Max plan or a paid Workspace plan/i;
+
+/** `body.reason` of a usage-security refusal the user clears by finishing onboarding. */
+const NOT_ONBOARDED_REASON = 'not_onboarded';
+
+const forbiddenCodeOf = ({ body, message }: ChatMessageError) => {
+  const { reason, tier } = isRecord(body) ? body : {};
+  if (typeof reason === 'string' && reason)
+    return reason === NOT_ONBOARDED_REASON
+      ? ChatErrorType.OnboardingRequired
+      : ChatErrorType.UsageSecurityBlocked;
+  if ((typeof tier === 'string' && tier) || PLAN_GATE_PATTERN.test(message ?? ''))
+    return ChatErrorType.PlanModelNotIncluded;
+};
 
 /**
  * Classification for a platform admission refusal that arrives as a bare HTTP 403.
  *
  * The model gateway rejects a call it will not serve before any provider sees it, either
- * because the user's plan does not include the model tier or because a usage-security gate
- * holds the account (`body.reason`). Both carry the numeric `Forbidden` type, which has no
- * spec, so they were stored with no category and read as unknown failures. Both are the
- * account's state, not a runtime fault, so they are classified as user-side. The `type`
- * stays as is, because the chat error renderer picks its card from it.
+ * because the user's plan does not include the model (`body.tier`) or because a usage-security
+ * gate holds the account (`body.reason`). Both carry the numeric `Forbidden` type, which has no
+ * spec, so the dedicated code is put next to it, in `code` and `errorRef`. The `type` stays as
+ * is: shipped clients pick the upgrade and onboarding cards from it.
  *
  * A bare `Forbidden` with neither marker is left unclassified on purpose: the refusal lost
  * its explanation somewhere upstream, which is a defect to fix rather than a user state.
  */
 const classifyForbidden = (formatted: ChatMessageError): ChatMessageError | undefined => {
   if (String(formatted.type) !== String(ChatErrorType.Forbidden)) return undefined;
-  const reason = isRecord(formatted.body) ? formatted.body.reason : undefined;
-  const category =
-    typeof reason === 'string' && reason
-      ? 'auth'
-      : PLAN_GATE_PATTERN.test(formatted.message ?? '')
-        ? 'quota'
-        : undefined;
-  if (!category) return undefined;
+  const spec = getErrorCodeSpec(forbiddenCodeOf(formatted));
+  if (!spec) return undefined;
 
   return {
     ...formatted,
-    attribution: 'user',
-    category,
-    countAsFailure: false,
-    httpStatus: 403,
-    isFallback: false,
-    retryable: false,
-    severity: 'warning',
+    attribution: spec.attribution,
+    category: spec.category,
+    code: spec.code,
+    countAsFailure: spec.countAsFailure,
+    errorRef: formatErrorRef(spec.code),
+    httpStatus: spec.httpStatus,
+    isFallback: spec.isFallback ?? false,
+    numericId: spec.numericId,
+    retryable: spec.retryable,
+    severity: spec.severity,
   };
 };
 
@@ -187,7 +198,9 @@ const enrichWithSpec = (formatted: ChatMessageError): ChatMessageError => {
     message: formatted.message,
     provider: extractProvider(formatted.body),
   });
-  const type = (refined ?? formatted.type) as ChatMessageError['type'];
+  const type = hasExplicitUpstreamQuota(formatted)
+    ? AgentRuntimeErrorType.InsufficientQuota
+    : (refined ?? formatted.type);
 
   // `getErrorCodeSpec` is keyed by `ILobeAgentRuntimeErrorType` strings; coerce
   // because `ChatMessageError['type']` widens to include numeric `ChatErrorType`
@@ -195,8 +208,12 @@ const enrichWithSpec = (formatted: ChatMessageError): ChatMessageError => {
   const spec = getErrorCodeSpec(String(type));
   if (!spec) return classifyForbidden(formatted) ?? formatted;
 
+  // A reference stamped for the type this error no longer has would name another failure.
+  const { errorRef, ...rest } = formatted;
+
   return {
-    ...formatted,
+    ...rest,
+    ...(errorRef && type === formatted.type ? { errorRef } : {}),
     attribution: spec.attribution,
     category: spec.category,
     countAsFailure: spec.countAsFailure,

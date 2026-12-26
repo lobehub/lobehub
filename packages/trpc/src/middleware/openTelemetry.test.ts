@@ -1,3 +1,4 @@
+import type * as OtelTrpcModule from '@lobechat/observability-otel/trpc';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as TraceparentModule from '@/libs/observability/traceparent';
@@ -13,7 +14,17 @@ const spanContext = {
 
 const mocks = vi.hoisted(() => ({
   capturedMiddleware: undefined as any,
+  recordRequestSize: vi.fn(),
 }));
+
+vi.mock('@lobechat/observability-otel/trpc', async (importOriginal) => {
+  const actual = await importOriginal<typeof OtelTrpcModule>();
+
+  return {
+    ...actual,
+    serverRequestSizeHistogram: { record: mocks.recordRequestSize },
+  };
+});
 
 vi.mock('@lobechat/observability-otel/api', () => {
   const tracer = {
@@ -65,6 +76,14 @@ vi.mock('@/libs/observability/traceparent', async () => {
 });
 
 describe('openTelemetry middleware', () => {
+  const invokeOpenTelemetry = openTelemetry as unknown as (opts: {
+    ctx: Record<string, unknown>;
+    getRawInput: () => Promise<unknown>;
+    next: () => Promise<unknown>;
+    path: string;
+    type: string;
+  }) => Promise<unknown>;
+
   beforeEach(() => {
     vi.resetAllMocks();
     process.env.ENABLE_TELEMETRY = 'true';
@@ -89,5 +108,50 @@ describe('openTelemetry middleware', () => {
       '00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01',
     );
     expect(injectSpanTraceHeaders).toHaveBeenCalled();
+  });
+
+  it('records the byte length of the serialized raw input as the request size', async () => {
+    const input = { text: '你好', id: 1 };
+
+    await invokeOpenTelemetry({
+      ctx: {},
+      getRawInput: async () => input,
+      next: vi.fn().mockResolvedValue({ ok: true, data: null }),
+      path: 'foo.bar',
+      type: 'mutation',
+    });
+
+    expect(mocks.recordRequestSize).toHaveBeenCalledTimes(1);
+    expect(mocks.recordRequestSize).toHaveBeenCalledWith(
+      new TextEncoder().encode(JSON.stringify(input)).length,
+      expect.any(Object),
+    );
+  });
+
+  it('does not reject or leak an unhandled rejection when reading the raw input fails', async () => {
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+
+    try {
+      const aborted = Object.assign(new Error('aborted'), { code: 'ECONNRESET' });
+      const nextResult = { ok: true, data: null };
+
+      const result = await invokeOpenTelemetry({
+        ctx: {},
+        getRawInput: () => Promise.reject(aborted),
+        next: vi.fn().mockResolvedValue(nextResult),
+        path: 'aiChat.outputJSON',
+        type: 'mutation',
+      });
+
+      // give Node a chance to emit `unhandledRejection`
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      expect(result).toBe(nextResult);
+      expect(unhandled).not.toHaveBeenCalled();
+      expect(mocks.recordRequestSize).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
   });
 });

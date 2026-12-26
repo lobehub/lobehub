@@ -1,22 +1,31 @@
 import { DEFAULT_AGENT_CONFIG } from '@lobechat/const';
 import type { LobeChatDatabase } from '@lobechat/database';
 import type { EvalCaseEnvironment, EvalRunConfig } from '@lobechat/types';
-import { getActivePluginIds } from '@lobechat/types';
 import { and, eq, sql } from 'drizzle-orm';
 
+import { serverDBEnv } from '@/config/db';
 import { AgentModel } from '@/database/models/agent';
 import { agents } from '@/database/schemas';
+import { FileService } from '@/server/services/file';
 
 import type { EvalRunDeps } from './types';
 
 /**
- * A model-only run's contender settings, passed to `execAgent` as its chatConfig
- * override. The runtime otherwise drops reasoning-effort fields from the Agent's
- * chatConfig in favour of the account's saved per-model defaults; as an override
+ * A model-only run's contender settings, passed to `execAgent` as its overrides.
+ * The runtime otherwise drops reasoning-effort fields from the Agent's chatConfig in favour of the account's saved per-model defaults; as an override
  * the contender's choices win, so a run uses the settings it records.
  */
-export const contenderChatConfigOf = (run?: { config?: unknown } | null) =>
-  (run?.config as EvalRunConfig | null | undefined)?.chatConfig ?? undefined;
+export const contenderOverridesOf = (run?: { config?: unknown } | null) => {
+  const config = run?.config as EvalRunConfig | null | undefined;
+  const { preserveThinking, ...chatConfig } = config?.chatConfig ?? {};
+
+  return {
+    chatConfigOverride: config?.chatConfig ? chatConfig : undefined,
+    // A contender that names no choice runs with none: following the account's
+    // setting would make the result depend on who started the run.
+    preserveThinkingOverride: preserveThinking ?? (config?.model ? null : undefined),
+  };
+};
 
 /**
  * Per-case hidden Agents.
@@ -89,7 +98,7 @@ const buildCaseAgent = (
   // settings compare the settings, not the cases.
   const baseChatConfig = {
     ...(base?.chatConfig ?? DEFAULT_AGENT_CONFIG.chatConfig),
-    ...run.config?.chatConfig,
+    ...contenderOverridesOf(run).chatConfigOverride,
   };
   const chatConfig = caseAgent?.memory
     ? { ...baseChatConfig, memory: { ...baseChatConfig.memory, ...caseAgent.memory } }
@@ -100,7 +109,8 @@ const buildCaseAgent = (
     fewShots: base?.fewShots,
     model,
     params: { ...(base?.params ?? DEFAULT_AGENT_CONFIG.params), ...run.config?.params },
-    plugins: caseAgent?.plugins ?? (base ? getActivePluginIds(base.plugins) : []),
+    // Preserve full AgentPluginEntry[] (auto skills/connectors and disabled opt-outs) from base.
+    plugins: caseAgent?.plugins ?? base?.plugins ?? [],
     provider,
     // Name and title reach the prompt (`<agent_identity>`), so the Agent carries
     // only what the case or the target Agent declares; the eval label lives in
@@ -161,7 +171,10 @@ export const resolveTopicAgentId = async (
   return topic?.agentId ?? fallbackAgentId ?? undefined;
 };
 
-/** Deletes the hidden Agents a run created (their topics cascade with them). */
+/**
+ * Deletes the hidden Agents a run created (their topics cascade with them),
+ * with the storage only they held.
+ */
 export const deleteCaseAgents = async (deps: EvalRunDeps, runId: string) => {
   const rows = await deps.db
     .select({ id: agents.id })
@@ -175,7 +188,17 @@ export const deleteCaseAgents = async (deps: EvalRunDeps, runId: string) => {
     );
   if (rows.length === 0) return;
 
-  await new AgentModel(deps.db, deps.userId, deps.workspaceId).batchDelete(
+  const { releasedFiles } = await new AgentModel(
+    deps.db,
+    deps.userId,
+    deps.workspaceId,
+  ).batchDelete(
     rows.map((row) => row.id),
+    { removeGlobalFile: serverDBEnv.REMOVE_GLOBAL_FILE },
   );
+  if (releasedFiles.length > 0) {
+    await new FileService(deps.db, deps.userId, deps.workspaceId).deleteFiles(
+      releasedFiles.map((file) => file.url),
+    );
+  }
 };

@@ -22,8 +22,15 @@ import {
 } from 'drizzle-orm';
 
 import { agents, chatGroups, messages, topics } from '../../schemas';
-import { topicRunStartedAtColumn } from '../../utils/topicRunStartedAt';
-import { notChannelTopic } from '../../utils/topicVisibility';
+import {
+  topicLiveMarkerRunStartedAt,
+  topicRunStartedAtColumn,
+} from '../../utils/topicRunStartedAt';
+import {
+  CHANNEL_TOPIC_TRIGGER,
+  notChannelTopic,
+  readableChannelTopic,
+} from '../../utils/topicVisibility';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { topicMetadataWithCreator } from '../topicCreator';
 import { topicHasGoal } from '../topicGoal';
@@ -46,23 +53,65 @@ export const LAST_MESSAGE_PREVIEW_LENGTH = 2000;
 // into the top `pending` bucket, so they must float to the top here too —
 // otherwise such a topic could fall off the first page and vanish from the
 // pending group.
-export const STATUS_SORT_RANK = sql`CASE ${topics.status}
-  WHEN 'waitingForHuman' THEN 0
-  WHEN 'failed' THEN 1
-  WHEN 'unread' THEN 2
-  WHEN 'running' THEN 3
-  WHEN 'scheduled' THEN 4
-  WHEN 'active' THEN 5
-  WHEN 'completed' THEN 6
-  WHEN 'archived' THEN 7
+//
+// An `active` (or status-less) topic whose `runningOperation` marker names a
+// live run ranks with `running`: a run the server started on its own leaves
+// the status `active`, and the client buckets it as running (see
+// `isTopicRunningOnServer`). The liveness check is the list's own
+// (`topicLiveMarkerRunStartedAt`), so a stale marker never lifts an idle row;
+// it compares instead of testing for NULL — see the note on `TopicModel`.
+const statusSortRank = (liveMarkerRunStartedAt: SQL) => sql`CASE
+  WHEN ${topics.status} = 'waitingForHuman' THEN 0
+  WHEN ${topics.status} = 'failed' THEN 1
+  WHEN ${topics.status} = 'unread' THEN 2
+  WHEN ${topics.status} = 'running' THEN 3
+  WHEN (${liveMarkerRunStartedAt}) > '-infinity'::timestamptz THEN 3
+  WHEN ${topics.status} = 'scheduled' THEN 4
+  WHEN ${topics.status} = 'active' THEN 5
+  WHEN ${topics.status} = 'completed' THEN 6
+  WHEN ${topics.status} = 'archived' THEN 7
   ELSE 5 END`;
 
 // Favorites always float to the top; the rest are ordered by the requested
 // strategy. `status` adds the priority bucket before the recency tiebreaker.
-export const buildTopicOrderBy = (topicActivityAt: SQL, sortBy?: TopicQuerySortBy): SQL[] =>
+export const buildTopicOrderBy = (
+  topicActivityAt: SQL,
+  sortBy: TopicQuerySortBy | undefined,
+  liveMarkerRunStartedAt: SQL,
+): SQL[] =>
   sortBy === 'status'
-    ? [desc(topics.favorite), asc(STATUS_SORT_RANK), desc(topicActivityAt)]
+    ? [desc(topics.favorite), asc(statusSortRank(liveMarkerRunStartedAt)), desc(topicActivityAt)]
     : [desc(topics.favorite), desc(topicActivityAt)];
+
+/** The condition a topic's child rows match (see `QueryTopicParams.openedByTopicId`). */
+const childOfCondition = (openedByTopicId: string) =>
+  and(
+    sql`${topics.metadata} -> 'openedBy' ->> 'topicId' = ${openedByTopicId}`,
+    // Never a jsonb null test in a qual — see the note on `TopicModel`.
+    sql`COALESCE(${topics.metadata} -> 'openedBy' ->> 'detachedAt', '') = ''`,
+  );
+
+/**
+ * The distinct agents a topic's child topics run, so a caller can decide which
+ * it may show before paging through them.
+ */
+export const listChildTopicAgentIds = async (
+  ctx: TopicModelContext,
+  openedByTopicId: string,
+): Promise<string[]> => {
+  const rows = await ctx.db
+    .selectDistinct({ agentId: topics.agentId })
+    .from(topics)
+    .where(
+      and(
+        ctx.ownership(),
+        ctx.notShareVisitor(),
+        notChannelTopic(),
+        childOfCondition(openedByTopicId),
+      ),
+    );
+  return rows.map((row) => row.agentId).filter(Boolean) as string[];
+};
 
 export const query = async (
   ctx: TopicModelContext,
@@ -74,12 +123,15 @@ export const query = async (
     editingGroupId,
     excludeStatuses,
     excludeTriggers,
+    includeChannelTopics,
     includeTriggers,
     pageSize = 9999,
     groupId,
     isInbox,
     legacySessionId,
     onlyMine,
+    openedByAgentIds,
+    openedByTopicId,
     sortBy,
     timing,
     triggers,
@@ -100,10 +152,10 @@ export const query = async (
 
   // Heavier columns gated behind `withDetails` and used by the per-agent
   // Topics management page: real aggregates from the `messages` table
-  // (firstUserMessage + messageCount), plus the `description` / `trigger`
-  // columns that sidebar paths don't consume. `cost` and `tokenUsage`
-  // intentionally stay undefined here — they need their own schema
-  // migration before they can be backed by real numbers.
+  // (firstUserMessage + messageCount), plus the `description` column that
+  // sidebar paths don't consume, and the topic's `cost` / `tokenUsage` totals.
+  // `trigger` is not one of them: it is a plain column, and the sidebar reads
+  // it to mark webhook-started topics, so every branch selects it.
   //
   // The two correlated subqueries are built with Drizzle's query builder
   // (not a raw `sql` template) so the inner `eq(messages.topicId,
@@ -128,23 +180,29 @@ export const query = async (
     .where(and(eq(messages.topicId, topics.id), ctx.messageOwnership()))
     .orderBy(desc(messages.updatedAt))
     .limit(1);
-  const topicActivityAt =
-    sql<Date>`COALESCE((${latestMessageAtSubquery}), ${topics.updatedAt})`.mapWith(
-      topics.updatedAt,
-    );
+  const latestActivityAt = sql`COALESCE((${latestMessageAtSubquery}), ${topics.updatedAt})`;
+  // A run bumps its Channel topic's own row, and an Agent busy in Channels has thousands of them:
+  // the per-topic message read would run for each one just to order the page.
+  const topicActivityAt = (
+    includeChannelTopics
+      ? sql<Date>`CASE WHEN ${topics.trigger} = ${CHANNEL_TOPIC_TRIGGER} THEN ${topics.updatedAt} ELSE ${latestActivityAt} END`
+      : sql<Date>`${latestActivityAt}`
+  ).mapWith(topics.updatedAt);
 
   const runStartedAtColumn = topicRunStartedAtColumn(ctx.db);
 
-  const orderBy = buildTopicOrderBy(topicActivityAt, sortBy);
+  const orderBy = buildTopicOrderBy(topicActivityAt, sortBy, topicLiveMarkerRunStartedAt(ctx.db));
 
   const detailColumns = withDetails
     ? {
+        // Rolled up on the topic by `recomputeTopicUsage` as messages and runs settle.
+        cost: topics.totalCost,
         description: topics.description,
         firstUserMessage: sql<string | null>`(${firstUserMessageSubquery})`.as(
           'first_user_message',
         ),
         messageCount: sql<number>`(${messageCountSubquery})`.as('message_count'),
-        trigger: topics.trigger,
+        tokenUsage: topics.totalTokens,
       }
     : {};
 
@@ -174,6 +232,79 @@ export const query = async (
     editingAgentId ? sql`${topics.metadata}->>'editingAgentId' = ${editingAgentId}` : undefined,
     editingGroupId ? sql`${topics.metadata}->>'editingGroupId' = ${editingGroupId}` : undefined,
   );
+
+  // Child topics of one topic, across agents. `ownership()` (the user /
+  // workspace index) narrows the rows before the unindexed jsonb comparison.
+  // Never a jsonb null test in a qual — see the note on `TopicModel`.
+  if (openedByTopicId) {
+    const childWhere = and(
+      ctx.ownership(),
+      ctx.notShareVisitor(),
+      notChannelTopic(),
+      childOfCondition(openedByTopicId),
+      agentId ? eq(topics.agentId, agentId) : undefined,
+      openedByAgentIds
+        ? or(
+            isNull(topics.agentId),
+            openedByAgentIds.length > 0 ? inArray(topics.agentId, openedByAgentIds) : undefined,
+          )
+        : undefined,
+      includeTriggerCondition,
+      excludeTriggerCondition,
+      triggerCondition,
+      excludeStatusCondition,
+      onlyMineCondition,
+    );
+
+    const [items, totalResult] = await Promise.all([
+      runTimedStage(
+        timing,
+        'db.topic.query.children.items.select',
+        () =>
+          ctx.db
+            // See note on the group-branch select above re: `as any` cast.
+            .select({
+              // A child may run another agent: callers need to know which.
+              agentId: topics.agentId,
+              completedAt: topics.completedAt,
+              createdAt: topics.createdAt,
+              favorite: topics.favorite,
+              historySummary: topics.historySummary,
+              id: topics.id,
+              metadata: topicMetadataWithCreator(ctx.db, ctx.messageOwnership()),
+              model: topics.model,
+              provider: topics.provider,
+              runStartedAt: runStartedAtColumn,
+              sortUpdatedAt: topicActivityAt,
+              status: topics.status,
+              title: topics.title,
+              trigger: topics.trigger,
+              updatedAt: topics.updatedAt,
+              userId: topics.userId,
+              ...detailColumns,
+            } as any)
+            .from(topics)
+            .where(childWhere)
+            .orderBy(...orderBy)
+            .limit(pageSize)
+            .offset(offset),
+        { current, pageSize },
+      ),
+      runTimedStage(timing, 'db.topic.query.children.count.select', () =>
+        ctx.db
+          .select({ count: count(topics.id) })
+          .from(topics)
+          .where(childWhere),
+      ),
+    ]);
+
+    logTiming(timing, 'db.topic.query:done', {
+      itemCount: items.length,
+      stageMs: getDurationMs(queryStartedAt),
+      total: totalResult[0].count,
+    });
+    return { items, total: totalResult[0].count };
+  }
 
   if (groupId) {
     const whereCondition = and(
@@ -212,6 +343,7 @@ export const query = async (
               runStartedAt: runStartedAtColumn,
               status: topics.status,
               title: topics.title,
+              trigger: topics.trigger,
               updatedAt: topics.updatedAt,
               // Sidebar sorts/groups topics client-side by this `sortUpdatedAt` — the
               // same `topicActivityAt` the ORDER BY uses (latest message time, COALESCE
@@ -264,10 +396,9 @@ export const query = async (
         : undefined,
     );
 
+    const ownTopics = and(ctx.ownership(), ctx.notShareVisitor(), notChannelTopic());
     const agentWhere = and(
-      ctx.ownership(),
-      ctx.notShareVisitor(),
-      notChannelTopic(),
+      includeChannelTopics ? or(ownTopics, readableChannelTopic(ctx)) : ownTopics,
       agentCondition,
       editingTargetCondition,
       includeTriggerCondition,
@@ -300,6 +431,7 @@ export const query = async (
               runStartedAt: runStartedAtColumn,
               status: topics.status,
               title: topics.title,
+              trigger: topics.trigger,
               updatedAt: topics.updatedAt,
               // Sidebar sorts/groups topics client-side by this `sortUpdatedAt` — the
               // same `topicActivityAt` the ORDER BY uses (latest message time, COALESCE
@@ -378,6 +510,7 @@ export const query = async (
             sessionId: topics.sessionId,
             status: topics.status,
             title: topics.title,
+            trigger: topics.trigger,
             updatedAt: topics.updatedAt,
             // Sidebar sorts/groups topics client-side by this `sortUpdatedAt` — the
             // same `topicActivityAt` the ORDER BY uses (latest message time, COALESCE

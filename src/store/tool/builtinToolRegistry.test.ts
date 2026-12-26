@@ -1,4 +1,3 @@
-import { WEB_ONBOARDING } from '@lobechat/builtin-agents';
 import { AuvApiName, AuvIdentifier, AuvManifest } from '@lobechat/builtin-tool-auv/client';
 import {
   BrowserApiName,
@@ -29,14 +28,14 @@ import { RemoteDeviceApiName, RemoteDeviceIdentifier } from '@lobechat/builtin-t
 import { SkillStoreApiName, SkillStoreIdentifier } from '@lobechat/builtin-tool-skill-store';
 import { SkillStoreInspectors, SkillStoreRenders } from '@lobechat/builtin-tool-skill-store/client';
 import {
+  LegacySkillsIdentifier,
+  SkillsApiName,
+  SkillsIdentifier,
+} from '@lobechat/builtin-tool-skills';
+import {
   UserInteractionApiName,
   UserInteractionIdentifier,
 } from '@lobechat/builtin-tool-user-interaction';
-import {
-  WebOnboardingApiName,
-  WebOnboardingIdentifier,
-  WebOnboardingManifest,
-} from '@lobechat/builtin-tool-web-onboarding';
 import { alwaysOnToolIds } from '@lobechat/builtin-tools';
 import { getBuiltinRenderDisplayControl } from '@lobechat/builtin-tools/displayControls';
 import { builtinToolIdentifiers } from '@lobechat/builtin-tools/identifiers';
@@ -59,12 +58,66 @@ describe('builtin tool registry', () => {
     registerBuiltinToolSurfaces();
   });
 
+  it('draws calls persisted before a tool was renamed with the current surfaces', () => {
+    const inspector = getBuiltinInspector('builtin-video-generation', 'generateVideo');
+    expect(inspector).toBeDefined();
+    expect(getBuiltinInspector('lobe-video-generation', 'generateVideo')).toBe(inspector);
+
+    const videoRender = getBuiltinRender('builtin-video-generation', 'generateVideo');
+    expect(videoRender).toBeDefined();
+    expect(getBuiltinRender('lobe-video-generation', 'generateVideo')).toBe(videoRender);
+
+    const intervention = getBuiltinIntervention('builtin-webhook', 'createWebhook');
+    expect(intervention).toBeDefined();
+    expect(getBuiltinIntervention('lobe-webhook', 'createWebhook')).toBe(intervention);
+  });
+
   it('includes skill store in builtin identifiers', () => {
     expect(builtinToolIdentifiers).toContain(SkillStoreIdentifier);
   });
 
-  it('includes web onboarding in builtin identifiers', () => {
-    expect(builtinToolIdentifiers).toContain(WebOnboardingIdentifier);
+  it('renders skills calls persisted under the pre-rename identifier like current ones', () => {
+    expect(builtinToolIdentifiers).toContain(SkillsIdentifier);
+    expect(builtinToolIdentifiers).not.toContain(LegacySkillsIdentifier);
+
+    for (const apiName of [
+      SkillsApiName.activateSkill,
+      SkillsApiName.execScript,
+      SkillsApiName.createSkill,
+      SkillsApiName.updateSkill,
+    ]) {
+      const inspector = getBuiltinInspector(SkillsIdentifier, apiName);
+      expect(inspector, apiName).toBeDefined();
+      expect(getBuiltinInspector(LegacySkillsIdentifier, apiName)).toBe(inspector);
+    }
+    const render = getBuiltinRender(SkillsIdentifier, SkillsApiName.activateSkill);
+    expect(render).toBeDefined();
+    expect(getBuiltinRender(LegacySkillsIdentifier, SkillsApiName.activateSkill)).toBe(render);
+  });
+
+  it('shows the exact device credential reference and blocks approval without a scope', () => {
+    const Review = getBuiltinIntervention('lobe-creds', 'authorizeDeviceCredential');
+    if (!Review) throw new Error('Device credential consent would use the collapsed fallback');
+
+    const args = { credentialId: 42, deviceId: 'test-computer', key: 'test-key' };
+    let blocked: boolean | undefined;
+    const props = {
+      messageId: 'tool-1',
+      onApprovalBlockedChange: (value: boolean) => {
+        blocked = value;
+      },
+    };
+    const view = render(createElement(Review, { ...props, args: { ...args, workspaceId: null } }));
+    expect(view.getByText('test-key')).toBeVisible();
+    expect(view.getByText(/#42/)).toBeVisible();
+    expect(view.getByText('test-computer')).toBeVisible();
+    expect(view.getByText('builtins.lobe-remote-device.render.scope.personal')).toBeVisible();
+    expect(view.getByText('builtins.lobe-creds.consent.limit')).toBeVisible();
+    expect(blocked).toBe(false);
+
+    view.rerender(createElement(Review, { ...props, args }));
+    expect(view.getByText('builtins.lobe-creds.consent.incomplete')).toBeVisible();
+    expect(blocked).toBe(true);
   });
 
   it('includes AUV in builtin identifiers', () => {
@@ -103,7 +156,7 @@ describe('builtin tool registry', () => {
     /** @example A single "hello world" argument and an empty argument remain distinguishable. */
     expect(view.getByText('auv invoke input.typeText "hello world" ""')).toBeVisible();
     /** @example AUV uses a localized command label instead of the raw runCommand API name. */
-    expect(view.getByText('builtins.lobe-computer-use.inspector.input:')).toBeVisible();
+    expect(view.getByText('builtins.lobe-computer-use.inspector.input')).toBeVisible();
   });
 
   /** @example Streaming begins with a label and progressively reveals the AUV command. */
@@ -139,7 +192,7 @@ describe('builtin tool registry', () => {
     /** @example Completed arguments supersede the partial command during execution. */
     expect(view.getByText('auv invoke display.list')).toBeVisible();
     /** @example Execution keeps the shared loading animation. */
-    expect(view.getByText('builtins.lobe-computer-use.inspector.inspect.loading:')).toHaveClass(
+    expect(view.getByText('builtins.lobe-computer-use.inspector.inspect.loading')).toHaveClass(
       shinyTextStyles.shinyText,
     );
   });
@@ -160,7 +213,7 @@ describe('builtin tool registry', () => {
     /** @example The failed command is still identifiable in conversation history. */
     expect(view.getByText('auv invoke display.capture')).toBeVisible();
     /** @example A finished failure does not keep pulsing as if it were running. */
-    expect(view.getByText('builtins.lobe-computer-use.inspector.capture:')).not.toHaveClass(
+    expect(view.getByText('builtins.lobe-computer-use.inspector.capture')).not.toHaveClass(
       shinyTextStyles.shinyText,
     );
   });
@@ -189,7 +242,7 @@ describe('builtin tool registry', () => {
       }),
     );
     expect(
-      view.getByText(`builtins.lobe-computer-use.inspector.${activity}.loading:`),
+      view.getByText(`builtins.lobe-computer-use.inspector.${activity}.loading`),
     ).toBeVisible();
     expect(view.getByText('Find the search field')).toBeVisible();
     expect(view.queryByText(`auv invoke ${command}`)).toBeNull();
@@ -208,7 +261,7 @@ describe('builtin tool registry', () => {
         },
       }),
     );
-    expect(view.getByText('builtins.lobe-computer-use.inspector.help.loading:')).toBeVisible();
+    expect(view.getByText('builtins.lobe-computer-use.inspector.help.loading')).toBeVisible();
     expect(view.getByText('Check capture options')).toBeVisible();
     view.rerender(
       createElement(Inspector, {
@@ -217,7 +270,7 @@ describe('builtin tool registry', () => {
         isLoading: true,
       }),
     );
-    expect(view.getByText('builtins.lobe-computer-use.inspector.preview.loading:')).toBeVisible();
+    expect(view.getByText('builtins.lobe-computer-use.inspector.preview.loading')).toBeVisible();
     view.rerender(
       createElement(Inspector, {
         ...base,
@@ -225,7 +278,7 @@ describe('builtin tool registry', () => {
         isLoading: true,
       }),
     );
-    expect(view.getByText('builtins.lobe-computer-use.inspector.input.loading:')).toBeVisible();
+    expect(view.getByText('builtins.lobe-computer-use.inspector.input.loading')).toBeVisible();
   });
 
   it('distinguishes reading an image from reading a text file', () => {
@@ -239,7 +292,7 @@ describe('builtin tool registry', () => {
         isArgumentsStreaming: true,
       }),
     );
-    expect(view.getByText('builtins.lobe-local-system.inspector.viewImage.loading:')).toBeVisible();
+    expect(view.getByText('builtins.lobe-local-system.inspector.viewImage.loading')).toBeVisible();
     view.rerender(
       createElement(Inspector, {
         ...base,
@@ -247,14 +300,14 @@ describe('builtin tool registry', () => {
         pluginState: { images: [{ mediaType: 'image/png', url: 'https://example.test/capture' }] },
       }),
     );
-    expect(view.getByText('builtins.lobe-local-system.inspector.viewImage:')).toBeVisible();
+    expect(view.getByText('builtins.lobe-local-system.inspector.viewImage')).toBeVisible();
     view.rerender(
       createElement(Inspector, {
         ...base,
         args: { path: '/tmp/notes.md' },
       }),
     );
-    expect(view.getByText('builtins.lobe-local-system.apiName.readLocalFile:')).toBeVisible();
+    expect(view.getByText('builtins.lobe-local-system.apiName.readLocalFile')).toBeVisible();
   });
 
   // PR #19051: collapsed chat rows bypassed the registered inspector entirely.
@@ -269,10 +322,11 @@ describe('builtin tool registry', () => {
         identifier: AuvIdentifier,
         isExpanded: false,
         isToolCalling: true,
+        messageId: 'msg-computer-use-capture',
         toolCallId: 'computer-use-capture',
       }),
     );
-    expect(view.getByText('builtins.lobe-computer-use.inspector.capture.loading:')).toBeVisible();
+    expect(view.getByText('builtins.lobe-computer-use.inspector.capture.loading')).toBeVisible();
     expect(view.getByText('Check the search result')).toBeVisible();
   });
 
@@ -284,10 +338,11 @@ describe('builtin tool registry', () => {
         identifier: LocalSystemIdentifier,
         isExpanded: false,
         isToolCalling: true,
+        messageId: 'msg-computer-use-image',
         toolCallId: 'computer-use-image',
       }),
     );
-    expect(view.getByText('builtins.lobe-local-system.inspector.viewImage.loading:')).toBeVisible();
+    expect(view.getByText('builtins.lobe-local-system.inspector.viewImage.loading')).toBeVisible();
   });
 
   it('renders historical AUV calls without advertising the retired identifier', () => {
@@ -301,11 +356,12 @@ describe('builtin tool registry', () => {
         arguments: JSON.stringify({ argv: ['invoke', 'input.pressKeys', 'return'] }),
         identifier: 'lobe-auv',
         isExpanded: false,
+        messageId: 'msg-historical-auv',
         result: { content: null, error: { message: 'Input failed' } },
         toolCallId: 'historical-auv',
       }),
     );
-    expect(view.getByText('builtins.lobe-computer-use.inspector.keyboard:')).toBeVisible();
+    expect(view.getByText('builtins.lobe-computer-use.inspector.keyboard')).toBeVisible();
   });
 
   it('keeps Computer Use out of the always-on tools', () => {
@@ -390,15 +446,12 @@ describe('builtin tool registry', () => {
     }
   });
 
-  it('includes user interaction and web onboarding in web onboarding runtime plugins', () => {
-    const runtime =
-      typeof WEB_ONBOARDING.runtime === 'function'
-        ? WEB_ONBOARDING.runtime({ userLocale: 'en-US' })
-        : WEB_ONBOARDING.runtime;
-
-    expect(runtime.plugins).toContain(UserInteractionIdentifier);
-    expect(runtime.plugins).toContain(WebOnboardingIdentifier);
-    expect(runtime.agencyConfig?.executionTarget).toBe('none');
+  it('shows the ask user question surfaces under the upcoming name of the tool', () => {
+    for (const get of [getBuiltinInspector, getBuiltinRender, getBuiltinIntervention]) {
+      const surface = get(UserInteractionIdentifier, UserInteractionApiName.askUserQuestion);
+      expect(surface).toBeDefined();
+      expect(get('builtin-user-interaction', UserInteractionApiName.askUserQuestion)).toBe(surface);
+    }
   });
 
   it('registers the ask user question surfaces across builtin producers', () => {
@@ -445,11 +498,5 @@ describe('builtin tool registry', () => {
     // No diffText is synthesized for ACP updates, so edit keeps the generic
     // result view instead of an empty patch card.
     expect(getBuiltinRender('devin', 'edit')).toBeUndefined();
-  });
-
-  it('exposes the marketplace APIs under the web onboarding manifest', () => {
-    const apiNames = WebOnboardingManifest.api.map((entry) => entry.name);
-    expect(apiNames).toContain(WebOnboardingApiName.showAgentMarketplace);
-    expect(apiNames).toContain(WebOnboardingApiName.submitAgentPick);
   });
 });

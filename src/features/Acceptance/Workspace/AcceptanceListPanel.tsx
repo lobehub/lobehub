@@ -37,6 +37,7 @@ import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { ICON_SIZE } from '@/const/iconSize';
 import { SkeletonList } from '@/features/NavPanel/components/SkeletonList';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useLocalStorageState } from '@/hooks/useLocalStorageState';
@@ -45,6 +46,7 @@ import { verifyService } from '@/services/verify';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
 import { useVerifyStore } from '@/store/verify';
+import { densityTokens } from '@/styles/density.stylex';
 import { sx } from '@/styles/sx';
 
 import { useAcceptanceList, useAcceptanceListInfinite } from '../hooks';
@@ -117,13 +119,13 @@ const styles = stylex.create({
     flex: 'none',
     paddingBlockStart: '14px',
     paddingBlockEnd: '6px',
-    paddingInline: '12px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
   },
   headWithBrand: {
     flex: 'none',
     paddingBlockStart: 0,
     paddingBlockEnd: '6px',
-    paddingInline: '12px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
   },
   titleRow: {
     display: 'flex',
@@ -203,7 +205,7 @@ const styles = stylex.create({
     gap: '10px',
     alignItems: 'flex-start',
     paddingBlock: '24px',
-    paddingInline: '12px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
   },
   searchEmptyMsg: {
     fontSize: '12px',
@@ -216,7 +218,7 @@ const styles = stylex.create({
     flexDirection: 'column',
     gap: '2px',
     paddingBlockStart: '6px',
-    paddingBlockEnd: '16px',
+    paddingBlockEnd: densityTokens['--lobe-density-card-padding'],
     paddingInline: '8px',
   },
   groupList: { display: 'flex', flexDirection: 'column', gap: '2px' },
@@ -224,14 +226,14 @@ const styles = stylex.create({
     display: 'inline-flex',
     gap: '8px',
     alignItems: 'center',
-    fontSize: '14px',
+    fontSize: densityTokens['--lobe-density-font-size'],
     color: cssVar.colorTextSecondary,
   },
   emptyState: {
     height: '100%',
     minHeight: '240px',
     paddingBlock: '24px',
-    paddingInline: '16px',
+    paddingInline: densityTokens['--lobe-density-card-padding'],
   },
   retryBtn: {
     cursor: 'pointer',
@@ -714,13 +716,17 @@ const AcceptanceListPanel = memo<AcceptanceListPanelProps>(
                 type={'button'}
                 onClick={() => setExpand(false)}
               >
-                <Icon icon={PanelLeftClose} size={16} />
+                <Icon icon={PanelLeftClose} size={ICON_SIZE.md} />
               </button>
             </div>
           )}
           <div {...stylex.props(styles.searchRow)}>
             <label {...stylex.props(styles.search)}>
-              <Icon className={stylex.props(styles.searchIcon).className} icon={Search} size={13} />
+              <Icon
+                className={stylex.props(styles.searchIcon).className}
+                icon={Search}
+                size={ICON_SIZE.xs}
+              />
               <input
                 {...stylex.props(styles.searchInput)}
                 placeholder={t('workspace.search')}
@@ -764,7 +770,7 @@ const AcceptanceListPanel = memo<AcceptanceListPanelProps>(
               <Text fontSize={12} type={'secondary'}>
                 {t('acceptance.workspace.batch.selected', { count: selectedVisible.length })}
               </Text>
-              <Button size={'small'} type={'text'} onClick={leaveSelecting}>
+              <Button size={'small'} variant={'ghost'} onClick={leaveSelecting}>
                 {t('acceptance.workspace.batch.exit')}
               </Button>
             </div>
@@ -856,7 +862,7 @@ const AcceptanceListPanel = memo<AcceptanceListPanelProps>(
                       <span {...stylex.props(styles.groupTitle)}>
                         {/* The folder reads as "project"; a status or age
                               bucket is not a folder and must not wear one. */}
-                        {groupMode === 'project' && <Icon icon={FolderClosed} size={14} />}
+                        {groupMode === 'project' && <Icon icon={FolderClosed} />}
                         <span>
                           {group.name ??
                             t(group.labelKey as 'acceptance.workspace.groups.ungrouped')}

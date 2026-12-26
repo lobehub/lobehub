@@ -41,6 +41,28 @@ describe('LobeChatGPTAI', () => {
     );
   });
 
+  it('pins the session-id header to the prompt cache key so each step reuses the cache', async () => {
+    const send = async () => {
+      const runtime = new LobeChatGPTAI({ apiKey: 'access-token', chatgptAccountId: 'account-id' });
+      const create = vi
+        .spyOn(runtime['client'].responses, 'create')
+        .mockResolvedValue(new ReadableStream() as never);
+      await runtime.chat(
+        { messages: [{ content: 'Hello', role: 'user' }], model: 'gpt-6.2-sol', stream: true },
+        { user: 'user-id' },
+      );
+      const [request, requestOptions] = create.mock.calls[0] as [any, any];
+      return { key: request.prompt_cache_key, sessionId: requestOptions.headers['session-id'] };
+    };
+
+    const first = await send();
+    const second = await send();
+
+    expect(first.key).toBe('lobe:user-id:gpt-6.2-sol');
+    expect(first.sessionId).toBe(first.key);
+    expect(second.sessionId).toBe(first.sessionId);
+  });
+
   it('always uses Responses API and omits public API output limits', async () => {
     await instance.chat(
       {
@@ -269,7 +291,7 @@ describe('LobeChatGPTAI', () => {
   // `400 reasoning.mode is not supported with this model` (unsupported_value),
   // leaving callSubAgent with no recovery path. The provider now strips
   // `reasoning.mode` for models outside the gpt-5.6 family.
-  it.each(['gpt-6.1-sol', 'gpt-6.2-astra', 'gpt-6.2-sol'])(
+  it.each(['gpt-6.1-sol', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.3-astra'])(
     'strips unsupported reasoning.mode for %s',
     async (model) => {
       await instance.chat({

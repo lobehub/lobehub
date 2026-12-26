@@ -13,6 +13,10 @@ vi.mock('@/features/NavPanel/SideBarLayout', () => ({
 }));
 vi.mock('./Body', () => ({ default: () => <div>topics</div> }));
 vi.mock('./Header', () => ({ default: () => null }));
+vi.mock('@/business/client/renderBusinessAgentSidebar', () => ({
+  renderBusinessAgentSidebar: (pathname: string) =>
+    pathname.startsWith('/agent/agt_1/business') ? <div>business-nav</div> : undefined,
+}));
 vi.mock('./ProfileNav', () => ({
   default: ({ active }: { active: string }) => <div>profile-nav:{active}</div>,
 }));
@@ -37,8 +41,19 @@ describe('AgentSidebarContent', () => {
     expect(screen.queryByText('topics')).not.toBeInTheDocument();
   });
 
-  it('keeps the topic sidebar in the chat', () => {
-    mocks.pathname = '/agent/agt_1';
+  it.each(['/agent/agt_1/business', '/agent/agt_1/business/item_1'])(
+    'shows the sidebar a deployment adds for %s',
+    (pathname) => {
+      mocks.pathname = pathname;
+      render(<AgentSidebarContent />);
+
+      expect(screen.getByText('business-nav')).toBeInTheDocument();
+      expect(screen.queryByText('topics')).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(['/agent/agt_1', '/agent/agt_1/tpc_1'])('keeps the topic sidebar on %s', (pathname) => {
+    mocks.pathname = pathname;
     render(<AgentSidebarContent />);
 
     expect(screen.getByText('topics')).toBeInTheDocument();

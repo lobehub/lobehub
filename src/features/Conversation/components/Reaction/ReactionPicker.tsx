@@ -9,6 +9,7 @@ import { PlusIcon, SmilePlus } from 'lucide-react';
 import { type FC, memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { usePermission } from '@/hooks/usePermission';
 import { useGlobalStore } from '@/store/global';
 import { globalGeneralSelectors } from '@/store/global/selectors';
@@ -101,7 +102,7 @@ const ReactionPicker: FC<ReactionPickerProps> = memo(({ messageId, trigger }) =>
         </div>
       ))}
       <div {...stylex.props(styles.moreButton)} onClick={() => setShowFullPicker(true)}>
-        <PlusIcon size={16} />
+        <PlusIcon size={ICON_SIZE.md} />
       </div>
     </Flexbox>
   );

@@ -2,8 +2,8 @@ import { and, eq, inArray } from 'drizzle-orm';
 
 import {
   userMemories,
+  userMemoriesActivities,
   userMemoriesContexts,
-  userMemoriesExperiences,
   userMemoriesPreferences,
 } from '../../../schemas';
 import type { UserMemoryModelContext } from './context';
@@ -21,10 +21,13 @@ export const removeContextEntry = async (
       return false;
     }
 
-    // Delete associated user memories if any
-    const memoryIds = Array.isArray(context.userMemoryIds)
-      ? (context.userMemoryIds as string[])
-      : [];
+    // Delete the base memory: the single parent plus any listed in the legacy id list.
+    const memoryIds = [
+      ...new Set([
+        ...(context.userMemoryId ? [context.userMemoryId] : []),
+        ...(Array.isArray(context.userMemoryIds) ? (context.userMemoryIds as string[]) : []),
+      ]),
+    ];
 
     // Delete the authorized child while its live-parent guard still matches.
     await tx
@@ -36,31 +39,6 @@ export const removeContextEntry = async (
         .delete(userMemories)
         .where(and(inArray(userMemories.id, memoryIds), ctx.memoryWhere(userMemories)));
     }
-
-    return true;
-  });
-};
-
-export const removeExperienceEntry = async (
-  ctx: UserMemoryModelContext,
-  experienceId: string,
-): Promise<boolean> => {
-  return ctx.db.transaction(async (tx) => {
-    const experience = await tx.query.userMemoriesExperiences.findFirst({
-      where: and(
-        eq(userMemoriesExperiences.id, experienceId),
-        ctx.memoryWhere(userMemoriesExperiences),
-      ),
-    });
-
-    if (!experience || !experience.userMemoryId) {
-      return false;
-    }
-
-    // Delete the base user memory (cascade will handle the experience)
-    await tx
-      .delete(userMemories)
-      .where(and(eq(userMemories.id, experience.userMemoryId), ctx.memoryWhere(userMemories)));
 
     return true;
   });
@@ -86,6 +64,31 @@ export const removePreferenceEntry = async (
     await tx
       .delete(userMemories)
       .where(and(eq(userMemories.id, preference.userMemoryId), ctx.memoryWhere(userMemories)));
+
+    return true;
+  });
+};
+
+export const removeActivityEntry = async (
+  ctx: UserMemoryModelContext,
+  activityId: string,
+): Promise<boolean> => {
+  return ctx.db.transaction(async (tx) => {
+    const activity = await tx.query.userMemoriesActivities.findFirst({
+      where: and(
+        eq(userMemoriesActivities.id, activityId),
+        ctx.memoryWhere(userMemoriesActivities),
+      ),
+    });
+
+    if (!activity || !activity.userMemoryId) {
+      return false;
+    }
+
+    // Delete the base user memory (cascade will handle the activity)
+    await tx
+      .delete(userMemories)
+      .where(and(eq(userMemories.id, activity.userMemoryId), ctx.memoryWhere(userMemories)));
 
     return true;
   });

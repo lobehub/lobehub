@@ -332,7 +332,9 @@ export default class LocalFileCtr extends ControllerModule {
 
     try {
       if (isDirectory) {
-        await shell.openPath(resolvedTarget);
+        // Resolves with a message, instead of rejecting, when the folder is gone.
+        const error = await shell.openPath(resolvedTarget);
+        if (error) throw new Error(error);
       } else {
         shell.showItemInFolder(resolvedTarget);
       }
@@ -654,12 +656,14 @@ export default class LocalFileCtr extends ControllerModule {
   }
 
   async readExternalAssetForPublish({
+    maxBytes,
     path: filePath,
     workingDirectory,
   }: ExternalAssetForPublishParams): Promise<ExternalAssetForPublishResult> {
     try {
       const asset = await this.app.localFileProtocolManager.readExternalFileForPublish({
         filePath,
+        maxBytes,
         workspaceRoot: workingDirectory,
       });
       if (!asset) return { error: 'Failed to approve external publish asset', success: false };

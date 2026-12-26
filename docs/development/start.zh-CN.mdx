@@ -4,7 +4,7 @@ description: 了解 LobeHub 的技术栈和开发环境设置，快速上手开�
 tags:
   - LobeHub
   - 技术开发
-  - Next.js
+  - Hono
   - 国际化
   - 状态管理
 ---
@@ -15,13 +15,14 @@ tags:
 
 ## 选择开发路径
 
-| 目标 | 入口 | 边界 |
-| --- | --- | --- |
-| 修改界面、服务端或运行时 | [开发环境设置](/zh/docs/development/basic/setup-development)，再阅读下方技术栈和目录结构 | 需要源码开发环境；仅使用 CLI 或 API 不必搭建完整开发环境。 |
-| 从终端操作现有 LobeHub 实例 | [CLI README](https://github.com/lobehub/lobehub/blob/659db0780b263f023019337a48f23e17e77e260d/apps/cli/README.md)，任务示例见[任务工具](/zh/docs/usage/agent/connectors#using-the-cli) | README 包含源码构建、链接命令和服务器配置。使用已安装的 CLI 前，核对版本、目标服务器及账户权限。 |
-| 用 HTTP 集成应用 | [OpenAPI 规范](https://github.com/lobehub/lobehub/blob/659db0780b263f023019337a48f23e17e77e260d/packages/openapi/openapi.yml) | 按目标部署支持的公开 REST API、认证方式和参数调用；应用内部路由不等于公开 API 契约。 |
-| 用 TypeScript 集成应用 | [官方 SDK README](https://github.com/lobehub/lobehub/blob/659db0780b263f023019337a48f23e17e77e260d/packages/sdk/README.md) | `@lobehub/sdk` 基于 OpenAPI 生成；方法、认证和流式处理以对应版本的 README 与规范为准。不要假定所有界面或 CLI 功能都有 SDK 方法。 |
-| 理解应用内部聊天调用 | [Chat API 内部实现](/zh/docs/development/basic/chat-api) | 供源码阅读和调试，不是外部应用的接口接入教程。 |
+| 目标                 | 入口                                                                                                                                         | 边界                                                                                    |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| 修改界面、服务端或运行时       | [开发环境设置](/zh/docs/development/basic/setup-development)，再阅读下方技术栈和目录结构                                                                       | 需要源码开发环境；仅使用 CLI 或 API 不必搭建完整开发环境。                                                    |
+| 从终端操作现有 LobeHub 实例 | [CLI README](https://github.com/lobehub/lobehub/blob/canary/apps/cli/README.md)，任务示例见[任务工具](/zh/docs/usage/agent/connectors#using-the-cli) | README 包含源码构建、链接命令和服务器配置。使用已安装的 CLI 前，核对版本、目标服务器及账户权限。                                |
+| 基于公开 API 开发        | [公开 API 指南](/zh/docs/development/api/overview)：鉴权、scope、错误、流式、Webhook 与 SDK 示例                                                             | 每项能力标明「已可用」或「即将推出」；目标部署支持哪些接口，以它自己的 `/api/v1/openapi.json` 为准。                        |
+| 用 HTTP 集成应用        | [OpenAPI 规范](https://github.com/lobehub/lobehub/blob/canary/packages/openapi/openapi.yml)                                                  | 按目标部署支持的公开 REST API、认证方式和参数调用；应用内部路由不等于公开 API 契约。                                     |
+| 用 TypeScript 集成应用  | [官方 SDK README](https://github.com/lobehub/lobehub/blob/canary/packages/sdk/README.md)                                                     | `@lobehub/sdk` 基于 OpenAPI 生成；方法、认证和流式处理以对应版本的 README 与规范为准。不要假定所有界面或 CLI 功能都有 SDK 方法。 |
+| 理解应用内部聊天调用         | [Chat API 内部实现](/zh/docs/development/basic/chat-api)                                                                                       | 供源码阅读和调试，不是外部应用的接口接入教程。                                                               |
 
 ### CLI 与执行环境
 
@@ -31,16 +32,15 @@ tags:
 
 以上入口依据 2026-09-14 核对的仓库快照。接入前核对实际安装版本；不要将 `/webapi/chat/[provider]` 或内部 tRPC 路由当作稳定的公开接口。
 
-
 ## 基础技术栈
 
 LobeHub 的核心技术栈如下：
 
-- **框架**：[Next.js](https://nextjs.org/) 16 + [React](https://react.dev/) 19，为项目提供服务端渲染、Router Handler 等关键功能。
+- **框架**：基于 [Vite](https://vite.dev/) 构建的 [React](https://react.dev/) 19 单页应用，由 [Hono](https://hono.dev/) 服务端（`apps/server`）提供服务，API 也由它承载。
 - **组件库**：[Ant Design (antd)](https://ant.design/) 作为基础组件库，[@lobehub/ui](https://github.com/lobehub/lobe-ui) 作为业务组件库。
 - **状态管理**：[zustand](https://github.com/pmndrs/zustand)，一款轻量级且易于使用的状态管理库。
 - **数据获取**：[SWR](https://swr.vercel.app/) 用于客户端数据获取。
-- **路由**：采用混合路由架构 —— [Next.js App Router](https://nextjs.org/) 处理静态页面（如认证页），[React Router DOM](https://reactrouter.com/) 承载主应用 SPA。
+- **路由**：[React Router](https://reactrouter.com/) 在浏览器中处理所有页面路由（包括认证页）；Hono 服务端为每个页面路径返回 HTML 外壳。
 - **API**：[tRPC](https://trpc.io/) 实现端到端类型安全的 API 通信。
 - **数据库**：[Drizzle ORM](https://orm.drizzle.team/) + PostgreSQL。
 - **国际化**：[react-i18next](https://react.i18next.com/) 实现多语言支持。
@@ -56,7 +56,7 @@ lobehub/
 ├── apps/
 │   ├── cli/               # LobeHub CLI
 │   ├── desktop/           # Electron 桌面应用
-│   └── server/            # 独立服务端（tRPC routers、services、modules）
+│   └── server/            # Hono 服务端（API 路由、tRPC routers、services、modules）
 ├── packages/              # 共享包（@lobechat/*）
 │   ├── database/          # 数据库 schemas、models、repositories
 │   ├── agent-runtime/     # Agent 运行时
@@ -67,16 +67,14 @@ lobehub/
 │   ├── builtin-tools/     # 内置工具注册表（inspectors、interventions 等）
 │   └── ...                # 更多共享包
 ├── src/                   # 主应用源码
-│   ├── app/               # Next.js App Router：后端 API 路由 + SPA/认证页 HTML 外壳服务
 │   ├── components/        # 可复用的 UI 组件
 │   ├── const/             # 应用常量和枚举
 │   ├── features/          # 业务功能模块，如 Agent 设置、插件开发弹窗等
 │   ├── helpers/           # 工具辅助函数
 │   ├── hooks/             # 全应用复用的自定义 Hooks
 │   ├── layout/            # 布局组件（AuthProvider、GlobalProvider 等）
-│   ├── libs/              # 第三方集成（better-auth、OIDC、tRPC 等）
+│   ├── libs/              # 第三方集成（better-auth、OIDC、MCP、SPA HTML 外壳等）
 │   ├── routes/            # SPA 页面片段，按平台分组（(main)/(mobile)/(desktop)/(popup)）
-│   ├── server/            # 尚未迁移到 apps/server 的剩余服务端模块
 │   ├── services/          # 客户端服务接口
 │   ├── spa/               # SPA 入口和 React Router 配置
 │   ├── store/             # zustand 状态管理

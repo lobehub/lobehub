@@ -8,7 +8,9 @@ import { ArrowRight } from 'lucide-react';
 import { memo, useCallback } from 'react';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { densityTokens } from '@/styles/density.stylex';
 
 import { type MarkdownElementProps } from '../../type';
 
@@ -33,7 +35,7 @@ const styles = stylex.create({
   content: { minWidth: '0' },
   title: {
     overflow: 'hidden',
-    fontSize: '14px',
+    fontSize: densityTokens['--lobe-density-font-size'],
     fontWeight: 500,
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
@@ -79,7 +81,7 @@ const Render = memo<LobeAgentsProps>(
           <span {...stylex.props(styles.title)}>{title || identifier}</span>
           {description && <span {...stylex.props(styles.description)}>{description}</span>}
         </Flexbox>
-        <ArrowRight className={stylex.props(styles.arrowIcon).className} size={16} />
+        <ArrowRight className={stylex.props(styles.arrowIcon).className} size={ICON_SIZE.md} />
       </Flexbox>
     );
   },

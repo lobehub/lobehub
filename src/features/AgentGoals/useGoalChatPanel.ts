@@ -17,31 +17,50 @@ interface PanelState {
   goalId: string;
   open: boolean;
   request: number;
+  /** The goal's source conversation was opened once; later mounts keep the reader's own pick. */
+  sourceOpened?: boolean;
   target?: ConversationTarget;
 }
 
-/** Keep the selected conversation within this goal's inspection session. */
+/**
+ * Keep the selected conversation within this goal's inspection session.
+ *
+ * The panel starts open on every goal: the conversation is how people talk to
+ * the goal's agent, and a folded panel left them without a visible entry.
+ */
 export const useGoalChatPanel = (
   goalId: string,
   responsibleAgentId?: string,
   /** The goal's supervision record, once its main Agent has one. */
   record?: ConversationTarget,
 ) => {
-  const [state, setState] = useState<PanelState>({ goalId, open: false, request: 0 });
-  let current: PanelState = state.goalId === goalId ? state : { goalId, open: false, request: 0 };
+  const [state, setState] = useState<PanelState>({ goalId, open: true, request: 0 });
+  let current: PanelState = state.goalId === goalId ? state : { goalId, open: true, request: 0 };
 
   // The awaited record landed: the panel follows it, unless it is already there.
   if (current.awaitingRecord && record) {
     current =
       current.target?.topicId === record.topicId
         ? { ...current, awaitingRecord: false }
-        : { goalId, open: true, request: current.request + 1, target: record };
+        : {
+            ...current,
+            awaitingRecord: false,
+            open: true,
+            request: current.request + 1,
+            target: record,
+          };
   }
   if (current !== state) setState(current);
 
   // Stable, so a timer keyed on it is not restarted by every render.
   const stopAwaitingRecord = useCallback(
     () => setState((prev) => (prev.awaitingRecord ? { ...prev, awaitingRecord: false } : prev)),
+    [],
+  );
+
+  // Stable: the panel reports it from an effect.
+  const markSourceOpened = useCallback(
+    () => setState((prev) => (prev.sourceOpened ? prev : { ...prev, sourceOpened: true })),
     [],
   );
 
@@ -66,7 +85,13 @@ export const useGoalChatPanel = (
      * `request` because the panel remounts on the new conversation.
      */
     openConversation: (target: ConversationTarget) => {
-      setState({ goalId, open: true, request: current.request + 1, target });
+      setState({
+        ...current,
+        awaitingRecord: false,
+        open: true,
+        request: current.request + 1,
+        target,
+      });
     },
     /**
      * Open the panel on `fallback` now and move it to the supervision record as
@@ -75,14 +100,21 @@ export const useGoalChatPanel = (
      */
     openAwaitingRecord: (fallback: ConversationTarget) => {
       setState({
+        ...current,
         awaitingRecord: true,
-        goalId,
         open: true,
         request: current.request + 1,
         target: fallback,
       });
     },
+    /**
+     * The panel has switched to the conversation the goal was created from. It
+     * remounts whenever a drill-down replaces it, and must not then pull the
+     * reader back from a conversation they picked since.
+     */
+    markSourceOpened,
     request: current.request,
+    sourceOpened: !!current.sourceOpened,
     /** Stop waiting for the record: the panel stays on the conversation it opened on. */
     stopAwaitingRecord,
     // A pending message survives folding the panel; only `consumeInitialMessage`

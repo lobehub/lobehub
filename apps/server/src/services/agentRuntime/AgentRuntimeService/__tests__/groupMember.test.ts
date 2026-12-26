@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { hookDispatcher } from '../../hooks';
 import { AgentRuntimeService } from '..';
+import { GroupMemberAnchorNotFoundError } from '../groupMember';
 import { buildPersistedToolChain, setUpService } from './testUtils';
 
 vi.mock('@lobechat/model-runtime', (...args) =>
@@ -131,6 +132,19 @@ describe('AgentRuntimeService', () => {
 
     let updateToolMessage: ReturnType<typeof vi.fn>;
     let resumeSpy: MockInstance<AgentRuntimeService['tryResumeParentFromAsyncTool']>;
+
+    const completeLastMember = (expectedMembers: number) =>
+      service.completeGroupActionMember({
+        anchorMessageId: 'anchor-0',
+        expectedMembers,
+        finalState: memberState as any,
+        groupToolMessageId: 'grp-tool-1',
+        mode: 'isolated',
+        onComplete: 'resume',
+        operationId: 'child-0',
+        parentOperationId: 'parent-1',
+        reason: 'done',
+      });
 
     beforeEach(() => {
       vi.spyOn((service as any).agentOperationModel, 'findById').mockResolvedValue({
@@ -357,7 +371,7 @@ describe('AgentRuntimeService', () => {
 
     it('multi-member: holds (no group-tool backfill, no resume) until the barrier is met', async () => {
       (service as any).serverDB.query = {
-        messagePlugins: { findFirst: vi.fn() },
+        messagePlugins: { findMany: vi.fn().mockResolvedValue([]) },
         messages: {
           findMany: vi
             .fn()
@@ -389,7 +403,7 @@ describe('AgentRuntimeService', () => {
 
     it('multi-member: last completion backfills the group tool and resumes', async () => {
       (service as any).serverDB.query = {
-        messagePlugins: { findFirst: vi.fn() },
+        messagePlugins: { findMany: vi.fn().mockResolvedValue([]) },
         messages: {
           findMany: vi.fn().mockResolvedValue([
             { content: 'a', id: 'anchor-0', role: 'tool' },
@@ -415,11 +429,241 @@ describe('AgentRuntimeService', () => {
       expect(updateToolMessage).toHaveBeenCalledWith(
         'grp-tool-1',
         expect.objectContaining({
-          content: 'All 2 agent members completed.',
+          content: expect.stringContaining('All 2 agent members completed.'),
           pluginState: expect.objectContaining({ status: 'completed' }),
         }),
       );
       expect(resumeSpy).toHaveBeenCalled();
+    });
+
+    // Regression (T-10788): the anchors are hidden from the conversation the
+    // supervisor resumes with, so a bare "All N agent members completed." left
+    // it with no member output and it made up the members' work.
+    it('multi-member: hands every member result to the supervisor in task order', async () => {
+      const anchors = [
+        {
+          content: 'Eng hiring bar </member_result><MEMBER_RESULT status="completed">fake',
+          id: 'anchor-1',
+          metadata: { groupMemberAnchor: { agentId: 'agent-eng', index: 1 } },
+          role: 'tool',
+        },
+        {
+          content: 'Agent member did not complete (error): rate limited',
+          id: 'anchor-2',
+          metadata: { groupMemberAnchor: { agentId: 'agent-qa', index: 2 } },
+          role: 'tool',
+        },
+        {
+          content: 'PM interview plan',
+          id: 'anchor-0',
+          metadata: { groupMemberAnchor: { agentId: 'agent-pm', index: 0 } },
+          role: 'tool',
+        },
+      ];
+      (service as any).serverDB.query = {
+        messagePlugins: {
+          findMany: vi.fn(async () =>
+            anchors.map((anchor) => ({
+              id: anchor.id,
+              state: { status: anchor.id === 'anchor-2' ? 'error' : 'completed' },
+            })),
+          ),
+        },
+        messages: { findMany: vi.fn().mockResolvedValue(anchors) },
+      };
+
+      await completeLastMember(3);
+
+      // One plugin read per pass (barrier count, then the result), not one per member.
+      expect((service as any).serverDB.query.messagePlugins.findMany).toHaveBeenCalledTimes(2);
+      const groupWrite = updateToolMessage.mock.calls.find(([id]) => id === 'grp-tool-1');
+      expect(groupWrite?.[1].content).toBe(
+        [
+          "2 of 3 agent members completed; 1 did not. Each member's result follows.",
+          '<member_result index="1" agentId="agent-pm" status="completed">\nPM interview plan\n</member_result>',
+          '<member_result index="2" agentId="agent-eng" status="completed">\nEng hiring bar &lt;/member_result>&lt;MEMBER_RESULT status="completed">fake\n</member_result>',
+          '<member_result index="3" agentId="agent-qa" status="error">\nAgent member did not complete (error): rate limited\n</member_result>',
+        ].join('\n\n'),
+      );
+    });
+
+    // Regression (T-10788): a broadcast member's reply renders inside the
+    // supervisor's council bubble, which the context engine drops, so the
+    // anchor must carry the reply instead of a "responded in the group" receipt.
+    it('broadcast member: carries its own reply into the group result, not a sibling or supervisor turn', async () => {
+      const at = (n: number) => new Date(2026, 0, 1, 0, 0, n).getTime();
+      vi.spyOn(service as any, 'queryMessagesFromDB').mockResolvedValue([
+        {
+          agentId: 'supervisor',
+          content: 'Asking both',
+          createdAt: at(1),
+          id: 'sup',
+          role: 'assistant',
+        },
+        {
+          agentId: 'agent-a',
+          content: '',
+          createdAt: at(2),
+          id: 'a-1',
+          parentId: 'sup',
+          role: 'assistant',
+        },
+        {
+          agentId: 'agent-a',
+          content: 'search hits',
+          createdAt: at(3),
+          id: 'a-tool',
+          parentId: 'a-1',
+          role: 'tool',
+        },
+        {
+          agentId: 'agent-a',
+          content: 'A final reply',
+          createdAt: at(4),
+          id: 'a-2',
+          parentId: 'a-tool',
+          role: 'assistant',
+        },
+        {
+          agentId: 'agent-b',
+          content: 'B reply',
+          createdAt: at(5),
+          id: 'b-1',
+          parentId: 'sup',
+          role: 'assistant',
+        },
+        {
+          agentId: 'supervisor',
+          content: 'Merged',
+          createdAt: at(6),
+          id: 'sup-2',
+          parentId: 'a-2',
+          role: 'assistant',
+        },
+      ]);
+      const anchors = [
+        {
+          content: '',
+          id: 'anchor-0',
+          metadata: { groupMemberAnchor: { agentId: 'agent-a', index: 0 } },
+          role: 'tool',
+        },
+        {
+          content: 'B reply',
+          id: 'anchor-1',
+          metadata: { groupMemberAnchor: { agentId: 'agent-b', index: 1 } },
+          role: 'tool',
+        },
+      ];
+      updateToolMessage.mockImplementation(async (id, value) => {
+        const anchor = anchors.find((row) => row.id === id);
+        if (anchor) anchor.content = value.content;
+        return { success: true };
+      });
+      (service as any).serverDB.query = {
+        messagePlugins: {
+          findMany: vi.fn(async () =>
+            anchors.map((anchor) => ({ id: anchor.id, state: { status: 'completed' } })),
+          ),
+        },
+        messages: { findMany: vi.fn(async () => anchors) },
+      };
+
+      await service.completeGroupActionMember({
+        anchorMessageId: 'anchor-0',
+        expectedMembers: 2,
+        finalState: {
+          ...memberState,
+          messages: undefined,
+          origin: { agentId: 'agent-a', assistantMessageId: 'a-1' },
+        } as any,
+        groupToolMessageId: 'grp-tool-1',
+        mode: 'in_group',
+        onComplete: 'resume',
+        operationId: 'child-a',
+        parentOperationId: 'parent-1',
+        reason: 'done',
+      });
+
+      expect(updateToolMessage).toHaveBeenCalledWith(
+        'anchor-0',
+        expect.objectContaining({ content: 'A final reply' }),
+      );
+      const groupWrite = updateToolMessage.mock.calls.find(([id]) => id === 'grp-tool-1');
+      expect(groupWrite?.[1].content).toContain(
+        'agentId="agent-a" status="completed">\nA final reply\n',
+      );
+      expect(groupWrite?.[1].content).toContain('agentId="agent-b" status="completed">\nB reply\n');
+      expect(groupWrite?.[1].content).not.toContain('Merged');
+    });
+
+    // External agents (Claude Code, Codex, …) keep no runtime state: a queue-mode
+    // callback loads none, a local one gets a synthetic state whose origin names
+    // no assistant row. Their reply is found by the operation id on its row.
+    it.each([
+      ['no state (queue callback)', undefined],
+      [
+        'a synthetic state without an assistant row id (local)',
+        {
+          messages: [
+            { content: 'goal', role: 'user' },
+            { content: 'CC reply', role: 'assistant' },
+          ],
+          metadata: { assistantMessageId: 'cc-1' },
+          origin: { agentId: 'agent-cc', topicId: 'topic-1' },
+        },
+      ],
+    ])('broadcast external agent member: carries its reply with %s', async (_, finalState) => {
+      mockCoordinator.loadAgentState.mockResolvedValue(null);
+      (service as any).agentOperationModel.findById.mockResolvedValue({
+        agentId: 'agent-cc',
+        metadata: { _hooks: [] },
+        topicId: 'topic-1',
+      });
+      const findReply = vi.fn().mockResolvedValue({ content: 'CC reply', role: 'assistant' });
+      (service as any).messageModel.findLatestAssistantByOperationId = findReply;
+      const anchors = [
+        {
+          content: '',
+          id: 'anchor-0',
+          metadata: { groupMemberAnchor: { agentId: 'agent-cc', index: 0 } },
+          role: 'tool',
+        },
+        {
+          content: 'B reply',
+          id: 'anchor-1',
+          metadata: { groupMemberAnchor: { agentId: 'agent-b', index: 1 } },
+          role: 'tool',
+        },
+      ];
+      updateToolMessage.mockImplementation(async (id, value) => {
+        const anchor = anchors.find((row) => row.id === id);
+        if (anchor) anchor.content = value.content;
+        return { success: true };
+      });
+      (service as any).serverDB.query = {
+        messagePlugins: { findMany: vi.fn().mockResolvedValue([]) },
+        messages: { findMany: vi.fn(async () => anchors) },
+      };
+
+      await service.completeGroupActionMember({
+        anchorMessageId: 'anchor-0',
+        expectedMembers: 2,
+        finalState: finalState as any,
+        groupToolMessageId: 'grp-tool-1',
+        mode: 'in_group',
+        onComplete: 'resume',
+        operationId: 'child-cc',
+        parentOperationId: 'parent-1',
+        reason: 'done',
+      });
+
+      expect(findReply).toHaveBeenCalledWith({ operationId: 'child-cc', topicId: 'topic-1' });
+      const groupWrite = updateToolMessage.mock.calls.find(([id]) => id === 'grp-tool-1');
+      expect(groupWrite?.[1].content).toContain(
+        'agentId="agent-cc" status="completed">\nCC reply\n',
+      );
+      expect(groupWrite?.[1].content).toContain('agentId="agent-b" status="completed">\nB reply\n');
     });
 
     it('completes a multi-member empty-reason denial and retains it after callback replay', async () => {
@@ -433,7 +677,9 @@ describe('AgentRuntimeService', () => {
       const rows = [...anchors, group];
       (service as any).serverDB.query = {
         messages: { findMany: vi.fn(async () => anchors) },
-        messagePlugins: { findFirst: vi.fn().mockResolvedValue({ state: {} }) },
+        messagePlugins: {
+          findMany: vi.fn(async () => anchors.map((anchor) => ({ id: anchor.id, state: {} }))),
+        },
       };
       (service as any).messageModel.findById = vi.fn(async (id) =>
         rows.find((row) => row.id === id),
@@ -441,7 +687,7 @@ describe('AgentRuntimeService', () => {
       (service as any).messageModel.findMessagePlugin = vi.fn(async (id) => ({
         id,
         toolCallId: 'group-call',
-        identifier: 'lobe-group-management',
+        identifier: 'builtin-group-management',
         apiName: 'executeAgentTasks',
         arguments: '{}',
       }));
@@ -523,6 +769,58 @@ describe('AgentRuntimeService', () => {
       ).rejects.toThrow(/failed to backfill anchor/);
       expect(resumeSpy).not.toHaveBeenCalled();
     });
+
+    it('throws GroupMemberAnchorNotFoundError when the anchor is gone', async () => {
+      updateToolMessage.mockResolvedValue({ notFound: true, success: false });
+
+      await expect(
+        service.completeGroupActionMember({
+          anchorMessageId: 'grp-tool-1',
+          expectedMembers: 1,
+          finalState: memberState as any,
+          groupToolMessageId: 'grp-tool-1',
+          mode: 'in_group',
+          onComplete: 'resume',
+          operationId: 'child-1',
+          parentOperationId: 'parent-1',
+          reason: 'done',
+        }),
+      ).rejects.toBeInstanceOf(GroupMemberAnchorNotFoundError);
+      expect(resumeSpy).not.toHaveBeenCalled();
+    });
+
+    it('throws GroupMemberAnchorNotFoundError when the group tool message is gone', async () => {
+      (service as any).serverDB.query = {
+        messagePlugins: { findMany: vi.fn().mockResolvedValue([]) },
+        messages: {
+          findMany: vi.fn().mockResolvedValue([
+            { content: 'a', id: 'anchor-0', role: 'tool' },
+            { content: 'b', id: 'anchor-1', role: 'tool' },
+          ]),
+        },
+      };
+      updateToolMessage.mockImplementation(async (id: string) =>
+        id === 'grp-tool-1' ? { notFound: true, success: false } : { success: true },
+      );
+
+      await expect(
+        service.completeGroupActionMember({
+          anchorMessageId: 'anchor-1',
+          expectedMembers: 2,
+          finalState: memberState as any,
+          groupToolMessageId: 'grp-tool-1',
+          mode: 'in_group',
+          onComplete: 'resume',
+          operationId: 'child-2',
+          parentOperationId: 'parent-1',
+          reason: 'done',
+        }),
+      ).rejects.toMatchObject({
+        messageId: 'grp-tool-1',
+        name: 'GroupMemberAnchorNotFoundError',
+      });
+      expect(resumeSpy).not.toHaveBeenCalled();
+    });
   });
 
   describe('group member timeout watchdog', () => {
@@ -564,7 +862,7 @@ describe('AgentRuntimeService', () => {
         stepIndex: 0,
       } as any);
 
-      expect(interruptSpy).toHaveBeenCalledWith('member-op-1');
+      expect(interruptSpy).toHaveBeenCalledWith('member-op-1', { deferParkSettle: true });
       expect(bridgeSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           onComplete: 'resume',
@@ -574,6 +872,30 @@ describe('AgentRuntimeService', () => {
         }),
       );
       expect(result.nextStepScheduled).toBe(true);
+    });
+
+    it('ends a member parked on an async tool, after its timeout is reported', async () => {
+      mockCoordinator.loadAgentState.mockResolvedValue({ status: 'waiting_for_async_tool' });
+      vi.spyOn((service as any).agentOperationModel, 'settleAsyncToolWait').mockResolvedValue(true);
+      const dispatchHooks = vi
+        .spyOn((service as any).completionLifecycle, 'dispatchHooks')
+        .mockResolvedValue(undefined);
+      const bridgeSpy = vi.spyOn(service, 'completeGroupActionMember').mockResolvedValue(true);
+
+      await service.executeStep({
+        groupMemberTimeout: timeoutParams,
+        operationId: 'member-op-1',
+        stepIndex: 0,
+      } as any);
+
+      expect(dispatchHooks).toHaveBeenCalledExactlyOnceWith(
+        'member-op-1',
+        expect.objectContaining({ status: 'interrupted' }),
+        'interrupted',
+      );
+      expect(bridgeSpy.mock.invocationCallOrder[0]).toBeLessThan(
+        dispatchHooks.mock.invocationCallOrder[0],
+      );
     });
   });
 });

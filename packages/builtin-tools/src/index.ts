@@ -1,11 +1,13 @@
+import { A2uiManifest } from '@lobechat/builtin-tool-a2ui';
 import { AcceptanceEvidenceManifest } from '@lobechat/builtin-tool-acceptance-evidence';
 import { LobeActivatorManifest } from '@lobechat/builtin-tool-activator';
-import { AgentAccountManifest } from '@lobechat/builtin-tool-agent-account';
 import { AgentBuilderManifest } from '@lobechat/builtin-tool-agent-builder';
 import {
   AgentDocumentsManifest,
+  resolveAgentDocumentsManifest,
   resolveAgentDocumentsRestrictedManifest,
 } from '@lobechat/builtin-tool-agent-documents';
+import { AgentEmailManifest } from '@lobechat/builtin-tool-agent-email';
 import {
   AgentManagementManifest,
   resolveAgentManagementManifest,
@@ -14,17 +16,18 @@ import {
   agentSignalFeedbackIntentManifest,
   agentSignalReflectionManifest,
   agentSignalReviewManifest,
+  agentSignalSkillCuratorManifest,
   agentSignalSkillManagementManifest,
 } from '@lobechat/builtin-tool-agent-signal';
+import { ArtboardManifest } from '@lobechat/builtin-tool-artboard';
 import { AttachmentsManifest } from '@lobechat/builtin-tool-attachments';
 import { AuvManifest } from '@lobechat/builtin-tool-auv';
 import { BriefManifest } from '@lobechat/builtin-tool-brief';
 import { BrowserManifest } from '@lobechat/builtin-tool-browser';
 import { CalculatorManifest } from '@lobechat/builtin-tool-calculator/manifest';
 import { CanvasManifest } from '@lobechat/builtin-tool-canvas';
-import { ChannelManifest } from '@lobechat/builtin-tool-channel';
 import { CloudSandboxManifest } from '@lobechat/builtin-tool-cloud-sandbox';
-import { CredsManifest } from '@lobechat/builtin-tool-creds';
+import { CredsManifest, resolveCredsRestrictedManifest } from '@lobechat/builtin-tool-creds';
 import { DashboardManifest } from '@lobechat/builtin-tool-dashboard';
 import {
   GoalManifest,
@@ -41,6 +44,7 @@ import { McpEventsManifest } from '@lobechat/builtin-tool-mcp-events';
 import { MemoryManifest, resolveMemoryRestrictedManifest } from '@lobechat/builtin-tool-memory';
 import { MessageManifest, resolveMessageManifest } from '@lobechat/builtin-tool-message';
 import { PageAgentManifest } from '@lobechat/builtin-tool-page-agent';
+import { ProjectManifest } from '@lobechat/builtin-tool-project';
 import { RemoteDeviceManifest } from '@lobechat/builtin-tool-remote-device';
 import { selfFeedbackIntentManifest } from '@lobechat/builtin-tool-self-iteration';
 import { SkillMaintainerManifest } from '@lobechat/builtin-tool-skill-maintainer';
@@ -55,14 +59,16 @@ import { UserInteractionManifest } from '@lobechat/builtin-tool-user-interaction
 import { VerifyToolManifest } from '@lobechat/builtin-tool-verify';
 import { VideoGenerationManifest } from '@lobechat/builtin-tool-video-generation';
 import { WebBrowsingManifest } from '@lobechat/builtin-tool-web-browsing';
-import { WebOnboardingManifest } from '@lobechat/builtin-tool-web-onboarding';
-import { WebhookManifest } from '@lobechat/builtin-tool-webhook';
+import { WebhookDeliveryManifest, WebhookManifest } from '@lobechat/builtin-tool-webhook';
+import { WorkManifest } from '@lobechat/builtin-tool-work';
+import { businessBuiltinTools } from '@lobechat/business-builtin-tools';
 import { isDesktop, RECOMMENDED_SKILLS, RecommendedSkillType } from '@lobechat/const';
 import {
   type AgentPluginEntry,
   getDisabledPluginIds,
   type LobeAgentChatConfig,
   type LobeBuiltinTool,
+  normalizeBuiltinToolIdentifiers,
   resolveToolMode,
 } from '@lobechat/types';
 
@@ -91,7 +97,10 @@ export const defaultToolIds = [
 
 /**
  * Builtins enabled by default in Agent mode. The activator loads other tools
- * on demand, and Skills loads skill instructions.
+ * on demand, and Skills loads skill instructions, writes the agent's own
+ * skills and carries the sandbox shell. A run with no skill to offer keeps
+ * only that shell and the authoring APIs until a skill arrives
+ * (`planSkillsToolDeferral` in `@lobechat/mecha`).
  */
 export const alwaysOnToolIds = [LobeActivatorManifest.identifier, SkillsManifest.identifier];
 
@@ -106,13 +115,6 @@ export const getUserDisabledToolIds = (
     ? disabled.filter((id) => !alwaysOnToolIds.includes(id))
     : disabled;
 };
-
-/**
- * Tool IDs to exclude from defaults when in manual skill-activate mode.
- * These are the tool/skill discovery tools that should be disabled when user wants precise control.
- * Other default tools (sandbox, web browsing, etc.) remain available if enabled externally.
- */
-export const manualModeExcludeToolIds = [LobeActivatorManifest.identifier];
 
 /**
  * Tool IDs allowed when the agent runs in chat mode
@@ -149,10 +151,10 @@ export const chatModeAllowedToolIds = [
  * them. Without it the supervisor has no way to dispatch members and degrades
  * to a single-agent monologue.
  *
- * NOTE: `lobe-group-agent-builder` (member CRUD: searchAgent / inviteAgent /
+ * NOTE: `builtin-group-agent-builder` (member CRUD: searchAgent / inviteAgent /
  * createAgent) is deliberately excluded — it has no server runtime registered
  * (`apps/server/.../serverRuntimes`), so advertising it on a server-side
- * supervisor run would throw `Builtin tool "lobe-group-agent-builder" is not
+ * supervisor run would throw `Builtin tool "builtin-group-agent-builder" is not
  * implemented` the moment the model called it. Add it back here once a server
  * runtime exists.
  */
@@ -175,10 +177,10 @@ export const groupSupervisorToolIds = [GroupManagementManifest.identifier];
 export const runtimeManagedToolIds = [
   McpEventsManifest.identifier,
   AttachmentsManifest.identifier,
-  // Enabled by a runtime rule (`hasIdentityAccount`) rather than by user
+  // Enabled by a runtime rule (`hasMailAccount`) rather than by user
   // selection: the identity/inbox state reaches the model as context, so this
   // tool only exists for an agent that actually owns an account.
-  AgentAccountManifest.identifier,
+  AgentEmailManifest.identifier,
   BrowserManifest.identifier,
   CloudSandboxManifest.identifier,
   KnowledgeBaseManifest.identifier,
@@ -225,8 +227,8 @@ export const runtimeManagedToolIds = [
  * (`apps/server/src/services/toolExecution/serverRuntimes/*`), not just its
  * manifest. For the rationale behind every DENIED identifier
  * (`lobe-agent-management`, `lobe-task`, `lobe-creds`, `lobe-message`,
- * `lobe-skill-store`, `lobe-agent-builder`,
- * `lobe-group-agent-builder`, `lobe-group-management`, `agent-signal-review`,
+ * `builtin-skill-store`, `builtin-agent-builder`,
+ * `builtin-group-agent-builder`, `builtin-group-management`, `agent-signal-review`,
  * `lobe-user-interaction`,
  * `lobe-local-system`, `lobe-browser`, `lobe-remote-device`, and the hidden system-only self-iteration tools),
  * see the denied-builtins section of
@@ -248,11 +250,11 @@ export const AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS = new Set<string>([
   // is skipped for visitor runs (see `cloudSandbox.ts` /
   // `preprocessLhCommand.ts`), and `lobe-creds` stays denied so
   // `~/.creds/env` is never written into that session either. See the
-  // allowed-builtins section of `shareGate/README.md` for the full rationale.
+  // share gate for the full rationale.
   CloudSandboxManifest.identifier,
   // Data-bearing tools whose whole-identifier grant AND per-API write/always-
   // blocked surface is further narrowed server-side by
-  // `DATA_TOOL_ACCESS_RULES` in `shareGate/dataToolRules.ts` — being on this allowlist only
+  // the share gate's data tool rules — being on this allowlist only
   // lets them survive to that narrower gate, it does not itself grant read or
   // write access.
   KnowledgeBaseManifest.identifier,
@@ -265,24 +267,40 @@ export const AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS = new Set<string>([
   // `shareConfig.skillGrants`. See the allowed-builtins section of
   // `shareGate/README.md`.
   LobeActivatorManifest.identifier,
-  // `lobe-skills`: a skill-driven agent is broken the moment it is shared
+  // `builtin-skills`: a skill-driven agent is broken the moment it is shared
   // without this, since skills are loaded on demand through this tool. It is
   // allowed only in the narrow shape `DATA_TOOL_ACCESS_RULES` gives it —
   // `activateSkill` / `readReference` on skills the creator explicitly listed
   // in `shareConfig.skillGrants`, enforced again at load time in the server
   // runtime so the model cannot name a skill outside that list. Every other
-  // API of the tool is blocked. See the allowed-builtins section of
+  // API of the tool is blocked, the skill authoring APIs included. See the allowed-builtins section of
   // `shareGate/README.md`.
   SkillsManifest.identifier,
+  // `builtin-work`: on in every visitor run without a creator grant (see
+  // {@link AGENT_SHARE_IMPLIED_BUILTIN_IDENTIFIERS}). Its runtime takes the run
+  // (operation, topic, tool call) from the execution context only, writes under
+  // the share scope pinned to the visitor topic (`resolveRunWorkAccessScope`),
+  // and changes or deletes only Works this conversation created. Collection images
+  // must be the creator's images the visitor conversation produced or showed
+  // in a tool result (`resolveAgentWorkCollectionItems`).
+  // See the allowed-builtins section of `shareGate/README.md`.
+  WorkManifest.identifier,
 ]);
+
+/**
+ * Builtins every share visitor run gets without an owner grant: the server
+ * implies their grant (`resolveEffectiveShareToolGrants`) and enables them
+ * (`getShareGrantActivatedPluginIds`). The owner share-settings picker leaves
+ * them out, since a toggle there would change nothing.
+ */
+export const AGENT_SHARE_IMPLIED_BUILTIN_IDENTIFIERS = new Set<string>([WorkManifest.identifier]);
 
 /**
  * Subset of {@link AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS} whose server-side
  * data grant is UNCONDITIONALLY `none` — surviving the master allowlist only
- * to be blocked outright by `DATA_TOOL_ACCESS_RULES` in
- * `apps/server/src/services/aiAgent/shareGate/dataToolRules.ts`, for every API and no matter
+ * to be blocked outright by the share gate's data tool rules, for every API and no matter
  * what the share config says. There is no knowledge-base or agent-file grant
- * in `AgentShareConfig` at all (see `applyShareGateToAgentConfig`), so a
+ * in `AgentShareConfig` at all, so a
  * visitor run can never reach the knowledge-base store. Agent Documents is
  * separately narrowed to share-scoped authoring APIs.
  *
@@ -386,6 +404,13 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
     type: 'builtin',
   },
   {
+    discoverable: false,
+    hidden: true,
+    identifier: agentSignalSkillCuratorManifest.identifier,
+    manifest: agentSignalSkillCuratorManifest,
+    type: 'builtin',
+  },
+  {
     discoverable: isDesktop,
     hidden: true,
     identifier: BrowserManifest.identifier,
@@ -429,20 +454,22 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
   {
     identifier: AgentDocumentsManifest.identifier,
     manifest: AgentDocumentsManifest,
+    resolveManifest: resolveAgentDocumentsManifest,
     resolveRestrictedManifest: resolveAgentDocumentsRestrictedManifest,
     type: 'builtin',
   },
   {
     identifier: CredsManifest.identifier,
     manifest: CredsManifest,
+    resolveRestrictedManifest: resolveCredsRestrictedManifest,
     type: 'builtin',
   },
   {
     // Runtime-managed: enabled only when the agent owns an account, so it is
     // not a user-facing row and not an always-on tool.
     hidden: true,
-    identifier: AgentAccountManifest.identifier,
-    manifest: AgentAccountManifest,
+    identifier: AgentEmailManifest.identifier,
+    manifest: AgentEmailManifest,
     type: 'builtin',
   },
   {
@@ -459,6 +486,24 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
     hidden: true,
     identifier: WebhookManifest.identifier,
     manifest: WebhookManifest,
+    type: 'builtin',
+  },
+  {
+    // Runtime-injected only during routed webhook runs (`waker.ts`): never user-discoverable,
+    // never shown in the Tools popover, and never exposed to share visitors.
+    discoverable: false,
+    hidden: true,
+    identifier: WebhookDeliveryManifest.identifier,
+    manifest: WebhookDeliveryManifest,
+    type: 'builtin',
+  },
+  {
+    // On demand: hidden and absent from the defaults, but discoverable, so the activator enables
+    // it when the agent has a collection or a published link to show. A share visitor's run gets it
+    // without a creator grant: its Works stay in the visitor's topic.
+    hidden: true,
+    identifier: WorkManifest.identifier,
+    manifest: WorkManifest,
     type: 'builtin',
   },
   {
@@ -524,17 +569,16 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
     type: 'builtin',
   },
   {
+    identifier: A2uiManifest.identifier,
+    manifest: A2uiManifest,
+    type: 'builtin',
+  },
+  {
     identifier: CalculatorManifest.identifier,
     manifest: CalculatorManifest,
     type: 'builtin',
   },
-  {
-    discoverable: false,
-    hidden: true,
-    identifier: ChannelManifest.identifier,
-    manifest: ChannelManifest,
-    type: 'builtin',
-  },
+  ...businessBuiltinTools,
   {
     identifier: MessageManifest.identifier,
     manifest: MessageManifest,
@@ -547,13 +591,6 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
     hidden: true,
     identifier: RemoteDeviceManifest.identifier,
     manifest: RemoteDeviceManifest,
-    type: 'builtin',
-  },
-  {
-    discoverable: false,
-    hidden: true,
-    identifier: WebOnboardingManifest.identifier,
-    manifest: WebOnboardingManifest,
     type: 'builtin',
   },
   {
@@ -592,8 +629,25 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
     type: 'builtin',
   },
   {
+    // Superseded by the artboard: offered only while the artboard flag is off
+    // (see `SUPERSEDED_TOOLS`). Stays registered so existing canvases keep rendering.
     identifier: CanvasManifest.identifier,
     manifest: CanvasManifest,
+    type: 'builtin',
+  },
+  {
+    // Server tool discovery loads it up front in project conversations; anywhere
+    // else the activator enables it.
+    identifier: ArtboardManifest.identifier,
+    manifest: ArtboardManifest,
+    type: 'builtin',
+  },
+  {
+    // Project conversations only: server-side discovery injects it there.
+    discoverable: false,
+    hidden: true,
+    identifier: ProjectManifest.identifier,
+    manifest: ProjectManifest,
     type: 'builtin',
   },
   {
@@ -650,10 +704,24 @@ export const onDemandBuiltinToolIds = builtinTools
   .map((tool) => tool.identifier);
 const onDemandBuiltinIds = new Set(onDemandBuiltinToolIds);
 
-/** An installed tool is not permission to offer it to every agent. */
-export const getUnselectedBuiltinToolIds = (available: Iterable<string>) => {
+/** An old library uninstall stays in effect until the agent explicitly chooses the tool. */
+export const getLegacyDisabledBuiltinToolIds = (
+  uninstalled: readonly string[],
+  overrides: readonly string[],
+) => uninstalled.filter((id) => isOnDemandBuiltinTool(id) && !overrides.includes(id));
+
+/** Agent mode discovers installed builtins by default. Other modes keep their configured toolset. */
+export const getUnavailableBuiltinToolIds = (
+  available: Iterable<string>,
+  chatConfig?: Pick<LobeAgentChatConfig, 'toolMode' | 'enableAgentMode'> | null,
+  uninstalled: readonly string[] = [],
+  overrides: readonly string[] = [],
+) => {
+  const legacyDisabled = getLegacyDisabledBuiltinToolIds(uninstalled, overrides);
+  if (resolveToolMode(chatConfig) === 'agent') return legacyDisabled;
+
   const allowed = new Set(available);
-  return onDemandBuiltinToolIds.filter((id) => !allowed.has(id));
+  return onDemandBuiltinToolIds.filter((id) => !allowed.has(id) || legacyDisabled.includes(id));
 };
 export const isOnDemandBuiltinTool = (identifier: string) => onDemandBuiltinIds.has(identifier);
 
@@ -662,12 +730,48 @@ const recommendedBuiltinIds = new Set(
 );
 
 /**
- * Non-hidden builtin tools that are NOT in RECOMMENDED_SKILLS.
+ * Non-selectable, non-recommended tools that require installation from the Skill Store.
  * These tools default to uninstalled and must be explicitly installed by the user from the Skill Store.
  */
 export const defaultUninstalledBuiltinTools = builtinTools
-  .filter((t) => !t.hidden && !recommendedBuiltinIds.has(t.identifier))
+  .filter(
+    (t) =>
+      !t.hidden && !isOnDemandBuiltinTool(t.identifier) && !recommendedBuiltinIds.has(t.identifier),
+  )
   .map((t) => t.identifier);
+
+/**
+ * Minimal view of `settings.tool` covering just the builtin-tool install slots.
+ * Typed locally so the helpers accept the loosened shape returned by
+ * `getUserState()` while still spreading the rest of `tool` through at runtime.
+ */
+export interface UninstalledBuiltinToolsScope {
+  uninstalledBuiltinTools?: string[];
+  uninstalledBuiltinToolsByWorkspace?: Record<string, string[] | undefined>;
+}
+
+/**
+ * Resolve the uninstalled-builtin-tools list for the active scope.
+ *
+ * - Personal context (`workspaceId == null`) → the user's personal list.
+ * - Workspace context → the per-workspace list; a workspace with no stored
+ *   entry falls back to the default seed (a clean default state), never the
+ *   user's personal customization.
+ *
+ * `undefined` (never configured) maps to the default seed in both scopes.
+ */
+export const resolveUninstalledBuiltinTools = (
+  tool: UninstalledBuiltinToolsScope | null | undefined,
+  workspaceId?: string | null,
+): string[] => {
+  const stored = workspaceId
+    ? tool?.uninstalledBuiltinToolsByWorkspace?.[workspaceId]
+    : tool?.uninstalledBuiltinTools;
+
+  return stored === undefined
+    ? defaultUninstalledBuiltinTools
+    : normalizeBuiltinToolIdentifiers(stored);
+};
 
 const builtinIdentifierSet = new Set(builtinTools.map((tool) => tool.identifier));
 

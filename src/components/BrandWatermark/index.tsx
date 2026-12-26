@@ -8,6 +8,7 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
+import { ICON_SIZE } from '@/const/iconSize';
 import { OFFICIAL_SITE } from '@/const/url';
 import { isCustomORG } from '@/const/version';
 
@@ -36,7 +37,7 @@ const BrandWatermark = memo<Omit<FlexboxProps, 'children'>>(({ style, ...rest })
           rel="noreferrer"
           target="_blank"
         >
-          <LobeHub size={20} type={'text'} />
+          <LobeHub size={ICON_SIZE.xl} type={'text'} />
         </a>
       )}
     </Flexbox>

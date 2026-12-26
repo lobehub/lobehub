@@ -10,5 +10,15 @@
   "readDetails": "Lees details",
   "title": "Wijzigingslogboek",
   "versionDetails": "Versiedetails",
-  "welcomeBack": "Welkom terug!"
+  "welcomeBack": "Welkom terug!",
+  "whatsNew.compactDensity.desc": "Lijsten, menu's en panelen gebruiken nu compactere afstanden, zodat er meer op het scherm past. Je kunt dit op elk moment terugdraaien via Instellingen › Weergave.",
+  "whatsNew.compactDensity.setting": "Compacte interface",
+  "whatsNew.compactDensity.settingHint": "Zet uit om terug te gaan naar de ruimere afstand",
+  "whatsNew.compactDensity.title": "Standaard een compactere interface",
+  "whatsNew.done": "Begrepen",
+  "whatsNew.eyebrow": "Wat is er nieuw",
+  "whatsNew.eyebrowStep": "Wat is er nieuw · {{current}} / {{total}}",
+  "whatsNew.next": "Volgende",
+  "whatsNew.prev": "Terug",
+  "whatsNew.skip": "Overslaan"
 }

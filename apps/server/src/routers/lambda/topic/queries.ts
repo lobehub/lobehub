@@ -14,20 +14,49 @@ import { agents, chatGroups } from '@/database/schemas';
 import { notTrashed } from '@/database/utils/softDelete';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import { router } from '@/libs/trpc/lambda';
+import { withChannelRuns } from '@/server/services/topicChannelRun';
 import { TopicReferenceService } from '@/server/services/topicReference';
 import { after } from '@/server/utils/scheduleAfterResponse';
 
-import { assertCanUseConversationTargets } from '../_helpers/conversationResourceGuard';
+import {
+  assertCanUseConversationTargets,
+  assertCanViewConversationTargets,
+  assertCanViewTopicTargets,
+  canViewTopic,
+} from '../_helpers/conversationResourceGuard';
 import { batchResolveAgentIdFromSessions, resolveContext } from '../_helpers/resolveContext';
+import { readTopicTranscript, topicTranscriptInput } from '../_helpers/topicTranscript';
 import { guardCtx, topicProcedure, topicSearchProcedure } from './procedures';
-import { readTopicTranscript, topicTranscriptInput } from './transcript';
+
+/**
+ * Child topics may run any agent of the workspace: the ones among `agentIds`
+ * the caller may view (another member's private agent stays hidden).
+ */
+const viewableAgentIds = async (
+  ctx: Parameters<typeof guardCtx>[0],
+  agentIds: string[],
+): Promise<string[]> => {
+  const viewable: string[] = [];
+  // A topic's children run few distinct agents; each check is a lookup.
+  for (const agentId of agentIds) {
+    try {
+      await assertCanViewConversationTargets(guardCtx(ctx), [{ agentId }]);
+      viewable.push(agentId);
+    } catch {
+      // Not viewable: left out.
+    }
+  }
+  return viewable;
+};
 
 export const queryRouter = router({
   getTopicDetail: topicProcedure
     .input(z.object({ id: z.string() }))
     .query(async ({ input, ctx }) => {
       const topic = await ctx.topicModel.findOwnTopicById(input.id);
-      if (!topic) return null;
+      // A topic the caller may not view reads as missing, so the id says
+      // nothing about whether it exists.
+      if (!topic || !(await canViewTopic(guardCtx(ctx), topic))) return null;
       return topic;
     }),
   getTopicTranscript: topicProcedure
@@ -99,10 +128,18 @@ export const queryRouter = router({
         excludeStatuses: z.array(z.string()).optional(),
         excludeTriggers: z.array(z.string()).optional(),
         groupId: z.string().nullish(),
+        /** Also list the agent's Channel run topics the caller may read. */
+        includeChannelTopics: z.boolean().optional(),
         includeTriggers: z.array(z.string()).optional(),
         isInbox: z.boolean().optional(),
         /** Only topics the caller created — the workspace "only mine" filter. */
         onlyMine: z.boolean().optional(),
+        /**
+         * Only the topics opened from this one (its child topics), whatever
+         * their agent. Needs `view` on that topic; children whose agent the
+         * caller may not view are left out.
+         */
+        openedByTopicId: z.string().nullish(),
         pageSize: z.number().max(100).optional(),
         sessionId: z.string().nullish(),
         /**
@@ -113,7 +150,7 @@ export const queryRouter = router({
         triggers: z.array(z.string()).optional(),
         /**
          * When true, returns extra card-detail columns (firstUserMessage,
-         * messageCount, cost, tokenUsage, description, trigger). Default false
+         * messageCount, cost, tokenUsage, description). Default false
          * so the sidebar list stays cheap — only the management page opts in.
          */
         withDetails: z.boolean().optional(),
@@ -128,8 +165,32 @@ export const queryRouter = router({
         excludeTriggers,
         includeTriggers,
         triggers,
+        openedByTopicId,
         ...rest
       } = input;
+
+      // Child topics of one topic: authorized on the parent, then per child agent.
+      if (openedByTopicId) {
+        await assertCanViewTopicTargets(guardCtx(ctx), [openedByTopicId]);
+        // Decide which child agents the caller may view first, so paging and
+        // the total only ever count what can be shown.
+        const openedByAgentIds = ctx.workspaceId
+          ? await viewableAgentIds(
+              ctx,
+              await ctx.topicModel.listChildTopicAgentIds(openedByTopicId),
+            )
+          : undefined;
+        const result = await ctx.topicModel.query({
+          excludeStatuses,
+          excludeTriggers,
+          includeTriggers,
+          openedByAgentIds,
+          openedByTopicId,
+          triggers,
+          ...rest,
+        });
+        return { items: result.items, total: result.total };
+      }
 
       // If groupId is provided, query by groupId directly
       if (groupId) {
@@ -210,7 +271,14 @@ export const queryRouter = router({
 
       after(runMigration);
 
-      return { items: result.items, total: result.total };
+      return {
+        items: await withChannelRuns(result.items, {
+          db: ctx.serverDB,
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId,
+        }),
+        total: result.total,
+      };
     }),
   hasTopicFiles: topicProcedure
     .use(withScopedPermission('topic:delete'))

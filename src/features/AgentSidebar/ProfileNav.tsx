@@ -1,20 +1,26 @@
 'use client';
 
 import { Flexbox, Text } from '@lobehub/ui';
+import { SkillsIcon } from '@lobehub/ui/icons';
 import type { LucideIcon } from 'lucide-react';
 import {
   ChartColumnBigIcon,
   ChevronLeftIcon,
   CpuIcon,
   DnaIcon,
+  GitBranchIcon,
+  InboxIcon,
+  KeyRoundIcon,
   LibraryBigIcon,
   MailIcon,
+  MessageSquareHeartIcon,
   MonitorSmartphoneIcon,
+  PackageCheckIcon,
   RadioTowerIcon,
   ScrollTextIcon,
   Share2Icon,
-  SparklesIcon,
   UserRoundIcon,
+  UsersIcon,
   WebhookIcon,
   WrenchIcon,
   ZapIcon,
@@ -25,6 +31,7 @@ import urlJoin from 'url-join';
 import {
   type AgentProfileTab,
   buildAgentProfileTabPath,
+  type BuiltinAgentProfileTab,
   groupAgentProfileTabOptions,
 } from '@/features/AgentProfileTabs/tabOptions';
 import { useAgentProfileTabOptions } from '@/features/AgentProfileTabs/useAgentProfileTabOptions';
@@ -33,21 +40,29 @@ import SideBarLayout from '@/features/NavPanel/SideBarLayout';
 import ToggleLeftPanelButton from '@/features/NavPanel/ToggleLeftPanelButton';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useActiveRouteParams } from '@/hooks/useActiveRouteParams';
+import { useAgentStore } from '@/store/agent';
+import { agentByIdSelectors } from '@/store/agent/selectors';
 
 import Agent from './Header/Agent';
 
-const TAB_ICONS: Record<AgentProfileTab, LucideIcon> = {
+const TAB_ICONS: Record<BuiltinAgentProfileTab, LucideIcon> = {
   'automations': ZapIcon,
   'channel': RadioTowerIcon,
+  'credentials': KeyRoundIcon,
+  'deliveries': PackageCheckIcon,
   'engine': CpuIcon,
   'environment': MonitorSmartphoneIcon,
+  'graph': GitBranchIcon,
+  'inbox': InboxIcon,
   'instruction': ScrollTextIcon,
   'knowledge': LibraryBigIcon,
   'mail': MailIcon,
+  'opening': MessageSquareHeartIcon,
+  'permission': UsersIcon,
   'profile': UserRoundIcon,
   'self-evolving': DnaIcon,
   'share': Share2Icon,
-  'skills': SparklesIcon,
+  'skills': SkillsIcon,
   'statistics': ChartColumnBigIcon,
   'tools': WrenchIcon,
   'webhook': WebhookIcon,
@@ -63,12 +78,14 @@ const ProfileNav = ({ active }: ProfileNavProps) => {
   const navigate = useWorkspaceAwareNavigate();
   const agentId = useActiveRouteParams().aid!;
   const options = useAgentProfileTabOptions(active, agentId);
+  // A hosted agent has only a handful of pages, so they are listed without section headings.
+  const hosted = useAgentStore(agentByIdSelectors.isAgentHostedById(agentId));
 
   return (
     <SideBarLayout
       body={
         <Flexbox gap={12} paddingInline={4}>
-          {groupAgentProfileTabOptions(options).map((group) => (
+          {groupAgentProfileTabOptions(options, { flat: hosted }).map((group) => (
             <Flexbox gap={1} key={group.key}>
               {group.key !== 'general' && group.key !== 'profile' && (
                 <Text
@@ -81,10 +98,10 @@ const ProfileNav = ({ active }: ProfileNavProps) => {
                   {t(`tab.group.${group.key}`)}
                 </Text>
               )}
-              {group.options.map(({ label, value }) => (
+              {group.options.map(({ icon, label, value }) => (
                 <NavItem
                   active={value === active}
-                  icon={TAB_ICONS[value]}
+                  icon={icon ?? TAB_ICONS[value as BuiltinAgentProfileTab]}
                   key={value}
                   title={label}
                   onClick={() => navigate(buildAgentProfileTabPath(agentId, value))}
@@ -105,9 +122,9 @@ const ProfileNav = ({ active }: ProfileNavProps) => {
               title={t('tab.backToChat')}
               onClick={() => navigate(urlJoin('/agent', agentId))}
             />
-            <ToggleLeftPanelButton />
+            <ToggleLeftPanelButton drawerOnly />
           </Flexbox>
-          <Flexbox paddingBlock={'0 8px'} paddingInline={6}>
+          <Flexbox horizontal paddingBlock={'0 8px'} paddingInline={6}>
             <Agent />
           </Flexbox>
         </>

@@ -1,23 +1,34 @@
 import { Center, Checkbox, cssVar, Flexbox, Skeleton } from '@lobehub/ui';
 
-import { FILE_DATE_WIDTH, FILE_SIZE_WIDTH, getListViewMinWidth } from './ListItem/constants';
+import { getCreatorColumns } from '@/features/ResourceCreator/CreatorCell';
+import { useDensityTokens } from '@/styles/density';
+
+import {
+  CREATOR_WIDTH_KEYS,
+  FILE_DATE_WIDTH,
+  FILE_SIZE_WIDTH,
+  getListViewMinWidth,
+  type ListColumnWidths,
+} from './ListItem/constants';
 
 interface ListViewSkeletonProps {
-  columnWidths?: {
-    date: number;
-    name: number;
-    size: number;
-    uploader: number;
-  };
+  columnWidths?: ListColumnWidths;
   count?: number;
-  showUploader?: boolean;
+  isWorkspace?: boolean;
 }
 
 const ListViewSkeleton = ({
-  columnWidths = { date: FILE_DATE_WIDTH, name: 400, size: FILE_SIZE_WIDTH, uploader: 180 },
+  columnWidths = {
+    agent: 120,
+    date: FILE_DATE_WIDTH,
+    name: 400,
+    size: FILE_SIZE_WIDTH,
+    uploader: 180,
+  },
   count = 6,
-  showUploader = true,
+  isWorkspace = false,
 }: ListViewSkeletonProps) => {
+  const { listRowHeight } = useDensityTokens();
   // Calculate opacity gradient from 100% to 20%
   const getOpacity = (index: number) => 1 - (index / (count - 1)) * 0.8;
 
@@ -27,13 +38,13 @@ const ListViewSkeleton = ({
         <Flexbox
           horizontal
           align={'center'}
-          height={48}
+          height={listRowHeight}
           key={index}
           paddingInline={8}
           style={{
             background: index % 2 === 0 ? cssVar.colorFillQuaternary : 'transparent',
             borderBlockEnd: `1px solid ${cssVar.colorBorderSecondary}`,
-            minWidth: getListViewMinWidth(showUploader),
+            minWidth: getListViewMinWidth(isWorkspace),
             opacity: getOpacity(index),
           }}
         >
@@ -57,18 +68,19 @@ const ListViewSkeleton = ({
           <Flexbox style={{ flexShrink: 0, paddingInline: '0 24px' }} width={columnWidths.date}>
             <Skeleton height={16} width={'80%'} />
           </Flexbox>
-          {showUploader && (
+          {getCreatorColumns(isWorkspace).map((column) => (
             <Flexbox
               horizontal
               align={'center'}
               gap={8}
+              key={column}
               style={{ flexShrink: 0, paddingInline: '0 24px' }}
-              width={columnWidths.uploader}
+              width={columnWidths[CREATOR_WIDTH_KEYS[column]]}
             >
               <Skeleton.Avatar size={20} />
               <Skeleton height={16} width={'70%'} />
             </Flexbox>
-          )}
+          ))}
           <Flexbox style={{ flexShrink: 0, paddingInline: '0 24px' }} width={columnWidths.size}>
             <Skeleton height={16} width={'60%'} />
           </Flexbox>

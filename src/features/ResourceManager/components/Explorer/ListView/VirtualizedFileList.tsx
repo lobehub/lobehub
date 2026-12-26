@@ -1,14 +1,16 @@
 import type { RefObject } from 'react';
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { ListRange, VirtuosoHandle } from 'react-virtuoso';
 import { Virtuoso } from 'react-virtuoso';
 
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { isExplorerItemSelected } from '@/features/ResourceManager/store/selectors';
+import { useDensityTokens } from '@/styles/density';
 import type { FileListItem } from '@/types/files';
 
 import { useExplorerSelectionActions } from '../hooks/useExplorerSelection';
 import FileListItemComponent from './ListItem';
+import type { ListColumnWidths } from './ListItem/constants';
 import {
   ExplorerListFooter,
   type ExplorerListFooterContext,
@@ -16,8 +18,6 @@ import {
 } from './useExplorerInfiniteScroll';
 
 const LIST_COMPONENTS = { Footer: ExplorerListFooter };
-
-const ROW_HEIGHT = 48;
 
 /**
  * Rows rendered beyond the viewport. The previous 2000px budget kept ~40
@@ -27,7 +27,10 @@ const ROW_HEIGHT = 48;
  * margin keeps each step short; a deeper one (20 rows) made the blank frames
  * worse, not better.
  */
-const INCREASE_VIEWPORT_BY = { bottom: ROW_HEIGHT * 8, top: ROW_HEIGHT * 4 };
+const getIncreaseViewportBy = (rowHeight: number) => ({
+  bottom: rowHeight * 8,
+  top: rowHeight * 4,
+});
 
 /**
  * Rows before the end at which the next page starts loading. Rendering margin
@@ -41,12 +44,7 @@ const computeItemKey = (index: number, item: FileListItem | undefined) => item?.
 
 interface VirtualizedFileListProps {
   allowReorder?: boolean;
-  columnWidths: {
-    date: number;
-    name: number;
-    size: number;
-    uploader: number;
-  };
+  columnWidths: ListColumnWidths;
   data: FileListItem[];
   hasMore: boolean;
   /**
@@ -54,11 +52,11 @@ interface VirtualizedFileListProps {
    * consumer inside a sized flex container passes `'100%'` to fill it.
    */
   height?: string;
+  isWorkspace?: boolean;
   /** Next-page loader; defaults to the folder list's. */
   loadMore?: () => Promise<void>;
   /** Failure of a page past the head, rendered as a retry row in the footer. */
   loadMoreError?: unknown;
-  showUploader?: boolean;
   virtuosoRef: RefObject<VirtuosoHandle | null>;
 }
 
@@ -70,9 +68,11 @@ const VirtualizedFileList = ({
   height = 'calc(100vh - 100px)',
   loadMore,
   loadMoreError,
-  showUploader = true,
+  isWorkspace = false,
   virtuosoRef,
 }: VirtualizedFileListProps) => {
+  const { listRowHeight } = useDensityTokens();
+  const increaseViewportBy = useMemo(() => getIncreaseViewportBy(listRowHeight), [listRowHeight]);
   const {
     clearSelectAllState,
     isItemSelectable,
@@ -87,7 +87,7 @@ const VirtualizedFileList = ({
     hasMore,
     loadMore,
     loadMoreError,
-    showUploader,
+    isWorkspace,
   });
   const dataLength = data.length;
   const handleRangeChanged = useCallback(
@@ -169,10 +169,10 @@ const VirtualizedFileList = ({
       computeItemKey={computeItemKey}
       context={footerContext}
       data={data}
-      defaultItemHeight={ROW_HEIGHT}
+      defaultItemHeight={listRowHeight}
       endReached={handleEndReached}
-      fixedItemHeight={ROW_HEIGHT}
-      increaseViewportBy={INCREASE_VIEWPORT_BY}
+      fixedItemHeight={listRowHeight}
+      increaseViewportBy={increaseViewportBy}
       initialItemCount={Math.min(30, data.length)}
       rangeChanged={handleRangeChanged}
       ref={virtuosoRef}
@@ -188,8 +188,8 @@ const VirtualizedFileList = ({
               allowReorder={allowReorder}
               columnWidths={columnWidths}
               index={index}
+              isWorkspace={isWorkspace}
               selectable={selectable}
-              showUploader={showUploader}
               selected={
                 selectable &&
                 isExplorerItemSelected({
@@ -210,7 +210,7 @@ const VirtualizedFileList = ({
           isItemSelectable,
           selectAllState,
           selectedFileIds,
-          showUploader,
+          isWorkspace,
         ],
       )}
     />

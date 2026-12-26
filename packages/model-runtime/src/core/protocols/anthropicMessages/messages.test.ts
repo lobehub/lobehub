@@ -1390,8 +1390,8 @@ describe('anthropicHelpers', () => {
 
       expect(contents).toHaveLength(3);
       expect(contents).toEqual([
-        { content: 'Hello', role: 'user' },
-        { content: 'Hello', role: 'user' },
+        { content: [{ text: 'Hello', type: 'text' }], role: 'user' },
+        { content: [{ text: 'Hello', type: 'text' }], role: 'user' },
         {
           content: [{ cache_control: { type: 'ephemeral' }, text: 'Hi', type: 'text' }],
           role: 'assistant',

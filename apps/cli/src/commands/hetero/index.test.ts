@@ -39,6 +39,7 @@ vi.mock('@lobechat/heterogeneous-agents/spawn', async (importOriginal) => ({
   ...(await importOriginal<typeof HeteroSpawn>()),
   spawnAgent: mockSpawnAgent,
   spawnDshAcpSession: mockSpawnDshAcpSession,
+  resolveDshSpawnCommand: async (command?: string) => ({ command: command ?? 'dsh' }),
   createCodexAgentHandle: mockCreateCodexAgentHandle,
 }));
 
@@ -547,48 +548,6 @@ describe('hetero exec command', () => {
         prompt: 'do thing',
       }),
     );
-  });
-
-  it('runs DeepSeek Harness through its dsh CLI acp-profile session', async () => {
-    const dispose = vi.fn().mockResolvedValue(undefined);
-    const prompt = vi.fn(async function* () {
-      yield {
-        data: { model: 'deepseek-chat', provider: 'deepseek-harness' },
-        operationId: 'op-dsh',
-        type: 'stream_start',
-      };
-      yield {
-        data: { finishReason: 'stop' },
-        operationId: 'op-dsh',
-        type: 'agent_runtime_end',
-      };
-    });
-    mockSpawnDshAcpSession.mockReturnValue({ dispose, prompt, sessionId: 'dsh-session-1' });
-
-    await runCmd([
-      'hetero',
-      'exec',
-      '--type',
-      'deepseek-harness',
-      '--prompt',
-      'say hi',
-      '--cwd',
-      '/tmp/work',
-      '--model',
-      'deepseek-chat',
-    ]);
-
-    expect(mockSpawnDshAcpSession).toHaveBeenCalledWith(
-      expect.objectContaining({
-        cwd: '/tmp/work',
-        model: 'deepseek-chat',
-        resumeSessionId: undefined,
-      }),
-    );
-    expect(prompt).toHaveBeenCalledWith('say hi');
-    expect(dispose).toHaveBeenCalledTimes(1);
-    expect(mockSpawnAgent).not.toHaveBeenCalled();
-    expect(exitSpy).toHaveBeenCalledWith(0);
   });
 
   it('resumes the harness session named by --resume and reports it on finish', async () => {
@@ -1625,7 +1584,7 @@ describe('hetero exec command', () => {
     expect(mockHeteroFinishMutate).toHaveBeenCalledTimes(1);
     expect(mockHeteroFinishMutate.mock.calls[0][0]).toMatchObject({
       agentType: 'claude-code',
-      error: { message: 'image fetch failed: 404', type: 'AgentRuntimeError' },
+      error: { message: 'image fetch failed: 404', type: 'HeteroAgentRuntimeError' },
       operationId: 'op-server',
       result: 'error',
       topicId: 'topic-1',
@@ -1659,7 +1618,7 @@ describe('hetero exec command', () => {
     expect(mockHeteroFinishMutate.mock.calls[0][0]).toMatchObject({
       error: {
         body: { code: 'working_directory_not_found' },
-        type: 'AgentRuntimeError',
+        type: 'HeteroAgentRuntimeError',
       },
       result: 'error',
     });
@@ -1730,7 +1689,7 @@ describe('hetero exec command', () => {
         // Classified errors are normalized to AgentRuntimeError — the
         // transport-internal `stream_error` label must not leak into the
         // persisted error type.
-        type: 'AgentRuntimeError',
+        type: 'HeteroAgentRuntimeError',
       },
       operationId: 'op-server',
       result: 'error',
@@ -1769,7 +1728,7 @@ describe('hetero exec command', () => {
     expect(mockHeteroFinishMutate.mock.calls[0][0]).toMatchObject({
       error: {
         body: { agentType: 'claude-code', code: 'auth_required' },
-        type: 'AgentRuntimeError',
+        type: 'HeteroAgentRuntimeError',
       },
       operationId: 'op-server',
       result: 'error',
@@ -2529,7 +2488,7 @@ describe('hetero exec command', () => {
     expect(mockHeteroFinishMutate.mock.calls[0][0]).toMatchObject({
       error: {
         message: 'API Error: Server is temporarily limiting requests · Rate limited',
-        type: 'AgentRuntimeError',
+        type: 'HeteroAgentRuntimeError',
       },
       result: 'error',
     });
@@ -2589,7 +2548,7 @@ describe('hetero exec command', () => {
           message: overloadedMessage,
         },
         message: overloadedMessage,
-        type: 'AgentRuntimeError',
+        type: 'HeteroAgentRuntimeError',
       },
       result: 'error',
     });

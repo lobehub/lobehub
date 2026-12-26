@@ -7,15 +7,20 @@ import {
 } from '@lobechat/const';
 import { type AgentBuilderContext } from '@lobechat/context-engine';
 import {
+  isExternalAgentType,
+  usesHeterogeneousAgentSystemRole,
+} from '@lobechat/heterogeneous-agents';
+import {
   type AgentMode,
   getActivePluginIds,
+  getOptedInPluginIds,
   getWorkingDirEffectivePath,
   type LobeAgentAgencyConfig,
   type LobeAgentTTSConfig,
   type RuntimeEnvConfig,
 } from '@lobechat/types';
 
-import { resolveTargetDeviceId } from '@/helpers/agentWorkingDirectory';
+import { getAgentDeviceWorkingDir, resolveTargetDeviceId } from '@/helpers/agentWorkingDirectory';
 import { globalAgentContextManager } from '@/helpers/GlobalAgentContextManager';
 
 import { type AgentStoreState } from '../initialState';
@@ -103,27 +108,28 @@ const hasAgentConfigInScope =
 
 /**
  * Get agent mode by agentId.
- * Agent mode is the default — only an explicit `chatConfig.enableAgentMode === false`
- * collapses the agent to chat mode.
+ * User-facing agents always run in Agent mode; only focused `toolMode: 'custom'`
+ * builtin system agents with explicit `enableAgentMode: false` opt out.
  */
 const getAgentModeById =
   (agentId: string) =>
   (s: AgentStoreState): AgentMode | undefined => {
-    const config = agentSelectors.getAgentConfigById(agentId)(s);
-    const chatConfig = config?.chatConfig;
-    return chatConfig?.enableAgentMode === false ? undefined : 'auto';
+    const chatConfig = agentSelectors.getAgentConfigById(agentId)(s)?.chatConfig;
+    return chatConfig?.toolMode === 'custom' && chatConfig.enableAgentMode === false
+      ? undefined
+      : 'auto';
   };
 
 /**
  * Check if agent mode is enabled by agentId.
- * Defaults to true; only explicit `chatConfig.enableAgentMode === false` returns false.
+ * Always true for user-facing agents (including legacy `enableAgentMode: false` rows);
+ * only `toolMode: 'custom'` builtin system agents with `enableAgentMode: false` opt out.
  */
 const getAgentEnableModeById =
   (agentId: string) =>
   (s: AgentStoreState): boolean => {
-    const config = agentSelectors.getAgentConfigById(agentId)(s);
-    const chatConfig = config?.chatConfig;
-    return chatConfig?.enableAgentMode !== false;
+    const chatConfig = agentSelectors.getAgentConfigById(agentId)(s)?.chatConfig;
+    return !(chatConfig?.toolMode === 'custom' && chatConfig.enableAgentMode === false);
   };
 
 /**
@@ -158,9 +164,9 @@ const getAgentWorkingDirectoryById =
     const ctx = globalAgentContextManager.getContext();
     const agencyConfig = agentSelectors.getAgentConfigById(agentId)(s)?.agencyConfig;
     const targetDeviceId = resolveTargetDeviceId(agencyConfig, currentDeviceId);
-    const agentChoice = targetDeviceId
-      ? getWorkingDirEffectivePath(agencyConfig?.workingDirByDevice?.[targetDeviceId])
-      : undefined;
+    const agentChoice = getWorkingDirEffectivePath(
+      getAgentDeviceWorkingDir(agencyConfig, targetDeviceId),
+    );
 
     return (
       agentChoice ?? s.localAgentWorkingDirectoryMap[agentId] ?? ctx.desktopPath ?? ctx.homePath
@@ -184,9 +190,8 @@ const getAgentBuilderContextById =
         openingMessage: config?.openingMessage,
         openingQuestions: config?.openingQuestions,
         params: config?.params,
-        // Pinned identifiers only — AgentBuilderContext.config.plugins is a
-        // display DTO (still string[]); a disabled plugin isn't "enabled".
-        plugins: getActivePluginIds(config?.plugins),
+        // Opted-in identifiers (`auto` + legacy `pinned`) — excludes explicitly disabled plugins.
+        plugins: getOptedInPluginIds(config?.plugins),
         provider: config?.provider,
         systemRole: config?.systemRole,
       },
@@ -210,6 +215,29 @@ const isAgentHeterogeneousById =
   (agentId: string) =>
   (s: AgentStoreState): boolean =>
     !!getAgencyConfigById(agentId)(s)?.heterogeneousProvider;
+
+/**
+ * Whether the agent is a hosted External Agent — one that runs on its own platform and takes its
+ * runs from its agent inbox (`delivery: 'inbox'`) — by agentId. Mirrors the server's `isInboxAgent`.
+ */
+const isAgentHostedById =
+  (agentId: string) =>
+  (s: AgentStoreState): boolean => {
+    const provider = getAgencyConfigById(agentId)(s)?.heterogeneousProvider;
+    return !!provider && isExternalAgentType(provider.type) && provider.delivery === 'inbox';
+  };
+
+/**
+ * Whether the agent's core instruction (`systemRole`) reaches the model it runs
+ * on: every LobeHub agent, and a heterogeneous one that appends it to its own
+ * system prompt (Claude Code) — by agentId.
+ */
+const isAgentSystemRoleAppliedById =
+  (agentId: string) =>
+  (s: AgentStoreState): boolean => {
+    const provider = getAgencyConfigById(agentId)(s)?.heterogeneousProvider;
+    return !provider || usesHeterogeneousAgentSystemRole(provider.type);
+  };
 
 /**
  * Whether a shared agent is exempt from the share model-provider restriction
@@ -260,7 +288,9 @@ export const agentByIdSelectors = {
   hasAgentConfigInScope,
   isAgentConfigLoadingById,
   isAgentHeterogeneousById,
+  isAgentHostedById,
   isAgentNotFoundById,
   isAgentShareModelRestrictionExemptById,
+  isAgentSystemRoleAppliedById,
   isWorkspaceAgentById,
 };

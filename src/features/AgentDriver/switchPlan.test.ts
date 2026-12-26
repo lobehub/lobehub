@@ -3,11 +3,43 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   planDriverRollback,
   planDriverSwitch,
+  planDriverSwitchPromptNote,
   resolveHarnessModel,
   runDriverSwitch,
 } from './switchPlan';
 
 const defaults = { model: 'gpt-5.5', provider: 'openai' };
+
+describe('planDriverSwitchPromptNote', () => {
+  const claudeCode = { command: 'claude', kind: 'hetero', type: 'claude-code' } as const;
+  const codex = { command: 'codex', kind: 'hetero', type: 'codex' } as const;
+  const harness = { kind: 'harness' } as const;
+
+  it('says Claude Code keeps the core instruction, from any driver', () => {
+    expect(planDriverSwitchPromptNote({ target: claudeCode })).toBe('adds');
+    expect(planDriverSwitchPromptNote({ currentType: 'codex', target: claudeCode })).toBe('adds');
+  });
+
+  it('warns when the core instruction stops applying, from Claude Code too', () => {
+    expect(planDriverSwitchPromptNote({ target: codex })).toBe('loses');
+    expect(planDriverSwitchPromptNote({ currentType: 'claude-code', target: codex })).toBe('loses');
+  });
+
+  it('says nothing between drivers the core instruction never reaches', () => {
+    expect(
+      planDriverSwitchPromptNote({ currentType: 'codex', target: { ...codex, type: 'opencode' } }),
+    ).toBeUndefined();
+  });
+
+  it('returns only the tools to an agent back from Claude Code', () => {
+    expect(planDriverSwitchPromptNote({ currentType: 'claude-code', target: harness })).toBe(
+      'backHarnessTools',
+    );
+    expect(planDriverSwitchPromptNote({ currentType: 'codex', target: harness })).toBe(
+      'backHarness',
+    );
+  });
+});
 
 describe('planDriverSwitch', () => {
   it('moves a LobeHub agent onto a heterogeneous driver in one write', () => {
@@ -35,6 +67,43 @@ describe('planDriverSwitch', () => {
     expect(plan).toHaveLength(2);
     expect(plan[0]).toEqual({ agencyConfig: { heterogeneousProvider: null } });
     expect(plan[1]).toMatchObject({ provider: 'codex' });
+  });
+
+  it('pins an external agent to its device and names which one runs', () => {
+    const plan = planDriverSwitch({
+      currentlyHeterogeneous: true,
+      defaults,
+      target: { deviceId: 'dev-1', externalAgentId: 'dot', kind: 'external', type: 'external' },
+    });
+
+    expect(plan).toEqual([
+      { agencyConfig: { heterogeneousProvider: null } },
+      {
+        agencyConfig: {
+          boundDeviceId: 'dev-1',
+          executionTarget: 'device',
+          heterogeneousProvider: { externalAgentId: 'dot', type: 'external' },
+        },
+        provider: 'external',
+      },
+    ]);
+  });
+
+  it('writes no agent id for a built-in external agent that was not given one', () => {
+    const [apply] = planDriverSwitch({
+      currentlyHeterogeneous: false,
+      defaults,
+      target: { deviceId: 'dev-1', kind: 'external', type: 'hermes' },
+    });
+
+    expect(apply).toEqual({
+      agencyConfig: {
+        boundDeviceId: 'dev-1',
+        executionTarget: 'device',
+        heterogeneousProvider: { type: 'hermes' },
+      },
+      provider: 'hermes',
+    });
   });
 
   it('hands the provider and model back to the default chat model when leaving a runtime', () => {

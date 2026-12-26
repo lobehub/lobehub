@@ -12,13 +12,12 @@ import {
 } from '@lobehub/ui';
 import { type FieldPath, Form, type FormInstance, useWatch } from '@lobehub/ui/form';
 import isEqual from 'fast-deep-equal';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import KeyValueEditor from '@/components/KeyValueEditor';
 import MCPStdioCommandInput from '@/components/MCPStdioCommandInput';
 import ErrorDetails from '@/features/MCP/MCPInstallProgress/InstallError/ErrorDetails';
-import { lambdaClient } from '@/libs/trpc/client';
 import { useToolStore } from '@/store/tool';
 import { mcpStoreSelectors, pluginSelectors } from '@/store/tool/selectors';
 import { type McpConnectionParams, type MCPErrorInfoMetadata } from '@/types/plugins';
@@ -26,6 +25,7 @@ import { type McpConnectionParams, type MCPErrorInfoMetadata } from '@/types/plu
 import ArgsInput from './ArgsInput';
 import BoundDeviceSelect from './BoundDeviceSelect';
 import CollapsibleSection from './CollapsibleSection';
+import { getMcpManifestSummary } from './mcpManifestSummary';
 import MCPTypeSelect from './MCPTypeSelect';
 import QuickImportSection from './QuickImportSection';
 import { hasAdvancedValue, useAdvancedSectionExpanded } from './useAdvancedSection';
@@ -48,6 +48,11 @@ interface MCPManifestFormProps {
   /** What saving the OAuth settings will do to the connected accounts. */
   oauthNotice?: OAuthNotice;
   /**
+   * The redirect URI the server uses at authorize time, shown so the user
+   * registers the same one with their OAuth app.
+   */
+  oauthRedirectUri?: string;
+  /**
    * Run the connector OAuth authorize flow. Called instead of the token-less
    * manifest test when the OAuth auth type is selected (testing an OAuth server
    * without authorizing first only ever 401s). Omitted while saving would not
@@ -55,6 +60,11 @@ interface MCPManifestFormProps {
    * button: there is nothing to authorize or test.
    */
   onAuthorizeOAuth?: () => void;
+  /**
+   * The edited connector is private to its creator, so its device binding may
+   * also name their own private devices (see `bindableMcpDeviceGroups`).
+   */
+  privateConnector?: boolean;
 }
 
 export interface OAuthNotice {
@@ -70,6 +80,7 @@ const STDIO_COMMAND = 'customParams.mcp.command';
 const STDIO_ARGS = 'customParams.mcp.args';
 const STDIO_ENV = 'customParams.mcp.env';
 const MCP_TYPE = 'customParams.mcp.type';
+const NAME_TYPE = 'customParams.name';
 const DESC_TYPE = 'customParams.description';
 // Authentication-related constants
 const AUTH_TYPE = 'customParams.mcp.auth.type';
@@ -104,8 +115,10 @@ const MCPManifestForm = ({
   enableOAuth,
   onAuthorizeOAuth,
   oauthNotice,
+  oauthRedirectUri,
+  privateConnector,
 }: MCPManifestFormProps) => {
-  const { t } = useTranslation('plugin');
+  const { t, i18n } = useTranslation('plugin');
   const mcpType = useWatch(form, MCP_TYPE);
   const authType = useWatch(form, AUTH_TYPE);
   const connectVia = useWatch(form, CONNECT_VIA);
@@ -126,37 +139,29 @@ const MCPManifestForm = ({
     hasAdvancedValue({ clientId, clientSecret, connectVia, headers, isOAuth }),
   );
 
-  // The redirect URI the server will use at authorize time (APP_URL-based), shown
-  // so the user registers a matching URI on their OAuth app. Fetched lazily once
-  // the OAuth auth type is in play.
-  const [redirectUri, setRedirectUri] = useState('');
-  useEffect(() => {
-    if (!enableOAuth || authType !== 'oauth2' || redirectUri) return;
-    lambdaClient.connector.getRedirectUri
-      .query()
-      .then((r) => setRedirectUri(r.redirectUri))
-      .catch(() => {
-        if (typeof window !== 'undefined') {
-          setRedirectUri(`${window.location.origin}/oauth/connector/callback`);
-        }
-      });
-  }, [enableOAuth, authType, redirectUri]);
-
   const pluginIds = useToolStore(pluginSelectors.storeAndInstallPluginsIdList);
   const [isTesting, setIsTesting] = useState(false);
   const testMcpConnection = useToolStore((s) => s.testMcpConnection);
 
   // Use identifier to track test state (if present in the form)
-  const identifier = form.getValue('identifier') || 'temp-test-id';
+  const watchedIdentifier = useWatch(form, 'identifier');
+  const identifier = watchedIdentifier || 'temp-test-id';
   const testState = useToolStore(mcpStoreSelectors.getMCPConnectionTestState(identifier), isEqual);
 
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [errorMetadata, setErrorMetadata] = useState<MCPErrorInfoMetadata | null>(null);
+  // What the last successful test found ("12 tools"), kept with the
+  // connection it tested: once that changes it no longer vouches for it.
+  const stdioCommand = useWatch(form, STDIO_COMMAND);
+  const connectionKey = JSON.stringify([mcpType, httpUrl, stdioCommand, authType]);
+  const [testResult, setTestResult] = useState<{ key: string; summary: string } | null>(null);
+  const testSummary = testResult?.key === connectionKey ? testResult.summary : null;
 
   const handleTestConnection = async () => {
     setIsTesting(true);
     setConnectionError(null);
     setErrorMetadata(null);
+    setTestResult(null);
 
     // Manually trigger validation for fields needed for the test
     const fieldsToValidate: FieldPath<LobeToolCustomPlugin>[] =
@@ -196,6 +201,10 @@ const MCPManifestForm = ({
         // Optionally update form if manifest ID differs or to store the fetched manifest
         // Be careful about overwriting user input if not desired
         form.setValues({ manifest: result.manifest });
+        setTestResult({
+          key: connectionKey,
+          summary: getMcpManifestSummary(result.manifest, t, i18n.resolvedLanguage),
+        });
         setConnectionError(null); // Clear local error state
         setErrorMetadata(null);
       } else if (result.error) {
@@ -249,19 +258,29 @@ const MCPManifestForm = ({
             <MCPTypeSelect />
           </Form.Field>
           <Form.Field
-            desc={t('dev.mcp.identifier.desc')}
-            label={t('dev.mcp.identifier.label')}
+            desc={t('dev.mcp.name.desc')}
+            label={t('dev.mcp.name.label')}
+            name={NAME_TYPE}
+            tag={'name'}
+          >
+            <Input
+              maxLength={255}
+              placeholder={watchedIdentifier || t('dev.mcp.name.placeholder')}
+            />
+          </Form.Field>
+          <Form.Field
+            desc={t(isEditMode ? 'dev.mcp.id.immutableDesc' : 'dev.mcp.id.desc')}
+            label={t('dev.mcp.id.label')}
             name={'identifier'}
-            required={t('dev.mcp.identifier.required')}
+            required={!isEditMode ? t('dev.mcp.identifier.required') : undefined}
             tag={'identifier'}
             validate={(value?: string) => {
-              if (!value) return;
+              if (isEditMode || !value) return;
               if (!/^[\w-]+$/.test(value)) return t('dev.mcp.identifier.invalid');
-              if (!isEditMode && pluginIds.includes(value))
-                return t('dev.meta.identifier.errorDuplicate');
+              if (pluginIds.includes(value)) return t('dev.meta.identifier.errorDuplicate');
             }}
           >
-            <Input placeholder={t('dev.mcp.identifier.placeholder')} />
+            <Input disabled={isEditMode} placeholder={t('dev.mcp.identifier.placeholder')} />
           </Form.Field>
           {mcpType === 'http' && (
             <>
@@ -371,7 +390,7 @@ const MCPManifestForm = ({
                     >
                       {t('dev.mcp.auth.oauth.redirectHint')}
                       <br />
-                      <code style={{ wordBreak: 'break-all' }}>{redirectUri}</code>
+                      <code style={{ wordBreak: 'break-all' }}>{oauthRedirectUri}</code>
                     </div>
                   </>
                 )}
@@ -430,7 +449,7 @@ const MCPManifestForm = ({
               label={t('dev.mcp.boundDevice.label')}
               name={BOUND_DEVICE}
             >
-              <BoundDeviceSelect />
+              <BoundDeviceSelect privateConnector={privateConnector} />
             </Form.Field>
           )}
           {isOAuth &&
@@ -447,13 +466,20 @@ const MCPManifestForm = ({
               <Flexbox horizontal align={'center'} gap={8} justify={'flex-end'}>
                 <Button
                   loading={isTesting}
-                  type={!!mcpType ? 'primary' : undefined}
+                  variant={!!mcpType ? 'primary' : 'outline'}
                   onClick={isOAuth ? onAuthorizeOAuth : handleTestConnection}
                 >
                   {isOAuth ? t('dev.mcp.auth.oauth.authorize') : t('dev.mcp.testConnection')}
                 </Button>
               </Flexbox>
             </Form.Field>
+          )}
+          {testSummary && !connectionError && !testState.error && (
+            <Alert
+              showIcon
+              title={t('dev.mcp.testSuccess', { summary: testSummary })}
+              type="success"
+            />
           )}
           {(connectionError || testState.error) && (
             <Alert

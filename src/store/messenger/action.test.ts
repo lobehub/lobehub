@@ -61,7 +61,7 @@ const ids = (items: { id: string }[] | undefined) => items?.map((item) => item.i
 describe('messengerActions writes', () => {
   let scope = '';
 
-  const stored = async (storage: typeof linksStorage) =>
+  const stored = async (storage: typeof linksStorage | typeof installationsStorage) =>
     (await storage.get({ queryKey: 'all', scope }))?.data as { id: string }[] | undefined;
 
   /** Mount the lists like the settings page and wait for the server's answer. */

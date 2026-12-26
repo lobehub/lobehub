@@ -1,9 +1,7 @@
 'use client';
 
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Block, Flexbox } from '@lobehub/ui';
-import { Alert, Button, Text } from '@lobehub/ui';
-import { createStaticStyles, cx } from '@lobehub/ui';
+import { Alert, Block, Button, createStaticStyles, cx, Flexbox, Text } from '@lobehub/ui';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -131,7 +129,7 @@ const ProviderSection = memo<{ provider: VideoGenerationProviderModels }>(({ pro
           {showProviderId && <span className={styles.providerId}>{provider.id}</span>}
         </Flexbox>
         <span className={styles.count}>
-          {t('builtins.lobe-video-generation.render.modelList.models', {
+          {t('builtins.builtin-video-generation.render.modelList.models', {
             count: provider.models.length,
           })}
         </span>
@@ -157,19 +155,19 @@ const ProviderSection = memo<{ provider: VideoGenerationProviderModels }>(({ pro
                 }
               >
                 {model.description ||
-                  t('builtins.lobe-video-generation.render.modelList.noDescription')}
+                  t('builtins.builtin-video-generation.render.modelList.noDescription')}
               </span>
               {parameterKeys.length > 0 && (
                 <span className={styles.parameters}>
                   <span className={styles.parametersLabel}>
-                    {t('builtins.lobe-video-generation.render.modelList.parameters')}:{' '}
+                    {t('builtins.builtin-video-generation.render.modelList.parameters')}:{' '}
                   </span>
                   {parameterKeys.join(', ')}
                 </span>
               )}
               {typeof model.avgLatencyMs === 'number' && (
                 <span className={styles.latency}>
-                  {t('builtins.lobe-video-generation.render.averageDuration', {
+                  {t('builtins.builtin-video-generation.render.averageDuration', {
                     duration: formatDuration(model.avgLatencyMs),
                   })}
                 </span>
@@ -184,12 +182,12 @@ const ProviderSection = memo<{ provider: VideoGenerationProviderModels }>(({ pro
           <Button
             icon={expanded ? ChevronUp : ChevronDown}
             size={'small'}
-            type={'text'}
+            variant={'ghost'}
             onClick={() => setExpanded((value) => !value)}
           >
             {expanded
-              ? t('builtins.lobe-video-generation.render.modelList.showLess')
-              : t('builtins.lobe-video-generation.render.modelList.showMore', {
+              ? t('builtins.builtin-video-generation.render.modelList.showLess')
+              : t('builtins.builtin-video-generation.render.modelList.showMore', {
                   count: remainingCount,
                 })}
           </Button>
@@ -211,7 +209,7 @@ export const ListVideoModelsRender = memo<
       <Alert
         showIcon
         description={pluginError.message}
-        title={t('builtins.lobe-video-generation.render.modelList.failed')}
+        title={t('builtins.builtin-video-generation.render.modelList.failed')}
         type={'error'}
       />
     );
@@ -224,7 +222,7 @@ export const ListVideoModelsRender = memo<
   if (providers.length === 0) {
     return (
       <Text as={'div'} className={styles.empty}>
-        {t('builtins.lobe-video-generation.render.modelList.empty')}
+        {t('builtins.builtin-video-generation.render.modelList.empty')}
       </Text>
     );
   }

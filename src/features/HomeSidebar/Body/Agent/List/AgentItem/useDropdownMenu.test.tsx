@@ -13,7 +13,15 @@ const mocks = vi.hoisted(() => ({
   canManage: false,
   canManageSettings: false,
   myPinnedIds: [] as string[],
+  recommendedIds: [] as string[],
+  registryLabels: [] as Array<{
+    archived?: boolean;
+    color?: string | null;
+    id: string;
+    name: string;
+  }>,
   confirmModal: vi.fn(),
+  confirmRemoveAgent: vi.fn(),
   copyToClipboard: vi.fn(),
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
@@ -27,13 +35,13 @@ const mocks = vi.hoisted(() => ({
     removeAgent: vi.fn(),
     toggleAgentLabel: vi.fn(),
     updateAgentGroup: vi.fn(),
+    updateRecommendedAgents: vi.fn(),
     updateAgentMeta: vi.fn(),
   },
   navigate: vi.fn(),
   openAgentInNewWindow: vi.fn(),
   openRenameModal: vi.fn(),
   setSidebarItemVisible: vi.fn(),
-  transferMenuItems: null as null | { key: string; label: string }[],
 }));
 
 vi.mock('antd', async (importOriginal) => {
@@ -58,10 +66,6 @@ vi.mock('@lobehub/ui', async (importOriginal) => ({
 
 vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
   useActiveWorkspaceId: () => mocks.activeWorkspaceId,
-}));
-
-vi.mock('@/business/client/hooks/useAgentTransferMenuItem', () => ({
-  useAgentTransferMenuItem: () => mocks.transferMenuItems,
 }));
 
 vi.mock('@/components/RenameModal', () => ({ openRenameModal: mocks.openRenameModal }));
@@ -104,6 +108,9 @@ vi.mock('@/hooks/useResourceManageable', () => ({
 }));
 
 vi.mock('@/services/agent', () => ({ agentService: {} }));
+vi.mock('@/features/AgentDeleteConfirm', () => ({
+  confirmRemoveAgent: mocks.confirmRemoveAgent,
+}));
 
 vi.mock('@/features/HomeSidebar/Body/Agent/ModalProvider', () => ({
   useOptionalAgentModal: () => null,
@@ -120,11 +127,12 @@ vi.mock('@/store/home', () => ({
 
 vi.mock('@/store/home/selectors', () => ({
   agentLabelSelectors: {
-    allLabels: () => [],
+    allLabels: () => mocks.registryLabels,
   },
   homeAgentListSelectors: {
     agentGroups: () => [],
     privateAgentGroups: () => [],
+    recommendedAgentIds: () => mocks.recommendedIds,
   },
 }));
 
@@ -146,6 +154,8 @@ vi.mock('@/store/user/selectors', () => ({
   workspaceUserSettingsSelectors: {
     sidebarPinnedItemIds: (state: UserStateMock) =>
       state.workspaceUserPreference.sidebarPinnedItemIds,
+    // The member's sidebar was already set up.
+    sidebarSetupPreview: () => null,
   },
 }));
 
@@ -176,13 +186,17 @@ const getMenuItem = (
 };
 
 type PublicAgentMenuOptions = Partial<
-  Pick<Parameters<typeof useAgentDropdownMenu>[0], 'id' | 'labelsEnabled' | 'pinned' | 'visibility'>
+  Pick<
+    Parameters<typeof useAgentDropdownMenu>[0],
+    'id' | 'labels' | 'labelsEnabled' | 'pinned' | 'visibility'
+  >
 >;
 
 const renderPublicAgentMenu = (
   userId: string,
   {
     id = 'agent-1',
+    labels,
     labelsEnabled,
     pinned = false,
     visibility = 'public',
@@ -192,6 +206,7 @@ const renderPublicAgentMenu = (
     useAgentDropdownMenu({
       group: undefined,
       id,
+      ...(labels === undefined ? {} : { labels }),
       ...(labelsEnabled === undefined ? {} : { labelsEnabled }),
       openCreateGroupModal: vi.fn(),
       pinned,
@@ -212,16 +227,17 @@ describe('useAgentDropdownMenu', () => {
     mocks.canManage = false;
     mocks.canManageSettings = false;
     mocks.myPinnedIds = [];
-    mocks.transferMenuItems = null;
+    mocks.recommendedIds = [];
+    mocks.registryLabels = [];
   });
 
   describe('workspace pins', () => {
-    it('offers a personal pin but no team pin to a member', async () => {
+    it('offers a personal pin but no recommend entry to a member', async () => {
       const { result } = renderPublicAgentMenu('creator-1');
       const keys = getMenuKeys(result.current());
 
       expect(keys).toContain('pin');
-      expect(keys).not.toContain('pinForTeam');
+      expect(keys).not.toContain('recommend');
 
       await getMenuItem(result.current(), 'pin').onClick({
         domEvent: { stopPropagation: vi.fn() },
@@ -234,45 +250,70 @@ describe('useAgentDropdownMenu', () => {
       expect(mocks.home.pinAgent).not.toHaveBeenCalled();
     });
 
-    it('lets an owner/admin pin a public agent for the team', async () => {
+    it('lets an owner/admin add a public agent to the recommended agents', async () => {
       mocks.canManageSettings = true;
+      mocks.recommendedIds = ['other'];
 
       const { result } = renderPublicAgentMenu('creator-1');
-      expect(getMenuKeys(result.current())).toEqual(expect.arrayContaining(['pin', 'pinForTeam']));
+      expect(getMenuKeys(result.current())).toEqual(expect.arrayContaining(['pin', 'recommend']));
 
-      await getMenuItem(result.current(), 'pinForTeam').onClick({
+      await getMenuItem(result.current(), 'recommend').onClick({
         domEvent: { stopPropagation: vi.fn() },
       });
-      expect(mocks.home.pinAgent).toHaveBeenCalledWith('agent-1', true);
+      expect(mocks.home.updateRecommendedAgents).toHaveBeenCalledWith(['other', 'agent-1']);
+      expect(mocks.home.pinAgent).not.toHaveBeenCalled();
+      expect(mocks.toastSuccess).toHaveBeenCalledWith('recommendAgentSuccess');
     });
 
-    it('shows a team-pinned agent as fixed: no hide, no personal pin, admin can unpin', () => {
+    it('lets an owner/admin remove a recommended agent', async () => {
       mocks.canManageSettings = true;
+      mocks.recommendedIds = ['agent-1', 'other'];
 
-      const { result } = renderPublicAgentMenu('creator-1', { pinned: true });
-      const keys = getMenuKeys(result.current());
+      const { result } = renderPublicAgentMenu('creator-1');
+      const recommendItem = getMenuItem(result.current(), 'recommend') as unknown as {
+        label: string;
+      };
+      expect(recommendItem.label).toBe('unrecommendAgent');
 
-      expect(keys).toContain('pinForTeam');
-      expect(keys).not.toContain('pin');
-      expect(keys).not.toContain('hideFromSidebar');
+      await getMenuItem(result.current(), 'recommend').onClick({
+        domEvent: { stopPropagation: vi.fn() },
+      });
+      expect(mocks.home.updateRecommendedAgents).toHaveBeenCalledWith(['other']);
     });
 
-    it('gives a member no pin control over a team-pinned agent', () => {
+    it('does not pin a legacy team pin for a member whose sidebar is set up', () => {
       const { result } = renderPublicAgentMenu('creator-1', { pinned: true });
       const keys = getMenuKeys(result.current());
+      const pinItem = getMenuItem(result.current(), 'pin') as unknown as { label: string };
 
-      expect(keys).not.toContain('pin');
-      expect(keys).not.toContain('pinForTeam');
+      expect(keys).toEqual(expect.arrayContaining(['pin', 'hideFromSidebar']));
+      expect(pinItem.label).toBe('pin');
     });
 
-    it('never offers a team pin on a private agent', () => {
+    it('lets a member unpin a team pin copied into their own list', async () => {
+      mocks.myPinnedIds = ['agent-1'];
+      const { result } = renderPublicAgentMenu('creator-1', { pinned: true });
+      const pinItem = getMenuItem(result.current(), 'pin') as unknown as { label: string };
+      expect(pinItem.label).toBe('pinOff');
+
+      await getMenuItem(result.current(), 'pin').onClick({
+        domEvent: { stopPropagation: vi.fn() },
+      });
+      expect(mocks.home.pinItemForMe).toHaveBeenCalledWith(
+        { id: 'agent-1', pinned: true, type: 'agent', visibility: 'public' },
+        false,
+      );
+      expect(mocks.home.pinAgent).not.toHaveBeenCalled();
+    });
+
+    it('never offers to recommend a private agent', () => {
       mocks.canManageSettings = true;
 
       const { result } = renderPublicAgentMenu('member-1', { visibility: 'private' });
       const keys = getMenuKeys(result.current());
 
       expect(keys).toContain('pin');
-      expect(keys).not.toContain('pinForTeam');
+      expect(keys).not.toContain('recommend');
     });
 
     it('reads a personal pin from the member preference', () => {
@@ -302,6 +343,62 @@ describe('useAgentDropdownMenu', () => {
     const { result } = renderPublicAgentMenu('creator-1', { labelsEnabled: true });
 
     expect(getMenuKeys(result.current())).toContain('labels');
+  });
+
+  it('renders label submenu items as native-safe checkbox items with a single color dot in the icon slot', async () => {
+    mocks.registryLabels = [
+      { color: '#3b82f6', id: 'lbl-1', name: 'Branding & 设计' },
+      { color: '#f59e0b', id: 'lbl-2', name: 'Benchmark' },
+    ];
+
+    const { result } = renderPublicAgentMenu('creator-1', {
+      labels: [{ color: '#3b82f6', id: 'lbl-1', name: 'Branding & 设计' }],
+      labelsEnabled: true,
+    });
+
+    const items = result.current() ?? [];
+    expect(canGoNative(items)).toBe(true);
+
+    const labelsSubmenu = items.find(
+      (item) => item && typeof item === 'object' && 'key' in item && item.key === 'labels',
+    ) as { children?: Array<Record<string, unknown>> } | undefined;
+    const assigned = labelsSubmenu?.children?.find((child) => child.key === 'label-lbl-1');
+    const unassigned = labelsSubmenu?.children?.find((child) => child.key === 'label-lbl-2');
+
+    // Regression: packing a check slot + dot inside the 14px `.lobe-menu-icon`
+    // overflowed into the margin and jammed the dot against the label text.
+    // Using `type: 'checkbox'` keeps only the 8px dot in `icon` and lets the
+    // menu component place the check indicator on the right, while
+    // `closeOnClick: true` prevents ContextMenu from staying open on a stale
+    // controlled snapshot (Base UI defaults CheckboxItem `closeOnClick` to false).
+    expect(assigned).toMatchObject({
+      checked: true,
+      closeOnClick: true,
+      key: 'label-lbl-1',
+      label: 'Branding & 设计',
+      type: 'checkbox',
+    });
+    expect(unassigned).toMatchObject({
+      checked: false,
+      closeOnClick: true,
+      key: 'label-lbl-2',
+      label: 'Benchmark',
+      type: 'checkbox',
+    });
+    const dotStyle = (assigned?.icon as { props?: { style?: Record<string, unknown> } })?.props
+      ?.style;
+    expect(dotStyle).toMatchObject({
+      background: '#3b82f6',
+      borderRadius: '50%',
+      height: 8,
+      width: 8,
+    });
+
+    await (unassigned?.onCheckedChange as (checked: boolean) => Promise<void>)(true);
+    expect(mocks.home.toggleAgentLabel).toHaveBeenCalledWith('agent-1', 'lbl-2', true);
+
+    await (assigned?.onCheckedChange as (checked: boolean) => Promise<void>)(false);
+    expect(mocks.home.toggleAgentLabel).toHaveBeenCalledWith('agent-1', 'lbl-1', false);
   });
 
   it('offers the Labels submenu on an agent the member cannot configure', () => {
@@ -386,10 +483,44 @@ describe('useAgentDropdownMenu', () => {
     if (!deleteItem) throw new Error('Expected delete menu item');
 
     deleteItem.onClick({ domEvent: { stopPropagation: vi.fn() } });
-    const { onOk } = mocks.confirmModal.mock.calls[0][0] as { onOk: () => Promise<void> };
-    await onOk();
+    const { agentId, onConfirm } = mocks.confirmRemoveAgent.mock.calls[0][0] as {
+      agentId: string;
+      onConfirm: (options: { acknowledgeForeignContent: boolean }) => Promise<void>;
+    };
+    expect(agentId).toBe('agent-1');
+    await onConfirm({ acknowledgeForeignContent: true });
 
+    expect(mocks.home.removeAgent).toHaveBeenCalledWith('agent-1', {
+      acknowledgeForeignContent: true,
+    });
     expect(mocks.toastError).toHaveBeenCalledWith('deleteHistoryMigrating');
+  });
+
+  const findDeleteItem = (items: unknown[]) =>
+    items.find(
+      (item) => item && typeof item === 'object' && 'key' in item && item.key === 'delete',
+    );
+
+  it("offers delete to a workspace Admin on another member's shared agent", () => {
+    // Admin: not the creator and not the Owner (client `canManage` false), but
+    // the server's `canManage` (AGENT_UPDATE:all) is true.
+    mocks.canEditResource = true;
+    mocks.canManage = false;
+    mocks.canManageResource = true;
+
+    const { result } = renderPublicAgentMenu('member-1');
+
+    expect(findDeleteItem(result.current() ?? [])).toBeDefined();
+  });
+
+  it("hides delete from a member on another member's agent", () => {
+    mocks.canEditResource = true;
+    mocks.canManage = false;
+    mocks.canManageResource = false;
+
+    const { result } = renderPublicAgentMenu('member-1');
+
+    expect(findDeleteItem(result.current() ?? [])).toBeUndefined();
   });
 
   it('stays native-eligible (string labels only, including the Move to Category submenu)', () => {
@@ -404,7 +535,6 @@ describe('useAgentDropdownMenu', () => {
     mocks.canEditResource = true;
     mocks.canManage = true;
     mocks.canManageResource = true;
-    mocks.transferMenuItems = [{ key: 'copy-agent', label: 'Copy to…' }];
 
     const { result } = renderPublicAgentMenu('member-1');
 
@@ -417,13 +547,37 @@ describe('useAgentDropdownMenu', () => {
       'rename',
       'duplicate',
       'moveGroup',
-      'copy-agent',
       'divider',
       'permission',
-      'makePrivate',
       'divider',
       'delete',
     ]);
+  });
+
+  it('keeps Lobe AI (the inbox) organizable but never deletable or duplicable', () => {
+    mocks.canEditResource = true;
+    mocks.canManage = true;
+    mocks.canManageResource = true;
+
+    const { result } = renderHook(() =>
+      useAgentDropdownMenu({
+        group: undefined,
+        id: 'inbox-agent',
+        openCreateGroupModal: vi.fn(),
+        pinned: false,
+        slug: 'inbox',
+        title: 'Lobe AI',
+        userId: 'member-1',
+        visibility: 'public',
+      }),
+    );
+
+    const keys = getMenuKeys(result.current());
+    expect(keys).toEqual(expect.arrayContaining(['pin', 'hideFromSidebar', 'rename', 'moveGroup']));
+    expect(keys).not.toContain('delete');
+    expect(keys).not.toContain('duplicate');
+    expect(keys).not.toContain('permission');
+    expect(keys).not.toContain('visibility');
   });
 
   it('hides the Permission shortcut from a non-author member who can configure the agent', () => {
@@ -445,6 +599,9 @@ describe('useAgentDropdownMenu', () => {
     ) as { onClick: (info: { domEvent: { stopPropagation: () => void } }) => void } | undefined;
 
     expect(permissionItem).toBeTruthy();
+    expect((permissionItem as unknown as { label: string }).label).toBe(
+      'permission.page.agentEntry',
+    );
 
     permissionItem?.onClick({ domEvent: { stopPropagation: vi.fn() } });
 

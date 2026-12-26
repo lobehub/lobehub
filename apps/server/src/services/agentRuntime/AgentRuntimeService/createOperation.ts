@@ -1,3 +1,9 @@
+import { isDeepStrictEqual } from 'node:util';
+
+import { resolveRunRootAgentId } from '@lobechat/agent-runtime';
+import { WebhookDeliveryApiName, WebhookDeliveryIdentifier } from '@lobechat/builtin-tool-webhook';
+import { ToolNameResolver } from '@lobechat/context-engine';
+import { RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 
 import {
@@ -5,9 +11,12 @@ import {
   matchesAgentInterventionContinuationProvenance,
 } from '@/business/server/agent-run/agentInterventionIdentity';
 import { traceStartStage } from '@/server/services/aiAgent/pipeline/sendTracing';
+import { WEBHOOK_ROUTE_TOOL_UNAVAILABLE } from '@/server/services/inboundWebhook/routeGrant';
 
 import { isAbortError, throwIfAborted } from '../abort';
 import { hookDispatcher, parseSerializedHooks } from '../hooks';
+import { endRunMeter } from '../runMeterReport';
+import { visitorRunOwnerOf } from '../runOwner';
 import {
   type GroupActionMemberBridgeParams,
   type OperationCreationParams,
@@ -26,7 +35,9 @@ const log = debug('lobe-server:agent-runtime-service');
 /** What this module reads off the service. */
 export type CreateOperationDeps = Pick<
   AgentRuntimeServiceContext,
+  | 'acceptsArtboardWorks'
   | 'acceptsFileWorks'
+  | 'acceptsImageToolErrorCard'
   | 'agentOperationModel'
   | 'baseURL'
   | 'completionLifecycle'
@@ -34,6 +45,7 @@ export type CreateOperationDeps = Pick<
   | 'persistInterventionDispatchAck'
   | 'queueService'
   | 'resolveLlmExecutor'
+  | 'userId'
   | 'workspaceId'
 >;
 
@@ -45,7 +57,9 @@ export async function createOperation(
   params: OperationCreationParams,
 ): Promise<OperationCreationResult> {
   const {
+    acceptsArtboardWorks,
     acceptsFileWorks,
+    acceptsImageToolErrorCard,
     acceptsMemberRuntimeEnd,
     operationId,
     initialContext,
@@ -55,6 +69,7 @@ export async function createOperation(
     userId,
     autoStart = true,
     initialMessages = [],
+    continuesOperationId,
     interventionResolution,
     onInterventionPrepared,
     appContext,
@@ -68,7 +83,33 @@ export async function createOperation(
     reservedOperation,
     signal,
     initialStepCount = 0,
+    webhookRouteGrant,
   } = params;
+
+  if (webhookRouteGrant) {
+    if (
+      appContext.trigger !== RequestTrigger.Webhook ||
+      agentShareVisitor ||
+      webhookRouteGrant.agentId !== appContext.agentId ||
+      webhookRouteGrant.userId !== userId ||
+      webhookRouteGrant.workspaceId !== (deps.workspaceId ?? null)
+    )
+      throw new Error('Webhook route grant does not match this operation');
+
+    // Check the assembled operation, not the plugin IDs requested before model,
+    // mode, opt-out, and tool-discovery rules ran. A discoverable manifest alone is not callable.
+    const id = WebhookDeliveryIdentifier;
+    const api = WebhookDeliveryApiName.deliverToRoute;
+    const name = new ToolNameResolver().generate(id, api);
+    if (
+      !toolSet.enabledToolIds?.includes(id) ||
+      !toolSet.manifestMap[id]?.api.some((entry) => entry.name === api) ||
+      !toolSet.tools?.some((tool) => tool.function?.name === name) ||
+      (toolSet.sourceMap?.[id] ?? 'builtin') !== 'builtin' ||
+      toolSet.executorMap?.[id] === 'client'
+    )
+      throw new Error(WEBHOOK_ROUTE_TOOL_UNAVAILABLE);
+  }
 
   // Persist initial agent_operations row. CompletionLifecycle owns both
   // ends of the persistence lifecycle (start row here, terminal update
@@ -91,8 +132,11 @@ export async function createOperation(
   const requiresDurableResultControl = durableHooks.some(
     (hook) => hook.type === 'afterToolCall' && hook.webhook?.responseHandling === 'toolCall',
   );
+  const operationGrant = webhookRouteGrant && { ...webhookRouteGrant, operationId };
+  const visitorRunOwner = visitorRunOwnerOf(agentShareVisitor);
   const operationStartPersisted = await traceStartStage('record_start', () =>
     deps.completionLifecycle.recordStart({
+      ...(continuesOperationId && { continuesOperationId }),
       requireReservation: reservedOperation,
       agentId: appContext?.agentId ?? null,
       appContext: {
@@ -113,11 +157,15 @@ export async function createOperation(
       maxSteps,
       metadata: {
         ...(durableHooks.length > 0 && { _hooks: durableHooks }),
+        ...(appContext?.apiKeyId ? { apiKeyId: appContext.apiKeyId } : {}),
+        ...(appContext?.oauthClientId ? { clientId: appContext.oauthClientId } : {}),
         ...(appContext?.agentSignal ? { agentSignal: appContext.agentSignal } : {}),
+        ...(visitorRunOwner && { visitorRunOwner }),
         ...(interventionResolution
           ? { agentInterventionContinuation: interventionResolution }
           : {}),
         ...(groupMemberBridge ? { groupMemberBridge } : {}),
+        ...(operationGrant && { webhookRouteGrant: operationGrant }),
       },
       model: modelRuntimeConfig?.model,
       modelRuntimeConfig: withoutFrozenModelFacts(modelRuntimeConfig),
@@ -130,6 +178,17 @@ export async function createOperation(
       trigger: appContext?.trigger,
     }),
   );
+  if (operationGrant) {
+    // recordStart may preserve an existing operation on conflict without throwing.
+    // No queue handoff unless this exact grant is on the running row.
+    const row = operationStartPersisted && (await deps.agentOperationModel.findById(operationId));
+    if (
+      !row ||
+      row.status !== 'running' ||
+      !isDeepStrictEqual(row.metadata?.webhookRouteGrant, operationGrant)
+    )
+      throw new Error('Failed to persist webhook route grant before dispatch');
+  }
   if (requiresDurableResultControl && !operationStartPersisted) {
     throw new Error('Failed to durably persist afterToolCall control policy before dispatch');
   }
@@ -178,7 +237,7 @@ export async function createOperation(
       initialMessages.length,
       operationToolSet.manifestMap ? Object.keys(operationToolSet.manifestMap).length : 0,
       memories
-        ? `{contexts:${memories.contexts?.length ?? 0},experiences:${memories.experiences?.length ?? 0},preferences:${memories.preferences?.length ?? 0},identities:${memories.identities?.length ?? 0},activities:${memories.activities?.length ?? 0},persona:${memories.persona ? 'yes' : 'no'}}`
+        ? `{contexts:${memories.contexts?.length ?? 0},preferences:${memories.preferences?.length ?? 0},identities:${memories.identities?.length ?? 0},activities:${memories.activities?.length ?? 0},persona:${memories.persona ? 'yes' : 'no'}}`
         : 'none',
     );
 
@@ -191,7 +250,62 @@ export async function createOperation(
         ? await deps.acceptsFileWorks(parentOperationId)
         : undefined);
 
-    const preInitState = buildPreInitState(params, { fileWorksAccepted, llmExecutor });
+    const artboardWorksAccepted =
+      acceptsArtboardWorks ??
+      (parentOperationId && appContext?.orchestrationRole === 'member'
+        ? await deps.acceptsArtboardWorks(parentOperationId)
+        : undefined);
+
+    const imageToolErrorCardAccepted =
+      acceptsImageToolErrorCard ??
+      (parentOperationId && appContext?.orchestrationRole === 'member'
+        ? await deps.acceptsImageToolErrorCard(parentOperationId)
+        : undefined);
+
+    // A child inherits its parent's root so the whole run tree is attributed
+    // to the agent the user started (see `AgentRunLineage.rootAgentId`).
+    // `parentOperationId` can come from the client, so the root is taken only
+    // from a parent run by the same user on the same topic: a sub-agent or
+    // group member always runs on its spawner's topic. Otherwise, or when the
+    // parent's state is gone, the child has no root and its spend falls back
+    // to ordinary attribution.
+    const resolveInheritedRootAgentId = async () => {
+      const parentOrigin = (
+        await deps.coordinator.loadAgentState(parentOperationId!).catch((error) => {
+          log(
+            '[%s] parent %s state unavailable for root agent: %O',
+            operationId,
+            parentOperationId,
+            error,
+          );
+          return null;
+        })
+      )?.origin;
+      if (!parentOrigin) return undefined;
+      if (
+        parentOrigin.userId !== userId ||
+        parentOrigin.topicId !== (appContext?.topicId ?? undefined)
+      ) {
+        log(
+          "[%s] parent %s is not this run's spawner; no root agent inherited",
+          operationId,
+          parentOperationId,
+        );
+        return undefined;
+      }
+      return resolveRunRootAgentId(parentOrigin);
+    };
+    const rootAgentId = parentOperationId
+      ? await resolveInheritedRootAgentId()
+      : appContext?.agentId;
+
+    const preInitState = buildPreInitState(params, {
+      artboardWorksAccepted,
+      fileWorksAccepted,
+      imageToolErrorCardAccepted,
+      llmExecutor,
+      rootAgentId,
+    });
     // A deferred init leaves the turn's request on the state: its presence is
     // what tells the step-0 worker the init is still owed. The placeholder
     // context is saved too, so the stale-run reaper can redrive step 0.
@@ -210,22 +324,12 @@ export async function createOperation(
       deps.coordinator.createAgentOperation(
         operationId,
         {
+          acceptsImageToolErrorCard: imageToolErrorCardAccepted,
           acceptsMemberRuntimeEnd,
-          agentConfig,
-          // Persisted so a queue worker that never ran this op's init still
-          // applies the owner-configured visitor redaction policy instead of the
-          // fail-closed full strip. See `gatewayVisitorRedaction.ts`.
-          visitorRedaction: agentShareVisitor
-            ? {
-                showErrorDetails: agentShareVisitor.showErrorDetails,
-                showModelInfo: agentShareVisitor.showModelInfo,
-              }
-            : undefined,
           mirrorToOperationId,
           modelRuntimeConfig: withoutFrozenModelFacts(modelRuntimeConfig),
-          // Share-visitor runs execute as the creator (`userId`) but stream only
-          // to the visitor — the gateway registers the WS channel under this id.
-          streamOwnerUserId: agentShareVisitor?.visitorUserId,
+          // The creator executes the turn, but only the visitor may subscribe to it.
+          streamOwnerUserId: params.isolatedVisitorUserId ?? agentShareVisitor?.visitorUserId,
           userId,
           workspaceId: deps.workspaceId,
         },
@@ -330,6 +434,7 @@ export async function createOperation(
             operationId,
             error instanceof Error ? error.message : String(error),
           );
+          await endRunMeter({ operationId, reason: 'error', userId: deps.userId });
         }
         throw error;
       });

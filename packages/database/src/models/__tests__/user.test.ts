@@ -161,9 +161,8 @@ describe('UserModel', () => {
 
       const result = await userModel.getUserState(mockDecryptor);
 
-      expect(result.userId).toBe(userId);
       expect(result.email).toBe('test@example.com');
-      expect(result.fullName).toBe('Test User');
+      expect(result).toMatchObject({ createdAt: expect.any(Date), fullName: 'Test User', userId });
       expect(result.settings.general).toEqual({ fontSize: 14 });
       expect(result.settings.tts).toEqual({ voice: 'default' });
       expect(result.settings.notification).toEqual({ inbox: { enabled: false } });
@@ -1448,13 +1447,13 @@ describe('UserModel', () => {
         const result = await UserModel.getInfoForAIGeneration(serverDB, userId);
 
         expect(result.userName).toBe('Test User');
-        expect(result.responseLanguage).toBe('zh-CN');
+        expect(result.preferredReplyLanguage).toBe('zh-CN');
       });
 
-      it('should default to en-US when no language preference set', async () => {
+      it('should omit the language for a user without a preference', async () => {
         const result = await UserModel.getInfoForAIGeneration(serverDB, userId);
 
-        expect(result.responseLanguage).toBe('en-US');
+        expect(result.preferredReplyLanguage).toBeUndefined();
       });
 
       it('should use firstName when fullName is not available', async () => {

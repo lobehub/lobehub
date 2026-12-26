@@ -1,5 +1,7 @@
 import { lstat, realpath } from 'node:fs/promises';
 
+import type { HeterogeneousAgentCliJobAction } from '@lobechat/heterogeneous-agents';
+import { getAgentCliJob, startAgentCliJob } from '@lobechat/heterogeneous-agents/agentCliJob';
 import type { AntigravityQuotaParams } from '@lobechat/heterogeneous-agents/quota';
 import {
   copyLocalFiles,
@@ -42,8 +44,19 @@ import type {
   CreateDirectoryParams,
   CreateFileParams,
 } from '@lobechat/local-file-shell/types';
-import type { DeviceCliRestartParams } from '@lobechat/types';
+import {
+  AGENT_CREDENTIAL_UNSUPPORTED_MESSAGE,
+  type DeviceCliRestartParams,
+  type DeviceFileExportParams,
+} from '@lobechat/types';
+import { isPlainRecord } from '@lobechat/utils/object';
 
+import {
+  assertOutsideAgentCredentialRoot,
+  fileRpcGuardedPaths,
+} from './agentCredentials/pathGuard';
+import { toRedactedAgentCredentialError } from './agentCredentials/redact';
+import { defaultAgentCredentialRootDir } from './agentCredentials/store';
 import { getAntigravityQuota } from './antigravityQuota';
 import { listClaudeCodeMemory } from './claudeCodeMemory';
 import { getClaudeCodeQuota, type GetClaudeCodeQuotaParams } from './claudeCodeQuota';
@@ -52,6 +65,7 @@ import {
   defaultCopyAssetForPublish,
   defaultGetLocalFilePreview,
   defaultReadExternalAssetForPublish,
+  readFileForExport,
 } from './filePreview';
 import { getKimiCodeQuota, type GetKimiCodeQuotaParams } from './kimiCodeQuota';
 import { listListeningPorts, type ListListeningPortsParams } from './listeningPorts';
@@ -75,6 +89,7 @@ import type {
   ProjectDirectoryListParams,
   ProjectFileIndexParams,
   ProjectFileSearchParams,
+  ReadMcpUiResourceParams,
   ReadTerminalParams,
   ResizeTerminalParams,
   TrashLocalFilesParams,
@@ -96,7 +111,11 @@ export const DEVICE_RPC_METHODS = [
   'initWorkspace',
   'listHeterogeneousAgentModels',
   'listMcpTools',
+  'readMcpUiResource',
   'getAntigravityQuota',
+  // Remote agent CLI install or update: start in the background, then poll the job.
+  'startHeterogeneousAgentCliJob',
+  'getHeterogeneousAgentCliJob',
   'getClaudeCodeQuota',
   'getCodexQuota',
   'getKimiCodeQuota',
@@ -109,6 +128,7 @@ export const DEVICE_RPC_METHODS = [
   'listProjectDirectory',
   'searchProjectFiles',
   'getLocalFilePreview',
+  'readFileForExport',
   'runWorktreeFileOperation',
   'readExternalAssetForPublish',
   'copyAssetForPublish',
@@ -148,6 +168,7 @@ export const DEVICE_RPC_METHODS = [
   'getAppUpdateState',
   'checkAppUpdate',
   'installAppUpdate',
+  'restartApp',
   // Interactive terminal (PTY). One session, drained by cursor — see
   // `CreateTerminalSessionParams` for why this is polling and not a stream.
   'createTerminalSession',
@@ -158,6 +179,22 @@ export const DEVICE_RPC_METHODS = [
   'getCliUpdateState',
   'checkCliUpdate',
   'restartCli',
+  // Provider credentials for heterogeneous agents. Server-internal only: the
+  // params carry a secret, so they never come from an LLM-facing tool call.
+  'installAgentCredential',
+  'removeAgentCredential',
+  'checkAgentCredential',
+  'runManagedCredentialCommand',
+  // Human-presence keep-alive for managed cloud machines: the daemon's
+  // `rpc_request` activity hook renews the idle window for every RPC, so this
+  // one only needs to arrive.
+  'touchActivity',
+  // One-time device secrets (ASC/1): signed requests out, sealed envelopes in, handles back.
+  'createDeviceSecretRequest',
+  'deliverDeviceSecret',
+  'typeDeviceSecret',
+  'cancelDeviceSecretRequest',
+  'pairDeviceSecretClient',
 ] as const;
 
 export type DeviceRpcMethod = (typeof DEVICE_RPC_METHODS)[number];
@@ -170,7 +207,29 @@ export const APP_UPDATE_UNSUPPORTED_MESSAGE = 'This device client does not suppo
 export const CLI_UPDATE_UNSUPPORTED_MESSAGE =
   'This device client does not support remote CLI updates';
 
-/** Why a client that runs no MCP servers rejects `listMcpTools`. */
+export { AGENT_CREDENTIAL_UNSUPPORTED_MESSAGE };
+
+/** Why a client without the device secret broker (the CLI daemon) rejects those RPCs. */
+export const DEVICE_SECRET_UNSUPPORTED_MESSAGE =
+  'This device client does not support one-time secrets';
+
+/**
+ * Run an agent-credential handler so its failure can never carry the secret
+ * back over the gateway or into a device / server log.
+ */
+const runAgentCredentialRpc = async <T>(
+  handler: ((params: unknown) => Promise<T>) | undefined,
+  params: unknown,
+): Promise<T> => {
+  if (!handler) throw new Error(AGENT_CREDENTIAL_UNSUPPORTED_MESSAGE);
+  try {
+    return await handler(params);
+  } catch (error) {
+    throw toRedactedAgentCredentialError(error, params);
+  }
+};
+
+/** Why a client that runs no MCP servers rejects `listMcpTools` and `readMcpUiResource`. */
 export const MCP_UNSUPPORTED_MESSAGE = 'This device client does not support MCP servers';
 
 /** Why a client without a recoverable trash (the CLI daemon) rejects `trashLocalFiles`. */
@@ -232,6 +291,16 @@ export const executeDeviceRpc = async (
   params: unknown,
   deps: DeviceControlDeps,
 ): Promise<unknown> => {
+  // No file RPC may read, list or write inside the agent-credential store,
+  // whatever `..` or symlink the path takes to get there.
+  const guardedPaths = fileRpcGuardedPaths(method, params);
+  if (guardedPaths.length > 0) {
+    await assertOutsideAgentCredentialRoot(
+      guardedPaths,
+      deps.agentCredentialRootDir ?? defaultAgentCredentialRootDir(),
+    );
+  }
+
   switch (method) {
     // Remote workspace share: the host owns the gateway connections, so both
     // handlers are host-injected. A host that can't manage a second connection
@@ -262,6 +331,22 @@ export const executeDeviceRpc = async (
     case 'listMcpTools': {
       if (!deps.listMcpTools) throw new Error(MCP_UNSUPPORTED_MESSAGE);
       return deps.listMcpTools(params as ListMcpToolsParams);
+    }
+
+    case 'readMcpUiResource': {
+      if (!deps.readMcpUiResource) throw new Error(MCP_UNSUPPORTED_MESSAGE);
+      return deps.readMcpUiResource(params as ReadMcpUiResourceParams);
+    }
+
+    // Both hosts run the shared jobs; the scan's `installable` and `updatable`
+    // flags are what tell the server a client knows these methods.
+    case 'startHeterogeneousAgentCliJob': {
+      const { action, type } = params as { action: HeterogeneousAgentCliJobAction; type: string };
+      return startAgentCliJob(type, action);
+    }
+
+    case 'getHeterogeneousAgentCliJob': {
+      return getAgentCliJob((params as { type: string }).type);
     }
 
     case 'getClaudeCodeQuota': {
@@ -318,6 +403,10 @@ export const executeDeviceRpc = async (
 
     case 'getLocalFilePreview': {
       return deps.getLocalFilePreview(params as LocalFilePreviewUrlParams);
+    }
+
+    case 'readFileForExport': {
+      return readFileForExport(params as DeviceFileExportParams, deps.isExportRootApproved);
     }
 
     case 'runWorktreeFileOperation': {
@@ -429,6 +518,24 @@ export const executeDeviceRpc = async (
       if (!deps.trashLocalFiles) throw new Error(TRASH_UNSUPPORTED_MESSAGE);
       await guardMutation(workspaceRoot, rest.paths);
       return deps.trashLocalFiles(rest);
+    }
+
+    case 'createDeviceSecretRequest':
+    case 'deliverDeviceSecret':
+    case 'typeDeviceSecret':
+    case 'cancelDeviceSecretRequest':
+    case 'pairDeviceSecretClient': {
+      const broker = deps.deviceSecret;
+      if (!broker) throw new Error(DEVICE_SECRET_UNSUPPORTED_MESSAGE);
+      if (method === 'createDeviceSecretRequest')
+        return broker.create(params as Parameters<typeof broker.create>[0]);
+      if (method === 'deliverDeviceSecret')
+        return broker.deliver(params as Parameters<typeof broker.deliver>[0]);
+      if (method === 'typeDeviceSecret')
+        return broker.type(params as Parameters<typeof broker.type>[0]);
+      if (method === 'pairDeviceSecretClient')
+        return broker.pair(params as Parameters<typeof broker.pair>[0]);
+      return broker.cancel(params as Parameters<typeof broker.cancel>[0]);
     }
 
     case 'getGitBranch': {
@@ -599,6 +706,11 @@ export const executeDeviceRpc = async (
       return deps.installAppUpdate();
     }
 
+    case 'restartApp': {
+      if (!deps.restartApp) throw new Error(APP_UPDATE_UNSUPPORTED_MESSAGE);
+      return deps.restartApp();
+    }
+
     // Interactive terminal. All five handlers are host-injected together, so a
     // host that provides none of them refuses every one of these with the same
     // reason instead of exposing a half-working session.
@@ -640,6 +752,44 @@ export const executeDeviceRpc = async (
     case 'restartCli': {
       if (!deps.restartCli) throw new Error(CLI_UPDATE_UNSUPPORTED_MESSAGE);
       return deps.restartCli(params as DeviceCliRestartParams);
+    }
+
+    case 'installAgentCredential': {
+      return runAgentCredentialRpc(deps.installAgentCredential, params);
+    }
+
+    case 'removeAgentCredential': {
+      return runAgentCredentialRpc(deps.removeAgentCredential, params);
+    }
+
+    case 'checkAgentCredential': {
+      return runAgentCredentialRpc(deps.checkAgentCredential, params);
+    }
+
+    case 'runManagedCredentialCommand': {
+      if (!deps.runManagedCredentialCommand) throw new Error('This is not a managed device');
+      if (
+        !isPlainRecord(params) ||
+        Object.keys(params).length !== 1 ||
+        !Object.hasOwn(params, 'ticket') ||
+        typeof params.ticket !== 'string' ||
+        !params.ticket.length ||
+        params.ticket.length > 128
+      )
+        throw new Error('Invalid managed command request');
+      try {
+        return await deps.runManagedCredentialCommand(params.ticket);
+      } catch {
+        // RPC errors are logged. Never forward fetch, validation or spawn exceptions.
+        throw new Error('Managed credential command unavailable');
+      }
+    }
+
+    case 'touchActivity': {
+      // Nothing to do here: arriving as an `rpc_request` is the whole effect
+      // (`apps/cli/src/commands/connect/handlers.ts` wraps each RPC in
+      // `activity.begin()`), so the answer only confirms the device heard it.
+      return { ok: true };
     }
 
     default: {
