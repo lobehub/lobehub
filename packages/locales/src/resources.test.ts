@@ -3,6 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { matchLocale, normalizeLocale } from './resources';
 
 describe('normalizeLocale', () => {
+  it('normalizes Swedish locale tags', () => {
+    expect(normalizeLocale('sv')).toBe('sv-SE');
+    expect(normalizeLocale('sv-SE')).toBe('sv-SE');
+  });
+
   it('should return "en-US" when locale is undefined', () => {
     expect(normalizeLocale()).toBe('en-US');
   });

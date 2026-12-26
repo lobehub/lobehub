@@ -17,6 +17,7 @@ const SUPPORTED_LOCALES = [
   'pl-PL',
   'pt-BR',
   'ru-RU',
+  'sv-SE',
   'tr-TR',
   'vi-VN',
   'zh-CN',

@@ -4,7 +4,7 @@ import { DEFAULT_LANG } from '@/const/locale';
 
 import type resources from './default';
 
-export const locales = appLocales;
+export const locales = [...appLocales, 'sv-SE'] as const;
 
 export type DefaultResources = typeof resources;
 export type NS = keyof DefaultResources;
@@ -92,6 +92,10 @@ export const localeOptions: LocaleOptions = [
   {
     label: 'فارسی',
     value: 'fa-IR',
+  },
+  {
+    label: 'Svenska',
+    value: 'sv-SE',
   },
 ] as LocaleOptions;
 
