@@ -282,6 +282,10 @@ const latencyCriticalProcedures = new Set([
   'workspaceUserSettings.getPreference',
 ]);
 const SKIP_BATCH_PROCEDURES = new Set([
+  // These queries are routed by exact path, independently of other lambda reads.
+  'topic.getTopics',
+  'topic.queryTopics',
+  'topic.getTopicDetail',
   ...initialLoadProcedures,
   ...slowProcedures,
   ...latencyCriticalProcedures,
