@@ -1,5 +1,6 @@
 import type {
   CodexCollaborationMode,
+  HeteroBrainExecTarget,
   HeteroBuiltinTools,
   HeteroCallerTool,
   HeteroHandToolsMode,
@@ -52,6 +53,8 @@ export interface HeteroExecImageRef {
  * skill either; an older `lh` drops it and still loads the Claude Code skill.
  */
 export const buildHeteroExecStdinPayload = (params: {
+  /** Brain-Hand `lh device exec` mode target; keeps native harness in scratch cwd. */
+  brainExec?: HeteroBrainExecTarget;
   builtinTools?: HeteroBuiltinTools;
   callerTools?: HeteroCallerTool[];
   collaborationMode?: CodexCollaborationMode;
@@ -73,6 +76,7 @@ export const buildHeteroExecStdinPayload = (params: {
   systemPrompt?: string;
 }): string => {
   const {
+    brainExec,
     builtinTools,
     callerTools,
     collaborationMode,
@@ -102,12 +106,14 @@ export const buildHeteroExecStdinPayload = (params: {
     collaborationMode ||
     systemPrompt ||
     denyToolPermissions ||
+    brainExec ||
     builtinTools ||
     handTools ||
     runtimePrompt ||
     callerTools?.length
   ) {
     return JSON.stringify({
+      ...(brainExec && { brainExec }),
       ...(builtinTools && { builtinTools }),
       ...(callerTools?.length && { callerTools }),
       ...(collaborationMode && { collaborationMode }),

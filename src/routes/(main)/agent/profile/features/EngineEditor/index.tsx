@@ -24,6 +24,9 @@ import { useHeteroAuthRows } from '@/features/HeterogeneousAgent/AuthMode';
 import HeteroDefaultSelection, {
   useHasHeteroDefaultSelection,
 } from '@/features/HeterogeneousAgent/DefaultSelection';
+import HeteroRuntimeRows, {
+  useHeteroRuntimeConfig,
+} from '@/features/HeterogeneousAgent/RuntimeConfig';
 import ReasoningEffortSelect, {
   useHasReasoningEffortSelect,
 } from '@/features/ModelSelect/ReasoningEffortSelect';
@@ -67,6 +70,7 @@ const EngineEditor = memo(() => {
 
   const authRows = useHeteroAuthRows(agentId, canEdit);
   const hasHeteroDefaults = useHasHeteroDefaultSelection(agentId);
+  const runtimeConfig = useHeteroRuntimeConfig(agentId);
   const [savingLaunchSource, setSavingLaunchSource] = useState(false);
   const showLaunchSource = heterogeneousProvider?.type === 'claude-code';
 
@@ -93,6 +97,52 @@ const EngineEditor = memo(() => {
     }
   };
 
+  const heteroRows: Extract<FormGroupItem['children'], unknown[]> = [
+    ...authRows,
+    ...(hasHeteroDefaults
+      ? [
+          {
+            children: (
+              <HeteroDefaultSelection
+                agentId={agentId}
+                canEdit={canEdit}
+                readOnlyReason={editDeniedReason}
+              />
+            ),
+            desc: t('settingAgent.heteroDefaults.desc'),
+            label: t('settingAgent.heteroDefaults.title'),
+            layout: 'horizontal' as const,
+            minWidth: undefined,
+          },
+        ]
+      : []),
+    ...(showLaunchSource
+      ? [
+          {
+            children: (
+              <Switch
+                aria-label={t('heterogeneousStatus.entrypoint.label')}
+                disabled={!canEdit}
+                loading={savingLaunchSource}
+                checked={Boolean(
+                  resolveClaudeCodeEntrypoint(
+                    heterogeneousProvider?.env?.[CLAUDE_CODE_ENTRYPOINT_ENV],
+                  ),
+                )}
+                onChange={(enabled) => void updateLaunchSource(enabled)}
+              />
+            ),
+            desc: t('heterogeneousStatus.entrypoint.description', {
+              name: CLAUDE_CODE_ENTRYPOINT,
+            }),
+            label: t('heterogeneousStatus.entrypoint.label'),
+            layout: 'horizontal' as const,
+            minWidth: undefined,
+          },
+        ]
+      : []),
+  ];
+
   // Same Form shape as the built-in model rows below, so both drivers read alike.
   const heteroDefaultsForm = (
     <Form
@@ -102,51 +152,22 @@ const EngineEditor = memo(() => {
       variant={'filled'}
       items={[
         {
-          children: [
-            ...authRows,
-            ...(hasHeteroDefaults
-              ? [
-                  {
-                    children: (
-                      <HeteroDefaultSelection
-                        agentId={agentId}
-                        canEdit={canEdit}
-                        readOnlyReason={editDeniedReason}
-                      />
-                    ),
-                    desc: t('settingAgent.heteroDefaults.desc'),
-                    label: t('settingAgent.heteroDefaults.title'),
-                    layout: 'horizontal' as const,
-                    minWidth: undefined,
-                  },
-                ]
-              : []),
-            ...(showLaunchSource
-              ? [
-                  {
-                    children: (
-                      <Switch
-                        aria-label={t('heterogeneousStatus.entrypoint.label')}
-                        disabled={!canEdit}
-                        loading={savingLaunchSource}
-                        checked={Boolean(
-                          resolveClaudeCodeEntrypoint(
-                            heterogeneousProvider?.env?.[CLAUDE_CODE_ENTRYPOINT_ENV],
-                          ),
-                        )}
-                        onChange={(enabled) => void updateLaunchSource(enabled)}
-                      />
-                    ),
-                    desc: t('heterogeneousStatus.entrypoint.description', {
-                      name: CLAUDE_CODE_ENTRYPOINT,
-                    }),
-                    label: t('heterogeneousStatus.entrypoint.label'),
-                    layout: 'horizontal' as const,
-                    minWidth: undefined,
-                  },
-                ]
-              : []),
-          ],
+          children: (
+            <>
+              {heteroRows.map((row, index) => (
+                <Form.Field divider={index > 0} key={index} {...row} />
+              ))}
+              {runtimeConfig && (
+                <HeteroRuntimeRows
+                  agentId={agentId}
+                  canEdit={canEdit}
+                  config={runtimeConfig}
+                  divider={heteroRows.length > 0}
+                  key={`${agentId}:${runtimeConfig.provider.type}`}
+                />
+              )}
+            </>
+          ),
           title: configTitle,
         } satisfies FormGroupItem,
       ]}
@@ -253,7 +274,7 @@ const EngineEditor = memo(() => {
       </Flexbox>
       <AgentDriverSelect agentId={agentId} canEdit={canEdit} />
       {isHeterogeneous ? (
-        authRows.length > 0 || hasHeteroDefaults || showLaunchSource ? (
+        heteroRows.length > 0 || runtimeConfig ? (
           heteroDefaultsForm
         ) : null
       ) : isWorkspaceAgent ? (

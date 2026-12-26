@@ -1,3 +1,4 @@
+export type { Rgb } from './cutOutFlatBackground';
 export { cutOutFlatBackground, type CutOutResult, type RgbaImage } from './cutOutFlatBackground';
 export {
   type AttachedArtworkReferences,

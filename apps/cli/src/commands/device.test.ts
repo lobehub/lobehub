@@ -282,7 +282,11 @@ describe('device command', () => {
 
     it('sets, shows and clears the device with `use`', async () => {
       await createProgram().parseAsync(['node', 'test', 'device', 'use', 'dev-3', '--json']);
-      expect(JSON.parse(consoleSpy.mock.calls.at(-1)![0])).toEqual({ deviceId: 'dev-3' });
+      expect(JSON.parse(consoleSpy.mock.calls.at(-1)![0])).toEqual({
+        cwd: null,
+        deviceId: 'dev-3',
+        workspaceId: null,
+      });
 
       await createProgram().parseAsync(['node', 'test', 'device', 'use', '--clear', '--json']);
       expect(mockSessionStore.current).toBeUndefined();

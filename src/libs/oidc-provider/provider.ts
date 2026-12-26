@@ -26,7 +26,7 @@ import {
 import { isOIDCUserBanned } from './access-control';
 import { profileOf } from './account';
 import { DrizzleAdapter } from './adapter';
-import { businessResourceFor } from './businessResources';
+import { API_AUDIENCE, businessResourceFor } from './businessResources';
 import { stampClientLastUsed } from './clientLastUsed';
 import { defaultClaims, defaultClients, defaultScopes } from './config';
 import { getOIDCCookieKeys } from './cookies';
@@ -72,7 +72,7 @@ const clientIdMetadataDocumentFeature = (): ClientIdMetadataDocumentFeature => {
   };
 };
 
-export const API_AUDIENCE = 'urn:lobehub:chat';
+export { API_AUDIENCE };
 
 const MINUTE_SECONDS = 60;
 const HOUR_SECONDS = 60 * MINUTE_SECONDS;
@@ -139,6 +139,7 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
   };
 
   const openPlatform = getOpenPlatformFlags();
+  const availableScopes = [...defaultScopes, ...openPlatformScopes(openPlatform)];
 
   const configuration: Configuration = {
     // 11. Database adapter
@@ -266,10 +267,19 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
           // client that asks for it.
           const business = businessResourceFor(resourceIndicator);
           if (business) {
+            const { params, requestParamScopes, route } = ctx.oidc;
+            // What an app gets for itself is limited to its scopes everywhere: nobody has consented.
+            const isForItself = params?.grant_type === 'client_credentials';
+            // An authorization has to ask for something, or the user consents and is refused. A
+            // client that names nothing it could get means the resource (RFC 6749, section 3.3).
+            const starts = route === 'authorization' || route === 'device_authorization';
+            const known = new Set([...availableScopes, ...(business.scope?.split(' ') ?? [])]);
+            if (starts && business.scope && ![...requestParamScopes].some((it) => known.has(it)))
+              params!.scope = [...requestParamScopes, business.scope].join(' ');
             return {
               accessTokenFormat: 'jwt',
               audience: business.audience,
-              scope: business.scope || clientScope,
+              scope: isForItself ? clientScope : business.scope || clientScope,
               ...(business.accessTokenTTL && { accessTokenTTL: business.accessTokenTTL }),
             };
           }
@@ -467,7 +477,7 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
     // arrives as `/oidc/jwks` and the provider answers 404.
     routes: { ...OIDC_ROUTES },
     // 3. Scopes definition
-    scopes: [...defaultScopes, ...openPlatformScopes(openPlatform)],
+    scopes: availableScopes,
 
     // 8. Token TTL
     ttl: {

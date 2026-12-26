@@ -67,8 +67,10 @@ separate `text` artifacts on the same check:
 2. An execution artifact: exact command or request, relevant raw observations,
    exit/status values, and a short mapping back to the pass criteria.
 
-Keep both artifacts in the current immutable round. Do not ask a reviewer to
-join an explanation from an older round with fresh execution output.
+When a check is included or re-verified in a round, keep both artifacts in that
+immutable round; do not ask a reviewer to join an explanation from an older
+round with fresh execution output (unaffected checks are omitted from follow-up
+rounds altogether).
 
 With an `lh` that has `acceptance run evidence capture`, publish the
 execution artifact as `terminal` evidence (see the CLI surface guide): its record

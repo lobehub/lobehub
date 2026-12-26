@@ -87,6 +87,8 @@ const artboardId = (s: ChatStoreState): string | undefined =>
 
 const memoryDetailView = (s: ChatStoreState) => getViewData(s, PortalViewType.MemoryDetail);
 
+const skillDetailView = (s: ChatStoreState) => getViewData(s, PortalViewType.SkillDetail);
+
 // Artifact selectors
 const currentArtifact = (s: ChatStoreState): PortalArtifact | undefined => {
   const view = getViewData(s, PortalViewType.Artifact);
@@ -402,6 +404,7 @@ export const chatPortalSelectors = {
 
   // Memory detail data
   memoryDetailView,
+  skillDetailView,
 
   // Message detail data
   messageDetailId,

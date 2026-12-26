@@ -270,6 +270,10 @@ export function listWindows(): MacWindow[];
 
 /** Where the window is now, or null once it is gone. */
 export function windowFrame(id: number): ScreenFrame | null;
+export function windowFrame(
+  id: number,
+  includeTitle: true,
+): (ScreenFrame & { title?: string }) | null;
 
 /** Raises the window and brings its app to the front. Needs Accessibility. */
 export function focusWindow(id: number): boolean;

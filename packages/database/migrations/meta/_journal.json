@@ -1831,8 +1831,15 @@
     {
       "idx": 261,
       "version": "7",
-      "when": 1798193083303,
-      "tag": "0261_video_frame_embeddings",
+      "when": 1798206273623,
+      "tag": "0261_tool_call_file_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 262,
+      "version": "7",
+      "when": 1798253410517,
+      "tag": "0262_video_frame_embeddings",
       "breakpoints": true
     }
   ],

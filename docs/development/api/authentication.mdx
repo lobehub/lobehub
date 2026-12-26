@@ -128,10 +128,10 @@ By default an OAuth access token is a full user token: it reaches the same API a
 <Callout type="info">
   Three capabilities are off by default and turned on per deployment: `OIDC_ENABLE_API_SCOPES` makes
   the API key scopes (same names, described on the consent page) OAuth scopes, and narrows a token
-  that carries any to them; `OIDC_ENABLE_DYNAMIC_REGISTRATION` opens registration at `POST
-    /oidc/reg` with a single-use registration token the app owner mints on the OAuth Apps page;
+  that carries any to them; `OIDC_ENABLE_DYNAMIC_REGISTRATION` opens registration at
+  `POST /oidc/reg` with a single-use registration token the app owner mints on the OAuth Apps page;
   `OIDC_ENABLE_CLIENT_CREDENTIALS` (with API scopes) adds the `client_credentials` grant for
-  server-to-server apps, accepted by the public REST API only.
+  server-to-server apps, accepted by the public REST API and the MCP server only.
 </Callout>
 
 ## Workspace Selection

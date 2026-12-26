@@ -1,3 +1,4 @@
+import { SkillsIcon } from '@lobehub/ui/icons';
 import {
   ChartColumnBigIcon,
   CpuIcon,
@@ -17,7 +18,6 @@ import {
   RadioTowerIcon,
   ScrollTextIcon,
   Share2Icon,
-  SparklesIcon,
   UsersIcon,
   WebhookIcon,
   WrenchIcon,
@@ -35,6 +35,7 @@ import AgentConversationLayoutSkeleton from '@/components/Skeleton/Conversation/
 import ConversationLayoutSkeleton from '@/components/Skeleton/Conversation/Layout';
 import ReadOnlyConversationSkeleton from '@/components/Skeleton/Conversation/ReadOnly';
 import ProfileSkeleton from '@/components/Skeleton/Profile';
+import SkillPageSkeleton from '@/components/Skeleton/SkillPage';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
 import TopicsSkeleton from '@/components/Skeleton/Topics';
 import { goalsRouteMeta } from '@/features/AgentGoals/routeMeta';
@@ -222,15 +223,15 @@ export const agentKnowledgeRouteMeta = routeMeta({
 
 export const agentSkillsRouteMeta = routeMeta({
   DynamicMeta: SkillsDynamicMeta,
-  icon: SparklesIcon,
+  icon: SkillsIcon,
   Skeleton: ProfileSkeleton,
   titleKey: 'navigation.skills',
 });
 
 export const agentSkillDetailRouteMeta = routeMeta({
   DynamicMeta: AgentSkillDetailDynamicMeta,
-  icon: SparklesIcon,
-  Skeleton: createSurfaceSkeleton('detail'),
+  icon: SkillsIcon,
+  Skeleton: SkillPageSkeleton,
   titleKey: 'navigation.skills',
 });
 

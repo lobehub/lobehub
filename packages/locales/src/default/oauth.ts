@@ -42,6 +42,8 @@ export default {
   'consent.acceptanceReview.denied':
     'You do not have access to this acceptance, so it cannot be checked from this page.',
   'consent.acceptanceReview.target': 'Acceptance: {{title}}',
+  'consent.item.api.detail':
+    'Reads, changes and deletes anything you can, including in your workspaces, and uses your quota',
   'consent.item.identity.email': 'Read your email address',
   'consent.item.identity.profile': 'Read your name and avatar',
   'consent.item.identity.profileAndEmail': 'Read your name, avatar and email address',
@@ -49,6 +51,10 @@ export default {
   'consent.item.keepAlive.detail':
     '{{clientName}} stays signed in, so you will not be asked to authorize again each time',
   'consent.item.keepAlive.title': 'Stay connected',
+  'consent.item.mcp.detail':
+    'Runs your agents using your quota, reads your conversations, files and knowledge bases, and uploads files, including in your workspaces',
+  'consent.item.mcpInbox.detail':
+    'Reads the messages sent to them, replies in their name, and adds new ones with a pairing code',
   'consent.permissionsTitle': 'Requesting the following permissions:',
   'consent.redirectUri': 'You will be redirected to after successful authorization',
   'consent.redirecting': 'Authorization successful, redirecting...',
@@ -64,6 +70,8 @@ export default {
   'consent.scope.file-write': 'Upload, edit and delete your files',
   'consent.scope.knowledge-read': 'Read your knowledge bases and documents',
   'consent.scope.knowledge-write': 'Create and edit your knowledge bases and documents',
+  'consent.scope.mcp': 'Use your agents, conversations, files and knowledge bases',
+  'consent.scope.mcp-inbox': 'Answer messages as your agents hosted on other platforms',
   'consent.scope.mcp-read': 'View your MCP servers and their tools',
   'consent.scope.mcp-write': 'Add, configure and remove your MCP servers',
   'consent.scope.model-invoke': 'Call AI models on your behalf, using your quota',
@@ -86,6 +94,7 @@ export default {
   'consent.scope.device-read': 'View your devices and sandboxes, their files and git state',
   'consent.scope.document-read': 'Read your documents and pages',
   'consent.scope.document-write': 'Create, edit and delete your documents and pages',
+  'consent.scope.api': 'Use all of LobeHub as you',
   'consent.scope.bot-read': 'View the bots connected to your agents',
   'consent.scope.bot-write': 'Connect, configure and remove your bots, and send messages as them',
   'consent.scope.email': 'Access your email address',
