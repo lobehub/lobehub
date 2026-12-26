@@ -313,7 +313,8 @@ export const TokenService: GenService<{
     output: typeof CheckTokenResponseSchema;
   },
   /**
-   * Returns the public keys of internal tokens. Callers cache them.
+   * Returns the public keys of internal tokens. Callers cache them. A key that
+   * GetLoginKeys returns too is the deployment's own, which can sign any token.
    *
    * @generated from rpc lobehub.oidc.v1.TokenService.GetInternalKeys
    */

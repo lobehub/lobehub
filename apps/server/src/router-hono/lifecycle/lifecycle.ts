@@ -75,6 +75,11 @@ export interface LifecycleOptions {
   logger?: LifecycleLogger;
   managementHost?: string;
   managementPort?: number;
+  /**
+   * What requests cannot do without: `/readyz` returns 503 until it resolves. Called once the
+   * application has started. Nothing restarts the Pod meanwhile, so it should try until it succeeds.
+   */
+  readyWhen?: () => Promise<unknown>;
   /** Request paths whose open responses are closed when the listener stops accepting. */
   resumableStreamPaths?: readonly string[];
   /** Route templates for the metrics' `route` label. */
@@ -88,7 +93,10 @@ export interface KubernetesLifecycle {
   dispose: () => Promise<void>;
   /** The management listener's port (useful when it was started on port 0). */
   managementPort: number;
-  /** Application initialisation is complete: `/startupz` and `/readyz` may return 200. */
+  /**
+   * Application initialisation is complete: `/startupz` returns 200, and `/readyz` too as soon as
+   * `readyWhen` resolves.
+   */
   markStarted: () => void;
 }
 
@@ -183,6 +191,8 @@ export async function createKubernetesLifecycle(
   });
 
   let started = false;
+  /** Never taken back: a Pod that has what it needs keeps serving. */
+  let ready = false;
   let draining = false;
   let stoppedAccepting = false;
   let watchdogFired = false;
@@ -214,7 +224,8 @@ export async function createKubernetesLifecycle(
       }
       case '/readyz': {
         if (draining) return reply(503, { status: 'draining' });
-        return started ? reply(200, { status: 'ok' }) : reply(503, { status: 'starting' });
+        if (ready) return reply(200, { status: 'ok' });
+        return reply(503, { status: started ? 'waiting' : 'starting' });
       }
       case '/metrics': {
         metrics.render().then(
@@ -370,7 +381,19 @@ export async function createKubernetesLifecycle(
     markStarted: () => {
       if (started) return;
       started = true;
-      logger.info(`${LOG_PREFIX} started; startup and readiness probes return 200`);
+      if (!options.readyWhen) {
+        ready = true;
+        logger.info(`${LOG_PREFIX} started; startup and readiness probes return 200`);
+        return;
+      }
+      logger.info(`${LOG_PREFIX} started; startup probe returns 200, readiness probe waits`);
+      options.readyWhen().then(
+        () => {
+          ready = true;
+          logger.info(`${LOG_PREFIX} ready; readiness probe returns 200`);
+        },
+        (error: Error) => logger.error(`${LOG_PREFIX} cannot become ready: ${error.message}`),
+      );
     },
   };
 }
