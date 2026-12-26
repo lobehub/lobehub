@@ -6,7 +6,7 @@ import {
   ToolResultRow,
   ToolResultText,
 } from '@lobechat/shared-tool-ui/tool-result';
-import { Flexbox, Icon, Tag } from '@lobehub/ui';
+import { Flexbox, Tag } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import { ArrowRight } from 'lucide-react';
 import { memo } from 'react';
@@ -63,9 +63,9 @@ export const AgentConfigSections = memo<AgentConfigSectionsProps>(
         {showIdentity && (
           <ToolResultList>
             <ToolResultRow
-              actions={onClick && <Icon color={cssVar.colorTextTertiary} icon={ArrowRight} />}
               description={description}
               title={title || t('toolResult.agent.untitled')}
+              trailingIcon={onClick && ArrowRight}
               icon={
                 <AgentAvatar
                   agentId={agentId}

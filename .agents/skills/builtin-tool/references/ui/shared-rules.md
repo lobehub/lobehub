@@ -70,7 +70,9 @@ An expanded call is one outlined panel, whatever the tool. It comes from `@lobec
 | What a program printed                     | `ToolResultOutput` (`error` on stderr) |
 | Instruction, reply, page, document         | `ToolResultText`                       |
 | Change to a file or a prompt               | `ToolResultDiff`                       |
-| Files, agents, pages, models               | `ToolResultList` + `ToolResultRow`     |
+| Files, agents, pages, tasks                | `ToolResultList` + `ToolResultRow`     |
+| Models, or what one model takes            | `ModelList`, `ModelParameters`         |
+| Rows on their way                          | `ToolResultLoadingRows`                |
 | Plan and progress                          | `ToolResultSteps`                      |
 | Short label and value pairs                | `ToolResultFields`                     |
 | Waiting for someone, refused, failed       | `ToolResultStatus`                     |
@@ -79,10 +81,16 @@ An expanded call is one outlined panel, whatever the tool. It comes from `@lobec
 | Pictures                                   | `ToolResultImages`, without a panel    |
 | Anything else (a table, a player, a chart) | `ToolResultSection`                    |
 
+**Rows.** A row is one thing: its icon or avatar, its name, one line about it, one figure at the end.
+
+- It leads somewhere: `linkProps` for an address, `onClick` for a page of the app. A mark for where the click leads (an arrow, a side panel) is `trailingIcon`, and clicking it opens the row. A control of its own goes in `actions` and does not trigger the row.
+- It holds more than a line: pass `detail`, and it unfolds. Give the list `maxHeight={TOOL_RESULT_FOLD_MAX_HEIGHT}`. Open it from the start (`defaultOpen`) when there is only one.
+- It failed while the others did not: pass the reason as `error`. It takes the place of the description and is never cut.
+
 A section takes a `label` only when the content does not tell what it is (instruction next to reply), and an `action` for a control that belongs to it.
 
 **Failures.** A call that errored never reaches the Render: the framework shows why it failed, then the arguments (`shouldShowCustomToolRender` lists the exceptions). A command that ran and exited non-zero is a result, so its Render shows the stderr once.
 
-`packages/builtin-tools/src/renderSurface.test.ts` fails when a Render or Streaming file draws its own box. Files older than the rule are listed in `renderSurface.pending.json`; the list only gets shorter.
+`packages/builtin-tools/src/renderSurface.test.ts` fails when a Render, Streaming or Placeholder file draws its own box.
 
 For the common "icon + file/title header" shape, reuse a shared Inspector factory from `@lobechat/shared-tool-ui/inspectors` (`createReadLocalFileInspector`, `createGrepContentInspector`, `createGlobLocalFilesInspector`, `createWriteLocalFileInspector`, `createRunCommandInspector`, …) instead of rebuilding the header — this is what CC `Read` / `Grep` / `Glob` / `Write` / `Bash` reuse (see `packages/builtin-tool-claude-code/src/client/Inspector/index.ts`). The content below it comes from `ToolResult`.
