@@ -35,6 +35,8 @@ Keep the browser and device addresses separate from the Worker's internal gatewa
 
 Use separate random credentials of at least 32 bytes for each purpose. Serve public routes over TLS. Deny public access to `/internal/*`. Scrub URLs, query strings and authorization headers in ingress and request logs. Browser mux tickets use HS256, issuer `urn:lobehub:loop`, audience `urn:lobehub:loop:gateway` and a lifetime of at most five minutes. Device and terminal tickets have audiences ending in `:device` and `:terminal`.
 
+One user has at most 512 windows on a gateway, and one ticket for a single run opens at most 512 as well. A window over the limit is closed with 1013, and the client connects again later.
+
 ### Publisher handoff and replay
 
 At full capacity the gateway permits up to 16 extra sockets to present an authenticated open frame. A new operation still needs a free slot. A valid reconnect takes over its existing slot and cancels the prior writer. Failed ownership checks leave the active stream intact. Redis publishes the displaced writer's unique nonce to let another replica close it. Every write still verifies the current owner if the notification is lost.

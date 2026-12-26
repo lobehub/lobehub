@@ -49,7 +49,9 @@ type Config struct {
 	Mode                                  string
 	AgentRouteVersion, DeviceRouteVersion uint64
 	MaxWindows, MaxPublishers             int
-	Cluster                               *ClusterConfig
+	// How many windows one user may have open here, by default maxUserWindows.
+	MaxUserWindows int
+	Cluster        *ClusterConfig
 	// The Worker authenticates with a separate bearer credential. Only the
 	// host issuing short-lived browser tickets shares JWTSecret.
 	ServiceToken string
@@ -76,6 +78,7 @@ type Server struct {
 	mu          sync.Mutex
 	connections sync.WaitGroup
 	users       map[string]map[*browser]struct{}
+	windows     map[windowOwner]int
 	// Includes subscriptions that race ahead of the Worker's open.
 	subscribers           map[string]map[*browser]struct{}
 	writers               map[string]writerSlot
@@ -109,7 +112,10 @@ func New(cfg Config) (*Server, error) {
 	if cfg.MaxPublishers == 0 {
 		cfg.MaxPublishers = maxOperations
 	}
-	if cfg.MaxWindows < 1 || cfg.MaxPublishers < 1 {
+	if cfg.MaxUserWindows == 0 {
+		cfg.MaxUserWindows = maxUserWindows
+	}
+	if cfg.MaxWindows < 1 || cfg.MaxPublishers < 1 || cfg.MaxUserWindows < 1 {
 		return nil, errors.New("gateway admission limits must be positive")
 	}
 	if len(cfg.JWTSecret) < 32 || len(cfg.ServiceToken) < 32 || cfg.JWTSecret == cfg.ServiceToken ||
@@ -135,6 +141,7 @@ func New(cfg Config) (*Server, error) {
 		cfg: cfg, mux: http.NewServeMux(), ctx: ctx, cancel: cancel,
 		ops:         make(map[string]*operation),
 		users:       make(map[string]map[*browser]struct{}),
+		windows:     make(map[windowOwner]int),
 		subscribers: make(map[string]map[*browser]struct{}),
 		startedAt:   time.Now().UnixMilli(),
 	}

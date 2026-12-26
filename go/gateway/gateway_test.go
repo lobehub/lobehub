@@ -48,7 +48,7 @@ func validClaims(userID string) jwt.RegisteredClaims {
 	}
 }
 
-func sign(t *testing.T, claims jwt.RegisteredClaims, key string) string {
+func sign(t *testing.T, claims jwt.Claims, key string) string {
 	t.Helper()
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(key))
 	if err != nil {

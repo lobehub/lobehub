@@ -109,7 +109,40 @@ func (b *browser) writeLoop(ctx context.Context, ws *websocket.Conn) {
 	}
 }
 
+// Far more pages than one person keeps open, and 1/64 of a default gateway.
+const maxUserWindows = 512
+
+// windowOwner is who a limit on windows applies to. A ticket for one run
+// counts apart from its owner's pages, since visitors may hold one too.
+type windowOwner struct{ userID, operationID string }
+
+// holdWindow counts a window against its user, whose ticket opens any number
+// of them. It reports false when the user has enough.
+func (s *Server) holdWindow(auth userClaims) (release func(), ok bool) {
+	owner := windowOwner{auth.Subject, auth.OperationID}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.windows[owner] >= s.cfg.MaxUserWindows {
+		s.gate.overload.Add(1)
+		return nil, false
+	}
+	s.windows[owner]++
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.windows[owner]--; s.windows[owner] == 0 {
+			delete(s.windows, owner)
+		}
+	}, true
+}
+
 func (s *Server) runBrowser(ctx context.Context, ws *websocket.Conn, auth userClaims) {
+	release, ok := s.holdWindow(auth)
+	if !ok {
+		_ = ws.Close(websocket.StatusTryAgainLater, "too_many_windows")
+		return
+	}
+	defer release()
 	userID := auth.Subject
 	if auth.OperationID != "" {
 		var stop context.CancelFunc
