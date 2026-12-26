@@ -27,12 +27,13 @@ const styles = stylex.create({
 });
 
 const AgentFigure = memo<{ agentId: string }>(({ agentId }) => {
+  const { t } = useTranslation('chat');
   const agentMeta = useAgentDisplayMeta(agentId, { fallbackToDefault: false });
 
   return (
     <span {...stylex.props(styles.value)}>
       <AssigneeAvatar agentId={agentId} fallbackToDefault={false} size={14} />
-      <span>{agentMeta?.title || agentId}</span>
+      <span>{agentMeta?.title || t('untitledAgent')}</span>
     </span>
   );
 });

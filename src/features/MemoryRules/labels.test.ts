@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { renderHook } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { RuleGroup } from '@/services/expertise';
 
@@ -12,7 +13,35 @@ import {
   sectionBody,
   sectionsByOwner,
   sortByRuns,
+  useScopeLabel,
 } from './labels';
+
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    i18n: { language: 'en-US' },
+    t: (key: string, options?: { title?: string }) =>
+      options?.title ? `${key}:${options.title}` : key,
+  }),
+}));
+
+describe('useScopeLabel', () => {
+  it('reads a scope whose carrier has no name as untitled, never as a raw id', () => {
+    const { result } = renderHook(() => useScopeLabel());
+
+    expect(result.current([{ id: 'agt_1', kind: 'agent', title: null }])).toBe(
+      'rules.scope.agent:rules.owner.untitledAgent',
+    );
+    expect(result.current([{ id: 'agt_1', kind: 'agent', title: '' }])).toBe(
+      'rules.scope.agent:rules.owner.untitledAgent',
+    );
+    expect(result.current([{ id: 'prj_1', kind: 'project', title: null }])).toBe(
+      'rules.scope.project:rules.distill.untitled',
+    );
+    expect(result.current([{ id: 'agt_1', kind: 'agent', title: 'Writer' }])).toBe(
+      'rules.scope.agent:Writer',
+    );
+  });
+});
 
 describe('appendException', () => {
   it('keeps the exceptions already written and adds the new one below', () => {

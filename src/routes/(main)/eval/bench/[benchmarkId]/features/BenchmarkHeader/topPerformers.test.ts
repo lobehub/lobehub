@@ -35,4 +35,16 @@ describe('topPerformersOf', () => {
     ]);
     expect(top).toEqual([{ avgPassRate: 0.75, name: 'Writer' }]);
   });
+
+  it('names an Agent without a title by its run, never by its raw id', () => {
+    const top = topPerformersOf([
+      run({
+        name: 'Nightly',
+        passRate: 1,
+        targetAgent: { id: 'agt_1', title: null },
+        targetAgentId: 'agt_1',
+      }),
+    ]);
+    expect(top[0].name).toBe('Nightly');
+  });
 });

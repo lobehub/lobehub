@@ -37,7 +37,7 @@ const Mention = memo(() => {
             />
           ),
           key: agent.id,
-          label: agentDisplayName(agent, agent.id),
+          label: agentDisplayName(agent, t('untitledAgent')),
           onClick: () => handleMemberSelect(agent.id),
         });
       });
