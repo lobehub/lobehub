@@ -11,6 +11,7 @@ import debug from 'debug';
 
 import { gatewayEnv } from '@/envs/gateway';
 import { redisService } from '@/server/services/redis';
+import { gatewaySecretHeaders } from '@/server/utils/gatewayHeaders';
 
 import * as agentCredentials from './agentCredentials';
 import * as agents from './agents';
@@ -646,6 +647,7 @@ export class DeviceGateway {
     if (!this.client) {
       this.client = new GatewayHttpClient({
         gatewayUrl: url,
+        headers: gatewaySecretHeaders(),
         resolveClientKinds: resolveDeviceClientKinds,
         serviceToken: token,
       });
