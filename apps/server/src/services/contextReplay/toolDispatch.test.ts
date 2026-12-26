@@ -40,6 +40,24 @@ it('requires the same visitor and personal agent when rechecking the live topic'
   await expect(getCurrentExecutionBinding(call)).rejects.toThrow(/no longer available/i);
 });
 
+it("lets the owner's own run use a topic tagged with the person it answers, and no other read", async () => {
+  await db.insert(users).values({ id: userId });
+  await db.insert(agents).values({ id: 'policy-agent', userId });
+  await db
+    .insert(topics)
+    .values({ agentId: 'policy-agent', id: 'policy-topic', senderId: 'colleague', userId });
+  const call = { agentId: 'policy-agent', db, topicId: 'policy-topic', userId };
+  const tool = { apiName: 'search', identifier: 'lobe-web-browsing' };
+
+  await expect(getCurrentExecutionBinding(call)).rejects.toThrow(/no longer available/i);
+
+  const run = { ...call, includeShareVisitor: true };
+  await expect(getCurrentExecutionBinding(run)).resolves.toBeDefined();
+  await expect(assertCurrentToolDispatch({ ...run, ...tool })).resolves.toBeUndefined();
+  // Ownership still decides: the person it answers cannot act on it.
+  await expect(getCurrentExecutionBinding({ ...run, userId: 'colleague' })).rejects.toThrow();
+});
+
 it('reads current policy on every call and blocks a previously permitted builtin', async () => {
   await db.insert(users).values({ id: userId });
   await db.insert(agents).values({ id: 'policy-agent', userId });

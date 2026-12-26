@@ -316,7 +316,7 @@ export const buildServerCallLlmContext = async ({
         workspaceId: ctx.workspaceId,
         agentId: agentId!,
         topicId,
-        includeShareVisitor: !!ctx.agentShareVisitor,
+        includeShareVisitor: true,
         isolatedVisitorUserId,
         ...(runTopicLoader && { topic: runTopicLoader }),
       })));
