@@ -53,7 +53,7 @@ They take on work by themselves and get better every week.
   - [From new hire to one of the team](#from-new-hire-to-one-of-the-team)
   - [`Day 1` Welcome to the team](#day-1-welcome-to-the-team)
   - [`Week 1` Its first task](#week-1-its-first-task)
-  - [`Month 1–2` Settling in as the team grows](#month-12-settling-in-as-the-team-grows)
+  - [`Month 1–2` Settling in as the team grows](#month-1-2-settling-in-as-the-team-grows)
   - [`Month 3` It passes its review](#month-3-it-passes-its-review)
   - [Bring them onto your team](#bring-them-onto-your-team)
 - [🧩 Marketplace](#-marketplace)
@@ -88,7 +88,7 @@ Whether for users or professional developers, LobeHub will be your AI Agent play
 
 > \[!IMPORTANT]
 >
-> **Star Us**, You will receive all release notifications from GitHub without any delay \~ ⭐️
+> **Star Us**, you will receive all release notifications from GitHub without any delay \~ ⭐️
 
 [![][image-star]][github-stars-link]
 
