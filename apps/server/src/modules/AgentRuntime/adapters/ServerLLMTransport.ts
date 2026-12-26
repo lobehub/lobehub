@@ -513,6 +513,10 @@ export class ServerLLMTransport implements LLMTransport {
     handlers?: LLMStreamHandlers,
   ): Promise<LLMStreamResult> {
     let content = '';
+    const appendText = (text: string) => {
+      content += text;
+      handlers?.onText?.(text);
+    };
     let usage: LLMStreamResult['usage'];
     let streamError: unknown;
 
@@ -521,14 +525,14 @@ export class ServerLLMTransport implements LLMTransport {
         onCompletion: async (data: any) => {
           if (data.usage) usage = data.usage;
         },
+        onContentPart: (part) => {
+          if (part.partType === 'text') appendText(part.content);
+        },
         onError: async (errorData: unknown) => {
           streamError = errorData;
           handlers?.onError?.(errorData);
         },
-        onText: async (text: string) => {
-          content += text;
-          handlers?.onText?.(text);
-        },
+        onText: appendText,
       },
       // `stream()` only serves context compression. Without a trigger, RouterRuntime
       // rejects the call in development (skipping compression) and bills it as
