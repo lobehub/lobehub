@@ -7,7 +7,6 @@ import { z } from 'zod';
  */
 export const REASONING_EFFORT_LEVELS = [
   'none',
-  'no_think',
   'minimal',
   'low',
   'medium',
@@ -18,7 +17,19 @@ export const REASONING_EFFORT_LEVELS = [
 
 export type ReasoningEffortLevel = (typeof REASONING_EFFORT_LEVELS)[number];
 
-export const ReasoningEffortLevelSchema = z.enum(REASONING_EFFORT_LEVELS);
+/**
+ * `no_think` used to be a level of its own: Hunyuan's API value for "off". It is
+ * now `none` everywhere and only the request to a Hy model spells it that way
+ * (`toWireReasoningEffort`). Saved picks, saved model settings and released
+ * clients still carry it, so every read goes through here.
+ */
+export const normalizeReasoningEffortLevel = <T>(level: T): T | 'none' =>
+  level === 'no_think' ? 'none' : level;
+
+export const ReasoningEffortLevelSchema = z.preprocess(
+  normalizeReasoningEffortLevel,
+  z.enum(REASONING_EFFORT_LEVELS),
+) as unknown as z.ZodType<ReasoningEffortLevel, ReasoningEffortLevel>;
 
 /**
  * A model's reasoning effort control, declared once on its card
@@ -48,7 +59,23 @@ export interface AiModelReasoningEffortSettings {
   levels: ReasoningEffortLevel[];
 }
 
-export const AiModelReasoningEffortSettingsSchema = z
+/** Replaces a saved `no_think` level by `none` (see `normalizeReasoningEffortLevel`). */
+export const normalizeReasoningEffortSettings = <
+  T extends AiModelReasoningEffortSettings | undefined,
+>(
+  settings: T,
+): T => {
+  const levels: readonly string[] | undefined = settings?.levels;
+  if (!settings || !levels?.includes('no_think')) return settings;
+
+  return {
+    ...settings,
+    ...(settings.default && { default: normalizeReasoningEffortLevel(settings.default) }),
+    levels: [...new Set(settings.levels.map(normalizeReasoningEffortLevel))],
+  };
+};
+
+const ReasoningEffortSettingsObjectSchema = z
   .object({
     controlsThinking: z.boolean().optional(),
     default: ReasoningEffortLevelSchema.optional(),
@@ -63,6 +90,14 @@ export const AiModelReasoningEffortSettingsSchema = z
     message: 'default must be one of levels',
     path: ['default'],
   });
+
+export const AiModelReasoningEffortSettingsSchema = z.preprocess(
+  (value) =>
+    Array.isArray((value as AiModelReasoningEffortSettings | undefined)?.levels)
+      ? normalizeReasoningEffortSettings(value as AiModelReasoningEffortSettings)
+      : value,
+  ReasoningEffortSettingsObjectSchema,
+) as unknown as z.ZodType<AiModelReasoningEffortSettings, AiModelReasoningEffortSettings>;
 
 /**
  * The middle level of a list (upper middle for an even count): the last
@@ -121,11 +156,11 @@ export const resolveReasoningEffortSettings = (
   own: AiModelReasoningEffortSettings | undefined,
   sameModelSettings: readonly (AiModelReasoningEffortSettings | undefined)[] = [],
 ): ResolvedReasoningEffortSettings | undefined => {
-  const settings = own ?? sameModelSettings.find(Boolean);
+  const settings = normalizeReasoningEffortSettings(own ?? sameModelSettings.find(Boolean));
   if (!settings || settings.levels.length === 0) return undefined;
 
   const inherited = [settings, ...sameModelSettings]
-    .map((candidate) => candidate?.default)
+    .map((candidate) => normalizeReasoningEffortLevel(candidate?.default))
     .find((level) => !!level && settings.levels.includes(level));
 
   return { ...settings, default: inherited ?? getMiddleReasoningEffortLevel(settings.levels) };
@@ -139,4 +174,7 @@ export const resolveReasoningEffortSettings = (
 export const resolveReasoningEffortLevel = (
   settings: ResolvedReasoningEffortSettings,
   picked?: ReasoningEffortLevel | null,
-): ReasoningEffortLevel => (picked && settings.levels.includes(picked) ? picked : settings.default);
+): ReasoningEffortLevel => {
+  const level = normalizeReasoningEffortLevel(picked);
+  return level && settings.levels.includes(level) ? level : settings.default;
+};

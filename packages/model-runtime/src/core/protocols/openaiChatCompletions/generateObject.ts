@@ -1,6 +1,7 @@
 import type { Debugger } from 'debug';
 import type OpenAI from 'openai';
 
+import { toWireReasoningEffort } from '../../../providers/hunyuan/modelId';
 import type {
   ChatCompletionTool,
   GenerateObjectOptions,
@@ -25,11 +26,14 @@ type Runtime = OpenAICompatibleRuntimeContext;
 type Factory = OpenAICompatibleFactoryOptions;
 
 type GenerateObjectReasoningParams = Pick<GenerateObjectPayload, 'reasoning_effort' | 'thinking'>;
-export const getGenerateObjectReasoningParams = ({
-  reasoning_effort,
-  thinking,
-}: GenerateObjectReasoningParams) =>
-  reasoning_effort && thinking?.type !== 'disabled' ? { reasoning_effort } : {};
+/** `requestModel` is the id the upstream receives. */
+export const getGenerateObjectReasoningParams = (
+  { reasoning_effort, thinking }: GenerateObjectReasoningParams,
+  requestModel: string,
+) =>
+  reasoning_effort && thinking?.type !== 'disabled'
+    ? { reasoning_effort: toWireReasoningEffort(requestModel, reasoning_effort) }
+    : {};
 
 /**
  * Detect provider 400/422 errors that reject `response_format: { type: 'json_schema' }`.
@@ -108,7 +112,7 @@ export const generateObjectViaToolCalling = async (
   const res = await runtime.client.chat.completions.create(
     runtime.withMappedRequestModel(
       handleGenerateObjectPayload(runtime, factory, payload, {
-        ...getGenerateObjectReasoningParams(payload),
+        ...getGenerateObjectReasoningParams(payload, runtime.getMappedModelId(payload.model)),
         messages: await convertGenerateObjectMessages(runtime, factory, payload),
         model,
         ...runtime.resolvePromptCacheKeyParams(model, options?.user),
@@ -155,7 +159,7 @@ export const generateObjectViaJsonSchema = async (
     res = await runtime.client.chat.completions.create(
       runtime.withMappedRequestModel(
         handleGenerateObjectPayload(runtime, factory, payload, {
-          ...getGenerateObjectReasoningParams(payload),
+          ...getGenerateObjectReasoningParams(payload, runtime.getMappedModelId(payload.model)),
           messages: await convertGenerateObjectMessages(runtime, factory, payload),
           model,
           response_format: { json_schema: processedSchema, type: 'json_schema' },
@@ -204,7 +208,7 @@ export const generateToolCallsViaChatCompletions = async (
   const res = await runtime.client.chat.completions.create(
     runtime.withMappedRequestModel(
       handleGenerateObjectPayload(runtime, factory, payload, {
-        ...getGenerateObjectReasoningParams(payload),
+        ...getGenerateObjectReasoningParams(payload, runtime.getMappedModelId(payload.model)),
         messages: msgs,
         model,
         ...runtime.resolvePromptCacheKeyParams(model, options?.user),
