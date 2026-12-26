@@ -3763,6 +3763,7 @@ CREATE TABLE "tasks" (
 	"current_topic_id" text,
 	"context" jsonb DEFAULT '{}'::jsonb,
 	"config" jsonb DEFAULT '{}'::jsonb,
+	"credential_allowance" jsonb,
 	"error" text,
 	"visibility" text DEFAULT 'public' NOT NULL,
 	"started_at" timestamp with time zone,
