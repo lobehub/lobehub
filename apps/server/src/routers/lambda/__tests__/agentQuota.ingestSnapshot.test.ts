@@ -19,11 +19,9 @@ const mockCodexQuota = vi.fn();
 const mockKimiCodeQuota = vi.fn();
 const mockFindAccount = vi.fn();
 const mockLatestReadings = vi.fn();
-const mockVisibleDevice = vi.fn();
 vi.mock('@/server/services/deviceGateway', () => ({
   deviceGateway: { codexQuota: mockCodexQuota, kimiCodeQuota: mockKimiCodeQuota },
 }));
-vi.mock('../deviceWorkspaceGuard', () => ({ assertWorkspaceDeviceVisible: mockVisibleDevice }));
 const mockFindByDeviceId = vi.fn();
 const mockFindWorkspaceDeviceById = vi.fn();
 const mockIngestSnapshot = vi.fn(async () => ({ ok: true }));
@@ -57,8 +55,13 @@ vi.mock('@/server/services/agentQuota', () => ({
 
 const { agentQuotaRouter } = await import('../agentQuota');
 
-const createCaller = (workspaceId?: string) =>
-  agentQuotaRouter.createCaller({ serverDB: {}, userId: 'user-1', workspaceId } as any);
+const createCaller = (workspaceId?: string | null, workspaceRole?: 'viewer' | 'member') =>
+  agentQuotaRouter.createCaller({
+    serverDB: {},
+    userId: 'user-1',
+    workspaceId,
+    workspaceRole,
+  } as any);
 
 const READINGS = [
   {
@@ -151,6 +154,49 @@ describe('agentQuota.ingestSnapshot device resolution', () => {
   });
 });
 
+describe.each([
+  ['refreshCodexQuota', mockCodexQuota],
+  ['refreshKimiCodeQuota', mockKimiCodeQuota],
+] as const)('agentQuota.%s device access', (method, probe) => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockFindWorkspaceDeviceById.mockResolvedValue({ userId: 'teammate', visibility: 'public' });
+    probe.mockResolvedValue(null);
+  });
+
+  it('rejects a viewer before contacting a public device', async () => {
+    await expect(
+      createCaller('workspace', 'viewer')[method]({ deviceId: 'remote' }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(probe).not.toHaveBeenCalled();
+    expect(mockIngestSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('does not probe a device hidden from the caller', async () => {
+    mockFindWorkspaceDeviceById.mockResolvedValue(undefined);
+    await expect(
+      createCaller('workspace', 'member')[method]({ deviceId: 'remote' }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(probe).not.toHaveBeenCalled();
+    expect(mockIngestSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('lets members refresh a public device', async () => {
+    await createCaller('workspace', 'member')[method]({ deviceId: 'remote' });
+    expect(probe).toHaveBeenCalledWith(
+      expect.objectContaining({ deviceId: 'remote', workspaceId: 'workspace' }),
+    );
+  });
+
+  it('keeps a null workspace on the personal device path', async () => {
+    await createCaller(null)[method]({ deviceId: 'personal' });
+    expect(mockFindWorkspaceDeviceById).not.toHaveBeenCalled();
+    expect(probe).toHaveBeenCalledWith(
+      expect.objectContaining({ deviceId: 'personal', userId: 'user-1', workspaceId: undefined }),
+    );
+  });
+});
+
 describe('agentQuota.refreshCodexQuota', () => {
   const snapshot = {
     error: null,
@@ -162,7 +208,6 @@ describe('agentQuota.refreshCodexQuota', () => {
   };
   beforeEach(() => {
     vi.clearAllMocks();
-    mockVisibleDevice.mockResolvedValue(undefined);
     mockFindAccount.mockResolvedValue(undefined);
     mockLatestReadings.mockResolvedValue([]);
     mockFindByDeviceId.mockResolvedValue({ id: 'device-row' });
@@ -206,15 +251,6 @@ describe('agentQuota.refreshCodexQuota', () => {
     await createCaller().refreshCodexQuota({ deviceId: 'remote' });
     expect(mockIngestSnapshot).not.toHaveBeenCalled();
   });
-
-  it('checks workspace device visibility before sampling', async () => {
-    mockVisibleDevice.mockRejectedValue(new Error('hidden device'));
-    await expect(
-      createCaller('workspace').refreshCodexQuota({ deviceId: 'remote' }),
-    ).rejects.toThrow('hidden device');
-    expect(mockCodexQuota).not.toHaveBeenCalled();
-    expect(mockIngestSnapshot).not.toHaveBeenCalled();
-  });
 });
 
 describe('agentQuota.refreshKimiCodeQuota', () => {
@@ -228,7 +264,6 @@ describe('agentQuota.refreshKimiCodeQuota', () => {
   };
   beforeEach(() => {
     vi.clearAllMocks();
-    mockVisibleDevice.mockResolvedValue(undefined);
     mockFindAccount.mockResolvedValue(undefined);
     mockLatestReadings.mockResolvedValue([]);
     mockFindByDeviceId.mockResolvedValue({ id: 'device-row' });
@@ -257,15 +292,6 @@ describe('agentQuota.refreshKimiCodeQuota', () => {
   it('does not persist an unidentified sample', async () => {
     mockKimiCodeQuota.mockResolvedValue({ ...snapshot, identity: null });
     await createCaller().refreshKimiCodeQuota({ deviceId: 'remote' });
-    expect(mockIngestSnapshot).not.toHaveBeenCalled();
-  });
-
-  it('checks workspace device visibility before sampling', async () => {
-    mockVisibleDevice.mockRejectedValue(new Error('hidden device'));
-    await expect(
-      createCaller('workspace').refreshKimiCodeQuota({ deviceId: 'remote' }),
-    ).rejects.toThrow('hidden device');
-    expect(mockKimiCodeQuota).not.toHaveBeenCalled();
     expect(mockIngestSnapshot).not.toHaveBeenCalled();
   });
 });

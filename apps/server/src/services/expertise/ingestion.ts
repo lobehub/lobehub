@@ -36,6 +36,7 @@ import { VerifyEvidenceModel } from '@/database/models/verifyEvidence';
 import type { LobeChatDatabase } from '@/database/type';
 import { notShareVisitorMessage } from '@/database/utils/shareVisitor';
 import { notTrashed } from '@/database/utils/softDelete';
+import { notChannelTopic } from '@/database/utils/topicVisibility';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import type { CompletionCallbackParams } from '@/server/services/agentSignal/policies/completionPolicy';
 import type { ClaimNightlyReviewTopics } from '@/server/services/agentSignal/services/selfIteration/review/topicQuota';
@@ -861,6 +862,8 @@ export class ExpertiseIngestionService {
       .where(
         and(
           eq(topics.id, topicId),
+          // Queued jobs and single-topic reflections can bypass history selection.
+          notChannelTopic(),
           buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, topics),
         ),
       )

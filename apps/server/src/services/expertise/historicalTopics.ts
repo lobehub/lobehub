@@ -25,6 +25,7 @@ import { ExpertiseModel } from '@/database/models/expertise';
 import type { LobeChatDatabase } from '@/database/type';
 import { notShareVisitorMessage, notShareVisitorTopic } from '@/database/utils/shareVisitor';
 import { notTrashed } from '@/database/utils/softDelete';
+import { notChannelTopic } from '@/database/utils/topicVisibility';
 
 export const MAX_HISTORICAL_TOPIC_SELECTION = 200;
 
@@ -63,9 +64,7 @@ export const historicalTopicCandidates = (
 ) => {
   const scopeWhere = messageScopeWhere(scope);
 
-  // Share-visitor topics/messages are billed to the creator but are visitor traffic,
-  // not the creator's own activity — they must never feed self-learning/expertise
-  // ingestion. See `notShareVisitorMessage`/`notShareVisitorTopic` for the shared rule.
+  // Both indexes must exclude visitor traffic and other members' Channel context.
   const byMessageAgent = db
     .select({ topicId: messages.topicId })
     .from(messages)
@@ -76,7 +75,8 @@ export const historicalTopicCandidates = (
         eq(messages.agentId, agentId),
         isNotNull(messages.topicId),
         notTrashed(messages.isDeleted),
-        notShareVisitorMessage(),
+        notShareVisitorTopic(),
+        notChannelTopic(),
       ),
     );
   const byTopicAgent = db
@@ -91,6 +91,7 @@ export const historicalTopicCandidates = (
         notTrashed(messages.isDeleted),
         notTrashed(topics.isDeleted),
         notShareVisitorTopic(),
+        notChannelTopic(),
       ),
     );
 
