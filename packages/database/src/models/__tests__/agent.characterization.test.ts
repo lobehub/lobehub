@@ -70,7 +70,6 @@ const PUBLIC_METHODS = [
   'getAgentAgencyConfig',
   'getAgentAssignedKnowledge',
   'getAgentAvatarsByIds',
-  'getAgentByBundledStarterIdentifier',
   'getAgentByForkedFromIdentifier',
   'getAgentByMarketIdentifier',
   'getAgentConfig',

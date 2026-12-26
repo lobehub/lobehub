@@ -213,7 +213,6 @@ export const trackOnboardingProfileConfirmed = (payload: OnboardingProfilePayloa
 export interface MarketplaceShownPayload {
   categoryHints: string[];
   requestId: string;
-  source?: 'bundled' | 'marketplace';
 }
 
 export const trackOnboardingMarketplaceShown = (payload: MarketplaceShownPayload): void => {
@@ -227,7 +226,6 @@ export interface MarketplacePickedPayload {
   categoryHints: string[];
   requestId: string;
   selectedTemplateIds: string[];
-  source?: 'bundled' | 'marketplace';
 }
 
 export const trackOnboardingMarketplacePicked = (payload: MarketplacePickedPayload): void => {

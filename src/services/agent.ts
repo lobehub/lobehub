@@ -148,9 +148,6 @@ class AgentService {
     return lambdaClient.agent.getAgentByMarketIdentifier.query({ marketIdentifier });
   };
 
-  getAgentByBundledStarterIdentifier = (identifier: string) =>
-    lambdaClient.agent.getAgentByBundledStarterIdentifier.query({ identifier });
-
   /**
    * Get an agent by forkedFromIdentifier stored in params
    * @returns agent id if exists, null otherwise

@@ -51,17 +51,3 @@ describe('AgentModel.getAgentByForkedFromIdentifier with hidden copies', () => {
     expect(await agentModel.getAgentByForkedFromIdentifier('both-id')).toBe(installed.id);
   });
 });
-
-it('keeps bundled starters local and scopes deduplication to their owner', async () => {
-  const id = 'local:starter:writer';
-  const starter = await agentModel.create({
-    params: { bundledStarterIdentifier: id },
-    title: 'Writer',
-  });
-  const ordinary = await agentModel.create({ title: 'Local' });
-  expect(starter.plugins).toEqual(ordinary.plugins);
-  expect(starter.plugins).toHaveLength(4);
-  expect(await agentModel.getAgentByForkedFromIdentifier(id)).toBeNull();
-  expect(await agentModel.getAgentByBundledStarterIdentifier(id)).toBe(starter.id);
-  expect(await new AgentModel(serverDB, 'other').getAgentByBundledStarterIdentifier(id)).toBeNull();
-});

@@ -6,7 +6,6 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
 
-import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useOnboardingAgentTemplates } from '@/hooks/useOnboardingAgentTemplates';
 import { installMarketplaceAgents } from '@/services/installMarketplaceAgents';
 import {
@@ -25,7 +24,6 @@ import { interestsToCategoryHints } from '../../interestCategoryMap';
 import AgentCard from './AgentCard';
 import CategoryFilter, { type ActiveCategory } from './CategoryFilter';
 import AgentPickerSkeleton from './Skeleton';
-import { getStarterAgents, installStarterAgents } from './starterAgents';
 import { styles } from './style';
 import { getTemplatesByCategoryPriority } from './templatePriority';
 
@@ -50,14 +48,21 @@ const AgentPickerStep = memo<AgentPickerStepProps>(({ onBack }) => {
   const categoryHints = useMemo(() => interestsToCategoryHints(interests), [interests]);
   const [requestId] = useState(() => Math.random().toString(36).slice(2));
 
-  const workspaceId = useActiveWorkspaceId();
   const { data, error, isLoading, isValidating, mutate } = useOnboardingAgentTemplates();
+  const allTemplates = data ?? EMPTY_TEMPLATES;
   const catalogFailed = !!error && !data?.length;
-  const starters = useMemo(
-    () => (catalogFailed && !workspaceId ? getStarterAgents(t) : undefined),
-    [catalogFailed, t, workspaceId],
-  );
-  const allTemplates = starters ?? data ?? EMPTY_TEMPLATES;
+  const [retryFailed, setRetryFailed] = useState(false);
+
+  const retryCatalog = async () => {
+    setRetryFailed(false);
+    try {
+      // SWR can resolve with the previous cache value when revalidation fails.
+      const refreshed = await mutate();
+      if (!refreshed?.length) setRetryFailed(true);
+    } catch {
+      setRetryFailed(true);
+    }
+  };
 
   const orderedTemplates = useMemo(
     () => getTemplatesByCategoryPriority(allTemplates, categoryHints),
@@ -85,15 +90,8 @@ const AgentPickerStep = memo<AgentPickerStepProps>(({ onBack }) => {
     [category, orderedTemplates],
   );
 
-  const pendingRef = useRef(false);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
-  const [installError, setInstallError] = useState(false);
-  const selectedTemplateIds = [...selected].filter((id) =>
-    allTemplates.some((tpl) => tpl.id === id),
-  );
   const toggle = useCallback((id: string) => {
-    if (pendingRef.current) return;
-    setInstallError(false);
     setSelected((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -103,25 +101,14 @@ const AgentPickerStep = memo<AgentPickerStepProps>(({ onBack }) => {
   }, []);
 
   const [pending, setPending] = useState<'continue' | 'skip'>();
+  const pendingRef = useRef(false);
 
-  const [retryFailed, setRetryFailed] = useState(false);
-  const retryCatalog = async () => {
-    setRetryFailed(false);
-    try {
-      const refreshed = await mutate();
-      if (!refreshed) setRetryFailed(true);
-    } catch {
-      setRetryFailed(true);
-    }
-  };
-
-  const source = starters ? 'bundled' : 'marketplace';
-  const shownRef = useRef<string | undefined>(undefined);
+  const shownRef = useRef(false);
   useEffect(() => {
-    if (!allTemplates.length || shownRef.current === source) return;
-    shownRef.current = source;
-    trackOnboardingMarketplaceShown({ categoryHints, requestId, source });
-  }, [allTemplates.length, categoryHints, requestId, source]);
+    if (shownRef.current) return;
+    shownRef.current = true;
+    trackOnboardingMarketplaceShown({ categoryHints, requestId });
+  }, [categoryHints, requestId]);
 
   const finish = useCallback(
     async (action: 'continue' | 'skip', selectedCount: number) => {
@@ -149,80 +136,57 @@ const AgentPickerStep = memo<AgentPickerStepProps>(({ onBack }) => {
     await finish('skip', 0);
   }, [finish]);
 
-  const handleContinue = async () => {
-    if (pendingRef.current || selectedTemplateIds.length === 0) return;
+  const handleContinue = useCallback(async () => {
+    if (pendingRef.current || selected.size === 0) return;
     pendingRef.current = true;
     setPending('continue');
-    setInstallError(false);
 
+    const selectedTemplateIds = [...selected];
+    trackOnboardingMarketplacePicked({ categoryHints, requestId, selectedTemplateIds });
     try {
-      trackOnboardingMarketplacePicked({ categoryHints, requestId, selectedTemplateIds, source });
-      if (starters) {
-        await installStarterAgents(starters.filter(({ id }) => selected.has(id)));
-      } else {
-        const result = await installMarketplaceAgents(selectedTemplateIds);
-        // The market batch can resolve with individual failures.
-        if (
-          result.installedAgentIds.length + result.skippedAgentIds.length <
-          selectedTemplateIds.length
-        ) {
-          setInstallError(true);
-          return;
-        }
-      }
-      await finish('continue', selectedTemplateIds.length);
-    } catch (cause) {
-      console.error('[AgentPickerStep] install failed', cause);
-      setInstallError(true);
-    } finally {
-      pendingRef.current = false;
-      setPending(undefined);
+      await installMarketplaceAgents(selectedTemplateIds);
+    } catch (installError) {
+      console.error('[AgentPickerStep] install failed', installError);
     }
-  };
+    await finish('continue', selectedTemplateIds.length);
+  }, [categoryHints, finish, requestId, selected]);
 
   const handleBack = useCallback(() => {
     if (pendingRef.current) return;
     onBack();
   }, [onBack]);
 
-  const showLoading = isLoading && !catalogFailed && allTemplates.length === 0;
-  const showEmpty = !isLoading && visibleTemplates.length === 0;
+  const showLoading = isLoading && allTemplates.length === 0;
+  const showEmpty = visibleTemplates.length === 0;
 
   return (
     <Flexbox gap={16}>
       <LobeMessage
         sentences={[t('agentPicker.title'), t('agentPicker.title2'), t('agentPicker.title3')]}
       />
-      <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
-        <Text fontSize={14} type={'secondary'}>
-          {starters ? t('agentPicker.starter.hint') : t('agentPicker.subtitle')}
-        </Text>
-        {catalogFailed && retryFailed && !isValidating && (
-          <Text role="alert" type="danger">
-            {t('agentPicker.retryFailed')}
-          </Text>
-        )}
-        {catalogFailed && selectedTemplateIds.length === 0 && (
+      <Text fontSize={14} type={'secondary'}>
+        {t('agentPicker.subtitle')}
+      </Text>
+
+      {catalogFailed ? (
+        <Flexbox className={styles.empty} gap={8}>
+          <span role="alert">
+            {retryFailed
+              ? t('agentPicker.retryFailed')
+              : tTool('agentMarketplace.picker.failedToLoad')}
+          </span>
           <Button
-            disabled={!!pending}
+            disabled={!!pending || isValidating}
             loading={isValidating}
-            size={'small'}
-            variant={'text'}
             onClick={retryCatalog}
           >
             {t('agentPicker.retry')}
           </Button>
-        )}
-      </Flexbox>
-
-      {showLoading ? (
+        </Flexbox>
+      ) : showLoading ? (
         <AgentPickerSkeleton />
       ) : showEmpty ? (
-        <div className={styles.empty}>
-          {error
-            ? tTool('agentMarketplace.picker.failedToLoad')
-            : tTool('agentMarketplace.picker.empty')}
-        </div>
+        <div className={styles.empty}>{tTool('agentMarketplace.picker.empty')}</div>
       ) : (
         <>
           <CategoryFilter
@@ -246,11 +210,6 @@ const AgentPickerStep = memo<AgentPickerStepProps>(({ onBack }) => {
         </>
       )}
 
-      {installError && (
-        <Text role="alert" type={'danger'}>
-          {t('agentPicker.installError')}
-        </Text>
-      )}
       <div className={styles.footer}>
         {showBack ? (
           <Button
@@ -270,12 +229,12 @@ const AgentPickerStep = memo<AgentPickerStepProps>(({ onBack }) => {
             {t('agentPicker.skip')}
           </Button>
           <Button
-            disabled={selectedTemplateIds.length === 0 || pending === 'skip'}
+            disabled={selected.size === 0 || pending === 'skip'}
             loading={pending === 'continue'}
             variant={'primary'}
             onClick={() => void handleContinue()}
           >
-            {`${t('agentPicker.continue')} (${selectedTemplateIds.length})`}
+            {`${t('agentPicker.continue')} (${selected.size})`}
           </Button>
         </div>
       </div>
