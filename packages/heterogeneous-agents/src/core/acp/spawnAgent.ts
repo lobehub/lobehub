@@ -222,6 +222,7 @@ export const spawnGrokAcpAgent = async (
   const bridge = createAcpSpawnBridge();
   const session = new GrokAcpSession({
     args: options.extraArgs ?? [],
+    askUserBridge: options.askUserBridge,
     clientVersion: 'lobehub-cli',
     commandPath: command,
     cwd,

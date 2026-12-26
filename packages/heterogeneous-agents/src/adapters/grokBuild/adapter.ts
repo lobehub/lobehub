@@ -218,11 +218,19 @@ export class GrokBuildAdapter implements AgentEventAdapter {
 
     const kind = typeof update.kind === 'string' && update.kind ? update.kind : undefined;
     const title = typeof update.title === 'string' && update.title ? update.title : undefined;
+    // Grok calls its reverse-request question tool `ask_user_question`. Map it onto the
+    // Claude Code AskUserQuestion surface (identifier + apiName) so the Web UI renders
+    // the question intervention instead of a generic approval card.
+    const isAskUserQuestion = title === 'ask_user_question';
     const tool: ToolCallPayload = {
-      apiName: kind === 'execute' ? kind : (title ?? kind ?? 'tool'),
+      apiName: isAskUserQuestion
+        ? 'askUserQuestion'
+        : kind === 'execute'
+          ? kind
+          : (title ?? kind ?? 'tool'),
       arguments: stringifyUnknown(update.rawInput ?? {}),
       id: toolCallId,
-      identifier: GROK_BUILD_IDENTIFIER,
+      identifier: isAskUserQuestion ? 'claude-code' : GROK_BUILD_IDENTIFIER,
       type: 'default',
     };
     this.toolPayloadById.set(toolCallId, tool);

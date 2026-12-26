@@ -323,6 +323,7 @@ export type AgentInterventionProvider =
   | 'cursor'
   | 'devin'
   | 'droid'
+  | 'grok-build'
   | 'opencode'
   | 'qoder';
 

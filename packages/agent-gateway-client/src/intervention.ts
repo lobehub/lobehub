@@ -19,6 +19,7 @@ const PROVIDERS = new Set<AgentInterventionProvider>([
   'cursor',
   'devin',
   'droid',
+  'grok-build',
   'opencode',
   'qoder',
 ]);

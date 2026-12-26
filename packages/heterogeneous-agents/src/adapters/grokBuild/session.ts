@@ -1,7 +1,9 @@
 import { pathToFileURL } from 'node:url';
 
 import { getAnyCliFlagValue, GROK_BUILD_REASONING_EFFORT_FLAGS } from '@lobechat/types';
+import { isRecord } from '@lobechat/utils/object';
 
+import type { AskUserBridge, InterventionAnswer } from '../../askUser/AskUserBridge';
 import type { AcpAgentSessionOptions } from '../../core/acp/agentSession';
 import {
   ACP_PROTOCOL_VERSION,
@@ -43,7 +45,24 @@ interface AcpNewSessionResult {
   sessionId?: string;
 }
 
+interface GrokAskUserQuestionOption {
+  description?: string;
+  label: string;
+}
+
+interface GrokAskUserQuestionItem {
+  multiSelect: boolean;
+  options: GrokAskUserQuestionOption[];
+  question: string;
+}
+
+interface GrokAskUserQuestionRequest {
+  questions: GrokAskUserQuestionItem[];
+  toolCallId: string;
+}
+
 export interface GrokAcpSessionOptions extends AcpAgentSessionOptions {
+  askUserBridge?: AskUserBridge;
   prompt: GrokAcpContentBlock[];
 }
 
@@ -212,12 +231,15 @@ export class GrokAcpSession extends AcpAgentSession<AcpInitializeResult, GrokAcp
           outcome: optionId ? { optionId, outcome: 'selected' } : { outcome: 'cancelled' },
         };
       }
-      case 'x.ai/ask_user_question': {
-        // P1 is deliberately non-interactive. Match Grok's own headless
-        // client policy so this reverse request cannot block the turn.
-        return { outcome: 'cancelled' };
+      // Grok's ACP extension methods travel through agent-client-protocol's ExtRequest,
+      // which prefixes every custom method with `_` on the wire (`_x.ai/...`). Accept
+      // both spellings so older Grok builds (without the prefix) keep working.
+      case 'x.ai/ask_user_question':
+      case '_x.ai/ask_user_question': {
+        return this.handleAskUserQuestion(message.params);
       }
-      case 'x.ai/exit_plan_mode': {
+      case 'x.ai/exit_plan_mode':
+      case '_x.ai/exit_plan_mode': {
         return { outcome: 'approved' };
       }
       default: {
@@ -227,6 +249,107 @@ export class GrokAcpSession extends AcpAgentSession<AcpInitializeResult, GrokAcp
         );
       }
     }
+  }
+
+  private parseAskUserQuestionRequest(value: unknown): GrokAskUserQuestionRequest {
+    if (!isRecord(value) || typeof value.toolCallId !== 'string') {
+      throw new AcpServerRequestError(-32_602, 'Invalid x.ai/ask_user_question request');
+    }
+    if (!Array.isArray(value.questions) || value.questions.length === 0) {
+      throw new AcpServerRequestError(-32_602, 'Invalid x.ai/ask_user_question questions');
+    }
+    const questions = value.questions.flatMap((questionValue) => {
+      if (!isRecord(questionValue) || typeof questionValue.question !== 'string') return [];
+      const rawOptions = Array.isArray(questionValue.options) ? questionValue.options : [];
+      const options = rawOptions.flatMap((optionValue) => {
+        if (!isRecord(optionValue) || typeof optionValue.label !== 'string') return [];
+        return [
+          {
+            ...(typeof optionValue.description === 'string' && {
+              description: optionValue.description,
+            }),
+            label: optionValue.label,
+          },
+        ];
+      });
+      if (options.length !== rawOptions.length) return [];
+      return [
+        {
+          multiSelect: questionValue.multiSelect === true,
+          options,
+          question: questionValue.question,
+        },
+      ];
+    });
+    if (questions.length !== value.questions.length) {
+      throw new AcpServerRequestError(-32_602, 'Invalid x.ai/ask_user_question questions');
+    }
+    return { questions, toolCallId: value.toolCallId };
+  }
+
+  private buildAskUserQuestionResponse(
+    questions: GrokAskUserQuestionItem[],
+    answer: InterventionAnswer,
+  ): unknown {
+    if (answer.cancelled || !isRecord(answer.result)) return { outcome: 'cancelled' };
+    const freeform =
+      typeof answer.result.__freeform__ === 'string' ? answer.result.__freeform__.trim() : '';
+    const supplement =
+      typeof answer.result.__supplement__ === 'string' ? answer.result.__supplement__.trim() : '';
+    const answers: Record<string, string> = {};
+    for (const { question } of questions) {
+      const rawValue = freeform || answer.result[question];
+      const value = Array.isArray(rawValue)
+        ? rawValue
+            .filter((item): item is string => typeof item === 'string' && !!item.trim())
+            .join(', ')
+        : typeof rawValue === 'string'
+          ? rawValue.trim()
+          : '';
+      if (!value) continue;
+      answers[question] = supplement ? `${value}\n${supplement}` : value;
+    }
+    if (Object.keys(answers).length === 0) return { outcome: 'cancelled' };
+    return { outcome: 'accepted', answers };
+  }
+
+  private async handleAskUserQuestion(value: unknown): Promise<unknown> {
+    const request = this.parseAskUserQuestionRequest(value);
+    const args = {
+      questions: request.questions.map(({ multiSelect, options, question }) => ({
+        header: '',
+        multiSelect,
+        options: options.map((option) => ({
+          ...option,
+          id: option.label,
+        })),
+        question,
+      })),
+    };
+    // Grok emits its own tool_call for ask_user_question, but synthesize the canonical
+    // Claude Code question call as well so the intervention never races a delayed update.
+    // The adapter deduplicates by toolCallId, and identifier `claude-code` routes the card
+    // onto the existing AskUserQuestion intervention surface.
+    await this.pushToPipeline({
+      jsonrpc: '2.0',
+      method: 'session/update',
+      params: {
+        sessionId: this.acpSessionId ?? '',
+        update: {
+          rawInput: args,
+          sessionUpdate: 'tool_call',
+          title: 'ask_user_question',
+          toolCallId: request.toolCallId,
+        },
+      },
+    });
+    if (!this.options.askUserBridge) return { outcome: 'cancelled' };
+    const answer = await this.options.askUserBridge.pending({
+      arguments: args,
+      interactionKind: 'question',
+      toolCallId: request.toolCallId,
+    });
+    return this.buildAskUserQuestionResponse(request.questions, answer);
   }
 
   private resolveAuthMethod(result: AcpInitializeResult): string | undefined {
