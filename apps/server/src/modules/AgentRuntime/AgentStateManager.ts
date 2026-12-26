@@ -1,8 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
 import {
-  type AgentEvent,
-  type AgentRuntimeContext,
   type AgentState,
   getLlmCallCount,
   hasNonPersistedMessage,
@@ -12,11 +10,21 @@ import type { FollowUpBehavior } from '@lobechat/types';
 import debug from 'debug';
 import { type Redis } from 'ioredis';
 
-import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
+import {
+  isCrossSlotError,
+  pipelineDel,
+  pipelineGet,
+  unwrapRedisReplies,
+} from '@/server/modules/Redis';
 
+import { type PersistLayout, resolveLayout } from './persistLayout';
 import { getAgentRuntimeRedisClient } from './redis';
 import { restoreSlimState, slimStateForPersist } from './slimAgentState';
 import { attachStateParts, partHashesOf, splitStateParts, StatePartCache } from './stateParts';
+import { type AgentOperationMetadata, type SaveStateResult, type StepResult } from './types';
+
+export { resetSlimAgentStateCache } from './persistLayout';
+export type { AgentOperationMetadata, SaveStateResult, StepResult } from './types';
 
 const log = debug('lobe-server:agent-runtime:agent-state-manager');
 
@@ -52,6 +60,38 @@ if redis.call('get', KEYS[1]) == ARGV[1] then
   return 1
 end
 return 0`;
+/**
+ * Atomically commit metadata only if `stateRevision` and `lastActiveAt` still match
+ * what the save lock holder observed before writing the blob. Returns `{prevStatus}`
+ * (with `false` when unset, encoded as `null` by ioredis) on success, or `nil` on
+ * conflict so callers can tell a missing status apart from a rejected commit.
+ *
+ * KEYS[1] = metaKey
+ * ARGV[1] = expected stateRevision ('' when unset)
+ * ARGV[2] = expected lastActiveAt ('' when unset)
+ * ARGV[3] = TTL seconds
+ * ARGV[4..] = field/value pairs for HMSET
+ */
+const COMMIT_FENCED_META_SCRIPT = `
+local curRev = redis.call('hget', KEYS[1], 'stateRevision') or ''
+local curAt = redis.call('hget', KEYS[1], 'lastActiveAt') or ''
+if curRev ~= ARGV[1] or curAt ~= ARGV[2] then return nil end
+local prevStatus = redis.call('hget', KEYS[1], 'status')
+redis.call('hmset', KEYS[1], unpack(ARGV, 4))
+redis.call('expire', KEYS[1], ARGV[3])
+return {prevStatus or false}`;
+
+const SAVE_LOCK_TTL_MS = 5000;
+// Exceeds the lock TTL so a waiting caller recovers after a crashed lock holder.
+const SAVE_LOCK_WAIT_MS = 6000;
+// Require headroom before sending the unfenced cross-slot body pipeline.
+const SAVE_LOCK_SEND_MARGIN_MS = 1000;
+let crossSlotClients = new WeakSet<Redis>();
+
+/** Clear remembered cross-slot Redis clients (for testing). */
+export const resetCrossSlotClientCache = (): void => {
+  crossSlotClients = new WeakSet<Redis>();
+};
 
 /**
  * Process-local cache of each operation's serialized tool set, keyed by
@@ -121,156 +161,9 @@ interface SavedBlob {
   stateRevision: string;
 }
 
-/** How a save lays out the persisted blob. */
-interface PersistLayout {
-  /**
-   * Store the fixed parts by hash (see `stateParts.ts`). On, unless
-   * `AGENT_RUNTIME_STATE_PARTS=0` keeps them inline.
-   */
-  parts: boolean;
-  /**
-   * Leave out the copies `slimStateForPersist` drops (see `slimAgentState.ts`):
-   * runtime flag `agent_runtime_slim_state`, overridden by
-   * `AGENT_RUNTIME_SLIM_STATE`. Off by default.
-   */
-  slim: boolean;
-}
-
-/**
- * Each env override is `0` (kill switch) or `1` (force on). The load path
- * restores both layouts unconditionally, so flipping either is safe for
- * operations in flight.
- *
- * The slim flag is resolved per operation owner and cached here for a few
- * seconds on top of the runtime-config provider's own snapshot cache, so a
- * publish still lands within seconds without a redeploy and a save pays no
- * per-owner lookup. If resolution fails, the blob is saved unslimmed rather
- * than failing the save.
- */
-const SLIM_CACHE_TTL_MS = 5000;
-const SLIM_CACHE_MAX = 1024;
-
-const envOverride = (name: string): boolean | undefined => {
-  const value = process.env[name];
-  if (value === '0') return false;
-  if (value === '1') return true;
-  return undefined;
-};
-
-/**
- * Resolved values, keyed by owner ('' for the global value).
- *
- * `getMergedFeatureFlags` always reads the per-user override record when it is
- * given a user id, and that provider does not cache a missing record
- * (`cacheNullSnapshots: false`). Resolving with the owner on every save would
- * therefore put a Redis GET on the per-step write path for every operation
- * whose owner has no override. This cache bounds the lookup to once per owner
- * per TTL.
- */
-const slimCache = new Map<string, { expiresAt: number; value: boolean }>();
-
-/** Clear the slim flag resolution cache (for testing). */
-export const resetSlimAgentStateCache = () => {
-  slimCache.clear();
-};
-
-const resolveSlimFlag = async (userId?: string): Promise<boolean> => {
-  // Owners without a user id all resolve the global value, so they share a key.
-  const cacheKey = userId ?? '';
-  const cached = slimCache.get(cacheKey);
-  if (cached) {
-    if (cached.expiresAt > Date.now()) return cached.value;
-    slimCache.delete(cacheKey);
-  }
-
-  try {
-    const flags = await getServerFeatureFlagsStateFromRuntimeConfig(userId);
-    const value = flags.enableSlimAgentState === true;
-
-    // Evict the oldest entry instead of growing with the number of owners.
-    if (slimCache.size >= SLIM_CACHE_MAX) {
-      const oldestKey = slimCache.keys().next().value;
-      if (oldestKey !== undefined) slimCache.delete(oldestKey);
-    }
-    slimCache.set(cacheKey, { expiresAt: Date.now() + SLIM_CACHE_TTL_MS, value });
-
-    return value;
-  } catch (error) {
-    // Deliberately not cached: a transient read failure must not pin the flag
-    // off for a whole TTL.
-    log('Failed to resolve the slim agent state flag, saving the state unslimmed: %O', error);
-    return false;
-  }
-};
-
-const resolveLayout = async (userId?: string): Promise<PersistLayout> => ({
-  parts: envOverride('AGENT_RUNTIME_STATE_PARTS') ?? true,
-  slim: envOverride('AGENT_RUNTIME_SLIM_STATE') ?? (await resolveSlimFlag(userId)),
-});
-
-/** What a save replaced. */
-export interface SaveStateResult {
-  /** The persisted status right before this save; absent when there was none. */
-  previousStatus?: AgentState['status'];
-}
-
-/** The status `queueMetadata` read: the third reply from the end, before its HMSET and EXPIRE. */
+/** The status `execOpSave` read: the third reply from the end, before its HMSET and EXPIRE. */
 const previousStatusOf = (replies: [Error | null, unknown][]) =>
   (replies.at(-3)?.[1] ?? undefined) as AgentState['status'] | undefined;
-
-export interface StepResult {
-  events?: AgentEvent[];
-  executionTime: number;
-  newState: AgentState;
-  nextContext?: AgentRuntimeContext;
-  stepIndex: number;
-}
-
-export interface AgentOperationMetadata {
-  /**
-   * The client that started this operation renders structured recovery cards
-   * inside failed image-generation tool results (`image_tool_error_card`).
-   * Stored in the small metadata hash so continuations and member runs can read
-   * it without loading the full `agent_runtime_state` blob.
-   */
-  acceptsImageToolErrorCard?: boolean;
-  /**
-   * The client that started this operation handles `member_runtime_end`. Only
-   * then does the Gateway stream notifier rename a mirrored group member's
-   * terminal on this operation's channel; a client released before the rename
-   * still gets the verbatim `agent_runtime_end` it retires member columns on.
-   */
-  acceptsMemberRuntimeEnd?: boolean;
-  createdAt: string;
-  lastActiveAt: string;
-  /**
-   * When set, the Gateway stream notifier mirrors this operation's stream events
-   * onto the named operation's Gateway channel as well (single-connection
-   * multiplexing). Used so a broadcast member's streaming events also flow down
-   * the supervisor's existing WebSocket — the supervisor's own operationId —
-   * instead of stranding on a member channel nobody subscribes to.
-   */
-  mirrorToOperationId?: string;
-  modelRuntimeConfig?: any;
-  status: AgentState['status'];
-  /**
-   * Gateway WS channel owner when it differs from the executing user. For
-   * shared-agent visitor runs the operation EXECUTES as the creator
-   * (`userId`), but only the visitor may subscribe to its stream — the
-   * gateway registers the channel under this id and rejects other subs.
-   */
-  streamOwnerUserId?: string;
-  totalCost: number;
-  totalSteps: number;
-  userId?: string;
-  /**
-   * Workspace the operation runs in (null/undefined = personal). Persisted so
-   * queue workers (e.g. QStash `runStep`) can reconstruct a workspace-scoped
-   * runtime; without it the runtime is personal-scoped and message/topic
-   * lookups miss workspace-scoped rows.
-   */
-  workspaceId?: string;
-}
 
 /** Every field of the metadata hash that `getOperationMetadata` returns. */
 const METADATA_FIELDS = [
@@ -300,7 +193,11 @@ export class AgentStateManager {
   private readonly QUEUED_MESSAGES_PREFIX = 'agent_runtime_queued_messages';
   private readonly INLINE_RESUME_PREFIX = 'agent_runtime_inline_resume';
   private readonly DEFERRED_SHELL_MISS_PREFIX = 'agent_runtime_deferred_shell_miss';
+  private readonly SAVE_LOCK_PREFIX = 'agent_runtime_save_lock';
   private readonly DEFAULT_TTL = 2 * 3600; // 2h
+  // Keep shared parts alive past the blob TTL so parallel renewals (or a save-lock wait) cannot expire first.
+  private readonly PART_TTL_GRACE_SECONDS = 5 * 60;
+  private readonly PART_TTL = this.DEFAULT_TTL + this.PART_TTL_GRACE_SECONDS;
   /**
    * Step results saved here and not loaded back yet. The inline step loop loads each step's state
    * in the process that just saved it, so `loadAgentState` only asks Redis whether the blob is
@@ -394,7 +291,7 @@ export class AgentStateManager {
     if (unconfirmed.length) {
       // One round trip for every renewal. A failed or missing reply counts as not held.
       const renewals = this.redis.pipeline();
-      for (const hash of unconfirmed) renewals.expire(this.partKey(hash), this.DEFAULT_TTL);
+      for (const hash of unconfirmed) renewals.expire(this.partKey(hash), this.PART_TTL);
       const renewedAt = Date.now();
       const renewed = await renewals.exec();
       const unheld = new Map<string, string>();
@@ -410,12 +307,11 @@ export class AgentStateManager {
     return { parts, serialized: this.serializeStateForPersist(state, blob) };
   }
 
-  /** Set each part's key to a full TTL; throws unless every write succeeded. */
+  /** Set each part's key to the part TTL (blob TTL + grace); throws unless every write succeeded. */
   private async writeParts(jsonByHash: Map<string, string>): Promise<void> {
     if (!jsonByHash.size) return;
     const pipeline = this.redis.pipeline();
-    for (const [hash, json] of jsonByHash)
-      pipeline.setex(this.partKey(hash), this.DEFAULT_TTL, json);
+    for (const [hash, json] of jsonByHash) pipeline.setex(this.partKey(hash), this.PART_TTL, json);
     const writtenAt = Date.now();
     const replies = await pipeline.exec();
     const failed = replies?.find(([error]) => error);
@@ -423,83 +319,202 @@ export class AgentStateManager {
     for (const [hash, json] of jsonByHash) statePartCache.confirm(hash, json, writtenAt);
   }
 
-  /**
-   * Queue a prepared save's part renewals on `pipeline`, in the same MULTI as the blob. Every part
-   * is renewed in lockstep with the blob, so it outlives every operation that refers to it. Call
-   * it first on the MULTI: `settleSave` reads the part replies by position.
-   */
-  private queueParts(
-    pipeline: ReturnType<Redis['multi']>,
+  private async withSaveLock<T>(
     operationId: string,
-    prepared: PreparedSave,
-  ): void {
-    if (!prepared.parts) {
-      // Keep the legacy tool set alive in lockstep with the blob so a long run
-      // never loads a stripped blob whose tool set has expired.
-      pipeline.expire(this.toolSetKey(operationId), this.DEFAULT_TTL);
-      return;
+    run: (lockExpiresAt: number) => Promise<T>,
+  ): Promise<T> {
+    const lockKey = `${this.SAVE_LOCK_PREFIX}:${operationId}`;
+    const token = randomUUID();
+    const deadline = Date.now() + SAVE_LOCK_WAIT_MS;
+    let attempt = 0;
+    let acquiredAt: number | undefined;
+    while (acquiredAt === undefined) {
+      const attemptAt = Date.now();
+      const result = await this.redis.set(lockKey, token, 'PX', SAVE_LOCK_TTL_MS, 'NX');
+      if (result === 'OK') {
+        acquiredAt = attemptAt;
+        break;
+      }
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error('Timed out waiting for agent state save lock');
+      const delay = Math.min(
+        remaining,
+        Math.min(50, 10 + attempt * 10) + Math.floor(Math.random() * 10),
+      );
+      attempt += 1;
+      await new Promise((resolve) => setTimeout(resolve, delay));
     }
-    for (const hash of prepared.parts.keys()) pipeline.expire(this.partKey(hash), this.DEFAULT_TTL);
+    try {
+      return await run(acquiredAt + SAVE_LOCK_TTL_MS);
+    } finally {
+      await this.redis
+        .eval(RELEASE_OWNED_LOCK_SCRIPT, 1, lockKey, token)
+        .catch((error) => log('[%s] Failed to release save lock: %O', operationId, error));
+    }
   }
 
-  /**
-   * Check a save's MULTI replies. ioredis resolves a MULTI whose commands fail one by one, and
-   * Redis runs the rest, so the blob may already be stored when a part's renewal found no key:
-   * Redis dropped it after this process last confirmed it. Such a part is written again before
-   * anything else, so the stored blob refers to a missing part for one round trip at most. Then
-   * any failed command fails the save.
-   */
-  private async settleSave(
-    prepared: PreparedSave,
-    replies: [Error | null, unknown][] | null,
+  /** Confirm renewed parts, re-write evicted ones without masking `firstError`, and rethrow. */
+  private async settlePartReplies(
+    entries: [string, string][],
+    replies: [Error | null, unknown][],
     sentAt: number,
-  ): Promise<[Error | null, unknown][]> {
-    if (!replies) throw new Error('Agent state save transaction was aborted');
-
-    // Parts are queued first, in map order (see `queueParts`).
+    priorError?: Error | null,
+  ): Promise<void> {
     const dropped = new Map<string, string>();
-    [...(prepared.parts ?? [])].forEach(([hash, json], index) => {
-      if (replies[index]?.[1] === 1) statePartCache.confirm(hash, json, sentAt);
+    let firstError: Error | undefined = priorError ?? undefined;
+    entries.forEach(([hash, json], index) => {
+      const entry = replies[index];
+      if (!entry) {
+        firstError ??= new Error('Agent state part renewal was incomplete');
+        return;
+      }
+      const [error, reply] = entry;
+      if (error) firstError ??= error;
+      else if (reply === 1) statePartCache.confirm(hash, json, sentAt);
       else dropped.set(hash, json);
     });
     if (dropped.size) {
       log('Re-writing %d agent state part(s) Redis dropped', dropped.size);
-      await this.writeParts(dropped);
+      try {
+        await this.writeParts(dropped);
+      } catch (error) {
+        if (!firstError) throw error;
+        log('Failed to re-write dropped part(s) after error: %O', error);
+      }
     }
-
-    const failed = replies.find(([error]) => error);
-    if (failed) throw failed[0];
-    return replies;
+    if (firstError) throw firstError;
   }
 
   /**
-   * Queue the status and totals of a saved state on `pipeline`. The old status is read in the same
-   * MULTI, so a caller detecting a transition sees the status this save replaced. Every save writes
-   * `lastActiveAt` and a fresh `stateRevision`, which is how a load tells that the blob is still
-   * the one it has in memory: `lastActiveAt` also covers an instance that writes no revision.
-   * Queued last on the MULTI: `previousStatusOf` reads the old status from the end.
+   * Renew parts before writing the blob on Redis Cluster so a failed renewal never advances
+   * `stateKey`'s TTL past its parts. Reply errors throw without triggering full re-uploads.
    */
-  private queueMetadata(
-    pipeline: ReturnType<Redis['multi']>,
+  private async renewParts(parts: Map<string, string>): Promise<void> {
+    if (!parts.size) return;
+    const entries = [...parts];
+    const pipeline = this.redis.pipeline();
+    for (const [hash] of entries) pipeline.expire(this.partKey(hash), this.PART_TTL);
+    const sentAt = Date.now();
+    const replies = await pipeline.exec();
+    if (!replies) throw new Error('Agent state part renewal was aborted');
+    await this.settlePartReplies(entries, replies, sentAt);
+  }
+
+  /**
+   * Run an operation save (including part renewals) as one atomic MULTI on standalone Redis.
+   * On cross-slot clients, renew parts before taking a save lock and committing metadata with a
+   * revision fence. Without `{operationId}` hash tags, a writer stalling past `SAVE_LOCK_TTL_MS`
+   * can still overwrite `stateKey`/`stepsKey`: its own metadata commit is rejected, or if it lands
+   * between another writer's body and EVAL, that writer can succeed while Redis holds the delayed
+   * blob until hash tags colocate the operation keys.
+   */
+  private async execOpSave(
+    operationId: string,
+    metaKey: string,
+    pendingParts: Map<string, string>,
+    payload: Pick<
+      AgentOperationMetadata,
+      'lastActiveAt' | 'status' | 'totalCost' | 'totalSteps'
+    > & {
+      stateRevision: string;
+    },
+    queueBody: (pipeline: ReturnType<Redis['multi']>) => void,
+  ): Promise<AgentState['status'] | undefined> {
+    if (!crossSlotClients.has(this.redis)) {
+      const multi = this.redis.multi();
+      const pendingEntries = [...pendingParts];
+      for (const [hash] of pendingEntries) multi.expire(this.partKey(hash), this.PART_TTL);
+      queueBody(multi);
+      // Queued last so `previousStatusOf` reads the old status from the end.
+      multi.hget(metaKey, 'status');
+      multi.hmset(metaKey, payload as any);
+      multi.expire(metaKey, this.DEFAULT_TTL);
+      const sentAt = Date.now();
+      let rawReplies: [Error | null, unknown][] | null | undefined;
+      try {
+        rawReplies = await multi.exec();
+      } catch (error) {
+        // Only retry on a rejected EXEC; resolved reply errors may already have executed LPUSH.
+        if (!isCrossSlotError(error)) throw error;
+        crossSlotClients.add(this.redis);
+        log('[%s] Save MULTI crosses hash slots, caching cluster fallback', operationId);
+      }
+      if (rawReplies !== undefined) {
+        // Inspect replies outside the retry catch so a resolved CROSSSLOT reply never replays LPUSH.
+        if (!rawReplies) throw new Error('Agent state save transaction was aborted');
+        const opError = rawReplies.find(([error]) => error)?.[0];
+        if (isCrossSlotError(opError)) crossSlotClients.add(this.redis);
+        await this.settlePartReplies(pendingEntries, rawReplies, sentAt, opError);
+        return previousStatusOf(rawReplies);
+      }
+    }
+
+    await this.renewParts(pendingParts);
+
+    return this.withSaveLock(operationId, async (lockExpiresAt) => {
+      const [expectedRev, expectedAt] = await this.redis.hmget(
+        metaKey,
+        'stateRevision',
+        'lastActiveAt',
+      );
+      if (Date.now() >= lockExpiresAt - SAVE_LOCK_SEND_MARGIN_MS) {
+        throw new Error('Agent state save lock expired before write');
+      }
+      const body = this.redis.pipeline();
+      queueBody(body);
+      unwrapRedisReplies(await body.exec(), 'Redis save pipeline was aborted');
+      const committed = await this.redis.eval(
+        COMMIT_FENCED_META_SCRIPT,
+        1,
+        metaKey,
+        expectedRev ?? '',
+        expectedAt ?? '',
+        String(this.DEFAULT_TTL),
+        ...Object.entries(payload).flatMap(([field, value]) => [field, String(value)]),
+      );
+      if (!Array.isArray(committed)) {
+        throw new Error('Agent state save conflicted with a concurrent update');
+      }
+      return (committed[0] ?? undefined) as AgentState['status'] | undefined;
+    });
+  }
+
+  /** Persist state (+ optional extra body commands), part renewals, and metadata. */
+  private async persistSave(
     operationId: string,
     state: AgentState,
-  ): Omit<SavedBlob, 'serialized'> {
-    // A MULTI can store the blob and still fail on the metadata, which would leave an older
-    // entry's revision in place next to the new blob.
+    prepared: PreparedSave,
+    queueBodyExtra?: (pipeline: ReturnType<Redis['multi']>) => void,
+  ): Promise<{
+    fence: Omit<SavedBlob, 'serialized'>;
+    previousStatus: AgentState['status'] | undefined;
+  }> {
+    // A save can store the blob and still fail on metadata, leaving an older revision beside it.
     this.savedBlobs.delete(operationId);
+    const stateKey = `${this.STATE_PREFIX}:${operationId}`;
     const metaKey = `${this.METADATA_PREFIX}:${operationId}`;
+    // `lastActiveAt` also covers rolling-deploy instances that write no `stateRevision`.
     const lastActiveAt = new Date().toISOString();
     const stateRevision = randomUUID();
-    const metadata: Partial<AgentOperationMetadata> = {
+    const payload = {
       lastActiveAt,
+      stateRevision,
       status: state.status,
       totalCost: state.cost?.total || 0,
       totalSteps: getLlmCallCount(state),
     };
-    pipeline.hget(metaKey, 'status');
-    pipeline.hmset(metaKey, { ...metadata, stateRevision } as any);
-    pipeline.expire(metaKey, this.DEFAULT_TTL);
-    return { lastActiveAt, stateRevision };
+    const previousStatus = await this.execOpSave(
+      operationId,
+      metaKey,
+      prepared.parts ?? new Map(),
+      payload,
+      (p) => {
+        if (!prepared.parts) p.expire(this.toolSetKey(operationId), this.DEFAULT_TTL);
+        p.setex(stateKey, this.DEFAULT_TTL, prepared.serialized);
+        queueBodyExtra?.(p);
+      },
+    );
+    return { fence: { lastActiveAt, stateRevision }, previousStatus };
   }
 
   /** The blob to load: the one saved here when Redis still holds it, else Redis' copy. */
@@ -534,7 +549,10 @@ export class AgentStateManager {
       else jsonByHash.set(hash, json);
     }
     if (unseen.length) {
-      const values = await this.redis.mget(...unseen.map((hash) => this.partKey(hash)));
+      const values = await pipelineGet(
+        this.redis,
+        unseen.map((hash) => this.partKey(hash)),
+      );
       unseen.forEach((hash, index) => {
         const json = values[index];
         if (json == null) return;
@@ -588,24 +606,15 @@ export class AgentStateManager {
    * Save Agent state
    */
   async saveAgentState(operationId: string, state: AgentState): Promise<SaveStateResult> {
-    const stateKey = `${this.STATE_PREFIX}:${operationId}`;
-
     try {
       const layout = await resolveLayout(state.origin?.userId);
       const prepared = await this.prepareSave(operationId, state, layout);
-      // One MULTI, like `saveStepResult`: `loadAgentStatus` reads the status
-      // from the metadata hash, so it must never disagree with the blob.
-      const pipeline = this.redis.multi();
-      this.queueParts(pipeline, operationId, prepared);
-      pipeline.setex(stateKey, this.DEFAULT_TTL, prepared.serialized);
-      this.queueMetadata(pipeline, operationId, state);
-      const sentAt = Date.now();
-      const replies = await this.settleSave(prepared, await pipeline.exec(), sentAt);
+      const { previousStatus } = await this.persistSave(operationId, state, prepared);
 
       // State change events are recorded through the events array in saveStepResult
 
       log('[%s] Saved state for step %d', operationId, state.stepCount);
-      return { previousStatus: previousStatusOf(replies) };
+      return { previousStatus };
     } catch (error) {
       console.error('Failed to save agent state:', error);
       throw error;
@@ -725,41 +734,30 @@ export class AgentStateManager {
       const layout = await resolveLayout(stepResult.newState.origin?.userId);
       const prepared = await this.prepareSave(operationId, stepResult.newState, layout);
 
-      const pipeline = this.redis.multi();
-
-      // Save latest state
-      const stateKey = `${this.STATE_PREFIX}:${operationId}`;
-      this.queueParts(pipeline, operationId, prepared);
-      pipeline.setex(stateKey, this.DEFAULT_TTL, prepared.serialized);
-
-      // Save step history
+      // Save latest state and step history (`stepResult.events` is not persisted; nothing reads it back).
       const stepsKey = `${this.STEPS_PREFIX}:${operationId}`;
-      const stepData = {
+      const serializedStep = JSON.stringify({
         context: stepResult.nextContext,
         cost: stepResult.newState.cost?.total || 0,
         executionTime: stepResult.executionTime,
         status: stepResult.newState.status,
         stepIndex: stepResult.stepIndex,
         timestamp: Date.now(),
-      };
-
-      pipeline.lpush(stepsKey, JSON.stringify(stepData));
-      pipeline.ltrim(stepsKey, 0, 199); // Keep most recent 200 steps
-      pipeline.expire(stepsKey, this.DEFAULT_TTL);
-
-      // `stepResult.events` is intentionally NOT persisted: nothing ever read
-      // the `agent_runtime_events` list back — the same events already reach
-      // clients through the live stream and land durably in the operation
-      // trace, so the list only duplicated every streamed byte into Redis.
-
-      const fence = this.queueMetadata(pipeline, operationId, stepResult.newState);
-
-      const sentAt = Date.now();
-      const replies = await this.settleSave(prepared, await pipeline.exec(), sentAt);
+      });
+      const { fence, previousStatus } = await this.persistSave(
+        operationId,
+        stepResult.newState,
+        prepared,
+        (pipeline) => {
+          pipeline.lpush(stepsKey, serializedStep);
+          pipeline.ltrim(stepsKey, 0, 199); // Keep most recent 200 steps
+          pipeline.expire(stepsKey, this.DEFAULT_TTL);
+        },
+      );
       this.savedBlobs.set(operationId, { ...fence, serialized: prepared.serialized });
 
       log('[%s:%d] Saved step result', operationId, stepResult.stepIndex);
-      return { previousStatus: previousStatusOf(replies) };
+      return { previousStatus };
     } catch (error) {
       console.error('Failed to save step result:', error);
       throw error;
@@ -903,7 +901,7 @@ export class AgentStateManager {
     try {
       toolSetJsonCache.delete(operationId);
       this.savedBlobs.delete(operationId);
-      await this.redis.del(...keys);
+      await pipelineDel(this.redis, keys);
       log('Deleted operation %s', operationId);
     } catch (error) {
       console.error('Failed to delete agent operation:', error);
@@ -1044,13 +1042,16 @@ export class AgentStateManager {
   }
 
   /**
-   * Owner-scoped, and best-effort on failure: a stale envelope is harmless. It
-   * only ever resumes a step whose index is ahead of the delivered one, and the
-   * next step to park overwrites it — worst case it expires with the
-   * operation's TTL. Deleting someone else's envelope is not harmless, hence
-   * the ownership check.
+   * Owner-scoped best-effort clear of the inline resume envelope (deleting
+   * another owner's envelope is unsafe, so ownership is checked against the
+   * operation lock). On Redis Cluster without `{operationId}` hash tags this
+   * 2-key script crosses slots and is skipped, leaving the envelope until TTL:
+   * a late redelivery of an older step can then resume from it and re-run that
+   * step while the operation is non-terminal (`runStep.ts`). Closing that
+   * requires hash tags or storing the owner inside the envelope itself.
    */
   async clearInlineResume(operationId: string, ownerId: string): Promise<void> {
+    if (crossSlotClients.has(this.redis)) return;
     try {
       await this.redis.eval(
         CLEAR_OWNED_INLINE_RESUME_SCRIPT,
@@ -1060,6 +1061,12 @@ export class AgentStateManager {
         ownerId,
       );
     } catch (error) {
+      if (isCrossSlotError(error)) {
+        crossSlotClients.add(this.redis);
+        // Skipped on cross-slot clusters (see docblock): neither non-atomic GET+DEL nor undeclared ARGV keys are safe.
+        log('[%s] Skipped inline resume clear on Redis Cluster CROSSSLOT', operationId);
+        return;
+      }
       console.error('Failed to clear inline resume pointer:', error);
     }
   }

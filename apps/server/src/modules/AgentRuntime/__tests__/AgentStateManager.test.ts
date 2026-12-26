@@ -708,17 +708,23 @@ describe('AgentStateManager', () => {
     });
 
     it('deleteAgentOperation removes the sentinel with the other keys', async () => {
+      const pipeline = { del: vi.fn(), exec: vi.fn(async () => []) };
+      pipeline.del.mockReturnValue(pipeline);
+      redisMock.pipeline.mockReturnValueOnce(pipeline);
+
       await stateManager.deleteAgentOperation('op-del');
 
-      expect(redisMock.del).toHaveBeenCalledWith(
-        'agent_runtime_state:op-del',
-        'agent_runtime_toolset:op-del',
-        'agent_runtime_steps:op-del',
-        'agent_runtime_meta:op-del',
-        'agent_runtime_interrupt:op-del',
-        'agent_runtime_queued_messages:op-del',
-        'agent_runtime_inline_resume:op-del',
-      );
+      expect(redisMock.del).not.toHaveBeenCalled();
+      expect(pipeline.del.mock.calls).toEqual([
+        ['agent_runtime_state:op-del'],
+        ['agent_runtime_toolset:op-del'],
+        ['agent_runtime_steps:op-del'],
+        ['agent_runtime_meta:op-del'],
+        ['agent_runtime_interrupt:op-del'],
+        ['agent_runtime_queued_messages:op-del'],
+        ['agent_runtime_inline_resume:op-del'],
+      ]);
+      expect(pipeline.exec).toHaveBeenCalledTimes(1);
     });
   });
 

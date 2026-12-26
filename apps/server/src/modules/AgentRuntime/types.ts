@@ -3,19 +3,78 @@ import type {
   LlmExecuteData,
   ToolExecuteData,
 } from '@lobechat/agent-gateway-client';
-import { type AgentState } from '@lobechat/agent-runtime';
+import {
+  type AgentEvent,
+  type AgentRuntimeContext,
+  type AgentState,
+} from '@lobechat/agent-runtime';
 import { type FollowUpBehavior, type UIChatMessage } from '@lobechat/types';
 
-import {
-  type AgentOperationMetadata,
-  type SaveStateResult,
-  type StepResult,
-} from './AgentStateManager';
 import {
   type StreamChunkData,
   type StreamEvent,
   type StreamHistoryPage,
 } from './StreamEventManager';
+
+/** What a save replaced. */
+export interface SaveStateResult {
+  /** The persisted status right before this save; absent when there was none. */
+  previousStatus?: AgentState['status'];
+}
+
+export interface StepResult {
+  events?: AgentEvent[];
+  executionTime: number;
+  newState: AgentState;
+  nextContext?: AgentRuntimeContext;
+  stepIndex: number;
+}
+
+export interface AgentOperationMetadata {
+  /**
+   * The client that started this operation renders structured recovery cards
+   * inside failed image-generation tool results (`image_tool_error_card`).
+   * Stored in the small metadata hash so continuations and member runs can read
+   * it without loading the full `agent_runtime_state` blob.
+   */
+  acceptsImageToolErrorCard?: boolean;
+  /**
+   * The client that started this operation handles `member_runtime_end`. Only
+   * then does the Gateway stream notifier rename a mirrored group member's
+   * terminal on this operation's channel; a client released before the rename
+   * still gets the verbatim `agent_runtime_end` it retires member columns on.
+   */
+  acceptsMemberRuntimeEnd?: boolean;
+  createdAt: string;
+  lastActiveAt: string;
+  /**
+   * When set, the Gateway stream notifier mirrors this operation's stream events
+   * onto the named operation's Gateway channel as well (single-connection
+   * multiplexing). Used so a broadcast member's streaming events also flow down
+   * the supervisor's existing WebSocket — the supervisor's own operationId —
+   * instead of stranding on a member channel nobody subscribes to.
+   */
+  mirrorToOperationId?: string;
+  modelRuntimeConfig?: any;
+  status: AgentState['status'];
+  /**
+   * Gateway WS channel owner when it differs from the executing user. For
+   * shared-agent visitor runs the operation EXECUTES as the creator
+   * (`userId`), but only the visitor may subscribe to its stream — the
+   * gateway registers the channel under this id and rejects other subs.
+   */
+  streamOwnerUserId?: string;
+  totalCost: number;
+  totalSteps: number;
+  userId?: string;
+  /**
+   * Workspace the operation runs in (null/undefined = personal). Persisted so
+   * queue workers (e.g. QStash `runStep`) can reconstruct a workspace-scoped
+   * runtime; without it the runtime is personal-scoped and message/topic
+   * lookups miss workspace-scoped rows.
+   */
+  workspaceId?: string;
+}
 
 export interface PublishAgentRuntimeEndParams {
   finalState: any;
