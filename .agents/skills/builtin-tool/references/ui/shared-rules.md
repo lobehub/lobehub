@@ -54,13 +54,13 @@ An expanded call is one outlined panel, whatever the tool. It comes from `@lobec
 
 **The rules**
 
-1. **The title row is the title.** The panel has no header. Do not repeat the action, the file name, the query, the current step or the count: `InspectorRow` right above says them. If nothing is left to show, return `null`.
+1. **The title row is the title.** The panel has no header. Do not repeat the action, the file name, the query, the current step or the count: `InspectorRow` right above says them. Success is the tick there, so no "Sent" or "Done" line. If nothing is left to show, return `null`.
 2. **One outline, no fill, no box inside.** Parts are sections split by a hairline, which the panel draws. No grey block for output, no colored stripe, no card in a card.
 3. **Everything starts on the same line.** Section padding is 8 / 12 px. Never indent a panel to set it apart.
 4. **Three text levels.** Content in the chat font, labels and figures at 12px `colorTextTertiary`, code and terminal output at 12px in the code font.
 5. **Color is a state, on an icon.** Green, blue and red belong to status icons, diffs and stderr of a failed command. Not to titles or borders.
-6. **Long content scrolls at 240px** inside its section. Pass `maxHeight={false}` only while streaming or when the content scrolls by itself.
-7. **Every word is translated, every id has a name.** Labels go through `t()`. Show an agent, a task or a connector by avatar and name; a raw id is never content.
+6. **Long content scrolls at 240px** inside its section, and a faded edge says there is more. A long plan opens at its current step. Give a part that sits above others a lower limit (a system prompt above the tools: 160px). Text that grows past its limit while it is written takes `follow`. Pass `maxHeight={false}` only when the content scrolls by itself.
+7. **Every word is translated, every id has a name.** Labels go through `t()`; say "From … To …" in words, an arrow alone is a riddle. Show an agent, a task or a connector by avatar and name; a raw id is never content.
 
 **What goes in**
 
@@ -73,7 +73,8 @@ An expanded call is one outlined panel, whatever the tool. It comes from `@lobec
 | Files, agents, pages, models               | `ToolResultList` + `ToolResultRow`     |
 | Plan and progress                          | `ToolResultSteps`                      |
 | Short label and value pairs                | `ToolResultFields`                     |
-| Delivered, waiting for someone, refused    | `ToolResultStatus`                     |
+| Waiting for someone, refused, failed       | `ToolResultStatus`                     |
+| A command that printed nothing             | `ToolResultNoOutput`                   |
 | Nothing came back                          | `ToolResultEmpty`: one line, no icon   |
 | Pictures                                   | `ToolResultImages`, without a panel    |
 | Anything else (a table, a player, a chart) | `ToolResultSection`                    |

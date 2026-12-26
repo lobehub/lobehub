@@ -541,7 +541,6 @@
   "builtins.lobe-agent-management.inspector.updateAgent.title": "更新代理",
   "builtins.lobe-agent-management.inspector.updatePrompt.title": "更新提示词",
   "builtins.lobe-agent-management.render.installPlugin.failed": "安装失败",
-  "builtins.lobe-agent-management.render.installPlugin.success": "安装成功",
   "builtins.lobe-agent-management.title": "代理管理器",
   "builtins.lobe-agent.apiName.analyzeMedia": "分析媒体",
   "builtins.lobe-agent.apiName.analyzeMedia.mediaCount": "{{count}} 个媒体",
@@ -649,7 +648,6 @@
   "builtins.lobe-claude-code.agent.result": "结果",
   "builtins.lobe-claude-code.askUserQuestion.noAnswer": "未收到回答——模型在没有用户输入的情况下继续。",
   "builtins.lobe-claude-code.askUserQuestion.notAnswered": "未作答",
-  "builtins.lobe-claude-code.sendMessage.sent": "已发送",
   "builtins.lobe-claude-code.sendMessage.title": "给子代理发消息",
   "builtins.lobe-claude-code.task.create.completed": "已创建任务",
   "builtins.lobe-claude-code.task.create.loading": "正在创建任务",
@@ -1401,6 +1399,9 @@
   "toolResult.agent.title": "名称",
   "toolResult.agent.untitled": "未命名助理",
   "toolResult.failed": "调用失败",
+  "toolResult.move.from": "从 {{path}}",
+  "toolResult.move.to": "到 {{path}}",
+  "toolResult.noOutput": "已执行完，没有输出",
   "unknownError": "未知错误",
   "unknownPlugin": "未知工具"
 }

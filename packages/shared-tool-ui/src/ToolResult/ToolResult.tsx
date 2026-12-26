@@ -1,15 +1,14 @@
 'use client';
 
-import { cx, Text } from '@lobehub/ui';
+import { cx, ScrollShadow, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { memo, type ReactNode } from 'react';
+import { memo, type ReactNode, type Ref, useEffect, useRef } from 'react';
 
 /** Longest a section grows before it scrolls on its own. */
 export const TOOL_RESULT_MAX_HEIGHT = 240;
 
 const styles = stylex.create({
-  body: (maxHeight: number) => ({ maxHeight, overflow: 'auto' }),
   flush: { paddingBlock: '0', paddingInline: '0' },
   label: { fontSize: '12px', color: cssVar.colorTextTertiary },
   labelRow: {
@@ -65,12 +64,44 @@ export const ToolResult = memo<ToolResultProps>(({ children, className, id }) =>
 
 ToolResult.displayName = 'ToolResult';
 
+/** Keep the end in sight while content is being written, until the reader scrolls up. */
+const FollowEnd = memo<{ children?: ReactNode }>(({ children }) => {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const content = ref.current;
+    const scroller = content?.parentElement;
+    if (!content || !scroller) return;
+
+    let atEnd = true;
+    const onScroll = () => {
+      atEnd = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 24;
+    };
+    const observer = new ResizeObserver(() => {
+      if (atEnd) scroller.scrollTop = scroller.scrollHeight;
+    });
+
+    scroller.addEventListener('scroll', onScroll);
+    observer.observe(content);
+    return () => {
+      scroller.removeEventListener('scroll', onScroll);
+      observer.disconnect();
+    };
+  }, []);
+
+  return <div ref={ref}>{children}</div>;
+});
+
+FollowEnd.displayName = 'ToolResultFollowEnd';
+
 export interface ToolResultSectionProps {
   /** A control that belongs to this section, at the end of the label's line. */
   action?: ReactNode;
   children?: ReactNode;
   /** Drop the padding, for content that brings its own rows or gutter. */
   flush?: boolean;
+  /** Content is still being written: scroll along with its end. */
+  follow?: boolean;
   /**
    * What this part is, when the content alone does not tell (instruction next to
    * reply, arguments next to response). Never repeat the title row here.
@@ -78,10 +109,12 @@ export interface ToolResultSectionProps {
   label?: ReactNode;
   /** `false` when the content scrolls by itself or must never be cut. */
   maxHeight?: number | false;
+  /** The element that scrolls. */
+  scrollRef?: Ref<HTMLDivElement>;
 }
 
 export const ToolResultSection = memo<ToolResultSectionProps>(
-  ({ action, children, flush, label, maxHeight = TOOL_RESULT_MAX_HEIGHT }) => (
+  ({ action, children, flush, follow, label, maxHeight = TOOL_RESULT_MAX_HEIGHT, scrollRef }) => (
     <div {...stylex.props(styles.section, flush && styles.flush)}>
       {(label || action) && (
         <div {...stylex.props(styles.labelRow, flush && styles.labelRowFlush)}>
@@ -92,7 +125,10 @@ export const ToolResultSection = memo<ToolResultSectionProps>(
       {maxHeight === false ? (
         children
       ) : (
-        <div {...stylex.props(styles.body(maxHeight))}>{children}</div>
+        // The faded edge is what tells there is more: scrollbars are hidden until used.
+        <ScrollShadow ref={scrollRef} style={{ maxHeight }}>
+          {follow ? <FollowEnd>{children}</FollowEnd> : children}
+        </ScrollShadow>
       )}
     </div>
   ),

@@ -8,7 +8,7 @@ import type { CreateAgentParams } from '../../../types';
 import { AgentConfigSections } from '../../components/AgentConfigSections';
 
 export const CreateAgentStreaming = memo<BuiltinStreamingProps<CreateAgentParams>>(({ args }) => {
-  const { title, description, systemRole, plugins, model, provider } = args || {};
+  const { avatar, title, description, systemRole, plugins, model, provider } = args || {};
 
   if (!title && !description && !systemRole && !plugins?.length) return null;
 
@@ -16,6 +16,7 @@ export const CreateAgentStreaming = memo<BuiltinStreamingProps<CreateAgentParams
     <ToolResult>
       <AgentConfigSections
         animated
+        avatar={avatar}
         description={description}
         model={model}
         plugins={plugins}

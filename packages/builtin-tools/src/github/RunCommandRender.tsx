@@ -1,6 +1,12 @@
 'use client';
 
-import { ToolResult, ToolResultCode, ToolResultOutput } from '@lobechat/shared-tool-ui/tool-result';
+import { isCommandFinished } from '@lobechat/shared-tool-ui/run-command';
+import {
+  ToolResult,
+  ToolResultCode,
+  ToolResultNoOutput,
+  ToolResultOutput,
+} from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
 import { memo, useMemo } from 'react';
 
@@ -41,6 +47,7 @@ const GithubRunCommandRender = memo<
         </ToolResultCode>
       )}
       {stderr && <ToolResultOutput error={failed}>{stderr}</ToolResultOutput>}
+      {!outputBody && !stderr && isCommandFinished(pluginState) && <ToolResultNoOutput />}
     </ToolResult>
   );
 });

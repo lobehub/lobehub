@@ -4,6 +4,9 @@ import { ToolResult } from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
 import { memo } from 'react';
 
+import { useAgentStore } from '@/store/agent';
+import { agentSelectors } from '@/store/agent/selectors';
+
 import type { UpdateAgentParams } from '../../../types';
 import { AgentConfigSections } from '../../components/AgentConfigSections';
 
@@ -25,11 +28,20 @@ export const UpdateAgentRender = memo<BuiltinRenderProps<UpdateAgentParams>>(({ 
   const config = safeParse(args?.config);
   const meta = safeParse(args?.meta);
 
+  const agentId = args?.agentId;
+  const agent = useAgentStore((s) =>
+    agentId ? agentSelectors.getAgentMetaById(agentId)(s) : undefined,
+  );
+
   const changes = {
+    avatar: meta?.avatar,
+    backgroundColor: meta?.backgroundColor,
     description: meta?.description,
     model: config?.model,
+    plugins: config?.plugins,
     provider: config?.provider,
     systemRole: config?.systemRole,
+    tags: meta?.tags,
     title: meta?.title,
   };
 
@@ -37,7 +49,14 @@ export const UpdateAgentRender = memo<BuiltinRenderProps<UpdateAgentParams>>(({ 
 
   return (
     <ToolResult>
-      <AgentConfigSections {...changes} />
+      <AgentConfigSections
+        {...changes}
+        agentId={agentId}
+        // A renamed agent keeps its face, and one with a new face keeps its name.
+        avatar={changes.avatar || (changes.title && agent?.avatar)}
+        backgroundColor={changes.backgroundColor || agent?.backgroundColor}
+        title={changes.title || (changes.avatar && agent?.title)}
+      />
     </ToolResult>
   );
 });

@@ -4,7 +4,7 @@ import { cx, Icon, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { Circle, CircleArrowRight, CircleCheckBig } from 'lucide-react';
-import { Fragment, type KeyboardEvent, memo, type ReactNode } from 'react';
+import { Fragment, type KeyboardEvent, memo, type ReactNode, useLayoutEffect, useRef } from 'react';
 
 import { ToolResultSection, type ToolResultSectionProps } from './ToolResult';
 
@@ -49,7 +49,7 @@ const styles = stylex.create({
   title: { display: 'flex', gap: '6px', alignItems: 'center', minWidth: '0' },
 });
 
-type SectionProps = Pick<ToolResultSectionProps, 'action' | 'label' | 'maxHeight'>;
+type SectionProps = Pick<ToolResultSectionProps, 'action' | 'label' | 'maxHeight' | 'scrollRef'>;
 
 export interface ToolResultListProps extends SectionProps {
   children: ReactNode;
@@ -134,26 +134,41 @@ const STEP_ICONS = {
   todo: { color: cssVar.colorTextQuaternary, icon: Circle },
 } as const;
 
-/** A plan and how far it got. The title row carries the current step and the count. */
-export const ToolResultSteps = memo<ToolResultStepsProps>(({ items, ...section }) => (
-  <ToolResultList maxHeight={false} {...section}>
-    {items.map(({ status, text }, index) => (
-      <div {...stylex.props(styles.row)} data-status={status} key={index}>
-        <Icon icon={STEP_ICONS[status].icon} style={{ color: STEP_ICONS[status].color }} />
-        <span
-          {...stylex.props(
-            styles.stepText,
-            status === 'completed' && styles.stepDone,
-            status === 'processing' && styles.stepNow,
-            status === 'todo' && styles.stepTodo,
-          )}
-        >
-          {text}
-        </span>
-      </div>
-    ))}
-  </ToolResultList>
-));
+/**
+ * A plan and how far it got. The title row carries the current step and the
+ * count. A long plan opens at the current step, with the one before it in view.
+ */
+export const ToolResultSteps = memo<ToolResultStepsProps>(({ items, ...section }) => {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const processing = items.findIndex(({ status }) => status === 'processing');
+  const current = processing < 0 ? items.findIndex(({ status }) => status === 'todo') : processing;
+
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    const before = scroller?.querySelectorAll<HTMLElement>('[data-status]')[current - 1];
+    if (scroller && before) scroller.scrollTop = before.offsetTop;
+  }, [current]);
+
+  return (
+    <ToolResultList {...section} scrollRef={scrollRef}>
+      {items.map(({ status, text }, index) => (
+        <div {...stylex.props(styles.row)} data-status={status} key={index}>
+          <Icon icon={STEP_ICONS[status].icon} style={{ color: STEP_ICONS[status].color }} />
+          <span
+            {...stylex.props(
+              styles.stepText,
+              status === 'completed' && styles.stepDone,
+              status === 'processing' && styles.stepNow,
+              status === 'todo' && styles.stepTodo,
+            )}
+          >
+            {text}
+          </span>
+        </div>
+      ))}
+    </ToolResultList>
+  );
+});
 
 ToolResultSteps.displayName = 'ToolResultSteps';
 
