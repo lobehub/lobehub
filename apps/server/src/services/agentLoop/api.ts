@@ -5,6 +5,7 @@ import { SignJWT } from 'jose';
 import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
+import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
 import { router } from '@/libs/trpc/lambda';
 import { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { aiAgentBaseProcedure } from '@/server/routers/lambda/aiAgent/procedures';
@@ -75,10 +76,17 @@ export const loopHttpApi = router({
     await assertDeviceOperable(ctx, input.deviceId, 'connect a device');
     let deviceGrantRevision: string | undefined;
     if (input.kind === 'terminal') {
-      await assertDeviceExecAllowed(ctx, input.deviceId);
-      if (device.userId !== ctx.userId) {
-        if (!config.LOOP_DEVICE_GRANT_TOKEN) revoked();
-        const grant = await workspaceDeviceGrant(ctx.serverDB, ctx, input.deviceId);
+      const isOwn = device.userId === ctx.userId;
+      if (!isOwn && !config.LOOP_DEVICE_GRANT_TOKEN) revoked();
+      // Opening one runs a command, so it uses up a grant for a single command. The gateway opens
+      // each terminal ID once. Following the output runs nothing.
+      const { grantId, singleUse } = await assertDeviceExecAllowed(ctx, input.deviceId, {
+        consume: input.access === 'write',
+      });
+      if (grantId && !singleUse && ctx.workspaceId)
+        await new DeviceExecGrantModel(ctx.serverDB, ctx.workspaceId).touch(grantId);
+      if (!isOwn) {
+        const grant = await workspaceDeviceGrant(ctx.serverDB, ctx, input.deviceId, grantId);
         if (!grant || grant.deviceOwnerId !== device.userId) revoked();
         deviceGrantRevision = grant.deviceGrantRevision;
       }

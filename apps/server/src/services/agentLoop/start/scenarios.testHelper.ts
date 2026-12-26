@@ -570,6 +570,33 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
       answer,
     ],
   }),
+  // The app made that worktree for one earlier topic, so a new run starts in the source.
+  'a device whose saved directory still names the worktree of another topic': (place) => ({
+    agent: {
+      ...agentMode,
+      agencyConfig: {
+        boundDeviceId: place.id('device'),
+        executionTarget: 'device',
+        workingDirByDevice: {
+          [place.id('device')]: {
+            git: { activeWorktree: '/worktrees/old', autoCreated: true, branch: 'old' },
+            path: '/work/source',
+            repoType: 'git',
+            sessionPath: '/worktrees/old',
+          },
+        },
+      },
+    },
+    prepare: () => addDevice(place),
+    replies: [
+      activate('call_0', 'lobe-local-system'),
+      call('call_1', 'lobe-local-system____runCommand', {
+        command: 'echo 42',
+        description: 'Say it',
+      }),
+      answer,
+    ],
+  }),
   'a device where a command fails and another one says very much': (place) => ({
     agent: {
       ...agentMode,
@@ -738,6 +765,18 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
     agent: { ...agentMode, plugins: ['multiply'] },
     prepare: () => addSkill(place).then(() => {}),
     replies: [call('call_1', 'builtin-skills____activateSkill', { name: 'multiply' }), answer],
+  }),
+  'a reference of a skill that the model reads': () => ({
+    agent: { ...agentMode, plugins: ['lobehub'] },
+    replies: [
+      call('call_0', 'builtin-skills____activateSkill', { name: 'lobehub' }),
+      call('call_1', 'builtin-skills____readReference', {
+        id: 'lobehub',
+        path: 'references/device',
+      }),
+      answer,
+    ],
+    showing: 'late',
   }),
   'a sub-agent': () => ({
     agent: agentMode,

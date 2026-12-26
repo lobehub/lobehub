@@ -32,7 +32,7 @@ import type { ChildSource } from '../agentLoop/childTypes';
 import type { WebhookSource } from '../agentLoop/webhook';
 import type { DeviceAccessReason } from './deviceAccessPolicy';
 import type { RunFacts } from './runFacts';
-import type { AgentShareGate } from './shareGate';
+import type { AgentShareGate } from './shareGate/types';
 
 /**
  * Resolved run state shared by the {@link AiAgentService.execAgent} pipeline

@@ -5,7 +5,10 @@ import { createLambdaContext } from '@/libs/trpc/lambda/context';
 
 import agentLoopApi from './agentLoopApi';
 
-const { findActive } = vi.hoisted(() => ({ findActive: vi.fn() }));
+const { acquireActive, findActive } = vi.hoisted(() => ({
+  acquireActive: vi.fn(),
+  findActive: vi.fn(),
+}));
 vi.mock('@/libs/trpc/lambda/context', () => ({ createLambdaContext: vi.fn() }));
 vi.mock('@/libs/trpc/lambda/middleware', async (original) => ({
   ...(await original<object>()),
@@ -26,11 +29,15 @@ vi.mock('@/database/models/device', async (original) => ({
 }));
 vi.mock('@/database/models/deviceExecGrant', () => ({
   DeviceExecGrantModel: class {
+    acquireActive = acquireActive;
     findActive = findActive;
   },
+  resolveExecCallerContext: async (_: unknown, { operationId }: { operationId?: string }) =>
+    operationId ? { operationId } : {},
 }));
 vi.mock('@/server/modules/AgentLoop/configuration', async (original) => {
   const deployment = {
+    LOOP_DEVICE_GRANT_TOKEN: 'd'.repeat(32),
     LOOP_DEVICE_GATEWAY_URL: 'https://devices.test',
     LOOP_DEVICE_RECEIPT_TOKEN: 'r'.repeat(32),
     LOOP_GATEWAY_JWT_SECRET: 'g'.repeat(32),
@@ -42,9 +49,9 @@ vi.mock('@/server/modules/AgentLoop/configuration', async (original) => {
   };
 });
 
-const ask = async (deviceId: string) => {
+const ask = async (deviceId: string, access = 'write') => {
   const response = await agentLoopApi.request('/tickets/terminal', {
-    body: JSON.stringify({ access: 'write', deviceId, terminalId: 'terminal' }),
+    body: JSON.stringify({ access, deviceId, terminalId: 'terminal' }),
     headers: { 'content-type': 'application/json' },
     method: 'POST',
   });
@@ -57,6 +64,7 @@ beforeEach(() => {
     workspaceId: 'team',
     workspaceRole: 'member',
   } as never);
+  acquireActive.mockResolvedValue(undefined);
   findActive.mockResolvedValue(undefined);
 });
 
@@ -65,7 +73,23 @@ it('tells a member without a grant that a shared device needs approval', async (
     403,
     { error: 'FORBIDDEN', message: expect.stringContaining('needs approval') },
   ]);
-  expect(findActive).toHaveBeenCalledWith('shared', 'member');
+  expect(acquireActive).toHaveBeenCalledWith('shared', 'member', {});
+});
+
+it('asks on behalf of the run whose token made the call, and uses nothing up to follow output', async () => {
+  vi.mocked(createLambdaContext).mockResolvedValue({
+    oidcAuth: { operation_id: 'op_go_asked' },
+    userId: 'member',
+    workspaceId: 'team',
+    workspaceRole: 'member',
+  } as never);
+  expect((await ask('shared'))[0]).toBe(403);
+  const run = { operationId: 'op_go_asked' };
+  expect(acquireActive).toHaveBeenCalledWith('shared', 'member', run);
+  acquireActive.mockClear();
+  expect((await ask('shared', 'read'))[0]).toBe(403);
+  expect(findActive).toHaveBeenCalledWith('shared', 'member', run);
+  expect(acquireActive).not.toHaveBeenCalled();
 });
 
 it('does not say so of a device that approval cannot open', async () => {

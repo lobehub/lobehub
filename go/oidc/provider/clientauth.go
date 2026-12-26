@@ -65,10 +65,7 @@ func (p *Provider) registered(row *db.OidcClient) (*clients.Client, error) {
 	}
 	client, _, err := p.parseMetadata(given, p.limits())
 	if client != nil {
-		client.IssuerSetAt = row.CreatedAt
-		if row.IssuerMigratedAt != nil {
-			client.IssuerSetAt = *row.IssuerMigratedAt
-		}
+		client.AtPublicURL = row.IssuerMigratedAt != nil
 	}
 	return client, err
 }

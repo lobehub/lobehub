@@ -49,6 +49,7 @@ vi.mock('@/database/models/deviceExecGrant', () => ({
   DeviceExecGrantModel: class {
     findActive = mocks.active;
   },
+  resolveExecCallerContext: async () => ({}),
 }));
 vi.mock('@/server/services/agentLoop/workspaceDevice', () => ({
   workspaceDeviceGrant: mocks.grant,
@@ -256,6 +257,9 @@ describe('Go terminal relay', () => {
     mocks.grant.mockResolvedValue(grant);
     await expect(read()).resolves.toEqual(message);
     expect(await proof(0)).toMatchObject({ ...grant, workspaceId: 'team' });
+    // An approval of one command does not cover a shell.
+    mocks.active.mockResolvedValueOnce({ id: 'grant', scope: 'once' });
+    await expect(read()).rejects.toMatchObject({ code: 'FORBIDDEN' });
     mocks.grant.mockResolvedValue({ ...grant, deviceOwnerId: 'other' });
     await expect(read()).rejects.toMatchObject({ code: 'FORBIDDEN' });
     mocks.grant.mockResolvedValue(undefined);

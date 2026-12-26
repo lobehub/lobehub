@@ -72,6 +72,18 @@ func (h *Hub) lookupDeviceOwner(ctx context.Context, actor, revision string, dev
 	return out.DeviceOwnerID
 }
 
+// A ticket opens its terminal once, also after that terminal has ended: the
+// approval behind it can be for a single command. The host names a new
+// terminal in every ticket.
+func (h *Hub) spendTicket(ctx context.Context, c claims) (bool, error) {
+	left := time.Until(c.ExpiresAt.Time)
+	if left <= 0 {
+		return false, nil
+	}
+	key := h.keys(c.target()).base + ":ticket:" + digest([]byte(c.Subject+"\x00"+c.TerminalID))
+	return h.db.SetNX(ctx, key, "1", left+time.Second).Result()
+}
+
 // Recheck on attachment, then on the first active frame after a short
 // lease. No polling loop or per-packet service request. The session lock
 // serializes renewals independently of all other terminals and devices.

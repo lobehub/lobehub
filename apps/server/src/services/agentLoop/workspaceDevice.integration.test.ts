@@ -3,7 +3,10 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
+import {
+  DeviceExecGrantModel,
+  type ExecGrantCallerContext,
+} from '@/database/models/deviceExecGrant';
 import { deviceExecGrants, devices, users, workspaceMembers, workspaces } from '@/database/schemas';
 
 import { resolveTerminalGrant, terminalGrantInput } from './terminalGrant';
@@ -19,6 +22,14 @@ const deviceId = 'same-hostname';
 const actor = { userId, workspaceId };
 const grants = new DeviceExecGrantModel(db, workspaceId);
 const grant = () => grants.grant({ granteeId: userId, grantedBy: holder, deviceId });
+/** What `assertDeviceExecAllowed` finds, then the access that comes of it. */
+const access = async (by?: ExecGrantCallerContext) =>
+  workspaceDeviceGrant(
+    db,
+    actor,
+    deviceId,
+    (await grants.acquireActive(deviceId, userId, by))?.grant.id,
+  );
 beforeEach(async () => {
   await db.insert(users).values([userId, holder, other].map((id) => ({ id })));
   await db.insert(workspaces).values([
@@ -51,8 +62,8 @@ afterEach(async () => {
 describe('public workspace device execution', () => {
   it('resolves the machine subject only for the original current terminal grant', async () => {
     await grant();
-    const access = await workspaceDeviceGrant(db, actor, deviceId);
-    const input = { ...actor, deviceId, deviceGrantRevision: access!.deviceGrantRevision };
+    const opened = await access();
+    const input = { ...actor, deviceId, deviceGrantRevision: opened!.deviceGrantRevision };
     expect(terminalGrantInput.safeParse({ ...input, deviceOwnerId: other }).success).toBe(false);
     expect(await resolveTerminalGrant(db, input)).toEqual({ deviceOwnerId: holder });
     await expect(resolveTerminalGrant(db, { ...input, userId: other })).rejects.toMatchObject({
@@ -72,7 +83,7 @@ describe('public workspace device execution', () => {
       eq(workspaceMembers.workspaceId, workspaceId),
       eq(workspaceMembers.userId, userId),
     );
-    const read = () => workspaceDeviceGrant(db, actor, deviceId);
+    const read = () => access();
     await grants.grant({
       deviceId,
       grantedBy: holder,
@@ -105,7 +116,7 @@ describe('public workspace device execution', () => {
     expect(await read()).toBeUndefined();
   });
   it('takes only what a manager of the device approved, for running commands', async () => {
-    const read = () => workspaceDeviceGrant(db, actor, deviceId);
+    const read = () => access();
     const { request } = await grants.request({ command: 'ls', deviceId, granteeId: userId });
     expect(await read()).toBeUndefined();
     await grants.decide({ decidedBy: holder, decision: 'reject', id: request.id });
@@ -121,10 +132,43 @@ describe('public workspace device execution', () => {
         workingDirectory: '/work',
         workspaceId,
       },
-      { deviceId, granteeId: userId, status: 'approved', workspaceId },
+      { deviceId, granteeId: userId, operationId: 'op_go', status: 'approved', workspaceId },
     ]);
     expect(await read()).toBeUndefined();
     await grant();
     expect((await read())?.deviceOwnerId).toBe(holder);
+  });
+  it('keeps a terminal that a scoped approval opened, and nothing else', async () => {
+    const by = { operationId: 'op_go_asked' };
+    const ask = async (scope: 'once' | 'operation') => {
+      const { request } = await grants.request({ deviceId, granteeId: userId, ...by });
+      await grants.decide({
+        decidedBy: holder,
+        decision: 'approve',
+        id: request.id,
+        scope,
+        target: by,
+      });
+      return request.id;
+    };
+    for (const scope of ['once', 'operation'] as const) {
+      const id = await ask(scope);
+      // Not for another run, and not for the person at a terminal of their own.
+      expect(await access()).toBeUndefined();
+      expect(await access({ operationId: 'op_go_other' })).toBeUndefined();
+      const opened = await access(by);
+      expect(opened?.deviceOwnerId).toBe(holder);
+      if (scope === 'once') expect(await access(by)).toBeUndefined();
+      const input = {
+        ...actor,
+        deviceId,
+        deviceGrantRevision: opened!.deviceGrantRevision,
+      };
+      expect(await resolveTerminalGrant(db, input)).toEqual({ deviceOwnerId: holder });
+      await grants.revokeById({ deviceId, id, revokedBy: holder });
+      await expect(resolveTerminalGrant(db, input)).rejects.toMatchObject({
+        code: Code.PermissionDenied,
+      });
+    }
   });
 });

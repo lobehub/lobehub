@@ -84,6 +84,12 @@ const serving = {
     defaultHeaders?: Record<string, string>;
   },
 };
+vi.mock('@/business/server/agent-share/runtime', async () =>
+  (await import('./shareSlot.testHelper')).shareRuntimeSlot(),
+);
+vi.mock('@/business/server/agent-share/gate', async () =>
+  (await import('@/server/services/aiAgent/shareGate/testSlots')).shareGateSlot(),
+);
 vi.mock('@/business/server/resolveExecutionModel', () => ({
   resolveExecutionModelId: async ({ model }: { model: string }) => servedOf(model),
 }));

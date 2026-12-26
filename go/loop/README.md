@@ -155,7 +155,8 @@ For the standalone device authority, set `LOOP_DEVICE_RECEIPT_TOKEN`,
 `LOOP_HOST_URL`, `LOOP_DEPLOYMENT_ID` and `LOOP_CHECKPOINT_REDIS_URL` on the
 gateway. Redis records session epochs, dispatch identities and pending
 callbacks. A connected device does not allocate a worker slot. The host
-issues short-lived device and terminal tickets. Publish device routes only
+issues short-lived device and terminal tickets. A terminal ticket opens its
+terminal once. Publish device routes only
 on the device-facing ingress. Keep `/internal/` private.
 
 A turn that waits for a person keeps no worker slot and no connection to the

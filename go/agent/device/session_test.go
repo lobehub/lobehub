@@ -152,7 +152,8 @@ func TestTerminalBinaryIsolationAndReplay(t *testing.T) {
 	f := start(t, setup(t, nil))
 	ws, _ := f.device(t)
 	f.request(t, "/api/exec/open", f.ticket(t, owner, "read"), 0, `{"deviceId":"laptop"}`, 401)
-	raw := f.request(t, "/api/exec/open", f.ticket(t, owner, "write"), 0, `{"deviceId":"laptop"}`, 200)
+	ticket := f.ticket(t, owner, "write")
+	raw := f.request(t, "/api/exec/open", ticket, 0, `{"deviceId":"laptop"}`, 200)
 	var client struct{ ClientToken, RelayPath, SessionToken string }
 	if json.Unmarshal(raw, &client) != nil {
 		t.Fatal("invalid open")
@@ -189,6 +190,14 @@ func TestTerminalBinaryIsolationAndReplay(t *testing.T) {
 	}
 	if _, _, err := reader.Read(f.ctx); err == nil {
 		t.Fatal("reader remained active")
+	}
+	for f.Stats().Terminals != 0 {
+		time.Sleep(time.Millisecond)
+	}
+	// The approval behind it can be for this one command.
+	f.request(t, "/api/exec/open", ticket, 0, `{"deviceId":"laptop"}`, 401)
+	if f.Stats().Terminals != 0 {
+		t.Fatal("a used ticket left a terminal")
 	}
 }
 

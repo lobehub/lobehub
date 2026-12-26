@@ -55,6 +55,9 @@ vi.mock('@/server/modules/AgentLoop/configuration', async (original) => ({
   ...(await original<object>()),
   readLoopDeployment: () => deployment,
 }));
+vi.mock('@/business/server/agent-share/runtime', async () =>
+  (await import('./shareSlot.testHelper')).shareRuntimeSlot(),
+);
 vi.mock('@/business/server/agent-run/runConcurrency', () => ({
   acquireAgentRunSlot: vi.fn(async () => ({ acquired: true })),
   rebindAgentRunSlot: vi.fn(),

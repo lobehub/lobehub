@@ -6,6 +6,7 @@ import {
 } from '@lobechat/types';
 import { eq, sql } from 'drizzle-orm';
 
+import { readLiveShareGate } from '@/business/server/agent-share/runtime';
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
@@ -233,10 +234,9 @@ export async function restoreSource(
   const { attachments, fileTypes, turn, visitor } = ask;
   const { userId } = operation;
   const workspaceId = operation.workspaceId ?? undefined;
-  const { readLiveShareGate } = await import('@/server/services/aiAgent/pipeline/deferredInit');
   const [message, shareGate, priorMessages] = await Promise.all([
     turn.userMessageId ? deps.messageModel.findById(turn.userMessageId) : undefined,
-    visitor && readLiveShareGate({ db, userId }, visitor),
+    visitor && readLiveShareGate(visitor, { db, userId }),
     readHistory(deps, ask),
   ]);
   if (turn.userMessageId && !message) throw new Error('The message of the turn is gone');

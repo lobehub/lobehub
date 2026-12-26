@@ -1,6 +1,7 @@
 import type { Plan } from '@lobechat/proto/loop/signal';
 import { agentShareFileAccessScope, ordinaryFileAccessScope } from '@lobechat/types';
 
+import { readLiveShareGate } from '@/business/server/agent-share/runtime';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { resolveRunAttachments } from '@/server/services/aiAgent/pipeline/runAttachments';
@@ -45,7 +46,6 @@ async function renewedSource(
   const { userId } = operation;
   const workspaceId = operation.workspaceId ?? undefined;
   const deps = await turnDeps(db, operation, includesVisitors);
-  const { readLiveShareGate } = await import('@/server/services/aiAgent/pipeline/deferredInit');
   const isChild = !!first.parentOperationId;
   const params: InternalExecAgentParams = {
     ...request,
@@ -63,7 +63,7 @@ async function renewedSource(
     prompt: request.prompt ?? '',
     provider: request.provider ?? chosen?.provider,
     resume: true,
-    shareGate: visitor && (await readLiveShareGate({ db, userId }, visitor)),
+    shareGate: visitor && (await readLiveShareGate(visitor, { db, userId })),
     ...(isChild && {
       maxSteps: request.maxSteps ?? first.maxSteps,
       parentOperationId: first.parentOperationId,

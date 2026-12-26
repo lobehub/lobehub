@@ -71,6 +71,17 @@ func (h *Hub) openTerminal(w http.ResponseWriter, r *http.Request) {
 	t := &terminal{grant: terminalGrant{actor: c.Subject, revision: c.DeviceGrantRevision}, id: c.TerminalID, device: s, ctx: ctx, cancel: cancel, deviceToken: rand.Text(), clientToken: rand.Text(), ready: make(chan struct{}), changed: make(chan struct{}), until: time.Now().Add(30 * time.Second)}
 	h.terminals[t.id] = t
 	h.mu.Unlock()
+	if fresh, err := h.spendTicket(ctx, c); err != nil || !fresh {
+		h.mu.Lock()
+		h.endTerminal(t)
+		h.mu.Unlock()
+		if err != nil {
+			http.Error(w, "terminal unavailable", 503)
+		} else {
+			http.Error(w, "unauthorized", 401)
+		}
+		return
+	}
 	if peers := h.replicas; peers != nil {
 		binding := peers.cfg.InstanceID + "|" + rand.Text()
 		timeout, stop := context.WithTimeout(ctx, routeTimeout)

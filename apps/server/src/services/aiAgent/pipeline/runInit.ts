@@ -7,6 +7,7 @@ import {
 } from '@lobechat/types';
 import debug from 'debug';
 
+import { resolveShareAutoAgentGrants } from '@/business/server/agent-share/runtime';
 import type { MessageModel } from '@/database/models/message';
 import { DocumentService } from '@/server/services/document';
 import {
@@ -15,9 +16,7 @@ import {
 } from '@/server/services/inboundWebhook/routeGrant';
 
 import type { RunFacts } from '../runFacts';
-import type { AgentShareGate } from '../shareGate';
-import { applyShareGateToAgentConfig } from '../shareGate';
-import { resolveShareAutoAgentGrants } from '../shareGate/autoGrants';
+import type { AgentShareGate } from '../shareGate/types';
 import type { ExecRunContext, InternalExecAgentParams } from '../types';
 import type { ClaimedApprovalResume } from './approvalResume';
 import type { ExecAgentTurnDeps } from './execTurn';
@@ -93,7 +92,10 @@ export const resolveRunAgent = async (
   // Share-visitor runs must never see the creator's files/knowledge bases.
   // Applied to the resolved config before anything downstream (knowledge
   // flags, tools engine, context snapshot) reads it.
-  applyShareGateToAgentConfig(agentConfig);
+  // Written in place: `agentConfig` is threaded by reference, so a filtered copy
+  // would silently diverge.
+  agentConfig.files = [];
+  agentConfig.knowledgeBases = [];
   if (!requestedShareGate) return agent;
 
   // Resolve `autoGrantAgentTools` against this run's Agent config before any

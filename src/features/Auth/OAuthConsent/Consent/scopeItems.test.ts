@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { redirectHostOf, scopeItemsFor } from './scopeItems';
+import { scopeItemsFor } from './scopeItems';
 
 describe('scopeItemsFor', () => {
   it('gives each scope family its own icon and falls back for unknown ones', () => {
@@ -75,14 +75,5 @@ describe('scopeItemsFor', () => {
     expect(scopeItemsFor(['acceptance:review'], 'site')[0].titleKey).toBe(
       'consent.scope.acceptance-review-site',
     );
-  });
-});
-
-describe('redirectHostOf', () => {
-  it('shows web hosts and hides custom schemes', () => {
-    expect(redirectHostOf('https://sheafing.com/api/auth/callback')).toBe('sheafing.com');
-    expect(redirectHostOf('http://localhost:9876/callback')).toBe('localhost:9876');
-    expect(redirectHostOf('lobehub://oauth/callback')).toBeUndefined();
-    expect(redirectHostOf(undefined)).toBeUndefined();
   });
 });

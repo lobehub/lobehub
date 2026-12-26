@@ -1,10 +1,9 @@
 import type { LobeChatDatabase } from '@lobechat/database';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 
-import { DeviceExecGrantModel } from '@/database/models/deviceExecGrant';
-import { devices, workspaceMembers } from '@/database/schemas';
+import { deviceExecGrants, devices, workspaceMembers } from '@/database/schemas';
 import {
   canEditWorkspaceDevice,
   canOperateWorkspaceDevice,
@@ -17,12 +16,15 @@ type WorkspaceDeviceGrant = { deviceOwnerId: string; deviceGrantRevision: string
 const role = z.enum(['admin', 'owner', 'member', 'viewer']);
 
 /** Public enrollment never delegates a private account or its credentials.
- * Resolve both memberships and the same device-exec permission as the
- * command endpoint. */
-export async function workspaceDeviceGrant(
+ * Resolve both memberships and what allows the actor to run commands there:
+ * managing the device, or `accepts` one of the grants that are in force. A
+ * grant for one command counts as in force after it was used, for the
+ * terminal that used it: only who holds its revision or id gets here. */
+async function currentGrant(
   db: LobeChatDatabase,
   actor: Scope,
   deviceId: string,
+  accepts: (grant: { id?: string; revision: string }) => boolean,
 ): Promise<WorkspaceDeviceGrant | undefined> {
   const { workspaceId, userId } = actor;
   if (!workspaceId) return;
@@ -66,16 +68,48 @@ export async function workspaceDeviceGrant(
   const parsed = role.safeParse(registration.actorRole);
   if (!parsed.success || !canOperateWorkspaceDevice(parsed.data, userId, registration)) return;
   const admin = canEditWorkspaceDevice(parsed.data, userId, registration.userId, registration);
-  let grantId: string | undefined;
-  if (!admin) {
-    const grant = await new DeviceExecGrantModel(db, workspaceId).findActive(deviceId, userId);
-    if (!grant) return;
-    grantId = grant.id;
+  const revisionOf = (grantId?: string) =>
+    sha256(JSON.stringify([workspaceId, userId, deviceId, registration, grantId]));
+  const deviceOwnerId = registration.userId;
+  if (admin) {
+    const revision = revisionOf();
+    return accepts({ revision }) ? { deviceOwnerId, deviceGrantRevision: revision } : undefined;
   }
-  return {
-    deviceOwnerId: registration.userId,
-    deviceGrantRevision: sha256(
-      JSON.stringify([workspaceId, userId, deviceId, registration, grantId]),
-    ),
-  };
+
+  const inForce = await db
+    .select({ id: deviceExecGrants.id })
+    .from(deviceExecGrants)
+    .where(
+      and(
+        eq(deviceExecGrants.workspaceId, workspaceId),
+        eq(deviceExecGrants.action, 'exec'),
+        eq(deviceExecGrants.deviceId, deviceId),
+        eq(deviceExecGrants.granteeId, userId),
+        eq(deviceExecGrants.status, 'approved'),
+        isNull(deviceExecGrants.revokedAt),
+        or(isNull(deviceExecGrants.expiresAt), gt(deviceExecGrants.expiresAt, new Date())),
+      ),
+    );
+  for (const { id } of inForce) {
+    const revision = revisionOf(id);
+    if (accepts({ id, revision })) return { deviceOwnerId, deviceGrantRevision: revision };
+  }
 }
+
+/** The access that `assertDeviceExecAllowed` just gave: `grantId` is the grant it named, absent for
+ * a manager of the device. */
+export const workspaceDeviceGrant = (
+  db: LobeChatDatabase,
+  actor: Scope,
+  deviceId: string,
+  grantId: string | undefined,
+) => currentGrant(db, actor, deviceId, ({ id }) => id === grantId);
+
+/** The access a terminal was opened with, while it lasts. Which run or Channel the grant was for is
+ * not asked again: that was decided when it was opened. */
+export const deviceGrantOfRevision = (
+  db: LobeChatDatabase,
+  actor: Scope,
+  deviceId: string,
+  revision: string,
+) => currentGrant(db, actor, deviceId, (grant) => grant.revision === revision);

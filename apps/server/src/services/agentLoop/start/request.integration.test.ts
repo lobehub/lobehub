@@ -82,6 +82,12 @@ const { deployment, onlineDevices, start } = vi.hoisted(() => {
     start: vi.fn(),
   };
 });
+vi.mock('@/business/server/agent-share/runtime', async () =>
+  (await import('./shareSlot.testHelper')).shareRuntimeSlot(),
+);
+vi.mock('@/business/server/agent-share/gate', async () =>
+  (await import('@/server/services/aiAgent/shareGate/testSlots')).shareGateSlot(),
+);
 vi.mock('@/business/server/resolveExecutionModel', () => ({
   resolveExecutionModelId: vi.fn(async ({ model }) => model),
 }));
@@ -468,11 +474,11 @@ describe('a turn started again', () => {
         .update(topics)
         .set({ senderId: userId, trigger: RequestTrigger.AgentShare })
         .where(eq(topics.id, topicId));
+      const shareConfig = { allowReadMemory: false, toolGrants: [] };
       const [{ shareId }] = await db
         .insert(agentShares)
-        .values({ agentId, shareConfig: {}, visibility: 'link' })
+        .values({ agentId, shareConfig, visibility: 'link' })
         .returning({ shareId: agentShares.id });
-      const shareConfig = { allowReadMemory: false, toolGrants: [] };
       const gate = { agentId, canUseDevice: false, shareConfig, shareId };
       return {
         shareGate: { ...gate, visitorUserId: userId } as never,

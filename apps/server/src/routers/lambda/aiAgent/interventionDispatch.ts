@@ -27,7 +27,7 @@ import { dispatchTurnResolution } from '@/server/services/agentLoop/turn/decide'
 import { isTurn } from '@/server/services/agentLoop/turn/identity';
 import { turnServices } from '@/server/services/agentLoop/turn/services';
 import type { AiAgentService } from '@/server/services/aiAgent';
-import type { AgentShareGate } from '@/server/services/aiAgent/shareGate';
+import type { AgentShareGate } from '@/server/services/aiAgent/shareGate/types';
 import {
   ForeignLiveRunError,
   TopicStartReservationError,

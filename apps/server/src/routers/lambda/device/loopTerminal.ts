@@ -6,7 +6,7 @@ import { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration'
 import { deviceProof } from '@/server/modules/AgentLoop/deviceProof';
 import { workspaceDeviceGrant } from '@/server/services/agentLoop/workspaceDevice';
 
-import { assertDeviceExecAllowed } from './guards';
+import { assertDeviceExecAllowed, DeviceExecNeedsApproval } from './guards';
 
 const client = z.enum(['cli', 'desktop']);
 const id = z.string().startsWith('pty_').max(256);
@@ -65,7 +65,7 @@ function terminalError(status: number) {
  * its exact bytes. Never replay a write or fail over to another gateway. */
 export async function relayLoopTerminal<M extends Method>(
   ctx: Exec[0],
-  checked: Exec[2],
+  checked: NonNullable<Exec[2]>['checked'],
   method: M,
   input: z.input<(typeof requests)[M]> & { client?: z.infer<typeof client>; deviceId: string },
 ): Promise<Reply<M>> {
@@ -85,11 +85,13 @@ export async function relayLoopTerminal<M extends Method>(
     throw new TRPCError({ code: 'NOT_FOUND' });
   if (ctx.workspaceId && (!ctx.workspaceRole || ctx.workspaceRole === 'viewer'))
     throw terminalError(403);
-  await assertDeviceExecAllowed(ctx, deviceId, checked);
+  const { grantId, singleUse } = await assertDeviceExecAllowed(ctx, deviceId, { checked });
+  // An open terminal runs any number of commands, a grant for a single one does not cover that.
+  if (singleUse) throw new DeviceExecNeedsApproval();
   let grant;
   if (ctx.userId !== checked.userId) {
     if (!ctx.workspaceId || !config.LOOP_DEVICE_GRANT_TOKEN) throw terminalError(403);
-    grant = await workspaceDeviceGrant(ctx.serverDB, ctx, deviceId);
+    grant = await workspaceDeviceGrant(ctx.serverDB, ctx, deviceId, grantId);
     if (!grant || grant.deviceOwnerId !== checked.userId) throw terminalError(403);
   }
 
