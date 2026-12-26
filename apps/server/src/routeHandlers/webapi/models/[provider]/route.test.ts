@@ -1,6 +1,6 @@
 // @vitest-environment node
 import type { LobeRuntimeAI } from '@lobechat/model-runtime';
-import { AgentRuntimeErrorType, ModelRuntime } from '@lobechat/model-runtime';
+import { AgentRuntimeErrorType, LobeOpenAI, ModelRuntime } from '@lobechat/model-runtime';
 import { ChatErrorType } from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -245,6 +245,42 @@ describe('GET handler', () => {
       expect(responseBody.body.message).toBe('Invalid provider baseURL');
       expect(responseBody.body.provider).toBe('custom-provider');
     });
+
+    // The real OpenAI runtime over a stubbed fetch: the raw SDK error reaches the route.
+    it.each([
+      [401, 'Incorrect API key provided', 401, AgentRuntimeErrorType.InvalidProviderAPIKey],
+      [429, 'Slow down', 429, AgentRuntimeErrorType.RateLimitExceeded],
+      [403, 'Country not allowed', 471, AgentRuntimeErrorType.UpstreamHttpError],
+      [500, 'Oops', 503, AgentRuntimeErrorType.ProviderServiceUnavailable],
+    ])(
+      'names an OpenAI %i instead of answering 500',
+      async (upstream, message, status, errorType) => {
+        vi.stubGlobal(
+          'fetch',
+          vi.fn(async () =>
+            Response.json(
+              { error: { message } },
+              { headers: { 'x-should-retry': 'false' }, status: upstream },
+            ),
+          ),
+        );
+        try {
+          vi.mocked(initModelRuntimeFromDB).mockResolvedValue(
+            new ModelRuntime(new LobeOpenAI({ apiKey: 'sk-test' })),
+          );
+
+          const response = await GET(request, { params: Promise.resolve({ provider: 'openai' }) });
+
+          expect(response.status).toBe(status);
+          expect(await response.json()).toMatchObject({
+            body: { message, provider: 'openai' },
+            errorType,
+          });
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      },
+    );
 
     it('should include provider in error response', async () => {
       const mockParams = Promise.resolve({ provider: 'openai' });

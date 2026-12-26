@@ -5,13 +5,15 @@ import {
   $createTextNode,
   $getRoot,
   $getSelection,
-  $isRangeSelection,
   $isTextNode,
   COMMAND_PRIORITY_LOW,
+  COMPOSITION_START_COMMAND,
+  CONTROLLED_TEXT_INSERTION_COMMAND,
   createEditor,
   DELETE_CHARACTER_COMMAND,
   KEY_TAB_COMMAND,
   type LexicalEditor,
+  PASTE_COMMAND,
   SELECTION_CHANGE_COMMAND,
 } from 'lexical';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -46,11 +48,20 @@ const createComposer = ({ lists = false } = {}) => {
 
 const update = (editor: LexicalEditor, fn: () => void) => editor.update(fn, { discrete: true });
 
+// Typed text reaches the editor as this command, as from a beforeinput event.
 const type = (editor: LexicalEditor, text: string) =>
   update(editor, () => {
-    const selection = $getSelection();
-    if ($isRangeSelection(selection)) selection.insertText(text);
+    editor.dispatchCommand(CONTROLLED_TEXT_INSERTION_COMMAND, text);
   });
+
+const paste = (editor: LexicalEditor, text: string) => {
+  const clipboardData = new DataTransfer();
+  clipboardData.setData('text/plain', text);
+  const event = new ClipboardEvent('paste', { cancelable: true, clipboardData });
+  update(editor, () => {
+    editor.dispatchCommand(PASTE_COMMAND, event);
+  });
+};
 
 const pressTab = (editor: LexicalEditor, shiftKey = false) => {
   const event = new KeyboardEvent('keydown', { cancelable: true, key: 'Tab', shiftKey });
@@ -90,6 +101,27 @@ describe('InputSlotPlugin', () => {
       expect(selectedText(lexical)).toBe('仓库地址');
 
       type(lexical, 'lobehub/lobehub');
+      expect(slotTexts(lexical)).toEqual(['lobehub/lobehub', '域名']);
+    });
+
+    it('starts an IME composition over the hint inside the slot', () => {
+      const { lexical, store } = createComposer();
+      store.getState().setTemplate(TEMPLATE);
+      update(lexical, () => {
+        lexical.dispatchCommand(
+          COMPOSITION_START_COMMAND,
+          new CompositionEvent('compositionstart'),
+        );
+      });
+      expect(lexical.read(() => $getRoot().getAllTextNodes().filter($isInputSlotNode).length)).toBe(
+        2,
+      );
+    });
+
+    it('pastes over the hint into the slot', () => {
+      const { lexical, store } = createComposer();
+      store.getState().setTemplate(TEMPLATE);
+      paste(lexical, 'lobehub/lobehub');
       expect(slotTexts(lexical)).toEqual(['lobehub/lobehub', '域名']);
     });
 

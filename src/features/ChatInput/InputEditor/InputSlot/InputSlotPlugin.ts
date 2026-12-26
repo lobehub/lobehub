@@ -3,20 +3,25 @@ import { type getKernelFromEditor, IMarkdownShortCutService } from '@lobehub/edi
 import {
   $addUpdateTag,
   $getRoot,
+  COMMAND_PRIORITY_CRITICAL,
   COMMAND_PRIORITY_HIGH,
   COMMAND_PRIORITY_LOW,
   COMMAND_PRIORITY_NORMAL,
+  COMPOSITION_START_COMMAND,
+  CONTROLLED_TEXT_INSERTION_COMMAND,
   DELETE_CHARACTER_COMMAND,
   DELETE_WORD_COMMAND,
   HISTORY_MERGE_TAG,
   KEY_TAB_COMMAND,
   type LexicalEditor,
+  PASTE_COMMAND,
   SELECTION_CHANGE_COMMAND,
 } from 'lexical';
 
 import { SELECT_FIRST_INPUT_SLOT_COMMAND } from './command';
 import { $isInputSlotNode, $restoreInputSlot, InputSlotNode } from './InputSlotNode';
 import {
+  $clearSelectedSlotText,
   $deleteAtSlot,
   $expandToEmptySlot,
   $moveToAdjacentSlot,
@@ -43,10 +48,23 @@ export class InputSlotPlugin {
     this.unregister = mergeRegister(
       // A cancelled IME composition leaves the slot empty instead of deleting it.
       editor.registerNodeTransform(InputSlotNode, (slot) => {
-        if (slot.getTextContent() === '') $resetSlot(slot);
+        // A composition that starts over a selected slot begins with it empty.
+        if (slot.getTextContent() === '' && !slot.isComposing()) $resetSlot(slot);
         // Bold and the like are not sent with a slot, so do not show them either.
         if (slot.getFormat() !== 0) slot.setFormat(0);
       }),
+      // Ahead of every handler that inserts text, the mention and slash menus included.
+      editor.registerCommand(
+        CONTROLLED_TEXT_INSERTION_COMMAND,
+        $clearSelectedSlotText,
+        COMMAND_PRIORITY_CRITICAL,
+      ),
+      editor.registerCommand(PASTE_COMMAND, $clearSelectedSlotText, COMMAND_PRIORITY_CRITICAL),
+      editor.registerCommand(
+        COMPOSITION_START_COMMAND,
+        $clearSelectedSlotText,
+        COMMAND_PRIORITY_CRITICAL,
+      ),
       editor.registerCommand(
         SELECT_FIRST_INPUT_SLOT_COMMAND,
         $selectFirstSlot,

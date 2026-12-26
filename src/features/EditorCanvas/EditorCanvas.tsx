@@ -206,6 +206,13 @@ export interface EditorCanvasProps {
    * Unsaved changes guard for documentId mode.
    */
   unsavedChangesGuard?: UnsavedChangesGuardOptions;
+
+  /**
+   * `@lobehub/editor` layout. `default` is the document layout, sized by the
+   * editor's own width (article from 720px, panel below); composers and
+   * comment boxes pass `chat` to keep the compact chat scale at any width.
+   */
+  variant?: EditorProps['variant'];
 }
 
 export interface EditorCanvasWithEditorProps extends EditorCanvasProps {

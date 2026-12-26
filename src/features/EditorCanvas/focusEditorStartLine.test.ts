@@ -167,7 +167,7 @@ describe('selectEditorFirstLineOnLexical', () => {
         $createParagraphNode().append($createTextNode('first')),
         $createParagraphNode().append($createTextNode('body')),
       );
-      $getRoot().getLastChildOrThrow<ParagraphNode>().selectEnd();
+      ($getRoot().getLastChildOrThrow() as ParagraphNode).selectEnd();
     });
     await flush(editor);
 

@@ -95,6 +95,28 @@ describe('InternalEditor', () => {
       expect(container.querySelector('[data-lexical-editor]')).not.toBeNull();
     });
 
+    it('should render the document layout by default', async () => {
+      const { container } = render(<MinimalTestWrapper />);
+
+      await act(async () => {
+        await moment();
+      });
+
+      expect(container.querySelector('[data-lobe-editor-variant="document"]')).not.toBeNull();
+    });
+
+    // Composers and comment boxes keep the chat scale instead of following their width.
+    it('should render the chat layout when given the chat variant', async () => {
+      const { container } = render(<MinimalTestWrapper variant={'chat'} />);
+
+      await act(async () => {
+        await moment();
+      });
+
+      expect(container.querySelector('[data-lobe-editor-variant="chat"]')).not.toBeNull();
+      expect(container.querySelector('[data-lobe-editor-variant="document"]')).toBeNull();
+    });
+
     it('should render with custom placeholder', async () => {
       const placeholder = 'Start typing here...';
       const { container } = render(<MinimalTestWrapper placeholder={placeholder} />);
