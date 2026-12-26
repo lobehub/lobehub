@@ -367,6 +367,50 @@ describe('accepting a token of the service', () => {
   });
 });
 
+describe('waiting for the keys at the start', () => {
+  const wait = async () => {
+    const { waitForVerificationKeys } = await import('./tokenKeys');
+    const done = vi.fn();
+    void waitForVerificationKeys().then(done);
+    await vi.advanceTimersByTimeAsync(0);
+    return done;
+  };
+
+  it('ends with the first keys, which then need no request', async () => {
+    expect(await wait()).toHaveBeenCalled();
+
+    const { validateOIDCJWT } = await load();
+    service.getLoginKeys.mockRejectedValue(new Error('unavailable'));
+    await expect(validateOIDCJWT(await sign(mainKey, {}))).resolves.toBeDefined();
+    expect(service.getLoginKeys).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['fails', () => Promise.reject(new Error('unavailable'))],
+    ['has no keys', () => Promise.resolve({ issuers: [] })],
+  ])('goes on while the service %s, without a flood of requests', async (_, answer) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    service.getInternalKeys.mockResolvedValue({ jwks: keySet() });
+    service.getLoginKeys.mockImplementation(answer);
+    const done = await wait();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(done).not.toHaveBeenCalled();
+    expect(service.getLoginKeys.mock.calls.length).toBeGreaterThan(3);
+    expect(service.getLoginKeys.mock.calls.length).toBeLessThan(15);
+
+    service.getInternalKeys.mockResolvedValue({ jwks: keySet(mainKey, internalKey) });
+    service.getLoginKeys.mockResolvedValue(LOGIN_KEYS);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(done).toHaveBeenCalled();
+  });
+
+  it('has nothing to wait for without the service', async () => {
+    useOwnKey();
+    expect(await wait()).toHaveBeenCalled();
+    expect(service.getLoginKeys).not.toHaveBeenCalled();
+  });
+});
+
 describe('counting accepted tokens', () => {
   it('reports each kind once a minute, without the token or the account', async () => {
     const { validateOIDCJWT } = await load();

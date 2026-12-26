@@ -82,6 +82,8 @@ const REFRESH_MS = 10 * 60_000;
 const RETRY_MS = 15_000;
 /** Without any key no token can be checked, so the next attempt comes sooner. */
 const FIRST_RETRY_MS = 1000;
+/** Between two attempts of a server that waits for its first keys. */
+const WAIT_RETRY_MS = 5000;
 
 let served: VerificationKeys[] = [];
 let loadedAt = -Infinity;
@@ -138,6 +140,20 @@ const refreshServedKeys = () => {
     .finally(() => {
       loading = undefined;
     });
+};
+
+/**
+ * Resolves once this server can check tokens: it has keys of the OIDC service, or does not use one.
+ * Tries until it succeeds. The keys stay, so there is nothing to wait for later.
+ */
+export const waitForVerificationKeys = async () => {
+  if (!authEnv.OIDC_SERVICE_URL) return;
+  for (;;) {
+    refreshServedKeys();
+    await loading;
+    if (served.some(({ keys }) => keys.length > 0)) return;
+    await new Promise((resolve) => setTimeout(resolve, WAIT_RETRY_MS));
+  }
 };
 
 /** What a token says, before anything about it is checked. */
