@@ -69,7 +69,7 @@
     "dayjs": "^1.11.21",
     "debug": "^4.4.3",
     "diff": "^8.0.4",
-    "es-toolkit": "^1.50.0",
+    "es-toolkit": "^1.53.1",
     "fast-glob": "^3.3.3",
     "fflate": "^0.8.3",
     "gray-matter": "^4.0.3",
