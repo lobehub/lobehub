@@ -119,7 +119,9 @@ export const observeCommandOutput = (state: unknown): ShellCommandObservation | 
   const signal = typeof state.signal === 'string' && state.signal ? state.signal : undefined;
   const error = typeof state.error === 'string' && state.error ? state.error : undefined;
   const running =
-    typeof state.running === 'boolean' ? state.running : exitCode === undefined && !error;
+    typeof state.running === 'boolean'
+      ? state.running
+      : exitCode === undefined && !error && !signal;
 
   if (running) return { running: true };
   return {

@@ -160,6 +160,16 @@ describe('observeCommandOutput', () => {
     expect(observation!.running).toBe(false);
   });
 
+  it('settles a signalled command without a running flag or exit code as stopped', () => {
+    const observation = observeCommandOutput({ signal: 'SIGTERM', success: true });
+
+    expect(observation).toEqual({ running: false, signal: 'SIGTERM' });
+    expect(settleShellBackgroundTask(runningTask(), observation!, 2000)).toMatchObject({
+      endedAt: 2000,
+      status: 'stopped',
+    });
+  });
+
   it('returns nothing for a value that is not a command state', () => {
     expect(observeCommandOutput(undefined)).toBeUndefined();
     expect(observeCommandOutput('x')).toBeUndefined();
