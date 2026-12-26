@@ -11,7 +11,7 @@ const stepfunChatModels: AIChatModelCard[] = [
       video: true,
       vision: true,
     },
-    contextWindowTokens: 1_000_000,
+    contextWindowTokens: 1_048_576,
     description:
       'StepFun’s flagship model for agentic work, upgraded from Step 5 Preview. It accepts text, image, and video input with a 1M-token context window, and completes coding and knowledge-work tasks with substantially fewer output tokens than the preview.',
     displayName: 'Step 5',
@@ -20,14 +20,14 @@ const stepfunChatModels: AIChatModelCard[] = [
     generation: 'step-5',
     id: 'step-5',
     isOfficial: true,
-    maxOutput: 64_000,
-    /** @see https://platform.stepfun.ai/docs/en/guides/pricing/details */
+    maxOutput: 65_536,
+    /** @see https://platform.stepfun.com/docs/zh/guides/pricing/details */
     pricing: {
-      currency: 'USD',
+      currency: 'CNY',
       units: [
-        { name: 'textInput_cacheRead', rate: 0.1, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textInput', rate: 1, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 2.7, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheRead', rate: 0.7, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 7, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 20, strategy: 'fixed', unit: 'millionTokens' },
       ],
     },
     releasedAt: '2026-12-01',
