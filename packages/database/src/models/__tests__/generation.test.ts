@@ -431,6 +431,7 @@ describe('GenerationModel', () => {
       expect(mockFileModelCreate).toHaveBeenCalledWith(
         {
           ...newFileData,
+          ref: { id: createdGeneration.id, type: 'generation' },
           source: FileSource.ImageGeneration,
         },
         true,
@@ -560,6 +561,7 @@ describe('GenerationModel', () => {
       expect(mockFileModelCreate).toHaveBeenCalledWith(
         {
           ...newFileData,
+          ref: { id: createdGeneration.id, type: 'generation' },
           source: FileSource.ImageGeneration,
           visibility: 'private',
         },
@@ -893,28 +895,6 @@ describe('GenerationModel', () => {
       expect(result.task.error).toBeUndefined();
     });
 
-    it.each(['mp4', 'webm'])(
-      'retains the %s extension behind a file proxy URL',
-      async (extension) => {
-        const stored = await generationModel.create({
-          ...testGeneration,
-          asset: {
-            thumbnailUrl: 'video-cover.webp',
-            type: 'video',
-            url: `videos/raw.${extension}`,
-          },
-          fileId: testFile.id,
-        });
-
-        const result = await generationModel.findByIdAndTransform(stored.id);
-
-        expect(result?.asset).toMatchObject({
-          fileExtension: extension,
-          url: `https://example.com/f/${testFile.id}`,
-        });
-      },
-    );
-
     it('should convert coverUrl for video assets', async () => {
       const videoAsset = {
         url: 'video-url.mp4',
@@ -1088,6 +1068,7 @@ describe('GenerationModel', () => {
       expect(mockFileModelCreate).toHaveBeenCalledWith(
         {
           ...fileData,
+          ref: { id: createdGeneration.id, type: 'generation' },
           source: FileSource.ImageGeneration,
         },
         true,

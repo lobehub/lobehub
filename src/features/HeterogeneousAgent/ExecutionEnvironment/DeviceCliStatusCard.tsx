@@ -25,7 +25,7 @@ import { getHeterogeneousAgentClientConfig } from '@/features/HeterogeneousAgent
 import { electronSystemService } from '@/services/electron/system';
 import { densityTokens } from '@/styles/density.stylex';
 
-import { type DeviceCliState, getDeviceInstallCommands } from './deviceCliStatus';
+import { type DeviceCliState, getDeviceCommands } from './deviceCliStatus';
 import { useDeviceCliStatus } from './useDeviceCliStatus';
 
 const styles = stylex.create({
@@ -65,6 +65,8 @@ const openExternal = (url: string) => {
 /**
  * The agent CLI on the device a heterogeneous agent is bound to, probed over
  * the device gateway rather than on whichever machine the profile is open.
+ *
+ * Rendered by the business overlay, which has no import in this repository.
  *
  * The device itself (name, platform, presence) is not repeated here: the
  * execution environment picker right above already shows it.
@@ -183,7 +185,7 @@ export const DeviceCliStatusCard = memo<DeviceCliStatusCardProps>(({ deviceId, p
 
   const installCommands =
     state.status === 'unavailable' && install
-      ? getDeviceInstallCommands(install.commands, device?.platform)
+      ? getDeviceCommands(install.commands, device?.platform)
       : [];
 
   return (

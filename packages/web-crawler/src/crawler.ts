@@ -6,6 +6,8 @@ import { applyUrlRules } from './utils/appUrlRules';
 import { isChallengePage } from './utils/challengePage';
 import {
   BlockedPageError,
+  CrawlerNotConfiguredError,
+  HTTPStatusError,
   InvalidUrlError,
   isRetryableCrawlError,
   PageNotFoundError,
@@ -177,6 +179,20 @@ export class Crawler {
         finalError.name = 'EmptyCrawlResultError';
         finalCrawler = impl;
       } catch (error) {
+        // It says nothing about the page, so it must not replace what an earlier impl found out.
+        if (error instanceof CrawlerNotConfiguredError && finalError) continue;
+        if (impl === 'search1api' && error instanceof HTTPStatusError && error.status === 402) {
+          // A provider billing response tells us nothing about the requested page.
+          if (!finalError || finalError instanceof CrawlerNotConfiguredError) {
+            finalError = new HTTPStatusError(
+              'The page reading service is unavailable. Try another source.',
+              error.status,
+            );
+            finalCrawler = impl;
+          }
+          continue;
+        }
+
         console.error(`[${impl}]`, error);
         finalError = error as Error;
         finalCrawler = impl;

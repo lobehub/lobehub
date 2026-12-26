@@ -1,7 +1,10 @@
 import type { AgentState, AgentWorldSnapshot, CallLLMPayload } from '@lobechat/agent-runtime';
 import { CloudSandboxIdentifier } from '@lobechat/builtin-tool-cloud-sandbox';
 import type { ResolvedToolSet } from '@lobechat/context-engine';
+import type { ContextReplaySnapshot } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { AgentDocumentModel } from '@/database/models/agentDocuments';
 
 import type { RuntimeExecutorContext } from '../context';
 import { buildServerCallLlmContext } from './serverCallLlmContextBuilder';
@@ -17,6 +20,9 @@ const workspaceFindByIdMock = vi.hoisted(() => vi.fn());
 const runContextGetMock = vi.hoisted(() => vi.fn());
 const resolveSandboxSessionConfigMock = vi.hoisted(() => vi.fn());
 const sandboxContextGetMock = vi.hoisted(() => vi.fn());
+const loadContextReplaysMock = vi.hoisted(() => vi.fn());
+const topicFindByIdMock = vi.hoisted(() => vi.fn());
+const getCurrentExecutionBindingMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@/database/models/agent', () => ({
   AgentModel: class {
@@ -35,6 +41,16 @@ vi.mock('@/database/models/workspace', () => ({
   WorkspaceModel: class {
     findById = workspaceFindByIdMock;
   },
+}));
+
+vi.mock('@/database/models/topic', () => ({
+  TopicModel: class {
+    findById = topicFindByIdMock;
+  },
+}));
+
+vi.mock('@/server/services/contextReplay/toolDispatch', () => ({
+  getCurrentExecutionBinding: getCurrentExecutionBindingMock,
 }));
 
 vi.mock('@/envs/app', () => ({
@@ -59,6 +75,11 @@ vi.mock('@/server/services/redis', () => ({
     agentRunContext: { get: runContextGetMock },
     sandboxContext: { get: sandboxContextGetMock, set: vi.fn() },
   },
+}));
+
+vi.mock('@/server/services/contextReplay', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  loadContextReplays: loadContextReplaysMock,
 }));
 
 vi.mock('@/server/services/sandbox', () => ({
@@ -106,6 +127,10 @@ const tooling = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  topicFindByIdMock.mockReset();
+  getCurrentExecutionBindingMock
+    .mockReset()
+    .mockResolvedValue({ agentDeviceId: null, topicDeviceId: null });
   queryAgentsMock.mockResolvedValue([{ id: 'other-agent', name: 'Coder', title: 'Coding helper' }]);
 
   getInfoForAIGenerationMock.mockResolvedValue({
@@ -217,6 +242,47 @@ describe('buildServerCallLlmContext - system-message context reaches the engine'
     });
   });
 
+  it.each([
+    ['a group', { isDirectMessage: false }, ['file-open']],
+    ['a direct message of the owner', { isDirectMessage: true }, ['file-open', 'file-private']],
+  ])('sends the attached files %s may use', async (_, conversation, expected) => {
+    const listHidden = vi
+      .spyOn(AgentDocumentModel.prototype, 'listHiddenDocumentIds')
+      .mockImplementation(async function (this: any) {
+        return this.ctx.documentAccessScope.excludePrivate ? ['file-private'] : [];
+      });
+    const files = ['file-open', 'file-private'].map((id) => ({
+      content: id,
+      enabled: true,
+      id,
+      name: id,
+    }));
+
+    await buildServerCallLlmContext({
+      ctx: createCtx({
+        botContext: {
+          applicationId: 'app',
+          isOwner: true,
+          platform: 'feishu',
+          platformThreadId: 'thread',
+          senderExternalUserId: 'owner',
+          ...conversation,
+        },
+      }),
+      llmPayload,
+      model: 'gpt-4',
+      provider: 'openai',
+      state: createState({
+        world: { agent: { ...agent, files } as unknown as AgentWorldSnapshot['agent'] },
+      }),
+      tooling,
+    });
+
+    const { fileContents } = serverMessagesEngineMock.mock.calls[0][0].knowledge;
+    expect(fileContents.map(({ fileId }: { fileId: string }) => fileId)).toEqual(expected);
+    listHidden.mockRestore();
+  });
+
   it('forwards the project instructions off the world snapshot', async () => {
     const projectInstructions = [{ content: 'Use bun.', source: 'AGENTS.md' }];
 
@@ -231,6 +297,30 @@ describe('buildServerCallLlmContext - system-message context reaches the engine'
 
     expect(serverMessagesEngineMock).toHaveBeenCalledWith(
       expect.objectContaining({ projectInstructions }),
+    );
+  });
+
+  it('forwards the user input template off the agent chat config', async () => {
+    await buildServerCallLlmContext({
+      ctx: createCtx(),
+      llmPayload,
+      model: 'gpt-4',
+      provider: 'openai',
+      state: createState({
+        world: {
+          agent: {
+            ...agent,
+            chatConfig: { inputTemplate: 'PREPROCESSED: {{text}}' },
+          } as unknown as AgentWorldSnapshot['agent'],
+        },
+      }),
+      tooling,
+    });
+
+    // The client path has always fed this into the engine (`chatConfig.inputTemplate`);
+    // the server builder dropped it, so Gateway runs skipped the user's preprocessing.
+    expect(serverMessagesEngineMock).toHaveBeenCalledWith(
+      expect.objectContaining({ inputTemplate: 'PREPROCESSED: {{text}}' }),
     );
   });
 
@@ -264,6 +354,9 @@ describe('buildServerCallLlmContext - {{username}}/{{language}} placeholder sour
     });
 
     expect(getInfoForAIGenerationMock).toHaveBeenCalledWith(expect.anything(), 'creator-1');
+    expect(serverMessagesEngineMock.mock.calls[0][0].additionalVariables.username).toBe(
+      'Some Name',
+    );
   });
 
   it('resolves user info from the VISITOR, not the creator, on a share-visitor run', async () => {
@@ -597,5 +690,218 @@ describe('buildServerCallLlmContext - cloud-sandbox prompt blocks stay on the sn
 
     expect(engineInput().additionalContexts).toBeUndefined();
     expect(engineInput().sandboxChanges).toBeUndefined();
+  });
+});
+
+describe('buildServerCallLlmContext - shared run topic read', () => {
+  beforeEach(() => {
+    loadContextReplaysMock.mockResolvedValue({
+      invalidatedBy: [],
+      snapshots: {},
+      storeFailed: false,
+    });
+  });
+
+  const buildForTopic = (overrides: Partial<RuntimeExecutorContext> = {}) =>
+    buildServerCallLlmContext({
+      contextReplay: { invocationId: 'inv-1' },
+      ctx: createCtx({ topicId: 'topic-1', ...overrides }),
+      llmPayload,
+      model: 'gpt-4',
+      provider: 'openai',
+      state: createState({ origin: { agentId: 'agent-1', topicId: 'topic-1' } }),
+      tooling,
+    });
+
+  it('uses only visitor facts and never replays owner context for an isolated turn', async () => {
+    getInfoForAIGenerationMock.mockResolvedValueOnce({
+      preferredReplyLanguage: 'ja-JP',
+      userName: 'Private Visitor Name',
+    });
+    await buildServerCallLlmContext({
+      contextReplay: { invocationId: 'inv-1' },
+      ctx: createCtx({ topicId: 'topic-1' }),
+      llmPayload,
+      model: 'gpt-4',
+      provider: 'openai',
+      state: createState({
+        origin: { agentId: 'agent-1', topicId: 'topic-1' },
+        principal: { actor: { isolatedVisitorUserId: 'visitor-1' } },
+      }),
+      tooling,
+    });
+    expect(getInfoForAIGenerationMock).toHaveBeenCalledWith(expect.anything(), 'visitor-1');
+    expect(serverMessagesEngineMock.mock.calls[0][0].additionalVariables.locale).toBe('ja-JP');
+    expect(serverMessagesEngineMock.mock.calls[0][0].additionalVariables.username).toBe('');
+    expect(getCurrentExecutionBindingMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        isolatedVisitorUserId: 'visitor-1',
+        topicId: 'topic-1',
+        userId: 'creator-1',
+      }),
+    );
+    expect(queryAgentsMock).not.toHaveBeenCalled();
+    expect(topicFindByIdMock).not.toHaveBeenCalled();
+    expect(getUserSettingsMock).not.toHaveBeenCalled();
+    expect(marketCredsListMock).not.toHaveBeenCalled();
+    expect(loadContextReplaysMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['committed replay', 'run binding', 'fresh replay', 'no replay'])(
+    'disables isolated replay generation and persistence but checks live binding with %s',
+    async (bindingSource) => {
+      const snapshot: ContextReplaySnapshot = {
+        changes: [],
+        executionBinding: { agentDeviceId: 'owner-device', topicDeviceId: null },
+        invocationId: 'inv-1',
+        sessionKey: 'owner-session',
+        sourceIds: [],
+        version: 1,
+      };
+      // Even an unexpected engine snapshot must never reach the commit path.
+      serverMessagesEngineMock.mockResolvedValueOnce({
+        messages: [],
+        metadata: { contextReplaySnapshot: snapshot },
+      });
+      const isolatedState = createState({
+        ...(bindingSource === 'run binding' && {
+          binding: { executionBinding: snapshot.executionBinding },
+        }),
+        origin: { agentId: 'agent-1', topicId: 'topic-1' },
+        principal: { actor: { isolatedVisitorUserId: 'visitor-1' } },
+      });
+
+      const result = await buildServerCallLlmContext({
+        contextReplay:
+          bindingSource === 'no replay'
+            ? undefined
+            : {
+                ...(bindingSource === 'committed replay' && { committedSnapshot: snapshot }),
+                invocationId: 'inv-1',
+              },
+        ctx: createCtx({ topicId: 'topic-1' }),
+        llmPayload,
+        model: 'gpt-4',
+        provider: 'openai',
+        state: isolatedState,
+        tooling,
+      });
+
+      expect(getCurrentExecutionBindingMock).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ isolatedVisitorUserId: 'visitor-1', topicId: 'topic-1' }),
+      );
+      expect(isolatedState.binding?.executionBinding).toEqual({
+        agentDeviceId: null,
+        topicDeviceId: null,
+      });
+      expect(loadContextReplaysMock).not.toHaveBeenCalled();
+      expect(serverMessagesEngineMock.mock.calls[0][0]).not.toHaveProperty('contextReplay');
+      expect(result).not.toHaveProperty('contextReplaySnapshot');
+    },
+  );
+
+  it('keeps replay generation and snapshot persistence enabled for other runs', async () => {
+    const snapshot: ContextReplaySnapshot = {
+      changes: [],
+      invocationId: 'inv-1',
+      sessionKey: 'session-1',
+      sourceIds: [],
+      version: 1,
+    };
+    serverMessagesEngineMock.mockResolvedValueOnce({
+      messages: [],
+      metadata: { contextReplaySnapshot: snapshot },
+    });
+
+    const result = await buildForTopic();
+
+    expect(loadContextReplaysMock).toHaveBeenCalledTimes(1);
+    expect(serverMessagesEngineMock.mock.calls[0][0].contextReplay.invocationId).toBe('inv-1');
+    expect(result.contextReplaySnapshot).toBe(snapshot);
+  });
+
+  it('shares one run topic read with execution binding resolution', async () => {
+    topicFindByIdMock.mockResolvedValue({ id: 'topic-1' });
+
+    await buildForTopic();
+
+    expect(topicFindByIdMock).toHaveBeenCalledTimes(1);
+    const bindingInput = getCurrentExecutionBindingMock.mock.calls[0][0];
+    expect(bindingInput.topic).toEqual(expect.any(Function));
+    await bindingInput.topic();
+    expect(topicFindByIdMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the run topic again for a second request', async () => {
+    topicFindByIdMock.mockResolvedValue({ id: 'topic-1' });
+
+    await buildForTopic();
+    await buildForTopic();
+
+    expect(topicFindByIdMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not share the topic with execution binding resolution for a share visitor', async () => {
+    topicFindByIdMock.mockResolvedValue({ id: 'topic-1' });
+
+    await buildForTopic({
+      agentShareVisitor: { agentId: 'agent-1', shareId: 'share-1', visitorUserId: 'visitor-1' },
+    });
+
+    expect(getCurrentExecutionBindingMock.mock.calls[0][0].topic).toBeUndefined();
+  });
+});
+
+describe('buildServerCallLlmContext - context replay history reset', () => {
+  it('logs the reset with the run, the topic and masked sources, including those invalidated on load', async () => {
+    loadContextReplaysMock.mockResolvedValue({
+      invalidatedBy: ['file:owner_private_file'],
+      snapshots: {},
+      storeFailed: false,
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await buildServerCallLlmContext({
+      contextReplay: { invocationId: 'inv-1' },
+      ctx: createCtx({ stepIndex: 3, workspaceId: 'ws-1' }),
+      llmPayload,
+      model: 'gpt-4',
+      provider: 'openai',
+      state: createState({
+        binding: {
+          executionBinding: { agentDeviceId: null, topicDeviceId: null },
+        },
+        origin: { agentId: 'agent-1', topicId: 'topic-1' },
+      } as never),
+      tooling,
+    });
+    serverMessagesEngineMock.mock.calls[0][0].contextReplay.onHistoryReset({
+      invalidatedSnapshots: 2,
+      keptMessages: 1,
+      requested: false,
+      revokedSourceIds: ['file:'],
+      totalMessages: 9,
+    });
+
+    const lines = warn.mock.calls.filter(([format]) =>
+      String(format).includes('context replay invalidated'),
+    );
+    expect(lines).toHaveLength(1);
+    const [, operationId, stepIndex, json] = lines[0];
+    expect([operationId, stepIndex]).toEqual(['operation-1', 3]);
+    expect(json).not.toContain('owner_private_file');
+    expect(JSON.parse(json as string)).toEqual({
+      agentId: 'agent-1',
+      event: 'history_reset',
+      invalidatedSnapshots: 2,
+      keptMessages: 1,
+      requested: false,
+      sources: { 'file:': 1, 'file:(empty)': 1 },
+      topicId: 'topic-1',
+      totalMessages: 9,
+      userId: 'creator-1',
+      workspaceId: 'ws-1',
+    });
+    warn.mockRestore();
   });
 });

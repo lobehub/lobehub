@@ -5,6 +5,7 @@
   "./codexPlanMode",
   "./connectAgent",
   "./errors",
+  "./localSkillAgents",
   "./quota",
   "./textSnapshot"
 ]

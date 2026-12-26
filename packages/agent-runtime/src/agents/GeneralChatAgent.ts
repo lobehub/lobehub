@@ -5,6 +5,7 @@ import {
   type ExtendedHumanInterventionConfig,
   type HumanInterventionConfig,
   type HumanInterventionPolicy,
+  normalizeBuiltinToolKey,
 } from '@lobechat/types';
 
 import { createDefaultGlobalAudits, DEFAULT_SECURITY_BLACKLIST } from '../audit';
@@ -40,7 +41,11 @@ import {
   selectRunTools,
 } from '../utils/operationToolSet';
 import { selectSecurityBlacklist, selectUserInterventionConfig } from '../utils/stateSlots';
-import { buildToolCallBudgetContent, TOOL_CALL_BUDGET_REASON } from '../utils/toolCallRepeatGuard';
+import {
+  buildStaleToolCallContent,
+  buildToolCallBudgetContent,
+  TOOL_CALL_BUDGET_REASON,
+} from '../utils/toolCallRepeatGuard';
 import {
   findExistingSummary,
   getCompressionBudgetPayload,
@@ -50,6 +55,8 @@ import {
 import {
   findCurrentTurnPendingToolMessages,
   isFoldedAssistantGroup,
+  isPendingToolRow,
+  normalizeToolRow,
   pendingToolMessagesFromGroup,
 } from './pendingToolMessages';
 
@@ -200,28 +207,31 @@ export class GeneralChatAgent implements Agent {
     const securityBlacklist = selectSecurityBlacklist(state) ?? DEFAULT_SECURITY_BLACKLIST;
 
     // Resolvers see one flat record: the run ledger plus the facts they audit
-    // against — the security blacklist and the plan's working directory (the
-    // path-scope audit fences file paths to it).
+    // against — the tools it can use or activate, the security blacklist and the
+    // plan's working directory (the path-scope audit fences file paths to it).
     const resolverMetadata = {
       ...state.metadata,
       enabledToolIds: [
         ...(selectOperationToolSet(state).enabledToolIds ?? []),
         ...(state.activatedStepTools ?? []).map((activation) => activation.id),
       ],
+      manifestMap: selectOperationToolSet(state).manifestMap,
       securityBlacklist,
       workingDirectory: state.plan?.workingDirectory,
     };
 
     // Get user config (default to 'manual' mode)
     const userConfig = selectUserInterventionConfig(state) || { approvalMode: 'manual' };
-    const { approvalMode, allowList = [] } = userConfig;
+    const { approvalMode } = userConfig;
+    // Approvals remembered before a tool was renamed are stored under its legacy id.
+    const allowList = (userConfig.allowList ?? []).map(normalizeBuiltinToolKey);
 
     // Global audits: default to security blacklist audit if not provided
     const globalResolvers = this.config.globalInterventionAudits ?? createDefaultGlobalAudits();
 
     for (const toolCalling of toolsCalling) {
       const { identifier, apiName } = toolCalling;
-      const toolKey = `${identifier}/${apiName}`;
+      const toolKey = normalizeBuiltinToolKey(`${identifier}/${apiName}`);
 
       // Parse arguments for intervention checking
       let toolArgs: Record<string, any> = {};
@@ -287,8 +297,17 @@ export class GeneralChatAgent implements Agent {
         continue;
       }
 
-      // auto-run/headless bypass `required` policies, but never `always`
-      // (already handled above).
+      // A global `required` match is a rule a person may wave through. Auto-run
+      // is the user's own standing approval for it; a headless run has nobody
+      // to ask, so the call comes back as a blocked result (like `always`)
+      // instead of running unreviewed.
+      if (approvalMode === 'headless' && globalPolicy === 'required') {
+        toolsNeedingIntervention.push(toolCalling);
+        continue;
+      }
+
+      // auto-run/headless bypass per-tool `required` policies, but never
+      // `always` (already handled above).
       if (approvalMode === 'headless' || approvalMode === 'auto-run') {
         toolsToExecute.push(toolCalling);
         continue;
@@ -484,7 +503,7 @@ export class GeneralChatAgent implements Agent {
 
     return messages.flatMap((m: any) => {
       if (this.isFoldedAssistantGroup(m)) return this.pendingToolMessagesFromGroup(m);
-      if (m.role === 'tool' && m.pluginIntervention?.status === 'pending') return [m];
+      if (isPendingToolRow(m)) return [normalizeToolRow(m)];
       return [];
     });
   }
@@ -667,7 +686,7 @@ export class GeneralChatAgent implements Agent {
           // batch still runs. The finalizer counted the turn and stops the run
           // if the model keeps asking anyway (see `updateToolCallBudget`).
           const budgetLimitByCallId = new Map(
-            (overBudgetToolCalls ?? []).map(({ id, limit }) => [id, limit]),
+            (overBudgetToolCalls ?? []).map((rejected) => [rejected.id, rejected]),
           );
           const overBudgetCalls = executableCalls.filter((call) =>
             budgetLimitByCallId.has(call.id),
@@ -680,10 +699,15 @@ export class GeneralChatAgent implements Agent {
             instructions.push({
               payload: {
                 blockedContentByCallId: Object.fromEntries(
-                  overBudgetCalls.map((call) => [
-                    call.id,
-                    buildToolCallBudgetContent(call, budgetLimitByCallId.get(call.id)!),
-                  ]),
+                  overBudgetCalls.map((call) => {
+                    const { kind, limit } = budgetLimitByCallId.get(call.id)!;
+                    return [
+                      call.id,
+                      kind === 'stale'
+                        ? buildStaleToolCallContent(call, limit)
+                        : buildToolCallBudgetContent(call, limit),
+                    ];
+                  }),
                 ),
                 blockedReason: TOOL_CALL_BUDGET_REASON,
                 parentMessageId,

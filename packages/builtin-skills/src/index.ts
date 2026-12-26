@@ -7,6 +7,7 @@ import { LobeHubSkill } from './lobehub';
 export { AgentBrowserIdentifier } from './agent-browser';
 export { ArtifactsIdentifier } from './artifacts';
 export { LobeHubIdentifier } from './lobehub';
+export { SkillCurationIdentifier } from './skill-curation';
 export {
   buildReactArtifactProject,
   REACT_ARTIFACT_APP_PATH,

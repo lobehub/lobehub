@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as HeteroDispatchUtils from './utils';
+
 const mocks = vi.hoisted(() => ({
   failHeteroDispatch: vi.fn(),
   mergeMetadata: vi.fn(),
@@ -20,7 +22,10 @@ vi.mock('@/business/server/agentInboxQueued', () => ({
 vi.mock('@/server/utils/scheduleAfterResponse', () => ({
   afterUnscoped: (work: () => unknown) => void work(),
 }));
-vi.mock('./utils', () => ({ failHeteroDispatch: mocks.failHeteroDispatch }));
+vi.mock('./utils', async (importOriginal) => ({
+  ...(await importOriginal<typeof HeteroDispatchUtils>()),
+  failHeteroDispatch: mocks.failHeteroDispatch,
+}));
 
 const { queueToExternalInbox } = await import('./inbox');
 

@@ -134,6 +134,29 @@ describe('work create / update', () => {
     expect(out).toHaveBeenCalledWith('Created Work work_1: report.pdf');
   });
 
+  it('names the files a link stands for', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    await runWork(
+      'create',
+      '--url=https://docs.example.com/a/plan',
+      '--title=Plan',
+      '--covers=/p/plan',
+      '--covers=/real/plan',
+      '--kind=document',
+    );
+
+    expect(mocks.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        coveredPaths: ['/p/plan', '/real/plan'],
+        linkKind: 'document',
+        type: 'link',
+      }),
+    );
+    await expect(runWork('create', '--file', 'a.pdf', '--covers', '/p/plan')).rejects.toThrow(
+      '--covers',
+    );
+  });
+
   it('registers a link with its title and prints JSON', async () => {
     const out = vi.spyOn(console, 'log').mockImplementation(() => {});
     await runWork(

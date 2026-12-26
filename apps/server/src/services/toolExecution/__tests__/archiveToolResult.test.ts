@@ -243,6 +243,14 @@ describe('archiveToolResultIfNeeded', () => {
     expect(AgentDocumentVfsService).not.toHaveBeenCalled();
   });
 
+  it('archives oversized search results even though web crawls handle their own paging', async () => {
+    const result = await archive({ apiName: 'search', identifier: 'lobe-web-browsing' });
+
+    expect(result.archived).toBe(true);
+    expect(result.content).toContain('01234\n[Showing lines');
+    expect(result.content).toContain('readDocument');
+  });
+
   it('keeps the tool result bounded when archive writing fails', async () => {
     mockVfsService.write.mockRejectedValue(new Error('write denied'));
 

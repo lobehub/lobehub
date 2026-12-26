@@ -61,6 +61,36 @@ describe('FtsSearchRepo backend boundary', () => {
     });
   });
 
+  it('forwards sort and timeRange filters for conversation searches', async () => {
+    const search = vi.fn<FtsSearchBackend['search']>().mockResolvedValue({
+      candidates: [{ id: messageResult.id, score: 7.25 }],
+      items: [messageResult],
+    });
+    const repo = new FtsSearchRepo(db, 'user-1', undefined, undefined, {
+      backend: { key: 'candidate', search },
+    });
+    const timeRange = { field: 'updatedAt' as const, start: now };
+
+    await repo.search({
+      query: 'search text',
+      sort: 'relevance',
+      timeRange,
+      type: 'message',
+    });
+
+    expect(search).toHaveBeenCalledWith({
+      entity: 'messages',
+      filters: { sort: 'relevance', timeRange },
+      pagination: { limit: 5 },
+      query: { text: 'search text' },
+      scope: {
+        callerAgentVisibility: undefined,
+        userId: 'user-1',
+        workspaceId: undefined,
+      },
+    });
+  });
+
   it('emits provider-native candidates through the shared measurement hook', async () => {
     const measurements: FtsSearchBackendMeasurement[] = [];
     const backend: FtsSearchBackend = {

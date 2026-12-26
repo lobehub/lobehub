@@ -36,6 +36,8 @@ import { managedProcessEnvironment, spawnManaged } from '@lobechat/utils/managed
 import { withEmbeddedCliEnv } from '@/modules/cliEmbedding';
 import AuvService, { type AuvRunCommandParams } from '@/services/auvSrv';
 import { backfillDeviceArchitecture } from '@/services/deviceArchitectureBackfill';
+import DeviceSecretSrv from '@/services/deviceSecretSrv';
+import type { RpcConnectionScope } from '@/services/gatewayConnectionHandlers';
 import GatewayConnectionService, {
   type WorkspaceDeviceRegistration,
 } from '@/services/gatewayConnectionSrv';
@@ -47,12 +49,11 @@ import BrowserControlCtr from './BrowserControlCtr';
 import { executeGatewayAgentRun, type PlatformTaskEntry } from './gatewayAgentRun';
 import { createGatewayConnectedHandler } from './gatewayConnectedHandler';
 import { createDesktopDeviceControlDeps } from './gatewayDeviceControlDeps';
-import {
-  type AgentNotifyParams,
-  postAgentNotify,
-  postDeviceRegistration,
-} from './gatewayDeviceServerCalls';
+import { createDesktopDeviceRegistrar } from './gatewayDeviceRegistrar';
+import { withDeviceSecretExecutor } from './gatewayDeviceSecret';
+import { type AgentNotifyParams, postAgentNotify } from './gatewayDeviceServerCalls';
 import { createGatewayLocalSystemService } from './gatewayLocalSystemService';
+import { GatewayRunSettlement } from './gatewayRunSettlement';
 import HeterogeneousAgentCtr from './HeterogeneousAgentCtr';
 import { ControllerModule, createProtocolHandler, IpcMethod } from './index';
 import LocalFileCtr from './LocalFileCtr';
@@ -146,6 +147,12 @@ export default class GatewayConnectionCtr extends ControllerModule {
   /** In-memory registry for running hetero agent tasks (openclaw / hermes / local-cli dispatch). */
   private readonly platformTasks = new Map<string, PlatformTaskEntry>();
   private readonly platformTaskKillTimers = new Map<number, NodeJS.Timeout>();
+  /** Gateway runs a quit or crash ended unsettled; stopped on the server at reconnect. */
+  private readonly gatewayRuns = new GatewayRunSettlement({
+    getServerAuth: () => this.getServerAuth(),
+    getStorageDir: () => this.app.appStoragePath,
+    platformTasks: this.platformTasks,
+  });
 
   /** Maps topicId → hermes session_id for multi-turn conversation continuity. */
   /** `<type>[:<externalAgentId>]:<sessionKey>` → the session id an external agent printed. */
@@ -217,9 +224,10 @@ export default class GatewayConnectionCtr extends ControllerModule {
       this.executeMessageApi(platform, apiName, payload),
     );
 
-    // Wire up agent run handler
     srv.setAgentRunHandler((request) =>
       executeGatewayAgentRun(request, {
+        getAccessToken: () => this.remoteServerConfigCtr.getAccessToken(),
+        gatewayRuns: this.gatewayRuns,
         getServerUrl: () => this.remoteServerConfigCtr.getRemoteServerUrl(),
         heterogeneousAgentCtr: this.heterogeneousAgentCtr,
         platformTasks: this.platformTasks,
@@ -228,10 +236,10 @@ export default class GatewayConnectionCtr extends ControllerModule {
 
     // Wire up generic device RPC handler (server-internal method forwarding,
     // e.g. workspace-init scans — never surfaced to the agent)
-    srv.setRpcHandler((method, params) => this.executeDeviceRpc(method, params));
+    srv.setRpcHandler((method, params, scope) => this.executeDeviceRpc(method, params, scope));
 
     // Wire up device registrar (persists this device to the server registry)
-    srv.setDeviceRegistrar((info, auth) => postDeviceRegistration(info, auth));
+    srv.setDeviceRegistrar(createDesktopDeviceRegistrar(this.app));
 
     // Back online: drain the worktree cleanups that waited for this device and
     // report its Codex and Claude logins.
@@ -241,6 +249,9 @@ export default class GatewayConnectionCtr extends ControllerModule {
         getServerAuth: () => this.getServerAuth(),
         logger,
         heterogeneousAgentCtr: this.heterogeneousAgentCtr,
+        registerWorkspaceSecretIdentity: (auth, workspace) =>
+          this.app.getService(DeviceSecretSrv)?.registerIdentity(auth, workspace),
+        sweepOrphanRuns: () => this.gatewayRuns.sweep(),
       }),
     );
 
@@ -412,9 +423,17 @@ export default class GatewayConnectionCtr extends ControllerModule {
    * Dispatch a server-internal device RPC by method name, via the dispatcher
    * the desktop and the CLI daemon share (`@lobechat/device-control`).
    */
-  private async executeDeviceRpc(method: string, params: unknown): Promise<unknown> {
+  private async executeDeviceRpc(
+    method: string,
+    params: unknown,
+    scope?: RpcConnectionScope,
+  ): Promise<unknown> {
     const { executeDeviceRpc: runDeviceRpc } = await import('@lobechat/device-control');
-    return runDeviceRpc(method, params, this.deviceControlDeps);
+    return runDeviceRpc(
+      method,
+      withDeviceSecretExecutor(method, params, scope),
+      this.deviceControlDeps,
+    );
   }
 
   /**
@@ -977,6 +996,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
 
   private async cancelHeteroTask(args: { signal?: string; taskId: string }): Promise<string> {
     const { signal = 'SIGINT', taskId } = args;
+    this.gatewayRuns.stopRequested(taskId);
     const localExec = await this.heterogeneousAgentCtr.cancelLhHeteroExec({
       operationId: taskId,
       signal: signal as HeterogeneousAgentCancellationSignal,
@@ -1065,12 +1085,9 @@ export default class GatewayConnectionCtr extends ControllerModule {
    */
   private async sendNotify(params: AgentNotifyParams): Promise<void> {
     try {
-      const [serverUrl, token] = await Promise.all([
-        this.remoteServerConfigCtr.getRemoteServerUrl(),
-        this.remoteServerConfigCtr.getAccessToken(),
-      ]);
-      if (!serverUrl || !token) return;
-      await postAgentNotify(params, { serverUrl, token });
+      const auth = await this.getServerAuth();
+      if (!auth) return;
+      await postAgentNotify(params, auth);
     } catch {
       // Fire-and-forget: openclaw's own `lh notify` calls are the primary channel.
     }

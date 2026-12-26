@@ -40,6 +40,10 @@ export default {
   'navigation.instruction': 'Agent instruction',
   'navigation.knowledge': 'Agent knowledge base',
   'navigation.tools': 'Agent tools',
+  'navigation.credentials': 'Agent Credentials',
+  'navigation.skillInstall': 'Install skills',
+  'navigation.skillLibrary': 'Skills',
+  'navigation.skillSync': 'Skill sync',
   'navigation.skills': 'Agent Skills',
   'navigation.automations': 'Automations',
   'navigation.mail': 'Mail',
@@ -67,6 +71,7 @@ export default {
   'navigation.resources': 'Library',
   'navigation.resourceAll': 'All',
   'navigation.resourceArtboards': 'Artboards',
+  'navigation.resourceAttachments': 'Attachments & generations',
   'navigation.resourceAudios': 'Audio',
   'navigation.resourceDocuments': 'Documents',
   'navigation.resourceFiles': 'Files',
@@ -137,11 +142,19 @@ export default {
   'proxy.validation.usernameRequired': 'Username is required when authentication is enabled',
   'gateway.autoEnroll.success':
     'This computer was added to this workspace as your private device. Only you can run agents on it.',
+  'gateway.autoEnroll.limitReached': 'This computer was not added to the workspace',
+  'gateway.autoEnroll.limitReachedAction': 'View devices',
+  'gateway.autoEnroll.limitReachedDesc':
+    "The workspace plan's device limit is reached. Remove a device from the workspace or upgrade its plan, then share this computer from the device page.",
   'gateway.enableConnection': 'Connect to gateway',
   'gateway.error.authRejected':
     'Device gateway rejected this sign-in. Retry or sign in again. If it persists, ask your server administrator to check the gateway configuration.',
   'gateway.error.configUnavailable':
     "Couldn't load this server's configuration. Check your connection and retry.",
+  'gateway.error.deviceLimitReached':
+    "This computer can't connect: your plan's device limit is reached. Remove a device you no longer use, or upgrade your plan, then retry.",
+  'gateway.error.deviceLimitReachedAction': 'Manage or upgrade',
+  'gateway.error.deviceLimitReachedTitle': 'Device limit reached',
   'gateway.error.invalidAddress':
     'The device gateway address is invalid. Check the desktop environment or existing configuration, or ask your server administrator to check the gateway address.',
   'gateway.error.notSignedIn': 'Sign in to connect this device.',

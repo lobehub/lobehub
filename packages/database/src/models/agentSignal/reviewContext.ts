@@ -1,5 +1,5 @@
 import { INBOX_SESSION_ID } from '@lobechat/const';
-import { and, count, desc, eq, gte, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gte, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
 import {
@@ -8,6 +8,7 @@ import {
   documents,
   messagePlugins,
   messages,
+  operationAnalyses,
   topics,
   userMemories,
 } from '../../schemas';
@@ -15,7 +16,6 @@ import type { LobeChatDatabase } from '../../type';
 import { visibleMemoryState } from '../../utils/memoryVisibility';
 import { notShareVisitorMessage } from '../../utils/shareVisitor';
 import { notTrashed } from '../../utils/softDelete';
-import { notChannelTopicRef } from '../../utils/topicVisibility';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 
 const parseAggregateTimestamp = (value: Date | string) =>
@@ -214,6 +214,39 @@ export class AgentSignalReviewContextModel {
       .limit(20);
   };
 
+  /**
+   * Lists how the user received the agent's turns in the window, newest first, as judged on the
+   * user's next message (`operation_analyses`). Empty for users without Labs → Self-evolving:
+   * their turns are not judged.
+   */
+  listFeedbackActivity = (options: ListAgentSignalActivityWindowOptions) => {
+    return this.db
+      .select({
+        confidence: operationAnalyses.confidence,
+        evidence: operationAnalyses.evidence,
+        fault: operationAnalyses.fault,
+        judgedAt: operationAnalyses.updatedAt,
+        labels: operationAnalyses.labels,
+        reason: operationAnalyses.reason,
+        result: operationAnalyses.result,
+        targetMessageId: operationAnalyses.targetMessageId,
+        topicId: operationAnalyses.topicId,
+        triggerMessageId: operationAnalyses.triggerMessageId,
+      })
+      .from(operationAnalyses)
+      .where(
+        and(
+          this.ws(operationAnalyses),
+          eq(operationAnalyses.agentId, options.agentId),
+          isNotNull(operationAnalyses.result),
+          gte(operationAnalyses.updatedAt, options.windowStart),
+          lte(operationAnalyses.updatedAt, options.windowEnd),
+        ),
+      )
+      .orderBy(desc(operationAnalyses.updatedAt))
+      .limit(200);
+  };
+
   /** Lists review-window agent document activity for nightly self-iteration context. */
   listDocumentActivity = (options: ListAgentSignalActivityWindowOptions) => {
     return this.db
@@ -306,9 +339,9 @@ export class AgentSignalReviewContextModel {
           // Share-visitor traffic bills to the creator but is not the
           // creator's own activity — it must never feed self-learning/expertise
           // context. See `notShareVisitorMessage` for the shared predicate rule.
+          // Channel run topics (`topics.trigger = 'channel'`) are deliberately kept:
+          // self-iteration reviews every topic the Agent worked in, Channel or not.
           notShareVisitorMessage(),
-          // Channel runs carry other members' Channel content; it stays in the Channel.
-          notChannelTopicRef(messages.topicId),
         ),
       )
       .groupBy(topics.id, topics.title, topics.historySummary, topics.description, topics.content)
@@ -373,7 +406,6 @@ export class AgentSignalReviewContextModel {
           eq(messages.topicId, options.topicId),
           // See `listTopicActivity` above / `notShareVisitorMessage` for the rule.
           notShareVisitorMessage(),
-          notChannelTopicRef(messages.topicId),
         ),
       )
       .groupBy(topics.id, topics.title, topics.historySummary, topics.description, topics.content)

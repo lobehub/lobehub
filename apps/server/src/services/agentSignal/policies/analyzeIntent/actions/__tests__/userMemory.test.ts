@@ -574,6 +574,48 @@ describe('resolveMemoryActionTargetFromState', () => {
     });
   });
 
+  it.each([
+    ['updateContextMemory', 'contextId', LayersEnum.Context, 'update'],
+    ['removePreferenceMemory', 'preferenceId', LayersEnum.Preference, 'remove'],
+    ['updateActivityMemory', 'activityId', LayersEnum.Activity, 'update'],
+  ] as const)('resolves %s targets for the non-identity layers', (apiName, idKey, layer, op) => {
+    const target = resolveMemoryActionTargetFromState({
+      messages: [
+        {
+          id: 'msg_layer_write',
+          role: 'assistant',
+          tool_calls: [
+            {
+              function: {
+                arguments: JSON.stringify({
+                  id: 'row-existing',
+                  reason: 'Duplicate of a newer memory.',
+                  set: { title: 'Wedding catering' },
+                }),
+                name: `lobe-user-memory____${apiName}`,
+              },
+              id: 'call_layer_write',
+              type: 'function',
+            },
+          ],
+        },
+        {
+          content: 'done',
+          pluginState: { [idKey]: 'row-existing' },
+          role: 'tool',
+          tool_call_id: 'call_layer_write',
+        },
+      ],
+    } as never);
+
+    expect(target).toMatchObject({
+      id: 'row-existing',
+      memoryLayer: layer,
+      operation: op,
+      title: 'Wedding catering',
+    });
+  });
+
   it('resolves receipt targets from persisted tool snapshots', () => {
     const target = resolveMemoryActionTargetFromState({
       messages: [

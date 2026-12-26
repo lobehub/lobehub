@@ -76,7 +76,7 @@ const Stage = ({ narrow }: { narrow: boolean }) => {
     <div {...stylex.props(styles.stage)}>
       {mode === 'verify' && verifyView === 'list' ? <CheckTable narrow={narrow} /> : <Canvas />}
       {outlineOpen && mode === 'discuss' && <Outline />}
-      {mode === 'discuss' && <SubmitBar narrow={narrow} />}
+      {mode === 'discuss' && <SubmitBar />}
     </div>
   );
 };

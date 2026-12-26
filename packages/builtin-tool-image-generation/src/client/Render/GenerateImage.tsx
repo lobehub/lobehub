@@ -1,15 +1,18 @@
 'use client';
 
+import { ToolResult, ToolResultStatus } from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Alert, Button, PreviewGroup, Text } from '@lobehub/ui';
+import { Button, PreviewGroup, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useRenderBusinessImageToolError } from '@/business/client/hooks/useRenderBusinessImageToolError';
 import { downloadPreviewImage } from '@/features/Conversation/Messages/components/downloadPreviewImage';
 import { normalizeAsyncError } from '@/libs/swr/normalizeError';
 
+import { parseStorageBlock } from '../../storageBlock';
 import type { GeneratedImageTask, GenerateImageParams, GenerateImageState } from '../../types';
 import { resolveAspectRatio } from '../components/aspectRatio';
 import { peekGenerationClock } from '../components/generationClock';
@@ -97,20 +100,53 @@ const GenerationTile = memo<{
 
 GenerationTile.displayName = 'GenerationTile';
 
+const getPluginErrorMessage = (pluginError: unknown): string | undefined => {
+  if (!pluginError) return undefined;
+  if (typeof pluginError === 'string') return pluginError;
+  if (
+    typeof pluginError === 'object' &&
+    'message' in pluginError &&
+    typeof pluginError.message === 'string'
+  ) {
+    return pluginError.message;
+  }
+  return undefined;
+};
+
 export const GenerateImageRender = memo<
   BuiltinRenderProps<GenerateImageParams, GenerateImageState>
->(({ args, pluginError, pluginState, toolCallId }) => {
-  const { t } = useTranslation('plugin');
+>(({ apiName, args, messageId, pluginError, pluginState, toolCallId }) => {
+  const { t } = useTranslation(['plugin', 'error']);
   const generations = pluginState?.generations ?? [];
+  const businessError = useRenderBusinessImageToolError({
+    apiName,
+    args,
+    errors: generations.map((task) => task.error),
+    messageId,
+    pluginError,
+    toolCallId,
+  });
+  const hasSucceededGeneration = generations.some(
+    (task) => task.status === 'success' || Boolean(getTaskAssetUrl(task)),
+  );
+
+  if (businessError && !hasSucceededGeneration) {
+    return <div {...stylex.props(styles.root)}>{businessError}</div>;
+  }
 
   if (pluginError && generations.length === 0) {
+    const message = getPluginErrorMessage(pluginError);
+    const storageBlockKey = parseStorageBlock(message)?.localeKey;
+
     return (
-      <Alert
-        showIcon
-        description={pluginError.message}
-        title={t('builtins.lobe-image-generation.render.generationFailed')}
-        type={'error'}
-      />
+      <ToolResult>
+        <ToolResultStatus
+          title={t('builtins.lobe-image-generation.render.generationFailed')}
+          tone={'error'}
+        >
+          {storageBlockKey ? t(storageBlockKey, { ns: 'error' }) : message}
+        </ToolResultStatus>
+      </ToolResult>
     );
   }
 
@@ -140,6 +176,7 @@ export const GenerateImageRender = memo<
           ))}
         </ImageCanvasGrid>
       </PreviewGroup>
+      {businessError}
       {model && (
         <div {...stylex.props(styles.caption)}>{[provider, model].filter(Boolean).join('/')}</div>
       )}

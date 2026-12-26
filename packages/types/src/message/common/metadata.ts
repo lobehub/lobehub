@@ -160,6 +160,11 @@ export interface ModelTokensUsage {
    */
   inputVideoTokens?: number;
   inputWriteCacheTokens?: number;
+  /**
+   * The part of `inputWriteCacheTokens` written with a 1-hour TTL, which costs more than the
+   * default 5-minute one. Absent when the request wrote no 1-hour entry.
+   */
+  inputWriteCacheTokens1h?: number;
   outputAudioTokens?: number;
   outputImageTokens?: number;
   outputReasoningTokens?: number;
@@ -184,6 +189,7 @@ export const ModelUsageSchema = z.object({
   inputCachedTokens: z.number().optional(),
   inputCacheMissTokens: z.number().optional(),
   inputWriteCacheTokens: z.number().optional(),
+  inputWriteCacheTokens1h: z.number().optional(),
   inputCachedTextTokens: z.number().optional(),
   inputCachedImageTokens: z.number().optional(),
   inputCachedAudioTokens: z.number().optional(),
@@ -449,6 +455,23 @@ export const SourceDeviceMetadataSchema = z.object({
   platform: z.string().optional(),
 });
 
+/**
+ * When the user sent a message, in the timezone they were in. Stamped by the
+ * server when it creates the user message, so the context engine renders the
+ * same `<sent_at>` tag every time the message is replayed from history.
+ */
+export interface SentAtMetadata {
+  /** Local wall-clock time with its UTC offset, e.g. `2026-12-11T23:52:07+08:00`. */
+  time: string;
+  /** IANA timezone the time is rendered in, e.g. `Asia/Shanghai`. */
+  timezone: string;
+}
+
+export const SentAtMetadataSchema = z.object({
+  time: z.string(),
+  timezone: z.string(),
+});
+
 export const BotSenderMetadataSchema = z.object({
   avatar: z.string().optional(),
   fullName: z.string().optional(),
@@ -522,6 +545,7 @@ export const MessageMetadataSchema = ModelUsageSchema.merge(ModelPerformanceSche
   selectedToolIds: z.array(z.string()).optional(),
   // External-signal lineage for Monitor-style callback turns ().
   signal: MessageSignalSchema.optional(),
+  sentAt: SentAtMetadataSchema.optional(),
   sourceDevice: SourceDeviceMetadataSchema.optional(),
   steer: z.boolean().optional(),
   // User message carrying a background sub-agent's answer back to its parent;
@@ -552,11 +576,14 @@ export const MessageMetadataSchema = ModelUsageSchema.merge(ModelPerformanceSche
  * message read as another agent's, so client-writable inputs drop it.
  * `sourceDevice` is server-owned for the same reason: it routes `auto` runs,
  * so a client copy could point a run at a device the sender does not own.
+ * `sentAt` is the server's clock at send time; a client copy could tell the
+ * model a message was sent at another time.
  */
 export const ClientMessageMetadataSchema = MessageMetadataSchema.omit({
   agentSender: true,
   conversationMode: true,
   contextReplay: true,
+  sentAt: true,
   sourceDevice: true,
 });
 
@@ -569,6 +596,7 @@ export const omitServerOwnedMessageMetadata = <T>(metadata: T): T => {
       'agentSender' in metadata ||
       'conversationMode' in metadata ||
       'contextReplay' in metadata ||
+      'sentAt' in metadata ||
       'sourceDevice' in metadata
     )
   )
@@ -577,6 +605,7 @@ export const omitServerOwnedMessageMetadata = <T>(metadata: T): T => {
     agentSender: _agentSender,
     conversationMode: _conversationMode,
     contextReplay: _contextReplay,
+    sentAt: _sentAt,
     sourceDevice: _sourceDevice,
     ...rest
   } = metadata as Record<string, unknown>;
@@ -852,6 +881,8 @@ export interface MessageMetadata {
    * runtime so the prompt-cache prefix and tool availability stay stable.
    */
   selectedToolIds?: string[];
+  /** When the user sent this message; see `SentAtMetadata`. */
+  sentAt?: SentAtMetadata;
   /**
    * External-signal lineage for messages produced as reactive replies
    * to an out-of-band trigger (Monitor stdout push, webhook callback,

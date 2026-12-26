@@ -8,6 +8,7 @@ import { MarketService } from '@/server/services/market';
 import { SkillSorts } from '@/types/discover';
 
 import { mapMarketError } from './marketError';
+import { marketPathParam } from './pathParam';
 
 const log = debug('lambda-router:market:skill');
 
@@ -50,7 +51,7 @@ export const skillRouter = router({
   getSkillComments: marketProcedure
     .input(
       z.object({
-        identifier: z.string(),
+        identifier: marketPathParam,
         order: z.enum(['asc', 'desc']).optional(),
         page: z.number().optional(),
         pageSize: z.number().optional(),
@@ -72,9 +73,9 @@ export const skillRouter = router({
   getSkillDetail: marketProcedure
     .input(
       z.object({
-        identifier: z.string(),
+        identifier: marketPathParam,
         locale: z.string().optional(),
-        version: z.string().optional(),
+        version: marketPathParam.optional(),
       }),
     )
     .query(async ({ input, ctx }) => {
@@ -135,7 +136,7 @@ export const skillRouter = router({
     }),
 
   getSkillRatingDistribution: marketProcedure
-    .input(z.object({ identifier: z.string() }))
+    .input(z.object({ identifier: marketPathParam }))
     .query(async ({ input, ctx }) => {
       log('getSkillRatingDistribution input: %O', input);
 

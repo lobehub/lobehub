@@ -22,6 +22,7 @@ vi.mock('@lobehub/ui', () => ({
   createModal,
   Flexbox: () => null,
   Highlighter: () => null,
+  ModalFooter: () => null,
   Text: () => null,
 }));
 

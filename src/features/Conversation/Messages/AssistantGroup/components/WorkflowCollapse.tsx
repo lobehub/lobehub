@@ -25,6 +25,7 @@ import {
   WORKFLOW_STREAMING_TITLE_MIN_HEIGHT_PX,
   WORKFLOW_WORKING_ELAPSED_SHOW_AFTER_MS,
 } from '../constants';
+import { findLiveViewCall } from '../liveView';
 import {
   areWorkflowToolsComplete,
   formatReasoningDuration,
@@ -34,6 +35,8 @@ import {
   shapeProseForWorkflowHeadline,
 } from '../toolDisplayNames';
 import { getBlocksEndCreatedAt, getFirstBlockCreatedAt } from './groupChain';
+import LiveViewButton from './LiveViewButton';
+import { findRevealBlockIndex, type RevealTarget } from './revealTarget';
 import type { RenderableAssistantContentBlock } from './types';
 import WorkflowExpandedList from './WorkflowExpandedList';
 
@@ -85,6 +88,11 @@ interface WorkflowCollapseProps {
    * multi-frame animation, once as the fold swap — is what makes the
    * conversation visibly jitter when a turn with tool calls finishes.
    */
+  /**
+   * Transient reveal target from search or deep links; when it matches a block
+   * inside this workflow, forces full expansion and ensures that step mounts.
+   */
+  revealTarget?: RevealTarget;
   suppressAutoCollapse?: boolean;
   workflowChromeComplete?: boolean;
 }
@@ -165,6 +173,7 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
     blocks,
     defaultWorkflowExpandLevel,
     disableEditing,
+    revealTarget,
     suppressAutoCollapse = false,
     workflowChromeComplete = false,
   }) => {
@@ -230,12 +239,24 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
     // full list (see manualExpandLevel), so nothing is two hops deep.
     const completionInitialLevel: WorkflowExpandLevel = completionDefault ?? 'collapsed';
 
-    const [expandLevel, setExpandLevel] = useState<WorkflowExpandLevel>(() =>
-      allComplete ? completionInitialLevel : streamingInitialLevel,
+    const revealBlockIndex = useMemo(
+      () => findRevealBlockIndex(blocks, revealTarget?.messageId),
+      [blocks, revealTarget?.messageId],
     );
-    const userOpenedRef = useRef(false);
+    const hasRevealTarget = revealBlockIndex !== undefined;
+
+    const [expandLevel, setExpandLevel] = useState<WorkflowExpandLevel>(() =>
+      hasRevealTarget ? 'full' : allComplete ? completionInitialLevel : streamingInitialLevel,
+    );
+    const userOpenedRef = useRef(hasRevealTarget);
     const prevCompleteRef = useRef(allComplete);
     const prevSuppressRef = useRef(suppressAutoCollapse);
+
+    useEffect(() => {
+      if (!hasRevealTarget) return;
+      userOpenedRef.current = true;
+      setExpandLevel('full');
+    }, [hasRevealTarget, revealTarget?.nonce]);
 
     useEffect(() => {
       const wasComplete = prevCompleteRef.current;
@@ -273,6 +294,11 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
     ]);
 
     const streaming = !allComplete;
+    // The row is folded for most people while it runs, so what a call draws has its way in here.
+    const liveViewCall = useMemo(
+      () => (streaming ? findLiveViewCall(blocks) : undefined),
+      [blocks, streaming],
+    );
     /** Where a manual open from the summary row lands: the full list, in both
      *  phases. Opening a workflow means "show me everything that ran"; the
      *  height cap only hides part of the answer behind another click. `semi`
@@ -561,7 +587,12 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
         variant="borderless"
         items={[
           {
-            action: expandToggleNode,
+            action: (
+              <>
+                {liveViewCall && <LiveViewButton {...liveViewCall} />}
+                {expandToggleNode}
+              </>
+            ),
             alwaysShowAction: true,
             children: (
               <WorkflowExpandedList
@@ -569,6 +600,7 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
                 blocks={blocks}
                 constrained={constrained}
                 disableEditing={disableEditing}
+                revealIndex={revealBlockIndex}
                 scrollRef={scrollRef}
                 onScroll={handleAutoScroll}
               />

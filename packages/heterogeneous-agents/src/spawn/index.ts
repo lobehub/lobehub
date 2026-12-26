@@ -204,6 +204,10 @@ export {
 // resolveCliCommand` subpath instead.
 export { AMP_BASE_ARGS } from '../adapters/amp/runtime';
 export {
+  CANCEL_QUEUED_MESSAGE_ANSWER_TIMEOUT_MS,
+  cancelClaudeCodeQueuedMessage,
+} from '../adapters/claudeCode/cancelQueuedMessage';
+export {
   buildClaudeCodeDirectEnv,
   type BuildClaudeCodeDirectEnvInput,
   type BuildClaudeCodeDirectEnvResult,

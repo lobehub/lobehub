@@ -1,14 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
-import { TerminalSessionManager } from './terminal';
+import { type TerminalPty, type TerminalPtyModule, TerminalSessionManager } from './terminal';
 
 interface FakePty {
   emitData: (data: string) => void;
   emitExit: (exitCode: number) => void;
-  kill: ReturnType<typeof vi.fn>;
+  kill: Mock<TerminalPty['kill']>;
   pid: number;
-  resize: ReturnType<typeof vi.fn>;
-  write: ReturnType<typeof vi.fn>;
+  resize: Mock<TerminalPty['resize']>;
+  write: Mock<TerminalPty['write']>;
 }
 
 const ptys: FakePty[] = [];
@@ -22,10 +22,10 @@ const fakePtyModule = {
     const pty: FakePty = {
       emitData: (data) => dataHandler?.(data),
       emitExit: (exitCode) => exitHandler?.({ exitCode }),
-      kill: vi.fn(),
+      kill: vi.fn<TerminalPty['kill']>(),
       pid: 4000 + ptys.length,
-      resize: vi.fn(),
-      write: vi.fn(),
+      resize: vi.fn<TerminalPty['resize']>(),
+      write: vi.fn<TerminalPty['write']>(),
     };
     ptys.push(pty);
     return {
@@ -39,7 +39,7 @@ const fakePtyModule = {
     };
   },
 };
-const loadPty = async () => fakePtyModule;
+const loadPty = async (): Promise<TerminalPtyModule> => fakePtyModule;
 
 const decode = (base64: string) => Buffer.from(base64, 'base64').toString('utf8');
 
@@ -104,7 +104,7 @@ describe('TerminalSessionManager', () => {
 
     const written = pty.write.mock.calls[0][0];
     expect(Buffer.isBuffer(written)).toBe(true);
-    expect(written.toString('utf8')).toBe('TituPass123!\n');
+    expect((written as Buffer).toString('utf8')).toBe('TituPass123!\n');
   });
 
   it('keeps a shell that exited readable so its last output is not swallowed', async () => {
@@ -202,5 +202,33 @@ describe('TerminalSessionManager', () => {
 
     manager.resize({ cols: 0, id: info.id, rows: 0 });
     expect(pty.resize).toHaveBeenCalledOnce();
+  });
+
+  it('counts live shells with real I/O and ignores passive read polls or exited shells', async () => {
+    vi.useFakeTimers();
+    try {
+      const { info, pty } = await openSession();
+      expect(manager.getActiveSessionCount(60_000)).toBe(1);
+
+      // Passive read polling alone does not renew the real-I/O clock.
+      vi.advanceTimersByTime(45_000);
+      manager.read({ cursor: 0, id: info.id });
+      vi.advanceTimersByTime(20_000);
+      expect(manager.getActiveSessionCount(60_000)).toBe(0);
+
+      // Output or user input (including raw secret bytes) brings the session back into the active count.
+      pty.emitData('build finished\n');
+      expect(manager.getActiveSessionCount(60_000)).toBe(1);
+
+      vi.advanceTimersByTime(65_000);
+      expect(manager.getActiveSessionCount(60_000)).toBe(0);
+      manager.writeBytes(info.id, new Uint8Array([10]));
+      expect(manager.getActiveSessionCount(60_000)).toBe(1);
+
+      pty.emitExit(0);
+      expect(manager.getActiveSessionCount(60_000)).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -80,7 +80,9 @@ describe('TaskModel.hasSubtaskOutsideProject', () => {
     const target = await projectIn('task-tree-project-e');
     const parent = await model.create({ instruction: 'parent' });
     const child = await model.create({ instruction: 'child', parentTaskId: parent.id });
-    await model.update(child.id, { deletedAt: new Date(), isDeleted: true });
+    await model.softDeleteIfStatusForIds([{ id: child.id, status: child.status }], {
+      deletedAt: new Date(),
+    });
     expect(await model.hasSubtaskOutsideProject(parent.id, target)).toBe(false);
 
     await model.create({ instruction: 'live child', parentTaskId: parent.id });
@@ -144,7 +146,9 @@ describe('TaskModel.moveUnfiledTreeToProject', () => {
     const target = await projectIn('task-tree-move-c');
     const root = await model.create({ instruction: 'root' });
     const trashed = await model.create({ instruction: 'trashed', parentTaskId: root.id });
-    await model.update(trashed.id, { deletedAt: new Date(), isDeleted: true });
+    await model.softDeleteIfStatusForIds([{ id: trashed.id, status: trashed.status }], {
+      deletedAt: new Date(),
+    });
 
     expect(await refusal(model.moveUnfiledTreeToProject(root.id, target))).toBe('moved');
   });
@@ -181,13 +185,17 @@ describe('TaskModel.moveUnfiledTreeToProject', () => {
     expect((await model.findById(child.id))?.projectId).toBeNull();
 
     // A trashed outsider no longer blocks the move.
-    await model.update(outsider.id, { deletedAt: new Date(), isDeleted: true });
+    await model.softDeleteIfStatusForIds([{ id: outsider.id, status: outsider.status }], {
+      deletedAt: new Date(),
+    });
     const blocker = await model.create({ instruction: 'blocker' });
     await model.addDependency(root.id, blocker.id);
     expect(await refusal(model.moveUnfiledTreeToProject(root.id, target))).toBe(
       'external_dependency',
     );
-    await model.update(blocker.id, { deletedAt: new Date(), isDeleted: true });
+    await model.softDeleteIfStatusForIds([{ id: blocker.id, status: blocker.status }], {
+      deletedAt: new Date(),
+    });
     expect(await refusal(model.moveUnfiledTreeToProject(root.id, target))).toBe('moved');
   });
 

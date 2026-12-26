@@ -75,23 +75,18 @@ describe('resolveDevicePlan — web default for an agent with no stored target',
     expect(result.executionPlan).toEqual({ kind: 'sandbox', target: 'sandbox' });
   });
 
-  it('stays without a device when the deployment has no default sandbox', async () => {
+  it('falls back to auto when the deployment has no default sandbox', async () => {
+    const auto = { deviceId: 'device-a', kind: 'device', target: 'auto' };
     mocks.isTrustedClientEnabled.mockReturnValue(false);
-    expect((await resolveDevicePlan(deps, ctx({}), input(), devices)).executionPlan).toEqual({
-      kind: 'none',
-      target: 'none',
-    });
+    expect((await resolveDevicePlan(deps, ctx({}), input(), devices)).executionPlan).toEqual(auto);
 
     mocks.getSandboxDeployment.mockReturnValue('unconfigured');
-    expect((await resolveDevicePlan(deps, ctx({}), input(), devices)).executionPlan).toEqual({
-      kind: 'none',
-      target: 'none',
-    });
+    expect((await resolveDevicePlan(deps, ctx({}), input(), devices)).executionPlan).toEqual(auto);
   });
 
-  it('keeps a stored no-device pick, a desktop request and a share visitor', async () => {
+  it('runs a stored none as auto, and keeps a desktop request and a share visitor', async () => {
     const none = await resolveDevicePlan(deps, ctx({ executionTarget: 'none' }), input(), devices);
-    expect(none.executionPlan).toEqual({ kind: 'none', target: 'none' });
+    expect(none.executionPlan).toEqual({ deviceId: 'device-a', kind: 'device', target: 'auto' });
 
     const desktop = await resolveDevicePlan(
       deps,
@@ -138,10 +133,14 @@ describe('resolveDevicePlan — managed cloud devices', () => {
       kind: 'device-wakeable',
       target: 'device',
     });
-    expect(mocks.wakeManagedDevice).toHaveBeenCalledWith('user-1', {
-      deviceId: 'managed-a',
-      scope: 'personal',
-    });
+    expect(mocks.wakeManagedDevice).toHaveBeenCalledWith(
+      'user-1',
+      {
+        deviceId: 'managed-a',
+        scope: 'personal',
+      },
+      { source: 'run_prewake' },
+    );
     // The waking device is bound by the operation, never probed on the request path.
     expect(result.activeDeviceId).toBeUndefined();
     expect(result.activeDeviceScope).toBe('personal');

@@ -13,16 +13,18 @@ interface WorkflowExpandedListProps {
   constrained?: boolean;
   disableEditing?: boolean;
   onScroll?: () => void;
+  revealIndex?: number;
   scrollRef?: RefObject<HTMLDivElement | null>;
 }
 
 const WorkflowExpandedList = memo<WorkflowExpandedListProps>(
-  ({ assistantId, blocks, constrained, disableEditing, onScroll, scrollRef }) => {
+  ({ assistantId, blocks, constrained, disableEditing, onScroll, revealIndex, scrollRef }) => {
     const { t } = useTranslation('chat');
     const { hiddenCount, showEarlier, visible } = useStepWindow(
       blocks,
       WORKFLOW_LIST_INITIAL_STEPS,
       WORKFLOW_LIST_LOAD_MORE_STEPS,
+      revealIndex,
     );
 
     return (

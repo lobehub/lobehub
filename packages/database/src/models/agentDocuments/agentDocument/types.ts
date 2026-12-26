@@ -15,6 +15,8 @@ export interface AgentDocumentQueryOptions {
 
 export interface AgentDocumentCreateParams {
   createdAt?: Date;
+  /** Set when the agent itself wrote the document; a user can add one to its space by hand. */
+  createdByAgentId?: string;
   editorData?: Record<string, any>;
   fileId?: string;
   fileType?: string;
@@ -65,6 +67,7 @@ export interface AgentDocumentListQueryRow {
   id: string;
   parentId: string | null;
   policy: unknown;
+  policyLoad: string;
   sourceType: AgentDocumentSourceType;
   templateId: string | null;
   title: string | null;

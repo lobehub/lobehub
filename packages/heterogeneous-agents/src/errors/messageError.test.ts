@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { normalizeHeterogeneousMessageError, readHeterogeneousErrorContext } from './messageError';
+import {
+  normalizeHeterogeneousMessageError,
+  readHeterogeneousErrorContext,
+  toHeterogeneousRunError,
+} from './messageError';
 
 describe('heterogeneous message errors', () => {
   it('recovers a flattened weekly limit for local and remote callers', () => {
@@ -15,6 +19,7 @@ describe('heterogeneous message errors', () => {
       errorRef: 'H2001',
       attribution: 'user',
       retryable: false,
+      type: 'HeteroAgentRuntimeError',
       body: { agentType: 'claude-code', code: 'rate_limit', details: { kind: 'usage_limit' } },
     });
     expect(normalizeHeterogeneousMessageError(result)).toEqual(result);
@@ -49,7 +54,26 @@ describe('heterogeneous message errors', () => {
       type: 'AgentRuntimeError' as const,
       message: 'Server is temporarily limiting requests (not your usage limit)',
     };
-    expect(normalizeHeterogeneousMessageError(error, 'claude-code')).toBe(error);
+    const result = normalizeHeterogeneousMessageError(error, 'claude-code');
+    expect(result).toMatchObject({ errorRef: 'H9002', type: 'HeteroAgentRuntimeError' });
+    expect(result.body).toBeUndefined();
+    expect(readHeterogeneousErrorContext(result)).toBeUndefined();
+    expect(normalizeHeterogeneousMessageError(result)).toEqual(result);
+  });
+  it('leaves errors that did not come from a CLI run alone', () => {
+    const runtimeError = { type: 'AgentRuntimeError' as const, message: 'boom' };
+    expect(normalizeHeterogeneousMessageError(runtimeError)).toBe(runtimeError);
+    const providerError = { type: 'ExceededContextWindow' as const, message: 'too long' };
+    expect(normalizeHeterogeneousMessageError(providerError, 'codex')).toBe(providerError);
+    expect(toHeterogeneousRunError(providerError, 'codex')).toBe(providerError);
+  });
+  it('retypes a failure whose writer knows it came from a CLI run', () => {
+    expect(toHeterogeneousRunError({ type: 'AgentRuntimeError', message: 'boom' })).toMatchObject({
+      errorRef: 'H9002',
+      isFallback: true,
+      message: 'boom',
+      type: 'HeteroAgentRuntimeError',
+    });
   });
   it('projects only safe quota context and rejects an allowed window', () => {
     const error = {

@@ -16,18 +16,30 @@ import {
   type ExecBridgeRelaySource,
   runExecStdioBridge,
 } from '../device/execBridge';
-import { handleExecSessionOpen, runRemoteDeviceContext } from '../device/execRelay';
+import { handleExecSessionOpen } from '../device/execRelay';
+import { resolveExecToken } from '../device/execToken';
 import { describeDeviceGatewayFailure, resolveCliDeviceGateway } from '../device/gatewayEndpoint';
+import {
+  getPoolHomeDir,
+  getPoolStatus,
+  pooledRemoteDeviceContext,
+  RbepPoolHost,
+  stopPoolHost,
+} from '../device/rbepPool';
 import {
   clearSessionDevice,
   isDeviceIdOmitted,
   readSessionDevice,
   writeSessionDevice,
 } from '../device/sessionDevice';
+import { cliVersion } from '../pkg';
+import { registerCommandWithAliases } from '../utils/commandAlias';
 import { confirm, outputJson, printTable, timeAgo } from '../utils/format';
 import { log } from '../utils/logger';
 import { setPtyModulePath } from '../utils/pty';
 import { runWithSignalAbort } from '../utils/signals';
+import { registerDeviceFsCommands } from './deviceFs';
+import { registerDeviceGrantCommands } from './deviceGrant';
 import { registerDeviceSecretCommand } from './deviceSecret';
 import { registerDeviceWakeCommand } from './deviceWake';
 import {
@@ -147,6 +159,7 @@ export function registerDeviceCommand(program: Command) {
       const hasWorkspaceRows = devices.some((d: any) => d.scope === 'workspace');
       const rows = devices.map((d: any) => [
         d.deviceId || '',
+        d.friendlyName || '-',
         d.hostname || '',
         d.platform || '',
         ...(hasWorkspaceRows
@@ -158,6 +171,7 @@ export function registerDeviceCommand(program: Command) {
 
       printTable(rows, [
         'DEVICE ID',
+        'NAME',
         'HOSTNAME',
         'PLATFORM',
         ...(hasWorkspaceRows ? ['SCOPE', 'OWNER'] : []),
@@ -166,40 +180,47 @@ export function registerDeviceCommand(program: Command) {
       ]);
     });
 
-  // ── info ──────────────────────────────────────────────
+  // ── view ──────────────────────────────────────────────
 
-  device
-    .command('info <deviceId>')
-    .description('Show system info of a specific device')
-    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
-    .option('--workspace <id|slug>', 'Reach the device through this workspace context')
-    .action(async (deviceId: string, options: { json?: string | boolean; workspace?: string }) => {
-      const client = await getTrpcClient(await resolveWorkspaceRef(options.workspace));
-      const info = await client.device.getDeviceSystemInfo.query({ deviceId });
+  registerCommandWithAliases(
+    device,
+    'view <deviceId>',
+    (cmd) =>
+      cmd
+        .description('Show system info of a specific device')
+        .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+        .option('--workspace <id|slug>', 'Reach the device through this workspace context')
+        .action(
+          async (deviceId: string, options: { json?: string | boolean; workspace?: string }) => {
+            const client = await getTrpcClient(await resolveWorkspaceRef(options.workspace));
+            const info = await client.device.getDeviceSystemInfo.query({ deviceId });
 
-      if (!info) {
-        log.error(`Device "${deviceId}" is not reachable or does not exist.`);
-        process.exit(1);
-        return;
-      }
+            if (!info) {
+              log.error(`Device "${deviceId}" is not reachable or does not exist.`);
+              process.exit(1);
+              return;
+            }
 
-      if (options.json !== undefined) {
-        const fields = typeof options.json === 'string' ? options.json : undefined;
-        outputJson(info, fields);
-        return;
-      }
+            if (options.json !== undefined) {
+              const fields = typeof options.json === 'string' ? options.json : undefined;
+              outputJson(info, fields);
+              return;
+            }
 
-      console.log(pc.bold('Device System Info'));
-      console.log(`  Architecture       : ${info.arch}`);
-      console.log(`  Working Directory  : ${info.workingDirectory}`);
-      console.log(`  Home               : ${info.homePath}`);
-      console.log(`  Desktop            : ${info.desktopPath}`);
-      console.log(`  Documents          : ${info.documentsPath}`);
-      console.log(`  Downloads          : ${info.downloadsPath}`);
-      console.log(`  Music              : ${info.musicPath}`);
-      console.log(`  Pictures           : ${info.picturesPath}`);
-      console.log(`  Videos             : ${info.videosPath}`);
-    });
+            console.log(pc.bold('Device System Info'));
+            console.log(`  Architecture       : ${info.arch}`);
+            console.log(`  Working Directory  : ${info.workingDirectory}`);
+            console.log(`  Home               : ${info.homePath}`);
+            console.log(`  Desktop            : ${info.desktopPath}`);
+            console.log(`  Documents          : ${info.documentsPath}`);
+            console.log(`  Downloads          : ${info.downloadsPath}`);
+            console.log(`  Music              : ${info.musicPath}`);
+            console.log(`  Pictures           : ${info.picturesPath}`);
+            console.log(`  Videos             : ${info.videosPath}`);
+          },
+        ),
+    [{ nameAndArgs: 'info <deviceId>' }],
+  );
 
   // ── delete ────────────────────────────────────────────
 
@@ -310,7 +331,8 @@ export function registerDeviceCommand(program: Command) {
       // the two shapes apart from the raw argv.
       const omitted = isDeviceIdOmitted(rawArgsOf(cmd));
       const command = omitted && deviceIdArg ? [deviceIdArg, ...commandArg] : commandArg;
-      const deviceId = omitted ? readSessionDevice()?.deviceId : deviceIdArg;
+      const session = readSessionDevice();
+      const deviceId = omitted ? session?.deviceId : deviceIdArg;
       if (!deviceId) {
         log.error(
           'No device for this conversation yet. Name one once: `lh device exec <deviceId> -- <command>` (ids from `lh device list`), or set it with `lh device use <deviceId>`.',
@@ -319,54 +341,102 @@ export function registerDeviceCommand(program: Command) {
         return;
       }
 
-      const workspaceId = resolveWorkspaceId(await resolveWorkspaceRef(options.workspace));
+      const sameAsSession = session?.deviceId === deviceId;
+      const effectiveCwd = options.cwd ?? (sameAsSession ? session?.cwd : undefined);
+      const explicitWorkspace =
+        options.workspace ?? (sameAsSession ? session?.workspaceId : undefined);
+      const workspaceId = resolveWorkspaceId(await resolveWorkspaceRef(explicitWorkspace));
 
       await executeRemoteDeviceCommand({
         argv: command,
-        cwd: options.cwd,
+        cwd: effectiveCwd,
         deviceId,
         env,
         gateway: options.gateway,
         // Remember only a device that answered, so a mistyped id never sticks.
-        onConnected: omitted ? undefined : () => writeSessionDevice(deviceId),
+        // Switching devices remembers an explicit --cwd / --workspace; staying on the
+        // same device preserves any previously set default cwd unless updated via `device use`.
+        onConnected: omitted
+          ? undefined
+          : () =>
+              writeSessionDevice(deviceId, {
+                ...(!sameAsSession && options.cwd !== undefined ? { cwd: options.cwd } : {}),
+                ...(options.workspace !== undefined ? { workspaceId: workspaceId ?? '' } : {}),
+              }),
         tty: options.tty,
         workspaceId,
       });
     },
   );
 
+  registerDeviceFsCommands(device);
   registerDeviceSecretCommand(device);
   registerDeviceWakeCommand(device);
+  registerDeviceGrantCommands(device);
 
   // ── use ───────────────────────────────────────────────
 
   device
     .command('use [deviceId]')
     .description(
-      'Set the device `lh device exec` uses when no id is given, for this conversation (no id: show it)',
+      'Set the default device and optional working directory `lh device exec|read|edit|write|cp` use for this conversation (no args: show current)',
     )
-    .option('--clear', 'Forget the device for this conversation')
+    .option('--cwd <dir>', 'Set the default remote working directory (empty string clears it)')
+    .option('--workspace <id|slug>', 'Set the workspace pool for this device')
+    .option('--clear', 'Forget the device and working directory for this conversation')
     .option('--json', 'Output JSON')
-    .action((deviceId: string | undefined, options: { clear?: boolean; json?: boolean }) => {
-      if (options.clear) {
-        clearSessionDevice();
-        if (options.json) outputJson({ deviceId: null });
-        else log.info('Cleared the device for this conversation.');
-        return;
-      }
+    .action(
+      async (
+        deviceId: string | undefined,
+        options: { clear?: boolean; cwd?: string; json?: boolean; workspace?: string },
+      ) => {
+        if (options.clear) {
+          clearSessionDevice();
+          if (options.json) outputJson({ cwd: null, deviceId: null, workspaceId: null });
+          else log.info('Cleared the device for this conversation.');
+          return;
+        }
 
-      if (deviceId) writeSessionDevice(deviceId);
-      const current = readSessionDevice();
-      if (options.json) {
-        outputJson({ deviceId: current?.deviceId ?? null });
-        return;
-      }
-      if (!current) {
-        console.log(pc.dim('No device set for this conversation.'));
-        return;
-      }
-      console.log(current.deviceId);
-    });
+        const existing = readSessionDevice();
+        const targetDeviceId = deviceId ?? existing?.deviceId;
+        if ((options.cwd !== undefined || options.workspace !== undefined) && !targetDeviceId) {
+          log.error(
+            'No device set for this conversation yet. Pass `<deviceId>` alongside `--cwd` or `--workspace`.',
+          );
+          process.exit(2);
+          return;
+        }
+
+        if (
+          targetDeviceId &&
+          (deviceId || options.cwd !== undefined || options.workspace !== undefined)
+        ) {
+          const workspaceId =
+            options.workspace !== undefined
+              ? (resolveWorkspaceId(await resolveWorkspaceRef(options.workspace)) ?? '')
+              : undefined;
+          writeSessionDevice(targetDeviceId, {
+            ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
+            ...(workspaceId !== undefined ? { workspaceId } : {}),
+          });
+        }
+
+        const current = readSessionDevice();
+        if (options.json) {
+          outputJson({
+            cwd: current?.cwd ?? null,
+            deviceId: current?.deviceId ?? null,
+            workspaceId: current?.workspaceId ?? null,
+          });
+          return;
+        }
+        if (!current) {
+          console.log(pc.dim('No device set for this conversation.'));
+          return;
+        }
+        console.log(current.cwd ? `${current.deviceId} (${current.cwd})` : current.deviceId);
+      },
+    );
 
   // ── exec-serve (hidden: the desktop app hands it one exec session) ──
 
@@ -529,7 +599,9 @@ export function registerDeviceCommand(program: Command) {
           relaySource = {
             deviceId,
             gatewayUrl: gw.endpoint.url,
-            token: auth.token,
+            // Each bridged session opens with a fresh token: a workspace exec
+            // token is bound to this device and lasts only minutes.
+            token: (signal) => resolveExecToken(auth, { deviceId, workspaceId }, { signal }),
             workspaceId,
           };
         }
@@ -619,11 +691,11 @@ export function registerDeviceCommand(program: Command) {
           return;
         }
         const workspaceId = resolveWorkspaceId(await resolveWorkspaceRef(options.workspace));
-        const result = await runRemoteDeviceContext({
+        const result = await pooledRemoteDeviceContext({
           deviceId,
           gatewayUrl: gw.endpoint.url,
           path: targetPath,
-          token: auth.token,
+          token: () => resolveExecToken(auth, { deviceId, workspaceId }),
           workspaceId,
         });
         if (options.json) {
@@ -637,4 +709,68 @@ export function registerDeviceCommand(program: Command) {
         if (rendered) process.stdout.write(rendered);
       },
     );
+
+  // ── _pool (hidden: local persistent RBEP connection pool host) ──
+
+  device
+    .command('_pool', { hidden: true })
+    .description('Internal: run the local RBEP connection pool host for `lh device`')
+    .action(async () => {
+      const host = new RbepPoolHost({
+        home: getPoolHomeDir(),
+        onIdle: () => process.exit(0),
+        version: cliVersion,
+      });
+      const started = await host.start();
+      if (!started) {
+        process.exit(0);
+        return;
+      }
+
+      const shutdown = () => {
+        void host.stop().finally(() => process.exit(0));
+      };
+      process.once('SIGINT', shutdown);
+      process.once('SIGTERM', shutdown);
+    });
+
+  // ── pool status | stop ────────────────────────────────
+
+  const poolCmd = device
+    .command('pool')
+    .description('Inspect or stop the local persistent RBEP connection pool');
+
+  poolCmd
+    .command('status')
+    .description('Show warm pooled RBEP sessions on this machine')
+    .option('--json', 'Output JSON')
+    .action(async (options: { json?: boolean }) => {
+      const status = await getPoolStatus();
+      if (options.json) {
+        outputJson(status ?? { running: false, sessions: [] });
+        return;
+      }
+      if (!status) {
+        console.log(pc.dim('RBEP connection pool is not running.'));
+        return;
+      }
+      console.log(
+        pc.bold(`RBEP Pool (pid ${status.pid}, ${status.sessions.length} warm session(s))`),
+      );
+      for (const s of status.sessions) {
+        const ws = s.workspaceId ? ` [ws:${s.workspaceId}]` : '';
+        console.log(
+          `  ${s.deviceId}${ws}  active=${s.activeOps}  idle=${Math.round(s.idleMs / 1000)}s`,
+        );
+      }
+    });
+
+  poolCmd
+    .command('stop')
+    .description('Stop the local RBEP connection pool and close warm sessions')
+    .action(async () => {
+      const stopped = await stopPoolHost();
+      if (stopped) log.info('Stopped local RBEP connection pool.');
+      else console.log(pc.dim('RBEP connection pool is not running.'));
+    });
 }

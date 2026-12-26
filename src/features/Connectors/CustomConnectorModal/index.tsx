@@ -29,6 +29,7 @@ import {
   type OAuthBaseline,
   requiresOAuth,
 } from './oauthPlan';
+import { useConnectorRedirectUri } from './useConnectorRedirectUri';
 
 interface CustomConnectorModalProps {
   connectorId?: string;
@@ -152,6 +153,11 @@ const CustomConnectorModal = memo<CustomConnectorModalProps>(
 
     const isEditMode = Boolean(connectorId);
     const isMigrationMode = !isEditMode && Boolean(legacyPlugin);
+    const redirectUri = useConnectorRedirectUri({
+      connectorId,
+      enabled: open,
+      legacy: isMigrationMode,
+    });
 
     // Full connector data (with decrypted credentials) fetched for the edit form.
     // null = not yet loaded; object = loaded (credentials may still be null if none set).
@@ -515,6 +521,7 @@ const CustomConnectorModal = memo<CustomConnectorModalProps>(
           patch.oidcConfig = {
             clientId: clientId || undefined,
             clientSecret: mcp.auth?.clientSecret?.trim() || undefined,
+            redirectUri: clientId ? redirectUri : undefined,
             scheme: clientId ? 'pre_registration' : 'dcr',
           };
         }
@@ -590,6 +597,7 @@ const CustomConnectorModal = memo<CustomConnectorModalProps>(
               oidcConfig: {
                 clientId: clientId || undefined,
                 clientSecret: mcp.auth?.clientSecret?.trim() || undefined,
+                redirectUri: clientId ? redirectUri : undefined,
                 // client_id present → pre-registration; absent → dynamic registration.
                 scheme: clientId ? 'pre_registration' : 'dcr',
               },
@@ -671,6 +679,7 @@ const CustomConnectorModal = memo<CustomConnectorModalProps>(
         enableOAuth
         getOAuthPlan={getOAuthPlan}
         mode={isEditMode || isMigrationMode ? 'edit' : 'create'}
+        oauthRedirectUri={redirectUri}
         open={open}
         value={editValue}
         privateConnector={

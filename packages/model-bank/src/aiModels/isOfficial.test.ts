@@ -23,8 +23,59 @@ describe('isOfficial model cards', () => {
     );
   });
 
-  it("mark TypeSafe's own Jev card, the only vendor-priced listing of the decision model", () => {
-    const jev = officialCards.filter((card) => card.id === 'jev-1.14.0');
-    expect(jev.map((card) => `${card.providerId}/${card.type}`)).toEqual(['typesafe/decision']);
+  it("mark TypeSafe's own Jev cards, the only vendor-priced listings of the decision models", () => {
+    const jev = officialCards.filter(
+      (card) => card.id === 'jev-1.16.0' || card.id === 'jev-1.14.0',
+    );
+    expect(jev.map((card) => `${card.providerId}/${card.id}/${card.type}`)).toEqual([
+      'typesafe/jev-1.16.0/decision',
+      'typesafe/jev-1.14.0/decision',
+    ]);
+  });
+
+  it("mark fal's own hosted model cards as official prices", () => {
+    const official = officialCards.map((card) => `${card.providerId}/${card.id}/${card.type}`);
+    expect(official).toEqual(
+      expect.arrayContaining([
+        'fal/alibaba/qwen-image-3/image',
+        'fal/bytedance/seedance-2.5/video',
+        'fal/minimax/h3-max/video',
+        'fal/fal-ai/minimax-music/v2.6/text2music',
+        'fal/minimax/music-3/text2music',
+      ]),
+    );
+  });
+
+  it('mark official audio model cards with international USD MiniMax TTS prices', () => {
+    const official = officialCards.map((card) => `${card.providerId}/${card.id}/${card.type}`);
+    expect(official).toEqual(
+      expect.arrayContaining([
+        'google/gemini-3.5-transcribe/asr',
+        'google/gemini-3.8-flash-tts/tts',
+        'google/gemini-3.8-flash-lite-tts/tts',
+        'google/gemini-2.5-flash-preview-tts/tts',
+        'google/gemini-2.5-pro-preview-tts/tts',
+        'minimax/speech-2.8-hd/tts',
+        'minimax/speech-2.8-turbo/tts',
+        'openai/tts-1/tts',
+        'openai/tts-1-hd/tts',
+        'openai/gpt-4o-mini-tts/tts',
+      ]),
+    );
+
+    const speechHd = officialCards.find(
+      (card) => card.providerId === 'minimax' && card.id === 'speech-2.8-hd',
+    );
+    const speechTurbo = officialCards.find(
+      (card) => card.providerId === 'minimax' && card.id === 'speech-2.8-turbo',
+    );
+    expect(speechHd?.pricing).toEqual({
+      currency: 'USD',
+      units: [{ name: 'textInput', rate: 100, strategy: 'fixed', unit: 'millionCharacters' }],
+    });
+    expect(speechTurbo?.pricing).toEqual({
+      currency: 'USD',
+      units: [{ name: 'textInput', rate: 60, strategy: 'fixed', unit: 'millionCharacters' }],
+    });
   });
 });

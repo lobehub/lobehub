@@ -71,7 +71,9 @@ describe('MCP Events approval policy', () => {
   });
   it('explains every public parameter and the source of identifiers for later autonomous runs', () => {
     for (const api of McpEventsManifest.api) {
-      for (const parameter of Object.values(api.parameters.properties ?? {})) {
+      for (const parameter of Object.values(
+        (api.parameters.properties ?? {}) as Record<string, { description?: string }>,
+      )) {
         expect(parameter.description?.length).toBeGreaterThan(20);
       }
     }

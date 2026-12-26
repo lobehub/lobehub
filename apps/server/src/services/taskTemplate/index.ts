@@ -21,8 +21,7 @@ import { MarketService } from '@/server/services/market';
 const clampRecommendationCount = (count?: number) =>
   Math.min(Math.max(1, count ?? TASK_TEMPLATE_RECOMMEND_COUNT), TASK_TEMPLATE_RECOMMEND_MAX_COUNT);
 
-const getInstanceSeedScope = () =>
-  process.env.VERCEL_PROJECT_ID || process.env.VERCEL_PROJECT_PRODUCTION_URL || appEnv.APP_URL;
+const getInstanceSeedScope = () => appEnv.APP_URL;
 
 export const createTaskTemplateRecommendationSeedKey = (
   userId: string,

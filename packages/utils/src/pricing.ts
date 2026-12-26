@@ -1,3 +1,4 @@
+import type { ModelTokensUsage } from '@lobechat/types';
 import type { LookupPricingUnit, Pricing, PricingUnit, PricingUnitName } from 'model-bank';
 
 /**
@@ -136,6 +137,19 @@ export function getCachedTextInputUnitRate(pricing?: Pricing): number | undefine
 export function getWriteCacheInputUnitRate(pricing?: Pricing): number | undefined {
   return getUnitRateByName(pricing, 'textInput_cacheWrite');
 }
+
+/** Anthropic bills a 1h cache write at 2x the input price and a 5m one at 1.25x. */
+const ONE_HOUR_CACHE_WRITE_RATIO = 2 / 1.25;
+
+/**
+ * Cache-write tokens of a request, counted in 5-minute writes, so that multiplying them by the
+ * default cache-write rate also prices its 1-hour writes.
+ */
+export const weighCacheWriteTokens = ({
+  inputWriteCacheTokens = 0,
+  inputWriteCacheTokens1h = 0,
+}: Pick<ModelTokensUsage, 'inputWriteCacheTokens' | 'inputWriteCacheTokens1h'>): number =>
+  inputWriteCacheTokens + inputWriteCacheTokens1h * (ONE_HOUR_CACHE_WRITE_RATIO - 1);
 
 /**
  * Get cached audio input unit rate from pricing

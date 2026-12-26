@@ -35,7 +35,10 @@ export const subscribeActiveConversationNavigation = (
     const coordinate = getCoordinate();
     if (
       !coordinate.isConversation ||
-      (!coordinate.routeAgentId && !coordinate.groupId && !coordinate.projectId)
+      (!coordinate.routeAgentId &&
+        !coordinate.groupId &&
+        !coordinate.projectId &&
+        !coordinate.topicBasePath)
     )
       return;
 

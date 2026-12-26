@@ -138,7 +138,7 @@ describe('oauthApp replicas', () => {
 
     let reject!: (error: Error) => void;
     vi.spyOn(oauthAppService, 'setEnabled').mockImplementation(
-      () => new Promise((_, r) => (reject = r)),
+      () => new Promise((_, r) => (reject = r)) as ReturnType<typeof oauthAppService.setEnabled>,
     );
 
     let call!: Promise<void>;
@@ -178,5 +178,16 @@ describe('oauthApp replicas', () => {
     // The owning workspace must not inherit the previous scope's "gone" verdict
     // and bounce the page back before its own answer lands.
     expect(oauthAppSelectors.isAppNotFound('lca_app_1')(state())).toBe(false);
+  });
+
+  it('counts a migration as done when only the refresh after it fails', async () => {
+    const migrate = vi.spyOn(oauthAppService, 'markIssuerMigrated').mockResolvedValue(undefined);
+    vi.spyOn(oauthAppService, 'getById').mockRejectedValue(new Error('offline'));
+    vi.spyOn(oauthAppService, 'list').mockRejectedValue(new Error('offline'));
+
+    await expect(state().markIssuerMigrated('lca_app_1')).resolves.toBeUndefined();
+
+    migrate.mockRejectedValue(new Error('refused'));
+    await expect(state().markIssuerMigrated('lca_app_1')).rejects.toThrow('refused');
   });
 });

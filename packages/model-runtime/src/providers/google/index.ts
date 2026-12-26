@@ -146,6 +146,7 @@ interface LobeGoogleAIParams extends ModelIdMappingOptions {
   baseURL?: string;
   client?: GoogleGenAI;
   defaultHeaders?: Record<string, any>;
+  fetch?: HttpOptions['fetch'];
   id?: string;
   isVertexAi?: boolean;
   /**
@@ -168,6 +169,8 @@ const isAbortError = (error: Error): boolean => {
 
 export class LobeGoogleAI implements LobeRuntimeAI {
   private client: GoogleGenAI;
+  private readonly requestFetch?: HttpOptions['fetch'];
+  private readonly requestHeaders?: HttpOptions['headers'];
   private isVertexAi: boolean;
   baseURL?: string;
   apiKey?: string;
@@ -182,15 +185,19 @@ export class LobeGoogleAI implements LobeRuntimeAI {
     isVertexAi,
     id,
     defaultHeaders,
+    fetch,
     modelIdMapping,
     safetyBlockThreshold,
   }: LobeGoogleAIParams = {}) {
     if (!apiKey) throw AgentRuntimeError.createError(AgentRuntimeErrorType.InvalidProviderAPIKey);
 
-    const httpOptions = baseURL
-      ? ({ baseUrl: baseURL, headers: defaultHeaders } as HttpOptions)
-      : undefined;
+    const httpOptions: HttpOptions | undefined =
+      baseURL || fetch || defaultHeaders
+        ? { ...(baseURL && { baseUrl: baseURL }), headers: defaultHeaders, ...(fetch && { fetch }) }
+        : undefined;
 
+    this.requestFetch = fetch;
+    this.requestHeaders = defaultHeaders;
     this.apiKey = apiKey;
     this.client = client ?? new GoogleGenAI({ apiKey, httpOptions });
     this.baseURL = client ? undefined : baseURL || DEFAULT_BASE_URL;
@@ -658,10 +665,11 @@ export class LobeGoogleAI implements LobeRuntimeAI {
   async models(options?: { signal?: AbortSignal }) {
     try {
       const url = `${this.baseURL}/v1beta/models`;
-      const response = await fetch(url, {
-        headers: {
-          'x-goog-api-key': this.apiKey!,
-        },
+      const request = this.requestFetch ?? globalThis.fetch;
+      const headers = new Headers(this.requestHeaders);
+      headers.set('x-goog-api-key', this.apiKey!);
+      const response = await request(url, {
+        headers: Object.fromEntries(headers),
         method: 'GET',
         signal: options?.signal,
       });

@@ -3,6 +3,7 @@ import type { ConversationContext } from '@lobechat/types';
 import { isPartialHeadWindow } from '@/services/message/roundCursorPage';
 import { displayMessageSelectors } from '@/store/chat/selectors';
 import type { ChatStore } from '@/store/chat/store';
+import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { getToolStoreState } from '@/store/tool';
 
 // Returns whether the history was re-read, so callers re-select their message list.
@@ -20,17 +21,13 @@ export const ensureFullHistoryForClientRun = async (
   return true;
 };
 
-export const readClientRunInputs = async (
-  get: () => ChatStore,
-  context: ConversationContext,
-  chatKey: string,
-) => {
+export const readClientRunInputs = async (get: () => ChatStore, context: ConversationContext) => {
   const [uninstalledBuiltinTools] = await Promise.all([
     getToolStoreState().getUninstalledBuiltinToolsForRun(),
     ensureFullHistoryForClientRun(context, get().refreshMessages),
   ]);
   return {
-    messages: displayMessageSelectors.getDisplayMessagesByKey(chatKey)(get()),
+    messages: displayMessageSelectors.getDisplayMessagesByKey(messageMapKey(context))(get()),
     uninstalledBuiltinTools,
   };
 };

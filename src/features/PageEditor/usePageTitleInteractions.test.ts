@@ -100,7 +100,7 @@ const setup = ({
   const flushMetaSave = vi.fn();
   store.setState({ flushMetaSave });
   const wrapper = ({ children }: { children: ReactNode }) =>
-    createElement(Provider, { createStore: () => store }, children);
+    createElement(Provider, { children, createStore: () => store });
   const { rerender, result } = renderHook(() => usePageTitleInteractions({ current: container }), {
     wrapper,
   });

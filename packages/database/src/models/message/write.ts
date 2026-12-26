@@ -17,6 +17,7 @@ import { clampToolIdentifier } from '@/utils/clampToolIdentifier';
 import { merge } from '@/utils/merge';
 import { sanitizeNullBytes } from '@/utils/sanitizeNullBytes';
 
+import { bindFileRef } from '../../repositories/fileRef';
 import {
   messagePlugins,
   messageQueries,
@@ -91,8 +92,11 @@ interface SplitCreateMessageParams {
 
 export class MessageWriteMutations extends MessageScope {
   private commitConversationMode = async (trx: Transaction, message: CreateMessageParams) => {
-    const mode = message.metadata?.conversationMode;
-    if (message.role !== 'user' || !message.topicId || !mode) return;
+    const requestedMode = message.metadata?.conversationMode;
+    if (message.role !== 'user' || !message.topicId || !requestedMode) return;
+    if (requestedMode !== 'agent') {
+      message.metadata = { ...message.metadata, conversationMode: 'agent' };
+    }
     const scope = and(
       eq(topics.id, message.topicId),
       buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, topics),
@@ -104,13 +108,10 @@ export class MessageWriteMutations extends MessageScope {
       .where(scope)
       .for('update');
     if (!topic) throw new Error('Conversation topic is unavailable');
-    const lockedMode = topic.metadata?.conversationMode;
-    if (lockedMode && lockedMode !== mode)
-      throw Object.assign(new Error('Conversation mode is locked'), { status: 409 });
-    if (!lockedMode) {
+    if (topic.metadata?.conversationMode !== 'agent') {
       await trx
         .update(topics)
-        .set({ metadata: { ...topic.metadata, conversationMode: mode } })
+        .set({ metadata: { ...topic.metadata, conversationMode: 'agent' } })
         .where(scope);
     }
   };
@@ -260,6 +261,11 @@ export class MessageWriteMutations extends MessageScope {
           ),
         { fileCount: files.length },
       );
+      await bindFileRef(trx, {
+        fileIds: files,
+        ref: { id, type: 'message' },
+        userId: this.userId,
+      });
     }
 
     if (fileChunks && fileChunks.length > 0 && ragQueryId) {
@@ -483,6 +489,11 @@ export class MessageWriteMutations extends MessageScope {
                   ),
                 { imageCount: imageList.length },
               );
+              await bindFileRef(trx, {
+                fileIds: imageList.map((file) => file.id),
+                ref: { id, type: 'message' },
+                userId: this.userId,
+              });
             }
 
             // 2. Merge non-usage metadata. A usage-bearing update also removes

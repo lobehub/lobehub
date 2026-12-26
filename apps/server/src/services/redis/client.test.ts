@@ -31,6 +31,7 @@ const loadClient = async () => {
 };
 
 beforeEach(() => {
+  vi.restoreAllMocks();
   mockGetRedisConfig.mockReset();
   mockTryInitializeRedisWithPrefix.mockReset();
   mockCreateRedisWithPrefix.mockReset();
@@ -104,23 +105,189 @@ describe('getRedisServiceClient', () => {
     }
   });
 
-  it('opens the circuit when a command on the memoized client fails', async () => {
-    // Redis can go down after the provider is memoized; acquisition would keep
-    // returning it, so the command failure itself must trip the cooldown.
+  it('keeps the circuit closed after one failed command', async () => {
+    // One command timing out — a slow round trip, or this process's event loop stalling past
+    // the 1s timeout — must not switch the whole scope off.
     const provider = {
-      get: vi.fn().mockRejectedValue(new Error('redis down')),
-      set: vi.fn(),
+      get: vi.fn().mockRejectedValueOnce(new Error('Command timed out')).mockResolvedValue('v'),
     };
     mockGetRedisConfig.mockReturnValue(enabledConfig);
     mockTryInitializeRedisWithPrefix.mockResolvedValue(provider);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { getRedisServiceClient } = await loadClient();
 
-    const client = await getRedisServiceClient('sendPathCache');
-    expect(client).not.toBeNull();
-    await expect(client!.get('k')).rejects.toThrow('redis down');
+    const client = await getRedisServiceClient('agentSteer');
+    await expect(client!.get('k')).rejects.toThrow('Command timed out');
 
-    await expect(getRedisServiceClient('sendPathCache')).resolves.toBeNull();
-    expect(mockTryInitializeRedisWithPrefix).toHaveBeenCalledTimes(1);
+    const next = await getRedisServiceClient('agentSteer');
+    expect(next).not.toBeNull();
+    await expect(next!.get('k')).resolves.toBe('v');
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('opens the circuit on a run of failed commands and logs why, without key data', async () => {
+    // Redis can go down after the provider is memoized; acquisition would keep
+    // returning it, so the command failures themselves must trip the circuit.
+    const provider = {
+      eval: vi.fn().mockRejectedValue(new Error('Command timed out')),
+    };
+    mockGetRedisConfig.mockReturnValue(enabledConfig);
+    mockTryInitializeRedisWithPrefix.mockResolvedValue(provider);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { DEFAULT_REDIS_CIRCUIT_POLICY, getRedisServiceClient } = await loadClient();
+
+    for (let i = 0; i < DEFAULT_REDIS_CIRCUIT_POLICY.failureThreshold; i++) {
+      const client = await getRedisServiceClient('agentSteer');
+      expect(client).not.toBeNull();
+      await expect(
+        client!.eval('secret script', 1, 'secret-key', 'secret-value'),
+      ).rejects.toThrow();
+    }
+
+    await expect(getRedisServiceClient('agentSteer')).resolves.toBeNull();
+    expect(mockTryInitializeRedisWithPrefix).toHaveBeenCalledTimes(
+      DEFAULT_REDIS_CIRCUIT_POLICY.failureThreshold,
+    );
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    const line = warn.mock.calls[0][0] as string;
+    expect(JSON.parse(line)).toEqual({
+      command: 'eval',
+      cooldownMs: DEFAULT_REDIS_CIRCUIT_POLICY.cooldownMs,
+      durationMs: expect.any(Number),
+      errorMessage: 'Command timed out',
+      errorName: 'Error',
+      event: 'redis.circuit_open',
+      failures: DEFAULT_REDIS_CIRCUIT_POLICY.failureThreshold,
+      opens: 1,
+      reopen: false,
+      scope: 'agentSteer',
+    });
+    expect(line).not.toContain('secret');
+  });
+
+  it('starts the run of failures over after a command succeeds', async () => {
+    const timeout = () => Promise.reject(new Error('Command timed out'));
+    const provider = { get: vi.fn() };
+    mockGetRedisConfig.mockReturnValue(enabledConfig);
+    mockTryInitializeRedisWithPrefix.mockResolvedValue(provider);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { DEFAULT_REDIS_CIRCUIT_POLICY, getRedisServiceClient } = await loadClient();
+    const almost = DEFAULT_REDIS_CIRCUIT_POLICY.failureThreshold - 1;
+
+    for (const outcome of ['fail', 'ok', 'fail'] as const) {
+      for (let i = 0; i < (outcome === 'ok' ? 1 : almost); i++) {
+        provider.get.mockImplementationOnce(outcome === 'ok' ? async () => 'v' : timeout);
+        const client = await getRedisServiceClient('agentSteer');
+        await client!.get('k').catch(() => {});
+      }
+    }
+
+    await expect(getRedisServiceClient('agentSteer')).resolves.not.toBeNull();
+  });
+
+  it('forgets failures older than the window', async () => {
+    vi.useFakeTimers();
+    try {
+      const provider = { get: vi.fn().mockRejectedValue(new Error('Command timed out')) };
+      mockGetRedisConfig.mockReturnValue(enabledConfig);
+      mockTryInitializeRedisWithPrefix.mockResolvedValue(provider);
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const { DEFAULT_REDIS_CIRCUIT_POLICY, getRedisServiceClient } = await loadClient();
+
+      for (let i = 0; i < DEFAULT_REDIS_CIRCUIT_POLICY.failureThreshold; i++) {
+        const client = await getRedisServiceClient('agentSteer');
+        await client!.get('k').catch(() => {});
+        // Spread wider than the window: never more than one or two inside it.
+        vi.advanceTimersByTime(DEFAULT_REDIS_CIRCUIT_POLICY.failureWindowMs / 2);
+      }
+
+      await expect(getRedisServiceClient('agentSteer')).resolves.not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('half-opens after the cooldown: a success closes it, a failure reopens it for longer', async () => {
+    vi.useFakeTimers();
+    try {
+      const provider = { get: vi.fn().mockRejectedValue(new Error('Command timed out')) };
+      mockGetRedisConfig.mockReturnValue(enabledConfig);
+      mockTryInitializeRedisWithPrefix.mockResolvedValue(provider);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+      const { DEFAULT_REDIS_CIRCUIT_POLICY: policy, getRedisServiceClient } = await loadClient();
+      const fail = async () => {
+        const client = await getRedisServiceClient('agentSteer');
+        await client!.get('k').catch(() => {});
+      };
+
+      for (let i = 0; i < policy.failureThreshold; i++) await fail();
+      await expect(getRedisServiceClient('agentSteer')).resolves.toBeNull();
+
+      // Past the first cooldown, one caller probes; Redis is still out.
+      vi.advanceTimersByTime(policy.cooldownMs);
+      await fail();
+      expect(JSON.parse(warn.mock.calls[1][0] as string)).toMatchObject({
+        cooldownMs: policy.cooldownMs * 2,
+        failures: 1,
+        opens: 2,
+        reopen: true,
+      });
+      vi.advanceTimersByTime(policy.cooldownMs);
+      await expect(getRedisServiceClient('agentSteer')).resolves.toBeNull();
+
+      // Back: the next probe succeeds and closes it.
+      vi.advanceTimersByTime(policy.cooldownMs);
+      provider.get.mockResolvedValue('v');
+      const probe = await getRedisServiceClient('agentSteer');
+      await expect(probe!.get('k')).resolves.toBe('v');
+      expect(JSON.parse(info.mock.calls[0][0] as string)).toMatchObject({
+        event: 'redis.circuit_closed',
+        openMs: policy.cooldownMs * 3,
+        scope: 'agentSteer',
+      });
+
+      // Closed again with the first cooldown: one failure no longer reopens it.
+      provider.get.mockRejectedValueOnce(new Error('Command timed out'));
+      await fail();
+      await expect(getRedisServiceClient('agentSteer')).resolves.not.toBeNull();
+      provider.get.mockRejectedValue(new Error('Command timed out'));
+      for (let i = 1; i < policy.failureThreshold; i++) await fail();
+      expect(JSON.parse(warn.mock.calls[2][0] as string)).toMatchObject({
+        cooldownMs: policy.cooldownMs,
+        opens: 3,
+        reopen: false,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('caps the cooldown of an outage that outlasts every probe', async () => {
+    vi.useFakeTimers();
+    try {
+      const provider = { get: vi.fn().mockRejectedValue(new Error('Command timed out')) };
+      mockGetRedisConfig.mockReturnValue(enabledConfig);
+      mockTryInitializeRedisWithPrefix.mockResolvedValue(provider);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const { DEFAULT_REDIS_CIRCUIT_POLICY: policy, getRedisServiceClient } = await loadClient();
+      const fail = async () => {
+        const client = await getRedisServiceClient('agentSteer');
+        await client!.get('k').catch(() => {});
+      };
+
+      for (let i = 0; i < policy.failureThreshold; i++) await fail();
+      for (let probe = 0; probe < 5; probe++) {
+        vi.advanceTimersByTime(policy.maxCooldownMs);
+        await fail();
+      }
+
+      const cooldowns = warn.mock.calls.map(([line]) => JSON.parse(line as string).cooldownMs);
+      expect(cooldowns).toEqual([5000, 10_000, 20_000, 30_000, 30_000, 30_000]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps the circuit closed when Redis answers a command with an error', async () => {
@@ -161,6 +328,31 @@ describe('getRedisServiceClient', () => {
 
     await expect(getRedisServiceClient('sendPathCache')).resolves.toBeNull();
     await expect(getRedisServiceClient('agentSignal')).resolves.not.toBeNull();
+  });
+});
+
+describe('getRedisServiceReadClient', () => {
+  it('reads on the patient connection while the circuit is closed, and degrades while it is open', async () => {
+    const patient = { eval: vi.fn() };
+    const shared = { eval: vi.fn().mockRejectedValue(new Error('Command timed out')) };
+    mockGetRedisConfig.mockReturnValue(enabledConfig);
+    mockTryInitializeRedisWithPrefix.mockResolvedValue(shared);
+    mockCreateRedisWithPrefix.mockResolvedValue(patient);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { DEFAULT_REDIS_CIRCUIT_POLICY, getRedisServiceClient, getRedisServiceReadClient } =
+      await loadClient();
+
+    await expect(getRedisServiceReadClient('agentSteer')).resolves.toBe(patient);
+    expect(mockCreateRedisWithPrefix).toHaveBeenCalledWith(
+      expect.objectContaining({ commandTimeoutMs: 4000 }),
+      'lobe:agentSteer',
+    );
+
+    for (let i = 0; i < DEFAULT_REDIS_CIRCUIT_POLICY.failureThreshold; i++) {
+      const client = await getRedisServiceClient('agentSteer');
+      await client!.eval('return 1', 0).catch(() => {});
+    }
+    await expect(getRedisServiceReadClient('agentSteer')).resolves.toBeNull();
   });
 });
 

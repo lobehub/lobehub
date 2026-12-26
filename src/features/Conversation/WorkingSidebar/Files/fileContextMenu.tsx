@@ -6,6 +6,7 @@ import {
   ClipboardPasteIcon,
   CopyIcon,
   CopyPlusIcon,
+  CornerDownRightIcon,
   DownloadIcon,
   FilePlusIcon,
   FileTextIcon,
@@ -23,6 +24,7 @@ import {
 } from 'lucide-react';
 
 import type { NativeContextMenuItem } from '@/libs/contextMenu/types';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 /** What was right-clicked: a file or folder row, or the project root / blank area. */
 export type FileMenuTarget =
@@ -89,7 +91,7 @@ const ACTION_ICONS: Record<FileMenuAction, { icon: LucideIcon; sfSymbol: SFSymbo
   collapseAll: { icon: FoldVerticalIcon, sfSymbol: 'rectangle.compress.vertical' },
   copy: { icon: CopyIcon, sfSymbol: 'doc.on.doc' },
   copyPath: { icon: LinkIcon, sfSymbol: 'link' },
-  copyRelativePath: { icon: LinkIcon, sfSymbol: 'link' },
+  copyRelativePath: { icon: CornerDownRightIcon, sfSymbol: 'arrow.turn.down.right' },
   cut: { icon: ScissorsIcon, sfSymbol: 'scissors' },
   download: { icon: DownloadIcon, sfSymbol: 'arrow.down.circle' },
   duplicate: { icon: CopyPlusIcon, sfSymbol: 'plus.square.on.square' },
@@ -190,10 +192,28 @@ export const buildFileContextMenu = (
   const reviewItems = target.isDirty
     ? [item('show-in-review', 'showInReview', t('workingPanel.files.showInReview'))]
     : [];
-  const pathItems = [
-    copyPathItem,
-    item('copy-relative-path', 'copyRelativePath', t('workingPanel.files.copyRelativePath')),
-  ];
+  const mobile = isMobileSurface();
+  const pathItems: Item[] = mobile
+    ? [
+        copyPathItem,
+        item('copy-relative-path', 'copyRelativePath', t('workingPanel.files.copyRelativePath')),
+      ]
+    : [
+        {
+          children: [
+            item('copy-absolute-path', 'copyPath', t('workingPanel.files.copyPathMenu.absolute')),
+            item(
+              'copy-relative-path',
+              'copyRelativePath',
+              t('workingPanel.files.copyPathMenu.relative'),
+            ),
+          ],
+          icon: <LinkIcon size={'1em'} />,
+          key: 'copy-path',
+          label: t('workingPanel.files.copyAbsolutePath'),
+          sfSymbol: 'link',
+        } as Item,
+      ];
 
   // Nothing exists on disk to open, move or delete: keep the path and review.
   if (target.isDeleted) return joinGroups([reviewItems, pathItems]);

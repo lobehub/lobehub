@@ -221,6 +221,42 @@ describe('parseInternalLink', () => {
     });
   });
 
+  it('parses the skill pages skill authoring hands out, workspace-prefixed or not', () => {
+    expect(parseInternalLink('https://app.lobehub.com/skills/skl_1')).toEqual({
+      pathname: '/skills/skl_1',
+      skillId: 'skl_1',
+      type: 'skill',
+    });
+    expect(
+      parseInternalLink(
+        'https://app.lobehub.com/lobehub/skills/skl_2',
+        'https://app.lobehub.com',
+        ['lobehub'],
+        'lobehub',
+      ),
+    ).toEqual({ pathname: '/skills/skl_2', skillId: 'skl_2', type: 'skill' });
+    expect(parseInternalLink('/lobe-team/skills/skl_3', undefined, ['lobe-team'])).toEqual({
+      pathname: '/lobe-team/skills/skl_3',
+      skillId: 'skl_3',
+      type: 'skill',
+      workspaceSlug: 'lobe-team',
+    });
+    expect(parseInternalLink('/agent/agt_1/skills/skl_4')).toEqual({
+      agentId: 'agt_1',
+      pathname: '/agent/agt_1/skills/skl_4',
+      skillId: 'skl_4',
+      type: 'skill',
+    });
+  });
+
+  it('keeps the skill list as an SPA route', () => {
+    expect(parseInternalLink('/skills')).toEqual({ pathname: '/skills', type: 'route' });
+    expect(parseInternalLink('/agent/agt_1/skills')).toEqual({
+      pathname: '/agent/agt_1/skills',
+      type: 'route',
+    });
+  });
+
   it('keeps other resource pages as SPA routes', () => {
     expect(parseInternalLink('/resource/artboards')).toEqual({
       pathname: '/resource/artboards',
@@ -292,6 +328,12 @@ describe('isEntityIdLabel', () => {
     const reference = parseInternalLink('/goal/goal_abc')!;
     expect(isEntityIdLabel('goal_abc', reference)).toBe(true);
     expect(isEntityIdLabel('the fix goal', reference)).toBe(false);
+  });
+
+  it('treats a skill id label the same way', () => {
+    const reference = parseInternalLink('/skills/skl_abc')!;
+    expect(isEntityIdLabel('skl_abc', reference)).toBe(true);
+    expect(isEntityIdLabel('daily-tick', reference)).toBe(false);
   });
 });
 

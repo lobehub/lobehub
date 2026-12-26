@@ -1,14 +1,14 @@
 import { and, count, desc, eq, ilike, inArray, isNull, not, or, sql } from 'drizzle-orm';
 
-import { serverDBEnv } from '@/config/db';
 import { AgentModel } from '@/database/models/agent';
-import { AgentStorageReleaseRepository } from '@/database/repositories/agentStorageRelease';
+import { ResourceTransferRequestModel } from '@/database/models/resourceTransferRequest';
 import type { FileItem, KnowledgeBaseItem, NewAgent } from '@/database/schemas';
 import { agents, agentsToSessions } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { getNewAgentPlugins } from '@/database/utils/agentConfig';
 import { idGenerator, randomSlug } from '@/database/utils/idGenerator';
-import { FileService } from '@/server/services/file';
+import { ensureAgentPluginMarketSkills } from '@/server/services/skill/ensure';
+import { TrashService } from '@/server/services/trash';
 import { isWorkspacePrimaryOwner } from '@/server/services/workspacePermission';
 
 import { BaseService } from '../common/base.service';
@@ -121,7 +121,7 @@ export class AgentService extends BaseService {
     this.log('info', 'create agent', { title: request.title });
 
     try {
-      return await this.db.transaction(async (tx) => {
+      const created = await this.db.transaction(async (tx) => {
         // Prepare creation data
         const newAgentData: NewAgent = {
           accessedAt: new Date(),
@@ -152,6 +152,17 @@ export class AgentService extends BaseService {
 
         return projectPublicAgent(createdAgent);
       });
+
+      if (this.userId && request.plugins?.length) {
+        await ensureAgentPluginMarketSkills({
+          db: this.db,
+          plugins: request.plugins,
+          userId: this.userId,
+          workspaceId: this.workspaceId,
+        });
+      }
+
+      return created;
     } catch (error) {
       this.handleServiceError(error, 'create agent');
     }
@@ -296,10 +307,9 @@ export class AgentService extends BaseService {
       });
 
       if (!targetAgent) {
-        throw this.createBusinessError(`Agent ID ${request.agentId} not found`);
+        throw this.createNotFoundError(`Agent ID ${request.agentId} not found`);
       }
 
-      let releasedFiles: FileItem[];
       if (request.migrateSessionTo) {
         // Validate that the migration target Agent exists and belongs to the current user
         const migrateTarget = await this.db.query.agents.findFirst({
@@ -319,32 +329,23 @@ export class AgentService extends BaseService {
           from: request.agentId,
           to: request.migrateSessionTo,
         });
-
-        // After migration, delete the agent itself directly; sessions have been transferred so
-        // cascade delete is not needed, but the storage only the agent held is still released.
-        ({ releasedFiles } = await this.db.transaction(async (trx) => {
-          const tx = trx as unknown as LobeChatDatabase;
-          return new AgentStorageReleaseRepository(tx, this.userId, this.workspaceId).deleteAgents(
-            [request.agentId],
-            () =>
-              tx
-                .delete(agents)
-                .where(and(eq(agents.id, request.agentId), this.buildWorkspaceWhere(agents))),
-            { removeGlobalFile: serverDBEnv.REMOVE_GLOBAL_FILE },
-          );
-        }));
-      } else {
-        // No migration: reuse AgentModel.delete, which cascades deletion of associated sessions,
-        // messages, topics, etc. and releases the storage only the agent held.
-        const agentModel = new AgentModel(this.db, this.userId, this.workspaceId);
-        ({ releasedFiles } = await agentModel.delete(request.agentId, {
-          removeGlobalFile: serverDBEnv.REMOVE_GLOBAL_FILE,
-        }));
       }
 
-      if (releasedFiles.length > 0) {
-        await new FileService(this.db, this.userId, this.workspaceId).deleteFiles(
-          releasedFiles.map((file) => file.url),
+      // Recycle bin, as the app's own delete: the agent, its session shells and
+      // every topic still under it are stamped, not dropped, so the deletion
+      // shows up in `GET /trash` and can be restored. The FK cascade only runs
+      // when the bin is purged.
+      const trashed = await new TrashService(this.db, this.userId, this.workspaceId).trashAgent(
+        request.agentId,
+      );
+      if (!trashed) throw this.createNotFoundError(`Agent ID ${request.agentId} not found`);
+
+      // A pending handover would move ownership of trashed content; void it,
+      // as the app does.
+      if (this.workspaceId) {
+        await new ResourceTransferRequestModel(this.db, this.workspaceId).invalidateForResources(
+          'agent',
+          [request.agentId],
         );
       }
 
