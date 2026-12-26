@@ -234,7 +234,7 @@ const unwrapToolPayload = (raw: unknown): ChatToolPayloadLike | undefined => {
  */
 const dispatchOnAfterCall = async (
   data: ToolEndData | undefined,
-  topicId?: string,
+  { agentId, topicId }: Pick<ConversationContext, 'agentId' | 'topicId'>,
 ): Promise<void> => {
   const identity = readToolPayload(unwrapToolPayload(data?.payload));
   if (!identity) return;
@@ -247,12 +247,12 @@ const dispatchOnAfterCall = async (
 
   await executor.onAfterCall({
     ...identity,
-    // Gateway/hetero tool_end events carry the terminal outcome beside
-    // `result`, while client-tool results already include `result.success`.
-    // Normalize both shapes so hook-only heterogeneous executors do not treat
-    // a successful shell command as failed and skip git/worktree side effects.
+    agentId,
+    // Gateway/hetero tool_end events carry the outcome beside `result`; client-tool
+    // results include `result.success`. Normalize both, so hook-only heterogeneous
+    // executors do not take a successful shell command as failed and skip its effects.
     result: { ...result, success: result.success ?? data?.isSuccess },
-    topicId,
+    topicId: topicId ?? undefined,
   });
 };
 
@@ -1152,7 +1152,7 @@ export const createGatewayEventHandler = (
 
           await Promise.all([
             maybeRefresh,
-            dispatchOnAfterCall(data, context.topicId ?? undefined).catch(console.error),
+            dispatchOnAfterCall(data, context).catch(console.error),
           ]);
           // Message-backed summaries refresh with the normal tool payload. Lazy
           // Work views settle once at runtime-end when a mutating tool was seen.

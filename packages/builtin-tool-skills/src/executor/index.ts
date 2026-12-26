@@ -3,11 +3,13 @@ import {
   type BuiltinServerRuntimeOutput,
   type BuiltinToolContext,
   type BuiltinToolResult,
+  type ToolAfterCallContext,
 } from '@lobechat/types';
 
 import type { SkillsExecutionRuntime } from '../ExecutionRuntime';
 import {
   type ActivateSkillParams,
+  type AgentSkillWriteState,
   type CreateSkillArgs,
   type ExecScriptParams,
   type ExportFileParams,
@@ -16,10 +18,16 @@ import {
   type ListSkillsArgs,
   type ReadReferenceParams,
   type RunCommandParams,
+  SKILL_AUTHORING_WRITE_API_NAMES,
   SkillsApiName,
   SkillsIdentifier,
   type UpdateSkillArgs,
 } from '../types';
+
+export interface SkillsExecutorOptions {
+  /** An agent's own skill was created or updated, in this client or on the server. */
+  onSkillWritten?: (params: { agentId: string; skillId?: string }) => Promise<void>;
+}
 
 class SkillsExecutor extends BaseExecutor<typeof SkillsApiName> {
   readonly identifier = SkillsIdentifier;
@@ -29,6 +37,7 @@ class SkillsExecutor extends BaseExecutor<typeof SkillsApiName> {
 
   constructor(
     runtime: SkillsExecutionRuntime | ((ctx: BuiltinToolContext) => SkillsExecutionRuntime),
+    private options: SkillsExecutorOptions = {},
   ) {
     super();
     this.getRuntime = typeof runtime === 'function' ? runtime : () => runtime;
@@ -279,10 +288,44 @@ class SkillsExecutor extends BaseExecutor<typeof SkillsApiName> {
     this.runAuthoring(ctx, (runtime) => runtime.getSkill(params));
 
   createSkill = async (params: CreateSkillArgs, ctx: BuiltinToolContext) =>
-    this.runAuthoring(ctx, (runtime) => runtime.createSkill(params));
+    this.runSkillWrite(SkillsApiName.createSkill, ctx, (runtime) => runtime.createSkill(params));
 
   updateSkill = async (params: UpdateSkillArgs, ctx: BuiltinToolContext) =>
-    this.runAuthoring(ctx, (runtime) => runtime.updateSkill(params));
+    this.runSkillWrite(SkillsApiName.updateSkill, ctx, (runtime) => runtime.updateSkill(params));
+
+  /** The client runtime never fires `onAfterCall`, so a write made here reports itself. */
+  private runSkillWrite = async (
+    apiName: string,
+    ctx: BuiltinToolContext,
+    call: (runtime: SkillsExecutionRuntime) => Promise<BuiltinServerRuntimeOutput>,
+  ): Promise<BuiltinToolResult> => {
+    const result = await this.runAuthoring(ctx, call);
+    void this.notifySkillWritten(apiName, result, ctx.agentId);
+    return result;
+  };
+
+  private notifySkillWritten = async (
+    apiName: string,
+    result: BuiltinToolResult,
+    runAgentId?: string,
+  ): Promise<void> => {
+    if (!result.success || !SKILL_AUTHORING_WRITE_API_NAMES.has(apiName)) return;
+
+    // Authoring always writes for the run's own agent; a CLI agent's result has no state.
+    const state = result.state as Partial<AgentSkillWriteState> | undefined;
+    const agentId = state?.agentId ?? runAgentId;
+    if (!agentId) return;
+
+    try {
+      await this.options.onSkillWritten?.({ agentId, skillId: state?.id });
+    } catch (error) {
+      console.error('[SkillsExecutor] Failed to refresh skills after a write:', error);
+    }
+  };
+
+  onAfterCall = async ({ agentId, apiName, result }: ToolAfterCallContext): Promise<void> => {
+    await this.notifySkillWritten(apiName, result, agentId);
+  };
 }
 
 export { SkillsExecutor };

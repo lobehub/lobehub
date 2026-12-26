@@ -284,6 +284,8 @@ export interface CreateSkillArgs {
 
 /** What a write leaves behind: the skill and the version just published. */
 export interface AgentSkillWriteState {
+  /** The agent that owns the skill. Absent on results saved before it was recorded. */
+  agentId?: string;
   files: string[];
   id: string;
   name: string;

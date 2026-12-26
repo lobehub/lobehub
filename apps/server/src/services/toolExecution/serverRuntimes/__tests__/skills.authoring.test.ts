@@ -239,6 +239,7 @@ describe('skillsRuntime skill authoring', () => {
     });
     expect(result.success).toBe(true);
     expect(result.state).toEqual({
+      agentId: 'agent-1',
       files: ['scripts/collect.py'],
       id: 'skill-1',
       name: 'weekly-report',
@@ -304,7 +305,13 @@ describe('skillsRuntime skill authoring', () => {
       origin: { agentId: 'agent-1', kind: 'agent' },
       target: { id: 'skill-1', name: undefined },
     });
-    expect(result.state).toEqual({ files: [], id: 'skill-1', name: 'weekly-report', version: 4 });
+    expect(result.state).toEqual({
+      agentId: 'agent-1',
+      files: [],
+      id: 'skill-1',
+      name: 'weekly-report',
+      version: 4,
+    });
   });
 
   it('passes registry error codes through to the tool result', async () => {

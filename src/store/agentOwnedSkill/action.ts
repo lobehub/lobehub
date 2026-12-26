@@ -90,15 +90,19 @@ export class AgentOwnedSkillActionImpl {
   };
 
   /**
-   * Re-reads an agent's own skills after a change made outside this store — a
-   * document converted into a skill, an Agent Signal undo that published a
-   * version: the list (fetched even when no list is mounted) and, with
-   * `skillId`, that skill's detail when a modal shows it.
+   * Re-reads an agent's own skills after a change made outside this store — the
+   * agent writing one in a conversation, a document converted into a skill, an
+   * Agent Signal undo that published a version: the list (fetched even when no
+   * list is mounted), the cross-agent list, and the detail of `skillId` when it
+   * is on screen. Without `skillId`, every detail on screen.
    */
   syncSkillChange = async (agentId: string, skillId?: string): Promise<void> => {
     await Promise.all([
       this.#private.list.fetch(agentId, { fresh: true }),
-      skillId ? this.#private.detail.revalidate(agentOwnedSkillKey({ agentId, skillId })) : null,
+      this.#private.detail.revalidate(
+        skillId ? agentOwnedSkillKey({ agentId, skillId }) : undefined,
+      ),
+      mutate(ALL_AGENT_OWNED_SKILLS_SWR_KEY),
     ]);
   };
 

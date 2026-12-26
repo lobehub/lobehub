@@ -1,9 +1,13 @@
 /**
  * @vitest-environment happy-dom
  */
-import { act } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import type { PropsWithChildren } from 'react';
+import { createElement, Fragment, useEffect } from 'react';
+import { useSWRConfig } from 'swr';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { setScopedMutate } from '@/libs/swr/mutate';
 import { agentSkillService } from '@/services/skill';
 
 import { agentOwnedSkillActions } from './action';
@@ -27,6 +31,15 @@ const skill = {
   name: 'weekly-report',
   updatedAt: new Date(),
 };
+
+const MutateBridge = () => {
+  const { mutate } = useSWRConfig();
+  useEffect(() => setScopedMutate(mutate), [mutate]);
+  return null;
+};
+
+const wrapper = ({ children }: PropsWithChildren) =>
+  createElement(Fragment, null, createElement(MutateBridge), children);
 
 beforeEach(() => {
   vi.restoreAllMocks();
@@ -88,6 +101,23 @@ describe('agentOwnedSkillActions.syncSkillChange', () => {
     expect(
       agentOwnedSkillSelectors.getSkillList(AGENT_ID)(useAgentOwnedSkillStore.getState()),
     ).toEqual([skill]);
+  });
+
+  it.each([skill.id, undefined])('re-reads the detail on screen (skill id: %s)', async (id) => {
+    const detail = vi.spyOn(agentSkillService, 'getAgentOwned');
+    detail.mockResolvedValue({ ...skill, skillMd: 'v1' } as never);
+    vi.spyOn(agentSkillService, 'listAgentOwned').mockResolvedValue([skill] as never);
+    const params = { agentId: AGENT_ID, skillId: skill.id };
+    const readSkillMd = () =>
+      agentOwnedSkillSelectors.getSkillDetail(params)(useAgentOwnedSkillStore.getState())?.skillMd;
+
+    renderHook(() => agentOwnedSkillActions.useFetchSkillDetail(params), { wrapper });
+    await waitFor(() => expect(readSkillMd()).toBe('v1'));
+
+    detail.mockResolvedValue({ ...skill, skillMd: 'v2' } as never);
+    await act(() => agentOwnedSkillActions.syncSkillChange(AGENT_ID, id));
+
+    await waitFor(() => expect(readSkillMd()).toBe('v2'));
   });
 });
 
