@@ -156,7 +156,7 @@ describe('builtin tool registry', () => {
     /** @example A single "hello world" argument and an empty argument remain distinguishable. */
     expect(view.getByText('auv invoke input.typeText "hello world" ""')).toBeVisible();
     /** @example AUV uses a localized command label instead of the raw runCommand API name. */
-    expect(view.getByText('builtins.lobe-computer-use.inspector.input:')).toBeVisible();
+    expect(view.getByText('builtins.lobe-computer-use.inspector.input')).toBeVisible();
   });
 
   /** @example Streaming begins with a label and progressively reveals the AUV command. */
@@ -192,7 +192,7 @@ describe('builtin tool registry', () => {
     /** @example Completed arguments supersede the partial command during execution. */
     expect(view.getByText('auv invoke display.list')).toBeVisible();
     /** @example Execution keeps the shared loading animation. */
-    expect(view.getByText('builtins.lobe-computer-use.inspector.inspect.loading:')).toHaveClass(
+    expect(view.getByText('builtins.lobe-computer-use.inspector.inspect.loading')).toHaveClass(
       shinyTextStyles.shinyText,
     );
   });
@@ -213,7 +213,7 @@ describe('builtin tool registry', () => {
     /** @example The failed command is still identifiable in conversation history. */
     expect(view.getByText('auv invoke display.capture')).toBeVisible();
     /** @example A finished failure does not keep pulsing as if it were running. */
-    expect(view.getByText('builtins.lobe-computer-use.inspector.capture:')).not.toHaveClass(
+    expect(view.getByText('builtins.lobe-computer-use.inspector.capture')).not.toHaveClass(
       shinyTextStyles.shinyText,
     );
   });
@@ -242,7 +242,7 @@ describe('builtin tool registry', () => {
       }),
     );
     expect(
-      view.getByText(`builtins.lobe-computer-use.inspector.${activity}.loading:`),
+      view.getByText(`builtins.lobe-computer-use.inspector.${activity}.loading`),
     ).toBeVisible();
     expect(view.getByText('Find the search field')).toBeVisible();
     expect(view.queryByText(`auv invoke ${command}`)).toBeNull();
@@ -261,7 +261,7 @@ describe('builtin tool registry', () => {
         },
       }),
     );
-    expect(view.getByText('builtins.lobe-computer-use.inspector.help.loading:')).toBeVisible();
+    expect(view.getByText('builtins.lobe-computer-use.inspector.help.loading')).toBeVisible();
     expect(view.getByText('Check capture options')).toBeVisible();
     view.rerender(
       createElement(Inspector, {
@@ -270,7 +270,7 @@ describe('builtin tool registry', () => {
         isLoading: true,
       }),
     );
-    expect(view.getByText('builtins.lobe-computer-use.inspector.preview.loading:')).toBeVisible();
+    expect(view.getByText('builtins.lobe-computer-use.inspector.preview.loading')).toBeVisible();
     view.rerender(
       createElement(Inspector, {
         ...base,
@@ -278,7 +278,7 @@ describe('builtin tool registry', () => {
         isLoading: true,
       }),
     );
-    expect(view.getByText('builtins.lobe-computer-use.inspector.input.loading:')).toBeVisible();
+    expect(view.getByText('builtins.lobe-computer-use.inspector.input.loading')).toBeVisible();
   });
 
   it('distinguishes reading an image from reading a text file', () => {
@@ -292,7 +292,7 @@ describe('builtin tool registry', () => {
         isArgumentsStreaming: true,
       }),
     );
-    expect(view.getByText('builtins.lobe-local-system.inspector.viewImage.loading:')).toBeVisible();
+    expect(view.getByText('builtins.lobe-local-system.inspector.viewImage.loading')).toBeVisible();
     view.rerender(
       createElement(Inspector, {
         ...base,
@@ -300,14 +300,14 @@ describe('builtin tool registry', () => {
         pluginState: { images: [{ mediaType: 'image/png', url: 'https://example.test/capture' }] },
       }),
     );
-    expect(view.getByText('builtins.lobe-local-system.inspector.viewImage:')).toBeVisible();
+    expect(view.getByText('builtins.lobe-local-system.inspector.viewImage')).toBeVisible();
     view.rerender(
       createElement(Inspector, {
         ...base,
         args: { path: '/tmp/notes.md' },
       }),
     );
-    expect(view.getByText('builtins.lobe-local-system.apiName.readLocalFile:')).toBeVisible();
+    expect(view.getByText('builtins.lobe-local-system.apiName.readLocalFile')).toBeVisible();
   });
 
   // PR #19051: collapsed chat rows bypassed the registered inspector entirely.
@@ -326,7 +326,7 @@ describe('builtin tool registry', () => {
         toolCallId: 'computer-use-capture',
       }),
     );
-    expect(view.getByText('builtins.lobe-computer-use.inspector.capture.loading:')).toBeVisible();
+    expect(view.getByText('builtins.lobe-computer-use.inspector.capture.loading')).toBeVisible();
     expect(view.getByText('Check the search result')).toBeVisible();
   });
 
@@ -342,7 +342,7 @@ describe('builtin tool registry', () => {
         toolCallId: 'computer-use-image',
       }),
     );
-    expect(view.getByText('builtins.lobe-local-system.inspector.viewImage.loading:')).toBeVisible();
+    expect(view.getByText('builtins.lobe-local-system.inspector.viewImage.loading')).toBeVisible();
   });
 
   it('renders historical AUV calls without advertising the retired identifier', () => {
@@ -361,7 +361,7 @@ describe('builtin tool registry', () => {
         toolCallId: 'historical-auv',
       }),
     );
-    expect(view.getByText('builtins.lobe-computer-use.inspector.keyboard:')).toBeVisible();
+    expect(view.getByText('builtins.lobe-computer-use.inspector.keyboard')).toBeVisible();
   });
 
   it('keeps Computer Use out of the always-on tools', () => {

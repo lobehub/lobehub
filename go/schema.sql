@@ -7618,6 +7618,8 @@ CREATE INDEX "generations_batch_id_idx" ON "generations" USING btree ("generatio
 
 CREATE INDEX "generations_file_id_idx" ON "generations" USING btree ("file_id");
 
+CREATE INDEX "generations_async_task_id_idx" ON "generations" USING btree ("async_task_id") WHERE "generations"."async_task_id" is not null;
+
 CREATE INDEX "generations_workspace_id_idx" ON "generations" USING btree ("workspace_id");
 
 CREATE INDEX "goals_user_id_idx" ON "goals" USING btree ("user_id");

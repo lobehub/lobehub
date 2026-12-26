@@ -15,7 +15,8 @@
     "./renders": "./src/Render/index.ts",
     "./run-command": "./src/utils/runCommand.ts",
     "./secret-input": "./src/SecretInput/index.ts",
-    "./styles": "./src/styles.ts"
+    "./styles": "./src/styles.ts",
+    "./tool-result": "./src/ToolResult/index.ts"
   },
   "dependencies": {
     "@lobechat/const": "workspace:*",

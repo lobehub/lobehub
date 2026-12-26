@@ -23,6 +23,7 @@ const runtime = () =>
     agentId: 'agt_1',
     serverDB: {} as never,
     toolManifestMap: {},
+    topicId: 'tpc_1',
     userId: 'user-1',
     workspaceId: 'ws-1',
   } as never);
@@ -57,6 +58,15 @@ describe('goalRuntime.createGoal', () => {
     });
     expect(result.success).toBe(true);
     expect(result.content).toContain('Do not create it again');
+  });
+
+  // Without it the goal page has no conversation to open and shows a blank one.
+  it('records the conversation the goal is created from', async () => {
+    mocks.advanceGoal.mockResolvedValue({ result: { message: 'Started', taskId: 't1' } });
+
+    await runtime().createGoal(args);
+
+    expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ topicId: 'tpc_1' }));
   });
 
   it('reports the started goal when the kickoff succeeds', async () => {

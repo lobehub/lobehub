@@ -1,15 +1,15 @@
 'use client';
 
+import {
+  ToolResult,
+  ToolResultCode,
+  ToolResultNoOutput,
+  ToolResultOutput,
+} from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Block, Flexbox, Highlighter } from '@lobehub/ui';
-import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
 import type { ExecuteCodeState } from '../../../types';
-
-const styles = stylex.create({
-  container: { overflow: 'hidden', paddingInlineStart: '8px', paddingInlineEnd: '0' },
-});
 
 interface ExecuteCodeParams {
   code: string;
@@ -18,38 +18,18 @@ interface ExecuteCodeParams {
 
 const ExecuteCode = memo<BuiltinRenderProps<ExecuteCodeParams, ExecuteCodeState>>(
   ({ args, pluginState }) => {
-    const language = args.language || 'python';
+    if (!args?.code) return null;
+
+    const output = pluginState?.output?.trim();
+    const stderr = pluginState?.stderr?.trim();
 
     return (
-      <Flexbox className={stylex.props(styles.container).className} gap={8}>
-        <Block gap={8} padding={8} variant={'outlined'}>
-          <Highlighter
-            wrap
-            language={language}
-            showLanguage={false}
-            style={{ maxHeight: 200, overflow: 'auto', paddingInline: 8 }}
-            variant={'borderless'}
-          >
-            {args.code}
-          </Highlighter>
-          {pluginState?.output && (
-            <Highlighter
-              wrap
-              language={'text'}
-              showLanguage={false}
-              style={{ maxHeight: 200, overflow: 'auto', paddingInline: 8 }}
-              variant={'filled'}
-            >
-              {pluginState.output}
-            </Highlighter>
-          )}
-          {pluginState?.stderr && (
-            <Highlighter wrap language={'text'} showLanguage={false} variant={'filled'}>
-              {pluginState.stderr}
-            </Highlighter>
-          )}
-        </Block>
-      </Flexbox>
+      <ToolResult>
+        <ToolResultCode language={args.language || 'python'}>{args.code}</ToolResultCode>
+        {output && output !== stderr && <ToolResultOutput>{output}</ToolResultOutput>}
+        {stderr && <ToolResultOutput error={!pluginState?.success}>{stderr}</ToolResultOutput>}
+        {!output && !stderr && pluginState && <ToolResultNoOutput />}
+      </ToolResult>
     );
   },
 );

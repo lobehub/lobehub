@@ -47,6 +47,7 @@ import {
 import type { ChatTopicDispatch } from '../reducer';
 import { topicSelectors } from '../selectors';
 import { createTopicDetailSlice, type RunWatch, useTopicDetailSync } from '../topicDetail';
+import { topicsToPrefetch } from '../unreadPrefetch';
 import { createTopicCreationActions } from './creation';
 import { persistTopicMetadata } from './metadata';
 import { createTopicModelPins } from './modelPins';
@@ -56,13 +57,6 @@ import { createTopicSwitch, type SwitchTopicOptions } from './switchTopic';
 import { createTopicTitleActions } from './titles';
 
 const n = setNamespace('t');
-
-/**
- * Max message prefetches fired per topic-list fetch for freshly-unread topics.
- * Bounds the fan-out after a long-offline boot; see
- * `#prefetchUnreadTopicMessages`.
- */
-const UNREAD_TOPIC_PREFETCH_LIMIT = 5;
 
 /**
  * Entity patch shared by every topic resource: merge, and bump `updatedAt`
@@ -359,14 +353,7 @@ export class ChatTopicActionImpl {
     // canonical message:list prefetch only represents plain agent topics.
     if (!context.agentId || context.groupId) return;
 
-    const previousStatus = new Map(previousItems?.map((item) => [item.id, item.status]) ?? []);
-    // First load (no previous items) sweeps every unread topic — those runs
-    // finished while the app was closed and nothing else will warm them.
-    const flipped = fetchedTopics.filter(
-      (item) => item.status === 'unread' && previousStatus.get(item.id) !== 'unread',
-    );
-
-    for (const topic of flipped.slice(0, UNREAD_TOPIC_PREFETCH_LIMIT)) {
+    for (const topic of topicsToPrefetch(fetchedTopics, previousItems)) {
       void this.#get().prefetchMessages({
         agentId: context.agentId,
         scope: 'main',
@@ -732,6 +719,14 @@ export class ChatTopicActionImpl {
       this.#topicList.revalidate(containerKey),
       agentViewKey !== null && this.#topicAgentView.revalidate(agentViewKey),
     ]);
+  };
+
+  /** Re-read the active session's sidebar list alone, for a timer: the management page costs more. */
+  refreshTopicList = async (): Promise<void> => {
+    const { activeAgentId, activeGroupId } = this.#get();
+    await this.#topicList.revalidate(
+      topicMapKey({ agentId: activeAgentId, groupId: activeGroupId }),
+    );
   };
 
   /** Re-read one topic's by-id detail; `fetch` also reads it when no view has it mounted. */

@@ -1501,6 +1501,11 @@ export default {
     'Allow LobeHub to extract preferences and info from conversations and use them later. You can view, edit, or clear memory anytime.',
   'memory.enabled.title': 'Enable memory',
   'memory.manageEntry': 'Manage memories',
+  'memory.nightlyReview.desc':
+    'Each night, agents look back at the day: they save repeated work as skills, remember your lasting preferences and suggest changes to their prompts.',
+  'memory.nightlyReview.note':
+    'Paid plans only. Runs model calls each night for agents you used that day and uses a little quota. Each night covers up to 50 conversations. If you turned Self-evolving off, it only saves repeated work as skills.',
+  'memory.nightlyReview.title': 'Nightly review',
   'memory.title': 'Memory settings',
   'message.success': 'Update successful',
   'notification.enabled': 'Enabled',

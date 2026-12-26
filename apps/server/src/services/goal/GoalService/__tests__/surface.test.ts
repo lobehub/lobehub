@@ -113,6 +113,7 @@ const METHODS = [
   'setTaskModel',
   'setVisibility',
   'settleTerminalAcceptance',
+  'sourceTopic',
   'status',
   'stopFencedTasks',
   'tick',
