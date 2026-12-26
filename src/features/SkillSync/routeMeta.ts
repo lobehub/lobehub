@@ -1,16 +1,9 @@
 import { SkillsIcon } from '@lobehub/ui/icons';
+import { lazy } from 'react';
 
 import { usePublishDynamicRouteMeta } from '@/features/RouteMeta/usePublishDynamicRouteMeta';
 import type { DynamicRouteMetaProps } from '@/spa/router/routeMeta';
 import { routeMeta } from '@/spa/router/routeMeta';
-import { useToolStore } from '@/store/tool';
-
-/** Titles a library skill's tab, Recent Pages and pins by its own name. */
-const LibrarySkillDynamicMeta = ({ onResolve, params }: DynamicRouteMetaProps) => {
-  const { data } = useToolStore((s) => s.useFetchAgentSkillDetail)(params.id);
-  usePublishDynamicRouteMeta({ title: data?.skillDetail?.name }, onResolve);
-  return null;
-};
 
 /** A folder's name is already in the address. */
 const LocalSkillDynamicMeta = ({ onResolve, params }: DynamicRouteMetaProps) => {
@@ -19,7 +12,8 @@ const LocalSkillDynamicMeta = ({ onResolve, params }: DynamicRouteMetaProps) => 
 };
 
 export const librarySkillRouteMeta = routeMeta({
-  DynamicMeta: LibrarySkillDynamicMeta,
+  // Lazy: routes are in the first screen's bundle, and the tool store is not.
+  DynamicMeta: lazy(() => import('./LibrarySkillDynamicMeta')),
   icon: SkillsIcon,
   titleKey: 'navigation.skills',
 });
