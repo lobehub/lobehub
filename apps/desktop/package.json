@@ -54,6 +54,7 @@
   "dependencies": {
     "@auv-js/cli": "0.0.43",
     "@auv-js/sdk": "0.0.43",
+    "@lobechat/electron-mac-keychain": "workspace:*",
     "@lobechat/mcp-elicitation": "workspace:*",
     "@lobehub/fluent-emoji": "^5.0.0",
     "@lydell/node-pty": "1.2.0-beta.15",

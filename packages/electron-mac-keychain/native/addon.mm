@@ -1,0 +1,96 @@
+#include <napi.h>
+
+#import <Foundation/Foundation.h>
+#import <Security/Security.h>
+
+// A thin wrapper over the macOS data-protection keychain, scoped to a shared
+// keychain access group (`<team>.<group>`). LobeHub and Lobot are signed by the
+// same team and both carry that group in `keychain-access-groups`, so an item
+// one app writes is readable by the other on the same machine. Only apps the
+// system has verified as carrying the group entitlement can reach these items;
+// `security`, unsigned tooling and other teams cannot.
+//
+// The item is a generic password accessible after first unlock, this device
+// only (never synced to iCloud, never leaves the machine). Values here are
+// small secrets, so every call returns synchronously.
+
+static NSDictionary *BaseQuery(const Napi::CallbackInfo &info) {
+  NSString *service = [NSString stringWithUTF8String:info[0].As<Napi::String>().Utf8Value().c_str()];
+  NSString *account = [NSString stringWithUTF8String:info[1].As<Napi::String>().Utf8Value().c_str()];
+  NSString *group = [NSString stringWithUTF8String:info[2].As<Napi::String>().Utf8Value().c_str()];
+  return @{
+    (__bridge id)kSecClass : (__bridge id)kSecClassGenericPassword,
+    (__bridge id)kSecUseDataProtectionKeychain : @YES,
+    (__bridge id)kSecAttrAccessGroup : group,
+    (__bridge id)kSecAttrService : service,
+    (__bridge id)kSecAttrAccount : account,
+  };
+}
+
+// read(service, account, group) -> Buffer | null
+static Napi::Value Read(const Napi::CallbackInfo &info) {
+  Napi::Env env = info.Env();
+  NSMutableDictionary *query = [BaseQuery(info) mutableCopy];
+  query[(__bridge id)kSecReturnData] = @YES;
+  query[(__bridge id)kSecMatchLimit] = (__bridge id)kSecMatchLimitOne;
+
+  CFTypeRef result = NULL;
+  OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result);
+  if (status != errSecSuccess || result == NULL) return env.Null();
+
+  NSData *data = (__bridge_transfer NSData *)result;
+  return Napi::Buffer<uint8_t>::Copy(env, (const uint8_t *)data.bytes, data.length);
+}
+
+// add(service, account, group, data: Buffer) -> boolean
+// Adds the item only if the group has none yet; never overwrites. Race-safe:
+// when two apps add at once the loser gets `errSecDuplicateItem` and both then
+// read the one that won, so the identity is created once (see `ensureSeed`).
+static Napi::Value Add(const Napi::CallbackInfo &info) {
+  Napi::Env env = info.Env();
+  Napi::Buffer<uint8_t> buffer = info[3].As<Napi::Buffer<uint8_t>>();
+  NSData *value = [NSData dataWithBytes:buffer.Data() length:buffer.Length()];
+
+  NSMutableDictionary *add = [BaseQuery(info) mutableCopy];
+  add[(__bridge id)kSecValueData] = value;
+  add[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly;
+
+  OSStatus status = SecItemAdd((__bridge CFDictionaryRef)add, NULL);
+  return Napi::Boolean::New(env, status == errSecSuccess);
+}
+
+// write(service, account, group, data: Buffer) -> boolean
+// Replaces the stored value (identity rotation); adds it when none exists.
+static Napi::Value Write(const Napi::CallbackInfo &info) {
+  Napi::Env env = info.Env();
+  Napi::Buffer<uint8_t> buffer = info[3].As<Napi::Buffer<uint8_t>>();
+  NSData *value = [NSData dataWithBytes:buffer.Data() length:buffer.Length()];
+
+  NSMutableDictionary *add = [BaseQuery(info) mutableCopy];
+  add[(__bridge id)kSecValueData] = value;
+  add[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly;
+
+  OSStatus status = SecItemAdd((__bridge CFDictionaryRef)add, NULL);
+  if (status == errSecDuplicateItem) {
+    status = SecItemUpdate((__bridge CFDictionaryRef)BaseQuery(info),
+                           (__bridge CFDictionaryRef) @{(__bridge id)kSecValueData : value});
+  }
+  return Napi::Boolean::New(env, status == errSecSuccess);
+}
+
+// remove(service, account, group) -> boolean
+static Napi::Value Remove(const Napi::CallbackInfo &info) {
+  Napi::Env env = info.Env();
+  OSStatus status = SecItemDelete((__bridge CFDictionaryRef)BaseQuery(info));
+  return Napi::Boolean::New(env, status == errSecSuccess || status == errSecItemNotFound);
+}
+
+static Napi::Object Init(Napi::Env env, Napi::Object exports) {
+  exports.Set("read", Napi::Function::New(env, Read));
+  exports.Set("add", Napi::Function::New(env, Add));
+  exports.Set("write", Napi::Function::New(env, Write));
+  exports.Set("remove", Napi::Function::New(env, Remove));
+  return exports;
+}
+
+NODE_API_MODULE(lobehub_mac_keychain, Init)
