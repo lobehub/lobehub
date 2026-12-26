@@ -72,6 +72,9 @@ export const LobeChatGPTAI = createOpenAICompatibleRuntime<ChatGPTClientOptions>
     chatCompletion: () => process.env.DEBUG_CHATGPT_CHAT_COMPLETION === '1',
     responses: () => process.env.DEBUG_CHATGPT_RESPONSES === '1',
   },
+  generateObject: {
+    useResponseStreaming: true,
+  },
   provider: ModelProvider.ChatGPT,
   responses: {
     handlePayload: (payload) => {
