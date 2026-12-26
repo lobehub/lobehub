@@ -350,15 +350,17 @@ export class GenerationConfigActionImpl {
   ): void => {
     const { defaultValues, parametersSchema } = getModelAndDefaults(model, provider);
     const current = this.#get();
-    // A GIF batch has no manual size to reuse. Keep the current static size when staying on
-    // the same model, so switching back to PNG restores the user's choice.
-    const reusableSettings =
-      current.model === model &&
-      current.provider === provider &&
-      settings.size === undefined &&
-      isAutomaticGifSize(model, settings.outputFormat)
-        ? { ...settings, size: current.parameters.size }
-        : settings;
+    // Older GIF batches can contain a background that was never sent to the provider.
+    // Restore the user's PNG preferences only when staying on the same model and provider.
+    const staticSettings =
+      current.model === model && current.provider === provider ? current.parameters : defaultValues;
+    const reusableSettings = isAutomaticGifSize(model, settings.outputFormat)
+      ? {
+          ...settings,
+          background: staticSettings.background ?? defaultValues.background,
+          size: settings.size ?? staticSettings.size,
+        }
+      : settings;
     const parameters = preserveReusableSettings(reusableSettings, defaultValues, parametersSchema);
 
     this.#set(

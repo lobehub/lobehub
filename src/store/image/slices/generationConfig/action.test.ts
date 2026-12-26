@@ -59,6 +59,12 @@ const sizeOnlyModelSchema: ModelParamsSchema = {
   size: { default: 'auto', enum: ['auto', '1024x1024'] },
 };
 
+const backgroundModelSchema: ModelParamsSchema = {
+  prompt: { default: '' },
+  imageUrls: { default: [] },
+  background: { default: 'auto', enum: ['auto', 'opaque', 'transparent'] },
+};
+
 const testImageModels: AIImageModelCard[] = [
   {
     id: 'flux/schnell',
@@ -92,6 +98,13 @@ const testImageModels: AIImageModelCard[] = [
     parameters: sizeOnlyModelSchema,
     releasedAt: '2024-01-01',
   },
+  {
+    id: 'background-model',
+    displayName: 'Background Model',
+    type: 'image',
+    parameters: backgroundModelSchema,
+    releasedAt: '2024-01-01',
+  },
 ];
 
 const mockProviders = [
@@ -102,6 +115,7 @@ const mockProviders = [
       id,
       type: 'image',
       parameters: {
+        background: { default: 'auto', enum: ['auto', 'opaque', 'transparent'] },
         prompt: { default: '' },
         outputFormat: { default: 'png', enum: ['png', 'gif'] },
         size: { default: '1024x1024', enum: ['1024x1024', '1536x1024'] },
@@ -127,6 +141,11 @@ const mockProviders = [
     id: 'size-only-provider',
     name: 'Size Only Provider',
     children: [testImageModels[3]],
+  },
+  {
+    id: 'background-provider',
+    name: 'Background Provider',
+    children: [testImageModels[4]],
   },
 ];
 
@@ -377,21 +396,23 @@ describe('GenerationConfigAction', () => {
 
   describe('Settings Reuse', () => {
     it.each(['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst'])(
-      'preserves the static size when reusing an automatic-size GIF batch for %s',
+      'preserves the static size and background when reusing a GIF batch for %s',
       (model) => {
         useImageStore.setState({
           model,
           provider: 'openai',
-          parameters: { prompt: '', outputFormat: 'gif', size: '1536x1024' },
+          parameters: { background: 'opaque', prompt: '', outputFormat: 'gif', size: '1536x1024' },
         });
 
         useImageStore.getState().reuseSettings(model, 'openai', {
+          background: 'transparent',
           prompt: 'reuse GIF fixture',
           outputFormat: 'gif',
         });
         useImageStore.getState().setParamOnInput('outputFormat', 'png');
 
         expect(useImageStore.getState().parameters).toEqual({
+          background: 'opaque',
           prompt: 'reuse GIF fixture',
           outputFormat: 'png',
           size: '1536x1024',
@@ -403,11 +424,13 @@ describe('GenerationConfigAction', () => {
       useImageStore.setState({ parameters: { prompt: '', size: '1536x1024' } });
 
       useImageStore.getState().reuseSettings('gpt-image-2.6-flare', 'openai', {
+        background: 'transparent',
         prompt: 'reuse GIF fixture',
         outputFormat: 'gif',
       });
 
       expect(useImageStore.getState().parameters.size).toBe('1024x1024');
+      expect(useImageStore.getState().parameters.background).toBe('auto');
     });
 
     it('should merge custom settings with model defaults', () => {
@@ -446,6 +469,26 @@ describe('GenerationConfigAction', () => {
 
       expect(result.current.parameters?.seed).toBeNull();
       expect(result.current.parameters?.imageUrl).toBeUndefined();
+    });
+
+    it('should keep background only when the target model supports it', () => {
+      const { result } = renderHook(() => useImageStore());
+
+      act(() => {
+        result.current.reuseSettings('background-model', 'background-provider', {
+          background: 'transparent',
+          prompt: 'reuse prompt',
+        });
+      });
+      expect(result.current.parameters?.background).toBe('transparent');
+
+      act(() => {
+        result.current.reuseSettings('size-only-model', 'size-only-provider', {
+          background: 'transparent',
+          prompt: 'reuse prompt',
+        });
+      });
+      expect(result.current.parameters?.background).toBeUndefined();
     });
 
     it('should drop settings that are unsupported by the target model schema', () => {

@@ -279,9 +279,10 @@ describe('imageRouter', () => {
     });
 
     it.each(['gif', 'png'])(
-      'records only effective dimensions for %s API submissions',
+      'records only effective image settings for %s API submissions',
       async (outputFormat) => {
         const params = {
+          background: 'transparent',
           prompt: 'synthetic image fixture',
           outputFormat,
           size: '1536x1024',
@@ -291,6 +292,7 @@ describe('imageRouter', () => {
           {
             id: 'gpt-image-2.6-flare',
             parameters: {
+              background: { default: 'auto', enum: ['auto', 'opaque', 'transparent'] },
               prompt: { default: '' },
               outputFormat: { default: 'png', enum: ['png', 'gif'] },
               size: { default: '1024x1024', enum: ['1024x1024', '1536x1024'] },

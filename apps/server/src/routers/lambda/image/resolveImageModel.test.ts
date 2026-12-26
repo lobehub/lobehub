@@ -1,3 +1,4 @@
+import { openaiImageModels } from 'model-bank/openai';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { imageRouter } from './index';
@@ -459,6 +460,48 @@ describe('imageRouter.createImage business image model resolution', () => {
 
     expect(mocks.getAiProviderRuntimeState).not.toHaveBeenCalled();
   });
+
+  it.each(['gpt-image-2', 'gpt-image-2.5-sunburst', 'gpt-image-2.6-flare'])(
+    'rejects explicit %s background outside the card enum before charging or scheduling',
+    async (model) => {
+      mocks.getAiProviderModelList.mockResolvedValue(openaiImageModels);
+
+      await expect(
+        createCaller().createImage({
+          generationTopicId: 'topic-1',
+          imageNum: 1,
+          model,
+          params: { background: 'blue', prompt: 'sunset' },
+          provider: 'openai',
+        }),
+      ).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+        message: expect.stringContaining('background'),
+      });
+      expect(mocks.chargeBeforeGenerate).not.toHaveBeenCalled();
+      expect(mocks.serverDB.transaction).not.toHaveBeenCalled();
+      expect(mocks.asyncCreateImage).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['auto', 'opaque', 'transparent'])(
+    'forwards explicit background %s',
+    async (background) => {
+      mocks.getAiProviderModelList.mockResolvedValue(openaiImageModels);
+      const params = { background, prompt: 'sunset' };
+
+      await expect(
+        createCaller().createImage({
+          generationTopicId: 'topic-1',
+          imageNum: 1,
+          model: 'gpt-image-2',
+          params,
+          provider: 'openai',
+        }),
+      ).resolves.toMatchObject({ success: true });
+      expect(mocks.asyncCreateImage).toHaveBeenCalledWith(expect.objectContaining({ params }));
+    },
+  );
 
   it('sanitizes unsupported enum values (resolution/aspectRatio) after dynamic routing', async () => {
     mocks.resolveBusinessImageModel.mockResolvedValue({

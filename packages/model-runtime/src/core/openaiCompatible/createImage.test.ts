@@ -605,6 +605,99 @@ describe('createOpenAICompatibleImage', () => {
     });
   });
 
+  describe('image mode - background parameter', () => {
+    const referenceImage =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+    const mockImageResponse = { data: [{ b64_json: 'backgroundResult' }] };
+
+    it('preserves an explicit auto PNG background for a custom model', async () => {
+      vi.mocked(mockClient.images.generate).mockResolvedValue(mockImageResponse as any);
+
+      await createOpenAICompatibleImage(
+        mockClient,
+        {
+          model: 'custom-image-model',
+          params: { background: 'auto', outputFormat: 'png', prompt: 'A red apple' },
+        },
+        'custom',
+      );
+
+      expect(vi.mocked(mockClient.images.generate).mock.calls[0][0]).toHaveProperty(
+        'background',
+        'auto',
+      );
+    });
+
+    it('should omit background when it is auto', async () => {
+      vi.mocked(mockClient.images.generate).mockResolvedValue(mockImageResponse as any);
+
+      const payload: CreateImagePayload = {
+        model: 'gpt-image-2',
+        params: { background: 'auto', prompt: 'A red apple' },
+      };
+
+      await createOpenAICompatibleImage(mockClient, payload, 'openai');
+
+      const requestArgs = vi.mocked(mockClient.images.generate).mock.calls[0][0];
+      expect(requestArgs).not.toHaveProperty('background');
+    });
+
+    it('should forward opaque and transparent to images.generate', async () => {
+      vi.mocked(mockClient.images.generate).mockResolvedValue(mockImageResponse as any);
+
+      for (const background of ['opaque', 'transparent']) {
+        vi.mocked(mockClient.images.generate).mockClear();
+        const payload: CreateImagePayload = {
+          model: 'gpt-image-2',
+          params: { background, prompt: 'A red apple' },
+        };
+
+        await createOpenAICompatibleImage(mockClient, payload, 'openai');
+
+        expect(vi.mocked(mockClient.images.generate).mock.calls[0][0]).toMatchObject({
+          background,
+        });
+      }
+    });
+
+    it('should omit background auto on the edit path too', async () => {
+      vi.mocked(mockClient.images.edit).mockResolvedValue(mockImageResponse as any);
+
+      const payload: CreateImagePayload = {
+        model: 'gpt-image-2',
+        params: {
+          background: 'auto',
+          imageUrl: referenceImage,
+          prompt: 'Adjust the subject',
+        },
+      };
+
+      await createOpenAICompatibleImage(mockClient, payload, 'openai');
+
+      expect(vi.mocked(mockClient.images.edit).mock.calls[0][0]).not.toHaveProperty('background');
+    });
+
+    it('forwards transparent background with all 16 reference images on edits', async () => {
+      vi.mocked(mockClient.images.edit).mockResolvedValue(mockImageResponse as any);
+
+      const payload: CreateImagePayload = {
+        model: 'gpt-image-2',
+        params: {
+          background: 'transparent',
+          imageUrls: Array.from({ length: 16 }, () => referenceImage),
+          prompt: 'Cut out the subject',
+        },
+      };
+
+      await createOpenAICompatibleImage(mockClient, payload, 'openai');
+
+      const request = vi.mocked(mockClient.images.edit).mock.calls[0][0];
+      expect(request).toMatchObject({ background: 'transparent' });
+      expect(request.image).toHaveLength(16);
+    });
+  });
+
   describe('image mode - parameter mapping', () => {
     it('should map single imageUrl string parameter to image array', async () => {
       const mockImageResponse = {
@@ -850,6 +943,32 @@ describe('createOpenAICompatibleImage', () => {
   });
 
   describe('image mode - animated GIF output', () => {
+    it.each([
+      ['custom-gif-model', 'vendor-gif', true],
+      ['gpt-image-2.6-sunburst', 'image-deployment', false],
+      ['image-alias', 'gpt-image-2.6-flare', false],
+    ] as const)('handles GIF background for %s mapped to %s', async (model, requestModel, keep) => {
+      vi.mocked(mockClient.images.generate).mockResolvedValue({
+        data: [{ b64_json: 'R0lGODlh' }],
+      } as any);
+
+      await createOpenAICompatibleImage(
+        mockClient,
+        {
+          model,
+          params: { background: 'opaque', outputFormat: 'gif', prompt: 'a cat', size: '1024x1024' },
+        },
+        'openai',
+        { requestModel },
+      );
+
+      const request = vi.mocked(mockClient.images.generate).mock.calls[0][0];
+      expect(request).toMatchObject({ model: requestModel, output_format: 'gif' });
+      expect(request).not.toHaveProperty('size');
+      if (keep) expect(request).toHaveProperty('background', 'opaque');
+      else expect(request).not.toHaveProperty('background');
+    });
+
     it('sends GIF fields in snake_case and returns a GIF data URI', async () => {
       vi.mocked(mockClient.images.generate).mockResolvedValue({
         data: [{ b64_json: 'R0lGODlh' }],
@@ -860,13 +979,20 @@ describe('createOpenAICompatibleImage', () => {
         mockClient,
         {
           model: 'gpt-image-2.6-flare',
-          params: { frameCount: 12, frameDurationMs: 120, outputFormat: 'gif', prompt: 'a cat' },
+          params: {
+            background: 'transparent',
+            frameCount: 12,
+            frameDurationMs: 120,
+            outputFormat: 'gif',
+            prompt: 'a cat',
+          },
         },
         'openai',
       );
 
       const args = vi.mocked(mockClient.images.generate).mock.calls[0][0] as any;
       expect(args).toMatchObject({ frame_count: 12, frame_duration_ms: 120, output_format: 'gif' });
+      expect(args).not.toHaveProperty('background');
       expect(args).not.toHaveProperty('frameCount');
       expect(result.imageUrl).toBe('data:image/gif;base64,R0lGODlh');
     });

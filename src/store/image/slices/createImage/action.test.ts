@@ -83,10 +83,15 @@ describe('CreateImageAction', () => {
   });
 
   describe('createImage', () => {
-    it('submits GIF without manual dimensions and restores the static size on PNG output', async () => {
+    it('submits GIF without static settings and restores them on PNG output', async () => {
       useImageStore.setState({
         model: 'gpt-image-2.6-flare',
-        parameters: { prompt: 'animated fixture', outputFormat: 'png', size: '1536x1024' },
+        parameters: {
+          background: 'transparent',
+          prompt: 'animated fixture',
+          outputFormat: 'png',
+          size: '1536x1024',
+        },
         refreshGenerationBatches: vi.fn().mockResolvedValue(undefined),
       });
 
@@ -104,6 +109,7 @@ describe('CreateImageAction', () => {
       await useImageStore.getState().createImage();
 
       expect(mockImageService.createImage.mock.lastCall?.[0].params).toEqual({
+        background: 'transparent',
         prompt: 'static fixture',
         outputFormat: 'png',
         size: '1536x1024',
@@ -415,6 +421,7 @@ describe('CreateImageAction', () => {
       async (outputFormat) => {
         const batch = useImageStore.getState().generationBatchesMap['active-topic-id'][0];
         const historicalConfig = {
+          background: 'opaque',
           prompt: 'historical image fixture',
           outputFormat,
           size: '1024x1024',

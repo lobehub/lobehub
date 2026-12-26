@@ -307,6 +307,28 @@ export const imageRouter = router({
           }
         }
 
+        if (
+          !isDynamicallyRouted &&
+          provider === 'openai' &&
+          params.background !== undefined &&
+          [
+            'gpt-image-2',
+            'gpt-image-2.5-flare',
+            'gpt-image-2.5-sunburst',
+            'gpt-image-2.6-flare',
+            'gpt-image-2.6-sunburst',
+          ].includes(model) &&
+          'background' in parametersSchema
+        ) {
+          const supported = (parametersSchema.background as { enum?: unknown[] } | undefined)?.enum;
+          if (Array.isArray(supported) && !supported.includes(params.background)) {
+            throw new TRPCError({
+              code: 'BAD_REQUEST',
+              message: `Unsupported background for ${model}. Supported values: ${supported.join(', ')}`,
+            });
+          }
+        }
+
         const imageTaskViolation = findImageTaskViolation(params, imageNum, parametersSchema);
         if (imageTaskViolation) {
           throw new TRPCError({ code: 'BAD_REQUEST', message: imageTaskViolation });

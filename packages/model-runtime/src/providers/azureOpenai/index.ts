@@ -330,7 +330,7 @@ export class LobeAzureOpenAI extends BaseAzureOpenAI {
 
       if (userInput.size === 'auto') delete userInput.size;
 
-      applyImageOutputParams(userInput, { isImageEdit });
+      applyImageOutputParams(userInput, { isImageEdit, model, requestModel });
 
       // gpt-image-2 rejects input_fidelity because it is always high fidelity by default.
       // Keep the parameter limited to the gpt-image-1 family, matching OpenAI-compatible runtime.
