@@ -2498,6 +2498,8 @@ When I am ___, I need ___
   'skillStore.wantMore.feedback.title':
     '[Skill request] Summarize the skill you need in one sentence',
   'skillStore.wantMore.reachedEnd': "You've reached the end. Can't find what you need?",
+  'skillCenter.access.differentSkill':
+    'This computer has a different skill with this name. Open it and choose which one to keep',
   'skillCenter.access.followed': 'It reads another agent’s skills, so switch that one off instead',
   'skillCenter.access.pick': 'Choose who can use it',
   'skillCenter.access.reads': 'Reads {{name}}’s skills',

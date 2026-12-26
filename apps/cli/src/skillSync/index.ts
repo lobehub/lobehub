@@ -55,6 +55,8 @@ export type SkillState =
 export interface SkillEntry {
   /** Other folders with the same skill, such as one per agent. They get what `local` gets. */
   copies?: LocalSkill[];
+  /** `cloud-only`, and it was chosen that no agent here gets it. */
+  declined?: boolean;
   /** The folders of a `duplicate`. */
   duplicates?: string[];
   /** Every folder here that belongs to it, also those a sync leaves alone. */
@@ -94,6 +96,8 @@ export type SyncAction =
 export type SyncProblem =
   /** `files` may hold a key or password. */
   | 'credentials'
+  /** The folder of this name here is not the library's skill, and nobody chose between them. */
+  | 'different-skill'
   /** The folder a download would create already holds something else. */
   | 'folder-taken'
   /** It cannot be switched off for this agent alone. */
@@ -127,6 +131,14 @@ export interface SyncRequest {
   names?: string[];
   note?: string;
 }
+
+/** States in which the folder here can be uploaded, be it after a decision. */
+const UPLOADABLE = new Set<SkillState>([
+  'conflict',
+  'deleted-in-cloud',
+  'local-changes',
+  'local-only',
+]);
 
 const key = (name: string) => name.trim().toLowerCase();
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -164,7 +176,8 @@ export class SkillSync {
       this.options.library.list(),
       scanLocalSkills(this.options.home, this.options.store),
     ]);
-    const records = this.options.state.list();
+    const saved = this.options.state.list();
+    const records = saved.filter(({ declined }) => !declined);
 
     const locals = new Map(scanned.map((skill) => [skill.realDir, skill]));
     // One that is installed too keeps what the scan knows, such as being a link.
@@ -182,6 +195,8 @@ export class SkillSync {
     const entries: SkillEntry[] = [];
     const taken = new Set<string>();
     const remoteById = new Map(remotes.map((remote) => [remote.id, remote]));
+    const declined = new Set(saved.flatMap((record) => (record.declined ? record.id : [])));
+    for (const id of declined) if (!remoteById.has(id)) this.options.state.remove(id);
     const linkedTo = new Map<string, string>();
     const replaced = new Set<string>();
 
@@ -229,7 +244,12 @@ export class SkillSync {
     }
     for (const remote of remotes) {
       if (linkedIds.has(remote.id) || unlinked.has(key(remote.name))) continue;
-      entries.push({ name: remote.name, remote, state: 'cloud-only' });
+      entries.push({
+        ...(declined.has(remote.id) && { declined: true }),
+        name: remote.name,
+        remote,
+        state: 'cloud-only',
+      });
     }
 
     return entries.sort((a, b) => a.name.localeCompare(b.name));
@@ -522,12 +542,12 @@ export class SkillSync {
     request: Pick<SyncRequest, 'dryRun' | 'includeNew'> = {},
   ): Promise<SyncOutcome[]> => {
     const linked = (await this.status()).filter(
-      ({ record, replaces, shadows, state }) =>
+      ({ declined, record, replaces, shadows, state }) =>
         record ||
         replaces ||
         (shadows && state !== 'synced') ||
         // One removed here has a record, so it does not come back.
-        (request.includeNew && state === 'cloud-only'),
+        (request.includeNew && state === 'cloud-only' && !declined),
     );
     return this.each(linked, async (entry) => {
       if (entry.shadows)
@@ -584,18 +604,18 @@ export class SkillSync {
   };
 
   private switchOn = async (entry: SkillEntry, request: SyncRequest): Promise<SyncOutcome> => {
-    const { installed = [], local, name, remote, state } = entry;
+    const { installed = [], local, name, record, remote, state } = entry;
     if (state === 'duplicate') return this.reportDuplicate(entry);
     if (state === 'unreadable') return this.reportUnreadable(entry);
     if (!local)
       return remote
         ? this.pullOne(entry, request)
         : { action: 'skipped', name, reason: 'It is not on this computer' };
+    // Giving out the folder would hand over another skill than the one asked for.
+    if (state === 'conflict' && !record) return this.reportConflict(entry);
 
     const agents = await this.detectAgents();
-    const missing = new Set(
-      agentAccess(installed, agents).flatMap(({ id, on }) => (on ? [] : id)),
-    );
+    const missing = new Set(agentAccess(installed, agents).flatMap(({ id, on }) => (on ? [] : id)));
     const folders = agents
       .filter(({ id }) => request.agents?.includes(id) && missing.has(id))
       .map(({ own }) => ({ folder: own }));
@@ -614,16 +634,22 @@ export class SkillSync {
   /**
    * Removes a skill from the folders the agents read. A real folder among them moves to
    * the store, what linked to it follows, and an agent that shared it keeps it through a
-   * link of its own.
+   * link of its own. One that is only in the library, switched off for everyone, is not
+   * downloaded by an automatic run either.
    */
   private switchOff = async (entry: SkillEntry, request: SyncRequest): Promise<SyncOutcome> => {
     const { copies = [], installed = [], local, name, record, state } = entry;
     if (state === 'duplicate') return this.reportDuplicate(entry);
     if (state === 'unreadable') return this.reportUnreadable(entry);
-    if (!local) return { action: 'skipped', name, reason: 'It is not on this computer' };
+    const agents = await this.detectAgents();
+    if (!local) {
+      const forEveryone = agents.every(({ id }) => request.agents?.includes(id));
+      return state === 'cloud-only' && forEveryone
+        ? this.decline(entry, request)
+        : { action: 'skipped', name, reason: 'It is not on this computer' };
+    }
 
     const { dir } = local;
-    const agents = await this.detectAgents();
     const nameOf = (id: LocalSkillAgentId) => agents.find((agent) => agent.id === id)?.name ?? id;
     const plan = planSwitchOff(installed, agents, request.agents ?? []);
     if (plan.lockedBy)
@@ -702,6 +728,25 @@ export class SkillSync {
       });
     }
     return { action: 'unlinked', dir: now(local.realDir), name };
+  };
+
+  /** Remembers that nobody here was to get a library skill, until someone is given it. */
+  private decline = (
+    { declined, name, remote }: SkillEntry,
+    { dryRun }: SyncRequest,
+  ): SyncOutcome => {
+    if (declined) return { action: 'unchanged', name };
+    if (!dryRun)
+      this.options.state.save({
+        declined: true,
+        // Where it would be; an `lh` that does not know `declined` takes it for removed.
+        dir: path.join(this.options.store, folderName(name)),
+        fingerprint: '',
+        id: remote!.id,
+        name,
+        version: remote!.version,
+      });
+    return { action: 'unlinked', dryRun, name };
   };
 
   /** Asked for by name, a skill no agent has is given to agents again. */
@@ -785,11 +830,21 @@ export class SkillSync {
     reason: 'Another skill already uses this folder',
   });
 
-  /** Files of a skill still to be uploaded that would stop the upload. */
-  exposedFiles = async ({ local, state }: SkillEntry): Promise<string[]> => {
-    if (!local || (state !== 'local-only' && state !== 'local-changes')) return [];
-    const folder = await readSkillFolder(local.realDir).catch(() => undefined);
-    return folder ? findCredentialFiles(folder.files) : [];
+  /** Files that would stop an upload, by the folder that could be uploaded. */
+  exposedFiles = async ({
+    duplicates = [],
+    local,
+    state,
+  }: SkillEntry): Promise<Map<string, string[]>> => {
+    const dirs =
+      state === 'duplicate' ? duplicates : local && UPLOADABLE.has(state) ? [local.dir] : [];
+    const exposed = new Map<string, string[]>();
+    for (const dir of dirs) {
+      const folder = await readSkillFolder(dir).catch(() => undefined);
+      const files = folder ? findCredentialFiles(folder.files) : [];
+      if (files.length > 0) exposed.set(dir, files);
+    }
+    return exposed;
   };
 
   private find = (entries: SkillEntry[], names: string[]): SkillEntry[] =>
@@ -881,6 +936,7 @@ export class SkillSync {
 
   private reportConflict = ({ local, name, record }: SkillEntry): SyncOutcome => ({
     action: 'conflict',
+    ...(!record && { code: 'different-skill' }),
     dir: local?.dir,
     name,
     reason: record

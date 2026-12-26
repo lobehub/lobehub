@@ -158,13 +158,15 @@ export const registerSkillSyncCommands = (skill: Command) => {
                 const { copies, duplicates, local, name, problem, record, remote } = entry;
                 // Of several folders with one name, the first says what they are about.
                 const about = local ?? entry.installed?.[0];
-                const credentialFiles = await sync.exposedFiles(entry);
+                const exposed = await sync.exposedFiles(entry);
                 return {
                   agents: await sync.accessOf(entry),
                   copies: copies?.length ? copies.map(({ dir }) => dir) : undefined,
-                  credentialFiles: credentialFiles.length > 0 ? credentialFiles : undefined,
+                  credentialFiles: local && exposed.get(local.dir),
                   description: about?.description,
                   dir: local?.dir ?? record?.dir,
+                  duplicateCredentialFiles:
+                    duplicates && exposed.size > 0 ? Object.fromEntries(exposed) : undefined,
                   duplicates,
                   id: remote?.id,
                   linkTarget: local?.linkTarget,

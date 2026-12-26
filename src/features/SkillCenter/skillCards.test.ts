@@ -8,6 +8,7 @@ import {
   findSkillCard,
   isEverywhere,
   matchesSkill,
+  notOnThisComputer,
   plannedAccess,
   sharedAccess,
   syncTargets,
@@ -113,6 +114,14 @@ it('plans Cursor along with the agents whose skills it reads', () => {
   ]);
   // Claude Code is not on this computer, so nothing reads its folder.
   expect(plannedAccess(['cursor'], ['claude-code'])).toEqual([{ id: 'cursor', on: false }]);
+});
+
+it('keeps a skill from agents here only while this computer has nothing of that name', () => {
+  const added = notOnThisComputer(
+    ['new', 'listed', 'used', 'mine'].map((name) => item(name)),
+    snapshot([entry('listed', 'cloud-only'), entry('used', 'synced'), entry('Mine', 'local-only')]),
+  );
+  expect(added.map(({ name }) => name)).toEqual(['new', 'listed']);
 });
 
 it('offers to add an agent until every one has the skill', () => {

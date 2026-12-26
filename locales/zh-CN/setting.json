@@ -2626,6 +2626,7 @@
   "settingsSwitch.account": "账号设置",
   "settingsSwitch.personalSpace": "个人空间设置",
   "settingsSwitch.workspace": "{{name}} 设置",
+  "skillCenter.access.differentSkill": "这台电脑上有另一个同名技能，请先打开它，选择保留哪一个",
   "skillCenter.access.followed": "它读取的是另一个 Agent 的技能，请到那个 Agent 里关掉",
   "skillCenter.access.pick": "选择谁能用",
   "skillCenter.access.reads": "会读取 {{name}} 的技能",

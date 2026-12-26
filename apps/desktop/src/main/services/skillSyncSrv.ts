@@ -134,7 +134,9 @@ export default class SkillSyncService extends ServiceModule {
   syncNow = async (): Promise<SkillSyncOutcome[]> => {
     const account = await this.getAccount();
     if (!account) throw new Error('Not signed in');
-    return this.runSync(account, 'manual');
+    const outcomes = await this.runSync(account, 'manual');
+    this.announceFiles(outcomes);
+    return outcomes;
   };
 
   upload = ({ allowSecrets, dirs, force }: SkillSyncUploadParams) =>
@@ -165,6 +167,7 @@ export default class SkillSyncService extends ServiceModule {
       this.lastRun = { ...this.lastRun, problems };
     }
     if (account) this.record(account, 'manual', outcomes);
+    this.announceFiles(outcomes);
     return outcomes;
   };
 
@@ -182,7 +185,15 @@ export default class SkillSyncService extends ServiceModule {
       logger.warn('Skill sync failed:', (error as Error).message);
     }
     this.app.browserManager.broadcastToAllWindows('skillSyncUpdated', undefined);
+    // Also after a run that moved nothing: an edit it left behind may have started it.
+    this.app.browserManager.broadcastToAllWindows('skillFilesUpdated', undefined);
   };
+
+  /** The page compares again by itself after what it asked for; an open skill has to be told. */
+  private announceFiles(outcomes: SkillSyncOutcome[]) {
+    if (changesOf(outcomes).length > 0)
+      this.app.browserManager.broadcastToAllWindows('skillFilesUpdated', undefined);
+  }
 
   /** Brings every synced skill up to date, and keeps what the page says about the run. */
   private runSync = async (

@@ -2626,6 +2626,7 @@
   "settingsSwitch.account": "Account settings",
   "settingsSwitch.personalSpace": "Personal space settings",
   "settingsSwitch.workspace": "{{name}} settings",
+  "skillCenter.access.differentSkill": "This computer has a different skill with this name. Open it and choose which one to keep",
   "skillCenter.access.followed": "It reads another agent’s skills, so switch that one off instead",
   "skillCenter.access.pick": "Choose who can use it",
   "skillCenter.access.reads": "Reads {{name}}’s skills",

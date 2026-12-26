@@ -31,7 +31,14 @@ const SyncNote = ({ card, onVersionChange, options, run, version }: SyncNoteProp
   const text = useNoteText(view.note);
   if (!entry || !view.note) return null;
 
-  const { credentialFiles = [], dir, id, linkTarget, state } = entry;
+  const { dir, duplicateCredentialFiles, id, linkTarget, state } = entry;
+  const credentialFiles =
+    (version?.dir && duplicateCredentialFiles?.[version.dir]) || entry.credentialFiles || [];
+  // Uploading keys needs a yes of its own, whatever the choice was about.
+  const hasKeys = credentialFiles.length > 0;
+  const keysDesc =
+    hasKeys &&
+    `${t('skillSync.note.credentials', { file: credentialFiles[0] })} ${t('skillSync.credentials.desc')}`;
 
   const decision = (): { desc?: string; keep?: () => void; label?: string } => {
     if (view.action === 'openFolder' && dir)
@@ -45,9 +52,11 @@ const SyncNote = ({ card, onVersionChange, options, run, version }: SyncNoteProp
     if (view.action !== 'choose' || !version) return {};
     if (state === 'duplicate')
       return {
-        desc: t('skillSync.duplicate.desc'),
-        keep: version.dir ? () => run.upload({ dirs: [version.dir!], force: !!id }) : undefined,
-        label: t('skillSync.duplicate.use'),
+        desc: keysDesc || t('skillSync.duplicate.desc'),
+        keep: version.dir
+          ? () => run.upload({ allowSecrets: hasKeys, dirs: [version.dir!], force: !!id })
+          : undefined,
+        label: t(hasKeys ? 'skillSync.credentials.upload' : 'skillSync.duplicate.use'),
       };
     if (!version.dir)
       return linkTarget
@@ -57,12 +66,8 @@ const SyncNote = ({ card, onVersionChange, options, run, version }: SyncNoteProp
             keep: id ? () => run.download({ force: true, ids: [id] }) : undefined,
             label: t('skillSync.conflict.cloud'),
           };
-    // Keeping this computer's version uploads it, keys included: say so first.
-    const hasKeys = credentialFiles.length > 0;
     return {
-      desc: hasKeys
-        ? `${t('skillSync.note.credentials', { file: credentialFiles[0] })} ${t('skillSync.credentials.desc')}`
-        : t('skillSync.conflict.keepLocal'),
+      desc: keysDesc || t('skillSync.conflict.keepLocal'),
       keep: () => run.upload({ allowSecrets: hasKeys, dirs: [version.dir!], force: true }),
       label: t(hasKeys ? 'skillSync.credentials.upload' : 'skillSync.conflict.local'),
     };

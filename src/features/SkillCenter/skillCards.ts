@@ -182,6 +182,23 @@ export const plannedAccess = (
     return lockedBy ? { id, lockedBy, on: true } : { id, on: chosen.includes(id) };
   });
 
+/**
+ * The skills this computer has nothing of, also no folder of its own with that name: only
+ * for these does "no agent here" take nothing away from anyone.
+ */
+export const notOnThisComputer = <T extends Pick<SkillListItem, 'id' | 'name'>>(
+  skills: T[],
+  snapshot: SkillSyncSnapshot | undefined,
+): T[] => {
+  const present = (snapshot?.entries ?? []).filter(({ state }) => state !== 'cloud-only');
+  return skills.filter(
+    ({ id, name }) =>
+      !present.some(
+        (entry) => entry.id === id || entry.name.trim().toLowerCase() === name.trim().toLowerCase(),
+      ),
+  );
+};
+
 /** What several skills have in common: a switch is on when all of them have it. */
 export const sharedAccess = (
   cards: SkillCardData[],
