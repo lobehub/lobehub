@@ -595,6 +595,29 @@ If you need to use Azure OpenAI to provide model services, you can refer to the 
 - Default: `-`
 - Example: `-all,+meta-llama/llama-3.1-8b-instruct,+meta-llama/llama-3.3-70b-instruct`
 
+## Sidehop
+
+### `SIDEHOP_API_KEY`
+
+- Type: Required
+- Description: Your Sidehop API key, created at [sidehop.com/dashboard/keys](https://sidehop.com/dashboard/keys/). Setting it enables the provider for every user of the deployment.
+- Default: -
+- Example: `sk-sidehop-xxxxxxxxxxxxxxxxxxxxxxxx`
+
+### `SIDEHOP_PROXY_URL`
+
+- Type: Optional
+- Description: Overrides the OpenAI-compatible API base URL.
+- Default: `https://api.sidehop.com/v1`
+- Example: `https://api.sidehop.com/v1`
+
+### `SIDEHOP_MODEL_LIST`
+
+- Type: Optional
+- Description: Used to control the model list, use `+` to add a model, use `-` to hide a model, use `model_name=display_name` to customize the display name of a model, separated by commas. Definition syntax rules see [model-list][model-list]
+- Default: `-`
+- Example: `-all,+glm-5.3,+deepseek-v4.1-flash,+deepseek-v4.1-flash-uncensored`
+
 ## BAICHUAN
 
 ### `BAICHUAN_API_KEY`
