@@ -30,18 +30,21 @@ describe('sending files to the streamed Mac', () => {
   let receiver: FileReceiver;
   let sender: FileSender;
   let deliver: boolean;
+  let maxBytes: number | undefined;
 
   beforeEach(async () => {
     root = await mkdtemp(path.join(tmpdir(), 'lobe-files-'));
     downloads = path.join(root, 'Downloads');
     allowed = true;
     deliver = true;
+    maxBytes = undefined;
     updates = [];
     toMac = [];
     revealed = [];
     receiver = new FileReceiver({
       allowed: () => allowed,
       directory: downloads,
+      maxBytes: () => maxBytes,
       reveal: (file) => revealed.push(file),
       send: (wire) => sender.onMessage(wire),
     });
@@ -74,6 +77,20 @@ describe('sending files to the streamed Mac', () => {
     });
   const messages = (t: string) =>
     toMac.filter((wire) => typeof wire === 'string' && JSON.parse(wire).t === t);
+
+  it("refuses a file bigger than the relay's limit and says what the limit is", async () => {
+    maxBytes = 10;
+    sender.add(1, await local('small.txt', 'tiny'));
+    sender.add(2, await local('big.txt', 'x'.repeat(11)));
+    expect(await settled(1)).toMatchObject({ state: 'done' });
+    expect(await settled(2)).toEqual({
+      id: 2,
+      message: '10',
+      reason: 'too_large_for_relay',
+      state: 'failed',
+    });
+    expect(await readdir(downloads)).toEqual(['small.txt']);
+  });
 
   it('saves every file byte for byte, an empty one too, and leaves nothing else behind', async () => {
     const big = randomBytes(FILE_WINDOW_BYTES * 3 + 7);
