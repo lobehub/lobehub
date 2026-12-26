@@ -1,6 +1,7 @@
 import type {
   ConversationContext,
   CreateMessageParams,
+  UIChatMessage,
   UploadFileItem,
   VoiceMessageRecording,
 } from '@lobechat/types';
@@ -13,22 +14,20 @@ import { QUEUE_BLOCKING_OPERATION_TYPES } from '@/store/chat/slices/operation/ty
 import type { ChatStore } from '@/store/chat/store';
 import { isLocalOnlyMessage, LOCAL_MESSAGE_SCOPE } from '@/store/chat/utils/localMessages';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
-import { getFileStoreState } from '@/store/file/store';
 import type { StoreSetter } from '@/store/types';
 
 import type { VoiceMessageUploadError, VoiceMessageUploadState } from './initialState';
-import { VoiceMessageUploadOwnership } from './uploadOwnership';
+import {
+  createComposerUploadSource,
+  createVoiceRecordingSource,
+  type PendingUploadSource,
+  type SendComposerUploadMessageParams,
+  type VoiceMessageSend,
+  type VoiceMessageSendOptions,
+} from './sources';
+import { MessageUploadOwnership } from './uploadOwnership';
 
-export interface VoiceMessageSendOptions {
-  context: ConversationContext;
-  messageId: string;
-  signal: AbortSignal;
-}
-
-export type VoiceMessageSend = (
-  file: UploadFileItem,
-  options: VoiceMessageSendOptions,
-) => Promise<void>;
+export type { SendComposerUploadMessageParams, VoiceMessageSend, VoiceMessageSendOptions };
 
 export interface SendVoiceMessageParams {
   canSend: (context: ConversationContext) => boolean;
@@ -37,16 +36,32 @@ export interface SendVoiceMessageParams {
   send: VoiceMessageSend;
 }
 
-interface VoiceMessageTransaction extends SendVoiceMessageParams {
+/**
+ * A user message shown in the conversation before its files finished uploading: a voice
+ * recording, or a composer message sent while its attachments were still uploading. The
+ * `source` says how its files upload and how it is sent; the transaction owns the optimistic
+ * row, ordering, retry and cancellation for both.
+ */
+interface VoiceMessageTransaction {
   abortController: AbortController;
+  canSend: (context: ConversationContext) => boolean;
+  context: ConversationContext;
   discardPromise?: Promise<void>;
   messageId: string;
   operationId: string;
-  ownership: VoiceMessageUploadOwnership;
+  ownership: MessageUploadOwnership;
   predecessorOperationIds: string[];
-  previewUrl: string;
   runPromise?: Promise<void>;
+  source: PendingUploadSource;
+  startedAt: number;
 }
+
+const mediaIdsOf = (message: UIChatMessage) => [
+  ...(message.audioList ?? []).map((item) => item.id),
+  ...(message.fileList ?? []).map((item) => item.id),
+  ...(message.imageList ?? []).map((item) => item.id),
+  ...(message.videoList ?? []).map((item) => item.id),
+];
 
 type Setter = StoreSetter<ChatStore>;
 
@@ -65,25 +80,19 @@ export class VoiceMessageActionImpl {
     this.#set = set;
   }
 
-  #createLocalMessage = (transaction: VoiceMessageTransaction): CreateMessageParams => ({
-    agentId: transaction.context.agentId,
-    audioList: [
-      {
-        alt: transaction.recording.file.name,
-        codec: transaction.recording.codec,
-        durationMs: transaction.recording.durationMs,
-        id: `${transaction.messageId}_audio`,
-        mimeType: transaction.recording.mimeType,
-        url: transaction.previewUrl,
-      },
-    ],
-    content: '',
-    groupId: transaction.context.groupId,
-    metadata: { scope: LOCAL_MESSAGE_SCOPE },
-    role: 'user',
-    threadId: transaction.context.threadId,
-    topicId: transaction.context.topicId ?? undefined,
-  });
+  #createLocalMessage = (transaction: VoiceMessageTransaction): CreateMessageParams => {
+    const { metadata, ...content } = transaction.source.createLocalMessage(transaction.messageId);
+
+    return {
+      ...content,
+      agentId: transaction.context.agentId,
+      groupId: transaction.context.groupId,
+      metadata: { ...metadata, scope: LOCAL_MESSAGE_SCOPE },
+      role: 'user',
+      threadId: transaction.context.threadId,
+      topicId: transaction.context.topicId ?? undefined,
+    };
+  };
 
   #deleteLocalMessage = (transaction: VoiceMessageTransaction) => {
     this.#get().internal_dispatchMessage(
@@ -116,7 +125,7 @@ export class VoiceMessageActionImpl {
   };
 
   #performDiscardTransaction = async (transaction: VoiceMessageTransaction) => {
-    const uploadedFile = transaction.ownership.getPending();
+    const uploadedFiles = transaction.ownership.getPending();
     this.#transactions.delete(transaction.messageId);
     transaction.abortController.abort(
       new DOMException('Voice message upload was cancelled', 'AbortError'),
@@ -124,22 +133,25 @@ export class VoiceMessageActionImpl {
 
     let discardOutcome: 'accepted' | 'discarded' = 'discarded';
     try {
-      discardOutcome = await transaction.ownership.discard();
+      [discardOutcome] = await Promise.all([
+        transaction.ownership.discard(),
+        transaction.source.discardUploads?.(),
+      ]);
     } catch (error) {
-      console.error('[VoiceMessage] Failed to discard an uploaded voice file:', error);
+      console.error('[VoiceMessage] Failed to discard an uploaded file:', error);
     }
 
     if (
       discardOutcome !== 'accepted' ||
-      !uploadedFile ||
-      this.#shouldDeleteAcceptedPreview(transaction, uploadedFile)
+      !uploadedFiles ||
+      this.#shouldDeleteAcceptedPreview(transaction, uploadedFiles)
     ) {
       this.#deleteLocalMessage(transaction);
     } else {
       this.#promoteAdoptedMessage(transaction);
     }
     this.#deleteUploadState(transaction.messageId);
-    URL.revokeObjectURL(transaction.previewUrl);
+    transaction.source.release?.();
   };
 
   #ensureLocalMessage = (transaction: VoiceMessageTransaction) => {
@@ -207,9 +219,8 @@ export class VoiceMessageActionImpl {
       )
         return false;
 
-      // A later recording must not make an earlier voice turn wait for it. Earlier voice uploads
-      // do block, which gives multiple recordings FIFO semantics even when their upload speeds
-      // differ.
+      // A later pending-upload message must not make an earlier one wait for it. Earlier uploads
+      // do block, which gives such messages FIFO semantics even when their upload speeds differ.
       if (operation.type === 'uploadVoiceMessage' && ownIndex >= 0 && index > ownIndex)
         return false;
 
@@ -283,7 +294,7 @@ export class VoiceMessageActionImpl {
   #renewOperation = (transaction: VoiceMessageTransaction) => {
     const { abortController, operationId } = this.#get().startOperation({
       context: { ...transaction.context, messageId: transaction.messageId },
-      label: 'Upload Voice Message',
+      label: transaction.source.label,
       type: 'uploadVoiceMessage',
     });
 
@@ -306,6 +317,8 @@ export class VoiceMessageActionImpl {
     const current = this.#get().voiceMessageUploadMap[transaction.messageId];
     this.#setUploadState(transaction.messageId, {
       error,
+      // Which attachments failed stays visible on the failed message.
+      ...(current?.items && { items: current.items }),
       progress: current?.progress ?? 0,
       status: 'failed',
     });
@@ -317,18 +330,23 @@ export class VoiceMessageActionImpl {
 
   #shouldDeleteAcceptedPreview = (
     transaction: VoiceMessageTransaction,
-    uploadedFile: UploadFileItem,
+    uploadedFiles: UploadFileItem[],
   ) => {
+    const uploadedIds = new Set(uploadedFiles.map((file) => file.id));
+    const references = (message: UIChatMessage) =>
+      !!message.files?.some((id) => uploadedIds.has(id)) ||
+      mediaIdsOf(message).some((id) => uploadedIds.has(id));
     const messages = this.#get().dbMessagesMap[messageMapKey(transaction.context)] ?? [];
     const optimisticMessage = messages.find((message) => message.id === transaction.messageId);
-    const wasAdoptedBySendLifecycle = optimisticMessage?.audioList?.some(
-      (audio) => audio.id === uploadedFile.id,
-    );
+    const wasAdoptedBySendLifecycle =
+      !!optimisticMessage && mediaIdsOf(optimisticMessage).some((id) => uploadedIds.has(id));
+    // An upload that matched an existing file reuses its id, so an older message may name the
+    // same file; only a row made since this message was sent can be its persisted copy.
     const hasPersistedReplacement = messages.some(
       (message) =>
         message.id !== transaction.messageId &&
-        (message.files?.includes(uploadedFile.id) ||
-          message.audioList?.some((audio) => audio.id === uploadedFile.id)),
+        (message.createdAt ?? 0) >= transaction.startedAt &&
+        references(message),
     );
 
     return !wasAdoptedBySendLifecycle || hasPersistedReplacement;
@@ -368,20 +386,20 @@ export class VoiceMessageActionImpl {
     );
   };
 
-  #finishTransaction = (transaction: VoiceMessageTransaction, uploadedFile: UploadFileItem) => {
+  #finishTransaction = (transaction: VoiceMessageTransaction, uploadedFiles: UploadFileItem[]) => {
     if (this.#transactions.get(transaction.messageId) !== transaction) return;
 
     this.#transactions.delete(transaction.messageId);
     // Queue acceptance never adopts the local row, so remove that preview immediately. A normal
-    // send updates the row to the uploaded file first; keep it until the persisted server snapshot
-    // arrives, unless that replacement is already in the bucket.
-    if (this.#shouldDeleteAcceptedPreview(transaction, uploadedFile)) {
+    // send updates the row to the uploaded files first; keep it until the persisted server
+    // snapshot arrives, unless that replacement is already in the bucket.
+    if (this.#shouldDeleteAcceptedPreview(transaction, uploadedFiles)) {
       this.#deleteLocalMessage(transaction);
     } else {
       this.#promoteAdoptedMessage(transaction);
     }
     this.#deleteUploadState(transaction.messageId);
-    URL.revokeObjectURL(transaction.previewUrl);
+    transaction.source.release?.();
     this.#get().completeOperation(transaction.operationId);
   };
 
@@ -393,51 +411,27 @@ export class VoiceMessageActionImpl {
     let phase: VoiceMessageUploadError = 'upload';
 
     try {
-      let uploadItem = transaction.ownership.getPending();
-      if (!uploadItem) {
+      let uploadedFiles = transaction.ownership.getPending();
+      if (!uploadedFiles) {
         this.#setUploadState(transaction.messageId, { progress: 0, status: 'uploading' });
 
-        const result = await getFileStoreState().uploadWithProgress({
+        const isCurrentAttempt = () =>
+          transaction.ownership.isCurrent(attemptId) &&
+          this.#isCurrent(transaction) &&
+          !transaction.abortController.signal.aborted;
+        const files = await transaction.source.upload({
           abortController: transaction.abortController,
-          conversationAgentId: transaction.context.agentId,
-          file: transaction.recording.file,
-          fileMetadata: {
-            codec: transaction.recording.codec,
-            durationMs: transaction.recording.durationMs,
-            mimeType: transaction.recording.mimeType,
-          },
-          uploadId: transaction.messageId,
-          onStatusUpdate: (event) => {
-            if (
-              event.type !== 'updateFile' ||
-              !transaction.ownership.isCurrent(attemptId) ||
-              !this.#isCurrent(transaction) ||
-              !event.value.uploadState
-            )
-              return;
-
-            this.#setUploadState(transaction.messageId, {
-              progress: event.value.uploadState.progress,
-              status: 'uploading',
-            });
+          context: transaction.context,
+          isCurrent: isCurrentAttempt,
+          messageId: transaction.messageId,
+          setProgress: (state) => {
+            if (!isCurrentAttempt()) return;
+            this.#setUploadState(transaction.messageId, { ...state, status: 'uploading' });
           },
         });
 
-        if (!result) throw new Error('Voice message upload did not return a file');
-
-        uploadItem = {
-          audioMetadata: {
-            codec: transaction.recording.codec,
-            durationMs: transaction.recording.durationMs,
-            mimeType: transaction.recording.mimeType,
-          },
-          file: transaction.recording.file,
-          fileUrl: result.url,
-          id: result.id,
-          status: 'success',
-        };
-
-        if (!(await transaction.ownership.ownUploaded(attemptId, uploadItem))) return;
+        if (!(await transaction.ownership.ownUploaded(attemptId, files))) return;
+        uploadedFiles = files;
       }
 
       if (!this.#isCurrent(transaction) || transaction.abortController.signal.aborted) return;
@@ -461,20 +455,20 @@ export class VoiceMessageActionImpl {
         return;
       }
 
-      const sendPromise = transaction.send(uploadItem, {
+      const sendPromise = transaction.source.send(uploadedFiles, {
         context: transaction.context,
         messageId: transaction.messageId,
         signal: transaction.abortController.signal,
       });
-      transaction.ownership.trackSend(uploadItem, sendPromise);
+      transaction.ownership.trackSend(uploadedFiles, sendPromise);
       try {
         await sendPromise;
-        transaction.ownership.accept(uploadItem);
+        transaction.ownership.accept(uploadedFiles);
       } finally {
         transaction.ownership.finishSend(sendPromise);
       }
 
-      this.#finishTransaction(transaction, uploadItem);
+      this.#finishTransaction(transaction, uploadedFiles);
     } catch (error) {
       if (!this.#isCurrent(transaction) || transaction.abortController.signal.aborted) return;
 
@@ -500,11 +494,16 @@ export class VoiceMessageActionImpl {
   };
 
   #setUploadState = (messageId: string, value: VoiceMessageUploadState) => {
-    if (!this.#transactions.has(messageId)) return;
+    const transaction = this.#transactions.get(messageId);
+    if (!transaction) return;
 
+    const kind = transaction.source.kind;
     this.#set(
       (state) => ({
-        voiceMessageUploadMap: { ...state.voiceMessageUploadMap, [messageId]: value },
+        voiceMessageUploadMap: {
+          ...state.voiceMessageUploadMap,
+          [messageId]: kind ? { ...value, kind } : value,
+        },
       }),
       false,
       `voiceMessage/setUploadState/${messageId}/${value.status}`,
@@ -539,9 +538,11 @@ export class VoiceMessageActionImpl {
 
     for (const transaction of transactions) {
       transaction.abortController.abort(new DOMException('Chat store was reset', 'AbortError'));
-      URL.revokeObjectURL(transaction.previewUrl);
-      void transaction.ownership.discard().catch((error) => {
-        console.error('[VoiceMessage] Failed to clean up a voice file during reset:', error);
+      // Uploads are discarded before release drops what is left of them.
+      const discardUploads = transaction.source.discardUploads?.();
+      transaction.source.release?.();
+      void Promise.all([transaction.ownership.discard(), discardUploads]).catch((error) => {
+        console.error('[VoiceMessage] Failed to clean up an uploaded file during reset:', error);
       });
     }
   };
@@ -588,13 +589,21 @@ export class VoiceMessageActionImpl {
     }
   };
 
-  sendVoiceMessage = ({ canSend, context, recording, send }: SendVoiceMessageParams) => {
+  #startTransaction = ({
+    canSend,
+    context,
+    source,
+  }: {
+    canSend: (context: ConversationContext) => boolean;
+    context: ConversationContext;
+    source: (messageId: string) => PendingUploadSource;
+  }) => {
     if (!canSend(context)) return;
 
     // The server accepts caller-provided message ids and validates the canonical
     // `msg_*` entity shape. Reuse that final id from the first optimistic frame.
     const messageId = generateEntityId('messages');
-    const previewUrl = URL.createObjectURL(recording.file);
+    const transactionSource = source(messageId);
     const predecessorOperationIds = (
       this.#get().operationsByContext[messageMapKey(context)] ?? []
     ).filter((operationId) => {
@@ -606,7 +615,7 @@ export class VoiceMessageActionImpl {
     });
     const { abortController, operationId } = this.#get().startOperation({
       context: { ...context, messageId },
-      label: 'Upload Voice Message',
+      label: transactionSource.label,
       type: 'uploadVoiceMessage',
     });
     const transaction: VoiceMessageTransaction = {
@@ -615,11 +624,10 @@ export class VoiceMessageActionImpl {
       context,
       messageId,
       operationId,
-      ownership: new VoiceMessageUploadOwnership((id) => fileService.removeUnreferencedFile(id)),
+      ownership: new MessageUploadOwnership((id) => fileService.removeUnreferencedFile(id)),
       predecessorOperationIds,
-      previewUrl,
-      recording,
-      send,
+      source: transactionSource,
+      startedAt: Date.now(),
     };
     this.#transactions.set(messageId, transaction);
     this.#get().onOperationCancel(operationId, () => this.#discardTransaction(transaction));
@@ -631,6 +639,27 @@ export class VoiceMessageActionImpl {
 
     return messageId;
   };
+
+  /**
+   * Send a composer message whose attachments are still uploading: it shows in the
+   * conversation at once from the local previews, and is sent once every upload succeeds.
+   * The in-flight uploads are handed over from the composer (`takeChatUploadFiles`), so the
+   * composer can be cleared immediately. A failed upload leaves the message failed, to retry
+   * or discard like a voice message.
+   */
+  sendComposerUploadMessage = ({ context, ...params }: SendComposerUploadMessageParams) =>
+    this.#startTransaction({
+      canSend: () => true,
+      context,
+      source: (messageId) => createComposerUploadSource(messageId, params),
+    });
+
+  sendVoiceMessage = ({ canSend, context, recording, send }: SendVoiceMessageParams) =>
+    this.#startTransaction({
+      canSend,
+      context,
+      source: (messageId) => createVoiceRecordingSource(messageId, recording, send),
+    });
 }
 
 export type VoiceMessageAction = Pick<VoiceMessageActionImpl, keyof VoiceMessageActionImpl>;

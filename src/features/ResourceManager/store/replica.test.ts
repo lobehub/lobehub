@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cacheScope, REPLICA_INDEX_KEY } from '@/libs/replica';
 import { setScopedMutate } from '@/libs/swr/mutate';
 import { resourceService } from '@/services/resource';
+import { SortType } from '@/types/files';
 import type { ResourceItem } from '@/types/resource';
 
 import { MAX_RECENT_SEARCHES } from './action';
@@ -27,8 +28,10 @@ import {
   DEFAULT_SEARCH_PAGE_SIZE,
   type ExplorerSearchParams,
   explorerSearchResource,
+  type ExplorerSearchValue,
   type HierarchySearchParams,
   hierarchySearchResource,
+  type HierarchySearchValue,
 } from './projection';
 
 const EXPLORER_PARAMS: ExplorerSearchParams = {
@@ -55,7 +58,15 @@ const explorerEntry = (params: ExplorerSearchParams) =>
 const hierarchyEntry = (params: HierarchySearchParams) =>
   useResourceManagerStore.getState().hierarchySearchEntries[hierarchyKeyOf(params)];
 
-const item = (id: string): ResourceItem => ({ fileType: 'custom/document', id, name: id });
+const item = (id: string): ResourceItem => ({
+  createdAt: new Date('2026-01-01T00:00:00Z'),
+  fileType: 'custom/document',
+  id,
+  name: id,
+  size: 0,
+  sourceType: 'document',
+  updatedAt: new Date('2026-01-01T00:00:00Z'),
+});
 
 const itemsOf = (length: number, offset = 0) =>
   Array.from({ length }, (_, i) => item(`file-${i + offset}`));
@@ -180,6 +191,17 @@ describe('ResourceManager search replicas', () => {
       const row = await explorerSearchResource.storage!.get({ queryKey: EXPLORER_KEY, scope });
       expect(ids(row?.data)).toEqual(['a', 'b']);
     });
+  });
+
+  it('requests and caches each search sort independently', async () => {
+    fetchSpy.mockResolvedValue(page([item('sorted')]));
+    const params = { ...EXPLORER_PARAMS, sorter: 'custom', sortType: SortType.Desc } as const;
+    renderHook(() => useResourceManagerStore((s) => s.useFetchExplorerSearch)(params), { wrapper });
+    await waitFor(() => expect(ids(explorerEntry(params))).toEqual(['sorted']));
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ sorter: 'custom', sortType: SortType.Desc }),
+    );
+    expect(explorerKeyOf(params)).not.toBe(explorerKeyOf({ ...params, sortType: SortType.Asc }));
   });
 
   it('repaints the explorer search from its own head page when the keyword changes', async () => {
@@ -446,7 +468,12 @@ describe('ResourceManager search replicas', () => {
     // identity), not the raw keywords.
     await explorerSearchResource.storage!.set(
       { queryKey: REPLICA_INDEX_KEY, scope },
-      { data: previous.map((q) => explorerSearchResource.storageKey(paramsOf(q))), updatedAt: 1 },
+      {
+        data: previous.map((q) =>
+          explorerSearchResource.storageKey(paramsOf(q)),
+        ) as unknown as ExplorerSearchValue,
+        updatedAt: 1,
+      },
     );
 
     const remove = vi.spyOn(explorerSearchResource.storage!, 'remove');
@@ -508,7 +535,7 @@ describe('ResourceManager search replicas', () => {
     );
     await hierarchySearchResource.storage!.set(
       { queryKey: REPLICA_INDEX_KEY, scope },
-      { data: [staleKey], updatedAt: 1 },
+      { data: [staleKey] as unknown as HierarchySearchValue, updatedAt: 1 },
     );
 
     // Not loaded this session: memory and the SWR cache are both empty for it,
@@ -582,7 +609,7 @@ describe('ResourceManager search replicas', () => {
       if (key.queryKey === REPLICA_INDEX_KEY) {
         // The user switches workspaces while the index row is in flight.
         useScope(`${previousScope}-next`);
-        return { data: [staleKey], updatedAt: 1 };
+        return { data: [staleKey] as unknown as HierarchySearchValue, updatedAt: 1 };
       }
       return undefined;
     });

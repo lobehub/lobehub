@@ -1,4 +1,14 @@
-import type { DeviceMetricSample } from '@lobechat/types';
+import type { McpElicitationCall } from '@lobechat/mcp-elicitation/types';
+import type {
+  AgentRunCredential,
+  CodexCollaborationMode,
+  DeviceMetricSample,
+  HeteroBrainExecTarget,
+  HeteroBuiltinTools,
+  HeteroCallerTool,
+  HeteroHandToolsMode,
+  HeteroPermissionMode,
+} from '@lobechat/types';
 
 // ─── Device Info ───
 
@@ -44,6 +54,20 @@ export interface DeviceSystemInfo {
    * `codex-app-server-v1` runs `lh hetero exec --codex-app-server` with native turn provenance.
    */
   supportedAgentRuntimes?: string[];
+  /**
+   * MCP features this client's tunneled MCP calls support; absent on older
+   * clients. `'apps'`: it runs a call with the options of
+   * {@link GatewayMcpCallOptions} and answers the `readMcpUiResource` RPC, so
+   * the server may keep the MCP Apps view a result names and relay the view's
+   * own calls and reads. A client without it gets plain results only.
+   */
+  supportedMcpFeatures?: GatewayMcpFeature[];
+  /**
+   * Tunneled tool-call kinds this client runs beyond plain `'tool'` calls
+   * (e.g. `'mcp'`); absent on older clients. The desktop app runs MCP calls
+   * without reporting it — the server routes those to it by channel.
+   */
+  supportedToolCallTypes?: GatewayToolCallType[];
   /** Opt-in tool identifiers supported by this client; absent on older clients. */
   supportedTools?: string[];
   userDataPath: string;
@@ -54,7 +78,15 @@ export interface DeviceSystemInfo {
 // ─── WebSocket Protocol Messages (mirrors the device-gateway service's types) ───
 
 // Client → Server
+/** What this client can do beyond tool calls, declared in the auth message. */
+export interface DeviceCapabilities {
+  /** Speaks the device-streaming protocol; `desktop` / `simulator` say which sources it can publish. */
+  streaming?: { desktop: boolean; simulator: boolean };
+}
+
 export interface AuthMessage {
+  capabilities?: DeviceCapabilities;
+  clientVersion?: string;
   serverUrl?: string;
   token: string;
   tokenType?: 'apiKey' | 'jwt' | 'serviceToken';
@@ -104,7 +136,35 @@ export interface DeviceMetricsMessage {
   type: 'device_metrics';
 }
 
+/**
+ * The late, final result of a tool call whose reply said the device would keep
+ * watching it (`state.completionWatch: true`). Keyed by the call's operation
+ * and tool call ids; the gateway forwards it only for a call the server
+ * registered for completion, and answers with a {@link ToolCallCompletionAckMessage}.
+ */
+export interface ToolCallCompletionMessage {
+  operationId: string;
+  result: ToolCallResponseMessage['result'];
+  toolCallId: string;
+  type: 'tool_call_completion';
+}
+
 // Server → Client
+/**
+ * - `delivered`: the server took the result; stop.
+ * - `rejected`: nobody wants it any more (expired, unknown, refused); stop.
+ * - `retry`: the server could not take it yet; send the same message again later.
+ */
+export type ToolCallCompletionAckStatus = 'delivered' | 'rejected' | 'retry';
+
+export interface ToolCallCompletionAckMessage {
+  operationId: string;
+  reason?: string;
+  status: ToolCallCompletionAckStatus;
+  toolCallId: string;
+  type: 'tool_call_completion_ack';
+}
+
 export interface DeviceMetricsAckMessage {
   accepted: number;
   batchId: string;
@@ -128,6 +188,25 @@ export interface AuthExpiredMessage {
   type: 'auth_expired';
 }
 
+/** An MCP feature a device client reports in `supportedMcpFeatures`. */
+export type GatewayMcpFeature = 'apps';
+
+/**
+ * How a tunneled MCP call runs, as `MCPService.callTool` runs one in the
+ * server: whether MCP Apps are on for the user, and whether an MCP App view
+ * (or a thread entrypoint) made it. Sent only to a client that reports `'apps'`
+ * in `supportedMcpFeatures`; an older one ignores the field and runs the call
+ * as a plain model call.
+ */
+export interface GatewayMcpCallOptions {
+  /** An MCP App view's `tools/call`: only tools visible to the app run, media stays inline. */
+  fromApp?: boolean;
+  /** A thread entrypoint's call: only a tool that declares one runs, with `{}`. */
+  fromEntrypoint?: boolean;
+  /** The user's `mcp_apps` flag: the session announces MCP Apps, a result names its view. */
+  mcpApps?: boolean;
+}
+
 /**
  * Stdio MCP connection params forwarded to the device for a tunneled MCP tool
  * call. The cloud server can't spawn the user's local MCP binary, so the
@@ -136,7 +215,10 @@ export interface AuthExpiredMessage {
 export interface GatewayMcpStdioParams {
   args: string[];
   command: string;
+  elicitation?: McpElicitationCall;
   env?: Record<string, string>;
+  /** How the call runs; see {@link GatewayMcpCallOptions}. */
+  mcpCall?: GatewayMcpCallOptions;
   name: string;
   type: 'stdio';
 }
@@ -149,7 +231,10 @@ export interface GatewayMcpStdioParams {
  */
 export interface GatewayMcpHttpParams {
   auth?: { accessToken?: string; token?: string; type: 'none' | 'bearer' | 'oauth2' };
+  elicitation?: McpElicitationCall;
   headers?: Record<string, string>;
+  /** How the call runs; see {@link GatewayMcpCallOptions}. */
+  mcpCall?: GatewayMcpCallOptions;
   name: string;
   type: 'http';
   url: string;
@@ -169,7 +254,40 @@ export type GatewayMcpParams = GatewayMcpStdioParams | GatewayMcpHttpParams;
  */
 export type GatewayToolCallType = 'tool' | 'mcp';
 
+/**
+ * Server → gateway registration for a call's late result (see
+ * {@link ToolCallCompletionMessage}). The gateway posts the device's completion
+ * to `callbackUrl` with its service token, so only the server may set it.
+ */
+export interface GatewayToolCallCompletion {
+  callbackUrl: string;
+  toolCallId: string;
+  /** How long the gateway keeps the registration; later completions are rejected. */
+  ttlMs: number;
+}
+
+/**
+ * Gateway → server body posted to {@link GatewayToolCallCompletion.callbackUrl}.
+ * `userId` / `workspaceId` are the principal the call was dispatched under.
+ */
+export interface GatewayToolCallCompletionCallback {
+  deviceId: string;
+  operationId: string;
+  result: ToolCallResponseMessage['result'];
+  toolCallId: string;
+  userId?: string;
+  workspaceId?: string;
+}
+
 export interface ToolCallRequestMessage {
+  /**
+   * Present when the server can take this call's final result later, as a
+   * {@link ToolCallCompletionMessage}: a `runCommand` that outlives its wait
+   * window then parks the run instead of having the model poll. The device
+   * opts in per call by answering with `state.completionWatch: true`; a device
+   * that ignores the field keeps the old reply-only behaviour.
+   */
+  completion?: { toolCallId: string };
   /** Operation that triggered the call, propagated by the gateway for tracing. */
   operationId?: string;
   requestId: string;
@@ -247,8 +365,23 @@ export interface RpcResponseMessage {
   type: 'rpc_response';
 }
 
+/** Server → Client: open a dedicated binary WebSocket to the per-session exec relay. */
+export interface ExecSessionOpenMessage {
+  deviceToken: string;
+  relayPath: string;
+  sessionId: string;
+  sessionToken: string;
+  type: 'exec_session_open';
+}
+
 /** Server → Client: request the desktop to spawn `lh hetero exec`. */
 export interface AgentRunRequestMessage {
+  /**
+   * Sanitized agent-configured env vars (e.g. `CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
+   * user-defined vars). Spread below run/account credentials and `LOBEHUB_*`.
+   * Omitted by older servers; ignored by older clients.
+   */
+  agentEnv?: Record<string, string>;
   agentId?: string;
   agentType: string;
   /**
@@ -260,6 +393,20 @@ export interface AgentRunRequestMessage {
   /** Seed assistant message that receives terminal state from the CLI run. */
   assistantMessageId?: string;
   /**
+   * Brain-Hand `lh device exec` mode: keeps the CLI's native harness inside an
+   * isolated empty scratch directory and pre-seeds `sessionDevice` with the
+   * user's Hand device and working directory. Only sent to clients advertising
+   * `hetero-brain-exec-v1`.
+   */
+  brainExec?: HeteroBrainExecTarget;
+  /** Whether the agent keeps its own tools next to `callerTools`; see `POST /runs`. */
+  builtinTools?: HeteroBuiltinTools;
+  /**
+   * Tools the run's API caller executes itself, mounted on `lobe_cc`. Only sent
+   * to a client advertising `hetero-caller-tools-v1`.
+   */
+  callerTools?: HeteroCallerTool[];
+  /**
    * Claude Code subscription account the agent is routed to (its pin, or its
    * auto-balanced pool best-first). The device maps it to a local login and
    * spawns with that login's `CLAUDE_CONFIG_DIR`; a pinned account it holds no
@@ -270,7 +417,47 @@ export interface AgentRunRequestMessage {
     candidates: Array<{ externalAccountId: string; name?: string }>;
     mode: 'balanced' | 'pinned';
   };
+  /**
+   * Claude Code launch source. The server sends `lobehub` when enabled and an
+   * empty string to use Claude Code's default. Omitted by older servers.
+   */
+  claudeCodeEntrypoint?: string;
+  /**
+   * Codex subscription account the run is routed to (a pool's pick, always
+   * `pinned`). A device holds one Codex login (`$CODEX_HOME`), so it only
+   * checks that login against the account and rejects the run on a mismatch.
+   * Sent only to a client advertising `codex-account-routing-v1`; omitted
+   * for other agent types and older servers.
+   */
+  codexAccountRouting?: {
+    candidates: Array<{ externalAccountId: string; name?: string }>;
+    mode: 'balanced' | 'pinned';
+  };
+  /**
+   * Codex Plan switch, forwarded into the same
+   * envelope. Sent only to a device advertising `codex-collaboration-mode-v1`.
+   */
+  collaborationMode?: CodexCollaborationMode;
+  /**
+   * One-use reference to the credentials the run's requester allowed. A managed device redeems it
+   * with its own identity, a computer the requester connected with that person's login; any other
+   * device and an older client get nothing for it.
+   */
+  credentialTicket?: string;
   cwd?: string;
+  /**
+   * Claude Code: deny tool permission requests with a reason instead of
+   * raising cards, because nobody may approve for this run (a share visitor's
+   * run on the agent owner's machine). An older `lh` ignores it.
+   */
+  denyToolPermissions?: boolean;
+  /**
+   * Brain-hand execution mode: strips Claude Code's native local tools and host
+   * settings and mounts direct Hand MCP tools on `lobe_cc` routed to the chosen
+   * Hand execution environment. Only sent to clients advertising
+   * `hetero-hand-proxy-v1`.
+   */
+  handTools?: HeteroHandToolsMode;
   /**
    * Image attachments from the user message, as URLs the device can fetch
    * (signed S3 URLs). Appended as image content blocks after the prompt so
@@ -286,15 +473,34 @@ export interface AgentRunRequestMessage {
   ingestWorkspaceId?: string;
   jwt: string;
   operationId: string;
-  prompt: string;
   /**
    * Full system context used only when native resume fails and the device CLI
    * retries with a fresh session. Optional for compatibility with older
    * servers and devices. The gateway relay must preserve this optional field;
    * older deployments safely degrade to a fresh retry without recovery history.
    */
+  /**
+   * Claude Code permission mode, forwarded into
+   * the `lh hetero exec` input envelope. Absent: every action is allowed.
+   */
+  permissionMode?: HeteroPermissionMode;
+  prompt: string;
   resumeFallbackSystemContext?: string;
   resumeSessionId?: string;
+  /**
+   * Credential the server hands this run instead of installing it on the
+   * device (Claude Code only). The device spawns the run with it, never writes
+   * it to disk, and it outranks an installed credential and account routing.
+   * A secret: never log, persist or echo this field or a message holding it.
+   * Optional — omitted for runs on the device's own login and older servers.
+   */
+  runCredential?: AgentRunCredential;
+  /**
+   * `POST /runs` `runtimePrompt: 'none'`: the agent gets no `lh` guide, in its
+   * prompt or as a Claude Code skill. An older `lh` ignores it and still loads
+   * the skill; an older server sends none.
+   */
+  runtimePrompt?: 'none';
   /**
    * Static context injected before the user prompt (workspace conventions,
    * selected context). The desktop sends it to `lh hetero exec` as the first
@@ -302,6 +508,13 @@ export interface AgentRunRequestMessage {
    * that don't build a device-specific context.
    */
   systemContext?: string;
+  /**
+   * Appended to the agent's own system prompt (Claude Code only), unlike
+   * `systemContext`, which opens the user's turn: the agent's core
+   * instruction after LobeHub's rules. Optional — an older server sends none
+   * and an older `lh` ignores it.
+   */
+  systemPrompt?: string;
   topicId: string;
   type: 'agent_run_request';
   /**
@@ -492,14 +705,51 @@ export interface AgentRunAckMessage {
   type: 'agent_run_ack';
 }
 
+// ─── Device streaming signaling ───
+
+export type StreamSignalKind = 'answer' | 'candidate' | 'close' | 'offer' | 'open' | 'reject';
+
+export interface StreamIceServer {
+  credential?: string;
+  urls: string | string[];
+  username?: string;
+}
+
+/** Device → gateway: relayed to `targetDeviceId` of the same personal account. */
+export interface StreamSignalMessage {
+  kind: StreamSignalKind;
+  payload?: unknown;
+  sessionId: string;
+  targetDeviceId: string;
+  type: 'stream_signal';
+}
+
+/**
+ * Gateway → device. `fromDeviceId` is stamped by the gateway from the sender's connection. `open`
+ * and `ice_servers` carry TURN credentials; `reject` may come from the gateway itself with
+ * `payload.reason`.
+ */
+export interface StreamSignalDeliveryMessage {
+  fromDeviceId: string;
+  iceServers?: StreamIceServer[];
+  kind: StreamSignalKind | 'ice_servers';
+  payload?: unknown;
+  /** On `open` and `ice_servers`: the account gets no relay, so only a direct connection can work. */
+  relayUnavailable?: boolean;
+  sessionId: string;
+  type: 'stream_signal';
+}
+
 export type ClientMessage =
   | AgentRunAckMessage
   | AuthMessage
+  | StreamSignalMessage
   | DeviceMetricsMessage
   | HeartbeatMessage
   | MessageApiResponseMessage
   | RpcResponseMessage
   | SystemInfoResponseMessage
+  | ToolCallCompletionMessage
   | ToolCallResponseMessage
   | TunnelClientFrame;
 export type ServerMessage =
@@ -508,10 +758,13 @@ export type ServerMessage =
   | AuthFailedMessage
   | AuthSuccessMessage
   | DeviceMetricsAckMessage
+  | ExecSessionOpenMessage
   | HeartbeatAckMessage
   | MessageApiRequestMessage
   | RpcRequestMessage
+  | StreamSignalDeliveryMessage
   | SystemInfoRequestMessage
+  | ToolCallCompletionAckMessage
   | ToolCallRequestMessage
   | TunnelServerFrame;
 
@@ -527,6 +780,7 @@ export interface GatewayClientEvents {
   connected: () => void;
   disconnected: () => void;
   error: (error: Error) => void;
+  exec_session_open: (request: ExecSessionOpenMessage) => void;
   heartbeat_ack: () => void;
   message_api_request: (request: MessageApiRequestMessage) => void;
   reconnecting: (delay: number) => void;
@@ -537,6 +791,7 @@ export interface GatewayClientEvents {
   replaced: () => void;
   rpc_request: (request: RpcRequestMessage) => void;
   status_changed: (status: ConnectionStatus) => void;
+  stream_signal: (message: StreamSignalDeliveryMessage) => void;
   system_info_request: (request: SystemInfoRequestMessage) => void;
   tool_call_request: (request: ToolCallRequestMessage) => void;
 }

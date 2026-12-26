@@ -47,11 +47,6 @@ vi.mock('@/utils/uuid', () => ({
   nanoid: () => 'test-id',
 }));
 
-vi.mock('@lobechat/utils', async (importOriginal) => {
-  const actual: any = await importOriginal();
-  return { ...actual, uuid: () => 'test-uuid' };
-});
-
 describe('FileService', () => {
   let service: FileService;
   const recordTx = { name: 'record-tx' };
@@ -190,6 +185,53 @@ describe('FileService', () => {
       });
 
       expect(mockTempManager.writeTempFile).toHaveBeenCalledWith(mockContent, mockFile.name);
+    });
+
+    describe('maxBytes', () => {
+      it('refuses by the stored size before any bytes are read', async () => {
+        mockFileModel.findById.mockResolvedValue({ ...mockFile, size: 65 });
+
+        await expect(
+          service.downloadFileToLocal('test-file-id', undefined, { maxBytes: 64 }),
+        ).rejects.toMatchObject({ code: 'PAYLOAD_TOO_LARGE' });
+
+        expect(service['impl'].getFileByteArray).not.toHaveBeenCalled();
+        expect(mockTempManager.writeTempFile).not.toHaveBeenCalled();
+      });
+
+      it('refuses by the received bytes when the stored size understates them', async () => {
+        mockFileModel.findById.mockResolvedValue({ ...mockFile, size: 3 });
+        vi.mocked(service['impl'].getFileByteArray).mockResolvedValue(new Uint8Array(65));
+
+        await expect(
+          service.downloadFileToLocal('test-file-id', undefined, { maxBytes: 64 }),
+        ).rejects.toMatchObject({ code: 'PAYLOAD_TOO_LARGE' });
+
+        expect(mockTempManager.writeTempFile).not.toHaveBeenCalled();
+      });
+
+      it('keeps the access scope and downloads a file within the limit', async () => {
+        const accessScope = agentShareFileAccessScope({
+          shareId: 'share-1',
+          visitorUserId: 'visitor-1',
+        });
+        mockFileModel.findById.mockResolvedValue({ ...mockFile, size: 3 });
+        vi.mocked(service['impl'].getFileByteArray).mockResolvedValue(new Uint8Array(3));
+        mockTempManager.writeTempFile.mockResolvedValue('/tmp/test.txt');
+
+        await service.downloadFileToLocal('test-file-id', accessScope, { maxBytes: 64 });
+
+        expect(mockFileModel.findById).toHaveBeenCalledWith('test-file-id', { accessScope });
+        expect(mockTempManager.writeTempFile).toHaveBeenCalled();
+      });
+
+      it('applies no limit unless one is passed (skill ZIP import keeps its own contract)', async () => {
+        mockFileModel.findById.mockResolvedValue({ ...mockFile, size: 10 ** 9 });
+        vi.mocked(service['impl'].getFileByteArray).mockResolvedValue(new Uint8Array(3));
+        mockTempManager.writeTempFile.mockResolvedValue('/tmp/test.txt');
+
+        await expect(service.downloadFileToLocal('test-file-id')).resolves.toBeDefined();
+      });
     });
 
     it('should resolve an agent-share file only through its provenance scope', async () => {
@@ -331,8 +373,19 @@ describe('FileService', () => {
     expect(service['impl'].uploadContent).toHaveBeenCalledWith(testPath, testContent);
   });
 
+  it('should return an empty URL for native document placeholders without accessing storage', async () => {
+    vi.mocked(service['impl'].getFullFileUrl).mockResolvedValue(
+      'https://example.com/invalid-object',
+    );
+
+    const result = await service.getFullFileUrl('internal://document/placeholder', 3600);
+
+    expect(result).toBe('');
+    expect(service['impl'].getFullFileUrl).not.toHaveBeenCalled();
+  });
+
   it('should delegate getFullFileUrl to implementation', async () => {
-    const testUrl = 'test-url';
+    const testUrl = 'files/report.pdf';
     const expiresIn = 3600;
     const expectedUrl = 'https://example.com/full-url';
     vi.mocked(service['impl'].getFullFileUrl).mockResolvedValue(expectedUrl);
@@ -379,6 +432,7 @@ describe('FileService', () => {
       await service.uploadBase64(
         Buffer.from('test content').toString('base64'),
         'assets/generations/2026-06-19/generated.png',
+        { ref: { type: 'library' } },
       );
 
       expect(mockFileModel.create).toHaveBeenCalledWith(
@@ -392,6 +446,8 @@ describe('FileService', () => {
         expect.any(Boolean),
         recordTx,
       );
+      // id comes from the schema's CSPRNG default, not a caller-minted value
+      expect(mockFileModel.create.mock.calls[0][0]).not.toHaveProperty('id');
     });
 
     it('should use explicit file type for non-image base64 uploads', async () => {
@@ -402,7 +458,7 @@ describe('FileService', () => {
       await service.uploadBase64(
         Buffer.from('audio content').toString('base64'),
         'files/mcp/audio/2026-07-07/voice.mp3',
-        { fileType: 'audio/mpeg' },
+        { fileType: 'audio/mpeg', ref: { type: 'message' } },
       );
 
       expect(service['impl'].uploadMedia).toHaveBeenCalledWith(
@@ -439,6 +495,8 @@ describe('FileService', () => {
         content,
         'application/pdf',
         'files/test-user/abc/report.pdf',
+        undefined,
+        { ref: { type: 'library' } },
       );
 
       expect(result.fileId).toBe('new-file-id');
@@ -447,13 +505,20 @@ describe('FileService', () => {
         'files/test-user/abc/report.pdf',
         content,
         'application/pdf',
+        undefined,
       );
     });
 
     it('records upload metadata and a nonempty content hash', async () => {
       const content = Buffer.from('test content');
 
-      await service.uploadFromBuffer(content, 'text/plain', 'files/test-user/abc/test.txt');
+      await service.uploadFromBuffer(
+        content,
+        'text/plain',
+        'files/test-user/abc/test.txt',
+        undefined,
+        { ref: { type: 'library' } },
+      );
 
       expect(mockFileModel.create).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -471,6 +536,8 @@ describe('FileService', () => {
       expect(mockFileModel.checkHash).toHaveBeenCalled();
       const createdRecord = mockFileModel.create.mock.calls[0][0];
       expect(createdRecord.fileHash.length).toBeGreaterThan(0);
+      // id comes from the schema's CSPRNG default, not a caller-minted value
+      expect(createdRecord).not.toHaveProperty('id');
     });
 
     it('preserves private visibility and page-editor source for rehosted images', async () => {
@@ -481,13 +548,18 @@ describe('FileService', () => {
         'images/test.png',
         beforeRecord,
         {
+          ref: { type: 'document' },
           source: FileSource.PageEditor,
           visibility: 'private',
         },
       );
       expect(beforeRecord).toHaveBeenCalled();
       expect(mockFileModel.create).toHaveBeenCalledWith(
-        expect.objectContaining({ source: 'page-editor', visibility: 'private' }),
+        expect.objectContaining({
+          ref: { type: 'document' },
+          source: 'page-editor',
+          visibility: 'private',
+        }),
         expect.any(Boolean),
         expect.anything(),
       );
@@ -507,7 +579,13 @@ describe('FileService', () => {
       vi.mocked(txService['impl'].getFileMetadata).mockRejectedValue(new Error('NoSuchKey'));
       mockFileModel.checkHash.mockResolvedValue({ isExist: true, url: 'images/old.png' });
 
-      await txService.uploadFromBuffer(Buffer.from('image'), 'image/png', 'images/new.png');
+      await txService.uploadFromBuffer(
+        Buffer.from('image'),
+        'image/png',
+        'images/new.png',
+        undefined,
+        { ref: { type: 'library' } },
+      );
 
       expect(mockFileModel.checkHash).toHaveBeenCalledWith(expect.any(String), tx);
       expect(mockFileModel.updateGlobalFile).toHaveBeenCalledWith(
@@ -535,6 +613,7 @@ describe('FileService', () => {
         name: 'test.png',
         size: 1024,
         url: 'files/test.png',
+        ref: { type: 'library' },
       });
 
       expect(result).toEqual({
@@ -543,23 +622,22 @@ describe('FileService', () => {
       });
     });
 
-    it('should use custom id when provided', async () => {
+    // The file id is the `/f/:id` access secret, so it must come from the schema's CSPRNG
+    // default (`idGenerator('files')`), never from a caller-chosen value.
+    it('leaves the file id to the schema default', async () => {
       mockFileModel.checkHash.mockResolvedValue({ isExist: true });
-      mockFileModel.create.mockResolvedValue({ id: 'custom-id' });
+      mockFileModel.create.mockResolvedValue({ id: 'generated-id' });
 
-      const result = await service.createFileRecord({
+      await service.createFileRecord({
         fileHash: 'test-hash',
         fileType: 'image/png',
-        id: 'custom-id',
         name: 'test.png',
         size: 1024,
         url: 'files/test.png',
+        ref: { type: 'library' },
       });
 
-      expect(result).toEqual({
-        fileId: 'custom-id',
-        url: 'https://lobehub.com/f/custom-id',
-      });
+      expect(mockFileModel.create.mock.calls[0][0]).not.toHaveProperty('id');
     });
 
     it('should insert to global files when hash does not exist', async () => {
@@ -572,6 +650,7 @@ describe('FileService', () => {
         name: 'test.txt',
         size: 100,
         url: 'files/test.txt',
+        ref: { type: 'library' },
       });
 
       expect(mockFileModel.create).toHaveBeenCalledWith(
@@ -593,6 +672,7 @@ describe('FileService', () => {
         name: 'test.txt',
         size: 100,
         url: 'files/test.txt',
+        ref: { type: 'library' },
       });
 
       expect(mockFileModel.create).toHaveBeenCalledWith(
@@ -618,6 +698,7 @@ describe('FileService', () => {
         name: 'test.txt',
         size: 100,
         url: 'new/path.txt',
+        ref: { type: 'library' },
       });
 
       expect(mockFileModel.updateGlobalFile).toHaveBeenCalledWith(
@@ -654,6 +735,7 @@ describe('FileService', () => {
         name: 'test.txt',
         size: 100,
         url: 'new/path.txt',
+        ref: { type: 'library' },
       });
 
       expect(mockFileModel.updateGlobalFile).not.toHaveBeenCalled();
@@ -665,6 +747,30 @@ describe('FileService', () => {
         false,
         recordTx,
       );
+    });
+  });
+
+  describe('isContentStored', () => {
+    const isStored = () => service.isContentStored('hash', 'skills/source_files/');
+
+    it('needs the global file under the prefix and its object in place', async () => {
+      const url = 'skills/source_files/zip/a.md';
+      const getFileMetadata = vi.mocked(service['impl'].getFileMetadata);
+      mockFileModel.checkHash = vi.fn();
+      getFileMetadata.mockResolvedValue({ contentLength: 1, contentType: 'text/markdown' });
+
+      mockFileModel.checkHash.mockResolvedValue({ isExist: true, url });
+      await expect(isStored()).resolves.toBe(true);
+
+      mockFileModel.checkHash.mockResolvedValue({ isExist: true, url: 'files/a.md' });
+      await expect(isStored()).resolves.toBe(false);
+
+      mockFileModel.checkHash.mockResolvedValue({ isExist: false });
+      await expect(isStored()).resolves.toBe(false);
+
+      mockFileModel.checkHash.mockResolvedValue({ isExist: true, url });
+      getFileMetadata.mockRejectedValue(new Error('NoSuchKey'));
+      await expect(isStored()).resolves.toBe(false);
     });
   });
 

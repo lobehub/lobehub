@@ -1,18 +1,26 @@
 import { getAgentPersistConfig } from '@lobechat/builtin-agents';
 import { INBOX_SESSION_ID } from '@lobechat/const';
+import { isPlatformAgentSlug } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
 import pMap from 'p-map';
 
 import type { AgentItem } from '../../schemas';
 import { agents, agentsToSessions, sessions } from '../../schemas';
+import { getNewAgentPlugins } from '../../utils/agentConfig';
 import { normalizeInboxAgentMeta } from '../../utils/inboxAgent';
 import { sanitizeAgentApiConfig } from '../../utils/sanitizeAgentApiConfig';
 import { buildWorkspacePayload } from '../../utils/workspace';
 import { RESERVED_AGENT_SLUGS } from './constants';
 import { type AgentModelContext } from './context';
+import { translateSubAgentLegacyEffort } from './subAgentEffort';
 
+/**
+ * Drop a slug user input must not set: a builtin agent's, or a platform
+ * agent's (`platform:<id>`, written only by {@link createPlatformAgent}).
+ */
 export const stripReservedSlug = <T extends { slug?: string | null }>(config: T): T => {
-  if (!config.slug || !RESERVED_AGENT_SLUGS.has(config.slug)) return config;
+  if (!config.slug) return config;
+  if (!RESERVED_AGENT_SLUGS.has(config.slug) && !isPlatformAgentSlug(config.slug)) return config;
   return { ...config, slug: undefined };
 };
 
@@ -26,11 +34,11 @@ export const create = async (
 ): Promise<AgentItem> => {
   const config = stripReservedSlug(input);
   const agencyConfig = ctx.withWorkspaceSelectionPolicyDefaults(
-    sanitizeAgentApiConfig(config.agencyConfig),
+    sanitizeAgentApiConfig(translateSubAgentLegacyEffort(config.agencyConfig)),
   );
 
   await ctx.assertWorkspaceDeviceBinding(ctx.workspaceId ?? null, agencyConfig);
-  await ctx.assertFixedExecutionTarget(ctx.workspaceId ?? null, agencyConfig);
+  await ctx.assertFixedExecutionTarget(ctx.workspaceId ?? null, agencyConfig, config.visibility);
 
   const [result] = await ctx.db
     .insert(agents)
@@ -41,6 +49,7 @@ export const create = async (
           ...config,
           agencyConfig,
           model: typeof config.model === 'string' ? config.model : null,
+          plugins: getNewAgentPlugins(config),
         },
       ),
     ])
@@ -62,7 +71,7 @@ export const batchCreate = async (
   const normalizedConfigs = configs.map((config) => ({
     ...stripReservedSlug(config),
     agencyConfig: ctx.withWorkspaceSelectionPolicyDefaults(
-      sanitizeAgentApiConfig(config.agencyConfig),
+      sanitizeAgentApiConfig(translateSubAgentLegacyEffort(config.agencyConfig)),
     ),
   }));
 
@@ -73,7 +82,11 @@ export const batchCreate = async (
     (config) =>
       Promise.all([
         ctx.assertWorkspaceDeviceBinding(ctx.workspaceId ?? null, config.agencyConfig),
-        ctx.assertFixedExecutionTarget(ctx.workspaceId ?? null, config.agencyConfig),
+        ctx.assertFixedExecutionTarget(
+          ctx.workspaceId ?? null,
+          config.agencyConfig,
+          config.visibility,
+        ),
       ]),
     { concurrency: 5 },
   );
@@ -87,6 +100,7 @@ export const batchCreate = async (
           {
             ...config,
             model: typeof config.model === 'string' ? config.model : null,
+            plugins: getNewAgentPlugins(config),
           },
         ),
       ),
@@ -102,6 +116,11 @@ export const duplicate = async (
   ctx: AgentModelContext,
   agentId: string,
   newTitle?: string,
+  /**
+   * Values that replace the source row's in the copy, e.g. a platform agent's
+   * resolved definition. The copy never carries the source's slug.
+   */
+  overrides?: Partial<AgentItem>,
 ): Promise<{ agentId: string } | null> => {
   // Get the source agent
   const sourceAgent = await ctx.db.query.agents.findFirst({
@@ -147,7 +166,9 @@ export const duplicate = async (
           openingMessage: sourceAgent.openingMessage,
           openingQuestions: sourceAgent.openingQuestions,
           params: sourceAgent.params,
-          pinned: sourceAgent.pinned,
+          // In a workspace a public row's `pinned` is the owner/admin team pin, so a
+          // copy never inherits it — copying is not a way to create team pins.
+          pinned: ctx.workspaceId ? false : sourceAgent.pinned,
           // Config
           plugins: sourceAgent.plugins,
           provider: sourceAgent.provider,
@@ -165,12 +186,43 @@ export const duplicate = async (
           // Metadata
           title: newTitle || (sourceAgent.title ? `${sourceAgent.title} (Copy)` : 'Copy'),
           tts: sourceAgent.tts,
+          ...overrides,
         },
       ),
     )
     .returning();
 
   return { agentId: newAgent.id };
+};
+
+/**
+ * Create the caller's row for a platform agent (`slug` is `platform:<id>`).
+ * Returns `null` when a row with that slug already exists in scope, including
+ * one the caller cannot see; the caller re-reads or reports the conflict.
+ */
+export const createPlatformAgent = async (
+  ctx: AgentModelContext,
+  slug: string,
+  values: Partial<AgentItem>,
+): Promise<AgentItem | null> => {
+  if (!isPlatformAgentSlug(slug)) throw new Error(`Not a platform agent slug: ${slug}`);
+
+  const [result] = await ctx.db
+    .insert(agents)
+    .values(
+      buildWorkspacePayload(
+        { userId: ctx.userId, workspaceId: ctx.workspaceId },
+        {
+          ...values,
+          agencyConfig: ctx.withWorkspaceSelectionPolicyDefaults(undefined),
+          slug,
+        },
+      ),
+    )
+    .onConflictDoNothing()
+    .returning();
+
+  return result ?? null;
 };
 
 /**

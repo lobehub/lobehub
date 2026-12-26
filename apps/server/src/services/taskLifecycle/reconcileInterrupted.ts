@@ -97,7 +97,10 @@ export const reconcileInterruptedTaskRuns = async (
  */
 const parkInterruptedRun = async (
   db: LobeChatDatabase,
-  row: InterruptedRunningTopic,
+  row: Pick<
+    InterruptedRunningTopic,
+    'operationId' | 'taskId' | 'topicId' | 'userId' | 'workspaceId'
+  >,
 ): Promise<boolean> =>
   db.transaction(async (tx) => {
     const workspaceId = row.workspaceId ?? undefined;
@@ -121,3 +124,45 @@ const parkInterruptedRun = async (
     );
     return true;
   });
+
+/**
+ * Park a Task right away when a user stops its run from the run's conversation.
+ *
+ * A stop from the Task page (`TaskService.cancelTopic`) settles the run and
+ * pauses the Task itself. A stop from inside the conversation only interrupts
+ * the operation, and a device-hosted run never reaches the completion hook
+ * either, so without this the Task reads `running` until the sweep above
+ * catches it. The same park applies, so a follow-up sent afterwards reopens
+ * the settled run like any other (`TopicRunService.reopen`).
+ *
+ * Expects:
+ * - The caller has confirmed the interrupt of `operationId`.
+ *
+ * Returns:
+ * - `true` when the topic's Task run was still `running` under exactly this
+ *   operation and is now settled; `false` for an ordinary conversation, a run
+ *   a newer operation owns, or one something else settled first.
+ */
+export const parkStoppedTaskRun = async (
+  db: LobeChatDatabase,
+  owner: { userId: string; workspaceId?: string | null },
+  run: { operationId: string; topicId: string },
+): Promise<boolean> => {
+  const workspaceId = owner.workspaceId ?? null;
+  const taskTopic = await new TaskTopicModel(
+    db,
+    owner.userId,
+    workspaceId ?? undefined,
+  ).findByTopicId(run.topicId);
+  if (taskTopic?.status !== 'running' || taskTopic.operationId !== run.operationId) return false;
+
+  const parked = await parkInterruptedRun(db, {
+    operationId: run.operationId,
+    taskId: taskTopic.taskId,
+    topicId: run.topicId,
+    userId: owner.userId,
+    workspaceId,
+  });
+  log('stopped run %s on topic %s: parked=%s', run.operationId, run.topicId, parked);
+  return parked;
+};

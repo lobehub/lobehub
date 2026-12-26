@@ -22,6 +22,8 @@ import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
 import { useUserStore } from '@/store/user';
 import { preferenceSelectors, userGeneralSettingsSelectors } from '@/store/user/selectors';
+import { resolveEffectiveDensity } from '@/styles/density';
+import { compactDensityTheme } from '@/styles/densityTheme';
 import { sx } from '@/styles/sx';
 import { setCookie } from '@/utils/client/cookie';
 import { resolveLang } from '@/utils/client/switchLang';
@@ -60,10 +62,11 @@ const AppTheme = memo<AppThemeProps>(
     customFontFamily,
   }) => {
     const language = useGlobalStore(systemStatusSelectors.language);
-    const [primaryColor, neutralColor, fontAntialiasing] = useUserStore((s) => [
+    const [primaryColor, neutralColor, fontAntialiasing, interfaceDensity] = useUserStore((s) => [
       userGeneralSettingsSelectors.primaryColor(s),
       userGeneralSettingsSelectors.neutralColor(s),
       userGeneralSettingsSelectors.fontAntialiasing(s),
+      userGeneralSettingsSelectors.interfaceDensity(s),
     ]);
     const [userFontFamily, userFontFamilyCode] = useUserStore((s) => [
       preferenceSelectors.fontFamily(s),
@@ -113,8 +116,15 @@ const AppTheme = memo<AppThemeProps>(
 
     useEffect(() => {
       const { style } = document.documentElement;
-      if (fontFamily) style.setProperty('--lobe-font-family', fontFamily);
-      else style.removeProperty('--lobe-font-family');
+      // `-user` tells hosts that pick their own stack (a page in its text's
+      // language) that the user or the deployment chose a font, which wins.
+      if (fontFamily) {
+        style.setProperty('--lobe-font-family', fontFamily);
+        style.setProperty('--lobe-font-family-user', fontFamily);
+      } else {
+        style.removeProperty('--lobe-font-family');
+        style.removeProperty('--lobe-font-family-user');
+      }
       if (fontFamilyCode) style.setProperty('--lobe-font-family-code', fontFamilyCode);
       else style.removeProperty('--lobe-font-family-code');
     }, [fontFamily, fontFamilyCode]);
@@ -127,6 +137,17 @@ const AppTheme = memo<AppThemeProps>(
       if (fontAntialiasing) delete document.documentElement.dataset.fontAntialiasing;
       else document.documentElement.dataset.fontAntialiasing = 'off';
     }, [fontAntialiasing]);
+
+    useEffect(() => {
+      const effectiveDensity = resolveEffectiveDensity(interfaceDensity);
+      document.documentElement.dataset.density = effectiveDensity;
+      if (effectiveDensity !== 'compact') return;
+      const classes =
+        stylex.props(compactDensityTheme).className?.split(/\s+/).filter(Boolean) ?? [];
+      if (classes.length === 0) return;
+      document.documentElement.classList.add(...classes);
+      return () => document.documentElement.classList.remove(...classes);
+    }, [interfaceDensity]);
 
     return (
       <ConfigProvider

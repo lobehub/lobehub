@@ -5,6 +5,7 @@ export const MessageToolIdentifier = 'lobe-message';
 // ==================== Supported Platforms ====================
 
 export const MessagePlatform = {
+  dingtalk: 'dingtalk',
   discord: 'discord',
   feishu: 'feishu',
   imessage: 'imessage',
@@ -12,6 +13,7 @@ export const MessagePlatform = {
   qq: 'qq',
   slack: 'slack',
   telegram: 'telegram',
+  webhook: 'webhook',
   wechat: 'wechat',
 } as const;
 

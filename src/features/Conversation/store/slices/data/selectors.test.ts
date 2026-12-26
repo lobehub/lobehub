@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import type { State } from '../../initialState';
 import { dataSelectors } from './selectors';
 
-const stateWith = (displayMessages: unknown[]): State => ({ displayMessages }) as unknown as State;
+const stateWith = (
+  displayMessages: unknown[],
+  compressedHistoryPages: Record<string, { messages: unknown[]; nextUntilId?: string }> = {},
+): State => ({ compressedHistoryPages, displayMessages }) as unknown as State;
 
 describe('taskCallbackTaskIds', () => {
   it('collects task ids from landed taskCallback messages only', () => {
@@ -129,6 +132,27 @@ describe('getBlockMetadata', () => {
   });
 });
 
+describe('getBlockContent', () => {
+  it('resolves compression members paged in on scroll', () => {
+    const state = stateWith([{ id: 'compressed-1', role: 'compressedGroup' }], {
+      'compressed-1': {
+        messages: [
+          { content: 'paged answer', id: 'a0', role: 'assistant' },
+          {
+            children: [{ content: 'paged step', id: 'step-0', tools: [{ id: 'call-0' }] }],
+            id: 'group-0',
+            role: 'assistantGroup',
+          },
+        ],
+      },
+    });
+
+    expect(dataSelectors.getBlockContent('a0')(state)).toBe('paged answer');
+    expect(dataSelectors.getBlockContent('step-0')(state)).toBe('paged step');
+    expect(dataSelectors.getBlockHasTools('step-0')(state)).toBe(true);
+  });
+});
+
 describe('rowTailId', () => {
   // A steered row keeps its host id (`g1`) while rendering the continuation (`g2`)
   // underneath it — the row tail is what the user is actually looking at.
@@ -150,5 +174,91 @@ describe('rowTailId', () => {
     expect(dataSelectors.rowTailId('g2')(steeredRow)).toBe('g2');
     expect(dataSelectors.rowTailId('u2')(steeredRow)).toBe('u2');
     expect(dataSelectors.rowTailId('g3')(steeredRow)).toBe('g3');
+  });
+});
+
+describe('getDisplayMessageById', () => {
+  it('finds compression members, both the node slice and paged-in ones', () => {
+    const state = stateWith(
+      [
+        {
+          compressedMessages: [{ content: 'newest', id: 'u2', role: 'user' }],
+          id: 'group',
+          role: 'compressedGroup',
+        },
+        { id: 'u3', role: 'user' },
+      ],
+      { group: { messages: [{ content: 'paged', id: 'u1', role: 'user' }] } },
+    );
+
+    expect(dataSelectors.getDisplayMessageById('u3')(state)?.id).toBe('u3');
+    expect(dataSelectors.getDisplayMessageById('u2')(state)?.content).toBe('newest');
+    expect(dataSelectors.getDisplayMessageById('u1')(state)?.content).toBe('paged');
+    expect(dataSelectors.getDisplayMessageById('missing')(state)).toBeUndefined();
+  });
+});
+
+describe('getRowTail', () => {
+  it('names the last step of a reply that ends on a tool call, not its first', () => {
+    const state = stateWith([
+      {
+        children: [
+          { content: 'Looking', id: 'g1', tools: [{ id: 't1' }] },
+          { content: '', id: 'step-2', tools: [{ id: 't2' }] },
+        ],
+        id: 'g1',
+        metadata: { operationId: 'op-1' },
+        role: 'assistantGroup',
+      },
+    ]);
+
+    expect(dataSelectors.getRowTail('g1')(state)).toEqual({
+      endsWithTool: true,
+      failed: false,
+      messageId: 'step-2',
+      operationId: 'op-1',
+    });
+  });
+
+  it('reports a failure on the last step only', () => {
+    const group = (children: unknown[]) =>
+      stateWith([{ children, id: 'g1', role: 'assistantGroup' }]);
+    const failed = { content: 'Partial', error: { type: 'x' }, id: 'step-2' };
+
+    expect(
+      dataSelectors.getRowTail('g1')(group([{ content: 'a', id: 'g1' }, failed])),
+    ).toMatchObject({ failed: true, messageId: 'step-2' });
+    // A step that failed and was then continued is not a failed reply.
+    expect(
+      dataSelectors.getRowTail('g1')(group([failed, { content: 'Done', id: 'step-3' }])),
+    ).toMatchObject({ failed: false, messageId: 'step-3' });
+  });
+
+  it('skips the synthetic council block, whose id is no stored message', () => {
+    const state = stateWith([
+      {
+        children: [
+          { content: '', id: 'g1', tools: [{ id: 't1' }] },
+          { content: '', council: [], id: 'council-g1' },
+        ],
+        id: 'g1',
+        role: 'supervisor',
+      },
+    ]);
+
+    expect(dataSelectors.getRowTail('g1')(state).messageId).toBe('g1');
+  });
+
+  it('describes a plain message by itself', () => {
+    const state = stateWith([
+      { content: 'Hi', id: 'a1', metadata: { operationId: 'op-1' }, role: 'assistant' },
+    ]);
+
+    expect(dataSelectors.getRowTail('a1')(state)).toEqual({
+      endsWithTool: false,
+      failed: false,
+      messageId: 'a1',
+      operationId: 'op-1',
+    });
   });
 });

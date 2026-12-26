@@ -85,6 +85,12 @@ export const openPageFork = async (
       ],
     ],
   });
+  // An editable editor gives a page that ends in a code block, table or image an
+  // empty paragraph after it, in an update @lexical/yjs never syncs. The fork's
+  // editor would then hold a block the room does not, and the next write that
+  // touches it throws inside the Yjs sync (Lexical #94) or drops the edit.
+  // Nobody types into a fork, so it needs no such paragraph.
+  editor.kernel.setEditable(false);
 
   // Upstream double-writes the bootstrap when `initialEditorState` is passed;
   // hydrating first lets the plugin bootstrap exactly once on sync.
@@ -137,6 +143,20 @@ const countRoomBlocks = (doc: Y.Doc) =>
     .toDelta()
     .filter((op: { insert: unknown }) => typeof op.insert !== 'string').length;
 
+// A body someone emptied leaves tombstones under the root; a room whose body
+// never arrived has none. Renames replace the meta map's value, so they do not count.
+const hasErasedBody = (state: Uint8Array) => {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, state);
+  const meta = doc.getMap(PAGE_META_KEY);
+  for (const structs of doc.store.clients.values()) {
+    for (const struct of structs) {
+      if (struct.deleted && !(struct instanceof Y.Item && struct.parent === meta)) return true;
+    }
+  }
+  return false;
+};
+
 export const projectPageState = async (state: Uint8Array) => {
   const fork = await openPageFork(state);
   try {
@@ -145,6 +165,7 @@ export const projectPageState = async (state: Uint8Array) => {
       (exported.editorData as SerializedEditor | undefined)?.root?.children?.length ?? 0;
     return {
       ...exported,
+      erasedBody: hasErasedBody(state),
       /** The room holds blocks the binding did not export: projecting would erase them. */
       lostBlocks: exportedBlocks === 0 && countRoomBlocks(fork.doc) > 0,
       title: readPageTitle(fork.doc),

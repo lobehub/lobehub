@@ -43,7 +43,18 @@ export const AGENT_SIGNAL_SOURCE_PERSISTENCE: Readonly<
  * authenticated, low-volume events and are the reason the table exists.
  */
 export const SIGNAL_ORACLE_PERSISTENCE: Readonly<Record<string, SignalPersistencePolicy>> = {
+  'mcp-events': 'always',
+  'webhook': 'always',
   'agent-mail': 'always',
+};
+
+/**
+ * Persistence policy of server pipelines that record their own decisions but are neither an
+ * AgentSignal source type nor an external Oracle.
+ */
+export const SIGNAL_PIPELINE_PERSISTENCE: Readonly<Record<string, SignalPersistencePolicy>> = {
+  // One row per learning candidate the self-evolution router judged; low volume, reviewed by hand.
+  'self-evolution-route': 'on_decision',
 };
 
 /**
@@ -56,6 +67,7 @@ export const SIGNAL_ORACLE_PERSISTENCE: Readonly<Record<string, SignalPersistenc
 export const resolveSignalPersistence = (key: string): SignalPersistencePolicy =>
   (AGENT_SIGNAL_SOURCE_PERSISTENCE as Record<string, SignalPersistencePolicy | undefined>)[key] ??
   SIGNAL_ORACLE_PERSISTENCE[key] ??
+  SIGNAL_PIPELINE_PERSISTENCE[key] ??
   'never';
 
 /** Whether a signal under `policy` gets a row, given whether a decision is being recorded for it. */

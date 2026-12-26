@@ -21,7 +21,13 @@ const styles = stylex.create({
     borderRadius: '8px',
   },
   description: { fontSize: '14px', color: cssVar.colorTextSecondary },
-  header: { display: 'flex', gap: '8px', alignItems: 'center', paddingBlock: '4px' },
+  header: {
+    display: 'flex',
+    gap: '8px',
+    alignItems: 'center',
+    paddingBlock: '4px',
+    fontSize: '16px',
+  },
   title: {
     overflow: 'hidden',
     fontSize: '16px',
@@ -41,7 +47,7 @@ export const CreatePlanStreaming = memo<BuiltinStreamingProps<CreatePlanParams>>
     <Flexbox className={stylex.props(styles.container).className} gap={8}>
       {/* Header */}
       <div {...stylex.props(styles.header)}>
-        <Icon icon={ListChecksIcon} size={18} />
+        <Icon icon={ListChecksIcon} />
         <Text ellipsis className={stylex.props(styles.title).className}>
           {goal}
         </Text>

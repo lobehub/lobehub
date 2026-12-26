@@ -93,7 +93,13 @@ export const EXPERTISE_SUBJECT_TYPES = [
  */
 export const EXPERTISE_HIT_OUTCOMES = ['pass', 'violation'] as const;
 export const EXPERTISE_HIT_SEVERITIES = ['high', 'mid', 'low'] as const;
-export const EXPERTISE_HIT_USER_DECISIONS = ['agree', 'reject'] as const;
+/**
+ * A person's verdict on one hit: `agree` confirms it, `reject` says the rule was applied wrongly
+ * (a false alarm), `incident` says the turn failed at the platform and nothing should be learned
+ * from it. Text column without a DB constraint, so adding a value needs no migration.
+ */
+export const EXPERTISE_HIT_USER_DECISIONS = ['agree', 'reject', 'incident'] as const;
+export type ExpertiseHitUserDecision = (typeof EXPERTISE_HIT_USER_DECISIONS)[number];
 export const EXPERTISE_FIT_CONFIDENCES = ['insufficient', 'low', 'ok'] as const;
 export const EXPERTISE_INSIGHT_STATUSES = ['active', 'dismissed', 'acted'] as const;
 export const EXPERTISE_REVISION_ACTORS = ['user', 'agent', 'system'] as const;

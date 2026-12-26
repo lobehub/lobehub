@@ -1,11 +1,28 @@
 import { getBuiltinRenderDisplayControl } from '@lobechat/builtin-tools/displayControls';
-import { getComposioAppByIdentifier, getLobehubSkillProviderById } from '@lobechat/const';
-import { type RenderDisplayControl, type ToolManifest } from '@lobechat/types';
+import {
+  getComposioAppByIdentifier,
+  getLobehubSkillProviderById,
+  isDesktop,
+} from '@lobechat/const';
+import {
+  manifestBaseIdentifier,
+  normalizeBuiltinToolIdentifier,
+  type RenderDisplayControl,
+  type ToolManifest,
+} from '@lobechat/types';
 
 import {
   isInstalledPluginAvailableInCurrentEnv,
   isToolAvailableInCurrentEnv,
 } from '@/helpers/toolAvailability';
+import { buildClientConnectorManifests } from '@/helpers/toolEngineering/buildClientConnectorManifests';
+import { unwrapMcpToolState } from '@/libs/mcp/mcpApp';
+import { imagesOf } from '@/libs/toolResultImages';
+import {
+  getAllRunConnectors,
+  getRunConnectors,
+  type RunConnectorsTarget,
+} from '@/services/runConnectors';
 import { type MetaData } from '@/types/meta';
 import { type LobeToolMeta } from '@/types/tool/tool';
 
@@ -13,6 +30,7 @@ import { type ToolStoreState } from '../initialState';
 import { agentSkillsSelectors } from '../slices/agentSkills/selectors';
 import { builtinToolSelectors } from '../slices/builtin/selectors';
 import { ComposioServerStatus } from '../slices/composioStore';
+import { composioIdsOutsideRun, connectorSelectors } from '../slices/connector/selectors';
 import { lobehubSkillStoreSelectors } from '../slices/lobehubSkillStore';
 import { LobehubSkillStatus } from '../slices/lobehubSkillStore/types';
 import { pluginSelectors } from '../slices/plugin/selectors';
@@ -40,7 +58,8 @@ const discoverableMetaList = (s: ToolStoreState): LobeToolMeta[] => {
 const getMetaById =
   (id: string) =>
   (s: ToolStoreState): MetaData | undefined => {
-    const item = metaList(s).find((m) => m.identifier === id);
+    const currentId = normalizeBuiltinToolIdentifier(id);
+    const item = metaList(s).find((m) => m.identifier === currentId);
 
     if (!item) return;
 
@@ -54,13 +73,59 @@ const getMetaById =
     };
   };
 
+/**
+ * The MCP connectors chat can run, as the tools engine offers them: custom
+ * ones and finished marketplace installs (every MCP install lands here now),
+ * one manifest per row under its tool prefix. Rows the server listed for a
+ * conversation (`connector.listForRun`, a private agent's owner's personal
+ * connectors among them) join the local ones, so a call naming any row's
+ * prefix resolves.
+ */
+const executableConnectorManifests = (s: ToolStoreState): ToolManifest[] => {
+  const local = connectorSelectors.executableMcpConnectors(s);
+  const known = new Set(local.map((c) => c.id));
+  const listed = connectorSelectors.executableMcpConnectors({
+    connectors: getAllRunConnectors().filter((c) => !known.has(c.id) && !!known.add(c.id)),
+    installedPlugins: s.installedPlugins,
+  });
+  return buildClientConnectorManifests([...local, ...listed]);
+};
+
+/**
+ * A connector-only identifier is read from its connector; one that still has
+ * a plugin row is read from the plugin, as before.
+ */
 const getManifestById =
   (id: string) =>
-  (s: ToolStoreState): ToolManifest | undefined =>
-    pluginSelectors
-      .installedPluginManifestList(s)
-      .concat(s.builtinTools.map((b) => b.manifest as ToolManifest))
-      .find((i) => i.identifier === id);
+  (s: ToolStoreState): ToolManifest | undefined => {
+    const currentId = normalizeBuiltinToolIdentifier(id);
+    return (
+      pluginSelectors
+        .installedPluginManifestList(s)
+        .concat(s.builtinTools.map((b) => b.manifest as ToolManifest))
+        .find((i) => i.identifier === currentId) ??
+      executableConnectorManifests(s).find((i) => i.identifier === currentId)
+    );
+  };
+
+/**
+ * The approval policy of one tool API. The documents tool has more APIs in a run
+ * where it also covers the knowledge bases, and its static manifest lists none of
+ * them, so an API missing there is looked up in the merged one. Without it a call
+ * that must always ask would look like one that may be remembered.
+ */
+const getApiIntervention =
+  (id: string, apiName: string) =>
+  (s: ToolStoreState): ToolManifest['api'][number]['humanIntervention'] => {
+    const own = getManifestById(id)(s)?.api?.find((api) => api.name === apiName);
+    if (own) return own.humanIntervention;
+
+    const currentId = normalizeBuiltinToolIdentifier(id);
+    return s.builtinTools
+      .find((tool) => tool.identifier === currentId)
+      ?.resolveManifest?.({ libraryToolsMerged: true })
+      ?.api.find((api) => api.name === apiName)?.humanIntervention;
+  };
 
 // Get plugin manifest loading status
 const getManifestLoadingStatus = (id: string) => (s: ToolStoreState) => {
@@ -80,7 +145,9 @@ const getPluginInstallError = (id: string) => (s: ToolStoreState) => s.pluginIns
 const isToolHasUI = (id: string) => (s: ToolStoreState) => {
   const manifest = getManifestById(id)(s);
   if (!manifest) return false;
-  const builtinTool = s.builtinTools.find((tool) => tool.identifier === id);
+  const builtinTool = s.builtinTools.find(
+    (tool) => tool.identifier === normalizeBuiltinToolIdentifier(id),
+  );
 
   if (builtinTool && builtinTool.type === 'builtin') {
     return true;
@@ -101,9 +168,11 @@ const isToolHasUI = (id: string) => (s: ToolStoreState) => {
  * @returns RenderDisplayControl value, defaults to 'collapsed'
  */
 const getRenderDisplayControl =
-  (identifier: string, apiName: string, pluginState?: unknown) =>
+  (identifier: string, apiName: string, pluginState?: unknown, args?: string) =>
   (s: ToolStoreState): RenderDisplayControl => {
-    const builtinTool = s.builtinTools.find((t) => t.identifier === identifier);
+    const builtinTool = s.builtinTools.find(
+      (t) => t.identifier === normalizeBuiltinToolIdentifier(identifier),
+    );
     const manifestControl = builtinTool?.manifest.api.find(
       (a) => a.name === apiName,
     )?.renderDisplayControl;
@@ -111,10 +180,22 @@ const getRenderDisplayControl =
 
     // Fallback for packages that don't ship a LobeChat manifest (e.g. Claude Code —
     // its tools come from Anthropic tool_use blocks at runtime).
-    return getBuiltinRenderDisplayControl(identifier, apiName, pluginState) ?? 'collapsed';
+    const fallbackControl = getBuiltinRenderDisplayControl(identifier, apiName, pluginState, args);
+    if (fallbackControl) return fallbackControl;
+
+    // MCP connectors have no builtin manifest, but an image result is visual
+    // output: open its fallback card like the builtin image-read renders.
+    if (imagesOf(unwrapMcpToolState(pluginState)).length > 0) return 'expand';
+
+    return 'collapsed';
   };
 
 export interface AvailableToolForDiscovery {
+  /**
+   * The connector a connector row's tool set serves, when it is named apart
+   * from it (a private or personal row): agent switches speak this identifier.
+   */
+  connectorIdentifier?: string;
   description: string;
   identifier: string;
   name: string;
@@ -129,8 +210,20 @@ export interface AvailableToolForDiscovery {
  * 2. User-installed plugins (from s.installedPlugins) — exclude Composio/LobeHub Skill/agent skill overlap
  * 3. Composio MCP servers (connected) — description from COMPOSIO_APP_TYPES
  * 4. LobeHub Skill servers (connected) — description from LOBEHUB_SKILL_PROVIDERS
+ * 5. MCP connectors chat can run (custom, finished marketplace installs) that no
+ *    entry above already lists — stdio ones only on desktop
  */
-const availableToolsForDiscovery = (s: ToolStoreState): AvailableToolForDiscovery[] => {
+const availableToolsForDiscovery = (
+  s: ToolStoreState,
+  /**
+   * The conversation the run belongs to: its connector rows are the ones the
+   * server listed for it (`connector.listForRun`). Without that listing only
+   * the caller's shared rows are discoverable — whether a conversation may run
+   * a private or personal row is the server's call, so none is offered on a
+   * guess.
+   */
+  run: RunConnectorsTarget = {},
+): AvailableToolForDiscovery[] => {
   // Build exclusion sets for deduplication
   const builtinSkillIds = new Set((s.builtinSkills || []).map((skill) => skill.identifier));
   const agentSkillIds = new Set(
@@ -169,9 +262,16 @@ const availableToolsForDiscovery = (s: ToolStoreState): AvailableToolForDiscover
       };
     });
 
-  // 3. Composio MCP servers (connected only)
+  // 3. Composio MCP servers (connected only), but none whose only connections
+  //    the conversation may not use: without its listing, shared ones only
+  const composioOutsideRun = composioIdsOutsideRun(s.connectors ?? [], {
+    agentId: run.agentId,
+    includePrivate: false,
+    listed: run.agentId ? getRunConnectors(run) : undefined,
+  });
   const composioItems = (s.composioServers || [])
     .filter((server) => server.status === ComposioServerStatus.ACTIVE && server.tools?.length)
+    .filter((server) => !composioOutsideRun.has(server.identifier))
     // A connector identifier can have legacy Composio and current LobeHub
     // connections at the same time. Tool discovery is identifier-based, so the
     // canonical LobeHub connection must own the single visible entry.
@@ -203,12 +303,57 @@ const availableToolsForDiscovery = (s: ToolStoreState): AvailableToolForDiscover
       };
     });
 
-  return [...builtinItems, ...pluginItems, ...composioItems, ...lobehubSkillItems];
+  // 5. MCP connectors, as the tools engine offers them: a connector's tool sets
+  //    replace a same-identifier plugin row (`assembleManifestPool`), so the
+  //    plugin's bare entry gives way to them. Stdio servers run only on a desktop.
+  const builtinIds = new Set(builtinItems.map((item) => item.identifier));
+  //    Each row is its own tool set (a private or personal row under its own
+  //    prefix), so a manifest is runnable by the row it was built from, and
+  //    deduplicated against the other sources by the connector it serves.
+  const listedForRun = run.agentId ? getRunConnectors(run) : undefined;
+  const runRows = listedForRun
+    ? connectorSelectors.executableMcpConnectors({
+        connectors: listedForRun,
+        installedPlugins: s.installedPlugins,
+      })
+    : connectorSelectors
+        .executableMcpConnectors(s)
+        .filter((connector) => connector.visibility !== 'private');
+  const runnableHere = new Set(
+    runRows
+      .filter((connector) => isDesktop || connector.mcpConnectionType !== 'stdio')
+      .map((connector) => connector.id),
+  );
+  const connectorManifests = executableConnectorManifests(s)
+    .filter((manifest) => !!manifest.connector && runnableHere.has(manifest.connector.id))
+    .filter((manifest) => !builtinIds.has(manifestBaseIdentifier(manifest)));
+  const connectorBaseIds = new Set(connectorManifests.map(manifestBaseIdentifier));
+  const connectorItems = connectorManifests
+    .filter((manifest) => !composioIds.has(manifestBaseIdentifier(manifest)))
+    .filter((manifest) => !lobehubSkillIds.has(manifestBaseIdentifier(manifest)))
+    .map((manifest) => ({
+      ...(manifestBaseIdentifier(manifest) !== manifest.identifier && {
+        connectorIdentifier: manifestBaseIdentifier(manifest),
+      }),
+      description: manifest.meta?.description || '',
+      identifier: manifest.identifier,
+      name: manifest.meta?.title || manifest.identifier,
+    }));
+
+  return [
+    ...builtinItems,
+    ...pluginItems.filter((item) => !connectorBaseIds.has(item.identifier)),
+    ...composioItems,
+    ...lobehubSkillItems,
+    ...connectorItems,
+  ];
 };
 
 export const toolSelectors = {
   availableToolsForDiscovery,
   discoverableMetaList,
+  executableConnectorManifests,
+  getApiIntervention,
   getManifestById,
   getManifestLoadingStatus,
   getPluginInstallError,

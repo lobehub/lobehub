@@ -1,8 +1,10 @@
 import type { WorkSummaryItem } from '@lobechat/types';
 import { useCallback } from 'react';
 
+import { openCollectionModal } from '@/features/CollectionModal/loader';
 import { getWorkTypeDescriptor, isSafeExternalUrl } from '@/features/Work/descriptors';
 import { createShareVisitorDocumentModal } from '@/features/Work/ShareVisitorDocumentModal';
+import { buildFileProxyUrl } from '@/helpers/fileLinkOrigin';
 import { useAppOrigin } from '@/hooks/useAppOrigin';
 import { useChatStore } from '@/store/chat';
 
@@ -43,7 +45,7 @@ export const useVisitorWorkOpen = () => {
         case 'filePreview': {
           const url = isSafeExternalUrl(target.url)
             ? target.url
-            : `${appOrigin}/f/${encodeURIComponent(target.fileId)}`;
+            : buildFileProxyUrl(target.fileId, appOrigin);
           openFilePreview({
             fileId: target.fileId,
             source: { name: descriptor.getTitle(item) || target.fileId, url },
@@ -53,6 +55,11 @@ export const useVisitorWorkOpen = () => {
         case 'external': {
           if (isSafeExternalUrl(target.url))
             window.open(target.url, '_blank', 'noopener,noreferrer');
+          return;
+        }
+        case 'collection': {
+          // A visitor cannot read the Work's versions, so only a row carrying its images opens.
+          if (target.items) void openCollectionModal({ items: target.items, title: target.title });
           return;
         }
         default: {

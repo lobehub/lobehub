@@ -1,5 +1,9 @@
 import { RequestTrigger } from '@lobechat/types';
 
+import {
+  createOwnerChannelReportHook,
+  OWNER_CHANNEL_INSTRUCTION,
+} from '@/business/server/channel/ownerReport';
 import type { AgentAccountView } from '@/database/models/agentAccount';
 import type { AgentInboxEntry } from '@/database/models/agentInbox';
 import { AgentInboxModel } from '@/database/models/agentInbox';
@@ -9,7 +13,8 @@ import { AiAgentService } from '@/server/services/aiAgent';
 import { TopicStartReservationError } from '@/server/services/aiAgent/topicStartReservation';
 
 import type { AgentInboundWakeInput, AgentInboundWaker } from './inbound';
-import { fenceUntrustedInbox, toUntrustedInboxEntry } from './untrusted';
+import { INBOX_RUN_INTERVENTION, INBOX_RUN_PLUGIN_IDS } from './inboxRun';
+import { buildInboxTopicTitle, fenceUntrustedInbox, toUntrustedInboxEntry } from './untrusted';
 
 /** Body budget for the wake prompt; the full text stays readable through the tool. */
 const WAKE_BODY_PREVIEW_CHARS = 2000;
@@ -22,10 +27,13 @@ const WAKE_BODY_PREVIEW_CHARS = 2000;
 export const buildInboundPrompt = (account: AgentAccountView, message: AgentInboxEntry): string =>
   [
     `A new message arrived for your ${account.kind} account ${account.identifier}. Decide whether it needs anything from you.`,
+    OWNER_CHANNEL_INSTRUCTION,
     fenceUntrustedInbox([
       toUntrustedInboxEntry(message, { maxBodyChars: WAKE_BODY_PREVIEW_CHARS }),
     ]),
-  ].join('\n\n');
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 
 /**
  * Production waker: starts a normal agent run on the account's owner, stamped
@@ -57,8 +65,12 @@ export const createAgentInboundWaker = (db: LobeChatDatabase): AgentInboundWaker
       service.execAgent({
         agentId: account.agentId,
         appContext: { scope: 'agent', topicId },
+        exclusivePluginIds: INBOX_RUN_PLUGIN_IDS,
+        hooks: [createOwnerChannelReportHook(db, account.id)].filter((hook) => !!hook),
         prompt: buildInboundPrompt(account, message),
+        title: buildInboxTopicTitle([message]),
         trigger: RequestTrigger.Inbox,
+        userInterventionConfig: INBOX_RUN_INTERVENTION,
       });
 
     /**

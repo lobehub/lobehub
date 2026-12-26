@@ -2,8 +2,10 @@ import type { Command } from 'commander';
 import pc from 'picocolors';
 
 import { getTrpcClient } from '../api/client';
+import { registerCommandWithAliases } from '../utils/commandAlias';
 import { confirm, outputJson, printTable, truncate } from '../utils/format';
 import { log } from '../utils/logger';
+import { registerSkillSyncCommands } from './skillSync';
 
 type SourceType = 'github' | 'market' | 'url';
 
@@ -25,7 +27,7 @@ export function detectSourceType(source: string): SourceType {
 }
 
 export function registerSkillCommand(program: Command) {
-  const skill = program.command('skill').description('Manage agent skills');
+  const skill = program.command('skill').alias('skills').description('Manage agent skills');
 
   // ── list ──────────────────────────────────────────────
 
@@ -193,7 +195,12 @@ export function registerSkillCommand(program: Command) {
       }
 
       const client = await getTrpcClient();
-      await client.agentSkills.delete.mutate({ id });
+      const result = await client.agentSkills.delete.mutate({ id });
+      if (!(result as { success?: boolean } | undefined)?.success) {
+        log.error(`Skill not found: ${id}`);
+        process.exit(1);
+        return;
+      }
       console.log(`${pc.green('✓')} Deleted skill ${pc.bold(id)}`);
     });
 
@@ -264,57 +271,67 @@ export function registerSkillCommand(program: Command) {
       }
     });
 
-  // ── resources ─────────────────────────────────────────
+  registerSkillSyncCommands(skill);
 
-  skill
-    .command('resources <id>')
-    .description('List skill resource files')
-    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
-    .action(async (id: string, options: { json?: string | boolean }) => {
-      const client = await getTrpcClient();
-      const result = await client.agentSkills.listResources.query({ id });
-      const items = Array.isArray(result) ? result : [];
+  // ── resource ──────────────────────────────────────────
 
-      if (options.json !== undefined) {
-        const fields = typeof options.json === 'string' ? options.json : undefined;
-        outputJson(items, fields);
-        return;
-      }
+  const skillResource = skill.command('resource').description('Manage skill resource files');
 
-      if (items.length === 0) {
-        console.log('No resources found.');
-        return;
-      }
+  registerCommandWithAliases(
+    skillResource,
+    'list <id>',
+    (cmd) =>
+      cmd
+        .description('List skill resource files')
+        .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+        .action(async (id: string, options: { json?: string | boolean }) => {
+          const client = await getTrpcClient();
+          const result = await client.agentSkills.listResources.query({ id });
+          const items = Array.isArray(result) ? result : [];
 
-      const rows = items.map((r: any) => [
-        truncate(r.path || r.name || '', 60),
-        r.type || '',
-        r.size ? `${Math.round(r.size / 1024)}KB` : '',
-      ]);
+          if (options.json !== undefined) {
+            const fields = typeof options.json === 'string' ? options.json : undefined;
+            outputJson(items, fields);
+            return;
+          }
 
-      printTable(rows, ['PATH', 'TYPE', 'SIZE']);
-    });
+          if (items.length === 0) {
+            console.log('No resources found.');
+            return;
+          }
 
-  // ── read-resource ─────────────────────────────────────
+          const rows = items.map((r: any) => [
+            truncate(r.path || r.name || '', 60),
+            r.type || '',
+            r.size ? `${Math.round(r.size / 1024)}KB` : '',
+          ]);
 
-  skill
-    .command('read-resource <id> <path>')
-    .description('Read a skill resource file')
-    .action(async (id: string, path: string) => {
-      const client = await getTrpcClient();
-      const result = await client.agentSkills.readResource.query({ id, path });
+          printTable(rows, ['PATH', 'TYPE', 'SIZE']);
+        }),
+    [{ nameAndArgs: 'resources <id>', parent: skill }],
+  );
 
-      if (!result) {
-        log.error(`Resource not found: ${path}`);
-        process.exit(1);
-        return;
-      }
+  registerCommandWithAliases(
+    skillResource,
+    'read <id> <path>',
+    (cmd) =>
+      cmd.description('Read a skill resource file').action(async (id: string, path: string) => {
+        const client = await getTrpcClient();
+        const result = await client.agentSkills.readResource.query({ id, path });
 
-      const r = result as any;
-      if (r.content) {
-        process.stdout.write(r.content);
-      } else {
-        console.log(JSON.stringify(result, null, 2));
-      }
-    });
+        if (!result) {
+          log.error(`Resource not found: ${path}`);
+          process.exit(1);
+          return;
+        }
+
+        const r = result as any;
+        if (r.content) {
+          process.stdout.write(r.content);
+        } else {
+          console.log(JSON.stringify(result, null, 2));
+        }
+      }),
+    [{ nameAndArgs: 'read-resource <id> <path>', parent: skill }],
+  );
 }

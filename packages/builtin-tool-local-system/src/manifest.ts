@@ -247,6 +247,11 @@ export const LocalSystemManifest: BuiltinToolManifest = {
             description: 'The shell command to execute',
             type: 'string',
           },
+          credentialKey: {
+            description:
+              'An approved saved kv-env credential for this foreground command on the selected managed cloud computer. Pass its key, never its value. Omit for ordinary commands.',
+            type: 'string',
+          },
           description: {
             description:
               'Clear description of what this command does (5-10 words, in active voice). Use the same language as the user input.',
@@ -255,7 +260,7 @@ export const LocalSystemManifest: BuiltinToolManifest = {
           env: {
             additionalProperties: { type: 'string' },
             description:
-              'Optional environment variables to set for this command. Use this for securely passing credentials (e.g., API tokens) — do NOT embed secrets in the command string. Values are merged into the child process environment.',
+              'Optional non-secret environment variables. For saved secrets use credentialKey instead; never put secret values in tool arguments.',
             type: 'object',
           },
           run_in_background: {

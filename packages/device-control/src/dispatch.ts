@@ -1,3 +1,8 @@
+import { lstat, realpath } from 'node:fs/promises';
+
+import type { HeterogeneousAgentCliJobAction } from '@lobechat/heterogeneous-agents';
+import { getAgentCliJob, startAgentCliJob } from '@lobechat/heterogeneous-agents/agentCliJob';
+import type { AntigravityQuotaParams } from '@lobechat/heterogeneous-agents/quota';
 import {
   copyLocalFiles,
   createLocalDirectory,
@@ -8,7 +13,9 @@ import {
 } from '@lobechat/local-file-shell/file';
 import {
   addGitWorktree,
+  assertLinkedWorktree,
   checkoutGitBranch,
+  cleanupOwnedWorktree,
   deleteGitBranch,
   getGitAheadBehind,
   getGitBranch,
@@ -28,6 +35,7 @@ import {
   pushGitBranch,
   removeGitWorktree,
   renameGitBranch,
+  restoreOwnedWorktree,
   revertGitFile,
   runPullRequestAction,
 } from '@lobechat/local-file-shell/git';
@@ -36,12 +44,29 @@ import type {
   CreateDirectoryParams,
   CreateFileParams,
 } from '@lobechat/local-file-shell/types';
-import type { DeviceCliRestartParams } from '@lobechat/types';
+import {
+  AGENT_CREDENTIAL_UNSUPPORTED_MESSAGE,
+  type DeviceCliRestartParams,
+  type DeviceFileExportParams,
+} from '@lobechat/types';
+import { isPlainRecord } from '@lobechat/utils/object';
 
+import {
+  assertOutsideAgentCredentialRoot,
+  fileRpcGuardedPaths,
+} from './agentCredentials/pathGuard';
+import { toRedactedAgentCredentialError } from './agentCredentials/redact';
+import { defaultAgentCredentialRootDir } from './agentCredentials/store';
+import { getAntigravityQuota } from './antigravityQuota';
 import { listClaudeCodeMemory } from './claudeCodeMemory';
 import { getClaudeCodeQuota, type GetClaudeCodeQuotaParams } from './claudeCodeQuota';
 import { getCodexQuota, type GetCodexQuotaParams } from './codexQuota';
-import { defaultCopyAssetForPublish, defaultReadExternalAssetForPublish } from './filePreview';
+import {
+  defaultCopyAssetForPublish,
+  defaultGetLocalFilePreview,
+  defaultReadExternalAssetForPublish,
+  readFileForExport,
+} from './filePreview';
 import { getKimiCodeQuota, type GetKimiCodeQuotaParams } from './kimiCodeQuota';
 import { listListeningPorts, type ListListeningPortsParams } from './listeningPorts';
 import { defaultListProjectDirectory } from './projectFileIndex';
@@ -57,12 +82,14 @@ import type {
   InitWorkspaceParams,
   ListClaudeCodeMemoryParams,
   ListHeterogeneousAgentModelsParams,
+  ListMcpToolsParams,
   ListProjectSkillsParams,
   LocalFilePreviewUrlParams,
   PrepareSkillDirectoryParams,
   ProjectDirectoryListParams,
   ProjectFileIndexParams,
   ProjectFileSearchParams,
+  ReadMcpUiResourceParams,
   ReadTerminalParams,
   ResizeTerminalParams,
   TrashLocalFilesParams,
@@ -83,6 +110,12 @@ export const DEVICE_RPC_METHODS = [
   'unenrollWorkspace',
   'initWorkspace',
   'listHeterogeneousAgentModels',
+  'listMcpTools',
+  'readMcpUiResource',
+  'getAntigravityQuota',
+  // Remote agent CLI install or update: start in the background, then poll the job.
+  'startHeterogeneousAgentCliJob',
+  'getHeterogeneousAgentCliJob',
   'getClaudeCodeQuota',
   'getCodexQuota',
   'getKimiCodeQuota',
@@ -95,6 +128,8 @@ export const DEVICE_RPC_METHODS = [
   'listProjectDirectory',
   'searchProjectFiles',
   'getLocalFilePreview',
+  'readFileForExport',
+  'runWorktreeFileOperation',
   'readExternalAssetForPublish',
   'copyAssetForPublish',
   'moveLocalFiles',
@@ -110,6 +145,7 @@ export const DEVICE_RPC_METHODS = [
   'getPullRequestActivity',
   'getPullRequestMergeContext',
   'runPullRequestAction',
+  'runPullRequestActionByUrl',
   'getGitWorkingTreeStatus',
   'getGitWorkingTreeFiles',
   'getGitWorkingTreePatches',
@@ -123,6 +159,8 @@ export const DEVICE_RPC_METHODS = [
   'deleteGitBranch',
   'removeGitWorktree',
   'addGitWorktree',
+  'cleanupOwnedWorktree',
+  'restoreOwnedWorktree',
   'pullGitBranch',
   'pushGitBranch',
   'revertGitFile',
@@ -130,6 +168,7 @@ export const DEVICE_RPC_METHODS = [
   'getAppUpdateState',
   'checkAppUpdate',
   'installAppUpdate',
+  'restartApp',
   // Interactive terminal (PTY). One session, drained by cursor — see
   // `CreateTerminalSessionParams` for why this is polling and not a stream.
   'createTerminalSession',
@@ -140,6 +179,22 @@ export const DEVICE_RPC_METHODS = [
   'getCliUpdateState',
   'checkCliUpdate',
   'restartCli',
+  // Provider credentials for heterogeneous agents. Server-internal only: the
+  // params carry a secret, so they never come from an LLM-facing tool call.
+  'installAgentCredential',
+  'removeAgentCredential',
+  'checkAgentCredential',
+  'runManagedCredentialCommand',
+  // Human-presence keep-alive for managed cloud machines: the daemon's
+  // `rpc_request` activity hook renews the idle window for every RPC, so this
+  // one only needs to arrive.
+  'touchActivity',
+  // One-time device secrets (ASC/1): signed requests out, sealed envelopes in, handles back.
+  'createDeviceSecretRequest',
+  'deliverDeviceSecret',
+  'typeDeviceSecret',
+  'cancelDeviceSecretRequest',
+  'pairDeviceSecretClient',
 ] as const;
 
 export type DeviceRpcMethod = (typeof DEVICE_RPC_METHODS)[number];
@@ -151,6 +206,31 @@ export const APP_UPDATE_UNSUPPORTED_MESSAGE = 'This device client does not suppo
 
 export const CLI_UPDATE_UNSUPPORTED_MESSAGE =
   'This device client does not support remote CLI updates';
+
+export { AGENT_CREDENTIAL_UNSUPPORTED_MESSAGE };
+
+/** Why a client without the device secret broker (the CLI daemon) rejects those RPCs. */
+export const DEVICE_SECRET_UNSUPPORTED_MESSAGE =
+  'This device client does not support one-time secrets';
+
+/**
+ * Run an agent-credential handler so its failure can never carry the secret
+ * back over the gateway or into a device / server log.
+ */
+const runAgentCredentialRpc = async <T>(
+  handler: ((params: unknown) => Promise<T>) | undefined,
+  params: unknown,
+): Promise<T> => {
+  if (!handler) throw new Error(AGENT_CREDENTIAL_UNSUPPORTED_MESSAGE);
+  try {
+    return await handler(params);
+  } catch (error) {
+    throw toRedactedAgentCredentialError(error, params);
+  }
+};
+
+/** Why a client that runs no MCP servers rejects `listMcpTools` and `readMcpUiResource`. */
+export const MCP_UNSUPPORTED_MESSAGE = 'This device client does not support MCP servers';
 
 /** Why a client without a recoverable trash (the CLI daemon) rejects `trashLocalFiles`. */
 export const TRASH_UNSUPPORTED_MESSAGE = 'This device does not support moving files to the trash';
@@ -184,6 +264,17 @@ const guardLegacyMutation = async (workspaceRoot: string | undefined, targets: s
   if (workspaceRoot) await assertEntriesWithinWorkspace(workspaceRoot, targets);
 };
 
+const worktreeFileMethods = new Set([
+  'copyLocalFiles',
+  'createLocalDirectory',
+  'createLocalFile',
+  'getLocalFilePreview',
+  'moveLocalFiles',
+  'renameLocalFile',
+  'trashLocalFiles',
+  'writeLocalFile',
+]);
+
 /**
  * Dispatch a generic server-internal device RPC by method name. This is the
  * single device-control entry point shared by the desktop main process
@@ -200,6 +291,16 @@ export const executeDeviceRpc = async (
   params: unknown,
   deps: DeviceControlDeps,
 ): Promise<unknown> => {
+  // No file RPC may read, list or write inside the agent-credential store,
+  // whatever `..` or symlink the path takes to get there.
+  const guardedPaths = fileRpcGuardedPaths(method, params);
+  if (guardedPaths.length > 0) {
+    await assertOutsideAgentCredentialRoot(
+      guardedPaths,
+      deps.agentCredentialRootDir ?? defaultAgentCredentialRootDir(),
+    );
+  }
+
   switch (method) {
     // Remote workspace share: the host owns the gateway connections, so both
     // handlers are host-injected. A host that can't manage a second connection
@@ -227,8 +328,33 @@ export const executeDeviceRpc = async (
       return deps.listHeterogeneousAgentModels(params as ListHeterogeneousAgentModelsParams);
     }
 
+    case 'listMcpTools': {
+      if (!deps.listMcpTools) throw new Error(MCP_UNSUPPORTED_MESSAGE);
+      return deps.listMcpTools(params as ListMcpToolsParams);
+    }
+
+    case 'readMcpUiResource': {
+      if (!deps.readMcpUiResource) throw new Error(MCP_UNSUPPORTED_MESSAGE);
+      return deps.readMcpUiResource(params as ReadMcpUiResourceParams);
+    }
+
+    // Both hosts run the shared jobs; the scan's `installable` and `updatable`
+    // flags are what tell the server a client knows these methods.
+    case 'startHeterogeneousAgentCliJob': {
+      const { action, type } = params as { action: HeterogeneousAgentCliJobAction; type: string };
+      return startAgentCliJob(type, action);
+    }
+
+    case 'getHeterogeneousAgentCliJob': {
+      return getAgentCliJob((params as { type: string }).type);
+    }
+
     case 'getClaudeCodeQuota': {
       return getClaudeCodeQuota(params as GetClaudeCodeQuotaParams);
+    }
+
+    case 'getAntigravityQuota': {
+      return getAntigravityQuota(params as AntigravityQuotaParams);
     }
 
     case 'getCodexQuota': {
@@ -277,6 +403,48 @@ export const executeDeviceRpc = async (
 
     case 'getLocalFilePreview': {
       return deps.getLocalFilePreview(params as LocalFilePreviewUrlParams);
+    }
+
+    case 'readFileForExport': {
+      return readFileForExport(params as DeviceFileExportParams, deps.isExportRootApproved);
+    }
+
+    case 'runWorktreeFileOperation': {
+      const { approvedRoot, rpc, sourcePath, worktreePath } = params as {
+        approvedRoot: string;
+        rpc: {
+          method: string;
+          params: { path?: string; workingDirectory?: string; workspaceRoot?: string };
+        };
+        sourcePath: string;
+        worktreePath: string;
+      };
+      const isPreview = rpc.method === 'getLocalFilePreview';
+      const root = isPreview ? rpc.params.workingDirectory : rpc.params.workspaceRoot;
+      if (!worktreePath || !worktreeFileMethods.has(rpc.method) || root !== worktreePath)
+        throw new Error('Invalid worktree file operation');
+      const [realApprovedRoot, realSourcePath] = await Promise.all([
+        realpath(approvedRoot),
+        realpath(sourcePath),
+      ]);
+      if (realSourcePath !== realApprovedRoot) {
+        await guardMutation(realApprovedRoot, [realSourcePath]);
+      }
+      await assertLinkedWorktree(realSourcePath, worktreePath, realApprovedRoot);
+
+      // The Git check authorizes this request only. Use the contained reader
+      // without adding the worktree to the desktop preview approval cache.
+      if (isPreview) return defaultGetLocalFilePreview(rpc.params as LocalFilePreviewUrlParams);
+      if (rpc.method === 'writeLocalFile' && rpc.params.path) {
+        // Writes follow the final symlink. Other file mutations act on the entry itself.
+        const file = rpc.params.path;
+        const entry = await lstat(file).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT') throw error;
+          return undefined;
+        });
+        if (entry?.isSymbolicLink()) await guardMutation(worktreePath, [await realpath(file)]);
+      }
+      return executeDeviceRpc(rpc.method, rpc.params, deps);
     }
 
     case 'readExternalAssetForPublish': {
@@ -352,13 +520,36 @@ export const executeDeviceRpc = async (
       return deps.trashLocalFiles(rest);
     }
 
+    case 'createDeviceSecretRequest':
+    case 'deliverDeviceSecret':
+    case 'typeDeviceSecret':
+    case 'cancelDeviceSecretRequest':
+    case 'pairDeviceSecretClient': {
+      const broker = deps.deviceSecret;
+      if (!broker) throw new Error(DEVICE_SECRET_UNSUPPORTED_MESSAGE);
+      if (method === 'createDeviceSecretRequest')
+        return broker.create(params as Parameters<typeof broker.create>[0]);
+      if (method === 'deliverDeviceSecret')
+        return broker.deliver(params as Parameters<typeof broker.deliver>[0]);
+      if (method === 'typeDeviceSecret')
+        return broker.type(params as Parameters<typeof broker.type>[0]);
+      if (method === 'pairDeviceSecretClient')
+        return broker.pair(params as Parameters<typeof broker.pair>[0]);
+      return broker.cancel(params as Parameters<typeof broker.cancel>[0]);
+    }
+
     case 'getGitBranch': {
       return getGitBranch((params as { path: string }).path);
     }
 
     case 'getLinkedPullRequest': {
       return getLinkedPullRequest(
-        params as { branch: string; path: string; pullRequestNumber?: number },
+        params as {
+          branch: string;
+          path: string;
+          pullRequestNumber?: number;
+          state?: 'all' | 'open';
+        },
       );
     }
 
@@ -387,12 +578,21 @@ export const executeDeviceRpc = async (
       );
     }
 
+    case 'runPullRequestActionByUrl': {
+      return runPullRequestAction(
+        params as { action: GitPullRequestAction; number: number; path: string; url: string },
+      );
+    }
+
     case 'getGitWorkingTreeStatus': {
       return getGitWorkingTreeStatus((params as { path: string }).path);
     }
 
     case 'getGitWorkingTreeFiles': {
-      return getGitWorkingTreeFiles((params as { path: string }).path);
+      // The client persists this overlay. A failed or timed-out `git status`
+      // must reject (the gateway answers the client with nothing), not report
+      // a confirmed clean working tree — same contract as the desktop GitCtr.
+      return getGitWorkingTreeFiles((params as { path: string }).path, { throwOnError: true });
     }
 
     case 'getGitWorkingTreePatches': {
@@ -404,7 +604,8 @@ export const executeDeviceRpc = async (
     }
 
     case 'getGitAheadBehind': {
-      return getGitAheadBehind((params as { path: string }).path);
+      const { branch, path } = params as { branch?: string; path: string };
+      return getGitAheadBehind(path, { branch });
     }
 
     case 'listGitBranches': {
@@ -420,7 +621,9 @@ export const executeDeviceRpc = async (
     }
 
     case 'checkoutGitBranch': {
-      return checkoutGitBranch(params as { branch: string; create?: boolean; path: string });
+      return checkoutGitBranch(
+        params as { branch: string; create?: boolean; path: string; startPoint?: string },
+      );
     }
 
     case 'renameGitBranch': {
@@ -436,15 +639,50 @@ export const executeDeviceRpc = async (
     }
 
     case 'addGitWorktree': {
-      return addGitWorktree(params as { branch: string; path: string; worktreePath: string });
+      return addGitWorktree(
+        params as {
+          branch: string;
+          ownerToken?: string;
+          path: string;
+          startPoint?: string;
+          worktreePath: string;
+        },
+      );
+    }
+
+    // Only the named fields are forwarded: the guard root is the device's own
+    // `~/.lobehub/worktrees`, never something a request can widen.
+    case 'cleanupOwnedWorktree': {
+      const { discard, ownerToken, sourcePath, worktreePath } = params as {
+        discard?: boolean;
+        ownerToken?: string;
+        sourcePath: string;
+        worktreePath: string;
+      };
+      return cleanupOwnedWorktree({
+        discard: discard === true,
+        ownerToken,
+        sourcePath,
+        worktreePath,
+      });
+    }
+
+    case 'restoreOwnedWorktree': {
+      const { branch, ownerToken, sourcePath, worktreePath } = params as {
+        branch: string;
+        ownerToken?: string;
+        sourcePath: string;
+        worktreePath: string;
+      };
+      return restoreOwnedWorktree({ branch, ownerToken, sourcePath, worktreePath });
     }
 
     case 'pullGitBranch': {
-      return pullGitBranch(params as { path: string });
+      return pullGitBranch(params as { branch?: string; path: string });
     }
 
     case 'pushGitBranch': {
-      return pushGitBranch(params as { path: string });
+      return pushGitBranch(params as { branch?: string; path: string });
     }
 
     case 'revertGitFile': {
@@ -466,6 +704,11 @@ export const executeDeviceRpc = async (
     case 'installAppUpdate': {
       if (!deps.installAppUpdate) throw new Error(APP_UPDATE_UNSUPPORTED_MESSAGE);
       return deps.installAppUpdate();
+    }
+
+    case 'restartApp': {
+      if (!deps.restartApp) throw new Error(APP_UPDATE_UNSUPPORTED_MESSAGE);
+      return deps.restartApp();
     }
 
     // Interactive terminal. All five handlers are host-injected together, so a
@@ -509,6 +752,44 @@ export const executeDeviceRpc = async (
     case 'restartCli': {
       if (!deps.restartCli) throw new Error(CLI_UPDATE_UNSUPPORTED_MESSAGE);
       return deps.restartCli(params as DeviceCliRestartParams);
+    }
+
+    case 'installAgentCredential': {
+      return runAgentCredentialRpc(deps.installAgentCredential, params);
+    }
+
+    case 'removeAgentCredential': {
+      return runAgentCredentialRpc(deps.removeAgentCredential, params);
+    }
+
+    case 'checkAgentCredential': {
+      return runAgentCredentialRpc(deps.checkAgentCredential, params);
+    }
+
+    case 'runManagedCredentialCommand': {
+      if (!deps.runManagedCredentialCommand) throw new Error('This is not a managed device');
+      if (
+        !isPlainRecord(params) ||
+        Object.keys(params).length !== 1 ||
+        !Object.hasOwn(params, 'ticket') ||
+        typeof params.ticket !== 'string' ||
+        !params.ticket.length ||
+        params.ticket.length > 128
+      )
+        throw new Error('Invalid managed command request');
+      try {
+        return await deps.runManagedCredentialCommand(params.ticket);
+      } catch {
+        // RPC errors are logged. Never forward fetch, validation or spawn exceptions.
+        throw new Error('Managed credential command unavailable');
+      }
+    }
+
+    case 'touchActivity': {
+      // Nothing to do here: arriving as an `rpc_request` is the whole effect
+      // (`apps/cli/src/commands/connect/handlers.ts` wraps each RPC in
+      // `activity.begin()`), so the answer only confirms the device heard it.
+      return { ok: true };
     }
 
     default: {

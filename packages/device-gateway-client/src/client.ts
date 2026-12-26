@@ -4,6 +4,7 @@ import type { Agent } from 'node:http';
 import os from 'node:os';
 
 import type { DeviceMetricSample } from '@lobechat/types';
+import { decodeJwt } from 'jose';
 import WebSocket from 'ws';
 
 import { toDeviceGatewayWebSocketUrl } from './endpoint';
@@ -13,17 +14,23 @@ import type {
   AgentRunRequestMessage,
   ClientMessage,
   ConnectionStatus,
+  DeviceCapabilities,
+  ExecSessionOpenMessage,
   GatewayClientEvents,
   MessageApiRequestMessage,
   MessageApiResponseMessage,
   RpcRequestMessage,
   RpcResponseMessage,
   ServerMessage,
+  StreamSignalMessage,
   SystemInfoRequestMessage,
   SystemInfoResponseMessage,
+  ToolCallCompletionAckMessage,
+  ToolCallCompletionMessage,
   ToolCallRequestMessage,
   ToolCallResponseMessage,
 } from './types';
+import { createWebSocketProxyAgent } from './wsProxyAgent';
 
 // ─── Constants ───
 
@@ -40,6 +47,7 @@ const MAX_MISSED_HEARTBEATS = 3; // Force reconnect after 3 missed acks
  */
 const CONNECT_TIMEOUT = 15_000; // 15s
 const METRICS_ACK_TIMEOUT_MS = 15_000;
+const COMPLETION_ACK_TIMEOUT_MS = 30_000;
 /**
  * Close reason the gateway sends when a newer socket with the same
  * `connectionId` takes over. `connectionId` is persisted per install, so this
@@ -57,6 +65,9 @@ export interface GatewayClientLogger {
   warn: (msg: string, ...args: unknown[]) => void;
 }
 
+const completionAckKey = (operationId: string, toolCallId: string) =>
+  `${operationId}:${toolCallId}`;
+
 const noopLogger: GatewayClientLogger = {
   debug: () => {},
   error: () => {},
@@ -64,11 +75,37 @@ const noopLogger: GatewayClientLogger = {
   warn: () => {},
 };
 
+const DEFAULT_JWT_EXPIRY_SKEW_MS = 30_000;
+
+/**
+ * Parse the JWT `exp` claim in milliseconds without verifying the signature.
+ * Returns `undefined` for non-JWT tokens or tokens without a numeric `exp`.
+ */
+export function parseJwtExpMs(token: string): number | undefined {
+  try {
+    const { exp } = decodeJwt(token);
+    return typeof exp === 'number' ? exp * 1000 : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Check whether a JWT token is expired (or within `skewMs` of expiring).
+ * Non-JWT tokens (e.g. API keys) return `false`.
+ */
+export function isJwtExpired(token: string, skewMs = DEFAULT_JWT_EXPIRY_SKEW_MS): boolean {
+  const expMs = parseJwtExpMs(token);
+  if (expMs === undefined) return false;
+  return Date.now() >= expMs - skewMs;
+}
+
 export interface GatewayClientOptions {
   /**
    * Agent for the socket's HTTP upgrade request, e.g. a proxy agent. Called on
    * every connect attempt, so a proxy setting changed in the meantime applies
-   * to the next reconnect. Returning `undefined` connects directly.
+   * to the next reconnect. Returning `undefined` leaves the choice to the
+   * proxy environment variables.
    */
   agent?: () => Agent | undefined;
   /** Auto-reconnect on disconnection (default: true) */
@@ -79,6 +116,8 @@ export interface GatewayClientOptions {
    * NOT participate in stale-connection dedupe (that's `connectionId`).
    */
   channel?: string;
+  /** Sent as `x-lobe-client-version` on the WebSocket upgrade, for version gating. */
+  clientVersion?: string;
   /**
    * Stable per-install random UUID identifying this connection. The gateway uses
    * it as the stale-connection dedupe key, so multiple channels on the same
@@ -94,7 +133,19 @@ export interface GatewayClientOptions {
   connectTimeoutMs?: number;
   deviceId?: string;
   gatewayUrl?: string;
+  /**
+   * Optional token provider invoked before every (re)connection attempt so
+   * automatic reconnects never replay a stale JWT that expired while the
+   * socket was connected or offline.
+   */
+  getToken?: () => Promise<string | null | undefined> | string | null | undefined;
   logger?: GatewayClientLogger;
+  /**
+   * Platform reported in the handshake. Defaults to `process.platform`; pass an
+   * explicit value when it is wrong for the device (e.g. `android` on an Android
+   * host whose kernel reports `linux`, or `ios` / `android` from a mobile client).
+   */
+  platform?: string;
   serverUrl?: string;
   token: string;
   tokenType?: 'apiKey' | 'jwt' | 'serviceToken';
@@ -106,6 +157,10 @@ export interface GatewayClientOptions {
    * `TUNNEL_DISABLED` ack instead of silence.
    */
   tunnel?: boolean;
+  /**
+   * Identify the product build on the WebSocket upgrade (`User-Agent`).
+   * Gateway-side version gating reads this or {@link clientVersion}.
+   */
   userAgent?: string;
   userId?: string;
   /**
@@ -130,7 +185,15 @@ export class GatewayClient extends EventEmitter {
     string,
     { reject: (error: Error) => void; resolve: () => void }
   >();
+  private pendingCompletionAcks = new Map<
+    string,
+    {
+      reject: (error: Error) => void;
+      resolve: (ack: Omit<ToolCallCompletionAckMessage, 'type'>) => void;
+    }
+  >();
   private intentionalDisconnect = false;
+  private connectAttemptId = 0;
   /**
    * When each socket abandoned mid-handshake was abandoned. Only such a socket
    * can reach the gateway after its successor and knock it off with the
@@ -140,12 +203,20 @@ export class GatewayClient extends EventEmitter {
    * beyond them is another client.
    */
   private inFlightAbandons: number[] = [];
+  private capabilities?: DeviceCapabilities;
   private deviceId: string;
   private connectionId: string;
   private channel?: string;
+  getGatewayUrl(): string {
+    return this.gatewayUrl;
+  }
+
   private gatewayUrl: string;
+  private getToken?: GatewayClientOptions['getToken'];
+  private platform: string;
   private token: string;
   private tokenType?: 'apiKey' | 'jwt' | 'serviceToken';
+  private clientVersion?: string;
   private userAgent?: string;
   private userId?: string;
   private workspaceId?: string;
@@ -160,11 +231,14 @@ export class GatewayClient extends EventEmitter {
     this.getAgent = options.agent;
     this.token = options.token;
     this.tokenType = options.tokenType;
+    this.clientVersion = options.clientVersion;
     this.userAgent = options.userAgent;
     this.gatewayUrl = options.gatewayUrl || DEFAULT_GATEWAY_URL;
+    this.getToken = options.getToken;
     this.deviceId = options.deviceId || randomUUID();
     this.connectionId = options.connectionId || randomUUID();
     this.channel = options.channel;
+    this.platform = options.platform || process.platform;
     this.serverUrl = options.serverUrl;
     this.userId = options.userId;
     this.workspaceId = options.workspaceId;
@@ -229,7 +303,7 @@ export class GatewayClient extends EventEmitter {
     this.cleanup();
     this.intentionalDisconnect = false;
     this.reconnectDelay = INITIAL_RECONNECT_DELAY;
-    this.doConnect();
+    await this.doConnect();
   }
 
   async connect(): Promise<void> {
@@ -237,7 +311,7 @@ export class GatewayClient extends EventEmitter {
       return;
     }
     this.intentionalDisconnect = false;
-    this.doConnect();
+    await this.doConnect();
   }
 
   async disconnect(): Promise<void> {
@@ -246,6 +320,7 @@ export class GatewayClient extends EventEmitter {
     // absence of later reconnect lines.
     this.logger.info('Intentional disconnect; auto-reconnect disabled');
     this.intentionalDisconnect = true;
+    this.connectAttemptId += 1;
     this.cleanup();
     this.setStatus('disconnected');
   }
@@ -294,6 +369,54 @@ export class GatewayClient extends EventEmitter {
     });
   }
 
+  /**
+   * Send the late result of a call the device kept watching, and resolve with
+   * the gateway's verdict. Rejects when not connected, when the connection drops
+   * mid-flight, or when no ack arrives in time — the caller keeps the result and
+   * sends it again, which is safe because the server applies it at most once.
+   */
+  reportToolCallCompletion(
+    completion: Omit<ToolCallCompletionMessage, 'type'>,
+  ): Promise<Omit<ToolCallCompletionAckMessage, 'type'>> {
+    if (this.status !== 'connected' || this.ws?.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new Error('Gateway not connected'));
+    }
+    const key = completionAckKey(completion.operationId, completion.toolCallId);
+    // A resend supersedes the attempt still waiting on this socket.
+    this.pendingCompletionAcks.get(key)?.reject(new Error('Superseded by a newer send'));
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pendingCompletionAcks.delete(key);
+        reject(new Error('Timed out waiting for tool_call_completion_ack'));
+      }, COMPLETION_ACK_TIMEOUT_MS);
+      this.pendingCompletionAcks.set(key, {
+        reject: (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+        resolve: (ack) => {
+          clearTimeout(timer);
+          resolve(ack);
+        },
+      });
+      this.sendMessage({ ...completion, type: 'tool_call_completion' });
+    });
+  }
+
+  /**
+   * Capabilities declared in every later auth message. They can change while the app runs (Xcode
+   * installed, permissions granted), so they are set rather than fixed at construction; a change
+   * reaches the gateway on the next (re)connect.
+   */
+  setCapabilities(capabilities: DeviceCapabilities): void {
+    this.capabilities = capabilities;
+  }
+
+  /** Signals another device of this account for a streaming session; dropped while disconnected. */
+  sendStreamSignal(signal: Omit<StreamSignalMessage, 'type'>): void {
+    this.sendMessage({ ...signal, type: 'stream_signal' });
+  }
+
   sendSystemInfoResponse(response: Omit<SystemInfoResponseMessage, 'type'>): void {
     this.sendMessage({
       ...response,
@@ -317,10 +440,51 @@ export class GatewayClient extends EventEmitter {
 
   // ─── Connection Logic ───
 
-  private doConnect() {
+  private async doConnect(): Promise<void> {
     this.clearReconnectTimer();
+    const attemptId = ++this.connectAttemptId;
 
     this.setStatus('connecting');
+
+    if (this.getToken) {
+      let freshToken: string | null | undefined;
+      let tokenTimer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        freshToken = await Promise.race([
+          Promise.resolve(this.getToken()),
+          new Promise<never>((_, reject) => {
+            tokenTimer = setTimeout(
+              () => reject(new Error(`Token acquisition timeout after ${this.connectTimeoutMs}ms`)),
+              this.connectTimeoutMs,
+            );
+          }),
+        ]);
+      } catch (error) {
+        if (attemptId !== this.connectAttemptId || this.intentionalDisconnect) return;
+        const msg = error instanceof Error ? error.message : String(error);
+        this.logger.warn(`Failed to fetch auth token before connecting: ${msg}`);
+      } finally {
+        if (tokenTimer) clearTimeout(tokenTimer);
+      }
+
+      if (attemptId !== this.connectAttemptId || this.intentionalDisconnect) return;
+
+      if (freshToken) {
+        this.token = freshToken;
+      } else if (!this.token || isJwtExpired(this.token)) {
+        this.logger.warn(
+          'Skipping WebSocket connect: auth token is missing or expired and getToken did not return a fresh token',
+        );
+        if (this.autoReconnect) {
+          this.setStatus('reconnecting');
+          this.scheduleReconnect();
+        } else {
+          this.setStatus('disconnected');
+          this.emit('disconnected');
+        }
+        return;
+      }
+    }
 
     try {
       const wsUrl = this.buildWsUrl();
@@ -330,11 +494,15 @@ export class GatewayClient extends EventEmitter {
       // a black-holed handshake into a normal error/close pair. The watchdog
       // below is the belt to that suspenders: it also covers the phase `ws`
       // knows nothing about — an opened socket whose `auth_success` never lands.
-      const agent = this.getAgent?.();
+      const agent = this.getAgent?.() ?? createWebSocketProxyAgent(wsUrl);
+      const headers: Record<string, string> = {
+        ...(this.userAgent ? { 'User-Agent': this.userAgent } : {}),
+        ...(this.clientVersion ? { 'x-lobe-client-version': this.clientVersion } : {}),
+      };
       const wsOptions = {
         handshakeTimeout: this.connectTimeoutMs,
+        ...(Object.keys(headers).length > 0 ? { headers } : {}),
         ...(agent ? { agent } : {}),
-        ...(this.userAgent ? { headers: { 'User-Agent': this.userAgent } } : {}),
       };
       const ws = new WebSocket(wsUrl, wsOptions);
 
@@ -365,11 +533,15 @@ export class GatewayClient extends EventEmitter {
       connectionId: this.connectionId,
       deviceId: this.deviceId,
       hostname: os.hostname(),
-      platform: process.platform,
+      platform: this.platform,
     });
 
     if (this.channel) {
       params.set('channel', this.channel);
+    }
+
+    if (this.clientVersion) {
+      params.set('clientVersion', this.clientVersion);
     }
 
     // Workspace device: route to the `workspace:<id>` principal. Otherwise the
@@ -392,14 +564,10 @@ export class GatewayClient extends EventEmitter {
    * logs. Never logs the token itself.
    */
   private describeTokenExpiry(): string {
-    try {
-      const payload = JSON.parse(Buffer.from(this.token.split('.')[1], 'base64url').toString());
-      if (typeof payload.exp !== 'number') return 'token exp: none';
-      const expired = Date.now() >= payload.exp * 1000;
-      return `token exp: ${new Date(payload.exp * 1000).toISOString()}${expired ? ' (EXPIRED)' : ''}`;
-    } catch {
-      return 'token exp: unparsable';
-    }
+    const expMs = parseJwtExpMs(this.token);
+    if (expMs === undefined) return 'token exp: none';
+    const expired = Date.now() >= expMs;
+    return `token exp: ${new Date(expMs).toISOString()}${expired ? ' (EXPIRED)' : ''}`;
   }
 
   // ─── WebSocket Event Handlers ───
@@ -411,6 +579,8 @@ export class GatewayClient extends EventEmitter {
 
     // Send token as first message instead of in URL
     this.sendMessage({
+      capabilities: this.capabilities,
+      ...(this.clientVersion ? { clientVersion: this.clientVersion } : {}),
       serverUrl: this.serverUrl,
       token: this.token,
       tokenType: this.tokenType,
@@ -471,9 +641,23 @@ export class GatewayClient extends EventEmitter {
           break;
         }
 
+        case 'exec_session_open': {
+          this.emit('exec_session_open', message as ExecSessionOpenMessage);
+          break;
+        }
+
         case 'auth_expired': {
           this.logger.warn('Received auth_expired from gateway');
           this.emit('auth_expired');
+          break;
+        }
+
+        case 'tool_call_completion_ack': {
+          const { type: _type, ...ack } = message as ToolCallCompletionAckMessage;
+          const key = completionAckKey(ack.operationId, ack.toolCallId);
+          const pending = this.pendingCompletionAcks.get(key);
+          this.pendingCompletionAcks.delete(key);
+          pending?.resolve(ack);
           break;
         }
 
@@ -481,6 +665,11 @@ export class GatewayClient extends EventEmitter {
           const pending = this.pendingMetricAcks.get(message.batchId);
           this.pendingMetricAcks.delete(message.batchId);
           pending?.resolve();
+          break;
+        }
+
+        case 'stream_signal': {
+          this.emit('stream_signal', message);
           break;
         }
 
@@ -637,7 +826,7 @@ export class GatewayClient extends EventEmitter {
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       this.logger.info('Attempting reconnect');
-      this.doConnect();
+      void this.doConnect();
     }, delay);
 
     // Exponential backoff: 1s → 2s → 4s → 8s → ... → 30s
@@ -674,6 +863,10 @@ export class GatewayClient extends EventEmitter {
       pending.reject(new Error('Gateway connection closed'));
     }
     this.pendingMetricAcks.clear();
+    for (const pending of this.pendingCompletionAcks.values()) {
+      pending.reject(new Error('Gateway connection closed'));
+    }
+    this.pendingCompletionAcks.clear();
   }
 
   private closeWebSocket() {
@@ -718,6 +911,7 @@ export class GatewayClient extends EventEmitter {
   }
 
   private cleanup() {
+    this.connectAttemptId += 1;
     this.stopHeartbeat();
     this.clearReconnectTimer();
     this.clearConnectWatchdog();

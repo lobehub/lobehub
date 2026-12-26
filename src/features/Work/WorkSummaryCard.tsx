@@ -7,12 +7,31 @@ import { CircleDollarSignIcon, CoinsIcon, GitBranchIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import WorkCardActions from '@/business/client/features/WorkCardActions';
+import { ICON_SIZE } from '@/const/iconSize';
+import { openArtboard } from '@/features/Artboard/openArtboard';
+import { openCollectionModal } from '@/features/CollectionModal/loader';
 import { useChatStore } from '@/store/chat';
+import { mcpAppSelectors, useMcpAppStore } from '@/store/mcpApp/store';
+import { useDensityTokens } from '@/styles/density';
+import { sidebarRow } from '@/styles/density.stylex';
+import { densityVars } from '@/styles/densityVars';
 import { getWorkVersionTotalTokens } from '@/utils/workCumulativeUsage';
 import { formatWorkVersionCost } from '@/utils/workVersionCost';
 
+import ArtboardWorkCard from './ArtboardWorkCard';
 import CanvasWorkCard from './CanvasWorkCard';
-import { getWorkTypeDescriptor, type WorkBranch, type WorkIcon } from './descriptors';
+import CollectionFan from './CollectionFan';
+import {
+  getCollectionCoverUrl,
+  getCollectionFanUrls,
+  getCollectionImageCount,
+  getLinkKindIcon,
+  getWorkTypeDescriptor,
+  type WorkBranch,
+  type WorkIcon,
+} from './descriptors';
+import FileWorkActions from './FileWorkActions';
 import { openExternalWork } from './openExternalWork';
 import { useResourceDeletedPrompt } from './useResourceDeletedPrompt';
 
@@ -21,8 +40,8 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     overflow: hidden;
 
     width: 100%;
-    padding-block: 12px;
-    padding-inline: 12px;
+    padding-block: ${densityVars.contentGap};
+    padding-inline: ${densityVars.contentGap};
     border: 1px solid ${cssVar.colorBorderSecondary};
     border-radius: ${cssVar.borderRadiusLG};
 
@@ -71,7 +90,20 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   identifierIcon: css`
     flex-shrink: 0;
   `,
+  cover: css`
+    flex-shrink: 0;
+    display: block;
+    border-radius: 4px;
+    object-fit: cover;
+  `,
+  coverFill: css`
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  `,
   icon: css`
+    overflow: hidden;
     flex-shrink: 0;
 
     width: 36px;
@@ -81,6 +113,9 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     color: ${cssVar.colorTextSecondary};
 
     background: ${cssVar.colorFillTertiary};
+  `,
+  iconTile: css`
+    background: transparent;
   `,
   inlineBranch: css`
     flex: 1 1 0;
@@ -134,6 +169,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
   meta: css`
     min-width: 0;
+    line-height: 1.4;
   `,
   /** Monospace text inside an identifier / branch group, truncating within it. */
   metaText: css`
@@ -155,6 +191,40 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     min-width: 0;
     font-size: 15px;
     font-weight: 500;
+    line-height: 1.35;
+  `,
+  row: css`
+    overflow: hidden;
+
+    width: 100%;
+    padding-block: 5px;
+    padding-inline: ${sidebarRow.paddingInline};
+    border-radius: ${sidebarRow.radius};
+  `,
+  rowClickable: css`
+    cursor: pointer;
+
+    &:hover {
+      background: ${cssVar.colorFillTertiary};
+    }
+  `,
+  rowIcon: css`
+    flex-shrink: 0;
+    width: ${sidebarRow.iconBox};
+    height: ${sidebarRow.textLineHeight};
+    color: ${cssVar.colorTextTertiary};
+  `,
+  rowTitle: css`
+    min-width: 0;
+    font-size: ${sidebarRow.textFontSize};
+    line-height: ${sidebarRow.textLineHeight};
+    color: ${cssVar.colorText};
+  `,
+  rowMeta: css`
+    min-width: 0;
+    font-size: ${sidebarRow.metaFontSize};
+    line-height: 18px;
+    color: ${cssVar.colorTextTertiary};
   `,
 }));
 
@@ -195,7 +265,10 @@ const WorkMetaLine = ({
           title={identifier}
         >
           {IdentifierIcon && (
-            <IdentifierIcon className={styles.identifierIcon} size={inline ? 11 : 12} />
+            <IdentifierIcon
+              className={styles.identifierIcon}
+              size={inline ? ICON_SIZE.xxs : ICON_SIZE.xs}
+            />
           )}
           <Text ellipsis className={styles.metaText}>
             {identifier}
@@ -211,7 +284,7 @@ const WorkMetaLine = ({
           gap={3}
           title={branch.base ? `${branch.head} → ${branch.base}` : branch.head}
         >
-          <LobeIcon icon={GitBranchIcon} size={inline ? 11 : 12} />
+          <LobeIcon icon={GitBranchIcon} />
           <Text ellipsis className={styles.metaText}>
             {branch.head}
           </Text>
@@ -244,23 +317,43 @@ interface WorkSummaryCardProps {
    */
   onOpen?: (item: WorkSummaryItem) => void;
   /**
+   * Draw an artboard's first screens on its `card`. It loads the board as the
+   * signed-in user, so share visitors must not get it.
+   */
+  previewArtboard?: boolean;
+  /**
+   * Show business actions in the title row of the `card` variant, and download
+   * and preview on a file. Only the conversation's own
+   * message cards pass it; other surfaces (galleries, sidebars, share visitors)
+   * keep the card action-free.
+   */
+  showActions?: boolean;
+  /**
    * `card` (default) renders the elevated 36×36 icon-box layout used across the
    * chat portal and the works gallery. `inline` renders a flat row (17px icon,
    * 6px hover fill) for the WorkingSidebar Overview, so a shared card doesn't
-   * dictate the flat sidebar's visual vocabulary.
+   * dictate the flat sidebar's visual vocabulary. `row` is the WorkingSidebar
+   * two-line row: the row-text title, then the meta line and usage.
    */
-  variant?: 'card' | 'inline';
+  variant?: 'card' | 'inline' | 'row';
 }
 
 const WorkSummaryCard = memo<WorkSummaryCardProps>(
-  ({ className, item, onOpen, variant = 'card' }) => {
+  ({ className, item, onOpen, previewArtboard, showActions, variant = 'card' }) => {
     const { t } = useTranslation('chat');
     const { t: tTopic } = useTranslation('topic');
+    const density = useDensityTokens();
     const openCanvas = useChatStore((s) => s.openCanvas);
     const openDocument = useChatStore((s) => s.openDocument);
     const openFilePreview = useChatStore((s) => s.openFilePreview);
     const openTaskDetail = useChatStore((s) => s.openTaskDetail);
     const promptResourceDeleted = useResourceDeletedPrompt();
+    const linkAppIcon = useMcpAppStore(
+      (s) =>
+        mcpAppSelectors.linkApp(
+          item.resourceType === 'link' && !getLinkKindIcon(item) ? item.url : undefined,
+        )(s)?.icon,
+    );
     const cost = formatWorkVersionCost(item.totalCost);
     const totalTokens = getWorkVersionTotalTokens(item.event.cumulativeUsage);
     const usage = cost
@@ -276,6 +369,7 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
 
     const descriptor = getWorkTypeDescriptor(item);
     const Icon = descriptor.getIcon(item);
+    const isTileIcon = descriptor.isTileIcon?.(item) ?? false;
     const stateLabelKey = descriptor.getStateLabelKey?.(item);
     const stateLabel = stateLabelKey ? tTopic(stateLabelKey) : undefined;
     const title =
@@ -287,7 +381,25 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
     // (e.g. `QA-1989`, `owner/repo#2`) on the card itself, unless the title
     // already fell back to it.
     const identifier = descriptor.getIdentifier(item);
-    const metaIdentifier = identifier && identifier !== title ? identifier : null;
+    // A collection shows its cover in place of the icon and its image count in the identifier slot.
+    const coverUrl = item.type === 'collection' ? getCollectionCoverUrl(item) : null;
+    const imageCount = item.type === 'collection' ? getCollectionImageCount(item) : null;
+    // The card fans a multi-image collection so it reads as a set; smaller rows keep the cover alone.
+    const fanUrls = item.type === 'collection' ? getCollectionFanUrls(item) : [];
+    const metaIdentifier =
+      imageCount !== null
+        ? t('workingPanel.works.collectionCount', { count: imageCount })
+        : identifier && identifier !== title
+          ? identifier
+          : null;
+    const renderIcon = (size: number) =>
+      coverUrl ? (
+        <img alt="" className={styles.cover} height={size} src={coverUrl} width={size} />
+      ) : linkAppIcon ? (
+        <img alt="" height={size} src={linkAppIcon} width={size} />
+      ) : (
+        <Icon size={size} />
+      );
     const identifierIcon = descriptor.getIdentifierIcon?.(item) ?? null;
     const branch = descriptor.getBranch?.(item) ?? null;
     const description = descriptor.getDescription(item);
@@ -311,6 +423,10 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
       if (!openTarget) return;
 
       switch (openTarget.kind) {
+        case 'artboard': {
+          void openArtboard(openTarget.artboardId);
+          return;
+        }
         case 'canvas': {
           openCanvas(openTarget.canvasId, openTarget.version);
           return;
@@ -324,7 +440,11 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
           return;
         }
         case 'filePreview': {
-          openFilePreview({ fileId: openTarget.fileId });
+          openFilePreview({ fileId: openTarget.fileId, name: openTarget.name });
+          return;
+        }
+        case 'collection': {
+          void openCollectionModal(openTarget);
           return;
         }
         case 'task': {
@@ -343,6 +463,42 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
       );
     }
 
+    if (variant === 'row') {
+      return (
+        <Flexbox
+          horizontal
+          align={'flex-start'}
+          className={cx(styles.row, clickable && styles.rowClickable, className)}
+          gap={density.gap}
+          onClick={clickable ? handleOpen : undefined}
+        >
+          <Center className={styles.rowIcon} title={stateLabel}>
+            {renderIcon(density.iconSize)}
+          </Center>
+          <Flexbox flex={1} style={{ minWidth: 0 }}>
+            <Text ellipsis className={styles.rowTitle} title={title}>
+              {title}
+            </Text>
+            <Flexbox horizontal align={'center'} className={styles.rowMeta} gap={4}>
+              <WorkMetaLine
+                branch={branch}
+                description={description}
+                identifier={metaIdentifier}
+                identifierIcon={identifierIcon}
+                variant={'card'}
+              />
+              {usage && (
+                <Center horizontal className={styles.cost} gap={2} title={usageTitle}>
+                  <LobeIcon icon={usage.icon} />
+                  {usage.value}
+                </Center>
+              )}
+            </Flexbox>
+          </Flexbox>
+        </Flexbox>
+      );
+    }
+
     if (variant === 'inline') {
       return (
         <Flexbox
@@ -353,7 +509,7 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
           onClick={clickable ? handleOpen : undefined}
         >
           <Center className={styles.inlineIcon} title={stateLabel}>
-            <Icon size={17} />
+            {renderIcon(ICON_SIZE.md)}
           </Center>
           <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
             <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
@@ -379,7 +535,14 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
       );
     }
 
-    return (
+    const usageLabel = usage && (
+      <Center horizontal className={styles.cost} gap={2} title={usageTitle}>
+        <LobeIcon icon={usage.icon} />
+        {usage.value}
+      </Center>
+    );
+    const actions = showActions && <WorkCardActions item={item} />;
+    const card = (
       <Flexbox
         horizontal
         align={'center'}
@@ -387,20 +550,31 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
         gap={12}
         onClick={clickable ? handleOpen : undefined}
       >
-        <Flexbox align={'center'} className={styles.icon} justify={'center'} title={stateLabel}>
-          <Icon size={18} />
-        </Flexbox>
+        {fanUrls.length > 1 ? (
+          <CollectionFan urls={fanUrls} />
+        ) : (
+          <Flexbox
+            align={'center'}
+            className={cx(styles.icon, isTileIcon && styles.iconTile)}
+            justify={'center'}
+            title={stateLabel}
+          >
+            {(coverUrl ?? linkAppIcon) ? (
+              <img alt="" className={styles.coverFill} src={coverUrl ?? linkAppIcon} />
+            ) : isTileIcon ? (
+              <Icon className={styles.coverFill} />
+            ) : (
+              <Icon size={ICON_SIZE.lg} />
+            )}
+          </Flexbox>
+        )}
         <Flexbox flex={1} gap={2} style={{ minWidth: 0 }}>
           <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
             <Text ellipsis className={styles.title} style={{ flex: 1 }} title={title}>
               {title}
             </Text>
-            {usage && (
-              <Center horizontal className={styles.cost} gap={2} title={usageTitle}>
-                <LobeIcon icon={usage.icon} />
-                {usage.value}
-              </Center>
-            )}
+            {usageLabel}
+            {actions}
           </Flexbox>
           <WorkMetaLine
             branch={branch}
@@ -410,8 +584,30 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
             variant={'card'}
           />
         </Flexbox>
+        {showActions && !resourceDeleted && openTarget?.kind === 'filePreview' && (
+          <FileWorkActions
+            fileId={openTarget.fileId}
+            name={openTarget.name ?? title}
+            onPreview={handleOpen}
+          />
+        )}
       </Flexbox>
     );
+
+    if (item.type === 'artboard' && previewArtboard && !resourceDeleted)
+      return (
+        <ArtboardWorkCard
+          actions={actions}
+          className={className}
+          fallback={card}
+          item={item}
+          title={title}
+          usage={item.totalCost === 0 ? null : usageLabel}
+          onOpen={clickable ? handleOpen : undefined}
+        />
+      );
+
+    return card;
   },
 );
 

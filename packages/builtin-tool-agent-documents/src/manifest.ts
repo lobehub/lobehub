@@ -28,12 +28,12 @@ export const AgentDocumentsManifest: BuiltinToolManifest = {
           hintIsSkill: {
             default: false,
             description:
-              'Set true only when the document captures reusable procedural knowledge or durable agent behavior.',
+              'Set true only when the document captures reusable procedural knowledge or durable agent behavior. When the user explicitly asks for a skill, use createSkill of the Skills tool instead of this document.',
             type: 'boolean',
           },
           parentId: {
             description:
-              'Parent to create the document under: a folder, or a document such as the workflow/SOP whose run this document records. Pass its "documentId" (or "id") from listDocuments or createFolder. Omit to create at the root. Fails if the parent does not exist.',
+              'Parent to create the document under: a folder, or a document such as the workflow/SOP whose run this document records. Pass its "documentId" (or "id") from listDocuments or createFolder. Omit to create at the root. If the parent does not exist, the document is created at the root and the result says so.',
             type: 'string',
           },
           scope: {

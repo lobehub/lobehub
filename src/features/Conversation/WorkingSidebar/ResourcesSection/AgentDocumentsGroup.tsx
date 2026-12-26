@@ -8,44 +8,52 @@ import {
   ActionIcon,
   Center,
   confirmModal,
-  createStaticStyles,
-  cx,
   Empty,
   Flexbox,
+  Icon,
   Spin,
   Text,
   toast,
 } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
 import type { LucideIcon } from 'lucide-react';
-import { EyeIcon, FileTextIcon, GlobeIcon, PencilIcon, Trash2Icon } from 'lucide-react';
+import { FileTextIcon, GlobeIcon, Trash2Icon } from 'lucide-react';
 import type { CSSProperties, DragEvent, MouseEvent } from 'react';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useParams } from 'react-router';
 
 import AsyncError from '@/components/AsyncError';
 import { withErrorBoundary } from '@/components/ErrorBoundary';
-import { buildAgentDocumentPath } from '@/features/AgentDocumentPage/navigation';
+import { SkeletonList } from '@/components/Skeleton/NavPanel/List';
+import { ICON_SIZE } from '@/const/iconSize';
+import {
+  buildAgentDocumentPath,
+  buildAgentSkillPath,
+} from '@/features/AgentDocumentPage/navigation';
 import {
   type AgentDocumentListMutator,
   DocumentExplorerTree,
 } from '@/features/AgentDocumentsExplorer';
+import { buildAgentProfileTabPath } from '@/features/AgentProfileTabs/tabOptions';
+import { createAgentSkillModal } from '@/features/AgentSkillModal';
 import { startSkillDrag } from '@/features/ChatInput/InputEditor/ActionTag/skillDragData';
 import { startDocumentDrag } from '@/features/ChatInput/InputEditor/ReferDocument/documentDragData';
 import {
   filterSkillItems,
-  openRenameSkillModal,
   type SkillListItem,
-  type SkillRowAction,
+  SkillRowActions,
   SkillSection,
   SkillsList,
   SkillsSearchBar,
   useProjectSkills,
 } from '@/features/SkillsList';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { useActiveRouteParams } from '@/hooks/useActiveRouteParams';
+import { showContextMenu } from '@/libs/contextMenu';
 import { agentDocumentService } from '@/services/agentDocument';
 import { useAgentStore } from '@/store/agent';
 import { chatConfigByIdSelectors } from '@/store/agent/selectors';
@@ -55,76 +63,106 @@ import {
   useAgentDocumentStore,
 } from '@/store/agentDocument';
 import { useChatStore } from '@/store/chat';
+import { useDensityTokens } from '@/styles/density';
+import { densityTokens, sidebarRow } from '@/styles/density.stylex';
 import { standardizeIdentifier } from '@/utils/identifier';
 
+import { useAgentOwnedSkillRows, useAgentOwnedSkills } from './AgentOwnedSkills';
 import DeviceLevelSkills from './DeviceLevelSkills';
+import { webDocumentRowMarker } from './markers.stylex';
 import ProjectLevelSkills from './ProjectLevelSkills';
+import { useCanManageUserSkills } from './useCanManageUserSkills';
 import UserLevelSkills, { useUserSkills } from './UserLevelSkills';
+import { useSelectSkill } from './useSelectSkill';
 
 dayjs.extend(relativeTime);
 
 export type ResourceFilter = 'skills' | 'documents' | 'web';
 type DocumentOpenMode = 'portal' | 'route';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  container: css`
-    cursor: pointer;
-    padding: 12px;
-    border-radius: 8px;
-    background: ${cssVar.colorFillTertiary};
-
-    &:hover {
-      background: ${cssVar.colorFillSecondary};
-    }
-  `,
-  containerActive: css`
-    background: ${cssVar.colorFillSecondary};
-  `,
-  description: css`
-    font-size: 12px;
-    line-height: 1.5;
-    color: ${cssVar.colorTextSecondary};
-  `,
-  meta: css`
-    font-size: 12px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  pillActive: css`
-    font-weight: 500;
-    color: ${cssVar.colorText};
-    background: ${cssVar.colorFillSecondary};
-
-    &:hover {
-      background: ${cssVar.colorFillSecondary};
-    }
-  `,
-  pillTab: css`
-    cursor: pointer;
-    user-select: none;
-
-    padding-block: 4px;
-    padding-inline: 12px;
-    border-radius: 999px;
-
-    font-size: 12px;
-    line-height: 1.4;
-    color: ${cssVar.colorTextSecondary};
-
-    background: transparent;
-
-    transition:
-      background ${cssVar.motionDurationFast} ${cssVar.motionEaseInOut},
-      color ${cssVar.motionDurationFast} ${cssVar.motionEaseInOut};
-
-    &:hover {
-      color: ${cssVar.colorText};
-      background: ${cssVar.colorFillTertiary};
-    }
-  `,
-  title: css`
-    font-weight: 500;
-  `,
-}));
+const styles = stylex.create({
+  row: {
+    cursor: 'pointer',
+    position: 'relative',
+    display: 'flex',
+    gap: sidebarRow.gap,
+    alignItems: 'flex-start',
+    paddingBlock: '5px',
+    paddingInline: sidebarRow.paddingInline,
+    borderRadius: sidebarRow.radius,
+    color: cssVar.colorText,
+    backgroundColor: { 'default': 'transparent', ':hover': cssVar.colorFillTertiary },
+    backgroundImage: { 'default': 'none', ':hover': 'none' },
+  },
+  rowActive: {
+    backgroundColor: { 'default': cssVar.colorFillSecondary, ':hover': cssVar.colorFillSecondary },
+  },
+  rowIcon: {
+    display: 'flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: sidebarRow.iconBox,
+    height: sidebarRow.textLineHeight,
+    color: cssVar.colorTextTertiary,
+  },
+  rowText: { display: 'flex', flex: '1', flexDirection: 'column', minWidth: 0 },
+  rowTitle: {
+    overflow: 'hidden',
+    paddingInlineEnd: {
+      default: 0,
+      [stylex.when.ancestor(':hover', webDocumentRowMarker)]:
+        `calc(24px + ${sidebarRow.paddingInline})`,
+      [stylex.when.ancestor(':focus-within', webDocumentRowMarker)]:
+        `calc(24px + ${sidebarRow.paddingInline})`,
+    },
+    fontSize: sidebarRow.textFontSize,
+    lineHeight: sidebarRow.textLineHeight,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  rowMeta: {
+    fontSize: sidebarRow.metaFontSize,
+    lineHeight: '18px',
+    color: cssVar.colorTextTertiary,
+  },
+  rowActions: {
+    position: 'absolute',
+    insetBlockStart: '3px',
+    insetInlineEnd: sidebarRow.paddingInline,
+    pointerEvents: {
+      default: 'none',
+      [stylex.when.ancestor(':hover', webDocumentRowMarker)]: 'auto',
+      [stylex.when.ancestor(':focus-within', webDocumentRowMarker)]: 'auto',
+    },
+    opacity: {
+      default: 0,
+      [stylex.when.ancestor(':hover', webDocumentRowMarker)]: 1,
+      [stylex.when.ancestor(':focus-within', webDocumentRowMarker)]: 1,
+    },
+    transition: 'opacity 0.12s',
+  },
+  pillActive: {
+    fontWeight: 500,
+    color: cssVar.colorText,
+    backgroundColor: { 'default': cssVar.colorFillSecondary, ':hover': cssVar.colorFillSecondary },
+    backgroundImage: { 'default': 'none', ':hover': 'none' },
+  },
+  pillTab: {
+    cursor: 'pointer',
+    userSelect: 'none',
+    paddingBlock: '4px',
+    paddingInline: densityTokens['--lobe-density-content-gap'],
+    borderRadius: '999px',
+    fontSize: '12px',
+    lineHeight: 1.4,
+    color: { 'default': cssVar.colorTextSecondary, ':hover': cssVar.colorText },
+    backgroundColor: { 'default': 'transparent', ':hover': cssVar.colorFillTertiary },
+    backgroundImage: { 'default': 'none', ':hover': 'none' },
+    transition: `background ${cssVar.motionDurationFast} ${cssVar.motionEaseInOut},
+      color ${cssVar.motionDurationFast} ${cssVar.motionEaseInOut}`,
+  },
+});
 
 const FILTER_OPTIONS = [
   { labelKey: 'workingPanel.resources.filter.skills', value: 'skills' },
@@ -160,6 +198,7 @@ const DocumentItem = memo<DocumentItemProps>(
     onOpenDocument,
   }) => {
     const { t } = useTranslation(['chat', 'common']);
+    const { iconSize } = useDensityTokens();
 
     const [deleting, setDeleting] = useState(false);
 
@@ -214,38 +253,38 @@ const DocumentItem = memo<DocumentItemProps>(
       });
     };
 
+    const meta = [description, updatedAtLabel].filter(Boolean).join(' · ');
+
     return (
-      <Flexbox
-        horizontal
-        align={'flex-start'}
-        className={`${styles.container} ${isActive ? styles.containerActive : ''}`}
-        gap={8}
+      <div
+        {...stylex.props(styles.row, isActive && styles.rowActive, webDocumentRowMarker)}
         onClick={handleOpen}
       >
-        <IconComponent size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-        <Flexbox gap={4} style={{ flex: 1, minWidth: 0 }}>
-          <Flexbox horizontal align={'center'} distribution={'space-between'}>
-            <Text ellipsis className={styles.title}>
-              {title}
-            </Text>
-            {!hideDelete && (
-              <ActionIcon
-                icon={Trash2Icon}
-                loading={deleting}
-                size={'small'}
-                title={t('delete', { ns: 'common' })}
-                onClick={handleDelete}
-              />
-            )}
-          </Flexbox>
-          {description && (
-            <Text className={styles.description} ellipsis={{ rows: 2 }}>
-              {description}
+        <span {...stylex.props(styles.rowIcon)}>
+          <IconComponent size={iconSize} />
+        </span>
+        <span {...stylex.props(styles.rowText)}>
+          <span {...stylex.props(styles.rowTitle)} title={title}>
+            {title}
+          </span>
+          {meta && (
+            <Text className={stylex.props(styles.rowMeta).className} ellipsis={{ rows: 2 }}>
+              {meta}
             </Text>
           )}
-          {updatedAtLabel && <Text className={styles.meta}>{updatedAtLabel}</Text>}
-        </Flexbox>
-      </Flexbox>
+        </span>
+        {!hideDelete && (
+          <span {...stylex.props(styles.rowActions)}>
+            <ActionIcon
+              icon={Trash2Icon}
+              loading={deleting}
+              size={'small'}
+              title={t('delete', { ns: 'common' })}
+              onClick={handleDelete}
+            />
+          </span>
+        )}
+      </div>
     );
   },
 );
@@ -294,6 +333,8 @@ const buildSkillBundleViews = (data: AgentDocumentListItem[]): SkillBundleView[]
 
 interface AgentDocumentsGroupProps {
   activeFilter?: ResourceFilter;
+  /** The WorkingSidebar row system for the document tree and the loading / error states. */
+  compact?: boolean;
   /** Bound remote device id (device mode); skills are then scanned over RPC. */
   deviceId?: string;
   /**
@@ -303,7 +344,15 @@ interface AgentDocumentsGroupProps {
    * fetches only once the user actually opens the resources panel.
    */
   enabled?: boolean;
+  /** Called when a filter tab is clicked, so a controlled `activeFilter` can follow it. */
+  onFilterChange?: (filter: ResourceFilter) => void;
   openMode?: DocumentOpenMode;
+  /**
+   * The standalone Documents / Skills page sidebar (`/agent/:aid/docs`,
+   * `/agent/:aid/skills/:skillId`): offers only those two tabs and behaves as
+   * on a document page even when no document is open.
+   */
+  pageMode?: boolean;
   showFilterTabs?: boolean;
   showLocalProjectSkills?: boolean;
   style?: CSSProperties;
@@ -313,22 +362,31 @@ interface AgentDocumentsGroupProps {
 const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
   ({
     activeFilter: controlledFilter,
+    compact,
     deviceId,
     enabled = true,
+    onFilterChange,
     openMode,
+    pageMode = false,
     showFilterTabs = true,
     showLocalProjectSkills = false,
     style,
     workingDirectory,
   }) => {
     const { t } = useTranslation('chat');
-    const { t: tCommon } = useTranslation('common');
 
     const agentId = useAgentStore((s) => s.activeAgentId);
-    const { docId } = useParams<{ docId?: string }>();
+    const canManageUserSkills = useCanManageUserSkills(agentId || '');
+    // The docs page sidebar is portal'd into the shell on desktop, outside the tab
+    // router; read the active tab's params so the open document / skill stays lit.
+    const { docId, skillId: activeSkillId } = useActiveRouteParams<{
+      docId?: string;
+      skillId?: string;
+    }>();
     const navigate = useWorkspaceAwareNavigate();
     const openDocument = useChatStore((s) => s.openDocument);
-    const isDocumentMode = !!docId;
+    const isDocumentMode = !!docId || pageMode;
+    const canManageSkills = !isDocumentMode && canManageUserSkills;
     const resolvedOpenMode = openMode ?? (isDocumentMode ? 'route' : 'portal');
     const isLocalEnabled = useAgentStore((s) =>
       agentId ? chatConfigByIdSelectors.isLocalSystemEnabledById(agentId)(s) : false,
@@ -359,7 +417,16 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
     // Mirror what each child component reads so the parent can decide the
     // section layout (flat when a single source has items, sectioned otherwise).
     // Both hooks are SWR-deduped against their respective child fetches.
-    const userSkillItems = useUserSkills(enabled);
+    // Include disabled inventory so the management entry survives disabling every skill.
+    const userSkillItems = useUserSkills(enabled, canManageSkills);
+    // The agent's own registry skills: they belong to this agent alone, so they
+    // share one list with its document skills under "This agent".
+    const {
+      error: ownedSkillsError,
+      isLoading: isOwnedSkillsLoading,
+      items: ownedSkillItems,
+      revalidate: revalidateOwnedSkills,
+    } = useAgentOwnedSkills(agentId || undefined, enabled);
     const {
       deviceItems: deviceSkillItems,
       error: projectSkillsError,
@@ -399,7 +466,6 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       () =>
         skillBundleViews.map(({ bundle, files }) => ({
           description: bundle.description ?? undefined,
-          fileCount: files.length,
           files,
           id: bundle.documentId,
           name: bundle.title || bundle.filename || '',
@@ -407,10 +473,40 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       [skillBundleViews],
     );
 
-    const matchedSkillItems = useMemo(
-      () => filterSkillItems(skillItems, skillSearchQuery),
-      [skillItems, skillSearchQuery],
+    // One list of everything that belongs to this agent: its registry skills,
+    // then its document skills. The row handlers below dispatch by source.
+    const agentSkillItems = useMemo(
+      () => [...ownedSkillItems, ...skillItems],
+      [ownedSkillItems, skillItems],
     );
+
+    const matchedAgentSkillItems = useMemo(
+      () => filterSkillItems(agentSkillItems, skillSearchQuery),
+      [agentSkillItems, skillSearchQuery],
+    );
+
+    // The open skill's page has nothing left to show once the skill is gone:
+    // move to its neighbour, or to the agent's Skills page after the last one.
+    const leaveRemovedSkill = useCallback(
+      ({ id }: { id: string }) => {
+        if (!agentId || id !== activeSkillId) return;
+        const index = ownedSkillItems.findIndex((item) => item.id === id);
+        const next = ownedSkillItems[index + 1] ?? ownedSkillItems[index - 1];
+        navigate(
+          next
+            ? buildAgentSkillPath(agentId, next.id)
+            : buildAgentProfileTabPath(agentId, 'skills'),
+          { replace: true },
+        );
+      },
+      [activeSkillId, agentId, navigate, ownedSkillItems],
+    );
+
+    const ownedRows = useAgentOwnedSkillRows({
+      agentId: agentId || '',
+      canManage: canManageUserSkills,
+      onRemoved: leaveRemovedSkill,
+    });
 
     const openAgentDocument = useCallback(
       (documentId: string, agentDocumentId?: string) => {
@@ -458,110 +554,193 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       [openAgentDocument, skillBundleViews],
     );
 
+    const findSkillBundleView = useCallback(
+      (item: SkillListItem) => skillBundleViews.find(({ bundle }) => bundle.documentId === item.id),
+      [skillBundleViews],
+    );
+
+    const previewAgentSkill = useCallback(
+      (item: SkillListItem) => {
+        const view = findSkillBundleView(item);
+        if (!agentId || !view) return;
+        createAgentSkillModal({ agentDocumentId: view.bundle.id, agentId, title: item.name });
+      },
+      [agentId, findSkillBundleView],
+    );
+
+    const confirmDeleteAgentSkill = useCallback(
+      (item: SkillListItem) => {
+        const view = findSkillBundleView(item);
+        if (!agentId || !view) return;
+        const { bundle, pathToDocumentId } = view;
+        const deleteSkill = async () => {
+          try {
+            const { deleted } = await agentDocumentService.removeDocument({
+              agentId,
+              documentId: bundle.documentId,
+              id: bundle.id,
+              withChildren: true,
+            });
+            if (!deleted) {
+              toast.error(t('workingPanel.skills.delete.error'));
+              return;
+            }
+            useChatStore
+              .getState()
+              .removeDocumentViews(new Set([bundle.documentId, ...pathToDocumentId.values()]));
+            toast.success(t('workingPanel.skills.delete.success'));
+          } catch (error) {
+            toast.error(
+              error instanceof Error ? error.message : t('workingPanel.skills.delete.error'),
+            );
+          }
+        };
+
+        confirmModal({
+          cancelText: t('cancel', { ns: 'common' }),
+          content: t('workingPanel.skills.delete.content'),
+          okButtonProps: { danger: true },
+          okText: t('delete', { ns: 'common' }),
+          onOk: deleteSkill,
+          title: t('workingPanel.skills.delete.title', { name: item.name }),
+        });
+      },
+      [agentId, findSkillBundleView, t],
+    );
+
+    const handleAgentSkillContextMenu = useCallback(
+      (item: SkillListItem, event: MouseEvent) => {
+        if (!agentId || !findSkillBundleView(item)) return;
+        event.preventDefault();
+        showContextMenu([
+          {
+            danger: true,
+            icon: <Trash2Icon size={ICON_SIZE.sm} />,
+            key: 'delete',
+            label: t('delete', { ns: 'common' }),
+            onClick: () => confirmDeleteAgentSkill(item),
+            sfSymbol: 'trash',
+          },
+        ]);
+      },
+      [agentId, confirmDeleteAgentSkill, findSkillBundleView, t],
+    );
+
+    const getAgentSkillIdentifier = useCallback(
+      (item: SkillListItem) => {
+        const filename = skillBundleViews.find((view) => view.bundle.documentId === item.id)?.bundle
+          .filename;
+        return filename ? buildAgentSkillIdentifier(filename) : undefined;
+      },
+      [skillBundleViews],
+    );
+    const selectAgentSkill = useSelectSkill('agentSkill', getAgentSkillIdentifier);
+
     // The runtime resolves these via the `agent-skills:<filename>` identifier
     // (built from the shared const helper so the prefix stays in lockstep with
     // the server-side resolver). Display label keeps the human-readable title.
     const handleAgentSkillDragStart = useCallback(
       (item: SkillListItem, event: DragEvent) => {
-        const view = skillBundleViews.find((v) => v.bundle.documentId === item.id);
-        const filename = view?.bundle.filename;
-        if (!filename) return;
+        const type = getAgentSkillIdentifier(item);
+        if (!type) return;
         startSkillDrag(event, {
           category: 'agentSkill',
           label: item.name,
-          type: buildAgentSkillIdentifier(filename),
+          type,
         });
       },
-      [skillBundleViews],
+      [getAgentSkillIdentifier],
     );
 
-    // Agent skills are document bundles, so view / rename / delete map onto the
-    // agent-document service (`item.id` is the bundle's documentId; the service
-    // keys off the row id carried on the bundle).
-    const getAgentSkillActions = useCallback(
-      (item: SkillListItem): SkillRowAction[] => {
-        const view = skillBundleViews.find((v) => v.bundle.documentId === item.id);
-        const rowId = view?.bundle.id;
-        return [
-          {
-            icon: EyeIcon,
-            key: 'view',
-            label: t('workingPanel.skills.actions.view'),
-            onClick: openAgentSkill,
-            sfSymbol: 'eye',
-          },
-          {
-            disabled: !rowId,
-            icon: PencilIcon,
-            key: 'rename',
-            label: t('workingPanel.skills.actions.rename'),
-            onClick: () => {
-              if (!rowId) return;
-              openRenameSkillModal({
-                currentName: item.name,
-                onSubmit: async (newName) => {
-                  try {
-                    await agentDocumentService.renameDocument({
-                      agentId: agentId!,
-                      id: rowId,
-                      newTitle: newName,
-                    });
-                    await mutate();
-                    return undefined;
-                  } catch (error) {
-                    return error instanceof Error
-                      ? error.message
-                      : t('workingPanel.skills.rename.error');
-                  }
-                },
-              });
-            },
-            sfSymbol: 'pencil',
-          },
-          {
-            danger: true,
-            disabled: !rowId,
-            icon: Trash2Icon,
-            key: 'delete',
-            label: t('workingPanel.skills.actions.delete'),
-            onClick: () => {
-              if (!rowId) return;
-              confirmModal({
-                cancelText: tCommon('cancel'),
-                content: t('workingPanel.skills.delete.agentConfirm', { name: item.name }),
-                okButtonProps: { danger: true },
-                okText: tCommon('delete'),
-                onOk: async () => {
-                  try {
-                    // A skill bundle always holds its SKILL.md and resources.
-                    await agentDocumentService.removeDocument({
-                      agentId: agentId!,
-                      id: rowId,
-                      withChildren: true,
-                    });
-                    await mutate();
-                    toast.success(t('workingPanel.skills.delete.success'));
-                  } catch (error) {
-                    toast.error(
-                      error instanceof Error
-                        ? error.message
-                        : t('workingPanel.skills.delete.error'),
-                    );
-                  }
-                },
-                title: t('workingPanel.skills.delete.title'),
-              });
-            },
-            sfSymbol: 'trash',
-          },
-        ];
+    // The merged agent list: registry rows go to the owned-skill handlers,
+    // document rows to the document-skill ones.
+    const {
+      handleContextMenu: handleOwnedSkillContextMenu,
+      handleDragStart: handleOwnedSkillDragStart,
+      isOwned,
+      openDetail: openOwnedSkill,
+      prefetchOnHover: prefetchOwnedSkill,
+      renderExtra: renderOwnedSkillExtra,
+      selectSkill: selectOwnedSkill,
+    } = ownedRows;
+
+    // On the standalone page an own skill opens its page; in the chat it opens the modal.
+    const openMergedAgentSkill = useCallback(
+      (item: SkillListItem) => {
+        if (!isOwned(item)) return openAgentSkill(item);
+        if (resolvedOpenMode === 'route' && agentId)
+          return navigate(buildAgentSkillPath(agentId, item.id));
+        openOwnedSkill(item);
       },
-      [agentId, mutate, openAgentSkill, skillBundleViews, t, tCommon],
+      [agentId, isOwned, navigate, openAgentSkill, openOwnedSkill, resolvedOpenMode],
+    );
+
+    // Both pickers exist only while a composer is mounted; otherwise a click opens the skill.
+    const selectMergedAgentSkill = useMemo(
+      () =>
+        isDocumentMode || !selectAgentSkill || !selectOwnedSkill
+          ? undefined
+          : (item: SkillListItem) =>
+              isOwned(item) ? selectOwnedSkill(item) : selectAgentSkill(item),
+      [isDocumentMode, isOwned, selectAgentSkill, selectOwnedSkill],
+    );
+
+    const handleMergedAgentSkillContextMenu = useCallback(
+      (item: SkillListItem, event: MouseEvent) => {
+        if (isOwned(item)) return handleOwnedSkillContextMenu(item, event);
+        if (canManageUserSkills) handleAgentSkillContextMenu(item, event);
+      },
+      [canManageUserSkills, handleAgentSkillContextMenu, handleOwnedSkillContextMenu, isOwned],
+    );
+
+    const handleMergedAgentSkillDragStart = useCallback(
+      (item: SkillListItem, event: DragEvent) =>
+        isOwned(item)
+          ? handleOwnedSkillDragStart(item, event)
+          : handleAgentSkillDragStart(item, event),
+      [handleAgentSkillDragStart, handleOwnedSkillDragStart, isOwned],
+    );
+
+    // Document skills get the same hover actions as registry ones: preview in a
+    // modal, and delete when the viewer may manage this agent's skills.
+    const renderMergedAgentSkillExtra = useCallback(
+      (item: SkillListItem) => {
+        if (isOwned(item)) return renderOwnedSkillExtra(item);
+        return (
+          <SkillRowActions
+            menuItems={
+              canManageUserSkills
+                ? [
+                    {
+                      danger: true,
+                      icon: <Icon icon={Trash2Icon} />,
+                      key: 'delete',
+                      label: t('delete', { ns: 'common' }),
+                      onClick: () => confirmDeleteAgentSkill(item),
+                    },
+                  ]
+                : undefined
+            }
+            onPreview={() => previewAgentSkill(item)}
+          />
+        );
+      },
+      [
+        canManageUserSkills,
+        confirmDeleteAgentSkill,
+        isOwned,
+        previewAgentSkill,
+        renderOwnedSkillExtra,
+        t,
+      ],
     );
 
     if (!agentId) return null;
 
-    if (isLoading) {
+    // The Skills tab only merges document skills into its list, so it shows the
+    // skills it already has rather than waiting for the whole document list.
+    if (isLoading && activeFilter !== 'skills') {
+      if (compact) return <SkeletonList compact rows={6} />;
       return (
         <Center flex={1} paddingBlock={24}>
           <Spin size="large" />
@@ -570,6 +749,17 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
     }
 
     if (error) {
+      if (compact)
+        return (
+          <AsyncError
+            align={'start'}
+            error={error}
+            variant={'inline'}
+            onRetry={() => {
+              void mutate();
+            }}
+          />
+        );
       return (
         <Center flex={1} paddingBlock={24}>
           <AsyncError
@@ -589,69 +779,89 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
     };
 
     const renderAgentSkillsList = () => (
-      <SkillsList
-        getRowActions={getAgentSkillActions}
-        items={matchedSkillItems}
-        onOpenFile={openAgentSkillFile}
-        onOpenSkill={openAgentSkill}
-        onSkillDragStart={handleAgentSkillDragStart}
-      />
+      <Flexbox gap={1}>
+        {matchedAgentSkillItems.length > 0 && (
+          <SkillsList
+            compact
+            activeSkillId={activeSkillId}
+            items={matchedAgentSkillItems}
+            renderSkillExtra={renderMergedAgentSkillExtra}
+            onOpenFile={openAgentSkillFile}
+            onOpenSkill={openMergedAgentSkill}
+            onSelectSkill={selectMergedAgentSkill}
+            onSkillContextMenu={handleMergedAgentSkillContextMenu}
+            onSkillDragStart={handleMergedAgentSkillDragStart}
+            // In the chat a click picks the skill for the composer instead of opening it.
+            onSkillHover={resolvedOpenMode === 'route' ? prefetchOwnedSkill : undefined}
+          />
+        )}
+        {!!ownedSkillsError && (
+          <AsyncError
+            align={'start'}
+            error={ownedSkillsError}
+            variant={'inline'}
+            onRetry={() => {
+              void revalidateOwnedSkills();
+            }}
+          />
+        )}
+      </Flexbox>
     );
 
     const renderSkills = () => {
-      // Sections render in fixed order — agent → project → device → user — and each one
-      // hides itself when it has nothing to show. When exactly one source has
-      // items we drop the group header and render the list flat (no redundant
-      // "User skills 1" label above a single row). When everything is empty we
-      // fall back to a single placeholder.
-      const hasAgent = skillItems.length > 0;
+      // This is an invocation picker for agent/project/device/user skills, not a
+      // full capability inventory. Builtin bundles intentionally keep their existing
+      // slash/profile entry points instead of being copied into this sidebar.
+      // The agent's registry and document skills come first as one list, then the
+      // project, device and user sections. Each section hides itself when it has nothing to show, and a
+      // single remaining source renders flat (no redundant header).
+      // A failed own-skill fetch keeps the agent section up, carrying its retry.
+      const hasAgent = agentSkillItems.length > 0 || !!ownedSkillsError;
       const hasProject = showProjectSkills && projectSkillItems.length > 0;
       const hasDevice = showProjectSkills && deviceSkillItems.length > 0;
       const hasUser = userSkillItems.length > 0;
-      const activeCount =
-        (hasAgent ? 1 : 0) + (hasProject ? 1 : 0) + (hasDevice ? 1 : 0) + (hasUser ? 1 : 0);
+      const otherCount = (hasProject ? 1 : 0) + (hasDevice ? 1 : 0) + (hasUser ? 1 : 0);
+      const activeCount = (hasAgent ? 1 : 0) + otherCount;
+      const isAgentLoading = isOwnedSkillsLoading || isLoading;
+      const isOtherLoading = showProjectSkills && isProjectSkillsLoading;
+
+      const loadingOrEmpty = (loading: boolean, emptyText: string) => {
+        if (loading) return <SkeletonList compact rows={6} />;
+        return (
+          <Center flex={1} paddingBlock={24}>
+            <Empty description={emptyText} icon={SkillsIcon} />
+          </Center>
+        );
+      };
 
       if (activeCount === 0) {
         if (showProjectSkills && projectSkillsError) {
-          return (
-            <Center flex={1} paddingBlock={24}>
-              <AsyncError error={projectSkillsError} variant={'block'} />
-            </Center>
-          );
+          return <AsyncError align={'start'} error={projectSkillsError} variant={'inline'} />;
         }
 
         // Project skills refetch on a working-directory switch (new SWR key →
         // empty items while in flight). Show the loader instead of flashing the
         // empty placeholder when there's nothing else to render yet.
-        if (showProjectSkills && isProjectSkillsLoading) {
-          return (
-            <Center flex={1} paddingBlock={24}>
-              <Spin size="large" />
-            </Center>
-          );
-        }
-        return (
-          <Center flex={1} gap={8} paddingBlock={24}>
-            <Empty description={t('workingPanel.skills.empty')} icon={SkillsIcon} />
-          </Center>
-        );
+        return loadingOrEmpty(isOtherLoading || isAgentLoading, t('workingPanel.skills.empty'));
       }
 
       // `flat` keys off the unfiltered sources so typing doesn't make headers jump.
       const flat = activeCount === 1;
-      const hasMatchedAgent = matchedSkillItems.length > 0;
+
+      const hasMatchedAgent = matchedAgentSkillItems.length > 0 || !!ownedSkillsError;
       const hasMatchedProject =
         hasProject && filterSkillItems(projectSkillItems, skillSearchQuery).length > 0;
       const hasMatchedDevice =
         hasDevice && filterSkillItems(deviceSkillItems, skillSearchQuery).length > 0;
       const hasMatchedUser = filterSkillItems(userSkillItems, skillSearchQuery).length > 0;
       const hasMatch = hasMatchedAgent || hasMatchedProject || hasMatchedDevice || hasMatchedUser;
+      const showUser = hasUser;
 
       return (
-        <Flexbox gap={16} style={{ paddingBottom: 16 }}>
+        <Flexbox gap={12}>
           <SkillsSearchBar onSearch={setSkillSearchQuery} />
-          {!hasMatch && (
-            <Center flex={1} gap={8} paddingBlock={24}>
+          {!hasMatch && !(showUser && canManageSkills) && (
+            <Center flex={1} paddingBlock={24}>
               <Empty description={t('workingPanel.skills.noSearchResults')} icon={SkillsIcon} />
             </Center>
           )}
@@ -660,8 +870,9 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
               renderAgentSkillsList()
             ) : (
               <SkillSection
+                compact
                 sectionHeader={{
-                  count: matchedSkillItems.length,
+                  count: matchedAgentSkillItems.length,
                   title: t('workingPanel.skills.section.agent'),
                 }}
               >
@@ -684,7 +895,17 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
               workingDirectory={workingDirectory!}
             />
           )}
-          {hasMatchedUser && <UserLevelSkills hideHeader={flat} searchQuery={skillSearchQuery} />}
+          {showUser && (
+            <UserLevelSkills
+              hideHeader={flat}
+              searchQuery={skillSearchQuery}
+              onManage={
+                canManageSkills
+                  ? () => navigate(buildAgentProfileTabPath(agentId, 'skills'))
+                  : undefined
+              }
+            />
+          )}
         </Flexbox>
       );
     };
@@ -696,6 +917,7 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
         <DocumentExplorerTree
           agentId={agentId}
           data={documentsData}
+          density={compact ? 'compact' : 'default'}
           mutate={mutate}
           style={{ height: '100%' }}
           onDocumentDragStart={handleDocumentDragStart}
@@ -707,13 +929,13 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
     const renderWeb = () => {
       if (webData.length === 0) {
         return (
-          <Center flex={1} gap={8} paddingBlock={24}>
+          <Center flex={1} paddingBlock={24}>
             <Empty description={t('workingPanel.resources.empty')} icon={GlobeIcon} />
           </Center>
         );
       }
       return (
-        <Flexbox gap={8}>
+        <Flexbox gap={1}>
           {webData.map((doc) => (
             <DocumentItem
               activeDocumentIdentifier={activeDocumentIdentifier}
@@ -738,10 +960,13 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
               return (
                 <div
                   aria-selected={active}
-                  className={cx(styles.pillTab, active && styles.pillActive)}
+                  {...stylex.props(styles.pillTab, active && styles.pillActive)}
                   key={option.value}
                   role={'tab'}
-                  onClick={() => setFilter(option.value)}
+                  onClick={() => {
+                    setFilter(option.value);
+                    onFilterChange?.(option.value);
+                  }}
                 >
                   {t(option.labelKey)}
                 </div>

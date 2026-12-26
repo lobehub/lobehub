@@ -678,14 +678,14 @@ const createFakeProc = ({
   const writes: string[] = [];
   proc.stdout = stdout;
   proc.stderr = stderr;
-  proc.stdin = {
+  proc.stdin = Object.assign(new EventEmitter(), {
     end: vi.fn(),
     write: vi.fn((chunk: string, cb?: () => void) => {
       writes.push(chunk);
       cb?.();
       return true;
     }),
-  };
+  });
   proc.kill = vi.fn();
   proc.killed = false;
   let started = false;
@@ -1639,9 +1639,9 @@ describe('HeterogeneousAgentCtr', () => {
           commandPath: 'claude',
           cwd: FAKE_DESKTOP_PATH,
           operationId: 'op-test',
+          replayUserMessages: true,
           stdinPayload: expect.stringContaining('watch ci'),
-          // `Read` on an image echoes base64; without this the SDK path would
-          // persist an `[Image: …]` placeholder instead of a thumbnail.
+          // `Read` on an image echoes base64; without it an `[Image: …]` placeholder is stored.
           uploadImage: expect.any(Function),
         }),
       );
@@ -3712,12 +3712,11 @@ describe('HeterogeneousAgentCtr', () => {
     });
 
     it('uses codex exec resume syntax when continuing an existing thread', async () => {
-      const { cliArgs } = await runSendPrompt('continue', { resumeSessionId: 'thread_abc' });
+      const { cliArgs } = await runSendPrompt('continue', { cwd: '/wt', resumeSessionId: 'th' });
 
-      expect(cliArgs.slice(0, 2)).toEqual(['exec', 'resume']);
-      expect(cliArgs).toContain('thread_abc');
+      expect(cliArgs.slice(0, 4)).toEqual(['exec', '-C', '/wt', 'resume']);
       expect(cliArgs).not.toContain('--resume');
-      expect(cliArgs.at(-2)).toBe('thread_abc');
+      expect(cliArgs.at(-2)).toBe('th');
       expect(cliArgs.at(-1)).toBe('-');
     });
 
@@ -4600,7 +4599,7 @@ describe('HeterogeneousAgentCtr', () => {
       nextFakeProc = null;
     });
 
-    it('uses the self-contained embedded CLI instead of a global lh from PATH', async () => {
+    it('runs the embedded CLI entry instead of a global lh from PATH', async () => {
       const proc = createGatewayCliProc();
       nextFakeProc = proc;
       const ctr = new HeterogeneousAgentCtr(createAgentAppOptions(appStoragePath) as any);
@@ -4611,7 +4610,7 @@ describe('HeterogeneousAgentCtr', () => {
       const [spawnCall] = spawnCalls;
       expect(spawnCall.command).toBe(process.execPath);
       expect(spawnCall.args.slice(0, 7)).toEqual([
-        path.normalize('/fake/cli/dist/index.js'),
+        path.join('/fake/userData', 'ota', 'cli', 'entry.mjs'),
         'hetero',
         'exec',
         '--type',
@@ -4754,9 +4753,7 @@ describe('HeterogeneousAgentCtr', () => {
     });
 
     it('rejects before spawn when the embedded CLI is missing', async () => {
-      vi.mocked(existsSync).mockImplementation(
-        (candidate) => candidate !== '/fake/cli/dist/index.js',
-      );
+      vi.mocked(existsSync).mockImplementation((c) => !/(index\.js|entry\.mjs)$/.test(String(c)));
       const ctr = new HeterogeneousAgentCtr(createAgentAppOptions(appStoragePath) as any);
 
       await expect(ctr.spawnLhHeteroExec(params)).resolves.toEqual({
@@ -4988,13 +4985,13 @@ describe('HeterogeneousAgentCtr', () => {
       const stderr = new PassThrough();
       proc.stdout = stdout;
       proc.stderr = stderr;
-      proc.stdin = {
+      proc.stdin = Object.assign(new EventEmitter(), {
         end: vi.fn(),
         write: vi.fn((_chunk: any, cb?: () => void) => {
           cb?.();
           return true;
         }),
-      };
+      });
       proc.kill = vi.fn();
       proc.killed = false;
       proc.__start = () => {
@@ -5111,13 +5108,13 @@ describe('HeterogeneousAgentCtr', () => {
       const stderr = new PassThrough();
       proc.stdout = stdout;
       proc.stderr = stderr;
-      proc.stdin = {
+      proc.stdin = Object.assign(new EventEmitter(), {
         end: vi.fn(),
         write: vi.fn((_chunk: any, cb?: () => void) => {
           cb?.();
           return true;
         }),
-      };
+      });
       proc.kill = vi.fn();
       proc.killed = false;
 

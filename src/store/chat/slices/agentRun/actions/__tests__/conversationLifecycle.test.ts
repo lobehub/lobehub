@@ -118,7 +118,7 @@ afterEach(() => {
 // Helper to create context for testing
 const createTestContext = (agentId: string = TEST_IDS.SESSION_ID) => ({
   agentId,
-  topicId: null,
+  topicId: null as string | null,
   threadId: null,
 });
 
@@ -378,11 +378,9 @@ describe('ConversationLifecycle actions', () => {
           expect.any(Object),
           { creationOrigin: 'client' },
         );
-        expect(createCompressionGroupSpy).toHaveBeenCalledWith({
-          agentId,
-          messageIds: ['user-1', 'assistant-1'],
-          topicId,
-        });
+        expect(createCompressionGroupSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ agentId, messageIds: ['user-1', 'assistant-1'], topicId }),
+        );
       });
 
       it('should not process AI when onlyAddUserMessage is true', async () => {
@@ -1881,7 +1879,7 @@ describe('ConversationLifecycle actions', () => {
       it('should snapshot the agent model onto the newTopic (top-level) when the send creates the topic', async () => {
         const { result } = renderHook(() => useChatStore());
         const agentId = TEST_IDS.SESSION_ID;
-        vi.spyOn(aiModelSelectors, 'isModelHasReasoningExtendParams').mockReturnValue(() => true);
+        vi.spyOn(aiModelSelectors, 'isModelHasReasoningControls').mockReturnValue(() => true);
         let loaded = false;
         vi.spyOn(aiModelSelectors, 'isModelReasoningConfigLoaded').mockReturnValue(() => loaded);
         vi.spyOn(useAiInfraStore.getState(), 'ensureModelReasoningConfig').mockImplementation(
@@ -1890,7 +1888,7 @@ describe('ConversationLifecycle actions', () => {
             loaded = true;
           },
         );
-        vi.spyOn(aiModelSelectors, 'modelReasoningConfig').mockReturnValue(() => ({
+        vi.spyOn(aiModelSelectors, 'modelReasoningPin').mockReturnValue(() => ({
           reasoningEffort: 'high',
         }));
         const newTopicId = TEST_IDS.NEW_TOPIC_ID;
@@ -2561,8 +2559,6 @@ describe('ConversationLifecycle actions', () => {
               executionTarget: 'local',
               workingDirByDevice: { [deviceId]: { path: '/repo/lobehub' } },
             },
-            // No execution environment at all — a directory would be noise, and
-            // By Project would file plain chats under a project they never used.
             chatConfig: { ...createMockAgentConfig().chatConfig, enableAgentMode: false },
           },
         });
@@ -2594,7 +2590,9 @@ describe('ConversationLifecycle actions', () => {
 
         expect(executeGatewayAgentSpy).toHaveBeenCalledWith(
           expect.objectContaining({
-            optimisticTopic: expect.not.objectContaining({ metadata: expect.anything() }),
+            optimisticTopic: expect.objectContaining({
+              metadata: expect.objectContaining({ workingDirectory: '/repo/lobehub' }),
+            }),
           }),
         );
       });
@@ -4215,7 +4213,7 @@ describe('ConversationLifecycle actions', () => {
         expect(result.current.executeClientAgent).not.toHaveBeenCalled();
       });
 
-      it('runs a workspace Codex local-device override in the desktop heterogeneous runtime', async () => {
+      it("runs a private workspace agent owner's Codex local-device override in the desktop heterogeneous runtime", async () => {
         mockConstEnv.isDesktop = true;
         setupMockSelectors({
           agentConfig: {
@@ -4229,7 +4227,7 @@ describe('ConversationLifecycle actions', () => {
 
         const { agentByIdSelectors } = await import('@/store/agent/selectors');
         vi.spyOn(agentByIdSelectors, 'getAgentById').mockReturnValue(
-          () => ({ visibility: 'public', workspaceId: 'workspace-1' }) as any,
+          () => ({ visibility: 'private', workspaceId: 'workspace-1' }) as any,
         );
         useUserStore.setState({
           workspaceUserPreference: {
@@ -4356,7 +4354,9 @@ describe('ConversationLifecycle actions', () => {
       // runtime resolution must honor it even under a `fixed` selection
       // policy — otherwise the send silently routes to the gateway instead of
       // the admin's own desktop.
-      it("applies a workspace admin's local override under a fixed selection policy", async () => {
+      // A public Workspace Agent has ONE target for everyone: an admin's stale
+      // personal `local` pick must not pull their runs onto their desktop.
+      it("ignores a workspace admin's personal local override on a public agent", async () => {
         mockConstEnv.isDesktop = true;
         setupMockSelectors({
           agentConfig: {
@@ -4406,17 +4406,17 @@ describe('ConversationLifecycle actions', () => {
             });
           });
 
-          expect(executeHeterogeneousAgentMock).toHaveBeenCalledTimes(1);
-          expect(executeGatewayAgent).not.toHaveBeenCalled();
+          expect(executeHeterogeneousAgentMock).not.toHaveBeenCalled();
+          expect(executeGatewayAgent).toHaveBeenCalledTimes(1);
         } finally {
           clearAgentManagementAccessCache();
           useUserStore.setState({ user: undefined as any });
         }
       });
 
-      // Same scenario on a COLD cache: the picker's hook never ran, so the
-      // send path must resolve management access from the server itself
-      // before choosing a runtime.
+      // Same scenario on a COLD cache: the send path still resolves management
+      // access from the server before choosing a runtime, and the override
+      // stays ignored.
       it("resolves an unprimed admin's access from the server before dispatch", async () => {
         mockConstEnv.isDesktop = true;
         setupMockSelectors({
@@ -4468,8 +4468,8 @@ describe('ConversationLifecycle actions', () => {
           });
 
           expect(getGeneralAccessMock).toHaveBeenCalledWith('agent', TEST_IDS.SESSION_ID);
-          expect(executeHeterogeneousAgentMock).toHaveBeenCalledTimes(1);
-          expect(executeGatewayAgent).not.toHaveBeenCalled();
+          expect(executeHeterogeneousAgentMock).not.toHaveBeenCalled();
+          expect(executeGatewayAgent).toHaveBeenCalledTimes(1);
         } finally {
           clearAgentManagementAccessCache();
           getGeneralAccessMock.mockReset();

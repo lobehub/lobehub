@@ -1,7 +1,7 @@
-import { DEFAULT_FILE_EMBEDDING_MODEL_ITEM } from '@lobechat/const';
 import { type LobeChatDatabase } from '@lobechat/database';
 import {
   type ChatSemanticSearchChunk,
+  clampSemanticSearchTopK,
   type FileSearchResult,
   RequestTrigger,
   type SemanticSearchSchemaType,
@@ -9,18 +9,26 @@ import {
 import { and, inArray } from 'drizzle-orm';
 import pMap from 'p-map';
 
+import { AgentDocumentModel } from '@/database/models/agentDocuments';
 import { ChunkModel } from '@/database/models/chunk';
 import { DocumentModel } from '@/database/models/document';
 import { FileModel } from '@/database/models/file';
 import type { FtsSearchKnowledgeBaseDocumentHit } from '@/database/repositories/ftsSearch';
+import { findFolderPaths } from '@/database/repositories/knowledge/folderPaths';
 import { knowledgeBaseFiles } from '@/database/schemas';
 import { isFileBackedPlaceholder } from '@/database/utils/fileBackedPlaceholder';
 import { readOriginalCharCount } from '@/database/utils/parsedDocument';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
-import { getServerDefaultFilesConfig } from '@/server/globalConfig';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import { DocumentService } from '@/server/services/document';
+import { resolveEnterpriseContentScopes } from '@/server/services/enterpriseKnowledge/contentAccess';
 import { createFtsSearchRepo } from '@/server/services/ftsSearch';
+import {
+  assertContentsNotInRestrictedKnowledgeBase,
+  type UsableKnowledgeBaseResolver,
+} from '@/server/services/knowledgeBaseAccess';
+
+import { resolveFileEmbeddingModel } from './fileEmbeddingModel';
 
 export interface FileContentResult {
   content: string;
@@ -30,6 +38,8 @@ export interface FileContentResult {
   metadata?: Record<string, any> | null;
   /** Original character count when the stored text was cut at parse time. */
   originalCharCount?: number;
+  /** Location in its library (`okx/spot/rest.md`). Absent at the root. */
+  path?: string;
   preview?: string;
   totalCharCount?: number;
   totalLineCount?: number;
@@ -37,7 +47,7 @@ export interface FileContentResult {
 
 export interface SemanticSearchForChatResult {
   chunks: ChatSemanticSearchChunk[];
-  documents: FtsSearchKnowledgeBaseDocumentHit[];
+  documents: (FtsSearchKnowledgeBaseDocumentHit & { path?: string })[];
   errors?: { bm25?: string; vector?: string };
   fileResults: FileSearchResult[];
   /**
@@ -80,6 +90,9 @@ const groupAndRankFiles = (chunks: ChatSemanticSearchChunk[], topK: number): Fil
     .slice(0, topK);
 };
 
+const withPath = <T extends object>(item: T, folder: string | undefined, name: string) =>
+  folder ? { ...item, path: folder + name } : item;
+
 /**
  * Shared query service for knowledge base RAG (semantic search + file content
  * retrieval). Used by both the lambda chunk router and the builtin
@@ -102,6 +115,7 @@ export class KnowledgeBaseSearchService {
     userId: string,
     workspaceId?: string,
     callerAgentVisibility?: 'private' | 'public' | null,
+    private readonly askerId?: string | null,
   ) {
     this.serverDB = serverDB;
     this.userId = userId;
@@ -130,13 +144,16 @@ export class KnowledgeBaseSearchService {
   async semanticSearchForChat(
     input: SemanticSearchSchemaType,
   ): Promise<SemanticSearchForChatResult> {
-    const topK = input.topK ?? 20;
+    const topK = clampSemanticSearchTopK(input.topK ?? 20, 20);
     const knowledgeIds = input.knowledgeIds ?? [];
 
     // Path 1: vector search over file chunks
     const vectorPath = async (): Promise<ChatSemanticSearchChunk[]> => {
-      const { model, provider } =
-        getServerDefaultFilesConfig().embeddingModel || DEFAULT_FILE_EMBEDDING_MODEL_ITEM;
+      const { model, provider } = await resolveFileEmbeddingModel(
+        this.serverDB,
+        this.userId,
+        this.workspaceId,
+      );
       const modelRuntime = await initModelRuntimeFromDB(
         this.serverDB,
         this.userId,
@@ -218,18 +235,125 @@ export class KnowledgeBaseSearchService {
     }
 
     const fileResults = groupAndRankFiles(chunks, topK);
+    const folders = await this.findFolders(
+      [...fileResults.map(({ fileId }) => fileId), ...documents.map((doc) => doc.documentId)],
+      this.userId,
+      knowledgeIds.length > 0 ? knowledgeIds : undefined,
+    );
 
     return {
       chunks,
-      documents,
+      documents: documents.map((doc) => withPath(doc, folders.get(doc.documentId), doc.title)),
       errors: Object.keys(errors).length > 0 ? errors : undefined,
-      fileResults,
+      fileResults: fileResults.map((file) =>
+        withPath(file, folders.get(file.fileId), file.fileName),
+      ),
       rejections: Object.keys(rejections).length > 0 ? rejections : undefined,
       totalResults: chunks.length + documents.length,
     };
   }
 
-  async getFileContents(ids: string[]): Promise<FileContentResult[]> {
+  /** Where items sit in their library. Only a hint, so a failed lookup never costs the result. */
+  private async findFolders(ids: string[], userId: string, knowledgeBaseIds?: string[]) {
+    try {
+      return await findFolderPaths(
+        this.serverDB,
+        {
+          callerAgentVisibility: this.callerAgentVisibility,
+          userId,
+          workspaceId: this.workspaceId,
+        },
+        { ids, knowledgeBaseIds },
+      );
+    } catch (error) {
+      console.error('[KnowledgeBaseSearchService] folder lookup failed', error);
+      return new Map<string, string>();
+    }
+  }
+
+  /**
+   * @param options.resolveUsableKnowledgeBaseIds Only agent tool runtimes pass it, so a
+   *   member's "No access" knowledge base stays readable by the agents it is mounted on while
+   *   direct reads keep the manager-only rule.
+   */
+  async getFileContents(
+    ids: string[],
+    options: { resolveUsableKnowledgeBaseIds?: UsableKnowledgeBaseResolver } = {},
+  ): Promise<FileContentResult[]> {
+    const contents = await this.readContents(ids, options);
+    // Looked up as the asker: content granted out of someone else's library comes without its
+    // path, because the grant may not cover the folders above it.
+    const folders = await this.findFolders(
+      contents.filter(({ error }) => !error).map(({ fileId }) => fileId),
+      this.askerId ?? this.userId,
+    );
+    return contents.map((file) => withPath(file, folders.get(file.fileId), file.filename));
+  }
+
+  private async readContents(
+    ids: string[],
+    options: { resolveUsableKnowledgeBaseIds?: UsableKnowledgeBaseResolver },
+  ): Promise<FileContentResult[]> {
+    await assertContentsNotInRestrictedKnowledgeBase(
+      {
+        serverDB: this.serverDB,
+        userId: this.askerId ?? this.userId,
+        workspaceId: this.workspaceId,
+      },
+      ids,
+      options,
+    );
+    const scopes = await resolveEnterpriseContentScopes(
+      { serverDB: this.serverDB, userId: this.askerId, workspaceId: this.workspaceId },
+      ids,
+    );
+    // Validate the complete batch before reading or parsing any content.
+    if (scopes.size > 0) {
+      return (
+        await pMap(
+          ids,
+          (id) => {
+            // An enterprise owner's scope applies only to that exact item.
+            // Ordinary siblings in a mixed batch stay in the caller's scope.
+            const ownerId = scopes.get(id) ?? this.askerId ?? this.userId;
+            return new KnowledgeBaseSearchService(
+              this.serverDB,
+              ownerId,
+              undefined,
+              this.callerAgentVisibility,
+              this.askerId,
+            ).readScopedContents([id]);
+          },
+          { concurrency: 3 },
+        )
+      ).flat();
+    }
+    if (this.askerId && this.askerId !== this.userId)
+      return new KnowledgeBaseSearchService(
+        this.serverDB,
+        this.askerId,
+        this.workspaceId,
+        this.callerAgentVisibility,
+        this.askerId,
+      ).readScopedContents(ids);
+    return this.readScopedContents(ids);
+  }
+
+  private async readScopedContents(ids: string[]): Promise<FileContentResult[]> {
+    // A document deleted from every agent it was bound to keeps its row for recovery;
+    // reading it here would hand the removed content straight back. Resolved for the
+    // whole batch up front.
+    const docIds = ids.filter((id) => id.startsWith('docs_'));
+    const deletedAgentDocuments = new Set(
+      docIds.length > 0
+        ? await new AgentDocumentModel(
+            this.serverDB,
+            this.userId,
+            this.workspaceId,
+          ).listRevokedFromAllAgents(docIds)
+        : [],
+    );
+
     return pMap(
       ids,
       async (id) => {
@@ -237,7 +361,7 @@ export class KnowledgeBaseSearchService {
         // KB inline documents (custom/document) have no S3 file.
         if (id.startsWith('docs_')) {
           const doc = await this.documentModel.findById(id);
-          if (!doc) {
+          if (!doc || deletedAgentDocuments.has(id)) {
             return {
               content: '',
               error: 'Document not found',

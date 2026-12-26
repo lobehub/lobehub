@@ -12,12 +12,10 @@ import type { DeviceMetricsSampler } from '@lobechat/device-control/metrics';
 import type {
   AgentRunRequestMessage,
   GatewayClient,
-  GatewayMcpParams,
   MessageApiRequestMessage,
   RpcRequestMessage,
   SystemInfoRequestMessage,
   ToolCallRequestMessage,
-  ToolCallResponseMessage,
 } from '@lobechat/device-gateway-client';
 import {
   type DeviceGatewayEndpoint,
@@ -35,7 +33,7 @@ import type {
 } from '@lobechat/electron-client-ipc';
 import { createRuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimeProbeCache';
 import { executeDeviceOperation } from '@lobechat/local-file-shell/shell';
-import { app, powerSaveBlocker } from 'electron';
+import { powerSaveBlocker } from 'electron';
 
 import { isDev } from '@/const/env';
 import { getDesktopEnv } from '@/env';
@@ -44,9 +42,32 @@ import { createLogger } from '@/utils/logger';
 import { getDesktopUserAgent } from '@/utils/user-agent';
 import { safeGetPath } from '@/utils/user-path';
 
+import type {
+  AgentRunHandler,
+  ConnectedHandler,
+  DeviceRegistrar,
+  McpCallHandler,
+  MessageApiHandler,
+  RpcConnectionScope,
+  RpcHandler,
+  ToolCallHandler,
+  WorkspaceDeviceChecker,
+  WorkspaceTokenProvider,
+} from './gatewayConnectionHandlers';
+import { registerBeforeConnect } from './gatewayDeviceRegistration';
+import { serveDeviceSessionsOf } from './gatewayDeviceSessions';
 import { discoverDeviceGateway } from './gatewayDiscovery';
+import { runGatewayMcpCall } from './gatewayMcpCall';
 import { collectBundledCliAgentRuntimes, collectGatewaySystemInfo } from './gatewaySystemInfo';
+import {
+  extractUserIdFromJwt,
+  resolveFreshPersonalToken,
+  WorkspaceTokenTracker,
+} from './gatewayTokenFreshness';
+import { prepareToolCallReply, serializeWireError, toWireResult } from './gatewayToolCallReply';
 import { ServiceModule } from './index';
+
+export type { WorkspaceDeviceRegistration } from './gatewayConnectionHandlers';
 
 const logger = createLogger('services:GatewayConnectionSrv');
 
@@ -56,127 +77,6 @@ const logger = createLogger('services:GatewayConnectionSrv');
  * window is not surfaced to the UI, so the device indicator doesn't flicker.
  */
 const RECONNECT_UI_GRACE_MS = 5000;
-
-/**
- * Result envelope a tool-call handler must return. Mirrors
- * `BuiltinServerRuntimeOutput` so the renderer-side and remote-device paths
- * stay symmetric: `content` is the LLM-facing prompt text; `state` carries the
- * structured payload that downstream persists into `pluginState`.
- */
-interface ToolCallResult {
-  content: string;
-  error?: unknown;
-  state?: unknown;
-  success: boolean;
-}
-
-interface MessageApiHandler {
-  (platform: string, apiName: string, payload: Record<string, unknown>): Promise<unknown>;
-}
-
-interface ToolCallHandler {
-  (identifier: string | undefined, apiName: string, args: unknown): Promise<ToolCallResult>;
-}
-
-/**
- * Handler for tunneled stdio MCP calls. Unlike {@link ToolCallHandler} (which
- * keys on `apiName` for builtin local-system tools), this carries the MCP
- * server identity + connection params so the device can spawn the local stdio
- * server and invoke the tool on it.
- */
-interface McpCallHandler {
-  (mcpCall: {
-    apiName: string;
-    arguments: string;
-    identifier: string;
-    params: GatewayMcpParams;
-  }): Promise<ToolCallResult>;
-}
-
-/**
- * Coerce a runtime error (which may be an Error, string, or `{ message }`
- * object) into the string shape the wire protocol expects. Returns undefined
- * when there's no error to transmit.
- */
-const serializeWireError = (err: unknown): string | undefined => {
-  if (err === undefined || err === null) return undefined;
-  if (typeof err === 'string') return err;
-  if (err instanceof Error) return err.message;
-  if (typeof err === 'object' && 'message' in err && typeof err.message === 'string') {
-    return err.message;
-  }
-  try {
-    return JSON.stringify(err);
-  } catch {
-    return String(err);
-  }
-};
-
-interface AgentRunHandler {
-  (request: AgentRunRequestMessage): Promise<{ reason?: string; status: 'accepted' | 'rejected' }>;
-}
-
-/**
- * Handler for generic server-internal device RPCs (e.g. workspace-init scans).
- * Dispatches by `method` name and returns the JSON-serializable result. Distinct
- * from {@link ToolCallHandler} — RPCs are never exposed to the agent.
- */
-interface RpcHandler {
-  (method: string, params: unknown): Promise<unknown>;
-}
-
-/** The server + credential one connection attempt was resolved against. */
-interface GatewayAuthContext {
-  serverUrl: string;
-  token: string;
-}
-
-interface DeviceRegistrar {
-  (
-    info: {
-      architecture: string;
-      deviceId: string;
-      hostname: string;
-      identitySource: IdentitySource;
-      metadata: Record<string, string>;
-      platform: string;
-    },
-    auth: GatewayAuthContext,
-  ): Promise<void>;
-}
-
-/**
- * Mint a fresh workspace-device connect token for a share connection. Injected
- * by the controller (which owns the authed server calls) — used when restoring
- * persisted enrollments on startup and when a workspace connection's token
- * expires. `serverUrl` is the server the personal connection belongs to: the
- * provider returns null instead of minting on another server (signed out or
- * switched meanwhile).
- */
-interface WorkspaceTokenProvider {
-  (workspaceId: string, serverUrl: string): Promise<string | null>;
-}
-
-/** What the server says about this machine's row in a workspace. */
-export interface WorkspaceDeviceRegistration {
-  /** The member who enrolled the row, when the server reports one. */
-  enrollerUserId?: string;
-  registered: boolean;
-}
-
-/**
- * Check whether the workspace-scoped deviceId still has a registered row on
- * `serverUrl`. `registered: false` is a definitive "row gone" answer (share
- * revoked while offline); `undefined` means the check could not be performed —
- * callers must NOT clear local state on `undefined`.
- */
-interface WorkspaceDeviceChecker {
-  (
-    workspaceId: string,
-    deviceId: string,
-    serverUrl: string,
-  ): Promise<WorkspaceDeviceRegistration | undefined>;
-}
 
 /**
  * The context a personal connection was opened in. Workspace share connections
@@ -259,6 +159,9 @@ export default class GatewayConnectionService extends ServiceModule {
   private agentRunHandler: AgentRunHandler | null = null;
   private rpcHandler: RpcHandler | null = null;
   private deviceRegistrar: DeviceRegistrar | null = null;
+  private connectedHandler: ConnectedHandler | null = null;
+  /** The device id the current personal connection registered as. */
+  private connectedDeviceId: string | null = null;
   /** Samples CPU / memory / load for the personal device while the connection is on. */
   private metricsSampler: { deviceId: string; sampler: DeviceMetricsSampler } | null = null;
   private workspaceTokenProvider: WorkspaceTokenProvider | null = null;
@@ -266,6 +169,7 @@ export default class GatewayConnectionService extends ServiceModule {
 
   /** Live workspace-share connections, keyed by workspaceId. */
   private workspaceClients = new Map<string, GatewayClient>();
+  private workspaceTokens = new WorkspaceTokenTracker();
   /** Serializes enrollment restores per session so reconnect churn can't double-open sockets. */
   private workspaceRestoreFor: GatewaySession | null = null;
   /**
@@ -325,7 +229,7 @@ export default class GatewayConnectionService extends ServiceModule {
   updatePersonalToken(token: string) {
     const session = this.session;
     if (!this.client || !session) return;
-    if (this.extractUserIdFromToken(token) !== session.userId) return;
+    if (extractUserIdFromJwt(token, logger) !== session.userId) return;
     this.client.updateToken(token);
   }
 
@@ -368,6 +272,14 @@ export default class GatewayConnectionService extends ServiceModule {
    */
   setDeviceRegistrar(registrar: DeviceRegistrar) {
     this.deviceRegistrar = registrar;
+  }
+
+  /**
+   * Called each time the personal connection is (re)established — e.g. to run
+   * the work that waited for this device while it was offline.
+   */
+  setConnectedHandler(handler: ConnectedHandler) {
+    this.connectedHandler = handler;
   }
 
   /**
@@ -426,7 +338,7 @@ export default class GatewayConnectionService extends ServiceModule {
   /** Signed-in user's stable device id, derived locally; none while signed out. */
   async resolveCurrentDeviceId(): Promise<string | undefined> {
     const token = await this.tokenProvider?.();
-    const userId = token ? this.extractUserIdFromToken(token) : undefined;
+    const userId = token ? extractUserIdFromJwt(token, logger) : undefined;
     return userId ? (await this.resolveDeviceIdentity(userId)).deviceId : undefined;
   }
 
@@ -487,7 +399,7 @@ export default class GatewayConnectionService extends ServiceModule {
       this.serverUrlProvider?.(),
       this.tokenProvider?.(),
     ]);
-    const userId = token ? this.extractUserIdFromToken(token) : undefined;
+    const userId = token ? extractUserIdFromJwt(token, logger) : undefined;
     if (userId) {
       const identity = await this.resolveDeviceIdentity(userId);
       if (identity.deviceId === deviceId) return true;
@@ -617,7 +529,14 @@ export default class GatewayConnectionService extends ServiceModule {
       );
     }
 
-    const [serverUrl, token] = await Promise.all([this.serverUrlProvider(), this.tokenProvider()]);
+    const [serverUrl, token] = await Promise.all([
+      this.serverUrlProvider(),
+      resolveFreshPersonalToken({
+        logger,
+        tokenProvider: this.tokenProvider,
+        tokenRefresher: this.tokenRefresher,
+      }),
+    ]);
     if (this.isStale(generation)) return CANCELLED;
 
     if (!token) {
@@ -631,7 +550,7 @@ export default class GatewayConnectionService extends ServiceModule {
       return this.failConnect(generation, { code: 'not_signed_in' }, 'No remote server configured');
     }
 
-    const userId = this.extractUserIdFromToken(token);
+    const userId = extractUserIdFromJwt(token, logger);
     const endpoint: DeviceGatewayResolutionWithDefault =
       reuse && reuse.serverKey === serverKey && reuse.userId === userId
         ? { endpoint: reuse.endpoint, ok: true }
@@ -674,25 +593,18 @@ export default class GatewayConnectionService extends ServiceModule {
     if (userId) {
       const identity = await this.resolveDeviceIdentity(userId);
       if (this.isStale(generation)) return CANCELLED;
-      await this.deviceRegistrar?.(
-        {
-          architecture: os.arch(),
-          deviceId: identity.deviceId,
-          hostname: os.hostname(),
-          identitySource: identity.identitySource,
-          metadata: {
-            appVersion: app.getVersion(),
-            electron: process.versions.electron,
-            node: process.versions.node,
-            osRelease: os.release(),
-          },
-          platform: process.platform,
-        },
+      this.connectedDeviceId = identity.deviceId;
+      const refused = await registerBeforeConnect(
+        this.deviceRegistrar,
+        identity,
         { serverUrl, token },
-      ).catch((err) => {
-        logger.warn(`Device registration failed (non-fatal): ${(err as Error).message}`);
-      });
+        logger,
+      );
       if (this.isStale(generation)) return CANCELLED;
+      if (refused) {
+        const error = { code: 'device_limit_reached', detail: refused.message } as const;
+        return this.failConnect(generation, error, refused.message);
+      }
       await this.startMetricsSampler(identity.deviceId);
     }
 
@@ -705,6 +617,15 @@ export default class GatewayConnectionService extends ServiceModule {
       connectionId: this.getConnectionId(),
       deviceId: this.getDeviceId(),
       gatewayUrl,
+      getToken: () =>
+        this.isCurrentSession(session)
+          ? resolveFreshPersonalToken({
+              expectedUserId: session.userId,
+              logger,
+              tokenProvider: this.tokenProvider,
+              tokenRefresher: this.tokenRefresher,
+            })
+          : Promise.resolve(null),
       logger,
       serverUrl: session.serverUrl,
       token,
@@ -756,7 +677,7 @@ export default class GatewayConnectionService extends ServiceModule {
    * scope skips global status broadcasting and refreshes its token by
    * re-minting a workspace connect token instead of refreshing the user token.
    */
-  private setupClientEvents(client: GatewayClient, scope?: { workspaceId: string }) {
+  private setupClientEvents(client: GatewayClient, scope?: RpcConnectionScope) {
     if (scope) {
       client.on('status_changed', (status) => {
         logger.info(`Workspace ${scope.workspaceId} connection status: ${status}`);
@@ -773,21 +694,19 @@ export default class GatewayConnectionService extends ServiceModule {
       this.handleToolCallRequest(request, client);
     });
 
-    client.on('message_api_request', (request) => {
-      this.handleMessageApiRequest(request, client);
-    });
+    client.on('message_api_request', (request) => this.handleMessageApiRequest(request, client));
 
     client.on('system_info_request', (request) => {
       void this.handleSystemInfoRequest(client, request);
     });
 
-    client.on('rpc_request', (request) => {
-      this.handleRpcRequest(client, request);
-    });
+    client.on('rpc_request', (request) => this.handleRpcRequest(client, request, scope));
 
     client.on('agent_run_request', (request) => {
       this.handleAgentRunRequest(client, request, scope?.workspaceId);
     });
+
+    serveDeviceSessionsOf(client, scope);
 
     client.on('auth_expired', () => {
       if (scope) {
@@ -813,6 +732,12 @@ export default class GatewayConnectionService extends ServiceModule {
       // client's late success says nothing about the current one.
       if (scope) {
         this.workspaceAuthRetried.delete(client);
+        // A share connection has its own device id: drain what waited for it.
+        const deviceId = client.currentDeviceId;
+        if (deviceId)
+          void this.connectedHandler?.({ deviceId, workspaceId: scope.workspaceId }).catch(
+            (error) => logger.warn(`Connected handler failed: ${(error as Error).message}`),
+          );
       } else if (this.client === client) {
         this.authRecoveryAttempted = false;
       }
@@ -924,12 +849,16 @@ export default class GatewayConnectionService extends ServiceModule {
     const client = new GatewayClient({
       agent: () => this.createProxyAgent(session.endpoint.url),
       channel: isDev ? 'desktop-dev' : 'desktop',
-      // Reuse the install's connectionId: the gateway dedupes stale sockets per
-      // principal, so the workspace connection only ever replaces its own
-      // predecessor, never the personal socket.
       connectionId: this.getConnectionId(),
       deviceId: identity.deviceId,
       gatewayUrl: session.endpoint.url,
+      getToken: this.workspaceTokens.createGetter({
+        getClient: () => client,
+        initialToken: token,
+        isCurrentSession: () => this.isCurrentSession(session),
+        mintToken: () =>
+          this.workspaceTokenProvider?.(workspaceId, session.serverUrl) ?? Promise.resolve(null),
+      }),
       logger,
       serverUrl: session.serverUrl,
       token,
@@ -937,8 +866,9 @@ export default class GatewayConnectionService extends ServiceModule {
       userId: undefined,
       workspaceId,
     });
+    this.workspaceTokens.set(client, token);
 
-    this.setupClientEvents(client, { workspaceId });
+    this.setupClientEvents(client, { deviceId: identity.deviceId, workspaceId });
     this.workspaceClients.set(workspaceId, client);
 
     await client.connect();
@@ -975,6 +905,7 @@ export default class GatewayConnectionService extends ServiceModule {
       if (!this.isCurrentSession(session) || this.workspaceClients.get(workspaceId) !== client)
         return;
       if (!token) throw new Error('no workspace connect token available');
+      this.workspaceTokens.set(client, token);
       client.updateToken(token);
       await client.reconnect();
     } catch (error) {
@@ -1265,7 +1196,11 @@ export default class GatewayConnectionService extends ServiceModule {
 
   // ─── Generic Device RPC ───
 
-  private async handleRpcRequest(client: GatewayClient, request: RpcRequestMessage) {
+  private async handleRpcRequest(
+    client: GatewayClient,
+    request: RpcRequestMessage,
+    scope?: RpcConnectionScope,
+  ) {
     const { method, params, requestId } = request;
     logger.info(`Received rpc_request: method=${method}, requestId=${requestId}`);
 
@@ -1278,7 +1213,7 @@ export default class GatewayConnectionService extends ServiceModule {
     }
 
     try {
-      const data = await this.rpcHandler(method, params);
+      const data = await this.rpcHandler(method, params, scope);
       client.sendRpcResponse({ requestId, result: { data, success: true } });
     } catch (error) {
       logger.error(`rpc_request method=${method} failed:`, serializeWireError(error));
@@ -1323,6 +1258,14 @@ export default class GatewayConnectionService extends ServiceModule {
 
   // ─── Tool Call Routing ───
 
+  /** The live connection on `client`'s principal, after any reconnect or re-enroll. */
+  private currentClientFor(client: GatewayClient): () => GatewayClient | null {
+    for (const [workspaceId, current] of this.workspaceClients) {
+      if (current === client) return () => this.workspaceClients.get(workspaceId) ?? null;
+    }
+    return () => this.client;
+  }
+
   private handleToolCallRequest = async (
     request: ToolCallRequestMessage,
     client: GatewayClient,
@@ -1344,13 +1287,8 @@ export default class GatewayConnectionService extends ServiceModule {
           // stdio server). Routing is driven by the explicit `type` discriminator,
           // not by sniffing the payload — the builtin local-system tool switch
           // keys on `apiName` and has no MCP server context.
-          if (!this.mcpCallHandler) {
-            throw new Error('No MCP call handler configured');
-          }
-          if (!params) {
-            throw new Error('MCP tool call missing connection params');
-          }
-          return this.mcpCallHandler({ apiName, arguments: argsStr, identifier, params });
+          const mcpCall = { apiName, arguments: argsStr, identifier, params };
+          return runGatewayMcpCall(this.mcpCallHandler, client, mcpCall);
         } else {
           if (!this.toolCallHandler) {
             throw new Error('No tool call handler configured');
@@ -1360,22 +1298,16 @@ export default class GatewayConnectionService extends ServiceModule {
         }
       });
 
-      // Forward the typed envelope unchanged. Critically, do NOT stringify the
-      // whole result into `content` — that would bury the structured payload
-      // inside a JSON blob and lose `state`. The wire protocol carries each
-      // field separately so downstream (`DeviceGateway` → `RuntimeExecutors`)
-      // can persist `state` to `pluginState`. Optional fields are only set
-      // when present so payloads stay minimal.
-      const wireResult: ToolCallResponseMessage['result'] = {
-        content: result.content,
-        executionTimeMs: Math.round(performance.now() - startedAt),
-        success: result.success,
-      };
-      const wireError = serializeWireError(result.error);
-      if (wireError !== undefined) wireResult.error = wireError;
-      if (result.state !== undefined) wireResult.state = result.state;
+      const wireResult = toWireResult(result, Math.round(performance.now() - startedAt));
+      const reply = await prepareToolCallReply({
+        getReporter: this.currentClientFor(client),
+        logger,
+        request,
+        result: wireResult,
+        runTool: (id, name, args) => this.toolCallHandler!(id, name, args),
+      });
 
-      client.sendToolCallResponse({ requestId, result: wireResult });
+      client.sendToolCallResponse({ requestId, result: reply });
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error);
       logger.error(`Tool call failed: apiName=${apiName}, error=${errorMsg}`);
@@ -1537,6 +1469,11 @@ export default class GatewayConnectionService extends ServiceModule {
       // A (re)connection reprobes the bundled CLI and warms the cache for the first request.
       this.agentRuntimes.invalidate();
       void this.agentRuntimes.get();
+      const deviceId = this.connectedDeviceId;
+      if (deviceId)
+        void this.connectedHandler?.({ deviceId }).catch((error) => {
+          logger.warn(`Connected handler failed (non-fatal): ${(error as Error).message}`);
+        });
     }
     this.syncPowerSaveBlocker();
     this.scheduleStatusBroadcast(status);
@@ -1627,24 +1564,5 @@ export default class GatewayConnectionService extends ServiceModule {
       manualUrl: this.getSavedGatewayUrl(),
       serverUrl,
     };
-  }
-
-  // ─── Token Helpers ───
-
-  /**
-   * Extract userId (sub claim) from JWT without verification.
-   * The token will be verified server-side; we just need the userId for routing.
-   */
-  private extractUserIdFromToken(token: string): string | null {
-    try {
-      const parts = token.split('.');
-      if (parts.length !== 3) return null;
-
-      const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
-      return payload.sub || null;
-    } catch {
-      logger.warn('Failed to extract userId from JWT token');
-      return null;
-    }
   }
 }

@@ -3,11 +3,9 @@
 import type { UIChatMessage } from '@lobechat/types';
 import { Flexbox } from '@lobehub/ui';
 import type { ReactNode } from 'react';
-import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import AsyncError from '@/components/AsyncError';
-import { useFetchTopicMemories } from '@/hooks/useFetchMemoryForTopic';
-import { useFetchNotebookDocuments } from '@/hooks/useFetchNotebookDocuments';
 import { getMessageListCacheIdentity, isMessageListServerVerified } from '@/services/message/cache';
 import { useAgentStore } from '@/store/agent';
 import { useChatStore } from '@/store/chat';
@@ -18,13 +16,14 @@ import {
 } from '@/store/chat/utils/interventionSync';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { useUserStore } from '@/store/user';
-import { authSelectors, labPreferSelectors, settingsSelectors } from '@/store/user/selectors';
+import { authSelectors, labPreferSelectors } from '@/store/user/selectors';
 
 import WideScreenContainer from '../../WideScreenContainer';
 import SkeletonList from '../components/SkeletonList';
 import MessageItem from '../Messages';
 import type { WorkflowExpandLevelDefault } from '../Messages/AssistantGroup/components/WorkflowCollapse';
 import { BackgroundRunHintContext } from '../Messages/Contexts/BackgroundRunHintContext';
+import { CompressedHistoryInlineContext } from '../Messages/Contexts/CompressedHistoryInlineContext';
 import { MessageActionProvider } from '../Messages/Contexts/MessageActionProvider';
 import {
   dataSelectors,
@@ -32,7 +31,17 @@ import {
   useConversationStore,
   useConversationStoreApi,
 } from '../store';
+import { TopicFind } from '../TopicFind';
+import { TOPIC_SEARCH_HIGHLIGHT_SHEET } from '../TopicFind/highlightSheet';
+import { useConversationHighlight } from '../TopicFind/useConversationHighlight';
+import {
+  consumeSearchRevealHandoff,
+  subscribeSearchRevealHandoff,
+} from '../utils/searchRevealHandoff';
 import AgentSignalReceiptList from './components/AgentSignalReceiptList';
+import CompressedHistoryGap from './components/CompressedHistoryGap';
+import CompressedMemberRow from './components/CompressedMemberRow';
+import ConversationContextLoader from './components/ConversationContextLoader';
 import PreviewTail from './components/PreviewTail';
 import { resolveTopicPreview } from './components/PreviewTail/resolveTopicPreview';
 import { usePreviewHandoff } from './components/PreviewTail/usePreviewHandoff';
@@ -40,6 +49,7 @@ import { RefreshError } from './components/RefreshError';
 import VirtualizedList from './components/VirtualizedList';
 import { useAgentSignalReceipts } from './hooks/useAgentSignalReceipts';
 import { useDeepLinkBranchActivation } from './hooks/useDeepLinkBranchActivation';
+import { useDeepLinkCompressedBackfill } from './hooks/useDeepLinkCompressedBackfill';
 import { useDeepLinkHistoryBackfill } from './hooks/useDeepLinkHistoryBackfill';
 import { useForwardPagingFallback } from './hooks/useForwardPagingFallback';
 import { useInitialRevalidation } from './hooks/useInitialRevalidation';
@@ -48,6 +58,8 @@ import { type InitialScrollPosition } from './hooks/useTopicScrollPersist';
 import { resolveMessageListFeedback } from './resolveMessageListFeedback';
 import { buildChatRows } from './utils/chatRows';
 import { hoistCompressedGroups } from './utils/compressedGroupOrder';
+import { expandCompressedRows } from './utils/compressedHistory';
+import { keepRowInPlace } from './utils/keepRowInPlace';
 import type { MessageDeepLink } from './utils/messageDeepLink';
 import { resolveMessageDeepLink } from './utils/messageDeepLink';
 import { resolveRefreshingRowId } from './utils/refreshingRow';
@@ -78,6 +90,10 @@ export interface ChatListProps {
    * Disable the actions bar for all messages (e.g., in share page)
    */
   disableActionsBar?: boolean;
+  /**
+   * Enables the floating Mod+F find-in-topic bar over this conversation list.
+   */
+  enableTopicFind?: boolean;
   /**
    * Optional visibility filter applied to the rendered list only. Data flows
    * (fetch cache, AI context assembly, message counts) are untouched — used
@@ -144,10 +160,11 @@ export interface ChatListProps {
  *
  * Uses ConversationStore for message data and fetching.
  */
-const ChatList = memo<ChatListProps>(
+const ChatListContent = memo<ChatListProps>(
   ({
     defaultWorkflowExpandLevel,
     disableActionsBar,
+    enableTopicFind,
     filterItem,
     footerSlot,
     headerSlot,
@@ -164,7 +181,6 @@ const ChatList = memo<ChatListProps>(
     // The chat store owns the transcript; this view keeps its sync mounted.
     const context = useConversationStore((s) => s.context);
     const paging = context.messageReadMode === 'forward' ? 'forward' : 'backward';
-    const enableUserMemories = useUserStore(settingsSelectors.memoryEnabled);
     const skipFetch = useConversationStore(dataSelectors.skipFetch);
     const useFetchMessages = useChatStore((s) => s.useFetchMessages);
     const activeAgentId = useChatStore((s) => s.activeAgentId);
@@ -219,52 +235,88 @@ const ChatList = memo<ChatListProps>(
       [orderedMessages, filterItem],
     );
     const displayMessageIds = useMemo(() => displayMessages.map((m) => m.id), [displayMessages]);
-    // Steered follow-up turns fold into the turn they interrupted. Custom item
-    // renderers address messages by id, so they keep the flat list.
-    const rows = useMemo(
-      () => (itemContent ? undefined : buildChatRows(displayMessages)),
-      [displayMessages, itemContent],
+    const compressedHistoryPages = useConversationStore((s) => s.compressedHistoryPages);
+    // Share views cannot page a group's older members (owner-only endpoint).
+    const canPageCompressedHistory = !context.agentShareId && !context.topicShareId;
+    // A compression group's original conversation unfolds into rows above the
+    // group on every surface; this list renders those rows itself. Steered
+    // follow-up turns fold into the turn they interrupted only for the default
+    // renderer: custom ones render each message on its own.
+    const expandedRows = useMemo(
+      () =>
+        expandCompressedRows(
+          itemContent
+            ? displayMessages.map((message) => ({ id: message.id }))
+            : buildChatRows(displayMessages),
+          displayMessages,
+          compressedHistoryPages,
+          { pageable: canPageCompressedHistory },
+        ),
+      [canPageCompressedHistory, compressedHistoryPages, displayMessages, itemContent],
     );
-    const rowIds = useMemo(
-      () => rows?.map((row) => row.id) ?? displayMessageIds,
-      [displayMessageIds, rows],
-    );
-    const rowById = useMemo(() => new Map(rows?.map((row) => [row.id, row])), [rows]);
+    const rows = expandedRows.rows;
+    const rowIds = useMemo(() => rows.map((row) => row.id), [rows]);
+    const rowById = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
     const resolvedMessageDeepLink = useMemo(
-      () => resolveMessageDeepLink(displayMessages, rowIds, messageDeepLink),
-      [displayMessages, messageDeepLink, rowIds],
+      () => resolveMessageDeepLink(expandedRows.messages, rowIds, messageDeepLink),
+      [expandedRows, messageDeepLink, rowIds],
+    );
+    const resolveMessageRow = useCallback(
+      (messageId: string) =>
+        resolveMessageDeepLink(expandedRows.messages, rowIds, {
+          id: messageId,
+          navigationKey: messageId,
+        })?.index ?? -1,
+      [expandedRows, rowIds],
+    );
+    const storeApi = useConversationStoreApi();
+    const rowIdsRef = useRef(rowIds);
+    useEffect(() => {
+      rowIdsRef.current = rowIds;
+    });
+    // A later group's gap loads members above the row the reader is on.
+    const loadCompressedGap = useCallback(
+      (groupId: string, anchorId: string | undefined, retry: boolean) => {
+        const run = () => storeApi.getState().loadCompressedGroupHistory(groupId, { retry });
+        if (!anchorId) return run();
+        return keepRowInPlace({
+          anchorId,
+          getRowIds: () => rowIdsRef.current,
+          getScrollMethods: () => storeApi.getState().virtuaScrollMethods,
+          // One frame commits the new rows, the next lets virtua lay them out.
+          nextRender: () =>
+            new Promise((resolve) => {
+              requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+            }),
+          run,
+        });
+      },
+      [storeApi],
     );
     const overlayHeight = useConversationStore(inputSelectors.chatInputOverlayHeight);
     const latestMessageId = displayMessageIds.at(-1);
 
-    // Skip fetching notebook and memories for share pages — topic shares may be
-    // anonymous, and agent-share visitors are not the owner these APIs scope to.
+    // Agent-share visitors are not the owner the receipt APIs scope to.
     const isSharePage = !!context.topicShareId || !!context.agentShareId;
     // TODO: Migrate Agent Signal receipts behind a dedicated user-visible receipt capability.
     const canShowAgentSignalReceipts = enableSelfLearning && !isSharePage;
+    // Server-side runs can outlive the local operation, so the topic status counts too.
+    const isTopicRunning = useChatStore((s) =>
+      context.topicId
+        ? topicSelectors.getTopicById(context.topicId)(s)?.status === 'running'
+        : false,
+    );
     const { receiptsByAnchor } = useAgentSignalReceipts({
       agentId: canShowAgentSignalReceipts ? activeAgentId : undefined,
       displayMessages,
       enabled: canShowAgentSignalReceipts,
+      holdLatestTurn: isStreaming || isTopicRunning,
       pollingSignal: latestMessageId,
       topicId: canShowAgentSignalReceipts ? context.topicId : undefined,
     });
 
-    // Ensure this conversation's agent config (meta) is loaded into the agent
-    // store, so message author titles resolve via useAgentMeta instead of
-    // falling back to "Untitled Agent". Route-level layouts already init the
-    // active agent, but secondary mounts never do — e.g. the share page mounts
-    // an arbitrary author's agent; without this they render "未命名助理".
-    // Idempotent: SWR dedupes against any route-level init by the same key,
-    // and is gated on isLogin (no fetch for anonymous share viewers).
-    // Agent-share visitors are signed in but NOT the owner: the owner-scoped
-    // config API resolves to null and `markAgentNotFound` would wipe the
-    // share-seeded agentMap entry, so skip the fetch entirely — the visitor
-    // page already seeds the meta from `getSharedAgent`.
     const isLogin = useUserStore(authSelectors.isLogin);
     const isAgentShareVisitor = !!context.agentShareId;
-    const useFetchAgentConfig = useAgentStore((s) => s.useFetchAgentConfig);
-    useFetchAgentConfig(isLogin && !isAgentShareVisitor, context.agentId);
     const messageAuthorAgentIds = useMemo(
       () =>
         [...new Set(displayMessages.map((message) => message.agentId).filter(Boolean))].filter(
@@ -272,15 +324,6 @@ const ChatList = memo<ChatListProps>(
         ) as string[],
       [context.agentId, displayMessages],
     );
-
-    // Fetch conversation context data when a conversation is visible (skip for share pages).
-    // NOTE: the agent-document list is intentionally NOT pre-warmed here — this
-    // mount discarded its result (nothing in the message list renders documents),
-    // yet it pulled the full unbounded list into the homepage batch. The surfaces
-    // that actually render documents (working sidebar / doc page) fetch on their
-    // own mount; the slash menu fetches the slim `non-web` variant.
-    useFetchNotebookDocuments(isSharePage ? undefined : context.topicId!);
-    useFetchTopicMemories(enableUserMemories && !isSharePage ? context.topicId : undefined);
 
     // Use selectors for data
 
@@ -305,12 +348,82 @@ const ChatList = memo<ChatListProps>(
           />
         );
       },
-      [rowIds.length, rowById, defaultWorkflowExpandLevel, receiptsByAnchor],
+      [rowIds, rowById, defaultWorkflowExpandLevel, receiptsByAnchor],
+    );
+    // Compressed-history rows are this list's own, whichever renderer draws the
+    // messages: custom renderers only know message ids.
+    const renderItem = useCallback(
+      (index: number, id: string) => {
+        const row = rowById.get(id);
+        if (row?.compressedMember) return <CompressedMemberRow id={id} index={index} />;
+        if (row?.compressedGap)
+          return (
+            <CompressedHistoryGap
+              anchorId={rowIds[index + 1]}
+              groupId={row.compressedGap}
+              onLoad={loadCompressedGap}
+            />
+          );
+
+        return (itemContent ?? defaultItemContent)(index, id);
+      },
+      [defaultItemContent, itemContent, loadCompressedGap, rowById, rowIds],
     );
     const messagesInit = useConversationStore(dataSelectors.messagesInit);
     const dbMessages = useConversationStore(dataSelectors.dbMessages);
     const loadEarlierMessages = useConversationStore((s) => s.loadEarlierMessages);
+    const loadCompressedGroupHistory = useConversationStore((s) => s.loadCompressedGroupHistory);
     const switchMessageBranch = useConversationStore((s) => s.switchMessageBranch);
+    const [findOpen, setFindOpen] = useState(false);
+    const [transientHighlight, setTransientHighlight] = useState<{
+      keyword: string;
+      messageId?: string;
+    }>();
+    const handleFindOpenChange = useCallback((open: boolean) => {
+      setFindOpen(open);
+      if (open) setTransientHighlight(undefined);
+    }, []);
+
+    // Consume message-jump handoffs so keywords stay highlighted without forcing
+    // the right sidebar open; Esc or switching topics clears the highlight.
+    useEffect(() => {
+      setTransientHighlight(undefined);
+      const topicId = context.topicId;
+      if (!topicId) return;
+
+      const consume = () => {
+        const handoff = consumeSearchRevealHandoff(topicId);
+        if (!handoff) return;
+        setTransientHighlight({ keyword: handoff.query, messageId: handoff.messageId });
+      };
+      consume();
+      return subscribeSearchRevealHandoff((updatedTopicId) => {
+        if (updatedTopicId === topicId) consume();
+      });
+    }, [context.topicId]);
+
+    useEffect(() => {
+      if (!transientHighlight) return;
+      const onKeyDown = (event: KeyboardEvent) => {
+        if (event.key === 'Escape') setTransientHighlight(undefined);
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => window.removeEventListener('keydown', onKeyDown);
+    }, [transientHighlight]);
+
+    useConversationHighlight({
+      activeMessageId: transientHighlight?.messageId,
+      enabled: Boolean(transientHighlight) && !findOpen,
+      keyword: transientHighlight?.keyword ?? '',
+    });
+
+    const isBackfillingCompressed = useDeepLinkCompressedBackfill({
+      compressedHistoryPages,
+      deepLink: messageDeepLink,
+      enabled: messagesInit && canPageCompressedHistory,
+      loadGroupHistory: loadCompressedGroupHistory,
+      messages: displayMessages,
+    });
     const deepLinkTargetLoaded = useDeepLinkBranchActivation({
       deepLink: messageDeepLink,
       messages: dbMessages,
@@ -322,8 +435,15 @@ const ChatList = memo<ChatListProps>(
       loadedCount: dbMessages.length,
       loadPage: loadEarlierMessages,
       ready: messagesInit && paging === 'backward',
-      resolved: !!resolvedMessageDeepLink || deepLinkTargetLoaded,
+      resolved: !!resolvedMessageDeepLink || deepLinkTargetLoaded || isBackfillingCompressed,
     });
+    const setRevealTarget = useConversationStore((s) => s.setRevealTarget);
+    const deepLinkId = resolvedMessageDeepLink?.id;
+    const deepLinkNavigationKey = resolvedMessageDeepLink?.navigationKey;
+    useEffect(() => {
+      if (!deepLinkId || isBackfillingCompressed) return;
+      setRevealTarget(deepLinkId);
+    }, [deepLinkId, deepLinkNavigationKey, isBackfillingCompressed, setRevealTarget]);
 
     // When topicId is null (new conversation), show welcome directly without waiting for fetch
     // because there's no server data to fetch - only local optimistic updates exist
@@ -371,7 +491,6 @@ const ChatList = memo<ChatListProps>(
         feedback.showRefreshing ? resolveRefreshingRowId(displayMessages, !itemContent) : undefined,
       [displayMessages, feedback.showRefreshing, itemContent],
     );
-    const storeApi = useConversationStoreApi();
     useEffect(() => {
       storeApi.setState({ refreshingRowId });
     }, [refreshingRowId, storeApi]);
@@ -425,23 +544,38 @@ const ChatList = memo<ChatListProps>(
       ) : (
         <MessageActionProvider withSingletonActionsBar={!disableActionsBar}>
           <BackgroundRunHintContext value={!hideBackgroundRunHint}>
-            <VirtualizedList
-              dataSource={rowIds}
-              footerSlot={footerSlot}
-              headerSlot={headerSlot}
-              initialScrollPosition={initialScrollPosition}
-              itemContent={itemContent ?? defaultItemContent}
-              messageDeepLink={resolvedMessageDeepLink}
-              paging={paging}
-              printable={printable}
-              rememberReadingPosition={rememberReadingPosition}
-            />
+            <CompressedHistoryInlineContext value>
+              <VirtualizedList
+                dataSource={rowIds}
+                footerSlot={footerSlot}
+                headerSlot={headerSlot}
+                initialScrollPosition={initialScrollPosition}
+                itemContent={renderItem}
+                messageDeepLink={isBackfillingCompressed ? undefined : resolvedMessageDeepLink}
+                paging={paging}
+                printable={printable}
+                rememberReadingPosition={rememberReadingPosition}
+                resolveMessageRow={resolveMessageRow}
+              />
+            </CompressedHistoryInlineContext>
           </BackgroundRunHintContext>
         </MessageActionProvider>
       );
 
     return (
       <Flexbox style={{ height: '100%', minHeight: 0, position: 'relative' }}>
+        {transientHighlight && !findOpen && (
+          <style href={'lobe-topic-search-highlight'} precedence={'default'}>
+            {TOPIC_SEARCH_HIGHLIGHT_SHEET}
+          </style>
+        )}
+        {enableTopicFind && context.topicId && !isSharePage && (
+          <TopicFind
+            key={context.topicId}
+            topicId={context.topicId}
+            onOpenChange={handleFindOpenChange}
+          />
+        )}
         {messageAuthorAgentIds.map((agentId) => (
           <MessageAuthorConfigLoader
             agentId={agentId}
@@ -476,6 +610,15 @@ const ChatList = memo<ChatListProps>(
     );
   },
 );
+
+ChatListContent.displayName = 'ConversationChatListContent';
+
+const ChatList = memo<ChatListProps>((props) => (
+  <>
+    <ConversationContextLoader />
+    <ChatListContent {...props} />
+  </>
+));
 
 ChatList.displayName = 'ConversationChatList';
 

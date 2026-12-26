@@ -1,5 +1,6 @@
 import type {
   MemoryExtractionJob,
+  MemoryExtractionLayer,
   MemoryExtractionResult,
   PersistedMemoryResult,
 } from '@lobechat/memory-user-memory';
@@ -18,7 +19,7 @@ import { LayersEnum } from '@/types/userMemory';
 import { LAYER_LABEL_MAP } from './constants';
 import type { MemoryExtractionExecutorContext } from './context';
 import type { MemoryExtractionTaskErrorItem } from './errors';
-import { makeTaskErrorItem, MemoryExtractionAggregateError } from './errors';
+import { describeError, makeTaskErrorItem, MemoryExtractionAggregateError } from './errors';
 import type { PersistLayerResult, ResolvedMemoryServiceConfig, RuntimeBundle } from './types';
 
 export function recordJobMetrics(
@@ -39,7 +40,11 @@ export function recordJobMetrics(
   });
 }
 
-export function recordLayerEntries(job: MemoryExtractionJob, layer: LayersEnum, count: number) {
+export function recordLayerEntries(
+  job: MemoryExtractionJob,
+  layer: MemoryExtractionLayer,
+  count: number,
+) {
   layerEntriesHistogram.record(count, {
     layer: LAYER_LABEL_MAP[layer],
     source: job.source,
@@ -49,12 +54,14 @@ export function recordLayerEntries(job: MemoryExtractionJob, layer: LayersEnum, 
 }
 
 export function normalizeLayerError(
-  layer: LayersEnum,
+  layer: MemoryExtractionLayer,
   stage: 'extract' | 'persist',
   error: unknown,
 ) {
-  const message = error instanceof Error ? error.message : String(error);
-  return new Error(`[${stage}] ${LAYER_LABEL_MAP[layer]}: ${message}`);
+  // Keep the original as `cause`: serializeError records it with the task error.
+  return new Error(`[${stage}] ${LAYER_LABEL_MAP[layer]}: ${describeError(error)}`, {
+    cause: error,
+  });
 }
 
 export async function persistExtraction(
@@ -67,10 +74,10 @@ export async function persistExtraction(
   db: Awaited<ReturnType<typeof getServerDB>>,
 ): Promise<PersistedMemoryResult> {
   const createdIds: string[] = [];
-  const perLayer: Partial<Record<LayersEnum, number>> = {};
+  const perLayer: Partial<Record<MemoryExtractionLayer, number>> = {};
   const errors: MemoryExtractionTaskErrorItem[] = [];
   const appendError = (
-    layer: LayersEnum,
+    layer: MemoryExtractionLayer,
     stage: 'extract' | 'persist',
     error: unknown,
     options?: { memoryIndex?: number; preview?: unknown },
@@ -87,7 +94,7 @@ export async function persistExtraction(
   };
 
   const persistWithSpan = async (
-    layer: LayersEnum,
+    layer: MemoryExtractionLayer,
     persist: () => Promise<PersistLayerResult>,
   ): Promise<void> => {
     const attributes = {
@@ -166,24 +173,6 @@ export async function persistExtraction(
         job,
         messageIds,
         contextOutput.data,
-        runtimes.embeddings,
-        memoryServiceConfig.modelConfig.embeddingsModel,
-        memoryServiceConfig.embeddingContextLimit,
-        db,
-      ),
-    );
-  }
-
-  const experienceOutput = extraction.outputs.experience;
-  if (experienceOutput?.error) {
-    appendError(LayersEnum.Experience, 'extract', experienceOutput.error);
-  }
-  if (experienceOutput?.data) {
-    await persistWithSpan(LayersEnum.Experience, () =>
-      ctx.persistExperienceMemories(
-        job,
-        messageIds,
-        experienceOutput.data,
         runtimes.embeddings,
         memoryServiceConfig.modelConfig.embeddingsModel,
         memoryServiceConfig.embeddingContextLimit,

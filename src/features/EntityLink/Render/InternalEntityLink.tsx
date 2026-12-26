@@ -3,11 +3,13 @@
 import { isDesktop } from '@lobechat/const';
 import { RENDERER_HANDLED_LINK_ATTR } from '@lobechat/desktop-bridge';
 import { ActionIcon, createStaticStyles, Icon } from '@lobehub/ui';
+import { SkillsIcon } from '@lobehub/ui/icons';
 import {
   BadgeCheckIcon,
   BotIcon,
   CheckCircleIcon,
   CheckSquareIcon,
+  DraftingCompassIcon,
   ExternalLinkIcon,
   FileTextIcon,
   TargetIcon,
@@ -18,10 +20,10 @@ import { useTranslation } from 'react-i18next';
 
 import { getActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import { useWorkspaces } from '@/business/client/hooks/useWorkspaces';
+import { openArtboard } from '@/features/Artboard/openArtboard';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
 import { shouldHardNavigateToWorkbench } from '@/libs/next/workbenchNavigation';
-import { useClientDataSWR } from '@/libs/swr';
 import { useAgentStore } from '@/store/agent';
 import {
   agentDocumentActions,
@@ -33,12 +35,10 @@ import { openTrustedExternalUrl } from '@/utils/openTrustedExternalUrl';
 
 import { useEntityLinkHostDismiss, useEntityLinkPortal } from '../host';
 import { type InternalLinkReference, isBareLinkLabel, isEntityIdLabel } from '../internalLink';
-import {
-  getPreviewData,
-  InternalEntityPreview,
-  internalEntityPreviewKey,
-} from './InternalEntityPreview';
+import { InternalEntityPreview } from './InternalEntityPreview';
+import { skillChipProps } from './skillChip';
 import { useAcceptanceBrowserUrl } from './useAcceptanceBrowserUrl';
+import { useEntityPreview } from './useEntityPreview';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   browser: css`
@@ -93,8 +93,10 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 const ENTITY_ICONS = {
   acceptance: BadgeCheckIcon,
   agent: BotIcon,
+  artboard: DraftingCompassIcon,
   document: FileTextIcon,
   goal: TargetIcon,
+  skill: SkillsIcon,
   task: CheckSquareIcon,
   verify: CheckCircleIcon,
 } as const;
@@ -106,7 +108,6 @@ interface InternalEntityLinkProps {
 }
 
 export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, reference }) => {
-  const { t } = useTranslation('chat');
   const { t: tVerify } = useTranslation('verify');
   const navigate = useWorkspaceAwareNavigate();
   const activeAgentId = useAgentStore((s) => s.activeAgentId);
@@ -118,6 +119,7 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
     openAgentDetail,
     openDocument,
     openGoal,
+    openSkillDetail,
     openTaskDetail,
     openVerifyReport,
   ] = useChatStore((s) => [
@@ -125,12 +127,14 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
     s.openAgentDetail,
     s.openDocument,
     s.openGoal,
+    s.openSkillDetail,
     s.openTaskDetail,
     s.openVerifyReport,
   ]);
   // A pasted URL says nothing about what it points to, so resolve the entity's
-  // own title and show that instead — the same read the hover preview makes,
-  // under the same key, so the eager fetch also makes the hover card instant.
+  // own title and show that instead — the same preview replica the hover card
+  // reads, so the eager fetch also makes the card instant, and a reload paints
+  // the remembered title instead of flashing the URL first.
   // Bare links are sparse in real messages, which is why prefetching the full
   // preview beats a dedicated title read. Cross-workspace links are skipped:
   // the ambient client resolves against the ACTIVE scope, where a
@@ -140,12 +144,8 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
     reference.type !== 'route' &&
     !reference.workspaceSlug &&
     (isBareLinkLabel(label, href) || isEntityIdLabel(label, reference));
-  const { data: entity } = useClientDataSWR(
-    shouldResolveTitle ? internalEntityPreviewKey(reference) : null,
-    () => getPreviewData(reference, t),
-    { revalidateOnFocus: false },
-  );
-  const displayLabel = (shouldResolveTitle && entity?.title) || label;
+  const { title: entityTitle } = useEntityPreview(reference, shouldResolveTitle);
+  const displayLabel = (shouldResolveTitle && entityTitle) || label;
   // A click on the link opens the acceptance in the side panel, which another
   // surface (a session overlay) can cover; this one-click way out to the full
   // browser page needs no hover on the preview first. Mobile opens it in a
@@ -227,8 +227,15 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
       }
 
       // The mobile portal is a modal over the chat, too cramped to read or edit
-      // a page in — open the standalone page route instead, so back returns here.
-      if (reference.type === 'document' && typeof __MOBILE__ !== 'undefined' && __MOBILE__) {
+      // a page, a board or a skill's files in — open the standalone route
+      // instead, so back returns here.
+      if (
+        (reference.type === 'document' ||
+          reference.type === 'artboard' ||
+          reference.type === 'skill') &&
+        typeof __MOBILE__ !== 'undefined' &&
+        __MOBILE__
+      ) {
         navigate(reference.pathname);
         return;
       }
@@ -262,6 +269,12 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
           openAgentDetail(reference.agentId);
           break;
         }
+        case 'artboard': {
+          // Its own conversation docks it in the working sidebar; anywhere else
+          // with a side panel shows it there instead of leaving the chat.
+          void openArtboard(reference.artboardId, { portal: true });
+          break;
+        }
         case 'goal': {
           openGoal(reference.goalId);
           break;
@@ -276,6 +289,10 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
           )?.id;
 
           openDocument(reference.documentId, agentDocumentId);
+          break;
+        }
+        case 'skill': {
+          openSkillDetail(reference.skillId, reference.agentId);
           break;
         }
         case 'task': {
@@ -301,6 +318,7 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
       openAgentDetail,
       openDocument,
       openGoal,
+      openSkillDetail,
       openTaskDetail,
       openVerifyReport,
       portalAvailable,
@@ -311,24 +329,27 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
     ],
   );
 
+  const isSkill = reference.type === 'skill';
   const icon = reference.type === 'route' ? undefined : ENTITY_ICONS[reference.type];
 
   const link = (
     <a
       {...{ [RENDERER_HANDLED_LINK_ATTR]: 'true' }}
-      className={styles.link}
+      className={isSkill ? skillChipProps.root.className : styles.link}
       href={href}
       rel="noopener noreferrer"
       target="_blank"
       onClick={handleClick}
     >
-      {icon && <Icon className={styles.icon} icon={icon} size={14} />}
-      {displayLabel}
+      {icon && (
+        <Icon className={isSkill ? skillChipProps.icon.className : styles.icon} icon={icon} />
+      )}
+      {isSkill ? <span {...skillChipProps.label}>{displayLabel}</span> : displayLabel}
     </a>
   );
 
   const preview =
-    reference.type === 'route' || reference.workspaceSlug ? (
+    reference.type === 'route' || reference.type === 'artboard' || reference.workspaceSlug ? (
       link
     ) : (
       <InternalEntityPreview fallbackTitle={displayLabel} reference={reference}>

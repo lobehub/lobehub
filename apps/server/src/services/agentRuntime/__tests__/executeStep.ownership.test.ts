@@ -1,9 +1,10 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocalQueueServiceImpl } from '@/server/services/queue/impls';
 
 import { AgentRuntimeService } from '../AgentRuntimeService';
+import { stubRunningDurableOperation } from '../AgentRuntimeService/__tests__/testUtils';
 import { StepOwnershipLostError } from '../AgentRuntimeService/executionErrors';
 
 // Mock all heavy dependencies to isolate executeStep logic
@@ -17,6 +18,8 @@ vi.mock('@/server/modules/AgentRuntime', () => ({
   AgentRuntimeCoordinator: vi.fn().mockImplementation(function () {
     return {
       loadAgentState: vi.fn(),
+      isStopped: vi.fn().mockResolvedValue(false),
+      loadAgentStatus: vi.fn().mockResolvedValue(null),
       saveAgentState: vi.fn(),
       saveStepResult: vi.fn(),
       createAgentOperation: vi.fn(),
@@ -71,6 +74,10 @@ vi.mock('@/server/services/toolExecution/builtin', () => ({
 vi.mock('@lobechat/builtin-tools/dynamicInterventionAudits', () => ({
   dynamicInterventionAudits: [],
 }));
+
+beforeEach(() => {
+  stubRunningDurableOperation();
+});
 
 describe('AgentRuntimeService.executeStep - step ownership', () => {
   // A step whose LLM call outlives the lock TTL can be claimed by a redelivery
@@ -202,5 +209,49 @@ describe('AgentRuntimeService.executeStep - step ownership', () => {
     await expect(run).resolves.toMatchObject({ success: true });
 
     expect(coordinator.saveStepResult).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AgentRuntimeService.executeStep - terminal row of a step that still owns the lock', () => {
+  const run = async (touchRunning: () => Promise<boolean>, ownsStepLock?: boolean) => {
+    const service = new AgentRuntimeService({} as any, 'user-1', { queueService: null });
+    const { agentOperationModel, coordinator } = service as any;
+    const order: string[] = [];
+    vi.spyOn(agentOperationModel, 'findById').mockImplementation(async () => {
+      order.push('read row');
+      return { status: 'interrupted' };
+    });
+    vi.spyOn(agentOperationModel, 'touchRunning').mockImplementation(() => {
+      order.push('refresh lease');
+      return touchRunning();
+    });
+    // Stop right after the guards: what matters is how the step got here.
+    coordinator.tryClaimStep = vi.fn(async () => {
+      order.push('claim');
+      return false;
+    });
+
+    await service.executeStep({ operationId: 'op-own', ownsStepLock, stepIndex: 6 });
+    return order;
+  };
+
+  it('takes a refreshed lease as proof the row is running, without reading it', async () => {
+    expect((await run(async () => true, true)).slice(0, 2)).toEqual(['refresh lease', 'claim']);
+  });
+
+  it.each([
+    ['is no longer running', async () => false],
+    [
+      'cannot be refreshed',
+      async () => {
+        throw new Error('db down');
+      },
+    ],
+  ])('reads the row and stops when it %s', async (_, touchRunning) => {
+    expect(await run(touchRunning, true)).toEqual(['refresh lease', 'read row']);
+  });
+
+  it('reads the row before refreshing anything on a fresh delivery', async () => {
+    expect(await run(async () => true)).toEqual(['read row']);
   });
 });

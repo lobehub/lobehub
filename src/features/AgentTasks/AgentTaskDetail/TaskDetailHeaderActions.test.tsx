@@ -3,11 +3,20 @@
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TaskDetailHeaderActions from './TaskDetailHeaderActions';
 
+const locationMock = vi.hoisted(() => ({ state: undefined as unknown }));
+
+// No router is mounted here; the task-list origin reads the history state.
+vi.mock('react-router', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useLocation: () => ({ state: locationMock.state }),
+}));
+
 interface MenuItem {
+  children?: MenuItem[];
   key?: string;
   label?: ReactNode;
   type?: string;
@@ -108,6 +117,9 @@ vi.mock('@/store/user', () => ({
 }));
 
 vi.mock('@/store/user/selectors', () => ({
+  userGeneralSettingsSelectors: {
+    interfaceDensity: () => 'loose',
+  },
   userProfileSelectors: {
     userId: () => mocks.currentUserId,
   },
@@ -154,6 +166,7 @@ const setTaskDetailMap = (map: typeof mocks.taskState.taskDetailMap) =>
 describe('TaskDetailHeaderActions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    locationMock.state = undefined;
     mocks.dropdownItems = [];
     mocks.taskState.activeTaskId = 'T-1';
     mocks.taskState.taskDetailMap = { 'T-1': { visibility: 'private' } };
@@ -162,7 +175,29 @@ describe('TaskDetailHeaderActions', () => {
     mocks.isWorkspaceOwner = false;
   });
 
-  it('lists copy content right below copy link, ahead of the transfer group', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('groups copy actions into a Copy submenu ahead of the transfer group on desktop', () => {
+    render(<TaskDetailHeaderActions />);
+
+    expect(mocks.dropdownItems.slice(0, 4).map((item) => item?.key ?? item?.type)).toEqual([
+      'copy',
+      'divider',
+      'transfer-task',
+      'copy-task',
+    ]);
+    expect(mocks.dropdownItems[0]).toMatchObject({ key: 'copy', label: 'copy' });
+    expect(mocks.dropdownItems[0]?.children).toMatchObject([
+      { key: 'copyId', label: 'taskList.contextMenu.copyMenu.id' },
+      { key: 'copyLink', label: 'taskList.contextMenu.copyMenu.link' },
+      { key: 'copyContent', label: 'taskList.contextMenu.copyMenu.content' },
+    ]);
+  });
+
+  it('keeps copy actions flat with full labels on mobile', () => {
+    vi.stubGlobal('__MOBILE__', true);
     render(<TaskDetailHeaderActions />);
 
     expect(mocks.dropdownItems.slice(0, 6).map((item) => item?.key ?? item?.type)).toEqual([
@@ -172,6 +207,11 @@ describe('TaskDetailHeaderActions', () => {
       'divider',
       'transfer-task',
       'copy-task',
+    ]);
+    expect(mocks.dropdownItems.slice(0, 3)).toMatchObject([
+      { key: 'copyId', label: 'taskList.contextMenu.copyId' },
+      { key: 'copyLink', label: 'taskList.contextMenu.copyLink' },
+      { key: 'copyContent', label: 'taskList.contextMenu.copyContent' },
     ]);
   });
 
@@ -346,5 +386,33 @@ describe('TaskDetailHeaderActions', () => {
     fireEvent.click(button);
 
     await waitFor(() => expect(mocks.archiveTask).toHaveBeenCalledWith('T-1', true));
+  });
+
+  describe('after deleting the task', () => {
+    const deleteAndConfirm = async () => {
+      render(<TaskDetailHeaderActions />);
+      const item = mocks.dropdownItems.find((i) => i?.key === 'delete') as
+        { onClick?: () => void } | undefined;
+      item?.onClick?.();
+      const opts = mocks.confirmModal.mock.calls[0][0] as { onOk: () => Promise<void> };
+      await opts.onOk();
+    };
+
+    it('returns to the filtered task list the detail was opened from', async () => {
+      // The origin is the list's real URL, so it already carries the workspace prefix.
+      locationMock.state = { taskListOrigin: '/ws-slug/tasks?collection=mine' };
+      await deleteAndConfirm();
+
+      expect(mocks.deleteTask).toHaveBeenCalledWith('T-1');
+      expect(mocks.navigate).toHaveBeenCalledWith('/ws-slug/tasks?collection=mine', {
+        escape: true,
+      });
+    });
+
+    it('returns to the bare task list without a carried origin', async () => {
+      await deleteAndConfirm();
+
+      expect(mocks.navigate).toHaveBeenCalledWith('/tasks', { escape: false });
+    });
   });
 });

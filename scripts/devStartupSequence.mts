@@ -7,6 +7,8 @@ import { pathToFileURL } from 'node:url';
 import dotenv from 'dotenv';
 import dotenvExpand from 'dotenv-expand';
 
+import { buildFileParseWorker } from './buildFileParseWorker.mts';
+
 interface DevProcessHandle {
   directPid?: number;
   groupPid?: number;
@@ -15,7 +17,7 @@ interface DevProcessHandle {
 
 const isWindows = process.platform === 'win32';
 
-const NEXT_HOST = 'localhost';
+const SERVER_HOST = 'localhost';
 
 const MAX_PORT_SCAN_ATTEMPTS = 100;
 
@@ -48,15 +50,17 @@ const findFreePort = async (startPort: number): Promise<number> => {
   for (let port = startPort; port < startPort + MAX_PORT_SCAN_ATTEMPTS; port++) {
     if (await isPortFree(port)) return port;
   }
-  throw new Error(`No free port found in range ${startPort}-${startPort + MAX_PORT_SCAN_ATTEMPTS - 1}`);
+  throw new Error(
+    `No free port found in range ${startPort}-${startPort + MAX_PORT_SCAN_ATTEMPTS - 1}`,
+  );
 };
 
 /**
- * Resolve the Next.js dev port.
+ * Resolve the Hono dev server port.
  * Priority: -p CLI flag > PORT env var > first free port from 3010.
  * An explicitly requested port is used verbatim so conflicts fail loudly.
  */
-const resolveNextPort = async (): Promise<number> => {
+const resolveServerPort = async (): Promise<number> => {
   const pIndex = process.argv.indexOf('-p');
   if (pIndex !== -1 && process.argv[pIndex + 1]) {
     return Number(process.argv[pIndex + 1]);
@@ -68,8 +72,8 @@ const resolveNextPort = async (): Promise<number> => {
 /**
  * Resolve the port for the Vite dev server this orchestrator spawns and expose
  * it to children via env: the mode-specific listen var consumed by
- * vite.config.ts, plus VITE_DEV_PORT — the single contract the Next side reads
- * to locate the Vite dev server (no fs port file involved).
+ * vite.config.ts, plus VITE_DEV_PORT — the single contract the server reads to
+ * locate the Vite dev server (no fs port file involved).
  */
 const resolveVitePortEnv = async (): Promise<number> => {
   const isMobile = process.env.MOBILE === 'true';
@@ -83,17 +87,17 @@ const resolveVitePortEnv = async (): Promise<number> => {
   return port;
 };
 
-const NEXT_READY_TIMEOUT_MS = 180_000;
-const NEXT_READY_RETRY_MS = 400;
+const SERVER_READY_TIMEOUT_MS = 180_000;
+const SERVER_READY_RETRY_MS = 400;
 const FORCE_KILL_TIMEOUT_MS = 5_000;
 
 const packageScriptCommand = 'bun';
 
-let nextPort = 3010;
-let nextRootUrl = `http://${NEXT_HOST}:${nextPort}/`;
-let nextProcess: ChildProcess | undefined;
+let serverPort = 3010;
+let serverRootUrl = `http://${SERVER_HOST}:${serverPort}/`;
+let serverProcess: ChildProcess | undefined;
 let viteProcess: ChildProcess | undefined;
-let nextHandle: DevProcessHandle | undefined;
+let serverHandle: DevProcessHandle | undefined;
 let viteHandle: DevProcessHandle | undefined;
 let forceKillTimer: ReturnType<typeof setTimeout> | undefined;
 let shuttingDown = false;
@@ -114,6 +118,9 @@ const createPackageScriptProcessConfig = ({
     shell: isWindows,
   },
 });
+
+const createServerProcessConfig = ({ isWindows }: { isWindows: boolean }) =>
+  createPackageScriptProcessConfig({ isWindows, scriptName: 'dev:server' });
 
 const runPackageScript = (scriptName: string) => {
   const { args, command, options } = createPackageScriptProcessConfig({ isWindows, scriptName });
@@ -197,51 +204,38 @@ const isPortOpen = (host: string, port: number) =>
     socket.setTimeout(1_000, () => onDone(false));
   });
 
-const waitForNextReady = async () => {
+const waitForServerReady = async () => {
   const startedAt = Date.now();
 
-  while (Date.now() - startedAt < NEXT_READY_TIMEOUT_MS) {
-    if (await isPortOpen(NEXT_HOST, nextPort)) return;
-    await wait(NEXT_READY_RETRY_MS);
+  while (Date.now() - startedAt < SERVER_READY_TIMEOUT_MS) {
+    if (await isPortOpen(SERVER_HOST, serverPort)) return;
+    await wait(SERVER_READY_RETRY_MS);
   }
 
   throw new Error(
-    `Next server was not ready within ${NEXT_READY_TIMEOUT_MS / 1000}s on ${NEXT_HOST}:${nextPort}`,
+    `Server was not ready within ${SERVER_READY_TIMEOUT_MS / 1000}s on ${SERVER_HOST}:${serverPort}`,
   );
 };
 
-const prewarmNextRootCompile = async () => {
-  const startedAt = Date.now();
-  const response = await fetch(nextRootUrl, { signal: AbortSignal.timeout(120_000) });
-  const elapsed = ((Date.now() - startedAt) / 1000).toFixed(2);
-  console.log(
-    `✅ Next prewarm request finished (${response.status}) in ${elapsed}s ${nextRootUrl}`,
-  );
-};
-
-const runNextBackgroundTasks = () => {
-  setTimeout(() => {
-    console.log(`🔁 Next server URL: ${nextRootUrl}`);
-  }, 2_000);
-
+const announceServer = () => {
   void (async () => {
     try {
-      await waitForNextReady();
-      await prewarmNextRootCompile();
+      await waitForServerReady();
+      console.log(`🔁 Server URL: ${serverRootUrl}`);
     } catch (error) {
-      console.warn('⚠️ Next prewarm skipped:', error);
+      console.warn('⚠️ Server readiness check failed:', error);
     }
   })();
 };
 
 const terminateChildren = () => {
   sendSignalToDevProcess(viteHandle, 'SIGTERM');
-  sendSignalToDevProcess(nextHandle, 'SIGTERM');
+  sendSignalToDevProcess(serverHandle, 'SIGTERM');
 };
 
 const forceKillChildren = () => {
   sendSignalToDevProcess(viteHandle, 'SIGKILL');
-  sendSignalToDevProcess(nextHandle, 'SIGKILL');
+  sendSignalToDevProcess(serverHandle, 'SIGKILL');
 };
 
 const clearForceKillTimer = () => {
@@ -255,7 +249,7 @@ const hasChildSettled = (child?: ChildProcess) =>
 
 const clearForceKillTimerWhenChildrenSettle = () => {
   if (!shuttingDown) return;
-  if (hasChildSettled(nextProcess) && hasChildSettled(viteProcess)) clearForceKillTimer();
+  if (hasChildSettled(serverProcess) && hasChildSettled(viteProcess)) clearForceKillTimer();
 };
 
 const shutdownAll = (signal: NodeJS.Signals) => {
@@ -275,7 +269,7 @@ const shutdownAll = (signal: NodeJS.Signals) => {
   }, FORCE_KILL_TIMEOUT_MS);
 };
 
-const watchChildExit = (child: ChildProcess, name: 'next' | 'vite') => {
+const watchChildExit = (child: ChildProcess, name: 'server' | 'vite') => {
   child.once('exit', (code, signal) => {
     if (shuttingDown) {
       clearForceKillTimerWhenChildrenSettle();
@@ -291,11 +285,14 @@ const watchChildExit = (child: ChildProcess, name: 'next' | 'vite') => {
 
 const main = async () => {
   loadEnv();
-  nextPort = await resolveNextPort();
-  process.env.PORT = String(nextPort);
-  nextRootUrl = `http://${NEXT_HOST}:${nextPort}/`;
+  // Parsing runs in a prebuilt worker thread file; a stale or missing one would fail every parse.
+  await buildFileParseWorker();
+  serverPort = await resolveServerPort();
+  process.env.PORT = String(serverPort);
+  process.env.HONO_PORT = String(serverPort);
+  serverRootUrl = `http://${SERVER_HOST}:${serverPort}/`;
   const vitePort = await resolveVitePortEnv();
-  console.log(`🔌 dev ports — next: ${nextPort}, vite: ${vitePort}`);
+  console.log(`🔌 dev ports — server: ${serverPort}, vite: ${vitePort}`);
 
   const forwardedSignals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
   for (const sig of forwardedSignals) {
@@ -316,22 +313,17 @@ const main = async () => {
     forceKillChildren();
   });
 
-  nextProcess = spawn('bunx', ['next', 'dev', '-p', String(nextPort)], {
-    detached: !isWindows,
-    env: process.env,
-    stdio: 'inherit',
-    shell: isWindows,
-  });
-  nextHandle = createDevProcessHandle({ isWindows, pid: nextProcess.pid });
-  watchChildExit(nextProcess, 'next');
+  serverProcess = runPackageScript('dev:server');
+  serverHandle = createDevProcessHandle({ isWindows, pid: serverProcess.pid });
+  watchChildExit(serverProcess, 'server');
 
   viteProcess = runPackageScript('dev:spa');
   viteHandle = createDevProcessHandle({ isWindows, pid: viteProcess.pid });
   watchChildExit(viteProcess, 'vite');
-  runNextBackgroundTasks();
+  announceServer();
 
   await Promise.race([
-    new Promise((resolve) => nextProcess?.once('exit', resolve)),
+    new Promise((resolve) => serverProcess?.once('exit', resolve)),
     new Promise((resolve) => viteProcess?.once('exit', resolve)),
   ]);
 };
@@ -343,9 +335,10 @@ const isMainModule = () => {
 
 export const __testing = {
   createPackageScriptProcessConfig,
+  createServerProcessConfig,
   createDevProcessHandle,
   findFreePort,
-  resolveNextPort,
+  resolveServerPort,
   resolveVitePortEnv,
   sendSignalToDevProcess,
 };

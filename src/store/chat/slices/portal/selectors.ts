@@ -82,7 +82,12 @@ const agentDetailId = (s: ChatStoreState): string | undefined => {
   return view?.agentId;
 };
 
+const artboardId = (s: ChatStoreState): string | undefined =>
+  getViewData(s, PortalViewType.Artboard)?.artboardId;
+
 const memoryDetailView = (s: ChatStoreState) => getViewData(s, PortalViewType.MemoryDetail);
+
+const skillDetailView = (s: ChatStoreState) => getViewData(s, PortalViewType.SkillDetail);
 
 // Artifact selectors
 const currentArtifact = (s: ChatStoreState): PortalArtifact | undefined => {
@@ -162,7 +167,10 @@ const currentFile = (s: ChatStoreState): PortalFile | undefined => {
 
 const previewFileId = (s: ChatStoreState) => currentFile(s)?.fileId;
 const chunkText = (s: ChatStoreState) => currentFile(s)?.chunkText;
+const previewFileName = (s: ChatStoreState) => currentFile(s)?.name;
 const previewFileSource = (s: ChatStoreState) => currentFile(s)?.source;
+const previewFileSourceTopicId = (s: ChatStoreState) =>
+  getViewData(s, PortalViewType.FilePreview)?.sourceTopicId;
 
 // Local File selectors
 const currentLocalFileScopeWorkingDirectory = (s: ChatStoreState): string | undefined =>
@@ -305,6 +313,8 @@ const currentToolUI = (
   return undefined;
 };
 
+const currentToolCall = (s: ChatStoreState) => getViewData(s, PortalViewType.ToolCall);
+
 const toolMessageId = (s: ChatStoreState) => currentToolUI(s)?.messageId;
 const toolUIIdentifier = (s: ChatStoreState) => currentToolUI(s)?.identifier;
 const toolUIParams = (s: ChatStoreState) => currentToolUI(s)?.params;
@@ -316,6 +326,8 @@ const verifyReportRunId = (s: ChatStoreState) => getViewData(s, PortalViewType.V
 const acceptancePortalId = (s: ChatStoreState) =>
   getViewData(s, PortalViewType.Acceptance)?.acceptanceId;
 const acceptanceCheckPortal = (s: ChatStoreState) => getViewData(s, PortalViewType.AcceptanceCheck);
+const browserPortal = (s: ChatStoreState) => getViewData(s, PortalViewType.Browser);
+const deviceStreamPortal = (s: ChatStoreState) => getViewData(s, PortalViewType.DeviceStream);
 const isPluginUIOpen = (id: string) => (s: ChatStoreState) =>
   toolMessageId(s) === id && showPortal(s);
 
@@ -344,6 +356,8 @@ export const chatPortalSelectors = {
   // Agent detail data
   agentDetailId,
 
+  artboardId,
+
   // Artifact data
   currentArtifact,
   artifactTitle,
@@ -362,7 +376,9 @@ export const chatPortalSelectors = {
   // File preview data
   currentFile,
   previewFileId,
+  previewFileName,
   previewFileSource,
+  previewFileSourceTopicId,
   chunkText,
 
   // Goal drill-down data
@@ -388,6 +404,7 @@ export const chatPortalSelectors = {
 
   // Memory detail data
   memoryDetailView,
+  skillDetailView,
 
   // Message detail data
   messageDetailId,
@@ -405,6 +422,7 @@ export const chatPortalSelectors = {
   topicCommentThreadView,
 
   // Tool UI data
+  currentToolCall,
   currentToolUI,
   toolMessageId,
   toolUIIdentifier,
@@ -419,6 +437,10 @@ export const chatPortalSelectors = {
   // Acceptance data
   acceptanceCheckPortal,
   acceptancePortalId,
+
+  // Browser data
+  browserPortal,
+  deviceStreamPortal,
 };
 
 export * from './selectors/thread';

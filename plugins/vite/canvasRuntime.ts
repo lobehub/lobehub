@@ -16,6 +16,7 @@ const runtimeRoot = fileURLToPath(new URL('../../packages/canvas-runtime/', impo
 export const canvasRuntimeEntries = {
   runtime: path.join(runtimeRoot, 'src/index.tsx'),
   highlight: path.join(runtimeRoot, 'src/addons/highlight.ts'),
+  math: path.join(runtimeRoot, 'src/addons/math.ts'),
   mermaid: path.join(runtimeRoot, 'src/addons/mermaid.ts'),
 };
 
@@ -65,8 +66,8 @@ export function canvasRuntime(): Plugin {
       const compile = async (): Promise<CanvasRuntimeBundle> => {
         const modules: CanvasRuntimeModule[] = [];
         const styles: string[] = [];
-        const entries = { runtime: '', highlight: '', mermaid: '' };
-        for (const name of ['runtime', 'highlight', 'mermaid'] as const) {
+        const entries = { runtime: '', highlight: '', math: '', mermaid: '' };
+        for (const name of ['runtime', 'highlight', 'math', 'mermaid'] as const) {
           const result = await build({
             root: runtimeRoot,
             configFile: path.join(runtimeRoot, 'vite.config.ts'),

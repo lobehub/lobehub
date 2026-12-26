@@ -111,7 +111,8 @@ export const createServerAgentToolsEngine = (
     executionPlan,
     globalMemoryEnabled = false,
     hasEnabledKnowledgeBases = false,
-    hasIdentityAccount = false,
+    hasMailAccount = false,
+    hasEventConnector = false,
     hasOversizedFiles = false,
     isBotConversation = false,
     isGroupSupervisor = false,
@@ -160,10 +161,12 @@ export const createServerAgentToolsEngine = (
     disabledPluginIds,
     executionTarget,
     hasEnabledKnowledgeBases,
-    hasIdentityAccount,
+    hasMailAccount,
+    hasEventConnector,
     hasOversizedFiles,
     isBotConversation,
     isGroupSupervisor,
+    libraryToolsMerged: manifestContext?.libraryToolsMerged,
     // Local tools reach a machine only through an online, auto-activated
     // device on the gateway; access policy is enforced upstream by the plan.
     localExecutionReady:
@@ -211,6 +214,8 @@ export const createServerAgentToolsEngine = (
     manifestContext,
     enableChecker: createEnableChecker({
       allowExplicitActivation: resolved.allowExplicitActivation,
+      explicitActivationIds:
+        resolved.toolMode === 'custom' ? params.allowedConnectorIds : undefined,
       rules: resolved.rules,
     }),
   });

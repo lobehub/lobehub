@@ -14,8 +14,13 @@ import {
 import { useFileStore } from '@/store/file';
 import type { StoreSetter } from '@/store/types';
 import { flattenActions } from '@/store/utils/flattenActions';
-import type { FilesTabs, ResourceSourceFilter, SortType } from '@/types/files';
-import type { ResourceItem, ResourceQueryParams } from '@/types/resource';
+import type {
+  FilesTabs,
+  ResourceCreatorFilter,
+  ResourceSourceFilter,
+  SortType,
+} from '@/types/files';
+import type { ResourceItem, ResourceQueryParams, ResourceSorter } from '@/types/resource';
 import { setNamespace } from '@/utils/storeDebug';
 
 import type { ResourceListVisibilityFilter, SelectAllState, State, ViewMode } from './initialState';
@@ -30,7 +35,7 @@ import {
   hierarchySearchResource,
   type HierarchySearchValue,
 } from './projection';
-import { getExplorerSearchParams } from './selectors';
+import { getDefaultLibrarySort, getExplorerSearchParams, hasCreatorFilter } from './selectors';
 
 const n = setNamespace('resourceManager');
 
@@ -39,7 +44,6 @@ export type MultiSelectActionType =
   | 'moveToOtherKnowledgeBase'
   | 'batchChunking'
   | 'delete'
-  | 'deleteLibrary'
   | 'removeFromKnowledgeBase';
 
 export interface FolderCrumb {
@@ -79,9 +83,13 @@ const toSearchPageResult = (
 /** The resource query an explorer search narrows to, without paging or preview. */
 const toExplorerSearchQuery = (params: ExplorerSearchParams): ResourceQueryParams => ({
   category: params.category,
+  creatorAgentId: params.creatorAgentId,
+  creatorUserId: params.creatorUserId,
   filesOnly: !params.libraryId,
   libraryId: params.libraryId,
   q: params.q,
+  sorter: params.sorter,
+  sortType: params.sortType,
   showFilesInKnowledgeBase: !params.libraryId,
   sourceFilter: params.sourceFilter,
   visibility: params.visibility,
@@ -486,16 +494,6 @@ export class ResourceManagerStoreActionImpl {
         this.clearSelectAllState();
         return;
       }
-
-      case 'deleteLibrary': {
-        if (!libraryId) return;
-
-        await kbStore.removeKnowledgeBase(libraryId);
-
-        if (typeof window !== 'undefined') {
-          window.location.href = '/knowledge';
-        }
-      }
     }
   };
 
@@ -530,7 +528,18 @@ export class ResourceManagerStoreActionImpl {
     // Drop any explicit source pick so the new category falls back to its own
     // default — an "AI generated" choice made under Images must not silently
     // hide every uploaded file under Documents.
-    this.#set({ category, sourceFilter: undefined });
+    this.#set({ category, creatorFilter: {}, sourceFilter: undefined });
+  };
+
+  setCreatorFilter = (creatorFilter: ResourceCreatorFilter): void => {
+    // Same resets as the source filter, for the same reasons.
+    this.#set({
+      creatorFilter,
+      selectAllState: 'none',
+      selectedFileIds: [],
+      selectionTotal: undefined,
+    });
+    useFileStore.getState().clearCurrentQueryResources();
   };
 
   setSourceFilter = (sourceFilter: ResourceSourceFilter): void => {
@@ -570,7 +579,13 @@ export class ResourceManagerStoreActionImpl {
     if (this.#get().libraryId === libraryId) return;
     // A sidebar search is scoped to one library; carrying it over to the next
     // library would show results the user never asked for.
-    this.#set({ libraryId, librarySearchQuery: '' });
+    this.#set({
+      ...getDefaultLibrarySort(libraryId),
+      creatorFilter: {},
+      libraryId,
+      librarySearchQuery: '',
+      sortLibraryId: libraryId,
+    });
   };
 
   setLibrarySearchQuery = (librarySearchQuery: string): void => {
@@ -661,15 +676,21 @@ export class ResourceManagerStoreActionImpl {
     });
   };
 
-  setSorter = (sorter: 'name' | 'createdAt' | 'size'): void => {
-    this.#set({ sorter });
+  setSort = (sorter: ResourceSorter, sortType: SortType): void => {
+    this.#set({ sorter, sortType, sortLibraryId: this.#get().libraryId });
+  };
+
+  setSorter = (sorter: ResourceSorter): void => {
+    this.#set({ sorter, sortLibraryId: this.#get().libraryId });
   };
 
   setSortType = (sortType: SortType): void => {
-    this.#set({ sortType });
+    this.#set({ sortType, sortLibraryId: this.#get().libraryId });
   };
 
   setViewMode = (viewMode: ViewMode): void => {
+    // The gallery has no header to show or undo a creator filter in.
+    if (viewMode !== 'list' && hasCreatorFilter(this.#get())) this.setCreatorFilter({});
     this.#set({ viewMode });
   };
 
@@ -753,6 +774,8 @@ export const store: CreateStore =
   (publicState) =>
   (...params) => ({
     ...initialState,
+    ...getDefaultLibrarySort(publicState?.libraryId),
+    sortLibraryId: publicState?.libraryId,
     ...publicState,
     ...flattenActions<Action>([createResourceManagerStoreSlice(...params)]),
   });

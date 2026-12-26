@@ -2,7 +2,6 @@ import type {
   UserMemoryActivity,
   UserMemoryContext,
   UserMemoryDetail,
-  UserMemoryExperience,
   UserMemoryIdentity,
   UserMemoryPreference,
 } from '@lobechat/types';
@@ -13,11 +12,11 @@ import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import {
   userMemories,
   userMemoriesContexts,
-  userMemoriesExperiences,
   userMemoriesIdentities,
   userMemoriesPreferences,
 } from '../../../schemas';
 import { selectNonVectorColumns } from '../../../utils/columns';
+import { contextMemoryIds } from '../legacyParents';
 import type { UserMemoryModelContext } from './context';
 
 export type ListMemoriesItem<L extends LayersEnum> = L extends LayersEnum.Context
@@ -25,27 +24,22 @@ export type ListMemoriesItem<L extends LayersEnum> = L extends LayersEnum.Contex
       context: UserMemoryContext;
       layer: LayersEnum.Context;
     }
-  : L extends LayersEnum.Experience
+  : L extends LayersEnum.Identity
     ? UserMemoryDetail & {
-        experience: UserMemoryExperience;
-        layer: LayersEnum.Experience;
+        identity: UserMemoryIdentity;
+        layer: LayersEnum.Identity;
       }
-    : L extends LayersEnum.Identity
+    : L extends LayersEnum.Preference
       ? UserMemoryDetail & {
-          identity: UserMemoryIdentity;
-          layer: LayersEnum.Identity;
+          layer: LayersEnum.Preference;
+          preference: UserMemoryPreference;
         }
-      : L extends LayersEnum.Preference
+      : L extends LayersEnum.Activity
         ? UserMemoryDetail & {
-            layer: LayersEnum.Preference;
-            preference: UserMemoryPreference;
+            activity: UserMemoryActivity;
+            layer: LayersEnum.Activity;
           }
-        : L extends LayersEnum.Activity
-          ? UserMemoryDetail & {
-              activity: UserMemoryActivity;
-              layer: LayersEnum.Activity;
-            }
-          : never;
+        : never;
 
 export interface ListMemoriesParams<L extends LayersEnum> {
   layer?: L;
@@ -74,16 +68,11 @@ export const listMemories = async <
 
   const baseSelection = selectNonVectorColumns(userMemories);
   const contextSelection = selectNonVectorColumns(userMemoriesContexts);
-  const experienceSelection = selectNonVectorColumns(userMemoriesExperiences);
   const identitySelection = selectNonVectorColumns(userMemoriesIdentities);
   const preferenceSelection = selectNonVectorColumns(userMemoriesPreferences);
   // TODO(@nekomeowww): extract a shared selection for the activity branch.
 
-  const baseConditions: Array<SQL | undefined> = [
-    ctx.memoryWhere(userMemories),
-    eq(userMemories.memoryLayer, layer),
-  ];
-  const baseWhere = baseConditions.filter(Boolean) as SQL[];
+  const baseWhere = and(ctx.memoryWhere(userMemories), eq(userMemories.memoryLayer, layer));
 
   const buildOrderBy = (updatedAtColumn: AnyColumn | SQL, createdAtColumn: AnyColumn | SQL) =>
     [applyOrder(updatedAtColumn), applyOrder(createdAtColumn)].filter(
@@ -96,32 +85,21 @@ export const listMemories = async <
         userMemoriesContexts.updatedAt,
         userMemoriesContexts.createdAt,
       );
+      const memoryIds = contextMemoryIds(ctx.db);
       const joinCondition = and(
         eq(userMemories.userId, userMemoriesContexts.userId),
-        sql<boolean>`
-          COALESCE(${userMemoriesContexts.userMemoryIds}, '[]'::jsonb) ? (${userMemories.id})::text
-        `,
+        eq(userMemories.id, memoryIds.memoryId),
       );
-
-      const contextFilters: Array<SQL | undefined> = [
-        baseWhere.length
-          ? and(...baseWhere)
-          : /* v8 ignore next -- unreachable: baseWhere always holds the memoryLayer eq() */ undefined,
-      ];
-      const contextWhere = contextFilters.filter(Boolean) as SQL[];
 
       const rows = await ctx.db
         .select({
           context: contextSelection,
           memory: baseSelection,
         })
-        .from(userMemories)
-        .innerJoin(userMemoriesContexts, joinCondition)
-        .where(
-          contextWhere.length
-            ? and(...contextWhere)
-            : /* v8 ignore next -- unreachable: always holds the non-empty baseWhere and() */ undefined,
-        )
+        .from(userMemoriesContexts)
+        .innerJoinLateral(memoryIds, sql`true`)
+        .innerJoin(userMemories, joinCondition)
+        .where(baseWhere)
         .orderBy(...orderByClauses)
         .limit(normalizedPageSize)
         .offset(offset);
@@ -129,45 +107,6 @@ export const listMemories = async <
       return rows.map((row) => ({
         context: row.context,
         layer: LayersEnum.Context,
-        memory: row.memory,
-      })) as unknown as R[];
-    }
-    case LayersEnum.Experience: {
-      const orderByClauses = buildOrderBy(
-        userMemoriesExperiences.updatedAt,
-        userMemoriesExperiences.createdAt,
-      );
-      const joinCondition = and(
-        eq(userMemories.id, userMemoriesExperiences.userMemoryId),
-        ctx.memoryWhere(userMemoriesExperiences),
-      );
-
-      const experienceFilters: Array<SQL | undefined> = [
-        baseWhere.length
-          ? and(...baseWhere)
-          : /* v8 ignore next -- unreachable: baseWhere always holds the memoryLayer eq() */ undefined,
-      ];
-      const experienceWhere = experienceFilters.filter(Boolean) as SQL[];
-
-      const rows = await ctx.db
-        .select({
-          experience: experienceSelection,
-          memory: baseSelection,
-        })
-        .from(userMemories)
-        .innerJoin(userMemoriesExperiences, joinCondition)
-        .where(
-          experienceWhere.length
-            ? and(...experienceWhere)
-            : /* v8 ignore next -- unreachable: always holds the non-empty baseWhere and() */ undefined,
-        )
-        .orderBy(...orderByClauses)
-        .limit(normalizedPageSize)
-        .offset(offset);
-
-      return rows.map((row) => ({
-        experience: row.experience,
-        layer: LayersEnum.Experience,
         memory: row.memory,
       })) as unknown as R[];
     }
@@ -181,13 +120,6 @@ export const listMemories = async <
         ctx.memoryWhere(userMemoriesIdentities),
       );
 
-      const identityFilters: Array<SQL | undefined> = [
-        baseWhere.length
-          ? and(...baseWhere)
-          : /* v8 ignore next -- unreachable: baseWhere always holds the memoryLayer eq() */ undefined,
-      ];
-      const identityWhere = identityFilters.filter(Boolean) as SQL[];
-
       const rows = await ctx.db
         .select({
           identity: identitySelection,
@@ -195,11 +127,7 @@ export const listMemories = async <
         })
         .from(userMemories)
         .innerJoin(userMemoriesIdentities, joinCondition)
-        .where(
-          identityWhere.length
-            ? and(...identityWhere)
-            : /* v8 ignore next -- unreachable: always holds the non-empty baseWhere and() */ undefined,
-        )
+        .where(baseWhere)
         .orderBy(...orderByClauses)
         .limit(normalizedPageSize)
         .offset(offset);
@@ -220,13 +148,6 @@ export const listMemories = async <
         ctx.memoryWhere(userMemoriesPreferences),
       );
 
-      const preferenceFilters: Array<SQL | undefined> = [
-        baseWhere.length
-          ? and(...baseWhere)
-          : /* v8 ignore next -- unreachable: baseWhere always holds the memoryLayer eq() */ undefined,
-      ];
-      const preferenceWhere = preferenceFilters.filter(Boolean) as SQL[];
-
       const rows = await ctx.db
         .select({
           memory: baseSelection,
@@ -234,11 +155,7 @@ export const listMemories = async <
         })
         .from(userMemories)
         .innerJoin(userMemoriesPreferences, joinCondition)
-        .where(
-          preferenceWhere.length
-            ? and(...preferenceWhere)
-            : /* v8 ignore next -- unreachable: always holds the non-empty baseWhere and() */ undefined,
-        )
+        .where(baseWhere)
         .orderBy(...orderByClauses)
         .limit(normalizedPageSize)
         .offset(offset);

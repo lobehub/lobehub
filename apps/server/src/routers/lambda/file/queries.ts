@@ -94,6 +94,7 @@ export const queriesRouter = router({
         id: item.id,
         metadata: item.metadata as Record<string, any> | null | undefined,
         name: item.name,
+        refType: item.refType,
         parentId: item.parentId,
         size: item.size,
         sourceType: 'file' as const,
@@ -145,7 +146,7 @@ export const queriesRouter = router({
       if (fileItems.length === 0) return [];
 
       // Get file IDs for batch processing
-      const fileIds = fileItems.map((item) => item.id);
+      const fileIds = fileItems.map((item) => item.fileId ?? item.id);
       const chunksArray = await ctx.chunkModel.countByFileIds(fileIds);
       const chunks: Record<string, number> = {};
       for (const item of chunksArray) {
@@ -178,7 +179,7 @@ export const queriesRouter = router({
 
         resultFiles.push({
           ...item,
-          chunkCount: chunks[item.id] ?? 0,
+          chunkCount: chunks[item.fileId ?? item.id] ?? 0,
           chunkingError: chunkTask?.error ?? null,
           chunkingStatus: chunkTask?.status as AsyncTaskStatus,
           embeddingError: embeddingTask?.error ?? null,
@@ -192,13 +193,16 @@ export const queriesRouter = router({
       return resultFiles;
     }),
   /**
-   * The Docs home list. `recent` is everything in scope, `mine` the caller's
-   * own rows, `shared` what other workspace members shared. Slim rows only:
-   * the list never renders a body, chunk status or a storage URL.
+   * The Docs home list. `recent` is everything in scope, `mine` what the caller
+   * made themselves (not what an agent made for them), `shared` what other
+   * workspace members shared. Slim rows only: the list never renders a body,
+   * chunk status or a storage URL.
    */
   homeItems: fileProcedure
     .input(
       z.object({
+        creatorAgentId: z.string().nullable().optional(),
+        creatorUserId: z.string().optional(),
         limit: z.number().int().positive().max(100).optional(),
         tab: z.enum(['recent', 'mine', 'shared']),
       }),
@@ -211,12 +215,15 @@ export const queriesRouter = router({
         : undefined;
       const items = await ctx.knowledgeRepo.queryHomeItems({
         creator: input.tab === 'mine' ? 'self' : input.tab === 'shared' ? 'others' : undefined,
+        creatorAgentId: input.creatorAgentId,
+        creatorUserId: input.creatorUserId,
         excludeKnowledgeBaseIds,
         limit: input.limit ?? 50,
       });
 
       return items.map((item) => ({
         createdAt: item.createdAt,
+        creatorAgent: item.creatorAgent,
         fileType: item.fileType,
         id: item.id,
         knowledgeBaseIds: item.knowledgeBaseIds ?? [],
@@ -227,6 +234,17 @@ export const queriesRouter = router({
         uploader: item.uploader,
         userId: item.userId,
       }));
+    }),
+  /** The members and agents the creator filters offer, for a library or for the lists outside one. */
+  resourceCreators: fileProcedure
+    .input(z.object({ filesOnly: z.boolean().optional(), knowledgeBaseId: z.string().optional() }))
+    .query(async ({ ctx, input }) => {
+      if (input.knowledgeBaseId) await assertKnowledgeBaseBrowsable(ctx, input.knowledgeBaseId);
+      const excludeKnowledgeBaseIds = input.knowledgeBaseId
+        ? undefined
+        : await getRestrictedKnowledgeBaseIds(ctx);
+
+      return ctx.knowledgeRepo.listCreators({ ...input, excludeKnowledgeBaseIds });
     }),
   recentPages: fileProcedure
     .input(

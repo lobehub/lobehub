@@ -15,6 +15,7 @@ import { SWRConfig, useSWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cacheScope } from '@/libs/replica';
+import { broadcastCacheScope, resetCacheScopeBroadcast } from '@/libs/replica/cacheScopeEvents';
 import { setScopedMutate } from '@/libs/swr/mutate';
 import { agentSkillService } from '@/services/skill';
 
@@ -27,9 +28,12 @@ import {
   type AgentSkillListItem,
   agentSkillListResource,
 } from './projection';
+import { agentSkillsSelectors } from './selectors';
 
 vi.mock('@/services/skill', () => ({
   agentSkillService: {
+    applyGitHubUpdate: vi.fn(),
+    checkGitHubUpdates: vi.fn(),
     createSkill: vi.fn(),
     deleteSkill: vi.fn(),
     getById: vi.fn(),
@@ -81,6 +85,7 @@ describe('agentSkills replicas', () => {
   };
 
   beforeEach(() => {
+    resetCacheScopeBroadcast();
     useScope(`skill-user-${randomUUID()}:personal`);
     act(() => useToolStore.setState(initialAgentSkillsState));
   });
@@ -134,6 +139,28 @@ describe('agentSkills replicas', () => {
         (await agentSkillListResource.storage!.get({ queryKey: LIST_STORAGE_KEY, scope }))?.data,
       ).toEqual([skill('db-1', 'Server')]),
     );
+  });
+
+  it('refreshes the installed package body and resource tree used by chat after an update', async () => {
+    const item = skill('db-1');
+    const latest = { ...item, content: 'New instructions' };
+    const resources = [{ name: 'new.md', path: 'new.md', type: 'file' as const }];
+    vi.mocked(agentSkillService.list).mockResolvedValue({ data: [item], total: 1 });
+    vi.mocked(agentSkillService.getById).mockResolvedValue(latest);
+    vi.mocked(agentSkillService.listResources).mockResolvedValue(resources);
+    vi.mocked(agentSkillService.checkGitHubUpdates).mockResolvedValue({
+      [item.id]: { status: 'current' },
+    });
+    await act(async () => {
+      await useToolStore
+        .getState()
+        .syncGitHubSkill({ id: item.id, commit: 'a'.repeat(40), revision: 'preview' });
+    });
+    expect(useToolStore.getState().agentSkillDetailMap[item.id]).toEqual({
+      skillDetail: latest,
+      resourceTree: resources,
+    });
+    expect(useToolStore.getState().gitHubUpdateMap.all[item.id]).toEqual({ status: 'current' });
   });
 
   it('paints a skill detail page (skill + resource tree) from the persisted copy', async () => {
@@ -384,6 +411,32 @@ describe('agentSkills replicas', () => {
       });
 
       expect(useToolStore.getState().agentSkillListMap[AGENT_SKILL_LIST_KEY]).toBeUndefined();
+    });
+
+    it('drops an imperatively refreshed list on a workspace switch without a mounted hook', async () => {
+      // Regression: adding a Starter Agent in workspace A ran `refreshAgentSkills()`
+      // without `useFetchAgentSkills` mounted. Switching to personal mode left
+      // workspace A's server-confirmed skills in memory, making `ensureAgentMarketSkills`
+      // skip installing those skills in personal mode.
+      vi.mocked(agentSkillService.list).mockResolvedValueOnce({
+        data: [skill('skl-ws', 'pptx-generator')],
+        total: 1,
+      });
+      await act(() => useToolStore.getState().refreshAgentSkills());
+      expect(agentSkillsSelectors.isAgentSkillListSynced(useToolStore.getState())).toBe(true);
+
+      const personalScope = `skill-user-${randomUUID()}:personal`;
+      useScope(personalScope);
+      // Even before `broadcastCacheScope` runs, selectors reject the stale scope.
+      expect(agentSkillsSelectors.isAgentSkillListSynced(useToolStore.getState())).toBe(false);
+      expect(agentSkillsSelectors.getAgentSkills(useToolStore.getState())).toEqual([]);
+
+      act(() => broadcastCacheScope(personalScope));
+      expect(useToolStore.getState().agentSkillListMap[AGENT_SKILL_LIST_KEY]).toBeUndefined();
+
+      vi.mocked(agentSkillService.list).mockResolvedValueOnce({ data: [], total: 0 });
+      await act(() => useToolStore.getState().ensureAgentSkillsLoaded());
+      expect(agentSkillService.list).toHaveBeenCalledTimes(2);
     });
   });
 });

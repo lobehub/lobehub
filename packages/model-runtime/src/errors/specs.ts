@@ -1,26 +1,18 @@
 import type { ILobeAgentRuntimeErrorType } from '@lobechat/types';
 import { AgentRuntimeErrorType, ChatErrorType } from '@lobechat/types';
 
+import { CLOUD_ERROR_CODE_SPECS, type CloudErrorCode } from './cloudSpecs';
+import { RUN_DISPATCH_ERROR_CODE_SPECS, type RunDispatchErrorCode } from './runDispatchSpecs';
 import type { ErrorAttribution, ErrorCategory, ErrorSeverity } from './taxonomy';
 
-/**
- * Cloud-only business codes live in `ChatErrorType` (not `AgentRuntimeErrorType`)
- * because they're emitted solely by the managed LobeHub Cloud gateway. They're
- * still classified here, distinguished by the `9` tier digit of their
- * `numericId` (e.g. `E2902`). See `CLOUD_TIER_DIGIT` in `./taxonomy`.
- */
-export type CloudErrorCode =
-  | typeof ChatErrorType.FreePlanLimit
-  | typeof ChatErrorType.InsufficientBudgetForModel
-  | typeof ChatErrorType.LobeHubModelDeprecated
-  | typeof ChatErrorType.SubscriptionPlanLimit;
-
 /** Every code the spec table can classify. */
-export type SpecErrorCode = CloudErrorCode | ILobeAgentRuntimeErrorType;
+export type SpecErrorCode = CloudErrorCode | ILobeAgentRuntimeErrorType | RunDispatchErrorCode;
 
 export interface ErrorCodeSpec {
   attribution: ErrorAttribution;
   category: ErrorCategory;
+  /** Only LobeHub Cloud emits this code; its reference starts with `C`. */
+  cloudOnly?: true;
   code: SpecErrorCode;
   /** Whether this error counts toward operational failure metrics. */
   countAsFailure: boolean;
@@ -39,12 +31,14 @@ export interface ErrorCodeSpec {
   isFallback?: boolean;
 
   /**
-   * Stable numeric identifier surfaced as `E<numericId>` (e.g. `E1001`).
+   * Stable numeric identifier surfaced as `E<numericId>` (e.g. `E1001`), or as
+   * `C<numericId>` for Cloud-only codes (e.g. `C2002`). The two series reuse the
+   * same digits for different errors, so digits alone do not name one.
    *
    * Append-only: once assigned, a (code, numericId) pair must never change so
    * that external docs / support tickets / SDKs can reference it long-term.
-   * Structure: digit 1 = category (`CATEGORY_NUMERIC_PREFIX`); digit 2 = tier
-   * (`0` OSS / `9` Cloud-only, see `CLOUD_TIER_DIGIT`); digits 3-4 = sequence.
+   * Structure: digit 1 = category (`CATEGORY_NUMERIC_PREFIX`); the rest is the
+   * sequence within that category and series.
    */
   numericId: number;
 
@@ -64,12 +58,16 @@ type SpecMap = Partial<Record<SpecErrorCode, ErrorCodeSpec>>;
  *
  * To add a new code:
  *   1. Add it to `AgentRuntimeErrorType` in `@lobechat/types/agentRuntime.ts`
- *      (or `ChatErrorType` + `CloudErrorCode` above for Cloud-only codes).
- *   2. Add a spec entry here (Cloud-only codes use the `9` tier digit).
+ *      (or to `ChatErrorType`, for a Cloud-only or run-dispatch code).
+ *   2. Add a spec entry here, in `./cloudSpecs.ts` (Cloud-only codes, which set `cloudOnly`)
+ *      or in `./runDispatchSpecs.ts` (runs that could not start on a device).
  *   3. Add a locale key `response.<code>` in `src/locales/default/error.ts`.
  *   4. (If user-side) add upstream message patterns in `./patterns.ts`.
  */
 export const ERROR_CODE_SPECS: SpecMap = {
+  ...CLOUD_ERROR_CODE_SPECS,
+  ...RUN_DISPATCH_ERROR_CODE_SPECS,
+
   // ─── 1xxx Auth / Credentials ──────────────────────────────────────────
   [AgentRuntimeErrorType.InvalidProviderAPIKey]: {
     code: AgentRuntimeErrorType.InvalidProviderAPIKey,
@@ -137,6 +135,7 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: false,
     description: 'Provider denied access (project blocked, model gated, etc.).',
   },
+
   [AgentRuntimeErrorType.AccountDeactivated]: {
     code: AgentRuntimeErrorType.AccountDeactivated,
     numericId: 1007,
@@ -159,6 +158,7 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: false,
     description: 'Provider unavailable from the caller geographic region.',
   },
+  // —— Cloud-only ——
 
   // ─── 2xxx Quota / Billing ─────────────────────────────────────────────
   [AgentRuntimeErrorType.InsufficientQuota]: {
@@ -172,41 +172,7 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: false,
     description: 'Account balance or billing quota exhausted.',
   },
-  // —— Cloud-only (tier 9) ——
-  [ChatErrorType.FreePlanLimit]: {
-    code: ChatErrorType.FreePlanLimit,
-    numericId: 2901,
-    category: 'quota',
-    severity: 'warning',
-    attribution: 'user',
-    httpStatus: 402,
-    retryable: false,
-    countAsFailure: false,
-    description: 'LobeHub Cloud free-plan usage limit reached.',
-  },
-  [ChatErrorType.InsufficientBudgetForModel]: {
-    code: ChatErrorType.InsufficientBudgetForModel,
-    numericId: 2902,
-    category: 'quota',
-    severity: 'warning',
-    attribution: 'user',
-    httpStatus: 402,
-    retryable: false,
-    countAsFailure: false,
-    description: 'LobeHub Cloud balance is positive but below the model’s estimated cost.',
-  },
-  [ChatErrorType.SubscriptionPlanLimit]: {
-    code: ChatErrorType.SubscriptionPlanLimit,
-    numericId: 2903,
-    category: 'quota',
-    severity: 'warning',
-    attribution: 'user',
-    httpStatus: 402,
-    retryable: false,
-    countAsFailure: false,
-    description:
-      'LobeHub Cloud paid-plan allowance reached, or the plan tier does not cover the requested model.',
-  },
+  // —— Cloud-only ——
 
   // ─── 3xxx Capacity ────────────────────────────────────────────────────
   [AgentRuntimeErrorType.RateLimitExceeded]: {
@@ -264,6 +230,7 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: false,
     description: 'Local ComfyUI service is not reachable.',
   },
+  // —— Cloud-only ——
 
   // ─── 4xxx Request / Model ─────────────────────────────────────────────
   [AgentRuntimeErrorType.ModelNotFound]: {
@@ -347,18 +314,19 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: false,
     description: 'Upstream rejected the request for exceeding its per-request image count limit.',
   },
-  // —— Cloud-only (tier 9) ——
-  [ChatErrorType.LobeHubModelDeprecated]: {
-    code: ChatErrorType.LobeHubModelDeprecated,
-    numericId: 4901,
+  [AgentRuntimeErrorType.InputFileTooLarge]: {
+    code: AgentRuntimeErrorType.InputFileTooLarge,
+    numericId: 4008,
     category: 'request',
-    severity: 'warning',
+    severity: 'info',
     attribution: 'user',
-    httpStatus: 404,
+    httpStatus: 400,
     retryable: false,
+    routeFallback: false,
     countAsFailure: false,
-    description: 'Requested LobeHub Cloud model has been deprecated / removed.',
+    description: 'A user-attached file exceeds the size limit for inlining into the model request.',
   },
+  // —— Cloud-only ——
 
   // ─── 5xxx Safety ──────────────────────────────────────────────────────
   [AgentRuntimeErrorType.ContentModeration]: {
@@ -380,7 +348,7 @@ export const ERROR_CODE_SPECS: SpecMap = {
     category: 'network',
     severity: 'warning',
     attribution: 'system',
-    httpStatus: 504,
+    httpStatus: 500,
     retryable: true,
     countAsFailure: false,
     description: 'Connection timeout / network drop talking to the provider.',
@@ -391,7 +359,7 @@ export const ERROR_CODE_SPECS: SpecMap = {
     category: 'network',
     severity: 'warning',
     attribution: 'system',
-    httpStatus: 504,
+    httpStatus: 500,
     retryable: false,
     routeFallback: true,
     countAsFailure: false,
@@ -403,7 +371,7 @@ export const ERROR_CODE_SPECS: SpecMap = {
     category: 'network',
     severity: 'warning',
     attribution: 'user',
-    httpStatus: 504,
+    httpStatus: 500,
     retryable: true,
     countAsFailure: false,
     description:
@@ -415,7 +383,7 @@ export const ERROR_CODE_SPECS: SpecMap = {
     category: 'network',
     severity: 'warning',
     attribution: 'user',
-    httpStatus: 504,
+    httpStatus: 500,
     retryable: true,
     countAsFailure: false,
     description:
@@ -429,13 +397,14 @@ export const ERROR_CODE_SPECS: SpecMap = {
     // The provider ended the response without a terminal event. Nothing on our
     // side failed to parse, so this is not a harness stream error.
     attribution: 'provider',
-    httpStatus: 502,
+    httpStatus: 500,
     retryable: true,
     routeFallback: true,
     countAsFailure: false,
     description:
       'Provider closed the stream before sending a terminal event (stop / usage / error).',
   },
+  // —— Cloud-only ——
 
   // ─── 7xxx Stream / Runtime ────────────────────────────────────────────
   [AgentRuntimeErrorType.StreamChunkError]: {
@@ -455,10 +424,11 @@ export const ERROR_CODE_SPECS: SpecMap = {
     category: 'stream',
     severity: 'error',
     attribution: 'harness',
-    httpStatus: 504,
+    httpStatus: 500,
     retryable: false,
     countAsFailure: true,
-    description: 'Gateway watchdog killed an idle agent operation.',
+    description:
+      'The platform abandoned an agent operation that stopped making progress: the gateway inactivity watchdog, a stale lease the reaper reclaimed, or a running row whose state was lost (`AbandonOperationService`).',
   },
   [AgentRuntimeErrorType.ConversationParentMissing]: {
     code: AgentRuntimeErrorType.ConversationParentMissing,
@@ -537,6 +507,21 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: true,
     description:
       'A harness-side `JSON.parse` threw on data the harness produced or stored ("… in JSON at position N" / "Unexpected end of JSON input") — a serialization bug, not an upstream response.',
+  },
+
+  [AgentRuntimeErrorType.LlmStepTimeout]: {
+    code: AgentRuntimeErrorType.LlmStepTimeout,
+    numericId: 7009,
+    category: 'stream',
+    severity: 'error',
+    attribution: 'harness',
+    httpStatus: 500,
+    // The step already used the invocation's whole budget; a retry regenerates
+    // the same long output from scratch and is billed again by the upstream.
+    retryable: false,
+    countAsFailure: true,
+    description:
+      'A server-side LLM call was stopped shortly before its step invocation hit the host function timeout (`maxDuration`), typically a very long reasoning or output stream.',
   },
 
   // ─── 8xxx Provider (catch-all) ────────────────────────────────────────
@@ -720,6 +705,22 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: false,
     description: 'Provider explicitly refused to produce an otherwise empty completion.',
   },
+  [AgentRuntimeErrorType.ModelOutputLimitReached]: {
+    code: AgentRuntimeErrorType.ModelOutputLimitReached,
+    numericId: 8016,
+    category: 'provider',
+    severity: 'warning',
+    // The default limit is ours (`stepOutputCap`), so the fix is too.
+    attribution: 'harness',
+    httpStatus: 471,
+    // The same request thinks just as long on a retry or another channel, and
+    // the used-up output is billed every time.
+    retryable: false,
+    routeFallback: false,
+    countAsFailure: true,
+    description:
+      'The output-token limit ended the turn before any answer, typically because thinking used it up.',
+  },
 
   // ─── 9xxx Config ──────────────────────────────────────────────────────
   [AgentRuntimeErrorType.InvalidOllamaArgs]: {
@@ -778,6 +779,18 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: false,
     description: 'Provider connection check failed during setup.',
   },
+  [AgentRuntimeErrorType.ProviderBaseURLBlocked]: {
+    code: AgentRuntimeErrorType.ProviderBaseURLBlocked,
+    numericId: 9006,
+    category: 'config',
+    severity: 'warning',
+    attribution: 'user',
+    httpStatus: 400,
+    retryable: false,
+    countAsFailure: false,
+    description:
+      'User-supplied provider base URL resolves to a private / reserved address the server may not reach (SSRF protection).',
+  },
   [AgentRuntimeErrorType.ClientLlmExecutorUnavailable]: {
     code: AgentRuntimeErrorType.ClientLlmExecutorUnavailable,
     numericId: 9007,
@@ -815,7 +828,8 @@ export const getErrorCodeSpec = (
 };
 
 /**
- * Format an error code as its stable numeric reference, e.g. `E1001`.
+ * Format an error code as its stable numeric reference: `E1001`, or `C2002`
+ * for a Cloud-only code.
  * Returns `undefined` for codes that are not in the spec table.
  *
  * Use this when surfacing the error in places that need a stable, language-
@@ -825,22 +839,33 @@ export const getErrorCodeSpec = (
 export const formatErrorRef = (code: SpecErrorCode | string | undefined): string | undefined => {
   const spec = getErrorCodeSpec(code);
   if (!spec) return undefined;
-  return `E${spec.numericId}`;
+  return `${spec.cloudOnly ? 'C' : 'E'}${spec.numericId}`;
 };
 
-const ERROR_REF_PATTERN = /^E(\d{4})$/;
+const ERROR_REF_PATTERN = /^([CE])(\d{4})$/;
+
+/** References Cloud-only codes had before the `C` series, still in old messages and tickets. */
+const FORMER_CLOUD_REFS: Record<string, CloudErrorCode> = {
+  E1901: ChatErrorType.WorkspaceModelRestricted,
+  E2901: ChatErrorType.FreePlanLimit,
+  E2902: ChatErrorType.InsufficientBudgetForModel,
+  E2903: ChatErrorType.SubscriptionPlanLimit,
+  E4901: ChatErrorType.LobeHubModelDeprecated,
+};
 
 /**
  * Inverse of `formatErrorRef`: parse `E1001` back into the matching error
- * code. Returns `undefined` if the ref doesn't correspond to a known spec.
+ * code. The former reference of a Cloud-only code still resolves. Returns
+ * `undefined` if the ref doesn't correspond to a known spec.
  */
 export const parseErrorRef = (ref: string | undefined): SpecErrorCode | undefined => {
   if (!ref) return undefined;
   const match = ERROR_REF_PATTERN.exec(ref);
   if (!match) return undefined;
-  const id = Number.parseInt(match[1], 10);
+  const id = Number.parseInt(match[2], 10);
+  const cloudOnly = match[1] === 'C';
   for (const spec of Object.values(ERROR_CODE_SPECS)) {
-    if (spec?.numericId === id) return spec.code;
+    if (spec?.numericId === id && !!spec.cloudOnly === cloudOnly) return spec.code;
   }
-  return undefined;
+  return FORMER_CLOUD_REFS[ref];
 };

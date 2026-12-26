@@ -2,6 +2,7 @@ import type * as ModelBankModule from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AiAgentService } from '../index';
+import { toolSetsFrom } from './helpers/connectorToolSets';
 
 const sonnetModelOverrides = () => ({
   'agent-1': { model: 'claude-sonnet-4-6', provider: 'anthropic' },
@@ -66,6 +67,7 @@ vi.mock('@/database/models/agent', () => ({
   AgentModel: vi.fn().mockImplementation(function () {
     return {
       getAgentConfig: vi.fn(),
+      getAgentToolPolicy: vi.fn().mockResolvedValue(undefined),
       queryAgents: vi.fn().mockResolvedValue([]),
     };
   }),
@@ -94,6 +96,7 @@ vi.mock('@/database/models/connector', () => ({
     return {
       queryByIdentifiers: vi.fn().mockResolvedValue([]),
       resolveByIdentifiers: vi.fn().mockResolvedValue([]),
+      resolveToolSets: toolSetsFrom(vi.fn().mockResolvedValue([])),
     };
   }),
 }));
@@ -111,6 +114,7 @@ vi.mock('@/database/models/connectorTool', () => ({
 vi.mock('@/database/models/topic', () => ({
   TopicModel: vi.fn().mockImplementation(function () {
     return {
+      resolveConversationMode: vi.fn(async (_topicId: string, fallback: string) => fallback),
       releaseTaskCallbackReservation: vi.fn().mockResolvedValue(undefined),
       tryReserveTaskCallback: vi.fn().mockResolvedValue(true),
       create: mockTopicCreate,
@@ -463,14 +467,12 @@ describe('AiAgentService.execAgent - model/provider override', () => {
     const callArgs = mockCreateOperation.mock.calls[0][0];
     expect(callArgs.agentConfig.model).toBe('claude-sonnet-4-6');
     expect(callArgs.agentConfig.provider).toBe('anthropic');
-    expect(callArgs.agentConfig.chatConfig.enableAgentMode).toBe(false);
+    expect(callArgs.agentConfig.chatConfig.enableAgentMode).toBe(true);
   });
 
-  // Model / mode overrides stay member-only, but the caller's own DEVICE
-  // override applies to the author too: a `local` pick binds their personal
-  // desktop, which the shared row must never reference (the server rejects
-  // it), so the author's pick lives in the same override slot members use.
-  it("ignores member model/mode overrides for the Agent author but applies the author's own device override", async () => {
+  // Model / mode overrides stay member-only, and on a public Workspace Agent
+  // the DEVICE override is ignored for everyone: it has one shared target.
+  it('ignores member model/mode and device overrides for the Agent author', async () => {
     mockGetAgentConfig.mockResolvedValue({
       ...defaultAgentConfig,
       agencyConfig: {
@@ -496,7 +498,7 @@ describe('AiAgentService.execAgent - model/provider override', () => {
 
     const callArgs = mockCreateOperation.mock.calls[0][0];
     expect(callArgs.agentConfig).toMatchObject({
-      agencyConfig: { boundDeviceId: 'member-device', executionTarget: 'local' },
+      agencyConfig: { executionTarget: 'sandbox' },
       chatConfig: { enableAgentMode: true },
       model: 'gpt-4',
       provider: 'openai',
@@ -661,7 +663,7 @@ describe('AiAgentService.execAgent - model/provider override', () => {
   });
 });
 
-describe('AiAgentService.execAgent - toolModeOverride (/mode command)', () => {
+describe('AiAgentService.execAgent - legacy chat mode normalization', () => {
   let service: AiAgentService;
   const mockDb = {} as any;
   const userId = 'test-user-id';
@@ -691,63 +693,38 @@ describe('AiAgentService.execAgent - toolModeOverride (/mode command)', () => {
     service = new AiAgentService(mockDb, userId);
   });
 
-  it('/mode chat on an agent-mode agent also disables enableAgentMode for context injection', async () => {
+  it('normalizes legacy toolMode=chat and enableAgentMode=false agents and overrides to agent mode', async () => {
     mockGetAgentConfig.mockResolvedValue({
       ...defaultAgentConfig,
-      chatConfig: { enableAgentMode: true },
+      chatConfig: { enableAgentMode: false, toolMode: 'chat' },
+      plugins: [
+        'lobe-image-generation',
+        { identifier: 'builtin-video-generation', mode: 'pinned' },
+      ],
     });
 
     await service.execAgent({ agentId: 'agent-1', prompt: 'Hello', toolModeOverride: 'chat' });
-
-    const callArgs = mockCreateOperation.mock.calls[0][0];
-    expect(callArgs.agentConfig.chatConfig.toolMode).toBe('chat');
-    // The context engine gates agentic-only injectors on enableAgentMode, so
-    // the override must flip it too — not just toolMode.
-    expect(callArgs.agentConfig.chatConfig.enableAgentMode).toBe(false);
-  });
-
-  it('/mode agent on a chat-default agent enables agent mode and its context', async () => {
-    mockGetAgentConfig.mockResolvedValue({
-      ...defaultAgentConfig,
-      chatConfig: { enableAgentMode: false },
-    });
-
-    await service.execAgent({ agentId: 'agent-1', prompt: 'Hello', toolModeOverride: 'agent' });
 
     const callArgs = mockCreateOperation.mock.calls[0][0];
     expect(callArgs.agentConfig.chatConfig.toolMode).toBe('agent');
     expect(callArgs.agentConfig.chatConfig.enableAgentMode).toBe(true);
+    expect(callArgs.agentConfig.plugins).toEqual([]);
   });
 
-  it('/mode agent preserves a custom toolMode (hand-picked toolset stays)', async () => {
+  it('preserves a custom toolMode (hand-picked toolset stays) even when a legacy toolModeOverride is passed', async () => {
     mockGetAgentConfig.mockResolvedValue({
       ...defaultAgentConfig,
-      chatConfig: { toolMode: 'custom' },
-    });
-
-    await service.execAgent({ agentId: 'agent-1', prompt: 'Hello', toolModeOverride: 'agent' });
-
-    const callArgs = mockCreateOperation.mock.calls[0][0];
-    // `custom` is agent-side; widening it to `agent` would silently grant
-    // tools the agent deliberately excluded.
-    expect(callArgs.agentConfig.chatConfig.toolMode).toBe('custom');
-    expect(callArgs.agentConfig.chatConfig.enableAgentMode).toBe(true);
-  });
-
-  it('/mode chat still disables tools on a custom-toolMode agent', async () => {
-    mockGetAgentConfig.mockResolvedValue({
-      ...defaultAgentConfig,
-      chatConfig: { toolMode: 'custom' },
+      chatConfig: { enableAgentMode: false, toolMode: 'custom' },
     });
 
     await service.execAgent({ agentId: 'agent-1', prompt: 'Hello', toolModeOverride: 'chat' });
 
     const callArgs = mockCreateOperation.mock.calls[0][0];
-    expect(callArgs.agentConfig.chatConfig.toolMode).toBe('chat');
-    expect(callArgs.agentConfig.chatConfig.enableAgentMode).toBe(false);
+    expect(callArgs.agentConfig.chatConfig.toolMode).toBe('custom');
+    expect(callArgs.agentConfig.chatConfig.enableAgentMode).toBe(true);
   });
 
-  it('wins over the workspace member-mode override', async () => {
+  it('ignores legacy workspace member-mode overrides', async () => {
     mockGetAgentConfig.mockResolvedValue({
       ...defaultAgentConfig,
       chatConfig: { enableAgentMode: true },
@@ -756,10 +733,9 @@ describe('AiAgentService.execAgent - toolModeOverride (/mode command)', () => {
     mockGetPreference.mockResolvedValue({ agentModeOverrides: { 'agent-1': false } });
     service = new AiAgentService(mockDb, userId, { workspaceId: 'workspace-1' });
 
-    await service.execAgent({ agentId: 'agent-1', prompt: 'Hello', toolModeOverride: 'agent' });
+    await service.execAgent({ agentId: 'agent-1', prompt: 'Hello' });
 
     const callArgs = mockCreateOperation.mock.calls[0][0];
-    expect(callArgs.agentConfig.chatConfig.toolMode).toBe('agent');
     expect(callArgs.agentConfig.chatConfig.enableAgentMode).toBe(true);
   });
 });

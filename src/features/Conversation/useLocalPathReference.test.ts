@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { canReadLocalFileReferences } from './useLocalPathReference';
+import {
+  canReadLocalFileReferences,
+  canRuntimeReachLocalMachine,
+  hasLocalPathReferenceScope,
+} from './useLocalPathReference';
 
 const base = {
   isHeterogeneous: false,
@@ -38,6 +42,38 @@ describe('canReadLocalFileReferences', () => {
         isLocalSystemEnabled: false,
         toolMode: 'chat',
       }),
+    ).toBe(true);
+  });
+});
+
+describe('canRuntimeReachLocalMachine', () => {
+  it('uploads instead of referencing a path when a server-run agent has no device gateway', () => {
+    expect(canRuntimeReachLocalMachine({ gatewayConnected: false, runtime: 'gateway' })).toBe(
+      false,
+    );
+    expect(canRuntimeReachLocalMachine({ gatewayConnected: true, runtime: 'gateway' })).toBe(true);
+  });
+
+  it('lets in-process runs read the path whether or not the gateway is connected', () => {
+    expect(canRuntimeReachLocalMachine({ gatewayConnected: false, runtime: 'hetero' })).toBe(true);
+    expect(canRuntimeReachLocalMachine({ gatewayConnected: false, runtime: 'client' })).toBe(true);
+  });
+
+  it('uploads when the runtime cannot be resolved', () => {
+    expect(canRuntimeReachLocalMachine({ gatewayConnected: true, runtime: undefined })).toBe(false);
+  });
+});
+
+describe('hasLocalPathReferenceScope', () => {
+  it('allows heterogeneous agents to reference dropped local paths even before picking a working directory', () => {
+    expect(hasLocalPathReferenceScope({ isHeterogeneous: true, workingDirectory: undefined })).toBe(
+      true,
+    );
+    expect(
+      hasLocalPathReferenceScope({ isHeterogeneous: false, workingDirectory: undefined }),
+    ).toBe(false);
+    expect(
+      hasLocalPathReferenceScope({ isHeterogeneous: false, workingDirectory: '/Users/dev/app' }),
     ).toBe(true);
   });
 });

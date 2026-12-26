@@ -35,15 +35,21 @@ vi.mock('@lobehub/ui', async (importOriginal) => {
       Accordion: ({
         items,
         onValueChange,
+        styles,
         value,
       }: {
         items?: { action?: ReactNode; children?: ReactNode; key: string; title?: ReactNode }[];
         onValueChange?: (keys: string[]) => void;
+        styles?: { panel?: { transitionDuration?: string } };
         value?: string[];
       }) => {
         const isExpanded = (value ?? []).includes('workflow');
         return (
-          <div data-expanded-keys={JSON.stringify(value ?? [])} data-testid="workflow-accordion">
+          <div
+            data-expanded-keys={JSON.stringify(value ?? [])}
+            data-panel-transition={styles?.panel?.transitionDuration}
+            data-testid="workflow-accordion"
+          >
             <button
               aria-label="toggle-accordion-header"
               type="button"
@@ -150,6 +156,33 @@ describe('WorkflowCollapse', () => {
     mockIsGenerating = true;
     mockDbMessages = [];
     vi.useRealTimers();
+  });
+
+  /** @example Animating a 500-step panel's height re-laid out every row per frame. */
+  it('opens and closes a long tool list without the height animation', () => {
+    mockIsGenerating = false;
+    const manyTools: AssistantContentBlock[] = Array.from({ length: 101 }, (_, i) => ({
+      content: '',
+      id: `block-${i}`,
+      tools: [
+        {
+          apiName: 'search',
+          arguments: '{}',
+          id: `tool-${i}`,
+          identifier: 'search',
+          result: { content: 'ok' },
+          type: 'builtin',
+        } as any,
+      ],
+    }));
+
+    const { rerender } = render(
+      <WorkflowCollapse assistantMessageId="msg-1" blocks={makeBlocks()} />,
+    );
+    expect(screen.getByTestId('workflow-accordion')).not.toHaveAttribute('data-panel-transition');
+
+    rerender(<WorkflowCollapse assistantMessageId="msg-1" blocks={manyTools} />);
+    expect(screen.getByTestId('workflow-accordion')).toHaveAttribute('data-panel-transition', '0s');
   });
 
   it('defaults to the full list while streaming', () => {
@@ -724,6 +757,46 @@ describe('WorkflowCollapse', () => {
     expect(iconNames).not.toContain('TriangleAlert');
   });
 
+  it('shows green check when workflowChromeComplete is true even while the run is still generating', () => {
+    mockIsGenerating = true;
+    const blocks: AssistantContentBlock[] = [
+      {
+        content: '',
+        id: 'block-1',
+        tools: [
+          {
+            apiName: 'search',
+            arguments: '{}',
+            id: 'tool-1',
+            identifier: 'search',
+            result: { content: 'ok' },
+            type: 'builtin',
+          } as any,
+          {
+            apiName: 'calculate',
+            arguments: '{}',
+            id: 'tool-2',
+            identifier: 'calculate',
+            result: { content: '42' },
+            type: 'builtin',
+          } as any,
+        ],
+      } as AssistantContentBlock,
+    ];
+
+    render(
+      <WorkflowCollapse
+        workflowChromeComplete
+        assistantMessageId="msg-1"
+        blocks={blocks}
+        defaultWorkflowExpandLevel={{ streaming: 'collapsed' }}
+      />,
+    );
+
+    const icon = screen.getByTestId('icon');
+    expect(icon).toHaveAttribute('data-icon', 'Check');
+  });
+
   it('shows red x when all tools fail after completion', () => {
     mockIsGenerating = false;
     const blocks: AssistantContentBlock[] = [
@@ -754,5 +827,20 @@ describe('WorkflowCollapse', () => {
     render(<WorkflowCollapse assistantMessageId="msg-1" blocks={blocks} />);
     const icon = screen.getByTestId('icon');
     expect(icon).toHaveAttribute('data-icon', 'X');
+  });
+
+  it('settles a tool-less reasoning workflow once generation finishes instead of staying in working state', () => {
+    mockIsGenerating = false;
+    const blocks: AssistantContentBlock[] = [
+      {
+        content: '',
+        id: 'block-reasoning',
+        reasoning: { content: 'Thinking through the caption.', duration: 21_000 },
+      } as AssistantContentBlock,
+    ];
+
+    render(<WorkflowCollapse assistantMessageId="msg-1" blocks={blocks} />);
+    expect(screen.queryByText('Working...')).not.toBeInTheDocument();
+    expect(screen.getByTestId('icon')).toHaveAttribute('data-icon', 'Check');
   });
 });

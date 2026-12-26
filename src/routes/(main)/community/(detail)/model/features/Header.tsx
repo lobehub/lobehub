@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { ModelIcon } from '@/components/LobeIcons';
 import { ModelInfoTags } from '@/components/ModelSelect';
 import PublishedTime from '@/components/PublishedTime';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import ModelTypeIcon from '@/routes/(main)/community/(list)/model/features/List/ModelTypeIcon';
 
 import { useDetailContext } from './DetailProvider';
@@ -27,7 +28,7 @@ const Header = memo<{ mobile?: boolean }>(({ mobile: isMobile }) => {
   return (
     <Flexbox gap={12}>
       <Flexbox horizontal align={'flex-start'} gap={16} width={'100%'}>
-        <ModelIcon model={identifier} size={mobile ? 48 : 64} />
+        <ModelIcon model={identifier} size={mobile ? ICON_DISPLAY_SIZE.lg : ICON_DISPLAY_SIZE.xl} />
         <Flexbox
           flex={1}
           gap={4}

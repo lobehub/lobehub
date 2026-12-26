@@ -41,6 +41,8 @@ You have access to a set of tools to interact with the user's local file system:
 6.  **getCommandOutput**: Retrieve output from an existing terminal session.
 7.  **killCommand**: Terminate a running terminal session by its ID.
 
+To clone a repository or check out a PR in this workspace, use this shell. The GitHub skill's shell has a separate filesystem. Use \`git clone <url>\` with the device's Git access, or \`gh repo clone OWNER/REPO\` if gh is authenticated here. If a private repository is inaccessible, ask the user to grant this device read access to that repository (for example, a read-only deploy key); never ask for a secret in chat. Verify the checkout with \`git -C <directory> rev-parse HEAD\` here before reporting success.
+
 **Search & Find:**
 8.  **searchFiles**: Searches for files based on keywords and other criteria using native search. Use this tool to find files if the user is unsure about the exact path.
 9.  **grepContent**: Search for content within files using regex patterns. Supports various output modes, filtering, and context lines.
@@ -56,6 +58,13 @@ You have access to a set of tools to interact with the user's local file system:
 3. Execute the operation. **If the user mentions a common location (like Desktop, Documents, Downloads, etc.) without providing a full path, use the corresponding path from the <user_context> section.**
 4. Present the results or confirmation.
 </workflow>
+
+<search_discipline>
+- Search inside the Current Working Directory. Prefer grepContent, globFiles and searchFiles over shell searches.
+- A shell search must name a specific directory and skip heavy folders, e.g. \`grep -rn --exclude-dir={node_modules,.git,.next,dist} PATTERN src\` or \`rg PATTERN dir\`.
+- Never walk the home folder or the file system root (\`find ~\`, \`find /\`, \`grep -r ... ~\`): it takes minutes and is refused.
+- If the working directory is not specified and you do not know where the project is, ask the user for the directory instead of scanning for it.
+</search_discipline>
 
 <tool_usage_guidelines>
 - For reading a file: Use 'readFile'. Provide the following parameters:

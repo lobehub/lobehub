@@ -1,6 +1,5 @@
 'use client';
 
-import { agentDisplayName } from '@lobechat/types';
 import { Block, Button, Flexbox, Popover, Tag, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -9,9 +8,9 @@ import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
-import { useAgentStore } from '@/store/agent';
-import { agentSelectors } from '@/store/agent/selectors';
+import { ICON_SIZE } from '@/const/iconSize';
 
+import { useProjectAgentMeta } from '../useProjectAgentMeta';
 import type { ProjectComposerAgent } from './projectComposerAgents';
 
 const styles = stylex.create({
@@ -38,24 +37,15 @@ const styles = stylex.create({
     flex: '1',
     minWidth: 0,
   },
+  // Shrinks before anything beside it does: in a narrow composer the agent's
+  // name is the one label that can lose characters and stay recognizable.
   trigger: {
-    maxWidth: '200px',
+    minWidth: 0,
+    maxWidth: '280px',
     paddingInlineStart: '6px',
     paddingInlineEnd: '8px',
   },
 });
-
-/** A main agent without a member row (the LobeAI fallback) reads its meta from the agent store. */
-const useAgentMeta = (agent: ProjectComposerAgent) => {
-  const stored = useAgentStore(agentSelectors.getAgentMetaById(agent.id));
-  const { t } = useTranslation('common');
-  const source = agent.title || agent.name || agent.avatar ? agent : stored;
-  return {
-    avatar: typeof source?.avatar === 'string' ? source.avatar : undefined,
-    background: source?.backgroundColor || undefined,
-    name: agentDisplayName(source, t('defaultAgent')),
-  };
-};
 
 const AgentRow = memo<{
   active: boolean;
@@ -63,7 +53,7 @@ const AgentRow = memo<{
   onSelect: (id: string) => void;
 }>(({ active, agent, onSelect }) => {
   const { t } = useTranslation('project');
-  const meta = useAgentMeta(agent);
+  const meta = useProjectAgentMeta(agent);
   return (
     <Block
       clickable
@@ -97,6 +87,8 @@ const AgentRow = memo<{
 
 interface ProjectAgentSelectProps {
   agents: ProjectComposerAgent[];
+  /** Avatar only, the name in the button's tooltip — for a narrow composer. */
+  compact?: boolean;
   disabled?: boolean;
   onChange: (agentId: string) => void;
   value: string;
@@ -104,11 +96,11 @@ interface ProjectAgentSelectProps {
 
 /** Picks which project agent the composer sends to; the main agent leads. */
 const ProjectAgentSelect = memo<ProjectAgentSelectProps>(
-  ({ agents, disabled, onChange, value }) => {
+  ({ agents, compact, disabled, onChange, value }) => {
     const { t } = useTranslation('project');
     const [open, setOpen] = useState(false);
     const selected = agents.find((agent) => agent.id === value) ?? agents[0];
-    const meta = useAgentMeta(selected);
+    const meta = useProjectAgentMeta(selected);
 
     return (
       <Popover
@@ -140,7 +132,8 @@ const ProjectAgentSelect = memo<ProjectAgentSelectProps>(
           {...stylex.props(styles.trigger)}
           disabled={disabled}
           size={'small'}
-          type={'text'}
+          title={meta.name}
+          variant={'ghost'}
         >
           <AgentAvatar
             agentId={selected.id}
@@ -150,10 +143,12 @@ const ProjectAgentSelect = memo<ProjectAgentSelectProps>(
             shape={'square'}
             size={18}
           />
-          <Text ellipsis fontSize={13} style={{ minWidth: 0 }} weight={500}>
-            {meta.name}
-          </Text>
-          <ChevronDownIcon size={12} {...stylex.props(styles.chevron)} />
+          {!compact && (
+            <Text ellipsis fontSize={13} style={{ minWidth: 0 }} weight={500}>
+              {meta.name}
+            </Text>
+          )}
+          <ChevronDownIcon size={ICON_SIZE.xs} {...stylex.props(styles.chevron)} />
         </Button>
       </Popover>
     );

@@ -34,7 +34,13 @@ import {
   resolveReplyStyle,
   type UserAllowlist,
 } from '../platforms';
-import { extractDeviceAllowlist } from '../platforms/deviceAccess';
+import {
+  extractDeviceAllowlist,
+  extractDeviceChannelAllowlist,
+  extractDeviceChannelGrantlist,
+  isDeviceChannelGranted,
+  isDeviceChannelRestricted,
+} from '../platforms/deviceAccess';
 import { renderThrownAgentError } from '../renderThrownError';
 import { createReplyOpener } from '../wake/opener';
 import { resolveWakeScheduler } from '../wake/scheduler';
@@ -168,6 +174,33 @@ export function registerHandlers(
       : undefined;
   /** Who besides the owner may use the owner's devices; read once per bot. */
   const deviceAllowlist = extractDeviceAllowlist(info.settings);
+  /** Channels the owner limited device use to; `undefined` when unrestricted. */
+  const deviceChannelAllowlist = extractDeviceChannelAllowlist(info.settings);
+  /**
+   * Whether a thread sits outside those channels. Matches the same raw IDs as
+   * the group policy (`passesGroupPolicy`), so pasted channel IDs line up.
+   */
+  const isDeviceChannelRestrictedFor = (thread: { id: string; isDM?: boolean }): boolean =>
+    isDeviceChannelRestricted({
+      candidateChannelIds: [
+        client.extractChatId(thread.id),
+        ...(client.extraGroupAllowlistChannels?.(thread.id) ?? []),
+      ],
+      channelAllowlist: deviceChannelAllowlist,
+      isDM: thread.isDM === true,
+    });
+  /** Channels whose members may all use the devices (`devicePolicy: 'channel'`). */
+  const deviceChannelGrantlist = extractDeviceChannelGrantlist(info.settings);
+  /** Whether a thread sits in one of those channels; same candidate IDs as above. */
+  const isDeviceChannelGrantedFor = (thread: { id: string; isDM?: boolean }): boolean =>
+    isDeviceChannelGranted({
+      candidateChannelIds: [
+        client.extractChatId(thread.id),
+        ...(client.extraGroupAllowlistChannels?.(thread.id) ?? []),
+      ],
+      channelGrantlist: deviceChannelGrantlist,
+      isDM: thread.isDM === true,
+    });
   const fallbackReplyLocale: BotReplyLocale = getBotReplyLocale(platform);
 
   /**
@@ -211,8 +244,7 @@ export function registerHandlers(
       setState: (s: Record<string, any>, o?: { replace?: boolean }) => Promise<any>;
       state: Promise<Record<string, any> | null>;
     },
-    text: string | undefined,
-    author: { userId?: string; userName?: string } | undefined,
+    message: Message,
     replyLocale: BotReplyLocale,
     /**
      * `ungatedOnly` restricts dispatch to `bypassGate` commands. Callers
@@ -221,14 +253,14 @@ export function registerHandlers(
      */
     options?: { ungatedOnly?: boolean },
   ): Promise<boolean> => {
-    const sanitized = client.sanitizeUserInput?.(text ?? '') ?? text;
+    const sanitized = client.sanitizeUserInput?.(message.text ?? '', message) ?? message.text;
     const result = dispatchTextCommand(sanitized, commands);
     if (!result) return false;
     if (options?.ungatedOnly && !result.command.bypassGate) return false;
     await result.command.handler({
       args: result.args,
-      authorUserId: author?.userId,
-      authorUserName: author?.userName,
+      authorUserId: message.author?.userId,
+      authorUserName: message.author?.userName,
       getState: () => thread.state,
       post: (t) => thread.post(t),
       replyLocale,
@@ -241,8 +273,8 @@ export function registerHandlers(
   /** Returns true when the inbound passes the standard caller-test
    *  text. Used to short-circuit gate checks for non-command messages in
    *  subscribed group threads that aren't addressed to the bot. */
-  const looksLikeCommand = (text: string | undefined): boolean => {
-    const sanitized = client.sanitizeUserInput?.(text ?? '') ?? text;
+  const looksLikeCommand = (message: Message): boolean => {
+    const sanitized = client.sanitizeUserInput?.(message.text ?? '', message) ?? message.text;
     return dispatchTextCommand(sanitized, commands) !== null;
   };
 
@@ -471,7 +503,7 @@ export function registerHandlers(
     // Side-effect-free `bypassGate` commands (`/whoami`) answer before the
     // gate so a not-yet-configured operator can discover their own ID.
     if (
-      await tryDispatch(thread, message.text, message.author, replyLocale, {
+      await tryDispatch(thread, message, replyLocale, {
         ungatedOnly: true,
       })
     ) {
@@ -486,7 +518,7 @@ export function registerHandlers(
       return;
     }
 
-    if (await tryDispatch(thread, message.text, message.author, replyLocale)) {
+    if (await tryDispatch(thread, message, replyLocale)) {
       observe('onNewMention', message, thread, 'skip', 'command');
       return;
     }
@@ -557,6 +589,8 @@ export function registerHandlers(
           applicationId,
           authorUserId: merged.author?.userId,
           deviceAllowlist,
+          deviceChannelGranted: isDeviceChannelGrantedFor(thread),
+          deviceChannelRestricted: isDeviceChannelRestrictedFor(thread),
           operatorUserId,
           platform,
           platformThreadId: thread.id,
@@ -642,7 +676,7 @@ export function registerHandlers(
         client.isSoloBotConversation && (() => client.isSoloBotConversation!(thread.id)),
       ));
     const isAddressedToBot = isExplicitlyAddressed || isSoloBotConversation;
-    const isCommand = looksLikeCommand(message.text);
+    const isCommand = looksLikeCommand(message);
     // operator-configured keyword match also wakes the bot in a
     // subscribed group thread. Skipped (debounced) siblings are inspected
     // too so a keyword queued behind a non-trigger still fires — same
@@ -694,7 +728,7 @@ export function registerHandlers(
     // Side-effect-free `bypassGate` commands (`/whoami`) answer before the
     // gate so a not-yet-configured operator can discover their own ID.
     if (
-      await tryDispatch(thread, message.text, message.author, replyLocale, {
+      await tryDispatch(thread, message, replyLocale, {
         ungatedOnly: true,
       })
     ) {
@@ -716,7 +750,7 @@ export function registerHandlers(
       return;
     }
 
-    if (await tryDispatch(thread, message.text, message.author, replyLocale)) {
+    if (await tryDispatch(thread, message, replyLocale)) {
       observe('onSubscribedMessage', message, thread, 'skip', 'command', true);
       return;
     }
@@ -840,6 +874,8 @@ export function registerHandlers(
           applicationId,
           authorUserId: merged.author?.userId,
           deviceAllowlist,
+          deviceChannelGranted: isDeviceChannelGrantedFor(thread),
+          deviceChannelRestricted: isDeviceChannelRestrictedFor(thread),
           operatorUserId,
           platform,
           platformThreadId: thread.id,
@@ -895,6 +931,8 @@ export function registerHandlers(
 
   registerCatchAllHandler(bot, {
     deviceAllowlist,
+    isDeviceChannelGrantedFor,
+    isDeviceChannelRestrictedFor,
     agentId,
     applicationId,
     replyVoiceFor,

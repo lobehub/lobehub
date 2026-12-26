@@ -1,6 +1,23 @@
 import { createEnv } from '@t3-oss/env-core';
 import { z } from 'zod';
 
+/**
+ * The positive, relative subset of the time spans jose's `setExpirationTime` accepts.
+ * jose throws "Invalid time period format" on anything else (a bare `15` has no unit),
+ * which would otherwise only surface when the first internal JWT is signed, failing
+ * every async task. Signs and `ago` are left out because they produce an expired token.
+ * @see https://github.com/panva/jose/blob/main/src/lib/jwt_claims_set.ts
+ */
+const INTERNAL_JWT_EXPIRATION_PATTERN =
+  /^\d+(?:\.\d+)? ?(?:seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|years?|yrs?|y)$/i;
+
+/** Sent in a header, which holds nothing but visible ASCII. */
+const serviceCredential = z
+  .string()
+  .trim()
+  .min(32)
+  .regex(/^[!-~]+$/, 'needs visible ASCII characters only');
+
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace NodeJS {
@@ -79,6 +96,12 @@ declare global {
       AUTH_SECRET?: string;
       AUTH_SSO_PROVIDERS?: string;
       AUTH_TRUSTED_ORIGINS?: string;
+      /**
+       * Comma-separated SSO providers (subset of AUTH_SSO_PROVIDERS) whose sign-ins may be linked
+       * to an existing account with the same email even when the provider does not report the
+       * email as verified. Empty by default.
+       */
+      AUTH_TRUSTED_SSO_PROVIDERS?: string;
 
       AUTH_WECHAT_ID?: string;
       AUTH_WECHAT_SECRET?: string;
@@ -104,6 +127,26 @@ declare global {
        * Can be generated using `node scripts/generate-oidc-jwk.mjs`.
        */
       JWKS_KEY?: string;
+
+      OIDC_DYNAMIC_REGISTRATION_REQUIRE_APPROVAL?: string;
+      OIDC_ENABLE_API_SCOPES?: string;
+      OIDC_ENABLE_CLIENT_CREDENTIALS?: string;
+      OIDC_ENABLE_DYNAMIC_REGISTRATION?: string;
+      /**
+       * Public address of the OIDC service, the same value as there. LobeHub's own clients read it
+       * from the global config and then use its endpoints (`<address>/token`) instead of the ones
+       * below `/oidc` of this server. Has no effect without `OIDC_SERVICE_URL`.
+       */
+      OIDC_PUBLIC_URL?: string;
+      /** The credential named `lobehub` in the service's `OIDC_SERVICE_TOKENS`. */
+      OIDC_SERVICE_TOKEN?: string;
+      /**
+       * Internal address of the OIDC service written in Go (see `go/README.md`). When set, it
+       * answers every `/oidc` protocol request, keeps the state and signs the internal tokens;
+       * without it, this server and the provider built into it do. Both use the same tables, so a
+       * deployment can switch either way.
+       */
+      OIDC_SERVICE_URL?: string;
     }
   }
 }
@@ -118,6 +161,7 @@ export const getAuthConfig = () => {
       AUTH_SSO_PROVIDERS: z.string().optional().default(''),
       AUTH_ADDITIONAL_TRUSTED_ORIGINS: z.string().optional(),
       AUTH_TRUSTED_ORIGINS: z.string().optional(),
+      AUTH_TRUSTED_SSO_PROVIDERS: z.string().optional(),
       AUTH_EMAIL_VERIFICATION: z.boolean().optional().default(false),
       AUTH_ENABLE_MAGIC_LINK: z.boolean().optional().default(false),
       AUTH_ALLOWED_EMAILS: z.string().optional(),
@@ -199,9 +243,28 @@ export const getAuthConfig = () => {
       // Generic JWKS key for signing/verifying JWTs
       JWKS_KEY: z.string().optional(),
       ENABLE_OIDC: z.boolean(),
+      OIDC_SERVICE_URL: z.string().url().optional(),
+      OIDC_SERVICE_TOKEN: serviceCredential.optional(),
+      OIDC_PUBLIC_URL: z.string().url().optional(),
+
+      // OAuth open platform — every switch is off unless set to `1`
+      // Advertise API key scopes (`agent:read`, …) as OAuth scopes and narrow tokens to them
+      OIDC_ENABLE_API_SCOPES: z.boolean(),
+      // RFC 7591 dynamic client registration, gated by an owner-issued initial access token
+      OIDC_ENABLE_DYNAMIC_REGISTRATION: z.boolean(),
+      // Dynamically registered clients start disabled until their owner enables them
+      OIDC_DYNAMIC_REGISTRATION_REQUIRE_APPROVAL: z.boolean(),
+      // client_credentials grant for confidential clients (needs OIDC_ENABLE_API_SCOPES)
+      OIDC_ENABLE_CLIENT_CREDENTIALS: z.boolean(),
 
       // Internal JWT expiration time (e.g., '10s', '1m', '1h')
-      INTERNAL_JWT_EXPIRATION: z.string().default('30s'),
+      INTERNAL_JWT_EXPIRATION: z
+        .string()
+        .regex(
+          INTERNAL_JWT_EXPIRATION_PATTERN,
+          'INTERNAL_JWT_EXPIRATION needs a positive duration with a unit, e.g. "15s" or "1m"',
+        )
+        .default('30s'),
     },
 
     runtimeEnv: {
@@ -212,6 +275,7 @@ export const getAuthConfig = () => {
       AUTH_SECRET: process.env.AUTH_SECRET,
       AUTH_SSO_PROVIDERS: process.env.AUTH_SSO_PROVIDERS,
       AUTH_TRUSTED_ORIGINS: process.env.AUTH_TRUSTED_ORIGINS,
+      AUTH_TRUSTED_SSO_PROVIDERS: process.env.AUTH_TRUSTED_SSO_PROVIDERS,
       AUTH_ALLOWED_EMAILS: process.env.AUTH_ALLOWED_EMAILS,
       AUTH_DISABLE_EMAIL_PASSWORD: process.env.AUTH_DISABLE_EMAIL_PASSWORD === '1',
 
@@ -294,6 +358,15 @@ export const getAuthConfig = () => {
 
       JWKS_KEY: process.env.JWKS_KEY,
       ENABLE_OIDC: !!process.env.JWKS_KEY,
+      OIDC_SERVICE_URL: process.env.OIDC_SERVICE_URL || undefined,
+      OIDC_SERVICE_TOKEN: process.env.OIDC_SERVICE_TOKEN || undefined,
+      OIDC_PUBLIC_URL: process.env.OIDC_PUBLIC_URL || undefined,
+
+      OIDC_ENABLE_API_SCOPES: process.env.OIDC_ENABLE_API_SCOPES === '1',
+      OIDC_ENABLE_DYNAMIC_REGISTRATION: process.env.OIDC_ENABLE_DYNAMIC_REGISTRATION === '1',
+      OIDC_DYNAMIC_REGISTRATION_REQUIRE_APPROVAL:
+        process.env.OIDC_DYNAMIC_REGISTRATION_REQUIRE_APPROVAL === '1',
+      OIDC_ENABLE_CLIENT_CREDENTIALS: process.env.OIDC_ENABLE_CLIENT_CREDENTIALS === '1',
 
       // Internal JWT expiration time
       INTERNAL_JWT_EXPIRATION: process.env.INTERNAL_JWT_EXPIRATION,

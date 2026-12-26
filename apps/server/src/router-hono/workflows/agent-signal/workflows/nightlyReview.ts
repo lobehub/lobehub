@@ -1,6 +1,7 @@
 import type { WorkflowContext } from '@upstash/workflow';
 import { chunk } from 'es-toolkit/compat';
 
+import { canRunNightlyReview } from '@/business/server/nightlyReview';
 import { getServerDB } from '@/database/server';
 import {
   createServerNightlyReviewScheduleService,
@@ -25,6 +26,8 @@ const USER_FAN_OUT_CHUNK_SIZE = 20;
 
 /** Dependencies that isolate nightly-review workflow orchestration from storage and child triggers. */
 export interface NightlyReviewWorkflowDependencies {
+  /** Whether the deployment runs nightly review for this user. The `bot-retro` job ignores it. */
+  canRunNightlyReview?: typeof canRunNightlyReview;
   /** Creates the per-user bot retro service used by the `bot-retro` job. */
   createBotRetroService?: (
     db: Awaited<ReturnType<typeof getServerDB>>,
@@ -251,6 +254,10 @@ export const executeNightlyReviewUser = async (
     context,
     `agent-signal:nightly-review:dispatch-user:${payload.user.id}`,
     async () => {
+      if (!(await (dependencies.canRunNightlyReview ?? canRunNightlyReview)(payload.user.id))) {
+        return { enqueued: 0, skipped: 1 };
+      }
+
       const db = await getDb();
       const service = createScheduleService(db);
 

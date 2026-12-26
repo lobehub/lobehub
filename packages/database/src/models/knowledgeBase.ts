@@ -1,9 +1,15 @@
+import {
+  AUTHORED_DOCUMENT_SOURCE_TYPES,
+  EXCLUDED_AUTHORED_DOCUMENT_FILE_TYPES,
+} from '@lobechat/const';
 import type { KnowledgeBaseItem } from '@lobechat/types';
-import { and, count, desc, eq, inArray, ne, or, sum } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, ne, notInArray, or, sql, sum } from 'drizzle-orm';
 
 import type { NewDocument, NewFile, NewKnowledgeBase } from '../schemas';
 import { documents, files, knowledgeBaseFiles, knowledgeBases } from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import { isUserKnowledgeBase } from '../utils/knowledgeBaseType';
+import { notTrashed } from '../utils/softDelete';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 import { FileModel } from './file';
 
@@ -204,9 +210,11 @@ export class KnowledgeBaseModel {
     visibility?: 'private' | 'public';
   }) => {
     const ownershipWhere = this.ownership(options?.callerAgentVisibility);
-    const conditions = options?.visibility
-      ? and(ownershipWhere, eq(knowledgeBases.visibility, options.visibility))
-      : ownershipWhere;
+    const conditions = and(
+      ownershipWhere,
+      isUserKnowledgeBase(),
+      options?.visibility ? eq(knowledgeBases.visibility, options.visibility) : undefined,
+    );
 
     const data = await this.db
       .select({
@@ -253,6 +261,39 @@ export class KnowledgeBaseModel {
     return parseInt(result[0]?.totalSize ?? '0') || 0;
   };
 
+  /**
+   * Count live authored documents attached to a knowledge base that would be
+   * moved or cloned into the destination scope.
+   */
+  countAuthoredDocuments = async (id: string): Promise<number> => {
+    const fileLinks = await this.db
+      .select({ fileId: knowledgeBaseFiles.fileId })
+      .from(knowledgeBaseFiles)
+      .where(eq(knowledgeBaseFiles.knowledgeBaseId, id));
+    const fileIds = fileLinks.map((item) => item.fileId);
+
+    const documentWhere =
+      fileIds.length > 0
+        ? or(eq(documents.knowledgeBaseId, id), inArray(documents.fileId, fileIds))
+        : eq(documents.knowledgeBaseId, id);
+
+    const [result] = await this.db
+      .select({ count: count(documents.id) })
+      .from(documents)
+      .where(
+        and(
+          documentWhere,
+          notTrashed(documents.isDeleted),
+          inArray(documents.sourceType, [...AUTHORED_DOCUMENT_SOURCE_TYPES]),
+          notInArray(documents.fileType, [...EXCLUDED_AUTHORED_DOCUMENT_FILE_TYPES]),
+          sql`${documents.fileType} NOT LIKE 'skills/%'`,
+          sql`${documents.fileType} NOT LIKE 'skill/%'`,
+        ),
+      );
+
+    return Number(result?.count ?? 0);
+  };
+
   // update
   update = async (id: string, value: Partial<KnowledgeBaseItem>) => {
     // Identity and scope columns never travel through the generic update. The
@@ -267,6 +308,7 @@ export class KnowledgeBaseModel {
     // carry it into the spread at runtime, so widen the type to strip it by name.
     const {
       id: _id,
+      type: _type,
       userId: _userId,
       visibility: _visibility,
       workspaceId: _workspaceId,
@@ -627,6 +669,9 @@ export class KnowledgeBaseModel {
               fileType: file.fileType,
               metadata,
               name: file.name,
+              // A copy made into a library is library material, whatever the original belonged to.
+              refId: null,
+              refType: 'library',
               parentId: file.parentId ? (documentIdMap.get(file.parentId) ?? null) : null,
               size: file.size,
               source: file.source,
@@ -727,8 +772,7 @@ export class KnowledgeBaseModel {
       const result = await fileModel.deleteMany(exclusiveFileIds, removeGlobalFile, {
         restrictToCreator: options?.restrictToCreator,
       });
-      /* v8 ignore next -- unreachable: FileModel.deleteMany resolves to an array on every path, so the `|| []` fallback never runs */
-      deletedFiles = (result || []).map((f) => ({ id: f.id, url: f.url }));
+      deletedFiles = result.map((f) => ({ id: f.id, url: f.url }));
     }
 
     await this.db.delete(knowledgeBases).where(and(eq(knowledgeBases.id, id), this.ownership()));
@@ -793,8 +837,7 @@ export class KnowledgeBaseModel {
       const result = await fileModel.deleteMany(fileIds, removeGlobalFile, {
         restrictToCreator: options?.restrictToCreator,
       });
-      /* v8 ignore next -- unreachable: FileModel.deleteMany resolves to an array on every path, so the `|| []` fallback never runs */
-      deletedFiles = (result || []).map((f) => ({ id: f.id, url: f.url }));
+      deletedFiles = result.map((f) => ({ id: f.id, url: f.url }));
     }
 
     await this.db.delete(knowledgeBases).where(kbWhere);

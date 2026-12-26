@@ -51,6 +51,21 @@ beforeEach(() => {
   mockQueryWorkspaceHiddenDeviceIds.mockResolvedValue([]);
 });
 
+const personalDeviceRow = () => ({
+  deviceId: 'd-personal',
+  hostname: 'laptop',
+  lastSeen: '2024-01-01',
+  online: true,
+  platform: 'darwin',
+});
+
+const workspaceExecutionContext = () => ({
+  serverDB: makeServerDB('ws-1'),
+  toolManifestMap: {},
+  userId: 'user-1',
+  workspaceId: 'ws-1',
+});
+
 describe('remoteDeviceRuntime', () => {
   it('should have the correct identifier', () => {
     expect(remoteDeviceRuntime.identifier).toBe(RemoteDeviceIdentifier);
@@ -128,21 +143,10 @@ describe('remoteDeviceRuntime', () => {
       expect(result.success).toBe(true);
     });
 
-    it('lists ONLY workspace devices in a workspace run (personal devices excluded)', async () => {
-      const context: ToolExecutionContext = {
-        serverDB: makeServerDB('ws-1'),
-        toolManifestMap: {},
-        userId: 'user-1',
-        workspaceId: 'ws-1',
-      };
+    it("lists the workspace devices plus the caller's own personal devices in a workspace run", async () => {
+      const context: ToolExecutionContext = workspaceExecutionContext();
 
-      const personalDevice = {
-        deviceId: 'd-personal',
-        hostname: 'laptop',
-        lastSeen: '2024-01-01',
-        online: true,
-        platform: 'darwin',
-      };
+      const personalDevice = personalDeviceRow();
       const workspaceDevice = {
         deviceId: 'd-workspace',
         hostname: 'shared-mac',
@@ -162,16 +166,97 @@ describe('remoteDeviceRuntime', () => {
 
       const result = await runtime.listOnlineDevices();
 
-      // Strict isolation: only the workspace pool is queried; the personal pool
-      // is never fetched for a workspace run.
-      expect(mockQueryDeviceList).toHaveBeenCalledTimes(1);
+      // Both pools are read, each under its own principal.
       expect(mockQueryDeviceList).toHaveBeenCalledWith('user-1', 'ws-1');
+      expect(mockQueryDeviceList).toHaveBeenCalledWith('user-1', undefined);
       expect(result.success).toBe(true);
       const parsed = JSON.parse(result.content);
-      expect(parsed).toEqual([
-        expect.objectContaining({ deviceId: 'd-workspace', scope: 'workspace' }),
+      expect(parsed).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ deviceId: 'd-workspace', scope: 'workspace' }),
+          expect.objectContaining({ deviceId: 'd-personal', scope: 'personal' }),
+        ]),
+      );
+      expect(parsed).toHaveLength(2);
+    });
+
+    it('lists a personal device already shared into the workspace once, as its workspace enrollment', async () => {
+      const context: ToolExecutionContext = workspaceExecutionContext();
+
+      const personalDevice = personalDeviceRow();
+      const sharedCopy = {
+        deviceId: 'd-shared-copy',
+        hostname: 'laptop',
+        lastSeen: '2024-01-01',
+        online: true,
+        platform: 'darwin',
+      };
+      mockQueryDeviceList.mockImplementation(function (_userId: string, wsId?: string) {
+        return Promise.resolve(wsId ? [sharedCopy] : [personalDevice]);
+      });
+      mockQueryWorkspaceDevices.mockResolvedValue([
+        {
+          ...sharedCopy,
+          lastSeenAt: new Date(sharedCopy.lastSeen),
+          sharedFromDeviceId: 'd-personal',
+        },
       ]);
-      expect(parsed.some((d: { deviceId: string }) => d.deviceId === 'd-personal')).toBe(false);
+
+      const runtime = remoteDeviceRuntime.factory(context) as RemoteDeviceExecutionRuntime;
+      const parsed = JSON.parse((await runtime.listOnlineDevices()).content);
+
+      expect(parsed).toEqual([
+        expect.objectContaining({ deviceId: 'd-shared-copy', scope: 'workspace' }),
+      ]);
+    });
+
+    it('keeps listing the workspace pool after a personal device was activated', async () => {
+      const context: ToolExecutionContext = {
+        ...workspaceExecutionContext(),
+        activeDeviceScope: 'personal',
+      };
+      mockQueryDeviceList.mockImplementation(function (_userId: string, wsId?: string) {
+        return Promise.resolve(
+          wsId
+            ? [
+                {
+                  deviceId: 'd-ws',
+                  hostname: 'ws',
+                  lastSeen: '2024-01-01',
+                  online: true,
+                  platform: 'linux',
+                },
+              ]
+            : [personalDeviceRow()],
+        );
+      });
+      mockQueryWorkspaceDevices.mockResolvedValue([
+        { deviceId: 'd-ws', hostname: 'ws', lastSeenAt: new Date('2024-01-01'), platform: 'linux' },
+      ]);
+
+      const runtime = remoteDeviceRuntime.factory(context) as RemoteDeviceExecutionRuntime;
+      const parsed = JSON.parse((await runtime.listOnlineDevices()).content);
+
+      expect(parsed.map((d: { deviceId: string }) => d.deviceId).sort()).toEqual([
+        'd-personal',
+        'd-ws',
+      ]);
+    });
+
+    it("never lists the caller's personal devices to a share visitor", async () => {
+      const context: ToolExecutionContext = {
+        ...workspaceExecutionContext(),
+        agentShareVisitor: { shareId: 'share-1' } as any,
+      };
+      mockQueryDeviceList.mockImplementation(function (_userId: string, wsId?: string) {
+        return Promise.resolve(wsId ? [] : [personalDeviceRow()]);
+      });
+
+      const runtime = remoteDeviceRuntime.factory(context) as RemoteDeviceExecutionRuntime;
+      await runtime.listOnlineDevices();
+
+      expect(mockQueryDeviceList).toHaveBeenCalledTimes(1);
+      expect(mockQueryDeviceList).toHaveBeenCalledWith('user-1', 'ws-1');
     });
 
     it('recovers the workspace scope from the running agent when context.workspaceId is missing', async () => {
@@ -182,13 +267,7 @@ describe('remoteDeviceRuntime', () => {
         userId: 'user-1',
       };
 
-      const personalDevice = {
-        deviceId: 'd-personal',
-        hostname: 'laptop',
-        lastSeen: '2024-01-01',
-        online: true,
-        platform: 'darwin',
-      };
+      const personalDevice = personalDeviceRow();
       const workspaceDevice = {
         deviceId: 'd-workspace',
         hostname: 'shared-mac',
@@ -222,15 +301,7 @@ describe('remoteDeviceRuntime', () => {
         toolManifestMap: {},
         userId: 'user-1',
       };
-      mockQueryDeviceList.mockResolvedValue([
-        {
-          deviceId: 'd-personal',
-          hostname: 'laptop',
-          lastSeen: '2024-01-01',
-          online: true,
-          platform: 'darwin',
-        },
-      ]);
+      mockQueryDeviceList.mockResolvedValue([personalDeviceRow()]);
 
       const runtime = remoteDeviceRuntime.factory(context) as RemoteDeviceExecutionRuntime;
       await runtime.listOnlineDevices();
@@ -240,12 +311,7 @@ describe('remoteDeviceRuntime', () => {
     });
 
     it('surfaces a DB-registered workspace device (with its alias) merged with gateway online status (no duplicate)', async () => {
-      const context: ToolExecutionContext = {
-        serverDB: makeServerDB('ws-1'),
-        toolManifestMap: {},
-        userId: 'user-1',
-        workspaceId: 'ws-1',
-      };
+      const context: ToolExecutionContext = workspaceExecutionContext();
 
       const gatewayWorkspaceDevice = {
         deviceId: 'd-ws',
@@ -284,12 +350,7 @@ describe('remoteDeviceRuntime', () => {
 
     /** @example A registry outage cannot authorize raw workspace Gateway presence. */
     it('fails closed when the workspace DB lookup fails', async () => {
-      const context: ToolExecutionContext = {
-        serverDB: makeServerDB('ws-1'),
-        toolManifestMap: {},
-        userId: 'user-1',
-        workspaceId: 'ws-1',
-      };
+      const context: ToolExecutionContext = workspaceExecutionContext();
 
       mockQueryWorkspaceDevices.mockRejectedValue(new Error('db down'));
       mockQueryDeviceList.mockImplementation(function (_userId: string, wsId?: string) {

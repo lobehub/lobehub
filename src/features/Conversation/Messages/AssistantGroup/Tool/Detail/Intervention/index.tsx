@@ -1,8 +1,8 @@
 import { getBuiltinIntervention } from '@lobechat/builtin-tools/interventions';
-import type { BuiltinRememberApproval } from '@lobechat/types';
+import { type BuiltinRememberApproval, normalizeBuiltinToolIdentifier } from '@lobechat/types';
 import { safeParseJSON } from '@lobechat/utils';
 import { Flexbox } from '@lobehub/ui';
-import { memo, Suspense, useCallback, useMemo, useRef, useState } from 'react';
+import { memo, Suspense, useCallback, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { useSingleton } from '@/hooks/useSingleton';
@@ -15,17 +15,16 @@ import { dataSelectors, useConversationStore } from '../../../../../store';
 import Arguments from '../Arguments';
 import ApprovalActions from './ApprovalActions';
 import {
-  isAgentMarketplaceCall,
   isApprovalBackedInteraction,
   isCustomInteractionIdentifier,
   isHeteroInteractionIdentifier,
   prepareCustomInteractionSubmit,
-  recordCustomInteractionResolution,
   toApprovalDecision,
 } from './customInteractionHandlers';
 import Fallback from './Fallback';
 import KeyValueEditor from './KeyValueEditor';
 import SecurityBlacklistWarning from './SecurityBlacklistWarning';
+import { useStagedArguments } from './useStagedArguments';
 
 export type { ApprovalMode } from '@/store/user/slices/settings/selectors';
 
@@ -36,11 +35,22 @@ interface InterventionProps {
   id: string;
   identifier: string;
   requestArgs: string;
+  /** See `BuiltinInterventionProps.showsConversation`. */
+  showsConversation?: boolean;
   toolCallId: string;
 }
 
 const Intervention = memo<InterventionProps>(
-  ({ requestArgs, id, identifier, apiName, toolCallId, assistantGroupId, actionsPortalTarget }) => {
+  ({
+    requestArgs,
+    id,
+    identifier,
+    apiName,
+    toolCallId,
+    assistantGroupId,
+    actionsPortalTarget,
+    showsConversation,
+  }) => {
     const approvalMode = useUserStore(toolInterventionSelectors.approvalMode);
     const { canUseResource } = useConversationResourceAccess();
     const [isEditing, setIsEditing] = useState(false);
@@ -53,15 +63,11 @@ const Intervention = memo<InterventionProps>(
       setRememberOption(option);
       return () => setRememberOption((current) => (current === option ? undefined : current));
     }, []);
-    const updatePluginArguments = useConversationStore((s) => s.updatePluginArguments);
     const message = useConversationStore((s) => dataSelectors.getDbMessageById(id)(s));
     const usesDurableServerClaim = Boolean(
       message?.pluginIntervention?.operationId && message.pluginIntervention.batchId,
     );
-    const [pendingEditedArguments, setPendingEditedArguments] = useState<
-      Record<string, unknown> | undefined
-    >();
-    const pendingEditedArgumentsRef = useRef<Record<string, unknown> | undefined>(undefined);
+    const { getStagedArguments, stageArguments, stagedArguments } = useStagedArguments(id);
 
     const beforeApproveCallbacks = useSingleton(
       () => new Map<string, () => void | Promise<void>>(),
@@ -80,59 +86,38 @@ const Intervention = memo<InterventionProps>(
     const handleBeforeApprove = useCallback(async () => {
       const callbacks = Array.from(beforeApproveCallbacks.values());
       await Promise.all(callbacks.map((cb) => cb()));
-      return usesDurableServerClaim ? pendingEditedArgumentsRef.current : undefined;
-    }, [beforeApproveCallbacks, usesDurableServerClaim]);
+      return getStagedArguments();
+    }, [beforeApproveCallbacks, getStagedArguments]);
 
     const handleCancel = useCallback(() => {
       setIsEditing(false);
     }, []);
 
     const handleFinish = useCallback(
-      async (editedObject: Record<string, any>) => {
-        if (!toolCallId) return;
-
-        try {
-          const newArgsString = JSON.stringify(editedObject, null, 2);
-
-          if (newArgsString !== requestArgs) {
-            if (usesDurableServerClaim) {
-              pendingEditedArgumentsRef.current = editedObject;
-              setPendingEditedArguments(editedObject);
-            } else {
-              await updatePluginArguments(toolCallId, editedObject, true);
-            }
-          }
-          setIsEditing(false);
-        } catch (error) {
-          console.error('Error stringifying arguments:', error);
-        }
+      (editedObject: Record<string, any>) => {
+        const changed = JSON.stringify(editedObject, null, 2) !== requestArgs;
+        stageArguments(changed ? editedObject : undefined);
+        setIsEditing(false);
       },
-      [requestArgs, toolCallId, updatePluginArguments, usesDurableServerClaim],
+      [requestArgs, stageArguments],
     );
 
     // Callback for builtin intervention components to update arguments
     const handleArgsChange = useCallback(
-      async (newArgs: unknown) => {
-        if (!toolCallId || !canUseResource) return;
-        if (usesDurableServerClaim && newArgs && typeof newArgs === 'object') {
-          const editedArguments = newArgs as Record<string, unknown>;
-          pendingEditedArgumentsRef.current = editedArguments;
-          setPendingEditedArguments(editedArguments);
-          return;
-        }
-        await updatePluginArguments(toolCallId, newArgs, true);
+      (newArgs: unknown) => {
+        if (canUseResource && newArgs && typeof newArgs === 'object')
+          stageArguments(newArgs as Record<string, unknown>);
       },
-      [canUseResource, toolCallId, updatePluginArguments, usesDurableServerClaim],
+      [canUseResource, stageArguments],
     );
 
     const parsedArgs = useMemo(
-      () => pendingEditedArguments ?? safeParseJSON(requestArgs || '') ?? {},
-      [pendingEditedArguments, requestArgs],
+      () => stagedArguments ?? safeParseJSON(requestArgs || '') ?? {},
+      [stagedArguments, requestArgs],
     );
 
     const isCustomInteraction = isCustomInteractionIdentifier(identifier, apiName);
 
-    const topicId = message?.topicId;
     const interventionResolving = message?.pluginIntervention?.resolving === true;
     const submitToolInteraction = useConversationStore((s) => s.submitToolInteraction);
     const skipToolInteraction = useConversationStore((s) => s.skipToolInteraction);
@@ -169,71 +154,20 @@ const Intervention = memo<InterventionProps>(
         }
         switch (action.type) {
           case 'submit': {
-            if (usesDurableServerClaim && isAgentMarketplaceCall(identifier, apiName)) {
-              const selectedTemplateIds = action.payload.selectedTemplateIds;
-              if (
-                Array.isArray(selectedTemplateIds) &&
-                selectedTemplateIds.length > 0 &&
-                selectedTemplateIds.every((templateId) => typeof templateId === 'string')
-              ) {
-                await submitToolInteraction(id, action.payload, {
-                  agentInterventionAction: {
-                    result: { kind: 'agent_marketplace', selectedTemplateIds },
-                    type: 'submit_custom',
-                  },
-                  prepareLegacyFallback: async () => {
-                    const prepared = await prepareCustomInteractionSubmit(
-                      identifier,
-                      action.payload,
-                      { apiName, requestArgs: parsedArgs, topicId },
-                    );
-                    return { response: prepared.payload, ...prepared.options };
-                  },
-                });
-                break;
-              }
-            }
             const { payload, options } = await prepareCustomInteractionSubmit(
               identifier,
               action.payload,
-              {
-                apiName,
-                requestArgs: parsedArgs,
-                topicId,
-              },
+              apiName,
             );
             await submitToolInteraction(id, payload, options);
             break;
           }
           case 'skip': {
-            const recordSkipped = () =>
-              recordCustomInteractionResolution(
-                identifier,
-                'skipped',
-                action.payload,
-                { apiName, requestArgs: parsedArgs, topicId },
-                action.reason,
-              );
-            if (!usesDurableServerClaim) await recordSkipped();
-            await skipToolInteraction(
-              id,
-              action.reason,
-              usesDurableServerClaim ? { onLegacyFallback: recordSkipped } : undefined,
-            );
+            await skipToolInteraction(id, action.reason);
             break;
           }
           case 'cancel': {
-            const recordCancelled = () =>
-              recordCustomInteractionResolution(identifier, 'cancelled', action.payload, {
-                apiName,
-                requestArgs: parsedArgs,
-                topicId,
-              });
-            if (!usesDurableServerClaim) await recordCancelled();
-            await cancelToolInteraction(
-              id,
-              usesDurableServerClaim ? { onLegacyFallback: recordCancelled } : undefined,
-            );
+            await cancelToolInteraction(id);
             break;
           }
         }
@@ -247,13 +181,10 @@ const Intervention = memo<InterventionProps>(
         id,
         identifier,
         interventionResolving,
-        parsedArgs,
         rejectAndContinueToolCall,
         skipToolInteraction,
         submitHeteroIntervention,
         submitToolInteraction,
-        topicId,
-        usesDurableServerClaim,
       ],
     );
 
@@ -264,7 +195,9 @@ const Intervention = memo<InterventionProps>(
         if (
           usesDurableServerClaim &&
           apiName === 'askUserQuestion' &&
-          ['lobe-agent', 'lobe-user-interaction'].includes(identifier) &&
+          ['lobe-agent', 'lobe-user-interaction'].includes(
+            normalizeBuiltinToolIdentifier(identifier),
+          ) &&
           (action.type === 'submit' || action.type === 'skip')
         ) {
           return runQuestionSubmission(id, context, () => executeInteractionAction(action));
@@ -287,7 +220,9 @@ const Intervention = memo<InterventionProps>(
     if (BuiltinToolInterventionRender) {
       if (isEditing)
         return (
-          <Suspense fallback={<Arguments arguments={requestArgs} />}>
+          <Suspense
+            fallback={<Arguments arguments={requestArgs} identifier={identifier} messageId={id} />}
+          >
             <KeyValueEditor
               initialValue={parsedArgs}
               onCancel={handleCancel}
@@ -308,6 +243,7 @@ const Intervention = memo<InterventionProps>(
               interactionMode="custom"
               messageId={id}
               registerBeforeApprove={registerBeforeApprove}
+              showsConversation={showsConversation}
               onArgsChange={handleArgsChange}
               onInteractionAction={handleInteractionAction}
             />

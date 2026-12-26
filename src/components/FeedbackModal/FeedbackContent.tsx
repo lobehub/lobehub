@@ -1,18 +1,22 @@
 'use client';
 
 import { BRANDING_EMAIL } from '@lobechat/business-const';
-import { Button, Flexbox, Icon, Input, toast, Upload, useModalContext } from '@lobehub/ui';
+import { isDesktop } from '@lobechat/const';
+import { Button, Flexbox, Icon, Input, Text, toast, Upload, useModalContext } from '@lobehub/ui';
 import { Form, useForm, useWatch } from '@lobehub/ui/form';
 import { ImagePlus, Send } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
+import InlineErrorText from '@/components/InlineErrorText';
+import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
 import TextArea from '@/components/TextArea';
 import { lambdaClient } from '@/libs/trpc/client';
 import { useFileStore } from '@/store/file';
 import { userProfileSelectors } from '@/store/user/selectors';
 import { useUserStore } from '@/store/user/store';
 
+import DiagnosticsField from './DiagnosticsField';
 import type { FeedbackInitialValues } from './types';
 
 interface FeedbackContentProps {
@@ -34,6 +38,12 @@ const FeedbackContent = memo<FeedbackContentProps>(({ initialValues }) => {
   const [loading, setLoading] = useState(false);
   const [screenshotUrl, setScreenshotUrl] = useState<string | null>(null);
   const [uploadingScreenshot, setUploadingScreenshot] = useState(false);
+  /**
+   * The modal stays open on failure, so the screenshot refusal shows under the upload button and
+   * a failed submit shows above the Submit button, not in a corner toast.
+   */
+  const [screenshotError, setScreenshotError] = useState('');
+  const [submitError, setSubmitError] = useState<InlineErrorState | null>(null);
 
   const uploadWithProgress = useFileStore((s) => s.uploadWithProgress);
   const userEmail = useUserStore(userProfileSelectors.email);
@@ -41,21 +51,25 @@ const FeedbackContent = memo<FeedbackContentProps>(({ initialValues }) => {
   const handleScreenshotUpload = useCallback(
     async (file: File) => {
       const MAX_SIZE = 5 * 1024 * 1024; // 5MB
+      setScreenshotError('');
       if (file.size > MAX_SIZE) {
-        toast.error(t('feedback.errors.fileTooLarge'));
+        setScreenshotError(t('feedback.errors.fileTooLarge'));
         return;
       }
 
       setUploadingScreenshot(true);
       try {
-        const result = await uploadWithProgress({ file });
+        const result = await uploadWithProgress({
+          file,
+          ref: { kind: 'feedback', type: 'other' },
+        });
         if (result?.url) {
           setScreenshotUrl(result.url);
           toast.success(t('feedback.screenshotUploaded'));
         }
       } catch (error) {
         console.error('[FeedbackModal] Screenshot upload failed:', error);
-        toast.error(t('feedback.errors.uploadFailed'));
+        setScreenshotError(t('feedback.errors.uploadFailed'));
       } finally {
         setUploadingScreenshot(false);
       }
@@ -73,6 +87,7 @@ const FeedbackContent = memo<FeedbackContentProps>(({ initialValues }) => {
       if (!valid) return;
       const values = form.getValues();
       setLoading(true);
+      setSubmitError(null);
 
       await lambdaClient.market.submitFeedback.mutate({
         clientInfo: {
@@ -93,7 +108,7 @@ const FeedbackContent = memo<FeedbackContentProps>(({ initialValues }) => {
       close();
     } catch (error: any) {
       console.error('[FeedbackModal] Submission failed:', error);
-      toast.error(t('feedback.errors.submitFailed'));
+      setSubmitError(toInlineError(t('feedback.errors.submitFailed'), error));
     } finally {
       setLoading(false);
     }
@@ -180,15 +195,30 @@ const FeedbackContent = memo<FeedbackContentProps>(({ initialValues }) => {
               </Upload>
             )}
           </Flexbox>
+          {screenshotError && (
+            <Text fontSize={12} role={'alert'} style={{ marginTop: 8 }} type={'danger'}>
+              {screenshotError}
+            </Text>
+          )}
           <p style={{ color: 'var(--colorTextSecondary)', fontSize: 12, marginTop: 8 }}>
             {t('feedback.fields.screenshot.hint')}
           </p>
         </Form.Field>
+
+        {isDesktop && <DiagnosticsField />}
       </Form>
 
+      {submitError && (
+        <InlineErrorText detail={submitError.detail}>{submitError.summary}</InlineErrorText>
+      )}
       <Flexbox horizontal gap={8} justify="flex-end">
         <Button onClick={handleCancel}>{t('cancel')}</Button>
-        <Button icon={<Icon icon={Send} />} loading={loading} type="primary" onClick={handleSubmit}>
+        <Button
+          icon={<Icon icon={Send} />}
+          loading={loading}
+          variant="primary"
+          onClick={handleSubmit}
+        >
           {t('feedback.submit')}
         </Button>
       </Flexbox>

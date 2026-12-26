@@ -4,6 +4,7 @@ import { Flexbox } from '@lobehub/ui';
 import { type FC, type PropsWithChildren, useLayoutEffect, useRef } from 'react';
 import { useLocation } from 'react-router';
 
+import { ProviderSettingsBanner } from '@/business/client/features/ProviderSettingsBanner';
 import NavHeader from '@/features/NavHeader';
 import SettingContainer from '@/features/Setting/SettingContainer';
 
@@ -25,12 +26,15 @@ const Container: FC<PropsWithChildren> = ({ children }) => {
       <NavHeader />
       <SettingContainer
         maxWidth={1024}
-        padding={24}
+        paddingBlock={'24px 128px'}
+        paddingInline={24}
         ref={scrollRef}
         style={{
           minHeight: '100%',
         }}
       >
+        {/* Above the provider grid and every provider's detail page alike. */}
+        <ProviderSettingsBanner />
         {children}
       </SettingContainer>
     </Flexbox>

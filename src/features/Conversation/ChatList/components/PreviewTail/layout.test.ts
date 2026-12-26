@@ -157,10 +157,25 @@ describe('resolveWholeTopicLeading', () => {
   });
 
   it('keeps the history skeleton for a row it cannot draw like the list', () => {
-    const fromBot = { ...question, metadata: { botSender: { name: 'Bot' } } };
+    const fromBot = {
+      ...question,
+      metadata: { botSender: { fullName: 'Bot', id: 'bot_1', platform: 'discord' } },
+    };
 
     expect(
       resolveWholeTopicLeading(preview({ leading: [fromBot] as TopicPreview['leading'] })),
+    ).toBeUndefined();
+  });
+
+  it('keeps the history skeleton for an MCP event wake-up, whose sender is the connector', () => {
+    const fromEvent = {
+      ...question,
+      content:
+        '<mcpEvent connector="linear" connectorName="Linear" event="issue.created" webhookId="w">\n<instruction>x</instruction>\n</mcpEvent>',
+    };
+
+    expect(
+      resolveWholeTopicLeading(preview({ leading: [fromEvent] as TopicPreview['leading'] })),
     ).toBeUndefined();
   });
 });

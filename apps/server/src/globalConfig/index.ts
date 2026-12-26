@@ -1,7 +1,6 @@
 import { ENABLE_BUSINESS_FEATURES } from '@lobechat/business-const';
 import { parseToolNameMaxLength } from '@lobechat/const/plugin';
 import { ModelProvider } from 'model-bank';
-import urlJoin from 'url-join';
 
 import { loadModels } from '@/business/client/model-bank/loadModels';
 import { composioEnv } from '@/config/composio';
@@ -16,10 +15,13 @@ import { knowledgeEnv } from '@/envs/knowledge';
 import { langfuseEnv } from '@/envs/langfuse';
 import { toolsEnv } from '@/envs/tools';
 import { parseSSOProviders } from '@/libs/better-auth/utils/server';
-import { OIDC_ISSUER_PATH } from '@/libs/oidc-provider/routes';
+import { oidcIssuerUrl } from '@/libs/oidc-provider/issuer';
 import { parseSystemAgent } from '@/server/globalConfig/parseSystemAgent';
 import { isLlmRelayDeploymentReady } from '@/server/modules/AgentRuntime/llmRelay/deployment';
-import { isPageCollabEnabled } from '@/server/services/pageCollab/config';
+import {
+  isLegacyPageCollabEnabled,
+  isWorkspacePageCollabEnabled,
+} from '@/server/services/pageCollab/config';
 import { getSandboxDeployment } from '@/server/services/sandbox/deployment';
 import { type GlobalServerConfig } from '@/types/serverConfig';
 import { cleanObject } from '@/utils/object';
@@ -59,6 +61,18 @@ const resolveAgentGatewayProtocol = (): 1 | 2 => {
   return ENABLE_BUSINESS_FEATURES ? 2 : 1;
 };
 
+/**
+ * The client compares origins, so a base URL with a path is not exposed: an origin
+ * alone would make it build and match links the host does not serve.
+ */
+const getFileLinkOrigin = () => {
+  const fileLinkBase = appEnv.EDGE_URL || appEnv.LOBEHUB_URL;
+  if (!fileLinkBase) return undefined;
+
+  const { origin, pathname } = new URL(fileLinkBase);
+  return pathname === '/' ? { fileLinkOrigin: origin } : undefined;
+};
+
 const getAiProviderSpecificConfig = () => {
   const aiProviderSpecificConfig: Record<string, ProviderSpecificConfig> = {
     azure: {
@@ -73,7 +87,7 @@ const getAiProviderSpecificConfig = () => {
       modelListKey: 'AWS_BEDROCK_MODEL_LIST',
     },
     deepseek: {
-      enabled: true,
+      enabledKey: 'ENABLED_DEEPSEEK',
     },
     giteeai: {
       enabledKey: 'ENABLED_GITEE_AI',
@@ -148,6 +162,19 @@ export const getServerAiProviderConfig = async (provider: ModelProvider) => {
   };
 };
 
+/**
+ * The model an unset file embedding slot runs, for Service Model to show. An
+ * invalid `DEFAULT_FILES_CONFIG` still fails where embedding runs, as before;
+ * it must not take the whole client config down with it.
+ */
+const getDeploymentFileEmbeddingModel = () => {
+  try {
+    return parseFilesConfig(knowledgeEnv.DEFAULT_FILES_CONFIG).embeddingModel;
+  } catch {
+    return undefined;
+  }
+};
+
 export const getServerGlobalConfig = async () => {
   const { DEFAULT_AGENT_CONFIG } = getAppConfig();
 
@@ -184,8 +211,9 @@ export const getServerGlobalConfig = async () => {
     enableMarketTrustedClient: !!(
       appEnv.MARKET_TRUSTED_CLIENT_SECRET && appEnv.MARKET_TRUSTED_CLIENT_ID
     ),
-    enablePageCollab: enableGatewayMode && isPageCollabEnabled(),
+    enablePageCollab: enableGatewayMode && isLegacyPageCollabEnabled(),
     enableUploadFileToServer: !!fileEnv.S3_SECRET_ACCESS_KEY,
+    enableWorkspacePageCollab: enableGatewayMode && isWorkspacePageCollabEnabled(),
     enableMultimodalUnderstanding: !!(
       toolsEnv.MULTIMODAL_UNDERSTANDING_PROVIDER && toolsEnv.MULTIMODAL_UNDERSTANDING_MODEL
     ),
@@ -205,6 +233,9 @@ export const getServerGlobalConfig = async () => {
     // then does the browser drop its own provider fallback for the one-shot relay.
     llmRelayAvailable: isLlmRelayDeploymentReady(),
 
+    // The host `/f/:id` links are built on (`getFileProxyUrl`), so the client
+    // recognizes them as this app's files.
+    ...getFileLinkOrigin(),
     image: cleanObject({
       defaultImageNum: imageEnv.AI_IMAGE_DEFAULT_IMAGE_NUM,
     }),
@@ -212,10 +243,17 @@ export const getServerGlobalConfig = async () => {
       userMemory: cleanObject(getPublicMemoryExtractionConfig()),
     },
     oAuthSSOProviders: getBetterAuthSSOProviders(),
-    // Same derivation as the provider's own issuer (`libs/oidc-provider/provider.ts`).
-    ...(appEnv.APP_URL ? { oidcIssuer: urlJoin(appEnv.APP_URL, OIDC_ISSUER_PATH) } : undefined),
+    // The provider's own issuer (`libs/oidc-provider/issuer.ts`).
+    ...(appEnv.APP_URL ? { oidcIssuer: oidcIssuerUrl() } : undefined),
+    // Removing OIDC_SERVICE_URL, the way back to the built-in provider, brings the clients back too.
+    ...(authEnv.OIDC_SERVICE_URL && authEnv.OIDC_PUBLIC_URL
+      ? { oidcPublicUrl: authEnv.OIDC_PUBLIC_URL }
+      : undefined),
     sandbox: getSandboxDeployment(),
-    systemAgent: parseSystemAgent(appEnv.SYSTEM_AGENT),
+    systemAgent: {
+      ...parseSystemAgent(appEnv.SYSTEM_AGENT),
+      fileEmbedding: getDeploymentFileEmbeddingModel(),
+    },
     telemetry: {
       langfuse: langfuseEnv.ENABLE_LANGFUSE,
     },

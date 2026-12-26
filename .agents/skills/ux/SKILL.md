@@ -136,7 +136,7 @@ Use this scan to identify applicable checks, then read the linked module for its
 - [ ] Surface optimistic mutation and job-control failures; never silently roll back.
 - [ ] Keep list and detail views synchronized after edits.
 - [ ] Pin actions and status outside scrollable content; verify the overflowing state.
-- [ ] Give each surface one visually dominant primary action.
+- [ ] Give each surface one visually dominant primary action; never weaken blocking remediation, auth, commercial, or sole-CTA actions to borderless `ghost` / `text` / `link`.
 - [ ] Provide the lifecycle operations appropriate to each entity's source; honor pin/keep/lock on every removal path.
 - [ ] Show the acting identity and an account-switch or re-authentication path.
 - [ ] Require a deliberate gesture for unrecoverable or broad destructive actions and report partial failure.
@@ -151,6 +151,7 @@ Use this scan to identify applicable checks, then read the linked module for its
 - [ ] Dependent-fetch gates release on settled data, absence, or error; error/not-found branches remain reachable.
 - [ ] Failed awaited writes release busy controls; autosave exposes saving, saved, and failed states with retry.
 - [ ] Write localized, human-readable errors; keep internal IDs in structured inspection fields and lead with the remedy for deterministic failures.
+- [ ] Show submit failures of a form or dialog that stays open beside the field or submit button with the next step, not as a toast.
 - [ ] Capability warnings are reactive and wait for resolved configuration; distinguish model choices from platform limitations.
 
 **Grow — discoverability & progressive disclosure** ([grow.md](references/grow.md))

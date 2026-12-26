@@ -12,12 +12,18 @@ import { Blocks, CheckCircle2, Lightbulb, PencilLineIcon, RefreshCw, X } from 'l
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_DISPLAY_SIZE, ICON_SIZE } from '@/const/iconSize';
 import {
   type ActionKeys,
   type ChatInputEditor,
   ChatInputProvider,
   DesktopChatInput,
 } from '@/features/ChatInput';
+import CreateVisibilityField, {
+  type CreateVisibility,
+  type CreateVisibilityOptions,
+  useCreateVisibility,
+} from '@/features/CreateVisibilityField';
 import { useRandomQuestions } from '@/features/Home/SuggestQuestions/useRandomQuestions';
 import { agentSkillService } from '@/services/skill';
 import { useToolStore } from '@/store/tool';
@@ -70,8 +76,8 @@ const SkillSuggestionPanel = memo<SkillSuggestionPanelProps>(
         }}
       >
         <Flexbox gap={4}>
-          <Flexbox horizontal align={'center'} gap={8}>
-            <Blocks color={cssVar.colorTextSecondary} size={18} />
+          <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 14 }}>
+            <Blocks color={cssVar.colorTextSecondary} size="1em" />
             <Text fontSize={14} style={{ fontWeight: 600 }}>
               {t('createModal.skillSuggestion.title')}
             </Text>
@@ -110,7 +116,7 @@ const SkillSuggestionPanel = memo<SkillSuggestionPanelProps>(
                   disabled={installing && !installingThisSkill}
                   loading={installingThisSkill}
                   size={'small'}
-                  type={usePrimaryInstallButton ? 'primary' : undefined}
+                  variant={usePrimaryInstallButton ? 'primary' : 'outline'}
                   onClick={() => onInstall(item.identifier)}
                 >
                   {t(
@@ -169,7 +175,7 @@ const SkillInstalledPanel = memo<SkillInstalledPanelProps>(({ onClose, onOpenSki
             width: 48,
           }}
         >
-          <CheckCircle2 color={cssVar.colorSuccess} size={28} />
+          <CheckCircle2 color={cssVar.colorSuccess} size={ICON_DISPLAY_SIZE.xs} />
         </Flexbox>
         <Text fontSize={18} style={{ fontWeight: 600 }}>
           {t('createModal.skillSuggestion.installed.title')}
@@ -207,7 +213,7 @@ const SkillInstalledPanel = memo<SkillInstalledPanelProps>(({ onClose, onOpenSki
             width: 38,
           }}
         >
-          <Blocks color={cssVar.colorTextSecondary} size={18} />
+          <Blocks color={cssVar.colorTextSecondary} size={ICON_SIZE.lg} />
         </Flexbox>
         <Flexbox flex={1} gap={4} style={{ minWidth: 0 }}>
           <Text ellipsis fontSize={13} style={{ fontWeight: 500 }}>
@@ -224,7 +230,7 @@ const SkillInstalledPanel = memo<SkillInstalledPanelProps>(({ onClose, onOpenSki
             {t('createModal.skillSuggestion.actions.openSkills')}
           </Button>
         )}
-        <Button type={'primary'} onClick={onClose}>
+        <Button variant={'primary'} onClick={onClose}>
           {t('createModal.skillSuggestion.actions.tryInLobeAI')}
         </Button>
       </Flexbox>
@@ -278,7 +284,7 @@ const Examples = memo<ExamplesProps>(({ suggestMode, onExampleClick }) => {
     <Flexbox gap={16}>
       <Flexbox horizontal align={'center'} justify={'space-between'}>
         <Flexbox horizontal align={'center'} gap={8}>
-          <Lightbulb color={cssVar.colorTextDescription} size={18} />
+          <Lightbulb color={cssVar.colorTextDescription} size="1em" />
           <Text color={cssVar.colorTextSecondary}>{tCommon('home.suggestQuestions')}</Text>
         </Flexbox>
         <Flexbox
@@ -312,6 +318,11 @@ const Examples = memo<ExamplesProps>(({ suggestMode, onExampleClick }) => {
   );
 });
 
+export interface CreateAgentModalSubmitOptions {
+  /** The visibility the user settled on; only set when the field was shown. */
+  visibility?: CreateVisibility;
+}
+
 export interface CreateAgentModalProps {
   agentId?: string;
   /**
@@ -321,16 +332,37 @@ export interface CreateAgentModalProps {
    */
   modalRef?: { current?: ModalInstance };
   onClose: () => void;
-  onCreateBlank: () => Promise<void> | void;
+  onCreateBlank: (options?: CreateAgentModalSubmitOptions) => Promise<void> | void;
   onOpenSkills?: (identifier: string) => void;
-  onSubmit: (prompt: string) => Promise<void> | void;
+  onSubmit: (prompt: string, options?: CreateAgentModalSubmitOptions) => Promise<void> | void;
   onTryInLobeAI?: () => Promise<void> | void;
   type: 'agent' | 'group';
+  /**
+   * Shows the "Private / Workspace" field, starting from this context (the
+   * group dialog passes it; workspace only). Omitted, no field is shown.
+   */
+  visibility?: CreateVisibilityOptions;
 }
 
 export const CreateAgentModal = memo<CreateAgentModalProps>(
-  ({ type, agentId, modalRef, onClose, onOpenSkills, onSubmit, onCreateBlank, onTryInLobeAI }) => {
+  ({
+    type,
+    agentId,
+    modalRef,
+    onClose,
+    onOpenSkills,
+    onSubmit,
+    onCreateBlank,
+    onTryInLobeAI,
+    visibility,
+  }) => {
     const { t } = useTranslation('chat');
+    const visibilityState = useCreateVisibility(visibility);
+    const showVisibility = !!visibility && visibilityState.show;
+    const submitOptions = useMemo<CreateAgentModalSubmitOptions | undefined>(
+      () => (visibility ? { visibility: visibilityState.value } : undefined),
+      [visibility, visibilityState.value],
+    );
     const editorRef = useRef<ChatInputEditor | null>(null);
     const contentRef = useRef('');
     const examplePromptRef = useRef('');
@@ -424,7 +456,7 @@ export const CreateAgentModal = memo<CreateAgentModalProps>(
             }
           }
 
-          await onSubmit(text);
+          await (submitOptions ? onSubmit(text, submitOptions) : onSubmit(text));
           void trackCreateAgentModalCreationSucceeded({
             source: getSubmitSource(text),
             type,
@@ -434,7 +466,7 @@ export const CreateAgentModal = memo<CreateAgentModalProps>(
           setLoading(false);
         }
       },
-      [getSubmitSource, handleClose, isAgent, loading, onSubmit, type],
+      [getSubmitSource, handleClose, isAgent, loading, onSubmit, submitOptions, type],
     );
 
     const handleContinueCreate = useCallback(() => {
@@ -498,7 +530,7 @@ export const CreateAgentModal = memo<CreateAgentModalProps>(
       if (loading) return;
       setLoading(true);
       try {
-        await onCreateBlank();
+        await (submitOptions ? onCreateBlank(submitOptions) : onCreateBlank());
         void trackCreateAgentModalCreationSucceeded({
           source: 'blank',
           type,
@@ -507,7 +539,7 @@ export const CreateAgentModal = memo<CreateAgentModalProps>(
       } finally {
         setLoading(false);
       }
-    }, [handleClose, loading, onCreateBlank, type]);
+    }, [handleClose, loading, onCreateBlank, submitOptions, type]);
 
     const handleExampleClick = useCallback((prompt: string) => {
       examplePromptRef.current = prompt.trim();
@@ -556,7 +588,11 @@ export const CreateAgentModal = memo<CreateAgentModalProps>(
           <Flexbox gap={24} paddingBlock={'16px 24px'} paddingInline={24}>
             {/* Header: Start Blank + Close */}
             <Flexbox horizontal align="center" gap={4} justify="flex-end">
-              <Button icon={<PencilLineIcon size={14} />} type="text" onClick={handleCreateBlank}>
+              <Button
+                icon={<PencilLineIcon size="1em" />}
+                variant="ghost"
+                onClick={handleCreateBlank}
+              >
                 {t('createModal.createBlank')}
               </Button>
               <ActionIcon icon={X} onClick={handleClose} />
@@ -600,6 +636,8 @@ export const CreateAgentModal = memo<CreateAgentModalProps>(
                 }
               />
             </ChatInputProvider>
+
+            {showVisibility && <CreateVisibilityField state={visibilityState} />}
 
             {isAgent && skillSuggestion && (
               <SkillSuggestionPanel

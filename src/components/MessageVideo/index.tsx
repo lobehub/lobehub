@@ -6,6 +6,8 @@ import { ExternalLink } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ICON_SIZE } from '@/const/iconSize';
+
 // Mirrors the @lobehub/ui (6.15) Video control-bar button style, which the library does not export.
 const styles = stylex.create({
   action: {
@@ -54,7 +56,7 @@ const MessageVideo = memo<MessageVideoProps>(({ maxHeight = 400, poster, src }) 
               target="_blank"
               title={t('openOriginalFile')}
             >
-              <ExternalLink size={15} />
+              <ExternalLink size={ICON_SIZE.sm} />
             </a>
           }
         >

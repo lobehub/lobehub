@@ -45,6 +45,7 @@ app.post('/v1/responses', requireHeteroModelInvocation('openai-responses'), asyn
     const { response } = await invokeServerDefaultModel({
       agentType,
       model: claims.model,
+      operationId: claims.operation_id,
       payload: normalizeResponsesRequest(request, SERVER_DEFAULT_MODEL_ALIAS),
       signal: c.req.raw.signal,
       userId: String(context.get('userId')),
@@ -58,7 +59,7 @@ app.post('/v1/responses', requireHeteroModelInvocation('openai-responses'), asyn
     });
   }
   if (!body) {
-    return c.json({ error: { message: 'Upstream returned no stream', type: 'api_error' } }, 502);
+    return c.json({ error: { message: 'Upstream returned no stream', type: 'api_error' } }, 500);
   }
   return new Response(encodeResponsesStream(body, requestModel), {
     headers: { 'Cache-Control': 'no-cache', 'Content-Type': 'text/event-stream' },

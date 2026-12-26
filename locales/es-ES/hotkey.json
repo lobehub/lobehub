@@ -1,6 +1,4 @@
 {
-  "addUserMessage.desc": "Agregar la entrada actual como un mensaje de usuario sin activar la generación",
-  "addUserMessage.title": "Agregar un mensaje de usuario",
   "commandPalette.desc": "Abrir el panel de comandos global para acceder rápidamente a las funciones",
   "commandPalette.title": "Panel de comandos",
   "deleteAndRegenerateMessage.desc": "Eliminar el último mensaje y regenerarlo",
@@ -17,7 +15,6 @@
   "desktop.showApp.title": "Mostrar/Ocultar ventana principal",
   "editMessage.desc": "Entrar en modo de edición manteniendo Alt y haciendo doble clic en el mensaje",
   "editMessage.title": "Editar mensaje",
-  "findInTopic.desc": "Busca cada mensaje del tema actual en el panel derecho",
   "findInTopic.title": "Buscar en el Tema",
   "navigateToChat.desc": "Cambiar a la pestaña de Chat e ingresar a Lobe AI",
   "navigateToChat.title": "Cambiar al chat predeterminado",

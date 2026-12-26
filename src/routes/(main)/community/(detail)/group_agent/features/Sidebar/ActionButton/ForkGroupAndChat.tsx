@@ -277,7 +277,7 @@ const ForkGroupAndChat = memo<{ mobile?: boolean }>(() => {
         disabled={!canCreate}
         loading={isLoading}
         size={'large'}
-        type={'primary'}
+        variant={'primary'}
         onClick={() => handleForkAndChat('private')}
       >
         {t('fork.forkAndChat')}
@@ -317,7 +317,7 @@ const ForkGroupAndChat = memo<{ mobile?: boolean }>(() => {
         disabled={!canCreate}
         loading={isLoading}
         size={'large'}
-        type={'primary'}
+        variant={'primary'}
         onClick={() => handleForkAndChat(visibility)}
       >
         {t('fork.forkAndChat')}

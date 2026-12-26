@@ -6,7 +6,6 @@ import {
   cssVar,
   cx,
   Flexbox,
-  Tooltip,
 } from '@lobehub/ui';
 import { isEqual } from 'es-toolkit';
 import { memo, useCallback, useRef, useState } from 'react';
@@ -14,24 +13,22 @@ import { useTranslation } from 'react-i18next';
 import { shallow } from 'zustand/shallow';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
-import UserAvatar from '@/components/UserAvatar';
+import CreatorCell, { getCreatorColumns } from '@/features/ResourceCreator/CreatorCell';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { isExplorerItemSelected } from '@/features/ResourceManager/store/selectors';
 import { fileManagerSelectors, getChunkTargetId, useFileStore } from '@/store/file';
+import { useDensityTokens } from '@/styles/density';
 import type { FileListItem as FileListItemType } from '@/types/files';
 import { formatSize } from '@/utils/format';
 
 import { useFileItemClick, useFileItemDoubleClick } from '../../hooks/useFileItemClick';
-import { getListViewMinWidth } from './constants';
+import { CREATOR_WIDTH_KEYS, getListViewMinWidth, type ListColumnWidths } from './constants';
 import FileListItemActions from './FileListItemActions';
 import FileListItemMenu, { type FileListItemMenuGetter } from './FileListItemMenu';
 import FileListItemName from './FileListItemName';
 import { useFileListItemDrag } from './useFileListItemDrag';
 import { useFileListItemMeta } from './useFileListItemMeta';
 import { useFileListItemRename } from './useFileListItemRename';
-
-export const FILE_DATE_WIDTH = 160;
-export const FILE_SIZE_WIDTH = 140;
 
 const styles = createStaticStyles(({ css }) => {
   return {
@@ -52,6 +49,20 @@ const styles = createStaticStyles(({ css }) => {
       &,
       &:hover {
         background: ${cssVar.colorPrimaryBg};
+      }
+    `,
+
+    dropAfter: css`
+      &,
+      &:hover {
+        box-shadow: inset 0 -2px 0 0 ${cssVar.colorPrimary};
+      }
+    `,
+
+    dropBefore: css`
+      &,
+      &:hover {
+        box-shadow: inset 0 2px 0 0 ${cssVar.colorPrimary};
       }
     `,
 
@@ -126,39 +137,28 @@ const styles = createStaticStyles(({ css }) => {
         background: ${cssVar.colorFillSecondary};
       }
     `,
-    uploaderName: css`
-      overflow: hidden;
-      flex: 1;
-
-      min-width: 0;
-
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    `,
   };
 });
 
 interface FileListItemProps extends FileListItemType {
-  columnWidths: {
-    date: number;
-    name: number;
-    size: number;
-    uploader: number;
-  };
+  allowReorder?: boolean;
+  columnWidths: ListColumnWidths;
   index: number;
+  isWorkspace?: boolean;
   onSelectedChange: (id: string, selected: boolean, shiftKey: boolean, index: number) => void;
   selectable?: boolean;
   selected?: boolean;
-  showUploader?: boolean;
   slug?: string | null;
 }
 
 const FileListItem = ({
+  allowReorder = true,
   chunkCount,
   chunkingError,
   chunkingStatus,
   columnWidths,
   createdAt,
+  creatorAgent,
   embeddingError,
   embeddingStatus,
   fileId,
@@ -170,9 +170,10 @@ const FileListItem = ({
   metadata,
   name,
   onSelectedChange,
+  parentId,
   selectable = true,
   selected,
-  showUploader = true,
+  isWorkspace = false,
   size,
   sourceType,
   uploader,
@@ -180,6 +181,7 @@ const FileListItem = ({
   userId,
   visibility,
 }: FileListItemProps) => {
+  const { listRowHeight } = useDensityTokens();
   const { t } = useTranslation(['components', 'file', 'chat', 'common']);
   const uploaderName =
     uploader?.fullName || uploader?.username || (uploader?.id ? uploader.id.slice(0, 8) : '');
@@ -221,17 +223,20 @@ const FileListItem = ({
   const activeWorkspaceId = useActiveWorkspaceId();
   const isPrivate = Boolean(activeWorkspaceId) && visibility === 'private';
   const {
+    dropPosition,
     handleDragEnd,
     handleDragLeave,
     handleDragOver,
     handleDragStart,
     handleDrop,
     isDragging,
-    isOver,
+    parentKey,
   } = useFileListItemDrag({
+    allowReorder,
     fileType,
     id,
     isFolder,
+    itemParentId: parentId,
     libraryId: resourceManagerState.libraryId,
     name,
     sourceType,
@@ -335,11 +340,14 @@ const FileListItem = ({
       <Flexbox
         horizontal
         align={'center'}
+        data-allow-reorder={allowReorder ? undefined : 'false'}
+        data-drop-item="true"
         data-drop-target-id={id}
         data-is-folder={String(isFolder)}
+        data-parent-key={parentKey}
         data-row-index={index}
         draggable={!!resourceManagerState.libraryId}
-        height={48}
+        height={listRowHeight}
         paddingInline={8}
         className={cx(
           styles.container,
@@ -347,11 +355,13 @@ const FileListItem = ({
           index % 2 === 0 && styles.evenRow,
           isSelected && styles.selected,
           isDragging && styles.dragging,
-          isOver && styles.dragOver,
+          dropPosition === 'inside' && styles.dragOver,
+          dropPosition === 'before' && styles.dropBefore,
+          dropPosition === 'after' && styles.dropAfter,
         )}
         style={{
           borderBlockEnd: `1px solid ${cssVar.colorBorderSecondary}`,
-          minWidth: getListViewMinWidth(showUploader),
+          minWidth: getListViewMinWidth(isWorkspace),
           userSelect: 'none',
         }}
         onClick={handleItemClick}
@@ -433,33 +443,20 @@ const FileListItem = ({
             >
               <span>{displayTime}</span>
             </Flexbox>
-            {showUploader && (
-              <Flexbox
-                horizontal
-                align={'center'}
+            {getCreatorColumns(isWorkspace).map((column) => (
+              <div
                 className={styles.item}
-                gap={8}
-                style={{ flexShrink: 0 }}
-                width={columnWidths.uploader}
+                key={column}
+                style={{ flexShrink: 0, width: columnWidths[CREATOR_WIDTH_KEYS[column]] }}
               >
-                {uploaderName ? (
-                  <Tooltip title={t('file:listView.uploadedBy', { name: uploaderName })}>
-                    <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
-                      <UserAvatar
-                        avatar={uploader?.avatar}
-                        name={uploaderName}
-                        shape={'circle'}
-                        size={20}
-                        style={{ flexShrink: 0 }}
-                      />
-                      <span className={styles.uploaderName}>{uploaderName}</span>
-                    </Flexbox>
-                  </Tooltip>
-                ) : (
-                  '-'
-                )}
-              </Flexbox>
-            )}
+                <CreatorCell
+                  agent={creatorAgent}
+                  column={column}
+                  isWorkspace={isWorkspace}
+                  member={{ avatar: uploader?.avatar, name: uploaderName }}
+                />
+              </div>
+            ))}
             <Flexbox className={styles.item} style={{ flexShrink: 0 }} width={columnWidths.size}>
               {isFolder || isPage ? '-' : formatSize(size)}
             </Flexbox>

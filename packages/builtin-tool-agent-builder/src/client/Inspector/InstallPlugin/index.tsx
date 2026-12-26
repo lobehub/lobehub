@@ -27,7 +27,7 @@ export const InstallPluginInspector = memo<
     return (
       <div className={inspectorTextStyles.root}>
         <span className={shinyTextStyles.shinyText}>
-          {t('builtins.lobe-agent-builder.apiName.installPlugin')}
+          {t('builtins.builtin-agent-builder.apiName.installPlugin')}
         </span>
       </div>
     );
@@ -40,7 +40,7 @@ export const InstallPluginInspector = memo<
   return (
     <div className={inspectorTextStyles.root}>
       <span className={cx((isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText)}>
-        {t('builtins.lobe-agent-builder.apiName.installPlugin')}:{' '}
+        {t('builtins.builtin-agent-builder.apiName.installPlugin')}:{' '}
       </span>
       {displayName && <span className={highlightTextStyles.primary}>{displayName}</span>}
       {!isLoading &&
@@ -49,13 +49,13 @@ export const InstallPluginInspector = memo<
           <Check
             className={stylex.props(styles.statusIcon).className}
             color={cssVar.colorSuccess}
-            size={14}
+            size="1em"
           />
         ) : (
           <X
             className={stylex.props(styles.statusIcon).className}
             color={cssVar.colorError}
-            size={14}
+            size="1em"
           />
         ))}
     </div>

@@ -14,7 +14,7 @@ import { createElement, type PropsWithChildren, useEffect } from 'react';
 import { SWRConfig, useSWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { cacheScope, readReplicaStoredKeys } from '@/libs/replica';
+import { cacheScope, readReplicaStoredKeys, type ReplicaResource } from '@/libs/replica';
 import { setScopedMutate } from '@/libs/swr/mutate';
 import { environmentService } from '@/services/environment';
 import { sandboxStorageService } from '@/services/sandboxStorage';
@@ -124,8 +124,8 @@ describe('sandbox replicas', () => {
     sandboxInstanceDirectoryResource,
   ] as const;
 
-  const stored = async (
-    resource: (typeof resources)[number],
+  const stored = async <TData>(
+    resource: ReplicaResource<any, TData, any>,
     queryKey = SANDBOX_SCOPE_ENTRY as string,
   ) => (await resource.storage!.get({ queryKey, scope }))?.data;
 
@@ -139,7 +139,7 @@ describe('sandbox replicas', () => {
     await Promise.all(
       [...scopes].flatMap((value) =>
         resources.flatMap((resource) =>
-          [SANDBOX_SCOPE_ENTRY, 'inst-1', 'inst-gone'].map((queryKey) =>
+          [SANDBOX_SCOPE_ENTRY, 'all', 'inst-1', 'inst-gone'].map((queryKey) =>
             resource.storage!.remove({ queryKey, scope: value }),
           ),
         ),
@@ -155,10 +155,13 @@ describe('sandbox replicas', () => {
       { data: { entitled: true, quotaBytes: 1024 }, updatedAt: 1 },
     );
     await sandboxEnvironmentsResource.storage!.set(
-      { queryKey: SANDBOX_SCOPE_ENTRY, scope },
+      { queryKey: 'all', scope },
       {
         data: [
           {
+            createdAt: '2026-10-01T00:00:00.000Z',
+            creator: null,
+            description: null,
             id: 'env-1',
             kind: 'code',
             name: 'Lobehub Dev',
@@ -223,14 +226,19 @@ describe('sandbox replicas', () => {
       { wrapper },
     );
 
-    await waitFor(async () => expect(await stored(sandboxEnvironmentsResource)).toHaveLength(1));
+    await waitFor(async () =>
+      expect(await stored(sandboxEnvironmentsResource, 'all')).toHaveLength(1),
+    );
     await waitFor(async () => expect(await stored(sandboxInstancesResource)).toBeDefined());
     await waitFor(async () =>
       expect(await stored(sandboxInstanceDirectoryResource, 'inst-1')).toBeDefined(),
     );
 
-    expect(await stored(sandboxEnvironmentsResource)).toEqual([
+    expect(await stored(sandboxEnvironmentsResource, 'all')).toEqual([
       {
+        createdAt: '2026-10-01T00:00:00.000Z',
+        creator: null,
+        description: null,
         id: 'env-1',
         kind: 'code',
         name: 'Lobehub Dev',
@@ -244,7 +252,7 @@ describe('sandbox replicas', () => {
     });
 
     const payload = JSON.stringify([
-      await stored(sandboxEnvironmentsResource),
+      await stored(sandboxEnvironmentsResource, 'all'),
       await stored(sandboxInstancesResource),
       await stored(sandboxInstanceDirectoryResource, 'inst-1'),
     ]);
@@ -258,7 +266,7 @@ describe('sandbox replicas', () => {
   it('keeps one persisted instance list however many conversations ask', async () => {
     const listInstances = vi
       .spyOn(sandboxStorageService, 'listInstances')
-      .mockImplementation(async ({ topicId } = {}) =>
+      .mockImplementation(async ({ topicId }: { topicId?: string } = {}) =>
         listed(rawInstance({ inUse: true, inUseByThisTopic: topicId === 'topic-1' })),
       );
 
@@ -285,13 +293,15 @@ describe('sandbox replicas', () => {
   // held by another conversation until the next revalidation.
   it('drops a superseded conversation’s answer that lands after the current one', async () => {
     let answerTopic1!: () => void;
-    vi.spyOn(sandboxStorageService, 'listInstances').mockImplementation(({ topicId } = {}) => {
-      const answer = listed(rawInstance({ inUse: true, inUseByThisTopic: true }));
-      if (topicId !== 'topic-1') return Promise.resolve(answer);
-      return new Promise((resolve) => {
-        answerTopic1 = () => resolve(answer);
-      });
-    });
+    vi.spyOn(sandboxStorageService, 'listInstances').mockImplementation(
+      ({ topicId }: { topicId?: string } = {}) => {
+        const answer = listed(rawInstance({ inUse: true, inUseByThisTopic: true }));
+        if (topicId !== 'topic-1') return Promise.resolve(answer);
+        return new Promise((resolve) => {
+          answerTopic1 = () => resolve(answer);
+        });
+      },
+    );
 
     const { rerender } = renderHook(
       ({ topicId }) => sandboxActions.useFetchPickerInstances(true, topicId),
@@ -458,7 +468,7 @@ describe('sandbox replicas', () => {
   it('drops the previous workspace’s entitlement on a scope switch', async () => {
     const getEntitlement = vi
       .spyOn(sandboxStorageService, 'getEntitlement')
-      .mockResolvedValue({ entitled: true, quotaBytes: 1024 });
+      .mockResolvedValue({ drives: [], entitled: true, quotaBytes: 1024 });
     const { rerender } = renderHook(() => sandboxActions.useFetchEntitlement(true), { wrapper });
     await waitFor(() => expect(sandboxSelectors.entitlement(state())?.entitled).toBe(true));
 

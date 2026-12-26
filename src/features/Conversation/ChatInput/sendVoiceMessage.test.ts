@@ -1,7 +1,7 @@
 import { type SendMessageParams, type UploadFileItem } from '@lobechat/types';
 import { describe, expect, it, vi } from 'vitest';
 
-import { sendVoiceMessage } from './sendVoiceMessage';
+import { sendUploadedTurn, sendVoiceMessage } from './sendVoiceMessage';
 
 const voiceFile = {
   id: 'voice-file',
@@ -120,7 +120,7 @@ describe('sendVoiceMessage', () => {
     const sendMessage = vi.fn().mockResolvedValue(undefined);
 
     await expect(sendVoiceMessage(sendMessage, voiceFile)).rejects.toThrow(
-      'Voice message was not accepted',
+      'Message was not accepted',
     );
   });
 
@@ -162,5 +162,96 @@ describe('sendVoiceMessage', () => {
       sendVoiceMessage(sendMessage, voiceFile, { signal: abortController.signal, transcribe }),
     ).rejects.toMatchObject({ name: 'AbortError' });
     expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  // A new topic's first turn runs the composer's git step first, like a typed send.
+  it('sends into the worktree the git step prepared', async () => {
+    const firstSendWorktree = {
+      deviceId: 'dev-1',
+      path: '/repo',
+      repoType: 'git' as const,
+      sourcePath: '/repo',
+    };
+    const sendMessage = vi.fn(async (params: SendMessageParams) => {
+      params.onMessageAccepted?.();
+    });
+
+    await sendVoiceMessage(sendMessage, voiceFile, {
+      prepare: async () => ({ firstSendWorktree, ok: true }),
+    });
+
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ firstSendWorktree }));
+  });
+
+  it('passes a prepared Desktop checkout to the first voice send', async () => {
+    const checkout = { path: '/repo', sessionPath: '/checkout' };
+    const sendMessage = vi.fn(async (params: SendMessageParams) => {
+      params.onMessageAccepted?.();
+    });
+
+    await sendVoiceMessage(sendMessage, voiceFile, {
+      prepare: async () => ({ newTopicWorkingDirectory: checkout, ok: true }),
+    });
+
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ newTopicWorkingDirectory: checkout }),
+    );
+  });
+
+  it('sends nothing, and keeps the recording retryable, when the git step stops', async () => {
+    const sendMessage = vi.fn();
+
+    await expect(
+      sendVoiceMessage(sendMessage, voiceFile, {
+        prepare: async () => ({ ok: false }),
+        transcribe: async () => 'hello',
+      }),
+    ).rejects.toThrow();
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  // A failed transcript is retried; the git step must not have run for it.
+  it('transcribes before the git step, so a failed transcript spends no branch pick', async () => {
+    const prepare = vi.fn(async () => ({ ok: true as const }));
+
+    await expect(
+      sendVoiceMessage(vi.fn(), voiceFile, {
+        prepare,
+        transcribe: async () => {
+          throw new Error('asr down');
+        },
+      }),
+    ).rejects.toThrow('asr down');
+    expect(prepare).not.toHaveBeenCalled();
+  });
+});
+
+describe('sendUploadedTurn', () => {
+  it('sends the typed turn with its uploaded attachments under the optimistic id', async () => {
+    const context = { agentId: 'agent-1', topicId: 'topic-1' };
+    const images = [
+      { id: 'file-1', status: 'success' },
+      { id: 'file-2', status: 'success' },
+    ] as UploadFileItem[];
+    const sendMessage = vi.fn(async (params: SendMessageParams) => {
+      params.onMessageAccepted?.();
+    });
+
+    await sendUploadedTurn(
+      sendMessage,
+      { editorData: { root: {} }, files: images, message: 'look [Image #1] [Image #2]' },
+      { context, optimisticUserMessageId: 'msg_pending' },
+    );
+
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationContext: context,
+        editorData: { root: {} },
+        files: images,
+        message: 'look [Image #1] [Image #2]',
+        optimisticUserMessageId: 'msg_pending',
+        preserveComposer: true,
+      }),
+    );
   });
 });

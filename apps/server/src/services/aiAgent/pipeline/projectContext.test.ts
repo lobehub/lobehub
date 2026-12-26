@@ -1,11 +1,16 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { buildHeteroProjectContext, buildRunProjectContextPrompt } from './projectContext';
+import {
+  buildCoordinatorHandoffContext,
+  buildHeteroProjectContext,
+  buildRunProjectContextPrompt,
+} from './projectContext';
 
 const mocks = vi.hoisted(() => ({
   findById: vi.fn(),
   listAgents: vi.fn(),
+  listCoordinatedBy: vi.fn(),
   listKnowledgeBases: vi.fn(),
   listTasks: vi.fn(),
   resolveCoordinatorAgents: vi.fn(async (items: unknown[]) => items),
@@ -17,11 +22,16 @@ vi.mock('@/database/models/project', () => ({
   }),
 }));
 
+const runnersContext = vi.hoisted(() => ({ read: vi.fn() }));
+
+vi.mock('./projectRunners', () => ({ readProjectRunnersContext: runnersContext.read }));
+
 const deps = { db: {} as never, userId: 'user-1' };
 
 describe('buildRunProjectContextPrompt', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    runnersContext.read.mockResolvedValue({});
     mocks.findById.mockResolvedValue({
       coordinatorAgentId: 'agt-coord',
       description: 'Autumn launch',
@@ -31,7 +41,10 @@ describe('buildRunProjectContextPrompt', () => {
     });
     mocks.listAgents.mockResolvedValue([
       { agent: { id: 'agt-coord', title: 'Coordinator' }, binding: { enabled: true } },
-      { agent: { id: 'agt-writer', title: 'Writer' }, binding: { enabled: true, role: 'copy' } },
+      {
+        agent: { id: 'agt-writer', name: 'Justin', title: 'Writer' },
+        binding: { enabled: true, role: 'copy' },
+      },
       { agent: { id: 'agt-off', title: 'Paused' }, binding: { enabled: false, role: 'qa' } },
     ]);
     mocks.listKnowledgeBases.mockResolvedValue([
@@ -49,7 +62,7 @@ describe('buildRunProjectContextPrompt', () => {
     const prompt = await buildRunProjectContextPrompt(deps, 'proj-1', 'agt-coord');
 
     expect(prompt).toContain('Apollo Renamed');
-    expect(prompt).toContain('Writer (agt-writer): copy');
+    expect(prompt).toContain('Justin (Writer) (agt-writer): copy');
     expect(prompt).not.toContain('agt-off');
     expect(prompt).toContain('Style guide (kb-1)');
     expect(prompt).not.toContain('Old notes');
@@ -98,8 +111,91 @@ describe('buildRunProjectContextPrompt', () => {
 
     expect(context?.startsWith('<project_context>\n')).toBe(true);
     expect(context?.endsWith('\n</project_context>')).toBe(true);
-    expect(context).toContain('Writer (agt-writer): copy');
+    expect(context).toContain('Justin (Writer) (agt-writer): copy');
     expect(context).not.toContain('<coordination_rules>');
+    // A CLI agent learns of the project's artboard only here.
+    expect(context).toContain('<artboard_rules>');
+    expect(context).toContain('lh artboard create');
+    expect(context?.indexOf('</open_tasks>')).toBeLessThan(context!.indexOf('<artboard_rules>'));
     await expect(buildHeteroProjectContext(deps, undefined, 'agt-coord')).resolves.toBe(undefined);
+  });
+});
+
+describe('buildRunProjectContextPrompt runners', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.findById.mockResolvedValue({
+      coordinatorAgentId: 'agt-coord',
+      name: 'Apollo',
+      status: 'active',
+    });
+    mocks.listAgents.mockResolvedValue([]);
+    mocks.listKnowledgeBases.mockResolvedValue([]);
+    mocks.listTasks.mockResolvedValue([]);
+  });
+
+  it('tells the agent where the work can run and what each runner prepares', async () => {
+    runnersContext.read.mockResolvedValue({
+      environment: { repositories: [{ url: 'https://github.com/lobehub/lobe-pet' }] },
+      runners: [{ kind: 'sandbox' }],
+    });
+
+    const prompt = await buildRunProjectContextPrompt(deps, 'proj-1', 'agt-coord');
+
+    expect(prompt).toContain('<runners');
+    expect(prompt).toContain('1. Cloud sandbox');
+    expect(prompt).toContain('https://github.com/lobehub/lobe-pet');
+  });
+
+  it('keeps the rest of the context when the runners cannot be read', async () => {
+    runnersContext.read.mockRejectedValue(new Error('gateway down'));
+
+    const prompt = await buildRunProjectContextPrompt(deps, 'proj-1', 'agt-coord');
+
+    expect(prompt).toContain('Apollo');
+    expect(prompt).not.toContain('<runners');
+  });
+});
+
+// A coordinator asked in a Channel bound to no project got no project context, so "have Cook
+// do X" went to a private conversation instead of the project's group Channel.
+describe('buildCoordinatorHandoffContext', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('gives the hand-off rules for the one project the agent coordinates', async () => {
+    mocks.listCoordinatedBy.mockResolvedValue([{ id: 'prj_1', name: 'Lobot' }]);
+
+    const prompt = await buildCoordinatorHandoffContext(deps, 'agt-coord');
+
+    expect(mocks.listCoordinatedBy).toHaveBeenCalledWith('agt-coord', 2);
+    expect(prompt).toContain('<project id="prj_1"');
+    expect(prompt).toContain("relay it in the project's group Channel");
+    // Not in the project: no members, tasks or task-ownership claims.
+    expect(prompt).not.toContain('<open_tasks');
+    expect(prompt).not.toContain('belong to this project automatically');
+    expect(mocks.findById).not.toHaveBeenCalled();
+  });
+
+  it('stays out when the agent coordinates none or several projects', async () => {
+    mocks.listCoordinatedBy.mockResolvedValue([]);
+    expect(await buildCoordinatorHandoffContext(deps, 'agt-x')).toBeUndefined();
+
+    mocks.listCoordinatedBy.mockResolvedValue([
+      { id: 'prj_1', name: 'A' },
+      { id: 'prj_2', name: 'B' },
+    ]);
+    expect(await buildCoordinatorHandoffContext(deps, 'agt-x')).toBeUndefined();
+  });
+
+  it("never reveals the creator's project to a share visitor", async () => {
+    mocks.listCoordinatedBy.mockResolvedValue([{ id: 'prj_1', name: 'Lobot' }]);
+
+    expect(await buildCoordinatorHandoffContext(deps, 'agt-coord', {} as never)).toBeUndefined();
+    expect(mocks.listCoordinatedBy).not.toHaveBeenCalled();
+  });
+
+  it('leaves the turn without it when the read fails', async () => {
+    mocks.listCoordinatedBy.mockRejectedValue(new Error('db down'));
+    expect(await buildCoordinatorHandoffContext(deps, 'agt-x')).toBeUndefined();
   });
 });

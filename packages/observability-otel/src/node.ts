@@ -9,38 +9,44 @@ import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
 import { PgInstrumentation } from '@opentelemetry/instrumentation-pg';
 import type { DetectedResourceAttributes } from '@opentelemetry/resources';
-import { resourceFromAttributes } from '@opentelemetry/resources';
+import { envDetector, resourceFromAttributes } from '@opentelemetry/resources';
+import type { ViewOptions } from '@opentelemetry/sdk-metrics';
 import { AggregationType, PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import type { Sampler, SpanProcessor } from '@opentelemetry/sdk-trace-base';
 import { BatchSpanProcessor } from '@opentelemetry/sdk-trace-base';
-import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions';
+import {
+  ATTR_DEPLOYMENT_ENVIRONMENT_NAME,
+  ATTR_SERVICE_NAME,
+  ATTR_SERVICE_VERSION,
+} from '@opentelemetry/semantic-conventions';
 
 /**
- * One opaque ID per Node.js process matches the Vercel instance lifetime, including Fluid
- * Compute reuse across concurrent invocations.
+ * One opaque ID per Node.js process.
  * @see https://opentelemetry.io/docs/specs/semconv/resource/service/
  */
 const SERVICE_INSTANCE_ID = randomUUID();
 
-export function attributesForVercel(): DetectedResourceAttributes {
+/**
+ * The deployment environment named in `OTEL_RESOURCE_ATTRIBUTES`, parsed with the SDK's own
+ * environment detector so both places read the variable the same way.
+ */
+function deploymentEnvironmentFromResourceEnv(): string | undefined {
+  const value = envDetector.detect().attributes?.[ATTR_DEPLOYMENT_ENVIRONMENT_NAME];
+  return typeof value === 'string' && value ? value : undefined;
+}
+
+/**
+ * Build identity. Container images carry it as `DEPLOYMENT_ID` and `APP_*` environment variables
+ * set at build time. `DEPLOYMENT_ID` names one build, so it changes on every rebuild of the same commit, while
+ * `service.version` is the release version or short commit SHA.
+ */
+export function attributesForBuild(): DetectedResourceAttributes {
   return {
-    // Vercel.
-    // https://vercel.com/docs/projects/environment-variables/system-environment-variables
-    // Vercel Env set as top level attribute for simplicity. One of 'production', 'preview' or 'development'.
-    'env': process.env.VERCEL_ENV || process.env.NEXT_PUBLIC_VERCEL_ENV,
-
-    'vercel.branch_host':
-      process.env.VERCEL_BRANCH_URL || process.env.NEXT_PUBLIC_VERCEL_BRANCH_URL || undefined,
-    'vercel.deployment_id': process.env.VERCEL_DEPLOYMENT_ID || undefined,
-    'vercel.host': process.env.VERCEL_URL || process.env.NEXT_PUBLIC_VERCEL_URL || undefined,
-    'vercel.project_id': process.env.VERCEL_PROJECT_ID || undefined,
-    'vercel.region': process.env.VERCEL_REGION,
-    'vercel.runtime': process.env.NEXT_RUNTIME || 'nodejs',
-    'vercel.sha':
-      process.env.VERCEL_GIT_COMMIT_SHA || process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA,
-
-    'service.version': process.env.VERCEL_DEPLOYMENT_ID,
+    'deployment.id': process.env.DEPLOYMENT_ID || undefined,
+    'service.version': process.env.APP_VERSION || undefined,
+    'vcs.ref.head.name': process.env.APP_GIT_REF || undefined,
+    'vcs.ref.head.revision': process.env.APP_GIT_SHA || undefined,
   };
 }
 
@@ -54,7 +60,13 @@ export function attributesForNodejs(): DetectedResourceAttributes {
 
 export function attributesForEnv(): DetectedResourceAttributes {
   return {
-    ...attributesForVercel(),
+    /**
+     * A top-level attribute for simplicity: callers also spread these attributes into metric and
+     * span attributes, where resource attributes are not visible. It follows
+     * `deployment.environment.name`.
+     */
+    env: deploymentEnvironmentFromResourceEnv(),
+    ...attributesForBuild(),
     ...attributesForNodejs(),
   };
 }
@@ -121,6 +133,79 @@ export interface RegisterOptions {
   version?: string;
 }
 
+/**
+ * Parses `OTEL_METRICS_DROP`: a comma-separated list of instrument names whose measurements are
+ * dropped before export. Each entry is an exact instrument name or a prefix ending in one `*`
+ * (for example `fts_search_backend_*` or `http.client.*`). Entries use OpenTelemetry instrument
+ * names, not the Prometheus series names derived from them (`http.client.request.duration`, not
+ * `http_client_request_duration_seconds`).
+ *
+ * Other wildcard shapes are ignored: the SDK matcher only expands the first `*`, so `*foo*` would
+ * not mean what it looks like, and a bare `*` would silently stop every metric.
+ */
+export function parseMetricsDropPatterns(value?: string): string[] {
+  if (!value) return [];
+
+  const patterns: string[] = [];
+  for (const raw of value.split(',')) {
+    const pattern = raw.trim();
+    if (!pattern) continue;
+
+    const wildcardIndex = pattern.indexOf('*');
+    const isExact = wildcardIndex === -1;
+    const isPrefix = wildcardIndex === pattern.length - 1 && wildcardIndex > 0;
+    if (!isExact && !isPrefix) {
+      /**
+       * `console.warn`, not `diag.warn`: callers commonly raise the diag level to ERROR, which would
+       * hide the warning and leave the operator unaware that the metric is still exported.
+       */
+      console.warn(
+        `[observability-otel] ignoring unsupported OTEL_METRICS_DROP entry "${pattern}"`,
+      );
+      continue;
+    }
+    patterns.push(pattern);
+  }
+  return patterns;
+}
+
+const matchesDropPattern = (instrumentName: string, pattern: string) =>
+  pattern.endsWith('*')
+    ? instrumentName.startsWith(pattern.slice(0, -1))
+    : instrumentName === pattern;
+
+/**
+ * Builds SDK views from explicit histogram boundaries and drop patterns.
+ *
+ * A histogram view whose instrument is dropped is omitted: when several views match one
+ * instrument, the SDK keeps the stream of the first one, so a bucket view ordered before the drop
+ * view would silently export the histogram again.
+ */
+export function buildMetricViews(
+  histogramViews: RegisterOptions['histogramViews'] = [],
+  dropPatterns: readonly string[] = [],
+): ViewOptions[] {
+  const isDropped = (instrumentName: string) =>
+    dropPatterns.some((pattern) => matchesDropPattern(instrumentName, pattern));
+
+  return [
+    ...dropPatterns.map((instrumentName) => ({
+      aggregation: { type: AggregationType.DROP },
+      instrumentName,
+    })),
+    ...histogramViews
+      .filter(({ instrumentName }) => !isDropped(instrumentName))
+      .map(({ boundaries, instrumentName, meterName }) => ({
+        aggregation: {
+          options: { boundaries: [...boundaries] },
+          type: AggregationType.EXPLICIT_BUCKET_HISTOGRAM,
+        },
+        instrumentName,
+        meterName,
+      })),
+  ];
+}
+
 export function register(options?: RegisterOptions) {
   const attributes = attributesCommon();
 
@@ -170,14 +255,10 @@ export function register(options?: RegisterOptions) {
       new BatchSpanProcessor(new OTLPTraceExporter()),
     ],
     textMapPropagator: options?.textMapPropagator,
-    views: options?.histogramViews?.map(({ boundaries, instrumentName, meterName }) => ({
-      aggregation: {
-        options: { boundaries: [...boundaries] },
-        type: AggregationType.EXPLICIT_BUCKET_HISTOGRAM,
-      },
-      instrumentName,
-      meterName,
-    })),
+    views: buildMetricViews(
+      options?.histogramViews,
+      parseMetricsDropPatterns(env.OTEL_METRICS_DROP),
+    ),
   });
 
   sdk.start();

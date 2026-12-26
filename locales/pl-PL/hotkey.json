@@ -1,6 +1,4 @@
 {
-  "addUserMessage.desc": "Dodaj bieżący wpis jako wiadomość użytkownika bez uruchamiania generowania",
-  "addUserMessage.title": "Dodaj wiadomość użytkownika",
   "commandPalette.desc": "Otwórz globalną paletę poleceń, aby szybko uzyskać dostęp do funkcji",
   "commandPalette.title": "Paleta poleceń",
   "deleteAndRegenerateMessage.desc": "Usuń ostatnią wiadomość i wygeneruj ponownie",
@@ -17,7 +15,6 @@
   "desktop.showApp.title": "Pokaż/Ukryj główne okno",
   "editMessage.desc": "Wejdź w tryb edycji, przytrzymując Alt i klikając dwukrotnie wiadomość",
   "editMessage.title": "Edytuj wiadomość",
-  "findInTopic.desc": "Przeszukaj każdą wiadomość w bieżącym temacie w prawym panelu",
   "findInTopic.title": "Znajdź w temacie",
   "navigateToChat.desc": "Przełącz na kartę Czat i wejdź do Lobe AI",
   "navigateToChat.title": "Przełącz na domyślny czat",

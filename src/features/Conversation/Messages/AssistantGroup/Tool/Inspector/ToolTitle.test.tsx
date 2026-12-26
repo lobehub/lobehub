@@ -1,4 +1,5 @@
 import { LocalSystemApiName, LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
+import { registerBuiltinToolCopies } from '@lobechat/builtin-tools/toolCopy';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -8,7 +9,11 @@ import ToolTitle from './ToolTitle';
 // runCommand label to a fixed echo so assertions can match on it verbatim.
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => (key.startsWith('builtins.') ? (key.split('.').at(-1) ?? key) : key),
+    t: (key: string) => {
+      // A tool without its own copy.
+      if (key.startsWith('builtins.some-database.')) return '';
+      return key.startsWith('builtins.') ? (key.split('.').at(-1) ?? key) : key;
+    },
   }),
 }));
 
@@ -90,6 +95,38 @@ describe('ToolTitle', () => {
     expect(screen.getByText('create_issue')).toBeInTheDocument();
   });
 
+  it('titles a running call as running, and a settled one as done', () => {
+    const { rerender } = render(
+      <ToolTitle isLoading apiName={'execute'} identifier={'some-database'} />,
+    );
+    expect(screen.getByText('Running an operation')).toBeInTheDocument();
+
+    rerender(<ToolTitle apiName={'execute'} identifier={'some-database'} />);
+    expect(screen.getByText('Ran an operation')).toBeInTheDocument();
+  });
+
+  it('titles a call with the copy its tool registered', () => {
+    registerBuiltinToolCopies({
+      'downstream-tool': {
+        'en-US': {
+          apis: { execute: { action: 'Run SQL', running: 'Running SQL', settled: 'Ran SQL' } },
+          title: 'Downstream tool',
+        },
+      },
+    });
+    const { rerender } = render(
+      <ToolTitle isLoading apiName={'execute'} identifier={'downstream-tool'} />,
+    );
+    expect(screen.getByText('Running SQL')).toBeInTheDocument();
+
+    rerender(<ToolTitle apiName={'execute'} identifier={'downstream-tool'} />);
+    expect(screen.getByText('Ran SQL')).toBeInTheDocument();
+
+    // Waiting for approval: it has not run, so it must not read as done.
+    rerender(<ToolTitle isNotRun apiName={'execute'} identifier={'downstream-tool'} />);
+    expect(screen.getByText('Run SQL')).toBeInTheDocument();
+  });
+
   describe('model-written description rendering', () => {
     it('renders a CJK description standalone — no action label, no code font', () => {
       render(
@@ -115,7 +152,7 @@ describe('ToolTitle', () => {
       );
 
       expect(screen.getByText('runCommand')).toBeInTheDocument();
-      expect(screen.getByText('docker')).toBeInTheDocument();
+      expect(screen.getByText('docker ps')).toBeInTheDocument();
     });
 
     it('keeps the label for a latin model description (reads as a spec, not a step)', () => {
@@ -129,6 +166,61 @@ describe('ToolTitle', () => {
 
       expect(screen.getByText('runCommand')).toBeInTheDocument();
       expect(screen.getByText('docker-compose.yaml')).toBeInTheDocument();
+    });
+  });
+
+  describe('undescribed shell commands', () => {
+    // The mocked `t` echoes the last key segment: `builtins.shellCommand.read` → `read`.
+    it.each([
+      ['sed -n 1,80p src/a.ts 2>&1 | head -40', 'read', 'a.ts'],
+      ['rg -n "TODO" src', 'search', 'TODO in src'],
+      ["bunx vitest run --silent='passed-only' src/foo.test.ts", 'runTests', 'foo.test.ts'],
+      ['/bin/zsh -lc "cat docs/a.md"', 'read', 'a.md'],
+    ])('titles `%s` by what it does', (command, label, subject) => {
+      render(<ToolTitle apiName={'Bash'} args={{ command }} identifier={'claude-code'} />);
+
+      expect(screen.getByText(label)).toBeInTheDocument();
+      expect(screen.getByText(subject)).toBeInTheDocument();
+      expect(screen.queryByText('Bash')).toBeNull();
+    });
+
+    it('names an inline script by its language, without its code', () => {
+      const { container } = render(
+        <ToolTitle
+          apiName={'Bash'}
+          args={{ command: "cd /repo && python3 - <<'EOF'\nprint(1)\nEOF" }}
+          identifier={'claude-code'}
+        />,
+      );
+
+      expect(screen.getByText('python')).toBeInTheDocument();
+      expect(container.textContent).not.toContain('EOF');
+    });
+
+    it('keeps "<label> <command line>" for a command no action describes', () => {
+      render(
+        <ToolTitle
+          apiName={'Bash'}
+          args={{ command: 'cd /repo && bun run build' }}
+          identifier={'claude-code'}
+        />,
+      );
+
+      expect(screen.getByText('Bash')).toBeInTheDocument();
+      expect(screen.getByText('bun run build')).toBeInTheDocument();
+    });
+
+    it('leaves a described command on its description', () => {
+      render(
+        <ToolTitle
+          apiName={LocalSystemApiName.runCommand}
+          args={{ command: 'sed -n 1,80p src/a.ts', description: '查看文件开头' }}
+          identifier={LocalSystemIdentifier}
+        />,
+      );
+
+      expect(screen.getByText('查看文件开头')).toBeInTheDocument();
+      expect(screen.queryByText('read')).toBeNull();
     });
   });
 });

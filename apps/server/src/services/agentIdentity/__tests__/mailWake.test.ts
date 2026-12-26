@@ -80,6 +80,7 @@ vi.mock('@/server/services/queue', () => ({
   },
 }));
 
+// Isolate mail wake/digest behavior; callbackAuth.test.ts covers real signature validation.
 const qstash = vi.hoisted(() => ({ valid: true }));
 vi.mock('@/libs/qstash', () => ({ verifyQStashSignature: async () => qstash.valid }));
 
@@ -512,7 +513,12 @@ describe('mail digest flush', () => {
       userId,
     });
     const prompt: string = runs[0].params.prompt;
+    // Without collaboration channels nothing is reported to the owner: no report sentence, no hook.
     const [own, , fenced] = prompt.split('\n\n');
+    expect(runs[0].params.userInterventionConfig).toEqual({ approvalMode: 'headless' });
+    expect(runs[0].params.exclusivePluginIds).toEqual(['builtin-agent-mail']);
+    expect(runs[0].params.hooks).toEqual([]);
+    expect(runs[0].params.title).toBe('Agent workloads +1');
     expect(own).toContain('2 messages arrived');
     expect(own).not.toContain('launchdriftcloud');
     expect(fenced.startsWith('<untrusted_inbox>')).toBe(true);

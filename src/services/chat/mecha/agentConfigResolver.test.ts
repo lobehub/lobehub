@@ -143,8 +143,7 @@ describe('resolveAgentConfig', () => {
     it('should return agent config and chat config correctly', () => {
       const result = resolveAgentConfig({ agentId: 'test-agent' });
 
-      // systemRole should have locale appended (currentResponseLanguage falls back to browser locale)
-      expect(result.agentConfig.systemRole).toContain('You are a helpful assistant');
+      expect(result.agentConfig.systemRole).toBe('You are a helpful assistant');
       expect(result.agentConfig.model).toBe(mockAgentConfig.model);
       expect(result.agentConfig.plugins).toEqual(mockAgentConfig.plugins);
       expect(result.chatConfig).toEqual(mockChatConfig);
@@ -278,7 +277,7 @@ describe('resolveAgentConfig', () => {
       expect(result.agentConfig.provider).toBe('openai');
     });
 
-    it('uses an ordinary member personal Agent/Chat mode for a public Workspace Agent', () => {
+    it('ignores a legacy personal Agent/Chat mode override for a public Workspace Agent', () => {
       vi.spyOn(agentSelectors.agentByIdSelectors, 'getAgentById').mockReturnValue(
         () => ({ userId: 'author-1', visibility: 'public', workspaceId: 'workspace-1' }) as any,
       );
@@ -293,7 +292,7 @@ describe('resolveAgentConfig', () => {
       const result = resolveAgentConfig({ agentId: 'test-agent' });
 
       expect(result.chatConfig).toMatchObject({
-        enableAgentMode: false,
+        enableAgentMode: true,
         enableStreaming: true,
       });
     });
@@ -333,38 +332,7 @@ describe('resolveAgentConfig', () => {
         );
       });
 
-      it('should include max_tokens when enableMaxTokens is true', () => {
-        vi.spyOn(agentSelectors.chatConfigByIdSelectors, 'getChatConfigById').mockReturnValue(
-          () =>
-            ({
-              enableMaxTokens: true,
-              enableReasoningEffort: false,
-            }) as any,
-        );
-
-        const result = resolveAgentConfig({ agentId: 'test-agent' });
-
-        expect(result.agentConfig.params.max_tokens).toBe(4096);
-        expect(result.agentConfig.params.reasoning_effort).toBeUndefined();
-        expect(result.agentConfig.params.temperature).toBe(0.7);
-      });
-
-      it('should set max_tokens to undefined when enableMaxTokens is false', () => {
-        vi.spyOn(agentSelectors.chatConfigByIdSelectors, 'getChatConfigById').mockReturnValue(
-          () =>
-            ({
-              enableMaxTokens: false,
-              enableReasoningEffort: true,
-            }) as any,
-        );
-
-        const result = resolveAgentConfig({ agentId: 'test-agent' });
-
-        expect(result.agentConfig.params.max_tokens).toBeUndefined();
-        expect(result.agentConfig.params.reasoning_effort).toBe('high');
-      });
-
-      it('should handle both params being enabled', () => {
+      it('strips legacy Chat-mode sampling overrides on ordinary Agent runs', () => {
         vi.spyOn(agentSelectors.chatConfigByIdSelectors, 'getChatConfigById').mockReturnValue(
           () =>
             ({
@@ -375,23 +343,9 @@ describe('resolveAgentConfig', () => {
 
         const result = resolveAgentConfig({ agentId: 'test-agent' });
 
-        expect(result.agentConfig.params.max_tokens).toBe(4096);
-        expect(result.agentConfig.params.reasoning_effort).toBe('high');
-      });
-
-      it('should handle both params being disabled', () => {
-        vi.spyOn(agentSelectors.chatConfigByIdSelectors, 'getChatConfigById').mockReturnValue(
-          () =>
-            ({
-              enableMaxTokens: false,
-              enableReasoningEffort: false,
-            }) as any,
-        );
-
-        const result = resolveAgentConfig({ agentId: 'test-agent' });
-
         expect(result.agentConfig.params.max_tokens).toBeUndefined();
         expect(result.agentConfig.params.reasoning_effort).toBeUndefined();
+        expect(result.agentConfig.params.temperature).toBeUndefined();
       });
 
       it('should not mutate original agent config', () => {
@@ -408,6 +362,7 @@ describe('resolveAgentConfig', () => {
         // Original should be unchanged
         expect(mockAgentConfigWithParams.params.max_tokens).toBe(4096);
         expect(mockAgentConfigWithParams.params.reasoning_effort).toBe('high');
+        expect(mockAgentConfigWithParams.params.temperature).toBe(0.7);
       });
 
       it('should skip params adjustment when params is undefined', () => {
@@ -553,7 +508,7 @@ describe('resolveAgentConfig', () => {
           model: 'gpt-4-turbo',
           plugins: ['input-plugin'],
           targetAgentConfig,
-          userLocale: expect.any(String),
+          userLocale: undefined,
         }),
       );
     });
@@ -764,9 +719,7 @@ describe('resolveAgentConfig', () => {
         scope: 'page',
       });
 
-      expect(result.agentConfig.systemRole).toContain('You are a helpful assistant');
       expect(result.agentConfig.systemRole).toContain('Page agent system prompt');
-      // Locale instruction is injected between custom role and page-agent role
       expect(result.agentConfig.systemRole).toMatch(
         /You are a helpful assistant[\s\S]*Page agent system prompt/,
       );
@@ -881,8 +834,8 @@ describe('resolveAgentConfig', () => {
       });
 
       expect(result.agentConfig.params.max_tokens).toBeUndefined();
-      expect(result.agentConfig.params.reasoning_effort).toBe('high');
-      expect(result.agentConfig.params.temperature).toBe(0.7);
+      expect(result.agentConfig.params.reasoning_effort).toBeUndefined();
+      expect(result.agentConfig.params.temperature).toBeUndefined();
     });
 
     it('should handle gracefully when page-agent runtime is unavailable', () => {
@@ -895,7 +848,7 @@ describe('resolveAgentConfig', () => {
 
       // Should still inject PageAgentIdentifier but with no page-agent systemRole
       expect(result.plugins).toContain(PageAgentIdentifier);
-      expect(result.agentConfig.systemRole).toContain('You are a helpful assistant');
+      expect(result.agentConfig.systemRole).toBe('You are a helpful assistant');
       expect(result.chatConfig.enableHistoryCount).toBe(false);
     });
 
@@ -911,7 +864,7 @@ describe('resolveAgentConfig', () => {
       });
 
       expect(result.plugins).toContain(PageAgentIdentifier);
-      expect(result.agentConfig.systemRole).toContain('You are a helpful assistant');
+      expect(result.agentConfig.systemRole).toBe('You are a helpful assistant');
       expect(result.chatConfig.enableHistoryCount).toBe(false);
     });
 
@@ -1229,66 +1182,24 @@ describe('resolveAgentConfig', () => {
     });
   });
 
-  // lobe-agent's sub-agent / group trimming moved into resolveLobeAgentManifest
-  // (manifest resolver, applied at tools-engine build time). resolveAgentConfig no
-  // longer drops lobe-agent from the plugins list based on isSubAgent — it stays so
-  // its plan / todo / visual-media APIs remain available; only callSubAgent is hidden
-  // downstream (covered by resolveManifest.test.ts).
-  describe('isSubAgent keeps lobe-agent in plugins (trimming moved to manifest resolver)', () => {
+  describe('on-demand tool pins and runtime-provided tools', () => {
     beforeEach(() => {
       vi.spyOn(agentSelectors.agentSelectors, 'getAgentSlugById').mockReturnValue(() => undefined);
     });
 
-    it('keeps lobe-agent when isSubAgent is true for regular agent', () => {
-      vi.spyOn(agentSelectors.agentSelectors, 'getAgentConfigById').mockReturnValue(
-        () =>
-          ({
-            ...mockAgentConfig,
-            plugins: ['lobe-agent', 'plugin-a', 'plugin-b'],
-          }) as any,
-      );
+    it.each([true, false, undefined])(
+      'keeps saved lobe-agent pins on demand while loading other pins (isSubAgent: %s)',
+      (isSubAgent) => {
+        vi.spyOn(agentSelectors.agentSelectors, 'getAgentConfigById').mockReturnValue(
+          () =>
+            ({ ...mockAgentConfig, plugins: [LobeAgentIdentifier, 'plugin-a', 'plugin-b'] }) as any,
+        );
+        const result = resolveAgentConfig({ agentId: 'test-agent', isSubAgent });
+        expect(result.plugins).toEqual(['plugin-a', 'plugin-b']);
+      },
+    );
 
-      const result = resolveAgentConfig({
-        agentId: 'test-agent',
-        isSubAgent: true,
-      });
-
-      expect(result.plugins).toEqual(['lobe-agent', 'plugin-a', 'plugin-b']);
-    });
-
-    it('should keep lobe-agent when isSubAgent is false', () => {
-      vi.spyOn(agentSelectors.agentSelectors, 'getAgentConfigById').mockReturnValue(
-        () =>
-          ({
-            ...mockAgentConfig,
-            plugins: ['lobe-agent', 'plugin-a', 'plugin-b'],
-          }) as any,
-      );
-
-      const result = resolveAgentConfig({
-        agentId: 'test-agent',
-        isSubAgent: false,
-      });
-
-      expect(result.plugins).toContain('lobe-agent');
-      expect(result.plugins).toEqual(['lobe-agent', 'plugin-a', 'plugin-b']);
-    });
-
-    it('should keep lobe-agent when isSubAgent is undefined', () => {
-      vi.spyOn(agentSelectors.agentSelectors, 'getAgentConfigById').mockReturnValue(
-        () =>
-          ({
-            ...mockAgentConfig,
-            plugins: ['lobe-agent', 'plugin-a'],
-          }) as any,
-      );
-
-      const result = resolveAgentConfig({ agentId: 'test-agent' });
-
-      expect(result.plugins).toContain('lobe-agent');
-    });
-
-    it('keeps lobe-agent in page scope when isSubAgent is true (and still injects page-agent)', () => {
+    it('injects page-agent in page scope while leaving the saved lobe-agent pin on demand', () => {
       vi.spyOn(agentSelectors.agentSelectors, 'getAgentConfigById').mockReturnValue(
         () =>
           ({
@@ -1306,8 +1217,8 @@ describe('resolveAgentConfig', () => {
         isSubAgent: true,
       });
 
-      expect(result.plugins).toContain('lobe-agent');
-      expect(result.plugins).toContain(PageAgentIdentifier);
+      expect(result.plugins).toEqual(expect.arrayContaining([PageAgentIdentifier, 'plugin-a']));
+      expect(result.plugins).not.toContain(LobeAgentIdentifier);
     });
 
     it('keeps lobe-agent for builtin agent when isSubAgent is true', () => {
@@ -1444,7 +1355,7 @@ describe('resolveAgentConfig', () => {
 
       // Only plugins should be empty, other config should be preserved
       expect(result.plugins).toEqual([]);
-      expect(result.agentConfig.systemRole).toContain('You are a helpful assistant');
+      expect(result.agentConfig.systemRole).toBe('You are a helpful assistant');
       expect(result.agentConfig.model).toBe(mockAgentConfig.model);
       expect(result.agentConfig.plugins).toEqual(mockAgentConfig.plugins);
       expect(result.chatConfig).toEqual(mockChatConfig);
@@ -1458,10 +1369,9 @@ describe('resolveAgentConfig', () => {
     });
 
     it('should append response language to systemRole when userLocale is set', () => {
-      vi.spyOn(
-        userSelectors.userGeneralSettingsSelectors,
-        'currentResponseLanguage',
-      ).mockReturnValue('zh-CN');
+      vi.spyOn(userSelectors.userGeneralSettingsSelectors, 'responseLanguage').mockReturnValue(
+        'zh-CN',
+      );
 
       const result = resolveAgentConfig({ agentId: 'test-agent' });
 
@@ -1471,10 +1381,9 @@ describe('resolveAgentConfig', () => {
     });
 
     it('should use locale instruction as systemRole when agent has no systemRole', () => {
-      vi.spyOn(
-        userSelectors.userGeneralSettingsSelectors,
-        'currentResponseLanguage',
-      ).mockReturnValue('ja-JP');
+      vi.spyOn(userSelectors.userGeneralSettingsSelectors, 'responseLanguage').mockReturnValue(
+        'ja-JP',
+      );
       vi.spyOn(agentSelectors.agentSelectors, 'getAgentConfigById').mockReturnValue(
         () =>
           ({
@@ -1490,11 +1399,8 @@ describe('resolveAgentConfig', () => {
       );
     });
 
-    it('should not modify systemRole when userLocale is falsy', () => {
-      vi.spyOn(
-        userSelectors.userGeneralSettingsSelectors,
-        'currentResponseLanguage',
-      ).mockReturnValue(undefined as any);
+    it('should preserve systemRole after switching back to Automatic', () => {
+      vi.spyOn(userSelectors.userGeneralSettingsSelectors, 'responseLanguage').mockReturnValue('');
 
       const result = resolveAgentConfig({ agentId: 'test-agent' });
 

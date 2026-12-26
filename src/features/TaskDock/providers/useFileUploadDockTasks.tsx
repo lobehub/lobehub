@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { FileUploadErrorActions } from '@/business/client/features/FileUploadErrorActions';
 import FileIcon from '@/components/FileIcon';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { fileManagerSelectors, useFileStore } from '@/store/file';
 import type { UploadFileItem } from '@/types/files/upload';
 import { formatSize, formatSpeed, formatTime } from '@/utils/format';
@@ -114,7 +115,7 @@ export const useFileUploadDockTasks = (): DockTask[] => {
           dismiss: () => dispatchDockFileList({ ids: [id], type: 'removeFiles' }),
           extra: errorCode ? <FileUploadErrorActions code={errorCode} /> : undefined,
           groupLabel: t('taskDock.group.upload', { ns: 'common' }),
-          icon: <FileIcon fileName={file.name} fileType={file.type} size={30} />,
+          icon: <FileIcon fileName={file.name} fileType={file.type} size={ICON_DISPLAY_SIZE.xs} />,
           id,
           progress: uploadState?.progress,
           status: STATUS_MAP[status],

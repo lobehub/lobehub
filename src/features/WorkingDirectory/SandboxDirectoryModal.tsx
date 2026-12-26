@@ -9,7 +9,6 @@ import {
   type ModalInstance,
   Segmented,
   Spin,
-  toast,
   useModalContext,
 } from '@lobehub/ui';
 import { t } from 'i18next';
@@ -18,6 +17,8 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { SandboxStorageUpgradeGuide } from '@/business/client/features/SandboxStorageUpsell';
+import InlineErrorText from '@/components/InlineErrorText';
+import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
 import { useSandboxDriveEntitlement } from '@/hooks/useSandboxDriveEntitlement';
 
 import { confirmPick } from './confirmPick';
@@ -47,8 +48,9 @@ const SandboxDirectoryContent = ({
 }: SandboxDirectoryContentProps) => {
   const { t: tDevice } = useTranslation('device');
   const { close } = useModalContext();
-  const { entitled } = useSandboxDriveEntitlement();
+  const { entitled, migration } = useSandboxDriveEntitlement();
   const [saving, setSaving] = useState(false);
+  const [pickError, setPickError] = useState<InlineErrorState | null>(null);
   const [drive, setDrive] = useState<SandboxDrive>(
     isWorkspace ? (initialDrive ?? 'public') : 'personal',
   );
@@ -60,6 +62,7 @@ const SandboxDirectoryContent = ({
 
   // Without a drive there is nothing to browse: the way to one stands where
   // the folders would be.
+  if (migration) return <Center>{t('drive.migration.unavailable', { ns: 'file' })}</Center>;
   if (entitled === false) return <SandboxStorageUpgradeGuide compact onLeave={close} />;
   if (entitled === undefined) {
     return (
@@ -87,7 +90,10 @@ const SandboxDirectoryContent = ({
               value: 'personal',
             },
           ]}
-          onChange={(value) => setDrive(value as SandboxDrive)}
+          onChange={(value) => {
+            setPickError(null);
+            setDrive(value as SandboxDrive);
+          }}
         />
       )}
       {/* Keyed on the drive, so its navigation starts over: a folder on one
@@ -101,16 +107,23 @@ const SandboxDirectoryContent = ({
         onCancel={close}
         onSelect={async (path) => {
           setSaving(true);
+          setPickError(null);
           await confirmPick({
             // The root is a choice of its own — `.` — distinct from "no
             // folder", which is the temporary sandbox.
             apply: () => onPick({ drive, workingDirectory: path || '.' }),
             close,
-            fail: () => toast.error(tDevice('workingDirectory.drive.pickFailed')),
+            fail: (error) => {
+              console.error('[SandboxDirectory] Failed to pick folder:', error);
+              setPickError(toInlineError(tDevice('workingDirectory.drive.pickFailedRetry'), error));
+            },
           });
           setSaving(false);
         }}
       />
+      {pickError && (
+        <InlineErrorText detail={pickError.detail}>{pickError.summary}</InlineErrorText>
+      )}
     </Flexbox>
   );
 };

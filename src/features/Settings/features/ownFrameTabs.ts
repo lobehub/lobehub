@@ -1,19 +1,41 @@
 import { SettingsTabs } from '@/store/global/initialState';
 
 /**
- * Tabs that draw their own navigation header and container: the split panes
- * (provider, skill) and the connector page that reuses the skill pane. Every
- * other tab renders under the one shared header that shows the tab title.
- * Their skeletons provide a `Page` for the same reason.
+ * Tabs that draw their own navigation header and container: the provider
+ * split pane. Every other tab renders under the one shared header that shows
+ * the tab title. Their skeletons provide a `Page` for the same reason.
+ * (Skills and connectors moved to the Marketplace and draw their own frame there.)
  */
-export const OWN_FRAME_TABS = new Set<string>([
-  SettingsTabs.Connector,
-  SettingsTabs.Provider,
-  SettingsTabs.Skill,
+export const OWN_FRAME_TABS = new Set<string>([SettingsTabs.Provider]);
+
+/**
+ * Width of the content column every in-frame tab shares, so switching tabs
+ * keeps the content edges in place.
+ */
+export const SETTINGS_CONTAINER_MAX_WIDTH = 1024;
+
+/**
+ * Width of the Plans tab column. Its four plan cards side by side get about
+ * 226px each in the shared 1024 column, which wraps prices and feature rows
+ * on wide screens; 1280 gives each card about 290px.
+ */
+export const SETTINGS_PLANS_MAX_WIDTH = 1280;
+
+/**
+ * Tabs whose content spans the full pane, as on the workspace settings page:
+ * the device card grid, which adds columns as the pane widens, and the
+ * subscription account list, whose usage columns need the room.
+ */
+const FULL_WIDTH_SETTINGS_TABS = new Set<string>([
+  SettingsTabs.Devices,
+  SettingsTabs.SubscriptionAccounts,
 ]);
 
-/** In-frame tabs whose container spans the pane, e.g. a card grid that adds columns as it widens. */
-export const FULL_WIDTH_TABS = new Set<string>([SettingsTabs.Devices]);
-
-export const getSettingsContainerMaxWidth = (tab: string | undefined) =>
-  tab && FULL_WIDTH_TABS.has(tab) ? '100%' : 1024;
+/**
+ * Content column width for a tab. Every tab shares
+ * `SETTINGS_CONTAINER_MAX_WIDTH` except the Plans tab and the full-width tabs.
+ */
+export const getSettingsContainerMaxWidth = (tab: string): number | string => {
+  if (FULL_WIDTH_SETTINGS_TABS.has(tab)) return '100%';
+  return tab === SettingsTabs.Plans ? SETTINGS_PLANS_MAX_WIDTH : SETTINGS_CONTAINER_MAX_WIDTH;
+};

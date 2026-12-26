@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createServerAgentToolsEngine } from '@/server/modules/Mecha';
 
+import { toolSetsFrom } from '../../__tests__/helpers/connectorToolSets';
 import { AiAgentService } from '../../index';
 
 // The share-gate filter now runs at the top of `discoverTools`, before
@@ -133,8 +134,9 @@ vi.mock('@/database/models/plugin', () => ({
 vi.mock('@/database/models/connector', () => ({
   ConnectorModel: vi.fn().mockImplementation(function () {
     return {
-      queryByIdentifiers: vi.fn().mockResolvedValue([]),
-      resolveByIdentifiers: reads.connectors,
+      resolveAll: reads.connectors,
+      resolveByIdentifiers: vi.fn().mockResolvedValue([]),
+      resolveToolSets: toolSetsFrom(vi.fn().mockResolvedValue([]), reads.connectors),
     };
   }),
 }));
@@ -250,7 +252,10 @@ vi.mock('@/server/services/connector/refresh', () => ({
 
 // The share path's atomic cap reservations open real DB transactions — stub
 // them so this test can drive execAgent with a bare mock db.
-vi.mock('../../shareVisitorAbuseGuards', () => ({
+vi.mock('@/business/server/agent-share/gate', () =>
+  import('@/server/services/aiAgent/shareGate/testSlots').then((m) => m.shareGateSlot()),
+);
+vi.mock('@/business/server/agent-share/runtime', () => ({
   reserveShareVisitorTopic: vi.fn().mockResolvedValue({ id: 'topic-1' }),
   reserveShareVisitorTurn: vi.fn().mockResolvedValue({ id: 'msg-1' }),
 }));

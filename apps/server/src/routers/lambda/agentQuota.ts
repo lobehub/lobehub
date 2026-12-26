@@ -1,23 +1,28 @@
-import type { QuotaDeviceAccount } from '@lobechat/types';
+import type { QuotaAgentAvailability, QuotaDeviceAccount } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
-import { cloudWorkspaceAuth } from '@/business/server/trpc-middlewares/workspaceAuth';
+import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
 import {
   AgentAccountBindingModel,
   AgentProviderAccountModel,
   AgentQuotaWindowModel,
 } from '@/database/models/agentQuota';
 import { DeviceModel } from '@/database/models/device';
-import { authedProcedure, router } from '@/libs/trpc/lambda';
+import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { AccountNotSignedInOnDeviceError, AgentQuotaService } from '@/server/services/agentQuota';
 import { resolveDeviceRowId } from '@/server/services/agentQuota/resolveDeviceRowId';
 import { deviceGateway } from '@/server/services/deviceGateway';
 
+import { assertWorkspaceRowManageable } from './_helpers/assertWorkspaceRowManageable';
 import { assertWorkspaceDeviceVisible } from './deviceWorkspaceGuard';
 
-const quotaProcedure = authedProcedure.use(serverDatabase).use(async (opts) => {
+/**
+ * Workspace scope only after membership is confirmed: the models below are built
+ * from `ctx.workspaceId`, so the workspace check has to run before them.
+ */
+const quotaProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
   const workspaceId = ctx.workspaceId ?? undefined;
   return opts.next({
@@ -32,6 +37,7 @@ const quotaProcedure = authedProcedure.use(serverDatabase).use(async (opts) => {
 });
 
 const providerSchema = z.enum(['claude-code', 'codex', 'kimi-code']);
+
 /** `devices.id` of a device the client names by its gateway id; see `resolveDeviceRowId`. */
 const deviceRowIdOf = (
   ctx: { deviceModel: DeviceModel; workspaceId?: string | null },
@@ -46,6 +52,20 @@ const requireDeviceRowId = async (
   const id = await deviceRowIdOf(ctx, gatewayDeviceId);
   if (!id) throw new TRPCError({ code: 'NOT_FOUND', message: 'Device not found' });
   return id;
+};
+
+/**
+ * Refuse an account id the caller cannot see. Readings, windows, spend and
+ * runs carry no visibility of their own — they inherit the account's — so
+ * every procedure taking an id checks it here, or a private account would
+ * stay readable (and bindable) by anyone who learned its id while it was public.
+ */
+const requireVisibleAccount = async (
+  ctx: { accountModel: AgentProviderAccountModel },
+  accountId: string,
+): Promise<void> => {
+  if (!(await ctx.accountModel.findById(accountId)))
+    throw new TRPCError({ code: 'NOT_FOUND', message: 'Account not found' });
 };
 
 const readingSchema = z.object({
@@ -64,7 +84,6 @@ const readingSchema = z.object({
 export const agentQuotaRouter = router({
   /** Refresh on the execution device and publish its sample to the account quota layer. */
   refreshCodexQuota: quotaProcedure
-    .use(cloudWorkspaceAuth)
     .input(
       z.object({
         command: z.string().optional(),
@@ -80,18 +99,14 @@ export const agentQuotaRouter = router({
         userId: ctx.userId,
         workspaceId: ctx.workspaceId ?? undefined,
       });
-      if (
-        snapshot?.status !== 'ok' ||
-        !snapshot.identity?.externalAccountId ||
-        !snapshot.readings?.length
-      )
+      if (snapshot?.status !== 'ok' || !snapshot.identity?.externalAccountId)
         return snapshot ?? null;
       const account = await ctx.accountModel.findByExternalId(
         'codex',
         snapshot.identity.externalAccountId,
       );
       const latest = account ? await ctx.quotaService.listLatestReadings(account.id) : [];
-      const readings = snapshot.readings.filter(
+      const readings = (snapshot.readings ?? []).filter(
         (reading) =>
           !latest.some(
             (previous) =>
@@ -100,24 +115,25 @@ export const agentQuotaRouter = router({
               previous.capturedAt >= reading.capturedAt,
           ),
       );
-      if (readings.length) {
-        const device =
-          (ctx.workspaceId
-            ? await ctx.deviceModel.findWorkspaceDeviceById(input.deviceId)
-            : undefined) ?? (await ctx.deviceModel.findByDeviceId(input.deviceId));
+      const device =
+        (ctx.workspaceId
+          ? await ctx.deviceModel.findWorkspaceDeviceById(input.deviceId)
+          : undefined) ?? (await ctx.deviceModel.findByDeviceId(input.deviceId));
+      // Ingest even when every reading is already stored (a cached sample): the
+      // sample still proves the login is on this device, which the account pool
+      // routes by, and the ingest records it.
+      if (readings.length || device)
         await ctx.quotaService.ingestSnapshot({
           deviceId: device?.id,
           identity: snapshot.identity,
           provider: 'codex',
           readings,
         });
-      }
       return snapshot;
     }),
 
   /** Refresh on the execution device and publish its sample to the account quota layer. */
   refreshKimiCodeQuota: quotaProcedure
-    .use(cloudWorkspaceAuth)
     .input(
       z.object({
         deviceId: z.string(),
@@ -171,6 +187,7 @@ export const agentQuotaRouter = router({
   ingestSnapshot: quotaProcedure
     .input(
       z.object({
+        configDir: z.string().nullable().optional(),
         deviceId: z.string().optional(),
         extraUsage: z
           .object({
@@ -199,9 +216,13 @@ export const agentQuotaRouter = router({
       // raw gateway id would fail the uuid/foreign-key check and take the whole
       // ingest down with it, silently stranding the reading.
       const deviceRowId = await deviceRowIdOf(ctx, input.deviceId);
+      const trimmedConfigDir = input.configDir?.trim() || null;
 
       return ctx.quotaService.ingestSnapshot({
-        credentialRef: { origin: 'keychain' },
+        ...(input.configDir !== undefined && { configDir: trimmedConfigDir }),
+        credentialRef: trimmedConfigDir
+          ? { configDir: trimmedConfigDir, origin: 'config-dir' }
+          : { origin: 'keychain' },
         deviceId: deviceRowId,
         extraUsage: input.extraUsage,
         identity: input.identity,
@@ -250,7 +271,13 @@ export const agentQuotaRouter = router({
 
   deleteAccount: quotaProcedure
     .input(z.object({ id: z.string() }))
-    .mutation(async ({ ctx, input }) => ctx.accountModel.delete(input.id)),
+    .mutation(async ({ ctx, input }) => {
+      const account = await ctx.accountModel.findById(input.id);
+      if (!account) throw new TRPCError({ code: 'NOT_FOUND', message: 'Account not found' });
+      // A shared account is someone's subscription: only they or a workspace admin remove it.
+      assertWorkspaceRowManageable(ctx, account.userId, 'account', { allowAdmin: true });
+      return ctx.accountModel.delete(input.id);
+    }),
 
   listAccounts: quotaProcedure.query(async ({ ctx }) => ctx.accountModel.list()),
 
@@ -261,10 +288,20 @@ export const agentQuotaRouter = router({
         value: z.object({
           enabled: z.boolean().optional(),
           label: z.string().optional(),
+          visibility: z.enum(['private', 'public']).optional(),
         }),
       }),
     )
-    .mutation(async ({ ctx, input }) => ctx.accountModel.update(input.id, input.value)),
+    .mutation(async ({ ctx, input }) => {
+      const { visibility, ...patch } = input.value;
+      if (visibility && !(await ctx.accountModel.setVisibility(input.id, visibility)))
+        // Personal accounts carry no visibility, and only the creator may change it.
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: 'Only the member who added this account can change its visibility',
+        });
+      if (Object.keys(patch).length > 0) await ctx.accountModel.update(input.id, patch);
+    }),
 
   // ── bindings (agent ↔ account, incl. UI switch) ──────────────────────────
   bindAccount: quotaProcedure
@@ -277,7 +314,10 @@ export const agentQuotaRouter = router({
         weight: z.number().optional(),
       }),
     )
-    .mutation(async ({ ctx, input }) => ctx.bindingModel.upsert(input)),
+    .mutation(async ({ ctx, input }) => {
+      await requireVisibleAccount(ctx, input.accountId);
+      return ctx.bindingModel.upsert(input);
+    }),
 
   listBindings: quotaProcedure
     .input(z.object({ agentId: z.string() }))
@@ -286,7 +326,10 @@ export const agentQuotaRouter = router({
   /** UI "switch account": pin one account for an agent, demoting any prior pin. */
   switchAccount: quotaProcedure
     .input(z.object({ accountId: z.string(), agentId: z.string() }))
-    .mutation(async ({ ctx, input }) => ctx.bindingModel.pin(input.agentId, input.accountId)),
+    .mutation(async ({ ctx, input }) => {
+      await requireVisibleAccount(ctx, input.accountId);
+      return ctx.bindingModel.pin(input.agentId, input.accountId);
+    }),
 
   unbindAccount: quotaProcedure
     .input(z.object({ id: z.string() }))
@@ -312,6 +355,7 @@ export const agentQuotaRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const deviceRowId = await requireDeviceRowId(ctx, input.deviceId);
+      if (input.accountId) await requireVisibleAccount(ctx, input.accountId);
       try {
         await ctx.quotaService.setDeviceAccount(input.agentId, deviceRowId, input.accountId);
       } catch (error) {
@@ -346,7 +390,10 @@ export const agentQuotaRouter = router({
   // ── quota read (QuotaMenu read model) ────────────────────────────────────
   getWindows: quotaProcedure
     .input(z.object({ accountId: z.string(), limit: z.number().optional() }))
-    .query(async ({ ctx, input }) => ctx.windowModel.listByAccount(input.accountId, input.limit)),
+    .query(async ({ ctx, input }) => {
+      await requireVisibleAccount(ctx, input.accountId);
+      return ctx.windowModel.listByAccount(input.accountId, input.limit);
+    }),
 
   /**
    * Display read model: the newest reading per limit bucket. Prefer this over
@@ -355,7 +402,10 @@ export const agentQuotaRouter = router({
    */
   getLatestReadings: quotaProcedure
     .input(z.object({ accountId: z.string() }))
-    .query(async ({ ctx, input }) => ctx.quotaService.listLatestReadings(input.accountId)),
+    .query(async ({ ctx, input }) => {
+      await requireVisibleAccount(ctx, input.accountId);
+      return ctx.quotaService.listLatestReadings(input.accountId);
+    }),
 
   /**
    * Full reading time series (oldest first) for the usage calendar's daily
@@ -363,12 +413,13 @@ export const agentQuotaRouter = router({
    */
   listSnapshots: quotaProcedure
     .input(z.object({ accountId: z.string(), sinceDays: z.number().min(1).max(90).optional() }))
-    .query(async ({ ctx, input }) =>
-      ctx.quotaService.listSnapshotSeries(
+    .query(async ({ ctx, input }) => {
+      await requireVisibleAccount(ctx, input.accountId);
+      return ctx.quotaService.listSnapshotSeries(
         input.accountId,
         new Date(Date.now() - (input.sinceDays ?? 42) * 24 * 60 * 60 * 1000),
-      ),
-    ),
+      );
+    }),
 
   /**
    * Per-turn token + cost spend (oldest first) for the usage calendar. Kept
@@ -377,22 +428,50 @@ export const agentQuotaRouter = router({
    */
   listUsageTurns: quotaProcedure
     .input(z.object({ accountId: z.string(), sinceDays: z.number().min(1).max(90).optional() }))
-    .query(async ({ ctx, input }) =>
-      ctx.quotaService.listUsageTurns(
+    .query(async ({ ctx, input }) => {
+      await requireVisibleAccount(ctx, input.accountId);
+      return ctx.quotaService.listUsageTurns(
         input.accountId,
         new Date(Date.now() - (input.sinceDays ?? 42) * 24 * 60 * 60 * 1000),
-      ),
-    ),
+      );
+    }),
 
   /** Agent runs in flight on an account — who is spending it right now. */
   listActiveRuns: quotaProcedure
     .input(z.object({ accountId: z.string() }))
-    .query(async ({ ctx, input }) => ctx.quotaService.listActiveRuns(input.accountId)),
+    .query(async ({ ctx, input }) => {
+      await requireVisibleAccount(ctx, input.accountId);
+      return ctx.quotaService.listActiveRuns(input.accountId);
+    }),
 
   // ── load balancing ───────────────────────────────────────────────────────
   resolveAccountLoads: quotaProcedure
     .input(z.object({ accountIds: z.array(z.string()) }))
     .query(async ({ ctx, input }) => ctx.quotaService.resolveAccountLoads(input.accountIds)),
+
+  /**
+   * Whether an agent would find quota on the device it runs on, judged on the
+   * accounts a run there is routed to (its device pick, a legacy pin, or the
+   * pool's candidates). Presence reads this instead of judging the whole pool,
+   * which reads "idle" while a device pin is spent.
+   */
+  resolveAgentAvailability: quotaProcedure
+    .input(
+      z.object({
+        agentId: z.string(),
+        /** Gateway id of the device the agent runs on; omitted for a run without one. */
+        deviceId: z.string().optional(),
+        modelScope: z.string().optional(),
+        provider: providerSchema.optional(),
+      }),
+    )
+    .query(async ({ ctx, input }): Promise<QuotaAgentAvailability> =>
+      ctx.quotaService.resolveAgentAvailability(input.agentId, {
+        deviceId: await deviceRowIdOf(ctx, input.deviceId),
+        modelScope: input.modelScope,
+        provider: input.provider,
+      }),
+    ),
 
   selectAccountForAgent: quotaProcedure
     .input(

@@ -15,23 +15,24 @@ export type LabStage = 'alpha' | 'beta';
  */
 type LabFeatureI18nKey =
   | 'agentGraphConfig'
+  | 'agentIdentity'
   | 'artifactDeployment'
   | 'claudeCodeSdk'
   | 'codexAppServer'
   | 'desktopSplitView'
+  | 'deviceStreaming'
   | 'deviceTunnel'
   | 'evalCapture'
-  | 'goals'
-  | 'heteroSessionImport'
   | 'imessage'
-  | 'messageTextSelectionActions'
+  | 'nightlyReview'
   | 'oauthApps'
+  | 'pageCollab'
   | 'projects'
   | 'selfLearning'
   | 'topicBugReport';
 
 /** Locale key stems that also carry a `features.${stem}.note` line */
-type LabFeatureNoteI18nKey = 'selfLearning';
+type LabFeatureNoteI18nKey = 'nightlyReview' | 'selfLearning';
 
 export interface LabFeatureItem {
   /**
@@ -65,9 +66,9 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     stage: 'alpha',
   },
   {
-    flag: 'enableMessageTextSelectionActions',
-    i18nKey: 'messageTextSelectionActions',
-    searchKeywords: ['text selection', 'quote'],
+    flag: 'enableAgentIdentity',
+    i18nKey: 'agentIdentity',
+    searchKeywords: ['agent identity', 'agent mail', 'inbox', 'address'],
     stage: 'alpha',
   },
   {
@@ -86,6 +87,15 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     stage: 'alpha',
   },
   {
+    // Needs the nightly cron, which only the cloud deployment runs.
+    businessOnly: true,
+    flag: 'enableNightlyReview',
+    i18nKey: 'nightlyReview',
+    noteI18nKey: 'nightlyReview',
+    searchKeywords: ['nightly review', 'self-evolving', 'skills', 'workflow'],
+    stage: 'beta',
+  },
+  {
     flag: 'enableEvalCapture',
     i18nKey: 'evalCapture',
     searchKeywords: ['eval', 'test case', 'capture', 'regression', 'benchmark'],
@@ -97,12 +107,6 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     i18nKey: 'topicBugReport',
     searchKeywords: ['bug', 'report', 'feedback', 'issue', 'support'],
     stage: 'alpha',
-  },
-  {
-    flag: 'enableGoals',
-    i18nKey: 'goals',
-    searchKeywords: ['goal', 'goals', 'objective'],
-    stage: 'beta',
   },
   {
     flag: 'enableDeviceTunnel',
@@ -129,10 +133,25 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     stage: 'beta',
   },
   {
+    businessOnly: true,
+    flag: 'enablePageCollab',
+    i18nKey: 'pageCollab',
+    searchKeywords: ['collaboration', 'co-editing', 'realtime', 'live editing', 'page'],
+    stage: 'alpha',
+    workspaceOnly: true,
+  },
+  {
     desktopOnly: true,
     flag: 'enableDesktopSplitView',
     i18nKey: 'desktopSplitView',
     searchKeywords: ['split view', 'split tab'],
+    stage: 'alpha',
+  },
+  {
+    desktopOnly: true,
+    flag: 'enableDeviceStreaming',
+    i18nKey: 'deviceStreaming',
+    searchKeywords: ['remote view', 'screen sharing', 'simulator', 'streaming', 'remote desktop'],
     stage: 'alpha',
   },
   {
@@ -150,20 +169,10 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     stage: 'alpha',
   },
   {
-    desktopOnly: true,
     flag: 'enableCodexAppServer',
     i18nKey: 'codexAppServer',
     searchKeywords: ['codex', 'app server'],
     stage: 'alpha',
-  },
-  // rides on the Claude Code hetero-agent stack: scans local CLI transcripts
-  // via the Electron main process — desktop only
-  {
-    desktopOnly: true,
-    flag: 'enableHeteroSessionImport',
-    i18nKey: 'heteroSessionImport',
-    searchKeywords: ['import session', 'claude code', 'codex'],
-    stage: 'beta',
   },
 ];
 

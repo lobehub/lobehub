@@ -1,19 +1,32 @@
 import { Hono } from 'hono';
-import { describeRoute } from 'hono-openapi';
+import { z } from 'zod';
 
 import { getAllScopePermissions, getScopePermissions } from '@/utils/rbac';
 
+import { routeDoc } from '../common/openapi';
 import { zValidator } from '../common/validator';
 import { UserController } from '../controllers';
+import { UserSettingsController } from '../controllers/user-settings.controller';
 import { requireAuth } from '../middleware/auth';
-import { requireAnyPermission } from '../middleware/permission-check';
+import { requireAnyPermission, requireApiKeyScope } from '../middleware/permission-check';
+import { DeletedResourceSchema, DeletedResourcesSchema } from '../types/common.type';
 import {
   CreateUserRequestSchema,
+  CurrentUserSchema,
   UpdateUserRequestSchema,
   UpdateUserRolesRequestSchema,
   UserIdParamSchema,
+  UserListSchema,
+  UserRoleSchema,
+  UserSchema,
   UserSearchRequestSchema,
 } from '../types/user.type';
+import {
+  UpdateUserProfileRequestSchema,
+  UpdateUserSettingsRequestSchema,
+  UserProfileSchema,
+  UserSettingsSchema,
+} from '../types/user-settings.type';
 
 const UserRoutes = new Hono();
 
@@ -24,7 +37,15 @@ const UserRoutes = new Hono();
  */
 UserRoutes.get(
   '/me',
-  describeRoute({ summary: 'Get current authenticated user', tags: ['users'] }),
+  routeDoc({
+    operationId: 'users.me',
+    data: CurrentUserSchema,
+    description:
+      'Reachable by every authenticated caller. An API key without `user:read` receives only `{ id }`; `messageCount` is included only with `?includeCount=1` and `chat:read`.',
+    errors: [404],
+    summary: 'Get current authenticated user',
+    tags: ['users'],
+  }),
   requireAuth,
   // Deliberately reachable by every authenticated caller, including restricted
   // API keys holding no `user:read` — please do not add a scope gate here.
@@ -35,12 +56,73 @@ UserRoutes.get(
   //
   // Reachability is not disclosure: the payload is scoped inside
   // `UserController.getCurrentUser` — a key without `user:read` receives only
-  // `{ id }`, and `messageCount` additionally needs `chat:read`. Widen there,
+  // `{ id }`, and `messageCount` is opt-in (`?includeCount=1`) and additionally
+  // needs `chat:read`. Widen there,
   // under a scope check, rather than by gating the route.
   async (c) => {
     const userController = new UserController();
     return await userController.getCurrentUser(c);
   },
+);
+
+/**
+ * The caller's own settings and preference
+ * GET /api/v1/users/me/settings
+ */
+UserRoutes.get(
+  '/me/settings',
+  routeDoc({
+    data: UserSettingsSchema,
+    description:
+      'Every settings section plus the UI preference. Credentials are never returned: provider / tool keys (`keyVaults`) are managed through `/providers`, and Marketplace tokens are not exposed.',
+    operationId: 'users.getSettings',
+    summary: 'Get my settings',
+    tags: ['users'],
+  }),
+  requireAuth,
+  requireApiKeyScope('user:read'),
+  async (c) => new UserSettingsController().getSettings(c),
+);
+
+/**
+ * Patch the caller's settings and / or preference
+ * PATCH /api/v1/users/me/settings
+ */
+UserRoutes.patch(
+  '/me/settings',
+  routeDoc({
+    data: UserSettingsSchema,
+    description:
+      'Each settings section sent is deep-merged into the stored one (objects merge key by key; arrays and scalars replace); `preference` merges the same way. Returns the settings after the write. `keyVaults` and `market` are refused (400) — set provider keys through `PATCH /providers/{id}`. Inside a workspace, changing `defaultAgent`, `image`, `memory`, `systemAgent` or `tts` needs the workspace update permission, and `tool` needs agent update permission (403 otherwise).',
+    operationId: 'users.updateSettings',
+    summary: 'Update my settings',
+    tags: ['users'],
+  }),
+  requireAuth,
+  requireApiKeyScope('user:write'),
+  zValidator('json', UpdateUserSettingsRequestSchema),
+  async (c) => new UserSettingsController().updateSettings(c),
+);
+
+/**
+ * Update the caller's profile: display name, username, avatar
+ * PATCH /api/v1/users/me/profile
+ */
+UserRoutes.patch(
+  '/me/profile',
+  routeDoc({
+    data: UserProfileSchema,
+    description:
+      '`avatar` takes a base64 `data:image/png` / `data:image/webp` URL (uploaded to storage; the previous uploaded avatar is deleted), an absolute `http(s)` URL, or `""` to clear. `username` must be unique (409 when another user holds it). Fields are applied username first, so a conflict changes nothing.',
+    errors: [409],
+    operationId: 'users.updateProfile',
+    summary: 'Update my profile',
+    tags: ['users'],
+  }),
+  requireAuth,
+  requireApiKeyScope('user:write'),
+  zValidator('json', UpdateUserProfileRequestSchema),
+  async (c) => new UserSettingsController().updateProfile(c),
 );
 
 /**
@@ -50,6 +132,7 @@ UserRoutes.get(
  */
 UserRoutes.get(
   '/',
+  routeDoc({ data: UserListSchema, summary: 'List users', tags: ['users'] }),
   requireAuth,
   requireAnyPermission(
     getScopePermissions('USER_READ', ['ALL']),
@@ -69,6 +152,7 @@ UserRoutes.get(
  */
 UserRoutes.post(
   '/',
+  routeDoc({ data: UserSchema, summary: 'Create a user', tags: ['users'] }),
   requireAuth,
   requireAnyPermission(
     getScopePermissions('USER_CREATE', ['ALL']),
@@ -88,6 +172,7 @@ UserRoutes.post(
  */
 UserRoutes.get(
   '/:id',
+  routeDoc({ data: UserSchema, errors: [404], summary: 'Get a user', tags: ['users'] }),
   requireAuth,
   requireAnyPermission(
     getAllScopePermissions('USER_READ'),
@@ -107,6 +192,7 @@ UserRoutes.get(
  */
 UserRoutes.patch(
   '/:id',
+  routeDoc({ data: UserSchema, errors: [404], summary: 'Update a user', tags: ['users'] }),
   requireAuth,
   requireAnyPermission(
     getAllScopePermissions('USER_UPDATE'),
@@ -127,6 +213,12 @@ UserRoutes.patch(
  */
 UserRoutes.delete(
   '/:id',
+  routeDoc({
+    data: DeletedResourceSchema,
+    errors: [404],
+    summary: 'Delete a user',
+    tags: ['users'],
+  }),
   requireAuth,
   requireAnyPermission(
     getAllScopePermissions('USER_DELETE'),
@@ -146,6 +238,12 @@ UserRoutes.delete(
  */
 UserRoutes.get(
   '/:id/roles',
+  routeDoc({
+    data: z.array(UserRoleSchema),
+    errors: [404],
+    summary: "List a user's roles",
+    tags: ['users'],
+  }),
   requireAuth,
   requireAnyPermission(
     getAllScopePermissions('RBAC_USER_ROLE_READ'),
@@ -165,6 +263,13 @@ UserRoutes.get(
  */
 UserRoutes.patch(
   '/:id/roles',
+  routeDoc({
+    data: z.array(UserRoleSchema),
+    description: "Adds and removes role assignments, then returns all of the user's roles.",
+    errors: [404],
+    summary: "Update a user's roles",
+    tags: ['users'],
+  }),
   requireAuth,
   requireAnyPermission(
     getAllScopePermissions('RBAC_USER_ROLE_UPDATE'),
@@ -185,6 +290,13 @@ UserRoutes.patch(
  */
 UserRoutes.delete(
   '/:id/roles',
+  routeDoc({
+    data: DeletedResourcesSchema,
+    description: '`count` is the number of role assignments removed.',
+    errors: [404],
+    summary: "Clear a user's roles",
+    tags: ['users'],
+  }),
   requireAuth,
   requireAnyPermission(
     getAllScopePermissions('RBAC_USER_ROLE_UPDATE'),

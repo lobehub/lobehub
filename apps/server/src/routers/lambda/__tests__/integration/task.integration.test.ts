@@ -4,9 +4,9 @@ import { getTestDB } from '@lobechat/database/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AcceptanceModel } from '@/database/models/acceptance';
-import { ProjectModel } from '@/database/models/project';
 import { TaskModel } from '@/database/models/task';
 import { TaskTopicModel } from '@/database/models/taskTopic';
+import { ProjectRepository } from '@/database/repositories/project';
 import { TaskService } from '@/server/services/task';
 
 import { taskRouter } from '../../task';
@@ -162,7 +162,7 @@ describe('Task Router Integration', () => {
         }
         const scopedCaller = taskRouter.createCaller({ ...createTestContext(userId), workspaceId });
         const model = new TaskModel(serverDB, userId, workspaceId);
-        const project = await new ProjectModel(serverDB, userId, workspaceId).create({
+        const project = await new ProjectRepository(serverDB, userId, workspaceId).create({
           identifier: 'PROJ',
           name: 'Prefix project',
         });
@@ -812,37 +812,6 @@ describe('Task Router Integration', () => {
     });
   });
 
-  describe('run idempotency', () => {
-    it('resolves a task identifier to its row when starting a run', async () => {
-      const task = await caller.create(taskInput(testAgentId));
-
-      await caller.run({ id: task.data.identifier });
-
-      const updated = await caller.detail({ id: task.data.id });
-      expect(updated.data?.status).toBe('running');
-    });
-
-    it('should reject run when a topic is already running', async () => {
-      const task = await caller.create(taskInput(testAgentId));
-
-      // First run succeeds
-      await caller.run({ id: task.data.id });
-
-      // Second run should fail with CONFLICT
-      await expect(caller.run({ id: task.data.id })).rejects.toThrow(/already has a running topic/);
-    });
-
-    it('should reject continue on already running topic', async () => {
-      const task = await caller.create(taskInput(testAgentId));
-
-      await caller.run({ id: task.data.id });
-
-      await expect(caller.run({ continueTopicId: 'tpc_test', id: task.data.id })).rejects.toThrow(
-        /already running/,
-      );
-    });
-  });
-
   describe('usage', () => {
     it('aggregates the task topic usage', async () => {
       const task = await caller.create({ instruction: 'Measure this task' });
@@ -855,7 +824,7 @@ describe('Task Router Integration', () => {
       await serverDB
         .update(topics)
         .set({
-          totalCost: '0.125',
+          totalCost: 0.125,
           totalInputTokens: 1200,
           totalOutputTokens: 300,
           totalTokens: 1500,

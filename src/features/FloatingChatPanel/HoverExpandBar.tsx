@@ -91,7 +91,7 @@ const HoverExpandBar = memo<HoverExpandBarProps>(({ bottomOffset = 0, visible, o
         type="button"
         onClick={onExpand}
       >
-        <Icon icon={ChevronUp} size={12} />
+        <Icon icon={ChevronUp} />
         {t('floatingChatPanel.expand', { defaultValue: 'Expand' })}
       </button>
     </div>

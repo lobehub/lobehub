@@ -1,96 +1,31 @@
 'use client';
 
-import 'react-pdf/dist/Page/AnnotationLayer.css';
-import 'react-pdf/dist/Page/TextLayer.css';
-
-import { Button, Center, createStaticStyles, cssVar, Flexbox, Text } from '@lobehub/ui';
+import { Button, Center, Flexbox, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
 import Loading from '@/components/Loading/CircleLoading';
-import { Document, Page, pdfjs } from '@/libs/pdfjs';
+import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import { localFileService } from '@/services/electron/localFileService';
 
+import PdfDocument from '../PDF/PdfDocument';
 import DocxPane from './DocxPane';
 import OfficeOnlinePane from './OfficeOnlinePane';
 import PptxPane from './PptxPane';
 import XlsxPane from './xlsx/XlsxPane';
 
-// Same CDN assets as the FileViewer PDF renderer — cmaps / fonts are required
-// for non-latin PDFs.
-const pdfOptions = {
-  cMapUrl: `https://registry.npmmirror.com/pdfjs-dist/${pdfjs.version}/files/cmaps/`,
-  standardFontDataUrl: `https://registry.npmmirror.com/pdfjs-dist/${pdfjs.version}/files/standard_fonts/`,
-};
-
-const maxPageWidth = 1200;
-
-const styles = createStaticStyles(({ css }) => ({
-  fallbackIcon: css`
-    width: 64px;
-    height: 64px;
-    border-radius: 14px;
-    background: ${cssVar.colorFillTertiary};
-  `,
-  page: css`
-    overflow: hidden;
-    margin-block-end: 12px;
-    border-radius: 4px;
-    box-shadow: ${cssVar.boxShadowTertiary};
-  `,
-  pdfContainer: css`
-    overflow: auto;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-
-    height: 100%;
-    padding-block: 10px;
-
-    background: ${cssVar.colorBgLayout};
-  `,
-}));
-
-const PdfPane = memo<{ blob: Blob }>(({ blob }) => {
-  const [numPages, setNumPages] = useState(0);
-  const [container, setContainer] = useState<HTMLElement | null>(null);
-  const [containerWidth, setContainerWidth] = useState<number>();
-
-  useEffect(() => {
-    if (!container) return;
-
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) setContainerWidth(entry.contentRect.width);
-    });
-    observer.observe(container);
-    return () => observer.disconnect();
-  }, [container]);
-
-  const width = containerWidth ? Math.min(containerWidth - 32, maxPageWidth) : undefined;
-
-  return (
-    <div className={styles.pdfContainer} ref={setContainer}>
-      <Document
-        file={blob}
-        loading={<Loading />}
-        options={pdfOptions}
-        onLoadSuccess={(document) => setNumPages(document.numPages)}
-      >
-        {Array.from({ length: numPages }, (_, index) => (
-          <Page
-            className={styles.page}
-            key={`page_${index + 1}`}
-            pageNumber={index + 1}
-            width={width}
-          />
-        ))}
-      </Document>
-    </div>
-  );
+const styles = stylex.create({
+  fallbackIcon: {
+    width: '64px',
+    height: '64px',
+    borderRadius: '14px',
+    backgroundColor: cssVar.colorFillTertiary,
+    backgroundImage: 'none',
+  },
 });
-
-PdfPane.displayName = 'PdfPane';
 
 /**
  * Modern OOXML formats with an in-app renderer. Legacy binary formats (.doc /
@@ -148,7 +83,7 @@ const DocumentPreview = memo<DocumentPreviewProps>(
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
     }, [blob, filename]);
 
-    if (contentType === 'application/pdf') return <PdfPane blob={blob} />;
+    if (contentType === 'application/pdf') return <PdfDocument file={blob} loading={<Loading />} />;
 
     const OfficePane = OFFICE_PANES[contentType];
     if (OfficePane && !renderError) {
@@ -159,8 +94,8 @@ const DocumentPreview = memo<DocumentPreviewProps>(
 
     return (
       <Center gap={16} height={'100%'} width={'100%'}>
-        <Center className={styles.fallbackIcon}>
-          <FileIcon fileName={filename} size={40} />
+        <Center className={stylex.props(styles.fallbackIcon).className}>
+          <FileIcon fileName={filename} size={ICON_DISPLAY_SIZE.md} />
         </Center>
         <Flexbox align={'center'} gap={4}>
           <Text style={{ fontWeight: 500 }}>{filename}</Text>

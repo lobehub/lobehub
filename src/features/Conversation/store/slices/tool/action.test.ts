@@ -13,6 +13,7 @@ const mockRejectAndContinueToolCalling = vi.fn();
 const mockSubmitHeteroIntervention = vi.fn();
 const mockApproveAllToolCalls = vi.fn();
 const mockAddToolToAllowList = vi.fn();
+let stagedToolArguments: Record<string, object> = {};
 
 vi.mock('@/store/chat', () => ({
   useChatStore: {
@@ -38,6 +39,10 @@ vi.mock('@/store/chat', () => ({
     })),
     setState: vi.fn(),
   },
+}));
+
+vi.mock('@/store/chat/slices/agentRun/stagedToolArguments', () => ({
+  getStagedToolArguments: () => stagedToolArguments,
 }));
 
 vi.mock('@/store/user', () => ({
@@ -70,9 +75,23 @@ vi.mock('@/services/message', () => ({
   },
 }));
 
+const chatContext = (): ConversationContext => ({
+  agentId: 'session-1',
+  topicId: null,
+  threadId: null,
+});
+
+const builderContext = (): ConversationContext => ({
+  agentId: 'builder-agent',
+  topicId: 'builder-topic',
+  threadId: 'builder-thread',
+  scope: 'agent_builder',
+});
+
 describe('Tool Actions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    stagedToolArguments = {};
   });
 
   afterEach(() => {
@@ -81,11 +100,7 @@ describe('Tool Actions', () => {
 
   describe('approveToolCall', () => {
     it('should pass entire context object to ChatStore.approveToolCalling', async () => {
-      const context: ConversationContext = {
-        agentId: 'session-1',
-        topicId: null,
-        threadId: null,
-      };
+      const context: ConversationContext = chatContext();
 
       const store = createStore({ context });
 
@@ -98,12 +113,7 @@ describe('Tool Actions', () => {
     });
 
     it('should pass agent_builder scope context correctly', async () => {
-      const context: ConversationContext = {
-        agentId: 'builder-agent',
-        topicId: 'builder-topic',
-        threadId: 'builder-thread',
-        scope: 'agent_builder',
-      };
+      const context: ConversationContext = builderContext();
 
       const store = createStore({ context });
 
@@ -117,11 +127,7 @@ describe('Tool Actions', () => {
 
     it('should call onToolApproved hook before approval', async () => {
       const onToolApproved = vi.fn().mockResolvedValue(true);
-      const context: ConversationContext = {
-        agentId: 'session-1',
-        topicId: null,
-        threadId: null,
-      };
+      const context: ConversationContext = chatContext();
       const hooks: ConversationHooks = { onToolApproved };
 
       const store = createStore({ context, hooks });
@@ -136,11 +142,7 @@ describe('Tool Actions', () => {
 
     it('should respect onToolApproved hook returning false', async () => {
       const onToolApproved = vi.fn().mockResolvedValue(false);
-      const context: ConversationContext = {
-        agentId: 'session-1',
-        topicId: null,
-        threadId: null,
-      };
+      const context: ConversationContext = chatContext();
       const hooks: ConversationHooks = { onToolApproved };
 
       const store = createStore({ context, hooks });
@@ -155,11 +157,7 @@ describe('Tool Actions', () => {
 
     it('should call onToolCallComplete hook after approval', async () => {
       const onToolCallComplete = vi.fn();
-      const context: ConversationContext = {
-        agentId: 'session-1',
-        topicId: null,
-        threadId: null,
-      };
+      const context: ConversationContext = chatContext();
       const hooks: ConversationHooks = { onToolCallComplete };
 
       const store = createStore({ context, hooks });
@@ -246,11 +244,7 @@ describe('Tool Actions', () => {
   describe('rejectToolCall', () => {
     it('should call onToolRejected hook before rejection', async () => {
       const onToolRejected = vi.fn().mockResolvedValue(true);
-      const context: ConversationContext = {
-        agentId: 'session-1',
-        topicId: null,
-        threadId: null,
-      };
+      const context: ConversationContext = chatContext();
       const hooks: ConversationHooks = { onToolRejected };
 
       const store = createStore({ context, hooks });
@@ -264,11 +258,7 @@ describe('Tool Actions', () => {
 
     it('should respect onToolRejected hook returning false', async () => {
       const onToolRejected = vi.fn().mockResolvedValue(false);
-      const context: ConversationContext = {
-        agentId: 'session-1',
-        topicId: null,
-        threadId: null,
-      };
+      const context: ConversationContext = chatContext();
       const hooks: ConversationHooks = { onToolRejected };
 
       const store = createStore({ context, hooks });
@@ -282,11 +272,7 @@ describe('Tool Actions', () => {
     });
 
     it('should delegate to ChatStore.rejectToolCalling with context', async () => {
-      const context: ConversationContext = {
-        agentId: 'session-1',
-        topicId: null,
-        threadId: null,
-      };
+      const context: ConversationContext = chatContext();
 
       const store = createStore({ context });
 
@@ -298,12 +284,7 @@ describe('Tool Actions', () => {
     });
 
     it('should pass agent_builder scope context correctly', async () => {
-      const context: ConversationContext = {
-        agentId: 'builder-agent',
-        topicId: 'builder-topic',
-        threadId: 'builder-thread',
-        scope: 'agent_builder',
-      };
+      const context: ConversationContext = builderContext();
 
       const store = createStore({ context });
 
@@ -317,11 +298,7 @@ describe('Tool Actions', () => {
 
   describe('rejectAndContinueToolCall', () => {
     it('should pass entire context object to ChatStore.rejectAndContinueToolCalling', async () => {
-      const context: ConversationContext = {
-        agentId: 'session-1',
-        topicId: null,
-        threadId: null,
-      };
+      const context: ConversationContext = chatContext();
 
       const store = createStore({ context });
 
@@ -338,12 +315,7 @@ describe('Tool Actions', () => {
     });
 
     it('should pass agent_builder scope context correctly', async () => {
-      const context: ConversationContext = {
-        agentId: 'builder-agent',
-        topicId: 'builder-topic',
-        threadId: 'builder-thread',
-        scope: 'agent_builder',
-      };
+      const context: ConversationContext = builderContext();
 
       const store = createStore({ context });
 
@@ -381,11 +353,7 @@ describe('Tool Actions', () => {
     });
 
     it('should NOT also call ChatStore.rejectToolCalling (avoid double-dispatch with rejected_continue)', async () => {
-      const context: ConversationContext = {
-        agentId: 'session-1',
-        topicId: null,
-        threadId: null,
-      };
+      const context: ConversationContext = chatContext();
 
       const store = createStore({ context });
 
@@ -403,11 +371,7 @@ describe('Tool Actions', () => {
 
     it('should still fire the onToolRejected hook', async () => {
       const onToolRejected = vi.fn().mockResolvedValue(true);
-      const context: ConversationContext = {
-        agentId: 'session-1',
-        topicId: null,
-        threadId: null,
-      };
+      const context: ConversationContext = chatContext();
       const hooks: ConversationHooks = { onToolRejected };
 
       const store = createStore({ context, hooks });
@@ -426,11 +390,7 @@ describe('Tool Actions', () => {
 
     it('should respect onToolRejected hook returning false and skip the continue call', async () => {
       const onToolRejected = vi.fn().mockResolvedValue(false);
-      const context: ConversationContext = {
-        agentId: 'session-1',
-        topicId: null,
-        threadId: null,
-      };
+      const context: ConversationContext = chatContext();
       const hooks: ConversationHooks = { onToolRejected };
 
       const store = createStore({ context, hooks });
@@ -446,11 +406,7 @@ describe('Tool Actions', () => {
 
   describe('waitForPendingArgsUpdate integration', () => {
     it('approveToolCall should wait for pending args update before proceeding', async () => {
-      const context: ConversationContext = {
-        agentId: 'session-1',
-        topicId: null,
-        threadId: null,
-      };
+      const context: ConversationContext = chatContext();
 
       const store = createStore({ context });
 
@@ -491,11 +447,7 @@ describe('Tool Actions', () => {
 
     it('rejectToolCall should wait for pending args update before proceeding', async () => {
       const onToolRejected = vi.fn().mockResolvedValue(true);
-      const context: ConversationContext = {
-        agentId: 'session-1',
-        topicId: null,
-        threadId: null,
-      };
+      const context: ConversationContext = chatContext();
       const hooks: ConversationHooks = { onToolRejected };
 
       const store = createStore({ context, hooks });
@@ -536,11 +488,7 @@ describe('Tool Actions', () => {
     });
 
     it('rejectAndContinueToolCall should wait for pending args update before proceeding', async () => {
-      const context: ConversationContext = {
-        agentId: 'session-1',
-        topicId: null,
-        threadId: null,
-      };
+      const context: ConversationContext = chatContext();
 
       const store = createStore({ context });
 
@@ -617,6 +565,20 @@ describe('Tool Actions', () => {
       expect(isCovered).toHaveBeenCalledTimes(1);
       expect(mockApproveAllToolCalls).toHaveBeenCalledWith(['tool-a', 'tool-b'], context);
       expect(mockApproveToolCalling).not.toHaveBeenCalled();
+    });
+
+    it('leaves a sibling with edited arguments for its own approval', async () => {
+      withPending([pending('tool-a'), pending('tool-b'), pending('tool-c')]);
+      stagedToolArguments = { 'tool-b': { versionId: 'edited' } };
+      const store = createStore({ context });
+
+      await act(async () => {
+        await store
+          .getState()
+          .approveToolCallAndCovered('tool-a', 'group-1', { isCovered: async () => true });
+      });
+
+      expect(mockApproveAllToolCalls).toHaveBeenCalledWith(['tool-a', 'tool-c'], context);
     });
 
     it('approves the card alone when no sibling is covered', async () => {

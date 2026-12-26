@@ -58,7 +58,7 @@ const NewsChatActions = memo<NewsChatActionsProps>(({ agentId, taskId, title, to
         icon={Workflow}
         size={'small'}
         style={{ color: cssVar.colorTextSecondary }}
-        type={'text'}
+        variant={'ghost'}
         onClick={() => openTopicChat(false)}
       >
         {t('inbox.news.viewChat')}
@@ -67,7 +67,7 @@ const NewsChatActions = memo<NewsChatActionsProps>(({ agentId, taskId, title, to
         <Button
           icon={MessageSquarePlus}
           size={'small'}
-          type={'fill'}
+          variant={'secondary'}
           onClick={() => openTopicChat(true)}
         >
           {t('inbox.news.continueChat')}

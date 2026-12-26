@@ -1,3 +1,7 @@
+import { BRANDING_PROVIDER } from '@lobechat/business-const';
+import { isLobeHubModelAvailable } from '@lobechat/business-model-bank/model-config';
+import { resolveBusinessModelMapping } from '@lobechat/business-model-runtime';
+import type { MemoryExtractionLayer } from '@lobechat/memory-user-memory';
 import type { ModelRuntimeHooks } from '@lobechat/model-runtime';
 import { ModelRuntime } from '@lobechat/model-runtime';
 import type { AiProviderRuntimeState, UserServiceModelConfig } from '@lobechat/types';
@@ -7,9 +11,9 @@ import { getBusinessModelRuntimeHooks } from '@/business/server/model-runtime';
 import { AiInfraRepos } from '@/database/repositories/aiInfra';
 import type { MemoryAgentConfig } from '@/server/globalConfig/parseMemoryExtractionConfig';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
+import { createUserEndpointGuardedRuntime } from '@/server/modules/ModelRuntime/userEndpointGuard';
 import { getUserScopedAiProviderRuntimeState } from '@/server/services/aiProviderAccess';
 import type { GlobalMemoryLayer } from '@/types/serverConfig';
-import type { LayersEnum } from '@/types/userMemory';
 import { resolveEmbeddingTokenLimit } from '@/utils/tokenizer/embedding';
 
 import type { MemoryExtractionExecutorContext } from './context';
@@ -35,10 +39,9 @@ const extractCredentialsFromVault = (vault?: Record<string, unknown>) => {
 export const resolveLayerModels = (
   layers: Partial<Record<GlobalMemoryLayer, string>> | undefined,
   fallback: Record<GlobalMemoryLayer, string>,
-): Record<LayersEnum, string> => ({
+): Record<MemoryExtractionLayer, string> => ({
   activity: layers?.activity ?? fallback.activity,
   context: layers?.context ?? fallback.context,
-  experience: layers?.experience ?? fallback.experience,
   identity: layers?.identity ?? fallback.identity,
   preference: layers?.preference ?? fallback.preference,
 });
@@ -107,11 +110,18 @@ export const resolveRuntimeAgentConfig = (
 
     // Only use the user baseURL if we are also using their API key; otherwise fall back entirely
     // to system config to avoid mixing credentials.
-    return ModelRuntime.initializeWithProvider(provider, {
-      apiKey: userApiKey,
-      baseURL: userBaseURL,
-      userId: options?.userId,
-    });
+    return new ModelRuntime(
+      createUserEndpointGuardedRuntime({
+        create: () =>
+          ModelRuntime.createProviderRuntime(provider, {
+            apiKey: userApiKey,
+            baseURL: userBaseURL,
+            userId: options?.userId,
+          }),
+        endpoints: [userBaseURL],
+        provider,
+      }),
+    );
   }
 
   debugRuntimeInit(agent, {
@@ -149,6 +159,34 @@ const debugRuntimeInit = (
     source: resolved.source,
   });
 };
+
+const MEMORY_MODEL_SETTINGS = [
+  ['memoryAnalysisAgentConfig', 'chat'],
+  ['userMemoryEmbedding', 'embedding'],
+  ['userMemoryPersonaWriter', 'chat'],
+] as const;
+
+/**
+ * Drops a user's memory model choice when it names a LobeHub model that is no longer served, so
+ * extraction falls back to the platform default instead of failing every run with
+ * `LobeHubModelDeprecated`. Choices on other providers are the user's to fix and stay as set.
+ */
+export async function withoutRetiredLobeHubMemoryModels(
+  systemAgent: Partial<UserServiceModelConfig> | undefined,
+  userEmail?: string | null,
+): Promise<Partial<UserServiceModelConfig> | undefined> {
+  if (!systemAgent) return systemAgent;
+  let result = systemAgent;
+  for (const [key, type] of MEMORY_MODEL_SETTINGS) {
+    const item = systemAgent[key];
+    if (item?.provider !== BRANDING_PROVIDER || !item.model) continue;
+    const { resolvedModelId } = await resolveBusinessModelMapping(item.provider, item.model);
+    if (await isLobeHubModelAvailable(resolvedModelId, type, { userEmail })) continue;
+    const { [key]: _retired, ...rest } = result;
+    result = rest;
+  }
+  return result;
+}
 
 export function resolveUserMemoryAgent(
   systemAgent: Partial<UserServiceModelConfig> | undefined,
@@ -203,7 +241,6 @@ export function resolveUserMemoryServiceConfig(
     ? {
         activity: layerExtractor.model,
         context: layerExtractor.model,
-        experience: layerExtractor.model,
         identity: layerExtractor.model,
         preference: layerExtractor.model,
       }

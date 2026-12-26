@@ -1,4 +1,5 @@
-import type { LocalHeterogeneousAgentType } from '../config';
+import type { HarnessDefinitionEntry } from '../adapters/definitions';
+import { getHarnessDefinition, HARNESS_DEFINITIONS } from '../adapters/definitions';
 import type {
   HeterogeneousProviderBindingCapability,
   HeterogeneousProviderBindingError,
@@ -8,49 +9,35 @@ import type {
   ResolveHeterogeneousProviderBindingResult,
 } from './types';
 
-export const HETEROGENEOUS_PROVIDER_BINDING_AGENT_TYPES = [
-  'claude-code',
-  'codex',
-  'grok-build',
-  'kimi-code',
-  'pi',
-  'trae',
-] as const;
+type ProviderBindingDefinition = Extract<HarnessDefinitionEntry, { providerBinding: object }>;
 
-const CAPABILITIES: Partial<
-  Record<LocalHeterogeneousAgentType, HeterogeneousProviderBindingCapability>
-> = {
-  'claude-code': {
-    agentType: 'claude-code',
-    protocols: ['anthropic-messages'],
-  },
-  'codex': {
-    agentType: 'codex',
-    protocols: ['openai-responses'],
-  },
-  'grok-build': {
-    agentType: 'grok-build',
-    protocols: ['openai-responses', 'openai-chat-completions', 'anthropic-messages'],
-  },
-  'kimi-code': {
-    agentType: 'kimi-code',
-    protocols: ['anthropic-messages', 'openai-chat-completions'],
-  },
-  'pi': {
-    agentType: 'pi',
-    protocols: [
-      'openai-responses',
-      'openai-chat-completions',
-      'anthropic-messages',
-      'google-generative-ai',
-    ],
-  },
-  'trae': {
-    agentType: 'trae',
-    protocols: ['openai-responses'],
-  },
+const isProviderBindingDefinition = (
+  definition: HarnessDefinitionEntry,
+): definition is ProviderBindingDefinition => 'providerBinding' in definition;
+
+const PROVIDER_BINDING_DEFINITIONS = HARNESS_DEFINITIONS.filter(isProviderBindingDefinition);
+
+export const HETEROGENEOUS_PROVIDER_BINDING_AGENT_TYPES = PROVIDER_BINDING_DEFINITIONS.map(
+  ({ type }) => type,
+) as ProviderBindingDefinition['type'][];
+
+const CAPABILITIES = new Map<string, HeterogeneousProviderBindingCapability>(
+  PROVIDER_BINDING_DEFINITIONS.map(({ providerBinding, type }) => [
+    type,
+    { agentType: type, protocols: providerBinding.protocols },
+  ]),
+);
+
+const FIRST_PARTY_PROVIDER: Partial<Record<HeterogeneousProviderBindingProtocol, string>> = {
+  'anthropic-messages': 'anthropic',
+  'openai-chat-completions': 'openai',
 };
 
+/**
+ * Endpoints of built-in providers whose settings may leave the base URL empty
+ * because the provider's own runtime supplies it. An external CLI never runs
+ * that runtime, so it gets the endpoint from here instead.
+ */
 const DEFAULT_PROVIDER_ENDPOINTS: Partial<
   Record<HeterogeneousProviderBindingProtocol, Record<string, string>>
 > = {
@@ -58,8 +45,14 @@ const DEFAULT_PROVIDER_ENDPOINTS: Partial<
   'google-generative-ai': {
     google: 'https://generativelanguage.googleapis.com/v1beta',
   },
-  'openai-chat-completions': { openai: 'https://api.openai.com/v1' },
-  'openai-responses': { openai: 'https://api.openai.com/v1' },
+  'openai-chat-completions': {
+    lobebase: 'https://api.lobebase.com/v1',
+    openai: 'https://api.openai.com/v1',
+  },
+  'openai-responses': {
+    lobebase: 'https://api.lobebase.com/v1',
+    openai: 'https://api.openai.com/v1',
+  },
 };
 
 const nonEmptyString = (value: unknown): string | undefined => {
@@ -102,7 +95,7 @@ const normalizeEndpoint = (
 export const getHeterogeneousProviderBindingCapability = (
   agentType: string | undefined,
 ): HeterogeneousProviderBindingCapability | undefined =>
-  agentType ? CAPABILITIES[agentType as LocalHeterogeneousAgentType] : undefined;
+  agentType ? CAPABILITIES.get(agentType) : undefined;
 
 export const isHeterogeneousProviderBindingSupported = (agentType: string | undefined): boolean =>
   !!getHeterogeneousProviderBindingCapability(agentType);
@@ -149,17 +142,21 @@ const resolveEndpointError = (
   if (raw && !endpoint) return { error: { code: 'endpointUnsupported', providerId } };
   if (endpoint) return { endpoint };
 
-  const defaultEndpoint =
-    agentType === 'pi' || agentType === 'grok-build' || protocol === 'openai-responses'
-      ? DEFAULT_PROVIDER_ENDPOINTS[protocol]?.[providerId]
-      : undefined;
+  const policy = getHarnessDefinition(agentType)?.providerBinding?.endpointPolicy;
+  const requiresEndpoint =
+    policy === 'required' ||
+    protocol === 'openai-responses' ||
+    // The CLI only knows the selected wire protocol, not LobeHub's provider id.
+    // Without an explicit endpoint, its SDK would silently use OpenAI or
+    // Anthropic instead of a third-party provider whose URL LobeHub normally
+    // supplies inside that provider's own model runtime.
+    (policy === 'first-party-default' && FIRST_PARTY_PROVIDER[protocol] !== providerId);
+  if (!requiresEndpoint) return {};
+
+  const defaultEndpoint = DEFAULT_PROVIDER_ENDPOINTS[protocol]?.[providerId];
   if (defaultEndpoint) return { endpoint: defaultEndpoint };
 
-  if (protocol === 'openai-responses' || agentType === 'pi' || agentType === 'grok-build') {
-    return { error: { code: 'endpointMissing', providerId } };
-  }
-
-  return {};
+  return { error: { code: 'endpointMissing', providerId } };
 };
 
 export const resolveHeterogeneousProviderBinding = ({
@@ -202,20 +199,6 @@ export const resolveHeterogeneousProviderBinding = ({
     protocol,
   );
   if (endpointResult.error) return { error: endpointResult.error };
-  if (
-    capability.agentType === 'kimi-code' &&
-    !endpointResult.endpoint &&
-    !(
-      (protocol === 'anthropic-messages' && apiConfig.providerId === 'anthropic') ||
-      (protocol === 'openai-chat-completions' && apiConfig.providerId === 'openai')
-    )
-  ) {
-    // Kimi only knows the selected wire protocol, not LobeHub's provider id.
-    // Without an explicit endpoint, its SDK would silently use OpenAI or
-    // Anthropic instead of a third-party provider whose URL LobeHub normally
-    // supplies inside that provider's own model runtime.
-    return { error: { code: 'endpointMissing', providerId: apiConfig.providerId } };
-  }
 
   let modelMetadata: HeterogeneousProviderBindingResolution['modelMetadata'];
   if (enabledModels) {

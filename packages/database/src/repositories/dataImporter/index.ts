@@ -45,7 +45,13 @@ interface TableImportConfig {
   table: string;
   // Unique constraint fields
   uniqueConstraints?: string[];
+  // Treat `uniqueConstraints` as ONE combined unique key (e.g. ai_models `(id, providerId)`)
+  // instead of checking every field on its own.
+  uniqueTogether?: boolean;
 }
+
+// Max values per `IN (...)` lookup; PostgreSQL caps a statement at 65,535 bind parameters.
+const LOOKUP_CHUNK_SIZE = 5000;
 
 // Import table configuration
 const IMPORT_TABLE_CONFIG: TableImportConfig[] = [
@@ -79,6 +85,7 @@ const IMPORT_TABLE_CONFIG: TableImportConfig[] = [
     ],
     table: 'aiModels',
     uniqueConstraints: ['id', 'providerId'],
+    uniqueTogether: true,
   },
   {
     table: 'sessionGroups',
@@ -357,6 +364,42 @@ export class DataImporterRepos {
   }
 
   /**
+   * Ownership predicate for "does this row already exist" lookups, so they only ever see the
+   * importing user's (or workspace's) rows. Without it, tables whose ids are public identifiers
+   * (`ai_providers.id = 'openai'`, `ai_models.id = 'gpt-4o'`) would match every tenant's rows.
+   */
+  private buildOwnerFilter(table: any) {
+    if ('workspaceId' in table && 'userId' in table) {
+      return buildWorkspaceWhere(
+        { includeTrashed: true, userId: this.userId, workspaceId: this.workspaceId },
+        table as any,
+      );
+    }
+    if ('userId' in table) return eq(table.userId, this.userId);
+
+    // user_settings has no user_id column: its primary key *is* the user id
+    if (table === EXPORT_TABLES.userSettings) return eq(table.id, this.userId);
+
+    throw new Error('Import table has no ownership column, refusing to run an unscoped lookup');
+  }
+
+  /**
+   * Run an `IN (...)` lookup in chunks. A single statement is limited to 65,535 bind parameters,
+   * so one query over a large table's ids would fail (and abort the whole import transaction).
+   */
+  private async findManyInChunks<T>(
+    values: unknown[],
+    query: (chunk: unknown[]) => Promise<T[]>,
+  ): Promise<T[]> {
+    const rows: T[] = [];
+    for (let i = 0; i < values.length; i += LOOKUP_CHUNK_SIZE) {
+      const chunkRows = await query(values.slice(i, i + LOOKUP_CHUNK_SIZE));
+      for (const row of chunkRows) rows.push(row);
+    }
+    return rows;
+  }
+
+  /**
    * Unified table data import function - Handles all types of tables
    */
   private async importTableData(
@@ -372,6 +415,7 @@ export class DataImporterRepos {
       isCompositeKey = false,
       uniqueConstraints = [],
       conflictStrategy = 'override',
+      uniqueTogether = false,
       fieldProcessors = {},
       relations = [],
       selfReferences = [],
@@ -387,11 +431,32 @@ export class DataImporterRepos {
     }
 
     try {
+      // Index the imported rows once so every lookup below is O(1) instead of a scan of
+      // `tableData` per row (that was O(n²): ~70s of blocked event loop for a 100k-row table).
+      // Keep the first occurrence, matching the `Array.find` semantics this replaced.
+      const itemIndexById = new Map<any, number>();
+      const itemIndexByClientId = new Map<any, number>();
+      for (const [index, item] of tableData.entries()) {
+        if (!itemIndexById.has(item.id)) itemIndexById.set(item.id, index);
+        if (item.clientId && !itemIndexByClientId.has(item.clientId))
+          itemIndexByClientId.set(item.clientId, index);
+      }
+
+      // Only the columns the matching below reads, so re-importing a large backup does not load
+      // every existing row's full content (message bodies etc.) into memory.
+      const lookupColumns = Object.fromEntries(
+        ['id', 'clientId', ...uniqueConstraints]
+          .filter((column) => column in table)
+          .map((column) => [column, true]),
+      );
+
       // 1. Find existing records (based on clientId and userId)
       let existingRecords: any[] = [];
 
       if ('clientId' in table && 'userId' in table) {
-        const clientIds = tableData.map((item) => item.clientId || item.id).filter(Boolean);
+        const clientIds = [
+          ...new Set(tableData.map((item) => item.clientId || item.id).filter(Boolean)),
+        ];
 
         if (clientIds.length > 0) {
           const workspaceFilter =
@@ -405,26 +470,31 @@ export class DataImporterRepos {
                   table as any,
                 )
               : eq(table.userId, this.userId);
-          existingRecords = await trx.query[tableName].findMany({
-            where: and(workspaceFilter, inArray(table.clientId, clientIds)),
-          });
+          existingRecords = await this.findManyInChunks(clientIds, (chunk) =>
+            trx.query[tableName].findMany({
+              columns: lookupColumns,
+              where: and(workspaceFilter, inArray(table.clientId, chunk)),
+            }),
+          );
         }
       }
 
       // If need to preserve original ID, also check if ID already exists
       if (preserveId && !isCompositeKey) {
-        const ids = tableData.map((item) => item.id).filter(Boolean);
+        const ids = [...new Set(tableData.map((item) => item.id).filter(Boolean))];
         if (ids.length > 0) {
-          const idExistingRecords = await trx.query[tableName].findMany({
-            where: inArray(table.id, ids),
-          });
+          const idExistingRecords = await this.findManyInChunks(ids, (chunk) =>
+            trx.query[tableName].findMany({
+              columns: lookupColumns,
+              where: and(this.buildOwnerFilter(table), inArray(table.id, chunk)),
+            }),
+          );
 
           // Merge into existing records set
+          const knownIds = new Set(existingRecords.map((existing) => existing.id));
           existingRecords = [
             ...existingRecords,
-            ...idExistingRecords.filter(
-              (record: any) => !existingRecords.some((existing) => existing.id === record.id),
-            ),
+            ...idExistingRecords.filter((record: any) => !knownIds.has(record.id)),
           ];
         }
       }
@@ -440,26 +510,47 @@ export class DataImporterRepos {
             this.idMaps[tableName][record.clientId] = record.id;
           }
 
-          // Any other ID identifiers that may be used in records
-          const originalRecord = tableData.find(
-            (item) => item.id === record.id || item.clientId === record.clientId,
-          );
+          // Any other ID identifiers that may be used in records (earliest row matching either
+          // the id or a non-empty clientId)
+          const byId = itemIndexById.get(record.id);
+          const byClientId = record.clientId ? itemIndexByClientId.get(record.clientId) : undefined;
+          const originalIndex =
+            byId === undefined
+              ? byClientId
+              : byClientId === undefined
+                ? byId
+                : Math.min(byId, byClientId);
 
-          if (originalRecord) {
+          if (originalIndex !== undefined) {
             // Ensure original record ID also maps to database record ID
-            this.idMaps[tableName][originalRecord.id] = record.id;
+            this.idMaps[tableName][tableData[originalIndex].id] = record.id;
           }
         }
       }
 
       // 3. Filter out records that need to be inserted
+      const existingClientIds = new Set(
+        existingRecords.map((record) => record.clientId).filter(Boolean),
+      );
+      const existingRecordsById = new Map<any, any[]>();
+      if (preserveId && !isCompositeKey) {
+        for (const record of existingRecords) {
+          const sameId = existingRecordsById.get(record.id);
+          if (sameId) sameId.push(record);
+          else existingRecordsById.set(record.id, [record]);
+        }
+      }
+
       const recordsToInsert = tableData.filter(
         (item) =>
-          !existingRecords.some(
-            (record) =>
-              (record.clientId === (item.clientId || item.id) && record.clientId) ||
-              (preserveId && !isCompositeKey && record.id === item.id),
-          ),
+          !existingClientIds.has(item.clientId || item.id) &&
+          !existingRecordsById
+            .get(item.id)
+            ?.some(
+              (record) =>
+                !uniqueTogether ||
+                uniqueConstraints.every((field) => record[field] === item[field]),
+            ),
       );
 
       if (recordsToInsert.length === 0) {
@@ -501,6 +592,11 @@ export class DataImporterRepos {
             ...('workspaceId' in table ? { workspaceId: this.workspaceId ?? null } : {}),
           };
         }
+
+        // Surrogate primary key (ai_providers / ai_models `_id`): never carry it over from the
+        // export, otherwise importing a backup into another account collides on the primary key
+        // of the source rows. Let the database generate a fresh one.
+        if ('_id' in table) delete newRecord._id;
 
         // Apply field processors
         for (const field in fieldProcessors) {
@@ -621,21 +717,30 @@ export class DataImporterRepos {
             }
           }
         } else {
-          // Process unique constraints
-          for (const field of uniqueConstraints) {
-            if (!record.newRecord[field]) continue;
+          // Process unique constraints (always scoped to the importing user / workspace).
+          // `uniqueTogether` tables check all fields as ONE combined key.
+          const checks = uniqueTogether
+            ? [uniqueConstraints]
+            : uniqueConstraints.map((field) => [field]);
+
+          for (const fields of checks) {
+            if (fields.length === 0 || fields.some((f) => !record.newRecord[f])) continue;
+
+            const field = fields.join(',');
+            const uniqueWhere = and(
+              this.buildOwnerFilter(table),
+              ...fields.map((f) => eq(table[f], record.newRecord[f])),
+            );
 
             // Check if field value already exists
-            const exists = await trx.query[tableName].findFirst({
-              where: eq(table[field], record.newRecord[field]),
-            });
+            const exists = await trx.query[tableName].findFirst({ where: uniqueWhere });
 
             if (exists) {
               // Record conflict
               if (!this.conflictRecords[tableName]) this.conflictRecords[tableName] = [];
               this.conflictRecords[tableName].push({
                 field,
-                value: record.newRecord[field],
+                value: fields.map((f) => record.newRecord[f]).join(','),
               });
 
               // Apply conflict strategy
@@ -655,18 +760,17 @@ export class DataImporterRepos {
                 }
                 case 'override': {
                   // Apply field processor
-                  if (field in fieldProcessors) {
-                    record.newRecord[field] = fieldProcessors[field](record.newRecord[field]);
+                  for (const f of fields) {
+                    if (f in fieldProcessors) {
+                      record.newRecord[f] = fieldProcessors[f](record.newRecord[f]);
+                    }
                   }
                   break;
                 }
 
                 case 'merge': {
                   // Merge data
-                  await trx
-                    .update(table)
-                    .set(record.newRecord)
-                    .where(eq(table[field], record.newRecord[field]));
+                  await trx.update(table).set(record.newRecord).where(uniqueWhere);
                   record.newRecord._skip = true;
                   if (result.updated) result.updated++;
                   else {
@@ -722,7 +826,9 @@ export class DataImporterRepos {
               this.idMaps[tableName][originalId] = newRecord.id;
 
               // Also ensure clientId can map to the correct ID
-              const originalRecord = tableData.find((item) => item.id === originalId);
+              const originalIndex = itemIndexById.get(originalId);
+              const originalRecord =
+                originalIndex === undefined ? undefined : tableData[originalIndex];
               if (originalRecord && originalRecord.clientId) {
                 this.idMaps[tableName][originalRecord.clientId] = newRecord.id;
               }

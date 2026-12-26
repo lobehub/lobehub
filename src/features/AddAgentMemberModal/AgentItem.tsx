@@ -9,6 +9,8 @@ import { X } from 'lucide-react';
 import { memo, useRef } from 'react';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { ICON_SIZE } from '@/const/iconSize';
+import { sidebarRow } from '@/styles/density.stylex';
 
 import { useAgentSelectionStore } from './store';
 
@@ -36,7 +38,13 @@ const styles = stylex.create({
     backgroundColor: { 'default': null, ':hover': cssVar.colorFillSecondary },
     backgroundImage: { 'default': null, ':hover': 'none' },
   },
-  title: { overflow: 'hidden', flex: '1', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  title: {
+    overflow: 'hidden',
+    flex: '1',
+    fontSize: sidebarRow.textFontSize,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
 });
 
 export interface AgentItemData {
@@ -105,7 +113,7 @@ const AgentItem = memo<AgentItemProps>(({ agent, defaultTitle, showCheckbox, sho
         </Text>
         {showRemove && (
           <div {...stylex.props(styles.removeButton)} onClick={handleRemove}>
-            <X size={14} />
+            <X size={ICON_SIZE.sm} />
           </div>
         )}
       </Flexbox>

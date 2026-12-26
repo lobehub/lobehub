@@ -1,6 +1,7 @@
 'use client';
 
 import { AGENT_CHAT_URL } from '@lobechat/const';
+import { ICON_SIZE } from '@lobechat/const/iconSize';
 import type { BuiltinRenderProps } from '@lobechat/types';
 import { Avatar, Block, Flexbox, Markdown, Tag } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
@@ -44,8 +45,7 @@ const styles = stylex.create({
 export const CreateAgentRender = memo<BuiltinRenderProps<CreateAgentParams, CreateAgentState>>(
   ({ args, pluginState }) => {
     const navigate = useNavigate();
-    const { title, description, systemRole, plugins, model, provider, avatar, backgroundColor } =
-      args || {};
+    const { title, description, systemRole, plugins, model, provider, avatar } = args || {};
 
     const handleNavigateToAgent = useCallback(() => {
       const targetId = pluginState?.agentId;
@@ -63,18 +63,12 @@ export const CreateAgentRender = memo<BuiltinRenderProps<CreateAgentParams, Crea
           gap={12}
           onClick={handleNavigateToAgent}
         >
-          <Avatar
-            avatar={avatar || '🤖'}
-            background={backgroundColor}
-            shape={'square'}
-            size={36}
-            title={title || undefined}
-          />
+          <Avatar avatar={avatar || '🤖'} shape={'square'} size={36} title={title || undefined} />
           <Flexbox flex={1} gap={2}>
             <span {...stylex.props(styles.agentTitle)}>{title}</span>
             {description && <span {...stylex.props(styles.agentDescription)}>{description}</span>}
           </Flexbox>
-          <ArrowRight className={stylex.props(styles.arrowIcon).className} size={16} />
+          <ArrowRight className={stylex.props(styles.arrowIcon).className} size={ICON_SIZE.md} />
         </Flexbox>
       );
     }
@@ -117,7 +111,7 @@ export const CreateAgentRender = memo<BuiltinRenderProps<CreateAgentParams, Crea
         )}
         {systemRole && (
           <div {...stylex.props(styles.field)}>
-            <div {...stylex.props(styles.label)}>System Prompt</div>
+            <div {...stylex.props(styles.label)}>System prompt</div>
             <Block paddingBlock={8} paddingInline={12} variant={'outlined'} width="100%">
               <Markdown fontSize={13} variant={'chat'}>
                 {systemRole}

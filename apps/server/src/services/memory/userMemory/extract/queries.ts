@@ -16,6 +16,7 @@ import {
   shouldRunUserMemoryLexicalSearch,
   UserMemoryModel,
 } from '@/database/models/userMemory';
+import { notEvalTopic } from '@/database/utils/evalTopic';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import { createFtsSearchRepo } from '@/server/services/ftsSearch';
 import { recordUserMemoryLexicalSearchDecision } from '@/server/services/ftsSearch/observability';
@@ -110,7 +111,6 @@ export async function listRelevantUserMemories(
         topK: {
           activities: topK,
           contexts: topK,
-          experiences: topK,
           identities: topK,
           preferences: topK,
         },
@@ -124,7 +124,6 @@ export async function listRelevantUserMemories(
   return {
     activities: [],
     contexts: [],
-    experiences: [],
     identities: [],
     meta: {
       appliedFilters: {},
@@ -132,7 +131,6 @@ export async function listRelevantUserMemories(
       layers: {
         activities: { hasMore: false, returned: 0, total: 0 },
         contexts: { hasMore: false, returned: 0, total: 0 },
-        experiences: { hasMore: false, returned: 0, total: 0 },
         identities: { hasMore: false, returned: 0, total: 0 },
         preferences: { hasMore: false, returned: 0, total: 0 },
       },
@@ -258,7 +256,11 @@ export async function filterTopicIdsForUser(
   const db = await ctx.db;
   const rows = await db.query.topics.findMany({
     columns: { id: true },
-    where: and(buildWorkspaceWhere({ userId, workspaceId }, topics), inArray(topics.id, topicIds)),
+    where: and(
+      buildWorkspaceWhere({ userId, workspaceId }, topics),
+      inArray(topics.id, topicIds),
+      notEvalTopic(),
+    ),
   });
 
   return rows.map((row) => row.id);

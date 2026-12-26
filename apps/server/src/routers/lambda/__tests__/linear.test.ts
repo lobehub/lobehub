@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { getTestDB } from '@lobechat/database/test-utils';
-import { LINEAR_NO_PROJECT_ID } from '@lobechat/types';
+import { LINEAR_NO_PROJECT_ID, type LinearSyncResult } from '@lobechat/types';
 import { TRPCClientError } from '@trpc/client';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -214,7 +214,7 @@ describe('linearRouter', () => {
   });
 
   describe('issue sync', () => {
-    const syncResult = {
+    const syncResult: LinearSyncResult = {
       closed: 0,
       created: 2,
       keptLocalEdits: 0,
@@ -1032,6 +1032,39 @@ describe('linearRouter', () => {
         'token',
         expect.objectContaining({ teamId: 'team-1' }),
         expect.objectContaining({ syncComments: true }),
+      );
+    });
+
+    it('brings labels along on a rule run only when that run asks for them', async () => {
+      const connection = await connect({ userId });
+      mocks.getToken.mockResolvedValue('token');
+      mocks.runSync.mockResolvedValue({ ok: true });
+      mocks.syncByFilter.mockResolvedValue(syncResult);
+      const rule = await caller({ userId }).createSyncRule({
+        connectionId: connection.id,
+        projectId,
+        stateTypes: ['completed'],
+        teamId: 'team-1',
+        teamName: 'Engineering',
+      });
+
+      const plain = await caller({ userId }).startRuleSync({ ruleId: rule.id });
+      await new LinearSyncJobService(serverDB, userId).run(plain.id);
+      expect(mocks.syncByFilter).toHaveBeenLastCalledWith(
+        'token',
+        expect.anything(),
+        expect.objectContaining({ syncLabels: undefined }),
+      );
+
+      const labelled = await caller({ userId }).startRuleSync({
+        ruleId: rule.id,
+        syncLabels: true,
+      });
+      await new LinearSyncJobService(serverDB, userId).run(labelled.id);
+      expect(mocks.syncByFilter).toHaveBeenLastCalledWith(
+        'token',
+        expect.anything(),
+        expect.objectContaining({ syncLabels: true }),
       );
     });
 

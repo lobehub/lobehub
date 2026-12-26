@@ -3,7 +3,6 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import {
   userMemories,
   userMemoriesContexts,
-  userMemoriesExperiences,
   userMemoriesIdentities,
   userMemoriesPreferences,
 } from '../../../schemas';
@@ -44,21 +43,6 @@ export const updateAccessMetrics = async (
         })
         .from(userMemories)
         .where(and(ctx.memoryWhere(userMemories), inArray(userMemories.id, orderedMemoryIds)));
-
-      const experienceIds = memories
-        .filter((memory) => memory.layer === 'experience')
-        .map((memory) => memory.id);
-      if (experienceIds.length > 0) {
-        await tx
-          .update(userMemoriesExperiences)
-          .set({ accessedAt: now })
-          .where(
-            and(
-              ctx.memoryWhere(userMemoriesExperiences),
-              inArray(userMemoriesExperiences.userMemoryId, experienceIds),
-            ),
-          );
-      }
 
       const identityIds = memories
         .filter((memory) => memory.layer === 'identity')

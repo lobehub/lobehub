@@ -145,9 +145,6 @@ export class BaseActionImpl {
       case LayersEnum.Context: {
         return { ...detail.memory, ...detail.context, ...source };
       }
-      case LayersEnum.Experience: {
-        return { ...detail.memory, ...detail.experience, ...source };
-      }
       case LayersEnum.Identity: {
         return { ...detail.memory, ...detail.identity, ...source };
       }
@@ -199,7 +196,6 @@ export class BaseActionImpl {
       await this.#get().internal_clearHomeReplicas(user),
       await this.#get().internal_clearActivityList(user),
       await this.#get().internal_clearContextList(user),
-      await this.#get().internal_clearExperienceList(user),
       await this.#get().internal_clearIdentityList(user),
       await this.#get().internal_clearPreferenceList(user),
     ];
@@ -233,7 +229,6 @@ export class BaseActionImpl {
       ...[
         userMemoryKeys.activities.root,
         userMemoryKeys.contexts.root,
-        userMemoryKeys.experiences.root,
         userMemoryKeys.memoryDetail.root,
         userMemoryKeys.preferences.root,
         userMemoryKeys.retrieve.root,
@@ -273,7 +268,7 @@ export class BaseActionImpl {
   setEditingMemory = (
     id: string,
     content: string,
-    layer: 'activity' | 'context' | 'experience' | 'identity' | 'preference',
+    layer: 'activity' | 'context' | 'identity' | 'preference',
   ): void => {
     this.#set(
       {
@@ -308,15 +303,6 @@ export class BaseActionImpl {
         await memoryCRUDService.updateContext(id, { description: content });
         this.#get().internal_updateContextEntity(id, (item) => ({ ...item, description: content }));
         revalidateList = listRoot(userMemoryKeys.contexts.root);
-        break;
-      }
-      case LayersEnum.Experience: {
-        await memoryCRUDService.updateExperience(id, { keyLearning: content });
-        this.#get().internal_updateExperienceEntity(id, (item) => ({
-          ...item,
-          keyLearning: content,
-        }));
-        revalidateList = listRoot(userMemoryKeys.experiences.root);
         break;
       }
       case LayersEnum.Identity: {

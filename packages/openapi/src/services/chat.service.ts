@@ -50,7 +50,7 @@ export class ChatService extends BaseService {
        * `ChatServiceConfig` is only reachable through the constructor and the
        * controller never passes one, so a request that named no model always
        * asked for OpenAI. Any deployment that does not run OpenAI — including
-       * the default one, whose `DEFAULT_PROVIDER` is `deepseek` — answered
+       * the default one, whose `DEFAULT_PROVIDER` is not OpenAI — answered
        * such a request with a credential error naming a provider the caller
        * never mentioned.
        *

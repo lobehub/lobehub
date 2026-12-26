@@ -93,9 +93,9 @@ describe('WorkModel · queries', () => {
         rootOperationIds: ['op-batch-1', 'op-batch-2', 'op-batch-missing'],
       });
 
-      // One query per work type across all ids, not per (id x type). Five
-      // registered types now: canvas / document / external / file / task.
-      expect(selectSpy).toHaveBeenCalledTimes(5);
+      // One query per work type across all ids, not per (id x type). Six
+      // registered types now: canvas / document / external / file / collection / task.
+      expect(selectSpy).toHaveBeenCalledTimes(6);
       expect(byOperations['op-batch-1']?.map((item) => item.resourceId)).toEqual([firstTask.id]);
       expect(byOperations['op-batch-2']?.map((item) => item.resourceId)).toEqual([secondTask.id]);
       expect(byOperations['op-batch-missing']).toEqual([]);
@@ -478,7 +478,11 @@ describe('WorkModel · queries guard branches', () => {
 
     expect(await workModel.listByRootOperations({ rootOperationIds: [] })).toEqual({});
     // null entries are filtered out before the query runs
-    expect(await workModel.listByRootOperations({ rootOperationIds: [null, null] })).toEqual({});
+    expect(
+      await workModel.listByRootOperations({
+        rootOperationIds: [null, null] as unknown as string[],
+      }),
+    ).toEqual({});
     expect(await workModel.listByRootOperations({})).toEqual({});
   });
 

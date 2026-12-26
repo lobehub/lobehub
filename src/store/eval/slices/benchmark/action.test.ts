@@ -160,6 +160,25 @@ describe('BenchmarkAction replica wiring', () => {
       expect(agentEvalService.deleteBenchmark).toHaveBeenCalledWith('b1');
       expect(useEvalStore.getState().benchmarkDetailMap.b1).toBeUndefined();
     });
+
+    it('throws when the server refuses (built-in benchmark) and keeps the detail cache', async () => {
+      const { agentEvalService } = await import('@/services/agentEval');
+      vi.mocked(agentEvalService.deleteBenchmark).mockResolvedValue({
+        error: 'system benchmarks cannot be deleted',
+        success: false,
+      } as any);
+      useEvalStore.setState({
+        benchmarkDetailMap: { b1: { id: 'b1', name: 'Lobe Bench' } as any },
+      });
+
+      await expect(useEvalStore.getState().deleteBenchmark('b1')).rejects.toThrow(
+        'system benchmarks cannot be deleted',
+      );
+      expect(useEvalStore.getState().benchmarkDetailMap.b1).toEqual({
+        id: 'b1',
+        name: 'Lobe Bench',
+      });
+    });
   });
 
   describe('updateBenchmark', () => {
@@ -170,7 +189,7 @@ describe('BenchmarkAction replica wiring', () => {
         benchmarkDetailMap: { b1: { id: 'b1', name: 'Old' } as any },
       });
 
-      await useEvalStore.getState().updateBenchmark({ id: 'b1', identifier: 'mmlu', name: 'New' });
+      await useEvalStore.getState().updateBenchmark({ id: 'b1', name: 'New' });
 
       expect(agentEvalService.updateBenchmark).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'b1', name: 'New' }),

@@ -51,7 +51,10 @@ export const buildHost = (ctx: RuntimeExecutorContext): AgentRuntimeHost => {
       context: new ServerContextBuilder(ctx),
       llm: ctx.userId ? new ServerLLMTransport(ctx, blob) : undefined,
       messages: new ServerMessageTransport(ctx.messageModel, {
-        postProcessUrl: buildPostProcessUrl(ctx),
+        ...(ctx.isolatedVisitorUserId
+          ? { isolatedOperationId: ctx.operationId }
+          : { postProcessUrl: buildPostProcessUrl(ctx) }),
+        userId: ctx.userId,
       }),
       operationStore: new ServerOperationStore(
         ctx.serverDB,

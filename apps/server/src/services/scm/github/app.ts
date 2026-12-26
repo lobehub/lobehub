@@ -48,6 +48,20 @@ export const buildGitHubInstallUrl = (state: string): string | null => {
   return url.toString();
 };
 
+/**
+ * Where to send a user to authorize the App when GitHub returned them
+ * without a `code` (the Setup URL, or a repository change on an existing
+ * installation). Coming back through the Callback URL with a code is what
+ * lets the callback ask GitHub which installations this person can see.
+ */
+export const buildGitHubAuthorizeUrl = (state: string): string | null => {
+  if (!scmEnv.GITHUB_APP_CLIENT_ID) return null;
+  const url = new URL('https://github.com/login/oauth/authorize');
+  url.searchParams.set('client_id', scmEnv.GITHUB_APP_CLIENT_ID);
+  url.searchParams.set('state', state);
+  return url.toString();
+};
+
 export interface GitHubUserAuthorization {
   accessToken: string;
   expiresAt?: string;
@@ -226,6 +240,36 @@ export const listGitHubInstallationRepositoryDetails = async (
   }
 
   return { repositories: repositories.slice(0, limit), truncated: repositories.length > limit };
+};
+
+/**
+ * Branch names of one repository, read with the installation's own token —
+ * the same grant a build from that repository clones with. Walked to `limit`
+ * rather than to the end: a repository with thousands of branches would
+ * otherwise be dozens of requests behind one picker, so a caller that gets
+ * exactly `limit` back should treat the list as partial.
+ */
+export const listGitHubInstallationRepositoryBranches = async (params: {
+  installationId: string;
+  limit: number;
+  repoFullName: string;
+}): Promise<string[]> => {
+  const app = getGitHubApp();
+  if (!app) throw new Error('GitHub App is not configured');
+
+  const { owner, repo } = parseRepo(params.repoFullName);
+  const octokit = await app.getInstallationOctokit(Number(params.installationId));
+  const names: string[] = [];
+  for await (const { data } of octokit.paginate.iterator('GET /repos/{owner}/{repo}/branches', {
+    owner,
+    per_page: 100,
+    repo,
+  })) {
+    for (const branch of data) if (branch.name) names.push(branch.name);
+    if (names.length >= params.limit) break;
+  }
+
+  return names.slice(0, params.limit);
 };
 
 /**

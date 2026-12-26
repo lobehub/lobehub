@@ -18,12 +18,13 @@ import type {
  * existing `as Record<string, unknown>` conversions keep compiling.
  */
 export type IFeatureFlagsState = {
-  enableAgentOnboarding: boolean | undefined;
   /**
-   * Agent Share capability: may this user publish an Agent as a shared link AND
-   * open/chat on an already-live shared agent. One allowlist gates both sides.
+   * @deprecated The `agent_share` flag is retired. Always equals
+   * `ENABLE_BUSINESS_FEATURES` because released desktop clients still read it to
+   * show the share entry. Remove once those clients are no longer supported.
    */
-  enableAgentShare: boolean | undefined;
+  enableAgentShare: boolean;
+  enableArtboard: boolean | undefined;
   enableAuthCaptcha: boolean | undefined;
   /**
    * Multi-agent Channels (`channel`). Off by default: the sidebar section and Channel pages are
@@ -39,27 +40,19 @@ export type IFeatureFlagsState = {
   enableDashboard: boolean | undefined;
   enableDevDock: boolean | undefined;
   /**
-   * Rail layout trial (`im_layout`): icon rail, IM-style Messages list,
-   * Contacts, Tasks scope list and the agent profile side panel. Off keeps the
-   * current sidebar layout.
+   * @deprecated The new subscription tiers are always on. Kept as a constant
+   * `true` because released desktop clients still read it and fall back to the
+   * retired plans when it is missing. Remove once those clients are no longer
+   * supported.
    */
-  enableImLayout: boolean | undefined;
+  enableNewTierPlans: true;
   /**
-   * New subscription tiers (`new_tier_plans`). Off by default: the plans page keeps
-   * selling the current tiers; listed users see and can buy the new tiers instead.
+   * @deprecated The `agent_gateway_mux_mobile` flag is retired. Always equals
+   * `ENABLE_BUSINESS_FEATURES` (the value Cloud already served) because
+   * released LobeHub Mobile clients still read it to pick the v2 gateway
+   * socket. Remove once those clients are no longer supported.
    */
-  enableNewTierPlans: boolean | undefined;
-  /**
-   * Rollout gate for buying the new tiers in the mobile app
-   * (`mobile_new_tier_sales`). Separate from `enableNewTierPlans`, which covers
-   * the web plans page.
-   */
-  enableMobileNewTierSales: boolean | undefined;
-  /**
-   * LobeHub Mobile rollout gate for the multiplexed gateway socket and
-   * protocol-v2 payloads. Web follows `GlobalServerConfig.agentGatewayProtocol`.
-   */
-  enableGatewayMuxMobile: boolean | undefined;
+  enableGatewayMuxMobile: boolean;
   enableKnowledgeBase: boolean | undefined;
   /**
    * Rollout gate for relaying LLM calls of device-only model providers to the
@@ -68,24 +61,58 @@ export type IFeatureFlagsState = {
    */
   enableLlmRelay: boolean | undefined;
   /**
-   * Creating managed cloud devices (`managed_cloud_device`). Off by default: the "Create in
-   * cloud" entry is hidden and the creation APIs answer FORBIDDEN. Existing managed devices keep
-   * working.
+   * A plain chat send to a heterogeneous agent on an online device returns
+   * before the device dispatch completes (`agent_deferred_hetero_dispatch`).
    */
-  enableManagedCloudDevice: boolean | undefined;
+  enableDeferredHeteroDispatch: boolean | undefined;
+  /**
+   * @deprecated The `managed_cloud_device` flag is retired. Always equals
+   * `ENABLE_BUSINESS_FEATURES` because released desktop clients still read it to
+   * show the entry that creates a managed cloud device. Remove once those
+   * clients are no longer supported.
+   */
+  enableManagedCloudDevice: boolean;
   /**
    * MCP Apps views in the conversation (`mcp_apps`). Off by default: tool results
    * that declare a `ui://` view render as plain results.
    */
   enableMcpApps: boolean | undefined;
+  /** Inbound webhooks wake Agents (`webhook`): MCP Events, generic webhooks, Automations. Off by default. */
+  enableWebhook: boolean | undefined;
+  /**
+   * Every agent has a knowledge base of its own, and one tool for all of them
+   * (`agent_knowledge_space`). On by default.
+   */
+  enableAgentKnowledgeSpace: boolean | undefined;
   enableOnboardingV2: boolean | undefined;
   enableRAGEval: boolean | undefined;
   enableSTT: boolean | undefined;
-  enableStorageOverage: boolean | undefined;
+  /**
+   * Leave copies of the operation tool set (and the deprecated top-level
+   * `expertise` mirror) out of the persisted agent state blob and restore them
+   * on load (`agent_runtime_slim_state`). Server only;
+   * `AGENT_RUNTIME_SLIM_STATE` (`0` / `1`) overrides it.
+   */
+  enableSlimAgentState: boolean | undefined;
   /** Hover previews of a topic's final answer (`topic_preview`). */
   enableTopicPreview: boolean | undefined;
-  enableVoiceDictation: boolean | undefined;
-  enableWorkspace: boolean | undefined;
+  /**
+   * @deprecated The `voice_dictation` flag is retired: dictation is on wherever
+   * business features are. Always equals `ENABLE_BUSINESS_FEATURES` (the value
+   * Cloud already served) because released LobeHub Mobile clients still read
+   * it. Web reads `serverConfig.enableBusinessFeatures`. Remove once those
+   * clients are no longer supported.
+   */
+  enableVoiceDictation: boolean;
+  /**
+   * @deprecated The `workspace` flag is retired: workspaces are on wherever
+   * business features are. Always equals `ENABLE_BUSINESS_FEATURES` (the value
+   * Cloud already served) because released LobeHub Mobile clients still read
+   * it. Web reads `serverConfig.enableBusinessFeatures`; the server reads
+   * `ENABLE_BUSINESS_FEATURES`. Remove once those clients are no longer
+   * supported.
+   */
+  enableWorkspace: boolean;
   hideDocs: boolean | undefined;
   hideGitHub: boolean | undefined;
   isAgentEditable: boolean | undefined;
@@ -100,7 +127,7 @@ export type IFeatureFlagsState = {
   showWelcomeSuggest: boolean | undefined;
 };
 
-export type GlobalMemoryLayer = 'activity' | 'context' | 'experience' | 'identity' | 'preference';
+export type GlobalMemoryLayer = 'activity' | 'context' | 'identity' | 'preference';
 
 export interface MemoryAgentPublicConfig {
   baseURL?: string;
@@ -166,6 +193,8 @@ export interface GlobalServerConfig {
    */
   agentIdentityProviders?: string[];
   aiProvider: ServerLanguageModel;
+  /** Origin the app runs on. The sign-in pages may be served on another one and return to it. */
+  appOrigin?: string;
   defaultAgent?: PartialDeep<UserDefaultAgent>;
   /** Whether the server has DEVICE_GATEWAY_URL configured, independent of its public URL. */
   deviceGatewayConfigured?: boolean;
@@ -186,6 +215,8 @@ export interface GlobalServerConfig {
    * Whether Gateway mode is available for app-level agent execution.
    */
   enableGatewayMode?: boolean;
+  /** Passkeys bound to a former RP ID still work, so the sign-in page offers them separately. */
+  enableLegacyPasskey?: boolean;
   enableLobehubSkill?: boolean;
   enableMagicLink?: boolean;
   enableMarketTrustedClient?: boolean;
@@ -193,6 +224,14 @@ export interface GlobalServerConfig {
   /** Pages collaborate live through the gateway's document rooms (LobeHub Cloud). */
   enablePageCollab?: boolean;
   enableUploadFileToServer?: boolean;
+  /** Workspace pages collaborate live through the gateway's durable rooms (LobeHub Cloud). */
+  enableWorkspacePageCollab?: boolean;
+  /**
+   * Origin of `EDGE_URL`, else of `LOBEHUB_URL`, when set without a path: the host the
+   * server builds `/f/:id` file links on. It may differ from the host the client runs on, so the client
+   * counts it as this app when it recognizes file links.
+   */
+  fileLinkOrigin?: string;
   image?: PartialDeep<UserImageConfig>;
   /**
    * Whether the server can relay an LLM call to a browser tab (Agent Gateway
@@ -209,6 +248,13 @@ export interface GlobalServerConfig {
    * reverse proxy or on desktop.
    */
   oidcIssuer?: string;
+  /**
+   * Public address of the separate OIDC service (`OIDC_PUBLIC_URL`). LobeHub's own clients sign in
+   * and renew there: its endpoints have the paths of `/oidc` without that prefix, such as
+   * `<oidcPublicUrl>/token`. Absent when the server has no such service; clients then use `/oidc`
+   * of the server itself.
+   */
+  oidcPublicUrl?: string;
   /**
    * The sandbox the page agent edits pages in: Market (needs the user's Market
    * authorization unless the trusted client is configured), Onlyboxes, or none.

@@ -43,6 +43,7 @@ const evalModes = [
   'javascript',
   'python',
   'llm-rubric',
+  'rule-checklist',
   'factuality',
   'answer-relevance',
   'similar',
@@ -387,7 +388,20 @@ export const agentEvalRunTopics = pgTable(
       .notNull(),
 
     status: text('status', {
-      enum: ['pending', 'running', 'passed', 'failed', 'error', 'timeout', 'external', 'completed'],
+      // `judge_error`: the attempt ran, but grading it failed (judge model,
+      // config or parse error). Its answer, memory and cost are kept; it is
+      // re-judged, never re-executed, and counted apart from `failed`.
+      enum: [
+        'pending',
+        'running',
+        'passed',
+        'failed',
+        'error',
+        'timeout',
+        'external',
+        'completed',
+        'judge_error',
+      ],
     }),
 
     score: real('score'),
@@ -400,6 +414,8 @@ export const agentEvalRunTopics = pgTable(
     primaryKey({ columns: [t.runId, t.topicId] }),
     index('agent_eval_run_topics_user_id_idx').on(t.userId),
     index('agent_eval_run_topics_run_id_idx').on(t.runId),
+    // Lookup for the ON DELETE action when a topic is hard-deleted (recycle-bin purge).
+    index('agent_eval_run_topics_topic_id_idx').on(t.topicId),
     index('agent_eval_run_topics_test_case_id_idx').on(t.testCaseId),
     index('agent_eval_run_topics_workspace_id_idx').on(t.workspaceId),
   ],

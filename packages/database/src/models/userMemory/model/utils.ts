@@ -16,6 +16,17 @@ export const coerceDate = (input: unknown): Date | null => {
   return null;
 };
 
+export const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * Shallow-merge supplied metadata keys over the stored object inside the UPDATE itself, so
+ * concurrent partial updates of different keys cannot overwrite each other with a stale read.
+ * A stored value that is not a JSON object is treated as empty.
+ */
+export const mergeMetadataKeysSql = (column: AnyColumn, supplied: Record<string, unknown>) =>
+  sql`(CASE WHEN jsonb_typeof(${column}) = 'object' THEN ${column} ELSE '{}'::jsonb END) || ${JSON.stringify(supplied)}::jsonb`;
+
 export const escapeLikePattern = (value: string) =>
   value.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
 
@@ -36,14 +47,7 @@ export const isPGliteDatabase = (db: LobeChatDatabase) => {
     }
   ).$client;
 
-  return (
-    'waitReady' in (client ?? {}) &&
-    'dataDir' in
-      (client ??
-        // v8 ignore start -- unreachable: a nullish client already failed the waitReady check
-        {})
-    // v8 ignore stop
-  );
+  return !!client && 'waitReady' in client && 'dataDir' in client;
 };
 
 export const buildTextSearchCondition = (params: {
@@ -75,6 +79,3 @@ export const buildTextSearchCondition = (params: {
 
   return conditions.length > 0 ? or(...conditions) : undefined;
 };
-
-/* v8 ignore next -- unreachable: module-private helper with no callers */
-const _pickSingleSearchType = (types?: string[]) => (types?.length === 1 ? types[0] : undefined);

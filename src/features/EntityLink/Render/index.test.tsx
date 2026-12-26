@@ -58,6 +58,7 @@ const mockOpenAcceptance = vi.fn();
 const mockOpenAgentDetail = vi.fn();
 const mockOpenDocument = vi.fn();
 const mockOpenGoal = vi.fn();
+const mockOpenSkillDetail = vi.fn();
 const mockOpenTaskDetail = vi.fn();
 const mockOpenVerifyReport = vi.fn();
 
@@ -69,21 +70,23 @@ vi.mock('@/features/Workspace/useWorkspaceAwareNavigate', () => ({
   useWorkspaceAwareNavigate: () => mockNavigate,
 }));
 
-// What the shared preview/title read answers for this case (null = unresolved).
+// What the entity preview replica holds for this case (null = unresolved).
 let mockEntityPreview: {
+  acceptance?: { exceptions: number; passed: number; rounds: number; total: number };
   description?: string;
-  meta?: string;
-  secondaryMeta?: string;
   title?: string;
 } | null = null;
 
-vi.mock('@/libs/swr', () => ({
-  useClientDataSWR: (key: unknown) => {
-    if (key === null) return { data: undefined, mutate: vi.fn() };
-    if (Array.isArray(key) && key[0] === 'internal-entity-preview')
-      return { data: mockEntityPreview, mutate: vi.fn() };
-    return { data: undefined, mutate: vi.fn() };
-  },
+vi.mock('./useEntityPreview', () => ({
+  useEntityPreview: () => ({
+    error: undefined,
+    isConfirmed: true,
+    isHydrated: true,
+    isValidating: false,
+    preview: mockEntityPreview ?? undefined,
+    revalidate: vi.fn(),
+    title: mockEntityPreview?.title,
+  }),
 }));
 
 // The active agent's document-list replica, already loaded.
@@ -107,6 +110,7 @@ vi.mock('@/store/chat', () => ({
       openAgentDetail: mockOpenAgentDetail,
       openDocument: mockOpenDocument,
       openGoal: mockOpenGoal,
+      openSkillDetail: mockOpenSkillDetail,
       openTaskDetail: mockOpenTaskDetail,
       openVerifyReport: mockOpenVerifyReport,
     }),
@@ -250,9 +254,8 @@ describe('Link Render — message link icon toggle', () => {
 describe('Link Render — internal entities', () => {
   it('preserves preview details during dismissal and refreshes them when reopened', () => {
     mockEntityPreview = {
+      acceptance: { exceptions: 0, passed: 4, rounds: 3, total: 4 },
       description: 'Publish external workspace resources',
-      meta: '4/4 passed · 0 exceptions',
-      secondaryMeta: '3 verification rounds',
       title: 'Workspace publishing',
     };
     const { container, getByText } = render(
@@ -272,8 +275,9 @@ describe('Link Render — internal entities', () => {
 
     fireEvent.mouseLeave(container.firstElementChild!);
     expect(getByText('Publish external workspace resources')).toBeInTheDocument();
-    expect(getByText('4/4 passed · 0 exceptions')).toBeInTheDocument();
-    expect(getByText('3 verification rounds')).toBeInTheDocument();
+    // Counts are formatted at render time (the test i18n echoes the key).
+    expect(getByText('internalLink.preview.acceptanceCounts')).toBeInTheDocument();
+    expect(getByText('internalLink.preview.acceptanceRounds')).toBeInTheDocument();
 
     mockEntityPreview = { description: 'Updated requirement', title: 'Updated acceptance' };
     fireEvent.mouseEnter(container.firstElementChild!);
@@ -426,6 +430,20 @@ describe('Link Render — internal entities', () => {
     expect(anchor.getAttribute('href')).toBe('/acceptance/acceptance-1');
   });
 
+  it('shows a pasted artboard URL by the artboard title', () => {
+    mockEntityPreview = { title: '消息回执方案' };
+
+    const { container } = renderLink({
+      linkHref: '/artboards/art_N3Xw5o7bjZ72',
+      linkKind: 'generic',
+      linkLabel: '/artboards/art_N3Xw5o7bjZ72',
+    });
+
+    const anchor = container.querySelector('a')!;
+    expect(anchor.textContent).toBe('消息回执方案');
+    expect(anchor.getAttribute('href')).toBe('/artboards/art_N3Xw5o7bjZ72');
+  });
+
   it('keeps the pasted URL while the title has not resolved', () => {
     mockEntityPreview = null;
 
@@ -545,6 +563,52 @@ describe('Link Render — internal entities', () => {
     });
     fireEvent.click(agent.getByRole('link', { name: 'Research agent' }));
     expect(mockOpenAgentDetail).toHaveBeenCalledWith('agt_1');
+  });
+
+  it('opens a skill beside the chat from an icon-led chip', () => {
+    const { container, getByRole } = renderLink({
+      linkHref: '/skills/skl_1',
+      linkKind: 'generic',
+      linkLabel: 'lobe-marker-daily-tick',
+    });
+
+    expect(container.querySelector('a svg')).toBeTruthy();
+    fireEvent.click(getByRole('link', { name: 'lobe-marker-daily-tick' }));
+
+    expect(mockOpenSkillDetail).toHaveBeenCalledWith('skl_1', undefined);
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('passes the owner along when an agent-scoped skill link names it', () => {
+    const { getByRole } = renderLink({
+      linkHref: '/agent/agt_other/skills/skl_1',
+      linkKind: 'generic',
+      linkLabel: 'daily-tick',
+    });
+
+    fireEvent.click(getByRole('link', { name: 'daily-tick' }));
+
+    expect(mockOpenSkillDetail).toHaveBeenCalledWith('skl_1', 'agt_other');
+  });
+
+  it('opens the skill page where there is no side panel to read it in', () => {
+    const properties = { linkHref: '/skills/skl_1', linkKind: 'generic', linkLabel: 'daily-tick' };
+
+    const inbox = renderLinkInHost(properties, ['acceptance']);
+    fireEvent.click(inbox.getByRole('link', { name: 'daily-tick' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/skills/skl_1');
+    inbox.unmount();
+
+    mockNavigate.mockClear();
+    vi.stubGlobal('__MOBILE__', true);
+    try {
+      const mobile = renderLink(properties);
+      fireEvent.click(mobile.getByRole('link', { name: 'daily-tick' }));
+      expect(mockNavigate).toHaveBeenCalledWith('/skills/skl_1');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(mockOpenSkillDetail).not.toHaveBeenCalled();
   });
 
   it('shows a goal the CLI printed by its title and goal icon, and opens it beside the chat', () => {
@@ -686,6 +750,36 @@ describe('Link Render — open an external link in the side browser', () => {
     expect(mockOpenInBrowserTab).toHaveBeenCalledWith(
       'http://localhost:3022/observability/context',
     );
+  });
+
+  it("opens the page in the host's side browser when the host has one", () => {
+    mockConst.isDesktop = true;
+    const openInHostBrowser = vi.fn();
+
+    const { container } = render(
+      <EntityLinkHostProvider portal={['acceptance']} onOpenSideBrowser={openInHostBrowser}>
+        <Render
+          id="msg-1"
+          tagName="lobeLink"
+          type="element"
+          node={{
+            properties: {
+              linkDomain: 'localhost',
+              linkHref: 'http://localhost:3022/observability/context',
+              linkKind: 'generic',
+              linkLabel: 'http://localhost:3022/observability/context',
+            },
+          }}
+        >
+          {null}
+        </Render>
+      </EntityLinkHostProvider>,
+    );
+    fireEvent.click(container.querySelector('[data-side-browser]')!);
+
+    expect(openInHostBrowser).toHaveBeenCalledWith('http://localhost:3022/observability/context');
+    // The working sidebar is not on this page; a request left for it would pop it open later.
+    expect(mockOpenInBrowserTab).not.toHaveBeenCalled();
   });
 
   it('keeps the action OUTSIDE the anchor, or the preload would swallow its click', () => {

@@ -67,7 +67,11 @@ export const TIME_MS_PER_SECOND = 1000;
 
 // ─── apiName → i18n key for human-readable label (workflow summary & headlines) ─
 
-/** Translation keys for built-in / known tool api names. Unknown api names use title-cased fallback. */
+/**
+ * Label names for built-in / known tool api names, under `workflow.toolDisplayName.`
+ * (settled: "Ran a command") and `workflow.toolRunningName.` (in progress: "Running a
+ * command"). Unknown api names use title-cased fallback.
+ */
 export const TOOL_API_DISPLAY_NAMES: Record<string, string> = {
   // Web browsing
   crawlMultiPages: 'workflow.toolDisplayName.crawlMultiPages',
@@ -99,7 +103,9 @@ export const TOOL_API_DISPLAY_NAMES: Record<string, string> = {
   calculate: 'workflow.toolDisplayName.calculate',
   evaluate: 'workflow.toolDisplayName.evaluate',
   solve: 'workflow.toolDisplayName.solve',
-  execute: 'workflow.toolDisplayName.execute',
+  // Several tools name an api `execute`; only the calculator's one is a calculation,
+  // see CALCULATOR_EXECUTE_DISPLAY_NAME.
+  execute: 'workflow.toolDisplayName.runOperation',
 
   // Local system / cloud sandbox (file ops share the same display label)
   editFile: 'workflow.toolDisplayName.editLocalFile',
@@ -148,12 +154,17 @@ export const TOOL_API_DISPLAY_NAMES: Record<string, string> = {
   // Memory
   addActivityMemory: 'workflow.toolDisplayName.addActivityMemory',
   addContextMemory: 'workflow.toolDisplayName.addContextMemory',
-  addExperienceMemory: 'workflow.toolDisplayName.addExperienceMemory',
   addIdentityMemory: 'workflow.toolDisplayName.addIdentityMemory',
   addPreferenceMemory: 'workflow.toolDisplayName.addPreferenceMemory',
+  removeActivityMemory: 'workflow.toolDisplayName.removeActivityMemory',
+  removeContextMemory: 'workflow.toolDisplayName.removeContextMemory',
   removeIdentityMemory: 'workflow.toolDisplayName.removeIdentityMemory',
+  removePreferenceMemory: 'workflow.toolDisplayName.removePreferenceMemory',
   searchUserMemory: 'workflow.toolDisplayName.searchUserMemory',
+  updateActivityMemory: 'workflow.toolDisplayName.updateActivityMemory',
+  updateContextMemory: 'workflow.toolDisplayName.updateContextMemory',
   updateIdentityMemory: 'workflow.toolDisplayName.updateIdentityMemory',
+  updatePreferenceMemory: 'workflow.toolDisplayName.updatePreferenceMemory',
 
   // Agent management
   callAgent: 'workflow.toolDisplayName.callAgent',
@@ -181,16 +192,29 @@ export const TOOL_API_DISPLAY_NAMES: Record<string, string> = {
   searchSkill: 'workflow.toolDisplayName.searchSkill',
 
   // Misc
-  finishOnboarding: 'workflow.toolDisplayName.finishOnboarding',
   getTopicContext: 'workflow.toolDisplayName.getTopicContext',
   listOnlineDevices: 'workflow.toolDisplayName.listOnlineDevices',
   activateDevice: 'workflow.toolDisplayName.activateDevice',
-
-  // Web onboarding
-  saveUserQuestion: 'workflow.toolDisplayName.saveUserQuestion',
-  writeDocument: 'workflow.toolDisplayName.writeDocument',
-
-  // Agent marketplace
-  showAgentMarketplace: 'workflow.toolDisplayName.showAgentMarketplace',
-  submitAgentPick: 'workflow.toolDisplayName.submitAgentPick',
 };
+
+export const CALCULATOR_EXECUTE_DISPLAY_NAME = 'workflow.toolDisplayName.execute';
+
+/** The in-progress counterpart of a `workflow.toolDisplayName.*` key. */
+export const toRunningDisplayNameKey = (key: string): string =>
+  key.replace('workflow.toolDisplayName.', 'workflow.toolRunningName.');
+
+/**
+ * Steps an opened workflow list mounts at first. A long turn can run hundreds
+ * of steps; mounting them all in one commit froze the page, so the list starts
+ * from its tail and earlier steps load on demand.
+ */
+export const WORKFLOW_LIST_INITIAL_STEPS = 50;
+
+/** Steps one "show earlier steps" click adds above the loaded ones. */
+export const WORKFLOW_LIST_LOAD_MORE_STEPS = 100;
+
+/**
+ * Above this many tool calls the workflow skips its open/close height
+ * animation: animating the height re-lays out the whole list on every frame.
+ */
+export const WORKFLOW_ANIMATED_MAX_TOOLS = 100;

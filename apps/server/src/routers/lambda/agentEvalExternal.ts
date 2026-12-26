@@ -11,6 +11,7 @@ import {
   AgentEvalTestCaseModel,
 } from '@/database/models/agentEval';
 import { ThreadModel } from '@/database/models/thread';
+import { AgentEvalExecutionRepo } from '@/database/repositories/agentEvalExecution';
 import { messages } from '@/database/schemas';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import { router } from '@/libs/trpc/lambda';
@@ -22,6 +23,7 @@ import {
   resolveExpectedTotalCases,
 } from '@/server/services/agentEvalRun/reportResults';
 
+import { assertCanViewTopicTargets } from './_helpers/conversationResourceGuard';
 import { evalRunInputConfigSchema } from './evalRunConfig.schema';
 
 const runStatusSchema = z.enum([
@@ -173,6 +175,10 @@ export const agentEvalExternalRouter = router({
   messagesList: agentEvalExternalProcedure
     .input(z.object({ threadId: z.string().optional(), topicId: z.string() }))
     .query(async ({ ctx, input }) => {
+      await assertCanViewTopicTargets(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+        [input.topicId],
+      );
       const conditions = [
         buildWorkspaceWhere(
           { userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
@@ -283,7 +289,11 @@ export const agentEvalExternalRouter = router({
           });
         }
 
-        await ctx.runTopicModel.batchMarkAborted(input.runId);
+        await new AgentEvalExecutionRepo(
+          ctx.serverDB,
+          ctx.userId,
+          ctx.workspaceId ?? undefined,
+        ).batchMarkAborted(input.runId);
 
         if (input.status === 'failed') {
           const runTopics = await ctx.runTopicModel.findByRunId(input.runId);
@@ -418,6 +428,10 @@ export const agentEvalExternalRouter = router({
   threadsList: agentEvalExternalProcedure
     .input(z.object({ topicId: z.string() }))
     .query(async ({ ctx, input }) => {
+      await assertCanViewTopicTargets(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+        [input.topicId],
+      );
       const threads = await ctx.threadModel.queryByTopicId(input.topicId);
 
       return threads.map((thread) => ({

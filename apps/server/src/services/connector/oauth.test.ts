@@ -5,15 +5,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   buildConnectorClientMetadata,
+  ConnectorAuthorizationServerChangedError,
   discoverConnectorOAuth,
   exchangeConnectorCode,
+  isSameAuthorizationServer,
   refreshConnectorToken,
   registerDynamicClient,
   registeredAuthMethod,
   resolveConnectorClient,
+  resolveConnectorOAuthScopes,
   selectRegistrationAuthMethod,
   toClientInformation,
 } from './oauth';
+import { getAppConnectorOAuthIdentity } from './oauthIdentity';
 
 const env = vi.hoisted(() => ({ appEnv: { APP_URL: 'https://app.example.com' } }));
 vi.mock('@/envs/app', () => env);
@@ -23,7 +27,8 @@ vi.mock('@modelcontextprotocol/client', async (importOriginal) => ({
 }));
 // These tests stub the global fetch; the SSRF boundary itself is covered by
 // oauth.network.test.ts over real sockets.
-vi.mock('@lobechat/ssrf-safe-fetch', () => ({
+vi.mock('@lobechat/ssrf-safe-fetch', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   ssrfSafeFetch: (url: string, init?: RequestInit) => fetch(url, init),
 }));
 
@@ -38,6 +43,23 @@ const metadataWith = (
     token_endpoint: 'https://auth.example.com/oauth/token',
     token_endpoint_auth_methods_supported,
   }) as AuthorizationServerMetadata;
+
+describe('isSameAuthorizationServer', () => {
+  it('ignores a trailing slash but not the host or path', () => {
+    expect(isSameAuthorizationServer('https://as.example.com/', 'https://as.example.com')).toBe(
+      true,
+    );
+    expect(
+      isSameAuthorizationServer('https://AS.example.com/t1', 'https://as.example.com/t1/'),
+    ).toBe(true);
+    expect(isSameAuthorizationServer('https://as.example.com', 'https://as.example.org')).toBe(
+      false,
+    );
+    expect(
+      isSameAuthorizationServer('https://as.example.com/t1', 'https://as.example.com/t2'),
+    ).toBe(false);
+  });
+});
 
 describe('selectRegistrationAuthMethod', () => {
   it('keeps the confidential default when the server does not advertise methods', () => {
@@ -160,8 +182,8 @@ describe('resolveConnectorClient', () => {
     resolveConnectorClient({
       authorizationServerUrl: 'https://auth.example.com',
       existing,
+      identity: getAppConnectorOAuthIdentity(),
       metadata,
-      redirectUri: 'https://app.example.com/oauth/connector/callback',
     });
 
   beforeEach(() => {
@@ -180,6 +202,54 @@ describe('resolveConnectorClient', () => {
       tokenEndpointAuthMethod: undefined,
     });
     expect(registerClient).not.toHaveBeenCalled();
+  });
+
+  it('keeps a pre-registered client with the authorization server it was used with', async () => {
+    await expect(
+      resolve({
+        clientId: 'mine',
+        clientSecret: 's',
+        issuer: 'https://auth.example.com/',
+        scheme: 'pre_registration',
+      }),
+    ).resolves.toMatchObject({ clientId: 'mine', clientSecret: 's' });
+  });
+
+  it('refuses a pre-registered client secret for another authorization server', async () => {
+    await expect(
+      resolve({
+        clientId: 'mine',
+        clientSecret: 's',
+        issuer: 'https://login.provider.example',
+        scheme: 'pre_registration',
+      }),
+    ).rejects.toBeInstanceOf(ConnectorAuthorizationServerChangedError);
+    expect(registerClient).not.toHaveBeenCalled();
+  });
+
+  it('keeps a public pre-registered client when the authorization server changes', async () => {
+    await expect(
+      resolve({ clientId: 'mine', issuer: 'https://old.example', scheme: 'pre_registration' }),
+    ).resolves.toMatchObject({ clientId: 'mine', clientSecret: undefined });
+  });
+
+  it('resolves a new client when a dynamic registration came from another server', async () => {
+    await expect(
+      resolve(
+        {
+          clientId: 'issued-before',
+          clientSecret: 'old-secret',
+          issuer: 'https://old.example',
+          scheme: 'dcr',
+        },
+        metadataWith(),
+      ),
+    ).resolves.toEqual({
+      clientId: 'issued',
+      clientSecret: undefined,
+      scheme: 'dcr',
+      tokenEndpointAuthMethod: 'client_secret_post',
+    });
   });
 
   it('keeps an earlier dynamic registration labelled as DCR', async () => {
@@ -414,5 +484,53 @@ describe('OAuth metadata issuer validation', () => {
     await expect(discoverConnectorOAuth('https://auth.example.com/mcp')).rejects.toThrow(
       'Check the connector authorization server configuration.',
     );
+  });
+});
+
+describe('identity scopes are opt-in on initial automatic client registration', () => {
+  const discovery = {
+    authorizationServerUrl: 'https://as',
+    metadata: { ...metadataWith(), scopes_supported: ['tools', 'openid', 'profile', 'email'] },
+    scopes: ['tools'],
+  };
+  it('adds only advertised identity scopes to nonempty initial scopes', () => {
+    expect(resolveConnectorOAuthScopes({ discovery })).toEqual([
+      'tools',
+      'openid',
+      'profile',
+      'email',
+    ]);
+    expect(
+      resolveConnectorOAuthScopes({
+        discovery: {
+          ...discovery,
+          metadata: { ...discovery.metadata, scopes_supported: ['tools', 'openid'] },
+        },
+      }),
+    ).toEqual(['tools', 'openid']);
+  });
+  it('preserves nonempty frozen scopes, pre-registered clients and empty resources', () => {
+    expect(resolveConnectorOAuthScopes({ discovery, existingScopes: ['tools'] })).toEqual([
+      'tools',
+    ]);
+
+    expect(resolveConnectorOAuthScopes({ discovery, preRegistered: true })).toEqual(['tools']);
+    expect(
+      resolveConnectorOAuthScopes({ discovery: { ...discovery, scopes: [] } }),
+    ).toBeUndefined();
+  });
+  it('falls back to discovery when Marketplace supplies an empty stored scope array', () => {
+    expect(resolveConnectorOAuthScopes({ discovery, existingScopes: [] })).toEqual([
+      'tools',
+      'openid',
+      'profile',
+      'email',
+    ]);
+    expect(resolveConnectorOAuthScopes({ discovery, existingScopes: undefined })).toEqual([
+      'tools',
+      'openid',
+      'profile',
+      'email',
+    ]);
   });
 });
