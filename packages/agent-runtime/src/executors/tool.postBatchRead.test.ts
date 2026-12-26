@@ -66,6 +66,7 @@ describe('callToolsBatch post-batch message read (T-15307)', () => {
     const results = ['call-a', 'call-b'].map((id) => ({
       content: 'Tool result',
       id: `tool-${id}`,
+      parentId: 'assistant-1',
       role: 'tool',
       tool_call_id: id,
     }));

@@ -50,12 +50,15 @@ export const mergePersistedMessages = (
   );
   const ownMessages = current.slice(promptIndex + 1);
   const ownIds = new Set(ownMessages.map((message) => message.id));
-  const ownCallIds = new Set(
-    ownMessages.flatMap((message) =>
-      message.role === 'assistant'
-        ? [...(message.tools ?? []), ...(message.tool_calls ?? [])].map((call) => call.id)
-        : [],
-    ),
+  // A call id comes from the provider and can repeat in another run, so a result
+  // belongs to the run only together with the answer that made the call.
+  const ownCallIds = new Map<string, Set<string>>(
+    ownMessages
+      .filter((message) => message.role === 'assistant')
+      .map((message) => [
+        message.id,
+        new Set([...(message.tools ?? []), ...(message.tool_calls ?? [])].map((call) => call.id)),
+      ]),
   );
   // Rows up to here predate the run; those it does not hold were left out on purpose.
   // Compressed history is still found, by its summary. Without any history the run
@@ -70,7 +73,10 @@ export const mergePersistedMessages = (
       const index = merged.findIndex((message) => message.id === row.id);
       if (row.role === 'tool') merged[index] = row;
       cursor = Math.max(cursor, index);
-    } else if (row.role === 'user' || (row.role === 'tool' && ownCallIds.has(row.tool_call_id))) {
+    } else if (
+      row.role === 'user' ||
+      (row.role === 'tool' && ownCallIds.get(row.parentId)?.has(row.tool_call_id))
+    ) {
       merged.splice(++cursor, 0, row);
     }
   }

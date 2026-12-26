@@ -4408,8 +4408,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
       );
     });
 
-    // After DB refresh, state.messages stores raw UIChatMessage[]
-    // and call_llm re-injects context via serverMessagesEngine on each invocation
+    // state.messages stores raw UIChatMessage[]; call_llm re-injects context on each invocation
     it('should add the raw stored result to the messages of a run with an unsaved prompt', async () => {
       // DB only stores raw user/assistant/tool messages, NOT MessagesEngine injections
       const dbMessages = [
@@ -4423,6 +4422,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         {
           id: 'tool-msg-1',
           content: 'Search results...',
+          parentId: 'msg-2',
           role: 'tool',
           tool_call_id: 'tool-call-1',
         },

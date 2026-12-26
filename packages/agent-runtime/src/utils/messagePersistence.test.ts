@@ -128,6 +128,19 @@ describe('mergePersistedMessages', () => {
       ),
     ).toEqual([q1, prompt, step, result('t1', 'c1')]);
   });
+
+  it("leaves out another run's result when both calls have the same id", () => {
+    // The provider supplies the id, so parallel runs can use the same one.
+    const other = { content: 'B', id: 'b1', role: 'assistant', tools: [{ id: 'c1' }] };
+    const otherResult = { ...result('t9', 'c1', 'for B'), parentId: 'b1' };
+
+    expect(
+      mergePersistedMessages(
+        [q1, prompt, step],
+        [stored(q1), storedStep, other, otherResult, result('t1', 'c1')],
+      ),
+    ).toEqual([q1, prompt, step, result('t1', 'c1')]);
+  });
 });
 
 describe('applyCompressionToMessages', () => {
