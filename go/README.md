@@ -69,7 +69,7 @@ This service also signs all internal tokens, once the main server has `OIDC_SERV
 
 The main server gets the public keys from here too, instead of reading `JWKS_KEY`, and keeps them in memory: it goes on checking tokens when this service does not answer, unless it has just started. It asks again every ten minutes, and when a token names a key it does not know. Keep `JWKS_KEY` there while you may want to go back to the provider in Node.
 
-To change a key, first add the new one behind the old one in `JWKS_KEY`, everywhere, and let it run for a quarter of an hour, so that whoever checks tokens has it. Then put it first: the first key signs, the others only verify. Remove the old one when its last token has expired.
+To change a key, first add the new one behind the old one in `JWKS_KEY`, everywhere, and let it run for a quarter of an hour, so that whoever checks tokens has it. Without the wait, valid tokens are refused and people are signed out. Then put it first: the first key signs, the others only verify. Remove the old one when its last token has expired. If it has leaked, remove it at once and restart the main server too, which otherwise accepts it until it has fetched the keys again.
 
 `GET /healthz` answers while the process runs, `GET /readyz` when the database answers too.
 

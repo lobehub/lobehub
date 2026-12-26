@@ -4,6 +4,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -194,20 +195,26 @@ func New(slots business.Slots, config Config, pool *pgxpool.Pool) (*Handlers, er
 	}
 
 	deployment := config.Provider.Deployment.Keys.Public()
+	internals := registry.Keys()
 	var logins jose.JSONWebKeySet
 	for _, it := range oidc.Issuers() {
 		if logins, err = keys.Merge(logins, it.Keys.Public()); err != nil {
 			return nil, err
 		}
 	}
-	if _, err := keys.Merge(deployment, registry.Keys(), logins); err != nil {
+	if _, err := keys.Merge(deployment, internals, logins); err != nil {
 		return nil, err
 	}
 	// The main service takes the keys that GetInternalKeys and GetLoginKeys both
 	// return for the deployment's own, and trusts only those for tokens that do not
 	// say what they are (src/libs/oidc-provider/tokenKeys.ts).
-	if !keys.Covers(logins, deployment) || !keys.Covers(registry.Keys(), deployment) {
+	if !keys.Covers(logins, deployment) || !keys.Covers(internals, deployment) {
 		return nil, errors.New("a login issuer and the internal tokens have to keep the keys of JWKS_KEY")
+	}
+	for _, key := range logins.Keys {
+		if len(internals.Key(key.KeyID)) > 0 && len(deployment.Key(key.KeyID)) == 0 {
+			return nil, fmt.Errorf("the key %q is not in JWKS_KEY, so it cannot sign both logins and internal tokens", key.KeyID)
+		}
 	}
 
 	internal, forwarded, public := http.NewServeMux(), http.NewServeMux(), http.NewServeMux()

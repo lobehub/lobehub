@@ -3,6 +3,7 @@ import type { JSONWebKeySet, JWK, JWK_RSA_Public, JWTPayload, JWTVerifyOptions }
 import {
   calculateJwkThumbprint,
   createLocalJWKSet,
+  decodeJwt,
   decodeProtectedHeader,
   errors,
   importJWK,
@@ -139,13 +140,27 @@ const refreshServedKeys = () => {
     });
 };
 
+/** What a token says, before anything about it is checked. */
+const peek = (token: string): { kid?: string; payload: JWTPayload } => {
+  try {
+    return { kid: decodeProtectedHeader(token).kid, payload: decodeJwt(token) };
+  } catch {
+    // `verifyJwt` says what is wrong with the token.
+    return { payload: {} };
+  }
+};
+
 /**
  * The keys of the OIDC service. They are kept, so tokens that are already issued work while the
  * service does not answer. The service does not start when one id names two keys, so the id is
  * enough to find a key.
  */
-const getServedKeys = async (kid?: string) => {
-  const isKnown = () => served.some(({ keys }) => (kid ? hasKey(keys, kid) : keys.length > 0));
+const getServedKeys = async (token: string) => {
+  const { kid, payload } = peek(token);
+  // A key that is good for something else does not count: while the service restarts with a new
+  // key, one of the two answers can still be without it.
+  const isKnown = () =>
+    served.some(({ accepts, keys }) => (kid ? hasKey(keys, kid) && accepts(payload) : keys.length));
   if (isKnown()) {
     // Nobody waits for the refresh.
     if (Date.now() - loadedAt >= REFRESH_MS) refreshServedKeys();
@@ -157,21 +172,12 @@ const getServedKeys = async (kid?: string) => {
   return served;
 };
 
-const keyIdOf = (token: string) => {
-  try {
-    return decodeProtectedHeader(token).kid;
-  } catch {
-    // `verifyJwt` says what is wrong with the token.
-    return undefined;
-  }
-};
-
 /**
  * The keys to check a token with: those of the OIDC service in a deployment that has one, else
  * `JWKS_KEY`. Throws when there are none, which is not the fault of the token.
  */
 export const getVerificationKeys = async (token: string) =>
-  authEnv.OIDC_SERVICE_URL ? getServedKeys(keyIdOf(token)) : getConfiguredKeys();
+  authEnv.OIDC_SERVICE_URL ? getServedKeys(token) : getConfiguredKeys();
 
 const isSignatureVerificationError = (error: unknown) =>
   typeof error === 'object' &&

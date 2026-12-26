@@ -134,6 +134,23 @@ func TestTheKeysOfTheDeploymentStayInBothLists(t *testing.T) {
 			t.Errorf("%s with other keys only: %v", name, err)
 		}
 	}
+
+	// And no other key is, or the main service would trust it for everything.
+	both := business.Default()
+	both.Rules = func(d business.Deployment) (business.RulePolicy, error) {
+		policy, err := rules(d)
+		return rulesWithKeys{policy, other}, err
+	}
+	both.TokenTypes = func(_ business.Deployment, types map[string]business.TokenType) error {
+		types["own"] = business.TokenType{
+			Issuer: tokens.InternalIssuer, Purpose: "own", Keys: other,
+			TTL: time.Minute, MaxTTL: time.Minute, Callers: []string{"lobehub"},
+		}
+		return nil
+	}
+	if _, err := server.New(both, config, nil); err == nil || !strings.Contains(err.Error(), "another") {
+		t.Errorf("one other key for both: %v", err)
+	}
 }
 
 func newKeys(t *testing.T, kid string) *keys.Set {

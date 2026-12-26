@@ -276,6 +276,25 @@ describe('accepting a token of the service', () => {
     await expect(validateOIDCJWT('not-a-token')).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
   });
 
+  it.each([
+    ['logins', { iss: APP_ISSUER }],
+    ['internal tokens', { purpose: 'cli-sandbox' }],
+  ])('asks again when only one of two answers had the new key for %s', async (kind, claims) => {
+    const added = createKey('added');
+    const internal = { jwks: keySet(mainKey, added) };
+    const login = { issuers: [{ issuer: APP_ISSUER, jwks: keySet(mainKey, added) }] };
+    // The other answer came from a replica that still has the old settings.
+    if (kind === 'logins') service.getInternalKeys.mockResolvedValue(internal);
+    else service.getLoginKeys.mockResolvedValue(login);
+    const { validateOIDCJWT } = await load();
+    await validateOIDCJWT(await sign(mainKey, {}));
+
+    service.getInternalKeys.mockResolvedValue(internal);
+    service.getLoginKeys.mockResolvedValue(login);
+    vi.advanceTimersByTime(16_000);
+    await expect(validateOIDCJWT(await sign(added, claims))).resolves.toBeDefined();
+  });
+
   it('asks once for keys, whoever sends unknown ones', async () => {
     const { validateOIDCJWT } = await load();
     const unknown = await sign(createKey('unknown'), {});
