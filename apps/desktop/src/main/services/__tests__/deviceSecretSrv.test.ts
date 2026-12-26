@@ -1,4 +1,5 @@
 import { generateClientKey, sealSecret, utf8Encode } from '@lobechat/secret-channel';
+import { safeStorage } from 'electron';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { App } from '@/core/App';
@@ -115,6 +116,17 @@ describe('DeviceSecretSrv', () => {
       shareKeychain();
       expect(service.getIdentity().identityKeyFp).toBe(before);
       expect(createService().service.getIdentity().identityKeyFp).toBe(before);
+    });
+
+    it('fails instead of replacing a per-app identity it cannot decrypt', () => {
+      const { service } = createService();
+      service.getIdentity();
+      shareKeychain();
+      vi.spyOn(safeStorage, 'decryptString').mockImplementationOnce(() => {
+        throw new Error('cannot decrypt');
+      });
+      expect(() => service.getIdentity()).toThrow('cannot decrypt');
+      expect(keychain.addSeed).not.toHaveBeenCalled();
     });
 
     it('fails instead of taking another identity when the shared keychain cannot be read', () => {

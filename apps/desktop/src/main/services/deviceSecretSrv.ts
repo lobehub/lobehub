@@ -154,12 +154,10 @@ export default class DeviceSecretSrv extends ServiceModule implements ServiceLif
   /** This app's old per-app seed, if one was stored before the shared key; used once to migrate. */
   private legacySeed(): Uint8Array | null {
     const stored = this.storedIdentity();
-    if (!stored || !safeStorage.isEncryptionAvailable()) return null;
-    try {
-      return fromBase64Url(safeStorage.decryptString(Buffer.from(stored.wrappedSeed, 'base64')));
-    } catch {
-      return null;
-    }
+    // A stored seed that cannot be decrypted throws: replacing it would break every existing pin.
+    return stored
+      ? fromBase64Url(safeStorage.decryptString(Buffer.from(stored.wrappedSeed, 'base64')))
+      : null;
   }
 
   private createLegacyIdentity(): StoredDeviceSecretIdentity {

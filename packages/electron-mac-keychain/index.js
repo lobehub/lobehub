@@ -3,9 +3,7 @@
 
 const { loadNativeBinding } = require('@lobechat/napi-loader');
 
-// Both apps are signed by team 4684H589ZU and declare this group in `keychain-access-groups`.
-const ACCESS_GROUP = '4684H589ZU.com.lobehub.device-secret';
-const ITEM = ['com.lobehub.device-secret', 'identity-seed', ACCESS_GROUP];
+const SERVICE = 'com.lobehub.device-secret';
 
 const SUCCESS = 0;
 const DUPLICATE_ITEM = -25299;
@@ -17,16 +15,22 @@ const binding =
     ? loadNativeBinding({ dirname: __dirname, packageName: require('./package.json').name })
     : null;
 
+// `<team>.com.lobehub.device-secret`. The team comes from APPLE_TEAM_ID when electron-builder signs
+// the app; reading it back from the signature keeps core OTA builds, which do not get that
+// variable, on the same group.
+const accessGroup = binding?.accessGroups().find((group) => group.endsWith(`.${SERVICE}`));
+const ITEM = [SERVICE, 'identity-seed', accessGroup];
+
 const check = (action, status) => {
   if (status !== SUCCESS)
     throw new Error(`Could not ${action} the shared device identity (OSStatus ${status})`);
 };
 
-// The addon loads on any macOS build, so only an actual read tells whether this build may use the
-// group. Every other failure (e.g. a locked keychain) throws: treating it as "empty" or
-// "unavailable" would silently give the device another identity.
+// The addon loads on any macOS build, also one not signed for the group. Failures other than a
+// missing permission (e.g. a locked keychain) throw: treating them as "empty" or "unavailable"
+// would silently give the device another identity.
 const readSeed = () => {
-  if (!binding) return { state: 'unavailable' };
+  if (!accessGroup) return { state: 'unavailable' };
   const result = binding.read(...ITEM);
   if (typeof result !== 'number') return { seed: result, state: 'found' };
   if (result === ITEM_NOT_FOUND) return { state: 'empty' };

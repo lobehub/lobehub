@@ -27,6 +27,24 @@ static NSDictionary *BaseQuery(const Napi::CallbackInfo &info) {
   };
 }
 
+// accessGroups() -> string[]
+// The keychain groups this process is signed for; empty when it is signed for none.
+static Napi::Value AccessGroups(const Napi::CallbackInfo &info) {
+  Napi::Env env = info.Env();
+  Napi::Array groups = Napi::Array::New(env);
+  SecTaskRef task = SecTaskCreateFromSelf(kCFAllocatorDefault);
+  if (task == NULL) return groups;
+  id value = (__bridge_transfer id)SecTaskCopyValueForEntitlement(
+      task, CFSTR("keychain-access-groups"), NULL);
+  CFRelease(task);
+  if (![value isKindOfClass:[NSArray class]]) return groups;
+  for (id group in (NSArray *)value) {
+    if ([group isKindOfClass:[NSString class]])
+      groups.Set(groups.Length(), Napi::String::New(env, [group UTF8String]));
+  }
+  return groups;
+}
+
 // read(service, account, group) -> Buffer | OSStatus (never errSecSuccess)
 static Napi::Value Read(const Napi::CallbackInfo &info) {
   Napi::Env env = info.Env();
@@ -87,6 +105,7 @@ static Napi::Value Remove(const Napi::CallbackInfo &info) {
 }
 
 static Napi::Object Init(Napi::Env env, Napi::Object exports) {
+  exports.Set("accessGroups", Napi::Function::New(env, AccessGroups));
   exports.Set("read", Napi::Function::New(env, Read));
   exports.Set("add", Napi::Function::New(env, Add));
   exports.Set("write", Napi::Function::New(env, Write));
