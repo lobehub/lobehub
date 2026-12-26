@@ -149,9 +149,35 @@ describe('useAgentIdentityForm', () => {
     await act(async () => {
       await result.current.save();
     });
-    expect(mocks.updateAgentChatConfigById).toHaveBeenCalledExactlyOnceWith('agent-a', {
-      speakingStyle: '',
+    expect(mocks.updateAgentChatConfigById).toHaveBeenCalledExactlyOnceWith(
+      'agent-a',
+      { speakingStyle: '' },
+      { rethrow: true, showErrorMessage: false },
+    );
+  });
+
+  it('keeps the form open when the speaking style fails to save, and retries it', async () => {
+    const { result, onSaved, rerender } = setup();
+    act(() => result.current.setSpeakingStyle('短句'));
+    // The store applies the value before the request answers and keeps it when the request fails.
+    mocks.updateAgentChatConfigById.mockImplementationOnce(async () => {
+      mocks.agentMap['agent-a'].speakingStyle = '短句';
+      throw new Error('network');
     });
+
+    await act(async () => {
+      await result.current.save();
+    });
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(result.current.error).toBeTruthy();
+    expect(mocks.refreshAgentConfig).toHaveBeenCalledWith('agent-a');
+
+    rerender();
+    await act(async () => {
+      await result.current.save();
+    });
+    expect(mocks.updateAgentChatConfigById).toHaveBeenCalledTimes(2);
+    expect(onSaved).toHaveBeenCalledOnce();
   });
 
   it('does not offer a speaking style to an agent whose runtime never reads it', () => {

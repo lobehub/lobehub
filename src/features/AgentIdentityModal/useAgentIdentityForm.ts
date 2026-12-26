@@ -47,6 +47,9 @@ export const useAgentIdentityForm = ({ agentId, onSaved }: UseAgentIdentityFormO
   const [title, setTitle] = useState(meta.title || '');
   const [description, setDescription] = useState(meta.description || '');
   const [speakingStyle, setSpeakingStyle] = useState(savedSpeakingStyle);
+  // Compared with the value the form opened on: the store already holds the new one after a failed
+  // save, which would make a retry skip it.
+  const [openedSpeakingStyle] = useState(savedSpeakingStyle);
   const [nextSlug, setNextSlug] = useState(slug || '');
   const [error, setError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
@@ -81,8 +84,19 @@ export const useAgentIdentityForm = ({ agentId, onSaved }: UseAgentIdentityFormO
         title: title.trim(),
       });
       const nextStyle = speakingStyle.trim();
-      if (speakingStyleSupported && nextStyle !== savedSpeakingStyle)
-        await updateChatConfig(agentId, { speakingStyle: nextStyle });
+      if (speakingStyleSupported && nextStyle !== openedSpeakingStyle) {
+        try {
+          await updateChatConfig(
+            agentId,
+            { speakingStyle: nextStyle },
+            { rethrow: true, showErrorMessage: false },
+          );
+        } catch (error) {
+          // The store keeps the unsaved value; take the saved one back before the form reports it.
+          void refreshAgentConfig(agentId);
+          throw error;
+        }
+      }
       onSaved();
     } catch {
       setError(t('settingAgent.identity.saveFailed'));
