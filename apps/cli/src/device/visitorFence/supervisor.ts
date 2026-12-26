@@ -10,7 +10,8 @@
  *
  * - Landlock (ABI >= 6) names the only paths that can be opened, the single
  *   TCP port that can be connected to (this device's egress proxy), and keeps
- *   signals and abstract sockets inside.
+ *   signals and abstract sockets inside. The rule knows the port, not the
+ *   address, so the proxy listens on a random one no service is expected on.
  * - seccomp closes what Landlock does not cover: unix sockets (the machine's
  *   own control socket), UDP, MPTCP and TCP Fast Open (both skip the TCP port
  *   rule), io_uring, inotify, SysV/POSIX IPC and keyrings shared by the uid,
@@ -19,11 +20,13 @@
  * The supervisor stays outside the fence. It ends every descendant when its
  * stdin closes, so nothing outlives the CLI process that started it.
  *
- * Still visible from inside: whether a path the visitor can already name exists
- * (`stat`). Its content and any directory listing are refused.
+ * Still possible from inside, on a path the visitor can already name: seeing
+ * whether it exists (`stat`), and changing its times or giving it a mode that
+ * keeps every access of the owner. Its content and any directory listing are
+ * refused, and nothing outside the visitor's directory can be written.
  */
 export const visitorFenceSupervisor = String.raw`
-import ctypes, errno, json, os, resource, select, signal, socket, struct, sys, time
+import ctypes, errno, json, os, resource, select, shutil, signal, socket, struct, sys, time
 
 libc = ctypes.CDLL(None, use_errno=True)
 libc.syscall.restype = ctypes.c_long
@@ -41,6 +44,7 @@ def prctl(option, arg):
 FS_READ = 1 << 0 | 1 << 2 | 1 << 3                     # execute, read file, read dir
 FS_ALL = (1 << 16) - 1                                 # every right up to ABI 5
 FS_FILE = 1 << 0 | 1 << 1 | 1 << 2 | 1 << 14 | 1 << 15 # the rights a single file takes
+FS_DELETE = FS_READ | 1 << 4 | 1 << 5                  # and remove dirs and files
 FS_WRITE = FS_ALL & ~(1 << 6 | 1 << 11 | 1 << 15)      # no device nodes, no device ioctl
 NET_BIND, NET_CONNECT = 1, 2
 
@@ -67,7 +71,10 @@ def apply_landlock(policy):
         for path in policy['systemPaths']: allow_path(ruleset, path, FS_READ, True)
         for path in policy['devicePaths']: allow_path(ruleset, path, 1 << 1 | 1 << 2 | 1 << 15, True)
         for path in policy['readPaths']: allow_path(ruleset, path, FS_READ, False)
-        allow_path(ruleset, policy['root'], FS_WRITE, False)
+        if policy.get('full'):
+            allow_path(ruleset, policy['root'], FS_DELETE, False)
+            allow_path(ruleset, os.path.join(policy['root'], '.tmp'), FS_WRITE, False)
+        else: allow_path(ruleset, policy['root'], FS_WRITE, False)
         port = (ctypes.c_uint64 * 2)(NET_CONNECT, policy['proxyPort'])
         syscall(445, ruleset, 2, ctypes.byref(port), 0)
         syscall(446, ruleset, 0)
@@ -233,6 +240,18 @@ def usage(root):
                 if entry.is_dir(follow_symlinks=False): queue.append(entry.path)
     return total
 
+def clear_temporary(root):
+    # A visitor can leave a link here; it goes, never what it points to.
+    path = os.path.join(root, '.tmp')
+    if os.path.islink(path) or os.path.isfile(path): os.unlink(path)
+    else: shutil.rmtree(path, ignore_errors=True)
+    os.makedirs(path, 0o700, exist_ok=True)
+
+def machine_full(policy):
+    # Every visitor has a limit, but not their number: the owner keeps the last of the disk.
+    disk = os.statvfs(policy['root'])
+    return disk.f_bavail * disk.f_frsize < policy['limits']['diskReserve']
+
 def start_worker(policy, file_size):
     pid = os.fork()
     if pid: return pid
@@ -265,18 +284,25 @@ def emit(event):
     try: os.write(1, (json.dumps(event) + '\n').encode())
     except OSError: pass
 
+FULL_MARGIN = 16 << 20
+
 def supervise(policy):
     limits = policy['limits']
     os.setsid()
     prctl(36, 1)  # PR_SET_CHILD_SUBREAPER: a daemonized grandchild comes back here
     signal.signal(signal.SIGTERM, lambda *_: (kill_tree(), os._exit(0)))
-    used = usage(policy['root'])
-    # Someone over the limit can still run commands to delete files, but not write new ones:
-    # only a command's own short output fits.
-    full = used > limits['disk']
-    ceiling = used + (16 << 20) if full else limits['disk']
-    emit({'event': 'usage', 'bytes': used})
-    worker = start_worker(policy, 65536 if full else limits['disk'])
+    is_full = lambda: usage(policy['root']) > limits['disk'] or machine_full(policy)
+    # The limit is noticed only after the write, so a full directory is closed to writes by the
+    # fence itself: a command there reads and deletes. Its own output goes to the temporary
+    # directory, emptied each time, so that nothing adds up from one session to the next.
+    full = is_full()
+    if full:
+        clear_temporary(policy['root'])
+        full = is_full()
+    policy['full'] = full
+    ceiling = usage(policy['root']) + FULL_MARGIN if full else limits['disk']
+    emit({'event': 'ready', 'full': full})
+    worker = start_worker(policy, FULL_MARGIN if full else limits['disk'])
     next_disk = 0
     dirty = False
     while True:
@@ -300,8 +326,7 @@ def supervise(policy):
             dirty = False
             used = usage(policy['root'])
             next_disk = time.monotonic() + max(2, 10 * (time.monotonic() - now))
-            emit({'event': 'usage', 'bytes': used})
-            if used > ceiling: over = 'disk'
+            if used > ceiling or (not full and machine_full(policy)): over = 'disk'
         if over:
             emit({'event': 'limit', 'kind': over})
             if over == 'disk': break  # the next fence starts with the full directory's own rules

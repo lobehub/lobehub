@@ -311,6 +311,10 @@ export class DeviceGateway {
     return visitorFence.listVisitorDirectories(this.clientGetter, ...args);
   }
 
+  endVisitorSessions(...args: DeviceRpcArgs<typeof visitorFence.endVisitorSessions>) {
+    return visitorFence.endVisitorSessions(this.clientGetter, ...args);
+  }
+
   removeVisitorDirectory(...args: DeviceRpcArgs<typeof visitorFence.removeVisitorDirectory>) {
     return visitorFence.removeVisitorDirectory(this.clientGetter, ...args);
   }

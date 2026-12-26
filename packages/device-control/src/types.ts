@@ -508,6 +508,8 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
    * already running in workspace mode) may omit it; the dispatcher then fails
    * the RPC with a clear reason.
    */
+  /** End every running visitor session of an Agent (`lh connect` only). */
+  endVisitorSessions?: (params: Pick<VisitorFence, 'agentId'>) => Promise<void>;
   enrollWorkspace?: (params: EnrollWorkspaceParams) => Promise<EnrollWorkspaceResult>;
   /** Where this client's app update stands: current version, stage, progress. */
   getAppUpdateState?: () => Promise<AppUpdateState>;

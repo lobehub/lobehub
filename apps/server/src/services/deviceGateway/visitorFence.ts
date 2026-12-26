@@ -53,6 +53,20 @@ export async function listVisitorDirectories(
   return result.data;
 }
 
+/** Ends what every visitor of the Agent still runs on the device, for terms that just changed. */
+export async function endVisitorSessions(
+  getClient: DeviceClientGetter,
+  { agentId, deviceId, timeout = 15_000, userId, workspaceId }: VisitorDirectoryDevice,
+): Promise<void> {
+  const client = getClient();
+  if (!client) throw new Error('Device gateway not configured');
+  const result = await client.invokeRpc(
+    { deviceId, timeout, userId, workspaceId },
+    { method: 'endVisitorSessions', params: { agentId } },
+  );
+  if (!result.success) throw new Error(result.error || 'Failed to end the visitor sessions');
+}
+
 export async function removeVisitorDirectory(
   getClient: DeviceClientGetter,
   {

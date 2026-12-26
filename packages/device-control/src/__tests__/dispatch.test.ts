@@ -1034,6 +1034,7 @@ describe('deviceRpcClients', () => {
     'runManagedCredentialCommand',
     'listVisitorDirectories',
     'removeVisitorDirectory',
+    'endVisitorSessions',
     'runVisitorFencedRpc',
   ];
 
@@ -1056,6 +1057,7 @@ describe('deviceRpcClients', () => {
       'runVisitorFencedRpc',
       'listVisitorDirectories',
       'removeVisitorDirectory',
+      'endVisitorSessions',
     ])
       await expect(executeDeviceRpc(method, fenced, makeDeps())).rejects.toThrow('cannot isolate');
 

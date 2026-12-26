@@ -192,6 +192,7 @@ export const DEVICE_RPC_METHODS = [
   'runVisitorFencedRpc',
   'listVisitorDirectories',
   'removeVisitorDirectory',
+  'endVisitorSessions',
   // Human-presence keep-alive for managed cloud machines: the daemon's
   // `rpc_request` activity hook renews the idle window for every RPC, so this
   // one only needs to arrive.
@@ -784,6 +785,12 @@ export const executeDeviceRpc = async (
     case 'listVisitorDirectories': {
       if (!deps.listVisitorDirectories) throw new Error(VISITOR_FENCE_UNSUPPORTED_MESSAGE);
       return deps.listVisitorDirectories(params as VisitorDirectoriesParams);
+    }
+
+    case 'endVisitorSessions': {
+      if (!deps.endVisitorSessions) throw new Error(VISITOR_FENCE_UNSUPPORTED_MESSAGE);
+      await deps.endVisitorSessions(params as { agentId: string });
+      return { success: true };
     }
 
     case 'removeVisitorDirectory': {

@@ -14,7 +14,7 @@ import {
   resolveSharedPaths,
 } from './directories';
 import { type EgressProxy, startEgressProxy } from './egressProxy';
-import { probeVisitorFence, VisitorFenceSession } from './fence';
+import { FULL_SESSION_NOTE, probeVisitorFence, VisitorFenceSession } from './fence';
 
 /** A visitor's background commands and shell output are kept this long after their last call. */
 const SESSION_IDLE_MS = 30 * 60 * 1000;
@@ -65,6 +65,8 @@ const callTimeout = (timeout: unknown) =>
  */
 export class VisitorFenceManager {
   private proxy?: Promise<EgressProxy>;
+  /** Sessions being opened, which take a place before they are in `active`. */
+  private opening = 0;
   private sessions = new Map<string, Promise<VisitorFenceSession>>();
   private sweeper?: NodeJS.Timeout;
   private supported?: Promise<boolean>;
@@ -88,10 +90,7 @@ export class VisitorFenceManager {
     } = JSON.parse(argumentsJson) as VisitorFencedToolArguments;
     const params = JSON.parse(toolArguments) as Record<string, unknown>;
     const session = await this.session(parseFence(fence));
-    if (session.full && WRITING_TOOLS.has(apiName))
-      throw new Error(
-        'This visitor directory is full. Delete files that are no longer needed, then try again.',
-      );
+    if (WRITING_TOOLS.has(apiName) && (await session.isFull())) throw new Error(FULL_SESSION_NOTE);
     const wait = callTimeout(timeout);
     return (await session.call(
       {
@@ -136,6 +135,15 @@ export class VisitorFenceManager {
     return { ...usage, refusedPaths: refused.flat(), supported };
   }
 
+  /** Owner's side: what was shared changed, so nothing started under the old terms goes on. */
+  async endSessions({ agentId }: Pick<VisitorFence, 'agentId'>): Promise<void> {
+    await Promise.all(
+      [...this.sessions]
+        .filter(([key]) => key.startsWith(`${agentId}/`))
+        .map(async ([, session]) => (await session.catch(() => undefined))?.close()),
+    );
+  }
+
   /** Owner's side: ends the visitor's session and deletes their directory. */
   async clear(target: Pick<VisitorFence, 'agentId' | 'visitorUserId'>): Promise<void> {
     const key = this.key(target);
@@ -163,7 +171,9 @@ export class VisitorFenceManager {
     const key = this.key(fence);
     const current = await this.sessions.get(key)?.catch(() => undefined);
     if (current && !current.closed) {
-      if (current.sharedKey === JSON.stringify(sharedPaths)) return current;
+      // A session that started full stays closed to writes, so the next call measures again.
+      const stale = !current.busy && (await current.isFull());
+      if (!stale && current.sharedKey === JSON.stringify(sharedPaths)) return current;
       // The owner changed what is shared. A fence cannot be changed once it stands, so the old
       // one ends with whatever it still runs: a directory taken back is out of reach at once.
       await current.close();
@@ -181,27 +191,33 @@ export class VisitorFenceManager {
   }
 
   private async open(fence: VisitorFence, sharedPaths: string[], forget: () => void) {
-    await this.makeRoom();
-    const [root, proxy] = await Promise.all([
-      ensureVisitorRoot(fence),
-      (this.proxy ??= startEgressProxy()),
-    ]);
-    const session: VisitorFenceSession = new VisitorFenceSession({
-      onExit: () => {
-        this.active.delete(session);
-        forget();
-      },
-      proxyPort: proxy.port,
-      root,
-      sharedPaths,
-    });
-    this.active.add(session);
-    this.sweeper ??= setInterval(() => this.sweep(), 60_000).unref();
-    return session;
+    this.opening += 1;
+    try {
+      await this.makeRoom();
+      const [root, proxy] = await Promise.all([
+        ensureVisitorRoot(fence),
+        (this.proxy ??= startEgressProxy()),
+      ]);
+      const session: VisitorFenceSession = new VisitorFenceSession({
+        onExit: () => {
+          this.active.delete(session);
+          forget();
+        },
+        proxyPort: proxy.port,
+        root,
+        sharedPaths,
+      });
+      this.active.add(session);
+      this.sweeper ??= setInterval(() => this.sweep(), 60_000).unref();
+      return session;
+    } finally {
+      this.opening -= 1;
+    }
   }
 
+  /** Called with this session already counted in `opening`. */
   private async makeRoom() {
-    if (this.active.size < MAX_SESSIONS) return;
+    if (this.active.size + this.opening <= MAX_SESSIONS) return;
     const [idle] = [...this.active]
       .filter((session) => !session.busy)
       .sort((a, b) => a.lastUsedAt - b.lastUsedAt);

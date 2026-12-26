@@ -74,12 +74,18 @@ export const visitorFenceLimits = (totalMemory = os.totalmem()) => ({
   /** Of one process; a build or a render fits, an endless loop ends. */
   cpuSeconds: 60 * 60,
   disk: VISITOR_DISK_LIMIT_BYTES,
+  /** Free space of the machine no visitor may take. */
+  diskReserve: 2 * 1024 * MIB,
   memory: Math.round(Math.max(768 * MIB, Math.min(2048 * MIB, totalMemory / 4))),
   processes: 128,
 });
 
+const FULL_NOTE = `This visitor directory is full (${VISITOR_DISK_LIMIT_BYTES / 1024 ** 3} GB), or this machine has no space left for visitors.`;
+/** For a session that started full, whose failed writes say only "Permission denied". */
+export const FULL_SESSION_NOTE = `${FULL_NOTE} Until files that are no longer needed are deleted, a call can only read and delete.`;
+
 const LIMIT_NOTES = {
-  disk: `This visitor directory is full (${VISITOR_DISK_LIMIT_BYTES / 1024 ** 3} GB). The running commands were stopped. Delete files that are no longer needed, then try again.`,
+  disk: `${FULL_NOTE} The running commands were stopped. Delete files that are no longer needed, then try again.`,
   memory:
     'The running commands used more memory than a visitor session may have and were stopped. Process the data in smaller parts.',
   processes:
@@ -159,6 +165,44 @@ export interface VisitorFenceSessionOptions {
   sharedPaths: string[];
 }
 
+/** What the supervisor holds the worker to; it receives this as its first line of input. */
+export const visitorFencePolicy = ({
+  proxyPort,
+  root,
+  sharedPaths,
+}: Pick<VisitorFenceSessionOptions, 'proxyPort' | 'root' | 'sharedPaths'>) => {
+  const { entrypoint, node, packageRoot } = cliLaunch();
+  const proxy = `http://127.0.0.1:${proxyPort}`;
+  return {
+    argv: [node, entrypoint, 'visitor-worker'],
+    devicePaths: DEVICE_PATHS,
+    // Built from nothing: the machine's own environment holds its sign-in and the owner's keys.
+    env: {
+      ALL_PROXY: proxy,
+      // The system's git configuration is the machine owner's, and git stops on one it may not read.
+      GIT_CONFIG_NOSYSTEM: '1',
+      HOME: root,
+      HTTPS_PROXY: proxy,
+      HTTP_PROXY: proxy,
+      LANG: 'C.UTF-8',
+      LOGNAME: 'visitor',
+      NODE_USE_ENV_PROXY: '1',
+      PATH: `${path.join(root, '.local/bin')}:/usr/local/bin:/usr/bin:/bin`,
+      SHELL: '/bin/bash',
+      TMPDIR: path.join(root, '.tmp'),
+      USER: 'visitor',
+      all_proxy: proxy,
+      http_proxy: proxy,
+      https_proxy: proxy,
+    },
+    limits: visitorFenceLimits(),
+    proxyPort,
+    readPaths: [packageRoot, node, ...sharedPaths],
+    root,
+    systemPaths: SYSTEM_PATHS,
+  };
+};
+
 interface PendingCall {
   reject: (error: Error) => void;
   resolve: (data: unknown) => void;
@@ -167,49 +211,24 @@ interface PendingCall {
 /** The fence of one visitor, with the worker behind it. */
 export class VisitorFenceSession {
   activeShells = 0;
-  bytes = 0;
   closed = false;
   lastUsedAt = Date.now();
   readonly sharedKey: string;
 
   private child: ChildProcess;
+  private full = false;
   private limit?: LimitKind;
+  private markReady!: () => void;
+  private readonly ready = new Promise<void>((resolve) => {
+    this.markReady = resolve;
+  });
   private nextId = 1;
   private pending = new Map<number, PendingCall>();
   private stderr = '';
 
   constructor({ onExit, proxyPort, root, sharedPaths }: VisitorFenceSessionOptions) {
     this.sharedKey = JSON.stringify(sharedPaths);
-    const { entrypoint, node, packageRoot } = cliLaunch();
-    const proxy = `http://127.0.0.1:${proxyPort}`;
-    const policy = {
-      argv: [node, entrypoint, 'visitor-worker'],
-      devicePaths: DEVICE_PATHS,
-      // Built from nothing: the machine's own environment holds its sign-in and the owner's keys.
-      env: {
-        ALL_PROXY: proxy,
-        // The system's git configuration is the machine owner's, and git stops on one it may not read.
-        GIT_CONFIG_NOSYSTEM: '1',
-        HOME: root,
-        HTTPS_PROXY: proxy,
-        HTTP_PROXY: proxy,
-        LANG: 'C.UTF-8',
-        LOGNAME: 'visitor',
-        NODE_USE_ENV_PROXY: '1',
-        PATH: `${path.join(root, '.local/bin')}:/usr/local/bin:/usr/bin:/bin`,
-        SHELL: '/bin/bash',
-        TMPDIR: path.join(root, '.tmp'),
-        USER: 'visitor',
-        all_proxy: proxy,
-        http_proxy: proxy,
-        https_proxy: proxy,
-      },
-      limits: visitorFenceLimits(),
-      proxyPort,
-      readPaths: [packageRoot, node, ...sharedPaths],
-      root,
-      systemPaths: SYSTEM_PATHS,
-    };
+    const policy = visitorFencePolicy({ proxyPort, root, sharedPaths });
     this.child = spawn(PYTHON, PYTHON_ARGS, {
       cwd: '/',
       env: { LANG: 'C.UTF-8' } as unknown as NodeJS.ProcessEnv,
@@ -238,9 +257,13 @@ export class VisitorFenceSession {
     return this.pending.size > 0 || this.activeShells > 0;
   }
 
-  /** The supervisor's own first line says the disk is over its limit. */
-  get full() {
-    return this.bytes > VISITOR_DISK_LIMIT_BYTES;
+  /**
+   * Whether this session started with no space left, so that it only reads and deletes; one that
+   * fills up later is ended. Known once the supervisor's first line arrives.
+   */
+  async isFull(): Promise<boolean> {
+    await this.ready;
+    return this.full;
   }
 
   async call(request: Omit<VisitorWorkerRequest, 'id'>, timeoutMs: number): Promise<unknown> {
@@ -279,13 +302,17 @@ export class VisitorFenceSession {
   }
 
   private withLimitNote(data: unknown): unknown {
-    if (!this.limit || !data || typeof data !== 'object' || !('content' in data)) return data;
+    const note = this.limit ? LIMIT_NOTES[this.limit] : this.full && FULL_SESSION_NOTE;
+    if (!note || !data || typeof data !== 'object' || !('content' in data)) return data;
     const { content } = data as { content?: unknown };
-    return { ...data, content: `${content ?? ''}\n\n${LIMIT_NOTES[this.limit]}`.trim() };
+    return { ...data, content: `${content ?? ''}\n\n${note}`.trim() };
   }
 
   private onSupervisorEvent(event: Record<string, unknown>) {
-    if (event.event === 'usage' && typeof event.bytes === 'number') this.bytes = event.bytes;
+    if (event.event === 'ready') {
+      this.full = event.full === true;
+      this.markReady();
+    }
     if (event.event === 'limit' && String(event.kind) in LIMIT_NOTES)
       this.limit = event.kind as LimitKind;
   }
@@ -333,6 +360,7 @@ export class VisitorFenceSession {
   private finish(reason?: string) {
     if (this.closed) return;
     this.closed = true;
+    this.markReady();
     this.activeShells = 0;
     const detail = reason || this.stderr.trim();
     // For the machine's owner. The visitor is told only that it ended: the detail names paths

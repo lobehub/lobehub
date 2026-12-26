@@ -399,6 +399,14 @@ const cases: RpcCase[] = [
     },
   },
   {
+    address: address(15_000),
+    call: (g) => g.endVisitorSessions({ ...base, agentId: 'agt_1' }),
+    failure: fileThrow('Failed to end the visitor sessions'),
+    name: 'endVisitorSessions',
+    payload: { method: 'endVisitorSessions', params: { agentId: 'agt_1' } },
+    success: undefined,
+  },
+  {
     address: address(60_000),
     call: (g) => g.removeVisitorDirectory({ ...base, agentId: 'agt_1', visitorUserId: 'visitor' }),
     failure: fileThrow('Failed to remove the visitor directory'),

@@ -11,6 +11,7 @@ import { visitorFences } from '../../device/visitorFence';
 
 /** The device RPCs that need nothing of the connection they arrive on. */
 export const connectionlessDeviceControlDeps = {
+  endVisitorSessions: (target) => visitorFences.endSessions(target),
   getLocalFilePreview: defaultGetLocalFilePreview,
   getProjectFileIndex: defaultGetProjectFileIndex,
   listHeterogeneousAgentModels: (params) =>

@@ -4,6 +4,7 @@ import type * as DirectoriesModule from './directories';
 import { VISITOR_FENCE_UNSUPPORTED, VisitorFenceManager } from './index';
 
 const mocks = vi.hoisted(() => ({
+  full: false,
   probe: vi.fn(),
   removeVisitorDirectory: vi.fn(),
   sessions: [] as any[],
@@ -23,11 +24,13 @@ vi.mock('./directories', async (importOriginal) => ({
   },
 }));
 vi.mock('./fence', () => ({
+  FULL_SESSION_NOTE: 'This visitor directory is full',
   probeVisitorFence: mocks.probe,
   VisitorFenceSession: class {
     busy = false;
     closed = false;
-    full = false;
+    full = mocks.full;
+    isFull = async () => this.full;
     lastUsedAt = Date.now();
     sharedKey: string;
     call = vi.fn(async () => ({ content: 'ran', success: true }));
@@ -53,6 +56,7 @@ const call = (overrides = {}, apiName = 'runCommand') =>
 
 let manager: VisitorFenceManager;
 beforeEach(() => {
+  mocks.full = false;
   mocks.sessions.length = 0;
   mocks.removeVisitorDirectory.mockReset();
   mocks.probe.mockResolvedValue(true);
@@ -96,11 +100,43 @@ describe('VisitorFenceManager', () => {
   });
 
   it('writes nothing more into a full directory, but still runs a delete', async () => {
-    await manager.executeTool(call());
-    mocks.sessions[0].full = true;
+    mocks.full = true;
 
     await expect(manager.executeTool(call({}, 'writeFile'))).rejects.toThrow('full');
     await expect(manager.executeTool(call())).resolves.toMatchObject({ content: 'ran' });
+  });
+
+  it('measures a full directory again on the next call, and keeps one with space', async () => {
+    await manager.executeTool(call());
+    await manager.executeTool(call());
+    expect(mocks.sessions).toHaveLength(1);
+
+    mocks.sessions[0].full = true;
+    await manager.executeTool(call({}, 'writeFile'));
+    expect(mocks.sessions.map((session) => session.closed)).toEqual([true, false]);
+
+    // What still runs there is not cut off by it.
+    Object.assign(mocks.sessions[1], { busy: true, full: true });
+    await expect(manager.executeTool(call({}, 'writeFile'))).rejects.toThrow('full');
+    expect(mocks.sessions).toHaveLength(2);
+  });
+
+  it('serves no more visitors at once than it may, however they arrive', async () => {
+    const visitors = Array.from({ length: 14 }, (_, index) => `user_${index}`);
+    const busy = visitors.map((visitorUserId) => manager.executeTool(call({ visitorUserId })));
+    const answers = await Promise.allSettled(busy);
+
+    expect(mocks.sessions.filter((session) => !session.closed).length).toBeLessThanOrEqual(12);
+    expect(answers.some(({ status }) => status === 'fulfilled')).toBe(true);
+  });
+
+  it("ends every visitor of the Agent, and no other Agent's, when the owner takes access back", async () => {
+    await manager.executeTool(call());
+    await manager.executeTool(call({ visitorUserId: 'user_2' }));
+    await manager.executeTool(call({ agentId: 'agt_10' }));
+
+    await manager.endSessions({ agentId: 'agt_1' });
+    expect(mocks.sessions.map((session) => session.closed)).toEqual([true, true, false]);
   });
 
   it('runs only the RPCs a visitor may make', async () => {
