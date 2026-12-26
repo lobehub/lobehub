@@ -48,7 +48,21 @@ const AgentPickerStep = memo<AgentPickerStepProps>(({ onBack }) => {
   const categoryHints = useMemo(() => interestsToCategoryHints(interests), [interests]);
   const [requestId] = useState(() => Math.random().toString(36).slice(2));
 
-  const { data: allTemplates = EMPTY_TEMPLATES, error, isLoading } = useOnboardingAgentTemplates();
+  const { data, error, isLoading, isValidating, mutate } = useOnboardingAgentTemplates();
+  const allTemplates = data ?? EMPTY_TEMPLATES;
+  const catalogFailed = !!error && !data?.length;
+  const [retryFailed, setRetryFailed] = useState(false);
+
+  const retryCatalog = async () => {
+    setRetryFailed(false);
+    try {
+      // SWR can resolve with the previous cache value when revalidation fails.
+      const refreshed = await mutate();
+      if (!refreshed?.length) setRetryFailed(true);
+    } catch {
+      setRetryFailed(true);
+    }
+  };
 
   const orderedTemplates = useMemo(
     () => getTemplatesByCategoryPriority(allTemplates, categoryHints),
@@ -67,12 +81,13 @@ const AgentPickerStep = memo<AgentPickerStepProps>(({ onBack }) => {
   }, [orderedTemplates]);
 
   const [active, setActive] = useState<ActiveCategory>('all');
+  const category = active === 'all' || availableCategories.includes(active) ? active : 'all';
   const visibleTemplates = useMemo(
     () =>
-      active === 'all'
+      category === 'all'
         ? orderedTemplates
-        : orderedTemplates.filter((tpl) => tpl.category === active),
-    [active, orderedTemplates],
+        : orderedTemplates.filter((tpl) => tpl.category === category),
+    [category, orderedTemplates],
   );
 
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
@@ -142,7 +157,7 @@ const AgentPickerStep = memo<AgentPickerStepProps>(({ onBack }) => {
   }, [onBack]);
 
   const showLoading = isLoading && allTemplates.length === 0;
-  const showEmpty = !isLoading && visibleTemplates.length === 0;
+  const showEmpty = visibleTemplates.length === 0;
 
   return (
     <Flexbox gap={16}>
@@ -153,18 +168,29 @@ const AgentPickerStep = memo<AgentPickerStepProps>(({ onBack }) => {
         {t('agentPicker.subtitle')}
       </Text>
 
-      {showLoading ? (
+      {catalogFailed ? (
+        <Flexbox className={styles.empty} gap={8}>
+          <span role="alert">
+            {retryFailed
+              ? t('agentPicker.retryFailed')
+              : tTool('agentMarketplace.picker.failedToLoad')}
+          </span>
+          <Button
+            disabled={!!pending || isValidating}
+            loading={isValidating}
+            onClick={retryCatalog}
+          >
+            {t('agentPicker.retry')}
+          </Button>
+        </Flexbox>
+      ) : showLoading ? (
         <AgentPickerSkeleton />
       ) : showEmpty ? (
-        <div className={styles.empty}>
-          {error
-            ? tTool('agentMarketplace.picker.failedToLoad')
-            : tTool('agentMarketplace.picker.empty')}
-        </div>
+        <div className={styles.empty}>{tTool('agentMarketplace.picker.empty')}</div>
       ) : (
         <>
           <CategoryFilter
-            active={active}
+            active={category}
             allLabel={t('agentPicker.allCategories')}
             categories={availableCategories}
             onChange={setActive}
