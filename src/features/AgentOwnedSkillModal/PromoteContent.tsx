@@ -15,11 +15,13 @@ export interface PromoteAgentOwnedSkillContentProps {
   /** Workspace mode asks who may see the skill; personal mode stores it private. */
   inWorkspace: boolean;
   name: string;
+  /** Runs once the skill has moved to the library. */
+  onPromoted?: () => void;
   skillId: string;
 }
 
 const PromoteAgentOwnedSkillContent = memo<PromoteAgentOwnedSkillContentProps>(
-  ({ agentId, inWorkspace, name, skillId }) => {
+  ({ agentId, inWorkspace, name, onPromoted, skillId }) => {
     const { t } = useTranslation(['chat', 'common']);
     const { close } = useModalContext();
     const [visibility, setVisibility] = useState<SkillVisibility>('private');
@@ -39,6 +41,7 @@ const PromoteAgentOwnedSkillContent = memo<PromoteAgentOwnedSkillContentProps>(
         });
         toast.success(t('agentOwnedSkill.promote.success', { name }));
         close();
+        onPromoted?.();
       } catch (e) {
         // Keep the dialog open so the choice can be retried as-is.
         const code = errorCode(e);

@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => {
   const spans = { ended: [] as string[], failed: [] as string[] };
 
   return {
+    buildHeteroExpertiseContext: vi.fn(),
     gated,
     getFullFileUrl: vi.fn(),
     getGoalGraph: vi.fn(),
@@ -103,6 +104,10 @@ vi.mock('../projectContext', () => ({
   buildHeteroProjectContext: vi.fn().mockResolvedValue(undefined),
 }));
 
+vi.mock('./expertiseContext', () => ({
+  buildHeteroExpertiseContext: mocks.buildHeteroExpertiseContext,
+}));
+
 vi.mock('../finalizeHeteroDispatchError', () => ({ finalizeHeteroDispatchError: vi.fn() }));
 
 const createDeps = () => {
@@ -116,10 +121,21 @@ const createDeps = () => {
     },
   };
   const topicModel = {
-    findById: vi.fn(mocks.gated('topic', () => ({ metadata: { repos: ['lobehub/lobehub'] } }))),
+    findById: vi.fn<() => Promise<{ metadata?: { repos?: string[] } }>>(
+      mocks.gated('topic', () => ({ metadata: { repos: ['lobehub/lobehub'] } })),
+    ),
   };
   const messageModel = {
-    query: vi.fn(
+    query: vi.fn<
+      () => Promise<
+        Array<{
+          content: string;
+          fileList?: Array<{ name: string; url: string }>;
+          id: string;
+          role: string;
+        }>
+      >
+    >(
       mocks.gated('history', () => [
         { content: 'earlier question', id: 'm-1', role: 'user' },
         { content: 'earlier answer', id: 'm-2', role: 'assistant' },
@@ -163,6 +179,7 @@ beforeEach(() => {
   mocks.signHeteroOperationJWT.mockImplementation(mocks.gated('sign_operation_jwt', () => 'jwt'));
   mocks.resolveSandboxSessionConfig.mockResolvedValue(undefined);
   mocks.resolveInlineImages.mockResolvedValue([]);
+  mocks.buildHeteroExpertiseContext.mockResolvedValue(undefined);
 });
 
 describe('prepareHeteroRun — overlapping reads', () => {
@@ -383,6 +400,124 @@ describe('prepareHeteroRun — overlapping reads', () => {
 
     expect(prepared.heteroParams.imageList).toBeUndefined();
     expect(prepared.heteroParams.jwt).toBe('jwt');
+  });
+
+  it("opens the CLI's turn with when the user sent it, ahead of the device it came from", async () => {
+    const { deps, messageModel, topicModel } = createDeps();
+    deps.getMarketService.mockRejectedValue(new Error('market down'));
+    messageModel.query.mockResolvedValue([]);
+    topicModel.findById.mockResolvedValue({ metadata: {} });
+    mocks.getResumeSessionId.mockResolvedValue(undefined);
+    mocks.signHeteroOperationJWT.mockResolvedValue('jwt');
+
+    const prepared = await prepareHeteroRun(
+      deps,
+      {
+        ...ctx,
+        userMessageMetadata: {
+          sentAt: { time: '2026-12-11T23:52:07+08:00', timezone: 'Asia/Shanghai' },
+          sourceDevice: { id: 'dev-1' },
+        },
+      },
+      input,
+      'op-1',
+      inSandbox,
+    );
+
+    const systemContext = prepared.heteroParams.systemContext as string;
+    expect(systemContext).toContain(
+      '<sent_at time="2026-12-11T23:52:07+08:00" weekday="Friday" timezone="Asia/Shanghai" />',
+    );
+    expect(systemContext.indexOf('<sent_at')).toBeLessThan(
+      systemContext.indexOf('<sent_from_device'),
+    );
+  });
+
+  describe('learned expertise', () => {
+    const settleReads = () => {
+      const { deps, messageModel, topicModel } = createDeps();
+      deps.getMarketService.mockRejectedValue(new Error('no market'));
+      messageModel.query.mockResolvedValue([]);
+      topicModel.findById.mockResolvedValue({ metadata: {} });
+      mocks.getResumeSessionId.mockResolvedValue(undefined);
+      mocks.signHeteroOperationJWT.mockResolvedValue('jwt');
+      return deps;
+    };
+    const expertise = '<expertise>\n<domain id="release-notes">P-01</domain>\n</expertise>';
+
+    // The external agent never reaches `operationPrep`, which builds the
+    // expertise snapshot for built-in agents: the self-evolved rules must
+    // still open its turn, on the sandbox and the device path alike.
+    it("opens the external agent's turn with its learned expertise, after the agent's own context", async () => {
+      const deps = settleReads();
+      mocks.buildHeteroExpertiseContext.mockResolvedValue(expertise);
+
+      const prepared = await prepareHeteroRun(
+        deps,
+        {
+          ...ctx,
+          agentConfig: {
+            agencyConfig: { heterogeneousProvider: { systemContext: 'Agent rules first.' } },
+            id: 'agent-1',
+          },
+        },
+        input,
+        'op-1',
+        inSandbox,
+      );
+
+      expect(mocks.buildHeteroExpertiseContext).toHaveBeenCalledWith(deps, {
+        agentId: 'agent-1',
+        shareGate: undefined,
+        trigger: 'chat',
+      });
+      // The device dispatch builds its own context from this.
+      expect(prepared.expertiseContext).toBe(expertise);
+      const systemContext = prepared.heteroParams.systemContext as string;
+      expect(systemContext).toContain(expertise);
+      expect(systemContext.indexOf('Agent rules first.')).toBeLessThan(
+        systemContext.indexOf('<expertise>'),
+      );
+    });
+
+    it('reads the reviewed agent for an Agent Signal run', async () => {
+      const deps = settleReads();
+
+      await prepareHeteroRun(
+        deps,
+        { ...ctx, appContext: { agentSignal: { agentId: 'agent-reviewed' } } },
+        input,
+        'op-1',
+        inSandbox,
+      );
+
+      expect(mocks.buildHeteroExpertiseContext).toHaveBeenCalledWith(
+        deps,
+        expect.objectContaining({ agentId: 'agent-reviewed' }),
+      );
+    });
+
+    // A resumed CLI session kept the block its first turn received: another
+    // copy every turn would stack up in the session and double the payload.
+    it('leaves a resumed session to the copy it already has, and keeps it for the fresh fallback', async () => {
+      const deps = settleReads();
+      mocks.getResumeSessionId.mockResolvedValue('cc-sess');
+      mocks.buildHeteroExpertiseContext.mockResolvedValue(expertise);
+
+      const prepared = await prepareHeteroRun(deps, ctx, input, 'op-1', inSandbox);
+
+      expect(prepared.heteroParams.systemContext ?? '').not.toContain('<expertise>');
+      const fallback = prepared.heteroParams.resumeFallbackSystemContext as string;
+      expect(fallback.split('<expertise>')).toHaveLength(2);
+    });
+
+    it('dispatches without the block when there is no expertise to inject', async () => {
+      const deps = settleReads();
+
+      const prepared = await prepareHeteroRun(deps, ctx, input, 'op-1', inSandbox);
+
+      expect(prepared.heteroParams.systemContext ?? '').not.toContain('<expertise>');
+    });
   });
 
   it.each([

@@ -93,7 +93,7 @@
     "./upstage": "./src/aiModels/upstage.ts",
     "./v0": "./src/aiModels/v0.ts",
     "./vercelaigateway": "./src/aiModels/vercelaigateway/index.ts",
-    "./vertexai": "./src/aiModels/vertexai.ts",
+    "./vertexai": "./src/aiModels/vertexai/index.ts",
     "./vllm": "./src/aiModels/vllm.ts",
     "./volcengine": "./src/aiModels/volcengine/index.ts",
     "./volcengineCodingPlan": "./src/aiModels/volcengineCodingPlan.ts",

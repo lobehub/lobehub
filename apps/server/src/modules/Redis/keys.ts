@@ -16,15 +16,15 @@
  */
 export const RedisKeyNamespace = {
   /**
-   * Whether Agents can take work: device presence per principal pool and each agent's quota
-   * verdict per caller, read by the dispatch layer and the contact card's status.
-   */
-  AGENT_AVAILABILITY: 'agent-availability',
-  /**
    * Agent Signal keys — the same `agent-signal` keyspace the Agent Signal runtime
    * stores (receipts, dedupe, policy state) already use.
    */
   AGENT_SIGNAL: 'agent-signal',
+  /**
+   * An agent's lifetime profile figures (tokens, delivered tasks, mean task time),
+   * cached so opening the profile does not re-aggregate every run of the agent.
+   */
+  AGENT_STATS: 'agentStats',
   /**
    * Leases on the agent runs a user has in flight, used to cap how many run at once.
    */
@@ -107,20 +107,6 @@ export const RedisKeyNamespace = {
  * ```
  */
 export const RedisKeys = {
-  /** Agent availability scope — see {@link RedisKeyNamespace.AGENT_AVAILABILITY}. */
-  agentAvailability: {
-    /**
-     * One device's presence (connected, managed phase) as one principal pool sees it.
-     * Full key: agent-availability:device:v1:{pool}:{deviceId}
-     */
-    device: (pool: string, deviceId: string): string => `device:v1:${pool}:${deviceId}`,
-    /**
-     * Whether one agent's quota is spent where it runs, as one caller sees its accounts.
-     * Full key: agent-availability:quota:v1:{userId}:{pool}:{agentId}:{deviceId|none}
-     */
-    quota: (userId: string, pool: string, agentId: string, deviceId?: string): string =>
-      `quota:v1:${userId}:${pool}:${agentId}:${deviceId ?? 'none'}`,
-  },
   inboundWebhook: {
     wake: (id: string) => `wake:v1:${id}`,
     check: (id: string) => `check:v1:${id}`,
@@ -158,6 +144,12 @@ export const RedisKeys = {
      */
     nightlyTopics: (userId: string, localDate: string): string =>
       `nightly_topics:v1:${userId}:${localDate}`,
+    /**
+     * Skill Curator runs the nightly review started for one user on one UTC day.
+     * Full key: agent-signal:skill_curations:v1:{userId}:{utcDay}
+     */
+    skillCurations: (userId: string, utcDay: string): string =>
+      `skill_curations:v1:${userId}:${utcDay}`,
   },
   /** Bot deferred-replay scope — see {@link RedisKeyNamespace.BOT_DEFERRED}. */
   botDeferred: {
@@ -236,12 +228,23 @@ export const RedisKeys = {
      */
     heteroLog: (operationId: string): string => `hetero_log:v1:${operationId}`,
   },
+  /** Agent profile figures scope — see {@link RedisKeyNamespace.AGENT_STATS}. */
+  agentStats: {
+    /**
+     * One agent's profile figures as one caller's data scope sees them. `{scope}` is the
+     * workspace id, or `personal` outside one.
+     * Full key: agentStats:profile:v1:{userId}:{scope}:{agentId}
+     */
+    profile: (userId: string, scope: string, agentId: string): string =>
+      `profile:v1:${userId}:${scope}:${agentId}`,
+  },
   /**
    * Run lease scope — see {@link RedisKeyNamespace.AGENT_RUN}.
    */
   agentRun: {
     managedCredentialCommand: (digest: string): string => `managed_credential_command:v2:${digest}`,
     managedCredentialRun: (digest: string): string => `managed_credential_run:v1:${digest}`,
+    ownCredentialRun: (digest: string): string => `own_credential_run:v1:${digest}`,
     /**
      * One user's in-flight run leases (field = holder id, value = expiry in ms).
      * Full key: agentRun:run_slots:v1:{userId}
@@ -251,7 +254,16 @@ export const RedisKeys = {
      * Full key: agentRun:run_context:v1:{operationId}
      */
     runContext: (operationId: string): string => `run_context:v1:${operationId}`,
-    runSlots: (userId: string): string => `run_slots:v1:${userId}`,
+    /**
+     * Caller tool calls a heterogeneous run is blocked on (field = tool call id).
+     * Full key: agentRun:hetero_caller_tools:v1:{operationId}
+     */
+    heteroCallerTools: (operationId: string): string => `hetero_caller_tools:v1:${operationId}`,
+    heteroCallerToolsSettled: (operationId: string): string =>
+      `hetero_caller_tools:v1:${operationId}:settled`,
+    /** Runs in flight that count toward one cap: a user's personal runs, or a whole Workspace's. */
+    runSlots: (owner: string | { workspaceId: string }): string =>
+      `run_slots:v1:${typeof owner === 'string' ? owner : `workspace:${owner.workspaceId}`}`,
     /**
      * Whether one operation's `onComplete` delivery is settling or has settled
      * its Task run, so a redelivery is not applied a second time.
@@ -509,12 +521,12 @@ export const RedisKeys = {
  * land under another scope's prefix. Every scope must be mapped.
  */
 export const RedisKeyScopeNamespace = {
-  agentAvailability: RedisKeyNamespace.AGENT_AVAILABILITY,
   inboundWebhook: RedisKeyNamespace.INBOUND_WEBHOOK,
   agentIdentity: RedisKeyNamespace.AGENT_IDENTITY,
   agentRun: RedisKeyNamespace.AGENT_RUN,
   contextReplay: RedisKeyNamespace.AGENT_RUN,
   agentSignal: RedisKeyNamespace.AGENT_SIGNAL,
+  agentStats: RedisKeyNamespace.AGENT_STATS,
   agentSteer: RedisKeyNamespace.AGENT_STEER,
   agentTrace: RedisKeyNamespace.AGENT_TRACE,
   aiGeneration: RedisKeyNamespace.AI_GENERATION,

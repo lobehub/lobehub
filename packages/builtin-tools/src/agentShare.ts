@@ -114,7 +114,16 @@ export const getShareAgentEnabledToolIds = ({
   const candidates = getShareToolCandidateIds(getActivePluginIds(plugins), skillIds);
 
   const onDemand: string[] = [];
-  if (resolveToolMode(chatConfig) === 'agent' && chatConfig?.skillActivateMode !== 'manual') {
+  const isLegacyExplicitChatMode =
+    chatConfig?.toolMode === 'chat' ||
+    (chatConfig?.toolMode !== 'custom' &&
+      chatConfig?.toolMode !== 'agent' &&
+      chatConfig?.enableAgentMode === false);
+  if (
+    !isLegacyExplicitChatMode &&
+    resolveToolMode(chatConfig) === 'agent' &&
+    chatConfig?.skillActivateMode !== 'manual'
+  ) {
     const notOnDemand = new Set<string>([...alwaysOnToolIds, ...defaultToolIds, ...candidates]);
     const skills = new Set(skillIds);
 

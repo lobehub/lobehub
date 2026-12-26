@@ -93,7 +93,7 @@ export const useReferenceImageUpload = ({
   const canDropImage = canCreate && maxCount > 0;
 
   const uploadBatch = useCallback(
-    async (files: File[], replaceImage?: (url: string) => void) => {
+    async (files: File[], beginReplacement?: (preview: string) => (url: string) => void) => {
       if (!canCreate) return;
 
       // Keep files whose type is an image OR empty: OS/browser drops of images
@@ -112,7 +112,7 @@ export const useReferenceImageUpload = ({
       if (uploadableFiles.length === 0) return;
 
       // Account for both landed images and any in-flight uploads.
-      const remaining = replaceImage
+      const remaining = beginReplacement
         ? 1
         : maxCount - imagePreviewUrls.length - uploadingPreviews.length;
       if (remaining <= 0) {
@@ -123,7 +123,7 @@ export const useReferenceImageUpload = ({
       // Only take as many as there is still room for, and warn when truncating.
       const accepted = uploadableFiles.slice(0, remaining);
       if (uploadableFiles.length > remaining) {
-        onLimitExceeded?.(replaceImage ? 1 : maxCount);
+        onLimitExceeded?.(beginReplacement ? 1 : maxCount);
       }
 
       // Show instant local previews (with spinner) for the whole batch.
@@ -131,12 +131,14 @@ export const useReferenceImageUpload = ({
       addUploadingPreviews(previews);
 
       try {
+        const replaceImage = beginReplacement?.(previews[0]);
         // `allSettled` isolates per-file failures: a single rejected upload no
         // longer discards the whole batch, so the images that did land stay.
         const settled = await Promise.allSettled(
           accepted.map(async (file): Promise<UploadData | null> => {
             const result = await uploadWithProgress({
               file,
+              ref: { type: 'generation' },
               onStatusUpdate: () => {},
               skipCheckFileType: true,
             });

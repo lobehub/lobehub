@@ -15,41 +15,12 @@ import CreateCredButton from '@/features/Settings/creds/features/CreateCredButto
 import { createCreateCredModal } from '@/features/Settings/creds/features/CreateCredModal';
 import { type CredFilter } from '@/features/Settings/creds/features/credFilter';
 import MarketSignInGate from '@/features/Settings/creds/features/MarketSignInGate';
-import { type CredsApi } from '@/features/Settings/creds/features/useCredsApi';
+import { workspaceCredsApi as credsApi } from '@/features/Settings/creds/features/useCredsApi';
 import VaultFilterBar from '@/features/Settings/creds/features/VaultFilterBar';
 import WorkspaceCredsList from '@/features/Settings/creds/features/WorkspaceCredsList';
 import { useMarketAuth } from '@/layout/AuthProvider/MarketAuth';
-import { lambdaClient, lambdaQuery } from '@/libs/trpc/client';
 
 import { vaultStyles } from './vaultStyles';
-
-type Visibility = 'private' | 'public';
-
-interface WorkspaceCredsClient {
-  setVisibility: {
-    mutate: (input: { id: number; visibility: Visibility }) => Promise<unknown>;
-  };
-}
-
-/**
- * The cloud `workspaceCreds` router mirrors `market.creds` (plus
- * `setVisibility`), but it is registered in the cloud lambda namespace — the
- * open-source build only has an empty stub — so strict typeof equality
- * breaks. Cast at the boundary; consumers only touch overlapping members.
- */
-const workspaceClient = lambdaClient.workspaceCreds as unknown as CredsApi['client'] &
-  WorkspaceCredsClient;
-
-/**
- * A new credential starts private: any non-viewer member may create one, and
- * nothing is shared until its row's "Publish to Workspace" says so.
- */
-const credsApi: CredsApi = {
-  client: workspaceClient,
-  createVisibility: 'private',
-  query: lambdaQuery.workspaceCreds as unknown as CredsApi['query'],
-  setVisibility: (id, visibility) => workspaceClient.setVisibility.mutate({ id, visibility }),
-};
 
 interface WorkspaceVaultProps {
   /** The page tabs, at the left of the header row. */

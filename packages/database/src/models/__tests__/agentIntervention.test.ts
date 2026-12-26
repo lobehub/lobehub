@@ -454,23 +454,17 @@ describe('AgentInterventionModel', () => {
   it('locates an exact native callback when the tool item is reused', async () => {
     const firstItem = questionItem({ toolCallId: 'native-item' });
     const secondItem = questionItem({ toolCallId: 'native-item' });
+    const withId = (item: typeof firstItem, interventionId: string) => ({
+      ...item,
+      sanitizedRequest: { ...item.sanitizedRequest, interventionId } as never,
+    });
     const [first] = await createQuestionBatch({
       batchId: 'native-first',
-      items: [
-        {
-          ...firstItem,
-          sanitizedRequest: { ...firstItem.sanitizedRequest, interventionId: 'callback-first' },
-        },
-      ],
+      items: [withId(firstItem, 'callback-first')],
     });
     const [second] = await createQuestionBatch({
       batchId: 'native-second',
-      items: [
-        {
-          ...secondItem,
-          sanitizedRequest: { ...secondItem.sanitizedRequest, interventionId: 'callback-second' },
-        },
-      ],
+      items: [withId(secondItem, 'callback-second')],
     });
 
     /** @example A pair-only legacy lookup must reject ambiguous native history. */

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { getIntegrationEndpoints, resolveIssuer } from './integrationEndpoints';
+import {
+  getIntegrationEndpoints,
+  getRegistrationEndpoint,
+  resolveIssuer,
+} from './integrationEndpoints';
 
 describe('getIntegrationEndpoints', () => {
   it('gives a web app the authorization-code endpoints', () => {
@@ -28,6 +32,19 @@ describe('getIntegrationEndpoints', () => {
     expect(endpoints[2].url).toBe('http://localhost:3010/oidc/device/auth');
   });
 
+  it('follows an issuer on a domain of its own, which has no /oidc', () => {
+    expect(getIntegrationEndpoints('https://id.example.com', 'web')).toEqual([
+      { key: 'issuer', url: 'https://id.example.com' },
+      { key: 'discovery', url: 'https://id.example.com/.well-known/openid-configuration' },
+      { key: 'authorization', url: 'https://id.example.com/auth' },
+      { key: 'token', url: 'https://id.example.com/token' },
+    ]);
+    expect(getIntegrationEndpoints('https://id.example.com')[2].url).toBe(
+      'https://id.example.com/device/auth',
+    );
+    expect(getRegistrationEndpoint('https://id.example.com')).toBe('https://id.example.com/reg');
+  });
+
   it('keeps the configured issuer verbatim, including a reverse-proxy path prefix', () => {
     const endpoints = getIntegrationEndpoints('https://example.com/lobe/oidc', 'web');
 
@@ -50,6 +67,17 @@ describe('resolveIssuer', () => {
     );
     expect(resolveIssuer(undefined, 'https://my-lobehub.example.com/')).toBe(
       'https://my-lobehub.example.com/oidc',
+    );
+  });
+});
+
+describe('getRegistrationEndpoint', () => {
+  it('sits under the issuer path like the other endpoints', () => {
+    expect(getRegistrationEndpoint('https://app.example.com/oidc')).toBe(
+      'https://app.example.com/oidc/reg',
+    );
+    expect(getRegistrationEndpoint('https://app.example.com/oidc/')).toBe(
+      'https://app.example.com/oidc/reg',
     );
   });
 });

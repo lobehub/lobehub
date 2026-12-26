@@ -17,6 +17,7 @@ import { videoGenerationConfigSelectors } from '../generationConfig/selectors';
 import { generationTopicSelectors } from '../generationTopic';
 import { restoreEditingDraft } from './editingDraft';
 import type { VideoEditingDraftSnapshot } from './initialState';
+import { createVideoSelectors } from './selectors';
 
 type Setter = StoreSetter<VideoStore>;
 
@@ -203,6 +204,7 @@ export class CreateVideoActionImpl {
   };
 
   cancelEditingVideo = (): void => {
+    if (!this.#get().editingGenerationId) return;
     this.#set((state) => restoreEditingDraft(state), false, 'cancelEditingVideo');
   };
 
@@ -249,6 +251,9 @@ export class CreateVideoActionImpl {
     sourceParameters,
   }: StartEditingVideoParams): void => {
     const store = this.#get();
+    // Keep the creation draft active until its pending uploads have landed.
+    if (createVideoSelectors.isCreationUploadPending(store)) return;
+
     const { defaultValues, parametersSchema } = getVideoModelAndDefaults(model, provider);
     // Carry the source video's settings over, but not its prompt or input media.
     const carriedKeys = Object.keys(parametersSchema).filter(

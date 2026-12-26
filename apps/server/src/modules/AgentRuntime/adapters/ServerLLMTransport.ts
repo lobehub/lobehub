@@ -27,6 +27,7 @@ import {
   type ChatStreamPayload,
   consumeStreamUntilDone,
   ModelEmptyError,
+  ModelOutputLimitError,
   type ModelRuntime,
 } from '@lobechat/model-runtime';
 import {
@@ -41,15 +42,18 @@ import {
   chatSpanName,
   tracer as agentRuntimeTracer,
 } from '@lobechat/observability-otel/modules/agent-runtime';
-import { RequestTrigger, toAgentShareVisitorIds } from '@lobechat/types';
+import { RequestTrigger, shareSpendOrigin } from '@lobechat/types';
 import { type AiModelConfig, ModelProvider } from 'model-bank';
 
 import { AiModelModel } from '@/database/models/aiModel';
+import { AiProviderModel } from '@/database/models/aiProvider';
 import {
   initModelRuntimeFromDB,
+  type ProviderConfigSnapshot,
   resolveProviderResponseApiMode,
   resolveServerModel,
 } from '@/server/modules/ModelRuntime';
+import { startLlmCallObservation } from '@/server/utils/agentLoopObservation';
 
 import type { RuntimeExecutorContext } from '../context';
 import { log, sleep } from '../executorHelpers';
@@ -201,6 +205,8 @@ class ServerLLMTrace implements LLMTrace {
   private readonly chatSpan: ReturnType<typeof agentRuntimeTracer.startSpan>;
   private firstChunkAt?: number;
   private readonly llmStartTime = Date.now();
+  /** TTFT, stream and finalize time, model and tokens for the step's log line. */
+  private readonly observation: ReturnType<typeof startLlmCallObservation>;
   private readonly operationLogId: string;
 
   constructor(
@@ -208,6 +214,7 @@ class ServerLLMTrace implements LLMTrace {
     input: LLMTraceInput,
   ) {
     this.operationLogId = `${ctx.operationId}:${ctx.stepIndex}`;
+    this.observation = startLlmCallObservation({ model: input.model, provider: input.provider });
     log(
       '[%s][call_llm] Starting operation with prepared assistant message: %s',
       this.operationLogId,
@@ -237,15 +244,18 @@ class ServerLLMTrace implements LLMTrace {
       });
     }
     this.chatSpan.end();
+    this.observation?.close();
   }
 
   onFirstChunk() {
+    this.observation?.firstChunk();
     if (this.firstChunkAt === undefined) {
       this.firstChunkAt = Date.now() - this.llmStartTime;
     }
   }
 
   recordResult(output: LLMAttemptOutput) {
+    this.observation?.result(output);
     return this.run(async () => {
       log('[%s] call_llm completed', this.operationLogId);
       this.chatSpan.setAttributes(
@@ -307,6 +317,16 @@ export class ServerLLMTransport implements LLMTransport {
   private readonly modelRuntimePromises = new Map<
     string,
     ReturnType<ServerLLMTransport['createModelRuntime']>
+  >();
+
+  /**
+   * One raw `ai_providers` row read per provider for this request, shared by
+   * runtime initialization and the Responses API preference lookup. The
+   * keyVaults stay encrypted until `initModelRuntimeFromDB` decrypts them.
+   */
+  private readonly providerConfigPromises = new Map<
+    string,
+    Promise<ProviderConfigSnapshot | undefined>
   >();
 
   /**
@@ -377,18 +397,22 @@ export class ServerLLMTransport implements LLMTransport {
     const execution = await this.runAttemptWithRuntime(input, modelRuntime, this.ctx, {
       enforceInvocationDeadline: true,
     });
-    if (!execution.ok && isLlmStepTimeoutError(execution.error)) {
-      await this.keepPartialOnStepTimeout(input, execution);
+    if (
+      !execution.ok &&
+      (isLlmStepTimeoutError(execution.error) || execution.error instanceof ModelOutputLimitError)
+    ) {
+      await this.keepPartialOnCutOff(input, execution);
     }
     return execution;
   }
 
   /**
-   * A call stopped at the invocation deadline already streamed its reasoning
-   * and text to the user. Keep it on the message,
-   * marked as cut short, instead of replacing it with only the error.
+   * A call stopped at the invocation deadline, or by its output limit while
+   * still thinking, already streamed its reasoning and text to the user. Keep
+   * it on the message, marked as cut short, instead of replacing it with only
+   * the error.
    */
-  private async keepPartialOnStepTimeout(
+  private async keepPartialOnCutOff(
     input: LLMAttemptInput,
     execution: Extract<LLMAttemptExecution, { ok: false }>,
   ) {
@@ -404,7 +428,7 @@ export class ServerLLMTransport implements LLMTransport {
       });
     } catch (error) {
       console.error(
-        '[ServerLLMTransport] Failed to keep partial output after step timeout:',
+        '[ServerLLMTransport] Failed to keep the partial output of a cut-off call:',
         error,
       );
     }
@@ -516,12 +540,12 @@ export class ServerLLMTransport implements LLMTransport {
         trigger: RequestTrigger.ContextCompression,
         ...(this.ctx.agentShareVisitor
           ? {
-              agentShare: toAgentShareVisitorIds(this.ctx.agentShareVisitor),
+              ...shareSpendOrigin(this.ctx.agentShareVisitor),
               trigger: RequestTrigger.AgentShare,
             }
           : { billingAgentId: this.ctx.billingAgentId }),
       },
-      user: this.ctx.userId,
+      user: this.modelUserId,
     });
 
     await consumeStreamUntilDone(response);
@@ -573,7 +597,7 @@ export class ServerLLMTransport implements LLMTransport {
     // behind `resolveServerModel` never sees this row, so without the read a
     // custom alias is replaced by the bundled alias or dropped, and the
     // request 404s on the user's endpoint.
-    if (this.ctx.serverDB && this.ctx.userId) {
+    if (!this.ctx.agentShareVisitor?.visitorScope && this.ctx.serverDB && this.ctx.userId) {
       try {
         const row = await new AiModelModel(
           this.ctx.serverDB,
@@ -662,6 +686,8 @@ export class ServerLLMTransport implements LLMTransport {
   }
 
   private getExecutionSite(provider: string, state?: LLMAttemptInput['state']) {
+    if (this.ctx.agentShareVisitor?.visitorScope)
+      return Promise.resolve<LlmExecutionSite>({ site: 'server' });
     let promise = this.executionSitePromises.get(provider);
     if (!promise) {
       promise = resolveLlmExecutionSite({
@@ -690,7 +716,8 @@ export class ServerLLMTransport implements LLMTransport {
   ) {
     const { error } = execution;
     const messageId = input.assistantMessageId;
-    if (!messageId || !isClientLlmRelayError(error)) return;
+    if (!messageId) return;
+    if (!isClientLlmRelayError(error) && !(error instanceof ModelOutputLimitError)) return;
 
     let output: Pick<LLMAttemptExecution['output'], 'content' | 'thinkingContent'> =
       execution.output;
@@ -717,12 +744,44 @@ export class ServerLLMTransport implements LLMTransport {
     }
   }
 
+  private loadProviderConfig(provider: string): Promise<ProviderConfigSnapshot | undefined> {
+    // A visitor-funded call uses only the deployment's provider. Neither party's keys may enter it.
+    if (this.ctx.agentShareVisitor?.visitorScope) return Promise.resolve(undefined);
+    let promise = this.providerConfigPromises.get(provider);
+    if (!promise) {
+      promise = new AiProviderModel(this.ctx.serverDB, this.ctx.userId!, this.ctx.workspaceId)
+        .getAiProviderById(provider, async (encryptedKeyVaults) => encryptedKeyVaults)
+        .then((providerConfig) =>
+          providerConfig
+            ? {
+                config: providerConfig.config,
+                keyVaults:
+                  typeof providerConfig.keyVaults === 'string' ? providerConfig.keyVaults : null,
+                settings: providerConfig.settings,
+              }
+            : undefined,
+        );
+      this.providerConfigPromises.set(provider, promise);
+      // A retry reads the row again instead of repeating a failed read.
+      promise.catch(() => this.providerConfigPromises.delete(provider));
+    }
+    return promise;
+  }
+
+  private get modelUserId() {
+    const visitor = this.ctx.agentShareVisitor;
+    return visitor?.visitorScope ? visitor.visitorUserId : this.ctx.userId!;
+  }
+
   private createModelRuntime(provider: string) {
+    const scope = this.ctx.agentShareVisitor?.visitorScope;
+    if (scope && scope.provider !== provider) throw new Error('Unsupported share provider');
     return initModelRuntimeFromDB(
       this.ctx.serverDB,
-      this.ctx.userId!,
+      this.modelUserId,
       provider,
-      this.ctx.workspaceId,
+      scope ? (scope.workspaceId ?? undefined) : this.ctx.workspaceId,
+      () => this.loadProviderConfig(provider),
     );
   }
 
@@ -732,6 +791,7 @@ export class ServerLLMTransport implements LLMTransport {
       this.ctx.userId!,
       provider,
       this.ctx.workspaceId,
+      () => this.loadProviderConfig(provider),
     );
   }
 
@@ -793,6 +853,7 @@ export class ServerLLMTransport implements LLMTransport {
       cards: input.state.modelRuntimeConfig?.modelFacts?.cards,
       model: input.model,
       provider: input.provider,
+      reasoningEffort: modelParameters?.reasoning_effort,
       requested: modelParameters?.max_tokens,
     });
     return {
@@ -826,9 +887,10 @@ export class ServerLLMTransport implements LLMTransport {
       stream: resolveRequestStream(this.ctx, input.context),
     };
     const operationLogId = `${this.ctx.operationId}:${this.ctx.stepIndex}`;
+    const visitor = ctx.agentShareVisitor ?? input.state.principal?.actor?.shareVisitor;
     const attempt = createServerCallLlmAttempt({
       attempt: input.attempt,
-      billingAgentId: ctx.billingAgentId,
+      ...(visitor ? shareSpendOrigin(visitor) : { billingAgentId: ctx.billingAgentId }),
       blobStore: this.blobStore,
       chatPayload,
       getToolActivationContext: input.context.getToolActivationContext,
@@ -837,6 +899,7 @@ export class ServerLLMTransport implements LLMTransport {
       // (`fitLlmRelayDeadlines`) and keep their partials themselves.
       enforceInvocationDeadline: options.enforceInvocationDeadline,
       events: input.events,
+      executionModel: input.context.executionModel,
       maxAttempts: input.maxAttempts,
       messageCount: chatPayload.messages.length,
       model: input.model,
@@ -849,12 +912,6 @@ export class ServerLLMTransport implements LLMTransport {
       // state.metadata into the attempt so the LLM-call metadata can surface them
       // for auditing and spend attribution.
       clientIp: input.state.principal?.audit?.clientIp,
-      // Projected, not spread: `state.principal.actor.shareVisitor` also carries
-      // the run's tool/memory restrictions, which have no place in billing
-      // metadata. Only the three attribution ids travel.
-      agentShareVisitorIds: input.state.principal?.actor?.shareVisitor
-        ? toAgentShareVisitorIds(input.state.principal?.actor?.shareVisitor)
-        : undefined,
       topicId: input.state.origin?.topicId,
       trigger: input.state.origin?.trigger,
       userAgent: input.state.principal?.audit?.userAgent,

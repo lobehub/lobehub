@@ -88,7 +88,7 @@ const seedList = (
     hasMore: false,
     items,
     nextCursor: null,
-    pageSize: queryParams.pageSize,
+    pageSize: queryParams.pageSize ?? 50,
     queryParams,
     total: items.length,
     ...meta,
@@ -306,6 +306,22 @@ describe('resource actions', () => {
 
     expect(useFileStore.getState().resourceMap.get('r1')?.name).toBe('After');
     expect(useFileStore.getState().resourceList[0]._optimistic).toBeUndefined();
+  });
+
+  it('keeps who made the row when the confirmed rename does not report it', async () => {
+    const creatorAgent = { id: 'agent-1', name: 'Scanner' };
+    const uploader = { avatar: null, fullName: 'Ada', id: 'user-1', username: 'ada' };
+    mockUpdateResource.mockResolvedValue(
+      createResource({ creatorAgent: undefined, id: 'r1', name: 'After', uploader: undefined }),
+    );
+
+    seedList({}, [createResource({ creatorAgent, id: 'r1', name: 'Before', uploader })]);
+
+    await useFileStore.getState().updateResource('r1', { name: 'After' });
+
+    const row = useFileStore.getState().resourceMap.get('r1');
+    expect(row).toMatchObject({ creatorAgent, name: 'After', uploader });
+    expect(row?._optimistic).toBeUndefined();
   });
 
   it('patches a file-backed document resource with statuses returned by file id', () => {

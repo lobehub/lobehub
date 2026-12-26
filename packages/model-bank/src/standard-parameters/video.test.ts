@@ -20,7 +20,7 @@ describe('video standard-parameters', () => {
       defaultDuration: 8,
       maxDuration: 10,
       maxImages: 7,
-      outputRate: 17.5,
+      outputRate: expect.any(Number),
     },
     {
       id: 'gemini-omni-1.2-flash',

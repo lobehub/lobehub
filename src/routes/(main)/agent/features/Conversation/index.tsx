@@ -4,6 +4,7 @@ import React, { memo, Suspense } from 'react';
 import DragUploadZone, { useUploadFiles } from '@/components/DragUploadZone';
 import ConversationSegmentSkeleton from '@/components/Skeleton/Conversation/Segment';
 import { delayed } from '@/components/Skeleton/Delayed';
+import { useRegisterArtboardTool } from '@/features/Artboard';
 import { useAgentContext } from '@/features/Conversation/useAgentContext';
 import { useLocalPathReference } from '@/features/Conversation/useLocalPathReference';
 import { useResourceAccess } from '@/features/ResourcePermission/useResourceAccess';
@@ -21,6 +22,7 @@ const wrapperStyle: React.CSSProperties = {
 };
 
 const ChatConversation = memo(() => {
+  useRegisterArtboardTool();
   const context = useAgentContext();
   const { agentId, topicId } = context;
   const model = useAgentStore(agentByIdSelectors.getAgentModelById(agentId));

@@ -40,12 +40,14 @@ This is Phase 0: the rule set is a private workspace package (`@lobechat/alint`)
 | `no-hot-path-full-read`               | warn     | `apps/server/src`, `packages/database`                        | per-step/event reads select only what they use (DB egress, #23144)                                                |
 | `no-redis-blob-for-field`             | warn     | `apps/server/src`                                             | read one state field without the whole blob (Redis bandwidth, #23210)                                             |
 | `no-business-error-as-500`            | warn     | `apps/server/src/{routers,services}`, `src/business/server`   | expected business outcomes answer a 4xx, not a 500 (#24818)                                                       |
+| `no-gateway-status-code`              | warn     | server, routes, OpenAPI, share loaders, runtime error specs   | app code never answers 502 / 504 or tRPC `BAD_GATEWAY` / `GATEWAY_TIMEOUT`; the CDN replaces their body           |
 | `no-unbounded-refetch`                | warn     | `src/`, Electron main                                         | client polls stop, dedupe and coalesce (invocations + DB, #23745)                                                 |
 | `no-duplicate-persisted-payload`      | warn     | tool runtimes, builtin tools, hetero adapters, agent runtime  | persist each large tool payload once (#23860, #23170)                                                             |
 | `no-volatile-prompt-prefix`           | warn     | context engine, prompts, server Mecha                         | the cached prompt prefix stays byte-identical across steps (#22965)                                               |
 | `prefer-stdlib-and-vetted-libs`       | warn     | `apps/cli/**/*.ts`, `packages/**/*.ts`                        | prefer workspace deps, Node/Web stdlib, and vetted community libs over hand-rolled solved infrastructure (#24730) |
 | `reuse-signal-and-lifecycle-wrappers` | warn     | `apps/cli/**/*.ts`, `packages/**/*.ts`                        | prefer shared `SIGINT`/`SIGTERM` lifecycle wrappers over ad-hoc inline abort or wait-for-signal cleanup (#24730)  |
 | `docker-layer-cache`                  | warn     | `Dockerfile`s                                                 | stable layers (runtime, ffmpeg, deps) before the app, so a code change re-uploads only the app (#24874)           |
+| `cli-command-naming`                  | warn     | `apps/cli/src/commands`, `apps/cli/src/program.ts`            | nest multi-action sub-resources under singular groups and hide internal/legacy commands with `{ hidden: true }`   |
 
 Package-level rules, kept next to the package they describe:
 

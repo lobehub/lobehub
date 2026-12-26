@@ -119,17 +119,15 @@ export class GenerationBatchActionImpl {
   };
 
   removeGenerationBatch = async (batchId: string, topicId: string): Promise<void> => {
-    const { editingGenerationId, generationBatchesMap, internal_deleteGenerationBatch } =
-      this.#get();
-    const containsEditingSource =
-      !!editingGenerationId &&
-      !!generationBatchesMap[topicId]
-        ?.find((batch) => batch.id === batchId)
-        ?.generations.some((generation) => generation.id === editingGenerationId);
+    const { generationBatchesMap, internal_deleteGenerationBatch } = this.#get();
+    const batch = generationBatchesMap[topicId]?.find((item) => item.id === batchId);
 
     await internal_deleteGenerationBatch(batchId, topicId);
 
-    if (containsEditingSource) this.#get().cancelEditingVideo();
+    const { cancelEditingVideo, editingGenerationId } = this.#get();
+    if (editingGenerationId && batch?.generations.some((item) => item.id === editingGenerationId)) {
+      cancelEditingVideo();
+    }
   };
 
   internal_deleteGenerationBatch = async (batchId: string, topicId: string): Promise<void> => {

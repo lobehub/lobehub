@@ -9,7 +9,7 @@ import {
 } from './index';
 
 const HEADER = `The following skills are installed and provide specialized instructions for specific tasks.
-Use the activateSkill tool to load a skill when the user's task matches its description. activateSkill loads installed skills only: a skill the user links by URL is not installed, even when a listed skill has the same name, so install it with the Skill Store (lobe-skill-store) first and activate it by the name the install returns.`;
+Use the activateSkill tool to load a skill when the user's task matches its description. activateSkill loads installed skills only: a skill the user links by URL is not installed, even when a listed skill has the same name, so install it with the Skill Store (builtin-skill-store) first and activate it by the name the install returns.`;
 
 describe('skillPrompt', () => {
   it('should generate skill tag with location', () => {
@@ -133,7 +133,7 @@ For a skill with source="project" or source="device", load it with activateSkill
 
     const prompt = skillsPrompts(skills, { canInstallSkill: false });
 
-    expect(prompt).not.toContain('lobe-skill-store');
+    expect(prompt).not.toContain('builtin-skill-store');
     expect(prompt).toContain('cannot be installed in this run');
   });
 

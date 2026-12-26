@@ -20,7 +20,7 @@ export interface WebhookRowCallbacks {
 }
 
 /**
- * Everything a webhook row can do, behind its switch and its "…" menu. The list keeps one line per
+ * Everything a webhook row can do, behind its "…" menu. The list keeps one line per
  * webhook; the URL, the task, the routes and how to call it open in a modal on request.
  */
 export const useWebhookRowActions = (
@@ -28,22 +28,23 @@ export const useWebhookRowActions = (
   { agentId: pageAgentId, onChange, onRemoved }: WebhookRowCallbacks,
 ) => {
   const { t } = useTranslation('agent');
-  const [pendingActive, setPendingActive] = useState<boolean>();
+  const [switching, setSwitching] = useState(false);
   const [testing, setTesting] = useState(false);
   const name = item.name?.trim() || t('webhook.defaultName');
   // A row arrives without its agent when the viewer cannot see that agent.
   const agentId = pageAgentId ?? item.agent?.id ?? '';
-  const active = pendingActive ?? item.status !== 'paused';
 
-  const setActive = async (next: boolean) => {
-    setPendingActive(next);
+  const toggleActive = async () => {
+    if (switching) return;
+    const paused = item.status !== 'paused';
+    setSwitching(true);
     try {
-      onChange(await inboundWebhookService.update(item.id, { paused: !next }));
-      toast.success(t(next ? 'webhook.resumed' : 'webhook.paused'));
+      onChange(await inboundWebhookService.update(item.id, { paused }));
+      toast.success(t(paused ? 'webhook.paused' : 'webhook.resumed'));
     } catch {
       toast.error(t('webhook.updateFailed'));
     } finally {
-      setPendingActive(undefined);
+      setSwitching(false);
     }
   };
 
@@ -118,7 +119,6 @@ export const useWebhookRowActions = (
     });
 
   return {
-    active,
     copyEndpoint,
     edit,
     openDeliveries,
@@ -126,8 +126,8 @@ export const useWebhookRowActions = (
     remove,
     rotate,
     sendTest,
-    setActive,
-    switching: pendingActive !== undefined,
+    switching,
     testing,
+    toggleActive: item.canManage ? toggleActive : undefined,
   };
 };

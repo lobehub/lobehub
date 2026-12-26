@@ -116,6 +116,84 @@ describe('DeviceAction', () => {
     });
   });
 
+  describe('recordPickedWorkingDir', () => {
+    const entry: WorkingDirEntry = { path: '/other' };
+    const seedConfirmed = (source: 'server' | 'storage' = 'server') => {
+      seedDevices([buildDevice({ workingDirs: [{ path: '/repo' }, entry] })]);
+      useDeviceStore.setState({
+        deviceListReplica: {
+          ...initialState.deviceListReplica,
+          entries: { [DEVICE_LIST_KEY]: { pending: [], source, updatedAt: 0 } },
+        } as typeof initialState.deviceListReplica,
+      });
+    };
+    /** Holds the save open, and tells whether the pick resolved without it. */
+    const resolvesBeforeSave = async (picked: WorkingDirEntry) => {
+      let save!: () => void;
+      vi.mocked(deviceService.updateDevice).mockImplementationOnce(
+        (() =>
+          new Promise((resolve) => {
+            save = () => resolve({ success: true });
+          })) as unknown as typeof deviceService.updateDevice,
+      );
+      let resolved = false;
+      const pick = useDeviceStore
+        .getState()
+        .recordPickedWorkingDir('dev-1', picked)
+        .then(() => {
+          resolved = true;
+        });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const early = resolved;
+      save();
+      await pick;
+      return early;
+    };
+
+    it('does not hold a listed directory back until it is saved', async () => {
+      seedConfirmed();
+
+      expect(await resolvesBeforeSave(entry)).toBe(true);
+      expect(deviceService.updateDevice).toHaveBeenCalledWith({
+        deviceId: 'dev-1',
+        workingDirs: [entry, { path: '/repo' }],
+      });
+    });
+
+    it('does not fail a listed directory when only the reorder fails', async () => {
+      seedConfirmed();
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      vi.mocked(deviceService.updateDevice).mockRejectedValueOnce(new Error('save failed'));
+
+      await expect(
+        useDeviceStore.getState().recordPickedWorkingDir('dev-1', entry),
+      ).resolves.toBeUndefined();
+    });
+
+    // The server refuses file access outside the recorded folders.
+    it('waits for the save when the directory or its worktree is new to the device', async () => {
+      seedConfirmed();
+      expect(await resolvesBeforeSave({ path: '/new' })).toBe(false);
+      expect(
+        await resolvesBeforeSave({ git: { activeWorktree: '/other-wt' }, path: '/other' }),
+      ).toBe(false);
+    });
+
+    it('waits for the save while the list is only a persisted copy', async () => {
+      seedConfirmed('storage');
+      expect(await resolvesBeforeSave(entry)).toBe(false);
+    });
+
+    it('rejects when a new directory could not be saved', async () => {
+      seedConfirmed();
+      vi.mocked(deviceService.updateDevice).mockRejectedValueOnce(new Error('save failed'));
+
+      await expect(
+        useDeviceStore.getState().recordPickedWorkingDir('dev-1', { path: '/new' }),
+      ).rejects.toThrow('save failed');
+    });
+  });
+
   // Workspace devices are stored under `workspace_id`; the personal mutation is
   // userId-scoped and would silently drop the write, so removed dirs came back.
   describe('workspace devices', () => {

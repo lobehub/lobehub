@@ -1,6 +1,7 @@
 import { type AIVideoModelCard } from 'model-bank/aiModel';
 import {
   extractVideoDefaultValues,
+  GEMINI_OMNI_1_2_VIDEO_MODEL_ID,
   type RuntimeVideoGenParams,
   type RuntimeVideoGenParamsKeys,
   type RuntimeVideoGenParamsValue,
@@ -132,6 +133,8 @@ export class GenerationConfigActionImpl {
 
   setModelAndProviderOnSelect = (model: string, provider: string): void => {
     const state = this.#get();
+    const keepUploads =
+      !state.editingGenerationId && state.model === model && state.provider === provider;
     const { imageInputMode: previousMode, parameters: previousParameters } =
       state.editingDraftSnapshot ?? state;
     const { defaultValues, parametersSchema } = getVideoModelAndDefaults(model, provider);
@@ -153,7 +156,7 @@ export class GenerationConfigActionImpl {
         provider,
         // Stashed images were sized for the previous model's slots
         stashedImageInputs: {},
-        uploadingImagePreviews: state.editingGenerationId ? [] : state.uploadingImagePreviews,
+        uploadingImagePreviews: keepUploads ? state.uploadingImagePreviews : [],
       },
       false,
       `setModelAndProviderOnSelect/${model}/${provider}`,
@@ -184,6 +187,17 @@ export class GenerationConfigActionImpl {
     }
     for (const [key, value] of Object.entries(config)) {
       if (value !== undefined) merged[key] = value;
+    }
+
+    // Omni also accepts a single imageUrls entry as the start of an interpolation.
+    if (
+      model === GEMINI_OMNI_1_2_VIDEO_MODEL_ID &&
+      config.endImageUrl &&
+      !config.imageUrl &&
+      config.imageUrls?.length === 1
+    ) {
+      merged.imageUrl = config.imageUrls[0];
+      merged.imageUrls = [];
     }
 
     const normalized = normalizeImageInputMode(

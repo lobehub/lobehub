@@ -29,6 +29,9 @@ export const toEntityPreviewParams = (
     case 'goal': {
       return { id: reference.goalId, type: 'goal' };
     }
+    case 'skill': {
+      return { id: reference.skillId, type: 'skill' };
+    }
     case 'task': {
       return { id: reference.taskId, type: 'task' };
     }

@@ -11,6 +11,9 @@ import type {
 import type { TimingSink } from '@lobechat/utils';
 import type { SQL } from 'drizzle-orm';
 
+import type { VisitorFileOwner } from '../../utils/visitorFile';
+import type { MessageRowCache } from './rowCache';
+
 export interface HumanApprovalResolution {
   /** Conditional owner checked by rollback; never accepted as client authority. */
   claimedResolutionRequestId?: string;
@@ -36,6 +39,8 @@ export interface QueryMessagesOptions {
    * true }`).
    */
   allowShareVisitor?: boolean;
+  /** Runtime-only: resolve just the files attached to these messages in the visitor's own space. */
+  attachmentOwner?: VisitorFileOwner;
   /**
    * Round-cursor for loading older history (see `QueryMessageParams.before`):
    * only rows strictly older than this `(createdAt, id)` tuple are fetched.
@@ -72,6 +77,8 @@ export interface QueryMessagesOptions {
    * `QueryMessageParams.includeFileWorks`).
    */
   includeFileWorks?: boolean;
+  /** See `QueryMessageParams.omitOversizedToolContent`. */
+  omitOversizedToolContent?: boolean;
   /** See `QueryMessageParams.omitReasoningContent`. */
   omitReasoningContent?: boolean;
   /**
@@ -85,6 +92,11 @@ export interface QueryMessagesOptions {
     path: string | null,
     file: { fileType: string; id?: string | null },
   ) => Promise<string>;
+  /**
+   * Bodies kept from the caller's previous read of this conversation. Rows that
+   * did not change since are not downloaded again; the result is the same.
+   */
+  rowCache?: MessageRowCache;
   /** See `QueryMessageParams.skipCompressedMembers`. */
   skipCompressedMembers?: boolean;
   /**
@@ -170,6 +182,8 @@ export interface QueryTopicByCursorParams {
   /** See {@link QueryMessageParams.includeFileWorks}. */
   includeArtboardWorks?: boolean;
   includeFileWorks?: boolean;
+  /** See {@link QueryMessageParams.omitOversizedToolContent}. */
+  omitOversizedToolContent?: boolean;
   /** See {@link QueryMessageParams.omitReasoningContent}. */
   omitReasoningContent?: boolean;
   /** How many rounds to load per page (the current round is always whole). */

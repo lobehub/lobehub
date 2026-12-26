@@ -7,7 +7,7 @@ const createGroupManagementTool = (apiName: string, args: string, callId: string
   apiName,
   arguments: args,
   id: callId,
-  identifier: 'lobe-group-management',
+  identifier: 'builtin-group-management',
 });
 
 const createSupervisorOrchestrationMessage = () => ({
@@ -123,6 +123,32 @@ describe('GroupOrchestrationFilterProcessor', () => {
     });
   });
 
+  it('filters calls and results recorded before the tool was renamed', async () => {
+    const plugin = { apiName: 'speak', identifier: 'lobe-group-management' };
+    const result = await new GroupOrchestrationFilterProcessor(defaultConfig).process(
+      createContext([
+        { content: 'User question', id: 'msg_1', role: 'user' },
+        {
+          agentId: 'supervisor',
+          content: '',
+          id: 'msg_2',
+          role: 'assistant',
+          tools: [{ ...plugin, id: 'call_1' }],
+        },
+        {
+          agentId: 'supervisor',
+          content: 'Triggered',
+          id: 'msg_3',
+          plugin,
+          role: 'tool',
+          tool_call_id: 'call_1',
+        },
+      ]),
+    );
+
+    expect(result.messages.map(({ id }) => id)).toEqual(['msg_1']);
+  });
+
   describe('filtering supervisor tool results', () => {
     it('should filter supervisor tool result for broadcast', async () => {
       const processor = new GroupOrchestrationFilterProcessor(defaultConfig);
@@ -134,7 +160,7 @@ describe('GroupOrchestrationFilterProcessor', () => {
           id: 'msg_2',
           plugin: {
             apiName: 'broadcast',
-            identifier: 'lobe-group-management',
+            identifier: 'builtin-group-management',
           },
           role: 'tool',
           tool_call_id: 'call_1',
@@ -158,7 +184,7 @@ describe('GroupOrchestrationFilterProcessor', () => {
           id: 'msg_1',
           plugin: {
             apiName: 'speak',
-            identifier: 'lobe-group-management',
+            identifier: 'builtin-group-management',
           },
           role: 'tool',
           tool_call_id: 'call_1',
@@ -251,7 +277,7 @@ describe('GroupOrchestrationFilterProcessor', () => {
           id: 'msg_2',
           plugin: {
             apiName: 'broadcast',
-            identifier: 'lobe-group-management',
+            identifier: 'builtin-group-management',
           },
           role: 'tool',
           tool_call_id: 'call_1',
@@ -324,7 +350,7 @@ describe('GroupOrchestrationFilterProcessor', () => {
           id: 'msg_2',
           plugin: {
             apiName: 'broadcast',
-            identifier: 'lobe-group-management',
+            identifier: 'builtin-group-management',
           },
           role: 'tool',
           tool_call_id: 'call_1',
@@ -489,7 +515,7 @@ describe('GroupOrchestrationFilterProcessor', () => {
             {
               arguments: '{}',
               id: 'call_1',
-              identifier: 'lobe-group-management',
+              identifier: 'builtin-group-management',
               // Missing apiName
             },
           ],
@@ -518,7 +544,7 @@ describe('GroupOrchestrationFilterProcessor', () => {
           id: 'msg_2',
           plugin: {
             apiName: 'broadcast',
-            identifier: 'lobe-group-management',
+            identifier: 'builtin-group-management',
           },
           role: 'tool',
           tool_call_id: 'call_1',
@@ -576,7 +602,7 @@ describe('GroupOrchestrationFilterProcessor', () => {
           id: 'msg_3',
           plugin: {
             apiName: 'broadcast',
-            identifier: 'lobe-group-management',
+            identifier: 'builtin-group-management',
           },
           role: 'tool',
           tool_call_id: 'call_1',
@@ -608,7 +634,7 @@ describe('GroupOrchestrationFilterProcessor', () => {
           id: 'msg_8',
           plugin: {
             apiName: 'speak',
-            identifier: 'lobe-group-management',
+            identifier: 'builtin-group-management',
           },
           role: 'tool',
           tool_call_id: 'call_2',

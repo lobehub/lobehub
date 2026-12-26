@@ -178,8 +178,9 @@ it('keeps awaiting a persisted client invocation after an enqueue ACK is lost', 
   );
   vi.mocked(lambdaClient.mcpElicitation.clientToolOutcome.query).mockResolvedValueOnce({
     content: 'committed once',
-    success: true,
+    error: undefined,
     state: {},
+    success: true,
   });
   const result = await mcpService.invokeMcpToolCall(payload, {
     clientRuntime: true,

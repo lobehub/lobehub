@@ -1,3 +1,4 @@
+import { RequestTrigger } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AsyncTaskModel } from '@/database/models/asyncTask';
@@ -124,6 +125,9 @@ vi.mock('@lobechat/business-model-bank/model-config', () => ({
 vi.mock('@/server/services/generation/videoPricingDefaults', () => ({
   fillVideoPricingDefaults: mockFillVideoPricingDefaults,
 }));
+vi.mock('@/server/services/generation/visitorModels', () => ({
+  loadVisitorGenerationModels: vi.fn(async () => [{ id: 'test-model' }]),
+}));
 vi.mock('@/server/utils/scheduleAfterResponse', () => ({
   after: (cb: () => void) => mockAfter(cb),
 }));
@@ -244,6 +248,90 @@ describe('videoRouter', () => {
   });
 
   describe('createVideo - async strategy routing', () => {
+    const visitorShare = {
+      agentId: 'agent',
+      shareId: 'share',
+      visitorUserId: 'test-user',
+      workspaceId: null,
+    };
+    const visitorCtx = {
+      ...mockCtx,
+      generationShareScope: { topicId: 'conversation', type: 'video' as const },
+      spendOrigin: { visitorShare },
+    };
+    const managedInput = { ...defaultInput, provider: 'lobehub' };
+
+    it('rejects visitor inputs referencing other assets before reading files or reserving credits', async () => {
+      const { mockGetKeyFromFullUrl } = setupMocks();
+      const caller = videoRouter.createCaller(visitorCtx);
+      for (const input of [
+        defaultInput,
+        { ...managedInput, previousGenerationId: 'other' },
+        {
+          ...managedInput,
+          params: { ...managedInput.params, imageUrls: ['private-key'] },
+        },
+        {
+          ...managedInput,
+          params: { ...managedInput.params, imageUrl: 'private-key' },
+        },
+      ]) {
+        await expect(caller.createVideo(input)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      }
+      expect(mockGetKeyFromFullUrl).not.toHaveBeenCalled();
+      expect(mockFindPreviousGeneration).not.toHaveBeenCalled();
+      expect(mockTransaction).not.toHaveBeenCalled();
+    });
+
+    it('keeps visitor attribution through video submission and compensates a failed task insert', async () => {
+      const { mockUpdate } = setupMocks();
+      const { chargeBeforeGenerate } =
+        await import('@/business/server/video-generation/chargeBeforeGenerate');
+      const { chargeAfterGenerate } =
+        await import('@/business/server/video-generation/chargeAfterGenerate');
+      const { initModelRuntimeFromDB } = await import('@/server/modules/ModelRuntime');
+      const prechargeResult = { reservationKey: 'video-key' };
+      vi.mocked(chargeBeforeGenerate)
+        .mockResolvedValueOnce({ prechargeResult })
+        .mockResolvedValueOnce({ prechargeResult });
+      mockGenerationTopicFindById.mockResolvedValue({
+        id: 'topic-1',
+        type: 'video',
+        userId: 'test-user',
+        workspaceId: null,
+      });
+      mockCreateVideo.mockResolvedValue({ completionMode: 'webhook', inferenceId: 'inference' });
+      const caller = videoRouter.createCaller(visitorCtx);
+      await caller.createVideo(managedInput);
+      expect(mockCreateVideo).toHaveBeenCalledWith(
+        expect.not.objectContaining({ editReferenceImageUrls: expect.any(Array) }),
+        expect.objectContaining({
+          metadata: expect.objectContaining({ trigger: RequestTrigger.Video, visitorShare }),
+        }),
+      );
+      await expect(vi.mocked(initModelRuntimeFromDB).mock.calls[0][4]?.()).resolves.toBeUndefined();
+      expect(mockUpdate).toHaveBeenCalledWith(
+        'async-1',
+        expect.objectContaining({
+          metadata: expect.objectContaining({
+            precharge: prechargeResult,
+            shareTopicId: 'conversation',
+            spendOrigin: { visitorShare },
+          }),
+        }),
+      );
+      mockTransaction.mockRejectedValueOnce(new Error('rollback'));
+      await expect(caller.createVideo(managedInput)).rejects.toThrow('rollback');
+      expect(chargeAfterGenerate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          isError: true,
+          metadata: expect.objectContaining({ visitorShare }),
+          prechargeResult,
+          userId: 'test-user',
+        }),
+      );
+    });
+
     it('should use the webhook path when selected by the runtime', async () => {
       const { mockUpdate } = setupMocks();
       mockCreateVideo.mockResolvedValue({
@@ -409,6 +497,41 @@ describe('videoRouter', () => {
         expect.objectContaining({
           metadata: expect.objectContaining({ previousGenerationId: 'source-generation' }),
         }),
+      );
+    });
+
+    it('forwards new references alongside the previous interaction for Omni 1.2 edits', async () => {
+      setupMocks();
+      const model = 'gemini-omni-1.2-flash';
+      const imageUrls = ['https://images.example.com/new.png'];
+      mockFindPreviousGeneration.mockResolvedValue({
+        asset: { interactionId: 'interactions/source-1', type: 'video' },
+        generationBatchId: 'source-batch',
+        id: 'source-generation',
+      });
+      mockServerDB.query.generationBatches.findFirst.mockResolvedValue({
+        generationTopicId: 'topic-1',
+        id: 'source-batch',
+        model,
+        provider: 'google',
+      });
+      mockCreateVideo.mockResolvedValue({
+        completionMode: 'webhook',
+        inferenceId: 'interactions/edit-1',
+      });
+
+      await videoRouter.createCaller(mockCtx).createVideo({
+        ...compatibleVideoEditInput(),
+        model,
+        params: { ...defaultInput.params, imageUrls },
+      });
+
+      expect(mockCreateVideo).toHaveBeenCalledWith(
+        expect.objectContaining({
+          editReferenceImageUrls: imageUrls,
+          previousInteractionId: 'interactions/source-1',
+        }),
+        expect.objectContaining({ metadata: { trigger: RequestTrigger.Video } }),
       );
     });
 
@@ -647,7 +770,7 @@ describe('videoRouter', () => {
     it('fails the task before the provider generates a video the deployment cannot process', async () => {
       const { mockUpdate } = setupMocks();
       mockAssertFfmpegAvailable.mockRejectedValue(
-        new Error('Vercel deployments do not include it. Deploy LobeHub with Docker'),
+        new Error('Install ffmpeg on PATH or set FFMPEG_PATH, or deploy LobeHub with Docker'),
       );
 
       const caller = videoRouter.createCaller(mockCtx);
@@ -660,7 +783,7 @@ describe('videoRouter', () => {
         expect.objectContaining({
           error: expect.objectContaining({
             body: expect.objectContaining({
-              detail: expect.stringContaining('Deploy LobeHub with Docker'),
+              detail: expect.stringContaining('deploy LobeHub with Docker'),
             }),
           }),
           status: AsyncTaskStatus.Error,

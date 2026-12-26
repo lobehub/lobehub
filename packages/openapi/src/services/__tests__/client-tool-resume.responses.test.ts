@@ -6,6 +6,7 @@ import {
   parkedOnToolsReason,
   pendingFunctionCallItems,
   resumeParkedClientTools,
+  stopParkedClientTools,
 } from '../client-tool-resume.responses';
 
 const { assertAgentUseMock } = vi.hoisted(() => ({ assertAgentUseMock: vi.fn() }));
@@ -14,11 +15,20 @@ const db = vi.hoisted(() => ({
   findOperation: vi.fn(),
   findTopic: vi.fn(),
   findToolMessageId: vi.fn(),
+  recordCompletion: vi.fn(),
   releaseClaim: vi.fn(),
   tryResume: vi.fn(),
   updateToolMessage: vi.fn(),
 }));
 
+const { finishAgentRunMeter, signalAgentRunMeter } = vi.hoisted(() => ({
+  finishAgentRunMeter: vi.fn(),
+  signalAgentRunMeter: vi.fn(),
+}));
+vi.mock('@/business/server/agent-run/runMeter', () => ({
+  finishAgentRunMeter,
+  signalAgentRunMeter,
+}));
 vi.mock('@/server/routers/lambda/_helpers/workspaceAgentGuard', () => ({
   assertCanUseWorkspaceAgent: assertAgentUseMock,
 }));
@@ -31,6 +41,7 @@ vi.mock('@/database/models/topic', () => ({
 vi.mock('@/database/models/agentOperation', () => ({
   AgentOperationModel: class {
     findById = db.findOperation;
+    recordCompletion = db.recordCompletion;
     tryResumeFromAsyncTool = db.tryResume;
   },
 }));
@@ -103,10 +114,33 @@ describe('resumeParkedClientTools', () => {
       agentId: 'agt_1',
       interruption: { reason: 'client_tool_execution' },
       status: 'waiting_for_async_tool',
+      userId: 'user_1',
     });
     db.findToolMessageId.mockResolvedValue(null);
     db.tryResume.mockResolvedValue(true);
     assertAgentUseMock.mockResolvedValue(undefined);
+  });
+
+  it('ends the run time of a parked run the caller stops', async () => {
+    const interruptOperation = vi.fn().mockResolvedValue(true);
+
+    await stopParkedClientTools({
+      agentRuntimeService: { ...runtime(), interruptOperation } as any,
+      db: {} as any,
+      operationId: 'op_parked',
+      topicId: 'tpc_1',
+      userId: 'user_1',
+    });
+
+    expect(db.recordCompletion).toHaveBeenCalledWith(
+      'op_parked',
+      expect.objectContaining({ status: 'interrupted' }),
+    );
+    expect(finishAgentRunMeter).toHaveBeenCalledWith({
+      operationId: 'op_parked',
+      reason: 'interrupted',
+      userId: 'user_1',
+    });
   });
 
   // Regression (security review): resuming runs the parked operation's agent,
@@ -290,6 +324,12 @@ describe('resumeParkedClientTools', () => {
         callIds: ['call_1'],
         held: true,
         operationId: 'op_parked',
+      });
+      // The caller answered, so what is left is the run's own work.
+      expect(signalAgentRunMeter).toHaveBeenCalledWith({
+        operationId: 'op_parked',
+        state: 'delegating',
+        userId: 'user_1',
       });
     });
 

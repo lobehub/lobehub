@@ -387,6 +387,33 @@ describe('Gemini Omni 1.2 input modes and duration', () => {
     });
   });
 
+  it('reuses a single imageUrls start frame with an end image as interpolation', () => {
+    useVideoStore.getState().reuseVideoSettings(omni12Model, 'google', {
+      duration: 15,
+      endImageUrl: 'end.png',
+      imageUrls: ['start.png'],
+      prompt: 'Reuse interpolation',
+    });
+
+    expect(useVideoStore.getState()).toMatchObject({
+      imageInputMode: 'frames',
+      parameters: { duration: 10, endImageUrl: 'end.png', imageUrl: 'start.png', imageUrls: [] },
+    });
+  });
+
+  it('keeps a single imageUrls entry without an end frame in reference mode', () => {
+    useVideoStore.getState().reuseVideoSettings(omni12Model, 'google', {
+      duration: 15,
+      imageUrls: ['reference.png'],
+      prompt: 'Reuse a reference',
+    });
+
+    expect(useVideoStore.getState()).toMatchObject({
+      imageInputMode: 'reference',
+      parameters: { duration: 15, endImageUrl: null, imageUrl: null, imageUrls: ['reference.png'] },
+    });
+  });
+
   it('normalizes a previously stored overlong frame configuration when reused', () => {
     useVideoStore.getState().reuseVideoSettings(omni12Model, 'google', {
       duration: 15,

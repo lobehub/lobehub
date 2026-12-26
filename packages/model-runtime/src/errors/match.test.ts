@@ -2,8 +2,8 @@ import { AgentRuntimeErrorType, ChatErrorType } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import { isUserSideError, matchErrorPattern } from './match';
-import { ERROR_CODE_SPECS, formatErrorRef, parseErrorRef } from './specs';
-import { CATEGORY_NUMERIC_PREFIX, CLOUD_TIER_DIGIT } from './taxonomy';
+import { ERROR_CODE_SPECS, formatErrorRef, getErrorCodeSpec, parseErrorRef } from './specs';
+import { CATEGORY_NUMERIC_PREFIX } from './taxonomy';
 
 describe('matchErrorPattern', () => {
   it('returns undefined for empty input', () => {
@@ -213,9 +213,9 @@ describe('numericId contract', () => {
     }
   });
 
-  it('numericIds are globally unique', () => {
-    const ids = specs.map((s) => s.numericId);
-    expect(new Set(ids).size).toBe(ids.length);
+  it('references are globally unique', () => {
+    const refs = specs.map((spec) => formatErrorRef(spec.code));
+    expect(new Set(refs).size).toBe(refs.length);
   });
 
   it('leading digit matches category prefix', () => {
@@ -229,23 +229,56 @@ describe('numericId contract', () => {
     }
   });
 
-  it('tier digit is 0 (OSS) or the cloud digit', () => {
-    for (const spec of specs) {
-      const tier = Math.floor(spec.numericId / 100) % 10;
-      expect([0, CLOUD_TIER_DIGIT], `${spec.code} numericId ${spec.numericId}`).toContain(tier);
-    }
+  it('gives C references to exactly the codes only LobeHub Cloud emits', () => {
+    // `ChatErrorType` also lists runtime codes the open-source build raises itself.
+    const ossCodes = new Set<string>([
+      ...Object.values(AgentRuntimeErrorType),
+      ...Object.values(ChatErrorType)
+        .map(String)
+        .filter((code) => code.startsWith('Device') || code === 'ServerAgentRuntimeError'),
+    ]);
+    for (const spec of specs)
+      expect(formatErrorRef(spec.code)?.[0], spec.code).toBe(ossCodes.has(spec.code) ? 'E' : 'C');
+
+    const shareCodes = Object.values(ChatErrorType).filter(
+      (code) =>
+        typeof code === 'string' &&
+        /^(?:Share|AgentShare|WorkspaceFrozen|ManagedDevice)/.test(code),
+    );
+    expect(shareCodes).toHaveLength(18);
+    for (const code of shareCodes) expect(formatErrorRef(String(code)), String(code)).toMatch(/^C/);
+  });
+});
+
+describe('spec coverage', () => {
+  /** Never stored on an operation: raised and shown by the client, or settled before a run. */
+  const WITHOUT_SPEC = new Set<string>([
+    'CreateMessageError',
+    'InvalidAccessCode',
+    'InvalidUserKey',
+    'NoOpenAIAPIKey',
+    'PluginFailToTransformArguments',
+    'RemoteServerCertInvalid',
+    'RemoteServerConnectionRefused',
+    'RemoteServerDNSFailed',
+    'RemoteServerOffline',
+    'RemoteServerTimeout',
+    'RemoteServerUnreachable',
+    'SupervisorDecisionFailed',
+    'SystemTimeNotMatchError',
+    'UnknownChatFetchError',
+  ]);
+
+  it('classifies every named ChatErrorType, or lists it as an exception', () => {
+    const unclassified = Object.values(ChatErrorType).filter(
+      (code) => typeof code === 'string' && !getErrorCodeSpec(code) && !WITHOUT_SPEC.has(code),
+    );
+    expect(unclassified).toEqual([]);
   });
 
-  it('classifies the Cloud-only ChatErrorType codes under the cloud tier', () => {
-    for (const code of [
-      ChatErrorType.FreePlanLimit,
-      ChatErrorType.InsufficientBudgetForModel,
-      ChatErrorType.LobeHubModelDeprecated,
-    ]) {
-      const spec = ERROR_CODE_SPECS[code];
-      expect(spec, code).toBeDefined();
-      expect(Math.floor(spec!.numericId / 100) % 10, code).toBe(CLOUD_TIER_DIGIT);
-    }
+  it('does not count a user-side code as a failure', () => {
+    for (const spec of Object.values(ERROR_CODE_SPECS))
+      if (spec!.attribution === 'user') expect(spec!.countAsFailure, spec!.code).toBe(false);
   });
 });
 
@@ -265,7 +298,23 @@ describe('formatErrorRef / parseErrorRef', () => {
     expect(formatErrorRef('NotARealCode')).toBeUndefined();
   });
 
+  it('counts Cloud-only codes in a series of their own', () => {
+    expect(formatErrorRef(ChatErrorType.InsufficientBudgetForModel)).toBe('C2002');
+    expect(formatErrorRef(ChatErrorType.InsufficientBudgetForAgentRunFee)).toBe('C2004');
+    expect(parseErrorRef('E2001')).toBe(AgentRuntimeErrorType.InsufficientQuota);
+    expect(parseErrorRef('C2001')).toBe(ChatErrorType.FreePlanLimit);
+    expect(parseErrorRef('C9001')).toBeUndefined();
+  });
+
+  it('parseErrorRef still finds a Cloud-only code by the E ref it had before', () => {
+    expect(parseErrorRef('E1901')).toBe(ChatErrorType.WorkspaceModelRestricted);
+    expect(parseErrorRef('E2902')).toBe(ChatErrorType.InsufficientBudgetForModel);
+    expect(parseErrorRef('E2904')).toBeUndefined();
+  });
+
   it('parseErrorRef inverts formatErrorRef', () => {
+    for (const spec of Object.values(ERROR_CODE_SPECS))
+      expect(parseErrorRef(formatErrorRef(spec!.code))).toBe(spec!.code);
     expect(parseErrorRef('E1001')).toBe(AgentRuntimeErrorType.InvalidProviderAPIKey);
     expect(parseErrorRef('E3001')).toBe(AgentRuntimeErrorType.RateLimitExceeded);
   });

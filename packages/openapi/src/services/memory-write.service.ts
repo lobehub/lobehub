@@ -10,7 +10,6 @@ import { TopicModel } from '@/database/models/topic';
 import {
   UserMemoryActivityModel,
   UserMemoryContextModel,
-  UserMemoryExperienceModel,
   UserMemoryIdentityModel,
   UserMemoryPreferenceModel,
 } from '@/database/models/userMemory';
@@ -23,14 +22,12 @@ import { ApiException } from '../common/errors';
 import {
   MemoryActivitySchema,
   MemoryContextSchema,
-  MemoryExperienceSchema,
   MemoryIdentitySchema,
   MemoryPreferenceSchema,
 } from '../types/memory.type';
 import type {
   CreateMemoryActivity,
   CreateMemoryContext,
-  CreateMemoryExperience,
   CreateMemoryIdentity,
   CreateMemoryPreference,
   MemoryExtractionTask,
@@ -40,7 +37,6 @@ import type {
   StartMemoryExtraction,
   UpdateMemoryActivity,
   UpdateMemoryContext,
-  UpdateMemoryExperience,
   UpdateMemoryIdentity,
   UpdateMemoryPreference,
 } from '../types/memory-write.type';
@@ -80,7 +76,6 @@ export class MemoryWriteRestService extends BaseService {
   private readonly ctx: { userId: string; workspaceId?: string };
   private readonly activityModel: UserMemoryActivityModel;
   private readonly contextModel: UserMemoryContextModel;
-  private readonly experienceModel: UserMemoryExperienceModel;
   private readonly identityModel: UserMemoryIdentityModel;
   private readonly preferenceModel: UserMemoryPreferenceModel;
 
@@ -89,7 +84,6 @@ export class MemoryWriteRestService extends BaseService {
     this.ctx = { userId: this.userId, workspaceId };
     this.activityModel = new UserMemoryActivityModel(db, this.userId);
     this.contextModel = new UserMemoryContextModel(db, this.userId);
-    this.experienceModel = new UserMemoryExperienceModel(db, this.userId);
     this.identityModel = new UserMemoryIdentityModel(db, this.userId);
     this.preferenceModel = new UserMemoryPreferenceModel(db, this.userId);
   }
@@ -227,36 +221,6 @@ export class MemoryWriteRestService extends BaseService {
     return this.readBack(MemoryActivitySchema, this.activityModel.findById, result.activityId);
   }
 
-  async createExperience(body: CreateMemoryExperience) {
-    const tags = body.tags ?? [];
-    const result = await this.memories.toolAddExperienceMemory({
-      details: body.details ?? '',
-      memoryCategory: body.category ?? DEFAULT_CATEGORY,
-      memoryType: body.memoryType ?? TypesEnum.Fact,
-      summary: body.summary,
-      tags,
-      title: body.title,
-      withExperience: {
-        action: body.action ?? '',
-        keyLearning: body.keyLearning ?? '',
-        knowledgeValueScore: 0.5,
-        labels: tags,
-        possibleOutcome: body.possibleOutcome ?? '',
-        problemSolvingScore: 0.5,
-        reasoning: body.reasoning ?? '',
-        scoreConfidence: body.scoreConfidence ?? 0.5,
-        situation: body.situation,
-        type: body.memoryType ?? TypesEnum.Fact,
-      },
-    });
-    this.assertSaved(result);
-    return this.readBack(
-      MemoryExperienceSchema,
-      this.experienceModel.findById,
-      result.experienceId,
-    );
-  }
-
   // ==================== Update ====================
 
   /** 404 before writing: the shared update procedures report a miss silently. */
@@ -289,12 +253,6 @@ export class MemoryWriteRestService extends BaseService {
     return this.readBack(MemoryActivitySchema, this.activityModel.findById, id);
   }
 
-  async updateExperience(id: string, body: UpdateMemoryExperience) {
-    await this.requireEntry(this.experienceModel.findById, id);
-    await this.memory.updateExperience({ data: body, id });
-    return this.readBack(MemoryExperienceSchema, this.experienceModel.findById, id);
-  }
-
   // ==================== Search ====================
 
   /** `userMemories.searchMemory`, or `retrieveMemoryForTopic` when a topic is named. */
@@ -315,7 +273,6 @@ export class MemoryWriteRestService extends BaseService {
     return {
       activities: items(searchItem.activities.element, result.activities),
       contexts: items(searchItem.contexts.element, result.contexts),
-      experiences: items(searchItem.experiences.element, result.experiences),
       identities: items(searchItem.identities.element, result.identities),
       meta: result.meta
         ? { appliedQueries: result.meta.appliedQueries, layers: result.meta.layers }
@@ -377,7 +334,9 @@ export class MemoryWriteRestService extends BaseService {
     const persona = await this.memory.getPersona();
     return {
       historyId,
-      persona: persona ?? { content: '', summary: '' },
+      persona: persona
+        ? { content: persona.content, summary: persona.summary }
+        : { content: '', summary: '' },
       version: personaVersion,
     };
   }

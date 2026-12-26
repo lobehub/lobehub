@@ -61,6 +61,11 @@ vi.mock('@/store/aiInfra', () => ({
   aiProviderSelectors: {
     enabledVideoModelList: vi.fn(() => [
       {
+        children: [{ id: 'text-only', parameters: { prompt: { default: '' } } }],
+        id: 'qwen',
+        name: 'Qwen',
+      },
+      {
         children: [omniModel, omni12Model],
         id: 'google',
         name: 'Google',
@@ -206,6 +211,142 @@ describe('CreateVideoAction', () => {
 
     afterEach(() => {
       vi.restoreAllMocks();
+    });
+
+    const startFrameDraft = () => {
+      useVideoStore.setState({
+        imageInputMode: 'frames',
+        model: omni12Model.id,
+        parameters: { imageUrl: 'start.png', prompt: 'Keep this' },
+        parametersSchema: omni12Model.parameters,
+        provider: 'google',
+      });
+    };
+
+    const replaceFrame = (
+      upload: ReturnType<typeof useVideoReferenceUpload>,
+      preview: string,
+      frame: 'endImageUrl' | 'imageUrl' = 'imageUrl',
+    ) => {
+      const finish = deferUpload(preview);
+      let pending!: Promise<void>;
+      act(() => {
+        pending = upload.handleUploadFrameFiles([image], frame);
+      });
+      return (url: string) =>
+        act(async () => {
+          finish({ url });
+          await pending;
+        });
+    };
+
+    it('does not send a hidden replacement frame after switching to a text-only model', async () => {
+      startFrameDraft();
+      const { result } = renderHook(useVideoReferenceUpload);
+      const finish = replaceFrame(result.current, 'blob:old-model');
+
+      act(() => useVideoStore.getState().setModelAndProviderOnSelect('text-only', 'qwen'));
+      await finish('hidden.png');
+      await act(() => useVideoStore.getState().createVideo());
+
+      expect(videoService.createVideo).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          model: 'text-only',
+          params: { prompt: 'Keep this' },
+          provider: 'qwen',
+        }),
+      );
+    });
+
+    it('keeps the latest frame across topic remounts and unblocks submit before the stale upload ends', async () => {
+      startFrameDraft();
+      const first = renderHook(useVideoReferenceUpload);
+      const finishStale = replaceFrame(first.result.current, 'blob:stale');
+      first.unmount();
+      useVideoStore.getState().switchGenerationTopic('topic-2');
+      const second = renderHook(useVideoReferenceUpload);
+      const finishCurrent = replaceFrame(second.result.current, 'blob:current');
+
+      await finishCurrent('current.png');
+      await act(() => useVideoStore.getState().createVideo());
+      await finishStale('stale.png');
+
+      expect(videoService.createVideo).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          generationTopicId: 'topic-2',
+          params: expect.objectContaining({ imageUrl: 'current.png' }),
+        }),
+      );
+      expect(useVideoStore.getState().parameters.imageUrl).toBe('current.png');
+    });
+
+    it('stops waiting for a removed frame while preserving an unrelated upload', async () => {
+      startFrameDraft();
+      const { result } = renderHook(useVideoReferenceUpload);
+      const finishStart = replaceFrame(result.current, 'blob:start');
+      const finishEnd = replaceFrame(result.current, 'blob:end', 'endImageUrl');
+      act(() => result.current.invalidateFrameUpload('endImageUrl'));
+      const remaining = useVideoStore.getState().uploadingImagePreviews;
+      await act(() => useVideoStore.getState().createVideo());
+      const callsWhilePending = vi.mocked(videoService.createVideo).mock.calls.length;
+      await finishStart('new-start.png');
+      await act(() => useVideoStore.getState().createVideo());
+      await finishEnd('removed-end.png');
+
+      expect(remaining).toEqual(['blob:start']);
+      expect(callsWhilePending).toBe(0);
+      expect(videoService.createVideo).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ params: { imageUrl: 'new-start.png', prompt: 'Keep this' } }),
+      );
+      expect(useVideoStore.getState().parameters.endImageUrl).toBeUndefined();
+    });
+
+    const deleteEditSource = () => {
+      const store = useVideoStore.getState();
+      store.startEditingVideo(source);
+      useVideoStore.setState({
+        generationBatchesMap: {
+          'topic-1': [{ generations: [{ id: source.generationId }], id: 'batch' } as any],
+        },
+      });
+      const deletion = Promise.withResolvers<void>();
+      vi.spyOn(useVideoStore.getState(), 'internal_deleteGenerationBatch').mockReturnValueOnce(
+        deletion.promise,
+      );
+      const removing = store.removeGenerationBatch('batch', 'topic-1');
+      return async () => {
+        deletion.resolve();
+        await removing;
+      };
+    };
+
+    it('keeps a different edit active when deletion of the first source finishes', async () => {
+      const finishDeletion = deleteEditSource();
+      const store = useVideoStore.getState();
+      store.addUploadingImagePreviews(['blob:old-edit']);
+      store.startEditingVideo({ ...source, generationId: 'second' });
+      await finishDeletion();
+
+      expect(useVideoStore.getState()).toMatchObject({
+        editingGenerationId: 'second',
+        uploadingImagePreviews: [],
+      });
+    });
+
+    it('keeps a new creation upload pending when deletion of a former edit source finishes', async () => {
+      startFrameDraft();
+      const finishDeletion = deleteEditSource();
+      useVideoStore.getState().cancelEditingVideo();
+
+      const { result } = renderHook(useVideoReferenceUpload);
+      const finish = replaceFrame(result.current, 'blob:new-creation');
+      await act(finishDeletion);
+      await act(() => useVideoStore.getState().createVideo());
+      const callsWhilePending = vi.mocked(videoService.createVideo).mock.calls.length;
+      await finish('new-creation.png');
+
+      expect(callsWhilePending).toBe(0);
+      expect(useVideoStore.getState().parameters.imageUrl).toBe('new-creation.png');
     });
 
     it('waits for the reference before submitting the edit', async () => {
@@ -454,37 +595,47 @@ describe('CreateVideoAction', () => {
       });
     });
 
-    it('restores completed draft references without reviving stale previews', async () => {
-      useVideoStore.setState({
-        imageInputMode: 'reference',
-        model: omni12Model.id,
-        parametersSchema: omni12Model.parameters,
-        provider: 'google',
-        uploadingImagePreviews: [],
-      });
-      const { result } = renderHook(useVideoReferenceUpload);
-      const finish = deferUpload('blob:original-pending');
-      let upload!: Promise<void>;
-      act(() => {
-        upload = result.current.handleUploadFiles([image]);
-      });
-      act(() => {
-        useVideoStore.getState().startEditingVideo(source);
-      });
-      await act(async () => {
-        finish({ url: 'https://storage.example/original-pending.png' });
-        await upload;
-      });
-      act(() => {
-        useVideoStore.getState().cancelEditingVideo();
-      });
+    it.each(['before', 'after'])(
+      'keeps creation references when cancelling an attempted edit %s upload completion',
+      async (cancel) => {
+        useVideoStore.setState({
+          imageInputMode: 'reference',
+          model: omni12Model.id,
+          parametersSchema: omni12Model.parameters,
+          provider: 'google',
+        });
+        const { result } = renderHook(useVideoReferenceUpload);
+        const finish = deferUpload('blob:original-pending');
+        let upload!: Promise<void>;
+        act(() => {
+          upload = result.current.handleUploadFiles([image]);
+        });
+        const store = useVideoStore.getState();
+        act(() => store.startEditingVideo(source));
+        if (cancel === 'before') act(() => store.cancelEditingVideo());
+        const pending = useVideoStore.getState();
 
-      expect(useVideoStore.getState().uploadingImagePreviews).toEqual([]);
-      expect(useVideoStore.getState().parameters).toMatchObject({
-        imageUrls: ['draft-reference.png'],
-        prompt: 'An unrelated draft',
-      });
-    });
+        const url = 'https://storage.example/original-pending.png';
+        await act(async () => {
+          finish({ url });
+          await upload;
+        });
+        if (cancel === 'after') act(() => store.cancelEditingVideo());
+
+        expect(pending.editingGenerationId).toBeUndefined();
+        expect(pending.uploadingImagePreviews).toEqual(['blob:original-pending']);
+        expect(useVideoStore.getState().uploadingImagePreviews).toEqual([]);
+        act(() => store.startEditingVideo(source));
+        expect(useVideoStore.getState().editingGenerationId).toBe(source.generationId);
+        expect(useVideoStore.getState().parameters.imageUrls).toEqual([]);
+        act(() => store.cancelEditingVideo());
+        expect(useVideoStore.getState().parameters).toEqual({
+          imageUrls: ['draft-reference.png', url],
+          prompt: 'An unrelated draft',
+        });
+        expect(useVideoStore.getState().uploadingImagePreviews).toEqual([]);
+      },
+    );
   });
 
   describe('submitted draft cleanup', () => {

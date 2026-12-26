@@ -17,11 +17,25 @@ import { type ResourceListParams, type ResourceListValue } from './projection';
  */
 export const RESOURCE_POOL_KEYS = [
   'category',
+  'creatorAgentId',
+  'creatorUserId',
   'libraryId',
   'parentId',
   'sourceFilter',
   'visibility',
 ] as const satisfies readonly (keyof ResourceQueryParams)[];
+
+/**
+ * Whether a list holds everything in its folder, so other views of that folder
+ * (the library's sidebar tree) may take it as the folder's contents. A search or
+ * a creator filter leaves rows out that are still there.
+ */
+export const listsWholeFolder = ({
+  creatorAgentId,
+  creatorUserId,
+  q,
+}: Pick<ResourceQueryParams, 'creatorAgentId' | 'creatorUserId' | 'q'>): boolean =>
+  !q?.trim() && creatorAgentId === undefined && !creatorUserId;
 
 /**
  * Stable identity of one explorer list query. The replica now owns query
@@ -171,7 +185,7 @@ export const listsMovedRowUnfiltered = (
   params: ResourceListParams,
   resource: ResourceItem,
 ): boolean => {
-  if (params.q?.trim()) return false;
+  if (!listsWholeFolder(params)) return false;
   if (params.category && params.category !== 'all') return false;
   if (params.sourceFilter && params.sourceFilter !== 'all') return false;
   if (params.visibility) return false;

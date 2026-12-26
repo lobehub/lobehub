@@ -2,6 +2,7 @@
 import type { Context } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { auth } from '@/auth';
 import { MessengerInstallationModel } from '@/database/models/messengerInstallation';
 import { appEnv } from '@/envs/app';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
@@ -10,6 +11,14 @@ import { consumeOAuthState } from '@/server/services/messenger/oauth/stateStore'
 import { messengerPlatformRegistry } from '@/server/services/messenger/platforms';
 
 import { messengerOAuthCallback } from '../messengerOAuthCallback';
+
+vi.mock('@/auth', () => ({
+  auth: {
+    api: {
+      getSession: vi.fn(),
+    },
+  },
+}));
 
 vi.mock('@/database/core/db-adaptor', () => ({
   getServerDB: vi.fn().mockResolvedValue({}),
@@ -80,6 +89,7 @@ beforeEach(() => {
   vi.mocked(getMessengerDiscordConfig).mockResolvedValue(VALID_DISCORD_CONFIG);
   vi.mocked(KeyVaultsGateKeeper.initWithEnvKey).mockResolvedValue({} as any);
   vi.mocked(consumeOAuthState).mockResolvedValue({ lobeUserId: 'lobe-user-1', ts: Date.now() });
+  vi.mocked(auth.api.getSession).mockResolvedValue({ user: { id: 'lobe-user-1' } } as any);
   vi.mocked(exchangeCode).mockResolvedValue({
     access_token: 'xoxb-real',
     app_id: 'A_APP',
@@ -141,6 +151,33 @@ describe('GET /api/agent/messenger/:platform/oauth/callback', () => {
       expect(res.status).toBe(302);
       const loc = new URL(res.headers.get('location')!, 'http://localhost');
       expect(loc.searchParams.get('error')).toBe('invalid_state');
+    });
+
+    it('rejects a callback finished by a different signed-in user without storing anything', async () => {
+      vi.mocked(auth.api.getSession).mockResolvedValue({ user: { id: 'lobe-user-2' } } as any);
+      const res = await messengerOAuthCallback(buildContext('slack', 'code=c&state=s'));
+      expect(res.status).toBe(302);
+      const loc = new URL(res.headers.get('location')!, 'http://localhost');
+      expect(loc.searchParams.get('error')).toBe('invalid_state');
+      expect(exchangeCode).not.toHaveBeenCalled();
+      expect(MessengerInstallationModel.upsert).not.toHaveBeenCalled();
+    });
+
+    it('rejects a callback finished without a signed-in session', async () => {
+      vi.mocked(auth.api.getSession).mockResolvedValue(null);
+      const res = await messengerOAuthCallback(buildContext('slack', 'code=c&state=s'));
+      const loc = new URL(res.headers.get('location')!, 'http://localhost');
+      expect(loc.searchParams.get('error')).toBe('invalid_state');
+      expect(exchangeCode).not.toHaveBeenCalled();
+      expect(MessengerInstallationModel.upsert).not.toHaveBeenCalled();
+    });
+
+    it('rejects the callback when the session lookup fails', async () => {
+      vi.mocked(auth.api.getSession).mockRejectedValue(new Error('db down'));
+      const res = await messengerOAuthCallback(buildContext('slack', 'code=c&state=s'));
+      const loc = new URL(res.headers.get('location')!, 'http://localhost');
+      expect(loc.searchParams.get('error')).toBe('invalid_state');
+      expect(exchangeCode).not.toHaveBeenCalled();
     });
 
     it('redirects with exchange_failed when oauth.v2.access throws', async () => {
@@ -210,8 +247,9 @@ describe('GET /api/agent/messenger/:platform/oauth/callback', () => {
     it('passes the APP_URL origin, not the request origin, to the post-install deep link', async () => {
       const oauth = messengerPlatformRegistry.getPlatform('slack')!.oauth!;
       const spy = vi.spyOn(oauth, 'buildPostInstallRedirect');
-      const appUrl = appEnv.APP_URL;
-      appEnv.APP_URL = 'https://app.example.com/base/';
+      const mutableAppEnv = appEnv as { -readonly [K in keyof typeof appEnv]: (typeof appEnv)[K] };
+      const appUrl = mutableAppEnv.APP_URL;
+      mutableAppEnv.APP_URL = 'https://app.example.com/base/';
 
       try {
         const raw = new Request(
@@ -224,7 +262,7 @@ describe('GET /api/agent/messenger/:platform/oauth/callback', () => {
 
         expect(spy).toHaveBeenCalledWith(expect.anything(), 'https://app.example.com');
       } finally {
-        appEnv.APP_URL = appUrl;
+        mutableAppEnv.APP_URL = appUrl;
         spy.mockRestore();
       }
     });

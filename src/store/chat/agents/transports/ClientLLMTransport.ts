@@ -20,7 +20,9 @@ import {
   ERROR_CODE_SPECS,
   getErrorCodeSpec,
   isEmptyModelCompletion,
+  isOutputLimitReachedWithoutAnswer,
   ModelEmptyError,
+  ModelOutputLimitError,
 } from '@lobechat/model-runtime/errors';
 import type { ChatMessageError, MessageMetadata, ModelReasoning } from '@lobechat/types';
 import { ChatErrorType } from '@lobechat/types';
@@ -276,7 +278,7 @@ export class ClientLLMTransport implements LLMTransport {
             .internal_transformToolCalls(calls, offeredToolNames, input.context.resolvedTools),
         uploadBase64Image: (data) =>
           getFileStoreState()
-            .uploadBase64FileWithProgress(data)
+            .uploadBase64FileWithProgress(data, { type: 'message' })
             .then((file) => ({
               alt: file?.filename || file?.id,
               id: file?.id,
@@ -354,19 +356,27 @@ export class ClientLLMTransport implements LLMTransport {
 
     if (streamError && !interrupted) return { error: streamError, ok: false, output };
 
-    if (
-      isEmptyModelCompletion({
-        content: output.content,
-        hasGrounding: !!output.grounding,
-        imageCount: output.imageList.length + (output.hasContentImages ? 1 : 0),
-        outputTokens: output.usage?.totalOutputTokens,
-        reasoning: output.thinkingContent,
-        toolCallCount: output.toolsCalling.length + output.toolCalls.length,
-      }) &&
-      !interrupted
-    ) {
+    const imageCount = output.imageList.length + (output.hasContentImages ? 1 : 0);
+    const toolCallCount = output.toolsCalling.length + output.toolCalls.length;
+    const isOutputLimitReached = isOutputLimitReachedWithoutAnswer({
+      content: output.content,
+      finishReason: output.finishReason,
+      imageCount,
+      toolCallCount,
+    });
+    const isEmpty = isEmptyModelCompletion({
+      content: output.content,
+      hasGrounding: !!output.grounding,
+      imageCount,
+      outputTokens: output.usage?.totalOutputTokens,
+      reasoning: output.thinkingContent,
+      toolCallCount,
+    });
+
+    if ((isEmpty || isOutputLimitReached) && !interrupted) {
+      const CompletionError = isOutputLimitReached ? ModelOutputLimitError : ModelEmptyError;
       return {
-        error: new ModelEmptyError(undefined, {
+        error: new CompletionError(undefined, {
           attempt: input.attempt,
           contentLength: output.content.length,
           cost: output.usage?.cost,
@@ -377,7 +387,7 @@ export class ClientLLMTransport implements LLMTransport {
           outputTokens: output.usage?.totalOutputTokens,
           provider: input.provider,
           reasoningLength: output.thinkingContent.length,
-          toolCallCount: output.toolsCalling.length + output.toolCalls.length,
+          toolCallCount,
         }),
         ok: false,
         output,

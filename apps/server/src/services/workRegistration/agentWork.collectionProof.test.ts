@@ -1,20 +1,32 @@
 // @vitest-environment node
+import { ImageGenerationIdentifier } from '@lobechat/builtin-tool-image-generation';
 import { getTestDB } from '@lobechat/database/test-utils';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { files, messagePlugins, messages, topics, users } from '@/database/schemas';
+import {
+  files,
+  generationBatches,
+  generations,
+  generationTopics,
+  messagePlugins,
+  messages,
+  topics,
+  users,
+} from '@/database/schemas';
 
 import { AgentWorkRunError, resolveAgentWorkCollectionItems } from './agentWork';
 
 vi.mock('@/server/services/file', () => ({
   FileService: class {
     getFileAccessUrl = async (file: { id: string }) => `https://app.example.com/f/${file.id}`;
+    getVisitorFileAccessUrl = (id: string) => `https://private.example.com/f/${id}`;
   },
 }));
 
 const db = await getTestDB();
 const userId = 'collection-proof-user';
+const visitorId = 'collection-proof-visitor';
 const topicId = 'collection-proof-topic';
 const otherTopicId = 'collection-proof-other-topic';
 const fileId = 'file_exported';
@@ -71,7 +83,66 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await db.delete(users).where(eq(users.id, userId));
+  await db.delete(users).where(inArray(users.id, [userId, visitorId]));
+});
+
+describe('visitor-owned collection images', () => {
+  const resolveVisitor = (image: string, workspaceId?: string) =>
+    resolveAgentWorkCollectionItems({
+      db,
+      items: [{ image }],
+      shareVisitor: true,
+      topicId,
+      userId,
+      visitorFileOwner: { userId: visitorId, workspaceId },
+    });
+
+  beforeEach(async () => {
+    await db.insert(users).values({ id: visitorId });
+    await db.update(files).set({ userId: visitorId }).where(eq(files.id, fileId));
+  });
+
+  it('requires both an export in this topic and a matching private storage key', async () => {
+    await exportCall('msg_visitor_export', { fileId, success: true });
+    await expectNotFound(resolveVisitor(fileId));
+    await db
+      .update(files)
+      .set({ url: `visitor-exports/${topicId}/image.png` })
+      .where(eq(files.id, fileId));
+    await expect(resolveVisitor(fileId)).resolves.toMatchObject([{ fileId }]);
+    await expectNotFound(resolveVisitor(fileId, 'another-space'));
+  });
+
+  it('requires a server-issued generation id from this topic rather than echoed file text', async () => {
+    const generationId = 'gen_visitor';
+    const [topic] = await db.insert(generationTopics).values({ userId: visitorId }).returning();
+    const [batch] = await db
+      .insert(generationBatches)
+      .values({
+        generationTopicId: topic.id,
+        model: 'model',
+        prompt: 'cover',
+        provider: 'provider',
+        userId: visitorId,
+      })
+      .returning();
+    await db
+      .insert(generations)
+      .values({ fileId, generationBatchId: batch.id, id: generationId, userId: visitorId });
+    const plugin = {
+      apiName: 'generateImage',
+      identifier: ImageGenerationIdentifier,
+      state: { generations: [{ generationId }] },
+    };
+    await toolCall('msg_echo', { apiName: 'runCommand', identifier: 'lobe-cloud-sandbox' }, fileId);
+    await toolCall('msg_another_generation', plugin, generationId, otherTopicId);
+    await expectNotFound(resolveVisitor(fileId));
+    await toolCall('msg_generation', plugin, generationId);
+    await expect(resolveVisitor(generationId)).resolves.toMatchObject([
+      { fileId, url: `https://private.example.com/f/${fileId}` },
+    ]);
+    await expectNotFound(resolveVisitor(generationId, 'another-space'));
+  });
 });
 
 describe('resolveAgentWorkCollectionItems for an image without a source', () => {
@@ -90,7 +161,11 @@ describe('resolveAgentWorkCollectionItems for an image without a source', () => 
     // their text; neither produced the file.
     await toolCall(
       'msg_refusal',
-      { apiName: 'createWork', identifier: 'lobe-work', state: { error: { code: 'not_found' } } },
+      {
+        apiName: 'createWork',
+        identifier: 'builtin-work',
+        state: { error: { code: 'not_found' } },
+      },
       `Image ${fileId} not found`,
     );
     await toolCall(

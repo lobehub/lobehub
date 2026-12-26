@@ -1,7 +1,7 @@
 'use client';
 
 import { toast } from '@lobehub/ui';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { usePermission } from '@/hooks/usePermission';
@@ -14,6 +14,9 @@ import { videoGenerationConfigSelectors } from '@/store/video/selectors';
 import { useVideoGenerationConfigParam } from '@/store/video/slices/generationConfig/hooks';
 
 import { createFrameUploadTracker, type VideoFrameSlot } from './frameUploadTracker';
+
+// The shared creation draft outlives the prompt component when navigating between topics.
+const frameUploads = createFrameUploadTracker();
 
 const isSlotEnabledSelector = videoGenerationConfigSelectors.isImageInputSlotEnabled;
 
@@ -36,7 +39,6 @@ const isUploadCurrent = (previews: string[]) => {
 export const useVideoReferenceUpload = () => {
   const { t } = useTranslation('video');
   const { allowed: canCreate } = usePermission('create_content');
-  const [frameUploads] = useState(createFrameUploadTracker);
 
   const isSupportImageUrl = useVideoStore(isSlotEnabledSelector('imageUrl'));
   const isSupportImageUrls = useVideoStore(isSlotEnabledSelector('imageUrls'));
@@ -131,11 +133,14 @@ export const useVideoReferenceUpload = () => {
 
   const handleUploadFrameFiles = useCallback(
     (files: File[], frame: VideoFrameSlot) =>
-      handleReplaceImage(
-        files,
-        frameUploads.track(frame, (url) => setImageInputForMode(imageInputMode, frame, url)),
+      handleReplaceImage(files, (preview) =>
+        frameUploads.track(
+          frame,
+          (url) => setImageInputForMode(imageInputMode, frame, url),
+          () => removeUploadingImagePreviews([preview]),
+        ),
       ),
-    [frameUploads, handleReplaceImage, imageInputMode, setImageInputForMode],
+    [handleReplaceImage, imageInputMode, removeUploadingImagePreviews, setImageInputForMode],
   );
 
   return {

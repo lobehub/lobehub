@@ -14,6 +14,19 @@ describe('createFrameUploadTracker', () => {
     expect(apply).not.toHaveBeenCalled();
   });
 
+  it('ignores a superseded upload that finishes before its replacement', () => {
+    const tracker = createFrameUploadTracker();
+    const apply = vi.fn();
+    const stale = tracker.track('endImageUrl', apply);
+    const fresh = tracker.track('endImageUrl', apply);
+
+    stale('stale');
+    expect(apply).not.toHaveBeenCalled();
+
+    fresh('new');
+    expect(apply).toHaveBeenCalledExactlyOnceWith('new');
+  });
+
   it('lets the latest replacement win without affecting another frame', () => {
     const tracker = createFrameUploadTracker();
     const applyStart = vi.fn();

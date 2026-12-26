@@ -22,6 +22,7 @@ const createEditor = (markdown: string) =>
     setDocument: vi.fn(),
     setExpand: vi.fn(),
     setJSONState: vi.fn(),
+    setTemplate: vi.fn(),
   }) satisfies ChatInputEditor;
 
 describe('continueInNewTopic', () => {

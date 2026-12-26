@@ -18,7 +18,6 @@ const agentSentMessages = (): UIChatMessage[] => [
 
 const userContent = async (overrides: Partial<MessagesEngineParams>) => {
   const engine = new MessagesEngine({
-    enableSystemDate: false,
     messages: agentSentMessages(),
     model: 'gpt-4',
     provider: 'openai',

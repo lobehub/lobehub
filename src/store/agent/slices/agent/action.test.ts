@@ -1048,7 +1048,7 @@ describe('AgentSlice Actions', () => {
         };
         vi.mocked(agentService.updateAgentConfig).mockResolvedValue({
           success: true,
-          agent: { title: 'Renamed', agencyConfig: { workingDirByDevice } } as LobeAgentConfig,
+          agent: { title: 'Renamed', agencyConfig: { workingDirByDevice } } as any,
         });
         await useAgentStore
           .getState()

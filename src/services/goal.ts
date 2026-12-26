@@ -88,6 +88,8 @@ class GoalService {
     projectId?: string;
     requirement?: string;
     title: string;
+    /** The conversation the goal is created from; its page opens it by default. */
+    topicId?: string;
     work?: Array<{ description?: string; title: string } | string>;
   }): Promise<GoalGraphSnapshot> => {
     const { data } = await lambdaClient.goal.create.mutate(params);
@@ -133,6 +135,9 @@ class GoalService {
     });
     return data;
   };
+
+  /** The conversation the goal was created from, or null when there is none to open. */
+  getSourceTopic = async (id: string) => (await lambdaClient.goal.sourceTopic.query({ id })).data;
 
   /**
    * Run the coordinator now and report where it stopped. The goal also advances

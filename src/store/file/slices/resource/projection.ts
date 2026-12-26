@@ -1,5 +1,10 @@
 import { definePagedReplica, type ReplicaPagedData } from '@/libs/replica';
-import { type FilesTabs, type ResourceSourceFilter, type SortType } from '@/types/files';
+import {
+  type FilesTabs,
+  type ResourceCreatorFilter,
+  type ResourceSourceFilter,
+  type SortType,
+} from '@/types/files';
 import type { ResourceItem, ResourceQueryParams, ResourceSorter } from '@/types/resource';
 
 /**
@@ -16,7 +21,7 @@ export const DEFAULT_RESOURCE_PAGE_SIZE = 50;
  * Query identity of the explorer list. `limit` / `offset` are deliberately
  * absent — the replica owns the paging cursor — and are replaced by `pageSize`.
  */
-export interface ResourceListParams {
+export interface ResourceListParams extends ResourceCreatorFilter {
   category?: FilesTabs;
   /** Drive listing: uploaded files only, no pages or folders. */
   filesOnly?: boolean;
@@ -59,6 +64,8 @@ export const normalizeResourceListParams = (
 
   return {
     category: input.category,
+    creatorAgentId: input.creatorAgentId,
+    creatorUserId: input.creatorUserId,
     filesOnly: input.filesOnly || undefined,
     includeContentPreview: input.includeContentPreview || undefined,
     libraryId: input.libraryId,
@@ -95,6 +102,8 @@ export const resourceListResource = definePagedReplica<
   },
   query: ({
     category,
+    creatorAgentId,
+    creatorUserId,
     filesOnly,
     includeContentPreview,
     libraryId,
@@ -108,6 +117,8 @@ export const resourceListResource = definePagedReplica<
     visibility,
   }) => ({
     category,
+    creatorAgentId,
+    creatorUserId,
     filesOnly,
     includeContentPreview,
     libraryId,
@@ -121,5 +132,6 @@ export const resourceListResource = definePagedReplica<
     visibility,
   }),
   storage: 'indexedDB',
-  version: 1,
+  // v2: rows carry the agent that made them; v1 rows would credit the user.
+  version: 2,
 });

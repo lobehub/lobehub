@@ -1,5 +1,5 @@
 import remarkParse from 'remark-parse';
-import { unified } from 'unified';
+import { type Plugin, unified } from 'unified';
 import { describe, expect, it } from 'vitest';
 
 import { MENTION_TAG } from '@/const/plugin';
@@ -77,7 +77,7 @@ Review: (not configured)
     // Same order as markdownElements: Mention runs before Task.
     const processor = unified()
       .use(remarkParse)
-      .use(createRemarkSelfClosingTagPlugin(MENTION_TAG))
+      .use(createRemarkSelfClosingTagPlugin(MENTION_TAG) as Plugin)
       .use(remarkTaskBlock);
 
     const tree: any = processor.runSync(processor.parse(markdown));

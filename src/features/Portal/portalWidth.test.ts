@@ -47,6 +47,7 @@ describe('getPortalViewWidth', () => {
 
   it('opens task and goal-node detail at the task width even when the legacy width is narrow', () => {
     for (const viewType of [
+      PortalViewType.SkillDetail,
       PortalViewType.TaskDetail,
       PortalViewType.TaskResult,
       PortalViewType.GoalNode,

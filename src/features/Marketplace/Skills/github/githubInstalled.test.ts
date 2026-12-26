@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { githubSkillRepo, githubSkillUrl } from './githubInstalled';
+import { githubSkillRepo, githubSkillUrl, skillsOfRepository } from './githubInstalled';
 
 const manifest = { name: 'pdf' } as any;
 
@@ -37,5 +37,16 @@ describe('githubSkillUrl', () => {
   it('is null for market skills and skills written by hand', () => {
     expect(githubSkillUrl({ manifest, source: 'market' })).toBeNull();
     expect(githubSkillUrl({ manifest, source: 'user' })).toBeNull();
+  });
+});
+
+describe('skillsOfRepository', () => {
+  it('picks the imported folders of that repository only', () => {
+    const at = (repo: string, path: string) => ({
+      upstream: { owner: 'O', path, ref: 'HEAD', repo },
+    });
+    const skills = [at('r', 'a'), at('r', 'b'), at('other', 'a'), { upstream: null }];
+    expect(skillsOfRepository(skills, { owner: 'o', repo: 'R' }, ['a'])).toEqual([skills[0]]);
+    expect(skillsOfRepository(skills, null, ['a'])).toEqual([]);
   });
 });
