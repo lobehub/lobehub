@@ -31,11 +31,18 @@ const isFlatUILocaleResources = (
 const flattenUILocaleResources = (resources: UILocaleResourceInput): UILocaleResourceBundle =>
   isFlatUILocaleResources(resources) ? resources : Object.assign({}, ...Object.values(resources));
 
-export const normalizeUILocaleResources = (
-  resources: UILocaleResourceInput,
-): UILocaleResources => ({
-  app: flattenUILocaleResources(resources),
-});
+export const normalizeUILocaleResources = (resources: UILocaleResourceInput): UILocaleResources => {
+  const labels = flattenUILocaleResources(resources);
+
+  // Older dictionaries have localized message dialogs but no dedicated modal labels.
+  return {
+    app: {
+      ...(labels['messageModal.cancel'] && { 'modal.cancel': labels['messageModal.cancel'] }),
+      ...(labels['messageModal.confirm'] && { 'modal.ok': labels['messageModal.confirm'] }),
+      ...labels,
+    },
+  };
+};
 
 export const mergeUILocaleResources = (
   ...resourcesList: (UILocaleResourceInput | null)[]
