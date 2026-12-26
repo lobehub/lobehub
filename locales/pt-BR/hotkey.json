@@ -15,6 +15,7 @@
   "desktop.showApp.title": "Mostrar/Ocultar Janela Principal",
   "editMessage.desc": "Entre no modo de edição segurando Alt e clicando duas vezes na mensagem",
   "editMessage.title": "Editar Mensagem",
+  "findInTopic.desc": "Buscar todas as mensagens do tópico atual em uma barra de busca flutuante, ou localizar texto na página de Tarefas aberta",
   "findInTopic.title": "Buscar no Tópico",
   "navigateToChat.desc": "Ir para a aba de Chat e entrar no Lobe AI",
   "navigateToChat.title": "Ir para o Chat Padrão",

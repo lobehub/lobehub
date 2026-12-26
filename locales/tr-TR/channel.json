@@ -51,6 +51,7 @@
   "blocked.topic_awaiting_human": "Mevcut görevi, birinin yanıt vermesini bekliyor",
   "blocked.topic_busy": "Mevcut görevi tamamlandıktan sonra yanıtlayacak",
   "blocked.unavailable": "Ajan kullanılamıyor",
+  "blocked.workspace_busy": "Bu çalışma alanı elverdiği kadar çok görevi çalıştırıyor. Biri bittiğinde başlar.",
   "blocked.workspace_changed": "Çalışma alanı değişti",
   "browse.empty": "Henüz katılabileceğiniz herkese açık kanal yok.",
   "browse.join": "Katıl",
@@ -226,6 +227,7 @@
   "receipt.errorSharePromptTooLong": "Bu mesaj, paylaşılan bir Ajanın kabul ettiğinden daha uzun. Kısaltın ve tekrar gönderin.",
   "receipt.errorShareSpendLimit": "Bu paylaşılan Ajan, oluşturucusunun belirlediği aylık kullanım sınırına ulaştı. Gelecek ay tekrar kullanılabilir olacak.",
   "receipt.errorUnavailable": "Detaylı bir neden kaydedilmedi. Tekrar göndermeden önce Ajanın modeli ve cihaz ayarlarını kontrol edin.",
+  "receipt.errorVisitorBillingUnavailable": "Ajan yanıt veremedi. Mevcut alanınızdaki kredileri ve izinleri kontrol edin ve Ajanın yetkili olduğundan emin olun.",
   "receipt.failedHint": "Tekrar denemek için tekrar etiketleyin.",
   "receipt.worktree": "Kendi çalışma ağacında çalışıyor · {{branch}}",
   "recipients.all": "Tüm {{count}} Ajan yanıt verecek",
@@ -238,6 +240,7 @@
   "rename": "Kanalı yeniden adlandır",
   "renameFailed": "Kanal yeniden adlandırılamadı. Tekrar deneyin.",
   "renameForbidden": "Sadece kanal sahibi veya bir yönetici bu kanalı yeniden adlandırabilir.",
+  "renameThread": "Konuyu yeniden adlandır",
   "reply.action": "Yanıtla",
   "reply.attachment": "Ek",
   "reply.cancel": "Yanıtı iptal et",
@@ -391,5 +394,8 @@
   "userCard.unavailable.title": "Kişiler kullanılamıyor",
   "userCard.unnamed": "LobeHub kullanıcısı",
   "visibilityFailed": "Kanalı kimlerin görebileceği değiştirilemedi. Tekrar deneyin.",
-  "visibilityForbidden": "Kanalı kimlerin görebileceğini yalnızca kanal sahibi veya bir yönetici değiştirebilir."
+  "visibilityForbidden": "Kanalı kimlerin görebileceğini yalnızca kanal sahibi veya bir yönetici değiştirebilir.",
+  "visitorBilling.personal": "Kişisel kredilerinizi kullanır",
+  "visitorBilling.unconfirmed": "Hangi kredilerin kullanılacağı doğrulanamadı. Göndermeden önce yenileyin.",
+  "visitorBilling.workspace": "“{{name}}” çalışma alanının kredilerini kullanır"
 }

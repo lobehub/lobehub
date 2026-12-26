@@ -15,6 +15,7 @@
   "desktop.showApp.title": "顯示/隱藏主視窗",
   "editMessage.desc": "通過按住 Alt 並雙擊消息進入編輯模式",
   "editMessage.title": "編輯消息",
+  "findInTopic.desc": "在浮動搜尋列中搜尋當前主題的每則訊息，或在打開的任務頁面中尋找文字",
   "findInTopic.title": "在主題中搜尋",
   "navigateToChat.desc": "切換至對話標籤並進入 Lobe AI",
   "navigateToChat.title": "切換至預設會話",

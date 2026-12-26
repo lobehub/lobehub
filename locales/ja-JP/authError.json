@@ -26,6 +26,7 @@
   "codes.INVALID_EMAIL_OR_PASSWORD": "メールアドレスまたはパスワードが間違っています",
   "codes.INVALID_PASSWORD": "パスワードの形式が無効です",
   "codes.INVALID_TOKEN": "トークンが無効または期限切れです",
+  "codes.PASSKEY_NOT_FOUND": "このパスキーはアカウントから削除されました。別の方法でログインしてから、設定で新しいパスキーを追加してください。",
   "codes.PASSWORD_TOO_LONG": "パスワードが長すぎます",
   "codes.PASSWORD_TOO_SHORT": "パスワードが短すぎます",
   "codes.PROVIDER_NOT_FOUND": "該当する認証プロバイダーの設定が見つかりません",

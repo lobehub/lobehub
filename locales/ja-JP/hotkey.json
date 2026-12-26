@@ -15,6 +15,7 @@
   "desktop.showApp.title": "メインウィンドウの表示/非表示",
   "editMessage.desc": "Altキーを押しながらメッセージをダブルクリックして編集モードに入ります",
   "editMessage.title": "メッセージを編集",
+  "findInTopic.desc": "現在のトピックのすべてのメッセージをフローティング検索バーで検索する、または開いているタスクページ内のテキストを検索します",
   "findInTopic.title": "トピック内検索",
   "navigateToChat.desc": "チャットタブに切り替えてLobe AIに入る",
   "navigateToChat.title": "デフォルトの会話に切り替え",

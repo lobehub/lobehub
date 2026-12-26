@@ -26,6 +26,7 @@
   "codes.INVALID_EMAIL_OR_PASSWORD": "Falsche E-Mail-Adresse oder falsches Passwort",
   "codes.INVALID_PASSWORD": "Ungültiges Passwortformat",
   "codes.INVALID_TOKEN": "Token ist ungültig oder abgelaufen",
+  "codes.PASSKEY_NOT_FOUND": "Dieser Passkey wurde von deinem Konto entfernt. Melde dich anders an und füge dann in den Einstellungen einen neuen hinzu.",
   "codes.PASSWORD_TOO_LONG": "Passwort ist zu lang",
   "codes.PASSWORD_TOO_SHORT": "Passwort ist zu kurz",
   "codes.PROVIDER_NOT_FOUND": "Konfiguration des Identitätsanbieters nicht gefunden",

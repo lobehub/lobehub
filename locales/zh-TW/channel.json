@@ -51,6 +51,7 @@
   "blocked.topic_awaiting_human": "目前的任務正在等待他人回覆",
   "blocked.topic_busy": "會在目前的任務完成後回覆",
   "blocked.unavailable": "代理不可用",
+  "blocked.workspace_busy": "此工作區正在執行可容納的最大任務數。有任務完成後即會開始。",
   "blocked.workspace_changed": "工作區已更改",
   "browse.empty": "目前沒有可加入的公開頻道。",
   "browse.join": "加入",
@@ -226,6 +227,7 @@
   "receipt.errorSharePromptTooLong": "此訊息超過共用代理可接受的長度。請縮短後再傳送。",
   "receipt.errorShareSpendLimit": "此共用代理已達到建立者設定的每月使用上限。下個月將可再次使用。",
   "receipt.errorUnavailable": "未記錄詳細原因。再次發送前，檢查代理的模型和裝置設置。",
+  "receipt.errorVisitorBillingUnavailable": "代理無法回覆。請檢查您目前空間中的點數和權限，並確認代理已獲授權。",
   "receipt.failedHint": "再次提及以重試。",
   "receipt.worktree": "在自己的工作樹中運作 · {{branch}}",
   "recipients.all": "所有 {{count}} 位代理將回覆",
@@ -238,6 +240,7 @@
   "rename": "重新命名頻道",
   "renameFailed": "無法重新命名頻道。請再試一次。",
   "renameForbidden": "只有頻道擁有者或管理員可以重新命名此頻道。",
+  "renameThread": "重新命名討論串",
   "reply.action": "回覆",
   "reply.attachment": "附件",
   "reply.cancel": "取消回覆",
@@ -391,5 +394,8 @@
   "userCard.unavailable.title": "聯絡人功能無法使用",
   "userCard.unnamed": "LobeHub 使用者",
   "visibilityFailed": "無法變更誰能看到此頻道。請再試一次。",
-  "visibilityForbidden": "只有頻道擁有者或管理員可以變更誰能看到它。"
+  "visibilityForbidden": "只有頻道擁有者或管理員可以變更誰能看到它。",
+  "visitorBilling.personal": "使用您的個人點數",
+  "visitorBilling.unconfirmed": "無法確認要使用哪些點數。請在傳送前重新整理。",
+  "visitorBilling.workspace": "使用「{{name}}」工作區的點數"
 }

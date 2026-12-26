@@ -51,6 +51,7 @@
   "blocked.topic_awaiting_human": "Seine aktuelle Aufgabe wartet auf eine Antwort",
   "blocked.topic_busy": "Antwortet nach Abschluss seiner aktuellen Aufgabe",
   "blocked.unavailable": "Agent nicht verfügbar",
+  "blocked.workspace_busy": "Dieser Arbeitsbereich führt so viele Aufgaben aus, wie er kann. Der Start erfolgt, sobald eine abgeschlossen ist.",
   "blocked.workspace_changed": "Arbeitsbereich geändert",
   "browse.empty": "Noch keine öffentlichen Kanäle zum Beitreten.",
   "browse.join": "Beitreten",
@@ -226,6 +227,7 @@
   "receipt.errorSharePromptTooLong": "Diese Nachricht ist länger, als ein geteilter Agent annimmt. Kürzen Sie sie und senden Sie sie erneut.",
   "receipt.errorShareSpendLimit": "Dieser geteilte Agent hat das monatliche Nutzungslimit seines Erstellers erreicht. Er ist nächsten Monat wieder verfügbar.",
   "receipt.errorUnavailable": "Es wurde kein detaillierter Grund aufgezeichnet. Überprüfen Sie das Modell und die Geräteeinstellungen des Agenten, bevor Sie es erneut senden.",
+  "receipt.errorVisitorBillingUnavailable": "Der Agent konnte nicht antworten. Überprüfen Sie das Guthaben und die Berechtigungen in Ihrem aktuellen Bereich und stellen Sie sicher, dass der Agent autorisiert ist.",
   "receipt.failedHint": "Erwähnen Sie es erneut, um es erneut zu versuchen.",
   "receipt.worktree": "Arbeitet in seinem eigenen Worktree · {{branch}}",
   "recipients.all": "Alle {{count}} Agenten werden antworten",
@@ -238,6 +240,7 @@
   "rename": "Kanal umbenennen",
   "renameFailed": "Der Kanal konnte nicht umbenannt werden. Versuchen Sie es erneut.",
   "renameForbidden": "Nur der Kanalbesitzer oder ein Administrator kann diesen Kanal umbenennen.",
+  "renameThread": "Thread umbenennen",
   "reply.action": "Antworten",
   "reply.attachment": "Anhang",
   "reply.cancel": "Antwort abbrechen",
@@ -391,5 +394,8 @@
   "userCard.unavailable.title": "Kontakte nicht verfügbar",
   "userCard.unnamed": "LobeHub-Benutzer",
   "visibilityFailed": "Wer den Kanal sehen kann, konnte nicht geändert werden. Versuchen Sie es erneut.",
-  "visibilityForbidden": "Nur der Kanalbesitzer oder ein Administrator kann ändern, wer ihn sehen kann."
+  "visibilityForbidden": "Nur der Kanalbesitzer oder ein Administrator kann ändern, wer ihn sehen kann.",
+  "visitorBilling.personal": "Verwendet Ihr persönliches Guthaben",
+  "visitorBilling.unconfirmed": "Es konnte nicht überprüft werden, welches Guthaben verwendet werden soll. Aktualisieren Sie vor dem Senden.",
+  "visitorBilling.workspace": "Verwendet Guthaben aus dem Arbeitsbereich „{{name}}“"
 }

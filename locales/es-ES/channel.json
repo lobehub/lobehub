@@ -51,6 +51,7 @@
   "blocked.topic_awaiting_human": "Su tarea actual está esperando a que alguien responda",
   "blocked.topic_busy": "Responderá cuando termine su tarea actual",
   "blocked.unavailable": "Agente no disponible",
+  "blocked.workspace_busy": "Este espacio de trabajo está ejecutando el máximo de tareas posible. Se iniciará cuando termine una.",
   "blocked.workspace_changed": "Espacio de trabajo cambiado",
   "browse.empty": "Aún no hay canales públicos a los que unirse.",
   "browse.join": "Unirse",
@@ -226,6 +227,7 @@
   "receipt.errorSharePromptTooLong": "Este mensaje es más largo de lo que acepta un agente compartido. Acórtalo y vuelve a enviarlo.",
   "receipt.errorShareSpendLimit": "Este agente compartido ha alcanzado el límite de uso mensual que fijó su creador. Volverá a estar disponible el próximo mes.",
   "receipt.errorUnavailable": "No se registró una razón detallada. Verifica el modelo y la configuración del dispositivo del agente antes de enviar nuevamente.",
+  "receipt.errorVisitorBillingUnavailable": "El agente no pudo responder. Verifica los créditos y permisos en tu espacio actual y asegúrate de que el agente esté autorizado.",
   "receipt.failedHint": "Menciónalo nuevamente para reintentar.",
   "receipt.worktree": "Trabajando en su propio árbol de trabajo · {{branch}}",
   "recipients.all": "Todos los {{count}} agentes responderán",
@@ -238,6 +240,7 @@
   "rename": "Renombrar canal",
   "renameFailed": "No se pudo renombrar el canal. Inténtalo de nuevo.",
   "renameForbidden": "Solo el propietario del canal o un administrador puede renombrar este canal.",
+  "renameThread": "Renombrar hilo",
   "reply.action": "Responder",
   "reply.attachment": "Adjunto",
   "reply.cancel": "Cancelar respuesta",
@@ -391,5 +394,8 @@
   "userCard.unavailable.title": "Contactos no disponibles",
   "userCard.unnamed": "Usuario de LobeHub",
   "visibilityFailed": "No se pudo cambiar quién puede ver el canal. Inténtalo de nuevo.",
-  "visibilityForbidden": "Solo el propietario del canal o un administrador puede cambiar quién puede verlo."
+  "visibilityForbidden": "Solo el propietario del canal o un administrador puede cambiar quién puede verlo.",
+  "visitorBilling.personal": "Usa tus créditos personales",
+  "visitorBilling.unconfirmed": "No se pudo verificar qué créditos usar. Actualiza antes de enviar.",
+  "visitorBilling.workspace": "Usa créditos del espacio de trabajo «{{name}}»"
 }

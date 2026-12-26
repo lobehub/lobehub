@@ -26,6 +26,7 @@
   "codes.INVALID_EMAIL_OR_PASSWORD": "ایمیل یا رمز عبور نادرست است",
   "codes.INVALID_PASSWORD": "فرمت رمز عبور نامعتبر است",
   "codes.INVALID_TOKEN": "توکن نامعتبر است یا منقضی شده است",
+  "codes.PASSKEY_NOT_FOUND": "این کلید عبور از حساب شما حذف شده است. با روش دیگری وارد شوید، سپس در تنظیمات یک کلید عبور جدید اضافه کنید.",
   "codes.PASSWORD_TOO_LONG": "رمز عبور بیش از حد طولانی است",
   "codes.PASSWORD_TOO_SHORT": "رمز عبور بیش از حد کوتاه است",
   "codes.PROVIDER_NOT_FOUND": "پیکربندی ارائه‌دهنده هویت یافت نشد",

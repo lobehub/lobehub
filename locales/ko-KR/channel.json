@@ -51,6 +51,7 @@
   "blocked.topic_awaiting_human": "현재 작업이 누군가의 응답을 기다리고 있습니다",
   "blocked.topic_busy": "현재 작업이 끝난 후 응답합니다",
   "blocked.unavailable": "에이전트 사용 불가",
+  "blocked.workspace_busy": "이 워크스페이스는 실행할 수 있는 만큼 많은 작업을 실행 중입니다. 하나가 끝나면 시작됩니다.",
   "blocked.workspace_changed": "작업 공간이 변경되었습니다",
   "browse.empty": "아직 참여할 공개 채널이 없습니다.",
   "browse.join": "참여",
@@ -226,6 +227,7 @@
   "receipt.errorSharePromptTooLong": "이 메시지는 공유 에이전트가 허용하는 길이보다 깁니다. 줄여서 다시 보내세요.",
   "receipt.errorShareSpendLimit": "이 공유 에이전트는 생성자가 설정한 월간 사용 한도에 도달했습니다. 다음 달에 다시 사용할 수 있습니다.",
   "receipt.errorUnavailable": "기록된 자세한 이유가 없습니다. 다시 보내기 전에 에이전트의 모델 및 기기 설정을 확인하세요.",
+  "receipt.errorVisitorBillingUnavailable": "에이전트가 응답할 수 없습니다. 현재 공간의 크레딧과 권한을 확인하고 에이전트가 승인되었는지 확인하세요.",
   "receipt.failedHint": "다시 시도하려면 다시 언급하세요.",
   "receipt.worktree": "자체 워크트리에서 작업 중 · {{branch}}",
   "recipients.all": "모든 {{count}}명의 에이전트가 응답합니다",
@@ -238,6 +240,7 @@
   "rename": "채널 이름 변경",
   "renameFailed": "채널 이름을 변경할 수 없습니다. 다시 시도하세요.",
   "renameForbidden": "채널 소유자나 관리자만 이 채널의 이름을 변경할 수 있습니다.",
+  "renameThread": "스레드 이름 변경",
   "reply.action": "답장",
   "reply.attachment": "첨부 파일",
   "reply.cancel": "답장 취소",
@@ -391,5 +394,8 @@
   "userCard.unavailable.title": "연락처를 사용할 수 없음",
   "userCard.unnamed": "LobeHub 사용자",
   "visibilityFailed": "채널을 볼 수 있는 사람을 변경할 수 없습니다. 다시 시도하세요.",
-  "visibilityForbidden": "채널 소유자나 관리자만 볼 수 있는 사람을 변경할 수 있습니다."
+  "visibilityForbidden": "채널 소유자나 관리자만 볼 수 있는 사람을 변경할 수 있습니다.",
+  "visitorBilling.personal": "개인 크레딧을 사용합니다",
+  "visitorBilling.unconfirmed": "사용할 크레딧을 확인할 수 없습니다. 보내기 전에 새로고침하세요.",
+  "visitorBilling.workspace": "“{{name}}” 워크스페이스의 크레딧을 사용합니다"
 }

@@ -44,6 +44,7 @@
   "table.columns.trigger.enums.multimodal_analysis": "تحليل متعدد الوسائط",
   "table.columns.trigger.enums.music": "توليد الموسيقى",
   "table.columns.trigger.enums.notify": "إشعار",
+  "table.columns.trigger.enums.official_agent": "الوكيل الرسمي",
   "table.columns.trigger.enums.onboarding": "التسجيل",
   "table.columns.trigger.enums.openapi": "واجهة برمجة التطبيقات المفتوحة",
   "table.columns.trigger.enums.prompt_rewrite": "إعادة كتابة المطالبة",

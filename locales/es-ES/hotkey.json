@@ -15,6 +15,7 @@
   "desktop.showApp.title": "Mostrar/Ocultar ventana principal",
   "editMessage.desc": "Entrar en modo de edición manteniendo Alt y haciendo doble clic en el mensaje",
   "editMessage.title": "Editar mensaje",
+  "findInTopic.desc": "Buscar en todos los mensajes del Tema actual en una barra de búsqueda flotante, o buscar texto en la página de Tareas abierta",
   "findInTopic.title": "Buscar en el Tema",
   "navigateToChat.desc": "Cambiar a la pestaña de Chat e ingresar a Lobe AI",
   "navigateToChat.title": "Cambiar al chat predeterminado",

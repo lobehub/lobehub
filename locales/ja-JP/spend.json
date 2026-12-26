@@ -44,6 +44,7 @@
   "table.columns.trigger.enums.multimodal_analysis": "マルチモーダル分析",
   "table.columns.trigger.enums.music": "音楽生成",
   "table.columns.trigger.enums.notify": "通知",
+  "table.columns.trigger.enums.official_agent": "公式エージェント",
   "table.columns.trigger.enums.onboarding": "オンボーディング",
   "table.columns.trigger.enums.openapi": "OpenAPI",
   "table.columns.trigger.enums.prompt_rewrite": "プロンプト書き換え",

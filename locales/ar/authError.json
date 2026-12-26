@@ -26,6 +26,7 @@
   "codes.INVALID_EMAIL_OR_PASSWORD": "البريد الإلكتروني أو كلمة المرور غير صحيحة",
   "codes.INVALID_PASSWORD": "تنسيق كلمة المرور غير صالح",
   "codes.INVALID_TOKEN": "الرمز غير صالح أو منتهي الصلاحية",
+  "codes.PASSKEY_NOT_FOUND": "تمت إزالة مفتاح المرور هذا من حسابك. سجّل الدخول بطريقة أخرى، ثم أضف مفتاحًا جديدًا في الإعدادات.",
   "codes.PASSWORD_TOO_LONG": "كلمة المرور طويلة جداً",
   "codes.PASSWORD_TOO_SHORT": "كلمة المرور قصيرة جداً",
   "codes.PROVIDER_NOT_FOUND": "لم يتم العثور على إعدادات موفر الهوية",

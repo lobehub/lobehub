@@ -44,6 +44,7 @@
   "table.columns.trigger.enums.multimodal_analysis": "Мультимодальный анализ",
   "table.columns.trigger.enums.music": "Генерация музыки",
   "table.columns.trigger.enums.notify": "Уведомление",
+  "table.columns.trigger.enums.official_agent": "Официальный агент",
   "table.columns.trigger.enums.onboarding": "Введение",
   "table.columns.trigger.enums.openapi": "OpenAPI",
   "table.columns.trigger.enums.prompt_rewrite": "Переписывание Запроса",

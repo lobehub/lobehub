@@ -26,6 +26,7 @@
   "codes.INVALID_EMAIL_OR_PASSWORD": "Correo electrónico o contraseña incorrectos",
   "codes.INVALID_PASSWORD": "Formato de contraseña no válido",
   "codes.INVALID_TOKEN": "El token no es válido o ha expirado",
+  "codes.PASSKEY_NOT_FOUND": "Esta clave de acceso se ha eliminado de tu cuenta. Inicia sesión de otra forma y, después, añade una nueva en Ajustes.",
   "codes.PASSWORD_TOO_LONG": "La contraseña es demasiado larga",
   "codes.PASSWORD_TOO_SHORT": "La contraseña es demasiado corta",
   "codes.PROVIDER_NOT_FOUND": "No se encontró la configuración del proveedor de identidad",

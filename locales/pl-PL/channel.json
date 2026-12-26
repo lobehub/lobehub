@@ -51,6 +51,7 @@
   "blocked.topic_awaiting_human": "Jego bieżące zadanie czeka, aż ktoś odpowie",
   "blocked.topic_busy": "Odpowie po zakończeniu bieżącego zadania",
   "blocked.unavailable": "Agent niedostępny",
+  "blocked.workspace_busy": "Ta przestrzeń robocza wykonuje już maksymalną liczbę zadań. Nowe zadanie rozpocznie się po zakończeniu jednego z nich.",
   "blocked.workspace_changed": "Zmieniono przestrzeń roboczą",
   "browse.empty": "Brak publicznych kanałów, do których można dołączyć.",
   "browse.join": "Dołącz",
@@ -226,6 +227,7 @@
   "receipt.errorSharePromptTooLong": "Ta wiadomość jest dłuższa, niż akceptuje udostępniony Agent. Skróć ją i wyślij ponownie.",
   "receipt.errorShareSpendLimit": "Ten udostępniony Agent osiągnął miesięczny limit zużycia ustawiony przez twórcę. Będzie znów dostępny w przyszłym miesiącu.",
   "receipt.errorUnavailable": "Nie zapisano szczegółowego powodu. Sprawdź model Agenta i ustawienia urządzenia przed ponownym wysłaniem.",
+  "receipt.errorVisitorBillingUnavailable": "Agent nie mógł odpowiedzieć. Sprawdź kredyty i uprawnienia w bieżącej przestrzeni oraz upewnij się, że Agent jest autoryzowany.",
   "receipt.failedHint": "Wspomnij go ponownie, aby spróbować ponownie.",
   "receipt.worktree": "Pracuje we własnym worktree · {{branch}}",
   "recipients.all": "Wszyscy {{count}} Agenci odpowiedzą",
@@ -238,6 +240,7 @@
   "rename": "Zmień nazwę kanału",
   "renameFailed": "Nie udało się zmienić nazwy kanału. Spróbuj ponownie.",
   "renameForbidden": "Tylko właściciel kanału lub administrator może zmienić nazwę tego kanału.",
+  "renameThread": "Zmień nazwę wątku",
   "reply.action": "Odpowiedz",
   "reply.attachment": "Załącznik",
   "reply.cancel": "Anuluj odpowiedź",
@@ -391,5 +394,8 @@
   "userCard.unavailable.title": "Kontakty niedostępne",
   "userCard.unnamed": "Użytkownik LobeHub",
   "visibilityFailed": "Nie udało się zmienić, kto może widzieć kanał. Spróbuj ponownie.",
-  "visibilityForbidden": "Tylko właściciel kanału lub administrator może zmienić, kto może go widzieć."
+  "visibilityForbidden": "Tylko właściciel kanału lub administrator może zmienić, kto może go widzieć.",
+  "visitorBilling.personal": "Korzysta z Twoich osobistych kredytów",
+  "visitorBilling.unconfirmed": "Nie udało się zweryfikować, których kredytów użyć. Odśwież przed wysłaniem.",
+  "visitorBilling.workspace": "Korzysta z kredytów z przestrzeni roboczej „{{name}}”"
 }

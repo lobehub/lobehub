@@ -26,6 +26,7 @@
   "codes.INVALID_EMAIL_OR_PASSWORD": "電子郵件或密碼錯誤",
   "codes.INVALID_PASSWORD": "密碼格式無效",
   "codes.INVALID_TOKEN": "令牌無效或已過期",
+  "codes.PASSKEY_NOT_FOUND": "此通行金鑰已從您的帳號移除。請改用其他方式登入，然後在設定中新增一組新的通行金鑰。",
   "codes.PASSWORD_TOO_LONG": "密碼長度過長",
   "codes.PASSWORD_TOO_SHORT": "密碼長度過短",
   "codes.PROVIDER_NOT_FOUND": "找不到對應的身份提供者設定",

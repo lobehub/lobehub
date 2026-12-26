@@ -51,6 +51,7 @@
   "blocked.topic_awaiting_human": "現在のタスクは誰かの応答を待っています",
   "blocked.topic_busy": "現在のタスクの後に返信します",
   "blocked.unavailable": "エージェントが利用できません",
+  "blocked.workspace_busy": "このワークスペースは実行可能な上限までタスクを実行中です。1 つ完了すると開始します。",
   "blocked.workspace_changed": "ワークスペースが変更されました",
   "browse.empty": "参加できる公開チャンネルはまだありません。",
   "browse.join": "参加",
@@ -226,6 +227,7 @@
   "receipt.errorSharePromptTooLong": "このメッセージは共有エージェントが受け付ける長さを超えています。短くして再送信してください。",
   "receipt.errorShareSpendLimit": "この共有エージェントは作成者が設定した月間利用上限に達しました。来月また利用できるようになります。",
   "receipt.errorUnavailable": "詳細な理由は記録されていません。再送信する前にエージェントのモデルとデバイス設定を確認してください。",
+  "receipt.errorVisitorBillingUnavailable": "エージェントは返信できませんでした。現在のスペースのクレジットと権限を確認し、エージェントが許可されていることを確かめてください。",
   "receipt.failedHint": "再試行するには再度言及してください。",
   "receipt.worktree": "独自のワークツリーで作業中 · {{branch}}",
   "recipients.all": "すべての {{count}} エージェントが返信します",
@@ -238,6 +240,7 @@
   "rename": "チャンネル名を変更",
   "renameFailed": "チャンネル名を変更できませんでした。もう一度お試しください。",
   "renameForbidden": "チャンネルのオーナーまたは管理者のみがこのチャンネル名を変更できます。",
+  "renameThread": "スレッド名を変更",
   "reply.action": "返信",
   "reply.attachment": "添付ファイル",
   "reply.cancel": "返信をキャンセル",
@@ -391,5 +394,8 @@
   "userCard.unavailable.title": "連絡先を利用できません",
   "userCard.unnamed": "LobeHub ユーザー",
   "visibilityFailed": "チャンネルを閲覧できる人を変更できませんでした。もう一度お試しください。",
-  "visibilityForbidden": "チャンネルのオーナーまたは管理者のみが閲覧できる人を変更できます。"
+  "visibilityForbidden": "チャンネルのオーナーまたは管理者のみが閲覧できる人を変更できます。",
+  "visitorBilling.personal": "個人のクレジットを使用",
+  "visitorBilling.unconfirmed": "使用するクレジットを確認できませんでした。送信する前に更新してください。",
+  "visitorBilling.workspace": "「{{name}}」ワークスペースのクレジットを使用"
 }
