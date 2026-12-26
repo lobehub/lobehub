@@ -125,6 +125,86 @@ describe('normalizeToolJsonSchema', () => {
     expect('enum' in result.items).toBe(false);
   });
 
+  // OpenAI variant — discriminator field using `const` (e.g. modifyNodes `action`,
+  // web-onboarding `mode`). OpenAI function-calling accepts `enum` but not `const`.
+  it('rewrites `const` to a single-member `enum`', () => {
+    const result = normalizeToolJsonSchema({
+      properties: {
+        action: { const: 'insert', type: 'string' },
+      },
+      type: 'object',
+    });
+
+    expect('const' in result.properties.action).toBe(false);
+    expect(result.properties.action.enum).toEqual(['insert']);
+  });
+
+  // #23975 — the real modifyNodes schema puts `const` discriminator fields under
+  // `items.oneOf`. ChatGPT rejected the whole tool schema (blocking later turns)
+  // because OpenAI does not accept `const`; every `const` must be gone.
+  it('strips every `const` from the modifyNodes operations.oneOf schema', () => {
+    const schema = {
+      properties: {
+        id: { type: 'string' },
+        operations: {
+          items: {
+            oneOf: [
+              {
+                properties: {
+                  action: { const: 'insert', type: 'string' },
+                  beforeId: { type: 'string' },
+                  litexml: { type: 'string' },
+                },
+                required: ['action', 'beforeId', 'litexml'],
+                type: 'object',
+              },
+              {
+                properties: {
+                  action: { const: 'insert', type: 'string' },
+                  afterId: { type: 'string' },
+                  litexml: { type: 'string' },
+                },
+                required: ['action', 'afterId', 'litexml'],
+                type: 'object',
+              },
+              {
+                properties: {
+                  action: { const: 'modify', type: 'string' },
+                  litexml: {
+                    oneOf: [{ type: 'string' }, { items: { type: 'string' }, type: 'array' }],
+                  },
+                },
+                required: ['action', 'litexml'],
+                type: 'object',
+              },
+              {
+                properties: {
+                  action: { const: 'remove', type: 'string' },
+                  id: { type: 'string' },
+                },
+                required: ['action', 'id'],
+                type: 'object',
+              },
+            ],
+          },
+          minItems: 1,
+          type: 'array',
+        },
+      },
+      required: ['id', 'operations'],
+      type: 'object',
+    };
+
+    const result = normalizeToolJsonSchema(schema);
+
+    expect(JSON.stringify(result)).not.toContain('"const"');
+    const oneOf = result.properties.operations.items.oneOf as any[];
+    expect(oneOf[0].properties.action.enum).toEqual(['insert']);
+    expect(oneOf[1].properties.action.enum).toEqual(['insert']);
+    expect(oneOf[2].properties.action.enum).toEqual(['modify']);
+    expect(oneOf[3].properties.action.enum).toEqual(['remove']);
+  });
+
   it('keeps boolean additionalProperties untouched (a valid, accepted form)', () => {
     expect(normalizeToolJsonSchema({ additionalProperties: false, type: 'object' })).toEqual({
       additionalProperties: false,
