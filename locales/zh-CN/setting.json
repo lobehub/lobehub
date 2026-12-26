@@ -2666,6 +2666,8 @@
   "skillCenter.action.uploadChanges": "上传改动",
   "skillCenter.agents.assistants": "助理",
   "skillCenter.agents.local": "这台电脑上的 Agent",
+  "skillCenter.author.added": "由 {{name}} 添加",
+  "skillCenter.author.created": "由 {{name}} 创建",
   "skillCenter.bulk.access": "给谁用",
   "skillCenter.bulk.done": "完成",
   "skillCenter.bulk.pick": "选择",

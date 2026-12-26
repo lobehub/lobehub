@@ -2547,6 +2547,8 @@ When I am ___, I need ___
   'skillCenter.action.uploadChanges': 'Upload changes',
   'skillCenter.agents.assistants': 'Assistants',
   'skillCenter.agents.local': 'Agents on this computer',
+  'skillCenter.author.added': 'Added by {{name}}',
+  'skillCenter.author.created': 'Created by {{name}}',
   'skillCenter.bulk.access': 'Who can use them',
   'skillCenter.bulk.done': 'Done',
   'skillCenter.bulk.pick': 'Select',
