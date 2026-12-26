@@ -2,6 +2,8 @@
 
 import { lazy, Suspense, useEffect } from 'react';
 
+import DelayedFallback from '@/components/Skeleton/Delayed';
+import BoardSkeleton from '@/features/Artboard/Board/Skeleton';
 import { useArtboard } from '@/features/Artboard/data/useArtboard';
 import { artboardActions } from '@/features/Artboard/store';
 import { useChatStore } from '@/store/chat';
@@ -41,7 +43,13 @@ const Body = () => {
   if (!artboardId) return null;
 
   return (
-    <Suspense fallback={null}>
+    <Suspense
+      fallback={
+        <DelayedFallback>
+          <BoardSkeleton onClose={close} />
+        </DelayedFallback>
+      }
+    >
       <BoardView artboardId={artboardId} key={artboardId} onClose={close} />
     </Suspense>
   );

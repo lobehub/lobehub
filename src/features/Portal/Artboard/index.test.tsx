@@ -1,13 +1,29 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useArtboardStore } from '@/features/Artboard/store';
 
 import { Artboard } from './index';
 
-const mocks = vi.hoisted(() => ({ data: undefined as unknown, isLoading: false }));
+const mocks = vi.hoisted(() => ({
+  data: undefined as unknown,
+  isLoading: false,
+  pop: vi.fn(),
+  suspended: false,
+}));
 
-vi.mock('@/features/Artboard/Board', () => ({ default: () => null }));
+const never = new Promise(() => {});
+vi.mock('@/features/Artboard/Board', () => ({
+  default: () => {
+    if (mocks.suspended) throw never;
+    return null;
+  },
+}));
+vi.mock('@/features/Artboard/Board/Skeleton', () => ({
+  default: ({ onClose }: { onClose?: () => void }) => (
+    <button data-testid="skeleton-close" onClick={onClose} />
+  ),
+}));
 vi.mock('@/features/Artboard/data/useArtboard', () => ({
   useArtboard: () => ({ data: mocks.data, isLoading: mocks.isLoading }),
 }));
@@ -19,7 +35,7 @@ vi.mock('../components/Header', () => ({
 vi.mock('@/store/chat', () => ({
   useChatStore: (selector: (s: unknown) => unknown) =>
     selector({
-      popPortalView: vi.fn(),
+      popPortalView: mocks.pop,
       portalStack: [{ artboardId: 'art_1', type: 'artboard' }],
     }),
 }));
@@ -31,6 +47,7 @@ afterEach(() => {
   useArtboardStore.setState({ gallery: false });
   mocks.data = undefined;
   mocks.isLoading = false;
+  mocks.suspended = false;
 });
 
 describe('Artboard portal view', () => {
@@ -56,5 +73,12 @@ describe('Artboard portal view', () => {
     mocks.data = { artboard: { id: 'art_1' } };
     rerender(<Header onClose={vi.fn()} />);
     expect(screen.queryByTestId('portal-close')).toBeNull();
+  });
+
+  it('can be closed while the code of the board loads', async () => {
+    mocks.suspended = true;
+    render(<Artboard.Body />);
+    fireEvent.click(await screen.findByTestId('skeleton-close'));
+    expect(mocks.pop).toHaveBeenCalled();
   });
 });
