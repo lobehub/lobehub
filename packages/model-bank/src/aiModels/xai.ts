@@ -453,17 +453,23 @@ const xaiImageModels: AIImageModelCard[] = [
       },
       resolution: {
         default: '1k',
-        enum: ['1k', '2k'],
+        enum: ['1k', '1.5k', '2k'],
       },
     },
     pricing: {
       units: [
         {
-          // Output price per image by `${quality}_${resolution}`. xAI also lists 1.5K tiers
-          // ($0.05 low, $0.07 medium) but its resolution parameter only accepts 1k and 2k.
+          // Output price per image by `${quality}_${resolution}` across 1k, 1.5k, and 2k.
           // https://docs.x.ai/developers/pricing
           lookup: {
-            prices: { low_1k: 0.04, low_2k: 0.06, medium_1k: 0.06, medium_2k: 0.08 },
+            prices: {
+              'low_1.5k': 0.05,
+              'low_1k': 0.04,
+              'low_2k': 0.06,
+              'medium_1.5k': 0.07,
+              'medium_1k': 0.06,
+              'medium_2k': 0.08,
+            },
             pricingParams: ['quality', 'resolution'],
           },
           name: 'imageGeneration',

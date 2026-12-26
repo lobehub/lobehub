@@ -48,7 +48,7 @@ describe('selector availability', () => {
 
   it('exposes the Copilot catalog and reasoning levels', () => {
     expect(getHeteroSelectorCapability('copilot')?.model?.source).toBe('catalog');
-    expect(getHeteroSelectorCapability('copilot')?.effort?.levels()).toEqual([
+    expect(getHeteroSelectorCapability('copilot')?.effort?.levels('')).toEqual([
       'low',
       'medium',
       'high',

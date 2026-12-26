@@ -14,6 +14,12 @@ interface AgentArtworkGenerationJob {
 }
 
 interface GenerateAgentArtworkInput extends AgentArtworkPromptInput {
+  /**
+   * Post-processes the generated image before it is saved — the transparent
+   * cut-out for avatars. Lives with the caller because it needs the file store,
+   * which already depends on this store.
+   */
+  finalize?: (url: string) => Promise<string>;
   /** False for companion artwork that is previewed without replacing the avatar or cover. */
   persist?: boolean;
 }
@@ -83,12 +89,18 @@ export class AgentArtworkActionImpl {
       });
 
       if (input.persist !== false) {
+        const savedUrl = input.finalize ? await input.finalize(url) : url;
+        job.controller.signal.throwIfAborted();
+
         await this.#get().updateAgentMetaById(
           input.id,
-          input.kind === 'avatar' ? { avatar: url } : { backgroundColor: url },
+          input.kind === 'avatar' ? { avatar: savedUrl } : { backgroundColor: savedUrl },
         );
       }
       this.#setGenerationState(input.id, undefined);
+      // Resolves with the generated original even when a finalized copy was
+      // saved: callers chain it into the next generation as a reference, where
+      // the opaque source reads better than a cut-out with no backdrop.
       return url;
     } catch (error) {
       if (job.controller.signal.aborted) return;

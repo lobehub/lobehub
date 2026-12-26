@@ -122,7 +122,7 @@ export class UserPersonaExtractor extends BaseMemoryExtractor<
         model: this.model,
         tools: this.getTools(options || {}),
       },
-      { metadata: { trigger: RequestTrigger.Memory } },
+      { metadata: { ...options?.metadata, trigger: RequestTrigger.Memory } },
     )) as unknown;
 
     if (Array.isArray(result)) {

@@ -30,6 +30,8 @@ interface SearchBarProps {
   defaultEngines?: string[];
   defaultQuery: string;
   defaultTimeRange?: string;
+  /** `borderless` inside a surface that already has its outline. */
+  filterVariant?: 'borderless' | 'outlined';
   messageId: string;
   onSearch?: (searchQuery: SearchQuery) => void;
   searchAddon?: ReactNode;
@@ -43,6 +45,7 @@ const SearchBar = memo<SearchBarProps>(
     defaultTimeRange,
     aiSummary = true,
     defaultQuery,
+    filterVariant = 'outlined',
     tooltip = true,
     searchAddon,
     onSearch,
@@ -92,7 +95,7 @@ const SearchBar = memo<SearchBarProps>(
           )}
           {searchAddon}
         </Flexbox>
-        <Block gap={24} padding={12} variant={'outlined'}>
+        <Block gap={24} padding={filterVariant === 'outlined' ? 12 : 0} variant={filterVariant}>
           {isMobile ? (
             <Select
               mode={'multiple'}

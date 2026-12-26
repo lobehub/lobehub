@@ -149,7 +149,12 @@ export class ConnectorRestService extends BaseService {
 
   async authorize(id: string, returnTo?: string) {
     await this.requireConnector(id);
-    const { authorizationUrl, flowId } = await this.connectors.startOAuth({ id, returnTo });
+    const { authorizationUrl, flowId } = await this.connectors.startOAuth({
+      // The caller polls for the result, whichever page the browser ends at.
+      acceptsCallbackUrl: true,
+      id,
+      returnTo,
+    });
     return { authorizationUrl: String(authorizationUrl), flowId };
   }
 

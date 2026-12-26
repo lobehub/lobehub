@@ -19,6 +19,21 @@ export const REALTIME_ASR_LIMITS = {
   tokenTtlMs: 30_000,
 } as const;
 
+/**
+ * Opt-in 5 minute profile. A client asks for it when creating the session;
+ * Cloud and Gateway grant it per session, and everyone else keeps the frozen
+ * v1 limits above.
+ */
+export const REALTIME_ASR_EXTENDED_LIMITS = {
+  ...REALTIME_ASR_LIMITS,
+  maxFrames: 1500,
+  maxSessionMs: 300_000,
+} as const;
+
+export type RealtimeAsrLimits = typeof REALTIME_ASR_EXTENDED_LIMITS | typeof REALTIME_ASR_LIMITS;
+
+export const REALTIME_ASR_SESSION_PROFILE = 'extended' as const;
+
 export const REALTIME_ASR_DEFERRED_LIMITS = {
   acceptedIdleTimeoutMs: 600_000,
   maxPrerollFrames: 25,
@@ -61,7 +76,7 @@ export type RealtimeDictationErrorCode = RealtimeAsrErrorCode | RealtimeDictatio
 export interface RealtimeAsrSessionResponse {
   audio: typeof REALTIME_ASR_AUDIO;
   expiresAt: string;
-  limits: typeof REALTIME_ASR_LIMITS;
+  limits: RealtimeAsrLimits;
   protocolVersion: typeof REALTIME_ASR_PROTOCOL_VERSION;
   sessionId: string;
   token: string;
@@ -76,14 +91,14 @@ interface ServerEventBase {
 export interface RealtimeAsrAcceptedEvent extends ServerEventBase {
   audio: typeof REALTIME_ASR_AUDIO;
   deferredLimits: typeof REALTIME_ASR_DEFERRED_LIMITS;
-  limits: typeof REALTIME_ASR_LIMITS;
+  limits: RealtimeAsrLimits;
   protocolVersion: typeof REALTIME_ASR_PROTOCOL_VERSION;
   type: 'session.accepted';
 }
 
 export interface RealtimeAsrReadyEvent extends ServerEventBase {
   audio: typeof REALTIME_ASR_AUDIO;
-  limits: typeof REALTIME_ASR_LIMITS;
+  limits: RealtimeAsrLimits;
   protocolVersion: typeof REALTIME_ASR_PROTOCOL_VERSION;
   type: 'session.ready';
 }
@@ -123,6 +138,10 @@ export type RealtimeDictationStatus =
 
 export interface RealtimeDictationSnapshot {
   errorCode?: RealtimeDictationErrorCode;
+  /** Wall-clock time (ms) the microphone went live; set while listening. */
+  listeningStartedAt?: number;
+  /** Longest a single dictation may run before it stops on its own. */
+  maxDurationMs?: number;
   retryable: boolean;
   status: RealtimeDictationStatus;
 }
@@ -213,10 +232,16 @@ const isExactAudio = (value: unknown): value is typeof REALTIME_ASR_AUDIO =>
   value.frameDurationMs === REALTIME_ASR_AUDIO.frameDurationMs &&
   value.sampleRate === REALTIME_ASR_AUDIO.sampleRate;
 
-const isExactLimits = (value: unknown): value is typeof REALTIME_ASR_LIMITS =>
+const matchesLimits = (value: Record<string, unknown>, expected: RealtimeAsrLimits) =>
+  hasExactKeys(value, Object.keys(expected)) &&
+  Object.entries(expected).every(([key, limit]) => value[key] === limit);
+
+const isExactLimits = (value: unknown): value is RealtimeAsrLimits =>
   isRecord(value) &&
-  hasExactKeys(value, Object.keys(REALTIME_ASR_LIMITS)) &&
-  Object.entries(REALTIME_ASR_LIMITS).every(([key, expected]) => value[key] === expected);
+  (matchesLimits(value, REALTIME_ASR_LIMITS) || matchesLimits(value, REALTIME_ASR_EXTENDED_LIMITS));
+
+export const isExtendedLimits = (limits: RealtimeAsrLimits | undefined) =>
+  limits?.maxSessionMs === REALTIME_ASR_EXTENDED_LIMITS.maxSessionMs;
 
 const isExactDeferredLimits = (value: unknown): value is typeof REALTIME_ASR_DEFERRED_LIMITS =>
   isRecord(value) &&
@@ -309,7 +334,7 @@ export const parseRealtimeAsrServerEvent = (raw: unknown): RealtimeAsrServerEven
       if (
         Number.isSafeInteger(value.forwardedAudioMs) &&
         Number(value.forwardedAudioMs) >= 0 &&
-        Number(value.forwardedAudioMs) <= REALTIME_ASR_LIMITS.maxSessionMs
+        Number(value.forwardedAudioMs) <= REALTIME_ASR_EXTENDED_LIMITS.maxSessionMs
       ) {
         return value as unknown as RealtimeAsrCompletedEvent | RealtimeAsrCancelledEvent;
       }

@@ -45,7 +45,9 @@ export function registerDocCommands(task: Command) {
     );
 
   dc.command('pin <id> <documentId>')
-    .description('Pin an existing document to a task')
+    .description(
+      'Pin an existing document to a task (documentId starts with docs_; for agent documents use their documentId, not id)',
+    )
     .action(async (id: string, documentId: string) => {
       const client = await getTrpcClient();
       await client.task.pinDocument.mutate({ documentId, pinnedBy: 'user', taskId: id });
@@ -60,7 +62,8 @@ export function registerDocCommands(task: Command) {
       log.info(`Unpinned ${pc.dim(documentId)} from ${pc.bold(id)}.`);
     });
 
-  dc.command('mv <id> <documentId> <folder>')
+  dc.command('move <id> <documentId> <folder>')
+    .alias('mv')
     .description('Move a document into a folder (auto-creates folder if not found)')
     .action(async (id: string, documentId: string, folder: string) => {
       const client = await getTrpcClient();

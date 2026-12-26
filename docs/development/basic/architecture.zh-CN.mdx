@@ -5,12 +5,12 @@ tags:
   - LobeHub
   - 架构设计
   - Agent 平台
-  - Next.js
+  - Hono
 ---
 
 # 架构设计
 
-LobeHub 是一个基于 Next.js 构建的开源 AI Agent 平台，使用户能够与 AI 进行自然语言交互、使用工具、管理知识库等。以下是 LobeHub 的架构设计概览。
+LobeHub 是一个开源 AI Agent 平台，由 Hono 服务端提供 React SPA，使用户能够与 AI 进行自然语言交互、使用工具、管理知识库等。以下是 LobeHub 的架构设计概览。
 
 ## 应用架构概览
 
@@ -20,8 +20,8 @@ LobeHub 的整体架构由以下核心层组成：
 +---------------------+--------------------------------------------------+
 | Layer               | Description                                      |
 +---------------------+--------------------------------------------------+
-| Frontend            | Next.js RSC + React Router DOM 混合路由 SPA      |
-| Backend API         | RESTful WebAPI + tRPC Routers                    |
+| Frontend            | React SPA（Vite + React Router）                 |
+| Backend API         | Hono 服务端：RESTful WebAPI + tRPC Routers       |
 | Runtime             | Model Runtime + Agent Runtime                    |
 | Auth                | Better Auth（邮箱密码 + SSO）                     |
 | Data Storage        | PostgreSQL + Redis + S3                          |
@@ -31,14 +31,14 @@ LobeHub 的整体架构由以下核心层组成：
 
 ## 前端架构
 
-前端采用 Next.js 框架，使用 **Next.js RSC + React Router DOM 混合路由**方案：Next.js App Router 处理服务端渲染页面（如认证页），React Router DOM 承载主应用 SPA。
+前端是基于 Vite 构建的 React 19 单页应用。React Router 在浏览器中处理所有页面路由，包括认证页。`apps/server` 中的 Hono 服务端负责提供 API，并为每个页面路径返回 HTML 外壳。
 
-| 路由方式                   | 使用场景             | 位置                         |
-| ---------------------- | ---------------- | -------------------------- |
-| **Next.js App Router** | 认证页、SSR、静态路由     | `src/app/(backend)/`       |
-| **React Router DOM**   | 主聊天 SPA、Agent 界面 | `src/spa/` + `src/routes/` |
+| 组成               | 使用场景                          | 位置                             |
+| ---------------- | ----------------------------- | ------------------------------ |
+| **React Router** | 主聊天 SPA、Agent 界面、认证页          | `src/spa/` + `src/routes/`     |
+| **Hono 服务端**     | API 路由、注入 SEO 元信息和配置的 HTML 外壳 | `apps/server/src/router-hono/` |
 
-**为什么使用混合路由？** SSR 为认证页提供安全性、SEO 和静态页性能；SPA 为交互式聊天和 Agent 界面提供即时导航和响应式状态管理 —— 两者各取所长。
+**为什么是服务端 + SPA？** 所有导航都在浏览器中完成，在 Agent 和话题之间切换不必等待服务端渲染。服务端只向 HTML 外壳注入语言、SEO 元信息和运行时配置，然后提供 API。
 
 主要技术栈：
 
@@ -54,9 +54,9 @@ LobeHub 的整体架构由以下核心层组成：
 
 ## 后端 API
 
-后端提供两种 API 形式：
+后端是一个 [Hono](https://hono.dev/) 服务端（`apps/server/src/router-hono/`），提供两种 API 形式：
 
-- **RESTful WebAPI**（`src/app/(backend)/webapi/`）：处理 chat 流式响应、TTS、文件服务等需要特殊处理的端点
+- **RESTful WebAPI**（`apps/server/src/routeHandlers/webapi/`）：处理 chat 流式响应、TTS、文件服务等需要特殊处理的端点
 - **tRPC Routers**（`apps/server/src/routers/`）：类型安全的主要业务路由，按运行时分组：
   - `lambda/` — 主业务（agent、session、message、topic、file、knowledge、settings 等）
   - `async/` — 耗时异步操作（文件处理、图像生成、RAG 评估）
@@ -98,7 +98,7 @@ LobeHub 使用 [Better Auth](https://www.better-auth.com/) 作为认证框架，
 - 邮箱 + 密码注册登录
 - SSO 单点登录（GitHub、Google 等多种 OAuth Provider）
 
-认证配置位于 `src/auth.ts`，相关路由在 `src/app/(backend)/api/` 下。
+认证配置位于 `src/auth.ts`，相关路由在 `apps/server/src/routeHandlers/api/auth/` 下。
 
 ## 数据存储
 
@@ -124,7 +124,7 @@ LobeHub 使用 [Better Auth](https://www.better-auth.com/) 作为认证框架，
 - **代码拆分**：基于路由的按需分块，保持初始包体积小
 - **懒加载**：重型组件和路由按需加载
 - **SWR 缓存**：客户端数据缓存并在后台自动重新验证
-- **边缘缓存**：静态和可缓存响应分发至 CDN 边缘节点
+- **HTTP 缓存**：带哈希的构建产物和静态图片使用长期有效的 `immutable` 缓存头返回，浏览器以及服务器前面的 CDN 都可以缓存；涉及用户凭证的 API 响应默认为 `no-store`
 - **流式响应**：聊天回复通过 SSE 增量流式传输，提升感知速度
 - **虚拟滚动**：长消息列表和 Agent 列表使用虚拟滚动优化渲染
 
@@ -132,7 +132,7 @@ LobeHub 使用 [Better Auth](https://www.better-auth.com/) 作为认证框架，
 
 - **CSRF 防护**：SameSite Cookie 和 Token 验证
 - **XSS 防护**：Content Security Policy 请求头和输出内容净化
-- **速率限制**：API 请求限流在边缘层执行
+- **速率限制**：公开 REST API（`packages/openapi`）通过 Redis 按 API Key 每分钟限流（`OPENAPI_RATE_LIMIT_PER_MINUTE`，默认 600）；Better Auth 对找回密码、发送验证邮件等认证接口限流
 - **SSRF 防护**：插件和 MCP 调用的出站请求白名单
 - **SQL 注入防护**：通过 Drizzle ORM 使用参数化查询
 - **密钥管理**：API Key 和凭据以环境变量方式存储，绝不写入代码或客户端包
@@ -140,7 +140,7 @@ LobeHub 使用 [Better Auth](https://www.better-auth.com/) 作为认证框架，
 ## 开发和部署
 
 - **版本控制**：Git + GitHub，gitmoji commit 规范
-- **代码质量**：ESLint、Stylelint、TypeScript 类型检查、循环依赖检测 (dpdm)、死代码检测 (knip)
+- **代码质量**：oxlint、Stylelint、TypeScript 类型检查、循环依赖检测 (dpdm)、死代码检测 (knip)
 - **测试**：Vitest 单元测试 + Cucumber/Playwright E2E 测试
 - **CI/CD**：GitHub Actions 自动化测试、构建和发布
-- **部署**：支持 Vercel、Docker、各大云平台自托管
+- **部署**：Docker 镜像，可部署在自己的服务器或各大云平台上

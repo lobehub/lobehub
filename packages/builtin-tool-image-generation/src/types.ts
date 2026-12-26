@@ -74,6 +74,11 @@ export interface GenerateImageParams {
   prompt: string;
   provider?: string;
   /**
+   * The user's own request for this image in their words, without details the assistant added
+   * to `prompt`. Used as the generation topic title and by server-side model routing.
+   */
+  userRequest?: string;
+  /**
    * Maximum time to wait for final image URLs when waitUntilComplete is enabled.
    */
   waitTimeoutMs?: number;
@@ -114,20 +119,24 @@ export interface GetImageGenerationStatusState {
   error: AsyncTaskError | null;
   generation: Generation | null;
   generationId: string;
+  /** Original requested model identifier persisted on the async task, when available. */
+  requestedModelId?: string;
   status: AsyncTaskStatus;
 }
 
 export interface ImageGenerationCreateImagePayload {
   generationTopicId: string;
   imageNum: number;
-  model: string;
+  model?: string;
   params: RuntimeImageGenParams & Record<string, unknown>;
-  provider: string;
+  provider?: string;
+  /** The user's own request, see {@link GenerateImageParams.userRequest}. */
+  userRequest?: string;
 }
 
 export interface ImageGenerationCreateImageResult {
   data?: {
-    batch?: { id?: string };
+    batch?: { id?: string; model?: string; provider?: string };
     generations?: Array<{
       asyncTaskId?: null | string;
       id?: string;

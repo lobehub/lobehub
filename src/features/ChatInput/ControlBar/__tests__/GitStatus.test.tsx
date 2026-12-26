@@ -33,8 +33,10 @@ const gitHookMocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../BranchSwitcher', () => ({
-  default: ({ children }: { children: ReactNode }) => (
-    <span data-testid="branch-switcher">{children}</span>
+  default: ({ children, selection }: { children: ReactNode; selection?: unknown }) => (
+    <span data-mode={selection ? 'pick' : 'checkout'} data-testid="branch-switcher">
+      {children}
+    </span>
   ),
 }));
 
@@ -547,14 +549,53 @@ describe('GitStatus', () => {
     expect(screen.getByTestId('worktree-toggle')).toBeInTheDocument();
   });
 
-  it("shows an existing topic's branch as a label, not a picker", () => {
+  it('offers the branch picker on a new conversation in pick-only mode', () => {
+    render(<GitStatus isGithub agentId="agent-1" path="/repo" sourcePath="/repo" />);
+
+    expect(screen.getByTestId('branch-switcher')).toHaveAttribute('data-mode', 'pick');
+  });
+
+  it('lets an existing topic switch its branch from the bar', () => {
+    render(
+      <GitStatus isGithub agentId="agent-1" path="/repo" sourcePath="/repo" topicId="topic-1" />,
+    );
+
+    const switcher = screen.getByTestId('branch-switcher');
+    expect(switcher).toHaveTextContent('fix/remote-review');
+    // Checks out right away instead of only recording a pick for the next send.
+    expect(switcher).toHaveAttribute('data-mode', 'checkout');
+    // The worktree fork only applies to a topic's first send.
+    expect(screen.queryByTestId('worktree-toggle')).not.toBeInTheDocument();
+  });
+
+  it("keeps an existing topic's switcher inert until the reads are confirmed", () => {
+    gitHookMocks.useFetchGitWorktrees.mockReturnValue({
+      data: [{ branch: 'fix/remote-review', current: true, path: '/repo' }],
+      isConfirmed: false,
+      mutate: gitHookMocks.mutateWorktrees,
+    });
+
     render(
       <GitStatus isGithub agentId="agent-1" path="/repo" sourcePath="/repo" topicId="topic-1" />,
     );
 
     expect(screen.getByText('fix/remote-review')).toBeInTheDocument();
     expect(screen.queryByTestId('branch-switcher')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('worktree-toggle')).not.toBeInTheDocument();
+  });
+
+  it("shows an existing topic's detached HEAD as a label", () => {
+    gitHookMocks.useFetchGitBranch.mockReturnValue({
+      data: { branch: 'abc1234', detached: true },
+      isConfirmed: true,
+      mutate: gitHookMocks.mutateBranch,
+    });
+
+    render(
+      <GitStatus isGithub agentId="agent-1" path="/repo" sourcePath="/repo" topicId="topic-1" />,
+    );
+
+    expect(screen.getByText('abc1234')).toBeInTheDocument();
+    expect(screen.queryByTestId('branch-switcher')).not.toBeInTheDocument();
   });
 });
 

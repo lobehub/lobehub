@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { oidcSessions } from '@lobechat/database/schemas';
 import Keygrip from 'keygrip';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,6 +7,11 @@ import { OIDC_SESSION_COOKIE_NAMES } from './cookies';
 import { clearCurrentOIDCSession, clearMismatchedOIDCSession } from './session-cleanup';
 
 const TEST_COOKIE_KEY = 'test-cookie-key';
+
+const mocks = vi.hoisted(() => ({
+  service: undefined as undefined | { clearSession: () => unknown },
+}));
+vi.mock('./service', () => ({ oidcServiceClient: () => mocks.service }));
 
 vi.mock('@/config/db', () => ({
   serverDBEnv: { KEY_VAULTS_SECRET: 'test-cookie-key' },
@@ -69,6 +75,27 @@ describe('clearMismatchedOIDCSession', () => {
         path: '/',
       });
     }
+  });
+
+  it('forgets the session when the OIDC service cannot end it', async () => {
+    const { db } = createDb([]);
+    const context = createCookieContext('oidc-session-a');
+    mocks.service = { clearSession: vi.fn().mockRejectedValue(new Error('unavailable')) };
+
+    try {
+      await expect(
+        clearMismatchedOIDCSession(
+          db as unknown as Parameters<typeof clearMismatchedOIDCSession>[0],
+          'user-b',
+          context,
+        ),
+      ).rejects.toThrow('unavailable');
+    } finally {
+      mocks.service = undefined;
+    }
+
+    const forgotten = context.setCookie.mock.calls.map(([name]) => name);
+    expect(forgotten).toEqual([...OIDC_SESSION_COOKIE_NAMES]);
   });
 
   it('preserves the current browser session when the user is unchanged', async () => {

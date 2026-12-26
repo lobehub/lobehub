@@ -13,15 +13,19 @@ import { MessageModel } from '@/database/models/message';
 import { ResourcePermissionModel } from '@/database/models/resourcePermission';
 import { WorkModel } from '@/database/models/work';
 import { DEFAULT_RESOURCE_ACCESS_LEVELS } from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
+import { assertAgentUsableBy } from '@/database/utils/agent-access';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { DocumentService } from '@/server/services/document';
 import { resolveDocumentWrite } from '@/server/services/document/editorData';
 import {
+  assertCanCreateInKnowledgeBase,
   assertCanCreateUnderParent,
   createDocumentFromInput,
   updateDocumentFromInput,
 } from '@/server/services/document/writeFlow';
+import { assertPersonalDocumentTransferWithinCountLimit } from '@/server/services/document/writeLimit';
 import { getDocumentForViewer } from '@/server/services/documentAccess';
 import { FileService } from '@/server/services/file';
 import { resolvePageAccess } from '@/server/services/pageCollab';
@@ -57,14 +61,32 @@ const getFreeDocumentHistorySince = () => {
 };
 
 /**
+ * The run a write names, when it may be credited with it: only an owned
+ * operation that is still running. A stale `LOBEHUB_OPERATION_ID` left in a
+ * shell must not credit a finished run, and a failed lookup never fails the write.
+ */
+const findCreditedOperation = async (
+  { operationModel }: { operationModel: AgentOperationModel },
+  operationId?: string,
+) => {
+  if (!operationId) return;
+  try {
+    const operation = await operationModel.findOwnOperationById(operationId);
+    return operation?.status === 'running' ? operation : undefined;
+  } catch (error) {
+    console.error('[document] Failed to look up the run writing the document', error);
+  }
+};
+
+type CreditedOperation = Awaited<ReturnType<typeof findCreditedOperation>>;
+
+/**
  * Credit a document written inside an agent run to that run as a Work version,
  * so run consumers (a Goal harvesting a Task's deliverables) can find it. Agents
  * that write through the `lh doc` CLI never pass through a tool runtime, which is
  * where document Work is otherwise registered.
  *
- * Attribution is best effort and never fails the write: only an owned operation
- * that is still running can claim the document — a stale `LOBEHUB_OPERATION_ID`
- * left in a shell must not credit a finished run — and any provenance or
+ * Attribution is best effort and never fails the write: any provenance or
  * bookkeeping failure just leaves the document unattributed.
  */
 const registerRunDocumentWork = async (
@@ -72,14 +94,13 @@ const registerRunDocumentWork = async (
   params: {
     changeType: 'created' | 'updated';
     documentId: string;
-    operationId?: string;
+    operation: CreditedOperation;
     toolName: string;
   },
 ) => {
-  if (!params.operationId) return;
+  const { operation } = params;
+  if (!operation) return;
   try {
-    const operation = await ctx.operationModel.findOwnOperationById(params.operationId);
-    if (!operation || operation.status !== 'running') return;
     const rootOperation = await resolveRootOperation(
       (id) => ctx.operationModel.findOwnOperationById(id),
       operation,
@@ -95,6 +116,29 @@ const registerRunDocumentWork = async (
     });
   } catch (error) {
     console.error('[document] Failed to credit the document to its run', error);
+  }
+};
+
+/**
+ * The agent to record as a document's creator: the one behind the credited run,
+ * else the agent a client-side tool call names, when the caller may use it. Like
+ * the Work, this is best effort and never fails the write.
+ */
+const resolveCreatorAgentId = async (
+  ctx: { serverDB: LobeChatDatabase; userId: string; workspaceId?: string | null },
+  operation: CreditedOperation,
+  agentId?: string,
+): Promise<string | undefined> => {
+  if (operation?.agentId) return operation.agentId;
+  if (!agentId) return;
+  try {
+    await assertAgentUsableBy(ctx.serverDB, agentId, {
+      userId: ctx.userId,
+      workspaceId: ctx.workspaceId ?? undefined,
+    });
+    return agentId;
+  } catch (error) {
+    console.error('[document] Failed to resolve the agent creating the document', error);
   }
 };
 
@@ -116,10 +160,19 @@ const documentProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts)
 });
 
 export const documentRouter = router({
+  countAuthoredDocuments: documentProcedure
+    .use(withScopedPermission('document:read'))
+    .query(async ({ ctx }) => {
+      if (ctx.workspaceId) return 0;
+      return ctx.documentModel.countPersonalAuthoredDocuments();
+    }),
+
   createDocument: documentProcedure
     .use(withScopedPermission('document:create'))
     .input(
       z.object({
+        /** The agent whose client-side tool call writes this document. */
+        agentId: z.string().optional(),
         content: z.string().max(DOCUMENT_CONTENT_MAX_LENGTH).optional(),
         editorData: z.string().max(DOCUMENT_EDITOR_DATA_MAX_LENGTH).optional(),
         fileType: z.string().optional(),
@@ -136,12 +189,16 @@ export const documentRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const { operationId, ...documentInput } = input;
-      const document = await createDocumentFromInput(ctx, documentInput);
+      const { agentId, operationId, ...documentInput } = input;
+      const operation = await findCreditedOperation(ctx, operationId);
+      const document = await createDocumentFromInput(ctx, {
+        ...documentInput,
+        createdByAgentId: await resolveCreatorAgentId(ctx, operation, agentId),
+      });
       await registerRunDocumentWork(ctx, {
         changeType: 'created',
         documentId: document.id,
-        operationId,
+        operation,
         toolName: 'createDocument',
       });
       return document;
@@ -201,6 +258,12 @@ export const documentRouter = router({
       ] as string[];
       for (const parentId of parentIds) {
         await assertCanCreateUnderParent(ctx, parentId);
+      }
+      const knowledgeBaseIds = [
+        ...new Set(processedDocuments.map((doc) => doc.knowledgeBaseId).filter(Boolean)),
+      ] as string[];
+      for (const knowledgeBaseId of knowledgeBaseIds) {
+        await assertCanCreateInKnowledgeBase(ctx, knowledgeBaseId);
       }
 
       const createdDocuments = await ctx.documentService.createDocuments(processedDocuments);
@@ -489,7 +552,7 @@ export const documentRouter = router({
         await registerRunDocumentWork(ctx, {
           changeType: 'updated',
           documentId: input.id,
-          operationId,
+          operation: await findCreditedOperation(ctx, operationId),
           toolName: 'updateDocument',
         });
       }
@@ -554,6 +617,15 @@ export const documentRouter = router({
       const additionalSize = await ctx.documentModel.countFileUsageInSubtree(input.documentId);
       await businessFileTransferStorageCheck({
         additionalSize,
+        targetUserId: ctx.userId,
+        targetWorkspaceId: input.targetWorkspaceId,
+      });
+      await assertPersonalDocumentTransferWithinCountLimit({
+        getAddingCount: async () =>
+          (await ctx.documentModel.countAuthoredDocumentsInSubtree?.(input.documentId)) ?? 0,
+        getCurrentCount: async () =>
+          (await new DocumentModel(ctx.serverDB, ctx.userId).countPersonalAuthoredDocuments?.()) ??
+          0,
         targetUserId: ctx.userId,
         targetWorkspaceId: input.targetWorkspaceId,
       });
@@ -785,6 +857,15 @@ export const documentRouter = router({
       const additionalSize = await ctx.documentModel.countFileUsageInSubtree(input.documentId);
       await businessFileTransferStorageCheck({
         additionalSize,
+        targetUserId: ctx.userId,
+        targetWorkspaceId: input.targetWorkspaceId,
+      });
+      await assertPersonalDocumentTransferWithinCountLimit({
+        getAddingCount: async () =>
+          (await ctx.documentModel.countAuthoredDocumentsInSubtree?.(input.documentId)) ?? 0,
+        getCurrentCount: async () =>
+          (await new DocumentModel(ctx.serverDB, ctx.userId).countPersonalAuthoredDocuments?.()) ??
+          0,
         targetUserId: ctx.userId,
         targetWorkspaceId: input.targetWorkspaceId,
       });

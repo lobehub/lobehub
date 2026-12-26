@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { createContext } from '../../testUtils';
 import { InputTemplateProcessor } from '../InputTemplate';
@@ -73,52 +73,28 @@ describe('InputTemplateProcessor', () => {
     expect(result.metadata.inputTemplateProcessed).toBe(1);
   });
 
-  it('should handle template compilation errors gracefully', async () => {
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
+  it('emits template expressions literally instead of evaluating them', async () => {
+    // Nothing is compiled or evaluated any more, so a buffered-code block is
+    // plain text — the previous behaviour (swallow the error, keep the
+    // original message) has no failure mode left to exercise.
     const processor = new InputTemplateProcessor({
-      inputTemplate: '<%- invalid javascript code %>',
+      inputTemplate: '<%- invalid javascript code %> {{text}}',
     });
 
     const context = createContext([
       {
-        id: '1',
-        role: 'user',
         content: 'User message',
         createdAt: Date.now(),
+        id: '1',
+        role: 'user',
         updatedAt: Date.now(),
       },
     ]);
 
     const result = await processor.process(context);
 
-    // Should skip processing due to compilation error
-    expect(result.messages[0].content).toBe('User message'); // Original content preserved
-    expect(result.metadata.inputTemplateProcessed).toBe(0);
-
-    consoleSpy.mockRestore();
-  });
-
-  it('should handle template application errors gracefully', async () => {
-    const processor = new InputTemplateProcessor({
-      inputTemplate: '{{text}} <%- throw new Error("Application error") %>',
-    });
-
-    const context = createContext([
-      {
-        id: '1',
-        role: 'user',
-        content: 'User message',
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      },
-    ]);
-
-    const result = await processor.process(context);
-
-    // Should keep original message when template application fails
-    expect(result.messages[0].content).toBe('User message');
-    expect(result.metadata.inputTemplateProcessed).toBe(0);
+    expect(result.messages[0].content).toBe('<%- invalid javascript code %> User message');
+    expect(result.metadata.inputTemplateProcessed).toBe(1);
   });
 
   it('should only process user messages, not assistant messages', async () => {
@@ -180,5 +156,47 @@ describe('InputTemplateProcessor', () => {
     } as any);
 
     expect(result.messages[0].content).toBe('The poem');
+  });
+
+  it('substitutes {{text}} without evaluating template expressions', async () => {
+    // The template is user-authored and, on the server path, runs where
+    // credentials live — `<% %>` must stay literal text.
+    const processor = new InputTemplateProcessor({
+      inputTemplate: 'PREPROCESSED: {{text}} <% if (1) { %>oops<% } %> <%- process.env.SECRET %>',
+    });
+
+    const result = await processor.process(
+      createContext([
+        {
+          content: 'hello',
+          createdAt: Date.now(),
+          id: '1',
+          role: 'user',
+          updatedAt: Date.now(),
+        },
+      ]),
+    );
+
+    expect(result.messages[0].content).toBe(
+      'PREPROCESSED: hello <% if (1) { %>oops<% } %> <%- process.env.SECRET %>',
+    );
+  });
+
+  it('keeps $ replacement patterns in the user text literal', async () => {
+    const processor = new InputTemplateProcessor({ inputTemplate: 'Q: {{text}}' });
+
+    const result = await processor.process(
+      createContext([
+        {
+          content: 'cost is $& and $1',
+          createdAt: Date.now(),
+          id: '1',
+          role: 'user',
+          updatedAt: Date.now(),
+        },
+      ]),
+    );
+
+    expect(result.messages[0].content).toBe('Q: cost is $& and $1');
   });
 });

@@ -11,12 +11,12 @@ import {
   cx,
   Flexbox,
   Spin,
-  Text,
 } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncBoundary from '@/components/AsyncBoundary';
+import { DocumentCountLimitBanner } from '@/features/DocumentCountLimitBanner';
 import SectionTitle, { useSectionTriggerStyle } from '@/features/NavPanel/components/SectionTitle';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import PageEmpty from '@/features/PageEmpty';
@@ -91,6 +91,7 @@ const Body = memo(() => {
             </AccordionHeader>
           </ContextMenuTrigger>
           <AccordionPanel>
+            <DocumentCountLimitBanner />
             <AsyncBoundary
               data={isPageListInit || undefined}
               error={error}

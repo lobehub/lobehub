@@ -1,4 +1,5 @@
 import type { StepActivatedSkill, StepContextTodos, UIChatMessage } from '@lobechat/types';
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 
 import { isNonEmptyString, isPlainRecord } from './object';
 
@@ -348,9 +349,11 @@ export const extractToolActivationsFromMessages = (
         continue;
 
       for (const tool of invocation.state.activatedTools as Array<{ identifier?: string }>) {
-        if (tool.identifier && !activations.has(tool.identifier)) {
-          activations.set(tool.identifier, {
-            id: tool.identifier,
+        // Recorded before a rename, the activation still applies to the current tool
+        const id = tool.identifier && normalizeBuiltinToolIdentifier(tool.identifier);
+        if (id && !activations.has(id)) {
+          activations.set(id, {
+            id,
             ...(invocation.toolCallId && { afterToolCallId: invocation.toolCallId }),
           });
         }

@@ -8,7 +8,6 @@ import {
   userMemories,
   userMemoriesActivities,
   userMemoriesContexts,
-  userMemoriesExperiences,
   userMemoriesIdentities,
   userMemoriesPreferences,
   users,
@@ -30,7 +29,6 @@ const serverDB: LobeChatDatabase = await getTestDB();
 beforeEach(async () => {
   await serverDB.delete(userMemoriesActivities);
   await serverDB.delete(userMemoriesContexts);
-  await serverDB.delete(userMemoriesExperiences);
   await serverDB.delete(userMemoriesIdentities);
   await serverDB.delete(userMemoriesPreferences);
   await serverDB.delete(userMemories);
@@ -44,9 +42,21 @@ describe('UserMemoryModel create contract', () => {
   it('should persist the structured fields accepted by the activity create params', async () => {
     const result = await memoryModel.createActivityMemory({
       activity: {
+        associatedLocations: null,
+        associatedObjects: [],
+        associatedSubjects: [],
+        endsAt: null,
+        feedback: null,
+        feedbackVector: null,
         injectable: false,
+        metadata: null,
         narrative: 'Did a thing',
+        narrativeVector: null,
+        notes: null,
+        startsAt: null,
         status: 'completed',
+        tags: null,
+        timezone: null,
         type: ActivityTypeEnum.Other,
       },
       details: 'Activity details',
@@ -71,13 +81,21 @@ describe('UserMemoryModel create contract', () => {
 
     const result = await memoryModel.createContextMemory({
       context: {
+        associatedObjects: [],
+        associatedSubjects: [],
+        currentStatus: null,
         description: 'A test context',
+        descriptionVector: null,
         firstSeenAt,
         lastEvidenceAt,
+        metadata: null,
         nextSteps: ['ship the schema'],
         now: 'wiring the create path',
         openQuestions: ['who owns the extraction?'],
+        scoreImpact: null,
+        scoreUrgency: null,
         synthesizedAt,
+        tags: null,
         title: 'Test Context',
         type: 'project',
       },
@@ -109,11 +127,15 @@ describe('UserMemoryModel create contract', () => {
       memoryType: TypesEnum.Other,
       preference: {
         conclusionDirectives: 'Use compact cards',
+        conclusionDirectivesVector: null,
         evidenceCount: 4,
         evidenceSource: 'reported',
         lastEvidenceAt,
+        metadata: null,
         scope: 'ui-copy',
+        scorePriority: null,
         suggestions: 'Prefer short answers',
+        tags: null,
         type: 'style',
       },
       summary: 'Preference summary',

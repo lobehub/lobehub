@@ -3,7 +3,6 @@ import {
   parseDeviceGatewayDiscovery,
 } from '@lobechat/device-gateway-client/endpoint';
 
-import { appendVercelCookie } from '@/utils/http-headers';
 import { netFetch } from '@/utils/net-fetch';
 import { setDesktopUserAgentHeader } from '@/utils/user-agent';
 
@@ -25,7 +24,6 @@ export const discoverDeviceGateway = async (
   signal: AbortSignal,
 ): Promise<DeviceGatewayDiscovery> => {
   const headers: Record<string, string> = { accept: 'application/json' };
-  appendVercelCookie(headers);
   setDesktopUserAgentHeader(headers);
 
   let response: Response;

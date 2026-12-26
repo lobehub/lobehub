@@ -128,7 +128,7 @@ describe('readFile of an image on a device that cannot upload it', () => {
       'image/jpeg',
       expect.stringMatching(/^files\/user-1\/.+\/cover\.jpg$/),
       expect.any(Function),
-      { source: FileSource.ToolResult, visibility: 'private' },
+      { ref: { type: 'message' }, source: FileSource.ToolResult, visibility: 'private' },
     );
     expect(result).toMatchObject({ content: '[Image: cover.jpg]', success: true });
     expect(result.state).toMatchObject({

@@ -34,14 +34,20 @@ export async function refreshExpiredTopicCover(
   getState: () => TopicCoverState,
   topicId: string,
   url: string,
+  attemptedCover?: { current: string | undefined },
 ) {
   if (!isExpiredSignedCover(url) || !isScopeTrusted()) return;
 
   const key = `${namespace}:${getCacheScope()}`;
-  if (refreshingLists.has(key)) return;
-
   const { generationTopics, refreshGenerationTopics } = getState();
   if (!generationTopics.some((topic) => topic.id === topicId && topic.coverUrl === url)) return;
+
+  // A short-lived signature can expire again before the renewed image loads. Even a
+  // coalesced refresh counts as this cover's one attempt until it loads successfully.
+  const cover = JSON.stringify([key, topicId, url.split('?')[0]]);
+  if (attemptedCover?.current === cover) return;
+  if (attemptedCover) attemptedCover.current = cover;
+  if (refreshingLists.has(key)) return;
 
   refreshingLists.add(key);
   try {

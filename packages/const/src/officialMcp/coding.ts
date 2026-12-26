@@ -85,11 +85,11 @@ export const CODING_SERVERS: OfficialMcpServerType[] = [
     auth: 'oauth',
     author: 'Cloudflare',
     category: 'coding',
-    description: 'Manage Workers, KV, R2 and D1 in your Cloudflare account',
+    description: 'Call any Cloudflare API: DNS, Workers, R2, D1, Email and more',
     icon: favicon('cloudflare.com'),
     identifier: 'cloudflare',
     label: 'Cloudflare',
-    url: 'https://bindings.mcp.cloudflare.com/mcp',
+    url: 'https://mcp.cloudflare.com/mcp',
   },
   {
     auth: 'none',

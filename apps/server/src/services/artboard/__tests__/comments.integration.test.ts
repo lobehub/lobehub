@@ -126,6 +126,26 @@ afterEach(async () => {
 });
 
 describe('ArtboardService comment delivery', () => {
+  it('shows who wrote each message: the person by name and face, the agent by its own', async () => {
+    await db
+      .update(users)
+      .set({ avatar: 'https://cdn/me.png', fullName: 'Arvin' })
+      .where(eq(users.id, userId));
+    await db.update(agents).set({ avatar: '🤖', title: 'Justin' }).where(eq(agents.id, agentId));
+    const { artboard } = await create();
+    const opened = await asUser().addComment(artboard.id, {
+      clientId: 'c1',
+      content: '按钮放出来',
+    });
+    const reply = await asAgent().replyComment(opened.id, { content: '好' });
+
+    expect(opened.author).toEqual({ avatar: 'https://cdn/me.png', name: 'Arvin' });
+    expect(reply.author).toEqual({ avatar: '🤖', name: 'Justin' });
+    const thread = await threadOf(artboard.id, opened.id);
+    expect(thread.author).toEqual({ avatar: 'https://cdn/me.png', name: 'Arvin' });
+    expect(thread.replies[0].author).toEqual({ avatar: '🤖', name: 'Justin' });
+  });
+
   it('marks a thread unread until the agent takes it, and again on a new user reply', async () => {
     const { artboard } = await create();
     const thread = await asUser().addComment(artboard.id, { clientId: 'c1', content: '太挤了' });

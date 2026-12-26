@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
 import type {
+  AiModelChatConfig,
   AiModelForSelect,
-  AiModelReasoningConfig,
   EnabledAiModel,
   ModelSearchImplementType,
 } from './aiModel';
@@ -279,10 +279,14 @@ export interface AiProviderConfig {
 
 export const AiProviderBaseURLSchema = z.url({ protocol: /^https?$/ });
 
-/** Provider vaults support scalar secrets and string-valued custom header maps. */
+/**
+ * Provider vaults support scalar secrets and string-valued custom header maps.
+ * `null` is accepted as "clear this field": the form can emit it for an emptied
+ * input, and the database model drops null keys instead of storing them.
+ */
 const AiProviderKeyVaultValueSchema = z
   .union([z.string(), z.record(z.string(), z.string())])
-  .optional();
+  .nullish();
 
 const AiProviderKeyVaultsSchema = z
   .record(z.string(), AiProviderKeyVaultValueSchema)
@@ -460,7 +464,7 @@ export interface AiProviderRuntimeState {
    * workspaces), keyed by `${providerId}/${modelId}`. When present it is
    * complete: a missing key means nothing is saved for that model.
    */
-  modelReasoningConfigs?: Record<string, AiModelReasoningConfig>;
+  modelReasoningConfigs?: Record<string, AiModelChatConfig>;
   /**
    * Retired `${providerId}/${modelId}` → successor model id (same provider).
    * Requests for a key are transparently served by its successor, so clients can

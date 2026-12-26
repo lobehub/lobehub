@@ -1045,6 +1045,7 @@ export class OperationActionsImpl {
         QueuedMessage,
         | 'heldBehindOperationId'
         | 'localSteer'
+        | 'localSteerWithdrawable'
         | 'serverDelivering'
         | 'serverDelivery'
         | 'serverRequest'

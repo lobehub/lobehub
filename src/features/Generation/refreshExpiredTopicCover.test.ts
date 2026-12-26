@@ -69,6 +69,25 @@ describe('refreshExpiredTopicCover', () => {
     expect(store.refreshGenerationTopics).not.toHaveBeenCalled();
   });
 
+  it('limits retries to one per signed cover and keeps other objects and scopes independent', async () => {
+    const attempt = { current: undefined as string | undefined };
+    const store = createTopics();
+    const retry = (url: string) => {
+      store.getState().generationTopics[0].coverUrl = url;
+      return refreshExpiredTopicCover('music', store.getState, topicId, url, attempt);
+    };
+
+    await retry(expired);
+    await retry(expired.replace('Signature=test', 'Signature=renewed'));
+    expect(store.refreshGenerationTopics).toHaveBeenCalledTimes(1);
+
+    const replacement = expired.replace('cover.webp', 'other.webp');
+    await retry(replacement);
+    vi.mocked(getCacheScope).mockReturnValue('user:other-workspace');
+    await retry(replacement);
+    expect(store.refreshGenerationTopics).toHaveBeenCalledTimes(3);
+  });
+
   it('waits for a trusted scope', async () => {
     vi.mocked(isScopeTrusted).mockReturnValue(false);
     const store = createTopics();

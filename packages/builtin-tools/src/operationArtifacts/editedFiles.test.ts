@@ -1,7 +1,11 @@
 import type { AssistantContentBlock, ChatToolPayloadWithResult } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
-import { collectFileEditToolCallRecords, deriveOperationEditedFiles } from './editedFiles';
+import {
+  collectFileEditToolCallRecords,
+  deriveOperationEditedFiles,
+  withoutCoveredFiles,
+} from './editedFiles';
 
 /** Build a display tool payload with a resolved plugin state (result.state). */
 const tool = (
@@ -252,5 +256,33 @@ describe('deriveOperationEditedFiles', () => {
         ]),
       ]),
     ).toEqual([]);
+  });
+});
+
+describe('withoutCoveredFiles', () => {
+  const edited = (...paths: string[]) =>
+    deriveOperationEditedFiles([
+      block(paths.map((path, index) => sandboxWrite(`c${index}`, path))),
+    ]);
+  const covering = (...coveredPaths: string[]) => [{ event: { metadata: { coveredPaths } } }];
+  const left = (paths: string[], works: Parameters<typeof withoutCoveredFiles>[1]) =>
+    withoutCoveredFiles(edited(...paths), works).map((entry) => entry.path);
+
+  it('drops the files a Work card of the round stands for', () => {
+    expect(
+      left(
+        ['/p/plan/doc.xml', '/p/plan/assets/a.md', '/p/plan-b/doc.xml', '/p/app.ts'],
+        covering('/p/plan'),
+      ),
+    ).toEqual(['/p/plan-b/doc.xml', '/p/app.ts']);
+    expect(left(['/p/one.md', '/p/two.md'], covering('/p/one.md'))).toEqual(['/p/two.md']);
+    expect(left(['C:\\p\\plan\\doc.xml'], covering('C:/p/plan/'))).toEqual([]);
+  });
+
+  it('keeps every file when no Work covers any', () => {
+    const entries = edited('/p/app.ts');
+    expect(withoutCoveredFiles(entries, [])).toBe(entries);
+    expect(withoutCoveredFiles(entries, [{ event: { metadata: null } }])).toBe(entries);
+    expect(left(['/p/app.ts'], covering('', '/'))).toEqual(['/p/app.ts']);
   });
 });

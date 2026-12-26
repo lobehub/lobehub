@@ -4,6 +4,7 @@ import type { Command } from 'commander';
 import pc from 'picocolors';
 
 import { getTrpcClient } from '../api/client';
+import { registerCommandWithAliases } from '../utils/commandAlias';
 import { confirm, outputJson, printTable, timeAgo, truncate } from '../utils/format';
 import { log } from '../utils/logger';
 import { resolveUrlBuilder, resourcePath, withUrl, withUrls } from './resourceUrl';
@@ -443,63 +444,79 @@ export function registerDocCommand(program: Command) {
       }
     });
 
-  // ── link-topic ────────────────────────────────────────
+  // ── topic ─────────────────────────────────────────────
 
-  doc
-    .command('link-topic <docId> <topicId>')
-    .description('Associate a document with a topic')
-    .action(async (docId: string, topicId: string) => {
-      const client = await getTrpcClient();
+  const docTopic = doc.command('topic').description('Manage topic associations for documents');
 
-      // Attach the existing document; creating a copy here used to leave two
-      // documents (and two run deliverables) for a single link.
-      const document = await client.document.getDocumentById.query({ id: docId });
-      if (!document) {
-        log.error(`Document not found: ${docId}`);
-        process.exit(1);
-        return;
-      }
+  registerCommandWithAliases(
+    docTopic,
+    'link <docId> <topicId>',
+    (cmd) =>
+      cmd
+        .description('Associate a document with a topic')
+        .action(async (docId: string, topicId: string) => {
+          const client = await getTrpcClient();
 
-      const result = await client.notebook.associateDocument.mutate({ documentId: docId, topicId });
+          // Attach the existing document; creating a copy here used to leave two
+          // documents (and two run deliverables) for a single link.
+          const document = await client.document.getDocumentById.query({ id: docId });
+          if (!document) {
+            log.error(`Document not found: ${docId}`);
+            process.exit(1);
+            return;
+          }
 
-      console.log(
-        `${pc.green('✓')} Linked document ${pc.bold(result.documentId)} to topic ${pc.bold(topicId)}`,
-      );
-    });
+          const result = await client.notebook.associateDocument.mutate({
+            documentId: docId,
+            topicId,
+          });
 
-  // ── topic-docs ────────────────────────────────────────
+          console.log(
+            `${pc.green('✓')} Linked document ${pc.bold(result.documentId)} to topic ${pc.bold(topicId)}`,
+          );
+        }),
+    [{ nameAndArgs: 'link-topic <docId> <topicId>', parent: doc }],
+  );
 
-  doc
-    .command('topic-docs <topicId>')
-    .description('List documents associated with a topic')
-    .option('--type <type>', 'Filter by document type (article, markdown, note, report)')
-    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
-    .action(async (topicId: string, options: { json?: string | boolean; type?: string }) => {
-      const client = await getTrpcClient();
+  registerCommandWithAliases(
+    docTopic,
+    'list <topicId>',
+    (cmd) =>
+      cmd
+        .description('List documents associated with a topic')
+        .option('--type <type>', 'Filter by document type (article, markdown, note, report)')
+        .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+        .action(async (topicId: string, options: { json?: string | boolean; type?: string }) => {
+          const client = await getTrpcClient();
 
-      const query: { topicId: string; type?: any } = { topicId };
-      if (options.type) query.type = options.type;
-      const result = await client.notebook.listDocuments.query(query);
-      const docs = Array.isArray(result) ? result : ((result as any).data ?? []);
+          const query: { topicId: string; type?: any } = { topicId };
+          if (options.type) query.type = options.type;
+          const result = await client.notebook.listDocuments.query(query);
+          const docs = Array.isArray(result) ? result : ((result as any).data ?? []);
 
-      if (options.json !== undefined) {
-        const fields = typeof options.json === 'string' ? options.json : undefined;
-        outputJson(withUrls(docs, await resolveUrlBuilder(client), resourcePath.document), fields);
-        return;
-      }
+          if (options.json !== undefined) {
+            const fields = typeof options.json === 'string' ? options.json : undefined;
+            outputJson(
+              withUrls(docs, await resolveUrlBuilder(client), resourcePath.document),
+              fields,
+            );
+            return;
+          }
 
-      if (docs.length === 0) {
-        console.log('No documents found for this topic.');
-        return;
-      }
+          if (docs.length === 0) {
+            console.log('No documents found for this topic.');
+            return;
+          }
 
-      const rows = docs.map((d: any) => [
-        d.id,
-        truncate(d.title || 'Untitled', 120),
-        d.fileType || '',
-        d.updatedAt ? timeAgo(d.updatedAt) : '',
-      ]);
+          const rows = docs.map((d: any) => [
+            d.id,
+            truncate(d.title || 'Untitled', 120),
+            d.fileType || '',
+            d.updatedAt ? timeAgo(d.updatedAt) : '',
+          ]);
 
-      printTable(rows, ['ID', 'TITLE', 'TYPE', 'UPDATED']);
-    });
+          printTable(rows, ['ID', 'TITLE', 'TYPE', 'UPDATED']);
+        }),
+    [{ nameAndArgs: 'topic-docs <topicId>', parent: doc }],
+  );
 }

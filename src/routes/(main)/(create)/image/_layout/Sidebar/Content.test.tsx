@@ -134,6 +134,8 @@ describe('generation topic covers', () => {
   it.each([
     { Item: GridItem, media: 'image', view: 'grid' },
     { Item: ListItem, media: 'image', view: 'list' },
+    { Item: GridItem, media: 'music', view: 'grid' },
+    { Item: ListItem, media: 'music', view: 'list' },
     { Item: GridItem, media: 'video', view: 'grid' },
     { Item: ListItem, media: 'video', view: 'list' },
   ] as const)(
@@ -141,7 +143,7 @@ describe('generation topic covers', () => {
     async ({ Item, media }) => {
       const ids = ['first', 'second'];
       const signedCover = (id: string, date: string) =>
-        `https://storage.example.com/${id}.webp?X-Amz-Date=${date}&X-Amz-Expires=7200&X-Amz-Signature=test`;
+        `https://storage.example.com/${id}.webp?X-Amz-Date=${date}&X-Amz-Expires=1&X-Amz-Signature=test`;
       const expired = (id: string) => signedCover(id, '20200101T000000Z');
       const renewed = (id: string) => signedCover(id, '20990101T000000Z');
       const { promise: pendingRefresh, resolve: finishRefresh } = Promise.withResolvers<void>();
@@ -208,6 +210,24 @@ describe('generation topic covers', () => {
       expect(screen.getByTestId('topic-covers')).toBe(sidebar);
       expect(images().map((image) => image.src)).toEqual(ids.map(renewed));
       expect(refreshGenerationTopics).toHaveBeenCalledTimes(1);
+
+      // A second cover expires in transit. Only the cover that loaded can recover again.
+      const [loaded, expiredAgain] = images();
+      fireEvent.load(loaded);
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2099, 0, 1, 0, 0, 2));
+      try {
+        await act(async () => {
+          fireEvent.error(expiredAgain);
+        });
+        expect(refreshGenerationTopics).toHaveBeenCalledTimes(1);
+
+        await act(async () => {
+          fireEvent.error(loaded);
+        });
+        expect(refreshGenerationTopics).toHaveBeenCalledTimes(2);
+      } finally {
+        clock.mockRestore();
+      }
     },
   );
 });

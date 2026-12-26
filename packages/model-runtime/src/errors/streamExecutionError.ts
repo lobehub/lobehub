@@ -10,6 +10,9 @@ const toRecord = (value: unknown): UnknownRecord | undefined =>
 const pickString = (value: unknown): string | undefined =>
   typeof value === 'string' ? value : undefined;
 
+const pickErrorCode = (value: unknown): string | number | undefined =>
+  typeof value === 'string' || typeof value === 'number' ? value : undefined;
+
 /**
  * Codes a stream `error` payload may legitimately carry in its `type` field.
  *
@@ -62,8 +65,8 @@ export const createStreamExecutionError = (
     const { message: _message, ...details } = errorRecord;
     Object.assign(error, details);
 
-    const errorType = pickString(errorRecord.errorType) ?? pickString(errorRecord.type);
-    if (errorType && KNOWN_ERROR_CODES.has(errorType)) {
+    const errorType = pickErrorCode(errorRecord.errorType) ?? pickErrorCode(errorRecord.type);
+    if (errorType !== undefined && KNOWN_ERROR_CODES.has(String(errorType))) {
       // The formatters build the display body from `_responseBody ?? error ?? <thrown value>`.
       // Without it the Error itself becomes the body and `provider` / `context` end up one level
       // below the `ChatMessageError.body` contract the renderers read. Without a `body`, the

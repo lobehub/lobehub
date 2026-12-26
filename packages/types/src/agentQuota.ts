@@ -72,31 +72,3 @@ export interface AccountPoolMember {
   userId: string | null;
   workspaceId: string | null;
 }
-
-/**
- * Why a pool-bound run found no account and device:
- * - `not-found`: the bound pool was deleted or is outside the caller's scope;
- * - `provider-mismatch`: the pool holds accounts of another agent type;
- * - `empty`: no active account (none added, all paused or turned off);
- * - `offline`: an account has quota, but no device signed in to it is online;
- * - `exhausted`: every account is out of quota (`resetsAt` says until when);
- * - `error`: the pool could not be read.
- */
-export type AccountPoolUnavailableReason =
-  | 'empty'
-  | 'error'
-  | 'exhausted'
-  | 'not-found'
-  | 'offline'
-  /** Every online device signed in to a runnable account runs a client too old to route it. */
-  | 'outdated'
-  | 'provider-mismatch';
-
-/** Structured context of a run refused by its account pool (`AccountPoolUnavailable`). */
-export interface AccountPoolUnavailableErrorData {
-  code: 'ACCOUNT_POOL_UNAVAILABLE';
-  poolId: string;
-  reason: AccountPoolUnavailableReason;
-  /** When `exhausted`: the earliest moment an account comes back (ms epoch). */
-  resetsAt?: number;
-}

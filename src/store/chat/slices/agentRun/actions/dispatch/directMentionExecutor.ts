@@ -31,7 +31,7 @@ export const toDirectMentionMessageError = (error: unknown): ChatMessageError =>
   const isDeviceOffline = message.includes('DEVICE_OFFLINE');
 
   if (isDeviceOffline) {
-    return { type: ChatErrorType.DeviceGatewayNotConfigured };
+    return { type: ChatErrorType.DeviceOffline };
   }
 
   return {

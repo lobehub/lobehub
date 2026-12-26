@@ -10,22 +10,16 @@
 export interface AgentShareSupport {
   /** Whether this agent currently has an active link share. */
   isShared: boolean | undefined;
-  /** Whether a *new* share may be published right now. */
-  publishable: boolean;
   /** Whether the agent's effective model provider may be shared. */
   shareModelAllowed: boolean;
   /** Whether the share management surface applies to this agent at all. */
   supported: boolean;
-  /**
-   * Whether the share entry should be shown: `true` when it may publish or
-   * already has a live share to revoke, `undefined` while still resolving.
-   */
-  visible: boolean | undefined;
+  /** Whether the share entry should be shown to this account. */
+  visible: boolean;
 }
 
 const UNSUPPORTED: AgentShareSupport = {
   isShared: false,
-  publishable: false,
   shareModelAllowed: true,
   supported: false,
   visible: false,

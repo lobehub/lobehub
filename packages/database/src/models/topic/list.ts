@@ -22,8 +22,15 @@ import {
 } from 'drizzle-orm';
 
 import { agents, chatGroups, messages, topics } from '../../schemas';
-import { topicRunStartedAtColumn } from '../../utils/topicRunStartedAt';
-import { notChannelTopic } from '../../utils/topicVisibility';
+import {
+  topicLiveMarkerRunStartedAt,
+  topicRunStartedAtColumn,
+} from '../../utils/topicRunStartedAt';
+import {
+  CHANNEL_TOPIC_TRIGGER,
+  notChannelTopic,
+  readableChannelTopic,
+} from '../../utils/topicVisibility';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { topicMetadataWithCreator } from '../topicCreator';
 import { topicHasGoal } from '../topicGoal';
@@ -46,22 +53,34 @@ export const LAST_MESSAGE_PREVIEW_LENGTH = 2000;
 // into the top `pending` bucket, so they must float to the top here too —
 // otherwise such a topic could fall off the first page and vanish from the
 // pending group.
-export const STATUS_SORT_RANK = sql`CASE ${topics.status}
-  WHEN 'waitingForHuman' THEN 0
-  WHEN 'failed' THEN 1
-  WHEN 'unread' THEN 2
-  WHEN 'running' THEN 3
-  WHEN 'scheduled' THEN 4
-  WHEN 'active' THEN 5
-  WHEN 'completed' THEN 6
-  WHEN 'archived' THEN 7
+//
+// An `active` (or status-less) topic whose `runningOperation` marker names a
+// live run ranks with `running`: a run the server started on its own leaves
+// the status `active`, and the client buckets it as running (see
+// `isTopicRunningOnServer`). The liveness check is the list's own
+// (`topicLiveMarkerRunStartedAt`), so a stale marker never lifts an idle row;
+// it compares instead of testing for NULL — see the note on `TopicModel`.
+const statusSortRank = (liveMarkerRunStartedAt: SQL) => sql`CASE
+  WHEN ${topics.status} = 'waitingForHuman' THEN 0
+  WHEN ${topics.status} = 'failed' THEN 1
+  WHEN ${topics.status} = 'unread' THEN 2
+  WHEN ${topics.status} = 'running' THEN 3
+  WHEN (${liveMarkerRunStartedAt}) > '-infinity'::timestamptz THEN 3
+  WHEN ${topics.status} = 'scheduled' THEN 4
+  WHEN ${topics.status} = 'active' THEN 5
+  WHEN ${topics.status} = 'completed' THEN 6
+  WHEN ${topics.status} = 'archived' THEN 7
   ELSE 5 END`;
 
 // Favorites always float to the top; the rest are ordered by the requested
 // strategy. `status` adds the priority bucket before the recency tiebreaker.
-export const buildTopicOrderBy = (topicActivityAt: SQL, sortBy?: TopicQuerySortBy): SQL[] =>
+export const buildTopicOrderBy = (
+  topicActivityAt: SQL,
+  sortBy: TopicQuerySortBy | undefined,
+  liveMarkerRunStartedAt: SQL,
+): SQL[] =>
   sortBy === 'status'
-    ? [desc(topics.favorite), asc(STATUS_SORT_RANK), desc(topicActivityAt)]
+    ? [desc(topics.favorite), asc(statusSortRank(liveMarkerRunStartedAt)), desc(topicActivityAt)]
     : [desc(topics.favorite), desc(topicActivityAt)];
 
 /** The condition a topic's child rows match (see `QueryTopicParams.openedByTopicId`). */
@@ -104,6 +123,7 @@ export const query = async (
     editingGroupId,
     excludeStatuses,
     excludeTriggers,
+    includeChannelTopics,
     includeTriggers,
     pageSize = 9999,
     groupId,
@@ -160,14 +180,18 @@ export const query = async (
     .where(and(eq(messages.topicId, topics.id), ctx.messageOwnership()))
     .orderBy(desc(messages.updatedAt))
     .limit(1);
-  const topicActivityAt =
-    sql<Date>`COALESCE((${latestMessageAtSubquery}), ${topics.updatedAt})`.mapWith(
-      topics.updatedAt,
-    );
+  const latestActivityAt = sql`COALESCE((${latestMessageAtSubquery}), ${topics.updatedAt})`;
+  // A run bumps its Channel topic's own row, and an Agent busy in Channels has thousands of them:
+  // the per-topic message read would run for each one just to order the page.
+  const topicActivityAt = (
+    includeChannelTopics
+      ? sql<Date>`CASE WHEN ${topics.trigger} = ${CHANNEL_TOPIC_TRIGGER} THEN ${topics.updatedAt} ELSE ${latestActivityAt} END`
+      : sql<Date>`${latestActivityAt}`
+  ).mapWith(topics.updatedAt);
 
   const runStartedAtColumn = topicRunStartedAtColumn(ctx.db);
 
-  const orderBy = buildTopicOrderBy(topicActivityAt, sortBy);
+  const orderBy = buildTopicOrderBy(topicActivityAt, sortBy, topicLiveMarkerRunStartedAt(ctx.db));
 
   const detailColumns = withDetails
     ? {
@@ -372,10 +396,9 @@ export const query = async (
         : undefined,
     );
 
+    const ownTopics = and(ctx.ownership(), ctx.notShareVisitor(), notChannelTopic());
     const agentWhere = and(
-      ctx.ownership(),
-      ctx.notShareVisitor(),
-      notChannelTopic(),
+      includeChannelTopics ? or(ownTopics, readableChannelTopic(ctx)) : ownTopics,
       agentCondition,
       editingTargetCondition,
       includeTriggerCondition,
