@@ -274,7 +274,8 @@ export const isSafeSandboxEnvironmentId = (value: string): boolean =>
  *
  * An ephemeral run is told the sandbox is discarded after use, and what that
  * makes it for: coding on a repository and one-off data processing, with
- * anything worth keeping exported before the session ends. Nothing in it
+ * anything worth keeping, drafts included, saved as a document or exported
+ * before the turn ends. Nothing in it
  * mentions a drive, so a deployment where persistence is not enabled is not
  * pointed at one it does not have.
  *
@@ -368,11 +369,18 @@ export const formatSandboxStoragePromptVariables = ({
       sandbox_workspace: [
         '- Files created here are temporary and session-specific',
         '- Each conversation topic has its own isolated session',
-        '- Sessions may expire after inactivity; files will be recreated if needed',
+        // True of every provider, so it names no number: how many idle minutes
+        // is the execution plane's to decide. Only `/mnt/data` uploads and an
+        // environment's checkout are ever put back.
+        `- The session is recycled after a few minutes without a tool call, and the next call starts an empty sandbox. No location survives that: your working directory, \`/tmp\`, \`/root\` and installed packages are all gone, and nothing you wrote is restored. Only files the user uploaded in this conversation are synced again${repositoryLines.length > 0 ? ', and repositories are cloned again without your uncommitted changes' : ''}.`,
         '- The sandbox has its own isolated file system starting at the root directory',
         // What the disposable sandbox is FOR, so the model neither treats it as
         // somewhere to keep things nor apologizes for it on a coding task.
-        '- This is a temporary sandbox, discarded after use: results and intermediate files are not kept once it is gone. It suits coding on a repository and one-off data processing, where nothing along the way needs keeping. Anything the user wants to keep has to leave the sandbox — export finished files with `exportFile`.',
+        '- This is a temporary sandbox, discarded after use: results and intermediate files are not kept once it is gone. It suits coding on a repository and one-off data processing, where nothing along the way needs keeping.',
+        // Drafts as well as finished files: the user usually replies after the
+        // sandbox is gone, and a draft left in it means redoing the research.
+        '- Anything worth keeping has to leave the sandbox before you end your turn, finished or not. Save long text the user will read or continue (reports, articles, plans and their drafts) as a document, using Agent Documents `createDocument` with `scope: "currentTopic"` when that tool is available, and keep editing that document. Export other deliverables, or the text when no document tool is available, with `exportFile`.',
+        '- When earlier work is missing from the sandbox, continue from the saved document or the Download URL in this conversation (download it into the sandbox). If there is neither, tell the user before regenerating it.',
         ...repositoryLines,
       ].join('\n'),
     };
