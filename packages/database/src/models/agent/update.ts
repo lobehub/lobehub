@@ -470,6 +470,7 @@ export const updateConfig = async (
     agent.workspaceId,
     mergedValue.agencyConfig,
     agent.visibility,
+    agent.agencyConfig,
   );
   // The check above trusted `agent.visibility` as read; publication may land
   // between that read and the write below. Pin the write to the still-private
