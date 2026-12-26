@@ -222,6 +222,8 @@ export interface SkillListItem {
   /** The agent this skill belongs to; null for a library skill. */
   ownerAgentId?: string | null;
   source: SkillSource;
+  /** The first-level heading of its `SKILL.md`; null without one. */
+  title?: string | null;
   updatedAt: Date;
   upstream?: GitHubSkillUpstream | null;
   /** Creator attribution — drives the workspace row-level manage gate. */

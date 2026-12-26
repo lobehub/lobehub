@@ -96,6 +96,7 @@ describe('getAgentProfileTab', () => {
     ['/acme/agent/agt_1/inbox', 'inbox'],
     ['/acme/agent/agt_1/opening', 'opening'],
     ['/agent/agt_1/graph', 'graph'],
+    ['/acme/agent/agt_1/knowledge/documents', 'knowledge'],
     ['/acme/agent/agt_1/permission', 'permission'],
     ['/acme/agent/agt_1/automations', 'automations'],
     ['/agent/agt_1/self-evolving/new', 'self-evolving'],

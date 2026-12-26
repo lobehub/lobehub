@@ -16,6 +16,7 @@ import {
   agentSkillVersions,
 } from '../schemas';
 import type { LobeChatDatabase, Transaction } from '../type';
+import { skillTitle, withCleanTitle } from '../utils/skillTitle';
 import { pruneSkillVersions } from '../utils/skillVersionRetention';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
@@ -81,7 +82,10 @@ export interface OwnedSkillWithAgent {
   agentUserId: string;
   description: string;
   id: string;
+  latestVersion: number | null;
   name: string;
+  /** The first-level heading of its `SKILL.md`. */
+  title: string | null;
   updatedAt: Date;
 }
 
@@ -176,8 +180,8 @@ export class AgentSkillRegistryModel {
    * the skills of the agents the caller can read. Metadata only, grouped by
    * agent (by display name), then by skill name.
    */
-  listAllOwned = async (): Promise<OwnedSkillWithAgent[]> =>
-    this.db
+  listAllOwned = async (): Promise<OwnedSkillWithAgent[]> => {
+    const rows = await this.db
       .select({
         agentAvatar: agents.avatar,
         agentBackgroundColor: agents.backgroundColor,
@@ -187,7 +191,9 @@ export class AgentSkillRegistryModel {
         agentUserId: agents.userId,
         description: agentSkills.description,
         id: agentSkills.id,
+        latestVersion: agentSkills.latestVersion,
         name: agentSkills.name,
+        title: skillTitle,
         updatedAt: agentSkills.updatedAt,
       })
       .from(agentSkills)
@@ -198,6 +204,8 @@ export class AgentSkillRegistryModel {
         asc(agents.id),
         asc(agentSkills.name),
       );
+    return rows.map(withCleanTitle);
+  };
 
   /** Creates an agent's own skill at version 1. */
   createOwned = async (input: CreateOwnedSkillInput): Promise<RegistrySkill> =>

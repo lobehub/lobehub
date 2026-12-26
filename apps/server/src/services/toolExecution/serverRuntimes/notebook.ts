@@ -3,6 +3,7 @@ import { NotebookExecutionRuntime } from '@lobechat/builtin-tool-notebook/execut
 
 import { NotebookRuntimeService } from '@/server/services/notebook';
 
+import { resolvePrivateDocuments } from './hidePrivateDocuments';
 import { type ServerRuntimeRegistration } from './types';
 
 /**
@@ -23,7 +24,17 @@ export const notebookRuntime: ServerRuntimeRegistration = {
       workspaceId: context.workspaceId,
     });
 
-    return new NotebookExecutionRuntime(notebookService);
+    const privateDocuments = resolvePrivateDocuments(context);
+    if (!privateDocuments) return new NotebookExecutionRuntime(notebookService);
+
+    return new NotebookExecutionRuntime({
+      ...notebookService,
+      // Updating and deleting look the document up here first, so this covers them too.
+      getDocument: async (id) =>
+        (await privateDocuments.list([id])).length > 0
+          ? undefined
+          : notebookService.getDocument(id),
+    });
   },
   identifier: NotebookIdentifier,
 };

@@ -124,6 +124,16 @@ export const agentPageChildren: RouteObject[] = [
   },
   {
     element: dynamicElement(
+      () => import('@/routes/(main)/agent/knowledge/documents'),
+      'Desktop > Chat > Document Rules',
+    ),
+    handle: { meta: agentKnowledgeRouteMeta },
+    // The page lists the same documents as the docs sidebar.
+    loader: agentDocumentListLoader,
+    path: 'knowledge/documents',
+  },
+  {
+    element: dynamicElement(
       () => import('@/routes/(main)/agent/engine'),
       'Desktop > Chat > Engine',
     ),
