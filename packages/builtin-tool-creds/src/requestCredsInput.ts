@@ -22,7 +22,11 @@ import type { RequestCredsInputParams, RequestCredsInputState } from './types';
  * (src/features/Conversation/Messages/AssistantGroup/Tool/Detail/index.tsx),
  * so a card-guided "working path" would be another dead end (Codex P2 on
  * PR #20701). The only still-actionable path is manual entry in Settings.
- * The missing form-backed approval capability is tracked in LOBE-14592.
+ * The gap is in the approval capability itself: the pending intervention
+ * only advertises the generic approve_tool action, so a token-based review
+ * surface can approve the call without ever opening the card and the
+ * approval lands without a secret. Form-backed approvals need their own
+ * capability / resolution kind so a review surface only offers reject or stop.
  */
 export const buildRequestCredsInputResult = (
   args: Pick<RequestCredsInputParams, 'key' | 'name'>,
