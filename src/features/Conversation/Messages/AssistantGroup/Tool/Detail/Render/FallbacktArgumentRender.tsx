@@ -1,4 +1,10 @@
-import { Block, Divider, Flexbox, Highlighter, Image, PreviewGroup, Text } from '@lobehub/ui';
+import {
+  ToolResult,
+  ToolResultCode,
+  ToolResultImages,
+  ToolResultSection,
+  ToolResultStatus,
+} from '@lobechat/shared-tool-ui/tool-result';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -10,13 +16,14 @@ interface FallbackArgumentRenderProps {
   content: string;
   identifier?: string;
   messageId?: string;
+  pluginError?: { message?: string } | null;
   pluginState?: unknown;
   requestArgs?: string;
   toolCallId: string;
 }
 
 export const FallbackArgumentRender = memo<FallbackArgumentRenderProps>(
-  ({ toolCallId, content, identifier, messageId, pluginState, requestArgs }) => {
+  ({ toolCallId, content, identifier, messageId, pluginError, pluginState, requestArgs }) => {
     const { t } = useTranslation('plugin');
 
     // Parse and display result content after removing markdown copies of the
@@ -36,48 +43,32 @@ export const FallbackArgumentRender = memo<FallbackArgumentRenderProps>(
       }
     }, [content, pluginState]);
 
-    // Default render: show arguments and result
+    const errorMessage = pluginError?.message?.trim();
+    // A failed call usually carries the same sentence as its result, for the model.
+    const showResponse = !!visibleContent && visibleContent.trim() !== errorMessage;
+
+    // Default render: why it failed, then arguments and result
     return (
-      <Block id={toolCallId} variant={'outlined'} width={'100%'}>
-        <Arguments arguments={requestArgs} identifier={identifier} messageId={messageId} />
-        {(visibleContent || images.length > 0) && <Divider style={{ marginBlock: 0 }} />}
+      <ToolResult id={toolCallId}>
+        {pluginError && (
+          <ToolResultStatus title={t('toolResult.failed')} tone={'error'}>
+            {errorMessage}
+          </ToolResultStatus>
+        )}
+        <ToolResultSection flush maxHeight={false}>
+          <Arguments arguments={requestArgs} identifier={identifier} messageId={messageId} />
+        </ToolResultSection>
         {images.length > 0 && (
-          <PreviewGroup>
-            <Flexbox gap={8} paddingBlock={8} paddingInline={16}>
-              {images.map((image, index) => (
-                <Image
-                  alt={`${identifier || 'tool'} tool result image`}
-                  key={image.url || index}
-                  maxHeight={600}
-                  objectFit={'contain'}
-                  src={image.url}
-                  style={{ alignSelf: 'flex-start', maxWidth: '100%' }}
-                  variant={'outlined'}
-                />
-              ))}
-            </Flexbox>
-          </PreviewGroup>
+          <ToolResultSection maxHeight={false}>
+            <ToolResultImages alt={`${identifier || 'tool'} tool result image`} images={images} />
+          </ToolResultSection>
         )}
-        {visibleContent && (
-          <>
-            <Flexbox paddingBlock={'8px 0'} paddingInline={16}>
-              <Text>{t('debug.response')}</Text>
-            </Flexbox>
-            <Highlighter
-              language={language}
-              variant={'filled'}
-              style={{
-                background: 'transparent',
-                borderRadius: 0,
-                maxHeight: 300,
-                overflow: 'auto',
-              }}
-            >
-              {data}
-            </Highlighter>
-          </>
+        {showResponse && (
+          <ToolResultCode label={t('debug.response')} language={language} maxHeight={300}>
+            {data}
+          </ToolResultCode>
         )}
-      </Block>
+      </ToolResult>
     );
   },
 );

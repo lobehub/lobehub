@@ -48,7 +48,7 @@ const FixedClaudeCodeInspectors = {
   [ClaudeCodeApiName.ExitWorktree]: ExitWorktreeInspector,
   [ClaudeCodeApiName.Glob]: createGlobLocalFilesInspector(ClaudeCodeApiName.Glob),
   [ClaudeCodeApiName.Grep]: createGrepContentInspector({
-    noResultsKey: 'No results',
+    noResultsKey: 'builtins.lobe-local-system.inspector.noResults',
     translationKey: ClaudeCodeApiName.Grep,
   }),
   // Monitor is a long-running tracked tool — its turns drive a SignalCallbacks

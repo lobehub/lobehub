@@ -1,33 +1,14 @@
 'use client';
 
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
 import Anser from 'anser';
 import { memo, useMemo } from 'react';
 
-const styles = stylex.create({
-  pre: {
-    overflow: 'auto',
-    maxHeight: '200px',
-    margin: '0',
-    padding: '8px',
-    borderRadius: '6px',
-    fontFamily: cssVar.fontFamilyCode,
-    fontSize: '12px',
-    lineHeight: 1.6,
-    color: cssVar.colorText,
-    wordBreak: 'break-word',
-    whiteSpace: 'pre-wrap',
-    backgroundColor: cssVar.colorFillTertiary,
-    backgroundImage: 'none',
-  },
-});
-
-interface AnsiOutputProps {
+interface AnsiTextProps {
   text: string;
 }
 
-const AnsiOutput = memo<AnsiOutputProps>(({ text }) => {
+/** Terminal text with its colors and weights, inline: the caller brings the block. */
+export const AnsiText = memo<AnsiTextProps>(({ text }) => {
   const segments = useMemo(
     () =>
       Anser.ansiToJson(text, {
@@ -39,7 +20,7 @@ const AnsiOutput = memo<AnsiOutputProps>(({ text }) => {
   );
 
   return (
-    <pre {...stylex.props(styles.pre)}>
+    <>
       {segments.map((seg, i) => {
         const decorations = seg.decorations ?? [];
         const isDim = decorations.includes('dim');
@@ -67,10 +48,8 @@ const AnsiOutput = memo<AnsiOutputProps>(({ text }) => {
           </span>
         );
       })}
-    </pre>
+    </>
   );
 });
 
-AnsiOutput.displayName = 'AnsiOutput';
-
-export default AnsiOutput;
+AnsiText.displayName = 'AnsiText';

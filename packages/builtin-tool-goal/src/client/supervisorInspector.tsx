@@ -1,12 +1,18 @@
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspector } from '@lobechat/types';
 import { useTranslation } from 'react-i18next';
 
 import type { GoalSupervisorApiName } from '../supervisor';
 
 const inspector = (api: keyof typeof GoalSupervisorApiName): BuiltinInspector =>
-  function SupervisorInspector() {
+  function SupervisorInspector({ isArgumentsStreaming, isLoading }) {
     const { t } = useTranslation('plugin');
-    return t(`builtins.builtin-goal-supervisor.apiName.${api}`);
+    return (
+      <InspectorRow
+        active={isArgumentsStreaming || isLoading}
+        title={t(`builtins.builtin-goal-supervisor.apiName.${api}`)}
+      />
+    );
   };
 
 export const GoalSupervisorInspectors = {
