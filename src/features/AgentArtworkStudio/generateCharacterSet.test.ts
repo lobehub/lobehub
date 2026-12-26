@@ -33,6 +33,23 @@ describe('generateCharacterSet', () => {
     expect(result.fullBodyUrl).toBe('https://example.com/generated-full-body.webp');
   });
 
+  it('finalizes only the avatar, never the full body', async () => {
+    const generate = vi
+      .fn()
+      .mockResolvedValueOnce('https://example.com/generated-avatar.webp')
+      .mockResolvedValueOnce('https://example.com/generated-full-body.webp');
+    const finalizeAvatar = vi.fn();
+
+    await generateCharacterSet({ finalizeAvatar, generate, input });
+
+    expect(generate.mock.calls[0][0]).toMatchObject({
+      composition: 'avatar',
+      finalize: finalizeAvatar,
+    });
+    expect(generate.mock.calls[1][0]).toMatchObject({ composition: 'fullBody' });
+    expect(generate.mock.calls[1][0].finalize).toBeUndefined();
+  });
+
   it('uses the current avatar when only the full-body image is generated', async () => {
     const generate = vi.fn().mockResolvedValue('https://example.com/generated-full-body.webp');
 

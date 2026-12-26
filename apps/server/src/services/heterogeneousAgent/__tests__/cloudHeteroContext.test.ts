@@ -44,4 +44,17 @@ describe('buildCloudHeteroContext', () => {
     expect(context).toContain('installed packages do not carry over');
     expect(context).not.toContain('/workspace');
   });
+
+  it('puts the learned expertise right after the agent static context', () => {
+    const context = buildCloudHeteroContext({
+      agentSystemContext: 'Follow the repo rules.',
+      expertiseContext: '<expertise>P-01</expertise>',
+      repos: [],
+    });
+
+    expect(context.startsWith('Follow the repo rules.\n\n<expertise>P-01</expertise>\n\n')).toBe(
+      true,
+    );
+    expect(context.indexOf('<expertise>')).toBeLessThan(context.indexOf('## Cloud Workspace'));
+  });
 });

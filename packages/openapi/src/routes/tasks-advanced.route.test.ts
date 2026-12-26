@@ -642,7 +642,7 @@ describe('checkpoint, review and verify configuration', () => {
       200,
       TaskReviewConfigSchema.nullable(),
     );
-    expect(after?.rubrics[0]).toMatchObject({ id: 'r1', weight: 1 });
+    expect(after?.rubrics?.[0]).toMatchObject({ id: 'r1', weight: 1 });
   });
 
   it('reads a review stored in an older shape', async () => {

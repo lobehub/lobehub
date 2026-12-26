@@ -71,7 +71,7 @@ export interface MemoryQueryListOptions<TParams extends MemoryListParams, TItem,
 }
 
 /**
- * One offset-paged memory list (activities, contexts, experiences,
+ * One offset-paged memory list (activities, contexts,
  * preferences), shared so every list behaves the same:
  *
  * - **One entry per query.** Each search / sort is its own replica entry

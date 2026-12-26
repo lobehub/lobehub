@@ -1,6 +1,7 @@
 /**
  * @vitest-environment happy-dom
  */
+import { registerBuiltinToolCopies } from '@lobechat/builtin-tools/toolCopy';
 import type { BuiltinInterventionProps } from '@lobechat/types';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -98,7 +99,13 @@ vi.mock('@/store/tool/slices/connector', () => ({
 
 vi.mock('@/store/chat', () => ({
   useChatStore: (selector: (state: unknown) => unknown) =>
-    selector({ runQuestionSubmission: vi.fn() }),
+    selector({
+      runQuestionSubmission: vi.fn(),
+    }),
+}));
+
+vi.mock('./useStagedArguments', () => ({
+  useStagedArguments: () => ({ getStagedArguments: vi.fn(), stageArguments: vi.fn() }),
 }));
 
 vi.mock('@/store/user', () => ({
@@ -118,20 +125,20 @@ vi.mock('../../../../../store', () => ({
   useConversationStore: (
     selector: (state: {
       cancelToolInteraction: ReturnType<typeof vi.fn>;
+      context: { agentId: string };
+      dbMessages: unknown[];
       skipToolInteraction: ReturnType<typeof vi.fn>;
       submitHeteroIntervention: typeof submitHeteroIntervention;
       submitToolInteraction: ReturnType<typeof vi.fn>;
-      updatePluginArguments: ReturnType<typeof vi.fn>;
     }) => unknown,
   ) =>
     selector({
+      cancelToolInteraction: vi.fn(),
       context: { agentId: 'agt_mail' },
       dbMessages: [],
-      cancelToolInteraction: vi.fn(),
       skipToolInteraction: vi.fn(),
       submitHeteroIntervention,
       submitToolInteraction: vi.fn(),
-      updatePluginArguments: vi.fn(),
     }),
 }));
 
@@ -167,6 +174,31 @@ describe('FallbackIntervention', () => {
     expect(
       screen.getByText('Tools & Skills Activator → Activate Tools (Web Search, Calculator)'),
     ).toBeInTheDocument();
+  });
+
+  it('names a call by the copy its tool registered, not by its raw names', () => {
+    registerBuiltinToolCopies({
+      'downstream-tool': {
+        'en-US': {
+          apis: { execute: { action: 'Run SQL', running: 'Running SQL', settled: 'Ran SQL' } },
+          title: 'Downstream tool',
+        },
+      },
+    });
+    render(
+      <FallbackIntervention
+        apiName="execute"
+        assistantGroupId="assistant-group-1"
+        id="message-1"
+        identifier="downstream-tool"
+        requestArgs={JSON.stringify({ description: 'Create a companies table', sql: 'CREATE …' })}
+        toolCallId="tool-call-1"
+      />,
+    );
+
+    expect(screen.getByText('Downstream tool → Run SQL')).toBeInTheDocument();
+    // The parameters are collapsed, so what the call does has to be on the card itself.
+    expect(screen.getByText('Create a companies table')).toBeInTheDocument();
   });
 
   it('shows the activation reason for activateTools interventions', () => {

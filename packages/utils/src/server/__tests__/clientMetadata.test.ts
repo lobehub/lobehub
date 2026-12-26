@@ -28,6 +28,17 @@ describe('parseClientMetadata', () => {
     });
   });
 
+  it('should parse the CLI user agent', () => {
+    const headers = new Headers({
+      'user-agent': '@lobehub/cli/0.0.512',
+    });
+
+    expect(parseClientMetadata(headers)).toEqual({
+      type: 'cli',
+      version: '0.0.512',
+    });
+  });
+
   it('should parse the desktop user agent', () => {
     const headers = new Headers({
       'user-agent': 'LobeHub Desktop/1.2.3',

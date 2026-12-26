@@ -98,7 +98,9 @@ describe('buildHeterogeneousSpawnPlan', () => {
       const { args } = await plan({ mcpConfigPath: '/tmp/x.json' });
       const disallowedIdx = args.indexOf('--disallowedTools');
       expect(disallowedIdx).toBeGreaterThan(-1);
-      expect(args[disallowedIdx + 1]).toBe('AskUserQuestion,Monitor,ScheduleWakeup,CronCreate');
+      expect(args[disallowedIdx + 1]).toBe(
+        'AskUserQuestion,Monitor,ScheduleWakeup,CronCreate,CronDelete,CronList,RemoteTrigger,PushNotification,ReportFindings,SavePlugin,ListAgents',
+      );
     });
 
     it('--mcp-config goes before --resume so user --args can still override the resume id', async () => {

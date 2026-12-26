@@ -130,7 +130,7 @@ export interface ServerCreateAgentToolsEngineParams {
    * the agent-account tool: the addresses are injected as context, so the tool
    * only ships when there is something for it to act on.
    */
-  hasIdentityAccount?: boolean;
+  hasMailAccount?: boolean;
   /** Whether an attached or agent-assigned file is previewed because it is too long to inline */
   hasOversizedFiles?: boolean;
   /** Whether the request originates from a bot conversation (auto-enables message tool) */

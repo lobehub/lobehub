@@ -103,7 +103,7 @@ describe('AcceptanceFlowModel · start guards', () => {
     const running = await seedRound(acceptanceId, {
       flowSnapshots: [],
       plan: [],
-      status: 'running',
+      status: 'verifying',
     });
 
     await expect(model.start(acceptanceId, flowId, running.id)).rejects.toThrow(

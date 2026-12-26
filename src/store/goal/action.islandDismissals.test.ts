@@ -16,7 +16,7 @@ vi.mock('@/services/user', () => ({
 }));
 
 /** The optimistic updater passed for one key, applied to `data`. */
-const applyUpdater = (key: unknown[], data: unknown) => {
+const applyUpdater = (key: readonly unknown[], data: unknown) => {
   const call = vi
     .mocked(mutate)
     .mock.calls.find(([k, updater]) => JSON.stringify(k) === JSON.stringify(key) && updater);

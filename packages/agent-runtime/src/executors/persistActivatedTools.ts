@@ -1,4 +1,5 @@
 import type { ChatToolPayload } from '@lobechat/types';
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 
 import type { ToolRunResult } from '../transport';
 import type { AgentState } from '../types';
@@ -14,14 +15,14 @@ export interface ActivationResultEntry {
 
 /** Literal copy of `SkillsIdentifier` (@lobechat/builtin-tool-skills). */
 const SKILLS_IDENTIFIER = 'builtin-skills';
-const SKILL_STORE_IDENTIFIER = 'lobe-skill-store';
+const SKILL_STORE_IDENTIFIER = 'builtin-skill-store';
 const ACTIVATOR_IDENTIFIER = 'lobe-activator';
 const SKILL_STORE_IMPORT_APIS = new Set(['importFromMarket', 'importSkill']);
 
 const shouldAutoActivateSkillsTool = (result: ActivationResultEntry): boolean => {
   if (!result.isSuccess) return false;
   if (
-    result.toolCall.identifier === SKILL_STORE_IDENTIFIER &&
+    normalizeBuiltinToolIdentifier(result.toolCall.identifier) === SKILL_STORE_IDENTIFIER &&
     SKILL_STORE_IMPORT_APIS.has(result.toolCall.apiName)
   ) {
     return true;

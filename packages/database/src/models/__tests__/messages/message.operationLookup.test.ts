@@ -321,7 +321,7 @@ describe('MessageModel.listToolStatesByOperationId', () => {
     expect(
       await messageModel.listToolStatesByOperationId({
         ...query,
-        identifier: 'lobe-calculator',
+        identifier: 'builtin-calculator',
         operationId: 'op-card',
       }),
     ).toEqual([]);

@@ -33,7 +33,6 @@ export async function executeWithHooksQueueMode(
     progressMessage?: SentMessage;
     prompt: string;
     replyLocale: BotReplyLocale;
-    toolModeOverride?: ThreadState['toolMode'];
     topicId?: string;
     trigger?: string;
     webhookBody: Record<string, unknown>;
@@ -51,7 +50,6 @@ export async function executeWithHooksQueueMode(
     progressMessage,
     prompt,
     replyLocale,
-    toolModeOverride,
     topicId,
     trigger,
     webhookBody,
@@ -112,7 +110,6 @@ export async function executeWithHooksQueueMode(
         prompt,
         signal,
         title: '',
-        toolModeOverride,
         trigger,
         userInterventionConfig: { approvalMode: 'headless' },
       }),

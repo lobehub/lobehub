@@ -128,7 +128,7 @@ describe('readFile of an image on a device that cannot upload it', () => {
       'image/jpeg',
       expect.stringMatching(/^files\/user-1\/.+\/cover\.jpg$/),
       expect.any(Function),
-      { source: FileSource.ToolResult, visibility: 'private' },
+      { ref: { type: 'message' }, source: FileSource.ToolResult, visibility: 'private' },
     );
     expect(result).toMatchObject({ content: '[Image: cover.jpg]', success: true });
     expect(result.state).toMatchObject({
@@ -143,6 +143,32 @@ describe('readFile of an image on a device that cannot upload it', () => {
     });
     expect(JSON.stringify(result)).not.toContain('upload unavailable');
     expect(JSON.stringify(result)).not.toContain(jpg.toString('base64'));
+  });
+
+  it('reads it behind the fence for a share visitor', async () => {
+    mocks.invokeRpc.mockResolvedValue({ error: 'not in this test', success: false });
+    await readFile(
+      { path: path.join(dir, 'cover.jpg') },
+      {
+        agentShareVisitor: {
+          agentId: 'agt_1',
+          shareId: 'share-1',
+          visitorFence: { deviceId: 'managed-a', sharedPaths: [] },
+          visitorUserId: 'visitor',
+        },
+      },
+    );
+
+    expect(mocks.invokeRpc).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      expect.objectContaining({
+        method: 'runVisitorFencedRpc',
+        params: expect.objectContaining({
+          fence: { agentId: 'agt_1', sharedPaths: [], visitorUserId: 'visitor' },
+          method: 'readExternalAssetForPublish',
+        }),
+      }),
+    );
   });
 
   it('reads a relative path from the directory the device resolved it against', async () => {

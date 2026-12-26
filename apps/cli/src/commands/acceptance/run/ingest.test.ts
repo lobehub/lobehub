@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -699,5 +700,200 @@ describe('verify ingest-report — every run is an immutable acceptance round', 
     expect(lines.some((line) => line.includes('/acceptance/acceptance-1'))).toBe(true);
     expect(lines.some((line) => line.includes('/acceptance/acceptance-1?r=3'))).toBe(true);
     expect(lines.some((line) => line.includes('/verify/'))).toBe(false);
+  });
+
+  describe('unchanged evidence re-upload guard', () => {
+    const hashOf = (content: Buffer | string) => createHash('sha256').update(content).digest('hex');
+
+    it('rejects a follow-up round via --acceptance when all evidence matches the previous round', async () => {
+      const bytes = Buffer.from('unchanged-screenshot');
+      writeFileSync(path.join(dir, 'c1-copy.png'), bytes);
+      writeFileSync(
+        path.join(dir, 'result.json'),
+        JSON.stringify({
+          cases: [
+            {
+              evidence: [{ description: '[复用第 2 轮] C1 截图', path: 'c1-copy.png' }],
+              id: 'c1',
+              name: 'C1 check',
+              status: 'pass',
+            },
+          ],
+          plan: [{ id: 'c1', title: 'C1 check' }],
+          title: 'Follow-up round',
+        }),
+      );
+      mockTrpcClient.acceptance.getBundle.query.mockResolvedValue({
+        acceptance: {
+          id: 'acceptance-existing',
+          status: 'delivered',
+          subjectId: 'subject-1',
+          subjectType: 'standalone',
+          workspaceId: null,
+        },
+        checks: [
+          {
+            evidence: [{ fileHash: hashOf(bytes), fileId: 'f-1', type: 'screenshot' }],
+            id: 'criterion-c1',
+            planItem: { id: 'c1', sourceCriterionId: 'criterion-c1' },
+            resultRound: 2,
+          },
+        ],
+      });
+      const errorSpy = vi.spyOn(log, 'error').mockImplementation(() => {});
+      const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+        throw new Error(`process.exit ${code}`);
+      }) as never);
+
+      try {
+        await expect(
+          run(['ingest-report', dir, '--acceptance', 'acceptance-existing', '--json']),
+        ).rejects.toThrow('process.exit 1');
+      } finally {
+        exitSpy.mockRestore();
+      }
+
+      expect(mockTrpcClient.verify.createRun.mutate).not.toHaveBeenCalled();
+      expect(mockTrpcClient.acceptance.attachRun.mutate).not.toHaveBeenCalled();
+      const logged = errorSpy.mock.calls.map(([msg]) => String(msg)).join('\n');
+      expect(logged).toContain('c1 (round 2, 1 file)');
+      expect(logged).toContain('plan[]');
+      expect(logged).toContain('cases[]');
+      errorSpy.mockRestore();
+    });
+
+    it('rejects a subject-resolved follow-up round with unchanged evidence before creating a run', async () => {
+      const bytes = Buffer.from('same-bytes');
+      writeFileSync(path.join(dir, 'c1.png'), bytes);
+      writeFileSync(
+        path.join(dir, 'result.json'),
+        JSON.stringify({
+          cases: [
+            {
+              evidence: [{ path: 'c1.png' }],
+              id: 'c1',
+              name: 'C1 check',
+              status: 'pass',
+            },
+          ],
+          plan: [{ id: 'c1', title: 'C1 check' }],
+        }),
+      );
+      mockTrpcClient.acceptance.getBundle.query.mockResolvedValue({
+        acceptance: { id: 'acceptance-1', status: 'delivered' },
+        checks: [
+          {
+            evidence: [{ fileHash: hashOf(bytes), fileId: 'f-1', type: 'screenshot' }],
+            id: 'c1',
+            resultRound: 1,
+          },
+        ],
+      });
+      const errorSpy = vi.spyOn(log, 'error').mockImplementation(() => {});
+      const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+        throw new Error(`process.exit ${code}`);
+      }) as never);
+
+      try {
+        await expect(run(['ingest-report', dir, '--json'])).rejects.toThrow('process.exit 1');
+      } finally {
+        exitSpy.mockRestore();
+        errorSpy.mockRestore();
+      }
+
+      expect(mockTrpcClient.verify.createRun.mutate).not.toHaveBeenCalled();
+    });
+
+    it('allows a follow-up round that reuses a before baseline image alongside a new after image', async () => {
+      const before = Buffer.from('baseline-before');
+      const after = Buffer.from('round-3-after');
+      writeFileSync(path.join(dir, 'c5-before.png'), before);
+      writeFileSync(path.join(dir, 'c5-after.png'), after);
+      writeFileSync(
+        path.join(dir, 'result.json'),
+        JSON.stringify({
+          cases: [
+            {
+              evidence: [{ path: 'c5-before.png' }, { path: 'c5-after.png' }],
+              id: 'c5',
+              name: 'C5 check',
+              status: 'pass',
+            },
+          ],
+          plan: [{ id: 'c5', title: 'C5 check' }],
+        }),
+      );
+      mockTrpcClient.acceptance.getBundle.query.mockResolvedValue({
+        acceptance: {
+          id: 'acceptance-existing',
+          status: 'delivered',
+          subjectId: 'subject-1',
+          subjectType: 'standalone',
+          workspaceId: null,
+        },
+        checks: [
+          {
+            evidence: [
+              { fileHash: hashOf(before), fileId: 'f-before', type: 'screenshot' },
+              { fileHash: hashOf('round-2-after'), fileId: 'f-old', type: 'screenshot' },
+            ],
+            id: 'c5',
+            resultRound: 2,
+          },
+        ],
+      });
+      (mockTrpcClient.verify as Record<string, any>).ingestResult = {
+        mutate: vi.fn().mockResolvedValue({ id: 'result-c5' }),
+      };
+      (mockTrpcClient.verify as Record<string, any>).uploadEvidence = {
+        mutate: vi.fn().mockResolvedValue({ id: 'ev-1' }),
+      };
+      mockTrpcClient.file = {
+        checkFileHash: { mutate: vi.fn().mockResolvedValue({ isExist: true, url: 'files/x.png' }) },
+        createFile: { mutate: vi.fn().mockResolvedValue({ id: 'file-new' }) },
+      };
+
+      await run(['ingest-report', dir, '--acceptance', 'acceptance-existing', '--json']);
+
+      expect(mockTrpcClient.verify.createRun.mutate).toHaveBeenCalledOnce();
+      expect(mockTrpcClient.acceptance.attachRun.mutate).toHaveBeenCalledOnce();
+    });
+
+    it('catches unchanged evidence during --dry-run --acceptance without creating a run', async () => {
+      const bytes = Buffer.from('unchanged-dry-run');
+      writeFileSync(path.join(dir, 'c1.png'), bytes);
+      writeFileSync(
+        path.join(dir, 'result.json'),
+        JSON.stringify({
+          cases: [{ evidence: [{ path: 'c1.png' }], id: 'c1', name: 'C1 check', status: 'pass' }],
+          plan: [{ id: 'c1', title: 'C1 check' }],
+        }),
+      );
+      mockTrpcClient.acceptance.getBundle.query.mockResolvedValue({
+        acceptance: { id: 'acceptance-existing', status: 'delivered' },
+        checks: [
+          {
+            evidence: [{ fileHash: hashOf(bytes), fileId: 'f-1', type: 'screenshot' }],
+            id: 'c1',
+            resultRound: 1,
+          },
+        ],
+      });
+      const errorSpy = vi.spyOn(log, 'error').mockImplementation(() => {});
+      const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+        throw new Error(`process.exit ${code}`);
+      }) as never);
+
+      try {
+        await expect(
+          run(['ingest-report', dir, '--acceptance', 'acceptance-existing', '--dry-run', '--json']),
+        ).rejects.toThrow('process.exit 1');
+      } finally {
+        exitSpy.mockRestore();
+        errorSpy.mockRestore();
+      }
+
+      expect(mockTrpcClient.verify.createRun.mutate).not.toHaveBeenCalled();
+    });
   });
 });

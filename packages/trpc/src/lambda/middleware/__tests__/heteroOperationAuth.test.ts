@@ -1,8 +1,8 @@
 import { exportJWK, generateKeyPair } from 'jose';
-import { NextRequest } from 'next/server';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createCallerFactory, heteroAuthedProcedure, router } from '@/libs/trpc/lambda';
+import { createRouteRequest } from '@/server/utils/routeRequest';
 
 import { signHeteroOperationJWT } from '../../../utils/internalJwt';
 import { createLambdaContext } from '../../context';
@@ -47,6 +47,8 @@ vi.mock('@/libs/observability/traceparent', () => ({
 vi.mock('@/libs/oidc-provider/access-control', () => ({
   assertOIDCUserActive: vi.fn(),
   isOIDCUserInactiveError: vi.fn().mockReturnValue(false),
+  revocableIssuedAt: (tokenData: { iat?: unknown; purpose?: unknown }) =>
+    tokenData.purpose || typeof tokenData.iat !== 'number' ? undefined : tokenData.iat,
 }));
 
 // Minimal router that exercises heteroOperationAuth
@@ -78,7 +80,7 @@ describe('heteroOperationAuth middleware', () => {
       userId: 'user-abc',
       workspaceId: 'workspace-123',
     });
-    const request = new NextRequest('https://example.com/trpc/lambda', {
+    const request = createRouteRequest('https://example.com/trpc/lambda', {
       headers: { 'Oidc-Auth': token },
     });
     const caller = createCaller(await createLambdaContext(request));

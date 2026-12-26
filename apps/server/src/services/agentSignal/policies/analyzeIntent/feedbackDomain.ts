@@ -1,4 +1,5 @@
 import type { RuntimeProcessorResult } from '@lobechat/agent-signal';
+import debug from 'debug';
 
 import type { LobeChatDatabase } from '@/database/type';
 
@@ -9,6 +10,8 @@ import type {
   DomainClassifierService,
   SkillIntentClassifierService,
 } from '../../services';
+import { ReferenceKnowledgeService } from '../../services/referenceKnowledge';
+import { SelfEvolutionRouteService } from '../../services/selfEvolutionRoute';
 import { AGENT_SIGNAL_POLICY_SIGNAL_TYPES, type SignalFeedbackSatisfaction } from '../types';
 import {
   type FeedbackDomainJudgeAgentModelConfig,
@@ -18,6 +21,7 @@ import {
 import { classifySkillIntent, SkillIntentClassifierAgentService } from './skillIntent';
 
 interface FeedbackDomainJudgeResolverInput {
+  agentId?: SignalFeedbackSatisfaction['payload']['agentId'];
   chain: SignalFeedbackSatisfaction['chain'];
   feedback: Pick<
     SignalFeedbackSatisfaction['payload'],
@@ -57,6 +61,11 @@ export interface CreateFeedbackDomainJudgePolicyOptions {
   };
 }
 
+const log = debug('lobe-server:agent-signal:feedback-domain');
+
+/** Today's date as the reference document stamps an entry, `YYYY-MM-DD`. */
+const localDate = () => new Date().toISOString().slice(0, 10);
+
 const createDomainResolver = (
   options: CreateFeedbackDomainJudgePolicyOptions = {},
 ): CreateFeedbackDomainJudgeSignalHandlerOptions['resolveDomains'] => {
@@ -71,16 +80,54 @@ const createDomainResolver = (
       runtimeDeps,
       runtimeDeps.workspaceId,
     );
+    // The unified router runs alongside the old domain judge. The judge still decides memory,
+    // skill and the system role; the router acts only on reference data, which no lane of the
+    // judge receives, and records its choice next to the judge's for comparison.
+    const router = new SelfEvolutionRouteService(
+      runtimeDeps.db,
+      runtimeDeps.userId,
+      runtimeDeps.workspaceId,
+    );
+    const { agentId } = signal;
+    const pendingDecision = agentId
+      ? router.decide(signal.feedback.message, { agentId, topicId: signal.topicId })
+      : undefined;
 
-    return (
-      await agent.judgeDomains({
-        evidence: signal.feedback.evidence,
-        message: signal.feedback.message,
-        reason: signal.feedback.reason,
-        result: signal.feedback.result,
-        serializedContext: signal.feedback.serializedContext,
-      })
-    ).targets;
+    const { targets } = await agent.judgeDomains({
+      evidence: signal.feedback.evidence,
+      message: signal.feedback.message,
+      reason: signal.feedback.reason,
+      result: signal.feedback.result,
+      serializedContext: signal.feedback.serializedContext,
+    });
+    if (!agentId || !pendingDecision) return targets;
+
+    const decision = await pendingDecision;
+    let acted: string | undefined;
+    if (SelfEvolutionRouteService.routesTo(decision, 'knowledge')) {
+      try {
+        const added = await new ReferenceKnowledgeService(
+          runtimeDeps.db,
+          runtimeDeps.userId,
+          runtimeDeps.workspaceId,
+        ).append(agentId, [{ date: localDate(), text: signal.feedback.message }]);
+        if (added > 0) acted = 'knowledge';
+      } catch (error) {
+        log('reference knowledge write failed for %s: %O', signal.feedback.messageId, error);
+      }
+    }
+    await router.record(decision, {
+      acted,
+      agentId,
+      externalId: `feedback:${signal.feedback.messageId}`,
+      legacyConfidence: Math.max(0, ...targets.map((target) => target.confidence)),
+      legacyTarget: targets.map((target) => target.target).join('+'),
+      origin: 'feedback',
+      text: signal.feedback.message,
+      topicId: signal.topicId,
+    });
+
+    return targets;
   };
 };
 
@@ -163,6 +210,7 @@ export const createFeedbackDomainJudgeSignalHandler = (
         ? {
             async classify(input) {
               const targets = await resolveDomains({
+                agentId: input.payload.agentId,
                 chain: input.chain,
                 feedback: {
                   confidence: input.payload.confidence,

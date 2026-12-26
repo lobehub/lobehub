@@ -26,10 +26,10 @@ import { topicService } from '@/services/topic';
 import { topicMapKey } from '@/store/chat/utils/topicMapKey';
 
 import { useChatStore } from '../../store';
-import { topicListResource } from './projection';
+import { topicDetailResource, topicListResource } from './projection';
 
 vi.mock('@/services/topic', () => ({
-  topicService: { getTopics: vi.fn() },
+  topicService: { getTopicDetail: vi.fn(), getTopics: vi.fn() },
 }));
 
 const SCOPE_PREFIX = 'topic-cache-user:personal';
@@ -93,6 +93,8 @@ describe('persisted topic list across a reload', () => {
         activeGroupId: undefined,
         topicDataMap: {},
         topicListReplica: createReplicaState(),
+        topicDetailReplica: createReplicaState(),
+        topicDetailMap: {},
       });
     });
   });
@@ -106,6 +108,47 @@ describe('persisted topic list across a reload', () => {
     scopes.clear();
     vi.restoreAllMocks();
     vi.clearAllMocks();
+  });
+
+  it('omits the operation from persisted detail even without a list row', async () => {
+    const scope = createScope();
+    const key = { queryKey: topicDetailResource.storageKey(runningTopic.id), scope };
+    const marker = { assistantMessageId: 'msg', operationId: 'live' };
+    const row = { ...runningTopic, metadata: { runningOperation: marker, model: 'test' } };
+    vi.mocked(topicService.getTopicDetail).mockResolvedValue(row as any);
+    try {
+      await useChatStore.getState().refreshTopicDetail(row.id, true);
+      expect(useChatStore.getState().topicDetailMap[row.id]?.metadata?.runningOperation).toEqual(
+        marker,
+      );
+      await waitFor(async () => {
+        const stored = await topicDetailResource.storage!.get(key);
+        expect(stored?.data.metadata).toEqual({ model: 'test' });
+      });
+    } finally {
+      await topicDetailResource.storage!.remove(key);
+    }
+  });
+
+  it('keeps the live marker in memory but never restores it from a cached list', async () => {
+    const scope = createScope();
+    const marker = { assistantMessageId: 'msg', operationId: 'live' };
+    const row = { ...runningTopic, metadata: { runningOperation: marker, model: 'test' } };
+    vi.mocked(topicService.getTopics).mockResolvedValue({ items: [row], total: 1 } as any);
+    const session = renderHook(() => useChatStore().useFetchTopics(true, { agentId: AGENT_ID }), {
+      wrapper: wrapper(makeProvider()),
+    });
+    await waitFor(async () => expect(await persistedTopicStatus(scope)).toBe('running'));
+    const current = () => useChatStore.getState().topicDataMap[CONTAINER_KEY]?.items[0];
+    expect(current()?.metadata?.runningOperation).toEqual(marker);
+    session.unmount();
+    reloadStore();
+    vi.mocked(topicService.getTopics).mockReturnValue(new Promise<never>(() => {}));
+    renderHook(() => useChatStore().useFetchTopics(true, { agentId: AGENT_ID }), {
+      wrapper: wrapper(makeProvider()),
+    });
+    await waitFor(() => expect(current()?.id).toBe(row.id));
+    expect(current()?.metadata).toEqual({ model: 'test' });
   });
 
   it('paints the run’s terminal status, not the mid-run `running` snapshot', async () => {

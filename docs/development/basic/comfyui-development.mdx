@@ -16,124 +16,118 @@ This guide is based on actual code implementation and helps developers extend Lo
 
 ## Architecture Overview
 
-LobeHub ComfyUI integration uses a four-layer service architecture built around the main `LobeComfyUI` class:
+ComfyUI image generation runs on the LobeHub server. A request passes through three layers:
+
+1. **Runtime provider**: `LobeComfyUI` (`packages/model-runtime/src/providers/comfyui/index.ts`) holds no ComfyUI logic. Its `createImage` posts the model, the generation parameters, and the user's ComfyUI connection settings to `/webapi/create-image/comfyui` on the app server (`INTERNAL_APP_URL`, then `APP_URL`, then `http://localhost:${PORT || 3010}`).
+2. **WebAPI route**: `apps/server/src/routeHandlers/webapi/create-image/comfyui/route.ts` authenticates the request and calls the `comfyui.createImage` tRPC procedure through a server-side caller.
+3. **tRPC router and services**: `apps/server/src/routers/lambda/comfyui.ts` builds the four core services from `apps/server/src/services/comfyui/` and runs the generation.
 
 ```plaintext
+apps/server/src/services/comfyui/
+├── core/                            # Core services
+│   ├── comfyUIClientService.ts      # ComfyUIClientService - SDK client, uploads, workflow execution
+│   ├── comfyUIAuthService.ts        # ComfyUIAuthService - credentials and auth headers
+│   ├── comfyUIConnectionService.ts  # ComfyUIConnectionService - connection checks
+│   ├── modelResolverService.ts      # ModelResolverService - model and component resolution
+│   ├── workflowBuilderService.ts    # WorkflowBuilderService - routes to workflow builders
+│   ├── imageService.ts              # ImageService - image generation entry point
+│   └── errorHandlerService.ts       # ErrorHandlerService - converts errors for the runtime
+├── config/                          # Configuration system
+│   ├── modelRegistry.ts             # Combined model registry (222 models) + model ID mapping
+│   ├── fluxModelRegistry.ts         # 130 FLUX model configurations
+│   ├── sdModelRegistry.ts           # 92 SD series model configurations
+│   ├── systemComponents.ts          # VAE/CLIP/T5/LoRA/ControlNet components
+│   ├── workflowRegistry.ts          # Variant → workflow builder routing
+│   ├── constants.ts                 # Defaults and workflow constants
+│   └── promptToolConst.ts           # Prompt tool constants
+├── workflows/                       # Workflow implementations
+│   ├── flux-dev.ts                  # FLUX Dev 20-step workflow
+│   ├── flux-schnell.ts              # FLUX Schnell 4-step fast workflow
+│   ├── flux-kontext.ts              # FLUX Kontext image editing workflow
+│   ├── sd35.ts                      # SD3.5 external encoder workflow
+│   └── simple-sd.ts                 # Generic SD workflow
+├── utils/                           # Utility layer
+│   ├── staticModelLookup.ts         # Model lookup functions
+│   ├── workflowDetector.ts          # Model architecture detection
+│   ├── promptSplitter.ts            # FLUX dual prompt splitting
+│   ├── cacheManager.ts              # TTL cache management
+│   ├── componentInfo.ts             # Component information
+│   ├── imageResizer.ts              # Image resizing
+│   ├── weightDType.ts               # Weight dtype selection
+│   └── workflowUtils.ts             # Workflow utility functions
+├── errors/                          # Error classes
+│   ├── base.ts                      # ComfyUIInternalError base class
+│   ├── configError.ts               # Configuration errors
+│   ├── modelResolverError.ts        # Model resolution errors
+│   ├── servicesError.ts             # Service errors
+│   ├── utilsError.ts                # Utility errors
+│   ├── workflowError.ts             # Workflow errors
+│   ├── typeGuards.ts                # isComfyUIInternalError
+│   └── index.ts                     # Error exports
+└── types/index.ts                   # Shared types
+
 packages/model-runtime/src/providers/comfyui/
-├── index.ts                      # LobeComfyUI main class entry
-├── services/                     # Four core services
-│   ├── comfyuiClient.ts         # ComfyUIClientService - client and auth
-│   ├── modelResolver.ts         # ModelResolverService - model resolution
-│   ├── workflowBuilder.ts       # WorkflowBuilderService - workflow building
-│   └── imageService.ts          # ImageService - image generation
-├── config/                       # Configuration system
-│   ├── modelRegistry.ts         # Main model registry (222 models)
-│   ├── fluxModelRegistry.ts     # 130 FLUX model configurations
-│   ├── sdModelRegistry.ts       # 92 SD series model configurations
-│   ├── systemComponents.ts      # VAE/CLIP/T5/LoRA/ControlNet components
-│   └── workflowRegistry.ts      # Workflow routing configurations
-├── workflows/                    # Workflow implementations
-│   ├── flux-dev.ts              # FLUX Dev 20-step workflow
-│   ├── flux-schnell.ts          # FLUX Schnell 4-step fast workflow
-│   ├── flux-kontext.ts          # FLUX Kontext fill workflow
-│   ├── sd35.ts                  # SD3.5 external encoder workflow
-│   ├── simple-sd.ts             # Generic SD workflow
-│   └── index.ts                 # Workflow exports
-├── utils/                        # Utility layer
-│   ├── staticModelLookup.ts     # Model lookup functions
-│   ├── workflowDetector.ts      # Model architecture detection
-│   ├── promptSplitter.ts        # FLUX dual prompt splitting
-│   ├── seedGenerator.ts         # Random seed generation
-│   ├── cacheManager.ts          # TTL cache management
-│   └── workflowUtils.ts         # Workflow utility functions
-└── errors/                       # Error handling
-    ├── base.ts                  # Base error classes
-    ├── modelResolverError.ts    # Model resolution errors
-    ├── workflowError.ts         # Workflow errors
-    └── servicesError.ts         # Service errors
+└── index.ts                         # LobeComfyUI runtime provider (calls the WebAPI route)
 
-apps/server/src/services/comfyui/ # Server-side implementation
-├── core/                         # Core server services
-│   ├── comfyUIAuthService.ts    # Authentication service
-│   ├── comfyUIClientService.ts  # Client service
-│   ├── comfyUIConnectionService.ts # Connection service
-│   ├── errorHandlerService.ts   # Error handling service
-│   ├── imageService.ts          # Image generation service
-│   ├── modelResolverService.ts  # Model resolution service
-│   └── workflowBuilderService.ts # Workflow builder service
-├── config/                       # Server-side configurations
-│   ├── constants.ts             # Constants and defaults
-│   ├── modelRegistry.ts         # Model registry
-│   ├── fluxModelRegistry.ts     # FLUX models
-│   ├── sdModelRegistry.ts       # SD models
-│   ├── systemComponents.ts      # System components
-│   └── workflowRegistry.ts      # Workflow registry
-├── workflows/                    # Server-side workflow implementations
-│   ├── flux-dev.ts              # FLUX Dev workflow
-│   ├── flux-schnell.ts          # FLUX Schnell workflow
-│   ├── flux-kontext.ts          # FLUX Kontext workflow
-│   ├── sd35.ts                  # SD3.5 workflow
-│   └── simple-sd.ts             # Simple SD workflow
-├── utils/                        # Server utilities
-│   ├── cacheManager.ts          # Cache management
-│   ├── componentInfo.ts         # Component information
-│   ├── imageResizer.ts          # Image resizing
-│   ├── promptSplitter.ts        # Prompt splitting
-│   ├── staticModelLookup.ts     # Model lookup
-│   ├── weightDType.ts           # Weight dtype utilities
-│   ├── workflowDetector.ts      # Workflow detection
-│   └── workflowUtils.ts         # Workflow utilities
-└── errors/                       # Server error handling
-    ├── base.ts                  # Base error classes
-    ├── configError.ts           # Configuration errors
-    ├── modelResolverError.ts    # Model resolver errors
-    ├── servicesError.ts         # Service errors
-    ├── utilsError.ts            # Utility errors
-    └── workflowError.ts         # Workflow errors
+packages/model-runtime/src/utils/
+└── comfyuiErrorParser.ts            # Unified error parser for client/server
 
-packages/model-runtime/src/utils/  # Shared utilities
-└── comfyuiErrorParser.ts        # Unified error parser for client/server
+packages/model-bank/src/aiModels/comfyui.ts  # ComfyUI model list and parameter schemas
 ```
 
 ### Core Service Architecture
 
-The main `LobeComfyUI` class initializes four core services:
+The tRPC router initializes the four core services for each request:
 
 ```typescript
-// packages/model-runtime/src/providers/comfyui/index.ts
-export class LobeComfyUI implements LobeRuntimeAI, AuthenticatedImageRuntime {
-  constructor(options: ComfyUIKeyVault = {}) {
-    // 1. Client Service - handles auth and API calls
-    this.clientService = new ComfyUIClientService(options);
+// apps/server/src/routers/lambda/comfyui.ts
+createImage: authedProcedure
+  .use(withScopedPermission('file:upload'))
+  .input(
+    z.object({
+      model: z.string(),
+      options: z.custom<ComfyUIKeyVault>().optional(),
+      params: ComfyUIParamsSchema,
+    }),
+  )
+  .mutation(async ({ input }) => {
+    const { model, params, options = {} } = input;
+
+    // 1. Client Service - SDK client, auth and API calls
+    const clientService = new ComfyUIClientService(options);
 
     // 2. Model Resolver Service - model lookup and component selection
-    const modelResolverService = new ModelResolverService(this.clientService);
+    const modelResolverService = new ModelResolverService(clientService);
 
     // 3. Workflow Builder Service - routes and builds workflows
     const workflowBuilderService = new WorkflowBuilderService({
-      clientService: this.clientService,
-      modelResolverService: modelResolverService,
+      clientService,
+      modelResolverService,
     });
 
     // 4. Image Service - unified image generation entry point
-    this.imageService = new ImageService(
-      this.clientService,
+    const imageService = new ImageService(
+      clientService,
       modelResolverService,
       workflowBuilderService,
     );
-  }
-}
+
+    return imageService.createImage({ model, params });
+  }),
 ```
+
+The same router also exposes `getAuthHeaders` and `getModels` (the checkpoint files available on the ComfyUI server).
 
 ## Authentication System
 
-ComfyUI integration supports four authentication methods, handled by `AuthManager` within `ComfyUIClientService`:
+ComfyUI integration supports four authentication methods, handled by `ComfyUIAuthService` (`core/comfyUIAuthService.ts`), which `ComfyUIClientService` creates from the connection settings:
 
 ### Supported Authentication Types
 
 ```typescript
+// packages/types/src/user/settings/keyVaults.ts
 interface ComfyUIKeyVault {
-  baseURL: string;
+  baseURL?: string;
   authType?: 'none' | 'basic' | 'bearer' | 'custom';
   // Basic Auth
   username?: string;
@@ -144,6 +138,8 @@ interface ComfyUIKeyVault {
   customHeaders?: Record<string, string>;
 }
 ```
+
+When `baseURL` is empty, the server uses `COMFYUI_DEFAULT_URL`, then `http://localhost:8000`.
 
 ### Authentication Configuration Examples
 
@@ -187,11 +183,9 @@ ComfyUI provides a REST WebAPI route for image generation, supporting both regul
 ### Route Details
 
 ```typescript
-// src/app/(backend)/webapi/create-image/comfyui/route.ts
-export const runtime = 'nodejs';
-export const maxDuration = 300;  // 5 minutes max
+// apps/server/src/routeHandlers/webapi/create-image/comfyui/route.ts
 
-// POST /api/create-image/comfyui
+// POST /webapi/create-image/comfyui
 {
   model: string;           // Model identifier
   params: {                // Generation parameters
@@ -200,21 +194,19 @@ export const maxDuration = 300;  // 5 minutes max
     height?: number;
     // ... other parameters
   };
-  options?: {              // Optional generation options
-    // ... additional options
-  };
+  options?: ComfyUIKeyVault; // ComfyUI connection settings
 }
 ```
 
 ### Authentication Middleware
 
-The WebAPI route uses the `checkAuth` middleware for authentication:
+A request whose `Authorization` header is `Bearer <KEY_VAULTS_SECRET>` is treated as an internal service call; `LobeComfyUI` sends this header when the secret is set. Every other request goes through the `checkAuth` middleware:
 
 ```typescript
-import { checkAuth } from '@/app/(backend)/middleware/auth';
+import { checkAuth } from '@/server/routeHandlers/middleware/auth';
 
-// The route automatically validates JWT tokens
-// and passes authentication context to the tRPC caller
+// checkAuth validates the user's credentials
+// and passes the JWT payload to the tRPC caller
 ```
 
 ### Error Handling
@@ -223,12 +215,13 @@ The WebAPI route provides structured error responses:
 
 ```typescript
 // AgentRuntimeError is extracted from TRPCError's cause
-if (agentError && 'errorType' in agentError) {
-  // Convert errorType to appropriate HTTP status
+if (agentError && typeof agentError === 'object' && 'errorType' in agentError) {
+  // Convert errorType to HTTP status
   // 401 for InvalidProviderAPIKey
   // 403 for PermissionDenied
-  // 404 for NotFound
-  // 500+ for server errors
+  // 404 for ModelNotFound
+  // 503 for ComfyUIServiceUnavailable
+  // 500 for everything else
 }
 ```
 
@@ -239,11 +232,11 @@ if (agentError && 'errorType' in agentError) {
 Model configurations are stored in configuration files:
 
 ```typescript
-// packages/model-runtime/src/providers/comfyui/config/modelRegistry.ts
+// apps/server/src/services/comfyui/config/modelRegistry.ts
 export interface ModelConfig {
-  modelFamily: 'FLUX' | 'SD1' | 'SDXL' | 'SD3';
+  modelFamily: string;     // 'FLUX' | 'SD1' | 'SDXL' | 'SD3'
   priority: number;        // 1=Official, 2=Enterprise, 3=Community
-  recommendedDtype?: 'default' | 'fp8_e4m3fn' | 'fp8_e5m2';
+  recommendedDtype?: 'default' | 'fp8_e4m3fn' | 'fp8_e4m3fn_fast' | 'fp8_e5m2';
   variant: string;         // Model variant identifier
 }
 ```
@@ -253,7 +246,7 @@ export interface ModelConfig {
 Add new models in `fluxModelRegistry.ts`:
 
 ```typescript
-// packages/model-runtime/src/providers/comfyui/config/fluxModelRegistry.ts
+// apps/server/src/services/comfyui/config/fluxModelRegistry.ts
 export const FLUX_MODEL_REGISTRY: Record<string, ModelConfig> = {
   // Existing models...
 
@@ -280,7 +273,7 @@ export const FLUX_MODEL_REGISTRY: Record<string, ModelConfig> = {
 Add in `sdModelRegistry.ts`:
 
 ```typescript
-// packages/model-runtime/src/providers/comfyui/config/sdModelRegistry.ts
+// apps/server/src/services/comfyui/config/sdModelRegistry.ts
 export const SD_MODEL_REGISTRY: Record<string, ModelConfig> = {
   // Existing models...
 
@@ -299,7 +292,7 @@ export const SD_MODEL_REGISTRY: Record<string, ModelConfig> = {
 If you need friendly model IDs for frontend, add mapping in `modelRegistry.ts`:
 
 ```typescript
-// packages/model-runtime/src/providers/comfyui/config/modelRegistry.ts
+// apps/server/src/services/comfyui/config/modelRegistry.ts
 export const MODEL_ID_VARIANT_MAP: Record<string, string> = {
   // Existing mappings...
 
@@ -308,6 +301,8 @@ export const MODEL_ID_VARIANT_MAP: Record<string, string> = {
   'my-custom-sd35': 'sd35', // Maps to sd35 variant
 };
 ```
+
+The model list shown in the app comes from `packages/model-bank/src/aiModels/comfyui.ts`, where IDs carry a `comfyui/` prefix (for example `comfyui/flux-dev`). `ModelResolverService` strips that prefix before it looks up `MODEL_ID_VARIANT_MAP`, so add a matching entry there for a new friendly ID to appear in the model picker.
 
 ## Creating New Workflows
 
@@ -331,21 +326,15 @@ In the ComfyUI interface:
 
 ### 2. Workflow File Template
 
-Create new file `workflows/your-workflow.ts`:
+Create new file `apps/server/src/services/comfyui/workflows/your-workflow.ts`:
 
 ```typescript
+import { generateUniqueSeeds } from '@lobechat/utils';
 import { PromptBuilder } from '@saintno/comfyui-sdk';
 
-import type { WorkflowContext } from '../services/workflowBuilder';
-import { generateUniqueSeeds } from '../utils/seedGenerator';
-import { getWorkflowFilenamePrefix } from '../utils/workflowUtils';
+import { type WorkflowContext } from '@/server/services/comfyui/core/workflowBuilderService';
+import { getWorkflowFilenamePrefix } from '@/server/services/comfyui/utils/workflowUtils';
 
-/**
- * Build custom workflow
- * @param modelFileName - Model file name
- * @param params - Generation parameters
- * @param context - Workflow context
- */
 export async function buildYourCustomWorkflow(
   modelFileName: string,
   params: Record<string, any>,
@@ -446,8 +435,8 @@ export async function buildYourCustomWorkflow(
 Add workflow mapping in `workflowRegistry.ts`:
 
 ```typescript
-// packages/model-runtime/src/providers/comfyui/config/workflowRegistry.ts
-import { buildYourCustomWorkflow } from '../workflows/your-workflow';
+// apps/server/src/services/comfyui/config/workflowRegistry.ts
+import { buildYourCustomWorkflow } from '@/server/services/comfyui/workflows/your-workflow';
 
 export const VARIANT_WORKFLOW_MAP: Record<string, WorkflowBuilder> = {
   // Existing mappings...
@@ -457,12 +446,14 @@ export const VARIANT_WORKFLOW_MAP: Record<string, WorkflowBuilder> = {
 };
 ```
 
+When a variant has no entry, `getWorkflowBuilder` falls back to `ARCHITECTURE_DEFAULT_MAP` (FLUX → FLUX Dev, SD3 → SD3.5, SD1/SDXL → simple SD).
+
 ### 4. Actual Workflow Example
 
 Reference the real implementation in `flux-dev.ts`:
 
 ```typescript
-// packages/model-runtime/src/providers/comfyui/workflows/flux-dev.ts (simplified)
+// apps/server/src/services/comfyui/workflows/flux-dev.ts (simplified)
 export async function buildFluxDevWorkflow(
   modelFileName: string,
   params: Record<string, any>,
@@ -510,7 +501,7 @@ export async function buildFluxDevWorkflow(
 All system components (VAE, CLIP, T5, LoRA, ControlNet) are unified in `systemComponents.ts`:
 
 ```typescript
-// packages/model-runtime/src/providers/comfyui/config/systemComponents.ts
+// apps/server/src/services/comfyui/config/systemComponents.ts
 export interface ComponentConfig {
   modelFamily: string;           // Model family
   priority: number;             // 1=Required, 2=Standard, 3=Optional
@@ -584,9 +575,12 @@ export const SYSTEM_COMPONENTS: Record<string, ComponentConfig> = {
 ### Component Query API
 
 ```typescript
-import { getAllComponentsWithNames, getOptimalComponent } from '../config/systemComponents';
+import {
+  getAllComponentsWithNames,
+  getOptimalComponent,
+} from '@/server/services/comfyui/config/systemComponents';
 
-// Get optimal component
+// Get optimal component (throws ConfigError when none is configured)
 const bestVAE = getOptimalComponent('vae', 'FLUX');
 const bestT5 = getOptimalComponent('t5', 'FLUX');
 
@@ -605,12 +599,16 @@ const cannyControlNets = getAllComponentsWithNames({
 });
 ```
 
+Inside a workflow, use `context.modelResolverService.getOptimalComponent(type, modelFamily)` instead: it also checks which component files exist on the ComfyUI server.
+
 ## Model Resolution and Lookup
 
 ### ModelResolverService Working Principles
 
+`resolveModelFileName` caches its result per model ID and resolves in this order (simplified):
+
 ```typescript
-// packages/model-runtime/src/providers/comfyui/services/modelResolver.ts
+// apps/server/src/services/comfyui/core/modelResolverService.ts
 export class ModelResolverService {
   async resolveModelFileName(modelId: string): Promise<string | undefined> {
     // 1. Clean model ID
@@ -648,10 +646,13 @@ export class ModelResolverService {
 }
 ```
 
+`stable-diffusion-custom` and `stable-diffusion-custom-refiner` skip these steps and always resolve to the fixed custom SD file name in `config/constants.ts`.
+
 ### Model Lookup Examples
 
 ```typescript
-// Actual usage examples
+import { getModelsByVariant } from '@/server/services/comfyui/utils/staticModelLookup';
+
 const resolver = new ModelResolverService(clientService);
 
 // Friendly ID lookup
@@ -665,7 +666,7 @@ const directFile = await resolver.resolveModelFileName('my-custom-model.safetens
 // Variant lookup
 const devModels = getModelsByVariant('dev');
 console.log(devModels.slice(0, 3));
-// Output: ['flux1-dev.safetensors', 'flux1-dev-fp8.safetensors', ...]
+// Output: ['flux1-dev.safetensors', ...] (sorted by priority)
 ```
 
 ## Error Handling
@@ -673,21 +674,27 @@ console.log(devModels.slice(0, 3));
 ### Error Type Hierarchy
 
 ```plaintext
-// packages/model-runtime/src/providers/comfyui/errors/
+// apps/server/src/services/comfyui/errors/
 ComfyUIInternalError              // Base error
-├── ModelResolverError           // Model resolution errors
-├── WorkflowError               // Workflow errors
-├── ServicesError               // Service errors
-└── UtilsError                  // Utility errors
+├── ConfigError                  // Configuration errors
+├── ServicesError                // Service errors
+├── UtilsError                   // Utility errors
+└── WorkflowError                // Workflow errors
+
+ModelResolverError               // Model resolution errors (extends Error directly)
 ```
+
+Services throw these errors internally. `ImageService` passes every failure to `ErrorHandlerService.handleError`, which converts it into an `AgentRuntimeError` wrapped in a `TRPCError`. The WebAPI route returns that `AgentRuntimeError` with an HTTP status, and `LobeComfyUI` rebuilds it, so callers of the runtime only see `AgentRuntimeError`.
 
 ### Error Handling Examples
 
+Inside the server services, check the internal error classes:
+
 ```typescript
-import { ModelResolverError, WorkflowError } from '../errors';
+import { ModelResolverError, WorkflowError } from '@/server/services/comfyui/errors';
 
 try {
-  const result = await comfyUI.createImage({
+  await imageService.createImage({
     model: 'nonexistent-model',
     params: { prompt: 'test' }
   });
@@ -699,6 +706,17 @@ try {
   } else if (error instanceof WorkflowError) {
     console.log('Workflow error:', error.message);
   }
+}
+```
+
+Through `LobeComfyUI`, check `errorType` instead:
+
+```typescript
+try {
+  await comfyUI.createImage({ model: 'nonexistent-model', params: { prompt: 'test' } });
+} catch (error) {
+  console.log('Error type:', error.errorType); // e.g. 'ModelNotFound'
+  console.log('Error details:', error.error);
 }
 ```
 
@@ -739,17 +757,28 @@ The ComfyUI integration uses a unified testing architecture that ensures maintai
 ### Test File Structure
 
 ```plaintext
-packages/model-runtime/src/providers/comfyui/__tests__/
+apps/server/src/services/comfyui/__tests__/
 ├── setup/
-│   └── unifiedMocks.ts              # Unified Mock configuration
+│   └── unifiedMocks.ts                    # Unified Mock configuration
 ├── fixtures/
-│   ├── parameters.fixture.ts        # Parameter test fixtures
-│   └── workflow.fixture.ts          # Workflow test fixtures
+│   ├── parameters.fixture.ts              # Parameter test fixtures
+│   ├── supported.fixture.ts               # Supported model fixtures
+│   └── testModels.ts                      # Test model and component names
+├── helpers/
+│   ├── mockContext.ts                     # Mock WorkflowContext
+│   ├── realConfigData.ts                  # Real registry data for assertions
+│   └── testSetup.ts                       # Shared test setup
 ├── integration/
-│   ├── parameterMapping.test.ts     # Parameter mapping integration tests
-│   └── workflowBuilder.test.ts      # Workflow builder tests
-├── services/                        # Service unit tests
-└── workflows/                       # Workflow unit tests
+│   ├── parameterMapping.test.ts           # Parameter mapping integration tests
+│   ├── parameterTransformation.test.ts    # Parameter transformation tests
+│   └── serviceIntegration.test.ts         # Service integration tests
+├── config/                                # Registry and component tests
+├── core/                                  # Service unit tests
+├── utils/                                 # Utility unit tests
+└── workflows/                             # Workflow unit tests
+
+packages/model-runtime/src/providers/comfyui/__tests__/
+└── index.test.ts                          # LobeComfyUI runtime provider tests
 ```
 
 ### Adding Tests for New Models
@@ -760,70 +789,60 @@ When adding new models, tests will automatically recognize and run appropriate p
 
 ```typescript
 // packages/model-bank/src/aiModels/comfyui.ts
-export const myNewModelParamsSchema = {
-  prompt: { type: 'string', required: true },
-  steps: { type: 'number', default: 20, min: 1, max: 150 },
-  cfg: { type: 'number', default: 7.0, min: 1.0, max: 30.0 }
+export const myNewModelParamsSchema: ModelParamsSchema = {
+  cfg: { default: 7, max: 30, min: 1, step: 0.5 },
+  height: { default: 1024, max: 2048, min: 512, step: 8 },
+  prompt: { default: '' },
+  seed: { default: null },
+  steps: { default: 20, max: 150, min: 1, step: 1 },
+  width: { default: 1024, max: 2048, min: 512, step: 8 },
 };
 ```
 
 #### 2. Create Workflow Builder
 
-```typescript
-// packages/model-runtime/src/providers/comfyui/workflows/myNewModel.ts
-export async function buildMyNewModelWorkflow(
-  modelName: string,
-  params: MyNewModelParams,
-  context: ComfyUIContext
-) {
-  const workflow = { /* workflow definition */ };
-
-  // Parameter injection
-  workflow['1'].inputs.prompt = params.prompt;
-  workflow['2'].inputs.steps = params.steps;
-
-  return workflow;
-}
-```
+Create `apps/server/src/services/comfyui/workflows/myNewModel.ts` from the workflow file template above, then register it in `workflowRegistry.ts`.
 
 #### 3. Register Model in Fixtures
 
 ```typescript
-// packages/model-runtime/src/providers/comfyui/__tests__/fixtures/parameters.fixture.ts
+// apps/server/src/services/comfyui/__tests__/fixtures/parameters.fixture.ts
 import {
   myNewModelParamsSchema,
   // ... other schemas
-} from '../../../../../model-bank/src/aiModels/comfyui';
+} from 'model-bank/comfyui';
 
 export const parametersFixture = {
   models: {
     'my-new-model': {
       schema: myNewModelParamsSchema,
       defaults: {
-        steps: myNewModelParamsSchema.steps.default,
-        cfg: myNewModelParamsSchema.cfg.default,
+        steps: myNewModelParamsSchema.steps!.default,
+        cfg: myNewModelParamsSchema.cfg!.default,
       },
       boundaries: {
-        min: { steps: myNewModelParamsSchema.steps.min },
-        max: { steps: myNewModelParamsSchema.steps.max }
+        min: { steps: myNewModelParamsSchema.steps!.min },
+        max: { steps: myNewModelParamsSchema.steps!.max }
       }
     }
   }
 };
 ```
 
+To include it in the parameter mapping tests, also add the builder to the `workflowBuilders` map in `__tests__/integration/parameterMapping.test.ts`.
+
 ### Testing Best Practices
 
 #### Use Unified Mock System
 
 ```typescript
-import { setupAllMocks } from '../setup/unifiedMocks';
+import { setupAllMocks } from '@/server/services/comfyui/__tests__/setup/unifiedMocks';
 
 describe('MyTest', () => {
-  const mocks = setupAllMocks();
+  let mocks: ReturnType<typeof setupAllMocks>;
 
   beforeEach(() => {
-    vi.clearAllMocks();
+    mocks = setupAllMocks();
   });
 });
 ```
@@ -861,16 +880,21 @@ describe.each(
 
 ### Running Tests
 
+Run these from the repository root:
+
 ```bash
 # Run ComfyUI related tests
-cd packages/model-runtime
-bunx vitest run --silent='passed-only' 'src/comfyui'
+bunx vitest run --silent='passed-only' 'apps/server/src/services/comfyui'
 
 # View coverage
-bunx vitest run --coverage 'src/comfyui'
+bunx vitest run --coverage 'apps/server/src/services/comfyui'
 
 # Run specific test files
-bunx vitest run 'src/comfyui/__tests__/integration/parameterMapping.test.ts'
+bunx vitest run 'apps/server/src/services/comfyui/__tests__/integration/parameterMapping.test.ts'
+
+# Run the runtime provider tests
+cd packages/model-runtime
+bunx vitest run --silent='passed-only' 'src/providers/comfyui'
 ```
 
 ### Coverage Targets
@@ -884,31 +908,28 @@ bunx vitest run 'src/comfyui/__tests__/integration/parameterMapping.test.ts'
 ### 1. Local Development Setup
 
 ```bash
-# Start ComfyUI debug mode
-DEBUG=lobe-image:* pnpm dev
+# Start the dev environment with ComfyUI debug logs
+DEBUG=lobe-image:* bun run dev
 ```
+
+The server checks the ComfyUI address against its SSRF policy before it connects. If ComfyUI runs on `localhost` or a private network address, set `SSRF_ALLOW_PRIVATE_IP_ADDRESS=1` or add the address to `SSRF_ALLOW_IP_ADDRESS_LIST`.
 
 ### 2. Testing New Features
 
 ```typescript
-// Create test file
-import { buildYourCustomWorkflow } from './your-workflow';
+import { createMockContext } from '@/server/services/comfyui/__tests__/helpers/mockContext';
+import { buildYourCustomWorkflow } from '@/server/services/comfyui/workflows/your-workflow';
 
 describe('Custom Workflow', () => {
   test('should build workflow correctly', async () => {
-    const mockContext = {
-      clientService: mockClientService,
-      modelResolverService: mockModelResolver,
-    };
-
     const workflow = await buildYourCustomWorkflow(
       'test-model.safetensors',
       { prompt: 'test', width: 512, height: 512 },
-      mockContext
+      createMockContext(),
     );
 
     expect(workflow).toBeDefined();
-    // Verify workflow structure...
+    // Verify parameter mapping...
   });
 });
 ```
@@ -916,7 +937,7 @@ describe('Custom Workflow', () => {
 ### 3. Model Configuration Testing
 
 ```typescript
-import { getModelConfig, getAllModelNames } from '../config/modelRegistry';
+import { getModelConfig } from '@/server/services/comfyui/utils/staticModelLookup';
 
 describe('Model Registry', () => {
   test('should find new model', () => {
@@ -929,6 +950,8 @@ describe('Model Registry', () => {
 ```
 
 ## Complete Usage Examples
+
+`LobeComfyUI` runs on the server and forwards each request to the app server's WebAPI route, so the examples below need the LobeHub server running.
 
 ### Basic Image Generation
 
@@ -997,15 +1020,4 @@ const optimizedResult = await comfyUI.createImage({
 - When adding new models, follow the testing architecture guidelines to ensure test completeness
 - Always run relevant tests before committing code to ensure coverage targets are met
 
-## Summary
-
-This documentation is based on actual code implementation and includes:
-
-1. **Real Architecture Description**: Four-layer service architecture with clear responsibility separation
-2. **Accurate API Calls**: Using `PromptBuilder` instead of fictional classes
-3. **Correct Workflow Creation**: Real process of exporting JSON from ComfyUI
-4. **Actual Configuration Structure**: Based on real registry files
-5. **Working Code Examples**: All examples can be run directly
-6. **Comprehensive Testing Guide**: Unified testing architecture with customization-friendly approach
-
-Developers can use this accurate documentation to effectively extend ComfyUI integration functionality while maintaining high code quality and test coverage.
+Following these guidelines, developers can extend ComfyUI support in LobeHub and give users reliable image generation and editing.

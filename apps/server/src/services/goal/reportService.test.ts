@@ -96,7 +96,7 @@ const runToAcceptance = async (service: GoalService, config?: object) => {
 
 const reportTaskRuns = () =>
   runTask.mock.calls.filter(([params]: any) =>
-    params.additionalPluginIds?.includes('lobe-goal-report'),
+    params.additionalPluginIds?.includes('builtin-goal-report'),
   );
 
 describe('GoalService wrap-up branch', () => {

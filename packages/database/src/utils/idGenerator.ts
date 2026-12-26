@@ -1,9 +1,14 @@
-// generate('1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ', 16); //=> "4f90d13a42"
-import { customAlphabet } from 'nanoid/non-secure';
+import { customAlphabet } from 'nanoid';
+import { customAlphabet as nonSecureAlphabet } from 'nanoid/non-secure';
 import { generate } from 'random-words';
 
-export const createNanoId = (size = 8) =>
-  customAlphabet('1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ', size);
+const ID_ALPHABET = '1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+export const createNanoId = (size = 8) => nonSecureAlphabet(ID_ALPHABET, size);
+
+// Nano ID sizes its random byte pool from the default length. Pass custom lengths
+// at call time so even large requests stay within the Web Crypto quota.
+const secureNanoId = customAlphabet(ID_ALPHABET);
 
 const prefixes = {
   connectorLinks: 'lnk',
@@ -37,6 +42,8 @@ const prefixes = {
   generations: 'gen',
   goals: 'goal',
   knowledgeBases: 'kb',
+  liveSurfaceRuns: 'lsr',
+  liveSurfaces: 'ls',
   memory: 'mem',
   messageGroups: 'mg',
   messages: 'msg',
@@ -57,13 +64,34 @@ const prefixes = {
   works: 'wk',
 } as const;
 
-export const idGenerator = (namespace: keyof typeof prefixes, size = 12) => {
-  const hash = createNanoId(size);
+/**
+ * Namespaces whose ids act as bearer secrets, mapped to the minimum length of
+ * the random part.
+ *
+ * Files: the `/f/:id` proxy serves a file to anyone holding its id (the link
+ * is embedded in `<img>` tags, download links and content sent to models), so
+ * the id must not be guessable or enumerable. 24 chars over a 62-char alphabet
+ * is ~143 bits of CSPRNG entropy. Existing shorter ids are looked up verbatim,
+ * so links issued before this keep working.
+ */
+const SECURE_ID_MIN_SIZES: Partial<Record<keyof typeof prefixes, number>> = {
+  files: 24,
+};
+
+export const idGenerator = (namespace: keyof typeof prefixes, size?: number) => {
   const prefix = prefixes[namespace];
 
   if (!prefix) throw new Error(`Invalid namespace: ${namespace}, please check your code.`);
 
-  return `${prefix}_${hash()}`;
+  const secureMinSize = SECURE_ID_MIN_SIZES[namespace];
+  if (secureMinSize !== undefined) {
+    const length = Math.max(size ?? secureMinSize, secureMinSize);
+    if (!Number.isSafeInteger(length)) throw new RangeError('Invalid secure ID length');
+
+    return `${prefix}_${secureNanoId(length)}`;
+  }
+
+  return `${prefix}_${createNanoId(size ?? 12)()}`;
 };
 /**
  * Share-link ids act as bearer tokens in public URLs, so unlike internal ids

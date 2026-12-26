@@ -4,6 +4,9 @@ import { lambdaClient } from '@/libs/trpc/client';
 
 import { MessageService } from '../index';
 
+type BatchMutateReturn = ReturnType<typeof lambdaClient.message.batchMutate.mutate>;
+type UpdateMetadataReturn = ReturnType<typeof lambdaClient.message.updateMetadata.mutate>;
+
 vi.mock('@/libs/trpc/client', () => ({
   lambdaClient: {
     message: {
@@ -32,12 +35,12 @@ describe('MessageService - Race Condition Control', () => {
       vi.mocked(lambdaClient.message.batchMutate.mutate)
         .mockImplementationOnce(
           (_params, options) =>
-            new Promise((resolve, reject) => {
+            new Promise<Awaited<BatchMutateReturn>>((_resolve, reject) => {
               options?.signal?.addEventListener('abort', () => {
                 firstRequestAborted = true;
                 reject(new Error('Aborted'));
               });
-            }),
+            }) as BatchMutateReturn,
         )
         .mockResolvedValueOnce({
           results: [{ id: 'tool-1', index: 0, success: true, type: 'updateToolMessage' }],
@@ -86,7 +89,7 @@ describe('MessageService - Race Condition Control', () => {
       // Mock first request (slow)
       vi.mocked(lambdaClient.message.updateMetadata.mutate).mockImplementationOnce(
         (_params, options) =>
-          new Promise((resolve, reject) => {
+          new Promise<Awaited<UpdateMetadataReturn>>((resolve, reject) => {
             const signal = options?.signal;
             if (signal) {
               signal.addEventListener('abort', () => {
@@ -96,16 +99,17 @@ describe('MessageService - Race Condition Control', () => {
             }
             // Simulate slow request
             setTimeout(() => resolve({ success: true, messages: [] }), 200);
-          }),
+          }) as UpdateMetadataReturn,
       );
 
       // Mock second request (fast)
-      vi.mocked(lambdaClient.message.updateMetadata.mutate).mockImplementationOnce(
-        async (_params, _options) => {
-          secondRequestCompleted = true;
-          return { success: true, messages: [] };
-        },
-      );
+      vi.mocked(lambdaClient.message.updateMetadata.mutate).mockImplementationOnce(() => {
+        secondRequestCompleted = true;
+        return Promise.resolve<Awaited<UpdateMetadataReturn>>({
+          success: true,
+          messages: [],
+        }) as UpdateMetadataReturn;
+      });
 
       // Start first update
       const firstPromise = messageService.updateMessageMetadata(messageId, { compare: true });
@@ -152,7 +156,7 @@ describe('MessageService - Race Condition Control', () => {
       vi.mocked(lambdaClient.message.updateMetadata.mutate).mockImplementation(
         (_params, options) => {
           const currentIndex = callIndex++;
-          return new Promise((resolve, reject) => {
+          return new Promise<Awaited<UpdateMetadataReturn>>((resolve, reject) => {
             const signal = options?.signal;
             let isAborted = false;
 
@@ -170,7 +174,7 @@ describe('MessageService - Race Condition Control', () => {
                 resolve({ success: true, messages: [] });
               }
             }, 50);
-          });
+          }) as UpdateMetadataReturn;
         },
       );
 

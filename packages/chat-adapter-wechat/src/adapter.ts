@@ -22,6 +22,7 @@ import { WechatFormatConverter } from './format-converter';
 import type { MessageItem, WechatAdapterConfig, WechatRawMessage, WechatThreadId } from './types';
 import { MessageItemType, MessageState, MessageType } from './types';
 import { decodeWechatVoice } from './voice';
+import { isAuthorizedWebhookRequest, resolveWechatWebhookToken } from './webhookAuth';
 
 /**
  * Extract text content from a WechatRawMessage's item_list.
@@ -424,6 +425,7 @@ export class WechatAdapter implements Adapter<WechatThreadId, WechatRawMessage> 
   private readonly api: WechatApiClient;
   private readonly formatConverter: WechatFormatConverter;
   private readonly onBeforeSendMessage?: WechatAdapterConfig['onBeforeSendMessage'];
+  private readonly webhookToken: string;
   private _userName: string;
   private _botUserId?: string;
   private chat!: ChatInstance;
@@ -447,6 +449,7 @@ export class WechatAdapter implements Adapter<WechatThreadId, WechatRawMessage> 
     this.api = new WechatApiClient(config.botToken, config.botId, config.baseUrl);
     this.formatConverter = new WechatFormatConverter();
     this.onBeforeSendMessage = config.onBeforeSendMessage;
+    this.webhookToken = resolveWechatWebhookToken(config);
     this._userName = config.userName || 'wechat-bot';
     this._botUserId = config.botId;
   }
@@ -464,6 +467,14 @@ export class WechatAdapter implements Adapter<WechatThreadId, WechatRawMessage> 
   // ------------------------------------------------------------------
 
   async handleWebhook(request: Request, options?: WebhookOptions): Promise<Response> {
+    // Messages arrive from the polling relay, never from WeChat directly, and
+    // the relay must prove it holds the bot credentials before any
+    // sender-controlled ids reach the Chat SDK.
+    if (!isAuthorizedWebhookRequest(request, this.webhookToken)) {
+      this.logger?.warn('Rejected webhook request with missing or invalid authorization');
+      return new Response('Unauthorized', { status: 401 });
+    }
+
     const bodyText = await request.text();
 
     let msg: WechatRawMessage;

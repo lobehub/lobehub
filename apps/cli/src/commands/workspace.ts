@@ -18,6 +18,7 @@ import {
 import { resolveIdentityFingerprint } from '../auth/identity';
 import { CLI_PRIMARY_BIN } from '../constants/identity';
 import { type ActiveWorkspaceRecord, resolveServerUrl, saveActiveWorkspace } from '../settings';
+import { registerCommandWithAliases } from '../utils/commandAlias';
 import { formatCost, outputJson, printTable, timeAgo, timeUntil, truncate } from '../utils/format';
 import { log } from '../utils/logger';
 import { workspaceUrl } from './resourceUrl';
@@ -346,39 +347,44 @@ export function registerWorkspaceCommand(program: Command) {
       },
     );
 
-  workspace
-    .command('update')
-    .description('Update workspace profile (admin or higher)')
-    .option('-w, --workspace <id|slug>', 'Workspace to update (defaults to the active scope)')
-    .option('-n, --name <name>', 'Display name')
-    .option('-s, --slug <slug>', 'URL slug')
-    .option('-d, --description <description>', 'Description')
-    .option('--avatar <avatar>', 'Avatar URL or emoji')
-    .action(
-      async (options: {
-        avatar?: string;
-        description?: string;
-        name?: string;
-        slug?: string;
-        workspace?: string;
-      }) => {
-        const patch = {
-          avatar: options.avatar,
-          description: options.description,
-          name: options.name,
-          slug: options.slug,
-        };
+  registerCommandWithAliases(
+    workspace,
+    'edit',
+    (cmd) =>
+      cmd
+        .description('Update workspace profile (admin or higher)')
+        .option('-w, --workspace <id|slug>', 'Workspace to update (defaults to the active scope)')
+        .option('-n, --name <name>', 'Display name')
+        .option('-s, --slug <slug>', 'URL slug')
+        .option('-d, --description <description>', 'Description')
+        .option('--avatar <avatar>', 'Avatar URL or emoji')
+        .action(
+          async (options: {
+            avatar?: string;
+            description?: string;
+            name?: string;
+            slug?: string;
+            workspace?: string;
+          }) => {
+            const patch = {
+              avatar: options.avatar,
+              description: options.description,
+              name: options.name,
+              slug: options.slug,
+            };
 
-        if (Object.values(patch).every((value) => value === undefined)) {
-          log.error('Nothing to update. Pass at least one of --name / --slug / --description.');
-          process.exit(1);
-        }
+            if (Object.values(patch).every((value) => value === undefined)) {
+              log.error('Nothing to update. Pass at least one of --name / --slug / --description.');
+              process.exit(1);
+            }
 
-        const scopeId = await requireScope(options.workspace);
-        await (await getTrpcClient(scopeId)).workspace.update.mutate(patch);
-        console.log('Workspace updated.');
-      },
-    );
+            const scopeId = await requireScope(options.workspace);
+            await (await getTrpcClient(scopeId)).workspace.update.mutate(patch);
+            console.log('Workspace updated.');
+          },
+        ),
+    [{ nameAndArgs: 'update' }],
+  );
 
   workspace
     .command('settings')
@@ -460,255 +466,288 @@ export function registerWorkspaceCommand(program: Command) {
       },
     );
 
-  // ── members ───────────────────────────────────────────
+  // ── member ────────────────────────────────────────────
 
-  workspace
-    .command('members')
-    .description('List workspace members')
-    .option('-w, --workspace <id|slug>', 'Workspace to read (defaults to the active scope)')
-    .option('--json [fields]', 'Output JSON')
-    .action(async (options: { json?: boolean | string; workspace?: string }) => {
-      const scopeId = await requireScope(options.workspace);
-      const members = await (await getTrpcClient(scopeId)).workspaceMember.list.query({});
+  const member = workspace.command('member').description('Manage workspace members');
 
-      if (options.json !== undefined) return outputJson(members, options.json);
-      if (members.length === 0) return console.log('No members found.');
+  registerCommandWithAliases(
+    member,
+    'list',
+    (cmd) =>
+      cmd
+        .description('List workspace members')
+        .option('-w, --workspace <id|slug>', 'Workspace to read (defaults to the active scope)')
+        .option('--json [fields]', 'Output JSON')
+        .action(async (options: { json?: boolean | string; workspace?: string }) => {
+          const scopeId = await requireScope(options.workspace);
+          const members = await (await getTrpcClient(scopeId)).workspaceMember.list.query({});
 
-      printTable(
-        members.map((m) => [
-          m.userId,
-          truncate(m.user?.fullName || m.user?.username || '-', 24),
-          m.user?.email ?? '-',
-          m.role,
-          truncate(m.title || '-', 24),
-          timeAgo(m.joinedAt),
-        ]),
-        ['USER ID', 'NAME', 'EMAIL', 'ROLE', 'TITLE', 'JOINED'],
-      );
-    });
+          if (options.json !== undefined) return outputJson(members, options.json);
+          if (members.length === 0) return console.log('No members found.');
 
-  const member = workspace.command('member').description('Manage individual workspace members');
-
-  member
-    .command('update [members...]')
-    .description(
-      "Set members' title and responsibilities (your own, or anyone's as admin or higher)",
-    )
-    .option('-w, --workspace <id|slug>', 'Workspace to write (defaults to the active scope)')
-    .option('-t, --title <title>', 'Job title; pass "" to clear')
-    .option('-r, --responsibilities <text>', 'Responsibilities; pass "" to clear')
-    .option(
-      '-f, --file <path>',
-      'JSON array of { member, title?, responsibilities? } to apply in one run',
-    )
-    .option('--dry-run', 'Show what would change without writing')
-    .option('--json [fields]', 'Output JSON')
-    .action(
-      async (
-        refs: string[],
-        options: {
-          dryRun?: boolean;
-          file?: string;
-          json?: boolean | string;
-          responsibilities?: string;
-          title?: string;
-          workspace?: string;
-        },
-      ) => {
-        let patches: MemberProfilePatch[];
-        if (options.file) {
-          if (
-            refs.length > 0 ||
-            options.title !== undefined ||
-            options.responsibilities !== undefined
-          ) {
-            log.error('--file carries its own members and fields; drop the other arguments.');
-            process.exit(1);
-          }
-          patches = readProfilePatchFile(options.file);
-        } else {
-          if (refs.length === 0) {
-            log.error('Name at least one member (user id, username or email), or pass --file.');
-            process.exit(1);
-          }
-          if (options.title === undefined && options.responsibilities === undefined) {
-            log.error('Nothing to update. Pass --title and/or --responsibilities.');
-            process.exit(1);
-          }
-          patches = refs.map((ref) => ({
-            member: ref,
-            responsibilities: options.responsibilities,
-            title: options.title,
-          }));
-        }
-
-        const scopeId = await requireScope(options.workspace);
-        const client = await getTrpcClient(scopeId);
-        const members = await client.workspaceMember.list.query({}).catch((error: unknown) => {
-          if (isForbidden(error)) {
-            log.error(`Permission denied: you cannot read the members of workspace ${scopeId}.`);
-            process.exit(1);
-          }
-          throw error;
-        });
-        // A workspace always lists at least the caller; an empty list means the
-        // server did not accept this scope, which would otherwise read as
-        // "no member matches" for every row.
-        if (members.length === 0) {
-          log.error(
-            `Workspace ${scopeId} is not accessible — it does not exist or you are not a member. Nothing was written.`,
-          );
-          process.exit(1);
-        }
-
-        // Resolve every reference up front: an unknown or ambiguous one aborts
-        // the whole run before the first write.
-        const targets: { member: MemberRow; patch: MemberProfilePatch }[] = [];
-        const problems: string[] = [];
-        for (const patch of patches) {
-          const matches = findMembers(members, patch.member);
-          if (matches.length === 0) problems.push(`no member matches "${patch.member}"`);
-          else if (matches.length > 1)
-            problems.push(`"${patch.member}" matches ${matches.length} members — use the user id`);
-          else if (targets.some((t) => t.member.userId === matches[0].userId))
-            problems.push(`"${patch.member}" names ${matches[0].userId} a second time`);
-          else targets.push({ member: matches[0], patch });
-        }
-        if (problems.length > 0) {
-          for (const problem of problems) log.error(problem);
-          log.error(`Nothing was written to workspace ${scopeId}.`);
-          process.exit(1);
-        }
-
-        const results: MemberProfileResult[] = [];
-        let forbidden = false;
-        for (const { member: target, patch } of targets) {
-          const name = target.user?.fullName || target.user?.username || null;
-          const current = { responsibilities: target.responsibilities, title: target.title };
-
-          // Only send fields that differ, so a re-run is a no-op rather than
-          // another round of writes and audit-log entries.
-          const changes: Partial<Record<ProfileField, string | null>> = {};
-          for (const field of PROFILE_FIELDS) {
-            const next = normalizeProfileValue(patch[field]);
-            if (next !== undefined && next !== (current[field] ?? null)) changes[field] = next;
-          }
-
-          const result: MemberProfileResult = {
-            name,
-            ...current,
-            status: 'unchanged',
-            userId: target.userId,
-          };
-          results.push(result);
-
-          if (Object.keys(changes).length === 0) continue;
-          if (options.dryRun) {
-            Object.assign(result, changes, { status: 'would-update' });
-            continue;
-          }
-
-          try {
-            const updated = await client.workspaceMember.updateProfile.mutate({
-              userId: target.userId,
-              ...changes,
-            });
-            Object.assign(result, {
-              responsibilities: updated.responsibilities,
-              status: 'updated',
-              title: updated.title,
-            });
-          } catch (error) {
-            result.status = 'failed';
-            result.error = error instanceof Error ? error.message : String(error);
-            // Permission depends on the target — anyone may edit their own
-            // profile — so one rejection must not skip the remaining rows.
-            if (isForbidden(error)) forbidden = true;
-          }
-        }
-
-        if (options.json !== undefined) outputJson(results, options.json);
-        else {
           printTable(
-            results.map((r) => [
-              r.userId,
-              truncate(r.name ?? '-', 20),
-              r.status === 'failed' ? pc.red(r.status) : r.status,
-              truncate(r.title ?? '-', 24),
-              truncate(r.error ?? r.responsibilities ?? '-', 40),
+            members.map((m) => [
+              m.userId,
+              truncate(m.user?.fullName || m.user?.username || '-', 24),
+              m.user?.email ?? '-',
+              m.role,
+              truncate(m.title || '-', 24),
+              timeAgo(m.joinedAt),
             ]),
-            ['USER ID', 'NAME', 'STATUS', 'TITLE', 'RESPONSIBILITIES'],
+            ['USER ID', 'NAME', 'EMAIL', 'ROLE', 'TITLE', 'JOINED'],
           );
-          const count = (status: MemberProfileResult['status']) =>
-            results.filter((r) => r.status === status).length;
-          console.log(
-            options.dryRun
-              ? `\n${count('would-update')} would change, ${count('unchanged')} already up to date.`
-              : `\n${count('updated')} updated, ${count('unchanged')} unchanged, ${count('failed')} failed.`,
+        }),
+    [{ nameAndArgs: 'members', parent: workspace }],
+  );
+
+  registerCommandWithAliases(
+    member,
+    'edit [members...]',
+    (cmd) =>
+      cmd
+        .description(
+          "Set members' title and responsibilities (your own, or anyone's as admin or higher)",
+        )
+        .option('-w, --workspace <id|slug>', 'Workspace to write (defaults to the active scope)')
+        .option('-t, --title <title>', 'Job title; pass "" to clear')
+        .option('-r, --responsibilities <text>', 'Responsibilities; pass "" to clear')
+        .option(
+          '-f, --file <path>',
+          'JSON array of { member, title?, responsibilities? } to apply in one run',
+        )
+        .option('--dry-run', 'Show what would change without writing')
+        .option('--json [fields]', 'Output JSON')
+        .action(
+          async (
+            refs: string[],
+            options: {
+              dryRun?: boolean;
+              file?: string;
+              json?: boolean | string;
+              responsibilities?: string;
+              title?: string;
+              workspace?: string;
+            },
+          ) => {
+            let patches: MemberProfilePatch[];
+            if (options.file) {
+              if (
+                refs.length > 0 ||
+                options.title !== undefined ||
+                options.responsibilities !== undefined
+              ) {
+                log.error('--file carries its own members and fields; drop the other arguments.');
+                process.exit(1);
+              }
+              patches = readProfilePatchFile(options.file);
+            } else {
+              if (refs.length === 0) {
+                log.error('Name at least one member (user id, username or email), or pass --file.');
+                process.exit(1);
+              }
+              if (options.title === undefined && options.responsibilities === undefined) {
+                log.error('Nothing to update. Pass --title and/or --responsibilities.');
+                process.exit(1);
+              }
+              patches = refs.map((ref) => ({
+                member: ref,
+                responsibilities: options.responsibilities,
+                title: options.title,
+              }));
+            }
+
+            const scopeId = await requireScope(options.workspace);
+            const client = await getTrpcClient(scopeId);
+            const members = await client.workspaceMember.list.query({}).catch((error: unknown) => {
+              if (isForbidden(error)) {
+                log.error(
+                  `Permission denied: you cannot read the members of workspace ${scopeId}.`,
+                );
+                process.exit(1);
+              }
+              throw error;
+            });
+            // A workspace always lists at least the caller; an empty list means the
+            // server did not accept this scope, which would otherwise read as
+            // "no member matches" for every row.
+            if (members.length === 0) {
+              log.error(
+                `Workspace ${scopeId} is not accessible — it does not exist or you are not a member. Nothing was written.`,
+              );
+              process.exit(1);
+            }
+
+            // Resolve every reference up front: an unknown or ambiguous one aborts
+            // the whole run before the first write.
+            const targets: { member: MemberRow; patch: MemberProfilePatch }[] = [];
+            const problems: string[] = [];
+            for (const patch of patches) {
+              const matches = findMembers(members, patch.member);
+              if (matches.length === 0) problems.push(`no member matches "${patch.member}"`);
+              else if (matches.length > 1)
+                problems.push(
+                  `"${patch.member}" matches ${matches.length} members — use the user id`,
+                );
+              else if (targets.some((t) => t.member.userId === matches[0].userId))
+                problems.push(`"${patch.member}" names ${matches[0].userId} a second time`);
+              else targets.push({ member: matches[0], patch });
+            }
+            if (problems.length > 0) {
+              for (const problem of problems) log.error(problem);
+              log.error(`Nothing was written to workspace ${scopeId}.`);
+              process.exit(1);
+            }
+
+            const results: MemberProfileResult[] = [];
+            let forbidden = false;
+            for (const { member: target, patch } of targets) {
+              const name = target.user?.fullName || target.user?.username || null;
+              const current = { responsibilities: target.responsibilities, title: target.title };
+
+              // Only send fields that differ, so a re-run is a no-op rather than
+              // another round of writes and audit-log entries.
+              const changes: Partial<Record<ProfileField, string | null>> = {};
+              for (const field of PROFILE_FIELDS) {
+                const next = normalizeProfileValue(patch[field]);
+                if (next !== undefined && next !== (current[field] ?? null)) changes[field] = next;
+              }
+
+              const result: MemberProfileResult = {
+                name,
+                ...current,
+                status: 'unchanged',
+                userId: target.userId,
+              };
+              results.push(result);
+
+              if (Object.keys(changes).length === 0) continue;
+              if (options.dryRun) {
+                Object.assign(result, changes, { status: 'would-update' });
+                continue;
+              }
+
+              try {
+                const updated = await client.workspaceMember.updateProfile.mutate({
+                  userId: target.userId,
+                  ...changes,
+                });
+                Object.assign(result, {
+                  responsibilities: updated.responsibilities,
+                  status: 'updated',
+                  title: updated.title,
+                });
+              } catch (error) {
+                result.status = 'failed';
+                result.error = error instanceof Error ? error.message : String(error);
+                // Permission depends on the target — anyone may edit their own
+                // profile — so one rejection must not skip the remaining rows.
+                if (isForbidden(error)) forbidden = true;
+              }
+            }
+
+            if (options.json !== undefined) outputJson(results, options.json);
+            else {
+              printTable(
+                results.map((r) => [
+                  r.userId,
+                  truncate(r.name ?? '-', 20),
+                  r.status === 'failed' ? pc.red(r.status) : r.status,
+                  truncate(r.title ?? '-', 24),
+                  truncate(r.error ?? r.responsibilities ?? '-', 40),
+                ]),
+                ['USER ID', 'NAME', 'STATUS', 'TITLE', 'RESPONSIBILITIES'],
+              );
+              const count = (status: MemberProfileResult['status']) =>
+                results.filter((r) => r.status === status).length;
+              console.log(
+                options.dryRun
+                  ? `\n${count('would-update')} would change, ${count('unchanged')} already up to date.`
+                  : `\n${count('updated')} updated, ${count('unchanged')} unchanged, ${count('failed')} failed.`,
+              );
+            }
+
+            if (forbidden)
+              log.error(
+                `Permission denied in workspace ${scopeId}: editing another member's profile needs admin or higher.`,
+              );
+            if (results.some((r) => r.status === 'failed')) process.exit(1);
+          },
+        ),
+    [{ nameAndArgs: 'update [members...]' }],
+  );
+
+  // ── invitation ────────────────────────────────────────
+
+  const invitation = workspace
+    .command('invitation')
+    .description('Manage workspace member invitations');
+
+  registerCommandWithAliases(
+    invitation,
+    'create <email>',
+    (cmd) =>
+      cmd
+        .description('Invite a member by email (admin or higher)')
+        .option(
+          '-w, --workspace <id|slug>',
+          'Workspace to invite into (defaults to the active scope)',
+        )
+        .option('-r, --role <role>', 'Role to grant: admin | member | viewer', 'member')
+        .option('--json [fields]', 'Output JSON')
+        .action(
+          async (
+            email: string,
+            options: { json?: boolean | string; role: string; workspace?: string },
+          ) => {
+            const roles = ['admin', 'member', 'viewer'] as const;
+            const role = roles.find((r) => r === options.role);
+            if (!role) {
+              log.error(`Invalid role: ${options.role}. Expected one of ${roles.join(', ')}.`);
+              process.exit(1);
+            }
+
+            const scopeId = await requireScope(options.workspace);
+            const invited = await (
+              await getTrpcClient(scopeId)
+            ).workspaceMember.invite.mutate({ email, role });
+
+            if (options.json !== undefined) return outputJson(invited, options.json);
+            console.log(`Invited ${pc.bold(email)} as ${role}.`);
+          },
+        ),
+    [{ nameAndArgs: 'invite <email>', parent: workspace }],
+  );
+
+  registerCommandWithAliases(
+    invitation,
+    'list',
+    (cmd) =>
+      cmd
+        .description('List pending invitations (admin or higher)')
+        .option('-w, --workspace <id|slug>', 'Workspace to read (defaults to the active scope)')
+        .option('--json [fields]', 'Output JSON')
+        .action(async (options: { json?: boolean | string; workspace?: string }) => {
+          const scopeId = await requireScope(options.workspace);
+          const invitations = await (
+            await getTrpcClient(scopeId)
+          ).workspaceMember.listInvitations.query();
+
+          if (options.json !== undefined) return outputJson(invitations, options.json);
+          if (invitations.length === 0) return console.log('No pending invitations.');
+
+          printTable(
+            invitations.map((i) => [
+              i.id,
+              i.email ?? pc.dim('(link only)'),
+              i.role,
+              i.status,
+              timeUntil(i.expiresAt),
+            ]),
+            ['ID', 'EMAIL', 'ROLE', 'STATUS', 'EXPIRES'],
           );
-        }
-
-        if (forbidden)
-          log.error(
-            `Permission denied in workspace ${scopeId}: editing another member's profile needs admin or higher.`,
-          );
-        if (results.some((r) => r.status === 'failed')) process.exit(1);
-      },
-    );
-
-  workspace
-    .command('invite <email>')
-    .description('Invite a member by email (admin or higher)')
-    .option('-w, --workspace <id|slug>', 'Workspace to invite into (defaults to the active scope)')
-    .option('-r, --role <role>', 'Role to grant: admin | member | viewer', 'member')
-    .option('--json [fields]', 'Output JSON')
-    .action(
-      async (
-        email: string,
-        options: { json?: boolean | string; role: string; workspace?: string },
-      ) => {
-        const roles = ['admin', 'member', 'viewer'] as const;
-        const role = roles.find((r) => r === options.role);
-        if (!role) {
-          log.error(`Invalid role: ${options.role}. Expected one of ${roles.join(', ')}.`);
-          process.exit(1);
-        }
-
-        const scopeId = await requireScope(options.workspace);
-        const invitation = await (
-          await getTrpcClient(scopeId)
-        ).workspaceMember.invite.mutate({ email, role });
-
-        if (options.json !== undefined) return outputJson(invitation, options.json);
-        console.log(`Invited ${pc.bold(email)} as ${role}.`);
-      },
-    );
-
-  workspace
-    .command('invitations')
-    .description('List pending invitations (admin or higher)')
-    .option('-w, --workspace <id|slug>', 'Workspace to read (defaults to the active scope)')
-    .option('--json [fields]', 'Output JSON')
-    .action(async (options: { json?: boolean | string; workspace?: string }) => {
-      const scopeId = await requireScope(options.workspace);
-      const invitations = await (
-        await getTrpcClient(scopeId)
-      ).workspaceMember.listInvitations.query();
-
-      if (options.json !== undefined) return outputJson(invitations, options.json);
-      if (invitations.length === 0) return console.log('No pending invitations.');
-
-      printTable(
-        invitations.map((i) => [
-          i.id,
-          i.email ?? pc.dim('(link only)'),
-          i.role,
-          i.status,
-          timeUntil(i.expiresAt),
-        ]),
-        ['ID', 'EMAIL', 'ROLE', 'STATUS', 'EXPIRES'],
-      );
-    });
+        }),
+    [{ nameAndArgs: 'invitations', parent: workspace }],
+  );
 
   // ── audit log ─────────────────────────────────────────
 

@@ -1,5 +1,4 @@
 import type { ComfyUIKeyVault } from '@lobechat/types';
-import { createBasicAuthCredentials } from '../../utils/base64';
 import debug from 'debug';
 
 import type { LobeRuntimeAI } from '../../core/BaseAI';
@@ -8,6 +7,7 @@ import type {
   CreateImagePayload,
   CreateImageResponse,
 } from '../../types';
+import { createBasicAuthCredentials } from '../../utils/base64';
 import { parseComfyUIErrorMessage } from '../../utils/comfyuiErrorParser';
 import { AgentRuntimeError } from '../../utils/createError';
 
@@ -72,13 +72,10 @@ export class LobeComfyUI implements LobeRuntimeAI, AuthenticatedImageRuntime {
     log('🎨 Creating image with model: %s', payload.model);
 
     try {
-      // Determine app URL with Vercel support
-      const isInVercel = process.env.VERCEL === '1';
-      const vercelUrl = `https://${process.env.VERCEL_URL}`;
       const appUrl =
         process.env.INTERNAL_APP_URL ||
         process.env.APP_URL ||
-        (isInVercel ? vercelUrl : `http://localhost:${process.env.PORT || 3010}`);
+        `http://localhost:${process.env.PORT || 3010}`;
 
       // Build headers with authentication
       const headers: Record<string, string> = {

@@ -13,6 +13,15 @@ const serializeCommand = (command: { args: string[]; cmd: string }): string =>
 
 const configFingerprint = (config: SandboxRuntimeConfig): string => JSON.stringify(config);
 
+/**
+ * Set in every fenced process, so a program that needs what the fence withholds
+ * (e.g. Artideck's `adeck`, which talks to a local hub) can say it does not work
+ * in LobeHub's sandbox instead of failing with a network error. A fixed marker,
+ * not a passthrough: the run's other `LOBEHUB_*` ids stay outside the fence.
+ */
+const SANDBOX_MARKER_KEY = 'LOBEHUB_SANDBOX';
+const SANDBOX_MARKER_VALUE = '1';
+
 export class SrtSandboxRuntime {
   private activeCommands = 0;
   private initialization?: Promise<void>;
@@ -91,17 +100,31 @@ export class SrtSandboxRuntime {
       options.cwd ?? process.cwd(),
     );
 
+    // srt-win starts the child from the sandbox user's fresh profile env plus
+    // the `--env` overlay ahead of its `--` separator; the broker's spawn env
+    // never reaches the child, so on Windows the marker joins that overlay. No
+    // separator means no overlay to join: the marker is left out rather than
+    // spliced into the user's command line.
+    const argv = [...wrapped.argv];
+    const separator = argv.indexOf('--');
+    if (process.platform === 'win32' && separator !== -1) {
+      argv.splice(separator, 0, '--env', `${SANDBOX_MARKER_KEY}=${SANDBOX_MARKER_VALUE}`);
+    }
+
     this.activeCommands += 1;
     let released = false;
 
     return {
-      args: wrapped.argv.slice(1),
+      args: argv.slice(1),
       capability,
-      cmd: wrapped.argv[0],
+      cmd: argv[0],
       env:
         process.platform === 'win32'
           ? wrapped.env
-          : createSandboxEnv(options.env ?? process.env, options.policy),
+          : {
+              ...createSandboxEnv(options.env ?? process.env, options.policy),
+              [SANDBOX_MARKER_KEY]: SANDBOX_MARKER_VALUE,
+            },
       release: () => {
         if (released) return;
         released = true;

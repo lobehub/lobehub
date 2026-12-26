@@ -98,7 +98,7 @@ beforeEach(() => {
 });
 
 describe('webhook delivery server runtime (Layer 2)', () => {
-  it('is registered under lobe-webhook-delivery', () => {
+  it('is registered under builtin-webhook-delivery', () => {
     expect(hasServerRuntime(WebhookDeliveryIdentifier)).toBe(true);
     expect(getServerRuntime(WebhookDeliveryIdentifier, context)).toBeDefined();
   });

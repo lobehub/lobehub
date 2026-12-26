@@ -73,7 +73,39 @@ export class TopicDoctorRepo {
       );
 
     const targetById = new Map(targets.map((row) => [row.id, row]));
-    const writable = patch.filter((op) => targetById.has(op.messageId));
+
+    // `messages.parent_id` only accepts a `messages.id`, and a repair must never graft a row
+    // onto another topic's history. Check every new parent is a real row of this topic before
+    // writing: a parent that is not (a `message_groups` id the query list spliced in, a row
+    // deleted since) drops its op instead of failing the whole repair on the foreign key.
+    const parentIds = [
+      ...new Set(patch.flatMap((op) => (op.type === 'reparent' ? [op.parentId] : []))),
+    ];
+    const validParentIds =
+      parentIds.length === 0
+        ? new Set<string>()
+        : new Set(
+            (
+              await this.db
+                .select({ id: messages.id })
+                .from(messages)
+                .where(
+                  and(
+                    eq(messages.topicId, scope.topicId),
+                    this.ws(messages),
+                    inArray(messages.id, parentIds),
+                  ),
+                )
+            ).map((row) => row.id),
+          );
+
+    const writable = patch.filter(
+      (op) =>
+        targetById.has(op.messageId) &&
+        (op.type !== 'reparent' ||
+          (op.parentId !== op.messageId && validParentIds.has(op.parentId))),
+    );
+    if (writable.length === 0) return { applied: 0, restoredMessageIds: [] };
 
     await this.db.transaction(async (tx) => {
       for (const op of writable) {

@@ -7,6 +7,7 @@ import { ProjectModel } from '@/database/models/project';
 import { ProjectSiteModel } from '@/database/models/projectReview';
 import {
   cleanupTestUser,
+  createTestAgent,
   createTestUser,
 } from '@/server/routers/lambda/__tests__/integration/setup';
 
@@ -20,7 +21,11 @@ describe('findSiteForOrigin', () => {
   beforeEach(async () => {
     db = await getTestDB();
     ownerId = await createTestUser(db);
-    const project = await new ProjectModel(db, ownerId).create({ identifier: 'SITE', name: 'F' });
+    const project = await new ProjectModel(db, ownerId).create({
+      coordinatorAgentId: await createTestAgent(db, ownerId),
+      identifier: 'SITE',
+      name: 'F',
+    });
     const site = await new ProjectSiteModel(db).create({
       name: 'Marketing',
       origins: ['https://fieldnotes.app', 'https://*.fieldnotes.app'],

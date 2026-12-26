@@ -74,7 +74,6 @@ export const memoryUserMemoryBenchmarkLocomo = async (c: Context) => {
       limits: {
         activities: topK,
         contexts: topK,
-        experiences: topK,
         preferences: topK,
       },
     });
@@ -88,9 +87,6 @@ export const memoryUserMemoryBenchmarkLocomo = async (c: Context) => {
         .map((context) =>
           Array.isArray(context.userMemoryIds) ? (context.userMemoryIds as string[])[0] : undefined,
         )
-        .filter((id): id is string => !!id),
-      ...searchResult.experiences
-        .map((experience) => experience.userMemoryId)
         .filter((id): id is string => !!id),
       ...searchResult.preferences
         .map((preference) => preference.userMemoryId)
@@ -126,20 +122,6 @@ export const memoryUserMemoryBenchmarkLocomo = async (c: Context) => {
           context,
           id: memory.id,
           layer: LayersEnum.Context,
-          memory,
-        };
-      })
-      .filter(Boolean);
-
-    const experienceItems = searchResult.experiences
-      .map((experience) => {
-        const memory = experience.userMemoryId ? memoryMap.get(experience.userMemoryId) : undefined;
-        if (!memory) return undefined;
-
-        return {
-          experience,
-          id: experience.userMemoryId,
-          layer: LayersEnum.Experience,
           memory,
         };
       })
@@ -189,7 +171,6 @@ export const memoryUserMemoryBenchmarkLocomo = async (c: Context) => {
 
     const items = [
       ...contextItems.slice(0, topK),
-      ...experienceItems.slice(0, topK),
       ...preferenceItems.slice(0, topK),
       ...activityItems.slice(0, topK),
       ...identityItems,

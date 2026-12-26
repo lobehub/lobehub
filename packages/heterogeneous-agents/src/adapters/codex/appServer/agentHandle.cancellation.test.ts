@@ -22,7 +22,7 @@ describe('native device startup cancellation', () => {
       clientVersion: '0.0.61',
       commandPath: 'codex',
       cwd: process.cwd(),
-      env: {},
+      env: {} as unknown as NodeJS.ProcessEnv,
       onStartupControl: ({ cancel }) => {
         void cancel('SIGINT');
       },

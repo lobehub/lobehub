@@ -178,7 +178,10 @@ describe('countInFlightInDirectory scope edges', () => {
       'expired-reservation',
       {
         ...inRepo('/repo/expired'),
-        taskCallbackReservation: { at: '2026-01-01T00:00:00.000Z', expiresAt: 1 },
+        taskCallbackReservation: {
+          messageId: 'msg-expired',
+          reservedAt: '2026-01-01T00:00:00.000Z',
+        },
       },
       { status: 'active' },
     );
@@ -196,7 +199,12 @@ describe('countInFlightInDirectory scope edges', () => {
       'other-device',
       {
         ...inRepo('/repo/other'),
-        runningOperation: { deviceId: 'dev-2', operationId: 'op', startedAt: 'x' },
+        runningOperation: {
+          assistantMessageId: 'm',
+          deviceId: 'dev-2',
+          operationId: 'op',
+          startedAt: 'x',
+        },
       },
       { status: 'active' },
     );

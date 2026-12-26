@@ -11,11 +11,6 @@ import {
 
 const DEFAULT_BAR_WITH_TOOLS: MessageActionSlot[] = ['copy'];
 const DEFAULT_BAR: MessageActionSlot[] = ['edit', 'copy'];
-// Ids for tracing sit one level down, as in the assistant message menu.
-const ADVANCED_GROUP: MessageActionSlot = {
-  children: ['copyMessageId', 'copyOperationId'],
-  key: 'advanced',
-};
 const DEFAULT_MENU: MessageActionSlot[] = [
   'edit',
   'copy',
@@ -24,21 +19,12 @@ const DEFAULT_MENU: MessageActionSlot[] = [
   'divider',
   'share',
   'divider',
-  ADVANCED_GROUP,
-  'divider',
   'regenerate',
   'del',
 ];
 const ERROR_BAR: MessageActionSlot[] = ['regenerate', 'del'];
-const EMPTY_ERROR_MENU: MessageActionSlot[] = ['copyOperationId'];
-const ERROR_MENU: MessageActionSlot[] = [
-  'edit',
-  'copy',
-  'copyOperationId',
-  'comments',
-  'divider',
-  'del',
-];
+const EMPTY_ERROR_MENU: MessageActionSlot[] = [];
+const ERROR_MENU: MessageActionSlot[] = ['edit', 'copy', 'comments', 'divider', 'del'];
 
 interface AssistantActionsBarProps {
   actionsConfig?: MessageActionsConfig;
@@ -56,10 +42,9 @@ export const AssistantActionsBar = memo<AssistantActionsBarProps>(({ actionsConf
   const { content, error, tools } = data;
 
   // Empty error messages render only an interception card — nothing to edit
-  // or copy, so only the operation-id action remains menu-worthy
-  // (failed runs are exactly what it traces; the menu collapses away when the
-  // action opts out). When the turn streamed content before erroring, keep
-  // edit/copy so the partial reply stays salvageable.
+  // or copy, so the menu holds only the ids the action bar adds. When the turn
+  // streamed content before erroring, keep edit/copy so the partial reply stays
+  // salvageable.
   if (error) {
     const hasContent = !!content && content !== LOADING_FLAT && String(content).trim() !== '';
     return (

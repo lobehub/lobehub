@@ -16,61 +16,14 @@ interface BuiltinPlaceholderProps<T extends Record<string, any> = any> {
 
 No `pluginState` — Placeholder lives entirely in the "executing" gap.
 
-## Canonical example — Search Placeholder
+## Search placeholder
 
-`packages/builtin-tool-web-browsing/src/client/Placeholder/Search.tsx`:
-
-```tsx
-import type { BuiltinPlaceholderProps, SearchQuery } from '@lobechat/types';
-import { createStaticStyles, cx, Flexbox, Icon, Skeleton } from '@lobehub/ui';
-import { SearchIcon } from 'lucide-react';
-import { memo } from 'react';
-
-import { useIsMobile } from '@/hooks/useIsMobile';
-import { shinyTextStyles } from '@/styles';
-
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  query: cx(
-    css`
-      padding: 4px 8px;
-      border-radius: 8px;
-      font-size: 12px;
-      color: ${cssVar.colorTextSecondary};
-      &:hover {
-        background: ${cssVar.colorFillTertiary};
-      }
-    `,
-    shinyTextStyles.shinyText,
-  ),
-}));
-
-export const Search = memo<BuiltinPlaceholderProps<SearchQuery>>(({ args }) => {
-  const { query } = args || {};
-  const isMobile = useIsMobile();
-
-  return (
-    <Flexbox gap={8}>
-      <Flexbox horizontal={!isMobile} gap={isMobile ? 8 : 40}>
-        <Flexbox horizontal align="center" className={styles.query} gap={8}>
-          <Icon icon={SearchIcon} />
-          {query ? query : <Skeleton.Block active style={{ height: 20, width: 40 }} />}
-        </Flexbox>
-        <Skeleton.Block active style={{ height: 20, width: 40 }} />
-      </Flexbox>
-      <Flexbox horizontal gap={12}>
-        {[1, 2, 3, 4, 5].map((id) => (
-          <Skeleton.Button active key={id} style={{ borderRadius: 8, height: 80, width: 160 }} />
-        ))}
-      </Flexbox>
-    </Flexbox>
-  );
-});
-```
+The [search placeholder](../../../../../packages/builtin-tool-web-browsing/src/client/Placeholder/Search.tsx) shows the query as soon as it arrives and reserves space for the result cards. Reuse that layout. For new styles follow the [StyleX example](shared-rules.md#styling) instead of copying the legacy style factory.
 
 ## Placeholder rules
 
 - **Mirror the eventual Render's layout.** When the result arrives the Placeholder unmounts and the Render mounts; if they share dimensions, the chat doesn't jump.
-- Use `Skeleton.Block` / `Skeleton.Button` from `@lobehub/ui` for placeholder shapes.
+- Use `Skeleton` from `@lobehub/ui` with the dimensions of the expected content.
 - Embed any args you have (e.g. the query text) — context helps the user know what's loading.
 - Pulse with `shinyTextStyles.shinyText` if the Placeholder includes literal text.
 

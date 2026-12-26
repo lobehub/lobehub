@@ -73,7 +73,7 @@ const run = {
   operationId: 'op-root',
   threadId: null,
   toolCallId: 'call-1',
-  toolIdentifier: 'lobe-work',
+  toolIdentifier: 'builtin-work',
   topicId: 'topic',
   userId: 'user',
 };
@@ -89,9 +89,9 @@ beforeEach(() => {
 });
 
 describe('workRuntime', () => {
-  it('is registered under lobe-work', () => {
+  it('is registered under builtin-work', () => {
     expect(hasServerRuntime(WorkIdentifier)).toBe(true);
-    expect(workRuntime.identifier).toBe('lobe-work');
+    expect(workRuntime.identifier).toBe('builtin-work');
     expect(getServerRuntime(WorkIdentifier, context)).toBeDefined();
   });
 

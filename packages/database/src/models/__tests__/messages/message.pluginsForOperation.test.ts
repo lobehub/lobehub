@@ -45,6 +45,7 @@ const seedToolCall = async (opts: {
   apiName?: string;
   createdAt: Date;
   id: string;
+  identifier?: string;
   metadata?: Record<string, unknown>;
   ownerId?: string;
   threadId?: string | null;
@@ -66,7 +67,7 @@ const seedToolCall = async (opts: {
     apiName: opts.apiName ?? 'writeFile',
     arguments: JSON.stringify({ path: `/mnt/data/${opts.id}.pptx` }),
     id: opts.id,
-    identifier: 'lobe-cloud-sandbox',
+    identifier: opts.identifier ?? 'lobe-cloud-sandbox',
     state: { path: `/mnt/data/${opts.id}.pptx`, success: true },
     toolCallId: opts.toolCallId ?? `tc-${opts.id}`,
     userId: owner,
@@ -143,6 +144,26 @@ describe('MessageModel.listMessagePluginsForOperation', () => {
     expect(rows.map((r) => r.id)).toEqual(['m-a', 'm-b']);
     expect(rows[0]).toMatchObject({ apiName: 'writeFile', identifier: 'lobe-cloud-sandbox' });
     expect(rows[0].createdAt.getTime()).toBe(T1.getTime());
+  });
+
+  it('reads output only for the tools in bodyIdentifiers', async () => {
+    const window = { threadId: 'thread1', topicId: 'topic1' };
+    await seedToolCall({ createdAt: T1, id: 'scanned', ...window });
+    await seedToolCall({ createdAt: T2, id: 'other', identifier: 'lobe-web-browsing', ...window });
+
+    const [scanned, other] = await messageModel.listMessagePluginsForOperation({
+      ...operationWindow(T3, T0),
+      bodyIdentifiers: ['lobe-cloud-sandbox'],
+    });
+
+    expect(scanned).toMatchObject({
+      content: '',
+      id: 'scanned',
+      state: { path: '/mnt/data/scanned.pptx', success: true },
+    });
+    expect(other).toMatchObject({ id: 'other', toolCallId: 'tc-other' });
+    expect(other.content).toBeUndefined();
+    expect(other.state).toBeUndefined();
   });
 
   it('excludes tool calls outside the [startedAt, completedAt] window', async () => {

@@ -110,4 +110,30 @@ describe('UserMemoryQueryModel surface', () => {
     expect(semantic).toHaveBeenCalledWith([0.1, 0.2], 6, { topK: { preferences: 2 } });
     expect(lexical).toHaveBeenCalledWith('short query', 6, { topK: { preferences: 2 } });
   });
+
+  describe('shouldRunUserMemoryLexicalSearch', () => {
+    const embedding = [[0.1, 0.2]];
+
+    it('keeps several short queries searchable even when joined they pass the limit', () => {
+      const queries = Array.from({ length: 4 }, (_, index) => `${'记忆'.repeat(40)} ${index}`);
+
+      expect(queries.join(' ').length).toBeGreaterThan(
+        queryModule.USER_MEMORY_LEXICAL_QUERY_CHARACTER_LIMIT,
+      );
+      expect(queryModule.shouldRunUserMemoryLexicalSearch(queries, embedding)).toBe(true);
+    });
+
+    it('skips the lexical leg for one conversation-sized query', () => {
+      const longQuery = 'x'.repeat(queryModule.USER_MEMORY_LEXICAL_QUERY_CHARACTER_LIMIT + 1);
+
+      expect(queryModule.shouldRunUserMemoryLexicalSearch(['short', longQuery], embedding)).toBe(
+        false,
+      );
+    });
+
+    it('always runs without queries or embeddings', () => {
+      expect(queryModule.shouldRunUserMemoryLexicalSearch([], embedding)).toBe(true);
+      expect(queryModule.shouldRunUserMemoryLexicalSearch(['x'.repeat(999)], [])).toBe(true);
+    });
+  });
 });

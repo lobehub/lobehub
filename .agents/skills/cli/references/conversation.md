@@ -71,26 +71,7 @@ Manage chat messages within topics.
 
 **Source**: `apps/cli/src/commands/message.ts`
 
-### `lh message list`
-
-```bash
-lh message list [--topic-id <id>] [--agent-id <id>] [--role <role>] [--start <date>] [--end <date>] [-L <n>] [-P <n>] [--user] [--json [fields]]
-```
-
-| Option            | Description                                    | Default |
-| ----------------- | ---------------------------------------------- | ------- |
-| `--topic-id <id>` | Filter by topic                                | -       |
-| `--agent-id <id>` | Filter by agent                                | -       |
-| `--role <role>`   | Filter by role (user, assistant, tool, system) | -       |
-| `--start <date>`  | Only messages created at/after this date       | -       |
-| `--end <date>`    | Only messages created at/before this date      | -       |
-| `-L, --limit <n>` | Page size                                      | `50`    |
-| `-P, --page <n>`  | Page number                                    | `1`     |
-| `--user`          | Shorthand for `--role user`                    | -       |
-
-**Table columns**: ID, ROLE, AGENT, CONTENT, TOPIC/THREAD, CREATED
-
-**Note**: Always queries via `message.listAll`.
+To read a topic's messages (including tool calls: `toolCallId`, `tools`, `pluginError`), use `lh topic view <id> --json`.
 
 ### `lh message search <keywords>`
 

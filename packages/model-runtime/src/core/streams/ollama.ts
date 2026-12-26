@@ -2,11 +2,8 @@ import type { ChatResponse } from 'ollama/browser';
 
 import type { ChatStreamCallbacks } from '../../types';
 import { nanoid } from '../../utils/uuid';
-import {
-  createEventCallbacksTransformer,
-  createModelEventTransformer,
-  createSSEEncoder,
-} from './events';
+import { eventCallbacksStage, modelEventStage, sseEncoderStage } from './events';
+import { fuseStages } from './fuse';
 import type { StreamContext, StreamProtocolChunk } from './protocol';
 import { generateToolCallId } from './protocol';
 
@@ -57,8 +54,11 @@ export const OllamaStream = (
 ): ReadableStream<Uint8Array> => {
   const streamStack: StreamContext = { id: 'chat_' + nanoid() };
 
-  return res
-    .pipeThrough(createModelEventTransformer(transformOllamaStream, streamStack))
-    .pipeThrough(createEventCallbacksTransformer(cb))
-    .pipeThrough(createSSEEncoder());
+  return res.pipeThrough(
+    fuseStages<any, Uint8Array>([
+      modelEventStage(transformOllamaStream, streamStack),
+      eventCallbacksStage(cb),
+      sseEncoderStage(),
+    ]),
+  );
 };

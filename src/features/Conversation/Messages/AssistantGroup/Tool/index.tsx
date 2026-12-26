@@ -17,6 +17,8 @@ import { useDensity } from '@/styles/density';
 
 import { STEP_TRIGGER_STYLES } from '../../../components/stepTriggerStyles';
 import { dataSelectors, useConversationStore } from '../../../store';
+import LiveViewButton from '../components/LiveViewButton';
+import { resolveLiveView } from '../liveView';
 import { isImageReadTool, isViewTool } from '../toolRenderRules';
 import Actions from './Actions';
 import Detail from './Detail';
@@ -63,7 +65,7 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
   // output shape varies by target refine it — CC `Read` expands once the result
   // turns out to be an image, and stays collapsed for source text.
   const renderDisplayControl = useToolStore(
-    toolSelectors.getRenderDisplayControl(identifier, apiName, result?.state),
+    toolSelectors.getRenderDisplayControl(identifier, apiName, result?.state, requestArgs),
   );
   // MCP Apps results open by default so their interactive view is visible
   const isMcpApp = useServerConfigStore(
@@ -133,6 +135,8 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
   if (!tool) return null;
 
   const isToolDetailExpand = forceShowStreamingRender || showToolRender || showDebug;
+  // Once the call is done, its result has its own way into the panel.
+  const canWatch = isAssistantMessageBusy && !hasFinishedResult && !!resolveLiveView(tool);
   const mountActions = !disableEditing && (actionsArmed || isToolDetailExpand);
 
   const detail = (
@@ -161,9 +165,7 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
         actions={
           !disableEditing && (
             <Actions
-              assistantMessageId={assistantMessageId}
               canToggleCustomToolRender={canToggleCustomToolRender}
-              identifier={identifier}
               setShowCustomToolRender={setShowCustomToolRender}
               setShowDebug={setShowDebug}
               showCustomToolRender={showCustomToolRender}
@@ -198,17 +200,21 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
         value={isToolDetailExpand ? [id] : []}
         items={[
           {
-            action: mountActions && (
-              <Actions
-                assistantMessageId={assistantMessageId}
-                canToggleCustomToolRender={canToggleCustomToolRender}
-                identifier={identifier}
-                setShowCustomToolRender={setShowCustomToolRender}
-                setShowDebug={setShowDebug}
-                showCustomToolRender={showCustomToolRender}
-                showDebug={showDebug}
-              />
+            action: (canWatch || mountActions) && (
+              <>
+                {canWatch && <LiveViewButton messageId={assistantMessageId} tool={tool} />}
+                {mountActions && (
+                  <Actions
+                    canToggleCustomToolRender={canToggleCustomToolRender}
+                    setShowCustomToolRender={setShowCustomToolRender}
+                    setShowDebug={setShowDebug}
+                    showCustomToolRender={showCustomToolRender}
+                    showDebug={showDebug}
+                  />
+                )}
+              </>
             ),
+            alwaysShowAction: canWatch,
             children: (
               <Flexbox gap={8} paddingBlock={8}>
                 {showDebug && (

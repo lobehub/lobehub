@@ -1,4 +1,4 @@
-import type { SkillManifest } from '@lobechat/types';
+import type { SkillManifest, SkillPackage } from '@lobechat/types';
 import { SKILL_VISIBILITY, skillManifestSchema } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
@@ -8,6 +8,7 @@ import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceA
 import { extractMarkdownH1Title } from '@/database/models/agentDocuments/filename';
 import { AgentSkillModel } from '@/database/models/agentSkill';
 import { FileModel } from '@/database/models/file';
+import { AgentSkillDeletionRepository } from '@/database/repositories/agentSkillDeletion';
 import { router } from '@/libs/trpc/lambda';
 import { resolveMarketUserContext, serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { FileService } from '@/server/services/file';
@@ -17,10 +18,13 @@ import {
   ensureMarketSkillsInputSchema,
   SkillImporter,
   SkillImportError,
+  SkillManifestError,
+  SkillParseError,
   SkillResourceError,
   SkillResourceService,
 } from '@/server/services/skill';
 import { resolveVaultGitHubToken, workspaceOwned } from '@/server/services/skill/vaultGitHubToken';
+import { releaseSkillZips } from '@/server/services/skill/zipStorage';
 import { renderSkillIndexContent } from '@/server/services/skillManagement/frontmatter';
 import { SkillRegistryError, SkillRegistryService } from '@/server/services/skillRegistry';
 
@@ -34,7 +38,7 @@ const skillImportErrorToTRPCCode = (
   | 'CONFLICT'
   | 'BAD_REQUEST'
   | 'NOT_FOUND'
-  | 'BAD_GATEWAY'
+  | 'INTERNAL_SERVER_ERROR'
   | 'FORBIDDEN'
   | 'PRECONDITION_FAILED' => {
   switch (code) {
@@ -57,7 +61,7 @@ const skillImportErrorToTRPCCode = (
     }
 
     case 'DOWNLOAD_FAILED': {
-      return 'BAD_GATEWAY';
+      return 'INTERNAL_SERVER_ERROR';
     }
 
     default: {
@@ -67,6 +71,15 @@ const skillImportErrorToTRPCCode = (
 };
 
 const handleSkillImportError = (error: unknown): never => {
+  // A package the caller or the market supplies that cannot be read is the
+  // caller's input, not a server fault: a corrupt / non-ZIP archive or a missing
+  // SKILL.md is a 400, a SKILL.md whose frontmatter fails validation a 422.
+  if (error instanceof SkillParseError) {
+    throw new TRPCError({ code: 'BAD_REQUEST', message: error.message });
+  }
+  if (error instanceof SkillManifestError) {
+    throw new TRPCError({ code: 'UNPROCESSABLE_CONTENT', message: error.message });
+  }
   if (error instanceof SkillImportError) {
     throw new TRPCError({
       code: skillImportErrorToTRPCCode(error.code),
@@ -80,8 +93,8 @@ const skillRegistryErrorToTRPCCode = (
   code: SkillRegistryError['code'],
 ): 'BAD_REQUEST' | 'CONFLICT' | 'FORBIDDEN' | 'NOT_FOUND' => {
   switch (code) {
-    // In a workspace, only the agent's creator or a workspace owner may
-    // change (or promote) the agent's own skills.
+    // In a workspace, changing (or promoting) the agent's own skills takes
+    // edit access to the agent.
     case 'FORBIDDEN': {
       return 'FORBIDDEN';
     }
@@ -89,6 +102,7 @@ const skillRegistryErrorToTRPCCode = (
     case 'NOT_FOUND': {
       return 'NOT_FOUND';
     }
+    case 'IN_USE':
     case 'NAME_TAKEN':
     case 'STALE': {
       return 'CONFLICT';
@@ -202,8 +216,8 @@ const skillWriteProcedure = skillProcedure
 
 // An agent's own skills (`owner_agent_id` set) live in the registry, outside
 // the library the procedures above read. The RBAC gate on writes only admits
-// the role; SkillRegistryService additionally requires the caller to manage
-// the agent itself (its creator or a workspace owner) and throws FORBIDDEN.
+// the role; SkillRegistryService additionally requires edit access to the
+// agent itself and throws FORBIDDEN.
 const agentOwnedSkillProcedure = skillProcedure.use(async (opts) => {
   const { ctx } = opts;
   return opts.next({
@@ -220,6 +234,19 @@ const agentOwnedSkillProcedure = skillProcedure.use(async (opts) => {
 const agentOwnedSkillWriteProcedure = agentOwnedSkillProcedure.use(
   withScopedPermission('agent:update'),
 );
+
+/**
+ * A library skill the caller may take out of the library: in a workspace, one
+ * they added or, for an owner, any — the rule for deleting it.
+ */
+const libraryToAgentProcedure = agentOwnedSkillWriteProcedure
+  .input(z.object({ agentId: z.string(), id: z.string() }))
+  .use(async ({ ctx, input, next }) => {
+    const librarySkill = await ctx.skillModel.findById(input.id);
+    if (!librarySkill) throw new TRPCError({ code: 'NOT_FOUND', message: 'Skill not found' });
+    assertWorkspaceRowManageable(ctx, librarySkill.userId, 'skill');
+    return next({ ctx: { librarySkill } });
+  });
 
 const skillResourceProcedure = skillProcedure.use(async (opts) => {
   const { ctx } = opts;
@@ -269,10 +296,41 @@ export const agentSkillsRouter = router({
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
       const target = await ctx.skillModel.findById(input.id);
-      // Missing row → keep the delete idempotent, nothing to authorize.
-      if (!target) return;
+      if (!target) {
+        // The library reader never sees an agent's own skills; delete one
+        // through the registry, which checks the caller manages that agent.
+        // Neither kind → `success: false`, so callers stop reporting a delete
+        // that removed nothing.
+        const registry = new SkillRegistryService(
+          ctx.serverDB,
+          ctx.userId,
+          ctx.workspaceId ?? undefined,
+        );
+        const owned = await registry.locateAgentSkill(input.id).catch((error: unknown) => {
+          if (error instanceof SkillRegistryError && error.code === 'NOT_FOUND') return undefined;
+          return handleSkillRegistryError(error);
+        });
+        if (!owned) return { success: false };
+        try {
+          await registry.deleteAgentSkill(owned.agentId, owned.id);
+          return { success: true };
+        } catch (error) {
+          return handleSkillRegistryError(error);
+        }
+      }
       assertWorkspaceRowManageable(ctx, target.userId, 'skill');
-      return ctx.skillModel.delete(input.id);
+      const owner = {
+        db: ctx.serverDB,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId ?? undefined,
+      };
+      const { droppedZips, success } = await new AgentSkillDeletionRepository(
+        owner.db,
+        owner.userId,
+        owner.workspaceId,
+      ).deleteSkill(input.id);
+      await releaseSkillZips(owner, droppedZips);
+      return { success };
     }),
 
   ensureFromMarket: skillWriteProcedure
@@ -316,6 +374,29 @@ export const agentSkillsRouter = router({
       }
     }),
 
+  /** Deletes one of an agent's own skills, with its version history. */
+  deleteAgentOwned: agentOwnedSkillWriteProcedure
+    .input(z.object({ agentId: z.string(), id: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      try {
+        await ctx.skillRegistryService.deleteAgentSkill(input.agentId, input.id);
+        return { success: true };
+      } catch (error) {
+        return handleSkillRegistryError(error);
+      }
+    }),
+
+  /** Which agent owns a skill, for links that carry only the skill id (`/skills/:id`). */
+  locateAgentOwned: agentOwnedSkillProcedure
+    .input(z.object({ id: z.string() }))
+    .query(async ({ ctx, input }) => {
+      try {
+        return await ctx.skillRegistryService.locateAgentSkill(input.id);
+      } catch (error) {
+        return handleSkillRegistryError(error);
+      }
+    }),
+
   /** The skills one agent owns, metadata only. */
   listAgentOwned: agentOwnedSkillProcedure
     .input(z.object({ agentId: z.string() }))
@@ -337,8 +418,45 @@ export const agentSkillsRouter = router({
     }),
 
   /**
-   * Moves an agent's own skill into the library; the agent keeps it through a
-   * binding. Visibility is ignored in personal mode, so it is stored private.
+   * Every agent-owned skill the caller can see, across agents, with the agent
+   * that owns each: the skill page's sidebar lists them grouped by agent.
+   */
+  listAllAgentOwned: agentOwnedSkillProcedure.query(async ({ ctx }) => {
+    try {
+      return await ctx.skillRegistryService.listAllAgentSkills();
+    } catch (error) {
+      return handleSkillRegistryError(error);
+    }
+  }),
+
+  /** What keeps a library skill from becoming one agent's own; null when nothing does. */
+  checkMoveToAgentOwned: libraryToAgentProcedure.query(async ({ ctx, input }) => {
+    try {
+      return (
+        (await ctx.skillRegistryService.checkMoveToAgent(input.agentId, ctx.librarySkill)) ?? null
+      );
+    } catch (error) {
+      return handleSkillRegistryError(error);
+    }
+  }),
+
+  /**
+   * Makes a library skill one agent's own, the reverse of `promoteAgentOwned`:
+   * its files and history stay, and it leaves the library. CONFLICT while
+   * another agent uses it or the agent has a skill of that name.
+   */
+  moveToAgentOwned: libraryToAgentProcedure.mutation(async ({ ctx, input }) => {
+    try {
+      const skill = await ctx.skillRegistryService.moveSkillToAgent(input.agentId, input.id);
+      return { id: skill.id, identifier: skill.identifier, name: skill.name };
+    } catch (error) {
+      return handleSkillRegistryError(error);
+    }
+  }),
+
+  /**
+   * Moves an agent's own skill into the library, turned on for that agent.
+   * Visibility is ignored in personal mode, so it is stored private.
    */
   promoteAgentOwned: agentOwnedSkillWriteProcedure
     .input(
@@ -388,6 +506,27 @@ export const agentSkillsRouter = router({
 
       const fullUrl = await ctx.fileService.getFullFileUrl(fileInfo.url);
       return { name: skill.name, url: fullUrl || null };
+    }),
+
+  /** Everything `lh skill pull` needs to write one version to disk. */
+  getPackage: skillProcedure
+    .input(z.object({ id: z.string() }))
+    .query(async ({ ctx, input }): Promise<SkillPackage> => {
+      const skill = await ctx.skillModel.findById(input.id);
+      if (!skill) throw new TRPCError({ code: 'NOT_FOUND', message: 'Skill not found' });
+
+      const file = skill.zipFileHash ? await ctx.fileModel.checkHash(skill.zipFileHash) : undefined;
+      const zipUrl = file?.url ? await ctx.fileService.getFullFileUrl(file.url) : null;
+      return {
+        content: skill.content ?? '',
+        description: skill.description ?? '',
+        id: skill.id,
+        manifest: skill.manifest,
+        name: skill.name,
+        resourcePaths: Object.keys(skill.resources ?? {}),
+        version: skill.latestVersion ?? 0,
+        zipUrl: zipUrl || null,
+      };
     }),
 
   getByIdentifier: skillProcedure
@@ -482,6 +621,25 @@ export const agentSkillsRouter = router({
       }
     }),
 
+  /** Publishes a package from a folder synced with the library (`lh skill push`). */
+  publishPackage: skillWriteProcedure
+    .input(
+      z.object({
+        baseVersion: z.number().int().min(0).optional(),
+        force: z.boolean().optional(),
+        id: z.string().optional(),
+        note: z.string().max(500).optional(),
+        zipFileId: z.string(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await ctx.skillImporter.publishPackage(input);
+      } catch (error) {
+        return handleSkillImportError(error);
+      }
+    }),
+
   importFromMarket: skillWriteProcedure
     .input(z.object({ identifier: z.string() }))
     .mutation(async ({ ctx, input }) => {
@@ -569,13 +727,23 @@ export const agentSkillsRouter = router({
     assertWorkspaceRowManageable(ctx, target.userId, 'skill');
 
     const { id, content, manifest } = input;
-    return ctx.skillModel.update(id, {
-      content,
-      // Sync name/description from manifest to top-level fields
-      description: manifest?.description,
-      manifest: manifest as SkillManifest | undefined,
-      name: manifest?.name,
-    });
+    const droppedZips: string[] = [];
+    const skill = await ctx.skillModel.update(
+      id,
+      {
+        content,
+        // Sync name/description from manifest to top-level fields
+        description: manifest?.description,
+        manifest: manifest as SkillManifest | undefined,
+        name: manifest?.name,
+      },
+      { droppedZips },
+    );
+    await releaseSkillZips(
+      { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+      droppedZips,
+    );
+    return skill;
   }),
 });
 

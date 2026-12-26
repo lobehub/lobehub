@@ -126,6 +126,7 @@ export interface SendMessageServerParams {
   topicFilter?: {
     excludeStatuses?: string[];
     excludeTriggers?: string[];
+    includeChannelTopics?: boolean;
     includeTriggers?: string[];
     onlyMine?: boolean;
   };
@@ -226,6 +227,7 @@ export const AiSendMessageServerSchema = z.object({
     .object({
       excludeStatuses: z.array(z.string()).optional(),
       excludeTriggers: z.array(z.string()).optional(),
+      includeChannelTopics: z.boolean().optional(),
       includeTriggers: z.array(z.string()).optional(),
       onlyMine: z.boolean().optional(),
     })

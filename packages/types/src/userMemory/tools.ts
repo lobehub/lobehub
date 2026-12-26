@@ -4,7 +4,6 @@ import type { StrictOnly } from '../zodStrict';
 import type {
   UserMemoryActivity,
   UserMemoryContext,
-  UserMemoryExperience,
   UserMemoryIdentity,
   UserMemoryPreference,
 } from './rows';
@@ -30,7 +29,6 @@ const searchMemoryTimeFieldSchema = z.enum([
 const searchMemoryLayerLimitSchema = z.object({
   activities: z.number().int().min(0).optional(),
   contexts: z.number().int().min(0).optional(),
-  experiences: z.number().int().min(0).optional(),
   identities: z.number().int().min(0).optional(),
   preferences: z.number().int().min(0).optional(),
 });
@@ -158,10 +156,6 @@ type ContextSearchMemoryItem = Omit<
   UserMemoryContext,
   'descriptionVector' | 'titleVector' | 'userId'
 >;
-type ExperienceSearchMemoryItem = Omit<
-  UserMemoryExperience,
-  'actionVector' | 'keyLearningVector' | 'situationVector' | 'userId'
->;
 type IdentitySearchMemoryItem = Omit<UserMemoryIdentity, 'descriptionVector' | 'userId'>;
 type PreferenceSearchMemoryItem = Omit<
   UserMemoryPreference,
@@ -188,7 +182,6 @@ export interface SearchMemoryRecommendationScore {
 export interface SearchMemoryRankingMeta {
   activities?: Record<string, SearchMemoryRecommendationScore>;
   contexts?: Record<string, SearchMemoryRecommendationScore>;
-  experiences?: Record<string, SearchMemoryRecommendationScore>;
   identities?: Record<string, SearchMemoryRecommendationScore>;
   preferences?: Record<string, SearchMemoryRecommendationScore>;
 }
@@ -199,7 +192,6 @@ export interface SearchMemoryResultMeta {
   layers: {
     activities: SearchMemoryLayerMeta;
     contexts: SearchMemoryLayerMeta;
-    experiences: SearchMemoryLayerMeta;
     identities: SearchMemoryLayerMeta;
     preferences: SearchMemoryLayerMeta;
   };
@@ -209,7 +201,6 @@ export interface SearchMemoryResultMeta {
 export interface SearchMemoryResult {
   activities: ActivitySearchMemoryItem[];
   contexts: ContextSearchMemoryItem[];
-  experiences: ExperienceSearchMemoryItem[];
   identities?: IdentitySearchMemoryItem[];
   meta?: SearchMemoryResultMeta;
   preferences: PreferenceSearchMemoryItem[];
@@ -247,11 +238,6 @@ export interface AddActivityMemoryResult extends MemoryToolBaseResult {
   memoryId?: string;
 }
 
-export interface AddExperienceMemoryResult extends MemoryToolBaseResult {
-  experienceId?: string;
-  memoryId?: string;
-}
-
 export interface AddIdentityMemoryResult extends MemoryToolBaseResult {
   identityId?: string;
   memoryId?: string;
@@ -269,6 +255,33 @@ export interface RemoveIdentityMemoryResult extends MemoryToolBaseResult {
 
 export interface UpdateIdentityMemoryResult extends MemoryToolBaseResult {
   identityId?: string;
+}
+
+export interface UpdateContextMemoryResult extends MemoryToolBaseResult {
+  contextId?: string;
+}
+
+export interface RemoveContextMemoryResult extends MemoryToolBaseResult {
+  contextId?: string;
+  reason?: string;
+}
+
+export interface UpdatePreferenceMemoryResult extends MemoryToolBaseResult {
+  preferenceId?: string;
+}
+
+export interface RemovePreferenceMemoryResult extends MemoryToolBaseResult {
+  preferenceId?: string;
+  reason?: string;
+}
+
+export interface UpdateActivityMemoryResult extends MemoryToolBaseResult {
+  activityId?: string;
+}
+
+export interface RemoveActivityMemoryResult extends MemoryToolBaseResult {
+  activityId?: string;
+  reason?: string;
 }
 
 export type RetrieveMemoryParams = SearchMemoryParams;

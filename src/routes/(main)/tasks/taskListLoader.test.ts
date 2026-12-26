@@ -104,7 +104,7 @@ describe('taskListLoader', () => {
     });
 
     it('reads the sub-tab, display options and stored filter the page reads', async () => {
-      const filter = { priority: { operator: 'is', values: [1] } } as const;
+      const filter = { priority: { operator: 'is' as const, values: [1] } };
       useGlobalStore.setState({
         status: {
           ...INITIAL_STATUS,

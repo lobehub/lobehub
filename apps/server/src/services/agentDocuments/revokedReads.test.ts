@@ -59,6 +59,7 @@ describe('findRevokedDocumentReads', () => {
   const model = (overrides: Record<string, unknown> = {}) => ({
     listBindingStatesByRefs: vi.fn(async () => [] as any[]),
     listExistingDocumentIds: vi.fn(async (ids: string[]) => ids),
+    listHiddenDocumentIds: vi.fn(async () => [] as string[]),
     listKnowledgeBaseMemberIds: vi.fn(async () => [] as string[]),
     ...overrides,
   });

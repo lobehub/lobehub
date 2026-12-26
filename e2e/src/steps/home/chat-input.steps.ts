@@ -61,7 +61,11 @@ Given(
         request.resourceType() === 'script' &&
         (url.includes('/_next/static/') ||
           url.includes('/src/routes/(main)/agent') ||
-          url.includes('/src/routes/%28main%29/agent'));
+          url.includes('/src/routes/%28main%29/agent') ||
+          // A Home send opens at `/topic`, which renders the agent conversation.
+          url.includes('/src/routes/(main)/topic') ||
+          url.includes('/src/routes/%28main%29/topic') ||
+          url.includes('/src/features/TopicConversation'));
 
       if (shouldDelay) {
         console.log(`   ⏳ Delaying cold agent script: ${url}`);
@@ -102,7 +106,8 @@ When('用户按 Enter 从 Home 默认输入发送', { timeout: 45_000 }, async f
 
   await this.page.keyboard.press('Enter');
 
-  await this.page.waitForURL(/\/agent\/[^/?#]+/, { timeout: WAIT_TIMEOUT });
+  // In place beside the Home sidebar: the `/topic?agent=` draft, or the created topic already.
+  await this.page.waitForURL(/\/topic(?:\/[^/?#]+)?\?agent=[^&#]+/, { timeout: WAIT_TIMEOUT });
 
   console.log('   ✅ 已触发 Home 默认发送');
 });
@@ -110,10 +115,10 @@ When('用户按 Enter 从 Home 默认输入发送', { timeout: 45_000 }, async f
 Then('页面应该跳转到新建 Topic 对话页面', { timeout: 45_000 }, async function (this: CustomWorld) {
   console.log('   📍 Step: 验证 URL 进入新建 Topic...');
 
-  await this.page.waitForURL(/\/agent\/[^/?#]+\/[^/?#]+/, { timeout: 30_000 });
+  await this.page.waitForURL(/\/topic\/[^/?#]+/, { timeout: 30_000 });
 
   const currentUrl = this.page.url();
-  expect(currentUrl).toMatch(/\/agent\/[^/?#]+\/[^/?#]+/);
+  expect(currentUrl).toMatch(/\/topic\/tpc_[^/?#]+/);
 
   console.log(`   ✅ 已跳转到 Topic 页面: ${currentUrl}`);
 });

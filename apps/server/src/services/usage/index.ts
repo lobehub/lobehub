@@ -53,7 +53,8 @@ export class UsageRecordService {
     ]);
 
   /**
-   * @description Find usage records by date range.
+   * @description Find usage records by date range. Records do not carry the
+   * message `metadata`, only the totals derived from it.
    * @param agentId Optional agent id to attribute usage to a single agent.
    */
   findByDateRange = async (
@@ -65,7 +66,18 @@ export class UsageRecordService {
       .select({
         createdAt: messages.createdAt,
         id: messages.id,
-        metadata: messages.metadata,
+        // Only the keys the totals below read. Full metadata can carry tool results
+        // and file snapshots; for a busy workspace a month of it made a response of
+        // hundreds of MiB, serialized on the event loop in one go.
+        metadata: sql<MessageMetadata | null>`jsonb_build_object(
+          'cost', ${messages.metadata}->'cost',
+          'performance', ${messages.metadata}->'performance',
+          'totalInputTokens', ${messages.metadata}->'totalInputTokens',
+          'totalOutputTokens', ${messages.metadata}->'totalOutputTokens',
+          'tps', ${messages.metadata}->'tps',
+          'ttft', ${messages.metadata}->'ttft',
+          'usage', ${messages.metadata}->'usage'
+        )`,
         model: messages.model,
         provider: messages.provider,
         role: messages.role,
@@ -85,7 +97,7 @@ export class UsageRecordService {
       )
       .orderBy(desc(messages.createdAt));
     return spends.map((spend) => {
-      const metadata = spend.metadata as MessageMetadata;
+      const metadata = spend.metadata;
       // Prefer the dedicated `usage` column, then the canonical nested
       // `metadata.usage` / `metadata.performance` shapes, falling back to the
       // deprecated flat fields for messages written before the migration.
@@ -97,7 +109,6 @@ export class UsageRecordService {
         createdAt: spend.createdAt,
         credits: usage?.credits ?? 0,
         id: spend.id,
-        metadata: spend.metadata,
         model: spend.model,
         provider: spend.provider,
         spend: usage?.cost ?? metadata?.cost ?? 0,

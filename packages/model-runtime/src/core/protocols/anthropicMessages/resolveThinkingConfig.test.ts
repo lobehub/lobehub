@@ -28,6 +28,18 @@ describe('resolveClaudeThinkingConfig', () => {
       expect(resolve('claude-fable-5', { type: 'disabled' })).toBeUndefined();
     });
 
+    it.each(['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-6'])(
+      'should replace a manual budget with adaptive thinking for %s',
+      (model) => {
+        // These models return a 400 for `thinking.type: 'enabled'`, which is what turning the
+        // reasoning switch on sends.
+        expect(resolve(model, { budget_tokens: 1024, type: 'enabled' })).toEqual({
+          display: 'summarized',
+          type: 'adaptive',
+        });
+      },
+    );
+
     it('should omit disabled thinking when the mapped request model always thinks', () => {
       // A channel may redirect Sonnet 5 (which accepts `disabled`) to Sonnet 5.5 upstream.
       expect(
@@ -79,6 +91,44 @@ describe('resolveClaudeThinkingConfig', () => {
         }),
       ).toEqual({ budget_tokens: 7999, type: 'enabled' });
     });
+  });
+
+  describe('a manual thinking budget', () => {
+    it.each([
+      'claude-opus-4-7',
+      'claude-opus-4-8',
+      'global.anthropic.claude-opus-4-8',
+      'claude-opus-5',
+      'claude-sonnet-5',
+      'claude-haiku-5-5',
+      'claude-fable-5-2',
+    ])('should become adaptive thinking for %s, which rejects a budget', (model) => {
+      expect(resolve(model, { budget_tokens: 1024, type: 'enabled' })).toEqual({
+        display: 'summarized',
+        type: 'adaptive',
+      });
+    });
+
+    it('should become adaptive when the mapped request model rejects a budget', () => {
+      expect(
+        resolveClaudeThinkingConfig({
+          maxTokens: 64_000,
+          model: 'claude-opus-4-6',
+          requestModel: 'global.anthropic.claude-opus-4-8',
+          thinking: { budget_tokens: 1024, type: 'enabled' },
+        }),
+      ).toEqual({ type: 'adaptive' });
+    });
+
+    it.each(['claude-opus-4-6', 'claude-sonnet-4-6', 'claude-haiku-4-5', 'claude-opus-4-5'])(
+      'should be kept for %s',
+      (model) => {
+        expect(resolve(model, { budget_tokens: 2048, type: 'enabled' })).toEqual({
+          budget_tokens: 2048,
+          type: 'enabled',
+        });
+      },
+    );
   });
 
   describe('an explicit display from the caller', () => {

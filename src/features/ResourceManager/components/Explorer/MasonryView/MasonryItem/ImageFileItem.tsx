@@ -14,6 +14,7 @@ import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
+import { getFileThumbnailUrl } from '@/helpers/fileLinkOrigin';
 import { isChunkingSupported } from '@/libs/document-loaders/loaderType';
 import { fileManagerSelectors, useFileStore } from '@/store/file';
 import { densityVars } from '@/styles/densityVars';
@@ -198,6 +199,7 @@ const ImageFileItem = memo<ImageFileItemProps>(
   }) => {
     const { t } = useTranslation('components');
     const knownAspectRatio = readAspectRatio(metadata);
+    const thumbnailUrl = url && getFileThumbnailUrl(url, size, fileType);
     const thumbhash = metadata?.thumbhash;
     const thumbhashUrl = useMemo(
       () => (typeof thumbhash === 'string' ? thumbhashToDataUrl(thumbhash) : undefined),
@@ -250,13 +252,13 @@ const ImageFileItem = memo<ImageFileItemProps>(
               )}
             </div>
           )}
-          {isInView && url && (
+          {isInView && thumbnailUrl && (
             <Image
               alt={name}
               height={'100%'}
               objectFit={'cover'}
               preview={{ src: url }}
-              src={url}
+              src={thumbnailUrl}
               variant={'borderless'}
               width={'100%'}
               style={{
@@ -273,7 +275,7 @@ const ImageFileItem = memo<ImageFileItemProps>(
               onLoad={(e) => {
                 const img = e.currentTarget;
                 // After an error Image loads a fallback bitmap; that load must not count.
-                if (img.getAttribute('src') !== url) return;
+                if (img.getAttribute('src') !== thumbnailUrl) return;
                 // Trust the bitmap over the stored metadata: a wrong stored
                 // ratio would crop the thumbnail for good.
                 if (img.naturalWidth > 0 && img.naturalHeight > 0) {

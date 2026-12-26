@@ -2,14 +2,18 @@ import { PassThrough } from 'node:stream';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ClaudeCodeLiveInput, resolveClaudeCodeLiveRuntimeEnd } from './liveInput';
+import {
+  ClaudeCodeLiveInput,
+  type ClaudeCodeLiveInputOptions,
+  resolveClaudeCodeLiveRuntimeEnd,
+} from './liveInput';
 
 const userLine = (text: string) =>
   `${JSON.stringify({ message: { content: [{ text, type: 'text' }], role: 'user' }, type: 'user' })}\n`;
 
 const line = (message: Record<string, unknown>) => `${JSON.stringify(message)}\n`;
 
-const setup = (options?: { idleCloseMs?: number }) => {
+const setup = (options?: ClaudeCodeLiveInputOptions) => {
   const stdin = new PassThrough();
   const written: any[] = [];
   stdin.on('data', (chunk: Buffer) => {
@@ -249,6 +253,48 @@ describe('ClaudeCodeLiveInput', () => {
       },
     ]);
     expect(live.isOpen).toBe(true);
+  });
+
+  it('stops waiting for a message Claude Code dropped from its queue', async () => {
+    const { live } = setup();
+    live.send(userLine('first'), 'u-1');
+    live.observe(line({ isReplay: true, type: 'user', uuid: 'u-1' }));
+    live.send(userLine('interjection'), 'u-2');
+    live.send(userLine('kept'), 'u-3');
+
+    const dropped = live.sendControlRequest({
+      message_uuid: 'u-2',
+      subtype: 'cancel_async_message',
+    });
+    live.observe(
+      line({
+        response: {
+          request_id: dropped!.requestId,
+          response: { cancelled: true, message_uuid: 'u-2' },
+          subtype: 'success',
+        },
+        type: 'control_response',
+      }),
+    );
+    const read = live.sendControlRequest({ message_uuid: 'u-3', subtype: 'cancel_async_message' });
+    live.observe(
+      line({
+        response: {
+          request_id: read!.requestId,
+          response: { cancelled: false },
+          subtype: 'success',
+        },
+        type: 'control_response',
+      }),
+    );
+    await flush();
+
+    live.observe(line({ subtype: 'success', type: 'result' }));
+    expect(live.isOpen).toBe(true);
+
+    live.observe(line({ isReplay: true, type: 'user', uuid: 'u-3' }));
+    live.observe(line({ subtype: 'success', type: 'result' }));
+    expect(live.isOpen).toBe(false);
   });
 
   it('writes a generic control request and resolves with its control_response', async () => {

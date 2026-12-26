@@ -42,6 +42,14 @@ describe('AI provider input schemas', () => {
     expect(result.error?.issues[0].path).toEqual(['keyVaults', 'baseURL']);
   });
 
+  it('accepts null vault values as cleared fields', () => {
+    expect(
+      UpdateAiProviderConfigSchema.safeParse({
+        keyVaults: { apiKey: null, baseURL: null },
+      }).success,
+    ).toBe(true);
+  });
+
   it('keeps empty endpoints and nested custom headers compatible', () => {
     expect(
       UpdateAiProviderConfigSchema.safeParse({

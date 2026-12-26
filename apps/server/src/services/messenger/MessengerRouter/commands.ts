@@ -8,17 +8,12 @@ import { AgentBridgeService } from '@/server/services/bot/AgentBridgeService';
 import { submitBotFeedback } from '@/server/services/bot/feedbackSubmit';
 import type { PlatformClient } from '@/server/services/bot/platforms';
 import { getBotReplyLocale } from '@/server/services/bot/platforms/const';
-import {
-  renderCommandReply,
-  renderFeedbackSubmitted,
-  renderModeStatus,
-} from '@/server/services/bot/replyTemplate';
+import { renderCommandReply, renderFeedbackSubmitted } from '@/server/services/bot/replyTemplate';
 
 import type { InstallationCredentials } from '../installations/types';
 import { getMessengerSystemStrings } from '../systemReply';
 import type { MessengerPlatformBinder } from '../types';
 import { runAgentsCommand, runSwitchCommand } from './agents';
-import { modePickerEntries, resolveDefaultMode } from './mode';
 import type { MessengerCommand, MessengerRouterDeps } from './types';
 import { extractDiscordInteractionContext } from './utils';
 
@@ -126,107 +121,16 @@ export function buildCommands(deps: MessengerRouterDeps): MessengerCommand[] {
         }
         // Drop the cached topicId so the next message starts a fresh topic.
         // Mirrors `/new` in the bot router (BotMessageRouter.buildCommands):
-        // `replace: true` is what reliably clears topicId (a merged
-        // `undefined` is dropped by the JSON round-trip), while the `/mode`
-        // choice is carried over — it's a conversation preference, and
-        // starting a new topic shouldn't silently revert it.
+        // `replace: true` reliably clears topicId (a merged `undefined` is
+        // dropped by the JSON round-trip).
         try {
-          const toolMode = (await ctx.thread.state)?.toolMode;
-          await ctx.thread.setState(
-            toolMode ? { toolMode, topicId: undefined } : { topicId: undefined },
-            { replace: true },
-          );
+          await ctx.thread.setState({ topicId: undefined }, { replace: true });
         } catch (error) {
           log('command /new: setState failed: %O', error);
         }
         await ctx.reply(strings.newStarted);
       },
       name: 'new',
-    },
-    {
-      description: 'Show or switch the conversation mode (agent | chat)',
-      // Declared so Discord/Slack surface a `/mode <mode>` argument in the
-      // slash picker; the no-arg form shows the current mode.
-      options: [
-        {
-          description: "Target mode: 'agent' or 'chat'; omit to show the current mode",
-          name: 'mode',
-          required: false,
-        },
-      ],
-      handler: async (ctx) => {
-        const replyLocale = getBotReplyLocale(ctx.platform);
-        const strings = getMessengerSystemStrings(ctx.platform);
-        if (!ctx.link) {
-          await ctx.reply(strings.needLink);
-          return;
-        }
-        if (!ctx.thread) {
-          // Mode lives in chat-sdk thread state; without a resolved DM
-          // thread there is nothing to read or write. Mirrors `/new`.
-          await ctx.reply(strings.modeDirectMessageOnly);
-          return;
-        }
-        const arg = ctx.args.trim().toLowerCase();
-        if (!arg) {
-          let override: 'agent' | 'chat' | undefined;
-          try {
-            const state = await ctx.thread.state;
-            override =
-              state?.toolMode === 'agent' || state?.toolMode === 'chat'
-                ? state.toolMode
-                : undefined;
-          } catch (error) {
-            log('command /mode: read state failed: %O', error);
-          }
-          // No explicit override → surface the EFFECTIVE mode (the active
-          // agent's configured default) so the picker always carries a
-          // current-mode mark instead of showing two unmarked buttons.
-          const current = override ?? (await resolveDefaultMode(ctx.serverDB, ctx.link));
-          // Tap-to-switch picker on platforms with button support (mirrors
-          // /agents); buttons emit `messenger:mode:<agent|chat>`. Platforms
-          // without a picker fall back to the text status + usage reply.
-          // Only offered where a tap writes the same thread this invocation
-          // resolved: DMs, and slash dispatches (whose ctx.thread IS the
-          // canonical DM that handleModeCallback writes via openDM). A
-          // channel text mention resolves the CHANNEL thread — picker taps
-          // would write the DM while this channel's next run reads its own
-          // state — so it gets the text status instead.
-          if (
-            ctx.interactiveReplies &&
-            ctx.binder.sendAgentPicker &&
-            (ctx.isDM || ctx.source === 'slash')
-          ) {
-            await ctx.binder.sendAgentPicker(ctx.chatId, {
-              action: 'mode',
-              entries: modePickerEntries(current, strings),
-              // Channel invocation → ephemeral so the picker doesn't
-              // broadcast; DMs stay non-ephemeral so it persists in history.
-              ephemeralTo: ctx.isDM ? undefined : ctx.authorUserId,
-              interaction: ctx.interaction,
-              text: strings.modePicker,
-            });
-            return;
-          }
-          await ctx.reply(renderModeStatus(current, replyLocale));
-          return;
-        }
-        if (arg !== 'agent' && arg !== 'chat') {
-          await ctx.reply(renderCommandReply('cmdModeUsage', replyLocale));
-          return;
-        }
-        try {
-          await ctx.thread.setState({ toolMode: arg });
-        } catch (error) {
-          log('command /mode: setState failed: %O', error);
-          await ctx.reply(strings.genericError);
-          return;
-        }
-        await ctx.reply(
-          renderCommandReply(arg === 'agent' ? 'cmdModeSetAgent' : 'cmdModeSetChat', replyLocale),
-        );
-      },
-      name: 'mode',
     },
     {
       description: 'Stop the current execution',

@@ -393,6 +393,7 @@ describe('evaluation connector binding', () => {
     await syncConnectorToolsById(connector.id, {
       connectorModel: model(),
       connectorToolModel: tools,
+      serverDB: undefined,
     });
     expect(await tools.queryByConnector(connector.id)).toHaveLength(1);
     await expect(check(bindings)).rejects.toThrow('automatically permitted');

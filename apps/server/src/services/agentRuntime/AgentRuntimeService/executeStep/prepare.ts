@@ -5,6 +5,7 @@ import {
   findCurrentTurnPendingToolMessages,
   isGraphAgentIntermediateResult,
   isGraphAgentOutputExtraction,
+  resetToolCallRepeatGuardOnSteer,
 } from '@lobechat/agent-runtime';
 import { type ChatToolPayload } from '@lobechat/types';
 import debug from 'debug';
@@ -306,6 +307,9 @@ export async function prepareStepInput(
     if (injected) {
       currentState = structuredClone(currentState);
       currentState.messages = await deps.refreshMessagesFromDB(currentState);
+      currentState.toolCallRepeatGuard = resetToolCallRepeatGuardOnSteer(
+        currentState.toolCallRepeatGuard,
+      );
       currentState.lastModified = new Date().toISOString();
       currentContext = {
         ...currentContext,

@@ -128,6 +128,37 @@ describe('googleErrorParser', () => {
   });
 
   describe('parseGoogleErrorMessage', () => {
+    it.each(['direct', 'prefixed', 'nested'] as const)(
+      'preserves RPC error reasons in %s JSON',
+      (format) => {
+        const info = {
+          '@type': 'type.googleapis.com/google.rpc.ErrorInfo',
+          'domain': 'example.com',
+          'reason': 'CONTENT_POLICY_VIOLATION',
+        };
+        const error = { code: 400, message: 'Request rejected', status: 'INVALID_ARGUMENT' };
+        const body = JSON.stringify({
+          error: {
+            ...error,
+            details: [
+              { '@type': 'type.googleapis.com/google.rpc.RequestInfo', 'requestId': 'private' },
+              { ...info, metadata: { consumer: 'private' } },
+            ],
+          },
+        });
+        const inputs = {
+          direct: body,
+          nested: JSON.stringify({ error: { message: body } }),
+          prefixed: `got status: INVALID_ARGUMENT. ${body}`,
+        };
+
+        expect(parseGoogleErrorMessage(inputs[format])).toEqual({
+          error: { ...error, details: [info] },
+          errorType: AgentRuntimeErrorType.ProviderBizError,
+        });
+      },
+    );
+
     it('should handle location not supported error', () => {
       const input = 'This location is not supported for Google AI services';
       const result = parseGoogleErrorMessage(input);

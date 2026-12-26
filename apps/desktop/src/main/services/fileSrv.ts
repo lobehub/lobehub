@@ -24,6 +24,40 @@ export class FileNotFoundError extends Error {
   }
 }
 
+/**
+ * Raised when a requested path resolves outside the directory it must stay in
+ */
+export class InvalidFilePathError extends Error {
+  constructor(
+    message: string,
+    public path: string,
+  ) {
+    super(message);
+    this.name = 'InvalidFilePathError';
+  }
+}
+
+/**
+ * Resolve `relativePath` against `baseDir`, refusing anything that ends up outside it
+ * (`..` segments, absolute paths, other drives).
+ */
+export const resolvePathWithin = (baseDir: string, relativePath: string): string => {
+  const root = nodePath.resolve(baseDir);
+  const resolved = nodePath.resolve(root, relativePath);
+  const fromRoot = nodePath.relative(root, resolved);
+
+  const escapesRoot = fromRoot === '..' || fromRoot.startsWith(`..${nodePath.sep}`);
+
+  if (!fromRoot || escapesRoot || nodePath.isAbsolute(fromRoot)) {
+    throw new InvalidFilePathError(
+      `Path is outside of the file storage: ${relativePath}`,
+      relativePath,
+    );
+  }
+
+  return resolved;
+};
+
 const readFilePromise = promisify(fs.readFile);
 const unlinkPromise = promisify(fs.unlink);
 
@@ -54,8 +88,23 @@ export default class FileService extends ServiceModule {
     return nodePath.join(this.app.appStoragePath, FILE_STORAGE_DIR, 'uploads');
   }
 
+  /**
+   * Root directory of the local file storage
+   */
+  get STORAGE_DIR() {
+    return nodePath.join(this.app.appStoragePath, FILE_STORAGE_DIR);
+  }
+
   constructor(app) {
     super(app);
+  }
+
+  private resolveStoragePath(relativePath: string) {
+    return resolvePathWithin(this.STORAGE_DIR, relativePath);
+  }
+
+  private resolveLegacyUploadPath(relativePath: string) {
+    return resolvePathWithin(this.UPLOADS_DIR, relativePath);
   }
 
   /**
@@ -75,7 +124,7 @@ export default class FileService extends ServiceModule {
       const date = (now / 1000 / 60 / 60).toFixed(0);
 
       // Use provided filePath as the file storage path
-      const fullStoragePath = nodePath.join(this.app.appStoragePath, FILE_STORAGE_DIR, filePath);
+      const fullStoragePath = this.resolveStoragePath(filePath);
       logger.debug(`Target file storage path: ${fullStoragePath}`);
 
       // Ensure target directory exists
@@ -179,12 +228,12 @@ export default class FileService extends ServiceModule {
 
       if (this.isLegacyPath(relativePath)) {
         // Legacy path: read from uploads directory (backward compatibility)
-        filePath = nodePath.join(this.UPLOADS_DIR, relativePath);
+        filePath = this.resolveLegacyUploadPath(relativePath);
         isLegacyAttempt = true;
         logger.debug(`Legacy path detected, reading from uploads directory: ${filePath}`);
       } else {
         // New path: read from FILE_STORAGE_DIR root directory
-        filePath = nodePath.join(this.app.appStoragePath, FILE_STORAGE_DIR, relativePath);
+        filePath = this.resolveStoragePath(relativePath);
         logger.debug(`New path format, reading from storage root: ${filePath}`);
       }
 
@@ -197,11 +246,7 @@ export default class FileService extends ServiceModule {
       } catch (firstError) {
         if (isLegacyAttempt) {
           // If legacy path read fails, try reading from new path
-          const fallbackPath = nodePath.join(
-            this.app.appStoragePath,
-            FILE_STORAGE_DIR,
-            relativePath,
-          );
+          const fallbackPath = this.resolveStoragePath(relativePath);
           logger.debug(
             `Legacy path read failed, attempting fallback to storage root: ${fallbackPath}`,
           );
@@ -276,6 +321,8 @@ export default class FileService extends ServiceModule {
     } catch (error) {
       logger.error(`File retrieval failed:`, error);
 
+      if (error instanceof InvalidFilePathError) throw error;
+
       // If file not found error, throw custom FileNotFoundError
       if (error instanceof Error && error.message.includes('ENOENT')) {
         throw new FileNotFoundError(`File not found: ${path}`, path);
@@ -309,12 +356,12 @@ export default class FileService extends ServiceModule {
 
       if (this.isLegacyPath(relativePath)) {
         // Legacy path: delete from uploads directory (backward compatibility)
-        filePath = nodePath.join(this.UPLOADS_DIR, relativePath);
+        filePath = this.resolveLegacyUploadPath(relativePath);
         isLegacyAttempt = true;
         logger.debug(`Legacy path detected, deleting from uploads directory: ${filePath}`);
       } else {
         // New path: delete from FILE_STORAGE_DIR root directory
-        filePath = nodePath.join(this.app.appStoragePath, FILE_STORAGE_DIR, relativePath);
+        filePath = this.resolveStoragePath(relativePath);
         logger.debug(`New path format, deleting from storage root: ${filePath}`);
       }
 
@@ -326,11 +373,7 @@ export default class FileService extends ServiceModule {
       } catch (firstError) {
         if (isLegacyAttempt) {
           // If legacy path deletion fails, try deleting from new path
-          const fallbackPath = nodePath.join(
-            this.app.appStoragePath,
-            FILE_STORAGE_DIR,
-            relativePath,
-          );
+          const fallbackPath = this.resolveStoragePath(relativePath);
           logger.debug(
             `Legacy path deletion failed, attempting fallback to storage root: ${fallbackPath}`,
           );
@@ -436,7 +479,7 @@ export default class FileService extends ServiceModule {
     let fullPath: string;
     if (this.isLegacyPath(relativePath)) {
       // Legacy path: get from uploads directory (backward compatibility)
-      fullPath = nodePath.join(this.UPLOADS_DIR, relativePath);
+      fullPath = this.resolveLegacyUploadPath(relativePath);
       logger.debug(`Legacy path detected, resolved to uploads directory: ${fullPath}`);
 
       // Check if file exists, if not try new path
@@ -445,7 +488,7 @@ export default class FileService extends ServiceModule {
         logger.debug(`Legacy path file exists: ${fullPath}`);
       } catch {
         // If legacy path file doesn't exist, try new path
-        const fallbackPath = nodePath.join(this.app.appStoragePath, FILE_STORAGE_DIR, relativePath);
+        const fallbackPath = this.resolveStoragePath(relativePath);
         logger.debug(`Legacy path file not found, trying fallback path: ${fallbackPath}`);
         try {
           await fs.promises.access(fallbackPath, fs.constants.F_OK);
@@ -460,7 +503,7 @@ export default class FileService extends ServiceModule {
       }
     } else {
       // New path: get from FILE_STORAGE_DIR root directory
-      fullPath = nodePath.join(this.app.appStoragePath, FILE_STORAGE_DIR, relativePath);
+      fullPath = this.resolveStoragePath(relativePath);
       logger.debug(`New path format, resolved to storage root: ${fullPath}`);
     }
 

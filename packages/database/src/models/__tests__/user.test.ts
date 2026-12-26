@@ -161,9 +161,8 @@ describe('UserModel', () => {
 
       const result = await userModel.getUserState(mockDecryptor);
 
-      expect(result.userId).toBe(userId);
       expect(result.email).toBe('test@example.com');
-      expect(result.fullName).toBe('Test User');
+      expect(result).toMatchObject({ createdAt: expect.any(Date), fullName: 'Test User', userId });
       expect(result.settings.general).toEqual({ fontSize: 14 });
       expect(result.settings.tts).toEqual({ voice: 'default' });
       expect(result.settings.notification).toEqual({ inbox: { enabled: false } });

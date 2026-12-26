@@ -21,7 +21,10 @@ vi.mock('@/hooks/useMediaUploadAbility', () => ({
 }));
 vi.mock('@/hooks/useModelSupportToolUse', () => ({ useModelSupportToolUse: () => true }));
 vi.mock('@/store/agent', () => ({
-  useAgentStore: (selector: (state: object) => unknown) => selector({}),
+  useAgentStore: (selector: (state: object) => unknown) =>
+    selector({
+      agentMap: { agt_home: { chatConfig: { disabledCredentialKeys: ['reports'] } } },
+    }),
 }));
 vi.mock('@/store/agent/selectors', () => ({ agentSelectors: { isAgentModeEnabled: () => true } }));
 vi.mock('@/store/serverConfig', () => ({
@@ -45,6 +48,8 @@ vi.mock('../../store', () => ({
   useChatInputStore: (selector: (state: typeof chatInputState) => unknown) =>
     selector(chatInputState),
 }));
+const vaultMenuItem = vi.hoisted(() => vi.fn(() => ({ key: 'vault', label: 'plus.vault.title' })));
+vi.mock('./useVaultMenuItem', () => ({ useVaultMenuItem: vaultMenuItem }));
 vi.mock('../Knowledge/useControls', () => ({
   useControls: () => ({ enabledCount: 0, footer: undefined, items: [] }),
 }));
@@ -66,10 +71,12 @@ describe('Plus menu items', () => {
   it('keeps the conversation rows on a conversation composer', () => {
     const { result } = renderHook(() => useMainPlusMenuItems({ close: vi.fn() }));
 
+    expect(vaultMenuItem).toHaveBeenCalledWith(expect.any(Function), ['reports']);
     expect(rowKeys(result.current)).toEqual([
       'attachments',
       'tools',
       'skills',
+      'vault',
       'set-topic-goal',
       'typo',
       'params',

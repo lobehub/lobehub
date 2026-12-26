@@ -212,4 +212,55 @@ describe('formatCommandResult', () => {
     expect(result).toContain('Command is still running after the wait window.');
     expect(result).not.toContain('(no output)');
   });
+
+  // A 0-byte log is nothing to read; pointing at it only buries the result.
+  it('should hide empty saved logs and keep the non-empty one', () => {
+    const result = formatCommandResult({
+      exitCode: 1,
+      outputFiles: {
+        stderr: { path: '/tmp/lobehub-shell/sh-1/stderr.log', size: 83, truncated: false },
+        stdout: { path: '/tmp/lobehub-shell/sh-1/stdout.log', size: 0, truncated: false },
+      },
+      stderr: 'x The term host did not start.',
+      success: true,
+    });
+
+    expect(result).toMatchInlineSnapshot(`
+      "Command failed with exit code 1
+
+      Full stderr saved to: /tmp/lobehub-shell/sh-1/stderr.log (83 bytes)
+
+      Stderr:
+      x The term host did not start."
+    `);
+    expect(result).not.toContain('0 bytes');
+  });
+
+  it('should say no output when both saved logs are empty', () => {
+    const result = formatCommandResult({
+      exitCode: 0,
+      outputFiles: {
+        stderr: { path: '/tmp/lobehub-shell/sh-2/stderr.log', size: 0, truncated: false },
+        stdout: { path: '/tmp/lobehub-shell/sh-2/stdout.log', size: 0, truncated: false },
+      },
+      success: true,
+    });
+
+    expect(result).toMatchInlineSnapshot(`
+      "Command completed successfully.
+
+      (no output)"
+    `);
+  });
+
+  it('should keep a log whose size is unknown', () => {
+    const result = formatCommandResult({
+      exitCode: 0,
+      outputFiles: { stdout: { path: '/tmp/lobehub-shell/sh-3/stdout.log' } },
+      success: true,
+    });
+
+    expect(result).toContain('Full stdout saved to: /tmp/lobehub-shell/sh-3/stdout.log');
+    expect(result).not.toContain('(no output)');
+  });
 });

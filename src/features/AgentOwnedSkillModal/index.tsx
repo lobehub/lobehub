@@ -39,7 +39,13 @@ export const createAgentOwnedSkillModal = ({
         overflow: 'hidden',
         padding: 0,
       },
-      title: { flex: 1, minWidth: 0 },
+      // The imperative modal pins its close button absolutely (32px box, 8px from the
+      // top, 12px from the right) instead of laying it out in the header row. Keep the
+      // header at the 48px row that centres on that button, so compact density does not
+      // shrink it and push the title above the close icon, and keep the title's
+      // right-hand version button clear of it.
+      header: { minHeight: 48, paddingBlock: 8 },
+      title: { flex: 1, minWidth: 0, paddingInlineEnd: 36 },
     },
     title: (
       <AgentOwnedSkillDetailHeader

@@ -2,7 +2,11 @@ import { builtinTools } from '@lobechat/builtin-tools';
 import { getComposioAppByIdentifier, hasCallableMcpEndpoint } from '@lobechat/const';
 import { isFullAccessApiKey } from '@lobechat/const/apiKeyScope';
 import type { ConnectorVisibility } from '@lobechat/types';
-import { CONNECTOR_VISIBILITIES, upsertPluginMode } from '@lobechat/types';
+import {
+  CONNECTOR_VISIBILITIES,
+  normalizeBuiltinToolIdentifier,
+  upsertPluginMode,
+} from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import pMap from 'p-map';
 import { z } from 'zod';
@@ -25,12 +29,14 @@ import {
   ConnectorToolPermission,
 } from '@/database/schemas';
 import { getComposioClient } from '@/libs/composio';
-import { inferCrudType } from '@/libs/mcp/utils';
+import { getMCPConnectionErrorType, inferCrudType } from '@/libs/mcp/utils';
 import { mergeRouters, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
-import { getConnectorRedirectUri } from '@/server/services/connector/oauth';
+import { resolveConnectorOAuthIdentity } from '@/server/services/connector/oauthIdentity';
 import { loadConnectorPresentation } from '@/server/services/connector/presentation';
 import {
+  ConnectorDeviceOwnerOnlyError,
+  ConnectorNoMcpEndpointError,
   syncConnectorToolsById,
   writeConnectorToolSyncInputs,
 } from '@/server/services/connector/sync';
@@ -319,10 +325,28 @@ const connectorCoreRouter = router({
 
   /**
    * The exact redirect URI the server will send to the OAuth/DCR endpoints.
-   * The Add modal must display THIS value (not a client-derived origin) so the
-   * URI the user registers matches the one used at authorize time.
+   * The form must display THIS value (not a client-derived origin) and store it
+   * with a client ID the user enters, so the URI they register matches the one
+   * used at authorize time. With `id`, the one that connector keeps using.
    */
-  getRedirectUri: wsCompatProcedure.query(() => ({ redirectUri: getConnectorRedirectUri() })),
+  getRedirectUri: connectorProcedure
+    .input(
+      z
+        .object({
+          /** See `startOAuth`. */
+          acceptsCallbackUrl: z.boolean().optional(),
+          id: z.string().uuid().optional(),
+        })
+        .optional(),
+    )
+    .query(async ({ ctx, input }) => {
+      const connector = input?.id ? await ctx.connectorModel.findById(input.id) : undefined;
+      const { redirectUri } = resolveConnectorOAuthIdentity({
+        acceptsCallbackUrl: input?.acceptsCallbackUrl,
+        existing: connector?.oidcConfig,
+      });
+      return { redirectUri };
+    }),
 
   /**
    * The caller's standing under the workspace connector policy: whether they may
@@ -603,6 +627,23 @@ const connectorCoreRouter = router({
           ),
         };
       }
+      if (
+        changesUrl &&
+        target.oidcConfig?.scheme === 'pre_registration' &&
+        patch.oidcConfig !== null
+      ) {
+        // The authorization server saved with a pre-registered client was found
+        // through the old URL. The new URL discovers its own, unless one is given.
+        const next = patch.oidcConfig ?? target.oidcConfig;
+        if (next.issuer && !input.patch.oidcConfig?.issuer)
+          patch.oidcConfig = {
+            ...next,
+            authorizationEndpoint: undefined,
+            issuer: undefined,
+            registrationEndpoint: undefined,
+            tokenEndpoint: undefined,
+          };
+      }
       // Checked against who will run the connector after this write
       await assertConnectorDeviceBindingAllowed(ctx, {
         connector: { userId: target.userId, visibility: visibility ?? target.visibility },
@@ -764,6 +805,17 @@ const connectorCoreRouter = router({
           err instanceof McpDeviceUnavailableError
         )
           throw new TRPCError({ cause: err, code: 'PRECONDITION_FAILED', message: err.message });
+        // Nothing to list from: a marketplace-hosted or client-synced connector
+        if (err instanceof ConnectorNoMcpEndpointError)
+          throw new TRPCError({ cause: err, code: 'BAD_REQUEST', message: err.message });
+        // Only the member who set it up can list it, or its credentials need
+        // reconnecting. Not a 403: clients read that as "you may not manage this
+        // connector" and drop the reason; not a 401, which reads as a sign-out.
+        if (
+          err instanceof ConnectorDeviceOwnerOnlyError ||
+          getMCPConnectionErrorType(err) === 'AUTHORIZATION_ERROR'
+        )
+          throw new TRPCError({ cause: err, code: 'PRECONDITION_FAILED', message: err.message });
         throw new TRPCError({
           cause: err,
           code: 'INTERNAL_SERVER_ERROR',
@@ -919,7 +971,8 @@ const connectorCoreRouter = router({
   syncBuiltinTool: connectorProcedure
     .input(z.object({ identifier: z.string().min(1) }))
     .mutation(async ({ input, ctx }) => {
-      const tool = builtinTools.find((t) => t.identifier === input.identifier);
+      const identifier = normalizeBuiltinToolIdentifier(input.identifier);
+      const tool = builtinTools.find((t) => t.identifier === identifier);
 
       if (!tool) {
         throw new TRPCError({
@@ -931,8 +984,8 @@ const connectorCoreRouter = router({
       const { connectorId, writable } = await upsertConnectorEntry(ctx, {
         avatar: tool.manifest.meta?.avatar,
         description: tool.manifest.meta?.description,
-        identifier: input.identifier,
-        name: tool.manifest.meta?.title || input.identifier,
+        identifier,
+        name: tool.manifest.meta?.title || identifier,
         sourceType: ConnectorSourceType.builtin,
       });
       if (!writable) return { connectorId, toolCount: 0 };

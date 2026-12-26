@@ -5,6 +5,7 @@ import { AiAgentService } from '../index';
 import { ForeignLiveRunError } from '../topicStartReservation';
 
 const {
+  mockCreateOperation,
   mockFindOperationById,
   mockFindTopicById,
   mockIsOperationInterrupted,
@@ -12,9 +13,11 @@ const {
   mockGetLatestNonToolMessageId,
   mockGetLatestSpineMessageId,
   mockMessageCreate,
+  mockMessageQuery,
   mockReleaseReservation,
   mockTryReserve,
 } = vi.hoisted(() => ({
+  mockCreateOperation: vi.fn(),
   mockFindOperationById: vi.fn(),
   mockFindTopicById: vi.fn(),
   mockIsOperationInterrupted: vi.fn(),
@@ -22,6 +25,7 @@ const {
   mockGetLatestNonToolMessageId: vi.fn(),
   mockGetLatestSpineMessageId: vi.fn(),
   mockMessageCreate: vi.fn(),
+  mockMessageQuery: vi.fn(),
   mockReleaseReservation: vi.fn(),
   mockTryReserve: vi.fn(),
 }));
@@ -38,7 +42,7 @@ vi.mock('@/database/models/message', () => ({
       create: mockMessageCreate,
       getLatestNonToolMessageId: mockGetLatestNonToolMessageId,
       getLatestSpineMessageId: mockGetLatestSpineMessageId,
-      query: vi.fn().mockResolvedValue([]),
+      query: mockMessageQuery,
       update: vi.fn().mockResolvedValue({}),
     };
   }),
@@ -128,12 +132,7 @@ vi.mock('@/database/models/chatGroup', () => ({
 vi.mock('@/server/services/agentRuntime', () => ({
   AgentRuntimeService: vi.fn().mockImplementation(function () {
     return {
-      createOperation: vi.fn().mockResolvedValue({
-        autoStarted: true,
-        messageId: 'queue-msg-1',
-        operationId: 'op-123',
-        success: true,
-      }),
+      createOperation: mockCreateOperation,
       isOperationInterrupted: mockIsOperationInterrupted,
     };
   }),
@@ -221,6 +220,13 @@ describe('AiAgentService.execAgent - supersede running foreground operation', ()
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCreateOperation.mockResolvedValue({
+      autoStarted: true,
+      messageId: 'queue-msg-1',
+      operationId: 'op-123',
+      success: true,
+    });
+    mockMessageQuery.mockReset().mockResolvedValue([]);
     mockMessageCreate.mockImplementation(async (payload: { role: string }) => ({
       id: payload.role === 'user' ? 'user-msg-1' : 'assistant-msg-1',
     }));
@@ -301,6 +307,21 @@ describe('AiAgentService.execAgent - supersede running foreground operation', ()
 
     expect(interruptTask).toHaveBeenCalledTimes(1);
     expect(interruptTask).toHaveBeenCalledWith({ operationId: 'op-live', topicId: 'topic-1' });
+  });
+
+  it('gives the new run the text the stopped run saved after the turn was placed', async () => {
+    const conversation = (answer: string) => [
+      { content: 'Question', id: 'msg-user', role: 'user' },
+      { content: answer, id: 'msg-answer', parentId: 'msg-user', role: 'assistant' },
+    ];
+    mockMessageQuery
+      .mockResolvedValueOnce(conversation('Half an'))
+      .mockResolvedValue(conversation('Half an answer'));
+
+    await service.execAgent(createInteractiveParams());
+
+    const { initialMessages } = mockCreateOperation.mock.calls[0][0];
+    expect(initialMessages[1]).toMatchObject({ content: 'Half an answer' });
   });
 
   it('does not interrupt the marker holder twice when it is the replaced operation', async () => {

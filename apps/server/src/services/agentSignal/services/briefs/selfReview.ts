@@ -6,7 +6,7 @@ import { BriefModel } from '@/database/models/brief';
 import type { BriefItem } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { AGENT_SIGNAL_DEFAULTS } from '@/server/services/agentSignal/constants';
-import { isAgentSignalEnabledForUser } from '@/server/services/agentSignal/featureGate';
+import { isNightlyReviewEnabledForUser } from '@/server/services/agentSignal/featureGate';
 import { persistAgentSignalReceipts } from '@/server/services/agentSignal/services/receiptService';
 import {
   createBriefSelfReviewService,
@@ -403,7 +403,8 @@ export class AgentSignalSelfReviewBriefService {
               this.workspaceId,
             ).canAgentRunSelfIteration(brief.agentId ?? ''),
           checkServerGate: () => true,
-          checkUserGate: () => isAgentSignalEnabledForUser(this.db, this.userId),
+          // Self-review proposals come from nightly review, which has its own switch.
+          checkUserGate: () => isNightlyReviewEnabledForUser(this.db, this.userId),
         }),
       replaceAgentPrompt: async ({ agentId, systemRole }) => {
         if (agentId !== brief.agentId) throw new Error('Prompt proposal target changed.');

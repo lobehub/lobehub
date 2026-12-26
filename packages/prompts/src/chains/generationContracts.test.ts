@@ -54,14 +54,30 @@ describe('application generation chains', () => {
   it('keeps Agent Signal satisfaction messages, schema, and version together', () => {
     const { messages } = chainAgentSignalAnalyzeIntentFeedbackSatisfaction({
       message: 'This works better.',
+      priorTurn: { fault: 'tool', reply: 'Here is the revised table.' },
       serializedContext: 'topic=review',
     });
 
-    expect(AGENT_SIGNAL_FEEDBACK_SATISFACTION_PROMPT_VERSION).toBe('v1');
+    expect(AGENT_SIGNAL_FEEDBACK_SATISFACTION_PROMPT_VERSION).toBe('v3');
+    expect(messages[1].content).toContain('previousReply="Here is the revised table."');
+    expect(messages[1].content).toContain('platformFault="tool"');
     expect(AGENT_SIGNAL_FEEDBACK_SATISFACTION_JSON_SCHEMA.name).toBe(
       'agent_signal_feedback_satisfaction',
     );
+    // The model reads the reaction; satisfaction is decided in code and must not be asked for.
+    const { properties, required } = AGENT_SIGNAL_FEEDBACK_SATISFACTION_JSON_SCHEMA.schema;
+    expect(Object.keys(properties).sort()).toEqual([...required].sort());
+    expect(properties).not.toHaveProperty('result');
+    for (const reaction of properties.reaction.enum)
+      expect(messages[0].content).toContain(`- "${reaction}":`);
     expect(messages[1].content).toContain('This works better.');
+  });
+
+  it('passes null prior-turn fields when the judged reply is unknown', () => {
+    const { messages } = chainAgentSignalAnalyzeIntentFeedbackSatisfaction({ message: 'ok' });
+
+    expect(messages[1].content).toContain('previousReply=null');
+    expect(messages[1].content).toContain('platformFault=null');
   });
 
   it('keeps Agent Signal domain-routing messages, schema, and version together', () => {
@@ -88,7 +104,7 @@ describe('application generation chains', () => {
       recentMessages: ['alice: deploy failed again'],
     });
 
-    expect(BOT_REPLY_OPENER_PROMPT_VERSION).toBe('v5');
+    expect(BOT_REPLY_OPENER_PROMPT_VERSION).toBe('v6');
     expect(BOT_REPLY_OPENER_JSON_SCHEMA.name).toBe('bot_reply_opener');
     expect(BOT_REPLY_OPENER_JSON_SCHEMA.schema.required).toEqual([
       'acknowledge',
@@ -107,6 +123,19 @@ describe('application generation chains', () => {
     expect(messages[1].content).toContain('may move the conversation into a new thread');
     expect(messages[1].content).toContain('alice: deploy failed again');
     expect(messages[1].content).toContain('Nasa 帮我查下昨天部署失败的原因');
+  });
+
+  it('opens a bot reply in the voice of the agent, and only when it has one', () => {
+    const state = (speakingStyle?: string) =>
+      chainBotReplyOpener({
+        agent: { name: '苏芒', speakingStyle },
+        canOpenThread: true,
+        message: 'hi',
+      }).messages[1].content;
+
+    expect(state('嘴硬心软')).toContain('嘴硬心软');
+    expect(state('  ')).not.toContain('Your voice');
+    expect(state()).not.toContain('Your voice');
   });
 
   it('tells the bot reply opener when a thread is not available', () => {

@@ -7,11 +7,15 @@ import {
   ReactMathPlugin,
   ReactMentionPlugin,
   ReactVirtualBlockPlugin,
+  useLexicalEditor,
 } from '@lobehub/editor';
 import { Editor } from '@lobehub/editor/react';
+import { IS_APPLE, IS_CHROME } from 'lexical';
 
 import { ReactActionTagPlugin } from './ActionTag';
+import { registerEmptyInputSelection } from './emptyInputSelection';
 import { ReactImageRefTagPlugin } from './ImageRefTag';
+import { ReactInputSlotPlugin } from './InputSlot/ReactInputSlotPlugin';
 import { ReactLocalFileTagPlugin } from './LocalFileTag';
 import { ReactReferArtboardPlugin } from './ReferArtboard';
 import { ReactReferDocumentPlugin } from './ReferDocument';
@@ -19,7 +23,17 @@ import { ReactReferTopicPlugin } from './ReferTopic';
 
 type EditorPlugins = NonNullable<Parameters<typeof Editor>[0]['plugins']>;
 
+const EmptyInputSelectionPlugin = () => {
+  useLexicalEditor(registerEmptyInputSelection);
+  return null;
+};
+
 interface CreateChatInputRichPluginsOptions {
+  /**
+   * Slots of a prompt template. For message editors only: their documents are saved through
+   * `storeInputSlots`, while a page or an agent profile would save the slot node itself.
+   */
+  inputSlots?: boolean;
   linkPlugin?: EditorPlugins[number] | false;
   mathPlugin?: EditorPlugins[number] | false;
 }
@@ -44,6 +58,7 @@ export const CHAT_INPUT_EMBED_PLUGINS: EditorPlugins = [
 export const CHAT_INPUT_MATH_PLUGIN_PROPS = { enableInlineMath: false } as const;
 
 export const createChatInputRichPlugins = ({
+  inputSlots = false,
   linkPlugin = ReactLinkHighlightPlugin,
   mathPlugin = Editor.withProps(ReactMathPlugin, CHAT_INPUT_MATH_PLUGIN_PROPS),
 }: CreateChatInputRichPluginsOptions = {}): EditorPlugins => [
@@ -55,4 +70,6 @@ export const createChatInputRichPlugins = ({
   ReactVirtualBlockPlugin,
   ...(mathPlugin ? [mathPlugin] : []),
   ...CHAT_INPUT_EMBED_PLUGINS,
+  ...(inputSlots ? [ReactInputSlotPlugin] : []),
+  ...(IS_APPLE && IS_CHROME ? [EmptyInputSelectionPlugin] : []),
 ];

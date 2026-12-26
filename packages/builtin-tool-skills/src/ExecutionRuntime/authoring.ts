@@ -30,6 +30,8 @@ export interface AgentSkillDetail extends AgentSkillSummary {
 export interface AgentSkillWriteResult extends AgentSkillSummary {
   /** Paths of the files beside `SKILL.md`. */
   files: string[];
+  /** The skill's own page (`/skills/:id`), when the app origin is known. */
+  url?: string;
 }
 
 /**
@@ -56,7 +58,7 @@ export interface SkillAuthoringContext {
 const ERROR_HINTS: Record<AgentSkillErrorCode, string> = {
   AGENT_NOT_FOUND: 'Skills can only be written for the agent of this conversation.',
   FORBIDDEN:
-    "Only the agent's creator or a workspace owner can change its skills; tell the user instead of retrying.",
+    "The user has no edit access to this agent, so its skills can't be changed; tell the user instead of retrying.",
   INVALID: 'Fix the arguments and call again.',
   NAME_TAKEN:
     'Read it with getSkill and change it with updateSkill instead of creating a near-duplicate, or pick a different name if it is really a different skill.',
@@ -72,11 +74,25 @@ const resolveErrorCode = (error: unknown): AgentSkillErrorCode | undefined => {
     : undefined;
 };
 
+/** A string argument with something in it; models sometimes omit or mistype required ones. */
+const isFilled = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim().length > 0;
+
 const escapeAttr = (value: string) =>
   value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 
 const describeFiles = (files: string[]) =>
   files.length > 0 ? ['SKILL.md', ...files].join(', ') : 'SKILL.md only';
+
+/**
+ * Lets the agent hand the user a link that opens the skill. The skill's name is
+ * the link text: a bare URL, or a generic word like "link", renders as a chip
+ * that says nothing about which skill it opens.
+ */
+const describeLink = (name: string, url?: string) =>
+  url
+    ? ` When you tell the user about the skill, write its name as a Markdown link to its page, [${name}](${url}), not the name followed by the URL or a separate "link".`
+    : '';
 
 /**
  * Runs the skills tool's authoring APIs (`listSkills` / `getSkill` /
@@ -131,7 +147,7 @@ export class SkillAuthoringRuntime {
   }
 
   private hasTarget(target: AgentSkillTarget) {
-    return Boolean(target.id?.trim() || target.name?.trim());
+    return isFilled(target.id) || isFilled(target.name);
   }
 
   listSkills = async (
@@ -225,21 +241,38 @@ export class SkillAuthoringRuntime {
     const agentId = this.resolveAgentId(context);
     if (!agentId) return this.noAgentResult();
 
+    const missing = (['name', 'description', 'body'] as const).filter(
+      (key) => !isFilled(args?.[key]),
+    );
+    if (missing.length > 0)
+      return this.invalidResult(
+        `Pass ${missing.join(', ')}: createSkill needs name, description and body (the SKILL.md instructions) in the same call.`,
+      );
+
+    const note = isFilled(args.note) ? args.note.trim() : undefined;
+    if (!note)
+      return this.invalidResult(
+        'Pass note: one line on why this version exists (required; it is what the version history shows).',
+      );
+
     try {
       const skill = await this.service.createSkill({
         ...args,
         agentId,
+        note,
         origin: this.origin(agentId, context),
       });
       const state: AgentSkillWriteState = {
+        agentId,
         files: skill.files,
         id: skill.id,
         name: skill.name,
+        ...(skill.url ? { url: skill.url } : {}),
         version: skill.version,
       };
 
       return {
-        content: `Created skill "${skill.name}" (version ${skill.version}, id: ${skill.id}) with ${describeFiles(skill.files)}.`,
+        content: `Created skill "${skill.name}" (version ${skill.version}, id: ${skill.id}) with ${describeFiles(skill.files)}.${describeLink(skill.name, skill.url)}`,
         state,
         success: true,
       };
@@ -257,21 +290,30 @@ export class SkillAuthoringRuntime {
     if (!this.hasTarget(args ?? {}))
       return this.invalidResult('Pass the name or id of the skill to update.');
 
+    const note = isFilled(args.note) ? args.note.trim() : undefined;
+    if (!note)
+      return this.invalidResult(
+        'Pass note: one line on why this version exists (required; it is what the version history shows).',
+      );
+
     try {
       const skill = await this.service.updateSkill({
         ...args,
         agentId,
+        note,
         origin: this.origin(agentId, context),
       });
       const state: AgentSkillWriteState = {
+        agentId,
         files: skill.files,
         id: skill.id,
         name: skill.name,
+        ...(skill.url ? { url: skill.url } : {}),
         version: skill.version,
       };
 
       return {
-        content: `Updated skill "${skill.name}" to version ${skill.version}; it now has ${describeFiles(skill.files)}.`,
+        content: `Updated skill "${skill.name}" to version ${skill.version}; it now has ${describeFiles(skill.files)}.${describeLink(skill.name, skill.url)}`,
         state,
         success: true,
       };

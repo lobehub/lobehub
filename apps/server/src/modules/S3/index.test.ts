@@ -57,6 +57,7 @@ describe('S3', () => {
     mockS3ClientSend = vi.fn();
     (S3Client as unknown as ReturnType<typeof vi.fn>).mockImplementation(function () {
       return {
+        middlewareStack: { add: vi.fn() },
         send: mockS3ClientSend,
       };
     });
@@ -147,7 +148,11 @@ describe('S3', () => {
       (S3Client as unknown as ReturnType<typeof vi.fn>).mockImplementation(function (config: {
         endpoint: string;
       }) {
-        return { endpoint: config.endpoint, send: vi.fn().mockResolvedValue({}) };
+        return {
+          endpoint: config.endpoint,
+          middlewareStack: { add: vi.fn() },
+          send: vi.fn().mockResolvedValue({}),
+        };
       });
     });
 
@@ -196,6 +201,7 @@ describe('FileS3', () => {
     mockS3ClientSend = vi.fn();
     (S3Client as unknown as ReturnType<typeof vi.fn>).mockImplementation(function () {
       return {
+        middlewareStack: { add: vi.fn() },
         send: mockS3ClientSend,
       };
     });
@@ -471,6 +477,25 @@ describe('FileS3', () => {
       mockS3ClientSend.mockRejectedValue(error);
 
       await expect(s3.getFileMetadata('non-existent-file.txt')).rejects.toThrow('File not found');
+    });
+  });
+
+  describe('uploadBuffer ACL', () => {
+    it('grants public-read under S3_SET_ACL unless the object is private', async () => {
+      const s3 = new FileS3();
+      const body = Buffer.from('{}');
+
+      await s3.uploadBuffer('files/public.json', body, 'application/json');
+      expect(PutObjectCommand).toHaveBeenLastCalledWith(
+        expect.objectContaining({ ACL: 'public-read', Key: 'files/public.json' }),
+      );
+
+      await s3.uploadBuffer('exports/u/personal/x.json', body, 'application/json', undefined, {
+        private: true,
+      });
+      expect(PutObjectCommand).toHaveBeenLastCalledWith(
+        expect.objectContaining({ ACL: undefined, Key: 'exports/u/personal/x.json' }),
+      );
     });
   });
 
@@ -848,6 +873,174 @@ describe('FileS3', () => {
         ContentType: undefined,
         Key: 'test-file.bin',
       });
+    });
+  });
+
+  describe('uploadStream', () => {
+    async function* chunksOf(...chunks: string[]) {
+      for (const chunk of chunks) yield chunk;
+    }
+
+    const sentBodies = (command: unknown) =>
+      (command as ReturnType<typeof vi.fn>).mock.calls.map(([input]) =>
+        Buffer.from(input.Body).toString(),
+      );
+
+    it('sends content that fits in one part as a single private PutObject', async () => {
+      const s3 = new FileS3();
+      mockS3ClientSend.mockResolvedValue({});
+
+      const result = await s3.uploadStream(
+        'exports/u/t.json',
+        chunksOf('{"a":', '1}'),
+        'application/json',
+        {
+          partSize: 8,
+          private: true,
+        },
+      );
+
+      expect(result).toEqual({ size: 7 });
+      expect(CreateMultipartUploadCommand).not.toHaveBeenCalled();
+      expect(PutObjectCommand).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ACL: undefined,
+          ContentType: 'application/json',
+          Key: 'exports/u/t.json',
+        }),
+      );
+      expect(sentBodies(PutObjectCommand)).toEqual(['{"a":1}']);
+    });
+
+    it('uploads larger content in equal-sized parts while it is produced', async () => {
+      const s3 = new FileS3();
+      mockS3ClientSend.mockImplementation(async (command: unknown) => {
+        if (command instanceof CreateMultipartUploadCommand) return { UploadId: 'upload-1' };
+        if (command instanceof UploadPartCommand) {
+          return { ETag: `etag-${(UploadPartCommand as any).mock.calls.length}` };
+        }
+        return {};
+      });
+
+      const result = await s3.uploadStream(
+        'exports/u/t.json',
+        chunksOf('abc', 'defghij', '', 'klmnopqrstu', 'v'),
+        'application/json',
+        { partSize: 5, private: true },
+      );
+
+      expect(result).toEqual({ size: 22 });
+      expect(CreateMultipartUploadCommand).toHaveBeenCalledWith(
+        expect.objectContaining({ ACL: undefined, Key: 'exports/u/t.json' }),
+      );
+      // Every part but the last has exactly the part size (Cloudflare R2 requires this).
+      expect(sentBodies(UploadPartCommand)).toEqual(['abcde', 'fghij', 'klmno', 'pqrst', 'uv']);
+      expect((UploadPartCommand as any).mock.calls.map(([input]: any) => input.PartNumber)).toEqual(
+        [1, 2, 3, 4, 5],
+      );
+      expect(CompleteMultipartUploadCommand).toHaveBeenCalledWith({
+        Bucket: 'test-bucket',
+        Key: 'exports/u/t.json',
+        MultipartUpload: {
+          Parts: [1, 2, 3, 4, 5].map((n) => ({ ETag: `etag-${n}`, PartNumber: n })),
+        },
+        UploadId: 'upload-1',
+      });
+      expect(PutObjectCommand).not.toHaveBeenCalled();
+    });
+
+    it('aborts the multipart upload when producing the content fails', async () => {
+      const s3 = new FileS3();
+      mockS3ClientSend.mockImplementation(async (command: unknown) => {
+        if (command instanceof CreateMultipartUploadCommand) return { UploadId: 'upload-1' };
+        if (command instanceof UploadPartCommand) return { ETag: 'etag' };
+        return {};
+      });
+      async function* failing() {
+        yield 'abcdefgh';
+        throw new Error('db timeout');
+      }
+
+      await expect(
+        s3.uploadStream('exports/u/t.json', failing(), 'application/json', { partSize: 5 }),
+      ).rejects.toThrow('db timeout');
+
+      expect(AbortMultipartUploadCommand).toHaveBeenCalledWith({
+        Bucket: 'test-bucket',
+        Key: 'exports/u/t.json',
+        UploadId: 'upload-1',
+      });
+      expect(CompleteMultipartUploadCommand).not.toHaveBeenCalled();
+    });
+
+    it('copies each byte of a chunk spanning many parts only once', async () => {
+      const s3 = new FileS3();
+      mockS3ClientSend.mockImplementation(async (command: unknown) => {
+        if (command instanceof CreateMultipartUploadCommand) return { UploadId: 'upload-1' };
+        if (command instanceof UploadPartCommand) return { ETag: 'etag' };
+        return {};
+      });
+      const concat = vi.spyOn(Buffer, 'concat');
+
+      try {
+        await s3.uploadStream('exports/u/t.json', chunksOf('abcdefghijklmnopqrstuvw'), 'x', {
+          partSize: 5,
+        });
+
+        expect(sentBodies(UploadPartCommand)).toEqual(['abcde', 'fghij', 'klmno', 'pqrst', 'uvw']);
+        // Re-copying the remainder of the chunk for every part would add up to far more.
+        const copied = concat.mock.results.reduce((sum, r) => sum + (r.value as Buffer).length, 0);
+        expect(copied).toBe(23);
+      } finally {
+        concat.mockRestore();
+      }
+    });
+
+    it('aborts the multipart upload while the producer is still blocked', async () => {
+      const s3 = new FileS3();
+      mockS3ClientSend.mockImplementation(async (command: unknown) => {
+        if (command instanceof CreateMultipartUploadCommand) return { UploadId: 'upload-1' };
+        if (command instanceof UploadPartCommand) return { ETag: 'etag' };
+        return {};
+      });
+      const controller = new AbortController();
+      async function* stalled() {
+        yield 'abcdefgh';
+        await new Promise(() => {});
+      }
+
+      const upload = s3.uploadStream('exports/u/t.json', stalled(), 'x', {
+        abortSignal: controller.signal,
+        partSize: 5,
+      });
+      await vi.waitFor(() => expect(UploadPartCommand).toHaveBeenCalledTimes(1));
+      controller.abort(new Error('deadline'));
+
+      await expect(upload).rejects.toThrow('deadline');
+      expect(AbortMultipartUploadCommand).toHaveBeenCalledWith({
+        Bucket: 'test-bucket',
+        Key: 'exports/u/t.json',
+        UploadId: 'upload-1',
+      });
+      expect(CompleteMultipartUploadCommand).not.toHaveBeenCalled();
+    });
+
+    it('stores nothing when the signal aborts before the content ends', async () => {
+      const s3 = new FileS3();
+      mockS3ClientSend.mockResolvedValue({});
+      const controller = new AbortController();
+      async function* aborting() {
+        yield 'abc';
+        controller.abort(new Error('deadline'));
+      }
+
+      await expect(
+        s3.uploadStream('exports/u/t.json', aborting(), 'application/json', {
+          abortSignal: controller.signal,
+        }),
+      ).rejects.toThrow('deadline');
+
+      expect(PutObjectCommand).not.toHaveBeenCalled();
     });
   });
 

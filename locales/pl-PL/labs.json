@@ -28,8 +28,6 @@
   "features.imessage.title": "Kanał iMessage",
   "features.inAppBrowser.desc": "Wyświetl kartę Przeglądarki w panelu bocznym rozmowy: wbudowaną przeglądarkę, która otwiera wyniki wyszukiwania na miejscu i pozwala agentom przeglądać widocznie.",
   "features.inAppBrowser.title": "Przeglądarka w aplikacji",
-  "features.messageTextSelectionActions.desc": "Pokaż szybkie działanie podczas zaznaczania tekstu w wiadomościach czatu, aby wybrany tekst można było dodać do kontekstu następnej rozmowy.",
-  "features.messageTextSelectionActions.title": "Akcje zaznaczania tekstu wiadomości",
   "features.oauthApps.desc": "Pokaż zarządzanie aplikacjami OAuth w ustawieniach osobistych i przestrzeni roboczej. Ta funkcja jest domyślnie ukryta.",
   "features.oauthApps.title": "Aplikacje OAuth",
   "features.pageCollab.desc": "Edytuj strony obszaru roboczego wspólnie w czasie rzeczywistym i sprawdzaj, kto jeszcze jest na stronie. Po wyłączeniu strony nadal zapisują się normalnie, a zmiany współpracowników są widoczne po odświeżeniu.",

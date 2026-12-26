@@ -35,8 +35,8 @@ export const useSandboxFilesDirectory = (
   // A pick the run cannot honour — the folder was deleted, the plan lapsed —
   // sends the run to a temporary sandbox, so ask the resolver the run uses.
   // Shares the composer's key: one request answers both. `null` means no
-  // drive at all, which is a temporary sandbox too; until it answers, the
-  // pick stands.
+  // drive at all, which is a temporary sandbox too; `blocked` means the drive
+  // is retired; until it answers, the pick stands.
   const { data: placement } = useSWR(
     picked && topicId
       ? [
@@ -55,9 +55,14 @@ export const useSandboxFilesDirectory = (
   // composer's choice onto it — also resolves as temporary, with no reason,
   // and reading that as a fallback showed a drive conversation as a sandbox
   // that "has not started".
-  const fellBack = placement === null || !!placement?.fallback;
-  const persistent = picked && !fellBack;
-  const ephemeral = isSandboxTarget && !persistent && !!topicId;
+  // A pick on a drive that has since gone read-only is neither: the run is
+  // refused rather than sent to a temporary sandbox, so there is no sandbox
+  // to list, and the drive's own tree needs calls a read-only drive refuses.
+  const retired = !!placement && 'blocked' in placement;
+  const fellBack =
+    placement === null || (!!placement && !('blocked' in placement) && !!placement.fallback);
+  const persistent = picked && !retired && !fellBack;
+  const ephemeral = isSandboxTarget && !persistent && !retired && !!topicId;
   const active = persistent || ephemeral;
 
   // A replica, so a reload paints the directory (and the Files tab) from the

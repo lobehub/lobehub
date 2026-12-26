@@ -12,7 +12,7 @@ import { PARSED_FILE_CONTENT_MAX_CHARS } from '../document/parsedFileCap';
 import { FILE_PARSE_WORKER_PATH_ENV } from './artifact';
 import { FileParseError, parseDatasetInWorker, parseFileInWorker } from './index';
 
-// The real build artifact in real threads: this is what a deployment runs. A 100k-row sparse range keeps
+// The real build artifact in real processes: this is what a deployment runs. A 100k-row sparse range keeps
 // a worker busy for ~1.5s, which on the request thread would stall every timer for as long.
 const here = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
 const SPARSE_ROWS = 100_000;
@@ -91,7 +91,7 @@ describe('file parse worker artifact', () => {
       });
 
       expect(document.content).toContain('tail');
-      // A callback ran while the parse was pending on its worker thread.
+      // A callback ran while the parse was pending in its child process.
       expect(ticks).toBeGreaterThan(0);
     },
     SPARSE_PARSE_TEST_TIMEOUT_MS,

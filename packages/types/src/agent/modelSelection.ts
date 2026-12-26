@@ -1,4 +1,5 @@
 import type { AgentModelSelectionPolicy, LobeAgentAgencyConfig } from './agencyConfig';
+import { isHeterogeneousRuntimeProvider } from './agencyConfig';
 
 /** A workspace member's personal model choice for one shared agent. */
 export interface AgentModelOverride {
@@ -52,6 +53,30 @@ export const resolveAgentModelSelectionPolicy = (
 };
 
 /**
+ * The member's own model choice when it applies to this caller, else undefined.
+ *
+ * Applies only on a public Workspace Agent in member-selection mode, and only to
+ * a caller who reads member overrides: a non-manager, or anyone on a
+ * collaborative builtin row. A fixed policy keeps the override dormant.
+ */
+export const resolveEffectiveMemberModelOverride = (
+  shared: Pick<
+    AgentModelConfig,
+    'agencyConfig' | 'canManage' | 'personalModelSelection' | 'visibility' | 'workspaceId'
+  >,
+  memberOverride?: AgentModelOverride | null,
+): AgentModelOverride | undefined => {
+  if (!memberOverride) return undefined;
+  // `personalModelSelection` outranks `canManage`: on those rows there is no
+  // "shared default" to manage, so an admin reads their own choice like anyone
+  // else (see the field doc).
+  const readsMemberOverride = shared.personalModelSelection === true || shared.canManage !== true;
+  return readsMemberOverride && resolveAgentModelSelectionPolicy(shared) === 'member'
+    ? memberOverride
+    : undefined;
+};
+
+/**
  * Resolve the model used by an agent run.
  *
  * Precedence is deliberately centralized so the server runtime, client
@@ -67,14 +92,12 @@ export const resolveAgentModelConfig = (
   memberOverride?: AgentModelOverride | null,
   explicitOverride?: Partial<AgentModelOverride> | null,
 ): Pick<AgentModelConfig, 'model' | 'provider'> => {
-  // `personalModelSelection` outranks `canManage`: on those rows there is no
-  // "shared default" to manage, so an admin reads their own choice like anyone
-  // else (see the field doc).
-  const readsMemberOverride = shared.personalModelSelection === true || shared.canManage !== true;
-  const effectiveMemberOverride =
-    readsMemberOverride && resolveAgentModelSelectionPolicy(shared) === 'member'
-      ? memberOverride
-      : undefined;
+  // A choice saved while the Agent ran a heterogeneous runtime names a CLI model
+  // (`{ model: 'opus', provider: 'claude-code' }`); it cannot run as a chat model
+  // once the Agent is back on the built-in harness.
+  const effectiveMemberOverride = isHeterogeneousRuntimeProvider(memberOverride?.provider)
+    ? undefined
+    : resolveEffectiveMemberModelOverride(shared, memberOverride);
 
   return {
     model: explicitOverride?.model ?? effectiveMemberOverride?.model ?? shared.model,

@@ -373,3 +373,67 @@ describe('convertAnthropicUsage', () => {
     expect(usage).toBeUndefined();
   });
 });
+
+describe('1h cache writes', () => {
+  const start = (usage: Record<string, unknown>) =>
+    ({
+      message: { id: 'msg_1', usage },
+      type: 'message_start',
+    }) as unknown as Anthropic.MessageStreamEvent;
+  const delta = (usage: Record<string, unknown>) =>
+    ({
+      delta: { stop_reason: 'end_turn' },
+      type: 'message_delta',
+      usage,
+    }) as unknown as Anthropic.MessageStreamEvent;
+  const requested1h = { pricingOptions: { lookupParams: { ttl: '1h' } } } as any;
+  const split = { ephemeral_1h_input_tokens: 80, ephemeral_5m_input_tokens: 20 };
+
+  it('keeps the reported split when the delta repeats only the total', () => {
+    const initial = convertAnthropicUsage(
+      start({ cache_creation: split, cache_creation_input_tokens: 100, input_tokens: 1 }),
+    );
+    const usage = convertAnthropicUsage(
+      delta({ cache_creation_input_tokens: 100, output_tokens: 5 }),
+      initial,
+      requested1h,
+    );
+
+    expect(usage).toMatchObject({ inputWriteCacheTokens: 100, inputWriteCacheTokens1h: 80 });
+  });
+
+  it('attributes every write to the requested 1h when the upstream reports no split', () => {
+    const initial = convertAnthropicUsage(
+      start({ cache_creation_input_tokens: 100, input_tokens: 1 }),
+    );
+    const usage = convertAnthropicUsage(delta({ output_tokens: 5 }), initial, requested1h);
+
+    expect(usage?.inputWriteCacheTokens1h).toBe(100);
+  });
+
+  it('trusts a split that says a 1h request wrote only 5m entries', () => {
+    const initial = convertAnthropicUsage(
+      start({
+        cache_creation: { ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: 100 },
+        cache_creation_input_tokens: 100,
+        input_tokens: 1,
+      }),
+    );
+    const usage = convertAnthropicUsage(delta({ output_tokens: 5 }), initial, requested1h);
+
+    expect(usage?.inputWriteCacheTokens1h).toBe(0);
+  });
+
+  it('adds nothing to the usage of a 5m request', () => {
+    const initial = convertAnthropicUsage(
+      start({
+        cache_creation: { ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: 100 },
+        cache_creation_input_tokens: 100,
+        input_tokens: 1,
+      }),
+    );
+    const usage = convertAnthropicUsage(delta({ output_tokens: 5 }), initial);
+
+    expect(usage).not.toHaveProperty('inputWriteCacheTokens1h');
+  });
+});

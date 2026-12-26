@@ -2,6 +2,7 @@ import { useBoard } from '../BoardContext';
 import { commentTargetAt } from '../data/commentActions';
 import { artboardActions, useArtboardStore } from '../store';
 import Viewport from '../Viewport';
+import ToolSwitch from '../Viewport/ToolSwitch';
 import CommentLayer from './CommentLayer';
 import { CompareBar, SelectionBar } from './Overlays';
 
@@ -19,6 +20,7 @@ const Canvas = () => {
   return (
     <Viewport
       commenting={commenting}
+      tools={discussing && <ToolSwitch />}
       onBackground={clearSelection}
       onCanvasClick={(event, view) => {
         if (!commenting) return;

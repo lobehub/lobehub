@@ -96,7 +96,7 @@ export const importDatasetPackageProcedure = agentEvalProcedureWrite
       }),
   )
   .mutation(async ({ input, ctx }) => {
-    const upload = await ctx.fileUploadService.assertActiveOrLegacy(input.pathname);
+    await ctx.fileUploadService.assertActive(input.pathname);
     const content = await readDatasetPackageUpload(ctx.fileService, input.pathname);
     let parsed: ReturnType<typeof parseDatasetPackage>;
     try {
@@ -144,11 +144,7 @@ export const importDatasetPackageProcedure = agentEvalProcedureWrite
         result.environmentCount,
       );
       // Keep a failed import retryable. Cleanup must never turn a committed import into an error.
-      if (upload) await ctx.fileUploadService.releaseBestEffort(input.pathname);
-      else
-        await ctx.fileService.deleteFile(input.pathname).catch(() => {
-          log('Legacy upload cleanup failed after import: dataset=%s', result.datasetId);
-        });
+      await ctx.fileUploadService.releaseBestEffort(input.pathname);
       return result;
     } catch (error) {
       log(

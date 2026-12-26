@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => {
   return {
     checkHash: vi.fn(),
     create: vi.fn(),
+    findOperation: vi.fn(),
+    getAgentVisibility: vi.fn(),
     serverDB: {
       transaction: vi.fn(async (callback: (trx: unknown) => unknown) => callback(transaction)),
     },
@@ -21,6 +23,16 @@ vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: vi.fn(() => mocks.se
 vi.mock('@/business/server/lambda-routers/file', () => ({
   businessFileUploadCheck: vi.fn(),
 }));
+vi.mock('@/database/models/agent', () => ({
+  AgentModel: vi.fn(function () {
+    return { getAgentVisibility: mocks.getAgentVisibility };
+  }),
+}));
+vi.mock('@/database/models/agentOperation', () => ({
+  AgentOperationModel: vi.fn(function () {
+    return { findById: mocks.findOperation };
+  }),
+}));
 vi.mock('@/database/models/asyncTask', () => ({ AsyncTaskModel: vi.fn() }));
 vi.mock('@/database/models/chunk', () => ({ ChunkModel: vi.fn() }));
 vi.mock('@/database/models/document', () => ({ DocumentModel: vi.fn() }));
@@ -29,7 +41,9 @@ vi.mock('@/database/repositories/knowledge', () => ({ KnowledgeRepo: vi.fn() }))
 vi.mock('@/server/services/document', () => ({ DocumentService: vi.fn() }));
 vi.mock('@/database/models/file', () => ({
   FileModel: vi.fn(function () {
-    return { checkHash: mocks.checkHash, create: mocks.create };
+    // The file its upload settled into, under the same content hash.
+    const findById = vi.fn().mockResolvedValue({ fileHash: 'evidence-hash' });
+    return { checkHash: mocks.checkHash, create: mocks.create, findById };
   }),
 }));
 vi.mock('@/server/services/file', () => ({
@@ -43,7 +57,8 @@ vi.mock('@/server/services/file', () => ({
 vi.mock('@/server/services/fileUpload', () => ({
   FileUploadService: vi.fn(function () {
     return {
-      findLatest: vi.fn().mockResolvedValue(undefined),
+      // The caller's own upload of the pathname, already settled once.
+      findLatest: vi.fn().mockResolvedValue({ fileId: 'settled-file-id', status: 'settled' }),
       hasAnyLiveSession: vi.fn().mockResolvedValue(false),
     };
   }),
@@ -170,5 +185,59 @@ describe('uploadRouter.createFile with a chat run operation token', () => {
       true,
       mocks.transaction,
     );
+  });
+});
+
+describe('uploadRouter.createFile for a file the agent uploads on purpose', () => {
+  // `lh file upload` in a run names the agent; the image uploader and the acceptance CLI do not.
+  const agentUpload = { ...upload, conversationAgentId: 'agt_named_by_the_client' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.checkHash.mockResolvedValue({ isExist: false });
+    mocks.create.mockResolvedValue({ id: 'shared-file' });
+    mocks.findOperation.mockResolvedValue({ agentId: 'agt_run' });
+    mocks.getAgentVisibility.mockResolvedValue('public');
+  });
+
+  it.each([
+    ['a chat run', chatRunCaller],
+    ['a Task run', operationCaller],
+  ])('is public for a public agent in %s', async (_label, caller) => {
+    // Regression: the file was private, so the agent that uploaded it was then told that the
+    // file does not exist.
+    await caller().createFile(agentUpload);
+
+    expect(mocks.findOperation).toHaveBeenCalledWith('op_task_run');
+    expect(mocks.getAgentVisibility).toHaveBeenCalledWith('agt_run');
+    expect(mocks.create).toHaveBeenCalledWith(
+      expect.objectContaining({ source: FileSource.ToolResult, visibility: 'public' }),
+      true,
+      mocks.transaction,
+    );
+  });
+
+  it.each([
+    ['the agent is private', () => mocks.getAgentVisibility.mockResolvedValue('private'), {}],
+    ['the agent is gone', () => mocks.getAgentVisibility.mockResolvedValue(null), {}],
+    ['the run has no agent', () => mocks.findOperation.mockResolvedValue({ agentId: null }), {}],
+    ['private is asked for', () => {}, { visibility: 'private' as const }],
+    ['it is a tool-result image', () => {}, { source: FileSource.ToolResult }],
+  ])('stays private when %s', async (_label, arrange, extra) => {
+    arrange();
+
+    await chatRunCaller().createFile({ ...agentUpload, ...extra });
+
+    expect(mocks.create).toHaveBeenCalledWith(
+      expect.objectContaining({ source: FileSource.ToolResult, visibility: 'private' }),
+      true,
+      mocks.transaction,
+    );
+  });
+
+  it('cannot ask for public visibility itself', async () => {
+    await expect(
+      chatRunCaller().createFile({ ...agentUpload, visibility: 'public' }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 });

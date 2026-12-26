@@ -1,10 +1,14 @@
-import { agentShareWorkAccessScope, type WorkAccessScope } from '@lobechat/types';
+import {
+  type AgentShareVisitorContext,
+  agentShareWorkAccessScope,
+  type WorkAccessScope,
+} from '@lobechat/types';
 
 /** The share-visitor marker slice every Work registration path needs. */
-export interface ShareVisitorWorkIdentity {
-  shareId: string;
-  visitorUserId: string;
-}
+export type ShareVisitorWorkIdentity = Pick<
+  AgentShareVisitorContext,
+  'shareId' | 'visitorScope' | 'visitorUserId'
+>;
 
 /**
  * Resolve the `WorkAccessScope` an agent run registers/reads Works under.

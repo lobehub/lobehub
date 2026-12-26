@@ -490,7 +490,7 @@ describe('createGatewayEventHandler — terminal and error events', () => {
             message: 'Codex CLI was not found',
           },
           message: 'Codex CLI was not found',
-          type: 'AgentRuntimeError',
+          type: 'HeteroAgentRuntimeError',
         }),
         expect.any(Object),
       );
@@ -508,7 +508,7 @@ describe('createGatewayEventHandler — terminal and error events', () => {
                 message: 'Codex CLI was not found',
               },
               message: 'Codex CLI was not found',
-              type: 'AgentRuntimeError',
+              type: 'HeteroAgentRuntimeError',
             }),
           },
         }),

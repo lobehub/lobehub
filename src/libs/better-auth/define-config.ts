@@ -1,5 +1,4 @@
 import { expo } from '@better-auth/expo';
-import { passkey } from '@better-auth/passkey';
 import { BRANDING_NAME } from '@lobechat/business-const';
 import { createNanoId, idGenerator, serverDB } from '@lobechat/database';
 import * as schema from '@lobechat/database/schemas';
@@ -12,6 +11,7 @@ import { admin, emailOTP, genericOAuth, magicLink } from 'better-auth/plugins';
 import { type BetterAuthPlugin } from 'better-auth/types';
 import { EnvHttpProxyAgent, setGlobalDispatcher } from 'undici';
 
+import { getPasskeyRelyingParty } from '@/business/server/passkey';
 import { appEnv } from '@/envs/app';
 import { authEnv } from '@/envs/auth';
 import {
@@ -25,15 +25,18 @@ import { createExistingUserSignUpNotifier } from '@/libs/better-auth/existing-us
 import { changeEmailUniqueness } from '@/libs/better-auth/plugins/change-email-uniqueness';
 import { deferredSessionRefresh } from '@/libs/better-auth/plugins/deferred-session-refresh';
 import { emailWhitelist } from '@/libs/better-auth/plugins/email-whitelist';
+import { createPasskeyPlugin } from '@/libs/better-auth/plugins/passkey';
+import { resetPasswordEmailBinding } from '@/libs/better-auth/plugins/reset-password-email-binding';
+import { usernameSignIn } from '@/libs/better-auth/plugins/username-sign-in';
 import { sessionOptions } from '@/libs/better-auth/session-options';
-import { initBetterAuthSSOProviders } from '@/libs/better-auth/sso';
+import { initBetterAuthSSOProviders, resolveSSOProviderId } from '@/libs/better-auth/sso';
 import {
   createSecondaryStorage,
   getPasskeyOrigins,
   getTrustedOrigins,
 } from '@/libs/better-auth/utils/config';
 import { expireLegacyHostOnlyCookies } from '@/libs/better-auth/utils/host-only-cookies';
-import { parseSSOProviders } from '@/libs/better-auth/utils/server';
+import { parseSSOProviders, resolveTrustedSSOProviders } from '@/libs/better-auth/utils/server';
 import { clearMismatchedOIDCSession } from '@/libs/oidc-provider/session-cleanup';
 import { EmailService } from '@/server/services/email';
 import { UserService } from '@/server/services/user';
@@ -95,7 +98,7 @@ const getPasskeyRpID = (): string | undefined => {
 
 /**
  * Browsers silently drop a cookie whose `Domain` the current host is not a member of.
- * Applying a production domain on a preview deployment (`*.vercel.app`) or localhost would
+ * Applying a production domain on a preview deployment or localhost would
  * therefore erase every auth cookie instead of widening it, so fall back to host-only there.
  */
 const resolveCookieDomain = (cookieDomain?: string): string | undefined => {
@@ -115,10 +118,52 @@ const resolveCookieDomain = (cookieDomain?: string): string | undefined => {
 const MAGIC_LINK_EXPIRES_IN = 900;
 // OTP expiration time (in seconds) - 5 minutes for mobile OTP verification
 const OTP_EXPIRES_IN = 300;
-const enableMagicLink = authEnv.AUTH_ENABLE_MAGIC_LINK;
+/**
+ * `AUTH_DISABLE_EMAIL_PASSWORD` makes SSO the only way in. Email OTP and magic link each
+ * sign in, and create, an account from nothing more than a code or link sent to an inbox, so
+ * they are email sign-in methods too and are turned off with it. The sign-in page already
+ * hides the email form in that mode; this keeps their endpoints from staying reachable.
+ */
+const enableEmailSignIn = !authEnv.AUTH_DISABLE_EMAIL_PASSWORD;
+const enableMagicLink = enableEmailSignIn && authEnv.AUTH_ENABLE_MAGIC_LINK;
 const enabledSSOProviders = parseSSOProviders(authEnv.AUTH_SSO_PROVIDERS);
+/**
+ * Providers whose sign-ins may join an existing account by email even when the provider does
+ * not confirm that email. Empty unless the operator opts in, so a provider joins an account
+ * only with an email address it reports as verified.
+ */
+const trustedSSOProviders = resolveTrustedSSOProviders(
+  enabledSSOProviders,
+  authEnv.AUTH_TRUSTED_SSO_PROVIDERS,
+  resolveSSOProviderId,
+);
 
 const { socialProviders, genericOAuthProviders } = initBetterAuthSSOProviders();
+
+const createEmailOTPPlugin = () =>
+  emailOTP({
+    expiresIn: OTP_EXPIRES_IN,
+    otpLength: 6,
+    allowedAttempts: 3,
+    // Don't automatically send OTP on sign up - let mobile client manually trigger it
+    sendVerificationOnSignUp: false,
+    async sendVerificationOTP({ email, otp }) {
+      const emailService = new EmailService();
+
+      // For all OTP types, use the same template
+      // userName is optional and will be null since we don't have user context here
+      const template = getVerificationOTPEmailTemplate({
+        expiresInSeconds: OTP_EXPIRES_IN,
+        otp,
+        userName: null,
+      });
+
+      await emailService.sendMail({
+        to: email,
+        ...template,
+      });
+    },
+  });
 
 interface CustomBetterAuthOptions {
   /**
@@ -133,6 +178,7 @@ interface CustomBetterAuthOptions {
 
 export function defineConfig(customOptions: CustomBetterAuthOptions) {
   const cookieDomain = resolveCookieDomain(customOptions.cookieDomain);
+  const passkeyRelyingParty = getPasskeyRelyingParty();
 
   const secondaryStorage = createSecondaryStorage();
 
@@ -141,7 +187,7 @@ export function defineConfig(customOptions: CustomBetterAuthOptions) {
       accountLinking: {
         allowDifferentEmails: true,
         enabled: true,
-        trustedProviders: enabledSSOProviders,
+        trustedProviders: trustedSSOProviders,
       },
     },
 
@@ -321,46 +367,28 @@ export function defineConfig(customOptions: CustomBetterAuthOptions) {
       },
     },
     plugins: [
+      // Resolve a username typed on the sign-in page before any other plugin reads the email
+      usernameSignIn(),
       ...customOptions.plugins,
       deferredSessionRefresh(),
       changeEmailUniqueness(),
+      resetPasswordEmailBinding(),
       emailWhitelist(),
       expo(),
       admin(),
-      // Email OTP plugin for mobile verification
-      emailOTP({
-        expiresIn: OTP_EXPIRES_IN,
-        otpLength: 6,
-        allowedAttempts: 3,
-        // Don't automatically send OTP on sign up - let mobile client manually trigger it
-        sendVerificationOnSignUp: false,
-        async sendVerificationOTP({ email, otp }) {
-          const emailService = new EmailService();
-
-          // For all OTP types, use the same template
-          // userName is optional and will be null since we don't have user context here
-          const template = getVerificationOTPEmailTemplate({
-            expiresInSeconds: OTP_EXPIRES_IN,
-            otp,
-            userName: null,
-          });
-
-          await emailService.sendMail({
-            to: email,
-            ...template,
-          });
-        },
-      }),
-      passkey({
+      // Email OTP for mobile email verification and sign-in; an email sign-in method, so off in SSO-only mode
+      ...(enableEmailSignIn ? [createEmailOTPPlugin()] : []),
+      createPasskeyPlugin({
+        legacyRpID: passkeyRelyingParty?.legacyRpID,
         // Surfaced by the browser/OS passkey prompt ("Create a passkey for …"),
         // so a hardcoded value leaks the upstream brand into native UI that no
         // amount of in-app theming can reach.
         rpName: BRANDING_NAME,
         // Extract rpID from auth URL (e.g., 'lobehub.com' from 'https://lobehub.com')
         // Returns undefined if AUTH_URL is not set (e.g., in e2e tests)
-        rpID: getPasskeyRpID(),
+        rpID: passkeyRelyingParty?.rpID ?? getPasskeyRpID(),
         // Keep Android APK origins aligned with the public Digital Asset Links declaration.
-        origin: getPasskeyOrigins(),
+        origin: getPasskeyOrigins(passkeyRelyingParty?.origins),
       }),
       ...(genericOAuthProviders.length > 0
         ? [

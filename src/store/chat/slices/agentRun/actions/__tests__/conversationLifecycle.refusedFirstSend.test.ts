@@ -61,7 +61,7 @@ describe('sendMessage refused by the server on a new topic', () => {
     act(() => {
       useChatStore.setState({
         activeAgentId: agentId,
-        activeTopicId: null,
+        activeTopicId: null as unknown as string | undefined,
         executeClientAgent: vi.fn(),
         executeGatewayAgent: vi.fn().mockRejectedValue(new Error('AgentConcurrencyLimitExceeded')),
         isGatewayModeEnabled: () => true,

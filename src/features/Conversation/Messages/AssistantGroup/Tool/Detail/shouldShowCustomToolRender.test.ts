@@ -1,4 +1,9 @@
+import {
+  ImageGenerationApiName,
+  ImageGenerationIdentifier,
+} from '@lobechat/builtin-tool-image-generation';
 import { LobeAgentApiName, LobeAgentIdentifier } from '@lobechat/builtin-tool-lobe-agent';
+import { WebBrowsingApiName, WebBrowsingManifest } from '@lobechat/builtin-tool-web-browsing';
 import { describe, expect, it } from 'vitest';
 
 import { shouldShowCustomToolRender } from './shouldShowCustomToolRender';
@@ -19,10 +24,51 @@ describe('shouldShowCustomToolRender', () => {
     ).toBe(true);
   });
 
+  it('keeps the custom PageContent card for a failed crawl carrying structured results', () => {
+    expect(
+      shouldShowCustomToolRender({
+        apiName: WebBrowsingApiName.crawlSinglePage,
+        identifier: WebBrowsingManifest.identifier,
+        result: {
+          error: { message: 'Blocked', type: 'BlockedPageError' },
+          state: { results: [{ crawler: 'jina', data: { errorType: 'BlockedPageError' } }] },
+        },
+        showCustomToolRender: true,
+      }),
+    ).toBe(true);
+  });
+
   it('uses the generic error renderer when there is no child thread to open', () => {
     expect(shouldShowCustomToolRender({ ...subAgent, result: { error: 'Child failed' } })).toBe(
       false,
     );
+  });
+
+  it('keeps the custom renderer for failed generateImage and getImageGenerationStatus calls', () => {
+    expect(
+      shouldShowCustomToolRender({
+        apiName: ImageGenerationApiName.generateImage,
+        identifier: ImageGenerationIdentifier,
+        result: { error: { message: 'Image failed' } },
+        showCustomToolRender: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldShowCustomToolRender({
+        apiName: ImageGenerationApiName.getImageGenerationStatus,
+        identifier: ImageGenerationIdentifier,
+        result: { error: { message: 'Status failed' } },
+        showCustomToolRender: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldShowCustomToolRender({
+        apiName: ImageGenerationApiName.listImageModels,
+        identifier: ImageGenerationIdentifier,
+        result: { error: { message: 'List failed' } },
+        showCustomToolRender: true,
+      }),
+    ).toBe(false);
   });
 
   it('keeps generic error rendering for other tools', () => {
@@ -33,6 +79,34 @@ describe('shouldShowCustomToolRender', () => {
         result: { error: 'Todo update failed', state: { threadId: 'thd_saved' } },
       }),
     ).toBe(false);
+  });
+
+  it('keeps the custom renderer for a failed generateImage call with generation records', () => {
+    expect(
+      shouldShowCustomToolRender({
+        apiName: ImageGenerationApiName.generateImage,
+        identifier: ImageGenerationIdentifier,
+        result: {
+          error: { message: 'One or more image generations failed.' },
+          state: {
+            generations: [{ asyncTaskId: 'task-1', generationId: 'gen-1', status: 'error' }],
+          },
+        },
+        showCustomToolRender: true,
+      }),
+    ).toBe(true);
+
+    expect(
+      shouldShowCustomToolRender({
+        apiName: ImageGenerationApiName.generateImage,
+        identifier: ImageGenerationIdentifier,
+        result: {
+          error: { message: 'Invalid arguments' },
+          state: { generations: [] },
+        },
+        showCustomToolRender: true,
+      }),
+    ).toBe(true);
   });
 
   it('respects the caller setting and ordinary success results', () => {

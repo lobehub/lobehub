@@ -222,9 +222,10 @@ describe('createCommonSlice', () => {
       );
       await waitFor(() => expect(userService.getUserState).toHaveBeenCalled());
 
-      // Identity / workspace switch while the previous scope's bootstrap is in
-      // flight: its failure belongs to the scope left behind.
-      vi.mocked(cacheScope.get).mockReturnValue('user-common-test:other-workspace');
+      // Identity switch while the previous identity's bootstrap is in flight:
+      // its failure belongs to the identity left behind. (A workspace switch
+      // keeps the identity's bootstrap, so it is not a scope change here.)
+      vi.mocked(cacheScope.get).mockReturnValue('other-user:personal');
       await act(async () => {
         rejectBootstrap(new Error('previous identity failed'));
       });

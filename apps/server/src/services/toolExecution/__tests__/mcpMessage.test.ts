@@ -129,7 +129,7 @@ describe('MCP message ownership without elicitation', () => {
       // Let the execution service create the row during dispatch, after the
       // shared executor's initial replay lookup has already found no result.
       const ensured = vi.spyOn(McpElicitationService.prototype, 'ensureToolMessage');
-      await createAgentRuntimeExecutors(host).call_tool(
+      await createAgentRuntimeExecutors(host).call_tool!(
         {
           type: 'call_tool',
           payload: { parentMessageId: identity.assistantMessageId, toolCalling: tool },

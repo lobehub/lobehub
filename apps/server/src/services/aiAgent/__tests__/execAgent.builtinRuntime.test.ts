@@ -33,7 +33,7 @@ const {
   mockCreateOperation,
   mockGetAgentConfig,
   mockGetBuiltinAgent,
-  mockGetInfoForAIGeneration,
+  mockGetUserSettings,
   mockGetModelMetadata,
   mockGetUserPreference,
   mockIsAgentSignalEnabledForUser,
@@ -47,7 +47,7 @@ const {
   mockCreateOperation: vi.fn(),
   mockGetAgentConfig: vi.fn(),
   mockGetBuiltinAgent: vi.fn(),
-  mockGetInfoForAIGeneration: vi.fn(),
+  mockGetUserSettings: vi.fn(),
   mockGetModelMetadata: vi.fn(),
   mockGetUserPreference: vi.fn(),
   mockIsAgentSignalEnabledForUser: vi.fn(),
@@ -177,9 +177,8 @@ vi.mock('@/database/models/thread', () => ({
 
 vi.mock('@/database/models/user', () => ({
   UserModel: class {
-    static getInfoForAIGeneration = mockGetInfoForAIGeneration;
     getUserPreference = mockGetUserPreference;
-    getUserSettings = vi.fn().mockResolvedValue(undefined);
+    getUserSettings = mockGetUserSettings;
   },
 }));
 
@@ -244,6 +243,7 @@ vi.mock('@/server/services/composio', () => ({
 vi.mock('@/server/services/file', () => ({
   FileService: vi.fn().mockImplementation(function () {
     return {
+      getFileAccessUrl: (file: { url?: string | null }) => Promise.resolve(file.url || ''),
       getFullFileUrl: (path: string | null) => Promise.resolve(path || ''),
       uploadFromUrl: vi.fn(),
     };
@@ -311,10 +311,7 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
     mockIsSandboxAvailableForUser.mockResolvedValue(true);
     mockResolveTask.mockResolvedValue(null);
     mockToolState.enabledToolIds = [];
-    mockGetInfoForAIGeneration.mockResolvedValue({
-      preferredReplyLanguage: 'en-US',
-      userName: 'Test User',
-    });
+    mockGetUserSettings.mockResolvedValue({ general: { responseLanguage: 'en-US' } });
     mockGetModelMetadata.mockResolvedValue(undefined);
     mockToolsEnv.MULTIMODAL_UNDERSTANDING_MODEL = 'vision-model';
     mockToolsEnv.MULTIMODAL_UNDERSTANDING_PROVIDER = 'test-provider';
@@ -559,7 +556,11 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
     expect(mockMessageCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         content: 'Hello',
-        metadata: { conversationMode: 'agent', trigger: RequestTrigger.Onboarding },
+        metadata: {
+          conversationMode: 'agent',
+          sentAt: { time: expect.any(String), timezone: expect.any(String) },
+          trigger: RequestTrigger.Onboarding,
+        },
         role: 'user',
       }),
       undefined,
@@ -683,7 +684,10 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
   });
 
   describe('agent.user.message signal gate', () => {
-    const runWithAgent = async (agent: { chatConfig: Record<string, unknown>; slug: string }) => {
+    const runWithAgent = async (
+      agent: { chatConfig: Record<string, unknown>; slug: string },
+      run: Partial<Parameters<AiAgentService['execAgent']>[0]> = {},
+    ) => {
       mockGetAgentConfig.mockResolvedValue({
         ...agent,
         id: 'agent-gate',
@@ -693,7 +697,12 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
         systemRole: '',
       });
 
-      await service.execAgent({ agentId: 'agent-gate', prompt: 'Hello' });
+      await service.execAgent({
+        agentId: 'agent-gate',
+        prompt: 'Hello',
+        trigger: RequestTrigger.Chat,
+        ...run,
+      });
 
       return vi
         .mocked(enqueueAgentSignalSourceEvent)
@@ -720,6 +729,65 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
       const calls = await runWithAgent({ chatConfig: {}, slug: 'inbox' });
 
       expect(calls).toHaveLength(1);
+    });
+
+    it('enqueues in the workspace the turn runs in', async () => {
+      service = new AiAgentService(mockDb, userId, { workspaceId: 'ws-1' });
+
+      const calls = await runWithAgent({ chatConfig: {}, slug: 'custom-agent' });
+
+      expect(calls).toHaveLength(1);
+      expect(calls[0][1]).toEqual({ agentId: 'agent-gate', userId, workspaceId: 'ws-1' });
+    });
+
+    it('enqueues a personal turn without a workspace', async () => {
+      const calls = await runWithAgent({ chatConfig: {}, slug: 'custom-agent' });
+
+      expect(calls[0][1].workspaceId).toBeUndefined();
+    });
+
+    it.each([
+      ['a Channel run', { trigger: 'channel' }],
+      ['a scheduled run', { trigger: RequestTrigger.Cron }],
+      ['a task run', { trigger: RequestTrigger.Task }],
+      ['a sub-agent', { appContext: { isSubAgent: true, isolationThread: true } }],
+      [
+        'a stranger messaging the bot',
+        {
+          botContext: {
+            applicationId: 'app-1',
+            isOwner: false,
+            platform: 'discord',
+            platformThreadId: 'thread-1',
+            senderExternalUserId: 'stranger-1',
+          },
+          trigger: RequestTrigger.Bot,
+        },
+      ],
+    ])('does not feed the signal channel for %s', async (_, run) => {
+      service = new AiAgentService(mockDb, userId, { workspaceId: 'ws-1' });
+
+      const calls = await runWithAgent({ chatConfig: {}, slug: 'custom-agent' }, run);
+
+      expect(mockCreateOperation).toHaveBeenCalledOnce();
+      expect(calls).toHaveLength(0);
+    });
+
+    it('logs a failed enqueue and still runs the turn', async () => {
+      const error = new Error('agent not found');
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.mocked(enqueueAgentSignalSourceEvent).mockRejectedValueOnce(error);
+
+      await runWithAgent({ chatConfig: {}, slug: 'custom-agent' });
+
+      expect(mockCreateOperation).toHaveBeenCalledOnce();
+      await vi.waitFor(() =>
+        expect(consoleError).toHaveBeenCalledWith(
+          '[AgentSignal] Failed to enqueue the user message source event:',
+          error,
+        ),
+      );
+      consoleError.mockRestore();
     });
 
     it('marks the first message of a conversation as the conversation root', async () => {

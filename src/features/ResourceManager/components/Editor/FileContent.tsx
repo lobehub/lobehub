@@ -3,9 +3,11 @@
 import { Flexbox } from '@lobehub/ui';
 import { memo } from 'react';
 
+import Loading from '@/components/Loading/CircleLoading';
 import FileViewer from '@/features/FileViewer';
 import ImageEditTools from '@/features/FileViewer/ImageEditTools';
-import { fileManagerSelectors, useFileStore } from '@/store/file';
+
+import { useFileDetail } from './useFileDetail';
 
 interface FilePreviewerProps {
   fileId?: string;
@@ -13,18 +15,20 @@ interface FilePreviewerProps {
 }
 
 const FilePreviewer = memo<FilePreviewerProps>(({ fileId, onClose }) => {
-  const useFetchKnowledgeItem = useFileStore((s) => s.useFetchKnowledgeItem);
-  const { data: fetchedFile } = useFetchKnowledgeItem(fileId);
-  const file = useFileStore(fileManagerSelectors.getFileById(fileId));
+  const { Editor, file, isLoading } = useFileDetail(fileId);
 
-  const displayFile = file || fetchedFile;
+  if (!fileId) return null;
+  if (isLoading) return <Loading />;
+  if (!file) return null;
 
-  if (!fileId || !displayFile) return null;
+  const viewer = <FileViewer {...file} imageTools={<ImageEditTools />} onClose={onClose} />;
+  // An editor has its own toolbar and scrolling, so it takes the whole page.
+  if (Editor) return <Editor fallback={viewer} />;
 
   return (
     <Flexbox height={'100%'} width={'100%'}>
       <Flexbox flex={1} height={'100%'} style={{ overflow: 'auto' }}>
-        <FileViewer {...displayFile} imageTools={<ImageEditTools />} onClose={onClose} />
+        {viewer}
       </Flexbox>
     </Flexbox>
   );

@@ -281,6 +281,18 @@ export class CoalescingBatchIngester {
     this.batcher.push(event);
   }
 
+  /**
+   * Send the operation heartbeat. It rides the queue while uploads go through,
+   * as every other event does. While the head batch keeps failing it goes in a
+   * request of its own instead: queued, it waited behind that batch, so a run
+   * whose output the edge kept refusing also stopped renewing its lease and was
+   * declared dead an hour later.
+   */
+  heartbeat(event: AgentStreamEvent): void {
+    if (this.batcher.uploadFailing) this.batcher.sendOutOfBand([event]);
+    else this.push(event);
+  }
+
   /** Flush pending snapshots and retry queued batches before `sink.finish`. */
   async drain(): Promise<void> {
     // Drain queues everything with `force`, so a deferred wake-up is moot.

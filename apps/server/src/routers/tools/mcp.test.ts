@@ -158,7 +158,7 @@ describe('tools mcpRouter.getStreamableMcpServerManifest', () => {
       undefined,
       undefined,
       undefined,
-      { mcpApps: enabled },
+      { mcpApps: enabled, owner: { userId: 'user-1', workspaceId: undefined } },
     );
   });
 });
@@ -199,6 +199,9 @@ describe('tools mcpRouter.readUiResource', () => {
       view,
     );
 
-    expect(mockReadUiResource).toHaveBeenCalledWith(params, 'ui://weather/view.html');
+    expect(mockReadUiResource).toHaveBeenCalledWith(params, 'ui://weather/view.html', {
+      userId: 'user-1',
+      workspaceId: undefined,
+    });
   });
 });

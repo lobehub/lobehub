@@ -35,6 +35,9 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
    */
   disableContextCaching?: boolean;
 
+  /** Vault keys opted out for this agent. Existing and new credentials default to enabled. */
+  disabledCredentialKeys?: string[];
+
   /**
    * Whether to enable adaptive thinking (Claude Opus 4.6)
    */
@@ -108,11 +111,6 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
   imageResolution2?: '512' | '1K' | '2K' | '4K';
   inputTemplate?: string;
 
-  /**
-   * Whether to preserve and pass historical thinking content to the model
-   * (provider support required, e.g. Qwen preserve_thinking)
-   */
-  preserveThinking?: boolean;
   reasoningBudgetToken?: number;
   /**
    * Reasoning budget token for models with 32k max (GLM-5/GLM-4.7)
@@ -146,6 +144,13 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
    * - 'manual': Only user-selected tools/skills are active, giving precise control.
    */
   skillActivateMode?: 'auto' | 'manual';
+
+  /**
+   * How the agent talks: its tone, wording and catchphrases ("dry humour, short sentences").
+   * Read by its replies and by the acknowledgement that opens one, which never sees the system
+   * role. Says nothing about what the agent does. Empty or unset adds nothing.
+   */
+  speakingStyle?: string;
 
   /**
    * Output text verbosity control
@@ -184,7 +189,20 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
   urlContext?: boolean;
 
   useModelBuiltinSearch?: boolean;
+
+  /**
+   * The agent's own word for working (e.g. "Drafting"), shown in place of the default
+   * "Working" wherever its reply in progress is described, such as a Channel's typing line.
+   * Empty or unset keeps the default.
+   */
+  workingStatusText?: string;
 }
+
+/** Longest `workingStatusText` an agent may set; it shares one line with the agent's name. */
+export const WORKING_STATUS_TEXT_MAX_LENGTH = 20;
+
+/** Longest `speakingStyle` an agent may set; every reply and every opening line carries it. */
+export const SPEAKING_STYLE_MAX_LENGTH = 500;
 
 /**
  * Zod schema for RuntimeEnvConfig
@@ -214,6 +232,7 @@ export const SelfIterationChatConfigSchema = z.object({
 export const AgentChatConfigSchema = z
   .object({
     disableContextCaching: z.boolean().optional(),
+    disabledCredentialKeys: z.array(z.string()).optional(),
     enableAdaptiveThinking: z.boolean().optional(),
     enableAgentMode: z.boolean().optional(),
     toolMode: z.enum(['agent', 'chat', 'custom']).optional(),
@@ -233,7 +252,6 @@ export const AgentChatConfigSchema = z
     imageResolution: z.enum(['1K', '2K', '4K', '8K']).optional(),
     imageResolution2: z.enum(['512', '1K', '2K', '4K']).optional(),
     runtimeEnv: RuntimeEnvConfigSchema.optional(),
-    preserveThinking: z.boolean().optional(),
     reasoningBudgetToken: z.number().optional(),
     reasoningBudgetToken32k: z.number().optional(),
     reasoningBudgetToken80k: z.number().optional(),
@@ -247,6 +265,7 @@ export const AgentChatConfigSchema = z
       .optional(),
     searchMode: z.enum(['off', 'on', 'auto']).optional(),
     skillActivateMode: z.enum(['auto', 'manual']).optional(),
+    speakingStyle: z.string().max(SPEAKING_STYLE_MAX_LENGTH).optional(),
     textVerbosity: z.enum(['low', 'medium', 'high']).optional(),
     thinking: z.enum(['disabled', 'auto', 'enabled']).optional(),
     thinkingBudget: z.number().optional(),
@@ -257,6 +276,7 @@ export const AgentChatConfigSchema = z
     topicSources: z.array(z.string()).optional(),
     urlContext: z.boolean().optional(),
     useModelBuiltinSearch: z.boolean().optional(),
+    workingStatusText: z.string().max(WORKING_STATUS_TEXT_MAX_LENGTH).optional(),
   })
   .merge(MemoryChatConfigSchema)
   .merge(SelfIterationChatConfigSchema);

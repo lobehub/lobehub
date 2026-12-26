@@ -24,7 +24,12 @@ import { lambdaClient } from '@/libs/trpc/client';
 import { discoverService } from '@/services/discover';
 import { type LocalMcpTool, mcpService } from '@/services/mcp';
 import type { StoreSetter } from '@/store/types';
-import { ConnectorOAuthError, waitForConnectorOAuth } from '@/utils/connectorOAuth';
+import {
+  acceptsConnectorCallbackUrl,
+  type ConnectorAuthorization,
+  ConnectorOAuthError,
+  waitForConnectorOAuth,
+} from '@/utils/connectorOAuth';
 
 import type { ToolStore } from '../../store';
 import {
@@ -473,9 +478,9 @@ export class ConnectorActionImpl {
       // server could sync with. Migration mode has no connected baseline, so
       // every OAuth save takes this path, including one replacing an expired token.
       if (overrides?.auth?.type === 'oauth2') {
-        const authorizationUrl = await this.#get().startConnectorOAuth(migrated.id);
+        const authorization = await this.#get().startConnectorOAuth(migrated.id);
         try {
-          await waitForConnectorOAuth(oauthPopup, migrated.id, authorizationUrl);
+          await waitForConnectorOAuth(oauthPopup, migrated.id, authorization);
         } catch (error) {
           const dismissedConnected =
             error instanceof ConnectorOAuthError &&
@@ -552,6 +557,7 @@ export class ConnectorActionImpl {
       options.signal?.throwIfAborted();
       const started = await lambdaClient.connector.startOAuth.mutate(
         {
+          acceptsCallbackUrl: await acceptsConnectorCallbackUrl(),
           id: connectorId,
           link,
         },
@@ -561,7 +567,7 @@ export class ConnectorActionImpl {
       const reported = await waitForConnectorOAuth(
         options.popup,
         connectorId,
-        started.authorizationUrl,
+        started,
         options.signal,
         link.mode === 'add',
       );
@@ -631,12 +637,15 @@ export class ConnectorActionImpl {
 
   /**
    * Begin the OAuth authorization-code flow for a custom connector and return
-   * the authorize URL for the caller to open in a popup. Resolves the client
+   * what `waitForConnectorOAuth` needs to open it and see it finish. Resolves the client
    * on the server: pre-registration, a Client ID Metadata Document, or DCR.
    */
-  startConnectorOAuth = async (id: string): Promise<string> => {
-    const { authorizationUrl } = await lambdaClient.connector.startOAuth.mutate({ id });
-    return authorizationUrl;
+  startConnectorOAuth = async (id: string): Promise<ConnectorAuthorization> => {
+    const { authorizationUrl, callbackUrl } = await lambdaClient.connector.startOAuth.mutate({
+      acceptsCallbackUrl: await acceptsConnectorCallbackUrl(),
+      id,
+    });
+    return { authorizationUrl, callbackUrl };
   };
 
   /**
@@ -675,6 +684,7 @@ export class ConnectorActionImpl {
       oidcConfig?: {
         clientId?: string;
         clientSecret?: string;
+        redirectUri?: string;
         scheme?: 'pre_registration' | 'dcr' | 'client_id_metadata_document';
       } | null;
       /** Puts back the source a failed install's `createConnector` moved the row off. */

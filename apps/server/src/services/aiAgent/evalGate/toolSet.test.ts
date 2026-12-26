@@ -36,6 +36,28 @@ describe('applyEvalGateToToolSet', () => {
     expect(JSON.stringify(toolSet)).toBe(before);
   });
 
+  it('keeps a renamed builtin that the case lists by its old id', () => {
+    const toolSet = buildToolSet([
+      { apis: [{ name: 'calculate' }], identifier: 'builtin-calculator' },
+      { apis: [{ name: 'search' }], identifier: 'notion', type: 'mcp' },
+    ]);
+
+    applyEvalGateToToolSet(toolSet, ['lobe-calculator']);
+
+    expect(Object.keys(toolSet.manifestMap)).toEqual(['builtin-calculator']);
+  });
+
+  it('keeps only the mock when the case binds one under the old id', () => {
+    const toolSet = buildToolSet([
+      { apis: [{ name: 'calculate' }], identifier: 'builtin-calculator' },
+      { apis: [{ name: 'calculate' }], identifier: 'lobe-calculator', type: 'mcp' },
+    ]);
+
+    applyEvalGateToToolSet(toolSet, ['lobe-calculator']);
+
+    expect(Object.keys(toolSet.manifestMap)).toEqual(['lobe-calculator']);
+  });
+
   it('empties the set when the case declares no tools at all', () => {
     const toolSet = buildToolSet([
       { apis: [{ name: 'search' }], identifier: 'notion', type: 'mcp' },

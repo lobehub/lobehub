@@ -1,6 +1,7 @@
 import type {
   AgentSenderMetadata,
   ComposerUserMessageMetadata,
+  SentAtMetadata,
   SourceDeviceMetadata,
 } from '@lobechat/types';
 import { RequestTrigger } from '@lobechat/types';
@@ -17,6 +18,8 @@ export interface UserTurnMetadataInput {
   hasMentionedAgents?: boolean;
   selectedSkillIds?: string[];
   selectedToolIds?: string[];
+  /** When the user sent the message, in their timezone (`resolveSentAt`). */
+  sentAt?: SentAtMetadata;
   /** The sender's verified device (`resolveSourceDevice`). */
   sourceDevice?: SourceDeviceMetadata;
   steer?: boolean;
@@ -37,13 +40,21 @@ export const buildUserTurnMetadata = ({
   hasMentionedAgents,
   selectedSkillIds,
   selectedToolIds,
+  sentAt,
   sourceDevice,
   steer,
   trigger,
 }: UserTurnMetadataInput) => {
-  // Server-owned: only the verified `sourceDevice` below may set it.
-  const { sourceDevice: _clientSourceDevice, ...composer } = (composerMetadata ??
-    {}) as ComposerUserMessageMetadata & { sourceDevice?: unknown };
+  // Server-owned: only the verified `sourceDevice` and the server's `sentAt`
+  // below may set them.
+  const {
+    sentAt: _clientSentAt,
+    sourceDevice: _clientSourceDevice,
+    ...composer
+  } = (composerMetadata ?? {}) as ComposerUserMessageMetadata & {
+    sentAt?: unknown;
+    sourceDevice?: unknown;
+  };
   const effectiveSelectedToolIds = [
     ...(selectedToolIds ?? []),
     ...(hasMentionedAgents ? ['lobe-agent-management'] : []),
@@ -72,6 +83,9 @@ export const buildUserTurnMetadata = ({
     // The machine the user sent from: `auto` routes to it and the model is
     // told which machine the user is on (`SourceDeviceInjector`).
     ...(sourceDevice ? { sourceDevice } : undefined),
+    // When the user sent it: every user message carries a `<sent_at>` tag
+    // rendered from this stamp (`SentAtInjector`), the same on every replay.
+    ...(sentAt ? { sentAt } : undefined),
     // A message that steered the running turn directly renders as that turn's
     // continuation; the client's optimistic row is replaced by this one. A
     // follow-up that waited in queue starts its own turn and is not marked.

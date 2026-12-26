@@ -1,6 +1,8 @@
 import { ReasoningEffortLevelSchema } from 'model-bank/aiModel';
 import { z } from 'zod';
 
+import { ClientMetadataSchema } from './client-metadata.type';
+
 /**
  * Text and structured-output (JSON) generation on the public REST API: one
  * completion, no tools, no conversation stored — what `lh generate text` and
@@ -49,6 +51,7 @@ const MessageSchema = z.union([
 const TextGenerationInputSchema = z
   .object({
     maxTokens: z.number().int().positive().optional().describe('Maximum output tokens.'),
+    metadata: ClientMetadataSchema.optional(),
     messages: z
       .array(MessageSchema)
       .min(1)

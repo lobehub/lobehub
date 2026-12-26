@@ -287,16 +287,21 @@ describe('buildTaskPrompt unresolved checks', () => {
       .returning();
     await db.insert(verifyCheckResults).values(
       [
-        { checkItemId: 'rebased', status: 'passed', verdict: 'passed', verifyRunId: judged.id },
         {
-          checkItemId: 'evidence',
-          status: 'failed',
-          suggestion: 'Capture the account switch run and the no-data loading contrast.',
-          verdict: 'failed',
+          checkItemId: 'rebased',
+          status: 'passed' as const,
+          verdict: 'passed' as const,
           verifyRunId: judged.id,
         },
-        { checkItemId: 'rebased', status: 'pending', verifyRunId: unjudged.id },
-        { checkItemId: 'evidence', status: 'pending', verifyRunId: unjudged.id },
+        {
+          checkItemId: 'evidence',
+          status: 'failed' as const,
+          suggestion: 'Capture the account switch run and the no-data loading contrast.',
+          verdict: 'failed' as const,
+          verifyRunId: judged.id,
+        },
+        { checkItemId: 'rebased', status: 'pending' as const, verifyRunId: unjudged.id },
+        { checkItemId: 'evidence', status: 'pending' as const, verifyRunId: unjudged.id },
       ].map((row) => ({ ...row, userId, verifierType: 'agent' as const })),
     );
 

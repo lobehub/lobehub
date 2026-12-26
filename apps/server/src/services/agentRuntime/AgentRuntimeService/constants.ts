@@ -66,3 +66,15 @@ export const STEP_LOCK_RETRY_BASE_DELAY_MS = 15_000;
  * holds the lock for minutes no longer strands the delivery waiting behind it.
  */
 export const STEP_LOCK_RETRY_MAX_DELAY_MS = 120_000;
+
+/**
+ * How long a device completion may keep asking for a resend while its call has
+ * no placeholder and the run is still executing steps. The park writes the
+ * placeholder as soon as the device's `runCommand` reply is back, so a real race
+ * resolves within seconds; past this, the step that dispatched the call has
+ * moved on without parking it and the placeholder will never be written.
+ */
+export const DEFERRED_SHELL_MISS_GRACE_MS = 2 * 60 * 1000;
+
+/** Keeps the first-miss mark for as long as a device may still resend (its 2h max age). */
+export const DEFERRED_SHELL_MISS_TTL_SECONDS = 3 * 3600;

@@ -2,6 +2,8 @@ import type { MessagePatchData } from '@lobechat/agent-gateway-client';
 import type { AgentState } from '@lobechat/agent-runtime';
 import type { UIChatMessage } from '@lobechat/types';
 
+import { timeCpu } from '@/server/utils/agentLoopObservation';
+
 import {
   buildProjectedMessagePatch,
   fillCompressedGroupUpserts,
@@ -53,10 +55,8 @@ export async function publishStepMessagePatch(
     stepIndex: number;
   },
 ): Promise<void> {
-  let patch: MessagePatchData | undefined = buildProjectedMessagePatch(
-    before,
-    after,
-    stepIndex + 1,
+  let patch: MessagePatchData | undefined = timeCpu('messagePatch.diff', () =>
+    buildProjectedMessagePatch(before, after, stepIndex + 1),
   );
   if (hasCompressedGroupUpsert(patch)) {
     const withMembers = await deps.queryUiMessages(state, { skipWorks: true });

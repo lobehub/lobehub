@@ -1080,7 +1080,7 @@ describe('GatewayActionImpl', () => {
         const clients: ReturnType<typeof createMockClient>[] = [];
         action.createClient = vi.fn(() => {
           const client = createMockClient();
-          client.disconnect.mockImplementation(() => client.emitEvent('disconnected'));
+          vi.mocked(client.disconnect).mockImplementation(() => client.emitEvent('disconnected'));
           clients.push(client);
           return client;
         });

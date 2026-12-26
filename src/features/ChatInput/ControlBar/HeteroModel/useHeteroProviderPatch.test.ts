@@ -22,6 +22,12 @@ vi.mock('@/store/agent', () => ({
   useAgentStore: (selector: (value: typeof state.agent) => unknown) => selector(state.agent),
 }));
 
+const stagePin = vi.hoisted(() => vi.fn());
+
+vi.mock('@/store/chat/heteroMemberPin', () => ({
+  stageHeteroMemberPin: stagePin,
+}));
+
 vi.mock('@/store/chat', () => ({
   useChatStore: (selector: (value: typeof state.chat) => unknown) => selector(state.chat),
 }));
@@ -31,6 +37,7 @@ describe('useHeteroProviderPatch', () => {
     state.agent.updateAgentConfigById.mockReset();
     state.chat.activeTopicId = 'topic-a';
     state.chat.updateTopicHeteroPin.mockReset();
+    stagePin.mockReset();
     state.composerTopicId = undefined;
   });
 
@@ -187,6 +194,71 @@ describe('useHeteroProviderPatch', () => {
       agencyConfig: {
         heterogeneousProvider: { args: undefined, model: 'next-default' },
       },
+    });
+  });
+
+  describe('a member of a shared Workspace Agent', () => {
+    const member = (canSelectModel = true) => ({ canSelectModel, selectModel: vi.fn() });
+
+    it('saves their own model and stages effort for the next topic, never the Agent default', async () => {
+      state.composerTopicId = null;
+      const selection = member();
+      const { result } = renderHook(() =>
+        useHeteroProviderPatch({
+          agentId: 'agent-a',
+          enabled: true,
+          member: selection,
+          provider: { effort: 'high', model: 'opus', type: 'claude-code' },
+        }),
+      );
+
+      await act(() => result.current({ effort: 'low', model: 'sonnet' }));
+
+      expect(selection.selectModel).toHaveBeenCalledWith({
+        model: 'sonnet',
+        provider: 'claude-code',
+      });
+      expect(stagePin).toHaveBeenCalledWith('agent-a', { effort: 'low', speed: undefined });
+      expect(state.agent.updateAgentConfigById).not.toHaveBeenCalled();
+    });
+
+    it('pins the topic but drops the model when the Agent fixes it', async () => {
+      state.composerTopicId = 'topic-a';
+      const selection = member(false);
+      const { result } = renderHook(() =>
+        useHeteroProviderPatch({
+          agentId: 'agent-a',
+          enabled: true,
+          member: selection,
+          provider: { model: 'opus', type: 'claude-code' },
+        }),
+      );
+
+      await act(() => result.current({ effort: 'max', model: 'sonnet' }));
+
+      expect(state.chat.updateTopicHeteroPin).toHaveBeenCalledWith('topic-a', {
+        effort: 'max',
+        model: undefined,
+        provider: 'claude-code',
+      });
+      expect(selection.selectModel).not.toHaveBeenCalled();
+      expect(state.agent.updateAgentConfigById).not.toHaveBeenCalled();
+    });
+
+    it('never writes the Agent-level mode', async () => {
+      state.composerTopicId = 'topic-a';
+      const { result } = renderHook(() =>
+        useHeteroProviderPatch({
+          agentId: 'agent-a',
+          enabled: true,
+          member: member(),
+          provider: { type: 'amp' },
+        }),
+      );
+
+      await act(() => result.current({ mode: 'high' }));
+
+      expect(state.agent.updateAgentConfigById).not.toHaveBeenCalled();
     });
   });
 });

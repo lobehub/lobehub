@@ -109,8 +109,12 @@ describe('workspace settings useCategory', () => {
       WorkspaceSettingsTabs.Appearance,
       WorkspaceSettingsTabs.Hotkey,
       WorkspaceSettingsTabs.Conversation,
-      SettingsTabs.Memory,
     ]);
+    // A member's own memory settings close the Agent group, as in personal settings.
+    expect(
+      result.current.find((group) => group.key === WorkspaceSettingsGroupKey.Agent)?.items.at(-1)
+        ?.key,
+    ).toBe(SettingsTabs.Memory);
     expect(generalGroup?.items.map((item) => item.key)).not.toContain(
       WorkspaceSettingsTabs.Profile,
     );
@@ -120,6 +124,7 @@ describe('workspace settings useCategory', () => {
     );
 
     expect(systemGroup?.items.map((item) => item.key)).toEqual([
+      WorkspaceSettingsTabs.OAuthApps,
       WorkspaceSettingsTabs.Labs,
       WorkspaceSettingsTabs.About,
     ]);
@@ -153,7 +158,7 @@ describe('workspace settings useCategory', () => {
       wrapper: wrapperWithMcpEvents,
     });
     const orderedKeys = withConnection.current.map((group) => group.key);
-    // Runtime sits right under the Agent group that uses it, before Connection.
+    // Runtime sits under the Agent group that uses it, before Connection.
     expect(orderedKeys.indexOf(WorkspaceSettingsGroupKey.Resource)).toBe(
       orderedKeys.indexOf(WorkspaceSettingsGroupKey.Agent) + 1,
     );
@@ -180,12 +185,16 @@ describe('workspace settings useCategory', () => {
 
     const itemKeys = result.current.flatMap((group) => group.items.map((item) => item.key));
 
-    expect(itemKeys).not.toContain(WorkspaceSettingsTabs.OAuthApps);
 
     // Admin-or-higher reads the billing numbers; the pages keep the
     // money-moving controls behind the narrower manage_subscription gate.
-    expect(itemKeys).toContain(WorkspaceSettingsTabs.Credits);
     expect(itemKeys).toContain(WorkspaceSettingsTabs.Billing);
+    // The balance lives on Usage, like personal settings.
+    expect(itemKeys).not.toContain(WorkspaceSettingsTabs.Credits);
+    const usage = result.current
+      .flatMap((group) => group.items)
+      .find((item) => item.key === WorkspaceSettingsTabs.Usage);
+    expect(usage?.mergedTabs).toEqual([WorkspaceSettingsTabs.Credits]);
 
     const connectionGroup = withConnection.current.find(
       (group) => group.key === WorkspaceSettingsGroupKey.Connection,
@@ -206,14 +215,7 @@ describe('workspace settings useCategory', () => {
     expect(getItemKeys()).toContain(WorkspaceSettingsTabs.Devices);
   });
 
-  it('shows OAuth Apps when the Labs preference is enabled', () => {
-    useUserStore.setState({
-      preference: {
-        ...initialUserStoreState.preference,
-        lab: { ...initialUserStoreState.preference.lab, enableOAuthApps: true },
-      },
-    });
-
+  it('always shows OAuth Apps', () => {
     const { result } = renderHook(() => useWorkspaceSettingCategory(), { wrapper });
     const systemGroup = result.current.find(
       (group) => group.key === WorkspaceSettingsGroupKey.System,
@@ -252,27 +254,6 @@ describe('workspace settings useCategory', () => {
     );
 
     expect(systemGroup?.items.map((item) => item.key)).toEqual([
-      WorkspaceSettingsTabs.Labs,
-      WorkspaceSettingsTabs.About,
-    ]);
-  });
-
-  it('adds OAuth Apps to the viewer System group when the Labs preference is enabled', () => {
-    mocks.canCreateContent = false;
-    mocks.canManageWorkspace = false;
-    useUserStore.setState({
-      preference: {
-        ...initialUserStoreState.preference,
-        lab: { ...initialUserStoreState.preference.lab, enableOAuthApps: true },
-      },
-    });
-
-    const { result } = renderHook(() => useWorkspaceSettingCategory(), { wrapper });
-    const systemGroup = result.current.find(
-      (group) => group.key === WorkspaceSettingsGroupKey.System,
-    );
-
-    expect(systemGroup?.items.map((item) => item.key)).toEqual([
       WorkspaceSettingsTabs.OAuthApps,
       WorkspaceSettingsTabs.Labs,
       WorkspaceSettingsTabs.About,
@@ -288,6 +269,11 @@ describe('workspace settings useCategory', () => {
     expect(itemKeys).not.toContain(WorkspaceSettingsTabs.Billing);
     expect(itemKeys).toContain(WorkspaceSettingsTabs.Plans);
     expect(itemKeys).toContain(WorkspaceSettingsTabs.Usage);
+    const usage = renderHook(() => useWorkspaceSettingCategory(), { wrapper })
+      .result.current.flatMap((group) => group.items)
+      .find((item) => item.key === WorkspaceSettingsTabs.Usage);
+    // Members see plain usage: the balance is not theirs to read.
+    expect(usage?.mergedTabs).toBeUndefined();
   });
 
   it('lists Coding Plans right after Plans only where the business slot supplies it, for every role', () => {
@@ -302,7 +288,6 @@ describe('workspace settings useCategory', () => {
       WorkspaceSettingsTabs.Plans,
       WorkspaceSettingsTabs.CodingPlans,
       WorkspaceSettingsTabs.Usage,
-      WorkspaceSettingsTabs.Credits,
       WorkspaceSettingsTabs.Budget,
       WorkspaceSettingsTabs.Billing,
     ]);
@@ -341,8 +326,9 @@ describe('workspace settings useCategory account set', () => {
     const accountItems = result.current
       .filter((group) => group.scope === 'account')
       .flatMap((group) => group.items);
+    const allItems = result.current.flatMap((group) => group.items);
 
-    expect(accountItems.find((item) => item.key === SettingsTabs.Memory)?.href).toBe(
+    expect(allItems.find((item) => item.key === SettingsTabs.Memory)?.href).toBe(
       '/settings/memory',
     );
     expect(accountItems.find((item) => item.key === SettingsTabs.Referral)?.href).toBe(

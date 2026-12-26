@@ -1,3 +1,5 @@
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
+
 import { listDocumentsProjector, readDocumentProjector } from './projectors/agentDocuments';
 import { grepContentProjector } from './projectors/grepContent';
 import { runCommandProjector } from './projectors/localSystem';
@@ -40,12 +42,13 @@ const toolProjectors: Record<string, Record<string, ToolProjector>> = {
   'lobe-agent-documents': {
     listDocuments: listDocumentsProjector,
     readDocument: readDocumentProjector,
+    searchKnowledgeBase: searchKnowledgeBaseProjector,
   },
   // `grepContent` is the same tool on both hosts, down to the shared inspector.
   'lobe-cloud-sandbox': {
     grepContent: grepContentProjector,
   },
-  'lobe-knowledge-base': {
+  'builtin-knowledge-base': {
     searchKnowledgeBase: searchKnowledgeBaseProjector,
   },
   'lobe-local-system': {
@@ -89,14 +92,15 @@ const eventBodyUnused: ReadonlySet<string> = new Set([
   // `result.success`; a read is neither.
   'lobe-agent-documents/listDocuments',
   'lobe-agent-documents/readDocument',
+  'lobe-agent-documents/searchKnowledgeBase',
   // `lobe-cloud-sandbox` registers no hook, and `lobe-local-system`'s is scoped
   // to `runCommand`.
   'lobe-cloud-sandbox/grepContent',
   'lobe-local-system/grepContent',
   'lobe-local-system/readFile',
-  // `lobe-knowledge-base`, `lobe-user-memory` and `lobe-web-browsing` register
+  // `builtin-knowledge-base`, `lobe-user-memory` and `lobe-web-browsing` register
   // no hook at all.
-  'lobe-knowledge-base/searchKnowledgeBase',
+  'builtin-knowledge-base/searchKnowledgeBase',
   'lobe-user-memory/searchUserMemory',
   'lobe-web-browsing/crawlMultiPages',
   'lobe-web-browsing/crawlSinglePage',
@@ -107,7 +111,10 @@ const eventBodyUnused: ReadonlySet<string> = new Set([
 export const isToolEventBodyUnused = (
   identifier?: string | null,
   apiName?: string | null,
-): boolean => !!identifier && !!apiName && eventBodyUnused.has(`${identifier}/${apiName}`);
+): boolean =>
+  !!identifier &&
+  !!apiName &&
+  eventBodyUnused.has(`${normalizeBuiltinToolIdentifier(identifier)}/${apiName}`);
 
 export const getToolProjector = (
   identifier?: string | null,
@@ -115,7 +122,8 @@ export const getToolProjector = (
 ): ToolProjector | undefined => {
   if (!identifier || !apiName) return undefined;
 
-  return toolProjectors[identifier]?.[apiName];
+  // Rows written before a builtin tool was renamed carry its old id
+  return toolProjectors[normalizeBuiltinToolIdentifier(identifier)]?.[apiName];
 };
 
 /** Every `identifier/apiName` pair that currently has a projector. */

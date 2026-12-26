@@ -4,13 +4,33 @@ import { describe, expect, it } from 'vitest';
 import { formatMemorySearchResults } from './formatSearchResults';
 
 describe('formatMemorySearchResults', () => {
+  const baseContextFields = {
+    capturedAt: new Date('2024-01-01'),
+    firstSeenAt: null,
+    lastEvidenceAt: null,
+    nextSteps: null,
+    now: null,
+    openQuestions: null,
+    synthesizedAt: null,
+    userMemoryId: null,
+  };
+
+  const basePreferenceFields = {
+    appliesToEntityId: null,
+    capturedAt: new Date('2024-01-01'),
+    evidenceCount: 1,
+    evidenceSource: null,
+    holderEntityId: null,
+    lastEvidenceAt: null,
+    scope: null,
+  };
+
   it('should return empty results message when no memories found', () => {
     const result = formatMemorySearchResults({
       query: 'test query',
       results: {
         activities: [],
         contexts: [],
-        experiences: [],
         preferences: [],
       },
     });
@@ -25,6 +45,7 @@ describe('formatMemorySearchResults', () => {
         activities: [],
         contexts: [
           {
+            ...baseContextFields,
             accessedAt: new Date('2024-01-01'),
             associatedObjects: [{ name: 'React', type: UserMemoryContextObjectType.Application }],
             associatedSubjects: [{ name: 'John', type: UserMemoryContextSubjectType.Person }],
@@ -42,7 +63,6 @@ describe('formatMemorySearchResults', () => {
             userMemoryIds: null,
           },
         ],
-        experiences: [],
         preferences: [],
       },
     });
@@ -56,59 +76,30 @@ describe('formatMemorySearchResults', () => {
       results: {
         activities: [
           {
+            accessedAt: new Date('2024-01-01'),
+            associatedLocations: [],
+            associatedObjects: [],
+            associatedSubjects: [],
+            capturedAt: new Date('2024-01-01'),
             createdAt: new Date('2024-01-01'),
+            dossierId: null,
             endsAt: new Date('2024-01-01T11:00:00Z'),
             feedback: 'Great alignment',
             id: 'act-1',
+            injectable: true,
             metadata: null,
             narrative: 'Covered Q1 roadmap and risks',
             notes: 'Share slides after the call',
             startsAt: new Date('2024-01-01T10:00:00Z'),
             status: 'scheduled',
+            tags: ['meeting', 'Q1'],
             timezone: 'UTC',
             type: 'meeting',
             updatedAt: new Date('2024-01-01'),
             userMemoryId: null,
-            associatedLocations: [],
-            associatedObjects: [],
-            associatedSubjects: [],
-            tags: ['meeting', 'Q1'],
-            accessedAt: new Date('2024-01-01'),
           },
         ],
         contexts: [],
-        experiences: [],
-        preferences: [],
-      },
-    });
-
-    expect(result).toMatchSnapshot();
-  });
-
-  it('should format experience memories with full content', () => {
-    const result = formatMemorySearchResults({
-      query: 'debugging',
-      results: {
-        activities: [],
-        contexts: [],
-        experiences: [
-          {
-            accessedAt: new Date('2024-01-01'),
-            action: 'Used breakpoints instead of console.log',
-            createdAt: new Date('2024-01-01'),
-            id: 'exp-1',
-            keyLearning: 'Breakpoints save time in complex debugging',
-            metadata: null,
-            possibleOutcome: 'Faster debugging sessions',
-            reasoning: 'Console logs clutter the code',
-            scoreConfidence: 9,
-            situation: 'Debugging complex state issues',
-            tags: ['debugging', 'best-practice'],
-            type: 'lesson',
-            updatedAt: new Date('2024-01-01'),
-            userMemoryId: null,
-          },
-        ],
         preferences: [],
       },
     });
@@ -122,9 +113,9 @@ describe('formatMemorySearchResults', () => {
       results: {
         activities: [],
         contexts: [],
-        experiences: [],
         preferences: [
           {
+            ...basePreferenceFields,
             accessedAt: new Date('2024-01-01'),
             conclusionDirectives: 'Always use TypeScript strict mode',
             createdAt: new Date('2024-01-01'),
@@ -151,6 +142,7 @@ describe('formatMemorySearchResults', () => {
         activities: [],
         contexts: [
           {
+            ...baseContextFields,
             accessedAt: new Date('2024-01-01'),
             associatedObjects: null,
             associatedSubjects: null,
@@ -168,26 +160,9 @@ describe('formatMemorySearchResults', () => {
             userMemoryIds: null,
           },
         ],
-        experiences: [
-          {
-            accessedAt: new Date('2024-01-01'),
-            action: null,
-            createdAt: new Date('2024-01-01'),
-            id: 'exp-1',
-            keyLearning: 'Key learning',
-            metadata: null,
-            possibleOutcome: null,
-            reasoning: null,
-            scoreConfidence: null,
-            situation: 'Situation',
-            tags: null,
-            type: null,
-            updatedAt: new Date('2024-01-01'),
-            userMemoryId: null,
-          },
-        ],
         preferences: [
           {
+            ...basePreferenceFields,
             accessedAt: new Date('2024-01-01'),
             conclusionDirectives: 'Directive',
             createdAt: new Date('2024-01-01'),
@@ -214,6 +189,7 @@ describe('formatMemorySearchResults', () => {
         activities: [],
         contexts: [
           {
+            ...baseContextFields,
             accessedAt: new Date('2024-01-01'),
             associatedObjects: null,
             associatedSubjects: null,
@@ -231,7 +207,6 @@ describe('formatMemorySearchResults', () => {
             userMemoryIds: null,
           },
         ],
-        experiences: [],
         preferences: [],
       },
     });

@@ -191,6 +191,9 @@ describe('observeChatAttempt', () => {
     ['refusal', 'ModelRefusalError'],
     ['sensitive', 'ModelRefusalError'],
     ['end_turn', 'ModelEmptyError'],
+    ['max_tokens', 'ModelOutputLimitError'],
+    ['MAX_TOKENS', 'ModelOutputLimitError'],
+    ['length', 'ModelOutputLimitError'],
   ] as const)(
     'reports an empty completion stopped by %s as %s',
     async (finishReason, errorName) => {

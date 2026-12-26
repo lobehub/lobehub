@@ -1,3 +1,10 @@
+import type {
+  ExpertiseHistoryTopicItem,
+  ExpertiseHistoryTopicsCursor,
+  ExpertiseHistoryTopicsPage,
+  ExpertiseIngestHistoryOptions,
+} from '@lobechat/types';
+
 import { lambdaClient, withLlmRelay } from '@/libs/trpc/client';
 import { oneShotRelay, type OneShotRelayHandle } from '@/services/llmRelay';
 import { useUserStore } from '@/store/user';
@@ -50,6 +57,11 @@ export type UpdateRuleInput = Omit<
   Parameters<typeof lambdaClient.expertise.updateRule.mutate>[0],
   'lessonId'
 >;
+
+export type HistoryTopicsPage = ExpertiseHistoryTopicsPage;
+export type HistoryTopicItem = ExpertiseHistoryTopicItem;
+export type HistoryTopicsCursor = ExpertiseHistoryTopicsCursor;
+export type IngestHistoryOptions = ExpertiseIngestHistoryOptions;
 
 class ExpertiseService {
   listByAgent = async (agentId: string) => lambdaClient.expertise.listByAgent.query({ agentId });
@@ -137,8 +149,15 @@ class ExpertiseService {
 
   countHistory = async (agentId: string) => lambdaClient.expertise.countHistory.query({ agentId });
 
-  ingestHistory = async (agentId: string) =>
-    lambdaClient.expertise.ingestHistory.mutate({ agentId });
+  listHistoryTopics = async (params: {
+    agentId: string;
+    cursor?: HistoryTopicsCursor;
+    limit?: number;
+    search?: string;
+  }): Promise<HistoryTopicsPage> => lambdaClient.expertise.listHistoryTopics.query(params);
+
+  ingestHistory = async (agentId: string, options?: IngestHistoryOptions) =>
+    lambdaClient.expertise.ingestHistory.mutate({ agentId, ...options });
 
   teachLesson = async (params: { domainId: string; text: string }) =>
     lambdaClient.expertise.teachLesson.mutate(params);

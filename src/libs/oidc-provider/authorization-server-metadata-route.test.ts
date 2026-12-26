@@ -1,14 +1,16 @@
 // The route lives under `.well-known`, a dot directory vitest excludes, so its test sits here.
-import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { createRouteRequest, type RouteRequest } from '@/server/utils/routeRequest';
 
 const oidcHandler = vi.hoisted(() => vi.fn());
 
-vi.mock('@/app/(backend)/oidc/[...oidc]/route', () => ({ GET: oidcHandler }));
+vi.mock('@/server/routeHandlers/oidc/[...oidc]/route', () => ({ GET: oidcHandler }));
+
 vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.lobehub.com' } }));
 
 const { GET: getAuthorizationServerMetadata } =
-  await import('@/app/(backend)/.well-known/oauth-authorization-server/oidc/route');
+  await import('@/server/routeHandlers/well-known/oauth-authorization-server/oidc/route');
 
 const DISCOVERY = {
   authorization_endpoint: 'https://app.lobehub.com/oidc/auth',
@@ -23,12 +25,12 @@ describe('GET /.well-known/oauth-authorization-server/oidc', () => {
     oidcHandler.mockResolvedValue(Response.json(DISCOVERY));
 
     const res = await getAuthorizationServerMetadata(
-      new NextRequest('https://app.lobehub.com/.well-known/oauth-authorization-server/oidc'),
+      createRouteRequest('https://app.lobehub.com/.well-known/oauth-authorization-server/oidc'),
     );
 
     expect(await res.json()).toEqual(DISCOVERY);
     expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
-    const forwarded = oidcHandler.mock.calls[0]![0] as NextRequest;
+    const forwarded = oidcHandler.mock.calls[0]![0] as RouteRequest;
     expect(forwarded.url).toBe('https://app.lobehub.com/oidc/.well-known/openid-configuration');
   });
 
@@ -36,7 +38,7 @@ describe('GET /.well-known/oauth-authorization-server/oidc', () => {
     oidcHandler.mockResolvedValue(new Response('OIDC is not enabled', { status: 404 }));
 
     const res = await getAuthorizationServerMetadata(
-      new NextRequest('https://app.lobehub.com/.well-known/oauth-authorization-server/oidc'),
+      createRouteRequest('https://app.lobehub.com/.well-known/oauth-authorization-server/oidc'),
     );
 
     expect(res.status).toBe(404);

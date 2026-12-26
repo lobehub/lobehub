@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, createModal, Flexbox, Highlighter, Text } from '@lobehub/ui';
+import { Button, createModal, Flexbox, Highlighter, ModalFooter, Text } from '@lobehub/ui';
 import { t } from 'i18next';
 import type { ReactNode } from 'react';
 
@@ -33,12 +33,12 @@ const openModal = ({ cancelText, content, okText, signal, title }: ConfirmOption
     const modal = createModal({
       content,
       footer: (
-        <Flexbox horizontal gap={8} justify={'flex-end'}>
+        <ModalFooter>
           <Button onClick={() => settle(false)}>{cancelText}</Button>
           <Button variant={'primary'} onClick={() => settle(true)}>
             {okText}
           </Button>
-        </Flexbox>
+        </ModalFooter>
       ),
       onOpenChange: (open) => {
         if (!open) settle(false);

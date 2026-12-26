@@ -50,6 +50,13 @@ const {
   mockTryReserveTaskCallback: vi.fn(),
 }));
 
+const meter = vi.hoisted(() => ({
+  finishAgentRunMeter: vi.fn(async (_params: unknown) => {}),
+  signalAgentRunMeter: vi.fn(async (_params: unknown) => {}),
+  startAgentRunMeter: vi.fn(async (_params: unknown) => {}),
+}));
+vi.mock('@/business/server/agent-run/runMeter', () => meter);
+
 vi.mock('@/libs/trusted-client', () => ({
   generateTrustedClientToken: vi.fn().mockReturnValue(undefined),
   getTrustedClientTokenForSession: vi.fn().mockResolvedValue(undefined),
@@ -148,6 +155,7 @@ vi.mock('@/server/services/agentRuntime', () => ({
     return {
       acceptsArtboardWorks: vi.fn().mockResolvedValue(false),
       acceptsFileWorks: vi.fn().mockResolvedValue(false),
+      acceptsImageToolErrorCard: vi.fn().mockResolvedValue(false),
       acceptsMemberRuntimeEnd: vi.fn().mockResolvedValue(false),
       getLlmExecutor: vi.fn().mockResolvedValue(undefined),
       getOperationEditingGroupId: vi.fn().mockResolvedValue(undefined),
@@ -330,6 +338,9 @@ describe('AiAgentService.stopPendingApproval', () => {
     expect(mockRecordCompletion).toHaveBeenCalledWith(
       'op-parked-1',
       expect.objectContaining({ completionReason: 'interrupted', status: 'interrupted' }),
+    );
+    expect(meter.finishAgentRunMeter).toHaveBeenCalledWith(
+      expect.objectContaining({ operationId: 'op-parked-1', reason: 'interrupted' }),
     );
     expect(result.settledToolMessageIds).toEqual(['tool-msg-1', 'tool-msg-2']);
   });

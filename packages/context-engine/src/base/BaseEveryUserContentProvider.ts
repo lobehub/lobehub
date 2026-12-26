@@ -10,7 +10,8 @@ import { CONTEXT_INSTRUCTION, SYSTEM_CONTEXT_END, SYSTEM_CONTEXT_START } from '.
  * Features:
  * - Iterates through all user messages
  * - For each message, calls buildContentForMessage to get content to inject
- * - Wraps content with SYSTEM CONTEXT markers (or reuses existing wrapper)
+ * - Wraps background content with SYSTEM CONTEXT markers (or reuses the existing wrapper)
+ * - Keeps an optional userContentPrefix with the user request, outside those markers
  * - Runs BEFORE BaseLastUserContentProvider so that the last user message
  *   can reuse the SYSTEM CONTEXT wrapper created here
  */
@@ -31,7 +32,7 @@ export abstract class BaseEveryUserContentProvider extends BaseProcessor {
     message: Message,
     index: number,
     isLastUser: boolean,
-  ): { content: string; contextType: string } | null;
+  ): { content: string; contextType: string; userContentPrefix?: string } | null;
 
   /**
    * Get the text content from a message (handles both string and array content)
@@ -189,8 +190,22 @@ ${content}
 
       if (!result) continue;
 
-      // Append to this user message with SYSTEM CONTEXT wrapper
-      clonedContext.messages[i] = this.appendToMessage(message, result.content, result.contextType);
+      const { content, contextType, userContentPrefix } = result;
+      const updated = content ? this.appendToMessage(message, content, contextType) : message;
+
+      // Add the prefix after wrapping so it cannot affect wrapper detection.
+      if (userContentPrefix) {
+        const prefix = userContentPrefix + '\n\n';
+        clonedContext.messages[i] = {
+          ...updated,
+          content:
+            typeof updated.content === 'string'
+              ? prefix + updated.content
+              : [{ text: prefix, type: 'text' }, ...updated.content],
+        };
+      } else {
+        clonedContext.messages[i] = updated;
+      }
       injectCount++;
     }
 

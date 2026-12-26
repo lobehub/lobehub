@@ -95,10 +95,28 @@ const translations: Record<string, string> = {
     'Localized LobeHub colon-id model description.',
   'lobehub.test-model.description': 'Localized LobeHub model description.',
   'test-model.description': 'Localized model description.',
+  // Only in the English fallback language: i18next returns it, but zh-CN has no own key.
+  'lobehub.config-locale-model.description': 'English fallback locale copy.',
 };
+
+let mockLanguage = 'zh-CN';
+
+/** Keys the active language (`mockLanguage`) defines itself, not through fallback. */
+const languageKeys = new Set([
+  'lobehub.gemini-3-pro-image-preview:image.description',
+  'lobehub.test-model.description',
+  'test-model.description',
+]);
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
+    i18n: {
+      getResource: (lng: string, ns: string, key: string) =>
+        lng === mockLanguage && ns === 'models' && languageKeys.has(key)
+          ? translations[key]
+          : undefined,
+      language: mockLanguage,
+    },
     t: (
       key: string,
       options?: Record<string, string | boolean> & {
@@ -225,6 +243,60 @@ describe('ModelDetailPanel pricing', () => {
 
     expect(container.querySelector('.description')).toHaveTextContent(
       'Fallback model description.',
+    );
+  });
+
+  it('prefers the online config translation over the English fallback key', () => {
+    const { container } = render(
+      <ModelDetailPanel
+        model="config-locale-model"
+        provider="lobehub"
+        enabledList={createEnabledList('lobehub', textPricing, {
+          description: 'Fallback model description.',
+          descriptionLocales: { 'zh-CN': '配置里的中文描述' },
+          id: 'config-locale-model',
+        })}
+      />,
+    );
+
+    expect(container.querySelector('.description')).toHaveTextContent('配置里的中文描述');
+  });
+
+  it('matches config translations when the browser reports a raw tag such as zh-Hans-CN', () => {
+    mockLanguage = 'zh-Hans-CN';
+    try {
+      const { container } = render(
+        <ModelDetailPanel
+          model="config-locale-model"
+          provider="lobehub"
+          enabledList={createEnabledList('lobehub', textPricing, {
+            description: 'Fallback model description.',
+            descriptionLocales: { 'zh-CN': '配置里的中文描述' },
+            id: 'config-locale-model',
+          })}
+        />,
+      );
+
+      expect(container.querySelector('.description')).toHaveTextContent('配置里的中文描述');
+    } finally {
+      mockLanguage = 'zh-CN';
+    }
+  });
+
+  it('keeps the locale key over the config translation when the language has its own key', () => {
+    const { container } = render(
+      <ModelDetailPanel
+        model="test-model"
+        provider="lobehub"
+        enabledList={createEnabledList('lobehub', textPricing, {
+          description: 'Fallback model description.',
+          descriptionLocales: { 'zh-CN': '配置里的中文描述' },
+        })}
+      />,
+    );
+
+    expect(container.querySelector('.description')).toHaveTextContent(
+      'Localized LobeHub model description.',
     );
   });
 

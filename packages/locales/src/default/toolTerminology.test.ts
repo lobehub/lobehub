@@ -48,7 +48,7 @@ const toolKeys = [
 
 const connectorKeys = [
   'error:response.PluginManifestNotFound',
-  'plugin:builtins.lobe-agent-builder.apiName.installPlugin',
+  'plugin:builtins.builtin-agent-builder.apiName.installPlugin',
   'plugin:mcpInstall.INSTALLING_PLUGIN',
   'plugin:protocolInstall.custom.title',
   'setting:settingAgent.tools.type.plugin',

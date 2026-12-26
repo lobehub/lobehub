@@ -462,6 +462,7 @@ describe('FileManagerActions', () => {
         file: validFile,
         knowledgeBaseId: undefined,
         onStatusUpdate: expect.any(Function),
+        ref: { type: 'library' },
         parentId: undefined,
         uploadId: expect.any(String),
       });
@@ -488,6 +489,7 @@ describe('FileManagerActions', () => {
         file,
         knowledgeBaseId: 'kb-123',
         onStatusUpdate: expect.any(Function),
+        ref: { type: 'library' },
         parentId: undefined,
         uploadId: expect.any(String),
       });
@@ -1139,10 +1141,12 @@ describe('FileManagerActions', () => {
       const secondPage = Array.from({ length: 5 }, (_, i) => makeFile(`file-${50 + i}`));
 
       vi.mocked(lambdaClient.file.getKnowledgeItems.query).mockImplementation(
-        async (params: any) =>
-          (params?.offset ?? 0) === 0
-            ? { hasMore: true, items: firstPage }
-            : { hasMore: false, items: secondPage },
+        (params) =>
+          Promise.resolve(
+            (params?.offset ?? 0) === 0
+              ? { hasMore: true, items: firstPage }
+              : { hasMore: false, items: secondPage },
+          ) as never,
       );
 
       renderHook(() => result.current.useFetchKnowledgeItems({ category: 'all', limit: 50 }), {

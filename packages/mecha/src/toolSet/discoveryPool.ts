@@ -1,6 +1,7 @@
 import { AttachmentsManifest } from '@lobechat/builtin-tool-attachments';
 import { AuvManifest } from '@lobechat/builtin-tool-auv';
 import { CloudSandboxManifest } from '@lobechat/builtin-tool-cloud-sandbox';
+import { KnowledgeBaseManifest } from '@lobechat/builtin-tool-knowledge-base';
 import { LocalSystemManifest } from '@lobechat/builtin-tool-local-system';
 import { RemoteDeviceManifest } from '@lobechat/builtin-tool-remote-device';
 import { WebBrowsingManifest } from '@lobechat/builtin-tool-web-browsing';
@@ -81,6 +82,9 @@ export const initialToolSelection = (
         LocalSystemManifest.identifier,
         CloudSandboxManifest.identifier,
         AttachmentsManifest.identifier,
+        // On only when a knowledge base is linked (`resolveToolRules`); without
+        // one it stays on demand.
+        KnowledgeBaseManifest.identifier,
       ].includes(id),
   );
   return {

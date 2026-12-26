@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   ClaudeLoginReporter,
+  type ClaudeLoginReporterOptions,
   type ClaudeLoginSample,
   sampleClaudeLogins,
 } from '../claudeLoginReport';
@@ -22,8 +23,10 @@ const login = (id: string, readings: QuotaLimitReading[] = []): ClaudeLoginSampl
 
 const setup = (samples: ClaudeLoginSample[][]) => {
   const sample = vi.fn(async () => samples.shift() ?? []);
-  const ingestSnapshot = vi.fn(async () => undefined);
-  const syncDeviceLogins = vi.fn(async () => undefined);
+  const ingestSnapshot = vi.fn<ClaudeLoginReporterOptions['ingestSnapshot']>(async () => undefined);
+  const syncDeviceLogins = vi.fn<ClaudeLoginReporterOptions['syncDeviceLogins']>(
+    async () => undefined,
+  );
   const reporter = new ClaudeLoginReporter({
     ingestSnapshot,
     intervalMs: 1000,

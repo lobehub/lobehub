@@ -12,6 +12,7 @@ import { createFtsSearchRepo } from '@/server/services/ftsSearch';
 import { RECALL_MAX_LIMIT_PER_TYPE, RECALL_TYPES, RecallService } from '@/server/services/recall';
 
 import { getRestrictedKnowledgeBaseIds } from './_helpers/knowledgeBaseAccess';
+import { filterViewableMessageRows } from './_helpers/messageReadGuard';
 
 const MARKETPLACE_SEARCH_TYPES = new Set(['communityAgent', 'mcp', 'plugin']);
 
@@ -106,6 +107,14 @@ export const searchRouter = router({
         locale: z.string().optional(),
         offset: z.number().optional(),
         query: z.string(),
+        sort: z.enum(['recent', 'relevance']).optional(),
+        timeRange: z
+          .object({
+            end: z.coerce.date().optional(),
+            field: z.enum(['createdAt', 'updatedAt']).default('updatedAt'),
+            start: z.coerce.date().optional(),
+          })
+          .optional(),
         type: z
           .enum([
             'agent',
@@ -174,8 +183,10 @@ export const searchRouter = router({
       if (!type || type === 'task') {
         searchPromises.push(
           new TaskSearchRepo(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined).search({
+            endDate: input.timeRange?.end,
             limit: limitPerType,
             query,
+            startDate: input.timeRange?.start,
           }),
         );
       }
@@ -184,8 +195,10 @@ export const searchRouter = router({
       if (type === 'goal' || (!type && input.includeGoals)) {
         searchPromises.push(
           new GoalSearchRepo(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined).search({
+            endDate: input.timeRange?.end,
             limit: limitPerType,
             query,
+            startDate: input.timeRange?.start,
           }),
         );
       }
@@ -372,7 +385,16 @@ export const searchRouter = router({
           return repo.search({ ...options, excludeKnowledgeBaseIds });
         },
         searchGoals: goalSearchRepo.search,
-        searchMessages: async (params) => (await messageModel()).searchByKeyword(params),
+        searchMessages: async (params) => {
+          const result = await (await messageModel()).searchByKeyword(params);
+          // Workspace ownership matches every member's messages; keep the
+          // conversations the caller may view.
+          const items = await filterViewableMessageRows(
+            { db: ctx.serverDB, userId: ctx.userId, workspaceId },
+            result.items,
+          );
+          return { ...result, items };
+        },
       }).recall(input);
     }),
 });

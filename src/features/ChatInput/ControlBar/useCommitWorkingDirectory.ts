@@ -129,7 +129,7 @@ export const useCommitWorkingDirectory = (agentId: string, routeTopicId?: string
   const stagedDirectoryId = useChatStore(stagedProjectDirectoryIdSelector(agentId, activeTopicId));
   const updateTopicMetadata = useChatStore((s) => s.updateTopicMetadata);
 
-  const updateDeviceCwd = useDeviceStore((s) => s.updateDeviceCwd);
+  const recordPickedWorkingDir = useDeviceStore((s) => s.recordPickedWorkingDir);
   const currentDeviceId = useElectronStore((s) => s.gatewayDeviceInfo?.deviceId);
   const targetDeviceId = resolveTargetDeviceId(effectiveAgencyConfig, currentDeviceId, {
     workspaceScoped,
@@ -178,10 +178,11 @@ export const useCommitWorkingDirectory = (agentId: string, routeTopicId?: string
       // The session cwd anchors to the source repo for hetero (stable across
       // worktree switches) and to the effective/worktree path otherwise.
       const sessionCwd = isHetero ? getWorkingDirSourcePath(entry) : effectivePath;
-      // Save the reusable device entry before changing the selection. A failed
-      // recent-directory write must not leave a chip that looks successfully saved.
+      // Save a new directory before changing the selection. A failed write must
+      // not leave a chip that looks successfully saved. One the device already
+      // lists is selected right away.
       if (entry && effectivePath && writeDeviceId) {
-        await updateDeviceCwd(writeDeviceId, entry, { setDefault: false });
+        await recordPickedWorkingDir(writeDeviceId, entry);
       }
       // Topic override wins once a conversation exists; otherwise persist the
       // agent's per-device choice so a new topic inherits it.
@@ -262,7 +263,7 @@ export const useCommitWorkingDirectory = (agentId: string, routeTopicId?: string
       updateAgentConfigById,
       updateAgentRuntimeEnvConfigById,
       updateTopicMetadata,
-      updateDeviceCwd,
+      recordPickedWorkingDir,
     ],
   );
 
@@ -283,6 +284,12 @@ export const useCommitWorkingDirectory = (agentId: string, routeTopicId?: string
       });
       return;
     }
+    // (Only clears the localStorage map; no network round-trip since
+    // `workingDirectory` is stripped before send.) Goes first, so it never shows
+    // through while the write below is in flight.
+    if (legacyAgentWorkingDirectory) {
+      await updateAgentRuntimeEnvConfigById(agentId, { workingDirectory: undefined });
+    }
     // No topic override: clear the agent-level default(s). An explicit
     // `undefined` entry carries deletion through the client and server. The user
     // can't tell the
@@ -294,11 +301,6 @@ export const useCommitWorkingDirectory = (agentId: string, routeTopicId?: string
         { agencyConfig: { workingDirByDevice: { [targetDeviceId]: undefined } } },
         { replaceWorkingDirDeviceIds: [targetDeviceId] },
       );
-    }
-    // (Only clears the localStorage map; no network round-trip since
-    // `workingDirectory` is stripped before send.)
-    if (legacyAgentWorkingDirectory) {
-      await updateAgentRuntimeEnvConfigById(agentId, { workingDirectory: undefined });
     }
   }, [
     agentId,
@@ -361,20 +363,33 @@ export const useCommitWorkingDirectory = (agentId: string, routeTopicId?: string
    * write the same high-precedence slot the picker uses for new topics
    * (`workingDirByDevice`), not the legacy per-agent fallback. The new topic
    * bakes this value into its own `metadata.workingDirectory` on first send.
+   *
+   * `deviceId` names the device explicitly, for a caller that moves the agent
+   * to that device in the same action: the resolved target still describes the
+   * previous device at that point.
    */
   const commitAgentDefault = useCallback(
-    async (newPath: string, options?: CommitAgentDefaultOptions) => {
+    async (newPath: string, options?: CommitAgentDefaultOptions & { deviceId?: string }) => {
       const path = newPath.trim();
       if (!path) return;
-      if (targetDeviceId && !isPersonalDeviceTarget) {
+      const { deviceId: explicitDeviceId, ...saveOptions } = options ?? {};
+      const writeDeviceId = explicitDeviceId ?? targetDeviceId;
+      // A workspace agent's folder on this member's own machine stays in the
+      // per-user slot. Decided by the named device alone: the caller may have
+      // just moved off a workspace-scoped target, which `workspaceScoped`
+      // still describes, and the shared row never takes a personal device.
+      const writePersonalSlot = explicitDeviceId
+        ? isWorkspaceAgent && explicitDeviceId === currentDeviceId
+        : isPersonalDeviceTarget;
+      if (writeDeviceId && !writePersonalSlot) {
         await updateAgentConfigById(
           agentId,
           {
             agencyConfig: {
-              workingDirByDevice: { [targetDeviceId]: path },
+              workingDirByDevice: { [writeDeviceId]: path },
             },
           },
-          { ...options, replaceWorkingDirDeviceIds: [targetDeviceId] },
+          { ...saveOptions, replaceWorkingDirDeviceIds: [writeDeviceId] },
         );
       } else {
         // No resolvable device (e.g. gateway id unavailable), or a workspace
@@ -386,7 +401,9 @@ export const useCommitWorkingDirectory = (agentId: string, routeTopicId?: string
     },
     [
       agentId,
+      currentDeviceId,
       isPersonalDeviceTarget,
+      isWorkspaceAgent,
       targetDeviceId,
       updateAgentConfigById,
       updateAgentRuntimeEnvConfigById,

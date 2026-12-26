@@ -13,8 +13,9 @@ import {
   type TopicCommentEditorValue,
 } from '@/features/Portal/TopicComments/editorUtils';
 import { useWorkspaceCommentMentionOption } from '@/features/Portal/TopicComments/useWorkspaceCommentMentionOption';
+import { sx } from '@/styles/sx';
 
-import { styles } from './styles';
+import { fallback, styles } from './styles';
 import { useFreezeHeightWhileResizingImage } from './useFreezeHeightWhileResizingImage';
 
 export type DocumentCommentEditorValue = TopicCommentEditorValue;
@@ -93,10 +94,10 @@ const DocumentCommentEditor = memo<DocumentCommentEditorProps>(
     return (
       <div
         ref={rootRef}
-        className={cx(
+        {...sx(
           styles.commentEditor,
           flush && styles.commentEditorFlush,
-          mentionPlainClassName,
+          cx(fallback.commentEditor, mentionPlainClassName),
         )}
       >
         <EditorCanvas
@@ -109,6 +110,7 @@ const DocumentCommentEditor = memo<DocumentCommentEditorProps>(
           getPopupContainer={getPopupContainer}
           mentionOption={mentionOption}
           placeholder={placeholder}
+          variant={'chat'}
           contentStyle={{
             minHeight: compact ? 24 : 44,
             // On top of ChatInput's own 8px/12px body padding: keep content —

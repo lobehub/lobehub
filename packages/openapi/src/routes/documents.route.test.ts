@@ -103,9 +103,9 @@ describe('POST /documents', () => {
     expect(res.status).toBe(400);
   });
 
-  it('rejects fields the API does not open, such as visibility', async () => {
+  it('rejects fields the API does not open', async () => {
     const res = await requestAs(['knowledge:write'], '/', {
-      body: { title: 'Weekly sync', visibility: 'public' },
+      body: { isPinned: true, title: 'Weekly sync' },
       method: 'POST',
     });
 

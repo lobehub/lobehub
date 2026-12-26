@@ -250,6 +250,10 @@ class TaskService {
       status,
     });
 
+  /** The running automation tick `operationId` had nothing to do; it settles as skipped. */
+  skipRun = async (id: string, operationId: string) =>
+    lambdaClient.task.skipRun.mutate({ id, operationId });
+
   updateStatusCascade = async (id: string, status: 'canceled' | 'completed') =>
     lambdaClient.task.updateStatusCascade.mutate({ id, status });
 

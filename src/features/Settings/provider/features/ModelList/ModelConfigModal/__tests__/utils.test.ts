@@ -1,7 +1,7 @@
 import { UpdateAiModelSchema } from 'model-bank';
 import { describe, expect, it } from 'vitest';
 
-import { pickModelConfigFormValues } from '../utils';
+import { pickModelConfigFormValues, pickPreserveThinkingChange } from '../utils';
 
 // Shape of a merged model list item used as the form's initial values: a custom model row
 // whose `config` column is NULL, plus builtin-only settings.
@@ -130,5 +130,31 @@ describe('pickModelConfigFormValues', () => {
         pickModelConfigFormValues(values, { cardReasoningEffort: spec }).settings?.reasoningEffort,
       ).toEqual(changed);
     });
+  });
+});
+
+describe('pickPreserveThinkingChange', () => {
+  const settings = { extendParams: ['preserveThinking'] };
+
+  it.each([true, false])('returns a changed value of %s', (preserveThinking) => {
+    expect(pickPreserveThinkingChange({ preserveThinking, settings })).toBe(preserveThinking);
+  });
+
+  it('returns nothing when the choice was not touched', () => {
+    expect(pickPreserveThinkingChange({ settings })).toBeUndefined();
+  });
+
+  it('returns nothing once the model stopped declaring the param', () => {
+    expect(
+      pickPreserveThinkingChange({ preserveThinking: true, settings: { extendParams: [] } }),
+    ).toBeUndefined();
+  });
+
+  it('stays out of the shared model row', () => {
+    expect(
+      JSON.stringify(
+        pickModelConfigFormValues({ ...formValues, preserveThinking: true, settings }),
+      ),
+    ).not.toContain('"preserveThinking":');
   });
 });

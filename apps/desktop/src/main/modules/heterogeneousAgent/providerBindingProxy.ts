@@ -143,7 +143,7 @@ const writeProviderRequestFailure = (
     protocol,
     upstreamOrigin,
   });
-  writeError(response, 502, `Provider request failed: ${diagnostic.errorType}`);
+  writeError(response, 500, `Provider request failed: ${diagnostic.errorType}`);
 };
 
 /**

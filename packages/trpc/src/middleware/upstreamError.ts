@@ -2,7 +2,12 @@ import { TRPCError } from '@trpc/server';
 
 import { trpc } from '../lambda/init';
 
-type UpstreamErrorCode = 'BAD_GATEWAY' | 'GATEWAY_TIMEOUT';
+/**
+ * Business codes carried in the message of an INTERNAL_SERVER_ERROR. Not tRPC's
+ * BAD_GATEWAY / GATEWAY_TIMEOUT: those answer 502 / 504, which the edge in front
+ * of the app replaces with its own error page, dropping the body (and the code).
+ */
+type UpstreamErrorCode = 'UPSTREAM_ERROR' | 'UPSTREAM_TIMEOUT';
 
 interface SdkErrorLike {
   $fault?: string;
@@ -36,11 +41,11 @@ const isSdkError = (error: unknown): error is SdkErrorLike =>
 const classifySdkError = (error: SdkErrorLike): UpstreamErrorCode | undefined => {
   const status = error.$metadata?.httpStatusCode;
 
-  if (typeof status === 'number') return status >= 500 ? 'BAD_GATEWAY' : undefined;
-  if (error.$fault === 'server') return 'BAD_GATEWAY';
+  if (typeof status === 'number') return status >= 500 ? 'UPSTREAM_ERROR' : undefined;
+  if (error.$fault === 'server') return 'UPSTREAM_ERROR';
 
-  if (error.name === 'TimeoutError' || error.code === 'ETIMEDOUT') return 'GATEWAY_TIMEOUT';
-  if (error.code && NETWORK_ERROR_CODES.has(error.code)) return 'BAD_GATEWAY';
+  if (error.name === 'TimeoutError' || error.code === 'ETIMEDOUT') return 'UPSTREAM_TIMEOUT';
+  if (error.code && NETWORK_ERROR_CODES.has(error.code)) return 'UPSTREAM_ERROR';
 
   // Anything else without a response (credentials, serialization, ...) is ours.
   return undefined;
@@ -48,7 +53,8 @@ const classifySdkError = (error: SdkErrorLike): UpstreamErrorCode | undefined =>
 
 /**
  * Map an error raised by an upstream dependency to the HTTP semantics it deserves:
- * upstream returned 5xx / connection failed → 502, upstream timed out → 504.
+ * upstream returned 5xx / connection failed → `UPSTREAM_ERROR`, upstream timed
+ * out → `UPSTREAM_TIMEOUT`, both still a 500 with the code leading the message.
  * Returns `undefined` for anything that is not clearly an upstream failure, so
  * our own bugs keep surfacing as 500.
  */
@@ -67,8 +73,8 @@ export const toUpstreamTRPCError = (error: TRPCError): TRPCError | undefined => 
 
       return new TRPCError({
         cause: current as Error,
-        code,
-        message: `Upstream service error${status ? ` (HTTP ${status})` : ''}: ${reason}`,
+        code: 'INTERNAL_SERVER_ERROR',
+        message: `${code}: Upstream service error${status ? ` (HTTP ${status})` : ''}: ${reason}`,
       });
     }
 
@@ -78,8 +84,8 @@ export const toUpstreamTRPCError = (error: TRPCError): TRPCError | undefined => 
 
 /**
  * Reclassify upstream failures that bubbled up as INTERNAL_SERVER_ERROR, so an
- * R2 / S3 outage shows up as 502/504 instead of being indistinguishable from
- * our own 500s in monitoring and on the client.
+ * R2 / S3 outage carries `UPSTREAM_ERROR` / `UPSTREAM_TIMEOUT` instead of being
+ * indistinguishable from our own 500s in monitoring and on the client.
  */
 export const upstreamError = trpc.middleware(async ({ next }) => {
   const result = await next();

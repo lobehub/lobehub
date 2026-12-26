@@ -50,6 +50,40 @@ describe('SettingsAction', () => {
     });
   });
 
+  describe('importUrlShareSettings', () => {
+    it('writes only the sections a share link may carry', async () => {
+      const { result } = renderHook(() => useUserStore());
+      const setSettingsSpy = vi.spyOn(result.current, 'setSettings').mockResolvedValue();
+
+      await act(async () => {
+        await result.current.importUrlShareSettings(
+          JSON.stringify({
+            defaultAgent: { config: { systemRole: 'injected' } },
+            keyVaults: { openai: { apiKey: 'key' } },
+            tool: { humanIntervention: { approvalMode: 'auto-run' } },
+          }),
+        );
+      });
+
+      expect(setSettingsSpy).toHaveBeenCalledWith({ keyVaults: { openai: { apiKey: 'key' } } });
+      setSettingsSpy.mockRestore();
+    });
+
+    it('writes nothing when the link carries no importable settings', async () => {
+      const { result } = renderHook(() => useUserStore());
+      const setSettingsSpy = vi.spyOn(result.current, 'setSettings').mockResolvedValue();
+
+      await act(async () => {
+        await result.current.importUrlShareSettings(
+          JSON.stringify({ tool: { humanIntervention: { approvalMode: 'auto-run' } } }),
+        );
+      });
+
+      expect(setSettingsSpy).not.toHaveBeenCalled();
+      setSettingsSpy.mockRestore();
+    });
+  });
+
   describe('resetSettings', () => {
     it('should reset settings to default', async () => {
       const { result } = renderHook(() => useUserStore());

@@ -3,9 +3,10 @@
 import { Button, Flexbox } from '@lobehub/ui';
 import { type FC, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Outlet, useParams } from 'react-router';
+import { Navigate, Outlet, useParams } from 'react-router';
 
 import AsyncError from '@/components/AsyncError';
+import { RouteLoading } from '@/components/Skeleton/RouteSegment';
 import { recordLibraryVisit } from '@/features/ResourceHome/recentLibraries';
 import RegisterHotkeys from '@/features/ResourceLibrary/RegisterHotkeys';
 import { useKnowledgeBaseItem } from '@/features/ResourceManager/hooks/useKnowledgeItem';
@@ -14,11 +15,13 @@ import { isForbiddenError } from '@/utils/forbiddenError';
 
 import Sidebar from './Sidebar';
 import { styles } from './style';
+import { useDeletedLibraryRedirect } from './useDeletedLibraryRedirect';
 
 const LibraryLayout: FC = () => {
   const { id } = useParams<{ id: string }>();
   const { t } = useTranslation('file');
   const navigate = useWorkspaceAwareNavigate();
+  const deletedRedirect = useDeletedLibraryRedirect(id);
   // Same SWR key as the page content's fetch, so this costs no extra request.
   const { error } = useKnowledgeBaseItem(id || '');
 
@@ -26,6 +29,15 @@ const LibraryLayout: FC = () => {
   useEffect(() => {
     if (id && !error) recordLibraryVisit(id);
   }, [id, error]);
+
+  if (deletedRedirect)
+    return (
+      <>
+        <Navigate replace to={deletedRedirect} />
+        {/* The index may still have to load its code; do not leave the page blank. */}
+        <RouteLoading />
+      </>
+    );
 
   // A restricted KB (resource-permission `use` level) 403s for members. Catch
   // it at the layout so the route shows one error page in the content area

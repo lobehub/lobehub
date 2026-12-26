@@ -85,7 +85,10 @@ const GroupHeader = memo(() => {
 
       setUploading(true);
       try {
-        const result = await uploadWithProgress({ file });
+        const result = await uploadWithProgress({
+          file,
+          ref: { kind: 'chat_group', type: 'avatar' },
+        });
         if (result?.url) {
           updateGroupMetaById(gid, { avatar: result.url });
         }

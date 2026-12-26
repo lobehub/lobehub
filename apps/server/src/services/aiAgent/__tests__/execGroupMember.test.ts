@@ -215,6 +215,18 @@ describe('AiAgentService.execGroupMember', () => {
     });
   });
 
+  it.each(['in_group', 'isolated'] as const)(
+    'runs a %s member for the IM sender of the supervisor',
+    async (mode) => {
+      const sender = { applicationId: 'app-1', isOwner: false, platform: 'discord' } as any;
+      const execAgentSpy = vi.spyOn(service, 'execAgent').mockResolvedValue(execAgentResult);
+
+      await service.execGroupMember(memberParams({ botContext: sender, mode }));
+
+      expect(execAgentSpy).toHaveBeenCalledWith(expect.objectContaining({ botContext: sender }));
+    },
+  );
+
   // lobehub#17284: a member without a step budget could run unbounded while
   // the supervisor waited on it.
   it.each(['in_group', 'isolated'] as const)(

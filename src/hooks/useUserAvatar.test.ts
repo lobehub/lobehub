@@ -24,7 +24,7 @@ vi.mock('@lobechat/const', async (importOriginal) => {
 describe('useUserAvatar', () => {
   it('should return default avatar when user has no avatar', () => {
     act(() => {
-      useUserStore.setState({ user: { avatar: undefined } });
+      useUserStore.setState({ user: { avatar: undefined, id: 'user-1' } });
     });
 
     const { result } = renderHook(() => useUserAvatar());
@@ -36,7 +36,7 @@ describe('useUserAvatar', () => {
     const mockAvatar = 'https://example.com/avatar.png';
 
     act(() => {
-      useUserStore.setState({ user: { avatar: mockAvatar } });
+      useUserStore.setState({ user: { avatar: mockAvatar, id: 'user-1' } });
     });
 
     const { result } = renderHook(() => useUserAvatar());
@@ -49,7 +49,7 @@ describe('useUserAvatar', () => {
     const mockAvatar = '/api/avatar.png';
 
     act(() => {
-      useUserStore.setState({ user: { avatar: mockAvatar } });
+      useUserStore.setState({ user: { avatar: mockAvatar, id: 'user-1' } });
       useElectronStore.setState({
         dataSyncConfig: { remoteServerUrl: 'https://server.com', storageMode: 'cloud' },
       });
@@ -65,7 +65,7 @@ describe('useUserAvatar', () => {
     const mockAvatar = '/api/avatar.png';
 
     act(() => {
-      useUserStore.setState({ user: { avatar: mockAvatar } });
+      useUserStore.setState({ user: { avatar: mockAvatar, id: 'user-1' } });
       useElectronStore.setState({
         dataSyncConfig: { remoteServerUrl: undefined, storageMode: 'selfHost' },
       });
@@ -82,7 +82,7 @@ describe('useUserAvatar', () => {
     const mockServerUrl = 'https://server.com';
 
     act(() => {
-      useUserStore.setState({ user: { avatar: mockAvatar } });
+      useUserStore.setState({ user: { avatar: mockAvatar, id: 'user-1' } });
       useElectronStore.setState({
         dataSyncConfig: { remoteServerUrl: mockServerUrl, storageMode: 'selfHost' },
       });
@@ -99,7 +99,7 @@ describe('useUserAvatar', () => {
     const mockServerUrl = 'https://server.com';
 
     act(() => {
-      useUserStore.setState({ user: { avatar: mockAvatar } });
+      useUserStore.setState({ user: { avatar: mockAvatar, id: 'user-1' } });
       useElectronStore.setState({
         dataSyncConfig: { remoteServerUrl: mockServerUrl, storageMode: 'selfHost' },
       });
@@ -115,7 +115,7 @@ describe('useUserAvatar', () => {
     const mockAvatar = '/api/avatar.png';
 
     act(() => {
-      useUserStore.setState({ user: { avatar: mockAvatar } });
+      useUserStore.setState({ user: { avatar: mockAvatar, id: 'user-1' } });
       useElectronStore.setState({
         dataSyncConfig: { remoteServerUrl: '', storageMode: 'cloud' },
       });
@@ -132,7 +132,7 @@ describe('useUserAvatar', () => {
     const mockAvatar = '/api/avatar.png';
 
     act(() => {
-      useUserStore.setState({ user: { avatar: mockAvatar } });
+      useUserStore.setState({ user: { avatar: mockAvatar, id: 'user-1' } });
       useElectronStore.setState({
         dataSyncConfig: { remoteServerUrl: '', storageMode: 'selfHost' },
       });

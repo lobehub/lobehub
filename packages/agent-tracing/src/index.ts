@@ -30,8 +30,19 @@ export {
   parseOperationId,
   RemoteSnapshotStore,
 } from './store/remote-store';
-export type { ISnapshotStore, PartialSaveOptions, PartialSaveResult } from './store/types';
-export type { ExecutionSnapshot, SnapshotSummary, StepSnapshot } from './types';
+export type {
+  ISnapshotStore,
+  PartialSaveOptions,
+  PartialSaveResult,
+  PartialSnapshot,
+} from './store/types';
+export type {
+  ClientToolTiming,
+  ExecutionSnapshot,
+  PartialChunkRef,
+  SnapshotSummary,
+  StepSnapshot,
+} from './types';
 export { resolveContextEngineSteps, type ResolvedContextEngine } from './utils/contextEngine';
 export {
   expandSnapshot,

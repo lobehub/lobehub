@@ -82,6 +82,25 @@ export function resolveWorkspaceScope(explicit?: string): WorkspaceScope {
 }
 
 /**
+ * Whether this process runs with a server-minted operation token (device and
+ * gateway runs) rather than the user's own login. Operation tokens are refused
+ * on ordinary routes, so commands that act for the running conversation pick
+ * the operation-authenticated endpoint instead.
+ */
+export const hasOperationToken = () => {
+  const injectedJwt = process.env.LOBEHUB_JWT;
+  if (!injectedJwt) return false;
+  try {
+    return (
+      JSON.parse(Buffer.from(injectedJwt.split('.')[1], 'base64url').toString()).purpose ===
+      'hetero-operation'
+    );
+  } catch {
+    return false;
+  }
+};
+
+/**
  * The hint a `NOT_FOUND` needs when the command ran in a workspace scope. The
  * server cannot tell "does not exist" from "lives in another space", so a bare
  * "Goal not found" sent callers hunting for a deleted goal that was sitting in
@@ -90,6 +109,8 @@ export function resolveWorkspaceScope(explicit?: string): WorkspaceScope {
 export function describeScopedNotFound(error: unknown): string | undefined {
   const data = toRecord(toRecord(error)?.data);
   if (data?.code !== 'NOT_FOUND') return;
+  // A run token carries its run's scope: no LOBEHUB_WORKSPACE_ID changes where it looks.
+  if (hasOperationToken()) return;
   const { workspaceId } = resolveWorkspaceScope();
   if (!workspaceId) return;
   return `Looked in workspace ${workspaceId}. If it is in your personal space, rerun with LOBEHUB_WORKSPACE_ID=${PERSONAL_SCOPE_ENV_VALUE}; for another workspace, set LOBEHUB_WORKSPACE_ID=<id>.`;

@@ -114,6 +114,12 @@ export interface CompressionTransport {
   createGroup: (input: CompressionGroupCreateInput) => Promise<CompressionGroupCreateResult>;
   finalizeGroup: (input: CompressionGroupFinalizeInput) => Promise<CompressionGroupFinalizeResult>;
   /**
+   * Text input price of `model` in USD per 1M tokens, used to decide whether to
+   * compress early on a cold prompt cache. Optional: without it, or when it
+   * returns `undefined`, compression waits for the ordinary threshold.
+   */
+  resolveInputRate?: (model: CompressionModelConfig) => Promise<number | undefined>;
+  /**
    * The cheaper model that rewrites history when the prompt cache is cold.
    * `undefined` keeps the run's own model. An explicit
    * `modelRuntimeConfig.compressionModel` on the run takes precedence.

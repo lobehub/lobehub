@@ -16,6 +16,13 @@ export interface HeteroDeviceRoute {
   deviceId: string;
   deviceUserId?: string;
   deviceWorkspaceId?: string;
+  /**
+   * When the route was recorded (ISO time), right after the device accepted
+   * the run. A device that stopped before this time cannot have lost the run;
+   * one that stopped after it did. Routes recorded before this field existed
+   * have none.
+   */
+  dispatchedAt?: string;
   heteroType: string;
   /** Same shape as a marker entry; the route's own run. */
   operationId?: string;
@@ -23,7 +30,7 @@ export interface HeteroDeviceRoute {
 
 const ROUTE_KEY = 'heteroDeviceRoute';
 
-/** Record the route on the operation row. Never throws. */
+/** Record the route on the operation row, stamped with `dispatchedAt`. Never throws. */
 export const recordHeteroDeviceRoute = async (
   scope: { db: LobeChatDatabase; userId: string; workspaceId?: string },
   operationId: string,
@@ -32,7 +39,7 @@ export const recordHeteroDeviceRoute = async (
   try {
     await new AgentOperationModel(scope.db, scope.userId, scope.workspaceId).mergeMetadata(
       operationId,
-      { [ROUTE_KEY]: route },
+      { [ROUTE_KEY]: { ...route, dispatchedAt: route.dispatchedAt ?? new Date().toISOString() } },
     );
   } catch (error) {
     log('recordHeteroDeviceRoute: op=%s failed: %O', operationId, error);

@@ -84,7 +84,7 @@ describe('sanitizeVisitorError', () => {
     const sanitized = sanitizeVisitorError({
       body: { provider: 'openai', raw: 'invalid key sk-…' },
       message: 'OpenAI rejected the creator key',
-      type: 'InvalidProviderAPIKey' as ChatErrorType,
+      type: AgentRuntimeErrorType.InvalidProviderAPIKey,
     });
 
     expect(sanitized).toEqual({ type: AgentRuntimeErrorType.AgentRuntimeError });
@@ -229,7 +229,7 @@ describe('toVisitorMessage', () => {
   it('projects the error to a classified type', () => {
     const raw = {
       message: 'OpenAI rejected the creator key',
-      type: 'InvalidProviderAPIKey' as ChatErrorType,
+      type: AgentRuntimeErrorType.InvalidProviderAPIKey,
     };
 
     expect(toVisitorMessage(message({ error: raw })).error).toEqual({

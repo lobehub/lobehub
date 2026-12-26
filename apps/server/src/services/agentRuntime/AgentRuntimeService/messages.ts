@@ -6,7 +6,10 @@ import {
 import { parse } from '@lobechat/conversation-flow';
 import { type ChatToolPayload, type UIChatMessage } from '@lobechat/types';
 
+import type { MessageRowCache } from '@/database/models/message';
+import { visitorFileOwner } from '@/database/utils/visitorFile';
 import { RUNTIME_HISTORY_WINDOW } from '@/server/modules/AgentRuntime/historyWindow';
+import { projectIsolatedVisitorMessages } from '@/server/modules/AgentRuntime/isolatedVisitorMessages';
 import { FileService } from '@/server/services/file';
 import { resolveRunWorkAccessScope } from '@/server/services/workRegistration';
 
@@ -14,6 +17,7 @@ import { resolveMessageFileUrls } from '../../message/resolveMessageFileUrls';
 import {
   extractTextFromMessage,
   findLastAssistantMessage,
+  isVisitorRun,
   normalizeCompletionMessages,
 } from '../CompletionLifecycle';
 import type { AgentRuntimeServiceContext } from './types';
@@ -46,6 +50,8 @@ export async function queryUiMessages(
      * rendered works when applying a skipped snapshot (`preserveWorks`).
      */
     skipWorks?: boolean;
+    /** See `AgentExecutionParams.messageRowCache`. */
+    rowCache?: MessageRowCache;
     /** See `QueryMessageParams.skipCompressedMembers`. */
     skipCompressedMembers?: boolean;
     /**
@@ -85,6 +91,9 @@ export async function queryUiMessages(
   const includeFileWorks = isShareVisitorRun || agentState?.host?.acceptsFileWorks === true;
 
   try {
+    if (agentState.principal?.actor?.isolatedVisitorUserId)
+      return await queryIsolatedMessages(deps, agentState, options?.rowCache);
+
     const messages = await deps.messageService.queryMessages(
       {
         agentId,
@@ -104,7 +113,11 @@ export async function queryUiMessages(
       // terminal Source of Truth — wiping the conversation the run just
       // produced. Visitor-facing redaction of the pushed snapshot happens in
       // `GatewayStreamNotifier`.
-      { allowShareVisitor: true, ...(workAccessScope && { workAccessScope }) },
+      {
+        allowShareVisitor: true,
+        rowCache: options?.rowCache,
+        ...(workAccessScope && { workAccessScope }),
+      },
     );
     return messages.map(omitToolWorkRegistration);
   } catch (error) {
@@ -125,23 +138,47 @@ export async function queryUiMessages(
  * delivered to whatever bundle that client is, and a desktop build older than
  * `message_patch` would drop every mid-run reconciliation it was sent.
  *
- * A share visitor is always excluded — the visitor surface has no
+ * A visitor is always excluded — the visitor surface has no
  * owner-scoped read to reconcile against.
  */
 export function usesGatewayMessagePatch(agentState: AgentState): boolean {
-  if (agentState.principal?.actor?.shareVisitor) return false;
+  if (isVisitorRun(agentState)) return false;
   return agentState.host?.clientProtocol === 2;
 }
 
+async function queryIsolatedMessages(
+  deps: MessagesDeps,
+  state: AgentState,
+  rowCache?: MessageRowCache,
+) {
+  const { agentId, topicId } = state.origin ?? {};
+  if (!agentId || !topicId) return [];
+  const rows = await deps.messageModel.query(
+    { ...RUNTIME_HISTORY_WINDOW, agentId, skipWorks: true, topicId },
+    { allowShareVisitor: true, rowCache },
+  );
+  return projectIsolatedVisitorMessages(rows, state.operationId);
+}
+
 export async function queryMessagesFromDB(deps: MessagesDeps, state: AgentState) {
+  if (state.principal?.actor?.isolatedVisitorUserId) return queryIsolatedMessages(deps, state);
+
+  const attachmentOwner = visitorFileOwner(state.principal?.actor?.shareVisitor);
   let postProcessUrl:
     ((path: string | null, file: { id?: string | null }) => Promise<string>) | undefined;
   try {
-    const fileService = new FileService(deps.serverDB, deps.userId);
+    const fileService = new FileService(
+      deps.serverDB,
+      attachmentOwner?.userId ?? deps.userId,
+      attachmentOwner?.workspaceId,
+    );
     // The file access URL (the `/f/:id` proxy in production) depends only on the file id. A
     // signed storage URL is re-signed once its cache entry lapses, which rewrites the message's
     // `<files_info>` mid-operation and busts the provider prompt cache from there on.
-    postProcessUrl = (path, file) => fileService.getFileAccessUrl({ id: file.id, url: path });
+    postProcessUrl = (path, file) =>
+      attachmentOwner
+        ? fileService.createCachedPreSignedUrlForPreview(path)
+        : fileService.getFileAccessUrl({ id: file.id, url: path });
   } catch {
     postProcessUrl = undefined;
   }
@@ -167,7 +204,7 @@ export async function queryMessagesFromDB(deps: MessagesDeps, state: AgentState)
     // The run's own topic is already resolved and authorized; an agent-share
     // visitor run executes under the CREATOR's identity, so it must opt out
     // of `query()`'s creator-facing agent-share exclusion.
-    { allowShareVisitor: true, postProcessUrl },
+    { allowShareVisitor: true, attachmentOwner, postProcessUrl },
   );
   return messages.map(omitToolWorkRegistration);
 }
@@ -255,6 +292,7 @@ export async function resolveLastAssistantContentFromThread(
 export async function queryStepEntryMessages(
   deps: MessagesDeps,
   state: AgentState,
+  rowCache?: MessageRowCache,
 ): Promise<{
   messages?: UIChatMessage[];
   uiMessages?: UIChatMessage[];
@@ -262,8 +300,18 @@ export async function queryStepEntryMessages(
   if (!Array.isArray(state.messages)) state.messages = [];
   if (!state.origin?.agentId || !state.origin?.topicId) return {};
 
+  const attachmentOwner = visitorFileOwner(state.principal?.actor?.shareVisitor);
   let messages: UIChatMessage[];
   try {
+    if (state.principal?.actor?.isolatedVisitorUserId) {
+      messages = await queryIsolatedMessages(deps, state, rowCache);
+      if (messages.length && !hasNonPersistedMessage(state.messages)) {
+        state.messages = parse(messages).flatList;
+        delete state.messagesStale;
+      }
+      return { messages, uiMessages: messages };
+    }
+
     // Keep full tool payloads and raw attachment paths. Each consumer derives
     // its own view; mid-stream Work summaries are not used by the runtime.
     //
@@ -291,7 +339,7 @@ export async function queryStepEntryMessages(
         topicId: state.origin.topicId,
         viewModelPluginState: messagePatch,
       },
-      { allowShareVisitor: true },
+      { allowShareVisitor: true, attachmentOwner, rowCache },
     );
     messages = messages.map(omitToolWorkRegistration);
   } catch (error) {
@@ -314,13 +362,21 @@ export async function queryStepEntryMessages(
       try {
         let fileService: FileService | undefined;
         try {
-          fileService = new FileService(deps.serverDB, deps.userId);
+          fileService = new FileService(
+            deps.serverDB,
+            attachmentOwner?.userId ?? deps.userId,
+            attachmentOwner?.workspaceId,
+          );
         } catch (error) {
           // Match the model read's fallback when file storage is unavailable.
           console.error('[queryStepEntryMessages] File service unavailable: %O', error);
         }
         const resolved = fileService
-          ? await resolveMessageFileUrls(messages, (file) => fileService!.getFileAccessUrl(file))
+          ? await resolveMessageFileUrls(messages, (file) =>
+              attachmentOwner
+                ? fileService!.createCachedPreSignedUrlForPreview(file.url)
+                : fileService!.getFileAccessUrl(file),
+            )
           : messages;
         const { flatList } = parse(resolved, undefined, { threadId: state.origin?.threadId });
         if (flatList.length > 0) {

@@ -159,7 +159,7 @@ describe('startProviderBindingProxy', () => {
       method: 'POST',
     });
 
-    expect(response.status).toBe(502);
+    expect(response.status).toBe(500);
     expect(await response.text()).toBe('Provider request failed: RemoteServerConnectionRefused');
     const logs = JSON.stringify(mockLoggerError.mock.calls);
     expect(logs).toContain('ECONNREFUSED');

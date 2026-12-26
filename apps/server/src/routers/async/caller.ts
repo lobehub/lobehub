@@ -19,10 +19,6 @@ export const createAsyncServerClient = async (userId: string) => {
     [LOBE_CHAT_AUTH_HEADER]: await gateKeeper.encrypt(JSON.stringify({ userId })),
   };
 
-  if (process.env.VERCEL_AUTOMATION_BYPASS_SECRET) {
-    headers['x-vercel-protection-bypass'] = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
-  }
-
   const client = createTRPCClient<AsyncRouter>({
     links: [
       httpLink({

@@ -32,6 +32,8 @@ vi.mock('@/const/dir', () => ({
   LOCAL_STORAGE_URL_PREFIX: '/lobe-desktop-file',
 }));
 
+const HOST = '127.0.0.1:33250';
+
 describe('StaticFileServerManager', () => {
   let manager: StaticFileServerManager;
   let mockApp: App;
@@ -149,7 +151,7 @@ describe('StaticFileServerManager', () => {
 
     it('should handle OPTIONS request with CORS headers', async () => {
       const req = {
-        headers: { origin: 'http://localhost:3000' },
+        headers: { host: HOST, origin: 'http://localhost:3000' },
         method: 'OPTIONS',
         on: vi.fn(),
         setTimeout: vi.fn(),
@@ -169,6 +171,7 @@ describe('StaticFileServerManager', () => {
         'Access-Control-Allow-Methods': 'GET, OPTIONS',
         'Access-Control-Allow-Origin': 'http://localhost:3000',
         'Access-Control-Max-Age': '86400',
+        'Vary': 'Origin',
       });
       expect(res.end).toHaveBeenCalled();
     });
@@ -181,7 +184,7 @@ describe('StaticFileServerManager', () => {
       });
 
       const req = {
-        headers: { origin: 'http://127.0.0.1:3000' },
+        headers: { host: HOST, origin: 'http://127.0.0.1:3000' },
         method: 'GET',
         on: vi.fn(),
         setTimeout: vi.fn(),
@@ -202,13 +205,15 @@ describe('StaticFileServerManager', () => {
         'Cache-Control': 'public, max-age=31536000',
         'Content-Length': expect.any(Number),
         'Content-Type': 'image/jpeg',
+        'Vary': 'Origin',
+        'X-Content-Type-Options': 'nosniff',
       });
       expect(res.end).toHaveBeenCalled();
     });
 
     it('should return 400 for empty file path', async () => {
       const req = {
-        headers: {},
+        headers: { host: HOST },
         method: 'GET',
         on: vi.fn(),
         setTimeout: vi.fn(),
@@ -233,7 +238,7 @@ describe('StaticFileServerManager', () => {
       mockFileService.getFile.mockRejectedValue(notFoundError);
 
       const req = {
-        headers: { origin: 'http://localhost:3000' },
+        headers: { host: HOST, origin: 'http://localhost:3000' },
         method: 'GET',
         on: vi.fn(),
         setTimeout: vi.fn(),
@@ -251,6 +256,7 @@ describe('StaticFileServerManager', () => {
       expect(res.writeHead).toHaveBeenCalledWith(404, {
         'Access-Control-Allow-Origin': 'http://localhost:3000',
         'Content-Type': 'text/plain',
+        'Vary': 'Origin',
       });
       expect(res.end).toHaveBeenCalledWith('File Not Found');
     });
@@ -259,7 +265,7 @@ describe('StaticFileServerManager', () => {
       mockFileService.getFile.mockRejectedValue(new Error('Database error'));
 
       const req = {
-        headers: {},
+        headers: { host: HOST },
         method: 'GET',
         on: vi.fn(),
         setTimeout: vi.fn(),
@@ -275,15 +281,15 @@ describe('StaticFileServerManager', () => {
       await mockServerHandler.current(req, res);
 
       expect(res.writeHead).toHaveBeenCalledWith(500, {
-        'Access-Control-Allow-Origin': '*',
         'Content-Type': 'text/plain',
+        'Vary': 'Origin',
       });
       expect(res.end).toHaveBeenCalledWith('Internal Server Error');
     });
 
     it('should skip processing if response is already destroyed', async () => {
       const req = {
-        headers: {},
+        headers: { host: HOST },
         method: 'GET',
         on: vi.fn(),
         setTimeout: vi.fn(),
@@ -305,7 +311,7 @@ describe('StaticFileServerManager', () => {
 
     it('should handle URL-encoded file paths', async () => {
       const req = {
-        headers: {},
+        headers: { host: HOST },
         method: 'GET',
         on: vi.fn(),
         setTimeout: vi.fn(),
@@ -334,7 +340,7 @@ describe('StaticFileServerManager', () => {
 
     it('should return specific origin for localhost', async () => {
       const req = {
-        headers: { origin: 'http://localhost:3000' },
+        headers: { host: HOST, origin: 'http://localhost:3000' },
         method: 'OPTIONS',
         on: vi.fn(),
         setTimeout: vi.fn(),
@@ -359,7 +365,7 @@ describe('StaticFileServerManager', () => {
 
     it('should return specific origin for 127.0.0.1', async () => {
       const req = {
-        headers: { origin: 'http://127.0.0.1:8080' },
+        headers: { host: HOST, origin: 'http://127.0.0.1:8080' },
         method: 'OPTIONS',
         on: vi.fn(),
         setTimeout: vi.fn(),
@@ -382,9 +388,9 @@ describe('StaticFileServerManager', () => {
       );
     });
 
-    it('should return * for other origins', async () => {
+    it('should return the renderer origin for app://renderer', async () => {
       const req = {
-        headers: { origin: 'https://example.com' },
+        headers: { host: HOST, origin: 'app://renderer' },
         method: 'OPTIONS',
         on: vi.fn(),
         setTimeout: vi.fn(),
@@ -402,14 +408,40 @@ describe('StaticFileServerManager', () => {
       expect(res.writeHead).toHaveBeenCalledWith(
         204,
         expect.objectContaining({
-          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Origin': 'app://renderer',
         }),
       );
     });
 
-    it('should return * for no origin', async () => {
+    it.each([
+      ['a web origin', 'https://example.com'],
+      ['a look-alike host', 'https://localhost.example.com'],
+      ['another app:// host', 'app://evil'],
+      ['an opaque origin', 'null'],
+    ])('should not allow %s to read files', async (_label, origin) => {
       const req = {
-        headers: {},
+        headers: { host: HOST, origin },
+        method: 'GET',
+        on: vi.fn(),
+        setTimeout: vi.fn(),
+        url: '/lobe-desktop-file/test.png',
+      };
+      const res = {
+        destroyed: false,
+        end: vi.fn(),
+        headersSent: false,
+        writeHead: vi.fn(),
+      };
+
+      await mockServerHandler.current(req, res);
+
+      const headers = res.writeHead.mock.calls[0][1];
+      expect(headers).not.toHaveProperty('Access-Control-Allow-Origin');
+    });
+
+    it('should not allow other origins in preflight responses', async () => {
+      const req = {
+        headers: { host: HOST, origin: 'https://example.com' },
         method: 'OPTIONS',
         on: vi.fn(),
         setTimeout: vi.fn(),
@@ -424,10 +456,127 @@ describe('StaticFileServerManager', () => {
 
       await mockServerHandler.current(req, res);
 
+      expect(res.writeHead).toHaveBeenCalledWith(204, { Vary: 'Origin' });
+    });
+
+    it('should not send a CORS allow header without an origin', async () => {
+      const req = {
+        headers: { host: HOST },
+        method: 'OPTIONS',
+        on: vi.fn(),
+        setTimeout: vi.fn(),
+        url: '/test',
+      };
+      const res = {
+        destroyed: false,
+        end: vi.fn(),
+        headersSent: false,
+        writeHead: vi.fn(),
+      };
+
+      await mockServerHandler.current(req, res);
+
+      expect(res.writeHead).toHaveBeenCalledWith(204, { Vary: 'Origin' });
+    });
+  });
+
+  describe('request scoping', () => {
+    beforeEach(async () => {
+      mockServer.listen.mockImplementation((_port, _host, cb) => cb());
+      await manager.initialize();
+    });
+
+    const createRes = () => ({
+      destroyed: false,
+      end: vi.fn(),
+      headersSent: false,
+      writeHead: vi.fn(),
+    });
+
+    it.each([['localhost:33250'], ['127.0.0.1:33250']])(
+      'should accept the loopback Host %s',
+      async (host) => {
+        const res = createRes();
+        await mockServerHandler.current(
+          {
+            headers: { host },
+            method: 'GET',
+            on: vi.fn(),
+            setTimeout: vi.fn(),
+            url: '/lobe-desktop-file/a.png',
+          },
+          res,
+        );
+
+        expect(res.writeHead).toHaveBeenCalledWith(200, expect.any(Object));
+      },
+    );
+
+    it.each([['attacker.example:33250'], ['127.0.0.1:1234'], [undefined]])(
+      'should reject requests whose Host is %s',
+      async (host) => {
+        const res = createRes();
+        await mockServerHandler.current(
+          {
+            headers: { host },
+            method: 'GET',
+            on: vi.fn(),
+            setTimeout: vi.fn(),
+            url: '/lobe-desktop-file/a.png',
+          },
+          res,
+        );
+
+        expect(res.writeHead).toHaveBeenCalledWith(403, { 'Content-Type': 'text/plain' });
+        expect(mockFileService.getFile).not.toHaveBeenCalled();
+      },
+    );
+
+    it('should answer paths outside the file storage with 404', async () => {
+      const error = new Error('Path is outside of the file storage');
+      error.name = 'InvalidFilePathError';
+      mockFileService.getFile.mockRejectedValue(error);
+
+      const res = createRes();
+      await mockServerHandler.current(
+        {
+          headers: { host: HOST },
+          method: 'GET',
+          on: vi.fn(),
+          setTimeout: vi.fn(),
+          url: '/lobe-desktop-file/%2e%2e%2f%2e%2e%2fetc%2fhosts',
+        },
+        res,
+      );
+
+      expect(mockFileService.getFile).toHaveBeenCalledWith('desktop://../../etc/hosts');
+      expect(res.writeHead).toHaveBeenCalledWith(404, expect.any(Object));
+      expect(res.end).toHaveBeenCalledWith('File Not Found');
+    });
+
+    it('should stop SVG files from running scripts when opened directly', async () => {
+      mockFileService.getFile.mockResolvedValue({
+        content: new ArrayBuffer(10),
+        mimeType: 'image/svg+xml',
+      });
+
+      const res = createRes();
+      await mockServerHandler.current(
+        {
+          headers: { host: HOST },
+          method: 'GET',
+          on: vi.fn(),
+          setTimeout: vi.fn(),
+          url: '/lobe-desktop-file/a.svg',
+        },
+        res,
+      );
+
       expect(res.writeHead).toHaveBeenCalledWith(
-        204,
+        200,
         expect.objectContaining({
-          'Access-Control-Allow-Origin': '*',
+          'Content-Security-Policy': expect.stringContaining('sandbox'),
+          'X-Content-Type-Options': 'nosniff',
         }),
       );
     });

@@ -11,9 +11,12 @@ import type {
   CompressionPromptResult,
   CompressionTransport,
 } from '@lobechat/agent-runtime';
-import { resolveContextCompressionModel } from '@lobechat/const';
+import { resolveContextCompressionModel, USD_TO_CNY } from '@lobechat/const';
+import { getModelPropertyWithFallback } from '@lobechat/model-runtime';
 import { chainCompressContext, compressContextPrefixInstruction } from '@lobechat/prompts';
 import type { UserSettings } from '@lobechat/types';
+import { getTextInputUnitRate } from '@lobechat/utils';
+import type { Pricing } from 'model-bank';
 
 import { UserModel } from '@/database/models/user';
 import type { LobeChatDatabase } from '@/database/type';
@@ -57,6 +60,21 @@ export class ServerCompressionTransport implements CompressionTransport {
     );
 
     return { model, provider };
+  }
+
+  /**
+   * Text input price from the model card, the same source usage billing reads,
+   * in USD so a CNY-priced model compares with a USD-priced one. `undefined`
+   * without one, e.g. a user-configured model.
+   */
+  async resolveInputRate({ model, provider }: CompressionModelConfig): Promise<number | undefined> {
+    const pricing = await getModelPropertyWithFallback<Pricing | undefined>(
+      model,
+      'pricing',
+      provider,
+    );
+    const rate = getTextInputUnitRate(pricing);
+    return rate !== undefined && pricing?.currency === 'CNY' ? rate / USD_TO_CNY : rate;
   }
 
   async createGroup(input: CompressionGroupCreateInput): Promise<CompressionGroupCreateResult> {

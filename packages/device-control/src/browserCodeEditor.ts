@@ -202,7 +202,14 @@ export const applyCodeEdit = (
   if (oldText === undefined) return { next: replacement };
 
   const wanted = oldText.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
-  if (!wanted) return { error: 'oldText must not be empty' };
+  if (!wanted) {
+    // Nothing to match and nothing to lose: the edit can only mean "insert".
+    if (!current) return { next: replacement };
+    return {
+      error:
+        'oldText is empty: omit it to replace the whole document, or pass the exact passage to replace. Nothing changed',
+    };
+  }
   const first = current.indexOf(wanted);
   if (first === -1) return { error: 'oldText was not found in the code editor; nothing changed' };
   if (current.includes(wanted, first + 1)) {

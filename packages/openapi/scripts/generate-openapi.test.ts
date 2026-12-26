@@ -49,6 +49,9 @@ describe('generate-openapi', () => {
       spec.paths['/api/v1/api-keys'].post.requestBody.content['application/json'].schema.properties
         .scopes.anyOf[0].items.enum,
     ).toEqual(expect.arrayContaining(['mcp:read', 'mcp:write', 'usage:read']));
+    expect(spec.paths['/api/v1/plugins'].get.operationId).toBe('plugins.list');
+    expect(spec.paths['/api/v1/plugins/{identifier}'].delete.operationId).toBe('plugins.uninstall');
+    expect(spec.paths['/api/v1/plugins/{identifier}']).not.toHaveProperty('patch');
     expect(spec.paths['/api/v1/chat'].post.responses['200'].content).toBeTruthy();
     expect(spec.paths['/api/v1/chat/translate'].post.responses['200'].content).toBeTruthy();
     expect(spec.paths['/api/v1/chat/generate-reply'].post.responses['200'].content).toBeTruthy();

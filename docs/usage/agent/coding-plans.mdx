@@ -1,0 +1,89 @@
+---
+title: Coding Plans
+description: Subscribe to a LobeHub Coding Plan for Claude Code and Codex allowances and a dedicated cloud device with coding agents ready to go.
+tags:
+  - LobeHub
+  - Coding Plans
+  - Claude Code
+  - Codex
+  - Cloud Device
+---
+
+# Coding Plans
+
+A LobeHub Coding Plan bundles everything a coding agent workflow needs in one subscription: separate usage allowances for **Claude Code** and **Codex**, and a **dedicated cloud device** with pre-configured agents ready out of the box.
+
+Coding Plans are available on LobeHub Cloud only.
+
+## What's included
+
+| Item                    | Details                                                                                                                                  |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code allowance   | Independent 5-hour and 7-day rolling limits                                                                                              |
+| Codex allowance         | Independent 5-hour and 7-day rolling limits, separate from Claude Code                                                                   |
+| Dedicated cloud device  | Ubuntu 24.04 LTS in an AWS US region; specs vary by tier (see the purchase page)                                                         |
+| Ready-made cloud agents | Pre-configured **Claude Code** and **Codex** agents bound to your cloud device                                                           |
+| Personal bonus          | Eligible personal accounts without a paid LobeHub plan receive LobeHub Basic each period (see the purchase page for current bonus terms) |
+
+Plans come in **Pro**, **Max**, and **Ultra** tiers. Higher tiers provide larger allowances and higher-spec cloud devices. Current prices, tier comparisons, and device specs are shown on the purchase page.
+
+## Buy a plan
+
+1. Open **Settings → Plans & billing → Coding Plans**. For a workspace plan, open the same page in workspace settings.
+2. In **Buy a plan**, select a tier (**Pro**, **Max**, or **Ultra**) and review the **Summary** for allowances, cloud device specs, region, and price.
+3. Enter a promo code under **Promo code** if you have one.
+4. Choose whether to keep **Auto-renew** enabled (on by default) and agree to the Coding Plans Purchase Agreement.
+5. Complete payment. The first time you purchase, **Before you buy** opens; read and confirm to continue.
+
+Payment notes:
+
+- Plans are billed monthly.
+- With **Auto-renew** on, payment is by bank card and charges at the then-current price 24 hours before each period ends. With **Auto-renew** off, you can pay with WeChat Pay or Alipay for a single period with no recurring charge.
+- Saved cards support one-click payment.
+- Only a workspace's billing owner can purchase or manage billing for a workspace plan.
+- Accounts can hold up to **3** personal plans or **5** workspace plans at once (including unpaid orders). Multiple plans are numbered automatically, and unpaid orders can be canceled in **My plans**.
+
+## Use in LobeHub (Cloud Agents)
+
+After payment is confirmed, your dedicated cloud device and agents are provisioned automatically—typically within one to two minutes. Once ready, **Your coding plan is delivered** lists the created agents; click **Use** to start a conversation immediately. A confirmation is also sent to your inbox and email.
+
+- Runs started on this cloud device spend this plan's allowance automatically.
+- On other cloud devices, you can switch the **Run account** from the quota popover in the chat composer to choose a coding plan account or fall back to the device's own login. See [Execution Devices](/docs/usage/agent/execution-devices) for managing devices.
+- Local devices use their own login by default and do not spend a coding plan automatically.
+- A workspace plan is shared across all workspace members: runs on the workspace cloud device draw from the workspace plan's allowance.
+
+## Allowance and usage
+
+Claude Code and Codex each have two independent rolling windows:
+
+- **5-hour window**: starts on your first request in the window and resets 5 hours later.
+- **7-day window**: starts on your first request in the window and resets 7 days later.
+
+Usage is metered at each model's official price and counted toward the plan's allowance. Exhausting one tool's allowance does not affect the other.
+
+To inspect usage:
+
+- Open the quota popover in the chat composer to check current window usage and switch run accounts, or click **Manage allowance** to jump to the plan page.
+- Go to **Coding Plans → My plans → \[Plan] → Usage** to view 5-hour and 7-day usage, reset times, and **usage breakdown** (for workspace plans, per-member × account spend).
+
+When a window is exhausted, new runs are refused until reset, and an in-progress cloud run stops after the turn that crosses the limit.
+
+## Change tier, renew, or cancel
+
+In the plan's **Settings** tab (available to the payer / workspace billing owner):
+
+- **Change plan**: Active plans with auto-renew enabled can switch between tiers. **Upgrades** take effect immediately and charge the prorated difference for the remaining days in the current period; **downgrades** take effect at the next renewal with no refund for the current period. Your cloud device and data stay untouched.
+- **Auto-renew**: Turn auto-renewal on or off at any time.
+- **Cancel subscription**: Turns off auto-renew. The plan and cloud device remain usable until the end of the paid period, and past payments are not refunded. You can **Resume subscription** anytime before expiration.
+
+When a plan expires without renewal, it enters a **7-day frozen grace period** during which renewing restores both the plan and cloud device data. After the grace period ends, the cloud device and its data are permanently deleted, while your agents and conversation history in LobeHub remain intact. Invoices are available in the plan's **Invoices** tab.
+
+## FAQ
+
+**If I use up Claude Code allowance, can I still use Codex?**
+
+Yes. Claude Code and Codex allowances are completely separate.
+
+**How long is data on the cloud device kept?**
+
+Throughout the active subscription period, plus a 7-day frozen grace period after expiration. If not renewed before the grace period ends, the cloud device and its data are permanently deleted. Back up important files before your plan expires.

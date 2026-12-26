@@ -1,4 +1,4 @@
-import { ARCHIVE_BYPASS_IDENTIFIERS, truncateToolResult } from '@lobechat/prompts/toolResult';
+import { shouldBypassToolResultArchive, truncateToolResult } from '@lobechat/prompts/toolResult';
 
 import { lambdaClient } from '@/libs/trpc/client';
 import { chatConfigByIdSelectors } from '@/store/agent/selectors';
@@ -15,6 +15,7 @@ const resolveAgentResultLimit = (agentId?: string | null) =>
 
 interface ArchiveParams {
   agentId?: string | null;
+  apiName?: string;
   content: string;
   identifier?: string;
   limit?: number;
@@ -24,13 +25,14 @@ interface ArchiveParams {
 
 export const archiveToolResultViaServer = async ({
   agentId,
+  apiName,
   content,
   identifier,
   limit,
   toolCallId,
   topicId,
 }: ArchiveParams): Promise<string> => {
-  if (identifier && ARCHIVE_BYPASS_IDENTIFIERS.has(identifier)) {
+  if (shouldBypassToolResultArchive(identifier, apiName)) {
     return content;
   }
 

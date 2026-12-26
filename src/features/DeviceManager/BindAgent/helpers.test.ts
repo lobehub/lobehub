@@ -73,6 +73,17 @@ describe('resolveAgentManagedDeviceVisibility', () => {
     ).toBe('public');
   });
 
+  it('uses private when a manager creates the machine for their own environment', () => {
+    expect(
+      resolveAgentManagedDeviceVisibility({
+        agentVisibility: 'public',
+        canManageAgent: true,
+        isWorkspaceAgent: true,
+        scope: 'self',
+      }),
+    ).toBe('private');
+  });
+
   it('uses private for a private workspace agent or a member-only override', () => {
     expect(
       resolveAgentManagedDeviceVisibility({

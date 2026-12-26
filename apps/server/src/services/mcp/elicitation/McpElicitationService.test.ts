@@ -17,6 +17,7 @@ import {
   userInstalledPlugins,
   users,
 } from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
 import { AgentDocumentVfsService } from '@/server/services/agentDocumentVfs';
 import { AgentRuntimeService } from '@/server/services/agentRuntime';
 
@@ -62,7 +63,7 @@ vi.mock('./localCallback', () => ({ postLocalMcpCallback: probes.localCallback }
 vi.mock('@/server/services/agentRuntime', () => ({
   AgentRuntimeService: class {
     constructor(
-      private db: typeof db,
+      private db: LobeChatDatabase,
       private userId: string,
       private options: { workspaceId?: string },
     ) {}
@@ -150,7 +151,7 @@ beforeEach(async () => {
     manifest: {
       identifier: 'fixture',
       api: [{ name: 'form', description: 'Form', parameters: { type: 'object', properties: {} } }],
-      meta: {},
+      meta: { title: 'Fixture' },
       version: '1',
     },
     customParams: { mcp: { type: 'http', url: 'https://example.com/mcp' } },
@@ -341,7 +342,7 @@ describe('durable MCP elicitation', () => {
         round: 1,
         inputRequired: {
           resultType: 'input_required',
-          requestState: { cursor: 'next' },
+          requestState: 'cursor:next',
           inputRequests: {
             input: { method: 'elicitation/create', params: request },
           },
@@ -726,31 +727,28 @@ it('keeps two assistants in the same operation independent when the provider reu
 it.each(['bearer', 'header', 'oauth-config'])(
   'refuses a changed %s credential before executing the saved answer',
   async (kind) => {
-    const original = {
-      type: 'http' as const,
-      url: 'https://example.com/mcp',
-      ...(kind === 'header'
-        ? { headers: { Authorization: 'fixture-old' } }
+    const base = { type: 'http' as const, url: 'https://example.com/mcp' };
+    const originalAuth =
+      kind === 'bearer'
+        ? { type: 'bearer' as const, token: 'fixture-old' }
         : {
-            auth:
-              kind === 'bearer'
-                ? { type: 'bearer', token: 'fixture-old' }
-                : {
-                    type: 'oauth2',
-                    accessToken: 'old',
-                    refreshToken: 'r',
-                    clientId: 'client',
-                    serverMetadata: { issuer: 'https://issuer.example' },
-                  },
-          }),
-    };
+            type: 'oauth2' as const,
+            accessToken: 'old',
+            refreshToken: 'r',
+            clientId: 'client',
+            serverMetadata: { issuer: 'https://issuer.example' },
+          };
+    const original =
+      kind === 'header'
+        ? { ...base, headers: { Authorization: 'fixture-old' } }
+        : { ...base, auth: originalAuth };
     const changed =
       kind === 'header'
-        ? { ...original, headers: { Authorization: 'fixture-new' } }
+        ? { ...base, headers: { Authorization: 'fixture-new' } }
         : {
-            ...original,
+            ...base,
             auth: {
-              ...original.auth,
+              ...originalAuth,
               ...(kind === 'bearer' ? { token: 'fixture-new' } : { clientId: 'different-client' }),
             },
           };

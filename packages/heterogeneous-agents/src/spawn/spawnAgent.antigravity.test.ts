@@ -10,6 +10,7 @@ vi.mock('../adapters/antigravity/session', async (importOriginal) => {
   class FakeAntigravityAcpSession {
     nativeId: string | undefined;
     steer = vi.fn(() => true);
+    supportsSteerImages = true;
     constructor(readonly options: any) {
       sessions.push(this);
     }
@@ -20,6 +21,7 @@ vi.mock('../adapters/antigravity/session', async (importOriginal) => {
     interrupt() {}
     async run() {
       this.nativeId = 'agy-session-1';
+      this.options.onRuntimeStatus({ state: 'running' });
     }
   }
   return { ...actual, AntigravityAcpSession: FakeAntigravityAcpSession };
@@ -51,6 +53,7 @@ describe('spawnAgent — Antigravity', () => {
     });
     // A Connect service must not hand agy an inherited SSH session.
     expect(session.options.env.SSH_CONNECTION).toBeUndefined();
+    await expect(handle.steerCapabilities).resolves.toEqual({ acceptsImages: true });
     expect(handle.supportsSteerImageAttachments).toBe(true);
 
     await expect(handle.sendUserMessage!('no id')).resolves.toBe(false);

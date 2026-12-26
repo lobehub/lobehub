@@ -203,7 +203,7 @@ export const datasetRouter = router({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      const upload = await ctx.fileUploadService.assertActiveOrLegacy(input.pathname);
+      await ctx.fileUploadService.assertActive(input.pathname);
       const format = input.format || 'auto';
       const resolvedFilename = input.filename || input.pathname;
       const isXlsx = format === 'xlsx' || resolvedFilename?.match(/\.xlsx?$/i);
@@ -218,7 +218,7 @@ export const datasetRouter = router({
         } catch (error) {
           // A storage failure is not a user validation error; only the size refusal is.
           if (!(error instanceof FileParseError)) throw error;
-          if (upload) await ctx.fileUploadService.releaseBestEffort(input.pathname);
+          await ctx.fileUploadService.releaseBestEffort(input.pathname);
           throw new TRPCError({
             code: 'BAD_REQUEST',
             message: `Failed to parse file: ${error.message}`,
@@ -250,7 +250,7 @@ export const datasetRouter = router({
         };
       } catch (error: any) {
         // A busy or unavailable worker keeps the upload so the same pathname can be retried.
-        if (upload && !isRetryableParseFailure(error)) {
+        if (!isRetryableParseFailure(error)) {
           await ctx.fileUploadService.releaseBestEffort(input.pathname);
         }
         throw toParseRequestError(error);
@@ -275,8 +275,7 @@ export const datasetRouter = router({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      const upload = await ctx.fileUploadService.assertActiveOrLegacy(input.pathname);
-      let imported = false;
+      await ctx.fileUploadService.assertActive(input.pathname);
       let keepUpload = false;
 
       try {
@@ -369,7 +368,6 @@ export const datasetRouter = router({
         });
 
         const result = await ctx.testCaseModel.batchCreate(testCases);
-        imported = true;
 
         return { count: result.length, data: result };
       } catch (error) {
@@ -378,9 +376,7 @@ export const datasetRouter = router({
         }
         throw error;
       } finally {
-        if (upload) {
-          if (!keepUpload) await ctx.fileUploadService.releaseBestEffort(input.pathname);
-        } else if (imported) await ctx.fileService.deleteFile(input.pathname);
+        if (!keepUpload) await ctx.fileUploadService.releaseBestEffort(input.pathname);
       }
     }),
 });

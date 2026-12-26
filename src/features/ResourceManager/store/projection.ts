@@ -1,5 +1,10 @@
 import { definePagedReplica, type ReplicaPagedData, stableQueryKey } from '@/libs/replica';
-import { type FilesTabs, type ResourceSourceFilter, type SortType } from '@/types/files';
+import {
+  type FilesTabs,
+  type ResourceCreatorFilter,
+  type ResourceSourceFilter,
+  type SortType,
+} from '@/types/files';
 import { type ResourceItem, type ResourceSorter } from '@/types/resource';
 
 /**
@@ -7,7 +12,7 @@ import { type ResourceItem, type ResourceSorter } from '@/types/resource';
  * looking through). `page` is NOT here — it is the paging cursor, owned by the
  * replica.
  */
-export interface ExplorerSearchParams {
+export interface ExplorerSearchParams extends ResourceCreatorFilter {
   category?: FilesTabs;
   includeContentPreview?: boolean;
   libraryId?: string;
@@ -71,7 +76,8 @@ export const explorerSearchResource = definePagedReplica<
     persist: { pages: 1 },
   },
   storage: 'indexedDB',
-  version: 1,
+  // v2: rows carry the agent that made them; v1 rows would credit the user.
+  version: 2,
 });
 
 /**

@@ -596,6 +596,16 @@ const ProjectListPage = memo(() => {
             <Empty
               description={keyword.trim() ? t('list.searchEmpty') : t('list.emptyDescription')}
               icon={keyword.trim() ? SearchXIcon : FolderClosedIcon}
+              action={
+                // A search miss is fixed by changing the search; an empty list by creating one.
+                keyword.trim() ? undefined : (
+                  <DropdownMenu items={createMenuItems} placement={'bottom'}>
+                    <Button icon={PlusIcon} shape={'round'} type={'primary'}>
+                      {t('create.action')}
+                    </Button>
+                  </DropdownMenu>
+                )
+              }
             />
           </Center>
         ) : viewMode === 'folder' ? (

@@ -59,7 +59,7 @@ app.post('/v1/responses', requireHeteroModelInvocation('openai-responses'), asyn
     });
   }
   if (!body) {
-    return c.json({ error: { message: 'Upstream returned no stream', type: 'api_error' } }, 502);
+    return c.json({ error: { message: 'Upstream returned no stream', type: 'api_error' } }, 500);
   }
   return new Response(encodeResponsesStream(body, requestModel), {
     headers: { 'Cache-Control': 'no-cache', 'Content-Type': 'text/event-stream' },

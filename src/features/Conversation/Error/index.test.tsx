@@ -35,6 +35,7 @@ const createTopicForwardModalMock = vi.hoisted(() => vi.fn());
 const commitWorkingDirectoryMock = vi.hoisted(() => vi.fn());
 // Stands in for whatever card a downstream build installs into the business slot.
 const businessSlot = vi.hoisted(() => ({ render: false }));
+const accountSwitch = vi.hoisted(() => ({ params: undefined as any, render: false }));
 const resourceAccessMock = vi.hoisted(() => ({ canUseResource: true }));
 const missingTranslationKeys = vi.hoisted(() => new Set<string>());
 const businessErrorContentMock = vi.hoisted(() =>
@@ -72,6 +73,13 @@ vi.mock('react-i18next', () => ({
 
 vi.mock('react-router', () => ({
   useNavigate: () => navigateMock,
+}));
+
+vi.mock('@/business/client/heteroQuota/useHeteroAccountSwitchAction', () => ({
+  useHeteroAccountSwitchAction: (params: any) => {
+    accountSwitch.params = params;
+    return accountSwitch.render ? <button onClick={params.onSwitched}>switch</button> : null;
+  },
 }));
 
 vi.mock('@/business/client/hooks/useBusinessErrorAlertConfig', () => ({
@@ -112,6 +120,7 @@ vi.mock('@/features/Electron/HeterogeneousAgent/StatusGuide', () => ({
     onDismiss,
     onRetry,
     onHandoff,
+    switchAccountAction,
     workingDirectoryReset,
   }: {
     agentType?: string;
@@ -119,6 +128,7 @@ vi.mock('@/features/Electron/HeterogeneousAgent/StatusGuide', () => ({
     onDismiss?: () => void;
     onRetry?: () => void;
     onHandoff?: () => void;
+    switchAccountAction?: ReactNode;
     workingDirectoryReset?: { name?: string; onReset: () => Promise<void> };
   }) => (
     <div>
@@ -126,6 +136,7 @@ vi.mock('@/features/Electron/HeterogeneousAgent/StatusGuide', () => ({
       {onDismiss && <button onClick={onDismiss}>dismiss</button>}
       {onRetry && <button onClick={onRetry}>guide-retry</button>}
       {onHandoff && <button onClick={onHandoff}>handoff</button>}
+      {switchAccountAction}
       {workingDirectoryReset && (
         <button onClick={() => void workingDirectoryReset.onReset()}>
           {`reset-to:${workingDirectoryReset.name}`}
@@ -216,12 +227,43 @@ const getErrorDetails = (pattern: RegExp) =>
   );
 
 describe('ErrorMessageExtra', () => {
+  it('shows the request format error without prompting the user to change credentials', () => {
+    render(
+      <ErrorMessageWithContent
+        data={{
+          error: { body: { provider: 'openai' }, type: AgentRuntimeErrorType.InvalidRequestFormat },
+          id: 'msg-invalid-format',
+        }}
+      />,
+    );
+
+    expect(screen.getByText('modelRuntime:InvalidRequestFormat')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'unlock.goToSettings' })).not.toBeInTheDocument();
+  });
+
+  it('still lets the user open provider settings when the model API key is invalid', () => {
+    render(
+      <ErrorMessageWithContent
+        data={{
+          error: {
+            body: { provider: 'openai' },
+            type: AgentRuntimeErrorType.InvalidProviderAPIKey,
+          },
+          id: 'msg-invalid-key',
+        }}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'unlock.goToSettings' })).toBeInTheDocument();
+  });
+
   beforeEach(() => {
     dynamicComponentPropsMock.mockClear();
     detectHeterogeneousAgentCommandMock.mockReset();
     detectHeterogeneousAgentCommandMock.mockResolvedValue({ available: true });
     missingTranslationKeys.clear();
     businessSlot.render = false;
+    accountSwitch.render = false;
     resourceAccessMock.canUseResource = true;
     serverConfigMock.enableBusinessFeatures = false;
     shareContextMock.topicShareId = '';
@@ -523,44 +565,6 @@ describe('ErrorMessageExtra', () => {
     expect(screen.getByText('dynamic')).toBeInTheDocument();
   });
 
-  it('renders the account pool card, not the generic JSON error, when a pool has no account', () => {
-    serverConfigMock.enableBusinessFeatures = true;
-    const body = {
-      code: 'ACCOUNT_POOL_UNAVAILABLE',
-      detail: 'Every account in the pool is out of quota.',
-      poolId: 'pool-1',
-      reason: 'exhausted',
-      resetsAt: 1_800_000_000_000,
-    };
-
-    render(
-      <ErrorMessageExtra
-        error={{ message: 'response.AccountPoolUnavailable' }}
-        data={{
-          error: {
-            body,
-            message: 'No account available in the account pool',
-            type: ChatErrorType.AccountPoolUnavailable,
-          },
-          id: 'msg-pool',
-        }}
-      />,
-    );
-
-    expect(screen.getByText('dynamic')).toBeInTheDocument();
-    expect(dynamicComponentPropsMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: {
-          code: 'ACCOUNT_POOL_UNAVAILABLE',
-          poolId: 'pool-1',
-          reason: 'exhausted',
-          resetsAt: 1_800_000_000_000,
-        },
-      }),
-    );
-    expect(screen.queryByText(/out of quota/)).not.toBeInTheDocument();
-  });
-
   it('offers context compaction for an oversized request body', () => {
     render(
       <ErrorMessageExtra
@@ -726,6 +730,25 @@ describe('ErrorMessageExtra', () => {
       topicId: 'source-topic',
       topicTitle: '',
     });
+  });
+
+  it('continues a rate-limited run on another account in place of the handoff', () => {
+    accountSwitch.render = true;
+    conversationContextMock.agentId = 'source-agent';
+    conversationContextMock.topicId = 'source-topic';
+    displayMessageMock.set('msg-limit', { parentId: 'user-1' });
+    const body = { agentType: 'claude-code', code: HeterogeneousAgentSessionErrorCode.RateLimit };
+    render(<ErrorMessageExtra data={{ error: { body } as any, id: 'msg-limit' }} />);
+
+    expect(accountSwitch.params).toMatchObject({
+      agentId: 'source-agent',
+      agentType: 'claude-code',
+      enabled: true,
+      topicId: 'source-topic',
+    });
+    expect(screen.queryByText('handoff')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('switch'));
+    expect(delAndRegenerateMessageMock).toHaveBeenCalledWith('msg-limit');
   });
 
   it('restores handoff after cancelling the source wait even when another topic is active', () => {

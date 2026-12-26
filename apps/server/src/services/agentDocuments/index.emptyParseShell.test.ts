@@ -1,6 +1,6 @@
+import type { LobeChatDatabase } from '@lobechat/database';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { LobeChatDatabase } from '@/database';
 import { AgentDocumentModel } from '@/database/models/agentDocuments';
 
 import { AgentDocumentsService } from './index';
@@ -34,6 +34,7 @@ const buildModelStub = () => {
     countChildrenByParentIds: vi.fn().mockResolvedValue(new Map()),
     delete: vi.fn(),
     deleteSubtreeByDocumentId: vi.fn(),
+    hasHiddenDescendants: vi.fn(),
     findById: vi.fn(),
     findByDocumentId: vi.fn(),
     updateEditorSnapshotIfUnchanged: vi.fn().mockResolvedValue(true),

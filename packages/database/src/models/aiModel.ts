@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import type {
+  AiModelChatConfig,
   AiModelConfig,
-  AiModelReasoningConfig,
   AiModelSettings,
   AiModelSortMap,
   AiProviderModelListItem,
@@ -261,7 +261,7 @@ export class AiModelModel {
   getModelReasoningConfig = async (
     id: string,
     providerId: string,
-  ): Promise<AiModelReasoningConfig | undefined> => {
+  ): Promise<AiModelChatConfig | undefined> => {
     const row = await this.db.query.aiModels.findFirst({
       columns: { config: true },
       where: and(
@@ -279,7 +279,7 @@ export class AiModelModel {
    * saved reasoning default, keyed by `${providerId}/${modelId}`. Lets the
    * client seed all model-list rows with one read instead of one per model.
    */
-  getAllModelReasoningConfigs = async (): Promise<Record<string, AiModelReasoningConfig>> => {
+  getAllModelReasoningConfigs = async (): Promise<Record<string, AiModelChatConfig>> => {
     const rows = await this.db
       .select({ config: aiModels.config, id: aiModels.id, providerId: aiModels.providerId })
       .from(aiModels)
@@ -290,7 +290,7 @@ export class AiModelModel {
         ),
       );
 
-    const configs: Record<string, AiModelReasoningConfig> = {};
+    const configs: Record<string, AiModelChatConfig> = {};
     for (const row of rows) {
       const chatConfig = (row.config as AiModelConfig | null)?.chatConfig;
       if (chatConfig) configs[`${row.providerId}/${row.id}`] = chatConfig;
@@ -306,7 +306,7 @@ export class AiModelModel {
   updateModelReasoningConfig = async (
     id: string,
     providerId: string,
-    chatConfig: AiModelReasoningConfig,
+    chatConfig: AiModelChatConfig,
   ) => {
     const config: AiModelConfig = { chatConfig };
     // A new effort pick also drops the legacy effort keys (LEGACY_REASONING_EFFORT_KEYS)

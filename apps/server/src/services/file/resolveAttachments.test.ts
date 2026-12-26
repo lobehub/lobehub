@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveAttachmentMetadata, resolveAttachmentsByFileIds } from './resolveAttachments';
 
 const mocks = vi.hoisted(() => ({
+  createCachedPreSignedUrlForPreview: vi.fn(),
   findByIds: vi.fn(),
   getFileAccessUrl: vi.fn(),
   getFullFileUrl: vi.fn(),
@@ -28,7 +29,11 @@ vi.mock('@/server/services/document', () => ({
 
 vi.mock('@/server/services/file', () => ({
   FileService: vi.fn().mockImplementation(function () {
-    return { getFileAccessUrl: mocks.getFileAccessUrl, getFullFileUrl: mocks.getFullFileUrl };
+    return {
+      createCachedPreSignedUrlForPreview: mocks.createCachedPreSignedUrlForPreview,
+      getFileAccessUrl: mocks.getFileAccessUrl,
+      getFullFileUrl: mocks.getFullFileUrl,
+    };
   }),
   getFileProxyUrl: (fileId: string) => `https://app.lobehub.com/f/${fileId}`,
 }));
@@ -68,6 +73,40 @@ describe('resolveAttachmentMetadata', () => {
         url: 'https://storage.example.com/tasks/report.pdf?X-Amz-Signature=current',
       },
     ]);
+  });
+
+  it('never signs or parses another workspace member’s public attachment for a visitor', async () => {
+    mocks.findByIds.mockResolvedValue([
+      {
+        fileType: 'image/png',
+        id: 'own',
+        name: 'image.png',
+        size: 42,
+        url: 'own.png',
+        userId: 'visitor',
+      },
+      {
+        fileType: 'text/plain',
+        id: 'other',
+        name: 'other.txt',
+        size: 9,
+        url: 'other.txt',
+        userId: 'member',
+      },
+    ]);
+    mocks.createCachedPreSignedUrlForPreview.mockResolvedValue('https://signed.test/own');
+    const result = await resolveAttachmentsByFileIds({
+      db: {} as LobeChatDatabase,
+      fileIds: ['own', 'other'],
+      userId: 'visitor',
+      visitorOwned: true,
+      workspaceId: 'ws',
+    });
+    expect(result.orderedFileIds).toEqual(['own']);
+    expect(result.imageList[0].url).toBe('https://signed.test/own');
+    expect(mocks.createCachedPreSignedUrlForPreview).toHaveBeenCalledTimes(1);
+    expect(mocks.parseFile).not.toHaveBeenCalled();
+    expect(mocks.getFileAccessUrl).not.toHaveBeenCalled();
   });
 
   it('uses the provenance-scoped reader for an agent-share run', async () => {

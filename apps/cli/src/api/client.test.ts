@@ -64,6 +64,16 @@ describe('api/client workspace scoping', () => {
     expect(await headersOfLastLink()).toMatchObject({ 'Oidc-Auth': 'renewed-jwt' });
   });
 
+  it('tags requests that name an operation and rejects non-JSON answers', async () => {
+    const { getTrpcClient } = await import('./client');
+    const { jsonOnlyFetch } = await import('./httpFailure');
+    await getTrpcClient();
+
+    const op = { input: { events: [], operationId: 'op_123' } } as unknown as Operation;
+    expect(await headersOfLastLink({ op })).toMatchObject({ 'x-lobe-operation-id': 'op_123' });
+    expect(mockHttpLink.mock.calls.at(-1)![0]).toMatchObject({ fetch: jsonOnlyFetch });
+  });
+
   it('refreshes stored-login credentials for journal reads on a cached client', async () => {
     delete process.env.LOBEHUB_JWT;
     delete process.env.LOBEHUB_CLI_API_KEY;

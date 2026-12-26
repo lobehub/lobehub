@@ -6,12 +6,14 @@ import { memo, useCallback } from 'react';
 import { electronBrowserControlService } from '@/services/electron/browserControl';
 import { invokeExecutor } from '@/store/tool/slices/builtin/executors';
 
+import { openTabFromPage } from './openTabFromPage';
 import { toGatewayToolState } from './toGatewayToolState';
 
 const BROWSER_IDENTIFIER = 'lobe-browser';
 
 /**
- * Desktop-only bridge for cloud-agent (gateway) browser tool calls.
+ * Desktop-only bridge for cloud-agent (gateway) browser tool calls, and for
+ * pages that open a new window.
  *
  * When an agent runs server-side, its browser tool calls are proxied back to
  * this device by the main process, which broadcasts `browserSidebarGatewayToolCall`.
@@ -63,6 +65,8 @@ const DesktopBrowserGatewayBridge = memo(() => {
   );
 
   useWatchBroadcast('browserSidebarGatewayToolCall', handleToolCall);
+
+  useWatchBroadcast('browserSidebarOpenTabRequested', openTabFromPage);
 
   return null;
 });

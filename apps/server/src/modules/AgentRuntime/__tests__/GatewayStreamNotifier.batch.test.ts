@@ -95,7 +95,9 @@ describe('GatewayStreamNotifier.publishStreamEvents backpressure', () => {
       return { ok: true, text: () => Promise.resolve('') };
     });
     const inner = createMockInner();
-    inner.publishStreamEvents = vi.fn(async (_op, batch) => batch.map((_, i) => `1-${i}`));
+    inner.publishStreamEvents = vi.fn(async (_op, batch) =>
+      batch.map((_: unknown, i: number) => `1-${i}`),
+    );
     const notifier = new GatewayStreamNotifier(inner, 'https://gateway.test.com', 'test-token');
 
     const batch = [

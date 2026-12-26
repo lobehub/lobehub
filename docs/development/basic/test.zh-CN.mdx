@@ -21,7 +21,7 @@ LobeHub 的测试策略包括使用 [Vitest][vitest-url] 进行单元测试，�
 - **单元测试** — 使用 Vitest 测试函数、组件和状态存储
 - **E2E 测试** — 使用 Playwright + Cucumber 测试用户流程
 - **类型检查** — TypeScript 编译器（`bun run type-check`）
-- **代码规范** — ESLint、Stylelint
+- **代码规范** — oxlint、Stylelint
 
 ## 快速参考
 
@@ -32,7 +32,7 @@ LobeHub 的测试策略包括使用 [Vitest][vitest-url] 进行单元测试，�
 bunx vitest run --silent='passed-only' 'path/to/test.test.ts'
 
 # 在包中运行测试（例如 database 包）
-cd packages/database && bunx vitest run --silent='passed-only' 'src/models/user.test.ts'
+cd packages/database && bunx vitest run --silent='passed-only' 'src/models/__tests__/user.test.ts'
 
 # 类型检查
 bun run type-check
@@ -246,11 +246,11 @@ it('应处理错误', async () => {
 ```bash
 # 客户端 DB 测试
 cd packages/database
-bunx vitest run --silent='passed-only' 'src/models/user.test.ts'
+bunx vitest run --silent='passed-only' 'src/models/__tests__/user.test.ts'
 
-# 服务端 DB 测试
+# 服务端 DB 测试（PostgreSQL）
 cd packages/database
-TEST_SERVER_DB=1 bunx vitest run --silent='passed-only' 'src/models/user.test.ts'
+bunx vitest run --config vitest.config.server.mts --silent='passed-only' 'src/models/__tests__/user.test.ts'
 ```
 
 ## 使用 Playwright 进行 E2E 测试
@@ -261,8 +261,8 @@ TEST_SERVER_DB=1 bunx vitest run --silent='passed-only' 'src/models/user.test.ts
 # 运行所有 E2E 测试
 pnpm e2e
 
-# 交互模式（UI 界面）
-pnpm e2e:ui
+# 显示浏览器窗口运行
+cd e2e && bun run test:headed
 
 # 仅运行冒烟测试（快速验证）
 pnpm test:e2e:smoke
@@ -274,19 +274,21 @@ E2E 测试位于 `e2e/` 目录下：
 
 ```
 e2e/
-├── features/             # Cucumber feature 文件（.feature）
-│   ├── auth.feature
-│   └── chat.feature
-├── step-definitions/     # 步骤实现
-│   ├── auth.steps.ts
-│   └── chat.steps.ts
-├── support/              # 共享辅助函数和 hooks
-└── playwright.config.ts
+├── src/
+│   ├── features/         # Cucumber feature 文件（.feature），按模块分组
+│   │   ├── home/
+│   │   └── journeys/
+│   ├── steps/            # 步骤实现
+│   │   ├── common/
+│   │   └── agent/
+│   ├── mocks/            # LLM 与 API mock
+│   └── support/          # World 上下文、Web 服务和测试用户准备
+└── cucumber.config.js
 ```
 
 ### 编写 E2E 测试
 
-**Feature 文件** (`e2e/features/chat.feature`)：
+**Feature 文件**（位于 `e2e/src/features/`）：
 
 ```gherkin
 Feature: 聊天功能
@@ -300,7 +302,7 @@ Feature: 聊天功能
     And 我应该看到 AI 的回复
 ```
 
-**步骤定义** (`e2e/step-definitions/chat.steps.ts`)：
+**步骤定义**（位于 `e2e/src/steps/`）：
 
 ```typescript
 import { Given, When, Then } from '@cucumber/cucumber';
@@ -525,7 +527,7 @@ it('应正常工作', () => {
 
 GitHub Actions 会在每次 PR 时自动运行以下检查：
 
-1. 代码规范（ESLint、Stylelint）
+1. 代码规范（oxlint、Stylelint）
 2. 类型检查
 3. 单元测试
 4. E2E 测试

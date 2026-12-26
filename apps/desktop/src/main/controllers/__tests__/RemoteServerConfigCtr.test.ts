@@ -586,6 +586,10 @@ describe('RemoteServerConfigCtr', () => {
   });
 
   describe('refreshAccessToken', () => {
+    /** Without the look-up of the address before. A refresh token must never be sent twice. */
+    const refreshesSent = () =>
+      mockFetch.mock.calls.filter(([, init]) => init?.body?.includes('grant_type=refresh_token'));
+
     it('should return error when remote server is not active', async () => {
       mockStoreManager.get.mockImplementation((key) => {
         if (key === 'dataSyncConfig') {
@@ -668,6 +672,29 @@ describe('RemoteServerConfigCtr', () => {
       );
     });
 
+    it('refreshes at the address that the server names for it', async () => {
+      mockStoreManager.get.mockImplementation((key) =>
+        key === 'dataSyncConfig'
+          ? { active: true, remoteServerUrl: 'https://server.com', storageMode: 'selfHost' }
+          : null,
+      );
+      await controller.saveTokens('old-access', 'old-refresh');
+      mockFetch.mockImplementation(async (url: string) =>
+        Response.json(
+          url === 'https://server.com/trpc/lambda/config.getGlobalConfig'
+            ? { result: { data: { json: { serverConfig: { oidcPublicUrl: 'https://id.test' } } } } }
+            : { access_token: 'new-access-token', refresh_token: 'new-refresh-token' },
+        ),
+      );
+
+      await expect(controller.refreshAccessToken()).resolves.toEqual({ success: true });
+
+      expect(mockFetch.mock.calls.map(([url]) => url)).toEqual([
+        'https://server.com/trpc/lambda/config.getGlobalConfig',
+        'https://id.test/token',
+      ]);
+    });
+
     it.each([
       { error: 'invalid_grant' },
       { error: 'invalid_grant', error_description: 'grant request is invalid' },
@@ -708,7 +735,7 @@ describe('RemoteServerConfigCtr', () => {
         expect(result.error).toContain(errorData.error_description);
       }
       expect(controller.isNonRetryableError(result.error)).toBe(true);
-      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(refreshesSent()).toHaveLength(1);
     });
 
     it('should handle missing tokens in response', async () => {
@@ -789,7 +816,7 @@ describe('RemoteServerConfigCtr', () => {
       // Both results should be equal (same success)
       expect(result1.success).toBe(true);
       expect(result2.success).toBe(true);
-      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(refreshesSent()).toHaveLength(1);
     });
 
     it('should not retry after a network error', async () => {
@@ -819,7 +846,7 @@ describe('RemoteServerConfigCtr', () => {
       expect(result.success).toBe(false);
       expect(result.error).toContain('Network error');
       expect(controller.isNonRetryableError(result.error)).toBe(false);
-      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(refreshesSent()).toHaveLength(1);
     });
   });
 

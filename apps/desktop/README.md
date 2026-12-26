@@ -207,7 +207,7 @@ The `App.ts` class orchestrates the entire application lifecycle through key pha
 
 - **Async Context Propagation** - `src/main/utils/ipc/base.ts` captures the `IpcContext` with `AsyncLocalStorage`, so controller logic can call `getIpcContext()` anywhere inside an IPC handler without explicitly threading arguments.
 - **Service Constructors Registry** - `src/main/controllers/registry.ts` exports `controllerIpcConstructors` and `DesktopIpcServices`, enabling automatic typing of renderer IPC proxies.
-- **Renderer Proxy Helper** - `src/utils/electron/ipc.ts` exposes `ensureElectronIpc()` which lazily builds a proxy on top of `window.electronAPI.invoke`, giving React/Next.js code a type-safe API surface without exposing raw proxies in preload.
+- **Renderer Proxy Helper** - `src/utils/electron/ipc.ts` exposes `ensureElectronIpc()` which lazily builds a proxy on top of `window.electronAPI.invoke`, giving React code a type-safe API surface without exposing raw proxies in preload.
 - **Shared Typings Package** - `apps/desktop/src/main/exports.d.ts` augments `@lobechat/electron-client-ipc` so every package can consume `DesktopIpcServices` without importing desktop business code directly.
 
 #### 🪟 Window Management
@@ -275,7 +275,7 @@ The `App.ts` class orchestrates the entire application lifecycle through key pha
 
 #### 📡 IPC System Features
 
-- **Bidirectional Communication** - Main↔Renderer and Main↔Next.js server
+- **Bidirectional Communication** - Main↔Renderer and Main↔server
 - **Type-Safe Events** - TypeScript interfaces for all event parameters
 - **Context Awareness** - Events include sender context for window-specific operations
 - **Error Propagation** - Centralized error handling with proper status codes

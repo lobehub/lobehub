@@ -1,6 +1,5 @@
 import type { HeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
 import { getHeterogeneousAgentConfig } from '@lobechat/heterogeneous-agents';
-import { ChatErrorType, type ErrorType } from '@lobechat/types';
 
 /**
  * Turn a raw device-gateway dispatch error code into a human-readable headline.
@@ -31,8 +30,22 @@ export const HETERO_DISPATCH_ERROR_HEADLINES: Record<string, string> = {
     "The device this agent runs on is offline, so the run couldn't start. Check that the LobeHub desktop app (or the `lh` CLI) is running and connected, then try again.",
   DEVICE_RESPONSE_TIMEOUT:
     "The device didn't answer in time. It may be offline or asleep, or it may still be starting this run. Check that the LobeHub desktop app (or the `lh` CLI) is connected and whether this run is already in progress before starting it again.",
+  DEVICE_NO_CAPABLE_CLIENT:
+    'The device is online, but no LobeHub client connected on it can run this agent. Open or update the LobeHub desktop app on that device, then try again.',
   GATEWAY_NOT_CONFIGURED:
     "The run device gateway isn't configured on the server, so this agent can't reach a device to run on. Configure the device gateway, or switch this agent to a connected local device.",
+  // A managed cloud device, which nobody can open a desktop app on. `resolveDeviceDispatchError`
+  // picks these; the gateway itself does not know a cloud device from any other.
+  MANAGED_DEVICE_CONCURRENCY_LIMIT:
+    "The cloud device wasn't started because the plan is already running as many cloud devices as it can. Let another one go to sleep, then try again.",
+  MANAGED_DEVICE_FUNDS_EXHAUSTED:
+    'Cloud device time is used up, so the device could not start. Upgrade the plan or add balance, then try again.',
+  MANAGED_DEVICE_RESPONSE_TIMEOUT:
+    "The cloud device didn't answer in time, and it may still be starting this run. Check whether this run is already in progress before starting it again.",
+  MANAGED_DEVICE_UNREACHABLE:
+    "Couldn't connect to the cloud device this agent runs on, so the run never started. This is a problem on our side — try again in a moment.",
+  MANAGED_DEVICE_WAKE_FAILED:
+    "The cloud device this agent runs on didn't start, so the run never started. This is a problem on our side — try again in a moment.",
 };
 
 /**
@@ -49,6 +62,7 @@ export const HETERO_DISPATCH_ERROR_HEADLINES: Record<string, string> = {
  * missed every lookup and the raw JSON became the headline.
  */
 const GATEWAY_CODE_ALIASES: Record<string, string> = {
+  NO_CAPABLE_CONNECTION: 'DEVICE_NO_CAPABLE_CLIENT',
   TIMEOUT: 'DEVICE_RESPONSE_TIMEOUT',
 };
 
@@ -60,7 +74,7 @@ const GATEWAY_CODE_ALIASES: Record<string, string> = {
  * responses can also carry a JSON envelope whose `error` field holds the code.
  * `detail` keeps the full raw string for diagnostics in either format.
  */
-const toDispatchErrorCode = (raw?: string): string | undefined => {
+export const toDispatchErrorCode = (raw?: string): string | undefined => {
   let text = raw?.trim();
 
   if (text?.startsWith('{')) {
@@ -127,33 +141,6 @@ export const humanizeHeteroDispatchError = (raw?: string): string => {
   const code = toDispatchErrorCode(raw);
 
   return (code && HETERO_DISPATCH_ERROR_HEADLINES[code]) || raw || 'Device dispatch failed';
-};
-
-/**
- * Map a raw dispatch code to a dedicated `ChatErrorType` so the web client renders
- * its own localized headline (the generic `ServerAgentRuntimeError` copy would
- * otherwise mask the specific message). Unknown codes keep the generic type.
- */
-const HETERO_DISPATCH_ERROR_TYPES: Record<string, ErrorType> = {
-  // Every "we could not reach a device" flavour shares the localized
-  // `DeviceGatewayNotConfigured` copy — the user-facing action ("connect a
-  // device") is the same whether the gateway is unconfigured, the device is
-  // offline, or its registration is gone.
-  DEVICE_CHANNEL_UNAVAILABLE: ChatErrorType.DeviceGatewayNotConfigured,
-  DEVICE_NOT_FOUND: ChatErrorType.DeviceGatewayNotConfigured,
-  DEVICE_OFFLINE: ChatErrorType.DeviceGatewayNotConfigured,
-  // The device answered and refused; its reason is the message.
-  DEVICE_REJECTED: ChatErrorType.DeviceRejected,
-  // Not an unreachable device: the run was delivered and may be running, so
-  // "connect a device, then try again" would invite a duplicate run.
-  DEVICE_RESPONSE_TIMEOUT: ChatErrorType.DeviceResponseTimeout,
-  GATEWAY_NOT_CONFIGURED: ChatErrorType.DeviceGatewayNotConfigured,
-};
-
-export const resolveHeteroDispatchErrorType = (raw?: string): ErrorType => {
-  const code = toDispatchErrorCode(raw);
-
-  return (code && HETERO_DISPATCH_ERROR_TYPES[code]) || ChatErrorType.ServerAgentRuntimeError;
 };
 
 export const supportsCloudHeterogeneousSandbox = (type: HeterogeneousAgentType): boolean =>

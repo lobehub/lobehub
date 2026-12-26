@@ -1,8 +1,16 @@
 import { createHash } from 'node:crypto';
 
-import type { ExecutionSnapshot, ISnapshotStore, StepSnapshot } from '@lobechat/agent-tracing';
+import type {
+  ExecutionSnapshot,
+  ISnapshotStore,
+  PartialSnapshot,
+  StepSnapshot,
+} from '@lobechat/agent-tracing';
 import type { ChatMessageErrorAttribution, ChatMessageErrorSeverity } from '@lobechat/types';
+import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
+
+import { timeCpu } from '@/server/utils/agentLoopObservation';
 
 import type { StepCompletionReason, StepPresentationData } from './types';
 
@@ -100,6 +108,28 @@ export interface FinalizeParams {
   state: any;
 }
 
+/** The partial this invocation accumulates, kept in memory between steps. */
+interface CachedPartial {
+  /** The partial's CE pool index, built on first use. */
+  cePool?: CePoolState;
+  /**
+   * UTF-8 JSON of `partial.steps[i]` by index, filled up to the last upload
+   * and cleared for steps sealed into a chunk. A step is never changed once
+   * appended, so each upload serializes only the steps added since the
+   * previous one. Serializing the whole partial instead blocked the event
+   * loop for seconds per step on runs with hundreds of steps. `finalize`
+   * edits steps and clears this.
+   */
+  encodedSteps?: Array<Buffer | undefined>;
+  operationId: string;
+  partial: PartialSnapshot;
+}
+
+const JSON_COMMA = Buffer.from(',');
+
+/** Seal the unsealed steps into a chunk once their encoded JSON passes this size. */
+const SEAL_THRESHOLD_BYTES = 512 * 1024;
+
 /**
  * Encapsulates per-operation trace snapshot accumulation and finalization.
  *
@@ -119,12 +149,7 @@ export class OperationTraceRecorder {
    * Measured in production (Tempo, 75 steps): ~570ms GET + ~960ms PUT per step,
    * on the critical path between two steps of an inlined run.
    */
-  private cached: {
-    /** The partial's CE pool index, built on first use. */
-    cePool?: CePoolState;
-    operationId: string;
-    partial: Partial<ExecutionSnapshot>;
-  } | null = null;
+  private cached: CachedPartial | null = null;
 
   /** In-flight upload, if any. Never rejects — `drainSaves` logs and continues. */
   private pendingSave: Promise<void> | undefined;
@@ -150,8 +175,13 @@ export class OperationTraceRecorder {
       this.initPartialHeader(partial, params.agentState);
 
       if (!partial.steps) partial.steps = [];
-      const { ce, step: newStep } = this.buildStepSnapshot(params);
-      this.poolCeSnapshot(newStep, ce, partial.steps, this.cePoolState(partial));
+      const { ce, step: newStep } = timeCpu('trace.buildStep', () =>
+        this.buildStepSnapshot(params),
+      );
+      // Stringifies and hashes the context snapshot's entries.
+      timeCpu('trace.poolContext', () =>
+        this.poolCeSnapshot(newStep, ce, partial.steps!, this.cePoolState(partial)),
+      );
       partial.steps.push(newStep);
 
       // Upload in the background: the next step only needs the in-memory copy,
@@ -190,7 +220,7 @@ export class OperationTraceRecorder {
     this.saveAbort = undefined;
   }
 
-  private async loadCachedPartial(operationId: string): Promise<Partial<ExecutionSnapshot>> {
+  private async loadCachedPartial(operationId: string): Promise<PartialSnapshot> {
     if (this.cached?.operationId === operationId) return this.cached.partial;
 
     // A different operation must not inherit this cache, and its queued upload
@@ -220,13 +250,13 @@ export class OperationTraceRecorder {
     while (this.dirty) {
       this.dirty = false;
 
-      const partial = this.cached?.operationId === operationId ? this.cached.partial : undefined;
-      if (!partial) return;
+      const cached = this.cached?.operationId === operationId ? this.cached : undefined;
+      if (!cached) return;
 
       const abort = new AbortController();
       this.saveAbort = abort;
       try {
-        await this.store!.savePartial(operationId, partial, { signal: abort.signal });
+        await this.uploadPartialHead(operationId, cached, abort);
       } catch (e) {
         // Matches the previous behaviour: a failed partial upload degrades the
         // trace, it never fails the step that produced it. An abort lands here
@@ -238,6 +268,128 @@ export class OperationTraceRecorder {
     }
   }
 
+  /**
+   * Write the head, sealing a chunk first when the unsealed steps pass the
+   * threshold. The last step always stays unsealed, so a sealed step is never
+   * edited later. A chunk that fails to write stays in the head instead.
+   */
+  private async uploadPartialHead(
+    operationId: string,
+    cached: CachedPartial,
+    abort: AbortController,
+  ): Promise<void> {
+    const store = this.store!;
+    const supportsChunks = typeof store.savePartialChunk === 'function';
+
+    if (supportsChunks) {
+      const steps = cached.partial.steps ?? [];
+      const sealedCount = this.sealedStepCount(cached);
+      const buffers = timeCpu('trace.encode', () => this.encodedStepBuffers(cached, sealedCount));
+      const unsealed = buffers.slice(sealedCount);
+      const unsealedBytes =
+        unsealed.reduce((sum, buffer) => sum + (buffer?.length ?? 0), 0) +
+        Math.max(0, unsealed.length - 1);
+
+      if (unsealed.length > 1 && unsealedBytes > SEAL_THRESHOLD_BYTES) {
+        const sealedEnd = steps.length - 1;
+        const sealedBuffers = buffers.slice(sealedCount, sealedEnd);
+        const firstStep = steps[sealedCount];
+        const lastSealedStep = steps[sealedEnd - 1];
+        const chunkId = `${firstStep?.stepIndex ?? sealedCount}-${lastSealedStep?.stepIndex ?? sealedEnd - 1}-${nanoid()}`;
+        let sealedOk = false;
+        try {
+          const encoded = timeCpu('trace.encode', () => this.encodeChunk(sealedBuffers));
+          await store.savePartialChunk!(operationId, chunkId, encoded, { signal: abort.signal });
+          sealedOk = true;
+        } catch (e) {
+          // An abort means a new owner holds the operation: writing the head
+          // afterwards would reference a chunk that was never confirmed.
+          if (abort.signal.aborted) throw e;
+          log('[%s] chunk seal failed, keeping its steps in the head: %O', operationId, e);
+        }
+        if (abort.signal.aborted) return;
+        if (sealedOk) {
+          cached.partial.chunks = [
+            ...(cached.partial.chunks ?? []),
+            { id: chunkId, steps: sealedBuffers.length },
+          ];
+          for (let i = sealedCount; i < sealedEnd; i++) {
+            cached.encodedSteps![i] = undefined;
+          }
+        }
+      }
+    }
+
+    if (abort.signal.aborted) return;
+    await store.savePartial(operationId, cached.partial, {
+      encoded: timeCpu('trace.encode', () => this.encodeHead(cached)),
+      sealed: supportsChunks,
+      signal: abort.signal,
+    });
+  }
+
+  /** Steps already sealed into chunks: the leading steps of the partial. */
+  private sealedStepCount(cached: CachedPartial): number {
+    const sealed = (cached.partial.chunks ?? []).reduce((sum, chunk) => sum + chunk.steps, 0);
+    return Math.min(sealed, (cached.partial.steps ?? []).length);
+  }
+
+  /** Encoded steps by index; slots before `start` may already be dropped. */
+  private encodedStepBuffers(cached: CachedPartial, start: number): Array<Buffer | undefined> {
+    const steps = cached.partial.steps ?? [];
+    if (!cached.encodedSteps || cached.encodedSteps.length > steps.length) {
+      cached.encodedSteps = [];
+    }
+    const encodedSteps = cached.encodedSteps;
+    for (let i = start; i < steps.length; i++) {
+      encodedSteps[i] ??= Buffer.from(JSON.stringify(steps[i]) ?? 'null');
+    }
+    return encodedSteps;
+  }
+
+  private encodeStepArray(buffers: Array<Buffer | undefined>): Buffer {
+    const parts: Buffer[] = [];
+    buffers.forEach((step) => {
+      if (!step) return;
+      if (parts.length > 0) parts.push(JSON_COMMA);
+      parts.push(step);
+    });
+    return Buffer.concat(parts);
+  }
+
+  private encodeChunk(buffers: Array<Buffer | undefined>): Buffer {
+    return Buffer.concat([
+      Buffer.from('{"steps":['),
+      this.encodeStepArray(buffers),
+      Buffer.from(']}'),
+    ]);
+  }
+
+  /**
+   * The head as UTF-8 JSON, serializing only the steps not encoded yet. The
+   * header (startedAt, model, provider) is a few scalars and is redone each
+   * time. Joining the encoded steps is a memory copy, not a walk over the
+   * step objects. A chunk-capable store gets only the unsealed tail plus the
+   * chunk list; any other store gets the whole partial as before.
+   */
+  private encodeHead(cached: CachedPartial): Buffer {
+    const supportsChunks = typeof this.store?.savePartialChunk === 'function';
+    const start = supportsChunks ? this.sealedStepCount(cached) : 0;
+    const buffers = this.encodedStepBuffers(cached, start).slice(start);
+
+    const { chunks: _chunks, steps: _steps, ...header } = cached.partial;
+    const headerObject =
+      supportsChunks && cached.partial.chunks?.length
+        ? { chunks: cached.partial.chunks, ...header }
+        : header;
+    const headerJson = JSON.stringify(headerObject);
+    return Buffer.concat([
+      Buffer.from('{"steps":['),
+      this.encodeStepArray(buffers),
+      Buffer.from(headerJson === '{}' ? ']}' : `],${headerJson.slice(1)}`),
+    ]);
+  }
+
   async finalize(operationId: string, params: FinalizeParams): Promise<void> {
     if (!this.store) return;
 
@@ -246,6 +398,8 @@ export class OperationTraceRecorder {
       // object we are about to finalize, and `removePartial` below must not
       // race an upload that would resurrect the partial afterwards.
       await this.flushPartial();
+      // The steps are edited below; their cached JSON would go stale.
+      if (this.cached) this.cached.encodedSteps = undefined;
 
       const partial =
         this.cached?.operationId === operationId
@@ -331,7 +485,9 @@ export class OperationTraceRecorder {
         params.completionReason !== 'waiting_for_human' &&
         params.completionReason !== 'waiting_for_async_tool'
       ) {
-        await this.store.removePartial(operationId);
+        // Always pass the list, empty included: without it the store reads the
+        // head back just to learn there are no chunks.
+        await this.store.removePartial(operationId, partial.chunks ?? []);
       }
     } catch (e) {
       log('[%s] snapshot finalize failed (reason=%s): %O', operationId, params.completionReason, e);

@@ -1,6 +1,6 @@
 import { BriefIdentifier } from '@lobechat/builtin-tool-brief';
 import { formatBriefCreated, formatCheckpointCreated } from '@lobechat/prompts';
-import { DEFAULT_BRIEF_ACTIONS } from '@lobechat/types';
+import { DEFAULT_BRIEF_ACTIONS, normalizeBriefDecisionMetadata } from '@lobechat/types';
 
 import { BriefModel } from '@/database/models/brief';
 import { TaskModel } from '@/database/models/task';
@@ -24,7 +24,11 @@ export const briefRuntime: ServerRuntimeRegistration = {
     return {
       createBrief: async (args: {
         actions?: Array<{ key: string; label: string; type: string }>;
+        draft?: unknown;
         priority?: string;
+        recommendedAction?: string;
+        refs?: unknown;
+        suggestion?: string;
         summary: string;
         title: string;
         type: string;
@@ -35,12 +39,27 @@ export const briefRuntime: ServerRuntimeRegistration = {
         const actions =
           args.type === 'result' ? null : args.actions || DEFAULT_BRIEF_ACTIONS[args.type] || [];
 
+        // Advice, evidence and drafts only mean something on a question.
+        const decision =
+          args.type === 'decision'
+            ? normalizeBriefDecisionMetadata(
+                {
+                  draft: args.draft,
+                  recommendedAction: args.recommendedAction,
+                  refs: args.refs,
+                  suggestion: args.suggestion,
+                },
+                (actions ?? []).map(({ key }) => key),
+              )
+            : undefined;
+
         const workspaceId = await resolveWs();
         const briefModel = new BriefModel(db, userId, workspaceId);
 
         const brief = await briefModel.create({
           actions,
           agentId,
+          ...(decision && { metadata: { decision } }),
           priority: args.priority || 'info',
           summary: args.summary,
           taskId,

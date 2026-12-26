@@ -22,7 +22,7 @@ const { checkGatewayConfig } = require(
 // Set file paths
 const DB_MIGRATION_SCRIPT_PATH = '/app/docker.cjs';
 const ES_MIGRATION_SCRIPT_PATH = '/app/fts-search-elasticsearch-reindex.cjs';
-const SERVER_SCRIPT_PATH = '/app/server.js';
+const SERVER_SCRIPT_PATH = '/app/dist/standalone.js';
 const PROXYCHAINS_CONF_PATH = '/etc/proxychains4.conf';
 
 // Function to check if a string is a valid IP address

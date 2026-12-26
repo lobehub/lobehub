@@ -1,5 +1,7 @@
+import type { ArtboardCommentAuthor } from '@lobechat/types';
 import { and, asc, count, eq, inArray, isNull } from 'drizzle-orm';
 
+import { agents } from '../../schemas/agent';
 import {
   artboardBoards,
   artboardComments,
@@ -7,6 +9,7 @@ import {
   artboardPages,
   artboards,
 } from '../../schemas/artboard';
+import { users } from '../../schemas/user';
 import type { Transaction } from '../../type';
 import { accessibleArtboardIds, type ArtboardDatabase } from './index';
 import type { ArtboardCommentRow, NewArtboardCommentRow } from './types';
@@ -206,6 +209,49 @@ export class ArtboardCommentModel {
     }
     const all = [...threads.values()];
     return options.unresolvedOnly ? all.filter((thread) => !thread.root.resolvedAt) : all;
+  };
+
+  /**
+   * Display name and face for each author of these rows: the agent for an
+   * agent-signed row, else the person. Keyed by agent id or user id.
+   */
+  authorsOf = async (
+    rows: Pick<ArtboardCommentRow, 'authorAgentId' | 'authorUserId'>[],
+  ): Promise<Map<string, ArtboardCommentAuthor>> => {
+    const agentIds = [...new Set(rows.flatMap((row) => row.authorAgentId ?? []))];
+    const userIds = [
+      ...new Set(rows.flatMap((row) => (!row.authorAgentId && row.authorUserId) || [])),
+    ];
+    const [agentRows, userRows] = await Promise.all([
+      agentIds.length
+        ? this.db
+            .select({
+              avatar: agents.avatar,
+              id: agents.id,
+              name: agents.name,
+              title: agents.title,
+            })
+            .from(agents)
+            .where(inArray(agents.id, agentIds))
+        : [],
+      userIds.length
+        ? this.db
+            .select({
+              avatar: users.avatar,
+              fullName: users.fullName,
+              id: users.id,
+              username: users.username,
+            })
+            .from(users)
+            .where(inArray(users.id, userIds))
+        : [],
+    ]);
+    const authors = new Map<string, ArtboardCommentAuthor>();
+    for (const agent of agentRows)
+      authors.set(agent.id, { avatar: agent.avatar, name: agent.name || agent.title || null });
+    for (const user of userRows)
+      authors.set(user.id, { avatar: user.avatar, name: user.fullName || user.username || null });
+    return authors;
   };
 
   listUndelivered = async (artboardId: string): Promise<ArtboardCommentThread[]> => {

@@ -23,8 +23,8 @@ describe('AGENT_BUILDER runtime plugins', () => {
   it('strips conflicting agent-editing / orchestration tools', () => {
     const plugins = resolvePlugins([
       'lobe-agent-management',
-      'lobe-group-management',
-      'lobe-group-agent-builder',
+      'builtin-group-management',
+      'builtin-group-agent-builder',
       'lobe-agent',
     ]);
 

@@ -1,9 +1,16 @@
+import { registerBuiltinToolCopies } from '@lobechat/builtin-tools/toolCopy';
 import { describe, expect, it } from 'vitest';
 
+import { LOADING_FLAT } from '@/const/message';
 import type { AssistantContentBlock } from '@/types/index';
 
+import enChat from '../../../../../locales/en-US/chat.json';
+import zhChat from '../../../../../locales/zh-CN/chat.json';
+import { toRunningDisplayNameKey } from './constants';
 import {
+  areWorkflowToolsComplete,
   formatReasoningDuration,
+  getBuiltinApiLabel,
   getToolDisplayName,
   getWorkflowStreamingHeadlineState,
   getWorkflowSummaryText,
@@ -129,6 +136,129 @@ describe('tool display names', () => {
     expect(getToolDisplayName('mcp__lobe_cc__browser_read_page')).toBe('Read page text');
     // `snapshot` returns the a11y tree — say what the agent got, not the wire name.
     expect(getToolDisplayName('mcp__lobe_cc__browser_snapshot')).toBe('Read page elements');
+  });
+
+  it('reads a call in progress as in progress, and a settled one as done', () => {
+    const headline = (tool: Record<string, unknown>) =>
+      getWorkflowStreamingHeadlineState([
+        blk({ id: '0', tools: [{ arguments: '{}', id: 'tool-1', ...tool } as any] }),
+      ]);
+    const execute = { apiName: 'execute', identifier: 'some-database' };
+
+    expect(headline(execute)).toMatchObject({ fallbackTool: 'Running an operation' });
+    expect(headline({ ...execute, result: { content: LOADING_FLAT } })).toMatchObject({
+      fallbackTool: 'Running an operation',
+    });
+    expect(headline({ ...execute, result: { content: 'ok' } })).toMatchObject({
+      fallbackTool: 'Ran an operation',
+    });
+    // Stopped before it returned anything: no longer running.
+    expect(headline({ ...execute, intervention: { status: 'aborted' } })).toMatchObject({
+      fallbackTool: 'Ran an operation',
+    });
+    expect(headline({ apiName: 'mcp__lobe_cc__browser_navigate' })).toMatchObject({
+      fallbackTool: 'Opening page',
+    });
+  });
+
+  it('reads the copy a tool registered for itself, by where the call stands', () => {
+    registerBuiltinToolCopies({
+      'downstream-tool': {
+        'en-US': {
+          apis: { execute: { action: 'Run SQL', running: 'Running SQL', settled: 'Ran SQL' } },
+          title: 'Downstream tool',
+        },
+      },
+    });
+    const headline = (tool: Record<string, unknown>) =>
+      getWorkflowStreamingHeadlineState([
+        blk({
+          id: '0',
+          tools: [{ arguments: '{}', id: 'tool-1', identifier: 'downstream-tool', ...tool } as any],
+        }),
+      ]);
+
+    expect(headline({ apiName: 'execute' })).toMatchObject({ fallbackTool: 'Running SQL' });
+    expect(headline({ apiName: 'execute', result: { content: 'ok' } })).toMatchObject({
+      fallbackTool: 'Ran SQL',
+    });
+    expect(headline({ apiName: 'execute', intervention: { status: 'rejected' } })).toMatchObject({
+      fallbackTool: 'Run SQL',
+    });
+    expect(headline({ apiName: 'execute', intervention: { status: 'pending' } })).toMatchObject({
+      fallbackTool: 'Run SQL',
+    });
+    // An API it registered nothing for keeps the shared copy, which must not read as done
+    // while the call waits for approval.
+    expect(headline({ apiName: 'search', intervention: { status: 'pending' } })).toMatchObject({
+      fallbackTool: 'Searching the web',
+    });
+    expect(headline({ apiName: 'search' })).toMatchObject({ fallbackTool: 'Searching the web' });
+  });
+
+  it('calls `execute` a calculation only for the calculator', () => {
+    expect(getToolDisplayName('execute', { identifier: 'builtin-calculator' })).toBe(
+      'Executed calculation',
+    );
+    // Messages stored before the tool was renamed.
+    expect(getToolDisplayName('execute', { identifier: 'lobe-calculator', isRunning: true })).toBe(
+      'Executing calculation',
+    );
+    expect(getToolDisplayName('execute', { identifier: 'some-database' })).toBe('Ran an operation');
+  });
+
+  it.each([
+    ['en-US', enChat],
+    ['zh-CN', zhChat],
+  ])('has in-progress copy for every label in %s', (_, locale) => {
+    const copy = locale as Record<string, string>;
+    const settledKeys = Object.keys(copy).filter((key) =>
+      key.startsWith('workflow.toolDisplayName.'),
+    );
+    expect(settledKeys.length).toBeGreaterThan(0);
+
+    const missing = settledKeys.filter((key) => {
+      const running = copy[toRunningDisplayNameKey(key)];
+      return !running || running === copy[key];
+    });
+    expect(missing).toEqual([]);
+  });
+
+  it('uses friendly labels for Brain-Hand MCP proxy tool names', () => {
+    expect(getToolDisplayName('mcp__lobe_cc__read_file')).toBe('Read a file');
+    expect(getToolDisplayName('mcp__lobe_cc__read_file', { isRunning: true })).toBe(
+      'Reading a file',
+    );
+    expect(getToolDisplayName('mcp__lobe_cc__edit_file')).toBe('Edited a file');
+    expect(getToolDisplayName('mcp__lobe_cc__write_file')).toBe('Wrote a file');
+    expect(getToolDisplayName('mcp__lobe_cc__run_command')).toBe('Ran a command');
+    expect(getToolDisplayName('mcp__lobe_cc__export_file')).toBe('Exported file');
+    expect(getToolDisplayName('mcp__lobe_cc__export_file', { isRunning: true })).toBe(
+      'Exporting file',
+    );
+    const mockTranslate = (key: string) =>
+      ({
+        'builtins.claude-code.apiName.Bash': 'Run command',
+        'builtins.claude-code.apiName.Edit': 'Edit file',
+        'builtins.claude-code.apiName.Read': 'Read file',
+        'builtins.claude-code.apiName.Write': 'Write file',
+        'builtins.lobe-cloud-sandbox.apiName.exportFile': 'Export file',
+      })[key] ?? '';
+    expect(
+      getBuiltinApiLabel(mockTranslate, 'claude-code', 'mcp__lobe_cc__read_file', 'settled'),
+    ).toBe('Read file');
+    expect(
+      getBuiltinApiLabel(mockTranslate, 'claude-code', 'mcp__lobe_cc__edit_file', 'settled'),
+    ).toBe('Edit file');
+    expect(
+      getBuiltinApiLabel(mockTranslate, 'claude-code', 'mcp__lobe_cc__run_command', 'settled'),
+    ).toBe('Run command');
+    expect(
+      getBuiltinApiLabel(mockTranslate, 'claude-code', 'mcp__lobe_cc__write_file', 'settled'),
+    ).toBe('Write file');
+    expect(
+      getBuiltinApiLabel(mockTranslate, 'claude-code', 'mcp__lobe_cc__export_file', 'settled'),
+    ).toBe('Export file');
   });
 
   it('leaves unknown MCP tools on the title-case fallback', () => {
@@ -336,5 +466,35 @@ describe('formatReasoningDuration', () => {
     expect(formatReasoningDuration(3_600_000)).toBe('1h');
     expect(formatReasoningDuration(3_660_000)).toBe('1h 1m');
     expect(formatReasoningDuration(3_599_000)).toBe('59m 59s');
+  });
+});
+
+describe('areWorkflowToolsComplete', () => {
+  it('treats an empty tool list as complete so tool-less workflows can settle', () => {
+    expect(areWorkflowToolsComplete([])).toBe(true);
+  });
+
+  it('returns false when all tools are awaiting pending intervention', () => {
+    expect(
+      areWorkflowToolsComplete([
+        { apiName: 'Bash', id: 't1', intervention: { status: 'pending' } } as any,
+      ]),
+    ).toBe(false);
+  });
+
+  it('requires every non-pending tool to have a non-loading result', () => {
+    expect(
+      areWorkflowToolsComplete([
+        { apiName: 'search', id: 't1', result: { content: 'ok' } } as any,
+        { apiName: 'search', id: 't2', result: { content: LOADING_FLAT } } as any,
+      ]),
+    ).toBe(false);
+
+    expect(
+      areWorkflowToolsComplete([
+        { apiName: 'search', id: 't1', result: { content: 'ok' } } as any,
+        { apiName: 'search', id: 't2', result: { content: 'done' } } as any,
+      ]),
+    ).toBe(true);
   });
 });

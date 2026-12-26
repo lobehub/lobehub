@@ -18,7 +18,7 @@ import {
   type EmojiImage,
   fitEmoji,
   loadSharp,
-  SHARP_INSTALL_HINT,
+  sharpUnavailableHint,
 } from './fit';
 import { fstikNameStem, importFstikSet, parseFstikSetName } from './fstik';
 import { drawSticker, parseStickerSpec, resolveReference, stickerPrompt } from './make';
@@ -33,6 +33,9 @@ const fail = (message: string): never => {
   log.error(message);
   process.exit(1);
 };
+
+/** A custom emoji's id, as `<:name:emj_xxx>` carries it. */
+const EMOJI_ID = /^emj_[\dA-Za-z]{12}$/;
 
 /** What a Channel message carries to show the emoji; alone in a message it is a sticker. */
 const token = (emoji: { id: string; name: string }) => `<:${emoji.name}:${emoji.id}>`;
@@ -103,7 +106,7 @@ const PACK_OPTION = [
 /** Every upload is made small first, so without sharp nothing is added: stop before any work. */
 const ensureSharp = async () => {
   if (await loadSharp()) return true;
-  fail(SHARP_INSTALL_HINT);
+  fail(sharpUnavailableHint());
   return false;
 };
 
@@ -231,7 +234,9 @@ export const registerEmojiCommand = (program: Command) => {
   const emoji = program
     .command('emoji')
     .alias('sticker')
-    .description('Make and manage your custom emojis (stickers) for Channel messages');
+    .description(
+      'Make and manage your custom emojis (stickers) for Channel messages; in an Agent run they are the Agent’s own, whoever asked it',
+    );
 
   emoji
     .command('list')
@@ -270,7 +275,7 @@ export const registerEmojiCommand = (program: Command) => {
   emoji
     .command('add [files...]')
     .description(
-      'Add local images to your emojis (PNG, JPEG, GIF or WebP), or a whole set from a manifest. Each is made small before upload: an animation to a 240 px GIF, a still image to 480 px, at most 1 MB. Needs sharp: `npm install -g sharp` once',
+      'Add local images to your emojis (PNG, JPEG, GIF or WebP), or a whole set from a manifest. Each is made small before upload: an animation to a 240 px GIF, a still image to 480 px, at most 1 MB. Needs sharp: `npm install -g sharp @img/sharp-wasm32` once',
     )
     .option('--name <name>', 'Name for a single image (default: its file name)')
     .option('--keywords <list>', 'What a single image shows, comma-separated, e.g. "收到,敬礼"')
@@ -392,7 +397,7 @@ export const registerEmojiCommand = (program: Command) => {
   emoji
     .command('make <descriptions...>')
     .description(
-      'Draw stickers with an image model and add them to your emojis; several descriptions make a set. Write "name=description" to name one. Each is made small (480 px) before upload, which needs sharp: `npm install -g sharp` once',
+      'Draw stickers with an image model and add them to your emojis; several descriptions make a set. Write "name=description" to name one. Each is made small (480 px) before upload, which needs sharp: `npm install -g sharp @img/sharp-wasm32` once',
     )
     .option(...PACK_OPTION)
     .option('-s, --style <text>', 'Character and art style shared by the whole set')
@@ -492,6 +497,45 @@ export const registerEmojiCommand = (program: Command) => {
         );
       report(outcomes, options.json);
     });
+
+  emoji
+    .command('rename <target> [name]')
+    .description(
+      'Rename one of your emojis (its emj_ ID) or a pack you made (its title). Messages already sent show the new name',
+    )
+    .option(
+      '--keywords <list>',
+      'Also replace what the emoji shows, comma-separated, e.g. "收到,敬礼"',
+    )
+    .option('--json', 'Output JSON')
+    .action(
+      async (
+        target: string,
+        name: string | undefined,
+        options: { json?: boolean; keywords?: string },
+      ) => {
+        const api = await getEmojiApi();
+        const keywords = splitList(options.keywords);
+
+        if (EMOJI_ID.test(target)) {
+          if (name === undefined && !keywords) return fail('Give a new name, --keywords, or both');
+          const { data } = await api['emoji.update'].mutate({ emojiId: target, keywords, name });
+          if (options.json) return outputJson(data);
+          return console.log(`${pc.green('✓')} ${describe(data)}`);
+        }
+
+        if (keywords) return fail('--keywords is for an emoji, not a pack');
+        if (!name?.trim()) return fail('Give the pack a new title');
+        const { data: packs } = await api['emoji.packs'].query();
+        const pack = packs.find(
+          (item) => item.owned && (item.id === target || item.title === target.trim()),
+        );
+        if (!pack) return fail(`You made no pack named "${target}"`);
+        const { data } = await api['emoji.renamePack'].mutate({ packId: pack.id, title: name });
+        if (options.json) return outputJson(data);
+        console.log(`${pc.green('✓')} Renamed pack "${pack.title}" to "${data.title}"`);
+      },
+    );
 
   emoji
     .command('remove <emojiIds...>')

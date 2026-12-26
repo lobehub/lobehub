@@ -60,7 +60,7 @@ const device = (deviceId: string, overrides: Partial<DeviceListItem> = {}): Devi
 });
 
 /** Never-resolving fetch: the first frame can only come from storage. */
-const pending = () => new Promise<never>(() => {});
+const pending = () => new Promise<never>(() => {}) as never;
 
 const ROW_KEY = deviceListResource.storageKey({});
 const readRow = (scope: string) =>

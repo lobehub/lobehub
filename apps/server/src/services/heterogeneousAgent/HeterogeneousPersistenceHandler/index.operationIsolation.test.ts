@@ -151,7 +151,10 @@ describe('heterogeneous operation isolation after steering', () => {
     const rendered = parse(
       [...h.messages.values()].map((m, index) => ({
         ...m,
+        agentId: m.agentId ?? undefined,
         createdAt: index,
+        parentId: m.parentId ?? undefined,
+        topicId: m.topicId ?? undefined,
         updatedAt: index,
       })),
     );

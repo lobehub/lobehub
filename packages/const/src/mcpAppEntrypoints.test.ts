@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { getMcpAppEntrypoints, isMcpThreadEntrypoint } from './mcpAppEntrypoints';
+import {
+  getMcpAppEntrypoints,
+  isMcpThreadEntrypoint,
+  matchesLinkPrefix,
+} from './mcpAppEntrypoints';
 
 const meta = {
   'ui': { resourceUri: 'ui://app', visibility: [] },
@@ -49,6 +53,37 @@ describe('thread app discovery', () => {
         true,
       ),
     ).toEqual([]);
+  });
+  it('carries the links a thread entry opens, and drops prefixes that name no folder', () => {
+    const tool = (prefixes: unknown) => ({
+      name: 'open',
+      _meta: {
+        'ui': { resourceUri: 'ui://app' },
+        'openai/ui': { entrypoints: [{ type: 'thread' }] },
+        'lobehub/ui': { entrypoints: [{ type: 'thread' }, { type: 'link', prefixes }] },
+      },
+    });
+    const prefixesOf = (prefixes: unknown) =>
+      getMcpAppEntrypoints([tool(prefixes)], true)[0].linkPrefixes;
+
+    expect(prefixesOf(['https://docs.example.com/a/', 'http://localhost:4000/'])).toEqual([
+      'https://docs.example.com/a/',
+      'http://localhost:4000/',
+    ]);
+    expect(prefixesOf(['https://docs.example.com/a', 'file:///tmp/', 'https://', 7])).toBe(
+      undefined,
+    );
+    expect(prefixesOf('https://docs.example.com/')).toBe(undefined);
+  });
+  it('matches a link by origin and folder, never by text', () => {
+    const prefix = 'https://docs.example.com/a/';
+    expect(matchesLinkPrefix('https://docs.example.com/a/one?x=1#two', prefix)).toBe(true);
+    expect(matchesLinkPrefix('https://docs.example.com/ab', prefix)).toBe(false);
+    expect(matchesLinkPrefix('https://docs.example.com/a/../b', prefix)).toBe(false);
+    expect(matchesLinkPrefix('https://docs.example.com.evil.test/a/one', prefix)).toBe(false);
+    expect(matchesLinkPrefix('https://docs.example.com@evil.test/a/one', prefix)).toBe(false);
+    expect(matchesLinkPrefix('http://docs.example.com/a/one', prefix)).toBe(false);
+    expect(matchesLinkPrefix('not a link', prefix)).toBe(false);
   });
   it('does not inspect metadata with the flag off', () => {
     const tool = {

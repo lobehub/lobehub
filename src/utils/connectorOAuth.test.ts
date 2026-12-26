@@ -1,17 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { openConnectorOAuthPopup, waitForConnectorOAuth } from './connectorOAuth';
+import {
+  acceptsConnectorCallbackUrl,
+  openConnectorOAuthPopup,
+  waitForConnectorOAuth,
+} from './connectorOAuth';
 
 const platform = vi.hoisted(() => ({ isDesktop: false }));
 const authorize = vi.hoisted(() => vi.fn());
 const cancel = vi.hoisted(() => vi.fn());
+const acceptsCallbackUrl = vi.hoisted(() => vi.fn());
 vi.mock('@lobechat/const', () => platform);
 vi.mock('@/utils/electron/ipc', () => ({
-  ensureElectronIpc: () => ({ connectorOAuth: { authorize, cancel } }),
+  ensureElectronIpc: () => ({ connectorOAuth: { acceptsCallbackUrl, authorize, cancel } }),
 }));
 
 const authorizationUrl =
   'https://provider.example/authorize?redirect_uri=https%3A%2F%2Fserver.example%2Foauth%2Fconnector%2Fcallback';
+const authorization = { authorizationUrl };
 
 describe('connector OAuth popup', () => {
   let popup: Window;
@@ -45,7 +51,7 @@ describe('connector OAuth popup', () => {
 
   it('closes the authorization popup and removes listeners when installation is canceled', async () => {
     const controller = new AbortController();
-    const result = waitForConnectorOAuth(popup, 'connector-1', authorizationUrl, controller.signal);
+    const result = waitForConnectorOAuth(popup, 'connector-1', authorization, controller.signal);
     controller.abort();
     await expect(result).rejects.toMatchObject({ reason: 'dismissed' });
     expect(popup.close).toHaveBeenCalledOnce();
@@ -65,7 +71,7 @@ describe('connector OAuth popup', () => {
     const placeholder = openConnectorOAuthPopup();
     expect(placeholder).toBeUndefined();
     await expect(
-      waitForConnectorOAuth(placeholder, 'connector-1', authorizationUrl),
+      waitForConnectorOAuth(placeholder, 'connector-1', authorization),
     ).resolves.toBeUndefined();
     expect(open).not.toHaveBeenCalled();
     expect(authorize).toHaveBeenCalledWith(
@@ -89,7 +95,7 @@ describe('connector OAuth popup', () => {
     const result = waitForConnectorOAuth(
       undefined,
       'connector-1',
-      authorizationUrl,
+      authorization,
       controller.signal,
     );
     controller.abort();
@@ -103,7 +109,7 @@ describe('connector OAuth popup', () => {
     platform.isDesktop = true;
     authorize.mockResolvedValue('success');
     const controller = new AbortController();
-    await waitForConnectorOAuth(undefined, 'connector-1', authorizationUrl, controller.signal);
+    await waitForConnectorOAuth(undefined, 'connector-1', authorization, controller.signal);
     controller.abort();
     expect(cancel).not.toHaveBeenCalled();
   });
@@ -114,13 +120,13 @@ describe('connector OAuth popup', () => {
       platform.isDesktop = true;
       authorize.mockResolvedValue(reason);
       await expect(
-        waitForConnectorOAuth(undefined, 'connector-1', authorizationUrl),
+        waitForConnectorOAuth(undefined, 'connector-1', authorization),
       ).rejects.toMatchObject({ reason });
     },
   );
 
   it('accepts the remote callback rather than the desktop opener origin and cleans up', async () => {
-    const result = waitForConnectorOAuth(popup, 'connector-1', authorizationUrl);
+    const result = waitForConnectorOAuth(popup, 'connector-1', authorization);
     expect(popup.location.href).toBe(authorizationUrl);
     send(popup, 'https://server.example', {
       connectorId: 'connector-1',
@@ -133,7 +139,7 @@ describe('connector OAuth popup', () => {
   });
 
   it('resolves with the account the callback reports storing', async () => {
-    const result = waitForConnectorOAuth(popup, 'connector-1', authorizationUrl);
+    const result = waitForConnectorOAuth(popup, 'connector-1', authorization);
     send(popup, 'https://server.example', {
       connectorId: 'connector-1',
       linkId: 'lnk_b',
@@ -151,9 +157,9 @@ describe('connector OAuth popup', () => {
       },
     });
 
-    await expect(
-      waitForConnectorOAuth(popup, 'connector-1', authorizationUrl),
-    ).rejects.toMatchObject({ reason: 'failed' });
+    await expect(waitForConnectorOAuth(popup, 'connector-1', authorization)).rejects.toMatchObject({
+      reason: 'failed',
+    });
     expect(popup.close).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(0);
 
@@ -167,7 +173,7 @@ describe('connector OAuth popup', () => {
 
   it('ignores other origins, windows, connectors and malformed success messages', async () => {
     const settled = vi.fn();
-    const result = waitForConnectorOAuth(popup, 'connector-1', authorizationUrl).then(settled);
+    const result = waitForConnectorOAuth(popup, 'connector-1', authorization).then(settled);
     const success = { connectorId: 'connector-1', success: true, type: 'lobe-connector-oauth' };
     send(popup, 'https://provider.example', success);
     send(window, 'https://server.example', success);
@@ -183,8 +189,44 @@ describe('connector OAuth popup', () => {
     expect(settled).toHaveBeenCalledOnce();
   });
 
+  it('accepts the result from the callback the server names, not from the redirect URI', async () => {
+    // The registered redirect URI only passes the browser on: the result page is elsewhere.
+    const settled = vi.fn();
+    const result = waitForConnectorOAuth(popup, 'connector-1', {
+      authorizationUrl,
+      callbackUrl: 'https://lobe.example/oauth/connector/callback',
+    }).then(settled);
+    const success = { connectorId: 'connector-1', success: true, type: 'lobe-connector-oauth' };
+    send(popup, 'https://server.example', success);
+    await Promise.resolve();
+    expect(settled).not.toHaveBeenCalled();
+
+    send(popup, 'https://lobe.example', success);
+    await result;
+    expect(settled).toHaveBeenCalledOnce();
+  });
+
+  it('passes the callback the server names to the native window', async () => {
+    platform.isDesktop = true;
+    authorize.mockResolvedValue('success');
+    const callbackUrl = 'https://lobe.example/oauth/connector/callback';
+    await waitForConnectorOAuth(undefined, 'connector-1', { authorizationUrl, callbackUrl });
+    expect(authorize).toHaveBeenCalledWith(expect.objectContaining({ callbackUrl }));
+  });
+
+  it('knows whether the window it opens follows that callback', async () => {
+    await expect(acceptsConnectorCallbackUrl()).resolves.toBe(true);
+
+    platform.isDesktop = true;
+    acceptsCallbackUrl.mockResolvedValue(true);
+    await expect(acceptsConnectorCallbackUrl()).resolves.toBe(true);
+    // An app older than this page has no such method.
+    acceptsCallbackUrl.mockRejectedValue(new Error('No handler registered'));
+    await expect(acceptsConnectorCallbackUrl()).resolves.toBe(false);
+  });
+
   it('handles provider denial without a connector ID', async () => {
-    const result = waitForConnectorOAuth(popup, 'connector-1', authorizationUrl);
+    const result = waitForConnectorOAuth(popup, 'connector-1', authorization);
     send(popup, 'https://server.example', {
       error: 'access_denied',
       success: false,
@@ -197,7 +239,7 @@ describe('connector OAuth popup', () => {
 
   it.each([true, false])('settles when closed (already closed=%s)', async (alreadyClosed) => {
     Object.defineProperty(popup, 'closed', { configurable: true, value: alreadyClosed });
-    const result = waitForConnectorOAuth(popup, 'connector-1', authorizationUrl);
+    const result = waitForConnectorOAuth(popup, 'connector-1', authorization);
     Object.defineProperty(popup, 'closed', { value: true });
     vi.advanceTimersByTime(800);
     await expect(result).rejects.toMatchObject({ reason: 'dismissed' });
@@ -205,7 +247,7 @@ describe('connector OAuth popup', () => {
   });
 
   it('times out a callback that never arrives and removes the message listener', async () => {
-    const result = waitForConnectorOAuth(popup, 'connector-1', authorizationUrl);
+    const result = waitForConnectorOAuth(popup, 'connector-1', authorization);
     vi.advanceTimersByTime(5 * 60_000);
     await expect(result).rejects.toMatchObject({ reason: 'timeout' });
     expect(popup.close).toHaveBeenCalledOnce();

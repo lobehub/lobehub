@@ -87,7 +87,12 @@ describe('TopicModel - Update', () => {
           const transactionalModel = new TopicModel(tx as unknown as LobeChatDatabase, userId);
           await transactionalModel.updateMetadata(
             topicId,
-            { runningOperation: { operationId: 'rolled-back' } },
+            {
+              runningOperation: {
+                assistantMessageId: 'assistant-rolled-back',
+                operationId: 'rolled-back',
+              },
+            },
             { status: 'running' },
           );
           throw new Error('rollback startup');
@@ -97,7 +102,12 @@ describe('TopicModel - Update', () => {
       expect((await topicModel.findById(topicId))?.metadata?.runningOperation).toBeUndefined();
       await topicModel.updateMetadata(
         topicId,
-        { runningOperation: { operationId: 'committed' } },
+        {
+          runningOperation: {
+            assistantMessageId: 'assistant-committed',
+            operationId: 'committed',
+          },
+        },
         { status: 'running' },
       );
       expect(await topicModel.findById(topicId)).toMatchObject({
@@ -117,14 +127,24 @@ describe('TopicModel - Update', () => {
       expect(
         await topicModel.updateMetadata(
           ownId,
-          { runningOperation: { operationId: 'rejected' } },
+          {
+            runningOperation: {
+              assistantMessageId: 'assistant-rejected',
+              operationId: 'rejected',
+            },
+          },
           { status: 'running', onlyIf: () => false },
         ),
       ).toEqual([]);
       expect(
         await topicModel.updateMetadata(
           foreignId,
-          { runningOperation: { operationId: 'foreign' } },
+          {
+            runningOperation: {
+              assistantMessageId: 'assistant-foreign',
+              operationId: 'foreign',
+            },
+          },
           { status: 'running' },
         ),
       ).toEqual([]);

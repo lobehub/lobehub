@@ -6,8 +6,8 @@ How the cloud project serves workflows on top of the open-source submodule.
 
 1. [Overview](#overview)
 2. [Directory Structure](#directory-structure) — submodule + cloud layout
-3. [Shared Workflows](#shared-workflows) — served through the submodule catch-all
-4. [Cloud-Only Workflows](#cloud-only-workflows) — separate `cloud/` catch-all
+3. [Shared Workflows](#shared-workflows) — mounted directly in the Hono server
+4. [Cloud-Only Workflows](#cloud-only-workflows) — separate `cloud/` file-routed handler
 5. [Path Mappings](#path-mappings)
 6. [Best Practices](#best-practices) — decide cloud vs OSS
 7. [Migration Guide](#migration-guide) — moving a workflow from cloud to lobehub
@@ -20,7 +20,7 @@ Workflows live in one of two places:
 1. **Lobehub (open-source)** — available to every deployment
 2. **Lobehub-cloud (proprietary)** — cloud-only business logic
 
-Both use the same building blocks: a Next.js catch-all route that forwards into a Hono router, and one Hono sub-app per workflow with one `serve(...)` endpoint per layer.
+Both use the same building blocks: a Hono router mounted under `/api/workflows`, and one Hono sub-app per workflow with one `serve(...)` endpoint per layer.
 
 ---
 
@@ -30,13 +30,13 @@ Both use the same building blocks: a Next.js catch-all route that forwards into 
 
 ```text
 lobehub/
-├── src/app/(backend)/api/workflows/
-│   └── [[...route]]/route.ts        # Catch-all — forwards into the Hono router below
 └── apps/server/src/
-    ├── router-hono/workflows/
-    │   ├── index.ts                  # Mounts each workflow's sub-app at /api/workflows/{name}
-    │   ├── agent-eval-run/
-    │   └── memory-user-memory/
+    ├── router-hono/
+    │   ├── index.ts                  # Mounts workflows/ directly at /api/workflows and /api/workflows/*
+    │   └── workflows/
+    │       ├── index.ts              # Mounts each workflow's sub-app at /api/workflows/{name}
+    │       ├── agent-eval-run/
+    │       └── memory-user-memory/
     └── workflows/
         ├── agentEvalRun/             # Workflow class (static trigger*() methods)
         └── memoryUserMemory/
@@ -46,31 +46,26 @@ lobehub/
 
 ```text
 lobehub-cloud/
-├── src/app/(backend)/api/workflows/
-│   ├── [[...route]]/route.ts        # One-line re-export of the submodule catch-all
-│   └── cloud/[[...route]]/route.ts  # Catch-all for cloud-only workflows
-└── apps/server/src/cloud-workflow/
-    ├── index.ts                      # Cloud Hono router, basePath /api/workflows/cloud
-    └── feature-name/
-        ├── index.ts                  # Sub-app — one app.post('/{layer}', serve(...)) per layer
-        ├── handlers/                 # One handler per layer
-        └── workflow.ts               # Workflow class + payload types
+└── apps/server/src/
+    ├── routeHandlers/api/workflows/
+    │   └── cloud/[[...route]]/route.ts  # File-routed catch-all forwarding to cloud-workflow/
+    └── cloud-workflow/
+        ├── index.ts                     # Cloud Hono router, basePath /api/workflows/cloud
+        └── feature-name/
+            ├── index.ts                 # Sub-app — one app.post('/{layer}', serve(...)) per layer
+            ├── handlers/                # One handler per layer
+            └── workflow.ts              # Workflow class + payload types
 ```
 
-Next.js routes the more specific `cloud/` segment to the cloud catch-all, so the two routers never collide.
+`router-hono/index.ts` matches file routes before mounted apps, so `/api/workflows/cloud/*` reaches the cloud catch-all while all other `/api/workflows/*` paths reach the shared router without collision.
 
 ---
 
 ## Shared Workflows
 
-A workflow added to the submodule is served by cloud automatically: cloud's `[[...route]]/route.ts` re-exports the submodule catch-all, which already mounts every sub-app in `router-hono/workflows/index.ts`.
+A workflow added to the submodule is served by cloud automatically: `lobehub/apps/server/src/router-hono/index.ts` mounts `lobehub/apps/server/src/router-hono/workflows/index.ts` directly at `/api/workflows` and `/api/workflows/*`.
 
-```typescript
-// lobehub-cloud/src/app/(backend)/api/workflows/[[...route]]/route.ts
-export { POST } from 'lobehub/src/app/(backend)/api/workflows/[[...route]]/route';
-```
-
-Do not add per-workflow re-export files in cloud. Import the submodule route through the `lobehub/...` path, not `@/...`, to avoid a circular alias.
+Do not add per-workflow re-export files in cloud.
 
 ---
 
@@ -132,7 +127,7 @@ Cloud-only workflows can therefore import shared helpers such as `@/server/route
 - It depends on cloud-only services or data
 - It contains proprietary business logic
 
-Keep shared logic in `lobehub/` and let cloud consume it through the catch-all re-export; override only when cloud needs different behavior.
+Keep shared logic in `lobehub/` and let cloud consume it through the mounted Hono router; override only when cloud needs different behavior.
 
 ---
 
@@ -148,12 +143,6 @@ Keep shared logic in `lobehub/` and let cloud consume it through the catch-all r
 ---
 
 ## Troubleshooting
-
-### Circular Import Error
-
-**Error**: `Circular definition of import alias`
-
-**Cause**: Cloud's catch-all re-export uses `@/app/...` instead of `lobehub/src/app/...`.
 
 ### Workflow Not Found (404)
 

@@ -71,6 +71,17 @@ class ArtboardService {
   resolveComment = (commentId: string) =>
     lambdaClient.artboard.resolveComment.mutate({ commentId });
 
+  runAgentTool = (
+    apiName: string,
+    args: unknown,
+    context: { agentId?: string; threadId?: string; topicId?: string },
+  ) =>
+    lambdaClient.artboard.runAgentTool.mutate({
+      apiName,
+      args: (args ?? {}) as Record<string, unknown>,
+      context,
+    });
+
   submitRound = (id: string, roundId: string): Promise<{ artboard: ArtboardItem }> =>
     lambdaClient.artboard.submitRound.mutate({ id, roundId });
 

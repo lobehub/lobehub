@@ -116,10 +116,11 @@ vi.mock('@/server/modules/AgentRuntime/redis', () => ({
   getAgentRuntimeRedisClient: () => null,
 }));
 
-// Stub the agents schema as an opaque token — the runtime only uses it for
-// `select.from(agents)` reference equality, so any object works.
-vi.mock('@/database/schemas', () => ({
-  agents: { id: 'agents.id', userId: 'agents.userId' },
+// The runtime only touches `agents` here, but the file-deletion chain it pulls
+// in (`fileDeletion` -> `fileReferences`) reads its table columns at module
+// load, so the schema is only partially mocked through `importOriginal`.
+vi.mock('@/database/schemas', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
 }));
 
 // `@/config/messenger` reads env-side messenger config — stub the four

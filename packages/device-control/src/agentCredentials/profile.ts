@@ -1,5 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { chmod, copyFile, lstat, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  copyFile,
+  lstat,
+  mkdir,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -44,6 +54,22 @@ const CLAUDE_SETTINGS_AUTH_KEYS = ['apiKeyHelper', 'awsAuthRefresh', 'awsCredent
 /** Linked so the run sees the user's live copies. */
 const CLAUDE_LINKED_ENTRIES = ['CLAUDE.md', 'agents', 'commands', 'plugins', 'skills'];
 const CODEX_LINKED_ENTRIES = ['AGENTS.md', 'prompts', 'skills'];
+/** Non-secret Antigravity customization entries under `~/.gemini` and `~/.gemini/antigravity-cli`. */
+const ANTIGRAVITY_GEMINI_LINKED_ENTRIES = ['GEMINI.md', 'config'];
+const ANTIGRAVITY_APP_LINKED_ENTRIES = ['conversations'];
+
+/** Settings keys in `antigravity-cli/settings.json` that pick a provider or login. */
+const ANTIGRAVITY_SETTINGS_AUTH_KEYS = [
+  'apiKey',
+  'auth',
+  'authType',
+  'cloudCodeEndpoint',
+  'geminiApiKey',
+  'googleApiKey',
+  'googleGeminiBaseUrl',
+  'modelProvider',
+  'oauth',
+];
 
 /**
  * Top-level Codex config keys that pick a login method, a credential store,
@@ -283,9 +309,47 @@ export const buildManagedCodexConfig = (userConfig: string | undefined) => {
   return `${CODEX_CREDENTIAL_STORE_PIN}\n${kept.join('\n').replace(/^\n+/, '')}`.trimEnd() + '\n';
 };
 
+/** The provider id a Codex relay run is pointed at in its managed config. */
+export const CODEX_RELAY_PROVIDER_ID = 'lobehub_relay';
+
+// Codex offers its built-in image tool on a custom provider only when the provider carries a
+// non-empty `x-openai-actor-authorization` header (openai/codex#29513). The value is a marker,
+// not a credential: the relay authenticates with `env_key` and drops this header before upstream.
+const CODEX_RELAY_ACTOR_HEADER = 'x-openai-actor-authorization';
+const CODEX_RELAY_ACTOR_MARKER = 'lobehub-relay';
+
+/** A model relay a Codex run uses instead of a login (see `AgentRunOpenAIRelaySecret`). */
+export interface CodexRelayProvider {
+  /** Relay API root, already validated (HTTPS, or HTTP to loopback; no credentials or query). */
+  baseUrl: string;
+  /** Env variable the run token is passed in; the config names it, never holds it. */
+  envKey: string;
+}
+
+/**
+ * The managed config of a relay run: the user's settings without their auth and provider keys
+ * (`buildManagedCodexConfig`), with the relay selected as the run's only provider.
+ */
+export const buildCodexRelayConfig = (userConfig: string | undefined, relay: CodexRelayProvider) =>
+  [
+    // Top-level keys must precede the first table.
+    `model_provider = "${CODEX_RELAY_PROVIDER_ID}"`,
+    buildManagedCodexConfig(userConfig).trimEnd(),
+    '',
+    `[model_providers.${CODEX_RELAY_PROVIDER_ID}]`,
+    'name = "LobeHub"',
+    `base_url = ${JSON.stringify(relay.baseUrl)}`,
+    `env_key = ${JSON.stringify(relay.envKey)}`,
+    'wire_api = "responses"',
+    `http_headers = { ${JSON.stringify(CODEX_RELAY_ACTOR_HEADER)} = ${JSON.stringify(CODEX_RELAY_ACTOR_MARKER)} }`,
+    '',
+  ].join('\n');
+
 export const seedCodexProfile = async (
   managedHome: string,
   { env, homeDir = os.homedir() }: SeedProfileOptions,
+  /** Point the profile at a model relay instead of the `auth.json` login. */
+  relay?: CodexRelayProvider,
 ) => {
   const configured = env.CODEX_HOME?.trim();
   const userHome =
@@ -295,7 +359,56 @@ export const seedCodexProfile = async (
     () => undefined,
   );
   // Not best-effort: without the pin a keyring default could hide auth.json.
-  await writePrivate(path.join(managedHome, 'config.toml'), buildManagedCodexConfig(userConfig));
+  await writePrivate(
+    path.join(managedHome, 'config.toml'),
+    relay ? buildCodexRelayConfig(userConfig, relay) : buildManagedCodexConfig(userConfig),
+  );
 
   await linkEntries(userHome, managedHome, CODEX_LINKED_ENTRIES);
+};
+
+/**
+ * Isolated `antigravity-cli/settings.json` for a Gemini relay run: keeps the
+ * user's non-auth settings while pinning `modelProvider: "gemini"` so `agy`
+ * routes through `GOOGLE_GEMINI_BASE_URL` / `GEMINI_API_KEY` instead of OAuth.
+ */
+export const buildAntigravityRelaySettings = (
+  userSettings: Record<string, unknown> | undefined,
+): Record<string, unknown> => {
+  const next: Record<string, unknown> = userSettings ? { ...userSettings } : {};
+  for (const key of ANTIGRAVITY_SETTINGS_AUTH_KEYS) delete next[key];
+  next.modelProvider = 'gemini';
+  return next;
+};
+
+/**
+ * Seed the isolated `--gemini-dir` an Antigravity relay run uses from the
+ * user's `~/.gemini`. Links non-secret customizations (`config`, `GEMINI.md`,
+ * `antigravity-cli/conversations`) while never copying or linking OAuth tokens
+ * (`antigravity-oauth-token*`, `oauth_creds.json`) and never modifying the
+ * user's real `~/.gemini/antigravity-cli/settings.json`.
+ */
+export const seedAntigravityProfile = async (
+  managedGeminiDir: string,
+  { homeDir = os.homedir() }: SeedProfileOptions,
+) => {
+  const userGeminiDir = path.join(homeDir, '.gemini');
+  if (isSameDir(userGeminiDir, managedGeminiDir)) {
+    throw new Error('Refusing to seed Antigravity relay profile into the user Gemini directory');
+  }
+
+  const userAppDir = path.join(userGeminiDir, 'antigravity-cli');
+  const managedAppDir = path.join(managedGeminiDir, 'antigravity-cli');
+  await mkdir(managedAppDir, { mode: 0o700, recursive: true });
+  await chmod(managedAppDir, 0o700);
+
+  const userSettings = await readJsonObject(path.join(userAppDir, 'settings.json'));
+  // Not best-effort: without `modelProvider: "gemini"`, agy falls back to OAuth.
+  await writePrivate(
+    path.join(managedAppDir, 'settings.json'),
+    `${JSON.stringify(buildAntigravityRelaySettings(userSettings), null, 2)}\n`,
+  );
+
+  await linkEntries(userGeminiDir, managedGeminiDir, ANTIGRAVITY_GEMINI_LINKED_ENTRIES);
+  await linkEntries(userAppDir, managedAppDir, ANTIGRAVITY_APP_LINKED_ENTRIES);
 };

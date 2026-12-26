@@ -4,7 +4,6 @@ import { TRPCError } from '@trpc/server';
 import {
   UserMemoryActivityModel,
   UserMemoryContextModel,
-  UserMemoryExperienceModel,
   UserMemoryIdentityModel,
   UserMemoryPreferenceModel,
 } from '@/database/models/userMemory';
@@ -126,9 +125,6 @@ const deleteMemoryByLayer = async (
     }
     case LayersEnum.Context: {
       return (await new UserMemoryContextModel(db, userId).delete(id)).success;
-    }
-    case LayersEnum.Experience: {
-      return (await new UserMemoryExperienceModel(db, userId).delete(id)).success;
     }
     case LayersEnum.Identity: {
       return (await new UserMemoryIdentityModel(db, userId).delete(id)).success;

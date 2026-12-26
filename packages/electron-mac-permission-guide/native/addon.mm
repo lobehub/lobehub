@@ -233,12 +233,13 @@ static BOOL ShouldShowAlongside(NSRunningApplication *front) {
 
 @end
 
-@interface LobeGuideDragHintView : NSView
+@interface LobeGuideHintView : NSView
+@property (nonatomic, assign) BOOL addHint;
 @property (nonatomic, strong) CAShapeLayer *ring;
 @property (nonatomic, strong) CALayer *badge;
 @end
 
-@implementation LobeGuideDragHintView
+@implementation LobeGuideHintView
 
 - (instancetype)initWithFrame:(NSRect)frame {
   self = [super initWithFrame:frame];
@@ -282,16 +283,17 @@ static BOOL ShouldShowAlongside(NSRunningApplication *front) {
                           weight:NSFontWeightBold]
       configurationByApplyingConfiguration:[NSImageSymbolConfiguration
                                                configurationWithPaletteColors:@[ NSColor.whiteColor ]]];
-  NSImage *arrow = [[NSImage imageWithSystemSymbolName:@"arrow.up" accessibilityDescription:nil]
+  NSImage *symbol = [[NSImage imageWithSystemSymbolName:(self.addHint ? @"plus" : @"arrow.up") accessibilityDescription:nil]
       imageWithSymbolConfiguration:config];
   CGFloat scale = self.window.backingScaleFactor ?: NSScreen.mainScreen.backingScaleFactor;
   self.badge.contentsScale = scale;
-  self.badge.contents = [arrow layerContentsForContentsScale:scale];
+  self.badge.contents = [symbol layerContentsForContentsScale:scale];
 }
 
 - (void)startAnimating {
   [self refreshColors];
   [self stopAnimating];
+  self.ring.hidden = self.addHint;
   if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) return;
 
   CABasicAnimation *march = [CABasicAnimation animationWithKeyPath:@"lineDashPhase"];
@@ -299,7 +301,7 @@ static BOOL ShouldShowAlongside(NSRunningApplication *front) {
   march.toValue = @(-7);
   march.duration = 0.6;
   march.repeatCount = HUGE_VALF;
-  [self.ring addAnimation:march forKey:@"march"];
+  if (!self.addHint) [self.ring addAnimation:march forKey:@"march"];
 
   CABasicAnimation *bob = [CABasicAnimation animationWithKeyPath:@"transform.translation.y"];
   bob.fromValue = @0;
@@ -320,7 +322,7 @@ static BOOL ShouldShowAlongside(NSRunningApplication *front) {
 
 @interface LobeGuideController : NSObject
 @property (nonatomic, strong) LobeGuidePanel *panel;
-@property (nonatomic, strong) LobeGuideDragHintView *hintView;
+@property (nonatomic, strong) LobeGuideHintView *hintView;
 @property (nonatomic, strong) LobeGuideIconView *iconView;
 @property (nonatomic, strong) NSImageView *symbolView;
 @property (nonatomic, strong) NSProgressIndicator *spinner;
@@ -336,6 +338,7 @@ static BOOL ShouldShowAlongside(NSRunningApplication *front) {
 @property (nonatomic, assign) NSTimeInterval missingTimeout;
 @property (nonatomic, assign) uint32_t mainWindowNumber;
 @property (nonatomic, assign) NSRect mainWindowFrame;
+@property (nonatomic, copy) NSString *expectedTitle;
 @property (nonatomic, copy) NSString *lastTitle;
 @property (nonatomic, assign) BOOL promptVisible;
 @property (nonatomic, strong) id clickMonitor;
@@ -381,7 +384,7 @@ static BOOL ShouldShowAlongside(NSRunningApplication *front) {
   _panel.contentView = container;
   NSView *content = [self installBackgroundInto:container];
 
-  _hintView = [[LobeGuideDragHintView alloc] initWithFrame:kHintFrame];
+  _hintView = [[LobeGuideHintView alloc] initWithFrame:kHintFrame];
   [content addSubview:_hintView];
 
   _iconView = [[LobeGuideIconView alloc] initWithFrame:NSZeroRect];
@@ -475,6 +478,15 @@ static BOOL ShouldShowAlongside(NSRunningApplication *front) {
   NSString *appPath = StringValue(state, @"appPath");
   BOOL draggable = [state[@"draggable"] boolValue] && appPath.length > 0;
 
+  // Window titles follow the system locale, which can differ from the app.
+  // If Apple moves the bundle or changes a key, keep the observed-title fallback.
+  NSString *key = StringValue(state, @"paneTitleKey");
+  if (key.length > 0 && !self.expectedTitle) {
+    NSBundle *privacy = [NSBundle bundleWithPath:
+        @"/System/Library/ExtensionKit/Extensions/SecurityPrivacyExtension.appex"];
+    NSString *title = [privacy localizedStringForKey:key value:nil table:nil];
+    if (title.length > 0 && ![title isEqualToString:key]) self.expectedTitle = title;
+  }
   self.sidebarWidth = NumberValue(state, @"sidebarWidth", 0);
   self.bottomInset = NumberValue(state, @"bottomInset", 20);
   self.missingTimeout = NumberValue(state, @"missingTimeoutMs", 3000) / 1000.0;
@@ -498,7 +510,8 @@ static BOOL ShouldShowAlongside(NSRunningApplication *front) {
     [self.iconView setAccessibilityLabel:StringValue(state, @"iconLabel")];
   }
   self.iconView.dragPath = showsIcon && draggable ? appPath : nil;
-  self.hintView.hidden = self.iconView.dragPath == nil;
+  self.hintView.addHint = showsIcon && [state[@"showAddHint"] boolValue];
+  self.hintView.hidden = self.iconView.dragPath == nil && !self.hintView.addHint;
   if (self.hintView.hidden) {
     [self.hintView stopAnimating];
   } else {
@@ -630,7 +643,9 @@ static BOOL ShouldShowAlongside(NSRunningApplication *front) {
     }
     if (main.title.length > 0 && ![main.title isEqualToString:self.lastTitle]) {
       self.lastTitle = main.title;
-      EmitEvent(@{@"type" : @"windowTitle", @"title" : main.title});
+      NSMutableDictionary *event = [@{@"type" : @"windowTitle", @"title" : main.title} mutableCopy];
+      if (self.expectedTitle) event[@"expectedTitle"] = self.expectedTitle;
+      EmitEvent(event);
     }
     BOOL prompt = NO;
     for (LobeSettingsWindow *window in windows) {

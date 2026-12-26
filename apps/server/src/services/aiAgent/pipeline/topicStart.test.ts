@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createRunFacts } from '../runFacts';
 import { TopicStartReservationError } from '../topicStartReservation';
-import { runWithTopicStart, type TopicStartDeps } from './topicStart';
+import { resolveRunStartingModel } from './topicModelPin';
+import {
+  runWithTopicStart,
+  supersedeRunningForegroundOperation,
+  type TopicStartDeps,
+} from './topicStart';
 
 const fence = vi.hoisted(() => ({ acquire: vi.fn(), release: vi.fn() }));
 vi.mock('@/server/services/redis', () => ({ redisService: { threadStartFence: fence } }));
@@ -67,6 +73,83 @@ describe('runWithTopicStart — existing threads', () => {
       expect(fence.release).not.toHaveBeenCalled();
     },
   );
+
+  it('shares the supersede topic read with the model pin when nothing was interrupted', async () => {
+    const topic = {
+      agentId: 'agt-1',
+      id: 'tpc-1',
+      metadata: {},
+      model: 'pinned',
+      provider: 'pinned-provider',
+    };
+    const findById = vi.fn().mockResolvedValue(topic);
+    const runFacts = createRunFacts({ db: {} as never, userId: 'user-1' });
+    const deps = {
+      agentOperationModel: { findById: vi.fn(async () => ({ status: 'idle' })) },
+      agentRuntimeService: { isOperationInterrupted: vi.fn(async () => false) },
+      interruptTask: vi.fn(async () => ({ success: true })),
+      runFacts,
+      topicModel: { findById },
+      userId: 'user-1',
+    } as unknown as TopicStartDeps;
+
+    await expect(supersedeRunningForegroundOperation(deps, 'tpc-1', [])).resolves.toBeUndefined();
+    await expect(
+      resolveRunStartingModel(
+        { topicModel: deps.topicModel },
+        {
+          agentConfig: { model: 'regular-model', provider: 'regular-provider' },
+          resolvedAgentId: 'agt-1',
+          runFacts,
+          topicId: 'tpc-1',
+        },
+      ),
+    ).resolves.toMatchObject({ model: 'pinned' });
+    expect(findById).toHaveBeenCalledOnce();
+  });
+
+  it('forces a fresh topic read for the model pin after superseding a live run', async () => {
+    const topic = {
+      agentId: 'agt-1',
+      id: 'tpc-1',
+      metadata: { runningOperation: { operationId: 'op-live' } },
+      model: 'pinned',
+      provider: 'pinned-provider',
+    };
+    const findById = vi.fn().mockResolvedValue(topic);
+    const runFacts = createRunFacts({ db: {} as never, userId: 'user-1' });
+    const deps = {
+      agentOperationModel: {
+        findById: vi.fn(async () => ({
+          id: 'op-live',
+          status: 'running',
+          trigger: 'chat',
+          userId: 'user-1',
+        })),
+      },
+      agentRuntimeService: { isOperationInterrupted: vi.fn(async () => false) },
+      interruptTask: vi.fn(async () => ({ success: true })),
+      runFacts,
+      topicModel: { findById },
+      userId: 'user-1',
+    } as unknown as TopicStartDeps;
+
+    await expect(supersedeRunningForegroundOperation(deps, 'tpc-1', [])).resolves.toEqual({
+      holderId: 'op-live',
+      kind: 'client_missed',
+    });
+    await resolveRunStartingModel(
+      { topicModel: deps.topicModel },
+      {
+        agentConfig: { model: 'regular-model', provider: 'regular-provider' },
+        resolvedAgentId: 'agt-1',
+        runFacts,
+        topicId: 'tpc-1',
+      },
+    );
+    // The interrupted run rewrote the topic metadata, so the pin reads again.
+    expect(findById).toHaveBeenCalledTimes(2);
+  });
 
   it('never refuses a person at the composer, even when the fence stays busy', async () => {
     fence.acquire.mockResolvedValue('busy');

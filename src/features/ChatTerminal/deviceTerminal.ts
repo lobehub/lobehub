@@ -184,6 +184,14 @@ export class DeviceTerminalSession {
     },
   };
 
+  // Initial script submission needs an acknowledgement, unlike individual keystrokes.
+  async writeInput(data: string) {
+    await deviceService.writeTerminal(
+      { ...this.target, data: encodeBase64(data), id: this.info.id },
+      this.scope,
+    );
+  }
+
   private queueInput(sessionId: string, data: string) {
     this.pendingInput += data;
     if (this.sendingInput || this.disposed) return;
@@ -196,10 +204,7 @@ export class DeviceTerminalSession {
       while (this.pendingInput) {
         const batch = this.pendingInput;
         this.pendingInput = '';
-        await deviceService.writeTerminal(
-          { ...this.target, data: encodeBase64(batch), id: sessionId },
-          this.scope,
-        );
+        await this.writeInput(batch);
       }
     } catch (error) {
       // The batch is dropped rather than retried: a persistent failure here

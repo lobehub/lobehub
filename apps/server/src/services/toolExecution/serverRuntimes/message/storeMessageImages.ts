@@ -118,6 +118,8 @@ export const createMessageImageStore = (context: {
             buffer,
             candidate.mediaType,
             messageImageKey(candidate, date),
+            undefined,
+            { ref: { type: 'message' } },
           );
 
           return {

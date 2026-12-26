@@ -13,8 +13,6 @@ import {
   contextStoryInitialState,
   type ContextStorySliceState,
 } from './slices/contextStory/initialState';
-import { type ExperienceSliceState } from './slices/experience/initialState';
-import { experienceInitialState } from './slices/experience/initialState';
 import { homeInitialState, type HomeSliceState } from './slices/home/initialState';
 import { type IdentitySliceState } from './slices/identity';
 import { identityInitialState } from './slices/identity';
@@ -29,7 +27,6 @@ export interface UserMemoryStoreState
     AgentMemorySliceState,
     ContextSliceState,
     ContextStorySliceState,
-    ExperienceSliceState,
     HomeSliceState,
     IdentitySliceState,
     PreferenceSliceState {
@@ -37,7 +34,7 @@ export interface UserMemoryStoreState
   activeParamsKey?: string;
   editingMemoryContent?: string;
   editingMemoryId?: string;
-  editingMemoryLayer?: 'activity' | 'context' | 'experience' | 'identity' | 'preference';
+  editingMemoryLayer?: 'activity' | 'context' | 'identity' | 'preference';
   /**
    * Canonical replica view of one memory detail, keyed `${layer}:${id}`. The
    * engine owns every write; readers go through `useFetchMemoryDetail`.
@@ -56,7 +53,6 @@ export const initialState: UserMemoryStoreState = {
   ...agentMemoryInitialState,
   ...contextInitialState,
   ...contextStoryInitialState,
-  ...experienceInitialState,
   ...homeInitialState,
   ...identityInitialState,
   ...preferenceInitialState,

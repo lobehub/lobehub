@@ -61,6 +61,17 @@ describe('useActiveRouteParams (desktop)', () => {
     expect(result.current.aid).toBe('agt_params_case');
   });
 
+  it('resolves the open skill for the agent docs sidebar', () => {
+    useElectronStore.setState({
+      activeTabId: 't1',
+      tabs: [tab('t1', '/agent/agt_skill_case/skills/skl_case')],
+    });
+
+    const { result } = renderHook(() => useActiveRouteParams<{ aid?: string; skillId?: string }>());
+
+    expect(result.current).toMatchObject({ aid: 'agt_skill_case', skillId: 'skl_case' });
+  });
+
   it('resolves project params for portal sidebars', () => {
     useElectronStore.setState({
       activeTabId: 't1',

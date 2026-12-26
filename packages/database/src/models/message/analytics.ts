@@ -1,11 +1,11 @@
 import type { DBMessageItem, ModelRankItem } from '@lobechat/types';
 import type { HeatmapsProps } from '@lobehub/charts';
 import dayjs from 'dayjs';
-import { and, asc, count, desc, eq, getTableColumns, gt, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, isNotNull, sql } from 'drizzle-orm';
 
 import { today } from '@/utils/time';
 
-import { agents, messages } from '../../schemas';
+import { messages } from '../../schemas';
 import { notCopiedTranscript } from '../../utils/copiedTranscript';
 import { genEndDateWhere, genRangeWhere, genStartDateWhere, genWhere } from '../../utils/genWhere';
 import { notShareVisitorMessage } from '../../utils/shareVisitor';
@@ -73,36 +73,6 @@ const computeTopicMessageStats = (counts: number[]): TopicMessageStats => {
 };
 
 export class MessageAnalyticsQueries extends MessageScope {
-  /**
-   * Full creator-facing message dump (`getAllMessages` / CLI export), so
-   * agent-share visitor messages must be excluded like every other
-   * creator-facing listing. The exclusion rides on
-   * {@link MessageModel.analyticsConditions}, which already ANDs
-   * `notShareVisitorMessage()` — see `../utils/shareVisitor`.
-   */
-  queryAll = async (params?: MessageAnalyticsFilters & { current?: number; pageSize?: number }) => {
-    const { current = 0, pageSize = 100, ...filters } = params ?? {};
-    const offset = current * pageSize;
-
-    const result = await this.db
-      .select({
-        ...getTableColumns(messages),
-        agentName: agents.name,
-        agentTitle: agents.title,
-      })
-      .from(messages)
-      .leftJoin(agents, eq(messages.agentId, agents.id))
-      .where(genWhere(this.analyticsConditions(filters)))
-      .orderBy(desc(messages.createdAt))
-      .limit(pageSize)
-      .offset(offset);
-
-    return result as (DBMessageItem & {
-      agentName: string | null;
-      agentTitle: string | null;
-    })[];
-  };
-
   /**
    * Ownership-scoped analytics filter conditions, shared by count /
    * countGroupByTopic / topicMessageStats. The first entry is always the

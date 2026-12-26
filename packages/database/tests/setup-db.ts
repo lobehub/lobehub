@@ -4,8 +4,15 @@
 import 'fake-indexeddb/auto';
 
 import * as dotenv from 'dotenv';
+import { afterEach, vi } from 'vitest';
 
 dotenv.config();
+
+// The files of a worker share one process (`isolate: false`). A test that fails before it restores
+// the clock would leave every later file running on its fake date.
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 // Server-DB mode runs the files of each worker in one shared database, one
 // after another, in an order that depends on the worker count. A project now

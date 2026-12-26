@@ -61,7 +61,7 @@ describe('composeEnabledTools', () => {
     });
 
     it('appends new injected manifest and adds its tools', () => {
-      const extra = makeManifest('lobe-calculator', 'calc');
+      const extra = makeManifest('builtin-calculator', 'calc');
 
       const result = composeEnabledTools({
         context: {},
@@ -69,15 +69,15 @@ describe('composeEnabledTools', () => {
         toolsDetailed: makeToolsDetailed([OTHER_MANIFEST]),
       });
 
-      expect(result.enabledToolIds).toEqual(['lobe-agent-documents', 'lobe-calculator']);
+      expect(result.enabledToolIds).toEqual(['lobe-agent-documents', 'builtin-calculator']);
       expect(result.enabledManifests).toEqual([OTHER_MANIFEST, extra]);
-      expect(result.tools?.some((t) => t.function?.name?.startsWith('lobe-calculator____'))).toBe(
-        true,
-      );
+      expect(
+        result.tools?.some((t) => t.function?.name?.startsWith('builtin-calculator____')),
+      ).toBe(true);
     });
 
     it('produces a tools array when base has none but injection brings some', () => {
-      const extra = makeManifest('lobe-calculator', 'calc');
+      const extra = makeManifest('builtin-calculator', 'calc');
 
       const result = composeEnabledTools({
         context: {},
@@ -85,7 +85,7 @@ describe('composeEnabledTools', () => {
         toolsDetailed: makeToolsDetailed([]),
       });
 
-      expect(result.enabledToolIds).toEqual(['lobe-calculator']);
+      expect(result.enabledToolIds).toEqual(['builtin-calculator']);
       expect(result.tools).toBeDefined();
       expect(result.tools).toHaveLength(1);
     });

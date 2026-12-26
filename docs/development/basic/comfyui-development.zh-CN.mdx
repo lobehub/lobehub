@@ -14,124 +14,118 @@ tags:
 
 ## 架构概览
 
-LobeHub ComfyUI 集成采用四层服务架构，围绕 `LobeComfyUI` 主类构建：
+ComfyUI 图像生成在 LobeHub 服务端执行。一次请求依次经过三层：
+
+1. **Runtime Provider**：`LobeComfyUI`（`packages/model-runtime/src/providers/comfyui/index.ts`）本身不包含 ComfyUI 逻辑。它的 `createImage` 会把模型、生成参数和用户的 ComfyUI 连接配置 POST 到应用服务器的 `/webapi/create-image/comfyui`（依次取 `INTERNAL_APP_URL`、`APP_URL`，最后回退到 `http://localhost:${PORT || 3010}`）。
+2. **WebAPI 路由**：`apps/server/src/routeHandlers/webapi/create-image/comfyui/route.ts` 完成认证，再通过服务端 caller 调用 tRPC 过程 `comfyui.createImage`。
+3. **tRPC 路由与服务**：`apps/server/src/routers/lambda/comfyui.ts` 使用 `apps/server/src/services/comfyui/` 中的四个核心服务完成生成。
 
 ```plaintext
+apps/server/src/services/comfyui/
+├── core/                            # 核心服务
+│   ├── comfyUIClientService.ts      # ComfyUIClientService - SDK 客户端、上传和工作流执行
+│   ├── comfyUIAuthService.ts        # ComfyUIAuthService - 凭证与认证头
+│   ├── comfyUIConnectionService.ts  # ComfyUIConnectionService - 连接检查
+│   ├── modelResolverService.ts      # ModelResolverService - 模型与组件解析
+│   ├── workflowBuilderService.ts    # WorkflowBuilderService - 分发到各工作流构建器
+│   ├── imageService.ts              # ImageService - 图像生成入口
+│   └── errorHandlerService.ts       # ErrorHandlerService - 为 Runtime 转换错误
+├── config/                          # 配置系统
+│   ├── modelRegistry.ts             # 合并后的模型注册表（222 个模型）+ 模型 ID 映射
+│   ├── fluxModelRegistry.ts         # 130 个 FLUX 模型配置
+│   ├── sdModelRegistry.ts           # 92 个 SD 系列模型配置
+│   ├── systemComponents.ts          # VAE/CLIP/T5/LoRA/ControlNet 组件
+│   ├── workflowRegistry.ts          # 变体 → 工作流构建器的路由
+│   ├── constants.ts                 # 默认值与工作流常量
+│   └── promptToolConst.ts           # 提示词工具常量
+├── workflows/                       # 工作流实现
+│   ├── flux-dev.ts                  # FLUX Dev 20 步工作流
+│   ├── flux-schnell.ts              # FLUX Schnell 4 步快速工作流
+│   ├── flux-kontext.ts              # FLUX Kontext 图像编辑工作流
+│   ├── sd35.ts                      # SD3.5 外部编码器工作流
+│   └── simple-sd.ts                 # 通用 SD 工作流
+├── utils/                           # 工具层
+│   ├── staticModelLookup.ts         # 模型查找函数
+│   ├── workflowDetector.ts          # 模型架构检测
+│   ├── promptSplitter.ts            # FLUX 双提示词分割
+│   ├── cacheManager.ts              # TTL 缓存管理
+│   ├── componentInfo.ts             # 组件信息
+│   ├── imageResizer.ts              # 图像尺寸调整
+│   ├── weightDType.ts               # 权重 dtype 选择
+│   └── workflowUtils.ts             # 工作流工具函数
+├── errors/                          # 错误类
+│   ├── base.ts                      # ComfyUIInternalError 基类
+│   ├── configError.ts               # 配置错误
+│   ├── modelResolverError.ts        # 模型解析错误
+│   ├── servicesError.ts             # 服务错误
+│   ├── utilsError.ts                # 工具错误
+│   ├── workflowError.ts             # 工作流错误
+│   ├── typeGuards.ts                # isComfyUIInternalError
+│   └── index.ts                     # 错误导出
+└── types/index.ts                   # 共享类型
+
 packages/model-runtime/src/providers/comfyui/
-├── index.ts                      # LobeComfyUI 主类入口
-├── services/                     # 四大核心服务
-│   ├── comfyuiClient.ts         # ComfyUIClientService - 客户端和认证
-│   ├── modelResolver.ts         # ModelResolverService - 模型解析
-│   ├── workflowBuilder.ts       # WorkflowBuilderService - 工作流构建
-│   └── imageService.ts          # ImageService - 图像生成
-├── config/                       # 配置系统
-│   ├── modelRegistry.ts         # 主模型注册表（222个模型）
-│   ├── fluxModelRegistry.ts     # 130个FLUX模型配置
-│   ├── sdModelRegistry.ts       # 92个SD系列模型配置
-│   ├── systemComponents.ts      # VAE/CLIP/T5/LoRA/ControlNet组件
-│   └── workflowRegistry.ts      # 工作流路由配置
-├── workflows/                    # 工作流实现
-│   ├── flux-dev.ts              # FLUX Dev 20步工作流
-│   ├── flux-schnell.ts          # FLUX Schnell 4步快速工作流
-│   ├── flux-kontext.ts          # FLUX Kontext 填充工作流
-│   ├── sd35.ts                  # SD3.5 外部编码器工作流
-│   ├── simple-sd.ts             # 通用SD工作流
-│   └── index.ts                 # 工作流导出
-├── utils/                        # 工具层
-│   ├── staticModelLookup.ts     # 模型查找函数
-│   ├── workflowDetector.ts      # 模型架构检测
-│   ├── promptSplitter.ts        # FLUX双提示词分割
-│   ├── seedGenerator.ts         # 随机种子生成
-│   ├── cacheManager.ts          # TTL缓存管理
-│   └── workflowUtils.ts         # 工作流工具函数
-└── errors/                       # 错误处理
-    ├── base.ts                  # 基础错误类
-    ├── modelResolverError.ts    # 模型解析错误
-    ├── workflowError.ts         # 工作流错误
-    └── servicesError.ts         # 服务错误
+└── index.ts                         # LobeComfyUI Runtime Provider（调用 WebAPI 路由）
 
-apps/server/src/services/comfyui/ # 服务端实现
-├── core/                         # 核心服务器服务
-│   ├── comfyUIAuthService.ts    # 认证服务
-│   ├── comfyUIClientService.ts  # 客户端服务
-│   ├── comfyUIConnectionService.ts # 连接服务
-│   ├── errorHandlerService.ts   # 错误处理服务
-│   ├── imageService.ts          # 图像生成服务
-│   ├── modelResolverService.ts  # 模型解析服务
-│   └── workflowBuilderService.ts # 工作流构建服务
-├── config/                       # 服务器端配置
-│   ├── constants.ts             # 常量和默认值
-│   ├── modelRegistry.ts         # 模型注册表
-│   ├── fluxModelRegistry.ts     # FLUX模型
-│   ├── sdModelRegistry.ts       # SD模型
-│   ├── systemComponents.ts      # 系统组件
-│   └── workflowRegistry.ts      # 工作流注册表
-├── workflows/                    # 服务端工作流实现
-│   ├── flux-dev.ts              # FLUX Dev 工作流
-│   ├── flux-schnell.ts          # FLUX Schnell 工作流
-│   ├── flux-kontext.ts          # FLUX Kontext 工作流
-│   ├── sd35.ts                  # SD3.5 工作流
-│   └── simple-sd.ts             # Simple SD 工作流
-├── utils/                        # 服务器工具
-│   ├── cacheManager.ts          # 缓存管理
-│   ├── componentInfo.ts         # 组件信息
-│   ├── imageResizer.ts          # 图像调整
-│   ├── promptSplitter.ts        # 提示词分割
-│   ├── staticModelLookup.ts     # 模型查找
-│   ├── weightDType.ts           # 权重数据类型工具
-│   ├── workflowDetector.ts      # 工作流检测
-│   └── workflowUtils.ts         # 工作流工具
-└── errors/                       # 服务器错误处理
-    ├── base.ts                  # 基础错误类
-    ├── configError.ts           # 配置错误
-    ├── modelResolverError.ts    # 模型解析器错误
-    ├── servicesError.ts         # 服务错误
-    ├── utilsError.ts            # 工具错误
-    └── workflowError.ts         # 工作流错误
+packages/model-runtime/src/utils/
+└── comfyuiErrorParser.ts            # 客户端 / 服务端统一错误解析器
 
-packages/model-runtime/src/utils/  # 共享工具
-└── comfyuiErrorParser.ts        # 客户端/服务器统一错误解析器
+packages/model-bank/src/aiModels/comfyui.ts  # ComfyUI 模型列表与参数定义
 ```
 
 ### 核心服务架构
 
-`LobeComfyUI` 主类初始化四个核心服务：
+tRPC 路由在每次请求时初始化四个核心服务：
 
 ```typescript
-// packages/model-runtime/src/providers/comfyui/index.ts
-export class LobeComfyUI implements LobeRuntimeAI, AuthenticatedImageRuntime {
-  constructor(options: ComfyUIKeyVault = {}) {
-    // 1. 客户端服务 - 处理认证和API调用
-    this.clientService = new ComfyUIClientService(options);
+// apps/server/src/routers/lambda/comfyui.ts
+createImage: authedProcedure
+  .use(withScopedPermission('file:upload'))
+  .input(
+    z.object({
+      model: z.string(),
+      options: z.custom<ComfyUIKeyVault>().optional(),
+      params: ComfyUIParamsSchema,
+    }),
+  )
+  .mutation(async ({ input }) => {
+    const { model, params, options = {} } = input;
+
+    // 1. 客户端服务 - SDK 客户端、认证和 API 调用
+    const clientService = new ComfyUIClientService(options);
 
     // 2. 模型解析服务 - 模型查找和组件选择
-    const modelResolverService = new ModelResolverService(this.clientService);
+    const modelResolverService = new ModelResolverService(clientService);
 
     // 3. 工作流构建服务 - 路由和构建工作流
     const workflowBuilderService = new WorkflowBuilderService({
-      clientService: this.clientService,
-      modelResolverService: modelResolverService,
+      clientService,
+      modelResolverService,
     });
 
     // 4. 图像服务 - 统一的图像生成入口
-    this.imageService = new ImageService(
-      this.clientService,
+    const imageService = new ImageService(
+      clientService,
       modelResolverService,
       workflowBuilderService,
     );
-  }
-}
+
+    return imageService.createImage({ model, params });
+  }),
 ```
+
+同一个路由还提供 `getAuthHeaders` 和 `getModels`（ComfyUI 服务器上可用的 checkpoint 文件）。
 
 ## 认证系统
 
-ComfyUI 集成支持四种认证方式，由 `ComfyUIClientService` 内的 `AuthManager` 处理：
+ComfyUI 集成支持四种认证方式，由 `ComfyUIAuthService`（`core/comfyUIAuthService.ts`）处理，`ComfyUIClientService` 会根据连接配置创建它：
 
 ### 支持的认证类型
 
 ```typescript
+// packages/types/src/user/settings/keyVaults.ts
 interface ComfyUIKeyVault {
-  baseURL: string;
+  baseURL?: string;
   authType?: 'none' | 'basic' | 'bearer' | 'custom';
   // Basic Auth
   username?: string;
@@ -142,6 +136,8 @@ interface ComfyUIKeyVault {
   customHeaders?: Record<string, string>;
 }
 ```
+
+`baseURL` 为空时，服务端依次使用 `COMFYUI_DEFAULT_URL` 和 `http://localhost:8000`。
 
 ### 认证配置示例
 
@@ -185,11 +181,9 @@ ComfyUI 提供了用于图像生成的 REST WebAPI 路由，支持常规认证�
 ### 路由详情
 
 ```typescript
-// src/app/(backend)/webapi/create-image/comfyui/route.ts
-export const runtime = 'nodejs';
-export const maxDuration = 300;  // 最长5分钟
+// apps/server/src/routeHandlers/webapi/create-image/comfyui/route.ts
 
-// POST /api/create-image/comfyui
+// POST /webapi/create-image/comfyui
 {
   model: string;           // 模型标识符
   params: {                // 生成参数
@@ -198,21 +192,19 @@ export const maxDuration = 300;  // 最长5分钟
     height?: number;
     // ... 其他参数
   };
-  options?: {              // 可选生成选项
-    // ... 额外选项
-  };
+  options?: ComfyUIKeyVault; // ComfyUI 连接配置
 }
 ```
 
 ### 认证中间件
 
-WebAPI 路由使用 `checkAuth` 中间件进行认证：
+`Authorization` 头为 `Bearer <KEY_VAULTS_SECRET>` 的请求会被视为内部服务调用；设置了该密钥时，`LobeComfyUI` 会自动带上这个头。其他请求都经过 `checkAuth` 中间件：
 
 ```typescript
-import { checkAuth } from '@/app/(backend)/middleware/auth';
+import { checkAuth } from '@/server/routeHandlers/middleware/auth';
 
-// 路由自动验证 JWT 令牌
-// 并将认证上下文传递给 tRPC 调用器
+// checkAuth 校验用户凭证
+// 并将 JWT payload 传递给 tRPC 调用器
 ```
 
 ### 错误处理
@@ -221,12 +213,13 @@ WebAPI 路由提供结构化的错误响应：
 
 ```typescript
 // 从 TRPCError 的 cause 中提取 AgentRuntimeError
-if (agentError && 'errorType' in agentError) {
-  // 将 errorType 转换为适当的 HTTP 状态码
+if (agentError && typeof agentError === 'object' && 'errorType' in agentError) {
+  // 将 errorType 转换为 HTTP 状态码
   // 401 对应 InvalidProviderAPIKey
   // 403 对应 PermissionDenied
-  // 404 对应 NotFound
-  // 500+ 对应服务器错误
+  // 404 对应 ModelNotFound
+  // 503 对应 ComfyUIServiceUnavailable
+  // 其余均为 500
 }
 ```
 
@@ -237,12 +230,12 @@ if (agentError && 'errorType' in agentError) {
 模型配置存储在配置文件中：
 
 ```typescript
-// packages/model-runtime/src/providers/comfyui/config/modelRegistry.ts
+// apps/server/src/services/comfyui/config/modelRegistry.ts
 export interface ModelConfig {
-  modelFamily: 'FLUX' | 'SD1' | 'SDXL' | 'SD3';
+  modelFamily: string;     // 'FLUX' | 'SD1' | 'SDXL' | 'SD3'
   priority: number;        // 1=官方, 2=企业, 3=社区
-  recommendedDtype?: 'default' | 'fp8_e4m3fn' | 'fp8_e5m2';
-  variant: string;         // 模型变体标识符
+  recommendedDtype?: 'default' | 'fp8_e4m3fn' | 'fp8_e4m3fn_fast' | 'fp8_e5m2';
+  variant: string;         // 模型变体标识
 }
 ```
 
@@ -251,11 +244,11 @@ export interface ModelConfig {
 在 `fluxModelRegistry.ts` 中添加新模型：
 
 ```typescript
-// packages/model-runtime/src/providers/comfyui/config/fluxModelRegistry.ts
+// apps/server/src/services/comfyui/config/fluxModelRegistry.ts
 export const FLUX_MODEL_REGISTRY: Record<string, ModelConfig> = {
   // 现有模型...
 
-  // 添加新的FLUX Dev模型
+  // 添加新的 FLUX Dev 模型
   'your-custom-flux-dev.safetensors': {
     modelFamily: 'FLUX',
     priority: 2,  // 企业级模型
@@ -278,11 +271,11 @@ export const FLUX_MODEL_REGISTRY: Record<string, ModelConfig> = {
 在 `sdModelRegistry.ts` 中添加：
 
 ```typescript
-// packages/model-runtime/src/providers/comfyui/config/sdModelRegistry.ts
+// apps/server/src/services/comfyui/config/sdModelRegistry.ts
 export const SD_MODEL_REGISTRY: Record<string, ModelConfig> = {
   // 现有模型...
 
-  // 添加新的SD3.5模型
+  // 添加新的 SD3.5 模型
   'your-custom-sd35.safetensors': {
     modelFamily: 'SD3',
     priority: 2,
@@ -297,15 +290,17 @@ export const SD_MODEL_REGISTRY: Record<string, ModelConfig> = {
 如果需要为前端提供友好的模型 ID，在 `modelRegistry.ts` 中添加映射：
 
 ```typescript
-// packages/model-runtime/src/providers/comfyui/config/modelRegistry.ts
+// apps/server/src/services/comfyui/config/modelRegistry.ts
 export const MODEL_ID_VARIANT_MAP: Record<string, string> = {
   // 现有映射...
 
-  // 添加新模型的友好ID
-  'my-custom-flux': 'dev',  // 映射到dev变体
-  'my-custom-sd35': 'sd35', // 映射到sd35变体
+  // 添加新模型的友好 ID
+  'my-custom-flux': 'dev',  // 映射到 dev 变体
+  'my-custom-sd35': 'sd35', // 映射到 sd35 变体
 };
 ```
+
+应用中显示的模型列表来自 `packages/model-bank/src/aiModels/comfyui.ts`，其中的 ID 带有 `comfyui/` 前缀（例如 `comfyui/flux-dev`）。`ModelResolverService` 会先去掉这个前缀再查 `MODEL_ID_VARIANT_MAP`，所以新的友好 ID 要出现在模型选择器中，还需要在该文件中添加对应条目。
 
 ## 创建新工作流
 
@@ -329,28 +324,22 @@ export const MODEL_ID_VARIANT_MAP: Record<string, string> = {
 
 ### 2. 工作流文件模板
 
-创建新文件 `workflows/your-workflow.ts`：
+创建新文件 `apps/server/src/services/comfyui/workflows/your-workflow.ts`：
 
 ```typescript
+import { generateUniqueSeeds } from '@lobechat/utils';
 import { PromptBuilder } from '@saintno/comfyui-sdk';
 
-import type { WorkflowContext } from '../services/workflowBuilder';
-import { generateUniqueSeeds } from '../utils/seedGenerator';
-import { getWorkflowFilenamePrefix } from '../utils/workflowUtils';
+import { type WorkflowContext } from '@/server/services/comfyui/core/workflowBuilderService';
+import { getWorkflowFilenamePrefix } from '@/server/services/comfyui/utils/workflowUtils';
 
-/**
- * 构建自定义工作流
- * @param modelFileName - 模型文件名
- * @param params - 生成参数
- * @param context - 工作流上下文
- */
 export async function buildYourCustomWorkflow(
   modelFileName: string,
   params: Record<string, any>,
   context: WorkflowContext,
 ): Promise<PromptBuilder<any, any, any>> {
 
-  // 从ComfyUI "Export (API Format)" 获得的JSON结构
+  // 来自 ComfyUI "Export (API Format)" 的 JSON 结构
   const workflow = {
     '1': {
       _meta: { title: 'Load Checkpoint' },
@@ -363,7 +352,7 @@ export async function buildYourCustomWorkflow(
       _meta: { title: 'CLIP Text Encode' },
       class_type: 'CLIPTextEncode',
       inputs: {
-        clip: ['1', 1],  // 连接到节点1的CLIP输出
+        clip: ['1', 1],  // 连接到节点 1 的 CLIP 输出
         text: params.prompt,
       },
     },
@@ -380,9 +369,9 @@ export async function buildYourCustomWorkflow(
       _meta: { title: 'KSampler' },
       class_type: 'KSampler',
       inputs: {
-        model: ['1', 0],      // 连接到节点1的MODEL输出
-        positive: ['2', 0],    // 连接到节点2的CONDITIONING输出
-        negative: ['2', 0],    // 可以配置负面提示词
+        model: ['1', 0],      // 连接到节点 1 的 MODEL 输出
+        positive: ['2', 0],    // 连接到节点 2 的 CONDITIONING 输出
+        negative: ['2', 0],    // 可配置负面提示词
         latent_image: ['3', 0],
         seed: params.seed ?? generateUniqueSeeds(1)[0],
         steps: params.steps,
@@ -397,7 +386,7 @@ export async function buildYourCustomWorkflow(
       class_type: 'VAEDecode',
       inputs: {
         samples: ['4', 0],
-        vae: ['1', 2],        // 连接到节点1的VAE输出
+        vae: ['1', 2],        // 连接到节点 1 的 VAE 输出
       },
     },
     '6': {
@@ -410,7 +399,7 @@ export async function buildYourCustomWorkflow(
     },
   };
 
-  // 使用PromptBuilder包装静态JSON
+  // 使用 PromptBuilder 包装静态 JSON
   const builder = new PromptBuilder(
     workflow,
     ['width', 'height', 'steps', 'cfg', 'seed'],  // 输入参数
@@ -444,8 +433,8 @@ export async function buildYourCustomWorkflow(
 在 `workflowRegistry.ts` 中添加工作流映射：
 
 ```typescript
-// packages/model-runtime/src/providers/comfyui/config/workflowRegistry.ts
-import { buildYourCustomWorkflow } from '../workflows/your-workflow';
+// apps/server/src/services/comfyui/config/workflowRegistry.ts
+import { buildYourCustomWorkflow } from '@/server/services/comfyui/workflows/your-workflow';
 
 export const VARIANT_WORKFLOW_MAP: Record<string, WorkflowBuilder> = {
   // 现有映射...
@@ -455,12 +444,14 @@ export const VARIANT_WORKFLOW_MAP: Record<string, WorkflowBuilder> = {
 };
 ```
 
+变体没有对应条目时，`getWorkflowBuilder` 会回退到 `ARCHITECTURE_DEFAULT_MAP`（FLUX → FLUX Dev，SD3 → SD3.5，SD1/SDXL → 通用 SD）。
+
 ### 4. 实际工作流示例
 
 参考 `flux-dev.ts` 的真实实现：
 
 ```typescript
-// packages/model-runtime/src/providers/comfyui/workflows/flux-dev.ts (简化版)
+// apps/server/src/services/comfyui/workflows/flux-dev.ts（简化）
 export async function buildFluxDevWorkflow(
   modelFileName: string,
   params: Record<string, any>,
@@ -474,7 +465,7 @@ export async function buildFluxDevWorkflow(
   // 处理双提示词分割
   const { t5xxlPrompt, clipLPrompt } = splitPromptForDualCLIP(params.prompt);
 
-  // 静态工作流定义（来自ComfyUI导出）
+  // 静态工作流定义（来自 ComfyUI 导出）
   const workflow = {
     '1': {
       class_type: 'DualCLIPLoader',
@@ -487,13 +478,13 @@ export async function buildFluxDevWorkflow(
     // ... 更多节点
   };
 
-  // 参数注入（必须在workflow文件内完成）
+  // 参数注入（必须在工作流文件内完成）
   workflow['5'].inputs.clip_l = clipLPrompt;
   workflow['5'].inputs.t5xxl = t5xxlPrompt;
   workflow['4'].inputs.width = params.width;
   workflow['4'].inputs.height = params.height;
 
-  // 创建并配置PromptBuilder
+  // 创建并配置 PromptBuilder
   const builder = new PromptBuilder(workflow, inputs, outputs);
   // 配置输入输出映射...
 
@@ -505,41 +496,41 @@ export async function buildFluxDevWorkflow(
 
 ### 组件配置结构
 
-所有系统组件（VAE、CLIP、T5、LoRA、ControlNet）统一配置在 `systemComponents.ts`：
+所有系统组件（VAE、CLIP、T5、LoRA、ControlNet）统一在 `systemComponents.ts` 中配置：
 
 ```typescript
-// packages/model-runtime/src/providers/comfyui/config/systemComponents.ts
+// apps/server/src/services/comfyui/config/systemComponents.ts
 export interface ComponentConfig {
-  modelFamily: string;           // 模型家族
+  modelFamily: string;           // 模型系列
   priority: number;             // 1=必需, 2=标准, 3=可选
   type: string;                 // 组件类型
   compatibleVariants?: string[]; // 兼容变体（LoRA/ControlNet）
-  controlnetType?: string;      // ControlNet类型
+  controlnetType?: string;      // ControlNet 类型
 }
 
 export const SYSTEM_COMPONENTS: Record<string, ComponentConfig> = {
-  // VAE组件
+  // VAE 组件
   'ae.safetensors': {
     modelFamily: 'FLUX',
     priority: 1,
     type: 'vae',
   },
 
-  // CLIP组件
+  // CLIP 组件
   'clip_l.safetensors': {
     modelFamily: 'FLUX',
     priority: 1,
     type: 'clip',
   },
 
-  // T5编码器
+  // T5 编码器
   't5xxl_fp16.safetensors': {
     modelFamily: 'FLUX',
     priority: 1,
     type: 't5',
   },
 
-  // LoRA适配器
+  // LoRA 适配器
   'realism_lora.safetensors': {
     compatibleVariants: ['dev'],
     modelFamily: 'FLUX',
@@ -547,7 +538,7 @@ export const SYSTEM_COMPONENTS: Record<string, ComponentConfig> = {
     type: 'lora',
   },
 
-  // ControlNet模型
+  // ControlNet 模型
   'flux-controlnet-canny-v3.safetensors': {
     compatibleVariants: ['dev'],
     controlnetType: 'canny',
@@ -561,7 +552,7 @@ export const SYSTEM_COMPONENTS: Record<string, ComponentConfig> = {
 ### 添加新组件
 
 ```typescript
-// 添加新的LoRA
+// 添加新的 LoRA
 'your-custom-lora.safetensors': {
   compatibleVariants: ['dev', 'schnell'],
   modelFamily: 'FLUX',
@@ -569,7 +560,7 @@ export const SYSTEM_COMPONENTS: Record<string, ComponentConfig> = {
   type: 'lora',
 },
 
-// 添加新的ControlNet
+// 添加新的 ControlNet
 'your-controlnet-pose.safetensors': {
   compatibleVariants: ['dev'],
   controlnetType: 'pose',
@@ -582,9 +573,12 @@ export const SYSTEM_COMPONENTS: Record<string, ComponentConfig> = {
 ### 组件查询 API
 
 ```typescript
-import { getAllComponentsWithNames, getOptimalComponent } from '../config/systemComponents';
+import {
+  getAllComponentsWithNames,
+  getOptimalComponent,
+} from '@/server/services/comfyui/config/systemComponents';
 
-// 获取最优组件
+// 获取最优组件（没有配置时抛出 ConfigError）
 const bestVAE = getOptimalComponent('vae', 'FLUX');
 const bestT5 = getOptimalComponent('t5', 'FLUX');
 
@@ -595,7 +589,7 @@ const availableLoras = getAllComponentsWithNames({
   compatibleVariant: 'dev'
 });
 
-// 查询ControlNet
+// 查询 ControlNet
 const cannyControlNets = getAllComponentsWithNames({
   type: 'controlnet',
   controlnetType: 'canny',
@@ -603,18 +597,22 @@ const cannyControlNets = getAllComponentsWithNames({
 });
 ```
 
+在工作流中请改用 `context.modelResolverService.getOptimalComponent(type, modelFamily)`：它还会检查 ComfyUI 服务器上实际存在哪些组件文件。
+
 ## 模型解析和查找
 
 ### ModelResolverService 工作原理
 
+`resolveModelFileName` 按模型 ID 缓存结果，并按以下顺序解析（简化）：
+
 ```typescript
-// packages/model-runtime/src/providers/comfyui/services/modelResolver.ts
+// apps/server/src/services/comfyui/core/modelResolverService.ts
 export class ModelResolverService {
   async resolveModelFileName(modelId: string): Promise<string | undefined> {
-    // 1. 清理模型ID
+    // 1. 清理模型 ID
     const cleanId = modelId.replace(/^comfyui\//, '');
 
-    // 2. 检查模型ID映射
+    // 2. 检查模型 ID 映射
     const mappedVariant = MODEL_ID_VARIANT_MAP[cleanId];
     if (mappedVariant) {
       const prioritizedModels = getModelsByVariant(mappedVariant);
@@ -628,12 +626,12 @@ export class ModelResolverService {
       }
     }
 
-    // 3. 直接注册表查找
+    // 3. 直接查询注册表
     if (MODEL_REGISTRY[cleanId]) {
       return cleanId;
     }
 
-    // 4. 检查服务器文件存在性
+    // 4. 检查服务器上的文件
     if (isModelFile(cleanId)) {
       const serverModels = await this.getAvailableModelFiles();
       if (serverModels.includes(cleanId)) {
@@ -646,24 +644,27 @@ export class ModelResolverService {
 }
 ```
 
+`stable-diffusion-custom` 和 `stable-diffusion-custom-refiner` 会跳过上述步骤，始终解析为 `config/constants.ts` 中固定的自定义 SD 文件名。
+
 ### 模型查找示例
 
 ```typescript
-// 实际使用示例
+import { getModelsByVariant } from '@/server/services/comfyui/utils/staticModelLookup';
+
 const resolver = new ModelResolverService(clientService);
 
-// 友好ID查找
+// 友好 ID 查找
 const fluxDevFile = await resolver.resolveModelFileName('flux-dev');
-// 返回: 'flux1-dev.safetensors' (如果存在)
+// 返回：'flux1-dev.safetensors'（如果存在）
 
 // 直接文件名查找
 const directFile = await resolver.resolveModelFileName('my-custom-model.safetensors');
-// 返回: 'my-custom-model.safetensors' (如果存在)
+// 返回：'my-custom-model.safetensors'（如果存在）
 
-// 变体查找
+// 按变体查找
 const devModels = getModelsByVariant('dev');
 console.log(devModels.slice(0, 3));
-// 输出: ['flux1-dev.safetensors', 'flux1-dev-fp8.safetensors', ...]
+// 输出：['flux1-dev.safetensors', ...]（按优先级排序）
 ```
 
 ## 错误处理
@@ -671,23 +672,29 @@ console.log(devModels.slice(0, 3));
 ### 错误类型层次
 
 ```plaintext
-// packages/model-runtime/src/providers/comfyui/errors/
+// apps/server/src/services/comfyui/errors/
 ComfyUIInternalError              // 基础错误
-├── ModelResolverError           // 模型解析错误
-├── WorkflowError               // 工作流错误
-├── ServicesError               // 服务错误
-└── UtilsError                  // 工具错误
+├── ConfigError                  // 配置错误
+├── ServicesError                // 服务错误
+├── UtilsError                   // 工具错误
+└── WorkflowError                // 工作流错误
+
+ModelResolverError               // 模型解析错误（直接继承 Error）
 ```
+
+这些错误只在服务内部抛出。`ImageService` 把所有失败交给 `ErrorHandlerService.handleError`，由它转换为包裹在 `TRPCError` 中的 `AgentRuntimeError`。WebAPI 路由带着 HTTP 状态码返回这个 `AgentRuntimeError`，`LobeComfyUI` 再将其还原，因此 Runtime 的调用方只会看到 `AgentRuntimeError`。
 
 ### 错误处理示例
 
+在服务端服务内部，判断内部错误类：
+
 ```typescript
-import { ModelResolverError, WorkflowError } from '../errors';
+import { ModelResolverError, WorkflowError } from '@/server/services/comfyui/errors';
 
 try {
-  const result = await comfyUI.createImage({
+  await imageService.createImage({
     model: 'nonexistent-model',
-    params: { prompt: '测试' }
+    params: { prompt: 'test' }
   });
 } catch (error) {
   if (error instanceof ModelResolverError) {
@@ -700,28 +707,39 @@ try {
 }
 ```
 
+通过 `LobeComfyUI` 调用时，改为判断 `errorType`：
+
+```typescript
+try {
+  await comfyUI.createImage({ model: 'nonexistent-model', params: { prompt: 'test' } });
+} catch (error) {
+  console.log('错误类型:', error.errorType); // 例如 'ModelNotFound'
+  console.log('错误详情:', error.error);
+}
+```
+
 ### 统一错误解析器
 
-客户端和服务器端错误处理可使用共享的错误解析器：
+客户端和服务端共用一个错误解析器：
 
 ```typescript
 // packages/model-runtime/src/utils/comfyuiErrorParser.ts
 import { parseComfyUIErrorMessage, cleanComfyUIErrorMessage } from '../utils/comfyuiErrorParser';
 
-// 解析错误消息并确定错误类型
+// 解析错误消息并判断错误类型
 const { error, errorType } = parseComfyUIErrorMessage(rawError);
 
 // 清理 ComfyUI 格式的错误消息
 const cleanMessage = cleanComfyUIErrorMessage(errorMessage);
 ```
 
-错误解析器处理：
+错误解析器负责：
 
-- HTTP 状态码映射到错误类型
-- 服务器端错误增强
-- 模型文件缺失检测
-- 网络错误识别
-- 工作流验证错误
+- 将 HTTP 状态码映射为错误类型
+- 增强服务端错误信息
+- 检测模型文件缺失
+- 识别网络错误
+- 处理工作流校验错误
 
 ## 测试架构与开发
 
@@ -737,17 +755,28 @@ ComfyUI 集成使用了统一的测试架构，确保测试的可维护性和定
 ### 测试文件结构
 
 ```plaintext
-packages/model-runtime/src/providers/comfyui/__tests__/
+apps/server/src/services/comfyui/__tests__/
 ├── setup/
-│   └── unifiedMocks.ts              # 统一Mock配置
+│   └── unifiedMocks.ts                    # 统一 Mock 配置
 ├── fixtures/
-│   ├── parameters.fixture.ts        # 参数测试夹具
-│   └── workflow.fixture.ts          # 工作流测试夹具
+│   ├── parameters.fixture.ts              # 参数测试夹具
+│   ├── supported.fixture.ts               # 支持的模型夹具
+│   └── testModels.ts                      # 测试用模型和组件名称
+├── helpers/
+│   ├── mockContext.ts                     # 模拟的 WorkflowContext
+│   ├── realConfigData.ts                  # 用于断言的真实注册表数据
+│   └── testSetup.ts                       # 共享测试设置
 ├── integration/
-│   ├── parameterMapping.test.ts     # 参数映射集成测试
-│   └── workflowBuilder.test.ts      # 工作流构建测试
-├── services/                        # 各服务单元测试
-└── workflows/                       # 工作流单元测试
+│   ├── parameterMapping.test.ts           # 参数映射集成测试
+│   ├── parameterTransformation.test.ts    # 参数转换测试
+│   └── serviceIntegration.test.ts         # 服务集成测试
+├── config/                                # 注册表与组件测试
+├── core/                                  # 各服务单元测试
+├── utils/                                 # 工具单元测试
+└── workflows/                             # 工作流单元测试
+
+packages/model-runtime/src/providers/comfyui/__tests__/
+└── index.test.ts                          # LobeComfyUI Runtime Provider 测试
 ```
 
 ### 添加新模型测试
@@ -758,77 +787,67 @@ packages/model-runtime/src/providers/comfyui/__tests__/
 
 ```typescript
 // packages/model-bank/src/aiModels/comfyui.ts
-export const myNewModelParamsSchema = {
-  prompt: { type: 'string', required: true },
-  steps: { type: 'number', default: 20, min: 1, max: 150 },
-  cfg: { type: 'number', default: 7.0, min: 1.0, max: 30.0 }
+export const myNewModelParamsSchema: ModelParamsSchema = {
+  cfg: { default: 7, max: 30, min: 1, step: 0.5 },
+  height: { default: 1024, max: 2048, min: 512, step: 8 },
+  prompt: { default: '' },
+  seed: { default: null },
+  steps: { default: 20, max: 150, min: 1, step: 1 },
+  width: { default: 1024, max: 2048, min: 512, step: 8 },
 };
 ```
 
 #### 2. 创建工作流构建器
 
-```typescript
-// packages/model-runtime/src/providers/comfyui/workflows/myNewModel.ts
-export async function buildMyNewModelWorkflow(
-  modelName: string,
-  params: MyNewModelParams,
-  context: ComfyUIContext
-) {
-  const workflow = { /* 工作流定义 */ };
-
-  // 参数注入
-  workflow['1'].inputs.prompt = params.prompt;
-  workflow['2'].inputs.steps = params.steps;
-
-  return workflow;
-}
-```
+参照上文的工作流文件模板创建 `apps/server/src/services/comfyui/workflows/myNewModel.ts`，再在 `workflowRegistry.ts` 中注册。
 
 #### 3. 在夹具中注册模型
 
 ```typescript
-// packages/model-runtime/src/providers/comfyui/__tests__/fixtures/parameters.fixture.ts
+// apps/server/src/services/comfyui/__tests__/fixtures/parameters.fixture.ts
 import {
   myNewModelParamsSchema,
   // ... 其他架构
-} from '../../../../../model-bank/src/aiModels/comfyui';
+} from 'model-bank/comfyui';
 
 export const parametersFixture = {
   models: {
     'my-new-model': {
       schema: myNewModelParamsSchema,
       defaults: {
-        steps: myNewModelParamsSchema.steps.default,
-        cfg: myNewModelParamsSchema.cfg.default,
+        steps: myNewModelParamsSchema.steps!.default,
+        cfg: myNewModelParamsSchema.cfg!.default,
       },
       boundaries: {
-        min: { steps: myNewModelParamsSchema.steps.min },
-        max: { steps: myNewModelParamsSchema.steps.max }
+        min: { steps: myNewModelParamsSchema.steps!.min },
+        max: { steps: myNewModelParamsSchema.steps!.max }
       }
     }
   }
 };
 ```
 
+要让它参与参数映射测试，还需要把构建器加到 `__tests__/integration/parameterMapping.test.ts` 的 `workflowBuilders` 映射中。
+
 ### 测试最佳实践
 
 #### 使用统一 Mock 系统
 
 ```typescript
-import { setupAllMocks } from '../setup/unifiedMocks';
+import { setupAllMocks } from '@/server/services/comfyui/__tests__/setup/unifiedMocks';
 
 describe('MyTest', () => {
-  const mocks = setupAllMocks();
+  let mocks: ReturnType<typeof setupAllMocks>;
 
   beforeEach(() => {
-    vi.clearAllMocks();
+    mocks = setupAllMocks();
   });
 });
 ```
 
 #### 编写参数映射测试
 
-参数映射测试会自动运行，验证前端参数正确注入到工作流中：
+参数映射测试会自动运行，验证前端参数是否正确注入到工作流中：
 
 ```typescript
 // 测试会自动包含新注册的模型
@@ -853,22 +872,27 @@ describe.each(
 #### 定制友好的测试原则
 
 - **不测试工作流结构**：工作流是 ComfyUI 官方格式，只测试参数映射
-- **使用配置驱动的数据**：测试数据来自模型配置文件，确保一致性
-- **避免脆性断言**：不检查具体的节点 ID 或内部结构
-- **支持扩展**：新增模型应该只影响覆盖率，不破坏现有测试
+- **使用配置驱动的数据**：测试数据来自模型配置文件，保证一致性
+- **避免脆弱的断言**：不检查具体的节点 ID 或内部结构
+- **支持扩展**：新增模型只应影响覆盖率，不应破坏现有测试
 
 ### 运行测试
 
+以下命令在仓库根目录执行：
+
 ```bash
 # 运行 ComfyUI 相关测试
-cd packages/model-runtime
-bunx vitest run --silent='passed-only' 'src/comfyui'
+bunx vitest run --silent='passed-only' 'apps/server/src/services/comfyui'
 
 # 查看覆盖率
-bunx vitest run --coverage 'src/comfyui'
+bunx vitest run --coverage 'apps/server/src/services/comfyui'
 
 # 运行特定测试文件
-bunx vitest run 'src/comfyui/__tests__/integration/parameterMapping.test.ts'
+bunx vitest run 'apps/server/src/services/comfyui/__tests__/integration/parameterMapping.test.ts'
+
+# 运行 Runtime Provider 测试
+cd packages/model-runtime
+bunx vitest run --silent='passed-only' 'src/providers/comfyui'
 ```
 
 ### 覆盖率目标
@@ -882,31 +906,28 @@ bunx vitest run 'src/comfyui/__tests__/integration/parameterMapping.test.ts'
 ### 1. 本地开发设置
 
 ```bash
-# 启动ComfyUI调试模式
-DEBUG=lobe-image:* pnpm dev
+# 启动开发环境并输出 ComfyUI 调试日志
+DEBUG=lobe-image:* bun run dev
 ```
+
+服务端在连接 ComfyUI 之前会按 SSRF 策略检查其地址。如果 ComfyUI 运行在 `localhost` 或内网地址上，请设置 `SSRF_ALLOW_PRIVATE_IP_ADDRESS=1`，或把该地址加入 `SSRF_ALLOW_IP_ADDRESS_LIST`。
 
 ### 2. 测试新功能
 
 ```typescript
-// 创建测试文件
-import { buildYourCustomWorkflow } from './your-workflow';
+import { createMockContext } from '@/server/services/comfyui/__tests__/helpers/mockContext';
+import { buildYourCustomWorkflow } from '@/server/services/comfyui/workflows/your-workflow';
 
 describe('Custom Workflow', () => {
   test('should build workflow correctly', async () => {
-    const mockContext = {
-      clientService: mockClientService,
-      modelResolverService: mockModelResolver,
-    };
-
     const workflow = await buildYourCustomWorkflow(
       'test-model.safetensors',
       { prompt: '测试', width: 512, height: 512 },
-      mockContext
+      createMockContext(),
     );
 
     expect(workflow).toBeDefined();
-    // 验证工作流结构...
+    // 验证参数映射...
   });
 });
 ```
@@ -914,7 +935,7 @@ describe('Custom Workflow', () => {
 ### 3. 模型配置测试
 
 ```typescript
-import { getModelConfig, getAllModelNames } from '../config/modelRegistry';
+import { getModelConfig } from '@/server/services/comfyui/utils/staticModelLookup';
 
 describe('Model Registry', () => {
   test('should find new model', () => {
@@ -927,6 +948,8 @@ describe('Model Registry', () => {
 ```
 
 ## 完整使用示例
+
+`LobeComfyUI` 运行在服务端，并把每个请求转发到应用服务器的 WebAPI 路由，因此以下示例需要 LobeHub 服务端处于运行状态。
 
 ### 基础图像生成
 

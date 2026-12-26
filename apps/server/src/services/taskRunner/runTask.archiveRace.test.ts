@@ -57,7 +57,6 @@ describe('TaskRunnerService.runTask vs. archiving', () => {
       getCheckpointConfig: vi.fn().mockReturnValue({}),
       getReviewConfig: vi.fn().mockReturnValue(undefined),
       incrementTopicCount: vi.fn(),
-      findById: vi.fn().mockResolvedValue({ ...task, status: 'running' }),
       getUnlockedTasksForMany: vi.fn().mockResolvedValue([]),
       lockForUpdate: vi.fn().mockResolvedValue(true),
       findById: vi.fn().mockResolvedValue({ ...task }),

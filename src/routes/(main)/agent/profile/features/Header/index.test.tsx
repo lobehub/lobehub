@@ -9,6 +9,8 @@ import Header from './index';
 const mocks = vi.hoisted(() => ({
   copyToClipboard: vi.fn(),
   marketSubmission: { isSubmitting: false, isUnderReview: false, open: vi.fn(), revision: 0 },
+  /** The options the header last passed to the submission hook. */
+  marketSubmissionOptions: undefined as { getPrompt: () => unknown } | undefined,
   agentState: {
     activeAgentId: 'agent-1',
     authorId: undefined as string | undefined,
@@ -42,7 +44,7 @@ const mocks = vi.hoisted(() => ({
    * What the Agent Share business slot reports. The rules behind it live with
    * the deployment that offers sharing; this file only renders the outcome.
    */
-  shareSupport: { publishable: false, supported: false, visible: false as boolean | undefined },
+  shareSupport: { supported: false, visible: false as boolean | undefined },
   serverConfigState: {
     featureFlags: { enableAgentShare: undefined as boolean | undefined },
     // Business features on by default in these tests — the Cloud-only
@@ -160,7 +162,10 @@ vi.mock('@/features/AgentBreadcrumb', () => ({
 }));
 
 vi.mock('@/features/AgentMarketSubmission/useAgentMarketSubmission', () => ({
-  useAgentMarketSubmission: () => mocks.marketSubmission,
+  useAgentMarketSubmission: (options: { getPrompt: () => unknown }) => {
+    mocks.marketSubmissionOptions = options;
+    return mocks.marketSubmission;
+  },
 }));
 
 vi.mock('@/business/client/hooks/useHasActiveWorkspace', () => ({
@@ -297,7 +302,7 @@ describe('Agent profile Header', () => {
     mocks.resourceAccess.canEditResource = true;
     mocks.resourceAccess.canManageResource = true;
     mocks.hasActiveWorkspace = true;
-    mocks.shareSupport = { publishable: false, supported: false, visible: false };
+    mocks.shareSupport = { supported: false, visible: false };
     mocks.serverConfigState.featureFlags.enableAgentShare = undefined;
     mocks.serverConfigState.serverConfig.enableBusinessFeatures = true;
     vi.stubGlobal('__MOBILE__', false);
@@ -322,6 +327,35 @@ describe('Agent profile Header', () => {
       const entry = screen.getByRole('button', { name: 'marketSubmission.entry' });
       expect(screen.getByTestId('agent-profile-menu')).toContainElement(entry);
       expect(entry).toBeVisible();
+    });
+
+    it('submits the prompt from the mounted Instruction editor', () => {
+      const editorData = { root: { children: [] } };
+      mocks.profileState.editor = {
+        getDocument: vi.fn((format: string) => (format === 'json' ? editorData : 'Edited prompt')),
+      } as any;
+      render(<Header />);
+
+      expect(mocks.marketSubmissionOptions!.getPrompt()).toEqual({
+        editorData,
+        systemRole: 'Edited prompt',
+      });
+    });
+
+    // The profile store creates the editor up front, but its data sources exist
+    // only while the Instruction page mounts it — elsewhere the kernel throws.
+    it('submits the saved prompt when the Instruction editor is not mounted', () => {
+      mocks.profileState.editor = {
+        getDocument: vi.fn((format: string) => {
+          throw new Error(`DataSource for type "${format}" is not registered.`);
+        }),
+      };
+      render(<Header />);
+
+      expect(mocks.marketSubmissionOptions!.getPrompt()).toEqual({
+        editorData: undefined,
+        systemRole: 'You are helpful.',
+      });
     });
 
     it('offers submission independently of the share rollout flag', () => {
@@ -361,7 +395,7 @@ describe('Agent profile Header', () => {
     });
 
     it('hides the share entry while the capability is still unresolved', () => {
-      mocks.shareSupport = { publishable: false, supported: true, visible: undefined };
+      mocks.shareSupport = { supported: true, visible: undefined };
 
       render(<Header />);
 
@@ -369,7 +403,7 @@ describe('Agent profile Header', () => {
     });
 
     it('offers the share entry when the deployment reports it visible', () => {
-      mocks.shareSupport = { publishable: true, supported: true, visible: true };
+      mocks.shareSupport = { supported: true, visible: true };
 
       render(<Header />);
 
@@ -379,7 +413,7 @@ describe('Agent profile Header', () => {
     // Share settings are a sibling tab of the profile group, so the entry
     // navigates instead of opening a modal.
     it('navigates to the share tab', () => {
-      mocks.shareSupport = { publishable: true, supported: true, visible: true };
+      mocks.shareSupport = { supported: true, visible: true };
 
       render(<Header />);
 
@@ -514,6 +548,22 @@ describe('Agent profile Header', () => {
     expect(exportedMarkdown).toContain('# Test Agent');
     expect(exportedMarkdown).not.toContain('You are helpful.');
     expect(exportedMarkdown).not.toContain('settingAgent.prompt.title');
+  });
+
+  it('should export the saved prompt when the Instruction editor is not mounted', async () => {
+    mocks.profileState.editor = {
+      getDocument: vi.fn((format: string) => {
+        throw new Error(`DataSource for type "${format}" is not registered.`);
+      }),
+    };
+
+    render(<Header />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'pageEditor.menu.export.markdown' }));
+
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled());
+
+    await expect(getLatestExportedBlob().text()).resolves.toContain('You are helpful.');
   });
 
   it('should ignore the hidden editor when exporting heterogeneous agent markdown', async () => {

@@ -24,7 +24,11 @@ import {
   AgentManagementRenders,
   AgentManagementStreamings,
 } from '@lobechat/builtin-tool-agent-management/client';
-import { ArtboardInspectors, ArtboardManifest } from '@lobechat/builtin-tool-artboard/client';
+import {
+  ArtboardInspectors,
+  ArtboardManifest,
+  ArtboardRenders,
+} from '@lobechat/builtin-tool-artboard/client';
 import { AuvIdentifier, AuvInspectors } from '@lobechat/builtin-tool-auv/client';
 import {
   BrowserInspectors,
@@ -85,6 +89,7 @@ import {
 } from '@lobechat/builtin-tool-image-generation/client';
 import {
   KnowledgeBaseInspectors,
+  KnowledgeBaseInterventions,
   KnowledgeBaseManifest,
   KnowledgeBaseRenders,
 } from '@lobechat/builtin-tool-knowledge-base/client';
@@ -97,13 +102,12 @@ import {
 } from '@lobechat/builtin-tool-lobe-agent/client';
 import {
   LocalSystemApiName,
+  LocalSystemFilesPlaceholder,
   LocalSystemIdentifier,
   LocalSystemInspectors,
   LocalSystemInterventions,
-  LocalSystemListFilesPlaceholder,
   LocalSystemManifest,
   LocalSystemRenders,
-  LocalSystemSearchFilesPlaceholder,
   LocalSystemStreamings,
 } from '@lobechat/builtin-tool-local-system/client';
 import {
@@ -148,7 +152,6 @@ import {
   SkillStoreRenders,
 } from '@lobechat/builtin-tool-skill-store/client';
 import {
-  LegacySkillsIdentifier,
   SkillsInspectors,
   SkillsManifest,
   SkillsRenders,
@@ -284,7 +287,11 @@ export const registerBuiltinToolSurfaces = (): void => {
     [A2uiManifest.identifier]: A2uiRenders as Record<string, BuiltinRender>,
     ...businessBuiltinRenders,
     [AgentBuilderManifest.identifier]: AgentBuilderRenders as Record<string, BuiltinRender>,
-    [AgentDocumentsManifest.identifier]: AgentDocumentsRenders as Record<string, BuiltinRender>,
+    [AgentDocumentsManifest.identifier]: {
+      ...AgentDocumentsRenders,
+      // The documents tool also searches when it serves every library.
+      searchKnowledgeBase: KnowledgeBaseRenders.searchKnowledgeBase,
+    } as Record<string, BuiltinRender>,
     [AgentManagementManifest.identifier]: AgentManagementRenders as Record<string, BuiltinRender>,
     [ClaudeCodeIdentifier]: ClaudeCodeRenders as Record<string, BuiltinRender>,
     [ANTIGRAVITY_IDENTIFIER]: {
@@ -315,6 +322,7 @@ export const registerBuiltinToolSurfaces = (): void => {
     [VideoGenerationManifest.identifier]: VideoGenerationRenders as Record<string, BuiltinRender>,
     [KnowledgeBaseManifest.identifier]: KnowledgeBaseRenders as Record<string, BuiltinRender>,
     [LobeAgentManifest.identifier]: LobeAgentRenders as Record<string, BuiltinRender>,
+    [ArtboardManifest.identifier]: ArtboardRenders,
     [BrowserManifest.identifier]: BrowserRenders as Record<string, BuiltinRender>,
     [LocalSystemManifest.identifier]: LocalSystemRenders as Record<string, BuiltinRender>,
     [McpEventsIdentifier]: McpEventsRenders,
@@ -326,8 +334,6 @@ export const registerBuiltinToolSurfaces = (): void => {
     [RemoteDeviceManifest.identifier]: RemoteDeviceRenders as Record<string, BuiltinRender>,
     [SkillStoreManifest.identifier]: SkillStoreRenders as Record<string, BuiltinRender>,
     [SkillsManifest.identifier]: SkillsRenders as Record<string, BuiltinRender>,
-    // Skills calls persisted before the rename from `lobe-skills`.
-    [LegacySkillsIdentifier]: SkillsRenders as Record<string, BuiltinRender>,
     [DashboardManifest.identifier]: DashboardRenders as Record<string, BuiltinRender>,
     // Dashboard tool calls persisted before the rename to `builtin-dashboard`.
     [LegacyDashboardIdentifier]: DashboardRenders as Record<string, BuiltinRender>,
@@ -358,10 +364,10 @@ export const registerBuiltinToolSurfaces = (): void => {
     // New manifests and execution routes only advertise lobe-computer-use.
     'lobe-auv': AuvInspectors as Record<string, BuiltinInspector>,
     [AgentBuilderManifest.identifier]: AgentBuilderInspectors as Record<string, BuiltinInspector>,
-    [AgentDocumentsManifest.identifier]: AgentDocumentsInspectors as Record<
-      string,
-      BuiltinInspector
-    >,
+    [AgentDocumentsManifest.identifier]: {
+      ...AgentDocumentsInspectors,
+      searchKnowledgeBase: KnowledgeBaseInspectors.searchKnowledgeBase,
+    } as Record<string, BuiltinInspector>,
     [AgentManagementManifest.identifier]: AgentManagementInspectors as Record<
       string,
       BuiltinInspector
@@ -423,7 +429,6 @@ export const registerBuiltinToolSurfaces = (): void => {
     >,
     [SkillStoreManifest.identifier]: SkillStoreInspectors as Record<string, BuiltinInspector>,
     [SkillsManifest.identifier]: SkillsInspectors as Record<string, BuiltinInspector>,
-    [LegacySkillsIdentifier]: SkillsInspectors as Record<string, BuiltinInspector>,
     [ArtboardManifest.identifier]: ArtboardInspectors,
     [ProjectManifest.identifier]: ProjectInspectors,
     [CanvasManifest.identifier]: CanvasInspectors,
@@ -484,10 +489,10 @@ export const registerBuiltinToolSurfaces = (): void => {
       string,
       BuiltinIntervention
     >,
-    [AgentDocumentsManifest.identifier]: AgentDocumentsInterventions as Record<
-      string,
-      BuiltinIntervention
-    >,
+    [AgentDocumentsManifest.identifier]: {
+      ...AgentDocumentsInterventions,
+      deleteKnowledgeBase: KnowledgeBaseInterventions.deleteKnowledgeBase,
+    } as Record<string, BuiltinIntervention>,
     [ClaudeCodeIdentifier]: ClaudeCodeInterventions as Record<string, BuiltinIntervention>,
     [ANTIGRAVITY_IDENTIFIER]: {
       [ClaudeCodeApiName.AskUserQuestion]:
@@ -526,6 +531,10 @@ export const registerBuiltinToolSurfaces = (): void => {
     [GoalManifest.identifier]: GoalInterventions as Record<string, BuiltinIntervention>,
     // Goal tool calls persisted before the rename to `builtin-goal`.
     [LegacyGoalIdentifier]: GoalInterventions as Record<string, BuiltinIntervention>,
+    [KnowledgeBaseManifest.identifier]: KnowledgeBaseInterventions as Record<
+      string,
+      BuiltinIntervention
+    >,
     [LobeAgentManifest.identifier]: LobeAgentInterventions as Record<string, BuiltinIntervention>,
     [LocalSystemIdentifier]: LocalSystemInterventions as Record<string, BuiltinIntervention>,
     [McpEventsIdentifier]: McpEventsInterventions,
@@ -544,11 +553,11 @@ export const registerBuiltinToolSurfaces = (): void => {
 
   registerBuiltinPlaceholders({
     [LocalSystemIdentifier]: {
-      [LocalSystemApiName.searchFiles]: LocalSystemSearchFilesPlaceholder as BuiltinPlaceholder,
-      [LocalSystemApiName.listFiles]: LocalSystemListFilesPlaceholder as BuiltinPlaceholder,
+      [LocalSystemApiName.searchFiles]: LocalSystemFilesPlaceholder as BuiltinPlaceholder,
+      [LocalSystemApiName.listFiles]: LocalSystemFilesPlaceholder as BuiltinPlaceholder,
       // Legacy aliases — keep these so historical messages keep rendering.
-      listLocalFiles: LocalSystemListFilesPlaceholder as BuiltinPlaceholder,
-      searchLocalFiles: LocalSystemSearchFilesPlaceholder as BuiltinPlaceholder,
+      listLocalFiles: LocalSystemFilesPlaceholder as BuiltinPlaceholder,
+      searchLocalFiles: LocalSystemFilesPlaceholder as BuiltinPlaceholder,
     },
     [VideoGenerationManifest.identifier]: VideoGenerationPlaceholders as Record<
       string,

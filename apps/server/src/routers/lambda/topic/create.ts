@@ -66,7 +66,7 @@ export const createRouter = router({
         guardCtx(ctx),
         resolvedTopics.map((item) => ({ agentId: item.agentId, groupId: item.groupId })),
       );
-      // `messages` are REPARENTED onto the new topic by ownership only. A
+      // Untopiced `messages` are adopted onto the new topic by ownership only. A
       // visitor message (creator-owned row under a `senderId` topic) moved to
       // a creator topic would escape `notShareVisitorMessage()` for good.
       await assertCreatorMessageTargets(

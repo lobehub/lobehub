@@ -4,11 +4,13 @@ The user's own emojis for Channel messages. Alias: \`lh sticker\`.
 
 ## Needs sharp
 
-Every image is made small before upload: an animation becomes a GIF of at most 240px, a still image at most 480px (PNG with transparency, JPEG without), at most 1 MB either way. An image already that small is uploaded as it is. \`lh\` does this with [sharp](https://sharp.pixelplumbing.com), which it does not ship. If \`lh emoji add\` or \`lh emoji make\` says sharp is missing, install it once and rerun:
+Every image is made small before upload: an animation becomes a GIF of at most 240px, a still image at most 480px (PNG with transparency, JPEG without), at most 1 MB either way. An image already that small is uploaded as it is. \`lh\` does this with [sharp](https://sharp.pixelplumbing.com), which it does not ship. If \`lh emoji add\` or \`lh emoji make\` says sharp is missing, or installed but not loading, install it with its WebAssembly build once and rerun:
 
 \`\`\`bash
-npm install -g sharp   # or: bun add -g sharp
+npm install -g sharp @img/sharp-wasm32   # or: bun add -g sharp @img/sharp-wasm32
 \`\`\`
+
+The WebAssembly build is what the desktop app's \`lh\` loads on macOS, where the app may only load native code it signed; sharp falls back to it on its own.
 
 Ask the user before installing when you are not allowed to install packages. Do not shrink or re-encode images yourself to get around it.
 

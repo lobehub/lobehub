@@ -5,7 +5,7 @@ import {
 } from '@lobechat/types';
 import { z } from 'zod';
 
-import { MemoryTypeSchema } from './common';
+import { dropNullFields, MemoryTypeSchema, nullablePatchSchema } from './common';
 
 export const AssociatedObjectSchema = z.object({
   extra: z
@@ -101,6 +101,41 @@ export const ContextMemorySchema = z.object({
     ),
 });
 
+/**
+ * Input of the updateContextMemory tool: the context id (as returned by addContextMemory and
+ * searchUserMemory) plus the fields to change. Null or omitted fields keep their stored values.
+ */
+export const UpdateContextToolInputSchema = z
+  .object({
+    id: z.string(),
+    set: z
+      .object({
+        details: z.string().nullish(),
+        memoryCategory: z.string().nullish(),
+        memoryType: MemoryTypeSchema.nullish(),
+        summary: z.string().nullish(),
+        tags: z.array(z.string()).nullish(),
+        title: z.string().nullish(),
+        withContext: nullablePatchSchema({
+          associatedObjects: z.array(AssociatedObjectSchema).nullish(),
+          associatedSubjects: z.array(AssociatedSubjectSchema).nullish(),
+          currentStatus: z.nativeEnum(ContextStatusEnum).nullish(),
+          description: z.string().nullish(),
+          scoreImpact: z.number().min(0).max(1).nullish(),
+          scoreUrgency: z.number().min(0).max(1).nullish(),
+          title: z.string().nullish(),
+          type: z.string().nullish(),
+        }),
+      })
+      .strict()
+      .transform(({ withContext, ...rest }) => ({ ...dropNullFields(rest), withContext })),
+  })
+  .strict();
+
 export type WithContext = z.infer<typeof WithContextSchema>;
 export type ContextMemoryItem = z.infer<typeof ContextMemoryItemSchema>;
 export type ContextMemory = z.infer<typeof ContextMemorySchema>;
+/** Raw tool arguments as the model sends them; nullable fields mean "leave unchanged". */
+export type UpdateContextToolInput = z.input<typeof UpdateContextToolInputSchema>;
+/** Parsed tool arguments with null fields dropped. */
+export type UpdateContextToolParsed = z.output<typeof UpdateContextToolInputSchema>;

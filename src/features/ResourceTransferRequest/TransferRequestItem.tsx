@@ -5,6 +5,7 @@ import { Block, Button, Flexbox, Tag, Text, toast } from '@lobehub/ui';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import AgentAvatar from '@/components/AgentAvatar';
 import Avatar from '@/components/Avatar';
 import { formatNotificationRelativeTime } from '@/features/HomeSidebar/Header/components/InboxModal/formatNotificationRelativeTime';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -216,14 +217,26 @@ const TransferRequestItem = memo<TransferRequestItemProps>(
             broken. The Pending badge and the action buttons carry the
             "awaiting you" signal. */}
         <Flexbox horizontal align="flex-start" gap={12}>
-          <Avatar
-            avatar={request.resource?.avatar || undefined}
-            background={request.resource?.backgroundColor || undefined}
-            shape="circle"
-            size={32}
-            style={{ flex: 'none' }}
-            title={resourceTitle}
-          />
+          {request.resourceType === 'agent' ? (
+            <AgentAvatar
+              agentId={request.resourceId}
+              avatar={request.resource?.avatar}
+              background={request.resource?.backgroundColor || undefined}
+              name={resourceTitle}
+              shape="circle"
+              size={32}
+              style={{ flex: 'none' }}
+            />
+          ) : (
+            <Avatar
+              avatar={request.resource?.avatar || undefined}
+              background={request.resource?.backgroundColor || undefined}
+              shape="circle"
+              size={32}
+              style={{ flex: 'none' }}
+              title={resourceTitle}
+            />
+          )}
           <Flexbox flex={1} gap={2} style={{ minWidth: 0, overflow: 'hidden' }}>
             <Flexbox
               horizontal

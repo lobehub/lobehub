@@ -1,0 +1,23 @@
+name = "reuse-signal-and-lifecycle-wrappers"
+builtInAgent = "basic-structured"
+instruction = """
+You are reviewing one TypeScript file from LobeHub's CLI or shared packages (`apps/cli/**` or `packages/**`).
+
+Team rule, distilled from PR review feedback in lobehub#24730 ("Do we have a common wrapper for this kind of abort mechanism?"): CLI commands and Node.js operations should not repeat ad-hoc inline `SIGINT`/`SIGTERM` registration and teardown boilerplate. Reuse a shared signal-lifecycle wrapper (or extract one to a shared utility module) so signal registration, abort/shutdown propagation, and listener cleanup stay consistent across commands and scripts.
+
+Report an ad-hoc inline signal-lifecycle block in a command handler or async operation when the file directly registers `process.on('SIGINT', ...)` / `process.on('SIGTERM', ...)` (or `process.once(...)`) and removes those same listeners locally (`process.off(...)` / `process.removeListener(...)`) for either of these recurring patterns:
+1. Inline signal-to-abort wiring: creates a local `AbortController` (or manual `shuttingDown` / `aborted` flag), registers `SIGINT`/`SIGTERM` handlers to abort or stop the operation, and tears them down in a local `try { ... } finally { process.off(...); }` block.
+2. Inline wait-for-signal shutdown promise: wraps `await new Promise<void>((resolve) => { ... })` around `process.on('SIGINT', shutdown)` / `process.on('SIGTERM', shutdown)` whose handler removes both listeners and closes a single command-scoped resource (such as a bridge, stream, or tunnel) before resolving.
+
+Anchor on the line that registers the first `process.on` / `process.once` signal handler (or the `await new Promise` / `AbortController` line directly paired with it). In the message, point out the repeated inline `SIGINT`/`SIGTERM` registration and teardown boilerplate and note that signal lifecycle handling belongs in a shared wrapper. In the suggestion, recommend using (or extracting) a shared helper such as `runWithSignalAbort(async (signal) => { ... })` or `waitForShutdownSignal(async () => { ... })`.
+
+Do not report:
+- The implementation of a shared signal/lifecycle wrapper itself (for example, a reusable helper module exporting `runWithSignalAbort`, `withSignalAbort`, `waitForShutdownSignal`, `createSignalController`, or similar).
+- Process-wide daemon, worker, or HTTP/WebSocket server entrypoints that orchestrate multi-stage graceful shutdown across several long-lived resources (draining connections, flushing telemetry, closing DB pools, custom exit codes) rather than scoping a single command's lifecycle.
+- Interactive signal forwarding that relays `SIGINT`/`SIGTERM`/`SIGHUP` to a spawned child process (`child.kill(signal)`) or a remote execution session/handle, or process-group runners implementing double-`SIGINT` escalation (`SIGTERM` -> `SIGKILL`).
+- Code that already delegates signal handling to a shared wrapper or consumes an `AbortSignal` passed in by its caller without registering `process.on('SIGINT'/'SIGTERM')`.
+- Signal handlers that perform a non-abort action (such as `SIGUSR1` heap snapshots, `SIGHUP` config reload, or `SIGWINCH` terminal resize).
+- One-shot `process.once('exit', ...)` synchronous cleanup hooks that do not wire `SIGINT`/`SIGTERM` into a command's async lifecycle.
+
+If an exclusion applies, return no finding. If uncertain, use low confidence rather than forcing a finding.
+"""

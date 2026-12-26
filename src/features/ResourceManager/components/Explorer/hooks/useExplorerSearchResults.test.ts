@@ -10,7 +10,15 @@ import type { ResourceItem } from '@/types/resource';
 
 import { useExplorerSearchResults } from './useExplorerSearchResults';
 
-const row = (id: string): ResourceItem => ({ fileType: 'application/pdf', id, name: `${id}.pdf` });
+const row = (id: string): ResourceItem => ({
+  createdAt: new Date('2026-01-01T00:00:00Z'),
+  fileType: 'application/pdf',
+  id,
+  name: `${id}.pdf`,
+  size: 0,
+  sourceType: 'file',
+  updatedAt: new Date('2026-01-01T00:00:00Z'),
+});
 
 const seedSearch = (hasMore: boolean) => {
   useResourceManagerStore.setState({ searchQuery: 'report' });

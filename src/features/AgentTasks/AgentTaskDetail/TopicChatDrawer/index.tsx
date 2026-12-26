@@ -17,8 +17,10 @@ import {
   toast,
 } from '@lobehub/ui';
 import {
+  Braces,
   Copy,
   ExternalLink,
+  Hash,
   Maximize2,
   Minimize2,
   MoreHorizontal,
@@ -53,6 +55,7 @@ import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
 import { electronStylish } from '@/styles/electron';
 import { isForbiddenError } from '@/utils/forbiddenError';
+import { isMobileSurface } from '@/utils/mobileSurface';
 import { openTrustedExternalUrl } from '@/utils/openTrustedExternalUrl';
 
 import AssigneeAvatar from '../../features/AssigneeAvatar';
@@ -290,8 +293,30 @@ const TopicChatDrawer = memo<TopicChatDrawerProps>(({ defaultExpanded = false })
     });
   }, [closeTopicDrawer, deleteTopic, t, topicId]);
 
-  const menuItems = useMemo<DropdownItem[]>(
-    () => [
+  const menuItems = useMemo<DropdownItem[]>(() => {
+    const mobile = isMobileSurface();
+    const copyItems: DropdownItem[] = [
+      {
+        disabled: !topicId,
+        icon: Hash,
+        key: 'copyTopicId',
+        label: mobile
+          ? t('taskDetail.topicMenu.copyId', { defaultValue: 'Copy Topic ID' })
+          : t('taskDetail.topicMenu.copyMenu.topicId', { defaultValue: 'Topic ID' }),
+        onClick: handleCopyTopicId,
+      },
+      {
+        disabled: !activity?.operationId,
+        icon: Braces,
+        key: 'copyOperationId',
+        label: mobile
+          ? t('taskDetail.topicMenu.copyOperationId', { defaultValue: 'Copy Operation ID' })
+          : t('taskDetail.topicMenu.copyMenu.operationId', { defaultValue: 'Operation ID' }),
+        onClick: handleCopyOperationId,
+      },
+    ];
+
+    return [
       {
         disabled: !agentId || !topicId,
         icon: ExternalLink,
@@ -300,20 +325,17 @@ const TopicChatDrawer = memo<TopicChatDrawerProps>(({ defaultExpanded = false })
         onClick: handleOpenAgentTopic,
       },
       { type: 'divider' },
-      {
-        disabled: !topicId,
-        icon: Copy,
-        key: 'copyTopicId',
-        label: t('taskDetail.topicMenu.copyId', { defaultValue: 'Copy Topic ID' }),
-        onClick: handleCopyTopicId,
-      },
-      {
-        disabled: !activity?.operationId,
-        icon: Copy,
-        key: 'copyOperationId',
-        label: t('taskDetail.topicMenu.copyOperationId', { defaultValue: 'Copy Operation ID' }),
-        onClick: handleCopyOperationId,
-      },
+      ...(mobile
+        ? copyItems
+        : [
+            {
+              children: copyItems,
+              disabled: !topicId && !activity?.operationId,
+              icon: Copy,
+              key: 'copy',
+              label: t('copy', { ns: 'common' }),
+            },
+          ]),
       { type: 'divider' },
       {
         danger: true,
@@ -330,20 +352,19 @@ const TopicChatDrawer = memo<TopicChatDrawerProps>(({ defaultExpanded = false })
         label: t('taskDetail.topicMenu.delete', { defaultValue: 'Delete Run' }),
         onClick: handleDelete,
       },
-    ],
-    [
-      activity?.operationId,
-      activity?.status,
-      agentId,
-      canEditTask,
-      handleCopyOperationId,
-      handleCopyTopicId,
-      handleDelete,
-      handleOpenAgentTopic,
-      t,
-      topicId,
-    ],
-  );
+    ];
+  }, [
+    activity?.operationId,
+    activity?.status,
+    agentId,
+    canEditTask,
+    handleCopyOperationId,
+    handleCopyTopicId,
+    handleDelete,
+    handleOpenAgentTopic,
+    t,
+    topicId,
+  ]);
 
   const title = (
     <Flexbox

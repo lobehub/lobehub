@@ -27,6 +27,15 @@ const activeTaskLatestTopic = (s: TaskStoreState): TaskDetailActivity | undefine
 const activeTaskComments = (s: TaskStoreState): TaskDetailActivity[] =>
   activeTaskActivities(s).filter((a) => a.type === 'comment');
 
+/** Changes whenever a comment or a reply to a brief does. */
+const activeTaskFeedbackKey = (s: TaskStoreState): string =>
+  JSON.stringify(
+    activeTaskActivities(s).flatMap((a) => {
+      if (a.type === 'comment') return [[a.id, a.content]];
+      return a.type === 'brief' && a.resolvedComment ? [[a.id, a.resolvedComment]] : [];
+    }),
+  );
+
 const unresolvedBriefCount = (s: TaskStoreState): number =>
   activeTaskBriefs(s).filter((b) => !b.resolvedAction).length;
 
@@ -43,6 +52,7 @@ export const taskActivitySelectors = {
   activeTaskActivities,
   activeTaskBriefs,
   activeTaskComments,
+  activeTaskFeedbackKey,
   activeTaskLatestTopic,
   activeTaskTopics,
   hasUnresolvedBriefs,

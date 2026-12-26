@@ -5,12 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { userMemoriesActivities, userMemoriesContexts } from '../../../schemas';
 import { updateAccessMetrics } from '../model/accessMetrics';
 import type { UserMemoryModelContext } from '../model/context';
-import {
-  createActivityMemory,
-  createContextMemory,
-  createExperienceMemory,
-  createPreferenceMemory,
-} from '../model/create';
+import { createActivityMemory, createContextMemory, createPreferenceMemory } from '../model/create';
 import { getMemoryDetail } from '../model/detail';
 import { search } from '../model/search';
 
@@ -95,15 +90,6 @@ describe('create* guards', () => {
     ).rejects.toThrow('Failed to create user memory context');
   });
 
-  it('throws when the base experience memory insert returns no row', async () => {
-    await expect(
-      createExperienceMemory(emptyInsertCtx(), {
-        experience: {},
-        memoryLayer: LayersEnum.Experience,
-      } as any),
-    ).rejects.toThrow('Failed to create user memory experience');
-  });
-
   it('throws when the base activity memory insert returns no row', async () => {
     await expect(
       createActivityMemory(emptyInsertCtx(), {
@@ -163,7 +149,6 @@ describe('getMemoryDetail guards', () => {
   const layerRows = {
     [LayersEnum.Activity]: { id: 'activity-1', metadata: null, userMemoryId: 'mem-1' },
     [LayersEnum.Context]: { id: 'context-1', metadata: null, userMemoryIds: ['mem-1'] },
-    [LayersEnum.Experience]: { id: 'experience-1', metadata: null, userMemoryId: 'mem-1' },
     [LayersEnum.Identity]: { id: 'identity-1', metadata: null, userMemoryId: 'mem-1' },
     [LayersEnum.Preference]: { id: 'preference-1', metadata: null, userMemoryId: 'mem-1' },
   } as const;
@@ -238,20 +223,18 @@ describe('getMemoryDetail guards', () => {
 
 describe('search guards', () => {
   it('skips rows without parent ids but still records the context links', async () => {
-    const experiences = [{ id: 'experience-1', userMemoryId: null }];
     const preferences = [{ id: 'preference-1', userMemoryId: null }];
     const activities = [{ id: 'activity-1', userMemoryId: null }];
     const contexts = [{ id: 'context-1', userMemoryIds: null }];
     const ctx = createCtx({
       searchActivities: vi.fn(async () => activities),
       searchContexts: vi.fn(async () => contexts),
-      searchExperiences: vi.fn(async () => experiences),
       searchPreferences: vi.fn(async () => preferences),
     });
 
     const result = await search(ctx, { embedding: [0.1] } as any);
 
-    expect(result).toMatchObject({ activities, contexts, experiences, preferences });
+    expect(result).toMatchObject({ activities, contexts, preferences });
     expect(ctx.updateAccessMetrics).toHaveBeenCalledWith([], {
       contextIds: ['context-1'],
       timestamp: expect.any(Date),

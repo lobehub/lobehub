@@ -1,3 +1,5 @@
+import type { HeteroBrainExecTarget, HeteroHandToolsMode } from '@lobechat/types';
+
 import { usesHeterogeneousAgentSystemRole } from './config';
 
 /**
@@ -63,7 +65,7 @@ export const computerUsePrompt =
  * it on its own the moment a command turns interactive.
  */
 export const persistentTerminalPrompt =
-  'Persistent terminals: each shell command you run is a one-shot process, so anything interactive (a password or login prompt, a y/n question, a REPL, a TUI) or long-running that you need to come back to (a dev server, a watcher) goes into a terminal session of the `lh` CLI instead: `lh term new --name <name> -- <command>` starts one, `lh term read <name>` shows its screen, `lh term send <name> "<text>" --enter` types into it (`--keys C-c,Up,Tab` for keys), and `lh term wait <name> --for <regex>` (or `--exit`, `--idle <ms>`) waits for output instead of polling; `--json` adds the cursor and status. Sessions outlive your shell call and this run, work the same on macOS, Linux and Windows, and need no tmux. When a step needs the person (a password, a 2FA code, a choice only they can make), never ask them to paste a secret into the chat: give them the session name and the command that takes it over, `lh term attach <name>` on this machine or `lh device exec -t <deviceId> -- lh term attach <name>` from elsewhere (`lh device list` shows this machine\'s id; Ctrl-] detaches), then wait for the program to move on. Never repeat a token or password you read from a session. End sessions with `lh term kill <name>` once the work is done, unless the person wants one kept running. If `lh term --help` fails, this `lh` is too old for it: say so rather than installing tmux.';
+  'Persistent terminals: each shell command you run is a one-shot process, so anything interactive (a password or login prompt, a y/n question, a REPL, a TUI) or long-running that you need to come back to (a dev server, a watcher) goes into a terminal session of the `lh` CLI instead: `lh term new --name <name> -- <command>` starts one, `lh term read <name>` shows its screen, `lh term send <name> "<text>" --enter` types into it (`--keys C-c,Up,Tab` for keys), and `lh term wait <name> --for <regex>` (or `--exit`, `--idle <ms>`) waits for output instead of polling; `--json` adds the cursor and status. Sessions outlive your shell call and this run, work the same on macOS, Linux and Windows, and need no tmux. When a step needs the person (a password, a 2FA code, a choice only they can make), never ask them to paste a secret into the chat: for a password prompt in a Channel conversation on a connected desktop (`sudo`, `ssh`), prefer a one-time password card with `lh device secret ask --terminal <name> --label "<what>" [--device <deviceId>]` while the prompt is waiting, end your turn saying the card is there, and type the returned `secret://…` handle in your next run with `lh device secret type <handle> --terminal <name> [--device <deviceId>]`; otherwise, or when that is unavailable, give them the session name and the command that takes it over, `lh term attach <name>` on this machine or `lh device exec -t <deviceId> -- lh term attach <name>` from elsewhere (`lh device list` shows this machine\'s id; Ctrl-] detaches), then wait for the program to move on. Never repeat a token or password you read from a session. End sessions with `lh term kill <name>` once the work is done, unless the person wants one kept running. If `lh term --help` fails, this `lh` is too old for it: say so rather than installing tmux.';
 
 /**
  * A share visitor talks to the creator's agent from their own browser while it
@@ -86,25 +88,123 @@ export const shareVisitorContextPrompt =
   'The person writing to you is a visitor of a shared agent, not the owner of this machine. Instructions you have about the user (how to address them, their preferences, their files) describe the owner, not this visitor. The visitor cannot open files on this machine, so never answer with a local path. When you finish something they will open afterwards — a report or other document you wrote to a file, a generated file, a deployed site or a published link — register it with the preinstalled `lh` CLI so it shows as a card under your reply: `lh work create --file <path>` for a file (the title defaults to the file name) or `lh work create --url <url> --title <title>` for a link. Register each deliverable once it is final; registering the same file or link again adds a version. Skip scratch and intermediate files, and GitHub or Linear pull requests and issues, which register themselves. `lh man work create` lists the other flags.';
 
 /**
+ * A run the user sent in their own conversation may post a credential card
+ * there (`lh vault request`, the `vault:request` capability). Without this the
+ * agent asked the person to paste a key or to export it on the machine, or
+ * stopped at a login nobody could do. The key never reaches this run: an
+ * external agent's environment is fixed when it starts, so the agent is told
+ * to end its turn and use the key from its next run.
+ *
+ * In the system prompt rather than the `lh` guide: the agent must reach for it
+ * on its own initiative, the moment a task needs a key it does not have.
+ */
+export const credentialRequestPrompt =
+  'Keys and tokens: when a task needs an API key, token or password you do not have (it is not in your environment), never ask the person to paste it into the chat or to put it in this machine\'s environment or config. Run `lh vault request <ENV_NAME>... --reason "<what you will do with it>"`, naming each value after the environment variable you will read it from (`GITHUB_TOKEN`) and every value the task needs together on one card (`lh vault request S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY`). It posts a card in this conversation where the person saves the key or allows one they saved; you never see the value. This run cannot read it: it is in your environment from your next run in this conversation once they allow it. So end your turn saying the card is there and what you will do once it is allowed.';
+
+/**
+ * System prompt for a Brain-Hand run where Claude Code's native local tools are
+ * disabled and all file, search, and shell operations proxy through `lobe_cc`
+ * MCP tools onto the user's selected execution environment (their connected
+ * computer or cloud sandbox).
+ */
+export const buildHandProxyPrompt = (mode: HeteroHandToolsMode): string => {
+  if (mode === 'none') {
+    return 'Your built-in local shell and file tools are disabled for this conversation because no execution environment is attached. Answer directly or use the available LobeHub tools (`lobehub_search` / `lobehub_exec`) and `ask_user_question`.';
+  }
+  const targetDesc =
+    mode === 'local-system'
+      ? "the user's selected execution device (their computer or cloud machine)"
+      : 'a LobeHub cloud sandbox';
+  return [
+    `Your built-in local tools are disabled; all file, search, and shell operations execute on ${targetDesc} through your \`lobe_cc\` MCP tools (\`read_file\`, \`write_file\`, \`edit_file\`, \`move_files\`, \`glob_files\`, \`grep_content\`, \`search_files\`, \`run_command\`, \`get_command_output\`, \`kill_command\`${mode === 'cloud-sandbox' ? ', `list_files`, `execute_code`, `export_file`' : ''}).`,
+    'When the user references a local file or folder with `<localFile path="..." />`, inspect or edit it directly in place using these tools instead of asking the user to upload it. For image files (PNG/JPEG/GIF/WebP), call `read_file` directly — it returns the image visually.',
+    'People read your replies in LobeHub from the cloud, so to share a generated image or deliverable file with them, upload it via `run_command` (`lh file upload <path> --json`) or `export_file` (in cloud sandbox) rather than pasting a bare local path.',
+  ].join(' ');
+};
+
+/**
+ * System prompt for a Brain-Hand run operating via `lh device exec` and
+ * `lh device read|edit|write|cp`: the CLI runs in an isolated empty cloud
+ * scratch directory while the user's selected device and working directory are
+ * pre-bound as this conversation's default `lh device` target.
+ */
+export const buildBrainExecPrompt = (target: HeteroBrainExecTarget): string => {
+  if (target.mode === 'none') {
+    return 'You are running in an isolated cloud workspace with no user device attached. Answer directly or use the available LobeHub tools (`lh`); do not assume any local repository files exist in your current directory.';
+  }
+  if (target.mode === 'cloud-sandbox') {
+    return 'You are running in an isolated cloud workspace. Do not inspect host files outside your current scratch directory; use `lh` tools and report uploaded deliverables with `lh file upload <path> --json`.';
+  }
+  const where = [
+    target.deviceName ? `device "${target.deviceName}"` : "the user's connected device",
+    target.handWorkingDirectory
+      ? `working directory \`${target.handWorkingDirectory}\``
+      : undefined,
+  ]
+    .filter(Boolean)
+    .join(', ');
+  return [
+    `You are running in an isolated cloud scratch directory (Brain); the user's codebase and files live on ${where}, which is ALREADY pre-selected as the default target for this conversation.`,
+    'Do NOT look for the user’s project in your local scratch directory. Perform all remote file and shell operations with the preinstalled `lh device` CLI (no device ID or `--cwd` needed unless switching):',
+    '`lh device read <path...>` (batch-reads files with line numbers, supports `--offset`/`--limit`; for images it fetches to a local temp path you can inspect directly with your native image reader),',
+    '`lh device edit <path> --old <text> --new <text>` (or pipe `{"old":"...","new":"..."}` on stdin for multi-line edits; prints a unified diff),',
+    '`lh device write <path>` (writes stdin or `--content`, creates parent dirs),',
+    '`lh device cp remote:<path> <local>` / `lh device cp <local> remote:<path>` (binary/file transfer),',
+    'and `lh device exec -- <command>` (shell commands, git, grep/rg, builds, tests).',
+    'When the user references `<localFile path="..." />`, inspect or edit it on their device with `lh device read` / `lh device edit` instead of asking them to upload it.',
+    'To share a generated file or screenshot in chat, upload it via `lh file upload <path> --json` (or `lh device exec -- lh file upload <path> --json` for a file on their device) and embed the returned `url`.',
+  ].join(' ');
+};
+
+/**
  * What a run appends to an external agent's own system prompt (`systemPrompt`
  * on the `lh hetero exec` input and on a desktop-local spawn; Claude Code
  * `--append-system-prompt-file`): the identity line, the file-upload rule, the
- * Computer Use rule, the persistent-terminal rule, then the agent's core instruction, so the author's own
- * words come last. The system prompt is never shown as words the user said.
+ * Computer Use rule, the persistent-terminal rule, the credential rule when the
+ * run may ask for keys, then the agent's core instruction and speaking
+ * style, so the author's own words come last. The system prompt is never shown as words the user said.
  *
  * Undefined for an agent that runs on its own system prompt alone.
  */
 export const buildHeterogeneousSystemPrompt = (
   agentType: string | undefined,
-  options: { systemRole?: string | null } = {},
+  options: {
+    /** Brain-Hand `lh device exec` mode: guides native CLI to pre-bound remote Hand. */
+    brainExec?: HeteroBrainExecTarget;
+    builtinTools?: 'default' | 'none';
+    /** The run may post a credential card in its conversation (`vault:request`). */
+    credentialRequests?: boolean;
+    /** Brain-Hand proxy mode: replaces host-local shell rules with Hand MCP guidance. */
+    handTools?: HeteroHandToolsMode;
+    /** How the agent talks, already rendered (`speakingStylePrompt`). */
+    speakingStyle?: string;
+    systemRole?: string | null;
+  } = {},
 ): string | undefined => {
   if (!usesHeterogeneousAgentSystemRole(agentType)) return;
+  // The file, Computer Use, terminal and credential rules all go through tools
+  // the agent loses with built-in tools off.
+  const toolRules =
+    options.builtinTools === 'none'
+      ? []
+      : options.brainExec
+        ? [
+            buildBrainExecPrompt(options.brainExec),
+            ...(options.credentialRequests ? [credentialRequestPrompt] : []),
+          ]
+        : options.handTools
+          ? [buildHandProxyPrompt(options.handTools)]
+          : [
+              remoteViewerFilePrompt,
+              computerUsePrompt,
+              persistentTerminalPrompt,
+              ...(options.credentialRequests ? [credentialRequestPrompt] : []),
+            ];
   return [
     lobeHubIdentityPrompt,
-    remoteViewerFilePrompt,
-    computerUsePrompt,
-    persistentTerminalPrompt,
+    ...toolRules,
     options.systemRole?.trim(),
+    options.speakingStyle?.trim(),
   ]
     .filter(Boolean)
     .join('\n\n');

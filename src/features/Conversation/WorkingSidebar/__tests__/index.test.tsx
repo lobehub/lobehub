@@ -784,6 +784,23 @@ describe('AgentWorkingSidebar — tab strip', () => {
     expect(tabs[0]).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('opens a business tab by default only when it asks for it', () => {
+    businessTabs.current = [
+      { key: 'deployments', label: 'deployments', pane: <div /> },
+      { defaultOpen: true, key: 'agentDatabase', label: 'database', pane: <div /> },
+    ];
+    localStorageState.openTabsByContext = {};
+    globalStore.status.workingSidebarTab = 'overview';
+
+    render(<AgentWorkingSidebar />);
+
+    const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('button[data-tab-key]'));
+    expect(tabs.map((tab) => tab.dataset.tabKey)).toEqual(['skills', 'documents', 'agentDatabase']);
+    // The card shown while the panel is closed lists it too.
+    expect(screen.getByText('Open database from Overview')).toBeInTheDocument();
+    expect(screen.queryByText('Open deployments from Overview')).toBeNull();
+  });
+
   it('puts Files before Skills and Documents when a filesystem environment is available', () => {
     agentStore.activeAgentId = 'agent';
     effectiveConfig.agencyConfig = { executionTarget: 'local' };

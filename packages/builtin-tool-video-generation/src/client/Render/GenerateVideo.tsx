@@ -1,9 +1,12 @@
 'use client';
 
+import {
+  ToolResult,
+  ToolResultSection,
+  ToolResultStatus,
+} from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps, VideoGenerationAsset } from '@lobechat/types';
-import { Alert, Block, Button, Text } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
+import { Button, Center } from '@lobehub/ui';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -24,76 +27,6 @@ import { clearGenerationProgressStart, GenerationProgress } from '../components/
 import { resolveGenerationDisplayState } from '../utils/resolveGenerationDisplayState';
 
 const POLLING_INTERVAL = 3000;
-
-const styles = stylex.create({
-  body: {
-    overflow: 'hidden',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: '180px',
-    padding: '12px',
-    backgroundColor: cssVar.colorFillTertiary,
-    backgroundImage: 'none',
-  },
-  error: { color: cssVar.colorError },
-  header: {
-    display: 'flex',
-    gap: '8px',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    minWidth: '0',
-    paddingBlock: '8px',
-    paddingInline: '12px',
-    borderBlockEndWidth: '1px',
-    borderBlockEndStyle: 'solid',
-    borderBlockEndColor: cssVar.colorBorderSecondary,
-  },
-  meta: {
-    overflow: 'hidden',
-    display: 'flex',
-    flex: '1',
-    flexDirection: 'column',
-    gap: '2px',
-    minWidth: '0',
-  },
-  model: {
-    overflow: 'hidden',
-    fontFamily: cssVar.fontFamilyCode,
-    fontSize: '12px',
-    color: cssVar.colorTextTertiary,
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  },
-  prompt: {
-    overflow: 'hidden',
-    fontSize: '13px',
-    fontWeight: 500,
-    color: cssVar.colorText,
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  },
-  statusBody: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '8px',
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: '180px',
-    padding: '20px',
-    textAlign: 'center',
-  },
-  statusChip: {
-    flexShrink: 0,
-    paddingBlock: '2px',
-    paddingInline: '8px',
-    borderRadius: '999px',
-    fontSize: '12px',
-    color: cssVar.colorTextSecondary,
-    backgroundColor: cssVar.colorFillTertiary,
-    backgroundImage: 'none',
-  },
-});
 
 const isTerminalStatus = (status?: string) => status === 'success' || status === 'error';
 
@@ -187,17 +120,6 @@ export const GenerateVideoRender = memo<
     if (pluginError || isTerminalStatus(taskStatus)) clearGenerationProgressStart(toolCallId);
   }, [pluginError, taskStatus, toolCallId]);
 
-  if (pluginError && !task) {
-    return (
-      <Alert
-        showIcon
-        description={pluginError.message}
-        title={t('builtins.lobe-video-generation.render.generationFailed')}
-        type={'error'}
-      />
-    );
-  }
-
   if (!task) return null;
 
   const { status, statusCheckFailed } = resolveGenerationDisplayState({
@@ -209,66 +131,42 @@ export const GenerateVideoRender = memo<
   const poster = getTaskPosterUrl(task) || getPosterUrl(data);
   const errorDetail = getTaskErrorDetail(task) || getErrorDetail(data);
   const canRetry = Boolean(error) && normalizeAsyncError(error).retryable;
-  const provider = pluginState.provider || args?.provider;
-  const model = pluginState.model || args?.model;
-  const prompt = pluginState.prompt || args?.prompt;
   const estimatedDurationMs = pluginState.estimatedDurationMs || args?.estimatedDurationMs;
   const isGenerating = status === 'pending' || status === 'processing';
 
   return (
-    <Block variant={'outlined'} width={'100%'}>
-      <div {...stylex.props(styles.header)}>
-        <div {...stylex.props(styles.meta)}>
-          <div {...stylex.props(styles.prompt)}>{prompt}</div>
-          <div {...stylex.props(styles.model)}>{[provider, model].filter(Boolean).join('/')}</div>
-        </div>
-        <span {...stylex.props(styles.statusChip)}>
-          {t(`builtins.lobe-video-generation.render.status.${status}`)}
-        </span>
-      </div>
+    <ToolResult>
       {url ? (
-        <div {...stylex.props(styles.body)}>
+        <ToolResultSection flush maxHeight={false}>
           <MessageVideo maxHeight={560} poster={poster} src={url} />
-        </div>
+        </ToolResultSection>
+      ) : isGenerating ? (
+        <ToolResultSection maxHeight={false}>
+          <Center gap={8} style={{ minHeight: 160 }}>
+            <GenerationProgress estimatedDurationMs={estimatedDurationMs} toolCallId={toolCallId} />
+          </Center>
+        </ToolResultSection>
       ) : (
-        <div {...stylex.props(styles.statusBody)}>
-          {isGenerating ? (
-            <>
-              <GenerationProgress
-                estimatedDurationMs={estimatedDurationMs}
-                toolCallId={toolCallId}
-              />
-              {statusCheckFailed && (
-                <Text
-                  as={'span'}
-                  className={stylex.props(styles.error).className}
-                  color={cssVar.colorError}
-                  fontSize={12}
-                >
-                  {t('builtins.lobe-video-generation.render.statusCheckFailed')}
-                </Text>
-              )}
-            </>
-          ) : (
-            <Text
-              as={'span'}
-              className={stylex.props(status === 'error' ? styles.error : undefined).className}
-              color={status === 'error' ? cssVar.colorError : cssVar.colorTextSecondary}
-              fontSize={12}
-            >
-              {status === 'error'
-                ? errorDetail || t('builtins.lobe-video-generation.render.status.error')
-                : t(`builtins.lobe-video-generation.render.status.${status}`)}
-            </Text>
-          )}
+        <ToolResultStatus
+          title={t(`builtins.builtin-video-generation.render.status.${status}`)}
+          tone={status === 'error' ? 'error' : 'waiting'}
+        >
+          {status === 'error' && errorDetail}
+        </ToolResultStatus>
+      )}
+      {!url && (statusCheckFailed || canRetry) && (
+        <ToolResultStatus
+          title={t('builtins.builtin-video-generation.render.statusCheckFailed')}
+          tone={'error'}
+        >
           {canRetry && (
             <Button loading={isValidating} size={'small'} onClick={retry}>
-              {t('builtins.lobe-video-generation.render.retry')}
+              {t('builtins.builtin-video-generation.render.retry')}
             </Button>
           )}
-        </div>
+        </ToolResultStatus>
       )}
-    </Block>
+    </ToolResult>
   );
 });
 

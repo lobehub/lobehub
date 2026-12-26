@@ -220,10 +220,10 @@ export const contextEngineeringDetailed = async ({
 
   // Agent store state: chat mode, knowledge and identity of the responding agent.
   const agentStoreState = getAgentStoreState();
-  // Example: preset-task calls omit `enableAgentMode`; preserve explicit chat mode
-  // from stored config instead of letting MessagesEngine treat `undefined` as agent mode.
+  const storedChatConfig = agentChatConfigSelectors.currentChatConfig(agentStoreState);
   const effectiveEnableAgentMode =
-    enableAgentMode ?? agentChatConfigSelectors.currentChatConfig(agentStoreState).enableAgentMode;
+    enableAgentMode ??
+    (storedChatConfig.toolMode === 'custom' ? storedChatConfig.enableAgentMode : true);
 
   // Get enabled agent files with content and knowledge bases from agent store
   const agentFiles = agentSelectors.currentAgentFiles(agentStoreState);
@@ -318,7 +318,7 @@ export const contextEngineeringDetailed = async ({
       },
       agentId,
       disabledPluginIds,
-      discoverableTools: toolDiscoveryConfig?.availableTools,
+      toolDiscoveryConfig,
       // The Profile panel edits `activeAgentId` / `activeGroupId`, not the
       // builder agent that is answering.
       editingAgentId: tools?.includes(AgentBuilderIdentifier)
@@ -384,7 +384,12 @@ export const contextEngineeringDetailed = async ({
       // The agent's identity lives on the agent row (name/title), not in the
       // prompt text — inject it so the model can answer "who are you?" with
       // the name the user gave it instead of the product/model name.
-      identity: { name: agentMeta?.name, title: agentMeta?.title },
+      identity: {
+        name: agentMeta?.name,
+        // The responding agent's own: never the current agent's as a fallback.
+        speakingStyle: agentConfig?.chatConfig?.speakingStyle,
+        title: agentMeta?.title,
+      },
       inputTemplate,
       knowledge: { fileContents, knowledgeBases },
       revokedDocumentReads: facts.revokedDocumentReads,
@@ -433,7 +438,7 @@ export const contextEngineeringDetailed = async ({
       // Selected skills/tools from user for this request
       selectedSkills: initialContext?.selectedSkills,
       selectedTools: initialContext?.selectedTools,
-      toolDiscoveryConfig,
+      toolDiscoveryConfig: facts.toolDiscoveryConfig,
     },
     // Placeholders resolved by the shared rules (credentials, connectors,
     // sandbox files, agent / topic identity) plus the browser's own lazy

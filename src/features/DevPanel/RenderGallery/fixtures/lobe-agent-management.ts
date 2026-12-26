@@ -1,6 +1,6 @@
 'use client';
 
-import { defineFixtures, single } from './_helpers';
+import { defineFixtures, single, variants } from './_helpers';
 
 export default defineFixtures({
   identifier: 'lobe-agent-management',
@@ -14,11 +14,17 @@ export default defineFixtures({
     }),
     createAgent: single({
       args: {
+        avatar: '🦊',
         description: 'Internal helper for preview and QA workflows.',
         model: 'gpt-5.4',
+        name: 'Alice',
         plugins: ['lobe-web-browsing', 'lobe-local-system'],
         provider: 'openai',
-        systemRole: 'You help engineers verify UI changes quickly and carefully.',
+        systemRole: [
+          'You help engineers verify UI changes quickly and carefully.',
+          '## How to work\n\n1. Read the change and list the screens it touches.\n2. Open every screen in light and dark mode.\n3. Try the empty, loading and failed states.',
+          '## How to report\n\n- Lead with what is broken, one line each.\n- Attach a screenshot to every finding.\n- Say which states you did not check.',
+        ].join('\n\n'),
         title: 'Preview QA Agent',
       },
     }),
@@ -91,19 +97,38 @@ export default defineFixtures({
         ],
       },
     }),
-    updateAgent: single({
-      args: {
-        agentId: 'agent_preview_specialist',
-        config: JSON.stringify({
-          model: 'gpt-5.4',
-          systemRole: 'Prioritize maintainable developer tooling and preview coverage.',
-        }),
-        meta: JSON.stringify({
-          description: 'Expanded to cover internal tooling previews.',
-          title: 'Workspace Preview Partner',
-        }),
+    updateAgent: variants([
+      {
+        args: {
+          agentId: 'agent_preview_specialist',
+          config: JSON.stringify({
+            model: 'gpt-5.4',
+            systemRole: 'Prioritize maintainable developer tooling and preview coverage.',
+          }),
+          meta: JSON.stringify({
+            description: 'Expanded to cover internal tooling previews.',
+            title: 'Workspace Preview Partner',
+          }),
+        },
+        label: 'Default',
       },
-    }),
+      {
+        args: {
+          agentId: 'agent_preview_specialist',
+          meta: {
+            avatar: '🦊',
+            description: 'Reads the papers so you do not have to.',
+            name: 'Ada',
+            title: 'AI Researcher',
+          },
+        },
+        label: 'New identity',
+      },
+      {
+        args: { agentId: 'agent_preview_specialist', meta: { name: 'Ada' } },
+        label: 'Name only',
+      },
+    ]),
     updatePrompt: single({
       args: {
         agentId: 'agent_preview_specialist',

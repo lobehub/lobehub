@@ -8,6 +8,7 @@ import { BrowserMcpRenders } from './BrowserMcp';
 import Edit from './Edit';
 import Glob from './Glob';
 import Grep from './Grep';
+import { HandMcpRenders } from './HandMcp';
 import { LinearMcpRenders } from './LinearMcp';
 import Read from './Read';
 import SendMessage from './SendMessage';
@@ -52,6 +53,7 @@ const FixedClaudeCodeRenders = {
   // In-app browser tools CC drives through the desktop's builtin MCP server.
   // Screenshot is the one that earns its card: it renders the captured page.
   ...BrowserMcpRenders,
+  ...HandMcpRenders,
   ...LinearMcpRenders,
 };
 
@@ -59,7 +61,7 @@ export const ClaudeCodeRenders = new Proxy(FixedClaudeCodeRenders, {
   get: (target, prop) => {
     if (typeof prop !== 'string') return undefined;
     if (prop in target) return target[prop as keyof typeof target];
-    return BrowserMcpRenders[prop] ?? LinearMcpRenders[prop];
+    return HandMcpRenders[prop] ?? BrowserMcpRenders[prop] ?? LinearMcpRenders[prop];
   },
 }) as unknown as Record<string, BuiltinRender>;
 

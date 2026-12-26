@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AcceptanceOverview } from './AcceptanceOverview';
 
 const bundle = vi.hoisted(() => ({ current: undefined as unknown }));
+const turnState = vi.hoisted(() => ({ current: null as number | null }));
 
 vi.mock('./AcceptanceScope', () => ({
   useAcceptanceScope: () => ({ acceptanceId: 'acc-1', embedded: false }),
@@ -12,7 +13,7 @@ vi.mock('./AcceptanceScope', () => ({
 vi.mock('./useAcceptanceBundle', () => ({
   useAcceptanceBundle: () => ({ data: bundle.current, mutate: vi.fn() }),
 }));
-vi.mock('./useAcceptanceTurn', () => ({ useAcceptanceTurn: () => ({ turn: undefined }) }));
+vi.mock('./useAcceptanceTurn', () => ({ useAcceptanceTurn: () => ({ turn: turnState.current }) }));
 vi.mock('./turnChecks', () => ({ checksForTurn: () => [] }));
 vi.mock('./Comments/hooks', () => ({
   useAcceptanceComments: () => ({ items: [], threads: [] }),
@@ -38,7 +39,15 @@ vi.mock('./Header/AcceptanceGoal', () => ({ default: () => null }));
 vi.mock('./Header/AcceptanceGoalEdit', () => ({ default: () => null }));
 vi.mock('./Header/AcceptanceIdentity', () => ({ default: () => <div>identity-stub</div> }));
 vi.mock('./Header/AcceptanceStatusControl', () => ({ default: () => null }));
-vi.mock('./Header/AcceptanceTabs', () => ({ default: () => null }));
+vi.mock('./Header/AcceptanceTabs', () => ({
+  default: ({ checkCount, resourceCount }: { checkCount: number; resourceCount: number }) => (
+    <div
+      data-check-count={checkCount}
+      data-resource-count={resourceCount}
+      data-testid="acceptance-tabs"
+    />
+  ),
+}));
 vi.mock('./Review/AcceptanceDecision', () => ({ default: () => null }));
 
 const buildBundle = (overrides: {
@@ -67,6 +76,7 @@ const renderOverview = () =>
 
 beforeEach(() => {
   bundle.current = undefined;
+  turnState.current = null;
 });
 
 afterEach(cleanup);
@@ -140,5 +150,66 @@ describe('AcceptanceOverview sharing', () => {
 
     expect(screen.getByText('identity-stub')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /acceptance\.share\.title/ })).toBeNull();
+  });
+});
+
+describe('AcceptanceOverview resourceCount by turn', () => {
+  const fileEvidence = (id: string, type: 'screenshot' | 'video', fileId = `file-${id}`) => ({
+    fileId,
+    fileUrl: `https://files.test/${fileId}`,
+    id,
+    type,
+  });
+
+  const multiRoundBundle = () => ({
+    ...buildBundle({ canReview: false, visibility: 'public' }),
+    checks: [
+      {
+        evidence: [fileEvidence('s1-r2', 'screenshot', 'file-s1'), fileEvidence('v2', 'video')],
+        id: 'check-1',
+        resultRound: 2,
+        seq: 1,
+        timeline: [
+          {
+            evidence: [
+              fileEvidence('s1', 'screenshot'),
+              fileEvidence('s2', 'screenshot'),
+              { content: 'inline-only', fileId: null, fileUrl: null, id: 'txt-1', type: 'text' },
+            ],
+            roundIndex: 1,
+          },
+          {
+            evidence: [fileEvidence('s1-r2', 'screenshot', 'file-s1'), fileEvidence('v2', 'video')],
+            roundIndex: 2,
+          },
+        ],
+        title: 'Check 1',
+      },
+      {
+        evidence: [fileEvidence('s3', 'screenshot')],
+        id: 'check-2',
+        resultRound: 3,
+        seq: 2,
+        timeline: [{ evidence: [fileEvidence('s3', 'screenshot')], roundIndex: 3 }],
+        title: 'Check 2',
+      },
+    ],
+  });
+
+  it.each([
+    { expected: '4', label: 'all rounds when turn is null', turn: null },
+    { expected: '2', label: 'round 1 files only', turn: 1 },
+    { expected: '2', label: 'round 2 files including carried fileId', turn: 2 },
+    { expected: '1', label: 'round 3 files only', turn: 3 },
+    { expected: '0', label: 'zero files for a round without resources', turn: 4 },
+  ])('counts $label ($expected)', ({ expected, turn }) => {
+    bundle.current = multiRoundBundle();
+    turnState.current = turn;
+
+    renderOverview();
+
+    expect(screen.getByTestId('acceptance-tabs').getAttribute('data-resource-count')).toBe(
+      expected,
+    );
   });
 });

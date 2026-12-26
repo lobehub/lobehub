@@ -42,6 +42,10 @@ describe('ExecutionTargetPicker helpers', () => {
     });
   });
 
+  it('never parses "No device" as a pick', () => {
+    expect(parseExecutionTargetValue(executionTargetValue('none'))).toBeUndefined();
+  });
+
   it('separates personal, private workspace, and public workspace devices', () => {
     const personal = device({ deviceId: 'personal' });
     const privateWorkspace = device({
@@ -91,13 +95,27 @@ describe('ExecutionTargetPicker helpers', () => {
       ).toBeUndefined();
     });
 
-    it('falls back to "none" only for built-in-runtime agents with nothing stored', () => {
+    it('falls back to "auto" only for built-in-runtime agents with nothing stored', () => {
       expect(resolveExecutionTargetSelection({ devices: [], isHeterogeneous: false })).toEqual({
-        target: 'none',
+        target: 'auto',
       });
       expect(
         resolveExecutionTargetSelection({ devices: [], isHeterogeneous: true }),
       ).toBeUndefined();
+    });
+
+    it('never selects none: auto for a built-in agent, no selection otherwise', () => {
+      const none = { configuredTarget: 'none' as const, devices: [], isHeterogeneous: false };
+      expect(resolveExecutionTargetSelection(none)).toEqual({ target: 'auto' });
+      expect(resolveExecutionTargetSelection({ ...none, selectionPolicy: 'member' })).toEqual({
+        target: 'auto',
+      });
+      // an old fixed none asks the author to pick, rather than fixing none again
+      expect(
+        resolveExecutionTargetSelection({ ...none, selectionPolicy: 'fixed' }),
+      ).toBeUndefined();
+      // a heterogeneous agent's none is its pending state, not a selection
+      expect(resolveExecutionTargetSelection({ ...none, isHeterogeneous: true })).toBeUndefined();
     });
 
     it('passes through a stored shared target', () => {

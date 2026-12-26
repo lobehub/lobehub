@@ -132,12 +132,7 @@ describe('validateDiscordCredentials', () => {
   it('is what DiscordClientFactory.validateCredentials runs, with the application ID', async () => {
     mockDiscord({ ...healthyRoutes(), '/users/@me/guilds?limit=1': { body: [] } });
 
-    const result = await new DiscordClientFactory().validateCredentials(
-      credentials,
-      {},
-      APP_ID,
-      'discord',
-    );
+    const result = await new DiscordClientFactory().validateCredentials(credentials, {}, APP_ID);
 
     expect(codes(result)).toEqual(['bot_not_installed']);
   });

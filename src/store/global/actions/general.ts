@@ -167,7 +167,7 @@ export class GlobalGeneralActionImpl {
   };
 
   updateResourceManagerColumnWidth = (
-    column: 'name' | 'date' | 'size' | 'uploader',
+    column: keyof typeof DEFAULT_RESOURCE_MANAGER_COLUMN_WIDTHS,
     width: number,
   ): void => {
     const currentWidths = {

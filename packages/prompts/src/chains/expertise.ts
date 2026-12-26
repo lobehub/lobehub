@@ -388,7 +388,7 @@ export const chainExpertiseRuleGroupDraft = ({
   ],
 });
 
-export const EXPERTISE_TOPIC_INGESTION_PROMPT_VERSION = 'v3';
+export const EXPERTISE_TOPIC_INGESTION_PROMPT_VERSION = 'v4';
 
 export const EXPERTISE_TOPIC_INGESTION_JSON_SCHEMA = {
   name: 'expertise_topic_ingestion',
@@ -405,6 +405,10 @@ export const EXPERTISE_TOPIC_INGESTION_JSON_SCHEMA = {
               items: {
                 additionalProperties: false,
                 properties: {
+                  // The specific constraint of the listed lesson this observation exercises. The
+                  // service ignores existingLessonCode when this is empty, so "same theme" alone
+                  // can no longer turn a broad lesson into a sink for every observation.
+                  attachBasis: { type: 'string' },
                   existingLessonCode: { type: ['string', 'null'] },
                   example: { type: 'string' },
                   layer: { type: ['string', 'null'] },
@@ -417,6 +421,7 @@ export const EXPERTISE_TOPIC_INGESTION_JSON_SCHEMA = {
                   title: { type: 'string' },
                 },
                 required: [
+                  'attachBasis',
                   'example',
                   'existingLessonCode',
                   'layer',
@@ -446,12 +451,19 @@ const EXPERTISE_TOPIC_INGESTION_SYSTEM_PROMPT = `You maintain evidence-backed ex
 
 First apply each domainFilter and outOfScope literally. If a conversation does not match, return matches=false and no observations.
 
-For a match, turn concrete evidence into observations. Attaching to an existing lesson is the default; a new lesson is the exception:
+For a match, turn concrete evidence into observations.
 
-- Attach whenever a listed lesson already carries the same judgment, even when this conversation words it differently or applies it to another stack. Put that lesson's code in existingLessonCode, copied character for character from its \`code\` field (for example "P-07").
-- existingLessonCode holds a lesson code and nothing else. Never put source code, a file path, a symbol name, a lesson title, or any identifier taken from the conversation there — those all read as "no existing lesson" and silently fork a duplicate.
-- Only when no listed lesson carries the judgment, set existingLessonCode to null and propose one reusable lesson. Before doing so, state to yourself what it adds that every listed lesson misses; if you cannot, attach instead. Rewording a listed lesson is not a new lesson.
-- Do not turn implementation trivia or a one-off fact into a lesson.
+Outcome:
+- When the user rejects, corrects or redoes the previous delivery ("不对", "错了", "太片面", "重新…", "应该是…", quoting the reply and contradicting it), every observation resting on that message is a violation. A correction is never a pass, however politely it is worded.
+- A pass needs evidence that the judgment was applied and held — the user accepting or building on the result — not merely the absence of complaint.
+- When the turn being reacted to failed at the platform (a provider or tool error, quota, a safety block, a timeout), the complaint is about the failure, not the work: produce no observation from it, and never turn it into a lesson about the user's process or instructions.
+
+Attach or create:
+- Attach only when a listed lesson already carries the same judgment AND you can name the specific condition of that lesson this observation exercises. Put that condition in attachBasis and the lesson's code in existingLessonCode, copied character for character from its \`code\` field (for example "P-07").
+- If you can only say it is on the same theme, leave attachBasis "" and existingLessonCode null: a broad lesson is not a home for everything near it.
+- existingLessonCode holds a lesson code and nothing else. Never put source code, a file path, a symbol name, a lesson title, or any identifier taken from the conversation there.
+- One correction yields at most one new lesson: the single most reusable standard it teaches. Do not split one correction into several rules or restate the steps that were taken.
+- Rewording a listed lesson is not a new lesson. Do not turn implementation trivia or a one-off fact into a lesson.
 
 For each observation, put in \`quote\` one short excerpt (a sentence or less) copied character for character from the single message the observation rests on — usually the user's correction or the reply that showed the judgment. Do not paraphrase, translate or join text from two messages; answer "" when no single message carries it.
 

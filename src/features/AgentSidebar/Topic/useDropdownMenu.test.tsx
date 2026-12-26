@@ -49,12 +49,20 @@ vi.mock('@/features/WorkspaceDeleteAllModal', () => ({
   openWorkspaceDeleteAllModal: openWorkspaceDeleteAllModalMock,
 }));
 
+const desktopMock = vi.hoisted(() => ({ isDesktop: true }));
+
+vi.mock('@lobechat/const', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  get isDesktop() {
+    return desktopMock.isDesktop;
+  },
+}));
+
 vi.mock('@/store/user', () => ({
   useUserStore: (selector: (state: typeof userMock) => unknown) => selector(userMock),
 }));
 
 vi.mock('@/store/user/selectors', () => ({
-  labPreferSelectors: { enableHeteroSessionImport: () => false },
   preferenceSelectors: {
     topicShowRunningTime: (s: typeof userMock) => s.topicShowRunningTime,
   },
@@ -238,6 +246,22 @@ describe('useTopicActionsDropdownMenu', () => {
     expect(item.checked).toBe(false);
     item.onCheckedChange(true);
     expect(userMock.updatePreference).toHaveBeenCalledWith({ topicShowRunningTime: true });
+  });
+
+  it('offers the local session import on desktop without any Labs toggle', () => {
+    desktopMock.isDesktop = true;
+    const { result } = renderHook(() => useTopicActionsDropdownMenu());
+
+    expect(getMenuItem(result.current()!, 'importHeteroSessions')).toBeDefined();
+  });
+
+  it('hides the local session import outside desktop', () => {
+    desktopMock.isDesktop = false;
+    const { result } = renderHook(() => useTopicActionsDropdownMenu());
+    const item = getMenuItem(result.current()!, 'importHeteroSessions');
+    desktopMock.isDesktop = true;
+
+    expect(item).toBeUndefined();
   });
 
   it('disables topic write management actions for workspace viewers', () => {

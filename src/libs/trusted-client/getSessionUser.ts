@@ -1,4 +1,4 @@
-import { headers } from 'next/headers';
+import { requestHeaders } from '@/server/utils/requestScope';
 
 import { type TrustedClientUserInfo } from './index';
 
@@ -11,10 +11,7 @@ export const getSessionUser = async (): Promise<TrustedClientUserInfo | undefine
   try {
     // Dynamic import to avoid validator ESM/CJS issue during sitemap generation
     const { auth } = await import('@/auth');
-    const headersList = await headers();
-    const session = await auth.api.getSession({
-      headers: headersList,
-    });
+    const session = await auth.api.getSession({ headers: requestHeaders() });
 
     if (!session?.user?.id || !session?.user?.email) {
       return undefined;

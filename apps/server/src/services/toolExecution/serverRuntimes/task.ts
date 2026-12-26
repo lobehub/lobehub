@@ -26,9 +26,8 @@ import {
   formatWorkspaceMembers,
   priorityLabel,
 } from '@lobechat/prompts';
-import type { TaskAutomationMode, TaskChannelDeliveryInput, TaskStatus } from '@lobechat/types';
+import type { TaskStatus } from '@lobechat/types';
 import { invertTaskLabelChange } from '@lobechat/types';
-import { formatInvalidScheduleMessage, validateScheduleUpdate } from '@lobechat/utils/cronEval';
 import pMap from 'p-map';
 
 import { AgentModel } from '@/database/models/agent';
@@ -42,15 +41,17 @@ import { formatPgError, unwrapPgError } from '@/server/modules/AgentRuntime/pgEr
 import { taskRouter } from '@/server/routers/lambda/task';
 import { taskLabelRouter } from '@/server/routers/lambda/taskLabel';
 import { TaskService } from '@/server/services/task';
-import { queueTaskDelivery } from '@/server/services/task/channelDelivery';
 import { resolveTaskOrThrow, resolveTasksOrThrow } from '@/server/services/task/utils';
 
 import { resolveTaskWorkspaceId } from './resolveWorkspaceScope';
 import { createTaskAssigneeHelpers } from './taskAssignees';
+import { createTaskAutomationRuntime } from './taskAutomation';
 import { taskResult, taskResultLabel } from './taskResults';
+import { runTaskDispatch, runTasksDispatch } from './taskRunDispatch';
 import { type ServerRuntimeRegistration } from './types';
 
 export interface TaskRuntimeDeps {
+  activeDeviceId?: string;
   agentId?: string;
   agentModel: AgentModel;
   // Assistant message that carried the createTask tool call — the tool-call
@@ -283,6 +284,8 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
   };
 
   return {
+    ...createTaskAutomationRuntime(deps),
+
     addTaskComment: async (args: { content: string; identifier?: string }) => {
       const id = args.identifier?.trim() || taskId;
       if (!id) {
@@ -726,106 +729,6 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
       }
     },
 
-    setTaskSchedule: async (args: {
-      automationMode?: TaskAutomationMode | null;
-      channelDelivery?: TaskChannelDeliveryInput | null;
-      heartbeatInterval?: number;
-      identifier: string;
-      maxExecutions?: number | null;
-      schedulePattern?: string | null;
-      scheduleTimezone?: string | null;
-    }) => {
-      const task = await taskModel().resolve(args.identifier);
-      if (!task) return { content: `Task not found: ${args.identifier}`, success: false };
-
-      // Validate the schedule the task will end up with before writing anything,
-      // so an unsupported pattern is refused instead of stored and misfired.
-      const schedule = validateScheduleUpdate(
-        { pattern: task.schedulePattern, timezone: task.scheduleTimezone },
-        args,
-      );
-      if (schedule && !schedule.valid) {
-        return {
-          content: formatInvalidScheduleMessage(task.identifier, schedule.error),
-          success: false,
-        };
-      }
-      const schedulePreview = schedule?.valid ? schedule.preview : undefined;
-
-      const changes: string[] = [];
-      const ops: Promise<unknown>[] = [];
-      // Checked first, so a refused Channel delivery leaves the schedule untouched too.
-      const deliveryError = await queueTaskDelivery(deps, task, args.channelDelivery, ops, changes);
-      if (deliveryError) return { content: deliveryError, success: false };
-
-      // Mirrors client executor: schedule columns go through taskCaller.update;
-      // maxExecutions lives in `tasks.config.schedule.maxExecutions` (JSONB) and
-      // routes through updateConfig so server-side merge preserves siblings.
-      const scheduleUpdate: {
-        automationMode?: TaskAutomationMode | null;
-        heartbeatInterval?: number;
-        schedulePattern?: string | null;
-        scheduleTimezone?: string | null;
-      } = {};
-      if (args.automationMode !== undefined) {
-        scheduleUpdate.automationMode = args.automationMode;
-        changes.push(
-          args.automationMode ? `automation mode → ${args.automationMode}` : 'automation disabled',
-        );
-      }
-      if (args.heartbeatInterval !== undefined) {
-        scheduleUpdate.heartbeatInterval = args.heartbeatInterval;
-        changes.push(
-          args.heartbeatInterval > 0
-            ? `heartbeat interval → ${args.heartbeatInterval}s`
-            : 'heartbeat interval cleared',
-        );
-      }
-      if (args.schedulePattern !== undefined) {
-        scheduleUpdate.schedulePattern = args.schedulePattern;
-        changes.push(
-          args.schedulePattern
-            ? `schedule pattern → "${args.schedulePattern}"`
-            : 'schedule pattern cleared',
-        );
-      }
-      if (args.scheduleTimezone !== undefined) {
-        scheduleUpdate.scheduleTimezone = args.scheduleTimezone;
-        changes.push(
-          args.scheduleTimezone
-            ? `schedule timezone → ${args.scheduleTimezone}`
-            : 'schedule timezone cleared',
-        );
-      }
-      if (Object.keys(scheduleUpdate).length > 0) {
-        ops.push(taskCaller().update({ id: task.id, ...scheduleUpdate }));
-      }
-
-      if (args.maxExecutions !== undefined) {
-        ops.push(
-          taskCaller().updateConfig({
-            config: { schedule: { maxExecutions: args.maxExecutions } },
-            id: task.id,
-          }),
-        );
-        changes.push(
-          args.maxExecutions === null
-            ? 'max executions cleared (unlimited)'
-            : `max executions → ${args.maxExecutions}`,
-        );
-      }
-
-      if (ops.length === 0) {
-        return { content: 'No schedule fields provided; nothing to update.', success: false };
-      }
-
-      await Promise.all(ops);
-
-      if (schedulePreview) changes.push(schedulePreview);
-
-      return taskResult(task, formatTaskEdited(taskResultLabel(task), changes));
-    },
-
     setTaskVerify: async (args: {
       enabled?: boolean | null;
       identifier: string;
@@ -907,96 +810,16 @@ export const createTaskRuntime = (deps: TaskRuntimeDeps) => {
       return taskResult(task, formatTaskEdited(taskResultLabel(task), changes));
     },
 
-    runTask: async (args: {
+    runTask: (args: {
       continueTopicId?: string;
       identifier?: string;
       model?: string;
       prompt?: string;
       provider?: string;
-    }) => {
-      const id = args.identifier?.trim() || taskId;
-      if (!id) {
-        return {
-          content: 'No task identifier provided and no current task context.',
-          success: false,
-        };
-      }
+    }) => runTaskDispatch(deps, args),
 
-      try {
-        const task = await resolveTaskOrThrow(taskModel(), id);
-        const result = await taskCaller().run({
-          continueTopicId: args.continueTopicId,
-          id: task.id,
-          model: args.model,
-          prompt: args.prompt,
-          provider: args.provider,
-        });
-
-        const topicId = (result as { topicId?: string } | undefined)?.topicId;
-        const operationId = (result as { operationId?: string } | undefined)?.operationId;
-        const lines = [`Task ${taskResultLabel(task)} started.`];
-        if (topicId) lines.push(`  Topic: ${topicId}`);
-        if (operationId) lines.push(`  Operation: ${operationId}`);
-
-        return taskResult(task, lines.join('\n'), { topicId, operationId });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to run task';
-        return { content: `Failed to run task ${id}: ${message}`, success: false };
-      }
-    },
-
-    runTasks: async (args: { identifiers: string[]; model?: string; provider?: string }) => {
-      const identifiers = Array.isArray(args.identifiers)
-        ? args.identifiers.filter(
-            (value): value is string => typeof value === 'string' && !!value.trim(),
-          )
-        : [];
-
-      if (identifiers.length === 0) {
-        return { content: 'No task identifiers provided.', success: false };
-      }
-
-      const resolved = await taskModel().resolveRefs(identifiers);
-      if (resolved.ambiguous.length)
-        throw new Error(`Ambiguous task references: ${resolved.ambiguous.join(', ')}`);
-      const results: {
-        taskId?: string;
-        identifier?: string;
-        refs: string[];
-        success: boolean;
-        error?: string;
-      }[] = [];
-      for (const task of resolved.tasks) {
-        const refs = identifiers.filter((ref) => resolved.byRef.get(ref)?.id === task.id);
-        try {
-          await taskCaller().run({ id: task.id, model: args.model, provider: args.provider });
-          results.push({ taskId: task.id, identifier: task.identifier, refs, success: true });
-        } catch (error) {
-          results.push({
-            taskId: task.id,
-            identifier: task.identifier,
-            refs,
-            success: false,
-            error: error instanceof Error ? error.message : 'Unknown error',
-          });
-        }
-      }
-      for (const ref of resolved.missing)
-        results.push({ refs: [ref], success: false, error: `Task not found: ${ref}` });
-      const succeeded = results.filter((result) => result.success).length;
-      const failed = results.length - succeeded;
-      return {
-        content: [
-          `Started ${succeeded}/${results.length} tasks (${failed} failed):`,
-          ...results.map(
-            (result) =>
-              `${result.identifier ?? result.refs[0]}${result.taskId ? ` (id: ${result.taskId})` : ''} — ${result.success ? 'started' : `failed: ${result.error}`}`,
-          ),
-        ].join('\n'),
-        state: { results, succeeded, failed },
-        success: failed === 0,
-      };
-    },
+    runTasks: (args: { identifiers: string[]; model?: string; provider?: string }) =>
+      runTasksDispatch(deps, args),
 
     updateTaskComment: async (args: { commentId: string; content: string }) => {
       try {
@@ -1101,6 +924,7 @@ export const taskRuntime: ServerRuntimeRegistration = {
     const db = context.serverDB;
     const userId = context.userId;
     const {
+      activeDeviceId,
       agentId,
       assistantMessageId,
       operationId,
@@ -1132,6 +956,7 @@ export const taskRuntime: ServerRuntimeRegistration = {
     // `deps` object, so re-assigning the fields below propagates into every
     // method without re-creating the runtime.
     const deps = {
+      activeDeviceId,
       agentId,
       assistantMessageId,
       operationId,

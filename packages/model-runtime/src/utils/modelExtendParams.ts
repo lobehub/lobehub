@@ -6,11 +6,15 @@ import type {
 } from 'model-bank/aiModel';
 import {
   MODEL_REASONING_CONFIG_KEYS,
+  pickReasoningConfig,
   resolveChatImageResolutions,
   resolveReasoningEffortLevel,
 } from 'model-bank/aiModel';
 
-import { isAdaptiveThinkingDefaultOnModel } from '../providers/anthropic/modelId';
+import {
+  isAdaptiveThinkingDefaultOnModel,
+  isAlwaysThinkingClaudeModel,
+} from '../providers/anthropic/modelId';
 
 export interface ResolveEffectiveReasoningChatConfigContext {
   /**
@@ -33,18 +37,6 @@ export interface ResolveEffectiveReasoningChatConfigContext {
   subAgentReasoningOverrides?: AiModelReasoningConfig | null;
 }
 
-const pickReasoningFields = (config?: AiModelReasoningConfig | null): AiModelReasoningConfig => {
-  const result: AiModelReasoningConfig = {};
-  if (!config) return result;
-
-  for (const key of MODEL_REASONING_CONFIG_KEYS) {
-    const value = config[key];
-    if (value !== undefined) (result as Record<string, unknown>)[key] = value;
-  }
-
-  return result;
-};
-
 /**
  * Builds the effective chat config for reasoning-param resolution, shared by the
  * client chat service and the server agent runtime so both produce the same
@@ -60,8 +52,8 @@ export const resolveEffectiveReasoningChatConfig = (
 
   return {
     ...base,
-    ...pickReasoningFields(ctx.modelReasoningConfig),
-    ...pickReasoningFields(ctx.subAgentReasoningOverrides),
+    ...pickReasoningConfig(ctx.modelReasoningConfig),
+    ...pickReasoningConfig(ctx.subAgentReasoningOverrides),
   };
 };
 
@@ -125,6 +117,11 @@ export interface ApplyModelExtendParamsContext {
   imageResolutions?: readonly string[] | null;
   model: string;
   /**
+   * The user's saved choice for this model. Not an agent setting, so it is never
+   * read from `chatConfig`.
+   */
+  preserveThinking?: boolean;
+  /**
    * The model's reasoning effort control with its default resolved
    * (`resolveReasoningEffortSettings`).
    */
@@ -145,6 +142,8 @@ export const applyModelExtendParams = (ctx: ApplyModelExtendParamsContext): Mode
     extendParams: modelExtendParams = [],
     chatConfig,
     imageResolutions,
+    model,
+    preserveThinking,
     reasoningEffort,
   } = ctx;
   const extendParams: ModelExtendParams = {};
@@ -174,7 +173,10 @@ export const applyModelExtendParams = (ctx: ApplyModelExtendParamsContext): Mode
 
       thinking.budget_tokens = budgetTokens;
       extendParams.thinking = thinking;
-    } else {
+    } else if (enableReasoning === false || !isAlwaysThinkingClaudeModel(model)) {
+      // An unset switch means off, so a model that can run without thinking does not start
+      // paying for it. A Claude model that always thinks has no off: `disabled` only hides its
+      // reasoning text, so it is sent for an explicit opt-out and never for an unset switch.
       extendParams.thinking = {
         budget_tokens: 0,
         type: 'disabled',
@@ -208,7 +210,7 @@ export const applyModelExtendParams = (ctx: ApplyModelExtendParamsContext): Mode
     } else if (
       Object.hasOwn(chatConfig, 'enableAdaptiveThinking') &&
       chatConfig.enableAdaptiveThinking === false &&
-      !modelExtendParams.includes('enableReasoning')
+      (!modelExtendParams.includes('enableReasoning') || !extendParams.thinking)
     ) {
       // Claude 5 and later default adaptive thinking on; fresh configs used to
       // serialize as `{ thinking: { type: 'disabled' } }` and override that.
@@ -225,11 +227,8 @@ export const applyModelExtendParams = (ctx: ApplyModelExtendParamsContext): Mode
   }
 
   // Preserve historical thinking content (provider support required)
-  if (
-    modelExtendParams.includes('preserveThinking') &&
-    typeof chatConfig.preserveThinking === 'boolean'
-  ) {
-    extendParams.preserveThinking = chatConfig.preserveThinking;
+  if (modelExtendParams.includes('preserveThinking') && typeof preserveThinking === 'boolean') {
+    extendParams.preserveThinking = preserveThinking;
   }
 
   // Text verbosity

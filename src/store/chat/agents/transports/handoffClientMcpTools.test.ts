@@ -44,7 +44,7 @@ const tool = {
 function fixture() {
   const callbacks: (() => Promise<void>)[] = [];
   const controller = new AbortController();
-  const create = vi.fn(async () => ({ id: `row-${create.mock.calls.length}` }));
+  const create = vi.fn(async (_params?: unknown) => ({ id: `row-${create.mock.calls.length}` }));
   const host = {
     operation: { operationId: 'local', agentId: 'agent', topicId: 'topic' },
     transports: {

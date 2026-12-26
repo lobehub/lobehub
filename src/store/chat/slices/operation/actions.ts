@@ -862,11 +862,10 @@ export class OperationActionsImpl {
       agentId: agentId ?? this.#get().activeAgentId,
       groupId: groupId ?? this.#get().activeGroupId,
     });
-    const knownStatus =
-      status === undefined
-        ? this.#get().topicDataMap[key]?.items?.find((t) => t.id === topicId)?.status
-        : status;
-    if (knownStatus !== 'unread') return;
+    const topic = this.#get().topicDataMap[key]?.items?.find((t) => t.id === topicId);
+    const knownStatus = status === undefined ? topic?.status : status;
+    // A guest's Channel run is unread for the guest; the server refuses the viewer's write.
+    if (knownStatus !== 'unread' || topic?.channelRun?.forGuest) return;
 
     const cleared = await this.#clearUnread(topicId);
     if (cleared === undefined) return;
@@ -1045,6 +1044,7 @@ export class OperationActionsImpl {
         QueuedMessage,
         | 'heldBehindOperationId'
         | 'localSteer'
+        | 'localSteerWithdrawable'
         | 'serverDelivering'
         | 'serverDelivery'
         | 'serverRequest'

@@ -49,13 +49,14 @@ export const formatTextGenerationError = (
   const { body, errorType } = parsed;
   const parts = [`Text generation failed: ${errorType} (HTTP ${status}).`];
 
-  if (errorType === 'ModelEmptyCompletion') {
+  const isOutputLimitError = errorType === 'ModelOutputLimitReached';
+  if (errorType === 'ModelEmptyCompletion' || isOutputLimitError) {
     parts.push('The model returned no visible output.');
     // `/webapi/chat/lobehub` puts the finish reason on the body; `/webapi/chat/[provider]` keeps it
     // in the serialized error diagnostics.
     const rawFinishReason = body?.finishReason ?? body?.diagnostics?.finishReason;
     const finishReason = typeof rawFinishReason === 'string' ? rawFinishReason : undefined;
-    if (finishReason && OUTPUT_LIMIT_FINISH_REASONS.has(finishReason)) {
+    if (isOutputLimitError || (finishReason && OUTPUT_LIMIT_FINISH_REASONS.has(finishReason))) {
       parts.push(
         `It reached the output-token limit${options.maxTokens ? ` (--max-tokens ${options.maxTokens})` : ''} before writing any text; reasoning can use up the budget. Raise --max-tokens and retry.`,
       );

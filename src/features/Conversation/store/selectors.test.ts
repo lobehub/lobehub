@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_MESSAGE_OPERATION_STATE, DEFAULT_OPERATION_STATE } from '../types/operation';
-import { type State } from './initialState';
+import { initialState, type State } from './initialState';
 import { conversationSelectors, dataSelectors } from './selectors';
 
 // Helper to create a mock state
 const createMockState = (overrides: Partial<State> = {}): State => ({
+  ...initialState,
+
   // Input state
   chatInputOverlayHeight: 0,
   editor: null,
@@ -38,7 +40,6 @@ const createMockState = (overrides: Partial<State> = {}): State => ({
   displayMessages: [],
   hooks: {},
   isLoadingEarlierMessages: false,
-  messageReplica: { entries: {} } as State['messageReplica'],
   messagesInit: false,
   operationState: DEFAULT_OPERATION_STATE,
   skipFetch: false,

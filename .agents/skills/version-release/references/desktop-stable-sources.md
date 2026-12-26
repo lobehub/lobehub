@@ -6,11 +6,13 @@ Stable desktop releases bind OSS and Cloud in the Release asset `desktop-sources
 
 | Path                                              | Cloud selection                                                                     |
 | ------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Weekly / explicit ordinary release, first attempt | Resolve Cloud HEAD once and save it before building.                                |
-| Rebuild the same version                          | Read its existing source record; never choose HEAD again.                           |
+| Weekly / explicit ordinary release                | Pair the newest Cloud whose `lobehub` gitlink the release PR head contains.         |
+| Rebuild the same version                          | Read its existing source record; never pair again.                                  |
 | Hotfix, model-only patch, or targeted migration   | Explicitly inherit a delivered base version, with optional documented Cloud repair. |
 | Historical version with no record                 | Import a verified full Cloud SHA and original run/attempt before rebuilding.        |
 | New hotfix recovering an undelivered main version | Explicitly pin the actual main base SHA, full Cloud SHA and recovery reason.        |
+
+Ordinary releases never use Cloud HEAD: after the release branch is cut, Cloud can already sync canary changes the release lacks (v2.3.8's Overlay type check failed this way). The release PR's **Overlay type check** runs against the same pairing and has no "base also fails" allowance. Stable writes the record only after its own overlay type check passes (`lock-sources`), so a failed check leaves the version unlocked: re-run all jobs after a transient failure, or deliver an explicit Cloud through the recovery path below when the paired Cloud itself does not compile. When no recent Cloud commit qualifies, sync the Cloud gitlink to the release first.
 
 For a hotfix, use `bun run hotfix:branch --base v2.2.21` (the example version must already be delivered). Omit `--base` to select interactively from delivered versions. `--cloud-ref <full-SHA> --reason <repair>` records a Cloud fix on the new version. The script includes the selected base, full Cloud SHA and base-record hash in machine-readable PR metadata.
 
@@ -23,7 +25,7 @@ GITHUB_REPOSITORY=lobehub/lobehub BASE_VERSION=2.2.21 \
 
 The **Desktop Release Sources** PR check validates the base's delivery proof, hash and main ancestry. If main includes undelivered product changes, stop and choose the appropriate release path. After merge, auto-tag binds the same intent to the actual PR number, merge SHA and PR base SHA, and passes it to Stable. Automatic and manual hotfix entry points verify that merged PR and its base again. Do not infer the baseline from a patch number or let a missing record fall back to current Cloud HEAD.
 
-Manual `release_mode=hotfix` resumes a Release with that bound intent; optional `base_version`, `cloud_ref` and repair reason inputs must match it. It cannot create a new hotfix intent or bypass PR validation. An older Release without metadata uses explicit historical import instead. For both ordinary and hotfix releases, only attempt 1 may create a missing source record; a later attempt must reuse an existing record or recover explicitly.
+Manual `release_mode=hotfix` resumes a Release with that bound intent; optional `base_version`, `cloud_ref` and repair reason inputs must match it. It cannot create a new hotfix intent or bypass PR validation. An older Release without metadata uses explicit historical import instead. For hotfix and recovery releases, only attempt 1 may create a missing source record; a later attempt must reuse an existing record or recover explicitly. An ordinary release may create it on a later attempt, because it is written only after the overlay type check passes.
 
 ## Recover an undelivered version as a new hotfix
 

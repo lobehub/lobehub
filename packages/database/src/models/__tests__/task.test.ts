@@ -2679,6 +2679,31 @@ describe('TaskModel', () => {
     });
   });
 
+  describe('findOwnStuckTasks', () => {
+    it("only returns the caller's own stuck tasks", async () => {
+      const markStuck = async (model: TaskModel) => {
+        const task = await model.create({ instruction: 'Stuck' });
+        await model.update(task.id, { heartbeatTimeout: 1, status: 'running' });
+        await serverDB
+          .update(tasks)
+          .set({ lastHeartbeatAt: new Date(Date.now() - 60_000) })
+          .where(eq(tasks.id, task.id));
+        return task;
+      };
+
+      const mine = await markStuck(new TaskModel(serverDB, userId));
+      const theirs = await markStuck(new TaskModel(serverDB, userId2));
+
+      const ids = (await new TaskModel(serverDB, userId).findOwnStuckTasks()).map((t) => t.id);
+      expect(ids).toContain(mine.id);
+      expect(ids).not.toContain(theirs.id);
+
+      // The global cron sweep still sees both.
+      const allIds = (await TaskModel.findStuckTasks(serverDB)).map((t) => t.id);
+      expect(allIds).toEqual(expect.arrayContaining([mine.id, theirs.id]));
+    });
+  });
+
   describe('updateComment', () => {
     it('should update comment content and editorData', async () => {
       const model = new TaskModel(serverDB, userId);

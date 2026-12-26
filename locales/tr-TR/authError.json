@@ -4,6 +4,7 @@
   "actions.retry": "Tekrar giriş yap",
   "codes.ACCOUNT_ALREADY_LINKED_TO_DIFFERENT_USER": "Bu hesap zaten başka bir kullanıcıya bağlı",
   "codes.ACCOUNT_NOT_FOUND": "Hesap bulunamadı",
+  "codes.BANNED_USER": "Bu hesap yasaklanmış. Bunun bir hata olduğunu düşünüyorsanız destekle iletişime geçin",
   "codes.BLOCKED_DOMAIN": "Bu e-posta alan adından kayıt olma desteklenmiyor. Lütfen Gmail veya Outlook gibi yaygın bir e-posta sağlayıcısı kullanın.",
   "codes.BLOCKED_MULTI_LEVEL_DOMAIN": "Bu e-posta alan adından kayıt olma desteklenmiyor. Lütfen Gmail veya Outlook gibi yaygın bir e-posta sağlayıcısı kullanın.",
   "codes.CREDENTIAL_ACCOUNT_NOT_FOUND": "Kimlik bilgisi hesabı mevcut değil",

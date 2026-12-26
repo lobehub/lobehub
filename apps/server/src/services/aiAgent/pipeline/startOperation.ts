@@ -1,4 +1,4 @@
-import type { ExecAgentResult } from '@lobechat/types';
+import type { ExecAgentResult, LobeAgentChatConfig } from '@lobechat/types';
 import debug from 'debug';
 
 import type { MessageModel } from '@/database/models/message';
@@ -42,6 +42,8 @@ export interface StartOperationInput {
   acceptsArtboardWorks?: boolean;
   /** See {@link InternalExecAgentParams.acceptsFileWorks}. */
   acceptsFileWorks?: boolean;
+  /** See {@link InternalExecAgentParams.acceptsImageToolErrorCard}. */
+  acceptsImageToolErrorCard?: boolean;
   /** See {@link InternalExecAgentParams.acceptsMemberRuntimeEnd}. */
   acceptsMemberRuntimeEnd?: boolean;
   additionalContexts?: InternalExecAgentParams['additionalContexts'];
@@ -90,6 +92,7 @@ export interface StartOperationInput {
   /** See {@link InternalExecAgentParams.reservedOperationId}. */
   reservedOperation?: boolean;
   runtimePrompt?: InternalExecAgentParams['runtimePrompt'];
+  shareGrantChatConfig?: LobeAgentChatConfig;
   signal?: AbortSignal;
   stream?: boolean;
   timeLimitMs?: InternalExecAgentParams['timeLimitMs'];
@@ -135,6 +138,7 @@ export const startOperation = async (
   const {
     acceptsArtboardWorks,
     acceptsFileWorks,
+    acceptsImageToolErrorCard,
     acceptsMemberRuntimeEnd,
     apiKeyId,
     oauthClientId,
@@ -167,6 +171,7 @@ export const startOperation = async (
     queueRetries,
     queueRetryDelay,
     reservedOperation,
+    shareGrantChatConfig,
     signal,
     stream,
     topicStartOwnerOperationId,
@@ -238,6 +243,11 @@ export const startOperation = async (
       (approvalSourceOperationId
         ? await deps.agentRuntimeService.acceptsFileWorks(approvalSourceOperationId)
         : undefined);
+    const imageToolErrorCardAccepted =
+      acceptsImageToolErrorCard ??
+      (approvalSourceOperationId
+        ? await deps.agentRuntimeService.acceptsImageToolErrorCard(approvalSourceOperationId)
+        : undefined);
     // The Group Agent Builder target is server state captured on the parked
     // operation row. A continuation is the SAME builder conversation: it must
     // re-bind to the edited group instead of relying on the resumed topic's
@@ -260,18 +270,19 @@ export const startOperation = async (
       acceptsArtboardWorks: artboardWorksAccepted,
       pendingInitRequest,
       acceptsFileWorks: fileWorksAccepted,
+      acceptsImageToolErrorCard: imageToolErrorCardAccepted,
       acceptsMemberRuntimeEnd: memberRuntimeEndAccepted,
       clientProtocol: input.clientProtocol,
       includeFinalState: input.includeFinalState,
       llmExecutor,
       agentConfig,
+      isolatedVisitorUserId: ctx.isolatedVisitorUserId,
       agentShareVisitor: shareGate
         ? {
             agentId: shareGate.agentId,
             // Mirrors `shareConfig.allowReadMemory` so `BuiltinToolsExecutor`
             // can re-check the memory tool's grant at dispatch time (the
-            // actual chokepoint) via `isShareBlockedDataToolCall` — see
-            // `shareGate/dispatch.ts`.
+            // actual chokepoint) via `isShareBlockedBuiltinDispatch`.
             allowReadMemory: shareGate.shareConfig.allowReadMemory,
             // Re-applied at dispatch by the device-builtin and device-only MCP
             // gates, so they decide exactly as the assembled tool set did.
@@ -281,10 +292,9 @@ export const startOperation = async (
             // builtin/DB skills by name) can enforce the same allowlist.
             toolGrants: shareGate.shareConfig.toolGrants,
             // Sourced from the agent's OWN persisted assignment
-            // (`agentConfig.knowledgeBases`, already blanked by
-            // `applyShareGateToAgentConfig` in `execAgent`), never from visitor
-            // input. Lets `isShareBlockedDataToolCall` scope
-            // `lobe-knowledge-base.viewKnowledgeBase`'s `id` argument to
+            // (`agentConfig.knowledgeBases`, already blanked in `execTurn`),
+            // never from visitor input. Lets `isShareBlockedBuiltinDispatch` scope
+            // `builtin-knowledge-base.viewKnowledgeBase`'s `id` argument to
             // knowledge bases actually mounted on this agent.
             knowledgeBaseIds: (agentConfig.knowledgeBases ?? [])
               .filter((kb: { enabled?: boolean | null; id?: string | null }) => kb.enabled && kb.id)
@@ -292,7 +302,7 @@ export const startOperation = async (
             // The share instance this run was authorized against. Re-read (not
             // reused) at every step boundary by
             // `AgentRuntimeService.executeStep` via
-            // `AgentShareModel.isRunStillAuthorized`, so a revocation
+            // `isShareRunStillAuthorized`, so a revocation
             // committed mid-run is caught at the next step instead of only at
             // creation time. See `AgentShareGate.shareId`'s JSDoc for why the
             // id itself is the revocation token.
@@ -303,11 +313,14 @@ export const startOperation = async (
             // resolves a model-supplied skill NAME, so a name the pool never
             // offered still reaches the runtime.
             skillGrants: shareGate.shareConfig.skillGrants,
+            visitorFence: shareGate.visitorFence,
+            visitorScope: shareGate.visitorScope,
             visitorUserId: shareGate.visitorUserId,
           }
         : undefined,
       autoSkillIds,
       disabledPluginIds,
+      shareGrantChatConfig,
       userTimezone,
       appContext: {
         // Background self-iteration runs execute under a builtin slug (so they
@@ -384,6 +397,7 @@ export const startOperation = async (
       enableExpertise,
       initialLlmCalls,
       initialStepCount,
+      ...(approvalSourceOperationId && { continuesOperationId: approvalSourceOperationId }),
       ...(providedApprovalResolutionRequestId && approvalSourceOperationId
         ? {
             interventionResolution: {
@@ -471,7 +485,7 @@ export const startOperation = async (
     // registered under the visitor's id (`streamOwnerUserId`), so the
     // visitor's own `sub` matches.
     let gatewayToken: string | undefined;
-    if (!deps.withholdGatewayToken) {
+    if (!deps.withholdGatewayToken && !ctx.isolatedVisitorUserId) {
       try {
         gatewayToken = await traceStartStage('sign_gateway_token', () =>
           signUserJWT(shareGate?.visitorUserId ?? deps.userId),

@@ -1,6 +1,7 @@
 /**
  * Locating the run's own assistant message row in the database.
  */
+import { LOADING_FLAT } from '@lobechat/const';
 import debug from 'debug';
 
 import { MessageModel } from '@/database/models/message';
@@ -9,6 +10,12 @@ import { extractTextFromMessage } from './messageContent';
 import type { CompletionLifecycleDeps } from './types';
 
 const log = debug('lobe-server:completion-lifecycle');
+
+/** The row's text; a placeholder no step has written to yet has none. */
+const replyText = (row: Parameters<typeof extractTextFromMessage>[0]) => {
+  const text = extractTextFromMessage(row);
+  return text?.trim() && text !== LOADING_FLAT ? text : undefined;
+};
 
 /**
  * Load the final assistant message row from the DB and return its text
@@ -44,7 +51,7 @@ export async function recoverLastAssistantContent(
     //    the topic", this is bound to THIS operation, so a topic that also
     //    holds a concurrent run's rows cannot supply the answer (root cause of
     //    the Discord thread bug where the bot kept repeating the same reply).
-    if (!extractTextFromMessage(row)?.trim() && topicId) {
+    if (!replyText(row) && topicId) {
       const byOperation = await messageModel.findLatestAssistantByOperationId({
         operationId,
         topicId,
@@ -65,8 +72,8 @@ export async function recoverLastAssistantContent(
     // in DisplayContent) rather than sniffing the string, so a legitimate
     // plain-text reply that happens to be a JSON array is preserved as-is.
     // Extract only the text parts; an image-only row recovers nothing.
-    const content = extractTextFromMessage(row);
-    if (!content?.trim()) return undefined;
+    const content = replyText(row);
+    if (!content) return undefined;
 
     // console (not debug) so state/DB divergence stays visible in
     // production logs — the silent variant of this is what made

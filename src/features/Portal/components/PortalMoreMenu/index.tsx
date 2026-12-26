@@ -11,6 +11,8 @@ import { MoreHorizontal } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { isMobileSurface } from '@/utils/mobileSurface';
+
 import { buildPortalMoreMenuItems } from './buildItems';
 import { type PortalMoreMenuConfig } from './types';
 
@@ -25,7 +27,7 @@ interface PortalMoreMenuProps {
  * and the shared header mounts this menu in its title slot.
  */
 const PortalMoreMenu = memo<PortalMoreMenuProps>(({ config, outdent }) => {
-  const { t } = useTranslation('portal');
+  const { t } = useTranslation(['portal', 'common']);
 
   const items = useMemo(
     () =>
@@ -35,7 +37,8 @@ const PortalMoreMenu = memo<PortalMoreMenuProps>(({ config, outdent }) => {
           if (await onCopied?.()) return;
           toast.success(t(successKey));
         },
-        t: (key) => t(key),
+        mobile: isMobileSurface(),
+        t: (key) => (key === 'copy' ? t('copy', { ns: 'common' }) : t(key)),
       }),
     [config, t],
   );

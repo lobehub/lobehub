@@ -68,6 +68,13 @@ vi.mock('@/database/models/message', () => ({
     return { create: mocks.create, findById: mocks.findById };
   }),
 }));
+vi.mock('@/database/models/user', () => ({
+  UserModel: vi.fn().mockImplementation(function () {
+    return {
+      getUserSettings: vi.fn().mockResolvedValue({ general: { timezone: 'Asia/Shanghai' } }),
+    };
+  }),
+}));
 vi.mock('@/server/routers/lambda/_helpers/workspaceAgentGuard', () => ({
   assertCanUseWorkspaceAgent: mocks.assertCanUseWorkspaceAgent,
 }));
@@ -362,6 +369,18 @@ describe('takeHeteroSteer', () => {
     });
   });
 
+  it("holds the delivery with when it was sent, in the sender's timezone", async () => {
+    mocks.drain.mockResolvedValue([followUp('a', Date.parse('2026-12-11T15:40:00Z'))]);
+
+    await take();
+
+    const [delivery] = [...mocks.deliveries.values()].map((raw) => JSON.parse(raw));
+    expect(delivery.sentAt).toEqual({
+      time: '2026-12-11T23:40:00+08:00',
+      timezone: 'Asia/Shanghai',
+    });
+  });
+
   it('does not send a follow-up twice when its batch lapsed back', async () => {
     mocks.deliveries.set(
       'msg-a',
@@ -479,6 +498,18 @@ describe('consumeHeteroSteer', () => {
     expect(mocks.settle).toHaveBeenCalledWith(scope, 'd1');
     expect(message).toMatchObject({ content: 'use pnpm', id: 'msg-a', parentId: 'asst-1' });
     expect(mocks.deliveries.size).toBe(0);
+  });
+
+  it('stamps the written message with the send time its delivery held', async () => {
+    const sentAt = { time: '2026-12-11T23:40:00+08:00', timezone: 'Asia/Shanghai' };
+    mocks.deliveries.set(
+      'msg-a',
+      JSON.stringify({ content: 'use pnpm', drainId: 'd1', entryId: 'a', scope, sentAt }),
+    );
+
+    await consume();
+
+    expect(mocks.create.mock.calls[0][0].metadata.sentAt).toEqual(sentAt);
   });
 
   it('ignores a replay that is not a delivery (the run prompt)', async () => {

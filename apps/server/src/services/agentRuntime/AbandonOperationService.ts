@@ -16,11 +16,16 @@ import type { LobeChatDatabase } from '@/database/type';
 // Direct file import (not the barrel) to avoid pulling in RuntimeExecutors and
 // its workspace-package transitive deps in the unit-test environment.
 import { AgentRuntimeCoordinator } from '@/server/modules/AgentRuntime/AgentRuntimeCoordinator';
+import { settleHeteroTrace } from '@/server/services/heterogeneousAgent/finalizeTrace';
 
+import { abortOperationCards } from './abortOperationCards';
 import { CompletionLifecycle } from './CompletionLifecycle';
 import { getServerHooks } from './hooks/serverHooks';
 import type { SerializedHook } from './hooks/types';
 import { OperationTraceRecorder } from './OperationTraceRecorder';
+import { endRunMeter } from './runMeterReport';
+import { readVisitorRunOwner, visitorRunOwnerOf } from './runOwner';
+import { settleRunResources } from './settleRunResources';
 import { createDefaultSnapshotStore } from './snapshotStore';
 
 const log = debug('lobe-server:abandon-operation');
@@ -392,6 +397,12 @@ export class AbandonOperationService {
           e,
         );
       }
+    } else if (!origin.lineage?.isSubAgent) {
+      // An idle step boundary has no hook dispatch, but the run still owns its resources.
+      const owner =
+        visitorRunOwnerOf(state.principal?.actor?.shareVisitor) ??
+        readVisitorRunOwner(row?.metadata);
+      if (owner) await settleRunResources(owner, operationId, 'error');
     }
 
     // Safety net for the durable row. `dispatchHooks` owns the rich terminal
@@ -414,6 +425,13 @@ export class AbandonOperationService {
           origin.userId,
           origin.workspaceId,
         ).settleLive(operationId, 'error');
+        // The dispatch above skips a sub-agent, whose run is measured all the same.
+        await endRunMeter({
+          lost: true,
+          operationId,
+          reason: 'error',
+          userId: origin.userId,
+        });
         if (settled) {
           log('[%s] durable row settled by abandon safety net', operationId);
         }
@@ -655,76 +673,126 @@ export class AbandonOperationService {
       }
     }
 
-    const settled = await this.settleOperationTopic(op, operationId);
-    if (settled.assistantMessageId) {
+    try {
+      const settled = await this.settleOperationTopic(op, operationId);
+
+      // A run that died while asking (a Claude Code permission card on a device
+      // run) leaves its card `pending`: every answer then fails, and the card
+      // keeps the chat input hidden, so the user cannot even send a new message.
+      if (op.topicId) {
+        try {
+          const withdrawn = await abortOperationCards(this.db, {
+            operationId,
+            topicId: op.topicId,
+            userId: op.userId,
+            workspaceId: op.workspaceId ?? undefined,
+          });
+          if (withdrawn > 0)
+            log('[%s] no-state abandon: withdrew %d card(s)', operationId, withdrawn);
+        } catch (e) {
+          reportSettleFailure(
+            `no-state abandon could not withdraw its cards (op=${operationId})`,
+            e,
+          );
+        }
+      }
+
+      if (settled.assistantMessageId) {
+        try {
+          // No-state cleanup path: this is a system-side finalize keyed on ids
+          // read from the persisted `agentOperations` row (no user input), and the
+          // op may belong to a shared-agent visitor conversation whose rows the
+          // default MessageModel gate would hide. Opt in unconditionally so the
+          // placeholder can still be marked errored when the coordinator state has
+          // already evaporated.
+          const messageModel = new MessageModel(
+            this.db,
+            op.userId,
+            op.workspaceId ?? undefined,
+            undefined,
+            { includeShareVisitor: true },
+          );
+          await messageModel.update(settled.assistantMessageId, { content: '', error });
+          result.assistantMessageUpdated = true;
+        } catch (e) {
+          log(
+            '[%s] no-state abandon: assistant message update failed (non-fatal): %O',
+            operationId,
+            e,
+          );
+        }
+      }
+
+      // Heterogeneous and device runs never have coordinator state, so this is
+      // the only terminal they get when the process dies silently. Their hooks
+      // (task lifecycle, bot callbacks) must still hear about it — otherwise the
+      // Task keeps a `running` topic forever and a Goal waits on it indefinitely.
+      // A newer operation owning the topic means this callback cannot prove which
+      // run the hooks belong to, the same rule `heteroFinish` applies.
+      const visitorRunOwner = readVisitorRunOwner(op.metadata);
+      const serializedHooks = settled.hooks ?? readDurableHooks(op.metadata);
+      if (
+        settled.ownershipUnproven ||
+        (!serializedHooks?.length &&
+          !getServerHooks().some((hook) => hook.type === 'onComplete' || hook.type === 'onError'))
+      ) {
+        // A newer topic owner suppresses hooks, not cleanup of this operation's own hold.
+        if (visitorRunOwner) await settleRunResources(visitorRunOwner, operationId, 'error');
+        return;
+      }
+
       try {
-        // No-state cleanup path: this is a system-side finalize keyed on ids
-        // read from the persisted `agentOperations` row (no user input), and the
-        // op may belong to a shared-agent visitor conversation whose rows the
-        // default MessageModel gate would hide. Opt in unconditionally so the
-        // placeholder can still be marked errored when the coordinator state has
-        // already evaporated.
-        const messageModel = new MessageModel(
-          this.db,
-          op.userId,
-          op.workspaceId ?? undefined,
-          undefined,
-          { includeShareVisitor: true },
+        await new CompletionLifecycle(this.db, op.userId, op.workspaceId ?? undefined, {
+          includeShareVisitor: true,
+        }).completeOperation(
+          {
+            agentId: op.agentId ?? undefined,
+            assistantMessageId: settled.assistantMessageId,
+            error,
+            operationId,
+            orchestrationRole: settled.orchestrationRole,
+            serializedHooks,
+            startedAt: op.startedAt ?? undefined,
+            topicId: op.topicId ?? undefined,
+            userId: op.userId,
+          },
+          'error',
+          // Persist onto the pre-claimed `abandoned` row instead of being refused
+          // as a conflicting terminal owner, which would skip the hooks. Either way
+          // this abandonment already retired the row (its claim, or the write above),
+          // so the lifecycle's write is the run's end, not a replay.
+          {
+            ...(preClaimedAbandoned && { settledAsAbandoned: true }),
+            skipErrorMessageWrite: true,
+            terminalClaimed: true,
+            ...(visitorRunOwner && { visitorRunOwner }),
+          },
         );
-        await messageModel.update(settled.assistantMessageId, { content: '', error });
-        result.assistantMessageUpdated = true;
       } catch (e) {
-        log(
-          '[%s] no-state abandon: assistant message update failed (non-fatal): %O',
-          operationId,
+        reportSettleFailure(
+          `no-state abandon failed to dispatch its terminal hooks (op=${operationId})`,
           e,
         );
       }
-    }
-
-    // Heterogeneous and device runs never have coordinator state, so this is
-    // the only terminal they get when the process dies silently. Their hooks
-    // (task lifecycle, bot callbacks) must still hear about it — otherwise the
-    // Task keeps a `running` topic forever and a Goal waits on it indefinitely.
-    // A newer operation owning the topic means this callback cannot prove which
-    // run the hooks belong to, the same rule `heteroFinish` applies.
-    if (settled.ownershipUnproven) return;
-    const serializedHooks = settled.hooks ?? readDurableHooks(op.metadata);
-    if (
-      !serializedHooks?.length &&
-      !getServerHooks().some((hook) => hook.type === 'onComplete' || hook.type === 'onError')
-    )
-      return;
-
-    try {
-      await new CompletionLifecycle(this.db, op.userId, op.workspaceId ?? undefined, {
-        includeShareVisitor: true,
-      }).completeOperation(
-        {
-          agentId: op.agentId ?? undefined,
-          assistantMessageId: settled.assistantMessageId,
-          error,
+    } finally {
+      // The lifecycle above is skipped for a run without hooks or a proven owner.
+      await endRunMeter({ lost: true, operationId, reason: 'error', userId: op.userId });
+      // Last, because the lifecycle's terminal write above sets the counters
+      // it has no state for to null, which would erase the totals written here.
+      if ((op.metadata as Record<string, unknown> | null)?.heterogeneousRuntimeConfig) {
+        await settleHeteroTrace({
+          db: this.db,
           operationId,
-          orchestrationRole: settled.orchestrationRole,
-          serializedHooks,
-          startedAt: op.startedAt ?? undefined,
-          topicId: op.topicId ?? undefined,
+          params: {
+            agentId: op.agentId,
+            completionReason: 'error',
+            error: { message, type: String(error.type) },
+            topicId: op.topicId,
+          },
           userId: op.userId,
-        },
-        'error',
-        // Persist onto the pre-claimed `abandoned` row instead of being refused
-        // as a conflicting terminal owner, which would skip the hooks. Either way
-        // this abandonment already retired the row (its claim, or the write above),
-        // so the lifecycle's write is the run's end, not a replay.
-        preClaimedAbandoned
-          ? { settledAsAbandoned: true, skipErrorMessageWrite: true, terminalClaimed: true }
-          : { skipErrorMessageWrite: true, terminalClaimed: true },
-      );
-    } catch (e) {
-      reportSettleFailure(
-        `no-state abandon failed to dispatch its terminal hooks (op=${operationId})`,
-        e,
-      );
+          workspaceId: op.workspaceId ?? undefined,
+        });
+      }
     }
   }
 

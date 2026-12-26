@@ -1,8 +1,7 @@
-// Entry of the parse worker thread (bundled by scripts/buildFileParseWorker.mts). One thread per
-// task: the job arrives in `workerData`, the outcome goes back as one message. It runs parsers
+// Entry of the parse worker process (bundled by scripts/buildFileParseWorker.mts). One child per
+// task: the job arrives over IPC, the outcome goes back as one message. It runs parsers
 // that can hold the CPU for tens of seconds, which is why it is not on the request thread.
 // Keep the imports to parsing libraries: no document service, database or auth code.
-import { parentPort, workerData } from 'node:worker_threads';
 
 import { detectFormat, parseDataset } from '@lobechat/eval-dataset-parser';
 import { isFileParseBudgetError, loadFile, UnsupportedFileTypeError } from '@lobechat/file-loaders';
@@ -75,14 +74,13 @@ const serializeError = (error: unknown): SerializedWorkerError => {
   return { message, name };
 };
 
-const port = parentPort;
-if (!port) throw new Error('fileParseWorker must run inside a worker thread');
-
-runJob(workerData as FileParseJob).then(
-  (value) => port.postMessage({ type: 'result', value } satisfies FileParseWorkerMessage),
-  (error) =>
-    port.postMessage({
-      error: serializeError(error),
-      type: 'error',
-    } satisfies FileParseWorkerMessage),
-);
+if (!process.send) throw new Error('fileParseWorker requires an IPC channel');
+process.once('message', async (job: FileParseJob) => {
+  let message: FileParseWorkerMessage;
+  try {
+    message = { type: 'result', value: await runJob(job) };
+  } catch (error) {
+    message = { error: serializeError(error), type: 'error' };
+  }
+  process.send!(message, (error: Error | null) => process.exit(error ? 1 : 0));
+});

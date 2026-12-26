@@ -23,6 +23,7 @@ export interface ItemDetail {
   description?: string;
   icon: ReactNode;
   identifier: string;
+  isSkill?: boolean;
   /** Where it comes from or what kind it is, as a short label. */
   tag: string;
   title: string;
@@ -116,9 +117,11 @@ const ItemDetailDock = memo(() => {
             </Flexbox>
           ) : null}
 
-          <Text code fontSize={12} type={'secondary'}>
-            {detail.identifier}
-          </Text>
+          {!detail.isSkill && (
+            <Text code fontSize={12} type={'secondary'}>
+              {detail.identifier}
+            </Text>
+          )}
         </Flexbox>
       ) : null}
     </DraggablePanel>

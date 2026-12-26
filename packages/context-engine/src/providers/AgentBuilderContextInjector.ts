@@ -21,6 +21,7 @@ const CHAT_CONFIG_CONTEXT_FIELDS = [
   'enableReasoning',
   'enableStreaming',
   'historyCount',
+  'speakingStyle',
 ] as const;
 
 /**
@@ -222,7 +223,7 @@ const defaultFormatAgentContext = (context: AgentBuilderContext): string => {
   }
 
   return `<current_agent_context>
-<instruction>This is the current agent's configuration context. Use this information when the user asks about or wants to modify agent settings. Use togglePlugin to enable/disable tools, or installPlugin to install new tools (including builtin tools, Composio servers, and LobehubSkill providers).</instruction>
+<instruction>This is the current agent's configuration context. Use this information when the user asks about or wants to modify agent settings. Use updateConfig with togglePlugin to enable/disable tools, or installPlugin to install new tools (including builtin tools, Composio servers, and LobehubSkill providers).</instruction>
 ${parts.join('\n')}
 </current_agent_context>`;
 };

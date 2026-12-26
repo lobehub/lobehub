@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { ConnectorToolPermission } from '@/database/schemas';
 import { cacheScope } from '@/libs/replica';
 import { broadcastCacheScope, resetCacheScopeBroadcast } from '@/libs/replica/cacheScopeEvents';
 import { lambdaClient } from '@/libs/trpc/client';
@@ -23,6 +24,7 @@ import {
   agentConnectorsResource,
   connectorsResource,
 } from './projection';
+import type { ConnectorWithTools } from './types';
 
 vi.mock('@/libs/trpc/client', () => ({
   lambdaClient: {
@@ -49,10 +51,32 @@ const updateToolPermissionMutation = lambdaClient.connector.updateToolPermission
   .mutate as unknown as ReturnType<typeof vi.fn>;
 
 /** A connector with a single tool in it, enough to assert permissions on. */
-const connector = (id: string, permission = 'auto') => ({
+const connector = (
+  id: string,
+  permission: ConnectorToolPermission = 'auto',
+): ConnectorWithTools => ({
+  credentials: null,
   id,
   identifier: id,
-  tools: [{ id: `${id}-tool`, permission }],
+  isEnabled: true,
+  mcpConnectionType: 'http',
+  mcpServerUrl: null,
+  metadata: null,
+  name: id,
+  sourceType: 'custom',
+  status: 'connected',
+  tools: [
+    {
+      crudType: 'read',
+      description: null,
+      displayName: null,
+      id: `${id}-tool`,
+      inputSchema: null,
+      permission,
+      toolName: `${id}-tool`,
+      userConnectorId: id,
+    },
+  ],
 });
 
 /** Never-resolving fetch: what the store holds can only have come from storage. */

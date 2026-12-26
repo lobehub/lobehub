@@ -42,7 +42,7 @@ describe('browserWebviewRegistry', () => {
       if (tagName === 'webview') {
         Object.assign(element, { getWebContentsId: () => 42 });
       }
-      return element;
+      return element as never;
     });
   });
 

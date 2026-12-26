@@ -62,6 +62,7 @@ describe('DocumentReferenceContextInjector', () => {
         { content: 'partial', documentId: 'doc-1', title: 'Long', truncated: true },
         { documentId: 'doc-2', title: 'Gone' },
         { documentId: 'doc-3', earlierTurn: true, title: 'Before' },
+        { documentId: 'doc-4', notFound: true, title: 'Deleted' },
       ],
       enabled: true,
     });
@@ -74,6 +75,9 @@ describe('DocumentReferenceContextInjector', () => {
     expect(content).toContain('<document id="doc-2" title="Gone" status="unavailable" />');
     expect(content).toContain('<document id="doc-3" title="Before" status="earlier_turn" />');
     expect(content).toContain('readDocument');
+    // Reading it again always fails, so the hint must not ask for it.
+    expect(content).toContain('<document id="doc-4" title="Deleted" status="not_found" />');
+    expect(content).toContain('not_found was deleted or belongs to another agent: do not try');
   });
 
   it('does not point at readDocument when the documents tool is not sent', async () => {

@@ -19,6 +19,14 @@ export interface SSRFOptions {
   maxContentLength?: number;
 }
 
+/** Kept for API parity with the server version. */
+export const LINK_LOCAL_IP_ADDRESS_LIST: readonly string[] = Object.freeze([
+  '169.254.0.0/16',
+  'fe80::/10',
+  '64:ff9b::a9fe:0/112',
+  '64:ff9b:1::/48',
+]);
+
 /** Kept for API parity with the server version; the browser fetch never throws it. */
 export class SSRFBlockedError extends Error {
   address?: string;

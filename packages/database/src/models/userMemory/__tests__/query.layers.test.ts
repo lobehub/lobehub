@@ -10,13 +10,13 @@ import {
   userMemories,
   userMemoriesActivities,
   userMemoriesContexts,
-  userMemoriesExperiences,
   userMemoriesIdentities,
   userMemoriesPreferences,
   userPersonaDocuments,
   users,
 } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
+import { UserMemoryModel } from '../model';
 import type { LayerBaseMemorySignals } from '../query';
 import { UserMemoryQueryModel } from '../query';
 import { buildUserMemoryWhere } from '../where';
@@ -37,14 +37,6 @@ interface QueryContext {
   searchActivitiesLexical: LexicalSearch;
   searchContextsLexical: LexicalSearch;
   searchContextsSemantic: SemanticSearch;
-  searchExperiencesLexical: LexicalSearch;
-  searchExperiencesSemantic: SemanticSearch;
-  searchHybridExperiences: (params: {
-    embeddings: number[][];
-    lexicalSearch: boolean;
-    params: object;
-    queries: string[];
-  }) => Promise<Array<{ item: { id: string } }>>;
   searchIdentitiesLexical: LexicalSearch;
   searchIdentitiesSemantic: SemanticSearch;
   searchPreferencesLexical: LexicalSearch;
@@ -74,27 +66,6 @@ const insertBaseMemory = async (
     .returning();
 
   return memory;
-};
-
-const insertExperience = async (opts: {
-  memoryCategory?: string;
-  tags?: string[];
-  type: string;
-}) => {
-  const memory = await insertBaseMemory('experience', { memoryCategory: opts.memoryCategory });
-  const [experience] = await serverDB
-    .insert(userMemoriesExperiences)
-    .values({
-      situation: `situation for ${opts.type}`,
-      situationVector: vec(1),
-      tags: opts.tags,
-      type: opts.type,
-      userId,
-      userMemoryId: memory.id,
-    })
-    .returning();
-
-  return experience;
 };
 
 const insertContext = async (opts: {
@@ -131,74 +102,6 @@ afterEach(async () => {
 });
 
 describe('UserMemoryQueryModel layer retrieval', () => {
-  describe('experiences', () => {
-    it('filters lexical experiences by category and type without a query', async () => {
-      const lesson = await insertExperience({ memoryCategory: 'work', type: 'lesson' });
-      await insertExperience({ memoryCategory: 'work', type: 'mistake' });
-      await insertExperience({ memoryCategory: 'life', type: 'lesson' });
-
-      const rows = await contextOf(
-        new UserMemoryQueryModel(serverDB, userId),
-      ).searchExperiencesLexical(undefined, 10, { categories: ['work'], types: ['lesson'] });
-
-      expect(rows.map(({ id }) => id)).toEqual([lesson.id]);
-    });
-
-    it('narrows lexical experiences to the external candidates for a query', async () => {
-      const wanted = await insertExperience({ type: 'lesson' });
-      await insertExperience({ type: 'lesson' });
-      const ftsSearchCandidates = vi
-        .fn()
-        .mockResolvedValue({ candidates: [{ id: wanted.id, score: 1 }], total: 1 });
-      const model = new UserMemoryQueryModel(serverDB, userId, {
-        ftsSearchCandidateEnabled: true,
-        ftsSearchCandidates,
-      });
-
-      const rows = await contextOf(model).searchExperiencesLexical('  migration  ', 4, {});
-
-      expect(rows.map(({ id }) => id)).toEqual([wanted.id]);
-      expect(ftsSearchCandidates).toHaveBeenCalledWith(
-        expect.objectContaining({
-          entity: 'memoryExperiences',
-          pagination: { limit: 4 },
-          query: expect.objectContaining({ text: 'migration' }),
-        }),
-      );
-    });
-
-    it('filters semantic experiences by type and leaves other users out', async () => {
-      const lesson = await insertExperience({ type: 'lesson' });
-      await insertExperience({ type: 'mistake' });
-
-      const rows = await contextOf(
-        new UserMemoryQueryModel(serverDB, userId),
-      ).searchExperiencesSemantic(vec(1), 10, { types: ['lesson'] });
-      const otherRows = await contextOf(
-        new UserMemoryQueryModel(serverDB, otherUserId),
-      ).searchExperiencesSemantic(vec(1), 10, {});
-
-      expect(rows.map(({ id }) => id)).toEqual([lesson.id]);
-      expect(otherRows).toEqual([]);
-    });
-
-    it('ranks filtered experiences through the hybrid pipeline', async () => {
-      const lesson = await insertExperience({ tags: ['db'], type: 'lesson' });
-      await insertExperience({ type: 'mistake' });
-
-      const ranked = await contextOf(
-        new UserMemoryQueryModel(serverDB, userId),
-      ).searchHybridExperiences({
-        embeddings: [],
-        lexicalSearch: true,
-        params: { types: ['lesson'] },
-        queries: [],
-      });
-
-      expect(ranked.map(({ item }) => item.id)).toEqual([lesson.id]);
-    });
-  });
-
   describe('contexts', () => {
     it('filters lexical and semantic contexts by current status and type', async () => {
       const active = await insertContext({ currentStatus: 'active', type: 'project' });
@@ -212,6 +115,39 @@ describe('UserMemoryQueryModel layer retrieval', () => {
 
       expect(lexical.map(({ id }) => id)).toEqual([active.id]);
       expect(semantic.map(({ id }) => id)).toEqual([active.id]);
+    });
+
+    it('matches a context to each memory its list names once', async () => {
+      const memory = await insertBaseMemory('context', {});
+      const foreign = await insertBaseMemory('context', { userId: otherUserId });
+      const context = (id: string, userMemoryIds: string[] | null) => ({
+        descriptionVector: vec(1),
+        id,
+        title: id,
+        userId,
+        userMemoryIds,
+      });
+      await serverDB
+        .insert(userMemoriesContexts)
+        .values([
+          context('repeated', [memory.id, memory.id, 'no-such-memory']),
+          context('foreign', [foreign.id]),
+          context('empty', []),
+          context('none', null),
+        ]);
+      const ctx = contextOf(new UserMemoryQueryModel(serverDB, userId));
+      const model = new UserMemoryModel(serverDB, userId);
+
+      const lexical = await ctx.searchContextsLexical(undefined, 10, {});
+      const semantic = await ctx.searchContextsSemantic(vec(1), 10, {});
+      const listed = await model.listMemories({ layer: LayersEnum.Context });
+      const queried = await model.queryMemories({ layer: LayersEnum.Context });
+
+      expect(lexical.map(({ id }) => id)).toEqual(['repeated']);
+      expect(semantic.map(({ id }) => id)).toEqual(['repeated']);
+      expect(listed.map((item: any) => item.context.id)).toEqual(['repeated']);
+      expect(queried.items.map((item: any) => item.context.id)).toEqual(['repeated']);
+      expect(queried.total).toBe(1);
     });
   });
 
@@ -276,7 +212,6 @@ describe('UserMemoryQueryModel layer retrieval', () => {
       const searches: Array<[LexicalSearch, string]> = [
         [ctx.searchActivitiesLexical, 'user_memories_activities'],
         [ctx.searchContextsLexical, 'user_memories_contexts'],
-        [ctx.searchExperiencesLexical, 'user_memories_experiences'],
         [ctx.searchIdentitiesLexical, 'user_memories_identities'],
         [ctx.searchPreferencesLexical, 'user_memories_preferences'],
       ];
@@ -323,16 +258,13 @@ describe('UserMemoryQueryModel layer retrieval', () => {
         .insert(userMemoriesActivities)
         .values({ narrative: 'shipped it', type: 'task', userId, userMemoryId: memory.id })
         .returning();
-      await insertExperience({ memoryCategory: 'work', type: 'lesson' });
 
       const result = await new UserMemoryQueryModel(serverDB, userId).searchMemory({
         categories: ['work'],
       });
 
       expect(result.activities.map(({ id }) => id)).toEqual([activity.id]);
-      expect(result.experiences).toEqual([]);
       expect(result.meta.layers.activities).toEqual({ hasMore: false, returned: 1, total: 1 });
-      expect(result.meta.layers.experiences).toEqual({ hasMore: false, returned: 0, total: 0 });
     });
   });
 

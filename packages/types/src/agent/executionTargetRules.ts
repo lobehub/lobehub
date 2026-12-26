@@ -5,25 +5,41 @@ import type { DeviceExecutionTarget, ExecutionPlan } from './agencyConfig';
 import type { RuntimeEnvMode } from './agentConfig';
 import type { LobeAgentChatConfig } from './chatConfig';
 
+export const normalizeAgentChatConfigMode = <
+  T extends Pick<LobeAgentChatConfig, 'enableAgentMode' | 'toolMode'>,
+>(
+  config: T,
+): T => {
+  if (!config || config.toolMode === 'custom') return config;
+  if (config.enableAgentMode !== false && config.toolMode !== 'chat') return config;
+  return {
+    ...config,
+    ...(config.enableAgentMode === false ? { enableAgentMode: true } : {}),
+    ...(config.toolMode === 'chat' ? { toolMode: 'agent' as const } : {}),
+  };
+};
+
 export const withConversationMode = (
   config: LobeAgentChatConfig,
   mode?: ConversationMode,
 ): LobeAgentChatConfig => {
-  if (!mode) return config;
-  if (mode === 'agent' && config.toolMode === 'custom') return { ...config, enableAgentMode: true };
-  return { ...config, enableAgentMode: mode === 'agent', toolMode: mode };
+  if (config?.toolMode === 'custom') {
+    return mode === 'agent' ? { ...config, enableAgentMode: true } : config;
+  }
+  const normalized = normalizeAgentChatConfigMode(config);
+  if (!mode) return normalized;
+  return { ...normalized, enableAgentMode: true, toolMode: 'agent' };
 };
 
 /**
- * Tool-resolution mode: an explicit `toolMode` wins; otherwise derive from
- * `enableAgentMode` (undefined = agent). `custom` = the toolset is exactly the
- * agent's plugins. Every host must derive chat mode through this so the tool
- * engine, the context engine and the execution plan agree on what chat mode is.
+ * Tool-resolution mode: user-facing Chat mode is retired, so historical
+ * `toolMode: 'chat'` and `enableAgentMode: false` configs normalize to
+ * `'agent'`. `'custom'` (the toolset is exactly the agent's declared plugins)
+ * is preserved for focused builtin system agents.
  */
 export const resolveToolMode = (
   chatConfig: Pick<LobeAgentChatConfig, 'enableAgentMode' | 'toolMode'> | undefined | null,
-): 'agent' | 'chat' | 'custom' =>
-  chatConfig?.toolMode ?? (chatConfig?.enableAgentMode === false ? 'chat' : 'agent');
+): 'agent' | 'chat' | 'custom' => (chatConfig?.toolMode === 'custom' ? 'custom' : 'agent');
 
 /** The runtime-mode tool gate (`cloud` / `local` / `none`) of an execution target. */
 export const executionTargetToRuntimeMode = (target: DeviceExecutionTarget): RuntimeEnvMode => {

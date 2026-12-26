@@ -1,6 +1,6 @@
 <div align="center"><a name="readme-top"></a>
 
-[![][image-banner]][vercel-link]
+[![][image-banner]][cloud-link]
 
 # LobeHub
 
@@ -15,7 +15,7 @@ They take on work by themselves and get better every week.
 
 [![][github-release-shield]][github-release-link]
 [![][docker-release-shield]][docker-release-link]
-[![][vercel-shield]][vercel-link]
+[![][cloud-shield]][cloud-link]
 [![][discord-shield]][discord-link]<br/>
 [![][codecov-shield]][codecov-link]
 [![][github-action-test-shield]][github-action-test-link]
@@ -37,9 +37,9 @@ They take on work by themselves and get better every week.
 [![][share-mastodon-shield]][share-mastodon-link]
 [![][share-linkedin-shield]][share-linkedin-link]
 
-<a href="https://www.producthunt.com/products/lobehub?embed=true&amp;utm_source=badge-top-post-badge&amp;utm_medium=badge&amp;utm_campaign=badge-lobehub-2" target="_blank" rel="noopener noreferrer"><img alt="LobeHub - Your Chief Agent Operator for multi-agent work | Product Hunt" width="250" height="54" src="https://api.producthunt.com/widgets/embed-image/v1/top-post-badge.svg?post_id=1147569&amp;theme=light&amp;period=daily&amp;t=1779247564355"></a> <a href="https://trendshift.io/repositories/19224" target="_blank"><img src="https://trendshift.io/api/badge/repositories/19224" alt="lobehub%2Flobehub | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
+<a href="https://trendshift.io/repositories/19224" target="_blank"><img src="https://trendshift.io/api/badge/repositories/19224" alt="lobehub%2Flobehub | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
 
-[![](https://vercel.com/oss/program-badge.svg)](https://vercel.com/oss)
+<a href="https://lobebase.com/?utm_source=github&utm_medium=readme"><picture><source media="(prefers-color-scheme: dark)" srcset="./.github/assets/lobebase-dark.svg"><img alt="LobeBase" height="28" src="./.github/assets/lobebase-light.svg"></picture></a><br/> <sup>Model access powered by LobeBase</sup>
 
 </div>
 
@@ -197,7 +197,7 @@ When it started, it got about half of these right. Now it rarely misses, and eve
 
 Start with one, and add more when you need them.
 
-[**Try LobeHub Cloud**][vercel-link] · [**Self-host it**](#-self-hosting)
+[**Try LobeHub Cloud**][cloud-link] · [**Self-host it**](#-self-hosting)
 
 ![enterprise](https://github.com/user-attachments/assets/ff924737-7d3f-410e-a310-d1f44291e7c7)
 
@@ -261,7 +261,7 @@ All documentation lives at [lobehub.com/docs](https://lobehub.com/docs/usage/sta
 | [GitHub Integration](https://lobehub.com/docs/usage/integrations/github)                | Track agents' pull requests; merging accepts the work, failed checks go back to the agent    |
 | [Marketplace](https://lobehub.com/docs/usage/community/overview)                        | Community agents, MCP servers and skills                                                     |
 | [Model Providers](https://lobehub.com/docs/usage/providers)                             | Setup guides for 40+ providers, inference platforms and local models                         |
-| [Self-Hosting](https://lobehub.com/docs/self-hosting/start)                             | Docker Compose, Vercel and other deployment platforms                                        |
+| [Self-Hosting](https://lobehub.com/docs/self-hosting/start)                             | Docker Compose and other deployment platforms                                                |
 | [Environment Variables](https://lobehub.com/docs/self-hosting/environment-variables)    | Every configuration option, including model providers                                        |
 | [Authentication](https://lobehub.com/docs/self-hosting/auth)                            | Sign-in with Better Auth and SSO providers such as Auth0                                     |
 | [Development](https://lobehub.com/docs/development/start)                               | Tech stack, local setup and contribution guidelines                                          |
@@ -294,13 +294,11 @@ Then open <http://localhost:3210>. Ports, LAN and domain modes, and upgrades are
 
 ### `B` One-click deploy
 
-Vercel needs a PostgreSQL database, S3-compatible storage and a few secrets before you deploy. The [📘 Vercel guide][docs-vercel] walks through each one.
-
 <div align="center">
 
-|           Deploy with Vercel            |                     Deploy with Zeabur                      |                     Deploy with Sealos                      |                       Deploy with RepoCloud                       |                         Deploy with Alibaba Cloud                         |
-| :-------------------------------------: | :---------------------------------------------------------: | :---------------------------------------------------------: | :---------------------------------------------------------------: | :-----------------------------------------------------------------------: |
-| [![][deploy-button-image]][deploy-link] | [![][deploy-on-zeabur-button-image]][deploy-on-zeabur-link] | [![][deploy-on-sealos-button-image]][deploy-on-sealos-link] | [![][deploy-on-repocloud-button-image]][deploy-on-repocloud-link] | [![][deploy-on-alibaba-cloud-button-image]][deploy-on-alibaba-cloud-link] |
+|                     Deploy with Zeabur                      |                     Deploy with Sealos                      |                       Deploy with RepoCloud                       |                         Deploy with Alibaba Cloud                         |
+| :---------------------------------------------------------: | :---------------------------------------------------------: | :---------------------------------------------------------------: | :-----------------------------------------------------------------------: |
+| [![][deploy-on-zeabur-button-image]][deploy-on-zeabur-link] | [![][deploy-on-sealos-button-image]][deploy-on-sealos-link] | [![][deploy-on-repocloud-button-image]][deploy-on-repocloud-link] | [![][deploy-on-alibaba-cloud-button-image]][deploy-on-alibaba-cloud-link] |
 
 </div>
 
@@ -322,7 +320,7 @@ Or clone it for local development:
 $ git clone https://github.com/lobehub/lobehub.git
 $ cd lobehub
 $ pnpm install
-$ bun run dev       # Full-stack (Next.js + Vite SPA)
+$ bun run dev       # Full-stack (Hono server + Vite SPA)
 $ bun run dev:spa   # SPA frontend only (port 9876)
 ```
 
@@ -438,13 +436,13 @@ This project is [LobeHub Community License](./LICENSE) licensed.
 [back-to-top]: https://img.shields.io/badge/-BACK_TO_TOP-151515?style=flat-square
 [blog]: https://lobehub.com/blog
 [changelog]: https://lobehub.com/changelog
+[cloud-link]: https://app.lobehub.com
+[cloud-shield]: https://img.shields.io/badge/cloud-online-55b467?labelColor=black&style=flat-square
 [codecov-link]: https://codecov.io/gh/lobehub/lobehub
 [codecov-shield]: https://img.shields.io/codecov/c/github/lobehub/lobehub?labelColor=black&style=flat-square&logo=codecov&logoColor=white
 [codespaces-link]: https://codespaces.new/lobehub/lobehub
 [codespaces-shield]: https://github.com/codespaces/badge.svg
 [creator-program]: https://lobehub.com/creator
-[deploy-button-image]: https://vercel.com/button
-[deploy-link]: https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Flobehub%2Flobehub&env=APP_URL,DATABASE_URL,KEY_VAULTS_SECRET,AUTH_SECRET,JWKS_KEY&envDescription=Database%2C%20encryption%20and%20sign-in%20variables%20LobeHub%20needs%20on%20Vercel.%20Add%20S3%20storage%20variables%20for%20file%20uploads.&envLink=https%3A%2F%2Flobehub.com%2Fdocs%2Fself-hosting%2Fplatform%2Fvercel&project-name=lobehub&repository-name=lobehub
 [deploy-on-alibaba-cloud-button-image]: https://service-info-public.oss-cn-hangzhou.aliyuncs.com/computenest-en.svg
 [deploy-on-alibaba-cloud-link]: https://computenest.console.aliyun.com/service/instance/create/default?type=user&ServiceName=LobeHub%E7%A4%BE%E5%8C%BA%E7%89%88
 [deploy-on-repocloud-button-image]: https://d16t0pc4846x52.cloudfront.net/deploylobe.svg
@@ -466,7 +464,6 @@ This project is [LobeHub Community License](./LICENSE) licensed.
 [docs-dev-guide]: https://lobehub.com/docs/development/start
 [docs-docker]: https://lobehub.com/docs/self-hosting/platform/docker-compose
 [docs-self-hosting]: https://lobehub.com/docs/self-hosting/start
-[docs-vercel]: https://lobehub.com/docs/self-hosting/platform/vercel
 [eval-sys]: https://github.com/eval-sys
 [fossa-license-link]: https://app.fossa.com/projects/git%2Bgithub.com%2Flobehub%2Flobehub
 [fossa-license-shield]: https://app.fossa.com/api/projects/git%2Bgithub.com%2Flobehub%2Flobehub.svg?type=large
@@ -520,5 +517,3 @@ This project is [LobeHub Community License](./LICENSE) licensed.
 [share-x-shield]: https://img.shields.io/badge/-share%20on%20x-black?labelColor=black&logo=x&logoColor=white&style=flat-square
 [submit-agents-link]: https://github.com/lobehub/lobe-chat-agents
 [submit-agents-shield]: https://img.shields.io/badge/🤖/🏪_submit_agent-%E2%86%92-c4f042?labelColor=black&style=for-the-badge
-[vercel-link]: https://app.lobehub.com
-[vercel-shield]: https://img.shields.io/badge/vercel-online-55b467?labelColor=black&logo=vercel&style=flat-square

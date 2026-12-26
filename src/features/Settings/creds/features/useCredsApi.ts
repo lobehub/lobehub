@@ -37,3 +37,31 @@ export const personalCredsApi: CredsApi = {
   client: lambdaClient.market.creds,
   query: lambdaQuery.market.creds,
 };
+
+type Visibility = 'private' | 'public';
+
+interface WorkspaceCredsClient {
+  setVisibility: {
+    mutate: (input: { id: number; visibility: Visibility }) => Promise<unknown>;
+  };
+}
+
+/**
+ * The cloud `workspaceCreds` router mirrors `market.creds` (plus
+ * `setVisibility`), but it is registered in the cloud lambda namespace — the
+ * open-source build only has an empty stub — so strict typeof equality
+ * breaks. Cast at the boundary; consumers only touch overlapping members.
+ */
+const workspaceClient = lambdaClient.workspaceCreds as unknown as CredsApi['client'] &
+  WorkspaceCredsClient;
+
+/**
+ * A new credential starts private: any non-viewer member may create one, and
+ * nothing is shared until its row's "Publish to Workspace" says so.
+ */
+export const workspaceCredsApi: CredsApi = {
+  client: workspaceClient,
+  createVisibility: 'private',
+  query: lambdaQuery.workspaceCreds as unknown as CredsApi['query'],
+  setVisibility: (id, visibility) => workspaceClient.setVisibility.mutate({ id, visibility }),
+};

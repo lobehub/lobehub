@@ -33,7 +33,7 @@ export const getRedisEnv = () => {
        * A second Redis, reachable only on the private network, as `redis://` or
        * `rediss://` with credentials. Separate from REDIS_URL: none of the REDIS_*
        * options or the REDIS_PREFIX key prefix apply to it. Server-only. When set,
-       * Edge Config items are read from it instead of VERCEL_EDGE_CONFIG.
+       * Edge Config items are read from it.
        */
       INTERNAL_REDIS_URL: z.string().optional(),
       REDIS_DATABASE: z.number().int().optional(),

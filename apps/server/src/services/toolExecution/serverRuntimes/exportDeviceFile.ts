@@ -149,7 +149,7 @@ export const exportDeviceFile = async (params: DeviceExportParams): Promise<Expo
     contentType,
     pathname,
     quotaCheck,
-    { source: FileSource.ToolResult, visibility: 'private' },
+    { ref: { type: 'message' }, source: FileSource.ToolResult, visibility: 'private' },
   );
   return {
     fileId,

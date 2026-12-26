@@ -116,8 +116,15 @@ const AppTheme = memo<AppThemeProps>(
 
     useEffect(() => {
       const { style } = document.documentElement;
-      if (fontFamily) style.setProperty('--lobe-font-family', fontFamily);
-      else style.removeProperty('--lobe-font-family');
+      // `-user` tells hosts that pick their own stack (a page in its text's
+      // language) that the user or the deployment chose a font, which wins.
+      if (fontFamily) {
+        style.setProperty('--lobe-font-family', fontFamily);
+        style.setProperty('--lobe-font-family-user', fontFamily);
+      } else {
+        style.removeProperty('--lobe-font-family');
+        style.removeProperty('--lobe-font-family-user');
+      }
       if (fontFamilyCode) style.setProperty('--lobe-font-family-code', fontFamilyCode);
       else style.removeProperty('--lobe-font-family-code');
     }, [fontFamily, fontFamilyCode]);

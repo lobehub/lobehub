@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { loadCanvasAddon, resolveCanvasAddonUrl } from './load';
-import { registerCanvasAddon } from './registry';
+import { type CanvasMermaidAddon, registerCanvasAddon } from './registry';
 
 let appended: HTMLScriptElement[] = [];
 
@@ -34,7 +34,7 @@ describe('canvas add-ons', () => {
     expect(appended).toHaveLength(1);
     expect(appended[0].src).toContain('canvas-runtime-mermaid.js');
 
-    const addon = { render: () => ({ svg: '<svg></svg>' }) };
+    const addon: CanvasMermaidAddon = { mount: () => ({ destroy: () => {} }) };
     registerCanvasAddon('mermaid', addon);
     appended[0].dispatchEvent(new Event('load'));
 

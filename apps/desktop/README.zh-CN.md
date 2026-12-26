@@ -265,7 +265,7 @@ src/main/core/
 
 #### 📡 IPC 系统功能
 
-- **双向通信** - Main↔Renderer 和 Main↔Next.js 服务器
+- **双向通信** - Main↔Renderer 和 Main↔服务端
 - **类型安全事件** - 所有事件参数的 TypeScript 接口
 - **上下文感知** - 事件包含用于窗口特定操作的发送者上下文
 - **错误传播** - 具有适当状态码的集中错误处理

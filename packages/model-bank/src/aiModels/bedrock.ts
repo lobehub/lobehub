@@ -10,6 +10,74 @@ const bedrockChatModels: AIChatModelCard[] = [
     },
     contextWindowTokens: 1_000_000,
     description:
+      'Claude Opus 5.6 is built for long-running agentic coding and knowledge work, improving substantially on Opus 5.5 at the same price, with 3D scenes, simulations, and animated explainers written as code.',
+    displayName: 'Claude Opus 5.6',
+    enabled: true,
+    family: 'claude-opus',
+    generation: 'claude-5.6',
+    id: 'global.anthropic.claude-opus-5-6',
+    knowledgeCutoff: '2026-10',
+    maxOutput: 128_000,
+    pricing: {
+      units: [
+        { name: 'textInput_cacheRead', rate: 0.2, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 4, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 20, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheWrite', rate: 5, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-12-21',
+    // Thinking is always on for Opus 5.6, so `enableAdaptiveThinking` is omitted; Bedrock does not support server-side web search.
+    settings: {
+      disabledParams: ['temperature', 'top_p'],
+      extendParams: ['disableContextCaching'],
+      reasoningEffort: { default: 'medium', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    },
+    type: 'chat',
+  },
+  {
+    abilities: {
+      functionCall: true,
+      reasoning: true,
+      structuredOutput: true,
+      vision: true,
+    },
+    contextWindowTokens: 1_000_000,
+    description:
+      'Claude Sonnet 5.6 offers the best combination of speed and intelligence for well-scoped coding, agent, and enterprise workloads, greatly improving on Sonnet 5.5 at the same price.',
+    displayName: 'Claude Sonnet 5.6',
+    enabled: true,
+    family: 'claude-sonnet',
+    generation: 'claude-5.6',
+    id: 'global.anthropic.claude-sonnet-5-6',
+    knowledgeCutoff: '2026-10',
+    maxOutput: 128_000,
+    pricing: {
+      units: [
+        { name: 'textInput_cacheRead', rate: 0.1, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 10, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput_cacheWrite', rate: 2.5, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
+    releasedAt: '2026-12-21',
+    // Thinking is always on for Sonnet 5.6, so `enableAdaptiveThinking` is omitted; Bedrock does not support server-side web search.
+    settings: {
+      disabledParams: ['temperature', 'top_p'],
+      extendParams: ['disableContextCaching'],
+      reasoningEffort: { default: 'medium', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    },
+    type: 'chat',
+  },
+  {
+    abilities: {
+      functionCall: true,
+      reasoning: true,
+      structuredOutput: true,
+      vision: true,
+    },
+    contextWindowTokens: 1_000_000,
+    description:
       "Claude Haiku 5.5 is Anthropic's fastest and most cost-efficient model, built for high-volume, latency-sensitive work such as classification, extraction, routing, and subagent tasks, with adaptive thinking and adjustable effort.",
     displayName: 'Claude Haiku 5.5',
     enabled: true,

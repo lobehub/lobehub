@@ -71,7 +71,9 @@ const started = (topicId: string): ExecAgentResult => ({
   operationId: `op-${runs}`,
   status: 'running',
   success: true,
+  timestamp: '2026-11-13T08:00:00Z',
   topicId,
+  userMessageId: `user-${runs}`,
 });
 
 let id: string;
@@ -474,7 +476,7 @@ describe('generic webhook wakes', () => {
     expect((await model.findById(id))?.lastError).toBe('channel_unavailable');
   });
 
-  it('wakes once for Layer 2 routes, injecting lobe-webhook-delivery and only active routes', async () => {
+  it('wakes once for Layer 2 routes, injecting builtin-webhook-delivery and only active routes', async () => {
     boundary.channelDeliveryAvailable.mockReturnValue(true);
     boundary.visibleChannels.mockResolvedValue(
       new Map([
@@ -504,7 +506,7 @@ describe('generic webhook wakes', () => {
     expect(params.hooks).toBeUndefined();
     expect(boundary.reportHook).not.toHaveBeenCalled();
     expect(params.instructions).not.toContain('Post final answer');
-    expect(params.additionalPluginIds).toEqual(['lobe-a2ui', 'lobe-webhook-delivery']);
+    expect(params.additionalPluginIds).toEqual(['lobe-a2ui', 'builtin-webhook-delivery']);
     expect(params.userInterventionConfig).toEqual({
       allowList: ['safe-read'],
       approvalMode: 'manual',
@@ -540,7 +542,7 @@ describe('generic webhook wakes', () => {
   it.each([false, true])(
     'falls back to the single target after routes are disabled (autoApprove=%s)',
     async (autoApprove) => {
-      const hook = { id: 'report', type: 'onComplete' as const };
+      const hook = { handler: vi.fn(async () => {}), id: 'report', type: 'onComplete' as const };
       boundary.reportHook.mockReturnValue(hook);
       await seedWebhook({
         autoApprove,
@@ -567,7 +569,11 @@ describe('generic webhook wakes', () => {
     'whitelists only the injected delivery tools (routes=%s)',
     async (route) => {
       boundary.channelDeliveryAvailable.mockReturnValue(true);
-      boundary.reportHook.mockReturnValue({ id: 'report', type: 'onComplete' });
+      boundary.reportHook.mockReturnValue({
+        handler: vi.fn(async () => {}),
+        id: 'report',
+        type: 'onComplete',
+      });
       intervention.mockResolvedValue({ allowList: ['safe-read'], approvalMode: 'allow-list' });
       await seedWebhook({
         delivery: { channelId: 'chn_direct' },
@@ -583,7 +589,7 @@ describe('generic webhook wakes', () => {
           'safe-read',
           'lobe-a2ui/renderUI',
           'lobe-a2ui/readCardDocs',
-          ...(route ? ['lobe-webhook-delivery/deliverToRoute'] : []),
+          ...(route ? ['builtin-webhook-delivery/deliverToRoute'] : []),
         ],
         approvalMode: 'allow-list',
         unattended: true,

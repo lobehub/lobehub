@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   CHANNELS_NOT_ENABLED_MESSAGE,
   procedureNotSupportedMessage,
+  withRunOperation,
   wrapChannelApi,
 } from './channel';
 
@@ -74,5 +75,27 @@ describe('wrapChannelApi', () => {
     });
 
     await expect(api.listChannels.query({})).rejects.toThrow('Channels are off');
+  });
+});
+
+describe('withRunOperation', () => {
+  it('names the run on every call a login makes inside it', async () => {
+    const query = vi.fn().mockResolvedValue('ok');
+    const mutate = vi.fn().mockResolvedValue('ok');
+    const api = withRunOperation({ cardGuide: { mutate, query } }, 'op-run');
+
+    await api.cardGuide.query(undefined);
+    await api.cardGuide.query({ components: ['Card'] });
+    await api.cardGuide.mutate({ content: 'x' });
+    expect(query.mock.calls).toEqual([
+      [{ operationId: 'op-run' }],
+      [{ components: ['Card'], operationId: 'op-run' }],
+    ]);
+    expect(mutate).toHaveBeenCalledWith({ content: 'x', operationId: 'op-run' });
+  });
+
+  it('sends nothing extra with a run token, which names its own run', () => {
+    const channel = { cardGuide: { mutate: vi.fn(), query: vi.fn() } };
+    expect(withRunOperation(channel, undefined)).toBe(channel);
   });
 });

@@ -133,6 +133,42 @@ export function parseGoogleErrorMessage(message: string): ParsedError {
     return AgentRuntimeErrorType.ProviderBizError;
   };
 
+  const formatError = (
+    error: { code?: number; details?: unknown; message?: string; status?: string },
+    fallbackStatus = '',
+  ): ParsedError => {
+    const code = error.code || null;
+    const text = error.message || message;
+    // Keep machine-readable RPC reasons without forwarding request IDs or provider metadata.
+    const details = Array.isArray(error.details)
+      ? error.details.flatMap((item) => {
+          if (
+            item?.['@type'] !== 'type.googleapis.com/google.rpc.ErrorInfo' ||
+            typeof item.reason !== 'string'
+          )
+            return [];
+
+          return [
+            {
+              '@type': item['@type'],
+              ...(typeof item.domain === 'string' && { domain: item.domain }),
+              'reason': item.reason,
+            },
+          ];
+        })
+      : [];
+
+    return {
+      error: {
+        code,
+        ...(details.length > 0 && { details }),
+        message: text,
+        status: error.status || fallbackStatus,
+      },
+      errorType: getErrorType(code, text),
+    };
+  };
+
   // Recursively parse JSON, handling nested JSON strings
   const parseJsonRecursively = (str: string, maxDepth: number = 5): any => {
     if (maxDepth <= 0) return null;
@@ -184,19 +220,7 @@ export function parseGoogleErrorMessage(message: string): ParsedError {
 
         const parsedError = parseJsonRecursively(jsonPart);
         if (parsedError && parsedError.error) {
-          const errorInfo = parsedError.error;
-          const finalMessage = errorInfo.message || message;
-          const finalCode = errorInfo.code || null;
-          const finalStatus = errorInfo.status || statusFromMessage;
-
-          return {
-            error: {
-              code: finalCode,
-              message: finalMessage,
-              status: finalStatus,
-            },
-            errorType: getErrorType(finalCode, finalMessage),
-          };
+          return formatError(parsedError.error, statusFromMessage);
         }
       }
     }
@@ -205,19 +229,7 @@ export function parseGoogleErrorMessage(message: string): ParsedError {
   // 2. Try to parse entire message as JSON directly
   const directParsed = parseJsonRecursively(message);
   if (directParsed && directParsed.error) {
-    const errorInfo = directParsed.error;
-    const finalMessage = errorInfo.message || message;
-    const finalCode = errorInfo.code || null;
-    const finalStatus = errorInfo.status || '';
-
-    return {
-      error: {
-        code: finalCode,
-        message: finalMessage,
-        status: finalStatus,
-      },
-      errorType: getErrorType(finalCode, finalMessage),
-    };
+    return formatError(directParsed.error);
   }
 
   // 3. Handle nested JSON format, especially when message field contains JSON
@@ -226,19 +238,7 @@ export function parseGoogleErrorMessage(message: string): ParsedError {
     if (firstLevelParsed && firstLevelParsed.error && firstLevelParsed.error.message) {
       const nestedParsed = parseJsonRecursively(firstLevelParsed.error.message);
       if (nestedParsed && nestedParsed.error) {
-        const errorInfo = nestedParsed.error;
-        const finalMessage = errorInfo.message || message;
-        const finalCode = errorInfo.code || null;
-        const finalStatus = errorInfo.status || '';
-
-        return {
-          error: {
-            code: finalCode,
-            message: finalMessage,
-            status: finalStatus,
-          },
-          errorType: getErrorType(finalCode, finalMessage),
-        };
+        return formatError(nestedParsed.error);
       }
     }
   } catch {

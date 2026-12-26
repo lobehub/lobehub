@@ -357,7 +357,7 @@ describe('external agents', () => {
 
     const resolved = await resolveExternalAgent(
       { externalAgentId: 'dot', registryDir, type: 'external' },
-      { PATH: '/usr/bin' },
+      { PATH: '/usr/bin' } as unknown as NodeJS.ProcessEnv,
     );
 
     expect(resolved).toMatchObject({

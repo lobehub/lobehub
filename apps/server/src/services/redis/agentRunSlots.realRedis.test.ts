@@ -105,4 +105,61 @@ describe.skipIf(!url)('agentRunSlots redis domain (real Redis)', () => {
     expect(Number(await raw.hget(slotsKey('u5'), 'op-real'))).toBeGreaterThan(before);
     expect(await raw.pttl(slotsKey('u5'))).toBeGreaterThan(ttlMs - 5000);
   });
+
+  it("counts a Workspace's members together and apart from their personal runs", async () => {
+    const limit = { limit: 1, ttlMs };
+    expect(await domain.acquire({ workspaceId: 'w1' }, 'op-a', limit)).toMatchObject({
+      status: 'acquired',
+    });
+    expect(await domain.acquire({ workspaceId: 'w1' }, 'op-b', limit)).toEqual({
+      inFlight: 1,
+      status: 'full',
+    });
+    expect(await domain.acquire('m1', 'op-c', limit)).toMatchObject({
+      status: 'acquired',
+    });
+  });
+
+  it('gives up a parked slot and takes it back over the limit', async () => {
+    const owner = { workspaceId: 'w2' };
+    const limit = { limit: 1, ttlMs };
+    await domain.acquire(owner, 'op-a', limit);
+    expect(await domain.renew(owner, 'op-a', ttlMs, { parked: true })).toBe(true);
+    // A bare heartbeat keeps it parked.
+    await domain.renew(owner, 'op-a', ttlMs);
+    expect(await domain.acquire(owner, 'op-b', limit)).toEqual({ inFlight: 1, status: 'acquired' });
+
+    await domain.renew(owner, 'op-a', ttlMs, { parked: false });
+    expect(await domain.acquire(owner, 'op-c', { limit: 2, ttlMs })).toEqual({
+      inFlight: 2,
+      status: 'full',
+    });
+    expect(await domain.renew(owner, 'op-gone', ttlMs, { parked: false })).toBe(false);
+  });
+
+  it('hands a freed slot to the caller that waited longest', async () => {
+    const owner = { workspaceId: 'w3' };
+    const wait = (at: number) => ({ limit: 1, ttlMs, waitingSince: new Date(at) });
+    await domain.acquire(owner, 'op-a', { limit: 1, ttlMs });
+    expect(await domain.acquire(owner, 'late', wait(2000))).toMatchObject({ status: 'full' });
+    expect(await domain.acquire(owner, 'early', wait(1000))).toMatchObject({ status: 'full' });
+
+    await domain.release(owner, 'op-a');
+    expect(await domain.acquire(owner, 'late', wait(2000))).toEqual({
+      inFlight: 0,
+      status: 'full',
+    });
+    expect(await domain.acquire(owner, 'early', wait(1000))).toMatchObject({ status: 'acquired' });
+
+    await domain.release(owner, 'early');
+    expect(await domain.acquire(owner, 'late', wait(2000))).toMatchObject({ status: 'acquired' });
+  });
+
+  it('forgets a waiter that stopped asking', async () => {
+    const owner = { workspaceId: 'w4' };
+    await raw.hset(`${prefix}:agentRun:run_slots:v1:workspace:w4`, 'wait:gone', '1:2');
+    expect(
+      await domain.acquire(owner, 'op-a', { limit: 1, ttlMs, waitingSince: new Date(1000) }),
+    ).toMatchObject({ status: 'acquired' });
+  });
 });

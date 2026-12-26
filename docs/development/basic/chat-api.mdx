@@ -83,7 +83,7 @@ sequenceDiagram
 ### 1. Client Initiates Request
 
 After the user sends a message, `sendMessage()`
-(`src/store/chat/slices/agentRun/actions/entries/conversationLifecycle.ts`)
+(`src/store/chat/slices/agentRun/actions/entries/conversationLifecycle/index.ts`)
 creates the user message and assistant message placeholder,
 then calls `executeClientAgent()`.
 
@@ -92,14 +92,14 @@ then calls `executeClientAgent()`.
 The client-side Agent chat flow described here is driven by the `AgentRuntime.step()` loop. Preset tasks described below call the model directly and bypass this loop.
 
 **Initialization**
-(`src/store/chat/slices/agentRun/actions/transports/client/streamingExecutor.ts`):
+(`src/store/chat/slices/agentRun/actions/transports/client/streamingExecutor/index.ts`):
 
 1. Resolve agent config (model, provider, plugin list, etc.)
-2. Create the tool registry via `createAgentToolsEngine()`
+2. Create the tool registry via `createAgentToolsEngine()` (`src/helpers/toolEngineering/`)
 3. Create `GeneralChatAgent` (the "brain" that decides
    what to do next) and `AgentRuntime` (the "engine"
    that executes instructions)
-4. Bind the shared package executors to client transports via `createClientRuntimeExecutors()`
+4. Bind the shared package executors to client transports via `createClientRuntimeExecutors()` (`src/store/chat/agents/transports/`)
 
 **Execution Loop**:
 
@@ -138,10 +138,12 @@ the executor calls ChatService:
 
 ### 4. Backend Processes Request
 
-- `src/app/(backend)/webapi/chat/[provider]/route.ts`
+- `apps/server/src/routeHandlers/webapi/chat/[provider]/route.ts`
   receives the request
-- Calls `initModelRuntimeFromDB` to read user's provider
-  config from the database and initialize ModelRuntime
+- Calls `initModelRuntimeForRequest`
+  (`apps/server/src/modules/AgentRuntime/llmRelay/oneShot.ts`),
+  which reads the user's provider config from the database
+  and initializes ModelRuntime via `initModelRuntimeFromDB`
 - A tRPC route `apps/server/src/routers/lambda/aiChat.ts`
   also exists for server-side message sending
   and structured output scenarios
@@ -336,14 +338,14 @@ depends on the scenario:
   continue generation, group orchestration decisions.
   The loop runs in the browser, entry point is
   `executeClientAgent()`
-  (`src/store/chat/slices/agentRun/actions/transports/client/streamingExecutor.ts`)
+  (`src/store/chat/slices/agentRun/actions/transports/client/streamingExecutor/index.ts`)
 - **Server-side loop** (queue/local):
   Group chat supervisor agent, sub-agent tasks,
   API/Cron triggers. The loop runs on the server,
   streaming events to the client via SSE, entry point is
   `AgentRuntimeService.executeStep()`
   (`apps/server/src/services/agentRuntime/AgentRuntimeService/executeStep/index.ts`),
-  tRPC route at `apps/server/src/routers/lambda/aiAgent.ts`
+  tRPC route at `apps/server/src/routers/lambda/aiAgent/`
 
 ## Model Runtime
 

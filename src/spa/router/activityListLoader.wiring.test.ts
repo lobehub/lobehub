@@ -27,7 +27,7 @@ describe('activity list loader wiring', () => {
     const routes = flatten(desktopRoutes).filter(
       (r) =>
         r.path === 'activities' &&
-        // The old `/memory/activities` URLs only forward to Settings.
+        // The old `/settings/memory/activities` URLs only forward to it.
         (r.element as { type?: unknown } | undefined)?.type !== LegacyMemoryRedirect,
     );
 

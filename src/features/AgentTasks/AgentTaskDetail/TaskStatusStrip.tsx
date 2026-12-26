@@ -14,6 +14,7 @@ import { useDensityTokens } from '@/styles/density';
 import { densityTokens } from '@/styles/density.stylex';
 import { densityVars } from '@/styles/densityVars';
 
+import { getTaskStatusMeta } from '../features/taskStatusMeta';
 import TaskStatusTag from '../features/TaskStatusTag';
 import { resolveTaskStatusStripLead } from './resolveTaskStatusStripLead';
 import TaskDetailRunPauseAction, { useNextRunCountdown } from './TaskDetailRunPauseAction';
@@ -77,6 +78,7 @@ const TaskStatusStrip = memo(() => {
   const { t } = useTranslation('chat');
   const taskId = useTaskStore(taskDetailSelectors.activeTaskId);
   const status = useTaskStore(taskDetailSelectors.activeTaskStatus) as TaskStatus | undefined;
+  const scheduled = !!useTaskStore(taskDetailSelectors.activeTaskAutomationMode);
   const assigneeAgentId = useTaskStore(taskDetailSelectors.activeTaskAgentId);
   const assigneeUserId = useTaskStore(taskDetailSelectors.activeTaskAssigneeUserId);
   const canRun = useTaskStore(taskDetailSelectors.canRunActiveTask);
@@ -111,9 +113,15 @@ const TaskStatusStrip = memo(() => {
     title = t('taskDetail.status.awaitingAcceptance');
   } else {
     badge = (
-      <TaskStatusTag disableDropdown size={iconSize} status={status} taskIdentifier={taskId} />
+      <TaskStatusTag
+        disableDropdown
+        scheduled={scheduled}
+        size={iconSize}
+        status={status}
+        taskIdentifier={taskId}
+      />
     );
-    title = t(`taskDetail.status.${status ?? 'backlog'}` as never);
+    title = t(`taskDetail.${getTaskStatusMeta(status ?? 'backlog', scheduled).labelKey}` as never);
   }
 
   let subtitle: string | undefined;

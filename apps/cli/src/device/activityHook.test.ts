@@ -79,12 +79,84 @@ describe('ActivityReporter', () => {
     expect(spawn).toHaveBeenCalledTimes(1);
   });
 
+  it('lets a slow hook finish instead of killing it at 10 s', () => {
+    const reporter = createReporter();
+    reporter.start();
+    busy = true;
+    reporter.begin();
+    // A busy supervisor answering in 15 s still keeps the device awake.
+    vi.advanceTimersByTime(15_000);
+    expect(children[0].kill).not.toHaveBeenCalled();
+    children[0].emit('exit', 0, null);
+
+    // A report that landed waits the full interval from its start.
+    vi.advanceTimersByTime(14_999);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(5000);
+    expect(spawn).toHaveBeenCalledTimes(2);
+    reporter.stop();
+  });
+
   it('kills a hook that hangs, logging at debug level', () => {
     const reporter = createReporter();
     reporter.begin();
-    vi.advanceTimersByTime(10_000);
+    vi.advanceTimersByTime(59_999);
+    expect(children[0].kill).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
     expect(children[0].kill).toHaveBeenCalledWith('SIGKILL');
     expect(debug).toHaveBeenCalledWith(expect.stringContaining('killed it'));
+  });
+
+  it('tries a hung hook again soon after killing it', () => {
+    const reporter = createReporter();
+    reporter.start();
+    busy = true;
+    reporter.begin();
+    vi.advanceTimersByTime(60_000);
+    children[0].emit('exit', null, 'SIGKILL');
+
+    vi.advanceTimersByTime(9999);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(5000);
+    expect(spawn).toHaveBeenCalledTimes(2);
+    reporter.stop();
+  });
+
+  it('tries a failed report again after 10 s instead of a full interval', () => {
+    const reporter = createReporter();
+    reporter.start();
+    busy = true;
+    reporter.begin();
+    children[0].emit('exit', 1, null);
+
+    vi.advanceTimersByTime(9999);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(5000);
+    expect(spawn).toHaveBeenCalledTimes(2);
+
+    // Once a report lands, back to one per interval.
+    children[1].emit('exit', 0, null);
+    vi.advanceTimersByTime(20_000);
+    expect(spawn).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(15_000);
+    expect(spawn).toHaveBeenCalledTimes(3);
+    reporter.stop();
+  });
+
+  it('tries again soon when the hook cannot start', () => {
+    spawn.mockImplementationOnce(() => {
+      throw new Error('EAGAIN');
+    });
+    const reporter = createReporter();
+    reporter.begin();
+    expect(spawn).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(9999);
+    reporter.begin();
+    expect(spawn).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    reporter.begin();
+    expect(spawn).toHaveBeenCalledTimes(2);
   });
 
   it('re-reports every 30 s while work continues, then goes quiet', () => {

@@ -8,8 +8,9 @@ import { resolveRunOutcome, resolveScheduleState } from '../ScheduledTaskTable/s
 
 /**
  * What a calendar card shows for a past run. `skipped` covers the runs that
- * ended without doing the work: canceled, or interrupted by an offline device,
- * an exhausted quota or a transient upstream error.
+ * ended without doing the work: the agent found nothing to do, the run was
+ * canceled, or it was interrupted by an offline device, an exhausted quota or a
+ * transient upstream error.
  */
 export type CalendarRunOutcome = 'failed' | 'running' | 'skipped' | 'succeeded';
 

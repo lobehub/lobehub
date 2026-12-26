@@ -19,6 +19,8 @@ export interface BuildBotContextParams {
    * use to (`isDeviceChannelRestricted`). Omitted: no channel restriction.
    */
   deviceChannelRestricted?: boolean;
+  /** Whether the thread is one-to-one with the bot (`thread.isDM`). Omitted: treated as a group. */
+  isDirectMessage?: boolean;
   /**
    * Configured owner ID for this bot install (e.g. `agent_bot_providers.settings.userId`
    * or messenger link's `platformUserId`). Owner identity is decided by
@@ -57,6 +59,7 @@ export const buildBotContext = (params: BuildBotContextParams): ChatTopicBotCont
     ...(isDeviceChannelGranted && { isDeviceChannelGranted }),
     ...(params.deviceChannelRestricted && { isDeviceChannelRestricted: true }),
     ...(isDeviceTrusted && { isDeviceTrusted }),
+    ...(params.isDirectMessage && { isDirectMessage: true }),
     platform: params.platform,
     platformThreadId: params.platformThreadId,
     senderExternalUserId,

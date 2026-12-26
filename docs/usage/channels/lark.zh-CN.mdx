@@ -203,7 +203,7 @@ LobeHub 支持两种 Lark 机器人连接模式：
 
   返回 LobeHub 的渠道设置，填写：
 
-  - **Verification Token** — 用于验证 webhook 事件是否来自 Lark
+  - **Verification Token**（必填）— 用于验证 webhook 事件是否来自 Lark，不带该 Token 的事件会被拒绝
   - **Encrypt Key**（可选）— 用于解密加密事件负载
 
   再次点击 **Save Configuration** 以应用。
@@ -272,18 +272,18 @@ LobeHub 支持两种 Lark 机器人连接模式：
 
 ## 配置参考
 
-| 字段                         | 是否必需 | 描述                                                         |
-| -------------------------- | ---- | ---------------------------------------------------------- |
-| **App ID**                 | 是    | 您的 Lark 应用的 App ID（`cli_xxx`）                              |
-| **App Secret**             | 是    | 您的 Lark 应用的 App Secret                                     |
-| **Connection Mode**        | 否    | `websocket`（默认）或 `webhook`，根据应用是否能接收公网 Webhook 请求来选择       |
-| **Verification Token**     | 否    | 验证 Webhook 事件来源（仅 Webhook 模式，推荐）                           |
-| **Encrypt Key**            | 否    | 解密加密事件负载（仅 Webhook 模式使用）                                   |
-| **Event Subscription URL** | —    | Webhook 模式下保存后自动生成；粘贴到 Lark 开发者门户                          |
-| **允许的用户 ID**               | 否    | 逗号或空格分隔的 Lark `open_id`。全局闸门 — 私信和群聊 @ 都受其约束               |
-| **私信策略**                   | 否    | `open`（默认）、`allowlist`、`pairing` 或 `disabled` — 控制谁可以私信机器人 |
-| **群组策略**                   | 否    | `open`（默认）、`allowlist` 或 `disabled` — 控制机器人在哪些群中响应         |
-| **允许的频道 ID**               | 否    | 逗号或空格分隔的 Lark `chat_id`。仅在群组策略为白名单时使用                      |
+| 字段                         | 是否必需         | 描述                                                         |
+| -------------------------- | ------------ | ---------------------------------------------------------- |
+| **App ID**                 | 是            | 您的 Lark 应用的 App ID（`cli_xxx`）                              |
+| **App Secret**             | 是            | 您的 Lark 应用的 App Secret                                     |
+| **Connection Mode**        | 否            | `websocket`（默认）或 `webhook`，根据应用是否能接收公网 Webhook 请求来选择       |
+| **Verification Token**     | Webhook 模式必填 | 验证 Webhook 事件来源，不带该 Token 的事件会被拒绝；WebSocket 模式无需填写         |
+| **Encrypt Key**            | 否            | 解密加密事件负载（仅 Webhook 模式使用）                                   |
+| **Event Subscription URL** | —            | Webhook 模式下保存后自动生成；粘贴到 Lark 开发者门户                          |
+| **允许的用户 ID**               | 否            | 逗号或空格分隔的 Lark `open_id`。全局闸门 — 私信和群聊 @ 都受其约束               |
+| **私信策略**                   | 否            | `open`（默认）、`allowlist`、`pairing` 或 `disabled` — 控制谁可以私信机器人 |
+| **群组策略**                   | 否            | `open`（默认）、`allowlist` 或 `disabled` — 控制机器人在哪些群中响应         |
+| **允许的频道 ID**               | 否            | 逗号或空格分隔的 Lark `chat_id`。仅在群组策略为白名单时使用                      |
 
 ## 故障排除
 

@@ -39,7 +39,9 @@ export class ServerSubAgentTransport implements SubAgentTransport {
     if (this.ctx.agentShareVisitor) return shareGateBlockedResult;
     if (!this.ctx.execSubAgent) return fallbackResult('Sub-agent dispatch is not available.');
 
-    return this.ctx.execSubAgent(params);
+    // The executor that builds `params` does not know the run's IM sender;
+    // the child takes the parent's here so both share one bot context.
+    return this.ctx.execSubAgent({ ...params, botContext: this.ctx.botContext });
   }
 
   async execVirtualSubAgent(params: ExecVirtualSubAgentParams): Promise<ExecSubAgentResult> {
@@ -48,6 +50,9 @@ export class ServerSubAgentTransport implements SubAgentTransport {
       return fallbackResult('Virtual sub-agent dispatch is not available.');
     }
 
-    return this.ctx.execVirtualSubAgent(params);
+    return this.ctx.execVirtualSubAgent({
+      ...params,
+      botContext: params.botContext ?? this.ctx.botContext,
+    });
   }
 }

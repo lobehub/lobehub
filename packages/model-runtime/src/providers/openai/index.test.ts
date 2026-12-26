@@ -490,7 +490,7 @@ describe('LobeOpenAI', () => {
       expect(createCall.top_p).toBeUndefined();
     });
 
-    it.each(['gpt-6-astra', 'gpt-6.2-astra', 'gpt-6.2-sol'])(
+    it.each(['gpt-6-astra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.3-astra'])(
       'should prune unsupported params and keep xhigh reasoning effort for %s',
       async (model) => {
         await instance.chat({

@@ -74,7 +74,8 @@ export function parseReferDocumentTags(messages: ReferenceMessage[]): ParsedDocu
  * by id so the agent can read them on demand, which keeps a long topic from
  * re-sending every document on every turn. `inlineEarlierTurns` inlines them
  * too, for agents that cannot read documents on demand. A lookup that returns nothing
- * (missing, or not readable by this run) leaves the reference without content.
+ * (missing, or not readable by this run) marks the reference as not found; one that
+ * fails leaves it without content.
  */
 export async function resolveDocumentReferences(
   messages: ReferenceMessage[],
@@ -102,7 +103,7 @@ export async function resolveDocumentReferences(
       const content = typeof doc?.content === 'string' ? doc.content : undefined;
 
       if (content === undefined) {
-        refs.push({ documentId, title: resolvedTitle });
+        refs.push({ documentId, title: resolvedTitle, ...(!doc && { notFound: true }) });
         continue;
       }
 

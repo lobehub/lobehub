@@ -1,14 +1,17 @@
 'use client';
 
-import { Flexbox, Text } from '@lobehub/ui';
+import { cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
+import { SkillsIcon } from '@lobehub/ui/icons';
 import type { LucideIcon } from 'lucide-react';
 import {
+  ArrowUpRightIcon,
   ChartColumnBigIcon,
   ChevronLeftIcon,
   CpuIcon,
   DnaIcon,
   GitBranchIcon,
   InboxIcon,
+  KeyRoundIcon,
   LibraryBigIcon,
   MailIcon,
   MessageSquareHeartIcon,
@@ -17,7 +20,6 @@ import {
   RadioTowerIcon,
   ScrollTextIcon,
   Share2Icon,
-  SparklesIcon,
   UserRoundIcon,
   UsersIcon,
   WebhookIcon,
@@ -30,6 +32,7 @@ import urlJoin from 'url-join';
 import {
   type AgentProfileTab,
   buildAgentProfileTabPath,
+  type BuiltinAgentProfileTab,
   groupAgentProfileTabOptions,
 } from '@/features/AgentProfileTabs/tabOptions';
 import { useAgentProfileTabOptions } from '@/features/AgentProfileTabs/useAgentProfileTabOptions';
@@ -43,9 +46,10 @@ import { agentByIdSelectors } from '@/store/agent/selectors';
 
 import Agent from './Header/Agent';
 
-const TAB_ICONS: Record<AgentProfileTab, LucideIcon> = {
+const TAB_ICONS: Record<BuiltinAgentProfileTab, LucideIcon> = {
   'automations': ZapIcon,
   'channel': RadioTowerIcon,
+  'credentials': KeyRoundIcon,
   'deliveries': PackageCheckIcon,
   'engine': CpuIcon,
   'environment': MonitorSmartphoneIcon,
@@ -59,7 +63,7 @@ const TAB_ICONS: Record<AgentProfileTab, LucideIcon> = {
   'profile': UserRoundIcon,
   'self-evolving': DnaIcon,
   'share': Share2Icon,
-  'skills': SparklesIcon,
+  'skills': SkillsIcon,
   'statistics': ChartColumnBigIcon,
   'tools': WrenchIcon,
   'webhook': WebhookIcon,
@@ -95,13 +99,23 @@ const ProfileNav = ({ active }: ProfileNavProps) => {
                   {t(`tab.group.${group.key}`)}
                 </Text>
               )}
-              {group.options.map(({ label, value }) => (
+              {group.options.map(({ icon, label, onOpen, value }) => (
                 <NavItem
-                  active={value === active}
-                  icon={TAB_ICONS[value]}
+                  icon={icon ?? TAB_ICONS[value as BuiltinAgentProfileTab]}
                   key={value}
                   title={label}
-                  onClick={() => navigate(buildAgentProfileTabPath(agentId, value))}
+                  onClick={onOpen ?? (() => navigate(buildAgentProfileTabPath(agentId, value)))}
+                  active={value === active}
+                  // Leads out of the settings, so it says so before the click.
+                  extra={
+                    onOpen && (
+                      <Icon
+                        color={cssVar.colorTextQuaternary}
+                        icon={ArrowUpRightIcon}
+                        size={'small'}
+                      />
+                    )
+                  }
                 />
               ))}
             </Flexbox>
@@ -119,9 +133,9 @@ const ProfileNav = ({ active }: ProfileNavProps) => {
               title={t('tab.backToChat')}
               onClick={() => navigate(urlJoin('/agent', agentId))}
             />
-            <ToggleLeftPanelButton />
+            <ToggleLeftPanelButton drawerOnly />
           </Flexbox>
-          <Flexbox paddingBlock={'0 8px'} paddingInline={6}>
+          <Flexbox horizontal paddingBlock={'0 8px'} paddingInline={6}>
             <Agent />
           </Flexbox>
         </>

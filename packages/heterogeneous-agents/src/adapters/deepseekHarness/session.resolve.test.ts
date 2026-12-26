@@ -22,7 +22,7 @@ describe('resolveDshSpawnCommand', () => {
       resolvedPathEnv: 'C:\\Users\\x\\AppData\\Roaming\\npm;C:\\Windows',
       version: DSH_MIN_VERSION,
     });
-    const env = { PATH: 'C:\\Windows' };
+    const env = { PATH: 'C:\\Windows' } as unknown as NodeJS.ProcessEnv;
 
     await expect(resolveDshSpawnCommand(undefined, env)).resolves.toEqual({
       command: 'C:\\Users\\x\\AppData\\Roaming\\npm\\dsh.cmd',

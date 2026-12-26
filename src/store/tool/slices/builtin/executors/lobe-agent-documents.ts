@@ -1,14 +1,23 @@
 import type { DocumentLoadFormat, DocumentLoadRule } from '@lobechat/agent-templates';
-import { buildAgentDocumentUrl } from '@lobechat/builtin-tool-agent-documents';
-import { AgentDocumentsExecutionRuntime } from '@lobechat/builtin-tool-agent-documents/executionRuntime';
-import { AgentDocumentsExecutor } from '@lobechat/builtin-tool-agent-documents/executor';
+import {
+  buildAgentDocumentUrl,
+  buildLibraryDocumentUrl,
+} from '@lobechat/builtin-tool-agent-documents';
+import { LibraryExecutor } from '@lobechat/builtin-tool-agent-documents/libraryExecutor';
+import {
+  LIBRARY_RUNTIME_WORDING,
+  LibraryExecutionRuntime,
+} from '@lobechat/builtin-tool-agent-documents/libraryRuntime';
+import { createClientKnowledgeBaseRuntime } from '@lobechat/builtin-tool-knowledge-base/client/executor';
 import { isDesktop } from '@lobechat/const';
 
 import { getActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import { agentDocumentService } from '@/services/agentDocument';
 import { invalidateDocumentMutation } from '@/services/document/invalidation';
+import { ragService } from '@/services/rag';
 import { workService } from '@/services/work';
 import { useAgentStore } from '@/store/agent';
+import { agentByIdSelectors } from '@/store/agent/selectors';
 import { useElectronStore } from '@/store/electron';
 import { electronSyncSelectors } from '@/store/electron/selectors';
 import { stashWorkIntent } from '@/utils/clientWorkIntentStash';
@@ -101,7 +110,25 @@ const toListedDocument = (d: {
   updatedAt: d.updatedAt,
 });
 
-const runtime = new AgentDocumentsExecutionRuntime(
+/**
+ * The knowledge bases enabled for the agent whose run this is, plus its own library. The run keeps
+ * going when the user opens another agent, so the open agent only stands in when none is given.
+ */
+const createKnowledge = () =>
+  createClientKnowledgeBaseRuntime({
+    semanticSearchForChat: (params, signal) => {
+      const state = useAgentStore.getState();
+      const agentId = params.agentId ?? state.activeAgentId ?? '';
+      const knowledgeIds = agentByIdSelectors
+        .getAgentKnowledgeBasesById(agentId)(state)
+        .filter(({ enabled }) => enabled)
+        .map(({ id }) => id);
+      return ragService.semanticSearchForChat({ ...params, agentId, knowledgeIds }, signal);
+    },
+    wording: LIBRARY_RUNTIME_WORDING,
+  });
+
+const runtime = new LibraryExecutionRuntime(
   {
     copyDocument: async ({ agentId, id, newTitle, toolContext, trigger }) => {
       const doc = await agentDocumentService.copyDocument({
@@ -152,7 +179,12 @@ const runtime = new AgentDocumentsExecutionRuntime(
       return doc;
     },
     createFolder: async ({ agentId, parentId, title }) => {
-      const result = await agentDocumentService.createFolderById({ agentId, parentId, title });
+      const result = await agentDocumentService.createFolderById({
+        agentId,
+        parentId,
+        title,
+        trigger: 'tool',
+      });
       if (!result) throw new Error(`Failed to create folder "${title}".`);
       return result;
     },
@@ -293,8 +325,23 @@ const runtime = new AgentDocumentsExecutionRuntime(
         },
       }),
   },
+  createKnowledge,
   {
+    explainMissingDocument: (params) => agentDocumentService.explainMissingDocument(params),
     getDocumentUrl: ({ agentId, documentId }) => buildDocumentShareUrl(agentId, documentId),
+    getLibraryDocumentUrl: ({ documentId, knowledgeBaseId }) =>
+      buildLibraryDocumentUrl(getAppOrigin(), knowledgeBaseId, documentId, {
+        workspaceSlug: getActiveWorkspaceSlug(),
+      }),
+    // Same rule as the server runtime: deleted from this agent or turned off for it, and in no
+    // knowledge base of the user.
+    isReadableElsewhere: async ({ agentId, id }) => {
+      const { documentIds } = await agentDocumentService.listRevokedDocumentReads({
+        agentId,
+        documentIds: [id],
+      });
+      return !documentIds.includes(id);
+    },
     // Revalidate the documents list after the agent mutates it. `onAfterCall`
     // carries no agentId, so resolve the active chat agent — the one whose run
     // just produced the tool call. Covers the server-runtime path where the
@@ -308,4 +355,4 @@ const runtime = new AgentDocumentsExecutionRuntime(
   },
 );
 
-export const agentDocumentsExecutor = new AgentDocumentsExecutor(runtime);
+export const agentDocumentsExecutor = new LibraryExecutor(runtime);

@@ -3,7 +3,11 @@ import { ensureElectronIpc } from '@/utils/electron/ipc';
 const BROWSER_PARTITION = 'persist:lobe-browser-app';
 const HIDDEN_HOST_ID = 'lobe-browser-retained-webviews';
 const PORTAL_ROOT_ID = 'lobe-ui-theme-app';
-export const MAX_RETAINED_BROWSER_WEBVIEWS = 10;
+/**
+ * Live guests across every conversation. Room for two conversations' worth of
+ * tabs (see `MAX_BROWSER_TABS_PER_CONVERSATION`) before a cold one is evicted.
+ */
+export const MAX_RETAINED_BROWSER_WEBVIEWS = 12;
 const RETAINED_IN_USE_GRACE_MS = 60_000;
 const BOUNDS_POLL_INTERVAL_MS = 100;
 const RESIZE_BRIDGE_WIDTH = 10;
@@ -166,6 +170,16 @@ class BrowserWebviewRegistry {
     Object.assign(webview.style, PARKED_STYLE);
 
     return ready;
+  }
+
+  /** Close a page for good: its guest is destroyed, which also unregisters it in main. */
+  release(sessionId: string): void {
+    const retained = this.retained.get(sessionId);
+    if (!retained) return;
+
+    this.stopBoundsSync(retained);
+    this.retained.delete(sessionId);
+    retained.webview.remove();
   }
 
   /** Keep a background guest out of LRU eviction while an agent is driving it. */
@@ -392,10 +406,7 @@ class BrowserWebviewRegistry {
       .sort(([, a], [, b]) => a.lastUsedAt - b.lastUsedAt)[0];
     if (!candidate) return;
 
-    const [sessionId, retained] = candidate;
-    this.stopBoundsSync(retained);
-    this.retained.delete(sessionId);
-    retained.webview.remove();
+    this.release(candidate[0]);
   }
 }
 

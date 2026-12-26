@@ -472,7 +472,7 @@ describe('activatorRuntime', () => {
 
       const runtime = await createVisitorRuntime({
         skillGrants: ['another-skill'],
-        toolGrants: [{ identifier: 'lobe-calculator' }],
+        toolGrants: [{ identifier: 'builtin-calculator' }],
       });
 
       const result = await runtime.activateTools({
@@ -492,7 +492,7 @@ describe('activatorRuntime', () => {
 
       const runtime = await createVisitorRuntime({
         skillGrants: [userSkill.identifier],
-        toolGrants: [{ identifier: 'lobe-calculator' }],
+        toolGrants: [{ identifier: 'builtin-calculator' }],
       });
 
       const result = await runtime.activateTools({
@@ -508,23 +508,23 @@ describe('activatorRuntime', () => {
       // The share gate already pruned this map; an ungranted tool is simply
       // absent, so naming it cannot pull its manifest into the run.
       const runtime = await createVisitorRuntime(
-        { toolGrants: [{ identifier: 'lobe-calculator' }] },
+        { toolGrants: [{ identifier: 'builtin-calculator' }] },
         {
-          'lobe-calculator': {
+          'builtin-calculator': {
             api: [{ description: 'Calculate', name: 'calculate' }],
-            identifier: 'lobe-calculator',
+            identifier: 'builtin-calculator',
             meta: { title: 'Calculator' },
           },
         },
       );
 
       const result = await runtime.activateTools({
-        identifiers: ['lobe-calculator', 'lobe-agent-management'],
+        identifiers: ['builtin-calculator', 'lobe-agent-management'],
         reason: 'test',
       });
 
       expect(result.state?.activatedTools.map((tool: any) => tool.identifier)).toEqual([
-        'lobe-calculator',
+        'builtin-calculator',
       ]);
       expect(result.state?.notFound).toEqual(['lobe-agent-management']);
     });
@@ -672,7 +672,7 @@ describe('activatorRuntime', () => {
         agentId: 'agent-1',
         agentShareVisitor: {
           skillGrants: ['allowed-skill'],
-          toolGrants: [{ identifier: 'lobe-calculator' }],
+          toolGrants: [{ identifier: 'builtin-calculator' }],
         } as never,
         projectSkills: [
           {

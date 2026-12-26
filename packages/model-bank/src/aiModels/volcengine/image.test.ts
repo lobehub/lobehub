@@ -31,12 +31,15 @@ describe('volcengine image model cards', () => {
   /** @see https://www.volcengine.com/docs/82379/1541523 */
   it('keeps every Seedream 4.0 width/height pair inside the accepted pixel and ratio range', () => {
     const card = imageModels.find((model) => model.id === 'doubao-seedream-4-0-20260415');
-    const { height, width } = card?.parameters as Record<string, { max: number; min: number }>;
+    const height = card?.parameters?.height;
+    const width = card?.parameters?.width;
+    expect(height).toBeDefined();
+    expect(width).toBeDefined();
 
-    expect(width.min * height.min).toBeGreaterThanOrEqual(921_600);
-    expect(width.max * height.max).toBeLessThanOrEqual(16_777_216);
-    expect(width.max / height.min).toBeLessThanOrEqual(16);
-    expect(height.max / width.min).toBeLessThanOrEqual(16);
+    expect(width!.min * height!.min).toBeGreaterThanOrEqual(921_600);
+    expect(width!.max * height!.max).toBeLessThanOrEqual(16_777_216);
+    expect(width!.max / height!.min).toBeLessThanOrEqual(16);
+    expect(height!.max / width!.min).toBeLessThanOrEqual(16);
   });
 
   /** @see https://docs.volcengine.com/docs/ark/model-pricing */

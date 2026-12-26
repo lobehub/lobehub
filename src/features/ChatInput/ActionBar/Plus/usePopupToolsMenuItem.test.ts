@@ -37,7 +37,8 @@ describe('usePopupToolsMenuItem', () => {
     const { result } = renderHook(() => usePopupToolsMenuItem(closeDropdown));
 
     expect(mocks.useToolsControls).toHaveBeenCalledWith({ closeDropdown });
-    expect(result.current.key).toBe('tools');
+    expect(result.current).not.toBeNull();
+    expect(result.current!.key).toBe('tools');
     expect((result.current as { header?: unknown }).header).toBe('header');
     expect((result.current as { footer?: unknown }).footer).toBe('footer');
     const children = (result.current as { children?: Array<Record<string, unknown>> }).children;

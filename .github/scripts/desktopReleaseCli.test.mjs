@@ -12,6 +12,8 @@ import { formatIntent, parseIntent } from './desktopReleaseIntent.mjs';
 import { recordPublication, sourcesHash, stablePlatforms } from './desktopReleaseSources.mjs';
 import {
   fixtureCloud,
+  fixtureGitlink,
+  fixtureNextCloud,
   fixtureNextOss,
   fixtureOss,
   fixtureSources,
@@ -128,6 +130,12 @@ test('prepare-release binds weekly intent once and automatic source resolution c
     prNumber: 22000,
   });
   await writeFile(eventPath, JSON.stringify({ action: 'published', release: { body } }));
+  github.state.pullRequest = {
+    number: 22000,
+    merged: true,
+    base: { ref: 'main' },
+    head: { sha: fixtureNextOss },
+  };
   await run({
     GITHUB_EVENT_PATH: eventPath,
     GITHUB_EVENT_NAME: 'release',
@@ -135,7 +143,80 @@ test('prepare-release binds weekly intent once and automatic source resolution c
     WRITE_SOURCES: 'true',
     GITHUB_RUN_ATTEMPT: '1',
   });
+  const [asset] = github.releases.get('2.2.21').assets;
+  const record = JSON.parse(github.assets.get(asset.id).content);
+  // Cloud HEAD pins OSS merged after the cut; the record pairs with the older Cloud instead.
+  assert.equal(record.cloudSha, fixtureCloud);
+  assert.equal(record.selection, 'paired');
+});
+
+test('automatic initialization fails when no recent Cloud pins OSS inside the release', async (t) => {
+  const { github, run } = await fixture(t);
+  github.state.pairing.set(fixtureGitlink, 'diverged');
+  await assert.rejects(
+    run({ RELEASE_MODE: 'initialize', FIRST_RELEASE: 'true', GITHUB_RUN_ATTEMPT: '1' }),
+    (error) => /No recent Cloud commit/.test(error.stderr),
+  );
+  assert.equal(github.releases.get('2.2.21').assets.length, 0);
+});
+
+test('persist writes the checked candidate once and rejects a mismatched hash', async (t) => {
+  const { github, env, run } = await fixture(t);
+  await run({ RELEASE_MODE: 'initialize', FIRST_RELEASE: 'true', GITHUB_RUN_ATTEMPT: '1' });
+  assert.equal(github.releases.get('2.2.21').assets.length, 0);
+  const outputs = Object.fromEntries(
+    (await readFile(env.GITHUB_OUTPUT, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]),
+  );
+  await assert.rejects(
+    run({ SOURCES_JSON: outputs.sources_json, SOURCES_HASH: '0'.repeat(64) }, 'persist'),
+    (error) => /hash mismatch/.test(error.stderr),
+  );
+  assert.equal(github.releases.get('2.2.21').assets.length, 0);
+  const persist = { SOURCES_JSON: outputs.sources_json, SOURCES_HASH: outputs.sources_hash };
+  await run(persist, 'persist');
+  await run(persist, 'persist');
+  const [asset] = github.releases.get('2.2.21').assets;
   assert.equal(github.releases.get('2.2.21').assets.length, 1);
+  assert.equal(JSON.parse(github.assets.get(asset.id).content).cloudSha, fixtureCloud);
+});
+
+test('pair-pr pairs only ordinary release PRs into main', async (t) => {
+  const { root, env, run } = await fixture(t);
+  const eventPath = path.join(root, 'event.json');
+  const pr = {
+    number: 22000,
+    title: '🚀 release: 20261031',
+    head: { ref: 'release/weekly-20261031', sha: fixtureNextOss },
+    base: { ref: 'main' },
+  };
+  const pair = async (pullRequest) => {
+    await writeFile(eventPath, JSON.stringify({ pull_request: pullRequest }));
+    await rm(env.GITHUB_OUTPUT, { force: true });
+    await run({ GITHUB_EVENT_PATH: eventPath }, 'pair-pr');
+    return readFile(env.GITHUB_OUTPUT, 'utf8');
+  };
+  const release = await pair(pr);
+  assert.match(release, /release=true/);
+  assert.match(release, new RegExp(`cloud_sha=${fixtureCloud}`));
+  const recovery = await pair({
+    ...pr,
+    body: formatIntent({
+      schemaVersion: 1,
+      mode: 'recovery',
+      cloudSha: fixtureNextCloud,
+      recoveryBaseSha: fixtureOss,
+      overrideReason: 'paired Cloud does not compile',
+    }),
+  });
+  assert.match(recovery, new RegExp(`cloud_sha=${fixtureNextCloud}`));
+  for (const other of [
+    { ...pr, base: { ref: 'canary' } },
+    { ...pr, title: '✨ feat: something', head: { ref: 'feat/x', sha: fixtureNextOss } },
+  ])
+    assert.match(await pair(other), /release=false/);
 });
 
 test('a release intent for a different merge cannot initialize sources', async (t) => {

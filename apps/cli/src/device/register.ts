@@ -2,6 +2,7 @@ import os from 'node:os';
 
 import type { DeviceIdentity } from '@lobechat/device-identity';
 import { deriveDeviceId, deriveScopedFallbackId } from '@lobechat/device-identity';
+import { delay } from 'es-toolkit';
 
 import { createLambdaClient } from '../api/client';
 import { cliVersion } from '../pkg';
@@ -15,9 +16,9 @@ async function withWorkspaceTokenRetry<T>(operation: () => Promise<T>): Promise<
     try {
       return await operation();
     } catch (error) {
-      const delay = WORKSPACE_TOKEN_RETRY_DELAYS_MS[attempt];
-      if (delay === undefined || !isTransientNetworkError(error)) throw error;
-      await new Promise((resolve) => setTimeout(resolve, delay));
+      const retryDelayMs = WORKSPACE_TOKEN_RETRY_DELAYS_MS[attempt];
+      if (retryDelayMs === undefined || !isTransientNetworkError(error)) throw error;
+      await delay(retryDelayMs);
     }
   }
 }
@@ -36,6 +37,32 @@ export function resolveDeviceIdentity(
   if (userId) return deriveDeviceId(userId);
   return undefined;
 }
+
+/**
+ * Whether a registration was refused because the account (or workspace)
+ * already has as many own devices as its plan allows.
+ */
+export const isOwnDeviceLimitError = (error: unknown): boolean =>
+  (error as { data?: { errorData?: { code?: unknown } } } | null)?.data?.errorData?.code ===
+  'OwnDeviceLimitReached';
+
+/**
+ * The line `lh connect` prints when registration stops it. A full plan also
+ * says where to free a slot or upgrade: the personal device page, or the
+ * workspace's device settings.
+ */
+export const describeRegistrationFailure = (
+  error: unknown,
+  serverUrl: string,
+  workspaceId?: string,
+): string => {
+  const message = `Device registration failed: ${(error as Error).message}`;
+  if (!isOwnDeviceLimitError(error)) return message;
+  const where = workspaceId
+    ? "the workspace's device settings"
+    : `${serverUrl.replace(/\/+$/, '')}/settings/devices?connect=1`;
+  return `${message}\nManage your devices or upgrade your plan at ${where}.`;
+};
 
 /**
  * Register this device in the server registry. Shared by `lh login` (so the
@@ -110,6 +137,54 @@ export async function mintWorkspaceConnectToken(
 ): Promise<{ token: string; workspaceId: string }> {
   const trpc = createLambdaClient(auth, workspaceId);
   return withWorkspaceTokenRetry(() => trpc.device.mintWorkspaceConnectToken.mutate());
+}
+
+/**
+ * Mint the ticket for one remote exec session on a workspace device. The
+ * server answers only when the caller may operate that device (a private one
+ * is limited to its enrolling member and workspace owners), and the token is
+ * bound to `deviceId` for a few minutes.
+ */
+export async function mintDeviceExecToken(
+  auth: Auth,
+  workspaceId: string,
+  deviceId: string,
+): Promise<{ deviceId: string; expiresAt: string; token: string; workspaceId: string }> {
+  const trpc = createLambdaClient(auth, workspaceId);
+  return withWorkspaceTokenRetry(() => trpc.device.mintDeviceExecToken.mutate({ deviceId }));
+}
+
+/** Ask the device's managers to let the caller run commands on it (see `device.requestDeviceExec`). */
+export async function requestDeviceExec(
+  auth: Auth,
+  workspaceId: string,
+  deviceId: string,
+  command?: string,
+): Promise<
+  | { status: 'approved' }
+  | {
+      approver: { id: string; name: string | null } | null;
+      requestId: string;
+      status: 'pending';
+    }
+> {
+  const trpc = createLambdaClient(auth, workspaceId);
+  return withWorkspaceTokenRetry(() =>
+    trpc.device.requestDeviceExec.mutate({ command: command?.slice(0, 4000), deviceId }),
+  );
+}
+
+/** Where the caller's own exec request stands. */
+export async function getDeviceExecRequest(
+  auth: Auth,
+  workspaceId: string,
+  deviceId: string,
+  requestId: string,
+): Promise<{ status: 'approved' | 'expired' | 'pending' | 'rejected' | 'withdrawn' }> {
+  const trpc = createLambdaClient(auth, workspaceId);
+  return withWorkspaceTokenRetry(() =>
+    trpc.device.getDeviceExecRequest.query({ deviceId, requestId }),
+  );
 }
 
 /**

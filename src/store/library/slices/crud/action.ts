@@ -132,6 +132,17 @@ export class KnowledgeBaseCrudActionImpl {
 
   // ---- writes ------------------------------------------------------------
 
+  /**
+   * Resolves the library to open for an agent, moving in documents still waiting
+   * outside it. A library that is already complete costs no request.
+   */
+  openAgentSpace = async ({
+    agentId,
+    id,
+    pending,
+  }: Pick<AgentKnowledgeSpaceItem, 'agentId' | 'id' | 'pending'>): Promise<string> =>
+    id && !pending ? id : knowledgeBaseService.openAgentSpace(agentId);
+
   createNewKnowledgeBase = async (params: CreateKnowledgeBaseParams): Promise<string> => {
     const id = await knowledgeBaseService.createKnowledgeBase(params);
 
@@ -167,11 +178,30 @@ export class KnowledgeBaseCrudActionImpl {
   };
 
   removeKnowledgeBase = async (id: string): Promise<void> => {
-    // One optimistic removal across every loaded list surface; a failed delete
-    // rolls them all back together.
-    await this.#kbEntity.optimistic(id, 'remove', () =>
-      knowledgeBaseService.deleteKnowledgeBase(id),
+    // The overlay below only reaches copies that are already loaded. The mark
+    // also covers a list first loaded while the delete is still running.
+    this.#set(
+      (state) => ({ deletedKnowledgeBaseIds: [...state.deletedKnowledgeBaseIds, id] }),
+      false,
+      'removeKnowledgeBase/start',
     );
+
+    try {
+      // One optimistic removal across every loaded list surface; a failed delete
+      // rolls them all back together.
+      await this.#kbEntity.optimistic(id, 'remove', () =>
+        knowledgeBaseService.deleteKnowledgeBase(id),
+      );
+    } catch (error) {
+      this.#set(
+        (state) => ({
+          deletedKnowledgeBaseIds: state.deletedKnowledgeBaseIds.filter((item) => item !== id),
+        }),
+        false,
+        'removeKnowledgeBase/rollback',
+      );
+      throw error;
+    }
 
     // The library sidebar persists its tree per library: a revisit of the old
     // URL must not repaint the deleted library's rows.
@@ -197,7 +227,10 @@ export class KnowledgeBaseCrudActionImpl {
     await this.#get().refreshKnowledgeBaseList();
   };
 
-  updateKnowledgeBase = async (id: string, value: CreateKnowledgeBaseParams): Promise<void> => {
+  updateKnowledgeBase = async (
+    id: string,
+    value: Partial<CreateKnowledgeBaseParams>,
+  ): Promise<void> => {
     this.#get().internal_toggleKnowledgeBaseLoading(id, true);
     try {
       // Show the new name / description in every loaded copy at once, then

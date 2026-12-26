@@ -139,7 +139,9 @@ describe('buildConnectAgentConfig', () => {
       provider: 'deepseek-harness',
       title: 'DeepSeek Harness',
     });
-    expect(config.agencyConfig.heterogeneousProvider.command).toBeUndefined();
+    expect(
+      (config.agencyConfig.heterogeneousProvider as { command?: string }).command,
+    ).toBeUndefined();
   });
 
   it('stores a customized label as the personal name without overwriting the platform profile', () => {
@@ -198,7 +200,7 @@ describe('useAgentScan', () => {
     };
     const online = Promise.withResolvers<DeviceListItem[]>();
     refreshDevices.mockReturnValueOnce(online.promise);
-    scanAgents.mockResolvedValue({ agents: {} });
+    scanAgents.mockResolvedValue({ agents: {}, externalAgents: [] });
 
     const { result } = renderHook(() => useAgentScan({ device: sleeping, kind: 'device' }), {
       wrapper,
@@ -213,7 +215,9 @@ describe('useAgentScan', () => {
     expect(result.current.state.status).toBe('scanning');
     expect(scanAgents).not.toHaveBeenCalled();
     online.resolve([{ ...sleeping, online: true }]);
-    await waitFor(() => expect(result.current.state).toEqual({ agents: {}, status: 'success' }));
+    await waitFor(() =>
+      expect(result.current.state).toEqual({ agents: {}, externalAgents: [], status: 'success' }),
+    );
     expect(scanAgents).toHaveBeenCalledWith({ deviceId: device.deviceId });
   });
 

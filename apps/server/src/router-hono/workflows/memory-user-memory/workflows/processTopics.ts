@@ -24,7 +24,6 @@ import { appendHourlyWorkflowRunId, isHourlyMemoryExtractionCancelled } from './
 const { upstashWorkflowExtraHeaders } = parseMemoryExtractionConfig();
 const WORKFLOW_PATH = 'api/workflows/memory-user-memory/pipelines/chat-topic/process-topics';
 
-// Experience extraction is retired — see processTopic.ts.
 const CEPA_LAYERS: LayersEnum[] = [LayersEnum.Context, LayersEnum.Preference, LayersEnum.Activity];
 const IDENTITY_LAYERS: LayersEnum[] = [LayersEnum.Identity];
 const ALL_LAYERS: LayersEnum[] = [...CEPA_LAYERS, ...IDENTITY_LAYERS];
@@ -148,7 +147,7 @@ export const processTopicsHandler = (context: WorkflowContext<MemoryExtractionPa
         // user's concurrent process-topic runs stay bounded; the hard per-user, per-run topic
         // ceiling is enforced upstream in process-user-topics.
         // An explicit request keeps only the layers still extracted; a request naming nothing but
-        // the retired Experience layer has no work left and does not fan out at all.
+        // layers that are no longer extracted has no work left and does not fan out at all.
         const requestedLayers = payload.layers.length
           ? payload.layers.filter((layer) => ALL_LAYERS.includes(layer))
           : ALL_LAYERS;

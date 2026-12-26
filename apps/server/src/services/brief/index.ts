@@ -1,5 +1,6 @@
 import type { TaskStatus } from '@lobechat/types';
 
+import { onBriefResolved } from '@/business/server/brief/onBriefResolved';
 import { AgentModel } from '@/database/models/agent';
 import { BriefModel } from '@/database/models/brief';
 import { TaskModel } from '@/database/models/task';
@@ -256,6 +257,20 @@ export class BriefService {
     // carrying a `tracingId` (task-synthesized ones) participate — others (e.g.
     // signal briefs) simply have nothing to score.
     await this.recordBriefFeedback(brief, options);
+
+    // A brief raised elsewhere carries its answer back there.
+    // Its failure must not undo the user's answer, which is already written.
+    try {
+      await onBriefResolved({
+        action: options?.action,
+        brief,
+        comment: options?.comment,
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+      });
+    } catch (error) {
+      console.error('[BriefService.resolve] onBriefResolved failed', error);
+    }
 
     return brief;
   }

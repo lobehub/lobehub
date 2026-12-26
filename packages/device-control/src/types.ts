@@ -13,6 +13,10 @@ import type {
   DeviceCliUpdateState,
   InstallAgentCredentialResult,
   RemoveAgentCredentialResult,
+  VisitorDirectoriesParams,
+  VisitorDirectoriesResult,
+  VisitorFence,
+  VisitorFencedRpcParams,
 } from '@lobechat/types';
 
 // ─── Workspace scan ───
@@ -46,7 +50,7 @@ export interface WorkspaceInstructionsItem {
   content: string;
   /** Absolute path of the file; the working directory or one of its parents. */
   path: string;
-  source: 'AGENTS.md' | 'CLAUDE.md';
+  source: 'AGENTS.md' | 'AGENTS.override.md' | 'CLAUDE.md';
 }
 
 export interface InitWorkspaceResult {
@@ -69,9 +73,10 @@ export interface DiscoverAgentFilesParams {
   path: string;
   /**
    * The run's working directory, where a walk below it stops. A target
-   * outside it is walked up to its own repository root instead.
+   * outside it, or every target when omitted (`lh device exec`, which has no
+   * run), is walked up to its own repository root instead.
    */
-  root: string;
+  root?: string;
 }
 
 /**
@@ -405,9 +410,55 @@ export interface TrashLocalFilesResult {
 export interface ManagedCredentialCommandResult {
   error?: string;
   exitCode?: number;
+  /**
+   * Why there is no exit code: `isolation`, `start`, `timeout` or `output`, or one of the server's
+   * own codes when the device never answered. A plain string because the device's CLI may be older
+   * or newer than the server; treat unknown values as unexplained.
+   */
+  reason?: string;
   stderr?: string;
   stdout?: string;
   success: boolean;
+}
+
+/**
+ * The one-time device secret channel (ASC/1), served by the desktop only. Values never cross this
+ * surface: a signed request goes out, a sealed envelope comes in, a handle goes back. Request and
+ * envelope stay `unknown` here so this package does not depend on the crypto; the host validates.
+ */
+export interface DeviceSecretRpcDeps {
+  /** Drop a request nobody will answer. */
+  cancel: (params: { requestId: string }) => boolean | Promise<boolean>;
+  /** Observe the target and sign a request for it; returns the ASC request. */
+  create: (params: {
+    agentClaim?: string;
+    /**
+     * The device id to sign as. Set by the host from the connection the RPC arrived on (a
+     * workspace share has its own id), never taken from the server.
+     */
+    executorId?: string;
+    label: string;
+    runId: string;
+    target: 'secure-field' | 'terminal';
+    terminalId?: string;
+  }) => Promise<unknown>;
+  /** Open a sealed envelope for one of this device's requests; returns the handle. */
+  deliver: (params: { envelope: unknown }) => Promise<{
+    expiresAt: number;
+    handle: string;
+    usage: string;
+  }>;
+  /**
+   * Ask the person at the device whether to pair a client (its X25519 public key), showing the
+   * six-digit code their client shows. Resolves once they answer or the prompt times out.
+   */
+  pair: (params: { clientName: string; clientPublicKey: string }) => Promise<{ paired: boolean }>;
+  /** Type a held secret by handle, for the run that asked, where its request said. */
+  type: (params: {
+    handle: string;
+    runId: string;
+    terminalId?: string;
+  }) => Promise<{ message: string; ok: boolean }>;
 }
 
 export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps {
@@ -446,6 +497,8 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
   createTerminalSession?: (
     params: CreateTerminalSessionParams,
   ) => Promise<CreateTerminalSessionResult>;
+  /** One-time device secrets (desktop only). */
+  deviceSecret?: DeviceSecretRpcDeps;
   /**
    * Enroll this machine into a workspace pool: derive the workspace-scoped
    * deviceId and open a second gateway connection authenticated with `token`
@@ -455,6 +508,8 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
    * already running in workspace mode) may omit it; the dispatcher then fails
    * the RPC with a clear reason.
    */
+  /** End every running visitor session of an Agent (`lh connect` only). */
+  endVisitorSessions?: (params: Pick<VisitorFence, 'agentId'>) => Promise<void>;
   enrollWorkspace?: (params: EnrollWorkspaceParams) => Promise<EnrollWorkspaceResult>;
   /** Where this client's app update stands: current version, stage, progress. */
   getAppUpdateState?: () => Promise<AppUpdateState>;
@@ -486,6 +541,8 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
    * dispatcher fails the RPC with {@link MCP_UNSUPPORTED_MESSAGE}.
    */
   listMcpTools?: (params: ListMcpToolsParams) => Promise<ListedMcpServerTool[]>;
+  /** What each share visitor of an Agent stores on this device (`lh connect` only). */
+  listVisitorDirectories?: (params: VisitorDirectoriesParams) => Promise<VisitorDirectoriesResult>;
   /** Read raw bytes after the user explicitly approved an external publish closure. */
   readExternalAssetForPublish?: (
     params: ExternalAssetForPublishParams,
@@ -501,10 +558,23 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
   readTerminal?: (params: ReadTerminalParams) => Promise<ReadTerminalResult>;
   /** Delete an installed agent credential and its managed config. Idempotent. */
   removeAgentCredential?: (params: unknown) => Promise<RemoveAgentCredentialResult>;
+  /** End a visitor's session and delete their directory (`lh connect` only). */
+  removeVisitorDirectory?: (
+    params: Pick<VisitorFence, 'agentId' | 'visitorUserId'>,
+  ) => Promise<void>;
   resizeTerminal?: (params: ResizeTerminalParams) => Promise<void>;
+  /**
+   * Quit and reopen the app, for a state only a fresh process clears (macOS
+   * keeps refusing local network traffic to a process that was running when
+   * the app's identity changed). Resolves before the app quits so the response
+   * still reaches the caller.
+   */
+  restartApp?: () => Promise<RestartAppResult>;
   restartCli?: (params: DeviceCliRestartParams) => Promise<DeviceCliUpdateState>;
   /** Only `lh connect --managed` has an identity that may redeem a command. */
   runManagedCredentialCommand?: (ticket: string) => Promise<ManagedCredentialCommandResult>;
+  /** Run one of a share visitor's RPCs behind the visitor fence (`lh connect` only). */
+  runVisitorFencedRpc?: (params: VisitorFencedRpcParams) => Promise<unknown>;
   /** Search project files without shipping the whole index to the caller. */
   searchProjectFiles: (params: ProjectFileSearchParams) => Promise<ProjectFileSearchResult>;
   /**
@@ -684,6 +754,10 @@ export interface AppUpdateState {
 export interface InstallAppUpdateResult {
   /** Version the client restarts into. */
   targetVersion: string;
+}
+
+export interface RestartAppResult {
+  restarting: true;
 }
 
 // ─── Interactive terminal (PTY) ───

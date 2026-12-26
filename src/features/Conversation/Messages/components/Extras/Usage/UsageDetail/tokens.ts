@@ -1,7 +1,11 @@
 import { type ModelUsage } from '@lobechat/types';
 import { type LobeDefaultAiModelListItem } from 'model-bank';
 
-import { getAudioInputUnitRate, getAudioOutputUnitRate } from '@/utils/pricing';
+import {
+  getAudioInputUnitRate,
+  getAudioOutputUnitRate,
+  weighCacheWriteTokens,
+} from '@/utils/pricing';
 
 import { getPrice } from './pricing';
 
@@ -60,7 +64,7 @@ export const getDetailsToken = (usage: ModelUsage, modelCard?: LobeDefaultAiMode
   ) as number;
 
   const inputWriteCachedCost = !!inputWriteCacheTokens
-    ? (calcCost(inputWriteCacheTokens, formatPrice.writeCacheInput) as number)
+    ? (calcCost(weighCacheWriteTokens(usage), formatPrice.writeCacheInput) as number)
     : 0;
 
   const totalOutputCost = (

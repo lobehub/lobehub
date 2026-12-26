@@ -11,6 +11,7 @@ import debug from 'debug';
 import { sha256 } from 'js-sha256';
 
 import { FileModel } from '@/database/models/file';
+import { VISITOR_EXPORT_PREFIX } from '@/database/utils/visitorFile';
 import { redisService } from '@/server/services/redis';
 
 import {
@@ -45,6 +46,9 @@ const log = debug('lobe-server:sandbox:service');
 
 /** `readLocalFile` is the legacy name still used by ComputerRuntime and remote sandboxes. */
 const READ_FILE_TOOL_NAMES = new Set(['readFile', 'readLocalFile']);
+
+/** One object-key path segment: path separators become `_`. */
+const toKeySegment = (value: string) => value.replaceAll(/[/\\]/g, '_');
 
 export class SandboxMiddlewareService implements SandboxService {
   readonly capabilities: SandboxProviderCapabilities;
@@ -290,6 +294,7 @@ export class SandboxMiddlewareService implements SandboxService {
       ...(this.options.agentShareVisitor
         ? { metadata: { agentShare: this.options.agentShareVisitor } }
         : {}),
+      modelPreview: true,
       storageName: `${randomUUID()}-${filename}`,
     });
 
@@ -348,7 +353,12 @@ export class SandboxMiddlewareService implements SandboxService {
 
     try {
       const fileModel = new FileModel(serverDB, userId);
-      const files = selectSandboxInitFiles(await fileModel.findFilesToInitInSandbox(topicId));
+      const { visitorFileOwner } = this.options;
+      const files = selectSandboxInitFiles(
+        visitorFileOwner
+          ? await fileModel.findFilesToInitInSandbox(topicId, visitorFileOwner)
+          : await fileModel.findFilesToInitInSandbox(topicId),
+      );
 
       if (files.length === 0) return;
 
@@ -384,14 +394,21 @@ export class SandboxMiddlewareService implements SandboxService {
 
   async exportAndUploadFile(
     path: string,
-    filename: string,
+    requestedFilename: string,
     options?: {
       /** Server-owned file-record metadata, e.g. Agent Share provenance. */
       metadata?: Record<string, unknown>;
+      modelPreview?: boolean;
       storageName?: string;
     },
   ): Promise<SandboxExportFileResult> {
-    const { fileService, topicId } = this.options;
+    const { fileService, topicId, visitorFileOwner } = this.options;
+    // The name usually comes from a tool argument the model may leave out; the
+    // file record's `name` is NOT NULL, so fall back to the exported file's own.
+    const filename =
+      typeof requestedFilename === 'string' && requestedFilename.trim()
+        ? requestedFilename
+        : posixPath.basename(path ?? '') || 'exported_file';
 
     if (!fileService) {
       return {
@@ -421,8 +438,16 @@ export class SandboxMiddlewareService implements SandboxService {
     try {
       const now = Date.now();
       const today = new Date(now).toISOString().split('T')[0];
-      const key = `code-interpreter-exports/${today}/${topicId}/${storageName}`;
-      const upload = await fileService.createPreSignedUpload(key);
+      // Both segments come from the caller; a path separator in either would
+      // let the key leave this topic's folder, so each stays one segment.
+      // A visitor upload owns a fresh key even on retry, so a refused attempt's
+      // cleanup can never delete another attempt's successful export.
+      const key = visitorFileOwner
+        ? `${VISITOR_EXPORT_PREFIX}${toKeySegment(topicId)}/${randomUUID()}-${toKeySegment(filename)}`
+        : `code-interpreter-exports/${today}/${toKeySegment(topicId)}/${toKeySegment(storageName)}`;
+      const upload = visitorFileOwner
+        ? await fileService.createPreSignedUpload(key, { private: true })
+        : await fileService.createPreSignedUpload(key);
 
       const exported = await this.provider.exportFileToUploadUrl({
         filename,
@@ -450,16 +475,15 @@ export class SandboxMiddlewareService implements SandboxService {
         String(exported.result?.mimeType || '') ||
         String(exported.result?.mime_type || '') ||
         'application/octet-stream';
-      const fileHash = sha256(key + now.toString());
-
-      const { fileId, url } = await fileService.createFileRecord({
-        fileHash,
-        fileType: mimeType,
-        ...(options?.metadata ? { metadata: options.metadata } : {}),
-        name: filename,
-        size: fileSize,
-        url: key,
-      });
+      const record = { fileType: mimeType, name: filename, size: fileSize, url: key };
+      const { fileId, url } = visitorFileOwner
+        ? await fileService.createVisitorExport(record)
+        : await fileService.createFileRecord({
+            ...record,
+            fileHash: sha256(key + now.toString()),
+            ...(options?.metadata ? { metadata: options.metadata } : {}),
+            ref: { kind: 'sandbox', type: 'other' },
+          });
 
       // The export read the file, so the sandbox it lives in is still there —
       // a download or an image preview counts like any other call into it.
@@ -472,9 +496,22 @@ export class SandboxMiddlewareService implements SandboxService {
         mimeType,
         size: fileSize,
         success: true,
-        url,
+        url:
+          visitorFileOwner && options?.modelPreview
+            ? await fileService.createCachedPreSignedUrlForPreview(key)
+            : url,
       };
     } catch (error) {
+      // A storage or database failure, not a refused export: keep it visible in
+      // production. Name and code only — a query error's message carries the
+      // row's values (file name, path).
+      const { cause, name } = error as { cause?: { code?: unknown }; name?: string };
+      console.error(
+        '[sandbox] exportAndUploadFile failed (topicId=%s, error=%s, code=%s)',
+        topicId,
+        name ?? 'unknown',
+        cause?.code ?? (error as { code?: unknown }).code ?? 'unknown',
+      );
       log('Error exporting file: %O', error);
 
       return {
@@ -504,15 +541,27 @@ export const normalizeSandboxCommandResult = (
 
   const raw = result.result || {};
   const rawExitCode = raw.exitCode ?? raw.exit_code;
-  const exitCode = typeof rawExitCode === 'number' ? rawExitCode : 0;
+  const reportedExitCode = typeof rawExitCode === 'number' ? rawExitCode : undefined;
+  // A command that outlived the provider's wait (or a poll that caught it mid-run)
+  // has no exit code yet. Reporting it as exit 0 would claim it finished.
+  const running = raw.running === true || (raw.running !== false && reportedExitCode === undefined);
   const output = String(raw.stdout || raw.output || '');
   const stderr = raw.stderr === undefined ? undefined : String(raw.stderr);
-  const success = typeof raw.success === 'boolean' ? raw.success : exitCode === 0;
+  const success =
+    typeof raw.success === 'boolean' ? raw.success : running || reportedExitCode === 0;
+  const exitCode = running ? undefined : (reportedExitCode ?? (success ? 0 : 1));
+  const shellId =
+    typeof raw.commandId === 'string'
+      ? raw.commandId
+      : typeof raw.shell_id === 'string'
+        ? raw.shell_id
+        : undefined;
 
   return {
     ...sessionState,
-    exitCode,
+    ...(exitCode !== undefined && { exitCode }),
     output,
+    ...(running && shellId && { shellId }),
     stderr,
     success,
   };

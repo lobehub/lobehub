@@ -1,0 +1,47 @@
+syntax = "proto3";
+
+package lobehub.oidc.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// GrantService shows and revokes what users have authorized.
+service GrantService {
+  rpc ListGrants(ListGrantsRequest) returns (ListGrantsResponse);
+  // Revokes one grant and every token issued under it. Returns NOT_FOUND when
+  // the account has no such grant.
+  rpc RevokeGrant(RevokeGrantRequest) returns (RevokeGrantResponse);
+  // Revokes every grant, token and session of an account.
+  rpc RevokeUser(RevokeUserRequest) returns (RevokeUserResponse);
+}
+
+message Grant {
+  string id = 1;
+  string client_id = 2;
+  repeated string scopes = 3;
+  // Scopes by resource, separated by spaces.
+  map<string, string> resources = 4;
+  google.protobuf.Timestamp created_at = 5;
+  // The issuer in the tokens of this grant.
+  string issuer = 6;
+}
+
+message ListGrantsRequest {
+  string account_id = 1;
+}
+
+message ListGrantsResponse {
+  repeated Grant grants = 1;
+}
+
+message RevokeGrantRequest {
+  string account_id = 1;
+  string grant_id = 2;
+}
+
+message RevokeGrantResponse {}
+
+message RevokeUserRequest {
+  string account_id = 1;
+}
+
+message RevokeUserResponse {}

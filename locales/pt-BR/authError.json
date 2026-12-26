@@ -4,6 +4,7 @@
   "actions.retry": "Fazer login novamente",
   "codes.ACCOUNT_ALREADY_LINKED_TO_DIFFERENT_USER": "Esta conta já está vinculada a outro usuário",
   "codes.ACCOUNT_NOT_FOUND": "Conta não encontrada",
+  "codes.BANNED_USER": "Esta conta foi banida. Entre em contato com o suporte se você achar que isso é um engano",
   "codes.BLOCKED_DOMAIN": "Não há suporte para cadastros com este domínio de e-mail. Use um provedor de e-mail conhecido, como Gmail ou Outlook.",
   "codes.BLOCKED_MULTI_LEVEL_DOMAIN": "Não há suporte para cadastros com este domínio de e-mail. Use um provedor de e-mail conhecido, como Gmail ou Outlook.",
   "codes.CREDENTIAL_ACCOUNT_NOT_FOUND": "Conta de credencial não existe",

@@ -124,6 +124,10 @@ export function registerHandlers(
           });
           return;
         }
+        if (parsed.name === 'mode') {
+          await replyToSender(systemStrings.unknownCommand(parsed.name));
+          return;
+        }
         // Unknown slash text — pass through to the agent so legitimate
         // "/foo" prompts the user typed still reach them.
       }
@@ -380,8 +384,10 @@ export function registerHandlers(
   const supportsNativeSlashCommands =
     binder.replyPrivately !== undefined || creds.platform === 'telegram';
   if (supportsNativeSlashCommands) {
-    const slashPaths = commands.map((cmd) => `/${cmd.name}`);
-    bot.onSlashCommand(slashPaths, async (event) => {
+    // Register a catch-all slash handler so retired or cached commands (such as
+    // `/mode` on Discord/Slack) still reach `handleSlashCommand`, reply with
+    // `unknownCommand`, and settle Discord's deferred Type 5 interaction.
+    bot.onSlashCommand(async (event) => {
       await handleSlashCommand(deps, { binder, bot, client, creds, event, serverDB });
     });
   }
@@ -463,6 +469,7 @@ export async function dispatchToAgent(
           ? `messenger-${platform}-${link.tenantId}`
           : `messenger-${platform}`,
         authorUserId: message.author?.userId,
+        isDirectMessage: thread.isDM === true,
         operatorUserId: link.platformUserId,
         platform,
         platformThreadId: thread.id,

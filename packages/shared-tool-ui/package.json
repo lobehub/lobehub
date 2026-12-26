@@ -6,6 +6,7 @@
     ".": "./src/index.ts",
     "./ask-user": "./src/AskUserQuestion/index.ts",
     "./components": "./src/components/index.ts",
+    "./device-command": "./src/utils/deviceCommand.ts",
     "./goal-command": "./src/utils/goalCommand.ts",
     "./inspectors": "./src/Inspector/index.ts",
     "./inspectors/github-labels": "./src/Inspector/GitHub/labels.ts",
@@ -14,7 +15,8 @@
     "./renders": "./src/Render/index.ts",
     "./run-command": "./src/utils/runCommand.ts",
     "./secret-input": "./src/SecretInput/index.ts",
-    "./styles": "./src/styles.ts"
+    "./styles": "./src/styles.ts",
+    "./tool-result": "./src/ToolResult/index.ts"
   },
   "dependencies": {
     "@lobechat/const": "workspace:*",

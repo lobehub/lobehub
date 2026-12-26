@@ -16,6 +16,7 @@ import * as taskCallback from './taskCallback';
 import * as trash from './trash';
 import * as update from './update';
 
+export type { AutoMemoryTopic } from './memoryExtractor';
 export type { OwnedWorktreeTopicRow } from './ownedWorktree';
 export { getTopicDeviceId } from './runningOperation';
 export { hasLiveTaskCallbackReservation } from './taskCallback';
@@ -109,6 +110,17 @@ export class TopicModel {
   }
 
   /**
+   * Whether this instance was opted in to share-visitor topics (see
+   * {@link TopicModelOptions.includeShareVisitor}). Run pipelines read it so a
+   * server entry point that drives a visitor topic (an Agent share run, or a
+   * Channel run of a personal Agent connected to a workspace group) is not
+   * rejected by the guards that keep ordinary runs off visitor topics.
+   */
+  get includesShareVisitors(): boolean {
+    return this.ctx.includeShareVisitor ?? false;
+  }
+
+  /**
    * Binds an operation module function to this instance's context. The context
    * is read at call time, so the bound methods can be class fields even though
    * the context is assigned in the constructor body.
@@ -128,6 +140,7 @@ export class TopicModel {
   findById = this.withContext(find.findById);
   resolveConversationMode = this.withContext(update.resolveConversationMode);
   findOwnTopicById = this.withContext(find.findOwnTopicById);
+  findReadableGuestRun = this.withContext(find.findReadableGuestRun);
   findShareVisitorTopicIds = this.withContext(find.findShareVisitorTopicIds);
   findByIds = this.withContext(find.findByIds);
   findOwnTopicsByIds = this.withContext(find.findOwnTopicsByIds);
@@ -223,6 +236,10 @@ export class TopicModel {
   listTopicsForMemoryExtractor = this.withContext(memoryExtractor.listTopicsForMemoryExtractor);
   countTopicsForMemoryExtractor = this.withContext(memoryExtractor.countTopicsForMemoryExtractor);
   resetMemoryExtractStatus = this.withContext(memoryExtractor.resetMemoryExtractStatus);
+  listTopicsForAutoMemory = this.withContext(memoryExtractor.listTopicsForAutoMemory);
+  listAutoMemoryMessages = this.withContext(memoryExtractor.listAutoMemoryMessages);
+  claimAutoMemoryTopic = this.withContext(memoryExtractor.claimAutoMemoryTopic);
+  settleAutoMemoryTopic = this.withContext(memoryExtractor.settleAutoMemoryTopic);
 
   // **************** Scheduled run (backend cron) *************** //
 

@@ -5,8 +5,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { agentSkillsRouter } from './agentSkills';
 
 const mocks = vi.hoisted(() => ({
+  checkMoveToAgent: vi.fn(),
+  deleteAgentSkill: vi.fn(),
+  deleteLibrarySkill: vi.fn(),
+  findLibrarySkill: vi.fn(),
   getAgentSkill: vi.fn(),
+  locateAgentSkill: vi.fn(),
   listAgentSkills: vi.fn(),
+  moveSkillToAgent: vi.fn(),
   promoteAgentSkill: vi.fn(),
   registryConstructor: vi.fn(),
 }));
@@ -41,7 +47,16 @@ vi.mock('@/business/server/trpc-middlewares/rbacPermission', async () => {
       }),
   };
 });
-vi.mock('@/database/models/agentSkill', () => ({ AgentSkillModel: class {} }));
+vi.mock('@/database/models/agentSkill', () => ({
+  AgentSkillModel: class {
+    findById = mocks.findLibrarySkill;
+  },
+}));
+vi.mock('@/database/repositories/agentSkillDeletion', () => ({
+  AgentSkillDeletionRepository: class {
+    deleteSkill = mocks.deleteLibrarySkill;
+  },
+}));
 vi.mock('@/database/models/file', () => ({ FileModel: class {} }));
 vi.mock('@/server/services/file', () => ({ FileService: class {} }));
 vi.mock('@/server/services/market', () => ({ MarketService: class {} }));
@@ -72,8 +87,12 @@ vi.mock('@/server/services/skillRegistry', () => {
       constructor(...args: unknown[]) {
         mocks.registryConstructor(...args);
       }
+      checkMoveToAgent = mocks.checkMoveToAgent;
+      deleteAgentSkill = mocks.deleteAgentSkill;
       getAgentSkill = mocks.getAgentSkill;
+      locateAgentSkill = mocks.locateAgentSkill;
       listAgentSkills = mocks.listAgentSkills;
+      moveSkillToAgent = mocks.moveSkillToAgent;
       promoteAgentSkill = mocks.promoteAgentSkill;
     },
   };
@@ -257,5 +276,127 @@ describe('agentSkills.promoteAgentOwned', () => {
     await expect(
       caller().promoteAgentOwned({ agentId: 'agent-1', id: 'skill-2', visibility: 'private' }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+});
+
+describe('agentSkills.moveToAgentOwned', () => {
+  const input = { agentId: 'agent-1', id: 'skill-1' };
+  const librarySkill = { id: 'skill-1', identifier: 'papercraft', name: 'papercraft' };
+
+  it('moves a skill the member added themselves', async () => {
+    mocks.findLibrarySkill.mockResolvedValue({ ...librarySkill, userId: 'user' });
+    mocks.moveSkillToAgent.mockResolvedValue({
+      ...librarySkill,
+      identifier: 'agent-skills:papercraft',
+    });
+
+    await expect(caller().moveToAgentOwned(input)).resolves.toEqual({
+      id: 'skill-1',
+      identifier: 'agent-skills:papercraft',
+      name: 'papercraft',
+    });
+    expect(mocks.moveSkillToAgent).toHaveBeenCalledWith('agent-1', 'skill-1');
+  });
+
+  it("refuses a member another member's skill, for the check and the move", async () => {
+    mocks.findLibrarySkill.mockResolvedValue({ ...librarySkill, userId: 'someone-else' });
+
+    await expect(caller().moveToAgentOwned(input)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(caller().checkMoveToAgentOwned(input)).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    expect(mocks.moveSkillToAgent).not.toHaveBeenCalled();
+    expect(mocks.checkMoveToAgent).not.toHaveBeenCalled();
+  });
+
+  it('keeps workspace viewers out', async () => {
+    await expect(caller({ workspaceRole: 'viewer' }).moveToAgentOwned(input)).rejects.toMatchObject(
+      { code: 'FORBIDDEN' },
+    );
+    expect(mocks.moveSkillToAgent).not.toHaveBeenCalled();
+  });
+
+  it('answers NOT_FOUND for a skill the library does not have', async () => {
+    mocks.findLibrarySkill.mockResolvedValue(undefined);
+
+    await expect(caller().moveToAgentOwned(input)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it.each(['IN_USE', 'NAME_TAKEN'])('reports %s as CONFLICT', async (code) => {
+    mocks.findLibrarySkill.mockResolvedValue({ ...librarySkill, userId: 'user' });
+    mocks.moveSkillToAgent.mockRejectedValue(new SkillRegistryError(code, 'no'));
+
+    await expect(caller().moveToAgentOwned(input)).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+
+  it('answers the check with the blocker, or null', async () => {
+    mocks.findLibrarySkill.mockResolvedValue({ ...librarySkill, userId: 'user' });
+    mocks.checkMoveToAgent.mockResolvedValueOnce({ agents: [], hidden: 1, kind: 'in-use' });
+    await expect(caller().checkMoveToAgentOwned(input)).resolves.toMatchObject({ hidden: 1 });
+
+    mocks.checkMoveToAgent.mockResolvedValueOnce(undefined);
+    await expect(caller().checkMoveToAgentOwned(input)).resolves.toBeNull();
+  });
+});
+
+describe('agentSkills.deleteAgentOwned', () => {
+  it('deletes the skill through the registry', async () => {
+    mocks.deleteAgentSkill.mockResolvedValue(ownedSkill);
+
+    await expect(caller().deleteAgentOwned({ agentId: 'agent-1', id: 'skill-1' })).resolves.toEqual(
+      { success: true },
+    );
+    expect(mocks.deleteAgentSkill).toHaveBeenCalledWith('agent-1', 'skill-1');
+  });
+
+  it('keeps workspace viewers out', async () => {
+    await expect(
+      caller({ workspaceRole: 'viewer' }).deleteAgentOwned({ agentId: 'agent-1', id: 'skill-1' }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(mocks.deleteAgentSkill).not.toHaveBeenCalled();
+  });
+
+  it("refuses a member deleting another member's agent skill", async () => {
+    mocks.deleteAgentSkill.mockRejectedValue(new SkillRegistryError('FORBIDDEN', 'not yours'));
+
+    await expect(
+      caller().deleteAgentOwned({ agentId: 'agent-of-other-member', id: 'skill-1' }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+});
+
+describe('agentSkills.delete', () => {
+  it('deletes an agent-owned skill the library reader cannot see', async () => {
+    mocks.findLibrarySkill.mockResolvedValue(undefined);
+    mocks.locateAgentSkill.mockResolvedValue({ agentId: 'agent-1', id: 'skill-1', name: 'x' });
+    mocks.deleteAgentSkill.mockResolvedValue(ownedSkill);
+
+    await expect(caller().delete({ id: 'skill-1' })).resolves.toEqual({ success: true });
+    expect(mocks.deleteAgentSkill).toHaveBeenCalledWith('agent-1', 'skill-1');
+    expect(mocks.deleteLibrarySkill).not.toHaveBeenCalled();
+  });
+
+  it('reports success: false when no skill has the id', async () => {
+    mocks.findLibrarySkill.mockResolvedValue(undefined);
+    mocks.locateAgentSkill.mockRejectedValue(new SkillRegistryError('NOT_FOUND', 'none'));
+
+    await expect(caller().delete({ id: 'missing' })).resolves.toEqual({ success: false });
+    expect(mocks.deleteAgentSkill).not.toHaveBeenCalled();
+  });
+
+  it("refuses an agent-owned skill of an agent the caller can't manage", async () => {
+    mocks.findLibrarySkill.mockResolvedValue(undefined);
+    mocks.locateAgentSkill.mockResolvedValue({ agentId: 'agent-2', id: 'skill-1', name: 'x' });
+    mocks.deleteAgentSkill.mockRejectedValue(new SkillRegistryError('FORBIDDEN', 'not yours'));
+
+    await expect(caller().delete({ id: 'skill-1' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('still deletes a library skill through the deletion repository', async () => {
+    mocks.findLibrarySkill.mockResolvedValue({ id: 'lib-1', userId: 'user' });
+    mocks.deleteLibrarySkill.mockResolvedValue({ droppedZips: [], success: true });
+
+    await expect(caller().delete({ id: 'lib-1' })).resolves.toEqual({ success: true });
+    expect(mocks.locateAgentSkill).not.toHaveBeenCalled();
   });
 });

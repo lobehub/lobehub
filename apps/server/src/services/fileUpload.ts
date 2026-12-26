@@ -59,7 +59,13 @@ export class FileUploadService {
   touchActive = async (pathname: string): Promise<FileUploadItem | undefined> =>
     this.model.touchActive(pathname, new Date(Date.now() + FILE_UPLOAD_SESSION_TTL));
 
-  assertActiveOrLegacy = async (pathname: string): Promise<FileUploadItem | undefined> => {
+  /**
+   * The caller's active upload session for `pathname`, kept alive for the read
+   * that follows. Every upload the app makes opens a session first, so a
+   * pathname without one is not an upload of this caller and is refused rather
+   * than read straight from storage.
+   */
+  assertActive = async (pathname: string): Promise<FileUploadItem> => {
     const active = await this.touchActive(pathname);
     if (active) return active;
 
@@ -74,7 +80,7 @@ export class FileUploadService {
       });
     }
 
-    return undefined;
+    throw new TRPCError({ code: 'CONFLICT', message: 'Upload session is not active' });
   };
 
   release = async (pathname: string): Promise<boolean> => {

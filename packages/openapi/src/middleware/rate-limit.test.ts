@@ -8,8 +8,15 @@ import { requestIdMiddleware } from './request-id';
 const { hitRateLimit } = vi.hoisted(() => ({ hitRateLimit: vi.fn() }));
 vi.mock('@/server/services/redis', () => ({ redisService: { openapi: { hitRateLimit } } }));
 
+interface TestHonoEnv {
+  Variables: {
+    authData: { apiKeyId: number } | null;
+    authType: string | null;
+  };
+}
+
 const createApp = (auth: { apiKeyId?: number; authType: string | null }) => {
-  const app = new Hono();
+  const app = new Hono<TestHonoEnv>();
   app.use('*', requestIdMiddleware);
   app.use('*', async (c, next) => {
     c.set('authType', auth.authType);

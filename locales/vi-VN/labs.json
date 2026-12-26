@@ -28,8 +28,6 @@
   "features.imessage.title": "Kênh iMessage",
   "features.inAppBrowser.desc": "Hiển thị tab Trình duyệt trong bảng điều khiển bên của cuộc trò chuyện: một trình duyệt nhúng mở kết quả tìm kiếm tại chỗ và cho phép nhân viên hỗ trợ duyệt web một cách rõ ràng.",
   "features.inAppBrowser.title": "Trình duyệt trong ứng dụng",
-  "features.messageTextSelectionActions.desc": "Hiển thị hành động nhanh khi chọn văn bản trong tin nhắn trò chuyện để văn bản được chọn có thể được thêm vào ngữ cảnh cuộc trò chuyện tiếp theo.",
-  "features.messageTextSelectionActions.title": "Hành Động Chọn Văn Bản Tin Nhắn",
   "features.oauthApps.desc": "Hiển thị quản lý ứng dụng OAuth trong cài đặt cá nhân và không gian làm việc. Tính năng này bị ẩn theo mặc định.",
   "features.oauthApps.title": "Ứng dụng OAuth",
   "features.pageCollab.desc": "Cùng nhau chỉnh sửa các trang trong không gian làm việc theo thời gian thực và xem những ai khác đang ở trên trang. Khi tắt, các trang vẫn lưu bình thường và hiển thị thay đổi của đồng đội sau khi làm mới.",

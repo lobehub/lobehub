@@ -6,10 +6,12 @@ import pc from 'picocolors';
 
 import { getTrpcClient } from '../api/client';
 import { colorStatus, readOperationStatus } from '../utils/agentRunOutcome';
+import { registerCommandWithAliases } from '../utils/commandAlias';
 import { confirm, outputJson, printTable, truncate } from '../utils/format';
 import { log } from '../utils/logger';
-import { registerAgentAccountCommand, registerAgentInboxCommand } from './agent/account';
+import { registerAgentAccountCommand, registerAgentEmailCommand } from './agent/account';
 import { registerAgentConnectCommand } from './agent/connect';
+import { registerAgentDatabaseCommand } from './agent/db';
 import { registerAgentExecCommand } from './agent/exec';
 import { registerAgentMoveCommands } from './agent/move';
 import { resolveAgentId } from './agent/resolveAgentId';
@@ -61,10 +63,14 @@ interface AgentListOptions {
 }
 
 export function registerAgentCommand(program: Command) {
-  const agent = program.command('agent').description('Manage agents');
+  const agent = program
+    .command('agent')
+    .description(
+      "Manage agents, including each agent's own mail address (open one with `agent account provision`, read it with `agent email`)",
+    );
   registerAgentSpaceFsCommand(agent);
   registerAgentAccountCommand(agent);
-  registerAgentInboxCommand(agent);
+  registerAgentEmailCommand(agent);
 
   // ── list ──────────────────────────────────────────────
 
@@ -199,7 +205,8 @@ export function registerAgentCommand(program: Command) {
   agent
     .command('create')
     .description('Create a new agent')
-    .option('-t, --title <title>', 'Agent title')
+    .option('-n, --name <name>', 'Agent name: what people call it, e.g. "Alice"')
+    .option('-t, --title <title>', 'Agent title: its role, e.g. "Growth Analyst"')
     .option('-d, --description <desc>', 'Agent description')
     .option('-m, --model <model>', 'Model ID')
     .option('-p, --provider <provider>', 'Provider ID')
@@ -223,6 +230,7 @@ export function registerAgentCommand(program: Command) {
         group?: string;
         json?: string | boolean;
         model?: string;
+        name?: string;
         provider?: string;
         systemRole?: string;
         tag?: string[];
@@ -233,6 +241,7 @@ export function registerAgentCommand(program: Command) {
         const buildUrl = await resolveAppUrlBuilder(client);
 
         const config: Record<string, any> = {};
+        if (options.name) config.name = options.name;
         if (options.title) config.title = options.title;
         if (options.description) config.description = options.description;
         if (options.model) config.model = options.model;
@@ -270,6 +279,7 @@ export function registerAgentCommand(program: Command) {
             {
               id: agentId,
               ...(r.sessionId ? { sessionId: r.sessionId } : {}),
+              name: created?.name ?? options.name ?? null,
               title: created?.title ?? options.title ?? null,
               url,
               visibility: created?.visibility ?? null,
@@ -294,11 +304,16 @@ export function registerAgentCommand(program: Command) {
     .alias('update')
     .description('Update agent configuration')
     .option('--slug <slug>', 'Agent slug (e.g. inbox)')
-    .option('-t, --title <title>', 'New title')
+    .option('-n, --name <name>', 'New name: what people call the agent, e.g. "Alice"')
+    .option('-t, --title <title>', 'New title: its role, e.g. "Growth Analyst"')
     .option('-d, --description <desc>', 'New description')
     .option('-m, --model <model>', 'New model ID')
     .option('-p, --provider <provider>', 'New provider ID')
     .option('-s, --system-role <role>', 'New system role prompt')
+    .option(
+      '--speaking-style <style>',
+      'How the agent talks: tone, wording, catchphrases (at most 500 characters, "" to remove)',
+    )
     .option('--graph-file <path>', 'AgentGraph JSON file')
     .option('--enable-graph', 'Enable graph runtime')
     .option('--disable-graph', 'Disable graph runtime')
@@ -323,8 +338,10 @@ export function registerAgentCommand(program: Command) {
           graphFile?: string;
           json?: string | boolean;
           model?: string;
+          name?: string;
           provider?: string;
           slug?: string;
+          speakingStyle?: string;
           systemRole?: string;
           title?: string;
         },
@@ -343,11 +360,18 @@ export function registerAgentCommand(program: Command) {
           }
         }
 
+        if (options.name) value.name = options.name;
         if (options.title) value.title = options.title;
         if (options.description) value.description = options.description;
         if (options.model) value.model = options.model;
         if (options.provider) value.provider = options.provider;
         if (options.systemRole) value.systemRole = options.systemRole;
+        // An empty string is meaningful: it removes the style.
+        if (options.speakingStyle !== undefined)
+          value.chatConfig = {
+            ...(value.chatConfig as object | undefined),
+            speakingStyle: options.speakingStyle.trim(),
+          };
 
         if (options.enableGraph && options.disableGraph) {
           log.error('Use either --enable-graph or --disable-graph, not both.');
@@ -392,7 +416,7 @@ export function registerAgentCommand(program: Command) {
 
         if (Object.keys(value).length === 0) {
           log.error(
-            'No changes specified. Use --title, --description, --model, --provider, --system-role, --graph-file, --enable-graph, --disable-graph, --agency-config-file, or --config-file.',
+            'No changes specified. Use --name, --title, --description, --model, --provider, --system-role, --graph-file, --enable-graph, --disable-graph, --agency-config-file, or --config-file.',
           );
           process.exit(1);
           return;
@@ -491,183 +515,245 @@ export function registerAgentCommand(program: Command) {
 
   registerAgentConnectCommand(agent);
 
-  // ── kb-files ───────────────────────────────────────
+  // ── db ────────────────────────────────────────────────
 
-  agent
-    .command('kb-files [agentId]')
-    .description('List knowledge bases and files associated with an agent')
-    .option('-s, --slug <slug>', 'Agent slug')
-    .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
-    .action(
-      async (
-        agentIdArg: string | undefined,
-        options: { json?: string | boolean; slug?: string },
-      ) => {
-        const client = await getTrpcClient();
-        const agentId = await resolveAgentId(client, { agentId: agentIdArg, slug: options.slug });
-        const items = await client.agent.getKnowledgeBasesAndFiles.query({ agentId });
+  registerAgentDatabaseCommand(agent);
 
-        if (options.json !== undefined) {
-          const fields = typeof options.json === 'string' ? options.json : undefined;
-          outputJson(items, fields);
-          return;
-        }
+  // ── file ───────────────────────────────────────────
 
-        const list = Array.isArray(items) ? items : [];
-        if (list.length === 0) {
-          console.log('No knowledge bases or files found.');
-          return;
-        }
+  const agentFile = agent.command('file').description('Manage files associated with an agent');
 
-        const rows = list.map((item: any) => [
-          item.id || '',
-          truncate(item.name || '', 40),
-          item.type || '',
-          item.enabled ? 'enabled' : 'disabled',
-        ]);
+  registerCommandWithAliases(
+    agentFile,
+    'list [agentId]',
+    (cmd) =>
+      cmd
+        .description('List knowledge bases and files associated with an agent')
+        .option('-s, --slug <slug>', 'Agent slug')
+        .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
+        .action(
+          async (
+            agentIdArg: string | undefined,
+            options: { json?: string | boolean; slug?: string },
+          ) => {
+            const client = await getTrpcClient();
+            const agentId = await resolveAgentId(client, {
+              agentId: agentIdArg,
+              slug: options.slug,
+            });
+            const items = await client.agent.getKnowledgeBasesAndFiles.query({ agentId });
 
-        printTable(rows, ['ID', 'NAME', 'TYPE', 'STATUS']);
-      },
+            if (options.json !== undefined) {
+              const fields = typeof options.json === 'string' ? options.json : undefined;
+              outputJson(items, fields);
+              return;
+            }
+
+            const list = Array.isArray(items) ? items : [];
+            if (list.length === 0) {
+              console.log('No knowledge bases or files found.');
+              return;
+            }
+
+            const rows = list.map((item: any) => [
+              item.id || '',
+              truncate(item.name || '', 40),
+              item.type || '',
+              item.enabled ? 'enabled' : 'disabled',
+            ]);
+
+            printTable(rows, ['ID', 'NAME', 'TYPE', 'STATUS']);
+          },
+        ),
+    [{ nameAndArgs: 'kb-files [agentId]', parent: agent }],
+  );
+
+  registerCommandWithAliases(
+    agentFile,
+    'add [agentId]',
+    (cmd) =>
+      cmd
+        .description('Associate files with an agent')
+        .option('-s, --slug <slug>', 'Agent slug')
+        .requiredOption('--file-ids <ids>', 'Comma-separated file IDs')
+        .option('--enabled', 'Enable files immediately')
+        .action(
+          async (
+            agentIdArg: string | undefined,
+            options: { enabled?: boolean; fileIds: string; slug?: string },
+          ) => {
+            const client = await getTrpcClient();
+            const agentId = await resolveAgentId(client, {
+              agentId: agentIdArg,
+              slug: options.slug,
+            });
+            const fileIds = options.fileIds.split(',').map((s) => s.trim());
+
+            const input: Record<string, any> = { agentId, fileIds };
+            if (options.enabled !== undefined) input.enabled = options.enabled;
+
+            await client.agent.createAgentFiles.mutate(input as any);
+            console.log(
+              `${pc.green('✓')} Added ${fileIds.length} file(s) to agent ${pc.bold(agentId)}`,
+            );
+          },
+        ),
+    [{ nameAndArgs: 'add-file [agentId]', parent: agent }],
+  );
+
+  registerCommandWithAliases(
+    agentFile,
+    'remove [agentId]',
+    (cmd) =>
+      cmd
+        .description('Remove a file from an agent')
+        .option('-s, --slug <slug>', 'Agent slug')
+        .requiredOption('--file-id <id>', 'File ID to remove')
+        .action(
+          async (agentIdArg: string | undefined, options: { fileId: string; slug?: string }) => {
+            const client = await getTrpcClient();
+            const agentId = await resolveAgentId(client, {
+              agentId: agentIdArg,
+              slug: options.slug,
+            });
+            await client.agent.deleteAgentFile.mutate({ agentId, fileId: options.fileId });
+            console.log(
+              `${pc.green('✓')} Removed file ${pc.bold(options.fileId)} from agent ${pc.bold(agentId)}`,
+            );
+          },
+        ),
+    [{ nameAndArgs: 'remove-file [agentId]', parent: agent }],
+  );
+
+  registerCommandWithAliases(
+    agentFile,
+    'toggle [agentId]',
+    (cmd) =>
+      cmd
+        .description('Toggle a file on/off for an agent')
+        .option('-s, --slug <slug>', 'Agent slug')
+        .requiredOption('--file-id <id>', 'File ID')
+        .option('--enable', 'Enable the file')
+        .option('--disable', 'Disable the file')
+        .action(
+          async (
+            agentIdArg: string | undefined,
+            options: { disable?: boolean; enable?: boolean; fileId: string; slug?: string },
+          ) => {
+            const enabled = options.enable ? true : options.disable ? false : undefined;
+            const client = await getTrpcClient();
+            const agentId = await resolveAgentId(client, {
+              agentId: agentIdArg,
+              slug: options.slug,
+            });
+            await client.agent.toggleFile.mutate({ agentId, enabled, fileId: options.fileId });
+            console.log(
+              `${pc.green('✓')} Toggled file ${pc.bold(options.fileId)} for agent ${pc.bold(agentId)}`,
+            );
+          },
+        ),
+    [{ nameAndArgs: 'toggle-file [agentId]', parent: agent }],
+  );
+
+  // ── kb ─────────────────────────────────────────────
+
+  const agentKb = agent
+    .command('kb')
+    .description(
+      'Manage knowledge bases associated with an agent (use `agent file list` to list attached files and knowledge bases)',
     );
 
-  // ── add-file ───────────────────────────────────────
+  registerCommandWithAliases(
+    agentKb,
+    'add [agentId]',
+    (cmd) =>
+      cmd
+        .description('Associate a knowledge base with an agent')
+        .option('-s, --slug <slug>', 'Agent slug')
+        .requiredOption('--kb-id <id>', 'Knowledge base ID')
+        .option('--enabled', 'Enable immediately')
+        .action(
+          async (
+            agentIdArg: string | undefined,
+            options: { enabled?: boolean; kbId: string; slug?: string },
+          ) => {
+            const client = await getTrpcClient();
+            const agentId = await resolveAgentId(client, {
+              agentId: agentIdArg,
+              slug: options.slug,
+            });
+            const input: Record<string, any> = { agentId, knowledgeBaseId: options.kbId };
+            if (options.enabled !== undefined) input.enabled = options.enabled;
 
-  agent
-    .command('add-file [agentId]')
-    .description('Associate files with an agent')
-    .option('-s, --slug <slug>', 'Agent slug')
-    .requiredOption('--file-ids <ids>', 'Comma-separated file IDs')
-    .option('--enabled', 'Enable files immediately')
-    .action(
-      async (
-        agentIdArg: string | undefined,
-        options: { enabled?: boolean; fileIds: string; slug?: string },
-      ) => {
-        const client = await getTrpcClient();
-        const agentId = await resolveAgentId(client, { agentId: agentIdArg, slug: options.slug });
-        const fileIds = options.fileIds.split(',').map((s) => s.trim());
+            await client.agent.createAgentKnowledgeBase.mutate(input as any);
+            console.log(
+              `${pc.green('✓')} Added knowledge base ${pc.bold(options.kbId)} to agent ${pc.bold(agentId)}`,
+            );
+          },
+        ),
+    [{ nameAndArgs: 'add-kb [agentId]', parent: agent }],
+  );
 
-        const input: Record<string, any> = { agentId, fileIds };
-        if (options.enabled !== undefined) input.enabled = options.enabled;
+  registerCommandWithAliases(
+    agentKb,
+    'remove [agentId]',
+    (cmd) =>
+      cmd
+        .description('Remove a knowledge base from an agent')
+        .option('-s, --slug <slug>', 'Agent slug')
+        .requiredOption('--kb-id <id>', 'Knowledge base ID')
+        .action(
+          async (agentIdArg: string | undefined, options: { kbId: string; slug?: string }) => {
+            const client = await getTrpcClient();
+            const agentId = await resolveAgentId(client, {
+              agentId: agentIdArg,
+              slug: options.slug,
+            });
+            await client.agent.deleteAgentKnowledgeBase.mutate({
+              agentId,
+              knowledgeBaseId: options.kbId,
+            });
+            console.log(
+              `${pc.green('✓')} Removed knowledge base ${pc.bold(options.kbId)} from agent ${pc.bold(agentId)}`,
+            );
+          },
+        ),
+    [{ nameAndArgs: 'remove-kb [agentId]', parent: agent }],
+  );
 
-        await client.agent.createAgentFiles.mutate(input as any);
-        console.log(
-          `${pc.green('✓')} Added ${fileIds.length} file(s) to agent ${pc.bold(agentId)}`,
-        );
-      },
-    );
-
-  // ── remove-file ────────────────────────────────────
-
-  agent
-    .command('remove-file [agentId]')
-    .description('Remove a file from an agent')
-    .option('-s, --slug <slug>', 'Agent slug')
-    .requiredOption('--file-id <id>', 'File ID to remove')
-    .action(async (agentIdArg: string | undefined, options: { fileId: string; slug?: string }) => {
-      const client = await getTrpcClient();
-      const agentId = await resolveAgentId(client, { agentId: agentIdArg, slug: options.slug });
-      await client.agent.deleteAgentFile.mutate({ agentId, fileId: options.fileId });
-      console.log(
-        `${pc.green('✓')} Removed file ${pc.bold(options.fileId)} from agent ${pc.bold(agentId)}`,
-      );
-    });
-
-  // ── toggle-file ────────────────────────────────────
-
-  agent
-    .command('toggle-file [agentId]')
-    .description('Toggle a file on/off for an agent')
-    .option('-s, --slug <slug>', 'Agent slug')
-    .requiredOption('--file-id <id>', 'File ID')
-    .option('--enable', 'Enable the file')
-    .option('--disable', 'Disable the file')
-    .action(
-      async (
-        agentIdArg: string | undefined,
-        options: { disable?: boolean; enable?: boolean; fileId: string; slug?: string },
-      ) => {
-        const enabled = options.enable ? true : options.disable ? false : undefined;
-        const client = await getTrpcClient();
-        const agentId = await resolveAgentId(client, { agentId: agentIdArg, slug: options.slug });
-        await client.agent.toggleFile.mutate({ agentId, enabled, fileId: options.fileId });
-        console.log(
-          `${pc.green('✓')} Toggled file ${pc.bold(options.fileId)} for agent ${pc.bold(agentId)}`,
-        );
-      },
-    );
-
-  // ── add-kb ─────────────────────────────────────────
-
-  agent
-    .command('add-kb [agentId]')
-    .description('Associate a knowledge base with an agent')
-    .option('-s, --slug <slug>', 'Agent slug')
-    .requiredOption('--kb-id <id>', 'Knowledge base ID')
-    .option('--enabled', 'Enable immediately')
-    .action(
-      async (
-        agentIdArg: string | undefined,
-        options: { enabled?: boolean; kbId: string; slug?: string },
-      ) => {
-        const client = await getTrpcClient();
-        const agentId = await resolveAgentId(client, { agentId: agentIdArg, slug: options.slug });
-        const input: Record<string, any> = { agentId, knowledgeBaseId: options.kbId };
-        if (options.enabled !== undefined) input.enabled = options.enabled;
-
-        await client.agent.createAgentKnowledgeBase.mutate(input as any);
-        console.log(
-          `${pc.green('✓')} Added knowledge base ${pc.bold(options.kbId)} to agent ${pc.bold(agentId)}`,
-        );
-      },
-    );
-
-  // ── remove-kb ──────────────────────────────────────
-
-  agent
-    .command('remove-kb [agentId]')
-    .description('Remove a knowledge base from an agent')
-    .option('-s, --slug <slug>', 'Agent slug')
-    .requiredOption('--kb-id <id>', 'Knowledge base ID')
-    .action(async (agentIdArg: string | undefined, options: { kbId: string; slug?: string }) => {
-      const client = await getTrpcClient();
-      const agentId = await resolveAgentId(client, { agentId: agentIdArg, slug: options.slug });
-      await client.agent.deleteAgentKnowledgeBase.mutate({
-        agentId,
-        knowledgeBaseId: options.kbId,
-      });
-      console.log(
-        `${pc.green('✓')} Removed knowledge base ${pc.bold(options.kbId)} from agent ${pc.bold(agentId)}`,
-      );
-    });
-
-  // ── toggle-kb ──────────────────────────────────────
-
-  agent
-    .command('toggle-kb [agentId]')
-    .description('Toggle a knowledge base on/off for an agent')
-    .option('-s, --slug <slug>', 'Agent slug')
-    .requiredOption('--kb-id <id>', 'Knowledge base ID')
-    .option('--enable', 'Enable the knowledge base')
-    .option('--disable', 'Disable the knowledge base')
-    .action(
-      async (
-        agentIdArg: string | undefined,
-        options: { disable?: boolean; enable?: boolean; kbId: string; slug?: string },
-      ) => {
-        const enabled = options.enable ? true : options.disable ? false : undefined;
-        const client = await getTrpcClient();
-        const agentId = await resolveAgentId(client, { agentId: agentIdArg, slug: options.slug });
-        await client.agent.toggleKnowledgeBase.mutate({
-          agentId,
-          enabled,
-          knowledgeBaseId: options.kbId,
-        });
-        console.log(
-          `${pc.green('✓')} Toggled knowledge base ${pc.bold(options.kbId)} for agent ${pc.bold(agentId)}`,
-        );
-      },
-    );
+  registerCommandWithAliases(
+    agentKb,
+    'toggle [agentId]',
+    (cmd) =>
+      cmd
+        .description('Toggle a knowledge base on/off for an agent')
+        .option('-s, --slug <slug>', 'Agent slug')
+        .requiredOption('--kb-id <id>', 'Knowledge base ID')
+        .option('--enable', 'Enable the knowledge base')
+        .option('--disable', 'Disable the knowledge base')
+        .action(
+          async (
+            agentIdArg: string | undefined,
+            options: { disable?: boolean; enable?: boolean; kbId: string; slug?: string },
+          ) => {
+            const enabled = options.enable ? true : options.disable ? false : undefined;
+            const client = await getTrpcClient();
+            const agentId = await resolveAgentId(client, {
+              agentId: agentIdArg,
+              slug: options.slug,
+            });
+            await client.agent.toggleKnowledgeBase.mutate({
+              agentId,
+              enabled,
+              knowledgeBaseId: options.kbId,
+            });
+            console.log(
+              `${pc.green('✓')} Toggled knowledge base ${pc.bold(options.kbId)} for agent ${pc.bold(agentId)}`,
+            );
+          },
+        ),
+    [{ nameAndArgs: 'toggle-kb [agentId]', parent: agent }],
+  );
 
   // ── status ──────────────────────────────────────────
 

@@ -52,6 +52,5 @@ export const useProjectHomeEnvironment = (projectId: string, agentId: string) =>
     /** On the agent's own device, in its own working directory: a conversation without a project folder. */
     ownWorkingDirectory: !!choice.ownWorkingDirectory,
     pick: setPickedId,
-    pickAuto: () => setPickedId(undefined),
   };
 };

@@ -5,6 +5,7 @@ import {
   normalizeSidebarTopicSources,
   type SidebarTopicSource,
   sidebarTopicTriggerFilter,
+  wantsChannelTopics,
 } from '@/const/topic';
 
 import { deriveSidebarTopicListQuery, getSidebarTopicListParams } from './chatTopicListQuery';
@@ -26,6 +27,19 @@ const workspaceMock = vi.hoisted(() => ({ activeWorkspaceId: 'ws-1' as string | 
 
 vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
   getActiveWorkspaceId: () => workspaceMock.activeWorkspaceId,
+}));
+
+const channelMock = vi.hoisted(() => ({ available: true, enabled: true, init: true }));
+
+vi.mock('@/business/client/channel/capability', () => ({
+  get channelsAvailable() {
+    return channelMock.available;
+  },
+}));
+
+vi.mock('@/store/serverConfig', () => ({
+  getServerConfigStoreState: () => ({ serverConfigInit: channelMock.init }),
+  serverConfigSelectors: { enableChannels: () => channelMock.enabled },
 }));
 
 vi.mock('@/store/agent', () => ({ useAgentStore: { getState: () => agentStateMock } }));
@@ -64,6 +78,7 @@ describe('deriveSidebarTopicListQuery', () => {
   it('hides completed topics and keeps the sidebar trigger filter by default', () => {
     expect(
       deriveSidebarTopicListQuery({
+        channelsOff: false,
         includeCompleted: false,
         isGroupSession: false,
         onlyMine: false,
@@ -73,11 +88,11 @@ describe('deriveSidebarTopicListQuery', () => {
     ).toEqual({
       excludeStatuses: ['completed'],
       excludeTriggers: [
-        'channel',
         'cron',
         'document',
         'goal_supervision',
         'onboarding',
+        'channel',
         'webhook',
         'api',
         'task',
@@ -90,6 +105,7 @@ describe('deriveSidebarTopicListQuery', () => {
   it('lists exactly the picked triggers once chat is not picked', () => {
     expect(
       deriveSidebarTopicListQuery({
+        channelsOff: false,
         includeCompleted: false,
         isGroupSession: false,
         onlyMine: false,
@@ -99,24 +115,33 @@ describe('deriveSidebarTopicListQuery', () => {
     ).toMatchObject({ includeTriggers: ['bot', 'webhook'] });
   });
 
-  it('leaves the topic list query unchanged when the Channel source is picked', () => {
-    const query = (sources: SidebarTopicSource[]) =>
-      deriveSidebarTopicListQuery({
-        includeCompleted: false,
-        isGroupSession: false,
-        onlyMine: false,
-        sources,
-        topicGroupMode: 'byTime',
-      });
+  it('lets Channel topics through only when their source is picked and Channels are not off', () => {
+    const wants = (sources: SidebarTopicSource[], channelsOff = false) =>
+      wantsChannelTopics(
+        deriveSidebarTopicListQuery({
+          channelsOff,
+          includeCompleted: false,
+          isGroupSession: false,
+          onlyMine: false,
+          sources,
+          topicGroupMode: 'byTime',
+        }),
+      );
 
-    // Channel runs are read through their own query, never as topic rows.
-    expect(query(['chat', 'channel', 'bot'])).toEqual(query(['chat', 'bot']));
-    expect(query(['channel', 'bot'])).toMatchObject({ includeTriggers: ['bot'] });
+    expect(wants(['chat', 'channel', 'bot'])).toBe(true);
+    expect(wants(['channel', 'bot'])).toBe(true);
+    expect(wants(['channel'])).toBe(true);
+    expect(wants(['chat', 'bot'])).toBe(false);
+    expect(wants(['bot'])).toBe(false);
+    expect(wants(['chat', 'channel', 'bot'], true)).toBe(false);
+    expect(wants(['channel'], true)).toBe(false);
+    expect(wantsChannelTopics({})).toBe(false);
   });
 
   it('keeps the system trigger filter for a group session whatever sources are picked', () => {
     expect(
       deriveSidebarTopicListQuery({
+        channelsOff: false,
         includeCompleted: false,
         isGroupSession: true,
         onlyMine: false,
@@ -129,6 +154,7 @@ describe('deriveSidebarTopicListQuery', () => {
   it('drops the completed filter when the preference includes them', () => {
     expect(
       deriveSidebarTopicListQuery({
+        channelsOff: false,
         includeCompleted: true,
         isGroupSession: false,
         onlyMine: false,
@@ -141,6 +167,7 @@ describe('deriveSidebarTopicListQuery', () => {
   it('sorts by status only for an agent session grouped by status', () => {
     expect(
       deriveSidebarTopicListQuery({
+        channelsOff: false,
         includeCompleted: false,
         isGroupSession: false,
         onlyMine: false,
@@ -151,6 +178,7 @@ describe('deriveSidebarTopicListQuery', () => {
 
     expect(
       deriveSidebarTopicListQuery({
+        channelsOff: false,
         includeCompleted: false,
         isGroupSession: true,
         onlyMine: false,
@@ -163,6 +191,7 @@ describe('deriveSidebarTopicListQuery', () => {
   it('asks the server for only the caller topics when the workspace filter is on', () => {
     expect(
       deriveSidebarTopicListQuery({
+        channelsOff: false,
         includeCompleted: false,
         isGroupSession: false,
         onlyMine: true,
@@ -173,6 +202,7 @@ describe('deriveSidebarTopicListQuery', () => {
 
     expect(
       deriveSidebarTopicListQuery({
+        channelsOff: false,
         includeCompleted: false,
         isGroupSession: false,
         onlyMine: false,
@@ -194,6 +224,20 @@ describe('getSidebarTopicListParams', () => {
     workspaceMock.activeWorkspaceId = 'ws-1';
   });
 
+  it('asks for Channel topics before the flags load, and not once they are known to be off', () => {
+    const wants = () => wantsChannelTopics(getSidebarTopicListParams({ agentId: 'agent-1' })!);
+
+    Object.assign(channelMock, { available: true, enabled: false, init: false });
+    expect(wants()).toBe(true);
+    channelMock.init = true;
+    expect(wants()).toBe(false);
+    channelMock.enabled = true;
+    expect(wants()).toBe(true);
+    channelMock.available = false;
+    expect(wants()).toBe(false);
+    channelMock.available = true;
+  });
+
   it('returns nothing without a session', () => {
     expect(getSidebarTopicListParams({})).toBeNull();
   });
@@ -202,7 +246,7 @@ describe('getSidebarTopicListParams', () => {
     expect(getSidebarTopicListParams({ agentId: 'agent-7' })).toEqual({
       agentId: 'agent-7',
       excludeStatuses: ['completed'],
-      excludeTriggers: sidebarTopicTriggerFilter(['chat', 'bot']).excludeTriggers,
+      excludeTriggers: sidebarTopicTriggerFilter(['chat', 'channel', 'bot']).excludeTriggers,
       isInbox: false,
       pageSize: 20,
     });
@@ -232,7 +276,7 @@ describe('getSidebarTopicListParams', () => {
       includeTriggers: ['bot', 'webhook'],
     });
     expect(getSidebarTopicListParams({ agentId: 'agent-8' })?.excludeTriggers).toEqual(
-      sidebarTopicTriggerFilter(['chat', 'bot']).excludeTriggers,
+      sidebarTopicTriggerFilter(['chat', 'channel', 'bot']).excludeTriggers,
     );
   });
 
@@ -271,11 +315,15 @@ describe('getSidebarTopicListParams', () => {
 });
 
 describe('normalizeSidebarTopicSources', () => {
+  it('defaults to chat, channel, and bot when unset', () => {
+    expect(normalizeSidebarTopicSources(undefined)).toEqual(['chat', 'channel', 'bot']);
+  });
+
   it('keeps the Channel source next to a topic-list source', () => {
     expect(normalizeSidebarTopicSources(['bot', 'channel'])).toEqual(['channel', 'bot']);
   });
 
-  it('falls back to the default when only the Channel source is stored', () => {
-    expect(normalizeSidebarTopicSources(['channel'])).toEqual(['chat', 'bot']);
+  it('keeps the Channel source on its own', () => {
+    expect(normalizeSidebarTopicSources(['channel'])).toEqual(['channel']);
   });
 });

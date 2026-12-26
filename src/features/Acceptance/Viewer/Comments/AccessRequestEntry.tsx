@@ -8,6 +8,7 @@ import { UsersRound } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { accessRequestActions } from './accessRequestActions';
 import TimelineEvent from './TimelineEvent';
 
 const styles = stylex.create({
@@ -49,12 +50,18 @@ const AccessRequestEntry = ({
   at,
   canManage,
   onAnswer,
+  own = false,
   request,
 }: {
   at: Date;
   /** The viewer is one of the acceptance's deciders. */
   canManage: boolean;
   onAnswer?: (id: string, decision: AcceptanceAccessDecision) => Promise<void>;
+  /**
+   * The viewer asked for this themselves: another decider has to grant it, so
+   * they are only offered to drop it.
+   */
+  own?: boolean;
   request: AcceptanceCommentItem;
 }) => {
   const { t } = useTranslation('verify');
@@ -75,14 +82,7 @@ const AccessRequestEntry = ({
     }
   };
 
-  const actions =
-    canManage && onAnswer
-      ? status === 'pending'
-        ? (['decline', 'grant'] as const)
-        : status === 'granted'
-          ? (['revoke'] as const)
-          : []
-      : [];
+  const actions = onAnswer ? accessRequestActions({ canManage, own, status }) : [];
 
   return (
     <TimelineEvent
@@ -104,7 +104,7 @@ const AccessRequestEntry = ({
       {reason && <div {...stylex.props(styles.quote)}>{reason}</div>}
       {actions.length > 0 && (
         <Flexbox gap={8}>
-          {status === 'pending' && (
+          {status === 'pending' && !own && (
             <span {...stylex.props(styles.hint)}>{t('acceptance.access.grantHint')}</span>
           )}
           <Flexbox horizontal gap={8}>

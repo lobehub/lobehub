@@ -1,4 +1,7 @@
-import { buildAgentDocumentUrl } from '@lobechat/builtin-tool-agent-documents';
+import {
+  buildAgentDocumentUrl,
+  buildLibraryDocumentUrl,
+} from '@lobechat/builtin-tool-agent-documents';
 
 import { WorkModel } from '@/database/models/work';
 import { WorkspaceModel } from '@/database/models/workspace';
@@ -64,6 +67,15 @@ export const createDocumentWorkRegistrar = (deps: {
     });
   };
 
+  const buildKnowledgeBaseDocumentUrl = async (knowledgeBaseId: string, documentId: string) => {
+    const workspaceSlug = await resolveWorkspaceSlugForUrl();
+    if (deps.workspaceId && !workspaceSlug) return undefined;
+
+    return buildLibraryDocumentUrl(getAgentDocumentAppUrl(), knowledgeBaseId, documentId, {
+      workspaceSlug,
+    });
+  };
+
   const deleteDocumentWork = async (input: {
     agentDocumentId?: string | null;
     agentId: string;
@@ -89,7 +101,7 @@ export const createDocumentWorkRegistrar = (deps: {
     }
   };
 
-  return { buildRegisteredDocumentUrl, deleteDocumentWork };
+  return { buildKnowledgeBaseDocumentUrl, buildRegisteredDocumentUrl, deleteDocumentWork };
 };
 
 export type DocumentWorkRegistrar = ReturnType<typeof createDocumentWorkRegistrar>;

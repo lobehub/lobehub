@@ -21,7 +21,12 @@ interface AuthWorkerConfig {
   analyticsConfig: AnalyticsConfig;
   config: Pick<
     GlobalServerConfig,
-    'disableEmailPassword' | 'enableEmailVerification' | 'enableMagicLink' | 'oAuthSSOProviders'
+    | 'appOrigin'
+    | 'disableEmailPassword'
+    | 'enableEmailVerification'
+    | 'enableLegacyPasskey'
+    | 'enableMagicLink'
+    | 'oAuthSSOProviders'
   >;
   enableOIDC: boolean;
   featureFlags?: Partial<IFeatureFlags>;

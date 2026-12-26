@@ -1,3 +1,4 @@
+import { DEFAULT_REMOTE_BINARY_MAX_BYTES } from '@lobechat/const/largeAllocation';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { videoUrlToBase64 } from './videoToBase64';
@@ -32,6 +33,7 @@ describe('videoUrlToBase64', () => {
         get: vi.fn().mockReturnValue('video/mp4'),
       },
       arrayBuffer: vi.fn().mockResolvedValue(mockArrayBuffer),
+      blob: vi.fn().mockResolvedValue(new Blob([mockArrayBuffer])),
     };
 
     mockSsrfSafeFetch.mockResolvedValue(mockResponse);
@@ -59,6 +61,7 @@ describe('videoUrlToBase64', () => {
         get: vi.fn().mockReturnValue('video/webm'),
       },
       arrayBuffer: vi.fn().mockResolvedValue(mockArrayBuffer),
+      blob: vi.fn().mockResolvedValue(new Blob([mockArrayBuffer])),
     };
 
     mockSsrfSafeFetch.mockResolvedValue(mockResponse);
@@ -149,5 +152,30 @@ describe('videoUrlToBase64', () => {
     expect(consoleErrorSpy).toHaveBeenCalledWith('Error converting video to base64:', mockError);
 
     consoleErrorSpy.mockRestore();
+  });
+
+  it('refuses a video over DEFAULT_REMOTE_BINARY_MAX_BYTES and logs the refusal', async () => {
+    const declared = DEFAULT_REMOTE_BINARY_MAX_BYTES + 1;
+    mockSsrfSafeFetch.mockResolvedValue(
+      new Response(new Uint8Array(1), {
+        headers: { 'content-length': String(declared), 'content-type': 'video/mp4' },
+      }),
+    );
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await expect(videoUrlToBase64('https://example.com/huge.mp4')).rejects.toThrow(
+      `${DEFAULT_REMOTE_BINARY_MAX_BYTES}-byte download limit`,
+    );
+    expect(JSON.parse(warn.mock.calls[0][0] as string)).toMatchObject({
+      bytes: declared,
+      event: 'memory.large_allocation',
+      limitBytes: DEFAULT_REMOTE_BINARY_MAX_BYTES,
+      op: 'videoUrlToBase64',
+      rejected: true,
+    });
+
+    consoleErrorSpy.mockRestore();
+    warn.mockRestore();
   });
 });

@@ -6,6 +6,7 @@ import { useLatest, useUnmountedRef } from 'ahooks';
 import {
   Archive,
   ArchiveRestore,
+  CopyPlus,
   ExternalLink,
   FolderInput,
   Forward,
@@ -52,6 +53,7 @@ import { useGlobalStore } from '@/store/global';
 import { useUserStore } from '@/store/user';
 import { labPreferSelectors } from '@/store/user/selectors';
 import { isForbiddenError } from '@/utils/forbiddenError';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { useScopedTopic, useScopedTopics } from '../../useScopedTopics';
 import { buildTopicPrompt } from './buildTopicPrompt';
@@ -168,6 +170,47 @@ export const useTopicItemDropdownMenu = ({
   const dropdownMenu = useCallback(() => {
     if (!id) return [];
 
+    const mobile = isMobileSurface();
+    const copyItems = [
+      {
+        icon: <Icon icon={Hash} />,
+        key: 'copySessionId',
+        label: mobile ? t('actions.copySessionId') : t('actions.copyMenu.topicId'),
+        onClick: async () => {
+          await copyToClipboard(id);
+          toast.success(t('actions.copySessionIdSuccess'));
+        },
+        sfSymbol: 'number' as const,
+      },
+      {
+        icon: <Icon icon={Link2} />,
+        key: 'copyLink',
+        label: mobile ? t('actions.copyLink') : t('actions.copyMenu.link'),
+        onClick: async () => {
+          if (!activeAgentId) return;
+          const url = `${appOrigin}${buildWorkspaceAwarePath(
+            AGENT_CHAT_TOPIC_URL(activeAgentId, id),
+            activeWorkspaceSlug,
+          )}`;
+          await copyToClipboard(url);
+          // A private agent's topic link opens for nobody else in the workspace.
+          if (!(await notifyPrivateAgentLink(activeAgentId)))
+            toast.success(t('actions.copyLinkSuccess'));
+        },
+        sfSymbol: 'link' as const,
+      },
+      {
+        icon: <Icon icon={MessageSquareText} />,
+        key: 'copyTopicPrompt',
+        label: mobile ? t('actions.copyTopicPrompt') : t('actions.copyMenu.topicPrompt'),
+        onClick: async () => {
+          await copyToClipboard(buildTopicPrompt({ id, title, workspaceId: activeWorkspaceId }));
+          toast.success(t('actions.copyTopicPromptSuccess'));
+        },
+        sfSymbol: 'text.bubble' as const,
+      },
+    ];
+
     return [
       {
         disabled: !canEditTopic,
@@ -254,46 +297,22 @@ export const useTopicItemDropdownMenu = ({
             },
           ]
         : [{ type: 'divider' as const }]),
-      {
-        icon: <Icon icon={Hash} />,
-        key: 'copySessionId',
-        label: t('actions.copySessionId'),
-        onClick: async () => {
-          await copyToClipboard(id);
-          toast.success(t('actions.copySessionIdSuccess'));
-        },
-      },
-      {
-        icon: <Icon icon={Link2} />,
-        key: 'copyLink',
-        label: t('actions.copyLink'),
-        onClick: async () => {
-          if (!activeAgentId) return;
-          const url = `${appOrigin}${buildWorkspaceAwarePath(
-            AGENT_CHAT_TOPIC_URL(activeAgentId, id),
-            activeWorkspaceSlug,
-          )}`;
-          await copyToClipboard(url);
-          // A private agent's topic link opens for nobody else in the workspace.
-          if (!(await notifyPrivateAgentLink(activeAgentId)))
-            toast.success(t('actions.copyLinkSuccess'));
-        },
-      },
-      {
-        icon: <Icon icon={MessageSquareText} />,
-        key: 'copyTopicPrompt',
-        label: t('actions.copyTopicPrompt'),
-        onClick: async () => {
-          await copyToClipboard(buildTopicPrompt({ id, title, workspaceId: activeWorkspaceId }));
-          toast.success(t('actions.copyTopicPromptSuccess'));
-        },
-      },
-      {
-        type: 'divider' as const,
-      },
+      // Mobile modals portal root menus into OverlayContainerContext, which submenu
+      // portals do not inherit; keeping copy items flat also fits touch interaction.
+      ...(mobile
+        ? [...copyItems, { type: 'divider' as const }]
+        : [
+            {
+              children: copyItems,
+              icon: <Icon icon={LucideCopy} />,
+              key: 'copy',
+              label: t('copy', { ns: 'common' }),
+              sfSymbol: 'doc.on.doc' as const,
+            },
+          ]),
       {
         disabled: !canCreateTopic,
-        icon: <Icon icon={LucideCopy} />,
+        icon: <Icon icon={CopyPlus} />,
         key: 'duplicate',
         label: t('actions.duplicate'),
         onClick: async () => {
@@ -311,6 +330,7 @@ export const useTopicItemDropdownMenu = ({
             loadingToast.close();
           }
         },
+        sfSymbol: 'plus.square.on.square',
       },
       {
         disabled: !canEditTopic,

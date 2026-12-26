@@ -132,6 +132,7 @@ export const useReferenceImageUpload = ({
           accepted.map(async (file): Promise<UploadData | null> => {
             const result = await uploadWithProgress({
               file,
+              ref: { type: 'generation' },
               onStatusUpdate: () => {},
               skipCheckFileType: true,
             });

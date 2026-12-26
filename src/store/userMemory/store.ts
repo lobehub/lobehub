@@ -18,8 +18,6 @@ import { type ContextAction } from './slices/context';
 import { createContextSlice } from './slices/context';
 import { type ContextStoryAction } from './slices/contextStory';
 import { createContextStorySlice } from './slices/contextStory';
-import { type ExperienceAction } from './slices/experience';
-import { createExperienceSlice } from './slices/experience';
 import { type HomeAction } from './slices/home';
 import { createHomeSlice } from './slices/home';
 import { type IdentityAction } from './slices/identity';
@@ -33,7 +31,6 @@ export type UserMemoryStore = UserMemoryStoreState &
   BaseAction &
   ContextAction &
   ContextStoryAction &
-  ExperienceAction &
   HomeAction &
   IdentityAction &
   PreferenceAction &
@@ -44,7 +41,6 @@ type UserMemoryStoreAction = ActivityAction &
   BaseAction &
   ContextAction &
   ContextStoryAction &
-  ExperienceAction &
   HomeAction &
   IdentityAction &
   PreferenceAction &
@@ -66,7 +62,6 @@ const createStore: StateCreator<UserMemoryStore, [['zustand/devtools', never]]> 
     createBaseSlice(set, get, store),
     createContextSlice(set, get, store),
     createContextStorySlice(set, get, store),
-    createExperienceSlice(set, get, store),
     createHomeSlice(set, get, store),
     createIdentitySlice(set, get, store),
     createPreferenceSlice(set, get, store),

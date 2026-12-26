@@ -23,3 +23,20 @@ export const githubSkillRepo = (skill: InstalledSkill): string | null => {
   const source = url && parseGithubSource(url);
   return source ? `${source.owner}/${source.repo}` : null;
 };
+
+/** The library's skills that came from these folders of a repository. */
+export const skillsOfRepository = <T extends Pick<SkillListItem, 'upstream'>>(
+  skills: T[],
+  repo: { owner: string; repo: string } | null,
+  paths: string[],
+): T[] => {
+  if (!repo) return [];
+  const name = `${repo.owner}/${repo.repo}`.toLowerCase();
+  const wanted = new Set(paths);
+  return skills.filter(
+    ({ upstream }) =>
+      !!upstream &&
+      `${upstream.owner}/${upstream.repo}`.toLowerCase() === name &&
+      wanted.has(upstream.path ?? ''),
+  );
+};

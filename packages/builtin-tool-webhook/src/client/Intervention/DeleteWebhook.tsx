@@ -22,8 +22,8 @@ const DeleteWebhookIntervention = ({ args }: BuiltinInterventionProps<WebhookIdA
       {target && <Text weight={500}>{name}</Text>}
       <Alert
         showIcon
-        description={t('builtins.lobe-webhook.intervention.deleteWebhookDesc')}
-        title={t('builtins.lobe-webhook.intervention.deleteTitle')}
+        description={t('builtins.builtin-webhook.intervention.deleteWebhookDesc')}
+        title={t('builtins.builtin-webhook.intervention.deleteTitle')}
         type={'warning'}
         variant={'borderless'}
       />

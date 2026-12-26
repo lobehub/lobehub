@@ -117,3 +117,54 @@ export const oidcAuth = trpc.middleware(async (opts) => {
 
   return next();
 });
+
+/**
+ * The `oidcAuth` counterpart for `publicProcedure`.
+ *
+ * Public routes serve signed-out visitors, and many of them still read
+ * `ctx.userId` to serve the signed-in user's own data. `createLambdaContext`
+ * sets that id from any valid OIDC token, a `hetero-operation` token included,
+ * so without this a run token would read there as a full session of its `sub`.
+ *
+ * - A device run's `caller:act` token acts as the user who started the run,
+ *   limited to HETERO_CALLER_SCOPES, exactly as on `authedProcedure`.
+ * - A route in HETERO_OPERATION_ROUTE_CAPABILITIES keeps the token on its own
+ *   operation scope, as `oidcAuth` does.
+ * - Any other operation token (a share visitor's run, a run without
+ *   `caller:act`, a run that has ended) reads as signed out: the route still
+ *   answers what it answers anyone, and nothing of the token's `sub`.
+ * - Every other caller is untouched.
+ */
+export const publicOidcAuth = trpc.middleware(async (opts) => {
+  const { ctx, getRawInput, next, path } = opts;
+
+  if (ctx.oidcAuth?.purpose !== 'hetero-operation') return next();
+
+  const claims = validateHeteroOperationClaims(ctx.oidcAuth as Record<string, unknown>);
+  const staysOnOperation =
+    !!claims && staysOnOperationRoute(path, claims.capabilities, await getRawInput());
+
+  if (staysOnOperation) {
+    const scope = await authorizeHeteroOperationEvidence({
+      oidcAuth: ctx.oidcAuth,
+      path,
+      workspaceId: ctx.workspaceId,
+    });
+
+    return next({ ctx: { ...scope, oidcAuth: ctx.oidcAuth } });
+  }
+
+  if (claims?.capabilities.includes('caller:act')) {
+    try {
+      const userId = await authorizeHeteroCaller(claims, ctx.workspaceId);
+      return next({
+        ctx: { apiKeyScopes: [...HETERO_CALLER_SCOPES], oidcAuth: ctx.oidcAuth, userId },
+      });
+    } catch (error) {
+      // The run ended or the token left its workspace: fall back to signed out.
+      if (!(error instanceof TRPCError)) throw error;
+    }
+  }
+
+  return next({ ctx: { oidcAuth: undefined, userId: null } });
+});

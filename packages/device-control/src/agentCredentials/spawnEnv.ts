@@ -1,19 +1,24 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
+import { ANTIGRAVITY_RELAY_GEMINI_DIR_ENV } from '@lobechat/heterogeneous-agents/protocol';
 import type {
   AgentRunAnthropicRelaySecret,
   AgentRunClaudeOAuthSecret,
   AgentRunCredential,
+  AgentRunGeminiRelaySecret,
+  AgentRunOpenAIRelaySecret,
 } from '@lobechat/types';
 
-import { seedClaudeProfile, seedCodexProfile } from './profile';
+import { seedAntigravityProfile, seedClaudeProfile, seedCodexProfile } from './profile';
 import { AGENT_CREDENTIAL_RUN_DIR_ENV } from './runLease';
 import {
   agentCredentialRunDirFor,
   type AgentCredentialStoreOptions,
   isAgentCredentialExpired,
+  prepareAntigravityRelayGeminiDir,
   prepareClaudeCredentialConfigDir,
+  prepareCodexRelayHome,
   readInstalledAgentCredential,
 } from './store';
 
@@ -57,6 +62,26 @@ const claudeCredentialSpawnEnv = (token: string, claudeConfigDir: string) =>
  */
 const CODEX_CREDENTIAL_OVERRIDDEN_ENV = ['CODEX_API_KEY', 'OPENAI_API_KEY'] as const;
 
+/**
+ * Env vars that would authenticate Antigravity against a Gemini API key /
+ * custom endpoint or ADC instead of an installed OAuth login.
+ */
+export const ANTIGRAVITY_CREDENTIAL_OVERRIDDEN_ENV = [
+  'AGY_ADC_AUTH',
+  'GEMINI_API_KEY',
+  'GOOGLE_GEMINI_BASE_URL',
+] as const;
+
+/**
+ * Env vars that would conflict with `GEMINI_API_KEY` + `GOOGLE_GEMINI_BASE_URL`
+ * on a `gemini-relay` Antigravity run.
+ */
+const ANTIGRAVITY_RELAY_OVERRIDDEN_ENV = [
+  'AGY_ADC_AUTH',
+  'AGY_CLI_FORCE_FILE_TOKEN_STORAGE',
+  'GOOGLE_API_KEY',
+] as const;
+
 export type AgentCredentialSpawnEnv =
   /** No credential installed for this agent: spawn as before. */
   | { kind: 'none' }
@@ -68,8 +93,6 @@ export type AgentCredentialSpawnEnv =
 const NONE: AgentCredentialSpawnEnv = { kind: 'none' };
 
 export interface ResolveAgentCredentialSpawnEnvOptions extends AgentCredentialStoreOptions {
-  /** Home directory override for tests. */
-  homeDir?: string;
   /** Env the agent would inherit; locates the user's own config to seed from. */
   inheritedEnv?: Record<string, string | undefined>;
 }
@@ -87,7 +110,9 @@ export const resolveAgentCredentialSpawnEnv = async (
   agentType: string,
   options: ResolveAgentCredentialSpawnEnvOptions,
 ): Promise<AgentCredentialSpawnEnv> => {
-  if (agentType !== 'claude-code' && agentType !== 'codex') return NONE;
+  if (agentType !== 'claude-code' && agentType !== 'codex' && agentType !== 'antigravity') {
+    return NONE;
+  }
   // The common case is no credential at all: answer it without async I/O, so
   // a spawn on a device that never had one is not delayed by a file read.
   if (!existsSync(path.join(options.rootDir, agentType))) return NONE;
@@ -95,7 +120,8 @@ export const resolveAgentCredentialSpawnEnv = async (
   const credential = await readInstalledAgentCredential(agentType, options).catch(
     () => ({ status: 'invalid' }) as const,
   );
-  const label = agentType === 'claude-code' ? 'Claude Code' : 'Codex';
+  const label =
+    agentType === 'claude-code' ? 'Claude Code' : agentType === 'codex' ? 'Codex' : 'Antigravity';
   const seed = { env: options.inheritedEnv ?? process.env, homeDir: options.homeDir };
   if (credential.status === 'missing') return NONE;
   if (credential.status === 'invalid') {
@@ -115,6 +141,19 @@ export const resolveAgentCredentialSpawnEnv = async (
     }
     await seedClaudeProfile(credential.claudeConfigDir, seed);
     return claudeCredentialSpawnEnv(credential.token, credential.claudeConfigDir);
+  }
+
+  if (credential.provider === 'antigravity') {
+    return {
+      env: {
+        // The run wrapper leases the login here, so replacing or removing it
+        // can stop runs that would otherwise write the old login back.
+        [AGENT_CREDENTIAL_RUN_DIR_ENV]: agentCredentialRunDirFor(options.rootDir, 'antigravity'),
+        AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
+      },
+      kind: 'spawn',
+      unsetEnv: [...ANTIGRAVITY_CREDENTIAL_OVERRIDDEN_ENV],
+    };
   }
 
   try {
@@ -161,6 +200,38 @@ const claudeRelaySpawnEnv = (secret: AgentRunAnthropicRelaySecret, claudeConfigD
     ],
   }) satisfies AgentCredentialSpawnEnv;
 
+/** Env the Codex relay provider reads the run token from (named in its config, never stored). */
+export const CODEX_RELAY_TOKEN_ENV = 'LOBEHUB_CODEX_RELAY_TOKEN';
+
+/**
+ * Spawn env for Codex on a relay credential: a `CODEX_HOME` whose config selects the relay as
+ * the only provider, and the run token in the env the provider reads. Every API key the CLI
+ * would otherwise authenticate with is removed, so the run cannot bill another account.
+ */
+const codexRelaySpawnEnv = (secret: AgentRunOpenAIRelaySecret, codexHome: string) =>
+  ({
+    env: { [CODEX_RELAY_TOKEN_ENV]: secret.token, CODEX_HOME: codexHome },
+    kind: 'spawn',
+    unsetEnv: [...CODEX_CREDENTIAL_OVERRIDDEN_ENV],
+  }) satisfies AgentCredentialSpawnEnv;
+
+/**
+ * Spawn env for Antigravity on a Gemini relay credential: an isolated
+ * `--gemini-dir` (handed through `ANTIGRAVITY_RELAY_GEMINI_DIR_ENV` and
+ * stripped before spawning `agy`) whose `antigravity-cli/settings.json` pins
+ * `modelProvider: "gemini"`, plus `GEMINI_API_KEY` / `GOOGLE_GEMINI_BASE_URL`.
+ */
+const antigravityRelaySpawnEnv = (secret: AgentRunGeminiRelaySecret, geminiDir: string) =>
+  ({
+    env: {
+      [ANTIGRAVITY_RELAY_GEMINI_DIR_ENV]: geminiDir,
+      GEMINI_API_KEY: secret.token,
+      GOOGLE_GEMINI_BASE_URL: secret.baseUrl,
+    },
+    kind: 'spawn',
+    unsetEnv: [...ANTIGRAVITY_RELAY_OVERRIDDEN_ENV],
+  }) satisfies AgentCredentialSpawnEnv;
+
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]', 'localhost']);
 
 /**
@@ -184,11 +255,23 @@ const isRelayBaseUrl = (value: unknown): value is string => {
 
 type RunSecret =
   | { secret: AgentRunAnthropicRelaySecret; type: 'anthropic-relay' }
-  | { secret: AgentRunClaudeOAuthSecret; type: 'claude-oauth-token' };
+  | { secret: AgentRunClaudeOAuthSecret; type: 'claude-oauth-token' }
+  | { secret: AgentRunGeminiRelaySecret; type: 'gemini-relay' }
+  | { secret: AgentRunOpenAIRelaySecret; type: 'openai-relay' };
 
-/** The run secret when it is well formed; `undefined` for anything else. */
-const parseRunSecret = (runCredential: AgentRunCredential): RunSecret | undefined => {
-  if (runCredential.provider !== 'claude-code') return undefined;
+/** The agent type each run credential provider is for. */
+const RUN_CREDENTIAL_LABEL: Record<string, string> = {
+  'antigravity': 'Antigravity',
+  'claude-code': 'Claude Code',
+  'codex': 'Codex',
+};
+
+/** The run secret when it is well formed and meant for `agentType`; `undefined` otherwise. */
+const parseRunSecret = (
+  agentType: string,
+  runCredential: AgentRunCredential,
+): RunSecret | undefined => {
+  if (runCredential.provider !== agentType) return undefined;
   const secret = (runCredential as unknown as { secret?: Record<string, unknown> }).secret;
   if (
     !secret ||
@@ -201,6 +284,22 @@ const parseRunSecret = (runCredential: AgentRunCredential): RunSecret | undefine
   }
   const token = secret.token.trim();
   const expiresAt = secret.expiresAt;
+  if (agentType === 'antigravity') {
+    return secret.type === 'gemini-relay' && isRelayBaseUrl(secret.baseUrl)
+      ? {
+          secret: { baseUrl: secret.baseUrl, expiresAt, token, type: 'gemini-relay' },
+          type: 'gemini-relay',
+        }
+      : undefined;
+  }
+  if (agentType === 'codex') {
+    return secret.type === 'openai-relay' && isRelayBaseUrl(secret.baseUrl)
+      ? {
+          secret: { baseUrl: secret.baseUrl, expiresAt, token, type: 'openai-relay' },
+          type: 'openai-relay',
+        }
+      : undefined;
+  }
   if (secret.type === 'claude-oauth-token') {
     return { secret: { expiresAt, token, type: 'claude-oauth-token' }, type: 'claude-oauth-token' };
   }
@@ -219,28 +318,34 @@ const parseRunSecret = (runCredential: AgentRunCredential): RunSecret | undefine
  * except the seeded profile dir the installed credential also runs in, so
  * sessions resume across both.
  *
- * - `claude-oauth-token`: the CLI runs on the token itself.
- * - `anthropic-relay`: the CLI runs against the relay with a run token, and
- *   the account credential stays on the server.
+ * - `claude-oauth-token`: Claude Code runs on the token itself.
+ * - `anthropic-relay`: Claude Code runs against the relay with a run token,
+ *   and the account credential stays on the server.
+ * - `openai-relay`: Codex runs against the relay with a run token, through a
+ *   provider defined in a `CODEX_HOME` kept for relay runs.
+ * - `gemini-relay`: Antigravity runs against the relay with a run token,
+ *   through an isolated `--gemini-dir` pinning `modelProvider: "gemini"`.
  *
- * `none` when the run carries no credential or its agent is not Claude Code
- * (then the caller resolves the installed credential as before). Otherwise it
- * outranks an installed credential and account routing; an expired, malformed
- * or unknown one rejects the run instead of falling back to another login.
- * Reasons never contain the token.
+ * `none` when the run carries no credential for its agent (then the caller
+ * resolves the installed credential as before). Otherwise it outranks an
+ * installed credential and account routing; an expired, malformed or unknown
+ * one rejects the run instead of
+ * falling back to another login. Reasons never contain the token.
  */
 export const resolveRunCredentialSpawnEnv = async (
   agentType: string,
   runCredential: AgentRunCredential | undefined,
   options: ResolveAgentCredentialSpawnEnvOptions,
 ): Promise<AgentCredentialSpawnEnv> => {
-  if (!runCredential || agentType !== 'claude-code') return NONE;
+  const label = RUN_CREDENTIAL_LABEL[agentType];
+  // A credential for another agent is not this run's: it runs as if none was sent.
+  if (!runCredential || !label || runCredential.provider !== agentType) return NONE;
 
-  const parsed = parseRunSecret(runCredential);
+  const parsed = parseRunSecret(agentType, runCredential);
   if (!parsed) {
     return {
       kind: 'reject',
-      reason: 'The Claude Code credential LobeHub sent for this run is malformed.',
+      reason: `The ${label} credential LobeHub sent for this run is malformed.`,
     };
   }
 
@@ -248,17 +353,44 @@ export const resolveRunCredentialSpawnEnv = async (
   if (isAgentCredentialExpired(parsed.secret.expiresAt, now)) {
     return {
       kind: 'reject',
-      reason: `The Claude Code credential LobeHub sent for this run expired at ${new Date(parsed.secret.expiresAt).toISOString()}. Contact the LobeHub team to renew it.`,
+      reason: `The ${label} credential LobeHub sent for this run expired at ${new Date(parsed.secret.expiresAt).toISOString()}. Contact the LobeHub team to renew it.`,
     };
+  }
+
+  const seed = { env: options.inheritedEnv ?? process.env, homeDir: options.homeDir };
+  if (parsed.type === 'gemini-relay') {
+    try {
+      const geminiDir = await prepareAntigravityRelayGeminiDir(options.rootDir);
+      await seedAntigravityProfile(geminiDir, seed);
+      return antigravityRelaySpawnEnv(parsed.secret, geminiDir);
+    } catch {
+      return {
+        kind: 'reject',
+        reason: 'Could not prepare the Antigravity profile for this run on this device.',
+      };
+    }
+  }
+
+  if (parsed.type === 'openai-relay') {
+    try {
+      const codexHome = await prepareCodexRelayHome(options.rootDir, parsed.secret.baseUrl);
+      await seedCodexProfile(codexHome, seed, {
+        baseUrl: parsed.secret.baseUrl,
+        envKey: CODEX_RELAY_TOKEN_ENV,
+      });
+      return codexRelaySpawnEnv(parsed.secret, codexHome);
+    } catch {
+      return {
+        kind: 'reject',
+        reason: 'Could not prepare the Codex profile for this run on this device.',
+      };
+    }
   }
 
   let claudeConfigDir: string;
   try {
     claudeConfigDir = await prepareClaudeCredentialConfigDir(options.rootDir);
-    await seedClaudeProfile(claudeConfigDir, {
-      env: options.inheritedEnv ?? process.env,
-      homeDir: options.homeDir,
-    });
+    await seedClaudeProfile(claudeConfigDir, seed);
   } catch {
     return {
       kind: 'reject',

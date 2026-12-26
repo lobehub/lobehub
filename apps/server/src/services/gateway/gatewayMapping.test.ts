@@ -1,5 +1,8 @@
 // @vitest-environment node
-import { resolveBotGatewayCapabilities } from './gatewayMapping';
+import { deriveLarkForwardToken } from '@lobechat/chat-adapter-feishu';
+import { deriveWechatWebhookToken } from '@lobechat/chat-adapter-wechat';
+
+import { resolveBotGatewayCapabilities, withInboundWebhookToken } from './gatewayMapping';
 
 vi.mock('@/envs/gateway', () => ({ gatewayEnv: {} }));
 
@@ -76,5 +79,36 @@ describe('resolveBotGatewayCapabilities', () => {
     },
   ])('$name -> messageMonitoring.enabled=$enabled', ({ enabled, settings }) => {
     expect(resolveBotGatewayCapabilities(settings)).toEqual({ messageMonitoring: { enabled } });
+  });
+});
+
+describe('withInboundWebhookToken', () => {
+  it.each(['feishu', 'lark'])(
+    'derives the %s forward token from the app secret when no verification token is set',
+    (platform) => {
+      expect(withInboundWebhookToken(platform, { appSecret: 'sec' })).toEqual({
+        appSecret: 'sec',
+        verificationToken: deriveLarkForwardToken('sec'),
+      });
+    },
+  );
+
+  it('keeps a configured Feishu verification token', () => {
+    expect(
+      withInboundWebhookToken('feishu', { appSecret: 'sec', verificationToken: 'vt' }),
+    ).toEqual({ appSecret: 'sec', verificationToken: 'vt' });
+  });
+
+  it('derives the WeChat webhook token from the bot token', () => {
+    expect(withInboundWebhookToken('wechat', { botId: 'b', botToken: 'tok' })).toEqual({
+      botId: 'b',
+      botToken: 'tok',
+      webhookToken: deriveWechatWebhookToken('tok'),
+    });
+  });
+
+  it('leaves other platforms untouched', () => {
+    const credentials = { botToken: 'x' };
+    expect(withInboundWebhookToken('telegram', credentials)).toBe(credentials);
   });
 });

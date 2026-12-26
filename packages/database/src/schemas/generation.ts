@@ -1,4 +1,5 @@
 import type { GenerationAsset } from '@lobechat/types';
+import { sql } from 'drizzle-orm';
 import { index, integer, jsonb, pgTable, text, uuid, varchar } from 'drizzle-orm/pg-core';
 import { createInsertSchema } from 'drizzle-zod';
 
@@ -162,6 +163,10 @@ export const generations = pgTable(
     index('generations_user_id_idx').on(t.userId),
     index('generations_batch_id_idx').on(t.generationBatchId),
     index('generations_file_id_idx').on(t.fileId),
+    // Every parsed file has two async tasks; deleting one looks up the generations that use it.
+    index('generations_async_task_id_idx')
+      .on(t.asyncTaskId)
+      .where(sql`${t.asyncTaskId} is not null`),
     index('generations_workspace_id_idx').on(t.workspaceId),
   ],
 );

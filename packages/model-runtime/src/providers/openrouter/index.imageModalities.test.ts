@@ -1,14 +1,13 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { LobeOpenAICompatibleRuntime } from '../../core/BaseAI';
 import { LobeOpenRouterAI } from './index';
 
 vi.mock('@lobechat/business-model-bank/model-config', () => ({
   loadModels: vi.fn().mockResolvedValue([]),
 }));
 
-let instance: LobeOpenAICompatibleRuntime;
+let instance: InstanceType<typeof LobeOpenRouterAI>;
 
 beforeEach(() => {
   instance = new LobeOpenRouterAI({ apiKey: 'test' });

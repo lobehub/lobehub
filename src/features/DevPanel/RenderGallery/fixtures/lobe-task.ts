@@ -46,6 +46,7 @@ export default defineFixtures({
         description: '用户确认计划后，任务进入第一轮执行。',
         label: '第 1 轮运行中',
         pluginState: {
+          goalId: 'goal-demo',
           identifier: 'T-482',
           name: goalArgs.name,
           operationId: 'goal-demo-operation',

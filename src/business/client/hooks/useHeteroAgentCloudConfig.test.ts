@@ -3,9 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useHeteroAgentCloudConfig } from './useHeteroAgentCloudConfig';
 
-const { mockListForContext, mockProvider } = vi.hoisted(() => ({
+const { mockListForContext, mockProvider, mockPush } = vi.hoisted(() => ({
   mockListForContext: vi.fn(),
   mockProvider: { current: undefined as Record<string, unknown> | undefined },
+  mockPush: vi.fn(),
 }));
 
 vi.mock('@lobechat/const', async (importOriginal) => ({
@@ -13,7 +14,7 @@ vi.mock('@lobechat/const', async (importOriginal) => ({
   isDesktop: false,
 }));
 
-vi.mock('@/hooks/useQueryRoute', () => ({ useQueryRoute: () => ({ push: vi.fn() }) }));
+vi.mock('@/hooks/useQueryRoute', () => ({ useQueryRoute: () => ({ push: mockPush }) }));
 
 vi.mock('@/hooks/useScopedCreds', () => ({ useCredsForContext: mockListForContext }));
 
@@ -66,6 +67,15 @@ describe('useHeteroAgentCloudConfig', () => {
     const { result } = renderHook(() => useHeteroAgentCloudConfig('agt_1'));
 
     expect(result.current.isConfigured).toBe(true);
+  });
+
+  it('opens the environment page, where the token is entered', () => {
+    mockListForContext.mockReturnValue({ data: [], isLoading: false });
+
+    const { result } = renderHook(() => useHeteroAgentCloudConfig('agt_1'));
+    result.current.goToConfig();
+
+    expect(mockPush).toHaveBeenCalledWith('/agent/agt_1/environment');
   });
 
   it('does not query credentials for non claude-code providers', () => {

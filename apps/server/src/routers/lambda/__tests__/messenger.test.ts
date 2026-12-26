@@ -539,7 +539,7 @@ describe('messengerRouter.pollWechatQrSession', () => {
     const caller = createCaller(await createContextInner({ userId: 'user-1' }));
 
     await expect(caller.pollWechatQrSession({ sessionId: 'session-1' })).rejects.toMatchObject({
-      code: 'BAD_GATEWAY',
+      code: 'INTERNAL_SERVER_ERROR',
       message: 'messenger.wechat.error.connectionFailed',
     });
     expect(mockDeleteByPlatform).toHaveBeenCalledWith('wechat', 'wechat-user');
@@ -585,7 +585,7 @@ describe('messengerRouter.pollWechatQrSession', () => {
 
     const caller = createCaller(await createContextInner({ userId: 'user-1' }));
     await expect(caller.pollWechatQrSession({ sessionId: 'session-1' })).rejects.toMatchObject({
-      code: 'BAD_GATEWAY',
+      code: 'INTERNAL_SERVER_ERROR',
     });
 
     expect(mockUpsertForPlatform).toHaveBeenNthCalledWith(

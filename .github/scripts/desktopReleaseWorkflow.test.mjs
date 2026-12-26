@@ -293,3 +293,46 @@ test('the shipped source checkout guard validates the product SHA before restori
     }),
   );
 });
+
+// Text slicing instead of a YAML parser: this suite runs in CI before dependencies install.
+/** Returns the top-level job block named `name`. */
+const jobBlock = (text, name) => {
+  const start = text.indexOf(`\n  ${name}:\n`);
+  assert.ok(start >= 0, `missing job ${name}`);
+  const rest = text.slice(start + 1);
+  const next = rest.slice(1).search(/\n {2}[a-z][\w-]*:\n/);
+  return next < 0 ? rest : rest.slice(0, next + 2);
+};
+/** Splits a job block into its `- name:` steps. */
+const stepsOf = (job) => job.split(/\n {6}- /).slice(1);
+
+test('Stable writes its source record only after the overlay type check passes', () => {
+  const resolve = stepsOf(jobBlock(workflow, 'check-stable')).find((step) =>
+    step.includes('id: cloud-ref'),
+  );
+  assert.match(resolve, /WRITE_SOURCES: 'false'/);
+  const lock = jobBlock(workflow, 'lock-sources');
+  assert.match(lock, /needs: \[check-stable, overlay-type-check\]/);
+  assert.match(lock, /needs\.overlay-type-check\.result == 'success'/);
+  assert.doesNotMatch(lock.split('runs-on')[0], /failure/);
+  assert.match(
+    stepsOf(lock).at(-1),
+    /desktopReleaseCli\.mjs persist/,
+    'the lock job persists the checked candidate',
+  );
+  assert.match(jobBlock(workflow, 'build'), /needs: \[[^\]]*lock-sources[^\]]*\]/);
+});
+
+test('a release PR type-checks against its paired Cloud without the base-branch allowance', async () => {
+  const pr = await readFile(new URL('../workflows/pr-build-desktop.yml', import.meta.url), 'utf8');
+  const steps = stepsOf(jobBlock(pr, 'overlay-type-check'));
+  const pairAt = steps.findIndex((step) => step.includes('id: pair\n'));
+  const head = steps.findIndex((step) => step.includes('id: head\n'));
+  assert.ok(pairAt >= 0 && pairAt < head);
+  assert.match(steps[pairAt], /desktopReleaseCli\.mjs pair-pr/);
+  assert.match(steps[head], /overlay-ref: \$\{\{ steps\.pair\.outputs\.cloud_sha \}\}/);
+  const strict = steps.find((step) => step.startsWith('name: Fail a release pull request'));
+  assert.match(strict, /if: .*steps\.pair\.outputs\.release == 'true'/);
+  for (const step of steps.slice(head + 1).filter((step) => step !== strict))
+    assert.match(step, /if: .*steps\.pair\.outputs\.release != 'true'/, step.split('\n')[0]);
+});

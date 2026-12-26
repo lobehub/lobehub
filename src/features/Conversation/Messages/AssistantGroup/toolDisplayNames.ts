@@ -1,21 +1,28 @@
+import { CalculatorApiName, CalculatorIdentifier } from '@lobechat/builtin-tool-calculator';
 import {
   formatBrowserMcpShortLabel,
   formatLinearMcpShortLabel,
+  parseHandMcpTool,
+  resolveHandMcpBuiltinLabel,
 } from '@lobechat/builtin-tool-claude-code/client/labels';
+import { type BuiltinToolApiCopy, getBuiltinToolCopy } from '@lobechat/builtin-tools/toolCopy';
 import { getGoalCommand, isGoalCommandFailed } from '@lobechat/shared-tool-ui/goal-command';
 import type { ChatToolPayloadWithResult } from '@lobechat/types';
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 import { formatDuration } from '@lobechat/utils';
-import { t } from 'i18next';
+import i18next, { t } from 'i18next';
 
 import { LOADING_FLAT } from '@/const/message';
 import type { AssistantContentBlock } from '@/types/index';
 
 import {
+  CALCULATOR_EXECUTE_DISPLAY_NAME,
   TIME_MS_PER_SECOND,
   TOOL_API_DISPLAY_NAMES,
   TOOL_HEADLINE_DETAIL_MAX_CHARS,
   TOOL_HEADLINE_DETAIL_TRUNCATE_LEN,
   TOOL_HEADLINE_TRUNCATION_SUFFIX,
+  toRunningDisplayNameKey,
   WORKFLOW_MARKDOWN_HEADING_MAX_LEVEL,
   WORKFLOW_PROSE_HEADLINE_MAX_CHARS,
   WORKFLOW_PROSE_LIST_MARKER_MAX_TAIL_WORD_CHARS,
@@ -27,6 +34,9 @@ import { extractToolKeyword, getShellCommandTitle } from './Tool/Inspector/extra
 import { isPendingMcpToolResult } from './Tool/toolResultBody';
 
 export const areWorkflowToolsComplete = (tools: ChatToolPayloadWithResult[]): boolean => {
+  // No tools means there is no pending tool execution; returning false here would
+  // leave a tool-less WorkflowCollapse permanently stuck in its streaming state.
+  if (tools.length === 0) return true;
   if (tools.some((tool) => isPendingMcpToolResult(tool.result))) return false;
   const collapsible = tools.filter((t) => t.intervention?.status !== 'pending');
   if (collapsible.length === 0) return false;
@@ -40,22 +50,54 @@ const toTitleCase = (apiName: string): string => {
     .trim();
 };
 
-export const getToolDisplayName = (apiName: string): string => {
+interface ToolLabelOptions {
+  /** The tool the api belongs to; api names such as `execute` repeat across tools. */
+  identifier?: string;
+  /** Still running: "Running a command" instead of the settled "Ran a command". */
+  isRunning?: boolean;
+}
+
+const getDisplayNameKey = (apiName: string, identifier?: string): string | undefined =>
+  apiName === CalculatorApiName.execute &&
+  identifier &&
+  normalizeBuiltinToolIdentifier(identifier) === CalculatorIdentifier
+    ? CALCULATOR_EXECUTE_DISPLAY_NAME
+    : TOOL_API_DISPLAY_NAMES[apiName];
+
+export const getToolDisplayName = (
+  apiName: string,
+  { identifier, isRunning = false }: ToolLabelOptions = {},
+): string => {
   const linearLabel = formatLinearMcpShortLabel(apiName);
   if (linearLabel) return linearLabel;
 
   // MCP wire names title-case into gibberish ("Mcp  lobe cc  browser navigate"),
   // so the browser tools resolve to their own labels before the fallback.
-  const browserLabel = formatBrowserMcpShortLabel(apiName, (key, defaultValue) =>
-    t(key, { defaultValue, ns: 'chat' }),
+  const browserLabel = formatBrowserMcpShortLabel(
+    apiName,
+    (key, defaultValue) => t(key, { defaultValue, ns: 'chat' }),
+    isRunning,
   );
   if (browserLabel) return browserLabel;
 
+  const handTool = parseHandMcpTool(apiName);
+  if (handTool) {
+    const fallback = isRunning ? handTool.fallback.running : handTool.fallback.settled;
+    if (!handTool.displayNameKey) return fallback;
+    return t(
+      isRunning ? toRunningDisplayNameKey(handTool.displayNameKey) : handTool.displayNameKey,
+      {
+        defaultValue: fallback,
+        ns: 'chat',
+      },
+    );
+  }
+
   const defaultValue = toTitleCase(apiName);
-  const key = TOOL_API_DISPLAY_NAMES[apiName];
+  const key = getDisplayNameKey(apiName, identifier);
   if (!key) return defaultValue;
 
-  return t(key, { defaultValue, ns: 'chat' });
+  return t(isRunning ? toRunningDisplayNameKey(key) : key, { defaultValue, ns: 'chat' });
 };
 
 export const getToolSummaryText = (tools: ChatToolPayloadWithResult[]): string => {
@@ -99,16 +141,78 @@ export const getWorkflowCompletionStatus = (
   return 'partial';
 };
 
+/** Where a call stands. `notRun` was declined or stopped, `pending` waits for approval. */
+type ToolCallPhase = 'notRun' | 'pending' | 'running' | 'settled';
+
+const REGISTERED_COPY_KEY: Record<ToolCallPhase, keyof BuiltinToolApiCopy> = {
+  notRun: 'action',
+  pending: 'action',
+  running: 'running',
+  settled: 'settled',
+};
+
+/** Shared copy has no wording for a pending call, so it reads as in progress, never as done. */
+const isInProgress = (phase: ToolCallPhase) => phase === 'running' || phase === 'pending';
+
+const getToolCallPhase = (tool: ChatToolPayloadWithResult): ToolCallPhase => {
+  const status = tool.intervention?.status;
+  if (status === 'aborted' || status === 'rejected') return 'notRun';
+  if (status === 'pending') return 'pending';
+  const isRunning =
+    tool.result == null ||
+    tool.result.content === LOADING_FLAT ||
+    isPendingMcpToolResult(tool.result);
+  return isRunning ? 'running' : 'settled';
+};
+
+/**
+ * A builtin tool's own per-API copy. Most of it is tense-neutral ("Run command")
+ * and serves both phases; copy that reads as done ("Opened page") has an
+ * in-progress twin under `apiNameRunning`. A tool that registered its own copy
+ * is read from there.
+ */
+export const getBuiltinApiLabel = (
+  translate: (key: string) => string,
+  identifier: string,
+  apiName: string,
+  phase: ToolCallPhase,
+): string => {
+  const registered = getBuiltinToolCopy(identifier, i18next.language)?.apis[apiName];
+  if (registered) return registered[REGISTERED_COPY_KEY[phase]];
+
+  const normalizedIdentifier = normalizeBuiltinToolIdentifier(identifier);
+  if (normalizedIdentifier === 'claude-code') {
+    const handLabel = resolveHandMcpBuiltinLabel(apiName, translate);
+    if (handLabel) return handLabel;
+  }
+
+  const prefix = `builtins.${normalizedIdentifier}`;
+  const running = isInProgress(phase) ? translate(`${prefix}.apiNameRunning.${apiName}`) : '';
+  return running || translate(`${prefix}.apiName.${apiName}`);
+};
+
 /**
  * Identifier-aware action label ("Run command" / 执行命令) — the same builtin
  * per-API copy the collapsed inspector rows use; workflow display name (or
  * title-cased apiName) otherwise.
  */
 const getToolActionLabel = (tool: ChatToolPayloadWithResult): string => {
+  const phase = getToolCallPhase(tool);
   const builtinLabel = tool.identifier
-    ? t(`builtins.${tool.identifier}.apiName.${tool.apiName}`, { defaultValue: '', ns: 'plugin' })
+    ? getBuiltinApiLabel(
+        (key) => t(key, { defaultValue: '', ns: 'plugin' }),
+        tool.identifier,
+        tool.apiName,
+        phase,
+      )
     : '';
-  return builtinLabel || getToolDisplayName(tool.apiName);
+  return (
+    builtinLabel ||
+    getToolDisplayName(tool.apiName, {
+      identifier: tool.identifier,
+      isRunning: isInProgress(phase),
+    })
+  );
 };
 
 const parseToolArgs = (tool: ChatToolPayloadWithResult): Record<string, unknown> | undefined => {

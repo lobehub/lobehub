@@ -1,14 +1,33 @@
-import type { DocumentLoadRule } from '@lobechat/agent-templates';
+import {
+  type DocumentLoadRule,
+  isLoadRuleRegexpSupported,
+  LOAD_RULE_REGEXP_UNSUPPORTED_MESSAGE,
+} from '@lobechat/agent-templates';
 import { AgentDocumentsIdentifier } from '@lobechat/builtin-tool-agent-documents';
-import { AgentDocumentsExecutionRuntime } from '@lobechat/builtin-tool-agent-documents/executionRuntime';
-import { agentShareDocumentAccessScope, ordinaryDocumentAccessScope } from '@lobechat/types';
+import {
+  AgentDocumentsExecutionRuntime,
+  type AgentDocumentsRuntimeService,
+} from '@lobechat/builtin-tool-agent-documents/executionRuntime';
+import {
+  LIBRARY_RUNTIME_WORDING,
+  LibraryExecutionRuntime,
+} from '@lobechat/builtin-tool-agent-documents/libraryRuntime';
+import { TRPCError } from '@trpc/server';
 
-import type { AgentDocumentListItem } from '@/database/models/agentDocuments';
+import { type AgentDocumentListItem, AgentDocumentModel } from '@/database/models/agentDocuments';
 import { TaskModel } from '@/database/models/task';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
+import { resolveConversationDocumentScope } from '@/server/services/agentDocuments/conversationScope';
 import { createDocumentWorkRegistrar } from '@/server/services/agentDocuments/documentWork';
+import {
+  explainMissingDocument,
+  resolveParentOrRoot,
+} from '@/server/services/agentDocuments/missingDocument';
+import { findRevokedDocumentReads } from '@/server/services/agentDocuments/revokedReads';
 import { emitAgentDocumentToolOutcomeSafely } from '@/server/services/agentDocuments/toolOutcome';
 
+import { createKnowledgeBaseRuntime } from './knowledgeBase';
+import { withKnowledgeBaseSwitches } from './knowledgeBaseSwitches';
 import { resolveTaskWorkspaceId } from './resolveWorkspaceScope';
 import { type ServerRuntimeRegistration } from './types';
 
@@ -36,13 +55,11 @@ export const agentDocumentsRuntime: ServerRuntimeRegistration = {
     }
 
     const shareTopicId = context.agentShareVisitor ? context.topicId : undefined;
-    const documentAccessScope = context.agentShareVisitor
-      ? agentShareDocumentAccessScope({
-          shareId: context.agentShareVisitor.shareId,
-          topicId: shareTopicId!,
-          visitorUserId: context.agentShareVisitor.visitorUserId,
-        })
-      : ordinaryDocumentAccessScope;
+    const documentAccessScope = resolveConversationDocumentScope({
+      agentShareVisitor: context.agentShareVisitor,
+      botContext: context.botContext,
+      topicId: shareTopicId,
+    });
     const { taskId } = context;
     // Resolve and validate the task-derived scope once, before any document
     // read or write. Even when the pipeline supplied workspaceId, a task that
@@ -157,221 +174,273 @@ export const agentDocumentsRuntime: ServerRuntimeRegistration = {
     // / `stashBuiltinToolWorkIntent`), so this runtime no longer emits intents
     // imperatively via `context.onWorkRegistration`.
 
-    return new AgentDocumentsExecutionRuntime(
-      {
-        copyDocument: async ({ agentId, id, newTitle }) => {
-          const doc = await pinToTask(
-            await withDocumentOutcome(
-              {
-                agentId,
-                apiName: 'copyDocument',
-                getAgentDocumentId: (result) => result?.id,
-                relation: 'created',
-                summary: 'Agent documents copied a document.',
-                toolAction: 'copy',
-              },
-              async () => (await getService()).copyDocumentById(id, newTitle, agentId),
-            ),
-          );
-          return doc;
-        },
-        createDocument: async ({ agentId, content, hintIsSkill, parentId, title }) => {
-          const doc = await pinToTask(
-            await withDocumentOutcome(
-              {
-                agentId,
-                apiName: 'createDocument',
-                getAgentDocumentId: (result) => result?.id,
-                hintIsSkill,
-                relation: 'created',
-                summary: 'Agent documents created a document.',
-                toolAction: 'create',
-              },
-              async () => {
-                const service = await getService();
-                return shareTopicId
-                  ? service.createForTopic(agentId, title, content, shareTopicId)
-                  : service.createDocument(agentId, title, content, { hintIsSkill, parentId });
-              },
-            ),
-          );
-          return doc;
-        },
-        createTopicDocument: async ({
-          agentId,
-          content,
-          hintIsSkill,
-          parentId,
-          title,
-          topicId,
-        }) => {
-          const doc = await pinToTask(
-            await withDocumentOutcome(
-              {
-                agentId,
-                apiName: 'createTopicDocument',
-                getAgentDocumentId: (result) => result?.id,
-                hintIsSkill,
-                relation: 'created',
-                summary: 'Agent documents created a topic document.',
-                toolAction: 'create',
-              },
-              async () =>
-                (await getService()).createForTopic(
-                  agentId,
-                  title,
-                  content,
-                  shareTopicId ?? topicId,
-                  shareTopicId ? undefined : { hintIsSkill, parentId },
-                ),
-            ),
-          );
-          return doc;
-        },
-        createFolder: async ({ agentId, parentId, title }) => {
-          if (shareTopicId) throw new Error('Creating folders is not available to share visitors');
-
-          return withDocumentOutcome(
+    const documents: AgentDocumentsRuntimeService = {
+      copyDocument: async ({ agentId, id, newTitle }) => {
+        const doc = await pinToTask(
+          await withDocumentOutcome(
             {
               agentId,
-              apiName: 'createFolder',
-              getAgentDocumentId: (result) => result.folder.id,
+              apiName: 'copyDocument',
+              getAgentDocumentId: (result) => result?.id,
               relation: 'created',
-              summary: 'Agent documents created a folder.',
-              toolAction: 'create',
-            },
-            async () => (await getService()).createFolder(agentId, title, parentId),
-          );
-        },
-        listDocuments: async ({ agentId, parentId, sourceType }) => {
-          const service = await getService();
-          // Agents discover archived tool results via this path (see
-          // `excludeArchivedToolResults`), so keep the `.tool-results` archive visible.
-          const docs = shareTopicId
-            ? await service.listDocumentsForTopic(agentId, shareTopicId, sourceType, {
-                includeArchivedToolResults: true,
-              })
-            : await service.listDocuments(agentId, sourceType, {
-                includeArchivedToolResults: true,
-                parentId,
-              });
-          const childCounts = await service.countChildren(agentId);
-          return docs.map((d) => toListedDocument(d, childCounts));
-        },
-        listTopicDocuments: async ({ agentId, parentId, sourceType, topicId }) => {
-          const service = await getService();
-          const docs = await service.listDocumentsForTopic(
-            agentId,
-            shareTopicId ?? topicId,
-            sourceType,
-            {
-              includeArchivedToolResults: true,
-            },
-          );
-          const childCounts = await service.countChildren(agentId);
-          if (!parentId) return docs.map((d) => toListedDocument(d, childCounts));
-
-          // Topic listing joins through topic associations rather than the agent
-          // folder tree, so the parent filter is applied in-memory here.
-          const parent = await service.resolveParent(agentId, parentId);
-          return docs
-            .filter((d) => d.parentId === parent.documentId)
-            .map((d) => toListedDocument(d, childCounts));
-        },
-        moveDocuments: async ({ agentId, ids, parentId }) => {
-          if (shareTopicId) throw new Error('Moving documents is not available to share visitors');
-
-          return withDocumentOutcome(
-            {
-              agentId,
-              apiName: 'moveDocuments',
-              relation: 'updated',
-              summary: `Agent documents moved ${ids.length} document(s).`,
-              toolAction: 'move',
-            },
-            async () => (await getService()).moveDocuments(agentId, ids, parentId),
-          );
-        },
-        modifyNodes: async ({ agentId, id, operations }) => {
-          const doc = await withDocumentOutcome(
-            {
-              agentId,
-              apiName: 'modifyNodes',
-              getAgentDocumentId: () => id,
-              relation: 'updated',
-              summary: 'Agent documents modified document nodes.',
-              toolAction: 'edit',
-            },
-            async () => (await getService()).modifyDocumentNodesById(id, operations, agentId),
-          );
-          return doc;
-        },
-        readDocument: async ({ agentId, id }) =>
-          (await getService()).getDocumentSnapshotById(id, agentId),
-        removeDocument: ({ agentId, id, withChildren }) =>
-          withDocumentOutcome(
-            {
-              agentId,
-              apiName: 'removeDocument',
-              getAgentDocumentId: () => id,
-              relation: 'removed',
-              summary: 'Agent documents removed a document.',
-              toolAction: 'remove',
-            },
-            async () => (await getService()).removeDocumentById(id, agentId, { withChildren }),
-          ),
-        renameDocument: async ({ agentId, id, newTitle }) => {
-          const doc = await withDocumentOutcome(
-            {
-              agentId,
-              apiName: 'renameDocument',
-              getAgentDocumentId: () => id,
-              relation: 'updated',
-              summary: 'Agent documents renamed a document.',
-              toolAction: 'rename',
-            },
-            async () => (await getService()).renameDocumentById(id, newTitle, agentId),
-          );
-          return doc;
-        },
-        replaceDocumentContent: async ({ agentId, content, id }) => {
-          const doc = await withDocumentOutcome(
-            {
-              agentId,
-              apiName: 'replaceDocumentContent',
-              getAgentDocumentId: () => id,
-              relation: 'updated',
-              summary: 'Agent documents replaced document content.',
-              toolAction: 'replace',
-            },
-            async () => (await getService()).replaceDocumentContentById(id, content, agentId),
-          );
-          return doc;
-        },
-        updateLoadRule: ({ agentId, id, rule }) =>
-          withDocumentOutcome(
-            {
-              agentId,
-              apiName: 'updateLoadRule',
-              getAgentDocumentId: () => id,
-              relation: 'updated',
-              summary: 'Agent documents updated a load rule.',
-              toolAction: 'update',
+              summary: 'Agent documents copied a document.',
+              toolAction: 'copy',
             },
             async () =>
-              (await getService()).updateLoadRuleById(
-                id,
-                { ...rule, rule: rule.rule as DocumentLoadRule | undefined },
-                agentId,
-              ),
+              (await getService()).copyDocumentById(id, newTitle, agentId, {
+                createdByAgentId: agentId,
+              }),
           ),
+        );
+        return doc;
       },
+      createDocument: async ({ agentId, content, hintIsSkill, parentId, title }) => {
+        const doc = await pinToTask(
+          await withDocumentOutcome(
+            {
+              agentId,
+              apiName: 'createDocument',
+              getAgentDocumentId: (result) => result?.id,
+              hintIsSkill,
+              relation: 'created',
+              summary: 'Agent documents created a document.',
+              toolAction: 'create',
+            },
+            async () => {
+              const service = await getService();
+              if (shareTopicId)
+                return service.createForTopic(agentId, title, content, shareTopicId, {
+                  createdByAgentId: agentId,
+                });
+
+              const parent = await resolveParentOrRoot(service, agentId, parentId);
+              const created = await service.createDocument(agentId, title, content, {
+                createdByAgentId: agentId,
+                hintIsSkill,
+                parentId: parent.parentId,
+              });
+              return parent.problem ? { ...created, parentProblem: parent.problem } : created;
+            },
+          ),
+        );
+        return doc;
+      },
+      createTopicDocument: async ({ agentId, content, hintIsSkill, parentId, title, topicId }) => {
+        const doc = await pinToTask(
+          await withDocumentOutcome(
+            {
+              agentId,
+              apiName: 'createTopicDocument',
+              getAgentDocumentId: (result) => result?.id,
+              hintIsSkill,
+              relation: 'created',
+              summary: 'Agent documents created a topic document.',
+              toolAction: 'create',
+            },
+            async () => {
+              const service = await getService();
+              if (shareTopicId)
+                return service.createForTopic(agentId, title, content, shareTopicId, {
+                  createdByAgentId: agentId,
+                });
+
+              const parent = await resolveParentOrRoot(service, agentId, parentId);
+              const created = await service.createForTopic(agentId, title, content, topicId, {
+                createdByAgentId: agentId,
+                hintIsSkill,
+                parentId: parent.parentId,
+              });
+              return parent.problem ? { ...created, parentProblem: parent.problem } : created;
+            },
+          ),
+        );
+        return doc;
+      },
+      createFolder: async ({ agentId, parentId, title }) => {
+        if (shareTopicId) throw new Error('Creating folders is not available to share visitors');
+
+        return withDocumentOutcome(
+          {
+            agentId,
+            apiName: 'createFolder',
+            getAgentDocumentId: (result) => result.folder.id,
+            relation: 'created',
+            summary: 'Agent documents created a folder.',
+            toolAction: 'create',
+          },
+          async () =>
+            (await getService()).createFolder(agentId, title, parentId, {
+              createdByAgentId: agentId,
+            }),
+        );
+      },
+      listDocuments: async ({ agentId, parentId, sourceType }) => {
+        const service = await getService();
+        // Agents discover archived tool results via this path (see
+        // `excludeArchivedToolResults`), so keep the `.tool-results` archive visible.
+        const docs = shareTopicId
+          ? await service.listDocumentsForTopic(agentId, shareTopicId, sourceType, {
+              includeArchivedToolResults: true,
+            })
+          : await service.listDocuments(agentId, sourceType, {
+              includeArchivedToolResults: true,
+              parentId,
+            });
+        const childCounts = await service.countChildren(agentId);
+        return docs.map((d) => toListedDocument(d, childCounts));
+      },
+      listTopicDocuments: async ({ agentId, parentId, sourceType, topicId }) => {
+        const service = await getService();
+        const docs = await service.listDocumentsForTopic(
+          agentId,
+          shareTopicId ?? topicId,
+          sourceType,
+          {
+            includeArchivedToolResults: true,
+          },
+        );
+        const childCounts = await service.countChildren(agentId);
+        if (!parentId) return docs.map((d) => toListedDocument(d, childCounts));
+
+        // Topic listing joins through topic associations rather than the agent
+        // folder tree, so the parent filter is applied in-memory here.
+        const parent = await service.resolveParent(agentId, parentId);
+        return docs
+          .filter((d) => d.parentId === parent.documentId)
+          .map((d) => toListedDocument(d, childCounts));
+      },
+      moveDocuments: async ({ agentId, ids, parentId }) => {
+        if (shareTopicId) throw new Error('Moving documents is not available to share visitors');
+
+        return withDocumentOutcome(
+          {
+            agentId,
+            apiName: 'moveDocuments',
+            relation: 'updated',
+            summary: `Agent documents moved ${ids.length} document(s).`,
+            toolAction: 'move',
+          },
+          async () => (await getService()).moveDocuments(agentId, ids, parentId),
+        );
+      },
+      modifyNodes: async ({ agentId, id, operations }) => {
+        const doc = await withDocumentOutcome(
+          {
+            agentId,
+            apiName: 'modifyNodes',
+            getAgentDocumentId: () => id,
+            relation: 'updated',
+            summary: 'Agent documents modified document nodes.',
+            toolAction: 'edit',
+          },
+          async () => (await getService()).modifyDocumentNodesById(id, operations, agentId),
+        );
+        return doc;
+      },
+      readDocument: async ({ agentId, id }) =>
+        (await getService()).getDocumentSnapshotById(id, agentId),
+      removeDocument: ({ agentId, id, withChildren }) =>
+        withDocumentOutcome(
+          {
+            agentId,
+            apiName: 'removeDocument',
+            getAgentDocumentId: () => id,
+            relation: 'removed',
+            summary: 'Agent documents removed a document.',
+            toolAction: 'remove',
+          },
+          async () => (await getService()).removeDocumentById(id, agentId, { withChildren }),
+        ),
+      renameDocument: async ({ agentId, id, newTitle }) => {
+        const doc = await withDocumentOutcome(
+          {
+            agentId,
+            apiName: 'renameDocument',
+            getAgentDocumentId: () => id,
+            relation: 'updated',
+            summary: 'Agent documents renamed a document.',
+            toolAction: 'rename',
+          },
+          async () => (await getService()).renameDocumentById(id, newTitle, agentId),
+        );
+        return doc;
+      },
+      replaceDocumentContent: async ({ agentId, content, id }) => {
+        const doc = await withDocumentOutcome(
+          {
+            agentId,
+            apiName: 'replaceDocumentContent',
+            getAgentDocumentId: () => id,
+            relation: 'updated',
+            summary: 'Agent documents replaced document content.',
+            toolAction: 'replace',
+          },
+          async () => (await getService()).replaceDocumentContentById(id, content, agentId),
+        );
+        return doc;
+      },
+      updateLoadRule: ({ agentId, id, rule }) =>
+        withDocumentOutcome(
+          {
+            agentId,
+            apiName: 'updateLoadRule',
+            getAgentDocumentId: () => id,
+            relation: 'updated',
+            summary: 'Agent documents updated a load rule.',
+            toolAction: 'update',
+          },
+          async () => {
+            // Server-executed tools skip the router's input schema, so the
+            // pattern is checked here with the same rule.
+            if (rule.regexp && !isLoadRuleRegexpSupported(rule.regexp)) {
+              throw new TRPCError({
+                code: 'BAD_REQUEST',
+                message: LOAD_RULE_REGEXP_UNSUPPORTED_MESSAGE,
+              });
+            }
+
+            return (await getService()).updateLoadRuleById(
+              id,
+              { ...rule, rule: rule.rule as DocumentLoadRule | undefined },
+              agentId,
+            );
+          },
+        ),
+    };
+
+    // A visitor works in the documents of this share and topic; no other library exists for them.
+    if (context.agentShareVisitor)
+      return new AgentDocumentsExecutionRuntime(documents, { documentReadonly: true });
+
+    return new LibraryExecutionRuntime(
+      documents,
+      () =>
+        withKnowledgeBaseSwitches(
+          createKnowledgeBaseRuntime(context, LIBRARY_RUNTIME_WORDING),
+          context,
+        ),
       {
-        documentReadonly: Boolean(context.agentShareVisitor),
-        getDocumentUrl: context.agentShareVisitor
-          ? undefined
-          : async ({ agentId, documentId }) =>
-              (await getWorkRegistrar()).buildRegisteredDocumentUrl(agentId, documentId),
+        explainMissingDocument: async ({ agentId, id }) =>
+          explainMissingDocument(
+            new AgentDocumentModel(db, userId, await resolveWorkspaceId(), documentAccessScope),
+            agentId,
+            id,
+          ),
+        getDocumentUrl: async ({ agentId, documentId }) =>
+          (await getWorkRegistrar()).buildRegisteredDocumentUrl(agentId, documentId),
+        getLibraryDocumentUrl: async ({ documentId, knowledgeBaseId }) =>
+          (await getWorkRegistrar()).buildKnowledgeBaseDocumentUrl(knowledgeBaseId, documentId),
+        // Deleted from this agent, turned off for it or private to its owner, and in no knowledge base of the user.
+        isReadableElsewhere: async ({ agentId, id }) => {
+          const model = new AgentDocumentModel(
+            db,
+            userId,
+            await resolveWorkspaceId(),
+            documentAccessScope,
+          );
+          const { documentIds } = await findRevokedDocumentReads(model, agentId, [id]);
+          return !documentIds.includes(id);
+        },
       },
     );
   },

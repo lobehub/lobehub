@@ -112,6 +112,8 @@ export class QStashQueueServiceImpl implements QueueServiceImpl {
           priority,
           stepIndex,
           timestamp: Date.now(),
+          // With `timestamp`, lets the receiver tell queue lag from the requested delay.
+          delayMs: qstashDelay === undefined ? 0 : qstashDelay * 1000,
         },
         ...(qstashDelay === undefined ? {} : { delay: qstashDelay }),
         ...(deduplicationId ? { deduplicationId: toQStashDeduplicationId(deduplicationId) } : {}),

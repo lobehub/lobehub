@@ -319,10 +319,10 @@ async function startServer(port: number): Promise<void> {
   const env = getServerEnv(port);
 
   // Start server in background
-  const child = spawn('bunx', ['next', 'start', '-p', String(port)], {
+  const child = spawn('node', ['apps/server/dist/standalone.js'], {
     cwd: CONFIG.projectRoot,
     detached: true,
-    env: { ...process.env, ...env },
+    env: { ...process.env, NODE_ENV: 'production', ...env },
     stdio: 'ignore',
   });
 

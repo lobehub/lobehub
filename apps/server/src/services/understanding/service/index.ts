@@ -27,6 +27,7 @@ import { UserPersonaModel } from '@/database/models/userMemory/persona';
 import type { LobeChatDatabase } from '@/database/type';
 import { AiGenerationService } from '@/server/services/aiGeneration';
 import { ConnectorDataService } from '@/server/services/connectorData';
+import { PersonaDocumentService } from '@/server/services/memory/userMemory/persona/document';
 import { OnboardingUnderstandingWorkflow } from '@/server/workflows/onboardingUnderstanding';
 
 import { understandingProviderMap } from '../providers';
@@ -371,8 +372,17 @@ export class UnderstandingService {
   failDetailedPersona = (input: Parameters<typeof detailedPersona.failDetailedPersona>[1]) =>
     detailedPersona.failDetailedPersona(this.dependencies, input);
 
-  confirm = (input: ConfirmOnboardingUnderstandingInput) =>
-    this.dependencies.repository.confirm(input);
+  confirm = async (input: ConfirmOnboardingUnderstandingInput) => {
+    const result = await this.dependencies.repository.confirm(input);
+    if (this.dependencies.syncPersonaDocument) {
+      try {
+        await this.dependencies.syncPersonaDocument();
+      } catch (error) {
+        console.warn('[onboarding-understanding] failed to sync backing persona document', error);
+      }
+    }
+    return result;
+  };
 
   private activeSession = (topicId: string, sessionId: string) =>
     readActiveSession(this.dependencies, topicId, sessionId);
@@ -423,6 +433,9 @@ export const createUnderstandingService = async ({
       : understandingProviderMap,
     repository: new OnboardingUnderstandingRepository(db, userId),
     sourceStore: () => new UnderstandingSourceStore(),
+    syncPersonaDocument: async () => {
+      await new PersonaDocumentService(db, userId).ensureBackingDocument();
+    },
     topic: {
       assertActiveOnboardingTopic: async (topicId) => {
         const topic = await topicModel.findById(topicId);

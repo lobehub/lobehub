@@ -110,6 +110,27 @@ describe('artboardRouter', () => {
     expect(after.content.questions.map((item) => item.id)).toEqual([question.id]);
   });
 
+  it('runs the agent tool for a browser run: creates in the topic and reports the Work', async () => {
+    const created = await caller().runAgentTool({
+      apiName: 'createArtboard',
+      args: { title: '头像风格' },
+      context: { topicId },
+    });
+    expect(created.output).toMatchObject({ state: { revision: 1 }, success: true });
+    expect(created.intent).toMatchObject({ artboard: { title: '头像风格' }, type: 'artboard' });
+
+    const { artboardId } = created.output.state;
+    expect((await caller().list({ topicId })).map((item) => item.id)).toEqual([artboardId]);
+
+    // A refusal goes back to the model as a result it can act on, not as a thrown error.
+    const stale = await caller().runAgentTool({
+      apiName: 'updateArtboard',
+      args: { id: artboardId, ops: [], revision: 9 },
+    });
+    expect(stale.output).toMatchObject({ error: { type: 'conflict' }, success: false });
+    expect(stale.intent).toBeUndefined();
+  });
+
   it('maps a round that is not on the board to NOT_FOUND', async () => {
     const { artboard } = await createBoard();
     await expect(

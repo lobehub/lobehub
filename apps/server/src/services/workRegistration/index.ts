@@ -35,6 +35,7 @@ export {
 export { createShellPullRequestLinking, type ShellPullRequestLinking } from './pullRequestLinking';
 export {
   registerWorksForOperation,
+  type RegisterWorksForOperationOptions,
   type RegisterWorksForOperationParams,
   type WorksRegistrationOutcome,
 } from './registerWorksForOperation';

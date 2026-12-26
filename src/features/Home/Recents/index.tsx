@@ -3,6 +3,7 @@ import {
   AccordionHeader,
   AccordionItem,
   AccordionPanel,
+  AccordionRoot,
   accordionStyles,
   AccordionTrigger,
   ActionIcon,
@@ -73,44 +74,50 @@ const Recents = memo<RecentsProps>(({ itemKey }) => {
     ] as DropdownItem[];
   }, [recentPageSize, updateSystemStatus, t, sectionMenuItems]);
 
+  const expandedKeys = useMemo(() => [itemKey], [itemKey]);
+
   if (!isLogin) return null;
   if (items && items.length === 0) return null;
 
+  // Always open: a root of its own pinned to this section, so the header looks
+  // like its neighbours but never collapses.
   return (
-    <AccordionItem className={sectionItemClassName} value={itemKey}>
-      <ContextMenuTrigger items={dropdownMenu}>
-        <AccordionHeader>
-          <AccordionTrigger style={sectionTriggerStyle}>
-            <Flexbox horizontal align="center" gap={4}>
-              <SectionTitle>{t('recents')}</SectionTitle>
-              {syncStatus.isValidating && items && <Spin size="small" variant="network" />}
-            </Flexbox>
-          </AccordionTrigger>
-          <div
-            className={cx(
-              'accordion-action',
-              accordionStyles.action,
-              accordionStyles.actionBorderless,
-            )}
-          >
-            <DropdownMenu items={dropdownMenu}>
-              <ActionIcon
-                aria-label={t('more')}
-                icon={MoreHorizontalIcon}
-                size={'small'}
-                style={{ flex: 'none' }}
-                title={t('more')}
-              />
-            </DropdownMenu>
-          </div>
-        </AccordionHeader>
-      </ContextMenuTrigger>
-      <AccordionPanel>
-        <Suspense fallback={<SkeletonList rows={3} />}>
-          <RecentsList error={syncStatus.error} onRetry={() => void refreshRecents()} />
-        </Suspense>
-      </AccordionPanel>
-    </AccordionItem>
+    <AccordionRoot hideIndicator indicatorPlacement="inline" value={expandedKeys}>
+      <AccordionItem className={sectionItemClassName} value={itemKey}>
+        <ContextMenuTrigger items={dropdownMenu}>
+          <AccordionHeader>
+            <AccordionTrigger style={{ ...sectionTriggerStyle, cursor: 'default' }}>
+              <Flexbox horizontal align="center" gap={4}>
+                <SectionTitle>{t('recents')}</SectionTitle>
+                {syncStatus.isValidating && items && <Spin size="small" variant="network" />}
+              </Flexbox>
+            </AccordionTrigger>
+            <div
+              className={cx(
+                'accordion-action',
+                accordionStyles.action,
+                accordionStyles.actionBorderless,
+              )}
+            >
+              <DropdownMenu items={dropdownMenu}>
+                <ActionIcon
+                  aria-label={t('more')}
+                  icon={MoreHorizontalIcon}
+                  size={'small'}
+                  style={{ flex: 'none' }}
+                  title={t('more')}
+                />
+              </DropdownMenu>
+            </div>
+          </AccordionHeader>
+        </ContextMenuTrigger>
+        <AccordionPanel>
+          <Suspense fallback={<SkeletonList rows={3} />}>
+            <RecentsList error={syncStatus.error} onRetry={() => void refreshRecents()} />
+          </Suspense>
+        </AccordionPanel>
+      </AccordionItem>
+    </AccordionRoot>
   );
 });
 

@@ -12,12 +12,18 @@ import {
   CODEX_ACCOUNT_ROUTING_RUNTIME,
   CODEX_COLLABORATION_MODE_RUNTIME,
   DENY_TOOL_PERMISSIONS_RUNTIME,
+  HETERO_BRAIN_EXEC_RUNTIME,
+  HETERO_CALLER_TOOLS_RUNTIME,
+  HETERO_HAND_PROXY_RUNTIME,
+  OWN_RUN_CREDENTIALS_RUNTIME,
+  VISITOR_FENCE_RUNTIME,
 } from '@lobechat/types';
 
 import { resolveCliDirName } from '../constants/identity';
 import { cliVersion } from '../pkg';
 import type { BrowserDevice } from '../tools/browser';
 import type { ComputerUseDevice } from '../tools/computerUse';
+import { visitorFences } from './visitorFence';
 
 /**
  * Checks the currently resolved Codex binary without creating a conversation.
@@ -85,10 +91,23 @@ async function supportsNativeCodex(): Promise<boolean> {
  * `denyToolPermissions`, so a share visitor's Claude Code run may go here.
  */
 export async function probeNativeRuntimes(): Promise<string[]> {
-  const always = [CODEX_ACCOUNT_ROUTING_RUNTIME, DENY_TOOL_PERMISSIONS_RUNTIME];
-  return (await supportsNativeCodex())
-    ? ['codex-app-server-v1', CODEX_COLLABORATION_MODE_RUNTIME, ...always]
-    : always;
+  const always = [
+    CODEX_ACCOUNT_ROUTING_RUNTIME,
+    DENY_TOOL_PERMISSIONS_RUNTIME,
+    HETERO_BRAIN_EXEC_RUNTIME,
+    HETERO_CALLER_TOOLS_RUNTIME,
+    HETERO_HAND_PROXY_RUNTIME,
+    OWN_RUN_CREDENTIALS_RUNTIME,
+  ];
+  const [codex, visitorFence] = await Promise.all([
+    supportsNativeCodex(),
+    visitorFences.isSupported(),
+  ]);
+  return [
+    ...(codex ? ['codex-app-server-v1', CODEX_COLLABORATION_MODE_RUNTIME] : []),
+    ...always,
+    ...(visitorFence ? [VISITOR_FENCE_RUNTIME] : []),
+  ];
 }
 
 /**

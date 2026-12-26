@@ -16,7 +16,7 @@ import pMap from 'p-map';
 import { AiAgentService } from '@/server/services/aiAgent';
 import { AgentEvalRunWorkflow } from '@/server/workflows/agentEvalRun';
 
-import { contenderChatConfigOf, resolveTopicAgentId } from './caseAgent';
+import { contenderOverridesOf, resolveTopicAgentId } from './caseAgent';
 import { assertCaseConnectorBindings } from './connectorBindings';
 import {
   EVAL_AGENT_RUNTIME_QSTASH_RETRIES,
@@ -219,7 +219,7 @@ export async function executeThreadTrajectory(
       // Eval dialogue must not feed Agent Signal (feedback, self-iteration, Memory writes).
       appContext: { suppressSignal: true, threadId, topicId },
       autoStart: true,
-      chatConfigOverride: contenderChatConfigOf(run),
+      ...contenderOverridesOf(run),
       trigger: RequestTrigger.Eval,
       hooks: [
         {

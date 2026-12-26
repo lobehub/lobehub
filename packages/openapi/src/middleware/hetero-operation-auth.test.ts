@@ -47,7 +47,7 @@ const createApp = (ingress: ServerDefaultHeterogeneousIngress = 'anthropic-messa
       workspaceId: c.get('workspaceId' as never),
     }),
   );
-  app.get('/upstream-error', (c) => c.json({ error: 'upstream failed' }, 502));
+  app.get('/upstream-error', (c) => c.json({ error: 'upstream failed' }, 500));
   return app;
 };
 
@@ -177,7 +177,7 @@ describe('heterogeneous operation auth middleware', () => {
       headers: { Authorization: 'Bearer operation-token' },
     });
 
-    expect(response.status).toBe(502);
+    expect(response.status).toBe(500);
     expect(mockRecordServerDefaultRelayInvocation).not.toHaveBeenCalled();
   });
 

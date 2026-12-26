@@ -78,11 +78,12 @@ const client: HeteroSteerClient = {
     waitHeteroSteer: {
       // A short hold keeps the test quick; the protocol is the same.
       mutate: (input, options) =>
-        abortable(
-          (signal) =>
-            heteroRouter.createCaller(ctx, { signal }).waitHeteroSteer({ blockMs: 2000, ...input }),
-          options?.signal,
-        ),
+        abortable(async (signal) => {
+          const answer = await heteroRouter
+            .createCaller(ctx, { signal })
+            .waitHeteroSteer({ blockMs: 2000, ...input });
+          return { ...answer, message: answer.message ?? null };
+        }, options?.signal),
     },
   },
 };

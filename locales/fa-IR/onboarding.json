@@ -126,6 +126,11 @@
   "responseLanguage.title": "با چه زبانی با هم صحبت کنیم؟",
   "responseLanguage.title2": "با زبان شروع کنیم، تا درک واقعی بسازیم.",
   "responseLanguage.title3": "بذار واضح صحبت کنم و بهتر درکت کنم~",
+  "scenario.personal.desc": "فقط برای خودم — دستیار خودم را راه‌اندازی می‌کنم",
+  "scenario.personal.title": "شخصی",
+  "scenario.team.desc": "یک فضای کاری ایجاد می‌کنم و تیمم را با هم راه‌اندازی می‌کنم",
+  "scenario.team.title": "تیم یا شرکت",
+  "scenario.title": "بیشتر از آن چه استفاده‌ای خواهید کرد؟",
   "telemetry.agreement": "تمام داده‌های جمع‌آوری‌شده ناشناس هستند و فقط برای بهبود تجربه محصول استفاده می‌شوند. با ادامه، تأیید می‌کنی که <terms>شرایط استفاده</terms> و <privacy>سیاست حفظ حریم خصوصی</privacy> را خوانده‌ای و با آن موافقی.",
   "telemetry.desc": "من دستیار تو هستم — اینجام تا بهت کمک کنم فکر کنی، خلق کنی و عامل‌ها و گروه‌هات رو مدیریت کنی.",
   "telemetry.next": "بزن بریم",
@@ -146,5 +151,13 @@
   "username.placeholder": "اسمت رو وارد کن...",
   "username.title": "راستی، چی صدات کنم؟",
   "username.title2": "اول بذار با هم آشنا بشیم!",
-  "username.title3": "اینجوری از این به بعد راحت‌تر با هم حرف می‌زنیم~"
+  "username.title3": "اینجوری از این به بعد راحت‌تر با هم حرف می‌زنیم~",
+  "workspaceCreate.addDescription": "افزودن توضیحات",
+  "workspaceCreate.customized.description": "توضیحات",
+  "workspaceCreate.desc": "فضای کاری جایی است که تیم شما عامل‌ها، فایل‌ها و دانش را در آن به اشتراک می‌گذارد. نام را می‌توانید بعداً تغییر دهید.",
+  "workspaceCreate.hint": "شروع رایگان است. می‌توانید هم‌تیمی‌ها را دعوت کنید و در مراحل بعدی یک طرح انتخاب کنید.",
+  "workspaceCreate.limitReached": "به محدودیت فضاهای کاری رایگان رسیده‌اید. یکی از فضاهای موجود را ارتقا دهید یا یکی را حذف کنید تا فضای دیگری بسازید.",
+  "workspaceCreate.placeholder": "مثلاً تیم طراحی Acme",
+  "workspaceCreate.submit": "ایجاد فضای کاری",
+  "workspaceCreate.title": "تیم شما را چه بنامیم؟"
 }

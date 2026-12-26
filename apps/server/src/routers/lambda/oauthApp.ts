@@ -1,3 +1,4 @@
+import { API_KEY_FULL_ACCESS_SCOPE, isValidApiKeyScope } from '@lobechat/const';
 import {
   MAX_OAUTH_REDIRECT_URIS,
   normalizeRedirectUris,
@@ -10,16 +11,18 @@ import {
   requireWorkspaceRoleWhenScoped,
   wsCompatProcedure,
 } from '@/business/server/trpc-middlewares/workspaceAuth';
-import { OidcClientModel } from '@/database/models/oidcClient';
+import { getOpenPlatformFlags } from '@/libs/oidc-provider/openPlatform';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { newAppIssuer, oauthAppIssuer } from '@/server/services/oidc/appIssuer';
+import { type OAuthAppStore, oauthAppStore } from '@/server/services/oidc/apps';
 
 const oauthAppProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
 
   return opts.next({
     ctx: {
-      oidcClientModel: new OidcClientModel(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined),
+      oauthApps: oauthAppStore(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined),
     },
   });
 });
@@ -27,14 +30,24 @@ const oauthAppProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts)
 const oauthAppWriteProcedure = oauthAppProcedure.use(requireWorkspaceRoleWhenScoped('admin'));
 
 /**
- * The stored secret is encrypted and is never a useful thing to ship to a
- * browser, so every read path replaces it with a boolean. The plaintext is
- * returned exactly once: by `rotateSecret` (which also issues a web app's
- * first secret on demand), or by `create` when the caller asks for it.
+ * A client_credentials app acts as the person who created it, with their
+ * workspace role. Any workspace admin may manage the app, so without this
+ * check one admin could rotate another's secret, or switch the app on, and
+ * mint tokens that act as that other person. Disabling and deleting stay open
+ * to every admin: they only take power away.
  */
-const stripSecret = <T extends { clientSecret?: string | null }>(client: T) => {
-  const { clientSecret, ...rest } = client;
-  return { ...rest, hasSecret: !!clientSecret };
+const assertMachineClientCreator = async (
+  ctx: { oauthApps: OAuthAppStore; userId: string },
+  id: string,
+) => {
+  const client = await ctx.oauthApps.findById(id);
+
+  if (client?.grants?.includes('client_credentials') && client.userId !== ctx.userId) {
+    throw new TRPCError({
+      code: 'FORBIDDEN',
+      message: 'Only the creator of a client_credentials app can issue its secret or enable it',
+    });
+  }
 };
 
 /**
@@ -69,6 +82,52 @@ const redirectUrisSchema = z
     }
   });
 
+/** The OIDC scopes every app may request; also what an app registers by default. */
+const OIDC_APP_SCOPES: ReadonlySet<string> = new Set([
+  'openid',
+  'profile',
+  'email',
+  'offline_access',
+]);
+
+/**
+ * API key scopes (`agent:read`, …) become OAuth scopes only when the server
+ * switches on `OIDC_ENABLE_API_SCOPES` — the same flag that adds them to the
+ * provider's scope catalog. An app may not register one otherwise: the
+ * provider refuses a client whose `scope` names a scope outside its catalog,
+ * which would make the app unusable.
+ */
+const apiScopesEnabled = () => process.env.OIDC_ENABLE_API_SCOPES === '1';
+
+const MAX_OAUTH_APP_SCOPES = 64;
+
+/**
+ * The scopes an app may request, replacing the registered list. Full access
+ * (`*`) is never an OAuth scope: an app names each capability it needs, and
+ * the user sees each one on the consent page.
+ */
+const scopesSchema = z
+  .array(z.string().max(64))
+  .min(1)
+  .max(MAX_OAUTH_APP_SCOPES)
+  .transform((scopes) => [...new Set(scopes.map((scope) => scope.trim()).filter(Boolean))])
+  .superRefine((scopes, ctx) => {
+    if (scopes.length === 0) ctx.addIssue({ code: 'custom', message: 'scope.required' });
+
+    for (const scope of scopes) {
+      if (OIDC_APP_SCOPES.has(scope)) continue;
+
+      const isApiScope = scope !== API_KEY_FULL_ACCESS_SCOPE && isValidApiKeyScope(scope);
+      if (isApiScope && apiScopesEnabled()) continue;
+
+      ctx.addIssue({
+        code: 'custom',
+        message: isApiScope ? 'scope.apiScopesDisabled' : 'scope.notAllowed',
+        params: { scope },
+      });
+    }
+  });
+
 export const oauthAppRouter = router({
   create: oauthAppWriteProcedure
     .input(
@@ -86,35 +145,86 @@ export const oauthAppRouter = router({
         logoUri: logoUriSchema.optional(),
         name: z.string().min(1).max(64),
         redirectUris: redirectUrisSchema.optional(),
+        scopes: scopesSchema.optional(),
         type: z.enum(['device', 'web']).default('device'),
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      const { client, secret } = await ctx.oidcClientModel.create(input);
+      const { app, secret } = await ctx.oauthApps.create(input);
 
-      return { ...stripSecret(client), clientSecret: secret };
+      return { ...app, clientSecret: secret, ...oauthAppIssuer(app) };
     }),
+
+  /**
+   * Mints a single-use initial access token for RFC 7591 dynamic registration.
+   * The client it registers belongs to the caller (and the current workspace),
+   * exactly like an app created on this page. Returned once, never stored in
+   * plaintext anywhere the caller can read it back.
+   */
+  createRegistrationToken: oauthAppWriteProcedure.mutation(async ({ ctx }) => {
+    if (!getOpenPlatformFlags().dynamicRegistration) {
+      throw new TRPCError({
+        code: 'PRECONDITION_FAILED',
+        message: 'Dynamic client registration is not enabled on this server',
+      });
+    }
+
+    const created = await ctx.oauthApps.createRegistrationToken();
+    return { ...created, issuer: newAppIssuer() };
+  }),
 
   delete: oauthAppWriteProcedure
     .input(z.object({ id: z.string() }))
     .mutation(async ({ input, ctx }) => {
-      return ctx.oidcClientModel.delete(input.id);
+      return ctx.oauthApps.delete(input.id);
     }),
 
   getById: oauthAppProcedure.input(z.object({ id: z.string() })).query(async ({ input, ctx }) => {
-    const client = await ctx.oidcClientModel.findById(input.id);
-    return client ? stripSecret(client) : undefined;
+    const app = await ctx.oauthApps.findById(input.id);
+    return app && { ...app, ...oauthAppIssuer(app) };
   }),
 
   list: oauthAppProcedure.query(async ({ ctx }) => {
-    const clients = await ctx.oidcClientModel.list();
-    return clients.map(stripSecret);
+    const apps = await ctx.oauthApps.list();
+    return apps.map((app) => ({ ...app, ...oauthAppIssuer(app) }));
+  }),
+
+  /**
+   * The owner says that the app has moved to the issuer of new apps. From then on it is one of
+   * them: the address at `APP_URL` refuses it.
+   */
+  markIssuerMigrated: oauthAppWriteProcedure
+    .input(z.object({ id: z.string() }))
+    .mutation(async ({ input, ctx }) => {
+      const app = await ctx.oauthApps.findById(input.id);
+      if (!app) throw new TRPCError({ code: 'NOT_FOUND' });
+
+      if (oauthAppIssuer(app).nextIssuer) await ctx.oauthApps.markIssuerMigrated(input.id);
+      else if (!app.issuerMigratedAt)
+        throw new TRPCError({
+          code: 'PRECONDITION_FAILED',
+          message: 'There is no other issuer for this app to move to',
+        });
+    }),
+
+  /** Which OAuth open platform capabilities the server has switched on. */
+  openPlatform: oauthAppProcedure.query(() => {
+    const flags = getOpenPlatformFlags();
+
+    return {
+      apiScopes: flags.apiScopes,
+      clientCredentials: flags.clientCredentials,
+      dynamicRegistration: flags.dynamicRegistration,
+      registrationApproval: flags.registrationApproval,
+    };
   }),
 
   rotateSecret: oauthAppWriteProcedure
     .input(z.object({ id: z.string() }))
     .mutation(async ({ input, ctx }) => {
-      const clientSecret = await ctx.oidcClientModel.rotateSecret(input.id);
+      await assertMachineClientCreator(ctx, input.id);
+
+      const clientSecret = await ctx.oauthApps.rotateSecret(input.id);
 
       if (!clientSecret) throw new TRPCError({ code: 'NOT_FOUND' });
 
@@ -124,7 +234,9 @@ export const oauthAppRouter = router({
   setEnabled: oauthAppWriteProcedure
     .input(z.object({ enabled: z.boolean(), id: z.string() }))
     .mutation(async ({ input, ctx }) => {
-      return ctx.oidcClientModel.setEnabled(input.id, input.enabled);
+      if (input.enabled) await assertMachineClientCreator(ctx, input.id);
+
+      return ctx.oauthApps.setEnabled(input.id, input.enabled);
     }),
 
   update: oauthAppWriteProcedure
@@ -137,10 +249,11 @@ export const oauthAppRouter = router({
           logoUri: logoUriSchema.nullable().optional(),
           name: z.string().min(1).max(64).optional(),
           redirectUris: redirectUrisSchema.optional(),
+          scopes: scopesSchema.optional(),
         }),
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      return ctx.oidcClientModel.update(input.id, input.value);
+      return ctx.oauthApps.update(input.id, input.value);
     }),
 });

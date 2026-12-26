@@ -1,6 +1,7 @@
 'use client';
 
-import { Avatar, Empty, Flexbox, Icon } from '@lobehub/ui';
+import type { ResourceCreatorFilter } from '@lobechat/types';
+import { Avatar, Button, Empty, Flexbox, Icon } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
@@ -12,6 +13,7 @@ import {
   type MouseEvent,
   type ReactNode,
   useMemo,
+  useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -21,6 +23,8 @@ import FileIcon from '@/components/FileIcon';
 import LibIcon from '@/components/LibIcon';
 import SkeletonBar from '@/components/Skeleton/Bar';
 import { ICON_SIZE } from '@/const/iconSize';
+import CreatorCell, { getCreatorColumns } from '@/features/ResourceCreator/CreatorCell';
+import CreatorColumnHeader from '@/features/ResourceCreator/CreatorColumnHeader';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useHomeStore } from '@/store/home';
 import type { DocsHomeRow, DocsHomeTab } from '@/store/home/slices/recent/projection';
@@ -33,8 +37,11 @@ import { densityTokens, sidebarRow } from '@/styles/density.stylex';
 import { isArtifactPage } from '../Layout/Body/PageSection/group';
 import { docsFilePath, docsPagePath, DRIVE_PATH, LIBRARY_INDEX_PATH } from '../paths';
 
-/** Title, location, owner, created, updated — the time columns stay fixed-width. */
+/** Title, location, creator, created, updated — the time columns stay fixed-width. */
 const COLUMNS = 'minmax(0, 3fr) minmax(0, 1.4fr) minmax(0, 1.1fr) 132px 132px';
+/** A workspace adds the agent next to the creator. */
+const WORKSPACE_COLUMNS =
+  'minmax(0, 2.6fr) minmax(0, 1.2fr) minmax(0, 1.1fr) minmax(0, 1.1fr) 116px 116px';
 /** A phone keeps title and updated; five columns would wrap the headers letter by letter. */
 const PHONE = '@media (width <= 767px)';
 const PHONE_COLUMNS = 'minmax(0, 1fr) 96px';
@@ -113,6 +120,9 @@ const styles = stylex.create({
     borderBlockEndColor: cssVar.colorBorderSecondary,
     textAlign: 'start',
     backgroundColor: { 'default': 'transparent', ':hover': cssVar.colorFillQuaternary },
+  },
+  workspaceColumns: {
+    gridTemplateColumns: { default: WORKSPACE_COLUMNS, [PHONE]: PHONE_COLUMNS },
   },
   tab: {
     cursor: 'pointer',
@@ -248,6 +258,10 @@ Location.displayName = 'DocsHomeLocation';
 
 const TABS: DocsHomeTab[] = ['recent', 'mine', 'shared'];
 
+/** The listing the creator filters take their options from: everything outside a library. */
+const CREATOR_LISTING = {};
+const NO_FILTER: ResourceCreatorFilter = {};
+
 interface HomeListProps {
   onTabChange: (tab: DocsHomeTab) => void;
   tab: DocsHomeTab;
@@ -255,7 +269,7 @@ interface HomeListProps {
 
 /**
  * The Docs home list: pages and files together, newest update first, with
- * where each one lives and who owns it. Pages and files both open inside Docs
+ * where each one lives and who made it. Pages and files both open inside Docs
  * (`/resource/page/:id`, `/resource/file/:id`).
  */
 const HomeList = memo<HomeListProps>(({ onTabChange, tab }) => {
@@ -264,8 +278,17 @@ const HomeList = memo<HomeListProps>(({ onTabChange, tab }) => {
   const workspaceId = useActiveWorkspaceId();
   const myId = useUserStore(userProfileSelectors.userId);
 
-  const { error, revalidate } = useHomeStore((s) => s.useFetchDocsHome)(tab);
-  const rows = useHomeStore(homeRecentSelectors.docsHome(tab));
+  const isWorkspace = Boolean(workspaceId);
+  const creatorColumns = getCreatorColumns(isWorkspace);
+
+  // "Created by me" already fixes the creator, so it neither offers nor applies a filter.
+  const filterable = tab !== 'mine';
+  const [pickedFilter, setPickedFilter] = useState(NO_FILTER);
+  const filter = filterable ? pickedFilter : NO_FILTER;
+  const isFiltered = Object.keys(filter).length > 0;
+
+  const { error, revalidate } = useHomeStore((s) => s.useFetchDocsHome)(tab, true, filter);
+  const rows = useHomeStore(homeRecentSelectors.docsHome(tab, filter));
 
   const useFetchKnowledgeBaseList = useKnowledgeBaseStore((s) => s.useFetchKnowledgeBaseList);
   useFetchKnowledgeBaseList();
@@ -299,11 +322,21 @@ const HomeList = memo<HomeListProps>(({ onTabChange, tab }) => {
       </Flexbox>
 
       <div>
-        <div {...stylex.props(styles.header)}>
+        <div {...stylex.props(styles.header, isWorkspace && styles.workspaceColumns)}>
           <span>{t('docs.home.columns.title')}</span>
           <span {...stylex.props(styles.desktopOnly)}>
             <span>{t('docs.home.columns.location')}</span>
-            <span>{t('docs.home.columns.owner')}</span>
+            {creatorColumns.map((column) => (
+              <CreatorColumnHeader
+                column={column}
+                filter={filter}
+                filterable={filterable}
+                isWorkspace={isWorkspace}
+                key={column}
+                listing={CREATOR_LISTING}
+                onFilterChange={setPickedFilter}
+              />
+            ))}
             <span>{t('docs.home.columns.createdAt')}</span>
           </span>
           <span>{t('docs.home.columns.updatedAt')}</span>
@@ -316,9 +349,16 @@ const HomeList = memo<HomeListProps>(({ onTabChange, tab }) => {
           isLoading={rows === undefined && !error}
           empty={
             <Empty
-              description={t(`docs.home.empty.${tab}`)}
+              description={isFiltered ? t('creator.filter.empty') : t(`docs.home.empty.${tab}`)}
               icon={FileTextIcon}
               style={{ paddingBlock: 48 }}
+              action={
+                isFiltered ? (
+                  <Button size={'small'} onClick={() => setPickedFilter(NO_FILTER)}>
+                    {t('creator.filter.clear')}
+                  </Button>
+                ) : undefined
+              }
             />
           }
           loading={
@@ -336,7 +376,7 @@ const HomeList = memo<HomeListProps>(({ onTabChange, tab }) => {
               key={row.id}
               role={'button'}
               tabIndex={0}
-              {...stylex.props(styles.row)}
+              {...stylex.props(styles.row, isWorkspace && styles.workspaceColumns)}
               onClick={() => open(row)}
               onKeyDown={(event) => {
                 if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -363,19 +403,16 @@ const HomeList = memo<HomeListProps>(({ onTabChange, tab }) => {
               </Flexbox>
               <span {...stylex.props(styles.desktopOnly)}>
                 <Location libraryNames={libraryNames} myId={myId} row={row} onNavigate={navigate} />
-                <Flexbox
-                  horizontal
-                  align={'center'}
-                  gap={6}
-                  {...stylex.props(styles.cell, styles.meta)}
-                >
-                  {row.owner && (
-                    <>
-                      <Avatar avatar={row.owner.avatar || row.owner.name} size={18} />
-                      <span {...stylex.props(styles.cell)}>{row.owner.name}</span>
-                    </>
-                  )}
-                </Flexbox>
+                {creatorColumns.map((column) => (
+                  <div key={column} {...stylex.props(styles.cell, styles.meta)}>
+                    <CreatorCell
+                      agent={row.creatorAgent}
+                      column={column}
+                      isWorkspace={isWorkspace}
+                      member={row.owner}
+                    />
+                  </div>
+                ))}
                 <span {...stylex.props(styles.meta)}>{formatTime(row.createdAt)}</span>
               </span>
               <span {...stylex.props(styles.meta)}>{formatTime(row.updatedAt)}</span>

@@ -8,6 +8,7 @@ export const CLAUDE_CODE_TOKEN_CRED_KEY = 'CLAUDE_CODE_OAUTH_TOKEN';
 
 /** A credential as `market.creds.listForContext` returns it. */
 export interface ContextCredSummary {
+  description?: string;
   key: string;
   name: string;
   ownerDisplayName?: string;

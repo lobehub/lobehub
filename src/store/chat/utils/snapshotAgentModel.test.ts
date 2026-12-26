@@ -2,6 +2,7 @@ import { DEFAULT_PROVIDER } from '@lobechat/business-const';
 import { DEFAULT_MODEL } from '@lobechat/const';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { stageHeteroMemberPin, useHeteroMemberPinStore } from '../heteroMemberPin';
 import {
   snapshotAgentModel,
   snapshotAgentReasoning,
@@ -27,7 +28,7 @@ vi.mock('@/store/aiInfra/slices/aiModel/selectors', () => ({
   aiModelSelectors: {
     isModelHasReasoningControls: () => (s: typeof aiInfra.state) => s.reasoningParams,
     isModelReasoningConfigLoaded: () => (s: typeof aiInfra.state) => s.loaded,
-    modelReasoningConfig: () => (s: typeof aiInfra.state) => s.reasoningConfig,
+    modelReasoningPin: () => (s: typeof aiInfra.state) => s.reasoningConfig,
   },
 }));
 
@@ -189,6 +190,14 @@ describe('snapshotAgentReasoning', () => {
 
     expect(await snapshotAgentReasoning(withEffort, {})).toEqual({ heteroEffort: 'high' });
     expect(await snapshotAgentReasoning(without, {})).toBeUndefined();
+
+    // A Workspace member's own pick replaces the shared default.
+    stageHeteroMemberPin(withEffort, { effort: 'low', speed: 'fast' });
+    expect(await snapshotAgentReasoning(withEffort, {})).toEqual({
+      heteroEffort: 'low',
+      heteroSpeed: 'fast',
+    });
+    useHeteroMemberPinStore.setState({ pins: {} });
   });
 
   it("pins a Codex agent's explicit speed only", async () => {
@@ -228,7 +237,7 @@ describe('snapshotAgentReasoning', () => {
       reasoningConfig: { reasoningEffort: 'high' },
     });
 
-    aiInfra.state = { loaded: true, reasoningConfig: undefined, reasoningParams: true };
+    aiInfra.state = { loaded: true, reasoningConfig: {}, reasoningParams: true };
     expect(await snapshotAgentReasoning(id, modelSnapshot)).toEqual({ reasoningConfig: {} });
   });
 

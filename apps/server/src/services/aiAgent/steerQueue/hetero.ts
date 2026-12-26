@@ -1,4 +1,4 @@
-import type { AgentSenderMetadata, ChatImageItem } from '@lobechat/types';
+import type { AgentSenderMetadata, ChatImageItem, SentAtMetadata } from '@lobechat/types';
 import { channelRunMetadata, RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 
@@ -17,6 +17,7 @@ import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 
 import type { ComposerRunContext } from '../composerRun';
 import { buildUserTurnMetadata } from '../pipeline/userTurnMetadata';
+import { followUpsSentAt, resolveUserSentAt } from '../sentAt';
 import {
   createFollowUpModeResolver,
   type FollowUpModeResolver,
@@ -54,6 +55,8 @@ export interface HeteroSteerDelivery {
   fileIds?: string[];
   groupId?: string;
   scope: SteerQueueScope;
+  /** When the follow-ups were sent, stamped on the steer message once it is written. */
+  sentAt?: SentAtMetadata;
   trigger?: string;
 }
 
@@ -292,6 +295,7 @@ export const takeHeteroSteer = async (
       ...(fileIds.length > 0 && { fileIds }),
       groupId: request.appContext?.groupId ?? undefined,
       scope,
+      sentAt: await resolveUserSentAt(ctx.db, ctx.userId, followUpsSentAt(joining)),
       trigger: request.trigger,
     });
     if (!holding) return;
@@ -400,6 +404,7 @@ export const consumeHeteroSteer = async (
   const metadata = {
     ...buildUserTurnMetadata({
       agentSender: delivery.agentSender,
+      sentAt: delivery.sentAt,
       steer: true,
       trigger: delivery.trigger ?? RequestTrigger.Chat,
     }),

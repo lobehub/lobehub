@@ -95,11 +95,16 @@ describe('settings useCategory', () => {
       SettingsTabs.Conversation,
       SettingsTabs.Hotkey,
       SettingsTabs.Notification,
-      SettingsTabs.Memory,
       SettingsTabs.Referral,
     ]);
+    // Memory settings are one entry of the Agent group, not a section of memory pages.
+    expect(groupKeys(SettingsGroupKey.Agent)?.at(-1)).toBe(SettingsTabs.Memory);
     // Diagnostics is desktop-only.
-    expect(groupKeys(SettingsGroupKey.System)).toEqual([SettingsTabs.Labs, SettingsTabs.About]);
+    expect(groupKeys(SettingsGroupKey.System)).toEqual([
+      SettingsTabs.OAuthApps,
+      SettingsTabs.Labs,
+      SettingsTabs.About,
+    ]);
 
     // The personal subscription is the personal space's, like a workspace's.
     expect(groupKeys(SettingsGroupKey.Subscription)).toEqual([
@@ -179,7 +184,6 @@ describe('settings useCategory', () => {
 
     expect(keys).not.toContain('messenger');
     expect(keys).toContain(SettingsTabs.Provider);
-    expect(keys).not.toContain(SettingsTabs.OAuthApps);
   });
 
   it('hides Provider when provider settings are disabled', () => {
@@ -245,14 +249,7 @@ describe('settings useCategory', () => {
     expect(keysWithGateway(true)).not.toContain(SettingsTabs.Advanced);
   });
 
-  it('shows OAuth Apps when the Labs preference is enabled', () => {
-    useUserStore.setState({
-      preference: {
-        ...initialUserStoreState.preference,
-        lab: { ...initialUserStoreState.preference.lab, enableOAuthApps: true },
-      },
-    });
-
+  it('always shows OAuth Apps', () => {
     const { result } = renderHook(() => useCategory(), {
       wrapper: createWrapper(true),
     });

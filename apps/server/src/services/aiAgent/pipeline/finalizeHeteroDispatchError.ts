@@ -1,6 +1,5 @@
 import type { LobeChatDatabase } from '@lobechat/database';
 import type {
-  AccountPoolUnavailableErrorData,
   ChatErrorDispatchContext,
   DeviceUnavailableErrorData,
   ErrorType,
@@ -68,12 +67,17 @@ export const finalizeHeteroDispatchError = async (
      * the cause without receiving the free-form text.
      */
     dispatch?: ChatErrorDispatchContext;
+    /**
+     * Raw gateway code, kept on the operation error. `errorType` groups several of them, so this
+     * is what tells the exact one apart when triaging.
+     */
+    dispatchCode?: string;
     /** The device this dispatch was routed to, when it was a device dispatch. */
     deviceRoute?: DeviceDispatchRoute;
-    errorData?: AccountPoolUnavailableErrorData | DeviceUnavailableErrorData;
+    errorData?: DeviceUnavailableErrorData;
     /**
      * Client error type. Defaults to the generic `ServerAgentRuntimeError`; pass a
-     * dedicated `ChatErrorType` (e.g. `DeviceGatewayNotConfigured`) so the web
+     * dedicated `ChatErrorType` (e.g. `DeviceOffline`) so the web
      * client renders a specific localized headline instead of the generic copy.
      */
     errorType?: ErrorType;
@@ -88,6 +92,7 @@ export const finalizeHeteroDispatchError = async (
     detail,
     deviceRoute,
     dispatch,
+    dispatchCode,
     errorData,
     errorType = ChatErrorType.ServerAgentRuntimeError,
     message,
@@ -118,6 +123,7 @@ export const finalizeHeteroDispatchError = async (
   //     hooks, so asking afterwards can no longer tell "delivered" from "never
   //     had one".
   const terminalReported = hookDispatcher.canDeliver(operationId, 'onComplete');
+  // Allowlisted causes only: the dispatch stage.
   await new CompletionLifecycle(deps.db, deps.userId, deps.workspaceId, {
     includeShareVisitor: deps.includeShareVisitor,
   }).completeOperation(
@@ -127,6 +133,7 @@ export const finalizeHeteroDispatchError = async (
       error: {
         message,
         type: errorType,
+        ...(dispatchCode && { code: dispatchCode }),
         ...(deviceRoute && { deviceRoute }),
         ...(dispatch && { body: { dispatch } }),
       },

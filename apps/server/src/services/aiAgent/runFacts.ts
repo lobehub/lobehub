@@ -1,6 +1,7 @@
 import type { LobeChatDatabase } from '@lobechat/database';
 import debug from 'debug';
 
+import type { TopicModel } from '@/database/models/topic';
 import { UserModel } from '@/database/models/user';
 import { deviceGateway, type DeviceSystemInfo } from '@/server/services/deviceGateway';
 
@@ -8,9 +9,16 @@ const log = debug('lobe-server:ai-agent-service');
 
 type UserSettings = Awaited<ReturnType<UserModel['getUserSettings']>>;
 type UserPreferenceRow = Awaited<ReturnType<UserModel['getUserPreference']>>;
+type TopicRow = Awaited<ReturnType<TopicModel['findById']>>;
 
 export interface RunFactsSource {
   db: LobeChatDatabase;
+  /**
+   * The run user's settings row as the request already read it (for the market
+   * token). A successful read only: a failed one leaves the turn to read (and
+   * possibly fail) itself, so the remembered-failure contract below holds.
+   */
+  seededUserSettings?: { settings: UserSettings };
   userId: string;
   workspaceId?: string;
 }
@@ -34,6 +42,17 @@ export interface RunFacts {
     deviceId: string,
     scope?: 'personal' | 'workspace',
   ) => Promise<DeviceSystemInfo | undefined>;
+  /** Forget a topic row so the next `topic` read for it reads again. */
+  invalidateTopic: (topicId: string) => void;
+  /**
+   * A topic row, read once per turn through the reader the first caller
+   * supplies (its model carries the scope the read needs). A superseded run
+   * rewrites the topic's metadata, so the supersede stage invalidates the
+   * entry after interrupting and the next caller reads again.
+   *
+   * Rejects when the read fails; the failure is remembered, not retried.
+   */
+  topic: (topicId: string, readTopic: () => Promise<TopicRow>) => Promise<TopicRow>;
   /**
    * The run user's `users.preference`. Read for the Labs → Self-evolving switch, which gates
    * both expertise injection and the self-feedback intent tool of the same turn.
@@ -75,7 +94,12 @@ const KEY_SEPARATOR = String.fromCodePoint(0);
  */
 export const DEVICE_SYSTEM_INFO_MAX_AGE_MS = 3 * 60 * 1000;
 
-export const createRunFacts = ({ db, userId, workspaceId }: RunFactsSource): RunFacts => {
+export const createRunFacts = ({
+  db,
+  seededUserSettings,
+  userId,
+  workspaceId,
+}: RunFactsSource): RunFacts => {
   const readDeviceSystemInfo = memoize(async (key: string) => {
     const [deviceId, scope] = key.split(KEY_SEPARATOR);
     // Workspace devices need the workspace id to resolve their connection;
@@ -94,6 +118,9 @@ export const createRunFacts = ({ db, userId, workspaceId }: RunFactsSource): Run
   // rejects, which swallowing here would silently turn into "memory enabled".
   // The rejected promise is remembered too, so one turn does not retry.
   const readUserSettings = memoize(async (targetUserId: string) => {
+    // The seed is the run user's own row only; another user's (a share
+    // visitor's) is still read for that user.
+    if (targetUserId === userId && seededUserSettings) return seededUserSettings.settings;
     try {
       return await new UserModel(db, targetUserId).getUserSettings();
     } catch (error) {
@@ -101,6 +128,19 @@ export const createRunFacts = ({ db, userId, workspaceId }: RunFactsSource): Run
       throw error;
     }
   });
+
+  const topics = new Map<string, Promise<TopicRow>>();
+  const readTopic = (topicId: string, read: () => Promise<TopicRow>): Promise<TopicRow> => {
+    const hit = topics.get(topicId);
+    if (hit) return hit;
+    // Remember the promise, failure included, like the other reads.
+    const promise = read().catch((error: unknown) => {
+      log('runFacts: failed to read topic %s: %O', topicId, error);
+      throw error;
+    });
+    topics.set(topicId, promise);
+    return promise;
+  };
 
   let userPreference: Promise<UserPreferenceRow> | undefined;
   const readUserPreference = () => {
@@ -118,6 +158,10 @@ export const createRunFacts = ({ db, userId, workspaceId }: RunFactsSource): Run
   return {
     deviceSystemInfo: (deviceId, scope) =>
       readDeviceSystemInfo([deviceId, scope ?? 'personal'].join(KEY_SEPARATOR)),
+    invalidateTopic: (topicId) => {
+      topics.delete(topicId);
+    },
+    topic: readTopic,
     userPreference: readUserPreference,
     userSettings: (targetUserId) => readUserSettings(targetUserId ?? userId),
   };

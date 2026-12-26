@@ -104,7 +104,7 @@ describe('UsageBreakdown', () => {
   });
 
   it('should keep the generic message for any other refresh failure', async () => {
-    const onRefresh = vi.fn().mockRejectedValue(new Error('BAD_GATEWAY'));
+    const onRefresh = vi.fn().mockRejectedValue(new Error('INTERNAL_SERVER_ERROR'));
     render(<UsageBreakdown data={overQuota(false)} onRefresh={onRefresh} />);
 
     fireEvent.click(screen.getByTitle('drive.usage.refresh'));

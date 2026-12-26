@@ -1,5 +1,7 @@
 import type { TopicModel } from '@/database/models/topic';
 
+import type { RunFacts } from '../runFacts';
+
 type TopicRow = Awaited<ReturnType<TopicModel['findById']>>;
 
 /**
@@ -44,6 +46,8 @@ export const resolveRunStartingModel = async (
     modelOverride?: string;
     providerOverride?: string;
     resolvedAgentId: string;
+    /** The turn's shared facts; the topic row comes from there when already read this turn. */
+    runFacts?: Pick<RunFacts, 'topic'>;
     topicId?: string | null;
   },
 ): Promise<{ model?: string; provider?: string; topic?: TopicRow }> => {
@@ -54,7 +58,9 @@ export const resolveRunStartingModel = async (
   };
   if (!topicId) return fallback;
 
-  const topic = await deps.topicModel.findById(topicId);
+  const topic = params.runFacts
+    ? await params.runFacts.topic(topicId, () => deps.topicModel.findById(topicId))
+    : await deps.topicModel.findById(topicId);
   if (agentConfig.agencyConfig?.heterogeneousProvider) return { ...fallback, topic };
 
   const { pinnedModel } = pickTopicModelPin(topic, resolvedAgentId);

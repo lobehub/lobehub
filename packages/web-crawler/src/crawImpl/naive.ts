@@ -8,7 +8,8 @@ import {
   toFetchError,
   UnsupportedContentError,
 } from '../utils/errorType';
-import { htmlToMarkdown, MAX_HTML_SIZE } from '../utils/htmlToMarkdown';
+import { MAX_HTML_SIZE } from '../utils/htmlToMarkdown';
+import { parseHtmlToMarkdown } from '../utils/parseHtmlToMarkdown';
 import { createHTTPStatusError } from '../utils/response';
 import { isNonDocumentContentType } from '../utils/urlPreflight';
 import { DEFAULT_TIMEOUT, withTimeout } from '../utils/withTimeout';
@@ -110,7 +111,8 @@ export const naive: CrawlImpl = async (url, { filterOptions }) => {
     // never contain NUL characters, so treat such a body like the PDF case above.
     if (html.startsWith('%PDF-') || html.includes('\u0000')) return;
 
-    const result = htmlToMarkdown(html, { filterOptions, url });
+    // Off the request thread and time-limited: a pathological page fails like any parse error.
+    const result = await parseHtmlToMarkdown(html, { filterOptions, url });
 
     assertNotChallengePage(result);
 

@@ -81,8 +81,12 @@ describe('applyCodeEdit', () => {
       error: expect.stringContaining('more than once'),
     });
     expect(applyCodeEdit('a', { oldText: '', text: 'y' })).toMatchObject({
-      error: expect.stringContaining('empty'),
+      error: expect.stringContaining('omit it to replace the whole document'),
     });
+  });
+
+  it('fills an empty document when oldText is empty', () => {
+    expect(applyCodeEdit('', { oldText: '', text: 'y' })).toEqual({ next: 'y' });
   });
 });
 

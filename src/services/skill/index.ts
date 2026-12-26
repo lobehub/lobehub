@@ -119,12 +119,37 @@ class AgentSkillService {
     return lambdaClient.agentSkills.listAgentOwned.query({ agentId });
   }
 
+  /** Every agent-owned skill the user can see, across agents, with its owning agent. */
+  listAllAgentOwned() {
+    return lambdaClient.agentSkills.listAllAgentOwned.query();
+  }
+
+  /** Which agent owns a skill, for a link that carries only its id (`/skills/:id`). */
+  locateAgentOwned(id: string) {
+    return lambdaClient.agentSkills.locateAgentOwned.query({ id });
+  }
+
   /** One of an agent's own skills, with its `SKILL.md`, files and versions. */
   getAgentOwned(params: { agentId: string; id: string }) {
     return lambdaClient.agentSkills.getAgentOwned.query(params);
   }
 
-  /** Moves an agent's own skill into the library; the agent stays bound to it. */
+  /** Deletes one of an agent's own skills, with its version history. */
+  deleteAgentOwned(params: { agentId: string; id: string }) {
+    return lambdaClient.agentSkills.deleteAgentOwned.mutate(params);
+  }
+
+  /** What keeps a library skill from becoming one agent's own; null when nothing does. */
+  checkMoveToAgentOwned(params: { agentId: string; id: string }) {
+    return lambdaClient.agentSkills.checkMoveToAgentOwned.query(params);
+  }
+
+  /** Makes a library skill one agent's own; it leaves the library. */
+  moveToAgentOwned(params: { agentId: string; id: string }) {
+    return lambdaClient.agentSkills.moveToAgentOwned.mutate(params);
+  }
+
+  /** Moves an agent's own skill into the library; the agent keeps it turned on. */
   promoteAgentOwned(params: { agentId: string; id: string; visibility: SkillVisibility }) {
     return lambdaClient.agentSkills.promoteAgentOwned.mutate(params);
   }
@@ -153,6 +178,10 @@ export type EnsureMarketSkillResult = Awaited<
 
 export type AgentOwnedSkillListItem = Awaited<
   ReturnType<AgentSkillService['listAgentOwned']>
+>[number];
+
+export type AgentOwnedSkillWithAgent = Awaited<
+  ReturnType<AgentSkillService['listAllAgentOwned']>
 >[number];
 
 export type AgentOwnedSkillDetail = Awaited<ReturnType<AgentSkillService['getAgentOwned']>>;

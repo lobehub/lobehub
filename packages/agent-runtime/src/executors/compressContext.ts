@@ -66,7 +66,7 @@ const throwIfAborted = (signal?: AbortSignal) => {
  *    way, so a cheaper model rewrites it from scratch: the run's explicit
  *    `compressionModel`, else the host's choice (`CompressionTransport.resolveModel`).
  * 3. `cold_main_model` — the run's own model rewrites it, when nothing cheaper
- *    is configured or the cheaper model failed.
+ *    is configured or the cheaper model failed. Skipped for `cheapModelOnly`.
  */
 async function* summaryAttempts({
   explicitCompressionModel,
@@ -156,9 +156,10 @@ async function* summaryAttempts({
       console.warn('[compress_context] Failed to resolve the compression model:', error);
     }
   }
-  coldModel ??= mainModel;
+  // An optional early compression never pays the run model to summarize.
+  if (!payload.cheapModelOnly) coldModel ??= mainModel;
 
-  if (coldModel) {
+  if (coldModel && !(payload.cheapModelOnly && isSameModel(coldModel, mainModel))) {
     const target = coldModel;
     yield {
       ...target,
@@ -167,7 +168,7 @@ async function* summaryAttempts({
     };
   }
 
-  if (mainModel && !isSameModel(coldModel, mainModel)) {
+  if (!payload.cheapModelOnly && mainModel && !isSameModel(coldModel, mainModel)) {
     const target = mainModel;
     yield {
       ...target,
@@ -202,6 +203,12 @@ export const compressContext =
   async (instruction, state) => {
     const { payload } = instruction as Extract<AgentInstruction, { type: 'compress_context' }>;
     const { messages, currentTokenCount, keepRecentTokens = 0 } = payload;
+    // The caller names the assistant this turn continues from. Every skip
+    // below must return it: dropping it persisted the next step with a NULL
+    // parent, and the reader then rendered each step as its own one-step
+    // group instead of one folded turn.
+    const instructionParentId =
+      payload.parentMessageId ?? messages.findLast((message) => message.role === 'assistant')?.id;
     const { operation, transports } = host;
     const { operationId, stepIndex, userId } = operation;
     const events: AgentEvent[] = [];
@@ -255,7 +262,7 @@ export const compressContext =
     });
 
     if (!topicId || !agentId || !compression || !llm) {
-      return skippedResult();
+      return skippedResult(instructionParentId);
     }
 
     dispatchLifecycle(
@@ -330,7 +337,7 @@ export const compressContext =
         (messageIds.length === 0 && sourceGroupIds.length === 0) ||
         messagesToCompress.length === 0
       ) {
-        return skippedResult();
+        return skippedResult(instructionParentId);
       }
 
       const latestAssistantMessage = dbMessages.findLast((message) => message.role === 'assistant');
@@ -595,6 +602,6 @@ export const compressContext =
 
       events.push({ error, type: 'compression_error' });
 
-      return skippedResult();
+      return skippedResult(instructionParentId);
     }
   };

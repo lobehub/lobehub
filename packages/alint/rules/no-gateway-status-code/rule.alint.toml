@@ -1,0 +1,22 @@
+name = "no-gateway-status-code"
+builtInAgent = "basic-structured"
+instruction = """
+You are reviewing one TypeScript file from LobeHub code that answers HTTP requests: a tRPC router, middleware or the services it calls (`apps/server/src/**`, `packages/trpc/src/**`, `src/business/server/**`), a Next.js route handler (`src/app/**`), a Hono route, controller or service of the public API (`packages/openapi/src/**`), the share app's loaders (`apps/share/app/**`), the model-runtime error specs that pick the status a chat route answers (`packages/model-runtime/src/errors/**`), or a protocol handler in the Electron main process that answers the renderer (`apps/desktop/src/main/**`).
+
+Team rule, in the owner's words: "哪里返回了 502/504 都要换个状态码，因为这种一般认为是网关侧的错误状态码，不适合应用使用（另外这种错误会被 Cloudflare 吞掉换成它自己的错误页）" and "业务错误不能用这两个码". 502 Bad Gateway and 504 Gateway Timeout say that a gateway failed, not the app. The CDN in front of the app (Cloudflare, CloudFront) replaces an origin 502 / 504 with its own error page, so the body — the message, the business code, the provider's reason — never reaches the client, which then reports "unreadable response". The app answers 500 with a business code in the body instead (`UPSTREAM_ERROR`, `UPSTREAM_TIMEOUT`, the public API's `upstream_error`, or the file's own code), or the 4xx the failure really is when the code already tells it apart (the upstream rejected the caller's input → 400 / 422, the thing is not there → 404, rate or quota → 429). 503 is not a substitute: it is a load-balancer status too.
+
+Report these, anchored on the line that sets the status or code:
+1. A tRPC error with code `BAD_GATEWAY` or `GATEWAY_TIMEOUT`: `new TRPCError({ code: 'BAD_GATEWAY' | 'GATEWAY_TIMEOUT', ... })`, a map, switch or helper that returns either code for the caller to throw (`Record<…, TRPCError['code']>` entries, a `?? 'BAD_GATEWAY'` fallback), or a status-to-code helper that would turn a 502 / 504 into one of them without excluding it. The suggestion is `INTERNAL_SERVER_ERROR` with the reason or business code in the message.
+2. An HTTP response this file answers with status 502 or 504: `new Response(…, { status: 502 })`, `NextResponse.json(…, { status: 504 })`, `c.json(…, 502)`, `c.body(…, 504)`, `res.writeHead(502)`, `res.status(504)`, `new HTTPException(502, …)`, `new ApiException(502, …)`, a helper or constant such as `ChatErrorType.BadGateway` / `GatewayTimeout` passed to `createErrorResponse`, or an error spec / status table entry (`httpStatus: 504`) that a route answers with. The suggestion is 500 plus a code in the body, or the 4xx named above.
+3. Forwarding an upstream's status to the client on a failure path without keeping 502 / 504 out: `status: upstreamResponse.status` / `c.json(body, upstream.status)` inside an `if (!res.ok)` branch, or a status picked from a caught provider error (`error.status`, `httpStatusCode`) and answered as is. Anchor on the line that answers the forwarded status. The suggestion maps 502 / 504 (or any 5xx) to 500 before answering.
+
+Do not report:
+- Code that only reads or classifies a status it received: `if (res.status === 502) retry`, a retryable-status set (`new Set([500, 502, 503, 504])`), an error-text pattern such as `'502 Bad Gateway'`, a received-status-to-error-type table (`504: ProviderServiceUnavailable`), a client turning a status into a message or toast.
+- Enums and vocabularies that name the statuses without answering them (`ChatErrorType.BadGateway: 502`, `StandardErrorType`), and i18n keys (`response.502`).
+- A transparent proxy that streams a whole response through unchanged, success and failure alike, when the file shows the upstream is our own backend (the Electron backend proxy relaying the LobeHub server).
+- A genuine network proxy whose protocol defines the reply: an HTTP `CONNECT` tunnel or SOCKS bridge answering the tunnel request (`HTTP/1.1 502 Bad Gateway` to a `CONNECT`).
+- 503 Service Unavailable, 500 and 4xx statuses — another rule owns whether those are right.
+- Comments and docs that mention 502 / 504, tests, mocks, fixtures, scripts that benchmark or simulate a gateway.
+
+Report only when this file shows the status or code being answered. If an exclusion applies, return no finding. If uncertain, use low confidence rather than forcing a finding.
+"""

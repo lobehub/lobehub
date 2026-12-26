@@ -6,6 +6,7 @@ import type {
 import type { Command } from 'commander';
 
 import { getTrpcClient } from '../api/client';
+import { registerCommandWithAliases } from '../utils/commandAlias';
 import { outputJson } from '../utils/format';
 
 const runAgentId = () => {
@@ -47,70 +48,94 @@ const textOf = (words: string[]) => {
 };
 
 export const registerArtboardCommentCommands = (artboard: Command) => {
-  artboard
-    .command('comments <id>')
-    .description(
-      "Print the user's comment threads waiting for you, with their ids; the ones printed count as read",
-    )
-    .option('--json', 'Print structured JSON')
-    .action(async (id: string, options: { json?: boolean }) => {
-      const agentId = runAgentId();
-      const client = await getTrpcClient();
-      const [threads, { artboard: board }] = await Promise.all([
-        client.artboard.takeComments.mutate({ agentId, id }),
-        client.artboard.read.query({ id }),
-      ]);
-      if (options.json) return outputJson(threads);
-      if (!threads.length) return console.log('No comment threads are waiting for you');
-      console.log(threads.map((thread) => formatThread(thread, board.content)).join('\n\n'));
-    });
+  const comment = artboard
+    .command('comment')
+    .description('Read, ask, reply to and resolve artboard comments');
 
-  artboard
-    .command('reply <commentId> <text...>')
-    .description('Answer a comment thread on the artboard')
-    .action(async (commentId: string, words: string[]) => {
-      const agentId = runAgentId();
-      const client = await getTrpcClient();
-      await client.artboard.replyAsAgent.mutate({ agentId, commentId, content: textOf(words) });
-      console.log(`replied in ${commentId}`);
-    });
+  registerCommandWithAliases(
+    comment,
+    'list <id>',
+    (cmd) =>
+      cmd
+        .description(
+          "Print the user's comment threads waiting for you, with their ids; the ones printed count as read",
+        )
+        .option('--json', 'Print structured JSON')
+        .action(async (id: string, options: { json?: boolean }) => {
+          const agentId = runAgentId();
+          const client = await getTrpcClient();
+          const [threads, { artboard: board }] = await Promise.all([
+            client.artboard.takeComments.mutate({ agentId, id }),
+            client.artboard.read.query({ id }),
+          ]);
+          if (options.json) return outputJson(threads);
+          if (!threads.length) return console.log('No comment threads are waiting for you');
+          console.log(threads.map((thread) => formatThread(thread, board.content)).join('\n\n'));
+        }),
+    [{ nameAndArgs: 'comments <id>', parent: artboard }],
+  );
 
-  artboard
-    .command('resolve <commentId>')
-    .description(
-      'Close a thread once what it asks for is done, or once your question in it is answered',
-    )
-    .action(async (commentId: string) => {
-      const client = await getTrpcClient();
-      await client.artboard.resolveComment.mutate({ commentId });
-      console.log(`resolved ${commentId}`);
-    });
+  registerCommandWithAliases(
+    comment,
+    'reply <commentId> <text...>',
+    (cmd) =>
+      cmd
+        .description('Answer a comment thread on the artboard')
+        .action(async (commentId: string, words: string[]) => {
+          const agentId = runAgentId();
+          const client = await getTrpcClient();
+          await client.artboard.replyAsAgent.mutate({ agentId, commentId, content: textOf(words) });
+          console.log(`replied in ${commentId}`);
+        }),
+    [{ nameAndArgs: 'reply <commentId> <text...>', parent: artboard }],
+  );
 
-  artboard
-    .command('ask <id> <text...>')
-    .description(
-      'Ask the user a question on the artboard as a new thread; the artboard cannot be finalized while it is open',
-    )
-    .option('--board <boardId>', 'Board the question is about')
-    .option('--group <groupId>', 'Group the question is about')
-    .option('--page <pageId>', 'Page the question is about')
-    .action(
-      async (
-        id: string,
-        words: string[],
-        options: { board?: string; group?: string; page?: string },
-      ) => {
-        const agentId = runAgentId();
-        const client = await getTrpcClient();
-        const question = await client.artboard.askQuestion.mutate({
-          agentId,
-          boardId: options.board,
-          content: textOf(words),
-          groupId: options.group,
-          id,
-          pageId: options.page,
-        });
-        console.log(`asked ${question.id}`);
-      },
-    );
+  registerCommandWithAliases(
+    comment,
+    'resolve <commentId>',
+    (cmd) =>
+      cmd
+        .description(
+          'Close a thread once what it asks for is done, or once your question in it is answered',
+        )
+        .action(async (commentId: string) => {
+          const client = await getTrpcClient();
+          await client.artboard.resolveComment.mutate({ commentId });
+          console.log(`resolved ${commentId}`);
+        }),
+    [{ nameAndArgs: 'resolve <commentId>', parent: artboard }],
+  );
+
+  registerCommandWithAliases(
+    comment,
+    'ask <id> <text...>',
+    (cmd) =>
+      cmd
+        .description(
+          'Ask the user a question on the artboard as a new thread; the artboard cannot be finalized while it is open',
+        )
+        .option('--board <boardId>', 'Board the question is about')
+        .option('--group <groupId>', 'Group the question is about')
+        .option('--page <pageId>', 'Page the question is about')
+        .action(
+          async (
+            id: string,
+            words: string[],
+            options: { board?: string; group?: string; page?: string },
+          ) => {
+            const agentId = runAgentId();
+            const client = await getTrpcClient();
+            const question = await client.artboard.askQuestion.mutate({
+              agentId,
+              boardId: options.board,
+              content: textOf(words),
+              groupId: options.group,
+              id,
+              pageId: options.page,
+            });
+            console.log(`asked ${question.id}`);
+          },
+        ),
+    [{ nameAndArgs: 'ask <id> <text...>', parent: artboard }],
+  );
 };

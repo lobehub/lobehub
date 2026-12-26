@@ -1,5 +1,7 @@
 import debug from 'debug';
 
+import { noteStepHandoff } from '@/server/utils/agentLoopObservation';
+
 import { logToolCallPc } from '../../formalObservation';
 import { type AgentStepContinuation } from '../../types';
 import type { AgentRuntimeServiceContext } from '../types';
@@ -98,6 +100,7 @@ export async function scheduleNextStep(
     // invocation or publishes it via `scheduleContinuation` when its
     // time budget runs out, so the step is never dropped.
     continuation = next;
+    noteStepHandoff({ delayMs: next.delay, mode: 'inline' });
     logToolCallPc(operationId, stepIndex, 'post.next_step_inlined', () => ({
       nextStepIndex,
     }));
@@ -112,6 +115,7 @@ export async function scheduleNextStep(
     await deps.streamManager.drainPushes?.(operationId);
     await deps.queueService.scheduleMessage({ ...next, endpoint: `${deps.baseURL}/run` });
     nextStepScheduled = true;
+    noteStepHandoff({ delayMs: next.delay, mode: 'queue' });
     logToolCallPc(operationId, stepIndex, 'post.next_step_scheduled', () => ({
       nextStepIndex,
     }));

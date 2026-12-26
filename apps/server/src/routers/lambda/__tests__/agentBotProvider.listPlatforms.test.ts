@@ -67,7 +67,6 @@ describe('agentBotProviderRouter.listPlatforms', () => {
   beforeEach(() => {
     gateway.enabled = false;
     gateway.nodePlatforms = [];
-    vi.stubEnv('VERCEL_ENV', '');
   });
 
   afterEach(() => {
@@ -93,14 +92,6 @@ describe('agentBotProviderRouter.listPlatforms', () => {
     gateway.nodePlatforms = ['wecom'];
     const platforms = await agentBotProviderRouter.createCaller(ctx).listPlatforms();
     expect(platforms.every((p) => !(p as any).unavailableReason)).toBe(true);
-  });
-
-  it('marks it unavailable on serverless, where the socket and the webhook live apart', async () => {
-    vi.stubEnv('VERCEL_ENV', 'preview');
-    const platforms = await agentBotProviderRouter.createCaller(ctx).listPlatforms();
-    expect((platforms.find((p) => p.id === 'wecom') as any).unavailableReason).toMatch(
-      /cannot hold where it answers messages/,
-    );
   });
 
   it('leaves it available where connections run in-process', async () => {

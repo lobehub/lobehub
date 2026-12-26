@@ -1,7 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 
-import { truncateToolResult, truncateToolResultWithState } from './index';
+import {
+  shouldBypassToolResultArchive,
+  truncateToolResult,
+  truncateToolResultWithState,
+} from './index';
 
 const validEmoji = '\uD83D\uDC1B';
 const familyEmoji = '\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67\u200D\uD83D\uDC66';
@@ -12,6 +16,15 @@ const endsWithHighSurrogate = (value: string) => {
 
   return lastCharCode >= 0xd8_00 && lastCharCode <= 0xdb_ff;
 };
+
+describe('shouldBypassToolResultArchive', () => {
+  it('leaves paged document reads alone but still limits a knowledge-base search', () => {
+    expect(shouldBypassToolResultArchive('lobe-agent-documents', 'readDocument')).toBe(true);
+    expect(shouldBypassToolResultArchive('lobe-agent-documents', 'searchKnowledgeBase')).toBe(
+      false,
+    );
+  });
+});
 
 describe('truncateToolResult', () => {
   it('returns content unchanged when within the limit', () => {

@@ -2,7 +2,7 @@ import { OFFICIAL_URL } from '@lobechat/const';
 import debug from 'debug';
 
 import { appEnv } from '@/envs/app';
-import { signUserJWT } from '@/libs/trpc/utils/internalJwt';
+import { signHeteroOperationJWT, signUserJWT } from '@/libs/trpc/utils/internalJwt';
 import { isDev } from '@/utils/env';
 
 import { buildCliShimCommand, shellSingleQuote } from './cliShim';
@@ -62,8 +62,7 @@ export const isDirectLhInvocation = (command: string): boolean =>
  * Env overrides for a run executing ON THE USER'S DEVICE rather than in the
  * sandbox.
  *
- * A device shell has its own `lh` and its own stored credentials, so nothing
- * needs rewriting there — but without `LOBEHUB_WORKSPACE_ID` the CLI resolves
+ * A device shell has its own `lh`, so the command is not rewritten — but without `LOBEHUB_WORKSPACE_ID` the CLI resolves
  * to personal scope, and a workspace agent asked to edit itself silently reads
  * and writes the wrong tenancy instead of failing.
  *
@@ -78,32 +77,116 @@ export const isDirectLhInvocation = (command: string): boolean =>
  * merges this into the spawned process environment, so every descendant
  * inherits it — which is the only way to reach an `lh` the command invokes
  * indirectly: `bash -lc 'lh whoami'`, a shell script, a Makefile target, an npm
- * script. Command-position detection sees none of those, and unlike the sandbox
- * path there is nothing here worth gating: this mints no credential, it exports
- * non-secret ids that only the LobeHub CLI reads, so setting them on a command
- * that never calls `lh` costs nothing.
+ * script. Command-position detection sees none of those, so unlike the sandbox
+ * path nothing here is gated on spotting `lh`: the ids are non-secret, and the
+ * run token below is worth no more than the run already is — it stops working
+ * when the run ends and acts only in the run's workspace.
  *
- * `LOBEHUB_JWT` is deliberately NOT sent: on a personal device the stored
- * credentials already are the caller's, so it buys nothing, while a workspace
- * device belongs to another member and shipping the caller's token onto their
- * machine would be a real credential leak. Auth stays with the device; only the
- * scope and the run id travel. A device owner who is not a member of that
- * workspace now gets an explicit error rather than a silent personal-scope
- * write.
+ * The caller's own user token is never sent: a workspace device belongs to
+ * another member, and shipping a full user token onto their machine would be a
+ * real credential leak. The device's stored login is no substitute either: the
+ * run ids above mark the process as inside an agent run, and inside a run the
+ * CLI uses only the run's own sign-in (a managed cloud device has no user login
+ * at all). So the run gets its own sign-in instead — `runToken`, from
+ * {@link signDeviceRunToken}: an operation token that acts as the caller only in
+ * the run's workspace and only while the run lasts, the same token external
+ * agents dispatched to a device already carry. `LOBEHUB_SERVER` travels with it
+ * because the token is only valid against the server that signed it.
+ *
+ * The run's identity travels too — `LOBEHUB_TOPIC_ID`, `LOBEHUB_AGENT_ID`,
+ * `LOBEHUB_DEVICE_ID`, `LOBEHUB_MODEL`, `LOBEHUB_PROVIDER` — so a tool the
+ * command starts can tell it was started by this conversation's agent: e.g.
+ * Artideck records the topic and agent to wake later with `lh agent run`, and
+ * the model as the author. Each is set only when the run has it.
  */
 export const buildDeviceLhEnv = ({
+  agentId,
+  deviceId,
+  model,
   operationId,
+  provider,
+  runToken,
+  topicId,
   workspaceId,
 }: {
+  agentId?: string;
+  deviceId?: string;
+  model?: string;
   operationId?: string;
+  provider?: string;
+  /** The run's own sign-in, from {@link signDeviceRunToken}. */
+  runToken?: string;
+  topicId?: string;
   workspaceId?: string;
 }): Record<string, string> | undefined => {
   const env: Record<string, string> = {
+    ...(runToken && { LOBEHUB_JWT: runToken, LOBEHUB_SERVER: resolveLhServerUrl() }),
     ...(workspaceId && { LOBEHUB_WORKSPACE_ID: workspaceId }),
     ...(operationId && { LOBEHUB_OPERATION_ID: operationId }),
+    ...(topicId && { LOBEHUB_TOPIC_ID: topicId }),
+    ...(agentId && { LOBEHUB_AGENT_ID: agentId }),
+    ...(deviceId && { LOBEHUB_DEVICE_ID: deviceId }),
+    ...(model && { LOBEHUB_MODEL: model }),
+    ...(provider && { LOBEHUB_PROVIDER: provider }),
   };
 
   return Object.keys(env).length > 0 ? env : undefined;
+};
+
+/** The server a token minted here is valid against. */
+const resolveLhServerUrl = () => (isDev ? OFFICIAL_URL : appEnv.APP_URL);
+
+/**
+ * Longest a device command's run token lives. Every use also re-checks that the
+ * operation is still running, so the token stops working when the run ends;
+ * this only bounds a run that never ends.
+ */
+const DEVICE_RUN_TOKEN_TTL = '1h';
+
+/**
+ * Sign the run's own sign-in for a command a built-in agent runs on a device.
+ *
+ * `caller:act` is the capability device runs of external agents already hold:
+ * `lh` acts as the user who started the run, limited to the run's workspace and
+ * to the scopes a restricted key would have, and every request re-checks that
+ * the operation is still running and the user still a member. `work:write` lets
+ * `lh work create` attach what the run produced to its own reply, which the
+ * server asks of every operation token. Bound to the device the command runs on.
+ *
+ * Returns `undefined` — no sign-in, the command still runs — for a share
+ * visitor's run (a token acting as the creator inside a shell the visitor
+ * drives) and when there is no operation to bind it to. A signing failure is
+ * logged, not thrown: the command runs as before, and only `lh` reports the
+ * missing sign-in.
+ */
+export const signDeviceRunToken = async ({
+  deviceId,
+  operationId,
+  shareVisitor,
+  userId,
+  workspaceId,
+}: {
+  deviceId?: string;
+  operationId?: string;
+  shareVisitor?: boolean;
+  userId?: string;
+  workspaceId?: string;
+}): Promise<string | undefined> => {
+  if (shareVisitor || !operationId || !userId) return undefined;
+
+  try {
+    return await signHeteroOperationJWT({
+      capabilities: ['caller:act', 'work:write'],
+      deviceId,
+      expiresIn: DEVICE_RUN_TOKEN_TTL,
+      operationId,
+      userId,
+      workspaceId,
+    });
+  } catch (error) {
+    log('Failed to sign the device run token for operation %s: %O', operationId, error);
+    return undefined;
+  }
 };
 
 /** Shell variable holding the per-command directory the `lh` wrapper is written to. */
@@ -117,6 +200,52 @@ const LH_SHIM_EOF = '__LOBEHUB_LH_SHIM__';
 const LH_WRAPPER_MAX_SECONDS = 5 * 60;
 
 /**
+ * Body of the `lh` wrapper: resolves an installable `@lobehub/cli`, then execs
+ * it with the credentials.
+ *
+ * The CLI ships to npm several times a day, and right after a publish, while
+ * npm is still processing it, the registry can list the new version as
+ * `latest` before it serves its tarball. A bare `npx -y @lobehub/cli`
+ * re-resolves `latest` on every call, even with an older copy in the npx
+ * cache, so in that window every sandbox `lh` failed with
+ * `npm error 404 … cli-<new version>.tgz`, which agents then reported as the
+ * sandbox being pinned to an unpublished CLI.
+ *
+ * Resolving the binary (`command -v lh` under `npx --call`) is a separate step
+ * from running it, so a failed install can fall back to the newest release
+ * below `latest` without ever running the model's command twice. The resolved
+ * path must be an installed package bin: the wrapper itself is on `PATH` too,
+ * and resolving to it would recurse. npm's output is shown only when both
+ * attempts fail; a fallback prints one line naming the skipped release. npm
+ * gets neither the credentials nor stdin, so only the CLI receives the token,
+ * and input piped into `lh` still reaches the CLI.
+ *
+ * Everything the fallback fetches gets a single short attempt. When the registry is
+ * down, the first `npx` has already spent npm's whole retry schedule (about a
+ * minute), and repeating it doubled the time to fail past the sandbox's default
+ * 120 s command timeout, so the model saw a timeout instead of npm's error.
+ */
+const lhWrapperBody = (envAssignments: string) =>
+  [
+    'lh_log=$(mktemp) || exit 1',
+    'lh_resolve() {',
+    '  lh_spec=$1; shift',
+    `  lh_bin=$(npx --yes --package="$lh_spec" "$@" --call 'command -v lh' 2>>"$lh_log" </dev/null) &&`,
+    '    case $lh_bin in /*/node_modules/.bin/lh) [ -x "$lh_bin" ] ;; *) false ;; esac',
+    '}',
+    'if ! lh_resolve @lobehub/cli; then',
+    '  if lh_latest=$(npm view @lobehub/cli version --fetch-retries=0 --fetch-timeout=10000 2>>"$lh_log" </dev/null) &&',
+    '    lh_resolve "@lobehub/cli@<$lh_latest" --fetch-retries=0 --fetch-timeout=20000; then',
+    '    echo "lh: @lobehub/cli@$lh_latest cannot be downloaded from npm yet; using the release before it" >&2',
+    '  else',
+    '    cat "$lh_log" >&2; rm -f "$lh_log"; exit 1',
+    '  fi',
+    'fi',
+    'rm -f "$lh_log"',
+    `${envAssignments} exec "$lh_bin" "$@"`,
+  ].join('\n');
+
+/**
  * Detect and prepare `lh` CLI commands for execution in the cloud sandbox.
  *
  * Instead of rewriting every `lh` occurrence (which can only ever cover the
@@ -127,7 +256,8 @@ const LH_WRAPPER_MAX_SECONDS = 5 * 60;
  * ```sh
  * __lobehub_lh_bin=$(mktemp -d) && trap 'rm -rf …' EXIT && … && cat > …/lh <<'…' && chmod 700 … && export PATH=…
  * #!/bin/sh
- * LOBEHUB_JWT='…' LOBEHUB_SERVER='…' LOBEHUB_WORKSPACE_ID='…' exec npx -y @lobehub/cli "$@"
+ * <resolve an installable @lobehub/cli into $lh_bin, see lhWrapperBody>
+ * LOBEHUB_JWT='…' LOBEHUB_SERVER='…' LOBEHUB_WORKSPACE_ID='…' exec "$lh_bin" "$@"
  * …
  * (
  * <original command>
@@ -141,11 +271,11 @@ const LH_WRAPPER_MAX_SECONDS = 5 * 60;
  * is inherited by every descendant, so each of those forms resolves the same
  * credentialed wrapper, while the JWT is still emitted exactly once.
  *
- * The credentials are assignment-prefixed to `npx` INSIDE the wrapper rather
+ * The credentials are assignment-prefixed to the CLI INSIDE the wrapper rather
  * than `export`ed around the script. Exporting would put a full user auth token
  * in the environment of every command the model wrote, where any later `env`,
  * `echo $LOBEHUB_JWT`, `curl` or child process could read it. Only `PATH` is
- * exported; the token stays scoped to the `npx` process the wrapper execs.
+ * exported; the token stays scoped to the CLI process the wrapper execs.
  *
  * The sandbox session outlives the command, so the wrapper must not: the EXIT
  * trap deletes it once the script ends, and the command runs in a subshell so
@@ -213,7 +343,7 @@ export const preprocessLhCommand = async (
   try {
     const jwt = await signUserJWT(userId);
 
-    const serverUrl = isDev ? OFFICIAL_URL : appEnv.APP_URL;
+    const serverUrl = resolveLhServerUrl();
 
     const envAssignments = [
       `LOBEHUB_JWT=${shellSingleQuote(jwt)}`,
@@ -232,7 +362,7 @@ export const preprocessLhCommand = async (
       functionShim: true,
       maxWrapperSeconds: LH_WRAPPER_MAX_SECONDS,
       name: 'lh',
-      wrapperBody: `${envAssignments} exec npx -y @lobehub/cli "$@"`,
+      wrapperBody: lhWrapperBody(envAssignments),
     });
 
     log(

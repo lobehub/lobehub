@@ -15,6 +15,7 @@ import { SWRConfig, useSWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cacheScope } from '@/libs/replica';
+import { broadcastCacheScope, resetCacheScopeBroadcast } from '@/libs/replica/cacheScopeEvents';
 import { setScopedMutate } from '@/libs/swr/mutate';
 import { agentSkillService } from '@/services/skill';
 
@@ -27,6 +28,7 @@ import {
   type AgentSkillListItem,
   agentSkillListResource,
 } from './projection';
+import { agentSkillsSelectors } from './selectors';
 
 vi.mock('@/services/skill', () => ({
   agentSkillService: {
@@ -83,6 +85,7 @@ describe('agentSkills replicas', () => {
   };
 
   beforeEach(() => {
+    resetCacheScopeBroadcast();
     useScope(`skill-user-${randomUUID()}:personal`);
     act(() => useToolStore.setState(initialAgentSkillsState));
   });
@@ -408,6 +411,32 @@ describe('agentSkills replicas', () => {
       });
 
       expect(useToolStore.getState().agentSkillListMap[AGENT_SKILL_LIST_KEY]).toBeUndefined();
+    });
+
+    it('drops an imperatively refreshed list on a workspace switch without a mounted hook', async () => {
+      // Regression: adding a Starter Agent in workspace A ran `refreshAgentSkills()`
+      // without `useFetchAgentSkills` mounted. Switching to personal mode left
+      // workspace A's server-confirmed skills in memory, making `ensureAgentMarketSkills`
+      // skip installing those skills in personal mode.
+      vi.mocked(agentSkillService.list).mockResolvedValueOnce({
+        data: [skill('skl-ws', 'pptx-generator')],
+        total: 1,
+      });
+      await act(() => useToolStore.getState().refreshAgentSkills());
+      expect(agentSkillsSelectors.isAgentSkillListSynced(useToolStore.getState())).toBe(true);
+
+      const personalScope = `skill-user-${randomUUID()}:personal`;
+      useScope(personalScope);
+      // Even before `broadcastCacheScope` runs, selectors reject the stale scope.
+      expect(agentSkillsSelectors.isAgentSkillListSynced(useToolStore.getState())).toBe(false);
+      expect(agentSkillsSelectors.getAgentSkills(useToolStore.getState())).toEqual([]);
+
+      act(() => broadcastCacheScope(personalScope));
+      expect(useToolStore.getState().agentSkillListMap[AGENT_SKILL_LIST_KEY]).toBeUndefined();
+
+      vi.mocked(agentSkillService.list).mockResolvedValueOnce({ data: [], total: 0 });
+      await act(() => useToolStore.getState().ensureAgentSkillsLoaded());
+      expect(agentSkillService.list).toHaveBeenCalledTimes(2);
     });
   });
 });

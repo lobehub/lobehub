@@ -1,10 +1,15 @@
+import {
+  AUTHORED_DOCUMENT_SOURCE_TYPES,
+  EXCLUDED_AUTHORED_DOCUMENT_FILE_TYPES,
+} from '@lobechat/const';
 import type { KnowledgeBaseItem } from '@lobechat/types';
-import { and, count, desc, eq, inArray, ne, or, sum } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, ne, notInArray, or, sql, sum } from 'drizzle-orm';
 
 import type { NewDocument, NewFile, NewKnowledgeBase } from '../schemas';
 import { documents, files, knowledgeBaseFiles, knowledgeBases } from '../schemas';
 import type { LobeChatDatabase } from '../type';
 import { isUserKnowledgeBase } from '../utils/knowledgeBaseType';
+import { notTrashed } from '../utils/softDelete';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 import { FileModel } from './file';
 
@@ -254,6 +259,39 @@ export class KnowledgeBaseModel {
       );
 
     return parseInt(result[0]?.totalSize ?? '0') || 0;
+  };
+
+  /**
+   * Count live authored documents attached to a knowledge base that would be
+   * moved or cloned into the destination scope.
+   */
+  countAuthoredDocuments = async (id: string): Promise<number> => {
+    const fileLinks = await this.db
+      .select({ fileId: knowledgeBaseFiles.fileId })
+      .from(knowledgeBaseFiles)
+      .where(eq(knowledgeBaseFiles.knowledgeBaseId, id));
+    const fileIds = fileLinks.map((item) => item.fileId);
+
+    const documentWhere =
+      fileIds.length > 0
+        ? or(eq(documents.knowledgeBaseId, id), inArray(documents.fileId, fileIds))
+        : eq(documents.knowledgeBaseId, id);
+
+    const [result] = await this.db
+      .select({ count: count(documents.id) })
+      .from(documents)
+      .where(
+        and(
+          documentWhere,
+          notTrashed(documents.isDeleted),
+          inArray(documents.sourceType, [...AUTHORED_DOCUMENT_SOURCE_TYPES]),
+          notInArray(documents.fileType, [...EXCLUDED_AUTHORED_DOCUMENT_FILE_TYPES]),
+          sql`${documents.fileType} NOT LIKE 'skills/%'`,
+          sql`${documents.fileType} NOT LIKE 'skill/%'`,
+        ),
+      );
+
+    return Number(result?.count ?? 0);
   };
 
   // update
@@ -631,6 +669,9 @@ export class KnowledgeBaseModel {
               fileType: file.fileType,
               metadata,
               name: file.name,
+              // A copy made into a library is library material, whatever the original belonged to.
+              refId: null,
+              refType: 'library',
               parentId: file.parentId ? (documentIdMap.get(file.parentId) ?? null) : null,
               size: file.size,
               source: file.source,

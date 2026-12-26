@@ -100,6 +100,7 @@ describe('pin entry', () => {
 describe('split view entry', () => {
   it('hides split view while the alpha lab is disabled', () => {
     const items = buildTabContextMenuItems({
+      canReopenClosed: false,
       id: 'tab-1',
       inSplitView: false,
       index: 0,
@@ -109,6 +110,7 @@ describe('split view entry', () => {
       onCloseRight: vi.fn(),
       onCloseSplitView: vi.fn(),
       onOpenInSplitView: vi.fn(),
+      onReopenClosed: vi.fn(),
       onTogglePin: vi.fn(),
       pinned: false,
       pinnedCount: 0,
@@ -131,6 +133,7 @@ describe('split view entry', () => {
 
   it('offers closing split view for a tab already shown in a pane', () => {
     const items = buildTabContextMenuItems({
+      canReopenClosed: false,
       id: 'tab-1',
       inSplitView: true,
       index: 0,
@@ -140,6 +143,7 @@ describe('split view entry', () => {
       onCloseRight: vi.fn(),
       onCloseSplitView: vi.fn(),
       onOpenInSplitView: vi.fn(),
+      onReopenClosed: vi.fn(),
       onTogglePin: vi.fn(),
       pinned: false,
       pinnedCount: 0,

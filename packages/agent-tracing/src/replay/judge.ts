@@ -8,16 +8,18 @@ const JUDGE_SCHEMA_NAME = 'eval_judge_score';
  * transport is local.
  */
 export const createJudgeContext = ({
+  fetch: fetchImpl = fetch,
   headers,
   judgeModel,
   serverUrl,
 }: {
+  fetch?: typeof fetch;
   headers: Record<string, string>;
   judgeModel: { model: string; provider: string };
   serverUrl: string;
 }): MatchContext => ({
   generateObject: async ({ messages, schema }) => {
-    const res = await fetch(`${serverUrl}/webapi/chat/${judgeModel.provider}`, {
+    const res = await fetchImpl(`${serverUrl}/webapi/chat/${judgeModel.provider}`, {
       body: JSON.stringify({
         messages,
         model: judgeModel.model,

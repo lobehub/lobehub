@@ -153,12 +153,17 @@ export function registerFileCommand(program: Command) {
         const localPath = options.file ?? (source && !isUrl(source) ? source : undefined);
 
         const client = await getTrpcClient();
+        // Lets the server share a public agent's upload: that agent cannot read a private file.
+        const conversationAgentId = process.env.LOBEHUB_AGENT_ID?.trim() || undefined;
 
         // ── Local file upload ──
         if (localPath) {
           let result;
           try {
-            result = await uploadLocalFile(client, localPath, { parentId: options.parentId });
+            result = await uploadLocalFile(client, localPath, {
+              conversationAgentId,
+              parentId: options.parentId,
+            });
           } catch (error) {
             log.error(error instanceof Error ? error.message : String(error));
             process.exit(1);
@@ -207,6 +212,7 @@ export function registerFileCommand(program: Command) {
         if (options.size) input.size = Number.parseInt(options.size, 10);
         if (options.hash) input.hash = options.hash;
         if (options.parentId) input.parentId = options.parentId;
+        if (conversationAgentId) input.conversationAgentId = conversationAgentId;
 
         const result = await client.file.createFile.mutate(input as any);
 

@@ -20,6 +20,7 @@ import { type MessageModel } from '@/database/models/message';
 import { redisService } from '@/server/services/redis';
 
 import { RUNTIME_HISTORY_WINDOW } from '../historyWindow';
+import { projectIsolatedVisitorMessages } from '../isolatedVisitorMessages';
 import {
   createConversationParentMissingError,
   isMidOperationReferenceMissingError,
@@ -37,6 +38,7 @@ export class ServerMessageTransport implements MessageTransport {
   constructor(
     private readonly messageModel: MessageModel,
     private readonly options: {
+      isolatedOperationId?: string;
       postProcessUrl?: (
         path: string | null,
         file: { fileType: string; id?: string | null },
@@ -167,20 +169,20 @@ export class ServerMessageTransport implements MessageTransport {
     params?: QueryMessagesInput,
     options?: QueryMessagesOptions,
   ): Promise<UIChatMessage[]> {
-    const messages = (
-      await this.messageModel.query(
-        { ...RUNTIME_HISTORY_WINDOW, ...params },
-        {
-          // Executors only ever read the operation's own, already-authorized topic.
-          // An agent-share visitor run executes under the CREATOR's identity, so
-          // without this opt-in `query()`'s creator-facing agent-share exclusion
-          // would blank the visitor's conversation mid-run (see `tool.ts`, which
-          // re-reads `state.messages` from the DB after every tool call).
-          allowShareVisitor: true,
-          postProcessUrl: options?.resolveAssetUrls ? this.options.postProcessUrl : undefined,
-        },
-      )
-    ).map(omitToolWorkRegistration);
+    const { isolatedOperationId, postProcessUrl } = this.options;
+    const rows = await this.messageModel.query(
+      { ...RUNTIME_HISTORY_WINDOW, ...params, ...(isolatedOperationId && { skipWorks: true }) },
+      {
+        // Executors only read the operation's already-authorized topic, including
+        // visitor conversations that are hidden from the creator's normal reads.
+        allowShareVisitor: true,
+        postProcessUrl:
+          !isolatedOperationId && options?.resolveAssetUrls ? postProcessUrl : undefined,
+      },
+    );
+    const messages = isolatedOperationId
+      ? projectIsolatedVisitorMessages(rows, isolatedOperationId)
+      : rows.map(omitToolWorkRegistration);
 
     if (!options?.flatten) return messages;
 

@@ -97,6 +97,17 @@ export const usePageDraft = (): void => {
     documentId ? editorSelectors.isDirty(documentId)(s) : false,
   );
 
+  // The store reads the editor when it saves, not on every keystroke. While the
+  // lock is degraded the draft below is written from the store, so have it read
+  // the editor soon after each keystroke instead.
+  const degraded = lockHealth === 'unstable' || lockHealth === 'lost';
+  useEffect(() => {
+    if (!documentId || !degraded) return;
+    const { setEagerEditorSync } = useDocumentStore.getState();
+    setEagerEditorSync(documentId, true);
+    return () => setEagerEditorSync(documentId, false);
+  }, [degraded, documentId]);
+
   // Stable debounced writer; the latest payload always wins.
   const writer = useMemo(
     () => debounce(writeDraft, DRAFT_WRITE_DEBOUNCE_MS, { leading: false, trailing: true }),

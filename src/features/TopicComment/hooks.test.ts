@@ -106,6 +106,7 @@ const seedThreads = (
         items,
         loadMoreError: options.loadMoreError,
         nextCursor: options.nextCursor ?? null,
+        pageSize: 30,
         total: items.length,
       },
     },
@@ -120,6 +121,7 @@ const seedReplies = (rootCommentId: string, items: TopicCommentItem[], total?: n
         hasMore: false,
         items,
         nextCursor: null,
+        pageSize: 30,
         total: total ?? items.length,
       },
     },
@@ -165,10 +167,7 @@ const createComment = (overrides: Partial<TopicCommentItem> = {}): TopicCommentI
   ...overrides,
 });
 
-const threadOf = (root: TopicCommentItem, replyCount = 0): TopicCommentThread => ({
-  replyCount,
-  root,
-});
+const threadOf = (root: TopicCommentItem, replyCount = 0) => ({ replyCount, root });
 
 describe('useTopicCommentMutations', () => {
   beforeEach(() => {

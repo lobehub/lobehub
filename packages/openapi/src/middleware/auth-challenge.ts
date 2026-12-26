@@ -1,6 +1,6 @@
 import type { MiddlewareHandler } from 'hono';
 
-import { appEnv } from '@/envs/app';
+import { apiOrigin } from '@/libs/oidc-provider/businessResources';
 import { apiBearerChallenge } from '@/libs/oidc-provider/discovery-metadata';
 
 export const WWW_AUTHENTICATE_HEADER = 'WWW-Authenticate';
@@ -16,7 +16,7 @@ export const authChallenge: MiddlewareHandler = async (c, next) => {
 
   if (c.res.status !== 401 || c.res.headers.has(WWW_AUTHENTICATE_HEADER)) return;
 
-  const challenge = apiBearerChallenge(appEnv.APP_URL!);
+  const challenge = apiBearerChallenge(apiOrigin());
   try {
     c.res.headers.set(WWW_AUTHENTICATE_HEADER, challenge);
   } catch {

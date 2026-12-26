@@ -300,10 +300,10 @@ describe('AiAgentService.execAgent - agent plugin entries (on / off / disabled)'
     expect(disabledPluginIdsArg()).toContain('plugin-b');
     // Both the legacy pin and the implicit default remain discoverable.
     expect(disabledPluginIdsArg()).not.toContain('lobe-image-generation');
-    expect(disabledPluginIdsArg()).not.toContain('lobe-video-generation');
+    expect(disabledPluginIdsArg()).not.toContain('builtin-video-generation');
   });
 
-  it('offers a pinned media tool up front in Chat mode, which has no activator', async () => {
+  it('normalizes legacy enableAgentMode=false to Agent mode activator while keeping custom mode up front', async () => {
     mockGetAgentConfig.mockResolvedValue({
       chatConfig: { enableAgentMode: false },
       id: 'agent-1',
@@ -315,7 +315,7 @@ describe('AiAgentService.execAgent - agent plugin entries (on / off / disabled)'
 
     await service.execAgent({ agentId: 'agent-1', prompt: 'Hello' } as any);
 
-    expect(agentConfigPluginsArg()).toEqual(['lobe-image-generation']);
+    expect(agentConfigPluginsArg()).toEqual([]);
     expect(disabledPluginIdsArg()).not.toContain('lobe-image-generation');
   });
 

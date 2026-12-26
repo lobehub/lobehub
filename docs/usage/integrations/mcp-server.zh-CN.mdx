@@ -1,0 +1,118 @@
+---
+title: 在 Claude Code、Cursor 和 Codex 中使用 LobeHub（MCP）
+description: >-
+  让任意 MCP 客户端连接 LobeHub 的 MCP 服务，列出并运行你的助理、搜索历史对话、读取和上传文件。
+tags:
+  - LobeHub
+  - MCP
+  - Claude Code
+  - Cursor
+  - Codex
+  - API Key
+---
+
+# 在 Claude Code、Cursor 和 Codex 中使用 LobeHub（MCP）
+
+**LobeHub 本身就是一个 MCP 服务。** 任何支持 Streamable HTTP 的 [Model Context Protocol](https://modelcontextprotocol.io) 客户端 —— Claude Code、Cursor、Codex 等 —— 都可以连接它，使用你在 LobeHub 中的助理、对话和文件。URL 取决于你的 LobeHub 部署在哪里：
+
+- **LobeHub Cloud**：`https://mcp.lobehub.com/mcp`
+- **自部署**：`https://<你的域名>/mcp`。需要包含 [#25767](https://github.com/lobehub/lobehub/pull/25767) 的版本。
+
+下面的示例使用 Cloud 的 URL，自部署时请换成你自己的地址。
+
+## 创建 API Key
+
+1. 打开 **设置 → API Keys**，创建一个 Key。
+2. 选择它的权限范围（scope）。客户端只能看到这些 scope 覆盖到的工具（见 [工具](#工具)）；完全访问的 Key 能看到全部工具。
+3. 复制 Key（`sk-lh-…`），它以 Bearer Token 的方式认证。
+
+如果要在工作区中使用，请在该工作区的设置里创建 Key：工作区 Key 访问的是该工作区的助理和数据；个人 Key 只能访问你的个人空间。
+
+## Claude Code
+
+```bash
+claude mcp add --transport http lobehub https://mcp.lobehub.com/mcp \
+  --header "Authorization: Bearer sk-lh-your-key"
+```
+
+在 Claude Code 中运行 `/mcp`，确认 `lobehub` 已连接。
+
+## Cursor
+
+把服务加到 `~/.cursor/mcp.json`（所有项目）或 `.cursor/mcp.json`（单个项目）：
+
+```json
+{
+  "mcpServers": {
+    "lobehub": {
+      "url": "https://mcp.lobehub.com/mcp",
+      "headers": { "Authorization": "Bearer sk-lh-your-key" }
+    }
+  }
+}
+```
+
+## Codex
+
+把服务加到 `~/.codex/config.toml`，并把 Key 设为环境变量 `LOBEHUB_API_KEY`：
+
+```toml
+[mcp_servers.lobehub]
+url = "https://mcp.lobehub.com/mcp"
+bearer_token_env_var = "LOBEHUB_API_KEY"
+```
+
+## 其他客户端
+
+把客户端指向上面的地址，并带上请求头 `Authorization: Bearer sk-lh-your-key`。
+
+该服务是无状态的：每次请求都是一个 POST，调用之间不保留会话。耗时较长的结果（例如 `run_agent` 的回复）以事件流返回。
+
+## 用登录代替 API Key
+
+支持 OAuth 的客户端可以直接让你登录。客户端会从服务自动获知登录地址，授权页会列出它能做什么。这样登录后可以使用全部工具，但只对 MCP 服务有效，客户端不能用它访问 LobeHub 的其他 API。
+
+LobeHub 不允许未知客户端自行注册，所以要先为客户端创建一个应用：
+
+1. 打开 **设置 → OAuth 应用**，创建一个 Web 应用。重定向 URI 填客户端要求的地址，例如 Claude Code 用 `http://localhost:8976/callback`。
+2. 把应用的 ID 和密钥交给客户端：
+
+```bash
+claude mcp add --transport http lobehub https://mcp.lobehub.com/mcp \
+  --client-id lca_your-app --client-secret --callback-port 8976
+```
+
+自部署时需要配置 `JWKS_KEY` 才能登录，否则只能使用 API Key。
+
+## 工作区
+
+- **API Key**：个人 Key 在个人空间中操作，工作区 Key 在所属的工作区中操作。
+- **登录**：默认在个人空间中操作，除非调用时指定了工作区。`list_workspaces` 列出你的工作区，其他工具都有可选的 `workspaceId` 参数。资源和提示词始终来自个人空间。
+- **登录并带上请求头 `X-Workspace-Id: <工作区 ID>`**（客户端支持自定义请求头时）：所有操作都在该工作区中进行，工具不再有 `workspaceId` 参数。
+
+## 工具
+
+| 工具                     | 作用                                        | 需要的 scope                  |
+| ---------------------- | ----------------------------------------- | -------------------------- |
+| `list_agents`          | 列出你可以运行的助理，可按标题关键词筛选                      | `agent:read`               |
+| `get_agent`            | 读取一个助理的配置                                 | `agent:read`               |
+| `run_agent`            | 给助理发送消息并运行它；返回回复，仍在运行时返回运行 ID             | `run:write`、`model:invoke` |
+| `get_run`              | 查询 `run_agent` 启动的运行的状态和回复                | `run:read`                 |
+| `search_topics`        | 按标题关键词查找对话                                | `chat:read`                |
+| `get_topic`            | 读取一个对话及其最近的消息                             | `chat:read`                |
+| `search_messages`      | 在你可读的对话中搜索消息内容（工作区内包括所有成员的对话）             | `chat:read`                |
+| `list_files`           | 列出你的文件                                    | `file:read`                |
+| `read_file`            | 读取文件详情、下载链接和解析后的文本                        | `file:read`                |
+| `upload_file`          | 以文本上传文件，或以 base64 加 `mimeType` 上传，可选放入知识库 | `file:write`               |
+| `list_knowledge_bases` | 列出你的知识库                                   | `knowledge:read`           |
+| `list_workspaces`      | 列出你的工作区（仅限登录方式，见 [工作区](#工作区)）             | `workspace:read`           |
+
+`write` scope 包含对应的 `read` scope。你自己的角色权限仍然生效：Key 的权限永远不会超过创建它的人。
+
+`run_agent` 最多等待 `waitSeconds` 秒（默认 50，最多 120）获取回复。运行时间更长时会返回运行的 `id` 和 `status`，用这个 id 调用 `get_run`，直到状态变为 `completed`。通常需要你审批的工具调用会直接执行，助理想向你提的问题会被跳过，让运行继续下去。
+
+## 资源与提示词
+
+- `lobehub://agents` —— 你的助理列表；`lobehub://agents/{agentId}` —— 单个助理的配置（需要 `agent:read`）。
+- `lobehub://topics/{topicId}` —— 一个对话及其消息（需要 `chat:read`）。
+- 提示词 `summarize_topic` —— 让客户端的模型总结一个对话：做出的决定、待解决的问题和下一步（需要 `chat:read`）。

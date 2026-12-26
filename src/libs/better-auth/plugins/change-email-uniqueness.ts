@@ -1,7 +1,8 @@
-import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { type BetterAuthPlugin } from 'better-auth/types';
 
 import { CHANGE_EMAIL_IN_USE_CODE } from '../constants';
+import { getRequestSession } from './request-session';
 
 const CHANGE_EMAIL_PATH = '/change-email';
 
@@ -22,20 +23,8 @@ export const changeEmailUniqueness = (): BetterAuthPlugin => ({
           const newEmail = ctx.body?.newEmail;
           if (typeof newEmail !== 'string') return;
 
-          /**
-           * The endpoint's session middleware has not run yet. Resolve the session first so
-           * anonymous requests reach its 401 without an email lookup, and do it on a detached
-           * context: Better Auth memoizes the lookup on the supplied context and lets query
-           * parameters override its options, and this check must not seed either.
-           */
-          const session = await getSessionFromCtx(
-            {
-              ...ctx,
-              context: { ...ctx.context, session: null },
-              query: { disableCookieCache: true, disableRefresh: true },
-            },
-            { disableCookieCache: true, disableRefresh: true },
-          );
+          // Leave anonymous requests to the endpoint's 401 without an email lookup.
+          const session = await getRequestSession(ctx);
           if (!session) return;
 
           // Better Auth lowercases the address before its own lookup; match that.

@@ -96,10 +96,14 @@ export const SKILL_BINDING_VERSION_POLICY = ['latest', 'pinned'] as const;
 export type SkillBindingVersionPolicy = (typeof SKILL_BINDING_VERSION_POLICY)[number];
 
 /**
- * The upstream a skill was forked from, at the exact version it was copied
- * from — the base of a later three-way merge with newer upstream versions.
+ * Where a skill came from. For a fork: the upstream at the exact version it was
+ * copied from — the base of a later three-way merge with newer upstream
+ * versions. For a library skill moved into one agent (`library`): the identifier
+ * it had there, which it takes back when it returns, and the source it already
+ * carried.
  */
 export type SkillForkSource =
+  | { identifier: string; kind: 'library'; previous?: SkillForkSource }
   | { kind: 'skill'; skillId: string; version: number }
   | { identifier: string; kind: 'market'; version: string }
   | { commit: string; kind: 'github'; owner: string; path: string; repo: string };
@@ -222,6 +226,8 @@ export interface SkillListItem {
   /** The agent this skill belongs to; null for a library skill. */
   ownerAgentId?: string | null;
   source: SkillSource;
+  /** The first-level heading of its `SKILL.md`; null without one. */
+  title?: string | null;
   updatedAt: Date;
   upstream?: GitHubSkillUpstream | null;
   /** Creator attribution — drives the workspace row-level manage gate. */
@@ -241,6 +247,33 @@ export interface CreateSkillInput {
 
 export interface ImportZipInput {
   zipFileId: string;
+}
+
+export interface PublishSkillPackageInput {
+  /** The version the package was made from; `0` for a skill that has none yet. */
+  baseVersion?: number;
+  /** Publish even when the library moved past `baseVersion`. */
+  force?: boolean;
+  /** The skill to publish to. Without it the package's name decides. */
+  id?: string;
+  /** Shown in the version history. */
+  note?: string;
+  zipFileId: string;
+}
+
+/** A library skill as one consistent read: the version, and where its files are. */
+export interface SkillPackage {
+  /** `SKILL.md` without its front matter; newer than the archive's after an edit in the app. */
+  content: string;
+  description: string;
+  id: string;
+  manifest: SkillManifest;
+  name: string;
+  /** Files beside `SKILL.md`, by path. */
+  resourcePaths: string[];
+  version: number;
+  /** Null for a skill that was written in the app and never packaged. */
+  zipUrl: string | null;
 }
 
 export interface ImportGitHubInput {

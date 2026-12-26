@@ -7,7 +7,7 @@ export {
   LarkAdapter,
 } from './adapter';
 export { LarkApiClient } from './api';
-export { decryptLarkEvent } from './crypto';
+export { decryptLarkEvent, deriveLarkForwardToken, resolveLarkWebhookToken } from './crypto';
 export {
   extractLarkDocLinks,
   type FlattenedLarkContent,

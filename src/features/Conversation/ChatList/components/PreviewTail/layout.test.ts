@@ -157,7 +157,10 @@ describe('resolveWholeTopicLeading', () => {
   });
 
   it('keeps the history skeleton for a row it cannot draw like the list', () => {
-    const fromBot = { ...question, metadata: { botSender: { name: 'Bot' } } };
+    const fromBot = {
+      ...question,
+      metadata: { botSender: { fullName: 'Bot', id: 'bot_1', platform: 'discord' } },
+    };
 
     expect(
       resolveWholeTopicLeading(preview({ leading: [fromBot] as TopicPreview['leading'] })),

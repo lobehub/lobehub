@@ -13,6 +13,8 @@ process.env.KEY_VAULTS_SECRET ??= Buffer.alloc(32, 7).toString('base64');
 
 const holder = vi.hoisted(() => ({
   calls: [] as { ctor: unknown[]; input: any; kind: 'object' | 'text'; options: any }[],
+  traced: [] as any[],
+  tracingThrows: false,
   object: undefined as undefined | ((input: any, options: any) => Promise<unknown>),
   serverDB: undefined as unknown,
   text: undefined as undefined | ((input: any) => Promise<unknown>),
@@ -37,6 +39,24 @@ vi.mock('@/server/services/aiGeneration', () => ({
       holder.calls.push({ ctor: this.ctor, input, kind: 'object', options });
       return holder.object ? holder.object(input, options) : { name: 'Peg hook' };
     }
+  },
+}));
+
+vi.mock('@/server/services/llmGenerationTracing', () => ({
+  getLLMGenerationTracingService: () => ({
+    isEnabled: () => {
+      if (holder.tracingThrows) throw new Error('tracing store down');
+      return true;
+    },
+    record: async (params: unknown) => {
+      holder.traced.push(params);
+      return null;
+    },
+  }),
+}));
+vi.mock('@/server/utils/scheduleAfterResponse', () => ({
+  after: (work: () => unknown) => {
+    void work();
   },
 }));
 
@@ -104,6 +124,8 @@ const json = async (res: Response) => (await res.json()) as any;
 
 beforeEach(async () => {
   holder.calls.length = 0;
+  holder.traced.length = 0;
+  holder.tracingThrows = false;
   holder.object = undefined;
   holder.text = undefined;
   await serverDB.delete(apiKeys);
@@ -295,14 +317,14 @@ describe('text generation', () => {
     expect(holder.calls[0].options.metadata.trigger).toBe('api');
   });
 
-  it('maps provider failures to 502 and budget refusals to their own status', async () => {
+  it('maps provider failures to a 500 upstream_error and budget refusals to their own status', async () => {
     holder.text = async () => {
       throw { error: { message: 'upstream exploded' }, errorType: 'ProviderBizError' };
     };
     const upstream = await post('text', { prompt: 'hi' }, { key: KEYS.write });
-    expect(upstream.status).toBe(502);
+    expect(upstream.status).toBe(500);
     expect(await json(upstream)).toMatchObject({ code: 'upstream_error' });
-    expect((await post('text', { prompt: 'hi' }, { key: KEYS.write })).status).toBe(502);
+    expect((await post('text', { prompt: 'hi' }, { key: KEYS.write })).status).toBe(500);
 
     holder.text = async () => {
       throw { errorType: 429 };
@@ -310,6 +332,75 @@ describe('text generation', () => {
     const limited = await post('text', { prompt: 'hi' }, { key: KEYS.write });
     expect(limited.status).toBe(429);
     expect((await json(limited)).code).toBe('rate_limited');
+  });
+});
+
+describe('generation tracing', () => {
+  it('answers a successful text generation even when tracing throws', async () => {
+    holder.tracingThrows = true;
+
+    const res = await post('text', { prompt: 'hi' }, { key: KEYS.write });
+
+    expect(res.status).toBe(200);
+    expect((await json(res)).data.text).toBe('ok');
+  });
+
+  const keyIdOf = async (key: string) =>
+    (await serverDB.query.apiKeys.findFirst({ where: (t, { eq }) => eq(t.key, key) }))!.id;
+
+  it('records an object generation under its own scenario with the key that made it', async () => {
+    const res = await post(
+      'objects',
+      { prompt: 'hi', schema: SCHEMA, schemaName: 'concept' },
+      { key: KEYS.write },
+    );
+
+    expect(res.status).toBe(200);
+    expect(holder.calls[0].options.tracing).toEqual({
+      metadata: { apiKeyId: await keyIdOf(KEYS.write) },
+      scenario: 'api_objects_generate',
+      schemaName: 'concept',
+    });
+  });
+
+  it('records a text generation, failures included', async () => {
+    holder.text = async () => ({
+      finishReason: 'stop',
+      text: 'Pegboard',
+      usage: { cost: 0.002, totalInputTokens: 12, totalOutputTokens: 9, totalTokens: 21 },
+    });
+    await post(
+      'text',
+      { model: 'deepseek-flash', prompt: 'One word?', provider: 'lobehub', system: 'Be brief.' },
+      { key: KEYS.workspace },
+    );
+    holder.text = async () => {
+      throw { error: { message: 'upstream exploded' }, errorType: 'ProviderBizError' };
+    };
+    await post('text', { prompt: 'hi' }, { key: KEYS.write });
+
+    expect(holder.traced).toHaveLength(2);
+    expect(holder.traced[0]).toMatchObject({
+      costUsd: 0.002,
+      inputTokens: 12,
+      metadata: { apiKeyId: await keyIdOf(KEYS.workspace) },
+      model: 'deepseek-flash',
+      outputTokens: 9,
+      payload: { output: 'Pegboard', systemPrompt: 'Be brief.' },
+      provider: 'lobehub',
+      scenario: 'api_text_generate',
+      success: true,
+      trigger: 'api',
+      userId: OWNER,
+      workspaceId: WORKSPACE,
+    });
+    expect(holder.traced[0].latencyMs).toEqual(expect.any(Number));
+    expect(holder.traced[1]).toMatchObject({
+      errorCode: 'ProviderBizError',
+      errorDetail: 'upstream exploded',
+      scenario: 'api_text_generate',
+      success: false,
+    });
   });
 });
 
@@ -341,6 +432,42 @@ describe('object generation', () => {
       messages: [{ content: 'A pegboard hook', role: 'user' }],
       schema: { description: 'One concept', name: 'concept', schema: SCHEMA, strict: true },
     });
+  });
+
+  it("records the caller's metadata on the generation's tracing row", async () => {
+    const metadata = { 'acme.sessionId': 's-1', 'acme.step': 2 };
+
+    const object = await post(
+      'objects',
+      { metadata, model: 'deepseek-flash', prompt: 'A hook', provider: 'lobehub', schema: SCHEMA },
+      { key: KEYS.write },
+    );
+    holder.text = async () => ({ finishReason: 'stop', text: 'Hi', usage: undefined });
+    const text = await post(
+      'text',
+      { metadata, model: 'gpt-5-mini', prompt: 'Hi', provider: 'openai' },
+      { key: KEYS.write },
+    );
+
+    expect(object.status).toBe(200);
+    expect(text.status).toBe(200);
+    expect(holder.calls[0].options.tracing.metadata).toEqual({
+      apiKeyId: expect.any(String),
+      client: metadata,
+    });
+    expect(holder.traced).toHaveLength(1);
+    expect(holder.traced[0].metadata).toEqual({ apiKeyId: expect.any(String), client: metadata });
+  });
+
+  it('answers 400 for metadata over the limits', async () => {
+    const res = await post(
+      'objects',
+      { metadata: { 'bad key': 1 }, prompt: 'A hook', schema: SCHEMA },
+      { key: KEYS.write },
+    );
+
+    expect(res.status).toBe(400);
+    expect(holder.calls).toHaveLength(0);
   });
 
   it('runs the reasoning effort the caller picks, as the app does for the model', async () => {

@@ -303,6 +303,20 @@ describe('OAuthDeviceFlowService', () => {
         'Failed to refresh access token',
       );
     });
+
+    it('keeps the token endpoint status on other failures', async () => {
+      mockFetch.mockResolvedValueOnce({
+        json: () => Promise.resolve({ error: 'invalid_client' }),
+        ok: false,
+        status: 401,
+      });
+
+      await expect(service.refreshAccessToken(mockConfig, 'refresh')).rejects.toMatchObject({
+        message: 'Failed to refresh access token: 401 invalid_client',
+        name: 'OAuthRefreshError',
+        status: 401,
+      });
+    });
   });
 });
 

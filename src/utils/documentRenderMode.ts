@@ -59,12 +59,18 @@ export const getDocumentRenderMode = (document: DocumentRenderModeFields): Docum
   // `content`, so the type wins over the upload check below.
   if (document.fileType === HTML_DOCUMENT_FILE_TYPE) return { mode: 'html' };
 
+  // A rich-text page can have the same placeholder mirror file. The parsed text of
+  // an upload is stored with this type too, so only the source tells them apart.
+  const isPage = document.fileType === CUSTOM_DOCUMENT_FILE_TYPE && document.sourceType !== 'file';
+
   // Keep deleted uploads in the file view even after their fileId FK is cleared.
-  if (document.fileId || document.sourceType === 'file') return { mode: 'file' };
+  if (!isPage && (document.fileId || document.sourceType === 'file')) return { mode: 'file' };
 
   if (isSkillMarkdownDocument(document)) return { mode: 'editor' };
 
-  if (!document.filename) return { mode: 'editor' };
+  // A page's filename is a copy of its title, so a dot in it (`BetterOffice 0.7.1`,
+  // `Node.js`) says nothing about the format of its body.
+  if (isPage || !document.filename) return { mode: 'editor' };
 
   const language = getLanguageFromFilename(document.filename);
 

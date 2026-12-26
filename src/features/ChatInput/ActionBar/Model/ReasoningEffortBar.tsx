@@ -20,7 +20,7 @@ const styles = stylex.create({
     borderRadius: '50%',
     backgroundColor: cssVar.colorTextTertiary,
   },
-  dotFilled: { backgroundColor: cssVar.colorBgContainer },
+  dotFilled: { backgroundColor: cssVar.colorBgElevated, opacity: 0.7 },
   effort: {
     display: 'flex',
     flexGrow: '1',
@@ -39,11 +39,30 @@ const styles = stylex.create({
     columnGap: '12px',
     alignItems: 'center',
     justifyContent: 'flex-end',
-    minHeight: '44px',
-    paddingBlock: '8px',
+    minHeight: '40px',
+    paddingBlockStart: '4px',
+    paddingBlockEnd: '4px',
     paddingInline: '12px',
+    backgroundColor: cssVar.colorFillQuaternary,
   },
   slider: { position: 'relative', flex: '1', minWidth: '96px' },
+  /** A slim track, filled with a gradient that brightens toward the picked level. */
+  track: { height: '4px', borderRadius: '2px' },
+  fill: {
+    backgroundImage: `linear-gradient(90deg, ${cssVar.colorTextTertiary}, ${cssVar.colorText})`,
+  },
+  /** A round white knob with a soft halo, which widens while hovered or dragged. */
+  thumb: {
+    width: '14px',
+    height: '14px',
+    borderRadius: '50%',
+    backgroundColor: '#fff',
+    boxShadow: {
+      'default': `0 0 0 3px ${cssVar.colorFillSecondary}, 0 1px 3px rgb(0 0 0 / 35%)`,
+      ':hover': `0 0 0 5px ${cssVar.colorFill}, 0 1px 3px rgb(0 0 0 / 35%)`,
+      ':focus-within': `0 0 0 5px ${cssVar.colorFill}, 0 1px 3px rgb(0 0 0 / 35%)`,
+    },
+  },
   stops: { pointerEvents: 'none', position: 'absolute', zIndex: 1, inset: 0 },
   value: {
     flexShrink: 0,
@@ -72,6 +91,12 @@ const CONTROL_KEYS = new Set([
 
 const keepControlKeys = (event: KeyboardEvent) => {
   if (CONTROL_KEYS.has(event.key)) event.stopPropagation();
+};
+
+const SLIDER_CLASSNAMES = {
+  indicator: stylex.props(styles.fill).className,
+  thumb: stylex.props(styles.thumb).className,
+  track: stylex.props(styles.track).className,
 };
 
 interface ReasoningEffortBarProps {
@@ -115,6 +140,7 @@ const ReasoningEffortBar = memo<ReasoningEffortBarProps>(({ effort }) => {
             <div {...stylex.props(styles.slider)}>
               <Slider
                 aria-label={t('reasoningEffort.title')}
+                classNames={SLIDER_CLASSNAMES}
                 max={stops}
                 min={0}
                 step={1}
@@ -149,6 +175,7 @@ const ReasoningEffortBar = memo<ReasoningEffortBarProps>(({ effort }) => {
           aria-label={t('extendParams.reasoningMode.title')}
           size={'small'}
           value={modeValue}
+          variant={'outlined'}
           options={modeLevels.map((mode) => ({
             label: t(`reasoningEffort.mode.${mode}`),
             value: mode,

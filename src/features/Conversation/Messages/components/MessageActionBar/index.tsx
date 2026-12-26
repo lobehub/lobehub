@@ -1,16 +1,20 @@
 import type { ActionIconGroupEvent, ActionIconGroupItemType } from '@lobehub/ui';
 import { ActionIconGroup, Block } from '@lobehub/ui';
+import isEqual from 'fast-deep-equal';
 import type { ReactNode } from 'react';
 import { memo, useCallback, useMemo } from 'react';
 
 import { usePermission } from '@/hooks/usePermission';
 
+import { dataSelectors, useConversationStore } from '../../../store';
 import { type MessageActionItem, type MessageActionItemOrDivider } from '../../../types';
+import { withIdGroup } from './idGroup';
 import { resolveSlots } from './resolveSlots';
 import { type MessageActionContext, type MessageActionSlot } from './types';
 import { useBuildActions } from './useBuildActions';
 
 const VIEWER_BAR: MessageActionSlot[] = ['copy', 'comments'];
+const EMPTY_MENU: MessageActionSlot[] = [];
 
 /**
  * Prepares an item for `ActionIconGroup`, which owns dispatch for the items it
@@ -50,90 +54,112 @@ const buildActionsMap = (items: MessageActionItemOrDivider[]): Map<string, Messa
 };
 
 interface MessageActionBarProps {
+  /** Further actions for the Advanced submenu, after the ids */
+  advanced?: string[];
   /** Bar slots (always visible as icons) */
   bar: MessageActionSlot[];
   /** Runtime context passed to every action's builder */
   ctx: MessageActionContext;
   /** Custom control rendered first inside the shared action container */
   leading?: ReactNode;
-  /** Menu slots (shown in the overflow dropdown); defaults to `bar` when omitted */
+  /** Menu slots (shown in the overflow dropdown), without the ids — those are added here */
   menu?: MessageActionSlot[];
 }
 
 /**
  * Universal action bar. Resolves declarative slot keys (`'copy'`, `'edit'`,
  * `'divider'`, ...) against the registry and renders an ActionIconGroup.
+ *
+ * Owns the copy-id entries of every message menu: directly in the menu when the
+ * reply failed or stopped on a tool call (what gets reported), under Advanced
+ * otherwise. A caller that empties both `bar` and `menu` gets no ids either.
  */
-export const MessageActionBar = memo<MessageActionBarProps>(({ ctx, bar, leading, menu }) => {
-  const built = useBuildActions(ctx);
-  const { allowed: canEdit } = usePermission('edit_own_content');
+export const MessageActionBar = memo<MessageActionBarProps>(
+  ({ advanced, ctx, bar, leading, menu }) => {
+    const built = useBuildActions(ctx);
+    const { allowed: canEdit } = usePermission('edit_own_content');
 
-  const effectiveBar = canEdit ? bar : VIEWER_BAR;
-  const effectiveMenu = canEdit ? menu : undefined;
-  const [barSlots, menuSlots] = useMemo(() => {
-    const shouldPromoteComments =
-      Boolean(built.comments) &&
-      !effectiveBar.includes('comments') &&
-      Boolean(effectiveMenu?.includes('comments'));
+    const effectiveBar = canEdit ? bar : VIEWER_BAR;
+    const isBarHidden = bar.length === 0 && !menu?.length;
+    const { endsWithTool, failed } = useConversationStore(
+      dataSelectors.getRowTail(ctx.id),
+      isEqual,
+    );
+    const flat = failed || endsWithTool;
+    // Copying an id changes nothing, so viewers keep that part of the menu.
+    const effectiveMenu = useMemo(() => {
+      if (isBarHidden) return;
+      return canEdit
+        ? withIdGroup(menu ?? EMPTY_MENU, { advanced, flat })
+        : withIdGroup(EMPTY_MENU, { flat });
+    }, [advanced, canEdit, flat, isBarHidden, menu]);
+    const [barSlots, menuSlots] = useMemo(() => {
+      const shouldPromoteComments =
+        Boolean(built.comments) &&
+        !effectiveBar.includes('comments') &&
+        Boolean(effectiveMenu?.includes('comments'));
 
-    return [
-      shouldPromoteComments ? [...effectiveBar, 'comments'] : effectiveBar,
-      shouldPromoteComments ? effectiveMenu?.filter((slot) => slot !== 'comments') : effectiveMenu,
-    ];
-  }, [built.comments, effectiveBar, effectiveMenu]);
+      return [
+        shouldPromoteComments ? [...effectiveBar, 'comments'] : effectiveBar,
+        shouldPromoteComments
+          ? effectiveMenu?.filter((slot) => slot !== 'comments')
+          : effectiveMenu,
+      ];
+    }, [built.comments, effectiveBar, effectiveMenu]);
 
-  const barItems = useMemo(() => resolveSlots(barSlots, built), [barSlots, built]);
-  const menuItems = useMemo(
-    () => (menuSlots ? resolveSlots(menuSlots, built) : undefined),
-    [menuSlots, built],
-  );
+    const barItems = useMemo(() => resolveSlots(barSlots, built), [barSlots, built]);
+    const menuItems = useMemo(
+      () => (menuSlots ? resolveSlots(menuSlots, built) : undefined),
+      [menuSlots, built],
+    );
 
-  const items = useMemo(
-    () => barItems.filter((item) => !('disabled' in item && item.disabled)).map(stripHandleClick),
-    [barItems],
-  );
-  // An all-null menu (every slot's action opted out) must collapse to no menu —
-  // ActionIconGroup renders the overflow trigger for any truthy array, even [].
-  const menuStripped = useMemo(
-    () => (menuItems?.length ? menuItems.map(stripHandleClick) : undefined),
-    [menuItems],
-  );
+    const items = useMemo(
+      () => barItems.filter((item) => !('disabled' in item && item.disabled)).map(stripHandleClick),
+      [barItems],
+    );
+    // An all-null menu (every slot's action opted out) must collapse to no menu —
+    // ActionIconGroup renders the overflow trigger for any truthy array, even [].
+    const menuStripped = useMemo(
+      () => (menuItems?.length ? menuItems.map(stripHandleClick) : undefined),
+      [menuItems],
+    );
 
-  const allActions = useMemo(
-    () => buildActionsMap([...barItems, ...(menuItems ?? [])]),
-    [barItems, menuItems],
-  );
+    const allActions = useMemo(
+      () => buildActionsMap([...barItems, ...(menuItems ?? [])]),
+      [barItems, menuItems],
+    );
 
-  // Submenu children dispatch themselves (see `stripHandleClick`); what reaches
-  // here is always a top-level item.
-  const handleAction = useCallback(
-    (event: ActionIconGroupEvent) => {
-      const action = allActions.get(event.key);
-      action?.handleClick?.();
-    },
-    [allActions],
-  );
+    // Submenu children dispatch themselves (see `stripHandleClick`); what reaches
+    // here is always a top-level item.
+    const handleAction = useCallback(
+      (event: ActionIconGroupEvent) => {
+        const action = allActions.get(event.key);
+        action?.handleClick?.();
+      },
+      [allActions],
+    );
 
-  const actionGroup = (
-    <ActionIconGroup items={items} menu={menuStripped} onActionClick={handleAction} />
-  );
+    const actionGroup = (
+      <ActionIconGroup items={items} menu={menuStripped} onActionClick={handleAction} />
+    );
 
-  if (!leading) return actionGroup;
+    if (!leading) return actionGroup;
 
-  return (
-    <Block horizontal align={'center'} padding={2}>
-      {leading}
-      <ActionIconGroup
-        items={items}
-        menu={menuStripped}
-        padding={0}
-        style={{ background: 'transparent', border: 'none', borderRadius: 0, boxShadow: 'none' }}
-        variant={'borderless'}
-        onActionClick={handleAction}
-      />
-    </Block>
-  );
-});
+    return (
+      <Block horizontal align={'center'} padding={2}>
+        {leading}
+        <ActionIconGroup
+          items={items}
+          menu={menuStripped}
+          padding={0}
+          style={{ background: 'transparent', border: 'none', borderRadius: 0, boxShadow: 'none' }}
+          variant={'borderless'}
+          onActionClick={handleAction}
+        />
+      </Block>
+    );
+  },
+);
 
 MessageActionBar.displayName = 'MessageActionBar';
 

@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 
 import OpeningMessage from './OpeningMessage';
 import OpeningQuestions from './OpeningQuestions';
+import WorkingStatusText from './WorkingStatusText';
 
 const AgentOpening = memo(() => {
   const { t } = useTranslation('setting');
@@ -27,6 +28,12 @@ const AgentOpening = memo(() => {
           children: <OpeningQuestions />,
           desc: t('settingOpening.openingQuestions.desc'),
           label: t('settingOpening.openingQuestions.title'),
+          layout: 'vertical',
+        },
+        {
+          children: <WorkingStatusText />,
+          desc: t('settingOpening.workingStatusText.desc'),
+          label: t('settingOpening.workingStatusText.title'),
           layout: 'vertical',
         },
       ]}

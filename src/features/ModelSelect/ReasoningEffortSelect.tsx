@@ -5,13 +5,27 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useReasoningEffortControl } from '@/features/ChatInput/hooks/useReasoningEffortControl';
-import { useAiInfraStore } from '@/store/aiInfra';
+import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
 
 interface ReasoningEffortSelectProps {
   disabled?: boolean;
   model: string;
   provider: string;
 }
+
+/**
+ * Whether `ReasoningEffortSelect` has any reasoning effort or mode control to
+ * render for this model. Callers wrapping it in a labeled form row should gate
+ * the row on this hook so models without reasoning controls (such as Auto mode)
+ * do not leave an empty row.
+ */
+export const useHasReasoningEffortSelect = (model?: string, provider?: string): boolean => {
+  const hasReasoningControls = useAiInfraStore(
+    aiModelSelectors.isModelHasReasoningControls(model ?? '', provider ?? ''),
+  );
+
+  return Boolean(model && provider && hasReasoningControls);
+};
 
 /**
  * Default reasoning effort / mode for the agent's model, shown next to the
@@ -25,11 +39,6 @@ interface ReasoningEffortSelectProps {
  */
 const ReasoningEffortSelect = memo<ReasoningEffortSelectProps>(({ disabled, model, provider }) => {
   const { t } = useTranslation(['setting', 'chat']);
-  // The chat input warms this config through ReasoningConfigLoader; the
-  // profile page has no ChatInputProvider, so fetch it here.
-  const useFetchAiModelReasoningConfig = useAiInfraStore((s) => s.useFetchAiModelReasoningConfig);
-  useFetchAiModelReasoningConfig(model, provider);
-
   const {
     effortLevels,
     effortValue,
@@ -41,6 +50,14 @@ const ReasoningEffortSelect = memo<ReasoningEffortSelectProps>(({ disabled, mode
     select,
     updating,
   } = useReasoningEffortControl(model, provider);
+
+  // The chat input warms this config through ReasoningConfigLoader; the
+  // profile page has no ChatInputProvider, so fetch it here.
+  const useFetchAiModelReasoningConfig = useAiInfraStore((s) => s.useFetchAiModelReasoningConfig);
+  useFetchAiModelReasoningConfig(
+    hasReasoningParams ? model : undefined,
+    hasReasoningParams ? provider : undefined,
+  );
 
   if (!hasReasoningParams) return null;
 

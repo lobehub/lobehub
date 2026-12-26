@@ -4,6 +4,9 @@
  * An agent that answers every arriving message will happily answer a vacation
  * autoresponder, a mailing-list blast, or the bounce notification its own
  * failed reply produced — and each of those answers produces another message.
+ * The verdict is about *waking* the agent, not about storing the mail: flagged
+ * messages still land in the inbox and remain readable, they only never wake
+ * the agent on arrival.
  * The service exposes no arbitrary headers on the JSON message shape, so the
  * authoritative check runs against the raw `message/rfc822` source
  * (`GET /v1/messages/:id/raw`); address and subject heuristics cover the case
@@ -56,9 +59,10 @@ export interface IgnoreDecision {
 }
 
 /**
- * Decide whether an inbound message must not be handed to the agent.
- * `headers` may be `null` when the raw body could not be fetched — the
- * address/subject heuristics still apply.
+ * Decide whether an inbound message must not wake the agent on arrival (the
+ * message itself is still stored in the inbox and readable). `headers` may be
+ * `null` when the raw body could not be fetched — the address/subject
+ * heuristics still apply.
  */
 export const checkInboundEmail = (params: {
   from: string;

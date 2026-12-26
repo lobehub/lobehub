@@ -59,7 +59,7 @@ export const useProjectLogo = (project: ProjectDetail['project']) => {
 
     setUploading(true);
     try {
-      const result = await uploadWithProgress({ file });
+      const result = await uploadWithProgress({ file, ref: { kind: 'project', type: 'avatar' } });
       if (!result?.url) {
         toast.error(t('settings.logoUploadFailed'));
         return;

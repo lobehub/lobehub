@@ -98,6 +98,8 @@ export interface LobehubSkillServer {
  * Parameters for calling LobeHub Skill tool
  */
 export interface CallLobehubSkillToolParams {
+  /** Agent the call runs for, so the server checks that agent's connector settings */
+  agentId?: string;
   /** Tool arguments */
   args?: Record<string, unknown>;
   /** Provider ID (e.g., 'linear') */

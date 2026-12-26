@@ -7,6 +7,7 @@ import {
   hasIgnoredToolCallBudget,
   hasRepeatedToolCall,
   hasToolCallBurst,
+  resetToolCallRepeatGuardOnSteer,
   TOOL_CALL_BUDGET_FEEDBACK_LIMIT,
   TOOL_CALL_BURST_LIMIT,
   TOOL_CALL_REPEAT_LIMIT,
@@ -204,5 +205,20 @@ describe('tool call budget', () => {
   it('tolerates the feedback limit of rejected turns and stops on the next', () => {
     expect(hasIgnoredToolCallBudget(TOOL_CALL_BUDGET_FEEDBACK_LIMIT)).toBe(false);
     expect(hasIgnoredToolCallBudget(TOOL_CALL_BUDGET_FEEDBACK_LIMIT + 1)).toBe(true);
+  });
+
+  it('resets per-reply API call budgets when a steer message joins the operation', () => {
+    const guard: AgentState['toolCallRepeatGuard'] = {
+      apiCalls: { '["memory","search"]': 3 },
+      counts: { '["memory","search","{}"]': 2 },
+      overBudgetRounds: 1,
+    };
+
+    const reset = resetToolCallRepeatGuardOnSteer(guard);
+    expect(reset).toBeUndefined();
+
+    const next = updateToolCallBudget(createState(reset), [searchCall(0)]);
+    expect(next.overBudgetCalls).toEqual([]);
+    expect(next.apiCalls).toEqual({ '["memory","search"]': 1 });
   });
 });

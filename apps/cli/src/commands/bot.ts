@@ -3,6 +3,7 @@ import pc from 'picocolors';
 
 import type { TrpcClient } from '../api/client';
 import { getTrpcClient } from '../api/client';
+import { registerCommandWithAliases, registerGroupWithHiddenAliases } from '../utils/commandAlias';
 import { confirm, outputJson, printBoxTable, printTable, timeAgo } from '../utils/format';
 import { log } from '../utils/logger';
 import { registerBotMessageCommands } from './botMessage';
@@ -344,12 +345,6 @@ function normalizeWatchKeywords(raw: unknown): WatchKeywordEntry[] {
  * specific and would just bloat the unified version.
  */
 function registerWatchKeywordsCommand(bot: Command) {
-  const group = bot
-    .command('watch-keywords')
-    .description(
-      'Manage watch keywords (non-mention channel triggers; the optional instruction is prepended to the user message before being sent to the AI)',
-    );
-
   const readEntries = (bot: any): WatchKeywordEntry[] =>
     normalizeWatchKeywords((bot.settings as Record<string, unknown> | null)?.watchKeywords);
 
@@ -361,154 +356,165 @@ function registerWatchKeywordsCommand(bot: Command) {
     },
   });
 
-  group
-    .command('list <botId>')
-    .description('List watch-keyword entries')
-    .option('--json', 'Output JSON')
-    .action(async (botId: string, options: { json?: boolean }) => {
-      const client = await getTrpcClient();
-      const b = await findBot(client, botId);
-      const entries = readEntries(b);
+  registerGroupWithHiddenAliases(
+    bot,
+    'watch-keyword',
+    'Manage watch keywords (non-mention channel triggers; the optional instruction is prepended to the user message before being sent to the AI)',
+    (group) => {
+      group
+        .command('list <botId>')
+        .description('List watch-keyword entries')
+        .option('--json', 'Output JSON')
+        .action(async (botId: string, options: { json?: boolean }) => {
+          const client = await getTrpcClient();
+          const b = await findBot(client, botId);
+          const entries = readEntries(b);
 
-      if (options.json) {
-        outputJson(entries);
-        return;
-      }
-
-      if (entries.length === 0) {
-        console.log(`${pc.dim('No watch-keyword entries.')}`);
-        return;
-      }
-
-      printTable(
-        entries.map((e) => [
-          e.keyword,
-          e.asName ? 'yes' : pc.dim('-'),
-          e.instruction ?? pc.dim('-'),
-        ]),
-        ['KEYWORD', 'BOT NAME', 'INSTRUCTION'],
-      );
-    });
-
-  group
-    .command('add <botId> <keyword>')
-    .description('Add a watch keyword (with optional instruction prefix)')
-    .option(
-      '--instruction <text>',
-      'Prompt prepended to the user message when this keyword fires (omit for "just wake the bot")',
-    )
-    .option(
-      '--as-name',
-      'Mark the keyword as one of the bot\'s names (an alias such as "canis"): saying it calls the bot',
-    )
-    .action(
-      async (
-        botId: string,
-        keyword: string,
-        options: { asName?: boolean; instruction?: string },
-      ) => {
-        const trimmedKeyword = keyword.trim().toLowerCase();
-        if (!trimmedKeyword) {
-          log.error('Keyword cannot be empty.');
-          process.exit(1);
-          return;
-        }
-
-        const trimmedInstruction = options.instruction?.trim();
-
-        const client = await getTrpcClient();
-        const b = await findBot(client, botId);
-        const entries = readEntries(b);
-
-        const existing = entries.find((e) => e.keyword === trimmedKeyword);
-        if (existing) {
-          // Upsert on duplicate keyword — operators commonly re-run `add` to tweak
-          // the prompt or mark a name without remembering to remove first. Leaving
-          // out `--as-name` never unmarks a name; remove and re-add for that.
-          const changes = [
-            trimmedInstruction && existing.instruction !== trimmedInstruction && 'instruction',
-            options.asName && !existing.asName && 'bot name',
-          ].filter(Boolean);
-          if (changes.length > 0) {
-            if (trimmedInstruction) existing.instruction = trimmedInstruction;
-            if (options.asName) existing.asName = true;
-            await client.agentBotProvider.update.mutate(buildPayload(b, entries) as any);
-            console.log(
-              `${pc.green('✓')} Updated ${changes.join(' and ')} for ${pc.bold(trimmedKeyword)} (${entries.length} entr${entries.length === 1 ? 'y' : 'ies'})`,
-            );
+          if (options.json) {
+            outputJson(entries);
             return;
           }
-          log.info(`${trimmedKeyword} is already on watchKeywords — nothing to do.`);
-          return;
-        }
 
-        const next: WatchKeywordEntry[] = [
-          ...entries,
-          {
-            keyword: trimmedKeyword,
-            ...(trimmedInstruction && { instruction: trimmedInstruction }),
-            ...(options.asName && { asName: true }),
+          if (entries.length === 0) {
+            console.log(`${pc.dim('No watch-keyword entries.')}`);
+            return;
+          }
+
+          printTable(
+            entries.map((e) => [
+              e.keyword,
+              e.asName ? 'yes' : pc.dim('-'),
+              e.instruction ?? pc.dim('-'),
+            ]),
+            ['KEYWORD', 'BOT NAME', 'INSTRUCTION'],
+          );
+        });
+
+      group
+        .command('add <botId> <keyword>')
+        .description('Add a watch keyword (with optional instruction prefix)')
+        .option(
+          '--instruction <text>',
+          'Prompt prepended to the user message when this keyword fires (omit for "just wake the bot")',
+        )
+        .option(
+          '--as-name',
+          'Mark the keyword as one of the bot\'s names (an alias such as "canis"): saying it calls the bot',
+        )
+        .action(
+          async (
+            botId: string,
+            keyword: string,
+            options: { asName?: boolean; instruction?: string },
+          ) => {
+            const trimmedKeyword = keyword.trim().toLowerCase();
+            if (!trimmedKeyword) {
+              log.error('Keyword cannot be empty.');
+              process.exit(1);
+              return;
+            }
+
+            const trimmedInstruction = options.instruction?.trim();
+
+            const client = await getTrpcClient();
+            const b = await findBot(client, botId);
+            const entries = readEntries(b);
+
+            const existing = entries.find((e) => e.keyword === trimmedKeyword);
+            if (existing) {
+              // Upsert on duplicate keyword — operators commonly re-run `add` to tweak
+              // the prompt or mark a name without remembering to remove first. Leaving
+              // out `--as-name` never unmarks a name; remove and re-add for that.
+              const changes = [
+                trimmedInstruction && existing.instruction !== trimmedInstruction && 'instruction',
+                options.asName && !existing.asName && 'bot name',
+              ].filter(Boolean);
+              if (changes.length > 0) {
+                if (trimmedInstruction) existing.instruction = trimmedInstruction;
+                if (options.asName) existing.asName = true;
+                await client.agentBotProvider.update.mutate(buildPayload(b, entries) as any);
+                console.log(
+                  `${pc.green('✓')} Updated ${changes.join(' and ')} for ${pc.bold(trimmedKeyword)} (${entries.length} entr${entries.length === 1 ? 'y' : 'ies'})`,
+                );
+                return;
+              }
+              log.info(`${trimmedKeyword} is already on watchKeywords — nothing to do.`);
+              return;
+            }
+
+            const next: WatchKeywordEntry[] = [
+              ...entries,
+              {
+                keyword: trimmedKeyword,
+                ...(trimmedInstruction && { instruction: trimmedInstruction }),
+                ...(options.asName && { asName: true }),
+              },
+            ];
+
+            await client.agentBotProvider.update.mutate(buildPayload(b, next) as any);
+            const notes = [
+              options.asName && 'as a bot name',
+              trimmedInstruction && 'with instruction',
+            ]
+              .filter(Boolean)
+              .join(', ');
+            console.log(
+              `${pc.green('✓')} Added ${pc.bold(trimmedKeyword)}${notes ? ` (${notes})` : ''} to watchKeywords (now ${next.length} entr${next.length === 1 ? 'y' : 'ies'})`,
+            );
           },
-        ];
-
-        await client.agentBotProvider.update.mutate(buildPayload(b, next) as any);
-        const notes = [options.asName && 'as a bot name', trimmedInstruction && 'with instruction']
-          .filter(Boolean)
-          .join(', ');
-        console.log(
-          `${pc.green('✓')} Added ${pc.bold(trimmedKeyword)}${notes ? ` (${notes})` : ''} to watchKeywords (now ${next.length} entr${next.length === 1 ? 'y' : 'ies'})`,
         );
-      },
-    );
 
-  group
-    .command('remove <botId> <keyword>')
-    .description('Remove a watch keyword')
-    .action(async (botId: string, keyword: string) => {
-      const trimmedKeyword = keyword.trim().toLowerCase();
-      const client = await getTrpcClient();
-      const b = await findBot(client, botId);
-      const entries = readEntries(b);
-      const next = entries.filter((e) => e.keyword !== trimmedKeyword);
+      group
+        .command('remove <botId> <keyword>')
+        .description('Remove a watch keyword')
+        .action(async (botId: string, keyword: string) => {
+          const trimmedKeyword = keyword.trim().toLowerCase();
+          const client = await getTrpcClient();
+          const b = await findBot(client, botId);
+          const entries = readEntries(b);
+          const next = entries.filter((e) => e.keyword !== trimmedKeyword);
 
-      if (next.length === entries.length) {
-        log.info(`${trimmedKeyword} is not on watchKeywords — nothing to do.`);
-        return;
-      }
+          if (next.length === entries.length) {
+            log.info(`${trimmedKeyword} is not on watchKeywords — nothing to do.`);
+            return;
+          }
 
-      await client.agentBotProvider.update.mutate(buildPayload(b, next) as any);
-      console.log(
-        `${pc.green('✓')} Removed ${pc.bold(trimmedKeyword)} from watchKeywords (${next.length} entr${next.length === 1 ? 'y' : 'ies'} left)`,
-      );
-    });
+          await client.agentBotProvider.update.mutate(buildPayload(b, next) as any);
+          console.log(
+            `${pc.green('✓')} Removed ${pc.bold(trimmedKeyword)} from watchKeywords (${next.length} entr${next.length === 1 ? 'y' : 'ies'} left)`,
+          );
+        });
 
-  group
-    .command('clear <botId>')
-    .description('Clear all watch keywords')
-    .option('--yes', 'Skip confirmation prompt')
-    .action(async (botId: string, options: { yes?: boolean }) => {
-      const client = await getTrpcClient();
-      const b = await findBot(client, botId);
-      const entries = readEntries(b);
+      group
+        .command('clear <botId>')
+        .description('Clear all watch keywords')
+        .option('--yes', 'Skip confirmation prompt')
+        .action(async (botId: string, options: { yes?: boolean }) => {
+          const client = await getTrpcClient();
+          const b = await findBot(client, botId);
+          const entries = readEntries(b);
 
-      if (entries.length === 0) {
-        log.info('watchKeywords is already empty — nothing to do.');
-        return;
-      }
+          if (entries.length === 0) {
+            log.info('watchKeywords is already empty — nothing to do.');
+            return;
+          }
 
-      if (!options.yes) {
-        const confirmed = await confirm(
-          `Clear all ${entries.length} watch-keyword entr${entries.length === 1 ? 'y' : 'ies'} from this bot?`,
-        );
-        if (!confirmed) {
-          console.log('Cancelled.');
-          return;
-        }
-      }
+          if (!options.yes) {
+            const confirmed = await confirm(
+              `Clear all ${entries.length} watch-keyword entr${entries.length === 1 ? 'y' : 'ies'} from this bot?`,
+            );
+            if (!confirmed) {
+              console.log('Cancelled.');
+              return;
+            }
+          }
 
-      await client.agentBotProvider.update.mutate(buildPayload(b, []) as any);
-      console.log(`${pc.green('✓')} Cleared watchKeywords on bot ${pc.bold(botId)}`);
-    });
+          await client.agentBotProvider.update.mutate(buildPayload(b, []) as any);
+          console.log(`${pc.green('✓')} Cleared watchKeywords on bot ${pc.bold(botId)}`);
+        });
+    },
+    ['watch-keywords'],
+  );
 }
 
 // ── Command Registration ─────────────────────────────────
@@ -519,7 +525,7 @@ export function registerBotCommand(program: Command) {
   // Register message subcommand group
   registerBotMessageCommands(bot);
 
-  // Register messengers subcommand group (System Bot installations + account links)
+  // Register messenger subcommand group (System Bot installations + account links)
   registerBotMessengersCommands(bot);
 
   // ── platforms ───────────────────────────────────────────
@@ -727,129 +733,137 @@ export function registerBotCommand(program: Command) {
       },
     );
 
-  // ── update ────────────────────────────────────────────
+  // ── edit ──────────────────────────────────────────────
 
-  bot
-    .command('update <botId>')
-    .description('Update a bot integration')
-    .option('--bot-token <token>', 'New bot token')
-    .option('--bot-id <id>', 'New bot ID (WeChat)')
-    .option('--public-key <key>', 'New public key')
-    .option('--signing-secret <secret>', 'New signing secret')
-    .option('--app-secret <secret>', 'New app secret')
-    .option('--secret-token <token>', 'New secret token')
-    .option('--webhook-proxy-url <url>', 'New webhook proxy URL')
-    .option('--encrypt-key <key>', 'New encrypt key')
-    .option('--verification-token <token>', 'New verification token')
-    .option('--app-id <appId>', 'New application ID')
-    .option('--platform <platform>', 'New platform')
-    .option(
-      '--dm-policy <policy>',
-      `DM access policy (${DM_POLICIES.join('|')}). 'pairing' requires --user-id.`,
-    )
-    .option('--group-policy <policy>', `Group/channel access policy (${GROUP_POLICIES.join('|')})`)
-    .option(
-      '--user-id <id>',
-      "Owner's platform user ID (required for --dm-policy=pairing; auto-trusts the operator in the global allowlist)",
-    )
-    .option('--server-id <id>', 'Default server / guild / workspace ID for AI tool calls')
-    .option(
-      '--processing-message <on|off>',
-      'Post a "working on it" message before each reply (off by default)',
-    )
-    .action(
-      async (
-        botId: string,
-        options: {
-          appId?: string;
-          appSecret?: string;
-          botId?: string;
-          botToken?: string;
-          dmPolicy?: string;
-          encryptKey?: string;
-          groupPolicy?: string;
-          platform?: string;
-          processingMessage?: string;
-          publicKey?: string;
-          secretToken?: string;
-          serverId?: string;
-          signingSecret?: string;
-          userId?: string;
-          verificationToken?: string;
-          webhookProxyUrl?: string;
-        },
-      ) => {
-        const client = await getTrpcClient();
-        const input: Record<string, any> = { id: botId };
+  registerCommandWithAliases(
+    bot,
+    'edit <botId>',
+    (cmd) =>
+      cmd
+        .description('Update a bot integration')
+        .option('--bot-token <token>', 'New bot token')
+        .option('--bot-id <id>', 'New bot ID (WeChat)')
+        .option('--public-key <key>', 'New public key')
+        .option('--signing-secret <secret>', 'New signing secret')
+        .option('--app-secret <secret>', 'New app secret')
+        .option('--secret-token <token>', 'New secret token')
+        .option('--webhook-proxy-url <url>', 'New webhook proxy URL')
+        .option('--encrypt-key <key>', 'New encrypt key')
+        .option('--verification-token <token>', 'New verification token')
+        .option('--app-id <appId>', 'New application ID')
+        .option('--platform <platform>', 'New platform')
+        .option(
+          '--dm-policy <policy>',
+          `DM access policy (${DM_POLICIES.join('|')}). 'pairing' requires --user-id.`,
+        )
+        .option(
+          '--group-policy <policy>',
+          `Group/channel access policy (${GROUP_POLICIES.join('|')})`,
+        )
+        .option(
+          '--user-id <id>',
+          "Owner's platform user ID (required for --dm-policy=pairing; auto-trusts the operator in the global allowlist)",
+        )
+        .option('--server-id <id>', 'Default server / guild / workspace ID for AI tool calls')
+        .option(
+          '--processing-message <on|off>',
+          'Post a "working on it" message before each reply (off by default)',
+        )
+        .action(
+          async (
+            botId: string,
+            options: {
+              appId?: string;
+              appSecret?: string;
+              botId?: string;
+              botToken?: string;
+              dmPolicy?: string;
+              encryptKey?: string;
+              groupPolicy?: string;
+              platform?: string;
+              processingMessage?: string;
+              publicKey?: string;
+              secretToken?: string;
+              serverId?: string;
+              signingSecret?: string;
+              userId?: string;
+              verificationToken?: string;
+              webhookProxyUrl?: string;
+            },
+          ) => {
+            const client = await getTrpcClient();
+            const input: Record<string, any> = { id: botId };
 
-        const existing = await findBot(client, botId);
-        const platform = options.platform ?? existing.platform;
-        const platformDef = await resolvePlatform(client, platform);
+            const existing = await findBot(client, botId);
+            const platform = options.platform ?? existing.platform;
+            const platformDef = await resolvePlatform(client, platform);
 
-        const { credentials } = extractCredentials(platformDef, options);
-        if (Object.keys(credentials).length > 0) {
-          input.credentials =
-            platform === existing.platform
-              ? { ...(existing.credentials as Record<string, string>), ...credentials }
-              : credentials;
-        }
-        if (options.appId) input.applicationId = options.appId;
-        if (options.platform) input.platform = options.platform;
+            const { credentials } = extractCredentials(platformDef, options);
+            if (Object.keys(credentials).length > 0) {
+              input.credentials =
+                platform === existing.platform
+                  ? { ...(existing.credentials as Record<string, string>), ...credentials }
+                  : credentials;
+            }
+            if (options.appId) input.applicationId = options.appId;
+            if (options.platform) input.platform = options.platform;
 
-        // ── Settings (DM / group policy + identity fields) ────────────
-        // Read-modify-write so we don't wipe `allowFrom`, `groupAllowFrom`,
-        // or any other settings field the operator already configured.
-        const settingsPatch: Record<string, unknown> = {};
-        if (options.dmPolicy !== undefined) {
-          if (!(DM_POLICIES as readonly string[]).includes(options.dmPolicy)) {
-            log.error(
-              `Invalid --dm-policy "${options.dmPolicy}". Must be one of: ${DM_POLICIES.join(', ')}`,
-            );
-            process.exit(1);
-            return;
-          }
-          settingsPatch.dmPolicy = options.dmPolicy as DmPolicy;
-        }
-        if (options.groupPolicy !== undefined) {
-          if (!(GROUP_POLICIES as readonly string[]).includes(options.groupPolicy)) {
-            log.error(
-              `Invalid --group-policy "${options.groupPolicy}". Must be one of: ${GROUP_POLICIES.join(', ')}`,
-            );
-            process.exit(1);
-            return;
-          }
-          settingsPatch.groupPolicy = options.groupPolicy as GroupPolicy;
-        }
-        if (options.userId !== undefined) settingsPatch.userId = options.userId;
-        if (options.serverId !== undefined) settingsPatch.serverId = options.serverId;
-        if (options.processingMessage !== undefined) {
-          if (options.processingMessage !== 'on' && options.processingMessage !== 'off') {
-            log.error(
-              `Invalid --processing-message "${options.processingMessage}". Must be one of: on, off`,
-            );
-            process.exit(1);
-            return;
-          }
-          settingsPatch.processingMessage = options.processingMessage === 'on';
-        }
+            // ── Settings (DM / group policy + identity fields) ────────────
+            // Read-modify-write so we don't wipe `allowFrom`, `groupAllowFrom`,
+            // or any other settings field the operator already configured.
+            const settingsPatch: Record<string, unknown> = {};
+            if (options.dmPolicy !== undefined) {
+              if (!(DM_POLICIES as readonly string[]).includes(options.dmPolicy)) {
+                log.error(
+                  `Invalid --dm-policy "${options.dmPolicy}". Must be one of: ${DM_POLICIES.join(', ')}`,
+                );
+                process.exit(1);
+                return;
+              }
+              settingsPatch.dmPolicy = options.dmPolicy as DmPolicy;
+            }
+            if (options.groupPolicy !== undefined) {
+              if (!(GROUP_POLICIES as readonly string[]).includes(options.groupPolicy)) {
+                log.error(
+                  `Invalid --group-policy "${options.groupPolicy}". Must be one of: ${GROUP_POLICIES.join(', ')}`,
+                );
+                process.exit(1);
+                return;
+              }
+              settingsPatch.groupPolicy = options.groupPolicy as GroupPolicy;
+            }
+            if (options.userId !== undefined) settingsPatch.userId = options.userId;
+            if (options.serverId !== undefined) settingsPatch.serverId = options.serverId;
+            if (options.processingMessage !== undefined) {
+              if (options.processingMessage !== 'on' && options.processingMessage !== 'off') {
+                log.error(
+                  `Invalid --processing-message "${options.processingMessage}". Must be one of: on, off`,
+                );
+                process.exit(1);
+                return;
+              }
+              settingsPatch.processingMessage = options.processingMessage === 'on';
+            }
 
-        if (Object.keys(settingsPatch).length > 0) {
-          input.settings = {
-            ...(existing.settings as Record<string, unknown>),
-            ...settingsPatch,
-          };
-        }
+            if (Object.keys(settingsPatch).length > 0) {
+              input.settings = {
+                ...(existing.settings as Record<string, unknown>),
+                ...settingsPatch,
+              };
+            }
 
-        if (Object.keys(input).length <= 1) {
-          log.error('No changes specified.');
-          process.exit(1);
-          return;
-        }
+            if (Object.keys(input).length <= 1) {
+              log.error('No changes specified.');
+              process.exit(1);
+              return;
+            }
 
-        await client.agentBotProvider.update.mutate(input as any);
-        console.log(`${pc.green('✓')} Updated bot ${pc.bold(botId)}`);
-      },
-    );
+            await client.agentBotProvider.update.mutate(input as any);
+            console.log(`${pc.green('✓')} Updated bot ${pc.bold(botId)}`);
+          },
+        ),
+    [{ nameAndArgs: 'update <botId>' }],
+  );
 
   // ── allowlist (DM / group user gate) ──────────────────
 
@@ -867,7 +881,7 @@ export function registerBotCommand(program: Command) {
     name: 'group-allowlist',
   });
 
-  // ── watch-keywords () ────────────────────────
+  // ── watch-keyword ──────────────────────────────────────
 
   registerWatchKeywordsCommand(bot);
 

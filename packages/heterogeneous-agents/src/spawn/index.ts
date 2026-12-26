@@ -13,8 +13,10 @@
  * that producers have no business pulling in).
  */
 export {
+  ANTIGRAVITY_RELAY_GEMINI_DIR_ENV,
   type AntigravityAcpLaunch,
   buildAntigravityAcpLaunch,
+  type BuildAntigravityAcpLaunchOptions,
   getAntigravitySpawnEnv,
 } from '../adapters/antigravity/launch';
 export {
@@ -203,6 +205,10 @@ export {
 // import time. Import it from the dedicated `@lobechat/heterogeneous-agents/
 // resolveCliCommand` subpath instead.
 export { AMP_BASE_ARGS } from '../adapters/amp/runtime';
+export {
+  CANCEL_QUEUED_MESSAGE_ANSWER_TIMEOUT_MS,
+  cancelClaudeCodeQueuedMessage,
+} from '../adapters/claudeCode/cancelQueuedMessage';
 export {
   buildClaudeCodeDirectEnv,
   type BuildClaudeCodeDirectEnvInput,

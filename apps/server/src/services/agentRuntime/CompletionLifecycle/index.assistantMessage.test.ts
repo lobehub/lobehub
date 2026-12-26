@@ -1,9 +1,11 @@
 // @vitest-environment node
+import { LOADING_FLAT } from '@lobechat/const';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import * as agentSignalService from '@/server/services/agentSignal';
 import * as verifyServices from '@/server/services/verify';
 import type * as WorkRegistrationModule from '@/server/services/workRegistration';
+import { registerWorksForOperation } from '@/server/services/workRegistration';
 
 import { hookDispatcher } from '../hooks';
 import { CompletionLifecycle } from '.';
@@ -67,6 +69,21 @@ describe('CompletionLifecycle.dispatchHooks — lastAssistantContent DB recovery
       expect.objectContaining({ lastAssistantContent: 'the real reply' }),
       [],
     );
+  });
+
+  it('does not deliver the placeholder of a run that never wrote a reply', async () => {
+    const lifecycle = buildLifecycle();
+    const dispatchSpy = setupSpies(lifecycle);
+    const placeholder = { content: LOADING_FLAT, id: 'msg-assistant' };
+    (lifecycle as any).messageModel = {
+      findById: vi.fn().mockResolvedValue(placeholder),
+      findLatestAssistantByOperationId: vi.fn().mockResolvedValue(placeholder),
+    };
+
+    await lifecycle.dispatchHooks('op-1', buildDoneState(''), 'done');
+
+    const event = dispatchSpy.mock.calls.find(([, type]) => type === 'onComplete')?.[2] as any;
+    expect(event.lastAssistantContent).not.toBe(LOADING_FLAT);
   });
 
   it('extracts final Markdown images when the reply is recovered from the database', async () => {
@@ -381,7 +398,7 @@ describe('CompletionLifecycle.emitSignalEvents — assistant anchor', () => {
       expect.anything(),
     );
     const [emission] = emitSpy.mock.calls[0];
-    expect(emission.payload.selfIteration.mutations[0].data.target).toMatchObject({
+    expect((emission.payload as any).selfIteration.mutations[0].data.target).toMatchObject({
       id: 'pref_1',
       memoryId: 'mem_1',
       title: 'Prefers bullet answers',
@@ -428,5 +445,83 @@ describe('CompletionLifecycle.emitSignalEvents — assistant anchor', () => {
         userId: 'user-1',
       },
     });
+  });
+
+  it('uses the operation tree loaded for file-Work registration instead of reading the op row again', async () => {
+    const emitSpy = vi
+      .spyOn(agentSignalService, 'emitAgentSignalSourceEvent')
+      .mockResolvedValue(undefined as any);
+    const lifecycle = buildLifecycle();
+    const findById = vi.fn().mockRejectedValue(new Error('unexpected operation read'));
+    (lifecycle as any).agentOperationModel = { findById };
+    vi.mocked(registerWorksForOperation).mockImplementationOnce(async (_params, options) => {
+      options?.onOperationTreeLoaded?.([
+        {
+          id: 'op-1',
+          metadata: {
+            agentSignal: {
+              agentId: 'agent-1',
+              kind: 'self-reflection',
+              sourceId: 'reflection-source-1',
+              topicId: 'tpc-1',
+            },
+          },
+        },
+      ] as any);
+      return { attempted: 0, failed: 0 };
+    });
+
+    await lifecycle.registerFileWorks('op-1', { metadata: {} });
+    await lifecycle.emitSignalEvents(
+      'op-1',
+      {
+        messages: [{ content: 'review complete', id: 'msg-assistant', role: 'assistant' }],
+        origin: { agentId: 'agent-1', topicId: 'tpc-1', userId: 'user-1' },
+        stepCount: 1,
+      },
+      'done',
+    );
+
+    expect(findById).not.toHaveBeenCalled();
+    const [emission] = emitSpy.mock.calls[0];
+    expect(emission.payload).toMatchObject({
+      selfIteration: {
+        marker: {
+          agentId: 'agent-1',
+          kind: 'self-reflection',
+          sourceId: 'reflection-source-1',
+          topicId: 'tpc-1',
+        },
+        userId: 'user-1',
+      },
+    });
+  });
+
+  it('skips the operation row read when the loaded tree carries no Agent Signal marker', async () => {
+    const emitSpy = vi
+      .spyOn(agentSignalService, 'emitAgentSignalSourceEvent')
+      .mockResolvedValue(undefined as any);
+    const lifecycle = buildLifecycle();
+    const findById = vi.fn().mockRejectedValue(new Error('unexpected operation read'));
+    (lifecycle as any).agentOperationModel = { findById };
+    vi.mocked(registerWorksForOperation).mockImplementationOnce(async (_params, options) => {
+      options?.onOperationTreeLoaded?.([{ id: 'op-1', metadata: {} }] as any);
+      return { attempted: 0, failed: 0 };
+    });
+
+    await lifecycle.registerFileWorks('op-1', { metadata: {} });
+    await lifecycle.emitSignalEvents(
+      'op-1',
+      {
+        messages: [{ content: 'final reply', id: 'msg-assistant', role: 'assistant' }],
+        origin: { agentId: 'agent-1', topicId: 'tpc-1', userId: 'user-1' },
+        stepCount: 1,
+      },
+      'done',
+    );
+
+    expect(findById).not.toHaveBeenCalled();
+    const [emission] = emitSpy.mock.calls[0];
+    expect((emission.payload as any).selfIteration).toBeUndefined();
   });
 });

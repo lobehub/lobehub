@@ -122,6 +122,8 @@ curl -X POST https://app.lobehub.com/api/v1/runs \
 | `runtimePrompt`     | `default`，或 `none`：只向模型发送 Agent 的系统角色、对话、`contexts` 和 `tools`，不带 LobeHub 内置工具，也不带 LobeHub 追加的运行时上下文（Agent 身份、模型信息、日期、工作区链接、记忆、技能、Agent 管理）                                         |
 | `scheduledAt`       | 稍后启动：一个以 `Z` 结尾的未来 UTC 时间。到点前不会运行，响应中 `status: "scheduled"` 且 `id: null`                                                                                                           |
 
+`runtimePrompt: "none"` 时，外部运行时（Claude Code、Codex）上的 Agent 仍保留自己的内置工具（除非 `builtinTools` 为 `"none"`），也不会收到 LobeHub CLI 的使用说明。
+
 群组运行不接受 `tools`、`contexts`、`approvalMode`、`model` 和 `runtimePrompt`。定时运行总是新开对话，因此不接受 `topicId`、`tools`、`contexts` 和 `runtimePrompt`。
 
 响应为 `{ id, status: "queued" | "scheduled", topicId, userMessageId, scheduledAt }`。Agent、群组或话题不存在时返回 `404`，对话正忙时返回 `409`。

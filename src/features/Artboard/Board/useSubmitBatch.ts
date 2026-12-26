@@ -1,14 +1,13 @@
 import { toast } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 
-import { useBoard } from '../BoardContext';
 import { sendToBoardConversation } from '../data/boardConversation';
 import { submitBoardBatch } from '../data/submitBatch';
 import { mutateArtboard } from '../data/useArtboard';
+import type { BoardModel } from '../model';
 
-export const useSubmitBatch = () => {
+export const useSubmitBatch = (board: BoardModel) => {
   const { t } = useTranslation('project');
-  const board = useBoard();
 
   const notifyFailed = (message: string) =>
     toast.error({

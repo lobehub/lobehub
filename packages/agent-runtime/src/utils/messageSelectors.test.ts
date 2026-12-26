@@ -526,6 +526,22 @@ describe('extractActivatedToolIdsFromMessages', () => {
     expect(extractActivatedToolIdsFromMessages(messages)).toEqual(['lobe-task', 'lobe-calendar']);
   });
 
+  it('restores a tool activated before its rename under the current id, once', () => {
+    const activate = (identifier: string, toolCallId: string) =>
+      createToolMessage({
+        plugin: { apiName: 'activateTools', identifier: 'lobe-activator' },
+        pluginState: { activatedTools: [{ identifier }] },
+        tool_call_id: toolCallId,
+      } as any);
+
+    expect(
+      extractToolActivationsFromMessages([
+        activate('lobe-skill-store', 'first'),
+        activate('builtin-skill-store', 'second'),
+      ]),
+    ).toEqual([{ afterToolCallId: 'first', id: 'builtin-skill-store' }]);
+  });
+
   it('should restore tools folded into an assistantGroup', () => {
     const messages = [
       createMessage({

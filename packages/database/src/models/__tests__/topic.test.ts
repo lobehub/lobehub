@@ -686,7 +686,7 @@ describe('TopicModel', () => {
         {
           id: 'ri-op-done',
           startedAt: new Date('2026-01-02T00:00:00Z'),
-          status: 'completed',
+          status: 'done',
           topicId: 'ri-done',
           userId: otherUserId,
         },
@@ -1527,7 +1527,7 @@ describe('TopicModel', () => {
 
     it('drops a stale reasoning pin and keeps heteroEffort when not given', async () => {
       const topic = await topicModel.create({
-        metadata: { heteroEffort: 'high', reasoningConfig: { effort: 'max' } },
+        metadata: { heteroEffort: 'high', reasoningConfig: { reasoningEffort: 'max' } },
         model: 'a',
         provider: 'claude-code',
         title: 'pin',
@@ -1797,12 +1797,12 @@ describe('TopicModel', () => {
         where: eq(topics.id, 'mem-reset-done'),
       });
       expect(done?.metadata?.userMemoryExtractStatus).toBe('pending');
-      expect(done?.metadata?.userMemoryExtractRunState).toEqual({});
+      expect(done?.metadata?.userMemoryExtractRunState).not.toHaveProperty('lastRunAt');
 
       const pending = await serverDB.query.topics.findFirst({
         where: eq(topics.id, 'mem-reset-pending'),
       });
-      expect(pending?.metadata?.userMemoryExtractStatus).toBeUndefined();
+      expect(pending?.metadata?.userMemoryExtractStatus).toBe('pending');
     });
 
     it('does not touch topics owned by other users', async () => {

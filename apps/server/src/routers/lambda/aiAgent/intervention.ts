@@ -13,7 +13,10 @@ import {
 } from '@/business/server/agent-run/agentInterventionReview';
 import type { MessageModel } from '@/database/models/message';
 import { router } from '@/libs/trpc/lambda';
-import { mapAgentInterventionTRPCError } from '@/server/routers/lambda/_helpers/agentInterventionError';
+import {
+  mapAgentInterventionStateTRPCError,
+  mapAgentInterventionTRPCError,
+} from '@/server/routers/lambda/_helpers/agentInterventionError';
 import { assertCanViewMessageTargets } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
 import { toClientExecAgentResult } from '@/server/routers/lambda/_helpers/groupMemberContinuationResult';
 import {
@@ -23,11 +26,20 @@ import {
   ResolveAgentInterventionSchema,
 } from '@/server/routers/lambda/_schema/agentIntervention';
 
-import { assertCanUseAgentRunConversation, assertCanUseOperationAgent } from './guards';
+import {
+  assertCanControlOperation,
+  assertCanUseAgentRunConversation,
+  assertCanUseOperationAgent,
+} from './guards';
 import type { AgentInterventionDispatchContext } from './interventionDispatch';
 import { dispatchClaimedAgentIntervention } from './interventionDispatch';
 import { aiAgentBaseProcedure, aiAgentWriteProcedure } from './procedures';
-import { acceptsArtboardWorksOf, acceptsFileWorksOf, acceptsMemberRuntimeEndOf } from './utils';
+import {
+  acceptsArtboardWorksOf,
+  acceptsFileWorksOf,
+  acceptsImageToolErrorCardOf,
+  acceptsMemberRuntimeEndOf,
+} from './utils';
 
 const log = debug('lobe-server:ai-agent-router');
 
@@ -75,14 +87,23 @@ export const stopPendingApprovalBatch = async (
   input: StopPendingApprovalInput,
 ) => {
   // Same ownership gate the approval resume uses: every target must belong
-  // to the caller before anything is written.
-  await assertCanUseAgentRunConversation({
-    db: ctx.serverDB,
-    messageIds: input.toolMessageIds,
-    topicId: input.topicId,
-    userId: ctx.userId,
-    workspaceId: ctx.workspaceId,
-  });
+  // to the caller before anything is written — the operation included, since
+  // the fallback below stops it by id alone.
+  await Promise.all([
+    assertCanUseAgentRunConversation({
+      db: ctx.serverDB,
+      messageIds: input.toolMessageIds,
+      topicId: input.topicId,
+      userId: ctx.userId,
+      workspaceId: ctx.workspaceId,
+    }),
+    assertCanControlOperation({
+      db: ctx.serverDB,
+      operationId: input.operationId,
+      userId: ctx.userId,
+      workspaceId: ctx.workspaceId,
+    }),
+  ]);
 
   const stopPlugins = await pMap(
     input.toolMessageIds,
@@ -124,12 +145,18 @@ export const stopPendingApprovalBatch = async (
     }
   }
 
-  return ctx.aiAgentService.stopPendingApproval({
-    batchId: input.batchId,
-    operationId: input.operationId,
-    toolMessageIds: input.toolMessageIds,
-    topicId: input.topicId,
-  });
+  // A refused stop (the run moved on, a stale or hand-built batch) describes
+  // the request, not a server fault: map it instead of letting it become a 500.
+  return ctx.aiAgentService
+    .stopPendingApproval({
+      batchId: input.batchId,
+      operationId: input.operationId,
+      toolMessageIds: input.toolMessageIds,
+      topicId: input.topicId,
+    })
+    .catch((error: unknown) => {
+      throw mapAgentInterventionStateTRPCError(error);
+    });
 };
 
 export const interventionRouter = router({
@@ -250,6 +277,7 @@ export const interventionRouter = router({
       const dispatch = await dispatchClaimedAgentIntervention(resolution, ctx, {
         acceptsArtboardWorks: acceptsArtboardWorksOf(input.streamFeatures),
         acceptsFileWorks: acceptsFileWorksOf(input.streamFeatures),
+        acceptsImageToolErrorCard: acceptsImageToolErrorCardOf(input.streamFeatures),
         acceptsMemberRuntimeEnd: acceptsMemberRuntimeEndOf(input.streamFeatures),
       });
       return {
@@ -314,6 +342,13 @@ export const interventionRouter = router({
 
       log(`Processing ${action} for operation ${operationId}`);
 
+      await assertCanControlOperation({
+        db: ctx.serverDB,
+        operationId,
+        requireKnownOperation: true,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
       await assertCanUseOperationAgent({
         db: ctx.serverDB,
         operationId,

@@ -5,13 +5,15 @@ import type { TaskModel } from '@/database/models/task';
 
 const log = debug('lobe-server:task-lifecycle');
 
-type OwnRunRequest = 'cancellation' | 'completion';
+type OwnRunRequest = 'cancellation' | 'completion' | 'skip';
 
 /**
  * Whether `task` holds a request made by the run `operationId` itself.
  * An agent cannot cancel or complete its own task while it runs (leaving
  * `running` interrupts that very run), so the request is recorded on
- * `task.context` and applied by the lifecycle once the run has ended.
+ * `task.context` and applied by the lifecycle once the run has ended. A skip
+ * (the automation tick had nothing to do) is recorded the same way and only
+ * changes how the run row settles.
  */
 export const hasRequest = (
   task: { context?: unknown } | null | undefined,

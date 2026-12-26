@@ -24,8 +24,12 @@ export default {
   'consent.accessCode.placeholder': 'Enter invite code',
   'consent.accessCode.submit': 'Continue',
   'consent.accessCode.title': 'Invite code required',
+  'consent.account.signedIn': 'Signed in',
+  'consent.account.switch': 'Switch',
   'consent.buttons.accept': 'Authorize',
+  'consent.buttons.cancel': 'Cancel',
   'consent.buttons.deny': 'Deny',
+  'consent.connectTitle': '{{clientName}} wants to connect to your {{productName}}',
   'consent.description':
     'The application {{clientName}} is requesting authorization for your account',
   'consent.error.sessionInvalid.message':
@@ -38,33 +42,99 @@ export default {
   'consent.acceptanceReview.denied':
     'You do not have access to this acceptance, so it cannot be checked from this page.',
   'consent.acceptanceReview.target': 'Acceptance: {{title}}',
+  'consent.item.api.detail':
+    'Reads, changes and deletes anything you can, including in your workspaces, and uses your quota',
+  'consent.item.identity.email': 'Read your email address',
+  'consent.item.identity.profile': 'Read your name and avatar',
+  'consent.item.identity.profileAndEmail': 'Read your name, avatar and email address',
+  'consent.item.identity.title': 'Confirm who you are',
+  'consent.item.keepAlive.detail':
+    '{{clientName}} stays signed in, so you will not be asked to authorize again each time',
+  'consent.item.keepAlive.title': 'Stay connected',
+  'consent.item.mcp.detail':
+    'Runs your agents using your quota, reads your conversations, files and knowledge bases, and uploads files, including in your workspaces',
+  'consent.item.mcpInbox.detail':
+    'Reads the messages sent to them, replies in their name, and adds new ones with a pairing code',
   'consent.permissionsTitle': 'Requesting the following permissions:',
   'consent.redirectUri': 'You will be redirected to after successful authorization',
   'consent.redirecting': 'Authorization successful, redirecting...',
+  'consent.scope.agent-credential-write':
+    'Set the passwords, tokens and keys your agents sign in with',
+  'consent.scope.agent-read': 'View your agents and their settings',
+  'consent.scope.agent-write': 'Create, edit and delete your agents',
+  'consent.scope.chat-read': 'Read your conversations, topics and messages',
+  'consent.scope.chat-write': 'Send messages and manage your conversations',
+  'consent.scope.eval-read': 'View your evaluations and their results',
+  'consent.scope.eval-write': 'Create and run evaluations',
+  'consent.scope.file-read': 'View and download your files',
+  'consent.scope.file-write': 'Upload, edit and delete your files',
+  'consent.scope.knowledge-read': 'Read your knowledge bases and documents',
+  'consent.scope.knowledge-write': 'Create and edit your knowledge bases and documents',
+  'consent.scope.mcp': 'Use your agents, conversations, files and knowledge bases',
+  'consent.scope.mcp-inbox': 'Answer messages as your agents hosted on other platforms',
+  'consent.scope.mcp-read': 'View your MCP servers and their tools',
+  'consent.scope.mcp-write': 'Add, configure and remove your MCP servers',
+  'consent.scope.model-invoke': 'Call AI models on your behalf, using your quota',
+  'consent.scope.model-read': 'View your model providers and models',
+  'consent.scope.model-write': 'Configure your model providers and models',
+  'consent.scope.usage-read': 'View your usage statistics',
+  'consent.scope.user-read': 'View your profile and preferences',
+  'consent.scope.user-write': 'Update your profile and preferences',
+  'consent.scope.workspace-read': 'View your workspaces and their members',
+  'consent.scope.workspace-write': 'Manage your workspaces and their members',
   'consent.scope.acceptance-review':
     'Comment on this acceptance and accept or send it back from its preview page',
   'consent.scope.agent-transfer':
     'Move your agents to another workspace or hand them to another member',
+  'consent.scope.artifact-publish': 'Publish HTML pages to a public link',
+  'consent.scope.dashboard-read': 'View your dashboards',
+  'consent.scope.dashboard-write': 'Create and arrange your dashboards',
+  'consent.scope.device-operate':
+    'Run commands, change files and git state on your devices and sandboxes',
+  'consent.scope.device-read': 'View your devices and sandboxes, their files and git state',
+  'consent.scope.document-read': 'Read your documents and pages',
+  'consent.scope.document-write': 'Create, edit and delete your documents and pages',
+  'consent.scope.api': 'Use all of LobeHub as you',
+  'consent.scope.bot-read': 'View the bots connected to your agents',
+  'consent.scope.bot-write': 'Connect, configure and remove your bots, and send messages as them',
   'consent.scope.email': 'Access your email address',
   'consent.scope.generation-read': 'View your generated images, videos and audio',
   'consent.scope.generation-write':
     'Generate images, videos and audio and delete the results, using your quota',
+  'consent.scope.oauth_app-read': 'View your OAuth apps',
+  'consent.scope.oauth_app-write':
+    'Create, edit and delete your OAuth apps and rotate their secrets',
   'consent.scope.offline_access': 'Allow the client to access your data',
   'consent.scope.openid': 'Authenticate using your LobeHub account',
   'consent.scope.profile': 'Access your basic profile information (name, avatar, etc.)',
   'consent.scope.run-read': 'View your agent runs, their status and live output',
   'consent.scope.run-write':
     'Control your agent runs: cancel, steer, approve tool calls and send tool results',
+  'consent.scope.share-read': 'View your public share links',
+  'consent.scope.share-write': 'Create and revoke public share links to your content',
   'consent.scope.sync-read': 'Read your synchronized data',
   'consent.scope.sync-write': 'Write and update your synchronized data',
   'consent.scope.tool-invoke':
     'Call your installed connector and MCP tools on your behalf, using their stored credentials',
+  'consent.scope.trash-read': 'View the items in your recycle bin',
+  'consent.scope.trash-write': 'Restore or permanently delete the items in your recycle bin',
+  'consent.scope.project-read': 'View your projects and their members',
+  'consent.scope.project-write': 'Create, edit and delete your projects',
+  'consent.scope.widget-publish': 'Run and publish your widgets with your connected accounts',
+  'consent.scope.widget-read': 'View your widgets and their output',
+  'consent.scope.widget-write': 'Create, edit and delete your widgets',
   'consent.thirdParty.developedBy': 'By {{developerName}}',
+  'consent.thirdParty.footnote':
+    '{{clientName}} is built by {{developerName}}, not operated by {{productName}}. Once authorized, it can act on your behalf and use your account credits.',
   'consent.thirdParty.notice':
     'This application is created by a third-party developer and is not operated by LobeHub. Once authorized, it can act on your behalf and use your account quota.',
   'consent.thirdParty.privacyPolicy': 'Privacy Policy',
   'consent.thirdParty.unknownDeveloper': 'a third-party developer',
   'consent.title': 'Authorize {{clientName}}',
+  'desktop.cancel': 'Cancel',
+  'desktop.description': '{{clientName}} is asking to sign in with your account on this device.',
+  'desktop.notice':
+    "Continue only if you just started signing in from the {{clientName}} app on this device. If you didn't, choose Cancel.",
   'device.confirm.authorize': 'Authorize',
   'device.confirm.codeHint': 'Confirm that this code matches the one shown in your terminal.',
   'device.confirm.deny': 'Deny',
@@ -87,6 +157,14 @@ export default {
   'error.desc': 'OAuth authorization failed, reason: {{reason}}',
   'error.reason.internal_error': 'Internal server error',
   'error.reason.invalid_request': 'Invalid request parameters',
+  'error.reason.market_connect_account_mismatch':
+    'this connection was started from another account, and only that account can finish it',
+  'error.reason.market_connect_expired':
+    'the link is invalid or has expired. Start the connection again',
+  'error.reason.market_connect_failed':
+    'the service did not grant access. Start the connection again',
+  'error.reason.market_connect_unavailable':
+    'the connection service is temporarily unavailable. Try again later',
   'error.title': 'Authorization failed',
   'handoff.desc.processing':
     'The application is processing the authorization and will redirect to the next page soon...',

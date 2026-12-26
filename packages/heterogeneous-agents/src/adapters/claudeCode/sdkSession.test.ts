@@ -253,7 +253,7 @@ describe('ClaudeAgentSdkSession plugins', () => {
     expect(options.extraArgs?.['plugin-dir']).toBeUndefined();
   });
 
-  it('disables the same built-in tools as a CLI spawn, including CronCreate', async () => {
+  it('disables the same built-in tools as a CLI spawn', async () => {
     const options = await optionsFor([]);
 
     expect(options.disallowedTools).toEqual([
@@ -261,6 +261,13 @@ describe('ClaudeAgentSdkSession plugins', () => {
       'Monitor',
       'ScheduleWakeup',
       'CronCreate',
+      'CronDelete',
+      'CronList',
+      'RemoteTrigger',
+      'PushNotification',
+      'ReportFindings',
+      'SavePlugin',
+      'ListAgents',
     ]);
   });
 
@@ -327,6 +334,94 @@ describe('ClaudeAgentSdkSession.stopTask', () => {
     await session.run();
 
     await expect(session.stopTask('bys1w0wxo')).rejects.toThrow('no longer running');
+  });
+});
+
+describe('ClaudeAgentSdkSession.cancelSteer', () => {
+  afterEach(() => {
+    sdkQueryMock.mockReset();
+  });
+
+  const newSession = () =>
+    new ClaudeAgentSdkSession({
+      args: [],
+      commandPath: 'claude',
+      cwd: os.tmpdir(),
+      env: {} as NodeJS.ProcessEnv,
+      onEvents: () => {},
+      onRawMessage: () => {},
+      onRuntimeStatus: () => {},
+      onSessionId: () => {},
+      onStderr: () => {},
+      operationId: 'op-sdk-cancel',
+      replayUserMessages: true,
+      sessionId: 'session-1',
+      stdinPayload: `${JSON.stringify({ message: { content: 'hi', role: 'user' }, type: 'user' })}\n`,
+    });
+
+  const steerMessage = { message: { content: 'also', role: 'user' }, type: 'user' } as any;
+
+  it('drops a steer the SDK has not taken yet without asking Claude Code', async () => {
+    const cancelAsyncMessage = vi.fn();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    sdkQueryMock.mockImplementation(() => ({
+      async *[Symbol.asyncIterator]() {
+        await held;
+        yield* [];
+      },
+      cancelAsyncMessage,
+      close: vi.fn(),
+    }));
+
+    const session = newSession();
+    const running = session.run();
+    await vi.waitFor(() => expect(sdkQueryMock).toHaveBeenCalled());
+    session.steer(steerMessage, 'steer-1');
+
+    await expect(session.cancelSteer('steer-1')).resolves.toBe(true);
+    expect(cancelAsyncMessage).not.toHaveBeenCalled();
+
+    release();
+    await running;
+  });
+
+  it('asks Claude Code to drop a steer it holds unread, and reports a read one', async () => {
+    const cancelAsyncMessage = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const taken: any[] = [];
+    sdkQueryMock.mockImplementation(({ prompt }) => {
+      const input = prompt[Symbol.asyncIterator]();
+      return {
+        async *[Symbol.asyncIterator]() {
+          await input.next();
+          taken.push((await input.next()).value);
+          taken.push((await input.next()).value);
+          await held;
+          yield* [];
+        },
+        cancelAsyncMessage,
+        close: vi.fn(),
+      };
+    });
+
+    const session = newSession();
+    const running = session.run();
+    await vi.waitFor(() => expect(sdkQueryMock).toHaveBeenCalled());
+    session.steer(steerMessage, 'steer-1');
+    session.steer(steerMessage, 'steer-2');
+    await vi.waitFor(() => expect(taken).toHaveLength(2));
+
+    await expect(session.cancelSteer('steer-1')).resolves.toBe(true);
+    await expect(session.cancelSteer('steer-2')).resolves.toBe(false);
+    expect(cancelAsyncMessage).toHaveBeenNthCalledWith(1, 'steer-1');
+    expect(cancelAsyncMessage).toHaveBeenNthCalledWith(2, 'steer-2');
+    await expect(session.cancelSteer('unknown')).resolves.toBe(false);
+    expect(cancelAsyncMessage).toHaveBeenCalledTimes(2);
+
+    release();
+    await running;
   });
 });
 

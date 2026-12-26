@@ -10,6 +10,7 @@ import { DocumentModel } from '@/database/models/document';
 import { EmbeddingModel } from '@/database/models/embedding';
 import { FileModel } from '@/database/models/file';
 import { MessageModel } from '@/database/models/message';
+import { AgentSpaceRepository } from '@/database/repositories/agentSpace';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
@@ -164,7 +165,28 @@ export const chunkRouter = router({
 
   semanticSearchForChat: chunkProcedure
     .input(SemanticSearchSchema)
-    .mutation(async ({ ctx, input }) => {
+    .mutation(async ({ ctx, input: { agentId, ...input } }) => {
+      if (agentId) {
+        const ownId = await new AgentSpaceRepository(
+          ctx.serverDB,
+          ctx.userId,
+          ctx.workspaceId ?? undefined,
+        ).findId(agentId);
+        input.knowledgeIds = [
+          ...new Set([...(ownId ? [ownId] : []), ...(input.knowledgeIds ?? [])]),
+        ];
+        // Without a scope the search has nothing to cover; say so instead of "no results".
+        if (input.knowledgeIds.length === 0 && !input.fileIds?.length)
+          return {
+            chunks: [],
+            documents: [],
+            errors: undefined,
+            fileResults: [],
+            searchedKnowledgeBaseIds: [],
+            totalResults: 0,
+          };
+      }
+
       const result = await ctx.knowledgeBaseSearchService.semanticSearchForChat(input);
 
       // Backward compatibility: if BM25 was not attempted (no KB scope) AND
@@ -198,6 +220,7 @@ export const chunkRouter = router({
         documents: result.documents,
         errors: result.errors,
         fileResults: result.fileResults,
+        searchedKnowledgeBaseIds: agentId ? input.knowledgeIds : undefined,
         totalResults: result.totalResults,
       };
     }),

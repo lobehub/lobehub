@@ -42,6 +42,7 @@ const LABEL_KEYS = {
 
 interface ManualSetupCardProps {
   applicationType?: string | null;
+  issuer?: string;
 }
 
 /**
@@ -50,9 +51,9 @@ interface ManualSetupCardProps {
  * integration and discovery cover them), so it sits last on the Credentials
  * tab and starts folded.
  */
-const ManualSetupCard: FC<ManualSetupCardProps> = ({ applicationType }) => {
+const ManualSetupCard: FC<ManualSetupCardProps> = ({ applicationType, issuer }) => {
   const { t } = useTranslation('auth');
-  const endpoints = useIntegrationEndpoints(applicationType);
+  const endpoints = useIntegrationEndpoints(applicationType, issuer);
   const [open, setOpen] = useState(false);
   const toggle = () => setOpen((value) => !value);
 

@@ -832,4 +832,31 @@ describe('compressContext executor', () => {
       expect(compressionCreateGroup.mock.calls[0][0].messageIds).toEqual(['a1', 'a2']);
     });
   });
+
+  it('keeps the caller parent anchor when compression is skipped with nothing to compress', async () => {
+    // Regression: a long run whose history is already folded into compressed groups
+    // re-enters compression every step; the skipped path used to drop the parent,
+    // so the next assistant was persisted with parent_id NULL and every step
+    // rendered as its own one-step group.
+    messagesQuery.mockResolvedValue([]);
+    const state = createState({
+      messages: [
+        { content: 'do the work', id: 'msg-user', role: 'user' },
+        { content: 'working', id: 'msg-assistant-turn', role: 'assistant' },
+        { content: 'done', id: 'msg-tool', role: 'tool' },
+      ],
+    });
+    const instruction = {
+      ...createInstruction(state.messages),
+      payload: {
+        ...createInstruction(state.messages).payload,
+        parentMessageId: 'msg-assistant-turn',
+      },
+    } as AgentInstructionCompressContext;
+
+    const result = await compressContext(host)(instruction, state);
+
+    expect((result.nextContext?.payload as any).skipped).toBe(true);
+    expect((result.nextContext?.payload as any).parentMessageId).toBe('msg-assistant-turn');
+  });
 });

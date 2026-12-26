@@ -3,8 +3,9 @@ import { z } from 'zod';
 
 import { businessFileTransferStorageCheck } from '@/business/server/lambda-routers/file';
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
-import { DOCUMENT_TRANSFER_FOREIGN_ROWS } from '@/database/models/document';
+import { DOCUMENT_TRANSFER_FOREIGN_ROWS, DocumentModel } from '@/database/models/document';
 import { router } from '@/libs/trpc/lambda';
+import { assertPersonalDocumentTransferWithinCountLimit } from '@/server/services/document/writeLimit';
 import { assertCanPerformResourceAction } from '@/server/services/resourcePermission';
 import { hasWorkspaceScopedPermission } from '@/server/services/workspacePermission';
 import { TransferErrorCode } from '@/types/transferError';
@@ -76,6 +77,17 @@ export const transferRouter = router({
         const additionalSize = await ctx.documentModel.countFileUsageInSubtree(input.id);
         await businessFileTransferStorageCheck({
           additionalSize,
+          targetUserId: ctx.userId,
+          targetWorkspaceId: input.targetWorkspaceId,
+        });
+        await assertPersonalDocumentTransferWithinCountLimit({
+          getAddingCount: async () =>
+            (await ctx.documentModel.countAuthoredDocumentsInSubtree?.(input.id)) ?? 0,
+          getCurrentCount: async () =>
+            (await new DocumentModel(
+              ctx.serverDB,
+              ctx.userId,
+            ).countPersonalAuthoredDocuments?.()) ?? 0,
           targetUserId: ctx.userId,
           targetWorkspaceId: input.targetWorkspaceId,
         });
@@ -163,6 +175,17 @@ export const transferRouter = router({
         const additionalSize = await ctx.documentModel.countFileUsageInSubtree(input.id);
         await businessFileTransferStorageCheck({
           additionalSize,
+          targetUserId: ctx.userId,
+          targetWorkspaceId: input.targetWorkspaceId,
+        });
+        await assertPersonalDocumentTransferWithinCountLimit({
+          getAddingCount: async () =>
+            (await ctx.documentModel.countAuthoredDocumentsInSubtree?.(input.id)) ?? 0,
+          getCurrentCount: async () =>
+            (await new DocumentModel(
+              ctx.serverDB,
+              ctx.userId,
+            ).countPersonalAuthoredDocuments?.()) ?? 0,
           targetUserId: ctx.userId,
           targetWorkspaceId: input.targetWorkspaceId,
         });

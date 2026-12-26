@@ -12,6 +12,7 @@ import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { enqueueAgentSignalSourceEvent } from '@/server/services/agentSignal';
 import { rollbackAgentSignalReceipt } from '@/server/services/agentSignal/services/receiptRollbackService';
 import { listAgentSignalReceipts } from '@/server/services/agentSignal/services/receiptService';
+import { SkillCaptureService } from '@/server/services/agentSignal/services/skillCapture';
 import { assertAgentSignalTriggerRateLimit } from '@/server/services/agentSignal/triggerRateLimit';
 import {
   AGENT_SIGNAL_TRIGGER_SOURCE_TYPES,
@@ -27,6 +28,10 @@ const agentSignalAgentWriteProcedure = agentSignalProcedure.use(
   withScopedPermission('agent:update'),
 );
 const agentSignalAgentDatabaseWriteProcedure = agentSignalAgentWriteProcedure.use(serverDatabase);
+const agentSignalDatabaseProcedure = agentSignalProcedure.use(serverDatabase);
+// Saving a workflow as a skill writes to the agent, like the Agent's own skill editor.
+const skillCaptureWriteProcedure = agentSignalAgentDatabaseWriteProcedure;
+const skillCaptureInput = z.object({ agentId: z.string().min(1), topicId: z.string().min(1) });
 const clientSourceTypes = AGENT_SIGNAL_CLIENT_SOURCE_TYPES;
 
 type ClientSourceType = (typeof clientSourceTypes)[number];
@@ -104,6 +109,35 @@ export const agentSignalRouter = router({
         workspaceId: ctx.workspaceId ?? undefined,
       });
     }),
+  /**
+   * Starts the skill-management run for the topic's repeated workflow ("Save as skill"). It is
+   * the user's explicit request, so it runs without Labs → Self-evolving.
+   */
+  captureSkill: skillCaptureWriteProcedure
+    .input(skillCaptureInput)
+    .mutation(async ({ ctx, input }) =>
+      new SkillCaptureService(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined).capture(
+        input.agentId,
+        input.topicId,
+      ),
+    ),
+  dismissSkillCapture: skillCaptureWriteProcedure
+    .input(skillCaptureInput)
+    .mutation(async ({ ctx, input }) =>
+      new SkillCaptureService(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined).dismiss(
+        input.agentId,
+        input.topicId,
+      ),
+    ),
+  /** Whether the end of the topic should offer to save its workflow as a skill. */
+  getSkillCaptureSuggestion: agentSignalDatabaseProcedure
+    .input(skillCaptureInput)
+    .query(async ({ ctx, input }) =>
+      new SkillCaptureService(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined).getSuggestion(
+        input.agentId,
+        input.topicId,
+      ),
+    ),
   listReceipts: agentSignalProcedure
     .input(
       z.object({

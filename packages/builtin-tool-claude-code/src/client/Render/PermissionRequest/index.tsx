@@ -10,24 +10,15 @@ import {
   resolveAskUserAnswers,
 } from '@lobechat/shared-tool-ui/ask-user';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Flexbox, Icon, Markdown, Text } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import { Flexbox, Icon, Text } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { Check, CircleSlash, ClipboardList, X } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import PlanView from './PlanView';
+
 const styles = stylex.create({
-  plan: {
-    overflowY: 'auto',
-    maxHeight: '240px',
-    paddingBlock: '4px',
-    paddingInline: '12px',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: cssVar.colorBorderSecondary,
-    borderRadius: cssVar.borderRadius,
-  },
   resultRow: { fontSize: '13px' },
 });
 
@@ -35,8 +26,8 @@ const DENIALS = new Set<ClaudeCodePermissionOptionId>(['deny', 'keep_planning'])
 
 /**
  * A Claude Code permission request after it was answered: what the user chose
- * (and the note sent with a denial), or that the run stopped first. An
- * approved plan stays readable here.
+ * (and the note sent with a denial), or that the run stopped first. The plan
+ * stays readable above the answer, whichever it was.
  */
 const PermissionRequestResult = memo<
   BuiltinRenderProps<ClaudeCodePermissionInterventionArgs, AskUserQuestionResultState, string>
@@ -54,6 +45,7 @@ const PermissionRequestResult = memo<
 
   return (
     <Flexbox gap={8}>
+      {detail.kind === 'exitPlan' && detail.plan && <PlanView plan={detail.plan} />}
       <Flexbox
         horizontal
         align={'center'}
@@ -80,11 +72,6 @@ const PermissionRequestResult = memo<
         <Text fontSize={12} type={'secondary'}>
           {t('claudeCode.permission.result.note', { note })}
         </Text>
-      )}
-      {detail.kind === 'exitPlan' && detail.plan && (
-        <div {...stylex.props(styles.plan)}>
-          <Markdown variant={'chat'}>{detail.plan}</Markdown>
-        </div>
       )}
     </Flexbox>
   );

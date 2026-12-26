@@ -119,6 +119,10 @@ export const parkAsyncShell = async (
         workspaceId: state.origin?.workspaceId ?? ctx.workspaceId,
       },
       commandId,
+      // Ties the row to this run: `tool_call_id` is provider-supplied and can
+      // repeat, and a completion that arrives before the pause persists
+      // (`pendingToolMessageIds`) can only find its own placeholder by this.
+      operationId: ctx.operationId,
       startedAt,
       timeoutMs: ASYNC_SHELL_TIMEOUT_MS,
     },

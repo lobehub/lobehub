@@ -938,4 +938,46 @@ describe('TaskConfigSliceAction', () => {
       expect(taskDetailRefreshes('T-1')).not.toHaveLength(0);
     });
   });
+
+  describe('updateScheduleNotifyOnSuccess', () => {
+    it('mirrors the switch locally and sends only its own config key', async () => {
+      vi.mocked(taskService.update).mockResolvedValue({ success: true } as any);
+      useTaskStore.setState({
+        taskDetailMap: {
+          'T-1': {
+            ...mockDetail,
+            config: { schedule: { maxExecutions: 3 } },
+            schedule: { maxExecutions: 3, pattern: '0 9 * * *', timezone: 'UTC' },
+          },
+        },
+      });
+
+      await useTaskStore.getState().updateScheduleNotifyOnSuccess('T-1', false);
+
+      const detail = useTaskStore.getState().taskDetailMap['T-1'];
+      expect(detail.schedule).toEqual({
+        maxExecutions: 3,
+        notifyOnSuccess: false,
+        pattern: '0 9 * * *',
+        timezone: 'UTC',
+      });
+      expect((detail.config as any).schedule).toEqual({ maxExecutions: 3, notifyOnSuccess: false });
+      expect(taskService.update).toHaveBeenCalledWith('T-1', {
+        configPatch: { schedule: { notifyOnSuccess: false } },
+      });
+    });
+
+    it('a later schedule edit keeps the switch', async () => {
+      vi.mocked(taskService.update).mockResolvedValue({ success: true } as any);
+      await useTaskStore.getState().updateScheduleNotifyOnSuccess('T-1', false);
+
+      await useTaskStore.getState().updateSchedule('T-1', {
+        maxExecutions: null,
+        pattern: '0 10 * * *',
+        timezone: 'UTC',
+      });
+
+      expect(useTaskStore.getState().taskDetailMap['T-1'].schedule?.notifyOnSuccess).toBe(false);
+    });
+  });
 });

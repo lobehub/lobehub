@@ -31,7 +31,9 @@ export const recentRouter = router({
            * own creator. Set by the home "team" tab.
            */
           sharedOnly: z.boolean().optional(),
-          types: z.array(z.enum(['topic', 'document', 'task'])).optional(),
+          types: z
+            .union([z.literal('sidebar'), z.array(z.enum(['topic', 'document', 'task']))])
+            .optional(),
           withTopicPreview: z.boolean().optional(),
         })
         .optional(),

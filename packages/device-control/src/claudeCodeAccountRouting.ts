@@ -6,6 +6,7 @@ import type {
 import {
   claudeCodeRoutesExternally,
   pickClaudeCodeLogin,
+  ROUTED_ACCOUNT_ENV,
 } from '@lobechat/heterogeneous-agents/quota';
 import {
   hasClaudeCodeLogin,
@@ -59,17 +60,19 @@ export const resolveClaudeAccountSpawnEnv = async (
 
   const picked = pickClaudeCodeLogin(routing, logins);
   if (picked.kind === 'pinned-missing') return notSignedIn(pinnedName);
-  if (picked.kind === 'default' || !picked.login.configDir) return NO_OVERRIDE;
+  if (picked.kind === 'default') return NO_OVERRIDE;
+  const routed = { [ROUTED_ACCOUNT_ENV]: picked.account.externalAccountId };
+  if (!picked.login.configDir) return { env: routed, kind: 'spawn' };
 
   if (!deps.prepareLogin)
-    return { env: { CLAUDE_CONFIG_DIR: picked.login.configDir }, kind: 'spawn' };
+    return { env: { CLAUDE_CONFIG_DIR: picked.login.configDir, ...routed }, kind: 'spawn' };
 
   const resolution = await deps
     .prepareLogin(picked.account.externalAccountId)
     .catch((): ClaudeCodeAccountResolution => ({ kind: 'missing' }));
   if (resolution.kind === 'profile')
-    return { env: { CLAUDE_CONFIG_DIR: resolution.configDir }, kind: 'spawn' };
-  if (resolution.kind === 'default') return NO_OVERRIDE;
+    return { env: { CLAUDE_CONFIG_DIR: resolution.configDir, ...routed }, kind: 'spawn' };
+  if (resolution.kind === 'default') return { env: routed, kind: 'spawn' };
   // Signed out between the listing and the spawn.
   return routing.mode === 'pinned'
     ? notSignedIn(picked.account.name ?? picked.account.externalAccountId)

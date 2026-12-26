@@ -38,7 +38,7 @@ vi.mock('@/store/aiInfra', () => ({
       !!state.effort || state.reasoningMode,
     isModelHasReasoningMode: () => (state: typeof testState.ai) => state.reasoningMode,
     isModelReasoningConfigUpdating: () => (state: typeof testState.ai) => state.updating,
-    modelReasoningConfig: () => (state: typeof testState.ai) => state.config,
+    modelReasoningPin: () => (state: typeof testState.ai) => state.config,
     modelReasoningEffortSettings: () => (state: typeof testState.ai) => state.effort,
   },
   useAiInfraStore: <T>(selector: (state: typeof testState.ai) => T) => selector(testState.ai),

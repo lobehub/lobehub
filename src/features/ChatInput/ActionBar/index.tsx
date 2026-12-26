@@ -111,7 +111,6 @@ const ActionToolbar = memo<ActionToolbarComponentProps>(
           defaultGroupCollapse={!disableCollapse}
           groupCollapse={disableCollapse ? false : !expandInputActionbar}
           items={items}
-          style={{ paddingLeft: 6 }}
           onGroupCollapseChange={
             disableCollapse
               ? undefined

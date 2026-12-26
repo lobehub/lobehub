@@ -196,7 +196,8 @@ export const ArtboardManifest: BuiltinToolManifest = {
       serializeBy: 'id',
     },
     {
-      description: 'Read one file of an artboard, to edit it with exact text.',
+      description:
+        'Read one file of an artboard: the text of a page, stylesheet or SVG, to edit it with exact text; an image is shown to you, with a file id and a link to download it.',
       name: ArtboardApiName.readArtboardFile,
       parameters: {
         additionalProperties: false,
@@ -276,7 +277,12 @@ export const ArtboardManifest: BuiltinToolManifest = {
     },
   ],
   identifier: ArtboardIdentifier,
-  meta: { avatar: '🎨', title: 'Artboard' },
+  meta: {
+    avatar: '🎨',
+    description:
+      'Default for showing rendered work: designs, screens and page flows, visual options to pick from, galleries, and reports, comparisons or dashboards laid out as pages. The user sees every page side by side, comments on it and picks between options. Prefer it over inline HTML or Artifacts for these',
+    title: 'Artboard',
+  },
   systemRole: systemPrompt,
   type: 'builtin',
 };

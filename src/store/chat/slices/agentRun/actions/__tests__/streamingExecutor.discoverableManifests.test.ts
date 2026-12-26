@@ -122,7 +122,8 @@ describe('connectors on the executing client agent', () => {
       const run = startTarget(mode, mode === 'custom' ? ['lobe-activator'] : []);
       expect(run.agentConfig.enabledToolIds).toContain('lobe-activator');
       for (const id of ids) expect(run.agentConfig.enabledToolIds).not.toContain(id);
-      const activated = run.toolsEngine.generateToolsDetailed({
+      expect(run.toolsEngine).toBeDefined();
+      const activated = run.toolsEngine!.generateToolsDetailed({
         context: { isExplicitActivation: true },
         model: run.agentConfig.agentConfig.model,
         provider: run.agentConfig.agentConfig.provider!,

@@ -21,6 +21,7 @@ import { resolveTextToSpeechParams } from '../../types/tts';
 import type { ChatCompletionErrorPayload } from '../../types/type';
 import { AgentRuntimeError } from '../../utils/createError';
 import { getModelPricing } from '../../utils/getModelPricing';
+import { readProviderReportedCost } from '../streams/providerReportedCost';
 import {
   convertOpenAISpeechTokenUsage,
   convertTextToSpeechUsage,
@@ -44,6 +45,7 @@ export interface CreateOpenAICompatibleSpeechContext {
 
 interface SpeechEventStreamResult {
   audio: ArrayBuffer;
+  providerReportedCost?: number;
   tokenUsage?: ModelTokensUsage;
 }
 
@@ -56,6 +58,7 @@ const isEventStream = (response: Response) =>
 const readSpeechEventStream = async (response: Response): Promise<SpeechEventStreamResult> => {
   const text = await response.text();
   const chunks: Buffer[] = [];
+  let providerReportedCost: number | undefined;
   let tokenUsage: ModelTokensUsage | undefined;
   let completed = false;
 
@@ -76,6 +79,7 @@ const readSpeechEventStream = async (response: Response): Promise<SpeechEventStr
       chunks.push(Buffer.from(event.audio, 'base64'));
     } else if (event.type === 'speech.audio.done') {
       completed = true;
+      providerReportedCost = readProviderReportedCost(event) ?? providerReportedCost;
       tokenUsage = convertOpenAISpeechTokenUsage(event.usage);
     } else if (event.type === 'error' || event.error) {
       throw Object.assign(new Error('Speech stream returned an error event'), {
@@ -91,7 +95,7 @@ const readSpeechEventStream = async (response: Response): Promise<SpeechEventStr
   const merged = Buffer.concat(chunks);
   const audio = merged.buffer.slice(merged.byteOffset, merged.byteOffset + merged.byteLength);
 
-  return { audio: audio as ArrayBuffer, tokenUsage };
+  return { audio: audio as ArrayBuffer, providerReportedCost, tokenUsage };
 };
 
 /**
@@ -236,6 +240,10 @@ export const createOpenAICompatibleSpeech = async (
     billedCharacters ? { ...billedCharacters, ...result.tokenUsage } : result.tokenUsage,
   );
   await options?.onUsage?.(usage);
+
+  if (result.providerReportedCost !== undefined) {
+    await options?.onProviderReportedCost?.(result.providerReportedCost);
+  }
 
   return { audio: result.audio, format, usage };
 };

@@ -57,9 +57,8 @@ export const createResourceRuntimePrimitives = ({
     ...(operationId ? { operationId } : {}),
   };
   /**
-   * A run's user that cannot manage the agent (not its creator or a workspace
-   * owner) may not write its registry skills: skip the write instead of
-   * failing the run.
+   * A run's user without edit access to the agent may not write its registry
+   * skills: skip the write instead of failing the run.
    */
   const skipForbiddenSkillWrite = (error: unknown, resourceId?: string) => {
     const reason = getSkillWriteForbiddenReason(error);

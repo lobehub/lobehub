@@ -15,7 +15,6 @@ describe('createMemorySearchParams', () => {
       topK: {
         activities: 3,
         contexts: 0,
-        experiences: 0,
         preferences: 3,
       },
     });

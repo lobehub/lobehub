@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   downloadFile: vi.fn(async (_url: string, _filename: string) => undefined),
   dropTreeNodes: vi.fn(async () => undefined),
   getFile: vi.fn(async (_id: string) => ({ url: 'https://storage.example.com/fresh-signed' })),
+  isAgentLibrary: false,
   publishFileToWorkspace: vi.fn(async (_id: string) => undefined),
   setFileVisibility: vi.fn(async (_id: string, _visibility: string) => undefined),
   refreshFileList: vi.fn(async () => undefined),
@@ -75,7 +76,11 @@ vi.mock('@/store/file', () => ({
     { getState: () => ({ queryParams: { parentId: 'parent-id' } }) },
   ),
 }));
-vi.mock('@/store/library', () => ({ useKnowledgeBaseStore: () => [vi.fn(), vi.fn()] }));
+vi.mock('@/store/library', () => ({
+  knowledgeBaseSelectors: { isAgentLibrary: () => () => mocks.isAgentLibrary },
+  useKnowledgeBaseStore: (selector: (s: Record<string, unknown>) => unknown) =>
+    selector({ addFilesToKnowledgeBase: vi.fn(), removeFilesFromKnowledgeBase: vi.fn() }),
+}));
 vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
   useActiveWorkspaceId: () => mocks.activeWorkspaceId,
 }));
@@ -89,7 +94,12 @@ vi.mock('@/store/tree', () => ({
   }),
 }));
 
-vi.mock('@/services/file', () => ({ fileService: { getFile: mocks.getFile } }));
+vi.mock('@/services/file', () => ({
+  fileService: {
+    getFile: mocks.getFile,
+    getFileUsages: vi.fn(async () => ({ hiddenCount: 0, items: [] })),
+  },
+}));
 vi.mock('@/utils/client/downloadFile', () => ({ downloadFile: mocks.downloadFile }));
 
 const { useFileItemDropdown } = await import('./useFileItemDropdown');
@@ -108,6 +118,23 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.activeWorkspaceId = null;
   mocks.activeWorkspaceSlug = null;
+  mocks.isAgentLibrary = false;
+});
+
+describe("useFileItemDropdown — an agent's library", () => {
+  const keys = () =>
+    renderHook(() => useFileItemDropdown({ ...baseParams, libraryId: 'kb_1' } as any))
+      .result.current.menuItems()
+      .map((item) => item?.key);
+
+  it('offers no way out of it, but still deletes', () => {
+    expect(keys()).toContain('removeFromLibrary');
+
+    mocks.isAgentLibrary = true;
+
+    expect(keys()).not.toContain('removeFromLibrary');
+    expect(keys()).toContain('delete');
+  });
 });
 
 /** @example Sharing a workspace page copies a link other members can open. */

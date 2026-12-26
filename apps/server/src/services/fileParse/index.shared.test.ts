@@ -7,13 +7,13 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { FILE_PARSE_WORKER_PATH_ENV } from './artifact';
 import { DEFAULT_FILE_PARSE_LIMITS } from './runner';
 
-// The process-wide runner and the structured log line, with real threads running a scenario
+// The process-wide runner and the structured log line, with real processes running a scenario
 // script: `content` of the dataset job selects the behaviour ("busy:<ms>" or "fail").
 const SCENARIOS = `
-import { parentPort, workerData as job } from 'node:worker_threads';
+const job = await new Promise(resolve => process.once('message', resolve));
 const [kind, arg] = String(job.content).split(':');
 if (kind === 'busy') { const end = Date.now() + Number(arg); while (Date.now() < end); }
-parentPort.postMessage(kind === 'fail'
+process.send(kind === 'fail'
   ? { type: 'error', error: { name: 'Error', message: 'corrupt' } }
   : { type: 'result', value: 'done' });
 `;
@@ -92,7 +92,7 @@ describe('shared file parse runner', () => {
     expect(line.parseMs).toBeGreaterThanOrEqual(0);
   });
 
-  it('refuses an input over the parse cap before it reaches a thread', async () => {
+  it('refuses an input over the parse cap before it reaches a child process', async () => {
     const { parseDatasetInWorker, getSharedFileParseRunner } = await loadCopy();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const tooBig = new Uint8Array(64 * 1024 * 1024 + 1);

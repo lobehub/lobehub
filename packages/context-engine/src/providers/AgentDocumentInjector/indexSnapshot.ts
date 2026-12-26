@@ -432,6 +432,27 @@ const formatChangeSize = (length: number | undefined): string => {
   return `${(length / 1_000_000).toFixed(1)}M`;
 };
 
+/** How many changes one note spells out; importing a folder of files changes hundreds at once. */
+export const AGENT_DOCUMENT_NOTE_MAX_ROWS = 50;
+
+/** What a reader must not miss first: a deleted document, then a stale one, then a new one. */
+const CHANGE_PRIORITY: Record<AgentDocumentChangeKind, number> = {
+  deleted: 0,
+  edited: 1,
+  created: 2,
+};
+
+const listedChanges = (changes: AgentDocumentChange[]): AgentDocumentChange[] =>
+  changes.length <= AGENT_DOCUMENT_NOTE_MAX_ROWS
+    ? changes
+    : [...changes]
+        .sort(
+          (a, b) =>
+            CHANGE_PRIORITY[a.kind] - CHANGE_PRIORITY[b.kind] ||
+            (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''),
+        )
+        .slice(0, AGENT_DOCUMENT_NOTE_MAX_ROWS);
+
 const CHANGE_LABEL: Record<AgentDocumentChangeKind, string> = {
   created: 'created',
   deleted: 'deleted',
@@ -446,7 +467,9 @@ const CHANGE_LABEL: Record<AgentDocumentChangeKind, string> = {
  *   deleted  Old draft     4be2…       —     —
  */
 export function formatAgentDocumentChanges(changes: AgentDocumentChange[]): string {
-  const rows = changes.map((change) => ({
+  const listed = listedChanges(changes);
+  const omitted = changes.length - listed.length;
+  const rows = listed.map((change) => ({
     change: CHANGE_LABEL[change.kind],
     id: change.id,
     size: change.kind === 'deleted' ? '—' : formatChangeSize(change.contentCharCount),
@@ -491,6 +514,9 @@ export function formatAgentDocumentChanges(changes: AgentDocumentChange[]): stri
       // until it was told so explicitly (agent-document-index-ab eval).
       (hasEdited
         ? ' Content read earlier from an edited document is outdated; read it again before using it.'
+        : '') +
+      (omitted > 0
+        ? ` ${omitted} more changed and are not listed here; call listDocuments for the current list.`
         : ''),
     '',
     line(['CHANGE', 'TITLE', 'ID', 'SIZE', 'UPDATED']),

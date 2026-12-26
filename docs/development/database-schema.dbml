@@ -110,6 +110,7 @@ table acceptance_review_marks {
     (review_id, client_id) [name: 'acceptance_review_marks_review_id_client_id_unique', unique]
     (review_id, seq) [name: 'acceptance_review_marks_review_id_seq_unique', unique]
     (route_key, review_id) [name: 'acceptance_review_marks_route_key_review_id_idx']
+    screenshot_file_id [name: 'acceptance_review_marks_screenshot_file_id_idx']
   }
 }
 
@@ -1672,8 +1673,10 @@ table passkey {
   credentialID text [not null]
   deviceType text
   id text [pk, not null]
+  lastUsedAt "timestamp with time zone"
   name text
   publicKey text [not null]
+  rpId text
   transports text
   userId text [not null]
 
@@ -1762,6 +1765,44 @@ table channel_audit {
   indexes {
     (channel_id, event, created_at) [name: 'channel_audit_channel_event_idx']
     (target_id, event, created_at) [name: 'channel_audit_target_event_idx']
+  }
+}
+
+table channel_credential_grants {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  grantor_id text [not null]
+  workspace_id text
+  agent_id text [not null]
+  key text [not null]
+  credential_id integer [not null]
+  scope text [not null]
+  channel_id text
+  thread_id text
+  source_message_id uuid
+  requester_id text
+  continue_message_id uuid
+  expires_at "timestamp with time zone"
+  revoked_at "timestamp with time zone"
+  revoke_reason text
+  last_used_at "timestamp with time zone"
+  last_used_by text
+  last_operation_id text
+  use_count integer [not null, default: 0]
+  created_at "timestamp with time zone" [not null, default: `now()`]
+  updated_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    (grantor_id, requester_id, grantor_id, workspace_id, agent_id, key, scope, channel_id, thread_id) [name: 'channel_credential_grants_live_scope_unique', unique]
+    (grantor_id, created_at) [name: 'channel_credential_grants_grantor_created_idx']
+    (grantor_id, credential_id) [name: 'channel_credential_grants_grantor_credential_idx']
+    (agent_id, key) [name: 'channel_credential_grants_agent_key_idx']
+    (channel_id, thread_id) [name: 'channel_credential_grants_channel_thread_idx']
+    source_message_id [name: 'channel_credential_grants_source_message_idx']
+    
+    
+    
+    
+    
   }
 }
 
@@ -1907,6 +1948,20 @@ table channel_message_files {
   }
 }
 
+table channel_message_pins {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  channel_id text [not null]
+  message_id uuid [not null]
+  pinned_by_member_id uuid
+  pinned_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    (channel_id, message_id) [name: 'channel_message_pins_channel_message_unique', unique]
+    channel_id [name: 'channel_message_pins_channel_id_idx']
+    
+  }
+}
+
 table channel_message_reactions {
   id uuid [pk, not null, default: `gen_random_uuid()`]
   channel_id text [not null]
@@ -1979,6 +2034,7 @@ table channel_threads {
   channel_id text [not null]
   root_message_id uuid [not null]
   root_sequence integer [not null]
+  created_by_user_id text
   follower_member_ids jsonb [not null, default: `[]`]
   status text [not null, default: 'active']
   metadata jsonb [default: `{}`]
@@ -2320,6 +2376,40 @@ table devices {
   }
 }
 
+table device_exec_grants {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  workspace_id text [not null]
+  device_id varchar(64) [not null]
+  action text [not null, default: 'exec']
+  working_directory text
+  grantee_id text [not null]
+  granted_by text
+  status text [not null, default: 'pending']
+  scope text [not null, default: 'once']
+  agent_id text
+  channel_id text
+  operation_id text
+  job_id uuid
+  requested_command text
+  request_context jsonb
+  note text
+  expires_at "timestamp with time zone"
+  revoked_at "timestamp with time zone"
+  revoked_by text
+  last_used_at "timestamp with time zone"
+  accessed_at "timestamp with time zone" [not null, default: `now()`]
+  created_at "timestamp with time zone" [not null, default: `now()`]
+  updated_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    (workspace_id, device_id, grantee_id) [name: 'device_exec_grants_lookup_idx']
+    (workspace_id, device_id, grantee_id, action, operation_id, job_id) [name: 'device_exec_grants_pending_run_unique', unique]
+    agent_id [name: 'device_exec_grants_agent_id_idx']
+    channel_id [name: 'device_exec_grants_channel_id_idx']
+    job_id [name: 'device_exec_grants_job_id_idx']
+  }
+}
+
 table document_comment_mentions {
   id uuid [pk, not null, default: `gen_random_uuid()`]
   comment_id uuid [not null]
@@ -2443,6 +2533,7 @@ table emoji_packs {
   scope text [not null]
   user_id text
   workspace_id text
+  agent_id text
   kind text [not null]
   title text [not null]
   removed_at "timestamp with time zone"
@@ -2454,6 +2545,7 @@ table emoji_packs {
   indexes {
     user_id [name: 'emoji_packs_user_id_idx']
     workspace_id [name: 'emoji_packs_workspace_id_idx']
+    agent_id [name: 'emoji_packs_agent_id_idx']
     user_id [name: 'emoji_packs_user_favorites_unique', unique]
     
     
@@ -2873,6 +2965,7 @@ table file_uploads {
     (user_id, workspace_id, status) [name: 'file_uploads_user_scope_status_idx']
     (workspace_id, status) [name: 'file_uploads_workspace_status_idx']
     (status, expires_at) [name: 'file_uploads_status_expires_at_idx']
+    file_id [name: 'file_uploads_file_id_idx']
     (status, updated_at, id) [name: 'file_uploads_status_updated_at_id_idx']
     pathname [name: 'file_uploads_live_pathname_unique', unique]
   }
@@ -2887,6 +2980,8 @@ table files {
   size integer [not null]
   url text [not null]
   source text
+  ref_type text
+  ref_id text
   parent_id varchar(255)
   client_id text
   metadata jsonb
@@ -2908,6 +3003,7 @@ table files {
     embedding_task_id [name: 'files_embedding_task_id_idx']
     (client_id, user_id) [name: 'files_client_id_user_id_unique', unique]
     workspace_id [name: 'files_workspace_id_idx']
+    (ref_type, ref_id) [name: 'files_ref_type_ref_id_idx']
     (workspace_id, visibility, user_id) [name: 'files_workspace_visibility_idx']
   }
 }
@@ -3081,6 +3177,7 @@ table generations {
     user_id [name: 'generations_user_id_idx']
     generation_batch_id [name: 'generations_batch_id_idx']
     file_id [name: 'generations_file_id_idx']
+    async_task_id [name: 'generations_async_task_id_idx']
     workspace_id [name: 'generations_workspace_id_idx']
   }
 }
@@ -3272,6 +3369,7 @@ table goal_subscriptions {
     (widget_id, workspace_id, user_id) [name: 'goal_subscriptions_widget_enabled_idx']
     (user_id, goal_id) [name: 'goal_subscriptions_personal_idx']
     (workspace_id, goal_id) [name: 'goal_subscriptions_workspace_idx']
+    goal_id [name: 'goal_subscriptions_goal_id_idx']
     metric_id [name: 'goal_subscriptions_metric_id_idx']
     confirmed_version_id [name: 'goal_subscriptions_confirmed_version_id_idx']
     (updated_at, id) [name: 'goal_subscriptions_reconcile_idx']
@@ -3392,6 +3490,55 @@ table linear_sync_rules {
     connection_id [name: 'linear_sync_rules_connection_id_idx']
     user_id [name: 'linear_sync_rules_user_id_idx']
     workspace_id [name: 'linear_sync_rules_workspace_id_idx']
+  }
+}
+
+table live_surface_runs {
+  id text [pk, not null]
+  surface_id text [not null]
+  user_id text [not null]
+  trigger text [not null]
+  status text [not null]
+  script_hash text [not null]
+  data_hash text
+  data_model jsonb
+  data_source_run_id text
+  unchanged boolean [not null, default: false]
+  prev_run_id text
+  fallback text
+  duration_ms integer
+  logs jsonb
+  error jsonb
+  created_at "timestamp with time zone" [not null, default: `now()`]
+  finished_at "timestamp with time zone"
+
+  indexes {
+    (surface_id, created_at) [name: 'live_surface_runs_surface_created_idx']
+    user_id [name: 'live_surface_runs_user_id_idx']
+  }
+}
+
+table live_surfaces {
+  id text [pk, not null]
+  user_id text [not null]
+  workspace_id text
+  title text [not null]
+  fallback text [not null, default: '']
+  presentation text
+  operations jsonb [not null]
+  output_schema jsonb [not null]
+  sandbox jsonb [not null]
+  latest_ok_run_id text
+  latest_run_id text
+  work_id text
+  accessed_at "timestamp with time zone" [not null, default: `now()`]
+  created_at "timestamp with time zone" [not null, default: `now()`]
+  updated_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    user_id [name: 'live_surfaces_user_id_idx']
+    workspace_id [name: 'live_surfaces_workspace_id_idx']
+    updated_at [name: 'live_surfaces_updated_at_idx']
   }
 }
 
@@ -3591,6 +3738,8 @@ table message_plugins {
     user_id [name: 'message_plugins_user_id_idx']
     tool_call_id [name: 'message_plugins_tool_call_id_idx']
     workspace_id [name: 'message_plugins_workspace_id_idx']
+    user_id [name: 'message_plugins_user_id_with_files_idx']
+    workspace_id [name: 'message_plugins_workspace_id_with_files_idx']
   }
 }
 
@@ -3643,6 +3792,7 @@ table message_tts {
     (client_id, user_id) [name: 'message_tts_client_id_user_id_unique', unique]
     user_id [name: 'message_tts_user_id_idx']
     workspace_id [name: 'message_tts_workspace_id_idx']
+    file_id [name: 'message_tts_file_id_idx']
   }
 }
 
@@ -3700,7 +3850,7 @@ table messages {
   indexes {
     created_at [name: 'messages_created_at_idx']
     (client_id, user_id) [name: 'message_client_id_user_unique', unique]
-    topic_id [name: 'messages_topic_id_idx']
+    (topic_id, created_at) [name: 'messages_topic_id_created_at_idx']
     (topic_id, updated_at) [name: 'messages_topic_id_updated_at_idx']
     parent_id [name: 'messages_parent_id_idx']
     quota_id [name: 'messages_quota_id_idx']
@@ -3711,6 +3861,7 @@ table messages {
     agent_id [name: 'messages_agent_id_idx']
     group_id [name: 'messages_group_id_idx']
     message_group_id [name: 'messages_message_group_id_idx']
+    target_id [name: 'messages_target_id_idx']
     () [name: 'messages_usage_cost_idx']
     () [name: 'messages_usage_total_tokens_idx']
     workspace_id [name: 'messages_workspace_id_idx']
@@ -3985,6 +4136,7 @@ table oidc_clients {
   workspace_id text
   enabled boolean
   last_used_at "timestamp with time zone"
+  issuer_migrated_at "timestamp with time zone"
   accessed_at "timestamp with time zone" [not null, default: `now()`]
   created_at "timestamp with time zone" [not null, default: `now()`]
   updated_at "timestamp with time zone" [not null, default: `now()`]
@@ -4080,6 +4232,43 @@ table oidc_sessions {
 
   indexes {
     user_id [name: 'oidc_sessions_user_id_idx']
+  }
+}
+
+table operation_analyses {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  operation_id text [not null]
+  user_id text [not null]
+  workspace_id text
+  agent_id text
+  topic_id text
+  taxonomy_version text
+  category text
+  secondary_category text
+  intent text
+  labels jsonb
+  model text
+  provider text
+  feedback_version text
+  target_message_id text
+  trigger_message_id text
+  result text
+  confidence real
+  reason text
+  evidence jsonb
+  fault text
+  metadata jsonb
+  review jsonb
+  accessed_at "timestamp with time zone" [not null, default: `now()`]
+  created_at "timestamp with time zone" [not null, default: `now()`]
+  updated_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    operation_id [name: 'operation_analyses_operation_id_unique', unique]
+    (agent_id, created_at) [name: 'operation_analyses_agent_id_created_at_idx']
+    topic_id [name: 'operation_analyses_topic_id_idx']
+    (user_id, created_at) [name: 'operation_analyses_user_id_created_at_idx']
+    (workspace_id, created_at) [name: 'operation_analyses_workspace_id_created_at_idx']
   }
 }
 
@@ -4457,6 +4646,7 @@ table rag_eval_dataset_records {
   indexes {
     user_id [name: 'rag_eval_dataset_records_user_id_idx']
     workspace_id [name: 'rag_eval_dataset_records_workspace_id_idx']
+    dataset_id [name: 'rag_eval_dataset_records_dataset_id_idx']
   }
 }
 
@@ -4474,6 +4664,7 @@ table rag_eval_datasets {
   indexes {
     user_id [name: 'rag_eval_datasets_user_id_idx']
     workspace_id [name: 'rag_eval_datasets_workspace_id_idx']
+    knowledge_base_id [name: 'rag_eval_datasets_knowledge_base_id_idx']
   }
 }
 
@@ -4497,6 +4688,8 @@ table rag_eval_evaluations {
   indexes {
     user_id [name: 'rag_eval_evaluations_user_id_idx']
     workspace_id [name: 'rag_eval_evaluations_workspace_id_idx']
+    dataset_id [name: 'rag_eval_evaluations_dataset_id_idx']
+    knowledge_base_id [name: 'rag_eval_evaluations_knowledge_base_id_idx']
   }
 }
 
@@ -5093,6 +5286,7 @@ table task_topics {
     topic_id [name: 'task_topics_topic_id_idx']
     user_id [name: 'task_topics_user_id_idx']
     (task_id, status) [name: 'task_topics_status_idx']
+    operation_id [name: 'task_topics_running_operation_id_idx']
     workspace_id [name: 'task_topics_workspace_id_idx']
     (workspace_id, visibility, user_id) [name: 'task_topics_workspace_visibility_idx']
   }
@@ -5127,6 +5321,7 @@ table tasks {
   current_topic_id text
   context jsonb [default: `{}`]
   config jsonb [default: `{}`]
+  credential_allowance jsonb
   error text
   visibility text [not null, default: 'public']
   started_at "timestamp with time zone"
@@ -5324,6 +5519,7 @@ table topics {
   provider text
   sender_id text
   workspace_id text
+  visibility text
   deleted_at "timestamp with time zone"
   is_deleted boolean
   accessed_at "timestamp with time zone" [not null, default: `now()`]
@@ -5377,6 +5573,7 @@ table topic_analyses {
   assistant_messages integer
   last_message_id text
   last_message_updated_at "timestamp with time zone"
+  review jsonb
   accessed_at "timestamp with time zone" [not null, default: `now()`]
   created_at "timestamp with time zone" [not null, default: `now()`]
   updated_at "timestamp with time zone" [not null, default: `now()`]
@@ -5490,6 +5687,7 @@ table users {
   first_name text
   last_name text
   full_name text
+  bio text
   interests "varchar(64)[]"
   is_onboarded boolean [default: false]
   agent_onboarding jsonb
@@ -5505,6 +5703,7 @@ table users {
   two_factor_enabled boolean [default: false]
   phone_number_verified boolean
   last_active_at "timestamp with time zone" [not null, default: `now()`]
+  sessions_revoked_at "timestamp with time zone"
   accessed_at "timestamp with time zone" [not null, default: `now()`]
   created_at "timestamp with time zone" [not null, default: `now()`]
   updated_at "timestamp with time zone" [not null, default: `now()`]
@@ -5868,6 +6067,7 @@ table user_memory_persona_document_histories {
 table user_memory_persona_documents {
   id varchar(255) [pk, not null]
   user_id text
+  document_id varchar(255)
   profile varchar(255) [not null, default: 'default']
   tagline text
   persona text
@@ -5883,6 +6083,7 @@ table user_memory_persona_documents {
   indexes {
     (user_id, profile) [name: 'user_persona_documents_user_id_profile_unique', unique]
     user_id [name: 'user_persona_documents_user_id_index']
+    document_id [name: 'user_persona_documents_document_id_index']
   }
 }
 

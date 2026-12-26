@@ -9,13 +9,7 @@ const SOURCE_ALIAS_MAP: Record<string, MemorySourceType> = {
   chat_topic: MemorySourceType.ChatTopic,
 };
 
-const LAYER_ALIAS = new Set<LayersEnum>([
-  LayersEnum.Activity,
-  LayersEnum.Context,
-  LayersEnum.Experience,
-  LayersEnum.Identity,
-  LayersEnum.Preference,
-]);
+const LAYER_ALIAS = new Set<LayersEnum>(Object.values(LayersEnum));
 
 export interface MemoryExtractionWorkflowCursor {
   createdAt: string;

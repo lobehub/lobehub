@@ -24,6 +24,8 @@ export interface ChannelPrompt {
   omitted: number;
   /** The acknowledgement the Agent posted before starting. */
   opening?: string;
+  /** Messages currently pinned on the Channel's main timeline. */
+  pinned?: ChannelPromptMessage[];
   quote?: ChannelPromptMessage;
   recent: ChannelPromptMessage[];
   /** Another participant's published answer to the same request. */
@@ -104,6 +106,11 @@ export const parseChannelPrompt = (
     switch (tag) {
       case 'channel_gap': {
         prompt.omitted = Number(attrs.omitted) || 0;
+        break;
+      }
+      case 'channel_pin': {
+        prompt.pinned ??= [];
+        prompt.pinned.push(toMessage(attrs, body));
         break;
       }
       case 'channel_message': {

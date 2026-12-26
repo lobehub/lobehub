@@ -1,8 +1,16 @@
+import type { LucideIcon } from 'lucide-react';
 import urlJoin from 'url-join';
 
-export type AgentProfileTab =
+import {
+  type BusinessAgentProfileTab,
+  businessAgentProfileTabs,
+} from '@/business/client/agentProfileTabs';
+import type { BusinessAgentProfileTabItem } from '@/business/client/hooks/useBusinessAgentProfileTabs';
+
+export type BuiltinAgentProfileTab =
   | 'automations'
   | 'channel'
+  | 'credentials'
   | 'deliveries'
   | 'engine'
   | 'environment'
@@ -21,8 +29,16 @@ export type AgentProfileTab =
   | 'tools'
   | 'webhook';
 
+export type AgentProfileTab = BuiltinAgentProfileTab | BusinessAgentProfileTab;
+
 export interface AgentProfileTabOption {
+  /** An added page: the built-in one it follows, whose section it joins. */
+  after?: BuiltinAgentProfileTab;
+  /** Only added pages bring their own; the sidebar knows the built-in ones. */
+  icon?: LucideIcon;
   label: string;
+  /** For an entry that leads out of the profile group; it replaces opening the page beside the rest. */
+  onOpen?: () => void;
   value: AgentProfileTab;
 }
 
@@ -37,8 +53,14 @@ export interface AgentProfileTabGroup {
 export const buildAgentProfileTabPath = (agentId: string, tab: AgentProfileTab) =>
   urlJoin('/agent', agentId, tab);
 
-const AGENT_PROFILE_ROUTE =
-  /^(?:\/[^/]+)?\/agent\/[^/]+\/(profile|instruction|knowledge|engine|environment|tools|skills|opening|graph|inbox|mail(?:\/[^/]+)?|channel(?:\/[^/]+)?|automations|webhook|self-evolving(?:\/[^/]+)*|deliveries|statistics|permission|share)\/?$/;
+const PROFILE_SEGMENTS = [
+  'profile|instruction|knowledge(?:/documents)?|engine|environment|tools|skills|credentials|opening|graph|inbox',
+  'mail(?:/[^/]+)?|channel(?:/[^/]+)?|automations|webhook|self-evolving(?:/[^/]+)*',
+  'deliveries|statistics|permission|share',
+  ...businessAgentProfileTabs,
+].join('|');
+
+const AGENT_PROFILE_ROUTE = new RegExp(`^(?:/[^/]+)?/agent/[^/]+/(${PROFILE_SEGMENTS})/?$`);
 
 /**
  * The profile-group tab a URL belongs to, if any. Anchored on Agent subroutes,
@@ -100,7 +122,7 @@ export const buildAgentProfileTabOptions = ({
    * heterogeneous one that appends it to its own system prompt. Defaults to `!heterogeneous`.
    */
   instructionSupported?: boolean;
-  labels: Record<AgentProfileTab, string>;
+  labels: Record<BuiltinAgentProfileTab, string>;
   mailSupported: boolean;
   /** This surface lists the opening page; mobile has its own settings screen. */
   openingSupported?: boolean;
@@ -117,8 +139,7 @@ export const buildAgentProfileTabOptions = ({
   webhookSupported?: boolean;
 }): AgentProfileTabOption[] => {
   const showProfile = canConfigure || active === 'profile';
-  // Engine, Instruction, Environment, Tools and Skills edit the same agent config as Profile, so
-  // they follow its gate.
+  // Pages that edit the agent configuration share the Profile access gate.
   const showEngine = canConfigure || active === 'engine';
   const showKnowledge = (canConfigure && !heterogeneous) || active === 'knowledge';
   const showInstruction =
@@ -131,6 +152,7 @@ export const buildAgentProfileTabOptions = ({
   const showInbox = (canConfigure && hosted) || active === 'inbox';
   const showTools = (canConfigure && !heterogeneous) || active === 'tools';
   const showSkills = (canConfigure && !heterogeneous) || active === 'skills';
+  const showCredentials = (canConfigure && !heterogeneous) || active === 'credentials';
   const showOpening = (canConfigure && openingSupported) || active === 'opening';
   const showGraph = (canConfigure && graphSupported) || active === 'graph';
   // A hosted agent already lives on its own platform, with its own presence there: LobeHub reaches
@@ -165,6 +187,7 @@ export const buildAgentProfileTabOptions = ({
     showEnvironment ? { label: labels.environment, value: 'environment' as const } : null,
     showTools ? { label: labels.tools, value: 'tools' as const } : null,
     showSkills ? { label: labels.skills, value: 'skills' as const } : null,
+    showCredentials ? { label: labels.credentials, value: 'credentials' as const } : null,
     showInbox ? { label: labels.inbox, value: 'inbox' as const } : null,
     showMail ? { label: labels.mail, value: 'mail' as const } : null,
     showChannel ? { label: labels.channel, value: 'channel' as const } : null,
@@ -179,10 +202,29 @@ export const buildAgentProfileTabOptions = ({
   ].filter((option) => !!option);
 };
 
-const AGENT_PROFILE_TAB_GROUPS: { key: AgentProfileTabGroupKey; tabs: AgentProfileTab[] }[] = [
+/**
+ * Lists each added page right after the built-in one it names, or last when that one is hidden. One
+ * named like a built-in page takes that page's place.
+ */
+export const addBusinessAgentProfileTabs = (
+  options: AgentProfileTabOption[],
+  added: BusinessAgentProfileTabItem[],
+): AgentProfileTabOption[] =>
+  added.reduce<AgentProfileTabOption[]>((list, tab) => {
+    if (list.some(({ value }) => value === tab.value))
+      return list.map((option) => (option.value === tab.value ? tab : option));
+    const position = list.findIndex(({ value }) => value === tab.after);
+    if (position < 0) return [...list, tab];
+    return [...list.slice(0, position + 1), tab, ...list.slice(position + 1)];
+  }, options);
+
+const AGENT_PROFILE_TAB_GROUPS: {
+  key: AgentProfileTabGroupKey;
+  tabs: BuiltinAgentProfileTab[];
+}[] = [
   { key: 'profile', tabs: ['profile'] },
   { key: 'shape', tabs: ['instruction', 'knowledge', 'opening'] },
-  { key: 'setup', tabs: ['engine', 'environment', 'tools', 'skills'] },
+  { key: 'setup', tabs: ['engine', 'environment', 'tools', 'skills', 'credentials'] },
   { key: 'connections', tabs: ['inbox', 'mail', 'channel'] },
   { key: 'advanced', tabs: ['automations', 'webhook', 'graph'] },
   { key: 'growth', tabs: ['self-evolving', 'deliveries', 'statistics'] },
@@ -203,6 +245,8 @@ export const groupAgentProfileTabOptions = (
 
   return AGENT_PROFILE_TAB_GROUPS.map(({ key, tabs }) => ({
     key,
-    options: tabs.flatMap((tab) => options.filter((option) => option.value === tab)),
+    options: tabs.flatMap((tab) =>
+      options.filter((option) => (option.after ? option.after === tab : option.value === tab)),
+    ),
   })).filter((group) => group.options.length > 0);
 };

@@ -31,6 +31,7 @@ export interface ListeningPort {
   cwd?: string;
   /** The listening process runs inside the requested project directory. */
   inProject: boolean;
+  inTopic: boolean;
   /** Which loopback address reaches it — `ipv6` means `::1` only. */
   loopback: LoopbackFamily;
   pid?: number;
@@ -40,6 +41,7 @@ export interface ListeningPort {
 export interface ListListeningPortsParams {
   /** Project directory; ports whose process runs inside it are marked `inProject`. */
   cwd?: string;
+  topicId?: string;
 }
 
 export interface ListListeningPortsResult {
@@ -50,6 +52,12 @@ export interface ListListeningPortsResult {
 
 const MAX_PORTS = 50;
 const COMMAND_TIMEOUT_MS = 5000;
+const TOPIC_ENV = 'LOBEHUB_TOPIC_ID';
+
+// `lh hetero exec` carries its own topic id and serves the run's builtin MCP on
+// loopback; that port is the runner's plumbing, not something the topic built.
+export const isTopicRunner = (argv: string[]) =>
+  argv.some((arg, index) => arg === 'hetero' && argv[index + 1] === 'exec');
 
 // ─── Address classification ───
 
@@ -101,6 +109,19 @@ export const parseLsofCwd = (output: string): Map<number, string> => {
   return cwds;
 };
 
+// `ps -E` appends the environment after the arguments, and macOS withholds it
+// for platform binaries (`/bin/*`, `/usr/bin/*`); dev servers are never those.
+export const parsePsTopics = (output: string): Map<number, string> => {
+  const topics = new Map<number, string>();
+  const pattern = new RegExp(`(?:^|\\s)${TOPIC_ENV}=(\\S+)`);
+  for (const line of output.split('\n')) {
+    const pid = /^\s*(\d+)\s/.exec(line)?.[1];
+    const topicId = pid && pattern.exec(line)?.[1];
+    if (topicId && !isTopicRunner(line.trim().split(/\s+/))) topics.set(Number(pid), topicId);
+  }
+  return topics;
+};
+
 // ─── Linux: /proc/net/tcp{,6} ───
 
 const LISTEN_STATE = '0A';
@@ -135,6 +156,12 @@ export const parseProcNetTcp = (
         port: Number.parseInt(portHex, 16),
       };
     });
+
+export const parseEnvironTopic = (environ: string): string | undefined => {
+  const prefix = `${TOPIC_ENV}=`;
+  const entry = environ.split('\0').find((item) => item.startsWith(prefix));
+  return entry?.slice(prefix.length) || undefined;
+};
 
 // ─── Windows: netstat ───
 
@@ -174,11 +201,18 @@ const isInside = (dir: string | undefined, root: string | undefined) => {
 
 /**
  * Fold raw sockets into one row per port, keep only loopback-reachable ones,
- * drop this process's own listeners, and put the project's ports first.
+ * drop this process's own listeners, and put the topic's ports first, then the
+ * project's.
  */
 export const summarizeListeners = (
   entries: ListenEntry[],
-  options: { cwd?: string; cwds?: Map<number, string>; ownPid?: number },
+  options: {
+    cwd?: string;
+    cwds?: Map<number, string>;
+    ownPid?: number;
+    topicId?: string;
+    topics?: Map<number, string>;
+  },
 ): ListeningPort[] => {
   const byPort = new Map<number, { entry: ListenEntry; kinds: Set<AddressKind> }>();
 
@@ -199,6 +233,10 @@ export const summarizeListeners = (
       ...(entry.command ? { command: entry.command } : {}),
       ...(cwd ? { cwd } : {}),
       inProject: isInside(cwd, options.cwd),
+      inTopic:
+        !!options.topicId &&
+        entry.pid !== undefined &&
+        options.topics?.get(entry.pid) === options.topicId,
       loopback: (v4 && v6 ? 'both' : v4 ? 'ipv4' : 'ipv6') as LoopbackFamily,
       ...(entry.pid === undefined ? {} : { pid: entry.pid }),
       port: entry.port,
@@ -206,7 +244,12 @@ export const summarizeListeners = (
   });
 
   return ports
-    .sort((a, b) => Number(b.inProject) - Number(a.inProject) || a.port - b.port)
+    .sort(
+      (a, b) =>
+        Number(b.inTopic) - Number(a.inTopic) ||
+        Number(b.inProject) - Number(a.inProject) ||
+        a.port - b.port,
+    )
     .slice(0, MAX_PORTS);
 };
 
@@ -214,7 +257,7 @@ const run = async (file: string, args: string[]) =>
   (await execFileAsync(file, args, { maxBuffer: 4 * 1024 * 1024, timeout: COMMAND_TIMEOUT_MS }))
     .stdout;
 
-const collectDarwin = async () => {
+const collectDarwin = async (wantTopics: boolean) => {
   // lsof exits 1 when nothing matches; that is an empty list, not a failure.
   const listen = await run('lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-F', 'pcn']).catch(
     (error: { code?: number | string; stdout?: string }) => {
@@ -231,10 +274,18 @@ const collectDarwin = async () => {
         ),
       )
     : new Map<number, string>();
-  return { cwds, entries };
+  const topics =
+    wantTopics && pids.length
+      ? parsePsTopics(
+          await run('ps', ['-E', '-ww', '-o', 'pid=,command=', '-p', pids.join(',')]).catch(
+            (error: { stdout?: string }) => error.stdout ?? '',
+          ),
+        )
+      : new Map<number, string>();
+  return { cwds, entries, topics };
 };
 
-const collectLinux = async () => {
+const collectLinux = async (wantTopics: boolean) => {
   const sockets = [
     ...parseProcNetTcp(await readFile('/proc/net/tcp', 'utf8').catch(() => ''), 'v4'),
     ...parseProcNetTcp(await readFile('/proc/net/tcp6', 'utf8').catch(() => ''), 'v6'),
@@ -256,11 +307,18 @@ const collectLinux = async () => {
 
   const cwds = new Map<number, string>();
   const commands = new Map<number, string>();
+  const topics = new Map<number, string>();
   for (const pid of new Set(owner.values())) {
     const cwd = await readlink(`/proc/${pid}/cwd`).catch(() => undefined);
     if (cwd) cwds.set(pid, cwd);
     const comm = await readFile(`/proc/${pid}/comm`, 'utf8').catch(() => undefined);
     if (comm) commands.set(pid, comm.trim());
+    if (wantTopics) {
+      const environ = await readFile(`/proc/${pid}/environ`, 'utf8').catch(() => '');
+      const topicId = parseEnvironTopic(environ);
+      const argv = await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '');
+      if (topicId && !isTopicRunner(argv.split('\0'))) topics.set(pid, topicId);
+    }
   }
 
   const entries: ListenEntry[] = sockets.map((socket) => {
@@ -271,7 +329,7 @@ const collectLinux = async () => {
       port: socket.port,
     };
   });
-  return { cwds, entries };
+  return { cwds, entries, topics };
 };
 
 const collectWindows = async () => {
@@ -286,7 +344,7 @@ const collectWindows = async () => {
     ...entry,
     command: entry.pid === undefined ? undefined : names.get(entry.pid),
   }));
-  return { cwds: new Map<number, string>(), entries };
+  return { cwds: new Map<number, string>(), entries, topics: new Map<number, string>() };
 };
 
 export const listListeningPorts = async (
@@ -303,12 +361,18 @@ export const listListeningPorts = async (
   if (!collect) return { ports: [], supported: false };
 
   try {
-    const { cwds, entries } = await collect();
+    const { cwds, entries, topics } = await collect(!!params.topicId);
     // The OS reports resolved paths (macOS `/tmp` → `/private/tmp`), so the
     // project root has to be resolved the same way before comparing.
     const cwd = params.cwd ? await realpath(params.cwd).catch(() => params.cwd) : undefined;
     return {
-      ports: summarizeListeners(entries, { cwd, cwds, ownPid: process.pid }),
+      ports: summarizeListeners(entries, {
+        cwd,
+        cwds,
+        ownPid: process.pid,
+        topicId: params.topicId,
+        topics,
+      }),
       supported: true,
     };
   } catch {

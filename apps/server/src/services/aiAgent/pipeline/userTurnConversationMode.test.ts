@@ -2,10 +2,10 @@ import { expect, it, vi } from 'vitest';
 
 import { userTurnConversationMode } from './userTurnConversationMode';
 
-it('stamps a sub-agent thread user turn with the host topic mode', async () => {
+it('normalizes a legacy chat host topic mode to agent for a sub-agent thread user turn', async () => {
   const topicModel = {
     findById: vi.fn().mockResolvedValue({ metadata: { conversationMode: 'chat' } }),
-    resolveConversationMode: vi.fn(),
+    resolveConversationMode: vi.fn().mockResolvedValue('agent'),
   };
   expect(
     await userTurnConversationMode({
@@ -16,5 +16,6 @@ it('stamps a sub-agent thread user turn with the host topic mode', async () => {
       chatConfig: { toolMode: 'custom' },
       topicModel,
     }),
-  ).toBe('chat');
+  ).toBe('agent');
+  expect(topicModel.resolveConversationMode).toHaveBeenCalledWith('parent', 'agent');
 });

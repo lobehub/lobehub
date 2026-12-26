@@ -1,6 +1,6 @@
 import { isDesktop, isHeterogeneousAgentModelId } from '@lobechat/const';
 import type { LobeAgentAgencyConfig } from '@lobechat/types';
-import { resolveAgentAgencyConfig } from '@lobechat/types';
+import { applicableAgentDeviceOverride, resolveAgentAgencyConfig } from '@lobechat/types';
 
 import { useAgentManagementAccess } from '@/features/ResourcePermission/useAgentManagementAccess';
 import { getAgentOwnDevice, projectTopicFallsBackToSandbox } from '@/helpers/agentOwnDevice';
@@ -34,8 +34,8 @@ export interface UseEffectiveAgencyConfigResult {
   canSelectExecutionTarget: boolean;
   /**
    * The caller's own per-agent execution target applies instead of the shared
-   * default: a member's pick under the member-selection policy, or a manager's
-   * this-machine pick (always kept per user). Ignores the topic binding.
+   * row: a private workspace agent owner's this-machine pick, or an "Only me"
+   * pick on a public workspace agent. Ignores the topic binding.
    */
   executionTargetOverridden: boolean;
   /**
@@ -71,19 +71,10 @@ export interface UseEffectiveAgencyConfigOptions {
 /**
  * The agent's EFFECTIVE `agencyConfig` for the current caller.
  *
- * The workspace-shared `agents.agencyConfig` is one row per agent, but each
- * member picks their own execution device after the Agent is public
- * — that pick lives in
- * `workspace_user_settings.preference.agentDeviceOverrides[agentId]` and must
- * be merged over the shared row via `resolveAgentAgencyConfig` at read time.
- * Reading the shared row alone shows whichever device landed there (usually
- * the creator's machine) instead of this member's choice.
- *
- * The member policy applies only to public Workspace Agents, but the caller's
- * override merges for every workspace agent: managers and private-agent
- * owners also keep their `local` / this-machine pick in the override (the
- * shared row must never reference a personal device) — mirroring the write
- * side (`useSelectExecutionTarget`).
+ * A public Workspace Agent runs on the shared `agents.agencyConfig` row unless
+ * the caller chose "Only me"; a private Workspace Agent's owner may keep a
+ * this-machine pick. Both live in `agentDeviceOverrides` and merge over the
+ * row through `resolveAgentAgencyConfig`.
  *
  * Self-populates the workspace preference cache (SWR dedupes across callers;
  * personal mode short-circuits without a network call).
@@ -144,7 +135,13 @@ export const useEffectiveAgencyConfig = (
   )();
   const storePreference = useUserStore((s) => s.workspaceUserPreference);
   const preference = fetchedPreference === undefined ? storePreference : (fetchedPreference ?? {});
-  const override = agentId ? preference.agentDeviceOverrides?.[agentId] : undefined;
+  const override = agentId
+    ? applicableAgentDeviceOverride(preference.agentDeviceOverrides?.[agentId], {
+        selectionPolicy: sharedAgencyConfig?.executionTargetSelectionPolicy,
+        visibility: agent?.visibility,
+        workspaceId: agent?.workspaceId,
+      })
+    : undefined;
   const agentAgencyConfig = applyWebDefaultTarget(
     resolveAgentAgencyConfig(sharedAgencyConfig, override, {
       canManage: canManageAgent,
@@ -157,14 +154,7 @@ export const useEffectiveAgencyConfig = (
       soleOwnDeviceId,
     },
   );
-  // Mirrors `resolveAgentAgencyConfig`: a fixed policy shelves a member's
-  // override, while managers and private-agent owners keep theirs.
-  const executionTargetOverridden =
-    !!agent?.workspaceId &&
-    override?.executionTarget !== undefined &&
-    !(
-      usesWorkspaceMemberSelection && sharedAgencyConfig?.executionTargetSelectionPolicy === 'fixed'
-    );
+  const executionTargetOverridden = !!agent?.workspaceId && override?.executionTarget !== undefined;
   // Select inside the store callback so an explicit `topicId` (including
   // `null`) does not subscribe the caller to every active-topic switch.
   const bindingTopicId = useChatStore((s) => (topicId === undefined ? s.activeTopicId : topicId));

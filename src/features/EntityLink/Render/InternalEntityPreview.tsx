@@ -1,6 +1,7 @@
 'use client';
 
 import { ActionIcon, createStaticStyles, Flexbox, Freeze, Icon, Popover, Text } from '@lobehub/ui';
+import { SkillsIcon } from '@lobehub/ui/icons';
 import type { TFunction } from 'i18next';
 import {
   BadgeCheckIcon,
@@ -196,11 +197,13 @@ export const InternalEntityPreview = memo<InternalEntityPreviewProps>(
           ? BotIcon
           : reference.type === 'goal'
             ? TargetIcon
-            : reference.type === 'task'
-              ? CheckSquareIcon
-              : reference.type === 'verify'
-                ? CheckCircleIcon
-                : FileTextIcon;
+            : reference.type === 'skill'
+              ? SkillsIcon
+              : reference.type === 'task'
+                ? CheckSquareIcon
+                : reference.type === 'verify'
+                  ? CheckCircleIcon
+                  : FileTextIcon;
     const typeLabel = t(`internalLink.preview.${reference.type}`);
 
     const content = isLoading ? (

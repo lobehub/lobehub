@@ -1,7 +1,7 @@
 import { registerPendingHotkeyCard } from '@lobechat/shared-tool-ui/pending-hotkeys';
 import type { BuiltinRememberApproval, DynamicInterventionResolver } from '@lobechat/types';
 import { safeParseJSON } from '@lobechat/utils';
-import { Button, Flexbox, Tooltip } from '@lobehub/ui';
+import { Button, Flexbox, toast, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { CircleStop, CornerDownLeft, Zap } from 'lucide-react';
@@ -29,6 +29,7 @@ import {
   isChoiceSubmitBlocked,
   isCoveredByRemember,
   resolveRememberAction,
+  submitsOnRowClick,
 } from './approvalGate';
 import { type ApprovalMode } from './index';
 import { isSubmitShortcutBlockedByTarget } from './submitShortcutGuard';
@@ -184,12 +185,7 @@ const ApprovalActions = memo<ApprovalActionsProps>(
     // for every tool. A tool may define "similar" itself (its own remember
     // step); otherwise the tool joins the allow-list, which only helps when
     // this call is not one that must always ask.
-    const interventionConfig = useToolStore(
-      (s) =>
-        toolSelectors
-          .getManifestById(identifier)(s)
-          ?.api?.find((api) => api.name === apiName)?.humanIntervention,
-    );
+    const interventionConfig = useToolStore(toolSelectors.getApiIntervention(identifier, apiName));
     const allowListRememberable = useMemo(
       () => canRememberViaAllowList({ apiName, config: interventionConfig, identifier, toolArgs }),
       [apiName, identifier, interventionConfig, toolArgs],
@@ -229,6 +225,15 @@ const ApprovalActions = memo<ApprovalActionsProps>(
       isShare,
     });
 
+    // The card may already be a new instance by now, so the failure is told in a toast.
+    const reportFailure = useCallback(
+      (error: unknown) => {
+        console.error('[ApprovalActions] submitting the decision failed:', error);
+        toast.error(t('tool.intervention.submitFailed'));
+      },
+      [t],
+    );
+
     /**
      * "Stop here — don't continue." Sits beside Submit because it answers the
      * same question the card is asking; splitting the two across the bar makes
@@ -242,6 +247,8 @@ const ApprovalActions = memo<ApprovalActionsProps>(
       setStopping(true);
       try {
         await stopPendingApprovalForCard(messageId);
+      } catch (error) {
+        reportFailure(error);
       } finally {
         setStopping(false);
       }
@@ -252,63 +259,74 @@ const ApprovalActions = memo<ApprovalActionsProps>(
       canUseResource,
       stopPendingApprovalForCard,
       messageId,
+      reportFailure,
     ]);
     const submitBlocked = isChoiceSubmitBlocked(effectiveChoice, approveDisabled);
-    const handleSubmit = useCallback(async () => {
-      if (loading || isMessageCreating || !canUseResource || submitBlocked) return;
-      setLoading(true);
-      try {
-        if (effectiveChoice === 'reject') {
-          await rejectAndContinueToolCall(messageId, reason.trim() || undefined);
-        } else {
-          const remember = effectiveChoice === 'approve-remember';
-          // The tool's own remember step runs first, so the very next call
-          // after this approval already sees it.
-          if (remember && rememberAction === 'tool') await rememberOption?.onRemember();
-          const editedArguments = await onBeforeApprove?.();
-          if (remember) {
-            const audit = rememberAuditFor(interventionConfig);
-            await approveToolCallAndCovered(messageId, assistantGroupId ?? '', {
-              editedArguments,
-              isCovered: (sibling) =>
-                isCoveredByRemember({
-                  apiName: sibling.apiName,
-                  audit,
-                  config: interventionConfig,
-                  identifier: sibling.identifier,
-                  rememberAction,
-                  toolArgs: safeParseJSON(sibling.requestArgs) ?? {},
-                }),
-              ...(rememberAction === 'allow-list'
-                ? { rememberToolKey: `${identifier}/${apiName}` }
-                : {}),
-            });
+    const submitChoice = useCallback(
+      async (submitted: Choice) => {
+        if (loading || isMessageCreating || !canUseResource) return;
+        if (isChoiceSubmitBlocked(submitted, approveDisabled)) return;
+        setLoading(true);
+        try {
+          if (submitted === 'reject') {
+            await rejectAndContinueToolCall(messageId, reason.trim() || undefined);
           } else {
-            await approveToolCall(messageId, assistantGroupId ?? '', { editedArguments });
+            const remember = submitted === 'approve-remember';
+            // The tool's own remember step runs first, so the very next call
+            // after this approval already sees it.
+            if (remember && rememberAction === 'tool') await rememberOption?.onRemember();
+            const editedArguments = await onBeforeApprove?.();
+            if (remember) {
+              const audit = rememberAuditFor(interventionConfig);
+              await approveToolCallAndCovered(messageId, assistantGroupId ?? '', {
+                editedArguments,
+                isCovered: (sibling) =>
+                  isCoveredByRemember({
+                    apiName: sibling.apiName,
+                    audit,
+                    config: interventionConfig,
+                    identifier: sibling.identifier,
+                    rememberAction,
+                    toolArgs: safeParseJSON(sibling.requestArgs) ?? {},
+                  }),
+                ...(rememberAction === 'allow-list'
+                  ? { rememberToolKey: `${identifier}/${apiName}` }
+                  : {}),
+              });
+            } else {
+              await approveToolCall(messageId, assistantGroupId ?? '', { editedArguments });
+            }
           }
+        } catch (error) {
+          reportFailure(error);
+        } finally {
+          setLoading(false);
         }
-      } finally {
-        setLoading(false);
-      }
-    }, [
-      apiName,
-      approveToolCall,
-      approveToolCallAndCovered,
-      assistantGroupId,
-      canUseResource,
-      effectiveChoice,
-      identifier,
-      interventionConfig,
-      isMessageCreating,
-      loading,
-      messageId,
-      onBeforeApprove,
-      reason,
-      rejectAndContinueToolCall,
-      rememberAction,
-      rememberOption,
-      submitBlocked,
-    ]);
+      },
+      [
+        apiName,
+        approveDisabled,
+        approveToolCall,
+        approveToolCallAndCovered,
+        assistantGroupId,
+        canUseResource,
+        identifier,
+        interventionConfig,
+        isMessageCreating,
+        loading,
+        messageId,
+        onBeforeApprove,
+        reason,
+        rejectAndContinueToolCall,
+        rememberAction,
+        rememberOption,
+        reportFailure,
+      ],
+    );
+    const handleSubmit = useCallback(
+      () => submitChoice(effectiveChoice),
+      [effectiveChoice, submitChoice],
+    );
 
     /**
      * "Switch to auto approve": the one-click way out of being asked call after
@@ -333,6 +351,8 @@ const ApprovalActions = memo<ApprovalActionsProps>(
               toolArgs: safeParseJSON(sibling.requestArgs) ?? {},
             }),
         });
+      } catch (error) {
+        reportFailure(error);
       } finally {
         setLoading(false);
       }
@@ -346,6 +366,7 @@ const ApprovalActions = memo<ApprovalActionsProps>(
       loading,
       messageId,
       onBeforeApprove,
+      reportFailure,
       updateHumanIntervention,
     ]);
 
@@ -498,7 +519,10 @@ const ApprovalActions = memo<ApprovalActionsProps>(
                 )}
                 key={c}
                 role="radio"
-                onClick={() => setChoice(c)}
+                onClick={() => {
+                  setChoice(c);
+                  if (submitsOnRowClick(c, approveDisabled)) void submitChoice(c);
+                }}
               >
                 <span className={stylex.props(styles.number).className}>{index + 1}.</span>
                 <span className={stylex.props(styles.optionLabel).className}>
@@ -510,16 +534,18 @@ const ApprovalActions = memo<ApprovalActionsProps>(
         </div>
 
         <div {...stylex.props(styles.footer, compact && styles.footerCompact)}>
-          <Button
-            disabled={loading || isMessageCreating}
-            icon={CircleStop}
-            loading={stopping}
-            size={buttonSize}
-            variant={'ghost'}
-            onClick={handleStop}
-          >
-            {t('tool.intervention.stop')}
-          </Button>
+          <Tooltip title={t('tool.intervention.stopTooltip')}>
+            <Button
+              disabled={loading || isMessageCreating}
+              icon={CircleStop}
+              loading={stopping}
+              size={buttonSize}
+              variant={'ghost'}
+              onClick={handleStop}
+            >
+              {t('tool.intervention.stop')}
+            </Button>
+          </Tooltip>
           {showSwitchToAutoRun && (
             <Tooltip title={t('tool.intervention.switchToAutoRunDesc')}>
               <Button

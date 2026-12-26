@@ -32,6 +32,7 @@ export class GenerationController extends BaseController {
       await this.getDatabase(),
       this.getUserId(c),
       this.getWorkspaceId(c),
+      { apiKeyId: this.getApiKeyId(c), oauthClientId: this.getOAuthClientId(c) },
     );
   }
 

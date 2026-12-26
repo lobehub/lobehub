@@ -49,6 +49,9 @@ const BENCH_STORAGE_KEY = datasetListResource.storageKey({ benchmarkId: BENCH })
 const ALL_STORAGE_KEY = datasetListResource.storageKey(ALL_PARAMS);
 const DETAIL_STORAGE_KEY = datasetDetailResource.storageKey(DETAIL_ID);
 
+type DatasetListRow = AgentEvalDatasetListItem &
+  Awaited<ReturnType<typeof agentEvalService.listDatasets>>[number];
+
 const listRow = (id: string, name: string) =>
   ({
     benchmarkId: BENCH,
@@ -57,7 +60,7 @@ const listRow = (id: string, name: string) =>
     identifier: id,
     name,
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
-  }) as AgentEvalDatasetListItem;
+  }) as unknown as DatasetListRow;
 
 /** Never-resolving fetch: what the store holds can only have come from storage. */
 const pending = () => new Promise<never>(() => {});

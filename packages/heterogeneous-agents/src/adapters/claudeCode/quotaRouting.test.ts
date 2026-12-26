@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  type ClaudeCodeAccountRouting,
   claudeCodeAgentEnvPicksLogin,
   claudeCodeRoutesExternally,
-  isAccountPoolRouted,
   pickClaudeCodeLogin,
 } from './quotaRouting';
 
@@ -47,7 +47,7 @@ describe('pickClaudeCodeLogin', () => {
   });
 
   it('balances onto the best candidate this device holds, else keeps the default login', () => {
-    const routing = { candidates: [a, b], mode: 'balanced' } as const;
+    const routing: ClaudeCodeAccountRouting = { candidates: [a, b], mode: 'balanced' };
 
     expect(pickClaudeCodeLogin(routing, [login('acc-b')])).toMatchObject({
       account: b,
@@ -67,37 +67,5 @@ describe('claudeCodeAgentEnvPicksLogin', () => {
     expect(claudeCodeAgentEnvPicksLogin({ CLAUDE_CONFIG_DIR: '/x' })).toBe(true);
     expect(claudeCodeAgentEnvPicksLogin({ ANTHROPIC_API_KEY: 'sk' })).toBe(true);
     expect(claudeCodeAgentEnvPicksLogin({ CLAUDE_CODE_USE_BEDROCK: '1' })).toBe(true);
-  });
-});
-
-describe('isAccountPoolRouted', () => {
-  it('is true only for a Claude Code or Codex agent bound to a pool that does not pick its own login', () => {
-    const claude = { type: 'claude-code' };
-    expect(isAccountPoolRouted({ accountPoolId: 'pool-1', heterogeneousProvider: claude })).toBe(
-      true,
-    );
-    expect(isAccountPoolRouted({ accountPoolId: null, heterogeneousProvider: claude })).toBe(false);
-    expect(
-      isAccountPoolRouted({ accountPoolId: 'pool-1', heterogeneousProvider: { type: 'codex' } }),
-    ).toBe(true);
-    expect(
-      isAccountPoolRouted({ accountPoolId: 'pool-1', heterogeneousProvider: { type: 'opencode' } }),
-    ).toBe(false);
-    // Codex's own home or API key picks its login, so the pool stays out
-    for (const env of [{ CODEX_HOME: '/x' }, { CODEX_API_KEY: 'k' }, { OPENAI_API_KEY: 'k' }])
-      expect(
-        isAccountPoolRouted({
-          accountPoolId: 'pool-1',
-          heterogeneousProvider: { env, type: 'codex' },
-        }),
-      ).toBe(false);
-    // an env that picks the login wins over the pool, as on the dispatcher
-    expect(
-      isAccountPoolRouted({
-        accountPoolId: 'pool-1',
-        heterogeneousProvider: { env: { CLAUDE_CONFIG_DIR: '/x' }, type: 'claude-code' },
-      }),
-    ).toBe(false);
-    expect(isAccountPoolRouted(undefined)).toBe(false);
   });
 });

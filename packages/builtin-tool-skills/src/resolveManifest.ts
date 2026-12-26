@@ -28,7 +28,10 @@ const EXEC_API_NAMES = new Set<string>([
  * page scope auto-approves. Offered a second, always-confirmed `runCommand`
  * here, models picked it for nearly every page edit, so each edit asked first.
  */
-const PAGE_HIDDEN_API_NAMES = new Set<string>([SkillsApiName.runCommand]);
+const PAGE_HIDDEN_API_NAMES = new Set<string>([
+  SkillsApiName.getCommandOutput,
+  SkillsApiName.runCommand,
+]);
 
 /**
  * Per-environment description preambles for the exec-class APIs. Descriptions
@@ -133,7 +136,8 @@ export const resolveSkillsManifest: BuiltinManifestResolver = (context) => {
 
   const isDeviceRun = executionEnv === 'device';
   const isHidden = (name: string) =>
-    (isDeviceRun && name === SkillsApiName.runCommand) ||
+    (isDeviceRun &&
+      (name === SkillsApiName.runCommand || name === SkillsApiName.getCommandOutput)) ||
     (context.executionEnv === 'local' && name === SkillsApiName.exportFile) ||
     (isPageScope && PAGE_HIDDEN_API_NAMES.has(name));
   const unrouted =

@@ -36,8 +36,11 @@ export interface GroupPermissionState {
   setExecutionTargetPolicy: (policy: AgentModelSelectionPolicy) => void;
   setModelPolicy: (policy: AgentModelSelectionPolicy) => void;
   setTopicSharePolicy: (policy: AgentTopicSharePolicy) => void;
+  setWorkingDirectoryPolicy: (policy: AgentModelSelectionPolicy) => void;
   /** Whether members may publish share links for the topics held here. */
   topicSharePolicy: AgentTopicSharePolicy;
+  workingDirectoryFixBlocker?: 'deviceNotFixed' | 'directoryUnset';
+  workingDirectoryPolicy: AgentModelSelectionPolicy;
 }
 
 /**

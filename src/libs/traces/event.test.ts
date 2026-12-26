@@ -129,7 +129,11 @@ describe('TraceEventClient', () => {
       await client.modifyMessage(params as any);
 
       // 验证 diffChars 是否被调用
-      expect(diffChars).toHaveBeenCalledWith(params.content, params.nextContent);
+      expect(diffChars).toHaveBeenCalledWith(
+        params.content,
+        params.nextContent,
+        expect.objectContaining({ maxEditLength: expect.any(Number), timeout: expect.any(Number) }),
+      );
 
       // 验证 _trace.event 是否被正确调用
       expect(eventSpy).toHaveBeenCalledWith({

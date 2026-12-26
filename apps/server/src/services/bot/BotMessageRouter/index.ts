@@ -350,11 +350,13 @@ export class BotMessageRouter {
 
     // Register platform-specific bot commands (e.g., Telegram setMyCommands menu)
     if (client.registerBotCommands) {
-      const commandList = commands.map((c) => ({
-        command: c.name,
-        description: c.description,
-        options: c.options,
-      }));
+      const commandList = commands
+        .filter((c) => !c.hidden)
+        .map((c) => ({
+          command: c.name,
+          description: c.description,
+          options: c.options,
+        }));
       client.registerBotCommands(commandList).catch((error) => {
         log('registerBotCommands failed for %s: %O', key, error);
       });

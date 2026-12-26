@@ -62,10 +62,34 @@ export class HTTPStatusError extends Error {
   }
 }
 
+/** The provider has no address or key configured on this server, so it never looked at the page. */
+export class CrawlerNotConfiguredError extends Error {
+  constructor(crawler: string) {
+    super(`The ${crawler} crawler is not configured`);
+    this.name = 'CrawlerNotConfiguredError';
+  }
+}
+
 export class NetworkConnectionError extends Error {
   constructor() {
     super('Network connection error');
     this.name = 'NetworkConnectionError';
+  }
+}
+
+/** Converting the fetched HTML to markdown failed (thrown inside the parser, or its thread died). */
+export class HtmlParseError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'HtmlParseError';
+  }
+}
+
+/** Converting the fetched HTML ran past its time limit; the parser thread was terminated. */
+export class HtmlParseTimeoutError extends HtmlParseError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'HtmlParseTimeoutError';
   }
 }
 

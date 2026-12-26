@@ -39,6 +39,7 @@ import type { LobeRuntimeAI } from '../BaseAI';
 import { normalizeToolsParameters } from '../contextBuilders/normalizeToolSchema';
 import { chatViaChatCompletions } from '../protocols/openaiChatCompletions/chat';
 import { chatViaResponses } from '../protocols/openaiResponses/chat';
+import { readProviderReportedCost } from '../streams/providerReportedCost';
 import { anchorToolsInToolResults, readChannelToolResultAnchoring } from '../toolResultAnchoring';
 import { convertOpenAITranscriptionUsage, convertOpenAIUsage } from '../usageConverters/openai';
 import {
@@ -582,10 +583,19 @@ export const createOpenAICompatibleRuntime = <T extends Record<string, any> = an
           typeof transcription === 'string' ? transcription : ((transcription as any).text ?? '');
         log('transcription completed, text length: %d', text.length);
 
-        if (options?.onUsage && typeof transcription !== 'string') {
-          const pricing = await getModelPricing(payload.model, this.id, options.pricingContext);
-          const usage = convertOpenAITranscriptionUsage((transcription as any).usage, pricing);
-          if (usage) await options.onUsage(usage);
+        if (typeof transcription !== 'string') {
+          if (options?.onUsage) {
+            const pricing = await getModelPricing(payload.model, this.id, options.pricingContext);
+            const usage = convertOpenAITranscriptionUsage((transcription as any).usage, pricing);
+            if (usage) await options.onUsage(usage);
+          }
+
+          if (options?.onProviderReportedCost) {
+            const providerReportedCost = readProviderReportedCost(transcription);
+            if (providerReportedCost !== undefined) {
+              await options.onProviderReportedCost(providerReportedCost);
+            }
+          }
         }
 
         return { text };

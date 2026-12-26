@@ -35,6 +35,29 @@ export interface DeviceBoundAgentItem {
   visibility: 'private' | 'public';
 }
 
+/** Who created an agent, for surfaces that name the person to ask about it. */
+export interface AgentCreatorInfo {
+  avatar: string | null;
+  fullName: string | null;
+  userId: string;
+  username: string | null;
+}
+
+/**
+ * A fixed public Workspace Agent pinning a device as its run device — listed by
+ * the device remove / make-private dialog so the caller can unbind it or see
+ * whom to ask.
+ */
+export interface DeviceFixedAgentBindingItem extends DeviceBoundAgentItem {
+  /**
+   * Whether the caller may switch it back to member choice: only the agent's
+   * creator or the workspace primary owner may write its execution-target
+   * policy (the same gate `agent.updateAgentConfig` applies).
+   */
+  canUnbind: boolean;
+  creator: AgentCreatorInfo;
+}
+
 export interface LobeAgentConfig {
   /**
    * Agency configuration: device binding, heterogeneous agent provider, etc.

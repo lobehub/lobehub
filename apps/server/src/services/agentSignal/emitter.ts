@@ -1,5 +1,6 @@
 import type { DedupedSourceEventResult } from '@lobechat/agent-signal';
 import {
+  AGENT_SIGNAL_SOURCE_TYPES,
   type AgentSignalSourceEventInput as SharedAgentSignalSourceEventInput,
   type AgentSignalSourceType,
   getSourceEventScopeKey,
@@ -14,6 +15,8 @@ import {
 import type { LobeChatDatabase } from '@/database/type';
 import type { BotWakeConfig } from '@/server/services/conversationWake/types';
 
+import { isNightlyReviewEnabledForUser } from './featureGate';
+import { parseAgentSignalMarker } from './operationMarker';
 import {
   executeAgentSignalSourceEvent,
   type GeneratedAgentSignalEmissionResult,
@@ -92,6 +95,30 @@ const withSelfIterationPolicy = (
 });
 
 /**
+ * Whether a completion event belongs to a run that may finish without the Labs switch.
+ *
+ * Returns:
+ * - `true` for the completion of a run the user started (`marker.trigger === 'user'`), or of a
+ *   nightly review and the skill runs it started while nightly review is on; `false` for
+ *   everything else
+ */
+const isGatedRunCompletionAllowed = async (
+  input: AgentSignalSourceEventInput<AgentSignalSourceType>,
+  context: AgentSignalExecutionContext,
+) => {
+  if (input.sourceType !== AGENT_SIGNAL_SOURCE_TYPES.agentExecutionCompleted) return false;
+  const selfIteration = (input.payload as { selfIteration?: { marker?: unknown } }).selfIteration;
+  const marker = parseAgentSignalMarker(selfIteration?.marker);
+  if (!marker) return false;
+  if (marker.trigger === 'user') return true;
+  if (marker.kind === 'nightly-review' || marker.trigger === 'nightly-review') {
+    return isNightlyReviewEnabledForUser(context.db, context.userId);
+  }
+
+  return false;
+};
+
+/**
  * Emits one source event into the AgentSignal pipeline and executes matching policies.
  *
  * Use when:
@@ -115,7 +142,12 @@ export const emitAgentSignalSourceEvent = async <TSourceType extends AgentSignal
   });
 
   if (!selfIterationEnabled) {
-    return undefined;
+    // Two runs still finish with Labs → Self-evolving off: nightly review (on by default) and
+    // a skill run the user started from the conversation. Their completion only projects
+    // receipts and state; every other policy keeps self-iteration off.
+    if (!(await isGatedRunCompletionAllowed(input, context))) return undefined;
+
+    return executeAgentSignalSourceEvent(input, context, withSelfIterationPolicy(options, false));
   }
 
   // Static import on purpose: server code keeps a single, visible dependency graph

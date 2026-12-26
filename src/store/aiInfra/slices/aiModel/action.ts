@@ -2,7 +2,7 @@ import { toast } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import { t } from 'i18next';
 import type {
-  AiModelReasoningConfig,
+  AiModelChatConfig,
   AiModelSortMap,
   AiProviderModelListItem,
   CreateAiModelParams,
@@ -271,7 +271,7 @@ export class AiModelActionImpl {
    * so a revalidation costs no writes.
    */
   seedModelReasoningConfigs = (
-    configs: Record<string, AiModelReasoningConfig>,
+    configs: Record<string, AiModelChatConfig>,
     models: Pick<EnabledAiModel, 'id' | 'providerId'>[],
   ): void => {
     const state = this.#get();
@@ -336,12 +336,14 @@ export class AiModelActionImpl {
   /**
    * Optimistically saves the user's per-model-instance reasoning defaults
    * (personal scope, cross-workspace). Rolls the local value back and surfaces
-   * an error toast when the request fails.
+   * an error toast when the request fails, unless the caller shows it itself
+   * (`silent`).
    */
   updateModelReasoningConfig = async (
     id: string,
     provider: string,
-    value: AiModelReasoningConfig,
+    value: AiModelChatConfig,
+    { silent }: { silent?: boolean } = {},
   ): Promise<void> => {
     const key = modelReasoningConfigKey(provider, id);
     const previous = this.#get().modelReasoningConfigMap[key];
@@ -380,7 +382,7 @@ export class AiModelActionImpl {
           `updateModelReasoningConfig/rollback/${key}`,
         );
 
-      toast.error(t('reasoningEffort.updateFailed', { ns: 'chat' }));
+      if (!silent) toast.error(t('reasoningEffort.updateFailed', { ns: 'chat' }));
       throw error;
     } finally {
       // After a scope switch the marker is already gone; one with the same key
@@ -433,10 +435,10 @@ export class AiModelActionImpl {
     // for "no reasoning params" and skipped.
     await this.#get().ensureAiProviderRuntimeStateReady();
 
-    // The config only matters for models declaring reasoning-family extend
-    // params (resolveModelExtendParams ignores it otherwise) — skip the
-    // blocking round trip for everything else.
-    if (!aiModelSelectors.isModelHasReasoningControls(id, provider)(this.#get())) return;
+    // The config only matters for models with a control saved in it
+    // (resolveModelParams ignores it otherwise) — skip the blocking round trip
+    // for everything else.
+    if (!aiModelSelectors.isModelHasChatConfig(id, provider)(this.#get())) return;
 
     const key = modelReasoningConfigKey(provider, id);
     const state = this.#get();

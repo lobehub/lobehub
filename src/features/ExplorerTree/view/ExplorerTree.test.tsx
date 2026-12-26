@@ -40,6 +40,10 @@ vi.mock('@/services/agentDocument', () => ({
   },
 }));
 
+vi.mock('@/store/serverConfig', () => ({
+  serverConfigSelectors: {},
+  useServerConfigStore: () => false,
+}));
 vi.mock('@/features/Workspace/useWorkspaceAwareNavigate', () => ({
   useWorkspaceAwareNavigate: () => vi.fn(),
 }));

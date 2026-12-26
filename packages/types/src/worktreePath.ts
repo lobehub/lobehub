@@ -146,3 +146,48 @@ export const capWorkingDirs = <T extends { path: string }>(
   }
   return list.filter((_, i) => !dropped.has(i)).slice(0, max);
 };
+
+/**
+ * Whether `candidate` is the repository at `sourcePath` or a checkout of it the
+ * app made: the source itself, a folder inside it, or a central worktree whose
+ * repo key ({@link deriveWorktreePath}) is derived from that exact source.
+ * Used to keep a conversation's own worktree under a fixed working directory
+ * without trusting an arbitrary path a member wrote next to the source.
+ */
+export const isCheckoutOfSource = (candidate: string, sourcePath: string): boolean => {
+  const trim = (value: string) => {
+    let end = value.length;
+    while (end > 1 && isSep(value[end - 1])) end -= 1;
+    return value.slice(0, end);
+  };
+  const source = trim(sourcePath);
+  const path = trim(candidate);
+  if (!source || !path) return false;
+  if (path === source) return true;
+  if (path.startsWith(source) && isSep(path[source.length] ?? '')) {
+    // `..` would climb back out of the source.
+    return !path
+      .slice(source.length)
+      .split(/[/\\]+/)
+      .includes('..');
+  }
+
+  const cut = Math.max(source.lastIndexOf('/'), source.lastIndexOf('\\'));
+  const repoName = (cut >= 0 ? source.slice(cut + 1) : source) || 'repo';
+  const repoKey = `${repoName}-${shortHash(source)}`;
+  const segments = path.split(/[/\\]+/).filter(Boolean);
+  if (segments.includes('..')) return false;
+  const [root, sub] = WORKTREE_ROOT_SEGMENTS;
+  for (let i = 0; i + 3 < segments.length; i += 1) {
+    if (segments[i] === root && segments[i + 1] === sub) return segments[i + 2] === repoKey;
+  }
+
+  // The sibling layout a device without a reported home still gets
+  // (`<parent>/<repoName>-<branch>`). Its name carries no hash, so this is the
+  // name pattern only: a sibling folder named like it is accepted too.
+  if (cut < 0) return false;
+  const parent = source.slice(0, cut);
+  if (!path.startsWith(parent) || !isSep(path[parent.length] ?? '')) return false;
+  const folder = path.slice(parent.length + 1).split(/[/\\]+/)[0] ?? '';
+  return folder.length > repoName.length + 1 && folder.startsWith(`${repoName}-`);
+};

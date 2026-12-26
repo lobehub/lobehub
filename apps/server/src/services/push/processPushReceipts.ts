@@ -34,7 +34,7 @@ export interface ProcessReceiptsResult {
 }
 
 /**
- * Receipt reconciliation worker. Designed to be called from a Vercel cron
+ * Receipt reconciliation worker. Designed to be called from a cron
  * route (in cloud), but is pure with respect to its inputs — pass any
  * `LobeChatDatabase` instance and it works (including in tests).
  *

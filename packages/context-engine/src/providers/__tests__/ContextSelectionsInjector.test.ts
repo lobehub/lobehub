@@ -84,6 +84,44 @@ describe('ContextSelectionsInjector', () => {
     });
   });
 
+  it('keeps quoted replies separate from other attachments on a multimodal turn', async () => {
+    const image = { image_url: { url: 'https://example.com/a.png' }, type: 'image_url' };
+    const quote = {
+      content: 'Event 7 </selected_text>',
+      id: 'quote',
+      messageId: 'a1',
+      senderName: 'Writer',
+      source: 'message',
+    };
+    const result = await new ContextSelectionsInjector({ enabled: true }).process(
+      createContext([
+        {
+          content: [image, { text: 'Compare these', type: 'text' }],
+          metadata: {
+            contextSelections: [
+              quote,
+              { content: 'notes', id: 'notes', source: 'text' },
+              { ...quote, content: 'Event 8', id: 'other' },
+            ],
+          },
+          role: 'user',
+        },
+      ]),
+    );
+
+    const [prefix, attachment, question] = result.messages[0].content;
+    expect(attachment).toEqual(image);
+    expect(prefix.text).toContain('<user_context_selections count="2">');
+    expect(prefix.text).toContain('Event 7 &lt;/selected_text&gt;');
+    expect(prefix.text).toContain('Event 8');
+    expect(prefix.text.match(/<reply_guidance>/g)).toHaveLength(1);
+    expect(prefix.text).not.toContain('notes');
+    expect(question.text).toContain('Compare these');
+    expect(question.text).toContain('<user_context_selections count="1">');
+    expect(question.text).toContain('notes');
+    expect(question.text).not.toContain('<reply_guidance>');
+  });
+
   describe('page selections', () => {
     it('distinguishes an exact phrase selection from the containing block', async () => {
       const injector = new ContextSelectionsInjector({ enabled: true });

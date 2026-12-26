@@ -28,7 +28,7 @@ describe('groupFilterOptions', () => {
   });
 
   it('returns a flat list when no option has a group', () => {
-    const options = [{ value: 'a' }, { value: 'b' }];
+    const options: { group?: string; value: string }[] = [{ value: 'a' }, { value: 'b' }];
     expect(groupFilterOptions(options)).toEqual([
       { kind: 'option', option: { value: 'a' } },
       { kind: 'option', option: { value: 'b' } },

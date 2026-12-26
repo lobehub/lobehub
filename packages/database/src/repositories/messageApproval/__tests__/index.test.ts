@@ -14,7 +14,12 @@ const userId = 'message-approval-repo-user';
 const otherUserId = 'message-approval-repo-other';
 const repo = new MessageApprovalRepo(serverDB, userId);
 
-const pending = { batchId: 'batch-1', itemIndex: 0, operationId: 'op-1', status: 'pending' };
+const pending = {
+  batchId: 'batch-1',
+  itemIndex: 0,
+  operationId: 'op-1',
+  status: 'pending' as const,
+};
 
 const seedPendingTool = async (id: string, owner = userId) => {
   await serverDB.insert(messages).values({ content: 'before', id, role: 'tool', userId: owner });

@@ -8,6 +8,7 @@ import {
   expertiseHits,
   expertiseLessons,
   expertiseRuns,
+  messagePlugins,
   messages,
   projects,
   topics,
@@ -24,7 +25,7 @@ import {
 import type { VerifyCheckDecisionDetail } from '@lobechat/types';
 import { RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
-import { and, asc, count, desc, eq, gt, isNotNull, isNull, max, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, max, sql } from 'drizzle-orm';
 import pMap from 'p-map';
 import { z } from 'zod';
 
@@ -33,7 +34,7 @@ import { ExpertiseModel } from '@/database/models/expertise';
 import { FileModel } from '@/database/models/file';
 import { VerifyEvidenceModel } from '@/database/models/verifyEvidence';
 import type { LobeChatDatabase } from '@/database/type';
-import { notShareVisitorMessage, notShareVisitorTopic } from '@/database/utils/shareVisitor';
+import { notShareVisitorMessage } from '@/database/utils/shareVisitor';
 import { notTrashed } from '@/database/utils/softDelete';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import type { CompletionCallbackParams } from '@/server/services/agentSignal/policies/completionPolicy';
@@ -45,6 +46,15 @@ import { resolveModelReadableFrameUrl } from '@/server/services/verify/modelFram
 import { renderAnnotationRegion } from './annotationRegion';
 import type { ConsolidationResult } from './consolidation';
 import { ExpertiseConsolidationService } from './consolidation';
+import { analyzeCorrections, applyCorrectionGate, type CorrectionMessage } from './correction';
+import {
+  countHistoricalTopics,
+  type HistoricalTopicCursor,
+  type HistoricalTopicSelectionOptions,
+  listHistoricalTopics,
+  listHistoricalTopicSummaries,
+  resolveHistoricalTopicSelection,
+} from './historicalTopics';
 import { resolveExpertiseModelConfig } from './modelConfig';
 import { isProviderAccountError } from './providerAccountError';
 import {
@@ -52,6 +62,7 @@ import {
   findQuotedMessage,
   refineRejectionFields,
 } from './rejectionObservation';
+import { routeObservations } from './routeObservations';
 
 const log = debug('lobe-server:expertise-ingestion');
 
@@ -79,6 +90,9 @@ const AnalysisSchema = z.object({
       observations: z
         .array(
           z.object({
+            // What the listed lesson already constrains that this observation exercises. Empty
+            // means "same topic, nothing more", which no longer counts as grounds to attach.
+            attachBasis: z.string().default(''),
             example: z.string(),
             existingLessonCode: z.string().nullable(),
             layer: z.string().nullable(),
@@ -194,7 +208,12 @@ interface ExpertiseRunDescriptor {
 }
 
 /** An observation ready to persist, after whichever analysis produced it. */
-interface PersistableObservation {
+export interface PersistableObservation {
+  /**
+   * The user correction this observation was read from. One correction yields at most one new
+   * standard: every further new observation from it joins that standard as an example instead.
+   */
+  correctionKey?: string;
   example: string;
   existingLessonCode: string | null;
   layer: string | null;
@@ -320,95 +339,31 @@ export class ExpertiseIngestionService {
     } as const;
   };
 
-  /**
-   * The topics an agent has ever spoken in, resolved through indexes rather than a scan.
-   *
-   * A message belongs to the agent when `messages.agentId` says so, or — for rows written
-   * before messages carried an agent — when the topic itself is the agent's. The naive
-   * `COALESCE(messages.agentId, topics.agentId) = ?` form expresses the same thing but forces
-   * Postgres to walk every message the user owns; both arms here start from an agent index.
-   */
-  private historicalTopicCandidates = (agentId: string) => {
-    const scope = this.workspaceId
-      ? eq(messages.workspaceId, this.workspaceId)
-      : and(eq(messages.userId, this.userId), isNull(messages.workspaceId));
-
-    // Share-visitor topics/messages are billed to the creator but are visitor traffic,
-    // not the creator's own activity — they must never feed self-learning/expertise
-    // ingestion. See `notShareVisitorMessage`/`notShareVisitorTopic` for the shared rule.
-    const byMessageAgent = this.db
-      .select({ topicId: messages.topicId })
-      .from(messages)
-      .innerJoin(topics, and(eq(topics.id, messages.topicId), notTrashed(topics.isDeleted)))
-      .where(
-        and(
-          scope,
-          eq(messages.agentId, agentId),
-          isNotNull(messages.topicId),
-          notTrashed(messages.isDeleted),
-          notShareVisitorMessage(),
-        ),
-      );
-    const byTopicAgent = this.db
-      .select({ topicId: messages.topicId })
-      .from(messages)
-      .innerJoin(topics, eq(topics.id, messages.topicId))
-      .where(
-        and(
-          scope,
-          isNull(messages.agentId),
-          eq(topics.agentId, agentId),
-          notTrashed(messages.isDeleted),
-          notTrashed(topics.isDeleted),
-          notShareVisitorTopic(),
-        ),
-      );
-
-    return byMessageAgent.union(byTopicAgent).as('historical_topic_candidates');
-  };
+  private get historyScope() {
+    return { userId: this.userId, workspaceId: this.workspaceId };
+  }
 
   /** Lists existing conversations owned by this agent for an explicit historical backfill. */
   listHistoricalTopics = async (
     agentId: string,
-    options: { cursor?: { lastActivityAt: Date; topicId: string }; limit?: number } = {},
-  ) => {
-    const candidates = this.historicalTopicCandidates(agentId);
-    const scope = this.workspaceId
-      ? eq(messages.workspaceId, this.workspaceId)
-      : and(eq(messages.userId, this.userId), isNull(messages.workspaceId));
+    options: { cursor?: HistoricalTopicCursor; limit?: number } = {},
+  ) => listHistoricalTopics(this.db, this.historyScope, agentId, options);
 
-    const lastActivity = max(messages.createdAt);
-    return this.db
-      .select({
-        lastActivityAt: max(messages.createdAt),
-        topicId: sql<string>`${messages.topicId}`,
-      })
-      .from(messages)
-      .innerJoin(candidates, eq(candidates.topicId, messages.topicId))
-      .where(and(scope, notTrashed(messages.isDeleted)))
-      .groupBy(messages.topicId)
-      .having(
-        options.cursor
-          ? or(
-              gt(lastActivity, options.cursor.lastActivityAt),
-              and(
-                eq(lastActivity, options.cursor.lastActivityAt),
-                gt(messages.topicId, options.cursor.topicId),
-              ),
-            )
-          : undefined,
-      )
-      .limit(options.limit ?? 50)
-      .orderBy(asc(max(messages.createdAt)), asc(messages.topicId));
-  };
+  /** Lists candidate topics newest-first for the warm-up topic picker. */
+  listHistoricalTopicSummaries = async (
+    agentId: string,
+    options: { cursor?: HistoricalTopicCursor; limit?: number; search?: string } = {},
+  ) => listHistoricalTopicSummaries(this.db, this.historyScope, agentId, options);
+
+  /** Validates and orders a bounded warm-up subset (explicit topicIds or recent limit). */
+  resolveHistoricalTopicSelection = async (
+    agentId: string,
+    options: HistoricalTopicSelectionOptions,
+  ) => resolveHistoricalTopicSelection(this.db, this.historyScope, agentId, options);
 
   /** Counts historical topics so the UI can explain the scope before scheduling the backfill. */
-  countHistoricalTopics = async (agentId: string) => {
-    const candidates = this.historicalTopicCandidates(agentId);
-    const [row] = await this.db.select({ count: count() }).from(candidates);
-
-    return row?.count ?? 0;
-  };
+  countHistoricalTopics = async (agentId: string) =>
+    countHistoricalTopics(this.db, this.historyScope, agentId);
 
   /**
    * Imports one old topic with a stable key, so retrying the workflow cannot duplicate runs.
@@ -432,9 +387,21 @@ export class ExpertiseIngestionService {
   };
 
   /** Local-runtime fallback for the durable workflow used in queue deployments. */
-  ingestHistory = async (agentId: string) => {
+  ingestHistory = async (agentId: string, options: HistoricalTopicSelectionOptions = {}) => {
     let ingested = 0;
     let scanned = 0;
+
+    if (options.topicIds?.length || options.limit) {
+      const selected = await this.resolveHistoricalTopicSelection(agentId, options);
+      for (const topic of selected) {
+        const result = await this.ingestHistoricalTopic(agentId, topic.topicId);
+        ingested += result.ingested;
+        scanned += 1;
+        if (result.reason === 'provider-account-error') return { ingested, scanned };
+      }
+      return { ingested, scanned };
+    }
+
     let cursor: { lastActivityAt: Date; topicId: string } | undefined;
     while (true) {
       const topicRows = await this.listHistoricalTopics(agentId, { cursor, limit: 50 });
@@ -507,35 +474,80 @@ export class ExpertiseIngestionService {
     );
     const analysis = AnalysisSchema.parse(raw);
     // Read once for every observation; the self-review path hands over its own serialized
-    // context, so the topic's messages are looked up here rather than taken from it.
-    const quoted = analysis.domains.some((result) =>
-      result.observations.some((observation) => observation.quote.trim()),
-    )
-      ? await this.readTopicMessages(input.topicId, MAX_QUOTE_LOOKUP_MESSAGES)
-      : [];
+    // context, so the topic's messages are looked up here rather than taken from it. Read even
+    // when no observation quotes, because corrections and failed turns are found in them too.
+    const turns = await this.readTopicTurns(input.topicId);
+    const corrections = analyzeCorrections(turns);
+    const newestFirst = [...turns].reverse();
     let ingested = 0;
+    let incidentsLogged = false;
 
     for (const result of analysis.domains) {
       const domain = domains.find((item) => item.id === result.domainId);
       if (!domain || !result.matches) continue;
+      const gate = applyCorrectionGate(
+        result.observations.map(({ attachBasis, quote, ...observation }) => ({
+          ...observation,
+          // Attaching needs a stated basis; without one the observation is judged on its own
+          // title, which still lands on an identical rule but no longer on a merely nearby one.
+          existingLessonCode: attachBasis.trim() ? observation.existingLessonCode : null,
+          sourceMessageId: findQuotedMessage(newestFirst, quote),
+        })),
+        corrections,
+      );
+      if (gate.incidents.length > 0 && !incidentsLogged) {
+        incidentsLogged = true;
+        log(
+          'topic %s: %d turn(s) ended in a provider/tool failure, not learned: %o',
+          input.topicId,
+          gate.incidents.length,
+          gate.incidents,
+        );
+      }
+      if (gate.overridden > 0 || gate.dropped > 0) {
+        log(
+          'topic %s domain %s: %d pass relabelled violation, %d dropped on failed turns',
+          input.topicId,
+          domain.id,
+          gate.overridden,
+          gate.dropped,
+        );
+      }
+      // Everything this domain saw rested on a failed turn: leave no run, so the platform's
+      // failure is neither a lesson nor a data point on the curve.
+      if (result.observations.length > 0 && gate.observations.length === 0) continue;
+      const reflectionKey = input.ingestionKey
+        ? `topic:${input.topicId}:${input.ingestionKey}`
+        : `topic:${input.topicId}:operation:${input.operationId}`;
+      const routed = await routeObservations(
+        { db: this.db, userId: this.userId, workspaceId: this.workspaceId },
+        {
+          agentId: input.agentId,
+          keyPrefix: `${reflectionKey}:${domain.id}`,
+          topicId: input.topicId,
+        },
+        gate.observations,
+      );
+      // Everything this domain saw was reference data, now in the agent's reference document:
+      // no lesson to store, so no run either.
+      if (gate.observations.length > 0 && routed.lessons.length === 0) {
+        await routed.record();
+        continue;
+      }
       await this.persistDomainRun({
         domain,
-        observations: result.observations.map((observation) => ({
-          ...observation,
-          sourceMessageId: findQuotedMessage(quoted, observation.quote),
-        })),
+        observations: routed.lessons,
         run: {
           actorId: input.agentId,
           actorType: 'agent',
           hadHumanInLoop: topicContext.hadHumanInLoop,
           operationId: input.operationId,
-          reflectionKey: input.ingestionKey
-            ? `topic:${input.topicId}:${input.ingestionKey}`
-            : `topic:${input.topicId}:operation:${input.operationId}`,
+          reflectionKey,
           subjectId: input.topicId,
           subjectType: 'topic',
         },
       });
+      await routed.record();
       ingested += 1;
     }
 
@@ -856,7 +868,14 @@ export class ExpertiseIngestionService {
     if (!topic) return [];
 
     return this.db.query.messages.findMany({
-      columns: { content: true, createdAt: true, id: true, role: true },
+      columns: {
+        content: true,
+        createdAt: true,
+        error: true,
+        id: true,
+        metadata: true,
+        role: true,
+      },
       limit,
       orderBy: [desc(messages.createdAt)],
       where: and(
@@ -870,6 +889,34 @@ export class ExpertiseIngestionService {
         notShareVisitorMessage(),
       ),
     });
+  };
+
+  /**
+   * The topic's main-thread messages oldest first, each marked when its turn failed at the
+   * provider or tool layer: an error on the message itself, a tool result reported unsuccessful,
+   * or an error on the tool call.
+   */
+  private readTopicTurns = async (topicId: string): Promise<CorrectionMessage[]> => {
+    const rows = [...(await this.readTopicMessages(topicId, MAX_QUOTE_LOOKUP_MESSAGES))].reverse();
+    const toolIds = rows.filter((row) => row.role === 'tool').map((row) => row.id);
+    const failedTools =
+      toolIds.length > 0
+        ? await this.db
+            .select({ id: messagePlugins.id })
+            .from(messagePlugins)
+            .where(and(inArray(messagePlugins.id, toolIds), isNotNull(messagePlugins.error)))
+        : [];
+    const failedToolIds = new Set(failedTools.map((row) => row.id));
+
+    return rows.map((row) => ({
+      content: row.content,
+      failed:
+        Boolean(row.error) ||
+        (row.metadata as { toolResultSuccess?: boolean } | null)?.toolResultSuccess === false ||
+        failedToolIds.has(row.id),
+      id: row.id,
+      role: row.role,
+    }));
   };
 
   private persistDomainRun = async (input: {
@@ -945,6 +992,8 @@ export class ExpertiseIngestionService {
       }
       const countedLessonIds = new Set<string>();
       const touchedLessonIds = new Set<string>();
+      // The one standard each correction was allowed to open in this run.
+      const lessonByCorrection = new Map<string, string>();
 
       // One observation yields one hit per rejection it cites, so hitCount stays a count of real
       // violations; an observation with no cited source (the topic path) still yields one.
@@ -972,7 +1021,11 @@ export class ExpertiseIngestionService {
       };
 
       for (const observation of input.observations) {
-        const matchedId = matchLesson(observation, { byCode, byTitle });
+        const matchedId =
+          matchLesson(observation, { byCode, byTitle }) ??
+          (observation.correctionKey
+            ? lessonByCorrection.get(observation.correctionKey)
+            : undefined);
         if (!matchedId) {
           newCount += 1;
           const lessonId = randomUUID();
@@ -1013,6 +1066,8 @@ export class ExpertiseIngestionService {
           });
           byCode.set(code, lessonId);
           byTitle.set(normalizeLessonTitle(observation.title), lessonId);
+          if (observation.correctionKey)
+            lessonByCorrection.set(observation.correctionKey, lessonId);
           countedLessonIds.add(lessonId);
           touchedLessonIds.add(lessonId);
           await writeHits(lessonId, observation);

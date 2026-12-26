@@ -5,6 +5,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./agentCliJob": "./src/scan/agentCliJob.ts",
     "./askUser": "./src/askUser/index.ts",
     "./builtinMcp": "./src/builtinMcp/index.ts",
     "./claudeCodePermission": "./src/adapters/claudeCode/permission/index.ts",
@@ -16,6 +17,7 @@
     "./codexAppServerParams": "./src/adapters/codex/appServer/params.ts",
     "./codexPlanMode": "./src/adapters/codex/planMode.ts",
     "./connectAgent": "./src/connectAgent.ts",
+    "./localSkillAgents": "./src/localSkillAgents.ts",
     "./models": "./src/models/index.ts",
     "./processFailure": "./src/spawn/classifyProcessFailure.ts",
     "./protocol": "./src/protocol/index.ts",

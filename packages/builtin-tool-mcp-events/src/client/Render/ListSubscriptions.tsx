@@ -1,9 +1,12 @@
 'use client';
 
+import {
+  ToolResult,
+  ToolResultEmpty,
+  ToolResultList,
+  ToolResultSection,
+} from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Flexbox, Text } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -13,53 +16,53 @@ import SubscriptionSummary from '../components/SubscriptionSummary';
 import ToolError from '../components/ToolError';
 import { getToolError } from '../toolError';
 
-const styles = stylex.create({
-  row: {
-    paddingBlock: '8px',
-    borderBlockEndWidth: '1px',
-    borderBlockEndStyle: 'solid',
-    borderBlockEndColor: { 'default': cssVar.colorBorderSecondary, ':last-child': 'transparent' },
-  },
-});
-
 /**
- * The subscriptions of this topic, or of the whole agent, one line each, with the way to manage
- * them. An agent-wide row also says which topic its events run in.
+ * The subscriptions of this topic, or of the whole agent, a row each, with the way to
+ * manage them. An agent-wide one also says which topic its events run in.
  */
 const ListSubscriptionsRender = memo<
   BuiltinRenderProps<ListSubscriptionsArgs, ListSubscriptionsState>
 >(({ args, pluginError, pluginState }) => {
   const { t } = useTranslation('plugin');
   const error = getToolError(pluginState, pluginError);
-  if (error) return <ToolError error={error} />;
-  if (!pluginState?.subscriptions) return null;
+  const subscriptions = pluginState?.subscriptions;
 
-  const { subscriptions } = pluginState;
-  if (subscriptions.length === 0)
+  if (error)
     return (
-      <Text style={{ fontSize: 13 }} type={'secondary'}>
-        {t(
-          (pluginState.scope ?? args?.scope) === 'agent'
-            ? 'builtins.lobe-mcp-events.render.listAgentEmpty'
-            : 'builtins.lobe-mcp-events.render.listEmpty',
-        )}
-      </Text>
+      <ToolResult>
+        <ToolResultSection>
+          <ToolError error={error} />
+        </ToolResultSection>
+      </ToolResult>
     );
+  if (!subscriptions) return null;
 
   return (
-    <Flexbox gap={6} paddingBlock={4}>
-      <Flexbox>
-        {subscriptions.map((subscription) => (
-          <div key={subscription.id} {...stylex.props(styles.row)}>
-            <SubscriptionSummary subscription={subscription} />
-          </div>
-        ))}
-      </Flexbox>
-      <ManageLink />
-    </Flexbox>
+    <ToolResult>
+      {subscriptions.length === 0 ? (
+        <ToolResultEmpty>
+          {t(
+            (pluginState.scope ?? args?.scope) === 'agent'
+              ? 'builtins.builtin-mcp-events.render.listAgentEmpty'
+              : 'builtins.builtin-mcp-events.render.listEmpty',
+          )}
+        </ToolResultEmpty>
+      ) : (
+        <>
+          <ToolResultList>
+            {subscriptions.map((subscription) => (
+              <SubscriptionSummary key={subscription.id} subscription={subscription} />
+            ))}
+          </ToolResultList>
+          <ToolResultSection>
+            <ManageLink />
+          </ToolResultSection>
+        </>
+      )}
+    </ToolResult>
   );
 });
 
-ListSubscriptionsRender.displayName = 'McpEventsListSubscriptionsRender';
+ListSubscriptionsRender.displayName = 'ListSubscriptionsRender';
 
 export default ListSubscriptionsRender;

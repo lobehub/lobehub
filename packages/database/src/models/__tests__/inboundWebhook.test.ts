@@ -130,8 +130,11 @@ describe('InboundWebhookModel secret handling and validation', () => {
     await expect(
       model.update(row.id, { config: { eventName: 'changed' } } as InboundWebhookPatch),
     ).rejects.toThrow();
-    expect((await model.findById(row.id))?.config.eventName).toBe('issue.created');
-    expect((await model.findById(row.id))?.state).toEqual({});
+    const reloaded = await model.findById(row.id);
+    expect(reloaded?.kind === 'mcp_events' ? reloaded.config.eventName : undefined).toBe(
+      'issue.created',
+    );
+    expect(reloaded?.state).toEqual({});
   });
 
   it('strips new remote delivery-health fields while validating known state fields', async () => {
@@ -442,13 +445,17 @@ describe('InboundWebhookModel maintenance and quotas', () => {
   });
 
   it('applies topic and user limits, including subscriptions being created or deleted', async () => {
-    await model.createWithLimits(input({ status: 'deleting' }), { topic: 1, user: 2 });
-    await expect(model.createWithLimits(input(), { topic: 1, user: 2 })).rejects.toBeInstanceOf(
-      InboundWebhookLimitError,
-    );
-    await model.createWithLimits(input({ topicId: null }), { topic: 1, user: 2 });
+    await model.createWithLimits(input({ status: 'deleting' }), {
+      perMember: 50,
+      topic: 1,
+      user: 2,
+    });
     await expect(
-      model.createWithLimits(input({ topicId: null }), { topic: 1, user: 2 }),
+      model.createWithLimits(input(), { perMember: 50, topic: 1, user: 2 }),
+    ).rejects.toBeInstanceOf(InboundWebhookLimitError);
+    await model.createWithLimits(input({ topicId: null }), { perMember: 50, topic: 1, user: 2 });
+    await expect(
+      model.createWithLimits(input({ topicId: null }), { perMember: 50, topic: 1, user: 2 }),
     ).rejects.toMatchObject({ code: 'limit_reached', message: expect.stringContaining('user') });
   });
 
@@ -492,7 +499,9 @@ describe('InboundWebhookModel maintenance and quotas', () => {
 
   it('serializes quota checks from simultaneous subscription requests', async () => {
     const results = await Promise.allSettled(
-      Array.from({ length: 4 }, () => model.createWithLimits(input(), { topic: 2, user: 2 })),
+      Array.from({ length: 4 }, () =>
+        model.createWithLimits(input(), { perMember: 50, topic: 2, user: 2 }),
+      ),
     );
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(2);
     expect(await model.query({ includeHidden: true })).toHaveLength(2);

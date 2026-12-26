@@ -26,6 +26,25 @@ describe('createResourceContentPreview', () => {
     expect(result).toHaveLength(240);
   });
 
+  it('keeps a code-language frontmatter block as plain text instead of evaluating it', () => {
+    const probe = '__resourcePreviewFrontmatterProbe';
+    delete (globalThis as Record<string, unknown>)[probe];
+
+    const result = createResourceContentPreview({
+      content: [
+        '---js',
+        `(globalThis.${probe} = true, { title: 'Injected' })`,
+        '---',
+        'Document body',
+      ].join('\n'),
+      fileType: 'custom/document',
+      title: 'Doc',
+    });
+
+    expect((globalThis as Record<string, unknown>)[probe]).toBeUndefined();
+    expect(result).toContain('Document body');
+  });
+
   it('removes a duplicated page title and returns null for empty content', () => {
     expect(
       createResourceContentPreview({

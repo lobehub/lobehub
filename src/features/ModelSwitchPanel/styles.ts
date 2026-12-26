@@ -85,7 +85,8 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
     background: ${cssVar.colorFillTertiary};
   `,
   footer: css`
-    border-block-start: 1px solid ${cssVar.colorBorderSecondary};
+    /* colorBorderSecondary equals the popup background in dark theme, so it would not show */
+    border-block-start: 1px solid ${cssVar.colorSplit};
   `,
   toolbar: css`
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};

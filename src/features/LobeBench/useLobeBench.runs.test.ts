@@ -23,13 +23,18 @@ vi.mock('@/store/eval', () => ({ useEvalStore: vi.fn() }));
 vi.mock('@lobehub/ui', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
-const runs = (count: number, prefix = 'run') =>
-  Array.from({ length: count }, (_, index) => ({
-    createdAt: new Date(Date.UTC(2026, 0, 1, 0, count - index)).toISOString(),
-    id: `${prefix}-${index}`,
-    name: `${prefix} ${index}`,
-    status: index % 2 ? 'pending' : 'running',
-  })) as AgentEvalRunListItem[];
+const runs = (count: number, prefix = 'run'): AgentEvalRunListItem[] =>
+  Array.from({ length: count }, (_, index) => {
+    const createdAt = new Date(Date.UTC(2026, 0, 1, 0, count - index));
+    return {
+      createdAt,
+      datasetId: `${prefix}-dataset`,
+      id: `${prefix}-${index}`,
+      name: `${prefix} ${index}`,
+      status: index % 2 ? 'pending' : 'running',
+      updatedAt: createdAt,
+    };
+  });
 
 const pageResponse = (items: AgentEvalRunListItem[], limit = 50, offset = 0) => {
   const data = items.slice(offset, offset + limit);

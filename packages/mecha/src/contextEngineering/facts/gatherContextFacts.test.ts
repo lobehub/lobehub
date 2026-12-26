@@ -16,6 +16,10 @@ const request = (overrides: Partial<ContextFactRequest> = {}): ContextFactReques
   ...overrides,
 });
 
+const discovery = (identifier: string) => ({
+  availableTools: [{ description: 'Tool description', identifier, name: identifier }],
+});
+
 const message = (content: string) =>
   ({ content, createdAt: 0, id: 'm', role: 'user', updatedAt: 0 }) as never;
 
@@ -106,7 +110,7 @@ describe('gatherContextFacts', () => {
 
     it('keeps an existing topic plan available before Lobe Agent is activated', async () => {
       const facts = await gatherContextFacts(
-        request({ discoverableTools: [{ identifier: 'lobe-agent' }] }),
+        request({ toolDiscoveryConfig: discovery('lobe-agent') }),
         providers,
       );
 
@@ -123,7 +127,100 @@ describe('gatherContextFacts', () => {
   });
 
   describe('credentials and Composio', () => {
-    it('lists credentials for the run scope only when the creds tool is enabled', async () => {
+    it('limits discovery and activation to this agent without changing the shared vault', async () => {
+      const vault = [
+        { description: 'Deploy staging', key: 'infra', name: 'Infra CLI', type: 'kv-env' as const },
+        { key: 'ledger', name: 'Reports', type: 'file' as const },
+      ];
+      const gather = (disabledCredentialKeys?: string[]) =>
+        gatherContextFacts(
+          request({
+            agent: { chatConfig: { disabledCredentialKeys } },
+            enabledToolIds: ['lobe-creds'],
+            toolDiscoveryConfig: discovery('lobe-creds'),
+          }),
+          { listCredentials: async () => vault },
+        );
+
+      const one = await gather(['infra']);
+      expect(one.toolDiscoveryConfig?.availableTools?.[0].description).toContain('Reports');
+      expect(one.variables.CREDS_LIST).toContain('ledger');
+      expect(JSON.stringify(one)).not.toMatch(/infra|Infra CLI|Deploy staging/);
+      const none = await gather(['infra', 'ledger']);
+      expect(none.variables.CREDS_LIST).toBe('No credentials are enabled for this agent.');
+      expect(none.toolDiscoveryConfig?.availableTools?.[0].description).not.toContain('Reports');
+      for (const keys of [undefined, [], ['retired']]) {
+        const all = await gather(keys);
+        expect(all.toolDiscoveryConfig?.availableTools?.[0].description).toContain(
+          'Deploy staging',
+        );
+        expect(all.variables.CREDS_LIST).toContain('infra');
+        expect(all.variables.CREDS_LIST).toContain('ledger');
+      }
+    });
+
+    it('previews names and usage notes before activation, then supplies keys only to the enabled tool', async () => {
+      const toolDiscoveryConfig = discovery('lobe-creds');
+      const listCredentials = vi.fn(async () => [
+        {
+          description: 'Check staging deployments',
+          key: 'infra-private-key',
+          name: 'infra CLI',
+          ownerDisplayName: 'Private owner',
+          type: 'kv-env' as const,
+          values: { TOKEN: 'secret-sentinel' },
+        },
+        { key: 'second-key', name: 'Reports', type: 'file' as const },
+      ]);
+      const base = { toolDiscoveryConfig, workspaceId: 'ws_1' };
+      const before = await gatherContextFacts(request(base), { listCredentials });
+      expect(listCredentials).toHaveBeenCalledWith({ workspaceId: 'ws_1' });
+      const preview = before.toolDiscoveryConfig?.availableTools?.[0].description;
+      expect(preview).toContain('Tool description');
+      expect(preview).toContain('infra CLI');
+      expect(preview).toContain('Check staging deployments');
+      expect(preview).toContain('Reports');
+      expect(preview).not.toMatch(/infra-private-key|second-key|Private owner|secret-sentinel/);
+      expect(before.variables.CREDS_LIST).toBe('');
+      expect(toolDiscoveryConfig).toEqual(discovery('lobe-creds'));
+
+      const after = await gatherContextFacts(request({ ...base, enabledToolIds: ['lobe-creds'] }), {
+        listCredentials,
+      });
+      expect(listCredentials).toHaveBeenCalledTimes(2);
+      expect(after.toolDiscoveryConfig).toEqual(before.toolDiscoveryConfig);
+      expect(after.variables.CREDS_LIST).toContain('infra-private-key');
+      expect(after.variables.CREDS_LIST).not.toContain('secret-sentinel');
+    });
+
+    it.each([
+      { disabledPluginIds: ['lobe-creds'] },
+      { shareVisitor: { agentId: 'agt_1', visitorUserId: 'visitor' } },
+    ])('does not read vault metadata for a restricted run %o', async (restriction) => {
+      const listCredentials = vi.fn();
+      const toolDiscoveryConfig = discovery('lobe-creds');
+      const facts = await gatherContextFacts(request({ ...restriction, toolDiscoveryConfig }), {
+        listCredentials,
+      });
+      expect(listCredentials).not.toHaveBeenCalled();
+      expect(facts.toolDiscoveryConfig).toEqual(toolDiscoveryConfig);
+      expect(facts.variables.CREDS_LIST).toBe('');
+    });
+
+    it('preserves the original discovery prompt for an empty or unavailable vault', async () => {
+      const toolDiscoveryConfig = discovery('lobe-creds');
+      for (const listCredentials of [
+        vi.fn().mockResolvedValue([]),
+        vi.fn().mockRejectedValue(new Error('offline')),
+      ]) {
+        const facts = await gatherContextFacts(request({ toolDiscoveryConfig }), {
+          listCredentials,
+        });
+        expect(facts.toolDiscoveryConfig).toEqual(toolDiscoveryConfig);
+      }
+    });
+
+    it('lists credential keys for the run scope only when the creds tool is enabled', async () => {
       const listCredentials = vi.fn(async () => [
         { key: 'k', name: 'GitHub', type: 'kv-env' as const },
       ]);
@@ -160,7 +257,7 @@ describe('gatherContextFacts', () => {
       const listConnectedConnectorIds = vi.fn(async () => ['gmail', 'slack']);
 
       const facts = await gatherContextFacts(
-        request({ enabledToolIds: ['lobe-creds'], discoverableTools: [{ identifier: 'gmail' }] }),
+        request({ enabledToolIds: ['lobe-creds'], toolDiscoveryConfig: discovery('gmail') }),
         { listConnectedConnectorIds },
       );
       const list = facts.variables.COMPOSIO_SERVICES_LIST as string;
@@ -190,7 +287,7 @@ describe('gatherContextFacts', () => {
       expect(findAgentDocument).toHaveBeenCalledWith('agt_1', 'doc-1');
       expect(facts.step.documentReferences).toEqual([
         { content: 'Voice rules', documentId: 'doc-1', title: 'Voice' },
-        { documentId: 'doc-2', title: 'X' },
+        { documentId: 'doc-2', notFound: true, title: 'X' },
       ]);
     });
 
@@ -320,6 +417,22 @@ describe('gatherContextFacts', () => {
     });
   });
 
+  it('looks up each referenced topic once for its summary and messages', async () => {
+    const findTopic = vi.fn(async (id: string) => ({ id, title: 'Earlier' }));
+    const listTopicMessages = vi.fn(async () => [{ content: 'recent note', role: 'user' }]);
+
+    const facts = await gatherContextFacts(
+      request({ messages: [message('<refer_topic name="Earlier" id="tpc_ref" />')] }),
+      { findTopic, listTopicMessages },
+    );
+
+    expect(facts.step.topicReferences?.[0]?.recentMessages).toEqual([
+      { content: 'recent note', role: 'user' },
+    ]);
+    // The current topic once for its title, the referenced one once for both reads.
+    expect(findTopic.mock.calls.map(([id]) => id)).toEqual(['tpc_1', 'tpc_ref']);
+  });
+
   it('skips topic references already present in the messages', async () => {
     const findTopic = vi.fn();
     await gatherContextFacts(
@@ -341,7 +454,7 @@ describe('gatherContextFacts', () => {
     expect(plain.agentDocuments).toEqual([{ id: 'doc-of-agt_1' }]);
 
     const building = await gatherContextFacts(
-      request({ editingAgentId: 'agt_edit', enabledToolIds: ['lobe-agent-builder'] }),
+      request({ editingAgentId: 'agt_edit', enabledToolIds: ['builtin-agent-builder'] }),
       { listAgentDocuments },
     );
     expect(building.agentDocuments).toEqual([{ id: 'doc-of-agt_edit' }]);
@@ -415,7 +528,20 @@ describe('gatherContextFacts', () => {
       expect(ctx.availableProviders).toEqual([{ id: 'openai', models: [], name: 'OpenAI' }]);
       const types = new Set(ctx.availablePlugins?.map((p) => p.type));
       expect(types).toEqual(new Set(['builtin', 'composio', 'lobehub-skill', 'custom']));
-      expect(ctx.availablePlugins?.map((p) => p.identifier)).not.toContain('lobe-agent-builder');
+      expect(ctx.availablePlugins?.map((p) => p.identifier)).not.toContain('builtin-agent-builder');
+    });
+
+    it('leaves tools gated off for the user out of the plugin catalog', async () => {
+      const catalog = async (gated: string[]) =>
+        (
+          await gatherContextFacts(request({ enabledToolIds: ['lobe-agent-management'] }), {
+            listGatedToolIds: async () => gated,
+          })
+        ).step.agentManagementContext!.availablePlugins!.map((p) => p.identifier);
+
+      const all = await catalog([]);
+      const gated = all[0];
+      expect(await catalog([gated])).toEqual(all.filter((id) => id !== gated));
     });
 
     // Regression: providers came in database order and only five were kept, so a
@@ -535,7 +661,7 @@ describe('gatherContextFacts', () => {
     expect(tools.find((t) => t.identifier === builtinId)).toMatchObject({ installed: false });
 
     const facts = await gatherContextFacts(
-      request({ editingAgentId: 'agt_edit', enabledToolIds: ['lobe-agent-builder'] }),
+      request({ editingAgentId: 'agt_edit', enabledToolIds: ['builtin-agent-builder'] }),
       {
         getAgentDefinition: async () => ({ plugins: [] }),
         listUninstalledBuiltinIds: async () => [builtinId],
@@ -631,11 +757,11 @@ describe('gatherContextFacts — revoked document reads', () => {
       plugin: {
         apiName: 'readKnowledge',
         arguments: JSON.stringify({ fileIds }),
-        identifier: 'lobe-knowledge-base',
+        identifier: 'builtin-knowledge-base',
       },
       role: 'tool',
       updatedAt: 0,
-    }) as never;
+    }) as unknown as ContextFactRequest['messages'][number];
 
   it('asks the host only about documents the history read', async () => {
     const findRevokedDocumentReads = vi.fn(async () => ({
@@ -683,7 +809,7 @@ describe('gatherContextFacts — revoked document reads', () => {
     await gatherContextFacts(
       request({
         editingAgentId: 'agt_edit',
-        enabledToolIds: ['lobe-agent-builder'],
+        enabledToolIds: ['builtin-agent-builder'],
         messages: [readKnowledge(['docs_a'])],
       }),
       { findRevokedDocumentReads },

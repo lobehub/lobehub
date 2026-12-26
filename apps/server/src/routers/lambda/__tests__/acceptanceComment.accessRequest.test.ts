@@ -2,8 +2,9 @@
 import { randomUUID } from 'node:crypto';
 
 import { type LobeChatDatabase } from '@lobechat/database';
-import { acceptances } from '@lobechat/database/schemas';
+import { acceptances, workspaceMembers, workspaces } from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AcceptanceCommentModel } from '@/database/models/acceptanceComment';
@@ -189,5 +190,109 @@ describe('acceptanceCommentRouter access requests', () => {
         kind: 'access_request' as any,
       }),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+});
+
+/**
+ * In a workspace every member with edit access is a decider, and a decider who
+ * is not the creator may still ask to talk to the creator's agent. That ask is
+ * answered by somebody else — never by the one who asked.
+ */
+describe('acceptanceCommentRouter access requests inside a workspace', () => {
+  let serverDB: LobeChatDatabase;
+  let ownerId: string;
+  let memberId: string;
+  let otherMemberId: string;
+  let workspaceId: string;
+  let acceptanceId: string;
+
+  beforeEach(async () => {
+    serverDB = await getTestDB();
+    testDB = serverDB;
+    ownerId = await createTestUser(serverDB);
+    memberId = await createTestUser(serverDB);
+    otherMemberId = await createTestUser(serverDB);
+
+    const [workspace] = await serverDB
+      .insert(workspaces)
+      .values({ name: 'Delivery team', primaryOwnerId: ownerId, slug: `ws-${ownerId}` })
+      .returning();
+    workspaceId = workspace.id;
+    await serverDB.insert(workspaceMembers).values([
+      { role: 'owner', userId: ownerId, workspaceId },
+      { role: 'member', userId: memberId, workspaceId },
+      { role: 'member', userId: otherMemberId, workspaceId },
+    ]);
+
+    const [acceptance] = await serverDB
+      .insert(acceptances)
+      .values({
+        subjectId: randomUUID(),
+        subjectType: 'standalone',
+        userId: ownerId,
+        visibility: 'private',
+        workspaceId,
+      })
+      .returning();
+    acceptanceId = acceptance.id;
+  });
+
+  afterEach(async () => {
+    await serverDB.delete(workspaces).where(eq(workspaces.id, workspaceId));
+    await cleanupTestUser(serverDB, otherMemberId);
+    await cleanupTestUser(serverDB, memberId);
+    await cleanupTestUser(serverDB, ownerId);
+    vi.clearAllMocks();
+  });
+
+  const caller = (userId: string) =>
+    acceptanceCommentRouter.createCaller({ jwtPayload: { userId }, userId } as any);
+
+  const request = (userId: string) =>
+    caller(userId).requestAccess({ acceptanceId, clientId: `r-${randomUUID()}` });
+
+  const granted = (userId: string) =>
+    new AcceptanceCommentModel(serverDB).hasAccessGrant(acceptanceId, userId, 'collaborate');
+
+  it('refuses a decider granting their own request', async () => {
+    const { data } = await request(memberId);
+
+    await expect(
+      caller(memberId).answerAccessRequest({ decision: 'grant', id: data.id }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(await granted(memberId)).toBe(false);
+  });
+
+  it('lets another decider grant it', async () => {
+    const { data } = await request(memberId);
+
+    await caller(otherMemberId).answerAccessRequest({ decision: 'grant', id: data.id });
+
+    expect(await granted(memberId)).toBe(true);
+  });
+
+  it('shows a grant the requester gave themselves as taken back', async () => {
+    const { data } = await request(memberId);
+    await new AcceptanceCommentModel(serverDB).answerAccessRequest(data.id, 'pending', {
+      decidedByUserId: memberId,
+      permission: 'collaborate',
+      status: 'granted',
+    });
+
+    const { items } = await caller(memberId).list({ acceptanceId });
+
+    expect(items.find((item) => item.id === data.id)?.accessRequest?.status).toBe('revoked');
+  });
+
+  it('still lets a decider drop their own pending request', async () => {
+    const { data } = await request(memberId);
+
+    const { data: answered } = await caller(memberId).answerAccessRequest({
+      decision: 'decline',
+      id: data.id,
+    });
+
+    expect(answered.accessRequest?.status).toBe('declined');
+    expect(await granted(memberId)).toBe(false);
   });
 });

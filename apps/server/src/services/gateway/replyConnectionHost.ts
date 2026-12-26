@@ -13,9 +13,8 @@ import {
  *   (`MessageGatewayClient.sendText` / `startTyping`). Only the Node gateway relays outbound
  *   frames, so the platform must be routed there (`MESSAGE_GATEWAY_NODE_PLATFORMS`).
  *
- * `undefined` when nothing can: serverless without a gateway (the connection would live in the
- * cron invocation, out of reach of the webhook and callback invocations that reply), or a gateway
- * deployment that leaves the platform on the default (Cloudflare) host.
+ * `undefined` when nothing can: a gateway deployment that leaves the platform on the default
+ * (Cloudflare) host.
  */
 export type ReplyConnectionHost = 'in-process' | 'message-gateway';
 
@@ -26,7 +25,7 @@ export const resolveReplyConnectionHost = (platformId: string): ReplyConnectionH
       ? 'message-gateway'
       : undefined;
   }
-  return process.env.VERCEL_ENV ? undefined : 'in-process';
+  return 'in-process';
 };
 
 export const replyConnectionUnavailableMessage = (platformName: string): string =>

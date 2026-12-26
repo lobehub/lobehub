@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { Command } from 'commander';
 
 import { getTrpcClient, type TrpcClient } from '../api/client';
+import { registerCommandWithAliases } from '../utils/commandAlias';
 import { outputJson, printTable } from '../utils/format';
 import { uploadLocalFile } from '../utils/uploadLocalFile';
 import { resolveUrlBuilder, resourcePath } from './resourceUrl';
@@ -15,9 +16,11 @@ interface LinkedTopic {
 }
 
 interface AgentWorkOptions {
+  covers?: string[];
   description?: string;
   file?: string;
   json?: boolean;
+  kind?: string;
   operation?: string;
   title?: string;
   url?: string;
@@ -74,6 +77,14 @@ export function registerWorkCommand(program: Command) {
     )
     .option('--file <path>', 'Local file to upload and register')
     .option('--url <url>', 'http(s) link to register; requires --title')
+    .option(
+      '--covers <path...>',
+      'Local files or folders the link shows; the reply lists them under this card instead of as edited files',
+    )
+    .option(
+      '--kind <kind>',
+      'What the link opens, for the card icon: artboard, checklist, document, report, slides, table, video, webpage or whiteboard',
+    )
     .option('--title <title>', 'Card title (defaults to the file name for --file)')
     .option('--description <text>', 'Card description')
     .option('--operation <id>', 'Defaults to LOBEHUB_OPERATION_ID')
@@ -83,6 +94,8 @@ export function registerWorkCommand(program: Command) {
         throw new Error('Pass exactly one of --file or --url');
       }
       if (options.url && !options.title) throw new Error('--title is required with --url');
+      if (options.covers && !options.url) throw new Error('--covers needs --url');
+      if (options.kind && !options.url) throw new Error('--kind needs --url');
       const operationId = requireOperationId(options);
       const client = await getTrpcClient();
       const text = { description: options.description, operationId, title: options.title };
@@ -91,6 +104,8 @@ export function registerWorkCommand(program: Command) {
       if (options.url) {
         created = await client.work.createAgentWork.mutate({
           ...text,
+          ...(options.covers && { coveredPaths: options.covers }),
+          ...(options.kind && { linkKind: options.kind }),
           title: options.title!,
           type: 'link',
           url: options.url,
@@ -107,38 +122,45 @@ export function registerWorkCommand(program: Command) {
       printWork(created, options, 'Created');
     });
 
-  work
-    .command('update')
-    .argument('<work-id>', 'Id of a Work this agent created with lh work create')
-    .description(
-      [
-        'Add a version to a Work this agent created. Options left out keep their values.',
-        'A link Work keeps its URL; register a new link with lh work create --url.',
-        'Works registered automatically (GitHub, Linear, scanned files) cannot be updated.',
-      ].join('\n'),
-    )
-    .option('--file <path>', 'New content for a file Work')
-    .option('--title <title>', 'New card title')
-    .option('--description <text>', 'New card description')
-    .option('--operation <id>', 'Defaults to LOBEHUB_OPERATION_ID')
-    .option('--json', 'Output JSON')
-    .action(async (workId: string, options: AgentWorkOptions) => {
-      if (!options.file && !options.title && options.description === undefined) {
-        throw new Error('Pass at least one of --file, --title or --description');
-      }
-      const operationId = requireOperationId(options);
-      const client = await getTrpcClient();
-      const fileId = options.file ? (await uploadWorkFile(client, options.file)).fileId : undefined;
+  registerCommandWithAliases(
+    work,
+    'edit',
+    (cmd) =>
+      cmd
+        .argument('<work-id>', 'Id of a Work this agent created with lh work create')
+        .description(
+          [
+            'Add a version to a Work this agent created. Options left out keep their values.',
+            'A link Work keeps its URL; register a new link with lh work create --url.',
+            'Works registered automatically (GitHub, Linear, scanned files) cannot be updated.',
+          ].join('\n'),
+        )
+        .option('--file <path>', 'New content for a file Work')
+        .option('--title <title>', 'New card title')
+        .option('--description <text>', 'New card description')
+        .option('--operation <id>', 'Defaults to LOBEHUB_OPERATION_ID')
+        .option('--json', 'Output JSON')
+        .action(async (workId: string, options: AgentWorkOptions) => {
+          if (!options.file && !options.title && options.description === undefined) {
+            throw new Error('Pass at least one of --file, --title or --description');
+          }
+          const operationId = requireOperationId(options);
+          const client = await getTrpcClient();
+          const fileId = options.file
+            ? (await uploadWorkFile(client, options.file)).fileId
+            : undefined;
 
-      const updated: RegisteredWork = await client.work.updateAgentWork.mutate({
-        description: options.description,
-        fileId,
-        operationId,
-        title: options.title,
-        workId,
-      });
-      printWork(updated, options, 'Updated');
-    });
+          const updated: RegisteredWork = await client.work.updateAgentWork.mutate({
+            description: options.description,
+            fileId,
+            operationId,
+            title: options.title,
+            workId,
+          });
+          printWork(updated, options, 'Updated');
+        }),
+    [{ nameAndArgs: 'update' }],
+  );
 
   work
     .command('delete')

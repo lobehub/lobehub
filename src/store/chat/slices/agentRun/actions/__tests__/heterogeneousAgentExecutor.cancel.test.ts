@@ -169,3 +169,24 @@ describe('heterogeneousAgentExecutor cancellation', () => {
     expect(store.optimisticUpdateMessageContent).not.toHaveBeenCalled();
   });
 });
+
+describe('heterogeneousAgentExecutor run id', () => {
+  /** @example The CLI is missing; after a reload the failed reply still names its run. */
+  it('stores the operation id on a reply whose run fails before any output', async () => {
+    vi.clearAllMocks();
+    setupIpcCapture();
+    mockStartSession.mockRejectedValue(new Error('spawn claude ENOENT'));
+    mockBatchMutate.mockResolvedValue({ results: [], success: true });
+
+    await executeHeterogeneousAgent(() => createMockStore(), defaultParams).catch(() => {});
+    await flush();
+
+    expect(mockBatchMutate.mock.calls.flatMap(([operations]) => operations)).toContainEqual(
+      expect.objectContaining({
+        id: defaultParams.assistantMessageId,
+        type: 'updateMessage',
+        value: { metadata: { operationId: defaultParams.operationId } },
+      }),
+    );
+  });
+});

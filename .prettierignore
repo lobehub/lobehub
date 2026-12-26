@@ -85,6 +85,9 @@ packages/heterogeneous-agents/src/adapters/codex/appServer/protocol/generated.ts
 # generated files (regenerate with `bun run shell:vendor` in apps/desktop)
 apps/desktop/shell/rescue/electron-updater.cjs
 
+# generated files (regenerate with `bun run go:generate`)
+packages/proto/src/gen/
+
 # generated from src/styles/densityScale.ts (regenerate with `pnpm gen:density`)
 src/styles/density.stylex.ts
 src/styles/densityTheme.ts

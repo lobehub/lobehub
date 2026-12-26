@@ -25,6 +25,7 @@ import { matchErrorPattern } from './match';
  */
 const PATTERN_REFINABLE_CODES = new Set<string>([
   AgentRuntimeErrorType.AgentRuntimeError,
+  AgentRuntimeErrorType.HeteroAgentRuntimeError,
   AgentRuntimeErrorType.ProviderBizError,
   AgentRuntimeErrorType.UpstreamHttpError,
   String(ChatErrorType.InternalServerError),
@@ -99,7 +100,11 @@ export const refineErrorCode = (
   if (!errorType || !PATTERN_REFINABLE_CODES.has(errorType)) return undefined;
 
   const matched = matchErrorPattern({ errorType, message, provider });
-  if (matched && matched.code !== errorType) return matched.code;
+  // The generic bucket says less than the dedicated type a CLI failure already has.
+  const demotesCliError =
+    errorType === AgentRuntimeErrorType.HeteroAgentRuntimeError &&
+    matched?.code === AgentRuntimeErrorType.AgentRuntimeError;
+  if (matched && matched.code !== errorType && !demotesCliError) return matched.code;
 
   if (STATUS_REFINABLE_CODES.has(errorType)) {
     const byStatus = codeFromHttpStatus(httpStatus ?? leadingStatusFromMessage(message));

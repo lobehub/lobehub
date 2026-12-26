@@ -1,5 +1,6 @@
 export * from './bedrock';
 export * from './events';
+export * from './fuse';
 export * from './google';
 export * from './model';
 export * from './ollama';

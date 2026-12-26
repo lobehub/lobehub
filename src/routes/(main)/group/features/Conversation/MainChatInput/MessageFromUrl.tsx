@@ -11,14 +11,16 @@ import { usePermission } from '@/hooks/usePermission';
 /**
  * MessageFromUrl
  *
- * Handles sending messages from URL query parameters.
- * Uses ConversationStore for input and send operations.
+ * Handles `?message=` on a group conversation URL: the text fills the composer
+ * and waits for the user to press Send. Nothing in the app opens a group with
+ * a message to send (see `urlMessageSend` for the agent counterpart).
  */
 const MessageFromUrl = () => {
-  const [sendMessage, agentId, topicId] = useConversationStore((s) => [
-    s.sendMessage,
+  const [agentId, topicId, editor, updateInputMessage] = useConversationStore((s) => [
     s.context.agentId,
     s.context.topicId,
+    s.editor,
+    s.updateInputMessage,
   ]);
   const { topicId: routeTopicId } = useParams<{ topicId?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -38,7 +40,7 @@ const MessageFromUrl = () => {
     const message = searchParams.get('message');
     if (!message) return;
 
-    // Wait for agentId to be available before sending
+    // Wait for agentId to be available
     if (!agentId) return;
     // A topic URL's message belongs to that topic; sending before the
     // conversation has switched to it would start a new topic instead.
@@ -46,6 +48,9 @@ const MessageFromUrl = () => {
 
     if (!canCreate) return;
     if (isAccessLoading) return;
+
+    // Filling the composer needs the editor mounted.
+    if (canUseResource && !editor) return;
 
     hasProcessedRef.current = true;
 
@@ -59,15 +64,20 @@ const MessageFromUrl = () => {
       { replace: true },
     );
 
-    // View-only: consume the param (so it doesn't linger in the URL) but never send.
+    // View-only: consume the param (so it doesn't linger in the URL), leave the composer alone.
     if (!canUseResource) return;
 
-    // Send the message
-    sendMessage({ message });
+    if (!editor) return;
+    // setDocument alone does not fire the change handler that keeps
+    // inputMessage in sync, so Send would stay disabled without the update.
+    editor.setDocument('markdown', message);
+    updateInputMessage(message);
+    editor.focus();
   }, [
     searchParams,
     setSearchParams,
-    sendMessage,
+    editor,
+    updateInputMessage,
     agentId,
     canCreate,
     canUseResource,

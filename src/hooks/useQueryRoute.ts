@@ -6,6 +6,11 @@ import { useMemo } from 'react';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 
 interface QueryRouteOptions {
+  /**
+   * Render the new route synchronously instead of in a transition, for a caller whose very next
+   * store update would otherwise paint against the old route for a few frames.
+   */
+  flushSync?: boolean;
   hash?: string;
   query?: ParsedQuery;
   replace?: boolean;
@@ -42,7 +47,10 @@ export const useQueryRoute = () => {
       },
       replace: (url: string, options: QueryRouteOptions = {}) => {
         const prevQuery = qs.parse(window.location.search);
-        return navigate(genHref({ prevQuery, url, ...options }), { replace: true });
+        return navigate(genHref({ prevQuery, url, ...options }), {
+          replace: true,
+          ...(options.flushSync && { flushSync: true }),
+        });
       },
     }),
     [navigate],

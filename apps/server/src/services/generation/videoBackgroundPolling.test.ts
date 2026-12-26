@@ -310,6 +310,28 @@ describe('videoBackgroundPolling', () => {
       );
     });
 
+    it('polls a visitor video without reading any stored credentials or refunding a competing webhook', async () => {
+      const visitorShare = {
+        agentId: 'agent',
+        shareId: 'share',
+        visitorUserId: mockParams.userId,
+        workspaceId: 'ws',
+      };
+      mockModelRuntime.handlePollVideoStatus.mockResolvedValue(createSuccessfulPollResult());
+      vi.mocked(AsyncTaskModel.claimVideoCompletion).mockResolvedValueOnce(false);
+      await processBackgroundVideoPolling(mockDb, {
+        ...mockParams,
+        provider: 'lobehub',
+        spendOrigin: { visitorShare },
+        workspaceId: 'ws',
+      });
+      const args = vi.mocked(initModelRuntimeFromDB).mock.calls[0];
+      expect(args.slice(1, 4)).toEqual([mockParams.userId, 'lobehub', 'ws']);
+      await expect(args[4]?.()).resolves.toBeUndefined();
+      expect(chargeAfterGenerate).not.toHaveBeenCalled();
+      expect(mockAsyncTaskModel.update).not.toHaveBeenCalled();
+    });
+
     it('should skip a polling result already claimed by a webhook', async () => {
       mockModelRuntime.handlePollVideoStatus.mockResolvedValue(createSuccessfulPollResult());
       vi.mocked(AsyncTaskModel.claimVideoCompletion).mockResolvedValueOnce(false);

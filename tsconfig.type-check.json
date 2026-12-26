@@ -13,11 +13,7 @@
     "knip.ts",
     "packages/alint/fixtures/**",
     "packages/*/alint/fixtures/**",
-    "**/*.test.ts",
-    "**/*.test.tsx",
-    "**/__tests__/**",
-    "**/__mocks__/**",
-    "tests/**"
+    "apps/server/src/routers/lambda/aiAgent/hetero.control.integration.test.ts"
   ],
   "extends": "./tsconfig.json",
   "references": [

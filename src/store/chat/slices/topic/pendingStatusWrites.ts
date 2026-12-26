@@ -16,10 +16,11 @@ const PENDING_STATUS_TTL_MS = 15_000;
  * indefinitely.
  */
 export class PendingTopicStatusWrites {
-  #writes = new Map<string, { expiresAt: number; status: ChatTopicStatus }>();
+  #writes = new Map<string, { expiresAt: number; pinnedAt: number; status: ChatTopicStatus }>();
 
   pin = (topicId: string, status: ChatTopicStatus) => {
-    this.#writes.set(topicId, { expiresAt: Date.now() + PENDING_STATUS_TTL_MS, status });
+    const now = Date.now();
+    this.#writes.set(topicId, { expiresAt: now + PENDING_STATUS_TTL_MS, pinnedAt: now, status });
   };
 
   drop = (topicId: string) => {
@@ -45,10 +46,21 @@ export class PendingTopicStatusWrites {
       this.#writes.delete(item.id);
       return item;
     }
+    // While a terminal pin holds, a live-run signal from a run that started
+    // before the pin predates the local run end even when the status already
+    // matches (a list read in flight while this tab followed a run started
+    // elsewhere returns `active` plus the marker's run start): it must not
+    // read as running elsewhere (`isTopicRunningOnServer`). A run that started
+    // after the pin is a new one and keeps its signal.
+    const clearRunSignal =
+      pending.status !== 'running' &&
+      item.runStartedAt != null &&
+      !(new Date(item.runStartedAt).getTime() > pending.pinnedAt);
     if (item.status === pending.status) {
       if (source === 'server') this.#writes.delete(item.id);
-      return item;
+      return clearRunSignal ? { ...item, runStartedAt: null } : item;
     }
+    if (clearRunSignal) return { ...item, runStartedAt: null, status: pending.status };
     return { ...item, status: pending.status };
   };
 

@@ -185,7 +185,8 @@ export class MessageController extends BaseController {
   /** The message as `GET /messages/:id` answers it, after a write. */
   private async readBack(c: Context, id: string) {
     const db = await this.getDatabase();
-    return new MessageService(db, this.getUserId(c)!, this.getWorkspaceId(c)).getMessageById(id);
+    // The edit already asserted `use` on the message, so the read-back skips `view`.
+    return new MessageService(db, this.getUserId(c)!, this.getWorkspaceId(c)).getWrittenMessage(id);
   }
 
   /**

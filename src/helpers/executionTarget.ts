@@ -92,8 +92,8 @@ export interface ResolveExecutionTargetOptions {
    * `local` (in-process IPC) is unreachable from the cloud bot server — so a
    * stored `local` target is upgraded: to `device` when it carries a
    * `boundDeviceId` (route to the pinned machine), otherwise to `auto`
-   * (auto-activate an online device). `none` / `sandbox` are explicit opt-outs
-   * and are left untouched.
+   * (auto-activate an online device). `sandbox` is an explicit opt-out and is
+   * left untouched.
    */
   trigger?: RequestTrigger;
   /**
@@ -175,13 +175,13 @@ export const isSandboxDefaultAvailable = (
 /**
  * The web default for an agent with no stored target: its user's only own
  * device (`resolveSoleOwnDeviceId`) as a `device` binding, otherwise the cloud
- * sandbox when this deployment offers it (`isSandboxDefaultAvailable`). Without either the config is unchanged
- * and resolves to `none`. The desktop default (`local`) never comes here.
+ * sandbox when this deployment offers it (`isSandboxDefaultAvailable`).
+ * Without either the config is unchanged and resolves to `auto`
+ * (`keepsNoneTarget`). The desktop default (`local`) never comes here.
  *
  * An agent created through a path that never writes a target (an agent built
- * by another agent's tool, the CLI, a duplicate) would otherwise open with no
- * execution environment at all, so the sandbox is the default rather than
- * `none`. A stored `none` is the user's explicit pick and is kept.
+ * by another agent's tool, the CLI, a duplicate) is covered by this default;
+ * a stored target, including a stored `none`, is not.
  */
 export const applyWebDefaultTarget = (
   agencyConfig: LobeAgentAgencyConfig | undefined,
@@ -199,12 +199,41 @@ export const applyWebDefaultTarget = (
 };
 
 /**
+ * Whether a resolved `none` stays `none` instead of falling back to `auto`.
+ *
+ * A built-in agent in agent mode always has somewhere to run: `none` is not a
+ * target it can hold. A stored `none` (written by older pickers, or a client
+ * that saved the web default as a value) and the `none` web default both fall
+ * back to `auto`, which offers the cloud sandbox and activates the user's
+ * online device — so a bot-triggered run, which has no picker, still reaches
+ * the machine the user works on.
+ *
+ * Two cases keep it:
+ * - heterogeneous agents, where `none` is the pending selection a device-only
+ *   provider shows until the user picks a local or connected device;
+ * - a `fixed` selection policy, an author/system contract such as the goal
+ *   supervisor, which must never touch a device.
+ *
+ * Chat mode and a denied device policy are decided in `resolveExecutionPlan`
+ * and still resolve to `none` there.
+ */
+export const keepsNoneTarget = (
+  agencyConfig: LobeAgentAgencyConfig | undefined,
+  isHetero: boolean | undefined,
+): boolean =>
+  !!isHetero ||
+  !!agencyConfig?.heterogeneousProvider ||
+  agencyConfig?.executionTargetSelectionPolicy === 'fixed';
+
+/**
  * Single source of truth for where an agent executes — one global
  * `agencyConfig.executionTarget` drives both desktop and web.
  *
- * - `none`    → no device (an explicit pick, or the fallback when no sandbox)
- * - `auto`    → auto-pick an online device (opt-in; the only mode that
- *               activates a device the user did not explicitly select)
+ * - `none`    → no device. Only heterogeneous agents (pending selection) and
+ *               a `fixed` contract keep it; a built-in agent's `none` — stored
+ *               or defaulted — falls back to `auto` (`keepsNoneTarget`)
+ * - `auto`    → auto-pick an online device (the only mode that activates a
+ *               device the user did not explicitly select), plus the sandbox
  * - `local`   → this machine (in-process; desktop only)
  * - `sandbox` → server cloud sandbox
  * - `device`  → remote device (dispatched to `boundDeviceId`)
@@ -216,10 +245,10 @@ export const applyWebDefaultTarget = (
  * to use is the user's observability/latency trade-off — never auto-collapse
  * `device(currentDeviceId)` into the in-process path.
  *
- * Defaults: desktop → `local` (this machine), web → `none` (no device), with
- * or without a device-gateway. Behind a gateway, web callers first apply
- * `applyWebDefaultTarget`: the user's only own device, else the cloud sandbox. `auto` is never a default; the user opts into
- * it. The server plan follows the same split by request origin (see
+ * Defaults: desktop → `local` (this machine), web → `auto`, with or without a
+ * device-gateway. Behind a gateway, web callers first apply
+ * `applyWebDefaultTarget`: the user's only own device, else the cloud sandbox,
+ * else `auto`. The server plan follows the same split by request origin (see
  * `resolveExecutionPlan`). On web `local` isn't available
  * (no local filesystem). A desktop `local` pick pins that desktop's own
  * `deviceId` as `boundDeviceId` (see `useSelectExecutionTarget`), and the
@@ -243,8 +272,8 @@ export const applyWebDefaultTarget = (
  * Bot triggers (`trigger === bot`) upgrade a `local` target (a bot has no UI
  * to pick a device and `local` in-process IPC is unreachable from the cloud
  * bot server): to `device` when a `boundDeviceId` pins a specific machine,
- * otherwise to `auto` to auto-activate an online device. `none` / `sandbox`
- * are explicit opt-outs and stay.
+ * otherwise to `auto` to auto-activate an online device. `sandbox` is an
+ * explicit opt-out and stays; `none` only stays where `keepsNoneTarget` says.
  */
 export const resolveExecutionTarget = (
   agencyConfig: LobeAgentAgencyConfig | undefined,
@@ -291,19 +320,20 @@ export const resolveExecutionTarget = (
   // selection for hetero providers without cloud execution: the UI blocks the
   // run and prompts for a local or connected device.
   if (!sandboxAvailable && effective === 'sandbox') effective = 'none';
-  if (!clientAvailable && effective === 'local') return sandboxAvailable ? 'sandbox' : 'none';
-  // Bot trigger: a `local` target can't run in-process from the cloud bot
-  // server, so it has to reach a real device. If the user pinned a specific
-  // machine (the switcher persists that desktop's own `deviceId` as
-  // `boundDeviceId` for a `local` pick), honour it as `device` — `auto` would
-  // ignore the binding and could grab a different online device, or go
-  // ambiguous with several. Only an UNBOUND `local` auto-activates. Sits after
-  // the web→sandbox coercion, so `effective` is only still `local` when a
-  // client/device can actually run it here.
-  if (trigger === RequestTrigger.Bot && effective === 'local') {
+  if (!clientAvailable && effective === 'local') {
+    effective = sandboxAvailable ? 'sandbox' : 'none';
+  } else if (trigger === RequestTrigger.Bot && effective === 'local') {
+    // Bot trigger: a `local` target can't run in-process from the cloud bot
+    // server, so it has to reach a real device. If the user pinned a specific
+    // machine (the switcher persists that desktop's own `deviceId` as
+    // `boundDeviceId` for a `local` pick), honour it as `device` — `auto` would
+    // ignore the binding and could grab a different online device, or go
+    // ambiguous with several. Only an UNBOUND `local` auto-activates. Sits after
+    // the web→sandbox coercion, so `effective` is only still `local` when a
+    // client/device can actually run it here.
     return agencyConfig?.boundDeviceId ? 'device' : 'auto';
   }
-  return effective;
+  return effective === 'none' && !keepsNoneTarget(agencyConfig, isHetero) ? 'auto' : effective;
 };
 
 /**
@@ -445,9 +475,9 @@ export interface TopicDeviceBindingResult {
  * (preserving the user's `local` vs gateway transport choice). Otherwise the
  * topic's machine becomes `local` when it is this desktop and `device`
  * elsewhere. A `fixed` workspace policy is author-controlled and always wins,
- * and `auto` opted into a fresh device pick every run. An unset target is a
- * concrete platform default (`local` / `none`), not `auto`, so its topic keeps
- * its machine too. Mirrors the server default in turnSetup.
+ * and `auto` opted into a fresh device pick every run. An unset target (or a
+ * built-in agent's stored `none`, which only falls back to `auto`) is not that
+ * opt-in, so its topic keeps its machine too. Mirrors the server default in turnSetup.
  *
  * The binding is this member's own run history, so it lifts `workspaceScoped`.
  */
@@ -632,7 +662,9 @@ export interface ResolveExecutionPlanParams {
  *    `fixed`; otherwise the resolved `executionTarget` decides (`auto` /
  *    `local` route to a device too — the local machine is just a device).
  * 2. `none` / `sandbox` NEVER route to a device — no auto-activation, no
- *    step-level re-injection, no exceptions.
+ *    step-level re-injection, no exceptions. A built-in agent only resolves
+ *    `none` here in chat mode or under a `fixed` contract (`keepsNoneTarget`);
+ *    otherwise its `none` already fell back to `auto`.
  * 3. `canUseDevice === false` degrades any device-capable target to `none`
  *    (sandbox stays available — it never touches the user's machines). With
  *    `sandboxFallback` the degraded run resolves to the sandbox instead.
@@ -648,7 +680,7 @@ export interface ResolveExecutionPlanParams {
  * Bot triggers coerce a `local` target to `auto` upstream in
  * `resolveExecutionTarget` (not here) — by the time the plan resolves, a bot
  * run already carries `target: 'auto'` and follows the auto-activation rules
- * above. `none` / `sandbox` stay as the owner's explicit opt-out.
+ * above. `sandbox` stays as the owner's explicit opt-out.
  */
 export const resolveExecutionPlan = (params: ResolveExecutionPlanParams): ExecutionPlan => {
   const {
@@ -683,7 +715,7 @@ export const resolveExecutionPlan = (params: ResolveExecutionPlanParams): Execut
   // its own `localDeviceId` and keeps `local` (this machine); every other
   // origin gets the web default — the user's only own device when there is
   // exactly one, otherwise the cloud sandbox when the deployment offers it, and
-  // `none` (no device) only when neither exists. Bot triggers keep their
+  // `auto` when neither exists. Bot triggers keep their
   // `local` → `auto` upgrade: a bot has no picker to choose a device with.
   const takesWebDefault =
     clientExecutionAvailable &&
@@ -697,12 +729,12 @@ export const resolveExecutionPlan = (params: ResolveExecutionPlanParams): Execut
         soleOwnDeviceId,
       })
     : agencyConfig;
-  // Nothing applied (no own device, no sandbox): pin `none` explicitly so the
+  // Nothing applied (no own device, no sandbox): pin `auto` explicitly so the
   // gateway's `clientExecutionAvailable` does not resolve the unset target as
   // an unrouted `local` run.
   const planAgencyConfig: LobeAgentAgencyConfig | undefined =
     takesWebDefault && webDefaultConfig === agencyConfig
-      ? { ...agencyConfig, executionTarget: 'none' }
+      ? { ...agencyConfig, executionTarget: 'auto' }
       : webDefaultConfig;
   const target = resolveExecutionTarget(planAgencyConfig, {
     isHetero,

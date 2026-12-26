@@ -70,7 +70,7 @@ describe('GeneralChatAgent empty-arguments handling (llm_result phase)', () => {
       apiName: 'listCriteria',
       arguments: '{}',
       id: 'call-1',
-      identifier: 'lobe-acceptance-evidence',
+      identifier: 'builtin-acceptance-evidence',
       type: 'builtin',
     } as unknown as ChatToolPayload;
 
@@ -82,7 +82,7 @@ describe('GeneralChatAgent empty-arguments handling (llm_result phase)', () => {
       }),
       createMockState({
         toolManifestMap: {
-          'lobe-acceptance-evidence': { identifier: 'lobe-acceptance-evidence' },
+          'builtin-acceptance-evidence': { identifier: 'builtin-acceptance-evidence' },
         },
       }),
     );
@@ -112,7 +112,7 @@ describe('GeneralChatAgent empty-arguments handling (llm_result phase)', () => {
     const omittedArgsCall = {
       apiName: 'listCriteria',
       id: 'call-1',
-      identifier: 'lobe-acceptance-evidence',
+      identifier: 'builtin-acceptance-evidence',
       type: 'builtin',
     } as unknown as ChatToolPayload;
 
@@ -124,9 +124,9 @@ describe('GeneralChatAgent empty-arguments handling (llm_result phase)', () => {
       }),
       createMockState({
         toolManifestMap: {
-          'lobe-acceptance-evidence': {
+          'builtin-acceptance-evidence': {
             api: [{ name: 'listCriteria', parameters: { properties: {}, type: 'object' } }],
-            identifier: 'lobe-acceptance-evidence',
+            identifier: 'builtin-acceptance-evidence',
           },
         },
       }),
@@ -156,7 +156,7 @@ describe('GeneralChatAgent empty-arguments handling (llm_result phase)', () => {
     const omittedArgsCall = {
       apiName: 'listCriteria',
       id: 'call-1',
-      identifier: 'lobe-acceptance-evidence',
+      identifier: 'builtin-acceptance-evidence',
       type: 'builtin',
     } as unknown as ChatToolPayload;
 
@@ -169,10 +169,10 @@ describe('GeneralChatAgent empty-arguments handling (llm_result phase)', () => {
       createMockState({
         activatedStepTools: [
           {
-            id: 'lobe-acceptance-evidence',
+            id: 'builtin-acceptance-evidence',
             manifest: {
               api: [{ name: 'listCriteria', parameters: { properties: {}, type: 'object' } }],
-              identifier: 'lobe-acceptance-evidence',
+              identifier: 'builtin-acceptance-evidence',
             },
           },
         ],
@@ -201,7 +201,7 @@ describe('GeneralChatAgent empty-arguments handling (llm_result phase)', () => {
       apiName: 'submitEvidence',
       arguments: '',
       id: 'call-1',
-      identifier: 'lobe-acceptance-evidence',
+      identifier: 'builtin-acceptance-evidence',
       type: 'builtin',
     } as unknown as ChatToolPayload;
 
@@ -213,7 +213,7 @@ describe('GeneralChatAgent empty-arguments handling (llm_result phase)', () => {
       }),
       createMockState({
         toolManifestMap: {
-          'lobe-acceptance-evidence': {
+          'builtin-acceptance-evidence': {
             api: [
               {
                 name: 'submitEvidence',
@@ -224,7 +224,7 @@ describe('GeneralChatAgent empty-arguments handling (llm_result phase)', () => {
                 },
               },
             ],
-            identifier: 'lobe-acceptance-evidence',
+            identifier: 'builtin-acceptance-evidence',
           },
         },
       }),
@@ -236,7 +236,7 @@ describe('GeneralChatAgent empty-arguments handling (llm_result phase)', () => {
           blockedContent: expect.stringContaining('arguments of this call arrived empty'),
           blockedContentByCallId: {
             'call-1': expect.stringContaining(
-              'arguments of this call (tool: lobe-acceptance-evidence.submitEvidence, call id: call-1) arrived empty',
+              'arguments of this call (tool: builtin-acceptance-evidence.submitEvidence, call id: call-1) arrived empty',
             ),
           },
           blockedReason: 'tool_arguments_empty',

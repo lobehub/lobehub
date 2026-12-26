@@ -28,8 +28,11 @@ import type {
 } from '@lobechat/types';
 import {
   DEFAULT_BRIEF_ACTIONS,
+  readScheduleNotifyOnSuccess,
+  readTaskChannelDelivery,
   RequestTrigger,
   TASK_AUTOMATION_FAILURE_FUSE,
+  TASK_RUN_SKIPPED_STATUS,
 } from '@lobechat/types';
 import debug from 'debug';
 
@@ -48,6 +51,7 @@ import { TopicModel } from '@/database/models/topic';
 import { VerifyRunModel } from '@/database/models/verifyRun';
 import type { LobeChatDatabase } from '@/database/type';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import { taskRunSettleReason } from '@/server/services/agentRuntime/completionReason';
 import { resolveFailedRunStatus } from '@/server/services/goal/recoveryPolicy';
 import { getLLMGenerationTracingService } from '@/server/services/llmGenerationTracing';
 import { SystemAgentService } from '@/server/services/systemAgent';
@@ -58,6 +62,7 @@ import { createTaskSchedulerModule } from '@/server/services/taskScheduler';
 import { cancelOnOwnRunEnd, hasRequest } from './ownRunRequests';
 import { resolveAutomationPauseCause } from './pauseCause';
 import { RUN_REPORT_LOOKBACK, selectEarlierRunReport } from './runReport';
+import { scheduleCapReached } from './scheduleCap';
 import {
   isTrivialAssistantContent,
   selectBriefPriority,
@@ -143,12 +148,14 @@ export class TaskLifecycleService {
       taskId,
       taskIdentifier,
       topicId,
-      reason,
       lastAssistantContent,
       errorMessage,
       errorCode,
       errorCategory,
     } = params;
+    // Local hooks and the orphan sweep call in directly, so normalize here too:
+    // a capped run delivered, and only `done` settles it as such.
+    const reason = taskRunSettleReason(params.reason);
 
     log('onTopicComplete: task=%s topic=%s reason=%s', taskIdentifier, topicId, reason);
 
@@ -179,8 +186,23 @@ export class TaskLifecycleService {
     let verifyBound = false;
 
     if (reason === 'done') {
+      // An automation tick whose agent reported it had nothing to do settles as
+      // `skipped`: it still parks the task for its next tick like any clean
+      // finish, but stays quiet — no brief, no success notification, no Channel
+      // post — and is not charged to the schedule's `maxExecutions`.
+      const skipped =
+        !!currentTask?.automationMode && hasRequest(currentTask, params.operationId, 'skip');
+
       // 1. Update topic status
-      if (topicId && !(await this.settleRunRow(taskId, topicId, params.operationId, 'completed')))
+      if (
+        topicId &&
+        !(await this.settleRunRow(
+          taskId,
+          topicId,
+          params.operationId,
+          skipped ? TASK_RUN_SKIPPED_STATUS : 'completed',
+        ))
+      )
         return;
 
       // 1b. The run asked to cancel its own task: cancel now, skip the delivery steps.
@@ -233,20 +255,27 @@ export class TaskLifecycleService {
         !!(await new GoalModel(this.db, this.userId, this.workspaceId).findByGraphTask(
           currentTask.id,
         ));
-      if (
+      //
+      //    A task that posts its results to a Channel writes its brief after the
+      //    post (step 8) instead: a run whose answer landed there needs no inbox
+      //    copy, and one the Channel refused falls back to the brief.
+      const synthesizesBrief =
+        !skipped &&
         !isGoalLoopRound &&
         getBriefMode(currentTask) === 'auto' &&
-        currentTask &&
-        topicId &&
-        lastAssistantContent
-      ) {
+        !!currentTask &&
+        !!topicId &&
+        !!lastAssistantContent;
+      const briefAfterChannelPost =
+        synthesizesBrief && !!readTaskChannelDelivery(currentTask?.config);
+      if (synthesizesBrief && !briefAfterChannelPost) {
         await this.synthesizeTopicBrief(
           taskId,
           taskIdentifier,
-          topicId,
-          lastAssistantContent,
+          topicId!,
+          lastAssistantContent!,
           reason,
-          currentTask,
+          currentTask!,
         );
       }
 
@@ -311,7 +340,7 @@ export class TaskLifecycleService {
           await this.completeTask(currentTask);
         } else if (
           currentTask.automationMode === 'schedule' &&
-          (await this.scheduleCapReached(currentTask))
+          (await scheduleCapReached(this.taskTopicModel, currentTask))
         ) {
           log('cap reached for task=%s — marking completed post-tick', taskIdentifier);
           await this.taskModel.updateStatus(taskId, 'completed', { completedAt: new Date() });
@@ -355,8 +384,18 @@ export class TaskLifecycleService {
       //    the `@/business` slot (default impl is a no-op; a notification
       //    failure must never affect the task lifecycle). Only genuine
       //    scheduled ticks notify — manual "run now" runs and high-frequency
-      //    heartbeat ticks stay silent to avoid flooding the inbox.
-      if (currentTask?.automationMode === 'schedule' && params.runTrigger === 'schedule') {
+      //    heartbeat ticks stay silent to avoid flooding the inbox. A skipped
+      //    tick has nothing to report, and the task can mute success
+      //    notifications altogether (`config.schedule.notifyOnSuccess: false`);
+      //    a task that posts its results to a Channel defaults to muted
+      //    (`readScheduleNotifyOnSuccess`); failures still notify either way
+      //    (the error branch below).
+      if (
+        currentTask?.automationMode === 'schedule' &&
+        params.runTrigger === 'schedule' &&
+        !skipped &&
+        readScheduleNotifyOnSuccess(currentTask.config)
+      ) {
         void notifyScheduledTaskCompleted({
           agentId: currentTask.assigneeAgentId ?? undefined,
           lastAssistantContent,
@@ -402,18 +441,36 @@ export class TaskLifecycleService {
       // 8. A task with a Channel delivery posts the run's answer (text and cards) there as its
       //    Agent's message, once per run. A Channel that refuses the post skips only this run.
       //    A verify-bound run posts only once Verify accepts it (driveTaskFromVerify), so the
-      //    Channel never reads an output a later verdict rejects.
-      if (currentTask && !verifyBound)
-        await postTaskRunToChannel(this.db, {
+      //    Channel never reads an output a later verdict rejects. A skipped tick
+      //    has no answer to post.
+      let channelPost: Awaited<ReturnType<typeof postTaskRunToChannel>> | undefined;
+      if (currentTask && !verifyBound && !skipped)
+        channelPost = await postTaskRunToChannel(this.db, {
           operationId: params.operationId,
           scope: { userId: this.userId, workspaceId: this.workspaceId },
           task: currentTask,
-        }).catch((error) =>
+        }).catch((error) => {
           console.error(
             '[TaskLifecycle] Channel delivery failed for task=%s (non-fatal):',
             taskIdentifier,
             error,
-          ),
+          );
+          return undefined;
+        });
+
+      // 9. The brief step 4 left for after the Channel post. Skipped only when the
+      //    Channel has the run's answer (`posted`) or the run chose to say nothing
+      //    (`silent`); a refused or failed post, and a verify-bound run whose post
+      //    waits on Verify, still brief in the inbox.
+      if (briefAfterChannelPost)
+        await this.synthesizeTopicBrief(
+          taskId,
+          taskIdentifier,
+          topicId!,
+          lastAssistantContent!,
+          reason,
+          currentTask!,
+          { reachedChannel: channelPost === 'posted' || channelPost === 'silent' },
         );
     } else if (reason === 'error') {
       if (
@@ -713,44 +770,6 @@ export class TaskLifecycleService {
   }
 
   /**
-   * Has the task already consumed every allowed scheduled execution?
-   *
-   * Counts `task_topics` rows created since `context.scheduler.scheduleStartedAt`
-   * (stamped by `TaskService.updateStatus` on user-initiated start/restart) and
-   * compares against `config.schedule.maxExecutions`. Returns false when:
-   *   - the task isn't in schedule mode
-   *   - no cap is configured (null / 0)
-   *   - no `scheduleStartedAt` is stamped (pre-PR tasks fall through; enforcement
-   *     begins only after the user pauses + restarts)
-   *
-   * Mirrors the pre-tick check in `runScheduleTick` so a daily cron with
-   * `maxExecutions=1` doesn't sit in `scheduled` for 24h after consuming
-   * its single allowed run.
-   */
-  private async scheduleCapReached(task: TaskItem): Promise<boolean> {
-    if (task.automationMode !== 'schedule') return false;
-    const scheduleConfig =
-      ((task.config as { schedule?: { maxExecutions?: number | null } } | null) ?? {}).schedule ??
-      {};
-    const maxExecutions = scheduleConfig.maxExecutions ?? null;
-    if (maxExecutions == null || maxExecutions <= 0) return false;
-
-    const scheduler =
-      ((task.context as { scheduler?: { scheduleStartedAt?: string } } | null) ?? {}).scheduler ??
-      {};
-    const startedAtIso = scheduler.scheduleStartedAt;
-    if (!startedAtIso) return false;
-
-    const runCount = await this.taskTopicModel.countByTask(task.id, {
-      since: new Date(startedAtIso),
-      // Only scheduled ticks consume the quota — manual "run now" invocations
-      // are ad-hoc and must not push the task toward its cap.
-      triggers: ['schedule'],
-    });
-    return runCount >= maxExecutions;
-  }
-
-  /**
    * Append a failure to the durable lifecycle audit trail
    * (`context.lifecycle`). Unlike the live `tasks.error` column — cleared by
    * the next successful run — this history survives a later success so a missed
@@ -1024,12 +1043,14 @@ export class TaskLifecycleService {
     lastAssistantContent: string,
     reason: string,
     currentTask: TaskItem,
+    { reachedChannel = false }: { reachedChannel?: boolean } = {},
   ): Promise<void> {
     try {
       const reviewConfig = this.taskModel.getReviewConfig(currentTask);
       const decisionInput = {
         hasReviewConfigEnabled: !!reviewConfig?.enabled,
         isTrivialContent: isTrivialAssistantContent(lastAssistantContent),
+        reachedChannel,
         reason,
         // We've already returned upstream when reviewTerminated was true; the
         // remaining decision lives in shouldEmitTopicBrief itself.

@@ -16,10 +16,7 @@ export function generateMobileTemplate(distDir: string) {
 export const mobileHtmlTemplate = ${JSON.stringify(html)};
 `;
 
-  const outputPath = resolve(
-    root,
-    'src/app/spa/[variants]/[[...path]]/mobileHtmlTemplate.source.ts',
-  );
+  const outputPath = resolve(root, 'src/libs/spaHtml/templates/mobileHtmlTemplate.source.ts');
 
   writeFileSync(outputPath, output, 'utf8');
   console.log(`Generated mobileHtmlTemplate.source.ts`);

@@ -3,11 +3,8 @@ import type { Stream } from 'openai/streaming';
 
 import type { ChatStreamCallbacks } from '../../types';
 import { convertOpenAIUsage } from '../usageConverters';
-import {
-  createEventCallbacksTransformer,
-  createModelEventTransformer,
-  createSSEEncoder,
-} from './events';
+import { eventCallbacksStage, modelEventStage, sseEncoderStage } from './events';
+import { fuseStages } from './fuse';
 import type {
   ChatPayloadForTransformStream,
   StreamContext,
@@ -235,8 +232,11 @@ export const SparkAIStream = (
   const transformWithPayload = (chunk: OpenAI.ChatCompletionChunk, streamContext: StreamContext) =>
     transformSparkStream(chunk, streamContext, payload);
 
-  return readableStream
-    .pipeThrough(createModelEventTransformer(transformWithPayload, streamContext))
-    .pipeThrough(createEventCallbacksTransformer(callbacks, { streamStack: streamContext }))
-    .pipeThrough(createSSEEncoder());
+  return readableStream.pipeThrough(
+    fuseStages<any, Uint8Array>([
+      modelEventStage(transformWithPayload, streamContext),
+      eventCallbacksStage(callbacks, { streamStack: streamContext }),
+      sseEncoderStage(),
+    ]),
+  );
 };

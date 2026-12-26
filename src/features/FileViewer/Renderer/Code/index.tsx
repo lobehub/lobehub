@@ -1,6 +1,7 @@
 'use client';
 
-import { Center, createStaticStyles, Flexbox, Highlighter, Spin } from '@lobehub/ui';
+import { Center, Flexbox, Highlighter, Spin } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { memo, useMemo } from 'react';
 
 import AsyncError from '@/components/AsyncError';
@@ -10,13 +11,9 @@ import { useTextFileLoader } from '../../hooks/useTextFileLoader';
 import NotSupport from '../../NotSupport';
 import { formatJsonForPreview } from './formatJson';
 
-const styles = createStaticStyles(({ css }) => ({
-  page: css`
-    width: 100%;
-    height: 100%;
-    padding-inline: 24px 4px;
-  `,
-}));
+const styles = stylex.create({
+  page: { width: '100%', height: '100%', paddingInlineStart: '24px', paddingInlineEnd: '4px' },
+});
 
 interface CodeViewerProps {
   fileId: string;
@@ -41,7 +38,7 @@ const CodeViewer = memo<CodeViewerProps>(({ url, fileName }) => {
     );
 
   return (
-    <Flexbox className={styles.page}>
+    <Flexbox className={stylex.props(styles.page).className}>
       {!loading && content !== null ? (
         <Highlighter language={language} showLanguage={false} variant={'borderless'}>
           {content}

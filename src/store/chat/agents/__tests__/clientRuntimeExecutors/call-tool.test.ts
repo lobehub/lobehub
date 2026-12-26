@@ -2254,7 +2254,7 @@ describe('call_tool executor', () => {
 
       const toolCall: ChatToolPayload = {
         id: 'tool_speak',
-        identifier: 'lobe-group-management',
+        identifier: 'builtin-group-management',
         apiName: 'speak',
         arguments: JSON.stringify({ agentId: 'agent-1', instruction: 'Please respond' }),
         type: 'builtin',
@@ -2301,7 +2301,7 @@ describe('call_tool executor', () => {
 
       const toolCall: ChatToolPayload = {
         id: 'tool_speak_2',
-        identifier: 'lobe-group-management',
+        identifier: 'builtin-group-management',
         apiName: 'speak',
         arguments: JSON.stringify({ agentId: 'agent-2' }),
         type: 'builtin',
@@ -2342,7 +2342,7 @@ describe('call_tool executor', () => {
 
       const toolCall: ChatToolPayload = {
         id: 'tool_broadcast',
-        identifier: 'lobe-group-management',
+        identifier: 'builtin-group-management',
         apiName: 'broadcast',
         arguments: JSON.stringify({ agentIds: ['agent-1', 'agent-2'], instruction: 'Discuss' }),
         type: 'builtin',
@@ -2386,7 +2386,7 @@ describe('call_tool executor', () => {
 
       const toolCall: ChatToolPayload = {
         id: 'tool_delegate',
-        identifier: 'lobe-group-management',
+        identifier: 'builtin-group-management',
         apiName: 'delegate',
         arguments: JSON.stringify({ agentId: 'agent-3', reason: 'User requested' }),
         type: 'builtin',
@@ -2501,7 +2501,7 @@ describe('call_tool executor', () => {
 
       const toolCall: ChatToolPayload = {
         id: 'tool_usage_stop',
-        identifier: 'lobe-group-management',
+        identifier: 'builtin-group-management',
         apiName: 'speak',
         arguments: JSON.stringify({ agentId: 'agent-1' }),
         type: 'builtin',
@@ -2523,7 +2523,7 @@ describe('call_tool executor', () => {
       // Should still track tool usage even when stopping
       expect(result.newState.usage.tools.totalCalls).toBe(1);
       expect(result.newState.usage.tools.byTool).toHaveLength(1);
-      expect(result.newState.usage.tools.byTool[0].name).toBe('lobe-group-management/speak');
+      expect(result.newState.usage.tools.byTool[0].name).toBe('builtin-group-management/speak');
     });
 
     it('should complete operations even when stop=true', async () => {
@@ -2543,7 +2543,7 @@ describe('call_tool executor', () => {
 
       const toolCall: ChatToolPayload = {
         id: 'tool_op_complete',
-        identifier: 'lobe-group-management',
+        identifier: 'builtin-group-management',
         apiName: 'speak',
         arguments: JSON.stringify({ agentId: 'agent-1' }),
         type: 'builtin',

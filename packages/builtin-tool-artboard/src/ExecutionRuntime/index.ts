@@ -208,9 +208,19 @@ export class ArtboardExecutionRuntime {
   async readArtboardFile(params: ReadArtboardFileParams): Promise<BuiltinServerRuntimeOutput> {
     const outcome = await this.service.readFile(params);
     if (!outcome.ok) return failure(outcome);
+    const { content, contentType, image, path, size } = outcome;
+    if (content !== null) return { content, state: { path }, success: true };
+
+    const file = `${path} (${contentType}, ${size} B)`;
+    if (!image)
+      return {
+        content: `${file} is binary and has no text to show. Where you can run commands, \`lh artboard file read ${params.id} ${path} --output <file>\` saves it.`,
+        state: { path },
+        success: true,
+      };
     return {
-      content: outcome.content ?? `${outcome.path} is binary; it has no text to show.`,
-      state: { path: outcome.path },
+      content: `${file} is an image, stored as file ${image.fileId}. Use that id wherever a tool takes a file id or fileRef, or download it from ${image.url}`,
+      state: { images: [image], path },
       success: true,
     };
   }
@@ -220,7 +230,7 @@ export class ArtboardExecutionRuntime {
     if (!outcome.ok) return failure(outcome);
     if (!outcome.artboards.length)
       return {
-        content: 'No artboards in this project yet.',
+        content: 'No artboards here yet.',
         state: { artboards: [] },
         success: true,
       };

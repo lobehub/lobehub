@@ -54,7 +54,7 @@ export const buildMessagesEngineParams = (snapshot: ContextSnapshot): MessagesEn
   const enabledToolIds = tools?.enabledToolIds;
 
   // An eval attempt runs on its case clock: every "today" the model sees —
-  // `{{date}}`, the system date line, a tool prompt's current date — renders
+  // `{{date}}`, a tool prompt's current date — renders
   // from the session date in the case timezone (UTC when none), never from the
   // wall clock or the caller's timezone.
   const evalClock = world?.evalContext?.sessionDate
@@ -86,7 +86,7 @@ export const buildMessagesEngineParams = (snapshot: ContextSnapshot): MessagesEn
     },
     enableAgentMode: run.enableAgentMode,
     enableExpertise: withRuntimePrompt && run.enableExpertise,
-    ...(!withRuntimePrompt && { enableModelInfo: false, enableSystemDate: false }),
+    ...(!withRuntimePrompt && { enableModelInfo: false, enableSentAt: false }),
     enableMcpAppContext: run.enableMcpAppContext,
     expertise: run.expertise,
     forceFinish: run.forceFinish,
@@ -144,7 +144,6 @@ export const buildMessagesEngineParams = (snapshot: ContextSnapshot): MessagesEn
       timezone,
       variables,
     }),
-    timezone,
 
     // --- world (frozen at creation) ---
     ...definedOnly({

@@ -14,7 +14,7 @@ import { cardStyles } from './styles';
 const DraftCard = ({ draft }: { draft: CommentDraft }) => {
   const { t } = useTranslation('project');
   const board = useBoard();
-  const submitBatch = useSubmitBatch();
+  const submitBatch = useSubmitBatch(board);
   const artboardId = board.artboard.id;
   const { x: _x, y: _y, ...target } = draft;
   const place =

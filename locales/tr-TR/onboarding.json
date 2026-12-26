@@ -126,6 +126,11 @@
   "responseLanguage.title": "Hangi dili kullanarak iletişim kuralım?",
   "responseLanguage.title2": "Dille başlayalım, gerçek anlayış inşa edelim.",
   "responseLanguage.title3": "Sizi daha iyi anlayabilmem için açık konuşayım~",
+  "scenario.personal.desc": "Sadece benim için — kendi asistanımı kurayım",
+  "scenario.personal.title": "Kişisel",
+  "scenario.team.desc": "Bir çalışma alanı oluşturup ekibimi birlikte kurayım",
+  "scenario.team.title": "Ekip veya şirket",
+  "scenario.title": "Bunu ağırlıklı olarak nasıl kullanacaksınız?",
   "telemetry.agreement": "Toplanan tüm veriler anonimdir ve yalnızca ürün deneyimini geliştirmek amacıyla kullanılır. Devam ederek <terms>Hizmet Şartları</terms> ve <privacy>Gizlilik Politikası</privacy>'nı anladığınızı ve kabul ettiğinizi onaylamış olursunuz.",
   "telemetry.desc": "Ben sizin Ajan danışmanınızım—düşünmenize, üretmenize ve Ajanlar ile Grupları yönetmenize yardımcı olmak için buradayım.",
   "telemetry.next": "Haydi başlayalım",
@@ -146,5 +151,13 @@
   "username.placeholder": "Adınızı girin...",
   "username.title": "Bu arada, size nasıl hitap edeyim?",
   "username.title2": "Önce biraz tanışalım!",
-  "username.title3": "Böylece artık daha doğal sohbet edebiliriz~"
+  "username.title3": "Böylece artık daha doğal sohbet edebiliriz~",
+  "workspaceCreate.addDescription": "Açıklama ekleyin",
+  "workspaceCreate.customized.description": "Açıklama",
+  "workspaceCreate.desc": "Çalışma alanı, ekibinizin ajanları, dosyaları ve bilgiyi paylaştığı yerdir. Adı daha sonra değiştirebilirsiniz.",
+  "workspaceCreate.hint": "Başlamak ücretsiz. Sonraki adımlarda ekip arkadaşlarınızı davet edebilir ve bir plan seçebilirsiniz.",
+  "workspaceCreate.limitReached": "Ücretsiz çalışma alanı sınırına ulaştınız. Mevcut birini yükseltin veya yeni bir tane oluşturmak için birini kaldırın.",
+  "workspaceCreate.placeholder": "örn. Acme Tasarım Ekibi",
+  "workspaceCreate.submit": "Çalışma alanı oluştur",
+  "workspaceCreate.title": "Ekibinize ne ad verelim?"
 }

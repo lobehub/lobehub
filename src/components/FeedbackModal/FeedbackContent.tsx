@@ -59,7 +59,10 @@ const FeedbackContent = memo<FeedbackContentProps>(({ initialValues }) => {
 
       setUploadingScreenshot(true);
       try {
-        const result = await uploadWithProgress({ file });
+        const result = await uploadWithProgress({
+          file,
+          ref: { kind: 'feedback', type: 'other' },
+        });
         if (result?.url) {
           setScreenshotUrl(result.url);
           toast.success(t('feedback.screenshotUploaded'));

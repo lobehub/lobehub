@@ -1,5 +1,4 @@
 import { builtinTools, getUnavailableBuiltinToolIds } from '@lobechat/builtin-tools';
-import { getFeatureDisabledToolIds } from '@lobechat/builtin-tools/featureGates';
 import {
   hasCallableMcpEndpoint,
   hasMandatoryApproval,
@@ -8,7 +7,12 @@ import {
 } from '@lobechat/const';
 import { isSyncedMcpToolVisibleTo } from '@lobechat/const/mcpApp';
 import type { LobeToolManifest } from '@lobechat/context-engine';
-import { getOptedInPluginIds, RequestTrigger } from '@lobechat/types';
+import {
+  getOptedInPluginIds,
+  type HeteroHandTarget,
+  isHeteroHandToolsMode,
+  RequestTrigger,
+} from '@lobechat/types';
 import debug from 'debug';
 import { eq } from 'drizzle-orm';
 
@@ -16,11 +20,11 @@ import { AgentModel } from '@/database/models/agent';
 import { ConnectorModel } from '@/database/models/connector';
 import { ConnectorLinkModel } from '@/database/models/connectorLink';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
+import { FileModel } from '@/database/models/file';
 import { PluginModel } from '@/database/models/plugin';
 import { UserModel } from '@/database/models/user';
 import { agentOperations, ConnectorToolPermission } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { withRequestConnectorCallers } from '@/server/routers/lambda/_helpers/connectorCallContext';
 import { resolveHeteroTopicWorkspace } from '@/server/routers/lambda/aiAgent/guards';
@@ -29,11 +33,13 @@ import { createRunFacts } from '@/server/services/aiAgent/runFacts';
 import { ComposioService } from '@/server/services/composio';
 import { callConnectorToolById } from '@/server/services/connector/exec';
 import { createToolDispatchFilter } from '@/server/services/contextReplay/toolDispatch';
+import { FileService } from '@/server/services/file';
 import { MarketService } from '@/server/services/market';
 import { mcpService } from '@/server/services/mcp';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { ToolExecutionService } from '@/server/services/toolExecution';
 import { BuiltinToolsExecutor } from '@/server/services/toolExecution/builtin';
+import { listGatedToolIds } from '@/server/services/toolExecution/gatedToolIds';
 import { hasServerRuntime } from '@/server/services/toolExecution/serverRuntimes';
 
 import { scoreTool, tokenizeQuery } from './search';
@@ -47,6 +53,8 @@ const log = debug('lobe-server:hetero-tool-bridge');
  * anchored to a native run's messages). They stay out of the bridge.
  */
 const EXCLUDED_BUILTIN_IDS = new Set([
+  // A CLI agent drives artboards with `lh artboard`.
+  'builtin-artboard',
   'claude-code',
   'lobe-activator',
   'lobe-agent',
@@ -54,13 +62,88 @@ const EXCLUDED_BUILTIN_IDS = new Set([
   'lobe-canvas',
   'lobe-cloud-sandbox',
   'lobe-local-system',
-  'lobe-page-agent',
+  'builtin-page-agent',
   'lobe-remote-device',
   'builtin-skills',
   // The skills tool before its rename; never registered, kept so a stray id stays excluded.
   'lobe-skills',
   'lobe-user-interaction',
 ]);
+
+/** Core `lobe-local-system` APIs exposed directly to a locked-down Brain-Hand run. */
+const HAND_LOCAL_SYSTEM_APIS = new Set([
+  'editFile',
+  'getCommandOutput',
+  'globFiles',
+  'grepContent',
+  'killCommand',
+  'moveFiles',
+  'readFile',
+  'runCommand',
+  'searchFiles',
+  'writeFile',
+]);
+
+/** Core `lobe-cloud-sandbox` APIs exposed directly to a locked-down Brain-Hand run. */
+const HAND_CLOUD_SANDBOX_APIS = new Set([
+  'editFile',
+  'executeCode',
+  'exportFile',
+  'getCommandOutput',
+  'globFiles',
+  'grepContent',
+  'killCommand',
+  'listFiles',
+  'moveFiles',
+  'readFile',
+  'runCommand',
+  'searchFiles',
+  'writeFile',
+]);
+
+const isAuthorizedHandTool = (
+  hand: HeteroHandTarget | undefined,
+  identifier: string,
+  apiName: string,
+): boolean => {
+  if (!hand) return false;
+  if (hand.mode === 'local-system') {
+    return identifier === 'lobe-local-system' && HAND_LOCAL_SYSTEM_APIS.has(apiName);
+  }
+  if (hand.mode === 'cloud-sandbox') {
+    return identifier === 'lobe-cloud-sandbox' && HAND_CLOUD_SANDBOX_APIS.has(apiName);
+  }
+  return false;
+};
+
+const parseHeteroHandTarget = (metadata: unknown): HeteroHandTarget | undefined => {
+  const raw = (metadata as Record<string, unknown> | null | undefined)?.heteroHand;
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  if (!isHeteroHandToolsMode(obj.mode)) return undefined;
+  return {
+    ...(typeof obj.deviceId === 'string' && obj.deviceId && { deviceId: obj.deviceId }),
+    ...(typeof obj.deviceWorkspaceId === 'string' &&
+      obj.deviceWorkspaceId && { deviceWorkspaceId: obj.deviceWorkspaceId }),
+    ...(typeof obj.localSandbox === 'boolean' && { localSandbox: obj.localSandbox }),
+    ...(typeof obj.localSandboxNetwork === 'boolean' && {
+      localSandboxNetwork: obj.localSandboxNetwork,
+    }),
+    mode: obj.mode,
+    ...(typeof obj.workingDirectory === 'string' &&
+      obj.workingDirectory && { workingDirectory: obj.workingDirectory }),
+  };
+};
+
+const parseShareVisitor = (
+  metadata: unknown,
+): { shareId: string; visitorUserId: string } | undefined => {
+  const raw = (metadata as Record<string, unknown> | null | undefined)?.agentShareVisitor;
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.shareId !== 'string' || typeof obj.visitorUserId !== 'string') return undefined;
+  return { shareId: obj.shareId, visitorUserId: obj.visitorUserId };
+};
 
 const DEFAULT_SEARCH_LIMIT = 8;
 const MAX_SEARCH_LIMIT = 20;
@@ -75,12 +158,16 @@ const MAX_RUN_TREE_DEPTH = 32;
 /** The conversation a bridged call acts in; always read from the server, never the client. */
 export interface HeteroToolRun {
   agentId: string;
+  /** Present on Agent Share visitor runs so sandbox/local-system enforce visitor boundaries. */
+  agentShareVisitor?: { shareId: string; visitorUserId: string };
   /**
    * The agent at the root of the run tree, which billed tool work counts toward, as native
    * runs attribute it (`resolveRunRootAgentId`). Absent when the root cannot be established.
    */
   billingAgentId?: string;
   groupId?: string;
+  /** Authoritative Brain-Hand execution target from `agent_operations.metadata.heteroHand`. */
+  hand?: HeteroHandTarget;
   /** The user message the run answers. */
   messageId?: string;
   operationId: string;
@@ -115,6 +202,8 @@ export type HeteroToolSearchResult =
 export interface HeteroToolExecResult {
   content: string;
   error?: { message: string; type?: string };
+  /** Pictures the tool returned for a model that can see; the producer downloads them. */
+  images?: { url: string }[];
   success: boolean;
 }
 
@@ -188,6 +277,7 @@ export class HeteroToolBridge {
         agentId: agentOperations.agentId,
         appContext: agentOperations.appContext,
         groupId: agentOperations.chatGroupId,
+        metadata: agentOperations.metadata,
         parentOperationId: agentOperations.parentOperationId,
         status: agentOperations.status,
         taskId: agentOperations.taskId,
@@ -234,6 +324,7 @@ export class HeteroToolBridge {
 
     return {
       agentId: operation.agentId,
+      agentShareVisitor: parseShareVisitor(operation.metadata),
       billingAgentId: operation.parentOperationId
         ? await resolveRootAgentId(db, {
             parentOperationId: operation.parentOperationId,
@@ -242,6 +333,7 @@ export class HeteroToolBridge {
           })
         : operation.agentId,
       groupId: operation.groupId ?? undefined,
+      hand: parseHeteroHandTarget(operation.metadata),
       messageId: operation.appContext?.sourceMessageId,
       operationId: params.operationId,
       taskId: operation.taskId ?? undefined,
@@ -356,6 +448,14 @@ export class HeteroToolBridge {
     apiName: string,
     args: Record<string, unknown>,
   ): Promise<HeteroToolExecResult> => {
+    // Brain-Hand runs are explicitly authorized by `agent_operations.metadata.heteroHand`
+    // to call the core Hand APIs directly; Claude Code's own permission layer gates user
+    // approval and the underlying runtime (`localSystem` / `cloudSandbox`) enforces device
+    // authorization, cwd scoping, and visitor boundaries.
+    if (isAuthorizedHandTool(this.run.hand, manifest.identifier, apiName)) {
+      return this.runThroughExecutor(manifest, apiName, args, 'builtin');
+    }
+
     const allowed = await this.loadBuiltinCatalog();
     const entry = allowed.find((item) => item.identifier === manifest.identifier);
     if (!entry) {
@@ -392,10 +492,11 @@ export class HeteroToolBridge {
       builtinToolsExecutor: new BuiltinToolsExecutor(this.db, this.run.userId),
       mcpService,
     });
-    const [agentVisibility, { chatConfig }] = await Promise.all([
-      this.getAgentVisibility(),
-      this.getToolSettings(),
-    ]);
+    const [{ answersSomeoneElse, visibility: agentVisibility }, { chatConfig }] = await Promise.all(
+      [this.getAgentAccess(), this.getToolSettings()],
+    );
+    const hand = this.run.hand;
+    const isLocalHand = hand?.mode === 'local-system';
     const result = await service.executeTool(
       {
         apiName,
@@ -406,9 +507,24 @@ export class HeteroToolBridge {
         type: 'builtin',
       } as any,
       {
+        ...(isLocalHand && hand.deviceId
+          ? {
+              activeDeviceId: hand.deviceId,
+              activeDeviceScope: hand.deviceWorkspaceId ? 'workspace' : 'personal',
+              ...(hand.localSandbox !== undefined && { localSandbox: hand.localSandbox }),
+              ...(hand.localSandboxNetwork !== undefined && {
+                localSandboxNetwork: hand.localSandboxNetwork,
+              }),
+              ...(hand.workingDirectory && { workingDirectory: hand.workingDirectory }),
+            }
+          : {}),
         agentId: this.run.agentId,
+        ...(this.run.agentShareVisitor && {
+          agentShareVisitor: { ...this.run.agentShareVisitor, agentId: this.run.agentId },
+        }),
         // Unresolvable reads as `null`, as native dispatch passes it.
         agentVisibility,
+        ...(answersSomeoneElse && { answersSomeoneElse }),
         billingAgentId: this.run.billingAgentId,
         groupId: this.run.groupId,
         memoryToolPermission: chatConfig?.memory?.toolPermission,
@@ -423,7 +539,56 @@ export class HeteroToolBridge {
         workspaceId: this.run.workspaceId,
       },
     );
-    return toExecResult(result);
+    return this.resolveExecResultImages(toExecResult(result), result.state);
+  };
+
+  /**
+   * Remote Brain nodes cannot fetch cookie-authenticated `/f/<fileId>` proxy URLs.
+   * Resolve relative image URLs produced by `readFile` (local-system or cloud-sandbox)
+   * into direct signed storage URLs using the run's FileService.
+   */
+  private resolveExecResultImages = async (
+    execResult: HeteroToolExecResult,
+    state: unknown,
+  ): Promise<HeteroToolExecResult> => {
+    const rawImages = (state as { images?: unknown } | null | undefined)?.images;
+    if (!execResult.success || !Array.isArray(rawImages) || rawImages.length === 0) {
+      return execResult;
+    }
+    const needsSigning = rawImages.some(
+      (img: { url?: unknown } | null) =>
+        typeof img?.url === 'string' && !/^https?:\/\//i.test(img.url),
+    );
+    if (!needsSigning) return execResult;
+
+    try {
+      const fileModel = new FileModel(this.db, this.run.userId, this.run.workspaceId);
+      const fileService = new FileService(this.db, this.run.userId, this.run.workspaceId);
+      const resolved = await Promise.all(
+        rawImages.map(
+          async (img: { fileId?: unknown; url?: unknown } | null): Promise<{ url: string }[]> => {
+            const url = typeof img?.url === 'string' ? img.url : '';
+            if (!url) return [];
+            if (/^https?:\/\//i.test(url)) return [{ url }];
+            const fileId = typeof img?.fileId === 'string' ? img.fileId : undefined;
+            if (fileId) {
+              const row = await fileModel.findById(fileId).catch(() => undefined);
+              if (row?.url) {
+                const signed = await fileService.getFullFileUrl(row.url).catch(() => '');
+                if (signed) return [{ url: signed }];
+              }
+            }
+            const signed = await fileService.getFullFileUrl(url).catch(() => '');
+            return signed ? [{ url: signed }] : [{ url }];
+          },
+        ),
+      );
+      const images = resolved.flat();
+      return { ...execResult, ...(images.length > 0 && { images }) };
+    } catch (error) {
+      log('failed to sign tool result image URLs: %O', error);
+      return execResult;
+    }
   };
 
   private toolSettings?: ReturnType<HeteroToolBridge['readToolSettings']>;
@@ -436,10 +601,9 @@ export class HeteroToolBridge {
    */
   private async readToolSettings() {
     const { agentId, userId, workspaceId } = this.run;
-    const [policy, featureFlags] = await Promise.all([
+    const [policy, gatedToolIds] = await Promise.all([
       new AgentModel(this.db, userId, workspaceId).getAgentToolPolicy(agentId),
-      // Unreadable flags keep their tools out.
-      getServerFeatureFlagsStateFromRuntimeConfig(userId).catch(() => undefined),
+      listGatedToolIds({ userId, workspaceId }),
     ]);
     const chatConfig = policy?.chatConfig;
     const { globalMemoryEnabled, uninstalledBuiltinIds } = await resolveRunSettings({
@@ -452,7 +616,7 @@ export class HeteroToolBridge {
       agentCreatedAt: policy?.createdAt,
       chatConfig,
       disabledIds: new Set([
-        ...getFeatureDisabledToolIds(featureFlags),
+        ...gatedToolIds,
         ...getUnavailableBuiltinToolIds(optedInIds, chatConfig, uninstalledBuiltinIds, optedInIds),
         ...(globalMemoryEnabled ? [] : ['lobe-user-memory']),
         ...(chatConfig?.searchMode === 'off' ? ['lobe-web-browsing'] : []),
@@ -462,18 +626,29 @@ export class HeteroToolBridge {
     };
   }
 
-  private agentVisibility?: Promise<'private' | 'public' | null>;
+  private agentAccess?: Promise<{
+    answersSomeoneElse: boolean;
+    visibility: 'private' | 'public' | null;
+  }>;
 
-  /** The agent's visibility, resolved like `ServerToolTransport.resolveAgentVisibility`. */
-  private getAgentVisibility = () => {
-    this.agentVisibility ??= new AgentModel(this.db, this.run.userId, this.run.workspaceId)
-      .getAgentVisibility(this.run.agentId)
-      .then((visibility) => (visibility ?? null) as 'private' | 'public' | null)
-      .catch((error) => {
+  /** How the run reads its agent, resolved like `ServerToolTransport.resolveAgentAccess`. */
+  private getAgentAccess = () => {
+    this.agentAccess ??= (async () => {
+      const agentModel = new AgentModel(this.db, this.run.userId, this.run.workspaceId);
+      const { agentId, agentShareVisitor, topicId } = this.run;
+      try {
+        if (agentShareVisitor)
+          return {
+            answersSomeoneElse: false,
+            visibility: await agentModel.getAgentVisibility(agentId),
+          };
+        return await agentModel.getRunAgentAccess(agentId, topicId);
+      } catch (error) {
         log('failed to resolve agent visibility: %O', error);
-        return null;
-      });
-    return this.agentVisibility;
+        return { answersSomeoneElse: false, visibility: null };
+      }
+    })();
+    return this.agentAccess;
   };
 
   // ── catalog ────────────────────────────────────────────────────────────
@@ -516,6 +691,7 @@ export class HeteroToolBridge {
     this.dispatchFilter ??= createToolDispatchFilter({
       agentId: this.run.agentId,
       db: this.db,
+      includeShareVisitor: true,
       topicId: this.run.topicId,
       userId: this.run.userId,
       workspaceId: this.run.workspaceId,
@@ -788,9 +964,19 @@ const buildConnectorContext = (
     workspaceId,
   });
 
+/** `state.images`, where a tool puts what the context engine shows a vision model. */
+const toResultImages = (state: unknown): { url: string }[] => {
+  const images = (state as { images?: unknown } | null | undefined)?.images;
+  if (!Array.isArray(images)) return [];
+  return images.flatMap((image: { url?: unknown } | null) =>
+    typeof image?.url === 'string' && image.url ? { url: image.url } : [],
+  );
+};
+
 const toExecResult = (result: {
   content?: unknown;
   error?: { message?: string; type?: string } | unknown;
+  state?: unknown;
   success?: boolean;
 }): HeteroToolExecResult => {
   const content =
@@ -803,5 +989,6 @@ const toExecResult = (result: {
       success: false,
     };
   }
-  return { content, success: true };
+  const images = toResultImages(result.state);
+  return { content, ...(images.length > 0 && { images }), success: true };
 };

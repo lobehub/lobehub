@@ -1,7 +1,7 @@
 import type { CodexQuotaSnapshot, QuotaLimitReading } from '@lobechat/heterogeneous-agents/quota';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { CodexLoginReporter } from '../codexLoginReport';
+import { CodexLoginReporter, type CodexLoginReporterOptions } from '../codexLoginReport';
 
 const reading = (capturedAt: number, over: Partial<QuotaLimitReading> = {}): QuotaLimitReading => ({
   capturedAt,
@@ -29,8 +29,10 @@ const snapshot = (
 
 const setup = (samples: CodexQuotaSnapshot[]) => {
   const sample = vi.fn(async () => samples.shift() ?? snapshot(null));
-  const ingestSnapshot = vi.fn(async () => undefined);
-  const syncDeviceLogins = vi.fn(async () => undefined);
+  const ingestSnapshot = vi.fn<CodexLoginReporterOptions['ingestSnapshot']>(async () => undefined);
+  const syncDeviceLogins = vi.fn<CodexLoginReporterOptions['syncDeviceLogins']>(
+    async () => undefined,
+  );
   const reporter = new CodexLoginReporter({
     ingestSnapshot,
     intervalMs: 1000,
@@ -106,7 +108,9 @@ describe('CodexLoginReporter', () => {
 
   it('drops a connection that closed instead of writing to it', async () => {
     const isActive = vi.fn((target: { workspaceId?: string }) => target.workspaceId !== 'ws-gone');
-    const syncDeviceLogins = vi.fn(async () => undefined);
+    const syncDeviceLogins = vi.fn<CodexLoginReporterOptions['syncDeviceLogins']>(
+      async () => undefined,
+    );
     const reporter = new CodexLoginReporter({
       ingestSnapshot: vi.fn(async () => undefined),
       isActive,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ToolStoreState } from '@/store/tool/initialState';
+import type { LobeAgentChatConfig } from '@/types/agent';
 
 import {
   applyAgentConnectorActivation,
@@ -212,9 +213,10 @@ describe('applyAgentConnectorActivation', () => {
   });
 
   it('keeps an opted-in connector discoverable despite a legacy manual preference', () => {
+    const chatConfig: LobeAgentChatConfig = { skillActivateMode: 'manual' };
     const connectors = resolveAgentConnectorActivation(
       {
-        chatConfig: { skillActivateMode: 'manual' },
+        chatConfig,
         plugins: [{ identifier: 'linear', mode: 'auto' }],
       },
       [],

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { agentIdentityPrompt } from './index';
+import { agentIdentityPrompt, speakingStylePrompt } from './index';
 
 describe('agentIdentityPrompt', () => {
   it('renders name and title with the name as the primary label', () => {
@@ -22,6 +22,21 @@ describe('agentIdentityPrompt', () => {
   it('treats blank values as absent', () => {
     expect(agentIdentityPrompt({ name: '  ', title: '' })).toBe('');
     expect(agentIdentityPrompt({})).toBe('');
+  });
+
+  it('adds how the agent talks, also when it has no name or title', () => {
+    const named = agentIdentityPrompt({ name: '苏芒', speakingStyle: ' 嘴硬心软，短句 ' });
+    expect(named).toContain('<name>苏芒</name>');
+    expect(named).toContain('<style>嘴硬心软，短句</style>');
+
+    const styleOnly = agentIdentityPrompt({ speakingStyle: '短句' });
+    expect(styleOnly).toBe(speakingStylePrompt('短句'));
+    expect(styleOnly).not.toContain('<agent_identity>');
+  });
+
+  it('says nothing about a style that is not set', () => {
+    expect(agentIdentityPrompt({ name: 'A', speakingStyle: '  ' })).not.toContain('speaking_style');
+    expect(speakingStylePrompt(undefined)).toBe('');
   });
 
   it('escapes XML-sensitive characters', () => {

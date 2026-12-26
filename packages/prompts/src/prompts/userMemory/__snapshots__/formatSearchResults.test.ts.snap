@@ -24,30 +24,13 @@ exports[`formatMemorySearchResults > should format context memories with full co
 </memories>"
 `;
 
-exports[`formatMemorySearchResults > should format experience memories with full content 1`] = `
-"<memories query="debugging" total="1">
-<experiences count="1">
-  <experience id="exp-1" type="lesson" confidence=9>
-    <situation>Debugging complex state issues</situation>
-    <keyLearning>Breakpoints save time in complex debugging</keyLearning>
-  </experience>
-</experiences>
-</memories>"
-`;
-
 exports[`formatMemorySearchResults > should format mixed results with all memory types 1`] = `
-"<memories query="work" total="3">
+"<memories query="work" total="2">
 <contexts count="1">
   <context id="ctx-1" title="Context Title">
     Context description
   </context>
 </contexts>
-<experiences count="1">
-  <experience id="exp-1">
-    <situation>Situation</situation>
-    <keyLearning>Key learning</keyLearning>
-  </experience>
-</experiences>
 <preferences count="1">
   <preference id="pref-1">Directive</preference>
 </preferences>

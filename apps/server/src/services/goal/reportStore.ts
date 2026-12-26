@@ -191,6 +191,7 @@ export class GoalReportStore {
       ? await writeGoalReportPage(
           { db: this.db, userId: this.userId, workspaceId: this.workspaceId },
           {
+            agentId: caller?.agentId,
             html,
             previousPageId: (await this.workModel.findLatestGoalReport(goalId))?.metadata
               ?.goalReportPageId,

@@ -511,7 +511,7 @@ describe('GroupMessageFlattenProcessor', () => {
                   type: 'builtin',
                   apiName: 'broadcast',
                   arguments: '{"message":"Hello agents"}',
-                  identifier: 'lobe-group-management',
+                  identifier: 'builtin-group-management',
                   result: {
                     id: 'msg-tool-1',
                     content: 'Broadcast sent',

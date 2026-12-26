@@ -41,9 +41,11 @@ Apply the same shape to the project layer's file. Never narrate the reading.
 - **M15** A changed shared component is verified on every surface that renders it; skipped surfaces are marked untested.
 - **M16** A change inside a bar/row with overflow is verified in default and collapsed/overflow state.
 - **M22** An error-state case needs the failed status AND the user-facing message in the same screenshot.
-- **M28** Non-visual behavioral claims carry two text artifacts in the same round: reasoning, then execution record.
+- **M28** Every non-visual behavioral check included in a round carries two text artifacts in that round: reasoning, then execution record.
 - **M30** Electron evidence is the visible viewport, never `screenshot --full`.
 - **M31** A visual case is shot with representative fixture data — several groups of several items, long titles, populated settings — stated in its plan `method` or the round's review notes; empty or single-item data only when that state is the criterion.
+- **M32** A check item runs to the last screen of the user's operation chain — every dialog, drawer or preview it opens that offers a further action is followed through to the final result.
+- **M33** A follow-up round lists only checks added or re-verified in that round in `plan[]` and `cases[]`; omit unaffected checks even when `userReview` is not `accept`, and never copy earlier-round artifacts into `assets/` as new outcomes (only an unchanged `before` baseline paired with fresh `after` evidence may be reused).
 
 ## Entries
 
@@ -168,7 +170,9 @@ and the logs in a later one.
 **Rule:** two ordered text artifacts per non-visual behavioral case — a reasoning
 document (claim, setup/threat model, attempt, pass criteria, interpretation,
 limitations) and an execution document (exact command/request, raw observations,
-mapping to the criteria). Republish both in every follow-up round.
+mapping to the criteria). When a follow-up round re-verifies that check,
+publish both artifacts together in the new round (do not split reasoning across
+rounds); omit unaffected checks from the follow-up round altogether.
 
 ### M30 — Full-page screenshot of an Electron window
 
@@ -196,3 +200,36 @@ the plan review and repeat it unseen.
 lengths, state mix) as real users see it — in the plan `method`, or for a frozen
 plan or a follow-up recapture, in the round's review notes — and seed to it.
 Empty or single-item data only when that state is the criterion.
+
+### M32 — A check item that stops at the first opened screen
+
+`since 2026-11-22` · `holds-while: always`
+
+**Trap:** the item ends where the entry opens something — "open the image set,
+three thumbnails show" — while that screen still offers the action users take
+next (open a thumbnail at full size). The unchecked last step is where the
+defect lives, and follow-up rounds repeat the truncated item.
+
+**Rule:** write each item as user action → screen → next action until the last
+screen of the chain, with `expected` on that final screen and its basis recorded
+([report.md](report.md#workflow)). A table row that opens a detail drawer with
+editable fields ends at "edit, save, drawer and row show the new value".
+
+### M33 — Re-uploading unchanged checks in a follow-up round
+
+`since 2026-12-24` · `holds-while: ingest does not reject a follow-up round that re-lists or re-uploads unchanged checks from an earlier round`
+
+**Trap:** a reviewer requests targeted fixes in chat without clicking `accept`
+on the other checks (`userReview` is still `null`). Treating "keep unaffected
+evidence" as "carry it into the new round", the agent includes unaffected checks
+in the follow-up `plan[]` and `cases[]` and copies prior screenshots or text into
+`assets/` prefixed with `[reused from round N]` / `[复用第 N 轮]` — or leaves
+them in `plan[]` without `cases[]`. Re-uploading pollutes the "Round N" filter
+and duplicates storage; leaving them in `plan[]` alone marks them **未执行**.
+
+**Rule:** put only checks added or re-verified in this round into `plan[]` and
+`cases[]`, and omit every unaffected check from both regardless of its
+`userReview` state. The acceptance page automatically retains earlier-round
+evidence and provenance in the aggregate "All rounds" view. The only file a
+follow-up round may carry over is an unchanged `before` baseline image for a
+re-verified check that also includes freshly captured `after` evidence.

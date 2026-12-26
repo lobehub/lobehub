@@ -85,7 +85,10 @@ export const createTaskExecutionRouter = (
     }),
     watchdog: taskProcedureWrite.mutation(async ({ ctx }) => {
       try {
-        const { checked, failed } = await failStuckTasks(ctx.serverDB);
+        const { checked, failed } = await failStuckTasks(ctx.serverDB, {
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId ?? undefined,
+        });
 
         return {
           checked,

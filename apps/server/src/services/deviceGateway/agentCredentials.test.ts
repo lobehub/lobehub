@@ -42,7 +42,7 @@ describe('agent credential relays', () => {
   });
 
   it('checks a provided secret without installing it, and the installed one otherwise', async () => {
-    const invokeRpc = vi.fn(async () => ({
+    const invokeRpc = vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({
       data: { checkedAt: 'now', checkedProvidedSecret: true, installed: false, ok: true },
       success: true,
     }));
@@ -96,6 +96,45 @@ describe('agent credential relays', () => {
         })
       ).status,
     ).toBe('unavailable');
+  });
+
+  it('forwards Antigravity install, check, and remove RPCs with the contract params', async () => {
+    const agySecret = {
+      tokenJson: JSON.stringify({
+        id_token_email: 'user@example.com',
+        token: { access_token: 'ya29.access', refresh_token: '1//refresh' },
+      }),
+      type: 'antigravity-oauth-token' as const,
+    };
+    const invokeRpc = vi.fn<(...args: unknown[]) => Promise<unknown>>(async (_addr, call) => {
+      const method = (call as { method: string }).method;
+      if (method === 'installAgentCredential') {
+        return { data: { installed: true, provider: 'antigravity' }, success: true };
+      }
+      if (method === 'checkAgentCredential') {
+        return { data: { checkedAt: 'now', installed: true, ok: true }, success: true };
+      }
+      return { data: { removed: true }, success: true };
+    });
+
+    expect(
+      await installAgentCredential(clientWith(invokeRpc), address, {
+        provider: 'antigravity',
+        secret: agySecret,
+      }),
+    ).toEqual({ data: { installed: true, provider: 'antigravity' }, status: 'ok' });
+    expect(
+      await checkAgentCredential(clientWith(invokeRpc), address, { provider: 'antigravity' }),
+    ).toEqual({ data: { checkedAt: 'now', installed: true, ok: true }, status: 'ok' });
+    expect(
+      await removeAgentCredential(clientWith(invokeRpc), address, { provider: 'antigravity' }),
+    ).toEqual({ data: { removed: true }, status: 'ok' });
+
+    expect(invokeRpc.mock.calls.map(([, call]) => call)).toEqual([
+      { method: 'installAgentCredential', params: { provider: 'antigravity', secret: agySecret } },
+      { method: 'checkAgentCredential', params: { provider: 'antigravity' } },
+      { method: 'removeAgentCredential', params: { provider: 'antigravity' } },
+    ]);
   });
 
   it('is unavailable without a configured gateway', async () => {

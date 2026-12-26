@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { type SkillAuthoringService, SkillsExecutionRuntime } from './ExecutionRuntime';
+import {
+  LEARNING_LOG_PATH,
+  type SkillAuthoringService,
+  SkillsExecutionRuntime,
+  withLearningLog,
+} from './ExecutionRuntime';
 import { SkillsExecutor } from './executor';
 import { SkillsManifest } from './manifest';
 import { SkillsManifest as DesktopSkillsManifest } from './manifest.desktop';
@@ -12,14 +17,15 @@ import {
   LegacySkillsIdentifier,
   normalizeSkillsIdentifier,
   SKILL_AUTHORING_API_NAMES,
+  SKILL_CHANGE_TYPES,
   SkillsApiName,
   SkillsIdentifier,
 } from './types';
 
 const authoringApis = [...SKILL_AUTHORING_API_NAMES].sort();
-const apiNames = (manifest: { api: { name: string }[] } | undefined) =>
+const apiNames = (manifest: { api: { name: string }[] } | null | undefined) =>
   (manifest?.api ?? []).map(({ name }) => name);
-const offersAuthoring = (manifest: { api: { name: string }[] } | undefined) =>
+const offersAuthoring = (manifest: { api: { name: string }[] } | null | undefined) =>
   authoringApis.filter((name) => apiNames(manifest).includes(name)).sort();
 
 describe('skills tool identifier', () => {
@@ -33,7 +39,7 @@ describe('skills tool identifier', () => {
   it('matches both ids and normalizes only the legacy one', () => {
     expect(isSkillsIdentifier(SkillsIdentifier)).toBe(true);
     expect(isSkillsIdentifier(LegacySkillsIdentifier)).toBe(true);
-    expect(isSkillsIdentifier('lobe-skill-store')).toBe(false);
+    expect(isSkillsIdentifier('builtin-skill-store')).toBe(false);
     expect(normalizeSkillsIdentifier(LegacySkillsIdentifier)).toBe(SkillsIdentifier);
     expect(normalizeSkillsIdentifier('lobe-task')).toBe('lobe-task');
   });
@@ -86,7 +92,7 @@ describe('skill authoring APIs', () => {
 
   it('require the full package on create', () => {
     const create = SkillsManifest.api.find((api) => api.name === SkillsApiName.createSkill);
-    expect(create?.parameters.required).toEqual(['name', 'description', 'body']);
+    expect(create?.parameters.required).toEqual(['name', 'description', 'body', 'note']);
     expect(Object.keys(create?.parameters.properties ?? {})).toContain('files');
   });
 
@@ -129,6 +135,7 @@ describe('SkillsExecutionRuntime authoring', () => {
       body: 'b',
       description: 'd',
       name: 'weekly-report',
+      note: 'first version',
     } as never);
 
     expect(result.success).toBe(true);
@@ -138,6 +145,32 @@ describe('SkillsExecutionRuntime authoring', () => {
         origin: { agentId: 'agent-1', kind: 'agent', operationId: 'op-1' },
       }),
     );
+  });
+
+  it('hands the agent the skill page link when the registry has one', async () => {
+    const authoring = service();
+    authoring.createSkill.mockResolvedValueOnce({
+      description: 'd',
+      files: [],
+      id: 'skl_1',
+      name: 'weekly-report',
+      url: 'https://app.lobehub.com/skills/skl_1',
+      version: 1,
+    } as never);
+    const runtime = new SkillsExecutionRuntime({
+      authoring: { agentId: 'agent-1', service: authoring },
+      service: {} as never,
+    });
+
+    const result = await runtime.createSkill({
+      body: 'b',
+      description: 'd',
+      name: 'weekly-report',
+      note: 'first version',
+    });
+
+    expect(result.content).toContain('https://app.lobehub.com/skills/skl_1');
+    expect(result.state).toMatchObject({ url: 'https://app.lobehub.com/skills/skl_1' });
   });
 
   it.each([...SKILL_AUTHORING_API_NAMES])(
@@ -172,7 +205,7 @@ describe('SkillsExecutor authoring', () => {
     const executor = new SkillsExecutor(runtime);
 
     const result = await executor.createSkill(
-      { body: 'b', description: 'd', name: 'weekly-report' },
+      { body: 'b', description: 'd', name: 'weekly-report', note: 'first version' },
       {} as never,
     );
 
@@ -198,5 +231,47 @@ describe('SkillsExecutor authoring', () => {
 
     expect(result.success).toBe(true);
     expect(listSkills).toHaveBeenCalledWith({ agentId: 'agent-9' });
+  });
+});
+
+describe('skill self-update hook', () => {
+  const apiNamed = (name: string) => SkillsManifest.api.find((api) => api.name === name);
+
+  it('asks the body to end with a Self-update section and a ledger', () => {
+    const create = apiNamed(SkillsApiName.createSkill);
+
+    expect(create?.description).toContain('## Self-update');
+    expect(create?.description).toContain(LEARNING_LOG_PATH);
+  });
+
+  it('offers changeType on updateSkill without requiring it', () => {
+    const update = apiNamed(SkillsApiName.updateSkill);
+    const properties = update?.parameters.properties as Record<string, { enum?: string[] }>;
+
+    expect(Object.keys(properties)).toContain('changeType');
+    expect(properties.changeType?.enum).toEqual([...SKILL_CHANGE_TYPES]);
+    expect(update?.parameters.required ?? []).not.toContain('changeType');
+  });
+
+  it('carries the hook and the ledger path into the authoring prompt', () => {
+    expect(SkillsManifest.systemRole).toContain('<self_update_hook>');
+    expect(SkillsManifest.systemRole).toContain(LEARNING_LOG_PATH);
+    expect(DesktopSkillsManifest.systemRole).toContain('<self_update_hook>');
+  });
+});
+
+describe('withLearningLog', () => {
+  it('seeds the ledger when the caller did not write one', () => {
+    const files = withLearningLog([{ content: 'a', path: 'references/a.md' }]);
+
+    expect(files.map(({ path }) => path)).toEqual(['references/a.md', LEARNING_LOG_PATH]);
+    expect(files.at(-1)?.content).toContain('LRN-YYYYMMDD-NN');
+  });
+
+  it('keeps the ledger the caller wrote', () => {
+    const ledger = { content: 'mine', path: LEARNING_LOG_PATH };
+
+    expect(withLearningLog([ledger])).toEqual([ledger]);
+    expect(withLearningLog()).toEqual([expect.objectContaining({ path: LEARNING_LOG_PATH })]);
   });
 });

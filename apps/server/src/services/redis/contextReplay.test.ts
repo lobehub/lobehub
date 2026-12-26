@@ -53,7 +53,9 @@ const createFakeRedis = () => {
 };
 
 const snapshot = (invocationId: string, content: string): ContextReplaySnapshot => ({
-  changes: [{ key: 'SystemDateProvider', messages: [{ content, role: 'user' }], sourceIds: [] }],
+  changes: [
+    { key: 'SystemDateProvider', messages: [{ content, id: 'm1', role: 'user' }], sourceIds: [] },
+  ],
   invocationId,
   sessionKey: 'anthropic:claude:default:agent',
   sourceIds: [],

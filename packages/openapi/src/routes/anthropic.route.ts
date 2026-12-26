@@ -67,7 +67,7 @@ app.post('/v1/messages', requireHeteroModelInvocation('anthropic-messages'), asy
   if (!body) {
     return c.json(
       { error: { message: 'Upstream returned no stream', type: 'api_error' }, type: 'error' },
-      502,
+      500,
     );
   }
   return new Response(encodeAnthropicStream(body, requestModel), {

@@ -1,3 +1,5 @@
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
+
 import { dropToolFromSet } from '../shareGate/toolSetMutation';
 import type { ShareGateToolSet } from '../shareGate/types';
 
@@ -20,7 +22,6 @@ export const applyEvalGateToToolSet = (
   toolSet: ShareGateToolSet,
   allowedTools: readonly string[],
 ): void => {
-  const allowed = new Set(allowedTools);
   const present = new Set([
     ...Object.keys(toolSet.manifestMap),
     ...Object.keys(toolSet.executorMap),
@@ -28,6 +29,11 @@ export const applyEvalGateToToolSet = (
     ...toolSet.enabledToolIds,
     ...toolSet.activatableToolIds,
   ]);
+  // A case saved before a builtin was renamed lists its old id. When the case
+  // binds a mock under that old id, only the mock is allowed, not the real tool.
+  const allowed = new Set(
+    allowedTools.map((id) => (present.has(id) ? id : normalizeBuiltinToolIdentifier(id))),
+  );
   for (const identifier of present) {
     if (!allowed.has(identifier)) dropToolFromSet(toolSet, identifier);
   }

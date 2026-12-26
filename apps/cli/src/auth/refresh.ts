@@ -1,3 +1,6 @@
+import { resolveOidcBaseUrl } from '@lobechat/utils/oidcBaseUrl';
+
+import { cliFetch } from '../api/fetch';
 import { CLI_PRIMARY_BIN, isInsideAgentRun } from '../constants/identity';
 import { resolveServerUrl } from '../settings';
 import { loadCredentials, saveCredentials, type StoredCredentials } from './credentials';
@@ -179,10 +182,11 @@ type RefreshResult =
   | { detail: string; status: 'unavailable' };
 
 async function refreshAccessToken(serverUrl: string, refreshToken: string): Promise<RefreshResult> {
+  const tokenUrl = `${await resolveOidcBaseUrl(serverUrl, cliFetch)}/token`;
   let res: Response;
 
   try {
-    res = await fetch(`${serverUrl}/oidc/token`, {
+    res = await cliFetch(tokenUrl, {
       body: new URLSearchParams({
         client_id: CLIENT_ID,
         grant_type: 'refresh_token',

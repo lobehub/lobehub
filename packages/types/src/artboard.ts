@@ -148,7 +148,14 @@ export interface ArtboardItem {
   updatedAt: Date;
 }
 
+// Who said it, as shown on the comment: the agent for an agent-signed row, else the person.
+export interface ArtboardCommentAuthor {
+  avatar: string | null;
+  name: string | null;
+}
+
 export interface ArtboardCommentView {
+  author?: ArtboardCommentAuthor | null;
   authorAgentId: string | null;
   authorUserId: string | null;
   content: string;
@@ -255,12 +262,18 @@ export const ARTBOARD_LIST_PATH = '/resource/artboards';
 /** Root of an artboard's own standalone page, outside the Docs layout. */
 export const ARTBOARD_PAGE_ROOT = '/artboards';
 
+/** Query parameter of an artboard link that names the board to open it at. */
+export const ARTBOARD_BOARD_PARAM = 'board';
+
 /**
  * An artboard's own page (`/artboards/:id`), without the workspace prefix
  * (navigation adds it). The old `/resource/artboards/:id` redirects here.
+ * With a board, the page opens at that board.
  */
-export const artboardPagePath = (artboardId: string) =>
-  `${ARTBOARD_PAGE_ROOT}/${encodeURIComponent(artboardId)}`;
+export const artboardPagePath = (artboardId: string, boardId?: string) =>
+  `${ARTBOARD_PAGE_ROOT}/${encodeURIComponent(artboardId)}${
+    boardId ? `?${ARTBOARD_BOARD_PARAM}=${encodeURIComponent(boardId)}` : ''
+  }`;
 
 export const formatArtboardResultLine = ({
   boardCount,

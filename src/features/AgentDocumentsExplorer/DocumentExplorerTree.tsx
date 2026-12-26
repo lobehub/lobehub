@@ -554,6 +554,7 @@ const DocumentExplorerTree = memo<Props>((props) => {
 
   const toolbar = (
     <DocumentExplorerToolbar
+      agentId={agentId}
       compact={compact}
       sort={sort}
       onCreateDocument={() => handleCreateDocument(null)}

@@ -1,4 +1,8 @@
-import type { ConversationContext, UIChatMessage } from '@lobechat/types';
+import {
+  type ConversationContext,
+  normalizeBuiltinToolIdentifier,
+  type UIChatMessage,
+} from '@lobechat/types';
 import { toast } from '@lobehub/ui';
 import { t } from 'i18next';
 
@@ -170,7 +174,9 @@ export class QuestionSubmissionActionImpl {
     const message = dbMessageSelectors.getDbMessageById(id)(this.#get());
     if (
       message?.plugin?.apiName !== 'askUserQuestion' ||
-      !['lobe-agent', 'lobe-user-interaction'].includes(message.plugin.identifier) ||
+      !['lobe-agent', 'lobe-user-interaction'].includes(
+        normalizeBuiltinToolIdentifier(message.plugin.identifier),
+      ) ||
       (action.type !== 'submit_answers' && action.type !== 'skip_interaction')
     )
       return;

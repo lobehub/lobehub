@@ -3,6 +3,7 @@ import { AttachmentsExecutionRuntime } from '@lobechat/builtin-tool-attachments/
 
 import { KnowledgeBaseSearchService } from '@/server/services/knowledgeBase';
 
+import { resolvePrivateDocuments, withoutPrivateContents } from './hidePrivateDocuments';
 import { type ServerRuntimeRegistration } from './types';
 
 /**
@@ -25,8 +26,14 @@ export const attachmentsRuntime: ServerRuntimeRegistration = {
       context.agentShareVisitor ? null : userId,
     );
 
+    const getFileContents = (fileIds: string[]) => searchService.getFileContents(fileIds);
+    // The id comes from the model and is not limited to attached files.
+    const privateDocuments = resolvePrivateDocuments(context);
+
     return new AttachmentsExecutionRuntime({
-      getFileContents: (fileIds) => searchService.getFileContents(fileIds),
+      getFileContents: privateDocuments
+        ? withoutPrivateContents(getFileContents, privateDocuments)
+        : getFileContents,
     });
   },
   identifier: AttachmentsIdentifier,

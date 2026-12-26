@@ -1,5 +1,5 @@
 import type { WorkingDirEntry } from '@lobechat/types';
-import { isCentralWorktreePath } from '@lobechat/types';
+import { dropTopicWorktree, isCentralWorktreePath } from '@lobechat/types';
 
 /**
  * The recent directories the picker lists. Worktrees under the central root
@@ -10,9 +10,16 @@ import { isCentralWorktreePath } from '@lobechat/types';
  * picked as the selected directory itself stays listed, so that row never
  * disappears (the selection normally resolves to the repository, not the
  * topic's active worktree).
+ *
+ * A row stands for its source directory, so a worktree the app created for some
+ * earlier topic is dropped from it: picking the row would otherwise start the
+ * new conversation in that topic's worktree. Picking it also saves the entry
+ * clean again.
  */
 export const visibleRecentWorkingDirs = (
   recents: WorkingDirEntry[],
   selectedDir?: string,
 ): WorkingDirEntry[] =>
-  recents.filter((entry) => entry.path === selectedDir || !isCentralWorktreePath(entry.path));
+  recents
+    .filter((entry) => entry.path === selectedDir || !isCentralWorktreePath(entry.path))
+    .map(dropTopicWorktree);

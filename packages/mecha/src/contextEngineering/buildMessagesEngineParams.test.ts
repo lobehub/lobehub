@@ -100,7 +100,7 @@ describe('buildMessagesEngineParams', () => {
     expect(params).toMatchObject({
       enableExpertise: false,
       enableModelInfo: false,
-      enableSystemDate: false,
+      enableSentAt: false,
       planTodo: { enabled: true },
       systemRole: 'You are helpful.',
       toolsConfig: { manifests: [] },
@@ -127,7 +127,8 @@ describe('buildMessagesEngineParams', () => {
     });
 
     expect(params.connectorOwnershipNote).toBe('note');
-    expect(params.timezone).toBe('Asia/Shanghai');
+    expect(params.variableGenerators!.timezone()).toBe('Asia/Shanghai');
+    expect(params).not.toHaveProperty('timezone');
     expect(params.planTodo).toEqual({ enabled: true });
     expect(params).not.toHaveProperty('agentGroup');
     expect(params).not.toHaveProperty('workspaceContext');
@@ -197,7 +198,6 @@ describe('buildMessagesEngineParams', () => {
       },
     });
 
-    expect(params.timezone).toBe('Asia/Shanghai');
     expect(params.variableGenerators!.date()).toContain('July 21, 2026');
     expect(params.variableGenerators!.timezone()).toBe('Asia/Shanghai');
     expect(params.toolsConfig?.manifests?.[0].systemRole).toBe('Search.\nCurrent date: 2026-07-21');
@@ -210,7 +210,7 @@ describe('buildMessagesEngineParams', () => {
       world: { evalContext: { sessionDate: '2026-07-21T23:30:00Z' }, userTimezone: 'Asia/Tokyo' },
     });
 
-    expect(params.timezone).toBe('UTC');
+    expect(params.variableGenerators!.timezone()).toBe('UTC');
     expect(params.variableGenerators!.date()).toContain('July 21, 2026');
   });
 });

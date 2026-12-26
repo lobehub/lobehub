@@ -9,8 +9,6 @@ import type {
   QuotaHistory,
   QuotaLatestReading,
   QuotaPanelSnapshot,
-  QuotaPool,
-  QuotaPoolStatus,
 } from './projection';
 
 export interface State {
@@ -48,14 +46,6 @@ export interface State {
   quotaPanelMap: Record<string, QuotaPanelSnapshot>;
   /** Replica bookkeeping of `quotaPanelMap`. */
   quotaPanelReplica: ReplicaState<QuotaPanelSnapshot>;
-  /** Replica view of the scope's account pools (one entry, `QUOTA_ACCOUNTS_KEY`). */
-  quotaPoolsMap: Record<string, QuotaPool[]>;
-  /** Replica bookkeeping of `quotaPoolsMap`. */
-  quotaPoolsReplica: ReplicaState<QuotaPool[]>;
-  /** Replica view of each pool's scheduling status, keyed by pool id. */
-  quotaPoolStatusMap: Record<string, QuotaPoolStatus>;
-  /** Replica bookkeeping of `quotaPoolStatusMap`. */
-  quotaPoolStatusReplica: ReplicaState<QuotaPoolStatus>;
   /**
    * Accounts whose last readings request failed, keyed by account id. Cleared
    * by the next answer, so a view can tell a failed read from one in flight.
@@ -81,10 +71,6 @@ export const initialState: State = {
   quotaHistoryReplica: createReplicaState(),
   quotaPanelMap: {},
   quotaPanelReplica: createReplicaState(),
-  quotaPoolsMap: {},
-  quotaPoolsReplica: createReplicaState(),
-  quotaPoolStatusMap: {},
-  quotaPoolStatusReplica: createReplicaState(),
   quotaReadingsMap: {},
   quotaReadingsReplica: createReplicaState(),
   quotaReadingsFailed: {},

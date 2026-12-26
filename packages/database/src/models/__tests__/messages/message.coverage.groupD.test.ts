@@ -181,7 +181,7 @@ describe('updateToolMessage guards', () => {
       metadata: { foo: 'bar' },
     });
 
-    expect(result).toEqual({ applied: false, success: false });
+    expect(result).toEqual({ applied: false, notFound: true, success: false });
   });
 
   it('merges a metadata patch over a falsy (non-object) stored metadata value', async () => {
@@ -201,6 +201,24 @@ describe('updateToolMessage guards', () => {
     expect(result).toEqual({ applied: true, snapshotSeq: undefined, success: true });
     const [row] = await serverDB.select().from(messages).where(eq(messages.id, 'falsy-meta'));
     expect(row.metadata).toEqual({ foo: 'bar' });
+  });
+
+  it('stores a plugin state and error whose text was cut inside an emoji', async () => {
+    await seedBarePlugin({ createdAt: T1, id: 'cut-emoji' });
+    const cut = 'ok😀'.slice(0, 3);
+
+    const result = await messageModel.updateToolMessage('cut-emoji', {
+      pluginError: { message: cut },
+      pluginState: { summary: cut },
+    });
+
+    expect(result.success).toBe(true);
+    const [row] = await serverDB
+      .select()
+      .from(messagePlugins)
+      .where(eq(messagePlugins.id, 'cut-emoji'));
+    expect(row.state).toEqual({ summary: 'ok\uFFFD' });
+    expect(row.error).toEqual({ message: 'ok\uFFFD' });
   });
 
   it('stamps heterogeneous snapshot metadata when no metadata patch is given', async () => {

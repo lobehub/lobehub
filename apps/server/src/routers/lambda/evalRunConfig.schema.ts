@@ -66,7 +66,6 @@ export const evalRunChatConfigSchema = AgentChatConfigSchema.pick({
   disableContextCaching: true,
   enableAdaptiveThinking: true,
   enableReasoning: true,
-  preserveThinking: true,
   reasoningBudgetToken: true,
   reasoningBudgetToken32k: true,
   reasoningBudgetToken80k: true,
@@ -75,7 +74,9 @@ export const evalRunChatConfigSchema = AgentChatConfigSchema.pick({
   textVerbosity: true,
   thinking: true,
   thinkingBudget: true,
-}).strict();
+})
+  .extend({ preserveThinking: z.boolean().optional() })
+  .strict();
 
 export const evalRunModelParamsSchema = z
   .object({

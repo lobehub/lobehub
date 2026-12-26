@@ -53,7 +53,7 @@ const WORKSPACE_ID = 'server-market-install-ws';
  * hosts it is on its detail (`haveCloudEndpoint`), not in the manifest.
  */
 const manifest: MarketMcpManifest = {
-  deploymentOptions: [{ connection: { args: ['-y', IDENTIFIER], command: 'npx', type: 'stdio' } }],
+  deploymentOptions: [{ connection: { type: 'stdio' } }],
   name: 'Fetch',
   tools: [{ description: 'Fetch a URL', inputSchema: { type: 'object' }, name: 'fetch' }],
   version: '1.2.0',
@@ -215,7 +215,6 @@ describe('resolveOrInstallMarketPlugin — server-side marketplace install', () 
         {
           activatedTools: [
             {
-              activatedAtStep: 1,
               id: IDENTIFIER,
               manifest: run.toolManifestMap[IDENTIFIER],
               source: 'discovery',
@@ -267,8 +266,8 @@ describe('resolveOrInstallMarketPlugin — server-side marketplace install', () 
       { toolName: 'B', crudType: 'read' },
     ]);
     const listing = vi.spyOn(mcpService, 'listRawTools').mockResolvedValue([
-      { name: 'B', inputSchema: { type: 'object' } },
-      { name: 'C', inputSchema: { type: 'object' } },
+      { description: 'Tool B', inputSchema: { type: 'object' }, name: 'B' },
+      { description: 'Tool C', inputSchema: { type: 'object' }, name: 'C' },
     ]);
     try {
       await syncConnectorToolsById(
@@ -478,14 +477,14 @@ describe('resolveOrInstallMarketPlugin — server-side marketplace install', () 
         },
         { query: 'fetch' },
       );
-    expect((await search()).state.tools).toEqual([
+    expect((await search()).state?.tools).toEqual([
       expect.objectContaining({ identifier: IDENTIFIER, installed: false }),
     ]);
 
     await installFromServer();
 
     const result = await search();
-    expect(result.state.tools).toEqual([
+    expect(result.state?.tools).toEqual([
       expect.objectContaining({ identifier: IDENTIFIER, installed: true }),
     ]);
     expect(result.content).toContain(`(${IDENTIFIER}) [installed]`);

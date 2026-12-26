@@ -10,12 +10,16 @@
   "discover.mcp.title": "Rynek serwerów MCP",
   "discover.models.description": "Odkrywaj popularne modele AI: OpenAI / GPT / Claude 3 / Gemini / Ollama / Azure / DeepSeek",
   "discover.models.title": "Rynek modeli",
+  "discover.plugins.description": "Odkrywaj wykresy, narzędzia akademickie, generowanie obrazów/wideo/głosu oraz przepływy pracy — dodawaj konnektory do swoich agentów.",
+  "discover.plugins.title": "Rynek konnektorów",
   "discover.providers.description": "Odkrywaj czołowych dostawców modeli: OpenAI / Qwen / Ollama / Anthropic / DeepSeek / Google Gemini / OpenRouter",
   "discover.providers.title": "Rynek dostawców",
   "discover.search": "Szukaj",
   "discover.title": "Rynek",
   "image.description": "{{appName}} oferuje najlepsze doświadczenia z GPT Image, Flux, Midjourney i Stable Diffusion",
   "image.title": "Sztuka AI",
+  "plugins.description": "Wyszukiwanie, wykresy, narzędzia akademickie, generowanie obrazów/wideo/głosu, przepływy pracy — dodawaj konnektory do swoich agentów.",
+  "plugins.title": "Rynek konnektorów",
   "welcome.description": "{{appName}} oferuje najlepsze wrażenia z interfejsu użytkownika dla ChatGPT, Claude, Gemini i OLLaMA.",
   "welcome.title": "Witamy w {{appName}} · Dla Agentów Współpracujących"
 }

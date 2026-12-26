@@ -1,7 +1,8 @@
 /**
  * Provider credentials installed on a device for its heterogeneous agent runs
- * (Claude Code, Codex). Server-internal: the install params carry a secret, so
- * these relays never log params and are not reachable from LLM-facing tools.
+ * (Claude Code, Codex, Antigravity). Server-internal: the install params carry
+ * a secret, so these relays never log params and are not reachable from
+ * LLM-facing tools.
  */
 import {
   AGENT_CREDENTIAL_ERROR_PREFIX,

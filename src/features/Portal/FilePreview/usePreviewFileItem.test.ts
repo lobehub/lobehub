@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { usePreviewFileItem } from './usePreviewFileItem';
 
 const useFetchKnowledgeItem = vi.fn();
-let portalFile: { fileId: string; source?: { name: string; url: string } } | undefined;
+let portalFile:
+  { fileId: string; name?: string; source?: { name: string; url: string } } | undefined;
 
 vi.mock('@/store/chat', () => ({
   useChatStore: (selector: (s: unknown) => unknown) => selector({}),
@@ -13,6 +14,7 @@ vi.mock('@/store/chat', () => ({
 vi.mock('@/store/chat/selectors', () => ({
   chatPortalSelectors: {
     previewFileId: () => portalFile?.fileId,
+    previewFileName: () => portalFile?.name,
     previewFileSource: () => portalFile?.source,
   },
 }));
@@ -21,8 +23,18 @@ vi.mock('@/store/file', () => ({
   useFileStore: (selector: (s: unknown) => unknown) => selector({ useFetchKnowledgeItem }),
 }));
 
+const useBusinessFileEditor = vi.fn();
+
+vi.mock('@/business/client/hooks/useBusinessFileEditor', () => ({
+  useBusinessFileEditor: (params: unknown) => useBusinessFileEditor(params),
+}));
+
+const notFound = Object.assign(new Error('not found'), { data: { httpStatus: 404 } });
+
 describe('usePreviewFileItem', () => {
   beforeEach(() => {
+    useBusinessFileEditor.mockReset();
+    useBusinessFileEditor.mockReturnValue({ isLoading: false });
     useFetchKnowledgeItem.mockReset();
     useFetchKnowledgeItem.mockReturnValue({ data: undefined, isLoading: false });
   });
@@ -59,5 +71,82 @@ describe('usePreviewFileItem', () => {
     expect(useFetchKnowledgeItem).toHaveBeenCalledWith('file_2');
     expect(result.current.data).toBe(data);
     expect(result.current.fromSource).toBe(false);
+  });
+
+  it('lets the editor start from the name before the file item has loaded', () => {
+    portalFile = { fileId: 'file_1', name: 'deck.pptx' };
+    const Loading = () => null;
+    useFetchKnowledgeItem.mockReturnValue({ data: undefined, isLoading: true });
+    useBusinessFileEditor.mockReturnValue({ isLoading: true, Loading });
+
+    const { result } = renderHook(() => usePreviewFileItem());
+
+    expect(useBusinessFileEditor).toHaveBeenCalledWith({
+      file: { name: 'deck.pptx' },
+      fileId: 'file_1',
+      missing: false,
+    });
+    expect(result.current).toMatchObject({ isLoading: true, Loading });
+  });
+
+  const latest = {
+    Editor: () => null,
+    file: { fileId: 'file_v3', name: 'report.docx', url: 'https://cdn/v3' },
+    revalidate: vi.fn(),
+  };
+
+  it('shows the latest version an editor knows, whichever version was opened', () => {
+    portalFile = { fileId: 'file_v1' };
+    const file = { id: 'file_v1', name: 'report.docx', size: 10 };
+    useFetchKnowledgeItem.mockReturnValue({ data: file, isLoading: false });
+    useBusinessFileEditor.mockReturnValue({ editor: latest, isLoading: false });
+
+    const { result } = renderHook(() => usePreviewFileItem());
+
+    expect(useBusinessFileEditor).toHaveBeenCalledWith({ file, fileId: 'file_v1', missing: false });
+    expect(result.current).toMatchObject({
+      data: { fileId: 'file_v3', size: 10, url: 'https://cdn/v3' },
+      Editor: latest.Editor,
+    });
+  });
+
+  it.each([
+    ['a 404', { error: notFound, isLoading: false }],
+    ['nothing', { data: undefined, isLoading: false }],
+  ])('opens a file its editing session has replaced: %s', (_, fetched) => {
+    portalFile = { fileId: 'file_gone' };
+    useFetchKnowledgeItem.mockReturnValue(fetched);
+    useBusinessFileEditor.mockReturnValue({ editor: latest, isLoading: false });
+
+    const { result } = renderHook(() => usePreviewFileItem());
+
+    expect(useBusinessFileEditor).toHaveBeenCalledWith(
+      expect.objectContaining({ fileId: 'file_gone', missing: true }),
+    );
+    expect(result.current.error).toBeUndefined();
+    expect(result.current).toMatchObject({ data: { url: 'https://cdn/v3' } });
+  });
+
+  it('stays "not found" when no editor knows the file either', () => {
+    portalFile = { fileId: 'file_gone' };
+    useFetchKnowledgeItem.mockReturnValue({ error: notFound, isLoading: false });
+
+    const { result } = renderHook(() => usePreviewFileItem());
+
+    expect(result.current.error).toBe(notFound);
+  });
+
+  it("offers no editor for somebody else's shared file", () => {
+    portalFile = {
+      fileId: 'file_1',
+      source: { name: 'report.docx', url: 'https://cdn.example.com/report.docx' },
+    };
+    renderHook(() => usePreviewFileItem());
+
+    expect(useBusinessFileEditor).toHaveBeenCalledWith({
+      file: undefined,
+      fileId: undefined,
+      missing: false,
+    });
   });
 });

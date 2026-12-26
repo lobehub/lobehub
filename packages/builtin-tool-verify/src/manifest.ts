@@ -3,7 +3,7 @@ import type { BuiltinToolManifest } from '@lobechat/types';
 import { systemPrompt } from './systemRole';
 import { VerifyToolApiName } from './types';
 
-export const VerifyToolIdentifier = 'lobe-verify';
+export const VerifyToolIdentifier = 'builtin-verify';
 
 export const VerifyToolManifest: BuiltinToolManifest = {
   api: [

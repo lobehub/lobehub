@@ -12,7 +12,7 @@ import { datasetRouter } from './datasets';
 
 const mocks = vi.hoisted(() => ({
   importPackage: vi.fn(),
-  assertActiveOrLegacy: vi.fn(),
+  assertActive: vi.fn(),
   getFileByteArray: vi.fn(),
   getFileMetadata: vi.fn(),
   deleteFile: vi.fn(),
@@ -35,7 +35,7 @@ vi.mock('./procedures', async () => {
       ctx: {
         evalConnectorServiceForDataset: () => ({ validateBindings: mocks.validateBindings }),
         fileUploadService: {
-          assertActiveOrLegacy: mocks.assertActiveOrLegacy,
+          assertActive: mocks.assertActive,
           releaseBestEffort: mocks.releaseBestEffort,
         },
         fileService: {
@@ -65,7 +65,7 @@ const manifest = {
 const archive = (value: unknown) => zipSync({ 'dataset.json': strToU8(JSON.stringify(value)) });
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.assertActiveOrLegacy.mockResolvedValue({ id: 'upload' });
+  mocks.assertActive.mockResolvedValue({ id: 'upload' });
   mocks.getFileByteArray.mockResolvedValue(archive(manifest));
   mocks.getFileMetadata.mockResolvedValue({ contentLength: 1024 });
   mocks.importPackage.mockResolvedValue({
@@ -162,19 +162,19 @@ describe('dataset ZIP API', () => {
     expect(mocks.deleteFile).not.toHaveBeenCalled();
   });
   it('rejects unowned uploads before reading data or constructing an import', async () => {
-    mocks.assertActiveOrLegacy.mockRejectedValue(new Error('Upload not owned'));
+    mocks.assertActive.mockRejectedValue(new Error('Upload not owned'));
     await expect(caller.importDatasetPackage({ pathname: 'foreign' })).rejects.toThrow(
       'Upload not owned',
     );
     expect(mocks.getFileByteArray).not.toHaveBeenCalled();
     expect(mocks.importPackage).not.toHaveBeenCalled();
   });
-  it('does not turn committed legacy imports into failures when temporary cleanup fails', async () => {
-    mocks.assertActiveOrLegacy.mockResolvedValue(null);
-    mocks.deleteFile.mockRejectedValue(new Error('storage unavailable'));
-    await expect(caller.importDatasetPackage({ pathname: 'legacy-upload' })).resolves.toMatchObject(
-      { count: 1 },
-    );
+  it('cleans up a committed import through its upload session only', async () => {
+    await expect(caller.importDatasetPackage({ pathname: 'upload-path' })).resolves.toMatchObject({
+      count: 1,
+    });
+    expect(mocks.releaseBestEffort).toHaveBeenCalledWith('upload-path');
+    expect(mocks.deleteFile).not.toHaveBeenCalled();
   });
   it('redacts private connection URLs and credentials from the ZIP preview', async () => {
     mocks.getFileByteArray.mockResolvedValue(

@@ -6,12 +6,18 @@ import type {
   UpdateMessageParams,
 } from '@lobechat/types';
 import { runTimedSinkStage as runTimedStage } from '@lobechat/utils';
+import {
+  classifyToolCallId,
+  isIndexRowSizeError,
+  ToolCallIdTooLongError,
+} from '@lobechat/utils/toolCallIdIssue';
 import { and, eq, inArray, type SQL, sql } from 'drizzle-orm';
 
 import { clampToolIdentifier } from '@/utils/clampToolIdentifier';
 import { merge } from '@/utils/merge';
 import { sanitizeNullBytes } from '@/utils/sanitizeNullBytes';
 
+import { bindFileRef } from '../../repositories/fileRef';
 import {
   messagePlugins,
   messageQueries,
@@ -86,8 +92,11 @@ interface SplitCreateMessageParams {
 
 export class MessageWriteMutations extends MessageScope {
   private commitConversationMode = async (trx: Transaction, message: CreateMessageParams) => {
-    const mode = message.metadata?.conversationMode;
-    if (message.role !== 'user' || !message.topicId || !mode) return;
+    const requestedMode = message.metadata?.conversationMode;
+    if (message.role !== 'user' || !message.topicId || !requestedMode) return;
+    if (requestedMode !== 'agent') {
+      message.metadata = { ...message.metadata, conversationMode: 'agent' };
+    }
     const scope = and(
       eq(topics.id, message.topicId),
       buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, topics),
@@ -99,13 +108,10 @@ export class MessageWriteMutations extends MessageScope {
       .where(scope)
       .for('update');
     if (!topic) throw new Error('Conversation topic is unavailable');
-    const lockedMode = topic.metadata?.conversationMode;
-    if (lockedMode && lockedMode !== mode)
-      throw Object.assign(new Error('Conversation mode is locked'), { status: 409 });
-    if (!lockedMode) {
+    if (topic.metadata?.conversationMode !== 'agent') {
       await trx
         .update(topics)
-        .set({ metadata: { ...topic.metadata, conversationMode: mode } })
+        .set({ metadata: { ...topic.metadata, conversationMode: 'agent' } })
         .where(scope);
     }
   };
@@ -211,23 +217,33 @@ export class MessageWriteMutations extends MessageScope {
   ): Promise<void> => {
     // Insert the plugin data if the message is a tool
     if (message.role === 'tool') {
-      await runTimedStage(timing, `${timingPrefix}.plugin.insert`, () =>
-        trx.insert(messagePlugins).values({
-          apiName: clampToolIdentifier(plugin?.apiName),
-          arguments: sanitizeNullBytes(plugin?.arguments),
-          // A tool that fails on its first write only has pluginError to explain
-          // itself; without it the model reads an empty tool result.
-          error: sanitizeNullBytes(pluginError),
-          id,
-          identifier: clampToolIdentifier(plugin?.identifier),
-          intervention: pluginIntervention,
-          state: sanitizeNullBytes(pluginState),
-          toolCallId: message.tool_call_id,
-          type: plugin?.type,
-          userId: this.userId,
-          workspaceId: this.workspaceId ?? null,
-        }),
-      );
+      await runTimedStage(timing, `${timingPrefix}.plugin.insert`, async () => {
+        try {
+          await trx.insert(messagePlugins).values({
+            apiName: clampToolIdentifier(plugin?.apiName),
+            arguments: sanitizeNullBytes(plugin?.arguments),
+            // A tool that fails on its first write only has pluginError to explain
+            // itself; without it the model reads an empty tool result.
+            error: sanitizeNullBytes(pluginError),
+            id,
+            identifier: clampToolIdentifier(plugin?.identifier),
+            intervention: pluginIntervention,
+            state: sanitizeNullBytes(pluginState),
+            toolCallId: message.tool_call_id,
+            type: plugin?.type,
+            userId: this.userId,
+            workspaceId: this.workspaceId ?? null,
+          });
+        } catch (error) {
+          // An id too long for `message_plugins_tool_call_id_idx` fails the same
+          // way on every retry; name the cause so the caller can answer 400 with
+          // advice instead of a generic 500.
+          if (classifyToolCallId(message.tool_call_id) && isIndexRowSizeError(error)) {
+            throw new ToolCallIdTooLongError(message.tool_call_id!, { cause: error });
+          }
+          throw error;
+        }
+      });
     }
 
     if (files && files.length > 0) {
@@ -245,6 +261,11 @@ export class MessageWriteMutations extends MessageScope {
           ),
         { fileCount: files.length },
       );
+      await bindFileRef(trx, {
+        fileIds: files,
+        ref: { id, type: 'message' },
+        userId: this.userId,
+      });
     }
 
     if (fileChunks && fileChunks.length > 0 && ragQueryId) {
@@ -468,6 +489,11 @@ export class MessageWriteMutations extends MessageScope {
                   ),
                 { imageCount: imageList.length },
               );
+              await bindFileRef(trx, {
+                fileIds: imageList.map((file) => file.id),
+                ref: { id, type: 'message' },
+                userId: this.userId,
+              });
             }
 
             // 2. Merge non-usage metadata. A usage-bearing update also removes

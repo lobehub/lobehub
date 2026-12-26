@@ -10,6 +10,7 @@ import SkillRender from '../Render/Skill';
 import TodoWriteRender from '../Render/TodoWrite';
 import WriteRender from '../Render/Write';
 import AgentStreaming from './Agent';
+import PlanApprovalStreaming from './PlanApproval';
 import { wrapRender } from './wrapRender';
 
 /**
@@ -21,6 +22,8 @@ import { wrapRender } from './wrapRender';
  *
  * - `Agent` has its own bespoke streaming view (drops the result block,
  *   surfaces the subagent thread toggle).
+ * - `askUserQuestion` shows a plan waiting for approval in the conversation,
+ *   while the input bar holds the decision; other questions render nothing.
  * - The rest reuse their result Render via `wrapRender`. Those Renders
  *   already gracefully degrade when `content`/`pluginState` are absent
  *   (header-only for Read/Glob/Grep/Skill/Bash; full diff or file body
@@ -29,6 +32,7 @@ import { wrapRender } from './wrapRender';
  */
 export const ClaudeCodeStreamings: Record<string, BuiltinStreaming> = {
   [ClaudeCodeApiName.Agent]: AgentStreaming as BuiltinStreaming,
+  [ClaudeCodeApiName.AskUserQuestion]: PlanApprovalStreaming as BuiltinStreaming,
   [ClaudeCodeApiName.Bash]: wrapRender(RunCommandRender),
   [ClaudeCodeApiName.Edit]: wrapRender(EditRender),
   [ClaudeCodeApiName.Glob]: wrapRender(GlobRender),

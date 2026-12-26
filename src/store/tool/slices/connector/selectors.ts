@@ -3,7 +3,11 @@ import {
   isMarketplaceInstallCompleted,
   isMarketplaceInstallRunnable,
 } from '@lobechat/const';
-import { connectorToolIdentifier, type ConnectorVisibility } from '@lobechat/types';
+import {
+  builtinToolIdentifierCandidates,
+  connectorToolIdentifier,
+  type ConnectorVisibility,
+} from '@lobechat/types';
 
 import type { ToolStoreState } from '../../initialState';
 import type { ToolStore } from '../../store';
@@ -207,9 +211,11 @@ const connectorByIdentifier =
     visibility?: ConnectorVisibility,
   ) =>
   (s: ToolStore): ConnectorWithTools | undefined => {
-    const rows = (s.connectors ?? []).filter((c) => c.identifier === identifier);
-
-    return rows.find((c) => isInConnectorTab(c, visibility)) ?? rows[0];
+    // A renamed builtin tool may still have its row under the old id
+    for (const id of builtinToolIdentifierCandidates(identifier)) {
+      const rows = (s.connectors ?? []).filter((c) => c.identifier === id);
+      if (rows.length > 0) return rows.find((c) => isInConnectorTab(c, visibility)) ?? rows[0];
+    }
   };
 
 /**

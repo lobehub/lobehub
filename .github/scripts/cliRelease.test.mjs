@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -7,9 +8,16 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { planRelease, readRegistry, verifyPublication } from './cliRelease.mjs';
+import {
+  downloadBaseline,
+  packRelease,
+  planRelease,
+  readRegistry,
+  verifyPublication,
+} from './cliRelease.mjs';
 
 const exec = promisify(execFile);
+const tarball = 'https://registry.npmjs.org/@lobehub/cli/-/cli-0.0.78.tgz';
 const registry = (version = '0.0.78', extra = {}) => ({
   'dist-tags': { latest: version },
   'versions': { [version]: {}, ...extra },
@@ -160,6 +168,84 @@ test('waits for public registry visibility, verifies source and latest, and boun
   );
 });
 
+test('rejects failed or unverified baseline downloads', async () => {
+  await assert.rejects(
+    downloadBaseline({ tarball }, async () => new Response('', { status: 503 })),
+    /HTTP 503/,
+  );
+  await assert.rejects(
+    downloadBaseline({ tarball, integrity: 'sha512-invalid' }, async () => new Response('changed')),
+    /integrity/,
+  );
+  await assert.rejects(downloadBaseline({ tarball: 'https://example.org/cli.tgz' }), /tarball URL/);
+});
+
+test('compares the packed CLI against verified npm bytes before reserving a version', async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), 'cli-pack-test-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const cwd = path.join(root, 'cli');
+  await mkdir(path.join(cwd, 'man/man1'), { recursive: true });
+  await mkdir(path.join(cwd, 'dist'));
+  const write = (file, body) => writeFile(path.join(cwd, file), body);
+  const prepare = async (version, dependency = '1.0.0') => {
+    await write(
+      'package.json',
+      JSON.stringify({
+        name: '@lobehub/cli',
+        version,
+        gitHead: `source-${version}`,
+        files: ['dist', 'man'],
+        dependencies: { example: dependency },
+        scripts: { prepack: 'exit 1' },
+      }),
+    );
+    await write('man/man1/lh.1', `.TH LH 1 "" "@lobehub/cli ${version}" "User Commands"\nhelp`);
+  };
+  await prepare('0.0.78');
+  await write('dist/index.js', 'console.log(1)');
+  await write('dist/acceptance-report.html', 'original');
+  await exec('npm', ['pack', '--ignore-scripts'], { cwd });
+  const bytes = await readFile(path.join(cwd, 'lobehub-cli-0.0.78.tgz'));
+  const baseline = {
+    version: '0.0.78',
+    tarball,
+    integrity: `sha512-${createHash('sha512').update(bytes).digest('base64')}`,
+  };
+  const output = path.join(root, 'output');
+  const env = { CLI_BASELINE: JSON.stringify(baseline), GITHUB_OUTPUT: output };
+  const request = async () => new Response(bytes);
+  const pack = async () => {
+    await writeFile(output, '');
+    await packRelease({ cwd, env, request });
+    return readFile(output, 'utf8');
+  };
+  await prepare('0.0.79');
+  await write('README.md', 'new documentation');
+  assert.match(await pack(), /publish=false/);
+  await packRelease({
+    cwd,
+    env: { ...env, CLI_BASELINE: 'null' },
+    request: () => assert.fail('unexpected download'),
+  });
+  assert.match(await readFile(output, 'utf8'), /publish=true\nfilename=lobehub-cli-0\.0\.79\.tgz/);
+  await write('dist/index.js', 'console.log(2)');
+  assert.match(await pack(), /publish=true/);
+  await write('dist/index.js', 'console.log(1)');
+  await write('dist/acceptance-report.html', 'updated');
+  assert.match(await pack(), /publish=true/);
+  await write('dist/acceptance-report.html', 'original');
+  await write('man/man1/lh.1', 'new command');
+  assert.match(await pack(), /publish=true/);
+  await prepare('0.0.79', '1.0.1');
+  assert.match(await pack(), /publish=true/);
+  await prepare('0.0.79');
+  await write('dist/new-worker.js', 'worker');
+  assert.match(await pack(), /publish=true/);
+  await rm(path.join(cwd, 'dist/new-worker.js'));
+  await rm(path.join(cwd, 'dist/acceptance-report.html'));
+  assert.match(await pack(), /publish=true/);
+});
+
 test('persists a reservation in Git, reuses it after a failed run, and skips after publication', async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), 'cli-release-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -178,32 +264,44 @@ test('persists a reservation in Git, reuses it after a failed run, and skips aft
   await git('commit', '-m', 'source');
   const sha = (await git('rev-parse', 'HEAD')).stdout.trim();
   const script = pathToScript();
-  const invoke = async (metadata) => {
+  const output = path.join(root, 'output');
+  const invoke = async (metadata, { force = false, reserve = true } = {}) => {
+    await writeFile(output, '');
     const runner = `
       const { prepareRelease, reserveRelease } = await import(process.argv[1]);
       const metadata = JSON.parse(process.argv[2]);
-      const plan = await prepareRelease({ env: {}, read: async () => metadata });
-      if (plan.publish) await reserveRelease();
+      const plan = await prepareRelease({ read: async () => metadata });
+      if (plan.publish && ${reserve}) await reserveRelease();
     `;
     await exec(
       process.execPath,
       ['--input-type=module', '-e', runner, script, JSON.stringify(metadata)],
       {
         cwd: checkout,
+        env: { ...process.env, CLI_FORCE_PUBLISH: String(force), GITHUB_OUTPUT: output },
       },
     );
+    return readFile(output, 'utf8');
   };
-  await invoke(registry());
+  const dist = { tarball, integrity: 'sha512-example' };
+  const metadata = registry('0.0.78', { '0.0.78': { dist } });
+  assert.match(await invoke(metadata, { force: true, reserve: false }), /baseline=null/);
+  await writeFile(pkgPath, JSON.stringify({ ...pkg, version: '0.1.0' }));
+  assert.match(await invoke(metadata, { reserve: false }), /baseline=null/);
+  await git('restore', 'apps/cli/package.json');
+  const prepared = await invoke(metadata);
+  assert.deepEqual(JSON.parse(prepared.match(/baseline=(.+)/)[1]), { version: '0.0.78', ...dist });
   const publishedPackage = JSON.parse(await readFile(pkgPath, 'utf8'));
   assert.equal(publishedPackage.version, '0.0.79');
   assert.equal(publishedPackage.gitHead, sha);
   assert.match((await git('ls-remote', '--tags', 'origin')).stdout, /cli-release\/v0\.0\.79/);
   await git('restore', 'apps/cli/package.json');
-  await invoke(registry());
+  assert.match(await invoke(metadata), /baseline=null/);
   assert.equal(JSON.parse(await readFile(pkgPath, 'utf8')).version, '0.0.79');
   assert.equal((await git('tag', '--list')).stdout.trim().split('\n').length, 1);
   await git('restore', 'apps/cli/package.json');
-  await invoke(registry('0.0.79', { '0.0.79': { gitHead: sha } }));
+  const published = registry('0.0.79', { '0.0.79': { gitHead: sha } });
+  assert.match(await invoke(published, { force: true }), /publish=false/);
   assert.deepEqual(JSON.parse(await readFile(pkgPath, 'utf8')), pkg);
 });
 
@@ -300,4 +398,14 @@ test('workflow limits automatic publication to production inputs and serializes 
   assert.equal(workflow.concurrency['cancel-in-progress'], false);
   assert.equal(workflow.jobs.publish.steps[0].with['fetch-depth'], 0);
   assert.match(workflow.jobs.publish.if, /refs\/heads\/canary/);
+
+  const steps = workflow.jobs.publish.steps;
+  const pack = steps.findIndex((step) => step.id === 'pack');
+  assert.ok(pack > steps.findIndex((step) => step.name === 'Smoke check'));
+  assert.equal(steps[pack].if, "steps.release.outputs.publish == 'true'");
+  assert.match(steps[pack].run, /cliRelease\.mjs pack/);
+  assert.match(steps[pack + 1].run, /cliRelease\.mjs reserve/);
+  for (const step of steps.slice(pack + 1)) {
+    assert.match(step.if, /^steps\.pack\.outputs\.publish == 'true'/, step.name);
+  }
 });

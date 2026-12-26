@@ -472,6 +472,69 @@ describe('AiAgentService.execAgent - topic working directory binding', () => {
     });
   });
 
+  describe('a skill picked for this turn', () => {
+    const skill = (name: string) => ({
+      description: `Use ${name}`,
+      name,
+      path: `/repo/default/.agents/skills/${name}/SKILL.md`,
+    });
+    const send = () =>
+      service.execAgent({
+        agentId: 'agent-1',
+        prompt: 'Hello',
+        selectedSkillIds: ['projectSkill:just-installed'],
+      });
+    const passedOperation = () => JSON.stringify(mockCreateOperation.mock.calls[0][0]);
+
+    const withFreshScan = (names: string[]) => {
+      mockFindByDeviceId.mockResolvedValue({
+        defaultCwd: '/repo/default',
+        deviceId: DEVICE_ID,
+        workingDirs: [
+          {
+            ...staleWorkspaceEntry(Date.now()),
+            workspace: { instructions: [], skills: names.map(skill) },
+          },
+        ],
+      });
+      mockGetAgentConfig.mockResolvedValue(
+        createAgentConfig({ boundDeviceId: DEVICE_ID, executionTarget: 'device' }),
+      );
+    };
+
+    it('scans again when the fresh cache does not know it yet', async () => {
+      // Regression: the composer lists skills live, but the run read a scan up
+      // to an hour old, so a skill installed since could be picked and not used.
+      withFreshScan(['old']);
+      mockInitWorkspace.mockResolvedValue({
+        instructions: [],
+        skills: [skill('old'), skill('just-installed')],
+      });
+
+      await send();
+
+      expect(mockInitWorkspace).toHaveBeenCalledTimes(1);
+      expect(passedOperation()).toContain('/just-installed/SKILL.md');
+    });
+
+    it('keeps the cached skills when that scan fails', async () => {
+      withFreshScan(['old']);
+      mockInitWorkspace.mockRejectedValue(new Error('device offline'));
+
+      await send();
+
+      expect(passedOperation()).toContain('/old/SKILL.md');
+    });
+
+    it('uses the cache when it already knows the skill', async () => {
+      withFreshScan(['just-installed']);
+
+      await send();
+
+      expect(mockInitWorkspace).not.toHaveBeenCalled();
+    });
+  });
+
   it('lets only one of several concurrent sends refresh the same stale scan', async () => {
     mockFindByDeviceId.mockResolvedValue({
       defaultCwd: '/repo/default',
@@ -583,6 +646,29 @@ describe('AiAgentService.execAgent - topic working directory binding', () => {
 
     expect(mockInitWorkspace).toHaveBeenCalledTimes(1);
     expect(mockUpdateDevice).toHaveBeenCalled();
+  });
+
+  it('keeps the topic directory for the prompt and tools when the device scan fails', async () => {
+    // The topic is pinned to a worktree on this device. The scan of it throws
+    // (gateway error, timeout); the directory itself came from the topic row,
+    // so the run must still start there instead of in the home folder.
+    mockTopicFindById.mockResolvedValue({
+      id: 'topic-1',
+      metadata: {
+        boundDeviceId: DEVICE_ID,
+        workingDirectory: WORKTREE_PATH,
+        workingDirectoryConfig: { git: { activeWorktree: WORKTREE_PATH }, path: SOURCE_PATH },
+      },
+    });
+    mockGetAgentConfig.mockResolvedValue(
+      createAgentConfig({ boundDeviceId: DEVICE_ID, executionTarget: 'device' }),
+    );
+    mockInitWorkspace.mockRejectedValue(new Error('gateway timeout'));
+
+    await service.execAgent(topicRunInput());
+
+    const operation = mockCreateOperation.mock.calls[0][0];
+    expect(operation.deviceSystemInfo?.workingDirectory).toBe(WORKTREE_PATH);
   });
 
   it('never rewrites a topic that is already pinned to a directory', async () => {

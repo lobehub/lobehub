@@ -327,6 +327,7 @@ describe('MessageService Integration Tests', () => {
         numericId: 1001,
         retryable: false,
         severity: 'warning',
+        type: AgentRuntimeErrorType.HeteroAgentRuntimeError,
       };
 
       expect(result.messages![0].error).toEqual(expectedError);

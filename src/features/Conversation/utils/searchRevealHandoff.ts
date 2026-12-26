@@ -1,0 +1,81 @@
+/**
+ * Short-lived in-memory handoff from unified search (CommandMenu) into a
+ * mounted Conversation view, so navigating to a message carries the searched
+ * keyword for transient highlighting without opening the right sidebar.
+ */
+export const SEARCH_REVEAL_HANDOFF_TTL_MS = 15_000;
+
+export interface SearchRevealHandoff {
+  createdAt: number;
+  messageId?: string;
+  query: string;
+  topicId: string;
+}
+
+export interface SearchRevealHandoffInput {
+  messageId?: string;
+  query: string;
+  topicId: string;
+}
+
+type Listener = (topicId: string) => void;
+
+const handoffs = new Map<string, SearchRevealHandoff>();
+const listeners = new Set<Listener>();
+
+const isExpired = (entry: SearchRevealHandoff, now: number) =>
+  now - entry.createdAt > SEARCH_REVEAL_HANDOFF_TTL_MS;
+
+const pruneExpired = (now: number) => {
+  for (const [topicId, entry] of handoffs) {
+    if (isExpired(entry, now)) handoffs.delete(topicId);
+  }
+};
+
+const notify = (topicId: string) => {
+  for (const listener of listeners) listener(topicId);
+};
+
+export const setSearchRevealHandoff = (
+  input: SearchRevealHandoffInput,
+  now: number = Date.now(),
+): void => {
+  const query = input.query.trim();
+  if (!input.topicId || !query) return;
+
+  pruneExpired(now);
+  handoffs.set(input.topicId, {
+    createdAt: now,
+    messageId: input.messageId,
+    query,
+    topicId: input.topicId,
+  });
+  notify(input.topicId);
+};
+
+export const consumeSearchRevealHandoff = (
+  topicId: string | undefined,
+  now: number = Date.now(),
+): SearchRevealHandoff | undefined => {
+  if (!topicId) return undefined;
+  const entry = handoffs.get(topicId);
+  if (!entry) return undefined;
+  handoffs.delete(entry.topicId);
+  if (isExpired(entry, now)) return undefined;
+  return entry;
+};
+
+export const clearSearchRevealHandoff = (topicId?: string): void => {
+  if (topicId) {
+    handoffs.delete(topicId);
+    return;
+  }
+  handoffs.clear();
+};
+
+export const subscribeSearchRevealHandoff = (listener: Listener): (() => void) => {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+};

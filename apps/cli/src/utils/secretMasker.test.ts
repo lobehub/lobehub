@@ -1,7 +1,8 @@
+import { MASKED_ENV } from '@lobechat/device-control/run-credentials';
 import type { AgentStreamEvent } from '@lobechat/heterogeneous-agents/spawn';
 import { describe, expect, it } from 'vitest';
 
-import { MASKED_ENV, SecretMasker } from './secretMasker';
+import { SecretMasker } from './secretMasker';
 
 const TOKEN = 'ghp_0123456789abcdef';
 

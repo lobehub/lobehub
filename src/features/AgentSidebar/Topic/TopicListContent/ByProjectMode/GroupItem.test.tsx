@@ -31,6 +31,7 @@ const directoryRows = vi.hoisted(
       environmentId?: string;
       instanceId?: string;
       permission?: string;
+      runnable?: boolean;
     }>,
 );
 const subGroupModeMock = vi.hoisted(() => ({ value: 'none' as string }));
@@ -638,6 +639,7 @@ describe('Project topic group item', () => {
       deviceId: 'device-1',
       id: 'binding-1',
       path: '/Users/me/project',
+      projectAvatar: '',
       projectId: 'prj-1',
       projectName: 'LobeHub',
       projectSlug: 'lobehub',

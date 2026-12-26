@@ -71,6 +71,7 @@ const toTaskCardFields = (
 ): Pick<TaskWorkListItem, 'resourceDeleted' | 'task'> => ({
   resourceDeleted: row.resourceDeleted,
   task: {
+    automationMode: row.task.automationMode,
     identifier: row.task.identifier,
     instruction: truncateSummaryText(row.task.instruction),
     name: row.task.name,

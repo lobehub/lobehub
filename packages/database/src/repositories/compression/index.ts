@@ -7,6 +7,23 @@ import type { LobeChatDatabase } from '../../type';
 import { notTrashed } from '../../utils/softDelete';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 
+/**
+ * A compression group the caller cannot act on in the conversation it named —
+ * a request error, not a server fault:
+ * - `unavailable`: no such compression group of the caller's in that topic
+ *   (e.g. already cancelled);
+ * - `foreign_conversation`: its messages live in another topic or thread.
+ */
+export class CompressionGroupScopeError extends Error {
+  readonly reason: 'foreign_conversation' | 'unavailable';
+
+  constructor(reason: CompressionGroupScopeError['reason'], message: string) {
+    super(message);
+    this.name = 'CompressionGroupScopeError';
+    this.reason = reason;
+  }
+}
+
 export interface CreateCompressionGroupParams {
   content: string;
   editorData?: any;
@@ -89,7 +106,11 @@ export class CompressionRepository {
       )
       .orderBy(messageGroups.id)
       .for('update');
-    if (groups.length !== ids.length) throw new Error('Compression source group is unavailable');
+    if (groups.length !== ids.length)
+      throw new CompressionGroupScopeError(
+        'unavailable',
+        'Compression source group is unavailable',
+      );
     const members = await tx
       .select({
         createdAt: messages.createdAt,
@@ -110,7 +131,10 @@ export class CompressionRepository {
       (requireMembers &&
         ids.some((id) => !members.some((message) => message.messageGroupId === id)))
     )
-      throw new Error('Compression source group belongs to another conversation');
+      throw new CompressionGroupScopeError(
+        'foreign_conversation',
+        'Compression source group belongs to another conversation',
+      );
     return newestCreatedAt(members);
   }
 

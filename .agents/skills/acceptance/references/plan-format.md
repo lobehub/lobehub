@@ -55,8 +55,15 @@ judged on the deliverable text — don't fabricate evidence for them. The `hint`
 usually implies the surface (SKILL.md, Pick the surface).
 
 Apply [acceptance-checker.md](acceptance-checker.md) before execution and at final handoff
-of the first round; follow-up rounds have no acceptance-checker. Preserve frozen check IDs;
-report coverage gaps instead of silently changing the supplied plan. The
+of the first round; follow-up rounds have no acceptance-checker. Preserve frozen check IDs for the checks in the current operation's plan;
+report coverage gaps instead of silently changing a supplied frozen plan. Never
+copy earlier-round screenshots or text into a new round's `assets/` as fresh
+outcomes (only an unchanged `before` baseline image paired with fresh `after`
+evidence may be reused). When publishing a follow-up or repair round without a
+new frozen plan (`--acceptance <acceptanceId>`), follow the
+[delta-only round rules](../SKILL.md#rounds-are-immutable--repair-means-a-new-round):
+put only checks added or re-verified in that round into `plan[]` and `cases[]`,
+omitting unaffected checks from both regardless of `userReview` state. The
 acceptance-checker's review does not replace the configured verifier or authorize
 overriding its verdict.
 

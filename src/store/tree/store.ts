@@ -5,6 +5,7 @@ import type { StateCreator } from 'zustand/vanilla';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { useFileStore } from '@/store/file';
 import { RESOURCE_LIST_KEY } from '@/store/file/slices/resource/projection';
+import { listsWholeFolder } from '@/store/file/slices/resource/utils';
 
 import { createDevtools } from '../middleware/createDevtools';
 import { flattenActions } from '../utils/flattenActions';
@@ -43,7 +44,10 @@ useFileStore.subscribe((state) => {
 
   const { knowledgeBaseId } = useTreeStore.getState();
   if (!queryParams || queryParams.libraryId !== knowledgeBaseId) return;
-  if (queryParams.q) return;
+  if (!listsWholeFolder(queryParams)) return;
+  // Changing a filter drops the painted rows before the next answer lands, with
+  // the old query still in place: that is no answer, not an empty folder.
+  if (resourceList.length === 0 && !state.resourceListEntry) return;
 
   // `toTreeItemFromResource` drops `_optimistic`, so decide here whether the
   // list is server-confirmed: only then may the tree persist it.

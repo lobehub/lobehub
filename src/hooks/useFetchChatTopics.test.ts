@@ -64,6 +64,12 @@ vi.mock('@/store/global/selectors', () => ({
   systemStatusSelectors: { topicPageSize: () => mocks.topicPageSize },
 }));
 
+vi.mock('@/store/serverConfig', () => ({
+  getServerConfigStoreState: () => undefined,
+  serverConfigSelectors: { enableChannels: () => true },
+  useServerConfigStore: (selector: (state: unknown) => unknown) => selector({}),
+}));
+
 vi.mock('@/store/user', () => ({
   useUserStore: (selector: (state: unknown) => unknown) => selector({}),
 }));

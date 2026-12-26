@@ -295,10 +295,11 @@ describe('GoalService', () => {
     await service.tick(graph.goal.id);
 
     const task = (await service.graph(graph.goal.id)).nodes.find((n) => n.kind === 'task');
+    expect(task).toBeDefined();
     const [created] = await serverDB
       .select()
       .from(goalEvents)
-      .where(and(eq(goalEvents.entityId, task.id), eq(goalEvents.eventType, 'created')));
+      .where(and(eq(goalEvents.entityId, task!.id), eq(goalEvents.eventType, 'created')));
     expect(created.reason).toBe(
       'Planner failed (InsufficientQuota: Insufficient Balance); no main Agent could take the goal; started from the raw requirement',
     );

@@ -1,7 +1,6 @@
 import type {
   UserMemoryActivityWithoutVectors,
   UserMemoryContextWithoutVectors,
-  UserMemoryExperienceWithoutVectors,
   UserMemoryIdentityWithoutVectors,
   UserMemoryPreferenceWithoutVectors,
   UserPersonaDocumentHistory,
@@ -16,14 +15,8 @@ export const MemoryEntryIdParamSchema = z.object({
 });
 export type MemoryEntryIdParam = z.infer<typeof MemoryEntryIdParamSchema>;
 
-/** The six memory categories a client can read and prune individually. */
-export const MEMORY_CATEGORIES = [
-  'identities',
-  'preferences',
-  'contexts',
-  'activities',
-  'experiences',
-] as const;
+/** The memory categories a client can read and prune individually. */
+export const MEMORY_CATEGORIES = ['identities', 'preferences', 'contexts', 'activities'] as const;
 
 export type MemoryCategory = (typeof MEMORY_CATEGORIES)[number];
 
@@ -169,20 +162,6 @@ export const MemoryActivitySchema = z
   .strict()
   .meta({ id: 'MemoryActivity' });
 
-export const MemoryExperienceSchema = z
-  .object({
-    ...memoryEntryBase,
-    action: z.string().nullable(),
-    keyLearning: z.string().nullable(),
-    possibleOutcome: z.string().nullable(),
-    reasoning: z.string().nullable(),
-    scoreConfidence: z.number().nullable(),
-    situation: z.string().nullable(),
-    userMemoryId: z.string().nullable(),
-  } satisfies Record<keyof UserMemoryExperienceWithoutVectors, z.ZodType>)
-  .strict()
-  .meta({ id: 'MemoryExperience' });
-
 /**
  * The entries of the requested category: every identity, or the newest few
  * entries of any other layer. Which array shape comes back is decided by the
@@ -194,6 +173,5 @@ export const MemoryCategoryEntriesSchema = z
     z.array(MemoryPreferenceSchema),
     z.array(MemoryContextSchema),
     z.array(MemoryActivitySchema),
-    z.array(MemoryExperienceSchema),
   ])
   .meta({ id: 'MemoryCategoryEntries' });

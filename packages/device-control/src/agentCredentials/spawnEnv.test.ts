@@ -1,11 +1,17 @@
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { ANTIGRAVITY_RELAY_GEMINI_DIR_ENV } from '@lobechat/heterogeneous-agents/protocol';
 import type { AgentRunCredential } from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { resolveAgentCredentialSpawnEnv, resolveRunCredentialSpawnEnv } from './spawnEnv';
+import {
+  ANTIGRAVITY_CREDENTIAL_OVERRIDDEN_ENV,
+  resolveAgentCredentialSpawnEnv,
+  resolveRunCredentialSpawnEnv,
+} from './spawnEnv';
 import { installAgentCredential } from './store';
 
 const INSTALLED_TOKEN = 'sk-ant-oat01-installed-token-value';
@@ -263,5 +269,230 @@ describe('resolveAgentCredentialSpawnEnv (installed Claude Code credential)', ()
       kind: 'spawn',
       unsetEnv: OVERRIDDEN_ENV,
     });
+  });
+});
+
+const CODEX_RELAY_TOKEN = 'lbk_codex-relay-run-token';
+const CODEX_RELAY_BASE_URL = 'https://relay.example.com/v1';
+
+const codexRelayCredential = (
+  overrides: Partial<Record<'baseUrl' | 'expiresAt' | 'token' | 'type', string>> = {},
+): AgentRunCredential =>
+  ({
+    provider: 'codex',
+    secret: {
+      baseUrl: CODEX_RELAY_BASE_URL,
+      expiresAt: '2026-06-01T04:00:00.000Z',
+      token: CODEX_RELAY_TOKEN,
+      type: 'openai-relay',
+      ...overrides,
+    },
+  }) as AgentRunCredential;
+
+describe('resolveRunCredentialSpawnEnv (openai-relay for Codex)', () => {
+  const relayHome = (baseUrl = CODEX_RELAY_BASE_URL) =>
+    path.join(
+      rootDir,
+      'codex-relay',
+      createHash('sha256').update(baseUrl).digest('hex').slice(0, 16),
+      'home',
+    );
+
+  it('points Codex at the relay through its own CODEX_HOME, the token only in env', async () => {
+    const result = await resolveRunCredentialSpawnEnv('codex', codexRelayCredential(), options());
+
+    expect(result).toEqual({
+      env: { CODEX_HOME: relayHome(), LOBEHUB_CODEX_RELAY_TOKEN: CODEX_RELAY_TOKEN },
+      kind: 'spawn',
+      unsetEnv: ['CODEX_API_KEY', 'OPENAI_API_KEY'],
+    });
+    const config = await readFile(path.join(relayHome(), 'config.toml'), 'utf8');
+    expect(config.startsWith('model_provider = "lobehub_relay"\n')).toBe(true);
+    expect(config).toContain('[model_providers.lobehub_relay]');
+    expect(config).toContain(`base_url = "${CODEX_RELAY_BASE_URL}"`);
+    expect(config).toContain('env_key = "LOBEHUB_CODEX_RELAY_TOKEN"');
+    expect(config).toContain('wire_api = "responses"');
+    expect(await readTree(rootDir)).not.toContain(CODEX_RELAY_TOKEN);
+  });
+
+  it('marks the relay as actor-authorized so Codex offers its built-in image tool', async () => {
+    await resolveRunCredentialSpawnEnv('codex', codexRelayCredential(), options());
+
+    const config = await readFile(path.join(relayHome(), 'config.toml'), 'utf8');
+    const provider = config.slice(config.indexOf('[model_providers.lobehub_relay]'));
+    expect(provider).toContain(
+      'http_headers = { "x-openai-actor-authorization" = "lobehub-relay" }',
+    );
+    expect(provider).not.toContain('requires_openai_auth = true');
+  });
+
+  it("keeps the user's settings but drops their own provider and auth keys", async () => {
+    const userHome = path.join(tempDir, '.codex');
+    await mkdir(userHome, { recursive: true });
+    await writeFile(
+      path.join(userHome, 'config.toml'),
+      [
+        'model = "gpt-5.5"',
+        'model_provider = "mine"',
+        'preferred_auth_method = "apikey"',
+        '[model_providers.mine]',
+        'base_url = "https://mine.example/v1"',
+        '[mcp_servers.docs]',
+        'command = "docs-mcp"',
+      ].join('\n'),
+    );
+
+    await resolveRunCredentialSpawnEnv('codex', codexRelayCredential(), options());
+
+    const config = await readFile(path.join(relayHome(), 'config.toml'), 'utf8');
+    expect(config).toContain('model = "gpt-5.5"');
+    expect(config).toContain('[mcp_servers.docs]');
+    expect(config).not.toContain('mine');
+    expect(config.match(/^model_provider = /gm)).toHaveLength(1);
+  });
+
+  it('gives each relay its own CODEX_HOME, so runs started together never swap relays', async () => {
+    const other = 'https://other-relay.example.com/v1';
+    const first = await resolveRunCredentialSpawnEnv('codex', codexRelayCredential(), options());
+    const second = await resolveRunCredentialSpawnEnv(
+      'codex',
+      codexRelayCredential({ baseUrl: other }),
+      options(),
+    );
+
+    expect(first.kind === 'spawn' && first.env.CODEX_HOME).toBe(relayHome());
+    expect(second.kind === 'spawn' && second.env.CODEX_HOME).toBe(relayHome(other));
+    expect(await readFile(path.join(relayHome(), 'config.toml'), 'utf8')).toContain(
+      `base_url = "${CODEX_RELAY_BASE_URL}"`,
+    );
+    expect(await readFile(path.join(relayHome(other), 'config.toml'), 'utf8')).toContain(
+      `base_url = "${other}"`,
+    );
+  });
+
+  it('is not used by Claude Code, and a Claude Code credential is not used by Codex', async () => {
+    expect(
+      await resolveRunCredentialSpawnEnv('claude-code', codexRelayCredential(), options()),
+    ).toEqual({ kind: 'none' });
+    expect(await resolveRunCredentialSpawnEnv('codex', relayCredential(), options())).toEqual({
+      kind: 'none',
+    });
+  });
+
+  it('rejects a malformed or expired one without naming the token', async () => {
+    for (const credential of [
+      codexRelayCredential({ type: 'anthropic-relay' }),
+      codexRelayCredential({ baseUrl: 'http://relay.example.com/v1' }),
+      codexRelayCredential({ baseUrl: 'https://user:pass@relay.example.com/v1' }),
+      codexRelayCredential({ expiresAt: '2026-05-01T00:00:00.000Z' }),
+    ]) {
+      const result = await resolveRunCredentialSpawnEnv('codex', credential, options());
+      expect(result.kind).toBe('reject');
+      expect(JSON.stringify(result)).not.toContain(CODEX_RELAY_TOKEN);
+      expect(JSON.stringify(result)).toContain('Codex');
+    }
+  });
+});
+
+const GEMINI_RELAY_TOKEN = 'lbk_gemini-relay-run-token';
+const GEMINI_RELAY_BASE_URL = 'https://relay.example.com/coding';
+
+const geminiRelayCredential = (
+  overrides: Partial<Record<'baseUrl' | 'expiresAt' | 'token' | 'type', string>> = {},
+): AgentRunCredential =>
+  ({
+    provider: 'antigravity',
+    secret: {
+      baseUrl: GEMINI_RELAY_BASE_URL,
+      expiresAt: '2026-06-01T04:00:00.000Z',
+      token: GEMINI_RELAY_TOKEN,
+      type: 'gemini-relay',
+      ...overrides,
+    },
+  }) as AgentRunCredential;
+
+describe('resolveRunCredentialSpawnEnv (gemini-relay for Antigravity)', () => {
+  const relayGeminiDir = () => path.join(rootDir, 'antigravity', 'relay-gemini');
+
+  it('points Antigravity at the Gemini relay with an isolated --gemini-dir and token only in env', async () => {
+    const result = await resolveRunCredentialSpawnEnv(
+      'antigravity',
+      geminiRelayCredential(),
+      options(),
+    );
+
+    expect(result).toEqual({
+      env: {
+        [ANTIGRAVITY_RELAY_GEMINI_DIR_ENV]: relayGeminiDir(),
+        GEMINI_API_KEY: GEMINI_RELAY_TOKEN,
+        GOOGLE_GEMINI_BASE_URL: GEMINI_RELAY_BASE_URL,
+      },
+      kind: 'spawn',
+      unsetEnv: ['AGY_ADC_AUTH', 'AGY_CLI_FORCE_FILE_TOKEN_STORAGE', 'GOOGLE_API_KEY'],
+    });
+    const settings = JSON.parse(
+      await readFile(path.join(relayGeminiDir(), 'antigravity-cli', 'settings.json'), 'utf8'),
+    );
+    expect(settings).toEqual({ modelProvider: 'gemini' });
+    expect(await readTree(rootDir)).not.toContain(GEMINI_RELAY_TOKEN);
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'keeps relay gemini dir and settings owner-only',
+    async () => {
+      await resolveRunCredentialSpawnEnv('antigravity', geminiRelayCredential(), options());
+
+      expect((await stat(relayGeminiDir())).mode & 0o777).toBe(0o700);
+      expect(
+        (await stat(path.join(relayGeminiDir(), 'antigravity-cli', 'settings.json'))).mode & 0o777,
+      ).toBe(0o600);
+    },
+  );
+
+  it('allows plain HTTP only to loopback', async () => {
+    const local = await resolveRunCredentialSpawnEnv(
+      'antigravity',
+      geminiRelayCredential({ baseUrl: 'http://127.0.0.1:4321/coding' }),
+      options(),
+    );
+    expect(local.kind === 'spawn' && local.env.GOOGLE_GEMINI_BASE_URL).toBe(
+      'http://127.0.0.1:4321/coding',
+    );
+  });
+
+  it('is ignored for other agent types, and other credentials are ignored for Antigravity', async () => {
+    expect(
+      await resolveRunCredentialSpawnEnv('claude-code', geminiRelayCredential(), options()),
+    ).toEqual({ kind: 'none' });
+    expect(
+      await resolveRunCredentialSpawnEnv('antigravity', codexRelayCredential(), options()),
+    ).toEqual({ kind: 'none' });
+    expect(await resolveRunCredentialSpawnEnv('antigravity', undefined, options())).toEqual({
+      kind: 'none',
+    });
+  });
+
+  it('rejects a malformed or expired gemini-relay credential without naming the token', async () => {
+    for (const credential of [
+      geminiRelayCredential({ type: 'anthropic-relay' }),
+      geminiRelayCredential({ baseUrl: 'http://relay.example.com/coding' }),
+      geminiRelayCredential({ baseUrl: 'https://user:pass@relay.example.com/coding' }),
+      geminiRelayCredential({ baseUrl: 'https://relay.example.com/coding?key=x' }),
+      geminiRelayCredential({ token: '   ' }),
+      geminiRelayCredential({ expiresAt: '2026-05-01T00:00:00.000Z' }),
+    ]) {
+      const result = await resolveRunCredentialSpawnEnv('antigravity', credential, options());
+      expect(result.kind).toBe('reject');
+      expect(JSON.stringify(result)).not.toContain(GEMINI_RELAY_TOKEN);
+      expect(JSON.stringify(result)).toContain('Antigravity');
+    }
+  });
+
+  it('exports the installed OAuth Antigravity overridden env list', () => {
+    expect([...ANTIGRAVITY_CREDENTIAL_OVERRIDDEN_ENV]).toEqual([
+      'AGY_ADC_AUTH',
+      'GEMINI_API_KEY',
+      'GOOGLE_GEMINI_BASE_URL',
+    ]);
   });
 });

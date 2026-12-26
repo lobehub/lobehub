@@ -1,6 +1,6 @@
 import { Checkbox, Input, Select } from '@lobehub/ui';
 import { Form, type FormInstance, type FormValues, useForm, useWatch } from '@lobehub/ui/form';
-import type { AiModelType, AiProviderModelListItem } from 'model-bank';
+import type { AiModelType, AiProviderModelListItem, ExtendParamsType } from 'model-bank';
 import { memo, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -8,6 +8,7 @@ import MaxTokenSlider from '@/components/MaxTokenSlider';
 import { type ChatModelCard } from '@/types/llm';
 
 import ExtendParamsSelect from './ExtendParamsSelect';
+import PreserveThinkingField from './PreserveThinkingField';
 import ReasoningEffortSettingsField from './ReasoningEffortSettingsField';
 import TTSVoiceSelect from './TTSVoiceSelect';
 import { CUSTOM_MODEL_TYPES, hasDuplicateModelId } from './utils';
@@ -18,6 +19,10 @@ interface ModelConfigFormProps {
   idEditable?: boolean;
   initialValues?: ChatModelCard & Pick<AiProviderModelListItem, 'parameters' | 'voices'>;
   onFormInstanceReady: (instance: FormInstance) => void;
+  /** Only the user's own settings for the model, for one whose definition they cannot edit. */
+  preferencesOnly?: boolean;
+  /** The provider of the existing model being configured; absent while creating one. */
+  provider?: string;
   showDeployName?: boolean;
   type?: AiModelType;
 }
@@ -30,6 +35,8 @@ const ModelConfigForm = memo<ModelConfigFormProps>(
     initialValues,
     disabled,
     existingModelIds = [],
+    preferencesOnly,
+    provider,
     type,
   }) => {
     const { t } = useTranslation('modelProvider');
@@ -38,6 +45,13 @@ const ModelConfigForm = memo<ModelConfigFormProps>(
     // Follow the type picked in the form, so choosing `tts` while creating or editing a
     // model shows the voice field right away.
     const currentType = (useWatch(formInstance, 'type') as AiModelType | undefined) ?? type;
+
+    // The id is typed in the form while creating a model.
+    const currentModelId = useWatch(formInstance, 'id') as string | undefined;
+
+    // Follows the params ticked in the form, so declaring support shows the choice right away.
+    const extendParams = useWatch(formInstance, 'settings.extendParams') as
+      ExtendParamsType[] | undefined;
 
     const modelTypeOptions = useMemo(
       () =>
@@ -55,6 +69,27 @@ const ModelConfigForm = memo<ModelConfigFormProps>(
     useEffect(() => {
       onFormInstanceReady(formInstance);
     }, []);
+
+    const modelId = initialValues?.id;
+    const preserveThinkingField = modelId &&
+      provider &&
+      extendParams?.includes('preserveThinking') && (
+        <Form.Field
+          desc={t('providerModels.item.modelConfig.preserveThinking.extra')}
+          label={t('providerModels.item.modelConfig.preserveThinking.title')}
+          layout={'horizontal'}
+          name={'preserveThinking'}
+        >
+          <PreserveThinkingField modelId={modelId} provider={provider} />
+        </Form.Field>
+      );
+
+    if (preferencesOnly)
+      return (
+        <Form form={formInstance} layout={'vertical'} style={{ marginTop: 16 }}>
+          {preserveThinkingField}
+        </Form>
+      );
 
     return (
       <div
@@ -131,15 +166,12 @@ const ModelConfigForm = memo<ModelConfigFormProps>(
             label={t('providerModels.item.modelConfig.extendParams.title')}
             name={'settings.extendParams'}
           >
-            <ExtendParamsSelect />
+            <ExtendParamsSelect model={currentModelId} />
           </Form.Field>
-          <Form.Field
-            extra={t('providerModels.item.modelConfig.reasoningEffort.extra')}
-            label={t('providerModels.item.modelConfig.reasoningEffort.title')}
-            name={'settings.reasoningEffort'}
-          >
+          <Form.Field bare name={'settings.reasoningEffort'}>
             <ReasoningEffortSettingsField disabled={disabled} />
           </Form.Field>
+          {preserveThinkingField}
           <Form.Field
             desc={t('providerModels.item.modelConfig.functionCall.extra')}
             label={t('providerModels.item.modelConfig.functionCall.title')}

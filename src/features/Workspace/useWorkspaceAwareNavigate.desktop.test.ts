@@ -34,7 +34,10 @@ vi.mock('@/libs/trpc/client', () => ({
   }),
 }));
 
-vi.mock('@/features/DeviceManager/const', () => ({ refreshDeviceList: vi.fn() }));
+vi.mock('@/features/DeviceManager/const', () => ({
+  refreshDeviceList: vi.fn(),
+  refreshOwnDeviceQuota: vi.fn(),
+}));
 
 // NOTICE:
 // Exercise the same platform module replacement as the Electron renderer.

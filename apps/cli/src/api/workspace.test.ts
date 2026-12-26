@@ -111,6 +111,16 @@ describe('api/workspace scope resolution', () => {
       );
     });
 
+    it('stays quiet under a run token, whose scope no env variable changes', () => {
+      process.env.LOBEHUB_WORKSPACE_ID = 'ws_run';
+      const claims = Buffer.from(JSON.stringify({ purpose: 'hetero-operation' })).toString(
+        'base64url',
+      );
+      process.env.LOBEHUB_JWT = `header.${claims}.signature`;
+
+      expect(describeScopedNotFound(notFound)).toBeUndefined();
+    });
+
     it('stays quiet in personal scope and for other errors', () => {
       expect(describeScopedNotFound(notFound)).toBeUndefined();
 

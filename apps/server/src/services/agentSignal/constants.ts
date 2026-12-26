@@ -23,6 +23,12 @@ export const AGENT_SIGNAL_DEFAULTS = {
    * mini-model request billed to the user's provider credentials.
    */
   dailyFeedbackClassifierBudgetPerUser: 200,
+  /**
+   * Per-user, per-UTC-day ceiling on Skill Curator runs the nightly review starts by itself,
+   * across all of that user's agents. Each run reads whole conversations in a sandbox. Runs the
+   * user starts from a conversation are not counted.
+   */
+  dailySkillCurationBudgetPerUser: 3,
   generationLockTtlSeconds: 5,
   /**
    * Most distinct topics one user's nightly review may process for one local review date, across

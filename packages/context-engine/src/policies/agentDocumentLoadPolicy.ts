@@ -3,7 +3,7 @@
 // another package's source over a relative path blocks package extraction.
 // The database copy stays in place for now; folding it back is tracked separately.
 
-import { DocumentLoadRule } from '@lobechat/agent-templates';
+import { DocumentLoadRule, testLoadRuleRegexp } from '@lobechat/agent-templates';
 
 export type AgentDocumentLoadRule = 'always' | 'by-keywords' | 'by-regexp' | 'by-time-range';
 
@@ -68,12 +68,7 @@ export const matchesLoadRules = (
       return keywords.some((keyword) => userMessage.includes(keyword));
     }
     case 'by-regexp': {
-      if (!rules?.regexp || !context.currentUserMessage) return false;
-      try {
-        return new RegExp(rules.regexp, 'i').test(context.currentUserMessage);
-      } catch {
-        return false;
-      }
+      return testLoadRuleRegexp(rules?.regexp, context.currentUserMessage);
     }
     case 'by-time-range': {
       const now = context.currentTime || new Date();

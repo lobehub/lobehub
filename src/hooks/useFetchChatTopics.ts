@@ -2,6 +2,7 @@ import { useAgentTopicGroupMode } from '@/features/AgentSidebar/Topic/hooks/useA
 import { useAgentTopicSources } from '@/features/AgentSidebar/Topic/hooks/useAgentTopicSources';
 import {
   deriveSidebarTopicListQuery,
+  isChannelsOff,
   type SidebarTopicListQuery,
 } from '@/hooks/chatTopicListQuery';
 import { useFetchTopics } from '@/hooks/useFetchTopics';
@@ -11,6 +12,7 @@ import { builtinAgentSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
+import { useServerConfigStore } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
 import { preferenceSelectors } from '@/store/user/selectors';
 
@@ -29,10 +31,12 @@ const useChatTopicListQuery = (ownerId?: string): SidebarTopicListQuery => {
   const includeCompleted = useUserStore(preferenceSelectors.topicIncludeCompleted);
   const onlyMine = useTopicOnlyMine(ownerId);
   const { sources } = useAgentTopicSources(ownerId);
+  const channelsOff = useServerConfigStore(isChannelsOff);
   const activeGroupId = useChatStore((s) => s.activeGroupId);
   const { topicGroupMode } = useAgentTopicGroupMode();
 
   return deriveSidebarTopicListQuery({
+    channelsOff,
     includeCompleted,
     isGroupSession: !!activeGroupId,
     onlyMine,

@@ -67,7 +67,7 @@ export interface WorkspaceInstructions {
    */
   path?: string;
   /** Source file the instructions were read from. */
-  source: 'AGENTS.md' | 'CLAUDE.md';
+  source: 'AGENTS.md' | 'AGENTS.override.md' | 'CLAUDE.md';
 }
 
 /**
@@ -98,6 +98,7 @@ export {
   deriveWorktreePath,
   type DeriveWorktreePathOptions,
   isCentralWorktreePath,
+  isCheckoutOfSource,
 } from './worktreePath';
 
 export interface WorkingDirEntry extends WorkingDirConfig {
@@ -255,6 +256,24 @@ export interface DeviceRunningSummary {
  */
 export const DEVICE_TERMINAL_METADATA_KEY = 'terminal';
 
+/**
+ * `metadata` key a macOS desktop client reports when it can publish its main display and
+ * Simulators to another desktop of the same account (device streaming).
+ */
+export const DEVICE_STREAMING_METADATA_KEY = 'streaming';
+
+export interface ManagedDeviceSpec {
+  cpuCores?: number;
+  memoryGiB?: number;
+  storageGiB?: number;
+}
+
+/** Lifecycle phase and configured hardware spec of one managed cloud device. */
+export interface ManagedDeviceRuntimeInfo {
+  phase?: ManagedDevicePhase;
+  spec?: ManagedDeviceSpec;
+}
+
 export interface DeviceListItem {
   architecture?: string | null;
   channels: DeviceChannel[];
@@ -283,6 +302,12 @@ export interface DeviceListItem {
    * answer).
    */
   managedPhase?: ManagedDevicePhase;
+  /**
+   * Managed cloud devices only: configured CPU, memory, and disk limits
+   * reported by the managed device provider so the card can show specs even
+   * while the machine is sleeping.
+   */
+  managedSpec?: ManagedDeviceSpec;
   /**
    * What the client reported about itself on its last connect — the desktop
    * app sends `appVersion` (plus runtime versions), the CLI `cliVersion`.
@@ -966,6 +991,8 @@ export interface DeviceListeningPort {
   cwd?: string;
   /** The listening process runs inside the requested project directory. */
   inProject: boolean;
+  // Absent from devices that predate topic detection.
+  inTopic?: boolean;
   /** Which loopback address reaches it — `ipv6` means `::1` only. */
   loopback: 'both' | 'ipv4' | 'ipv6';
   pid?: number;
@@ -1010,6 +1037,9 @@ export type DeviceAppUpdateStateResult =
 
 export type DeviceAppUpdateInstallResult =
   { status: 'ok'; targetVersion: string } | { message: string; status: DeviceAppUpdateFailure };
+
+export type DeviceAppRestartResult =
+  { status: 'ok' } | { message: string; status: DeviceAppUpdateFailure };
 
 // ─── Interactive terminal (PTY) ───
 //

@@ -1,4 +1,5 @@
 import type { AgentShareToolGrant } from './agent/share';
+import type { VisitorFenceGrant } from './visitorFence';
 
 /** Request-scoped pricing inputs resolved before model execution. */
 export interface ModelPricingContext {
@@ -148,8 +149,7 @@ export interface AgentShareVisitorContext {
   knowledgeBaseIds?: string[];
   /**
    * The `agentShares.id` this run was authorized against — the revocation
-   * token re-checked at every step boundary (see
-   * `AgentShareModel.isRunStillAuthorized`).
+   * token re-checked at every step boundary.
    */
   shareId: string;
   /**
@@ -165,6 +165,15 @@ export interface AgentShareVisitorContext {
    * already enforces.
    */
   toolGrants?: AgentShareToolGrant[];
+  /**
+   * Set when {@link canUseDevice} means a managed cloud device: the visitor
+   * works there behind a fence of their own, in their own directory. Without it
+   * a visitor's run is refused on a managed device, so a grant given for the
+   * owner's own computer never opens a cloud machine.
+   */
+  visitorFence?: VisitorFenceGrant;
+  /** Server-resolved scope for visitor-funded work. Absence keeps creator funding. */
+  visitorScope?: { provider: string; workspaceId: string | null };
   /** The visitor's user id, under which the run's spend is attributed. */
   visitorUserId: string;
 }
@@ -202,7 +211,7 @@ export const toAgentShareVisitorIds = (ctx: AgentShareVisitorContext): AgentShar
  */
 export interface SpendOrigin {
   /**
-   * Present only for a shared-agent visitor run. The JSON key `agentShare` is
+   * Present only for a creator-funded visitor run. The JSON key `agentShare` is
    * persisted into spend-log / budget-reservation metadata and queried by
    * `SpendLogModel` — do NOT rename it.
    */
@@ -215,7 +224,16 @@ export interface SpendOrigin {
   billingAgentId?: string;
   /** Request source, see {@link RequestTrigger}. */
   trigger?: string;
+  /** Attribution only. Funding follows this visitor's ordinary account in the named scope. */
+  visitorShare?: AgentShareVisitorIds & { workspaceId: string | null };
 }
+
+export const shareSpendOrigin = (ctx: AgentShareVisitorContext): SpendOrigin => {
+  const ids = toAgentShareVisitorIds(ctx);
+  return ctx.visitorScope
+    ? { visitorShare: { ...ids, workspaceId: ctx.visitorScope.workspaceId } }
+    : { agentShare: ids };
+};
 
 /**
  * Drop the server-only {@link SpendOrigin} attribution keys from metadata a
@@ -225,15 +243,26 @@ export interface SpendOrigin {
  */
 export const omitServerSpendOrigin = <T extends Record<string, unknown>>(
   metadata: T | undefined,
-): Omit<T, 'agentShare' | 'billingAgentId'> | undefined => {
+): Omit<T, 'agentShare' | 'billingAgentId' | 'visitorShare'> | undefined => {
   if (!metadata) return undefined;
-  const { agentShare: _agentShare, billingAgentId: _billingAgentId, ...rest } = metadata;
+  const {
+    agentShare: _agentShare,
+    billingAgentId: _billingAgentId,
+    visitorShare: _visitorShare,
+    ...rest
+  } = metadata;
   return rest;
 };
 
 // ******* Runtime Biz Error ******* //
 export const AgentRuntimeErrorType = {
   AgentRuntimeError: 'AgentRuntimeError', // Agent Runtime module runtime error
+  /**
+   * A run of an external agent CLI (Claude Code, Codex, …) failed. What went wrong is the kind in
+   * `HETERO_ERROR_SPECS` and its `H` number, so this code has no entry in `ERROR_CODE_SPECS`.
+   * Records written before this code existed carry `AgentRuntimeError` instead.
+   */
+  HeteroAgentRuntimeError: 'HeteroAgentRuntimeError',
   /**
    * The `parent_id` referenced by an assistant / tool message no longer exists
    * in the database — usually because the user deleted the topic / parent
@@ -393,6 +422,13 @@ export const AgentRuntimeErrorType = {
    */
   ModelEmptyCompletion: 'ModelEmptyCompletion',
   /**
+   * The output-token limit ended the turn before the model wrote any answer,
+   * usually because thinking used up the whole limit. Separate from
+   * ModelEmptyCompletion because the user can act on it (lower the reasoning
+   * effort, raise the limit), while an unchanged retry burns the same tokens.
+   */
+  ModelOutputLimitReached: 'ModelOutputLimitReached',
+  /**
    * The model explicitly refused an otherwise empty completion. This stays
    * separate from ModelEmptyCompletion so users receive an actionable refusal
    * message and operations can distinguish intentional provider behavior from
@@ -465,6 +501,15 @@ export type ILobeAgentRuntimeErrorType =
   (typeof AgentRuntimeErrorType)[keyof typeof AgentRuntimeErrorType];
 
 /**
+ * True when this error is the platform ending a run that stopped making progress
+ * (`Operation abandoned: <reason>`). Such a run is over: nothing it asked for is
+ * still being waited on, so a card it left `pending` can no longer be answered.
+ */
+export const isAbandonedRunError = (error: unknown): boolean =>
+  (error as { type?: unknown } | null | undefined)?.type ===
+  AgentRuntimeErrorType.OperationInactivityTimeout;
+
+/**
  * Device capability (in `supportedAgentRuntimes`) of a client that honors an
  * agent run's `denyToolPermissions`: its `lh` answers Claude Code's tool
  * permission requests with a deny instead of raising cards. An older client
@@ -472,3 +517,123 @@ export type ILobeAgentRuntimeErrorType =
  * visitor's Claude Code run only goes to a connection that advertises it.
  */
 export const DENY_TOOL_PERMISSIONS_RUNTIME = 'deny-tool-permissions-v1';
+
+/**
+ * Device capability of a client whose `lh hetero exec` mounts a run's caller
+ * tools (`POST /runs` `tools`) on its `lobe_cc` MCP server. A run that carries
+ * caller tools only goes to a connection that advertises it: an older client
+ * would run the agent without them.
+ */
+export const HETERO_CALLER_TOOLS_RUNTIME = 'hetero-caller-tools-v1';
+
+/**
+ * Device capability of a client whose `lh hetero exec` enforces Brain-Hand
+ * lockdown (`--tools "" --strict-mcp-config --disable-slash-commands --setting-sources ""`,
+ * isolated empty cwd) and mounts direct Hand MCP tools on `lobe_cc`. A
+ * brain-hand run only dispatches to a connection advertising this capability.
+ */
+export const HETERO_HAND_PROXY_RUNTIME = 'hetero-hand-proxy-v1';
+
+/**
+ * Device capability of a client that supports Brain-Hand execution via
+ * `lh device exec` / `lh device read|edit|write|cp`: runs the native CLI
+ * harness in an isolated empty scratch directory, pre-binds the Hand device
+ * and working directory in `sessionDevice`, and refuses raw OAuth credentials
+ * on `LOBEHUB_BRAIN_ONLY=1` nodes.
+ */
+export const HETERO_BRAIN_EXEC_RUNTIME = 'hetero-brain-exec-v1';
+
+/**
+ * Device capability of a client that redeems a run's `credentialTicket` with the login of the
+ * person who connected it, so the saved keys they allowed reach a run on their own computer. An
+ * older client ignores the ticket there, so an agent on it is told a key card would not help.
+ */
+export const OWN_RUN_CREDENTIALS_RUNTIME = 'own-run-credentials-v1';
+
+export type HeteroBuiltinTools = 'default' | 'none';
+
+/**
+ * Brain-hand execution mode for a locked-down heterogeneous CLI (Claude Code).
+ * When set, native local tools and host settings are stripped on the Brain and
+ * file/shell operations proxy through first-class MCP tools on `lobe_cc` to
+ * the chosen Hand target (`local-system` device or `cloud-sandbox`).
+ */
+export type HeteroHandToolsMode = 'cloud-sandbox' | 'local-system' | 'none';
+
+/**
+ * Pre-bound Hand target for a Brain-Hand run operating via `lh device exec` and
+ * `lh device read|edit|write|cp`. The Brain CLI keeps its native harness in an
+ * isolated empty scratch directory and pre-seeds `sessionDevice` with this
+ * target so Turn-1 commands hit the user's device and working directory directly.
+ */
+export interface HeteroBrainExecTarget {
+  /** Human-readable name/hostname of the Hand device, when known. */
+  deviceName?: string;
+  /** Gateway device ID of the Hand machine (present when `mode === 'local-system'`). */
+  handDeviceId?: string;
+  /** Gateway workspace pool of the Hand device (`undefined` for personal devices). */
+  handDeviceWorkspaceId?: string;
+  /** Resolved working directory on the Hand device. */
+  handWorkingDirectory?: string;
+  mode: HeteroHandToolsMode;
+}
+
+/**
+ * Authoritative Hand execution target persisted on `agent_operations.metadata.heteroHand`
+ * and read exclusively server-side by `HeteroToolBridge`.
+ */
+export interface HeteroHandTarget {
+  /** Gateway device ID of the Hand machine (when `mode === 'local-system'`). */
+  deviceId?: string;
+  /** Gateway workspace pool of the Hand device (`undefined` for personal devices). */
+  deviceWorkspaceId?: string;
+  /** Whether shell commands on the local Hand are fenced by the device sandbox. */
+  localSandbox?: boolean;
+  localSandboxNetwork?: boolean;
+  mode: HeteroHandToolsMode;
+  /** Resolved working directory on the Hand device. */
+  workingDirectory?: string;
+}
+
+export interface HeteroCallerTool {
+  description?: string;
+  name: string;
+  parameters?: Record<string, unknown>;
+}
+
+export const isHeteroBuiltinTools = (value: unknown): value is HeteroBuiltinTools =>
+  value === 'default' || value === 'none';
+
+export const isHeteroHandToolsMode = (value: unknown): value is HeteroHandToolsMode =>
+  value === 'local-system' || value === 'cloud-sandbox' || value === 'none';
+
+export const isHeteroBrainExecTarget = (value: unknown): value is HeteroBrainExecTarget => {
+  if (!value || typeof value !== 'object') return false;
+  const obj = value as Record<string, unknown>;
+  if (!isHeteroHandToolsMode(obj.mode)) return false;
+  if (obj.deviceName !== undefined && typeof obj.deviceName !== 'string') return false;
+  if (obj.handDeviceId !== undefined && typeof obj.handDeviceId !== 'string') return false;
+  if (obj.handDeviceWorkspaceId !== undefined && typeof obj.handDeviceWorkspaceId !== 'string')
+    return false;
+  if (obj.handWorkingDirectory !== undefined && typeof obj.handWorkingDirectory !== 'string')
+    return false;
+  return true;
+};
+
+export const toHeteroCallerTools = (value: unknown): HeteroCallerTool[] => {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item): HeteroCallerTool[] => {
+    if (!item || typeof item !== 'object') return [];
+    const { description, name, parameters } = item as Record<string, unknown>;
+    if (typeof name !== 'string' || !name) return [];
+    return [
+      {
+        ...(typeof description === 'string' && { description }),
+        name,
+        ...(parameters && typeof parameters === 'object' && !Array.isArray(parameters)
+          ? { parameters: parameters as Record<string, unknown> }
+          : {}),
+      },
+    ];
+  });
+};

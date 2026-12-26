@@ -42,6 +42,7 @@ import { useControls as useKnowledgeControls } from '../Knowledge/useControls';
 import { usePopupToolsMenuItem } from './usePopupToolsMenuItem';
 import { useSkillsMenuItem } from './useSkillsMenuItem';
 import { useToolsMenuItem } from './useToolsMenuItem';
+import { useVaultMenuItem } from './useVaultMenuItem';
 
 const styles = stylex.create({
   activeLabel: {
@@ -256,6 +257,10 @@ const useConversationPlusMenuItems = ({
   } = useKnowledgeControls({ openAttachKnowledgeModal: handleOpenKnowledge });
   const closeDropdown = useCallback(() => close(), [close]);
   const skillsMenuItem = useSkillsMenuItem(closeDropdown);
+  const disabledCredentialKeys = useAgentStore(
+    (s) => s.agentMap[agentId]?.chatConfig?.disabledCredentialKeys,
+  );
+  const vaultMenuItem = useVaultMenuItem(closeDropdown, disabledCredentialKeys);
 
   const handleToggleParams = useCallback(() => {
     close();
@@ -275,9 +280,12 @@ const useConversationPlusMenuItems = ({
     // so this menu only owns the route to them.
     // Selecting a skill adds composer context; unlike tool configuration, it
     // does not require resource-edit permission or model function calling.
+    // The vault attaches a saved credential to this message by reference, which the run
+    // uses through the credentials tool; like skills, it needs no resource-edit permission.
     const coreItems: ActionDropdownMenuItems = [
       ...(canConfigureResource ? toolsItems : []),
       skillsMenuItem,
+      vaultMenuItem,
     ];
 
     // Formatting toolbar is always available; advanced params only when the
@@ -330,7 +338,7 @@ const useConversationPlusMenuItems = ({
         ]
       : uploadItems;
 
-    // [attachments] | [tools · skills] | [set goal] | [formatting · params]
+    // [attachments] | [tools · skills · vault] | [set goal] | [formatting · params]
     return joinMenuGroups([attachmentsItems, coreItems, goalItems, formatItems]);
   }, [
     canConfigureResource,
@@ -349,6 +357,7 @@ const useConversationPlusMenuItems = ({
     tSetting,
     typoItem,
     uploadItems,
+    vaultMenuItem,
   ]);
 };
 

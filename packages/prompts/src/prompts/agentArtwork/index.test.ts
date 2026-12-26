@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   AGENT_ARTWORK_STYLES,
+  AGENT_AVATAR_STYLES,
+  artworkBackdropColor,
   buildAgentArtworkPrompt,
   buildWorkspaceArtworkPrompt,
 } from './index';
@@ -20,7 +22,7 @@ describe('buildAgentArtworkPrompt', () => {
       '<agent id="agent-1" name="Coco &quot;Coder&quot;" title="Coding assistant">',
     );
     expect(prompt).toContain('<description>Helps with TypeScript &amp; React</description>');
-    expect(prompt).toContain('full-bleed composition');
+    expect(prompt).toContain('keyed out cleanly');
     expect(prompt).toContain('square character image');
   });
 
@@ -129,7 +131,6 @@ describe('buildAgentArtworkPrompt', () => {
   it('defaults to the lobe mascot style direction', () => {
     const prompt = buildAgentArtworkPrompt({ id: 'agent-1', kind: 'avatar' });
 
-    expect(prompt).toContain('one vivid contrasting solid background color');
     expect(prompt).toContain('mascot-style 3D emoji character');
     expect(prompt).toContain('never blank or babyish');
     expect(prompt).toContain('friendly likeable color');
@@ -227,21 +228,23 @@ describe('buildAgentArtworkPrompt', () => {
     expect(prompt).not.toContain('Use the profile background as a color and palette cue');
   });
 
-  it('asks every full-body style for one flat keyable backdrop', () => {
-    for (const style of AGENT_ARTWORK_STYLES) {
-      const prompt = buildAgentArtworkPrompt({
-        composition: 'fullBody',
-        id: 'agent-1',
-        kind: 'avatar',
-        style,
-      });
+  it('asks every character composition and style for one flat keyable backdrop', () => {
+    for (const composition of ['avatar', 'fullBody'] as const) {
+      for (const style of AGENT_ARTWORK_STYLES) {
+        const prompt = buildAgentArtworkPrompt({
+          composition,
+          id: 'agent-1',
+          kind: 'avatar',
+          style,
+        });
 
-      expect(prompt).toContain('completely flat, uniform background color that contrasts');
-      expect(prompt).toContain('keyed out cleanly');
-      // The per-style backdrop clauses would compete with the contrast requirement.
-      expect(prompt).not.toContain('matching solid-color background');
-      expect(prompt).not.toContain('vivid contrasting solid background color');
-      expect(prompt).not.toContain('pure white background');
+        expect(prompt).toContain('completely flat, uniform background color that contrasts');
+        expect(prompt).toContain('keyed out cleanly');
+        // The per-style backdrop clauses would compete with the contrast requirement.
+        expect(prompt).not.toContain('matching solid-color background');
+        expect(prompt).not.toContain('vivid contrasting solid background color');
+        expect(prompt).not.toContain('pure white background');
+      }
     }
   });
 
@@ -257,15 +260,29 @@ describe('buildAgentArtworkPrompt', () => {
     expect(prompt).not.toContain('transparent background');
   });
 
-  it('keeps the avatar composition on its solid background', () => {
+  it('keeps the avatar a square head-dominant close-up on the keyable backdrop', () => {
     const prompt = buildAgentArtworkPrompt({
       composition: 'avatar',
       id: 'agent-1',
       kind: 'avatar',
     });
 
-    expect(prompt).toContain('one vivid contrasting solid background color');
-    expect(prompt).not.toContain('keyed out cleanly');
+    expect(prompt).toContain('distinctive square character image');
+    expect(prompt).toContain('head fills most of the frame');
+    expect(prompt).toContain('entire square canvas');
+    expect(prompt).toContain('keyed out cleanly');
+    expect(prompt).not.toContain('full-bleed composition');
+  });
+
+  it('keeps a background-referenced avatar off the background scenery', () => {
+    const prompt = buildAgentArtworkPrompt({
+      id: 'agent-1',
+      kind: 'avatar',
+      referenceImageUrl: 'https://example.com/background.png',
+    });
+
+    expect(prompt).toContain("Carry the background's palette into the character only");
+    expect(prompt).toContain('keep the flat keyable backdrop');
   });
 
   it('keeps the mascot character wording when the lobe backdrop clause is dropped', () => {
@@ -356,6 +373,92 @@ describe('buildAgentArtworkPrompt', () => {
 
     expect(prompt).toContain('minimalist hand-drawn line art');
     expect(prompt).not.toContain('illustration style');
+  });
+});
+
+describe('avatar style presets', () => {
+  const build = (
+    style: (typeof AGENT_AVATAR_STYLES)[number],
+    input?: Partial<Parameters<typeof buildAgentArtworkPrompt>[0]>,
+  ) => buildAgentArtworkPrompt({ id: 'agent-1', kind: 'avatar', style, ...input });
+
+  it('renders a distinct direction for every preset', () => {
+    const prompts = AGENT_AVATAR_STYLES.map((style) => build(style));
+
+    expect(new Set(prompts).size).toBe(AGENT_AVATAR_STYLES.length);
+  });
+
+  it.each(AGENT_AVATAR_STYLES)('asks for a keyable backdrop on a %s avatar', (style) => {
+    const prompt = build(style);
+
+    expect(prompt).toContain('keyed out cleanly');
+    expect(prompt).toContain('head-and-shoulders portrait');
+    expect(prompt).not.toContain('soles of the shoes');
+    // Competes with the fixed key color.
+    expect(prompt).not.toContain('uniform background color that contrasts');
+  });
+
+  it.each(AGENT_AVATAR_STYLES)('asks for a keyable backdrop on a %s full body', (style) => {
+    const prompt = build(style, { composition: 'fullBody' });
+
+    expect(prompt).toContain('keyed out cleanly');
+    expect(prompt).toContain('soles of the shoes');
+  });
+
+  it('keys a blue-only medium against a color it cannot contain', () => {
+    for (const composition of ['avatar', 'fullBody'] as const) {
+      expect(build('cyanotype', { composition })).toContain('uniform amber');
+      expect(build('crochet', { composition })).toContain('uniform soft violet');
+    }
+  });
+
+  it('tells the cut-out the color the prompt asks for', () => {
+    for (const style of AGENT_AVATAR_STYLES) {
+      const hex = artworkBackdropColor(style)!
+        .map((channel) => channel.toString(16).padStart(2, '0'))
+        .join('');
+
+      expect(build(style)).toContain(`#${hex.toUpperCase()}`);
+    }
+    expect(artworkBackdropColor('anime')).toBeUndefined();
+  });
+
+  it('leaves the full-body wording of the original styles unchanged', () => {
+    const prompt = buildAgentArtworkPrompt({
+      composition: 'fullBody',
+      id: 'agent-1',
+      kind: 'avatar',
+      style: 'anime',
+    });
+
+    expect(prompt).not.toContain('soles of the shoes');
+    expect(prompt).not.toContain('soft violet');
+  });
+
+  it('does not name the sheet the medium sits on', () => {
+    expect(build('painted-leather')).not.toContain('painted on leather');
+    expect(build('rubber-stamp')).not.toContain('on cream paper');
+  });
+
+  it('keeps the sample people out of the generated character', () => {
+    const prompt = build('cyanotype', {
+      styleReferenceImageUrls: ['https://example.com/male.webp', 'https://example.com/female.webp'],
+      styleReferenceSource: 'preset',
+    });
+
+    expect(prompt).toContain('are samples, not the subject');
+    expect(prompt).toContain('leave out the glasses they wear');
+    expect(prompt).not.toContain('mascot-like');
+  });
+
+  it('follows a user-supplied reference instead of fencing it off', () => {
+    const prompt = build('cyanotype', {
+      styleReferenceImageUrls: ['https://example.com/me.webp'],
+      styleReferenceSource: 'custom',
+    });
+
+    expect(prompt).toContain('Follow its appearance closely');
+    expect(prompt).not.toContain('are samples, not the subject');
   });
 });
 

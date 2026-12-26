@@ -17,7 +17,7 @@ export interface RecentState {
   /** Docs home list per tab, the view of the `docsHomeList` replica. */
   docsHomeMap: Record<string, DocsHomeRow[]>;
   docsHomeReplica: ReplicaState<DocsHomeRow[]>;
-  /** Recents per query (`limit:N`), the view of the `recentList` replica. */
+  /** Recents per query, the view of the `recentList` replica. */
   recentListMap: Record<string, RecentItem[]>;
   /** Replica bookkeeping for `recentListMap`. */
   recentListReplica: ReplicaState<RecentItem[]>;

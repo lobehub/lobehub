@@ -8,6 +8,7 @@ import type {
   HeterogeneousSpeedMode,
 } from '../agent/heteroSelectorCapabilities';
 import type { SerializedAgentHook } from '../agentHook';
+import type { ChannelRunTopicSource } from '../channelRunTopic';
 import type { WorkingDirConfig } from '../device';
 import { workingDirConfigSchema } from '../device';
 import type { HeteroPermissionMode, HeteroPermissionModeFallback } from '../heteroPermissionMode';
@@ -19,8 +20,31 @@ import type { OwnedWorktree } from '../ownedWorktree';
 import type { OnboardingUnderstandingSession } from '../understanding';
 import type { OnboardingTaskRecommendationSession } from '../user/onboardingTasks';
 import type { TopicPullRequestsMeta } from '../work';
+import type { ChatTopicBotContext } from './botContext';
+import type { TopicCredentialAllowances, TopicCredentialRequest } from './credentialRequest';
 
 export type ShareVisibility = 'private' | 'link';
+
+/**
+ * Who in a team workspace may view a topic, stored on `topics.visibility`.
+ *
+ * - `null` is a business value, not a missing one: the topic follows its
+ *   agent / group's view access. Every existing row carries it and the column
+ *   has no default, so a topic only leaves that behavior when something sets it.
+ * - `'private'`: only the topic's creator may view it.
+ * - `'public'`: every member of the topic's workspace may view it.
+ *
+ * Only meaningful for workspace topics; personal topics ignore it.
+ */
+export const TOPIC_VISIBILITIES = ['private', 'public'] as const;
+export type TopicVisibility = (typeof TOPIC_VISIBILITIES)[number];
+
+/**
+ * `ChatTopicMetadata.heteroRunAccount.accountId` of an explicit choice of the device's own CLI
+ * login: the run takes no deployment-supplied account, whatever the deployment would give a run
+ * with no choice. It names no account, so it is never recorded as one.
+ */
+export const DEVICE_LOGIN_RUN_ACCOUNT_ID = 'device-login';
 export type TimeGroupId =
   'today' | 'yesterday' | 'week' | 'month' | `${number}-${string}` | `${number}`;
 
@@ -52,6 +76,8 @@ export interface GroupedTopic {
 
 export interface TopicUserMemoryExtractRunState {
   error?: string;
+  /** Automatic extraction attempts in a row that failed since the last success. */
+  failedAttempts?: number;
   lastMessageAt?: string;
   lastRunAt?: string;
   messageCount?: number;
@@ -67,60 +93,6 @@ export interface TopicUserMemoryExtractRunState {
 export interface ChatTopicWebhookContext {
   threadKey: string;
   webhookId: string;
-}
-
-export interface ChatTopicBotContext {
-  applicationId: string;
-  /**
-   * Whether the sender, not being the owner, sits in a channel whose members
-   * may all use the owner's devices (`settings.devicePolicy = 'channel'` +
-   * `settings.deviceChannelAllowFrom`). Absent means no channel grant.
-   */
-  isDeviceChannelGranted?: boolean;
-  /**
-   * Whether the conversation is outside the channels the owner limited device
-   * use to (`settings.deviceChannelPolicy = 'allowlist'` +
-   * `settings.deviceChannelAllowFrom`). Denies device access to everyone,
-   * the owner included. Absent means no channel restriction.
-   */
-  isDeviceChannelRestricted?: boolean;
-  /**
-   * Whether the sender, not being the owner, is on the owner's device list
-   * (`settings.devicePolicy = 'allowlist'` + `settings.deviceAllowFrom`).
-   * Computed with `isOwner` in `buildBotContext`; absent means not trusted.
-   */
-  isDeviceTrusted?: boolean;
-  /**
-   * Whether the message sender is the bot owner. Computed at the bot
-   * router/dispatcher entry point as
-   *   `senderExternalUserId === settings.userId`.
-   *
-   * Downstream policy (`resolveDeviceAccessPolicy`) consumes this directly
-   * and never recomputes — the routers own the owner-identity check.
-   *
-   * Fail-closed: if `settings.userId` is missing or the sender ID can't be
-   * resolved, this MUST be `false`. Never default to `true` "when in doubt".
-   */
-  isOwner: boolean;
-  /**
-   * Set when the run originated from the shared Messenger bot (Telegram global
-   * token, Slack per-workspace install, Discord global token). The value is
-   * the messenger installation key (`<platform>:<tenantId>` or
-   * `<platform>:singleton`) — `BotCallbackService` uses its presence as the
-   * deterministic switch to resolve credentials via the messenger install
-   * store instead of `agent_bot_providers`.
-   */
-  messengerInstallationKey?: string;
-  platform: string;
-  platformThreadId: string;
-  /**
-   * Platform-assigned ID of the actual sender of the inbound message
-   * (e.g. Discord/Slack `user.id`, Telegram `from.id`). Distinct from
-   * `applicationId` (the bot itself) — required so downstream code can tell
-   * "owner @ bot" apart from "external user @ bot" without re-reading
-   * platform-specific message shapes.
-   */
-  senderExternalUserId: string;
 }
 
 export interface OnboardingSessionSnapshot {
@@ -158,6 +130,47 @@ export interface TopicOpenedBy {
 
 export type ConversationMode = 'agent' | 'chat';
 
+/** Topic fields a machine move stashes, see `ChatTopicMetadata.heteroSessionCarryover`. */
+export type HeteroSessionCarryoverFields = Pick<
+  ChatTopicMetadata,
+  | 'heteroSessionBindingKey'
+  | 'heteroSessionBindingKeyByWorkingDirectory'
+  | 'heteroSessionId'
+  | 'heteroSessionIdByWorkingDirectory'
+  | 'workingDirectory'
+  | 'workingDirectoryConfig'
+>;
+
+export interface HeteroSessionCarryover extends HeteroSessionCarryoverFields {
+  /** Gateway device id of the machine the session lives on. */
+  fromDeviceId: string;
+}
+
+/**
+ * State of the conversation's "Save this workflow as a skill" entry, written on
+ * the topic the user acted from. Any matching topic carrying it hides the entry
+ * for that workflow, so one workflow is offered once.
+ */
+export interface TopicSkillCaptureState {
+  /** ISO time of the last state change. */
+  at: string;
+  /** Background run that extracts the workflow, while `status` is `running`. */
+  operationId?: string;
+  /** Managed skill the run created or refined, once `status` is `done`. */
+  skillDocumentId?: string;
+  /** Display title of that skill. */
+  skillTitle?: string;
+  /** The reply the run's thread hangs under, to open the thread from. */
+  sourceMessageId?: string;
+  status: 'dismissed' | 'done' | 'failed' | 'running';
+  /** Thread in this topic the run works in, which the user opens to follow it. */
+  threadId?: string;
+  /** Tool keys (`identifier/apiName`) of the workflow the entry was offered for. */
+  toolKeys: string[];
+  /** Set when the nightly review started the run; absent when the user did. */
+  trigger?: 'nightly-review';
+}
+
 export interface ChatTopicMetadata {
   /** Watermark written by the background topic-summary workflow. */
   autoSummary?: {
@@ -176,12 +189,20 @@ export interface ChatTopicMetadata {
   };
   bot?: ChatTopicBotContext;
   botCreator?: BotSenderMetadata | null;
-
   boundDeviceId?: string;
   /** The Execute plan / Keep discussing buttons under the latest Codex plan. */
   codexPlanDecision?: CodexPlanDecision | null;
+
   /** Committed with the first user turn; later turns inherit this intent. */
   conversationMode?: ConversationMode;
+  /**
+   * Keys the topic's owner allowed an agent to use in this conversation, by agent id then key,
+   * from a credential card. Written only by `vault.decideCredentialRequest`; the agent's next
+   * external run here gets them in its environment.
+   */
+  credentialAllowances?: TopicCredentialAllowances;
+  /** Credential cards external agent runs posted here (`lh vault request`). */
+  credentialRequests?: TopicCredentialRequest[];
   cronJobId?: string;
   /**
    * The conversation's device was chosen explicitly for it (the composer's
@@ -264,6 +285,17 @@ export interface ChatTopicMetadata {
    * the user turns it off (the switch, or Execute plan).
    */
   heteroPlanMode?: boolean;
+  /**
+   * The deployment-supplied account this topic's heterogeneous runs use on one
+   * device (gateway `deviceId`), instead of that device's own CLI login.
+   * `DEVICE_LOGIN_RUN_ACCOUNT_ID` is an explicit choice of the device's own
+   * login, which no deployment account may replace; `null` takes whatever the
+   * deployment gives a run with no choice. Applies only while runs go
+   * to that device; on any other device the agent's default for it applies.
+   * Absent until the topic's first run there, which records the agent's default
+   * for the device (see `resolveDeviceAgentRunAccountDefault`).
+   */
+  heteroRunAccount?: { accountId: string | null; deviceId: string };
   /** Latest Task run's dispatched settings; no args, credentials or system context. */
   heteroRuntimeConfig?: {
     /** Per-field configuration and provenance captured before dispatch. */
@@ -278,6 +310,16 @@ export interface ChatTopicMetadata {
   heteroSessionBindingKey?: string;
   /** Binding identities paired with `heteroSessionIdByWorkingDirectory`. */
   heteroSessionBindingKeyByWorkingDirectory?: Record<string, string>;
+  /**
+   * The CLI session and working directory a topic left on the machine it was
+   * moved away from. Kept until the first run on the new machine restores that
+   * context there, which is lossy: Claude Code resumes a transcript rebuilt
+   * from the conversation, other agents start fresh with its recent turns.
+   * Moving back to `fromDeviceId` before that run puts the fields back as they
+   * were, so nothing is rebuilt. Cleared once the new machine persists its own
+   * session id.
+   */
+  heteroSessionCarryover?: HeteroSessionCarryover;
   /**
    * Persistent session id for a heterogeneous agent.
    * Saved after each turn so the next message in the same topic can resume
@@ -557,6 +599,8 @@ export interface ChatTopicMetadata {
    * `runningOperation`); every reader treats a nullish value as "not scheduled".
    */
   scheduledRun?: TopicScheduledRun | null;
+  /** The "Save this workflow as a skill" entry offered at the end of this topic. */
+  skillCapture?: TopicSkillCaptureState;
   /**
    * Short-lived ownership marker used while a task result is being appended
    * and its continuation is being dispatched. Callback deliveries acquire
@@ -772,6 +816,17 @@ export const chatTopicMetadataUpdateSchema = z.object({
     .optional(),
   heteroSessionBindingKey: z.string().optional(),
   heteroSessionBindingKeyByWorkingDirectory: z.record(z.string(), z.string()).optional(),
+  heteroSessionCarryover: z
+    .object({
+      fromDeviceId: z.string(),
+      heteroSessionBindingKey: z.string().optional(),
+      heteroSessionBindingKeyByWorkingDirectory: z.record(z.string(), z.string()).optional(),
+      heteroSessionId: z.string().optional(),
+      heteroSessionIdByWorkingDirectory: z.record(z.string(), z.string()).optional(),
+      workingDirectory: z.string().optional(),
+      workingDirectoryConfig: workingDirConfigSchema.optional(),
+    })
+    .optional(),
   heteroSessionId: z.string().optional(),
   heteroSessionIdByWorkingDirectory: z.record(z.string(), z.string()).optional(),
   heteroPermissionMode: z.enum(HETERO_PERMISSION_MODES).optional(),
@@ -860,6 +915,8 @@ export const chatTopicStatusSchema = z.enum(TOPIC_STATUSES);
 export type ChatTopicStatus = z.infer<typeof chatTopicStatusSchema>;
 
 export interface ChatTopic extends Omit<BaseDataModel, 'meta'> {
+  /** Where and for whom a Channel run was asked; set on the Channel topics of an agent's list. */
+  channelRun?: ChannelRunTopicSource;
   completedAt?: Date | null;
   /** USD cost of the topic, rolled up from its messages and runs; set by detail queries. */
   cost?: number | null;
@@ -891,8 +948,10 @@ export interface ChatTopic extends Omit<BaseDataModel, 'meta'> {
   provider?: string | null;
   /**
    * Start time of the topic's current run — the latest top-level running
-   * `agent_operations.startedAt`, only set while `status === 'running'` and
-   * null otherwise. Present on list queries that select the column (per-agent
+   * `agent_operations.startedAt`, set while `status === 'running'` — or, on a
+   * topic still `active`, while its `metadata.runningOperation` names a live
+   * top-level run the server started on its own (`lh topic send`, an API call)
+   * — and null otherwise. Present on list queries that select the column (per-agent
    * / group sidebar lists, the queryTopics feed); absent on slim projections.
    * Lets lists show live elapsed time for runs that have no local operation
    * (e.g. after a page refresh, where only the active topic is reconnected).
@@ -976,62 +1035,6 @@ export interface CreateTopicParams {
   sessionId?: string | null;
   title: string;
   trigger?: string;
-}
-
-export interface QueryTopicParams {
-  agentId?: string | null;
-  current?: number;
-  /**
-   * Scope an `agentId` query to the builder conversations that configured one
-   * target — see `ChatTopicMetadata.editingGroupId`. Ignored without `agentId`.
-   */
-  editingAgentId?: string | null;
-  editingGroupId?: string | null;
-  /**
-   * Exclude topics by status (e.g. ['completed'])
-   */
-  excludeStatuses?: string[];
-  /**
-   * Exclude topics by trigger types (e.g. ['cron'])
-   * Ignored when includeTriggers is provided.
-   */
-  excludeTriggers?: string[];
-  /**
-   * Group ID to filter topics by
-   */
-  groupId?: string | null;
-  /**
-   * Include only topics whose trigger matches one of these values.
-   * Takes precedence over excludeTriggers when provided.
-   */
-  includeTriggers?: string[];
-  /**
-   * Whether this is an inbox agent query.
-   * When true, also includes legacy inbox topics (sessionId IS NULL AND groupId IS NULL AND agentId IS NULL)
-   */
-  isInbox?: boolean;
-  /**
-   * Only topics the caller created (`topics.userId`). Meaningful in a
-   * workspace, where the list otherwise shows every member's topics.
-   */
-  onlyMine?: boolean;
-  pageSize?: number;
-  /**
-   * Server-side ordering. Defaults to `updatedAt`. Use `status` to back the
-   * sidebar "group by status" mode so high-priority topics stay on page one.
-   */
-  sortBy?: TopicQuerySortBy;
-  /**
-   * Include only topics matching the given trigger types (positive filter)
-   */
-  triggers?: string[];
-  /**
-   * When true, the response includes heavier card-detail fields
-   * (`firstUserMessage`, `messageCount`, `description`, plus mock `cost` /
-   * `tokenUsage`). Only the per-agent Topics management page opts in —
-   * sidebar paths stay lean. `trigger` is returned either way.
-   */
-  withDetails?: boolean;
 }
 
 /**

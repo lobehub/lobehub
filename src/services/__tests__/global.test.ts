@@ -25,49 +25,61 @@ vi.mock('@/libs/trpc/client', () => {
 
 describe('GlobalService', () => {
   describe('getLatestVersion', () => {
-    it('should return the latest version when fetch is successful', async () => {
-      // Arrange
-      const mockVersion = '1.0.0';
+    const LATEST_RELEASE_URL = 'https://api.github.com/repos/lobehub/lobehub/releases/latest';
+
+    it('should return the latest stable release version without the v prefix', async () => {
       (fetch as Mock).mockResolvedValue({
-        json: () => Promise.resolve({ version: mockVersion }),
+        json: () => Promise.resolve({ tag_name: 'v2.3.9' }),
+        ok: true,
       });
 
-      // Act
       const version = await globalService.getLatestVersion();
 
-      // Assert
-      expect(fetch).toHaveBeenCalledWith('https://registry.npmmirror.com/@lobehub/chat/latest');
-      expect(version).toBe(mockVersion);
+      expect(fetch).toHaveBeenCalledWith(LATEST_RELEASE_URL);
+      expect(version).toBe('2.3.9');
     });
 
-    it('should return undefined if the latest version is not found in the response', async () => {
-      // Arrange
+    it('should keep a tag that has no v prefix as-is', async () => {
       (fetch as Mock).mockResolvedValue({
-        json: () => Promise.resolve({}),
+        json: () => Promise.resolve({ tag_name: '2.3.9' }),
+        ok: true,
       });
 
-      // Act
-      const version = await globalService.getLatestVersion();
+      await expect(globalService.getLatestVersion()).resolves.toBe('2.3.9');
+    });
 
-      // Assert
-      expect(version).toBeUndefined();
+    it('should throw when the release has no tag name', async () => {
+      (fetch as Mock).mockResolvedValue({ json: () => Promise.resolve({}), ok: true });
+
+      await expect(globalService.getLatestVersion()).rejects.toThrow(
+        'Latest release has no tag name',
+      );
+    });
+
+    it('should throw when the request is not ok (e.g. rate limited)', async () => {
+      (fetch as Mock).mockResolvedValue({
+        json: () => Promise.resolve({ message: 'API rate limit exceeded' }),
+        ok: false,
+        status: 403,
+      });
+
+      await expect(globalService.getLatestVersion()).rejects.toThrow(
+        'Failed to fetch latest version: 403',
+      );
     });
 
     it('should throw an error when the fetch call fails', async () => {
-      // Arrange
       (fetch as Mock).mockRejectedValue(new Error('Network error'));
 
-      // Act & Assert
       await expect(globalService.getLatestVersion()).rejects.toThrow('Network error');
     });
 
     it('should handle non-JSON responses gracefully', async () => {
-      // Arrange
       (fetch as Mock).mockResolvedValue({
         json: () => Promise.reject(new SyntaxError('Unexpected token < in JSON at position 0')),
+        ok: true,
       });
 
-      // Act & Assert
       await expect(globalService.getLatestVersion()).rejects.toThrow(SyntaxError);
     });
   });

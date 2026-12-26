@@ -73,7 +73,6 @@ export type EvalRunChatConfig = Pick<
   | 'disableContextCaching'
   | 'enableAdaptiveThinking'
   | 'enableReasoning'
-  | 'preserveThinking'
   | 'reasoningBudgetToken'
   | 'reasoningBudgetToken32k'
   | 'reasoningBudgetToken80k'
@@ -82,7 +81,13 @@ export type EvalRunChatConfig = Pick<
   | 'textVerbosity'
   | 'thinking'
   | 'thinkingBudget'
->;
+> & {
+  /**
+   * Replay historical reasoning. Everywhere else the user's setting for the model
+   * decides; a contender carries its own so on and off can be compared.
+   */
+  preserveThinking?: boolean;
+};
 
 /** Logical mock services required by a case, independent of deployment and credentials. */
 export interface EvalCaseMockConfig {

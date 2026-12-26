@@ -174,6 +174,95 @@ describe('nightly review source handler', () => {
     });
   });
 
+  describe('saving a repeated job as a skill', () => {
+    const turnedOff = (off: boolean) => ({ hasTurnedSelfLearningOff: vi.fn(async () => off) });
+
+    /**
+     * Nightly review is on for everyone, but a user who switched Self-evolving off only gets a
+     * repeated job saved: no review run, so no memory writes or prompt proposals.
+     */
+    it('only starts the skill run for a user who switched Self-evolving off', async () => {
+      const deps = createDependencies({
+        ...turnedOff(true),
+        curateRepeatedJob: vi.fn(async () => ({ operationId: 'op-skill' })),
+      });
+
+      const result = await createNightlyReviewSourceHandler(deps).handle(createReviewSource());
+
+      expect(deps.curateRepeatedJob).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agentId: 'agent-1',
+          reviewWindowStart: reviewPayload.reviewWindowStart,
+        }),
+      );
+      expect(deps.collectContext).not.toHaveBeenCalled();
+      expect(deps.dispatch).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        skillOperationId: 'op-skill',
+        status: ReviewRunStatus.Dispatched,
+      });
+    });
+
+    it('does nothing for that user on a night without a repeated job', async () => {
+      const deps = createDependencies({
+        ...turnedOff(true),
+        curateRepeatedJob: vi.fn(async () => undefined),
+      });
+
+      const result = await createNightlyReviewSourceHandler(deps).handle(createReviewSource());
+
+      expect(deps.dispatch).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        reason: 'no_skill_signal',
+        status: ReviewRunStatus.Skipped,
+      });
+    });
+
+    it('runs both the skill run and the review for users who did not switch Self-evolving off', async () => {
+      const deps = createDependencies({
+        ...turnedOff(false),
+        curateRepeatedJob: vi.fn(async () => ({ operationId: 'op-skill' })),
+      });
+
+      const result = await createNightlyReviewSourceHandler(deps).handle(createReviewSource());
+
+      expect(deps.dispatch).toHaveBeenCalledOnce();
+      expect(result).toMatchObject({
+        operationId: 'op-nightly-1',
+        skillOperationId: 'op-skill',
+        status: ReviewRunStatus.Dispatched,
+      });
+    });
+
+    it('reviews a night without a repeated job for users who did not switch Self-evolving off', async () => {
+      const deps = createDependencies({
+        ...turnedOff(false),
+        curateRepeatedJob: vi.fn(async () => undefined),
+      });
+
+      const result = await createNightlyReviewSourceHandler(deps).handle(createReviewSource());
+
+      expect(deps.dispatch).toHaveBeenCalledOnce();
+      expect(result).toMatchObject({ status: ReviewRunStatus.Dispatched });
+    });
+
+    it('still reviews the night when starting the skill run fails', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const deps = createDependencies({
+        ...turnedOff(false),
+        curateRepeatedJob: vi.fn(async () => {
+          throw new Error('db down');
+        }),
+      });
+
+      const result = await createNightlyReviewSourceHandler(deps).handle(createReviewSource());
+
+      expect(deps.dispatch).toHaveBeenCalledOnce();
+      expect(result).toMatchObject({ status: ReviewRunStatus.Dispatched });
+      error.mockRestore();
+    });
+  });
+
   it("asks the run to write proposals in the owner's response language", async () => {
     const resolveResponseLanguage = vi.fn(async () => 'zh-CN');
     const deps = createDependencies({ resolveResponseLanguage });
@@ -289,6 +378,7 @@ describe('nightly review source handler', () => {
           judgeSatisfaction: async () => ({
             confidence: 1,
             evidence: [],
+            labels: { emotion: ['calm'], reaction: ['proceed'] },
             reason: 'No feedback in nightly review registration test.',
             result: 'neutral',
           }),

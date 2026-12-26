@@ -46,6 +46,6 @@ export const resolveAssigneeUserId = async (client: TrpcClient, value: string) =
     );
   }
   throw new Error(
-    `No workspace member matches "${needle}". Run \`lh workspace members\` to see who can be assigned.`,
+    `No workspace member matches "${needle}". Run \`lh workspace member list\` to see who can be assigned.`,
   );
 };

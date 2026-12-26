@@ -11,6 +11,7 @@ import {
   expertiseRuns,
   topics,
 } from '../../schemas';
+import type { ExpertiseHitUserDecision } from '../../schemas/expertise';
 import type { LobeChatDatabase } from '../../type';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { domainScopeWhere, type ExpertiseArgs, type ExpertiseContext } from './context';
@@ -451,6 +452,34 @@ export class ExpertiseModel {
 
   retireLesson = (...args: ExpertiseArgs<typeof lessons.retireLesson>) =>
     lessons.retireLesson(this.ctx, ...args);
+
+  /**
+   * Records a person's verdict on one hit, or clears it with `null`. Scoped through the hit's
+   * domain, so a hit in a domain the caller cannot reach is simply not found.
+   */
+  setHitDecision = async (hitId: string, decision: ExpertiseHitUserDecision | null) => {
+    const [row] = await this.db
+      .update(expertiseHits)
+      .set({ userDecision: decision, userDecisionAt: decision ? new Date() : null })
+      .where(
+        and(
+          eq(expertiseHits.id, hitId),
+          inArray(
+            expertiseHits.domainId,
+            this.db
+              .select({ id: expertiseDomains.id })
+              .from(expertiseDomains)
+              .where(this.scopeWhere()),
+          ),
+        ),
+      )
+      .returning({
+        id: expertiseHits.id,
+        userDecision: expertiseHits.userDecision,
+        userDecisionAt: expertiseHits.userDecisionAt,
+      });
+    return row ?? null;
+  };
 
   // Insights
 

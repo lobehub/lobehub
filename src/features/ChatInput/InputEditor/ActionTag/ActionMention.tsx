@@ -1,7 +1,7 @@
 import { Flexbox, Icon, Tooltip } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
 import * as stylex from '@stylexjs/stylex';
-import { TargetIcon, TerminalIcon, WrenchIcon } from 'lucide-react';
+import { KeyRoundIcon, TargetIcon, TerminalIcon, WrenchIcon } from 'lucide-react';
 import type { FC, MouseEvent } from 'react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -36,6 +36,7 @@ export interface ActionMentionProps {
 const CATEGORY_ICON: Record<ActionTagCategory, FC<any>> = {
   agentSkill: SkillsIcon,
   command: TerminalIcon,
+  credential: KeyRoundIcon,
   projectSkill: SkillsIcon,
   skill: SkillsIcon,
   tool: WrenchIcon,
@@ -49,6 +50,7 @@ const TYPE_ICON: Record<string, FC<any>> = {
 const CATEGORY_I18N_KEY: Record<ActionTagCategory, string> = {
   agentSkill: 'actionTag.category.agentSkill',
   command: 'actionTag.category.command',
+  credential: 'actionTag.category.credential',
   projectSkill: 'actionTag.category.projectSkill',
   skill: 'actionTag.category.skill',
   tool: 'actionTag.category.tool',
@@ -57,6 +59,7 @@ const CATEGORY_I18N_KEY: Record<ActionTagCategory, string> = {
 const CATEGORY_TOOLTIP_I18N_KEY: Record<ActionTagCategory, string> = {
   agentSkill: 'actionTag.tooltip.agentSkill',
   command: 'actionTag.tooltip.command',
+  credential: 'actionTag.tooltip.credential',
   projectSkill: 'actionTag.tooltip.projectSkill',
   skill: 'actionTag.tooltip.skill',
   tool: 'actionTag.tooltip.tool',
@@ -64,10 +67,11 @@ const CATEGORY_TOOLTIP_I18N_KEY: Record<ActionTagCategory, string> = {
 
 const CATEGORY_STYLE_KEY: Record<
   ActionTagCategory,
-  'agentSkillTag' | 'commandTag' | 'projectSkillTag' | 'skillTag' | 'toolTag'
+  'agentSkillTag' | 'commandTag' | 'credentialTag' | 'projectSkillTag' | 'skillTag' | 'toolTag'
 > = {
   agentSkill: 'agentSkillTag',
   command: 'commandTag',
+  credential: 'credentialTag',
   projectSkill: 'projectSkillTag',
   skill: 'skillTag',
   tool: 'toolTag',

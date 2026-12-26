@@ -352,6 +352,11 @@ export interface BuiltinToolResolveContext {
    */
   isSubAgent?: boolean;
   /**
+   * The run gets one tool for documents and knowledge bases (see `areLibraryToolsMerged` in
+   * `@lobechat/mecha`): the documents tool covers both and the knowledge-base tool leaves the pool.
+   */
+  libraryToolsMerged?: boolean;
+  /**
    * Conversation scope, e.g. 'main' | 'page' | 'task' | 'group' | 'group_agent'
    * | 'thread' | 'sub_agent'. Kept as a string to avoid coupling the tool layer
    * to the operation/message scope unions.
@@ -371,8 +376,17 @@ export type BuiltinManifestResolver = (
 export interface BuiltinRestrictedManifestResolveContext {
   /** API names left after the runtime has applied its access policy. */
   allowedApiNames: readonly string[];
-  /** Policy boundary responsible for the reduced API surface. */
-  restriction: 'agentShare' | 'toolSelection';
+  /**
+   * `lobe-channel` API names offered this step. Set only with `unattended`, and empty outside a
+   * Channel run: the Channel's cards (a credential, a choice) are how an unattended run can still
+   * ask its requester, answered in a later turn.
+   */
+  channelApis?: readonly string[];
+  /**
+   * Policy boundary responsible for the reduced API surface. `unattended`: a run nobody can
+   * answer while it waits (headless or unattended) drops the APIs that always wait for a person.
+   */
+  restriction: 'agentShare' | 'toolSelection' | 'unattended';
 }
 
 /** Resolve a builtin-owned manifest for a known restricted API surface. */
@@ -452,6 +466,8 @@ export interface BuiltinPortalProps<Arguments = Record<string, any>, State = any
   apiName?: string;
   arguments: Arguments;
   identifier: string;
+  /** The model has not written all of `arguments` yet. */
+  isArgumentsStreaming?: boolean;
   messageId: string;
   /**
    * Extra params the opener passed to `openToolUI` — e.g. which list item the
@@ -459,9 +475,30 @@ export interface BuiltinPortalProps<Arguments = Record<string, any>, State = any
    */
   params?: Record<string, any>;
   state: State;
+  /** The call has no result yet. */
+  streaming?: boolean;
+  /** Set when the portal was opened from a call and not from its result. */
+  toolCallId?: string;
 }
 
 export type BuiltinPortal = <T = any>(props: BuiltinPortalProps<T>) => ReactNode;
+
+/**
+ * Where the work of a call can be watched beside the conversation: in the
+ * portal of its tool, or in the preview of the file it works on.
+ */
+export type BuiltinLiveView = { fileId: string; type: 'file' } | { type: 'portal' };
+
+export interface BuiltinLiveViewCall {
+  apiName: string;
+  /** What the model has written so far; the last value in it may be cut off. */
+  arguments: Record<string, any>;
+  /** The state of the result, once there is one. */
+  state?: any;
+}
+
+/** Undefined while there is nothing to show for the call. */
+export type BuiltinLiveViewResolver = (call: BuiltinLiveViewCall) => BuiltinLiveView | undefined;
 
 /**
  * Props for a tool's optional portal header content. The framework owns the
@@ -474,6 +511,8 @@ export interface BuiltinPortalTitleProps {
   messageId: string;
   /** Extra params the opener passed to `openToolUI` (e.g. focused item index). */
   params?: Record<string, any>;
+  /** Set when the portal shows a call that may still run; `messageId` is the assistant message then. */
+  toolCallId?: string;
 }
 
 export type BuiltinPortalTitle = (props: BuiltinPortalTitleProps) => ReactNode;
@@ -541,6 +580,12 @@ export interface BuiltinServerRuntimeOutput {
   /** Structured unavailable-device context preserved through the runtime error envelope. */
   errorData?: DeviceUnavailableErrorData;
   state?: any;
+  /**
+   * Whether to stop the current agent execution loop after this tool result instead
+   * of scheduling a follow-up LLM step (e.g. terminal account/workspace billing or
+   * freeze errors that render their own recovery card).
+   */
+  stop?: boolean;
   success: boolean;
   /**
    * The tool message this call already created for itself (e.g. a background
@@ -1015,7 +1060,7 @@ export interface IBuiltinToolExecutor {
   hasApi: (apiName: string) => boolean;
 
   /**
-   * The tool identifier (e.g., 'lobe-group-management')
+   * The tool identifier (e.g., 'builtin-group-management')
    */
   readonly identifier: string;
 
@@ -1052,6 +1097,8 @@ export interface IBuiltinToolExecutor {
  * so additions stay non-breaking.
  */
 export interface ToolHookContext {
+  /** The agent the run belongs to, which may not be the active one by now. */
+  agentId?: string;
   /** API name being invoked (e.g. `'deleteTask'`). */
   apiName: string;
   /** Tool identifier (e.g. `'lobe-task'`). */
@@ -1068,11 +1115,8 @@ export interface ToolHookContext {
    */
   toolCallId?: string;
   /**
-   * Topic id of the run this tool call belongs to (the bound operation's topic),
-   * threaded from the event handler's conversation context. Prefer this over the
-   * globally-active topic so a hook's side effects land on the run's own topic
-   * even if the user has navigated away mid-run. Undefined when the run has no
-   * topic yet.
+   * Topic of the run this tool call belongs to, undefined when it has none yet. Prefer it
+   * over the active topic, which changes when the user navigates away mid-run.
    */
   topicId?: string;
 }
@@ -1107,7 +1151,7 @@ export abstract class BaseExecutor<
   TApiEnum extends Record<string, string>,
 > implements IBuiltinToolExecutor {
   /**
-   * The tool identifier (e.g., 'lobe-group-management')
+   * The tool identifier (e.g., 'builtin-group-management')
    */
   abstract readonly identifier: string;
 

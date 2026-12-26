@@ -3,6 +3,7 @@
 import { isDesktop } from '@lobechat/const';
 import { RENDERER_HANDLED_LINK_ATTR } from '@lobechat/desktop-bridge';
 import { ActionIcon, createStaticStyles, Icon } from '@lobehub/ui';
+import { SkillsIcon } from '@lobehub/ui/icons';
 import {
   BadgeCheckIcon,
   BotIcon,
@@ -35,6 +36,7 @@ import { openTrustedExternalUrl } from '@/utils/openTrustedExternalUrl';
 import { useEntityLinkHostDismiss, useEntityLinkPortal } from '../host';
 import { type InternalLinkReference, isBareLinkLabel, isEntityIdLabel } from '../internalLink';
 import { InternalEntityPreview } from './InternalEntityPreview';
+import { skillChipProps } from './skillChip';
 import { useAcceptanceBrowserUrl } from './useAcceptanceBrowserUrl';
 import { useEntityPreview } from './useEntityPreview';
 
@@ -94,6 +96,7 @@ const ENTITY_ICONS = {
   artboard: DraftingCompassIcon,
   document: FileTextIcon,
   goal: TargetIcon,
+  skill: SkillsIcon,
   task: CheckSquareIcon,
   verify: CheckCircleIcon,
 } as const;
@@ -116,6 +119,7 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
     openAgentDetail,
     openDocument,
     openGoal,
+    openSkillDetail,
     openTaskDetail,
     openVerifyReport,
   ] = useChatStore((s) => [
@@ -123,6 +127,7 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
     s.openAgentDetail,
     s.openDocument,
     s.openGoal,
+    s.openSkillDetail,
     s.openTaskDetail,
     s.openVerifyReport,
   ]);
@@ -222,10 +227,12 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
       }
 
       // The mobile portal is a modal over the chat, too cramped to read or edit
-      // a page or a board in — open the standalone route instead, so back
-      // returns here.
+      // a page, a board or a skill's files in — open the standalone route
+      // instead, so back returns here.
       if (
-        (reference.type === 'document' || reference.type === 'artboard') &&
+        (reference.type === 'document' ||
+          reference.type === 'artboard' ||
+          reference.type === 'skill') &&
         typeof __MOBILE__ !== 'undefined' &&
         __MOBILE__
       ) {
@@ -265,7 +272,7 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
         case 'artboard': {
           // Its own conversation docks it in the working sidebar; anywhere else
           // with a side panel shows it there instead of leaving the chat.
-          void openArtboard(reference.artboardId, { portal: true });
+          void openArtboard(reference.artboardId, { boardId: reference.boardId, portal: true });
           break;
         }
         case 'goal': {
@@ -282,6 +289,10 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
           )?.id;
 
           openDocument(reference.documentId, agentDocumentId);
+          break;
+        }
+        case 'skill': {
+          openSkillDetail(reference.skillId, reference.agentId);
           break;
         }
         case 'task': {
@@ -307,6 +318,7 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
       openAgentDetail,
       openDocument,
       openGoal,
+      openSkillDetail,
       openTaskDetail,
       openVerifyReport,
       portalAvailable,
@@ -317,19 +329,22 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
     ],
   );
 
+  const isSkill = reference.type === 'skill';
   const icon = reference.type === 'route' ? undefined : ENTITY_ICONS[reference.type];
 
   const link = (
     <a
       {...{ [RENDERER_HANDLED_LINK_ATTR]: 'true' }}
-      className={styles.link}
+      className={isSkill ? skillChipProps.root.className : styles.link}
       href={href}
       rel="noopener noreferrer"
       target="_blank"
       onClick={handleClick}
     >
-      {icon && <Icon className={styles.icon} icon={icon} />}
-      {displayLabel}
+      {icon && (
+        <Icon className={isSkill ? skillChipProps.icon.className : styles.icon} icon={icon} />
+      )}
+      {isSkill ? <span {...skillChipProps.label}>{displayLabel}</span> : displayLabel}
     </a>
   );
 

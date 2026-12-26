@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 export interface StepWindow<T> {
   /** Steps above the loaded ones. */
@@ -25,9 +25,21 @@ export const useStepWindow = <T>(
   items: T[],
   initialCount: number,
   loadMoreCount: number,
+  revealIndex?: number,
 ): StepWindow<T> => {
-  const [start, setStart] = useState(() => Math.max(0, items.length - initialCount));
-  const effectiveStart = clampWindowStart(start, items.length, initialCount);
+  const [start, setStart] = useState(() => {
+    const initial = Math.max(0, items.length - initialCount);
+    return revealIndex !== undefined ? Math.min(initial, Math.max(0, revealIndex)) : initial;
+  });
+  const clampedStart = clampWindowStart(start, items.length, initialCount);
+  const effectiveStart =
+    revealIndex !== undefined ? Math.min(clampedStart, Math.max(0, revealIndex)) : clampedStart;
+
+  useEffect(() => {
+    if (revealIndex === undefined) return;
+    const target = Math.max(0, revealIndex);
+    setStart((prev) => (prev <= target ? prev : target));
+  }, [revealIndex]);
 
   const showEarlier = useCallback(
     () => setStart(Math.max(0, effectiveStart - loadMoreCount)),

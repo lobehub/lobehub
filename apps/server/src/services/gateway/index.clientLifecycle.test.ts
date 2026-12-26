@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
  * Characterization of the per-provider client lifecycle (`startClient`,
- * `stopClient`, `stop`) in gateway mode and in the in-process (non-Vercel)
+ * `stopClient`, `stop`) in gateway mode and in the in-process
  * legacy mode.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -217,7 +217,7 @@ describe('GatewayService client lifecycle', () => {
     });
   });
 
-  describe('in-process (gateway disabled, not on Vercel)', () => {
+  describe('in-process (gateway disabled)', () => {
     it('starts the manager on demand, then the client', async () => {
       mockGatewayManager.start.mockImplementation(async () => {
         mockGatewayManager.isRunning = true;
@@ -242,7 +242,7 @@ describe('GatewayService client lifecycle', () => {
     it('stops the client on a running manager and marks it disconnected', async () => {
       mockGatewayManager.isRunning = true;
 
-      await service.stopClient('discord', 'app-1', 'user-1');
+      await service.stopClient('discord', 'app-1');
 
       expect(mockGatewayManager.stopClient).toHaveBeenCalledWith('discord', 'app-1');
       expect(mockUpdateBotRuntimeStatus).toHaveBeenCalledWith({

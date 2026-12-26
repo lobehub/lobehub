@@ -5,6 +5,7 @@ import { type LobeChatDatabase } from '@lobechat/database';
 import {
   acceptanceComments,
   acceptances,
+  files,
   verifyCheckResults,
   verifyCriteria,
   verifyEvidence,
@@ -20,6 +21,11 @@ import { cleanupTestUser, createTestAgent, createTestUser } from './integration/
 let testDB: LobeChatDatabase;
 vi.mock('@/database/core/db-adaptor', () => ({
   getServerDB: vi.fn(() => testDB),
+}));
+vi.mock('@/server/services/file', () => ({
+  FileService: class {
+    getFullFileUrl = async (url: string) => `https://cdn.example.com/${url}`;
+  },
 }));
 
 const rect = { height: 0.2, width: 0.3, x: 0.1, y: 0.1 };
@@ -396,6 +402,84 @@ describe('acceptanceCommentRouter create reference scoping', () => {
         anchor: { ...input.anchor, checkItemId: 'c2', time: undefined },
       }),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+
+  describe('attachments', () => {
+    const insertFile = async (userId: string, name: string) => {
+      const [file] = await serverDB
+        .insert(files)
+        .values({ fileType: 'image/png', name, size: 1, url: `files/${name}`, userId })
+        .returning();
+      return file.id;
+    };
+
+    it('rejects a file the author did not upload and stores nothing', async () => {
+      const foreignFileId = await insertFile(strangerId, 'private.png');
+      const clientId = randomUUID();
+
+      await expect(
+        caller(ownerId).create({
+          acceptanceId,
+          attachments: [{ fileId: foreignFileId }],
+          clientId,
+          content: 'see attached',
+        }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+      const stored = await serverDB
+        .select()
+        .from(acceptanceComments)
+        .where(eq(acceptanceComments.clientId, clientId));
+      expect(stored).toHaveLength(0);
+    });
+
+    it('rejects a mix of own and unknown files', async () => {
+      const ownFileId = await insertFile(ownerId, 'mine.png');
+
+      await expect(
+        caller(ownerId).create({
+          acceptanceId,
+          attachments: [{ fileId: ownFileId }, { fileId: 'file_does_not_exist' }],
+          clientId: randomUUID(),
+          content: 'see attached',
+        }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    });
+
+    it("attaches the author's own upload", async () => {
+      const ownFileId = await insertFile(ownerId, 'mine.png');
+
+      const { data } = await caller(ownerId).create({
+        acceptanceId,
+        attachments: [{ fileId: ownFileId }],
+        clientId: randomUUID(),
+        content: 'see attached',
+      });
+
+      expect(data.attachments).toEqual([
+        { id: ownFileId, name: 'mine.png', url: 'https://cdn.example.com/files/mine.png' },
+      ]);
+    });
+
+    it('does not resolve a stored attachment its author did not upload', async () => {
+      const ownFileId = await insertFile(ownerId, 'mine.png');
+      const foreignFileId = await insertFile(strangerId, 'private.png');
+      const { data } = await caller(ownerId).create({
+        acceptanceId,
+        attachments: [{ fileId: ownFileId }],
+        clientId: randomUUID(),
+        content: 'see attached',
+      });
+      await serverDB
+        .update(acceptanceComments)
+        .set({ attachments: [{ fileId: ownFileId }, { fileId: foreignFileId }] })
+        .where(eq(acceptanceComments.id, data.id));
+
+      const list = await caller(ownerId).list({ acceptanceId });
+      expect(list.items.find((item) => item.id === data.id)?.attachments).toEqual([
+        { id: ownFileId, name: 'mine.png', url: 'https://cdn.example.com/files/mine.png' },
+      ]);
+    });
   });
 
   it.each([{ start: -1 }, { start: NaN }, { start: Infinity }])(

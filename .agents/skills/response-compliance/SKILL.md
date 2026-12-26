@@ -34,7 +34,7 @@ APP_URL=http://localhost:3010 bun run test:response-compliance -- \
 ## Prerequisites
 
 - Dev server running with `ENABLE_MOCK_DEV_USER=true` in `.env`
-- The `api/v1/responses` route registered (via `src/app/(backend)/api/v1/[[...route]]/route.ts`)
+- The `api/v1/responses` route registered (via `apps/server/src/routeHandlers/api/v1/[[...route]]/route.ts`)
 
 ## Auth Modes
 
@@ -76,12 +76,3 @@ The script (`packages/openapi/scripts/compliance-test.sh`) clones the official [
    - **"Response has no output items"**: LLM execution not yet implemented
    - **"Expected number, received null"**: Missing required field in response schema
    - **"Invalid input"**: Zod validation on response schema — check field format
-
-## Key Files
-
-- **Types**: `packages/openapi/src/types/responses.type.ts`
-- **Service**: `packages/openapi/src/services/responses.service.ts`
-- **Controller**: `packages/openapi/src/controllers/responses.controller.ts`
-- **Route**: `packages/openapi/src/routes/responses.route.ts`
-- **Test script**: `packages/openapi/scripts/compliance-test.sh`
-- **Cloud route**: `src/app/(backend)/api/v1/[[...route]]/route.ts`

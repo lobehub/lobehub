@@ -11,13 +11,21 @@ import { FileService } from '@/server/services/file';
 import type { EvalRunDeps } from './types';
 
 /**
- * A model-only run's contender settings, passed to `execAgent` as its chatConfig
- * override. The runtime otherwise drops reasoning-effort fields from the Agent's
- * chatConfig in favour of the account's saved per-model defaults; as an override
+ * A model-only run's contender settings, passed to `execAgent` as its overrides.
+ * The runtime otherwise drops reasoning-effort fields from the Agent's chatConfig in favour of the account's saved per-model defaults; as an override
  * the contender's choices win, so a run uses the settings it records.
  */
-export const contenderChatConfigOf = (run?: { config?: unknown } | null) =>
-  (run?.config as EvalRunConfig | null | undefined)?.chatConfig ?? undefined;
+export const contenderOverridesOf = (run?: { config?: unknown } | null) => {
+  const config = run?.config as EvalRunConfig | null | undefined;
+  const { preserveThinking, ...chatConfig } = config?.chatConfig ?? {};
+
+  return {
+    chatConfigOverride: config?.chatConfig ? chatConfig : undefined,
+    // A contender that names no choice runs with none: following the account's
+    // setting would make the result depend on who started the run.
+    preserveThinkingOverride: preserveThinking ?? (config?.model ? null : undefined),
+  };
+};
 
 /**
  * Per-case hidden Agents.
@@ -90,7 +98,7 @@ const buildCaseAgent = (
   // settings compare the settings, not the cases.
   const baseChatConfig = {
     ...(base?.chatConfig ?? DEFAULT_AGENT_CONFIG.chatConfig),
-    ...run.config?.chatConfig,
+    ...contenderOverridesOf(run).chatConfigOverride,
   };
   const chatConfig = caseAgent?.memory
     ? { ...baseChatConfig, memory: { ...baseChatConfig.memory, ...caseAgent.memory } }

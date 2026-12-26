@@ -1,5 +1,7 @@
+import { getBuiltinToolCopy } from '@lobechat/builtin-tools/toolCopy';
 import { Button, Tabs, Tooltip } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
+import i18next from 'i18next';
 import { CheckCheck } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -29,6 +31,11 @@ const InterventionTabBar = memo<InterventionTabBarProps>(
     const { t } = useTranslation(['chat', 'plugin']);
     const labels = numberDuplicateLabels(
       interventions.map((item) => {
+        const registered = getBuiltinToolCopy(item.identifier, i18next.language)?.apis[
+          item.apiName
+        ];
+        if (registered) return registered.action;
+
         const labelKey = interventionTabLabelKey(item);
         return labelKey ? t(labelKey, { defaultValue: item.apiName, ns: 'plugin' }) : item.apiName;
       }),

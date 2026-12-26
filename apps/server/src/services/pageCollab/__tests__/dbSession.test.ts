@@ -219,12 +219,16 @@ describe('DbPageSessions through withPageSync', () => {
     // Loading a page with stored ids resets Lexical's process-wide node counter (here to 3).
     hooks.duringCommand = () => {
       const other = createHeadlessEditor();
-      other.hydrateEditorData(pageData(['x']), { keepId: true });
+      other.hydrateEditorData(
+        pageData(['x']) as unknown as Parameters<typeof other.hydrateEditorData>[0],
+        { keepId: true },
+      );
       other.destroy();
     };
 
+    // `1,/re/` instead of GNU-only `0,/re/`: the first `</p>` is not on line 1.
     const out = await exec(
-      `sed -i '0,/<\\/p>/s//<\\/p><p><span>inserted<\\/span><\\/p>/' ${pageDir}/doc.xml`,
+      `sed -i.bak '1,/<\\/p>/s/<\\/p>/&<p><span>inserted<\\/span><\\/p>/' ${pageDir}/doc.xml && rm ${pageDir}/doc.xml.bak`,
     );
 
     expect(out).toContain('1 inserted');

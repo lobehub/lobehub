@@ -1,55 +1,102 @@
+import {
+  ToolResult,
+  ToolResultEmpty,
+  ToolResultList,
+  ToolResultLoadingRows,
+  ToolResultSection,
+} from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps, SearchQuery, UniformSearchResponse } from '@lobechat/types';
-import { Flexbox, Highlighter } from '@lobehub/ui';
-import { Alert } from '@lobehub/ui';
+import { ActionIcon, Flexbox, TooltipGroup } from '@lobehub/ui';
+import { uniq } from 'es-toolkit/compat';
+import { PanelRightOpen, PencilLine, XIcon } from 'lucide-react';
 import { memo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
-import ConfigForm from './ConfigForm';
-import SearchQueryView from './SearchQuery';
-import SearchResult from './SearchResult';
+import { useChatStore } from '@/store/chat';
+import { chatToolSelectors } from '@/store/chat/selectors';
 
+import { WebBrowsingManifest } from '../../../manifest';
+import { EngineAvatarGroup } from '../../components/EngineAvatar';
+import SearchBar from '../../components/SearchBar';
+import ResultRow from './ResultRow';
+
+/**
+ * What a search found. The title row carries the query and the count, so this
+ * opens on the engines that answered and the pages, one line each.
+ */
 const Search = memo<BuiltinRenderProps<SearchQuery, UniformSearchResponse>>(
-  ({ messageId, args: searchQuery, pluginState: searchResponse, pluginError }) => {
+  ({ messageId, args, pluginState }) => {
+    const { t } = useTranslation(['tool', 'common']);
     const [editing, setEditing] = useState(false);
+    const searching = useChatStore(chatToolSelectors.isSearXNGSearching(messageId));
+    const openToolUI = useChatStore((s) => s.openToolUI);
 
-    if (pluginError) {
-      if (pluginError?.type === 'PluginSettingsInvalid') {
-        return <ConfigForm id={messageId} provider={pluginError.body?.provider} />;
-      }
-
-      return (
-        <Alert
-          title={pluginError?.message}
-          type={'error'}
-          extra={
-            <Flexbox>
-              <Highlighter actionIconSize={'small'} language={'json'} variant={'borderless'}>
-                {JSON.stringify(pluginError.body?.data || pluginError.body, null, 2)}
-              </Highlighter>
-            </Flexbox>
-          }
-        />
-      );
-    }
+    const results = pluginState?.results || [];
+    const answered = uniq(results.flatMap((result) => result.engines));
+    const engines = answered.length > 0 ? answered : args?.searchEngines || [];
 
     return (
-      <Flexbox gap={8}>
-        <SearchQueryView
-          args={searchQuery}
-          editing={editing}
-          messageId={messageId}
-          pluginState={searchResponse}
-          setEditing={setEditing}
-        />
-        <SearchResult
-          args={searchQuery}
-          editing={editing}
-          messageId={messageId}
-          pluginState={searchResponse}
-          setEditing={setEditing}
-        />
-      </Flexbox>
+      <ToolResult>
+        {editing ? (
+          <ToolResultSection maxHeight={false}>
+            <Flexbox gap={8}>
+              <SearchBar
+                defaultEngines={engines}
+                defaultQuery={args?.query}
+                filterVariant={'borderless'}
+                messageId={messageId}
+                searchAddon={
+                  <ActionIcon
+                    icon={XIcon}
+                    title={t('cancel', { ns: 'common' })}
+                    onClick={() => setEditing(false)}
+                  />
+                }
+                onSearch={() => setEditing(false)}
+              />
+            </Flexbox>
+          </ToolResultSection>
+        ) : (
+          <ToolResultSection maxHeight={false}>
+            <Flexbox horizontal align={'center'} justify={'space-between'}>
+              <EngineAvatarGroup engines={engines} />
+              <TooltipGroup>
+                <Flexbox horizontal gap={2}>
+                  <ActionIcon
+                    icon={PencilLine}
+                    size={'small'}
+                    title={t('search.editQuery')}
+                    onClick={() => setEditing(true)}
+                  />
+                  {results.length > 0 && (
+                    <ActionIcon
+                      icon={PanelRightOpen}
+                      size={'small'}
+                      title={t('search.openDetails')}
+                      onClick={() => openToolUI(messageId, WebBrowsingManifest.identifier)}
+                    />
+                  )}
+                </Flexbox>
+              </TooltipGroup>
+            </Flexbox>
+          </ToolResultSection>
+        )}
+        {searching || !pluginState ? (
+          <ToolResultLoadingRows rows={5} />
+        ) : results.length === 0 ? (
+          <ToolResultEmpty>{t('search.emptyResult')}</ToolResultEmpty>
+        ) : (
+          <ToolResultList>
+            {results.map(({ title, url }, index) => (
+              <ResultRow key={`${index}_${url}`} title={title} url={url} />
+            ))}
+          </ToolResultList>
+        )}
+      </ToolResult>
     );
   },
 );
+
+Search.displayName = 'WebSearchRender';
 
 export default Search;

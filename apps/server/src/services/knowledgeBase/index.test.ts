@@ -49,6 +49,7 @@ describe('KnowledgeBaseSearchService', () => {
     searchRepoMock = { searchKnowledgeBaseDocuments: vi.fn() };
     documentServiceMock = { parseFile: vi.fn() };
     serverDB = {
+      execute: vi.fn().mockResolvedValue([]),
       query: {
         knowledgeBaseFiles: { findMany: vi.fn().mockResolvedValue([]) },
       },
@@ -75,6 +76,18 @@ describe('KnowledgeBaseSearchService', () => {
   });
 
   describe('getFileContents', () => {
+    it('still returns the content when the folder lookup fails', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      serverDB.execute.mockRejectedValue(new Error('timeout'));
+      documentModelMock.findById.mockResolvedValue({ content: 'Body', id: 'docs_a', title: 'A' });
+
+      const [file] = await service.getFileContents(['docs_a']);
+
+      expect(file).toMatchObject({ content: 'Body', filename: 'A' });
+      expect(file.path).toBeUndefined();
+      consoleError.mockRestore();
+    });
+
     it('reads docs_* directly from documents table without touching files', async () => {
       documentModelMock.findById.mockResolvedValue({
         content: '# Title\n\nBody.',

@@ -7,6 +7,8 @@ export enum KnowledgeBaseTabs {
 }
 
 export interface KnowledgeBaseItem {
+  /** The agent this knowledge base is dedicated to; its identity stands in for the library's own. */
+  agent?: AgentKnowledgeSpaceOwner;
   avatar: string | null;
 
   createdAt: Date;
@@ -29,15 +31,26 @@ export interface KnowledgeBaseItem {
   visibility?: 'private' | 'public';
 }
 
-/** An agent's dedicated knowledge base, identified to the user by its agent. */
-export interface AgentKnowledgeSpaceItem {
+/** How an agent's dedicated knowledge base is presented: by its agent. */
+export interface AgentKnowledgeSpaceOwner {
   agentId: string;
   avatar: string | null;
   backgroundColor: string | null;
   description: string | null;
-  /** The knowledge base id. */
-  id: string;
+  /** The agent's display label; `null` when it has neither a name nor a title. */
   title: string | null;
+}
+
+/** An agent's dedicated knowledge base, identified to the user by its agent. */
+export interface AgentKnowledgeSpaceItem extends AgentKnowledgeSpaceOwner {
+  /** The knowledge base id; `null` until the agent's documents are first moved into one. */
+  id: string | null;
+  /** Documents and files the library shows, those still waiting to be moved in included. */
+  itemCount: number;
+  /** Some documents are still outside the library, so opening it has to move them in first. */
+  pending: boolean;
+  /** Latest change of a listed item; `null` for an empty library. */
+  updatedAt: Date | null;
 }
 
 export interface CreateKnowledgeBaseParams {

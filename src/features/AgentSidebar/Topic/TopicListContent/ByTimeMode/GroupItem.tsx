@@ -12,8 +12,8 @@ import { useTranslation } from 'react-i18next';
 
 import SectionTitle, { useSectionTriggerStyle } from '@/features/NavPanel/components/SectionTitle';
 
-import TopicItem from '../../List/Item';
 import { type GroupItemComponentProps } from '../GroupedAccordion';
+import TopicRow from '../TopicRow';
 import { formatTimeGroupId } from './timeGroupTitle';
 
 const GroupItem = memo<GroupItemComponentProps>(({ group }) => {
@@ -40,18 +40,7 @@ const GroupItem = memo<GroupItemComponentProps>(({ group }) => {
       <AccordionPanel contentStyle={{ padding: 0 }}>
         <Flexbox gap={1} paddingBlock={1}>
           {children.map((topic) => (
-            <TopicItem
-              fav={topic.favorite}
-              hasGoal={topic.hasGoal}
-              id={topic.id}
-              key={topic.id}
-              metadata={topic.metadata}
-              runStartedAt={topic.runStartedAt}
-              status={topic.status}
-              title={topic.title}
-              trigger={topic.trigger}
-              userId={topic.userId}
-            />
+            <TopicRow key={topic.id} topic={topic} />
           ))}
         </Flexbox>
       </AccordionPanel>

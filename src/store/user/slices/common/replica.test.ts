@@ -2,11 +2,11 @@
  * @vitest-environment happy-dom
  *
  * The user bootstrap is a `local-replica` resource whose view is the user
- * store's flat flags (`isUserStateInit`, `user`, `settings` …). It stays
- * memory-only on purpose: `@/store/user/displaySnapshot` — not a persisted
- * payload — bridges a cold boot, so entitlement (`isFreePlan`) and onboarding
- * can never be restored stale. Scope isolation is the other guarantee: a switch
- * drops the previous identity's bootstrap before the new response lands.
+ * store's flat flags (`isUserStateInit`, `user`, `settings` …). On the web it
+ * stays memory-only (the server renders it into the page; desktop persistence
+ * is covered by `replica.desktop.test.ts`). Scope isolation is the other
+ * guarantee: a switch drops the previous identity's bootstrap before the new
+ * response lands.
  */
 import type { UserInitializationState } from '@lobechat/types';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
@@ -72,7 +72,7 @@ describe('user bootstrap replica', () => {
   const renderSync = () =>
     renderHook(() => useUserStore((s) => s.useInitUserState)(true, SERVER_CONFIG), { wrapper });
 
-  it('is memory-only — it never writes to, or hydrates from, storage', () => {
+  it('is memory-only on the web — it never writes to, or hydrates from, storage', () => {
     const resource = createUserStateResource();
     expect(resource.persisted).toBe(false);
     expect(resource.storage).toBeUndefined();
@@ -117,6 +117,24 @@ describe('user bootstrap replica', () => {
 
     expect(useUserStore.getState().isUserStateInit).toBe(false);
     expect(useUserStore.getState().userState).toBeUndefined();
+  });
+
+  it('keeps the bootstrap when the same identity enters a workspace', async () => {
+    const getUserState = vi
+      .spyOn(userService, 'getUserState')
+      .mockResolvedValue(payload({ userId: 'user-a' }));
+    const { rerender } = renderSync();
+    await waitFor(() => expect(useUserStore.getState().isUserStateInit).toBe(true));
+    const before = useUserStore.getState().userState;
+
+    // Same user, now inside a workspace: the payload is the user's own, so the
+    // app must not be held behind a fresh request for it.
+    useScope('user-a:ws-1');
+    getUserState.mockImplementation(pending);
+    rerender();
+
+    expect(useUserStore.getState().isUserStateInit).toBe(true);
+    expect(useUserStore.getState().userState).toBe(before);
   });
 
   it('fetches once: focus and reconnect never re-run the bootstrap', async () => {

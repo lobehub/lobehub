@@ -9,6 +9,9 @@ import { Link } from 'react-router';
 
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors, builtinAgentSelectors } from '@/store/agent/selectors';
+import { useGlobalStore } from '@/store/global';
+import { systemStatusSelectors } from '@/store/global/selectors';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { useAgentRoutePath } from './useAgentRoutePath';
 
@@ -27,9 +30,8 @@ interface AgentBreadcrumbProps {
   extraItems?: ReactNode[];
   /**
    * The current section under the agent, e.g. 话题 / 助理档案 / 用量与成本.
-   * Omit it where the page already names its own section — the profile group
-   * carries a Segmented switcher, so repeating the active tab here would render
-   * the same word twice in one 44px bar.
+   * Omit it where the page already names its own section, as the profile group
+   * does with its page heading.
    */
   title?: ReactNode;
 }
@@ -37,6 +39,9 @@ interface AgentBreadcrumbProps {
 /**
  * Breadcrumb for pages that live under an agent: `<AgentName> › <Section>`.
  * The agent name links back to the agent home; the section is the current page.
+ *
+ * A name with no section after it renders only where the sidebar is not already
+ * showing that name: on mobile, or while the sidebar is collapsed.
  */
 const AgentBreadcrumb = memo<AgentBreadcrumbProps>(({ agentId, extraItems, title }) => {
   const { t } = useTranslation(['chat', 'common']);
@@ -50,6 +55,10 @@ const AgentBreadcrumb = memo<AgentBreadcrumbProps>(({ agentId, extraItems, title
     ? agentTitle || t('inbox.title', { ns: 'chat' })
     : agentTitle || t('defaultSession', { ns: 'common' });
   const agentHomePath = buildAgentPath();
+  const isSidebarOpen = useGlobalStore(systemStatusSelectors.showLeftPanel);
+  const hasSection = (title !== undefined && title !== null) || !!extraItems?.length;
+
+  if (!hasSection && isSidebarOpen && !isMobileSurface()) return null;
 
   return (
     <Breadcrumb

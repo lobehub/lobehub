@@ -74,6 +74,11 @@ rg -n 'holds-while: (?!always)' -P .agents/acceptance/common-mistakes.md # the m
 - An entry that names a project script from the generic layer, or a product noun, is in the wrong layer.
 - Duplicate ids (`rg -o '^### [ML]-?[A-Z]?\d+' | sort | uniq -d`).
 
+### 4c — File-index catalogs and stale page/route references
+
+- Flag standalone file-index catalog sections (`## Key Files`, `## Key File Paths`, `## Key Code`, `## File map`, `## Code map`, `## Read These Files First`, or dedicated `references/key-files.md` files) for deletion. Static file catalogs duplicate the repository tree, drift rapidly when files move or pages merge, and survive path-existence checks whenever a legacy folder remains for shared components or compatibility shims. Keep only concrete symbol names or entry-point paths needed directly inside a procedure or invariant, and let agents locate current files via search (`rg` / glob).
+- Audit UI page and backend route descriptions against live router and server code even when the named directory still exists on disk (for example, a merged settings page whose old folder still holds shared sub-components, or a retired Next.js `src/app/` route replaced by Hono `apps/server/src/routeHandlers/` or `apps/server/src/router-hono/`).
+
 ### 5 — Cross-reference integrity
 
 Check actual skill links, named handoffs, and referenced files against their owning root, including symlink targets. A code symbol or CLI command in backticks is not automatically a skill reference. Resolve renamed or moved targets before reporting a broken link, and fix confirmed references when edits are authorized.
@@ -93,7 +98,7 @@ An audit-only request produces recommendations. When the user authorizes fixes, 
 
 ## What NOT to do
 
-- ❌ Don't delete a table or section because some of its fields are stale. Update the stale fields (status, paths, counts) and keep decision data that code cannot reproduce: priorities, owners, dates, rationale.
+- ❌ Don't delete a table or section because some of its fields are stale. Update the stale fields (status, paths, counts) and keep decision data that code cannot reproduce: priorities, owners, dates, rationale. (Standalone `Key Files` / file-index catalogs are the exception — delete those per Step 4c.)
 - ❌ Don't rename skill directories without checking for cross-references AND user memory entries that name the old slug.
 - ❌ Don't remove meaningful selection boundaries merely to shorten a description or fit a template.
 - ❌ Don't fold a heavy 200+ line skill into another just because they share a domain — large skills get loaded selectively and merging makes everything load.

@@ -25,6 +25,7 @@ export {
   AGENT_SIGNAL_FEEDBACK_INTENT_IDENTIFIER,
   AGENT_SIGNAL_REFLECTION_IDENTIFIER,
   AGENT_SIGNAL_REVIEW_IDENTIFIER,
+  AGENT_SIGNAL_SKILL_CURATOR_IDENTIFIER,
   AGENT_SIGNAL_SKILL_MANAGEMENT_IDENTIFIER,
 } from './shared/identifiers';
 export {
@@ -37,5 +38,7 @@ export {
   REVIEW_TOOL_APIS,
   SKILL_TOOL_APIS,
 } from './shared/schemas';
+export { agentSignalSkillCuratorManifest } from './skill-curator/manifest';
+export { systemPrompt as agentSignalSkillCuratorSystemPrompt } from './skill-curator/systemRole';
 export { agentSignalSkillManagementManifest } from './skill-management/manifest';
 export { systemPrompt as agentSignalSkillManagementSystemPrompt } from './skill-management/systemRole';

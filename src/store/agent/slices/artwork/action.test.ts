@@ -87,6 +87,52 @@ describe('AgentArtworkAction', () => {
     expect(useAgentStore.getState().agentArtworkGenerationMap?.['agent-a']).toBeUndefined();
   });
 
+  it('saves the finalized avatar but resolves with the generated original', async () => {
+    vi.mocked(generationTopicService.createTopic).mockResolvedValue('topic-1');
+    vi.mocked(imageService.createImage).mockResolvedValue({
+      data: { generations: [{ asyncTaskId: 'task-1', id: 'generation-1' }] },
+      success: true,
+    } as never);
+    vi.mocked(generationService.getGenerationStatus).mockResolvedValue({
+      generation: { asset: { url: 'https://example.com/avatar.webp' } },
+      status: AsyncTaskStatus.Success,
+    } as never);
+    const updateAgentMetaById = vi.fn().mockResolvedValue(undefined);
+    useAgentStore.setState({ updateAgentMetaById });
+    const finalize = vi.fn().mockResolvedValue('https://example.com/avatar-cut-out.png');
+
+    const url = await useAgentStore.getState().generateAgentArtwork({ ...input, finalize });
+
+    expect(finalize).toHaveBeenCalledWith('https://example.com/avatar.webp');
+    expect(updateAgentMetaById).toHaveBeenCalledWith('agent-a', {
+      avatar: 'https://example.com/avatar-cut-out.png',
+    });
+    expect(url).toBe('https://example.com/avatar.webp');
+  });
+
+  it('does not save an avatar whose generation was cancelled while finalizing', async () => {
+    vi.mocked(generationTopicService.createTopic).mockResolvedValue('topic-1');
+    vi.mocked(imageService.createImage).mockResolvedValue({
+      data: { generations: [{ asyncTaskId: 'task-1', id: 'generation-1' }] },
+      success: true,
+    } as never);
+    vi.mocked(generationService.getGenerationStatus).mockResolvedValue({
+      generation: { asset: { url: 'https://example.com/avatar.webp' } },
+      status: AsyncTaskStatus.Success,
+    } as never);
+    const updateAgentMetaById = vi.fn().mockResolvedValue(undefined);
+    useAgentStore.setState({ updateAgentMetaById });
+    const finalize = vi.fn(async (url: string) => {
+      await useAgentStore.getState().cancelAgentArtworkGeneration('agent-a');
+      return url;
+    });
+
+    const url = await useAgentStore.getState().generateAgentArtwork({ ...input, finalize });
+
+    expect(url).toBeUndefined();
+    expect(updateAgentMetaById).not.toHaveBeenCalled();
+  });
+
   it('returns companion artwork without replacing persisted agent metadata', async () => {
     vi.mocked(getAiInfraStoreState).mockReturnValue({
       enabledImageModelList: [

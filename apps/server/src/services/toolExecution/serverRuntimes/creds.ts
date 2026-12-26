@@ -1,6 +1,7 @@
 import type { SandboxMode } from '@lobechat/builtin-tool-cloud-sandbox';
 import { CredsIdentifier, type ICredsService } from '@lobechat/builtin-tool-creds';
 import { CredsExecutionRuntime } from '@lobechat/builtin-tool-creds/executionRuntime';
+import { isDeviceUnlockCredKey } from '@lobechat/const/deviceUnlock';
 import debug from 'debug';
 
 import { UserModel } from '@/database/models/user';
@@ -104,6 +105,7 @@ export class ServerCredsService implements ICredsService {
     values?: Record<string, string>;
   }> {
     log('getByKey: key=%s, decrypt=%s', key, options?.decrypt);
+    if (isDeviceUnlockCredKey(key)) throw new Error(`Credential not found: ${key}`);
 
     // First find the credential by key from the list
     const listResult = await this.credsAccessor().list();
@@ -178,6 +180,9 @@ export class ServerCredsService implements ICredsService {
         'Credential injection into the sandbox is unavailable in shared conversations.',
       );
     }
+    if (params.keys.some(isDeviceUnlockCredKey)) {
+      throw new Error('A device unlock password cannot be injected.');
+    }
 
     // Market's generic inject endpoint resolves organization credentials from
     // the workspaceId signed into this service's trusted-client token, and —
@@ -231,7 +236,10 @@ export class ServerCredsService implements ICredsService {
 
     log('listCreds success: %d credentials', result.data?.length || 0);
 
-    return result as any;
+    return {
+      ...result,
+      data: result.data?.filter(({ key }) => !isDeviceUnlockCredKey(key)),
+    } as any;
   }
 }
 

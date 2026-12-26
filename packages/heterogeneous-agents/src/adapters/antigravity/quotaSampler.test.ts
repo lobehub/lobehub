@@ -35,7 +35,10 @@ const respond = (stdout: string, error: Error | null = null) =>
 
 describe('Antigravity quota sampler', () => {
   beforeEach(() => vi.clearAllMocks());
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    vi.mocked(childProcess.execFile).mockReset();
+    vi.unstubAllEnvs();
+  });
 
   it('uses the same local authentication environment when probing service quota', async () => {
     vi.stubEnv('LOBEHUB_CONNECT_SERVICE', '1');
@@ -134,9 +137,10 @@ describe('Antigravity quota sampler', () => {
     });
     expect(result.status).toBe('ok');
     expect(result.groups[0].buckets[0].remainingFraction).toBe(0.939);
+    expect(childProcess.execFile).toHaveBeenCalledTimes(1);
     expect(childProcess.execFile).toHaveBeenCalledWith(
       '/bin/agy',
-      ['-p', '/usage', '--output-format', 'json', '--print-timeout', '15s'],
+      ['usage', '--json'],
       expect.objectContaining({
         env: expect.objectContaining({ AGY_TEST: 'profile', PATH: '/caller/bin' }),
         killSignal: 'SIGKILL',
@@ -148,8 +152,44 @@ describe('Antigravity quota sampler', () => {
   });
 
   it.each([
+    'Error: unknown subcommand: usage',
+    'unknown command "usage" for "agy"',
+    'flag provided but not defined: -json',
+  ])('falls back to the bounded slash command for an older CLI: %s', async (stderr) => {
+    respond('', Object.assign(new Error('failed'), { stderr }));
+    respond(JSON.stringify(envelope([bucket])));
+
+    const result = await fetchAntigravityQuota({ env: { AGY_TEST: 'profile' } });
+    expect(result.groups).toEqual(parseAntigravityQuota(envelope([bucket])));
+    expect(vi.mocked(childProcess.execFile).mock.calls.map(([, args]) => args)).toEqual([
+      ['usage', '--json'],
+      ['-p', '/usage', '--output-format', 'json', '--print-timeout', '15s'],
+    ]);
+    expect(vi.mocked(childProcess.execFile).mock.calls[1][2]).toMatchObject({
+      env: { AGY_TEST: 'profile' },
+      timeout: 20_000,
+    });
+  });
+
+  it('also recognizes a missing usage subcommand in an error envelope', async () => {
+    respond(JSON.stringify({ error: 'unknown subcommand: usage', status: 'ERROR' }));
+    respond(JSON.stringify(envelope()));
+    expect((await fetchAntigravityQuota()).status).toBe('ok');
+    expect(childProcess.execFile).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry a failed fallback', async () => {
+    respond('', new Error('unknown command: usage'));
+    respond('', new Error('authentication required'));
+    expect((await fetchAntigravityQuota()).errorCode).toBe('auth_required');
+    expect(childProcess.execFile).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
     [Object.assign(new Error('missing'), { code: 'ENOENT' }), 'cli_not_found'],
     [Object.assign(new Error('timeout'), { killed: true }), 'timeout'],
+    [new Error('usage temporarily unavailable'), 'command_failed'],
+    [new Error('unknown command: login'), 'command_failed'],
     [Object.assign(new Error('failed'), { stderr: 'authentication required' }), 'auth_required'],
     [
       Object.assign(new Error('killed'), { killed: true, stderr: 'Authentication required.' }),
@@ -158,6 +198,7 @@ describe('Antigravity quota sampler', () => {
   ])('classifies process failures without exposing raw stderr', async (error, code) => {
     respond('', error);
     expect(await fetchAntigravityQuota()).toMatchObject({ errorCode: code, groups: [] });
+    expect(childProcess.execFile).toHaveBeenCalledTimes(1);
   });
 
   it('reports old command formats and failed command envelopes', async () => {
@@ -165,5 +206,8 @@ describe('Antigravity quota sampler', () => {
     expect((await fetchAntigravityQuota()).errorCode).toBe('unsupported_client');
     respond(JSON.stringify({ error: 'authentication required', status: 'ERROR' }));
     expect((await fetchAntigravityQuota()).errorCode).toBe('auth_required');
+    respond(JSON.stringify({ error: 'service unavailable', status: 'ERROR' }));
+    expect((await fetchAntigravityQuota()).errorCode).toBe('command_failed');
+    expect(childProcess.execFile).toHaveBeenCalledTimes(3);
   });
 });

@@ -1,6 +1,7 @@
 import { OAuthError, OAuthErrorCode } from '@modelcontextprotocol/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import * as extension from '@/business/server/connectorTokenRenewed';
 import type { ConnectorModel, DecryptedConnector } from '@/database/models/connector';
 import type { DecryptedConnectorLink, OAuthCredentials } from '@/database/models/connectorLink';
 import { LEGACY_LINK_ID } from '@/database/models/connectorLink';
@@ -113,6 +114,31 @@ describe('OAuth refresh coordination', () => {
     expect(runModel.update).not.toHaveBeenCalled();
     expect(fresh.credentials).toMatchObject({ accessToken: 'fresh' });
     expect(db.read().credentials).toMatchObject({ accessToken: 'fresh' });
+  });
+
+  it('tells the deployment which client id was used', async () => {
+    const renewed = vi.spyOn(extension, 'onConnectorTokenRenewed');
+    const db = store();
+    await ensureFreshConnectorToken(db.read(), db.instance());
+
+    expect(renewed).toHaveBeenCalledExactlyOnceWith({
+      clientId: 'client',
+      connectorId: 'connector',
+      issuer: 'https://auth.example.com',
+    });
+  });
+
+  it('keeps the new token when the deployment fails to count it', async () => {
+    vi.spyOn(extension, 'onConnectorTokenRenewed').mockImplementation(() => {
+      throw new Error('no counter');
+    });
+    const db = store();
+    await ensureFreshConnectorToken(db.read(), db.instance());
+
+    expect(db.read()).toMatchObject({
+      credentials: { accessToken: 'fresh', refreshToken: 'next' },
+      status: 'connected',
+    });
   });
 
   it('makes one request across two instances and both ways of reading a legacy account', async () => {

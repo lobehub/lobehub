@@ -19,3 +19,14 @@ export const integrationPromptValues = (
   clientId: app.clientId,
   ...Object.fromEntries(endpoints.map(({ key, url }) => [key, url])),
 });
+
+/** The prompt that moves a project from the issuer it was set up with to another one. */
+export const migrationPromptKey = (applicationType?: string | null) =>
+  applicationType === 'web'
+    ? ('oauthApp.migration.prompt.web' as const)
+    : ('oauthApp.migration.prompt.device' as const);
+
+export const migrationPromptValues = (
+  endpoints: IntegrationEndpoint[],
+  { oldIssuer, ...app }: { clientId: string; name: string; oldIssuer: string },
+) => ({ ...integrationPromptValues(endpoints, app), oldIssuer });

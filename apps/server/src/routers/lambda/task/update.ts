@@ -471,6 +471,30 @@ export const updateRouter = router({
         });
       }
     }),
+  /**
+   * The automation tick `operationId` (the caller's own run) had nothing to do.
+   * The run settles as `skipped` when it finishes: no success notification, no
+   * brief or Channel post, and it is not charged to the schedule's quota.
+   */
+  skipRun: taskProcedureWrite
+    .input(z.object({ id: z.string(), operationId: z.string().min(1) }))
+    .mutation(async ({ input, ctx }) => {
+      try {
+        const task = await ctx.taskService.requestRunSkip({
+          id: (await resolveTaskOrThrow(ctx.taskModel, input.id)).id,
+          operationId: input.operationId,
+        });
+        return { data: task, message: 'Run skip requested', success: true };
+      } catch (error) {
+        if (error instanceof TRPCError) throw error;
+        console.error('[task:skipRun]', error);
+        throw new TRPCError({
+          cause: error,
+          code: 'INTERNAL_SERVER_ERROR',
+          message: 'Failed to skip run',
+        });
+      }
+    }),
   updateStatusCascade: taskProcedureWrite
     .input(
       z.object({

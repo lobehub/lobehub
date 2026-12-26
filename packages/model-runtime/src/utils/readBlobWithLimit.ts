@@ -1,3 +1,5 @@
+import { reportLargeAllocation } from '@lobechat/const/largeAllocation';
+
 /**
  * A remote file was larger than the byte cap the caller allows. Typed so provider
  * runtimes can map it to a non-retryable user error instead of a generic runtime failure.
@@ -27,16 +29,27 @@ const sizeLimitError = (maxBytes: number) => new RemoteBinaryTooLargeError(maxBy
  * Returns:
  * - A blob, or throws RemoteBinaryTooLargeError (a RangeError) after cancelling an oversized response.
  */
-export const readBlobWithLimit = async (response: Response, maxBytes: number): Promise<Blob> => {
+export const readBlobWithLimit = async (
+  response: Response,
+  maxBytes: number,
+  /** Names the caller in the large-allocation log. */
+  op = 'readBlobWithLimit',
+): Promise<Blob> => {
+  const reject = (bytes: number) => {
+    reportLargeAllocation({ bytes, limitBytes: maxBytes, op, rejected: true });
+    return sizeLimitError(maxBytes);
+  };
+
   const declaredLength = Number(response.headers.get('content-length'));
   if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
     await response.body?.cancel().catch(() => {});
-    throw sizeLimitError(maxBytes);
+    throw reject(declaredLength);
   }
 
   if (!response.body) {
     const blob = await response.blob();
-    if (blob.size > maxBytes) throw sizeLimitError(maxBytes);
+    if (blob.size > maxBytes) throw reject(blob.size);
+    reportLargeAllocation({ bytes: blob.size, limitBytes: maxBytes, op });
     return blob;
   }
 
@@ -51,10 +64,12 @@ export const readBlobWithLimit = async (response: Response, maxBytes: number): P
     receivedBytes += value.byteLength;
     if (receivedBytes > maxBytes) {
       await reader.cancel();
-      throw sizeLimitError(maxBytes);
+      throw reject(receivedBytes);
     }
     chunks.push(value);
   }
+
+  reportLargeAllocation({ bytes: receivedBytes, limitBytes: maxBytes, op });
 
   const bytes = new Uint8Array(receivedBytes);
   let offset = 0;

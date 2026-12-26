@@ -16,6 +16,7 @@ import type { Command } from 'commander';
 import { InvalidArgumentError } from 'commander';
 import pc from 'picocolors';
 
+import { cliFetch } from '../../../api/fetch';
 import { getAuthInfo } from '../../../api/http';
 import { log } from '../../../utils/logger';
 import { resolveSnapshotOrExit } from './snapshot';
@@ -119,7 +120,7 @@ export function registerOpReplayCommand(parent: Command) {
         }
 
         const { serverUrl, headers } = await getAuthInfo();
-        const connection: ReplayConnection = { headers, serverUrl };
+        const connection: ReplayConnection = { fetch: cliFetch, headers, serverUrl };
 
         if (allSteps) {
           if (targets.length > 1) {

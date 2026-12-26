@@ -26,7 +26,7 @@ const {
 }));
 
 const mockResolveSandboxSessionConfig = vi.hoisted(() =>
-  vi.fn(async () => ({ claim: null, mode: 'ephemeral' as const })),
+  vi.fn(async (_input?: any): Promise<any> => ({ claim: null, mode: 'ephemeral' })),
 );
 
 vi.mock('@/server/services/sandbox', () => ({
@@ -110,6 +110,17 @@ vi.mock('@/server/globalConfig', () => ({
 }));
 vi.mock('@/business/client/model-bank/loadModels', () => ({ loadModels }));
 
+const { canViewTopic, topicFindById } = vi.hoisted(() => ({
+  canViewTopic: vi.fn(),
+  topicFindById: vi.fn(),
+}));
+vi.mock('@/database/models/topic', () => ({
+  TopicModel: class {
+    findById = topicFindById;
+  },
+}));
+vi.mock('@/server/routers/lambda/_helpers/conversationResourceGuard', () => ({ canViewTopic }));
+
 const source = (state: Record<string, unknown> = {}) => ({
   ctx: { serverDB: {}, userId: 'owner-1', workspaceId: 'ws-1' } as never,
   state: state as never,
@@ -121,6 +132,18 @@ describe('createServerContextFactProviders', () => {
       credentials: [{ key: 'OPENAI', name: 'OpenAI', type: 'apiKey' }],
       workspaceId: 'ws-1',
     };
+
+    it('does not resolve live or frozen credentials for a substitute connector', async () => {
+      const providers = createServerContextFactProviders(
+        source({
+          operationCredentials: frozen,
+          toolSourceMap: { 'lobe-creds': 'mcp' },
+        }),
+      );
+      await expect(providers.listCredentials!({ workspaceId: 'ws-1' })).resolves.toBeUndefined();
+      await expect(providers.listCredentials!({})).resolves.toBeUndefined();
+      expect(credsList).not.toHaveBeenCalled();
+    });
 
     it('answers from the run snapshot without asking the Market API', async () => {
       const providers = createServerContextFactProviders(source({ operationCredentials: frozen }));
@@ -154,6 +177,126 @@ describe('createServerContextFactProviders', () => {
 
   it('answers nothing without a database or user', () => {
     expect(createServerContextFactProviders({ ctx: {} as never, state: {} as never })).toEqual({});
+  });
+
+  describe('shared request reads', () => {
+    const topicRow = (id: string) => ({
+      agentId: 'agent-1',
+      groupId: null,
+      historySummary: `summary of ${id}`,
+      id,
+      senderId: null,
+      title: id,
+      userId: 'owner-1',
+      workspaceId: 'ws-1',
+    });
+
+    beforeEach(() => {
+      topicFindById.mockReset();
+      canViewTopic.mockReset();
+      getUserSettings.mockReset();
+      credsList.mockReset();
+      mockResolveSandboxSessionConfig.mockReset();
+    });
+
+    it('shares one run topic read between topic facts and sandbox resolution', async () => {
+      topicFindById.mockResolvedValue(topicRow('tpc_run'));
+      mockResolveSandboxSessionConfig.mockImplementationOnce(async (input: any) => {
+        await input.topic?.();
+        return { claim: { key: 'k', quotaBytes: 1 }, mode: 'drive' as const };
+      });
+      const providers = createServerContextFactProviders(
+        source({ origin: { topicId: 'tpc_run' } }),
+      );
+
+      const [found, persistence] = await Promise.all([
+        providers.findTopic!('tpc_run'),
+        providers.resolveSandboxPersistence!(),
+      ]);
+
+      expect(found).toMatchObject({ id: 'tpc_run' });
+      expect(persistence).toMatchObject({ mode: 'drive' });
+      expect(topicFindById).toHaveBeenCalledTimes(1);
+      expect(mockResolveSandboxSessionConfig.mock.calls[0][0].topic).toEqual(expect.any(Function));
+    });
+
+    it('reads the run topic again for a second request', async () => {
+      topicFindById.mockImplementation(async (id: string) => topicRow(id));
+      const sourceState = { origin: { topicId: 'tpc_run' } };
+
+      await createServerContextFactProviders(source(sourceState)).findTopic!('tpc_run');
+      await createServerContextFactProviders(source(sourceState)).findTopic!('tpc_run');
+
+      expect(topicFindById).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps each caller fallback when the shared run topic read fails', async () => {
+      topicFindById.mockRejectedValue(new Error('db down'));
+      mockResolveSandboxSessionConfig.mockImplementationOnce(async (input: any) => {
+        await expect(input.topic!()).rejects.toThrow('db down');
+        return { claim: null, mode: 'ephemeral' as const };
+      });
+      const providers = createServerContextFactProviders(
+        source({ origin: { topicId: 'tpc_run' } }),
+      );
+
+      await expect(providers.findTopic!('tpc_run')).rejects.toThrow('db down');
+      await expect(providers.resolveSandboxPersistence!()).resolves.toBeUndefined();
+      expect(topicFindById).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not share the run topic with a sandbox read in another workspace scope', async () => {
+      topicFindById.mockResolvedValue(topicRow('tpc_run'));
+      mockResolveSandboxSessionConfig.mockResolvedValue({
+        claim: null,
+        mode: 'ephemeral' as const,
+      });
+      const providers = createServerContextFactProviders({
+        ctx: { serverDB: {}, userId: 'owner-1', workspaceId: 'ws-1' } as never,
+        state: { origin: { topicId: 'tpc_run', workspaceId: 'ws-origin' } } as never,
+      });
+
+      await providers.resolveSandboxPersistence!();
+
+      expect(mockResolveSandboxSessionConfig.mock.calls[0][0].topic).toBeUndefined();
+      expect(topicFindById).not.toHaveBeenCalled();
+    });
+
+    it('shares one user settings read between credentials and uninstalled builtins', async () => {
+      getUserSettings.mockResolvedValue({
+        market: { accessToken: 't' },
+        tool: { uninstalledBuiltinToolsByWorkspace: { 'ws-1': ['lobe-gone'] } },
+      });
+      credsList.mockResolvedValue({ data: [] });
+      const providers = createServerContextFactProviders(source());
+
+      await providers.listCredentials!({ workspaceId: 'ws-1' });
+      await expect(providers.listUninstalledBuiltinIds!()).resolves.toEqual(['lobe-gone']);
+      expect(getUserSettings).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads user settings again for a second request', async () => {
+      getUserSettings.mockResolvedValue({
+        market: { accessToken: 't' },
+        tool: { uninstalledBuiltinTools: ['lobe-personal-gone'] },
+      });
+      credsList.mockResolvedValue({ data: [] });
+
+      await createServerContextFactProviders(source()).listCredentials!({ workspaceId: 'ws-1' });
+      await createServerContextFactProviders(source()).listUninstalledBuiltinIds!();
+
+      expect(getUserSettings).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps settings failure non-fatal for credentials and fatal for builtin lookup', async () => {
+      getUserSettings.mockRejectedValue(new Error('db down'));
+      credsList.mockResolvedValue({ data: [] });
+      const providers = createServerContextFactProviders(source());
+
+      await expect(providers.listCredentials!({ workspaceId: 'ws-1' })).resolves.toEqual([]);
+      await expect(providers.listUninstalledBuiltinIds!()).rejects.toThrow('db down');
+      expect(getUserSettings).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('reads user info for the user the rules name, defaulting to the run owner', async () => {
@@ -624,6 +767,59 @@ describe('createServerContextFactProviders', () => {
       expect(mockResolveSandboxSessionConfig).toHaveBeenLastCalledWith(
         expect.objectContaining({ topicId: 'tpc_1', workspaceId: 'ws-from-origin' }),
       );
+    });
+  });
+
+  describe('findTopic', () => {
+    const topicRow = (id: string) => ({
+      agentId: 'agent-1',
+      groupId: null,
+      historySummary: `summary of ${id}`,
+      id,
+      senderId: null,
+      title: id,
+      userId: 'someone-else',
+      workspaceId: 'ws-1',
+    });
+
+    beforeEach(() => {
+      topicFindById.mockReset();
+      canViewTopic.mockReset();
+      topicFindById.mockImplementation(async (id: string) => topicRow(id));
+    });
+
+    it('hides a referenced topic the run user may not view', async () => {
+      canViewTopic.mockResolvedValue(false);
+      const providers = createServerContextFactProviders(
+        source({ origin: { topicId: 'tpc_run' } }),
+      );
+
+      await expect(providers.findTopic!('tpc_private')).resolves.toBeNull();
+      expect(canViewTopic).toHaveBeenCalledWith(
+        { db: {}, userId: 'owner-1', workspaceId: 'ws-1' },
+        expect.objectContaining({ id: 'tpc_private' }),
+      );
+    });
+
+    it('returns a referenced topic the run user may view', async () => {
+      canViewTopic.mockResolvedValue(true);
+      const providers = createServerContextFactProviders(
+        source({ origin: { topicId: 'tpc_run' } }),
+      );
+
+      await expect(providers.findTopic!('tpc_shared')).resolves.toMatchObject({
+        historySummary: 'summary of tpc_shared',
+        id: 'tpc_shared',
+      });
+    });
+
+    it("reads the run's own topic without another access check", async () => {
+      const providers = createServerContextFactProviders(
+        source({ origin: { topicId: 'tpc_run' } }),
+      );
+
+      await expect(providers.findTopic!('tpc_run')).resolves.toMatchObject({ id: 'tpc_run' });
+      expect(canViewTopic).not.toHaveBeenCalled();
     });
   });
 });

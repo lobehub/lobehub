@@ -3,6 +3,7 @@ import { isDesktop } from '@/const/version';
 
 import {
   parseRealtimeAsrSessionResponse,
+  REALTIME_ASR_SESSION_PROFILE,
   type RealtimeAsrSessionResponse,
   RealtimeDictationError,
 } from './contract';
@@ -24,18 +25,27 @@ export const createRealtimeAsrSession = async (
   const businessHeaders = await getBusinessTrpcHeaders();
   for (const [key, value] of Object.entries(businessHeaders)) headers.set(key, value);
 
-  let response: Response;
-  try {
-    response = await fetcher('/webapi/asr/realtime/session', {
-      body: JSON.stringify({ platform: isDesktop ? 'desktop' : 'web' }),
-      headers,
-      method: 'POST',
-      signal,
-    });
-  } catch (error) {
-    if (signal.aborted) throw error;
-    throw new RealtimeDictationError('NETWORK_DISCONNECTED', true);
-  }
+  const request = async (extended: boolean) => {
+    try {
+      return await fetcher('/webapi/asr/realtime/session', {
+        body: JSON.stringify({
+          platform: isDesktop ? 'desktop' : 'web',
+          ...(extended ? { sessionProfile: REALTIME_ASR_SESSION_PROFILE } : {}),
+        }),
+        headers,
+        method: 'POST',
+        signal,
+      });
+    } catch (error) {
+      if (signal.aborted) throw error;
+      throw new RealtimeDictationError('NETWORK_DISCONNECTED', true);
+    }
+  };
+
+  // Ask for the 5 minute profile. A Cloud that predates it rejects the unknown
+  // field with 400; fall back to a v1 session, which the client relays.
+  let response = await request(true);
+  if (response.status === 400) response = await request(false);
 
   if (!response.ok) throw mapSessionError(response.status);
 

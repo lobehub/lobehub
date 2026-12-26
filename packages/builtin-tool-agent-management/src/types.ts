@@ -56,10 +56,6 @@ export interface CreateAgentParams {
    */
   avatar?: string;
   /**
-   * Background color for the agent card
-   */
-  backgroundColor?: string;
-  /**
    * Agent description
    */
   description?: string;
@@ -67,6 +63,10 @@ export interface CreateAgentParams {
    * AI model to use (e.g., "gpt-4o", "claude-3-5-sonnet")
    */
   model?: string;
+  /**
+   * What people call the agent; `title` is its role
+   */
+  name?: string;
   /**
    * Opening message for new conversations
    */
@@ -92,7 +92,7 @@ export interface CreateAgentParams {
    */
   tags?: string[];
   /**
-   * Agent display name/title
+   * The agent's role; `name` is what people call it
    */
   title: string;
 }
@@ -332,6 +332,7 @@ export interface GetAgentDetailState {
      * such agents ignore the `model`/`plugins` fields above.
      */
     runtime?: HeteroAgentRuntimeDescriptor;
+    speakingStyle?: string;
     systemRole?: string;
   };
   /**
@@ -341,6 +342,7 @@ export interface GetAgentDetailState {
     avatar?: string;
     backgroundColor?: string;
     description?: string;
+    name?: string;
     tags?: string[];
     title?: string;
   };

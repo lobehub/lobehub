@@ -126,6 +126,11 @@
   "responseLanguage.title": "Chúng ta nên giao tiếp bằng ngôn ngữ nào?",
   "responseLanguage.title2": "Bắt đầu bằng ngôn ngữ, xây dựng sự thấu hiểu thật sự.",
   "responseLanguage.title3": "Hãy để tôi nói rõ ràng và hiểu bạn tốt hơn~",
+  "scenario.personal.desc": "Chỉ dành cho tôi — thiết lập trợ lý của riêng tôi",
+  "scenario.personal.title": "Cá nhân",
+  "scenario.team.desc": "Tạo không gian làm việc và thiết lập nhóm của tôi cùng nhau",
+  "scenario.team.title": "Nhóm hoặc công ty",
+  "scenario.title": "Bạn sẽ chủ yếu sử dụng nó như thế nào?",
   "telemetry.agreement": "Tất cả dữ liệu được thu thập đều ẩn danh và chỉ được sử dụng để cải thiện trải nghiệm sản phẩm. Bằng cách tiếp tục, bạn xác nhận rằng bạn đã hiểu và đồng ý với <terms>Điều khoản dịch vụ</terms> và <privacy>Chính sách quyền riêng tư</privacy>.",
   "telemetry.desc": "Tôi là trợ lý của bạn—ở đây để giúp bạn suy nghĩ, sáng tạo và quản lý Trợ lý cùng Nhóm.",
   "telemetry.next": "Bắt đầu thôi",
@@ -146,5 +151,13 @@
   "username.placeholder": "Nhập tên của bạn...",
   "username.title": "Nhân tiện, tôi nên gọi bạn là gì?",
   "username.title2": "Hãy làm quen với nhau trước nhé!",
-  "username.title3": "Như vậy, chúng ta sẽ trò chuyện tự nhiên hơn từ bây giờ~"
+  "username.title3": "Như vậy, chúng ta sẽ trò chuyện tự nhiên hơn từ bây giờ~",
+  "workspaceCreate.addDescription": "Thêm mô tả",
+  "workspaceCreate.customized.description": "Mô tả",
+  "workspaceCreate.desc": "Không gian làm việc là nơi nhóm của bạn chia sẻ trợ lý, tệp và kiến thức. Bạn có thể thay đổi tên sau.",
+  "workspaceCreate.hint": "Bắt đầu miễn phí. Bạn có thể mời thành viên trong nhóm và chọn gói dịch vụ ở các bước tiếp theo.",
+  "workspaceCreate.limitReached": "Bạn đã đạt đến giới hạn không gian làm việc miễn phí. Hãy nâng cấp một không gian hiện có hoặc xóa một cái để tạo thêm.",
+  "workspaceCreate.placeholder": "ví dụ: Nhóm Thiết kế Acme",
+  "workspaceCreate.submit": "Tạo không gian làm việc",
+  "workspaceCreate.title": "Chúng tôi nên gọi nhóm của bạn là gì?"
 }

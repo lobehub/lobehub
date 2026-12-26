@@ -19,7 +19,7 @@ import type { ChatTopic } from '@/types/topic';
 import { setNamespace } from '@/utils/storeDebug';
 
 import { INPUT_LOADING_OPERATION_TYPES } from '../operation/types';
-import { topicDetailResource } from './projection';
+import { topicDetailResource, withoutCachedRun } from './projection';
 import { topicSelectors } from './selectors';
 
 const topicOperations = (state: ChatStore, topicId: string) =>
@@ -54,7 +54,9 @@ export const createTopicDetailSlice = ({
     actionPrefix: setNamespace('t')('topicDetail'),
     effects: {
       onApplied: (topic) => {
-        if (topic?.metadata?.runningOperation && !hasLocalTopicRun(get(), topic.id)) {
+        if (!topic || hasLocalTopicRun(get(), topic.id)) return;
+        const current = topicSelectors.getTopicById(topic.id)(get());
+        if (topic.metadata?.runningOperation || current?.metadata?.runningOperation) {
           onRunningOperation(topic);
         }
       },
@@ -108,31 +110,34 @@ export const createTopicDetailSlice = ({
     },
     set,
     stateKey: 'topicDetailReplica',
+    toPersisted: withoutCachedRun,
     view: recordLens<ChatStore, ChatTopic>('topicDetailMap'),
   });
 };
 
 /**
- * By-id detail sync. With `watchRuns`, it also discovers runs started elsewhere (SCM wake
- * targets): a run on this topic is announced on the gateway socket, so while push is live the
- * discovery poll is only a safety net.
+ * How a view discovers runs started elsewhere. `notices` listens on the user's gateway socket,
+ * which already carries every run of theirs, so it costs no requests. `poll` also polls while
+ * push is down, for topics that something is expected to wake.
  */
+export type RunWatch = 'notices' | 'poll';
+
+/** By-id detail sync, optionally following runs started elsewhere. */
 export const useTopicDetailSync = (
   slice: ReturnType<typeof createTopicDetailSlice>,
   topicId: string | null | undefined,
-  watchRuns: boolean,
+  watch?: RunWatch,
 ): ReplicaSyncResult => {
   const realtime = useRealtimeStatus();
   const sync = slice.useSync(topicId || null, {
     dedupingInterval: 1000,
     focusThrottleInterval: 5000,
-    refreshInterval: watchRuns
-      ? liveRefreshInterval(realtime, RUN_WATCH_INTERVAL, RUN_LIVE_REFRESH_MS)
-      : 0,
+    refreshInterval:
+      watch === 'poll' ? liveRefreshInterval(realtime, RUN_WATCH_INTERVAL, RUN_LIVE_REFRESH_MS) : 0,
     refreshWhenHidden: false,
     refreshWhenOffline: false,
   });
-  useRealtimeTopic(watchRuns && topicId ? { kind: 'operation', topicId } : null, () =>
+  useRealtimeTopic(watch && topicId ? { kind: 'operation', topicId } : null, () =>
     sync.revalidate(),
   );
   return sync;

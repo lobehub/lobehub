@@ -4,11 +4,8 @@ import type { ChatCitationItem, ChatMessageError } from '@lobechat/types';
 
 import type { ChatStreamCallbacks } from '../../../types';
 import { AgentRuntimeErrorType } from '../../../types/error';
-import {
-  createEventCallbacksTransformer,
-  createModelEventTransformer,
-  createSSEEncoder,
-} from '../../streams/events';
+import { eventCallbacksStage, modelEventStage, sseEncoderStage } from '../../streams/events';
+import { fuseStages } from '../../streams/fuse';
 import type {
   ChatPayloadForTransformStream,
   StreamContext,
@@ -18,9 +15,9 @@ import type {
 } from '../../streams/protocol';
 import {
   convertIterableToStream,
-  createFirstErrorHandleTransformer,
-  createTokenSpeedCalculator,
   FIRST_CHUNK_ERROR_KEY,
+  firstErrorStage,
+  tokenSpeedStage,
 } from '../../streams/protocol';
 import { recordProviderReportedCost } from '../../streams/providerReportedCost';
 import { convertAnthropicUsage } from '../../usageConverters';
@@ -332,23 +329,22 @@ export const AnthropicStream = (
     return transformAnthropicStream(chunk, ctx, payload);
   };
 
-  return readableStream
-    .pipeThrough(createFirstErrorHandleTransformer(undefined, payload?.provider))
-    .pipeThrough(
-      createTokenSpeedCalculator(transformWithPayload, {
+  return readableStream.pipeThrough(
+    fuseStages<any, Uint8Array>([
+      firstErrorStage(undefined, payload?.provider),
+      tokenSpeedStage(transformWithPayload, {
         enableStreaming,
         inputStartAt,
         streamStack,
       }),
-    )
-    .pipeThrough(
       /**
        * A Messages stream always ends with `message_delta` + `message_stop`. Some relays close the
        * connection mid-response without either; without this flag the truncated output was
        * treated as a normal completion, so half-written tool arguments got executed.
        */
-      createModelEventTransformer((c) => c, streamStack, { requireTerminalEvent: true }),
-    )
-    .pipeThrough(createEventCallbacksTransformer(callbacks, { streamStack }))
-    .pipeThrough(createSSEEncoder());
+      modelEventStage((c) => c, streamStack, { requireTerminalEvent: true }),
+      eventCallbacksStage(callbacks, { streamStack }),
+      sseEncoderStage(),
+    ]),
+  );
 };

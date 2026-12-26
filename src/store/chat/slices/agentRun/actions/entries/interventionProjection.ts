@@ -1,5 +1,6 @@
 import { type ToolIntervention } from '@lobechat/types';
 
+import { discardStagedToolArguments } from '@/store/chat/slices/agentRun/stagedToolArguments';
 import { type OptimisticUpdateContext } from '@/store/chat/slices/message/actions/optimisticUpdate';
 import { dbMessageSelectors } from '@/store/chat/slices/message/selectors';
 import { type ChatStore } from '@/store/chat/store';
@@ -55,7 +56,8 @@ export const dispatchInterventionState = (
  *
  * Until the server answers, each card keeps a rollback:
  * - `settle` drops it once the server owns the decision (claimed, or, through
- *   `settleAfter`, a local runtime persisted it).
+ *   `settleAfter`, a local runtime persisted it). The card's staged edits go with
+ *   it: they were sent, or will never be.
  * - `rollback` restores the card when the resume fails, and before an
  *   authoritative refresh, whose merge would otherwise keep the newer local
  *   terminal state over the server's.
@@ -77,6 +79,11 @@ export const createInterventionProjection = (get: () => ChatStore) => {
       rollbacks.delete(id);
       originals.delete(id);
     }
+  };
+
+  const settleDecided = (toolMessageIds: readonly string[]) => {
+    settle(toolMessageIds);
+    discardStagedToolArguments(toolMessageIds);
   };
 
   const applyLocalDecision = (
@@ -124,7 +131,7 @@ export const createInterventionProjection = (get: () => ChatStore) => {
       context: OptimisticUpdateContext,
     ) => dispatchInterventionState(get, toolMessageId, patch, context),
     rollback,
-    settle,
+    settle: settleDecided,
     /** Settle once a local runtime persisted the decision; restore the card if it failed. */
     settleAfter: async (toolMessageIds: readonly string[], persist: () => Promise<unknown>) => {
       try {
@@ -133,7 +140,7 @@ export const createInterventionProjection = (get: () => ChatStore) => {
         rollback(toolMessageIds);
         throw error;
       }
-      settle(toolMessageIds);
+      settleDecided(toolMessageIds);
     },
   };
 };

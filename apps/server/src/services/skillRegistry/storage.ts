@@ -3,6 +3,7 @@ import type { SkillResourceMeta } from '@lobechat/types';
 
 import { FileService } from '../file';
 import { SkillResourceService } from '../skill/resource';
+import { releaseSkillZips, storeSkillZip } from '../skill/zipStorage';
 
 interface StorageOwner {
   db: LobeChatDatabase;
@@ -30,16 +31,8 @@ export const skillRegistryStorage = {
       files,
     ),
 
-  storeZip: async (owner: StorageOwner, hash: string, bytes: Uint8Array): Promise<void> => {
-    const fileService = new FileService(owner.db, owner.userId, owner.workspaceId);
-    const key = `skills/zip/${hash}.zip`;
-    await fileService.uploadBuffer(key, Buffer.from(bytes), 'application/zip');
-    await fileService.createGlobalFile({
-      fileHash: hash,
-      fileType: 'application/zip',
-      metadata: { dirname: 'skills/zip', filename: `${hash}.zip`, path: key },
-      size: bytes.length,
-      url: key,
-    });
-  },
+  /** Deletes the zips of dropped versions that nothing else uses. */
+  releaseZips: releaseSkillZips,
+
+  storeZip: storeSkillZip,
 };

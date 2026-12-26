@@ -1,5 +1,12 @@
 import { TRPCError } from '@trpc/server';
 
+import { HumanApprovalAlreadyResolvedError } from '@/database/models/message';
+import {
+  InterventionContinuationTopicConflictError,
+  StopPendingApprovalRejectedError,
+  type StopPendingApprovalRejectionReason,
+} from '@/server/services/aiAgent/intervention/errors';
+
 /**
  * Contract failures raised while claiming an intervention, mapped to the tRPC
  * code the caller should see.
@@ -118,4 +125,63 @@ export const mapAgentInterventionTRPCError = (error: unknown): unknown => {
   if (!mapped) return error;
 
   return new TRPCError({ cause: error, code: mapped.code, message: mapped.message });
+};
+
+const STALE_APPROVAL_MESSAGE =
+  'The approval request changed since this card was rendered. Reload and try again.';
+const RUN_NOT_PARKED_MESSAGE = 'This run is no longer waiting for approval. Reload and try again.';
+
+const STOP_REJECTION_CODES: Record<
+  StopPendingApprovalRejectionReason,
+  { code: TRPCError['code']; message: string }
+> = {
+  incomplete_batch: { code: 'CONFLICT', message: STALE_APPROVAL_MESSAGE },
+  not_in_batch: { code: 'CONFLICT', message: STALE_APPROVAL_MESSAGE },
+  not_parked_owner: { code: 'CONFLICT', message: RUN_NOT_PARKED_MESSAGE },
+  not_tool_message: {
+    code: 'BAD_REQUEST',
+    message: 'This stop request does not match the approval it targets.',
+  },
+  topic_mismatch: {
+    code: 'BAD_REQUEST',
+    message: 'This stop request does not match the approval it targets.',
+  },
+  tool_message_not_found: { code: 'NOT_FOUND', message: 'This approval no longer exists.' },
+  unsettled_batch_members: { code: 'CONFLICT', message: RUN_NOT_PARKED_MESSAGE },
+};
+
+/**
+ * Maps the server-side intervention state errors — a refused approval stop, an
+ * approval answered by someone else first, a topic another run holds — to the
+ * tRPC code the caller should see. They describe the run's current state, not
+ * a server fault, so none may surface as a 500.
+ *
+ * Use when:
+ * - A procedure stops a parked approval batch (`stopPendingApproval`)
+ * - A claimed intervention is dispatched (`dispatchClaimedAgentIntervention`)
+ *
+ * Returns:
+ * - A tRPC error retaining the original as `cause`, or the error unchanged
+ *   when it is not one of these state errors (a real fault stays a 500)
+ */
+export const mapAgentInterventionStateTRPCError = (error: unknown): unknown => {
+  if (error instanceof StopPendingApprovalRejectedError) {
+    const mapped = STOP_REJECTION_CODES[error.reason];
+    return new TRPCError({ cause: error, code: mapped.code, message: mapped.message });
+  }
+  if (error instanceof HumanApprovalAlreadyResolvedError) {
+    return new TRPCError({
+      cause: error,
+      code: 'CONFLICT',
+      message: 'This approval has already been resolved.',
+    });
+  }
+  if (error instanceof InterventionContinuationTopicConflictError) {
+    return new TRPCError({
+      cause: error,
+      code: 'CONFLICT',
+      message: 'The conversation is busy with another run. Reload and try again.',
+    });
+  }
+  return error;
 };

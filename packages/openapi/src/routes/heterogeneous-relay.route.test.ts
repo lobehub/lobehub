@@ -72,7 +72,7 @@ describe('heterogeneous relay route failures', () => {
         ['RateLimitExceeded', 429, true],
         ['InsufficientQuota', 429, false],
         ['DatabasePersistError', 500, false],
-        ['ProviderBizError', 502, true],
+        ['ProviderBizError', 500, true],
       ] as const) {
         invokeServerDefaultModel.mockRejectedValue({ error: 'fixture failure', errorType });
         const response = await app.request(path, {
@@ -160,7 +160,7 @@ describe('heterogeneous relay route failures', () => {
       method: 'POST',
     });
 
-    expect(response.status).toBe(502);
+    expect(response.status).toBe(500);
     await expect(response.json()).resolves.toEqual({
       error: { message: failureMessage, type: 'api_error' },
       type: 'error',
@@ -233,7 +233,7 @@ describe('heterogeneous relay route failures', () => {
       method: 'POST',
     });
 
-    expect(response.status).toBe(502);
+    expect(response.status).toBe(500);
     await expect(response.json()).resolves.toEqual({
       error: { message: failureMessage, type: 'api_error' },
     });

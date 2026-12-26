@@ -76,7 +76,8 @@ const accessToken = await new SignJWT({
     kid: privateKey.kid ?? (await calculateJwkThumbprint(privateKey)),
     typ: 'at+jwt',
   })
-  .setAudience(server.origin)
+  // `API_AUDIENCE`: the server refuses a URL it has no resource registered for.
+  .setAudience('urn:lobehub:chat')
   .setIssuer(server.origin)
   .setSubject(userId)
   .setIssuedAt()

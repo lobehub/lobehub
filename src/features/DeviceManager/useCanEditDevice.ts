@@ -1,4 +1,4 @@
-import { type DeviceListItem, isManagedCloudDevice } from '@lobechat/types';
+import { type DeviceListItem } from '@lobechat/types';
 import { useCallback } from 'react';
 
 import { useIsWorkspaceAdmin } from '@/business/client/hooks/useIsWorkspaceAdmin';
@@ -22,7 +22,7 @@ import { userProfileSelectors } from '@/store/user/selectors';
  *     would throw NOT_FOUND, so exposing the controls only sets up a failing
  *     action. Wait for the row to materialise.
  *   - Workspace persisted rows are editable by any workspace owner, by a
- *     workspace admin when the row is a public managed cloud device, OR by the
+ *     workspace admin when the row is public (shared infra), OR by the
  *     member whose `enrollerUserId` matches the current user.
  */
 export const useCanEditDevice = () => {
@@ -35,8 +35,8 @@ export const useCanEditDevice = () => {
       if (device.scope === 'personal') return true;
       if (!device.enroller) return false;
       if (isOwner) return true;
-      // A public managed cloud device is shared platform infrastructure.
-      if (isAdmin && isManagedCloudDevice(device) && device.visibility === 'public') return true;
+      // A public device is shared workspace infrastructure.
+      if (isAdmin && device.visibility === 'public') return true;
       if (!currentUserId) return false;
       return device.enroller.userId === currentUserId;
     },

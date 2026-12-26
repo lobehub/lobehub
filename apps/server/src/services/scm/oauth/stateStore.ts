@@ -16,8 +16,20 @@ const stateKey = (state: string): string => `${KEY_PREFIX}${state}`;
 const claimKey = (claim: string): string => `${CLAIM_PREFIX}${claim}`;
 
 export interface ScmInstallStatePayload {
+  /**
+   * Set when the callback sent the user on to authorize the App: the
+   * installation that authorization has to prove access to. GitHub does not
+   * repeat `installation_id` on that leg, and a value from the query would
+   * let the caller swap in another installation.
+   */
+  installationId?: string;
   /** LobeHub user who clicked "Connect"; the installation binds to them. */
   lobeUserId: string;
+  /**
+   * The flow started on github.com: once access is proven, hand the user a
+   * claim to confirm in the app instead of binding straight away.
+   */
+  pendingConfirmation?: boolean;
   /** Where to send the user after the callback (relative path). */
   returnTo?: string;
   ts: number;
@@ -73,8 +85,9 @@ export interface ScmInstallClaimPayload {
  * Proof that *this* user just came back from GitHub holding *this*
  * installation. An installation id is a small integer an attacker can guess,
  * so the confirmation mutation must not accept one on its own: the callback
- * mints a single-use claim bound to the session it resolved, and redeeming
- * it is what authorizes the bind.
+ * mints a single-use claim bound to the session it resolved — and only after
+ * the GitHub user who authorized was shown to have access to the
+ * installation — and redeeming it is what authorizes the bind.
  */
 export const issueScmInstallClaim = async (
   payload: Omit<ScmInstallClaimPayload, 'ts'>,

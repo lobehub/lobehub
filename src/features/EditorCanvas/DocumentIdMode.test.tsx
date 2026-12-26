@@ -13,6 +13,13 @@ import DocumentIdMode from './DocumentIdMode';
 import InternalEditor from './InternalEditor';
 
 const handleContentChangeStore = vi.fn();
+const markEditorChanged = vi.fn();
+const flushEditorSync = vi.fn();
+const isEditorAhead = vi.fn(() => false);
+const isStoreBodyFromEditor = vi.fn(() => false);
+/** What `useDocumentStore.getState()` returns: the documents plus the sync probes. */
+const storeState = (documents: Record<string, unknown> = {}) =>
+  ({ documents, flushEditorSync, flushSave, isEditorAhead, isStoreBodyFromEditor }) as any;
 const performSave = vi.fn();
 const saveVersion = vi.fn();
 const flushSave = vi.fn();
@@ -31,7 +38,9 @@ let saveHotkeyHandler: (() => void | Promise<void>) | undefined;
 
 const mockDocumentStore = {
   flushSave,
+  flushEditorSync,
   handleContentChange: handleContentChangeStore,
+  markEditorChanged,
   onEditorInit,
   performSave,
   saveVersion,
@@ -61,7 +70,7 @@ vi.mock('@/store/document', () => ({
   useDocumentStore: Object.assign(
     vi.fn((selector: (state: typeof mockDocumentStore) => unknown) => selector(mockDocumentStore)),
     {
-      getState: vi.fn(() => ({ documents: {} })),
+      getState: vi.fn(() => storeState()),
     },
   ),
 }));
@@ -85,6 +94,10 @@ vi.mock('./UnsavedChangesGuard', () => ({
 describe('DocumentIdMode', () => {
   beforeEach(() => {
     handleContentChangeStore.mockClear();
+    markEditorChanged.mockClear();
+    flushEditorSync.mockClear();
+    isEditorAhead.mockReset().mockReturnValue(false);
+    isStoreBodyFromEditor.mockReset().mockReturnValue(false);
     performSave.mockClear();
     saveVersion.mockClear();
     flushSave.mockClear();
@@ -147,7 +160,7 @@ describe('DocumentIdMode', () => {
 
     afterEach(() => {
       useFetchDocument.mockImplementation(() => createFetchDocumentResult());
-      vi.mocked(useDocumentStore.getState).mockReturnValue({ documents: {} } as any);
+      vi.mocked(useDocumentStore.getState).mockReturnValue(storeState());
     });
 
     it('should not reset the editor when the new version is its own save', async () => {
@@ -155,9 +168,9 @@ describe('DocumentIdMode', () => {
         getDocument: vi.fn(() => savedBody),
         getLexicalEditor: vi.fn(() => ({})),
       } as any;
-      vi.mocked(useDocumentStore.getState).mockReturnValue({
-        documents: { 'doc-1': { editorData: savedBody } },
-      } as any);
+      vi.mocked(useDocumentStore.getState).mockReturnValue(
+        storeState({ 'doc-1': { editorData: savedBody } }),
+      );
 
       const { rerender } = render(renderAtVersion(editor, '2026-10-12T00:00:00Z'));
       await waitFor(() => expect(onEditorInit).toHaveBeenCalledTimes(1));
@@ -177,9 +190,9 @@ describe('DocumentIdMode', () => {
         getDocument: vi.fn(() => savedBody),
         getLexicalEditor: vi.fn(() => (lexicalReady ? {} : undefined)),
       } as any;
-      vi.mocked(useDocumentStore.getState).mockReturnValue({
-        documents: { 'doc-1': { editorData: savedBody } },
-      } as any);
+      vi.mocked(useDocumentStore.getState).mockReturnValue(
+        storeState({ 'doc-1': { editorData: savedBody } }),
+      );
 
       const { rerender } = render(renderAtVersion(editor, '2026-10-12T00:00:00Z'));
       expect(onEditorInit).not.toHaveBeenCalled();
@@ -202,9 +215,9 @@ describe('DocumentIdMode', () => {
         getDocument: vi.fn(() => savedBody),
         getLexicalEditor: vi.fn(() => ({})),
       } as any;
-      vi.mocked(useDocumentStore.getState).mockReturnValue({
-        documents: { 'doc-1': { editorData: remoteBody } },
-      } as any);
+      vi.mocked(useDocumentStore.getState).mockReturnValue(
+        storeState({ 'doc-1': { editorData: remoteBody } }),
+      );
 
       const { rerender } = render(renderAtVersion(editor, '2026-10-12T00:00:00Z'));
       await waitFor(() => expect(onEditorInit).toHaveBeenCalledTimes(1));
@@ -213,6 +226,114 @@ describe('DocumentIdMode', () => {
 
       await waitFor(() => expect(onEditorInit).toHaveBeenCalledTimes(2));
     });
+
+    it('should not reload the stored body over edits the store has not read yet', async () => {
+      const editor = {
+        getDocument: vi.fn(() => savedBody),
+        getLexicalEditor: vi.fn(() => ({})),
+      } as any;
+      // Our own save landed and moved the version while the user kept typing:
+      // the store still holds the saved body, the editor is ahead of it.
+      vi.mocked(useDocumentStore.getState).mockReturnValue(
+        storeState({ 'doc-1': { editorData: remoteBody } }),
+      );
+      isEditorAhead.mockReturnValue(true);
+
+      const { rerender } = render(renderAtVersion(editor, '2026-10-12T00:00:00Z'));
+      await waitFor(() => expect(onEditorInit).toHaveBeenCalledTimes(1));
+
+      rerender(renderAtVersion(editor, '2026-10-12T00:00:05Z'));
+      await act(async () => {});
+
+      expect(onEditorInit).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not export the editor when the stored body is the one it read', async () => {
+      const editor = {
+        getDocument: vi.fn(() => savedBody),
+        getLexicalEditor: vi.fn(() => ({})),
+      } as any;
+      vi.mocked(useDocumentStore.getState).mockReturnValue(
+        storeState({ 'doc-1': { editorData: savedBody } }),
+      );
+      isStoreBodyFromEditor.mockReturnValue(true);
+
+      const { rerender } = render(renderAtVersion(editor, '2026-10-12T00:00:00Z'));
+      await waitFor(() => expect(onEditorInit).toHaveBeenCalledTimes(1));
+
+      rerender(renderAtVersion(editor, '2026-10-12T00:00:05Z'));
+      await act(async () => {});
+
+      expect(onEditorInit).toHaveBeenCalledTimes(1);
+      expect(editor.getDocument).not.toHaveBeenCalled();
+    });
+  });
+
+  it('should only note a keystroke in the store, without exporting the editor', () => {
+    const editor = { getLexicalEditor: vi.fn(() => ({})) } as any;
+    render(<DocumentIdMode documentId="doc-1" editor={editor} />);
+
+    const props = vi.mocked(InternalEditor).mock.lastCall![0];
+    expect(props.deferContentCompare).toBe(true);
+    act(() => props.onContentChange!());
+
+    expect(markEditorChanged).toHaveBeenCalledTimes(1);
+    expect(handleContentChangeStore).not.toHaveBeenCalled();
+  });
+
+  it('should save right away when the page is hidden', () => {
+    const editor = { getLexicalEditor: vi.fn(() => ({})) } as any;
+    render(<DocumentIdMode documentId="doc-1" editor={editor} />);
+
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    visibility.mockRestore();
+
+    expect(flushSave).toHaveBeenCalledWith('doc-1');
+  });
+
+  it('should save right away on pagehide', () => {
+    const editor = { getLexicalEditor: vi.fn(() => ({})) } as any;
+    render(<DocumentIdMode documentId="doc-1" editor={editor} />);
+
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+
+    expect(flushSave).toHaveBeenCalledWith('doc-1');
+  });
+
+  it('should only save the current document once the canvas moved on', () => {
+    const editor = { getLexicalEditor: vi.fn(() => ({})) } as any;
+    const { rerender, unmount } = render(<DocumentIdMode documentId="doc-1" editor={editor} />);
+    rerender(<DocumentIdMode documentId="doc-2" editor={editor} />);
+    flushSave.mockClear();
+
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    expect(flushSave.mock.calls).toEqual([['doc-2']]);
+
+    unmount();
+    flushSave.mockClear();
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    expect(flushSave).not.toHaveBeenCalled();
+  });
+
+  it('should read unread edits into the store when the canvas leaves the document', () => {
+    const editor = { getLexicalEditor: vi.fn(() => ({})) } as any;
+    const { rerender, unmount } = render(<DocumentIdMode documentId="doc-1" editor={editor} />);
+    expect(flushEditorSync).not.toHaveBeenCalled();
+
+    rerender(<DocumentIdMode documentId="doc-2" editor={editor} />);
+    expect(flushEditorSync).toHaveBeenCalledWith('doc-1');
+
+    unmount();
+    expect(flushEditorSync).toHaveBeenCalledWith('doc-2');
   });
 
   it('should pass topicId into document fetching options', () => {

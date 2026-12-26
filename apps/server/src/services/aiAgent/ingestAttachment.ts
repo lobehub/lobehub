@@ -201,6 +201,9 @@ export async function ingestAttachment(
     mimeType,
     pathname,
     quotaCheck,
+    {
+      ref: { type: 'message' },
+    },
   );
 
   // 5. Resolve access URL for images, videos and audio.

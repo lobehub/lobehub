@@ -47,11 +47,10 @@ const setupProbe = () => {
   };
   const router = createMemoryRouter([{ element: createElement(Probe), path: '/' }]);
   const tree = (hidden: boolean) =>
-    createElement(
-      Activity,
-      { mode: hidden ? 'hidden' : 'visible' },
-      createElement(RouterProvider, { router }),
-    );
+    createElement(Activity, {
+      children: createElement(RouterProvider, { router }),
+      mode: hidden ? 'hidden' : 'visible',
+    });
   const utils = render(tree(false));
   return {
     ...utils,

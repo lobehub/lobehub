@@ -90,10 +90,10 @@ describe('awaitFirstResponseChunk', () => {
         new Response(
           new ReadableStream<Uint8Array>({
             async start(controller) {
-              const final = { finishReason: 'MAX_TOKENS', text: '', usage: { cost: 0.001 } };
+              const final = { finishReason: 'STOP', text: '', usage: { cost: 0.001 } };
               await options?.callback?.onCompletion?.(final);
               await options?.callback?.onFinal?.(final);
-              controller.enqueue(encode('event: stop\ndata: "MAX_TOKENS"\n\n'));
+              controller.enqueue(encode('event: stop\ndata: "STOP"\n\n'));
               controller.close();
             },
           }),
@@ -109,7 +109,7 @@ describe('awaitFirstResponseChunk', () => {
     const response = await new Runtime().chat({ messages: [], model: 'gpt-4' } as any);
 
     await expect(awaitFirstResponseChunk(response)).rejects.toMatchObject({
-      diagnostics: expect.objectContaining({ finishReason: 'MAX_TOKENS' }),
+      diagnostics: expect.objectContaining({ finishReason: 'STOP' }),
       errorType: AgentRuntimeErrorType.ModelEmptyCompletion,
     });
   });

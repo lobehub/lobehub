@@ -1,3 +1,4 @@
+import { type TopicPullRequestItem } from '@lobechat/types';
 import { toast } from '@lobehub/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -22,7 +23,7 @@ vi.mock('@/store/device/gitReview/store', () => ({
 
 const topic = (id: string) => ({ createdAt: 0, id, title: id, updatedAt: 0 }) as ChatTopic;
 
-const mergedPr = (number: number) => ({
+const mergedPr = (number: number): TopicPullRequestItem => ({
   identifier: `lobehub/lobehub#${number}`,
   linkedAt: new Date('2026-11-20T00:00:00Z'),
   number,
@@ -45,7 +46,10 @@ describe('findMergedPullRequestTopics', () => {
     const topics = Array.from({ length: 205 }, (_, i) => topic(`t${i}`));
     const list = vi
       .spyOn(workService, 'listTopicsPullRequests')
-      .mockImplementation(async (ids) => (ids.includes('t150') ? { t150: [mergedPr(1)] } : {}));
+      .mockImplementation(async (ids): Promise<Record<string, TopicPullRequestItem[]>> => {
+        if (ids.includes('t150')) return { t150: [mergedPr(1)] };
+        return {};
+      });
 
     const merged = await findMergedPullRequestTopics(topics);
 

@@ -39,6 +39,8 @@ const useEditorAttachmentUpload = (skipCheckFileType: boolean) => {
           if (data.type !== 'updateFile' || !data.value.status) return;
           onProgress?.(data.value.status, data.value.uploadState);
         },
+        // Editor uploads are attributed to the page editor, as `source` already is.
+        ref: { type: 'document' },
         skipCheckFileType,
         source: 'page-editor',
       });

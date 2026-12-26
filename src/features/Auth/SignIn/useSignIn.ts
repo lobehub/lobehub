@@ -4,20 +4,17 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
 
-import type { CheckUserResponseData } from '@/app/(backend)/api/auth/check-user/route';
-import type { ResolveUsernameResponseData } from '@/app/(backend)/api/auth/resolve-username/route';
 import { useAuthAgreement } from '@/features/AuthShell/AuthAgreement';
 import { useAuthServerConfigStore } from '@/features/AuthShell/AuthServerConfigProvider';
 import { trackLoginOrSignupClicked } from '@/features/User/UserLoginOrSignup/trackLoginOrSignupClicked';
 import { requestPasswordReset, signIn } from '@/libs/better-auth/auth-client';
-import {
-  buildOnboardingRedirectUrl,
-  sanitizeRedirectPath,
-  toAbsoluteAuthCallbackUrl,
-} from '@/utils/onboardingRedirect';
+import type { CheckUserResponseData } from '@/server/routeHandlers/api/auth/check-user/route';
+import type { ResolveUsernameResponseData } from '@/server/routeHandlers/api/auth/resolve-username/route';
+import { buildOnboardingRedirectUrl, toAbsoluteAuthCallbackUrl } from '@/utils/onboardingRedirect';
 
 import { translateAuthError } from '../utils/translateAuthError';
 import { EMAIL_REGEX, USERNAME_REGEX } from './SignInEmailStep';
+import { PASSKEY_PROVIDER, usePasskeySignIn } from './usePasskeySignIn';
 import { useSocialSignIn } from './useSocialSignIn';
 
 // Better Auth returns FORBIDDEN for several sign-in rejections (banned user,
@@ -27,7 +24,7 @@ import { useSocialSignIn } from './useSocialSignIn';
 const isEmailNotVerifiedError = (error?: unknown) =>
   (error as { code?: string } | null | undefined)?.code === 'EMAIL_NOT_VERIFIED';
 
-type Step = 'email' | 'password' | 'emailSent';
+type Step = 'email' | 'password' | 'emailSent' | 'passkeyUpgrade';
 
 type SentEmailType = 'magicLink' | 'resetPassword';
 
@@ -41,8 +38,11 @@ interface SignInFormValues {
   password: string;
 }
 
-interface ResolvedEmailResult {
-  email: string;
+interface IdentifierLookupResult {
+  exists: boolean;
+  hasPassword?: boolean;
+  /** Email or username, submitted as-is: the auth server resolves usernames itself */
+  identifier: string;
   identifierType: 'email' | 'username';
 }
 
@@ -78,6 +78,10 @@ export const useSignIn = () => {
    */
   const [sendError, setSendError] = useState('');
   const [step, setStep] = useState<Step>('email');
+  /**
+   * Identifier the user signs in with: an email, or a username that the auth server
+   * resolves to the account's email (see the `usernameSignIn` Better Auth plugin).
+   */
   const [email, setEmail] = useState('');
   const [sentInfo, setSentInfo] = useState<SentEmailInfo | null>(null);
   const [isSocialOnly, setIsSocialOnly] = useState(false);
@@ -85,10 +89,15 @@ export const useSignIn = () => {
     handleSocialSignIn,
     lastAuthProvider,
     oAuthSSOProviders,
+    rememberAuthProvider,
     serverConfigInit,
     socialErrorProvider,
     socialLoading,
   } = useSocialSignIn();
+  const passkeySignIn = usePasskeySignIn({
+    onLegacySignIn: () => setStep('passkeyUpgrade'),
+    onSignedIn: () => rememberAuthProvider(PASSKEY_PROVIDER),
+  });
 
   useEffect(() => {
     const emailParam = searchParams.get('email');
@@ -144,38 +153,38 @@ export const useSignIn = () => {
     }
   };
 
-  const resolveEmailFromIdentifier = async (
-    identifier: string,
-  ): Promise<ResolvedEmailResult | null> => {
+  const lookupIdentifier = async (identifier: string): Promise<IdentifierLookupResult | null> => {
     const trimmedIdentifier = identifier.trim();
     if (!trimmedIdentifier) return null;
 
-    const isEmailIdentifier = EMAIL_REGEX.test(trimmedIdentifier);
-    if (isEmailIdentifier)
-      return { email: trimmedIdentifier.toLowerCase(), identifierType: 'email' };
+    if (EMAIL_REGEX.test(trimmedIdentifier)) {
+      const email = trimmedIdentifier.toLowerCase();
+      const response = await fetch('/api/auth/check-user', {
+        body: JSON.stringify({ email }),
+        headers: { 'Content-Type': 'application/json' },
+        method: 'POST',
+      });
+      const data: CheckUserResponseData = await response.json();
+      return { ...data, identifier: email, identifierType: 'email' };
+    }
 
     if (!USERNAME_REGEX.test(trimmedIdentifier)) {
       form.setErrors({ email: t('betterAuth.errors.emailInvalid') });
       return null;
     }
 
-    try {
-      const response = await fetch('/api/auth/resolve-username', {
-        body: JSON.stringify({ username: trimmedIdentifier }),
-        headers: { 'Content-Type': 'application/json' },
-        method: 'POST',
-      });
-      const data: ResolveUsernameResponseData = await response.json();
-      if (!response.ok || !data.exists || !data.email) {
-        form.setErrors({ email: t('betterAuth.errors.usernameNotFound') });
-        return null;
-      }
-      return { email: data.email, identifierType: 'username' };
-    } catch (error) {
-      console.error('Error resolving username:', error);
-      form.setErrors({ email: t('betterAuth.errors.requestFailed') });
-      return null;
-    }
+    const response = await fetch('/api/auth/resolve-username', {
+      body: JSON.stringify({ username: trimmedIdentifier }),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+    });
+    const data: ResolveUsernameResponseData = await response.json();
+    return {
+      exists: response.ok && data.exists,
+      hasPassword: data.hasPassword,
+      identifier: trimmedIdentifier,
+      identifierType: 'username',
+    };
   };
 
   const handleCheckUser = async (values: Pick<SignInFormValues, 'email'>) => {
@@ -183,25 +192,19 @@ export const useSignIn = () => {
     await trackLoginOrSignupClicked({ spm: 'signin.email_step.submit' });
 
     try {
-      const resolvedEmail = await resolveEmailFromIdentifier(values.email);
-      if (!resolvedEmail) return;
+      const result = await lookupIdentifier(values.email);
+      if (!result) return;
 
-      const { email: targetEmail, identifierType } = resolvedEmail;
-      const response = await fetch('/api/auth/check-user', {
-        body: JSON.stringify({ email: targetEmail }),
-        headers: { 'Content-Type': 'application/json' },
-        method: 'POST',
-      });
-      const data: CheckUserResponseData = await response.json();
+      const { identifier, identifierType } = result;
 
-      if (!data.exists) {
+      if (!result.exists) {
         if (identifierType === 'username') {
           form.setErrors({ email: t('betterAuth.errors.usernameNotFound') });
           return;
         }
         const callbackUrl = searchParams.get('callbackUrl') || '/';
         const signupParams = new URLSearchParams();
-        signupParams.set('email', targetEmail);
+        signupParams.set('email', identifier);
         signupParams.set('callbackUrl', callbackUrl);
         const utmSource = searchParams.get('utm_source');
         if (utmSource) signupParams.set('utm_source', utmSource);
@@ -211,14 +214,14 @@ export const useSignIn = () => {
         return;
       }
 
-      setEmail(targetEmail);
-      if (data.hasPassword) {
+      setEmail(identifier);
+      if (result.hasPassword) {
         setStep('password');
         return;
       }
 
       if (enableMagicLink) {
-        await handleSendMagicLink(targetEmail);
+        await handleSendMagicLink(identifier);
         return;
       }
 
@@ -238,6 +241,7 @@ export const useSignIn = () => {
 
     try {
       const callbackUrl = searchParams.get('callbackUrl') || '/';
+      // The client loads `callbackURL` itself, after the server has checked the address.
       const result = await signIn.email(
         {
           callbackURL: toAbsoluteAuthCallbackUrl(callbackUrl, window.location.origin),
@@ -252,10 +256,6 @@ export const useSignIn = () => {
                 `/verify-email?email=${encodeURIComponent(email)}&callbackUrl=${encodeURIComponent(callbackUrl)}`,
               );
             }
-          },
-          // callbackUrl targets the main app, outside this auth SPA — full page load required
-          onSuccess: () => {
-            window.location.href = sanitizeRedirectPath(callbackUrl);
           },
         },
       );
@@ -375,6 +375,7 @@ export const useSignIn = () => {
     lastAuthProvider,
     loading,
     oAuthSSOProviders,
+    passkeySignIn,
     sendError,
     sending,
     sessionExpired,

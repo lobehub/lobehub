@@ -46,7 +46,9 @@ const OverlayCaptureUploader = memo(() => {
         ? await compressImageFile(initialFile)
         : initialFile;
 
-      const result = await useFileStore.getState().uploadWithProgress({ file });
+      const result = await useFileStore
+        .getState()
+        .uploadWithProgress({ file, ref: { type: 'message' } });
 
       if (!result?.id) {
         reportStatus(captureId, 'failed');

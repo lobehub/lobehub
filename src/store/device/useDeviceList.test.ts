@@ -61,7 +61,7 @@ const device = (deviceId: string, overrides: Partial<DeviceListItem> = {}): Devi
 });
 
 /** Never-resolving fetch: the first frame can only come from storage. */
-const pending = () => new Promise<never>(() => {});
+const pending = () => new Promise<never>(() => {}) as never;
 
 const ROW_KEY = deviceListResource.storageKey({});
 
@@ -154,7 +154,10 @@ describe('useDeviceList', () => {
     await deviceListResource.storage!.set({ queryKey: ROW_KEY, scope }, { data: [], updatedAt: 1 });
     let answer!: (rows: DeviceListItem[]) => void;
     vi.mocked(deviceService.listDevices).mockImplementation(
-      () => new Promise((resolve) => (answer = resolve)),
+      () =>
+        new Promise<DeviceListItem[]>((resolve) => {
+          answer = resolve;
+        }) as never,
     );
 
     const { result } = renderHook(() => useDeviceList(), { wrapper });

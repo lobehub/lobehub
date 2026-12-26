@@ -321,16 +321,22 @@ export default {
     "This setting enables the model's image generation capability only. The actual performance depends entirely on the model itself. Please test the model to determine if it supports image generation.",
   'providerModels.item.modelConfig.imageOutput.title': 'Supports image generation',
   'providerModels.item.modelConfig.modalTitle': 'Custom model configuration',
+  'providerModels.item.modelConfig.preserveThinking.extra':
+    'Send earlier reasoning back to the model as context. May use more tokens. Applies to all your agents and topics that use this model.',
+  'providerModels.item.modelConfig.preserveThinking.title': 'Preserve historical thinking',
   'providerModels.item.modelConfig.reasoning.extra':
     "This configuration will enable the model's deep thinking capabilities, and the specific effects depend entirely on the model itself. Please test whether this model has usable deep thinking abilities.",
   'providerModels.item.modelConfig.reasoning.title': 'Support deep thinking',
-  'providerModels.item.modelConfig.reasoningEffort.controlsThinking':
-    'Effort also switches thinking: Off disables thinking, any other level enables it',
-  'providerModels.item.modelConfig.reasoningEffort.default': 'Default',
-  'providerModels.item.modelConfig.reasoningEffort.defaultPlaceholder':
-    'Not set: uses the same model from other providers, else the middle level',
+  'providerModels.item.modelConfig.reasoningEffort.controlsThinking.extra':
+    'Off disables thinking. Any other level enables it.',
+  'providerModels.item.modelConfig.reasoningEffort.controlsThinking.title':
+    'Effort also switches thinking',
+  'providerModels.item.modelConfig.reasoningEffort.default.extra':
+    'Sent when the user has not picked a level. If not set, uses the default of the same model from other providers, else the middle level.',
+  'providerModels.item.modelConfig.reasoningEffort.default.placeholder': 'Not set',
+  'providerModels.item.modelConfig.reasoningEffort.default.title': 'Default effort',
   'providerModels.item.modelConfig.reasoningEffort.extra':
-    'Select the effort levels this model accepts. The default is sent when the user has not picked one. Leave all unchecked to inherit the levels of the same model from other providers; without any, the model has no effort control.',
+    'Select the levels this model accepts. With none selected, it follows the same model from other providers. If they declare none either, the effort control is hidden.',
   'providerModels.item.modelConfig.reasoningEffort.title': 'Reasoning effort',
   'providerModels.item.modelConfig.search.extra':
     "This setting enables the model's built-in web search capability. Whether the built-in search engine is supported depends on the model itself. Please test the model to verify the availability of this feature.",

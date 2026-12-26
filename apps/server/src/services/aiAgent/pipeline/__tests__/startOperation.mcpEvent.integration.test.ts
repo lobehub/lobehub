@@ -165,7 +165,10 @@ describe('opt-in event runtime topic status without any browser', () => {
     createOperation.mockImplementation(async (params) => {
       await params.onOperationCreated?.(operationId);
       await topicModel.updateMetadata(topicId, {
-        runningOperation: { operationId: 'newer-operation' },
+        runningOperation: {
+          assistantMessageId: 'newer-assistant',
+          operationId: 'newer-operation',
+        },
       });
       throw new Error('late failure');
     });

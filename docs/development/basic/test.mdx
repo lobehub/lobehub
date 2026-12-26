@@ -23,7 +23,7 @@ Our testing strategy includes:
 - **Unit Tests** — Vitest for functions, components, and stores
 - **E2E Tests** — Playwright + Cucumber for user flows
 - **Type Checking** — TypeScript compiler (`bun run type-check`)
-- **Linting** — ESLint, Stylelint
+- **Linting** — oxlint, Stylelint
 
 ## Quick Reference
 
@@ -34,7 +34,7 @@ Our testing strategy includes:
 bunx vitest run --silent='passed-only' 'path/to/test.test.ts'
 
 # Run tests in a package (e.g., database)
-cd packages/database && bunx vitest run --silent='passed-only' 'src/models/user.test.ts'
+cd packages/database && bunx vitest run --silent='passed-only' 'src/models/__tests__/user.test.ts'
 
 # Type checking
 bun run type-check
@@ -248,11 +248,11 @@ For database and ORM tests in packages:
 ```bash
 # Client DB tests
 cd packages/database
-bunx vitest run --silent='passed-only' 'src/models/user.test.ts'
+bunx vitest run --silent='passed-only' 'src/models/__tests__/user.test.ts'
 
-# Server DB tests
+# Server DB tests (PostgreSQL)
 cd packages/database
-TEST_SERVER_DB=1 bunx vitest run --silent='passed-only' 'src/models/user.test.ts'
+bunx vitest run --config vitest.config.server.mts --silent='passed-only' 'src/models/__tests__/user.test.ts'
 ```
 
 ## E2E Testing with Playwright
@@ -263,8 +263,8 @@ TEST_SERVER_DB=1 bunx vitest run --silent='passed-only' 'src/models/user.test.ts
 # Run all E2E tests
 pnpm e2e
 
-# Run in UI mode (interactive)
-pnpm e2e:ui
+# Run with a visible browser
+cd e2e && bun run test:headed
 
 # Smoke tests only (quick validation)
 pnpm test:e2e:smoke
@@ -276,19 +276,21 @@ E2E tests live in the `e2e/` directory:
 
 ```
 e2e/
-├── features/             # Cucumber feature files (.feature)
-│   ├── auth.feature
-│   └── chat.feature
-├── step-definitions/     # Step implementations
-│   ├── auth.steps.ts
-│   └── chat.steps.ts
-├── support/              # Shared helpers and hooks
-└── playwright.config.ts
+├── src/
+│   ├── features/         # Cucumber feature files (.feature), grouped by area
+│   │   ├── home/
+│   │   └── journeys/
+│   ├── steps/            # Step implementations
+│   │   ├── common/
+│   │   └── agent/
+│   ├── mocks/            # LLM and API mocks
+│   └── support/          # World context, web server and test user setup
+└── cucumber.config.js
 ```
 
 ### Writing E2E Tests
 
-**Feature file** (`e2e/features/chat.feature`):
+**Feature file** (under `e2e/src/features/`):
 
 ```gherkin
 Feature: Chat Functionality
@@ -302,7 +304,7 @@ Feature: Chat Functionality
     And I should see a response from the AI
 ```
 
-**Step definitions** (`e2e/step-definitions/chat.steps.ts`):
+**Step definitions** (under `e2e/src/steps/`):
 
 ```typescript
 import { Given, When, Then } from '@cucumber/cucumber';
@@ -527,7 +529,7 @@ it('should work', () => {
 
 GitHub Actions automatically runs on every PR:
 
-1. Linting (ESLint, Stylelint)
+1. Linting (oxlint, Stylelint)
 2. Type checking
 3. Unit tests
 4. E2E tests

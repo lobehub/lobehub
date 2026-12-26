@@ -191,6 +191,61 @@ describe('parseSelectedToolsFromEditorData', () => {
   });
 });
 
+describe('attached credentials', () => {
+  const editorData = createEditorData([
+    { text: 'Push with ', type: 'text' },
+    {
+      actionCategory: 'credential',
+      actionLabel: 'GitHub Token',
+      actionType: 'github',
+      type: 'action-tag',
+    },
+    {
+      actionCategory: 'credential',
+      actionLabel: 'GitHub Token again',
+      actionType: 'github',
+      type: 'action-tag',
+    },
+    {
+      actionCategory: 'credential',
+      actionLabel: 'OpenAI',
+      actionType: 'openai',
+      type: 'action-tag',
+    },
+  ]);
+
+  it('selects the credentials tool once when any credential is attached', () => {
+    expect(parseSelectedToolsFromEditorData(editorData)).toEqual([
+      { identifier: 'lobe-creds', name: 'Credentials' },
+    ]);
+  });
+
+  it('does not duplicate the credentials tool when it is also @-mentioned', () => {
+    const withTool = createEditorData([
+      {
+        actionCategory: 'tool',
+        actionLabel: 'Credentials',
+        actionType: 'lobe-creds',
+        type: 'action-tag',
+      },
+      {
+        actionCategory: 'credential',
+        actionLabel: 'OpenAI',
+        actionType: 'openai',
+        type: 'action-tag',
+      },
+    ]);
+    expect(parseSelectedToolsFromEditorData(withTool)).toEqual([
+      { identifier: 'lobe-creds', name: 'Credentials' },
+    ]);
+  });
+
+  it('does not select the credentials tool for plain text', () => {
+    const plain = createEditorData([{ text: 'use `github`', type: 'text' }]);
+    expect(parseSelectedToolsFromEditorData(plain)).toEqual([]);
+  });
+});
+
 describe('parseMentionedAgentsFromEditorData', () => {
   it('should return empty array for undefined editorData', () => {
     expect(parseMentionedAgentsFromEditorData(undefined)).toEqual([]);

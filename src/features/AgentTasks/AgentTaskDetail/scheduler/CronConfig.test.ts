@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildCronPattern,
   getMinuteChoices,
+  getTimezoneOptions,
   parseCronPattern,
   updateCronPatternField,
 } from './CronConfig';
@@ -112,5 +113,38 @@ describe('formatScheduleDescription', () => {
   it('keeps the existing wording for :00 and :30', () => {
     expect(formatScheduleDescription('0 * * * *', t)).toBe('taskSchedule.summary.hourly');
     expect(formatScheduleDescription('30 * * * *', t)).toBe('taskSchedule.summary.hourlyHalfPast');
+  });
+});
+
+describe('getTimezoneOptions', () => {
+  const options = getTimezoneOptions();
+  const find = (value: string) => options.find((option) => option.value === value);
+
+  it('offers every IANA zone the runtime knows, so a new zone needs no code change', () => {
+    const values = options.map((option) => option.value);
+
+    // The reported gap: an Australian user could not pick their own zone.
+    expect(values).toContain('Australia/Adelaide');
+    expect(values).toContain('Australia/Hobart');
+    expect(values).toHaveLength(new Set(values).size);
+  });
+
+  it('keeps the pinned favourites on top', () => {
+    expect(options[0].value).toBe('UTC');
+    expect(options.findIndex((option) => option.value === 'Australia/Sydney')).toBeLessThan(
+      options.findIndex((option) => option.value === 'Australia/Adelaide'),
+    );
+  });
+
+  it('describes both offsets of a zone that observes DST', () => {
+    expect(find('Australia/Adelaide')?.offset).toBe('UTC+10:30/+9:30');
+    expect(find('America/New_York')?.offset).toBe('UTC-5/-4');
+    expect(find('Africa/Cairo')?.offset).toBe('UTC+2/+3');
+    expect(find('Asia/Tokyo')?.offset).toBe('UTC+9');
+    expect(find('UTC')?.offset).toBe('UTC+0');
+  });
+
+  it('labels a generated zone without underscores', () => {
+    expect(find('America/Argentina/Rio_Gallegos')?.label).toBe('America/Argentina/Rio Gallegos');
   });
 });

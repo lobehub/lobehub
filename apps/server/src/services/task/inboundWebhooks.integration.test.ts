@@ -106,7 +106,7 @@ describe('task deletion inbound webhook cleanup', () => {
       boundary.unsubscribe.mockImplementationOnce(async () => {
         const [topic] = await db.select().from(topics).where(eq(topics.id, topicId));
         const [root] = await db.select().from(trashItems).where(eq(trashItems.resourceId, task.id));
-        committed = topic.isDeleted && !!root;
+        committed = Boolean(topic.isDeleted) && !!root;
         return {};
       });
       if (mode === 'single') await single.deleteTask(task.id);

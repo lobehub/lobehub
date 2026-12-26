@@ -65,7 +65,7 @@ export const ScheduleStateCell = ({ now, state }: ScheduleStateCellProps) => {
     awaitingReview: {
       color: cssVar.colorInfo,
       hint: t('taskList.scheduled.state.awaitingReview.hint'),
-      text: t('taskList.scheduled.state.awaitingReview'),
+      text: t('taskList.scheduled.state.paused'),
     },
     overrun: {
       color: cssVar.colorWarning,

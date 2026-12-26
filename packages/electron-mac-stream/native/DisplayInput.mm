@@ -1,0 +1,191 @@
+#import "DisplayInput.h"
+
+#import <AppKit/AppKit.h>
+#import <ApplicationServices/ApplicationServices.h>
+
+#include <cmath>
+#include <vector>
+
+#import "VideoEncoder.h"
+
+namespace lobestream {
+
+namespace {
+
+// Two clicks closer than this (points) and NSEvent.doubleClickInterval count as one double click.
+constexpr double kClickSlop = 5;
+
+struct ModifierKey {
+  uint16_t keyCode;
+  CGEventFlags flag;
+};
+
+// kVK_Command, kVK_RightCommand, kVK_Shift, kVK_RightShift, kVK_Option, kVK_RightOption,
+// kVK_Control, kVK_RightControl, kVK_Function.
+constexpr ModifierKey kModifiers[] = {
+    {55, kCGEventFlagMaskCommand},   {54, kCGEventFlagMaskCommand},   {56, kCGEventFlagMaskShift},
+    {60, kCGEventFlagMaskShift},     {58, kCGEventFlagMaskAlternate}, {61, kCGEventFlagMaskAlternate},
+    {59, kCGEventFlagMaskControl},   {62, kCGEventFlagMaskControl},   {63, kCGEventFlagMaskSecondaryFn},
+};
+
+const ModifierKey *FindModifier(uint16_t keyCode) {
+  for (const auto &modifier : kModifiers) {
+    if (modifier.keyCode == keyCode) return &modifier;
+  }
+  return nullptr;
+}
+
+CGMouseButton ToCGButton(MouseButton button) {
+  switch (button) {
+    case MouseButton::Left:
+      return kCGMouseButtonLeft;
+    case MouseButton::Right:
+      return kCGMouseButtonRight;
+    case MouseButton::Middle:
+      return kCGMouseButtonCenter;
+  }
+  return kCGMouseButtonLeft;
+}
+
+CGEventType ButtonEventType(MouseButton button, bool down) {
+  switch (button) {
+    case MouseButton::Left:
+      return down ? kCGEventLeftMouseDown : kCGEventLeftMouseUp;
+    case MouseButton::Right:
+      return down ? kCGEventRightMouseDown : kCGEventRightMouseUp;
+    case MouseButton::Middle:
+      return down ? kCGEventOtherMouseDown : kCGEventOtherMouseUp;
+  }
+  return kCGEventLeftMouseUp;
+}
+
+double Clamp01(double value) { return std::isfinite(value) ? std::fmin(1, std::fmax(0, value)) : 0; }
+
+}  // namespace
+
+bool DisplayInput::HasAccessibilityAccess() { return AXIsProcessTrusted(); }
+
+bool DisplayInput::RequestAccessibilityAccess() {
+  return AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef) @{(__bridge NSString *)kAXTrustedCheckOptionPrompt : @YES});
+}
+
+DisplayInput::DisplayInput() : source_(CGEventSourceCreate(kCGEventSourceStateHIDSystemState)) {
+  // The Mac's own user keeps full control while a viewer types or moves the mouse.
+  if (source_) CGEventSourceSetLocalEventsSuppressionInterval(source_, 0);
+  CGEventRef current = CGEventCreate(nullptr);
+  if (current) {
+    position_ = CGEventGetLocation(current);
+    CFRelease(current);
+  }
+}
+
+DisplayInput::~DisplayInput() {
+  Close();
+  if (source_) CFRelease(source_);
+}
+
+CGPoint DisplayInput::ToGlobal(double x, double y) const {
+  if (globalPoints_) return CGPointMake(x, y);
+  CGRect bounds = CGDisplayBounds(CGMainDisplayID());
+  // The last point is the far edge minus one: CGEvents at width/height land on the next display.
+  return CGPointMake(bounds.origin.x + Clamp01(x) * (bounds.size.width - 1),
+                     bounds.origin.y + Clamp01(y) * (bounds.size.height - 1));
+}
+
+CGEventFlags DisplayInput::ModifierFlags() const {
+  CGEventFlags flags = 0;
+  for (uint16_t keyCode : heldKeys_) {
+    if (const ModifierKey *modifier = FindModifier(keyCode)) flags |= modifier->flag;
+  }
+  return flags;
+}
+
+void DisplayInput::Post(CGEventRef event) {
+  if (!event) return;
+  CGEventSetFlags(event, ModifierFlags());
+  CGEventPost(kCGHIDEventTap, event);
+  CFRelease(event);
+}
+
+void DisplayInput::PostMouse(CGEventType type, CGMouseButton button, int clickState) {
+  CGEventRef event = CGEventCreateMouseEvent(source_, type, position_, button);
+  if (event && clickState > 0) CGEventSetIntegerValueField(event, kCGMouseEventClickState, clickState);
+  Post(event);
+}
+
+void DisplayInput::MouseMove(double x, double y) {
+  if (closed_) return;
+  position_ = ToGlobal(x, y);
+  // While a button is held the window server expects drags, which is what selects text or moves a
+  // window; a plain move would look like the button was released.
+  if (buttons_[0]) PostMouse(kCGEventLeftMouseDragged, kCGMouseButtonLeft, 0);
+  else if (buttons_[1]) PostMouse(kCGEventRightMouseDragged, kCGMouseButtonRight, 0);
+  else if (buttons_[2]) PostMouse(kCGEventOtherMouseDragged, kCGMouseButtonCenter, 0);
+  else PostMouse(kCGEventMouseMoved, kCGMouseButtonLeft, 0);
+}
+
+void DisplayInput::MouseButtonEvent(MouseButton button, bool down, double x, double y) {
+  if (closed_) return;
+  int index = (int)button;
+  if (buttons_[index] == down) return;
+  position_ = ToGlobal(x, y);
+  if (down) {
+    double now = NowUs();
+    bool sameSpot = std::hypot(position_.x - lastClickPoint_.x, position_.y - lastClickPoint_.y) <= kClickSlop;
+    bool quick = now - lastClickUs_ <= NSEvent.doubleClickInterval * 1e6;
+    clickCount_ = lastClickButton_ == index && sameSpot && quick ? clickCount_ + 1 : 1;
+    lastClickUs_ = now;
+    lastClickPoint_ = position_;
+    lastClickButton_ = index;
+  }
+  buttons_[index] = down;
+  PostMouse(ButtonEventType(button, down), ToCGButton(button), lastClickButton_ == index ? clickCount_ : 1);
+}
+
+void DisplayInput::Wheel(double dx, double dy, double x, double y) {
+  if (closed_ || !std::isfinite(dx) || !std::isfinite(dy)) return;
+  position_ = ToGlobal(x, y);
+  CGEventRef event =
+      CGEventCreateScrollWheelEvent2(source_, kCGScrollEventUnitPixel, 2, (int32_t)std::lround(-dy),
+                                     (int32_t)std::lround(-dx), 0);
+  if (!event) return;
+  CGEventSetLocation(event, position_);
+  Post(event);
+}
+
+void DisplayInput::Key(uint16_t keyCode, bool down) {
+  if (closed_) return;
+  bool held = heldKeys_.count(keyCode) > 0;
+  if (!down && !held) return;
+  const ModifierKey *modifier = FindModifier(keyCode);
+  if (modifier && down == held) return;
+  if (down) heldKeys_.insert(keyCode);
+  else heldKeys_.erase(keyCode);
+
+  CGEventRef event = CGEventCreateKeyboardEvent(source_, keyCode, down);
+  if (!event) return;
+  // Hardware reports modifier keys as flag changes; apps read the state from the flags.
+  if (modifier) CGEventSetType(event, kCGEventFlagsChanged);
+  else if (down && held) CGEventSetIntegerValueField(event, kCGKeyboardEventAutorepeat, 1);
+  Post(event);
+}
+
+void DisplayInput::Close() {
+  if (closed_) return;
+  constexpr MouseButton kButtons[] = {MouseButton::Left, MouseButton::Right, MouseButton::Middle};
+  for (MouseButton button : kButtons) {
+    if (!buttons_[(int)button]) continue;
+    buttons_[(int)button] = false;
+    PostMouse(ButtonEventType(button, false), ToCGButton(button), 1);
+  }
+  // Non-modifier keys first, so the last ones go up with the modifiers they were pressed with.
+  std::vector<uint16_t> keys(heldKeys_.begin(), heldKeys_.end());
+  for (int pass = 0; pass < 2; pass++) {
+    for (uint16_t keyCode : keys) {
+      if ((FindModifier(keyCode) != nullptr) == (pass == 1)) Key(keyCode, false);
+    }
+  }
+  closed_ = true;
+}
+
+}  // namespace lobestream

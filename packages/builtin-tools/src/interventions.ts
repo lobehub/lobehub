@@ -1,4 +1,5 @@
 import type { BuiltinIntervention } from '@lobechat/types';
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 
 /**
  * Builtin tools interventions registry
@@ -46,7 +47,10 @@ export const getBuiltinIntervention = (
 ): BuiltinIntervention | undefined => {
   if (!identifier || !apiName) return undefined;
 
-  const toolset = builtinToolInterventions[identifier];
+  // Calls persisted before a tool was renamed still carry its legacy id.
+  const toolset =
+    builtinToolInterventions[identifier] ??
+    builtinToolInterventions[normalizeBuiltinToolIdentifier(identifier)];
   if (!toolset) return undefined;
 
   return toolset[apiName];

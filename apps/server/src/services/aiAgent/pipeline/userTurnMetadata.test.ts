@@ -31,6 +31,22 @@ describe('buildUserTurnMetadata', () => {
     ).not.toHaveProperty('sourceDevice');
   });
 
+  it('stamps the server send time and never keeps one the composer metadata carried', () => {
+    const sentAt = { time: '2026-12-11T23:52:07+08:00', timezone: 'Asia/Shanghai' };
+    expect(
+      buildUserTurnMetadata({
+        composerMetadata: { sentAt: { time: '2000-01-01T00:00:00+00:00', timezone: 'UTC' } } as any,
+        sentAt,
+        trigger: RequestTrigger.Chat,
+      }),
+    ).toEqual({ sentAt, trigger: RequestTrigger.Chat });
+    expect(
+      buildUserTurnMetadata({
+        composerMetadata: { sentAt: { time: '2000-01-01T00:00:00+00:00', timezone: 'UTC' } } as any,
+      }),
+    ).not.toHaveProperty('sentAt');
+  });
+
   it('drops a trigger outside RequestTrigger', () => {
     expect(buildUserTurnMetadata({ trigger: 'not-a-trigger' })).toEqual({});
   });

@@ -211,6 +211,15 @@ beforeEach(() => {
 });
 
 describe('registerWorksForOperation', () => {
+  it('hands the loaded operation tree to the caller before the scan', async () => {
+    mockListPlugins.mockResolvedValue([]);
+    const onOperationTreeLoaded = vi.fn();
+
+    await registerWorksForOperation(baseParams, { onOperationTreeLoaded });
+
+    expect(onOperationTreeLoaded).toHaveBeenCalledWith([rootOp]);
+  });
+
   it('fills the cost of agent-written Works even when the run left no plugin records', async () => {
     mockListPlugins.mockResolvedValue([]);
 
@@ -742,6 +751,32 @@ describe('registerWorksForOperation', () => {
 
       expect(mockExportAndUploadFile).toHaveBeenCalledTimes(1);
     });
+
+    it.each(['topic-1', 'another'])(
+      'only reuses visitor-funded exports from the run topic (%s)',
+      async (topic) => {
+        const row = exportRow('bb', '/workspace/report.docx');
+        mockListPlugins.mockResolvedValue([
+          { ...row, state: { ...row.state, fileId: ownedFile.id } },
+        ]);
+        const visitorFileOwner = { userId: 'visitor-1', workspaceId: 'ws' };
+        mockFindFileById.mockResolvedValue({
+          ...ownedFile,
+          ...visitorFileOwner,
+          url: `visitor-exports/${topic}/${base(ownedFile.url)}`,
+        });
+        const agentShareVisitor = {
+          shareId: 'share-1',
+          visitorScope: { provider: 'provider', workspaceId: 'ws' },
+          visitorUserId: 'visitor-1',
+        };
+        await registerWorksForOperation({ ...baseParams, agentShareVisitor });
+        expect(mockCreateSandboxService).toHaveBeenCalledWith(
+          expect.objectContaining({ visitorFileOwner, userId: 'user-1' }),
+        );
+        expect(mockExportAndUploadFile).toHaveBeenCalledTimes(topic === 'topic-1' ? 0 : 1);
+      },
+    );
 
     it('re-exports with share provenance for a share visitor run', async () => {
       mockListPlugins.mockResolvedValue([skillsExportRow('bb', '/workspace/report.docx')]);

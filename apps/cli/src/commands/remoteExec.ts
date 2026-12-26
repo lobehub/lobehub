@@ -1,8 +1,9 @@
 import type { Command } from 'commander';
 
 import { resolveToken } from '../auth/resolveToken';
-import { runRemoteDeviceExec } from '../device/execRelay';
+import { resolveExecToken } from '../device/execToken';
 import { describeDeviceGatewayFailure, resolveCliDeviceGateway } from '../device/gatewayEndpoint';
+import { pooledRunRemoteDeviceExec } from '../device/rbepPool';
 import { log } from '../utils/logger';
 
 export interface RemoteExecCliOptions {
@@ -78,15 +79,31 @@ export async function executeRemoteDeviceCommand(params: {
     return;
   }
 
+  // A workspace exec needs a token the server binds to this device after
+  // checking the caller may operate it (see `resolveExecToken`).
+  let execToken: string;
   try {
-    const code = await runRemoteDeviceExec({
+    execToken = await resolveExecToken(
+      auth,
+      { deviceId: params.deviceId, workspaceId: params.workspaceId },
+      // Shown to the device's managers if the caller has to ask for exec.
+      { command: params.argv.join(' ') },
+    );
+  } catch (err) {
+    log.error(`Could not get an exec token for this device: ${(err as Error).message}`);
+    process.exit(1);
+    return;
+  }
+
+  try {
+    const code = await pooledRunRemoteDeviceExec({
       argv: params.argv,
       cwd: params.cwd,
       deviceId: params.deviceId,
       env: params.env,
       gatewayUrl: gw.endpoint.url,
       onConnected: params.onConnected,
-      token: auth.token,
+      token: execToken,
       tty: params.tty,
       workspaceId: params.workspaceId,
     });

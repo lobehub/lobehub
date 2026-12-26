@@ -65,7 +65,7 @@ describe('MiniMax TTS model cards', () => {
   });
 
   it.each(minimaxTTSModels.map((card) => [card.id, card]))(
-    '%s declares valid params, voices and CNY per-character pricing',
+    '%s declares valid params, voices and USD per-character pricing',
     (id, card) => {
       const params = validateTTSModelParamsSchema(card.parameters);
       expect(params.speed).toMatchObject({ max: 2, min: 0.5 });
@@ -81,13 +81,14 @@ describe('MiniMax TTS model cards', () => {
       expect(new Set(voiceIds).size).toBe(voiceIds.length);
       for (const voice of card.voices!) expect(() => TTSVoiceSchema.parse(voice)).not.toThrow();
 
-      // ¥3.5 (HD) / ¥2 (Turbo) per 10k characters
+      // $100 (HD) / $60 (Turbo) per 1M characters (international API list price)
+      expect(card.isOfficial).toBe(true);
       expect(card.pricing).toEqual({
-        currency: 'CNY',
+        currency: 'USD',
         units: [
           {
             name: 'textInput',
-            rate: id.endsWith('-hd') ? 350 : 200,
+            rate: id.endsWith('-hd') ? 100 : 60,
             strategy: 'fixed',
             unit: 'millionCharacters',
           },
@@ -266,6 +267,8 @@ describe('Google Gemini TTS model cards', () => {
   });
 
   it('bills text input and audio output per million tokens', () => {
+    for (const card of googleTTSModels) expect(card.isOfficial).toBe(true);
+
     const units = Object.fromEntries(
       googleTTSModels.map((card) => [
         card.id,

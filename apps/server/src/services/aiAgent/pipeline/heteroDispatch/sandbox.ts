@@ -12,6 +12,7 @@ import {
 } from '../../helpers/heteroErrors';
 import { finalizeHeteroDispatchError } from '../finalizeHeteroDispatchError';
 import type { PreparedHeteroRun } from './prepare';
+import { buildRunAccountRecord, recordRunAccount } from './runAccountRecord';
 import type { HeteroDispatchDeps, HeteroDispatchInput, HeteroRun } from './types';
 import { failHeteroDispatch } from './utils';
 
@@ -124,6 +125,7 @@ export const spawnInCloudSandbox = async (
   params: {
     /** The sender may not use the agent's device, which is why this run landed here. */
     deviceAccessDenied?: boolean;
+    disabledCredentialKeys?: string[];
     heteroType: HeteroDispatchInput['heteroType'];
     prepared: PreparedHeteroRun;
   },
@@ -142,6 +144,18 @@ export const spawnInCloudSandbox = async (
     return failHeteroDispatch(deps, run, { detail: message, message }, { error: message, message });
   }
 
+  // The provider injects its required login credential automatically.
+  // Refuse the launch before that happens if the agent opted out.
+  if (
+    SANDBOX_AGENT_CREDENTIALS[heteroType]?.some((key) =>
+      params.disabledCredentialKeys?.includes(key),
+    )
+  ) {
+    const message =
+      'The required cloud sandbox credential is disabled for this agent. Enable it in the agent’s Credentials settings to continue.';
+    return failHeteroDispatch(deps, run, { detail: message, message }, { error: message, message });
+  }
+
   // Cloud sandbox path — only for sandbox-provisioned local CLI agents.
   // Remote agents (openclaw / hermes) always require a bound device.
   // The entitlement rides on the trust token; without it the execution
@@ -157,7 +171,12 @@ export const spawnInCloudSandbox = async (
   // Mint a user-scoped `cli-sandbox` token instead (still `sub: userId`,
   // ownership-gated on heteroIngest/heteroFinish) with a run-length TTL
   // so it outlives a multi-hour run.
-  const sandboxJwt = await signUserJWT(deps.userId, '4h');
+  // Keep the sandbox's user routes. Its Channel grant is bound to this one
+  // operation and issued under the very same policy as a device run.
+  const sandboxJwt = prepared.channelPost
+    ? await signUserJWT(deps.userId, '4h', { channelPostOperationId: operationId })
+    : await signUserJWT(deps.userId, '4h');
+  const scheduledAt = new Date();
   spawnHeteroSandbox({
     ...heteroParams,
     agentType: heteroType as 'claude-code' | 'codex',
@@ -207,6 +226,7 @@ export const spawnInCloudSandbox = async (
       topicId,
     }).catch((finalizeErr) => log('execAgent: sandbox-failure finalize failed: %O', finalizeErr));
   });
+  await recordRunAccount(deps, operationId, buildRunAccountRecord({ sandbox: true, scheduledAt }));
 
   return undefined;
 };

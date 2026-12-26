@@ -82,7 +82,7 @@ const ThreadCard = ({ number, onClose, thread }: ThreadCardProps) => {
   const board = useBoard();
   const artboardId = board.artboard.id;
   const [settling, setSettling] = useState(false);
-  const submitBatch = useSubmitBatch();
+  const submitBatch = useSubmitBatch(board);
   const question = isQuestion(thread);
   const answered = question && isAnswered(thread);
   const resolved = !!thread.resolvedAt;

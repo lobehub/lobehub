@@ -126,8 +126,8 @@ const InputFallback = memo<InputFallbackProps>(
             justify="space-between"
           >
             <Flexbox horizontal align="center" gap={4}>
-              <DeviceSelectSkeleton />
               <ActionIcon disabled icon={PlusIcon} size={'small'} title={t('loading')} />
+              <DeviceSelectSkeleton />
             </Flexbox>
             <ActionIcon
               disabled

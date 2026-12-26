@@ -93,7 +93,7 @@ export const getDeviceMcpManifest = async ({
     const rawTools =
       deviceGateway.isConfigured || params.type === 'stdio'
         ? await listMcpToolsOnDevice({ mcpApps, params, serverDB, userId })
-        : await mcpService.listRawTools(params, { mcpApps });
+        : await mcpService.listRawTools(params, { mcpApps, owner: { userId, workspaceId } });
 
     return mcpService.buildStreamableMcpManifest(
       connection.identifier,

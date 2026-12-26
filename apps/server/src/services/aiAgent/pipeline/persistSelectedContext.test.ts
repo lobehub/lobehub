@@ -13,9 +13,15 @@ it('persists explicit selections once and keeps an existing persisted body on re
   const options = {
     message,
     update,
-    skills: [{ identifier: 'review', name: 'Review', content: 'EXACT SKILL' }],
+    skills: [{ content: 'EXACT SKILL', description: '', identifier: 'review', name: 'Review' }],
     manifests: [
-      { identifier: 'search', api: [], systemRole: 'EXACT TOOL', type: 'builtin' as const },
+      {
+        api: [],
+        identifier: 'search',
+        meta: {},
+        systemRole: 'EXACT TOOL',
+        type: 'builtin' as const,
+      },
     ],
   };
   await persistSelectedContext(options);
@@ -23,7 +29,7 @@ it('persists explicit selections once and keeps an existing persisted body on re
   expect(message.content.match(/EXACT TOOL/g)).toHaveLength(1);
   await persistSelectedContext({
     ...options,
-    skills: [{ identifier: 'review', name: 'Review', content: 'CHANGED' }],
+    skills: [{ content: 'CHANGED', description: '', identifier: 'review', name: 'Review' }],
   });
   expect(update).toHaveBeenCalledTimes(1);
   expect(message.content).not.toContain('CHANGED');
@@ -40,7 +46,7 @@ it('does not update the in-memory input or dispatch after a failed persistence',
     persistSelectedContext({
       message,
       update: async () => ({ success: false }),
-      skills: [{ identifier: 'review', name: 'Review', content: 'body' }],
+      skills: [{ content: 'body', description: '', identifier: 'review', name: 'Review' }],
     }),
   ).rejects.toThrow();
   expect(message.content).toBe('review');

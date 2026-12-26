@@ -6,7 +6,6 @@ import { UserMemoryInjector } from '../UserMemoryInjector';
 const testContextMemory = () => ({
   memories: {
     contexts: [{ description: 'Test', id: 'ctx-1', title: 'Test' }],
-    experiences: [],
     preferences: [],
   },
 });
@@ -14,7 +13,6 @@ const testContextMemory = () => ({
 const emptyMemoryInput = () => ({
   memories: {
     contexts: [],
-    experiences: [],
     preferences: [],
   },
 });
@@ -41,7 +39,6 @@ describe('UserMemoryInjector', () => {
           contexts: [
             { description: 'Test context description', id: 'ctx-1', title: 'Test Context' },
           ],
-          experiences: [],
           preferences: [],
         },
       });
@@ -104,26 +101,6 @@ describe('UserMemoryInjector', () => {
             { description: 'Context 1 description', id: 'ctx-1', title: 'Context 1' },
             { description: 'Context 2 description', id: 'ctx-2', title: 'Context 2' },
           ],
-          experiences: [],
-          preferences: [],
-        },
-      });
-
-      const context = createContext([{ content: 'Hello', id: 'user-1', role: 'user' }]);
-
-      const result = await provider.process(context);
-
-      expect(result.messages[0].content).toMatchSnapshot();
-    });
-
-    it('should inject experiences correctly', async () => {
-      const provider = new UserMemoryInjector({
-        memories: {
-          contexts: [],
-          experiences: [
-            { id: 'exp-1', keyLearning: 'Learning 1', situation: 'Situation 1' },
-            { id: 'exp-2', keyLearning: 'Learning 2', situation: 'Situation 2' },
-          ],
           preferences: [],
         },
       });
@@ -139,7 +116,6 @@ describe('UserMemoryInjector', () => {
       const provider = new UserMemoryInjector({
         memories: {
           contexts: [],
-          experiences: [],
           preferences: [
             { conclusionDirectives: 'Prefer TypeScript', id: 'pref-1' },
             { conclusionDirectives: 'Use dark mode', id: 'pref-2' },
@@ -158,7 +134,6 @@ describe('UserMemoryInjector', () => {
       const provider = new UserMemoryInjector({
         memories: {
           contexts: [{ description: 'Context desc', id: 'ctx-1', title: 'Context' }],
-          experiences: [{ id: 'exp-1', keyLearning: 'Learning', situation: 'Situation' }],
           preferences: [{ conclusionDirectives: 'Preference', id: 'pref-1' }],
         },
       });
@@ -174,7 +149,6 @@ describe('UserMemoryInjector', () => {
       const provider = new UserMemoryInjector({
         memories: {
           contexts: [],
-          experiences: [],
           identities: [
             {
               capturedAt: '2025-02-23T10:30:00.000Z',
@@ -201,7 +175,6 @@ describe('UserMemoryInjector', () => {
       const provider = new UserMemoryInjector({
         memories: {
           contexts: [],
-          experiences: [],
           persona: {
             narrative: 'A senior engineer who loves TypeScript and open-source development.',
             tagline: 'Senior OSS engineer',
@@ -221,7 +194,6 @@ describe('UserMemoryInjector', () => {
       const provider = new UserMemoryInjector({
         memories: {
           contexts: [{ description: 'Context desc', id: 'ctx-1', title: 'Context' }],
-          experiences: [{ id: 'exp-1', keyLearning: 'Learning', situation: 'Situation' }],
           persona: {
             narrative: 'A product designer turned engineer.',
             tagline: 'Design-minded engineer',
@@ -243,7 +215,6 @@ describe('UserMemoryInjector', () => {
       const provider = new UserMemoryInjector({
         memories: {
           contexts: [{ description: null, id: undefined, title: null }],
-          experiences: [{ id: undefined, keyLearning: null, situation: null }],
           preferences: [{ conclusionDirectives: null, id: undefined }],
         },
       });

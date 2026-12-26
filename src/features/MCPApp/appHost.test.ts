@@ -24,7 +24,7 @@ const {
   getAppToolCallPolicy: vi.fn(),
   invokeMcpToolCall: vi.fn(),
   sendMessage: vi.fn(),
-  activeWorkspaceId: vi.fn(() => null),
+  activeWorkspaceId: vi.fn((): string | null => null),
 }));
 
 vi.mock('@/services/mcp', () => ({ mcpService: { invokeMcpToolCall } }));
@@ -119,7 +119,7 @@ const setup = ({
       method: 'ui/message',
       params: { content: [{ text, type: 'text' }], role: 'user' },
     });
-  const call = (id: number, city: string) =>
+  const call = (id: number, city?: string) =>
     fromView({ id, method: 'tools/call', params: { arguments: { city }, name: 'get_forecast' } });
 
   return {
@@ -697,7 +697,7 @@ describe('a view that is leaving', () => {
         identifier: 'weather-demo',
         isDark: false,
         lifecycle: {
-          getDisplayContext: () => ({}),
+          getDisplayContext: () => ({ availableDisplayModes: ['inline'], displayMode: 'inline' }),
           onRequestDisplayMode: (mode) => mode,
           onTeardown: vi.fn(),
           onUpdateModelContext,

@@ -9,9 +9,17 @@ import { KnowledgeBaseModel } from '@/database/models/knowledgeBase';
 import { DocumentHistoryService } from '../history';
 import { DocumentService } from '../index';
 
-const { checkDocumentCharLimit } = vi.hoisted(() => ({ checkDocumentCharLimit: vi.fn() }));
+const { checkDocumentCharLimit, checkDocumentCountLimit } = vi.hoisted(() => ({
+  checkDocumentCharLimit: vi.fn(),
+  checkDocumentCountLimit: vi.fn(),
+}));
 
-vi.mock('@/business/server/document/writeLimit', () => ({ checkDocumentCharLimit }));
+vi.mock('@/business/server/document/countLimit', () => ({
+  checkDocumentCountLimit,
+}));
+vi.mock('@/business/server/document/writeLimit', () => ({
+  checkDocumentCharLimit,
+}));
 vi.mock('@/server/modules/AgentRuntime/redis', () => ({ getAgentRuntimeRedisClient: () => null }));
 vi.mock('@/server/services/resourceEvents', () => ({ publishResourceEvent: vi.fn() }));
 vi.mock('@/database/models/document');
@@ -31,6 +39,7 @@ const refuse = () => checkDocumentCharLimit.mockResolvedValue({ allowed: false, 
 
 describe('DocumentService per-document character limit', () => {
   const documentModel = {
+    countPersonalAuthoredDocuments: vi.fn(),
     create: vi.fn(),
     findById: vi.fn(),
     update: vi.fn(),
@@ -43,6 +52,8 @@ describe('DocumentService per-document character limit', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     checkDocumentCharLimit.mockResolvedValue({ allowed: true });
+    checkDocumentCountLimit.mockResolvedValue({ allowed: true });
+    documentModel.countPersonalAuthoredDocuments.mockResolvedValue(0);
     documentModel.create.mockResolvedValue({ id: 'doc-1' });
     documentModel.findById.mockResolvedValue({
       content: '12345678901234',
@@ -204,6 +215,45 @@ describe('DocumentService per-document character limit', () => {
       await service().updateDocument('doc-1', { editorData: { root: {} } });
 
       expect(checkDocumentCharLimit).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('total document count limit', () => {
+    it('refuses creating a new document when the count limit is reached, while leaving updates allowed', async () => {
+      checkDocumentCountLimit.mockResolvedValue({ actual: 25, allowed: false, limit: 10 });
+
+      await expect(
+        service().createDocument({ content: 'hello', title: 'T' }),
+      ).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+      });
+      expect(documentModel.create).not.toHaveBeenCalled();
+
+      await expect(service().updateDocument('doc-1', { content: 'edited' })).resolves.toBeDefined();
+      expect(documentModel.update).toHaveBeenCalled();
+    });
+
+    it('lets folder creation proceed even when the document count limit is reached', async () => {
+      checkDocumentCountLimit.mockResolvedValue({ actual: 25, allowed: false, limit: 10 });
+
+      await service().createDocument({ fileType: 'custom/folder', title: 'Archive' });
+
+      expect(checkDocumentCountLimit).not.toHaveBeenCalled();
+      expect(documentModel.create).toHaveBeenCalled();
+    });
+
+    it('checks a batch once with the total non-folder count before inserting', async () => {
+      await service().createDocuments([
+        { fileType: 'custom/folder', title: 'Folder' },
+        { content: 'a', title: 'Doc A' },
+        { content: 'b', title: 'Doc B' },
+      ]);
+
+      expect(checkDocumentCountLimit).toHaveBeenCalledTimes(1);
+      expect(checkDocumentCountLimit).toHaveBeenCalledWith(
+        expect.objectContaining({ addingCount: 2, userId: 'user-1', workspaceId: 'ws-1' }),
+      );
+      expect(documentModel.create).toHaveBeenCalledTimes(3);
     });
   });
 });

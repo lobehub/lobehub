@@ -23,7 +23,7 @@ export const goalRuntime: ServerRuntimeRegistration = {
     if (!context.userId || !context.serverDB) {
       throw new Error('userId and serverDB are required for Goal tool execution');
     }
-    const { agentId, serverDB, userId, workspaceId } = context;
+    const { agentId, serverDB, topicId, userId, workspaceId } = context;
 
     return {
       createGoal: async (args: {
@@ -64,6 +64,8 @@ export const goalRuntime: ServerRuntimeRegistration = {
             problemDescription: args.instruction,
             requirement: buildGoalRequirement(args.name, drafts, args.instruction),
             title: args.name,
+            // The goal page opens this conversation by default.
+            topicId,
           });
           // The TRPC `goal.create` route queues this; calling the service
           // directly does not. Without it the "the server will pick it up"

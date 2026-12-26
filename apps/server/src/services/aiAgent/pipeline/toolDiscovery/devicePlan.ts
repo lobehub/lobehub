@@ -3,6 +3,7 @@ import type { DeviceUnavailableErrorData } from '@lobechat/device-gateway-client
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 
+import { shareGateGrantsCloudSandbox } from '@/business/server/agent-share/gate';
 import {
   isDeviceCapablePlan,
   isDeviceLockedPlan,
@@ -18,7 +19,6 @@ import {
 import { getSandboxDeployment } from '@/server/services/sandbox/deployment';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
-import { shareGateGrantsCloudSandbox } from '../../shareGate';
 import type { ExecRunContext } from '../../types';
 import { traceDiscoveryStage } from '../discoveryTracing';
 import type { ToolDiscoveryDeps, ToolDiscoveryInput } from './types';
@@ -97,7 +97,15 @@ export const resolveDevicePlan = async (
     requestedDeviceId,
     requireDevice,
   } = input;
-  const { boundDeviceId, gatewayConfigured, onlineDevices, soleOwnDeviceId } = devices;
+  const { boundDeviceId, gatewayConfigured, soleOwnDeviceId } = devices;
+  // A share visitor's run sees only the devices its grant names: the one cloud machine they have a
+  // fence on, or else the creator's own computers. Dispatch refuses any other (`resolveVisitorDeviceRoute`).
+  const visitorFence = shareGate?.visitorFence;
+  const onlineDevices = shareGate
+    ? devices.onlineDevices.filter((device) =>
+        visitorFence ? device.deviceId === visitorFence.deviceId : !device.managed,
+      )
+    : devices.onlineDevices;
   const onlineDeviceIds = onlineDevices.map((device) => device.deviceId);
 
   // A bound managed cloud device that is offline is woken instead of leaving
@@ -106,7 +114,9 @@ export const resolveDevicePlan = async (
     gatewayConfigured && canUseDevice
       ? await findWakeableManagedDevices(
           { db: deps.db, userId: deps.userId, workspaceId: deps.workspaceId },
-          [requestedDeviceId, agentConfig.agencyConfig?.boundDeviceId, localDeviceId],
+          shareGate
+            ? [visitorFence?.deviceId]
+            : [requestedDeviceId, agentConfig.agencyConfig?.boundDeviceId, localDeviceId],
           onlineDeviceIds,
         )
       : [];
@@ -140,7 +150,7 @@ export const resolveDevicePlan = async (
     // Start the device after the response, without holding the request: the
     // first step is an LLM call, and device tools wait for it (or answer
     // `DEVICE_WAKING`) until it is online.
-    afterUnscoped(() => wakeManagedDevice(deps.userId, wakingDevice));
+    afterUnscoped(() => wakeManagedDevice(deps.userId, wakingDevice, { source: 'run_prewake' }));
     log('execAgent: waking managed device %s for this run', wakingDevice.deviceId);
   }
   // Persist a visible assistant error and fail the RPC before tool/runtime

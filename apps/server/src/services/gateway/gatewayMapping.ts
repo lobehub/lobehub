@@ -2,6 +2,9 @@
  * Translation between bot-provider / messenger-link rows and the message
  * gateway: connect payloads out, connection status in.
  */
+import { resolveLarkWebhookToken } from '@lobechat/chat-adapter-feishu';
+import { resolveWechatWebhookToken } from '@lobechat/chat-adapter-wechat';
+
 import type { DecryptedMessengerAccountLink } from '@/database/models/messengerAccountLink';
 import { gatewayEnv } from '@/envs/gateway';
 import type { BotRuntimeStatus } from '@/types/botRuntimeStatus';
@@ -79,6 +82,48 @@ export const resolveBotGatewayCapabilities = (
 });
 
 /**
+ * Add the token the gateway must stamp on every event it forwards to the
+ * platform webhook. Those webhook URLs are public; the adapters reject events
+ * without the token, so a connection that lacks it would silently stop
+ * delivering messages.
+ *
+ * - Feishu / Lark: the gateway injects `credentials.verificationToken` into the
+ *   forwarded payload's `header.token`.
+ * - WeChat: the gateway sends `credentials.webhookToken` as a Bearer token.
+ */
+export const withInboundWebhookToken = (
+  platform: string,
+  credentials: Record<string, string>,
+): Record<string, string> => {
+  switch (platform) {
+    case 'feishu':
+    case 'lark': {
+      if (!credentials.appSecret) return credentials;
+      return {
+        ...credentials,
+        verificationToken: resolveLarkWebhookToken({
+          appSecret: credentials.appSecret,
+          verificationToken: credentials.verificationToken,
+        }),
+      };
+    }
+    case 'wechat': {
+      if (!credentials.botToken) return credentials;
+      return {
+        ...credentials,
+        webhookToken: resolveWechatWebhookToken({
+          botToken: credentials.botToken,
+          webhookToken: credentials.webhookToken,
+        }),
+      };
+    }
+    default: {
+      return credentials;
+    }
+  }
+};
+
+/**
  * The connect payload for one bot-channel provider.
  *
  * Extracted because two callers build it now: the periodic reconcile, which
@@ -102,7 +147,7 @@ export const buildBotProviderConnectConfig = ({
   capabilities: resolveBotGatewayCapabilities(provider.settings),
   connectionId: provider.id,
   connectionMode,
-  credentials: provider.credentials,
+  credentials: withInboundWebhookToken(platform, provider.credentials),
   platform,
   userId: provider.userId,
   webhookPath: `/api/agent/webhooks/${platform}/${provider.applicationId}`,

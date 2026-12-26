@@ -63,6 +63,8 @@ export const buildTtsParams = (options: TtsCommandOptions): Record<string, unkno
   };
 };
 
+export const DEFAULT_TTS_MODEL = 'gemini-3.8-flash-tts';
+
 export function registerTtsCommand(parent: Command) {
   parent
     .command('tts <text>')
@@ -80,7 +82,9 @@ export function registerTtsCommand(parent: Command) {
     .option('--sample-rate <hz>', 'Output sample rate in Hz')
     .option('--instructions <text>', 'Style instructions, for models that accept them')
     .option('--params <json>', 'Extra standard TTS params as a JSON object')
-    .option('-m, --model <model>', 'Model ID (provider/model format)', 'tts-1')
+    // Not an OpenAI model: OpenAI shuts down tts-1, tts-1-hd and gpt-4o-mini-tts on
+    // 2027-01-06, and its replacement no longer runs on /audio/speech.
+    .option('-m, --model <model>', 'Model ID (provider/model format)', DEFAULT_TTS_MODEL)
     .option(
       '-p, --provider <provider>',
       "Provider name (default: the model prefix, else the built-in model's provider)",

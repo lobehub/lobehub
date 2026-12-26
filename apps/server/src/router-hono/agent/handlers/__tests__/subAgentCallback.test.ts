@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { SubAgentBridgeUndeliverableError } from '@/server/services/agentRuntime/AgentRuntimeService/subAgentBridgeError';
+
 import { subAgentCallback } from '../subAgentCallback';
 
 const mockCompleteSubAgentBridge = vi.fn();
@@ -191,4 +193,29 @@ describe('subAgentCallback handler', () => {
     expect(res.status).toBe(500);
     expect(getCaptures()[0].body).toEqual({ error: 'redis down' });
   });
+
+  it.each(['placeholder_gone', 'parent_ended'] as const)(
+    'answers a permanent 4xx QStash will not redeliver when the result is undeliverable (%s)',
+    async (reason) => {
+      mockCompleteSubAgentBridge.mockRejectedValue(
+        new SubAgentBridgeUndeliverableError(reason, {
+          parentOperationId: 'op-parent-1',
+          toolMessageId: 'msg-tool-1',
+        }),
+      );
+      const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+      const { ctx } = buildContext({ body: validBody });
+
+      const res = await subAgentCallback(ctx);
+
+      // 489 + this header is the one non-2xx QStash does not retry.
+      expect(res.status).toBe(489);
+      expect(res.headers.get('Upstash-NonRetryable-Error')).toBe('true');
+      expect(await res.json()).toMatchObject({ reason, retryable: false });
+      expect(info).toHaveBeenCalledWith(
+        `[agent/subagent-callback] not delivered (status=489, operationId=op-child-1, parentOperationId=op-parent-1, toolMessageId=msg-tool-1, reason=${reason})`,
+      );
+      info.mockRestore();
+    },
+  );
 });

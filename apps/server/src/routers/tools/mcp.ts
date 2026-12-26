@@ -18,7 +18,7 @@ import { type ToolCallContent } from '@/libs/mcp';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase, telemetry } from '@/libs/trpc/lambda/middleware';
 import { FileService } from '@/server/services/file';
-import { mcpService } from '@/server/services/mcp';
+import { mcpService, type McpSessionOwner } from '@/server/services/mcp';
 import { processContentBlocks } from '@/server/services/mcp/contentProcessor';
 import { McpElicitationService } from '@/server/services/mcp/elicitation/McpElicitationService';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
@@ -76,6 +76,12 @@ const mcpProcedure = wsCompatProcedure
     });
   });
 
+/** Cached MCP sessions are kept per user and workspace. */
+const sessionOwner = (ctx: { userId: string; workspaceId?: string | null }): McpSessionOwner => ({
+  userId: ctx.userId,
+  workspaceId: ctx.workspaceId,
+});
+
 export const mcpRouter = router({
   getStreamableMcpServerManifest: mcpProcedure
     .input(GetStreamableMcpServerManifestInputSchema)
@@ -87,32 +93,32 @@ export const mcpRouter = router({
         input.auth,
         input.headers,
         // With MCP Apps on, the tools only views call are listed and kept too
-        { mcpApps: await isMcpAppsEnabled(ctx.userId) },
+        { mcpApps: await isMcpAppsEnabled(ctx.userId), owner: sessionOwner(ctx) },
       );
     }),
   // --- MCP Interaction ---
   // listTools now accepts MCPClientParams directly
   listTools: mcpProcedure
     .input(mcpClientParamsSchema) // Use the unified schema
-    .query(async ({ input }) => {
+    .query(async ({ ctx, input }) => {
       // Pass the validated MCPClientParams to the service
-      return await mcpService.listTools(input);
+      return await mcpService.listTools(input, sessionOwner(ctx));
     }),
 
   // listResources now accepts MCPClientParams directly
   listResources: mcpProcedure
     .input(mcpClientParamsSchema) // Use the unified schema
-    .query(async ({ input }) => {
+    .query(async ({ ctx, input }) => {
       // Pass the validated MCPClientParams to the service
-      return await mcpService.listResources(input);
+      return await mcpService.listResources(input, sessionOwner(ctx));
     }),
 
   // listPrompts now accepts MCPClientParams directly
   listPrompts: mcpProcedure
     .input(mcpClientParamsSchema) // Use the unified schema
-    .query(async ({ input }) => {
+    .query(async ({ ctx, input }) => {
       // Pass the validated MCPClientParams to the service
-      return await mcpService.listPrompts(input);
+      return await mcpService.listPrompts(input, sessionOwner(ctx));
     }),
 
   /**
@@ -129,7 +135,7 @@ export const mcpRouter = router({
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Interactive views are turned off' });
       }
 
-      return await mcpService.readUiResource(input.params, input.uri);
+      return await mcpService.readUiResource(input.params, input.uri, sessionOwner(ctx));
     }),
 
   // callTool now accepts MCPClientParams, toolName, and args
@@ -251,7 +257,6 @@ export const mcpRouter = router({
                 ),
                 interactive: true,
                 timeoutMs: Math.max(1, Math.min(call.deadline - Date.now(), 120_000)),
-                scope: JSON.stringify([ctx.userId, ctx.workspaceId]),
               }
             : undefined,
           argsStr: input.args,
@@ -259,6 +264,7 @@ export const mcpRouter = router({
           fromApp: input.fromApp,
           fromEntrypoint: input.fromEntrypoint,
           mcpApps: await isMcpAppsEnabled(ctx.userId),
+          owner: sessionOwner(ctx),
           processContentBlocks: boundProcessContentBlocks,
           toolName: input.toolName,
         });

@@ -35,7 +35,6 @@ const alias = {
   // TODO: after refactor the errorResponse, we can remove it
   '@/utils/errorResponse': resolve(__dirname, './src/utils/errorResponse'),
   '@/utils/unzipFile': resolve(__dirname, './src/utils/unzipFile'),
-  '@/utils/server': resolve(__dirname, './src/utils/server'),
   // apps/auth sits outside the root tsconfig's include, so its files get no path
   // mapping from tsconfigPaths — pin the one server util its worker shares.
   '@/server/utils/serializeForHtml': resolve(__dirname, './apps/server/src/utils/serializeForHtml'),
@@ -178,7 +177,8 @@ export default defineConfig({
     // Worker threads start faster than the default forked processes: a third of
     // the files of each project ran ~30% (app) and ~20% (server) faster on the
     // CI runners, with the same results. `isolate: false` was faster still but
-    // broke 255 server files, and `vmThreads` crashed a worker.
+    // broke 255 server files, and `vmThreads` crashed a worker. The `server`
+    // project overrides this with `forks`; see there.
     pool: 'threads',
     // Vitest 4 removed `environmentMatchGlobs`; split the run into an `app`
     // (happy-dom) and a `server` (node) project instead. The server project
@@ -200,6 +200,13 @@ export default defineConfig({
         test: {
           name: 'server',
           environment: 'node',
+          // Server tests boot PGlite (Postgres compiled to WebAssembly) in every
+          // worker. With worker threads, all workers share one process, and V8
+          // intermittently aborts the whole run while freeing a worker's Wasm
+          // code (`Check failed: jit_page...` in
+          // `ThreadIsolation::UnregisterWasmAllocation`). Forked processes keep
+          // each worker's Wasm in its own process.
+          pool: 'forks',
           include: ['**/apps/server/**/*.{test,spec}.?(c|m)[jt]s?(x)'],
           // The app setup prepares a browser (jest-dom, IndexedDB, storage,
           // React stubs) that server tests never use; theirs is much lighter.

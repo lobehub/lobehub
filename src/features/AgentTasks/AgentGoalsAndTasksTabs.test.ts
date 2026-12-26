@@ -38,6 +38,18 @@ describe('goalsAndTasksTabPath', () => {
     );
     expect(goalsAndTasksTabPath('goals', 'agt_1')).toBe('/agent/agt_1/goals');
   });
+
+  it('scopes every tab to the project', () => {
+    expect(goalsAndTasksTabPath('tasks', undefined, { projectId: 'prj_1' })).toBe(
+      '/project/prj_1/tasks',
+    );
+    expect(goalsAndTasksTabPath('scheduled', undefined, { projectId: 'prj_1' })).toBe(
+      '/project/prj_1/tasks?collection=scheduled',
+    );
+    expect(goalsAndTasksTabPath('goals', undefined, { projectId: 'prj_1' })).toBe(
+      '/project/prj_1/goals',
+    );
+  });
 });
 
 describe('resolveGoalsAndTasksTabAction', () => {
@@ -60,6 +72,15 @@ describe('resolveGoalsAndTasksTabAction', () => {
       collection: 'tasks',
       type: 'collection',
     });
+  });
+
+  it("leaves a project's tasks page for the project's goals", () => {
+    expect(
+      resolveGoalsAndTasksTabAction('goals', {
+        projectId: 'prj_1',
+        switchesCollectionInPlace: true,
+      }),
+    ).toEqual({ path: '/project/prj_1/goals', type: 'navigate' });
   });
 
   it('still leaves the tasks page for goals', () => {

@@ -1,5 +1,6 @@
 import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
 import {
+  type ClientToolTiming,
   type ExecutionSnapshot,
   type ISnapshotStore,
   parseOperationId,
@@ -32,6 +33,8 @@ export interface HeteroFinalizeParams {
 /** Roll-up returned by {@link HeteroTraceRecorder.finalize}, fed into the
  * operation row's aggregate columns by `heteroFinish`. */
 export interface HeteroTraceTotals {
+  /** Wall time of the run's first model turn, its tool calls included. */
+  firstTurnMs: number | null;
   /**
    * The usage and cost fields below are null when the run's usage is unknown
    * (the Redis log could not be read at finalize), so a roll-up never records
@@ -89,6 +92,7 @@ interface HeteroSessionUsage {
 
 /** Fields the recorder keeps on the partial for itself; finalize never copies them. */
 interface HeteroPartial extends Partial<ExecutionSnapshot> {
+  heteroClientTimings?: ClientToolTiming[];
   /** JSON size of `heteroFallbackEvents`, kept so a batch need not re-measure the list. */
   heteroFallbackBytes?: number;
   /**
@@ -269,6 +273,23 @@ export class HeteroTraceRecorder {
     }
 
     await this.appendToPartial(this.store, operationId, events);
+  }
+
+  // Recorded as `caller_tool_response` events in the same log as the run's own
+  // events, so they reach the snapshot through every path a batch takes.
+  async recordCallerToolTimings(operationId: string, timings: ClientToolTiming[]): Promise<void> {
+    if (timings.length === 0) return;
+    const timestamp = Date.now();
+    await this.appendBatch(
+      operationId,
+      timings.map((clientTiming) => ({
+        data: { clientTiming },
+        operationId,
+        stepIndex: 0,
+        timestamp,
+        type: 'caller_tool_response' as const,
+      })),
+    );
   }
 
   /**
@@ -494,6 +515,9 @@ export class HeteroTraceRecorder {
 
       const snapshot: ExecutionSnapshot = {
         agentId,
+        ...(partial.heteroClientTimings?.length && {
+          clientToolTimings: partial.heteroClientTimings,
+        }),
         completedAt: Date.now(),
         completionReason: params.completionReason,
         error: params.error,
@@ -553,7 +577,9 @@ export class HeteroTraceRecorder {
       // With the log unreadable the partial's roll-up is a fragment (often no
       // steps at all), so it is reported as unknown rather than as zero.
       const known = <T>(value: T): T | null => (degraded ? null : value);
+      const firstStep = steps[0];
       const totals: HeteroTraceTotals = {
+        firstTurnMs: firstStep ? firstStep.completedAt - firstStep.startedAt : null,
         llmCalls: known(steps.filter(isModelTurn).length),
         model: partial.model ?? null,
         provider: partial.provider ?? null,
@@ -589,10 +615,24 @@ export class HeteroTraceRecorder {
     traced: Set<string>,
   ): boolean {
     let byIndex: Map<number, StepSnapshot> | undefined;
+    let folded = false;
     for (const event of events) {
       const key = eventKey(event);
       if (traced.has(key)) continue;
       traced.add(key);
+
+      if (event.type === 'caller_tool_response') {
+        const timing = (event.data as { clientTiming?: ClientToolTiming } | undefined)
+          ?.clientTiming;
+        if (timing?.callId) {
+          (partial.heteroClientTimings ??= []).push(timing);
+          folded = true;
+        }
+        continue;
+      }
+      // The producer's end event carries step 0 but belongs to no step: folded
+      // in, it would stretch the first turn to the end of the run.
+      if (event.type === 'agent_runtime_end') continue;
 
       if (!byIndex) {
         partial.steps ??= [];
@@ -603,7 +643,7 @@ export class HeteroTraceRecorder {
       partial.startedAt = Math.min(partial.startedAt ?? event.timestamp, event.timestamp);
       this.applyEvent(partial, byIndex, event);
     }
-    return byIndex !== undefined;
+    return folded || byIndex !== undefined;
   }
 
   private applyEvent(
@@ -678,6 +718,7 @@ export class HeteroTraceRecorder {
           step.toolsCalling = data.toolsCalling.map((t: any) => ({
             apiName: str(t?.apiName) ?? '',
             arguments: str(t?.arguments),
+            id: str(t?.id),
             identifier: str(t?.identifier) ?? str(t?.id) ?? '',
           }));
         }

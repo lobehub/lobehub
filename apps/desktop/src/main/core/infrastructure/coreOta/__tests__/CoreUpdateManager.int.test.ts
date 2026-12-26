@@ -3,8 +3,8 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { readPointer, writePointer } from '../../ota/pointer';
 import { sha256File } from '../manifest';
-import { readPointer, writePointer } from '../pointer';
 import { SAFE_VERSION } from '../store';
 import {
   ABI,

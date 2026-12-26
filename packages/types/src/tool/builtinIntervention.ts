@@ -57,6 +57,13 @@ export interface BuiltinInterventionProps<Arguments = any> {
    * @returns Cleanup function that withdraws the definition
    */
   registerRememberApproval?: (option: BuiltinRememberApproval) => () => void;
+  /**
+   * The host shows the conversation this card belongs to (the chat's input
+   * bar), so content the conversation already renders can be left out of the
+   * ask. Hosts without the conversation beside them (the global approval card)
+   * leave it unset and get the full card.
+   */
+  showsConversation?: boolean;
 }
 
 /** A tool's own "don't ask again for similar actions" step (see `registerRememberApproval`). */

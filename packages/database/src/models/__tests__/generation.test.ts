@@ -431,6 +431,7 @@ describe('GenerationModel', () => {
       expect(mockFileModelCreate).toHaveBeenCalledWith(
         {
           ...newFileData,
+          ref: { id: createdGeneration.id, type: 'generation' },
           source: FileSource.ImageGeneration,
         },
         true,
@@ -560,6 +561,7 @@ describe('GenerationModel', () => {
       expect(mockFileModelCreate).toHaveBeenCalledWith(
         {
           ...newFileData,
+          ref: { id: createdGeneration.id, type: 'generation' },
           source: FileSource.ImageGeneration,
           visibility: 'private',
         },
@@ -1066,6 +1068,7 @@ describe('GenerationModel', () => {
       expect(mockFileModelCreate).toHaveBeenCalledWith(
         {
           ...fileData,
+          ref: { id: createdGeneration.id, type: 'generation' },
           source: FileSource.ImageGeneration,
         },
         true,

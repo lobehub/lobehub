@@ -16,4 +16,19 @@ describe('lobeHubCliGuide', () => {
     expect(lobeHubCliGuide).toContain('`pnpm --package @lobehub/cli@latest dlx lh …`');
     expect(lobeHubCliGuide).toContain('`npx -y -p @lobehub/cli@latest lh …`');
   });
+
+  it('names the mcp alias and how a run asks for a connector', () => {
+    expect(lobeHubCliGuide).toContain('`lh mcp` (same as `lh connector`)');
+    expect(lobeHubCliGuide).toContain('`lh mcp request <identifier>');
+  });
+
+  it('documents lh device context and automatic <device_agent_files> on lh device exec', () => {
+    expect(lobeHubCliGuide).toContain('`lh device context <deviceId> [path]`');
+    expect(lobeHubCliGuide).toContain('`<device_agent_files>`');
+  });
+
+  it('documents one-time device passwords via lh device secret ask and type', () => {
+    expect(lobeHubCliGuide).toContain('`lh device secret ask --terminal <name>');
+    expect(lobeHubCliGuide).toContain('`lh device secret type <handle>');
+  });
 });

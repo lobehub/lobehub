@@ -1,4 +1,5 @@
 import { builtinToolIdentifiers } from '@lobechat/builtin-tools/identifiers';
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 
 /**
  * The `plugin` key naming a pending call's tab the way its card names it: two
@@ -8,14 +9,16 @@ import { builtinToolIdentifiers } from '@lobechat/builtin-tools/identifiers';
  */
 export const interventionTabLabelKey = ({
   apiName,
-  identifier,
+  identifier: calledIdentifier,
 }: {
   apiName: string;
   identifier: string;
-}) =>
-  builtinToolIdentifiers.includes(identifier)
+}) => {
+  const identifier = normalizeBuiltinToolIdentifier(calledIdentifier);
+  return builtinToolIdentifiers.includes(identifier)
     ? `builtins.${identifier}.apiName.${apiName}`
     : undefined;
+};
 
 /**
  * Tell apart tabs that would read the same: two calls of one action (two

@@ -27,13 +27,6 @@ const getStatus = (errorType: ILobeAgentRuntimeErrorType | ErrorType) => {
       return 401;
     }
 
-    case ChatErrorType.SubscriptionPlanLimit:
-    case ChatErrorType.WorkspaceFrozenByAdmin:
-    case ChatErrorType.WorkspaceFrozenByRiskControl:
-    case ChatErrorType.WorkspaceSubscriptionInactive: {
-      return 403;
-    }
-
     case ChatErrorType.SystemTimeNotMatchError: {
       return 400;
     }

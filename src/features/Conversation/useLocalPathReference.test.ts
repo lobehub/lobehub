@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { canReadLocalFileReferences, canRuntimeReachLocalMachine } from './useLocalPathReference';
+import {
+  canReadLocalFileReferences,
+  canRuntimeReachLocalMachine,
+  hasLocalPathReferenceScope,
+} from './useLocalPathReference';
 
 const base = {
   isHeterogeneous: false,
@@ -57,5 +61,19 @@ describe('canRuntimeReachLocalMachine', () => {
 
   it('uploads when the runtime cannot be resolved', () => {
     expect(canRuntimeReachLocalMachine({ gatewayConnected: true, runtime: undefined })).toBe(false);
+  });
+});
+
+describe('hasLocalPathReferenceScope', () => {
+  it('allows heterogeneous agents to reference dropped local paths even before picking a working directory', () => {
+    expect(hasLocalPathReferenceScope({ isHeterogeneous: true, workingDirectory: undefined })).toBe(
+      true,
+    );
+    expect(
+      hasLocalPathReferenceScope({ isHeterogeneous: false, workingDirectory: undefined }),
+    ).toBe(false);
+    expect(
+      hasLocalPathReferenceScope({ isHeterogeneous: false, workingDirectory: '/Users/dev/app' }),
+    ).toBe(true);
   });
 });

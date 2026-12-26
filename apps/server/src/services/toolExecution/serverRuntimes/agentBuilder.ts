@@ -18,6 +18,7 @@ import { AgentModel } from '@/database/models/agent';
 import { ConnectorModel } from '@/database/models/connector';
 import { PluginModel } from '@/database/models/plugin';
 import { AiInfraRepos } from '@/database/repositories/aiInfra';
+import { getResourceConfigAccess } from '@/server/routers/lambda/_helpers/resourceConfigGuard';
 import { AgentService } from '@/server/services/agent';
 import {
   installMarketplaceMcpConnector,
@@ -81,6 +82,28 @@ export const agentBuilderRuntime: ServerRuntimeRegistration = {
       userInfo: { userId, workspaceId: context.workspaceId },
     });
     const installScope = { serverDB: context.serverDB, userId, workspaceId: context.workspaceId };
+    /**
+     * The editing target comes from the conversation, so writes check it the
+     * same way the agent settings page does: only members who may edit the
+     * agent change its prompt, tools or profile. Outside a workspace it passes.
+     */
+    const checkEditable = async (agentId: string): Promise<ToolExecutionResult | undefined> => {
+      let access: Awaited<ReturnType<typeof getResourceConfigAccess>>;
+      try {
+        access = await getResourceConfigAccess(
+          { db: context.serverDB!, userId, workspaceId: context.workspaceId },
+          'agent',
+          agentId,
+        );
+      } catch (error) {
+        return handleError(error, 'Failed to check agent permissions');
+      }
+      if (access === 'full') return undefined;
+      if (access === 'none') return { content: `Agent "${agentId}" not found.`, success: false };
+      const message = `No permission to edit agent "${agentId}".`;
+      return { content: message, error: { message, type: 'Forbidden' }, success: false };
+    };
+
     const installMarketplaceConnector = (
       identifier: string,
       manifest: MarketMcpManifest,
@@ -186,6 +209,8 @@ export const agentBuilderRuntime: ServerRuntimeRegistration = {
       ): Promise<ToolExecutionResult> => {
         const agentId = ctx.editingAgentId;
         if (!agentId) return noEditingTargetResult;
+        const notEditable = await checkEditable(agentId);
+        if (notEditable) return notEditable;
 
         try {
           const agent = await agentModel.getAgentConfigById(agentId);
@@ -274,6 +299,8 @@ export const agentBuilderRuntime: ServerRuntimeRegistration = {
       ): Promise<ToolExecutionResult> => {
         const agentId = ctx.editingAgentId;
         if (!agentId) return noEditingTargetResult;
+        const notEditable = await checkEditable(agentId);
+        if (notEditable) return notEditable;
 
         try {
           // Existence guard: a Drizzle UPDATE on a missing/foreign agent row is a
@@ -309,6 +336,8 @@ export const agentBuilderRuntime: ServerRuntimeRegistration = {
       ): Promise<ToolExecutionResult> => {
         const agentId = ctx.editingAgentId;
         if (!agentId) return noEditingTargetResult;
+        const notEditable = await checkEditable(agentId);
+        if (notEditable) return notEditable;
 
         const { identifier, source } = params;
 

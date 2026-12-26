@@ -460,5 +460,18 @@ describe('emitAgentSignalSourceEvent integration', () => {
       claimNightlyTopics: claimNightlyReviewTopics,
     });
     expect(mockCountClassifierCall).not.toHaveBeenCalled();
+
+    // A nightly review that ran with Labs → Self-evolving off extracts no lessons.
+    ingestSelfReview.mockClear();
+    const { executeAgentSignalSourceEvent } = await import('../orchestrator');
+    await executeAgentSignalSourceEvent(
+      { payload: {}, sourceId: 'nightly', sourceType: 'agent.execution.completed' } as never,
+      { agentId: 'agent-1', db: {} as never, userId: 'user-1' },
+      { policyOptions: { skillManagement: { selfIterationEnabled: false } } },
+    );
+    await createDefaultAgentSignalPolicies.mock.calls
+      .at(-1)![0]
+      .completion.onSelfIterationCompleted(completionInput);
+    expect(ingestSelfReview).not.toHaveBeenCalled();
   });
 });

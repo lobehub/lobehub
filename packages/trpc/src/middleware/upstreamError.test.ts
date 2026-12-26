@@ -28,36 +28,40 @@ const callWith = async (thrown: unknown) => {
 };
 
 describe('upstreamError middleware', () => {
-  it('maps an upstream 5xx (R2 HeadObject 500) to BAD_GATEWAY', async () => {
+  it('tags an upstream 5xx (R2 HeadObject 500) as UPSTREAM_ERROR', async () => {
     const cause = sdkError({ $fault: 'server', name: 'UnknownError' }, { httpStatusCode: 500 });
 
     const error = await callWith(cause);
 
     expect(error).toBeInstanceOf(TRPCError);
-    expect(error.code).toBe('BAD_GATEWAY');
-    expect(error.message).toBe('Upstream service error (HTTP 500): UnknownError');
+    expect(error.code).toBe('INTERNAL_SERVER_ERROR');
+    expect(error.message).toBe('UPSTREAM_ERROR: Upstream service error (HTTP 500): UnknownError');
     expect(error.cause).toBe(cause);
   });
 
-  it('maps an upstream 503 to BAD_GATEWAY', async () => {
+  it('tags an upstream 503 as UPSTREAM_ERROR', async () => {
     const error = await callWith(
       sdkError({ $fault: 'server', name: 'ServiceUnavailable' }, { httpStatusCode: 503 }),
     );
 
-    expect(error.code).toBe('BAD_GATEWAY');
+    expect(error.code).toBe('INTERNAL_SERVER_ERROR');
+    expect(error.message).toBe(
+      'UPSTREAM_ERROR: Upstream service error (HTTP 503): ServiceUnavailable',
+    );
   });
 
-  it('maps an SDK timeout to GATEWAY_TIMEOUT', async () => {
+  it('tags an SDK timeout as UPSTREAM_TIMEOUT', async () => {
     const error = await callWith(sdkError({ code: 'ETIMEDOUT', name: 'TimeoutError' }));
 
-    expect(error.code).toBe('GATEWAY_TIMEOUT');
-    expect(error.message).toBe('Upstream service error: TimeoutError');
+    expect(error.code).toBe('INTERNAL_SERVER_ERROR');
+    expect(error.message).toBe('UPSTREAM_TIMEOUT: Upstream service error: TimeoutError');
   });
 
-  it('maps a socket failure to BAD_GATEWAY', async () => {
+  it('tags a socket failure as UPSTREAM_ERROR', async () => {
     const error = await callWith(sdkError({ code: 'ECONNRESET', name: 'Error' }));
 
-    expect(error.code).toBe('BAD_GATEWAY');
+    expect(error.code).toBe('INTERNAL_SERVER_ERROR');
+    expect(error.message).toBe('UPSTREAM_ERROR: Upstream service error: Error');
   });
 
   it('finds the SDK error deeper in the cause chain', async () => {
@@ -66,7 +70,7 @@ describe('upstreamError middleware', () => {
 
     const error = await callWith(wrapped);
 
-    expect(error.code).toBe('BAD_GATEWAY');
+    expect(error.message).toBe('UPSTREAM_ERROR: Upstream service error (HTTP 500): InternalError');
     expect(error.cause).toBe(root);
   });
 
@@ -76,6 +80,7 @@ describe('upstreamError middleware', () => {
     );
 
     expect(error.code).toBe('INTERNAL_SERVER_ERROR');
+    expect(error.message).toBe('AccessDenied');
   });
 
   it('keeps SDK errors without a response or network code as INTERNAL_SERVER_ERROR', async () => {

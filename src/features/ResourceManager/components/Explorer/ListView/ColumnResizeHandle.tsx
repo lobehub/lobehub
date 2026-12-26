@@ -3,6 +3,8 @@
 import { createStaticStyles, cssVar } from '@lobehub/ui';
 import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 
+import type { ListColumnWidths } from './ListItem/constants';
+
 const styles = createStaticStyles(({ css }) => ({
   handle: css`
     cursor: col-resize;
@@ -46,7 +48,7 @@ const styles = createStaticStyles(({ css }) => ({
 }));
 
 interface ColumnResizeHandleProps {
-  column: 'name' | 'date' | 'size' | 'uploader';
+  column: keyof ListColumnWidths;
   currentWidth: number;
   maxWidth: number;
   minWidth: number;

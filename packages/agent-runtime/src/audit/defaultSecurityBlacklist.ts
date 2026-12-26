@@ -4,7 +4,8 @@ import { type SecurityBlacklistConfig } from '@lobechat/types';
  * Default Security Blacklist
  *
  * These rules block execution and require human intervention by default.
- * Rules explicitly marked as 'required' can be bypassed by auto-run flows.
+ * Rules explicitly marked as 'required' can be bypassed by the user's own
+ * auto-run mode; headless runs cannot ask anyone, so they get a blocked result.
  *
  * Note: `description` values are i18n keys (namespace: 'tool', prefix: 'securityBlacklist.')
  * and are translated in the intervention UI via `t(description)`.

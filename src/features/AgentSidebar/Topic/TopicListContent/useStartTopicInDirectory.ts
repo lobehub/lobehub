@@ -7,6 +7,7 @@ import { useActiveRouteParams } from '@/hooks/useActiveRouteParams';
 import { useQueryRoute } from '@/hooks/useQueryRoute';
 import { useAgentStore } from '@/store/agent';
 import { useChatStore } from '@/store/chat';
+import { type PendingNewTopicDirectory } from '@/store/chat/slices/topic/initialState';
 
 import { buildPrefixedAgentRoutePath, parseAgentPathname } from '../../utils/agentPathname';
 
@@ -25,11 +26,13 @@ export const useStartTopicInDirectory = () => {
   const router = useQueryRoute();
   const activeWorkspaceSlug = useActiveWorkspaceSlug();
 
-  const startInDirectory = useCallback(
-    (projectWorkingDirectoryId: string) => {
+  // Open a blank composer for this agent, with `pending` (if any) staged so
+  // the first send binds the new topic to that project directory.
+  const openDraft = useCallback(
+    (pending?: PendingNewTopicDirectory) => {
       if (!agentId) return;
       useChatStore.getState().switchTopic(null, { skipRefreshMessage: true });
-      useChatStore.getState().setPendingNewTopicDirectory({ agentId, projectWorkingDirectoryId });
+      useChatStore.getState().setPendingNewTopicDirectory(pending);
       router.push(
         buildPrefixedAgentRoutePath(AGENT_CHAT_URL(agentId), agentRoute, activeWorkspaceSlug),
       );
@@ -37,5 +40,13 @@ export const useStartTopicInDirectory = () => {
     [agentId, router, agentRoute, activeWorkspaceSlug],
   );
 
-  return { agentId, startInDirectory };
+  const startInDirectory = useCallback(
+    (projectWorkingDirectoryId: string) => {
+      if (!agentId) return;
+      openDraft({ agentId, projectWorkingDirectoryId });
+    },
+    [agentId, openDraft],
+  );
+
+  return { agentId, openDraft, startInDirectory };
 };

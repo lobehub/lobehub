@@ -77,7 +77,7 @@ tags:
 
   <Image alt={'Cloudflare R2 的跨域设置'} src={'/blog/assets28616219/ab008be7-26b2-4b78-8bd9-24301bf34d23.webp'} />
 
-  添加跨域规则，允许你的域名（在上文是 `https://your-project.vercel.app`）来源的请求：
+  添加跨域规则，允许你的 LobeHub 域名（例如 `https://lobe.example.com`）来源的请求：
 
   <Image alt={'配置允许你的站点域名'} src={'/blog/assets28616219/dfcc2cb3-2958-4498-a8a4-51bec584fe7d.webp'} />
 
@@ -90,7 +90,7 @@ tags:
   ```json
   [
     {
-      "AllowedOrigins": ["https://your-project.vercel.app", "http://localhost:3015"],
+      "AllowedOrigins": ["https://lobe.example.com", "http://localhost:3015"],
       "AllowedMethods": ["GET", "PUT", "HEAD", "POST", "DELETE"],
       "AllowedHeaders": ["*"]
     }

@@ -18,7 +18,16 @@ vi.mock('./procedures', async () => {
   const { publicProcedure } = await vi.importActual<typeof lambdaTrpc>('@/libs/trpc/lambda');
   return {
     deviceProcedure: publicProcedure.use((opts) =>
-      opts.next({ ctx: { userId: 'user-1', workspaceId: 'ws-1' } }),
+      opts.next({
+        ctx: {
+          deviceModel: {
+            findWorkspaceDeviceById: async () => ({ userId: 'user-1', visibility: 'public' }),
+          },
+          userId: 'user-1',
+          workspaceId: 'ws-1',
+          workspaceRole: 'member',
+        },
+      }),
     ),
   };
 });

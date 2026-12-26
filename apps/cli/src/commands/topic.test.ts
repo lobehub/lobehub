@@ -474,6 +474,84 @@ describe('topic command', () => {
       expect(output()).toContain('lobehub');
     });
 
+    describe('--text-only', () => {
+      const agentPage = () => [
+        message({ content: 'Name the site for a rural audience', id: 'm1', role: 'user' }),
+        message({
+          content: '',
+          id: 'm2',
+          role: 'assistant',
+          tools: [{ apiName: 'runCommand', arguments: '{"command":"whois"}', identifier: 'shell' }],
+        }),
+        message({ content: 'yuseen.org FREE\n'.repeat(50), id: 'm3', role: 'tool' }),
+        message({
+          content: 'Try 真本事 / GEN',
+          id: 'm4',
+          role: 'assistant',
+          tools: [{ apiName: 'x' }],
+        }),
+      ];
+
+      it('shows only user and assistant text and still pages by every message', async () => {
+        mockTrpcClient.topic.getTopicTranscript.query.mockResolvedValue({
+          items: agentPage(),
+          topic: topicDetail,
+          total: 10,
+        });
+
+        await createProgram().parseAsync(['node', 'test', 'topic', 'view', 't1', '--text-only']);
+
+        expect(output()).toContain('Name the site for a rural audience');
+        expect(output()).toContain('Try 真本事 / GEN');
+        expect(output()).not.toContain('yuseen.org');
+        expect(output()).not.toContain('runCommand');
+        expect(output()).not.toContain('(empty)');
+        expect(output()).toContain('Showing 1–4 of 10 (2 with text). Next: --from 5 -L 50');
+      });
+
+      it('returns the filtered messages and the text count in JSON', async () => {
+        mockTrpcClient.topic.getTopicTranscript.query.mockResolvedValue({
+          items: agentPage(),
+          topic: topicDetail,
+          total: 10,
+        });
+
+        await createProgram().parseAsync([
+          'node',
+          'test',
+          'topic',
+          'view',
+          't1',
+          '--text-only',
+          '--json',
+        ]);
+
+        const parsed = JSON.parse(output());
+        expect(parsed.messages.map((item: { id: string }) => item.id)).toEqual(['m1', 'm4']);
+        expect(parsed.messages[1].tools).toBeNull();
+        expect(parsed.pagination).toEqual({
+          from: 1,
+          limit: 50,
+          textMessages: 2,
+          to: 4,
+          total: 10,
+        });
+      });
+
+      it('says so when a page has no text at all', async () => {
+        mockTrpcClient.topic.getTopicTranscript.query.mockResolvedValue({
+          items: agentPage().slice(1, 3),
+          topic: topicDetail,
+          total: 2,
+        });
+
+        await createProgram().parseAsync(['node', 'test', 'topic', 'view', 't1', '--text-only']);
+
+        expect(output()).toContain('(no user or assistant text in this range)');
+        expect(output()).toContain('Showing 1–2 of 2 (0 with text).');
+      });
+    });
+
     it('preserves group-chat roles and marks real thread messages', async () => {
       mockTrpcClient.topic.getTopicTranscript.query.mockResolvedValue({
         items: [

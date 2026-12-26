@@ -18,11 +18,24 @@ const styles = stylex.create({
 });
 
 const copyOf = (blocker: BoardBlocker) => {
-  if (blocker.kind === 'round')
+  if (blocker.kind === 'round') {
+    if (blocker.chosen)
+      return {
+        action: 'artboard.finalize.pending.view',
+        board: blocker.chosen,
+        note: 'artboard.finalize.pending.roundChosen',
+      } as const;
+    if (blocker.recommended)
+      return {
+        action: 'artboard.finalize.pending.view',
+        board: blocker.recommended,
+        note: 'artboard.finalize.pending.roundRecommended',
+      } as const;
     return {
       action: 'artboard.finalize.pending.goChoose',
-      note: 'artboard.finalize.pending.round',
+      note: 'artboard.finalize.pending.roundUndecided',
     } as const;
+  }
   if (blocker.answered)
     return {
       action: 'artboard.finalize.pending.view',
@@ -59,7 +72,7 @@ const PendingItem = ({ blocker, onDiscuss }: PendingItemProps) => {
     <Flexbox gap={8} {...stylex.props(styles.item)}>
       <Text strong>{blocker.text}</Text>
       <Text style={{ fontSize: 13 }} type="secondary">
-        {t(copy.note)}
+        {'board' in copy ? t(copy.note, { board: copy.board }) : t(copy.note)}
       </Text>
       <Flexbox horizontal gap={8}>
         <Button size={'small'} onClick={jump}>

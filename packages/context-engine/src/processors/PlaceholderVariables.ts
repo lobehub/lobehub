@@ -1,12 +1,21 @@
 import debug from 'debug';
+import { escapeRegExp } from 'es-toolkit';
+import { customAlphabet } from 'nanoid';
 
 import { BaseProcessor } from '../base/BaseProcessor';
+import { CONTEXT_INSTRUCTION, SYSTEM_CONTEXT_END, SYSTEM_CONTEXT_START } from '../base/constants';
 import { PLUGIN_SCHEMA_SEPARATOR } from '../const/plugin';
 import type { PipelineContext, ProcessorOptions } from '../types';
 import { truncateSurrogateSafe } from '../utils/truncateSurrogateSafe';
 
 declare module '../types' {
   interface PipelineContextMetadataOverrides {
+    /**
+     * Mark {@link ConversationLiteralGuardProcessor} slipped between adjacent
+     * `{` in this run's conversation text; {@link PlaceholderVariablesProcessor}
+     * removes exactly this mark again.
+     */
+    conversationLiteralMark?: string;
     placeholderVariablesProcessed?: number;
   }
 }
@@ -38,6 +47,165 @@ export const buildContentPreview = (content: unknown): string => {
 
 const PLACEHOLDER_START = '{{';
 const PLACEHOLDER_END = '}}';
+
+/**
+ * Invisible mark slipped between two adjacent `{` so a `{{...}}` that came from
+ * the conversation itself is no longer a placeholder token.
+ *
+ * It is generated per pipeline run and checked against the messages it guards,
+ * so text that already contains private-use code points — whatever someone
+ * pasted — can never be mistaken for the mark and rewritten when
+ * {@link restoreConversationLiterals} removes it again.
+ */
+const LITERAL_MARK_OPEN = '\uE000';
+const LITERAL_MARK_CLOSE = '\uE001';
+const ADJACENT_BRACE = /\{(?=\{)/g;
+
+/**
+ * 24 hex chars (96 bits). nanoid resolves to `node:crypto` on the server and to
+ * Web Crypto `getRandomValues` in the browser / Electron renderer, which — unlike
+ * `crypto.randomUUID()` — also works outside secure contexts (self-hosted over
+ * plain http on a LAN address).
+ */
+const randomMarkBody = customAlphabet('0123456789abcdef', 24);
+
+/** A mark that occurs nowhere in `messages`. */
+export const createConversationLiteralMark = (messages: unknown): string => {
+  let serialized = '';
+  try {
+    serialized = JSON.stringify(messages) ?? '';
+  } catch {
+    // Unserializable input: the random body alone keeps a collision out of reach.
+  }
+
+  let mark: string;
+  do {
+    mark = `${LITERAL_MARK_OPEN}${randomMarkBody()}${LITERAL_MARK_CLOSE}`;
+  } while (serialized.includes(mark));
+  return mark;
+};
+
+/** Nested message lists the flatten processors later hoist into top-level messages. */
+const NESTED_MESSAGE_KEYS = ['children', 'members', 'tasks'] as const;
+
+const mapMessageText = (content: unknown, transform: (text: string) => string): unknown => {
+  if (typeof content === 'string') return transform(content);
+  if (!Array.isArray(content)) return content;
+
+  let changed = false;
+  const next = content.map((part) => {
+    if (part?.type !== 'text' || typeof part.text !== 'string') return part;
+    const text = transform(part.text);
+    if (text === part.text) return part;
+    changed = true;
+    return { ...part, text };
+  });
+  return changed ? next : content;
+};
+
+/**
+ * Apply `transform` to the text of a message and of the nested message lists
+ * (assistant group children, council members, tasks) it carries. Tool calls
+ * and their results are left alone — they are handled by
+ * {@link HYDRATED_TOOL_RESULTS}.
+ */
+const mapConversationText = (
+  message: any,
+  transform: (text: string, message: any) => string,
+  skip: (message: any) => boolean,
+): any => {
+  if (!message || typeof message !== 'object' || skip(message)) return message;
+
+  let next = message;
+  const content = mapMessageText(message.content, (text) => transform(text, message));
+  if (content !== message.content) next = { ...next, content };
+
+  for (const key of NESTED_MESSAGE_KEYS) {
+    const nested = message[key];
+    if (!Array.isArray(nested)) continue;
+    const mapped = nested.map((item) => mapConversationText(item, transform, skip));
+    if (mapped.some((item, index) => item !== nested[index])) next = { ...next, [key]: mapped };
+  }
+
+  return next;
+};
+
+const SELECTION_ACTION_CATEGORIES = new Set(['credential', 'skill', 'tool']);
+
+/** Whether the Lexical `editorData` of a message carries a skill / tool selection. */
+const hasSelectionActionTag = (node: any): boolean => {
+  if (!node || typeof node !== 'object') return false;
+  if (node.type === 'action-tag' && SELECTION_ACTION_CATEGORIES.has(node.actionCategory))
+    return true;
+  return Array.isArray(node.children) && node.children.some(hasSelectionActionTag);
+};
+
+/**
+ * The selected skill / tool context a client-mode send persists into the user
+ * message (`formatSelectedSkillsContext` / `formatSelectedToolsContext`). It is
+ * a harness template — a skill body may reference `{{agent_id}}` — so it keeps
+ * being filled on every turn.
+ */
+const PERSISTED_SELECTION_BLOCK = new RegExp(
+  [
+    escapeRegExp(SYSTEM_CONTEXT_START),
+    escapeRegExp(CONTEXT_INSTRUCTION),
+    '<selected_(skill|tool)_context>\\n[\\s\\S]*?\\n</selected_\\1_context>',
+    escapeRegExp(SYSTEM_CONTEXT_END),
+  ].join('\\n'),
+  'g',
+);
+
+const markAdjacentBraces = (text: string, literalBrace: string): string =>
+  text.includes(PLACEHOLDER_START) ? text.replaceAll(ADJACENT_BRACE, literalBrace) : text;
+
+/** Mark `text`, except for the persisted selection blocks it carries. */
+const markOutsideSelectionBlocks = (text: string, literalBrace: string): string => {
+  let output = '';
+  let cursor = 0;
+  for (const match of text.matchAll(PERSISTED_SELECTION_BLOCK)) {
+    output += markAdjacentBraces(text.slice(cursor, match.index), literalBrace) + match[0];
+    cursor = match.index + match[0].length;
+  }
+  return cursor === 0
+    ? markAdjacentBraces(text, literalBrace)
+    : output + markAdjacentBraces(text.slice(cursor), literalBrace);
+};
+
+/**
+ * Keep every `{{...}}` written in the conversation itself — user turns,
+ * assistant replies, group members' and tasks' messages — as literal text, so
+ * {@link PlaceholderVariablesProcessor} only fills in the templates the harness
+ * assembles (system prompt, injected context, activated skills).
+ *
+ * The one harness template that lives inside a user turn is the selected skill
+ * / tool context persisted by a client-mode send. It stays fillable only in a
+ * user message whose `editorData` records that selection, and only in the exact
+ * shape the harness writes it — the text around it is still marked.
+ */
+export const protectConversationLiterals = (message: any, mark: string): any => {
+  const literalBrace = `{${mark}`;
+  const carriesSelection =
+    message?.role === 'user' && hasSelectionActionTag(message.editorData?.root);
+  return mapConversationText(
+    message,
+    (text, owner) =>
+      carriesSelection && owner === message
+        ? markOutsideSelectionBlocks(text, literalBrace)
+        : markAdjacentBraces(text, literalBrace),
+    (item) => item.role === 'system' || item.role === 'tool',
+  );
+};
+
+/** Undo {@link protectConversationLiterals} for the same `mark`. */
+export const restoreConversationLiterals = (message: any, mark: string): any => {
+  const literalBrace = `{${mark}`;
+  return mapConversationText(
+    message,
+    (text) => (text.includes(mark) ? text.replaceAll(literalBrace, '{') : text),
+    () => false,
+  );
+};
 
 interface PlaceholderToken {
   end: number;
@@ -376,11 +544,12 @@ export class PlaceholderVariablesProcessor extends BaseProcessor {
   /**
    * Whether a message's `{{...}}` tokens may be substituted.
    *
-   * Everything the harness itself assembles — system prompt, injected blocks,
-   * user and assistant turns — is fair game, so a user who writes `{{time}}`
-   * still gets a live clock. Tool results are not: they are records, and only
-   * the activation tools listed in {@link HYDRATED_TOOL_RESULTS} return a
-   * template that still needs hydrating.
+   * Everything the harness itself assembles — system prompt, injected blocks —
+   * is fair game. The conversation text inside user and assistant turns has
+   * already been marked literal by {@link ConversationLiteralGuardProcessor},
+   * so a `{{...}}` someone typed or a model wrote is sent exactly as written.
+   * Tool results are records too, and only the activation tools listed in
+   * {@link HYDRATED_TOOL_RESULTS} return a template that still needs hydrating.
    *
    * `foldedToolResult` covers the results a role conversion has already moved
    * out of `role: 'tool'` — in a group conversation another agent's results
@@ -498,6 +667,15 @@ export class PlaceholderVariablesProcessor extends BaseProcessor {
       }
     }
 
+    // Conversation text marked literal at the start of the pipeline goes back
+    // to exactly what was written, now that the templates around it are filled.
+    const literalMark = clonedContext.metadata.conversationLiteralMark;
+    if (literalMark) {
+      clonedContext.messages = clonedContext.messages.map((message) =>
+        restoreConversationLiterals(message, literalMark),
+      );
+    }
+
     // Update metadata
     clonedContext.metadata.placeholderVariablesProcessed = processedCount;
 
@@ -569,5 +747,33 @@ export class PlaceholderVariablesProcessor extends BaseProcessor {
     }
 
     return { processed: message, unresolvedPlaceholders: [] };
+  }
+}
+
+/**
+ * Marks the `{{...}}` in the conversation history as literal text before any
+ * provider injects harness context into those messages.
+ *
+ * Providers append their context to the user turns, so by the time
+ * {@link PlaceholderVariablesProcessor} runs, the harness template and the
+ * text someone actually wrote share one string. Marking the conversation's own
+ * braces up front is what lets the placeholder step fill the first and leave
+ * the second alone — a pasted Vue / Handlebars / Jinja snippet, or an earlier
+ * assistant reply quoting `{{username}}`, reaches the model unchanged.
+ *
+ * MUST run before every provider, and {@link PlaceholderVariablesProcessor}
+ * MUST run later in the same pipeline: it removes the marks again.
+ */
+export class ConversationLiteralGuardProcessor extends BaseProcessor {
+  readonly name = 'ConversationLiteralGuardProcessor';
+
+  protected async doProcess(context: PipelineContext): Promise<PipelineContext> {
+    const clonedContext = this.cloneContext(context);
+    const mark = createConversationLiteralMark(clonedContext.messages);
+    clonedContext.messages = clonedContext.messages.map((message) =>
+      protectConversationLiterals(message, mark),
+    );
+    clonedContext.metadata.conversationLiteralMark = mark;
+    return this.markAsExecuted(clonedContext);
   }
 }

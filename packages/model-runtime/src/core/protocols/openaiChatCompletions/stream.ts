@@ -7,11 +7,8 @@ import type { ILobeAgentRuntimeErrorType } from '../../../types/error';
 import { AgentRuntimeErrorType } from '../../../types/error';
 import { isErrorCausedByContentFilter } from '../../../utils/isErrorCausedByContentFilter';
 import { serializeScopedSignature } from '../../../utils/signatureScope';
-import {
-  createEventCallbacksTransformer,
-  createModelEventTransformer,
-  createSSEEncoder,
-} from '../../streams/events';
+import { eventCallbacksStage, modelEventStage, sseEncoderStage } from '../../streams/events';
+import { fuseStages } from '../../streams/fuse';
 import type {
   ChatPayloadForTransformStream,
   StreamContext,
@@ -21,10 +18,10 @@ import type {
 } from '../../streams/protocol';
 import {
   convertIterableToStream,
-  createFirstErrorHandleTransformer,
-  createTokenSpeedCalculator,
   FIRST_CHUNK_ERROR_KEY,
+  firstErrorStage,
   generateToolCallId,
+  tokenSpeedStage,
 } from '../../streams/protocol';
 import { recordProviderReportedCost } from '../../streams/providerReportedCost';
 import { convertOpenAIUsage } from '../../usageConverters';
@@ -758,16 +755,18 @@ export const OpenAIStream = (
       // 1. handle the first error if exist
       // provider like huggingface or minimax will return error in the stream,
       // so in the first Transformer, we need to handle the error
-      .pipeThrough(createFirstErrorHandleTransformer(bizErrorTypeTransformer, payload?.provider))
       .pipeThrough(
-        createTokenSpeedCalculator(transformWithProvider, {
-          enableStreaming,
-          inputStartAt,
-          streamStack,
-        }),
+        fuseStages<any, Uint8Array>([
+          firstErrorStage(bizErrorTypeTransformer, payload?.provider),
+          tokenSpeedStage(transformWithProvider, {
+            enableStreaming,
+            inputStartAt,
+            streamStack,
+          }),
+          modelEventStage((c) => c, streamStack),
+          eventCallbacksStage(callbacks, { streamStack }),
+          sseEncoderStage(),
+        ]),
       )
-      .pipeThrough(createModelEventTransformer((c) => c, streamStack))
-      .pipeThrough(createEventCallbacksTransformer(callbacks, { streamStack }))
-      .pipeThrough(createSSEEncoder())
   );
 };

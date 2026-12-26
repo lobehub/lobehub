@@ -12,6 +12,9 @@ export interface PermissionGuideState {
   /** Screen point (top-left origin) the panel flies in from on first appearance. */
   launchOrigin?: { x: number; y: number };
   missingTimeoutMs?: number;
+  /** Key in the System Settings privacy extension's localized strings. */
+  paneTitleKey?: string;
+  showAddHint?: boolean;
   /** Width of the Settings sidebar; 0 centers the panel on the whole window. */
   sidebarWidth?: number;
   subtitle?: string;
@@ -28,7 +31,7 @@ export type PermissionGuideEvent =
   | { type: 'promptShown' }
   | { type: 'settingsFound' }
   | { type: 'settingsLost' }
-  | { title: string; type: 'windowTitle' };
+  | { expectedTitle?: string; title: string; type: 'windowTitle' };
 
 export function isSupported(): boolean;
 export function showGuide(state: PermissionGuideState): boolean;

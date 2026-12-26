@@ -45,7 +45,7 @@ vi.mock('@/features/AgentOwnedSkillModal/loader', () => ({
 }));
 
 vi.mock('@/features/Conversation/WorkingSidebar/ResourcesSection/useCanManageUserSkills', () => ({
-  useCanManageAgentOwnedSkills: () => access.canManage,
+  useCanManageUserSkills: () => access.canManage,
 }));
 
 vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({

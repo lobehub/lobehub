@@ -13,6 +13,8 @@ export const getFileConfig = () => {
   const S3_PUBLIC_DOMAIN = process.env.S3_PUBLIC_DOMAIN || process.env.NEXT_PUBLIC_S3_DOMAIN;
 
   return createEnv({
+    // Container images declare every variable with an empty default.
+    emptyStringAsUndefined: true,
     clientPrefix: 'NEXT_PUBLIC_',
     client: {
       /**

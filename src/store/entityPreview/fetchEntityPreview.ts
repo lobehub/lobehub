@@ -4,6 +4,7 @@ import { agentService } from '@/services/agent';
 import { artboardService } from '@/services/artboard';
 import { documentService } from '@/services/document';
 import { goalService } from '@/services/goal';
+import { agentSkillService } from '@/services/skill';
 import { taskService } from '@/services/task';
 import { verifyService } from '@/services/verify';
 import type { AgentItem } from '@/types/agent';
@@ -74,6 +75,15 @@ const readEntityPreview = async ({
           total: tasks.length,
         },
         title: goal.title,
+      };
+    }
+    case 'skill': {
+      const { agentId } = await agentSkillService.locateAgentOwned(id);
+      const skill = await agentSkillService.getAgentOwned({ agentId, id });
+
+      return {
+        description: clipDescription(skill.description),
+        title: skill.title || skill.name,
       };
     }
     case 'task': {

@@ -22,6 +22,9 @@ import type { HeteroOperationCapability } from '@/libs/trpc/utils/internalJwt';
  * (`lh channel list|send`), as the requester, never as the device owner. Only a Channel run gets
  * them: asking another Agent needs a Channel to bring what it concludes back to.
  *
+ * `channel:post` gives a person's own Topic turn the directory and explicit-target text
+ * posts as the running Agent. It grants no Channel history, progress updates or Agent asks.
+ *
  * `acceptance:evidence` lets a Task run file evidence into its own verification
  * round (`lh acceptance run result submit|ingest --operation`). That round is
  * owned by the operation's creator, so on a device logged in as another member
@@ -44,12 +47,28 @@ import type { HeteroOperationCapability } from '@/libs/trpc/utils/internalJwt';
  * tool policy a native run dispatches with. A share visitor's run never gets it:
  * those tools act with the creator's data and connectors.
  *
+ * `vault:request` lets a run the user sent in their own conversation post a
+ * credential card there (`lh vault request`): they save or allow the keys on it,
+ * and the agent's next run in that conversation gets them in its environment.
+ * Only that run gets it, for the same reason as `goal:manage`: a Task run, a
+ * server-started run, a turn another agent sent and a share visitor's run do
+ * not answer the owner's own words, and a Channel run asks on the Channel's own
+ * card (`channel:read`).
+ *
  * Renewal copies the minted claims, so a run never gains any of them later.
  */
 export const heteroOperationCapabilities = (
   prompt: unknown,
   options: {
+    /**
+     * The turn answers a message another agent, a bot user or a provider event put in the
+     * owner's topic (`metadata.agentSender`, `botSender`, `externalOrigin`), not words the owner
+     * typed: it never asks for keys.
+     */
+    agentSent?: boolean;
     channel?: boolean;
+    /** Whether this deployment provides Channels to the requester. */
+    channelsEnabled?: boolean;
     /**
      * A share visitor drives the run. It gets only the run's own callbacks:
      * a goal or acceptance round it created would belong to the creator.
@@ -70,6 +89,7 @@ export const heteroOperationCapabilities = (
     ];
 
   const directUserTurn = !!options.userTurn && !options.channel && !options.taskId;
+  const ownTopicTurn = directUserTurn && !options.agentSent;
   return [
     'caller:act',
     'hetero:ingest',
@@ -79,6 +99,8 @@ export const heteroOperationCapabilities = (
     ...(isGoalPrompt(prompt) || directUserTurn ? (['goal:manage'] as const) : []),
     ...(options.taskId ? (['acceptance:evidence'] as const) : []),
     'tools:exec',
+    ...(ownTopicTurn && options.channelsEnabled ? (['channel:post'] as const) : []),
+    ...(ownTopicTurn ? (['vault:request'] as const) : []),
     'work:write',
   ];
 };

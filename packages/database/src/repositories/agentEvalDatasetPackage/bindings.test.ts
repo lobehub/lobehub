@@ -1,4 +1,4 @@
-import type { AgentEvalDatasetPackage } from '@lobechat/types';
+import type { AgentEvalDatasetPackage, AgentEvalDatasetPackageBindings } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import { bindDatasetPackage, getPackageConnectionRequirements } from './bindings';
@@ -67,7 +67,7 @@ describe('dataset connection bindings', () => {
   });
 
   it('rejects missing or additional aliases, unknown Environments and any case selection', () => {
-    for (const selected of [
+    const invalidSelections: AgentEvalDatasetPackageBindings[] = [
       { environmentBindings: { shared: { notion: connection } } },
       {
         environmentBindings: {
@@ -76,7 +76,8 @@ describe('dataset connection bindings', () => {
       },
       { environmentBindings: { unknown: { notion: connection } } },
       { caseBindings: { two: { notion: connection } } },
-    ])
+    ];
+    for (const selected of invalidSelections)
       expect(() => bindDatasetPackage(pack(), selected)).toThrow();
   });
 

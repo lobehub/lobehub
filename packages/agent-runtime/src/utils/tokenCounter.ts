@@ -105,24 +105,6 @@ export function getKeepRecentTokens(threshold: number, configured?: number): num
   return Math.min(requested, Math.floor(threshold * MAX_KEEP_RECENT_RATIO));
 }
 
-/**
- * Whether the compressible history clears the minimum floor once the recent
- * tail `compress_context` keeps verbatim is set aside.
- */
-function hasEnoughCompressibleHistory(
-  compressibleRawTotal: number,
-  keptTailRawTokens: number,
-  threshold: number,
-  driftMultiplier: number,
-  options: Pick<TokenCountOptions, 'minCompressibleTokens'>,
-): boolean {
-  const compressibleBeyondTail = Math.max(0, compressibleRawTotal - keptTailRawTokens);
-  return (
-    Math.ceil(compressibleBeyondTail * driftMultiplier) >=
-    getMinCompressibleTokens(threshold, options)
-  );
-}
-
 const findLatestUserIndex = (messages: UIChatMessage[]): number =>
   messages.findLastIndex((message) => message.role === 'user');
 
@@ -244,14 +226,15 @@ export function shouldCompress(
 
   let needsCompression = accounting.adjustedTotal > threshold;
   if (needsCompression) {
-    const compressibleRawTotal = sumCompressibleRawTokens(messages, accounting.messages);
-    needsCompression = hasEnoughCompressibleHistory(
-      compressibleRawTotal,
-      sumKeptTailRawTokens(messages, accounting.messages, options.keepRecentTokens),
-      threshold,
-      driftMultiplier,
-      options,
+    const compressibleBeyondTail = Math.max(
+      0,
+      sumCompressibleRawTokens(messages, accounting.messages) -
+        sumKeptTailRawTokens(messages, accounting.messages, options.keepRecentTokens),
     );
+    needsCompression = hasEnoughCompressibleHistory(compressibleBeyondTail, threshold, {
+      ...options,
+      driftMultiplier,
+    });
   }
 
   return {
@@ -270,6 +253,58 @@ export interface PostContextCompressionCheckInput {
   options?: TokenCountOptions;
   /** Attachment file IDs already planned as previews before context engineering */
   previewFileIds?: readonly string[];
+}
+
+/**
+ * Raw tokens of history `compress_context` would summarize away: the assembled
+ * conversation after context engineering, capped by the genuinely compressible
+ * raw messages, minus the recent tail the cut keeps verbatim.
+ */
+export function getCompressibleTokensBeyondTail({
+  contextAccounting,
+  messages,
+  options = {},
+  previewFileIds,
+}: PostContextCompressionCheckInput): number {
+  // Upper bound from assembled conversation after CE trimming/truncation
+  // (excludes uncompressible system injections and top-level tool definitions).
+  const assembledConversationRaw = Math.max(
+    0,
+    contextAccounting.total -
+      contextAccounting.system -
+      (contextAccounting.bySource.toolDefinition ?? 0),
+  );
+
+  // Upper bound from genuinely compressible raw messages (excludes preserved
+  // latest user message and a single existing compressedGroup).
+  const rawAccounting = countContextTokens({
+    messages,
+    options: {
+      driftMultiplier: 1,
+      ...(previewFileIds?.length ? { previewFileIds: new Set(previewFileIds) } : undefined),
+    },
+  });
+  const rawCompressibleTotal = sumCompressibleRawTokens(messages, rawAccounting.messages);
+  const effectiveCompressibleRaw = Math.min(assembledConversationRaw, rawCompressibleTotal);
+  const keptTail = sumKeptTailRawTokens(messages, rawAccounting.messages, options.keepRecentTokens);
+
+  return Math.max(0, effectiveCompressibleRaw - keptTail);
+}
+
+/**
+ * Whether the history beyond the kept tail clears the minimum compressible
+ * floor, so a compression frees a meaningful share of the threshold.
+ */
+export function hasEnoughCompressibleHistory(
+  compressibleBeyondTail: number,
+  threshold: number,
+  options: Pick<TokenCountOptions, 'driftMultiplier' | 'minCompressibleTokens'> = {},
+): boolean {
+  const driftMultiplier = options.driftMultiplier ?? DEFAULT_DRIFT_MULTIPLIER;
+  return (
+    Math.ceil(compressibleBeyondTail * driftMultiplier) >=
+    getMinCompressibleTokens(threshold, options)
+  );
 }
 
 /**
@@ -295,37 +330,13 @@ export function shouldCompressAfterContextBuild({
   const currentTokenCount = contextAccounting.total;
   const adjustedTotal = Math.ceil(currentTokenCount * driftMultiplier);
 
-  let needsCompression = adjustedTotal > threshold;
-  if (needsCompression) {
-    // Upper bound from assembled conversation after CE trimming/truncation
-    // (excludes uncompressible system injections and top-level tool definitions).
-    const assembledConversationRaw = Math.max(
-      0,
-      contextAccounting.total -
-        contextAccounting.system -
-        (contextAccounting.bySource.toolDefinition ?? 0),
-    );
-
-    // Upper bound from genuinely compressible raw messages (excludes preserved
-    // latest user message and a single existing compressedGroup).
-    const rawAccounting = countContextTokens({
-      messages,
-      options: {
-        driftMultiplier: 1,
-        ...(previewFileIds?.length ? { previewFileIds: new Set(previewFileIds) } : undefined),
-      },
-    });
-    const rawCompressibleTotal = sumCompressibleRawTokens(messages, rawAccounting.messages);
-
-    const effectiveCompressibleRaw = Math.min(assembledConversationRaw, rawCompressibleTotal);
-    needsCompression = hasEnoughCompressibleHistory(
-      effectiveCompressibleRaw,
-      sumKeptTailRawTokens(messages, rawAccounting.messages, options.keepRecentTokens),
+  const needsCompression =
+    adjustedTotal > threshold &&
+    hasEnoughCompressibleHistory(
+      getCompressibleTokensBeyondTail({ contextAccounting, messages, options, previewFileIds }),
       threshold,
-      driftMultiplier,
-      options,
+      { ...options, driftMultiplier },
     );
-  }
 
   return {
     currentTokenCount,

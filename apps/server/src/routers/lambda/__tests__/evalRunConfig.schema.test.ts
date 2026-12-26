@@ -16,6 +16,13 @@ it('does not accept client-authored mock connection snapshots', () => {
   ).toEqual({ model: 'test-model', provider: 'test-provider' });
 });
 
+it('accepts a contender choice on preserveThinking, which agents no longer have', () => {
+  expect(evalRunChatConfigSchema.parse({ preserveThinking: false })).toEqual({
+    preserveThinking: false,
+  });
+  expect(evalRunChatConfigSchema.safeParse({ preserveThinking: 'yes' }).success).toBe(false);
+});
+
 describe('evalCaseSelectionSchema', () => {
   describe('canonical "all" — normalizes to omission', () => {
     it('omitted caseSelection parses to undefined (= all cases)', () => {

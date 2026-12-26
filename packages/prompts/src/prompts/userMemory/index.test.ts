@@ -15,7 +15,6 @@ describe('promptUserMemory', () => {
       const result = promptUserMemory({
         memories: {
           contexts: [],
-          experiences: [],
           preferences: [],
         },
       });
@@ -86,58 +85,6 @@ describe('promptUserMemory', () => {
             {
               description: 'Some context description',
               title: 'Some Title',
-            },
-          ],
-        },
-      });
-      expect(result).toMatchSnapshot();
-    });
-  });
-
-  describe('experiences only', () => {
-    it('should format single experience', () => {
-      const result = promptUserMemory({
-        memories: {
-          experiences: [
-            {
-              id: 'exp-1',
-              keyLearning: 'User prefers concise explanations with code examples',
-              situation: 'User asked about React hooks implementation',
-            },
-          ],
-        },
-      });
-      expect(result).toMatchSnapshot();
-    });
-
-    it('should format multiple experiences', () => {
-      const result = promptUserMemory({
-        memories: {
-          experiences: [
-            {
-              id: 'exp-1',
-              keyLearning: 'User likes step-by-step debugging guidance',
-              situation: 'Debugging a memory leak in Node.js',
-            },
-            {
-              id: 'exp-2',
-              keyLearning: 'User appreciates alternative approaches being mentioned',
-              situation: 'Discussing database schema design',
-            },
-          ],
-        },
-      });
-      expect(result).toMatchSnapshot();
-    });
-
-    it('should handle experience with null/undefined values', () => {
-      const result = promptUserMemory({
-        memories: {
-          experiences: [
-            {
-              id: 'exp-1',
-              keyLearning: null,
-              situation: null,
             },
           ],
         },
@@ -461,13 +408,6 @@ describe('promptUserMemory', () => {
               title: 'Experience Level',
             },
           ],
-          experiences: [
-            {
-              id: 'exp-1',
-              keyLearning: 'Prefers detailed architectural discussions',
-              situation: 'System design conversation',
-            },
-          ],
           identities: [
             {
               description: 'User is a tech lead at a startup',
@@ -495,13 +435,6 @@ describe('promptUserMemory', () => {
               description: 'Working on AI products',
               id: 'ctx-1',
               title: 'Current Work',
-            },
-          ],
-          experiences: [
-            {
-              id: 'exp-1',
-              keyLearning: 'Likes practical examples',
-              situation: 'Code review session',
             },
           ],
           identities: [
@@ -534,29 +467,7 @@ describe('promptUserMemory', () => {
       expect(result).toMatchSnapshot();
     });
 
-    it('should format contexts and experiences without preferences', () => {
-      const result = promptUserMemory({
-        memories: {
-          contexts: [
-            {
-              description: 'Working on mobile app development',
-              id: 'ctx-1',
-              title: 'Current Focus',
-            },
-          ],
-          experiences: [
-            {
-              id: 'exp-1',
-              keyLearning: 'Likes React Native examples',
-              situation: 'Mobile development discussion',
-            },
-          ],
-        },
-      });
-      expect(result).toMatchSnapshot();
-    });
-
-    it('should format contexts and preferences without experiences', () => {
+    it('should format contexts and preferences', () => {
       const result = promptUserMemory({
         memories: {
           contexts: [
@@ -603,27 +514,6 @@ describe('promptUserMemory', () => {
           preferences: [
             {
               conclusionDirectives: 'Prefer concise responses with code examples',
-              id: 'pref-1',
-            },
-          ],
-        },
-      });
-      expect(result).toMatchSnapshot();
-    });
-
-    it('should format experiences and preferences without contexts', () => {
-      const result = promptUserMemory({
-        memories: {
-          experiences: [
-            {
-              id: 'exp-1',
-              keyLearning: 'Appreciates performance optimization tips',
-              situation: 'Database query optimization',
-            },
-          ],
-          preferences: [
-            {
-              conclusionDirectives: 'Mention time complexity for algorithms',
               id: 'pref-1',
             },
           ],

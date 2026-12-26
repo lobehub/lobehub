@@ -176,4 +176,41 @@ describe('RouterRuntime same-option chat retry', () => {
     expect(calls()).toBe(1);
     expect(shouldRetryChatAttempt).not.toHaveBeenCalled();
   });
+
+  it('never replays or reroutes an attempt whose output limit was used up by thinking', async () => {
+    const final = vi.fn();
+    const shouldFallbackChatAttempt = vi.fn(() => true);
+    const shouldRetryChatAttempt = vi.fn(
+      (_result: unknown, { retryCount }: { retryCount: number }) => retryCount < 1,
+    );
+    const { calls, finished, runtime } = createRuntimeWith(
+      (_call, options) =>
+        createChatResponse(options, {
+          finishReason: 'max_tokens',
+          text: '',
+          usage: { totalOutputTokens: 64_000 },
+        }),
+      { shouldFallbackChatAttempt, shouldRetryChatAttempt },
+    );
+
+    const response = await runtime.chat(
+      { messages: [], model: 'gemini' },
+      { callback: { onFinal: final }, metadata: { trigger: RequestTrigger.Chat } },
+    );
+
+    await expect(response.text()).rejects.toThrow(/output limit/);
+    expect(calls()).toBe(1);
+    expect(finished).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        error: expect.objectContaining({ errorType: 'ModelOutputLimitReached' }),
+        outcome: 'empty',
+      }),
+    );
+    expect(shouldRetryChatAttempt).not.toHaveBeenCalled();
+    expect(shouldFallbackChatAttempt).not.toHaveBeenCalled();
+    // The usage still reaches the caller, so the billed thinking is settled once.
+    expect(final).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ usage: expect.objectContaining({ totalOutputTokens: 64_000 }) }),
+    );
+  });
 });

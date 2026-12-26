@@ -5,10 +5,11 @@ import type {
   DeviceRunningSummary,
   DeviceScope,
   DeviceWorkspaceShare,
-  ManagedDevicePhase,
+  ManagedDeviceRuntimeInfo,
   WorkingDirEntry,
 } from '@lobechat/types';
 import {
+  isHiddenBrainDevice,
   isManagedCloudDevice,
   sortDevicesByActivity,
   workingDirConfigSchema,
@@ -20,16 +21,19 @@ import { z } from 'zod';
 import { managedDeviceProvider } from '@/business/server/managedDevice';
 import { getTopicDeviceId, TopicModel } from '@/database/models/topic';
 import { UserModel } from '@/database/models/user';
+import { DeviceDeletionRepository } from '@/database/repositories/deviceDeletion';
 import { router } from '@/libs/trpc/lambda';
 import { probeAgentRunRuntimes } from '@/server/services/aiAgent/pipeline/codexDeviceRuntime';
 import { type DeviceAttachment, deviceGateway } from '@/server/services/deviceGateway';
 import { recordDevicesSeen } from '@/server/services/deviceGateway/lastSeen';
 import { filterAuthorizedDevicePresence } from '@/server/services/deviceGateway/scopedDevicePresence';
+import { redeemOwnRunCredentials } from '@/server/services/managedDeviceCredential/run';
 
 import { loadAgentDeviceBindings, loadDeviceBoundAgents } from '../deviceBoundAgents';
 import { preserveWorkspaceCache } from '../deviceWorkingDirs';
 import { clientIdentitySourceSchema, toRegistrationError } from './guards';
 import { reportManagedDevicesRemoved } from './managedDeviceRemoval';
+import { readOwnDeviceQuota, withOwnDeviceSlot } from './ownDeviceLimit';
 import { deviceProcedure } from './procedures';
 
 const log = debug('lobe-server:device-registry');
@@ -44,25 +48,37 @@ export const MANAGED_PHASES_TIMEOUT_MS = 3000;
  * {@link MANAGED_PHASES_TIMEOUT_MS} leaves the phases unknown: the list must
  * still load, and a managed device then reads like any other offline device.
  */
-const loadManagedPhases = async (
+const loadManagedRuntimeInfo = async (
   rows: { identitySource: string }[],
   scope: { userId: string; workspaceId?: string },
-): Promise<Record<string, ManagedDevicePhase>> => {
+): Promise<Record<string, ManagedDeviceRuntimeInfo>> => {
   if (!rows.some(isManagedCloudDevice)) return {};
   if (!(await managedDeviceProvider.isAvailable())) return {};
 
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<Record<string, ManagedDevicePhase>>((resolve) => {
+  const timeout = new Promise<Record<string, ManagedDeviceRuntimeInfo>>((resolve) => {
     timer = setTimeout(() => {
-      log('listStates timed out for scope=%o', scope);
+      log('listRuntimeInfo timed out for scope=%o', scope);
       resolve({});
     }, MANAGED_PHASES_TIMEOUT_MS);
   });
 
+  const fetchRuntimeInfo = async (): Promise<Record<string, ManagedDeviceRuntimeInfo>> => {
+    if (managedDeviceProvider.listRuntimeInfo) {
+      return managedDeviceProvider.listRuntimeInfo(scope);
+    }
+    const phases = await managedDeviceProvider.listStates(scope);
+    const info: Record<string, ManagedDeviceRuntimeInfo> = {};
+    for (const [deviceId, phase] of Object.entries(phases)) {
+      info[deviceId] = { phase };
+    }
+    return info;
+  };
+
   try {
-    return await Promise.race([managedDeviceProvider.listStates(scope), timeout]);
+    return await Promise.race([fetchRuntimeInfo(), timeout]);
   } catch (error) {
-    log('listStates failed for scope=%o: %O', scope, error);
+    log('listRuntimeInfo failed for scope=%o: %O', scope, error);
     return {};
   } finally {
     clearTimeout(timer);
@@ -246,10 +262,10 @@ export const registryRouter = router({
     // Personal and workspace managed devices belong to different provider
     // scopes, so each pool that holds one asks once; a pool without managed
     // rows asks nothing.
-    const [personalPhases, workspacePhases] = await Promise.all([
-      loadManagedPhases(personalRows, { userId: ctx.userId }),
+    const [personalRuntimeInfo, workspaceRuntimeInfo] = await Promise.all([
+      loadManagedRuntimeInfo(personalRows, { userId: ctx.userId }),
       wsId
-        ? loadManagedPhases(workspaceRows, { userId: ctx.userId, workspaceId: wsId })
+        ? loadManagedRuntimeInfo(workspaceRows, { userId: ctx.userId, workspaceId: wsId })
         : Promise.resolve({}),
     ]);
 
@@ -316,16 +332,21 @@ export const registryRouter = router({
       rows: Awaited<ReturnType<typeof ctx.deviceModel.queryPersonal>>,
       onlineList: DeviceAttachment[],
       scope: DeviceScope,
-      phases: Record<string, ManagedDevicePhase>,
+      runtimeInfo: Record<string, ManagedDeviceRuntimeInfo>,
     ): DeviceListItem[] => {
-      const registeredDeviceIds = new Set(rows.map((device) => device.deviceId));
+      const visibleRows = rows.filter((d) => !isHiddenBrainDevice(d));
+      const hiddenBrainDeviceIds = new Set(
+        rows.filter((d) => isHiddenBrainDevice(d)).map((d) => d.deviceId),
+      );
+      const registeredDeviceIds = new Set(visibleRows.map((device) => device.deviceId));
       const channelsByDevice = new Map<string, DeviceChannel[]>();
       for (const conn of filterAuthorizedDevicePresence(registeredDeviceIds, onlineList, scope)) {
+        if (hiddenBrainDeviceIds.has(conn.deviceId)) continue;
         channelsByDevice.set(conn.deviceId, toChannels(conn));
       }
 
       const seen = new Set<string>();
-      const fromDb = rows.map((d): DeviceListItem => {
+      const fromDb = visibleRows.map((d): DeviceListItem => {
         seen.add(d.deviceId);
         const channels = channelsByDevice.get(d.deviceId) ?? [];
         const live = channels[0];
@@ -352,7 +373,8 @@ export const registryRouter = router({
           lastSeen: d.lastSeenAt.toISOString(),
           // Only a managed row takes a phase: the provider never relabels a
           // machine a user connected.
-          managedPhase: isManagedCloudDevice(d) ? phases[d.deviceId] : undefined,
+          managedPhase: isManagedCloudDevice(d) ? runtimeInfo[d.deviceId]?.phase : undefined,
+          managedSpec: isManagedCloudDevice(d) ? runtimeInfo[d.deviceId]?.spec : undefined,
           metadata: d.metadata,
           online: channels.length > 0,
           ownedByCaller: d.userId === ctx.userId,
@@ -414,8 +436,13 @@ export const registryRouter = router({
     // and their ghosts have to be merged first, then ordered as one list.
     // Consumers (settings list, picker) filter this down to a single scope, and
     // filtering preserves order, so one pass serves every surface.
-    const personalItems = buildItems(personalRows, personalOnline, 'personal', personalPhases);
-    const workspaceItems = buildItems(workspaceRows, workspaceOnline, 'workspace', workspacePhases);
+    const personalItems = buildItems(personalRows, personalOnline, 'personal', personalRuntimeInfo);
+    const workspaceItems = buildItems(
+      workspaceRows,
+      workspaceOnline,
+      'workspace',
+      workspaceRuntimeInfo,
+    );
 
     // Record what each pool's gateway reports online, so an offline row's
     // `lastSeen` is when it was last alive rather than when it registered.
@@ -436,6 +463,22 @@ export const registryRouter = router({
   // browsing the device's filesystem: on a public workspace device any
   // non-viewer member may expose a port; on a private one, only the enrolling
   // member or an owner.
+  /**
+   * The saved keys a run may use on a computer its requester connected themselves: the LobeHub app
+   * or `lh` there redeems the ticket sent with the run. Only the person's own login; an API key or
+   * a run's token, which an agent can hold, never reads a key back.
+   */
+  redeemRunCredentials: deviceProcedure
+    .input(z.object({ ticket: z.string().min(1).max(128) }))
+    .mutation(async ({ ctx, input }) => {
+      if (ctx.apiKeyScopes !== undefined || ctx.oidcAuth?.purpose !== undefined)
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: "Only the person's own login can receive the keys of a run",
+        });
+      return { env: await redeemOwnRunCredentials(input.ticket, ctx.userId) };
+    }),
+
   /**
    * Auto-register the calling device (desktop after OIDC login / CLI on first
    * `lh connect`). Upserts on (userId, deviceId); user-owned fields are
@@ -459,15 +502,40 @@ export const registryRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       try {
-        return await ctx.deviceModel.register(input);
+        return await withOwnDeviceSlot(
+          ctx.serverDB,
+          input.deviceId,
+          { userId: ctx.userId },
+          (model) => model.register(input),
+        );
       } catch (error) {
         throw toRegistrationError(error);
       }
     }),
+  /** Own devices in the caller's pool against its plan limit, for the device page. */
+  getOwnDeviceQuota: deviceProcedure
+    .input(
+      z
+        .object({
+          /** `personal` reads the caller's own pool even inside a workspace. */
+          scope: z.enum(['personal', 'workspace']).optional(),
+        })
+        .optional(),
+    )
+    .query(async ({ ctx, input }) =>
+      readOwnDeviceQuota(ctx.deviceModel, {
+        userId: ctx.userId,
+        workspaceId: input?.scope === 'personal' ? undefined : ctx.workspaceId,
+      }),
+    ),
   removeDevice: deviceProcedure
     .input(z.object({ deviceId: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      const removed = await ctx.deviceModel.delete(input.deviceId);
+      const removed = await new DeviceDeletionRepository(
+        ctx.serverDB,
+        ctx.userId,
+        ctx.workspaceId ?? undefined,
+      ).deletePersonalDevice(input.deviceId);
       await reportManagedDevicesRemoved(removed);
       return { success: true };
     }),

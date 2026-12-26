@@ -247,6 +247,39 @@ describe('knowledgeBase crud replicas', () => {
       expect(mocks.forgetLibrary).not.toHaveBeenCalled();
     });
 
+    it('hides a deleted KB from a list first loaded while the delete is running', async () => {
+      await seedList();
+
+      let reject!: (error: unknown) => void;
+      vi.mocked(knowledgeBaseService.deleteKnowledgeBase).mockImplementation(
+        () => new Promise((_resolve, rej) => (reject = rej)) as any,
+      );
+      const operation = useKnowledgeBaseStore.getState().removeKnowledgeBase('p1');
+
+      // The library index reads a surface nothing had loaded yet, and the server
+      // still has the row.
+      renderHook(() => useKnowledgeBaseStore((s) => s.useFetchKnowledgeBaseList)('public'), {
+        wrapper,
+      });
+      await waitFor(() => expect(list('public')).toHaveLength(2));
+
+      const visible = () =>
+        knowledgeBaseSelectors.getKnowledgeBaseList('public')(useKnowledgeBaseStore.getState());
+      const isDeleted = () =>
+        knowledgeBaseSelectors.isKnowledgeBaseDeleted('p1')(useKnowledgeBaseStore.getState());
+
+      expect(visible()?.map((kb) => kb.id)).toEqual(['p2']);
+      // Same array on every read, or each subscriber would re-render forever.
+      expect(visible()).toBe(visible());
+      expect(isDeleted()).toBe(true);
+
+      reject(new Error('boom'));
+      await expect(operation).rejects.toThrow('boom');
+
+      expect(visible()?.map((kb) => kb.id)).toEqual(['p1', 'p2']);
+      expect(isDeleted()).toBe(false);
+    });
+
     it("forgets the deleted library's persisted sidebar tree", async () => {
       await seedList();
       vi.mocked(knowledgeBaseService.deleteKnowledgeBase).mockResolvedValue(undefined as any);

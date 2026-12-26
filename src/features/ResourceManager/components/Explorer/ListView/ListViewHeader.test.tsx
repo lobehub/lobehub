@@ -18,6 +18,9 @@ const store = vi.hoisted(() => ({
   sortType: 'desc' as 'asc' | 'desc',
   setSorter: vi.fn(),
   setSortType: vi.fn(),
+  creatorFilter: {},
+  libraryId: 'kb-1',
+  setCreatorFilter: vi.fn(),
 }));
 
 vi.mock('@/store/global', () => ({
@@ -49,11 +52,19 @@ vi.mock('../hooks/useExplorerSelection', () => ({
   }),
 }));
 
+vi.mock('@/features/ResourceCreator/CreatorColumnHeader', () => ({
+  default: ({ column, isWorkspace, listing }: any) => (
+    <span data-listing={JSON.stringify(listing)} data-workspace={isWorkspace}>
+      {`creator:${column}`}
+    </span>
+  ),
+}));
+
 vi.mock('./ListViewSelectAllHint', () => ({
   default: () => null,
 }));
 
-const columnWidths = { date: 160, name: 400, size: 140, uploader: 180 };
+const columnWidths = { agent: 180, date: 160, name: 400, size: 140, uploader: 180 };
 
 const renderHeader = (props: Partial<React.ComponentProps<typeof ListViewHeader>> = {}) =>
   render(<ListViewHeader columnWidths={columnWidths} data={[]} hasMore={false} {...props} />);
@@ -71,12 +82,12 @@ describe('ListViewHeader', () => {
     selectionSummary.total = 0;
   });
 
-  it('matches row column order for created time and uploader', () => {
+  it('matches row column order for created time and creator', () => {
     renderHeader();
 
     const title = screen.getByText('FileManager.title.title');
     const createdAt = screen.getByText('FileManager.title.createdAt');
-    const uploader = screen.getByText('FileManager.title.uploader');
+    const uploader = screen.getByText('creator:creator');
     const size = screen.getByText('FileManager.title.size');
 
     expect(
@@ -88,12 +99,16 @@ describe('ListViewHeader', () => {
     expect(uploader.compareDocumentPosition(size) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('hides uploader column when the private resource library is active', () => {
-    renderHeader({ showUploader: false });
+  it('has one creator column on a personal account and two in a workspace', () => {
+    const { unmount } = renderHeader();
+    expect(screen.queryByText('creator:agent')).not.toBeInTheDocument();
+    expect(document.querySelector('[data-column-resize-handle="agent"]')).toBeNull();
 
-    expect(screen.queryByText('FileManager.title.uploader')).not.toBeInTheDocument();
-    expect(document.querySelector('[data-column-resize-handle="uploader"]')).toBeNull();
-    expect(screen.getByText('FileManager.title.size')).toBeInTheDocument();
+    unmount();
+    renderHeader({ isWorkspace: true });
+    expect(screen.getByText('creator:creator')).toBeInTheDocument();
+    expect(screen.getByText('creator:agent')).toBeInTheDocument();
+    expect(document.querySelector('[data-column-resize-handle="agent"]')).not.toBeNull();
   });
 
   it('promotes a single-page header selection to the full role-scoped result set', () => {

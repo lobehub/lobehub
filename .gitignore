@@ -96,10 +96,10 @@ public/sw*
 public/swe-worker*
 
 # Generated files
-src/app/spa/[variants]/[[...path]]/spaHtmlTemplates.ts
-src/app/spa-auth/authHtmlTemplate.ts
-src/app/spa-share/shareHtmlTemplate.ts
-src/app/spa-workbench/workbenchHtmlTemplate.ts
+src/libs/spaHtml/templates/mainHtmlTemplates.ts
+src/libs/spaHtml/templates/authHtmlTemplate.ts
+src/libs/spaHtml/templates/shareHtmlTemplate.ts
+src/libs/spaHtml/templates/workbenchHtmlTemplate.ts
 public/*.js
 robots.txt
 
@@ -193,3 +193,4 @@ apps/desktop/core-dist
 # Packaged builtin desktop core
 /apps/desktop/core.asar
 /apps/desktop/core.asar.unpacked/
+

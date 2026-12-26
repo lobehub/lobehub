@@ -1,3 +1,4 @@
+import { isAlwaysThinkingClaudeModel } from '@lobechat/model-runtime/providers/anthropic/modelId';
 import { cssVar, Flexbox, Popover, Select, Switch, Tag, Text } from '@lobehub/ui';
 import { type ExtendParamsType } from 'model-bank';
 import { memo, type ReactNode, type SyntheticEvent, useMemo } from 'react';
@@ -149,9 +150,25 @@ type ExtendParamsDefinition = {
 };
 
 interface ExtendParamsSelectProps {
+  /** The id of the model being configured. */
+  model?: string;
   onChange?: (value: ExtendParamsType[]) => void;
   value?: ExtendParamsType[];
 }
+
+/**
+ * Whether the picker lists a param for the model. The reasoning switch cannot turn thinking
+ * off on a Claude model that always thinks, so it is not offered there; one declared earlier
+ * stays listed so it can be removed.
+ */
+export const isExtendParamOffered = (
+  key: ExtendParamsType,
+  { model, value }: { model?: string; value?: ExtendParamsType[] },
+): boolean =>
+  key !== 'enableReasoning' ||
+  !model ||
+  !isAlwaysThinkingClaudeModel(model) ||
+  !!value?.includes(key);
 
 export const normalizeExtendParamsValue = (
   value: ExtendParamsType[] | undefined,
@@ -239,7 +256,7 @@ const PreviewContent = ({
   );
 };
 
-const ExtendParamsSelect = memo<ExtendParamsSelectProps>(({ value, onChange }) => {
+const ExtendParamsSelect = memo<ExtendParamsSelectProps>(({ model, value, onChange }) => {
   const { t } = useTranslation('modelProvider');
   const { t: tChat } = useTranslation('chat');
 
@@ -338,11 +355,13 @@ const ExtendParamsSelect = memo<ExtendParamsSelectProps>(({ value, onChange }) =
 
   const options = useMemo(
     () =>
-      definitions.map((item) => ({
-        label: item.label,
-        value: item.key,
-      })),
-    [definitions],
+      definitions
+        .filter((item) => isExtendParamOffered(item.key, { model, value }))
+        .map((item) => ({
+          label: item.label,
+          value: item.key,
+        })),
+    [definitions, model, value],
   );
 
   const placeholder = String(t('providerModels.item.modelConfig.extendParams.placeholder'));

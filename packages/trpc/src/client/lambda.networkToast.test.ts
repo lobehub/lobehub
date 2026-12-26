@@ -25,7 +25,7 @@ vi.mock('@/components/Error/remoteServerErrorToast', () => ({
 const proxyNetworkFailure = (errorType: string) =>
   new Response(JSON.stringify({ body: { detail: 'net::ERR_INTERNET_DISCONNECTED' }, errorType }), {
     headers: { 'X-Proxy-Error': '1', 'content-type': 'application/json' },
-    status: 502,
+    status: 500,
   });
 
 const ok = () =>

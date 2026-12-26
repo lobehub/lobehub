@@ -3,6 +3,7 @@ import type * as CryptoModule from 'node:crypto';
 import { EventEmitter } from 'node:events';
 
 import type * as DeviceMetricsModule from '@lobechat/device-control/metrics';
+import type * as DeviceGatewayClientModule from '@lobechat/device-gateway-client';
 import { deriveDeviceId, deriveScopedFallbackId } from '@lobechat/device-identity';
 import type * as HeterogeneousAgentsModule from '@lobechat/heterogeneous-agents';
 import type * as TypesModule from '@lobechat/types';
@@ -261,7 +262,8 @@ vi.mock('node:os', () => ({
   },
 }));
 
-vi.mock('@lobechat/device-gateway-client', () => ({
+vi.mock('@lobechat/device-gateway-client', async (importOriginal) => ({
+  ...(await importOriginal<typeof DeviceGatewayClientModule>()),
   GatewayClient: MockGatewayClient,
 }));
 

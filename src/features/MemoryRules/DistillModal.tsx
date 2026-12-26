@@ -240,7 +240,7 @@ const DistillContent = ({ canOpenGroup, groups, onDone }: DistillContentProps) =
     setError(null);
     setUploading(true);
     try {
-      const uploaded = await uploadWithProgress({ file });
+      const uploaded = await uploadWithProgress({ file, ref: { kind: 'memory', type: 'other' } });
       if (uploaded) setPicked({ name: file.name, source: { id: uploaded.id, type: 'file' } });
     } catch (err) {
       console.error('[MemoryRules] material upload failed:', err);

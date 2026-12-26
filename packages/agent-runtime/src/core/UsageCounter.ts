@@ -76,6 +76,7 @@ export class UsageCounter {
       'inputCachedTokens',
       'inputCacheMissTokens',
       'inputWriteCacheTokens',
+      'inputWriteCacheTokens1h',
       'inputTextTokens',
       'inputImageTokens',
       'inputAudioTokens',

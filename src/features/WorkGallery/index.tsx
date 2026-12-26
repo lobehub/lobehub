@@ -1,6 +1,5 @@
 'use client';
 
-import type { WorkSummaryItem } from '@lobechat/types';
 import { Button, Center, createStaticStyles, cssVar, cx, Empty, Flexbox } from '@lobehub/ui';
 import { PackageOpenIcon, TriangleAlertIcon } from 'lucide-react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
@@ -15,14 +14,13 @@ import {
 } from '@/features/CanvasStorage/useCanvasStorage';
 import NavHeader from '@/features/NavHeader';
 import { useFetchAgentList } from '@/hooks/useFetchAgentList';
-import { useDensity } from '@/styles/density';
 import { densityVars } from '@/styles/densityVars';
 import { isMobileSurface } from '@/utils/mobileSurface';
-import { formatWorkVersionCost } from '@/utils/workVersionCost';
 
 import type { WorkGalleryKey } from './const';
+import { WorkGalleryGrid } from './Grid';
 import { useWorkspaceWorksInfinite } from './hooks';
-import WorkGallerySkeleton, { WorkGalleryCardsSkeleton } from './Skeleton';
+import WorkGallerySkeleton, { WorkGalleryCardSkeletons } from './Skeleton';
 import { useOpenWork } from './useOpenWork';
 import WorkPreviewCard from './WorkPreviewCard';
 import WorksTypeTabs from './WorksTypeTabs';
@@ -46,24 +44,6 @@ const styles = createStaticStyles(({ css }) => ({
     color: ${cssVar.colorText};
     background: ${cssVar.colorFillQuaternary};
   `,
-  cardList: css`
-    display: grid;
-    grid-template-columns: repeat(3, minmax(280px, 1fr));
-    gap: ${densityVars.sectionGap};
-    width: 100%;
-
-    @media (width >= 1600px) {
-      grid-template-columns: repeat(4, minmax(280px, 1fr));
-    }
-
-    @media (width <= 920px) {
-      grid-template-columns: repeat(2, minmax(280px, 1fr));
-    }
-
-    @media (width <= 620px) {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  `,
   container: css`
     height: 100%;
   `,
@@ -83,22 +63,6 @@ const styles = createStaticStyles(({ css }) => ({
     &::-webkit-scrollbar {
       display: none;
     }
-  `,
-  groupCount: css`
-    flex: none;
-    font-size: 12px;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  groupHeader: css`
-    display: flex;
-    gap: 10px;
-    align-items: baseline;
-    margin-block-end: ${densityVars.spaceBase};
-  `,
-  groupTitle: css`
-    font-size: ${densityVars.fontSize};
-    font-weight: 600;
-    color: ${cssVar.colorText};
   `,
   loadMoreError: css`
     display: flex;
@@ -187,9 +151,8 @@ interface WorkGalleryProps {
 }
 
 const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
-  const { t, i18n } = useTranslation('file');
+  const { t } = useTranslation('file');
   const [activeAgentId, setActiveAgentId] = useState<string | null>(null);
-  const { tokens } = useDensity();
   useFetchAgentList();
 
   const { items, error, hasMore, isLoadingInitial, isLoadingMore, loadMore, reload } =
@@ -209,43 +172,6 @@ const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
     () => (activeAgentId ? items.filter((item) => item.originAgentId === activeAgentId) : items),
     [activeAgentId, items],
   );
-  const groups = useMemo(() => {
-    const today = new Date();
-    const yesterday = new Date(today);
-    yesterday.setDate(today.getDate() - 1);
-    const dateKey = (date: Date) =>
-      `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
-    const todayKey = dateKey(today);
-    const yesterdayKey = dateKey(yesterday);
-    const byDate = new Map<string, { items: WorkSummaryItem[]; title: string }>();
-
-    for (const item of filteredItems) {
-      const date = new Date(item.updatedAt);
-      const key = dateKey(date);
-      const title =
-        key === todayKey
-          ? t('work.date.today')
-          : key === yesterdayKey
-            ? t('work.date.yesterday')
-            : new Intl.DateTimeFormat(i18n.language, {
-                day: 'numeric',
-                month: 'short',
-                year: date.getFullYear() === today.getFullYear() ? undefined : 'numeric',
-              }).format(date);
-      const group = byDate.get(key);
-      if (group) group.items.push(item);
-      else byDate.set(key, { items: [item], title });
-    }
-
-    return [...byDate.entries()].map(([key, group]) => ({
-      key,
-      ...group,
-      totalCost: formatWorkVersionCost(
-        group.items.reduce((total, item) => total + (item.totalCost || 0), 0),
-      ),
-    }));
-  }, [filteredItems, i18n.language, t]);
-
   const handleOpen = useOpenWork();
 
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -297,41 +223,19 @@ const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
 
     return (
       <>
-        <Flexbox gap={tokens.space4xl}>
-          {groups.map((group) => (
-            <section key={group.key}>
-              <div className={styles.groupHeader}>
-                <span className={styles.groupTitle}>{group.title}</span>
-                <span className={styles.groupCount}>
-                  {t('work.count', { count: group.items.length })}
-                </span>
-                {group.totalCost && (
-                  <span className={styles.groupCount}>
-                    {t('work.totalCost', { cost: group.totalCost })}
-                  </span>
-                )}
-              </div>
-              <div className={styles.cardList}>
-                {group.items.map((item) => (
-                  <WorkPreviewCard
-                    item={item}
-                    key={item.id}
-                    storage={
-                      item.resourceId ? canvasSummary.byCanvas.get(item.resourceId) : undefined
-                    }
-                    onOpen={handleOpen}
-                  />
-                ))}
-              </div>
-            </section>
+        <WorkGalleryGrid>
+          {filteredItems.map((item) => (
+            <WorkPreviewCard
+              item={item}
+              key={item.id}
+              storage={item.resourceId ? canvasSummary.byCanvas.get(item.resourceId) : undefined}
+              onOpen={handleOpen}
+            />
           ))}
-        </Flexbox>
+          {isLoadingMore && <WorkGalleryCardSkeletons count={4} />}
+        </WorkGalleryGrid>
         <div aria-hidden ref={sentinelRef} style={{ height: 1 }} />
-        {isLoadingMore ? (
-          <Flexbox style={{ marginBlockStart: 12 }}>
-            <WorkGalleryCardsSkeleton count={4} />
-          </Flexbox>
-        ) : error ? (
+        {!isLoadingMore && error ? (
           <div className={styles.loadMoreError}>
             <span>{t('work.loadMoreError')}</span>
             <button className={styles.retry} type={'button'} onClick={() => reload()}>

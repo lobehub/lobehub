@@ -146,6 +146,7 @@ const WorkVersionHistoryCard = memo<{ work: WorkListItem }>(({ work }) => {
             <TaskPriorityTag disableDropdown priority={work.task.priority} size={ICON_SIZE.xs} />
             <TaskStatusTag
               disableDropdown
+              scheduled={!!work.task.automationMode}
               size={ICON_SIZE.xs}
               status={toTaskStatus(work.task.status)}
             />

@@ -4,35 +4,79 @@ import { getRedisServiceClient } from './client';
 
 const getClient = () => getRedisServiceClient('agentRun');
 
+/** Whose runs one hash counts: a user id's own, or a Workspace's, shared by its members. */
+export type AgentRunSlotOwnerKey = string | { workspaceId: string };
+
+/** Field of a caller waiting for a slot, beside the leases; its value is `since:expiresAt`. */
+const WAITER_PREFIX = 'wait:';
+
+/** How long a waiting caller keeps its turn without asking again. */
+export const RUN_SLOT_WAIT_TTL_MS = 45_000;
+
 /**
- * KEYS[1] = slots hash; ARGV = holder, now, expiresAt, limit (-1 = no limit).
- * Drops lapsed leases, then takes or refreshes the holder's lease unless the
- * other live leases already reach the limit. Returns { taken, live leases }.
+ * KEYS[1] = slots hash; ARGV = holder, now, expiresAt, limit (-1 = no limit),
+ * waitingSince ('' = does not wait), waiter expiresAt.
+ *
+ * A lease's value is when it lapses, negative while it is parked: a parked
+ * lease is kept but does not count. Drops lapsed leases and waiters, then takes
+ * or refreshes the holder's lease unless the other counted leases, and for a
+ * waiting caller the earlier waiters, already reach the limit.
+ * Returns { taken, counted leases }.
  */
 const ACQUIRE_SCRIPT = `
 local now = tonumber(ARGV[2])
+local since = tonumber(ARGV[5])
+local waiter = '${WAITER_PREFIX}' .. ARGV[1]
 local entries = redis.call('HGETALL', KEYS[1])
 local others = 0
+local ahead = 0
+local held = false
 for i = 1, #entries, 2 do
-  if tonumber(entries[i + 1]) <= now then
-    redis.call('HDEL', KEYS[1], entries[i])
-  elseif entries[i] ~= ARGV[1] then
-    others = others + 1
+  local field, value = entries[i], entries[i + 1]
+  if string.sub(field, 1, ${WAITER_PREFIX.length}) == '${WAITER_PREFIX}' then
+    local from, untilAt = string.match(value, '^(%d+):(%d+)$')
+    if not untilAt or tonumber(untilAt) <= now then
+      redis.call('HDEL', KEYS[1], field)
+    elseif since and field ~= waiter then
+      from = tonumber(from)
+      if from < since or (from == since and field < waiter) then ahead = ahead + 1 end
+    end
+  else
+    local expiresAt = tonumber(value)
+    if math.abs(expiresAt) <= now then
+      redis.call('HDEL', KEYS[1], field)
+    elseif field == ARGV[1] then
+      held = true
+    elseif expiresAt > 0 then
+      others = others + 1
+    end
   end
 end
 local limit = tonumber(ARGV[4])
-if limit >= 0 and others >= limit and redis.call('HEXISTS', KEYS[1], ARGV[1]) == 0 then
+if limit >= 0 and not held and others + ahead >= limit then
+  if since then
+    redis.call('HSET', KEYS[1], waiter, ARGV[5] .. ':' .. ARGV[6])
+    if redis.call('PTTL', KEYS[1]) < tonumber(ARGV[6]) - now then
+      redis.call('PEXPIREAT', KEYS[1], ARGV[6])
+    end
+  end
   return { 0, others }
 end
+redis.call('HDEL', KEYS[1], waiter)
 redis.call('HSET', KEYS[1], ARGV[1], ARGV[3])
 redis.call('PEXPIREAT', KEYS[1], ARGV[3])
 return { 1, others + 1 }
 `;
 
-/** KEYS[1] = slots hash; ARGV = holder, expiresAt. Extends only a lease that still exists. */
+/**
+ * KEYS[1] = slots hash; ARGV = holder, expiresAt, parked ('1', '0', or '' to
+ * keep). Extends only a lease that still exists.
+ */
 const RENEW_SCRIPT = `
-if redis.call('HEXISTS', KEYS[1], ARGV[1]) == 0 then return 0 end
-redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+local current = redis.call('HGET', KEYS[1], ARGV[1])
+if not current then return 0 end
+local parked = ARGV[3] == '1' or (ARGV[3] == '' and tonumber(current) < 0)
+redis.call('HSET', KEYS[1], ARGV[1], (parked and '-' or '') .. ARGV[2])
 redis.call('PEXPIREAT', KEYS[1], ARGV[2])
 return 1
 `;
@@ -51,7 +95,7 @@ export type AgentRunSlotAcquireResult =
   | { status: 'unavailable' };
 
 /**
- * Per-user leases on in-flight agent runs, one hash field per holder. A lease
+ * Leases on in-flight agent runs, one hash per user or Workspace and one field per holder. A lease
  * lapses unless renewed, so a run that stops without releasing frees its slot
  * on its own. Every write sets the whole key to expire with its newest lease:
  * leases share one TTL, so no live lease outlives the key.
@@ -62,14 +106,16 @@ export const agentRunSlots = {
   /**
    * Takes a lease for `holderId`, or refreshes the one it already holds.
    *
-   * @param limit maximum live leases, counting this one; `null` takes the
+   * @param limit maximum counted leases, counting this one; `null` takes the
    *   lease without checking (a run that must be counted but not refused)
+   * @param waitingSince makes a refused caller wait its turn: until it stops
+   *   asking for {@link RUN_SLOT_WAIT_TTL_MS}, later waiters do not pass it
    * @returns `unavailable` without Redis or on a Redis error, so callers can fail open
    */
   async acquire(
-    userId: string,
+    owner: AgentRunSlotOwnerKey,
     holderId: string,
-    { limit, ttlMs }: { limit: number | null; ttlMs: number },
+    { limit, ttlMs, waitingSince }: { limit: number | null; ttlMs: number; waitingSince?: Date },
   ): Promise<AgentRunSlotAcquireResult> {
     const redis = await getClient();
     if (!redis) return { status: 'unavailable' };
@@ -79,11 +125,13 @@ export const agentRunSlots = {
       const [taken, inFlight] = await redis.eval<[number, number]>(
         ACQUIRE_SCRIPT,
         1,
-        RedisKeys.agentRun.runSlots(userId),
+        RedisKeys.agentRun.runSlots(owner),
         holderId,
         String(now),
         String(now + ttlMs),
         String(limit ?? -1),
+        waitingSince ? String(waitingSince.getTime()) : '',
+        String(now + RUN_SLOT_WAIT_TTL_MS),
       );
       return { inFlight: Number(inFlight), status: taken === 1 ? 'acquired' : 'full' };
     } catch (error) {
@@ -93,7 +141,12 @@ export const agentRunSlots = {
   },
 
   /** Best effort: moves the lease taken under a provisional id to the run's real id. */
-  async rebind(userId: string, fromHolderId: string, toHolderId: string, ttlMs: number) {
+  async rebind(
+    owner: AgentRunSlotOwnerKey,
+    fromHolderId: string,
+    toHolderId: string,
+    ttlMs: number,
+  ) {
     const redis = await getClient();
     if (!redis) return;
 
@@ -101,7 +154,7 @@ export const agentRunSlots = {
       .eval(
         REBIND_SCRIPT,
         1,
-        RedisKeys.agentRun.runSlots(userId),
+        RedisKeys.agentRun.runSlots(owner),
         fromHolderId,
         toHolderId,
         String(Date.now() + ttlMs),
@@ -110,26 +163,41 @@ export const agentRunSlots = {
   },
 
   /** Best effort: frees the holder's slot; a lease that cannot be released lapses on its own. */
-  async release(userId: string, holderId: string) {
-    const redis = await getClient();
-    if (!redis) return;
-
-    await redis.hdel(RedisKeys.agentRun.runSlots(userId), holderId).catch(() => undefined);
-  },
-
-  /** Best effort: extends the holder's lease; never recreates one that already lapsed. */
-  async renew(userId: string, holderId: string, ttlMs: number) {
+  async release(owner: AgentRunSlotOwnerKey, holderId: string) {
     const redis = await getClient();
     if (!redis) return;
 
     await redis
-      .eval(
+      .hdel(RedisKeys.agentRun.runSlots(owner), holderId, `${WAITER_PREFIX}${holderId}`)
+      .catch(() => undefined);
+  },
+
+  /**
+   * Best effort: extends the holder's lease; never recreates one that already lapsed.
+   *
+   * @param parked `true` stops counting the lease, `false` counts it again
+   *   whatever the limit; omitted, it stays as it is
+   * @returns `false` when the holder has no lease; `true` without Redis or on an error
+   */
+  async renew(
+    owner: AgentRunSlotOwnerKey,
+    holderId: string,
+    ttlMs: number,
+    { parked }: { parked?: boolean } = {},
+  ): Promise<boolean> {
+    const redis = await getClient();
+    if (!redis) return true;
+
+    const renewed = await redis
+      .eval<number>(
         RENEW_SCRIPT,
         1,
-        RedisKeys.agentRun.runSlots(userId),
+        RedisKeys.agentRun.runSlots(owner),
         holderId,
         String(Date.now() + ttlMs),
+        parked === undefined ? '' : parked ? '1' : '0',
       )
       .catch(() => undefined);
+    return renewed === undefined || Number(renewed) !== 0;
   },
 };

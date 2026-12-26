@@ -46,6 +46,12 @@ vi.mock('@/server/routers/lambda/generationTopic', () => ({
 vi.mock('@/server/routers/lambda/image', () => ({
   imageRouter: { createCaller: callerMocks.image },
 }));
+vi.mock('@lobechat/business-model-bank/model-config', () => ({
+  loadModels: async () => [
+    { enabled: true, id: 'personal', providerId: 'custom', type: 'image' },
+    { enabled: true, id: 'managed', providerId: 'lobehub', type: 'image' },
+  ],
+}));
 
 describe('imageGenerationRuntime', () => {
   beforeEach(() => {
@@ -55,6 +61,44 @@ describe('imageGenerationRuntime', () => {
     callerMocks.generation.mockReturnValue({});
     callerMocks.generationTopic.mockReturnValue({});
     callerMocks.image.mockReturnValue({});
+  });
+
+  it('uses personal visitor storage, never the creator workspace or visitor provider list', async () => {
+    const ids = { agentId: 'agent', shareId: 'share', visitorUserId: 'visitor' };
+    const createTopic = vi.fn().mockResolvedValue('topic');
+    const createImage = vi.fn().mockResolvedValue({
+      data: { batch: { id: 'batch' }, generations: [{ asyncTaskId: 'task', id: 'gen' }] },
+      success: true,
+    });
+    callerMocks.generationTopic.mockReturnValue({ createTopic });
+    callerMocks.image.mockReturnValue({ createImage });
+    const runtime = imageGenerationRuntime.factory({
+      agentShareVisitor: { ...ids, visitorScope: { provider: 'lobehub', workspaceId: null } },
+      agentVisibility: 'public',
+      billingAgentId: 'creator-agent',
+      toolManifestMap: {},
+      topicId: 'conversation',
+      userId: 'creator',
+      workspaceId: 'creator-workspace',
+    });
+    const context = {
+      generationShareScope: { topicId: 'conversation', type: 'image' },
+      spendOrigin: { trigger: 'agent_share', visitorShare: { ...ids, workspaceId: null } },
+      userId: 'visitor',
+      workspaceId: undefined,
+    };
+    await runtime.generateImage({ prompt: 'A cat', waitUntilComplete: false });
+    expect(createTopic).toHaveBeenCalledWith({
+      title: 'A cat',
+      type: 'image',
+      visibility: 'private',
+    });
+    expect(createImage).toHaveBeenCalledWith(expect.objectContaining({ provider: 'lobehub' }));
+    expect(callerMocks.image).toHaveBeenCalledWith(context);
+    expect(callerMocks.generation).toHaveBeenCalledWith(context);
+    expect(callerMocks.generationTopic).toHaveBeenCalledWith(context);
+    expect(callerMocks.aiModel).not.toHaveBeenCalled();
+    expect(callerMocks.aiProvider).not.toHaveBeenCalled();
   });
 
   it('passes the request and workspace scope to every router caller', () => {
@@ -283,5 +327,44 @@ describe('imageGenerationRuntime', () => {
       success: true,
     });
     expect(getAiProviderModelList).not.toHaveBeenCalled();
+  });
+
+  it('gates terminal account error stop on acceptsImageToolErrorCard for client compatibility', async () => {
+    const errorStatus = {
+      error: {
+        body: { detail: 'Insufficient budget' },
+        name: 'SubscriptionPlanLimit',
+      },
+      generation: null,
+      status: 'error',
+    };
+    callerMocks.generation.mockReturnValue({
+      getGenerationStatus: vi.fn().mockResolvedValue(errorStatus),
+    });
+
+    // Older released client without `image_tool_error_card`: must not set `stop: true`.
+    const legacyRuntime = imageGenerationRuntime.factory({
+      toolManifestMap: {},
+      userId: 'user-1',
+    });
+    const legacyResult = await legacyRuntime.getImageGenerationStatus({
+      asyncTaskId: 'task-1',
+      generationId: 'gen-1',
+    });
+    expect(legacyResult.success).toBe(false);
+    expect(legacyResult.stop).toBeUndefined();
+
+    // New client declaring `image_tool_error_card`: stops after Step 1 so recovery card isn't duplicated.
+    const modernRuntime = imageGenerationRuntime.factory({
+      acceptsImageToolErrorCard: true,
+      toolManifestMap: {},
+      userId: 'user-1',
+    });
+    const modernResult = await modernRuntime.getImageGenerationStatus({
+      asyncTaskId: 'task-1',
+      generationId: 'gen-1',
+    });
+    expect(modernResult.success).toBe(false);
+    expect(modernResult.stop).toBe(true);
   });
 });

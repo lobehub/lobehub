@@ -10,5 +10,15 @@
   "readDetails": "مطالعه جزئیات",
   "title": "تغییرات نسخه",
   "versionDetails": "جزئیات نسخه",
-  "welcomeBack": "خوش آمدید!"
+  "welcomeBack": "خوش آمدید!",
+  "whatsNew.compactDensity.desc": "فهرست‌ها، منوها و پنل‌ها اکنون فاصله کمتری دارند تا محتوای بیشتری در صفحه جا شود. هر زمان بخواهید می‌توانید از تنظیمات › ظاهر به حالت قبل برگردید.",
+  "whatsNew.compactDensity.setting": "رابط فشرده",
+  "whatsNew.compactDensity.settingHint": "برای بازگشت به فاصله‌های بازتر، آن را خاموش کنید",
+  "whatsNew.compactDensity.title": "رابط فشرده‌تر به‌صورت پیش‌فرض",
+  "whatsNew.done": "متوجه شدم",
+  "whatsNew.eyebrow": "تازه‌ها",
+  "whatsNew.eyebrowStep": "تازه‌ها · {{current}} / {{total}}",
+  "whatsNew.next": "بعدی",
+  "whatsNew.prev": "بازگشت",
+  "whatsNew.skip": "رد کردن"
 }

@@ -42,6 +42,7 @@ function expected(): Array<
     ['getAgentConfigById', 'query', 12],
     ['getAgentDeleteImpact', 'query', 12],
     ['getAgentLock', 'query', 13],
+    ['getAllPluginModes', 'query', 11],
     ['getBuiltinAgent', 'query', 12],
     ['getGroupMembershipImpact', 'query', 12],
     ['getKnowledgeBasesAndFiles', 'query', 12],
@@ -63,6 +64,7 @@ function expected(): Array<
     ['transferAgent', 'mutation', 13],
     ['transferAgents', 'mutation', 13],
     ['updateAgentConfig', 'mutation', 13],
+    ['updateAgentExecutionTarget', 'mutation', 12],
     ['updateAgentPinned', 'mutation', 13],
     ['updateAgentSlug', 'mutation', 13],
   ];

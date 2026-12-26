@@ -24,6 +24,16 @@ describe('classifyToolInterventionPresentation', () => {
     });
   });
 
+  it.each(['lobe-user-interaction', 'builtin-user-interaction'])(
+    'renders a %s question as a form, not an approval',
+    (identifier) => {
+      expect(classifyToolInterventionPresentation(identifier, 'askUserQuestion')).toEqual({
+        interactionKind: 'question',
+        surface: 'form',
+      });
+    },
+  );
+
   it('keeps the secure credential form an approval that only its card can resolve', () => {
     expect(classifyToolInterventionPresentation('lobe-creds', 'requestCredsInput')).toEqual({
       interactionKind: 'tool_approval',

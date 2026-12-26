@@ -11,6 +11,7 @@ import {
   AgentSenderMessageProcessor,
   cacheEconomicsForProvider,
   CompressedGroupRoleTransformProcessor,
+  ConversationLiteralGuardProcessor,
   DisabledToolCallFilter,
   GroupMessageFlattenProcessor,
   GroupOrchestrationFilterProcessor,
@@ -72,12 +73,12 @@ import {
   selectActivatedSkills,
   SelectedSkillInjector,
   selectToolPromptManifests,
+  SentAtInjector,
   SKILL_STORE_TOOL_ID,
   SkillChangesInjector,
   SkillContextProvider,
   SkillImportRouteInjector,
   SourceDeviceInjector,
-  SystemDateProvider,
   SystemRoleInjector,
   TaskManagerContextInjector,
   TodoInjector,
@@ -100,7 +101,7 @@ import type { MessagesEngineParams, MessagesEngineResult } from './types';
 const log = debug('context-engine:MessagesEngine');
 
 /** `AttachmentsIdentifier` from `@lobechat/builtin-tool-attachments`, inlined to avoid a package cycle */
-const ATTACHMENTS_TOOL_ID = 'lobe-attachments';
+const ATTACHMENTS_TOOL_ID = 'builtin-attachments';
 const AGENT_DOCUMENTS_TOOL_ID = 'lobe-agent-documents';
 /** `SkillsIdentifier` from `@lobechat/builtin-tool-skills`, inlined for the same reason */
 const SKILLS_TOOL_ID = 'builtin-skills';
@@ -240,8 +241,7 @@ export class MessagesEngine {
       topicReferences,
       documentReferences,
       enableModelInfo,
-      enableSystemDate,
-      timezone,
+      enableSentAt,
     } = this.params;
 
     const isAgentBuilderEnabled = !!agentBuilderContext;
@@ -289,12 +289,6 @@ export class MessagesEngine {
     const isTodoEnabled = effectiveTodos !== undefined;
 
     const toolIds = toolsConfig?.tools || [];
-    // Keep SystemDateProvider independent of dynamically activated tools:
-    // toggling it off when web-browsing or user-memory is activated mid-run
-    // mutates the leading system message and invalidates the prompt-cache prefix.
-    const isSystemDateEnabled = enableSystemDate !== false;
-    // An eval attempt renders "today" from its case clock, never the wall clock.
-    const evalClock = evalContext?.sessionDate ? new Date(evalContext.sessionDate) : undefined;
     const currentUserMessage = [...messages]
       .reverse()
       .find((m) => m.role === 'user' && typeof m.content === 'string')?.content as
@@ -348,6 +342,12 @@ export class MessagesEngine {
     };
 
     return [
+      // Mark `{{...}}` written in the conversation itself as literal text,
+      // BEFORE any provider appends harness context to those messages.
+      // PlaceholderVariablesProcessor (Phase 5) fills in only the harness
+      // templates and removes the marks again.
+      new ConversationLiteralGuardProcessor(),
+
       // =============================================
       // Phase 0: Placeholder Residue Filtering
       // Drop failed/abandoned assistant placeholders ("..." rows) BEFORE
@@ -386,10 +386,11 @@ export class MessagesEngine {
       new ProjectInstructionsInjector({ instructions: projectInstructions }),
       // Agent identity (name/title) — lets the model answer "who are you?"
       // with the user-given name. Group chat establishes identity through
-      // GroupContextInjector instead, so it is suppressed there.
+      // GroupContextInjector instead, so only the speaking style is kept there.
       new AgentIdentityInjector({
-        enabled: !isGroupContextEnabled,
-        identity: agentIdentity,
+        identity: isGroupContextEnabled
+          ? { speakingStyle: agentIdentity?.speakingStyle }
+          : agentIdentity,
       }),
       // The agent's own accounts + inbox, as first-class state. Injected right
       // after the person's identity because it refines "who am I" with "and I
@@ -405,8 +406,6 @@ export class MessagesEngine {
         context: botPlatformContext,
         enabled: !!botPlatformContext,
       }),
-      // System date
-      new SystemDateProvider({ enabled: isSystemDateEnabled, now: evalClock, timezone }),
       // Model info (name / id / knowledge cutoff)
       new ModelInfoProvider({
         displayName: modelDisplayName,
@@ -565,6 +564,8 @@ export class MessagesEngine {
         enabled: true,
         mcpAppsEnabled: this.params.enableMcpAppContext,
       }),
+      // When each user message was sent (`metadata.sentAt`)
+      new SentAtInjector({ enabled: enableSentAt !== false }),
       // The machine each user message was sent from (`metadata.sourceDevice`)
       new SourceDeviceInjector({ enabled: true }),
       // Local-system file snapshots (replay send-time @file reads as real tool results)

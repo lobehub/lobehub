@@ -495,6 +495,10 @@ describe('ConnectorLinkModel edge cases', () => {
     await expect(plainLinks.updateStatus(broken.id, LEGACY_LINK_ID, 'error')).rejects.toThrow();
   });
 
+  it('returns nothing for an empty id list', async () => {
+    expect(await links.listByConnectorIds([])).toEqual([]);
+  });
+
   it('stores accounts in the clear for an instance without a vault', async () => {
     const plainLinks = new ConnectorLinkModel(db, 'alice');
     const row = await create();

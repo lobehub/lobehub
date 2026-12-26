@@ -38,8 +38,9 @@ export type HeterogeneousAgentMode = AmpAgentMode | HeterogeneousAgentDefaultSel
  */
 const CLAUDE_CODE_REASONING_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 
-/** Antigravity CLI accepts the same five values on its native --effort flag. */
+/** Native agy --effort values. The selected model may offer only a subset. */
 export const ANTIGRAVITY_REASONING_EFFORT_LEVELS = [
+  'none',
   'low',
   'medium',
   'high',
@@ -118,6 +119,7 @@ export type CopilotReasoningEffort = (typeof COPILOT_REASONING_EFFORT_LEVELS)[nu
 export const COPILOT_REASONING_EFFORT_FLAG = '--reasoning-effort';
 
 export type HeterogeneousReasoningEffortLevel =
+  | (typeof ANTIGRAVITY_REASONING_EFFORT_LEVELS)[number]
   | ClaudeCodeReasoningEffort
   | CodexReasoningEffort
   | CopilotReasoningEffort
@@ -412,7 +414,13 @@ export const HETERO_SELECTOR_CAPABILITIES = {
         models
           ? (models.find((entry) => entry.id === model)?.effortLevels ?? [])
           : ANTIGRAVITY_REASONING_EFFORT_LEVELS,
-      resolve: resolveClaudeCodeReasoningEffort,
+      resolve: (source) => {
+        const effort = (getCliFlagValue(source?.args, '--effort') ?? source?.effort)?.trim();
+        return (
+          ANTIGRAVITY_REASONING_EFFORT_LEVELS.find((level) => level === effort) ??
+          HETEROGENEOUS_AGENT_DEFAULT_SELECTION
+        );
+      },
     },
     model: {
       encodings: [{ flags: ['--model'], kind: 'flag' }],
@@ -673,11 +681,9 @@ const getExplicitClaudeCodeModel = (
   return model && model !== HETEROGENEOUS_AGENT_DEFAULT_SELECTION ? model : undefined;
 };
 
-const getExplicitClaudeCodeReasoningEffort = (
-  source: HeteroSelectionSource | null | undefined,
-): ClaudeCodeReasoningEffort | undefined => {
-  const effort = source?.effort?.trim();
-  return isClaudeCodeReasoningEffort(effort) ? effort : undefined;
+const getExplicitFlagEffort = (provider: HeteroSpawnSelectionProvider) => {
+  const effort = getHeteroSelectorCapability(provider.type)?.effort?.resolve(provider);
+  return effort === HETEROGENEOUS_AGENT_DEFAULT_SELECTION ? undefined : effort;
 };
 
 const getExplicitCodexModel = (
@@ -747,7 +753,7 @@ export const buildHeteroSpawnArgs = (
   ) {
     const model = getExplicitClaudeCodeModel(provider);
     if (model && !hasCliFlag(baseArgs, '--model')) extraArgs.push('--model', model);
-    const effort = getExplicitClaudeCodeReasoningEffort(provider);
+    const effort = getExplicitFlagEffort(provider);
     if (effort && !hasCliFlag(baseArgs, '--effort')) extraArgs.push('--effort', effort);
   }
 
@@ -895,7 +901,7 @@ export const buildHeteroExecArgs = (
   ) {
     const model = getExplicitClaudeCodeModel(provider);
     if (model && !hasCliFlag(baseArgs, '--model')) selectorArgs.push('--model', model);
-    const effort = getExplicitClaudeCodeReasoningEffort(provider);
+    const effort = getExplicitFlagEffort(provider);
     if (effort && !hasCliFlag(baseArgs, '--effort')) selectorArgs.push('--effort', effort);
   }
 

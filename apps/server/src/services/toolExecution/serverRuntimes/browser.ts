@@ -91,7 +91,7 @@ const storeScreenshot = async (
     const { fileId, url } = await fileService.uploadBase64(
       base64Data,
       `files/${date}/browser-screenshot-${Date.now()}.${ext}`,
-      { fileType: mediaType },
+      { fileType: mediaType, ref: { type: 'message' } },
     );
 
     // `dataUrl` carried both the model's copy and the chat renderer's `src`.
@@ -250,6 +250,7 @@ export const browserRuntime: ServerRuntimeRegistration = {
             deviceId: context.activeDeviceId!,
             operationId: context.operationId,
             userId: context.userId!,
+            visitor: context.agentShareVisitor,
             workspaceId: await getDeviceWorkspaceId(),
           },
           {

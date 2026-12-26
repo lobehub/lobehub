@@ -6,6 +6,7 @@ import { fileService } from '@/services/file';
 import { knowledgeBaseService } from '@/services/knowledgeBase';
 import { resourceService } from '@/services/resource';
 import { useFileStore } from '@/store/file';
+import { listsWholeFolder } from '@/store/file/slices/resource/utils';
 import type { StoreSetter } from '@/store/types';
 import { OptimisticEngine } from '@/store/utils/optimisticEngine';
 import { SortType } from '@/types/files';
@@ -689,7 +690,7 @@ export class TreeActionImpl {
     const viewingFolder =
       explorer.queryParams?.libraryId === knowledgeBaseId &&
       this.#resolveFolderKey(explorer.queryParams?.parentId ?? '') === folderId &&
-      !explorer.queryParams?.q;
+      listsWholeFolder(explorer.queryParams ?? {});
     const loaded = this.#get().children[folderId];
     const siblings = loaded?.length
       ? loaded

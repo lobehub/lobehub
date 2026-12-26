@@ -10,7 +10,7 @@ import { TaskModel } from '@/database/models/task';
 import { projects, tasks, workspaceMembers, workspaces } from '@/database/schemas';
 
 import { taskRouter } from '../../task';
-import { cleanupTestUser, createTestContext, createTestUser } from './setup';
+import { cleanupTestUser, createTestAgent, createTestContext, createTestUser } from './setup';
 
 let testDB: LobeChatDatabase;
 vi.mock('@/database/core/db-adaptor', () => ({
@@ -35,8 +35,11 @@ describe('task.update projectId', () => {
     return row.projectId;
   };
 
-  const newProject = async (owner: string, workspaceId: string | undefined, name: string) =>
-    (await new ProjectModel(testDB, owner, workspaceId).create({ name })).id;
+  const newProject = async (owner: string, workspaceId: string | undefined, name: string) => {
+    const coordinatorAgentId = await createTestAgent(testDB, owner);
+    return (await new ProjectModel(testDB, owner, workspaceId).create({ coordinatorAgentId, name }))
+      .id;
+  };
 
   beforeEach(async () => {
     testDB = await getTestDB();
@@ -133,6 +136,7 @@ describe('task.update projectId', () => {
     it('private to another member, on update and on create', async () => {
       const hidden = (
         await new ProjectModel(testDB, memberId, WORKSPACE).create({
+          coordinatorAgentId: await createTestAgent(testDB, memberId),
           name: 'Hidden',
           visibility: 'private',
         })

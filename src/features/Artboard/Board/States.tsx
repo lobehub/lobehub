@@ -1,4 +1,4 @@
-import { Button, Center, Empty, Spin } from '@lobehub/ui';
+import { Button, Center, Empty } from '@lobehub/ui';
 import { LayoutDashboardIcon, RotateCcwIcon, TriangleAlertIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -14,12 +14,6 @@ export const BoardEmpty = () => {
     </Center>
   );
 };
-
-export const BoardLoading = () => (
-  <Center flex={1} height={'100%'}>
-    <Spin />
-  </Center>
-);
 
 export const BoardError = ({ onRetry }: { onRetry: () => void }) => {
   const { t } = useTranslation('project');

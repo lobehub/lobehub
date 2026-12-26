@@ -83,7 +83,9 @@ describe('TaskModel.hasDependencyOutsideProject', () => {
     const task = await model.create({ instruction: 'task' });
     const blocker = await model.create({ instruction: 'blocker' });
     await model.addDependency(task.id, blocker.id);
-    await model.update(blocker.id, { deletedAt: new Date(), isDeleted: true });
+    await model.softDeleteIfStatusForIds([{ id: blocker.id, status: blocker.status }], {
+      deletedAt: new Date(),
+    });
     expect(await model.hasDependencyOutsideProject(task.id, target)).toBe(false);
 
     const live = await model.create({ instruction: 'live blocker' });

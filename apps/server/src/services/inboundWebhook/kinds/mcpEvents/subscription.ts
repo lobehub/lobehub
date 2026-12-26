@@ -11,9 +11,10 @@ import {
   ConnectorAccountGoneError,
   resolveConnectorAccount,
 } from '@/server/services/connector/links';
+import { connectorSessionOwner } from '@/server/services/connector/sessionOwner';
 import { buildConnectorMcpParams } from '@/server/services/connector/sync';
 import { isWebhookEnabled } from '@/server/services/inboundWebhook/featureGate';
-import { mcpService } from '@/server/services/mcp';
+import { mcpService, type McpSessionOwner } from '@/server/services/mcp';
 
 import { maintenanceBackoff } from '../../maintenance';
 import type { InboundWebhookContext } from '../types';
@@ -52,13 +53,14 @@ export async function connectorAsSubscriber(ctx: InboundWebhookContext<'mcp_even
 export async function subscribeRemote(
   params: Parameters<typeof mcpService.subscribeEvent>[0],
   input: McpSubscribeEventParams,
+  owner: McpSessionOwner,
 ) {
   try {
-    return await mcpService.subscribeEvent(params, input);
+    return await mcpService.subscribeEvent(params, input, { owner });
   } catch (error) {
     if (input.ttlMs !== null || getMcpEventErrorName(error) !== 'InvalidParams') throw error;
     const { ttlMs: _ttl, ...fallback } = input;
-    return mcpService.subscribeEvent(params, fallback);
+    return mcpService.subscribeEvent(params, fallback, { owner });
   }
 }
 
@@ -129,14 +131,18 @@ export async function refreshSubscription(ctx: InboundWebhookContext<'mcp_events
   );
   const secret = await ctx.model.getSecret(ctx.row.id);
   if (!secret) throw new Error('Missing webhook signing secret');
-  const result = await subscribeRemote(buildConnectorMcpParams(fresh), {
-    arguments: ctx.row.config.arguments,
-    cursor: ctx.row.state.cursor ?? null,
-    delivery: { mode: 'webhook', secret, url: callbackUrl(ctx.row.id) },
-    maxAgeMs: 3_600_000,
-    name: ctx.row.config.eventName,
-    ttlMs: null,
-  });
+  const result = await subscribeRemote(
+    buildConnectorMcpParams(fresh),
+    {
+      arguments: ctx.row.config.arguments,
+      cursor: ctx.row.state.cursor ?? null,
+      delivery: { mode: 'webhook', secret, url: callbackUrl(ctx.row.id) },
+      maxAgeMs: 3_600_000,
+      name: ctx.row.config.eventName,
+      ttlMs: null,
+    },
+    connectorSessionOwner(fresh, ctx.row),
+  );
   if (await applySubscriptionResult(ctx, result)) return;
   // The row was deleted while this renewal was in flight. The server may have handled our
   // unsubscribe first and this subscribe after it, re-creating a subscription nothing tracks any
@@ -207,11 +213,15 @@ export async function teardownMcpSubscription(
     throw error;
   }
   try {
-    await mcpService.unsubscribeEvent(buildConnectorMcpParams(fresh), {
-      arguments: ctx.row.config.arguments,
-      delivery: { mode: 'webhook', url: callbackUrl(ctx.row.id) },
-      name: ctx.row.config.eventName,
-    });
+    await mcpService.unsubscribeEvent(
+      buildConnectorMcpParams(fresh),
+      {
+        arguments: ctx.row.config.arguments,
+        delivery: { mode: 'webhook', url: callbackUrl(ctx.row.id) },
+        name: ctx.row.config.eventName,
+      },
+      { owner: connectorSessionOwner(fresh, ctx.row) },
+    );
   } catch (error) {
     if (getMcpEventErrorName(error) !== 'NotFound') throw error;
   }

@@ -50,6 +50,8 @@ export interface SandboxRunParams {
   /** Full system context used only by the automatic retry without native resume. */
   resumeFallbackSystemContext?: string;
   resumeSessionId?: string;
+  /** No `lh` guide in the prompt, and `lh` loads no guide skill. */
+  runtimePrompt?: 'none';
   /**
    * Where this run keeps its files — the topic's persistence preferences as
    * `resolveSandboxSessionConfig` resolved them. Absent means the throwaway
@@ -223,6 +225,7 @@ export async function spawnHeteroSandbox(params: SandboxRunParams): Promise<void
     permissionMode: params.permissionMode,
     prompt,
     resumeFallbackSystemContext: params.resumeFallbackSystemContext,
+    runtimePrompt: params.runtimePrompt,
     systemContext: params.systemContext,
     systemPrompt: params.systemPrompt,
   });

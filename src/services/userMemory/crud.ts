@@ -71,23 +71,6 @@ class MemoryCRUDService {
     return lambdaClient.userMemory.updateActivity.mutate({ data, id });
   };
 
-  // ============ Experience CRUD ============
-
-  deleteExperience = async (id: string) => {
-    return lambdaClient.userMemory.deleteExperience.mutate({ id });
-  };
-
-  getExperiences = async () => {
-    return lambdaClient.userMemory.getExperiences.query();
-  };
-
-  updateExperience = async (
-    id: string,
-    data: { action?: string; keyLearning?: string; situation?: string },
-  ) => {
-    return lambdaClient.userMemory.updateExperience.mutate({ data, id });
-  };
-
   // ============ Preference CRUD ============
 
   deletePreference = async (id: string) => {

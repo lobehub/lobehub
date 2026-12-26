@@ -12,7 +12,7 @@ import { canvasStyles } from '../Canvas/styles';
 import { useViewport, type ViewState } from '../Canvas/useViewport';
 import { nextLiveBoards } from '../Canvas/visibleBoards';
 import type { BoardModel } from '../model';
-import ZoomBar from './ZoomBar';
+import Toolbar from './Toolbar';
 
 const noop = () => {};
 
@@ -48,9 +48,11 @@ interface ViewportProps {
   commenting?: boolean;
   onBackground?: () => void;
   onCanvasClick?: (event: MouseEvent<HTMLDivElement>, view: ViewState) => void;
+  /** Shown in the toolbar, before the zoom control. */
+  tools?: ReactNode;
 }
 
-const Viewport = ({ children, commenting, onBackground, onCanvasClick }: ViewportProps) => {
+const Viewport = ({ children, commenting, onBackground, onCanvasClick, tools }: ViewportProps) => {
   const board = useBoard();
   const ref = useRef<HTMLDivElement>(null);
   const size = useSize(ref);
@@ -96,7 +98,9 @@ const Viewport = ({ children, commenting, onBackground, onCanvasClick }: Viewpor
         </div>
       </div>
       {children?.({ size, view })}
-      <ZoomBar k={view.k} onFit={fitAll} onZoom={zoomBy} />
+      <Toolbar k={view.k} onFit={fitAll} onZoom={zoomBy}>
+        {tools}
+      </Toolbar>
     </>
   );
 };

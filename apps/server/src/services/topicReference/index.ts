@@ -5,6 +5,7 @@ import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import { messages } from '@/database/schemas';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
+import { canViewTopic } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
 
 /** Generated ids are alphanumerics joined by `_` (`tpc_…`); anything else is never matched. */
 const TOPIC_ID_PATTERN = /^\w+$/;
@@ -17,15 +18,26 @@ export class TopicReferenceService {
   ) {}
 
   /**
-   * Find one of the user's topics by id from the current scope. A workspace run can still be
+   * Find a topic the user may view by id from the current scope. A workspace run can still be
    * handed one of the user's personal topic ids, so a workspace miss retries the personal scope.
-   * It never reaches another workspace or another user's topics.
+   * It never reaches another workspace or another user's personal topics.
+   *
+   * Workspace ownership matches every member's topics, so a workspace hit must also pass
+   * `canViewTopic` — the topic's own visibility, then its agent / group. A topic the user may
+   * not view reads as missing, so the answer never confirms that the id exists.
    */
   findTopic = async (topicId: string) => {
     const topic = await new TopicModel(this.db, this.userId, this.workspaceId).findOwnTopicById(
       topicId,
     );
-    if (topic || !this.workspaceId) return topic;
+    if (topic) {
+      const viewable = await canViewTopic(
+        { db: this.db, userId: this.userId, workspaceId: this.workspaceId },
+        topic,
+      );
+      return viewable ? topic : undefined;
+    }
+    if (!this.workspaceId) return topic;
 
     return new TopicModel(this.db, this.userId).findOwnTopicById(topicId);
   };

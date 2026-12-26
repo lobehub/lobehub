@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { getPort } from 'get-port-please';
 
 import { LOCAL_STORAGE_URL_PREFIX } from '@/const/dir';
+import { RENDERER_PROTOCOL_HOST, RENDERER_PROTOCOL_SCHEME } from '@/const/protocol';
 import FileService from '@/services/fileSrv';
 import { createLogger } from '@/utils/logger';
 
@@ -10,20 +11,46 @@ import type { App } from '../App';
 
 const logger = createLogger('core:StaticFileServerManager');
 
-const getAllowedOrigin = (rawOrigin?: string) => {
-  if (!rawOrigin) return '*';
+const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1']);
+
+/**
+ * Only the desktop renderer (and local dev servers) may read files through CORS. Any other
+ * origin gets no `Access-Control-Allow-Origin` header, so its scripts cannot read the response.
+ */
+export const getAllowedOrigin = (rawOrigin?: string): string | undefined => {
+  if (!rawOrigin) return;
 
   try {
     const url = new URL(rawOrigin);
-    const normalizedOrigin = `${url.protocol}//${url.host}`;
-    return url.hostname === 'localhost' || url.hostname === '127.0.0.1' ? normalizedOrigin : '*';
+
+    if (url.protocol === `${RENDERER_PROTOCOL_SCHEME}:` && url.host === RENDERER_PROTOCOL_HOST) {
+      return `${url.protocol}//${url.host}`;
+    }
+
+    if (
+      (url.protocol === 'http:' || url.protocol === 'https:') &&
+      LOOPBACK_HOSTNAMES.has(url.hostname)
+    ) {
+      return url.origin;
+    }
   } catch {
-    const normalizedOrigin = rawOrigin.replace(/\/$/, '');
-    return normalizedOrigin.includes('localhost') || normalizedOrigin.includes('127.0.0.1')
-      ? normalizedOrigin
-      : '*';
+    // Unparseable origin: not allowed
   }
 };
+
+/** Types a browser would run scripts in when the file is opened directly */
+const ACTIVE_CONTENT_TYPES = new Set([
+  'application/xhtml+xml',
+  'application/xml',
+  'image/svg+xml',
+  'text/html',
+  'text/xml',
+]);
+
+const corsHeaders = (allowedOrigin?: string): Record<string, string> =>
+  allowedOrigin
+    ? { 'Access-Control-Allow-Origin': allowedOrigin, 'Vary': 'Origin' }
+    : { Vary: 'Origin' };
 
 export class StaticFileServerManager {
   private fileService: FileService;
@@ -140,6 +167,14 @@ export class StaticFileServerManager {
         return;
       }
 
+      // Reject requests addressed to another host name (DNS rebinding)
+      if (!this.isAllowedHost(req.headers.host)) {
+        logger.warn(`Rejected request with unexpected Host header: ${req.headers.host}`);
+        res.writeHead(403, { 'Content-Type': 'text/plain' });
+        res.end('Forbidden');
+        return;
+      }
+
       // Get the request Origin and set CORS
       const origin = req.headers.origin || req.headers.referer;
       const allowedOrigin = getAllowedOrigin(origin);
@@ -147,10 +182,12 @@ export class StaticFileServerManager {
       // Handle CORS preflight requests
       if (req.method === 'OPTIONS') {
         res.writeHead(204, {
-          'Access-Control-Allow-Headers': 'Content-Type',
-          'Access-Control-Allow-Methods': 'GET, OPTIONS',
-          'Access-Control-Allow-Origin': allowedOrigin,
-          'Access-Control-Max-Age': '86400',
+          ...corsHeaders(allowedOrigin),
+          ...(allowedOrigin && {
+            'Access-Control-Allow-Headers': 'Content-Type',
+            'Access-Control-Allow-Methods': 'GET, OPTIONS',
+            'Access-Control-Max-Age': '86400',
+          }),
         });
         res.end();
         return;
@@ -199,10 +236,16 @@ export class StaticFileServerManager {
 
       // Set response headers
       res.writeHead(200, {
-        'Access-Control-Allow-Origin': allowedOrigin,
+        ...corsHeaders(allowedOrigin),
         'Cache-Control': 'public, max-age=31536000',
         'Content-Length': Buffer.byteLength(fileResult.content),
         'Content-Type': fileResult.mimeType,
+        'X-Content-Type-Options': 'nosniff',
+        // Opened directly, an SVG/HTML file must not run scripts on this origin
+        ...(ACTIVE_CONTENT_TYPES.has(fileResult.mimeType.split(';')[0].trim().toLowerCase()) && {
+          'Content-Security-Policy':
+            "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'",
+        }),
       });
 
       // Send file content
@@ -220,16 +263,16 @@ export class StaticFileServerManager {
           const origin = req.headers.origin || req.headers.referer;
           const allowedOrigin = getAllowedOrigin(origin);
 
-          // Determine whether it is a file not found error
-          if (error.name === 'FileNotFoundError') {
+          // Paths outside the file storage are answered like missing files
+          if (error.name === 'FileNotFoundError' || error.name === 'InvalidFilePathError') {
             res.writeHead(404, {
-              'Access-Control-Allow-Origin': allowedOrigin,
+              ...corsHeaders(allowedOrigin),
               'Content-Type': 'text/plain',
             });
             res.end('File Not Found');
           } else {
             res.writeHead(500, {
-              'Access-Control-Allow-Origin': allowedOrigin,
+              ...corsHeaders(allowedOrigin),
               'Content-Type': 'text/plain',
             });
             res.end('Internal Server Error');
@@ -241,6 +284,12 @@ export class StaticFileServerManager {
         logger.warn('Cannot write error response: connection already closed');
       }
     }
+  }
+
+  private isAllowedHost(host?: string) {
+    if (!host) return false;
+
+    return [...LOOPBACK_HOSTNAMES].some((hostname) => host === `${hostname}:${this.serverPort}`);
   }
 
   /**

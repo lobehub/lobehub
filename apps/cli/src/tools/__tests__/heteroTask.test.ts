@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTrpcClient } from '../../api/client';
 import { removeTask, saveTask } from '../../daemon/taskRegistry';
-import { cancelHeteroTask, runHeteroTask } from '../heteroTask';
+import { cancelHeteroTask, getUndeliveredTaskCount, runHeteroTask } from '../heteroTask';
 
 // ─── Mocks ───
 
@@ -568,6 +568,31 @@ describe('runHeteroTask (openclaw)', () => {
     for (const call of getTrpcClientMock.mock.calls) {
       expect(call[0]).toBe('ws-99');
     }
+  });
+
+  it('counts a finished task until its reply and end signal are delivered', async () => {
+    const child = makeMockChild(7799);
+    spawnMock.mockReturnValue(child);
+    await runHeteroTask({
+      agentType: 'openclaw',
+      operationId: 'op-delivery',
+      prompt: 'answer me',
+      taskId: 'task-delivery',
+      topicId: 'topic-delivery',
+    });
+    expect(getUndeliveredTaskCount()).toBe(0);
+
+    const deliveries: (() => void)[] = [];
+    notifyMutateMock.mockImplementation(
+      () => new Promise<void>((resolve) => deliveries.push(resolve)),
+    );
+    child._emit('close', 1, null);
+    for (const delivered of [0, 1]) {
+      await vi.waitFor(() => expect(deliveries).toHaveLength(delivered + 1));
+      expect(getUndeliveredTaskCount()).toBe(1);
+      deliveries[delivered]();
+    }
+    await vi.waitFor(() => expect(getUndeliveredTaskCount()).toBe(0));
   });
 
   it('reports a signal exit as a cancelled terminal signal', async () => {

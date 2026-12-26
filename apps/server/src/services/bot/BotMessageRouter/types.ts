@@ -86,6 +86,13 @@ export interface BotCommand {
   bypassGate?: boolean;
   description: string;
   handler: (ctx: CommandContext) => Promise<void>;
+  /**
+   * Omit from platform command menus (`registerBotCommands`) while keeping full
+   * dispatch across native slash, unsubscribed text, subscribed threads, and
+   * `@Bot` mentions. Used for retired commands (such as `/mode`) so they reply
+   * cleanly instead of triggering billable LLM runs.
+   */
+  hidden?: boolean;
   name: string;
   /**
    * Native slash-command argument schema for platforms that require

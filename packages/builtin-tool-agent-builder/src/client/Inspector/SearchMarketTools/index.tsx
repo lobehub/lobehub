@@ -1,12 +1,9 @@
 'use client';
 
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { Text } from '@lobehub/ui';
-import { cssVar, cx } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
-
-import { highlightTextStyles, inspectorTextStyles, shinyTextStyles } from '@/styles';
 
 import type { SearchMarketToolsParams, SearchMarketToolsState } from '../../../types';
 
@@ -19,42 +16,22 @@ export const SearchMarketToolsInspector = memo<
   const category = args?.category || partialArgs?.category;
   const displayText = query || category;
 
-  // Initial streaming state
-  if (isArgumentsStreaming && !displayText) {
-    return (
-      <div className={inspectorTextStyles.root}>
-        <span className={shinyTextStyles.shinyText}>
-          {t('builtins.lobe-agent-builder.apiName.searchMarketTools')}
-        </span>
-      </div>
-    );
-  }
-
   const resultCount = pluginState?.tools?.length ?? 0;
-  const hasResults = resultCount > 0;
+  const active = isArgumentsStreaming || isLoading;
 
   return (
-    <div className={inspectorTextStyles.root}>
-      <span className={cx((isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText)}>
-        {t('builtins.lobe-agent-builder.apiName.searchMarketTools')}:{' '}
-      </span>
-      {displayText && <span className={highlightTextStyles.primary}>{displayText}</span>}
-      {!isLoading &&
-        !isArgumentsStreaming &&
+    <InspectorRow
+      active={active}
+      subject={displayText}
+      title={t('builtins.builtin-agent-builder.apiName.searchMarketTools')}
+      meta={
+        !active &&
         pluginState?.tools &&
-        (hasResults ? (
-          <span style={{ marginInlineStart: 4 }}>({resultCount})</span>
-        ) : (
-          <Text
-            as={'span'}
-            color={cssVar.colorTextDescription}
-            fontSize={12}
-            style={{ marginInlineStart: 4 }}
-          >
-            ({t('builtins.lobe-agent-builder.inspector.noResults')})
-          </Text>
-        ))}
-    </div>
+        (resultCount > 0
+          ? t('builtins.inspector.results', { count: resultCount })
+          : t('builtins.builtin-agent-builder.inspector.noResults'))
+      }
+    />
   );
 });
 

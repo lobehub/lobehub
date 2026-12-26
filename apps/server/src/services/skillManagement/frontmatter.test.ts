@@ -25,6 +25,9 @@ describe('validateSkillName', () => {
     expect(() => validateSkillName('')).toThrow('Invalid skill name');
     expect(() => validateSkillName('a'.repeat(81))).toThrow('Invalid skill name');
   });
+  it('rejects a missing name as invalid instead of throwing a TypeError', () => {
+    expect(() => validateSkillName(undefined as never)).toThrow('Invalid skill name');
+  });
 });
 
 describe('parseSkillFrontmatter', () => {

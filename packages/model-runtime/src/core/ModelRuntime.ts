@@ -253,7 +253,13 @@ export interface ModelRuntimeHooks {
    * `beforeTextToSpeech`.
    */
   onTextToSpeechFinal?: (
-    data: { latencyMs: number; routeAttempt?: RouteAttemptIdentity; usage?: ModelUsage },
+    data: {
+      latencyMs: number;
+      /** USD charge reported by the upstream provider. Server-side only, like chat's. */
+      providerReportedCost?: number;
+      routeAttempt?: RouteAttemptIdentity;
+      usage?: ModelUsage;
+    },
     context: { options?: TextToSpeechOptions; payload: TextToSpeechPayload },
   ) => void | Promise<void>;
 
@@ -268,7 +274,13 @@ export interface ModelRuntimeHooks {
    * settle or release anything taken in `beforeTranscribe`.
    */
   onTranscribeFinal?: (
-    data: { latencyMs: number; routeAttempt?: RouteAttemptIdentity; usage?: ModelUsage },
+    data: {
+      latencyMs: number;
+      /** USD charge reported by the upstream provider. Server-side only, like chat's. */
+      providerReportedCost?: number;
+      routeAttempt?: RouteAttemptIdentity;
+      usage?: ModelUsage;
+    },
     context: { options?: ASROptions; payload: ASRPayload },
   ) => void | Promise<void>;
 }
@@ -705,10 +717,15 @@ export class ModelRuntime {
 
       const startTime = Date.now();
       let usage: ModelUsage | undefined;
+      let providerReportedCost: number | undefined;
       let routeAttempt: RouteAttemptIdentity | undefined;
       const finalOptions = this._hooks?.onTextToSpeechFinal
         ? {
             ...hookOptions,
+            onProviderReportedCost: async (cost: number) => {
+              providerReportedCost = cost;
+              await hookOptions?.onProviderReportedCost?.(cost);
+            },
             onUsage: async (reported: ModelUsage, context?: UsageReportContext) => {
               usage = reported;
               routeAttempt = context?.routeAttempt;
@@ -722,7 +739,12 @@ export class ModelRuntime {
       if (this._hooks?.onTextToSpeechFinal) {
         try {
           await this._hooks.onTextToSpeechFinal(
-            { latencyMs: Date.now() - startTime, routeAttempt, usage },
+            {
+              latencyMs: Date.now() - startTime,
+              ...(providerReportedCost !== undefined && { providerReportedCost }),
+              routeAttempt,
+              usage,
+            },
             { options, payload },
           );
         } catch (e) {
@@ -749,10 +771,15 @@ export class ModelRuntime {
 
       const startTime = Date.now();
       let usage: ModelUsage | undefined;
+      let providerReportedCost: number | undefined;
       let routeAttempt: RouteAttemptIdentity | undefined;
       const finalOptions = this._hooks?.onTranscribeFinal
         ? {
             ...hookOptions,
+            onProviderReportedCost: async (cost: number) => {
+              providerReportedCost = cost;
+              await hookOptions?.onProviderReportedCost?.(cost);
+            },
             onUsage: async (reported: ModelUsage, context?: UsageReportContext) => {
               usage = reported;
               routeAttempt = context?.routeAttempt;
@@ -766,7 +793,12 @@ export class ModelRuntime {
       if (this._hooks?.onTranscribeFinal) {
         try {
           await this._hooks.onTranscribeFinal(
-            { latencyMs: Date.now() - startTime, routeAttempt, usage },
+            {
+              latencyMs: Date.now() - startTime,
+              ...(providerReportedCost !== undefined && { providerReportedCost }),
+              routeAttempt,
+              usage,
+            },
             { options, payload },
           );
         } catch (e) {

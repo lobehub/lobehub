@@ -293,6 +293,30 @@ describe('TopicRepository - create', () => {
   });
 
   describe('batchCreate', () => {
+    it('never moves a message that already belongs to another topic', async () => {
+      // `batchCreateTopics` adopts messages like `create`: a message already living in a topic
+      // stays there, otherwise a stale id list would empty that conversation (#20356).
+      await serverDB.insert(topics).values({ id: 'existing-topic', sessionId, userId });
+      await serverDB.insert(messages).values([
+        { id: 'loose-message', role: 'user', userId, sessionId },
+        { id: 'owned-message', role: 'user', userId, sessionId, topicId: 'existing-topic' },
+      ]);
+
+      const [created] = await topicRepo.batchCreate([
+        { messages: ['loose-message', 'owned-message'], sessionId, title: 'Imported' },
+      ]);
+
+      const rows = await serverDB
+        .select({ id: messages.id, topicId: messages.topicId })
+        .from(messages)
+        .where(inArray(messages.id, ['loose-message', 'owned-message']))
+        .orderBy(asc(messages.id));
+      expect(rows).toEqual([
+        { id: 'loose-message', topicId: created.id },
+        { id: 'owned-message', topicId: 'existing-topic' },
+      ]);
+    });
+
     it('should batch create topics and update associated messages', async () => {
       const topicParams = [
         { title: 'Topic 1', favorite: true, sessionId, messages: ['message1', 'message2'] },

@@ -11,6 +11,9 @@ vi.mock('@/services/file', () => ({ fileService: { rehostImage: vi.fn() } }));
 vi.mock('@lobehub/ui', () => ({ toast: { error: vi.fn() } }));
 vi.mock('i18next', () => ({ t: (key: string) => key }));
 
+const serverConfig = vi.hoisted(() => ({ fileLinkOrigin: undefined as string | undefined }));
+vi.mock('@/store/serverConfig', () => ({ getServerConfigStoreState: () => ({ serverConfig }) }));
+
 const setWindowUrl = (url: string) => {
   (window as typeof window & { happyDOM: { setURL: (url: string) => void } }).happyDOM.setURL(url);
 };
@@ -20,6 +23,7 @@ describe('editor image rehosting', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    serverConfig.fileLinkOrigin = undefined;
     setWindowUrl(defaultUrl);
   });
 
@@ -53,6 +57,22 @@ describe('editor image rehosting', () => {
     }
     registerAttachment('https://storage.example/uploaded.png', 'stored-file');
     expect(needsImageRehost('https://storage.example/uploaded.png')).toBe(false);
+  });
+
+  // Regression: only the page's own origin counted, so pasting an image this app already
+  // stores uploaded a second copy whenever file links were built on another host.
+  it('does not transfer files served from the configured file-link host', () => {
+    serverConfig.fileLinkOrigin = 'https://files.example.com';
+
+    expect(needsImageRehost('https://files.example.com/f/image-id')).toBe(false);
+    expect(needsImageRehost('https://files.example.com/other/image.png')).toBe(true);
+    expect(needsImageRehost('https://external.example/f/image.png')).toBe(true);
+  });
+
+  it('does not transfer files between the two hosts of the official app', () => {
+    setWindowUrl('https://app.lobehub.com/');
+
+    expect(needsImageRehost('https://lobehub.com/f/image-id')).toBe(false);
   });
 
   it('registers the returned file for document persistence and prevents repeat rehosting', async () => {

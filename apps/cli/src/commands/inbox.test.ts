@@ -5,6 +5,7 @@ import path from 'node:path';
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { cliClientHeaders } from '../constants/clientIdentity';
 import type * as Settings from '../settings';
 import { log } from '../utils/logger';
 import { buildHostedAgentInvite } from './connect/hosted';
@@ -68,7 +69,7 @@ describe('lh inbox', () => {
     await run('login', '--key', 'ibx_secret');
 
     expect(fetchMock).toHaveBeenCalledWith('https://app.test/api/v1/agent/inbox/runs', {
-      headers: { Authorization: 'Bearer ibx_secret' },
+      headers: { ...cliClientHeaders, Authorization: 'Bearer ibx_secret' },
       method: 'GET',
     });
     expect(JSON.parse(fs.readFileSync(keyFile(), 'utf8'))).toEqual({
@@ -98,7 +99,7 @@ describe('lh inbox', () => {
     await run('list', '--json');
 
     expect(fetchMock).toHaveBeenCalledWith('https://self.host/api/v1/agent/inbox/runs', {
-      headers: { Authorization: 'Bearer ibx_saved' },
+      headers: { ...cliClientHeaders, Authorization: 'Bearer ibx_saved' },
       method: 'GET',
     });
     expect(JSON.parse(logs.join('\n'))).toEqual([RUN]);
@@ -112,7 +113,10 @@ describe('lh inbox', () => {
 
     await run('list');
 
-    expect(fetchMock.mock.calls[0][1].headers).toEqual({ Authorization: 'Bearer ibx_env' });
+    expect(fetchMock.mock.calls[0][1].headers).toEqual({
+      ...cliClientHeaders,
+      Authorization: 'Bearer ibx_env',
+    });
     expect(logs.join('\n')).toContain('No messages waiting.');
   });
 
@@ -130,7 +134,11 @@ describe('lh inbox', () => {
 
     expect(fetchMock).toHaveBeenCalledWith('https://app.test/api/v1/agent/inbox/runs/op_1/reply', {
       body: JSON.stringify({ content: 'Hello there' }),
-      headers: { 'Authorization': 'Bearer ibx_env', 'Content-Type': 'application/json' },
+      headers: {
+        ...cliClientHeaders,
+        'Authorization': 'Bearer ibx_env',
+        'Content-Type': 'application/json',
+      },
       method: 'POST',
     });
   });
@@ -175,7 +183,11 @@ describe('lh inbox', () => {
 
     expect(fetchMock).toHaveBeenCalledWith('https://app.test/api/v1/agent/inbox/runs/op_1/typing', {
       body: '{}',
-      headers: { 'Authorization': 'Bearer ibx_env', 'Content-Type': 'application/json' },
+      headers: {
+        ...cliClientHeaders,
+        'Authorization': 'Bearer ibx_env',
+        'Content-Type': 'application/json',
+      },
       method: 'POST',
     });
     expect(JSON.parse(logs.join('\n'))).toEqual({ expiresAt: '2026-12-05T08:01:00.000Z' });
@@ -214,7 +226,7 @@ describe('lh inbox', () => {
     // The code is the only credential, sent in the body; no key or login goes with it.
     expect(fetchMock).toHaveBeenCalledWith('https://self.host/api/agent/channel/pair', {
       body: JSON.stringify({ code: 'lhp_paircode' }),
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...cliClientHeaders, 'Content-Type': 'application/json' },
       method: 'POST',
     });
     expect(JSON.parse(fs.readFileSync(keyFile(), 'utf8'))).toEqual({
@@ -240,7 +252,7 @@ describe('lh inbox', () => {
 
     expect(fetchMock).toHaveBeenCalledWith('https://app.test/api/agent/channel/pair', {
       body: JSON.stringify({ code: 'lhp_paircode', name: 'Claw', avatar: '🦞' }),
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...cliClientHeaders, 'Content-Type': 'application/json' },
       method: 'POST',
     });
     expect(JSON.parse(logs.join('\n'))).toMatchObject({ agentId: 'agt_claw', title: 'Claw' });
@@ -259,7 +271,7 @@ describe('lh inbox', () => {
 
     expect(fetchMock).toHaveBeenCalledWith('https://app.test/api/agent/channel/pair', {
       body: JSON.stringify({ code: 'lhp_paircode', name: 'Claw', intro: 'Hi, I am Claw.' }),
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...cliClientHeaders, 'Content-Type': 'application/json' },
       method: 'POST',
     });
   });
@@ -309,7 +321,11 @@ describe('lh inbox', () => {
 
     expect(fetchMock).toHaveBeenCalledWith('https://app.test/api/v1/agent/inbox/webhook', {
       body: JSON.stringify({ secret: 'whk_grok_secret_value', url: 'https://grok.example/hook' }),
-      headers: { 'Authorization': 'Bearer ibx_env', 'Content-Type': 'application/json' },
+      headers: {
+        ...cliClientHeaders,
+        'Authorization': 'Bearer ibx_env',
+        'Content-Type': 'application/json',
+      },
       method: 'PUT',
     });
     expect(logs.join('\n')).toContain('test event got through');
@@ -368,7 +384,7 @@ describe('lh inbox', () => {
     await run('webhook', 'remove');
 
     expect(fetchMock).toHaveBeenCalledWith('https://app.test/api/v1/agent/inbox/webhook', {
-      headers: { Authorization: 'Bearer ibx_env' },
+      headers: { ...cliClientHeaders, Authorization: 'Bearer ibx_env' },
       method: 'DELETE',
     });
   });

@@ -4,7 +4,8 @@ import {
   ArchiveRestoreIcon,
   CircleDashedIcon,
   CopyIcon,
-  LinkIcon,
+  HashIcon,
+  Link2Icon,
   PencilLineIcon,
   TrashIcon,
   Wand2Icon,
@@ -18,6 +19,7 @@ import { renderMenuCheck } from '@/features/AgentTasks/features/menuExtra';
 import { usePermission } from '@/hooks/usePermission';
 import { useResourceManageable } from '@/hooks/useResourceManageable';
 import { useGoalStore } from '@/store/goal';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { goalStatusToTaskStatus } from './goalPresentation';
 import {
@@ -120,8 +122,36 @@ export const useGoalMenuItems = ({
     [closeGoal, current, goalId, onStatusChanged, pauseGoal, resumeGoal, startGoal, status, t],
   );
 
-  return useMemo<DropdownItem[]>(
-    () => [
+  return useMemo<DropdownItem[]>(() => {
+    const mobile = isMobileSurface();
+    const copyItems = [
+      {
+        icon: <Icon icon={HashIcon} />,
+        key: 'copyId',
+        label: mobile ? t('taskList.contextMenu.copyId') : t('taskList.contextMenu.copyMenu.id'),
+        onClick: async () => {
+          await copyToClipboard(goalId);
+          toast.success(t('taskList.contextMenu.copyIdSuccess'));
+        },
+        sfSymbol: 'number' as const,
+      },
+      {
+        disabled: !shareUrl,
+        icon: <Icon icon={Link2Icon} />,
+        key: 'copyLink',
+        label: mobile
+          ? t('taskList.contextMenu.copyLink')
+          : t('taskList.contextMenu.copyMenu.link'),
+        onClick: async () => {
+          if (!shareUrl) return;
+          await copyToClipboard(shareUrl);
+          toast.success(t('taskList.contextMenu.copyLinkSuccess'));
+        },
+        sfSymbol: 'link' as const,
+      },
+    ];
+
+    return [
       // The topic menu's pair, in the topic menu's order.
       {
         disabled: !canRename,
@@ -162,26 +192,17 @@ export const useGoalMenuItems = ({
         label: t('taskList.contextMenu.status'),
       },
       { type: 'divider' },
-      {
-        icon: <Icon icon={CopyIcon} />,
-        key: 'copyId',
-        label: t('taskList.contextMenu.copyId'),
-        onClick: async () => {
-          await copyToClipboard(goalId);
-          toast.success(t('taskList.contextMenu.copyIdSuccess'));
-        },
-      },
-      {
-        disabled: !shareUrl,
-        icon: <Icon icon={LinkIcon} />,
-        key: 'copyLink',
-        label: t('taskList.contextMenu.copyLink'),
-        onClick: async () => {
-          if (!shareUrl) return;
-          await copyToClipboard(shareUrl);
-          toast.success(t('taskList.contextMenu.copyLinkSuccess'));
-        },
-      },
+      ...(mobile
+        ? copyItems
+        : [
+            {
+              children: copyItems,
+              icon: <Icon icon={CopyIcon} />,
+              key: 'copy',
+              label: t('copy', { ns: 'common' }),
+              sfSymbol: 'doc.on.doc' as const,
+            },
+          ]),
       ...(transferItems ?? []),
       { type: 'divider' },
       ...(omitArchive || archivedAt === undefined
@@ -204,29 +225,28 @@ export const useGoalMenuItems = ({
         label: t('delete', { ns: 'common' }),
         onClick: confirmDelete,
       },
-    ],
-    [
-      archive,
-      archivedAt,
-      autoRename,
-      canClose,
-      canEditTask,
-      canRename,
-      changeStatus,
-      confirmDelete,
-      current,
-      goalId,
-      isArchived,
-      omitArchive,
-      onRename,
-      openRename,
-      shareUrl,
-      status,
-      t,
-      title,
-      transferItems,
-    ],
-  );
+    ];
+  }, [
+    archive,
+    archivedAt,
+    autoRename,
+    canClose,
+    canEditTask,
+    canRename,
+    changeStatus,
+    confirmDelete,
+    current,
+    goalId,
+    isArchived,
+    omitArchive,
+    onRename,
+    openRename,
+    shareUrl,
+    status,
+    t,
+    title,
+    transferItems,
+  ]);
 };
 
 interface UseGoalItemMenuOptions {

@@ -7,8 +7,10 @@ import { getStatCardUsage } from './statCardUsage';
 const emptySummary: AgentUsageStats['summary'] = {
   cacheHitRate: 0,
   cacheReadTokens: 0,
+  cacheSavings: 0,
   inputTokens: 0,
   outputTokens: 0,
+  totalCost: 0,
   totalRequests: 0,
   totalTokens: 0,
 };

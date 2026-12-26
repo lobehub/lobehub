@@ -26,6 +26,10 @@ import type { LobeChatDatabase } from '@/database/type';
 import { resolveFeishuCliAuth } from '@/server/services/connector/feishuCli';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { executeAuthorizedDeviceToolCall } from '@/server/services/deviceGateway/authorizedToolCall';
+import {
+  resolveVisitorDeviceRoute,
+  VISITOR_FENCE_OUTDATED,
+} from '@/server/services/deviceGateway/visitorRoute';
 import { FileService } from '@/server/services/file';
 import type { MarketService } from '@/server/services/market';
 import {
@@ -44,6 +48,7 @@ import {
   buildDeviceLhEnv,
   isLhCommand,
   preprocessLhCommand,
+  signDeviceRunToken,
 } from '@/server/services/toolExecution/preprocessLhCommand';
 import { canonicalUserSkillIdentifier } from '@/server/services/userSkill';
 
@@ -53,6 +58,7 @@ import { pageSandboxWrapper, type SandboxWrapper } from './pageSandboxSync';
 import { resolveContentWorkspaceId, resolveTaskWorkspaceId } from './resolveWorkspaceScope';
 import { createSandboxMarketService } from './sandboxMarket';
 import { resolveSkillActivationResources } from './skillActivation';
+import type { SkillDeviceExecution } from './skillDevice';
 import { type ServerRuntimeRegistration } from './types';
 
 const log = debug('lobe-server:skills-runtime');
@@ -76,42 +82,18 @@ const withoutReplay = <T extends { error?: unknown; success: boolean }>(result: 
  * whose archive download itself failed (e.g. `504 Gateway Timeout` from the
  * CDN) has finished, and must not be told the work is still continuing.
  */
+/** The longest a sandbox command is waited on, as `lobe-local-system.runCommand` caps it. */
+const MAX_SANDBOX_COMMAND_WAIT_MS = 600_000;
+
+/** A model-chosen wait, kept to a positive whole number of milliseconds within the cap. */
+const sandboxCommandWait = (timeout: number) =>
+  Math.min(Math.max(Math.round(Number(timeout)) || 60_000, 1000), MAX_SANDBOX_COMMAND_WAIT_MS);
+
 const isPrepareTimeout = (error?: string) =>
   !!error &&
   (/"error"\s*:\s*"TIMEOUT"/.test(error) ||
     error.startsWith('DEVICE_RESPONSE_TIMEOUT') ||
     /aborted due to timeout/i.test(error));
-
-/**
- * Device-execution wiring for the exec APIs, present only when the run's
- * execution plan routed a device (`plan.kind === 'device'` — the aiAgent sets
- * `context.activeDeviceId` from exactly that condition). When present,
- * `execScript` runs ON the device instead of the cloud sandbox: skill archives
- * are prepared device-side via the `prepareSkillDirectory` RPC and the command
- * executes through the local-system tool over the device gateway.
- */
-interface SkillDeviceExecution {
-  deviceId: string;
-  executionTimeoutMs?: number;
-  /**
-   * The run's resolved Local Sandbox decision (`context.localSandbox`), the
-   * same value the local-system device-proxy applies to `runCommand`.
-   */
-  localSandbox?: boolean;
-  /** `context.localSandboxNetwork`; only meaningful with {@link localSandbox}. */
-  localSandboxNetwork?: boolean;
-  operationId?: string;
-  /**
-   * Filesystem skills already living on the device (project/device SKILL.md).
-   * execScript resolves their SKILL.md directory as cwd, mirroring the
-   * prepared-archive skills.
-   */
-  projectSkills?: { location: string; name: string }[];
-  /** Lazily resolved workspace principal — see `resolveRunWorkspaceId`. */
-  resolveWorkspaceId: () => Promise<string | undefined>;
-  /** cwd fallback when no activated skill resolves to a directory. */
-  workingDirectory?: string;
-}
 
 interface ActivatedSkillArchive {
   name: string;
@@ -358,10 +340,72 @@ class SkillServerRuntimeService implements SkillRuntimeService {
     return this.resourceService.readResource(skill.resources, path);
   };
 
-  runCommand = async (options: { command: string }): Promise<CommandResult> =>
+  runCommand = async (options: { command: string; timeout?: number }): Promise<CommandResult> =>
     withoutReplay(await this.runCommandInSandbox(options));
 
-  private runCommandInSandbox = async (options: { command: string }): Promise<CommandResult> => {
+  /**
+   * Poll a sandbox `runCommand` / `execScript` that outlived its wait window. Without
+   * this, an assistant that has only this tool (no dedicated cloud-sandbox tool)
+   * could never read the late output or exit code of a long command.
+   */
+  getCommandOutput = async (options: { commandId: string }): Promise<CommandResult> => {
+    if (this.device) {
+      return {
+        output: '',
+        stderr:
+          'getCommandOutput reads cloud sandbox commands and is unavailable while a local device is routed. Use lobe-local-system getCommandOutput for commands running on the device.',
+        success: false,
+      };
+    }
+
+    if (!this.topicId) {
+      throw new Error('topicId is required for getCommandOutput');
+    }
+
+    try {
+      const sandboxService = createSandboxService({
+        fileService: this.fileService,
+        marketService: this.marketService,
+        sandboxCwd: this.sandboxCwd,
+        sandboxInitialization: this.sandboxInitialization,
+        sandboxInstanceId: this.sandboxInstanceId,
+        sandboxMode: this.sandboxMode,
+        sandboxSpecification: this.sandboxSpecification,
+        sandboxWorkingDir: this.sandboxWorkingDir,
+        serverDB: this.serverDB,
+        topicId: this.topicId,
+        userId: this.userId,
+      });
+      const response = await (this.wrapSandbox?.(sandboxService) ?? sandboxService).callTool(
+        'getCommandOutput',
+        { commandId: options.commandId },
+      );
+
+      log('getCommandOutput response: %O', response);
+
+      const result = normalizeSandboxCommandResult(response);
+      return {
+        ...result,
+        executionEnv: 'sandbox',
+        // Still running: the poll answers with output only, so keep the handle it was read by.
+        ...(result.exitCode === undefined && result.success && { shellId: options.commandId }),
+      };
+    } catch (error) {
+      log('Error reading command output: %O', error);
+      return {
+        error: { message: (error as Error).message },
+        executionEnv: 'sandbox',
+        output: '',
+        stderr: (error as Error).message || 'Reading command output failed',
+        success: false,
+      };
+    }
+  };
+
+  private runCommandInSandbox = async (options: {
+    command: string;
+    timeout?: number;
+  }): Promise<CommandResult> => {
     // The device manifest hides this sandbox API (`DEVICE_HIDDEN_API_NAMES` in
     // `resolveManifest`), but the builtin executor dispatches any method that
     // exists on this runtime regardless of the manifest — enforce the same
@@ -409,7 +453,10 @@ class SkillServerRuntimeService implements SkillRuntimeService {
       });
       const response = await (this.wrapSandbox?.(sandboxService) ?? sandboxService).callTool(
         'runCommand',
-        { command: lhResult.command },
+        {
+          command: lhResult.command,
+          ...(options.timeout !== undefined && { timeout: sandboxCommandWait(options.timeout) }),
+        },
       );
 
       log('runCommand response: %O', response);
@@ -525,6 +572,13 @@ class SkillServerRuntimeService implements SkillRuntimeService {
       const archives = await this.resolveActivatedSkillArchives(activatedSkills);
       const archiveByName = new Map(archives.map((a) => [a.name.toLowerCase(), a]));
       const workspaceId = await device.resolveWorkspaceId();
+      const route = await resolveVisitorDeviceRoute(
+        this.serverDB,
+        { deviceId: device.deviceId, userId: this.userId, workspaceId },
+        device.visitor,
+      );
+      if (route.kind === 'refused') return fail(route.message);
+      const fence = route.kind === 'fenced' ? route.fence : undefined;
 
       // Resolve each activated skill to a device directory in activation
       // order; the LAST resolvable one wins as cwd — mirrors the sandbox
@@ -556,6 +610,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
           archive.zipHash,
           deviceGateway.prepareSkillDirectory({
             deviceId: device.deviceId,
+            fence,
             url: archive.url,
             userId: this.userId,
             workspaceId,
@@ -592,6 +647,8 @@ class SkillServerRuntimeService implements SkillRuntimeService {
           // not know — the client predates this RPC, hand back to the caller
           // for the sandbox fallback.
           if (prepared.error?.includes('Unknown device RPC method')) {
+            // A visitor's run never moves elsewhere: the client is too old to isolate it.
+            if (fence) return fail(VISITOR_FENCE_OUTDATED);
             log('Device %s predates prepareSkillDirectory, falling back', device.deviceId);
             return LEGACY_DEVICE_CLIENT;
           }
@@ -618,7 +675,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
       // A fenced run writes only to the agent's working directory: `runDir` is
       // the device's shared skill cache, which must stay out of the fence so a
       // fenced run cannot plant code a later unfenced run executes.
-      if (device.localSandbox && !device.workingDirectory) {
+      if (device.localSandbox && !device.workingDirectory && !fence) {
         return fail(
           'Local Sandbox requires a working directory. Set one for this agent (or topic) and run the command again.',
         );
@@ -626,9 +683,23 @@ class SkillServerRuntimeService implements SkillRuntimeService {
       // Content scope, NOT the gateway-addressing scope resolved above: a
       // workspace agent routed to the caller's own machine is still editing
       // workspace content.
+      const contentWorkspaceId = await this.resolveWorkspaceId();
       const deviceLhEnv = buildDeviceLhEnv({
+        agentId: this.agentId,
+        deviceId: device.deviceId,
+        model: device.model,
         operationId: device.operationId,
-        workspaceId: await this.resolveWorkspaceId(),
+        provider: device.provider,
+        // Inside a run `lh` uses only the run's own sign-in, never the device's login.
+        runToken: await signDeviceRunToken({
+          deviceId: device.deviceId,
+          operationId: device.operationId,
+          shareVisitor: this.shareVisitorBlocked,
+          userId: this.userId,
+          workspaceId: contentWorkspaceId,
+        }),
+        topicId: this.topicId,
+        workspaceId: contentWorkspaceId,
       });
       const response = await executeAuthorizedDeviceToolCall(
         this.serverDB,
@@ -636,6 +707,7 @@ class SkillServerRuntimeService implements SkillRuntimeService {
           deviceId: device.deviceId,
           operationId: device.operationId,
           userId: this.userId,
+          visitor: device.visitor,
           workspaceId,
         },
         {
@@ -1012,11 +1084,14 @@ export const skillsRuntime: ServerRuntimeRegistration = {
           executionTimeoutMs: context.executionTimeoutMs,
           localSandbox: context.localSandbox,
           localSandboxNetwork: context.localSandboxNetwork,
+          model: context.model,
           operationId: context.operationId,
           projectSkills: resolvedProjectSkills,
+          provider: context.provider,
           // Same lazy workspace-principal recovery as the local-system runtime,
           // so workspace devices are addressed under the right gateway pool.
           resolveWorkspaceId: resolveDeviceWorkspaceId,
+          visitor: context.agentShareVisitor,
           workingDirectory: context.workingDirectory,
         }
       : undefined;
@@ -1070,7 +1145,7 @@ export const skillsRuntime: ServerRuntimeRegistration = {
       sandboxSpecification: sandbox.specification,
       sandboxWorkingDir: sandbox.workingDir,
       serverDB: context.serverDB,
-      shareVisitorBlocked: !!context.agentShareVisitor,
+      shareVisitorBlocked: !!context.agentShareVisitor || !!context.answersSomeoneElse,
       skillModel,
       topicId: context.topicId,
       userId: context.userId,

@@ -72,14 +72,14 @@ Copy the example environment files:
 # Docker services configuration
 cp docker-compose/dev/.env.example docker-compose/dev/.env
 
-# Next.js development server configuration
+# App server configuration
 cp .env.example.development .env
 ```
 
 Edit these files as needed:
 
 - `docker-compose/dev/.env` - Docker services (PostgreSQL, Redis, RustFS, SearXNG)
-- `.env` - Next.js dev server (database connection, S3 storage, auth, etc.)
+- `.env` - App server (database connection, S3 storage, auth, etc.)
 
 #### 4. Start Docker Services
 
@@ -119,6 +119,8 @@ Launch the LobeHub development server:
 ```bash
 bun run dev
 ```
+
+This starts the Hono server on port 3010 and the Vite dev server for the SPA together.
 
 Now, you can open `http://localhost:3010` in your browser, and you should see the welcome page of LobeHub. This indicates that you have successfully set up the development environment.
 

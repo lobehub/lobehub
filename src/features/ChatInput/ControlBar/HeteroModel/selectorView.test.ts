@@ -3,6 +3,7 @@ import { applyHeteroSelection, getHeteroSelectorCapability } from '@lobechat/typ
 import type { TFunction } from 'i18next';
 import { describe, expect, it } from 'vitest';
 
+import { groupAntigravityModels } from './antigravityModels';
 import type { ModelCapability } from './selectorView';
 import {
   buildSelectorView,
@@ -73,6 +74,79 @@ describe('resolveSelectorShape', () => {
   it('gives static providers the full menu', () => {
     expect(resolveSelectorShape({ type: 'amp' }, true).kind).toBe('menu');
     expect(resolveSelectorShape({ type: 'claude-code' }, true).kind).toBe('menu');
+  });
+});
+
+describe('Antigravity reasoning selection', () => {
+  const capability = capabilityOf('antigravity');
+  const model = 'gemini-4-neon';
+  const models = groupAntigravityModels(
+    ['None', 'High', 'XHigh'].map((level) => {
+      const id = `${model}-${level.toLowerCase()}`;
+      return { id, label: `Gemini 4 Neon (${level})`, modelId: id, providerId: 'antigravity' };
+    }),
+  );
+
+  it.each(['high', 'none'] as const)(
+    'keeps an explicit %s over a legacy model tier when displaying and migrating the pick',
+    (effort) => {
+      const view = buildSelectorView({
+        capability,
+        models,
+        provider: { effort, model: `${model}-xhigh`, type: 'antigravity' },
+        t,
+        topicPin: { effort },
+        topicScoped: true,
+      });
+      expect(view.model).toBe(model);
+      expect(view.triggerLabel.secondaryText).toBe(`heteroAgent.modelSelector.reasoning.${effort}`);
+      expect(view.dimensions[0]).toMatchObject({
+        current: effort,
+        source: 'heteroAgent.modelSelector.source.topic',
+      });
+      expect(view.dimensions[0].options.map(({ value }) => value)).toEqual([
+        'default',
+        'none',
+        'high',
+        'xhigh',
+      ]);
+      expect(view.legacyEffort).toBe(effort);
+    },
+  );
+
+  it.each(['max', 'default'] as const)(
+    'falls back from %s to the confirmed model suffix, then the CLI default',
+    (effort) => {
+      const read = (id: string) =>
+        buildSelectorView({
+          capability,
+          models,
+          provider: { effort, model: id, type: 'antigravity' },
+          t,
+          topicPin: { effort },
+          topicScoped: true,
+        }).dimensions[0];
+      expect(read(`${model}-xhigh`)).toMatchObject({
+        current: 'xhigh',
+        source: 'heteroAgent.modelSelector.source.inherited',
+      });
+      expect(read(model).current).toBe('default');
+    },
+  );
+
+  it('preserves a native override before the device catalog arrives', () => {
+    const view = buildSelectorView({
+      capability,
+      provider: {
+        args: ['--effort=none'],
+        effort: 'high',
+        model: `${model}-xhigh`,
+        type: 'antigravity',
+      },
+      t,
+    });
+    expect(view.model).toBe(`${model}-xhigh`);
+    expect(view.dimensions[0].current).toBe('none');
   });
 });
 
@@ -251,9 +325,12 @@ describe('current value surfaced on each dimension', () => {
     );
   });
 
-  it('collapses the trigger to one label when nothing is overridden', () => {
+  it('collapses the trigger to Default model when nothing is overridden', () => {
     expect(viewOf({ type: 'claude-code' }).triggerLabel).toEqual({
-      text: 'heteroAgent.modelSelector.defaultConfig',
+      text: 'heteroAgent.modelSelector.defaultModel',
+    });
+    expect(viewOf({ type: 'codex' }).triggerLabel).toEqual({
+      text: 'heteroAgent.modelSelector.defaultModel',
     });
   });
 
@@ -459,5 +536,69 @@ describe('what a pick persists', () => {
       args: ['-p'],
       effort: 'low',
     });
+  });
+});
+
+describe('selector for a member of a shared Workspace Agent', () => {
+  it('drops the Agent-level mode, leaving nothing to show for Amp', () => {
+    expect(resolveSelectorShape({ type: 'amp' }, true, { member: true }).kind).toBe('none');
+  });
+
+  it('wraps a locked catalog model in the menu instead of opening the picker', () => {
+    const shape = resolveSelectorShape({ type: 'cursor' }, true, { modelLocked: true });
+
+    expect(shape.kind).toBe('menu');
+  });
+
+  it('shows a locked model as one disabled entry carrying the reason', () => {
+    const view = buildSelectorView({
+      capability: selectorCapabilityOf('codex'),
+      modelLocked: 'fixed by the agent',
+      provider: { model: 'gpt-5.6', type: 'codex' },
+      t,
+    });
+    const model = view.dimensions.find((dimension) => dimension.key === 'model');
+
+    expect(view.isCatalogModel).toBe(false);
+    expect(model?.options).toEqual([
+      { desc: 'fixed by the agent', disabled: true, label: expect.any(String), value: 'gpt-5.6' },
+    ]);
+    // Effort stays the member's to pick.
+    expect(view.dimensions.some((dimension) => dimension.key === 'reasoning')).toBe(true);
+  });
+});
+
+describe('selector under API auth', () => {
+  const apiCodex: HeterogeneousProviderConfig = {
+    apiConfig: { model: 'gpt-5.6-sol', providerId: 'openai' },
+    authMode: 'api',
+    type: 'codex',
+  };
+
+  it('leaves the bound model out of the menu for a member', () => {
+    const shape = resolveSelectorShape(apiCodex, true, { member: true });
+
+    expect(shape.kind).toBe('menu');
+    expect(shape.kind === 'menu' && shape.capability.model).toBeUndefined();
+  });
+
+  it('shows nothing for a model-only runtime', () => {
+    expect(resolveSelectorShape({ authMode: 'api', type: 'cursor' }, true).kind).toBe('none');
+  });
+
+  it('offers the reasoning levels of the bound API model', () => {
+    const { model: _model, ...withoutModel } = selectorCapabilityOf('codex');
+    const view = buildSelectorView({
+      capability: withoutModel,
+      provider: {
+        apiConfig: { model: 'gpt-5.6-sol', providerId: 'openai' },
+        authMode: 'api',
+        type: 'codex',
+      },
+      t,
+    });
+    const reasoning = view.dimensions.find((dimension) => dimension.key === 'reasoning');
+
+    expect(reasoning?.options.map((option) => option.value)).toContain('ultra');
   });
 });

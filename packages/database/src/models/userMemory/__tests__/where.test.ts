@@ -6,7 +6,6 @@ import {
   userMemories,
   userMemoriesActivities,
   userMemoriesContexts,
-  userMemoriesExperiences,
   userMemoriesIdentities,
   userMemoriesPreferences,
 } from '../../../schemas';
@@ -21,18 +20,16 @@ describe('buildUserMemoryWhere', () => {
     expect(toSql(userMemories)).toContain('"user_memories"."is_deleted" IS NOT TRUE');
   });
 
-  it.each([
-    userMemoriesActivities,
-    userMemoriesExperiences,
-    userMemoriesIdentities,
-    userMemoriesPreferences,
-  ])('filters a singular child through its live base memory', (table) => {
-    const query = toSql(table);
+  it.each([userMemoriesActivities, userMemoriesIdentities, userMemoriesPreferences])(
+    'filters a singular child through its live base memory',
+    (table) => {
+      const query = toSql(table);
 
-    expect(query).toContain(' in (select ');
-    expect(query).toContain('"live_user_memories"."is_deleted" IS NOT TRUE');
-    expect(query).toContain('"user_memory_id"');
-  });
+      expect(query).toContain(' in (select ');
+      expect(query).toContain('"live_user_memories"."is_deleted" IS NOT TRUE');
+      expect(query).toContain('"user_memory_id"');
+    },
+  );
 
   it('keeps a context only when it is standalone or references a live base memory', () => {
     const query = toSql(userMemoriesContexts);

@@ -5,12 +5,10 @@ import {
   CUSTOM_FOLDER_FILE_TYPE,
   DERIVED_DOCUMENT_SOURCE_TYPE,
 } from '@lobechat/const';
-import { Notion } from '@lobehub/icons';
-import { type DropdownItem } from '@lobehub/ui';
-import { Button, DropdownMenu, Icon, toast, Tooltip, Upload } from '@lobehub/ui';
-import { FilePenLine, FileUp, FolderIcon, FolderUp, Link, Plus } from 'lucide-react';
+import { Button, DropdownMenu, toast, Tooltip } from '@lobehub/ui';
+import { Plus } from 'lucide-react';
 import { type ChangeEvent } from 'react';
-import { useCallback, useId, useMemo, useState } from 'react';
+import { useCallback, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useCurrentFolderId } from '@/features/ResourceManager/hooks/useCurrentFolderId';
@@ -21,7 +19,9 @@ import { useFileStore } from '@/store/file';
 import { useTreeStore } from '@/store/tree';
 import { FilesTabs } from '@/types/files';
 
+import useAddMenuItems from './hooks/useAddMenuItems';
 import useNotionImport from './hooks/useNotionImport';
+import useUploadFile from './hooks/useUploadFile';
 import useUploadFolder from './hooks/useUploadFolder';
 
 const getAcceptedFileTypes = (category: FilesTabs): string | undefined => {
@@ -231,81 +231,27 @@ const AddButton = ({ iconOnly, rootLevel }: AddButtonProps = {}) => {
     [handleFolderUpload],
   );
 
-  const items = useMemo<DropdownItem[]>(
-    () => [
-      {
-        icon: <Icon icon={FilePenLine} />,
-        key: 'create-note',
-        label: t('header.actions.newPage'),
-        onClick: handleOpenPageEditor,
-      },
-      ...(libraryId
-        ? [
-            {
-              icon: <Icon icon={FolderIcon} />,
-              key: 'create-folder',
-              label: t('header.actions.newFolder'),
-              onClick: handleCreateFolder,
-            },
-          ]
-        : []),
-      {
-        type: 'divider',
-      },
-      {
-        closeOnClick: false,
-        icon: <Icon icon={FileUp} />,
-        key: 'upload-file',
-        label: (
-          <Upload
-            accept={getAcceptedFileTypes(category)}
-            multiple={true}
-            onFiles={async (files) => {
-              setMenuOpen(false);
-              await uploadTopLevel(files);
-              revealRoot();
-            }}
-          >
-            <div>{t('header.actions.uploadFile')}</div>
-          </Upload>
-        ),
-      },
-      {
-        closeOnClick: false,
-        icon: <Icon icon={FolderUp} />,
-        key: 'upload-folder',
-        label: <label htmlFor={folderUploadInputId}>{t('header.actions.uploadFolder')}</label>,
-      },
-      {
-        type: 'divider',
-      },
-      {
-        children: [
-          {
-            icon: <Notion />,
-            key: 'connect-notion',
-            label: 'Notion',
-            onClick: handleOpenNotionGuide,
-          },
-        ],
-        icon: <Icon icon={Link} />,
-        key: 'connect',
-        label: t('header.actions.connect'),
-        type: 'submenu',
-      },
-    ],
-    [
-      category,
-      folderUploadInputId,
-      handleCreateFolder,
-      handleOpenPageEditor,
-      handleOpenNotionGuide,
-      libraryId,
-      revealRoot,
-      uploadTopLevel,
-      t,
-    ],
+  const handleUploadFiles = useCallback(
+    async (files: File[]) => {
+      await uploadTopLevel(files);
+      revealRoot();
+    },
+    [revealRoot, uploadTopLevel],
   );
+
+  const { fileUploadInputRef, handleFileUpload, handleOpenFileUpload } = useUploadFile({
+    onUpload: handleUploadFiles,
+  });
+
+  const items = useAddMenuItems({
+    folderUploadInputId,
+    onCreateFolder: handleCreateFolder,
+    onCreatePage: handleOpenPageEditor,
+    onOpenFileUpload: handleOpenFileUpload,
+    onOpenNotionGuide: handleOpenNotionGuide,
+    showCreateFolder: Boolean(libraryId),
+    t,
+  });
 
   return (
     <>
@@ -334,6 +280,14 @@ const AddButton = ({ iconOnly, rootLevel }: AddButtonProps = {}) => {
           )}
         </DropdownMenu>
       </Tooltip>
+      <input
+        multiple
+        accept={getAcceptedFileTypes(category)}
+        ref={fileUploadInputRef}
+        style={{ display: 'none' }}
+        type="file"
+        onChange={handleFileUpload}
+      />
       <input
         multiple
         id={folderUploadInputId}

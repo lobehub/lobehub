@@ -43,7 +43,9 @@ describe('ElevenLabs provider', () => {
     const cards = LOBE_DEFAULT_MODEL_LIST.filter((card) => card.providerId === 'elevenlabs');
 
     expect(cards.length).toBeGreaterThanOrEqual(3);
-    expect(cards.every((card) => card.type === 'tts' && card.source === 'builtin')).toBe(true);
+    expect(
+      cards.every((card) => card.type === 'tts' && 'source' in card && card.source === 'builtin'),
+    ).toBe(true);
     expect(cards.map((card) => card.id)).toEqual(
       expect.arrayContaining(['eleven_multilingual_v2', 'eleven_flash_v2_5', 'eleven_turbo_v2_5']),
     );

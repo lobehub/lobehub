@@ -40,6 +40,24 @@ describe('agentBrowserSessionName', () => {
 });
 
 describe('buildAgentBrowserCommands', () => {
+  it('refuses tab calls instead of acting on its single page', () => {
+    for (const [apiName, args] of [
+      ['listTabs', {}],
+      ['switchTab', { tabId: 'abc' }],
+      ['closeTab', { tabId: 'abc' }],
+      ['navigate', { newTab: true, url: 'https://example.com' }],
+      ['snapshot', { tabId: 'abc' }],
+    ] as const) {
+      expect(() => buildAgentBrowserCommands(apiName, args, '/s.png')).toThrow(
+        /only available in the desktop app/,
+      );
+    }
+    expect(buildAgentBrowserCommands('snapshot', { tabId: 'main' }, '/s.png')[0]).toEqual([
+      'snapshot',
+      '-i',
+    ]);
+  });
+
   it('keeps flag-like text as a literal argv element', () => {
     expect(
       buildAgentBrowserCommands('fill', { ref: 'e1', submit: true, text: '--headed' }, '/s.png'),
@@ -200,6 +218,20 @@ describe('runAgentBrowserCall', () => {
     expect(exec).toHaveBeenNthCalledWith(3, 'lobehub-topic-t', [['get', 'html', '@e5']]);
     expect(exec).toHaveBeenNthCalledWith(4, 'lobehub-topic-t', [['select', '@e5', 'Banana']]);
     expect(result).toMatchObject({ content: 'Selected e5 with "Banana".', success: true });
+  });
+
+  it('ignores an empty oldText on an ordinary field', async () => {
+    const exec = vi.fn(async (_session: string, commands: string[][]) =>
+      JSON.stringify(commands.map((command) => step(command, {}))),
+    );
+
+    const result = await runAgentBrowserCall(
+      'fill',
+      { oldText: '', ref: 'e6', text: 'hello' },
+      { exec, readFile: vi.fn(), screenshotPath: '/s.png' },
+    );
+
+    expect(result).toMatchObject({ content: 'Filled e6 with "hello".', success: true });
   });
 
   it('fills a text field through `fill`', async () => {

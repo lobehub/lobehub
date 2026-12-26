@@ -221,9 +221,12 @@ export const parseClaudeCodeSession = (
       for (const block of g.message?.content ?? []) {
         // signature-only thinking blocks (interleaved thinking) carry an empty
         // `thinking` string — skip them so no `{content: ''}` reasoning is written
-        if (block?.type === 'thinking' && block.thinking?.trim())
-          reasoningParts.push(block.thinking);
-        else if (block?.type === 'text') textParts.push(block.text);
+        if (block?.type === 'thinking' && block.thinking?.trim()) {
+          // The session file names the display mode but lists no progress
+          // updates, so one saved among reasoning summaries stays reasoning.
+          if (g.thinkingDisplay === 'updates') textParts.push(block.thinking.trimEnd());
+          else reasoningParts.push(block.thinking);
+        } else if (block?.type === 'text') textParts.push(block.text);
         else if (block?.type === 'tool_use')
           tools.push({
             apiName: block.name,

@@ -26,6 +26,7 @@ import {
 import { prepareAnthropicToolChanges } from './inlineToolChanges';
 import { transformMessageToStream } from './nonStreamToStream';
 import { AnthropicStream, type AnthropicStreamOptions } from './stream';
+import { withAcceptedToolUseIds } from './toolUseId';
 
 export const chatViaMessages = async (
   runtime: AnthropicCompatibleRuntimeContext,
@@ -54,9 +55,16 @@ export const chatViaMessages = async (
       ? await anchorToolsInToolResults(payload, options.toolActivationPlan)
       : payload;
   const build = (input: ChatStreamPayload) => handlePayload(input, runtime._options);
+  const { model: requestModel } = runtime.withMappedRequestModel(
+    { model: payload.model },
+    payload.model,
+  );
   const { body: postPayload, headers } = await prepareAnthropicToolChanges(
     runtime,
-    anchored,
+    {
+      ...anchored,
+      messages: withAcceptedToolUseIds(anchored.messages, payload.model, requestModel),
+    },
     options,
     build,
   );

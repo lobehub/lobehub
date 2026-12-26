@@ -2,6 +2,7 @@ import type { Command } from 'commander';
 import pc from 'picocolors';
 
 import { getTrpcClient } from '../api/client';
+import { registerCommandWithAliases } from '../utils/commandAlias';
 import { confirm, outputJson, printTable, truncate } from '../utils/format';
 import { log } from '../utils/logger';
 import { resolveUrlBuilder, resourcePath, withUrl, withUrls } from './resourceUrl';
@@ -174,56 +175,66 @@ export function registerAgentGroupCommand(program: Command) {
       console.log(`${pc.green('✓')} Duplicated agent group → ${pc.bold(r.groupId || r.id || '')}`);
     });
 
-  // ── add-agents ────────────────────────────────────────
+  // ── agent ─────────────────────────────────────────────
 
-  agentGroup
-    .command('add-agents <groupId>')
-    .description('Add agents to a group')
-    .requiredOption('--agent-ids <ids>', 'Comma-separated agent IDs')
-    .action(async (groupId: string, options: { agentIds: string }) => {
-      const agentIds = options.agentIds.split(',').map((s) => s.trim());
+  const groupAgent = agentGroup.command('agent').description('Manage agents in an agent group');
 
-      const client = await getTrpcClient();
-      await client.group.addAgentsToGroup.mutate({ agentIds, groupId });
-      console.log(
-        `${pc.green('✓')} Added ${agentIds.length} agent(s) to group ${pc.bold(groupId)}`,
-      );
-    });
+  registerCommandWithAliases(
+    groupAgent,
+    'add <groupId>',
+    (cmd) =>
+      cmd
+        .description('Add agents to a group')
+        .requiredOption('--agent-ids <ids>', 'Comma-separated agent IDs')
+        .action(async (groupId: string, options: { agentIds: string }) => {
+          const agentIds = options.agentIds.split(',').map((s) => s.trim());
 
-  // ── remove-agents ─────────────────────────────────────
-
-  agentGroup
-    .command('remove-agents <groupId>')
-    .description('Remove agents from a group')
-    .requiredOption('--agent-ids <ids>', 'Comma-separated agent IDs')
-    .option('--keep-virtual', 'Keep virtual agents instead of deleting them')
-    .option('--yes', 'Skip confirmation prompt')
-    .action(
-      async (
-        groupId: string,
-        options: { agentIds: string; keepVirtual?: boolean; yes?: boolean },
-      ) => {
-        const agentIds = options.agentIds.split(',').map((s) => s.trim());
-
-        if (!options.yes) {
-          const confirmed = await confirm(
-            `Are you sure you want to remove ${agentIds.length} agent(s) from group?`,
+          const client = await getTrpcClient();
+          await client.group.addAgentsToGroup.mutate({ agentIds, groupId });
+          console.log(
+            `${pc.green('✓')} Added ${agentIds.length} agent(s) to group ${pc.bold(groupId)}`,
           );
-          if (!confirmed) {
-            console.log('Cancelled.');
-            return;
-          }
-        }
+        }),
+    [{ nameAndArgs: 'add-agents <groupId>', parent: agentGroup }],
+  );
 
-        const client = await getTrpcClient();
-        await client.group.removeAgentsFromGroup.mutate({
-          agentIds,
-          deleteVirtualAgents: !options.keepVirtual,
-          groupId,
-        });
-        console.log(
-          `${pc.green('✓')} Removed ${agentIds.length} agent(s) from group ${pc.bold(groupId)}`,
-        );
-      },
-    );
+  registerCommandWithAliases(
+    groupAgent,
+    'remove <groupId>',
+    (cmd) =>
+      cmd
+        .description('Remove agents from a group')
+        .requiredOption('--agent-ids <ids>', 'Comma-separated agent IDs')
+        .option('--keep-virtual', 'Keep virtual agents instead of deleting them')
+        .option('--yes', 'Skip confirmation prompt')
+        .action(
+          async (
+            groupId: string,
+            options: { agentIds: string; keepVirtual?: boolean; yes?: boolean },
+          ) => {
+            const agentIds = options.agentIds.split(',').map((s) => s.trim());
+
+            if (!options.yes) {
+              const confirmed = await confirm(
+                `Are you sure you want to remove ${agentIds.length} agent(s) from group?`,
+              );
+              if (!confirmed) {
+                console.log('Cancelled.');
+                return;
+              }
+            }
+
+            const client = await getTrpcClient();
+            await client.group.removeAgentsFromGroup.mutate({
+              agentIds,
+              deleteVirtualAgents: !options.keepVirtual,
+              groupId,
+            });
+            console.log(
+              `${pc.green('✓')} Removed ${agentIds.length} agent(s) from group ${pc.bold(groupId)}`,
+            );
+          },
+        ),
+    [{ nameAndArgs: 'remove-agents <groupId>', parent: agentGroup }],
+  );
 }

@@ -23,7 +23,7 @@ import {
 } from '@lobechat/types';
 
 import { DEFAULT_OPENING_QUESTIONS } from '@/features/AgentSetting/store/selectors';
-import { resolveTargetDeviceId } from '@/helpers/agentWorkingDirectory';
+import { getAgentDeviceWorkingDir, resolveTargetDeviceId } from '@/helpers/agentWorkingDirectory';
 import { globalAgentContextManager } from '@/helpers/GlobalAgentContextManager';
 import { filterToolIds } from '@/helpers/toolFilters';
 
@@ -306,13 +306,14 @@ const openingMessage = (s: AgentStoreState) => currentAgentConfig(s)?.openingMes
 
 /**
  * Get current agent's mode.
- * Agent mode is the default — only an explicit `chatConfig.enableAgentMode === false`
- * collapses the agent to chat mode.
+ * User-facing agents always run in Agent mode; only focused `toolMode: 'custom'`
+ * builtin system agents with explicit `enableAgentMode: false` opt out.
  */
 const currentAgentMode = (s: AgentStoreState): AgentMode | undefined => {
-  const config = currentAgentConfig(s);
-  const chatConfig = config?.chatConfig;
-  return chatConfig?.enableAgentMode === false ? undefined : 'auto';
+  const chatConfig = currentAgentConfig(s)?.chatConfig;
+  return chatConfig?.toolMode === 'custom' && chatConfig.enableAgentMode === false
+    ? undefined
+    : 'auto';
 };
 
 /**
@@ -350,9 +351,9 @@ const currentAgentWorkingDirectory =
 
     const agencyConfig = currentAgentConfig(s)?.agencyConfig;
     const targetDeviceId = resolveTargetDeviceId(agencyConfig, currentDeviceId);
-    const agentChoice = targetDeviceId
-      ? getWorkingDirEffectivePath(agencyConfig?.workingDirByDevice?.[targetDeviceId])
-      : undefined;
+    const agentChoice = getWorkingDirEffectivePath(
+      getAgentDeviceWorkingDir(agencyConfig, targetDeviceId),
+    );
 
     return agentChoice ?? s.localAgentWorkingDirectoryMap[activeAgentId] ?? homePath;
   };

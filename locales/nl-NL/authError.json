@@ -4,6 +4,7 @@
   "actions.retry": "Opnieuw inloggen",
   "codes.ACCOUNT_ALREADY_LINKED_TO_DIFFERENT_USER": "Dit account is al gekoppeld aan een andere gebruiker",
   "codes.ACCOUNT_NOT_FOUND": "Account niet gevonden",
+  "codes.BANNED_USER": "Dit account is verbannen. Neem contact op met de ondersteuning als je denkt dat dit een vergissing is",
   "codes.BLOCKED_DOMAIN": "Aanmeldingen vanaf dit e-maildomein worden niet ondersteund. Gebruik een gangbare e-mailprovider, zoals Gmail of Outlook.",
   "codes.BLOCKED_MULTI_LEVEL_DOMAIN": "Aanmeldingen vanaf dit e-maildomein worden niet ondersteund. Gebruik een gangbare e-mailprovider, zoals Gmail of Outlook.",
   "codes.CREDENTIAL_ACCOUNT_NOT_FOUND": "Inloggegevensaccount bestaat niet",

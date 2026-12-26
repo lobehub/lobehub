@@ -1,3 +1,4 @@
+import { DEFAULT_REMOTE_BINARY_MAX_BYTES } from '@lobechat/const/largeAllocation';
 import { Buffer } from 'buffer.js';
 
 import { resolveMimeTypeFromBytes } from './imageMimeType';
@@ -45,7 +46,11 @@ export const imageToBase64 = ({
 };
 
 export interface ImageUrlToBase64Options {
-  /** Abort the download once the response exceeds this many bytes. */
+  /**
+   * Abort the download once the response exceeds this many bytes. Defaults to
+   * DEFAULT_REMOTE_BINARY_MAX_BYTES (100 MiB): the file, its ArrayBuffer and a
+   * base64 string 4/3 its size are all held in memory at once.
+   */
   maxBytes?: number;
   /** Cancels the download, e.g. `AbortSignal.timeout(...)`. */
   signal?: AbortSignal;
@@ -62,18 +67,13 @@ export const imageUrlToBase64 = async (
   try {
     const isServer = typeof window === 'undefined';
 
+    const maxBytes = options.maxBytes ?? DEFAULT_REMOTE_BINARY_MAX_BYTES;
     const init = options.signal ? { signal: options.signal } : undefined;
     // Also cap the stream inside ssrfSafeFetch. It truncates silently, so allow one extra
     // byte for readBlobWithLimit to detect the overflow and reject.
-    const res = await ssrfFetch(
-      imageUrl,
-      init,
-      options.maxBytes ? { maxContentLength: options.maxBytes + 1 } : undefined,
-    );
+    const res = await ssrfFetch(imageUrl, init, { maxContentLength: maxBytes + 1 });
 
-    const blob = options.maxBytes
-      ? await readBlobWithLimit(res, options.maxBytes)
-      : await res.blob();
+    const blob = await readBlobWithLimit(res, maxBytes, 'imageUrlToBase64');
     const arrayBuffer = await blob.arrayBuffer();
     const mimeType = await resolveMimeTypeFromBytes(blob.type, arrayBuffer);
 

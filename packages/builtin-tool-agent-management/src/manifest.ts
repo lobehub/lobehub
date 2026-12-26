@@ -1,7 +1,16 @@
-import type { BuiltinToolManifest } from '@lobechat/types';
+import { type BuiltinToolManifest, SPEAKING_STYLE_MAX_LENGTH } from '@lobechat/types';
 
 import { systemPrompt } from './systemRole';
 import { AgentManagementApiName, AgentManagementIdentifier } from './types';
+
+const SPEAKING_STYLE_DESCRIPTION = `How the agent talks: tone, wording, catchphrases, e.g. "Dry humour, short sentences". Only the style, not duties or rules. The agent's replies and the short line that opens a reply in a group chat both follow it. At most ${SPEAKING_STYLE_MAX_LENGTH} characters; an empty string removes it.`;
+
+// An agent has two identity fields. Described as "display name", `title` took
+// the name whenever a user renamed an agent, and its role was lost.
+const AGENT_NAME_DESCRIPTION =
+  'The agent\'s personal name: what people call it ("Alice", "小艾"). Not its role, which is `title`.';
+const AGENT_TITLE_DESCRIPTION =
+  'The agent\'s role or job title: what it does ("Growth Analyst", "运营增长分析"). Not its name, which is `name`.';
 
 export const AgentManagementManifest: BuiltinToolManifest = {
   api: [
@@ -12,8 +21,12 @@ export const AgentManagementManifest: BuiltinToolManifest = {
       name: AgentManagementApiName.createAgent,
       parameters: {
         properties: {
+          name: {
+            description: `${AGENT_NAME_DESCRIPTION} Set it only when the user gives the agent a name.`,
+            type: 'string',
+          },
           title: {
-            description: 'The display name for the agent (required)',
+            description: `${AGENT_TITLE_DESCRIPTION} Required.`,
             type: 'string',
           },
           description: {
@@ -29,13 +42,9 @@ export const AgentManagementManifest: BuiltinToolManifest = {
             description: 'Agent avatar (emoji like "🤖" or image URL)',
             type: 'string',
           },
-          backgroundColor: {
-            description: 'Background color for the agent card (hex color code)',
-            type: 'string',
-          },
           model: {
             description:
-              'The AI model to use (e.g., "gpt-4o", "gpt-4o-mini", "claude-3-5-sonnet-20241022")',
+              'The AI model to use: an exact ID from the available models in the injected context. Set provider together with it.',
             type: 'string',
           },
           provider: {
@@ -52,7 +61,8 @@ export const AgentManagementManifest: BuiltinToolManifest = {
             type: 'string',
           },
           openingQuestions: {
-            description: 'Suggested questions to help users start the conversation',
+            description:
+              'Suggested questions to help users start the conversation. Mark a part the user must fill in as [[hint]], at most two per question, e.g. "Review the source code of [[repository URL or local path]]".',
             items: { type: 'string' },
             type: 'array',
           },
@@ -79,6 +89,17 @@ export const AgentManagementManifest: BuiltinToolManifest = {
           config: {
             description: 'Partial agent configuration to update',
             properties: {
+              chatConfig: {
+                description: 'Chat settings to change; settings left out are kept',
+                properties: {
+                  speakingStyle: {
+                    description: SPEAKING_STYLE_DESCRIPTION,
+                    maxLength: SPEAKING_STYLE_MAX_LENGTH,
+                    type: 'string',
+                  },
+                },
+                type: 'object',
+              },
               model: {
                 description: 'The AI model to use',
                 type: 'string',
@@ -101,7 +122,8 @@ export const AgentManagementManifest: BuiltinToolManifest = {
                 type: 'string',
               },
               openingQuestions: {
-                description: 'Suggested opening questions',
+                description:
+                  'Suggested opening questions. Mark a part the user must fill in as [[hint]], at most two per question, e.g. "Review the source code of [[repository URL or local path]]".',
                 items: { type: 'string' },
                 type: 'array',
               },
@@ -111,8 +133,12 @@ export const AgentManagementManifest: BuiltinToolManifest = {
           meta: {
             description: 'Partial metadata to update',
             properties: {
+              name: {
+                description: `${AGENT_NAME_DESCRIPTION} To rename an agent, change this and leave \`title\` alone.`,
+                type: 'string',
+              },
               title: {
-                description: 'Agent display name',
+                description: `${AGENT_TITLE_DESCRIPTION} Change it only when the role changes.`,
                 type: 'string',
               },
               description: {
@@ -121,10 +147,6 @@ export const AgentManagementManifest: BuiltinToolManifest = {
               },
               avatar: {
                 description: 'Agent avatar',
-                type: 'string',
-              },
-              backgroundColor: {
-                description: 'Background color',
                 type: 'string',
               },
               tags: {
@@ -174,7 +196,7 @@ export const AgentManagementManifest: BuiltinToolManifest = {
     },
     {
       description:
-        'Duplicate an existing agent to create a copy with the same configuration. Optionally provide a new title for the duplicated agent.',
+        'Duplicate an existing agent to create a copy with the same configuration. Optionally provide a new title (role) for the duplicated agent.',
       name: AgentManagementApiName.duplicateAgent,
       parameters: {
         properties: {
@@ -184,7 +206,7 @@ export const AgentManagementManifest: BuiltinToolManifest = {
           },
           newTitle: {
             description:
-              'Optional new title for the duplicated agent. If not provided, the original title with a "Copy" suffix will be used.',
+              'Optional new title (role) for the duplicated agent. If not provided, the original title with a "Copy" suffix will be used.',
             type: 'string',
           },
         },

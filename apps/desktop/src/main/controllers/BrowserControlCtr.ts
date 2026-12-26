@@ -469,7 +469,8 @@ export default class BrowserControlCtr extends ControllerModule {
       if (edit.handled) {
         return edit.error ? { error: edit.error, success: false } : { success: true };
       }
-      if (params.oldText !== undefined) {
+      // Models that fill in every parameter send an empty oldText for ordinary fields too.
+      if (params.oldText) {
         return { error: 'oldText only works on a code editor ref', success: false };
       }
 

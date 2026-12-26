@@ -1,12 +1,9 @@
 'use client';
 
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { Text } from '@lobehub/ui';
-import { cssVar, cx } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
-
-import { inspectorTextStyles, shinyTextStyles } from '@/styles';
 
 import type { ListWorkspaceMembersParams, ListWorkspaceMembersState } from '../../../types';
 
@@ -17,19 +14,11 @@ export const ListWorkspaceMembersInspector = memo<
   const count = pluginState?.count;
 
   return (
-    <div
-      className={cx(
-        inspectorTextStyles.root,
-        (isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText,
-      )}
-    >
-      <span>{t('builtins.lobe-task.apiName.listWorkspaceMembers')}</span>
-      {typeof count === 'number' && (
-        <Text code as={'span'} color={cssVar.colorTextSecondary} fontSize={12}>
-          {count}
-        </Text>
-      )}
-    </div>
+    <InspectorRow
+      active={isArgumentsStreaming || isLoading}
+      meta={typeof count === 'number' && t('builtins.inspector.items', { count })}
+      title={t('builtins.lobe-task.apiName.listWorkspaceMembers')}
+    />
   );
 });
 

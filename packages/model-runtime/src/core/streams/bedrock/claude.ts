@@ -3,13 +3,10 @@ import type { InvokeModelWithResponseStreamResponse } from '@aws-sdk/client-bedr
 import type { ChatStreamCallbacks } from '../../../types';
 import { nanoid } from '../../../utils/uuid';
 import { transformAnthropicStream } from '../../protocols/anthropicMessages/stream';
-import {
-  createEventCallbacksTransformer,
-  createModelEventTransformer,
-  createSSEEncoder,
-} from '../events';
+import { eventCallbacksStage, modelEventStage, sseEncoderStage } from '../events';
+import { fuseStages } from '../fuse';
 import type { StreamContext } from '../protocol';
-import { createTokenSpeedCalculator } from '../protocol';
+import { tokenSpeedStage } from '../protocol';
 import { createBedrockStream } from './common';
 
 export const AWSBedrockClaudeStream = (
@@ -30,17 +27,16 @@ export const AWSBedrockClaudeStream = (
   const transformWithPayload: typeof transformAnthropicStream = (chunk, ctx) =>
     transformAnthropicStream(chunk, ctx, options?.payload);
 
-  return stream
-    .pipeThrough(
-      createTokenSpeedCalculator(transformWithPayload, {
+  return stream.pipeThrough(
+    fuseStages<any, Uint8Array>([
+      tokenSpeedStage(transformWithPayload, {
         inputStartAt: options?.inputStartAt,
         streamStack,
       }),
-    )
-    .pipeThrough(
       // Same Messages event contract as `AnthropicStream`: closing without a terminal event is a truncation.
-      createModelEventTransformer((c) => c, streamStack, { requireTerminalEvent: true }),
-    )
-    .pipeThrough(createEventCallbacksTransformer(options?.callbacks, { streamStack }))
-    .pipeThrough(createSSEEncoder());
+      modelEventStage((c) => c, streamStack, { requireTerminalEvent: true }),
+      eventCallbacksStage(options?.callbacks, { streamStack }),
+      sseEncoderStage(),
+    ]),
+  );
 };

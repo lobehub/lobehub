@@ -5,7 +5,8 @@ const DEFAULT_OPERATION_HEARTBEAT_INTERVAL_MS = 30_000;
 interface OperationHeartbeatOptions {
   intervalMs?: number;
   operationId: string;
-  push: (event: AgentStreamEvent) => void;
+  /** Deliver the heartbeat; it must not wait behind output the server keeps refusing. */
+  send: (event: AgentStreamEvent) => void;
 }
 
 /**
@@ -20,12 +21,12 @@ interface OperationHeartbeatOptions {
 export const createOperationHeartbeat = ({
   intervalMs = DEFAULT_OPERATION_HEARTBEAT_INTERVAL_MS,
   operationId,
-  push,
+  send,
 }: OperationHeartbeatOptions) => {
   let lastStepIndex = 0;
 
   const timer = setInterval(() => {
-    push({
+    send({
       data: { phase: 'operation_heartbeat' },
       operationId,
       stepIndex: lastStepIndex,

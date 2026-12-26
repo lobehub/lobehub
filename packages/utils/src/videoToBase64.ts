@@ -1,3 +1,7 @@
+import { DEFAULT_REMOTE_BINARY_MAX_BYTES } from '@lobechat/const/largeAllocation';
+
+import { readBlobWithLimit } from './readBlobWithLimit';
+
 /**
  * Convert video URL to base64 data URL with SSRF protection
  * Uses SSRF-safe fetch to prevent SSRF attacks
@@ -26,7 +30,13 @@ export const videoUrlToBase64 = async (
       throw new Error('URL does not point to a valid video file');
     }
 
-    const arrayBuffer = await response.arrayBuffer();
+    // Capped: the video, its ArrayBuffer and the base64 string are all in memory at once.
+    const blob = await readBlobWithLimit(
+      response,
+      DEFAULT_REMOTE_BINARY_MAX_BYTES,
+      'videoUrlToBase64',
+    );
+    const arrayBuffer = await blob.arrayBuffer();
     const base64 = isServer
       ? Buffer.from(arrayBuffer).toString('base64')
       : btoa(

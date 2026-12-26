@@ -13,7 +13,8 @@ export class ServerBlobStore implements BlobStore {
   ) {}
 
   async persistBase64(base64Data: string, pathname: string) {
-    return this.getFileService().uploadBase64(base64Data, pathname);
+    // Runtime blobs are media inside an agent's messages.
+    return this.getFileService().uploadBase64(base64Data, pathname, { ref: { type: 'message' } });
   }
 
   async resolveUrl(ref: BlobRef) {

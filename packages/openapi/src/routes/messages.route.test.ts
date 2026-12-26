@@ -3,7 +3,17 @@ import { Hono } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import { files, messages, messagesFiles, sessions, topics, users } from '@/database/schemas';
+import {
+  agents,
+  files,
+  messages,
+  messagesFiles,
+  sessions,
+  topics,
+  users,
+  workspaceMembers,
+  workspaces,
+} from '@/database/schemas';
 
 import { DeletedResourceSchema, DeletedResourcesSchema } from '../types/common.type';
 import { MessageCountSchema, MessageListSchema, MessageSchema } from '../types/message.type';
@@ -14,6 +24,9 @@ vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: async () => db }));
 vi.mock('@/database/models/rbac', () => ({
   RbacModel: class {
     hasAnyPermission = async () => true;
+    // The view filter reads the caller's workspace grants; none is needed to
+    // refuse another member's private agent.
+    getUserPermissions = async () => [];
   },
 }));
 vi.mock('../middleware/auth', () => ({
@@ -30,10 +43,14 @@ const { default: MessageRoutes } = await import('./messages.route');
 const USER = 'message-route-user';
 const TOPIC = 'tpc_message_route';
 
-const request = (path: string, init: { body?: unknown; method?: string } = {}) => {
+const request = (
+  path: string,
+  init: { body?: unknown; method?: string; workspaceId?: string } = {},
+) => {
   const app = new Hono();
   app.use('*', async (c, next) => {
     c.set('userId' as never, USER as never);
+    if (init.workspaceId) c.set('workspaceId' as never, init.workspaceId as never);
     await next();
   });
   app.route('/', MessageRoutes);
@@ -131,5 +148,72 @@ describe('message routes answer their documented payloads', () => {
     });
     expect(res.status).toBe(200);
     expect(DeletedResourcesSchema.parse(await json(res))).toEqual({ count: 2, deleted: true });
+  });
+});
+
+describe('workspace messages of a conversation the caller may not view', () => {
+  const OTHER = 'message-route-other';
+  const WS = 'ws_message_route';
+  const PRIVATE_AGENT = 'agt_message_route_private';
+  const HIDDEN_TOPIC = 'tpc_message_route_hidden';
+
+  beforeEach(async () => {
+    await db.insert(users).values({ id: OTHER });
+    await db.insert(workspaces).values({ id: WS, name: 'WS', primaryOwnerId: OTHER, slug: 'ws' });
+    await db.insert(workspaceMembers).values([
+      { role: 'owner', userId: OTHER, workspaceId: WS },
+      { role: 'member', userId: USER, workspaceId: WS },
+    ]);
+    // Another member's private agent: the workspace ownership WHERE still
+    // matches its messages, so only the view guard keeps them out.
+    await db
+      .insert(agents)
+      .values({ id: PRIVATE_AGENT, userId: OTHER, visibility: 'private', workspaceId: WS });
+    await db.insert(topics).values([
+      { agentId: PRIVATE_AGENT, id: HIDDEN_TOPIC, userId: OTHER, workspaceId: WS },
+      { id: 'tpc_message_route_shared', userId: OTHER, workspaceId: WS },
+    ]);
+    await db.insert(messages).values([
+      {
+        agentId: PRIVATE_AGENT,
+        content: 'secret plans',
+        id: 'msg_route_hidden',
+        role: 'assistant',
+        topicId: HIDDEN_TOPIC,
+        userId: OTHER,
+        workspaceId: WS,
+      },
+      {
+        content: 'team notes',
+        id: 'msg_route_shared',
+        role: 'user',
+        topicId: 'tpc_message_route_shared',
+        userId: OTHER,
+        workspaceId: WS,
+      },
+    ]);
+  });
+
+  it('GET /?topicId refuses the whole conversation', async () => {
+    const res = await request(`/?topicId=${HIDDEN_TOPIC}`, { workspaceId: WS });
+
+    expect(res.status).toBe(403);
+    expect(await res.text()).not.toContain('secret plans');
+  });
+
+  it('GET /?userId leaves out the messages the caller cannot view', async () => {
+    const list = await json(await request(`/?userId=${USER}`, { workspaceId: WS }));
+
+    expect(list.messages.map((message: { id: string }) => message.id)).toEqual([
+      'msg_route_shared',
+    ]);
+  });
+
+  it('GET /:id reads such a message as absent', async () => {
+    const res = await request('/msg_route_hidden', { workspaceId: WS });
+
+    expect(res.status).toBe(404);
+    expect(await res.text()).not.toContain('secret plans');
+    expect((await request('/msg_route_shared', { workspaceId: WS })).status).toBe(200);
   });
 });

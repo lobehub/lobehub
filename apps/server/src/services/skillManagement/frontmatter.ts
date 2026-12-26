@@ -60,7 +60,9 @@ const FRONTMATTER_BLOCK_PATTERN = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/;
  * - The trimmed stable skill name.
  */
 export const validateSkillName = (value: string): string => {
-  const name = value.trim();
+  // Callers pass tool or API input straight through; a missing name must fail
+  // as an invalid name, not as a TypeError from `.trim()`.
+  const name = typeof value === 'string' ? value.trim() : '';
 
   if (
     !name ||
@@ -88,7 +90,7 @@ const parseMatter = (content: string): ParsedMatterResult => {
     throw new Error('Skill index content must close frontmatter');
   }
 
-  const parsed = matter(normalizedContent);
+  const parsed = matter(normalizedContent, safeMatterOptions);
 
   return { body: parsed.content, data: parsed.data };
 };
@@ -105,7 +107,7 @@ const parseMatter = (content: string): ParsedMatterResult => {
 const stripPastedFrontmatter = (body: string): string | undefined => {
   let parsed: { content: string; data: unknown };
   try {
-    parsed = matter(body);
+    parsed = matter(body, safeMatterOptions);
   } catch {
     return undefined;
   }

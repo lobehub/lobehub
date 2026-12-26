@@ -71,6 +71,7 @@ import { type ItemDetail } from './ItemDetailPanel';
 import PluginTag from './PluginTag';
 import PopoverContent from './PopoverContent';
 import { getVisibleProfileToolIds } from './profileToolVisibility';
+import { buildSkillSourceMap, resolveUserSkillSource } from './skillSource';
 import { selectProfileToolCatalogsSynced, useStalePluginAutoResolve } from './staleProfilePlugins';
 import ToolListGroup, { type ToolGroupMeta } from './ToolListGroup';
 
@@ -625,10 +626,14 @@ const AgentTool = memo<AgentToolProps>(
       [marketAgentSkills, isToolEnabled, handleToggleTool, t],
     );
 
-    // User Agent Skills list items (grouped under Custom)
-    const userAgentSkillItems = useMemo(
-      () =>
-        userAgentSkills.map((skill) => ({
+    // User Agent Skills list items (partitioned into GitHub vs Custom)
+    const { customAgentSkillItems, githubAgentSkillItems } = useMemo(() => {
+      const githubItems: ItemType[] = [];
+      const customItems: ItemType[] = [];
+
+      for (const skill of userAgentSkills) {
+        const isGithub = resolveUserSkillSource(skill) === 'github';
+        const item = {
           icon: <Icon icon={SkillsIcon} size={SKILL_ICON_SIZE} />,
           key: skill.identifier,
           label: (
@@ -648,13 +653,21 @@ const AgentTool = memo<AgentToolProps>(
               description={skill.description}
               icon={<Icon icon={SkillsIcon} size={ICON_DISPLAY_SIZE.sm} />}
               identifier={skill.identifier}
-              sourceLabel={t('skillStore.tabs.custom')}
               title={skill.name}
+              sourceLabel={
+                isGithub ? t('settingAgent.skills.source.github') : t('skillStore.tabs.custom')
+              }
             />
           ),
-        })),
-      [userAgentSkills, isToolEnabled, handleToggleTool, t],
-    );
+          searchText: skill.name,
+        };
+
+        if (isGithub) githubItems.push(item);
+        else customItems.push(item);
+      }
+
+      return { customAgentSkillItems: customItems, githubAgentSkillItems: githubItems };
+    }, [userAgentSkills, isToolEnabled, handleToggleTool, t]);
 
     // Merge Builtin Agent Skills, builtin tools, LobeHub Skill Providers, and Composio servers
     const builtinItems = useMemo(
@@ -831,10 +844,10 @@ const AgentTool = memo<AgentToolProps>(
       [customConnectors, enabledIds, togglePlugin, t],
     );
 
-    // Custom group children (User Agent Skills + custom plugins + custom connectors)
+    // Custom group children (Custom User Agent Skills + custom plugins + custom connectors)
     const customGroupChildren = useMemo(
-      () => [...userAgentSkillItems, ...customPluginItems, ...customConnectorItems],
-      [userAgentSkillItems, customPluginItems, customConnectorItems],
+      () => [...customAgentSkillItems, ...customPluginItems, ...customConnectorItems],
+      [customAgentSkillItems, customPluginItems, customConnectorItems],
     );
 
     // All tab items (marketplace tab)
@@ -862,7 +875,18 @@ const AgentTool = memo<AgentToolProps>(
               },
             ]
           : []),
-        // Custom group (User Agent Skills + custom plugins)
+        // GitHub group (GitHub-imported Agent Skills)
+        ...(githubAgentSkillItems.length > 0
+          ? [
+              {
+                children: githubAgentSkillItems,
+                key: 'github',
+                label: t('settingAgent.skills.source.github'),
+                type: 'group' as const,
+              },
+            ]
+          : []),
+        // Custom group (Custom User Agent Skills + custom plugins)
         ...(customGroupChildren.length > 0
           ? [
               {
@@ -874,7 +898,7 @@ const AgentTool = memo<AgentToolProps>(
             ]
           : []),
       ],
-      [builtinItems, communityGroupChildren, customGroupChildren, t],
+      [builtinItems, communityGroupChildren, githubAgentSkillItems, customGroupChildren, t],
     );
 
     const button = (
@@ -1015,13 +1039,15 @@ const AgentTool = memo<AgentToolProps>(
 
     // Where a skill comes from, for the label on its row.
     const skillSource = useMemo(() => {
+      const kinds = buildSkillSourceMap({
+        builtinSkills: installedBuiltinSkills,
+        marketSkills: marketAgentSkills,
+        userSkills: userAgentSkills,
+      });
       const map = new Map<string, string>();
-      for (const skill of installedBuiltinSkills)
-        map.set(skill.identifier, t('settingAgent.skills.source.builtin'));
-      for (const skill of marketAgentSkills)
-        map.set(skill.identifier, t('settingAgent.skills.source.community'));
-      for (const skill of userAgentSkills)
-        map.set(skill.identifier, t('settingAgent.skills.source.custom'));
+      for (const [identifier, source] of kinds) {
+        map.set(identifier, t(`settingAgent.skills.source.${source}`));
+      }
       return map;
     }, [installedBuiltinSkills, marketAgentSkills, userAgentSkills, t]);
 

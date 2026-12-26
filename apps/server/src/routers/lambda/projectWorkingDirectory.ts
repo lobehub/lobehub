@@ -1,3 +1,5 @@
+import type { LobeChatDatabase } from '@lobechat/database';
+import { allowsAgentWorkingDirectory, resolveAgentAgencyConfig } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { and, eq } from 'drizzle-orm';
 import pMap from 'p-map';
@@ -19,6 +21,7 @@ import {
   createAgentConfigResolver,
   resolvePrecreatedTopicSnapshot,
 } from '@/server/services/aiAgent/pipeline/precreatedTopic';
+import { resolveCanManage } from '@/server/services/aiAgent/pipeline/resolveRunAgentConfig';
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { resolveProjectTopicSandbox } from '@/server/services/sandbox/projectPlacement';
 
@@ -30,6 +33,35 @@ import {
 import { getResourceConfigAccess } from './_helpers/resourceConfigGuard';
 import { assertCreatorTopicTargets } from './_helpers/shareVisitorTargetGuard';
 import { configurationSchema } from './_schema/environment';
+
+/**
+ * The agent's selection policies as they bind THIS caller. Only resolves
+ * management access when a policy is actually fixed, so the common case pays
+ * no extra query.
+ */
+const resolveCallerAgencyConfig = async (
+  ctx: { serverDB: LobeChatDatabase; userId: string },
+  agent: typeof agents.$inferSelect,
+) => {
+  const stored = agent.agencyConfig;
+  if (
+    stored?.executionTargetSelectionPolicy !== 'fixed' &&
+    stored?.workingDirectorySelectionPolicy !== 'fixed'
+  )
+    return stored;
+  const workspaceId = agent.workspaceId ?? undefined;
+  const canManage = await resolveCanManage(
+    { db: ctx.serverDB, userId: ctx.userId },
+    agent,
+    workspaceId,
+    !!workspaceId && agent.visibility !== 'private',
+  );
+  return resolveAgentAgencyConfig(stored, undefined, {
+    canManage,
+    visibility: agent.visibility,
+    workspaceId,
+  });
+};
 
 const procedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { serverDB, userId, workspaceId } = opts.ctx;
@@ -439,7 +471,7 @@ export const projectWorkingDirectoryRouter = router({
       // Relocating rewrites each topic's execution target and drops its CLI
       // session, which is a write to every one of them: the caller needs `use`
       // access to each, as `moveTopic` requires for one.
-      const topicIds = (await ctx.directoryModel.listTopics(input.id)).map((topic) => topic.id);
+      const topicIds = await ctx.directoryModel.listBoundTopicIds(input.id);
       await assertCanUseTopicTargets(
         { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
         topicIds,
@@ -481,11 +513,16 @@ export const projectWorkingDirectoryRouter = router({
           ),
         );
       if (!agent) throw new Error('Agent not found or access denied');
+      // Check the caller's EFFECTIVE policies, as the run path (`turnSetup`)
+      // does: the author and a workspace owner are exempt from both locks.
+      const agencyConfig = await resolveCallerAgencyConfig(ctx, agent);
       if (
-        agent.agencyConfig?.executionTargetSelectionPolicy === 'fixed' &&
-        agent.agencyConfig.boundDeviceId !== directory.deviceId
+        agencyConfig?.executionTargetSelectionPolicy === 'fixed' &&
+        agencyConfig.boundDeviceId !== directory.deviceId
       )
         throw new Error('This agent is fixed to another execution target');
+      if (!allowsAgentWorkingDirectory(agencyConfig, directory))
+        throw new Error('This agent is fixed to another working directory');
       const stat = await deviceGateway.statPath({
         deviceId: directory.deviceId,
         path: directory.path,

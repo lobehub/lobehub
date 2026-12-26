@@ -134,7 +134,7 @@ export class LobehubSkillStoreActionImpl {
   callLobehubSkillTool = async (
     params: CallLobehubSkillToolParams,
   ): Promise<CallLobehubSkillToolResult> => {
-    const { provider, toolName, args, topicId } = params;
+    const { agentId, provider, toolName, args, topicId } = params;
     const toolId = `${provider}:${toolName}`;
 
     this.#set(
@@ -147,6 +147,7 @@ export class LobehubSkillStoreActionImpl {
 
     try {
       const response = await toolsClient.market.connectCallTool.mutate({
+        agentId,
         args,
         provider,
         toolName,

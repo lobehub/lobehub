@@ -149,9 +149,9 @@ describe('AgentBridgeService', () => {
     );
   });
 
-  it('passes the /mode thread-state override to execAgent as toolModeOverride', async () => {
+  it('ignores legacy /mode thread-state overrides on mention and follow-up turns', async () => {
     const service = new AgentBridgeService(FAKE_DB, USER_ID);
-    const thread = createThread({ toolMode: 'chat' });
+    const thread = createThread({ toolMode: 'chat', topicId: 'topic-1' } as any);
     const message = createMessage();
     const client = createClient();
 
@@ -160,42 +160,17 @@ describe('AgentBridgeService', () => {
       botContext: { platformThreadId: THREAD_ID } as any,
       client,
     });
-
-    expect(mockExecAgent).toHaveBeenCalledWith(
-      expect.objectContaining({ toolModeOverride: 'chat' }),
-    );
-  });
-
-  it('forwards toolModeOverride on the subscribed-message (continue topic) path too', async () => {
-    const service = new AgentBridgeService(FAKE_DB, USER_ID);
-    const thread = createThread({ toolMode: 'agent', topicId: 'topic-1' });
-    const message = createMessage();
-    const client = createClient();
-
     await service.handleSubscribedMessage(thread, message, {
       agentId: 'agent-1',
       botContext: { platformThreadId: THREAD_ID } as any,
       client,
     });
 
-    expect(mockExecAgent).toHaveBeenCalledWith(
-      expect.objectContaining({ appContext: { topicId: 'topic-1' }, toolModeOverride: 'agent' }),
-    );
-  });
-
-  it('leaves toolModeOverride unset when the conversation never used /mode', async () => {
-    const service = new AgentBridgeService(FAKE_DB, USER_ID);
-    const thread = createThread();
-    const message = createMessage();
-    const client = createClient();
-
-    await service.handleMention(thread, message, {
-      agentId: 'agent-1',
-      botContext: { platformThreadId: THREAD_ID } as any,
-      client,
-    });
-
     expect(mockExecAgent.mock.calls[0][0].toolModeOverride).toBeUndefined();
+    expect(mockExecAgent.mock.calls[1][0]).toEqual(
+      expect.objectContaining({ appContext: { topicId: 'topic-1' } }),
+    );
+    expect(mockExecAgent.mock.calls[1][0].toolModeOverride).toBeUndefined();
   });
 
   describe('reactionMode', () => {

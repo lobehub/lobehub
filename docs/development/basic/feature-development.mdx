@@ -53,7 +53,7 @@ Note that sometimes we may also need to update the index, but for this feature, 
 
 ### Database Migration
 
-After adjusting the schema, you need to generate and optimize migration files. See the [Database Migration Guide](https://github.com/lobehub/lobehub/blob/main/.agents/skills/drizzle/references/db-migrations.md) for detailed steps.
+After adjusting the schema, you need to generate and optimize migration files. See the [Database Migration Guide](https://github.com/lobehub/lobehub/blob/main/.agents/skills/db-migrations/SKILL.md) for detailed steps.
 
 ## 2. Update Data Model
 
@@ -93,17 +93,17 @@ export interface LobeAgentConfig {
 The project is divided into multiple frontend and backend layers by responsibility:
 
 ```plaintext
-+-------------------+--------------------------------------+------------------------------------------------------+
-| Layer             | Location                             | Responsibility                                       |
-+-------------------+--------------------------------------+------------------------------------------------------+
-| Client Service    | src/services/                        | Reusable frontend business logic, often multiple tRPC |
-| WebAPI            | src/app/(backend)/webapi/            | REST API endpoints                                    |
-| tRPC Router       | apps/server/src/routers/             | tRPC entry, validates input, routes to service        |
-| Server Service    | apps/server/src/services/            | Server-side business logic, with DB access            |
-| Server Module     | apps/server/src/modules/             | Server-side modules, no direct DB access              |
-| Repository        | packages/database/src/repositories/  | Complex queries, cross-table operations               |
-| DB Model          | packages/database/src/models/        | Single-table CRUD operations                          |
-+-------------------+--------------------------------------+------------------------------------------------------+
++-------------------+---------------------------------------+------------------------------------------------------+
+| Layer             | Location                              | Responsibility                                       |
++-------------------+---------------------------------------+------------------------------------------------------+
+| Client Service    | src/services/                         | Reusable frontend business logic, often multiple tRPC |
+| WebAPI            | apps/server/src/routeHandlers/webapi/ | REST API endpoints                                    |
+| tRPC Router       | apps/server/src/routers/              | tRPC entry, validates input, routes to service        |
+| Server Service    | apps/server/src/services/             | Server-side business logic, with DB access            |
+| Server Module     | apps/server/src/modules/              | Server-side modules, no direct DB access              |
+| Repository        | packages/database/src/repositories/   | Complex queries, cross-table operations               |
+| DB Model          | packages/database/src/models/         | Single-table CRUD operations                          |
++-------------------+---------------------------------------+------------------------------------------------------+
 ```
 
 **Client Service** is frontend code that encapsulates reusable business logic, calling the backend via tRPC client. For agent configuration updates, see `src/services/agent.ts`:
@@ -289,7 +289,7 @@ Key points:
 - Update config via the `setAgentConfig` action
 - Use `useTranslation('setting')` for i18n text
 
-We also need to display the opening configuration set by the user on the chat page. Agent chat uses `src/features/AgentHome` (`AgentInfo.tsx` for `openingMessage`, `OpeningQuestions.tsx` for questions). Group chat has a parallel welcome under `src/routes/(main)/group/features/Conversation/AgentWelcome`. Do **not** use `src/features/Onboarding/Agent/WelcomeMessage.tsx` — that is the onboarding flow only.
+We also need to display the opening configuration set by the user on the chat page. Agent chat uses `src/features/AgentHome` (`AgentInfo.tsx` for `openingMessage`, `OpeningQuestions.tsx` for questions). Group chat has a parallel welcome under `src/routes/(main)/group/features/Conversation/AgentWelcome`.
 
 ```typescript
 // src/features/AgentHome/AgentInfo.tsx (simplified)

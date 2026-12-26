@@ -5,7 +5,7 @@ description: >-
   database, authentication and S3 storage service.
 tags:
   - Deploy LobeHub
-  - Vercel Deployment
+  - Dokploy Deployment
   - OpenAI API Key
   - Custom Domain Binding
 ---
@@ -32,7 +32,7 @@ curl -sSL https://dokploy.com/install.sh | sh
 
 ### Configure S3 Storage Service
 
-In the server-side database, we need to configure the S3 storage service to store files. For detailed configuration instructions, please refer to the section [Configure S3 Storage Service](https://lobehub.com/docs/self-hosting/platform/vercel#3-configure-s3-storage-service) in the Vercel deployment guide。After the configuration is complete, you will obtain the following environment variables:
+In the server-side database, we need to configure the S3 storage service to store files. For detailed configuration instructions, please refer to [Configure S3 Storage Service](/docs/self-hosting/advanced/s3). After the configuration is complete, you will obtain the following environment variables:
 
 ```shell
 S3_ACCESS_KEY_ID=

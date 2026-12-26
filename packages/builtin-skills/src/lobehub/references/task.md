@@ -80,7 +80,7 @@ Labels are shared by the workspace. `--label` only takes existing names (`Bug`, 
 ## Document Commands
 
 - `lh task doc create <id> -t <title> [-b <content>] [--parent <docId>] [--folder]` - Create and pin document
-- `lh task doc pin <id> <documentId>` - Pin existing document
+- `lh task doc pin <id> <documentId>` - Pin existing document. `documentId` is the document id starting with `docs_` (for agent documents, use their `documentId`, not `id`)
 - `lh task doc unpin <id> <documentId>` - Unpin document
 - `lh task doc mv <id> <documentId> <folder>` - Move document into folder (auto-creates folder)
 

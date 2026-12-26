@@ -81,6 +81,18 @@ const defaultConfig: LLMMockConfig = {
 // ============================================
 
 /**
+ * The context engine appends a SYSTEM CONTEXT block to user messages (every
+ * stamped message carries its `<sent_at>` send time), so matching a mocked
+ * response reads only what the user typed. Markers mirror
+ * `packages/context-engine/src/base/constants.ts`.
+ */
+const SYSTEM_CONTEXT_BLOCK =
+  /<!-- SYSTEM CONTEXT \(NOT PART OF USER QUERY\) -->[\S\s]*?<!-- END SYSTEM CONTEXT -->/g;
+
+export const userQueryOf = (content: string): string =>
+  content.replaceAll(SYSTEM_CONTEXT_BLOCK, '').trim();
+
+/**
  * Build SSE formatted response chunks
  * Follows LobeChat's actual streaming format
  */
@@ -222,7 +234,7 @@ export class LLMMockManager {
     const lastUserMessage = [...messages].reverse().find((m) => m.role === 'user');
 
     if (lastUserMessage) {
-      const key = lastUserMessage.content.toLowerCase().trim();
+      const key = userQueryOf(lastUserMessage.content).toLowerCase().trim();
       if (this.customResponses.has(key)) {
         return this.customResponses.get(key)!;
       }

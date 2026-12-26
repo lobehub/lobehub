@@ -7,6 +7,8 @@ import type { BranchResolver } from './BranchResolver';
 import type { MessageCollector } from './MessageCollector';
 import { isToollessSignalTurn } from './MessageCollector';
 import type { MessageTransformer } from './MessageTransformer';
+import { sortChronologically } from './sortChronologically';
+import { withdrawIfRunEnded } from './withdrawIfRunEnded';
 
 /**
  * Metadata that describes one step rather than the whole group: a finish
@@ -134,9 +136,7 @@ export class FlatListBuilder {
     // leaving a stale assistant response at the request tail. A stable final sort
     // restores the persisted chronology without changing group membership or the
     // order of nodes with identical timestamps.
-    flatList.sort((first, second) => toTime(first.createdAt) - toTime(second.createdAt));
-
-    return flatList;
+    return sortChronologically(flatList);
   }
 
   /**
@@ -1201,7 +1201,7 @@ export class FlatListBuilder {
 
             const toolWithResult: ChatToolPayloadWithResult = {
               ...tool,
-              intervention: toolMsg.pluginIntervention,
+              intervention: withdrawIfRunEnded(toolMsg.pluginIntervention, assistant.error),
               result,
               result_msg_id: toolMsg.id,
             };

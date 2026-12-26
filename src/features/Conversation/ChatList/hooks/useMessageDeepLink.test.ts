@@ -6,11 +6,15 @@ import { createElement, type ReactNode } from 'react';
 import { MemoryRouter, useLocation } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 
-import { highlightMessageWhenScrollSettles } from '@/features/Portal/TopicComments/messageLocator';
+import {
+  findLocateTargetElement,
+  highlightMessageWhenScrollSettles,
+} from '@/features/Portal/TopicComments/messageLocator';
 
 import { parseMessageIdFromHash, useMessageDeepLink } from './useMessageDeepLink';
 
 vi.mock('@/features/Portal/TopicComments/messageLocator', () => ({
+  findLocateTargetElement: vi.fn(),
   highlightMessageWhenScrollSettles: vi.fn(),
 }));
 
@@ -50,6 +54,7 @@ describe('useMessageDeepLink', () => {
   });
 
   it('flashes the owning row when the located message has no element of its own', () => {
+    vi.mocked(findLocateTargetElement).mockReturnValueOnce(undefined);
     const { result } = renderDeepLink('/agent/agt_1/tpc_1?locate=msg_tool');
 
     act(() =>
@@ -57,6 +62,17 @@ describe('useMessageDeepLink', () => {
     );
 
     expect(highlightMessageWhenScrollSettles).toHaveBeenLastCalledWith('msg_group');
+  });
+
+  it('flashes the nested message element directly when it exists in the DOM', () => {
+    vi.mocked(findLocateTargetElement).mockReturnValueOnce(document.createElement('div'));
+    const { result } = renderDeepLink('/agent/agt_1/tpc_1?locate=msg_nested');
+
+    act(() =>
+      result.current.deepLink?.onHandled?.({ displayMessageId: 'msg_group', id: 'msg_nested' }),
+    );
+
+    expect(highlightMessageWhenScrollSettles).toHaveBeenLastCalledWith('msg_nested');
   });
 
   it('consumes a hash target without flashing it', () => {

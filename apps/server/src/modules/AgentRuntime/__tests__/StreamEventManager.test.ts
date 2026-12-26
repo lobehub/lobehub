@@ -19,11 +19,36 @@ const mockBlockingRedis = {
   xread: vi.fn(),
 };
 
-const mockRedis = {
+const mockRedis: Record<string, any> = {
   del: vi.fn(),
   duplicate: vi.fn(() => mockBlockingRedis),
   expire: vi.fn(),
   keys: vi.fn(),
+  /** Runs the queued XADD / EXPIRE mocks; a rejection becomes that command's error reply. */
+  pipeline: vi.fn(() => {
+    const queued: (() => unknown)[] = [];
+    const pipeline = {
+      exec: async () =>
+        Promise.all(
+          queued.map(async (run) => {
+            try {
+              return [null, await run()];
+            } catch (error) {
+              return [error, null];
+            }
+          }),
+        ),
+      expire: (...args: unknown[]) => {
+        queued.push(() => mockRedis.expire(...args));
+        return pipeline;
+      },
+      xadd: (...args: unknown[]) => {
+        queued.push(() => mockRedis.xadd(...args));
+        return pipeline;
+      },
+    };
+    return pipeline;
+  }),
   quit: vi.fn(),
   xadd: vi.fn(),
   xdel: vi.fn(),

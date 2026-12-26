@@ -14,10 +14,13 @@ placeholders.
 byte-for-byte conformant. Update both together; never edit `src/asc/` here without changing the
 upstream first.
 
-Two files are LobeHub additions: `src/persistedRecipient.ts`, a per-request recipient key that can be
+The rest are LobeHub additions: `src/persistedRecipient.ts`, a per-request recipient key that can be
 stored between two HTTP requests (serverless Executor), opened with the same checks and error
-codes as `EphemeralRecipient.open`; and `src/derivedIdentity.ts`, a stable Executor identity derived
-with HKDF from a secret every server instance shares. `src/index.ts` re-exports all three. Lint and Prettier skip the vendored files
+codes as `EphemeralRecipient.open`; `src/derivedIdentity.ts`, a stable Executor identity derived
+with HKDF from a secret every server instance shares; and `src/executor/`, the device-side
+Executor the desktop app runs (signed requests bound to an observed target, the single-use vault
+that holds an opened value behind a handle, target guards and the pairing code). `src/index.ts`
+re-exports all of them. Lint and Prettier skip the vendored files
 (`eslint.config.mjs`, `.prettierignore`) so they stay byte-identical to upstream.
 
 Licensed Apache-2.0 (same as upstream).

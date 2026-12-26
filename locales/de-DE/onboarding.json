@@ -126,6 +126,11 @@
   "responseLanguage.title": "In welcher Sprache sollen wir kommunizieren?",
   "responseLanguage.title2": "Mit Sprache beginnt echtes Verständnis.",
   "responseLanguage.title3": "Lass mich klar sprechen und dich besser verstehen~",
+  "scenario.personal.desc": "Nur für mich – meinen eigenen Assistenten einrichten",
+  "scenario.personal.title": "Persönlich",
+  "scenario.team.desc": "Einen Arbeitsbereich erstellen und mein Team gemeinsam einrichten",
+  "scenario.team.title": "Team oder Unternehmen",
+  "scenario.title": "Wie wirst du es hauptsächlich nutzen?",
   "telemetry.agreement": "Alle gesammelten Daten sind anonymisiert und dienen ausschließlich der Verbesserung des Produkterlebnisses. Mit dem Fortfahren bestätigst du, dass du die <terms>Nutzungsbedingungen</terms> und die <privacy>Datenschutzerklärung</privacy> verstanden hast und ihnen zustimmst.",
   "telemetry.desc": "Ich bin dein Agent Concierge – hier, um dir beim Denken, Erstellen und Verwalten von Agenten und Gruppen zu helfen.",
   "telemetry.next": "Legen wir los",
@@ -146,5 +151,13 @@
   "username.placeholder": "Gib deinen Namen ein...",
   "username.title": "Wie darf ich dich nennen?",
   "username.title2": "Lernen wir uns zuerst ein wenig kennen!",
-  "username.title3": "So können wir ab jetzt ganz natürlich plaudern~"
+  "username.title3": "So können wir ab jetzt ganz natürlich plaudern~",
+  "workspaceCreate.addDescription": "Beschreibung hinzufügen",
+  "workspaceCreate.customized.description": "Beschreibung",
+  "workspaceCreate.desc": "Ein Arbeitsbereich ist der Ort, an dem dein Team Agenten, Dateien und Wissen teilt. Du kannst den Namen später ändern.",
+  "workspaceCreate.hint": "Kostenlos starten. Du kannst in den nächsten Schritten Teammitglieder einladen und einen Plan auswählen.",
+  "workspaceCreate.limitReached": "Du hast das Limit für kostenlose Arbeitsbereiche erreicht. Führe ein Upgrade für einen bestehenden Arbeitsbereich durch oder entferne einen, um einen weiteren zu erstellen.",
+  "workspaceCreate.placeholder": "z. B. Acme Design Team",
+  "workspaceCreate.submit": "Arbeitsbereich erstellen",
+  "workspaceCreate.title": "Wie sollen wir dein Team nennen?"
 }

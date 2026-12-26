@@ -13,6 +13,7 @@ import { getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { TokenKeysUnavailableError } from '@/libs/oidc-provider/tokenKeysError';
 import type * as ResourceEvents from '@/server/services/resourceEvents';
 
 let serverDB: LobeChatDatabase;
@@ -26,6 +27,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: async () => serverDB }));
 vi.mock('@/libs/oidc-provider/jwt', () => ({
   verifyAcceptanceReviewJWT: async (token: string) => {
+    if (token === 'outage') throw new TokenKeysUnavailableError();
     const [userId, acceptanceId, acceptanceOrigin] = token.split('|');
     if (!acceptanceId) throw new Error('invalid');
     return { acceptanceId, acceptanceOrigin, expiresAt: 2_000_000_000, userId };
@@ -167,6 +169,11 @@ describe('auth', () => {
   it('refuses a token that does not verify', async () => {
     const res = await app.request(`${BASE}/session`, { headers: { authorization: 'Bearer junk' } });
     expect(res.status).toBe(401);
+  });
+
+  it('does not call a token wrong while tokens cannot be checked', async () => {
+    const headers = { authorization: 'Bearer outage' };
+    expect((await app.request(`${BASE}/session`, { headers })).status).toBe(503);
   });
 
   it('only answers an origin-bound token from that origin', async () => {

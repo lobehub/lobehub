@@ -228,3 +228,26 @@ export interface ExpertiseRevisionEvidence {
    */
   shipped: string[];
 }
+
+export interface ExpertiseHistoryTopicsCursor {
+  lastActivityAt: string;
+  topicId: string;
+}
+
+export interface ExpertiseHistoryTopicItem {
+  lastActivityAt: Date;
+  messageCount: number;
+  reviewed: boolean;
+  title: string | null;
+  topicId: string;
+}
+
+export interface ExpertiseHistoryTopicsPage {
+  items: ExpertiseHistoryTopicItem[];
+  nextCursor?: ExpertiseHistoryTopicsCursor;
+}
+
+export interface ExpertiseIngestHistoryOptions {
+  limit?: number;
+  topicIds?: string[];
+}

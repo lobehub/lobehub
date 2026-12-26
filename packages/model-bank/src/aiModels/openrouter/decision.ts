@@ -3,6 +3,21 @@ import type { AIDecisionModelCard } from '../../types/aiModel';
 // https://openrouter.ai/models?output_modalities=decisions
 export const openrouterDecisionModels: AIDecisionModelCard[] = [
   {
+    contextWindowTokens: 262_144,
+    description:
+      'TypeSafe Jev 1.16 is the first LTSafe long-term support System One decision model: it answers yes/no, choice, score, and bounding-box questions in parallel with calibrated probabilities instead of generating text.',
+    displayName: 'Jev 1.16',
+    family: 'jev',
+    generation: 'jev-1.16',
+    id: 'typesafe/jev-1.16',
+    pricing: {
+      currency: 'USD',
+      units: [{ name: 'textInput', rate: 0.042, strategy: 'fixed', unit: 'millionTokens' }],
+    },
+    releasedAt: '2026-12-16',
+    type: 'decision',
+  },
+  {
     contextWindowTokens: 64_000,
     description:
       'TypeSafe Jev is a System One decision model: it answers yes/no, choice, and score questions with calibrated probabilities instead of generating text.',

@@ -57,33 +57,6 @@ export const queryRouter = router({
         return { items: [], page: fallbackPage, pageSize: fallbackPageSize, total: 0 };
       }
     }),
-  queryExperiences: memorySearchProcedure
-    .input(
-      z
-        .object({
-          order: z.enum(['asc', 'desc']).optional(),
-          page: z.coerce.number().int().min(1).optional(),
-          pageSize: z.coerce.number().int().min(1).max(100).optional(),
-          q: z.string().optional(),
-          sort: z.enum(['capturedAt', 'scoreConfidence']).optional(),
-          tags: z.array(z.string()).optional(),
-          types: z.array(z.string()).optional(),
-        })
-        .optional(),
-    )
-    .query(async ({ ctx, input }) => {
-      const params = input ?? {};
-      const fallbackPage = params.page ?? 1;
-      const fallbackPageSize = params.pageSize ?? 20;
-
-      try {
-        return await ctx.experienceModel.queryList(params);
-      } catch (error) {
-        rethrowCandidateSearchError(error);
-        console.error('Failed to query experiences:', error);
-        return { items: [], page: fallbackPage, pageSize: fallbackPageSize, total: 0 };
-      }
-    }),
   queryIdentities: memorySearchProcedure
     .input(
       z
@@ -150,14 +123,7 @@ export const queryRouter = router({
           pageSize: z.coerce.number().int().min(1).max(100).optional(),
           q: z.string().optional(),
           sort: z
-            .enum([
-              'capturedAt',
-              'scoreConfidence',
-              'scoreImpact',
-              'scorePriority',
-              'scoreUrgency',
-              'startsAt',
-            ])
+            .enum(['capturedAt', 'scoreImpact', 'scorePriority', 'scoreUrgency', 'startsAt'])
             .optional(),
           status: z.array(z.string()).optional(),
           tags: z.array(z.string()).optional(),

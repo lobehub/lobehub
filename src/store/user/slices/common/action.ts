@@ -12,6 +12,7 @@ import { analyticsClient } from '@/libs/analytics/client';
 import {
   cacheScope,
   createReplicaSlice,
+  identityScopeOf,
   type ReplicaLens,
   type ReplicaSyncResult,
   revalidateReplica,
@@ -29,14 +30,14 @@ import { setNamespace } from '@/utils/storeDebug';
 import { writeUserDisplaySnapshot } from '../../displaySnapshot';
 import { userGeneralSettingsSelectors } from '../settings/selectors';
 import type { CommonState } from './initialState';
-import { createUserStateResource, USER_STATE_KEY } from './projection';
+import { createUserStateResource, toPersistedUserState, USER_STATE_KEY } from './projection';
 
 const n = setNamespace('common');
 
 /**
  * The fields the bootstrap projection owns. Resetting drops the replica view
- * (so a scope switch re-gates on the new identity's response) without touching
- * `user` / `settings` / `preference`, which other slices also write.
+ * (so an identity switch re-gates on the new identity's response) without
+ * touching `user` / `settings` / `preference`, which other slices also write.
  */
 const EMPTY_BOOTSTRAP: Partial<CommonState> = {
   isUserStateInit: false,
@@ -101,6 +102,7 @@ export class CommonActionImpl {
       data.avatar || data.userId
         ? merge(state.user, {
             avatar: data.avatar,
+            bio: data.bio,
             email: data.email,
             firstName: data.firstName,
             fullName: data.fullName,
@@ -143,18 +145,44 @@ export class CommonActionImpl {
 
       this.#userState = createReplicaSlice(createUserStateResource(), {
         actionPrefix: n('userState'),
-        fetcher: () => userService.getUserState(),
+        fetcher: () => userService.getUserState(cacheScope.get()),
         get: this.#get,
         // An unchanged payload must not re-render every `user` / `settings`
         // consumer on a refresh.
         merge: (incoming, confirmed) => (isEqual(incoming, confirmed) ? undefined : incoming),
         set: this.#set,
         stateKey: 'userStateReplica',
+        toPersisted: toPersistedUserState,
         view,
       });
     }
 
     return this.#userState;
+  };
+
+  /** Drop the payload persisted for `userId` (desktop) once that user signs out. */
+  clearPersistedUserState = async (userId: string | undefined): Promise<void> => {
+    if (!userId) return;
+    await this.#ensureUserState().clearScope(identityScopeOf(userId));
+  };
+
+  /**
+   * Resolve the identity from the server-rendered bootstrap, whose session the
+   * server already verified, so the cache scope and the user-state sync do not
+   * wait for the client's session check. The bootstrap payload itself still
+   * arrives through the sync (`userService.getUserState`).
+   */
+  adoptBootstrapIdentity = (userId: string): void => {
+    const { user } = this.#get();
+    this.#set(
+      {
+        isLoaded: true,
+        isSignedIn: true,
+        user: user?.id === userId ? user : ({ id: userId } as LobeUser),
+      },
+      false,
+      n('adoptBootstrapIdentity'),
+    );
   };
 
   /**
@@ -169,6 +197,27 @@ export class CommonActionImpl {
   updateAvatar = async (avatar: string): Promise<void> => {
     await userService.updateAvatar(avatar);
     await this.#get().refreshUserState();
+  };
+
+  updateBio = async (bio: string): Promise<void> => {
+    const trimmed = bio.trim();
+    const previousUser = this.#get().user;
+    if (previousUser) {
+      this.#set(
+        { user: { ...previousUser, bio: trimmed || null } },
+        false,
+        n('updateBio/optimistic'),
+      );
+    }
+    try {
+      await userService.updateBio(trimmed);
+      await this.#get().refreshUserState();
+    } catch (error) {
+      if (previousUser) {
+        this.#set({ user: previousUser }, false, n('updateBio/rollback'));
+      }
+      throw error;
+    }
   };
 
   updateFullName = async (fullName: string): Promise<void> => {
@@ -249,11 +298,12 @@ export class CommonActionImpl {
       revalidateOnReconnect: false,
       onError: (error, { isActive }) => {
         // The replica forwards a failed bootstrap even after an identity /
-        // workspace switch, so its captured scope can still clean up. This
-        // resource is memory-only, so there is nothing of the previous identity
-        // to purge — and `isActive: false` means the failure belongs to that
-        // previous identity, which must not paint the current one's error state
-        // (`isUserStateInitError`) over its loading state.
+        // workspace switch, so its captured scope can still clean up. A failed
+        // request invalidates nothing persisted (desktop), so there is nothing
+        // of the previous identity to purge — and `isActive: false` means the
+        // failure belongs to that previous identity, which must not paint the
+        // current one's error state (`isUserStateInitError`) over its loading
+        // state.
         if (!isActive) return;
         // Record the init failure so gated tabs (Advanced / ServiceModel) can
         // render error + Retry instead of a permanent skeleton.
@@ -268,6 +318,7 @@ export class CommonActionImpl {
             data.userId,
             {
               avatar: data.avatar ?? '',
+              bio: data.bio ?? undefined,
               email: data.email,
               firstName: data.firstName,
               fullName: data.fullName,

@@ -9,6 +9,8 @@ import ModelConfigFooter from './Footer';
 
 interface ModelConfigModalOptions {
   id: string;
+  /** Offer only the user's own settings, for a model whose definition they cannot edit. */
+  preferencesOnly?: boolean;
   showDeployName?: boolean;
 }
 
@@ -19,6 +21,7 @@ export const createModelConfigModal = (options: ModelConfigModalOptions): ModalI
     content: (
       <ModelConfigContent
         id={options.id}
+        preferencesOnly={options.preferencesOnly}
         showDeployName={options.showDeployName}
         onFormReady={(instance) => {
           formRef.current = instance;
@@ -29,6 +32,7 @@ export const createModelConfigModal = (options: ModelConfigModalOptions): ModalI
       <ModelConfigFooter
         formRef={formRef}
         id={options.id}
+        preferencesOnly={options.preferencesOnly}
         showDeployName={options.showDeployName}
       />
     ),

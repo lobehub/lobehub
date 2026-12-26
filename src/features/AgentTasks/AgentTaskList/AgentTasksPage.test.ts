@@ -18,6 +18,7 @@ import {
   resolveHeaderEmptyHero,
   resolveHeaderRefreshing,
   resolveTaskCollectionView,
+  SCHEDULED_TASK_VIEW_MODES,
 } from './AgentTasksPage';
 import {
   collapseSubTasks,
@@ -257,10 +258,14 @@ describe('AgentTasksPage', () => {
       expect(resolveTaskCollectionView('scheduled', 'list', 'list')).toBe('list');
     });
 
-    it('opens the scheduled tab on its calendar unless the table was picked', () => {
-      expect(resolveTaskCollectionView('scheduled', 'list')).toBe('calendar');
+    it('opens the scheduled tab on its table unless the calendar was picked', () => {
+      expect(resolveTaskCollectionView('scheduled', 'list')).toBe('list');
       expect(resolveTaskCollectionView('scheduled', 'kanban', 'calendar')).toBe('calendar');
       expect(resolveTaskCollectionView('scheduled', 'list', 'list')).toBe('list');
+    });
+
+    it('offers the table first, as the scheduled header tabs lead with it', () => {
+      expect(SCHEDULED_TASK_VIEW_MODES).toEqual(['list', 'calendar']);
     });
 
     it('keeps the ordinary tabs on list / board: only recurring tasks have a time', () => {

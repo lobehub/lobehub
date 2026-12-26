@@ -279,6 +279,23 @@ describe('callConnectorToolById', () => {
     expect(mcpService.callTool).toHaveBeenCalledWith(expect.objectContaining({ mcpApps: enabled }));
   });
 
+  it("runs the call on the caller's own MCP session, in the connector's workspace", async () => {
+    vi.mocked(mcpService.callTool).mockResolvedValue({ success: true });
+    const shared = { ...connector, userId: 'creator', workspaceId: 'ws-1' };
+
+    for (const userId of ['member-a', 'member-b']) {
+      await callConnectorToolById(
+        { identifier: 'my-conn', toolName: 'do_thing' },
+        { ...makeCtx([shared], [tool()]), userId },
+      );
+    }
+
+    expect(vi.mocked(mcpService.callTool).mock.calls.map(([call]) => call.owner)).toEqual([
+      { userId: 'member-a', workspaceId: 'ws-1' },
+      { userId: 'member-b', workspaceId: 'ws-1' },
+    ]);
+  });
+
   it.each([true, undefined])(
     'passes whether a view made the call (%s) through',
     async (fromApp) => {
@@ -657,6 +674,7 @@ describe('readConnectorUiResourceById', () => {
     expect(mcpService.readUiResource).toHaveBeenCalledWith(
       expect.objectContaining({ url: 'https://mcp.example.com' }),
       'ui://app',
+      { userId: undefined, workspaceId: undefined },
     );
   });
 

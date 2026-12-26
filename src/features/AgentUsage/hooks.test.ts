@@ -56,6 +56,7 @@ const boot = async (agentId = 'agent-1') => {
 const never = () => new Promise<never>(() => {});
 
 const stats = (totalCost: number): AgentUsageStats => ({
+  buckets: [],
   byModel: [],
   sources: {
     system: {
@@ -70,8 +71,10 @@ const stats = (totalCost: number): AgentUsageStats => ({
   summary: {
     cacheHitRate: 0,
     cacheReadTokens: 0,
+    cacheSavings: 0,
     inputTokens: 80,
     outputTokens: 20,
+    totalCost,
     totalRequests: 1,
     totalTokens: 100,
   },

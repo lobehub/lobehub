@@ -18,7 +18,7 @@ const log = debug('context-engine:provider:SkillImportRouteInjector');
  * Identifier of the Skill Store builtin tool. Duplicated as a literal rather than
  * imported so `@lobechat/context-engine` keeps no dependency on builtin-tool packages.
  */
-export const SKILL_STORE_TOOL_ID = 'lobe-skill-store';
+export const SKILL_STORE_TOOL_ID = 'builtin-skill-store';
 
 /**
  * A skill source found in a user message, and what to do with it.
@@ -180,7 +180,7 @@ const formatInstallRoutes = (routes: SkillImportRoute[]): string[] => {
     '</detected_skills>',
     '',
     'To install or use one, go down this ladder, never skip up it:',
-    '1. Activate `lobe-skill-store` if it is not active yet, then make the `install` call named for',
+    '1. Activate `builtin-skill-store` if it is not active yet, then make the `install` call named for',
     '   each entry above: `importFromMarket` with its identifier, or `importSkill` with its url and',
     '   type. Do this before anything else in this turn.',
     '2. If an `importFromMarket` call fails, retry that skill with `importSkill` and its url.',
@@ -214,7 +214,7 @@ export const formatSkillImportRoutes = (routes: SkillImportRoute[]): string | nu
           '',
           'Read the page. To install or use the skill, find its installable source on the page (a',
           'SKILL.md, GitHub or LobeHub skill link), install that with the Skill Store',
-          '(`lobe-skill-store`), then activate it. If the page has no installable source, follow the',
+          '(`builtin-skill-store`), then activate it. If the page has no installable source, follow the',
           'instructions it shows for this request.',
           '',
         ]

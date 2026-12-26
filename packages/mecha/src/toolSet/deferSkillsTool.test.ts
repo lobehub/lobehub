@@ -94,6 +94,7 @@ describe('canDeferSkillsTool', () => {
         messages: [
           userTurn,
           toolRow(SkillsApiName.runCommand),
+          toolRow(SkillsApiName.getCommandOutput),
           toolRow(SkillsApiName.exportFile),
           toolRow(SkillsApiName.createSkill),
         ],
@@ -122,6 +123,7 @@ describe('planSkillsToolDeferral', () => {
     expect(deferral.fullManifest).toBe(manifestMap[SkillsIdentifier]);
     expect(deferral.shellManifest?.api.map(({ name }) => name)).toEqual([
       SkillsApiName.runCommand,
+      SkillsApiName.getCommandOutput,
       SkillsApiName.exportFile,
       ...authoringApis,
     ]);
@@ -182,6 +184,7 @@ describe('applySkillsToolDeferral', () => {
       tools.map((tool) => tool.function.name).filter((name) => name.startsWith(SkillsIdentifier)),
     ).toEqual([
       skillsTool(SkillsApiName.runCommand),
+      skillsTool(SkillsApiName.getCommandOutput),
       skillsTool(SkillsApiName.exportFile),
       ...authoringApis.map(skillsTool),
     ]);

@@ -222,7 +222,7 @@ describe('FileShareModel', () => {
 
     it('scopes the share to the workspace', async () => {
       const share = await wsShareModel.create(wsFileId);
-      expect(share!.workspaceId).toBe(workspaceId);
+      expect(share).toMatchObject({ workspaceId });
     });
 
     it('still finds the share after switching visibility to link', async () => {

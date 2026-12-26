@@ -8,6 +8,7 @@ import { createContextInner } from '@/libs/trpc/lambda/context';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
 import { AgentDocumentEditRejectedError } from '@/server/services/agentDocuments/editRejectedError';
 import { emitAgentDocumentToolOutcomeSafely } from '@/server/services/agentDocuments/toolOutcome';
+import { AgentDocumentVfsError } from '@/server/services/agentDocumentVfs/errors';
 
 import { agentDocumentRouter } from '../agentDocument';
 
@@ -74,6 +75,7 @@ interface MockAgentDocumentsService {
   modifyDocumentNodesById: ReturnType<typeof vi.fn>;
   removeDocumentById: ReturnType<typeof vi.fn>;
   renameDocumentById: ReturnType<typeof vi.fn>;
+  resolveParent: ReturnType<typeof vi.fn>;
 }
 
 describe('agentDocumentRouter tool outcomes', () => {
@@ -105,6 +107,9 @@ describe('agentDocumentRouter tool outcomes', () => {
       modifyDocumentNodesById: vi.fn().mockResolvedValue(createdDocument),
       removeDocumentById: vi.fn().mockResolvedValue(true),
       renameDocumentById: vi.fn().mockResolvedValue({ ...createdDocument, title: 'Renamed' }),
+      resolveParent: vi
+        .fn()
+        .mockRejectedValue(new AgentDocumentVfsError('Parent not found: docs_gone', 'NOT_FOUND')),
     };
     vi.mocked(AgentDocumentsService).mockImplementation(function () {
       return serviceImpl as unknown as AgentDocumentsService;
@@ -131,6 +136,12 @@ describe('agentDocumentRouter tool outcomes', () => {
       trigger: 'tool',
     });
 
+    expect(serviceImpl.createDocument).toHaveBeenCalledWith(
+      'agent-1',
+      'Daily Brief',
+      'body',
+      expect.objectContaining({ createdByAgentId: 'agent-1' }),
+    );
     expect(emitAgentDocumentToolOutcomeSafely).toHaveBeenCalledWith(
       expect.objectContaining({
         agentDocumentId: 'agent-document-1',
@@ -177,6 +188,13 @@ describe('agentDocumentRouter tool outcomes', () => {
       title: 'Daily Brief',
     });
 
+    // The agent's own document page, where the user adds a document by hand.
+    expect(serviceImpl.createDocument).toHaveBeenCalledWith(
+      'agent-1',
+      'Daily Brief',
+      'body',
+      expect.objectContaining({ createdByAgentId: undefined }),
+    );
     expect(emitAgentDocumentToolOutcomeSafely).not.toHaveBeenCalled();
     expect(agentDocumentMocks.registerDocument).not.toHaveBeenCalled();
   });
@@ -231,6 +249,41 @@ describe('agentDocumentRouter tool outcomes', () => {
     );
     // See the createDocument case: registration is client-side now.
     expect(agentDocumentMocks.registerDocument).not.toHaveBeenCalled();
+  });
+
+  const toolCall = {
+    toolContext: { messageId: 'message-1', toolCallId: 'tool-call-1' },
+    trigger: 'tool' as const,
+  };
+
+  it('keeps a document of the model at the root when its parent is gone', async () => {
+    const caller = createCaller(await createContextInner({ userId: 'user-1' }));
+    const input = { agentId: 'agent-1', content: 'body', parentId: 'docs_gone', title: 'Brief' };
+
+    expect(await caller.createDocument({ ...input, ...toolCall })).toMatchObject({
+      id: 'agent-document-1',
+      parentProblem: 'Parent not found: docs_gone',
+    });
+    expect(serviceImpl.createDocument.mock.lastCall?.[3]).toMatchObject({ parentId: undefined });
+
+    expect(
+      await caller.createForTopic({ ...input, ...toolCall, topicId: 'topic-1' }),
+    ).toMatchObject({ parentProblem: 'Parent not found: docs_gone' });
+    expect(serviceImpl.createForTopic.mock.lastCall?.[4]).toMatchObject({ parentId: undefined });
+  });
+
+  it('passes the parent of a person on unchanged, so a wrong one still fails', async () => {
+    const caller = createCaller(await createContextInner({ userId: 'user-1' }));
+
+    await caller.createDocument({
+      agentId: 'agent-1',
+      content: 'body',
+      parentId: 'docs_gone',
+      title: 'Brief',
+    });
+
+    expect(serviceImpl.resolveParent).not.toHaveBeenCalled();
+    expect(serviceImpl.createDocument.mock.lastCall?.[3]).toMatchObject({ parentId: 'docs_gone' });
   });
 
   it('answers a bad request when a node edit is rejected', async () => {

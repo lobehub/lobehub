@@ -30,9 +30,10 @@ const StoreInitialization = memo(() => {
   // prefetch error ns to avoid don't show error content correctly
   useTranslation('error');
 
-  const [isLogin, useInitUserState] = useUserStore((s) => [
+  const [isLogin, useInitUserState, userId] = useUserStore((s) => [
     authSelectors.isLogin(s),
     s.useInitUserState,
+    s.user?.id,
   ]);
 
   const { serverConfig } = useServerConfigStore();
@@ -50,7 +51,7 @@ const StoreInitialization = memo(() => {
 
   // fetch server config
   const useFetchServerConfig = useServerConfigStore((s) => s.useInitServerConfig);
-  useFetchServerConfig();
+  useFetchServerConfig(userId);
 
   // Update NextAuth status
   const useUserStoreUpdater = createStoreUpdater(useUserStore);

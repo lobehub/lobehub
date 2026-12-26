@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { ConnectorDataError } from '../errors';
+import type { LinearMarketClient } from './marketClient';
 import { createLinearMarketConnectorClient, LINEAR_QUERIES } from './marketClient';
 
 const createClient = (proxyOAuthRequest: ReturnType<typeof vi.fn>) =>
-  createLinearMarketConnectorClient({ market: { proxyOAuthRequest } });
+  createLinearMarketConnectorClient({
+    market: { proxyOAuthRequest: proxyOAuthRequest as LinearMarketClient['proxyOAuthRequest'] },
+  });
 
 const ok = (data: unknown) => ({ data: { data }, status: 200 });
 

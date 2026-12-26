@@ -1,5 +1,6 @@
+import type { ChatTopicMetadata } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
 import { agents, chatGroups, messages, topics, users } from '../../../schemas';
@@ -26,6 +27,13 @@ const modelWithCandidates = (ids: string[]) =>
     }),
   });
 
+// Files of a worker share one database: leaving the `kw-*` topics behind makes any later file
+// that reads topics without an owner filter (e.g. topic.scopeGuards) see them.
+afterEach(async () => {
+  await serverDB.delete(users).where(eq(users.id, userId));
+  await serverDB.delete(users).where(eq(users.id, otherUserId));
+});
+
 beforeEach(async () => {
   await serverDB.delete(users).where(eq(users.id, userId));
   await serverDB.delete(users).where(eq(users.id, otherUserId));
@@ -37,7 +45,30 @@ beforeEach(async () => {
     { id: 'kw-eval', title: 'BrowseComp', trigger: 'eval', userId },
     { id: 'kw-doc', title: 'Doc chat', trigger: 'document', userId },
     // Verifier topics: no trigger, but always started under a task.
-    { id: 'kw-verify', metadata: { taskId: 'task_kw' }, title: 'Check to verify', userId },
+    {
+      id: 'kw-verify',
+      metadata: { taskId: 'task_kw' } as unknown as ChatTopicMetadata,
+      title: 'Check to verify',
+      userId,
+    },
+    {
+      id: 'kw-verify-triggered',
+      title: 'Triggered verifier',
+      trigger: 'verify',
+      userId,
+    },
+    {
+      id: 'kw-signal',
+      title: 'Nightly review',
+      trigger: 'agent_signal',
+      userId,
+    },
+    {
+      id: 'kw-onboarding',
+      title: 'Onboarding metadata',
+      trigger: 'onboarding',
+      userId,
+    },
     // A plain chat that happens to have no trigger stays searchable.
     { id: 'kw-legacy', title: 'Legacy chat', userId },
   ]);
@@ -80,6 +111,30 @@ describe('MessageModel.searchByKeyword', () => {
       topicId: 'kw-chat',
       topicTitle: 'Weekly planning',
     });
+  });
+
+  it("carries each hit's topic access fields for the caller's view filter", async () => {
+    await serverDB.update(topics).set({ visibility: 'private' }).where(eq(topics.id, 'kw-chat'));
+    const messageModel = await seed([
+      {
+        content: 'replica in a topic',
+        id: 'kw-in-topic',
+        role: 'user',
+        topicId: 'kw-chat',
+        userId,
+      },
+      { content: 'replica without topic', id: 'kw-no-topic', role: 'user', userId },
+    ]);
+    const expected = {
+      'kw-in-topic': { userId, visibility: 'private', workspaceId: null },
+      'kw-no-topic': null,
+    };
+
+    const { items } = await messageModel.searchByKeyword({ keyword: 'replica' });
+    const legacy = await messageModel.queryByKeyword('replica');
+
+    expect(Object.fromEntries(items.map(({ id, topic }) => [id, topic]))).toEqual(expected);
+    expect(Object.fromEntries(legacy.map(({ id, topic }) => [id, topic]))).toEqual(expected);
   });
 
   it('retains groupId so a group-chat hit keeps its route', async () => {
@@ -215,6 +270,48 @@ describe('MessageModel.searchByKeyword', () => {
         userId,
       },
       {
+        content: 'verify latency report prompt',
+        id: 'kw-verify-triggered-prompt',
+        role: 'user',
+        topicId: 'kw-verify-triggered',
+        userId,
+      },
+      {
+        content: 'verify latency report reply',
+        id: 'kw-verify-triggered-reply',
+        role: 'assistant',
+        topicId: 'kw-verify-triggered',
+        userId,
+      },
+      {
+        content: 'signal latency report prompt',
+        id: 'kw-signal-prompt',
+        role: 'user',
+        topicId: 'kw-signal',
+        userId,
+      },
+      {
+        content: 'signal latency report reply',
+        id: 'kw-signal-reply',
+        role: 'assistant',
+        topicId: 'kw-signal',
+        userId,
+      },
+      {
+        content: 'onboarding latency report prompt',
+        id: 'kw-onboarding-prompt',
+        role: 'user',
+        topicId: 'kw-onboarding',
+        userId,
+      },
+      {
+        content: 'onboarding latency report reply',
+        id: 'kw-onboarding-reply',
+        role: 'assistant',
+        topicId: 'kw-onboarding',
+        userId,
+      },
+      {
         content: 'my latency report idea',
         id: 'kw-doc-prompt',
         role: 'user',
@@ -229,13 +326,14 @@ describe('MessageModel.searchByKeyword', () => {
       'kw-doc-prompt',
       'kw-no-topic',
       'kw-task-reply',
+      'kw-verify-triggered-reply',
     ]);
 
     const all = await messageModel.searchByKeyword({
       includeAutomatedPrompts: true,
       keyword: 'latency report',
     });
-    expect(all.items).toHaveLength(5);
+    expect(all.items).toHaveLength(11);
   });
 
   it('matches case-sensitively in exact mode', async () => {

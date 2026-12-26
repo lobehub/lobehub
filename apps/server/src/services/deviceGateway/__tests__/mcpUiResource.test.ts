@@ -47,6 +47,6 @@ describe('readMcpUiResource', () => {
   });
 
   it('fails without a configured gateway', async () => {
-    await expect(readMcpUiResource(() => undefined, params)).rejects.toThrow(/not configured/);
+    await expect(readMcpUiResource(() => null, params)).rejects.toThrow(/not configured/);
   });
 });

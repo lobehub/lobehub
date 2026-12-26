@@ -157,7 +157,14 @@ export const GenerationBatchItem = memo<GenerationBatchItemProps>(({ batch }) =>
         <Markdown variant={'chat'}>{batch.prompt}</Markdown>
       </Flexbox>
       <Image.PreviewGroup>
-        <Grid maxItemWidth={200} ref={imageGridRef} rows={batch.generations.length}>
+        {/* Top-align cells: the default stretch gives every cell the row's tallest height,
+            which squashes a landscape result into a square box when a sibling is portrait */}
+        <Grid
+          maxItemWidth={200}
+          ref={imageGridRef}
+          rows={batch.generations.length}
+          style={{ alignItems: 'start' }}
+        >
           {batch.generations.map((generation) => (
             <GenerationItem
               generation={generation}

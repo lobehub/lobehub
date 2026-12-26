@@ -1,4 +1,4 @@
-export const AttachmentsIdentifier = 'lobe-attachments';
+export const AttachmentsIdentifier = 'builtin-attachments';
 
 export const AttachmentsApiName = {
   readAttachment: 'readAttachment',

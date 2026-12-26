@@ -224,6 +224,31 @@ describe('spawnHeteroAgentRun', () => {
     expect(child.stdin.write).not.toHaveBeenCalled();
   });
 
+  it('hands the caller tools and built-in tool switch to the wrapper in its input envelope', async () => {
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+    const callerTools = [{ name: 'cad_step', parameters: { type: 'object' } }];
+
+    const ackPromise = spawnHeteroAgentRun({ ...baseParams, builtinTools: 'none', callerTools });
+    child.emit('spawn');
+    await ackPromise;
+
+    const written = JSON.parse(child.stdin.write.mock.calls[0][0]);
+    expect(written).toMatchObject({ builtinTools: 'none', callerTools });
+  });
+
+  it('drops the lh guide and tells the wrapper about a runtimePrompt none run', async () => {
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+
+    const ackPromise = spawnHeteroAgentRun({ ...baseParams, runtimePrompt: 'none' });
+    child.emit('spawn');
+    await ackPromise;
+
+    const written = JSON.parse(child.stdin.write.mock.calls[0][0]);
+    expect(written).toEqual({ content: [{ text: 'hi', type: 'text' }], runtimePrompt: 'none' });
+  });
+
   it('forwards the topic workspace as LOBEHUB_WORKSPACE_ID for ingest', async () => {
     const child = makeFakeChild();
     spawnMock.mockReturnValue(child);
@@ -456,6 +481,7 @@ describe('spawnHeteroAgentRun', () => {
         agentType: 'antigravity',
         operationId: `op-unsettled-${code}`,
       });
+      await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
       child.emit('spawn');
       await ack;
 
@@ -634,5 +660,40 @@ describe('spawnHeteroAgentRun Codex account routing', () => {
     const childEnv = spawnMock.mock.calls[0][2].env;
     expect(childEnv).not.toHaveProperty('CODEX_API_KEY');
     expect(childEnv).not.toHaveProperty('OPENAI_API_KEY');
+  });
+});
+
+describe('spawnHeteroAgentRun brainExec session pre-seeding', () => {
+  it('forwards brainExec in stdin payload', async () => {
+    vi.mocked(statSync).mockReturnValue(asDirectory);
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+
+    const pending = spawnHeteroAgentRun({
+      ...baseParams,
+      brainExec: {
+        deviceName: 'MacBook Pro',
+        handDeviceId: 'dev_hand_1',
+        handDeviceWorkspaceId: 'ws_1',
+        handWorkingDirectory: '/Users/dev/repo',
+        mode: 'local-system',
+      },
+    });
+    await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
+    child.emit('spawn');
+    expect(await pending).toEqual({ status: 'accepted' });
+
+    const written = vi
+      .mocked(child.stdin.write)
+      .mock.calls.map(([c]) => String(c))
+      .join('');
+    const parsed = JSON.parse(written);
+    expect(parsed.brainExec).toEqual({
+      deviceName: 'MacBook Pro',
+      handDeviceId: 'dev_hand_1',
+      handDeviceWorkspaceId: 'ws_1',
+      handWorkingDirectory: '/Users/dev/repo',
+      mode: 'local-system',
+    });
   });
 });

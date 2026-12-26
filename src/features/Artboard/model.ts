@@ -40,7 +40,15 @@ export type BoardEdge = ArtboardEdgeView &
   };
 
 export type BoardBlocker =
-  | { groupId: string | null; id: string; kind: 'round'; pageId: string; text: string }
+  | {
+      chosen: string | null;
+      groupId: string | null;
+      id: string;
+      kind: 'round';
+      pageId: string;
+      recommended: string | null;
+      text: string;
+    }
   | {
       answered: boolean;
       boardId: string | null;
@@ -286,10 +294,13 @@ export const buildBoardModel = (
     artboard,
     blockers: [
       ...openRounds.map((round) => ({
+        chosen: (round.chosenBoardId && boardById[round.chosenBoardId]?.title) || null,
         groupId: groupIdByRound[round.id] ?? null,
         id: round.id,
         kind: 'round' as const,
         pageId: round.pageId,
+        recommended:
+          (round.recommendedBoardId && boardById[round.recommendedBoardId]?.title) || null,
         text: round.title,
       })),
       ...content.questions.map((question) => ({

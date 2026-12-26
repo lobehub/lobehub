@@ -694,6 +694,9 @@ export const execAgentThreadRun = async (
       agentId,
       appContext,
       autoStart: true,
+      // The parent's IM sender: the child resolves device access and its bot
+      // tools for the same person as its parent.
+      botContext: params.botContext,
       chatConfigOverride: options.chatConfig,
       deviceId: options.deviceId,
       ...(inheritedEval?.context && { evalContext: inheritedEval.context }),
@@ -705,6 +708,7 @@ export const execAgentThreadRun = async (
       // Explicit sub-agent model override resolved at the spawn site.
       model: options.model,
       parentOperationId: recordedParentOperationId,
+      preserveThinkingOverride: inheritedEval?.preserveThinkingOverride,
       prompt: instruction,
       provider: options.provider,
       ...(options.timeLimitMs && { timeLimitMs: options.timeLimitMs }),
@@ -922,6 +926,7 @@ export const execAgentMember = async (
     agentId,
     appContext,
     autoStart: true,
+    botContext: params.botContext,
     disableTools,
     ephemeralUserMessage: speakerInstruction,
     hooks: [
@@ -976,6 +981,7 @@ export const execIsolatedAgentMember = async (
     deps,
     {
       agentId: params.agentId,
+      botContext: params.botContext,
       groupId: params.groupId,
       instruction: params.instruction ?? 'Please complete the assigned task.',
       parentMessageId: params.anchorMessageId,

@@ -109,6 +109,8 @@ export const nativeModules = [
   ...(isDarwin ? ['node-mac-permissions'] : []),
   '@lydell/node-pty',
   'get-windows',
+  // Device streaming transport (libdatachannel); prebuilds come as @node-datachannel/<platform>.
+  'node-datachannel',
   'node-screenshots',
 ];
 
@@ -136,11 +138,14 @@ export function getNativeModulesFilesConfig() {
 export function getAsarUnpackPatterns() {
   return [
     ...firstPartyNativeAddons.map((addon) => `node_modules/${addon.name}/build/Release/*.node`),
+    // Remote view drops files with this helper; an executable cannot run from inside the asar.
+    'node_modules/@lobechat/electron-mac-stream/build/Release/lobehub-drop',
     'node_modules/@lydell/node-pty-*/prebuilds/**/*.node',
     'node_modules/@lydell/node-pty-*/prebuilds/*/spawn-helper',
     'node_modules/font-list/libs/darwin/fontlist',
     'node_modules/get-windows/main',
     'node_modules/node-mac-permissions/build/Release/permissions.node',
+    'node_modules/@node-datachannel/*/*.node',
     'node_modules/node-screenshots-*/*.node',
   ];
 }

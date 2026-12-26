@@ -26,6 +26,7 @@
   "codes.INVALID_EMAIL_OR_PASSWORD": "邮箱或密码错误，请重新输入",
   "codes.INVALID_PASSWORD": "密码格式不符合要求，请检查后重新输入",
   "codes.INVALID_TOKEN": "令牌无效或已过期，请重新登录",
+  "codes.PASSKEY_NOT_FOUND": "这个通行密钥已从账号中移除。请换一种方式登录，再到设置里添加新的。",
   "codes.PASSWORD_TOO_LONG": "密码长度超出限制，请缩短后重试",
   "codes.PASSWORD_TOO_SHORT": "密码长度不足，请设置更长的密码",
   "codes.PROVIDER_NOT_FOUND": "未找到对应登录方式的配置，请联系支持",

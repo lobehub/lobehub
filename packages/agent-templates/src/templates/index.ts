@@ -2,12 +2,9 @@
  * Document Templates
  *
  * Templates define sets of agent documents and their defaults.
- * "claw" is one template set.
  */
 
 import type { DocumentTemplate } from '../template';
-// Registry imports
-import { CLAW_POLICY } from './claw';
 
 export interface DocumentTemplateSet {
   description: string;
@@ -29,14 +26,10 @@ export const CUSTOM_TEMPLATE_SET: DocumentTemplateSet = {
   templates: [],
 };
 
-// Import specific policy implementations
-export * from './claw';
-
 /**
  * Registry of all available document template sets.
  */
 export const DOCUMENT_TEMPLATES: Record<string, DocumentTemplateSet> = {
-  claw: CLAW_POLICY,
   custom: CUSTOM_TEMPLATE_SET,
 };
 

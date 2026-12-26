@@ -64,7 +64,7 @@ export const startEventsServer = async ({
       );
       return server;
     },
-    { legacy: legacyProtocol ? 'allow' : 'reject' },
+    { legacy: legacyProtocol ? 'stateless' : 'reject' },
   );
   const send = async (
     payload: unknown,

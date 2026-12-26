@@ -165,7 +165,7 @@ describe('createEnableChecker', () => {
       // This is the regression test for the "all 7 builtin tools enabled" bug
       expect(checker(makeParams('lobe-activator'))).toBe(false);
       expect(checker(makeParams('builtin-skills'))).toBe(false);
-      expect(checker(makeParams('lobe-skill-store'))).toBe(false);
+      expect(checker(makeParams('builtin-skill-store'))).toBe(false);
     });
   });
 
@@ -195,7 +195,7 @@ describe('createEnableChecker', () => {
       // Default tools NOT in rules: should be disabled
       expect(checker(makeParams('lobe-activator'))).toBe(false);
       expect(checker(makeParams('builtin-skills'))).toBe(false);
-      expect(checker(makeParams('lobe-skill-store'))).toBe(false);
+      expect(checker(makeParams('builtin-skill-store'))).toBe(false);
     });
   });
 

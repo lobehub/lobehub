@@ -5,9 +5,18 @@ import type { Context } from 'hono';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { agentOperations } from '@/database/schemas/agentOperations';
 import { AgentRuntimeCoordinator } from '@/server/modules/AgentRuntime';
+import { SubAgentBridgeUndeliverableError } from '@/server/services/agentRuntime/AgentRuntimeService/subAgentBridgeError';
 import { AiAgentService } from '@/server/services/aiAgent';
 
 const log = debug('lobe-server:agent:subagent-callback');
+
+/**
+ * QStash redelivers every non-2xx, 4xx included. This status plus the header
+ * below is the one answer it takes as final: it marks the message failed and
+ * stops retrying (the message goes to the DLQ).
+ */
+const QSTASH_NON_RETRYABLE_STATUS = 489;
+const QSTASH_NON_RETRYABLE_HEADER = 'Upstash-NonRetryable-Error';
 
 /**
  * Sub-agent completion bridge webhook (queue mode).
@@ -26,6 +35,12 @@ const log = debug('lobe-server:agent:subagent-callback');
  * the abandon paths for when the child's coordinator metadata is gone.
  *
  * Auth: `qstashAuth` on the route — QStash signature required.
+ *
+ * A result that can never land — the placeholder tool message is gone, or the
+ * backfill failed and the parent run is already over — answers a permanent 4xx
+ * (`489` + `Upstash-NonRetryable-Error`, with the same `reason` names as
+ * `device-tool-completion`'s 404) so QStash stops redelivering it. Only a
+ * transient failure answers 500.
  */
 export async function subAgentCallback(c: Context): Promise<Response> {
   let body: any;
@@ -122,6 +137,26 @@ export async function subAgentCallback(c: Context): Promise<Response> {
 
     return c.json({ operationId, parentOperationId, resumed, success: true });
   } catch (error) {
+    if (error instanceof SubAgentBridgeUndeliverableError) {
+      // Ids and the reason only — never the sub-agent's answer.
+      console.info(
+        `[agent/subagent-callback] not delivered (status=${QSTASH_NON_RETRYABLE_STATUS}, operationId=${operationId}, parentOperationId=${parentOperationId}, toolMessageId=${toolMessageId}, reason=${error.reason})`,
+      );
+      return Response.json(
+        {
+          error: 'Sub-agent result cannot be delivered',
+          operationId,
+          parentOperationId,
+          reason: error.reason,
+          retryable: false,
+        },
+        {
+          headers: { [QSTASH_NON_RETRYABLE_HEADER]: 'true' },
+          status: QSTASH_NON_RETRYABLE_STATUS,
+        },
+      );
+    }
+
     console.error('subagent-callback error:', error);
     // Non-2xx → QStash redelivers, covering transient DB/Redis failures.
     return c.json({ error: error instanceof Error ? error.message : 'Internal error' }, 500);

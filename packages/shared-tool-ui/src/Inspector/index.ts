@@ -1,3 +1,4 @@
+export { DeviceCommandInspector } from './DeviceCommand';
 export { createEditLocalFileInspector } from './EditLocalFile';
 export { GITHUB_TOOL_NAMES, GitHubInspector } from './GitHub';
 export { createGlobLocalFilesInspector } from './GlobLocalFiles';

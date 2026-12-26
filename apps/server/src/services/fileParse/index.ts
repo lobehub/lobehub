@@ -76,7 +76,7 @@ const track = async <T>({ bytes, fileId, format, job }: TrackedParse): Promise<T
   };
 
   try {
-    // Authoritative or measured size, checked before anything is cloned into a thread.
+    // Authoritative or measured size, checked before anything is cloned into a child process.
     if (bytes !== undefined && bytes > MAX_FILE_PARSE_SIZE) {
       throw new FileParseError('INPUT_TOO_LARGE', FILE_PARSE_SIZE_LIMIT_ERROR_MESSAGE);
     }
@@ -98,7 +98,7 @@ const statBytes = async (filePath: string) => {
 };
 
 /**
- * Parses a downloaded file on a worker thread. `mode: 'document'` drops the `<page>` wrappers
+ * Parses a downloaded file in a child process. `mode: 'document'` drops the `<page>` wrappers
  * (page editor text); both modes apply the stored-content cap inside the worker.
  * Rejects with `UnsupportedFileTypeError` for unsupported types and `FileParseError` otherwise.
  */
@@ -113,7 +113,7 @@ export const parseFileInWorker = async (
     job: { filePath, kind: 'file', mode: options.mode },
   });
 
-/** Parses an eval dataset (CSV/JSON/JSONL/XLSX) on a worker thread, under the same limits. */
+/** Parses an eval dataset (CSV/JSON/JSONL/XLSX) in a child process, under the same limits. */
 export const parseDatasetInWorker = <T>(
   content: Uint8Array | string,
   options?: DatasetParseOptions,
@@ -131,7 +131,7 @@ export const parseDatasetInWorker = <T>(
   });
 
 /**
- * Splits a knowledge-base file into chunks on a worker thread, under the same slot, queue and
+ * Splits a knowledge-base file into chunks in a child process, under the same slot, queue and
  * limits as every other parse. Only bytes and a file name cross the boundary, and only
  * `DocumentChunk[]` comes back: the database and the knowledge routing stay on the caller's thread.
  * A result over the chunk bounds is rejected (`OUTPUT_TOO_LARGE`), never truncated.

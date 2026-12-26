@@ -1,3 +1,4 @@
+import { REALTIME_USER_TOPICS } from '@lobechat/const';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -11,6 +12,7 @@ import { AgentSignalSelfReviewBriefService } from '@/server/services/agentSignal
 import { NIGHTLY_REVIEW_BRIEF_TRIGGER } from '@/server/services/agentSignal/services/selfIteration/review/brief';
 import { BriefService } from '@/server/services/brief';
 import { resolveTaskOrThrow } from '@/server/services/task/utils';
+import { notifyUsers } from '@/server/services/user/notify';
 
 import { applyGoalBriefAction } from './_helpers/goalBriefAction';
 
@@ -32,8 +34,17 @@ const briefProcedure = wsCompatProcedure.use(serverDatabase);
  * (`:all` for Owner, `:owner` for Admin/Member) and Viewer does not. It is NOT
  * `task:update` — that is not an RBAC action at all and is rejected for every
  * role including Owner, which is what broke this router before (lobehub#17507).
+ *
+ * Every write also tells the user's open clients: `lh brief` and other devices
+ * change briefs that a sidebar or Home already shows.
  */
-const briefWriteProcedure = briefProcedure.use(withScopedPermission('agent:update'));
+const briefWriteProcedure = briefProcedure
+  .use(withScopedPermission('agent:update'))
+  .use(async (opts) => {
+    const result = await opts.next();
+    if (result.ok) await notifyUsers(REALTIME_USER_TOPICS.briefs, [opts.ctx.userId]);
+    return result;
+  });
 
 const idInput = z.object({ id: z.string() });
 

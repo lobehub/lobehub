@@ -6,6 +6,7 @@ import debug from 'debug';
 import { supportsClaudeInlineToolChanges } from '../../../providers/anthropic/modelId';
 import type { ChatMethodOptions, ChatStreamPayload } from '../../../types';
 import type { AnthropicCompatibleRuntimeContext } from '../../anthropicCompatible/context';
+import { toAnthropicToolUseId } from './toolUseId';
 
 const inlineToolsBeta = 'inline-tools-2026-09-15';
 const log = debug('lobe-model-runtime:anthropic:tools');
@@ -54,11 +55,12 @@ function anchorAdditions(body: Anthropic.MessageCreateParams, context: ToolActiv
   for (const addition of context.additions) {
     // The protocol converter can repair or omit orphan results. Anchor against the
     // converted batch so we never separate a tool_use from any of its tool_results.
+    const toolUseId = toAnthropicToolUseId(addition.afterToolCallId);
     const matches = body.messages.flatMap((message, index) =>
       message.role === 'user' &&
       Array.isArray(message.content) &&
       message.content.some(
-        (block) => block.type === 'tool_result' && block.tool_use_id === addition.afterToolCallId,
+        (block) => block.type === 'tool_result' && block.tool_use_id === toolUseId,
       )
         ? [index]
         : [],

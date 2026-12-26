@@ -118,9 +118,10 @@ describe('resolveInjectedEnvVarsByKey', () => {
   });
 
   it('looks each key up when one call injected several', async () => {
-    const lookup = vi.fn(async (key: string) => ({
-      credentials: { env: key === 'a' ? { A_1: 'x', A_2: 'x' } : { B_1: 'x' } },
-    }));
+    const lookup = vi.fn(async (key: string) => {
+      const env: Record<string, string> = key === 'a' ? { A_1: 'x', A_2: 'x' } : { B_1: 'x' };
+      return { credentials: { env } };
+    });
 
     await expect(
       resolveInjectedEnvVarsByKey(

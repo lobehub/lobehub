@@ -1,5 +1,4 @@
 import { fetchAcceptanceSkillBundle } from '@lobechat/builtin-skills/acceptance';
-import { AgentRuntimeErrorType } from '@lobechat/model-runtime';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -8,6 +7,7 @@ import { markSilentTRPCErrorLog } from '@/libs/trpc/utils/errorLogger';
 import { finalizeVerifyRun } from '@/server/services/verify';
 
 import { assertWorkspaceRowManageable } from '../_helpers/assertWorkspaceRowManageable';
+import { createRuntimeTRPCError, getRuntimeErrorStatus } from '../_helpers/runtimeTRPCError';
 import {
   assertOperationInScope,
   resolveCheckResult,
@@ -17,6 +17,46 @@ import {
 import { checkItemSchema, modelConfigSchema, onFailSchema, verifierTypeSchema } from './schemas';
 
 const decisionSchema = z.enum(['accepted', 'rejected', 'overridden']);
+
+/**
+ * The error-spec pseudo-statuses from 470 up (`ProviderBizError`,
+ * `UpstreamGatewayError`, ...) and real 5xx mark runtime or upstream faults,
+ * which stay a 500.
+ */
+const UPSTREAM_FAULT_STATUS = 470;
+
+/**
+ * What a criteria / goal-plan draft procedure throws for a failed model call.
+ *
+ * A model-runtime refusal the caller can act on (the `lobehub` provider's 403
+ * usage block for a user who has not finished onboarding, a budget or plan
+ * limit, an invalid key, a BYOK provider 4xx) maps to its spec's 4xx, marked
+ * silent: it is an expected outcome, not a server fault, and its cause holds no
+ * user content. The cause keeps the runtime payload, so the client can read the
+ * block reason from `errorData`. Anything else is returned unchanged (a 500).
+ */
+const toDraftGenerationError = (error: unknown): unknown => {
+  const runtimeStatus = getRuntimeErrorStatus(error);
+  if (runtimeStatus !== undefined && runtimeStatus >= UPSTREAM_FAULT_STATUS) return error;
+
+  const runtimeError = createRuntimeTRPCError(error);
+  if (!runtimeError || runtimeError.code === 'INTERNAL_SERVER_ERROR') return error;
+
+  // A rejected provider key is not the caller's session: a 401 would make the
+  // client log the user out, so it answers PRECONDITION_FAILED instead.
+  const trpcError =
+    runtimeError.code === 'UNAUTHORIZED'
+      ? new TRPCError({
+          cause: runtimeError.cause,
+          code: 'PRECONDITION_FAILED',
+          message: runtimeError.message,
+        })
+      : runtimeError;
+  // Runtime errors are plain payloads, so tRPC normalizes them into an Error cause.
+  // Mark the normalized cause that the shared handler actually receives.
+  markSilentTRPCErrorLog(trpcError.cause);
+  return trpcError;
+};
 
 export const executionRouter = router({
   // ---- per-run plan ----
@@ -63,20 +103,7 @@ export const executionRouter = router({
       try {
         return await ctx.planGenerator.generateCriteria(input);
       } catch (error) {
-        const errorType = (error as { errorType?: unknown } | null)?.errorType;
-        if (errorType === AgentRuntimeErrorType.InvalidProviderAPIKey) {
-          const trpcError = new TRPCError({
-            cause: error,
-            code: 'PRECONDITION_FAILED',
-            message: AgentRuntimeErrorType.InvalidProviderAPIKey,
-          });
-          // Runtime errors are plain payloads, so tRPC normalizes them into an Error cause.
-          // Mark the normalized cause that the shared handler actually receives.
-          markSilentTRPCErrorLog(trpcError.cause);
-          throw trpcError;
-        }
-
-        throw error;
+        throw toDraftGenerationError(error);
       }
     }),
   /** Draft the standing acceptance contract for the create-goal flow. */
@@ -92,18 +119,7 @@ export const executionRouter = router({
       try {
         return await ctx.goalCriteriaGenerator.generate(input);
       } catch (error) {
-        const errorType = (error as { errorType?: unknown } | null)?.errorType;
-        if (errorType === AgentRuntimeErrorType.InvalidProviderAPIKey) {
-          const trpcError = new TRPCError({
-            cause: error,
-            code: 'PRECONDITION_FAILED',
-            message: AgentRuntimeErrorType.InvalidProviderAPIKey,
-          });
-          markSilentTRPCErrorLog(trpcError.cause);
-          throw trpcError;
-        }
-
-        throw error;
+        throw toDraftGenerationError(error);
       }
     }),
   /** Draft the generated goal title, instruction, and standing acceptance contract. */
@@ -119,18 +135,7 @@ export const executionRouter = router({
       try {
         return await ctx.goalCriteriaGenerator.generatePlan(input);
       } catch (error) {
-        const errorType = (error as { errorType?: unknown } | null)?.errorType;
-        if (errorType === AgentRuntimeErrorType.InvalidProviderAPIKey) {
-          const trpcError = new TRPCError({
-            cause: error,
-            code: 'PRECONDITION_FAILED',
-            message: AgentRuntimeErrorType.InvalidProviderAPIKey,
-          });
-          markSilentTRPCErrorLog(trpcError.cause);
-          throw trpcError;
-        }
-
-        throw error;
+        throw toDraftGenerationError(error);
       }
     }),
   /** Persist (user-edited) drafts as standalone criteria; returns their ids in order. */

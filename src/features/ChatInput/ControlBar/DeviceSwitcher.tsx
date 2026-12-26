@@ -211,6 +211,10 @@ const StagedProjectDeviceSwitcher = ({ agentId, placement }: DeviceSwitcherProps
   );
 };
 
+const AgentDeviceSwitcher = ({ agentId, placement }: DeviceSwitcherProps) => (
+  <HeteroDeviceSwitcher agentId={agentId} placement={placement} />
+);
+
 /**
  * The execution-device control for whichever conversation is open. A project
  * conversation — in one of its folders or in the cloud sandbox, started or
@@ -242,7 +246,7 @@ const DeviceSwitcher = ({ agentId, placement }: DeviceSwitcherProps) => {
         started={sandboxProject.started}
       />
     );
-  return <HeteroDeviceSwitcher agentId={agentId} placement={placement} />;
+  return <AgentDeviceSwitcher agentId={agentId} placement={placement} />;
 };
 
 export default DeviceSwitcher;

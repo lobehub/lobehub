@@ -52,7 +52,6 @@ vi.mock('@/database/models/userMemory', () => ({
     return { delete: mocks.memoryModels.activityDelete };
   }),
   UserMemoryContextModel: vi.fn(),
-  UserMemoryExperienceModel: vi.fn(),
   UserMemoryIdentityModel: vi.fn(),
   UserMemoryPreferenceModel: vi.fn(function (_db: unknown, userId: string) {
     mocks.memoryModels.preferenceUserIds.push(userId);

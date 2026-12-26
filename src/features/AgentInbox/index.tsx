@@ -1,6 +1,6 @@
 'use client';
 
-import { AGENT_CHANNEL_RUN_TOPIC_URL, AGENT_CHAT_TOPIC_URL } from '@lobechat/const';
+import { AGENT_CHAT_TOPIC_URL } from '@lobechat/const';
 import {
   ActionIcon,
   Alert,
@@ -112,11 +112,7 @@ const RunItem = ({ agentId, run }: { agentId: string; run: AgentInboxOpenRun }) 
         {run.topicId && (
           <WorkspaceLink
             {...stylex.props(styles.link)}
-            to={
-              run.channel
-                ? AGENT_CHANNEL_RUN_TOPIC_URL(agentId, run.topicId)
-                : AGENT_CHAT_TOPIC_URL(agentId, run.topicId)
-            }
+            to={AGENT_CHAT_TOPIC_URL(agentId, run.topicId)}
           >
             {t('inbox.run.open')}
           </WorkspaceLink>

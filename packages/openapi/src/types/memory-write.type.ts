@@ -5,7 +5,6 @@ import { dateTimeSchema } from './common.type';
 import {
   MemoryActivitySchema,
   MemoryContextSchema,
-  MemoryExperienceSchema,
   MemoryIdentitySchema,
   MemoryPersonaSchema,
   MemoryPreferenceSchema,
@@ -134,20 +133,6 @@ export const CreateMemoryActivitySchema = z
   .meta({ id: 'CreateMemoryActivity' });
 export type CreateMemoryActivity = z.infer<typeof CreateMemoryActivitySchema>;
 
-export const CreateMemoryExperienceSchema = z
-  .object({
-    ...createBase,
-    action: z.string().max(4000).optional(),
-    keyLearning: z.string().max(4000).optional(),
-    possibleOutcome: z.string().max(4000).optional(),
-    reasoning: z.string().max(4000).optional(),
-    scoreConfidence: score.optional(),
-    situation: z.string().trim().min(1).max(4000).describe('The situation that was faced.'),
-  })
-  .strict()
-  .meta({ id: 'CreateMemoryExperience' });
-export type CreateMemoryExperience = z.infer<typeof CreateMemoryExperienceSchema>;
-
 // ==================== Update ====================
 
 /** At least one field must be sent. */
@@ -202,17 +187,6 @@ export const UpdateMemoryActivitySchema = nonEmpty(
 ).meta({ id: 'UpdateMemoryActivity' });
 export type UpdateMemoryActivity = z.infer<typeof UpdateMemoryActivitySchema>;
 
-export const UpdateMemoryExperienceSchema = nonEmpty(
-  z
-    .object({
-      action: z.string().max(4000).optional(),
-      keyLearning: z.string().max(4000).optional(),
-      situation: z.string().max(4000).optional(),
-    })
-    .strict(),
-).meta({ id: 'UpdateMemoryExperience' });
-export type UpdateMemoryExperience = z.infer<typeof UpdateMemoryExperienceSchema>;
-
 // ==================== Search ====================
 
 const layerLimit = z.number().int().min(0).max(50).optional();
@@ -242,7 +216,6 @@ export const MemorySearchRequestSchema = z
       .object({
         activities: layerLimit,
         contexts: layerLimit,
-        experiences: layerLimit,
         identities: layerLimit,
         preferences: layerLimit,
       })
@@ -269,7 +242,6 @@ export const MemorySearchResultSchema = z
   .object({
     activities: z.array(withoutOwner(MemoryActivitySchema)),
     contexts: z.array(withoutOwner(MemoryContextSchema)),
-    experiences: z.array(withoutOwner(MemoryExperienceSchema)),
     identities: z.array(withoutOwner(MemoryIdentitySchema)),
     meta: z
       .object({
@@ -278,7 +250,6 @@ export const MemorySearchResultSchema = z
           .object({
             activities: layerMeta,
             contexts: layerMeta,
-            experiences: layerMeta,
             identities: layerMeta,
             preferences: layerMeta,
           })

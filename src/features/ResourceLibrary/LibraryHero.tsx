@@ -6,6 +6,7 @@ import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import AgentAvatar from '@/components/AgentAvatar';
 import LibraryStatusIcon from '@/components/LibIcon/StatusIcon';
 import { ICON_SIZE } from '@/const/iconSize';
 import type { KnowledgeBaseItem } from '@/types/knowledgeBase';
@@ -43,11 +44,21 @@ const LibraryHero = memo<LibraryHeroProps>(({ library }) => {
   return (
     <Flexbox flex={'none'} gap={6} paddingBlock={20} paddingInline={24}>
       <Flexbox horizontal align={'center'} gap={8}>
-        <LibraryStatusIcon
-          memberRestricted={(library as { memberRestricted?: boolean }).memberRestricted}
-          size={ICON_SIZE.xl}
-          visibility={library.visibility}
-        />
+        {library.agent ? (
+          <AgentAvatar
+            agentId={library.agent.agentId}
+            avatar={library.agent.avatar}
+            background={library.agent.backgroundColor ?? undefined}
+            name={library.name}
+            size={32}
+          />
+        ) : (
+          <LibraryStatusIcon
+            memberRestricted={(library as { memberRestricted?: boolean }).memberRestricted}
+            size={ICON_SIZE.xl}
+            visibility={library.visibility}
+          />
+        )}
         <h1 {...stylex.props(styles.title)}>{library.name}</h1>
       </Flexbox>
       {library.description ? (

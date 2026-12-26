@@ -10,7 +10,7 @@ describe('Codex thread environment', () => {
         LOBEHUB_JWT: 'test-token',
         LOBEHUB_OPERATION_ID: 'op',
         LOBEHUB_TOPIC_ID: 'topic',
-      }),
+      } as unknown as NodeJS.ProcessEnv),
     ).toEqual({
       LOBEHUB_AGENT_ID: undefined,
       LOBEHUB_OPERATION_ID: 'op',
@@ -23,7 +23,10 @@ describe('Codex thread environment', () => {
     // Runs from two workspaces must reuse one app-server; a workspace in the process env made
     // the reuse check reject the second run as a different environment.
     const launch = (workspace: string) =>
-      getCodexProcessEnv({ CODEX_HOME: '/codex', LOBEHUB_WORKSPACE_ID: workspace });
+      getCodexProcessEnv({
+        CODEX_HOME: '/codex',
+        LOBEHUB_WORKSPACE_ID: workspace,
+      } as unknown as NodeJS.ProcessEnv);
     expect(launch('ws-a')).toEqual(launch('ws-b'));
     expect(launch('ws-a')).toEqual({ CODEX_HOME: '/codex' });
   });

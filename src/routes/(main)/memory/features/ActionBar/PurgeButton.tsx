@@ -12,7 +12,6 @@ import { useHeaderActionSize } from '@/styles/density';
 export const MEMORY_DETAIL_QUERY_KEYS = [
   'activityId',
   'contextId',
-  'experienceId',
   'identityId',
   'preferenceId',
 ] as const;

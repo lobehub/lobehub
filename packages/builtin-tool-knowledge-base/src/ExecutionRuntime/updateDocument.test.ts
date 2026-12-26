@@ -12,7 +12,10 @@ const kbDoc = {
 const setup = (
   documents: Record<
     string,
-    Partial<typeof kbDoc> & { knowledgeBaseId?: string | null; parentId?: string | null }
+    Omit<Partial<typeof kbDoc>, 'knowledgeBaseId'> & {
+      knowledgeBaseId?: string | null;
+      parentId?: string | null;
+    }
   > = {
     docs_a: kbDoc,
   },
@@ -21,7 +24,11 @@ const setup = (
   const documentService = {
     createDocument: vi.fn(),
     getDocumentById: vi.fn(async (id: string) => documents[id] as any),
-    updateDocument: vi.fn(async ({ id }: { id: string }) => ({ id })),
+    updateDocument: vi.fn(
+      async ({ id }: { content?: string; id: string; parentId?: string; title?: string }) => ({
+        id,
+      }),
+    ),
   };
   const knowledgeBaseService = {
     addFilesToKnowledgeBase: vi.fn(),
@@ -52,7 +59,7 @@ describe('KnowledgeBaseExecutionRuntime.updateDocument', () => {
     const result = await runtime.updateDocument({ content: '# v2\nbody', documentId: 'docs_a' });
 
     expect(result.success).toBe(true);
-    expect(result.state).toEqual({ id: 'docs_a' });
+    expect(result.state).toMatchObject({ id: 'docs_a', title: 'Roadmap' });
     expect(result.content).toContain('content replaced (9 characters)');
     expect(documentService.updateDocument).toHaveBeenCalledWith({
       content: '# v2\nbody',
@@ -199,6 +206,38 @@ describe('KnowledgeBaseExecutionRuntime.updateDocument', () => {
     });
   });
 
+  it('moves and renames a folder, which has no content to replace', async () => {
+    const folder = (id: string, parentId: string | null = null) => ({
+      ...kbDoc,
+      fileType: 'custom/folder',
+      id,
+      parentId,
+    });
+    const { documentService, runtime } = setup({
+      docs_archive: folder('docs_archive'),
+      docs_inner: folder('docs_inner', 'docs_reports'),
+      docs_reports: folder('docs_reports'),
+    });
+
+    const moved = await runtime.updateDocument({
+      documentId: 'docs_reports',
+      parentId: 'docs_archive',
+    });
+    const renamed = await runtime.updateDocument({ documentId: 'docs_reports', title: 'Reports' });
+    expect([moved.success, renamed.success]).toEqual([true, true]);
+    expect(documentService.updateDocument).toHaveBeenCalledTimes(2);
+
+    // A folder still cannot go under one of its own, nor take a body.
+    const looped = await runtime.updateDocument({
+      documentId: 'docs_reports',
+      parentId: 'docs_inner',
+    });
+    const written = await runtime.updateDocument({ content: 'x', documentId: 'docs_reports' });
+    expect([looped.success, written.success]).toEqual([false, false]);
+    expect(written.content).toContain('is a folder');
+    expect(documentService.updateDocument).toHaveBeenCalledTimes(2);
+  });
+
   it('refuses a parent from another knowledge base or the document itself', async () => {
     const { documentService, runtime } = setup({
       docs_a: kbDoc,
@@ -209,8 +248,21 @@ describe('KnowledgeBaseExecutionRuntime.updateDocument', () => {
     const self = await runtime.updateDocument({ documentId: 'docs_a', parentId: 'docs_a' });
 
     expect(crossKb.success).toBe(false);
-    expect(crossKb.content).toContain('must be a folder or document in the same knowledge base');
+    expect(crossKb.content).toContain('must be a folder in the same knowledge base');
     expect(self.success).toBe(false);
+    expect(documentService.updateDocument).not.toHaveBeenCalled();
+  });
+
+  it('refuses a document as the parent, since library documents only live in folders', async () => {
+    const { documentService, runtime } = setup({
+      docs_a: kbDoc,
+      docs_b: { fileType: 'custom/document', id: 'docs_b', knowledgeBaseId: 'kb_1' },
+    });
+
+    const result = await runtime.updateDocument({ documentId: 'docs_a', parentId: 'docs_b' });
+
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('is a document, not a folder');
     expect(documentService.updateDocument).not.toHaveBeenCalled();
   });
 
@@ -219,7 +271,7 @@ describe('KnowledgeBaseExecutionRuntime.updateDocument', () => {
     const { documentService, runtime } = setup({
       docs_a: kbDoc,
       docs_leaf: {
-        fileType: 'custom/document',
+        fileType: 'custom/folder',
         id: 'docs_leaf',
         knowledgeBaseId: 'kb_1',
         parentId: 'docs_section',

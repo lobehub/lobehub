@@ -138,8 +138,8 @@ describe('small helpers', () => {
   });
 
   it('maps resolution actions to capabilities and terminal statuses', () => {
-    expect(actionCapability({ type: 'stop' })).toBe('stop');
-    expect(terminalStatusForAction({ type: 'stop' })).toBe('cancelled');
+    expect(actionCapability({ haltScope: 'operation', type: 'stop' })).toBe('stop');
+    expect(terminalStatusForAction({ haltScope: 'operation', type: 'stop' })).toBe('cancelled');
     expect(terminalStatusForAction({ type: 'cancel_interaction' })).toBe('cancelled');
     expect(terminalStatusForAction({ type: 'approve' })).toBe('resolved');
   });
@@ -249,7 +249,7 @@ describe('hasValidAnswers', () => {
           allowCustomAnswer: true,
           id: 'q1',
           multiSelect: false,
-          options: [{ id: 'o1' }],
+          options: [{ id: 'o1', label: 'One' }],
           question: 'Pick',
         },
       ],
@@ -283,14 +283,23 @@ describe('hasValidAnswers', () => {
   it('validates field definitions by type', () => {
     const fieldRequest = request({
       fields: [
-        { id: 'flag', required: true, type: 'boolean' },
-        { id: 'count', type: 'number' },
+        { id: 'flag', label: 'Flag', required: true, type: 'boolean' },
+        { id: 'count', label: 'Count', type: 'number' },
         {
           id: 'tags',
-          options: [{ id: 't1' }],
+          label: 'Tags',
+          options: [{ id: 't1', label: 'Tag 1' }],
           type: 'multi_select',
         },
-        { id: 'text', options: [{ id: 'a' }, { id: 'b' }], type: 'string' },
+        {
+          id: 'text',
+          label: 'Text',
+          options: [
+            { id: 'a', label: 'A' },
+            { id: 'b', label: 'B' },
+          ],
+          type: 'single_select',
+        },
       ],
     });
 
@@ -316,8 +325,8 @@ describe('hasValidAnswers', () => {
   it('accepts a field without options and falls back to the option label', () => {
     const fieldRequest = request({
       fields: [
-        { id: 'plain', type: 'string' },
-        { id: 'choice', options: [{ label: 'Labelled' }], type: 'string' },
+        { id: 'plain', label: 'Plain', type: 'text' },
+        { id: 'choice', label: 'Choice', options: [{ label: 'Labelled' }], type: 'single_select' },
       ],
     });
 

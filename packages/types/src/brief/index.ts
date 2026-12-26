@@ -1,3 +1,7 @@
+import type { BriefDecisionMetadata } from './decision';
+
+export * from './decision';
+
 export interface BriefAction {
   /** Action identifier, e.g. 'approve', 'reject', 'feedback' */
   key: string;
@@ -98,6 +102,8 @@ export interface BriefMetadata {
   [key: string]: unknown;
   /** Agent Signal extension metadata. */
   agentSignal?: BriefAgentSignalMetadata;
+  /** A decision brief's advice, evidence and outward draft (see `normalizeBriefDecisionMetadata`). */
+  decision?: BriefDecisionMetadata;
   goal?: BriefGoalMetadata;
   /**
    * `llm_generation_tracing` row id of the generation that produced this brief's

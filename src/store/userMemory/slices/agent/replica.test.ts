@@ -38,7 +38,6 @@ const bundle = (marker: string): RetrieveMemoryResult =>
   ({
     activities: [{ id: `${marker}-activity` }],
     contexts: [{ id: `${marker}-context` }],
-    experiences: [{ id: `${marker}-experience` }],
     preferences: [{ id: `${marker}-preference` }],
   }) as unknown as RetrieveMemoryResult;
 
@@ -243,7 +242,7 @@ describe('userMemory topic memories replica', () => {
 
     // An earlier session's rows only — nothing is tracked in memory.
     await storage.set(rowKey, { data: bundle('earlier-session'), updatedAt: 1 });
-    await storage.set(indexRowKey, { data: [rowKey.queryKey], updatedAt: 1 });
+    await storage.set(indexRowKey, { data: [rowKey.queryKey] as never, updatedAt: 1 });
 
     // The first try aborts (a blocked IndexedDB upgrade); the retry lands.
     let removeCalls = 0;
@@ -308,7 +307,7 @@ describe('userMemory topic memories replica', () => {
     const indexRowKey = { queryKey: REPLICA_INDEX_KEY, scope: rowScope };
 
     await storage.set(rowKey, { data: bundle('earlier-session'), updatedAt: 1 });
-    await storage.set(indexRowKey, { data: [rowKey.queryKey], updatedAt: 1 });
+    await storage.set(indexRowKey, { data: [rowKey.queryKey] as never, updatedAt: 1 });
 
     let failDeletes = true;
     vi.spyOn(storage, 'remove').mockImplementation(async (key) => {

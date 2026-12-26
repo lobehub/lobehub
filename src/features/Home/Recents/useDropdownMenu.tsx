@@ -6,13 +6,11 @@ import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useDocumentTransferMenuItem } from '@/business/client/hooks/useDocumentTransferMenuItem';
-import { useTaskTransferMenuItem } from '@/business/client/hooks/useTaskTransferMenuItem';
 import { openRenameModal } from '@/components/RenameModal';
 import { confirmRemoveTopic } from '@/features/DeleteTopicConfirm';
 import { usePermission } from '@/hooks/usePermission';
 import type { NativeContextMenuItem } from '@/libs/contextMenu/types';
 import { documentService } from '@/services/document';
-import { taskService } from '@/services/task';
 import { topicService } from '@/services/topic';
 import { useHomeStore } from '@/store/home';
 
@@ -25,14 +23,9 @@ export const useRecentItemDropdownMenu = (item: RecentItem) => {
   // hidden UX rule).
   const { allowed: canEdit } = usePermission('edit_own_content');
 
-  // Cross-workspace Transfer to… / Copy to… items. Only document and task recents
-  // have a transfer flow today; topic has none. Hooks are called unconditionally and
-  // return null unless the matching id is passed (and the workspace feature is on).
-  const documentTransferItems = useDocumentTransferMenuItem(
+  const transferMenuItems = useDocumentTransferMenuItem(
     item.type === 'document' ? item.id : undefined,
   );
-  const taskTransferItems = useTaskTransferMenuItem(item.type === 'task' ? item.id : undefined);
-  const transferMenuItems = documentTransferItems ?? taskTransferItems;
 
   const handleRename = useCallback(
     (newTitle: string) => renameRecent({ id: item.id, title: newTitle, type: item.type }),
@@ -52,26 +45,13 @@ export const useRecentItemDropdownMenu = (item: RecentItem) => {
       return;
     }
 
-    const confirmMessages: Record<string, string> = {
-      document: t('FileManager.actions.confirmDelete', { ns: 'components' }),
-    };
-
     confirmModal({
       cancelText: t('cancel', { ns: 'common' }),
-      content: confirmMessages[item.type],
+      content: t('FileManager.actions.confirmDelete', { ns: 'components' }),
       okButtonProps: { danger: true },
       okText: t('delete', { ns: 'common' }),
       onOk: async () => {
-        switch (item.type) {
-          case 'document': {
-            await documentService.deleteDocument(item.id);
-            break;
-          }
-          case 'task': {
-            await taskService.delete(item.id);
-            break;
-          }
-        }
+        await documentService.deleteDocument(item.id);
         await refreshRecents();
       },
       title: t('delete', { ns: 'common' }),

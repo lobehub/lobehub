@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-
 import { isLocalOrPrivateUrl } from '@lobechat/utils/url';
 import type { Command } from 'commander';
 import pc from 'picocolors';
@@ -11,6 +9,7 @@ import { confirm, outputJson, printTable, truncate } from '../utils/format';
 import type { LocalMcpParams } from '../utils/localMcp';
 import { listLocalMcpTools } from '../utils/localMcp';
 import { log } from '../utils/logger';
+import { defaultRequestKey } from '../utils/requestKey';
 import type { StdioLaunch } from '../utils/stdioTrust';
 import { hashStdioLaunch, isStdioLaunchTrusted, trustStdioLaunch } from '../utils/stdioTrust';
 
@@ -300,7 +299,9 @@ export const confirmSharedStdioCommand: ConfirmLocalCommand = async (detail, par
 /**
  * Refresh a connector's tools. Server-reachable connectors use
  * `connector.syncTools`; machine-local ones are listed on this machine and
- * reported through `connector.syncToolsFromClientById`.
+ * reported through `connector.syncToolsFromClientById`. One with no MCP server
+ * (a marketplace-hosted or built-in integration) has nothing to list, so no
+ * request is made.
  */
 export async function syncConnectorTools(
   client: TrpcClient,
@@ -308,6 +309,12 @@ export async function syncConnectorTools(
   connector: ConnectorEndpoint,
   options: { confirmLocalCommand?: ConfirmLocalCommand } = {},
 ): Promise<{ local: boolean; toolCount: number }> {
+  if (!connector.mcpServerUrl && connector.mcpConnectionType !== 'stdio') {
+    throw new Error(
+      'This connector has no MCP server URL to refresh tools from: its tools are provided by the marketplace or a built-in integration. Refresh it in the LobeHub app instead.',
+    );
+  }
+
   if (!isMachineLocalConnector(connector)) {
     const { toolCount } = await client.connector.syncTools.mutate({ id });
     return { local: false, toolCount };
@@ -455,7 +462,11 @@ export function registerConnectorCommand(program: Command) {
       if (authType === 'oauth2') {
         let authorizationUrl: string;
         try {
-          ({ authorizationUrl } = await client.connector.startOAuth.mutate({ id }));
+          ({ authorizationUrl } = await client.connector.startOAuth.mutate({
+            // The browser finishes the authorization; nothing here waits for its last page.
+            acceptsCallbackUrl: true,
+            id,
+          }));
         } catch (error) {
           fail(error, await rollback());
         }
@@ -512,7 +523,10 @@ export function registerConnectorCommand(program: Command) {
     .option('--name <name>', 'Display name, with --url')
     .option('--auth <none|oauth>', 'How the --url server authorizes (default oauth)')
     .option('--reason <text>', 'One short sentence on what you will do with it, shown on the card')
-    .option('--request-key <key>', 'Reuse to retry without posting twice')
+    .option(
+      '--request-key <key>',
+      'Defaults to one derived from this run and what you send, so repeating the same command in a run posts once',
+    )
     .option('--json [fields]', 'Output JSON, optionally specify fields (comma-separated)')
     .action(
       async (
@@ -538,7 +552,15 @@ export function registerConnectorCommand(program: Command) {
             identifier,
             name: options.name,
             reason: options.reason,
-            requestKey: options.requestKey ?? randomUUID(),
+            requestKey:
+              options.requestKey ??
+              defaultRequestKey('connector.request', {
+                auth: options.auth,
+                identifier,
+                name: options.name,
+                reason: options.reason,
+                url: options.url,
+              }),
             url: options.url,
           });
         } catch (error) {

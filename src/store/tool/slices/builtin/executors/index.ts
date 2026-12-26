@@ -8,7 +8,7 @@
 
 import { DashboardIdentifier, LegacyDashboardIdentifier } from '@lobechat/builtin-tool-dashboard';
 import { GoalIdentifier, LegacyGoalIdentifier } from '@lobechat/builtin-tool-goal';
-import { LegacySkillsIdentifier, SkillsIdentifier } from '@lobechat/builtin-tool-skills';
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 
 import type { BuiltinToolContext, BuiltinToolResult, IBuiltinToolExecutor } from '../types';
 import { stashBuiltinToolWorkIntent } from './workRegistration';
@@ -17,6 +17,12 @@ import { stashBuiltinToolWorkIntent } from './workRegistration';
  * Registry structure: Map<identifier, executor instance>
  */
 const executorRegistry = new Map<string, IBuiltinToolExecutor>();
+
+/** A call persisted or approved before its tool was renamed still names the legacy id. */
+const findExecutor = (identifier: string): IBuiltinToolExecutor | undefined =>
+  executorRegistry.get(identifier) ??
+  executorRegistry.get(normalizeBuiltinToolIdentifier(identifier));
+
 let executorsRegistered = false;
 let registrationPromise: Promise<void> | undefined;
 
@@ -27,7 +33,7 @@ let registrationPromise: Promise<void> | undefined;
  * @returns The executor instance or undefined if not found
  */
 export const getExecutor = (identifier: string): IBuiltinToolExecutor | undefined => {
-  return executorRegistry.get(identifier);
+  return findExecutor(identifier);
 };
 
 /**
@@ -40,7 +46,7 @@ export const getExecutor = (identifier: string): IBuiltinToolExecutor | undefine
 export const hasExecutor = async (identifier: string, apiName: string): Promise<boolean> => {
   await registerBuiltinToolExecutors();
 
-  const executor = executorRegistry.get(identifier);
+  const executor = findExecutor(identifier);
   return executor?.hasApi(apiName) ?? false;
 };
 
@@ -60,7 +66,7 @@ export const getRegisteredIdentifiers = (): string[] => {
  * @returns Array of API names or empty array if identifier not found
  */
 export const getApiNamesForIdentifier = (identifier: string): string[] => {
-  const executor = executorRegistry.get(identifier);
+  const executor = findExecutor(identifier);
   return executor?.getApiNames() ?? [];
 };
 
@@ -81,7 +87,7 @@ export const invokeExecutor = async (
 ): Promise<BuiltinToolResult> => {
   await registerBuiltinToolExecutors();
 
-  const executor = executorRegistry.get(identifier);
+  const executor = findExecutor(identifier);
 
   if (!executor) {
     return {
@@ -130,9 +136,6 @@ const registerExecutors = (executors: IBuiltinToolExecutor[]): void => {
   // Same for dashboard calls approved after the rename from `lobe-dashboard`.
   const dashboardExecutor = executorRegistry.get(DashboardIdentifier);
   if (dashboardExecutor) executorRegistry.set(LegacyDashboardIdentifier, dashboardExecutor);
-  // And skills calls persisted before the rename from `lobe-skills`.
-  const skillsExecutor = executorRegistry.get(SkillsIdentifier);
-  if (skillsExecutor) executorRegistry.set(LegacySkillsIdentifier, skillsExecutor);
 };
 
 export const registerBuiltinToolExecutors = async (): Promise<void> => {

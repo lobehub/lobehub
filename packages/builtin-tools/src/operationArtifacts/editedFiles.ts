@@ -107,3 +107,26 @@ export const deriveOperationEditedFiles = (
       ),
   );
 };
+
+interface CoveringWork {
+  event: { metadata?: { coveredPaths?: string[] } | null };
+}
+
+const slashed = (path: string) => path.replaceAll('\\', '/').replace(/\/+$/, '');
+
+/** Leave out the files a Work of the round already stands for (`coveredPaths`). */
+export const withoutCoveredFiles = <T extends { path: string }>(
+  entries: T[],
+  works: readonly CoveringWork[],
+): T[] => {
+  const covered = works
+    .flatMap((work) => work.event.metadata?.coveredPaths ?? [])
+    .map(slashed)
+    .filter(Boolean);
+  if (covered.length === 0) return entries;
+
+  return entries.filter((entry) => {
+    const path = slashed(entry.path);
+    return !covered.some((cover) => path === cover || path.startsWith(`${cover}/`));
+  });
+};

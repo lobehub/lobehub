@@ -3,7 +3,7 @@ import type { Context } from 'hono';
 import { GatewayService } from '@/server/services/gateway';
 
 /**
- * Non-Vercel `ensureRunning` entry point — used by the standalone server
+ * `ensureRunning` entry point — used by the standalone server
  * launcher (`scripts/serverLauncher/startServer.js`). Body: `{ restart?: boolean }`.
  *
  * Auth: `bearerSecretAuth(KEY_VAULTS_SECRET)` on the route.

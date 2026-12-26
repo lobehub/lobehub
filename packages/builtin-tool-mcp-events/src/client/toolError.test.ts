@@ -42,7 +42,7 @@ describe('getToolError', () => {
 describe('toolErrorTitleKey', () => {
   it('names one key per code', () => {
     expect(toolErrorTitleKey('public_url_required')).toBe(
-      'builtins.lobe-mcp-events.error.public_url_required',
+      'builtins.builtin-mcp-events.error.public_url_required',
     );
   });
 });

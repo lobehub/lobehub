@@ -33,7 +33,7 @@ const errorResult = (code: string, message: string): BuiltinServerRuntimeOutput 
 });
 
 /**
- * Runtime-injected delivery tool for Layer 2 routed webhook runs (`lobe-webhook-delivery`).
+ * Runtime-injected delivery tool for Layer 2 routed webhook runs (`builtin-webhook-delivery`).
  *
  * Security invariants enforced on every call:
  * 1. The waker granted this running operation its routes, not a message or trigger label.

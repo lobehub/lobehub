@@ -1,30 +1,24 @@
 import type { SQL } from 'drizzle-orm';
-import { and, desc, eq, gte, inArray, isNull, lte, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 
 import type { FtsSearchBackendFilters } from '../../repositories/ftsSearch';
 import { messages, topics } from '../../schemas';
 import { sanitizeBm25Query } from '../../utils/bm25';
 import { inJsonStringArray } from '../../utils/inJsonStringArray';
-import { searchableMessage } from '../../utils/searchableMessage';
+import {
+  AUTOMATED_PROMPT_TOPIC_TRIGGERS,
+  notAutomatedPromptMessage,
+  notHiddenSystemTopic,
+  searchableMessage,
+} from '../../utils/searchableMessage';
 import { notChannelTopic } from '../../utils/topicVisibility';
 import { nonNull } from '../utils/rows';
 import type { MessageLookupQueries } from './lookup';
 import type { MessageScopeArgs } from './scope';
 import { MessageScope } from './scope';
+import { type MessageTopicAccess, messageTopicAccessColumns } from './topicAccess';
 
-/**
- * Topic triggers whose `user` turns are written by the system (task runs, cron
- * jobs, evals, goal supervision), not typed by a person. Their assistant turns
- * are still real work and stay searchable. Doc-anchored chat (`document`) is
- * human input and is deliberately absent.
- */
-export const AUTOMATED_PROMPT_TOPIC_TRIGGERS = [
-  'cron',
-  'eval',
-  'goal_supervision',
-  'task',
-  'task_manager',
-];
+export { AUTOMATED_PROMPT_TOPIC_TRIGGERS };
 export const MESSAGE_KEYWORD_SEARCH_MAX_LIMIT = 100;
 
 /**
@@ -74,6 +68,8 @@ export interface MessageKeywordSearchItem {
   role: string;
   snippet: string;
   threadId: string | null;
+  /** For the caller's view filter only; strip it before returning the hit. */
+  topic: MessageTopicAccess | null;
   topicId: string | null;
   topicTitle: string | null;
 }
@@ -214,22 +210,7 @@ export class MessageKeywordSearchQueries extends MessageScope {
       notChannelTopic(),
       includeAutomatedPrompts
         ? undefined
-        : or(
-            ne(messages.role, 'user'),
-            // Acceptance verifier prompts ("Check to verify …") run without a
-            // trigger (it also feeds the run's origin, so it stays unset) but
-            // always under their task: a trigger-less topic with
-            // `metadata.taskId` is a verifier topic. In production every such
-            // topic is one (16,216 of 16,216 over 60 days); human chats about
-            // a task carry `trigger: 'chat'`.
-            and(
-              isNull(topics.trigger),
-              // `->> ... IS NULL` on an extracted jsonb value crashes the planner
-              // under pg_search, so ask the same question with a COALESCE sentinel.
-              sql`COALESCE(${topics.metadata} ->> 'taskId', '') = ''`,
-            ),
-            notInArray(topics.trigger, AUTOMATED_PROMPT_TOPIC_TRIGGERS),
-          ),
+        : and(notHiddenSystemTopic(topics.trigger), notAutomatedPromptMessage(messages.role)),
     ];
 
     const rows = await this.db
@@ -242,6 +223,7 @@ export class MessageKeywordSearchQueries extends MessageScope {
         role: messages.role,
         summary: messages.summary,
         threadId: messages.threadId,
+        topic: messageTopicAccessColumns,
         topicId: messages.topicId,
         topicTitle: topics.title,
       })

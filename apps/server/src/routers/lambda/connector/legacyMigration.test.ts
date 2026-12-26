@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 
 import { buildConnectorMigrationRow } from './legacyMigration';
 
-const plugin = (overrides: Partial<LobeTool> = {}): LobeTool =>
+// Legacy plugin rows carry manifest fields outside the current ToolManifest type.
+const plugin = (overrides: Record<string, unknown> = {}): LobeTool =>
   ({
     customParams: { mcp: { type: 'http', url: 'https://mcp.example.com' } },
     identifier: 'github-mcp',
@@ -16,14 +17,17 @@ const plugin = (overrides: Partial<LobeTool> = {}): LobeTool =>
     },
     type: 'plugin',
     ...overrides,
-  }) as LobeTool;
+  }) as unknown as LobeTool;
 
 describe('buildConnectorMigrationRow', () => {
   it('preserves a marketplace bearer connection and bakes settings into URL and headers', () => {
     const result = buildConnectorMigrationRow(
       plugin({
         manifest: {
-          api: [{ humanIntervention: 'always', name: 'send' }, { name: 'search' }],
+          api: [
+            { description: '', humanIntervention: 'always', name: 'send', parameters: {} },
+            { description: '', name: 'search', parameters: {} },
+          ],
           description: 'GitHub tools',
           icon: 'avatar',
           identifier: 'github-mcp',

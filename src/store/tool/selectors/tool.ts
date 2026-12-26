@@ -6,6 +6,7 @@ import {
 } from '@lobechat/const';
 import {
   manifestBaseIdentifier,
+  normalizeBuiltinToolIdentifier,
   type RenderDisplayControl,
   type ToolManifest,
 } from '@lobechat/types';
@@ -57,7 +58,8 @@ const discoverableMetaList = (s: ToolStoreState): LobeToolMeta[] => {
 const getMetaById =
   (id: string) =>
   (s: ToolStoreState): MetaData | undefined => {
-    const item = metaList(s).find((m) => m.identifier === id);
+    const currentId = normalizeBuiltinToolIdentifier(id);
+    const item = metaList(s).find((m) => m.identifier === currentId);
 
     if (!item) return;
 
@@ -95,12 +97,35 @@ const executableConnectorManifests = (s: ToolStoreState): ToolManifest[] => {
  */
 const getManifestById =
   (id: string) =>
-  (s: ToolStoreState): ToolManifest | undefined =>
-    pluginSelectors
-      .installedPluginManifestList(s)
-      .concat(s.builtinTools.map((b) => b.manifest as ToolManifest))
-      .find((i) => i.identifier === id) ??
-    executableConnectorManifests(s).find((i) => i.identifier === id);
+  (s: ToolStoreState): ToolManifest | undefined => {
+    const currentId = normalizeBuiltinToolIdentifier(id);
+    return (
+      pluginSelectors
+        .installedPluginManifestList(s)
+        .concat(s.builtinTools.map((b) => b.manifest as ToolManifest))
+        .find((i) => i.identifier === currentId) ??
+      executableConnectorManifests(s).find((i) => i.identifier === currentId)
+    );
+  };
+
+/**
+ * The approval policy of one tool API. The documents tool has more APIs in a run
+ * where it also covers the knowledge bases, and its static manifest lists none of
+ * them, so an API missing there is looked up in the merged one. Without it a call
+ * that must always ask would look like one that may be remembered.
+ */
+const getApiIntervention =
+  (id: string, apiName: string) =>
+  (s: ToolStoreState): ToolManifest['api'][number]['humanIntervention'] => {
+    const own = getManifestById(id)(s)?.api?.find((api) => api.name === apiName);
+    if (own) return own.humanIntervention;
+
+    const currentId = normalizeBuiltinToolIdentifier(id);
+    return s.builtinTools
+      .find((tool) => tool.identifier === currentId)
+      ?.resolveManifest?.({ libraryToolsMerged: true })
+      ?.api.find((api) => api.name === apiName)?.humanIntervention;
+  };
 
 // Get plugin manifest loading status
 const getManifestLoadingStatus = (id: string) => (s: ToolStoreState) => {
@@ -120,7 +145,9 @@ const getPluginInstallError = (id: string) => (s: ToolStoreState) => s.pluginIns
 const isToolHasUI = (id: string) => (s: ToolStoreState) => {
   const manifest = getManifestById(id)(s);
   if (!manifest) return false;
-  const builtinTool = s.builtinTools.find((tool) => tool.identifier === id);
+  const builtinTool = s.builtinTools.find(
+    (tool) => tool.identifier === normalizeBuiltinToolIdentifier(id),
+  );
 
   if (builtinTool && builtinTool.type === 'builtin') {
     return true;
@@ -141,9 +168,11 @@ const isToolHasUI = (id: string) => (s: ToolStoreState) => {
  * @returns RenderDisplayControl value, defaults to 'collapsed'
  */
 const getRenderDisplayControl =
-  (identifier: string, apiName: string, pluginState?: unknown) =>
+  (identifier: string, apiName: string, pluginState?: unknown, args?: string) =>
   (s: ToolStoreState): RenderDisplayControl => {
-    const builtinTool = s.builtinTools.find((t) => t.identifier === identifier);
+    const builtinTool = s.builtinTools.find(
+      (t) => t.identifier === normalizeBuiltinToolIdentifier(identifier),
+    );
     const manifestControl = builtinTool?.manifest.api.find(
       (a) => a.name === apiName,
     )?.renderDisplayControl;
@@ -151,7 +180,7 @@ const getRenderDisplayControl =
 
     // Fallback for packages that don't ship a LobeChat manifest (e.g. Claude Code —
     // its tools come from Anthropic tool_use blocks at runtime).
-    const fallbackControl = getBuiltinRenderDisplayControl(identifier, apiName, pluginState);
+    const fallbackControl = getBuiltinRenderDisplayControl(identifier, apiName, pluginState, args);
     if (fallbackControl) return fallbackControl;
 
     // MCP connectors have no builtin manifest, but an image result is visual
@@ -324,6 +353,7 @@ export const toolSelectors = {
   availableToolsForDiscovery,
   discoverableMetaList,
   executableConnectorManifests,
+  getApiIntervention,
   getManifestById,
   getManifestLoadingStatus,
   getPluginInstallError,

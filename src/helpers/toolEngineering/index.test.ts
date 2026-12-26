@@ -1,3 +1,4 @@
+import { ArtboardManifest } from '@lobechat/builtin-tool-artboard';
 import { AttachmentsManifest } from '@lobechat/builtin-tool-attachments';
 import { AuvManifest } from '@lobechat/builtin-tool-auv';
 import { DashboardManifest } from '@lobechat/builtin-tool-dashboard';
@@ -41,6 +42,11 @@ vi.mock('@/store/tool', () => ({
     },
     builtinTools: [
       { identifier: AuvManifest.identifier, manifest: AuvManifest, type: 'builtin' as const },
+      {
+        identifier: ArtboardManifest.identifier,
+        manifest: ArtboardManifest,
+        type: 'builtin' as const,
+      },
       {
         identifier: DashboardManifest.identifier,
         manifest: DashboardManifest,
@@ -167,7 +173,7 @@ vi.mock('@/store/tool', () => ({
         type: 'builtin' as const,
       },
       {
-        identifier: 'lobe-video-generation',
+        identifier: 'builtin-video-generation',
         manifest: {
           api: [
             {
@@ -182,7 +188,7 @@ vi.mock('@/store/tool', () => ({
               },
             },
           ],
-          identifier: 'lobe-video-generation',
+          identifier: 'builtin-video-generation',
           meta: {
             avatar: 'V',
             title: 'Video Generation',
@@ -212,7 +218,11 @@ vi.mock('@/store/tool/selectors', () => ({
 }));
 
 let mockServerConfig: { toolNameMaxLength?: number } = {};
-let mockFeatureFlags: { enableDashboard?: boolean; enableWebhook?: boolean } = {};
+let mockFeatureFlags: {
+  enableArtboard?: boolean;
+  enableDashboard?: boolean;
+  enableWebhook?: boolean;
+} = {};
 
 vi.mock('@/store/serverConfig', () => ({
   getServerConfigStoreState: () => ({
@@ -340,18 +350,13 @@ describe('toolEngineering', () => {
   });
 
   describe('server-only tools', () => {
-    it('never offers the webhook tools to a run the browser executes, even pinned and flagged on', () => {
-      mockCurrentAgentPlugins = [WebhookManifest.identifier];
-      mockFeatureFlags = { enableWebhook: true };
-      const result = createAgentToolsEngine({
-        model: 'gpt-4',
-        provider: 'openai',
-      }).generateToolsDetailed({
-        model: 'gpt-4',
-        provider: 'openai',
-        toolIds: [WebhookManifest.identifier],
-      });
-      expect(result.enabledToolIds).not.toContain(WebhookManifest.identifier);
+    it.each([
+      [ArtboardManifest.identifier, true],
+      [WebhookManifest.identifier, false],
+    ])('lets a run the browser executes activate %s: %s', (toolId, offered) => {
+      mockFeatureFlags = { enableArtboard: true, enableWebhook: true };
+      const engine = createAgentToolsEngine({ model: 'gpt-4', provider: 'openai' });
+      expect(engine.getAllPluginManifests().has(toolId)).toBe(offered);
     });
   });
 
@@ -476,7 +481,7 @@ describe('toolEngineering', () => {
       expect(result.enabledToolIds).not.toContain('lobe-image-generation');
     });
 
-    it('should enable image generation in chat mode when the tool is pinned', () => {
+    it('defers pinned image generation to the activator when legacy enableAgentMode=false normalizes to agent mode', () => {
       mockCurrentChatConfig = { enableAgentMode: false };
       mockCurrentAgentPlugins = ['lobe-image-generation'];
       mockImageOutputSupport = false;
@@ -487,12 +492,12 @@ describe('toolEngineering', () => {
       });
 
       const result = toolsEngine.generateToolsDetailed({
-        toolIds: ['lobe-image-generation'],
+        toolIds: [],
         model: 'claude-sonnet',
         provider: 'anthropic',
       });
 
-      expect(result.enabledToolIds).toContain('lobe-image-generation');
+      expect(result.enabledToolIds).not.toContain('lobe-image-generation');
     });
 
     it('should not enable image generation in chat mode when model has native image output', () => {
@@ -533,9 +538,9 @@ describe('toolEngineering', () => {
       expect(result.enabledToolIds).not.toContain('lobe-image-generation');
     });
 
-    it('should enable video generation in chat mode when the tool is pinned', () => {
+    it('defers pinned video generation to the activator when legacy enableAgentMode=false normalizes to agent mode', () => {
       mockCurrentChatConfig = { enableAgentMode: false };
-      mockCurrentAgentPlugins = ['lobe-video-generation'];
+      mockCurrentAgentPlugins = ['builtin-video-generation'];
 
       const toolsEngine = createAgentToolsEngine({
         model: 'claude-sonnet',
@@ -543,12 +548,12 @@ describe('toolEngineering', () => {
       });
 
       const result = toolsEngine.generateToolsDetailed({
-        toolIds: ['lobe-video-generation'],
+        toolIds: [],
         model: 'claude-sonnet',
         provider: 'anthropic',
       });
 
-      expect(result.enabledToolIds).toContain('lobe-video-generation');
+      expect(result.enabledToolIds).not.toContain('builtin-video-generation');
     });
 
     it('should not enable video generation in chat mode when model cannot call tools', () => {
@@ -566,7 +571,7 @@ describe('toolEngineering', () => {
         provider: 'test',
       });
 
-      expect(result.enabledToolIds).not.toContain('lobe-video-generation');
+      expect(result.enabledToolIds).not.toContain('builtin-video-generation');
     });
 
     it('should include web browsing tool as default when no tools are provided', () => {
@@ -615,7 +620,7 @@ describe('toolEngineering', () => {
       expect(result.enabledToolIds).toContain('lobe-agent');
     });
 
-    it.each([true, false])('enables lobe-attachments only with oversized files (%s)', (flag) => {
+    it.each([true, false])('enables builtin-attachments only with oversized files (%s)', (flag) => {
       const toolsEngine = createAgentToolsEngine(
         { model: 'deepseek-chat', provider: 'deepseek' },
         undefined,
@@ -629,7 +634,7 @@ describe('toolEngineering', () => {
         toolIds: [],
       });
 
-      expect(result.enabledToolIds.includes('lobe-attachments')).toBe(flag);
+      expect(result.enabledToolIds.includes('builtin-attachments')).toBe(flag);
     });
 
     it('makes Lobe Agent callable after discovery and honors an explicit disable', () => {

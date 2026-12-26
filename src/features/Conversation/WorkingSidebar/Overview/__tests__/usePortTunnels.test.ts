@@ -306,6 +306,21 @@ describe('usePortTunnels', () => {
       expect(result.current.detectionAvailable).toBe(true);
     });
 
+    it("offers the topic's own ports even outside the project", () => {
+      detection.data = {
+        ports: [
+          port({ command: 'adeck', inProject: false, inTopic: true, port: 27319 }),
+          port({ command: 'rc-kube', inProject: false, inTopic: false, port: 2222 }),
+        ],
+        supported: true,
+      };
+
+      const { result } = setup();
+
+      expect(result.current.detected.map((p) => p.port)).toEqual([27319]);
+      expect(result.current.otherPorts.map((p) => p.port)).toEqual([2222]);
+    });
+
     it('drops a port from the detected list once it has a link', () => {
       tunnels.value = [link];
       detection.data = { ports: [port({ port: 3000 })], supported: true };

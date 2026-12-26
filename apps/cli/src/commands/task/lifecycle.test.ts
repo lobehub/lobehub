@@ -10,6 +10,7 @@ const { client, followAgentRun, pollAgentRunStatus } = vi.hoisted(() => ({
       find: { query: vi.fn() },
       heartbeat: { mutate: vi.fn() },
       run: { mutate: vi.fn() },
+      skipRun: { mutate: vi.fn() },
       update: { mutate: vi.fn() },
       updateStatus: { mutate: vi.fn() },
     },
@@ -151,6 +152,33 @@ describe('task complete', () => {
       operationId: undefined,
       status: 'completed',
     });
+  });
+});
+
+describe('task skip', () => {
+  beforeEach(() => {
+    vi.stubEnv('LOBEHUB_OPERATION_ID', '');
+    client.task.skipRun.mutate.mockReset();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('reports the current run as having nothing to do', async () => {
+    vi.stubEnv('LOBEHUB_OPERATION_ID', 'op_tick');
+    client.task.skipRun.mutate.mockResolvedValue({ data: { identifier: 'T-1' } });
+
+    await createProgram().parseAsync(['node', 'test', 'task', 'skip', 'T-1']);
+
+    expect(client.task.skipRun.mutate).toHaveBeenCalledWith({ id: 'T-1', operationId: 'op_tick' });
+  });
+
+  it('refuses outside an agent run, without calling the server', async () => {
+    await expect(
+      createProgram().parseAsync(['node', 'test', 'task', 'skip', 'T-1']),
+    ).rejects.toThrow('only works inside a running agent run');
+    expect(client.task.skipRun.mutate).not.toHaveBeenCalled();
   });
 });
 

@@ -2,6 +2,7 @@ import { formatPatch, structuredPatch } from 'diff';
 
 import type { InterventionAnswer } from '../../../askUser';
 import type { HeteroErrorKind } from '../../../errors/specs';
+import { imagePlaceholder } from '../../../imageEcho';
 import type {
   HeterogeneousAgentEvent,
   HeterogeneousTerminalErrorData,
@@ -48,9 +49,16 @@ type McpToolItem = Extract<ThreadItem, { type: 'mcpToolCall' }>;
 type DynamicToolItem = Extract<ThreadItem, { type: 'dynamicToolCall' }>;
 type CollabToolItem = Extract<ThreadItem, { type: 'collabAgentToolCall' }>;
 type WebSearchItem = Extract<ThreadItem, { type: 'webSearch' }>;
+type ImageGenerationItem = Extract<ThreadItem, { type: 'imageGeneration' }>;
 type PlanItem = Extract<ThreadItem, { type: 'plan' }>;
 type ToolItem =
-  CollabToolItem | CommandItem | DynamicToolItem | FileChangeItem | McpToolItem | WebSearchItem;
+  | CollabToolItem
+  | CommandItem
+  | DynamicToolItem
+  | FileChangeItem
+  | ImageGenerationItem
+  | McpToolItem
+  | WebSearchItem;
 
 interface StreamedOutput {
   prefix: string;
@@ -74,6 +82,7 @@ const isToolItem = (item: ThreadItem): item is ToolItem =>
   item.type === 'commandExecution' ||
   item.type === 'dynamicToolCall' ||
   item.type === 'fileChange' ||
+  item.type === 'imageGeneration' ||
   item.type === 'mcpToolCall' ||
   item.type === 'webSearch';
 
@@ -101,6 +110,9 @@ const toApiName = (item: ToolItem): string => {
     case 'fileChange': {
       return 'file_change';
     }
+    case 'imageGeneration': {
+      return 'image_output';
+    }
     case 'mcpToolCall': {
       return 'mcp_tool_call';
     }
@@ -113,11 +125,13 @@ const toApiName = (item: ToolItem): string => {
 const toToolPayload = (item: ToolItem): ToolCallPayload => ({
   apiName: toApiName(item),
   arguments: JSON.stringify(
-    item.type === 'commandExecution'
-      ? { command: item.command }
-      : item.type === 'mcpToolCall'
-        ? { arguments: item.arguments, server: item.server, tool: item.tool }
-        : item,
+    item.type === 'imageGeneration'
+      ? {}
+      : item.type === 'commandExecution'
+        ? { command: item.command }
+        : item.type === 'mcpToolCall'
+          ? { arguments: item.arguments, server: item.server, tool: item.tool }
+          : item,
   ),
   id: item.id,
   identifier: CODEX_IDENTIFIER,
@@ -182,6 +196,46 @@ const toMcpContent = (item: McpToolItem): string => {
     .join('\n\n');
 };
 
+const IMAGE_MEDIA_TYPE_BY_BASE64_PREFIX: Array<[prefix: string, mediaType: string]> = [
+  ['iVBORw0KGgo', 'image/png'],
+  ['/9j/', 'image/jpeg'],
+  ['R0lGOD', 'image/gif'],
+  ['UklGR', 'image/webp'],
+];
+
+const sniffBase64ImageMediaType = (data: string): string =>
+  IMAGE_MEDIA_TYPE_BY_BASE64_PREFIX.find(([prefix]) => data.startsWith(prefix))?.[1] ?? 'image/png';
+
+const toImageGenerationFailureContent = (failure: ImageGenerationItem['failure']): string => {
+  if (failure?.type !== 'usageLimitExceeded') return 'Image generation failed.';
+  const resetsAt = failure.resetsAt
+    ? ` Resets at ${new Date(failure.resetsAt * 1000).toISOString()}.`
+    : '';
+  return `Image generation failed: usage limit exceeded.${resetsAt}`;
+};
+
+const toImageGenerationResult = (item: ImageGenerationItem, success: boolean): ToolResultData => {
+  const revisedPrompt = item.revisedPrompt ? { revisedPrompt: item.revisedPrompt } : {};
+  if (!success) {
+    return {
+      content: toImageGenerationFailureContent(item.failure),
+      isError: true,
+      pluginState: { failure: item.failure, ...revisedPrompt },
+      toolCallId: item.id,
+    };
+  }
+  const mediaType = sniffBase64ImageMediaType(item.result);
+  return {
+    content: imagePlaceholder(mediaType),
+    isError: false,
+    pluginState: {
+      images: [{ data: item.result, mediaType, name: 'codex-generated-image' }],
+      ...revisedPrompt,
+    },
+    toolCallId: item.id,
+  };
+};
+
 const getWebSearchQuery = (item: WebSearchItem): string => {
   if (item.query) return item.query;
   if (item.action?.type === 'search') {
@@ -204,6 +258,9 @@ const isSuccessful = (item: ToolItem): boolean => {
     case 'webSearch': {
       return true;
     }
+    case 'imageGeneration': {
+      return item.status === 'completed' && !item.failure && !!item.result;
+    }
     default: {
       return item.status === 'completed';
     }
@@ -214,6 +271,9 @@ const toToolResult = (item: ToolItem): ToolResultData => {
   const success = isSuccessful(item);
 
   switch (item.type) {
+    case 'imageGeneration': {
+      return toImageGenerationResult(item, success);
+    }
     case 'commandExecution': {
       const output = truncateCodexCommandOutput(item.aggregatedOutput ?? '');
       return {

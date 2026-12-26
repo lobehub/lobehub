@@ -11,7 +11,6 @@ import { HttpProxyAgent } from 'http-proxy-agent';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 
 import { defaultProxySettings } from '@/const/store';
-import { appendVercelCookie } from '@/utils/http-headers';
 import { describeJwtClaims } from '@/utils/jwt-claims';
 import { createLogger } from '@/utils/logger';
 import { setDesktopUserAgentHeader } from '@/utils/user-agent';
@@ -199,7 +198,6 @@ export default class RemoteServerSyncCtr extends ControllerModule {
   }) {
     // Prepare headers, cloning and adding Oidc-Auth
     const requestHeaders: OutgoingHttpHeaders = { ...headers, ['Oidc-Auth']: accessToken };
-    appendVercelCookie(requestHeaders);
     setDesktopUserAgentHeader(requestHeaders);
 
     // Let node handle Host, Content-Length etc. Remove potentially problematic headers

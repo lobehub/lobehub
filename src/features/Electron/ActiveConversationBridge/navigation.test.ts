@@ -144,4 +144,21 @@ describe('active conversation navigation', () => {
     expect(navigate).toHaveBeenCalledWith('/project/prj_1/topic/tpc_2', { replace: true });
     unsubscribe();
   });
+
+  it('moves a standalone topic page to the topic the store switched to', () => {
+    const coordinate = resolveActiveConversationCoordinate({
+      params: { topicId: 'tpc_1' },
+      topicAgentId: 'agent-a',
+      url: '/topic/tpc_1',
+    });
+    const navigate = vi.fn();
+    projectActiveConversationCoordinate(coordinate);
+    const unsubscribe = subscribeActiveConversationNavigation(() => coordinate, navigate);
+
+    useChatStore.setState({ activeTopicId: 'tpc_2' }, false);
+
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith('/topic/tpc_2', { replace: true });
+    unsubscribe();
+  });
 });

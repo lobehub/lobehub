@@ -44,7 +44,7 @@ describe('device branch-list procedures', () => {
     const error = await call().catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(TRPCError);
-    expect((error as TRPCError).code).toBe('BAD_GATEWAY');
+    expect((error as TRPCError).code).toBe('INTERNAL_SERVER_ERROR');
   });
 
   it.each([

@@ -59,7 +59,7 @@ export class WorkExecutionRuntime {
       // other error (a database failure, for one) may carry SQL and parameters,
       // so the model and the stored tool state get a generic message instead.
       const known = error instanceof WorkToolError && ERROR_CODES.has(error.code);
-      if (!known) console.error(`[lobe-work] Failed to ${action} the Work:`, error);
+      if (!known) console.error(`[builtin-work] Failed to ${action} the Work:`, error);
       const code: WorkToolErrorCode = known ? error.code : 'unknown';
       const message =
         known && error.message ? error.message : `Failed to ${action} the Work. Try again later.`;

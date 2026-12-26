@@ -1,7 +1,10 @@
 import type { HeterogeneousAgentSessionError } from '@lobechat/electron-client-ipc';
 import type { AskUserBridge, AskUserBridgeOptions } from '@lobechat/heterogeneous-agents/askUser';
 import { buildHeterogeneousPrompt } from '@lobechat/heterogeneous-agents/protocol';
-import type { AgentStreamEvent } from '@lobechat/heterogeneous-agents/spawn';
+import type {
+  AgentStreamEvent,
+  UploadHeterogeneousImage,
+} from '@lobechat/heterogeneous-agents/spawn';
 import {
   buildAgentInput,
   buildCodexAppServerArgs,
@@ -66,6 +69,7 @@ export interface CodexAppServerHost {
     sessionId: string,
     provider: NonNullable<AskUserBridgeOptions['provider']>,
   ) => { bridge: AskUserBridge; cleanup: () => Promise<void> };
+  uploadImage: UploadHeterogeneousImage;
   writeCliTraceFile: (
     trace: CliTraceSession | undefined,
     name: string,
@@ -249,6 +253,7 @@ export async function sendPromptWithCodexAppServer(
       },
       sessionId: session.sessionId,
       threadParams: buildCodexAppServerThreadParams(session.args, cwd, session.model),
+      uploadImage: host.uploadImage,
     });
   session.appServerSession = appServerSession;
   // No pid: the app-server process is shared, so reaping this run stops its session instead.

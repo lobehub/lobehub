@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { resolveCompressionCacheSignal } from './compressionCache';
+import { resolveCompressionCacheSignal, resolveLatestRequestGapMs } from './compressionCache';
 
 const NOW = 1_800_000_000_000;
 
@@ -145,5 +145,54 @@ describe('resolveCompressionCacheSignal', () => {
         provider: 'anthropic',
       }),
     ).toEqual({ gapMs: 360_000, ttlMs: 300_000, warm: false });
+  });
+});
+
+describe('resolveLatestRequestGapMs', () => {
+  const now = 10_000_000;
+  const MINUTE = 60_000;
+
+  it('measures from a later folded step when the group kept a stale promptCache', () => {
+    // The group kept step 1's promptCache; step 2 hit no cache and recorded none.
+    const group = {
+      children: [{ createdAt: now - 10 * MINUTE }, { createdAt: now - MINUTE }],
+      createdAt: now - 10 * MINUTE,
+      id: 'g1',
+      metadata: { promptCache: { requestStartedAt: now - 10 * MINUTE, ttlSeconds: 300 } },
+      role: 'assistantGroup',
+    };
+
+    expect(resolveCompressionCacheSignal({ messages: [group], now }).warm).toBe(false);
+    expect(resolveLatestRequestGapMs({ messages: [group], now })).toBe(MINUTE);
+  });
+
+  it('prefers a promptCache newer than the row time', () => {
+    expect(
+      resolveLatestRequestGapMs({
+        messages: [
+          {
+            createdAt: now - 10 * MINUTE,
+            id: 'a1',
+            metadata: { promptCache: { requestStartedAt: now - 2 * MINUTE, ttlSeconds: 300 } },
+            role: 'assistant',
+          },
+        ],
+        now,
+      }),
+    ).toBe(2 * MINUTE);
+  });
+
+  it('is unknown without an earlier timestamped request', () => {
+    expect(resolveLatestRequestGapMs({ messages: [], now })).toBeUndefined();
+    expect(
+      resolveLatestRequestGapMs({ messages: [{ id: 'a1', role: 'assistant' }], now }),
+    ).toBeUndefined();
+    expect(
+      resolveLatestRequestGapMs({
+        messages: [{ createdAt: now - MINUTE, id: 'p1', role: 'assistant' }],
+        now,
+        pendingAssistantId: 'p1',
+      }),
+    ).toBeUndefined();
   });
 });

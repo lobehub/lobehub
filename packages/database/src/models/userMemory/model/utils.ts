@@ -16,6 +16,17 @@ export const coerceDate = (input: unknown): Date | null => {
   return null;
 };
 
+export const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * Shallow-merge supplied metadata keys over the stored object inside the UPDATE itself, so
+ * concurrent partial updates of different keys cannot overwrite each other with a stale read.
+ * A stored value that is not a JSON object is treated as empty.
+ */
+export const mergeMetadataKeysSql = (column: AnyColumn, supplied: Record<string, unknown>) =>
+  sql`(CASE WHEN jsonb_typeof(${column}) = 'object' THEN ${column} ELSE '{}'::jsonb END) || ${JSON.stringify(supplied)}::jsonb`;
+
 export const escapeLikePattern = (value: string) =>
   value.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
 

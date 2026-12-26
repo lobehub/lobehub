@@ -63,6 +63,9 @@ export const parseAgentSignalMarker = (marker: unknown): AgentSignalOperationMar
     ...(str(marker.reviewWindowStart) ? { reviewWindowStart: str(marker.reviewWindowStart) } : {}),
     ...(str(marker.sourceId) ? { sourceId: str(marker.sourceId) } : {}),
     ...(str(marker.topicId) ? { topicId: str(marker.topicId) } : {}),
+    ...(marker.trigger === 'user' || marker.trigger === 'nightly-review'
+      ? { trigger: marker.trigger }
+      : {}),
     ...(str(marker.triggerMessageId) ? { triggerMessageId: str(marker.triggerMessageId) } : {}),
   };
 };

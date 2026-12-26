@@ -15,11 +15,13 @@
  * (e.g., server-side services vs client-side services).
  */
 import {
+  agentIdentityLines,
   marketToolsResultsPrompt,
   modelsResultsPrompt,
   searchAgentsResultsPrompt,
 } from '@lobechat/prompts';
 import {
+  agentDisplayName,
   type BuiltinToolResult,
   type DiscoverAssistantDetail,
   parsePluginEntry,
@@ -104,9 +106,9 @@ export class AgentManagerRuntime {
 
       const config = {
         avatar: params.avatar,
-        backgroundColor: params.backgroundColor,
         description: params.description,
         model: params.model,
+        name: params.name,
         openingMessage: params.openingMessage,
         openingQuestions: parseArrayParam(params.openingQuestions),
         plugins: parseArrayParam(params.plugins),
@@ -119,7 +121,7 @@ export class AgentManagerRuntime {
       const result = await this.agentService.createAgent({ config });
 
       return {
-        content: `Successfully created agent "${params.title}" with ID: ${result.agentId}`,
+        content: `Successfully created agent "${agentDisplayName(params)}" with ID: ${result.agentId}`,
         state: {
           agentId: result.agentId,
           success: true,
@@ -345,19 +347,21 @@ export class AgentManagerRuntime {
           plugins: pluginSummaries,
           provider: config.provider,
           ...(runtime && { runtime }),
+          speakingStyle: config.chatConfig?.speakingStyle,
           systemRole: config.systemRole,
         },
         meta: {
           avatar: config.avatar,
           backgroundColor: config.backgroundColor,
           description: raw.description as string | undefined,
+          name: config.name ?? undefined,
           tags: raw.tags as string[] | undefined,
           title: config.title,
         },
       };
 
       const parts: string[] = [];
-      if (detail.meta.title) parts.push(`**${detail.meta.title}**`);
+      parts.push(...agentIdentityLines(detail.meta));
       if (detail.meta.description) parts.push(detail.meta.description);
       if (detail.config.model)
         parts.push(`Model: ${detail.config.provider || ''}/${detail.config.model}`);
@@ -365,6 +369,7 @@ export class AgentManagerRuntime {
         parts.push(`Plugins: ${detail.config.plugins.join(', ')}`);
       }
       parts.push(...renderHeteroRuntimeLines(runtime));
+      if (detail.config.speakingStyle) parts.push(`Speaking style: ${detail.config.speakingStyle}`);
       if (detail.config.systemRole) {
         parts.push(`System Prompt: ${detail.config.systemRole}`);
       }

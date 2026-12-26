@@ -11,10 +11,10 @@ const walk = (dir: string): string[] =>
 
     if (statSync(target).isDirectory()) return walk(target);
 
-    return target.endsWith('route.ts') ? [target] : [];
+    return target.endsWith('.ts') && !target.endsWith('.test.ts') ? [target] : [];
   });
 
-const devShells = walk(path.resolve(root, 'src/app'))
+const devShells = walk(path.resolve(root, 'src/libs/spaHtml'))
   .flatMap((file) => {
     const source = readFileSync(file, 'utf8');
 
@@ -29,7 +29,7 @@ const entrySrc = (html: string) =>
   html.match(/<script type="module" src="([^"]+)"><\/script>/)?.[1];
 
 describe('dev SPA shells', () => {
-  it('finds every route handler that fetches a named dev template', () => {
+  it('finds every shell that fetches a named dev template', () => {
     expect(devShells.map((shell) => shell.template)).toEqual([
       '/index.auth.html',
       '/index.workbench.html',

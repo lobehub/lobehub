@@ -224,7 +224,6 @@ it('withholds a deleted agent document read from messagesToSummarize and unblock
       invocationId: 'next-a',
       validateSources: async (ids) => ids.filter((id) => id === `document-read:${createdDoc.id}`),
     },
-    enableSystemDate: false,
     messages: withContextReplays(finalized1.messages ?? [], {
       'read-a': {
         changes: [],
@@ -440,7 +439,6 @@ it('clears inherited withheldDocumentReads when a deleted document is restored, 
       invocationId: 'next-after-restore',
       validateSources: async (ids) => ids.filter((id) => id === `document-read:${doc.id}`),
     },
-    enableSystemDate: false,
     messages: [
       ...(finalized2.messages ?? []),
       { content: 'after second delete', id: 'after-second-delete-u', role: 'user' } as any,

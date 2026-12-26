@@ -132,7 +132,7 @@ describe('Agent Eval UI payloads', () => {
     await serverDB.insert(agentEvalRunTopics).values(
       cases.map((testCase, index) => ({
         runId,
-        status: 'pending',
+        status: 'pending' as const,
         testCaseId: testCase.id,
         topicId: runTopics[index].id,
         userId,

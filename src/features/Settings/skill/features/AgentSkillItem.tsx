@@ -1,19 +1,11 @@
 'use client';
 
 import { type SkillListItem } from '@lobechat/types';
-import {
-  Button,
-  confirmModal,
-  createModal,
-  DropdownMenu,
-  Flexbox,
-  Icon,
-  stopPropagation,
-} from '@lobehub/ui';
+import { Button, confirmModal, DropdownMenu, Flexbox, Icon, stopPropagation } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
 import * as stylex from '@stylexjs/stylex';
 import { DownloadIcon, MoreHorizontalIcon, Trash2 } from 'lucide-react';
-import { lazy, memo, Suspense, useState } from 'react';
+import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import MarketSkillIcon from '@/components/MarketSkillIcon';
@@ -23,6 +15,7 @@ import {
   GitHubSkillUpdateIndicator,
   hasGitHubSource,
 } from '@/features/AgentSkillDetail/GitHubSkillUpdate';
+import { openAgentSkillDetailModal } from '@/features/AgentSkillDetail/openAgentSkillDetailModal';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import { usePermission } from '@/hooks/usePermission';
 import { useResourceManageable } from '@/hooks/useResourceManageable';
@@ -33,8 +26,6 @@ import { downloadFile } from '@/utils/client/downloadFile';
 import { RowMoreMenu } from './RowActions';
 import SkillListRow, { useSkillListVariant } from './SkillListRow';
 import { styles } from './style';
-
-const AgentSkillDetail = lazy(() => import('@/features/AgentSkillDetail'));
 
 interface AgentSkillItemProps {
   isSelected?: boolean;
@@ -145,19 +136,7 @@ const AgentSkillItem = memo<AgentSkillItemProps>(({ skill, isSelected, onSelect 
 
   // ===== Detail Modal =====
 
-  const handleOpenDetail = () => {
-    createModal({
-      content: (
-        <Suspense fallback={<div style={{ height: '100%' }} />}>
-          <AgentSkillDetail skillId={skill.id} />
-        </Suspense>
-      ),
-      footer: null,
-      styles: { content: { height: 'calc(100dvh - 200px)', overflow: 'hidden', padding: 0 } },
-      title: tp('dev.title.skillDetails'),
-      width: 960,
-    });
-  };
+  const handleOpenDetail = () => openAgentSkillDetailModal(skill.id);
 
   if (isPage) {
     return (

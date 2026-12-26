@@ -3,7 +3,7 @@ import { groupSupervisorToolIds } from '@lobechat/builtin-tools';
 import { describe, expect, it } from 'vitest';
 
 import { filterAllowedBuiltinTools } from './deviceTools';
-import { resolveToolRules } from './resolveToolRules';
+import { areLibraryToolsMerged, resolveToolRules } from './resolveToolRules';
 import type { ToolRuleRequest } from './types';
 
 const request = (overrides: Partial<ToolRuleRequest> = {}): ToolRuleRequest => ({
@@ -15,12 +15,12 @@ const request = (overrides: Partial<ToolRuleRequest> = {}): ToolRuleRequest => (
 });
 
 describe('resolveToolRules', () => {
-  it('derives the three modes from the chat config, never from the model', () => {
+  it('normalizes legacy chat config to agent mode while preserving custom mode, never deriving mode from the model', () => {
     expect(resolveToolRules(request()).toolMode).toBe('agent');
     expect(
       resolveToolRules(request({ agent: { chatConfig: { enableAgentMode: false }, plugins: [] } }))
         .toolMode,
-    ).toBe('chat');
+    ).toBe('agent');
     expect(
       resolveToolRules(request({ agent: { chatConfig: { toolMode: 'custom' }, plugins: [] } }))
         .toolMode,
@@ -31,31 +31,30 @@ describe('resolveToolRules', () => {
   });
 
   it('enables only the attachments tool when an oversized file is previewed', () => {
-    expect(resolveToolRules(request()).rules['lobe-attachments']).toBe(false);
+    expect(resolveToolRules(request()).rules['builtin-attachments']).toBe(false);
 
     const { rules } = resolveToolRules(request({ hasOversizedFiles: true }));
-    expect(rules['lobe-attachments']).toBe(true);
-    expect(rules['lobe-knowledge-base']).toBe(false);
+    expect(rules['builtin-attachments']).toBe(true);
+    expect(rules['builtin-knowledge-base']).toBe(false);
 
     const chatMode = resolveToolRules(
       request({ agent: { chatConfig: { enableAgentMode: false } }, hasOversizedFiles: true }),
     );
-    expect(chatMode.rules['lobe-attachments']).toBe(true);
+    expect(chatMode.rules['builtin-attachments']).toBe(true);
   });
 
-  it('chat mode is a strict whitelist with no activator and no always-on tools', () => {
+  it('normalizes legacy enableAgentMode=false to agent mode with activator and pinned tools', () => {
     const resolved = resolveToolRules(
       request({
         agent: { chatConfig: { enableAgentMode: false }, plugins: ['my-plugin'] },
         hasEnabledKnowledgeBases: true,
       }),
     );
-    expect(resolved.allowExplicitActivation).toBe(false);
-    expect(resolved.rules['my-plugin']).toBeUndefined();
-    expect(resolved.rules['lobe-agent']).toBeUndefined();
-    expect(resolved.rules['lobe-knowledge-base']).toBe(true);
+    expect(resolved.allowExplicitActivation).toBe(true);
+    expect(resolved.rules['my-plugin']).toBe(true);
+    expect(resolved.rules['lobe-activator']).toBe(true);
+    expect(resolved.rules['builtin-knowledge-base']).toBe(true);
     expect(resolved.rules['lobe-web-browsing']).toBe(true);
-    expect(resolved.defaultToolIds).not.toContain('lobe-agent');
   });
 
   it('custom mode is exactly the pinned plugins', () => {
@@ -76,10 +75,28 @@ describe('resolveToolRules', () => {
     expect(resolved.rules['scope-plugin']).toBe(true);
     expect(resolved.rules['lobe-activator']).toBe(true);
     expect(resolved.rules['lobe-agent']).toBeUndefined();
-    expect(resolved.rules['lobe-skill-store']).toBeUndefined();
+    expect(resolved.rules['builtin-skill-store']).toBeUndefined();
     for (const id of groupSupervisorToolIds) {
       expect(resolved.rules[id]).toBe(true);
       expect(resolved.defaultToolIds).toContain(id);
+    }
+  });
+
+  it('walls off pinned group orchestration tools unless the run is the verified supervisor', () => {
+    const pinned = { chatConfig: {}, plugins: [...groupSupervisorToolIds] };
+
+    const denied = resolveToolRules(request({ agent: pinned, isGroupSupervisor: false }));
+    for (const id of groupSupervisorToolIds) {
+      expect(denied.excludedIdentifiers.has(id)).toBe(true);
+      expect(denied.defaultToolIds).not.toContain(id);
+    }
+
+    for (const isGroupSupervisor of [true, undefined]) {
+      const kept = resolveToolRules(request({ agent: pinned, isGroupSupervisor }));
+      for (const id of groupSupervisorToolIds) {
+        expect(kept.excludedIdentifiers.has(id)).toBe(false);
+        expect(kept.rules[id]).toBe(true);
+      }
     }
   });
 
@@ -95,6 +112,24 @@ describe('resolveToolRules', () => {
         'lobe-image-generation'
       ],
     ).toBe(false);
+  });
+
+  it('lets an agent with no bound knowledge base activate the tool to create one', () => {
+    const unbound = resolveToolRules(request());
+    // Not injected by default, but left in the discovery pool for the activator.
+    expect(unbound.rules['builtin-knowledge-base']).toBe(false);
+    expect(unbound.defaultToolIds).toContain('builtin-knowledge-base');
+    expect(unbound.excludedIdentifiers.has('builtin-knowledge-base')).toBe(false);
+    expect(unbound.allowExplicitActivation).toBe(true);
+    // Other runtime-managed tools keep their walls.
+    expect(unbound.excludedIdentifiers.has('lobe-user-memory')).toBe(true);
+
+    expect(
+      resolveToolRules(request({ hasEnabledKnowledgeBases: true })).rules['builtin-knowledge-base'],
+    ).toBe(true);
+    // A user's explicit disable still wins.
+    const disabled = resolveToolRules(request({ disabledPluginIds: ['builtin-knowledge-base'] }));
+    expect(disabled.excludedIdentifiers.has('builtin-knowledge-base')).toBe(true);
   });
 
   it('gates the sandbox, local and device tools on the execution target', () => {
@@ -166,7 +201,7 @@ describe('resolveToolRules', () => {
     expect([...denied.excludedIdentifiers]).toEqual(
       expect.arrayContaining([
         'my-plugin',
-        'lobe-mcp-events',
+        'builtin-mcp-events',
         'lobe-local-system',
         'lobe-remote-device',
         'lobe-browser',
@@ -220,5 +255,45 @@ describe('filterAllowedBuiltinTools', () => {
       'lobe-remote-device',
       'lobe-web-browsing',
     ]);
+  });
+});
+
+describe('one tool for documents and knowledge bases', () => {
+  const DOCUMENTS = 'lobe-agent-documents';
+  const KNOWLEDGE = 'builtin-knowledge-base';
+
+  it('merges for agent mode once the rollout is on', () => {
+    expect(areLibraryToolsMerged({ enabled: true })).toBe(true);
+    expect(areLibraryToolsMerged({ enabled: false })).toBe(false);
+    expect(areLibraryToolsMerged({ chatConfig: { toolMode: 'custom' }, enabled: true })).toBe(
+      false,
+    );
+  });
+
+  it.each([DOCUMENTS, KNOWLEDGE])('keeps them apart when %s is turned off', (id) => {
+    expect(areLibraryToolsMerged({ disabledPluginIds: [id], enabled: true })).toBe(false);
+  });
+
+  it('takes the knowledge-base tool out and gives its default to the merged one', () => {
+    const merged = resolveToolRules(
+      request({ hasEnabledKnowledgeBases: true, libraryToolsMerged: true }),
+    );
+    expect(merged.excludedIdentifiers.has(KNOWLEDGE)).toBe(true);
+    expect(merged.excludedIdentifiers.has(DOCUMENTS)).toBe(false);
+    expect(merged.rules[DOCUMENTS]).toBe(true);
+
+    // Without a knowledge base it stays on demand, as both tools are today.
+    const onDemand = resolveToolRules(request({ libraryToolsMerged: true }));
+    expect(onDemand.rules[DOCUMENTS]).toBeUndefined();
+    expect(onDemand.excludedIdentifiers.has(DOCUMENTS)).toBe(false);
+  });
+
+  it('changes nothing while it is off', () => {
+    const { excludedIdentifiers, rules } = resolveToolRules(
+      request({ hasEnabledKnowledgeBases: true }),
+    );
+    expect(excludedIdentifiers.has(KNOWLEDGE)).toBe(false);
+    expect(rules[KNOWLEDGE]).toBe(true);
+    expect(rules[DOCUMENTS]).toBeUndefined();
   });
 });

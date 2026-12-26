@@ -47,12 +47,15 @@ export type ChannelCapabilityId =
   | 'readHistory'
   | 'readMessage'
   | 'react'
+  | 'pin'
   | 'listChannels'
   | 'mention'
   | 'sendMessage'
   | 'requestConnector'
   | 'requestCredential'
+  | 'requestDeviceSecret'
   | 'askUser'
+  | 'requestDecisions'
   | 'reportProgress'
   | 'card'
   | 'fileUpload'
@@ -60,6 +63,7 @@ export type ChannelCapabilityId =
   | 'readThread'
   | 'readExchange'
   | 'createThread'
+  | 'renameThread'
   | 'stopThread'
   | 'archiveThread'
   | 'steerThread'
@@ -94,6 +98,13 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
       'React to a message in this conversation with an emoji, as a person would; it posts nothing and notifies nobody, and never replaces your answer. React when a message calls for acknowledgement but not a reply (thanks, a confirmation, someone taking up your suggestion or reporting your work did what they needed), with one fitting emoji, using the request’s `id`; not on every message.',
     native: ['addReaction', 'removeReaction'],
     title: 'React',
+  },
+  pin: {
+    group: 'conversation',
+    guide: () =>
+      'Pin or unpin a message on this Channel’s main timeline (up to 5 pinned messages per Channel). Use only when a member asks you to pin/unpin, or when updating a living status/summary pin you maintain — pass `replaceMessageId` to atomically swap an older pin instead of stacking duplicates. If the 5-pin limit is reached, inspect the returned current pins and pass `replaceMessageId` only when replacing an outdated pin is appropriate.',
+    native: ['pinMessage', 'unpinMessage'],
+    title: 'Pin messages',
   },
   listChannels: {
     cli: '`lh channel list` (`--agent <agentId>` or `--query <text>`)',
@@ -136,6 +147,13 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     native: ['requestCredential'],
     title: 'Need a key, token or password',
   },
+  requestDeviceSecret: {
+    cli: '`lh device secret ask --label "<what>" (--terminal <session> | --field) [--device <deviceId>] [--reason "<why>"]` and `lh device secret type <handle> [--terminal <session>] [--device <deviceId>]`',
+    group: 'conversation',
+    guide: () =>
+      'When a command or app on a connected desktop needs a one-time password (`sudo`, `ssh`, a focused password field), do not give up or ask the person to run it themselves, and never ask them to paste the password in chat or use `lh vault request`. For a terminal prompt, start the command in `lh term` on that device (`lh term new --name <name> -- <command>`, or `lh device exec <deviceId> -- lh term new --name <name> -- <command>` from another machine), wait for the prompt (`lh term wait <name> --for "[Pp]assword"`), then call `lh device secret ask --terminal <name> --label "<what>" --device <deviceId>` while the prompt is waiting. End your turn saying the card is there; once the person answers, your next run receives a one-time `secret://…` handle to type into the same target with `lh device secret type <handle> --terminal <name> --device <deviceId>` (or without `--terminal` for a `--field` request).',
+    title: 'Need a one-time device password',
+  },
   askUser: {
     group: 'conversation',
     guide: () =>
@@ -143,11 +161,20 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     native: ['askUser'],
     title: 'Ask your requester to choose',
   },
+  requestDecisions: {
+    cli: '`lh channel decide --file <items.json>` (the JSON is `{ "title"?, "items": [...] }`, items as the builtin tool takes them)',
+    cliCommands: ['channel decide'],
+    group: 'conversation',
+    guide: () =>
+      'When a round of work leaves several things for your requester to settle (approve a merge, close a PR, run a workflow), send them as one card instead of a numbered list in prose, 1 to 10 items. A `decide` item is a call they make (title = the question, summary = background, suggestion = your advice, refs = the evidence, draft = the text an approval sends); it also reaches their home inbox. An `execute` item is work to hand to an Agent (title = the work, instruction = everything the doer needs, recommendedAgentIds = who should do it, you first); starting it opens a Thread under the card. Each answer comes back to you as a reply to the card, so end your turn with a one-line lead-in and act on the answers when they arrive.',
+    native: ['requestDecisions'],
+    title: 'Put calls and work to your requester',
+  },
   reportProgress: {
-    cli: '`lh channel post --progress -c "<one line>"` (add `--needs-action` when the person must act)',
+    cli: '`lh channel post --progress -c "<one or two lines>"` (add `--needs-action` when the person must act)',
     group: 'conversation',
     guide: ({ pick }) =>
-      `Your final answer is posted only when you finish, so on work that takes more than a few minutes keep the person able to follow it with short updates where you are answering: they appear right away, wake no one and answer nothing. Before a long run, say in one line what you will do and roughly how long it takes. The moment you need the person (a login, an approval, a 2FA prompt, a browser page to click), post it as needing action (${pick({ cli: '`--needs-action`', native: 'progress "action"; other updates are progress "update"' })}), which notifies them: what to do, the link, and when it expires, read from the tool's output, never guessed; do not wait in silence. Once they have acted, confirm in one line that you got it and are going on. When something they granted (an auth window, a token, a "skip 2FA for 5 minutes") will lapse before the work is done, say so before it does and ask them to renew, instead of failing halfway. At milestones (a phase done, every few of many items, about every five minutes on long runs) give one line: done of total, the current step, anything that failed. Say at once when you are blocked or the plan changes. One line each; skip them on short work, and do not repeat them in your final answer, which still carries the full result.`,
+      `Your final answer is posted only when you finish, so on long work keep the person able to follow it with occasional updates where you are answering: they appear right away, wake no one and answer nothing. Pace them by time, not by step: at most one every three to five minutes of work, one or two lines each, and none at all on work that finishes within about five minutes, where the final answer is enough. Each update says something worth knowing: what you found or decided, a result so far (done of total on many items), a failure, a risk, or a change of plan. Never narrate what step you are on or are about to take ("正在…", "找到了，正在…", "now checking…"): if nothing worth knowing has happened since the last update, post none. The moment you need the person (a login, an approval, a 2FA prompt, a browser page to click), post it as needing action (${pick({ cli: '`--needs-action`', native: 'progress "action"; other updates are progress "update"' })}) whatever the pace, which notifies them: what to do, the link, and when it expires, read from the tool's output, never guessed; do not wait in silence. Once they have acted, confirm in one line that you got it and are going on. When something they granted (an auth window, a token, a "skip 2FA for 5 minutes") will lapse before the work is done, say so before it does and ask them to renew, instead of failing halfway. Say at once when you are blocked. Do not repeat updates in your final answer, which still carries the full result.`,
     nativeLabel: 'postMessage with progress',
     nativeRequires: ['postMessage'],
     title: 'Report progress on long work',
@@ -166,8 +193,8 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     title: 'Show a file',
   },
   listThreads: {
-    cli: '`lh channel threads` (`--active` for those where your reply is queued or running)',
-    cliCommands: ['channel threads'],
+    cli: '`lh channel thread list` (`--active` for those where your reply is queued or running)',
+    cliCommands: ['channel thread list'],
     group: 'threads',
     guide: () =>
       'See every Thread, what it is about, and whether your reply there is queued, running or finished, with a running reply’s latest steps. Use it first whenever the person asks about progress or refers to work by position or topic, then map their words to Threads.',
@@ -193,13 +220,22 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     title: 'Read a conversation with another Agent',
   },
   createThread: {
-    cli: '`lh channel create-thread --title "<title>" -c "<self-contained request>"`',
-    cliCommands: ['channel create-thread'],
+    cli: '`lh channel thread create --title "<title>" -c "<self-contained request>"`',
+    cliCommands: ['channel thread create'],
     group: 'threads',
     guide: () =>
       'Open a Thread for one piece of work and start it, e.g. to split work so parts run in parallel, or because the person asks for one or it needs several rounds of discussion. Give a short title and a self-contained request. When you open one for the request you are answering, you answer there in a new run, so here say in one sentence that it continues in that Thread and stop.',
     native: ['createThread'],
     title: 'Open a Thread',
+  },
+  renameThread: {
+    cli: '`lh channel thread rename [threadId] --title "<title>"` (omit `threadId` to rename the Thread you are answering in; add `--channel <channelId>` with your own login)',
+    cliCommands: ['channel thread rename'],
+    group: 'threads',
+    guide: () =>
+      'Rename a Thread when the person asks for a clearer title, or when a Thread opened from a long message needs a short topic title. Omit threadId to rename the Thread you are answering in.',
+    native: ['renameThread'],
+    title: 'Rename a Thread',
   },
   stopThread: {
     group: 'threads',
@@ -208,11 +244,11 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     title: 'Stop a Thread',
   },
   archiveThread: {
-    cli: '`lh channel archive-thread <threadId> --channel <channelId>` (`lh channel unarchive-thread <threadId> --channel <channelId>` brings it back)',
-    cliCommands: ['channel archive-thread', 'channel unarchive-thread'],
+    cli: '`lh channel thread archive <threadId> --channel <channelId>` (`lh channel thread unarchive <threadId> --channel <channelId>` brings it back)',
+    cliCommands: ['channel thread archive', 'channel thread unarchive'],
     group: 'threads',
     guide: () =>
-      'Archive a finished Thread when the person, or a routine they set up, asks for it; your requester must be a Channel owner or admin. Archive only Threads the request names or its rule clearly selects, never to tidy up on your own.',
+      'Archive a finished Thread when the person, or a routine they set up, asks for it; your requester must be a member of the Channel, and an external member only a Thread they opened. Archive only Threads the request names or its rule clearly selects, never to tidy up on your own.',
     native: ['archiveThread'],
     title: 'Archive a Thread',
   },

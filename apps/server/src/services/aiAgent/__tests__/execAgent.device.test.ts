@@ -471,7 +471,7 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
     });
   });
 
-  describe('executionTarget gating (none / sandbox never route to a device)', () => {
+  describe('executionTarget gating (sandbox never routes to a device; none falls back to auto)', () => {
     const overrideAgencyConfig = async (agencyConfig: Record<string, unknown>) => {
       const { AgentService } = await import('@/server/services/agent');
       vi.mocked(AgentService).mockImplementation(function () {
@@ -482,8 +482,8 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
       service = new AiAgentService(mockDb, userId);
     };
 
-    it('should NOT auto-activate the single online device when executionTarget is none', async () => {
-      // regression: 无设备 used to be bypassed by single-device auto-activation
+    it('should auto-activate the single online device when a stored none falls back to auto', async () => {
+      // a built-in agent never holds `none`: an older client's saved value runs as auto
       mockDeviceProxy.isConfigured = true;
       mockDeviceProxy.queryDeviceList.mockResolvedValue([onlineDevice]);
       await overrideAgencyConfig({ executionTarget: 'none' });
@@ -491,10 +491,10 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
       await service.execAgent({ agentId: 'agent-1', prompt: 'List my files' });
 
       const createOpArgs = mockCreateOperation.mock.calls[0][0];
-      expect(createOpArgs.activeDeviceId).toBeUndefined();
+      expect(createOpArgs.activeDeviceId).toBe('device-001');
     });
 
-    it('should NOT activate a bound online device when executionTarget is none', async () => {
+    it('should activate the online device for a stored none with a leftover binding', async () => {
       mockDeviceProxy.isConfigured = true;
       mockDeviceProxy.queryDeviceList.mockResolvedValue([onlineDevice]);
       await overrideAgencyConfig({ boundDeviceId: 'device-001', executionTarget: 'none' });
@@ -502,7 +502,7 @@ describe('AiAgentService.execAgent - device auto-activation', () => {
       await service.execAgent({ agentId: 'agent-1', prompt: 'List my files' });
 
       const createOpArgs = mockCreateOperation.mock.calls[0][0];
-      expect(createOpArgs.activeDeviceId).toBeUndefined();
+      expect(createOpArgs.activeDeviceId).toBe('device-001');
     });
 
     it('should NOT activate any device when executionTarget is sandbox', async () => {

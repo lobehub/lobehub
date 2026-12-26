@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  persistSources,
   recordPublication,
   resolveSources,
   sourcesHash,
@@ -60,7 +61,7 @@ const request = (overrides = {}) => ({
 });
 const dependencies = (store, overrides = {}) => ({
   store,
-  latestCloud: async () => cloudSha,
+  pairedCloud: async () => cloudSha,
   assertCloudCommit: async () => {},
   assertImportEvidence: async () => {},
   ...overrides,
@@ -79,34 +80,95 @@ const publish = (store, overrides = {}) =>
     store,
   );
 
-test('a rebuild uses the first Cloud after HEAD advances', async () => {
+test('a rebuild uses the first Cloud after the pairing advances', async () => {
   const store = memoryStore();
   await resolveSources(request(), dependencies(store));
   const result = await resolveSources(
     request({ mode: 'rebuild', evidence: { runId: '40841847688', runAttempt: 3 } }),
-    dependencies(store, { latestCloud: async () => nextCloud }),
+    dependencies(store, { pairedCloud: async () => nextCloud }),
   );
   assert.equal(result.sources.cloudSha, cloudSha);
   assert.equal(store.sources.get('2.2.21').evidence.runAttempt, 1);
 });
 
-test('a rerun cannot initialize a missing source lock', async () => {
+test('ordinary initialization pairs Cloud with the release PR head, not Cloud HEAD', async () => {
+  const store = memoryStore();
+  const paired = [];
+  const result = await resolveSources(
+    request({ pairingSha: nextOss }),
+    dependencies(store, {
+      pairedCloud: async (sha) => {
+        paired.push(sha);
+        return cloudSha;
+      },
+    }),
+  );
+  assert.deepEqual(paired, [nextOss]);
+  assert.equal(result.sources.cloudSha, cloudSha);
+  assert.equal(result.sources.selection, 'paired');
+});
+
+test('ordinary initialization without a release PR pairs Cloud with the product SHA', async () => {
+  const paired = [];
+  await resolveSources(
+    request({ write: false }),
+    dependencies(memoryStore(), {
+      pairedCloud: async (sha) => {
+        paired.push(sha);
+        return cloudSha;
+      },
+    }),
+  );
+  assert.deepEqual(paired, [ossSha]);
+});
+
+test('a rerun after a failed overlay check can still initialize the paired Cloud', async () => {
+  const store = memoryStore();
+  const result = await resolveSources(
+    request({ evidence: { runId: '40841847688', runAttempt: 2 } }),
+    dependencies(store),
+  );
+  assert.equal(result.sources.cloudSha, cloudSha);
+  assert.equal(store.sources.get('2.2.21').evidence.runAttempt, 2);
+});
+
+test('a non-ordinary rerun cannot initialize a missing source lock', async () => {
   const store = memoryStore();
   await assert.rejects(
     resolveSources(
-      request({ evidence: { runId: '40841847688', runAttempt: 2 } }),
-      dependencies(store, { latestCloud: () => assert.fail('must not query HEAD') }),
+      request({
+        mode: 'recovery',
+        cloudSha,
+        recoveryBaseSha: nextOss,
+        overrideReason: 'repair',
+        evidence: { runId: '40841847688', runAttempt: 2 },
+      }),
+      dependencies(store),
     ),
     /initial|first|missing/i,
   );
   assert.equal(store.sources.size, 0);
 });
 
+test('persisting a checked candidate writes it once and rejects a different winner', async () => {
+  const store = memoryStore();
+  const { sources: candidate } = await resolveSources(
+    request({ write: false }),
+    dependencies(store),
+  );
+  assert.equal(store.sources.size, 0);
+  const first = await persistSources(candidate, store);
+  assert.equal(first.hash, sourcesHash(candidate));
+  assert.deepEqual(store.sources.get('2.2.21'), candidate);
+  assert.deepEqual((await persistSources(candidate, store)).sources, candidate);
+  await assert.rejects(persistSources({ ...candidate, cloudSha: nextCloud }, store), /conflict/i);
+});
+
 test('a manual rebuild with no record fails without consulting HEAD', async () => {
   await assert.rejects(
     resolveSources(
       request({ mode: 'rebuild' }),
-      dependencies(memoryStore(), { latestCloud: () => assert.fail('must not query HEAD') }),
+      dependencies(memoryStore(), { pairedCloud: () => assert.fail('must not pair Cloud') }),
     ),
     /missing/i,
   );
@@ -134,7 +196,7 @@ test('a corrupt or wrong-version source record never falls through to HEAD', asy
     await assert.rejects(
       resolveSources(
         request(),
-        dependencies(store, { latestCloud: () => assert.fail('must not query HEAD') }),
+        dependencies(store, { pairedCloud: () => assert.fail('must not pair Cloud') }),
       ),
       /SHA|version|mismatch/i,
     );
@@ -183,7 +245,7 @@ test('an OSS-only hotfix inherits the delivered baseline instead of latest Cloud
       baseVersion: 'v2.2.21',
       baseSourcesHash: sourcesHash(source),
     }),
-    dependencies(store, { latestCloud: () => assert.fail('hotfix must not query HEAD') }),
+    dependencies(store, { pairedCloud: () => assert.fail('hotfix must not pair Cloud') }),
   );
   assert.equal(result.sources.cloudSha, cloudSha);
   assert.equal(result.sources.ossSha, nextOss);
@@ -263,11 +325,12 @@ test('a competing initializer cannot replace a different stored Cloud', async ()
 
 test('a competing initializer with identical sources reuses the winner', async () => {
   const store = memoryStore();
+  const winner = { ...source, selection: 'paired' };
   store.createSources = async () => {
-    store.sources.set('2.2.21', source);
+    store.sources.set('2.2.21', winner);
     return false;
   };
-  assert.deepEqual((await resolveSources(request(), dependencies(store))).sources, source);
+  assert.deepEqual((await resolveSources(request(), dependencies(store))).sources, winner);
 });
 
 test('partial, skipped or dry-run publication never creates delivery proof', async () => {

@@ -1,4 +1,4 @@
-import type { RecentItem } from '@lobechat/types';
+import type { RecentItem, ResourceCreatorFilter } from '@lobechat/types';
 
 import {
   createReplicaSlice,
@@ -9,7 +9,7 @@ import {
 } from '@/libs/replica';
 import { documentService } from '@/services/document';
 import { fileService } from '@/services/file';
-import { RECENT_SIDEBAR_TYPES, recentService } from '@/services/recent';
+import { recentService } from '@/services/recent';
 import { taskService } from '@/services/task';
 import { topicService } from '@/services/topic';
 import type { HomeStore } from '@/store/home/store';
@@ -70,9 +70,7 @@ const fetchRecentList = ({ limit, types = 'sidebar', view }: RecentListParams) =
       return recentService.getAll(limit, ['topic'], true, mineOnly, sharedOnly);
     }
     default: {
-      return view
-        ? recentService.getAll(limit, RECENT_SIDEBAR_TYPES, undefined, mineOnly, sharedOnly)
-        : recentService.getAll(limit, RECENT_SIDEBAR_TYPES);
+      return recentService.getAll(limit, 'sidebar', false, mineOnly, sharedOnly);
     }
   }
 };
@@ -134,8 +132,8 @@ export class RecentActionImpl {
     this.#recents = linkReplicaEntity<RecentItem>([this.#recentList]);
     this.#docsHome = createReplicaSlice(docsHomeListResource, {
       actionPrefix: n('docsHome'),
-      fetcher: async ({ tab }) =>
-        (await fileService.getDocsHomeItems(tab, DOCS_HOME_LIMIT)).map(toDocsHomeRow),
+      fetcher: async ({ tab, ...filter }) =>
+        (await fileService.getDocsHomeItems(tab, DOCS_HOME_LIMIT, filter)).map(toDocsHomeRow),
       get,
       set,
       stateKey: 'docsHomeReplica',
@@ -222,8 +220,11 @@ export class RecentActionImpl {
   };
 
   /** The Docs home list for one tab. Read it with `homeRecentSelectors.docsHome`. */
-  useFetchDocsHome = (tab: DocsHomeTab, enabled: boolean = true): ReplicaSyncResult =>
-    this.#docsHome.useSync({ tab }, { enabled });
+  useFetchDocsHome = (
+    tab: DocsHomeTab,
+    enabled: boolean = true,
+    filter?: ResourceCreatorFilter,
+  ): ReplicaSyncResult => this.#docsHome.useSync({ ...filter, tab }, { enabled });
 
   /**
    * Sidebar recents. Asks for `limit + 1` rows to know whether "view all" is

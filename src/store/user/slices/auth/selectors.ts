@@ -17,6 +17,7 @@ const username = (s: UserStore) => {
 };
 
 export const userProfileSelectors = {
+  bio: (s: UserStore): string => s.user?.bio || '',
   displayUserName: (s: UserStore): string => s.user?.fullName || username(s) || s.user?.email || '',
   email: (s: UserStore): string => s.user?.email || '',
   fullName: (s: UserStore): string => s.user?.fullName || '',

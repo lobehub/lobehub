@@ -42,6 +42,14 @@ export default {
     'You are about to delete every result in the current workspace view, including items uploaded by other members. This action cannot be undone.',
   'FileManager.actions.confirmDeleteMultiFiles':
     'You are about to delete the selected {{count}} files. Once deleted, they cannot be recovered. Please confirm your action.',
+  'FileManager.actions.confirmDeleteMultiFilesUsed':
+    'You are about to delete {{count}} items. Files still in use elsewhere: {{used}}. Deleting removes them from those places too. This cannot be undone.',
+  'FileManager.actions.confirmDeleteUsed_one':
+    'This file is still used in {{count}} place. Deleting it removes it from there too. This cannot be undone.',
+  'FileManager.actions.confirmDeleteUsed_other':
+    'This file is still used in {{count}} places. Deleting it removes it from all of them. This cannot be undone.',
+  'FileManager.actions.deleteAndRemove_one': 'Delete and remove from {{count}} place',
+  'FileManager.actions.deleteAndRemove_other': 'Delete and remove from {{count}} places',
   'FileManager.actions.confirmRemoveFromLibrary':
     "You're about to remove {{count}} selected file(s) from the knowledge base. They'll still be available in All files. Confirm to continue.",
   'FileManager.actions.copyUrl': 'Copy link',
@@ -107,7 +115,6 @@ export default {
   'FileManager.title.createdAt': 'Created at',
   'FileManager.title.size': 'Size',
   'FileManager.title.title': 'File',
-  'FileManager.title.uploader': 'Uploader',
   'FileManager.total.allSelectedCount': 'All {{count}} items are selected.',
   'FileManager.total.allSelectedFallback': 'All results are selected.',
   'FileManager.total.fileCount': 'Total {{count}} items',
@@ -129,6 +136,9 @@ export default {
     'Vector storage is full, so this file was not embedded. Upgrade your plan or delete files you no longer need to free up space, then retry.',
   'FileParsingStatus.chunks.embeddingStatus.success': 'All current text chunks have been embedded',
   'FileParsingStatus.chunks.embeddings': 'Embedding',
+  'FileParsingStatus.chunks.status.empty': '0 chunks',
+  'FileParsingStatus.chunks.status.emptyResult':
+    "Parsing finished but found no text to split into chunks, so this file can't be searched. It may be a scanned or image-only file. Convert it to text and upload it again, or retry.",
   'FileParsingStatus.chunks.status.error': 'Chunking failed',
   'FileParsingStatus.chunks.status.errorResult':
     'Chunking failed, please check and try again. Error detail:',
@@ -305,6 +315,7 @@ export default {
   'ModelSwitchPanel.providerRail': 'Model providers',
   'ModelSwitchPanel.removeFavorite': 'Remove from Favorites',
   'ModelSwitchPanel.searchPlaceholder': 'Search models...',
+  'ModelSwitchPanel.settings': 'Model settings',
   'ModelSwitchPanel.title': 'Model',
   'ModelSwitchPanel.useModelFrom': 'Use this model from:',
   'MultiImagesUpload.actions.uploadMore': 'Click or drag to upload more',

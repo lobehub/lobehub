@@ -8,13 +8,14 @@ import { useTranslation } from 'react-i18next';
 import { type FileParsingTask } from '@/types/asyncTask';
 import { AsyncTaskStatus } from '@/types/asyncTask';
 
+import { isZeroChunkResult } from './chunkResult';
 import EmbeddingStatus from './EmbeddingStatus';
 
 const styles = stylex.create({
   errorReason: {
     padding: '4px',
     borderRadius: '4px',
-    fontFamily: 'monospace',
+    fontFamily: cssVar.fontFamilyCode,
     fontSize: '12px',
     backgroundColor: cssVar.colorFillTertiary,
     backgroundImage: 'none',
@@ -46,6 +47,27 @@ const FileParsingStatus = memo<FileParsingStatusProps>(
     hideEmbeddingButton,
   }) => {
     const { t } = useTranslation(['components', 'common']);
+
+    if (isZeroChunkResult({ chunkCount, chunkingError, chunkingStatus })) {
+      return (
+        <Tooltip
+          styles={{ root: { maxWidth: 340, pointerEvents: 'none' } }}
+          title={t('FileParsingStatus.chunks.status.emptyResult')}
+        >
+          <Tag className={className} color={'warning'} variant={'filled'}>
+            {t('FileParsingStatus.chunks.status.empty')}{' '}
+            <Icon
+              icon={RotateCwIcon}
+              style={{ cursor: 'pointer' }}
+              title={t('retry', { ns: 'common' })}
+              onClick={() => {
+                onErrorClick?.('chunking');
+              }}
+            />
+          </Tag>
+        </Tooltip>
+      );
+    }
 
     switch (chunkingStatus) {
       case AsyncTaskStatus.Processing: {

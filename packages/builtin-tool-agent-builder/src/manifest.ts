@@ -89,12 +89,12 @@ export const AgentBuilderManifest: BuiltinToolManifest = {
             properties: {
               chatConfig: {
                 description:
-                  'Chat configuration settings (historyCount, enableHistoryCount, enableCompressHistory, enableStreaming, enableReasoning)',
+                  'Chat configuration settings (historyCount, enableHistoryCount, enableCompressHistory, enableStreaming, enableReasoning, speakingStyle)',
                 type: 'object',
               },
               model: {
                 description:
-                  'The AI model identifier (e.g., "gpt-4o", "gpt-4o-mini", "claude-3-5-sonnet-20241022", "gemini-1.5-pro")',
+                  'The AI model identifier, exactly as getAvailableModels returns it. Set provider together with it.',
                 type: 'string',
               },
               openingMessage: {
@@ -104,7 +104,7 @@ export const AgentBuilderManifest: BuiltinToolManifest = {
               },
               openingQuestions: {
                 description:
-                  'Array of suggested opening questions. Set to empty array to remove all.',
+                  'Array of suggested opening questions. Mark a part the user must fill in as [[hint]], at most two per question, e.g. "Review the source code of [[repository URL or local path]]". Set to empty array to remove all.',
                 items: { type: 'string' },
                 type: 'array',
               },
@@ -132,10 +132,6 @@ export const AgentBuilderManifest: BuiltinToolManifest = {
             properties: {
               avatar: {
                 description: 'Agent avatar (emoji or image URL)',
-                type: 'string',
-              },
-              backgroundColor: {
-                description: 'Background color for the agent card',
                 type: 'string',
               },
               description: {

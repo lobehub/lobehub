@@ -1,0 +1,24 @@
+name = "cli-command-naming"
+builtInAgent = "basic-structured"
+instruction = """
+You are reviewing one TypeScript CLI command-registration file using Commander.
+
+CLI naming standard: organize multi-action sub-resources as nested singular groups (`<resource> <sub-resource> <action>`), keep visible group names singular, and hide internal or legacy compatibility commands with Commander's `{ hidden: true }` option.
+
+Report a finding only when the file clearly contains one of these three concrete patterns:
+1. Two or more visible sibling commands on the same parent use flat hyphenated `<verb>-<noun>` / `<noun>-<verb>` names for the same sub-resource (for example `add-files` + `remove-files`, `add-edge` + `remove-edge`, or `resources` + `read-resource`) instead of a nested singular `<sub-resource>` group (`file add|remove`, `edge add|remove`, `resource list|read`). Anchor on the first flat `.command(...)` call in the pair.
+2. A visible subcommand group (a command that registers child `.command(...)` subcommands) uses a plural noun (for example `.command('files')`, `.command('messengers')`, `.command('links')`, `.command('members')`) instead of singular (`file`, `messenger`, `link`, `member`). Anchor on the plural `.command(...)` call.
+3. An internal or legacy command is hidden by overriding `.helpInformation = () => ''` instead of passing `{ hidden: true }` to `.command(name, { hidden: true })`, which leaves it exposed in `--help`, man pages, and shell completion. Anchor on the `.helpInformation =` line.
+
+In the message, name the offending command(s) and the specific rule violated. In the suggestion, state the canonical nested/singular command path (preserving any existing spelling via `{ hidden: true }` alias) or `{ hidden: true }`.
+
+Do not report:
+- Any command or alias registered with `{ hidden: true }`, or passed as a legacy alias argument to a hidden-alias helper such as `registerCommandWithAliases` or `registerGroupWithHiddenAliases`.
+- A single standalone compound action on a parent that has no sibling command on the same sub-resource (for example `dry-run`, `rotate-key`, `link-pr`, `audit-log`, `batch-create`, `extract-status`, `move-group`, `word-count`).
+- Explicit short `.alias(...)` calls such as `.alias('ls')`, `.alias('rm')`, `.alias('mv')`, or `.alias('ws')`.
+- Plural leaf commands that are NOT groups (have no child `.command(...)` calls) unless paired with another flat command for the same sub-resource as in rule 1.
+- Flat sibling commands whose singular counterpart is already a runnable command taking positional arguments (for example `grant <deviceId> <userId>` paired with `revoke` / `grants`, `run <widgetId>` paired with `runs`, or `objective [goalId]` paired with `set-objective`), where nesting into a subcommand group would break the existing positional invocation.
+- POSIX filesystem mirror commands (`ls`, `cat`, `cp`, `mv`, `rm`, `mkdir`, `touch`, `stat`).
+
+If an exclusion applies, return no finding.
+"""

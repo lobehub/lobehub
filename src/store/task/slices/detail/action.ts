@@ -2,6 +2,7 @@ import type { TaskDetailActivity, TaskDetailActivityAuthor, TaskDetailData } fro
 import {
   clearTaskReposSelection,
   readTaskExecutionConfig,
+  TASK_RUN_SKIPPED_STATUS,
   toTaskExecutionConfigPatch,
 } from '@lobechat/types';
 import { toast } from '@lobehub/ui';
@@ -395,7 +396,9 @@ export class TaskDetailSliceActionImpl {
         activity.type === 'topic' &&
         activity.id &&
         activity.operationId &&
-        ['completed', 'failed', 'canceled', 'timeout'].includes(activity.status ?? '') &&
+        ['completed', 'failed', 'canceled', TASK_RUN_SKIPPED_STATUS, 'timeout'].includes(
+          activity.status ?? '',
+        ) &&
         activity.runningOperation?.operationId !== activity.operationId,
     );
     if (terminalActivities?.length) {
@@ -403,8 +406,9 @@ export class TaskDetailSliceActionImpl {
       for (const activity of terminalActivities) {
         getChatStoreState().reconcileServerOperation({
           operationId: activity.operationId!,
+          // A skipped run finished cleanly too — it just had nothing to do.
           status:
-            activity.status === 'completed'
+            activity.status === 'completed' || activity.status === TASK_RUN_SKIPPED_STATUS
               ? 'completed'
               : activity.status === 'canceled'
                 ? 'cancelled'

@@ -3,15 +3,23 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
+import { onFileVisibilityChanged } from '@/business/server/workFiles';
 import { DocumentModel } from '@/database/models/document';
 import { FileModel } from '@/database/models/file';
 import { router } from '@/libs/trpc/lambda';
+import { assertValidFileParent } from '@/server/services/document/parentGuard';
 import { stripAgentShareFileProvenance } from '@/types/files';
 
 import { assertFileNotInRestrictedKnowledgeBase } from '../_helpers/knowledgeBaseAccess';
 import { fileProcedure, resolveAccessibleParentDocument } from './procedures';
 
 export const updateRouter = router({
+  /** 存到云盘: the caller's own attachments become library material; returns the ids that moved. */
+  moveFilesToLibrary: fileProcedure
+    .use(withScopedPermission('file:update'))
+    .input(z.object({ ids: z.array(z.string()).min(1).max(200) }))
+    .mutation(({ ctx, input }) => ctx.fileModel.moveToLibrary([...new Set(input.ids)])),
+
   updateFile: fileProcedure
     .use(withScopedPermission('file:update'))
     .input(
@@ -32,7 +40,12 @@ export const updateRouter = router({
       // Resolve parentId if it's a slug (otherwise use as-is)
       let resolvedParentId: string | null | undefined = parentId;
       if (parentId) {
-        resolvedParentId = (await resolveAccessibleParentDocument(ctx, parentId)).id;
+        const parent = await resolveAccessibleParentDocument(ctx, parentId);
+        // `syncFromFile` below copies this parent onto the file's own page(s),
+        // which the library tree is read from: a file filed under its own page
+        // (or anything below it) would strand that page's subtree.
+        await assertValidFileParent(ctx.documentModel, { fileId: id, parent });
+        resolvedParentId = parent.id;
       }
 
       const updates: Parameters<typeof ctx.fileModel.update>[1] = {};
@@ -95,6 +108,10 @@ export const updateRouter = router({
       if (file.visibility === 'public') return { success: true };
 
       await ctx.fileModel.publishToWorkspace(input.id);
+      await onFileVisibilityChanged(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+        { fileId: input.id, visibility: 'public' },
+      );
       return { success: true };
     }),
   /**
@@ -130,6 +147,10 @@ export const updateRouter = router({
       if (file.visibility === input.visibility) return { success: true };
 
       await ctx.fileModel.setVisibility(input.id, input.visibility);
+      await onFileVisibilityChanged(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+        { fileId: input.id, visibility: input.visibility },
+      );
       return { success: true };
     }),
 });

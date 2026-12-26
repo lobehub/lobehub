@@ -88,14 +88,11 @@ describe('settleOrphanRuns', () => {
 });
 
 describe('createOrphanRunSweeper', () => {
-  it('settles wrappers that die while the daemon lives only when enabled', () => {
+  it('settles wrappers that die while the daemon lives', () => {
     onUnsettledAgentRunExit(undefined);
-    const interrupt = vi.fn();
-
-    createOrphanRunSweeper({ enabled: false, info: vi.fn(), interrupt });
     expect(canSettleUnsettledAgentRunExit()).toBe(false);
 
-    createOrphanRunSweeper({ enabled: true, info: vi.fn(), interrupt });
+    createOrphanRunSweeper({ info: vi.fn(), interrupt: vi.fn() });
     expect(canSettleUnsettledAgentRunExit()).toBe(true);
     onUnsettledAgentRunExit(undefined);
   });

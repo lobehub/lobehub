@@ -295,11 +295,10 @@ describe('UserModel', () => {
     });
 
     it('should calculate correct duration for existing user', async () => {
-      // Mock the current date
-      const now = new Date('2024-01-15');
-      vi.setSystemTime(now);
+      // Local times: the result is formatted in the time zone of the machine.
+      vi.setSystemTime(new Date(2024, 0, 15, 12));
 
-      const createdAt = new Date('2024-01-10'); // 5 days ago
+      const createdAt = new Date(2024, 0, 10, 12); // 5 days ago
       await serverDB.insert(users).values({
         id: userId,
         createdAt,
@@ -312,8 +311,6 @@ describe('UserModel', () => {
         duration: 6, // 5 days difference + 1
         updatedAt: '2024-01-15',
       });
-
-      vi.useRealTimers();
     });
   });
 

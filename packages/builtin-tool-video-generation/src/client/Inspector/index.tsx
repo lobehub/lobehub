@@ -1,57 +1,11 @@
 'use client';
 
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspector, BuiltinInspectorProps } from '@lobechat/types';
-import { createStaticStyles, cx } from '@lobehub/ui';
-import { Clapperboard, ListTree, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { highlightTextStyles, inspectorTextStyles, shinyTextStyles } from '@/styles';
-
 import { VideoGenerationApiName } from '../../types';
-
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  chip: css`
-    overflow: hidden;
-    display: inline-flex;
-    flex-shrink: 0;
-    align-items: center;
-
-    max-width: 132px;
-    padding-block: 2px;
-    padding-inline: 7px;
-    border-radius: 999px;
-
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 12px;
-    color: ${cssVar.colorTextSecondary};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-
-    background: ${cssVar.colorFillTertiary};
-  `,
-  icon: css`
-    flex-shrink: 0;
-    color: ${cssVar.colorTextDescription};
-  `,
-  label: css`
-    flex-shrink: 0;
-    color: ${cssVar.colorText};
-  `,
-  prompt: css`
-    overflow: hidden;
-    display: inline-block;
-
-    max-width: 320px;
-
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  root: css`
-    flex-wrap: wrap;
-    gap: 4px;
-  `,
-}));
 
 const stringValue = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
 
@@ -64,23 +18,11 @@ interface VideoGenerationInspectorArgs {
   provider?: unknown;
 }
 
-const apiMeta = {
-  [VideoGenerationApiName.generateVideo]: {
-    defaultLabel: 'Generate video',
-    Icon: Clapperboard,
-  },
-  [VideoGenerationApiName.getVideoGenerationStatus]: {
-    defaultLabel: 'Check video status',
-    Icon: RefreshCw,
-  },
-  [VideoGenerationApiName.getVideoModelParameters]: {
-    defaultLabel: 'Inspect model parameters',
-    Icon: SlidersHorizontal,
-  },
-  [VideoGenerationApiName.listVideoModels]: {
-    defaultLabel: 'List video models',
-    Icon: ListTree,
-  },
+const defaultLabels = {
+  [VideoGenerationApiName.generateVideo]: 'Generate video',
+  [VideoGenerationApiName.getVideoGenerationStatus]: 'Check video status',
+  [VideoGenerationApiName.getVideoModelParameters]: 'Inspect model parameters',
+  [VideoGenerationApiName.listVideoModels]: 'List video models',
 };
 
 const VideoGenerationInspector = memo<BuiltinInspectorProps<VideoGenerationInspectorArgs, unknown>>(
@@ -91,32 +33,25 @@ const VideoGenerationInspector = memo<BuiltinInspectorProps<VideoGenerationInspe
     const model = stringValue(currentArgs.model);
     const prompt = stringValue(currentArgs.prompt);
     const generationId = stringValue(currentArgs.generationId);
-    const meta = apiMeta[apiName as VideoGenerationApiName] ?? apiMeta.generateVideo;
-    const label = t(`builtins.lobe-video-generation.apiName.${apiName}`, {
-      defaultValue: meta.defaultLabel,
+    const defaultLabel =
+      defaultLabels[apiName as VideoGenerationApiName] ?? defaultLabels.generateVideo;
+    const label = t(`builtins.builtin-video-generation.apiName.${apiName}`, {
+      defaultValue: defaultLabel,
     });
-    const Icon = meta.Icon;
 
     return (
-      <div className={cx(inspectorTextStyles.root, styles.root)}>
-        <Icon className={styles.icon} size="1em" />
-        <span
-          className={cx(
-            styles.label,
-            (isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText,
-          )}
-        >
-          {label}
-        </span>
-        {apiName === VideoGenerationApiName.generateVideo && prompt && (
-          <span className={cx(highlightTextStyles.primary, styles.prompt)}>{prompt}</span>
-        )}
-        {provider && <span className={styles.chip}>{provider}</span>}
-        {model && <span className={styles.chip}>{model}</span>}
-        {apiName === VideoGenerationApiName.getVideoGenerationStatus && generationId && (
-          <span className={styles.chip}>{compactId(generationId)}</span>
-        )}
-      </div>
+      <InspectorRow
+        active={isArgumentsStreaming || isLoading}
+        meta={[model, provider]}
+        title={label}
+        subject={
+          apiName === VideoGenerationApiName.generateVideo
+            ? prompt
+            : apiName === VideoGenerationApiName.getVideoGenerationStatus &&
+              generationId &&
+              compactId(generationId)
+        }
+      />
     );
   },
 );

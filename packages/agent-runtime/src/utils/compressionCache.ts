@@ -4,6 +4,8 @@ import type { MessagePromptCache } from '@lobechat/types';
 import type { CompressionCacheSignal } from '../types';
 
 interface CacheTimingMessage {
+  /** Folded steps of an `assistantGroup` row, each with its own row time. */
+  children?: ReadonlyArray<{ createdAt?: unknown }> | null;
   createdAt?: unknown;
   id?: string;
   metadata?: { promptCache?: MessagePromptCache } | null;
@@ -89,4 +91,44 @@ export const resolveCompressionCacheSignal = ({
     ttlMs: fallbackTtlMs,
     warm: !switchedModel && gapMs >= 0 && gapMs <= fallbackTtlMs,
   };
+};
+
+/**
+ * Milliseconds since the latest request this conversation is known to have
+ * made, erring toward a short gap (a warm verdict). Use it where a wrong cold
+ * verdict costs money, e.g. compressing early on an expired cache.
+ *
+ * Unlike {@link resolveCompressionCacheSignal}, which reads one timestamp of the
+ * latest assistant row and errs toward cold, this takes the newest of its
+ * `promptCache.requestStartedAt`, its `createdAt`, and the `createdAt` of every
+ * folded step. A group row keeps the `promptCache` of the last step that recorded
+ * one, so a later step on an automatically caching provider (which records none
+ * without a cache hit) would otherwise look stale.
+ *
+ * `undefined` without an earlier assistant row or any timestamp on it.
+ */
+export const resolveLatestRequestGapMs = ({
+  messages,
+  now = Date.now(),
+  pendingAssistantId,
+}: {
+  messages: readonly CacheTimingMessage[];
+  now?: number;
+  pendingAssistantId?: string;
+}): number | undefined => {
+  const lastAssistant = messages.findLast(
+    (message) =>
+      REQUEST_ROLES.has(message?.role ?? '') &&
+      (!pendingAssistantId || message.id !== pendingAssistantId),
+  );
+  if (!lastAssistant) return undefined;
+
+  const stamps = [
+    lastAssistant.metadata?.promptCache?.requestStartedAt,
+    toEpochMs(lastAssistant.createdAt),
+    ...(lastAssistant.children ?? []).map((child) => toEpochMs(child?.createdAt)),
+  ].filter((stamp): stamp is number => typeof stamp === 'number' && Number.isFinite(stamp));
+  if (stamps.length === 0) return undefined;
+
+  return now - Math.max(...stamps);
 };

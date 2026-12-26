@@ -1,9 +1,14 @@
 'use client';
 
-import type { SidebarAgentItem } from '@lobechat/types';
 import { useEffect, useState } from 'react';
 
-import { coverImageSrc, sampledImageColor, sampleImageColor, seedCoverColor } from './coverColor';
+import {
+  type AgentCoverSource,
+  coverImageSrc,
+  sampledImageColor,
+  sampleImageColor,
+  seedCoverColor,
+} from './coverColor';
 
 /**
  * Cover color of a badge-wall card, in order of preference: the avatar
@@ -15,7 +20,7 @@ import { coverImageSrc, sampledImageColor, sampleImageColor, seedCoverColor } fr
  * the card shows a profile cover image instead (`hasCoverImage`), which needs none.
  */
 export const useAgentCoverColor = (
-  item: SidebarAgentItem,
+  item: AgentCoverSource,
   picked?: string,
   hasCoverImage?: boolean,
 ): string | undefined => {

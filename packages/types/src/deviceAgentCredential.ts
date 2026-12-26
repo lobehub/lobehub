@@ -1,16 +1,18 @@
 /**
  * Provider credentials a server installs on a connected device so the
- * heterogeneous agents there (Claude Code, Codex) run with them instead of a
- * local interactive login. The device-control RPCs `installAgentCredential`,
- * `removeAgentCredential` and `checkAgentCredential` carry these shapes.
+ * heterogeneous agents there (Claude Code, Codex, Antigravity) run with them
+ * instead of a local interactive login. The device-control RPCs
+ * `installAgentCredential`, `removeAgentCredential` and `checkAgentCredential`
+ * carry these shapes.
  */
 
 /** Heterogeneous agents that accept an installed credential. */
-export type DeviceAgentCredentialProvider = 'claude-code' | 'codex';
+export type DeviceAgentCredentialProvider = 'antigravity' | 'claude-code' | 'codex';
 
 export const DEVICE_AGENT_CREDENTIAL_PROVIDERS: readonly DeviceAgentCredentialProvider[] = [
   'claude-code',
   'codex',
+  'antigravity',
 ];
 
 /**
@@ -21,10 +23,13 @@ export const DEVICE_AGENT_CREDENTIAL_PROVIDERS: readonly DeviceAgentCredentialPr
  *   `CLAUDE_CODE_OAUTH_TOKEN`. `expiresAt` is an ISO date; once it passes the
  *   device refuses runs instead of falling back to another login.
  * - `codex-auth-json`: the full contents of a Codex `auth.json`.
+ * - `antigravity-oauth-token`: the full contents of an Antigravity CLI
+ *   `antigravity-oauth-token` JSON file.
  */
 export type DeviceAgentCredentialSecret =
   | { expiresAt: string; token: string; type: 'claude-oauth-token' }
-  | { authJson: string; type: 'codex-auth-json' };
+  | { authJson: string; type: 'codex-auth-json' }
+  | { tokenJson: string; type: 'antigravity-oauth-token' };
 
 /** A Claude Code OAuth token for one run, handed to the CLI as `CLAUDE_CODE_OAUTH_TOKEN`. */
 export interface AgentRunClaudeOAuthSecret {
@@ -52,6 +57,38 @@ export interface AgentRunAnthropicRelaySecret {
 export type AgentRunCredentialSecret = AgentRunAnthropicRelaySecret | AgentRunClaudeOAuthSecret;
 
 /**
+ * An OpenAI Responses-compatible relay for one Codex run: the CLI sends its
+ * model requests to `baseUrl` (the API root, e.g. `https://relay.example/v1`)
+ * with `token`, through a provider the device defines for that run only. The
+ * relay authenticates upstream with a credential the device never holds.
+ */
+export interface AgentRunOpenAIRelaySecret {
+  /** Relay API root Codex uses as its provider `base_url`. */
+  baseUrl: string;
+  /** ISO date the run token stops working; once it passes the device refuses the run. */
+  expiresAt: string;
+  token: string;
+  type: 'openai-relay';
+}
+
+/**
+ * A Gemini-compatible relay for one Antigravity run: the CLI sends its model
+ * requests to `baseUrl` with `token` (`GOOGLE_GEMINI_BASE_URL` /
+ * `GEMINI_API_KEY`) through an isolated `--gemini-dir` pinned to
+ * `modelProvider: "gemini"`, and the relay authenticates upstream with a
+ * credential the device never holds. `token` only works through that relay
+ * and only while the run lasts.
+ */
+export interface AgentRunGeminiRelaySecret {
+  /** Relay origin (and optional path prefix) Antigravity CLI uses as `GOOGLE_GEMINI_BASE_URL`. */
+  baseUrl: string;
+  /** ISO date the run token stops working; once it passes the device refuses the run. */
+  expiresAt: string;
+  token: string;
+  type: 'gemini-relay';
+}
+
+/**
  * A credential the server hands one agent run instead of installing it on the
  * device. The device uses it for that run only: it is never written to disk,
  * logged, or echoed back, and it outranks an installed credential and Claude
@@ -59,10 +96,10 @@ export type AgentRunCredentialSecret = AgentRunAnthropicRelaySecret | AgentRunCl
  * type the device does not know: an older client never falls back to another
  * login.
  */
-export interface AgentRunCredential {
-  provider: 'claude-code';
-  secret: AgentRunCredentialSecret;
-}
+export type AgentRunCredential =
+  | { provider: 'claude-code'; secret: AgentRunCredentialSecret }
+  | { provider: 'codex'; secret: AgentRunOpenAIRelaySecret }
+  | { provider: 'antigravity'; secret: AgentRunGeminiRelaySecret };
 
 export interface InstallAgentCredentialParams {
   provider: DeviceAgentCredentialProvider;

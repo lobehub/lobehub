@@ -23,6 +23,8 @@ export interface CrawlUniformResult {
 }
 
 export interface CrawlSinglePageQuery {
+  /** Omit on initial fetch. Any explicit 1-based line number is a read-only continuation. */
+  offset?: number;
   url: string;
 }
 

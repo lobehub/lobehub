@@ -135,7 +135,7 @@ const SideBarHeaderLayout = memo<SideBarHeaderLayoutProps>(
       >
         {leftContent}
         <Flexbox horizontal align={'center'} flex={'none'} gap={2} justify={'flex-end'}>
-          {showTogglePanelButton && <ToggleLeftPanelButton />}
+          {showTogglePanelButton && <ToggleLeftPanelButton drawerOnly />}
           {right}
         </Flexbox>
       </Flexbox>

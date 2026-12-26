@@ -1,6 +1,7 @@
 import { SdkError, SdkErrorCode, SdkHttpError } from '@modelcontextprotocol/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
+import type { McpMediaUploader } from './content';
 import { DeviceMcpRuntime } from './runtime';
 
 interface StdioToolInput {
@@ -50,7 +51,7 @@ const makeClientInstance = (label: string) => ({
 });
 
 /** Drives the runtime with the call shapes the device hosts send it. */
-const createHarness = (uploadMedia: ReturnType<typeof vi.fn>) => {
+const createHarness = (uploadMedia: Mock<McpMediaUploader>) => {
   const runtime = new DeviceMcpRuntime({
     getMediaUrl: async (key) => `https://files.test/${key}`,
     uploadMedia,
@@ -87,13 +88,13 @@ const createHarness = (uploadMedia: ReturnType<typeof vi.fn>) => {
 
 describe('DeviceMcpRuntime stdio session reuse (T-801 stateful MCP servers)', () => {
   let ctr: ReturnType<typeof createHarness>;
-  let uploadMedia: ReturnType<typeof vi.fn>;
+  let uploadMedia: Mock<McpMediaUploader>;
 
   beforeEach(() => {
     vi.clearAllMocks();
     vi.resetAllMocks();
     mcpClientMocks.mockReset();
-    uploadMedia = vi.fn(async ({ path }: { path: string }) => path);
+    uploadMedia = vi.fn<McpMediaUploader>(async ({ path }) => path);
     ctr = createHarness(uploadMedia);
   });
 

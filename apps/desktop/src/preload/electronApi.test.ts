@@ -25,8 +25,8 @@ vi.mock('electron', () => ({
   },
 }));
 
-vi.mock('@electron-toolkit/preload', () => ({
-  electronAPI: mockElectronAPI,
+vi.mock('./electronBridge', () => ({
+  electronBridge: mockElectronAPI,
 }));
 
 // Mock the invoke and streamer modules

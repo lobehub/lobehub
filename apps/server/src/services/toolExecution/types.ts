@@ -184,6 +184,11 @@ export interface RunAgentFiles {
 export interface ToolExecutionContext {
   abortSignal?: AbortSignal;
   /**
+   * Whether the calling client renders structured recovery cards for failed
+   * image-generation tool results (`image_tool_error_card` stream feature).
+   */
+  acceptsImageToolErrorCard?: boolean;
+  /**
    * Skills activated so far in the conversation (activateSkill /
    * activateTools tool results), extracted by the runtime executors from the
    * operation's message history — the server-side equivalent of the client
@@ -213,7 +218,7 @@ export interface ToolExecutionContext {
   agentId?: string;
   /**
    * Server-side "call agent member" runner, injected per tool call by the agent
-   * runtime for group orchestration. The `lobe-group-management` server tool
+   * runtime for group orchestration. The `builtin-group-management` server tool
    * calls `agentMember.run(...)` to fork member op(s) and returns a `deferred`
    * result; the member barrier backfills + resumes/finishes the parked supervisor.
    */
@@ -247,6 +252,11 @@ export interface ToolExecutionContext {
    * `null` when the agent is missing or not visible to the caller.
    */
   agentVisibility?: 'private' | 'public' | null;
+  /**
+   * A private agent runs as its owner for a colleague who asked it in a Channel. Shell commands
+   * then get none of the owner's sign-ins (`lh`, `lark-cli`), which reach their whole account.
+   */
+  answersSomeoneElse?: boolean;
   /**
    * The assistant message that carries this tool call (the runtime's
    * `payload.parentMessageId`). Distinct from `messageId`, which is the source
@@ -340,6 +350,8 @@ export interface ToolExecutionContext {
   groupId?: string | null;
   /** Eval trials must run on isolated Memory; set even when the scope is missing. */
   isEval?: boolean;
+  /** Bind this dispatch to the same isolated visitor topic as the parent run. */
+  isolatedVisitorUserId?: string;
   /** Whether this tool call is executing inside an isolated sub-agent run. */
   isSubAgent?: boolean;
   /**
@@ -366,6 +378,11 @@ export interface ToolExecutionContext {
   /** Source user message ID used by Agent Signal procedure suppression. */
   messageId?: string;
   /**
+   * Model driving this run (`state.modelRuntimeConfig.model`). Device commands
+   * export it as `LOBEHUB_MODEL`.
+   */
+  model?: string;
+  /**
    * Sink for a Work-registration intent produced as a side-effect inside a tool
    * runtime (e.g. the agentDocuments runtime, whose registration is decoupled
    * from the returned tool result). The builtin executor installs this collector
@@ -390,6 +407,11 @@ export interface ToolExecutionContext {
     name: string;
     source?: 'device' | 'project';
   }[];
+  /**
+   * Provider of {@link model} (`state.modelRuntimeConfig.provider`). Device
+   * commands export it as `LOBEHUB_PROVIDER`.
+   */
+  provider?: string;
   /** Root AI runtime operation ID used to aggregate artifacts produced by one run. */
   rootOperationId?: string;
   /**
@@ -474,6 +496,11 @@ export interface ToolExecutionResult {
   /** Structured unavailable-device context preserved through the runtime error envelope. */
   errorData?: DeviceUnavailableErrorData;
   state?: Record<string, any>;
+  /**
+   * Whether to stop the agent loop after this tool result instead of scheduling
+   * a follow-up LLM step.
+   */
+  stop?: boolean;
   success: boolean;
   /**
    * The tool message this call already created for itself; the agent runtime
