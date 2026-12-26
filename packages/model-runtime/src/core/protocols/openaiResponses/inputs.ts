@@ -16,6 +16,32 @@ export interface ConvertOpenAIResponseInputsOptions extends ConvertMessageConten
   toolAnchors?: ResponsesToolAnchors;
 }
 
+const extractAssistantTextContent = (
+  content: OpenAIChatMessage['content'],
+): string | Array<Record<string, unknown>> | undefined => {
+  if (typeof content === 'string') {
+    return content.trim().length > 0 ? content : undefined;
+  }
+
+  if (!Array.isArray(content)) return undefined;
+
+  const textParts = content
+    .map((part) => {
+      if (isInternalThinkingContentPart(part as OpenAICompatibleContentPart)) {
+        return undefined;
+      }
+
+      if (part.type === 'text' && typeof part.text === 'string' && part.text.trim().length > 0) {
+        return { ...part, type: 'output_text' };
+      }
+
+      return undefined;
+    })
+    .filter((part): part is NonNullable<typeof part> => part !== undefined);
+
+  return textParts.length > 0 ? textParts : undefined;
+};
+
 export const convertOpenAIResponseInputs = async (
   messages: OpenAIChatMessage[],
   options?: ConvertOpenAIResponseInputsOptions,
@@ -97,6 +123,22 @@ export const convertOpenAIResponseInputs = async (
 
       // if message is assistant messages with tool calls , transform it to function type item
       if (message.role === 'assistant' && message.tool_calls && message.tool_calls?.length > 0) {
+        const assistantContent = extractAssistantTextContent(message.content);
+        if (assistantContent !== undefined) {
+          const {
+            model: _model,
+            provider: _provider,
+            reasoning: _reasoning,
+            tool_calls: _toolCalls,
+            toolsAdded: _toolsAdded,
+            ...responseMessage
+          } = message;
+          items.push({
+            ...responseMessage,
+            content: assistantContent,
+          } as OpenAI.Responses.ResponseInputItem);
+        }
+
         const toolCalls = strictToolPairing
           ? message.tool_calls.filter((tool) => !!tool.id && pairedToolOutputIds.has(tool.id))
           : message.tool_calls;
