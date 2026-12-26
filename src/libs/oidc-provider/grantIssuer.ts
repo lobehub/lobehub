@@ -1,5 +1,3 @@
-import type { IncomingMessage } from 'node:http';
-
 import Provider from 'oidc-provider';
 
 import { oidcIssuerUrl } from './issuer';
@@ -20,12 +18,10 @@ import { oidcIssuerUrl } from './issuer';
 export const GRANT_ISSUER_KEY = 'lobeIssuer';
 
 const GRANT_ISSUERS = Symbol('lobe.oidc.grantIssuers');
-const REQUEST_ISSUER = Symbol('lobe.oidc.requestIssuer');
 
 type IssuerContext = {
   [GRANT_ISSUERS]?: Map<string, string>;
   oidc?: { entities?: { Grant?: { jti?: string } } };
-  req?: { [REQUEST_ISSUER]?: string };
 };
 
 /** The issuer a stored grant belongs to. Grants stored before the issuer was recorded are ours. */
@@ -50,15 +46,7 @@ export const rememberGrantIssuer = (grantId: string, data: Record<string, unknow
   (ctx[GRANT_ISSUERS] ??= new Map()).set(grantId, grantIssuerOf(data));
 };
 
-/** Pins the issuer of one request before the provider sees it (discovery on the old origin). */
-export const setRequestIssuer = (req: IncomingMessage, issuer: string) => {
-  (req as IssuerContext['req'] & IncomingMessage)[REQUEST_ISSUER] = issuer;
-};
-
 export const issuerForContext = (ctx: IssuerContext | undefined, fallback: string): string => {
-  const pinned = ctx?.req?.[REQUEST_ISSUER];
-  if (pinned) return pinned;
-
   const grantId = ctx?.oidc?.entities?.Grant?.jti;
   return (grantId && ctx?.[GRANT_ISSUERS]?.get(grantId)) || fallback;
 };
