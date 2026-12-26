@@ -48,6 +48,7 @@ import MetaProvider from './meta';
 import MinimaxProvider from './minimax';
 import MinimaxCodingPlanProvider from './minimaxCodingPlan';
 import MistralProvider from './mistral';
+import ModelPopProvider from './modelpop';
 import ModelScopeProvider from './modelscope';
 import MoonshotProvider from './moonshot';
 import NebiusProvider from './nebius';
@@ -192,6 +193,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   NovitaProvider,
   PPIOProvider,
   Ai302Provider,
+  ModelPopProvider,
   NvidiaProvider,
   TogetherAIProvider,
   TypeSafeProvider,
@@ -374,6 +376,7 @@ export { default as MetaProviderCard } from './meta';
 export { default as MinimaxProviderCard } from './minimax';
 export { default as MinimaxCodingPlanProviderCard } from './minimaxCodingPlan';
 export { default as MistralProviderCard } from './mistral';
+export { default as ModelPopProviderCard } from './modelpop';
 export { default as ModelScopeProviderCard } from './modelscope';
 export { default as MoonshotProviderCard } from './moonshot';
 export { default as NebiusProviderCard } from './nebius';
