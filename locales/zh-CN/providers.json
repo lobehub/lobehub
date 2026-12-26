@@ -11,6 +11,7 @@
   "baichuan.description": "百川智能专注于基础模型研发，具备强大的中文知识理解、长文本处理与创意生成能力。其模型（如百川4、百川3 Turbo、百川3 Turbo 128k）针对不同场景优化，性价比高。",
   "bailiancodingplan.description": "阿里云百炼编程计划是一项专用的 AI 编程服务，通过专属端点提供来自通义千问、智谱、Kimi 和 MiniMax 的编程优化模型。",
   "bedrock.description": "Amazon Bedrock 为企业提供先进的语言与视觉模型，包括 Anthropic Claude 和 Meta Llama 3.1，涵盖轻量级到高性能选项，支持文本、对话与图像任务。",
+  "bf16.description": "bf16.ai 提供统一的 OpenAI 兼容 API，支持多款无审查开源权重语言与多模态模型，具备智能路由、推理、视觉理解与工具调用能力。",
   "bfl.description": "一家前沿 AI 研究实验室，致力于构建未来的视觉基础设施。",
   "cerebras.description": "Cerebras 是基于其 CS-3 系统构建的推理平台，专注于超低延迟和高吞吐量的大模型服务，适用于代码生成和智能体等实时任务。",
   "chatgpt.description": "通过 Codex 使用包含在您的 ChatGPT 订阅中的模型，无需 OpenAI 平台 API 密钥。",

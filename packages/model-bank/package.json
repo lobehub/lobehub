@@ -24,6 +24,7 @@
     "./baichuan": "./src/aiModels/baichuan.ts",
     "./bailianCodingPlan": "./src/aiModels/bailianCodingPlan.ts",
     "./bedrock": "./src/aiModels/bedrock.ts",
+    "./bf16": "./src/aiModels/bf16.ts",
     "./bfl": "./src/aiModels/bfl.ts",
     "./cerebras": "./src/aiModels/cerebras.ts",
     "./chatGPT": "./src/aiModels/chatGPT.ts",

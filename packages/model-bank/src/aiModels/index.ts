@@ -13,6 +13,7 @@ import { default as azureai } from './azureai';
 import { default as baichuan } from './baichuan';
 import { default as bailiancodingplan } from './bailianCodingPlan';
 import { default as bedrock } from './bedrock';
+import { default as bf16 } from './bf16';
 import { default as bfl } from './bfl';
 import { default as cerebras } from './cerebras';
 import { default as chatgpt } from './chatGPT';
@@ -131,6 +132,7 @@ const staticModelMap: ModelsMap = {
   baichuan,
   bailiancodingplan,
   bedrock,
+  bf16,
   bfl,
   cerebras,
   chatgpt,
@@ -275,6 +277,7 @@ export { default as azureai } from './azureai';
 export { default as baichuan } from './baichuan';
 export { default as bailiancodingplan } from './bailianCodingPlan';
 export { default as bedrock } from './bedrock';
+export { default as bf16 } from './bf16';
 export { default as bfl } from './bfl';
 export { default as cerebras } from './cerebras';
 export { default as chatgpt } from './chatGPT';
