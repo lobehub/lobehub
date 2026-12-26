@@ -106,8 +106,9 @@ export const matchesTimeRange = (
 };
 
 /** A Channel run topic is named by its title, or the request that started it. */
-export const channelRunTopicTitle = (topic: ChannelRunTopic): string | null =>
-  topic.title?.trim() || topic.preview?.trim() || null;
+export const channelRunTopicTitle = (
+  topic: Pick<ChannelRunTopic, 'preview' | 'title'>,
+): string | null => topic.title?.trim() || topic.preview?.trim() || null;
 
 /**
  * A Channel run topic under the topic status tabs: it cannot be archived or completed, so it

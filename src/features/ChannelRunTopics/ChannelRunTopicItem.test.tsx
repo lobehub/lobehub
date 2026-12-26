@@ -1,7 +1,7 @@
 /**
  * @vitest-environment happy-dom
  */
-import type { ChannelRunTopic } from '@lobechat/types';
+import type { ChannelRunTopicSource } from '@lobechat/types';
 import { render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -41,45 +41,39 @@ vi.mock('@/features/NavPanel/components/NavItem', () => ({
   ),
 }));
 
-const topic: ChannelRunTopic = {
+const run: ChannelRunTopicSource = {
   channel: { id: 'chn_1', projectId: null, title: 'Dataset' },
-  createdAt: new Date(),
-  id: 'tpc_1',
-  preview: null,
+  preview: 'Set up the studio',
   requester: { avatar: null, id: 'u1', name: 'Arvin', type: 'user' },
   thread: null,
-  title: 'Build the dataset studio',
-  totalCost: 0,
-  totalTokens: 0,
-  updatedAt: new Date(),
 };
 
 describe('ChannelRunTopicItem', () => {
-  it('marks a run among the Agent topics with a # badge instead of a Channel line', () => {
-    render(<ChannelRunTopicItem showChannel agentId="agt_1" topic={topic} />);
+  it('marks a run among the Agent topics with a # badge', () => {
+    render(
+      <ChannelRunTopicItem
+        agentId="agt_1"
+        run={run}
+        topic={{ id: 'tpc_1', title: 'Build the dataset studio' }}
+      />,
+    );
 
     const badge = screen.getByTestId('channel-run-badge');
     expect(badge.getAttribute('aria-label')).toBe('# Dataset');
     expect(badge.querySelector('[data-testid="requester-avatar"]')).not.toBeNull();
-    expect(screen.getByTestId('description').textContent).toBe('');
+    expect(screen.getByTestId('title').textContent).toBe('Build the dataset studio');
   });
 
-  it('keeps the Thread line and no badge under its Channel group', () => {
-    render(
-      <ChannelRunTopicItem
-        agentId="agt_1"
-        topic={{ ...topic, thread: { id: 'cht_1', title: 'Sidebar polish' } }}
-      />,
-    );
+  it('names a run without a title by its request', () => {
+    render(<ChannelRunTopicItem agentId="agt_1" run={run} topic={{ id: 'tpc_1', title: '' }} />);
 
-    expect(screen.queryByTestId('channel-run-badge')).toBeNull();
-    expect(screen.getByTestId('description').textContent).toBe('› Sidebar polish');
+    expect(screen.getByTestId('title').textContent).toBe('Set up the studio');
   });
 });
 
 describe('channelRunTopicPlace', () => {
   it('names the Channel and Thread for the badge tooltip', () => {
-    expect(channelRunTopicPlace({ ...topic, thread: { id: 'cht_1', title: 'T' } }, true)).toBe(
+    expect(channelRunTopicPlace({ ...run, thread: { id: 'cht_1', title: 'T' } })).toBe(
       '# Dataset › T',
     );
   });
