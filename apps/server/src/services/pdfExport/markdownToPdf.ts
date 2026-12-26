@@ -167,14 +167,14 @@ export const markdownToPdf = ({ content, font, title }: MarkdownToPdfInput): Pro
       const pages = doc.bufferedPageRange();
       for (let i = 0; i < pages.count; i++) {
         doc.switchToPage(i);
-        doc
-          .fontSize(8)
-          .fillColor('#666')
-          .text(`Page ${i + 1} of ${pages.count}`, 50, 750, {
-            align: 'center',
-            features: PLAIN_TEXT_FEATURES,
-            width: 495,
-          });
+        const footer = `Page ${i + 1} of ${pages.count}`;
+        const { height, margins, width } = doc.page;
+        doc.fontSize(8).fillColor('#666');
+
+        // Draw inside the reserved bottom margin without starting another page.
+        const x = (width - doc.widthOfString(footer, { features: PLAIN_TEXT_FEATURES })) / 2;
+        const y = height - (margins.bottom + doc.currentLineHeight()) / 2;
+        doc.text(footer, x, y, { features: PLAIN_TEXT_FEATURES, lineBreak: false });
       }
 
       // Finalize document
