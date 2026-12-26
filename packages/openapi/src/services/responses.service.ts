@@ -1,4 +1,5 @@
 import type { AgentState } from '@lobechat/agent-runtime';
+import { getErrorCodeSpec, normalizeChatMessageError } from '@lobechat/model-runtime/errors';
 
 import { TopicModel } from '@/database/models/topic';
 import type { LobeChatDatabase } from '@/database/type';
@@ -35,6 +36,29 @@ import {
   resolveParkedCallerRun,
   resumeParkedClientTools,
 } from './client-tool-resume.responses';
+
+/** Raw runtime errors can contain credentials or provider response bodies. */
+const responseError = (error: unknown): ResponseError => {
+  if (error instanceof ClientToolResumeError)
+    return { code: 'invalid_request_error', message: error.message };
+
+  const { code, type } = normalizeChatMessageError(error);
+  let spec = getErrorCodeSpec(String(type));
+  // Admission refusals keep their HTTP status as the type and carry the classification in code.
+  if (!spec && String(type) === '403' && typeof code === 'string') {
+    const refusal = getErrorCodeSpec(code);
+    if (refusal?.httpStatus === 403) spec = refusal;
+  }
+  if (type === 429 || spec?.httpStatus === 429)
+    return { code: 'rate_limit_error', message: spec?.description ?? 'Rate limit exceeded.' };
+  if (!spec || spec.isFallback)
+    return { code: 'server_error', message: 'The request could not be completed.' };
+
+  return {
+    code: spec.attribution === 'harness' ? 'server_error' : 'model_error',
+    message: spec.description,
+  };
+};
 
 /**
  * Response API Service
@@ -237,8 +261,16 @@ export class ResponsesService extends BaseService {
     let outputText = '';
     let itemCounter = 0;
 
-    // Skip system messages; process assistant and tool messages in order
-    for (const msg of state.messages) {
+    // A failed operation may still hold the conversation from earlier turns.
+    let messages = state.messages;
+    if (state.status === 'error') {
+      const sourceId = state.origin?.sourceMessageId;
+      const source = sourceId ? messages.findIndex((msg) => msg.id === sourceId) : -1;
+      const start = source >= 0 ? source : messages.findLastIndex((msg) => msg.role === 'user');
+      messages = messages.slice(start + 1);
+    }
+
+    for (const msg of messages) {
       if (msg.role === 'assistant') {
         const hasToolCalls = msg.tool_calls && msg.tool_calls.length > 0;
 
@@ -504,19 +536,17 @@ export class ResponsesService extends BaseService {
       if (isClientToolInterrupt)
         output.push(...pendingFunctionCallItems(finalState, output, responseId));
 
+      const failed = finalState.status === 'error';
       return this.buildResponseObject({
-        completedAt: isClientToolInterrupt ? null : Math.floor(Date.now() / 1000),
+        completedAt: isClientToolInterrupt || failed ? null : Math.floor(Date.now() / 1000),
         createdAt,
+        error: failed ? responseError(finalState.error) : undefined,
         id: responseId,
         incompleteDetails: parkedReason ? { reason: parkedReason } : undefined,
         output,
         outputText,
         params,
-        status: isClientToolInterrupt
-          ? 'incomplete'
-          : finalState.status === 'error'
-            ? 'failed'
-            : 'completed',
+        status: isClientToolInterrupt ? 'incomplete' : failed ? 'failed' : 'completed',
         usage,
       });
     } catch (error) {
@@ -530,10 +560,7 @@ export class ResponsesService extends BaseService {
 
       return this.buildResponseObject({
         createdAt,
-        error: {
-          code: error instanceof ClientToolResumeError ? 'invalid_request_error' : 'server_error',
-          message: error instanceof Error ? error.message : 'Unknown error',
-        },
+        error: responseError(error),
         id: errorResponseId,
         output: [],
         outputText: '',
@@ -662,7 +689,7 @@ export class ResponsesService extends BaseService {
           finalState = state;
         })
         .catch((err) => {
-          finalState = { status: 'error' } as AgentState;
+          finalState = { error: err, status: 'error' } as AgentState;
           this.log('error', 'Streaming execution failed', { error: err, responseId });
         })
         .finally(() => {
@@ -685,6 +712,13 @@ export class ResponsesService extends BaseService {
         { fcItemId: string; name: string; outputIndex: number; prevArguments: string }
       >();
       let currentTextItemId = '';
+
+      // On failure the state can lag behind the stream, or be missing altogether.
+      const streamed = { output: [] as OutputItem[], outputText: '' };
+      const recordItem = (item: OutputItem) => {
+        streamed.output.push(item);
+        return item;
+      };
 
       const startTextMessage = function* (seq: { n: number }) {
         if (textMessageStarted) return;
@@ -716,6 +750,8 @@ export class ResponsesService extends BaseService {
       const finishTextMessage = function* (seq: { n: number }, text: string) {
         if (!textMessageStarted) return;
         textMessageStarted = false;
+        // A reasoning-only step closes an empty message after the last visible text.
+        if (text) streamed.outputText = text;
 
         yield {
           content_index: 0,
@@ -735,13 +771,13 @@ export class ResponsesService extends BaseService {
           type: 'response.content_part.done' as const,
         };
         yield {
-          item: {
+          item: recordItem({
             content: [{ annotations: [], logprobs: [], text, type: 'output_text' as const }],
             id: currentTextItemId,
             role: 'assistant' as const,
             status: 'completed' as const,
             type: 'message' as const,
-          } as OutputItem,
+          }),
           output_index: currentOutputIndex,
           sequence_number: seq.n++,
           type: 'response.output_item.done' as const,
@@ -759,14 +795,14 @@ export class ResponsesService extends BaseService {
             type: 'response.function_call_arguments.done' as const,
           };
           yield {
-            item: {
+            item: recordItem({
               arguments: tc.prevArguments || '{}',
               call_id: callId,
               id: tc.fcItemId,
               name: tc.name,
               status: 'completed' as const,
               type: 'function_call' as const,
-            } as OutputItem,
+            }),
             output_index: tc.outputIndex,
             sequence_number: seq.n++,
             type: 'response.output_item.done' as const,
@@ -901,13 +937,13 @@ export class ResponsesService extends BaseService {
               type: 'response.output_item.added' as const,
             };
             yield {
-              item: {
+              item: recordItem({
                 call_id: toolData.payload.toolCalling.id,
                 id: fcoItemId,
                 output: toolData.result?.content ?? '',
                 status: 'completed' as const,
                 type: 'function_call_output' as const,
-              } as OutputItem,
+              }),
               output_index: currentOutputIndex,
               sequence_number: seq.n++,
               type: 'response.output_item.done' as const,
@@ -931,8 +967,9 @@ export class ResponsesService extends BaseService {
       // 6. Wait for execution to fully complete
       await executionPromise;
 
-      // If no text came through streaming, extract from final state
-      if (!accumulatedText && finalState) {
+      const failure = finalState?.status === 'error' ? responseError(finalState.error) : null;
+      // Failed runs must not fall back to an assistant message from an earlier turn.
+      if (!accumulatedText && finalState && !failure) {
         accumulatedText = this.extractAssistantContent(finalState);
       }
 
@@ -940,10 +977,13 @@ export class ResponsesService extends BaseService {
         ? this.extractUsage(finalState)
         : { input_tokens: 0, output_tokens: 0, total_tokens: 0 };
 
-      // 7. Build final output including tool calls from AgentState
-      const fullOutput = finalState
-        ? this.extractOutputItems(finalState, responseId)
-        : { output: [], outputText: accumulatedText };
+      // 7. Prefer the items this request actually emitted on failure.
+      const fullOutput =
+        failure && streamed.output.length
+          ? streamed
+          : finalState
+            ? this.extractOutputItems(finalState, responseId)
+            : { output: [], outputText: accumulatedText };
 
       // Determine if the agent stopped to wait on tools (the caller's, or a mixed batch)
       const parkedReason = parkedOnToolsReason(finalState);
@@ -975,10 +1015,11 @@ export class ResponsesService extends BaseService {
         yield {
           response: {
             ...response,
-            completed_at: Math.floor(Date.now() / 1000),
+            completed_at: failure ? null : Math.floor(Date.now() / 1000),
+            error: failure,
             output: fullOutput.output,
             output_text: fullOutput.outputText || accumulatedText,
-            status: (finalState?.status === 'error' ? 'failed' : 'completed') as any,
+            status: failure ? 'failed' : 'completed',
             usage: {
               input_tokens: usage.input_tokens,
               input_tokens_details: {
@@ -990,7 +1031,7 @@ export class ResponsesService extends BaseService {
             },
           },
           sequence_number: sequenceNumber,
-          type: 'response.completed' as const,
+          type: failure ? 'response.failed' : 'response.completed',
         };
       }
     } catch (error) {
@@ -999,10 +1040,7 @@ export class ResponsesService extends BaseService {
 
       const errorResponse = this.buildResponseObject({
         createdAt,
-        error: {
-          code: error instanceof ClientToolResumeError ? 'invalid_request_error' : 'server_error',
-          message: error instanceof Error ? error.message : 'Unknown error',
-        },
+        error: responseError(error),
         id: errorResponseId,
         output: [],
         outputText: '',
