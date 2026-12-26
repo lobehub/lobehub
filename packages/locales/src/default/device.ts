@@ -164,7 +164,7 @@ export default {
   'streaming.error.boot_failed': 'The Simulator could not boot',
   'streaming.error.consent_denied': 'Viewing the desktop was not allowed on the Mac',
   'streaming.error.input_unavailable':
-    'You can watch but not control. Controlling the desktop needs Accessibility permission for LobeHub on that Mac.',
+    'You can watch but not control. LobeHub needs permission to control that Mac; a guide is now open on it.',
   'streaming.error.screen_recording_denied':
     'That Mac has not given LobeHub Screen Recording permission. System Settings is now open on it.',
   'streaming.error.source_stopped': 'What you were viewing has stopped',
@@ -178,6 +178,10 @@ export default {
   'streaming.files.doneRenamed': 'Saved to Downloads as {{name}}',
   'streaming.files.drop': 'Drop to send to {{name}}',
   'streaming.files.dropDesc': 'Files are saved to its Downloads folder',
+  'streaming.files.dropInto': 'Drop into {{app}}',
+  'streaming.files.dropOnDesktop': 'Drop on the desktop',
+  'streaming.files.dropOutside':
+    'Let go outside the picture to only save them to Downloads on {{name}}',
   'streaming.files.dropRefused': 'Files can be sent while you view the desktop',
   'streaming.files.failed.cancelled': 'Cancelled',
   'streaming.files.failed.downloads_denied':
@@ -188,6 +192,8 @@ export default {
   'streaming.files.failed.outdated': 'Update LobeHub on {{name}} to receive files',
   'streaming.files.failed.unreadable': "This file couldn't be read",
   'streaming.files.failed.write_failed': "{{name}} couldn't save this file: {{message}}",
+  'streaming.files.placed': 'Dropped into {{app}}',
+  'streaming.files.placedUnknown': 'Dropped where you let go',
   'streaming.files.progress': '{{sent}} of {{size}}',
   'streaming.files.queued': 'Waiting',
   'streaming.files.reveal': 'Show in Finder',

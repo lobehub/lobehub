@@ -185,7 +185,7 @@ const SERVER_FETCHED_METADATA = [
 
 const DISPLAY_URI_METADATA = ['client_uri', 'logo_uri', 'policy_uri', 'tos_uri'];
 
-const MAX_CLIENT_NAME_LENGTH = 64;
+export const MAX_CLIENT_NAME_LENGTH = 64;
 
 type Metadata = Record<string, unknown>;
 

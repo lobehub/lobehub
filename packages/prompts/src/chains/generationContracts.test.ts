@@ -58,12 +58,18 @@ describe('application generation chains', () => {
       serializedContext: 'topic=review',
     });
 
-    expect(AGENT_SIGNAL_FEEDBACK_SATISFACTION_PROMPT_VERSION).toBe('v2');
+    expect(AGENT_SIGNAL_FEEDBACK_SATISFACTION_PROMPT_VERSION).toBe('v3');
     expect(messages[1].content).toContain('previousReply="Here is the revised table."');
     expect(messages[1].content).toContain('platformFault="tool"');
     expect(AGENT_SIGNAL_FEEDBACK_SATISFACTION_JSON_SCHEMA.name).toBe(
       'agent_signal_feedback_satisfaction',
     );
+    // The model reads the reaction; satisfaction is decided in code and must not be asked for.
+    const { properties, required } = AGENT_SIGNAL_FEEDBACK_SATISFACTION_JSON_SCHEMA.schema;
+    expect(Object.keys(properties).sort()).toEqual([...required].sort());
+    expect(properties).not.toHaveProperty('result');
+    for (const reaction of properties.reaction.enum)
+      expect(messages[0].content).toContain(`- "${reaction}":`);
     expect(messages[1].content).toContain('This works better.');
   });
 

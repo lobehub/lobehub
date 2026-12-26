@@ -12,13 +12,22 @@ const serverDB = await getTestDB();
  */
 const PURGED_TABLES = ['agents', 'topics', 'threads', 'messages', 'message_groups', 'tasks'];
 
-describe('recycle-bin purge foreign keys', () => {
+/**
+ * Tables that deleting a file, or a knowledge base with its files, hard-deletes
+ * rows from: two async tasks per parsed file, and all of its chunks.
+ */
+const FILE_DELETE_TABLES = ['files', 'chunks', 'async_tasks', 'global_files', 'knowledge_bases'];
+
+describe('hard-delete foreign keys', () => {
   // Deleting a row makes Postgres find every row that references it, once per
   // deleted row. Without an index led by the referencing columns that lookup is
   // a full scan, and a purged agent repeats it for every topic it cascades to:
   // with one unindexed column on a large table, emptying the bin ran into the
   // function time limit and rolled back.
-  it('has an index led by the referencing columns of every foreign key into a purged table', async () => {
+  it.each([
+    ['recycle-bin purge', PURGED_TABLES],
+    ['file and knowledge base delete', FILE_DELETE_TABLES],
+  ])('indexes the referencing columns of every foreign key: %s', async (_, tables) => {
     const result = await serverDB.execute<{ fk: string }>(sql`
       SELECT c.conrelid::regclass::text || '(' || (
         SELECT string_agg(a.attname, ', ' ORDER BY k.ord)
@@ -28,7 +37,7 @@ describe('recycle-bin purge foreign keys', () => {
       FROM pg_constraint c
       WHERE c.contype = 'f'
         AND c.confrelid::regclass::text IN (${sql.join(
-          PURGED_TABLES.map((table) => sql`${table}`),
+          tables.map((table) => sql`${table}`),
           sql`, `,
         )})
         AND NOT EXISTS (

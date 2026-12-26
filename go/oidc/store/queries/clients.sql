@@ -20,11 +20,12 @@ ORDER BY created_at DESC;
 INSERT INTO oidc_clients (
   id, name, description, client_secret, redirect_uris, grants, response_types, scopes,
   token_endpoint_auth_method, application_type, client_uri, logo_uri, policy_uri, tos_uri,
-  is_first_party, user_id, workspace_id, enabled
+  is_first_party, user_id, workspace_id, enabled, issuer_migrated_at
 ) VALUES (
   @id, @name, @description, @client_secret, @redirect_uris::text[], @grants::text[], @response_types::text[], @scopes::text[],
   @token_endpoint_auth_method, @application_type, @client_uri, @logo_uri, @policy_uri, @tos_uri,
-  false, @user_id, @workspace_id, @enabled
+  false, @user_id, @workspace_id, @enabled,
+  CASE WHEN @at_public_url::boolean THEN now() END
 ) RETURNING *;
 
 -- name: UpdateClient :exec

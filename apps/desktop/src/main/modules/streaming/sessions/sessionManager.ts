@@ -36,11 +36,11 @@ interface Session {
   id: string;
   localNetworkBlocked?: boolean;
   localNetworkTimer?: NodeJS.Timeout;
-  pendingOpen?: boolean;
   /** The other device's id, as stamped by the gateway. */
   peer: string;
   /** Signals that arrived before the host was started. */
   pending: SignalMessage[];
+  pendingOpen?: boolean;
   /** Viewer role: connect through TURN only. */
   relayOnly?: boolean;
   /** The gateway gave this session no relay, so a network that needs one cannot connect. */
@@ -66,6 +66,8 @@ export interface StreamingSessionDeps {
   now?: () => number;
   onEnded?: (sessionId: string, reason: string) => void;
   onLocalNetworkDenied?: (role: Session['role']) => void;
+  /** Publisher role: guide the person at this Mac to a permission streaming lacks. */
+  onPermissionNeeded?: (permission: 'accessibility' | 'screen') => void;
   /** Publisher role: the connected viewers changed, for the streaming indicator. */
   onPublishingChanged?: (sessions: PublishingSessionInfo[]) => void;
   /** Viewer role: unattended credentials issued by the publishers, per publisher device. */
@@ -261,6 +263,10 @@ export class StreamingSessionManager {
       case 'unattended-credential': {
         if (session.role === 'viewer')
           this.deps.viewerCredentials?.save(session.peer, event.credential);
+        return;
+      }
+      case 'permission-needed': {
+        if (session.role === 'publisher') this.deps.onPermissionNeeded?.(event.permission);
         return;
       }
       case 'local-network-blocked': {

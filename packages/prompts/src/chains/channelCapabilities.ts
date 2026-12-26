@@ -53,6 +53,7 @@ export type ChannelCapabilityId =
   | 'sendMessage'
   | 'requestConnector'
   | 'requestCredential'
+  | 'requestDeviceSecret'
   | 'askUser'
   | 'requestDecisions'
   | 'reportProgress'
@@ -145,6 +146,13 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
       `When the task needs a key, token or password you do not have, post a card where the person saves it for you or allows one they saved. Name every credential the task needs together (a key id and its secret, say) on one card, not one card each${pick({ cli: ', e.g. `lh vault request S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY`' })}. Never ask for a secret in the chat${pick({ cli: ' or ask them to configure the computer; say in your answer that the card is there, and use it from your next turn once allowed' })}.`,
     native: ['requestCredential'],
     title: 'Need a key, token or password',
+  },
+  requestDeviceSecret: {
+    cli: '`lh device secret ask --label "<what>" (--terminal <session> | --field) [--device <deviceId>] [--reason "<why>"]` and `lh device secret type <handle> [--terminal <session>] [--device <deviceId>]`',
+    group: 'conversation',
+    guide: () =>
+      'When a command or app on a connected desktop needs a one-time password (`sudo`, `ssh`, a focused password field), do not give up or ask the person to run it themselves, and never ask them to paste the password in chat or use `lh vault request`. For a terminal prompt, start the command in `lh term` on that device (`lh term new --name <name> -- <command>`, or `lh device exec <deviceId> -- lh term new --name <name> -- <command>` from another machine), wait for the prompt (`lh term wait <name> --for "[Pp]assword"`), then call `lh device secret ask --terminal <name> --label "<what>" --device <deviceId>` while the prompt is waiting. End your turn saying the card is there; once the person answers, your next run receives a one-time `secret://…` handle to type into the same target with `lh device secret type <handle> --terminal <name> --device <deviceId>` (or without `--terminal` for a `--field` request).',
+    title: 'Need a one-time device password',
   },
   askUser: {
     group: 'conversation',
