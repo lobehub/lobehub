@@ -6,6 +6,7 @@ import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import MarkdownMessage from '@/features/Conversation/Markdown';
+import { CustomEmojiText } from '@/features/CustomEmoji';
 import type { ChannelPrompt, ChannelPromptMessage } from '@/store/chat/utils/parseChannelPrompt';
 
 import ReferencedMessage from './ReferencedMessage';
@@ -73,7 +74,11 @@ const ContextRow = memo<{ message: ChannelPromptMessage }>(({ message }) => {
           </span>
         )}
       </Flexbox>
-      {message.content && <div {...stylex.props(styles.text)}>{message.content}</div>}
+      {message.content && (
+        <div {...stylex.props(styles.text)}>
+          <CustomEmojiText>{message.content}</CustomEmojiText>
+        </div>
+      )}
       {message.files && (
         <Flexbox horizontal align={'center'} gap={4} wrap={'wrap'}>
           <Paperclip size={'1em'} />
@@ -160,7 +165,11 @@ const ChannelPromptContent = memo<{ markdownProps: Partial<MarkdownProps>; promp
         {opening && (
           <Flexbox horizontal align={'center'} gap={4} {...stylex.props(styles.meta)}>
             <Reply size="1em" />
-            <span>{t('messages.channelPrompt.opening', { content: opening })}</span>
+            <span>
+              <CustomEmojiText>
+                {t('messages.channelPrompt.opening', { content: opening })}
+              </CustomEmojiText>
+            </span>
           </Flexbox>
         )}
       </Flexbox>
