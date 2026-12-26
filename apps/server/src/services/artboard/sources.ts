@@ -1,4 +1,5 @@
 import { createMediaFileItemsFromMessage } from '@lobechat/builtin-tool-lobe-agent';
+import type { FileAccessScope } from '@lobechat/types';
 
 import { getCanvasPublishRuntimeUrl } from '@/business/server/canvasPublish';
 import { FileModel } from '@/database/models/file';
@@ -8,6 +9,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import { createCanvasStorageService } from '@/server/services/canvas';
 import { buildCanvasPublishBundle } from '@/server/services/canvas/publish';
 import { FileService } from '@/server/services/file';
+import { isMadeInConversation } from '@/server/services/file/madeInConversation';
 
 import type { ArtboardImageBytes, ArtboardImportedPage, ArtboardImportSource } from './files';
 
@@ -19,6 +21,8 @@ export interface ArtboardSourceResolver {
 }
 
 export interface ArtboardSourceScope {
+  /** A visitor of a shared Agent may only bring in what is theirs, never a file of the account. */
+  accessScope?: FileAccessScope;
   agentId?: string | null;
   threadId?: string | null;
   topicId?: string | null;
@@ -32,7 +36,8 @@ export const createArtboardSourceResolver = (
   db: LobeChatDatabase,
   scope: ArtboardSourceScope,
 ): ArtboardSourceResolver => {
-  const { userId, workspaceId } = scope;
+  const { accessScope, userId, workspaceId } = scope;
+  const forVisitor = accessScope?.type === 'agentShare';
   const files = new FileModel(db, userId, workspaceId);
   let mediaFileIds: Promise<Map<string, string>> | undefined;
 
@@ -51,6 +56,13 @@ export const createArtboardSourceResolver = (
     );
   };
 
+  const findFile = async (fileId: string) => {
+    const file = await files.findById(fileId, { accessScope });
+    if (file || !forVisitor || !scope.topicId) return file;
+    const made = await isMadeInConversation(db, { fileId, topicId: scope.topicId, userId });
+    return made ? files.findById(fileId) : undefined;
+  };
+
   return {
     imageBytes: async (fileRef) => {
       let fileId: string | undefined = fileRef;
@@ -59,13 +71,14 @@ export const createArtboardSourceResolver = (
         fileId = (await pending).get(fileRef);
       }
       if (!fileId) return;
-      const file = await files.findById(fileId);
+      const file = await findFile(fileId);
       if (!file?.fileType.startsWith('image/')) return;
       const bytes = await new FileService(db, userId, workspaceId).getFileByteArray(file.url);
       return { bytes, contentType: file.fileType };
     },
     // The same standalone bundle a published Canvas site serves: runtime injected, assets beside it.
     importPage: async ({ canvasId, version }) => {
+      if (forVisitor) return;
       const works = new WorkModel(db, userId, workspaceId);
       const current = await works.findCanvas(canvasId);
       if (!current) return;
