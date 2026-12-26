@@ -5321,6 +5321,7 @@ table tasks {
   current_topic_id text
   context jsonb [default: `{}`]
   config jsonb [default: `{}`]
+  credential_allowance jsonb
   error text
   visibility text [not null, default: 'public']
   started_at "timestamp with time zone"

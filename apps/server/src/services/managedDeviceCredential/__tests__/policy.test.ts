@@ -19,7 +19,11 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { taskRunMetadata } from '@/server/services/taskRunner/runProvenance';
 
-import { ATTACHED_CREDENTIALS_FIELD, coveredByApprovalPolicy } from '../policy';
+import {
+  ATTACHED_CREDENTIALS_FIELD,
+  coveredByApprovalPolicy,
+  TASK_CREDENTIAL_RUN_FIELD,
+} from '../policy';
 
 const TOOL_KEY = 'lobe-creds/authorizeDeviceCredential';
 const headless = { approvalMode: 'headless' } as const;
@@ -105,6 +109,30 @@ describe('coveredByApprovalPolicy', () => {
     expect(await attached('staging-db', {}, channelRunMetadata({ requesterAuthored: false }))).toBe(
       false,
     );
+  });
+
+  it('covers the keys a Task tick carries from the allowance on the Task, whatever the saved setting', async () => {
+    await saveSetting({ approvalMode: 'manual' });
+    const tick = (ctx: Partial<Parameters<typeof coveredByApprovalPolicy>[0]> = {}) =>
+      coveredByApprovalPolicy(
+        { ...scheduled, ...ctx },
+        {
+          db,
+          key: 'staging-db',
+          metadata: {
+            ...taskRunMetadata(taskId, 'schedule'),
+            [ATTACHED_CREDENTIALS_FIELD]: ['staging-db'],
+            [TASK_CREDENTIAL_RUN_FIELD]: true,
+          },
+          userId,
+        },
+      );
+
+    expect(await tick()).toBe(true);
+    expect(await tick({ isSubAgent: true })).toBe(false);
+    expect(await tick({ botContext: { platform: 'discord' } as any })).toBe(false);
+    // Without the allowance the same tick still needs the saved setting.
+    expect(await covered(scheduled)).toBe(false);
   });
 
   it('covers the owner scheduled or heartbeat Task only when their saved setting would', async () => {

@@ -415,11 +415,13 @@ export default {
   'localFiles.writeFile.characters': 'characters',
   'localFiles.writeFile.preview': 'Content preview',
   'localFiles.writeFile.truncated': 'truncated',
+  'search.editQuery': 'Edit search',
   'search.emptyResult': 'No results found, please modify your keywords and try again',
   'search.genAiMessage': 'Create agent message',
   'search.includedTooltip':
     'The current search results will be included in the context of the conversation',
   'search.keywords': 'Keywords:',
+  'search.openDetails': 'Open in panel',
   'search.scoreTooltip':
     'Relevance score; a higher score indicates a closer match to the query keywords',
   'search.searchBar.button': 'Search',
@@ -447,7 +449,6 @@ export default {
   'search.searchTimeRange.value.week': 'Within a week',
   'search.searchTimeRange.value.year': 'Within a year',
   'search.summary': 'Summary',
-  'search.viewMoreResults': 'View {{results}} more results',
   'updateArgs.duplicateKeyError': 'Field key must be unique',
   'updateArgs.form.add': 'Add an item',
   'updateArgs.form.key': 'Field key',

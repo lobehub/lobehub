@@ -22,7 +22,7 @@ export const UpdateGroupPromptStreaming = memo<BuiltinStreamingProps<UpdateGroup
 
     return (
       <ToolResult>
-        <ToolResultText animated maxHeight={false}>
+        <ToolResultText animated follow>
           {prompt}
         </ToolResultText>
       </ToolResult>

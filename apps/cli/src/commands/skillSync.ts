@@ -14,6 +14,7 @@ import { resolveWorkspaceId } from '../api/workspace';
 import { resolveToken } from '../auth/resolveToken';
 import { resolveCliDirName } from '../constants/identity';
 import {
+  isInstalledFolder,
   type SkillEntry,
   type SkillState,
   SkillSync,
@@ -94,6 +95,7 @@ const MARK: Record<SyncAction, string> = {
   linked: pc.green('+'),
   pulled: pc.green('↓'),
   pushed: pc.green('↑'),
+  removed: pc.green('−'),
   skipped: pc.dim('–'),
   unchanged: pc.dim('='),
   unlinked: pc.green('−'),
@@ -103,7 +105,9 @@ const outcomeLine = ({ action, backup, dir, dryRun, name, reason, version }: Syn
   const done = dryRun ? `would be ${action}` : action;
   const at = version ? ` (version ${version})` : '';
   const folder = action === 'pulled' && dir ? ` to ${shortPath(dir)}` : '';
-  const kept = backup ? `. Your copy is kept in ${shortPath(backup)}` : '';
+  const kept = backup
+    ? `. ${action === 'removed' ? 'The folder' : 'Your copy'} is kept in ${shortPath(backup)}`
+    : '';
   return `${MARK[action]} ${pc.bold(name)} ${done}${at}${folder}${reason ? `: ${reason}` : ''}${kept}`;
 };
 
@@ -141,7 +145,7 @@ const run = async (action: () => Promise<void>) => {
   }
 };
 
-/** `lh skill status | push | pull | link | unlink | sync`: skill folders on this computer and the library. */
+/** `lh skill status | push | pull | link | unlink | remove | sync`: skill folders on this computer and the library. */
 export const registerSkillSyncCommands = (skill: Command) => {
   skill
     .command('status')
@@ -169,6 +173,10 @@ export const registerSkillSyncCommands = (skill: Command) => {
                   duplicateCredentialFiles:
                     duplicates && exposed.size > 0 ? Object.fromEntries(exposed) : undefined,
                   duplicates,
+                  folders: entry.installed?.map((skill) => ({
+                    dir: skill.dir,
+                    keptAt: isInstalledFolder(skill) ? undefined : skill.realDir,
+                  })),
                   id: remote?.id,
                   linkTarget: local?.linkTarget,
                   name,
@@ -295,6 +303,20 @@ export const registerSkillSyncCommands = (skill: Command) => {
         const sync = await createSync();
         const { agent, dryRun, onlyAbsent } = options;
         report(await sync.unlink(names, agent!, { dryRun, onlyAbsent }), options, '');
+      }),
+    );
+
+  skill
+    .command('remove <skills...>')
+    .description(
+      'Remove skills from this computer, by name or folder. Folders move to ~/.lobehub/skill-backups, and your library keeps the skill (see `delete`)',
+    )
+    .option('--dry-run', 'Show what would be removed')
+    .option('--json', 'Output JSON')
+    .action((names: string[], options: SyncCommandOptions) =>
+      run(async () => {
+        const sync = await createSync();
+        report(await sync.remove(names, { dryRun: options.dryRun }), options, '');
       }),
     );
 

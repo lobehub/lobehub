@@ -95,6 +95,7 @@ const taskRow = {
   createdAt: now,
   createdByAgentId: null,
   createdByUserId: 'user-1',
+  credentialAllowance: null,
   currentTopicId: null,
   deletedAt: null,
   description: null,

@@ -9,16 +9,12 @@ import type { RemoveIdentityMemoryParams, RemoveIdentityMemoryState } from '../.
 
 export const RemoveIdentityMemoryInspector = memo<
   BuiltinInspectorProps<RemoveIdentityMemoryParams, RemoveIdentityMemoryState>
->(({ args, partialArgs, isArgumentsStreaming, isLoading }) => {
+>(({ isArgumentsStreaming, isLoading }) => {
   const { t } = useTranslation('plugin');
-
-  const id = args?.id || partialArgs?.id;
 
   return (
     <InspectorRow
       active={isArgumentsStreaming || isLoading}
-      code={true}
-      subject={id}
       title={t('builtins.lobe-user-memory.apiName.removeIdentityMemory')}
     />
   );

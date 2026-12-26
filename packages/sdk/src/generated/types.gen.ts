@@ -3855,6 +3855,7 @@ export type TaskListItem = {
     createdAt: string;
     createdByAgentId: string | null;
     createdByUserId: string;
+    credentialAllowance: TaskCredentialAllowance | null;
     currentTopicId: string | null;
     deletedAt: string | null;
     description: string | null;
@@ -3999,6 +4000,14 @@ export type TaskContext = {
     [key: string]: unknown;
 };
 
+export type TaskCredentialAllowance = {
+    agentId: string;
+    allowedAt: string;
+    allowedBy: string;
+    contentHash: string;
+    keys: Array<string>;
+};
+
 export type TaskLabelRef = {
     color?: string | null;
     id: string;
@@ -4018,6 +4027,7 @@ export type Task = {
     createdAt: string;
     createdByAgentId: string | null;
     createdByUserId: string;
+    credentialAllowance: TaskCredentialAllowance | null;
     currentTopicId: string | null;
     deletedAt: string | null;
     description: string | null;

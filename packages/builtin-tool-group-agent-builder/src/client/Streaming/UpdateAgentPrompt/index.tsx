@@ -14,7 +14,7 @@ export const UpdateAgentPromptStreaming = memo<BuiltinStreamingProps<UpdateAgent
 
     return (
       <ToolResult>
-        <ToolResultText animated maxHeight={false}>
+        <ToolResultText animated follow>
           {prompt}
         </ToolResultText>
       </ToolResult>

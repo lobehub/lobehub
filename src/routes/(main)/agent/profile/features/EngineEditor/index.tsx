@@ -28,6 +28,7 @@ import HeteroDefaultSelection, {
 import HeteroRuntimeRows, {
   useHeteroRuntimeConfig,
 } from '@/features/HeterogeneousAgent/RuntimeConfig';
+import ModelSelect from '@/features/ModelSelect';
 import ReasoningEffortSelect, {
   useHasReasoningEffortSelect,
 } from '@/features/ModelSelect/ReasoningEffortSelect';
@@ -38,8 +39,6 @@ import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
-
-import { WorkspaceAgentModelPolicy } from '../ProfileEditor/WorkspaceAgentModelPolicy';
 
 const EngineEditor = memo(() => {
   const { t } = useTranslation(['setting', 'agent']);
@@ -210,10 +209,47 @@ const EngineEditor = memo(() => {
     />
   );
 
-  const configHeading = (
-    <Text fontSize={16} style={{ marginBlockStart: 8 }} weight={600}>
-      {configTitle}
-    </Text>
+  // A workspace agent's list also says when the saved model is retired or above the tier
+  // the workspace allows, so it keeps the full select.
+  const modelPicker = isWorkspaceAgent ? (
+    <ModelSelect
+      disabled={!canEdit}
+      style={{ maxWidth: '100%', width: 280 }}
+      value={config?.model ? { model: config.model, provider: config.provider } : undefined}
+      onChange={(value) => {
+        if (canEdit) void updateAgentConfigById(agentId, value);
+      }}
+    />
+  ) : (
+    <ModelSwitchPanel
+      enabledList={enabledList}
+      model={config?.model}
+      open={canEdit ? undefined : false}
+      openOnHover={false}
+      placement={'bottomRight'}
+      provider={config?.provider}
+      notice={
+        enabledList && (
+          <Alert
+            showIcon
+            title={t('share.settings.modelRestriction.title', { ns: 'agent' })}
+            type={'info'}
+            description={t('share.settings.modelRestriction.description', {
+              ns: 'agent',
+            })}
+          />
+        )
+      }
+      onModelChange={async (value) => {
+        if (canEdit) await updateAgentConfigById(agentId, value);
+      }}
+    >
+      <Button disabled={!canEdit}>
+        <ModelIcon model={config?.model} size={ICON_SIZE.xl} />
+        {selectedModel?.displayName || config?.model}
+        <ChevronDown size="1em" />
+      </Button>
+    </ModelSwitchPanel>
   );
 
   const modelForm = (
@@ -228,53 +264,32 @@ const EngineEditor = memo(() => {
             ? []
             : [
                 {
-                  children: (
-                    <ModelSwitchPanel
-                      enabledList={enabledList}
-                      model={config?.model}
-                      open={canEdit ? undefined : false}
-                      openOnHover={false}
-                      placement={'bottomRight'}
-                      provider={config?.provider}
-                      notice={
-                        enabledList && (
-                          <Alert
-                            showIcon
-                            title={t('share.settings.modelRestriction.title', { ns: 'agent' })}
-                            type={'info'}
-                            description={t('share.settings.modelRestriction.description', {
-                              ns: 'agent',
-                            })}
-                          />
-                        )
-                      }
-                      onModelChange={async (value) => {
-                        if (canEdit) await updateAgentConfigById(agentId, value);
-                      }}
-                    >
-                      <Button disabled={!canEdit}>
-                        <ModelIcon model={config?.model} size={ICON_SIZE.xl} />
-                        {selectedModel?.displayName || config?.model}
-                        <ChevronDown size="1em" />
-                      </Button>
-                    </ModelSwitchPanel>
-                  ),
+                  children: modelPicker,
                   desc: t('settingAgent.model.desc'),
                   label: t('settingAgent.model.title'),
                   layout: 'horizontal' as const,
                   minWidth: undefined,
                 },
-                ...(config?.model && config.provider && hasReasoningEffortSelect
+                // A model without levels says so: a missing row reads as a missing setting.
+                ...(config?.model && config.provider && (hasReasoningEffortSelect || selectedModel)
                   ? [
                       {
-                        children: (
+                        children: hasReasoningEffortSelect ? (
                           <ReasoningEffortSelect
                             disabled={!canEdit}
                             model={config.model}
                             provider={config.provider}
                           />
+                        ) : (
+                          <Text type={'secondary'}>{t('settingAgent.reasoning.unsupported')}</Text>
                         ),
-                        desc: t('settingAgent.reasoning.desc'),
+                        // The value is the viewer's own default for this model, which a shared
+                        // agent's page has to spell out.
+                        desc: t(
+                          isWorkspaceAgent && hasReasoningEffortSelect
+                            ? 'settingAgent.reasoning.descWorkspace'
+                            : 'settingAgent.reasoning.desc',
+                        ),
                         label: t('settingAgent.reasoning.title'),
                         layout: 'horizontal' as const,
                         minWidth: undefined,
@@ -311,20 +326,11 @@ const EngineEditor = memo(() => {
         <AgentDriverSelect agentId={agentId} canEdit={canEdit} />
         {harnessRow}
       </Flexbox>
-      {isHeterogeneous ? (
-        heteroRows.length > 0 || runtimeConfig ? (
-          heteroDefaultsForm
-        ) : null
-      ) : isWorkspaceAgent ? (
-        <>
-          {configHeading}
-          <Flexbox horizontal gap={8} wrap={'wrap'}>
-            <WorkspaceAgentModelPolicy agentId={agentId} />
-          </Flexbox>
-        </>
-      ) : (
-        modelForm
-      )}
+      {isHeterogeneous
+        ? heteroRows.length > 0 || runtimeConfig
+          ? heteroDefaultsForm
+          : null
+        : modelForm}
     </Flexbox>
   );
 });
