@@ -6,7 +6,10 @@ import type { UIChatMessage } from '@lobechat/types';
 export interface RunIdentity {
   /** The placeholder the run was started with. It carries no operation id until it is claimed. */
   assistantMessageId?: string;
-  /** Set for a group member's run, see `RunPosition.memberSince`. */
+  /**
+   * Set for a group member's run, see `RunPosition.memberSince`: when its
+   * operation was created, for reads its placeholder is missing from.
+   */
   memberSince?: string;
   operationId?: string;
 }
@@ -60,7 +63,15 @@ const read = async (
   run: RunIdentity,
   { loadTree, threadId }: ReadRunHistoryOptions,
 ) => {
-  const position = { memberSince: run.memberSince, rowIds: findRunRowIds(messages, run), threadId };
+  // The placeholder is written right before the member's history is loaded and
+  // shares the clock of the other members' rows; the operation starts later, on
+  // the server's own clock.
+  const placeholder = messages.find(({ id }) => id === run.assistantMessageId);
+  const position = {
+    memberSince: run.memberSince && (placeholder?.createdAt ?? run.memberSince),
+    rowIds: findRunRowIds(messages, run),
+    threadId,
+  };
   const tree = loadTree && hasDetachedBranch(messages, position) ? await loadTree() : undefined;
   return parseRunHistory(messages, {
     ...position,

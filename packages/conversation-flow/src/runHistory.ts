@@ -22,7 +22,7 @@ export interface RunPosition {
    * The rows the run is made of: the steps it wrote and the messages that joined
    * it. Tool results come with their step and need no mention. The newest one is
    * where the run stands. Empty while the run has written nothing; it then reads
-   * the displayed conversation.
+   * the displayed conversation, a member without the members still running.
    */
   rowIds: readonly string[];
   /** Same as `ParseOptions.threadId`. */
@@ -32,7 +32,6 @@ export interface RunPosition {
 interface RunPath {
   /** The newest row of the run. */
   leafId: string;
-  memberSince?: Date | number | string;
   threadId?: string | null;
 }
 
@@ -149,23 +148,42 @@ const patchMetadata = (
     return { ...message, metadata } as Message;
   });
 
-/** Leave out the members that were still running when this member started. */
+/**
+ * Leave out the members that were still running when this member started. It goes
+ * by the clock where the run's own rows are hidden or not written yet.
+ */
 const withoutRunningMembers = (
   messages: Message[],
-  { leafId, memberSince, threadId }: RunPath,
+  {
+    leafId,
+    memberSince,
+    threadId,
+  }: Partial<RunPath> & { memberSince: NonNullable<RunPosition['memberSince']> },
 ): Message[] => {
   const maps = indexRows(messages, threadId);
-  const path = ancestorsOf(leafId, maps.parentOf);
+  const path = leafId ? ancestorsOf(leafId, maps.parentOf) : [];
   const onPath = new Set(path);
-  const ownHostId = ownHostStepId(path, maps);
-  const since = toTime(memberSince!);
+  const ownHostId = leafId && ownHostStepId(path, maps);
+  const since = toTime(memberSince);
+  const hostOf = ({ id }: Message) => hostStepId(maps.parentOf.get(id), maps);
+
+  const others = messages.filter((message) => isGroupMemberRow(message) && !onPath.has(message.id));
+  // Without its own place in the tree, the latest round it could have seen is its round.
+  const latest = others
+    .filter(({ createdAt }) => toTime(createdAt) <= since)
+    .reduce<Message | undefined>(
+      (newest, row) =>
+        !newest || toTime(row.createdAt) >= toTime(newest.createdAt) ? row : newest,
+      undefined,
+    );
+  const roundHostId = ownHostId || (latest && hostOf(latest));
 
   const hidden = new Set<string>();
-  for (const message of messages) {
-    if (!isGroupMemberRow(message) || onPath.has(message.id) || hidden.has(message.id)) continue;
+  for (const message of others) {
+    if (hidden.has(message.id)) continue;
     const turnIds = subtreeIds(message.id, maps.childrenMap);
     const turn = [...turnIds].flatMap((id) => maps.messageMap.get(id) ?? []);
-    const sameRound = !!ownHostId && hostStepId(maps.parentOf.get(message.id), maps) === ownHostId;
+    const sameRound = !!roundHostId && hostOf(message) === roundHostId;
     if (!wasOverBy(turn, since, sameRound)) for (const id of turnIds) hidden.add(id);
   }
 
@@ -359,10 +377,13 @@ export const parseRunHistory = (
 
   const ownIds = new Set(rowIds);
   const leaf = findLeaf(messages, ownIds);
-  if (!leaf) return read(messages);
+  let rows =
+    memberSince === undefined
+      ? messages
+      : withoutRunningMembers(messages, { leafId: leaf?.id, memberSince, threadId });
+  if (!leaf) return read(rows);
 
-  const run: RunPath = { leafId: leaf.id, memberSince, threadId };
-  let rows = memberSince === undefined ? messages : withoutRunningMembers(messages, run);
+  const run: RunPath = { leafId: leaf.id, threadId };
   if (parentIds) rows = withoutDetachedBranches(rows, run, ownIds, parentIds);
 
   // Rows the run left behind beside its path, such as a placeholder it never

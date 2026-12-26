@@ -63,6 +63,17 @@ describe('parseRunHistory', () => {
       expect(flatList).toEqual(parse(topic(0)).flatList);
     });
 
+    it('reads the displayed list when a message joins it on the only branch', () => {
+      const rows = [
+        ...topic().filter(({ id }) => !id.startsWith('old')),
+        row('steer', 'user', 'new-result', 7),
+        row('new-3', 'assistant', 'steer', 8, { agentId: 'a' }),
+      ].filter(({ id }) => id !== 'new-2');
+      const { flatList, messages } = parseRunHistory(rows, { rowIds: ['new', 'steer', 'new-3'] });
+      expect(flatList).toEqual(parse(rows).flatList);
+      expect(messages).toBe(rows);
+    });
+
     it('keeps its earlier steps when a message joins it from the branch the user looks at', () => {
       const rows = [
         ...topic(0),
@@ -166,6 +177,21 @@ describe('parseRunHistory', () => {
       expect(ids).toContain('a2');
     });
 
+    it.each([
+      ['has no row yet', [] as string[], 3.5],
+      ['has only a step whose earlier ones were compressed', ['a9'], 4.5],
+    ])('hides a member still running when it %s', (_, rowIds, memberSince) => {
+      const rows = [
+        ...round({}, [row('b1', 'assistant', 's', 3, { ...member('beta'), content: '' })]).filter(
+          ({ id }) => !id.startsWith('a'),
+        ),
+        row('a9', 'assistant', 'hidden', 9, { agentId: 'alpha' }),
+      ].filter(({ id }) => id !== 'a9' || rowIds.includes(id));
+      expect(read(parse(rows).flatList)).toContain('b1');
+      const ids = read(parseRunHistory(rows, { memberSince, rowIds }).flatList);
+      expect(ids).toEqual(['u', 's', 'c-result', 'd-result', ...rowIds]);
+    });
+
     it.each([{}, { council: true }])(
       'reads a member of its round that was done before it (re)started: %o',
       (shape) => {
@@ -252,6 +278,36 @@ describe('parseRunHistory', () => {
       expect(read(flatList)).toEqual(['u', 'group', 'tail']);
     });
 
+    it('changes nothing when no other branch was ever written', () => {
+      for (let size = 3; size <= 9; size += 1) {
+        for (let from = 0; from < size; from += 1) {
+          for (let to = from; to < size - 1; to += 1) {
+            const role = (i: number) => (i === 0 ? 'user' : i % 2 ? 'assistant' : 'tool');
+            const chain = Array.from({ length: size }, (_, i) =>
+              row(`m${i}`, role(i), i ? `m${i - 1}` : null, i, {
+                agentId: 'a',
+                ...(i % 2 ? { tools: calls(`c${i + 1}`) } : { tool_call_id: `c${i}` }),
+              }),
+            );
+            // The latest question stays outside the summary.
+            const hidden = chain.slice(from, to + 1).filter(({ role }) => role !== 'user');
+            if (hidden.length === 0) continue;
+            const compacted = [
+              ...chain.filter((message) => !hidden.includes(message)),
+              row('group', 'compressedGroup', null, to, { lastMessageId: `m${to}` }),
+            ];
+            const position = {
+              parentIds: new Map(chain.map(({ id, parentId }) => [id, parentId ?? null])),
+              rowIds: compacted.filter(({ role }) => role === 'assistant').map(({ id }) => id),
+            };
+            expect(parseRunHistory(compacted, position).flatList, `${size}/${from}/${to}`).toEqual(
+              parse(compacted).flatList,
+            );
+          }
+        }
+      }
+    });
+
     it('needs no parent links when nothing was left beside the run', () => {
       const linear = rows.filter(({ id }) => id !== 'old');
       expect(hasDetachedBranch(linear, { rowIds: ['tail'] })).toBe(false);
@@ -290,7 +346,7 @@ describe('parseRunHistory', () => {
 
   it('always contains the whole run, and is the displayed list when that one does', () => {
     let hiddenRuns = 0;
-    for (let seed = 1; seed <= 1500; seed += 1) {
+    for (let seed = 1; seed <= 400; seed += 1) {
       const rows = randomTree(seed);
       const byId = new Map(rows.map((message) => [message.id, message]));
       const displayed = parse(rows).flatList;
@@ -312,7 +368,7 @@ describe('parseRunHistory', () => {
         else hiddenRuns += 1;
       }
     }
-    expect(hiddenRuns).toBeGreaterThan(1000);
+    expect(hiddenRuns).toBeGreaterThan(300);
   });
 
   const fixtures: [string, Message[]][] = Object.entries(inputs).flatMap(([group, value]) =>

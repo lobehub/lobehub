@@ -163,6 +163,29 @@ describe('reads that become the history of a run', () => {
     expect(ids).not.toContain('beta');
   });
 
+  it('takes the start of a member from its placeholder, not from the later operation', async () => {
+    const member = { orchestrationRole: 'member' };
+    const rows = [
+      row('supervisor', 'assistant', null, 1, { agentId: 'supervisor' }),
+      row('alpha', 'assistant', 'supervisor', 3, { agentId: 'alpha', metadata: member }),
+      // Finished after Alpha loaded its history and before its operation existed.
+      row('beta', 'assistant', 'supervisor', 4, { agentId: 'beta', metadata: member }),
+    ];
+    const state = createState({
+      agentId: 'alpha',
+      assistantMessageId: 'alpha',
+      lineage: { orchestrationRole: 'member' },
+    });
+    const read = async () =>
+      idsOf(
+        await refreshMessagesFromDB(createDeps(rows), {
+          ...state,
+          createdAt: new Date(5).toISOString(),
+        }),
+      );
+    expect(await read()).toEqual(['supervisor', 'alpha']);
+  });
+
   it.each(entries)('leave out an answer a compaction set apart: %s', async (_, readHistory) => {
     const rows = [
       row('question', 'user', null, 1),

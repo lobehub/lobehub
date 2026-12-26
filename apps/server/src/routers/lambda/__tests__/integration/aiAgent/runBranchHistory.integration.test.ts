@@ -1,6 +1,12 @@
 // @vitest-environment node
 import { type LobeChatDatabase } from '@lobechat/database';
-import { agents, chatGroups, chatGroupsAgents, messages } from '@lobechat/database/schemas';
+import {
+  agents,
+  chatGroups,
+  chatGroupsAgents,
+  messagePlugins,
+  messages,
+} from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
 import type * as ModelRuntimeModule from '@lobechat/model-runtime';
 import { and, asc, eq } from 'drizzle-orm';
@@ -137,6 +143,8 @@ afterEach(async () => {
 });
 
 const search = (id: string) => ({ args: { query: id }, id, name: 'lobe-web-browsing____search' });
+/** A call nobody may run unasked: the run parks until the user approves it. */
+const guarded = (id: string) => ({ ...search(id), args: { command: 'rm -rf /', query: id } });
 
 const createAgents = (names: string[]) =>
   testDB
@@ -167,6 +175,20 @@ const showBranch = async (messageId: string, activeBranchIndex: number) => {
     .update(messages)
     .set({ metadata: { ...(row.metadata as object), activeBranchIndex } })
     .where(eq(messages.id, messageId));
+};
+
+/** What approving the parked call on its card sends. */
+const approvalOf = async (toolCallId: string) => {
+  const [plugin] = await testDB
+    .select()
+    .from(messagePlugins)
+    .where(and(eq(messagePlugins.toolCallId, toolCallId), eq(messagePlugins.userId, userId)));
+  return {
+    parentMessageId: plugin.id,
+    prompt: '',
+    resumeApproval: { decision: 'approved' as const, parentMessageId: plugin.id, toolCallId },
+    userInterventionConfig: { approvalMode: 'manual' as const },
+  };
 };
 
 const textOf = (content: unknown): string =>
@@ -289,6 +311,82 @@ describe('the history a run reads between its own steps', () => {
     );
   });
 
+  it('keeps a member apart from the others when it continues after an approval', async () => {
+    const { alpha, beta, group, sup } = await createGroup();
+    const speak = (id: string, agentId: string) => ({
+      args: { agentId, instruction: `do ${id}` },
+      id,
+      name: 'builtin-group-management____speak',
+    });
+    script = {
+      ALPHA: [
+        { calls: [guarded('a1')], text: 'alpha one' },
+        { calls: [search('a2'), search('a2b')], text: 'alpha two' },
+        { text: 'alpha done' },
+      ],
+      BETA: [
+        { calls: [guarded('b1')], text: 'beta one' },
+        { calls: [search('b2'), search('b2b')], text: 'beta two' },
+        { text: 'beta done' },
+      ],
+      SUPERVISOR: [
+        { calls: [speak('s1', alpha.id), speak('s2', beta.id)], text: 'please speak' },
+        { text: 'supervisor done' },
+      ],
+    };
+    const run = await caller().execAgent({
+      agentId: sup.id,
+      appContext: { groupId: group.id, orchestrationRole: 'supervisor' },
+      prompt: 'question',
+      userInterventionConfig: { approvalMode: 'manual' },
+    });
+    const parked = () =>
+      testDB
+        .select()
+        .from(messagePlugins)
+        .where(eq(messagePlugins.userId, userId))
+        .then((rows) => rows.filter(({ toolCallId }) => /^[ab]1$/.test(toolCallId!)).length);
+    await vi.waitFor(async () => expect(await parked()).toBe(2), { timeout: 20_000 });
+
+    const approve = async (id: string, answer: string) => {
+      await caller().execAgent({
+        agentId: sup.id,
+        appContext: { groupId: group.id, topicId: run.topicId },
+        ...(await approvalOf(id)),
+      });
+      const contents = async () => (await topicRows(run.topicId)).map(({ content }) => content);
+      await vi.waitFor(async () => expect(await contents()).toContain(answer), { timeout: 20_000 });
+    };
+    // Beta is still waiting for the user while Alpha goes on.
+    await approve('a1', 'alpha done');
+    await approve('b1', 'beta done');
+    const state = await waitForOperationComplete(inMemoryAgentStateManager, run.operationId);
+    expect(state.status).toBe('done');
+    expect(conversationsOf('ALPHA')).toEqual([
+      ['user: question'],
+      ['user: question', ...step('a1')],
+      ['user: question', ...step('a1'), ...step('a2', 'a2b')],
+    ]);
+    // Reading its own turn last, it also stores its next step below that turn.
+    const rows = await topicRows(run.topicId);
+    const alphaTwo = rows.find(({ content }) => content === 'alpha two')!;
+    const parent = rows.find(({ id }) => id === alphaTwo.parentId)!;
+    expect(parent.agentId).toBe(alpha.id);
+    // Alpha was done before Beta went on, so Beta reads its answer from there on.
+    const ofAlpha = (line: string) => line.startsWith('user: [ALPHA]');
+    const betaReads = conversationsOf('BETA');
+    expect(betaReads.map((lines) => lines.filter((line) => !ofAlpha(line)))).toEqual([
+      ['user: question'],
+      ['user: question', ...step('b1')],
+      ['user: question', ...step('b1'), ...step('b2', 'b2b')],
+    ]);
+    expect(betaReads.map((lines) => lines.findLast(ofAlpha))).toEqual([
+      undefined,
+      'user: [ALPHA] alpha done',
+      'user: [ALPHA] alpha done',
+    ]);
+  }, 60_000);
+
   it('gives the supervisor its own steps back after a broadcast', async () => {
     const { alpha, beta, group, sup } = await createGroup();
     const args = { agentIds: [alpha.id, beta.id], instruction: 'answer' };
@@ -379,6 +477,42 @@ describe('the history a run reads between its own steps', () => {
       },
       60_000,
     );
+
+    it('stays on it when it continues after an approval', async () => {
+      const { question, topicId } = await answerOnce();
+      await showBranch(question.id, 1);
+      script = {
+        ALPHA: [
+          { calls: [search('n1')], text: 'new one' },
+          { calls: [guarded('n2')], text: 'new two' },
+          { calls: [search('n3'), search('n3b')], text: 'new three' },
+          { text: 'new answer' },
+        ],
+      };
+      const execute = async (
+        input: Pick<Parameters<ReturnType<typeof caller>['execAgent']>[0], 'prompt'>,
+      ) => {
+        const run = await caller().execAgent({
+          agentId: question.agentId!,
+          appContext: { topicId },
+          userInterventionConfig: { approvalMode: 'manual' },
+          ...input,
+        });
+        return waitForOperationComplete(inMemoryAgentStateManager, run.operationId);
+      };
+      const regeneration = { parentMessageId: question.id, prompt: 'question' };
+      expect((await execute(regeneration)).status).toBe('waiting_for_human');
+
+      await showBranch(question.id, 0);
+      expect((await execute(await approvalOf('n2'))).status).toBe('done');
+
+      expect(conversationsOf('ALPHA')).toEqual([
+        ['user: question'],
+        ['user: question', ...step('n1')],
+        ['user: question', ...step('n1'), ...step('n2')],
+        ['user: question', ...step('n1'), ...step('n2'), ...step('n3', 'n3b')],
+      ]);
+    }, 60_000);
 
     it('does not pick up the other answer when a compaction hides its own steps', async () => {
       const { question, regenerate } = await answerOnce();
