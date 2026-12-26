@@ -16,6 +16,10 @@ import (
 // maxScreen bounds a frame of a terminal, and the output that is kept.
 const maxScreen = 1 << 20
 
+// maxReaders bounds those that watch one terminal. A read ticket is good for
+// any number of connections while it lasts.
+const maxReaders = 16
+
 // The existing CLI speaks a binary exec protocol and authenticates the
 // executor independently. Binary inputs are never stored or retried. Only
 // authorized, read-only attachments can replay the bounded output suffix.
@@ -33,6 +37,7 @@ type terminal struct {
 	inputSeq, outputSeq          uint64
 	history                      [][]byte
 	bytes                        int
+	readers                      int
 }
 
 func (h *Hub) endTerminal(t *terminal) {
@@ -202,7 +207,7 @@ func (h *Hub) attachTerminal(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Hub) readTerminal(w http.ResponseWriter, r *http.Request) {
-	c, ok := h.terminalClaims(r.Context(), bearer(r))
+	c, ok := h.verify(bearer(r), terminalAudience)
 	if !ok || c.Access != "read" || c.TerminalID != r.PathValue("id") {
 		http.Error(w, "unauthorized", 401)
 		return
@@ -218,7 +223,26 @@ func (h *Hub) readTerminal(w http.ResponseWriter, r *http.Request) {
 	}
 	h.mu.Lock()
 	t := h.terminals[c.TerminalID]
-	valid := t != nil && t.grant.actor == c.Subject && t.grant.revision == c.DeviceGrantRevision && t.device.Target == c.target() && h.online.has(t.device)
+	if t == nil || t.grant.actor != c.Subject || t.grant.revision != c.DeviceGrantRevision {
+		h.mu.Unlock()
+		http.Error(w, "not found", 404)
+		return
+	}
+	if t.readers >= maxReaders {
+		h.mu.Unlock()
+		Refuse(w, r)
+		return
+	}
+	// Taken before the grant is looked up and the socket opened: both hold a connection.
+	t.readers++
+	h.mu.Unlock()
+	defer func() { h.mu.Lock(); t.readers--; h.mu.Unlock() }()
+	if c, ok = h.terminalClaims(r.Context(), bearer(r)); !ok {
+		http.Error(w, "unauthorized", 401)
+		return
+	}
+	h.mu.Lock()
+	valid := h.terminals[t.id] == t && t.device.Target == c.target() && h.online.has(t.device)
 	h.mu.Unlock()
 	if !valid {
 		http.Error(w, "not found", 404)
