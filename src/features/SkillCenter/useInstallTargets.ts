@@ -4,9 +4,12 @@ import { useLocalStorageState } from 'ahooks';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 
+import { useElectronStore } from '@/store/electron';
+import { skillSyncSelectors } from '@/store/electron/selectors';
+
 import { useSkillSyncActions } from '../SkillSync/useSkillSync';
 import { TARGET_PARAM } from './paths';
-import { plannedAccess } from './skillCards';
+import { notOnThisComputer, plannedAccess } from './skillCards';
 import { useAssistants, useSwitchAssistant } from './useAssistants';
 
 const STORAGE_KEY = 'LOBE_SKILL_INSTALL_TARGETS';
@@ -60,14 +63,25 @@ export const useInstallTargets = (localAgents: LocalSkillAgentId[]) => {
     assistantIds,
     assistants,
     count: agents.filter(({ on }) => on).length + assistantIds.length,
-    /** Turns freshly installed skills on for everyone picked. */
-    give: async (skills: Pick<SkillListItem, 'id' | 'identifier'>[]): Promise<boolean> => {
+    /**
+     * Turns freshly installed skills on for everyone picked. With no agent of this computer
+     * among them that is said too, or the automatic sync would bring the new ones here.
+     */
+    give: async (skills: Pick<SkillListItem, 'id' | 'identifier' | 'name'>[]): Promise<boolean> => {
       if (skills.length === 0) return true;
       // The locked ones read another agent's folder, so they have it as soon as that one does.
       const chosen = agents.filter(({ lockedBy, on }) => on && !lockedBy).map(({ id }) => id);
+      const ids = skills.map(({ id }) => id);
+      const added = notOnThisComputer(
+        skills,
+        skillSyncSelectors.snapshot(useElectronStore.getState()),
+      ).map(({ id }) => id);
       const results = [
-        chosen.length === 0 ||
-          (await switchAgents({ agents: chosen, on: true, skills: skills.map(({ id }) => id) })),
+        chosen.length > 0
+          ? await switchAgents({ agents: chosen, on: true, skills: ids })
+          : localAgents.length === 0 ||
+            added.length === 0 ||
+            (await switchAgents({ agents: localAgents, on: false, skills: added })),
       ];
       for (const { identifier } of skills)
         for (const id of assistantIds) results.push(await switchAssistant(identifier, id, true));

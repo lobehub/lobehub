@@ -116,6 +116,17 @@ describe('SkillSyncService', () => {
     expect((await service.getSnapshot()).problems).toEqual([]);
   });
 
+  it('tells an open skill when what the person asked for changed its files', async () => {
+    await service.upload({ dirs: ['/skills/deploy'] });
+    execEmbeddedCli.mockResolvedValueOnce(JSON.stringify([{ action: 'linked', name: 'deploy' }]));
+    await service.switchAgents({ agents: ['codex'], on: true, skills: ['deploy'] });
+    expect(broadcast).not.toHaveBeenCalled();
+
+    execEmbeddedCli.mockResolvedValueOnce(JSON.stringify([{ action: 'pushed', name: 'deploy' }]));
+    await service.upload({ dirs: ['/skills/deploy'] });
+    expect(broadcast.mock.calls).toEqual([['skillFilesUpdated', undefined]]);
+  });
+
   it('switches agents by name, and never without one', async () => {
     await service.switchAgents({ agents: ['codex', 'cursor'], on: false, skills: ['deploy'] });
     await service.switchAgents({ agents: ['codex'], on: true, skills: ['skill-1'] });

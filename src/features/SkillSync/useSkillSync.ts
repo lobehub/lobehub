@@ -73,6 +73,7 @@ export const useSkillSyncActions = () => {
 
   const problemText = ({ code, files, reason }: SkillSyncOutcome) => {
     if (code === 'credentials') return t('skillSync.note.credentials', { file: files?.[0] });
+    if (code === 'different-skill') return t('skillCenter.access.differentSkill');
     if (code === 'folder-taken') return t('skillSync.note.folderTaken');
     if (code === 'followed') return t('skillCenter.access.followed');
     if (code === 'front-matter') return t('skillSync.note.frontMatter');
