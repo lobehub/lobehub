@@ -365,7 +365,10 @@ const buildSnapshot = (
   conversation,
   // The adapter's flag, minus the broadcast pings it counts as mentions (Discord).
   explicitMention: judgeExplicitMention(observation.message.isMention === true, signal.mentions),
-  replyToBot: false,
+  replyToBot:
+    signal.platform === 'telegram' &&
+    observation.message.isMention === true &&
+    Boolean(signal.replyToAuthorId && signal.replyToAuthorId === signal.applicationId),
   threadSubscribed: observation.threadSubscribed === true,
 });
 

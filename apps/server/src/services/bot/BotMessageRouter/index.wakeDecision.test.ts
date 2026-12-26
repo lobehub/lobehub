@@ -254,4 +254,55 @@ describe('BotMessageRouter bot-wake decision records', () => {
 
     expect(mockHandleMention).toHaveBeenCalledTimes(1);
   });
+
+  it('records replyToBot and replyToAuthorId in stateSnapshot for Telegram replies', async () => {
+    await boot();
+
+    await subscribedHandler()(
+      thread(),
+      message({
+        id: 'msg-reply-bot',
+        isMention: true,
+        raw: {
+          reply_to_message: {
+            from: { first_name: 'AIRI', id: 'app-1', is_bot: true },
+            message_id: 10,
+          },
+        },
+        text: '用中文',
+      }),
+    );
+    await subscribedHandler()(
+      thread(),
+      message({
+        id: 'msg-reply-other',
+        isMention: false,
+        raw: {
+          reply_to_message: {
+            from: { first_name: 'Bob', id: 'bob-id', is_bot: false },
+            message_id: 11,
+          },
+        },
+        text: 'agree with bob',
+      }),
+    );
+    await flush();
+
+    expect(mockHandleSubscribedMessage).toHaveBeenCalledTimes(1);
+    const snapshots = mockRecordSignalDecision.mock.calls.map(
+      ([, params]) => params.decision.metadata?.stateSnapshot,
+    );
+    expect(snapshots).toEqual([
+      expect.objectContaining({
+        explicitMention: true,
+        replyToAuthorId: 'app-1',
+        replyToBot: true,
+      }),
+      expect.objectContaining({
+        explicitMention: false,
+        replyToAuthorId: 'bob-id',
+        replyToBot: false,
+      }),
+    ]);
+  });
 });
