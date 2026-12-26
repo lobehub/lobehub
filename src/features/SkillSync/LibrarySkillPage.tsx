@@ -32,7 +32,7 @@ import { useSkillSync, useSkillSyncRun } from './useSkillSync';
 
 /** A skill of the library (`/skills/library/:id`), and how this computer's copy relates to it. */
 const LibrarySkillPageInner = ({ id }: { id: string }) => {
-  const { t } = useTranslation(['setting', 'chat']);
+  const { t } = useTranslation('setting');
   const { data, error, revalidate } = useToolStore((s) => s.useFetchAgentSkillDetail)(id);
   const { available, snapshot } = useSkillSync();
   const linked = useElectronStore(skillSyncSelectors.linkedEntry(id), isEqual);
@@ -46,10 +46,7 @@ const LibrarySkillPageInner = ({ id }: { id: string }) => {
   if (isTrpcErrorCode(error, 'NOT_FOUND') || (data && !skill))
     return (
       <Center flex={1} height={'100%'}>
-        <Empty
-          description={t('agentOwnedSkill.detail.notFound', { ns: 'chat' })}
-          icon={SkillsIcon}
-        />
+        <Empty description={t('skillSync.notFound.library')} icon={SkillsIcon} />
       </Center>
     );
   if (!skill)

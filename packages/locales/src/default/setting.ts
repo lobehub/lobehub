@@ -2520,6 +2520,9 @@ When I am ___, I need ___
   'skillSync.duplicate.use': 'Sync this one',
   'skillSync.needsDecision': 'Waiting for your decision',
   'skillSync.noPreview': 'This file cannot be previewed.',
+  'skillSync.notFound.library': 'This skill is not in the library. It may have been deleted.',
+  'skillSync.notFound.local':
+    'This skill folder was not found. Skills on a computer open only in its desktop app.',
   'skillSync.note.cloudChanges': 'The cloud has a newer version that is not on this computer yet.',
   'skillSync.note.conflict':
     'Changed both here and in the cloud. Sync is paused until you keep one version.',

@@ -26,7 +26,7 @@ import { useSkillSync, useSkillSyncRun } from './useSkillSync';
 
 /** A skill folder the library does not have (`/skills/local/:source/:name`). */
 const LocalSkillPageInner = ({ name, source }: { name?: string; source?: string }) => {
-  const { t } = useTranslation('chat');
+  const { t } = useTranslation('setting');
   const { available, error, refresh, snapshot } = useSkillSync();
   const run = useSkillSyncRun();
   const [picked, setPicked] = useState<string>();
@@ -47,7 +47,7 @@ const LocalSkillPageInner = ({ name, source }: { name?: string; source?: string 
       );
     return (
       <Center flex={1} height={'100%'}>
-        <Empty description={t('agentOwnedSkill.detail.notFound')} icon={SkillsIcon} />
+        <Empty description={t('skillSync.notFound.local')} icon={SkillsIcon} />
       </Center>
     );
   }

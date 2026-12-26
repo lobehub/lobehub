@@ -2669,6 +2669,8 @@
   "skillSync.duplicate.use": "同步这个",
   "skillSync.needsDecision": "等你决定",
   "skillSync.noPreview": "这个文件无法预览。",
+  "skillSync.notFound.library": "技能库里没有这个技能，可能已被删除。",
+  "skillSync.notFound.local": "找不到这个技能文件夹。电脑上的技能只能在那台电脑的桌面端打开。",
   "skillSync.note.cloudChanges": "云端有新版本，还没有同步到这台电脑",
   "skillSync.note.conflict": "这台电脑和云端都改过。选好保留哪个版本后才会继续同步",
   "skillSync.note.credentials": "{{file}} 里可能有密钥或密码",
