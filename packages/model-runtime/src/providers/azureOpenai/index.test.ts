@@ -796,6 +796,19 @@ describe('LobeAzureOpenAI', () => {
       expect(res).toEqual({ imageUrl: url });
     });
 
+    it('preserves an explicit auto PNG background for a custom model', async () => {
+      const generate = vi
+        .spyOn(instance['client'].images, 'generate')
+        .mockResolvedValue({ data: [{ url: 'https://example.com/sticker.png' }] } as any);
+
+      await instance.createImage({
+        model: 'custom-image-model',
+        params: { background: 'auto', outputFormat: 'png', prompt: 'a sticker' },
+      });
+
+      expect(generate.mock.calls[0][0]).toHaveProperty('background', 'auto');
+    });
+
     it('should strip background auto but forward transparent', async () => {
       const url = 'https://example.com/gpt-image-2-bg.png';
       const generateSpy = vi
@@ -853,6 +866,32 @@ describe('LobeAzureOpenAI', () => {
       expect(spy).toHaveBeenCalledTimes(2);
       const arg = vi.mocked(editSpy).mock.calls[0][0] as any;
       expect(arg).toHaveProperty('image');
+    });
+
+    it.each([
+      ['custom-gif-model', 'vendor-gif', true],
+      ['gpt-image-2.6-flare', 'image-deployment', false],
+      ['image-alias', 'gpt-image-2.6-sunburst', false],
+    ] as const)('handles GIF background for %s mapped to %s', async (model, deployment, keep) => {
+      const client = new LobeAzureOpenAI({
+        apiKey: 'test_key',
+        baseURL: 'https://test.openai.azure.com/',
+        modelIdMapping: { [model]: deployment },
+      });
+      const generate = vi
+        .spyOn(client['client'].images, 'generate')
+        .mockResolvedValue({ data: [{ b64_json: 'R0lGODlh' }] } as any);
+
+      await client.createImage({
+        model,
+        params: { background: 'opaque', outputFormat: 'gif', prompt: 'a cat', size: '1024x1024' },
+      });
+
+      const request = generate.mock.calls[0][0];
+      expect(request).toMatchObject({ model: deployment, output_format: 'gif' });
+      expect(request).not.toHaveProperty('size');
+      if (keep) expect(request).toHaveProperty('background', 'opaque');
+      else expect(request).not.toHaveProperty('background');
     });
 
     it('should send GIF output fields and keep the GIF MIME type', async () => {

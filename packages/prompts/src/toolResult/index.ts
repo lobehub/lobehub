@@ -12,10 +12,14 @@ import { appendTextWindowNotice, sliceTextWindow, type TextWindow } from '../tex
 export const DEFAULT_TOOL_RESULT_MAX_LENGTH = 25_000;
 
 /**
- * Tool identifiers whose results must never be truncated or archived,
- * because they are themselves the read surface for archived content.
+ * Preserve paging notices from document reads and crawls. Web search only limits
+ * the number of results, so it still needs the outer character limit.
  */
-export const ARCHIVE_BYPASS_IDENTIFIERS = new Set<string>(['lobe-agent-documents']);
+export const shouldBypassToolResultArchive = (identifier?: string, apiName?: string) =>
+  // Its knowledge-base search has no paging, so it keeps the limit it had as its own tool.
+  (identifier === 'lobe-agent-documents' && apiName !== 'searchKnowledgeBase') ||
+  (identifier === 'lobe-web-browsing' &&
+    (apiName === 'crawlSinglePage' || apiName === 'crawlMultiPages'));
 
 /**
  * The leading window of an oversized tool result: whole lines up to `maxLength` characters, using

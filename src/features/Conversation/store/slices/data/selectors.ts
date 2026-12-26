@@ -261,6 +261,43 @@ const getRowLatestMessageWithoutTools = (id: string) => (s: State) => {
   return toAssistantContentBlock(tail);
 };
 
+export interface RowTail {
+  /** The reply stopped on a tool call, with no text after it. */
+  endsWithTool: boolean;
+  /** The last step carries an error; an earlier error the run got past does not count. */
+  failed: boolean;
+  /** Id of the stored message behind the last step. */
+  messageId: string;
+  /** Operation stamped on that message when its run started. */
+  operationId?: string;
+}
+
+/**
+ * The last step of the row that starts at `id`: what its ids and its end state
+ * refer to. A multi-step reply is one row whose own id is its FIRST step, so ids
+ * taken from the row would name a message the user is not looking at.
+ */
+const getRowTail =
+  (id: string) =>
+  (s: State): RowTail => {
+    const tailId = rowMemberIds(id)(s).at(-1) ?? id;
+    const tail = getDisplayMessageById(tailId)(s);
+    // A council block is synthetic: its id names no stored message.
+    const step =
+      tail?.role === 'assistantGroup' || tail?.role === 'supervisor'
+        ? tail.children?.findLast((child: AssistantContentBlock) => !child.council)
+        : undefined;
+    const last = step ?? tail;
+
+    return {
+      endsWithTool: !!last?.tools?.length,
+      failed: !!last?.error,
+      messageId: last?.id ?? tailId,
+      // Grouping lifts the steps' shared metadata onto the group message.
+      operationId: step?.metadata?.operationId ?? tail?.metadata?.operationId,
+    };
+  };
+
 /**
  * Find an assistant content block by its id anywhere in displayMessages
  * (including compressed groups and agentCouncil members). Used to let tool
@@ -360,6 +397,7 @@ export const dataSelectors = {
   getDisplayMessageById,
   getGroupLatestMessageWithoutTools,
   getRowLatestMessageWithoutTools,
+  getRowTail,
   getToolInBlock,
   getToolMessageCreatedAt,
   getToolsInBlock,

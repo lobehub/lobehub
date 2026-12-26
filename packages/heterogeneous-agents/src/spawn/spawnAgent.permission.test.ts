@@ -211,7 +211,7 @@ describe('spawnAgent — Claude Code permission modes', () => {
     const { args } = spawnCalls[0];
     expect(args[args.indexOf('--permission-mode') + 1]).toBe('acceptEdits');
     expect(args[args.indexOf('--allowed-tools') + 1]).toBe(
-      'Bash,Read,Write,Edit,MultiEdit,WebSearch,mcp__*',
+      'Bash,Read,Write,Edit,MultiEdit,WebSearch,mcp__lobe_cc__*',
     );
     expect(args).not.toContain('--permission-prompt-tool');
     expect(args).not.toContain('--allow-dangerously-skip-permissions');

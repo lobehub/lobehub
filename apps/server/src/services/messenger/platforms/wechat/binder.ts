@@ -1,4 +1,5 @@
 import { appEnv } from '@/envs/app';
+import { gatewayEnv } from '@/envs/gateway';
 import { getAgentRuntimeRedisClient } from '@/server/modules/AgentRuntime/redis';
 import type { PlatformClient } from '@/server/services/bot/platforms';
 import { WechatClientFactory } from '@/server/services/bot/platforms/wechat/client';
@@ -19,6 +20,14 @@ export class MessengerWechatBinder implements MessengerPlatformBinder {
           baseUrl: this.credentials.baseUrl ?? '',
           botId: this.credentials.botId ?? this.credentials.applicationId,
           botToken: this.credentials.botToken,
+          // Shared-bot messages are forwarded by the Message Gateway with its
+          // service token (see `buildMessengerPollingConnectConfig`), which
+          // `wechatWebhookGate` has already checked. The adapter checks the
+          // same Bearer token again, so it must expect that value rather than
+          // the per-bot derived one.
+          ...(gatewayEnv.MESSAGE_GATEWAY_SERVICE_TOKEN
+            ? { webhookToken: gatewayEnv.MESSAGE_GATEWAY_SERVICE_TOKEN }
+            : {}),
         },
         platform: 'wechat',
         settings: {},

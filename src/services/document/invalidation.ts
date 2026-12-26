@@ -11,6 +11,8 @@ import { notebookDocumentsResource } from '@/store/notebook/projection';
 import { pageDetailResource, pageListResource } from '@/store/page/projection';
 import { agentDocumentSkillsResource } from '@/store/tool/slices/agentDocumentSkills/projection';
 
+import { revalidateAuthoredDocumentCount } from './countLimit';
+
 export type DocumentMutationCause =
   'agent-document' | 'document-service' | 'notebook' | 'page-title';
 
@@ -35,7 +37,7 @@ export const invalidateDocumentMutation = async (
     refreshResources,
     topicId,
   } = params;
-  const revalidations: Promise<unknown>[] = [];
+  const revalidations: Promise<unknown>[] = [Promise.resolve(revalidateAuthoredDocumentCount())];
 
   if (documentId) {
     if (refreshDocumentEditor !== false) {
@@ -68,6 +70,12 @@ export const invalidateDocumentMutation = async (
   }
 
   if (agentId) {
+    // The browser runtime's context documents are a separate cache; drop it so
+    // the next model call sees new documents and load-mode changes. Imported
+    // lazily: the agent store's slice reaches this module through the
+    // agent-document service, so a static import is a cycle.
+    const { getAgentStoreState } = await import('@/store/agent');
+    getAgentStoreState().invalidateAgentDocuments(agentId);
     // The agent's document list is a replica keyed by agent: one entry feeds the
     // working sidebar, the document page header, entity links and tool cards.
     revalidations.push(revalidateReplica(agentDocumentListResource, agentId));

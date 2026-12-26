@@ -1,3 +1,4 @@
+import { LobeActivatorIdentifier } from '@lobechat/builtin-tool-activator';
 import { CredsIdentifier } from '@lobechat/builtin-tool-creds';
 import { DashboardIdentifier, isDashboardIdentifier } from '@lobechat/builtin-tool-dashboard';
 import { GoalIdentifier, isGoalIdentifier, isGoalPrompt } from '@lobechat/builtin-tool-goal';
@@ -14,7 +15,6 @@ import {
   getUnavailableBuiltinToolIds,
   runtimeManagedToolIds,
 } from '@lobechat/builtin-tools';
-import { getFeatureDisabledToolIds } from '@lobechat/builtin-tools/featureGates';
 import { isOptInCustomPlugin } from '@lobechat/const';
 import type {
   AgentGroupConfig,
@@ -25,6 +25,7 @@ import type {
 } from '@lobechat/context-engine';
 import {
   applyConnectorActivation,
+  areLibraryToolsMerged,
   dropInvalidManifests,
   getImplicitBuiltinSkillIds,
   hasConnectorActivator,
@@ -40,11 +41,17 @@ import {
   getOptedInPluginIds,
   manifestBaseIdentifier,
   normalizeBuiltinToolIdentifier,
+  normalizeBuiltinToolIdentifiers,
   resolveToolMode,
 } from '@lobechat/types';
 import debug from 'debug';
 
 import { loadModels } from '@/business/client/model-bank/loadModels';
+import {
+  filterPluginsByShareGate,
+  getShareGrantActivatedPluginIds,
+  getShareGrantedExtensionIds,
+} from '@/business/server/agent-share/gate';
 import { type ExecutionPlan, executionPlanToManifestExecutionEnv } from '@/helpers/executionTarget';
 import { buildConnectorManifests } from '@/libs/mcp/buildConnectorManifests';
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
@@ -59,14 +66,10 @@ import { resolveUnsupportedMessageApis } from '@/server/services/bot/platforms/m
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { buildPluginMcpParams } from '@/server/services/mcp/pluginParams';
+import { listGatedToolIds } from '@/server/services/toolExecution/gatedToolIds';
 
 import { buildAllowedBuiltinTools } from '../../deviceToolRegistry';
 import { applyFrozenEvalManifests } from '../../evalGate/frozenManifests';
-import {
-  filterPluginsByShareGate,
-  getShareGrantActivatedPluginIds,
-  getShareGrantedExtensionIds,
-} from '../../shareGate';
 import type { ExecRunContext } from '../../types';
 import {
   buildOwnershipNote,
@@ -75,7 +78,7 @@ import {
 } from './connectors';
 import { resolveDevicePlan } from './devicePlan';
 import { resolveModelContext, startModelMetadataRead } from './modelFacts';
-import { readCredentialFacts, startToolReads } from './reads';
+import { emptyToolReads, readCredentialFacts, startToolReads } from './reads';
 import {
   collectSelectedToolIds,
   resolveOperationGroup,
@@ -130,7 +133,7 @@ export const discoverTools = async (
     disabledPluginIds: requestedDisabledPluginIds,
     discordContext,
     evalConnectorSnapshots,
-    exclusivePluginIds,
+    exclusivePluginIds: requestedExclusivePluginIds,
     externalFileTypes: rawExternalFileTypes,
     functionTools,
     globalMemoryEnabled,
@@ -142,14 +145,15 @@ export const discoverTools = async (
     throwIfExecutionAborted,
     topicBoundDeviceId,
   } = input;
-  // Feature-flagged builtin tools (e.g. builtin-dashboard) leave the pool while
-  // their flag is off for this user; a flag read failure keeps them out.
-  const featureFlags = await getServerFeatureFlagsStateFromRuntimeConfig(deps.userId).catch(
-    () => undefined,
-  );
+  // API callers may still name a renamed builtin by its old id. Resolved once
+  // here, so every exact-toolset check below compares current ids.
+  const exclusivePluginIds =
+    requestedExclusivePluginIds && normalizeBuiltinToolIdentifiers(requestedExclusivePluginIds);
+  // Gated builtin tools (e.g. builtin-dashboard) leave the pool while they are
+  // off for this user.
   const disabledPluginIds = [
     ...requestedDisabledPluginIds,
-    ...getFeatureDisabledToolIds(featureFlags),
+    ...(await listGatedToolIds({ userId: deps.userId, workspaceId: deps.workspaceId })),
   ];
 
   let tools: any[] | undefined;
@@ -231,7 +235,7 @@ export const discoverTools = async (
   // Skills ids saved before the rename (`lobe-skills`) resolve to the current
   // one; agent configs already do so through `parsePluginEntry`.
   let agentPlugins: string[] = exclusivePluginIds
-    ? [...new Set(exclusivePluginIds.map(normalizeBuiltinToolIdentifier))]
+    ? [...exclusivePluginIds]
     : isGoalTurn
       ? [GoalIdentifier]
       : [
@@ -323,10 +327,12 @@ export const discoverTools = async (
   // this round trip overlaps them instead of gating them.
   const modelMetadataTask = startModelMetadataRead(deps, model, provider);
 
-  // Every other read this send needs, started together; see `startToolReads`.
+  // Isolated turns still need the model and builtin capability gates. Never
+  // start owner reads just to filter their results out of the exact toolset.
+  const readInventory = ctx.isolatedVisitorUserId ? emptyToolReads : startToolReads;
   const toolReads = disableTools
     ? undefined
-    : startToolReads(deps, {
+    : readInventory(deps, {
         agentConfig,
         attachedFileIds,
         // The builtins a share run always gets are never connectors; leaving
@@ -428,22 +434,24 @@ export const discoverTools = async (
       !!shareGate,
     );
 
-    connectorManifests = [
-      ...buildConnectorManifests(
+    if (!ctx.isolatedVisitorUserId) {
+      connectorManifests = [
+        ...buildConnectorManifests(
+          connectorsMcp,
+          connectorTools,
+          await isMcpAppsEnabled(deps.userId),
+        ),
+        ...boundConnectorManifests,
+      ];
+
+      scheduleConnectorRefresh(deps, {
+        connectorGateKeeper,
         connectorsMcp,
         connectorTools,
-        await isMcpAppsEnabled(deps.userId),
-      ),
-      ...boundConnectorManifests,
-    ];
-
-    scheduleConnectorRefresh(deps, {
-      connectorGateKeeper,
-      connectorsMcp,
-      connectorTools,
-      discoverableConnectorsMcp,
-      discoverableConnectorTools,
-    });
+        discoverableConnectorsMcp,
+        discoverableConnectorTools,
+      });
+    }
 
     // Only connectors that ACTUALLY produced a manifest (enabled + with synced
     // tools) replace a same-named plugin. Deriving the set from connectorsMcp
@@ -517,7 +525,7 @@ export const discoverTools = async (
 
     hasAgentDocuments = await toolReads.agentDocuments;
     const hasOversizedFiles = await toolReads.oversizedFiles;
-    const hasIdentityAccount = await toolReads.hasIdentityAccount;
+    const hasMailAccount = await toolReads.hasMailAccount;
 
     log('execAgent: isBotConversation=%s', isBotConversation);
 
@@ -671,6 +679,20 @@ export const discoverTools = async (
     // the bot is not a chat member and has no regular channel tools.
     // The discovery pool below resolves with the same context, so a tool
     // activated mid-run carries the trimmed manifest too.
+    const toolRuleChatConfig = isGoalTurn
+      ? { ...agentConfig.chatConfig, toolMode: 'custom' as const }
+      : (agentConfig.chatConfig ?? undefined);
+    // Documents and knowledge bases as one tool, for users whose agents have a library of their
+    // own. An exclusive run names its tools itself, and a visitor has no library to reach.
+    const libraryToolsMerged = areLibraryToolsMerged({
+      chatConfig: toolRuleChatConfig,
+      disabledPluginIds,
+      enabled:
+        !shareGate &&
+        !exclusivePluginIds &&
+        (await getServerFeatureFlagsStateFromRuntimeConfig(deps.userId).catch(() => undefined))
+          ?.enableAgentKnowledgeSpace === true,
+    });
     const manifestContext: BuiltinToolResolveContext = {
       ...(botContext?.platform && {
         botPlatform: {
@@ -685,6 +707,7 @@ export const discoverTools = async (
       executionEnvUnroutedReason:
         executionPlan.kind === 'device-unrouted' ? executionPlan.reason : undefined,
       isSubAgent: appContext?.isSubAgent,
+      libraryToolsMerged,
       scope: appContext?.scope ?? undefined,
     };
 
@@ -700,9 +723,7 @@ export const discoverTools = async (
         ...activeDiscoverableConnectorManifests,
       ],
       agentConfig: {
-        chatConfig: isGoalTurn
-          ? { ...agentConfig.chatConfig, toolMode: 'custom' }
-          : (agentConfig.chatConfig ?? undefined),
+        chatConfig: toolRuleChatConfig,
         plugins: agentPlugins,
       },
       allowedConnectorIds,
@@ -721,7 +742,7 @@ export const discoverTools = async (
       executionPlan,
       globalMemoryEnabled,
       hasEnabledKnowledgeBases,
-      hasIdentityAccount,
+      hasMailAccount,
       hasEventConnector,
       hasOversizedFiles,
       isBotConversation,
@@ -759,17 +780,6 @@ export const discoverTools = async (
 
     tools = toolsResult.tools;
     log('execAgent: enabled tool ids: %O', toolsResult.enabledToolIds);
-
-    // Only a run that can inject credentials renders {{CREDS_LIST}}. Kick the
-    // read off here and await it at the end: it is one Market round trip, and
-    // every step of the run reads the answer back off the operation instead of
-    // asking again.
-    if (
-      toolsResult.enabledToolIds?.includes(CredsIdentifier) &&
-      !boundConnectorIds.has(CredsIdentifier)
-    ) {
-      credentialFactsPromise = readCredentialFacts(deps);
-    }
 
     // Start with the scoped manifest map (pluginIds + defaultToolIds)
     const manifestMap = toolsEngine.getEnabledPluginManifests(pluginIds);
@@ -814,6 +824,20 @@ export const discoverTools = async (
       manifestContext,
       pageScope: manifestContext?.scope === 'page' && pluginIds.includes(PageAgentIdentifier),
     });
+    // Fetch metadata once for both the initial discovery hints and subsequent
+    // activation. Use the filtered pool so a disabled tool cannot trigger a read.
+    const enabled = toolsResult.enabledToolIds ?? [];
+    if (
+      !shareGate &&
+      !boundConnectorIds.has(CredsIdentifier) &&
+      (enabled.includes(CredsIdentifier) ||
+        (!evalConnectorSnapshots &&
+          enabled.includes(LobeActivatorIdentifier) &&
+          discovery.manifestMap[CredsIdentifier]?.type === 'builtin'))
+    ) {
+      credentialFactsPromise = readCredentialFacts(deps);
+    }
+
     Object.assign(toolManifestMap, discovery.manifestMap);
     Object.assign(toolSourceMap, discovery.sourceMap);
     Object.assign(

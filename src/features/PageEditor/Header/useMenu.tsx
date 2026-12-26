@@ -22,6 +22,7 @@ import { useResourcePermission } from '@/features/ResourcePermission/useResource
 import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { usePermission } from '@/hooks/usePermission';
+import { isDocumentCountLimitError } from '@/services/document/countLimit';
 import { useDocumentStore } from '@/store/document';
 import { editorSelectors } from '@/store/document/slices/editor';
 import { useFileStore } from '@/store/file';
@@ -152,7 +153,9 @@ export const useMenu = (options: UseMenuOptions = {}): { menuItems: any[] } => {
       toast.success(t('pageEditor.duplicateSuccess'));
     } catch (error) {
       console.error('Failed to duplicate page:', error);
-      toast.error(t('pageEditor.duplicateError'));
+      if (!isDocumentCountLimitError(error)) {
+        toast.error(t('pageEditor.duplicateError'));
+      }
     }
   }, [canCreatePage, documentId, duplicateDocument, t]);
 

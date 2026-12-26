@@ -83,10 +83,15 @@ describe('CreateImageAction', () => {
   });
 
   describe('createImage', () => {
-    it('submits GIF without manual dimensions and restores the static size on PNG output', async () => {
+    it('submits GIF without static settings and restores them on PNG output', async () => {
       useImageStore.setState({
         model: 'gpt-image-2.6-flare',
-        parameters: { prompt: 'animated fixture', outputFormat: 'png', size: '1536x1024' },
+        parameters: {
+          background: 'transparent',
+          prompt: 'animated fixture',
+          outputFormat: 'png',
+          size: '1536x1024',
+        },
         refreshGenerationBatches: vi.fn().mockResolvedValue(undefined),
       });
 
@@ -104,9 +109,29 @@ describe('CreateImageAction', () => {
       await useImageStore.getState().createImage();
 
       expect(mockImageService.createImage.mock.lastCall?.[0].params).toEqual({
+        background: 'transparent',
         prompt: 'static fixture',
         outputFormat: 'png',
         size: '1536x1024',
+      });
+    });
+
+    it('submits a layer decomposition once even when several images are selected', async () => {
+      useImageStore.setState({
+        parameters: { imageTask: 'layers', imageUrls: ['files/poster.png'], prompt: 'split' },
+        parametersSchema: {
+          imageTask: { default: 'generate', enum: ['generate', 'layers'] },
+          imageUrls: { default: [] },
+          prompt: { default: '' },
+        },
+        refreshGenerationBatches: vi.fn().mockResolvedValue(undefined),
+      });
+
+      await useImageStore.getState().createImage();
+
+      expect(mockImageService.createImage.mock.lastCall?.[0]).toMatchObject({
+        imageNum: 1,
+        params: { imageTask: 'layers' },
       });
     });
 
@@ -396,6 +421,7 @@ describe('CreateImageAction', () => {
       async (outputFormat) => {
         const batch = useImageStore.getState().generationBatchesMap['active-topic-id'][0];
         const historicalConfig = {
+          background: 'opaque',
           prompt: 'historical image fixture',
           outputFormat,
           size: '1024x1024',
@@ -459,6 +485,42 @@ describe('CreateImageAction', () => {
 
       // Verify refresh was called
       expect(mockRefreshGenerationBatches).toHaveBeenCalled();
+    });
+
+    it('should preserve requestedModelId when recreating a dynamically routed batch', async () => {
+      const mockRemoveGenerationBatch = vi.fn().mockResolvedValue(undefined);
+      const mockRefreshGenerationBatches = vi.fn().mockResolvedValue(undefined);
+
+      const { result } = renderHook(() => useImageStore());
+      const existingBatch = result.current.generationBatchesMap['active-topic-id']?.[0];
+      if (!existingBatch) throw new Error('Expected test batch');
+
+      act(() => {
+        useImageStore.setState({
+          generationBatchesMap: {
+            'active-topic-id': [
+              {
+                ...existingBatch,
+                requestedModelId: 'virtual-auto',
+              },
+            ],
+          },
+          refreshGenerationBatches: mockRefreshGenerationBatches,
+          removeGenerationBatch: mockRemoveGenerationBatch,
+        });
+      });
+
+      await act(async () => {
+        await result.current.recreateImage('batch-id');
+      });
+
+      expect(mockImageService.createImage).toHaveBeenCalledWith({
+        generationTopicId: 'active-topic-id',
+        imageNum: existingBatch.generations.length,
+        model: 'virtual-auto',
+        params: { prompt: 'batch prompt' },
+        provider: 'batch-provider',
+      });
     });
 
     it('should throw error when no active topic', async () => {

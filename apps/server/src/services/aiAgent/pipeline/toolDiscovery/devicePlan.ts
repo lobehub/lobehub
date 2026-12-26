@@ -3,6 +3,7 @@ import type { DeviceUnavailableErrorData } from '@lobechat/device-gateway-client
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 
+import { shareGateGrantsCloudSandbox } from '@/business/server/agent-share/gate';
 import {
   isDeviceCapablePlan,
   isDeviceLockedPlan,
@@ -18,7 +19,6 @@ import {
 import { getSandboxDeployment } from '@/server/services/sandbox/deployment';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
-import { shareGateGrantsCloudSandbox } from '../../shareGate';
 import type { ExecRunContext } from '../../types';
 import { traceDiscoveryStage } from '../discoveryTracing';
 import type { ToolDiscoveryDeps, ToolDiscoveryInput } from './types';
@@ -140,7 +140,7 @@ export const resolveDevicePlan = async (
     // Start the device after the response, without holding the request: the
     // first step is an LLM call, and device tools wait for it (or answer
     // `DEVICE_WAKING`) until it is online.
-    afterUnscoped(() => wakeManagedDevice(deps.userId, wakingDevice));
+    afterUnscoped(() => wakeManagedDevice(deps.userId, wakingDevice, { source: 'run_prewake' }));
     log('execAgent: waking managed device %s for this run', wakingDevice.deviceId);
   }
   // Persist a visible assistant error and fail the RPC before tool/runtime

@@ -13,7 +13,6 @@ const params = (
   model: 'gpt-4',
   provider: 'openai',
   systemRole: 'role',
-  enableSystemDate: false,
   contextReplay: { invocationId: 'next' },
   ...options,
 });

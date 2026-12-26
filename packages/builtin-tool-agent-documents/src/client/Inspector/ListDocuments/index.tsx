@@ -1,14 +1,11 @@
 'use client';
 
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { cx } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { inspectorTextStyles, shinyTextStyles } from '@/styles';
-
 import type { ListDocumentsArgs, ListDocumentsState } from '../../../types';
-import { inspectorChipStyles } from '../_styles';
 
 export const ListDocumentsInspector = memo<
   BuiltinInspectorProps<ListDocumentsArgs, ListDocumentsState>
@@ -19,30 +16,17 @@ export const ListDocumentsInspector = memo<
   // The read path projects the row list away and pins its size as
   // `documentCount`; the array is only here for a payload that predates that.
   const count = pluginState?.documentCount ?? pluginState?.documents?.length;
-  const styles = inspectorChipStyles;
 
   return (
-    <div className={inspectorTextStyles.root} style={{ flexWrap: 'wrap', gap: 4 }}>
-      <span className={cx((isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText)}>
-        {t('builtins.lobe-agent-documents.apiName.listDocuments')}
-      </span>
-      {scope && (
-        <>
-          <span className={styles.separator}>·</span>
-          <span className={styles.subdued}>
-            {t(`builtins.lobe-agent-documents.inspector.scope.${scope}` as const)}
-          </span>
-        </>
-      )}
-      {typeof count === 'number' && (
-        <>
-          <span className={styles.separator}>·</span>
-          <span className={styles.subdued}>
-            {t('builtins.lobe-agent-documents.inspector.docCount', { count })}
-          </span>
-        </>
-      )}
-    </div>
+    <InspectorRow
+      active={isArgumentsStreaming || isLoading}
+      title={t('builtins.lobe-agent-documents.apiName.listDocuments')}
+      meta={[
+        scope && t(`builtins.lobe-agent-documents.inspector.scope.${scope}` as const),
+        typeof count === 'number' &&
+          t('builtins.lobe-agent-documents.inspector.docCount', { count }),
+      ]}
+    />
   );
 });
 

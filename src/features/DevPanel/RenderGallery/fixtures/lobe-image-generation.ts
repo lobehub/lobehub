@@ -87,7 +87,7 @@ export default defineFixtures({
                   displayName: 'GPT Image 2',
                   id: 'gpt-image-2',
                   parameters: {
-                    background: { default: 'auto' },
+                    background: { default: 'auto', enum: ['auto', 'opaque', 'transparent'] },
                     imageUrls: { default: [] },
                     prompt: { default: '' },
                     size: { default: '1024x1024' },

@@ -11,6 +11,7 @@ import type { AgentSkillListItem } from '@/store/tool/slices/agentSkills/project
 import { customSkillsOf } from './customSkillFilter';
 import { Row } from './github/GithubRows';
 import SkillIcon from './SkillIcon';
+import { useSkillsHost } from './SkillsHost';
 import { useUninstallLibrarySkill } from './useUninstallLibrarySkill';
 
 const AgentSkillDetail = lazy(() => import('@/features/AgentSkillDetail'));
@@ -38,6 +39,7 @@ const CustomSkillRow = memo<{ skill: AgentSkillListItem }>(({ skill }) => {
   const { t } = useTranslation('setting');
   const { t: tp } = useTranslation('plugin');
   const { failed, removing, uninstall } = useUninstallLibrarySkill(skill.id);
+  const host = useSkillsHost();
 
   const openDetail = () =>
     createModal({
@@ -90,7 +92,7 @@ const CustomSkillRow = memo<{ skill: AgentSkillListItem }>(({ skill }) => {
           {failed ? t('market.skills.uninstallFailed') : skill.description}
         </Text>
       }
-      onOpen={openDetail}
+      onOpen={host ? () => host.openLibrarySkill(skill.id) : openDetail}
     />
   );
 });

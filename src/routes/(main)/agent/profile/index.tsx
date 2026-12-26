@@ -1,9 +1,10 @@
 'use client';
 
 import { Flexbox } from '@lobehub/ui';
-import { type FC, lazy, memo, Suspense } from 'react';
+import { type FC, lazy, memo, type ReactNode, Suspense } from 'react';
 import { useParams } from 'react-router';
 
+import type { BusinessAgentProfileTab } from '@/business/client/agentProfileTabs';
 import AsyncBoundary from '@/components/AsyncBoundary';
 import { delayed } from '@/components/Skeleton/Delayed';
 import ProfileSkeleton from '@/components/Skeleton/Profile';
@@ -43,6 +44,8 @@ const styles = StyleSheet.create({
 });
 
 // One editor per route: the shell stays small and each page loads only its own editor.
+const AgentDocumentRules = lazy(() => import('@/features/AgentDocumentRules'));
+const CredentialsEditor = lazy(() => import('@/features/ProfileEditor/AgentCredentialList'));
 const EngineEditor = lazy(() => import('./features/EngineEditor'));
 const EnvironmentEditor = lazy(() => import('./features/EnvironmentEditor'));
 const InstructionEditor = lazy(() => import('./features/InstructionEditor'));
@@ -53,9 +56,19 @@ const ToolsEditor = lazy(() => import('./features/ToolsEditor'));
 
 /** Which page of the profile group the shell renders. They share one editing session. */
 export type AgentProfileViewKey =
-  'engine' | 'environment' | 'instruction' | 'knowledge' | 'profile' | 'skills' | 'tools';
+  | 'credentials'
+  | 'documentRules'
+  | 'engine'
+  | 'environment'
+  | 'instruction'
+  | 'knowledge'
+  | 'profile'
+  | 'skills'
+  | 'tools';
 
 const VIEWS: Record<AgentProfileViewKey, FC> = {
+  credentials: CredentialsEditor,
+  documentRules: AgentDocumentRules,
   engine: EngineEditor,
   environment: EnvironmentEditor,
   instruction: InstructionEditor,
@@ -65,8 +78,14 @@ const VIEWS: Record<AgentProfileViewKey, FC> = {
   tools: ToolsEditor,
 };
 
-const ProfileArea = memo<{ view: AgentProfileViewKey }>(({ view }) => {
-  const View = VIEWS[view];
+interface AgentProfileViewProps {
+  /** The page itself, for one that is not built in. */
+  children?: ReactNode;
+  view: AgentProfileViewKey | BusinessAgentProfileTab;
+}
+
+const ProfileArea = memo<AgentProfileViewProps>(({ children, view }) => {
+  const View = VIEWS[view as AgentProfileViewKey] as FC | undefined;
   const editor = useProfileStore((s) => s.editor);
   const isAgentConfigLoading = useAgentStore(agentSelectors.isAgentConfigLoading);
   // `isAgentConfigLoading` is data-presence ("no config in the map yet"), so a
@@ -96,7 +115,8 @@ const ProfileArea = memo<{ view: AgentProfileViewKey }>(({ view }) => {
           loading={<ProfileSkeleton />}
           onRetry={() => retryAgentConfigFetch()}
         >
-          <Header active={view} />
+          {/* The document rules are one level below the knowledge base page. */}
+          <Header active={view === 'documentRules' ? 'knowledge' : view} />
           <Flexbox
             horizontal
             height={'100%'}
@@ -105,9 +125,7 @@ const ProfileArea = memo<{ view: AgentProfileViewKey }>(({ view }) => {
             onClick={handleContentClick}
           >
             <WideScreenContainer>
-              <Suspense fallback={<ProfileSkeleton />}>
-                <View />
-              </Suspense>
+              <Suspense fallback={<ProfileSkeleton />}>{View ? <View /> : children}</Suspense>
             </WideScreenContainer>
           </Flexbox>
         </AsyncBoundary>
@@ -132,12 +150,8 @@ const AgentBuilderSlot = memo(() => {
   return <AgentBuilder />;
 });
 
-/**
- * Profile, Instruction, Knowledge, Engine, Environment, Tools and Skills are separate routes but one editing session: the same
- * lock, hydration, store and Agent Builder serve all three, so a prompt edited on
- * Context is the prompt the Builder sees from Profile.
- */
-export const AgentProfileView = ({ view }: { view: AgentProfileViewKey }) => {
+/** All profile pages share the edit lock, hydration, store and Agent Builder. */
+export const AgentProfileView = ({ children, view }: AgentProfileViewProps) => {
   const { aid } = useParams<{ aid: string }>();
 
   return (
@@ -150,7 +164,7 @@ export const AgentProfileView = ({ view }: { view: AgentProfileViewKey }) => {
       >
         <ProfileProvider>
           <Flexbox horizontal height={'100%'} width={'100%'}>
-            <ProfileArea view={view} />
+            <ProfileArea view={view}>{children}</ProfileArea>
             <ItemDetailDock />
             <AgentBuilderSlot />
           </Flexbox>

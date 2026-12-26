@@ -20,6 +20,7 @@ import {
   getRestrictedKnowledgeBaseIds,
 } from '../_helpers/knowledgeBaseAccess';
 import { fileProcedure, getKnowledgeItemStatusMap } from './procedures';
+import { deleteWithGenerationKeys } from './remove';
 
 const deleteKnowledgeItemsByQuerySchema = QueryFileListSchema.extend({
   excludedIds: z.array(z.string()).optional(),
@@ -88,6 +89,7 @@ export const knowledgeItemsRouter = router({
       excludeKnowledgeBaseIds,
       includeContent,
       includeContentPreview,
+      includeCreator: true,
       limit: limit + 1,
     });
 
@@ -147,6 +149,7 @@ export const knowledgeItemsRouter = router({
             ...(includeContent ? { editorData: null } : {}),
             ...(includeContentPreview ? { contentPreview } : {}),
             createdAt: item.createdAt,
+            creatorAgent: item.creatorAgent,
             embeddingError: status.embeddingError,
             embeddingStatus: status.embeddingStatus,
             fileId: item.fileId,
@@ -157,6 +160,8 @@ export const knowledgeItemsRouter = router({
             knowledgeBaseIds: item.knowledgeBaseIds,
             metadata: item.metadata,
             name: item.name,
+            path: item.path,
+            refType: item.refType,
             size: item.size,
             slug: item.slug,
             sourceType: item.sourceType,
@@ -175,6 +180,7 @@ export const knowledgeItemsRouter = router({
           ...(includeContent ? { editorData: item.editorData } : {}),
           ...(includeContentPreview ? { contentPreview } : {}),
           createdAt: item.createdAt,
+          creatorAgent: item.creatorAgent,
           embeddingError: null,
           embeddingStatus: null,
           fileId: item.fileId,
@@ -184,6 +190,7 @@ export const knowledgeItemsRouter = router({
           id: item.id,
           metadata: item.metadata,
           name: item.name,
+          path: item.path,
           size: item.size,
           slug: item.slug,
           sourceType: item.sourceType,
@@ -295,9 +302,8 @@ export const knowledgeItemsRouter = router({
       }
 
       if (fileIds.length > 0) {
-        const needToRemoveFileList = await ctx.fileModel.deleteMany(
-          fileIds,
-          serverDBEnv.REMOVE_GLOBAL_FILE,
+        const needToRemoveFileList = await deleteWithGenerationKeys(ctx, fileIds, () =>
+          ctx.fileModel.deleteMany(fileIds, serverDBEnv.REMOVE_GLOBAL_FILE),
         );
 
         if (needToRemoveFileList && needToRemoveFileList.length > 0) {

@@ -278,9 +278,26 @@ export const TaskContextSchema = z
     lifecycle: jsonObjectSchema.optional().describe('Lifecycle audit of the latest runs.'),
     origin: jsonObjectSchema.optional().describe('Where the task was created from.'),
     scheduler: jsonObjectSchema.optional().describe('Schedule and heartbeat bookkeeping.'),
+    skip: z
+      .object({
+        /** The running operation that reported its automation tick had nothing to do. */
+        requestedByOperationId: z.string().optional(),
+      })
+      .strict()
+      .optional(),
   } satisfies Record<keyof TaskContext, z.ZodType>)
   .catchall(z.unknown())
   .meta({ id: 'TaskContext' });
+
+const TaskCredentialAllowanceSchema = z
+  .object({
+    agentId: z.string(),
+    allowedAt: z.string(),
+    allowedBy: z.string(),
+    contentHash: z.string(),
+    keys: z.array(z.string()),
+  })
+  .meta({ id: 'TaskCredentialAllowance' });
 
 const taskRowShape = {
   accessedAt: dateTimeSchema,
@@ -294,6 +311,8 @@ const taskRowShape = {
   createdAt: dateTimeSchema,
   createdByAgentId: z.string().nullable(),
   createdByUserId: z.string(),
+  /** Saved credentials the Task's own ticks may use, set only by its responsible person in LobeHub. */
+  credentialAllowance: TaskCredentialAllowanceSchema.nullable(),
   currentTopicId: z.string().nullable(),
   deletedAt: dateTimeSchema.nullable(),
   description: z.string().nullable(),
@@ -657,6 +676,8 @@ export const TaskDetailSchema = z
     schedule: z
       .object({
         maxExecutions: z.number().int().nullable().optional(),
+        /** Whether a successful scheduled run notifies the owner; failures always do. */
+        notifyOnSuccess: z.boolean().optional(),
         pattern: z.string().nullable().optional(),
         timezone: z.string().nullable().optional(),
       })

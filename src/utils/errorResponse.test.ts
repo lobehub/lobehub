@@ -59,10 +59,10 @@ describe('createErrorResponse', () => {
     expect(response.status).toBe(429);
   });
 
-  it('returns a 504 status for ProviderNetworkError error type', () => {
+  it('returns a 500 (never a gateway 504) for ProviderNetworkError error type', () => {
     const errorType = AgentRuntimeErrorType.ProviderNetworkError;
     const response = createErrorResponse(errorType);
-    expect(response.status).toBe(504);
+    expect(response.status).toBe(500);
   });
 
   it('returns a 400 status for ExceededContextWindow error type', () => {

@@ -71,6 +71,7 @@ describe('resolveEvidenceMetadata', () => {
 
 describe('resolveEvidenceFiles', () => {
   const resolveFileMeta = vi.fn(async (fileId: string | null) => ({
+    fileHash: null,
     fileHeight: null,
     fileName: fileId,
     fileUrl: fileId ? `https://s3.test/${fileId}?sig` : null,

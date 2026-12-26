@@ -65,7 +65,7 @@ async function generateByImageMode(
   const isImageEdit = Array.isArray(userInput.image) && userInput.image.length > 0;
   log('isImageEdit: %O, userInput.image: %O', isImageEdit, userInput.image);
   // Validate output controls before downloading reference images: GIF + edit fails anyway.
-  applyImageOutputParams(userInput, { isImageEdit });
+  applyImageOutputParams(userInput, { isImageEdit, model: routingModel, requestModel });
   // If there are imageUrls parameters, convert them to File objects
   if (isImageEdit) {
     try {
@@ -85,10 +85,6 @@ async function generateByImageMode(
 
   if (userInput.size === 'auto') {
     delete userInput.size;
-  }
-
-  if (userInput.background === 'auto') {
-    delete userInput.background;
   }
 
   // gpt-image-2 dropped input_fidelity ("output is already high fidelity by default").

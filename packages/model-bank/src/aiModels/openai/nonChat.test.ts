@@ -3,6 +3,23 @@ import { describe, expect, it } from 'vitest';
 import { gptImage26Schema } from './gptImage26Parameters';
 import { openaiImageModels } from './nonChat';
 
+describe('GPT Image backgrounds', () => {
+  it.each([
+    'gpt-image-2',
+    'gpt-image-2.5-flare',
+    'gpt-image-2.5-sunburst',
+    'gpt-image-2.6-flare',
+    'gpt-image-2.6-sunburst',
+  ])('offers transparency alongside multiple reference images on %s', (id) => {
+    const card = openaiImageModels.find((model) => model.id === id);
+
+    expect(card?.parameters).toMatchObject({
+      background: { default: 'auto', enum: ['auto', 'opaque', 'transparent'] },
+      imageUrls: { maxCount: 16, maxFileSize: 5 * 1024 * 1024 },
+    });
+  });
+});
+
 describe('GPT Image 2.6 model cards', () => {
   it.each(['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst'])(
     'registers %s as an enabled official image model on the 2.6 schema',

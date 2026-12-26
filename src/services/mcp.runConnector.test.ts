@@ -107,7 +107,7 @@ describe('mcpService.invokeMcpToolCall: the connector a conversation runs on', (
     });
     vi.mocked(lambdaClient.connector.resolveForRun.query).mockResolvedValue({
       id: 'connector-shared',
-    });
+    } as never);
     const shared = {
       ...detail,
       id: 'connector-shared',
@@ -154,7 +154,7 @@ describe('mcpService.invokeMcpToolCall: the connector a conversation runs on', (
     });
     vi.mocked(lambdaClient.connector.resolveForRun.query).mockResolvedValue({
       id: 'connector-shared',
-    });
+    } as never);
     // What the server resolves: the shared HTTP row
     vi.mocked(lambdaClient.connector.getForRun.query).mockResolvedValue({
       ...detail,
@@ -192,7 +192,7 @@ describe('mcpService.invokeMcpToolCall: the connector a conversation runs on', (
     });
     vi.mocked(lambdaClient.connector.resolveForRun.query).mockResolvedValue({
       id: 'connector-private',
-    });
+    } as never);
     mockElectronIpc.mcp.callTool.mockResolvedValue(superjson.serialize({ success: true }));
 
     // The private row's tool set, under its row-suffixed prefix

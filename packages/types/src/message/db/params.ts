@@ -43,6 +43,15 @@ export interface QueryMessageParams {
    */
   includeFileWorks?: boolean;
   /**
+   * Leave a tool result body over 64 KB in the database: it comes back empty,
+   * with its original length as `contentLength` and `payloadOmitted: 'render'`,
+   * exactly what `projectToolViewModels` makes of any tool body. The card
+   * fetches the stored payload when it opens (`message.getToolResultPayload`).
+   * Only for readers that project every row they return; never for a read that
+   * feeds a model context, which needs the body.
+   */
+  omitOversizedToolContent?: boolean;
+  /**
    * Project away `reasoning.content` (and protocol replay fields like
    * `signature` / `responseItems`) in SQL for settled messages, keeping only
    * `duration`, `isMultimodal`, and `contentOmitted: true`. Opt-in for UI

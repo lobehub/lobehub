@@ -1,5 +1,6 @@
 import type { ShareVisibility } from '../topic';
 import type { CollectionWorkVersionMetadata, WorkItem } from '../work';
+import { normalizeBuiltinToolIdentifier } from './pluginConfig';
 
 /**
  * An Agent share's reach. `private` pauses it for everyone but the owner. `card` admits only the
@@ -7,6 +8,10 @@ import type { CollectionWorkVersionMetadata, WorkItem } from '../work';
  * closed. `link` opens it to anyone signed in with the link, card grantees included.
  */
 export type AgentShareVisibility = ShareVisibility | 'card';
+
+/** Who funds visitor runs of a shared Agent: its owning account/workspace (`owner`) or the visitor (`visitor`). */
+export const AGENT_SHARE_BILLING_MODES = ['owner', 'visitor'] as const;
+export type AgentShareBillingMode = (typeof AGENT_SHARE_BILLING_MODES)[number];
 
 /** A share that admits someone besides its owner: by link, or by an owner's card. */
 export const isLiveAgentShareVisibility = (visibility: string | null | undefined) =>
@@ -133,7 +138,7 @@ export interface SharedAgentData {
     tags: string[];
     title: string | null;
   };
-  /** Who funds visitor execution, without exposing the owning Workspace id. */
+  /** The creator's billing scope, without exposing the owning Workspace id. */
   billingScope: 'personal' | 'workspace';
   /**
    * Who published this share. In a market of user-made agents the creator is
@@ -175,6 +180,8 @@ export interface SharedAgentData {
    */
   uploadAbility: SharedAgentUploadAbility;
   visibility: AgentShareVisibility;
+  /** The share whose usage notice must be shown before the visitor sends a request. */
+  visitorPaysShareId?: string;
 }
 
 /**
@@ -194,3 +201,29 @@ export interface AgentShareToolGrant {
   apis?: string[];
   identifier: string;
 }
+
+/**
+ * Tool grants under each tool's current identifier. A grant saved before a
+ * rename and one saved after it are the same grant, so they merge; without
+ * that, revoking the tool would leave the legacy entry behind.
+ */
+export const normalizeShareToolGrants = (
+  toolGrants: readonly AgentShareToolGrant[],
+): AgentShareToolGrant[] => {
+  const merged = new Map<string, AgentShareToolGrant>();
+  for (const grant of toolGrants) {
+    const identifier = normalizeBuiltinToolIdentifier(grant.identifier);
+    const existing = merged.get(identifier);
+    if (!existing) {
+      merged.set(identifier, { ...grant, identifier });
+      continue;
+    }
+    merged.set(
+      identifier,
+      existing.apis && grant.apis
+        ? { apis: [...new Set([...existing.apis, ...grant.apis])], identifier }
+        : { identifier },
+    );
+  }
+  return [...merged.values()];
+};

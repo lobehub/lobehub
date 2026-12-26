@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as RefreshModule from '../auth/refresh';
 import { getValidToken } from '../auth/refresh';
+import { cliClientHeaders } from '../constants/clientIdentity';
 import { getOpenApi } from './openapi';
 
 vi.mock('../auth/refresh', async (importOriginal) => ({
@@ -53,6 +54,7 @@ describe('getOpenApi', () => {
 
     expect(fetchMock.mock.calls[0][0]).toBe('https://app.lobehub.com/api/v1/usage');
     expect(sentHeaders()).toEqual({
+      ...cliClientHeaders,
       'Authorization': `Bearer ${storedToken}`,
       'X-Workspace-Id': 'ws-1',
     });

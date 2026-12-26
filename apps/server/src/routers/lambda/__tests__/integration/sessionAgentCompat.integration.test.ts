@@ -9,6 +9,7 @@ import { HomeRepository } from '@/database/repositories/home';
 import {
   agents,
   agentsToSessions,
+  type MessageItem,
   messages,
   sessionGroups,
   sessions,
@@ -119,7 +120,7 @@ describe('native Session to Agent compatibility', () => {
         chatConfig: { historyCount: 7 },
         openingMessage: 'Welcome',
         openingQuestions: ['Hi'],
-        tts: { voice: { openai: 'alloy' } },
+        tts: { ttsService: 'openai' as const, voice: { openai: 'alloy' } },
         title: 'Market',
         avatar: 'avatar',
         description: 'Description',
@@ -422,7 +423,7 @@ describe('native Session to Agent compatibility', () => {
           { userId, agentId: parent.id, senderId: 'visitor' },
         ])
         .returning();
-      const target = await db
+      const target = (await db
         .insert(messages)
         .values([
           { userId, agentId: parent.id, topicId: topic.id, role: 'user', content: 'Parent turn' },
@@ -441,8 +442,8 @@ describe('native Session to Agent compatibility', () => {
             content: 'Legacy turn',
           },
         ])
-        .returning();
-      const protectedRows = await db
+        .returning()) as MessageItem[];
+      const protectedRows = (await db
         .insert(messages)
         .values([
           {
@@ -462,7 +463,7 @@ describe('native Session to Agent compatibility', () => {
             content: 'Visitor',
           },
         ])
-        .returning();
+        .returning()) as MessageItem[];
       const id = context === 'agent' ? parent.id : session.id;
       const input = { agentId: id, topicId: topic.id };
       expect((await callers().message.getMessages(input)).map((row) => row.id).sort()).toEqual(
@@ -518,10 +519,10 @@ describe('native Session to Agent compatibility', () => {
           { userId, isDeleted: true },
         ])
         .returning();
-      const [message] = await db
+      const [message] = (await db
         .insert(messages)
         .values({ userId, topicId: targets[1].id, role: 'user', content: 'Keep until purge' })
-        .returning();
+        .returning()) as MessageItem[];
       const id = context === 'agent' ? inbox.id : context === 'session' ? sessionId! : context;
       // No listing/migration is needed for an effective bulk delete.
       await callers().topic.batchDeleteBySessionId(context === 'agent' ? { agentId: id } : { id });
@@ -710,13 +711,13 @@ describe('native Session to Agent compatibility', () => {
         .insert(topics)
         .values({ userId, agentId: other.id })
         .returning();
-      const guards = await db
+      const guards = (await db
         .insert(messages)
         .values([
           { userId, role: 'user', content: 'Default Inbox' },
           { userId, topicId: otherTopic.id, role: 'user', content: 'Other Agent topic' },
         ])
-        .returning();
+        .returning()) as MessageItem[];
       const id = context === 'agent' ? inbox.id : context === 'session' ? session.id : context;
       const caller = callers();
       for (const parent of ['unassigned', 'agent', 'session'] as const) {
@@ -728,7 +729,7 @@ describe('native Session to Agent compatibility', () => {
             sessionId: parent === 'session' ? session.id : null,
           })
           .returning();
-        const targets = await db
+        const targets = (await db
           .insert(messages)
           .values([
             { userId, topicId: topic.id, role: 'user', content: 'Orphan topic history' },
@@ -740,8 +741,8 @@ describe('native Session to Agent compatibility', () => {
               content: 'Current topic',
             },
           ])
-          .returning();
-        const [foreign] = await db
+          .returning()) as MessageItem[];
+        const [foreign] = (await db
           .insert(messages)
           .values({
             userId: otherUserId,
@@ -749,7 +750,7 @@ describe('native Session to Agent compatibility', () => {
             role: 'user',
             content: 'Foreign topic history',
           })
-          .returning();
+          .returning()) as MessageItem[];
         expect(
           (await caller.message.getMessages({ sessionId: id, topicId: topic.id }))
             .map((row) => row.id)

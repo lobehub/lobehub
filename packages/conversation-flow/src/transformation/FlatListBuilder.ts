@@ -7,6 +7,7 @@ import type { BranchResolver } from './BranchResolver';
 import type { MessageCollector } from './MessageCollector';
 import { isToollessSignalTurn } from './MessageCollector';
 import type { MessageTransformer } from './MessageTransformer';
+import { sortChronologically } from './sortChronologically';
 import { withdrawIfRunEnded } from './withdrawIfRunEnded';
 
 /**
@@ -135,9 +136,7 @@ export class FlatListBuilder {
     // leaving a stale assistant response at the request tail. A stable final sort
     // restores the persisted chronology without changing group membership or the
     // order of nodes with identical timestamps.
-    flatList.sort((first, second) => toTime(first.createdAt) - toTime(second.createdAt));
-
-    return flatList;
+    return sortChronologically(flatList);
   }
 
   /**

@@ -68,6 +68,7 @@ export const archiveRuntimeToolResult = async (
   result: ToolExecutionResultResponse,
   {
     agentId,
+    apiName,
     canReadArchive,
     identifier,
     limit,
@@ -78,6 +79,7 @@ export const archiveRuntimeToolResult = async (
     workspaceId,
   }: {
     agentId?: string | null;
+    apiName: string;
     canReadArchive?: boolean;
     identifier?: string;
     limit?: number;
@@ -90,6 +92,7 @@ export const archiveRuntimeToolResult = async (
 ): Promise<ToolExecutionResultResponse> => {
   const archive = await archiveToolResultIfNeeded({
     agentId,
+    apiName,
     canReadArchive,
     content: result.content,
     identifier,
@@ -269,12 +272,15 @@ export const buildServerVirtualSubAgentRunner = (
   // execution target.
   const parentDeviceId = resolveRunActiveDeviceId(state);
   // A child forked inside an eval attempt stays inside that attempt's sandbox:
-  // same session clock, same tool forwarding and Memory scope, same step cap.
+  // same session clock, same tool forwarding and Memory scope, same step cap,
+  // same choice on replaying reasoning.
+  const preserveThinkingOverride = state.world?.agent?.preserveThinkingOverride;
   const parentEval =
     state.origin?.trigger === RequestTrigger.Eval
       ? {
           ...(state.world?.eval && { context: state.world.eval }),
           ...(state.maxSteps && { maxSteps: state.maxSteps }),
+          ...(preserveThinkingOverride !== undefined && { preserveThinkingOverride }),
           ...(state.plan?.eval && { runtime: state.plan.eval }),
         }
       : undefined;
@@ -353,6 +359,9 @@ export const buildServerVirtualSubAgentRunner = (
       const result = (await execVirtualSubAgent({
         agentId: targetAgentId ?? agentId,
         background,
+        // The child works for the same IM sender as its parent, so it keeps the
+        // parent's bot conversation context (device policy, message tools).
+        botContext: state.principal?.actor?.bot,
         chatConfig: subAgentChatConfig,
         deviceId: targetAgentId ? undefined : parentDeviceId,
         ...(parentEval && { eval: parentEval }),
@@ -468,7 +477,7 @@ export const buildServerVirtualSubAgentRunner = (
 
 /**
  * Build the per-tool "call agent member" runner for the group orchestration
- * server tool (`lobe-group-management`). Mirrors {@link buildServerVirtualSubAgentRunner}
+ * server tool (`builtin-group-management`). Mirrors {@link buildServerVirtualSubAgentRunner}
  * but for group members: it owns the group tool message (the parked tool call)
  * and the per-member anchors that drive the K=N member barrier.
  *
@@ -604,6 +613,8 @@ export const buildServerAgentMemberRunner = (
             const result = await execGroupMember({
               agentId: member.agentId,
               anchorMessageId,
+              // Members act for the supervisor's IM sender, like a sub-agent.
+              botContext: state.principal?.actor?.bot,
               disableTools,
               expectedMembers,
               groupId,

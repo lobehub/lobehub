@@ -8,6 +8,7 @@ import type { AgentPromptInput } from '../../../protocol';
 import { createEventQueue } from '../../../spawn/agentEventQueue';
 import { buildAgentInput } from '../../../spawn/input';
 import type { SpawnAgentHandle } from '../../../spawn/spawnAgent';
+import type { UploadHeterogeneousImage } from '../../../spawn/toolResultImages';
 import { buildCodexLobeHubContextArgs, createCodexJwtFile } from '../shellEnv';
 import { CodexAppServerClient, type CodexAppServerClientOptions } from './CodexAppServerClient';
 import { CodexThreadSession } from './CodexThreadSession';
@@ -51,6 +52,7 @@ export interface CodexAgentHandleOptions {
    * whether to retry fresh with its transcript fallback.
    */
   resumeSessionId?: string;
+  uploadImage?: UploadHeterogeneousImage;
 }
 
 /**
@@ -156,6 +158,7 @@ export const createCodexAgentHandle = async (
     },
     sessionId: options.operationId,
     threadParams,
+    uploadImage: options.uploadImage,
   });
   const cancel = async (signal: NodeJS.Signals) => {
     cancelledSignal = signal;

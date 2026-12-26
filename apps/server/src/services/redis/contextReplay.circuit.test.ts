@@ -49,10 +49,8 @@ const message = (id: string, role: 'assistant' | 'user') =>
 /** Fresh module state per test: the circuit cooldowns live at module scope in `client.ts`. */
 const load = async () => {
   vi.resetModules();
-  const [{ redisService }, { getRedisServiceClient }] = await Promise.all([
-    import('./index'),
-    import('./client'),
-  ]);
+  const [{ redisService }, { DEFAULT_REDIS_CIRCUIT_POLICY, getRedisServiceClient }] =
+    await Promise.all([import('./index'), import('./client')]);
   /** One agent step as the server builds it: read the replay store, build, commit. */
   const buildStep = async (invocationId: string, history: UIChatMessage[]) => {
     const { snapshots, storeFailed } = await redisService.contextReplay.getMany(userId, [
@@ -65,7 +63,6 @@ const load = async () => {
         invocationId,
         runtimeContext: { deviceId: 'device-1', environment: 'local' },
       },
-      enableSystemDate: false,
       messages: withContextReplays(history, snapshots),
       model: 'claude-sonnet',
       provider: 'anthropic',
@@ -74,7 +71,7 @@ const load = async () => {
     await redisService.contextReplay.commit(userId, result.metadata.contextReplaySnapshot!);
     return { messages: result.messages, storeFailed };
   };
-  return { buildStep, getRedisServiceClient };
+  return { buildStep, DEFAULT_REDIS_CIRCUIT_POLICY, getRedisServiceClient };
 };
 
 describe('context replay store circuit', () => {
@@ -108,7 +105,7 @@ describe('context replay store circuit', () => {
   });
 
   it('fails fast after its own Redis outage without a new client per call', async () => {
-    const { buildStep } = await load();
+    const { buildStep, DEFAULT_REDIS_CIRCUIT_POLICY } = await load();
     await buildStep('a1', [u1]);
 
     // Redis stops answering: every command fails (the provider's command timeout).
@@ -117,8 +114,12 @@ describe('context replay store circuit', () => {
     fakeRedis.set.mockRejectedValue(new Error('Command timed out'));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    const first = await buildStep('a2', [u1, a1]);
-    expect(first.storeFailed).toBe(true);
+    // A single failed step is no outage; a run of failed commands opens the circuit.
+    for (let i = 0; i < DEFAULT_REDIS_CIRCUIT_POLICY.failureThreshold; i++) {
+      const failed = await buildStep(`a2-${i}`, [u1, a1]);
+      expect(failed.storeFailed).toBe(true);
+    }
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"event":"redis.circuit_open"'));
     const commands =
       fakeRedis.eval.mock.calls.length +
       fakeRedis.mget.mock.calls.length +

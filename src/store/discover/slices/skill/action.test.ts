@@ -8,6 +8,7 @@ import { SkillSorts } from '@/types/discover';
 
 import { skillSelectors } from '../../selectors';
 import { useDiscoverStore as useStore } from '../../store';
+import type { SkillSliceState } from './initialState';
 import {
   skillCategoriesQueryKey,
   skillCommentsQueryKey,
@@ -45,7 +46,7 @@ const makeList = (identifier = 'skill-1'): SkillListResponse =>
     totalPages: 1,
   }) as any;
 
-const emptySkillState = () => ({
+const emptySkillState = (): SkillSliceState => ({
   skillCategoriesMap: {},
   skillCategoriesReplica: createReplicaState(),
   skillCommentsMap: {},

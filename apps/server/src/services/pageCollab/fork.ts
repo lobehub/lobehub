@@ -85,6 +85,12 @@ export const openPageFork = async (
       ],
     ],
   });
+  // An editable editor gives a page that ends in a code block, table or image an
+  // empty paragraph after it, in an update @lexical/yjs never syncs. The fork's
+  // editor would then hold a block the room does not, and the next write that
+  // touches it throws inside the Yjs sync (Lexical #94) or drops the edit.
+  // Nobody types into a fork, so it needs no such paragraph.
+  editor.kernel.setEditable(false);
 
   // Upstream double-writes the bootstrap when `initialEditorState` is passed;
   // hydrating first lets the plugin bootstrap exactly once on sync.

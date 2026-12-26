@@ -56,6 +56,29 @@ export const listPluginModes = async (
   });
 };
 
+export interface AgentPluginModes {
+  agentId: string;
+  /** By plugin or skill identifier; one without an entry is `auto` and not listed. */
+  modes: Record<string, Exclude<AgentPluginMode, 'auto'>>;
+}
+
+/** The explicit modes of every plugin and skill of the caller's agents, for a whole library. */
+export const listAllPluginModes = async (ctx: AgentModelContext): Promise<AgentPluginModes[]> => {
+  const rows = await ctx.db
+    .select({ id: agents.id, plugins: agents.plugins })
+    .from(agents)
+    .where(and(ownPluginAgents(ctx), sql`jsonb_typeof(${agents.plugins}) = 'array'`));
+
+  return rows.flatMap(({ id, plugins }) => {
+    const entries = (plugins ?? []).flatMap((entry) => {
+      const identifier = typeof entry === 'string' ? entry : entry.identifier;
+      const mode = getPluginMode(plugins ?? undefined, identifier);
+      return mode === 'auto' ? [] : [[identifier, mode] as const];
+    });
+    return entries.length > 0 ? [{ agentId: id, modes: Object.fromEntries(entries) }] : [];
+  });
+};
+
 /**
  * Sets a plugin's mode on several agents in one statement, rewriting
  * `plugins` in the database so a concurrent write to another entry of the
