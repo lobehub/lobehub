@@ -352,6 +352,7 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
               openingQuestions: agent.openingQuestions,
               plugins: canReadConfig ? pluginSummaries : undefined,
               provider: agent.provider,
+              speakingStyle: canReadConfig ? agent.chatConfig?.speakingStyle : undefined,
               systemRole: canReadConfig ? agent.systemRole : undefined,
             },
             meta: {
@@ -371,6 +372,8 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
           if (detail.config.plugins?.length) {
             parts.push(`Plugins: ${detail.config.plugins.join(', ')}`);
           }
+          if (detail.config.speakingStyle)
+            parts.push(`Speaking style: ${detail.config.speakingStyle}`);
           if (detail.config.systemRole) parts.push(`System Prompt: ${detail.config.systemRole}`);
 
           return {

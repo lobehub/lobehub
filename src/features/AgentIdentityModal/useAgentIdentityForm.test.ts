@@ -6,10 +6,18 @@ import { useAgentIdentityForm } from './useAgentIdentityForm';
 const mocks = vi.hoisted(() => ({
   agentMap: {} as Record<
     string,
-    { description?: string; name?: string; slug?: string; title?: string }
+    {
+      description?: string;
+      name?: string;
+      slug?: string;
+      speakingStyle?: string;
+      title?: string;
+    }
   >,
   confirmAgentSlug: vi.fn(),
   refreshAgentConfig: vi.fn(),
+  systemRoleApplied: true,
+  updateAgentChatConfigById: vi.fn(),
   updateAgentMeta: vi.fn(),
   updateAgentSlug: vi.fn(),
 }));
@@ -31,10 +39,17 @@ vi.mock('@/store/agent', () => ({
       agentMap: mocks.agentMap,
       internal_confirmAgentSlug: mocks.confirmAgentSlug,
       internal_refreshAgentConfig: mocks.refreshAgentConfig,
+      updateAgentChatConfigById: mocks.updateAgentChatConfigById,
     }),
 }));
 
 vi.mock('@/store/agent/selectors', () => ({
+  agentByIdSelectors: { isAgentSystemRoleAppliedById: () => () => mocks.systemRoleApplied },
+  chatConfigByIdSelectors: {
+    getChatConfigById: (agentId: string) => (state: { agentMap: typeof mocks.agentMap }) => ({
+      speakingStyle: state.agentMap[agentId]?.speakingStyle,
+    }),
+  },
   agentSelectors: {
     getAgentMetaById: (agentId: string) => (state: { agentMap: typeof mocks.agentMap }) =>
       state.agentMap[agentId] || {},
@@ -51,6 +66,7 @@ const setup = () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.systemRoleApplied = true;
   mocks.agentMap = {
     'agent-a': {
       description: 'Tracks sleep and workouts',
@@ -117,6 +133,32 @@ describe('useAgentIdentityForm', () => {
       'agent-a',
       expect.objectContaining({ description: '' }),
     );
+  });
+
+  it('saves how the agent talks only when it changed, and can remove it', async () => {
+    mocks.agentMap['agent-a'].speakingStyle = '短句';
+    const { result } = setup();
+    expect(result.current.speakingStyle).toBe('短句');
+
+    await act(async () => {
+      await result.current.save();
+    });
+    expect(mocks.updateAgentChatConfigById).not.toHaveBeenCalled();
+
+    act(() => result.current.setSpeakingStyle('  '));
+    await act(async () => {
+      await result.current.save();
+    });
+    expect(mocks.updateAgentChatConfigById).toHaveBeenCalledExactlyOnceWith('agent-a', {
+      speakingStyle: '',
+    });
+  });
+
+  it('does not offer a speaking style to an agent whose runtime never reads it', () => {
+    mocks.systemRoleApplied = false;
+    const { result } = setup();
+
+    expect(result.current.speakingStyle).toBeUndefined();
   });
 
   it('routes a slug change to its own endpoint, normalized to lowercase', async () => {

@@ -161,8 +161,8 @@ export const buildBrainExecPrompt = (target: HeteroBrainExecTarget): string => {
  * on the `lh hetero exec` input and on a desktop-local spawn; Claude Code
  * `--append-system-prompt-file`): the identity line, the file-upload rule, the
  * Computer Use rule, the persistent-terminal rule, the credential rule when the
- * run may ask for keys, then the agent's core instruction, so the author's own
- * words come last. The system prompt is never shown as words the user said.
+ * run may ask for keys, then the agent's core instruction and speaking
+ * style, so the author's own words come last. The system prompt is never shown as words the user said.
  *
  * Undefined for an agent that runs on its own system prompt alone.
  */
@@ -176,6 +176,8 @@ export const buildHeterogeneousSystemPrompt = (
     credentialRequests?: boolean;
     /** Brain-Hand proxy mode: replaces host-local shell rules with Hand MCP guidance. */
     handTools?: HeteroHandToolsMode;
+    /** How the agent talks, already rendered (`speakingStylePrompt`). */
+    speakingStyle?: string;
     systemRole?: string | null;
   } = {},
 ): string | undefined => {
@@ -198,7 +200,12 @@ export const buildHeterogeneousSystemPrompt = (
               persistentTerminalPrompt,
               ...(options.credentialRequests ? [credentialRequestPrompt] : []),
             ];
-  return [lobeHubIdentityPrompt, ...toolRules, options.systemRole?.trim()]
+  return [
+    lobeHubIdentityPrompt,
+    ...toolRules,
+    options.systemRole?.trim(),
+    options.speakingStyle?.trim(),
+  ]
     .filter(Boolean)
     .join('\n\n');
 };

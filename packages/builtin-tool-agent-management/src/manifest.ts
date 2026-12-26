@@ -1,7 +1,9 @@
-import type { BuiltinToolManifest } from '@lobechat/types';
+import { type BuiltinToolManifest, SPEAKING_STYLE_MAX_LENGTH } from '@lobechat/types';
 
 import { systemPrompt } from './systemRole';
 import { AgentManagementApiName, AgentManagementIdentifier } from './types';
+
+const SPEAKING_STYLE_DESCRIPTION = `How the agent talks: tone, wording, catchphrases, e.g. "Dry humour, short sentences". Only the style, not duties or rules. The agent's replies and the short line that opens a reply in a group chat both follow it. At most ${SPEAKING_STYLE_MAX_LENGTH} characters; an empty string removes it.`;
 
 export const AgentManagementManifest: BuiltinToolManifest = {
   api: [
@@ -76,6 +78,17 @@ export const AgentManagementManifest: BuiltinToolManifest = {
           config: {
             description: 'Partial agent configuration to update',
             properties: {
+              chatConfig: {
+                description: 'Chat settings to change; settings left out are kept',
+                properties: {
+                  speakingStyle: {
+                    description: SPEAKING_STYLE_DESCRIPTION,
+                    maxLength: SPEAKING_STYLE_MAX_LENGTH,
+                    type: 'string',
+                  },
+                },
+                type: 'object',
+              },
               model: {
                 description: 'The AI model to use',
                 type: 'string',

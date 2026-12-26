@@ -305,6 +305,10 @@ export function registerAgentCommand(program: Command) {
     .option('-m, --model <model>', 'New model ID')
     .option('-p, --provider <provider>', 'New provider ID')
     .option('-s, --system-role <role>', 'New system role prompt')
+    .option(
+      '--speaking-style <style>',
+      'How the agent talks: tone, wording, catchphrases (at most 500 characters, "" to remove)',
+    )
     .option('--graph-file <path>', 'AgentGraph JSON file')
     .option('--enable-graph', 'Enable graph runtime')
     .option('--disable-graph', 'Disable graph runtime')
@@ -331,6 +335,7 @@ export function registerAgentCommand(program: Command) {
           model?: string;
           provider?: string;
           slug?: string;
+          speakingStyle?: string;
           systemRole?: string;
           title?: string;
         },
@@ -354,6 +359,12 @@ export function registerAgentCommand(program: Command) {
         if (options.model) value.model = options.model;
         if (options.provider) value.provider = options.provider;
         if (options.systemRole) value.systemRole = options.systemRole;
+        // An empty string is meaningful: it removes the style.
+        if (options.speakingStyle !== undefined)
+          value.chatConfig = {
+            ...(value.chatConfig as object | undefined),
+            speakingStyle: options.speakingStyle.trim(),
+          };
 
         if (options.enableGraph && options.disableGraph) {
           log.error('Use either --enable-graph or --disable-graph, not both.');

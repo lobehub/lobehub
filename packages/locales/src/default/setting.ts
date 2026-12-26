@@ -2005,6 +2005,11 @@ export default {
   'settingAgent.topicSharePolicy.membersCannotShare': 'Creator and owners only',
   'settingAgent.topicSharePolicy.title': 'Topic sharing',
   'settingAgent.toolsConfig.title': 'Tools',
+  'settingAgent.speakingStyle.hint':
+    'How it sounds when it talks to people. It changes the wording, not the work.',
+  'settingAgent.speakingStyle.label': 'Speaking style',
+  'settingAgent.speakingStyle.placeholder':
+    'Tone, wording, catchphrases, e.g. Short sentences, dry humor, no small talk',
   'settingAgent.submit': 'Update agent',
   'settingAgent.tag.desc': 'Agent tags will be displayed in the Marketplace',
   'settingAgent.tag.placeholder': 'Enter tag',

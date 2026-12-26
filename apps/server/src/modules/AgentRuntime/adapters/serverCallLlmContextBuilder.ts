@@ -400,7 +400,11 @@ export const buildServerCallLlmContext = async ({
     revokedDocumentReads: facts.revokedDocumentReads,
     // Identity lives on the agent row, not in the prompt text — inject it so
     // the model introduces itself by the user-given name.
-    agentIdentity: { name: agentConfig.name ?? undefined, title: agentConfig.title ?? undefined },
+    agentIdentity: {
+      name: agentConfig.name ?? undefined,
+      speakingStyle: agentConfig.chatConfig?.speakingStyle,
+      title: agentConfig.title ?? undefined,
+    },
     // The agent's own accounts + inbox, as first-class state. This is what
     // replaces a resident mailbox tool: the model is told who it is and what
     // arrived instead of having to ask.

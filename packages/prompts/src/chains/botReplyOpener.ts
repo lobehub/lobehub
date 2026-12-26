@@ -1,6 +1,6 @@
 import type { OpenAIChatMessage } from '@lobechat/types';
 
-export const BOT_REPLY_OPENER_PROMPT_VERSION = 'v5';
+export const BOT_REPLY_OPENER_PROMPT_VERSION = 'v6';
 
 export const BOT_REPLY_PLACEMENTS = ['channel', 'thread'] as const;
 export type BotReplyPlacement = (typeof BOT_REPLY_PLACEMENTS)[number];
@@ -49,6 +49,16 @@ const ACK_BEFORE_THREAD = `How your acknowledgement is shown: it is posted where
 - "placement" "channel": a short, natural "got it, let me look into this", for example "Got it, let me see how to approach this." or "收到，我来看看这个事情怎么做。"
 Never restate or list back what the question covers ("This involves A, B and C …"), never repeat its span ("from X to Y"): name only the piece you start on, never explain that it is complex, and never sound as if you already started or already know the answer. Write your own sentence for this person and this request; the examples show the intent, not words to reuse.`;
 
+/**
+ * How the assistant talks. The acknowledgement is the first thing people read from it, and the
+ * opener never sees the system role, so without this every agent opens in the same voice.
+ */
+export const openerSpeakingStyleSection = (speakingStyle: string | undefined) => {
+  const style = speakingStyle?.trim();
+  if (!style) return;
+  return `Your voice: write "ack" the way you talk, described below. The voice changes only the wording of "ack": every rule on whether to acknowledge, its length and its content still holds. "title" stays plain.\n"""\n${style}\n"""`;
+};
+
 /** What an Agent asked together with others is told, so their openings divide the work. */
 const coAddressedSection = (agents: NonNullable<BotReplyOpenerInput['coAddressed']>) => {
   const names = agents
@@ -76,8 +86,8 @@ export interface BotReplyOpenerInput {
    * inside the thread it opened).
    */
   ackPlacement?: 'before-thread';
-  /** The agent behind the assistant: what it is named and its title (identity or role). */
-  agent?: { name?: string; title?: string };
+  /** The agent behind the assistant: its name, its title (identity or role) and how it talks. */
+  agent?: { name?: string; speakingStyle?: string; title?: string };
   /** Names people call the assistant by in this chat. */
   botNames?: string[];
   /** Whether the reply can move into a new thread; false in a DM, an existing thread or a threadless platform. */
@@ -106,6 +116,8 @@ const buildState = (input: BotReplyOpenerInput): string => {
       `Your agent is named ${agentName || '(unnamed)'}${agentTitle ? ` (title: ${agentTitle})` : ''}`,
     );
   }
+  const voice = openerSpeakingStyleSection(input.agent?.speakingStyle);
+  if (voice) sections.push(voice);
   sections.push(
     input.canOpenThread
       ? 'You are in the main channel and may move the conversation into a new thread.'

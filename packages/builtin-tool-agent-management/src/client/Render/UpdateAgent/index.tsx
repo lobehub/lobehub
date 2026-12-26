@@ -40,6 +40,7 @@ export const UpdateAgentRender = memo<BuiltinRenderProps<UpdateAgentParams>>(({ 
     model: config?.model,
     plugins: config?.plugins,
     provider: config?.provider,
+    speakingStyle: safeParse(config?.chatConfig)?.speakingStyle,
     systemRole: config?.systemRole,
     tags: meta?.tags,
     title: meta?.title,
