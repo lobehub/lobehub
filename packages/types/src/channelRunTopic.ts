@@ -40,6 +40,12 @@ export interface ChannelRunTopic {
   updatedAt: Date;
 }
 
+/** What a Channel run topic has beyond a regular topic, as a row of its Agent's topic list. */
+export type ChannelRunTopicSource = Pick<
+  ChannelRunTopic,
+  'channel' | 'forGuest' | 'preview' | 'requester' | 'thread'
+>;
+
 /**
  * A Channel run topic with its transcript, read-only. Only released clients still read it: runs
  * now open as regular conversations.
