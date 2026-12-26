@@ -1,0 +1,43 @@
+---
+title: 在 LobeHub 中使用 NeuroRouters
+description: 在 LobeHub 中配置 NeuroRouters，通过单一 OpenAI 兼容接口调用 OpenAI、Anthropic、Google、DeepSeek、Qwen 与 Muken 等多服务商模型。
+tags:
+  - LobeHub
+  - NeuroRouters
+  - 服务商配置
+  - 配置指南
+---
+
+# 在 LobeHub 中使用 NeuroRouters
+
+[NeuroRouters](https://neurorouters.com) 是一个 LLM 路由网关，通过 OpenAI 兼容 API（`https://neurorouters.com/api/v1`）统一接入 OpenAI、Anthropic、Google、DeepSeek、Qwen、Muken 等多家服务商的模型，并提供透明的按 token 计费。实时模型目录与价格请参阅 [NeuroRouters 模型目录](https://neurorouters.com/models)。
+
+<Steps>
+  ### 步骤 1：创建 NeuroRouters API 密钥
+
+  - 登录 [neurorouters.com](https://neurorouters.com) 并为账户充值额度。
+  - 打开 [Billing / API Keys](https://neurorouters.com/billing?activeTab=api_keys) 创建 API 密钥（以 `nr_` 开头）。
+
+  ### 步骤 2：在 LobeHub 中配置 NeuroRouters
+
+  - 打开 **设置 → AI 服务商**，选择 **NeuroRouters**。
+  - 启用服务商并粘贴你的 API 密钥。
+  - **API 代理地址** 留空即可使用默认地址 `https://neurorouters.com/api/v1`。
+  - 点击 **检查**，使用 `google/gemini-2.5-flash-lite` 验证连通性。
+
+  ### 步骤 3：选择或获取模型
+
+  - 默认已内置精选对话模型。点击 **获取模型列表** 可从 `GET /api/v1/models` 同步完整模型目录。
+  - 在对话页面的模型选择器中选中 NeuroRouters 模型即可开始对话。
+</Steps>
+
+## 请求模式与服务端配置
+
+- LobeHub 会通过服务端转发 NeuroRouters 请求（`disableBrowserRequest: true`），避免浏览器直接发起请求。
+- 自部署实例可通过 `NEUROROUTERS_API_KEY` 配置共享密钥，通过 `NEUROROUTERS_PROXY_URL` 覆盖默认接口地址，或通过 `NEUROROUTERS_MODEL_LIST` 自定义模型列表。详见 [模型服务商环境变量](/zh/docs/self-hosting/environment-variables/model-provider#neurorouters)。
+
+## 常见问题
+
+- **401 Unauthorized**：请确认在 [Billing / API Keys](https://neurorouters.com/billing?activeTab=api_keys) 中创建的密钥处于启用状态，且粘贴时没有多余空格。
+- **402 Payment Required**：请在 NeuroRouters 账单页面补充账户额度。
+- **模型不存在**：请在服务商设置中重新点击 **获取模型列表**，或查看 [neurorouters.com/models](https://neurorouters.com/models) 确认当前可用模型 ID。

@@ -1046,4 +1046,27 @@ Connect to your own Unsloth Studio instance. See [Using Unsloth in LobeHub](/doc
 - Default: Unset; the browser sends the requests.
 - Example: `http://magpie.example.com:3425/v1`
 
+## NeuroRouters
+
+### `NEUROROUTERS_API_KEY`
+
+- Type: Optional for the deployment; set a NeuroRouters API key to share server-side access across users, or leave unset so users enter their own key in Provider Settings.
+- Description: The API key created in [NeuroRouters Billing, API Keys](https://neurorouters.com/billing?activeTab=api_keys). Setting a non-empty value enables the provider in server configuration (`ENABLED_NEUROROUTERS` is derived from this key).
+- Default: `-`
+- Example: `nr_xxxxxx...xxxxxx`
+
+### `NEUROROUTERS_PROXY_URL`
+
+- Type: Optional
+- Description: Overrides the OpenAI-compatible API base URL for NeuroRouters.
+- Default: `https://neurorouters.com/api/v1`
+- Example: `https://neurorouters.com/api/v1`
+
+### `NEUROROUTERS_MODEL_LIST`
+
+- Type: Optional
+- Description: Customizes the NeuroRouters model list using the shared [model-list syntax][model-list]: `+` adds a model, `-` hides a model, and `model_id=display_name` renames a model. Separate multiple entries with commas.
+- Default: `-`
+- Example: `-all,+openai/gpt-4o,+anthropic/claude-sonnet-4.5`
+
 [model-list]: /docs/self-hosting/advanced/model-list

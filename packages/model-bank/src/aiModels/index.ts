@@ -50,6 +50,7 @@ import { default as mistral } from './mistral';
 import { default as modelscope } from './modelscope';
 import { default as moonshot } from './moonshot';
 import { default as nebius } from './nebius';
+import { default as neurorouters } from './neurorouters';
 import { default as newapi } from './newapi';
 import { default as novita } from './novita';
 import { default as nvidia } from './nvidia';
@@ -168,6 +169,7 @@ const staticModelMap: ModelsMap = {
   modelscope,
   moonshot,
   nebius,
+  neurorouters,
   newapi,
   novita,
   nvidia,
@@ -312,6 +314,7 @@ export { default as mistral } from './mistral';
 export { default as modelscope } from './modelscope';
 export { default as moonshot } from './moonshot';
 export { default as nebius } from './nebius';
+export { default as neurorouters } from './neurorouters';
 export { default as newapi } from './newapi';
 export { default as novita } from './novita';
 export { default as nvidia } from './nvidia';
