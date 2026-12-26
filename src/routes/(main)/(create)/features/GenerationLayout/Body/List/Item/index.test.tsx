@@ -43,6 +43,7 @@ const createStore = () =>
     generationTopics: topics,
     loadingGenerationTopicIds: [],
     openNewGenerationTopic: vi.fn(),
+    refreshGenerationTopics: vi.fn().mockResolvedValue(undefined),
     removeGenerationTopic: vi.fn(),
     setGenerationTopicVisibility: vi.fn(),
     setNewGenerationTopicVisibility: vi.fn(),
