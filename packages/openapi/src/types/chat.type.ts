@@ -171,8 +171,8 @@ export interface ChatServiceConfig {
 
 /**
  * `POST /chat`. `model` / `provider` are the resolved values (request or the
- * product defaults), so they are always present. `usage` is the provider's own
- * usage object when it answered with JSON; a streamed upstream reply carries none.
+ * product defaults), so they are always present. When available, usage comes
+ * from the provider's JSON response or the runtime's streamed token counts.
  */
 export const ChatResponseSchema = z
   .object({
