@@ -691,6 +691,7 @@ export class HeteroToolBridge {
     this.dispatchFilter ??= createToolDispatchFilter({
       agentId: this.run.agentId,
       db: this.db,
+      includeShareVisitor: true,
       topicId: this.run.topicId,
       userId: this.run.userId,
       workspaceId: this.run.workspaceId,

@@ -209,7 +209,7 @@ export class ServerToolTransport implements ToolTransport {
           expectedDeviceId: resolveRunActiveDeviceId(context.state),
           expectedBinding: context.state.binding?.executionBinding,
           grantedToolIds,
-          includeShareVisitor: !!this.ctx.agentShareVisitor,
+          includeShareVisitor: true,
           isolatedVisitorUserId: context.state.principal?.actor?.isolatedVisitorUserId,
         });
       let toolCallMocked = false;
