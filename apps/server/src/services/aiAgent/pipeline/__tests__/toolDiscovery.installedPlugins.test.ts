@@ -178,7 +178,7 @@ describe('Agent first-turn tool payload', () => {
       enabled: ['builtin-skills', 'lobe-activator', 'lobe-web-browsing'],
       explicitlyActivatable: ['lobe-agent-documents', 'lobe-user-memory', 'lobe-web-browsing'],
       memory: true,
-      offeredCount: 14,
+      offeredCount: 16,
       search: true,
     },
     {
@@ -194,7 +194,7 @@ describe('Agent first-turn tool payload', () => {
       enabled: ['builtin-skills', 'lobe-activator', 'lobe-web-browsing'],
       explicitlyActivatable: ['lobe-agent-documents', 'lobe-web-browsing'],
       memory: false,
-      offeredCount: 14,
+      offeredCount: 16,
       search: true,
     },
     {
