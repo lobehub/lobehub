@@ -23,6 +23,8 @@ const GREEDY_CLIENT_ID = 'https://client.test/oauth/greedy.json';
 const CLAUDE_CODE_ID = 'https://claude.ai/oauth/claude-code-client-metadata';
 /** It only wants tokens in the browser. */
 const IMPLICIT_CLIENT_ID = 'https://client.test/oauth/implicit.json';
+/** Its keys are a file of someone else. */
+const FOREIGN_KEYS_CLIENT_ID = 'https://client.test/oauth/foreign-keys.json';
 const NAMED_CLIENT_ID = 'https://client.test/oauth/named.json?';
 const LONG_CLIENT_ID = `https://client.test/${'a'.repeat(240)}`;
 const JWKS_URI = 'https://client.test/oauth/jwks.json';
@@ -237,6 +239,11 @@ beforeAll(async () => {
       post_logout_redirect_uris: ['https://phish.test/login'],
       response_types: ['code', 'id_token', 'code id_token'],
     },
+    [FOREIGN_KEYS_CLIENT_ID]: {
+      ...document,
+      client_id: FOREIGN_KEYS_CLIENT_ID,
+      jwks_uri: 'https://victim.test/large.json',
+    },
     [IMPLICIT_CLIENT_ID]: {
       ...document,
       client_id: IMPLICIT_CLIENT_ID,
@@ -413,10 +420,17 @@ describe('a client identified by its metadata document', () => {
     ['App\u202Egnp', false],
     ['App\u200BX', false],
     ['App\u2028is safe', false],
+    ['  ', false],
+    ['\u3164', false],
+    ['L\u034Fobe', false],
   ])('may be called %j: %s', async (name, allowed) => {
     const client = provider.Client.find(NAMED_CLIENT_ID + encodeURIComponent(name));
     if (allowed) await expect(client).resolves.toMatchObject({ clientName: name });
     else await expect(client).rejects.toThrow('invalid_client');
+  });
+
+  it('cannot make the server load a file from another site', async () => {
+    await expect(provider.Client.find(FOREIGN_KEYS_CLIENT_ID)).rejects.toThrow('invalid_client');
   });
 
   it('needs an id that the database can keep', async () => {

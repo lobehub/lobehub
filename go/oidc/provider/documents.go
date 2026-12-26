@@ -38,6 +38,9 @@ const (
 	documentIDLimit = 255
 )
 
+// invisibleLetters are letters and marks that show nothing.
+const invisibleLetters = "\u034f\u115f\u1160\u17b4\u17b5\u3164\uffa0"
+
 // documentGrants are the grant types of a client with a document. Whoever has a
 // website can have one, and every other way to a token leaves out the redirect
 // to an address of the client, so a stranger could use its name.
@@ -45,7 +48,7 @@ var documentGrants = []string{clients.GrantAuthorizationCode, clients.GrantRefre
 
 // documents loads clients that are identified by the URL of their metadata
 // (OAuth Client ID Metadata Document), and their keys. Nobody has registered
-// them here, so they get less than a registered client: see limitDocument,
+// them here, so they get less than a registered client: see limit,
 // mayUse and consentPrompt. src/libs/oidc-provider/urlClients.ts has the same
 // rules.
 type documents struct {
@@ -156,7 +159,7 @@ func (d *documents) load(ctx context.Context, id string) (*clients.Client, error
 	if err != nil {
 		return nil, refusedDocument(err.Error(), "")
 	}
-	if err := limitDocument(client); err != nil {
+	if err := d.limit(client); err != nil {
 		return nil, err
 	}
 
@@ -183,23 +186,44 @@ func remember[T any](known map[string]T, id string, value T, until func(T) time.
 	delete(known, first)
 }
 
-// limitDocument takes away what a stranger must not have. An answer with a token
+// limit takes away what a stranger must not have. An answer with a token
 // in it needs no proof of the client (PKCE), and the page after a sign-out could
 // be anywhere, reached through a link to this service.
-func limitDocument(client *clients.Client) error {
+func (d *documents) limit(client *clients.Client) error {
 	client.GrantTypes = slices.DeleteFunc(client.GrantTypes, func(it string) bool { return !slices.Contains(documentGrants, it) })
 	client.ResponseTypes = slices.DeleteFunc(client.ResponseTypes, func(it string) bool { return it != "code" })
 	client.PostLogoutRedirectURIs = nil
 	if len(client.ResponseTypes) == 0 {
 		return refusedDocument("client_id metadata document must allow the response type code", "")
 	}
-	// A long name, or one with line breaks or a changed direction of writing,
-	// could hide the host below it.
-	if len(utf16.Encode([]rune(client.Name))) > maxClientName ||
-		strings.ContainsFunc(client.Name, func(c rune) bool { return unicode.In(c, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) }) {
-		return refusedDocument(fmt.Sprintf("client_name must be at most %d characters, without control characters", maxClientName), "")
+	own := func(address string) bool {
+		u := clients.ParseURL(address)
+		return u != nil && clients.Origin(u) == clients.Origin(clients.ParseURL(client.ID))
+	}
+	if client.JWKSURI != "" && !own(client.JWKSURI) { // a stranger would pick what this service loads
+		return refusedDocument("client_id metadata document jwks_uri must be on the site of the client", "")
+	}
+	if !own(client.PolicyURI) && !d.rules.Knows(client.ID) {
+		client.PolicyURI = ""
+	}
+	if client.Name != "" && !isPlainName(client.Name) {
+		return refusedDocument(fmt.Sprintf("client_name must have letters or digits, at most %d characters, and no invisible ones", maxClientName), "")
 	}
 	return nil
+}
+
+// isPlainName refuses a name that could hide the host below it on the consent
+// page: a long or an empty one, or one with line breaks or a changed direction
+// of writing.
+func isPlainName(name string) bool {
+	visible := false
+	for _, c := range name {
+		if unicode.In(c, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) || strings.ContainsRune(invisibleLetters, c) {
+			return false
+		}
+		visible = visible || unicode.IsLetter(c) || unicode.IsNumber(c)
+	}
+	return visible && len(utf16.Encode([]rune(name))) <= maxClientName
 }
 
 func checkDocument(id string, given clients.Metadata) error {

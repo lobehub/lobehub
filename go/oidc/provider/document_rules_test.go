@@ -108,6 +108,9 @@ func TestDocumentClientHasAPlainName(t *testing.T) {
 		"App\nis safe":          false,
 		"App\u202egnp":          false,
 		"App\u200bX":            false,
+		"  ":                    false,
+		"\u3164":                false,
+		"L\u034fobe":            false,
 		"App\u2028is safe":      false,
 	} {
 		d := testDocuments(func(*http.Request) (*http.Response, error) {
@@ -116,6 +119,30 @@ func TestDocumentClientHasAPlainName(t *testing.T) {
 		if _, err := d.client(t.Context(), documentID); (err == nil) != allowed {
 			t.Errorf("%q: %v", name, err)
 		}
+	}
+}
+
+// The page would link to the policy of someone else as that of the client, and
+// the service would load a file that a stranger picked.
+func TestDocumentClientOnlyNamesItsOwnAddresses(t *testing.T) {
+	load := func(more string) (*clients.Client, error) {
+		d := testDocuments(func(*http.Request) (*http.Response, error) { return answer(200, document(more)), nil })
+		return d.client(t.Context(), documentID)
+	}
+	for given, want := range map[string]string{
+		"https://app.test/privacy":     "https://app.test/privacy",
+		"https://lobehub.test/privacy": "",
+	} {
+		if client, err := load(`,"policy_uri":"` + given + `"`); err != nil || client.PolicyURI != want {
+			t.Errorf("%s: %+v, %v", given, client, err)
+		}
+	}
+	const signs = `,"token_endpoint_auth_method":"private_key_jwt","token_endpoint_auth_signing_alg":"RS256","jwks_uri":`
+	if _, err := load(signs + `"https://app.test/keys.json"`); err != nil {
+		t.Error(err)
+	}
+	if _, err := load(signs + `"https://victim.test/large.json"`); err == nil {
+		t.Error("the keys may be anywhere")
 	}
 }
 

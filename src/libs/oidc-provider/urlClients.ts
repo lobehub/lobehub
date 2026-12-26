@@ -17,6 +17,9 @@ type ClientIdMetadataDocumentFeature = NonNullable<
   NonNullable<Configuration['features']>['clientIdMetadataDocument']
 >;
 
+/** Letters and marks that show nothing. */
+const INVISIBLE_LETTERS = ['\u034F', '\u115F', '\u1160', '\u17B4', '\u17B5', '\u3164', '\uFFA0'];
+
 /** What the database can keep. */
 const MAX_CLIENT_ID_LENGTH = 255;
 
@@ -40,19 +43,26 @@ const isKnown = (clientId: string) =>
 export const mayUseResource = (clientId: string | undefined, indicator: string) =>
   !isUrlClient(clientId) || isKnown(clientId) || isOpened(indicator);
 
+const isOwnAddress = (clientId: string, uri: string) =>
+  URL.parse(uri)?.origin === new URL(clientId).origin;
+
 /** Whether the pages may show the client's logo. A stranger could take the logo of someone else. */
 export const mayShowLogo = (clientId: string) => !isUrlClient(clientId) || isKnown(clientId);
 
 /** Whether the pages may link to this address, such as the client's privacy policy. */
 export const mayLinkTo = (clientId: string, uri: string) =>
-  mayShowLogo(clientId) || URL.parse(uri)?.origin === new URL(clientId).origin;
+  mayShowLogo(clientId) || isOwnAddress(clientId, uri);
 
 /**
- * The consent page shows the name above the host that tells who the client is. A long name, or one
- * with line breaks or a changed direction of writing, could hide the host.
+ * The consent page shows the name above the host that tells who the client is. A long or an empty
+ * name, or one with line breaks or a changed direction of writing, could hide the host.
  */
 const isPlainName = (name: string | undefined) =>
-  !name || (name.length <= MAX_CLIENT_NAME_LENGTH && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name));
+  !name ||
+  (name.length <= MAX_CLIENT_NAME_LENGTH &&
+    /[\p{L}\p{N}]/u.test(name) &&
+    !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name) &&
+    !INVISIBLE_LETTERS.some((letter) => name.includes(letter)));
 
 export const clientIdMetadataDocumentFeature = (): ClientIdMetadataDocumentFeature => {
   const cimd = businessClientIdMetadataDocument();
@@ -68,6 +78,8 @@ export const clientIdMetadataDocumentFeature = (): ClientIdMetadataDocumentFeatu
         redirectUris: [...(client.redirectUris ?? [])],
       });
       if (!allowed || !isPlainName(client.clientName)) return false;
+      // A stranger would pick what the server loads.
+      if (client.jwksUri && !isOwnAddress(client.clientId, client.jwksUri)) return false;
       // An answer with a token in it needs no proof of the client (PKCE), and the page after a
       // sign-out could be anywhere, reached through a link to LobeHub.
       if (!client.responseTypes?.includes('code')) return false;
