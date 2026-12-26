@@ -26,8 +26,6 @@ export {
   lobeHubCliSkillBody,
   lobeHubCliSkillDescription,
 } from './lobeHubCliGuide';
-export { INHERITED_RUN_IDENTITY_ENV_KEYS, stripInheritedRunIdentity } from './runIdentityEnv';
-export const HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV = 'LOBEHUB_HETERO_EXEC_INHERIT_PROCESS_GROUP';
 export {
   buildHeterogeneousPrompt,
   type HeterogeneousPromptContextProvider,
@@ -35,6 +33,13 @@ export {
   type HeterogeneousPromptEngineInput,
   type HeterogeneousPromptImage,
 } from './promptEngine';
+export {
+  HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV,
+  INHERITED_COMMAND_RUN_ENV_KEYS,
+  INHERITED_RUN_IDENTITY_ENV_KEYS,
+  stripInheritedCommandRunEnv,
+  stripInheritedRunIdentity,
+} from './runIdentityEnv';
 export type {
   AgentContentBlock,
   AgentImageBlock,

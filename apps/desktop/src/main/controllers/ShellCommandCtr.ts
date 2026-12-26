@@ -17,6 +17,7 @@ import type {
   RunCommandResult,
   SetShellModeParams,
 } from '@lobechat/electron-client-ipc';
+import { stripInheritedCommandRunEnv } from '@lobechat/heterogeneous-agents/protocol';
 import {
   findGitBash,
   getShellInfo,
@@ -270,6 +271,7 @@ export default class ShellCommandCtr extends ControllerModule {
       agentId: params.agentId,
       label: params.description || 'Shell',
     };
+    const baseEnv = stripInheritedCommandRunEnv(process.env);
     const spawnProcess = spawnManagedFor(owner);
     const managedEnv = managedProcessEnvironment(owner, params.env?.AGENT_BROWSER_SESSION);
     params = { ...params, env: { ...params.env, ...managedEnv } };
@@ -296,11 +298,12 @@ export default class ShellCommandCtr extends ControllerModule {
         // and variables such as `NODE_OPTIONS` reach the CLI's own runtime.
         logger.debug('Running lh command with the embedded CLI environment');
         const env = await cliCtr.buildCliEnv(params.sandbox ? managedEnv : params.env);
-        return runCommand({ ...params, env }, { logger, processManager, spawnProcess });
+        return runCommand({ ...params, env }, { baseEnv, logger, processManager, spawnProcess });
       }
     }
 
-    if (!params.sandbox) return runCommand(params, { logger, processManager, spawnProcess });
+    if (!params.sandbox)
+      return runCommand(params, { baseEnv, logger, processManager, spawnProcess });
 
     // Sandboxed run. The policy is scoped to the run's working directory, so
     // without one there is nothing to scope to — refuse rather than fall back
@@ -346,6 +349,7 @@ export default class ShellCommandCtr extends ControllerModule {
     // itself. It never falls back to an unsandboxed spawn, which is the
     // guarantee the user opted into.
     return runCommand(params, {
+      baseEnv,
       logger,
       onSandboxUnavailable: (error) => this.downgradeSandboxCapability(error),
       processManager,

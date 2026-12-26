@@ -16,6 +16,15 @@ import { detectWindowsShell, getShellConfig, normalizeEnvVarRefs } from './utils
 export interface RunCommandOptions {
   /** Backend to spawn with; defaults to the process manager's own. */
   backend?: ShellBackend;
+  /**
+   * Base environment before layering `params.env`. Defaults to `process.env`.
+   * Launchers that may run inside an ancestor agent shell (`lh connect`, Desktop)
+   * pass a stripped copy so inherited run credentials and ids do not leak into
+   * dispatched commands. Structural type (not `NodeJS.ProcessEnv`) because
+   * `@lobechat/env` augments `NodeJS.ProcessEnv` with required `NEXT_PUBLIC_*`
+   * keys that partial env maps do not declare.
+   */
+  baseEnv?: Record<string, string | undefined>;
   logger?: {
     debug: (...args: any[]) => void;
     error: (...args: any[]) => void;
@@ -155,6 +164,7 @@ export async function runCommand(
   }: RunCommandParams,
   {
     backend: backendOverride,
+    baseEnv,
     processManager,
     logger,
     onSandboxUnavailable,
@@ -188,7 +198,10 @@ export async function runCommand(
     removeCwdFallback = resolution.remove;
   }
 
-  const requestedEnv = extraEnv ? { ...process.env, ...extraEnv } : process.env;
+  const envBase: Record<string, string | undefined> = baseEnv ?? process.env;
+  const requestedEnv: Record<string, string | undefined> = extraEnv
+    ? { ...envBase, ...extraEnv }
+    : envBase;
 
   // On Windows, rewrite env-var references the target shell cannot resolve
   // natively into its own syntax (see normalizeEnvVarRefs), so a command
@@ -212,7 +225,7 @@ export async function runCommand(
 
   try {
     let launchCommand = shellConfig;
-    let launchEnv: NodeJS.ProcessEnv = requestedEnv;
+    let launchEnv: Record<string, string | undefined> = requestedEnv;
 
     // The device sandbox is an opt-in PoC. Keep the existing runner path untouched unless a caller
     // explicitly supplies a policy, and avoid loading the experimental runtime on the default path.
@@ -235,7 +248,7 @@ export async function runCommand(
         throw error;
       }
       launchCommand = launchPlan;
-      launchEnv = launchPlan.env as NodeJS.ProcessEnv;
+      launchEnv = launchPlan.env;
       releaseSandbox = launchPlan.release;
       sandboxed = launchPlan.sandboxed;
     }

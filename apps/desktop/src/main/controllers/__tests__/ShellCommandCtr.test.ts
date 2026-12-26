@@ -77,7 +77,7 @@ vi.mock('@lobechat/device-sandbox', () => ({
 }));
 
 const mockCliCtr = {
-  buildCliEnv: vi.fn(async (env: Record<string, string> = {}) => ({
+  buildCliEnv: vi.fn(async (env: Record<string, string> = {}): Promise<Record<string, string>> => ({
     ...env,
     LOBEHUB_JWT: 'jwt-token',
     LOBEHUB_SERVER: 'https://app.example.com',
@@ -415,6 +415,55 @@ describe('ShellCommandCtr (thin wrapper)', () => {
 
       expect(mockCreateSandboxLaunchPlan).not.toHaveBeenCalled();
       expect(mockSpawn.mock.calls[0][2].env).toMatchObject({ LOBEHUB_JWT: 'jwt-token' });
+    });
+
+    it('strips inherited ancestor agent-run identity and JWT file from spawned commands', async () => {
+      vi.stubEnv('LOBEHUB_JWT_FILE', '/tmp/ancestor/jwt');
+      vi.stubEnv('LOBEHUB_JWT', 'ancestor-jwt');
+      vi.stubEnv('LOBEHUB_WORKSPACE_ID', 'ws-ancestor');
+      vi.stubEnv('LOBEHUB_OPERATION_ID', 'op-ancestor');
+      try {
+        exitWith(0);
+
+        await ctr.handleRunCommand({
+          command: './run-script.sh',
+          env: {
+            LOBEHUB_JWT: 'current-run-jwt',
+            LOBEHUB_OPERATION_ID: 'op-current',
+          },
+        });
+
+        const spawnedEnv = mockSpawn.mock.calls[0][2].env as Record<string, string | undefined>;
+        expect(spawnedEnv.LOBEHUB_JWT).toBe('current-run-jwt');
+        expect(spawnedEnv.LOBEHUB_OPERATION_ID).toBe('op-current');
+        expect(spawnedEnv.LOBEHUB_JWT_FILE).toBeUndefined();
+        expect(spawnedEnv.LOBEHUB_WORKSPACE_ID).toBeUndefined();
+
+        // A command without a run sign-in must not inherit the ancestor JWT or run ids either.
+        mockSpawn.mockClear();
+        exitWith(0);
+        await ctr.handleRunCommand({ command: './visitor-script.sh' });
+
+        const visitorEnv = mockSpawn.mock.calls[0][2].env as Record<string, string | undefined>;
+        expect(visitorEnv.LOBEHUB_JWT).toBeUndefined();
+        expect(visitorEnv.LOBEHUB_JWT_FILE).toBeUndefined();
+        expect(visitorEnv.LOBEHUB_WORKSPACE_ID).toBeUndefined();
+        expect(visitorEnv.LOBEHUB_OPERATION_ID).toBeUndefined();
+
+        // An embedded-CLI command when the app is signed out must also drop ancestor creds.
+        mockSpawn.mockClear();
+        mockCliCtr.buildCliEnv.mockResolvedValueOnce({ PATH: '/cli/bin' });
+        exitWith(0);
+        await ctr.handleRunCommand({ command: 'lh status' });
+
+        const cliEnv = mockSpawn.mock.calls[0][2].env as Record<string, string | undefined>;
+        expect(cliEnv.LOBEHUB_JWT).toBeUndefined();
+        expect(cliEnv.LOBEHUB_JWT_FILE).toBeUndefined();
+        expect(cliEnv.LOBEHUB_WORKSPACE_ID).toBeUndefined();
+        expect(cliEnv.LOBEHUB_OPERATION_ID).toBeUndefined();
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
   });
 

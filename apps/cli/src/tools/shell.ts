@@ -1,3 +1,4 @@
+import { stripInheritedCommandRunEnv } from '@lobechat/heterogeneous-agents/protocol';
 import {
   type GetCommandOutputParams,
   type KillCommandParams,
@@ -17,7 +18,11 @@ export function cleanupAllProcesses() {
 }
 
 export async function runCommand(params: RunCommandParams) {
-  return runCommandCore(params, { logger: log, processManager });
+  return runCommandCore(params, {
+    baseEnv: stripInheritedCommandRunEnv(process.env),
+    logger: log,
+    processManager,
+  });
 }
 
 export async function getCommandOutput(params: GetCommandOutputParams) {
