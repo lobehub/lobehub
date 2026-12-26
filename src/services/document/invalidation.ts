@@ -8,7 +8,12 @@ import { documentDetailResource } from '@/store/document/slices/document/project
 import { fileDocumentResource } from '@/store/file/slices/document/projection';
 import { resourceListResource } from '@/store/file/slices/resource/projection';
 import { notebookDocumentsResource } from '@/store/notebook/projection';
-import { pageDetailResource, pageListResource } from '@/store/page/projection';
+import {
+  pageDetailResource,
+  pageListResource,
+  pageSectionListResource,
+  pageSectionResource,
+} from '@/store/page/projection';
 import { agentDocumentSkillsResource } from '@/store/tool/slices/agentDocumentSkills/projection';
 
 import { revalidateAuthoredDocumentCount } from './countLimit';
@@ -54,6 +59,11 @@ export const invalidateDocumentMutation = async (
 
   if (documentId || refreshPageDocuments) {
     revalidations.push(revalidateReplica(pageListResource));
+    // The Docs sidebar sections ("My docs", shared) and their full lists are
+    // replicas of their own, so a title saved in the editor must refresh them
+    // too or the row keeps its old title until something else refetches it.
+    revalidations.push(revalidateReplica(pageSectionResource));
+    revalidations.push(revalidateReplica(pageSectionListResource));
   }
 
   if (refreshResources) {
