@@ -9,8 +9,12 @@
  *   `windowMs`–`2 × windowMs`. Windows rotate on their own timer, never on a scrape, so scraping
  *   more often than every `windowMs` never misses a stall and several scrapers see the same value.
  * - `stalls` / `stallSeconds`: cumulative count and total length of samples at or above
- *   `stallThresholdMs`, each also logged at warn with the requests in flight when it was seen.
+ *   `stallThresholdMs`, each also logged at warn with the requests in flight when it was seen, the
+ *   CPU time all its threads used meanwhile and its heap. Those narrow the cause down: a heap near
+ *   its limit points at garbage collection, CPU close to the blocked time at a synchronous
+ *   computation, and little CPU at a throttled process or a synchronous wait.
  */
+import { getHeapStatistics } from 'node:v8';
 
 export const DEFAULT_SAMPLE_INTERVAL_MS = 10;
 export const DEFAULT_WINDOW_MS = 30_000;
@@ -25,6 +29,14 @@ export interface StallClock {
   setTimeout: (fn: () => void, ms: number) => unknown;
 }
 
+/** The process readings behind the CPU and heap part of the stall log line. */
+export interface ProcessUsage {
+  /** CPU time used so far by every thread of the process, in ms. Read on every sample. */
+  cpuMs: () => number;
+  /** Heap in use and its limit, in bytes. Read only when a stall is logged. */
+  heap: () => { limit: number; used: number };
+}
+
 export interface EventLoopStallsOptions {
   /**
    * Agent step phases that ran during the stall (running now or ended at or after `sinceMs`, on
@@ -36,6 +48,7 @@ export interface EventLoopStallsOptions {
   inFlight?: () => string[];
   sampleIntervalMs?: number;
   stallThresholdMs?: number;
+  usage?: ProcessUsage;
   warn: (message: string) => void;
   windowMs?: number;
 }
@@ -51,6 +64,19 @@ const systemClock: StallClock = {
   },
 };
 
+const processUsage: ProcessUsage = {
+  cpuMs: () => {
+    const { system, user } = process.cpuUsage();
+    return (system + user) / 1000;
+  },
+  heap: () => {
+    const { heap_size_limit: limit, used_heap_size: used } = getHeapStatistics();
+    return { limit, used };
+  },
+};
+
+const toMb = (bytes: number) => Math.round(bytes / 1024 / 1024);
+
 /** Milliseconds to seconds, kept to microseconds: finer digits are timer noise. */
 const toSeconds = (ms: number) => Math.round(ms * 1000) / 1e6;
 
@@ -60,6 +86,7 @@ export const createEventLoopStalls = ({
   inFlight,
   sampleIntervalMs = DEFAULT_SAMPLE_INTERVAL_MS,
   stallThresholdMs = DEFAULT_STALL_THRESHOLD_MS,
+  usage = processUsage,
   warn,
   windowMs = DEFAULT_WINDOW_MS,
 }: EventLoopStallsOptions) => {
@@ -67,6 +94,7 @@ export const createEventLoopStalls = ({
   let previousMaxMs = 0;
   let windowStartedAt = 0;
   let expectedAt = 0;
+  let cpuAtSchedule = 0;
   let timer: unknown;
   let running = false;
   let stalls = 0;
@@ -89,7 +117,18 @@ export const createEventLoopStalls = ({
     }
   };
 
+  const usageSince = (cpuBefore: number) => {
+    try {
+      const { limit, used } = usage.heap();
+      const cpuMs = Math.round(usage.cpuMs() - cpuBefore);
+      return `; cpu ${cpuMs} ms, heap ${toMb(used)}/${toMb(limit)} MB`;
+    } catch {
+      return '';
+    }
+  };
+
   const schedule = () => {
+    cpuAtSchedule = usage.cpuMs();
     expectedAt = clock.now() + sampleIntervalMs;
     timer = clock.setTimeout(sample, sampleIntervalMs);
   };
@@ -108,6 +147,7 @@ export const createEventLoopStalls = ({
       warn(
         `[metrics] event loop blocked for ${Math.round(lagMs)} ms (threshold ` +
           `${stallThresholdMs} ms); in flight: ${open.length ? open.join(', ') : 'none'}` +
+          usageSince(cpuAtSchedule) +
           (phases.length ? `; agent phases: ${phases.join(', ')}` : ''),
       );
     }
