@@ -29,39 +29,20 @@ type AuthI18nNamespace = keyof typeof defaultResources;
 
 const isAllowedNamespace = (ns: string): ns is AuthI18nNamespace => ns in defaultResources;
 
-const loadZhNamespace = async (ns: AuthI18nNamespace) => {
-  switch (ns) {
-    case 'auth': {
-      return import('@/../locales/zh-CN/auth.json');
-    }
-    case 'authError': {
-      return import('@/../locales/zh-CN/authError.json');
-    }
-    case 'common': {
-      return import('@/../locales/zh-CN/common.json');
-    }
-    case 'error': {
-      return import('@/../locales/zh-CN/error.json');
-    }
-    case 'marketAuth': {
-      return import('@/../locales/zh-CN/marketAuth.json');
-    }
-    case 'oauth': {
-      return import('@/../locales/zh-CN/oauth.json');
-    }
-  }
-};
+const translations = import.meta.glob<{ default: Record<string, string> }>(
+  '../../../locales/*/{auth,authError,common,error,marketAuth,oauth}.json',
+);
 
 const loadAuthNamespace = async (lng: string, ns: string) => {
   const safeNamespace = isAllowedNamespace(ns) ? ns : 'auth';
-  const normalizedLocale = normalizeLocale(lng);
+  const locale = normalizeLocale(lng);
+  const load = translations[`../../../locales/${locale}/${safeNamespace}.json`];
 
-  if (normalizedLocale === 'zh-CN') {
+  if (locale !== DEFAULT_LANG && load) {
     try {
-      const mod = await loadZhNamespace(safeNamespace);
-      return (mod as any).default ?? mod;
+      return (await load()).default;
     } catch {
-      // fall through to bundled default namespace
+      // A missing locale chunk should not prevent sign-in.
     }
   }
 
