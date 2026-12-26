@@ -59,7 +59,8 @@ const EntityRow = memo<{ entity: Entity; fold?: boolean }>(({ entity, fold }) =>
   const name = title || id || (fold ? description : undefined) || url;
   if (!name) return null;
 
-  const hasDetail = !!description || links.length > 0;
+  // The line shows the first few fields without their labels: all of them are in the detail.
+  const hasDetail = !!description || fields.length > 0 || links.length > 0;
 
   return (
     <ToolResultRow

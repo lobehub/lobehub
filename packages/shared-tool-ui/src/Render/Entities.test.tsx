@@ -45,6 +45,20 @@ describe('EntityResult', () => {
     );
   });
 
+  it('unfolds one that has only fields, so none of them is lost', () => {
+    const fields = ['Team', 'Project', 'Assignee', 'Priority'].map((label) => ({
+      key: label,
+      label,
+      value: `${label} value`,
+    }));
+    const bare: Entity = { ...issue, description: undefined, fields };
+    render(<EntityResult entities={[bare, { ...bare, title: 'Another' }]} />);
+    expect(screen.queryByText('Priority value')).toBeNull();
+
+    fireEvent.click(screen.getByText('Another'));
+    expect(screen.getByText('Priority value')).toBeTruthy();
+  });
+
   it('names a comment by its text when it has no title', () => {
     const comment: Entity = { description: 'Looks good', fields: [], links: [] };
     render(<EntityResult entities={[comment, { ...comment, description: 'Ship it' }]} />);

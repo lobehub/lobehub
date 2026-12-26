@@ -2,6 +2,7 @@
  * @vitest-environment happy-dom
  */
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { ArrowRight } from 'lucide-react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ToolResult, ToolResultFields, ToolResultList, ToolResultRow, ToolResultSteps } from '.';
@@ -61,6 +62,15 @@ describe('ToolResult', () => {
 
     fireEvent.click(screen.getByText('folder'));
     expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it('opens from the mark at its end too', () => {
+    const onClick = vi.fn();
+    const { container } = render(
+      <ToolResultRow title="Goal" trailingIcon={ArrowRight} onClick={onClick} />,
+    );
+    fireEvent.click(container.querySelector('svg')!);
+    expect(onClick).toHaveBeenCalledOnce();
   });
 
   it('links to an address, in a new tab', () => {

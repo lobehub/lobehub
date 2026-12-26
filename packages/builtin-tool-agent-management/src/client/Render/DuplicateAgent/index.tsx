@@ -3,8 +3,6 @@
 import { AGENT_CHAT_URL } from '@lobechat/const';
 import { ToolResult, ToolResultList, ToolResultRow } from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Icon } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import { ArrowRight } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -35,9 +33,9 @@ export const DuplicateAgentRender = memo<
     <ToolResult>
       <ToolResultList>
         <ToolResultRow
-          actions={<Icon color={cssVar.colorTextTertiary} icon={ArrowRight} />}
           description={meta?.description}
           title={title}
+          trailingIcon={ArrowRight}
           icon={
             <AgentAvatar
               agentId={newAgentId}

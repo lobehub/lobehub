@@ -83,7 +83,7 @@ An expanded call is one outlined panel, whatever the tool. It comes from `@lobec
 
 **Rows.** A row is one thing: its icon or avatar, its name, one line about it, one figure at the end.
 
-- It leads somewhere: `linkProps` for an address, `onClick` for a page of the app. A control of its own goes in `actions` and does not trigger the row.
+- It leads somewhere: `linkProps` for an address, `onClick` for a page of the app. A mark for where the click leads (an arrow, a side panel) is `trailingIcon`, and clicking it opens the row. A control of its own goes in `actions` and does not trigger the row.
 - It holds more than a line: pass `detail`, and it unfolds. Give the list `maxHeight={TOOL_RESULT_FOLD_MAX_HEIGHT}`. Open it from the start (`defaultOpen`) when there is only one.
 - It failed while the others did not: pass the reason as `error`. It takes the place of the description and is never cut.
 

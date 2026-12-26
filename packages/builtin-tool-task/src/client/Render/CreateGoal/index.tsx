@@ -156,8 +156,8 @@ const CreateGoalRender = memo<BuiltinRenderProps<CreateGoalParams, CreateGoalSta
       <ToolResult>
         <ToolResultList>
           <ToolResultRow
-            actions={<Icon color={cssVar.colorTextTertiary} icon={PanelRight} />}
             title={phaseLabel(t, phase)}
+            trailingIcon={PanelRight}
             description={
               meta.settled
                 ? t('builtins.lobe-task.goal.settledHint')

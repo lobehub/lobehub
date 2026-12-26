@@ -1,6 +1,6 @@
 'use client';
 
-import { cx, Icon, Skeleton, Text } from '@lobehub/ui';
+import { cx, Icon, type IconProps, Skeleton, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ChevronRight, Circle, CircleArrowRight, CircleCheckBig, CircleX } from 'lucide-react';
@@ -94,6 +94,7 @@ export const ToolResultList = memo<ToolResultListProps>(({ children, ...section 
 ToolResultList.displayName = 'ToolResultList';
 
 export interface ToolResultRowProps {
+  /** Controls of their own, such as a button. A mark that only hints at `onClick` is `trailingIcon`. */
   actions?: ReactNode;
   className?: string;
   /** The row starts unfolded. */
@@ -118,6 +119,8 @@ export interface ToolResultRowProps {
   /** States right after the name, such as a source or `Installed`. */
   tags?: ReactNode;
   title: ReactNode;
+  /** Where `onClick` leads: an arrow, a side panel. Part of the row, so it opens it too. */
+  trailingIcon?: IconProps['icon'];
   /** The title is a sentence, not a name: show all of it. */
   wrap?: boolean;
 }
@@ -142,6 +145,7 @@ export const ToolResultRow = memo<ToolResultRowProps>(
     onClick,
     tags,
     title,
+    trailingIcon,
     wrap,
   }) => {
     const [open, setOpen] = useState(defaultOpen);
@@ -192,6 +196,7 @@ export const ToolResultRow = memo<ToolResultRowProps>(
             {actions}
           </span>
         )}
+        {trailingIcon && <Icon color={cssVar.colorTextTertiary} icon={trailingIcon} />}
         {detail && (
           <Icon
             className={stylex.props(styles.chevron, open && styles.chevronOpen).className}
