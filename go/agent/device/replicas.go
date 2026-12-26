@@ -22,7 +22,10 @@ const peerHeader = "X-Loop-Gateway-Peer"
 const peerSet = "X-Loop-Gateway-Deployment"
 const routeTimeout = 2 * time.Second
 
-var errRouting = errors.New("device route unavailable")
+var (
+	errRouting      = errors.New("device route unavailable")
+	errSessionLimit = errors.New("session limit")
+)
 
 // Member addresses are static, independently authenticated and never learned
 // from Redis, incoming headers, a device or tool arguments.

@@ -67,6 +67,10 @@ func (h *Hub) connect(w http.ResponseWriter, r *http.Request) {
 	}
 	shown()
 	s, err := h.register(t, ws, q.Get("platform"), msg.Capabilities, link{q.Get("connectionId"), q.Get("channel")})
+	if errors.Is(err, errSessionLimit) {
+		_ = ws.Close(websocket.StatusTryAgainLater, "too many connections")
+		return
+	}
 	if err != nil {
 		return
 	}

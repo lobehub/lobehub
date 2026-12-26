@@ -28,6 +28,7 @@ const (
 	terminalAudience = issuer + ":terminal"
 	lease            = 120 * time.Second
 	maxSessions      = 32768
+	maxUserSessions  = 512 // far more devices than one person has
 	maxPending       = 4096
 )
 
@@ -302,10 +303,13 @@ func (h *Hub) register(t Target, ws *websocket.Conn, platform string, capabiliti
 		return nil, errors.New("oversize capabilities")
 	}
 	h.mu.Lock()
-	full := h.online[t][from.ID] == nil && h.online.count() >= maxSessions
+	full := h.online[t][from.ID] == nil && h.online.full(t)
 	h.mu.Unlock()
-	if full || h.ctx.Err() != nil || h.draining.Load() {
-		return nil, errors.New("session limit")
+	if full {
+		return nil, errSessionLimit
+	}
+	if h.ctx.Err() != nil || h.draining.Load() {
+		return nil, errRouting
 	}
 	epoch, err := h.sessionEpoch(t, from)
 	if err != nil {
@@ -326,10 +330,14 @@ func (h *Hub) register(t Target, ws *websocket.Conn, platform string, capabiliti
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	old := h.online[t][from.ID]
-	if h.ctx.Err() != nil || old != nil && old.SessionEpoch >= epoch || old == nil && h.online.count() >= maxSessions {
+	full = old == nil && h.online.full(t)
+	if full || h.ctx.Err() != nil || old != nil && old.SessionEpoch >= epoch {
 		cancel()
 		if h.replicas != nil {
 			h.replicas.leave(s)
+		}
+		if full {
+			return nil, errSessionLimit
 		}
 		return nil, errRouting
 	}

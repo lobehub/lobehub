@@ -58,6 +58,18 @@ func (c connections) count() (n int) {
 	return n
 }
 
+// full tells whether t can have no further session. The ID of a link is not
+// signed, so one ticket could otherwise take the places of everyone else.
+func (c connections) full(t Target) bool {
+	own := 0
+	for target, sessions := range c {
+		if target.UserID == t.UserID {
+			own += len(sessions)
+		}
+	}
+	return own >= maxUserSessions || c.count() >= maxSessions
+}
+
 // best is the connection that gets the next call of a device.
 func (c connections) best(t Target) (best *session) {
 	for _, s := range c[t] {
