@@ -2760,6 +2760,8 @@
   "skillCenter.toOwn.noteDesc": "如果只有{{name}}需要，可以转为它的专属技能。",
   "skillCenter.toOwn.otherMember": "这个技能是其他成员添加的，{{name}}是私有 Agent，不能把它转为专属。",
   "skillCenter.toOwn.title": "把「{{skill}}」转为专属技能？",
+  "skillCenter.toOwn.visitors": "下面的 Agent 自己已关掉这个技能，但分享页的访客还能用。",
+  "skillCenter.toOwn.visitorsHow": "先给它打开这个技能，到分享设置里对访客关掉，再把它自己的关掉。",
   "skillGroup.agentConnectors": "助理连接器",
   "skillGroup.builtinSkills": "内置技能",
   "skillGroup.builtinTools": "内置工具",

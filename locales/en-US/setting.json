@@ -2767,6 +2767,8 @@
   "skillCenter.toOwn.noteDesc": "If only {{name}} needs it, make it exclusive.",
   "skillCenter.toOwn.otherMember": "Another member added this skill, so {{name}} cannot take it while it is private.",
   "skillCenter.toOwn.title": "Make “{{skill}}” exclusive?",
+  "skillCenter.toOwn.visitors": "Visitors can still use this skill through a shared page, though the agent itself has it off.",
+  "skillCenter.toOwn.visitorsHow": "Turn the skill on for the agent, turn it off for visitors in its share settings, then turn it off for the agent again.",
   "skillGroup.agentConnectors": "Agent connectors",
   "skillGroup.builtinSkills": "Built-in skills",
   "skillGroup.builtinTools": "Built-in tools",

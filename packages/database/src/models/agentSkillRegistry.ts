@@ -1,7 +1,9 @@
 import {
   agentDisplayName,
   type AgentPluginEntry,
+  getDisabledPluginIds,
   getLibrarySkillMode,
+  isLiveAgentShareVisibility,
   parsePluginEntry,
   type SkillBindingVersionPolicy,
   type SkillForkSource,
@@ -10,7 +12,8 @@ import {
   type SkillVersionOrigin,
   type SkillVisibility,
 } from '@lobechat/types';
-import { and, asc, desc, eq, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, ne, notExists, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 
 import {
   agents,
@@ -97,18 +100,21 @@ export interface OwnedSkillWithAgent {
   updatedAt: Date;
 }
 
-/** An agent the skill is turned on for, as the caller may see it. */
+/** An agent that uses the skill, as the caller may see it. */
 export interface SkillUserAgent {
   avatar: string | null;
   backgroundColor: string | null;
   id: string;
   name: string;
+  /** Off for the agent itself; only the visitors of its share still use it. */
+  visitorsOnly: boolean;
 }
 
 /**
  * Why a library skill cannot become one agent's own:
- * - `in-use`: other agents have it on and would lose it. `hidden` counts the
- *   ones the caller cannot see (other members' private agents).
+ * - `in-use`: other agents have it on, or their live share opens it to visitors,
+ *   and would lose it. `hidden` counts the ones the caller cannot see (other
+ *   members' private agents).
  * - `name-taken`: the agent already owns a skill of this name.
  * - `other-member`: the agent is private and the skill was added by someone
  *   else. The row would turn private to its creator, so not even the agent
@@ -578,8 +584,12 @@ export class AgentSkillRegistryModel {
     if (sameName) return { kind: 'name-taken' };
 
     // `plugins` is what runs read; a binding left behind by a skill that was
-    // switched off is not a use. Every agent of the library counts, also the
-    // private ones of other members. External runtimes load no library skill.
+    // switched off is not a use. A live share that grants the skill is one, even
+    // with no entry: switching a skill off leaves the grant, and visitor runs
+    // take it as the opt-in. Every agent of the library counts, also the private
+    // ones of other members. External runtimes load no library skill, and an
+    // agent's own skill of the same name is what it runs instead.
+    const ownSkills = alias(agentSkills, 'own_skills');
     const carriers = await db
       .select({
         avatar: agents.avatar,
@@ -587,24 +597,50 @@ export class AgentSkillRegistryModel {
         id: agents.id,
         name: agents.name,
         plugins: agents.plugins,
+        shareConfig: agentShares.shareConfig,
+        shareVisibility: agentShares.visibility,
         title: agents.title,
         userId: agents.userId,
         visibility: agents.visibility,
       })
       .from(agents)
+      .leftJoin(agentShares, eq(agentShares.agentId, agents.id))
       .where(
         and(
           this.ownershipScope(agents),
           notTrashed(agents.isDeleted),
           ne(agents.id, agentId),
-          carriesPlugin(skill.identifier),
+          or(
+            carriesPlugin(skill.identifier),
+            sql`${agentShares.shareConfig}->'skillGrants' @> ${JSON.stringify([skill.identifier])}::jsonb`,
+          ),
+          notExists(
+            db
+              .select({ id: ownSkills.id })
+              .from(ownSkills)
+              .where(
+                and(
+                  eq(ownSkills.ownerAgentId, agents.id),
+                  notTrashed(ownSkills.isDeleted),
+                  sql`lower(${ownSkills.name}) = ${skill.name.toLowerCase()}`,
+                ),
+              ),
+          ),
           sql`COALESCE(jsonb_typeof(${agents.agencyConfig}->'heterogeneousProvider'), '') <> 'object'`,
         ),
       )
       .orderBy(asc(agents.id));
-    const users = carriers.filter(
-      ({ plugins }) => getLibrarySkillMode(plugins ?? undefined, skill.identifier) !== 'disabled',
-    );
+    const users = carriers.flatMap((agent) => {
+      const plugins = agent.plugins ?? undefined;
+      if (getLibrarySkillMode(plugins, skill.identifier) !== 'disabled')
+        return [{ ...agent, visitorsOnly: false }];
+      // An explicit off closes the skill to visitors as well.
+      const openToVisitors =
+        isLiveAgentShareVisibility(agent.shareVisibility) &&
+        !!agent.shareConfig?.skillGrants?.includes(skill.identifier) &&
+        !getDisabledPluginIds(plugins).includes(skill.identifier);
+      return openToVisitors ? [{ ...agent, visitorsOnly: true }] : [];
+    });
     if (users.length === 0) return undefined;
 
     const visible = users.filter(
@@ -612,11 +648,12 @@ export class AgentSkillRegistryModel {
         !this.workspaceId || agent.visibility !== 'private' || agent.userId === this.userId,
     );
     return {
-      agents: visible.map(({ avatar, backgroundColor, id, name, title }) => ({
+      agents: visible.map(({ avatar, backgroundColor, id, name, title, visitorsOnly }) => ({
         avatar,
         backgroundColor,
         id,
         name: agentDisplayName({ name, title }, ''),
+        visitorsOnly,
       })),
       hidden: users.length - visible.length,
       kind: 'in-use',

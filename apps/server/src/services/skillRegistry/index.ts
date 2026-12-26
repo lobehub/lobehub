@@ -565,7 +565,8 @@ export class SkillRegistryService {
   /**
    * Makes a library skill one agent's own, the reverse of
    * {@link promoteAgentSkill}: the same row, files and history, no longer in the
-   * library. Refused (`IN_USE`) while another agent has the skill on. The caller
+   * library. Refused (`IN_USE`) while another agent, or the
+   * visitors of its share, use the skill. The caller
    * checks the right to manage the skill.
    */
   moveSkillToAgent = async (agentId: string, skillId: string): Promise<RegistrySkill> => {
@@ -606,7 +607,7 @@ export class SkillRegistryService {
         const { agents: users, hidden } = result.blocker;
         throw new SkillRegistryError(
           'IN_USE',
-          `${users.length + hidden} other agent(s) use this skill; turn it off for them first.`,
+          `${users.length + hidden} other agent(s), or the visitors of their share, use this skill; turn it off for them first.`,
         );
       }
     }

@@ -32,9 +32,27 @@ interface MoveToAssistantProps {
   title: string;
 }
 
+type SkillUser = Extract<MoveBlocker, { kind: 'in-use' }>['agents'][number];
+
+const Users = ({ users }: { users: SkillUser[] }) => {
+  const { t: translate } = useTranslation('chat');
+  return users.map(({ avatar, backgroundColor, id, name }) => (
+    <Flexbox horizontal align={'center'} gap={8} key={id}>
+      <AgentAvatar
+        agentId={id}
+        avatar={avatar ?? undefined}
+        background={backgroundColor ?? undefined}
+        name={name || translate('untitledAgent')}
+        size={20}
+      />
+      <Text ellipsis>{name || translate('untitledAgent')}</Text>
+    </Flexbox>
+  ));
+};
+
 /** What has to be settled before the skill can move, with the agents that would lose it by name. */
 const Blocker = ({ assistant, blocker }: { assistant: Assistant; blocker: MoveBlocker }) => {
-  const { t: translate } = useTranslation(['setting', 'chat']);
+  const { t: translate } = useTranslation('setting');
 
   if (blocker.kind !== 'in-use')
     return (
@@ -51,27 +69,31 @@ const Blocker = ({ assistant, blocker }: { assistant: Assistant; blocker: MoveBl
     );
 
   const { agents, hidden } = blocker;
+  const running = agents.filter((agent) => !agent.visitorsOnly);
+  const visitorsOnly = agents.filter((agent) => agent.visitorsOnly);
   return (
-    <NoteBox>
-      <Text>{translate('skillCenter.toOwn.inUse', { count: agents.length + hidden })}</Text>
-      {agents.map(({ avatar, backgroundColor, id, name }) => (
-        <Flexbox horizontal align={'center'} gap={8} key={id}>
-          <AgentAvatar
-            agentId={id}
-            avatar={avatar ?? undefined}
-            background={backgroundColor ?? undefined}
-            name={name || translate('chat:untitledAgent')}
-            size={20}
-          />
-          <Text ellipsis>{name || translate('chat:untitledAgent')}</Text>
-        </Flexbox>
-      ))}
-      {hidden > 0 && (
-        <Text fontSize={12} type={'secondary'}>
-          {translate('skillCenter.toOwn.hidden', { count: hidden })}
-        </Text>
+    <>
+      {running.length + hidden > 0 && (
+        <NoteBox>
+          <Text>{translate('skillCenter.toOwn.inUse', { count: running.length + hidden })}</Text>
+          <Users users={running} />
+          {hidden > 0 && (
+            <Text fontSize={12} type={'secondary'}>
+              {translate('skillCenter.toOwn.hidden', { count: hidden })}
+            </Text>
+          )}
+        </NoteBox>
       )}
-    </NoteBox>
+      {visitorsOnly.length > 0 && (
+        <NoteBox>
+          <Text>{translate('skillCenter.toOwn.visitors')}</Text>
+          <Users users={visitorsOnly} />
+          <Text fontSize={12} type={'secondary'}>
+            {translate('skillCenter.toOwn.visitorsHow')}
+          </Text>
+        </NoteBox>
+      )}
+    </>
   );
 };
 

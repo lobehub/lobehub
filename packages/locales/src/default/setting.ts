@@ -2658,6 +2658,10 @@ When I am ___, I need ___
   'skillCenter.toOwn.otherMember':
     'Another member added this skill, so {{name}} cannot take it while it is private.',
   'skillCenter.toOwn.title': 'Make “{{skill}}” exclusive?',
+  'skillCenter.toOwn.visitors':
+    'Visitors can still use this skill through a shared page, though the agent itself has it off.',
+  'skillCenter.toOwn.visitorsHow':
+    'Turn the skill on for the agent, turn it off for visitors in its share settings, then turn it off for the agent again.',
   'skillSync.action.decide': 'Resolve',
   'skillSync.action.download': 'Download',
   'skillSync.action.openFolder': 'Show in folder',

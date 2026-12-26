@@ -222,6 +222,75 @@ describe('moveToAgent', () => {
     expect(await move(skill.id)).toHaveProperty('skill');
   });
 
+  it('refuses while only the visitors of another agent’s live share use it', async () => {
+    const skill = await install();
+    const [share] = await serverDB
+      .insert(agentShares)
+      .values({ agentId: agentB, shareConfig: { skillGrants: [MARKET_ID] }, visibility: 'link' })
+      .returning();
+    const setShare = (visibility: 'card' | 'private') =>
+      serverDB.update(agentShares).set({ visibility }).where(eq(agentShares.id, share.id));
+    const blocked = {
+      blocker: {
+        agents: [expect.objectContaining({ id: agentB, visitorsOnly: true })],
+        hidden: 0,
+        kind: 'in-use',
+      },
+    };
+
+    expect(await move(skill.id)).toEqual(blocked);
+    await setShare('card');
+    expect(await move(skill.id)).toEqual(blocked);
+    expect((await rowOf(skill.id)).ownerAgentId).toBeNull();
+
+    // A paused share opens nothing to anyone.
+    await setShare('private');
+    expect(await move(skill.id)).toHaveProperty('skill');
+  });
+
+  it('is not held up by a share when the agent explicitly turned the skill off', async () => {
+    const skill = await install();
+    await serverDB
+      .insert(agentShares)
+      .values({ agentId: agentB, shareConfig: { skillGrants: [MARKET_ID] }, visibility: 'link' });
+    await serverDB
+      .update(agents)
+      .set({ plugins: [{ identifier: MARKET_ID, mode: 'disabled' }] })
+      .where(eq(agents.id, agentB));
+
+    expect(await move(skill.id)).toHaveProperty('skill');
+  });
+
+  it('is not held up by an agent whose own skill of that name runs instead', async () => {
+    const skill = await install();
+    const own = await registry.createOwned({
+      agentId: agentB,
+      content: 'theirs',
+      description: 'd',
+      identifier: 'agent-skills:PaperCraft',
+      manifest: { description: 'd', name: 'PaperCraft' },
+      name: 'PaperCraft',
+      resources: {},
+      visibility: 'private',
+    });
+    await serverDB
+      .update(agents)
+      .set({ plugins: [MARKET_ID] })
+      .where(eq(agents.id, agentB));
+    await serverDB
+      .insert(agentShares)
+      .values({ agentId: agentB, shareConfig: { skillGrants: [MARKET_ID] }, visibility: 'link' });
+
+    // In the recycle bin it no longer runs, so the library one does.
+    const setTrashed = (isDeleted: boolean) =>
+      serverDB.update(agentSkills).set({ isDeleted }).where(eq(agentSkills.id, own.id));
+    await setTrashed(true);
+    expect(await move(skill.id)).toMatchObject({ blocker: { kind: 'in-use' } });
+
+    await setTrashed(false);
+    expect(await move(skill.id)).toHaveProperty('skill');
+  });
+
   it('refuses when the agent has a skill of that name, whatever its case', async () => {
     const skill = await install();
     await registry.createOwned({
