@@ -3,8 +3,16 @@
  *
  * Handles web search and page crawling tool calls.
  */
-import { WebBrowsingApiName, WebBrowsingManifest } from '@lobechat/builtin-tool-web-browsing';
 import {
+  buildImageRefCandidates,
+  matchImageRef,
+  resolveCurrentUserMessageId,
+  WebBrowsingApiName,
+  WebBrowsingManifest,
+} from '@lobechat/builtin-tool-web-browsing';
+import {
+  type FetchImageResultItem,
+  type ResolveImages,
   type WebBrowsingDocumentService,
   WebBrowsingExecutionRuntime,
 } from '@lobechat/builtin-tool-web-browsing/executionRuntime';
@@ -17,12 +25,62 @@ import {
   type SearchQuery,
 } from '@lobechat/types';
 import { BaseExecutor, SEARCH_SEARXNG_NOT_CONFIG } from '@lobechat/types';
+import { imageUrlToBase64 } from '@lobechat/utils/imageToBase64';
+import { isDesktopLocalStaticServerUrl } from '@lobechat/utils/url';
 
 import { agentDocumentService } from '@/services/agentDocument';
 import { searchService } from '@/services/search';
 import { webBrowsingService } from '@/services/webBrowsing';
+import { useChatStore } from '@/store/chat';
+import { dbMessageSelectors } from '@/store/chat/selectors';
 
-const searchRuntime = new WebBrowsingExecutionRuntime({ searchService });
+const FETCH_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+const ALLOWED_IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+
+const describeFetchImageError = (error: unknown): string => {
+  if (error instanceof RangeError) return 'image exceeds the 5 MB size limit';
+  if (error instanceof Error && error.name === 'AbortError') return 'image request was aborted';
+  return 'failed to fetch image';
+};
+
+/** Fetch images in the client runtime and inline them as data URLs for the vision model. */
+const createClientResolveImages =
+  (ctx: BuiltinToolContext): ResolveImages =>
+  async (urls) => {
+    const results: FetchImageResultItem[] = [];
+
+    for (const url of urls) {
+      if (ctx.signal?.aborted) {
+        results.push({ error: 'image request was aborted', sourceUrl: url });
+        continue;
+      }
+
+      try {
+        const { base64, mimeType } = await imageUrlToBase64(url, {
+          maxBytes: FETCH_IMAGE_MAX_BYTES,
+        });
+
+        if (!ALLOWED_IMAGE_MIME_TYPES.has(mimeType)) {
+          const format = /^[\w.+-]+\/[\w.+-]+$/.test(mimeType) ? mimeType : 'unknown';
+          results.push({
+            error: `unsupported image format (${format}); only JPEG, PNG, WebP, and GIF are supported`,
+            sourceUrl: url,
+          });
+          continue;
+        }
+
+        results.push({
+          mediaType: mimeType,
+          sourceUrl: url,
+          url: `data:${mimeType};base64,${base64}`,
+        });
+      } catch (error) {
+        results.push({ error: describeFetchImageError(error), sourceUrl: url });
+      }
+    }
+
+    return results;
+  };
 
 const createDocumentService = (ctx: BuiltinToolContext): WebBrowsingDocumentService => ({
   createDocument: async (params) => {
@@ -68,7 +126,46 @@ class WebBrowsingExecutor extends BaseExecutor<typeof WebBrowsingApiName> {
         return { stop: true, success: false };
       }
 
-      const result = await searchRuntime.search(params, { signal: ctx.signal });
+      const runtime = new WebBrowsingExecutionRuntime({
+        resolveImageRef: async (ref) => {
+          const messages = dbMessageSelectors.activeDbMessages(useChatStore.getState());
+          const candidate = matchImageRef({
+            currentMessageId: resolveCurrentUserMessageId(messages, ctx.messageId),
+            messages,
+            ref,
+          });
+
+          if (!candidate) {
+            const availableRefs = [
+              ...new Set(buildImageRefCandidates(messages).map((item) => item.ref)),
+            ];
+            throw new Error(
+              `Image ref "${ref}" was not found. Available refs: ${availableRefs.length > 0 ? availableRefs.join(', ') : '(none)'}`,
+            );
+          }
+
+          const url = candidate.item.url?.trim();
+          if (!url) throw new Error(`Image ref "${ref}" has no image URL.`);
+
+          if (/^data:image\/[^;]+;base64,/i.test(url)) {
+            return { base64: url.replace(/^data:image\/[^;]+;base64,/i, '') };
+          }
+          const isDesktopLocal = isDesktopLocalStaticServerUrl(url);
+          if (!isDesktopLocal && !/^https?:\/\//i.test(url)) {
+            throw new Error(
+              `Image ref "${ref}" resolved to an unsupported URL. Use a public image.url instead.`,
+            );
+          }
+          if (isDesktopLocal) {
+            const { base64 } = await imageUrlToBase64(url);
+            return { base64 };
+          }
+
+          return { url };
+        },
+        searchService,
+      });
+      const result = await runtime.search(params, { signal: ctx.signal });
 
       if (result.success) {
         return { content: result.content, state: result.state, success: true };
@@ -125,6 +222,53 @@ class WebBrowsingExecutor extends BaseExecutor<typeof WebBrowsingApiName> {
     ctx: BuiltinToolContext,
   ): Promise<BuiltinToolResult> => {
     return this.runCrawl(ctx, (runtime) => runtime.crawlMultiPages(params));
+  };
+
+  /**
+   * View a single image URL's actual visual content
+   */
+  fetchSingleImage = async (
+    params: { url: string },
+    ctx: BuiltinToolContext,
+  ): Promise<BuiltinToolResult> => {
+    return this.runFetchImages(ctx, (runtime) => runtime.fetchSingleImage(params));
+  };
+
+  /**
+   * View up to 12 image URLs for side-by-side comparison
+   */
+  fetchMultiImage = async (
+    params: { urls: string[] },
+    ctx: BuiltinToolContext,
+  ): Promise<BuiltinToolResult> => {
+    return this.runFetchImages(ctx, (runtime) => runtime.fetchMultiImage(params));
+  };
+
+  private runFetchImages = async (
+    ctx: BuiltinToolContext,
+    invoke: (runtime: WebBrowsingExecutionRuntime) => Promise<BuiltinServerRuntimeOutput>,
+  ): Promise<BuiltinToolResult> => {
+    try {
+      if (ctx.signal?.aborted) {
+        return { stop: true, success: false };
+      }
+
+      const runtime = new WebBrowsingExecutionRuntime({
+        resolveImages: createClientResolveImages(ctx),
+        searchService,
+      });
+
+      return toCrawlToolResult(await invoke(runtime));
+    } catch (e) {
+      const err = e as Error;
+      if (err.name === 'AbortError' || err.message.includes('The user aborted a request.')) {
+        return { stop: true, success: false };
+      }
+      return {
+        error: { body: e, message: err.message, type: 'PluginServerError' },
+        success: false,
+      };
+    }
   };
 
   private runCrawl = async (

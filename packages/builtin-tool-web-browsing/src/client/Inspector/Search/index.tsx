@@ -9,7 +9,18 @@ export const SearchInspector = memo<BuiltinInspectorProps<SearchQuery, UniformSe
   ({ args, partialArgs, isArgumentsStreaming, isLoading, pluginState }) => {
     const { t } = useTranslation('plugin');
 
-    const query = args?.query || partialArgs?.query || '';
+    const effectiveArgs = args || partialArgs;
+    const query = effectiveArgs?.query || '';
+    const isImageToImage = Boolean(effectiveArgs?.image);
+    const isTextToImage =
+      !isImageToImage && (effectiveArgs?.searchCategories?.includes('images') ?? false);
+    const title = isImageToImage
+      ? t('builtins.lobe-web-browsing.search.imageToImage')
+      : isTextToImage
+        ? t('builtins.lobe-web-browsing.search.textToImage')
+        : t('builtins.lobe-web-browsing.apiName.search');
+    const subject =
+      query || (isImageToImage ? t('builtins.lobe-web-browsing.search.byReferenceImage') : '');
     // The read path drops the hit list and pins its size as `resultCount`; the
     // array is only here for a payload stored before that.
     const resultCount = pluginState?.resultCount ?? pluginState?.results?.length ?? 0;
@@ -20,8 +31,8 @@ export const SearchInspector = memo<BuiltinInspectorProps<SearchQuery, UniformSe
     return (
       <InspectorRow
         active={active}
-        subject={query}
-        title={t('builtins.lobe-web-browsing.apiName.search')}
+        subject={subject}
+        title={title}
         meta={
           !active &&
           hasSettled &&

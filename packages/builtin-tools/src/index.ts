@@ -58,7 +58,10 @@ import { TaskManifest } from '@lobechat/builtin-tool-task';
 import { UserInteractionManifest } from '@lobechat/builtin-tool-user-interaction';
 import { VerifyToolManifest } from '@lobechat/builtin-tool-verify';
 import { VideoGenerationManifest } from '@lobechat/builtin-tool-video-generation';
-import { WebBrowsingManifest } from '@lobechat/builtin-tool-web-browsing';
+import {
+  resolveWebBrowsingManifest,
+  WebBrowsingManifest,
+} from '@lobechat/builtin-tool-web-browsing';
 import { WebhookDeliveryManifest, WebhookManifest } from '@lobechat/builtin-tool-webhook';
 import { WorkManifest } from '@lobechat/builtin-tool-work';
 import { businessBuiltinTools } from '@lobechat/business-builtin-tools';
@@ -442,6 +445,7 @@ const builtinToolRegistry: LobeBuiltinTool[] = [
     hidden: true,
     identifier: WebBrowsingManifest.identifier,
     manifest: WebBrowsingManifest,
+    resolveManifest: resolveWebBrowsingManifest,
     type: 'builtin',
   },
   {

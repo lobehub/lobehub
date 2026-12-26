@@ -9,7 +9,19 @@ const packageDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(packageDir, '../..');
 
 export default defineConfig({
-  plugins: [stylexPluginForVitest()],
+  plugins: [
+    stylexPluginForVitest(),
+    {
+      enforce: 'pre',
+      name: 'stub-lobehub-ui-motion-provider',
+      resolveId(id, importer) {
+        if (!importer || !importer.includes('/@lobehub/ui/')) return null;
+        if (/MotionProvider(?:\/index(?:\.(?:mjs|js|tsx))?)?$/.test(id))
+          return path.resolve(repoRoot, 'tests/mocks/lobehubUiMotionProvider.tsx');
+        return null;
+      },
+    },
+  ],
   resolve: {
     alias: {
       '@': path.resolve(repoRoot, 'src'),
@@ -17,5 +29,10 @@ export default defineConfig({
   },
   test: {
     environment: 'happy-dom',
+    server: {
+      deps: {
+        inline: [/@lobehub\//],
+      },
+    },
   },
 });

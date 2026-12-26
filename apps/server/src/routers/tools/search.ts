@@ -31,6 +31,19 @@ const requireModelInvokeForRestrictedKeys = trpc.middleware(async ({ ctx, next }
 
 const searchProcedure = authedProcedure.use(requireModelInvokeForRestrictedKeys);
 
+const searchImageRegionSchema = z.object({
+  x_max: z.number().min(0).max(1).optional(),
+  x_min: z.number().min(0).max(1).optional(),
+  y_max: z.number().min(0).max(1).optional(),
+  y_min: z.number().min(0).max(1).optional(),
+});
+
+const searchImageSchema = z.object({
+  base64: z.string().optional(),
+  region: searchImageRegionSchema.optional(),
+  url: z.string().optional(),
+});
+
 /**
  * Build a per-request search service seeded with the caller's ordered channel
  * preferences (search providers / crawler impls).
@@ -105,7 +118,8 @@ export const searchRouter = router({
   webSearch: searchProcedure
     .input(
       z.object({
-        query: z.string(),
+        image: searchImageSchema.optional(),
+        query: z.string().optional(),
         searchCategories: z.array(z.string()).optional(),
         searchEngines: z.array(z.string()).optional(),
         searchTimeRange: z.string().optional(),
@@ -113,6 +127,6 @@ export const searchRouter = router({
     )
     .query(async ({ ctx, input }) => {
       const searchService = await createUserSearchService(ctx.userId);
-      return await searchService.webSearch(input);
+      return await searchService.webSearch({ ...input, query: input.query ?? '' });
     }),
 });

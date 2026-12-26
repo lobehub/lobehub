@@ -1,5 +1,6 @@
+import { imageUrlToBase64 } from '@lobechat/utils/imageToBase64';
 import { Crawler } from '@lobechat/web-crawler';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { toolsEnv } from '@/envs/tools';
 
@@ -38,6 +39,7 @@ const crawlResult = (crawler: string, content: string) => ({
 
 // Mock dependencies
 vi.mock('@lobechat/web-crawler');
+vi.mock('@lobechat/utils/imageToBase64', () => ({ imageUrlToBase64: vi.fn() }));
 vi.mock('./impls');
 vi.mock('@/envs/tools', () => ({
   toolsEnv: {
@@ -64,6 +66,11 @@ describe('SearchService', () => {
     mockSearchImpl = createMockSearchImpl();
     vi.mocked(createSearchServiceImpl).mockReturnValue(mockSearchImpl as any);
     searchService = new SearchService();
+  });
+
+  afterEach(() => {
+    vi.mocked(toolsEnv).SEARCH_PROVIDERS = '';
+    delete process.env.LLM_VISION_IMAGE_USE_BASE64;
   });
 
   describe('constructor', () => {
@@ -482,6 +489,266 @@ describe('SearchService', () => {
       });
       expect(result.errorDetail).not.toContain('sk-sensitive-token');
       expect(result.errorDetail).not.toContain('upstream response body');
+    });
+  });
+
+  describe('webSearch - image modes', () => {
+    class VisualIndexImpl {
+      imageSearchModes = ['text_to_image', 'image_to_image'] as const;
+      query = vi.fn();
+    }
+
+    class ArchiveVisualImpl {
+      imageSearchModes = ['image_to_image'] as const;
+      query = vi.fn();
+    }
+
+    class WebOnlyImpl {
+      query = vi.fn();
+    }
+
+    const imageSuccess = () => ({
+      costTime: 20,
+      query: '',
+      resultNumbers: 1,
+      results: [
+        {
+          category: 'images',
+          content: 'image',
+          engines: ['visualindex'],
+          imgSrc: 'https://cdn.example.com/a.png',
+          parsedUrl: 'example.com',
+          score: 1,
+          title: 'A',
+          url: 'https://example.com/a',
+        },
+      ],
+    });
+
+    it('returns the union of provider image-search capabilities without making requests', () => {
+      vi.mocked(createSearchServiceImpl)
+        .mockReturnValueOnce(new VisualIndexImpl() as any)
+        .mockReturnValueOnce(new ArchiveVisualImpl() as any);
+      vi.mocked(toolsEnv).SEARCH_PROVIDERS = 'visualindex,archivevisual';
+
+      const service = new SearchService();
+
+      expect(service.getSupportedImageSearchModes()).toEqual(['text_to_image', 'image_to_image']);
+    });
+
+    it('filters by mode and by the searchEngines intersection', async () => {
+      const visual = new VisualIndexImpl();
+      const archive = new ArchiveVisualImpl();
+      visual.query.mockResolvedValue(imageSuccess());
+      archive.query.mockResolvedValue(imageSuccess());
+      vi.mocked(createSearchServiceImpl)
+        .mockReturnValueOnce(visual as any)
+        .mockReturnValueOnce(archive as any);
+      vi.mocked(toolsEnv).SEARCH_PROVIDERS = 'visualindex,archivevisual';
+      const service = new SearchService();
+
+      const result = await service.webSearch({
+        query: '',
+        searchEngines: ['archivevisual'],
+        image: { url: 'https://example.com/ref.png' },
+      });
+
+      expect(result.results[0].imgSrc).toBe('https://cdn.example.com/a.png');
+      expect(visual.query).not.toHaveBeenCalled();
+      expect(archive.query).toHaveBeenCalledOnce();
+    });
+
+    it('returns ImageSearchNotSupported without calling web-only providers', async () => {
+      const webOnly = new WebOnlyImpl();
+      webOnly.query.mockResolvedValue(emptySearchResponse());
+      vi.mocked(createSearchServiceImpl).mockReturnValueOnce(webOnly as any);
+      vi.mocked(toolsEnv).SEARCH_PROVIDERS = 'webonly';
+      const service = new SearchService();
+
+      const result = await service.webSearch({
+        query: 'fox',
+        searchCategories: ['images'],
+      });
+
+      expect(result.errorDetail).toBe(
+        'ImageSearchNotSupported: no enabled search provider supports this image search mode (enable a provider with image search support in SEARCH_PROVIDERS, such as deepseek)',
+      );
+      expect(webOnly.query).not.toHaveBeenCalled();
+    });
+
+    it('does not download image.url before confirming a capable provider exists', async () => {
+      const webOnly = new WebOnlyImpl();
+      vi.mocked(createSearchServiceImpl).mockReturnValueOnce(webOnly as any);
+      vi.mocked(toolsEnv).SEARCH_PROVIDERS = 'webonly';
+      process.env.LLM_VISION_IMAGE_USE_BASE64 = '1';
+      const service = new SearchService();
+
+      const result = await service.webSearch({
+        image: { url: 'https://example.com/ref.png' },
+        query: '',
+      });
+
+      expect(result.errorDetail).toContain('ImageSearchNotSupported');
+      expect(imageUrlToBase64).not.toHaveBeenCalled();
+      expect(webOnly.query).not.toHaveBeenCalled();
+    });
+
+    it('requires a non-empty query for text-to-image search without calling providers', async () => {
+      const provider = new VisualIndexImpl();
+      vi.mocked(createSearchServiceImpl).mockReturnValueOnce(provider as any);
+      vi.mocked(toolsEnv).SEARCH_PROVIDERS = 'visualindex';
+      const service = new SearchService();
+
+      for (const query of ['', '   ']) {
+        const result = await service.webSearch({ query, searchCategories: ['images'] });
+
+        expect(result.errorDetail).toBe('Image search requires a non-empty query.');
+      }
+
+      expect(provider.query).not.toHaveBeenCalled();
+    });
+
+    it('normalizes a data URI image.url to base64 without downloading it', async () => {
+      const provider = new VisualIndexImpl();
+      provider.query.mockResolvedValue(imageSuccess());
+      vi.mocked(createSearchServiceImpl).mockReturnValueOnce(provider as any);
+      vi.mocked(toolsEnv).SEARCH_PROVIDERS = 'visualindex';
+      process.env.LLM_VISION_IMAGE_USE_BASE64 = '1';
+      const service = new SearchService();
+
+      await service.webSearch({
+        image: { url: 'data:image/png;base64,QUJD' },
+        query: '',
+      });
+
+      expect(imageUrlToBase64).not.toHaveBeenCalled();
+      expect(provider.query).toHaveBeenCalledWith('', {
+        image: { base64: 'QUJD' },
+      });
+    });
+
+    it('falls back to the next image provider without stripping image or categories', async () => {
+      const first = new VisualIndexImpl();
+      const second = new ArchiveVisualImpl();
+      first.query.mockResolvedValue(emptySearchResponse());
+      second.query.mockResolvedValue(imageSuccess());
+      vi.mocked(createSearchServiceImpl)
+        .mockReturnValueOnce(first as any)
+        .mockReturnValueOnce(second as any);
+      vi.mocked(toolsEnv).SEARCH_PROVIDERS = 'visualindex,archivevisual';
+      const service = new SearchService();
+
+      const result = await service.webSearch({
+        image: { url: 'https://example.com/ref.png' },
+        query: '',
+        searchCategories: ['images'],
+      });
+
+      const expectedParams = {
+        image: { url: 'https://example.com/ref.png' },
+        searchCategories: ['images'],
+      };
+      expect(first.query).toHaveBeenCalledExactlyOnceWith('', expectedParams);
+      expect(second.query).toHaveBeenCalledExactlyOnceWith('', expectedParams);
+      expect(result.results).toHaveLength(1);
+    });
+
+    it('prefers a recorded error response when every image provider fails or is empty', async () => {
+      const first = new VisualIndexImpl();
+      const second = new ArchiveVisualImpl();
+      first.query.mockRejectedValue(new Error('upstream image search failed'));
+      second.query.mockResolvedValue(emptySearchResponse());
+      vi.mocked(createSearchServiceImpl)
+        .mockReturnValueOnce(first as any)
+        .mockReturnValueOnce(second as any);
+      vi.mocked(toolsEnv).SEARCH_PROVIDERS = 'visualindex,archivevisual';
+      const service = new SearchService();
+
+      const result = await service.webSearch({
+        image: { url: 'https://example.com/ref.png' },
+        query: '',
+      });
+
+      expect(result.errorDetail).toBe('upstream image search failed');
+    });
+
+    it('converts image.url to base64 when LLM_VISION_IMAGE_USE_BASE64=1', async () => {
+      const provider = new VisualIndexImpl();
+      provider.query.mockResolvedValue(imageSuccess());
+      vi.mocked(createSearchServiceImpl).mockReturnValueOnce(provider as any);
+      vi.mocked(toolsEnv).SEARCH_PROVIDERS = 'visualindex';
+      process.env.LLM_VISION_IMAGE_USE_BASE64 = '1';
+      vi.mocked(imageUrlToBase64).mockResolvedValue({
+        base64: 'data:image/png;base64,QUJD',
+        mimeType: 'image/png',
+      });
+      const service = new SearchService();
+
+      await service.webSearch({
+        image: { region: { x_min: 0, y_min: 0 }, url: 'https://example.com/ref.png' },
+        query: '',
+      });
+
+      expect(imageUrlToBase64).toHaveBeenCalledWith('https://example.com/ref.png', {
+        maxBytes: 32 * 1024 * 1024,
+      });
+      expect(provider.query).toHaveBeenCalledWith('', {
+        image: { base64: 'QUJD', region: { x_min: 0, y_min: 0 } },
+      });
+    });
+
+    it('keeps image.url without downloading when the base64 flag is unset', async () => {
+      const provider = new VisualIndexImpl();
+      provider.query.mockResolvedValue(imageSuccess());
+      vi.mocked(createSearchServiceImpl).mockReturnValueOnce(provider as any);
+      vi.mocked(toolsEnv).SEARCH_PROVIDERS = 'visualindex';
+      const service = new SearchService();
+
+      await service.webSearch({
+        image: { url: 'https://example.com/ref.png' },
+        query: '',
+      });
+
+      expect(imageUrlToBase64).not.toHaveBeenCalled();
+      expect(provider.query).toHaveBeenCalledWith('', {
+        image: { url: 'https://example.com/ref.png' },
+      });
+    });
+
+    it('strips a data URI prefix from image.base64 before calling the provider', async () => {
+      const provider = new VisualIndexImpl();
+      provider.query.mockResolvedValue(imageSuccess());
+      vi.mocked(createSearchServiceImpl).mockReturnValueOnce(provider as any);
+      vi.mocked(toolsEnv).SEARCH_PROVIDERS = 'visualindex';
+      const service = new SearchService();
+
+      await service.webSearch({
+        image: { base64: 'data:image/jpeg;base64,QUJD' },
+        query: '',
+      });
+
+      expect(provider.query).toHaveBeenCalledWith('', {
+        image: { base64: 'QUJD' },
+      });
+    });
+
+    it('returns a clear error without retrying when base64 download fails', async () => {
+      const provider = new VisualIndexImpl();
+      vi.mocked(createSearchServiceImpl).mockReturnValueOnce(provider as any);
+      vi.mocked(toolsEnv).SEARCH_PROVIDERS = 'visualindex';
+      process.env.LLM_VISION_IMAGE_USE_BASE64 = '1';
+      vi.mocked(imageUrlToBase64).mockRejectedValue(new Error('network blocked'));
+      const service = new SearchService();
+
+      const result = await service.webSearch({
+        image: { url: 'https://example.com/ref.png' },
+        query: '',
+      });
+
+      expect(result.errorDetail).toBe(
+        'Failed to download image.url for base64 conversion: network blocked',
+      );
+      expect(provider.query).not.toHaveBeenCalled();
     });
   });
 

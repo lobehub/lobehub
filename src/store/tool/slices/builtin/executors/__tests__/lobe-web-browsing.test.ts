@@ -11,6 +11,20 @@ import { webBrowsingService } from '@/services/webBrowsing';
 import { type BuiltinToolContext } from '../../types';
 import { webBrowsing } from '../lobe-web-browsing';
 
+const chatState = vi.hoisted(() => ({
+  messages: [] as any[],
+}));
+
+vi.mock('@/store/chat', () => ({
+  useChatStore: { getState: () => ({ messages: chatState.messages }) },
+}));
+
+vi.mock('@/store/chat/selectors', () => ({
+  dbMessageSelectors: {
+    activeDbMessages: (state: { messages: any[] }) => state.messages,
+  },
+}));
+
 vi.mock('@/services/agentDocument', () => ({
   agentDocumentService: { associateDocument: vi.fn() },
 }));
@@ -21,12 +35,16 @@ vi.mock('@/services/webBrowsing', () => ({
 // Mock searchService
 const mockSearch = vi.fn();
 const mockCrawlPages = vi.fn();
+const mockImageUrlToBase64 = vi.fn();
 
 vi.mock('@/services/search', () => ({
   searchService: {
     crawlPages: (...args: any[]) => mockCrawlPages(...args),
     webSearch: (...args: any[]) => mockSearch(...args),
   },
+}));
+vi.mock('@lobechat/utils/imageToBase64', () => ({
+  imageUrlToBase64: (...args: any[]) => mockImageUrlToBase64(...args),
 }));
 
 describe('WebBrowsingExecutor', () => {
@@ -38,6 +56,7 @@ describe('WebBrowsingExecutor', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    chatState.messages = [];
   });
 
   describe('identifier', () => {
@@ -51,6 +70,8 @@ describe('WebBrowsingExecutor', () => {
       expect(webBrowsing.hasApi(WebBrowsingApiName.search)).toBe(true);
       expect(webBrowsing.hasApi(WebBrowsingApiName.crawlSinglePage)).toBe(true);
       expect(webBrowsing.hasApi(WebBrowsingApiName.crawlMultiPages)).toBe(true);
+      expect(webBrowsing.hasApi(WebBrowsingApiName.fetchSingleImage)).toBe(true);
+      expect(webBrowsing.hasApi(WebBrowsingApiName.fetchMultiImage)).toBe(true);
     });
 
     it('should return false for unsupported APIs', () => {
@@ -64,6 +85,97 @@ describe('WebBrowsingExecutor', () => {
       expect(apiNames).toContain(WebBrowsingApiName.search);
       expect(apiNames).toContain(WebBrowsingApiName.crawlSinglePage);
       expect(apiNames).toContain(WebBrowsingApiName.crawlMultiPages);
+      expect(apiNames).toContain(WebBrowsingApiName.fetchSingleImage);
+      expect(apiNames).toContain(WebBrowsingApiName.fetchMultiImage);
+    });
+  });
+
+  describe('fetchImage', () => {
+    it('returns a single image as a data URL in state.images', async () => {
+      mockImageUrlToBase64.mockResolvedValue({
+        base64: 'iVBORw0KGgo=',
+        mimeType: 'image/png',
+      });
+
+      const result = await webBrowsing.invoke(
+        WebBrowsingApiName.fetchSingleImage,
+        { url: 'https://example.com/cat.png' },
+        createContext(),
+      );
+
+      expect(result.success).toBe(true);
+      expect(mockImageUrlToBase64).toHaveBeenCalledWith('https://example.com/cat.png', {
+        maxBytes: 5 * 1024 * 1024,
+      });
+      expect(result.state?.images).toEqual([
+        {
+          mediaType: 'image/png',
+          url: 'data:image/png;base64,iVBORw0KGgo=',
+        },
+      ]);
+    });
+
+    it('rejects unsupported formats and non-http URLs', async () => {
+      mockImageUrlToBase64.mockResolvedValue({
+        base64: 'PHN2Zz48L3N2Zz4=',
+        mimeType: 'image/svg+xml',
+      });
+
+      const unsupported = await webBrowsing.invoke(
+        WebBrowsingApiName.fetchSingleImage,
+        { url: 'https://example.com/icon.svg' },
+        createContext(),
+      );
+      expect(unsupported.success).toBe(false);
+      expect(unsupported.content).toContain('unsupported image format (image/svg+xml)');
+
+      vi.clearAllMocks();
+      const nonHttp = await webBrowsing.invoke(
+        WebBrowsingApiName.fetchSingleImage,
+        { url: 'file:///etc/passwd' },
+        createContext(),
+      );
+      expect(nonHttp.success).toBe(false);
+      expect(nonHttp.content).toContain('only http(s) URLs are supported');
+      expect(mockImageUrlToBase64).not.toHaveBeenCalled();
+    });
+
+    it('keeps only successful images when viewing multiple URLs', async () => {
+      mockImageUrlToBase64.mockImplementation(async (url: string) => {
+        if (url === 'https://example.com/ok.jpg') {
+          return { base64: '/9j/4AAQ', mimeType: 'image/jpeg' };
+        }
+        throw new Error('Failed to fetch');
+      });
+
+      const result = await webBrowsing.invoke(
+        WebBrowsingApiName.fetchMultiImage,
+        { urls: ['https://example.com/ok.jpg', 'https://example.com/broken.jpg'] },
+        createContext(),
+      );
+
+      expect(result.success).toBe(true);
+      expect(result.content).toContain(
+        '[1] https://example.com/ok.jpg -> attached as attached image #1 (image/jpeg)',
+      );
+      expect(result.content).toContain(
+        '[2] https://example.com/broken.jpg -> failed: failed to fetch image',
+      );
+      expect(result.state?.images).toHaveLength(1);
+    });
+
+    it('returns stop when the signal is aborted', async () => {
+      const abortController = new AbortController();
+      abortController.abort();
+
+      const result = await webBrowsing.invoke(
+        WebBrowsingApiName.fetchSingleImage,
+        { url: 'https://example.com/cat.png' },
+        createContext({ signal: abortController.signal }),
+      );
+
+      expect(result).toEqual({ stop: true, success: false });
+      expect(mockImageUrlToBase64).not.toHaveBeenCalled();
     });
   });
 
@@ -125,6 +237,35 @@ describe('WebBrowsingExecutor', () => {
       expect(result.success).toBe(false);
       expect(result.error?.type).toBe('PluginServerError');
       expect(result.error?.message).toBe('Search failed');
+    });
+
+    it('resolves image_N shorthand against the user message before the tool-call trigger', async () => {
+      chatState.messages = [
+        {
+          id: 'msg_user',
+          imageList: [{ id: 'file_1', url: 'https://example.com/cat.png' }],
+          role: 'user',
+        },
+        { id: 'msg_assistant', role: 'assistant' },
+      ];
+      mockSearch.mockResolvedValue({
+        costTime: 1,
+        query: '',
+        resultNumbers: 0,
+        results: [],
+      });
+
+      const result = await webBrowsing.invoke(
+        WebBrowsingApiName.search,
+        { image: { ref: 'image_1' }, query: '' },
+        createContext({ messageId: 'msg_assistant' }),
+      );
+
+      expect(result.success).toBe(true);
+      expect(mockSearch).toHaveBeenCalledWith(
+        { image: { url: 'https://example.com/cat.png' }, query: '' },
+        { signal: undefined },
+      );
     });
 
     it('should return error when response has errorDetail', async () => {

@@ -66,6 +66,8 @@ import { resolveUnsupportedMessageApis } from '@/server/services/bot/platforms/m
 import { deviceGateway } from '@/server/services/deviceGateway';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import { buildPluginMcpParams } from '@/server/services/mcp/pluginParams';
+import { SearchService } from '@/server/services/search';
+import { getUserChannelPreferences } from '@/server/services/search/userChannels';
 import { listGatedToolIds } from '@/server/services/toolExecution/gatedToolIds';
 
 import { buildAllowedBuiltinTools } from '../../deviceToolRegistry';
@@ -693,6 +695,13 @@ export const discoverTools = async (
         (await getServerFeatureFlagsStateFromRuntimeConfig(deps.userId).catch(() => undefined))
           ?.enableAgentKnowledgeSpace === true,
     });
+    let searchImageModes: BuiltinToolResolveContext['searchImageModes'];
+    try {
+      const userChannels = await getUserChannelPreferences(deps.db, deps.userId);
+      searchImageModes = new SearchService({ userChannels }).getSupportedImageSearchModes();
+    } catch {
+      searchImageModes = new SearchService().getSupportedImageSearchModes();
+    }
     const manifestContext: BuiltinToolResolveContext = {
       ...(botContext?.platform && {
         botPlatform: {
@@ -708,6 +717,7 @@ export const discoverTools = async (
         executionPlan.kind === 'device-unrouted' ? executionPlan.reason : undefined,
       isSubAgent: appContext?.isSubAgent,
       libraryToolsMerged,
+      searchImageModes,
       scope: appContext?.scope ?? undefined,
     };
 
