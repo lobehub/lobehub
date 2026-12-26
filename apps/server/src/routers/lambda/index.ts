@@ -3,6 +3,7 @@
  */
 import { accountDeletionRouter } from '@/business/server/lambda-routers/accountDeletion';
 import { agentAvailabilityRouter } from '@/business/server/lambda-routers/agentAvailability';
+import { agentDatabaseRouter } from '@/business/server/lambda-routers/agentDatabase';
 import { agentShareRouter } from '@/business/server/lambda-routers/agentShare';
 import { artifactShareRouter } from '@/business/server/lambda-routers/artifactShare';
 import { channelRouter } from '@/business/server/lambda-routers/channel';
@@ -151,6 +152,7 @@ export const lambdaRouter = router({
   agentBotWake: agentBotWakeRouter,
   agentNotify: agentNotifyRouter,
   botMessage: botMessageRouter,
+  agentDatabase: agentDatabaseRouter,
   agentDocument: agentDocumentRouter,
   agentEval: agentEvalRouter,
   agentEvalExternal: agentEvalExternalRouter,
