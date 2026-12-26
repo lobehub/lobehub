@@ -157,6 +157,36 @@ describe('compressContext executor', () => {
     expect(result.nextContext?.payload).toMatchObject({ parentMessageId: 'visible-answer' });
   });
 
+  it('keeps a prompt that is not stored between the summary and the kept steps', async () => {
+    const prompt = { content: 'do the task', role: 'user' };
+    const history = [
+      { content: 'x '.repeat(200), id: 'q1', role: 'user' },
+      { content: 'x '.repeat(200), id: 'a1', role: 'assistant' },
+    ];
+    const step = { content: '', id: 's1', role: 'assistant', tool_calls: [{ id: 'c1' }] };
+    const toolResult = { content: 'ok', id: 't1', role: 'tool', tool_call_id: 'c1' };
+    const steer = { content: 'also this', id: 'steer', role: 'user' };
+    const rows = [{ ...step, tool_calls: undefined, tools: [{ id: 'c1' }] }, toolResult, steer];
+    messagesQuery.mockResolvedValue([...history, ...rows]);
+    compressionFinalizeGroup.mockResolvedValue({
+      messages: [{ content: 'summary', id: 'group-123', role: 'compressedGroup' }, ...rows],
+    });
+    const state = createState({ messages: [...history, prompt, step, toolResult, steer] });
+    const instruction = createInstruction(state.messages);
+    instruction.payload.keepRecentTokens = 100;
+
+    const result = await compressContext(host)(instruction, state);
+
+    expect(compressionCreateGroup.mock.calls[0][0].messageIds).toEqual(['q1', 'a1']);
+    expect(result.newState.messages).toEqual([
+      { content: 'summary', id: 'group-123', role: 'compressedGroup' },
+      prompt,
+      step,
+      toolResult,
+      steer,
+    ]);
+  });
+
   it('leaves inherited parent-thread history intact while compacting a child thread', async () => {
     const history = [
       { id: 'ancestor', role: 'user', content: 'main conversation', threadId: null },
