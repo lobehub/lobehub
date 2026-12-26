@@ -205,6 +205,46 @@ describe('Topic run recovery', () => {
     expect((await read()).status).toBe('running');
   });
 
+  it.each([
+    ['done', 185, true],
+    ['running', 185, false],
+    ['running', 1500, true],
+    ['waiting_for_human', 1500, false],
+    ['waiting_for_async_tool', 1500, false],
+    [undefined, 185, false],
+    [undefined, 1500, true],
+  ] as const)('checks a child in %s after %i minutes', async (status, minutes, recover) => {
+    const runningOperation = {
+      assistantMessageId: 'parent-msg',
+      childOperations: [{ assistantMessageId: 'child-msg', operationId: 'child' }],
+      operationId: 'parent',
+    };
+    await seed({ runningOperation }, minutes);
+    const timestamps = { createdAt: ago(minutes), updatedAt: ago(minutes) };
+    await db.insert(agentOperations).values({
+      ...timestamps,
+      id: 'parent',
+      status: 'done',
+      topicId: id,
+      userId,
+    });
+    if (status) {
+      // A child can be identified by its marker even without a topic link.
+      await db.insert(agentOperations).values({ ...timestamps, id: 'child', status, userId });
+    }
+    const result = await model.recoverStaleRun(id);
+    if (recover) {
+      expect(result).toEqual({ recovered: true, status: 'active' });
+      expect((await read()).metadata).toMatchObject({
+        lastSettledOperationId: 'parent',
+        runningOperation: null,
+      });
+    } else {
+      expect(result).toBeNull();
+      expect(await read()).toMatchObject({ metadata: { runningOperation }, status: 'running' });
+    }
+  });
+
   it('retains the conservative fallback for a dead marker and records its settlement', async () => {
     await seed({ runningOperation: { operationId: 'old', assistantMessageId: 'msg' } }, 185);
     expect(await model.recoverStaleRun(id)).toMatchObject({ recovered: true, status: 'active' });

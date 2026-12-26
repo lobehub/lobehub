@@ -494,6 +494,8 @@ export class StreamingExecutorActionImpl {
     userMessageId?: string;
   }): Promise<{ cost?: Cost; model?: string; provider?: string; usage?: Usage } | void> => {
     const { context, isSubAgent, parentMessageId, parentMessageType } = params;
+    const runScope: RunScope =
+      isSubAgent || context.isSubAgent || context.scope === 'sub_agent' ? 'sub_agent' : 'top_level';
     // Create or use provided operation
     let operationId = params.operationId;
     if (!operationId) {
@@ -519,13 +521,11 @@ export class StreamingExecutorActionImpl {
     }
 
     try {
-      return await this.#runClientAgent(params, operationId);
+      return await this.#runClientAgent(params, operationId, runScope);
     } catch (error) {
       // Unexpected setup or transport errors bypass the normal terminal event.
       // Never renew a dead turn or settle one that already handled its error.
       if (this.#get().operations[operationId]?.status === 'running') {
-        const runScope: RunScope =
-          isSubAgent || context.scope === 'sub_agent' ? 'sub_agent' : 'top_level';
         const run = { context, runId: operationId, runScope, runtimeType: 'client' as const };
         const lifecycle = buildRunLifecycle(this.#get, {
           ...run,
@@ -541,6 +541,7 @@ export class StreamingExecutorActionImpl {
   #runClientAgent = async (
     params: Parameters<StreamingExecutorActionImpl['executeClientAgent']>[0],
     operationId: string,
+    runScope: RunScope,
   ) => {
     const {
       disableTools,
@@ -585,7 +586,7 @@ export class StreamingExecutorActionImpl {
     });
 
     // A top-level client turn owns its own lease. It has no server operation.
-    if (topicId && !isSubAgent) {
+    if (topicId && runScope === 'top_level') {
       const runningWrite = this.#get().updateTopicStatus?.({
         agentId,
         clientRunId: operationId,
@@ -840,7 +841,7 @@ export class StreamingExecutorActionImpl {
 
           case 'human_approve_required': {
             await notifyDesktopHumanApprovalRequired(this.#get, context);
-            if (topicId && !isSubAgent) {
+            if (topicId && runScope === 'top_level') {
               const statusWrite = this.#get().updateTopicStatus?.({
                 clientRunId: operationId,
                 agentId,
@@ -960,7 +961,6 @@ export class StreamingExecutorActionImpl {
     // Run-completion side effects are assembled once and invoked at
     // this boundary. The bodies are relocated verbatim into `buildRunLifecycle`,
     // so the streamingExecutor characterization net stays green (behavior-preserving).
-    const runScope: RunScope = scope === 'sub_agent' ? 'sub_agent' : 'top_level';
     const runLifecycle = buildRunLifecycle(this.#get, {
       context,
       parentMessageId,

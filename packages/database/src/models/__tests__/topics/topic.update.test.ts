@@ -63,6 +63,26 @@ describe('TopicModel - Update', () => {
       expect(item[0].favorite).toBeFalsy();
     });
 
+    it('ignores a delayed approval reset after the resumed client claims the topic', async () => {
+      const id = 'approval-resume';
+      const run = { clientRunId: 'resumed' };
+      await serverDB.insert(topics).values({ id, status: 'waitingForHuman', userId });
+
+      await topicModel.update(id, { status: 'running' }, run);
+      expect(await topicModel.update(id, { status: 'active' })).toEqual([]);
+      expect(await topicModel.heartbeatClientRun(id, run.clientRunId)).toBe(true);
+      expect(await topicModel.update(id, { status: 'waitingForHuman' }, run)).toHaveLength(1);
+
+      // The reset can still win the race while the topic is awaiting approval.
+      expect(await topicModel.update(id, { status: 'active' })).toHaveLength(1);
+    });
+
+    it('allows a legacy run without a client lease to finish', async () => {
+      const id = 'legacy-completion';
+      await serverDB.insert(topics).values({ id, status: 'running', userId });
+      expect(await topicModel.update(id, { status: 'active' })).toHaveLength(1);
+    });
+
     it('should not update a topic if user ID does not match', async () => {
       await serverDB.insert(users).values([{ id: '456' }]);
       const topicId = '123';

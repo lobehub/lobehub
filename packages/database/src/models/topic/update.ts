@@ -160,6 +160,10 @@ export const update = async (
         eq(topics.id, id),
         ctx.ownership(),
         clientGuard,
+        // The approval reset can arrive after the resumed turn claims its lease.
+        data.status === 'active' && !options.clientRunId
+          ? sql`(${topics.status} is distinct from 'running' or ${owner} is null)`
+          : undefined,
         options.runOperationId
           ? sql`coalesce(${topics.metadata}->>'lastSettledOperationId', '') <> ${options.runOperationId}`
           : undefined,

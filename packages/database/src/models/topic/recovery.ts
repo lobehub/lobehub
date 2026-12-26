@@ -64,10 +64,19 @@ export const recoverStaleRun = async (ctx: TopicModelContext, id: string) =>
     const updatedAt = row.updatedAt.getTime();
     if (now < topicRunRecoveryAt(metadata, updatedAt)) return null;
 
+    const childIds = marker?.childOperations?.map((child) => child.operationId);
     let timeout = FALLBACK_TIMEOUT;
     if (marker) {
-      if (marker.childOperations?.length || (await isRunningOperationAlive(ctx, tx, marker)))
-        return null;
+      if (await isRunningOperationAlive(ctx, tx, marker)) return null;
+      // A child can claim its slot before its operation row exists. Appending
+      // a child updates the topic, so bound this protection by the same TTL.
+      if (childIds?.length && now - updatedAt < ABANDONED_OPERATION_TTL_MS) {
+        const recorded = await tx
+          .select({ id: agentOperations.id })
+          .from(agentOperations)
+          .where(inArray(agentOperations.id, childIds));
+        if (recorded.length < childIds.length) return null;
+      }
     } else if (metadata?.clientRun) {
       timeout = CLIENT_TIMEOUT;
     } else if (now - updatedAt < FALLBACK_TIMEOUT) {
@@ -95,7 +104,10 @@ export const recoverStaleRun = async (ctx: TopicModelContext, id: string) =>
       .from(agentOperations)
       .where(
         and(
-          eq(agentOperations.topicId, id),
+          or(
+            eq(agentOperations.topicId, id),
+            childIds?.length ? inArray(agentOperations.id, childIds) : undefined,
+          ),
           inArray(agentOperations.status, [...IN_FLIGHT_OPERATION_STATUS_LIST]),
           // The reaper can miss historical rows. Parked approvals and tools have no deadline.
           or(

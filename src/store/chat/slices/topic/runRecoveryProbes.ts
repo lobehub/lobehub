@@ -5,7 +5,7 @@ import {
 } from '@lobechat/utils/topicRunRecovery';
 
 const NULL_RETRY_DELAY = 10 * 60_000;
-type Topic = Pick<ChatTopic, 'id' | 'metadata' | 'status' | 'updatedAt'>;
+type Topic = Pick<ChatTopic, 'id' | 'metadata' | 'status' | 'updatedAt' | 'userId'>;
 
 // A heartbeat renews the same run without changing updatedAt.
 const version = (topic: Topic) =>
@@ -26,7 +26,7 @@ export class RunRecoveryProbes {
     this.#retryAt.set(version(topic), Date.now() + NULL_RETRY_DELAY);
   }
 
-  select(scope: string, queried: Topic[], loaded: Topic[] = []) {
+  select(scope: string, queried: Topic[], loaded: Topic[] = [], userId?: string) {
     const now = Date.now();
     if (this.#scope !== scope) {
       this.#scope = scope;
@@ -44,6 +44,7 @@ export class RunRecoveryProbes {
       const deadline = topicRunRecoveryAt(metadata, new Date(updatedAt).getTime());
       const key = version(topic);
       if (
+        (userId && topic.userId && topic.userId !== userId) ||
         metadata?.scheduledRun ||
         hasLiveTaskCallbackReservation(metadata, now) ||
         !Number.isFinite(deadline) ||

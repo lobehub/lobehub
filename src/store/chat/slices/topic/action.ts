@@ -949,10 +949,10 @@ export class ChatTopicActionImpl {
     const patch: Partial<ChatTopic> =
       status === 'completed' ? { completedAt: new Date(), status } : { status };
 
-    let previous = topic?.metadata?.clientRun?.id;
+    let previous = (topic ?? state.topicDetailMap?.[topicId])?.metadata?.clientRun?.id;
     try {
       const updated = await (clientRunId
-        ? this.#clientWrites.write(topicId, status === 'running', (owner) => {
+        ? this.#clientWrites.write(topicId, clientRunId, status === 'running', (owner) => {
             previous = owner ?? previous;
             return topicService.updateTopic(topicId, patch, {
               clientRunId,
@@ -1082,11 +1082,9 @@ export class ChatTopicActionImpl {
             statuses: ['running'],
           });
       if (scope !== getCacheScope()) return 0;
-      const candidates = this.#recoveryProbes.select(
-        scope,
-        rows,
-        topicSelectors.currentTopics(this.#get()),
-      );
+      const loaded = topicSelectors.currentTopics(this.#get());
+      const userId = userProfileSelectors.userId(useUserStore.getState());
+      const candidates = this.#recoveryProbes.select(scope, rows, loaded, userId);
       const results = await pMap(
         candidates,
         async (topic) => {
