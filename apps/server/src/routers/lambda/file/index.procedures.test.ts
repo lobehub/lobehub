@@ -38,6 +38,7 @@ function expected(): Array<
     ['getKnowledgeItemStatusesByIds', 'query', 12],
     ['getKnowledgeItems', 'query', 12],
     ['getReadableUrl', 'query', 12],
+    ['getStorageQuota', 'query', 12],
     ['homeItems', 'query', 12],
     ['listAttachments', 'query', 12],
     ['listOrphanedFiles', 'query', 11],
