@@ -35,6 +35,7 @@ import GroqProvider from './groq';
 import HigressProvider from './higress';
 import HuggingFaceProvider from './huggingface';
 import HunyuanProvider from './hunyuan';
+import ImpactRelayProvider from './impactrelay';
 import InfiniAIProvider from './infiniai';
 import InternLMProvider from './internlm';
 import JinaProvider from './jina';
@@ -239,6 +240,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   StraicoProvider,
   LongCatProvider,
   MagpieProvider,
+  ImpactRelayProvider,
   StreamLakeProvider,
   AntGroupProvider,
 ];
@@ -361,6 +363,7 @@ export { default as GroqProviderCard } from './groq';
 export { default as HigressProviderCard } from './higress';
 export { default as HuggingFaceProviderCard } from './huggingface';
 export { default as HunyuanProviderCard } from './hunyuan';
+export { default as ImpactRelayProviderCard } from './impactrelay';
 export { default as InfiniAIProviderCard } from './infiniai';
 export { default as InternLMProviderCard } from './internlm';
 export { default as JinaProviderCard } from './jina';
