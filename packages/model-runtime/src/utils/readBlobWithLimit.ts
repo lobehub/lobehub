@@ -57,16 +57,21 @@ export const readBlobWithLimit = async (
   const chunks: Uint8Array[] = [];
   let receivedBytes = 0;
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
 
-    receivedBytes += value.byteLength;
-    if (receivedBytes > maxBytes) {
-      await reader.cancel();
-      throw reject(receivedBytes);
+      receivedBytes += value.byteLength;
+      if (receivedBytes > maxBytes) {
+        // A transport cleanup failure must not hide the download limit error.
+        await reader.cancel().catch(() => {});
+        throw reject(receivedBytes);
+      }
+      chunks.push(value);
     }
-    chunks.push(value);
+  } finally {
+    reader.releaseLock();
   }
 
   reportLargeAllocation({ bytes: receivedBytes, limitBytes: maxBytes, op });
