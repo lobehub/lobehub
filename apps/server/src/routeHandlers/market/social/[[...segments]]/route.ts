@@ -1,3 +1,4 @@
+import { findTrustedClientUnavailable } from '@/libs/trusted-client/errors';
 import { MarketService } from '@/server/services/market';
 import { toPublicFollowList } from '@/server/services/market/followList';
 import type { RouteRequest } from '@/server/utils/routeRequest';
@@ -89,7 +90,7 @@ export const POST = async (req: RouteRequest, context: RouteContext) => {
         error: 'action_failed',
         message: error instanceof Error ? error.message : 'Unknown error',
       },
-      { status: 500 },
+      { status: findTrustedClientUnavailable(error) ? 503 : 500 },
     );
   }
 };
@@ -227,7 +228,7 @@ export const GET = async (req: RouteRequest, context: RouteContext) => {
         error: 'query_failed',
         message: error instanceof Error ? error.message : 'Unknown error',
       },
-      { status: 500 },
+      { status: findTrustedClientUnavailable(error) ? 503 : 500 },
     );
   }
 };

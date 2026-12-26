@@ -6,12 +6,22 @@ import {
 } from '@lobehub/market-sdk';
 
 import type { SandboxRunLimits } from '@/business/server/sandboxRun';
+import { getTrustedClientTokenIssuer } from '@/business/server/trustedClient/tokenIssuer';
 import { appEnv } from '@/envs/app';
+
+import { TrustedClientUnavailableError } from './errors';
+
+interface ManagedCredentialClaim {
+  /** Also the requester's own private credentials of the workspace. */
+  includePrivate?: true;
+  key: string;
+  workspaceId: string | null;
+}
 
 export interface TrustedClientUserInfo {
   email?: string;
-  managedDeviceCredential?: { credentialId: number; key: string; workspaceId: string | null };
-  managedDeviceCredentialLookup?: { key: string; workspaceId: string | null };
+  managedDeviceCredential?: ManagedCredentialClaim & { credentialId: number };
+  managedDeviceCredentialLookup?: ManagedCredentialClaim;
   name?: string;
   /**
    * Persistent-sandbox entitlement for this principal, resolved by
@@ -56,29 +66,18 @@ export const isSyntheticTrustedClientUserId = (userId: string): boolean =>
   SYNTHETIC_USER_ID_PATTERN.test(userId);
 
 /**
- * Check if trusted client authentication is enabled
+ * Whether this deployment can identify its users to the Market: a token issuer does it, or the
+ * shared secret from the environment. Features that need it are offered only then.
  */
-export const isTrustedClientEnabled = (): boolean => {
-  return !!(appEnv.MARKET_TRUSTED_CLIENT_SECRET && appEnv.MARKET_TRUSTED_CLIENT_ID);
-};
+export const isTrustedClientEnabled = (): boolean =>
+  !!getTrustedClientTokenIssuer() ||
+  !!(appEnv.MARKET_TRUSTED_CLIENT_SECRET && appEnv.MARKET_TRUSTED_CLIENT_ID);
 
-/**
- * Generate trusted client token for a specific user
- * This token includes encrypted user info and is used for Market API authentication
- *
- * @param userInfo - User information (userId, email, name)
- * @returns Encrypted token string or undefined if not configured
- */
-export const generateTrustedClientToken = (userInfo: TrustedClientUserInfo): string | undefined => {
+/** Encrypts the user info with the shared secret. */
+const signWithSharedSecret = (userInfo: TrustedClientUserInfo): string | undefined => {
   const { MARKET_TRUSTED_CLIENT_SECRET, MARKET_TRUSTED_CLIENT_ID } = appEnv;
 
   if (!MARKET_TRUSTED_CLIENT_SECRET || !MARKET_TRUSTED_CLIENT_ID) {
-    return undefined;
-  }
-
-  // Synthetic eval/smoke userIds can never be valid Market accounts; skip
-  // signing a token Market is guaranteed to reject.
-  if (isSyntheticTrustedClientUserId(userInfo.userId)) {
     return undefined;
   }
 
@@ -121,10 +120,37 @@ export const generateTrustedClientToken = (userInfo: TrustedClientUserInfo): str
 };
 
 /**
+ * The token that identifies a user to the Market. It expires within minutes, so get one for each
+ * request instead of keeping it.
+ *
+ * @returns `undefined` if trusted clients are not configured, or the user is a synthetic one
+ * @throws TrustedClientUnavailableError when the token issuer fails. The shared secret is not used
+ *   instead, even if it is still configured.
+ */
+export const generateTrustedClientToken = async (
+  userInfo: TrustedClientUserInfo,
+): Promise<string | undefined> => {
+  // Synthetic eval/smoke userIds can never be valid Market accounts; skip
+  // making a token Market is guaranteed to reject.
+  if (isSyntheticTrustedClientUserId(userInfo.userId)) return undefined;
+
+  const issueToken = getTrustedClientTokenIssuer();
+  if (!issueToken) return signWithSharedSecret(userInfo);
+
+  try {
+    return await issueToken(userInfo);
+  } catch (error) {
+    console.error('Failed to get a trusted client token from the issuer:', error);
+    throw new TrustedClientUnavailableError(error);
+  }
+};
+
+/**
  * Get trusted client token for the current session user
  * This is a convenience function that combines getSessionUser and generateTrustedClientToken
  *
- * @returns Encrypted token string or undefined if not configured or user not authenticated
+ * @returns The token, or undefined if not configured or user not authenticated
+ * @throws TrustedClientUnavailableError as `generateTrustedClientToken` does
  */
 export const getTrustedClientTokenForSession = async (): Promise<string | undefined> => {
   const { getSessionUser } = await import('./getSessionUser');

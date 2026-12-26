@@ -346,7 +346,7 @@
     "@lobehub/desktop-ipc-typings": "workspace:*",
     "@lobehub/editor": "7.5.0",
     "@lobehub/icons": "^6.21.0",
-    "@lobehub/market-sdk": "0.53.1",
+    "@lobehub/market-sdk": "0.56.0",
     "@lobehub/tts": "^6.1.0",
     "@lobehub/ui": "^6.29.2",
     "@modelcontextprotocol/client": "~2.4.0",

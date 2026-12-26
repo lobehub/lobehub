@@ -8,20 +8,17 @@ import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPer
 import { UserModel } from '@/database/models/user';
 import { authedProcedure, router } from '@/libs/trpc/lambda';
 import { marketSDK, marketUserInfo, serverDatabase } from '@/libs/trpc/lambda/middleware';
-import { type TrustedClientUserInfo } from '@/libs/trusted-client';
-import { generateTrustedClientToken } from '@/libs/trusted-client';
-import { getMarketPublicBaseUrl, getMarketServerBaseUrl } from '@/server/services/market/baseUrl';
+import { getMarketServerBaseUrl } from '@/server/services/market/baseUrl';
+import {
+  fetchMarketUserInfo,
+  getMarketIdentityHeaders,
+  isMarketIdentityUnavailable,
+  marketIdentity,
+  readFromMarket,
+} from '@/server/services/market/identity';
 
 import { mapMarketError } from './marketError';
 import { marketPathParam } from './pathParam';
-
-/** Public origin, kept for the Market OIDC userinfo request, which belongs to sign-in. */
-const MARKET_BASE_URL = getMarketPublicBaseUrl();
-
-interface MarketUserInfo {
-  accountId: number;
-  sub: string;
-}
 
 const log = debug('lambda-router:market:agent-group');
 
@@ -33,61 +30,6 @@ const generateMarketIdentifier = () => {
   const alphabet = '0123456789abcdefghijklmnopqrstuvwxyz';
   const generate = customAlphabet(alphabet, 8);
   return generate();
-};
-
-interface FetchMarketUserInfoOptions {
-  accessToken?: string;
-  userInfo?: TrustedClientUserInfo;
-}
-
-/**
- * Fetch Market user info using either trustedClientToken or accessToken
- * Returns the Market accountId which is different from LobeChat userId
- */
-const fetchMarketUserInfo = async (
-  options: FetchMarketUserInfoOptions,
-): Promise<MarketUserInfo | null> => {
-  const { userInfo, accessToken } = options;
-
-  try {
-    const userInfoUrl = `${MARKET_BASE_URL}/lobehub-oidc/userinfo`;
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    };
-
-    if (userInfo) {
-      const trustedClientToken = generateTrustedClientToken(userInfo);
-      if (trustedClientToken) {
-        headers['x-lobe-trust-token'] = trustedClientToken;
-        log('Using trustedClientToken for user info fetch');
-      }
-    }
-
-    if (!headers['x-lobe-trust-token'] && accessToken) {
-      headers['Authorization'] = `Bearer ${accessToken}`;
-      log('Using accessToken for user info fetch');
-    }
-
-    if (!headers['x-lobe-trust-token'] && !headers['Authorization']) {
-      log('No authentication method available for fetching user info');
-      return null;
-    }
-
-    const response = await fetch(userInfoUrl, {
-      headers,
-      method: 'GET',
-    });
-
-    if (!response.ok) {
-      log('Failed to fetch Market user info: %s %s', response.status, response.statusText);
-      return null;
-    }
-
-    return (await response.json()) as MarketUserInfo;
-  } catch (error) {
-    log('Error fetching Market user info: %O', error);
-    return null;
-  }
 };
 
 const withActingAccountHeader = async <T>(
@@ -192,12 +134,9 @@ export const agentGroupRouter = router({
           };
         }
 
-        const userInfo = ctx.marketUserInfo as TrustedClientUserInfo | undefined;
-        const accessToken = (ctx as { marketOidcAccessToken?: string }).marketOidcAccessToken;
-        let currentAccountId: number | null = null;
-
-        const marketUserInfoResult = await fetchMarketUserInfo({ accessToken, userInfo });
-        currentAccountId = marketUserInfoResult?.accountId ?? null;
+        // The Market account id, which is not the LobeHub user id
+        const marketUser = await fetchMarketUserInfo(marketIdentity(ctx));
+        const currentAccountId = marketUser?.accountId ?? null;
 
         const ownerId = groupDetail.group.ownerId;
         const actingAccountId = input.actAs ?? currentAccountId;
@@ -226,6 +165,9 @@ export const agentGroupRouter = router({
         };
       } catch (error) {
         log('Error checking ownership: %O', error);
+        if (isMarketIdentityUnavailable(error)) {
+          throw mapMarketError(error, 'Failed to check ownership');
+        }
         return {
           exists: false,
           isOwner: false,
@@ -275,24 +217,7 @@ export const agentGroupRouter = router({
         // Call Market API directly to fork agent group
         const forkUrl = `${getMarketServerBaseUrl()}/api/v1/agent-groups/${encodeURIComponent(input.sourceIdentifier)}/fork`;
 
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json',
-        };
-
-        // Use trustedClientToken or accessToken for authentication
-        const userInfo = ctx.marketUserInfo as TrustedClientUserInfo | undefined;
-        const accessToken = (ctx as { marketOidcAccessToken?: string }).marketOidcAccessToken;
-
-        if (userInfo) {
-          const trustedClientToken = generateTrustedClientToken(userInfo);
-          if (trustedClientToken) {
-            headers['x-lobe-trust-token'] = trustedClientToken;
-          }
-        }
-
-        if (!headers['x-lobe-trust-token'] && accessToken) {
-          headers['Authorization'] = `Bearer ${accessToken}`;
-        }
+        const headers = await getMarketIdentityHeaders(marketIdentity(ctx));
 
         if (input.actAs !== undefined) {
           headers['x-lobe-owner-account-id'] = String(input.actAs);
@@ -368,28 +293,7 @@ export const agentGroupRouter = router({
       try {
         const forkSourceUrl = `${getMarketServerBaseUrl()}/api/v1/agent-groups/${encodeURIComponent(input.identifier)}/fork-source`;
 
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json',
-        };
-
-        const userInfo = ctx.marketUserInfo as TrustedClientUserInfo | undefined;
-        const accessToken = (ctx as { marketOidcAccessToken?: string }).marketOidcAccessToken;
-
-        if (userInfo) {
-          const trustedClientToken = generateTrustedClientToken(userInfo);
-          if (trustedClientToken) {
-            headers['x-lobe-trust-token'] = trustedClientToken;
-          }
-        }
-
-        if (!headers['x-lobe-trust-token'] && accessToken) {
-          headers['Authorization'] = `Bearer ${accessToken}`;
-        }
-
-        const response = await fetch(forkSourceUrl, {
-          headers,
-          method: 'GET',
-        });
+        const response = await readFromMarket(forkSourceUrl, marketIdentity(ctx));
 
         if (!response.ok) {
           const errorText = await response.text();
@@ -426,28 +330,7 @@ export const agentGroupRouter = router({
       try {
         const forksUrl = `${getMarketServerBaseUrl()}/api/v1/agent-groups/${encodeURIComponent(input.identifier)}/forks`;
 
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json',
-        };
-
-        const userInfo = ctx.marketUserInfo as TrustedClientUserInfo | undefined;
-        const accessToken = (ctx as { marketOidcAccessToken?: string }).marketOidcAccessToken;
-
-        if (userInfo) {
-          const trustedClientToken = generateTrustedClientToken(userInfo);
-          if (trustedClientToken) {
-            headers['x-lobe-trust-token'] = trustedClientToken;
-          }
-        }
-
-        if (!headers['x-lobe-trust-token'] && accessToken) {
-          headers['Authorization'] = `Bearer ${accessToken}`;
-        }
-
-        const response = await fetch(forksUrl, {
-          headers,
-          method: 'GET',
-        });
+        const response = await readFromMarket(forksUrl, marketIdentity(ctx));
 
         if (!response.ok) {
           const errorText = await response.text();
@@ -509,28 +392,7 @@ export const agentGroupRouter = router({
 
         const listUrl = `${getMarketServerBaseUrl()}/api/v1/agent-groups/list?${params.toString()}`;
 
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json',
-        };
-
-        const userInfo = ctx.marketUserInfo as TrustedClientUserInfo | undefined;
-        const accessToken = (ctx as { marketOidcAccessToken?: string }).marketOidcAccessToken;
-
-        if (userInfo) {
-          const trustedClientToken = generateTrustedClientToken(userInfo);
-          if (trustedClientToken) {
-            headers['x-lobe-trust-token'] = trustedClientToken;
-          }
-        }
-
-        if (!headers['x-lobe-trust-token'] && accessToken) {
-          headers['Authorization'] = `Bearer ${accessToken}`;
-        }
-
-        const response = await fetch(listUrl, {
-          headers,
-          method: 'GET',
-        });
+        const response = await readFromMarket(listUrl, marketIdentity(ctx));
 
         if (!response.ok) {
           const errorText = await response.text();
@@ -607,12 +469,9 @@ export const agentGroupRouter = router({
               await ctx.marketSDK.agentGroups.getAgentGroupDetail(inputIdentifier);
             log('Group detail for ownership check: ownerId=%s', groupDetail?.group.ownerId);
 
-            const userInfo = ctx.marketUserInfo as TrustedClientUserInfo | undefined;
-            const accessToken = (ctx as { marketOidcAccessToken?: string }).marketOidcAccessToken;
-            let currentAccountId: number | null = null;
-
-            const marketUserInfoResult = await fetchMarketUserInfo({ accessToken, userInfo });
-            currentAccountId = marketUserInfoResult?.accountId ?? null;
+            // The Market account id, which is not the LobeHub user id
+            const marketUser = await fetchMarketUserInfo(marketIdentity(ctx));
+            const currentAccountId = marketUser?.accountId ?? null;
             log('Market user info: accountId=%s', currentAccountId);
 
             const ownerId = groupDetail?.group.ownerId;
@@ -628,6 +487,9 @@ export const agentGroupRouter = router({
               isNewGroup = true;
             }
           } catch (detailError) {
+            // Without an answer to who the user is, a new one would duplicate theirs.
+            if (isMarketIdentityUnavailable(detailError)) throw detailError;
+
             // Group not found or error, create new
             log('Group not found or error, will create new: %O', detailError);
             finalIdentifier = undefined;

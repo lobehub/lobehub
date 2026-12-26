@@ -49,8 +49,7 @@ export const socialProfileRouter = router({
       log('claimResources input: %O', input);
 
       try {
-        // @ts-ignore - headers is protected but we need it for custom API calls
-        const headers = ctx.marketSDK.headers as Record<string, string>;
+        const headers = await ctx.marketSDK.getRequestHeaders();
 
         const claimed: Array<{ assetId: number; assetType: string }> = [];
         const errors: string[] = [];
@@ -134,8 +133,7 @@ export const socialProfileRouter = router({
     log('scanClaimableResources');
 
     try {
-      // @ts-ignore - headers is protected but we need it for custom API calls
-      const headers = ctx.marketSDK.headers as Record<string, string>;
+      const headers = await ctx.marketSDK.getRequestHeaders();
 
       const response = await fetch(`${getMarketServerBaseUrl()}/api/v1/user/claims/scan`, {
         headers,
@@ -188,8 +186,7 @@ export const socialProfileRouter = router({
       log('submitRepo input: %O', input);
 
       try {
-        // @ts-ignore - headers is protected but we need it for custom API calls
-        const headers = ctx.marketSDK.headers as Record<string, string>;
+        const headers = await ctx.marketSDK.getRequestHeaders();
 
         const response = await fetch(`${getMarketServerBaseUrl()}/api/v1/user/claims/submit-repo`, {
           body: JSON.stringify({
