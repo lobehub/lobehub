@@ -96,7 +96,7 @@ const SVGRenderer = ({ content }: SVGRendererProps) => {
             icon={CopyIcon}
             onClick={async () => {
               try {
-                await copyImageToClipboard(await generatePng());
+                await copyImageToClipboard(generatePng());
                 toast.success(t('artifacts.svg.copySuccess'));
               } catch (e) {
                 toast.error(t('artifacts.svg.copyFail', { error: e }));
