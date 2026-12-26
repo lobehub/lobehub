@@ -6,6 +6,7 @@ import { jina } from './jina';
 import { naive } from './naive';
 import { search1api } from './search1api';
 import { tavily } from './tavily';
+import { tinyfish } from './tinyfish';
 
 export const crawlImpls = {
   browserless,
@@ -16,6 +17,7 @@ export const crawlImpls = {
   naive,
   search1api,
   tavily,
+  tinyfish,
 };
 
 export type CrawlImplType = keyof typeof crawlImpls;

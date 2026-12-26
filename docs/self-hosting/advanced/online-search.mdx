@@ -49,6 +49,7 @@ Supported crawler types are listed below:
 | `naive`       | Built-in general-purpose crawler for standard web structures.                                                       |                                                                             |
 | `search1api`  | Page crawling capabilities from [Search1API](https://www.search1api.com), great for structured content extraction.  | `SEARCH1API_API_KEY` `SEARCH1API_CRAWL_API_KEY` `SEARCH1API_SEARCH_API_KEY` |
 | `tavily`      | Web scraping and summarization API from [Tavily](https://www.tavily.com/).                                          | `TAVILY_API_KEY`                                                            |
+| `tinyfish`    | [TinyFish](https://www.tinyfish.ai/) Fetch, returns Markdown and renders JavaScript pages when needed.              | `TINYFISH_API_KEY`                                                          |
 
 > 💡 Setting multiple crawlers increases success rate; the system will try different ones based on priority.
 
@@ -113,6 +114,7 @@ Supported search engines include:
 | `search1api` | Aggregated search capabilities from [Search1API](https://www.search1api.com).                                           | `SEARCH1API_API_KEY` `SEARCH1API_CRAWL_API_KEY` `SEARCH1API_SEARCH_API_KEY` |
 | `searxng`    | Use a self-hosted or public [SearXNG](https://searx.space/) instance.                                                   | `SEARXNG_URL`                                                               |
 | `tavily`     | [Tavily](https://www.tavily.com/), offers fast web summaries and answers.                                               | `TAVILY_API_KEY`                                                            |
+| `tinyfish`   | [TinyFish](https://www.tinyfish.ai/) Search, ranked web, news and research-paper results for AI agents.                 | `TINYFISH_API_KEY`                                                          |
 
 > ⚠️ Some search providers require you to apply for an API Key and configure it in your `.env` file.
 
