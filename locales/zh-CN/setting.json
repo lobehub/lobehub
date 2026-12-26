@@ -2241,7 +2241,7 @@
   "settingAgent.slug.placeholder": "url-标识",
   "settingAgent.slug.tooltip": "该助理的 url 标识 —— 可用 /agent/<slug> 直接打开",
   "settingAgent.speakingStyle.hint": "它跟人说话时用的口吻，只改说法，不改做事。",
-  "settingAgent.speakingStyle.label": "说话方式",
+  "settingAgent.speakingStyle.label": "说话风格",
   "settingAgent.speakingStyle.placeholder": "语气、用词、口头禅，例如：短句，嘴硬心软，偶尔来一句冷幽默",
   "settingAgent.speakingStyle.tone": "口吻",
   "settingAgent.submit": "更新助理信息",
