@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { agentService } from '@/services/agent';
 import { aiAgentService } from '@/services/aiAgent';
 import { aiChatService } from '@/services/aiChat';
+import { topicService } from '@/services/topic';
+import { agentSelectors } from '@/store/agent/selectors';
+import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { topicMapKey } from '@/store/chat/utils/topicMapKey';
 import { getSessionStoreState } from '@/store/session';
 
@@ -193,4 +196,62 @@ describe('client-mode sendMessage records the model the run executes on', () => 
       expect.objectContaining({ model: staged.model, provider: staged.provider }),
     );
   });
+
+  it('records and passes the fetched pin to the run when its topic is outside the loaded pages', async () => {
+    const topicId = TEST_IDS.TOPIC_ID;
+    const pin = { model: staged.model, provider: staged.provider };
+    const fetchTopic = vi
+      .spyOn(topicService, 'getTopicDetail')
+      .mockResolvedValue({ id: topicId, ...pin } as Awaited<
+        ReturnType<typeof topicService.getTopicDetail>
+      >);
+    const executeClientAgent = vi.fn();
+    const request = await sendInClientMode(
+      { executeClientAgent, topicDataMap: {}, topicDetailMap: {} },
+      topicId,
+    );
+
+    expect(fetchTopic).toHaveBeenCalledWith(topicId);
+    expect(request.newAssistantMessage).toEqual(expect.objectContaining(pin));
+    expect(executeClientAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ modelOverride: pin }),
+    );
+  });
+
+  it.each([null, { id: TEST_IDS.TOPIC_ID, ...staged }])(
+    'cleans up an unpersisted send if the agent disappears while reading topic detail %j',
+    async (detail) => {
+      const context = { agentId, threadId: null, topicId: TEST_IDS.TOPIC_ID };
+      const fail = vi.spyOn(useChatStore.getState(), 'failOperation');
+      const send = vi
+        .spyOn(aiChatService, 'sendMessageInServer')
+        .mockRejectedValue(new Error('Unexpected server send'));
+      const missingAgent = vi.fn();
+      vi.spyOn(topicService, 'getTopicDetail').mockImplementation(async () => {
+        vi.mocked(agentSelectors.getAgentConfigById).mockReturnValue(missingAgent);
+        return detail as Awaited<ReturnType<typeof topicService.getTopicDetail>>;
+      });
+
+      await act(async () => {
+        useChatStore.setState({
+          activeAgentId: agentId,
+          activeTopicId: context.topicId,
+          isGatewayModeEnabled: () => false,
+          mainInputEditor: null,
+          topicDataMap: {},
+          topicDetailMap: {},
+        });
+        await useChatStore.getState().sendMessage({ context, message: 'A new question' });
+      });
+
+      expect(missingAgent).toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
+      expect(fail).toHaveBeenCalledOnce();
+      expect(fail).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ message: 'Agent configuration is unavailable' }),
+      );
+      expect(useChatStore.getState().messagesMap[messageMapKey(context)] ?? []).toEqual([]);
+    },
+  );
 });
