@@ -33,20 +33,10 @@ interface ContentProps {
   id: string;
 }
 
-const Content = memo<ContentProps>(({ id }) => {
+export const useModelTabs = () => {
   // preload common namespace to avoid Suspense remount when child components start using it (e.g. infinite scroll loading text)
   const { t } = useTranslation(['modelProvider', 'common']);
-  const [activeTab, setActiveTab] = useState('all');
-
-  const [isSearching, isEmpty, useFetchAiProviderModels] = useAiInfraStore((s) => [
-    !!s.modelSearchKeyword,
-    aiModelSelectors.isEmptyAiProviderModelList(s),
-    s.useFetchAiProviderModels,
-  ]);
-
   const allModels = useAiInfraStore(aiModelSelectors.filteredAiProviderModelList, isEqual);
-
-  const { isLoading, error, mutate } = useFetchAiProviderModels(id);
 
   // Count models by type (for all models, not just enabled)
   const modelCounts = useMemo(() => {
@@ -73,7 +63,7 @@ const Content = memo<ContentProps>(({ id }) => {
   }, [allModels]);
 
   // Tab definitions with counts (only show tabs with models > 0, except 'all' tab)
-  const tabs = useMemo(() => {
+  return useMemo(() => {
     const formatTabLabel = (baseLabel: string, count: number) =>
       count > 0 ? `${baseLabel} (${count})` : baseLabel;
 
@@ -136,7 +126,20 @@ const Content = memo<ContentProps>(({ id }) => {
 
     // Only show tabs that have models (count > 0), but always show 'all' tab
     return allTabs.filter((tab) => tab.key === 'all' || tab.count > 0);
-  }, [modelCounts]);
+  }, [modelCounts, t]);
+};
+
+const Content = memo<ContentProps>(({ id }) => {
+  const tabs = useModelTabs();
+  const [activeTab, setActiveTab] = useState('all');
+
+  const [isSearching, isEmpty, useFetchAiProviderModels] = useAiInfraStore((s) => [
+    !!s.modelSearchKeyword,
+    aiModelSelectors.isEmptyAiProviderModelList(s),
+    s.useFetchAiProviderModels,
+  ]);
+
+  const { isLoading, error, mutate } = useFetchAiProviderModels(id);
 
   // Ensure active tab is available, fallback to 'all' if current tab is hidden
   const availableTabKeys = tabs.map((tab) => tab.key);
@@ -160,6 +163,7 @@ const Content = memo<ContentProps>(({ id }) => {
         items={tabs}
         size="small"
         style={{ marginBottom: 12, marginLeft: -6 }}
+        styles={{ list: { overflowX: 'auto' } }}
         variant="square"
         onChange={setActiveTab}
       />
