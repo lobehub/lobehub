@@ -14,11 +14,16 @@ export default defineFixtures({
     }),
     createAgent: single({
       args: {
+        avatar: '🦊',
         description: 'Internal helper for preview and QA workflows.',
         model: 'gpt-5.4',
         plugins: ['lobe-web-browsing', 'lobe-local-system'],
         provider: 'openai',
-        systemRole: 'You help engineers verify UI changes quickly and carefully.',
+        systemRole: [
+          'You help engineers verify UI changes quickly and carefully.',
+          '## How to work\n\n1. Read the change and list the screens it touches.\n2. Open every screen in light and dark mode.\n3. Try the empty, loading and failed states.',
+          '## How to report\n\n- Lead with what is broken, one line each.\n- Attach a screenshot to every finding.\n- Say which states you did not check.',
+        ].join('\n\n'),
         title: 'Preview QA Agent',
       },
     }),

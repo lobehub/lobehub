@@ -24,7 +24,12 @@ export {
   type ToolResultStepsProps,
   type ToolResultStepStatus,
 } from './list';
-export { ToolResultEmpty, ToolResultStatus, type ToolResultStatusProps } from './status';
+export {
+  ToolResultEmpty,
+  ToolResultNoOutput,
+  ToolResultStatus,
+  type ToolResultStatusProps,
+} from './status';
 export {
   TOOL_RESULT_MAX_HEIGHT,
   ToolResult,

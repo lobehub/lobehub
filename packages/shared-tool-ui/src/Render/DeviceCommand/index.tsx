@@ -10,6 +10,7 @@ import {
   ToolResultCode,
   ToolResultDiff,
   ToolResultEmpty,
+  ToolResultNoOutput,
   ToolResultOutput,
 } from '../../ToolResult';
 import {
@@ -17,7 +18,7 @@ import {
   parseDeviceEditDiff,
   parseDeviceReadOutput,
 } from '../../utils/deviceCommand';
-import { getRunCommandStdout } from '../../utils/runCommand';
+import { getRunCommandStdout, isCommandFinished } from '../../utils/runCommand';
 
 export interface DeviceCommandRenderProps extends BuiltinRenderProps<
   { command?: string; description?: string },
@@ -126,6 +127,7 @@ const DeviceCommandRender = memo<DeviceCommandRenderProps>(
         )}
         {output && <ToolResultOutput>{output}</ToolResultOutput>}
         {errorOutput}
+        {!output && !stderr && isCommandFinished(pluginState) && <ToolResultNoOutput />}
       </ToolResult>
     );
   },

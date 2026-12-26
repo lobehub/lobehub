@@ -20,7 +20,8 @@ const parseResult = (content: unknown): SendMessageResult | undefined => {
 /**
  * Unfolded body of a message to a subagent. The inspector header above it
  * already reads "Message subagent: <summary>", so the card shows only what
- * the header cannot: the full message and whether it was delivered.
+ * the header cannot: the full message, and why it did not arrive if it failed.
+ * Delivery itself is the tick in the header.
  */
 const SendMessage = memo<BuiltinRenderProps<SendMessageArgs>>(({ args, content }) => {
   const { t } = useTranslation('plugin');
@@ -28,21 +29,17 @@ const SendMessage = memo<BuiltinRenderProps<SendMessageArgs>>(({ args, content }
   const body = args?.message ?? args?.content;
 
   const result = parseResult(content);
-  // The tool's own confirmation embeds the opaque recipient id ("… to <id> at
-  // its next tool round"), meaningless to a user — show a localized generic
-  // status instead of echoing that raw string.
-  const delivered = result?.success === true;
+  const failed = result?.success === false;
 
-  if (!body && !delivered) return null;
+  if (!body && !failed) return null;
 
   return (
     <ToolResult>
       {body && <ToolResultText>{body}</ToolResultText>}
-      {delivered && (
-        <ToolResultStatus
-          title={t('builtins.lobe-claude-code.sendMessage.sent')}
-          tone={'success'}
-        />
+      {failed && (
+        <ToolResultStatus title={t('toolResult.failed')} tone={'error'}>
+          {result.message}
+        </ToolResultStatus>
       )}
     </ToolResult>
   );

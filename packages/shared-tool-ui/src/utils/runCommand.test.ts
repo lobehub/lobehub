@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { getRunCommandDisplayCommand, getRunCommandStdout } from './runCommand';
+import { getRunCommandDisplayCommand, getRunCommandStdout, isCommandFinished } from './runCommand';
 
 describe('getRunCommandDisplayCommand', () => {
   it('keeps plain commands unchanged', () => {
@@ -100,5 +100,14 @@ describe('getRunCommandStdout', () => {
     );
     expect(getRunCommandStdout(undefined, 'body')).toBe('body');
     expect(getRunCommandStdout(undefined)).toBe('');
+  });
+});
+
+describe('isCommandFinished', () => {
+  it('is false while a command runs, in the background, or without a state', () => {
+    expect(isCommandFinished({ running: true })).toBe(false);
+    expect(isCommandFinished({ isBackground: true })).toBe(false);
+    expect(isCommandFinished(undefined)).toBe(false);
+    expect(isCommandFinished({})).toBe(true);
   });
 });

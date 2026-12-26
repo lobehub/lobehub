@@ -5,6 +5,7 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { CircleCheckBig, CircleX, Clock } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { ToolResultSection } from './ToolResult';
 
@@ -30,8 +31,8 @@ export interface ToolResultStatusProps {
 }
 
 /**
- * How it ended, when the title row cannot say: delivered, waiting for someone,
- * refused. Only the icon is colored, so an error stays readable at any length.
+ * How it ended, when the title row cannot say: waiting for someone, refused.
+ * Plain success is the tick in the title row, never a line here. Only the icon is colored, so an error stays readable at any length.
  */
 export const ToolResultStatus = memo<ToolResultStatusProps>(({ children, title, tone }) => (
   <ToolResultSection>
@@ -57,3 +58,11 @@ export const ToolResultEmpty = memo<{ children: ReactNode }>(({ children }) => (
 ));
 
 ToolResultEmpty.displayName = 'ToolResultEmpty';
+
+/** A command that printed nothing. Without this line the card looks unfinished. */
+export const ToolResultNoOutput = memo(() => {
+  const { t } = useTranslation('plugin');
+  return <ToolResultEmpty>{t('toolResult.noOutput')}</ToolResultEmpty>;
+});
+
+ToolResultNoOutput.displayName = 'ToolResultNoOutput';

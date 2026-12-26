@@ -71,4 +71,30 @@ describe('ToolResult', () => {
       'test',
     ]);
   });
+
+  it('opens a long plan at the current step, one step before it in view', () => {
+    const offset = vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return [...(this.parentElement?.children ?? [])].indexOf(this) * 30;
+    });
+    const items = (current: number) =>
+      Array.from({ length: 20 }, (_, i) => ({
+        status: (['completed', 'processing', 'todo'] as const)[Math.sign(i - current) + 1],
+        text: `step ${i}`,
+      }));
+
+    const { container, rerender } = render(<ToolResultSteps items={items(11)} />);
+    const scroller = container.querySelector<HTMLElement>('[data-orientation]')!;
+    expect(scroller.scrollTop).toBe(300);
+
+    // The reader scrolled away: only a new current step moves the list again.
+    scroller.scrollTop = 0;
+    rerender(<ToolResultSteps items={items(11)} />);
+    expect(scroller.scrollTop).toBe(0);
+    rerender(<ToolResultSteps items={items(12)} />);
+    expect(scroller.scrollTop).toBe(330);
+
+    offset.mockRestore();
+  });
 });

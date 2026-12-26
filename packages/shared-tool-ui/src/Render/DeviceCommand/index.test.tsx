@@ -29,6 +29,7 @@ vi.mock('@lobehub/ui', () => ({
   ),
   Icon: () => <span data-testid="icon" />,
   MaterialFileTypeIcon: ({ filename }: any) => <span data-testid="file-icon">{filename}</span>,
+  ScrollShadow: ({ children }: any) => <div>{children}</div>,
   Text: ({ children }: any) => <span>{children}</span>,
 }));
 

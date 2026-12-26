@@ -22,7 +22,7 @@ const styles = stylex.create({
   },
 });
 
-type SectionProps = Pick<ToolResultSectionProps, 'action' | 'label' | 'maxHeight'>;
+type SectionProps = Pick<ToolResultSectionProps, 'action' | 'follow' | 'label' | 'maxHeight'>;
 
 export interface ToolResultCodeProps extends SectionProps {
   /** The code is still being written. */

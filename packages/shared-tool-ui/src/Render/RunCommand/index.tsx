@@ -4,12 +4,13 @@ import type { RunCommandState } from '@lobechat/tool-runtime';
 import type { BuiltinRenderProps } from '@lobechat/types';
 import { memo } from 'react';
 
-import { ToolResult, ToolResultCode, ToolResultOutput } from '../../ToolResult';
+import { ToolResult, ToolResultCode, ToolResultNoOutput, ToolResultOutput } from '../../ToolResult';
 import { getDeviceCommand } from '../../utils/deviceCommand';
 import {
   getCommandFailure,
   getRunCommandDisplayCommand,
   getRunCommandStdout,
+  isCommandFinished,
 } from '../../utils/runCommand';
 import DeviceCommandRender from '../DeviceCommand';
 
@@ -40,6 +41,7 @@ const RunCommand = memo<BuiltinRenderProps<RunCommandArgs, RunCommandState>>((pr
       {stderr && (
         <ToolResultOutput error={!!getCommandFailure(pluginState)}>{stderr}</ToolResultOutput>
       )}
+      {!output && !stderr && isCommandFinished(pluginState) && <ToolResultNoOutput />}
     </ToolResult>
   );
 });

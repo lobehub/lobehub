@@ -1,6 +1,11 @@
 'use client';
 
-import { ToolResult, ToolResultCode, ToolResultOutput } from '@lobechat/shared-tool-ui/tool-result';
+import {
+  ToolResult,
+  ToolResultCode,
+  ToolResultNoOutput,
+  ToolResultOutput,
+} from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
 import { memo } from 'react';
 
@@ -23,6 +28,7 @@ const ExecuteCode = memo<BuiltinRenderProps<ExecuteCodeParams, ExecuteCodeState>
         <ToolResultCode language={args.language || 'python'}>{args.code}</ToolResultCode>
         {output && output !== stderr && <ToolResultOutput>{output}</ToolResultOutput>}
         {stderr && <ToolResultOutput error={!pluginState?.success}>{stderr}</ToolResultOutput>}
+        {!output && !stderr && pluginState && <ToolResultNoOutput />}
       </ToolResult>
     );
   },

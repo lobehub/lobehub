@@ -82,6 +82,11 @@ export const getRunCommandStdout = (
   return cleanRunCommandBody(content, stderr ? state?.stderr : undefined);
 };
 
+/** The command ended, so a card without output can say there was none. */
+export const isCommandFinished = (
+  state?: { isBackground?: boolean; running?: boolean } | null,
+): boolean => !!state && !state.running && !state.isBackground;
+
 /**
  * How a command failed, for a row whose status icon only knows about tool
  * errors: a shell call that ran and exited non-zero is a delivered result, so

@@ -1,6 +1,11 @@
 'use client';
 
-import { ToolResult, ToolResultCode, ToolResultOutput } from '@lobechat/shared-tool-ui/tool-result';
+import {
+  ToolResult,
+  ToolResultCode,
+  ToolResultNoOutput,
+  ToolResultOutput,
+} from '@lobechat/shared-tool-ui/tool-result';
 import { type BuiltinRenderProps } from '@lobechat/types';
 import { memo } from 'react';
 
@@ -16,6 +21,7 @@ const ExecScript = memo<BuiltinRenderProps<ExecScriptParams, ExecScriptState>>(
       <ToolResult>
         {command && <ToolResultCode language={'sh'}>{command}</ToolResultCode>}
         {content && <ToolResultOutput>{content}</ToolResultOutput>}
+        {!content && pluginState && <ToolResultNoOutput />}
       </ToolResult>
     );
   },
