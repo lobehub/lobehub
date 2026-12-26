@@ -12,6 +12,7 @@ import type {
   SubAgentsBatchResultPayload,
   SubAgentTask,
 } from '../types';
+import { rereadMessages } from './rereadMessages';
 
 type TaskExecutionResult = SubAgentResultPayload['result'] & {
   status?: SubAgentExecutionStatus;
@@ -159,7 +160,7 @@ const formatBatchResultContent = (
     .join('\n\n');
 
 const queryMessages = (host: AgentRuntimeHost, state: AgentState) =>
-  host.transports.messages.query({
+  rereadMessages(host, state.messages, {
     agentId: host.operation.agentId ?? state.origin?.agentId,
     groupId: host.operation.groupId ?? state.origin?.groupId ?? undefined,
     threadId: host.operation.threadId ?? state.origin?.threadId,

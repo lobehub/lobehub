@@ -19,6 +19,7 @@ import type {
   InstructionExecutor,
 } from '../types';
 import { findCompressionCutIndex } from '../utils/compressionCutPoint';
+import { applyCompressionToMessages, hasNonPersistedMessage } from '../utils/messagePersistence';
 
 type CompressContextPayload = Extract<AgentInstruction, { type: 'compress_context' }>['payload'];
 
@@ -506,7 +507,16 @@ export const compressContext =
         compressedMessages.splice(firstTailIndex, 0, summary);
       }
 
-      newState.messages = compressedMessages;
+      // A run holding a message that is not in the database keeps its own list:
+      // the one built here comes from stored rows, which lack that message's place.
+      newState.messages = hasNonPersistedMessage(state.messages)
+        ? applyCompressionToMessages(
+            state.messages,
+            compressedMessages,
+            { messageGroupId: compressionResult.messageGroupId, messageIds, sourceGroupIds },
+            await transports.messages.queryMessageGroupIds?.({ threadId, topicId }),
+          )
+        : compressedMessages;
       // Mid-run agent files live only in the tool result that found them, and
       // the summary may have replaced it. Forget them so the next file tool in
       // those directories shows them again; the start-of-run ones are in the
@@ -544,7 +554,7 @@ export const compressContext =
         {
           groupId: compressionResult.messageGroupId,
           keptRecentMessages: keptTailIds.size,
-          messagesAfter: compressedMessages.length,
+          messagesAfter: newState.messages.length,
           messagesBefore: messagesToCompress.length,
           operationId,
           stepIndex,
@@ -563,7 +573,7 @@ export const compressContext =
             parentMessageId,
           }),
           session: {
-            messageCount: compressedMessages.length,
+            messageCount: newState.messages.length,
             sessionId: operationId,
             status: 'running' as const,
             stepCount: state.stepCount + 1,

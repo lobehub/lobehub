@@ -110,6 +110,16 @@ export class ServerMessageTransport implements MessageTransport {
     await this.messageModel.deleteMessage(id, { includeShareVisitor: true });
   }
 
+  async queryMessageGroupIds(params: {
+    threadId?: string;
+    topicId: string;
+  }): Promise<Map<string, string>> {
+    const rows = await this.messageModel.queryTopicMessageTree(params);
+    return new Map(
+      rows.flatMap(({ id, messageGroupId }) => (messageGroupId ? [[id, messageGroupId]] : [])),
+    );
+  }
+
   async findToolMessageIdByToolCallId(
     toolCallId: string,
     parentMessageId: string,

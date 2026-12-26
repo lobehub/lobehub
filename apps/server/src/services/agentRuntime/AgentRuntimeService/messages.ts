@@ -1,6 +1,7 @@
 import {
   type AgentState,
   hasNonPersistedMessage,
+  mergePersistedMessages,
   omitToolWorkRegistration,
 } from '@lobechat/agent-runtime';
 import { parse } from '@lobechat/conversation-flow';
@@ -213,12 +214,18 @@ export async function queryMessagesFromDB(deps: MessagesDeps, state: AgentState)
  * Reload the conversation messages from the database and flatten them for the
  * runtime. Used when resuming a parked op so the next LLM step sees tool
  * results written out-of-band (e.g. by a sub-agent completion bridge).
+ *
+ * A run holding a message with no DB row keeps its list and takes over only the
+ * rows it lacks (see `mergePersistedMessages`).
  */
 export async function refreshMessagesFromDB(
   deps: MessagesDeps,
   state: AgentState,
 ): Promise<AgentState['messages']> {
   const dbMessages = await deps.queryMessagesFromDB(state);
+  if (hasNonPersistedMessage(state.messages)) {
+    return mergePersistedMessages(state.messages, dbMessages as AgentState['messages']);
+  }
 
   const { flatList } = parse(dbMessages, undefined, { threadId: state.origin?.threadId });
   return flatList as AgentState['messages'];

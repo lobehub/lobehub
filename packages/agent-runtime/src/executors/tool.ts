@@ -31,6 +31,7 @@ import { hasNonPersistedMessage } from '../utils/messagePersistence';
 import { selectEffectiveToolManifestMap, selectToolSourceMap } from '../utils/operationToolSet';
 import { settleAbortedToolRows } from './abortedToolRows';
 import { persistActivatedTools } from './persistActivatedTools';
+import { rereadMessages } from './rereadMessages';
 import { resetUnresolvedToolFeedback } from './resolveTools';
 import {
   createToolMessage,
@@ -571,7 +572,7 @@ export const callTool =
       }
       const newState = structuredClone(state);
       if (execution.resultPersisted) {
-        newState.messages = await host.transports.messages.query({
+        newState.messages = await rereadMessages(host, state.messages, {
           agentId: runContext.agentId,
           groupId: runContext.groupId,
           threadId: runContext.threadId,
@@ -1125,7 +1126,9 @@ export const callToolsBatch =
     if (skipRead) {
       newState.messagesStale = true;
     } else {
-      newState.messages = await host.transports.messages.query(
+      newState.messages = await rereadMessages(
+        host,
+        state.messages,
         {
           agentId: state.origin?.agentId,
           groupId: state.origin?.groupId,
