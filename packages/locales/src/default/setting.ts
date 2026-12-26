@@ -1152,8 +1152,13 @@ export default {
   'devices.execGrants.requestedAt': 'Asked {{time}}',
   'devices.execGrants.revoke': 'Revoke',
   'devices.execGrants.revokeConfirmDesc':
-    '{{name}} can no longer run commands on this device. Commands already running are not stopped.',
-  'devices.execGrants.revokeConfirmTitle': "Revoke {{name}}'s command access?",
+    'Only this grant ({{target}}) will be revoked. Other grants and running commands are unaffected.',
+  'devices.execGrants.revokeConfirmTitle': 'Revoke this grant for {{name}}?',
+  'devices.execGrants.target.agent': 'Agent {{agent}}',
+  'devices.execGrants.target.channel': 'Agent {{agent}} in channel {{channel}}',
+  'devices.execGrants.target.once': 'One command · {{operation}}',
+  'devices.execGrants.target.operation': 'Run {{operation}}',
+  'devices.execGrants.target.user': 'All runs for this member',
   'devices.execGrants.title': 'Command access',
   'devices.fallbackBadge': 'Unstable identity',
   'devices.fixedAgents.cleared':
