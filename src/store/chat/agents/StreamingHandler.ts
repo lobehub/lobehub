@@ -143,6 +143,9 @@ export class StreamingHandler {
    * Handle streaming finish
    */
   async handleFinish(finishData: FinishData): Promise<StreamingResult> {
+    // Buffered reasoning can reach the handler after the stop event.
+    this.endReasoningIfNeeded();
+
     // Update traceId
     if (finishData.traceId) {
       this.msgTraceId = finishData.traceId;
@@ -349,7 +352,7 @@ export class StreamingHandler {
   }
 
   private endReasoningIfNeeded(): void {
-    if (this.thinkingStartAt && !this.thinkingDuration) {
+    if (this.thinkingStartAt && this.thinkingDuration === undefined) {
       this.thinkingDuration = Date.now() - this.thinkingStartAt;
 
       if (this.reasoningOperationId) {
@@ -539,7 +542,9 @@ export class StreamingHandler {
 
     // Determine final reasoning content
     const finalDuration =
-      this.thinkingDuration && !isNaN(this.thinkingDuration) ? this.thinkingDuration : undefined;
+      this.thinkingDuration !== undefined && !Number.isNaN(this.thinkingDuration)
+        ? this.thinkingDuration
+        : undefined;
 
     // Get signature from finishData.reasoning (provided by backend in onFinish)
     const reasoningSignature = finishData.reasoning?.signature;
