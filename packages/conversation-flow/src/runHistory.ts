@@ -1,3 +1,5 @@
+import { LOADING_FLAT } from '@lobechat/const';
+
 import { buildHelperMaps } from './indexing';
 import { parse, prepareMessages } from './parse';
 import type { FlatMessage, HelperMaps, Message } from './types';
@@ -109,7 +111,8 @@ const wasOverBy = (turn: Message[], since: number, sameRound: boolean): boolean 
   const last = turn.reduce((newest, row) =>
     toTime(row.createdAt) >= toTime(newest.createdAt) ? row : newest,
   );
-  return last.role === 'assistant' && !!last.content?.trim() && !last.tools?.length;
+  const hasAnswer = !!last.content?.trim() && last.content !== LOADING_FLAT;
+  return last.role === 'assistant' && hasAnswer && !last.tools?.length;
 };
 
 /**

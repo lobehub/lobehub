@@ -1,3 +1,4 @@
+import { LOADING_FLAT } from '@lobechat/const';
 import { describe, expect, it } from 'vitest';
 
 import { hasDetachedBranch, parse, parseRunHistory } from '../index';
@@ -159,6 +160,10 @@ describe('parseRunHistory', () => {
       [
         'has written nothing yet',
         [row('b1', 'assistant', 's', 4, { ...member('beta'), content: '' })],
+      ],
+      [
+        'has only its placeholder',
+        [row('b1', 'assistant', 's', 4, { ...member('beta'), content: LOADING_FLAT })],
       ],
       [
         'is between two steps',
@@ -346,7 +351,7 @@ describe('parseRunHistory', () => {
 
   it('always contains the whole run, and is the displayed list when that one does', () => {
     let hiddenRuns = 0;
-    for (let seed = 1; seed <= 400; seed += 1) {
+    for (let seed = 1; seed <= 1500; seed += 1) {
       const rows = randomTree(seed);
       const byId = new Map(rows.map((message) => [message.id, message]));
       const displayed = parse(rows).flatList;
@@ -368,8 +373,8 @@ describe('parseRunHistory', () => {
         else hiddenRuns += 1;
       }
     }
-    expect(hiddenRuns).toBeGreaterThan(300);
-  });
+    expect(hiddenRuns).toBeGreaterThan(1000);
+  }, 30_000);
 
   const fixtures: [string, Message[]][] = Object.entries(inputs).flatMap(([group, value]) =>
     Array.isArray(value)

@@ -168,6 +168,19 @@ const topicRows = (topicId: string) =>
     .where(and(eq(messages.topicId, topicId), eq(messages.userId, userId)))
     .orderBy(asc(messages.createdAt));
 
+/** Where an answer is stored: the messages from the first one down to it, tool results left out. */
+const storedPath = async (topicId: string, content: string) => {
+  const rows = await topicRows(topicId);
+  const path: string[] = [];
+  let row = rows.find((candidate) => candidate.content === content);
+  while (row) {
+    if (row.role !== 'tool') path.unshift(row.content!);
+    const { parentId } = row;
+    row = rows.find(({ id }) => id === parentId);
+  }
+  return path;
+};
+
 /** What clicking the reply switcher persists. */
 const showBranch = async (messageId: string, activeBranchIndex: number) => {
   const [row] = await testDB.select().from(messages).where(eq(messages.id, messageId));
@@ -367,23 +380,35 @@ describe('the history a run reads between its own steps', () => {
       ['user: question', ...step('a1')],
       ['user: question', ...step('a1'), ...step('a2', 'a2b')],
     ]);
-    // Reading its own turn last, it also stores its next step below that turn.
-    const rows = await topicRows(run.topicId);
-    const alphaTwo = rows.find(({ content }) => content === 'alpha two')!;
-    const parent = rows.find(({ id }) => id === alphaTwo.parentId)!;
-    expect(parent.agentId).toBe(alpha.id);
-    // Alpha was done before Beta went on, so Beta reads its answer from there on.
-    const ofAlpha = (line: string) => line.startsWith('user: [ALPHA]');
-    const betaReads = conversationsOf('BETA');
-    expect(betaReads.map((lines) => lines.filter((line) => !ofAlpha(line)))).toEqual([
+    // Alpha was done before Beta went on, so Beta reads all of its turn from there on.
+    const betaReads = conversationsOf('BETA').map((lines) =>
+      lines.map((line) => line.split('\n')[0]),
+    );
+    const continued = [
+      'user: question',
+      'user: [ALPHA] alpha one',
+      'user: [ALPHA] alpha two',
+      'user: [ALPHA] alpha done',
+      ...step('b1'),
+    ];
+    expect(betaReads).toEqual([
       ['user: question'],
-      ['user: question', ...step('b1')],
-      ['user: question', ...step('b1'), ...step('b2', 'b2b')],
+      continued,
+      [...continued, ...step('b2', 'b2b')],
     ]);
-    expect(betaReads.map((lines) => lines.findLast(ofAlpha))).toEqual([
-      undefined,
-      'user: [ALPHA] alpha done',
-      'user: [ALPHA] alpha done',
+    // A step is stored below the last one its run read, so both stay in their own turn.
+    const turn = ['question', 'please speak'];
+    expect(await storedPath(run.topicId, 'alpha done')).toEqual([
+      ...turn,
+      'alpha one',
+      'alpha two',
+      'alpha done',
+    ]);
+    expect(await storedPath(run.topicId, 'beta done')).toEqual([
+      ...turn,
+      'beta one',
+      'beta two',
+      'beta done',
     ]);
   }, 60_000);
 
@@ -471,6 +496,12 @@ describe('the history a run reads between its own steps', () => {
           ['user: question', ...step('n1')],
           ['user: question', ...step('n1'), ...step('n2', 'n2b')],
         ]);
+        expect(await storedPath(topicId, 'new answer')).toEqual([
+          'question',
+          'new one',
+          'new two',
+          'new answer',
+        ]);
         // The run does not touch what the user chose to look at.
         const [stored] = await topicRows(topicId);
         expect(stored.metadata).toMatchObject({ activeBranchIndex: index });
@@ -511,6 +542,13 @@ describe('the history a run reads between its own steps', () => {
         ['user: question', ...step('n1')],
         ['user: question', ...step('n1'), ...step('n2')],
         ['user: question', ...step('n1'), ...step('n2'), ...step('n3', 'n3b')],
+      ]);
+      expect(await storedPath(topicId, 'new answer')).toEqual([
+        'question',
+        'new one',
+        'new two',
+        'new three',
+        'new answer',
       ]);
     }, 60_000);
 
