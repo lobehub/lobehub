@@ -2,11 +2,7 @@ import { DEFAULT_MODEL, DEFAULT_PROVIDER } from '@lobechat/business-const';
 import { TRACING_SCENARIOS } from '@lobechat/const';
 import { computePromptHash } from '@lobechat/llm-generation-tracing';
 import type { GenerateObjectPayload } from '@lobechat/model-runtime';
-import {
-  applyModelExtendParams,
-  getErrorCodeSpec,
-  StructuredOutputError,
-} from '@lobechat/model-runtime';
+import { applyModelExtendParams, StructuredOutputError } from '@lobechat/model-runtime';
 import type { ModelUsage, OpenAIChatMessage } from '@lobechat/types';
 import { RequestTrigger } from '@lobechat/types';
 import type { ReasoningEffortLevel } from 'model-bank/aiModel';
@@ -24,6 +20,7 @@ import type {
   TextGeneration,
   TextGenerationRequest,
 } from '../types/text-generation.type';
+import { isCallerStatus, modelFailureStatus } from './model-error';
 import { assertReasoningEffortLevel } from './reasoning-effort';
 
 type Input = Pick<TextGenerationRequest, 'messages' | 'model' | 'prompt' | 'provider' | 'system'>;
@@ -41,13 +38,6 @@ export interface GenerationProvenance {
   apiKeyId?: string;
   oauthClientId?: string;
 }
-
-/**
- * Runtime statuses that describe the caller's request (budget, quota, input),
- * kept as they are. Others — provider auth, outages and the runtime's own 4xx
- * codes such as 471 — are the provider's problem and answer 500 `upstream_error`.
- */
-const CALLER_STATUSES = new Set([400, 402, 413, 422, 429]);
 
 const toUsage = (usage: ModelUsage | undefined): TextGeneration['usage'] =>
   usage
@@ -82,20 +72,12 @@ const toApiError = (error: unknown): unknown => {
   if (error instanceof ApiException || !error || typeof error !== 'object') return error;
   const record = error as RuntimeFailure;
   const errorType = record.errorType;
-  const status =
-    typeof errorType === 'number'
-      ? errorType
-      : typeof errorType === 'string'
-        ? getErrorCodeSpec(errorType)?.httpStatus
-        : typeof record.status === 'number'
-          ? record.status
-          : undefined;
+  const status = modelFailureStatus(record);
   if (status === undefined && errorType === undefined) return error;
 
   const reason = reasonOf(record) ?? String(errorType ?? status);
   const label = typeof errorType === 'string' ? `${errorType}: ${reason}` : reason;
-  if (status && CALLER_STATUSES.has(status))
-    return new ApiException(status as 400, codeForStatus(status), label);
+  if (isCallerStatus(status)) return new ApiException(status, codeForStatus(status), label);
   return new ApiException(500, 'upstream_error', `Model provider error (${label})`);
 };
 
