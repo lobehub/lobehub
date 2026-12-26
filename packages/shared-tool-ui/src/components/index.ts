@@ -9,9 +9,4 @@ export {
 export { FilePathDisplay, getFilePathDisplayInfo } from './FilePathDisplay';
 export { InspectorRow, type InspectorRowProps } from './InspectorRow';
 export { OptionCard, type OptionCardProps } from './OptionCard';
-export {
-  TodoInspectorSummary,
-  TodoPanelHeader,
-  type TodoSummary,
-  type TodoSummaryState,
-} from './TodoProgress';
+export { TodoInspectorSummary, type TodoSummary, type TodoSummaryState } from './TodoProgress';

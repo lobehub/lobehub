@@ -1,0 +1,74 @@
+/**
+ * @vitest-environment happy-dom
+ */
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { ToolResult, ToolResultFields, ToolResultList, ToolResultRow, ToolResultSteps } from '.';
+
+afterEach(cleanup);
+
+describe('ToolResult', () => {
+  it('drops fields without a value, and the section when none is left', () => {
+    const { container, rerender } = render(
+      <ToolResult>
+        <ToolResultFields
+          items={[
+            { label: 'Model', value: 'gpt' },
+            { label: 'Tags', value: false },
+            { label: 'Name', value: '' },
+          ]}
+        />
+      </ToolResult>,
+    );
+    expect(container.textContent).toBe('Modelgpt');
+
+    rerender(
+      <ToolResult>
+        <ToolResultFields items={[{ label: 'Model' }]} />
+      </ToolResult>,
+    );
+    expect(container.firstElementChild?.children).toHaveLength(0);
+  });
+
+  it('keeps a zero as a value', () => {
+    render(<ToolResultFields items={[{ label: 'Rows', value: 0 }]} />);
+    expect(screen.getByText('0')).toBeTruthy();
+  });
+
+  it('opens a row by mouse and by keyboard, but not from a control inside it', () => {
+    const onClick = vi.fn();
+    render(
+      <ToolResultList>
+        <ToolResultRow actions={<button>folder</button>} title="a.ts" onClick={onClick} />
+        <ToolResultRow title="plain" />
+      </ToolResultList>,
+    );
+
+    const row = screen.getByText('a.ts').closest('[role=button]')!;
+    fireEvent.click(row);
+    fireEvent.keyDown(row, { key: 'Enter' });
+    expect(onClick).toHaveBeenCalledTimes(2);
+
+    fireEvent.keyDown(screen.getByText('folder'), { key: 'Enter' });
+    expect(onClick).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('plain').closest('[role=button]')).toBeNull();
+  });
+
+  it('shows every step with its state', () => {
+    const { container } = render(
+      <ToolResultSteps
+        items={[
+          { status: 'completed', text: 'read' },
+          { status: 'processing', text: 'write' },
+          { status: 'todo', text: 'test' },
+        ]}
+      />,
+    );
+    expect([...container.querySelectorAll('[data-status]')].map((e) => e.textContent)).toEqual([
+      'read',
+      'write',
+      'test',
+    ]);
+  });
+});

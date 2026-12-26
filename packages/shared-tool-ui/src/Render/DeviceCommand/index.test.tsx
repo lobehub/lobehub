@@ -12,7 +12,6 @@ vi.mock('react-i18next', () => ({
 }));
 
 vi.mock('@lobehub/ui', () => ({
-  Block: ({ children }: any) => <div data-testid="block">{children}</div>,
   CodeDiff: ({ fileName, language, newContent, oldContent }: any) => (
     <div
       data-filename={fileName}
@@ -23,7 +22,6 @@ vi.mock('@lobehub/ui', () => ({
     />
   ),
   cx: (...parts: Array<string | false | null | undefined>) => parts.filter(Boolean).join(' '),
-  Flexbox: ({ children }: any) => <div>{children}</div>,
   Highlighter: ({ children, language }: any) => (
     <pre data-language={language} data-testid="highlighter">
       {children}
@@ -49,10 +47,6 @@ vi.mock('@lobehub/ui/stylex/cssVar.stylex', () => ({
 vi.mock('../../styles', () => ({
   inspectorTextStyles: { root: 'inspector-root' },
   shinyTextStyles: { shinyText: 'shiny-text' },
-}));
-
-vi.mock('../RunCommand/AnsiOutput', () => ({
-  default: ({ text }: { text: string }) => <pre data-testid="ansi-output">{text}</pre>,
 }));
 
 afterEach(cleanup);
@@ -168,7 +162,7 @@ describe('RunCommandRender + DeviceCommandRender', () => {
 
     expect(screen.getByTestId('highlighter').textContent).toBe('bun test');
     expect(screen.getByText('~/repo')).toBeTruthy();
-    expect(screen.getByTestId('ansi-output').textContent).toBe('3 pass');
+    expect(screen.getByText('3 pass')).toBeTruthy();
   });
 
   it('syntax-highlights single-file lh device read output without line-number gutters', () => {
@@ -188,7 +182,7 @@ describe('RunCommandRender + DeviceCommandRender', () => {
     expect(hl.textContent).toBe('const ok = true;\nexport default ok;');
   });
 
-  it('falls back to AnsiOutput when lh device edit fails', () => {
+  it('falls back to what was printed when lh device edit fails', () => {
     render(
       <RunCommandRender
         {...baseRenderProps}
@@ -204,6 +198,6 @@ describe('RunCommandRender + DeviceCommandRender', () => {
     );
 
     expect(screen.queryByTestId('code-diff')).toBeNull();
-    expect(screen.getByTestId('ansi-output').textContent).toBe('No match found for `old` text');
+    expect(screen.getByText('No match found for `old` text')).toBeTruthy();
   });
 });

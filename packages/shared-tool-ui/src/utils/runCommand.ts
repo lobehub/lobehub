@@ -46,7 +46,8 @@ const EMPTY_SAVED_LOG_LINE = /^Full (?:stdout|stderr) saved to: .+ \(0 bytes\)$/
  */
 const cleanRunCommandBody = (content: string, stderr?: string): string => {
   let body = content.replaceAll(EMPTY_SAVED_LOG_LINE, '');
-  if (stderr) body = body.replace(`Stderr:\n${stderr}`, '');
+  if (stderr)
+    body = body.replace(`Stderr:\n${stderr}`, '').replace(`Stderr:\n${stderr.trim()}`, '');
 
   return body.replaceAll(/\n{3,}/g, '\n\n').trim();
 };
@@ -71,13 +72,14 @@ export const getRunCommandStdout = (
   state: RunCommandOutputState | null | undefined,
   content?: string | null,
 ): string => {
-  const output = state?.output === state?.stderr ? undefined : state?.output;
+  const stderr = state?.stderr?.trim();
+  const output = stderr && state?.output?.trim() === stderr ? undefined : state?.output;
 
   if (state?.stdout || output) return state?.stdout || output || '';
 
-  return content
-    ? cleanRunCommandBody(content, state?.stderr?.trim() ? state.stderr : undefined)
-    : '';
+  if (!content || (stderr && content.trim() === stderr)) return '';
+
+  return cleanRunCommandBody(content, stderr ? state?.stderr : undefined);
 };
 
 /**

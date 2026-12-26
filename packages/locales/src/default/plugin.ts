@@ -287,7 +287,6 @@ export default {
   'builtins.builtin-agent-builder.render.updatePrompt.newPrompt':
     'New prompt ({{count}} characters)',
   'builtins.builtin-agent-builder.render.updatePrompt.unchanged': 'System prompt unchanged',
-  'builtins.builtin-agent-builder.render.updatePrompt.updated': 'System prompt updated',
   'builtins.builtin-agent-builder.title': 'Agent builder expert',
   'builtins.lobe-agent-management.apiName.callAgent': 'Call agent',
   'builtins.lobe-agent-management.apiName.createAgent': 'Create agent',
@@ -310,10 +309,7 @@ export default {
   'builtins.lobe-agent-management.inspector.searchAgent.user': 'Search my agents',
   'builtins.lobe-agent-management.inspector.updateAgent.title': 'Update agent',
   'builtins.lobe-agent-management.inspector.updatePrompt.title': 'Update prompt',
-  'builtins.lobe-agent-management.render.duplicateAgent.newId': 'New agent ID',
-  'builtins.lobe-agent-management.render.duplicateAgent.sourceId': 'Source agent ID',
   'builtins.lobe-agent-management.render.installPlugin.failed': 'Installation failed',
-  'builtins.lobe-agent-management.render.installPlugin.plugin': 'Connector',
   'builtins.lobe-agent-management.render.installPlugin.success': 'Installed successfully',
   'builtins.lobe-agent-management.title': 'Agent manager',
   'builtins.lobe-agent.apiName.analyzeMedia': 'Analyze media',
@@ -509,7 +505,6 @@ export default {
   'builtins.codex.mcpTool.input': 'Input',
   'builtins.codex.mcpTool.result': 'Result',
   'builtins.codex.mcpTool.unknownTool': 'MCP tool',
-  'builtins.codex.webSearch.query': 'Query',
   // Devin's ACP `tool_call` names come from `_meta['cognition.ai/inferenceToolName']`,
   // the CLI's inference tool vocabulary — both the documented permission names
   // (read/edit/grep/glob/exec) and the wire names are covered.
@@ -1475,6 +1470,15 @@ export default {
   'store.tabs.mcp': 'MCP',
   'store.tabs.old': 'LobeHub skills',
   'store.title': 'Skill store',
+  'toolResult.agent.description': 'Description',
+  'toolResult.agent.market': 'Marketplace',
+  'toolResult.agent.model': 'Model',
+  'toolResult.agent.plugins': 'Tools',
+  'toolResult.agent.systemRole': 'System prompt',
+  'toolResult.agent.tags': 'Tags',
+  'toolResult.agent.title': 'Name',
+  'toolResult.agent.untitled': 'Untitled agent',
+  'toolResult.failed': 'The call failed',
   'unknownError': 'Unknown error',
   'unknownPlugin': 'Unknown tool',
 };
