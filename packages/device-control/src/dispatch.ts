@@ -48,6 +48,8 @@ import {
   AGENT_CREDENTIAL_UNSUPPORTED_MESSAGE,
   type DeviceCliRestartParams,
   type DeviceFileExportParams,
+  type VisitorDirectoriesParams,
+  type VisitorFencedRpcParams,
 } from '@lobechat/types';
 import { isPlainRecord } from '@lobechat/utils/object';
 
@@ -185,6 +187,12 @@ export const DEVICE_RPC_METHODS = [
   'removeAgentCredential',
   'checkAgentCredential',
   'runManagedCredentialCommand',
+  // Share visitors on a cloud machine: a visitor's own RPCs behind the fence, and the owner's
+  // view of what each visitor stores.
+  'runVisitorFencedRpc',
+  'listVisitorDirectories',
+  'removeVisitorDirectory',
+  'endVisitorSessions',
   // Human-presence keep-alive for managed cloud machines: the daemon's
   // `rpc_request` activity hook renews the idle window for every RPC, so this
   // one only needs to arrive.
@@ -203,6 +211,9 @@ export { deviceRpcClients } from './rpcClients';
 
 /** Why a client without the app-update handlers rejects those RPCs. */
 export const APP_UPDATE_UNSUPPORTED_MESSAGE = 'This device client does not support remote updates';
+
+const VISITOR_FENCE_UNSUPPORTED_MESSAGE =
+  'This device client cannot isolate share visitors. Update the LobeHub CLI and retry.';
 
 export const CLI_UPDATE_UNSUPPORTED_MESSAGE =
   'This device client does not support remote CLI updates';
@@ -764,6 +775,28 @@ export const executeDeviceRpc = async (
 
     case 'checkAgentCredential': {
       return runAgentCredentialRpc(deps.checkAgentCredential, params);
+    }
+
+    case 'runVisitorFencedRpc': {
+      if (!deps.runVisitorFencedRpc) throw new Error(VISITOR_FENCE_UNSUPPORTED_MESSAGE);
+      return deps.runVisitorFencedRpc(params as VisitorFencedRpcParams);
+    }
+
+    case 'listVisitorDirectories': {
+      if (!deps.listVisitorDirectories) throw new Error(VISITOR_FENCE_UNSUPPORTED_MESSAGE);
+      return deps.listVisitorDirectories(params as VisitorDirectoriesParams);
+    }
+
+    case 'endVisitorSessions': {
+      if (!deps.endVisitorSessions) throw new Error(VISITOR_FENCE_UNSUPPORTED_MESSAGE);
+      await deps.endVisitorSessions(params as { agentId: string });
+      return { success: true };
+    }
+
+    case 'removeVisitorDirectory': {
+      if (!deps.removeVisitorDirectory) throw new Error(VISITOR_FENCE_UNSUPPORTED_MESSAGE);
+      await deps.removeVisitorDirectory(params as { agentId: string; visitorUserId: string });
+      return { success: true };
     }
 
     case 'runManagedCredentialCommand': {

@@ -78,6 +78,19 @@ export class ArtboardActionImpl {
     );
   };
 
+  /** Reopens an artboard on the page it was left on before a reload. */
+  restorePage = (boardId: string, pageId: string) => {
+    const bound = this.#get().boardId === boardId;
+    this.#set(
+      {
+        pageByBoard: { ...this.#get().pageByBoard, [boardId]: pageId },
+        ...(bound ? { pageId } : {}),
+      },
+      false,
+      n('restorePage'),
+    );
+  };
+
   forgetPage = (boardId: string) => {
     const { [boardId]: _, ...pageByBoard } = this.#get().pageByBoard;
     const bound = this.#get().boardId === boardId;

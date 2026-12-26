@@ -26,6 +26,13 @@ vi.mock('../../daemon/manager', () => ({ appendLog: vi.fn() }));
 
 vi.mock('../../device/execRelay', () => ({ handleExecSessionOpen: vi.fn() }));
 
+const visitorFences = vi.hoisted(() => ({
+  busyCount: 0,
+  executeTool: vi.fn(),
+  isSupported: vi.fn().mockResolvedValue(true),
+}));
+vi.mock('../../device/visitorFence', () => ({ visitorFences }));
+
 vi.mock('../../device/mcp', () => ({
   executeDeviceMcpCall: vi.fn().mockResolvedValue({ content: 'mcp tool ran', success: true }),
 }));
@@ -85,6 +92,34 @@ describe('bindGatewayClientHandlers tool_call_request routing', () => {
     await handlers.tool_call_request(toolCallRequest({}));
 
     expect(executeToolCall).toHaveBeenCalledTimes(2);
+  });
+
+  // A share visitor's call has an api name of its own; nothing in it may reach the plain tools.
+  it('runs a visitor’s call only behind the fence, whatever the envelope says', async () => {
+    visitorFences.executeTool.mockResolvedValue({ content: 'fenced', success: true });
+    const fence = { agentId: 'agt_1', sharedPaths: [], visitorUserId: 'visitor' };
+    const envelope = JSON.stringify({ apiName: 'readFile', arguments: '{"path":"a"}', fence });
+    await handlers.tool_call_request({
+      ...toolCallRequest({ apiName: 'runVisitorFencedTool', arguments: envelope }),
+      timeout: 1000,
+    });
+    expect(visitorFences.executeTool).toHaveBeenCalledWith(envelope, 1000);
+    expect(client.sendToolCallResponse).toHaveBeenLastCalledWith({
+      requestId: 'req-1',
+      result: expect.objectContaining({ content: 'fenced', success: true }),
+    });
+
+    visitorFences.executeTool.mockRejectedValue(new Error('Invalid visitor fence'));
+    for (const broken of ['not json', '{"apiName":"runCommand","arguments":"{}"}']) {
+      await handlers.tool_call_request(
+        toolCallRequest({ apiName: 'runVisitorFencedTool', arguments: broken }),
+      );
+      expect(client.sendToolCallResponse).toHaveBeenLastCalledWith({
+        requestId: 'req-1',
+        result: expect.objectContaining({ success: false }),
+      });
+    }
+    expect(executeToolCall).not.toHaveBeenCalled();
   });
 
   it('keeps the work queue busy between the tool calls of a conversation', async () => {

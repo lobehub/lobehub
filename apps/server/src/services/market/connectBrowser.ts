@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 
+import { OFFICIAL_DOMAIN } from '@lobechat/const';
 import { parse, serialize } from 'cookie';
 import debug from 'debug';
 
@@ -8,6 +9,7 @@ import { appEnv } from '@/envs/app';
 import { generateTrustedClientToken } from '@/libs/trusted-client';
 import { buildSignInRedirect } from '@/server/router-hono/signInRedirect';
 
+import { connectorCallbackOrigins } from '../connector/oauthIdentity';
 import { getMarketServerBaseUrl } from './baseUrl';
 
 /**
@@ -40,36 +42,42 @@ type FailureReason =
   | 'market_connect_failed'
   | 'market_connect_unavailable';
 
-const appOrigin = () => new URL(appEnv.APP_URL).origin;
-
 const redirect = (target: string) =>
   new Response(null, { headers: { ...privateHeaders, Location: target }, status: 303 });
 
-const failureUrl = (reason: FailureReason) => {
-  const url = new URL('/oauth/callback/error', appOrigin());
-  url.searchParams.set('reason', reason);
-  return url.href;
-};
-
-const fail = (reason: FailureReason) => redirect(failureUrl(reason));
+// Relative, like every address of our own here: the official cloud answers on two
+// hosts, and the browser should stay on the one it is on.
+const fail = (reason: FailureReason) =>
+  redirect(`/oauth/callback/error?${new URLSearchParams({ reason })}`);
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 
 // Market derives the same id from the nonce, to say which flow it is answering.
 const flowId = (browser: string) => digest(browser).slice(0, 24);
 
-const isSecure = () => appOrigin().startsWith('https:');
+// The official cloud's two hosts share the cookie, so that a connection started on
+// one of them can come back on the other. `__Host-` allows no domain.
+const cookieScope = () => {
+  const secure = new URL(appEnv.APP_URL).protocol === 'https:';
+  if (connectorCallbackOrigins().length > 1) {
+    return { domain: OFFICIAL_DOMAIN, prefix: '__Secure-', secure };
+  }
+  return { prefix: secure ? '__Host-' : '', secure };
+};
 
-const cookieName = (id: string) => `${isSecure() ? '__Host-' : ''}market_connect_${id}`;
+const cookieName = (id: string) => `${cookieScope().prefix}market_connect_${id}`;
 
-const flowCookie = (id: string, value: string) =>
-  serialize(cookieName(id), value, {
+const flowCookie = (id: string, value: string) => {
+  const { domain, secure } = cookieScope();
+  return serialize(cookieName(id), value, {
+    domain,
     httpOnly: true,
     maxAge: value ? COOKIE_MAX_AGE : 0,
     path: '/',
     sameSite: 'lax',
-    secure: isSecure(),
+    secure,
   });
+};
 
 // Not from the cookie cache: a session signed out elsewhere must not finish a connection.
 const readSession = async (request: Request) => {
@@ -205,7 +213,8 @@ const continueTo = (target: string) =>
 /** Hand the provider's answer to Market, from the browser and sign-in that started. */
 export const completeMarketConnect = async (request: Request): Promise<Response> => {
   // The Origin must be the app's own: another site must not be able to post an answer here.
-  if (request.headers.get('origin') !== appOrigin()) return fail('market_connect_expired');
+  if (!connectorCallbackOrigins().includes(request.headers.get('origin') ?? ''))
+    return fail('market_connect_expired');
 
   const form = new URLSearchParams(await request.text());
   const flow = form.get('flow') ?? '';
@@ -250,9 +259,7 @@ export const completeMarketConnect = async (request: Request): Promise<Response>
 
     if (back) return finish(continueTo(back.href));
 
-    const success = new URL(SUCCESS_PATH, appOrigin());
-    success.searchParams.set('provider', provider);
-    return finish(redirect(success.href));
+    return finish(redirect(`${SUCCESS_PATH}?${new URLSearchParams({ provider })}`));
   } catch (error) {
     console.error('[MarketConnect] failed to complete:', error);
     return finish(fail('market_connect_unavailable'));

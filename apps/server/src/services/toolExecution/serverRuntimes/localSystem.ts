@@ -224,8 +224,10 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
         // A file tool or command entering a directory the run has not scanned
         // asks the device, in the same call, for that directory's agent files.
         // See `agentFileDiscovery`.
+        // Not for a visitor behind the fence: the agent files there are the visitor's own or the
+        // owner's shared material, neither of them this run's project.
         const scanRequest = buildAgentFileScanRequest({
-          agentFiles: context.agentFiles,
+          agentFiles: context.agentShareVisitor?.visitorFence ? undefined : context.agentFiles,
           apiName: api.name,
           args: finalArgs,
           workingDirectory: context.workingDirectory,
@@ -248,6 +250,7 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
               deviceId: context.activeDeviceId!,
               operationId: context.operationId,
               userId: context.userId!,
+              visitor: context.agentShareVisitor,
               // Workspace devices live under the `workspace:<id>` principal in
               // the gateway, so the relay needs the workspaceId to address the
               // right DO pool. Personal device runs resolve to undefined.
@@ -304,6 +307,7 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
             getContentWorkspaceId,
             serverDB: context.serverDB,
             userId: context.userId!,
+            visitor: context.agentShareVisitor,
           });
 
         return withoutDeviceReplay(result);

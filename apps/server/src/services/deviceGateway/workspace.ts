@@ -5,11 +5,13 @@
 import type {
   DeviceListeningPortsResult,
   ProjectSkillMeta,
+  VisitorFence,
   WorkspaceInitResult,
 } from '@lobechat/types';
 import debug from 'debug';
 
 import type { DeviceClientGetter } from './types';
+import { fenceDeviceRpc } from './visitorFence';
 
 const log = debug('lobe-server:device-gateway');
 
@@ -86,6 +88,8 @@ export async function prepareSkillDirectory(
   getClient: DeviceClientGetter,
   params: {
     deviceId: string;
+    /** Set for a share visitor: the skill is unpacked behind their fence, in their directory. */
+    fence?: VisitorFence;
     forceRefresh?: boolean;
     timeout?: number;
     url: string;
@@ -94,7 +98,16 @@ export async function prepareSkillDirectory(
     zipHash: string;
   },
 ): Promise<{ error?: string; extractedDir?: string; success: boolean }> {
-  const { deviceId, forceRefresh, timeout = 60_000, url, userId, workspaceId, zipHash } = params;
+  const {
+    deviceId,
+    fence,
+    forceRefresh,
+    timeout = 60_000,
+    url,
+    userId,
+    workspaceId,
+    zipHash,
+  } = params;
   const client = getClient();
   if (!client) return { error: 'Device Gateway is not configured', success: false };
 
@@ -105,7 +118,10 @@ export async function prepareSkillDirectory(
       success: boolean;
     }>(
       { deviceId, timeout, userId, workspaceId },
-      { method: 'prepareSkillDirectory', params: { forceRefresh, url, zipHash } },
+      fenceDeviceRpc(
+        { method: 'prepareSkillDirectory', params: { forceRefresh, url, zipHash } },
+        fence,
+      ),
     );
 
     if (!result.success || !result.data) {

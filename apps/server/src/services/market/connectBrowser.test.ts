@@ -14,13 +14,14 @@ const MARKET = 'http://market.internal';
 const START_URL = `${APP}/oauth/market/start?provider=github&intent=sealed-intent`;
 const LAUNCH_URL = 'https://market.example.test/api/connect/github/start?code=sealed-launch';
 
-const { generateTrustedClientToken, getSession } = vi.hoisted(() => ({
+const { appEnv, generateTrustedClientToken, getSession } = vi.hoisted(() => ({
+  appEnv: { APP_URL: '' },
   generateTrustedClientToken: vi.fn(),
   getSession: vi.fn(),
 }));
 
 vi.mock('@/auth', () => ({ auth: { api: { getSession } } }));
-vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.example.test/' } }));
+vi.mock('@/envs/app', () => ({ appEnv }));
 vi.mock('@/libs/trusted-client', () => ({ generateTrustedClientToken }));
 
 const upstream = vi.fn<typeof fetch>();
@@ -35,7 +36,7 @@ const sessionBinding = (sessionId: string, userId = 'user-1') =>
     .update(JSON.stringify([userId, sessionId]))
     .digest('hex');
 
-const failure = (reason: string) => `${APP}/oauth/callback/error?reason=market_connect_${reason}`;
+const failure = (reason: string) => `/oauth/callback/error?reason=market_connect_${reason}`;
 
 const startFlow = async () => {
   upstream.mockResolvedValueOnce(Response.json({ authorize_url: LAUNCH_URL, success: true }));
@@ -65,6 +66,7 @@ const lastCall = () => {
 describe('Market connection in the browser', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    appEnv.APP_URL = `${APP}/`;
     vi.stubEnv('MARKET_INTERNAL_URL', MARKET);
     vi.stubGlobal('fetch', upstream);
     vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -176,7 +178,7 @@ describe('Market connection in the browser', () => {
 
     const response = await post(flow);
 
-    expect(response.headers.get('location')).toBe(`${APP}/oauth/callback/success?provider=github`);
+    expect(response.headers.get('location')).toBe('/oauth/callback/success?provider=github');
   });
 
   it.each([
@@ -206,6 +208,22 @@ describe('Market connection in the browser', () => {
 
     expect(await response.text()).toContain('/oauth/callback/social?');
   });
+
+  it.each(['https://lobehub.com', 'https://app.lobehub.com'])(
+    'completes on %s a connection of the official cloud started on either host',
+    async (origin) => {
+      appEnv.APP_URL = 'https://app.lobehub.com';
+      const flow = await startFlow();
+      expect(flow.cookie).toMatch(/^__Secure-market_connect_/);
+      expect(flow.response.headers.get('set-cookie')).toContain('; Domain=lobehub.com;');
+      upstream.mockResolvedValueOnce(Response.json({ success: true }));
+
+      const response = await post(flow, { origin });
+
+      expect(response.headers.get('location')).toBe('/oauth/callback/success?provider=github');
+      expect(response.headers.get('set-cookie')).toContain('; Domain=lobehub.com;');
+    },
+  );
 
   it('refuses an answer posted from another browser, site or sign-in', async () => {
     const flow = await startFlow();
