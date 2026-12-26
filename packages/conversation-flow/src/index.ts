@@ -1,6 +1,10 @@
 // Main parse function
 export { getActiveUserMessageIds, parse } from './parse';
 
+// The conversation as a run reads it, independent of the branch the UI shows
+export type { RunPosition } from './runHistory';
+export { hasDetachedBranch, parseRunHistory } from './runHistory';
+
 // Assistant group authored-content semantics
 export type {
   AssistantGroupAnswerSegment,

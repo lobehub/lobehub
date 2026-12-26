@@ -21,6 +21,7 @@ import type {
 } from '@/server/services/agentRuntime/types';
 import { type ToolExecutionService } from '@/server/services/toolExecution';
 
+import type { RunIdentity } from './runHistory';
 import { type IStreamEventManager } from './types';
 
 export interface RuntimeExecutorContext {
@@ -116,6 +117,8 @@ export interface RuntimeExecutorContext {
     >,
   ) => Promise<boolean>;
   operationId: string;
+  /** Which rows of the topic this run wrote, so it reads its own branch back. */
+  run?: RunIdentity;
   /**
    * Register the one-shot deadline for a parked shell command.
    *

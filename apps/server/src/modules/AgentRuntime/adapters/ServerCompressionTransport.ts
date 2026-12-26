@@ -14,15 +14,18 @@ import type {
 import { resolveContextCompressionModel, USD_TO_CNY } from '@lobechat/const';
 import { getModelPropertyWithFallback } from '@lobechat/model-runtime';
 import { chainCompressContext, compressContextPrefixInstruction } from '@lobechat/prompts';
-import type { UserSettings } from '@lobechat/types';
+import type { UIChatMessage, UserSettings } from '@lobechat/types';
 import { getTextInputUnitRate } from '@lobechat/utils';
 import type { Pricing } from 'model-bank';
 
+import { MessageModel } from '@/database/models/message';
 import { UserModel } from '@/database/models/user';
 import type { LobeChatDatabase } from '@/database/type';
 import { appEnv } from '@/envs/app';
 import { parseSystemAgent } from '@/server/globalConfig/parseSystemAgent';
 import { MessageService } from '@/server/services/message';
+
+import { type RunIdentity, selectRunRows } from '../runHistory';
 
 /**
  * Server {@link CompressionTransport} adapter — owns DB-backed compression
@@ -33,6 +36,8 @@ export class ServerCompressionTransport implements CompressionTransport {
     private readonly serverDB: LobeChatDatabase,
     private readonly userId: string,
     private readonly defaultWorkspaceId?: string,
+    /** The run being compacted. The lists returned here become its working history. */
+    private readonly run: RunIdentity = {},
   ) {}
 
   async buildPrompt(input: CompressionPromptInput): Promise<CompressionPromptResult> {
@@ -90,7 +95,7 @@ export class ServerCompressionTransport implements CompressionTransport {
     return {
       existingSummary: result.existingSummary,
       messageGroupId: result.messageGroupId,
-      messages: result.messages,
+      messages: await this.selectRows(result.messages, input),
       messagesToSummarize: result.messagesToSummarize,
     };
   }
@@ -107,9 +112,7 @@ export class ServerCompressionTransport implements CompressionTransport {
       topicId: input.topicId,
     } as any);
 
-    return {
-      messages: result.messages,
-    };
+    return { messages: await this.selectRows(result.messages, input) };
   }
 
   async rollbackGroup(
@@ -123,7 +126,25 @@ export class ServerCompressionTransport implements CompressionTransport {
       topicId: input.topicId,
     } as any);
 
-    return { messages: result.messages };
+    return { messages: await this.selectRows(result.messages, input) };
+  }
+
+  private async selectRows(
+    messages: UIChatMessage[] | undefined,
+    { threadId, topicId }: { threadId?: string | null; topicId: string },
+  ) {
+    return (
+      messages &&
+      selectRunRows(messages, this.run, {
+        loadTree: () =>
+          new MessageModel(
+            this.serverDB,
+            this.userId,
+            this.defaultWorkspaceId,
+          ).queryTopicMessageTree({ threadId, topicId }),
+        threadId,
+      })
+    );
   }
 
   private createService(workspaceId?: string) {

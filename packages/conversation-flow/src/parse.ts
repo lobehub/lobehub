@@ -22,7 +22,7 @@ const withoutGroupMemberAnchors = (messages: Message[]): Message[] => {
 };
 
 // Normalize sub-agent identity before grouping, just as the conversation display does.
-const prepareMessages = (messages: Message[]): Message[] =>
+export const prepareMessages = (messages: Message[]): Message[] =>
   withoutGroupMemberAnchors(messages).map((message) => {
     if (message.metadata?.scope === 'sub_agent' && message.metadata?.subAgentId) {
       return { ...message, agentId: message.metadata.subAgentId };
