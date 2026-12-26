@@ -3,6 +3,7 @@ import { ordinaryDocumentAccessScope } from '@lobechat/types';
 
 import { AgentDocumentRepository } from '../../../repositories/agentDocument';
 import type { LobeChatDatabase, Transaction } from '../../../type';
+import type { DocumentBodyCopyOptions } from '../../../utils/documentBody';
 import type {
   AgentDocument,
   AgentDocumentContextQueryOptions,
@@ -284,7 +285,7 @@ export class AgentDocumentModel {
   async copy(
     documentId: string,
     newTitle?: string,
-    options?: Pick<AgentDocumentCreateParams, 'createdByAgentId'>,
+    options?: DocumentBodyCopyOptions & Pick<AgentDocumentCreateParams, 'createdByAgentId'>,
   ): Promise<AgentDocument | undefined> {
     return this.repository.copy(documentId, newTitle, options);
   }

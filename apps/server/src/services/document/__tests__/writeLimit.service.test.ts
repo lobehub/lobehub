@@ -45,7 +45,7 @@ describe('DocumentService per-document character limit', () => {
     update: vi.fn(),
   };
   const db = {
-    transaction: async (fn: (tx: unknown) => unknown) => fn({}),
+    transaction: async (fn: (tx: unknown) => unknown) => fn({ execute: vi.fn() }),
   } as unknown as LobeChatDatabase;
   const service = () => new DocumentService(db, 'user-1', 'ws-1');
 

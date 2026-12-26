@@ -16,11 +16,11 @@ import type {
   AgentDocumentContextPayload,
   AgentDocumentListItem,
   AgentDocumentListSourceType,
+  AgentDocumentModel,
   AgentDocumentWithRules,
   ToolUpdateLoadRule,
 } from '@/database/models/agentDocuments';
 import {
-  AgentDocumentModel,
   buildDocumentFilename,
   deriveAgentDocumentFields,
   extractMarkdownH1Title,
@@ -35,6 +35,7 @@ import { DocumentService } from '../document';
 import { assertDocumentWriteWithinLimit } from '../document/writeLimit';
 import { FileService } from '../file';
 import { TOOL_RESULTS_DIR_NAME } from '../toolExecution/constants';
+import { AgentDocModel } from './agentDocModel';
 import { excludeArchivedToolResults } from './archivedToolResults';
 import {
   type AgentDocumentBodyWriter,
@@ -114,7 +115,7 @@ export class AgentDocumentsService {
     callerAgentVisibility?: 'private' | 'public' | null,
     documentAccessScope: DocumentAccessScope = ordinaryDocumentAccessScope,
   ) {
-    this.agentDocumentModel = new AgentDocumentModel(db, userId, workspaceId, documentAccessScope);
+    this.agentDocumentModel = new AgentDocModel(db, userId, workspaceId, documentAccessScope);
     // Public-agent gate flows through DocumentService → DocumentModel so
     // agentDocuments list / attach / read cannot see the caller's own
     // private documents when the invoking agent itself is workspace-public.
