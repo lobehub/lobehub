@@ -192,7 +192,7 @@ describe('DocumentService', () => {
         content: 'Hello world',
       });
 
-      expect(result).toEqual(mockDoc);
+      expect(result).toEqual({ ...mockDoc, size: expect.any(Object) });
       expect(mockDocumentModel.create).toHaveBeenCalledWith(
         expect.objectContaining({
           title: 'Test Doc',
@@ -272,7 +272,7 @@ describe('DocumentService', () => {
           knowledgeBaseId: 'kb-1',
         }),
       );
-      expect(result).toEqual(mockDoc);
+      expect(result).toEqual({ ...mockDoc, size: expect.any(Object) });
     });
 
     it('should strip caller-provided agent-share provenance from document metadata', async () => {
@@ -534,7 +534,7 @@ describe('DocumentService', () => {
 
       const results = await service.createDocuments(docs);
 
-      expect(results).toEqual(mockResults);
+      expect(results).toEqual(mockResults.map((doc) => ({ ...doc, size: expect.any(Object) })));
       expect(mockDocumentModel.create).toHaveBeenCalledTimes(2);
     });
 
@@ -824,7 +824,7 @@ describe('DocumentService', () => {
         }),
       );
       expect(mockDocumentHistoryService.createHistory).not.toHaveBeenCalled();
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         historyAppended: false,
         id: 'doc-1',
         savedAt: undefined,
@@ -954,7 +954,7 @@ describe('DocumentService', () => {
         'doc-1',
         expect.objectContaining({ content: 'retry payload' }),
       );
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         historyAppended: false,
         id: 'doc-1',
         savedAt: undefined,
@@ -974,7 +974,7 @@ describe('DocumentService', () => {
         expect.objectContaining({ editorData }),
       );
       expect(mockDocumentHistoryService.createHistory).not.toHaveBeenCalled();
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         historyAppended: false,
         id: 'doc-1',
         savedAt: undefined,
@@ -989,7 +989,7 @@ describe('DocumentService', () => {
       const result = await service.updateDocument('doc-1', { saveSource: 'manual' });
 
       expect(mockDocumentModel.update).not.toHaveBeenCalled();
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         historyAppended: false,
         id: 'doc-1',
         savedAt: undefined,

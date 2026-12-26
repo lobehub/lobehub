@@ -19,10 +19,7 @@ const { hooks, objects } = vi.hoisted(() => ({
   objects: new Map<string, Uint8Array>(),
 }));
 
-vi.mock('@/envs/file', async (importOriginal) => {
-  const actual = await importOriginal<{ fileEnv: Record<string, unknown> }>();
-  return { ...actual, fileEnv: { ...actual.fileEnv, DOCUMENT_BODY_S3_ENABLED: true } };
-});
+vi.mock('../largeDocumentGate', () => ({ isLargeDocumentEnabled: async () => true }));
 
 vi.mock('@/server/modules/S3', () => ({
   FileS3: class {

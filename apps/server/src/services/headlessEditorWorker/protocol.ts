@@ -1,9 +1,9 @@
 import type { HeadlessEditorJob } from '@/server/services/agentDocuments/headlessEditorJobs';
 
 /** One job sent to a worker thread. A thread runs one job at a time. */
-export interface HeadlessEditorWorkerRequest {
+export interface HeadlessEditorWorkerRequest<TJob = HeadlessEditorJob> {
   id: number;
-  job: HeadlessEditorJob;
+  job: TJob;
 }
 
 /** What a worker thread answers for one job. */

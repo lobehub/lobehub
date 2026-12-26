@@ -18,8 +18,15 @@ import { loroServiceOf } from './loroService';
 import { keepOfflineEdits, restoreOfflineEdits, takeOfflineEdits } from './offlineEdits';
 import { getPresenceColor, type PresenceAwarenessData } from './presence';
 import { PAGE_ROOM_UNREADABLE_CODE, PageCollabProvider } from './provider';
-import { markRoomUnreadable, noteRoomReset, useRoomUnreadable } from './roomFallback';
-import { applyRoomStatus } from './roomStatus';
+import { reopenOnStoredBody } from './reopenOnStoredBody';
+import { restoreOfflineEditsToStoredBody } from './restoreToStoredBody';
+import {
+  markRoomTooLarge,
+  markRoomUnreadable,
+  noteRoomReset,
+  useRoomFallback,
+} from './roomFallback';
+import { applyRoomRefusal, applyRoomStatus } from './roomStatus';
 import { usePresenceColor } from './usePresenceColor';
 import { useTabAway } from './useTabAway';
 import { whenBodyFilled } from './whenBodyFilled';
@@ -45,6 +52,9 @@ const readGatewayUrl = () => {
 
 export const usePageCollabAvailable = () => !!readGatewayUrl();
 
+const readLargeDocument = () =>
+  getServerConfigStoreState()?.featureFlags?.enableLargeDocument === true;
+
 export const usePageCollabEnabled = () => {
   const labEnabled = useUserStore(labPreferSelectors.enablePageCollab);
   const available = usePageCollabAvailable();
@@ -65,10 +75,9 @@ export const usePageCollabEligible = (documentId: string | undefined) => {
     const document = documentId ? s.documentDetailMap[documentId]?.document : undefined;
     return !!document && !document.workspaceId;
   });
-  const unreadable = useRoomUnreadable(documentId);
-  return (
-    usePageCollabEnabled() && !!documentId && !isSkillMarkdown && !isPersonalPage && !unreadable
-  );
+  // A page whose room is unreadable or too large stays on its stored body.
+  const fallback = useRoomFallback(documentId);
+  return usePageCollabEnabled() && !!documentId && !isSkillMarkdown && !isPersonalPage && !fallback;
 };
 
 export const usePageCollab = (documentId: string | undefined, onReset?: () => void) => {
@@ -107,16 +116,30 @@ export const usePageCollab = (documentId: string | undefined, onReset?: () => vo
       getGatewayMux({ gatewayUrl }),
       {
         onAccess: (access) => setCollab({ access }),
-        onBlocked: (blocked) => setCollab({ blocked }),
+        onBlocked: (blocked) =>
+          applyRoomRefusal(blocked, {
+            getCollab: () => storeApi.getState().collab,
+            // Offered again once the page reopens on its stored body.
+            keepOfflineEdits: () =>
+              keepOfflineEdits(documentId!, storeApi.getState().editor, provider.pendingCount),
+            largeDocument: readLargeDocument(),
+            // Leaving the room tears this session down; the page reopens on its
+            // stored body, which saves under the edit lock.
+            leaveRoom: () => markRoomTooLarge(documentId!),
+            reopenOnStoredBody: () => void reopenOnStoredBody(documentId!),
+            setCollab,
+          }),
         onCapacity: (capacity) => setCollab({ capacity }),
-        // Like a refused autosave: the banner and save status say it, without a toast.
-        onCharLimitExceeded: (refusal) =>
-          useDocumentStore.getState().setCharLimitRefusal(documentId!, refusal),
-        onCharLimitCleared: () => useDocumentStore.getState().clearCharLimitRefusal(documentId!),
         onLocalEdit: () => {
           if (!storeApi.getState().collab?.edited) setCollab({ edited: true });
         },
         onPendingChange: (pending) => setCollab({ pending }),
+        onSize: (size) => {
+          useDocumentStore.getState().setDocumentSize(documentId!, size);
+          // The room takes no edit past the grace: read-only until it says otherwise.
+          setCollab({ sizeBlocked: size.state === 'blocked' });
+        },
+        onSizeBlocked: () => setCollab({ sizeBlocked: true }),
         onReset: () => {
           keepOfflineEdits(documentId!, storeApi.getState().editor, provider.pendingCount);
           // A room that keeps sending the page back to the start would remount it forever.
@@ -225,6 +248,26 @@ export const usePageCollab = (documentId: string | undefined, onReset?: () => vo
       title: t('pageEditor.collab.offlineRestore.title'),
     });
   }, [session, documentId, collabStatus, storeApi, t]);
+
+  // A page refused while it rejoined went on alone (single-writer) with the edits
+  // the room never took kept: offered on its stored body. The editor is read when
+  // they are taken back, since the page remounts its editor when it leaves the room.
+  const fallback = useRoomFallback(documentId);
+  useEffect(() => {
+    if (fallback !== 'too_large' || !documentId || !docLoaded) return;
+    const snapshot = takeOfflineEdits(documentId);
+    if (!snapshot) return;
+
+    confirmModal({
+      cancelText: t('pageEditor.collab.offlineRestore.discard'),
+      content: t('pageEditor.collab.offlineRestore.content'),
+      okText: t('pageEditor.collab.offlineRestore.restore'),
+      onOk: () => {
+        restoreOfflineEditsToStoredBody(documentId, storeApi.getState().editor, snapshot);
+      },
+      title: t('pageEditor.collab.offlineRestore.title'),
+    });
+  }, [fallback, documentId, docLoaded, storeApi, t]);
 
   // Awareness is re-sent on every cursor move, so an inline data-URI avatar stays local.
   const awarenessData = useMemo<PresenceAwarenessData>(

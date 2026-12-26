@@ -136,7 +136,12 @@ const readVersion = () => new Date(stored.updatedAt);
 
 const service: Pick<DocumentService, 'assertCanWriteBody' | 'updateDocument'> = {
   assertCanWriteBody: async () => {},
-  updateDocument: async (id) => ({ historyAppended: false, id, updatedAt: stored.updatedAt }),
+  updateDocument: async (id) => ({
+    historyAppended: false,
+    id,
+    size: { bodyBytes: 0, limit: null, state: 'ok' },
+    updatedAt: stored.updatedAt,
+  }),
 };
 
 const save = (markdown: string, expectedUpdatedAt: Date) =>

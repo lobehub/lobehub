@@ -259,6 +259,12 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
       [collab, documentId, hydrate, isAwaitingBody, onInit, remoteDocumentVersion],
     );
 
+    // A room fills the editor with its own body, so the stored body loaded before
+    // the page joined is gone: once the page leaves the room, it is loaded again.
+    useEffect(() => {
+      if (collab) initializedDocIdRef.current = null;
+    }, [collab]);
+
     // Critical fix: if the editor is already initialized, we need to manually call onEditorInit
     // because the onInit callback only fires on the first editor initialization
     useEffect(() => {

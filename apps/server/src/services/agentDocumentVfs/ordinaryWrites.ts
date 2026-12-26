@@ -5,6 +5,7 @@ import { DOCUMENT_FOLDER_TYPE } from '@/database/schemas';
 
 import { RAW_TEXT_DOCUMENT_FILE_TYPE } from '../agentDocuments/contentFormat';
 import { createAgentMarkdownSnapshot } from '../agentDocuments/headlessEditor';
+import { documentBodyBytes } from '../document/writeLimit';
 import type { AgentDocumentVfsDeps } from './deps';
 import { AgentDocumentVfsError } from './errors';
 import { toOrdinaryStats } from './nodes';
@@ -49,9 +50,9 @@ export async function writeOrdinaryDocument(
     }
 
     if (contentFormat === 'raw') {
-      await deps.assertWithinCharLimit({
-        charCount: content.length,
-        previousCharCount: existing.content?.length ?? 0,
+      await deps.assertWithinSizeLimit({
+        bodyBytes: documentBodyBytes({ content }),
+        previousBytes: documentBodyBytes(existing),
         source,
       });
       await deps.agentDocumentModel.update(existing.id, {
@@ -62,16 +63,18 @@ export async function writeOrdinaryDocument(
     } else {
       const snapshot = await createAgentMarkdownSnapshot(content);
       // A live room checks the limit against its own body, which may be ahead of
-      // the row; the row's length is the baseline only without a room.
+      // the row; the row's size is the baseline only without a room.
       const inRoom = await deps.writeThroughRoom(
         existing.documentId,
         { editorData: snapshot.editorData, markdown: snapshot.content },
         source,
       );
       if (!inRoom) {
-        await deps.assertWithinCharLimit({
-          charCount: snapshot.content.length,
-          previousCharCount: existing.content?.length ?? 0,
+        await deps.assertWithinSizeLimit({
+          bodyBytes: documentBodyBytes(snapshot),
+          contentLength: snapshot.content.length,
+          previousBytes: documentBodyBytes(existing),
+          previousContentLength: existing.content?.length ?? 0,
           source,
         });
         await deps.agentDocumentModel.update(existing.id, {
@@ -118,7 +121,7 @@ export async function writeOrdinaryDocument(
 
   const normalizedFilename = buildDocumentFilename(filename);
   if (contentFormat === 'raw') {
-    await deps.assertWithinCharLimit({ charCount: content.length, source });
+    await deps.assertWithinSizeLimit({ bodyBytes: documentBodyBytes({ content }), source });
     const created = await deps.agentDocumentModel.create(ctx.agentId, normalizedFilename, content, {
       fileType: RAW_TEXT_DOCUMENT_FILE_TYPE,
       parentId: parentNode?.documentId ?? null,
@@ -129,7 +132,7 @@ export async function writeOrdinaryDocument(
   }
 
   const snapshot = await createAgentMarkdownSnapshot(content);
-  await deps.assertWithinCharLimit({ charCount: snapshot.content.length, source });
+  await deps.assertWithinSizeLimit({ bodyBytes: documentBodyBytes(snapshot), source });
   const created = await deps.agentDocumentModel.create(
     ctx.agentId,
     normalizedFilename,

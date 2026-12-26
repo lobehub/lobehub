@@ -43,8 +43,9 @@ vi.mock('@/server/services/document', () => ({
 }));
 
 vi.mock('@/server/services/document/writeLimit', () => ({
-  assertDocumentWriteWithinLimit: async () => {},
-  getDocumentCharLimitErrorData: () => undefined,
+  assertDocumentWriteWithinSizeLimit: async () => ({ bodyBytes: 0, limit: null, state: 'ok' }),
+  documentBodyBytes: () => 0,
+  getDocumentSizeLimitErrorData: () => undefined,
 }));
 
 vi.mock('@/server/services/redis', () => ({

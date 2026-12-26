@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import CollabBlockedBanner from './CollabBlockedBanner';
+import { markRoomTooLarge, resetRoomFallbacks } from './roomFallback';
 
 const editorState = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 
@@ -16,7 +17,21 @@ vi.mock('../store', () => ({
 
 describe('CollabBlockedBanner', () => {
   beforeEach(() => {
-    editorState.value = { collab: { access: 'edit', pending: 0, status: 'synced' } };
+    resetRoomFallbacks();
+    editorState.value = {
+      collab: { access: 'edit', pending: 0, status: 'synced' },
+      documentId: 'doc_1',
+    };
+  });
+
+  it('tells the writer a page too large for its room is edited by one member at a time', () => {
+    markRoomTooLarge('doc_1');
+    editorState.value = { documentId: 'doc_1' };
+
+    render(<CollabBlockedBanner />);
+
+    expect(screen.getByText('pageEditor.collab.singleWriter.title')).toBeInTheDocument();
+    expect(screen.getByText('pageEditor.collab.singleWriter.description')).toBeInTheDocument();
   });
 
   it('renders nothing while the room accepts edits', () => {

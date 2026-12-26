@@ -457,6 +457,20 @@ describe('DocumentIdMode', () => {
     expect(screen.getByTestId('internal-editor')).toBeVisible();
   });
 
+  // The room filled the editor; leaving it, the editor must show the stored body
+  // again, even when it was loaded once before the page joined its room.
+  it('loads the stored body again once the page leaves its room', async () => {
+    const editor = { getLexicalEditor: vi.fn(() => ({})) } as any;
+    const { rerender } = render(<DocumentIdMode documentId="doc-1" editor={editor} />);
+    await waitFor(() => expect(onEditorInit).toHaveBeenCalledTimes(1));
+
+    rerender(<DocumentIdMode collab documentId="doc-1" editor={editor} />);
+    rerender(<DocumentIdMode documentId="doc-1" editor={editor} />);
+
+    await waitFor(() => expect(onEditorInit).toHaveBeenCalledTimes(2));
+    expect(onEditorInit).toHaveBeenLastCalledWith(editor, 'doc-1');
+  });
+
   describe('long bodies', () => {
     const LONG_BODY = 'x'.repeat(50_000);
     // Only readiness is read on these paths.

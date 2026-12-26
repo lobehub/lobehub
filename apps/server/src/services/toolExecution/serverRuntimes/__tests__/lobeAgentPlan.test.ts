@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/server/services/document/writeLimit', () => ({
-  assertDocumentWriteWithinLimit: mocks.assertWrite,
+  assertDocumentWriteWithinSizeLimit: mocks.assertWrite,
 }));
 
 vi.mock('@/database/models/document', () => ({
@@ -74,7 +74,7 @@ describe('createServerPlanRuntimeService', () => {
       await service.createPlan({ content: 'abcd', description: 'd', goal: 'g', topicId: 't' });
 
       expect(mocks.assertWrite).toHaveBeenCalledWith({
-        charCount: 4,
+        bodyBytes: 4,
         source: 'agent',
         userId: 'user-1',
         workspaceId: 'ws-1',
@@ -97,8 +97,8 @@ describe('createServerPlanRuntimeService', () => {
       await service.updatePlan('plan-1', { content: 'abcdef' });
 
       expect(mocks.assertWrite).toHaveBeenCalledWith({
-        charCount: 6,
-        previousCharCount: 3,
+        bodyBytes: 6,
+        previousBytes: 3,
         source: 'agent',
         userId: 'user-1',
         workspaceId: undefined,

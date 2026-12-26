@@ -51,7 +51,7 @@ vi.mock('@/database/models/work', () => ({
 }));
 vi.mock('@/server/services/document/writeLimit', () => ({
   assertDocumentCreateWithinCountLimit: mocks.assertCount,
-  assertDocumentWriteWithinLimit: mocks.assertWrite,
+  assertDocumentWriteWithinSizeLimit: mocks.assertWrite,
 }));
 vi.mock('@/server/services/resourcePermission', () => ({
   assertCanEditResource: vi.fn(),
@@ -209,7 +209,7 @@ describe('notebook document character limit', () => {
     await (await caller()).createDocument(input);
 
     expect(mocks.assertWrite).toHaveBeenCalledWith({
-      charCount: input.content.length,
+      bodyBytes: Buffer.byteLength(input.content),
       source: 'user',
       userId: 'user-1',
       workspaceId: undefined,
@@ -259,7 +259,7 @@ describe('notebook document character limit', () => {
     await (await caller()).updateDocument({ append: true, content: 'new', id: 'doc-1' });
 
     expect(mocks.assertWrite).toHaveBeenCalledWith(
-      expect.objectContaining({ charCount: 8, previousCharCount: 3, source: 'user' }),
+      expect.objectContaining({ bodyBytes: 8, previousBytes: 3, source: 'user' }),
     );
     expect(mocks.update).toHaveBeenCalledWith(
       'doc-1',
@@ -273,7 +273,7 @@ describe('notebook document character limit', () => {
     await (await caller()).updateDocument({ content: 'short', id: 'doc-1' });
 
     expect(mocks.assertWrite).toHaveBeenCalledWith(
-      expect.objectContaining({ charCount: 5, previousCharCount: 50 }),
+      expect.objectContaining({ bodyBytes: 5, previousBytes: 50 }),
     );
   });
 

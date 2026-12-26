@@ -46,6 +46,11 @@ export interface PageCollabState {
   pending: number;
   /** Joins the room again after it failed to sync. */
   retry?: () => void;
+  /**
+   * The page is past its plan's size limit and grace, so the room takes no edit:
+   * read-only until the room says otherwise, or the page leaves it to be trimmed.
+   */
+  sizeBlocked?: boolean;
   status: 'connecting' | 'error' | 'offline' | 'synced';
 }
 

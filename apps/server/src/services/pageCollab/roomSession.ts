@@ -4,9 +4,11 @@ import type { LobeChatDatabase } from '@/database/type';
 import { DocumentService } from '@/server/services/document';
 import type { DocumentHistorySaveSource } from '@/server/services/document/types';
 import {
-  assertDocumentWriteWithinLimit,
-  getDocumentCharLimitErrorData,
+  assertDocumentWriteWithinSizeLimit,
+  documentBodyBytes,
+  getDocumentSizeLimitErrorData,
 } from '@/server/services/document/writeLimit';
+import { redisService } from '@/server/services/redis';
 
 import { pageCrdtOf, type PageRoomCrdt, roomCrdtOf, type RoomFork } from './crdt';
 import { editorDataFromRow } from './editorData';
@@ -111,6 +113,9 @@ export class RoomPageSessions implements PageSessions {
     const crdt = await this.crdtOf(documentId);
     const state = await room.getState(documentId, crdt.kind);
     if (!state.bootstrapped) return;
+    if (crdt.roomCapBytes !== undefined && state.update.byteLength > crdt.roomCapBytes) {
+      return this.leaveOverCapRoom(documentId, room, state, crdt);
+    }
     if (writesBody && state.update.byteLength >= crdt.bodyWriteMaxBytes) {
       console.warn(
         '[page-collab] room %s holds %d bytes; refused a body write before loading it',
@@ -120,6 +125,44 @@ export class RoomPageSessions implements PageSessions {
       throw new PageRoomTooLargeError();
     }
     return this.sessionOf(documentId, room, state, crdt);
+  }
+
+  /**
+   * A room past the cap refuses everyone, so its page is edited alone on its
+   * stored body, and a write to the row is the only one that can land. It is
+   * never loaded here: building a fork of it holds the whole room on the request
+   * thread, only for the room to refuse the result. A room the stored page shows
+   * in full is dropped, so the next one seeds from the row; one holding edits the
+   * page does not show yet (or nobody knows) projects them first: refused.
+   */
+  private async leaveOverCapRoom(
+    documentId: string,
+    room: PageRoomClient,
+    state: PageRoomState,
+    crdt: PageRoomCrdt,
+  ): Promise<undefined> {
+    const written = await redisService.pageCollab.lastPersistedRoomState(documentId);
+    const stored =
+      !!written && (await crdt.sameVersion(written, await crdt.versionOf(state.update)));
+    if (stored) {
+      // A plain drop: `too_large` is for blocked rooms. Nobody is subscribed to
+      // a room past the cap, and one reopened later starts again from the row.
+      const { pending } = await room.dropRoom(documentId, crdt.kind);
+      if (!pending) {
+        log(
+          'dropped the saved room %s past the cap (%d bytes)',
+          documentId,
+          state.update.byteLength,
+        );
+        return;
+      }
+    }
+    console.warn(
+      '[page-collab] room %s holds %d bytes, past the room cap, with edits not stored yet; refused a write',
+      documentId,
+      state.update.byteLength,
+    );
+    throw new PageRoomTooLargeError();
   }
 
   private async sessionOf(
@@ -132,17 +175,19 @@ export class RoomPageSessions implements PageSessions {
     // A Loro commit carries its writer, so peers can tell an agent's edit from a person's.
     const fork = await crdt.openFork(state.update, undefined, { commitMessage: actor });
     const title = fork.readTitle() ?? (await this.getStoredTitle(documentId));
-    // Length when the session opened, so a commit that does not grow the page passes.
-    const initialCharCount =
-      this.writer.writeSource === 'system' ? 0 : fork.editor.export().markdown.length;
+    // Size when the session opened, so a commit that does not grow the page passes.
+    const initialBytes =
+      this.writer.writeSource === 'system'
+        ? 0
+        : documentBodyBytes({ editorData: fork.editor.export().editorData });
 
     return {
       commit: async () => {
         if (!fork.hasChanges()) return false;
         // Refuse before anything reaches the room, so a refused write leaves no partial state.
-        await assertDocumentWriteWithinLimit({
-          charCount: fork.editor.export().markdown.length,
-          previousCharCount: initialCharCount,
+        await assertDocumentWriteWithinSizeLimit({
+          bodyBytes: documentBodyBytes({ editorData: fork.editor.export().editorData }),
+          previousBytes: initialBytes,
           source: this.writer.writeSource,
           userId: this.writer.userId,
           workspaceId: this.writer.workspaceId,
@@ -161,13 +206,13 @@ export class RoomPageSessions implements PageSessions {
         return true;
       },
       draft: fork,
-      // A version the user asked for: a body refused for its length must tell
+      // A version the user asked for: a body refused for its size must tell
       // them it was not saved, instead of reporting a saved version.
       persistAs: async (saveSource) => {
         try {
           await this.persist(documentId, fork, crdt, saveSource);
         } catch (error) {
-          if (getDocumentCharLimitErrorData(error)) throw error;
+          if (getDocumentSizeLimitErrorData(error)) throw error;
           log('persist as %s failed for %s: %O', saveSource, documentId, error);
         }
       },

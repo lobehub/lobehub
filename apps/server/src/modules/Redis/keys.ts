@@ -433,6 +433,12 @@ export const RedisKeys = {
      */
     pageRoomState: (documentId: string): string => `page_room_state:v1:${documentId}`,
     /**
+     * Set while a page's members left its size-blocked room to edit it alone; a new
+     * room is refused while it is set and the page's edit lock is held.
+     * Full key: lobechat:page_single_writer:v1:{documentId}
+     */
+    pageSingleWriter: (documentId: string): string => `page_single_writer:v1:${documentId}`,
+    /**
      * When one conversation's temporary cloud sandbox was last used, seen alive, and found recycled.
      * Full key: lobechat:ephemeral_sandbox:v1:{userId}:{topicId}
      */

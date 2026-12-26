@@ -1,5 +1,5 @@
 import type { PageCollabState } from '../store/initialState';
-import type { PageCollabStatus } from './provider';
+import type { PageCollabBlockedReason, PageCollabStatus } from './provider';
 
 export interface RoomStatusTarget {
   getCollab: () => PageCollabState | undefined;
@@ -25,4 +25,71 @@ export const applyRoomStatus = (status: PageCollabStatus, target: RoomStatusTarg
   const collab = target.getCollab();
   if (collab?.blocked && !collab.bodyReady) return;
   target.waitForBody();
+};
+
+/**
+ * How a page goes on after its room refused it.
+ *
+ * A page too large for a room, refused before it joined (or while it rejoins),
+ * is edited by one member at a time on its stored body when large documents are
+ * on: the room refuses only a page whose edits are all stored. So is a page
+ * whose size-blocked room was dropped for its members to trim it alone
+ * (`document.leaveBlockedRoom`). Otherwise the page stays read-only, including
+ * a room that filled up after this member joined (its edits live in the room,
+ * which would have to be projected and closed first).
+ */
+export const resolveRoomRefusal = ({
+  joined,
+  largeDocument,
+  reason,
+  sizeBlocked = false,
+}: {
+  joined: boolean;
+  largeDocument: boolean;
+  reason: PageCollabBlockedReason;
+  /** The room was read-only for the size limit when it refused the page. */
+  sizeBlocked?: boolean;
+}): 'read_only' | 'single_writer' =>
+  reason === 'too_large' && largeDocument && (!joined || sizeBlocked)
+    ? 'single_writer'
+    : 'read_only';
+
+export interface RoomRefusalTarget extends Pick<RoomStatusTarget, 'getCollab' | 'setCollab'> {
+  /** Keeps what this member typed and the room never acked, to offer it back. */
+  keepOfflineEdits: () => void;
+  largeDocument: boolean;
+  /** Leaves the room for the session: the page reopens on its stored body. */
+  leaveRoom: () => void;
+  /**
+   * Leaves a dropped size-blocked room for the session, discarding the room's
+   * body for the one the server stored ({@link reopenOnStoredBody}).
+   */
+  reopenOnStoredBody: () => void;
+}
+
+/**
+ * Applies a room's refusal ({@link resolveRoomRefusal}). A page that leaves the
+ * room keeps the edits the room never took (typed offline, before it rejoined),
+ * except a size-blocked room's: those are the ones the size limit refused, so
+ * it reopens on the body the server stored instead of the room's.
+ */
+export const applyRoomRefusal = (reason: PageCollabBlockedReason, target: RoomRefusalTarget) => {
+  const collab = target.getCollab();
+  const sizeBlocked = !!collab?.sizeBlocked;
+  const refusal = resolveRoomRefusal({
+    joined: collab?.status === 'synced',
+    largeDocument: target.largeDocument,
+    reason,
+    sizeBlocked,
+  });
+  if (refusal === 'read_only') {
+    target.setCollab({ blocked: reason });
+    return;
+  }
+  if (sizeBlocked) {
+    target.reopenOnStoredBody();
+    return;
+  }
+  target.keepOfflineEdits();
+  target.leaveRoom();
 };

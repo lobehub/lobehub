@@ -5,6 +5,7 @@ import type {
   MuxDocCapacity,
   MuxDocServerMessage,
 } from '@lobechat/agent-gateway-client';
+import type { DocumentSizeInfo } from '@lobechat/types';
 import type { LoroAwareness, LoroProvider, LoroProviderEvent } from '@lobehub/editor/loro';
 import type { LoroDoc } from 'loro-crdt';
 
@@ -32,13 +33,6 @@ export const PAGE_ROOM_SYNC_TIMEOUT_MS = 10_000;
 // queued right behind it.
 const SYNC_TIMER_STALL_MS = 1000;
 
-/** The server refused to store the room's page for the plan's per-page character limit. */
-export interface PageCollabCharLimitRefusal {
-  actual: number;
-  limit: number;
-  plan?: string;
-}
-
 /** This client cannot read the room's state (another CRDT, version, or a corrupt room). */
 export const PAGE_ROOM_UNREADABLE_CODE = 'room_unreadable';
 
@@ -47,10 +41,13 @@ export const PAGE_ROOM_UNREADABLE_CODE = 'room_unreadable';
 const INVALID_RESEND_DELAY_MS = 500;
 const MAX_INVALID_RESENDS = 3;
 
-/** `doc_error` code the room sends when the server refuses its page for its length. */
-export const PAGE_ROOM_CHAR_LIMIT_CODE = 'char_limit_exceeded';
-
 export type PageCollabBlockedReason = 'deleted' | 'too_large';
+
+/**
+ * `doc_error` code of an update the room refused because the page is past its
+ * plan's size limit: the room takes no edit then. Not acked, never applied.
+ */
+export const PAGE_ROOM_SIZE_BLOCKED_CODE = 'doc_size_blocked';
 
 const BLOCKED_REASON: Record<string, PageCollabBlockedReason> = {
   doc_deleted: 'deleted',
@@ -61,21 +58,19 @@ export interface PageCollabProviderEvents {
   onAccess?: (access: PageCollabAccess) => void;
   onBlocked?: (reason: PageCollabBlockedReason) => void;
   onCapacity?: (capacity: MuxDocCapacity) => void;
-  /**
-   * The server stored the room's page again after refusing it. A page already
-   * over the limit is stored when it does not grow, so only the server knows.
-   */
-  onCharLimitCleared?: () => void;
-  /**
-   * The page grew past the plan's per-page limit: the room keeps the edits, but
-   * the stored page stays at its last accepted version until it is shortened.
-   */
-  onCharLimitExceeded?: (refusal: PageCollabCharLimitRefusal) => void;
   onFailure?: (failure: PageCollabFailure) => void;
   /** This member changed the page, as opposed to the editor syncing it. */
   onLocalEdit?: () => void;
   onPendingChange?: (pending: number) => void;
   onReset?: (reason: PageCollabResetReason) => void;
+  /** The stored page's size against its plan's limit, as the room relays it. */
+  onSize?: (size: DocumentSizeInfo) => void;
+  /**
+   * The room refused an edit because the page is past its size limit: it is
+   * read-only until it says otherwise (`doc_size`). The edit is never applied;
+   * the page leaves the room to trim it (`document.leaveBlockedRoom`).
+   */
+  onSizeBlocked?: () => void;
   onStatus?: (status: PageCollabStatus) => void;
 }
 
@@ -392,28 +387,21 @@ export class PageCollabProvider extends Emitter implements LoroProvider {
         return;
       }
 
-      case 'doc_char_limit_cleared': {
-        this.events.onCharLimitCleared?.();
-        return;
-      }
-
       case 'doc_capacity': {
         this.reportCapacity(message.capacity);
         return;
       }
 
+      case 'doc_size': {
+        const { bodyBytes, limit, plan, state } = message;
+        this.events.onSize?.({ bodyBytes, limit, plan, state });
+        return;
+      }
+
       case 'doc_error': {
-        // Not a join failure: the room still syncs, only storing the page is refused.
-        if (message.code === PAGE_ROOM_CHAR_LIMIT_CODE) {
-          if (typeof message.limit === 'number') {
-            this.events.onCharLimitExceeded?.({
-              actual: message.actual ?? 0,
-              limit: message.limit,
-              plan: message.plan,
-            });
-          } else {
-            console.warn('[PageCollabProvider] char limit refusal without a limit', message);
-          }
+        // Not a join failure: the room still syncs, it only takes no edit.
+        if (message.code === PAGE_ROOM_SIZE_BLOCKED_CODE) {
+          this.events.onSizeBlocked?.();
           return;
         }
         // Not a sync failure: retrying cannot help, the page stays read-only. Nor is

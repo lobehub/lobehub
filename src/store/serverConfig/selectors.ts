@@ -17,6 +17,8 @@ export const serverConfigSelectors = {
   enableChannels: (s: ServerConfigStore) => s.featureFlags.enableChannels === true,
   enableDashboard: (s: ServerConfigStore) => s.featureFlags.enableDashboard === true,
   enableGatewayMode: (s: ServerConfigStore) => s.serverConfig.enableGatewayMode || false,
+  /** Runtime flag `large_document`: long-page virtualization and the single-writer room fallback. */
+  enableLargeDocument: (s: ServerConfigStore) => s.featureFlags.enableLargeDocument === true,
   enableTopicPreview: (s: ServerConfigStore) => s.featureFlags.enableTopicPreview === true,
   enableLobehubSkill: (s: ServerConfigStore) => s.serverConfig.enableLobehubSkill || false,
   enableMagicLink: (s: ServerConfigStore) => s.serverConfig.enableMagicLink || false,

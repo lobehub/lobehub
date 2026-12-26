@@ -5,6 +5,8 @@ import { getRedisServiceClient } from './client';
 const getClient = () => getRedisServiceClient('lobechat');
 
 const PROJECTION_TTL_SECONDS = 24 * 60 * 60;
+// Outlives any editing session; the edit lock, not this, says when the member is done.
+const SINGLE_WRITER_TTL_SECONDS = 24 * 60 * 60;
 
 export const pageCollab = {
   /**
@@ -45,6 +47,35 @@ export const pageCollab = {
     } catch {
       return undefined;
     }
+  },
+
+  /**
+   * Marks a page whose members left its size-blocked room to trim it alone on its
+   * stored body. Best effort: without Redis nothing is marked.
+   */
+  async markSingleWriter(documentId: string): Promise<void> {
+    const redis = await getClient();
+    if (!redis) return;
+    await redis
+      .set(RedisKeys.lobechat.pageSingleWriter(documentId), '1', { ex: SINGLE_WRITER_TTL_SECONDS })
+      .catch(() => undefined);
+  },
+
+  /** Whether {@link markSingleWriter} marked the page; false when Redis is unavailable. */
+  async isSingleWriterMarked(documentId: string): Promise<boolean> {
+    const redis = await getClient();
+    if (!redis) return false;
+    try {
+      return !!(await redis.get(RedisKeys.lobechat.pageSingleWriter(documentId)));
+    } catch {
+      return false;
+    }
+  },
+
+  async clearSingleWriter(documentId: string): Promise<void> {
+    const redis = await getClient();
+    if (!redis) return;
+    await redis.del(RedisKeys.lobechat.pageSingleWriter(documentId)).catch(() => undefined);
   },
 
   async rememberPersistedRoomState(documentId: string, stateVector: Uint8Array): Promise<void> {

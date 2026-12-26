@@ -385,6 +385,31 @@ describe('mapFeatureFlagsEnvToState', () => {
     );
   });
 
+  it('should keep large documents off by default and enable them per user, rollout or globally', () => {
+    expect(DEFAULT_FEATURE_FLAGS.large_document).toBe(false);
+    expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableLargeDocument).toBe(
+      false,
+    );
+    expect(FeatureFlagsSchema.parse({ large_document: ['user-123', 'rollout:10'] })).toEqual({
+      large_document: ['user-123', 'rollout:10'],
+    });
+
+    expect(mapFeatureFlagsEnvToState({ large_document: true }).enableLargeDocument).toBe(true);
+
+    const config = { large_document: ['user-123'] };
+    expect(mapFeatureFlagsEnvToState(config, 'user-123').enableLargeDocument).toBe(true);
+    expect(mapFeatureFlagsEnvToState(config, 'user-456').enableLargeDocument).toBe(false);
+    expect(mapFeatureFlagsEnvToState(config).enableLargeDocument).toBe(false);
+
+    expect(
+      mapFeatureFlagsEnvToState({ large_document: ['rollout:100'] }, 'user-789')
+        .enableLargeDocument,
+    ).toBe(true);
+    expect(
+      mapFeatureFlagsEnvToState({ large_document: ['rollout:0'] }, 'user-789').enableLargeDocument,
+    ).toBe(false);
+  });
+
   it('should keep topic previews off by default and enable them for listed users', () => {
     expect(DEFAULT_FEATURE_FLAGS.topic_preview).toBe(false);
     expect(mapFeatureFlagsEnvToState(DEFAULT_FEATURE_FLAGS, 'user-1').enableTopicPreview).toBe(

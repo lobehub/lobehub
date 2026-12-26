@@ -53,7 +53,9 @@ describe('document count limit client helpers', () => {
     expect(getDocumentCountLimitRefusal(new Error('network'))).toBeUndefined();
     expect(
       getDocumentCountLimitRefusal({
-        data: { errorData: { code: 'DocumentCharLimitExceeded', limit: 100_000 } },
+        data: {
+          errorData: { bodyBytes: 600_000, code: 'DocumentSizeLimitExceeded', limit: 524_288 },
+        },
       }),
     ).toBeUndefined();
     expect(isDocumentCountLimitError(new Error('network'))).toBe(false);

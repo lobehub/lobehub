@@ -14,6 +14,7 @@ const { redisStore, roomStates, store } = vi.hoisted(() => ({
   store: {
     calls: [] as string[],
     row: null as any,
+    size: { bodyBytes: 0, limit: null, state: 'ok' } as any,
     savedHistories: [] as any[],
     updates: [] as any[],
   },
@@ -49,7 +50,7 @@ vi.mock('@/server/services/document', () => ({
       store.calls.push('update');
       store.updates.push(params);
       store.row = { ...store.row, editorData: params.editorData };
-      return { historyAppended: true, updatedAt: new Date() };
+      return { historyAppended: true, size: store.size, updatedAt: new Date() };
     };
   },
 }));
@@ -98,6 +99,13 @@ describe('persistPageState', () => {
     await persist(await roomOf('two\n'));
 
     expect(store.updates.map((update) => update.saveSource)).toEqual(['autosave', 'autosave']);
+  });
+
+  // The room relays it to the people editing, so they see the size notice.
+  it('resolves the size the stored page now has', async () => {
+    store.size = { bodyBytes: 430_000, limit: 524_288, plan: 'free', state: 'warn' };
+
+    await expect(persist(await roomOf('one\n'))).resolves.toEqual({ size: store.size });
   });
 
   it('remembers the room state the stored page now shows', async () => {

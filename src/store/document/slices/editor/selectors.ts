@@ -24,7 +24,9 @@ const saveStatus = (id: string) => (s: DocumentStore) => s.documents[id]?.saveSt
 const saveBlockedByLock = (id: string) => (s: DocumentStore) =>
   s.documents[id]?.saveBlockedByLock ?? false;
 
-const charLimitError = (id: string) => (s: DocumentStore) => s.documents[id]?.charLimitError;
+const size = (id: string) => (s: DocumentStore) => s.documents[id]?.size;
+
+const sizeLimitError = (id: string) => (s: DocumentStore) => s.documents[id]?.sizeLimitError;
 
 const content = (id: string) => (s: DocumentStore) => s.documents[id]?.content ?? '';
 
@@ -119,9 +121,10 @@ export const editorSelectors = {
   isDocumentMissing,
   isDirty,
   lastUpdatedTime,
-  charLimitError,
   saveBlockedByLock,
   saveStatus,
+  size,
+  sizeLimitError,
   sourceType,
 
   // Editor

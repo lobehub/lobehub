@@ -5,7 +5,7 @@ import type { Context } from 'hono';
 
 import { getServerDB } from '@/database/core/db-adaptor';
 import { FileS3, FileTooLargeError } from '@/server/modules/S3';
-import { getDocumentCharLimitErrorData } from '@/server/services/document/writeLimit';
+import { getDocumentSizeLimitErrorData } from '@/server/services/document/writeLimit';
 import { persistPageState, resolveRoomAccess } from '@/server/services/pageCollab';
 import type { PageCollabCrdt } from '@/server/services/pageCollab/crdt';
 import {
@@ -13,7 +13,8 @@ import {
   PageRoomNotAllowedError,
 } from '@/server/services/pageCollab/persist';
 import { fromBase64 } from '@/server/services/pageCollab/roomClient';
-import { buildPageSeed, getPageRoomStatus } from '@/server/services/pageCollab/seed';
+import { buildPageSeed, getPageRoomStatus, type PageSeed } from '@/server/services/pageCollab/seed';
+import { getStoredPageSize } from '@/server/services/pageCollab/size';
 
 const log = debug('lobe-server:agent:document-collab');
 
@@ -35,9 +36,15 @@ export async function documentSeed(c: Context): Promise<Response> {
   const documentId = c.req.query('documentId');
   if (!documentId) return c.json({ code: 'INVALID', error: 'documentId is required' }, 400);
 
-  const seed = await buildPageSeed(await getServerDB(), documentId, roomCrdtOfRequest(c));
+  const seed = await buildPageSeed(await getServerDB(), documentId, roomCrdtOfRequest(c), {
+    roomCapBytes: roomCapBytesOfRequest(c),
+  });
   if (seed.status === 'not_found') {
     return c.json({ code: 'DOCUMENT_NOT_FOUND', error: 'Document not found' }, 404);
+  }
+  if (seed.status === 'too_large') {
+    // The code the room already reads as "too large to collaborate" (gateway #41).
+    return c.json({ code: 'DOC_TOO_LARGE', error: seedRefusalMessage(seed) }, 413);
   }
   if (seed.status === 'busy') {
     // The room reads anything but not-found and not-allowed as "try again later".
@@ -53,6 +60,39 @@ export async function documentSeed(c: Context): Promise<Response> {
     headers: { 'Content-Type': 'application/octet-stream', 'X-Workspace-Id': seed.workspaceId },
   });
 }
+
+const seedRefusalMessage = (seed: Extract<PageSeed, { status: 'too_large' }>) => {
+  switch (seed.reason) {
+    case 'room_cap': {
+      return `The page would take about ${seed.estimatedRoomBytes} bytes, over the room's ${seed.roomCapBytes}`;
+    }
+    case 'size_blocked': {
+      return "The page is past its plan's size limit; it is edited without a room";
+    }
+    case 'single_writer': {
+      return 'The page is being edited without a room after leaving its blocked room';
+    }
+  }
+};
+
+/**
+ * The stored page's size against its plan. A clean room blocked by the size
+ * limit has nothing to project, so it asks here to learn of a plan upgrade.
+ */
+export async function documentSize(c: Context): Promise<Response> {
+  const documentId = c.req.query('documentId');
+  if (!documentId) return c.json({ code: 'INVALID', error: 'documentId is required' }, 400);
+
+  const size = await getStoredPageSize(await getServerDB(), documentId);
+  if (!size) return c.json({ code: 'DOCUMENT_NOT_FOUND', error: 'Document not found' }, 404);
+  return c.json({ size });
+}
+
+/** The cap of the room asking for a seed, in bytes; `undefined` when it sent none or no size. */
+const roomCapBytesOfRequest = (c: Context): number | undefined => {
+  const value = Number(c.req.header('X-Room-Cap-Bytes'));
+  return Number.isSafeInteger(value) && value > 0 ? value : undefined;
+};
 
 /** A Loro room (document-room Worker) tags its calls; a Yjs room sends nothing. */
 const roomCrdtOfRequest = (c: Context): PageCollabCrdt =>
@@ -254,7 +294,8 @@ export async function documentProjection(c: Context): Promise<Response> {
       saveSource: 'autosave',
     });
     if (!projected) return c.json({ code: 'DOCUMENT_NOT_FOUND', error: 'Document not found' }, 404);
-    return c.json({ ok: true });
+    // The room keeps the latest size and relays it to the people editing (`doc_size`).
+    return c.json({ ok: true, size: projected.size });
   } catch (error) {
     log('projection failed for %s (epoch %s): %O', documentId, epoch, error);
     if (error instanceof PageRoomNotAllowedError) {
@@ -265,9 +306,9 @@ export async function documentProjection(c: Context): Promise<Response> {
     }
     // The room grew the page past its plan's limit. The stored page keeps its
     // last accepted version; the room relays the refusal to the people editing.
-    const charLimit = getDocumentCharLimitErrorData(error);
-    if (charLimit) {
-      return c.json({ ...charLimit, error: (error as Error).message }, 422);
+    const sizeLimit = getDocumentSizeLimitErrorData(error);
+    if (sizeLimit) {
+      return c.json({ ...sizeLimit, error: (error as Error).message }, 422);
     }
     console.error('[document-projection] failed for %s:', documentId, error);
     return c.json({ code: 'INTERNAL', error: (error as Error).message }, 500);

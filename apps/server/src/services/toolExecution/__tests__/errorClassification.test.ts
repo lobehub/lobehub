@@ -2,8 +2,8 @@ import { TRPCError } from '@trpc/server';
 import { describe, expect, it } from 'vitest';
 
 import {
-  formatDocumentCharLimitMessage,
   formatDocumentCountLimitMessage,
+  formatDocumentSizeLimitMessage,
 } from '@/server/services/document/writeLimit';
 
 import { classifyToolError, getToolAccessDeniedError } from '../errorClassification';
@@ -29,9 +29,9 @@ describe('classifyToolError', () => {
 
   it('classifies a refused document write as replan and keeps the numbers', () => {
     const error = new TRPCError({
-      cause: { data: { actual: 123456, code: 'DocumentCharLimitExceeded', limit: 100000 } },
+      cause: { data: { bodyBytes: 123456, code: 'DocumentSizeLimitExceeded', limit: 100000 } },
       code: 'BAD_REQUEST',
-      message: formatDocumentCharLimitMessage({ actual: 123456, limit: 100000, plan: 'free' }),
+      message: formatDocumentSizeLimitMessage({ bodyBytes: 123456, limit: 100000, plan: 'free' }),
     });
 
     const result = classifyToolError(error);
@@ -59,7 +59,7 @@ describe('classifyToolError', () => {
   it('reads the code of an error a builtin runtime wrapped as its body', () => {
     const body = new TRPCError({
       code: 'BAD_REQUEST',
-      message: formatDocumentCharLimitMessage({ actual: 123456, limit: 100000 }),
+      message: formatDocumentSizeLimitMessage({ bodyBytes: 123456, limit: 100000 }),
     });
 
     const result = classifyToolError({ body, message: body.message, type: 'PluginServerError' });

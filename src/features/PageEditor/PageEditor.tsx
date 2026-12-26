@@ -8,7 +8,6 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import PageEditorSkeleton from '@/components/Skeleton/PageEditor';
 import { PAGE_COLUMN_WIDTH } from '@/const/layoutTokens';
 import type { ComposerTarget } from '@/features/Conversation/types';
-import CharLimitBanner from '@/features/EditorCanvas/CharLimitBanner';
 import DiffAllToolbar from '@/features/EditorCanvas/DiffAllToolbar';
 import PageMetaBar from '@/features/PageEditor/PageMetaBar';
 import WideScreenContainer from '@/features/WideScreenContainer';
@@ -21,6 +20,7 @@ import { StyleSheet } from '@/utils/styles';
 import { focusEditorAtBlankPoint } from './blankAreaClick';
 import CollabBlockedBanner from './collab/CollabBlockedBanner';
 import { useLoroCollab } from './collab/loroCollab';
+import RoomSizeLimitBanner from './collab/RoomSizeLimitBanner';
 import { usePageCollabEligible, usePageCollabEnabled } from './collab/usePageCollab';
 import { usePageContentTypography } from './contentTypography/usePageContentTypography';
 import DocumentComments from './DocumentComments';
@@ -103,6 +103,13 @@ const styles = StyleSheet.create({
   // side gutters; on a phone they would take a third of the width.
   editorContentMobile: {
     position: 'relative',
+  },
+  // One pinned slot for the notices over the body: pinned one by one, they
+  // stick at the same top and cover each other once the body scrolls.
+  stickyNotices: {
+    insetBlockStart: 0,
+    position: 'sticky',
+    zIndex: 2,
   },
 });
 
@@ -432,9 +439,13 @@ const PageEditorCanvas = memo<PageEditorCanvasProps>((props) => {
               {/* Prominent in-body notice when another member holds the lock; the
                   compact status badge lives in the Header (EditingIndicator). */}
               <LockedAlert />
-              {/* Plan page-size limit: refused-save notice and near-limit warning. */}
-              <CharLimitBanner sticky documentId={documentId} />
-              <CollabBlockedBanner />
+              {/* Plan page-size limit past the limit (below it the header shows usage),
+                  stacked over the room's notice. A block box, so the banners'
+                  margins collapse as they did side by side. */}
+              <div style={styles.stickyNotices}>
+                <RoomSizeLimitBanner documentId={documentId} />
+                <CollabBlockedBanner />
+              </div>
               <EditorCanvas askCopilotTarget={askCopilotTarget} />
               {!mobile && <BlockCommentMarker hostRef={editorContentRef} />}
               {documentId && <DocumentLikes documentId={documentId} key={documentId} />}

@@ -5,7 +5,7 @@ import { AgentDocumentModel } from '@/database/models/agentDocuments';
 import { DOCUMENT_FOLDER_TYPE } from '@/database/schemas';
 
 import { getAgentDocumentContentType } from '../agentDocuments/contentFormat';
-import { assertDocumentWriteWithinLimit } from '../document/writeLimit';
+import { assertDocumentWriteWithinSizeLimit } from '../document/writeLimit';
 import { FileService } from '../file';
 import { writePageBodyThroughRoom } from '../pageCollab/bodyWriter';
 import type { AgentDocumentVfsDeps } from './deps';
@@ -99,8 +99,8 @@ export class AgentDocumentVfsService {
     this.agentDocumentModel = new AgentDocumentModel(db, userId, workspaceId);
     this.skillMount = createSkillMount(db, userId, workspaceId);
     this.deps = {
-      assertWithinCharLimit: (params) =>
-        assertDocumentWriteWithinLimit({ ...params, userId, workspaceId }),
+      assertWithinSizeLimit: (params) =>
+        assertDocumentWriteWithinSizeLimit({ ...params, userId, workspaceId }),
       agentDocumentModel: this.agentDocumentModel,
       getFileService: () => this.fileService,
       skillMount: this.skillMount,
