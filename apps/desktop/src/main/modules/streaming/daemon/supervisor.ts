@@ -1,0 +1,172 @@
+import type { DesktopConsentResult } from '../consent/desktopConsent';
+import type { PublishingSessionInfo } from '../consent/publishingPresence';
+import type { UnattendedViewer } from '../consent/unattendedViewers';
+import type { JsonLink } from './jsonSocket';
+import {
+  type AppToDaemon,
+  type DaemonGatewayConfig,
+  type DaemonToApp,
+  STREAM_DAEMON_PROTOCOL,
+} from './protocol';
+
+type DaemonLink = JsonLink<DaemonToApp, AppToDaemon>;
+
+export interface StreamDaemonSupervisorDeps {
+  /** What the daemon must report to count as this app's: the bundle it was started from. */
+  appVersion: string;
+  authorize: (
+    viewerDeviceId: string,
+    viewerName: string,
+    credential: string | undefined,
+  ) => Promise<DesktopConsentResult>;
+  connect: () => Promise<DaemonLink | undefined>;
+  log: (message: string) => void;
+  onLocalNetworkDenied: () => void;
+  onPublishing: (sessions: PublishingSessionInfo[]) => void;
+  /** How long to wait between connection attempts. */
+  retryDelayMs?: number;
+  spawn: () => void;
+  /** How long a spawned daemon may take to listen before it is spawned again. */
+  spawnTimeoutMs?: number;
+}
+
+/**
+ * The app's side of the stream host daemon: finds the running daemon or starts one, keeps it fed
+ * with the sign-in and the unattended viewers, answers its consent requests, mirrors its sessions
+ * into the streaming indicator, and tells it on quit whether the app is coming back. A daemon
+ * started from other code is asked to retire; it exits once idle and the next one is current.
+ */
+export class StreamDaemonSupervisor {
+  private config?: DaemonGatewayConfig;
+  private link?: DaemonLink;
+  private quitting = false;
+  private ready = false;
+  private retryTimer?: NodeJS.Timeout;
+  private spawnedAt?: number;
+  private started = false;
+  private viewers?: Record<string, UnattendedViewer>;
+
+  constructor(private readonly deps: StreamDaemonSupervisorDeps) {}
+
+  /** Whether stream opens currently reach the daemon. */
+  get isReady() {
+    return this.ready;
+  }
+
+  start() {
+    if (this.started) return;
+    this.started = true;
+    void this.attempt();
+  }
+
+  setGateway(config: DaemonGatewayConfig | undefined) {
+    this.config = config;
+    this.link?.send({ config, type: 'gateway' });
+  }
+
+  setViewers(viewers: Record<string, UnattendedViewer>) {
+    this.viewers = viewers;
+    this.link?.send({ type: 'viewers', viewers });
+  }
+
+  endSession(sessionId: string) {
+    this.link?.send({ sessionId, type: 'end-session' });
+  }
+
+  /** On quit: `restarting` keeps the daemon's sessions for the app that comes back. */
+  prepareQuit(restarting: boolean) {
+    if (this.quitting) return;
+    this.quitting = true;
+    clearTimeout(this.retryTimer);
+    if (this.link) {
+      this.link.send({ type: restarting ? 'keep' : 'stop' });
+      return;
+    }
+    // Not attached (yet): a daemon left by the previous app would stream on without the user.
+    if (restarting) return;
+    void this.deps.connect().then((link) => {
+      link?.send({ type: 'stop' });
+      link?.close();
+    });
+  }
+
+  private async attempt() {
+    if (this.quitting || this.link) return;
+    const link = await this.deps.connect();
+    if (this.quitting) {
+      link?.close();
+      return;
+    }
+    if (link) {
+      this.attach(link);
+      return;
+    }
+    const timeout = this.deps.spawnTimeoutMs ?? 5000;
+    if (this.spawnedAt === undefined || Date.now() - this.spawnedAt > timeout) {
+      this.deps.log('no stream host daemon listening, starting one');
+      this.spawnedAt = Date.now();
+      this.deps.spawn();
+    }
+    this.retry();
+  }
+
+  private retry() {
+    clearTimeout(this.retryTimer);
+    this.retryTimer = setTimeout(() => void this.attempt(), this.deps.retryDelayMs ?? 250);
+  }
+
+  private attach(link: DaemonLink) {
+    this.link = link;
+    this.spawnedAt = undefined;
+    link.onMessage((message) => this.onMessage(link, message));
+    link.onClose(() => this.detach(link));
+    link.send({
+      appVersion: this.deps.appVersion,
+      protocol: STREAM_DAEMON_PROTOCOL,
+      type: 'hello',
+    });
+    if (this.config) link.send({ config: this.config, type: 'gateway' });
+    if (this.viewers) link.send({ type: 'viewers', viewers: this.viewers });
+  }
+
+  private onMessage(link: DaemonLink, message: DaemonToApp) {
+    switch (message.type) {
+      case 'welcome': {
+        if (message.protocol !== STREAM_DAEMON_PROTOCOL) return; // It retires and hangs up.
+        if (message.daemonVersion !== this.deps.appVersion) {
+          this.deps.log(`stream host daemon ${message.daemonVersion} is outdated, retiring it`);
+          link.send({ type: 'retire' });
+        }
+        return;
+      }
+      case 'gateway-status': {
+        this.ready = message.ready;
+        return;
+      }
+      case 'consent-request': {
+        void this.deps
+          .authorize(message.viewerDeviceId, message.viewerName, message.credential)
+          .catch(() => ({ granted: false }) as DesktopConsentResult)
+          .then((result) =>
+            link.send({ ...result, requestId: message.requestId, type: 'consent-result' }),
+          );
+        return;
+      }
+      case 'publishing': {
+        this.deps.onPublishing(message.sessions);
+        return;
+      }
+      case 'local-network-denied': {
+        this.deps.onLocalNetworkDenied();
+      }
+    }
+  }
+
+  private detach(link: DaemonLink) {
+    if (link !== this.link) return;
+    this.link = undefined;
+    this.ready = false;
+    this.deps.onPublishing([]);
+    if (!this.quitting) this.retry();
+  }
+}

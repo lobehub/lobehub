@@ -121,6 +121,8 @@ export interface ElectronMainStore {
    * Device streaming, publisher side: viewer devices allowed to stream this Mac's desktop without
    * the consent dialog, by device id. Only a SHA-256 of each viewer's credential is kept.
    */
+  /** Publish from the stream host daemon so streaming sessions outlive app updates (opt-in). */
+  streamingHostDaemon: boolean;
   streamingUnattendedViewers: Record<string, { grantedAt: number; hash: string; name: string }>;
   /**
    * Device streaming, viewer side: the unattended credential each publisher Mac issued to this

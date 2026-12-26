@@ -12,6 +12,8 @@ import {
   type StartupUpdateOutcome,
   type StartupUpdateProgress,
 } from '@/const/shell';
+import { daemonFiles, pinnedDaemonCore } from '@/modules/streaming/daemon/files';
+import { markAppRestarting } from '@/modules/streaming/daemon/quitIntent';
 import { coerceStoredUpdateChannel, UPDATE_CHANNEL } from '@/modules/updater/configs';
 import { createLogger } from '@/utils/logger';
 
@@ -127,7 +129,14 @@ export class CoreUpdateManager {
 
   private get keepVersions() {
     const { current, previous, staged } = this.pointer;
-    return [current, previous, staged, this.runningVersion].filter((v): v is string => !!v);
+    // The stream host daemon forks its own core's stream host for every new session.
+    const daemonCore = pinnedDaemonCore(
+      daemonFiles(electronApp.getPath('userData')).status,
+      path.join(this.otaRoot, 'cores'),
+    );
+    return [current, previous, staged, this.runningVersion, daemonCore].filter(
+      (v): v is string => !!v,
+    );
   }
 
   initialize = () => {
@@ -550,6 +559,7 @@ export class CoreUpdateManager {
 
   private relaunchIntoCore() {
     logger.info(`Relaunching into core ${this.pointer.current}`);
+    markAppRestarting();
     this.app.updaterManager?.captureRestoreRoute();
     this.app.isQuiting = true;
     electronApp.releaseSingleInstanceLock();

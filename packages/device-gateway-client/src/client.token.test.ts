@@ -204,4 +204,38 @@ describe('GatewayClient JWT expiry helpers and async getToken', () => {
       await asyncClient.disconnect();
     });
   });
+
+  describe('credentials', () => {
+    it('reports the sign-in and every new token', async () => {
+      const first = makeJwt({ exp: Math.floor(Date.now() / 1000) + 600, sub: 'u1' });
+      const fresh = makeJwt({ exp: Math.floor(Date.now() / 1000) + 1200, sub: 'u1' });
+      const client = new GatewayClient({
+        gatewayUrl: 'https://gw.example',
+        getToken: async () => fresh,
+        serverUrl: 'https://app.example',
+        token: first,
+        userId: 'u1',
+      });
+      const changed = vi.fn();
+      client.on('token_changed', changed);
+      expect(client.credentials).toEqual({
+        gatewayUrl: 'https://gw.example',
+        serverUrl: 'https://app.example',
+        token: first,
+        userId: 'u1',
+      });
+
+      const connecting = client.connect();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(changed).toHaveBeenCalledWith(fresh);
+      expect(client.credentials.token).toBe(fresh);
+
+      client.updateToken(fresh);
+      expect(changed).toHaveBeenCalledTimes(1);
+      client.updateToken('next');
+      expect(changed).toHaveBeenLastCalledWith('next');
+      void client.disconnect();
+      await connecting.catch(() => {});
+    });
+  });
 });

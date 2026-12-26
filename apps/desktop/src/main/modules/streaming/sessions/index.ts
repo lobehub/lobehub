@@ -1,8 +1,10 @@
 import { existsSync } from 'node:fs';
+import path from 'node:path';
 
-import type { DeviceCapabilities, GatewayClient } from '@lobechat/device-gateway-client';
+import type { GatewayClient } from '@lobechat/device-gateway-client';
 import {
   app,
+  app as electronApp,
   BrowserWindow,
   dialog,
   Menu,
@@ -14,6 +16,7 @@ import {
   type WebContents,
 } from 'electron';
 
+import { mainDir } from '@/const/dir';
 import type { App } from '@/core/App';
 import { createLogger } from '@/utils/logger';
 import { relaunchApp } from '@/utils/relaunchApp';
@@ -23,10 +26,21 @@ import {
   CONSENT_BUTTONS,
   createDesktopAuthorizer,
 } from '../consent/desktopConsent';
-import { type PresenceTray, PublishingPresence } from '../consent/publishingPresence';
+import {
+  type PresenceTray,
+  PublishingPresence,
+  type PublishingSessionInfo,
+} from '../consent/publishingPresence';
 import { UnattendedViewers } from '../consent/unattendedViewers';
 import { ViewerCredentials } from '../consent/viewerCredentials';
+import { daemonFiles } from '../daemon/files';
+import { connectJson } from '../daemon/jsonSocket';
+import { followSignIn } from '../daemon/signInFollower';
+import { daemonIdentity, spawnStreamDaemon } from '../daemon/spawnDaemon';
+import { StreamDaemonSupervisor } from '../daemon/supervisor';
 import { forkStreamHost } from '../host/hostProcess';
+import { STREAM_TOOLS_DIR_ENV } from '../host/shellModules';
+import { streamingCapabilities } from './capabilities';
 import { createLocalNetworkNotice } from './localNetworkRecovery';
 import { LocalSessions } from './localSessions';
 import { PortalViewers } from './portalViewers';
@@ -37,20 +51,6 @@ import { openViewerWindow } from './viewerWindow';
 const logger = createLogger('streaming:sessions');
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
-
-/**
- * What this machine can publish. Every Desktop can view; publishing needs macOS, and Simulators
- * need CoreSimulator (installed with Xcode).
- */
-export const streamingCapabilities = (): DeviceCapabilities => {
-  const mac = process.platform === 'darwin';
-  return {
-    streaming: {
-      desktop: mac,
-      simulator: mac && existsSync('/Library/Developer/PrivateFrameworks/CoreSimulator.framework'),
-    },
-  };
-};
 
 /**
  * The consent dialog, as a sheet on a small always-on-top window of its own so it shows over
@@ -146,6 +146,12 @@ const createPresenceTray = (): PresenceTray => {
   };
 };
 
+/** Opt-in while it is new: publish from the stream host daemon so sessions outlive app updates. */
+export const streamDaemonEnabled = (app: App) =>
+  process.platform === 'darwin' &&
+  (process.env.LOBEHUB_STREAM_DAEMON === '1' ||
+    app.storeManager.get('streamingHostDaemon', false) === true);
+
 /**
  * Device streaming in the main process: the sessions over the personal gateway connection, and
  * what they need from Electron — the desktop consent dialog, unattended credentials kept in the
@@ -157,6 +163,10 @@ export class StreamingRuntime {
   readonly unattendedViewers: UnattendedViewers;
   private readonly portalViewers: PortalViewers;
   readonly viewerKeyboard: ViewerKeyboard;
+  /** Publishes this Mac from outside the app when enabled; the app's own sessions are the fallback. */
+  private readonly daemon?: StreamDaemonSupervisor;
+  private appPublishing: PublishingSessionInfo[] = [];
+  private daemonPublishing: PublishingSessionInfo[] = [];
 
   constructor(private readonly app: App) {
     const store = app.storeManager;
@@ -165,7 +175,10 @@ export class StreamingRuntime {
 
     this.unattendedViewers = new UnattendedViewers({
       read: () => store.get('streamingUnattendedViewers', {}),
-      write: (value) => store.set('streamingUnattendedViewers', value),
+      write: (value) => {
+        store.set('streamingUnattendedViewers', value);
+        this.daemon?.setViewers(value);
+      },
     });
     const viewerCredentials = new ViewerCredentials(
       {
@@ -193,7 +206,10 @@ export class StreamingRuntime {
             ? menuT('streaming.connected', { minutes, viewer })
             : menuT('streaming.viewing', { minutes, source, viewer }),
       },
-      onDisconnect: (sessionId) => this.sessions.close(sessionId, 'disconnected_on_host'),
+      onDisconnect: (sessionId) => {
+        this.sessions.close(sessionId, 'disconnected_on_host');
+        this.daemon?.endSession(sessionId);
+      },
       // The display must stay on to be captured; this also keeps the system awake.
       power: {
         start: () => powerSaveBlocker.start('prevent-display-sleep'),
@@ -202,23 +218,30 @@ export class StreamingRuntime {
     });
 
     const notifyLocalNetworkDenied = createLocalNetworkNotice({
-      relaunch: () => relaunchApp(app),
+      // A fresh process picks up the Local Network decision; the daemon must be one too.
+      relaunch: () => relaunchApp(app, { restartStreamHost: true }),
       t: dialogT,
     });
 
+    const authorizeDesktop = createDesktopAuthorizer({
+      ask: (viewerName) =>
+        askDesktopConsent((signal) => showConsentDialog(dialogT, viewerName, signal)),
+      viewers: this.unattendedViewers,
+    });
+    const showPresence = () => presence.update([...this.appPublishing, ...this.daemonPublishing]);
+
     this.sessions = new StreamingSessionManager({
-      authorizeDesktop: createDesktopAuthorizer({
-        ask: (viewerName) =>
-          askDesktopConsent((signal) => showConsentDialog(dialogT, viewerName, signal)),
-        viewers: this.unattendedViewers,
-      }),
+      authorizeDesktop,
       createHost: forkStreamHost,
       log: (message) => logger.info(message),
       onEnded: (sessionId, reason) => logger.info(`stream session ${sessionId} ended: ${reason}`),
       onLocalNetworkDenied: (role) => {
         if (role === 'publisher') notifyLocalNetworkDenied();
       },
-      onPublishingChanged: (sessions) => presence.update(sessions),
+      onPublishingChanged: (sessions) => {
+        this.appPublishing = sessions;
+        showPresence();
+      },
       viewerCredentials: {
         get: (publisherDeviceId) => viewerCredentials.get(publisherDeviceId),
         save: (publisherDeviceId, credential) => {
@@ -228,6 +251,39 @@ export class StreamingRuntime {
         },
       },
     });
+
+    const daemonScript = path.join(mainDir, '../streamHost/streamDaemon.js');
+    if (streamDaemonEnabled(app) && existsSync(daemonScript)) {
+      const userDataDir = electronApp.getPath('userData');
+      const identity = daemonIdentity(electronApp.getVersion(), daemonScript);
+      this.daemon = new StreamDaemonSupervisor({
+        appVersion: identity,
+        authorize: authorizeDesktop,
+        connect: () => connectJson(daemonFiles(userDataDir).socket),
+        log: (message) => logger.info(message),
+        onLocalNetworkDenied: notifyLocalNetworkDenied,
+        onPublishing: (sessions) => {
+          this.daemonPublishing = sessions;
+          showPresence();
+        },
+        spawn: () =>
+          spawnStreamDaemon(
+            daemonScript,
+            {
+              shellNodeModules: electronApp.isPackaged
+                ? path.join(electronApp.getAppPath(), 'node_modules')
+                : undefined,
+              toolsDir:
+                process.env[STREAM_TOOLS_DIR_ENV] ?? path.join(userDataDir, 'streaming-tools'),
+              userDataDir,
+              version: identity,
+            },
+            (message) => logger.warn(message),
+          ),
+      });
+      this.daemon.setViewers(store.get('streamingUnattendedViewers', {}));
+      this.daemon.start();
+    }
 
     this.viewerKeyboard = createViewerKeyboard<Menu>({
       buildViewerMenu: () => {
@@ -257,8 +313,13 @@ export class StreamingRuntime {
     });
   }
 
+  /** On quit: an app restart keeps the daemon's sessions, a user quit ends them. */
+  prepareQuit(restarting: boolean) {
+    this.daemon?.prepareQuit(restarting);
+  }
+
   /** Binds streaming to the personal gateway connection `client`. */
-  serve(client: GatewayClient) {
+  serve(client: GatewayClient, connectionStatus: () => string | undefined = () => undefined) {
     client.setCapabilities(streamingCapabilities());
     this.sessions.attachGateway({
       get connected() {
@@ -267,6 +328,10 @@ export class StreamingRuntime {
       onStreamSignal: (listener) => client.on('stream_signal', listener),
       sendStreamSignal: (signal) => client.sendStreamSignal(signal),
     });
+    // The stream host daemon connects as this device with the same sign-in.
+    const daemon = this.daemon;
+    if (daemon)
+      followSignIn(client, { connectionStatus, setGateway: (config) => daemon.setGateway(config) });
     // `disconnected` is final (sign-out, manual disconnect); a network drop reports `reconnecting`
     // and leaves the peer-to-peer sessions running.
     client.on('status_changed', (status) => {

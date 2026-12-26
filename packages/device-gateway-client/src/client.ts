@@ -263,6 +263,19 @@ export class GatewayClient extends EventEmitter {
     return this.connectionId;
   }
 
+  /**
+   * The sign-in this client connects with, for a sibling connection of the same device (the
+   * desktop's stream host). `token_changed` reports each new token.
+   */
+  get credentials(): { gatewayUrl: string; serverUrl?: string; token: string; userId?: string } {
+    return {
+      gatewayUrl: this.gatewayUrl,
+      serverUrl: this.serverUrl,
+      token: this.token,
+      userId: this.userId,
+    };
+  }
+
   override on<K extends keyof GatewayClientEvents>(
     event: K,
     listener: GatewayClientEvents[K],
@@ -282,7 +295,13 @@ export class GatewayClient extends EventEmitter {
    * Call this after refreshing an expired JWT, then call `reconnect()`.
    */
   updateToken(token: string): void {
+    this.setToken(token);
+  }
+
+  private setToken(token: string) {
+    if (token === this.token) return;
     this.token = token;
+    this.emit('token_changed', token);
   }
 
   /**
@@ -460,7 +479,7 @@ export class GatewayClient extends EventEmitter {
       if (attemptId !== this.connectAttemptId || this.intentionalDisconnect) return;
 
       if (freshToken) {
-        this.token = freshToken;
+        this.setToken(freshToken);
       } else if (!this.token || isJwtExpired(this.token)) {
         this.logger.warn(
           'Skipping WebSocket connect: auth token is missing or expired and getToken did not return a fresh token',

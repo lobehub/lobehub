@@ -1,7 +1,7 @@
-// Entry of the stream host utility process: owns capture, encoding, input injection and the P2P
-// sessions so none of that per-frame work runs on Electron's main thread. Started by the main
-// process; talks to it over process.parentPort (commands, signaling) and to a viewer window over a
-// MessagePort it is handed.
+// Entry of the stream host process: owns capture, encoding, input injection and the P2P sessions so
+// none of that per-frame work runs on Electron's main thread. Started by the main process as a
+// utility process, or by the stream host daemon as a Node child; talks to its parent over
+// `parentChannel` (commands, signaling) and to a viewer window over a MessagePort it is handed.
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,6 +22,7 @@ import {
   type SignalMessage,
 } from '../transport/signaling';
 import { prepareTurn } from '../transport/turnTunnel';
+import { parentChannel } from './hostChannel';
 import type { HostCommand, HostEvent } from './hostCommands';
 import { type ConsentAnswer, PublisherController } from './publisherController';
 import { STREAM_TOOLS_DIR_ENV } from './shellModules';
@@ -33,7 +34,8 @@ let viewerPort: MessagePortMain | undefined;
 const resources: Array<{ close: () => void }> = [];
 const signalListeners = new Set<(message: SignalMessage) => void>();
 
-const emit = (event: HostEvent) => process.parentPort.postMessage(event);
+const parent = parentChannel();
+const emit = (event: HostEvent) => parent.post(event);
 
 const localNetwork = createLocalNetworkWatch(() => {
   console.warn('[streamHost] ICE candidate unreachable (EHOSTUNREACH)');
@@ -175,18 +177,17 @@ const startViewer = (
 // Binding the loopback socket is asynchronous. Preserve IPC order so the first offer
 // and trickled candidates cannot arrive before the peer has subscribed.
 let commands = Promise.resolve();
-process.parentPort.on('message', (event) => {
-  commands = commands.then(() => handleCommand(event));
+parent.onCommand((command: HostCommand, ports) => {
+  commands = commands.then(() => handleCommand(command, ports));
 });
 
-async function handleCommand(event: Electron.MessageEvent) {
-  const command = event.data as HostCommand;
+async function handleCommand(command: HostCommand, ports: MessagePortMain[]) {
   try {
     switch (command.type) {
       case 'attach-viewer': {
         // Not started here: the port queues the window's hello until the viewer role listens.
         viewerPort?.close();
-        viewerPort = event.ports[0];
+        viewerPort = ports[0];
         break;
       }
       case 'start-loopback': {
