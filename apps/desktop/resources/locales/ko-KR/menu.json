@@ -20,7 +20,6 @@
   "dev.openUpdaterCacheDir": "업데이터 캐시 열기",
   "dev.openUserDataDir": "사용자 데이터 열기",
   "dev.permissions.accessibility.request": "접근성 권한 요청",
-  "dev.permissions.fullDisk.open": "전체 디스크 접근 설정 열기",
   "dev.permissions.fullDisk.request": "전체 디스크 접근 권한 요청",
   "dev.permissions.microphone.request": "마이크 권한 요청",
   "dev.permissions.notification.request": "알림 권한 요청",

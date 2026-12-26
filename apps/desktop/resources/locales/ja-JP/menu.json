@@ -20,7 +20,6 @@
   "dev.openUpdaterCacheDir": "アップデーターキャッシュを開く",
   "dev.openUserDataDir": "ユーザーデータを開く",
   "dev.permissions.accessibility.request": "アクセシビリティ権限をリクエスト",
-  "dev.permissions.fullDisk.open": "フルディスクアクセス設定を開く",
   "dev.permissions.fullDisk.request": "フルディスクアクセス権限をリクエスト",
   "dev.permissions.microphone.request": "マイク権限をリクエスト",
   "dev.permissions.notification.request": "通知権限をリクエスト",

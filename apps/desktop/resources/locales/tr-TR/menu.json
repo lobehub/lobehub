@@ -20,7 +20,6 @@
   "dev.openUpdaterCacheDir": "Güncelleyici Önbelleğini Aç",
   "dev.openUserDataDir": "Kullanıcı Verilerini Aç",
   "dev.permissions.accessibility.request": "Erişilebilirlik İzni İste",
-  "dev.permissions.fullDisk.open": "Tam Disk Erişimi Ayarlarını Aç",
   "dev.permissions.fullDisk.request": "Tam Disk Erişimi İzni İste",
   "dev.permissions.microphone.request": "Mikrofon İzni İste",
   "dev.permissions.notification.request": "Bildirim İzni İste",

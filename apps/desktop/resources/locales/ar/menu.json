@@ -20,7 +20,6 @@
   "dev.openUpdaterCacheDir": "فتح ذاكرة التخزين المؤقت للمحدث",
   "dev.openUserDataDir": "فتح بيانات المستخدم",
   "dev.permissions.accessibility.request": "طلب إذن الوصول",
-  "dev.permissions.fullDisk.open": "فتح إعدادات الوصول الكامل إلى القرص",
   "dev.permissions.fullDisk.request": "طلب إذن الوصول الكامل إلى القرص",
   "dev.permissions.microphone.request": "طلب إذن الميكروفون",
   "dev.permissions.notification.request": "طلب إذن الإشعارات",

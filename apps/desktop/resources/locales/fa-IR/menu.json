@@ -20,7 +20,6 @@
   "dev.openUpdaterCacheDir": "باز کردن کش به‌روزرسان",
   "dev.openUserDataDir": "باز کردن داده‌های کاربر",
   "dev.permissions.accessibility.request": "درخواست دسترسی به قابلیت‌های دسترسی",
-  "dev.permissions.fullDisk.open": "باز کردن تنظیمات دسترسی کامل به دیسک",
   "dev.permissions.fullDisk.request": "درخواست دسترسی کامل به دیسک",
   "dev.permissions.microphone.request": "درخواست دسترسی به میکروفون",
   "dev.permissions.notification.request": "درخواست دسترسی به اعلان‌ها",

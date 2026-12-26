@@ -20,7 +20,6 @@
   "dev.openUpdaterCacheDir": "Updater-cache openen",
   "dev.openUserDataDir": "Gebruikersgegevens openen",
   "dev.permissions.accessibility.request": "Toegankelijkheidsmachtiging aanvragen",
-  "dev.permissions.fullDisk.open": "Instellingen voor volledige schijf toegang openen",
   "dev.permissions.fullDisk.request": "Machtiging voor volledige schijf toegang aanvragen",
   "dev.permissions.microphone.request": "Microfoonmachtiging aanvragen",
   "dev.permissions.notification.request": "Machtiging voor meldingen aanvragen",

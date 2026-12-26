@@ -20,7 +20,6 @@
   "dev.openUpdaterCacheDir": "Mở Bộ Nhớ Đệm Cập Nhật",
   "dev.openUserDataDir": "Mở Thư Mục Dữ Liệu Người Dùng",
   "dev.permissions.accessibility.request": "Yêu Cầu Quyền Truy Cập Trợ Năng",
-  "dev.permissions.fullDisk.open": "Mở Cài Đặt Truy Cập Ổ Đĩa Toàn Bộ",
   "dev.permissions.fullDisk.request": "Yêu Cầu Quyền Truy Cập Ổ Đĩa Toàn Bộ",
   "dev.permissions.microphone.request": "Yêu Cầu Quyền Sử Dụng Micro",
   "dev.permissions.notification.request": "Yêu Cầu Quyền Thông Báo",

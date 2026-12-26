@@ -20,7 +20,6 @@
   "dev.openUpdaterCacheDir": "Apri cache aggiornamenti",
   "dev.openUserDataDir": "Apri dati utente",
   "dev.permissions.accessibility.request": "Richiedi permesso di accessibilità",
-  "dev.permissions.fullDisk.open": "Apri impostazioni accesso completo al disco",
   "dev.permissions.fullDisk.request": "Richiedi permesso di accesso completo al disco",
   "dev.permissions.microphone.request": "Richiedi permesso microfono",
   "dev.permissions.notification.request": "Richiedi permesso notifiche",

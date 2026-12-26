@@ -20,7 +20,6 @@
   "dev.openUpdaterCacheDir": "Открыть кэш обновлений",
   "dev.openUserDataDir": "Открыть данные пользователя",
   "dev.permissions.accessibility.request": "Запросить разрешение на доступность",
-  "dev.permissions.fullDisk.open": "Открыть настройки полного доступа к диску",
   "dev.permissions.fullDisk.request": "Запросить разрешение на полный доступ к диску",
   "dev.permissions.microphone.request": "Запросить разрешение на использование микрофона",
   "dev.permissions.notification.request": "Запросить разрешение на уведомления",

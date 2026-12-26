@@ -21,7 +21,6 @@
   "dev.openUpdaterCacheDir": "打开更新缓存目录",
   "dev.openUserDataDir": "打开用户配置目录",
   "dev.permissions.accessibility.request": "请求辅助功能权限",
-  "dev.permissions.fullDisk.open": "打开「完全磁盘访问」设置…",
   "dev.permissions.fullDisk.request": "请求完全磁盘访问权限",
   "dev.permissions.microphone.request": "请求麦克风权限",
   "dev.permissions.notification.request": "请求通知权限",
