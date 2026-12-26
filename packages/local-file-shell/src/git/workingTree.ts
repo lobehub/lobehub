@@ -289,7 +289,7 @@ const readUntrackedAsPatch = async (
  */
 const runGitCaptureStream = (cwd: string, args: string[], timeoutMs: number): Promise<string> =>
   new Promise((resolve, reject) => {
-    const child = spawn('git', args, { cwd });
+    const child = spawn('git', args, { cwd, windowsHide: true });
     const stdoutChunks: Buffer[] = [];
     let stderrBuf = '';
     let timedOut = false;
