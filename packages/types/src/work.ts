@@ -395,7 +395,7 @@ export interface ArtboardWorkListItem extends WorkListBaseItem {
 }
 
 /**
- * A set of images an agent collected into one Work (the `lobe-work` tool). Its
+ * A set of images an agent collected into one Work (the `builtin-work` tool). Its
  * resource id is a generated `col_` id, so every create is a new collection. The
  * `works.url` column holds the cover image URL for list rows; the image list
  * lives in {@link CollectionWorkVersionMetadata}.

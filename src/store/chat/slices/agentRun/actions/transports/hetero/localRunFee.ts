@@ -62,11 +62,16 @@ export const shouldReportLocalRun = ({
   !context.isSubAgent &&
   context.orchestrationRole !== 'member';
 
-const unfundedRunFeeError = (): ChatMessageError => ({
-  body: {},
-  message: `response.${ChatErrorType.InsufficientBudgetForAgentRunFee}`,
-  type: ChatErrorType.InsufficientBudgetForAgentRunFee,
-});
+/** What the server refuses a run for; any other failure lets it start. */
+const REFUSALS = [
+  ChatErrorType.AgentConcurrencyLimitExceeded,
+  ChatErrorType.InsufficientBudgetForAgentRunFee,
+] as const;
+
+const toRefusal = (error: unknown): ChatMessageError | undefined => {
+  const type = REFUSALS.find((refusal) => refusal === (error as Error)?.message);
+  return type && { body: {}, message: `response.${type}`, type };
+};
 
 /**
  * Starts measuring a continuation, which holds no fee, beside the run: the CLI
@@ -90,8 +95,9 @@ const measureContinuation = async (
 };
 
 /**
- * Reports the run before it starts. Holds the fee, or returns the error to show when the server refuses it
- * because the balance cannot cover it; the CLI must not start then.
+ * Reports the run before it starts. Holds the fee, or returns the error to show when the server
+ * refuses the run because the balance cannot cover the fee or the Workspace already runs as many
+ * tasks at once as its plan allows; the CLI must not start then.
  *
  * Any other failure (a server without this endpoint, a network blip, a hold
  * slower than {@link LOCAL_RUN_FEE_HOLD_TIMEOUT_MS}) lets the run go ahead
@@ -137,8 +143,8 @@ export const claimLocalRunFee = async (
     claim.feeId = feeId;
     if (feeId && !abortSignal?.aborted) claim.heartbeat = startLocalRunHeartbeat(claim);
   } catch (error) {
-    if ((error as Error)?.message === ChatErrorType.InsufficientBudgetForAgentRunFee)
-      return unfundedRunFeeError();
+    const refusal = toRefusal(error);
+    if (refusal) return refusal;
     if (!abortSignal?.aborted)
       console.error('[HeterogeneousAgent] run fee hold failed; running without it:', error);
   }

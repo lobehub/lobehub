@@ -1,5 +1,6 @@
 #include <napi.h>
 
+#import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 
 #include <cmath>
@@ -553,13 +554,33 @@ Napi::Value ListWindowsJs(const Napi::CallbackInfo &info) {
   return out;
 }
 
-// windowFrame(id): { x, y, width, height } in global points, or null once the window is gone.
+// Fetch the title only for the periodic check, never for each pointer event.
 Napi::Value WindowFrameJs(const Napi::CallbackInfo &info) {
   Napi::Env env = info.Env();
   CGRect frame;
-  if (info.Length() < 1 || !info[0].IsNumber() || !WindowFrame(info[0].As<Napi::Number>().Uint32Value(), &frame))
+  std::optional<std::string> title;
+  const bool includeTitle = info.Length() > 1 && info[1].ToBoolean().Value();
+  if (info.Length() < 1 || !info[0].IsNumber() ||
+      !WindowFrame(info[0].As<Napi::Number>().Uint32Value(), &frame, includeTitle ? &title : nullptr))
     return env.Null();
-  return FrameToJs(env, frame);
+  Napi::Object result = FrameToJs(env, frame);
+  if (title) result.Set("title", *title);
+  return result;
+}
+
+// windowAtPoint(x, y): { id, app, frame } of the window on top at that global point, or null.
+Napi::Value WindowAtPointJs(const Napi::CallbackInfo &info) {
+  Napi::Env env = info.Env();
+  if (info.Length() < 2 || !info[0].IsNumber() || !info[1].IsNumber()) return env.Null();
+  WindowInfo window;
+  const CGPoint point = CGPointMake(info[0].As<Napi::Number>().DoubleValue(),
+                                    info[1].As<Napi::Number>().DoubleValue());
+  if (!WindowAtPoint(point, &window)) return env.Null();
+  Napi::Object result = Napi::Object::New(env);
+  result.Set("id", window.id);
+  result.Set("app", window.app);
+  result.Set("frame", FrameToJs(env, window.frame));
+  return result;
 }
 
 // focusWindow(id): whether the window was raised with its app brought to the front.
@@ -628,6 +649,10 @@ Napi::Value ScreenLockedJs(const Napi::CallbackInfo &info) {
   return Napi::Boolean::New(info.Env(), IsScreenLocked());
 }
 
+Napi::Value DisplayAsleepJs(const Napi::CallbackInfo &info) {
+  return Napi::Boolean::New(info.Env(), CGDisplayIsAsleep(CGMainDisplayID()));
+}
+
 Napi::Value DeclareUserActivityJs(const Napi::CallbackInfo &info) {
   return Napi::Boolean::New(info.Env(), DeclareUserActivity());
 }
@@ -673,6 +698,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   exports.Set("mainDisplay", Napi::Function::New(env, MainDisplay));
   exports.Set("listWindows", Napi::Function::New(env, ListWindowsJs));
   exports.Set("windowFrame", Napi::Function::New(env, WindowFrameJs));
+  exports.Set("windowAtPoint", Napi::Function::New(env, WindowAtPointJs));
   exports.Set("focusWindow", Napi::Function::New(env, FocusWindowJs));
   exports.Set("displayPermissions", Napi::Function::New(env, DisplayPermissions));
   exports.Set("requestDisplayPermissions", Napi::Function::New(env, RequestDisplayPermissions));
@@ -682,6 +708,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   exports.Set("pasteboardReadsSilently", Napi::Function::New(env, PasteboardReadsSilentlyJs));
   exports.Set("writePasteboard", Napi::Function::New(env, WritePasteboardJs));
   exports.Set("screenLocked", Napi::Function::New(env, ScreenLockedJs));
+  exports.Set("displayAsleep", Napi::Function::New(env, DisplayAsleepJs));
   exports.Set("declareUserActivity", Napi::Function::New(env, DeclareUserActivityJs));
   exports.Set("typeText", Napi::Function::New(env, TypeTextJs));
   exports.Set("tapKey", Napi::Function::New(env, TapKeyJs));

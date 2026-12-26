@@ -618,7 +618,7 @@ describe('createServerAgentToolsEngine', () => {
     expect(result.enabledToolIds).toContain(LobeAgentManifest.identifier);
   });
 
-  it.each(['lobe-agent', 'lobe-skill-store'])(
+  it.each(['lobe-agent', 'builtin-skill-store'])(
     'exposes %s only after activation or pinning',
     (id) => {
       const options = {

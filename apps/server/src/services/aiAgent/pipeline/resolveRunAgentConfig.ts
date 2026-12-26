@@ -57,6 +57,7 @@ export interface ResolveRunAgentConfigInput {
   /** Agent id or slug (agentId takes precedence at the call site). */
   identifier: string;
   instructions?: string;
+  isolatedVisitorUserId?: string;
   modelOverride?: string;
   preserveThinkingOverride?: InternalExecAgentParams['preserveThinkingOverride'];
   providerOverride?: string;
@@ -212,6 +213,7 @@ export const resolveRunAgentConfig = async (
     chatConfigOverride,
     identifier,
     instructions,
+    isolatedVisitorUserId,
     modelOverride,
     preserveThinkingOverride,
     providerOverride,
@@ -222,12 +224,24 @@ export const resolveRunAgentConfig = async (
 
   // --- gather the snapshot ---
   const current = await deps.resolveAgentConfigOrThrow(identifier);
+  if (
+    isolatedVisitorUserId &&
+    (current.userId !== deps.userId || current.workspaceId || deps.workspaceId)
+  )
+    throw new Error('Isolated visitor dispatch requires an owned personal agent');
   // Keep current identity/access metadata, but use the settings the dispatcher claimed.
-  const row = input.agentConfigSnapshot
+  // An isolated snapshot replaces the row, rather than inheriting any omitted private fields.
+  const row: AgentConfigWithId = input.agentConfigSnapshot
     ? {
-        ...current,
+        ...(!isolatedVisitorUserId && current),
         ...structuredClone(input.agentConfigSnapshot),
+        ...(isolatedVisitorUserId && {
+          agencyConfig: { executionTarget: 'none' as const },
+          plugins: [],
+          systemRole: '',
+        }),
         id: current.id,
+        slug: isolatedVisitorUserId ? null : current.slug,
         userId: current.userId,
         workspaceId: current.workspaceId,
         visibility: current.visibility,
@@ -249,7 +263,7 @@ export const resolveRunAgentConfig = async (
       : loadWorkspaceMemberOverrides(deps, resolvedAgentId),
     resolveCanManage(deps, row, agentWorkspaceId, isPublicWorkspaceAgent),
     // A share visitor replies in their own language, not the owner's.
-    loadUserLocale(deps, shareVisitorUserId ?? deps.userId),
+    loadUserLocale(deps, isolatedVisitorUserId ?? shareVisitorUserId ?? deps.userId),
     // The page agent edits through the sandbox; without one it would only fail.
     scope === 'page' ? isSandboxAvailableForUser(deps.db, deps.userId) : true,
   ]);

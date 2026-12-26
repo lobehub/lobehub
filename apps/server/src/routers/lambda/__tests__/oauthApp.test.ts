@@ -20,6 +20,7 @@ vi.mock('@/business/server/trpc-middlewares/workspaceAuth', async () => {
 const mockCreate = vi.fn();
 const mockFindById = vi.fn();
 const mockList = vi.fn();
+const mockMarkIssuerMigrated = vi.fn();
 const mockRotateSecret = vi.fn();
 const mockSetEnabled = vi.fn();
 const mockUpdate = vi.fn();
@@ -30,6 +31,7 @@ vi.mock('@/database/models/oidcClient', () => ({
       create: mockCreate,
       findById: mockFindById,
       list: mockList,
+      markIssuerMigrated: mockMarkIssuerMigrated,
       rotateSecret: mockRotateSecret,
       setEnabled: mockSetEnabled,
       update: mockUpdate,
@@ -37,14 +39,23 @@ vi.mock('@/database/models/oidcClient', () => ({
   }),
 }));
 
-const { mockFlags, mockIssueRegistrationToken } = vi.hoisted(() => ({
+const { mockAuthEnv, mockFlags, mockIssueRegistrationToken } = vi.hoisted(() => ({
+  mockAuthEnv: {} as Record<string, string | undefined>,
   mockFlags: vi.fn(),
   mockIssueRegistrationToken: vi.fn(),
 }));
 
+// The apps are those of the model above.
+vi.mock('@/libs/oidc-provider/service', () => ({ oidcServiceClient: () => undefined }));
+
 vi.mock('@/libs/oidc-provider/openPlatform', () => ({
   getOpenPlatformFlags: mockFlags,
   issueRegistrationToken: mockIssueRegistrationToken,
+}));
+
+vi.mock('@/envs/auth', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  authEnv: mockAuthEnv,
 }));
 
 const offFlags = {
@@ -59,6 +70,7 @@ const { oauthAppRouter } = await import('../oauthApp');
 const webApp = {
   applicationType: 'web',
   clientSecret: 'iv:tag:cipher',
+  createdAt: new Date('2026-12-01T00:00:00Z'),
   id: 'lca_app',
   name: 'Develop Center',
   redirectUris: ['https://dc.lobehub.com/callback'],
@@ -70,6 +82,8 @@ describe('oauthAppRouter', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAuthEnv.OIDC_SERVICE_URL = 'http://oidc.internal';
+    mockAuthEnv.OIDC_PUBLIC_URL = 'https://id.example.com/';
     mockCreate.mockResolvedValue({ client: { ...webApp, clientSecret: null } });
   });
 
@@ -194,6 +208,71 @@ describe('oauthAppRouter', () => {
     });
   });
 
+  describe('the issuer to set an app up with', () => {
+    const issuer = 'https://id.example.com';
+    const atAppUrl = expect.stringMatching(/^https?:\/\/.+\/oidc$/);
+    const old = { ...webApp, issuerMigratedAt: null };
+    const marked = { ...webApp, issuerMigratedAt: new Date('2026-12-25T00:00:00Z') };
+    const shown = async () => {
+      mockList.mockResolvedValue([old, marked]);
+      const listed = (await caller().list()).map((app) => app.issuer);
+      const details = [];
+      for (const app of [old, marked]) {
+        mockFindById.mockResolvedValue(app);
+        details.push((await caller().getById({ id: 'lca_app' }))?.issuer);
+      }
+      expect(details).toEqual(listed);
+      return listed;
+    };
+
+    it('is that of the OIDC service only for apps that are marked in the database', async () => {
+      await expect(shown()).resolves.toEqual([atAppUrl, issuer]);
+    });
+
+    it.each(['OIDC_PUBLIC_URL', 'OIDC_SERVICE_URL'])(
+      'is the one at APP_URL without %s, and there is no other one to move to',
+      async (name) => {
+        mockAuthEnv[name] = undefined;
+        await expect(shown()).resolves.toEqual([atAppUrl, atAppUrl]);
+
+        mockFindById.mockResolvedValue(old);
+        await expect(caller().getById({ id: 'lca_app' })).resolves.toMatchObject({
+          nextIssuer: undefined,
+        });
+        await expect(caller().markIssuerMigrated({ id: 'lca_app' })).rejects.toMatchObject({
+          code: 'PRECONDITION_FAILED',
+        });
+        expect(mockMarkIssuerMigrated).not.toHaveBeenCalled();
+      },
+    );
+
+    describe('moving to it', () => {
+      const migrate = () => caller().markIssuerMigrated({ id: 'lca_app' });
+      const read = () => caller().getById({ id: 'lca_app' });
+
+      it('is offered to an app from before, until its owner says that it has moved', async () => {
+        mockFindById.mockResolvedValue(old);
+        await expect(read()).resolves.toMatchObject({ issuer: atAppUrl, nextIssuer: issuer });
+        await migrate();
+        expect(mockMarkIssuerMigrated).toHaveBeenCalledWith('lca_app');
+
+        mockFindById.mockResolvedValue(marked);
+        const after = await read();
+        expect(after?.issuer).toBe(issuer);
+        expect(after?.nextIssuer).toBeUndefined();
+        // Said twice, it stays with the first time.
+        mockMarkIssuerMigrated.mockClear();
+        await migrate();
+        expect(mockMarkIssuerMigrated).not.toHaveBeenCalled();
+      });
+
+      it('is not possible for an app that the caller does not have', async () => {
+        mockFindById.mockResolvedValue(undefined);
+        await expect(migrate()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      });
+    });
+  });
+
   describe('update', () => {
     it('applies the same redirect URI rules', async () => {
       await expect(
@@ -252,7 +331,11 @@ describe('oauthAppRouter', () => {
         userId: 'user-1',
         workspaceId: 'ws-1',
       });
-      expect(result).toEqual({ expiresAt, token: 'iat_plain' });
+      expect(result).toEqual({
+        expiresAt,
+        issuer: 'https://id.example.com',
+        token: 'iat_plain',
+      });
     });
   });
 

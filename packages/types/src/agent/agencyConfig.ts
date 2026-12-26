@@ -724,16 +724,6 @@ export interface LobeAgentAgencyConfig {
    */
   verifyRubricId?: string;
   /**
-   * Workspace working-directory selection policy. `fixed` makes every member's
-   * run use the agent's own directory on its fixed device
-   * (`workingDirByDevice[boundDeviceId]`), ignoring the directory a member
-   * picked for a topic or a project folder they started in. Only takes effect
-   * together with a `fixed` device target — see
-   * {@link isWorkingDirectorySelectionFixed}. Missing values resolve to
-   * `member`.
-   */
-  workingDirectorySelectionPolicy?: ExecutionTargetSelectionPolicy;
-  /**
    * Per-device working directory source chosen for this agent. Key = `deviceId`
    * (the local machine uses its own gateway deviceId, so local and remote share
    * one model). This is the **agent-level** source in the resolution precedence:
@@ -754,6 +744,16 @@ export interface LobeAgentAgencyConfig {
    * follows the user across sessions / ends.
    */
   workingDirByDevice?: Record<string, WorkingDirConfigValue>;
+  /**
+   * Workspace working-directory selection policy. `fixed` makes every member's
+   * run use the agent's own directory on its fixed device
+   * (`workingDirByDevice[boundDeviceId]`), ignoring the directory a member
+   * picked for a topic or a project folder they started in. Only takes effect
+   * together with a `fixed` device target — see
+   * {@link isWorkingDirectorySelectionFixed}. Missing values resolve to
+   * `member`.
+   */
+  workingDirectorySelectionPolicy?: ExecutionTargetSelectionPolicy;
 }
 
 /**
@@ -1117,4 +1117,33 @@ export const applyWorkingDirByDevicePatch = (
     if (incoming[key] === undefined) delete target[key];
     else if (replaceDeviceIds.includes(key)) target[key] = incoming[key];
   }
+};
+
+/** The variables a `heterogeneousProvider.env` patch removes: its keys set to `undefined`. */
+export const getRemovedHeteroEnvKeys = (
+  patch:
+    | { heterogeneousProvider?: { env?: Record<string, string | undefined> } | null }
+    | null
+    | undefined,
+): string[] => {
+  const env = patch?.heterogeneousProvider?.env;
+  return env ? Object.keys(env).filter((key) => env[key] === undefined) : [];
+};
+
+/**
+ * Remove the environment variables a patch sets to `undefined`.
+ *
+ * Run after a config deep-merge, which reads both a missing key and an
+ * `undefined` one as "leave it alone". Mutates `merged` in place.
+ */
+export const applyHeteroEnvRemovals = (
+  merged:
+    | { heterogeneousProvider?: { env?: Record<string, string | undefined> } | null }
+    | null
+    | undefined,
+  patch: Parameters<typeof getRemovedHeteroEnvKeys>[0],
+): void => {
+  const env = merged?.heterogeneousProvider?.env;
+  if (!env) return;
+  for (const key of getRemovedHeteroEnvKeys(patch)) delete env[key];
 };

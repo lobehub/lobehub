@@ -8610,6 +8610,10 @@ components:
         id:
           type: string
           description: The client id (`lca_…`).
+        issuer:
+          type: string
+          description: The OIDC issuer to set the app up with. Its discovery document is
+            at `<issuer>/.well-known/openid-configuration`.
         lastUsedAt:
           anyOf:
             - type: string
@@ -8659,6 +8663,7 @@ components:
         - grants
         - hasSecret
         - id
+        - issuer
         - lastUsedAt
         - logoUri
         - name
@@ -8693,6 +8698,10 @@ components:
         id:
           type: string
           description: The client id (`lca_…`).
+        issuer:
+          type: string
+          description: The OIDC issuer to set the app up with. Its discovery document is
+            at `<issuer>/.well-known/openid-configuration`.
         lastUsedAt:
           anyOf:
             - type: string
@@ -8749,6 +8758,7 @@ components:
         - grants
         - hasSecret
         - id
+        - issuer
         - lastUsedAt
         - logoUri
         - name
@@ -11890,6 +11900,10 @@ components:
             - "null"
         createdByUserId:
           type: string
+        credentialAllowance:
+          anyOf:
+            - $ref: "#/components/schemas/TaskCredentialAllowance"
+            - type: "null"
         currentTopicId:
           type:
             - string
@@ -12041,6 +12055,7 @@ components:
         - createdAt
         - createdByAgentId
         - createdByUserId
+        - credentialAllowance
         - currentTopicId
         - deletedAt
         - description
@@ -12288,6 +12303,27 @@ components:
               type: string
           additionalProperties: false
       additionalProperties: {}
+    TaskCredentialAllowance:
+      type: object
+      properties:
+        agentId:
+          type: string
+        allowedAt:
+          type: string
+        allowedBy:
+          type: string
+        contentHash:
+          type: string
+        keys:
+          type: array
+          items:
+            type: string
+      required:
+        - agentId
+        - allowedAt
+        - allowedBy
+        - contentHash
+        - keys
     TaskLabelRef:
       type: object
       properties:
@@ -12355,6 +12391,10 @@ components:
             - "null"
         createdByUserId:
           type: string
+        credentialAllowance:
+          anyOf:
+            - $ref: "#/components/schemas/TaskCredentialAllowance"
+            - type: "null"
         currentTopicId:
           type:
             - string
@@ -12487,6 +12527,7 @@ components:
         - createdAt
         - createdByAgentId
         - createdByUserId
+        - credentialAllowance
         - currentTopicId
         - deletedAt
         - description
@@ -63636,8 +63677,7 @@ paths:
                             properties:
                               type:
                                 type: string
-                                format: starts_with
-                                pattern: ^lobe-.*
+                                pattern: ^(?:builtin|lobe)-
                             required:
                               - type
                     - type: "null"

@@ -196,6 +196,61 @@ describe('spawnHeteroAgentRun with an installed agent credential', () => {
     expect(env).not.toHaveProperty('OPENAI_API_KEY');
   });
 
+  it('forces file token storage and unsets GEMINI_API_KEY for an installed Antigravity credential', async () => {
+    await installAgentCredential(
+      {
+        provider: 'antigravity',
+        secret: {
+          tokenJson: JSON.stringify({
+            auth_method: 'consumer',
+            id_token_email: 'user@example.com',
+            token: {
+              access_token: 'ya29.antigravity-access',
+              expiry: '2099-01-01T00:00:00Z',
+              refresh_token: '1//antigravity-refresh',
+              token_type: 'Bearer',
+            },
+          }),
+          type: 'antigravity-oauth-token',
+        },
+      },
+      { homeDir: credentialRoot.dir, rootDir: credentialRoot.dir },
+    );
+    vi.stubEnv('GEMINI_API_KEY', 'AIza-local-key');
+
+    const env = await spawnedEnv({ ...baseParams, agentType: 'antigravity' });
+
+    expect(env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBe('1');
+    expect(env.LOBEHUB_AGENT_CREDENTIAL_RUN_DIR).toBe(
+      path.join(credentialRoot.dir, 'antigravity', 'runs'),
+    );
+    expect(env).not.toHaveProperty('GEMINI_API_KEY');
+  });
+
+  it('rejects Antigravity runs when the installed token file is missing', async () => {
+    await installAgentCredential(
+      {
+        provider: 'antigravity',
+        secret: {
+          tokenJson: JSON.stringify({
+            token: { access_token: 'ya29.antigravity-access', refresh_token: '1//refresh' },
+          }),
+          type: 'antigravity-oauth-token',
+        },
+      },
+      { homeDir: credentialRoot.dir, rootDir: credentialRoot.dir },
+    );
+    await rm(
+      path.join(credentialRoot.dir, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'),
+    );
+
+    const ack = await spawnHeteroAgentRun({ ...baseParams, agentType: 'antigravity' });
+
+    expect(ack.status).toBe('rejected');
+    expect(ack.reason).toContain('Antigravity');
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
   it('does not turn on subprocess env scrubbing, which needs bubblewrap and sandboxes Bash', async () => {
     await installClaude('2026-07-01T00:00:00.000Z');
 

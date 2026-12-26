@@ -11,6 +11,7 @@ import {
   ImageIcon,
   LibraryBigIcon,
   Mic2,
+  PaperclipIcon,
   SquarePlay,
 } from 'lucide-react';
 import type { RouteObject } from 'react-router';
@@ -28,6 +29,13 @@ import {
   createDocsItemRouteMeta,
   createLibraryRouteMeta,
 } from '@/features/ResourceManager/routeMeta';
+import {
+  assistantSkillsRouteMeta,
+  localAgentSkillsRouteMeta,
+  skillInstallRouteMeta,
+  skillLibraryRouteMeta,
+  skillSyncRouteMeta,
+} from '@/features/SkillCenter/routeMeta';
 import { docsPageLoader } from '@/spa/router/docsPageLoader';
 import { libraryTreeLoader } from '@/spa/router/libraryTreeLoader';
 import { routeMeta } from '@/spa/router/routeMeta';
@@ -104,6 +112,18 @@ export const resourceRoute: RouteObject = {
           },
           loader: worksLoader,
           path: 'works',
+        },
+        // 附件与生成: files that belong to a chat, a Channel, a page or a generation.
+        {
+          element: dynamicElement(
+            () => import('@/routes/(main)/resource/(home)'),
+            'Desktop > Resource > Home > Attachments',
+            { preloadId: 'resource' },
+          ),
+          handle: {
+            meta: routeMeta({ icon: PaperclipIcon, titleKey: 'navigation.resourceAttachments' }),
+          },
+          path: 'attachments',
         },
         // Artboards: every board the user can reach, each on its own page.
         {
@@ -232,6 +252,19 @@ export const resourceRoute: RouteObject = {
           },
           path: 'permission',
         },
+        {
+          element: dynamicElement(
+            () => import('@/routes/(main)/resource/library/settings'),
+            'Desktop > Resource > Library > Settings',
+          ),
+          handle: {
+            meta: createLibraryRouteMeta({
+              icon: LibraryBigIcon,
+              Skeleton: createSurfaceSkeleton('form'),
+            }),
+          },
+          path: 'settings',
+        },
         // A folder (`folder/<docs_id>`), page (`docs/<docs_id>`) or file
         // (`file/<file_id>`) opened inside the library, all addressed by id.
         // Opened items get the viewer's skeleton instead of the inherited list,
@@ -294,21 +327,56 @@ export const resourceRoute: RouteObject = {
  * root, workspace and mobile route trees.
  */
 /**
- * An agent-owned skill's own page (`/skills/:id`), the link skill authoring
- * hands out; the bare `/skills` opens the first one. Its layout owns the sidebar listing every agent's skills (a
- * drawer on mobile, which reuses this route).
+ * Where skills are managed: the library at the bare `/skills`, `install` for the
+ * Marketplace's catalog, `computer/…` and `agent/…` for what one agent can use, and
+ * `sync` for this computer against the cloud. `/skills/:id` is an agent-owned skill,
+ * the link skill authoring hands out. The layout owns the sidebar (a drawer on mobile,
+ * which reuses this route).
  */
 export const skillPageRoute: RouteObject = {
   children: [
-    // The sidebar's Skills entry lands here and opens the first skill.
+    // The library: every skill of the space and of this computer.
     {
       element: dynamicElement(
         () => import('@/routes/(main)/skills/(index)'),
-        'Desktop > Skills > Index',
+        'Desktop > Skills > Library',
       ),
-      handle: { meta: skillPageRouteMeta },
+      handle: { meta: skillLibraryRouteMeta },
       index: true,
     },
+    {
+      element: dynamicElement(
+        () => import('@/routes/(main)/skills/install'),
+        'Desktop > Skills > Install',
+      ),
+      handle: { meta: skillInstallRouteMeta },
+      path: 'install',
+    },
+    {
+      element: dynamicElement(
+        () => import('@/routes/(main)/skills/sync'),
+        'Desktop > Skills > Sync',
+      ),
+      handle: { meta: skillSyncRouteMeta },
+      path: 'sync',
+    },
+    {
+      element: dynamicElement(
+        () => import('@/routes/(main)/skills/computer/[agent]'),
+        'Desktop > Skills > Agent on this computer',
+      ),
+      handle: { meta: localAgentSkillsRouteMeta },
+      path: 'computer/:agent',
+    },
+    {
+      element: dynamicElement(
+        () => import('@/routes/(main)/skills/agent/[agentId]'),
+        'Desktop > Skills > Assistant',
+      ),
+      handle: { meta: assistantSkillsRouteMeta },
+      path: 'agent/:agentId',
+    },
+    // The link a `createSkill` result hands out: it opens beside its assistant's skills.
     {
       element: dynamicElement(() => import('@/routes/(main)/skills/[id]'), 'Desktop > Skill'),
       handle: { meta: skillPageRouteMeta },

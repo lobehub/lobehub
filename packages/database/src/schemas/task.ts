@@ -3,6 +3,7 @@ import type {
   BriefMetadata,
   TaskActivityLogPayload,
   TaskActivityLogType,
+  TaskCredentialAllowance,
 } from '@lobechat/types';
 import { isNotNull, isNull, sql } from 'drizzle-orm';
 import {
@@ -93,6 +94,9 @@ export const tasks = pgTable(
     // Context & config (each task independent, no inheritance from parent)
     context: jsonb('context').default({}),
     config: jsonb('config').default({}), // CheckpointConfig, ReviewConfig, TaskExecutionConfig, etc.
+    // Saved credentials the Task's own scheduled / heartbeat runs may use. Kept out of `config`,
+    // which Task updates, Agent tools and the CLI all write: only the responsible person's own session sets it.
+    credentialAllowance: jsonb('credential_allowance').$type<TaskCredentialAllowance>(),
     error: text('error'),
 
     // Visibility (mirrors agent.visibility semantics). Workspace-mode rows can be

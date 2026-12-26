@@ -245,6 +245,10 @@ export const getServerGlobalConfig = async () => {
     oAuthSSOProviders: getBetterAuthSSOProviders(),
     // The provider's own issuer (`libs/oidc-provider/issuer.ts`).
     ...(appEnv.APP_URL ? { oidcIssuer: oidcIssuerUrl() } : undefined),
+    // Removing OIDC_SERVICE_URL, the way back to the built-in provider, brings the clients back too.
+    ...(authEnv.OIDC_SERVICE_URL && authEnv.OIDC_PUBLIC_URL
+      ? { oidcPublicUrl: authEnv.OIDC_PUBLIC_URL }
+      : undefined),
     sandbox: getSandboxDeployment(),
     systemAgent: {
       ...parseSystemAgent(appEnv.SYSTEM_AGENT),

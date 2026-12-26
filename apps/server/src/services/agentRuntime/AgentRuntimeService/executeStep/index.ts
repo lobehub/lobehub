@@ -262,7 +262,10 @@ export async function executeStep(
       if (!agentState) {
         throw new Error(`Agent state not found for operation ${operationId}`);
       }
-      stopRunSlotLease = startRunSlotLease(deps.userId, agentState);
+      stopRunSlotLease = startRunSlotLease(
+        { userId: deps.userId, workspaceId: deps.workspaceId },
+        agentState,
+      );
 
       // A run created without its init still carries the turn's request: run
       // that init here, after the step claim and before anything is published.

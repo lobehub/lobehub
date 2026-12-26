@@ -111,6 +111,7 @@ const startPublisher = (
     developerDir,
     iceServers,
     onPeerState: (state) => emit({ state, type: 'peer-state' }),
+    onPermissionNeeded: (permission) => emit({ permission, type: 'permission-needed' }),
     onPublishing: (viewerName, source) => emit({ source, type: 'publishing', viewerName }),
     requestConsent,
     signaling,

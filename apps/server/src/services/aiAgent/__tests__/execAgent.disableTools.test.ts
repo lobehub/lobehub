@@ -236,7 +236,7 @@ describe('AiAgentService.execAgent - disableTools', () => {
     expect(params.toolSet.enabledToolIds).toContain(WebhookDeliveryIdentifier);
     expect(params.toolSet.tools).toContainEqual(
       expect.objectContaining({
-        function: expect.objectContaining({ name: 'lobe-webhook-delivery____deliverToRoute' }),
+        function: expect.objectContaining({ name: 'builtin-webhook-delivery____deliverToRoute' }),
       }),
     );
   });

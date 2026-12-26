@@ -5,10 +5,12 @@ import { getOIDCClientAccess } from '@/business/server/oidcClientAccess';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { authEnv } from '@/envs/auth';
 import { isAcceptanceReviewClient } from '@/libs/oidc-provider/acceptanceReview';
+import { consentScopesFor } from '@/libs/oidc-provider/businessResources';
 import { canRestartAuthorization } from '@/libs/oidc-provider/restartAuthorization';
 import { withNoStore } from '@/server/routeHandlers/middleware/cacheControl';
 import { describeReviewTarget } from '@/server/services/acceptanceReview/reviewTarget';
 import { OIDCService } from '@/server/services/oidc';
+import { InteractionNotFoundError } from '@/server/services/oidc/types';
 import type { RouteRequest } from '@/server/utils/routeRequest';
 import type { OidcInteractionDetailsResponse, OidcInteractionErrorResponse } from '@/types/oidc';
 
@@ -60,7 +62,12 @@ async function interaction(request: RouteRequest, props: { params: Promise<{ uid
     }
 
     const clientId = (details.params.client_id as string) || 'unknown';
-    const scopes = (details.params.scope as string)?.split(' ') || [];
+    const scopes = consentScopesFor({
+      clientId,
+      missing: details.prompt.details?.missingResourceScopes as Record<string, string[]>,
+      resource: details.params.resource,
+      scopes: (details.params.scope as string)?.split(' ') || [],
+    });
 
     const clientMetadata = await oidcService.getConsentClientMetadata(clientId);
     const acceptanceReview =
@@ -85,9 +92,10 @@ async function interaction(request: RouteRequest, props: { params: Promise<{ uid
       uid,
     } satisfies OidcInteractionDetailsResponse);
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : undefined;
-
-    if (errorMessage?.includes('interaction session not found')) {
+    // An expired or foreign link (e.g. a crawler replaying an old consent URL): the consent page
+    // shows its "session expired" state for a 400.
+    if (error instanceof InteractionNotFoundError) {
+      log('Interaction %s can no longer be resumed', uid);
       return Response.json({ error: 'session_invalid' } satisfies OidcInteractionErrorResponse, {
         status: 400,
       });

@@ -480,6 +480,17 @@ describe('discoverTools — connector discovery', () => {
     expect(engineInstalledIds()).toEqual(['community-mcp']);
     expect(result.agentPlugins).toEqual(['community-mcp']);
   });
+
+  it.each(['lobe-calculator', 'builtin-calculator'])(
+    'keeps a renamed builtin requested as an exact toolset by %s',
+    async (id) => {
+      const result = await run({ input: { exclusivePluginIds: [id] } }).promise;
+
+      expect(result.agentPlugins).toEqual(['builtin-calculator']);
+      expect(result.toolsResult.enabledToolIds).toEqual(['builtin-calculator']);
+      expect(Object.keys(result.toolManifestMap)).toEqual(['builtin-calculator']);
+    },
+  );
 });
 
 describe('discoverTools — turn-scoped builtins', () => {

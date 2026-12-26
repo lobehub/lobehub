@@ -1,4 +1,5 @@
 import type { BuiltinRender } from '@lobechat/types';
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 
 export interface BuiltinRenderRegistryEntry {
   apiName: string;
@@ -43,7 +44,10 @@ export const getBuiltinRender = (
 ): BuiltinRender | undefined => {
   if (!identifier) return undefined;
 
-  const toolset = builtinToolsRenders[identifier];
+  // Calls persisted before a tool was renamed still carry its legacy id.
+  const toolset =
+    builtinToolsRenders[identifier] ??
+    builtinToolsRenders[normalizeBuiltinToolIdentifier(identifier)];
   if (!toolset) return undefined;
 
   if (apiName && toolset[apiName]) {

@@ -19,6 +19,7 @@ import { densityVars } from '@/styles/densityVars';
 import { getWorkVersionTotalTokens } from '@/utils/workCumulativeUsage';
 import { formatWorkVersionCost } from '@/utils/workVersionCost';
 
+import ArtboardWorkCard from './ArtboardWorkCard';
 import CanvasWorkCard from './CanvasWorkCard';
 import CollectionFan from './CollectionFan';
 import {
@@ -30,6 +31,7 @@ import {
   type WorkBranch,
   type WorkIcon,
 } from './descriptors';
+import FileWorkActions from './FileWorkActions';
 import { openExternalWork } from './openExternalWork';
 import { useResourceDeletedPrompt } from './useResourceDeletedPrompt';
 
@@ -111,6 +113,9 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     color: ${cssVar.colorTextSecondary};
 
     background: ${cssVar.colorFillTertiary};
+  `,
+  iconTile: css`
+    background: transparent;
   `,
   inlineBranch: css`
     flex: 1 1 0;
@@ -312,7 +317,13 @@ interface WorkSummaryCardProps {
    */
   onOpen?: (item: WorkSummaryItem) => void;
   /**
-   * Show business actions in the title row of the `card` variant. Only the conversation's own
+   * Draw an artboard's first screens on its `card`. It loads the board as the
+   * signed-in user, so share visitors must not get it.
+   */
+  previewArtboard?: boolean;
+  /**
+   * Show business actions in the title row of the `card` variant, and download
+   * and preview on a file. Only the conversation's own
    * message cards pass it; other surfaces (galleries, sidebars, share visitors)
    * keep the card action-free.
    */
@@ -328,7 +339,7 @@ interface WorkSummaryCardProps {
 }
 
 const WorkSummaryCard = memo<WorkSummaryCardProps>(
-  ({ className, item, onOpen, showActions, variant = 'card' }) => {
+  ({ className, item, onOpen, previewArtboard, showActions, variant = 'card' }) => {
     const { t } = useTranslation('chat');
     const { t: tTopic } = useTranslation('topic');
     const density = useDensityTokens();
@@ -358,6 +369,7 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
 
     const descriptor = getWorkTypeDescriptor(item);
     const Icon = descriptor.getIcon(item);
+    const isTileIcon = descriptor.isTileIcon?.(item) ?? false;
     const stateLabelKey = descriptor.getStateLabelKey?.(item);
     const stateLabel = stateLabelKey ? tTopic(stateLabelKey) : undefined;
     const title =
@@ -428,7 +440,7 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
           return;
         }
         case 'filePreview': {
-          openFilePreview({ fileId: openTarget.fileId });
+          openFilePreview({ fileId: openTarget.fileId, name: openTarget.name });
           return;
         }
         case 'collection': {
@@ -523,7 +535,14 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
       );
     }
 
-    return (
+    const usageLabel = usage && (
+      <Center horizontal className={styles.cost} gap={2} title={usageTitle}>
+        <LobeIcon icon={usage.icon} />
+        {usage.value}
+      </Center>
+    );
+    const actions = showActions && <WorkCardActions item={item} />;
+    const card = (
       <Flexbox
         horizontal
         align={'center'}
@@ -534,9 +553,16 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
         {fanUrls.length > 1 ? (
           <CollectionFan urls={fanUrls} />
         ) : (
-          <Flexbox align={'center'} className={styles.icon} justify={'center'} title={stateLabel}>
+          <Flexbox
+            align={'center'}
+            className={cx(styles.icon, isTileIcon && styles.iconTile)}
+            justify={'center'}
+            title={stateLabel}
+          >
             {(coverUrl ?? linkAppIcon) ? (
               <img alt="" className={styles.coverFill} src={coverUrl ?? linkAppIcon} />
+            ) : isTileIcon ? (
+              <Icon className={styles.coverFill} />
             ) : (
               <Icon size={ICON_SIZE.lg} />
             )}
@@ -547,13 +573,8 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
             <Text ellipsis className={styles.title} style={{ flex: 1 }} title={title}>
               {title}
             </Text>
-            {usage && (
-              <Center horizontal className={styles.cost} gap={2} title={usageTitle}>
-                <LobeIcon icon={usage.icon} />
-                {usage.value}
-              </Center>
-            )}
-            {showActions && <WorkCardActions item={item} />}
+            {usageLabel}
+            {actions}
           </Flexbox>
           <WorkMetaLine
             branch={branch}
@@ -563,8 +584,30 @@ const WorkSummaryCard = memo<WorkSummaryCardProps>(
             variant={'card'}
           />
         </Flexbox>
+        {showActions && !resourceDeleted && openTarget?.kind === 'filePreview' && (
+          <FileWorkActions
+            fileId={openTarget.fileId}
+            name={openTarget.name ?? title}
+            onPreview={handleOpen}
+          />
+        )}
       </Flexbox>
     );
+
+    if (item.type === 'artboard' && previewArtboard && !resourceDeleted)
+      return (
+        <ArtboardWorkCard
+          actions={actions}
+          className={className}
+          fallback={card}
+          item={item}
+          title={title}
+          usage={item.totalCost === 0 ? null : usageLabel}
+          onOpen={clickable ? handleOpen : undefined}
+        />
+      );
+
+    return card;
   },
 );
 

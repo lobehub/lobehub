@@ -1,6 +1,6 @@
 import type { SkillVisibility } from '@lobechat/types';
 
-import { type ReplicaSyncResult } from '@/libs/replica';
+import { cacheScope, type ReplicaSyncResult } from '@/libs/replica';
 import { mutate } from '@/libs/swr';
 import { agentSkillService } from '@/services/skill';
 import { getToolStoreState } from '@/store/tool';
@@ -22,10 +22,16 @@ type Setter = StoreSetter<AgentOwnedSkillState>;
 
 export class AgentOwnedSkillActionImpl {
   readonly #private: AgentOwnedSkillPrivateAction;
+  readonly #get: () => AgentOwnedSkillState;
   readonly #set: Setter;
 
-  constructor(set: Setter, privateAction: AgentOwnedSkillPrivateAction) {
+  constructor(
+    set: Setter,
+    get: () => AgentOwnedSkillState,
+    privateAction: AgentOwnedSkillPrivateAction,
+  ) {
     this.#set = set;
+    this.#get = get;
     this.#private = privateAction;
   }
 
@@ -44,6 +50,40 @@ export class AgentOwnedSkillActionImpl {
     this.#private.detail.useSync(params?.agentId && params.skillId ? params : null, {
       revalidateOnFocus: false,
     });
+
+  /**
+   * Seed the persisted list and the routed skill's persisted content before the
+   * skill page mounts, so its first frame is the skill rather than a loader.
+   */
+  preHydrateSkillPage = async ({
+    agentId,
+    skillId,
+  }: Partial<AgentOwnedSkillParams>): Promise<void> => {
+    if (!agentId) return;
+
+    const scope = cacheScope.get();
+    // The slots may still hold the previous identity's rows; drop them before seeding.
+    this.#private.list.ensureScope(scope);
+    this.#private.detail.ensureScope(scope);
+    await Promise.all([
+      this.#private.list.hydrate(agentId, scope),
+      skillId ? this.#private.detail.hydrate({ agentId, skillId }, scope) : null,
+    ]);
+  };
+
+  /**
+   * Warm a skill's content before it is opened (its entry is hovered). A skill
+   * already in memory sends nothing: its page confirms it on open. Failures
+   * stay silent, as opening the skill reads it again and reports there.
+   */
+  prefetchSkillDetail = async (params: AgentOwnedSkillParams): Promise<void> => {
+    if (this.#get().agentOwnedSkillDetailMap[agentOwnedSkillKey(params)]) return;
+    try {
+      await this.#private.detail.fetch(params);
+    } catch {
+      // Best effort.
+    }
+  };
 
   refreshSkillList = async (agentId?: string): Promise<void> => {
     await this.#private.list.revalidate(agentId);
@@ -83,6 +123,7 @@ export class AgentOwnedSkillActionImpl {
         getToolStoreState().refreshAgentSkills(),
         mutate(ALL_AGENT_OWNED_SKILLS_SWR_KEY),
       ]);
+      this.#private.detail.remove(agentOwnedSkillKey(params));
     } finally {
       this.#set(
         (s) => ({ promotingSkillIds: s.promotingSkillIds.filter((id) => id !== skillId) }),
@@ -104,6 +145,8 @@ export class AgentOwnedSkillActionImpl {
       this.#private.list.fetch(agentId, { fresh: true }),
       mutate(ALL_AGENT_OWNED_SKILLS_SWR_KEY),
     ]);
+    // Last, so an open page keeps the skill until its host navigates away.
+    this.#private.detail.remove(agentOwnedSkillKey(params));
   };
 
   reset = (): void => {
@@ -115,5 +158,6 @@ const { getState, setState } = useAgentOwnedSkillStore;
 
 export const agentOwnedSkillActions = new AgentOwnedSkillActionImpl(
   setState,
+  getState,
   new AgentOwnedSkillPrivateAction(setState, getState),
 );

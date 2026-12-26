@@ -60,7 +60,21 @@ import {
   createMarkdownEditorSnapshot,
   exportEditorDataSnapshot,
 } from './headlessEditor';
+import { assertLoadModeChangeAllowed } from './loadRuleGuard';
 import { mapInEventLoopTurns } from './mapInEventLoopTurns';
+import { parentNotFoundMessage } from './missingDocument';
+import type {
+  CreateAgentDocumentOptions,
+  CreateAgentFolderResult,
+  MoveAgentDocumentResult,
+  UpsertDocumentParams,
+} from './types';
+
+export type {
+  CreateAgentFolderResult,
+  MoveAgentDocumentResult,
+  MoveAgentDocumentStatus,
+} from './types';
 
 /** Guards the ancestor walk against a corrupt parent cycle. */
 const MAX_TREE_DEPTH = 64;
@@ -74,49 +88,6 @@ const canHoldChildren = (doc: AgentDocument) =>
   !isManagedSkillDocument(doc) &&
   !doc.fileType.startsWith('skills/') &&
   doc.sourceType !== WEB_DOCUMENT_SOURCE_TYPE;
-
-export type MoveAgentDocumentStatus = 'failed' | 'moved' | 'unchanged';
-
-export interface MoveAgentDocumentResult {
-  documentId?: string;
-  error?: string;
-  /** The agent-document row id when resolved, otherwise the reference the caller passed. */
-  id: string;
-  status: MoveAgentDocumentStatus;
-  title?: string;
-}
-
-export interface CreateAgentFolderResult {
-  /** False when a folder with the same name already existed under the same parent. */
-  created: boolean;
-  folder: AgentDocument;
-}
-
-interface UpsertDocumentParams {
-  agentId: string;
-  content: string;
-  createdAt?: Date;
-  filename: string;
-  loadPosition?: DocumentLoadPosition;
-  loadRules?: DocumentLoadRules;
-  metadata?: Record<string, any>;
-  policy?: AgentDocumentPolicy;
-  policyLoad?: PolicyLoad;
-  /**
-   * Who asked for the write. Defaults to `user` (the upsert API); templates,
-   * onboarding and clones pass `system` to skip the per-document character limit.
-   */
-  source?: DocumentWriteSource;
-  templateId?: string;
-  updatedAt?: Date;
-}
-
-interface CreateAgentDocumentOptions {
-  hintIsSkill?: boolean;
-  parentId?: string;
-  /** Defaults to `agent`: these entry points are the agent document tools. */
-  source?: DocumentWriteSource;
-}
 
 type AgentDocumentWithLiteXML = AgentDocument & { litexml?: string };
 type ProjectableAgentDocument = Pick<
@@ -264,6 +235,7 @@ export class AgentDocumentsService {
     title: string,
     content: string,
     params?: {
+      createdByAgentId?: string;
       loadPosition?: DocumentLoadPosition;
       loadRules?: DocumentLoadRules;
       metadata?: Record<string, unknown>;
@@ -682,6 +654,7 @@ export class AgentDocumentsService {
     return this.createWithUniqueFilename(agentId, finalTitle, finalContent, {
       ...(metadata ? { metadata } : {}),
       ...(parentId ? { parentId } : {}),
+      createdByAgentId: options.createdByAgentId,
       source: options.source ?? 'agent',
     });
   }
@@ -695,7 +668,7 @@ export class AgentDocumentsService {
    */
   async resolveParent(agentId: string, parentRef: string): Promise<AgentDocument> {
     const parent = await this.findReadableDocumentById(parentRef, agentId);
-    if (!parent) throw new AgentDocumentVfsError(`Parent not found: ${parentRef}`, 'NOT_FOUND');
+    if (!parent) throw new AgentDocumentVfsError(parentNotFoundMessage(parentRef), 'NOT_FOUND');
     if (!canHoldChildren(parent)) {
       throw new AgentDocumentVfsError(
         `"${parent.title}" cannot contain other documents (skills and web clips cannot be parents).`,
@@ -723,6 +696,7 @@ export class AgentDocumentsService {
     agentId: string,
     title: string,
     parentRef?: string | null,
+    options: Pick<CreateAgentDocumentOptions, 'createdByAgentId'> = {},
   ): Promise<CreateAgentFolderResult> {
     const name = typeof title === 'string' ? title.trim() : '';
     if (!name || /[\\/]/.test(name)) {
@@ -744,6 +718,7 @@ export class AgentDocumentsService {
     }
 
     const folder = await this.agentDocumentModel.create(agentId, name, '', {
+      createdByAgentId: options.createdByAgentId,
       fileType: DOCUMENT_FOLDER_TYPE,
       parentId,
       title: name,
@@ -821,8 +796,7 @@ export class AgentDocumentsService {
     for (let depth = 0; parentId && depth < MAX_TREE_DEPTH; depth += 1) {
       if (lineage.has(parentId)) break;
       lineage.add(parentId);
-      parentId =
-        (await this.agentDocumentModel.findByDocumentId(agentId, parentId))?.parentId ?? null;
+      parentId = await this.agentDocumentModel.findParentDocumentId(agentId, parentId);
     }
 
     return lineage;
@@ -856,6 +830,15 @@ export class AgentDocumentsService {
   ): Promise<boolean> {
     const doc = await this.getDocumentByIdInAgent(documentId, expectedAgentId);
     if (!doc) return false;
+
+    // Deleting past them would leave them under a deleted parent, and deleting them would let a
+    // group remove what it may not even see.
+    if (await this.agentDocumentModel.hasHiddenDescendants(doc.agentId, doc.documentId)) {
+      throw new AgentDocumentVfsError(
+        `"${doc.title}" cannot be removed from this conversation: it contains documents that are not available here. The owner can remove it in LobeHub.`,
+        'CONFLICT',
+      );
+    }
 
     // A parent document carries its nested records (e.g. a workflow and its runs).
     // Removing only the parent would strand them under a deleted row, so the
@@ -1150,7 +1133,12 @@ export class AgentDocumentsService {
     return this.agentDocumentModel.rename(documentId, trimmedTitle, { filename });
   }
 
-  async copyDocumentById(documentId: string, newTitle?: string, expectedAgentId?: string) {
+  async copyDocumentById(
+    documentId: string,
+    newTitle?: string,
+    expectedAgentId?: string,
+    options?: Pick<CreateAgentDocumentOptions, 'createdByAgentId'>,
+  ) {
     const doc = await this.getDocumentByIdInAgent(documentId, expectedAgentId);
     if (!doc) return undefined;
     if (isManagedSkillDocument(doc)) {
@@ -1161,12 +1149,13 @@ export class AgentDocumentsService {
     }
 
     // A copy has the length of its source, so it is exempt from the character limit.
-    return this.agentDocumentModel.copy(documentId, newTitle);
+    return this.agentDocumentModel.copy(documentId, newTitle, options);
   }
 
   async updateLoadRuleById(documentId: string, rule: ToolUpdateLoadRule, expectedAgentId?: string) {
     const doc = await this.getDocumentByIdInAgent(documentId, expectedAgentId);
     if (!doc) return undefined;
+    assertLoadModeChangeAllowed(doc, rule);
 
     return this.agentDocumentModel.updateToolLoadRule(documentId, rule);
   }

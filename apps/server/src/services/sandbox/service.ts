@@ -11,6 +11,7 @@ import debug from 'debug';
 import { sha256 } from 'js-sha256';
 
 import { FileModel } from '@/database/models/file';
+import { VISITOR_EXPORT_PREFIX } from '@/database/utils/visitorFile';
 import { redisService } from '@/server/services/redis';
 
 import {
@@ -293,6 +294,7 @@ export class SandboxMiddlewareService implements SandboxService {
       ...(this.options.agentShareVisitor
         ? { metadata: { agentShare: this.options.agentShareVisitor } }
         : {}),
+      modelPreview: true,
       storageName: `${randomUUID()}-${filename}`,
     });
 
@@ -351,7 +353,12 @@ export class SandboxMiddlewareService implements SandboxService {
 
     try {
       const fileModel = new FileModel(serverDB, userId);
-      const files = selectSandboxInitFiles(await fileModel.findFilesToInitInSandbox(topicId));
+      const { visitorFileOwner } = this.options;
+      const files = selectSandboxInitFiles(
+        visitorFileOwner
+          ? await fileModel.findFilesToInitInSandbox(topicId, visitorFileOwner)
+          : await fileModel.findFilesToInitInSandbox(topicId),
+      );
 
       if (files.length === 0) return;
 
@@ -391,10 +398,11 @@ export class SandboxMiddlewareService implements SandboxService {
     options?: {
       /** Server-owned file-record metadata, e.g. Agent Share provenance. */
       metadata?: Record<string, unknown>;
+      modelPreview?: boolean;
       storageName?: string;
     },
   ): Promise<SandboxExportFileResult> {
-    const { fileService, topicId } = this.options;
+    const { fileService, topicId, visitorFileOwner } = this.options;
     // The name usually comes from a tool argument the model may leave out; the
     // file record's `name` is NOT NULL, so fall back to the exported file's own.
     const filename =
@@ -432,8 +440,14 @@ export class SandboxMiddlewareService implements SandboxService {
       const today = new Date(now).toISOString().split('T')[0];
       // Both segments come from the caller; a path separator in either would
       // let the key leave this topic's folder, so each stays one segment.
-      const key = `code-interpreter-exports/${today}/${toKeySegment(topicId)}/${toKeySegment(storageName)}`;
-      const upload = await fileService.createPreSignedUpload(key);
+      // A visitor upload owns a fresh key even on retry, so a refused attempt's
+      // cleanup can never delete another attempt's successful export.
+      const key = visitorFileOwner
+        ? `${VISITOR_EXPORT_PREFIX}${toKeySegment(topicId)}/${randomUUID()}-${toKeySegment(filename)}`
+        : `code-interpreter-exports/${today}/${toKeySegment(topicId)}/${toKeySegment(storageName)}`;
+      const upload = visitorFileOwner
+        ? await fileService.createPreSignedUpload(key, { private: true })
+        : await fileService.createPreSignedUpload(key);
 
       const exported = await this.provider.exportFileToUploadUrl({
         filename,
@@ -461,16 +475,15 @@ export class SandboxMiddlewareService implements SandboxService {
         String(exported.result?.mimeType || '') ||
         String(exported.result?.mime_type || '') ||
         'application/octet-stream';
-      const fileHash = sha256(key + now.toString());
-
-      const { fileId, url } = await fileService.createFileRecord({
-        fileHash,
-        fileType: mimeType,
-        ...(options?.metadata ? { metadata: options.metadata } : {}),
-        name: filename,
-        size: fileSize,
-        url: key,
-      });
+      const record = { fileType: mimeType, name: filename, size: fileSize, url: key };
+      const { fileId, url } = visitorFileOwner
+        ? await fileService.createVisitorExport(record)
+        : await fileService.createFileRecord({
+            ...record,
+            fileHash: sha256(key + now.toString()),
+            ...(options?.metadata ? { metadata: options.metadata } : {}),
+            ref: { kind: 'sandbox', type: 'other' },
+          });
 
       // The export read the file, so the sandbox it lives in is still there —
       // a download or an image preview counts like any other call into it.
@@ -483,7 +496,10 @@ export class SandboxMiddlewareService implements SandboxService {
         mimeType,
         size: fileSize,
         success: true,
-        url,
+        url:
+          visitorFileOwner && options?.modelPreview
+            ? await fileService.createCachedPreSignedUrlForPreview(key)
+            : url,
       };
     } catch (error) {
       // A storage or database failure, not a refused export: keep it visible in

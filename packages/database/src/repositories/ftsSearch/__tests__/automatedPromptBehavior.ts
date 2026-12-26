@@ -141,6 +141,11 @@ export const describeFtsSearchAutomatedPromptBehavior = ({
         'pg-m-doc',
         'pg-m-task-assistant',
       ]);
+      expect(
+        (messageResults as Array<{ id: string; topicTitle?: string | null }>).find(
+          (r) => r.id === 'pg-m-chat',
+        )?.topicTitle,
+      ).toBe('Zephyr chat topic');
     });
 
     it('filters hidden system topics and automated user prompts before candidate cutoff', async () => {

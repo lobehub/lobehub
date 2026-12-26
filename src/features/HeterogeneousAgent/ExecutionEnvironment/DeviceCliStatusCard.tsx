@@ -25,7 +25,7 @@ import { getHeterogeneousAgentClientConfig } from '@/features/HeterogeneousAgent
 import { electronSystemService } from '@/services/electron/system';
 import { densityTokens } from '@/styles/density.stylex';
 
-import { type DeviceCliState, getDeviceInstallCommands } from './deviceCliStatus';
+import { type DeviceCliState, getDeviceCommands } from './deviceCliStatus';
 import { useDeviceCliStatus } from './useDeviceCliStatus';
 
 const styles = stylex.create({
@@ -185,7 +185,7 @@ export const DeviceCliStatusCard = memo<DeviceCliStatusCardProps>(({ deviceId, p
 
   const installCommands =
     state.status === 'unavailable' && install
-      ? getDeviceInstallCommands(install.commands, device?.platform)
+      ? getDeviceCommands(install.commands, device?.platform)
       : [];
 
   return (

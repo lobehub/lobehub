@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { resolveOidcBaseUrl } from '@lobechat/utils/oidcBaseUrl';
 import type { Command } from 'commander';
 
 import { cliFetch } from '../api/fetch';
@@ -91,6 +92,8 @@ export function registerLoginCommand(program: Command) {
         }
       }
 
+      const oidcUrl = await resolveOidcBaseUrl(serverUrl, cliFetch);
+
       // A pairing code is a device code the user already approved in the web app, so it skips
       // straight to the token exchange below — no browser, no user code.
       const pairCode = options.pair?.trim();
@@ -106,7 +109,7 @@ export function registerLoginCommand(program: Command) {
       } else {
         // Step 1: Request device code
         try {
-          const res = await cliFetch(`${serverUrl}/oidc/device/auth`, {
+          const res = await cliFetch(`${oidcUrl}/device/auth`, {
             body: new URLSearchParams({
               client_id: CLIENT_ID,
               resource: 'urn:lobehub:chat',
@@ -123,10 +126,10 @@ export function registerLoginCommand(program: Command) {
             return;
           }
 
-          deviceAuth = await parseJsonResponse<DeviceAuthResponse>(res, '/oidc/device/auth');
+          deviceAuth = await parseJsonResponse<DeviceAuthResponse>(res, `${oidcUrl}/device/auth`);
         } catch (error: any) {
           log.error(`Failed to reach server: ${error.message}`);
-          log.error(`Make sure ${serverUrl} is reachable.`);
+          log.error(`Make sure ${oidcUrl} is reachable.`);
           process.exit(1);
           return;
         }
@@ -161,7 +164,7 @@ export function registerLoginCommand(program: Command) {
         await sleep(pollInterval);
 
         try {
-          const res = await cliFetch(`${serverUrl}/oidc/token`, {
+          const res = await cliFetch(`${oidcUrl}/token`, {
             body: new URLSearchParams({
               client_id: CLIENT_ID,
               device_code: deviceAuth.device_code,
@@ -173,7 +176,7 @@ export function registerLoginCommand(program: Command) {
 
           const body = await parseJsonResponse<TokenResponse & TokenErrorResponse>(
             res,
-            '/oidc/token',
+            `${oidcUrl}/token`,
           );
 
           // Check body for error field — some proxies may return 200 for error responses

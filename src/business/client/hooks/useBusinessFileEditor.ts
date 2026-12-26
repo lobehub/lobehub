@@ -19,6 +19,8 @@ export interface BusinessFileEditor {
 interface BusinessFileEditorResult {
   editor?: BusinessFileEditor;
   isLoading: boolean;
+  /** Shown while the file is looked up, so an editor's own loading screen starts right away. */
+  Loading?: ComponentType;
 }
 
 /** An editor for the file in the preview portal. The default offers none. */

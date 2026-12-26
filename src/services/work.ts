@@ -1,6 +1,7 @@
 import { TaskApiName, TaskIdentifier } from '@lobechat/builtin-tool-task';
 import type {
   ListedWorkType,
+  RegisterArtboardWorkParams,
   RegisterCanvasWorkParams,
   RegisterDocumentWorkParams,
   RegisterSkillToolResultWorkParams,
@@ -102,6 +103,10 @@ class WorkService {
 
   registerTask = async (params: RegisterTaskWorkParams): Promise<WorkItem | null> =>
     lambdaClient.work.registerTask.mutate(params);
+
+  /** The server reads the board's title, description and project itself. */
+  registerArtboard = async (params: RegisterArtboardWorkParams): Promise<WorkItem> =>
+    lambdaClient.work.registerArtboard.mutate(params);
 
   registerCanvas = async (params: RegisterCanvasWorkParams): Promise<WorkItem> =>
     lambdaClient.work.registerCanvas.mutate(params);

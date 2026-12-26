@@ -12,6 +12,7 @@ import {
   topics,
 } from '../../../schemas';
 import {
+  libraryOwnedFile,
   libraryVisibleFileSource,
   notAgentShareFileReference,
 } from '../../../utils/fileVisibility';
@@ -33,6 +34,7 @@ import type {
   FtsSearchFileResult,
   FtsSearchKnowledgeBaseResult,
   FtsSearchMessageResult,
+  FtsSearchSort,
   FtsSearchTimeRange,
   FtsSearchTopicResult,
 } from '../types';
@@ -155,6 +157,7 @@ export async function searchTopics(
   limit: number,
   agentId?: string,
   timeRange?: FtsSearchTimeRange,
+  sort: FtsSearchSort = 'recent',
 ): Promise<FtsSearchBackendResponse<FtsSearchTopicResult>> {
   const candidateLimit = limit * RECENCY_CANDIDATE_MULTIPLIER;
   const { db, dialect } = context;
@@ -239,7 +242,11 @@ export async function searchTopics(
 
   const scoredRows = mapScoresToRelevance(rows);
   const sortedRows = [...scoredRows]
-    .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+    .sort((a, b) =>
+      sort === 'relevance'
+        ? a.relevance - b.relevance || b.updatedAt.getTime() - a.updatedAt.getTime()
+        : b.updatedAt.getTime() - a.updatedAt.getTime(),
+    )
     .slice(0, limit);
 
   return buildSelectedResponse(scoredRows, sortedRows, (row) => ({
@@ -276,6 +283,7 @@ export async function searchMessages(
   limit: number,
   agentId?: string,
   timeRange?: FtsSearchTimeRange,
+  sort: FtsSearchSort = 'recent',
 ): Promise<FtsSearchBackendResponse<FtsSearchMessageResult>> {
   const candidateLimit = limit * RECENCY_CANDIDATE_MULTIPLIER;
   const { db, dialect } = context;
@@ -342,6 +350,7 @@ export async function searchMessages(
       role: hits.role,
       score: hits.score,
       topicId: hits.topicId,
+      topicTitle: topics.title,
       updatedAt: hits.updatedAt,
     })
     .from(hits)
@@ -365,7 +374,11 @@ export async function searchMessages(
 
   const scoredRows = mapScoresToRelevance(rows);
   const sortedRows = [...scoredRows]
-    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+    .sort((a, b) =>
+      sort === 'relevance'
+        ? a.relevance - b.relevance || b.createdAt.getTime() - a.createdAt.getTime()
+        : b.createdAt.getTime() - a.createdAt.getTime(),
+    )
     .slice(0, limit);
 
   return buildSelectedResponse(scoredRows, sortedRows, (row) => ({
@@ -383,6 +396,7 @@ export async function searchMessages(
     role: row.role,
     title: truncate(row.content) || '',
     topicId: row.topicId,
+    topicTitle: row.topicTitle ?? null,
     type: 'message' as const,
     updatedAt: row.updatedAt,
   }));
@@ -430,6 +444,7 @@ export async function searchFiles(
         ne(files.fileType, 'custom/document'),
         // Keep non-library files out of command-menu search.
         libraryVisibleFileSource(files.source),
+        libraryOwnedFile(files.refType),
         context.liftsExclusionFilter ? undefined : excludeKb(files.id),
         dialect.match(FILE_FIELDS, preparedQuery),
       ),

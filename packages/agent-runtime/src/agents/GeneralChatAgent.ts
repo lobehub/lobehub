@@ -5,6 +5,7 @@ import {
   type ExtendedHumanInterventionConfig,
   type HumanInterventionConfig,
   type HumanInterventionPolicy,
+  normalizeBuiltinToolKey,
 } from '@lobechat/types';
 
 import { createDefaultGlobalAudits, DEFAULT_SECURITY_BLACKLIST } from '../audit';
@@ -54,6 +55,8 @@ import {
 import {
   findCurrentTurnPendingToolMessages,
   isFoldedAssistantGroup,
+  isPendingToolRow,
+  normalizeToolRow,
   pendingToolMessagesFromGroup,
 } from './pendingToolMessages';
 
@@ -204,28 +207,31 @@ export class GeneralChatAgent implements Agent {
     const securityBlacklist = selectSecurityBlacklist(state) ?? DEFAULT_SECURITY_BLACKLIST;
 
     // Resolvers see one flat record: the run ledger plus the facts they audit
-    // against — the security blacklist and the plan's working directory (the
-    // path-scope audit fences file paths to it).
+    // against — the tools it can use or activate, the security blacklist and the
+    // plan's working directory (the path-scope audit fences file paths to it).
     const resolverMetadata = {
       ...state.metadata,
       enabledToolIds: [
         ...(selectOperationToolSet(state).enabledToolIds ?? []),
         ...(state.activatedStepTools ?? []).map((activation) => activation.id),
       ],
+      manifestMap: selectOperationToolSet(state).manifestMap,
       securityBlacklist,
       workingDirectory: state.plan?.workingDirectory,
     };
 
     // Get user config (default to 'manual' mode)
     const userConfig = selectUserInterventionConfig(state) || { approvalMode: 'manual' };
-    const { approvalMode, allowList = [] } = userConfig;
+    const { approvalMode } = userConfig;
+    // Approvals remembered before a tool was renamed are stored under its legacy id.
+    const allowList = (userConfig.allowList ?? []).map(normalizeBuiltinToolKey);
 
     // Global audits: default to security blacklist audit if not provided
     const globalResolvers = this.config.globalInterventionAudits ?? createDefaultGlobalAudits();
 
     for (const toolCalling of toolsCalling) {
       const { identifier, apiName } = toolCalling;
-      const toolKey = `${identifier}/${apiName}`;
+      const toolKey = normalizeBuiltinToolKey(`${identifier}/${apiName}`);
 
       // Parse arguments for intervention checking
       let toolArgs: Record<string, any> = {};
@@ -497,7 +503,7 @@ export class GeneralChatAgent implements Agent {
 
     return messages.flatMap((m: any) => {
       if (this.isFoldedAssistantGroup(m)) return this.pendingToolMessagesFromGroup(m);
-      if (m.role === 'tool' && m.pluginIntervention?.status === 'pending') return [m];
+      if (isPendingToolRow(m)) return [normalizeToolRow(m)];
       return [];
     });
   }

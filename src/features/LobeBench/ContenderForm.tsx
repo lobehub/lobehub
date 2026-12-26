@@ -1,5 +1,6 @@
 'use client';
 
+import { isAlwaysThinkingClaudeModel } from '@lobechat/model-runtime/providers/anthropic/modelId';
 import type { EvalRunChatConfig, LobeAgentChatConfig } from '@lobechat/types';
 import {
   Button,
@@ -91,8 +92,11 @@ const ContenderForm = memo<ContenderFormProps>(({ initial, onSubmit, submitLabel
   };
   // A model with a reasoning switch runs with reasoning off until it is turned on
   // (the product default), so the contender says so instead of "default settings".
+  // A Claude model that always thinks has no such default.
   const chatConfig = pickContenderSettings({
-    ...(extendParams?.includes('enableReasoning') && { enableReasoning: false }),
+    ...(target &&
+      extendParams?.includes('enableReasoning') &&
+      !isAlwaysThinkingClaudeModel(target.model) && { enableReasoning: false }),
     ...settings,
   });
   const settingsLabel =

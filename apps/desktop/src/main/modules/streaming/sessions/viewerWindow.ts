@@ -17,7 +17,7 @@ const viewerFitters = new Map<number, (source: SourceSize, chromeHeight: number)
 
 /**
  * Resizes the viewer window whose page is `webContentsId` to show a source of `source` pixels
- * whole, until the user resizes that window by hand.
+ * whole, on source changes and when the viewer asks to fit again.
  */
 export const fitViewerWindow = (webContentsId: number, source: SourceSize, chromeHeight: number) =>
   viewerFitters.get(webContentsId)?.(source, chromeHeight);
@@ -31,7 +31,7 @@ export const openViewerWindow = (options: {
   browsers: ViewerWindowOpener;
   deviceId?: string;
   host: HostHandle;
-  /** Hands every key to the stream while the window is focused. */
+  /** Hands every key to the stream while the window is focused and its peer is connected. */
   keyboard?: ViewerKeyboard;
   onClosed: () => void;
   /** Runs after the host holds its port end, so a host role started here can reach the window. */
@@ -56,35 +56,34 @@ export const openViewerWindow = (options: {
   );
   const window = browser.browserWindow;
   const contentsId = window.webContents.id;
-  // setBounds does not emit will-resize, so this only records a drag by the user.
-  let resizedByUser = false;
-  window.on('will-resize', () => {
-    resizedByUser = true;
-  });
+  const [defaultMinWidth, minHeight] = window.getMinimumSize();
   viewerFitters.set(contentsId, (source, chromeHeight) => {
-    if (resizedByUser || window.isDestroyed() || window.isFullScreen() || window.isMaximized())
-      return;
+    if (window.isDestroyed()) return;
+    // Only the picture scales when dragging. The title bar keeps its logical height.
+    window.setAspectRatio(source.width / source.height, { height: chromeHeight, width: 0 });
+    if (window.isFullScreen() || window.isMaximized()) return;
+
     const current = window.getBounds();
-    const [minWidth] = window.getMinimumSize();
-    window.setBounds(
-      fitViewerBounds({
-        chromeHeight,
-        current,
-        minWidth,
-        source,
-        workArea: screen.getDisplayMatching(current).workArea,
-      }),
-      true,
-    );
+    const { scaleFactor, workArea } = screen.getDisplayMatching(current);
+    const bounds = fitViewerBounds({ chromeHeight, current, scaleFactor, source, workArea });
+    // A tall source can fit the screen only below the usual toolbar minimum.
+    window.setMinimumSize(Math.min(defaultMinWidth, bounds.width), minHeight);
+    window.setBounds(bounds);
   });
   const windowId = window.id;
   const { keyboard } = options;
   if (keyboard) {
-    window.on('focus', () => keyboard.claim(windowId));
-    window.on('blur', () => keyboard.release(windowId));
+    window.on('focus', () => keyboard.focus(windowId));
+    window.on('blur', () => keyboard.blur(windowId));
+    // `disconnected` is ICE retrying: the stream comes back, so the keys stay with it meanwhile.
+    options.host.onEvent((event) => {
+      if (event.type === 'exited') keyboard.setStreaming(windowId, false);
+      else if (event.type === 'peer-state' && event.state !== 'disconnected')
+        keyboard.setStreaming(windowId, event.state === 'connected');
+    });
   }
   window.once('closed', () => {
-    keyboard?.release(windowId);
+    keyboard?.close(windowId);
     viewerFitters.delete(contentsId);
     options.onClosed();
   });
@@ -92,6 +91,6 @@ export const openViewerWindow = (options: {
     window.webContents.postMessage(STREAM_VIEWER_PORT_CHANNEL, null, [port2]);
   });
   browser.show();
-  if (keyboard && window.isFocused()) keyboard.claim(windowId);
+  if (keyboard && window.isFocused()) keyboard.focus(windowId);
   return window;
 };

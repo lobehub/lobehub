@@ -16,7 +16,8 @@ export const DEFAULT_TOOL_RESULT_MAX_LENGTH = 25_000;
  * the number of results, so it still needs the outer character limit.
  */
 export const shouldBypassToolResultArchive = (identifier?: string, apiName?: string) =>
-  identifier === 'lobe-agent-documents' ||
+  // Its knowledge-base search has no paging, so it keeps the limit it had as its own tool.
+  (identifier === 'lobe-agent-documents' && apiName !== 'searchKnowledgeBase') ||
   (identifier === 'lobe-web-browsing' &&
     (apiName === 'crawlSinglePage' || apiName === 'crawlMultiPages'));
 

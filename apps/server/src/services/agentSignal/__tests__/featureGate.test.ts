@@ -1,5 +1,6 @@
 // @vitest-environment node
 import {
+  hasUserTurnedSelfLearningOff,
   isAgentSignalEnabledForUser,
   isNightlyReviewEnabledForUser,
   isNightlyReviewEnabledInPreference,
@@ -124,5 +125,28 @@ describe('isNightlyReviewEnabledForUser', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
     await expect(isNightlyReviewEnabledForUser(db, 'user-1')).resolves.toBe(false);
+  });
+});
+
+describe('hasUserTurnedSelfLearningOff', () => {
+  const db = {} as never;
+
+  it.each([
+    ['an untouched switch', undefined, false],
+    ['no lab section value', { lab: {} }, false],
+    ['a switch turned on', { lab: { enableSelfLearning: true } }, false],
+    ['a switch turned off', { lab: { enableSelfLearning: false } }, true],
+  ])('reads %s', async (_, preference, expected) => {
+    mocks.getUserPreference.mockResolvedValue(preference);
+
+    await expect(hasUserTurnedSelfLearningOff(db, 'user-1')).resolves.toBe(expected);
+  });
+
+  it('counts a failed read as switched off', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.getUserPreference.mockRejectedValue(new Error('db down'));
+
+    await expect(hasUserTurnedSelfLearningOff(db, 'user-1')).resolves.toBe(true);
+    error.mockRestore();
   });
 });

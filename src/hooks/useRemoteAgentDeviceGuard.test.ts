@@ -123,6 +123,28 @@ describe('useRemoteAgentDeviceGuard', () => {
     await waitFor(() => expect(result.current.status).toBe('ok'));
   });
 
+  it('names the bound device by its alias, then hostname, and never by its raw id', async () => {
+    bindCodexTo('my-device');
+    const named = { deviceId: 'my-device', friendlyName: 'Build Server', hostname: 'build-box' };
+    mockedListDevices.mockResolvedValue([{ ...named, online: false }] as never);
+
+    const { result } = renderHook(() => useRemoteAgentDeviceGuard({ agentId: 'agent-1' }), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.status).toBe('device-offline'));
+    expect(result.current.deviceName).toBe('Build Server');
+
+    const rename = (patch: object) =>
+      act(() => {
+        mockedListDevices.mockResolvedValue([{ ...named, ...patch, online: false }] as never);
+        result.current.refresh();
+      });
+    rename({ friendlyName: null });
+    await waitFor(() => expect(result.current.deviceName).toBe('build-box'));
+    rename({ friendlyName: null, hostname: null });
+    await waitFor(() => expect(result.current.deviceName).toBeUndefined());
+  });
+
   it('allows sending when the device list cannot be read', async () => {
     bindCodexTo('my-device');
     mockedListDevices.mockRejectedValue(new Error('network down'));

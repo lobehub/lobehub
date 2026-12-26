@@ -203,20 +203,32 @@ export const isAlwaysThinkingClaudeModel = (model: string): boolean => {
 };
 
 /**
- * `thinking.display` defaults to `omitted` on these models, so reasoning comes back as thinking
- * blocks with an empty `thinking` field (streaming emits no `thinking_delta`). Anything that
- * surfaces reasoning to users has to opt into `display: 'summarized'` explicitly.
- * @see https://platform.claude.com/docs/en/build-with-claude/thinking#controlling-thinking-display
+ * Claude 5 and later, and Opus 4.7 / 4.8: the models that changed the thinking contract. Opus 4.6,
+ * Sonnet 4.6 and earlier keep the old one.
  */
-export const isThinkingDisplayOmittedByDefaultModel = (model: string): boolean => {
+const isClaudeOpus47OrLater = (model: string): boolean => {
   const parsed = parseClaudeModelId(model);
   if (!parsed) return false;
 
   if (parsed.majorVersion >= 5) return true;
 
-  // Claude Opus 4.8 / 4.7; Opus 4.6 and earlier still default to `summarized`.
   return parsed.family === 'opus' && parsed.majorVersion === 4 && hasMinorVersionAtLeast(parsed, 7);
 };
+
+/**
+ * A manual budget — `thinking: {type: 'enabled', budget_tokens}` — returns a 400 on these models.
+ * `{type: 'adaptive'}` is their only way to turn thinking on.
+ * @see https://platform.claude.com/docs/en/build-with-claude/thinking-troubleshooting#supported-models
+ */
+export const rejectsManualThinkingBudget = isClaudeOpus47OrLater;
+
+/**
+ * `thinking.display` defaults to `omitted` on these models, so reasoning comes back as thinking
+ * blocks with an empty `thinking` field (streaming emits no `thinking_delta`). Anything that
+ * surfaces reasoning to users has to opt into `display: 'summarized'` explicitly.
+ * @see https://platform.claude.com/docs/en/build-with-claude/thinking#controlling-thinking-display
+ */
+export const isThinkingDisplayOmittedByDefaultModel = isClaudeOpus47OrLater;
 
 const CLAUDE_COMMON_EFFORT_LEVELS = new Set(['low', 'medium', 'high']);
 const CLAUDE_5_EFFORT_FAMILIES = ['fable', 'mythos', 'opus', 'sonnet'] as const;

@@ -16,15 +16,18 @@ import { AGENT_SPACE_TYPE } from '@/database/utils/agentSpaceOwnership';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
-import { openAgentSpace } from '@/server/services/agentSpace';
+import {
+  assertDocumentsMayLeaveLibrary,
+  fileIntoLibrary,
+  openAgentSpace,
+} from '@/server/services/agentSpace';
 import { assertPersonalDocumentTransferWithinCountLimit } from '@/server/services/document/writeLimit';
 import { FileService } from '@/server/services/file';
 import {
   getWorkspaceScopedPermissionMatches,
   hasWorkspaceScopedPermission,
 } from '@/server/services/workspacePermission';
-import { createResourceContentPreview } from '@/server/utils/resourceContentPreview';
-import type { AgentKnowledgeSpaceItem, KnowledgeBaseItem } from '@/types/knowledgeBase';
+import type { KnowledgeBaseItem } from '@/types/knowledgeBase';
 import { TransferErrorCode } from '@/types/transferError';
 
 import {
@@ -114,9 +117,10 @@ export const knowledgeBaseRouter = router({
       await assertKnowledgeItemsAccessible(ctx, input.ids);
 
       try {
-        return await ctx.knowledgeBaseModel.addFilesToKnowledgeBase(
-          input.knowledgeBaseId,
-          input.ids,
+        return await fileIntoLibrary(
+          { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+          input,
+          () => ctx.knowledgeBaseModel.addFilesToKnowledgeBase(input.knowledgeBaseId, input.ids),
         );
       } catch (e: any) {
         // Check for PostgreSQL unique constraint violation (code 23505)
@@ -431,48 +435,34 @@ export const knowledgeBaseRouter = router({
         workspaceId: kb.workspaceId ?? null,
       });
       await assertKnowledgeItemsAccessible(ctx, input.ids);
+      await assertDocumentsMayLeaveLibrary(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+        input,
+      );
 
       return ctx.knowledgeBaseModel.removeFilesFromKnowledgeBase(input.knowledgeBaseId, input.ids);
     }),
 
-  getAgentSpaces: knowledgeBaseProcedure.query(
-    async ({ ctx }): Promise<AgentKnowledgeSpaceItem[]> => {
-      const { enableAgentKnowledgeSpace } = await getServerFeatureFlagsStateFromRuntimeConfig(
-        ctx.userId,
-      );
-      if (!enableAgentKnowledgeSpace) return [];
+  getAgentSpaces: knowledgeBaseProcedure.query(async ({ ctx }) => {
+    const { enableAgentKnowledgeSpace } = await getServerFeatureFlagsStateFromRuntimeConfig(
+      ctx.userId,
+    );
+    if (!enableAgentKnowledgeSpace) return [];
 
-      const repository = new AgentSpaceRepository(
-        ctx.serverDB,
-        ctx.userId,
-        ctx.workspaceId ?? undefined,
-      );
-      const spaces = await repository.list();
+    const spaces = await new AgentSpaceRepository(
+      ctx.serverDB,
+      ctx.userId,
+      ctx.workspaceId ?? undefined,
+    ).list();
 
-      // Same rule as the library list: a card must open for whoever can see it.
-      const built = spaces.flatMap(({ id }) => (id ? [{ id }] : []));
-      const browsable = new Set(
-        (await filterRestrictedKnowledgeBases(ctx, built)).map(({ id }) => id),
-      );
+    // Same rule as the library list: a card must open for whoever can see it.
+    const built = spaces.flatMap(({ id }) => (id ? [{ id }] : []));
+    const browsable = new Set(
+      (await filterRestrictedKnowledgeBases(ctx, built)).map(({ id }) => id),
+    );
 
-      const visible = spaces.filter(({ id }) => !id || browsable.has(id));
-
-      const sources = await repository.readExcerptSources(
-        visible.flatMap(({ recentItems }) => recentItems.slice(0, 1).map(({ id }) => id)),
-      );
-      const excerpts = new Map(
-        sources.map(({ content, fileType, id, title }) => [
-          id,
-          createResourceContentPreview({ content, fileType, title: title ?? '' }),
-        ]),
-      );
-
-      return visible.map((space) => ({
-        ...space,
-        excerpt: excerpts.get(space.recentItems[0]?.id) ?? null,
-      }));
-    },
-  ),
+    return spaces.filter(({ id }) => !id || browsable.has(id));
+  }),
 
   /** Prepares an agent's library for browsing and returns its id. */
   openAgentSpace: knowledgeBaseProcedure

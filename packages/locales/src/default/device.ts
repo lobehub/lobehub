@@ -164,7 +164,7 @@ export default {
   'streaming.error.boot_failed': 'The Simulator could not boot',
   'streaming.error.consent_denied': 'Viewing the desktop was not allowed on the Mac',
   'streaming.error.input_unavailable':
-    'You can watch but not control. Controlling the desktop needs Accessibility permission for LobeHub on that Mac.',
+    'You can watch but not control. LobeHub needs permission to control that Mac; a guide is now open on it.',
   'streaming.error.screen_recording_denied':
     'That Mac has not given LobeHub Screen Recording permission. System Settings is now open on it.',
   'streaming.error.source_stopped': 'What you were viewing has stopped',
@@ -178,6 +178,10 @@ export default {
   'streaming.files.doneRenamed': 'Saved to Downloads as {{name}}',
   'streaming.files.drop': 'Drop to send to {{name}}',
   'streaming.files.dropDesc': 'Files are saved to its Downloads folder',
+  'streaming.files.dropInto': 'Drop into {{app}}',
+  'streaming.files.dropOnDesktop': 'Drop on the desktop',
+  'streaming.files.dropOutside':
+    'Let go outside the picture to only save them to Downloads on {{name}}',
   'streaming.files.dropRefused': 'Files can be sent while you view the desktop',
   'streaming.files.failed.cancelled': 'Cancelled',
   'streaming.files.failed.downloads_denied':
@@ -188,10 +192,13 @@ export default {
   'streaming.files.failed.outdated': 'Update LobeHub on {{name}} to receive files',
   'streaming.files.failed.unreadable': "This file couldn't be read",
   'streaming.files.failed.write_failed': "{{name}} couldn't save this file: {{message}}",
+  'streaming.files.placed': 'Dropped into {{app}}',
+  'streaming.files.placedUnknown': 'Dropped where you let go',
   'streaming.files.progress': '{{sent}} of {{size}}',
   'streaming.files.queued': 'Waiting',
   'streaming.files.reveal': 'Show in Finder',
   'streaming.files.title': 'File transfer',
+  'streaming.fitWindow': 'Fit to screen',
   'streaming.fold.angle': 'Fold angle',
   'streaming.fold.close': 'Fold',
   'streaming.fold.open': 'Unfold',
@@ -308,6 +315,10 @@ export default {
   'workingDirectory.newFolderUnsupported':
     'This device’s app doesn’t support creating folders yet. Update it and try again.',
   'workingDirectory.openPath': 'Open',
+  'workingDirectory.openInFileManager': 'Open in file manager',
+  'workingDirectory.openInFinder': 'Open in Finder',
+  'workingDirectory.openInSystemFailed':
+    'Couldn’t open “{{name}}”. The folder may have been moved or deleted.',
   'workingDirectory.parentFolder': 'Parent folder',
   'workingDirectory.refreshFolders': 'Refresh folders',
   'workingDirectory.useFolder': 'Use this folder',
@@ -333,6 +344,7 @@ export default {
   'workingDirectory.chooseDifferentFolder': 'Choose a folder...',
   'workingDirectory.clear': 'Clear selection',
   'workingDirectory.clearDefault': 'Clear default',
+  'workingDirectory.clearFailed': 'Couldn’t clear the working directory. Try again.',
   'workingDirectory.clean': 'clean',
   'workingDirectory.createBranchAction': 'Checkout new branch…',
   'workingDirectory.createBranchTitle': 'Create new branch',

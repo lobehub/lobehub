@@ -199,6 +199,7 @@ const hasLocalizedErrorMessage = (
 ): boolean => {
   if (errorType === undefined || errorType === null) return false;
   if (typeof errorType === 'number') return true;
+  if (errorType === AgentRuntimeErrorType.HeteroAgentRuntimeError) return true;
   if (getErrorCodeSpec(String(errorType))) return true;
   return LEGACY_LOCALIZED_ERROR_TYPES.has(String(errorType));
 };
@@ -235,6 +236,7 @@ const shouldShowTraceIdError = (
   const errorType = error.type;
   if (errorType === undefined || errorType === null) return true;
   if (typeof errorType === 'number') return false;
+  if (errorType === AgentRuntimeErrorType.HeteroAgentRuntimeError) return true;
 
   const spec = getErrorCodeSpec(String(errorType));
   if (spec?.isFallback) return true;
@@ -494,7 +496,7 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
       isHeterogeneousAgentStatusGuideError(sessionErrorBody) &&
       sessionErrorBody.code === HeterogeneousAgentSessionErrorCode.RateLimit;
     const rateLimitInfo = isHeterogeneousAgentStatusGuideError(sessionErrorBody)
-      ? readHeterogeneousErrorContext({ type: 'AgentRuntimeError', body: sessionErrorBody })
+      ? readHeterogeneousErrorContext({ type: 'HeteroAgentRuntimeError', body: sessionErrorBody })
       : undefined;
 
     // Where another account of the user's can take the run, continuing on it

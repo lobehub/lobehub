@@ -11,6 +11,7 @@ import composio from './composio';
 import device from './device';
 import devtools from './devtools';
 import { compileRouteTrees, fileRoutes, type RouteModule, routePathOf } from './fileRoutes';
+import { internalRpcTemplates } from './internal-rpc';
 import { oidcSignInGate } from './oidcSignInGate';
 import spa from './spa';
 import seoRoutes from './spa/seoRoutes';
@@ -48,6 +49,7 @@ export const routeTemplates = [
   '/api/device/managed/[...route]',
   '/api/webhooks/[...route]',
   '/api/workflows/[[...route]]',
+  ...internalRpcTemplates,
   ...honoExtensions.mounts.map((mount) => mount.template),
   ...routeTrees.flatMap(({ modules, root }) =>
     Object.keys(modules).map((file) => routePathOf(file, root)),

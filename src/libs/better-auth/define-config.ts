@@ -26,6 +26,7 @@ import { changeEmailUniqueness } from '@/libs/better-auth/plugins/change-email-u
 import { deferredSessionRefresh } from '@/libs/better-auth/plugins/deferred-session-refresh';
 import { emailWhitelist } from '@/libs/better-auth/plugins/email-whitelist';
 import { createPasskeyPlugin } from '@/libs/better-auth/plugins/passkey';
+import { resetPasswordEmailBinding } from '@/libs/better-auth/plugins/reset-password-email-binding';
 import { usernameSignIn } from '@/libs/better-auth/plugins/username-sign-in';
 import { sessionOptions } from '@/libs/better-auth/session-options';
 import { initBetterAuthSSOProviders, resolveSSOProviderId } from '@/libs/better-auth/sso';
@@ -371,6 +372,7 @@ export function defineConfig(customOptions: CustomBetterAuthOptions) {
       ...customOptions.plugins,
       deferredSessionRefresh(),
       changeEmailUniqueness(),
+      resetPasswordEmailBinding(),
       emailWhitelist(),
       expo(),
       admin(),

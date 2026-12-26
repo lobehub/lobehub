@@ -7,6 +7,7 @@ import {
 import type { RuntimeImageGenParams } from 'model-bank';
 import { extractDefaultValues } from 'model-bank';
 
+import { parseStorageBlock } from '../storageBlock';
 import type {
   GeneratedImageTask,
   GenerateImageParams,
@@ -74,6 +75,17 @@ const clampInteger = (value: number | undefined, fallback: number, max: number) 
 
 const formatErrorMessage = (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : typeof error === 'string' ? error : fallback;
+
+/**
+ * The bare quota code (`storage_block:upgrade_required`) reads like a model
+ * restriction, so models retried it with one image model after another.
+ */
+const formatStartFailedContent = (message: string) => {
+  const block = parseStorageBlock(message);
+  if (!block) return message;
+
+  return `The user's LobeHub file storage accepts no new files (storage_block:${block.reason}), so a generated image cannot be saved. This applies to every image model: do not retry with another one. ${block.advice}`;
+};
 
 const formatGenerationTopicTitle = (prompt: string) =>
   prompt.replaceAll(/\s+/g, ' ').trim().slice(0, MAX_GENERATION_TOPIC_TITLE_LENGTH);
@@ -701,10 +713,14 @@ export class ImageGenerationExecutionRuntime {
       if (context.signal?.aborted) throw error;
 
       const message = formatErrorMessage(error, 'Failed to start image generation');
-      return errorOutput('GenerateImageFailed', message, {
-        model: requestedModel ?? fallbackModel,
-        provider: requestedProvider ?? fallbackProvider,
-      });
+      return {
+        ...errorOutput('GenerateImageFailed', message, {
+          model: requestedModel ?? fallbackModel,
+          provider: requestedProvider ?? fallbackProvider,
+        }),
+        // Advice to the model. The card reads `error` and has its own words for the user.
+        content: formatStartFailedContent(message),
+      };
     }
   }
 

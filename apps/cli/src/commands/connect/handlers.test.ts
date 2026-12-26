@@ -2,10 +2,21 @@ import type { GatewayClient, ToolCallRequestMessage } from '@lobechat/device-gat
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { WorkQueue } from '../../daemon/workQueue';
+import { spawnHeteroAgentRun } from '../../device/agentRun';
 import { handleExecSessionOpen } from '../../device/execRelay';
 import { executeDeviceMcpCall } from '../../device/mcp';
 import { executeToolCall } from '../../tools';
 import { bindGatewayClientHandlers, type GatewayHandlerContext } from './handlers';
+
+const redeem = vi.hoisted(() => ({ managed: vi.fn(), own: vi.fn() }));
+vi.mock('@lobechat/device-control/run-credentials', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  redeemManagedRunCredentials: redeem.managed,
+  redeemOwnRunCredentials: redeem.own,
+}));
+vi.mock('../../device/agentRun', () => ({
+  spawnHeteroAgentRun: vi.fn().mockResolvedValue({ status: 'accepted' }),
+}));
 
 vi.mock('../../tools', () => ({
   executeToolCall: vi.fn().mockResolvedValue({ content: 'local tool ran', success: true }),
@@ -297,6 +308,58 @@ describe('bindGatewayClientHandlers tool_call_request completion', () => {
   });
 });
 
+describe('bindGatewayClientHandlers agent_run_request saved keys', () => {
+  const auth = { serverUrl: 'https://app.test', token: 'token' };
+  const dispatch = async (toolAuth: object | undefined) => {
+    const { client, handlers } = createClient();
+    Object.assign(client, { sendAgentRunAck: vi.fn() });
+    bindGatewayClientHandlers(
+      client as unknown as GatewayClient,
+      {
+        ...createContext(),
+        getToolAuth: () => toolAuth,
+      } as unknown as GatewayHandlerContext,
+    );
+    await handlers.agent_run_request({
+      agentType: 'claude-code',
+      credentialTicket: 'ticket-1',
+      operationId: 'op-1',
+    });
+    return vi.mocked(spawnHeteroAgentRun).mock.calls[0];
+  };
+
+  beforeEach(() => {
+    vi.mocked(spawnHeteroAgentRun).mockClear();
+    redeem.managed.mockReset().mockResolvedValue({ GITHUB_TOKEN: 'managed' });
+    redeem.own.mockReset().mockResolvedValue({ GITHUB_TOKEN: 'own' });
+  });
+
+  it("redeems with the person's login on their own computer", async () => {
+    const call = await dispatch(auth);
+
+    expect(redeem.own).toHaveBeenCalledWith(
+      expect.objectContaining({ ...auth, ticket: 'ticket-1' }),
+    );
+    expect(redeem.managed).not.toHaveBeenCalled();
+    expect(JSON.stringify(call)).toContain('"GITHUB_TOKEN":"own"');
+  });
+
+  it('redeems with the device identity on a managed computer', async () => {
+    await dispatch(undefined);
+
+    expect(redeem.managed).toHaveBeenCalledWith(expect.objectContaining({ ticket: 'ticket-1' }));
+    expect(redeem.own).not.toHaveBeenCalled();
+  });
+
+  it('never redeems with an API key', async () => {
+    await dispatch({ ...auth, tokenType: 'apiKey' });
+
+    expect(spawnHeteroAgentRun).toHaveBeenCalled();
+    expect(redeem.own).not.toHaveBeenCalled();
+    expect(redeem.managed).not.toHaveBeenCalled();
+  });
+});
+
 describe('bindGatewayClientHandlers exec_session_open', () => {
   const request = { relayPath: '/relay', sessionId: 'session-1', type: 'exec_session_open' };
 
@@ -400,5 +463,136 @@ describe('bindGatewayClientHandlers external-only connection', () => {
     expect(client.sendAgentRunAck).toHaveBeenCalledWith(
       expect.objectContaining({ operationId: 'op-1', status: 'rejected' }),
     );
+  });
+});
+
+describe('bindGatewayClientHandlers (brainOnly)', () => {
+  let client: ReturnType<typeof createClient>['client'] & {
+    sendAgentRunAck: ReturnType<typeof vi.fn>;
+    sendRpcResponse: ReturnType<typeof vi.fn>;
+  };
+  let handlers: Record<string, (...args: any[]) => Promise<void>>;
+
+  beforeEach(() => {
+    vi.mocked(executeToolCall)
+      .mockReset()
+      .mockResolvedValue({ content: 'cancelled', success: true });
+    vi.mocked(executeDeviceMcpCall).mockClear();
+    const created = createClient();
+    client = Object.assign(created.client, {
+      sendAgentRunAck: vi.fn(),
+      sendRpcResponse: vi.fn(),
+    });
+    handlers = created.handlers;
+    bindGatewayClientHandlers(client as unknown as GatewayClient, {
+      ...createContext(),
+      brainOnly: true,
+    });
+  });
+
+  const lastToolReply = () => client.sendToolCallResponse.mock.calls.at(-1)![0].result;
+
+  it('refuses device shell/file tools but allows cancelHeteroTask', async () => {
+    await handlers.tool_call_request(toolCallRequest({ apiName: 'runCommand' }));
+    expect(lastToolReply()).toMatchObject({ success: false });
+    expect(executeToolCall).not.toHaveBeenCalled();
+
+    await handlers.tool_call_request(toolCallRequest({ apiName: 'cancelHeteroTask' }));
+    expect(lastToolReply()).toMatchObject({ success: true });
+    expect(executeToolCall).toHaveBeenCalledWith(
+      'cancelHeteroTask',
+      expect.anything(),
+      undefined,
+      expect.anything(),
+    );
+  });
+
+  it('refuses terminal, file and git RPCs', async () => {
+    await handlers.rpc_request({
+      method: 'createTerminalSession',
+      params: {},
+      requestId: 'r-term',
+    });
+    expect(client.sendRpcResponse).toHaveBeenLastCalledWith({
+      requestId: 'r-term',
+      result: expect.objectContaining({ success: false }),
+    });
+  });
+
+  it('rejects unlocked or non-Claude handTools agent runs', async () => {
+    await handlers.agent_run_request({ agentType: 'claude-code', operationId: 'op-unlocked' });
+    expect(client.sendAgentRunAck).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operationId: 'op-unlocked', status: 'rejected' }),
+    );
+
+    await handlers.agent_run_request({
+      agentType: 'codex',
+      handTools: 'local-system',
+      operationId: 'op-codex',
+    });
+    expect(client.sendAgentRunAck).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operationId: 'op-codex', status: 'rejected' }),
+    );
+  });
+
+  it('allows brainExec runs across providers with relay credentials and rejects raw OAuth tokens', async () => {
+    vi.mocked(spawnHeteroAgentRun).mockClear();
+
+    // Defense-in-depth: raw claude-oauth-token must NEVER enter a brainExec subprocess with Bash.
+    await handlers.agent_run_request({
+      agentType: 'claude-code',
+      brainExec: { handDeviceId: 'dev_hand', mode: 'local-system' },
+      operationId: 'op-raw-oauth',
+      runCredential: {
+        provider: 'claude-code',
+        secret: {
+          expiresAt: '2027-01-01T00:00:00Z',
+          token: 'sk-ant-oat-raw',
+          type: 'claude-oauth-token',
+        },
+      },
+    });
+    expect(client.sendAgentRunAck).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        operationId: 'op-raw-oauth',
+        reason: expect.stringContaining('refuses raw OAuth credentials'),
+        status: 'rejected',
+      }),
+    );
+    expect(spawnHeteroAgentRun).not.toHaveBeenCalled();
+
+    // Short-lived anthropic-relay credential is allowed for Claude Code brainExec.
+    await handlers.agent_run_request({
+      agentType: 'claude-code',
+      brainExec: {
+        handDeviceId: 'dev_hand',
+        handWorkingDirectory: '/Users/dev/app',
+        mode: 'local-system',
+      },
+      operationId: 'op-relay-ok',
+      runCredential: {
+        provider: 'claude-code',
+        secret: {
+          baseUrl: 'https://relay.lobe.test/claude',
+          expiresAt: '2027-01-01T00:00:00Z',
+          token: 'relay-jwt',
+          type: 'anthropic-relay',
+        },
+      },
+    });
+    expect(client.sendAgentRunAck).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operationId: 'op-relay-ok', status: 'accepted' }),
+    );
+
+    // Other local providers (e.g. Codex) are also allowed under brainExec.
+    await handlers.agent_run_request({
+      agentType: 'codex',
+      brainExec: { handDeviceId: 'dev_hand', mode: 'local-system' },
+      operationId: 'op-codex-exec',
+    });
+    expect(client.sendAgentRunAck).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operationId: 'op-codex-exec', status: 'accepted' }),
+    );
+    expect(spawnHeteroAgentRun).toHaveBeenCalledTimes(2);
   });
 });

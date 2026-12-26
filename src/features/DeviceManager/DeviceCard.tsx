@@ -19,6 +19,7 @@ import { useInViewport } from 'ahooks';
 import {
   CloudIcon,
   EyeOffIcon,
+  GaugeIcon,
   GlobeIcon,
   MoreVerticalIcon,
   ScreenShareIcon,
@@ -37,20 +38,22 @@ import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';
 import { deviceService } from '@/services/device';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
-import { densityVars } from '@/styles/densityVars';
 
-import { DeviceRunningSummaryValue } from './DeviceActivity/RunningUsers';
 import {
   canOfferDeviceShare,
   getDeviceCardViewState,
   removeConfirmDescKey,
 } from './deviceCardActions';
-import { useDeviceMetricSeries } from './DeviceHealth/shared';
-import UsageMeter, { UsageMeterGroup, UsageMeterSkeleton } from './DeviceHealth/UsageMeter';
-import { latestUsageView } from './DeviceHealth/viewState';
+import { formatPercent } from './DeviceHealth/format';
+import { USAGE_COLOR, useDeviceMetricSeries } from './DeviceHealth/shared';
+import { litSegments } from './DeviceHealth/UsageMeter';
+import { currentUsage } from './DeviceHealth/viewState';
+import { type LoadHint, loadHint } from './deviceLoadHint';
+import { formatLoadReadings } from './DeviceLoadMeter';
 import { runUnlessPinnedByFixedAgents } from './fixedAgentGuard';
 import { openFixedAgentsBlockModal } from './FixedAgentsBlockModal';
 import { getDeviceIcon, getPlatformLabel } from './getDeviceIcon';
+import { formatManagedDeviceSpec } from './managedDeviceSpec';
 import { getManagedDeviceStatus, presenceDotColor } from './managedDeviceStatus';
 import { openShareDeviceModal } from './ShareDeviceModal';
 import { unbindFixedAgent } from './unbindFixedAgent';
@@ -60,7 +63,7 @@ import { useDeviceCardMutations } from './useDeviceCardMutations';
 
 const styles = createStaticStyles(({ css }) => ({
   body: css`
-    padding-block: 20px 16px;
+    padding-block: 16px;
     padding-inline: 20px;
   `,
   card: css`
@@ -91,24 +94,26 @@ const styles = createStaticStyles(({ css }) => ({
       transition: none;
     }
   `,
-  // Code-font value that truncates rather than wrapping, so a deep path or a
-  // long hostname keeps the info grid at one line per field.
-  code: css`
-    overflow: hidden;
-
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 13px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
   footer: css`
-    min-height: 46px;
+    min-height: 40px;
     margin-block-start: auto;
-    padding-block: ${densityVars.contentGap};
+    padding-block: 10px;
     padding-inline: 20px;
     border-block-start: 1px solid ${cssVar.colorBorderSecondary};
 
     background: ${cssVar.colorFillQuaternary};
+  `,
+  hostname: css`
+    overflow: hidden;
+    flex: 0 1 auto;
+
+    min-width: 0;
+
+    font-family: ${cssVar.fontFamilyCode};
+    font-size: 12px;
+    color: ${cssVar.colorTextTertiary};
+    text-overflow: ellipsis;
+    white-space: nowrap;
   `,
   iconTile: css`
     display: flex;
@@ -124,16 +129,18 @@ const styles = createStaticStyles(({ css }) => ({
 
     background: ${cssVar.colorFillTertiary};
   `,
-  infoGrid: css`
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: ${densityVars.sectionGap};
-  `,
-  infoRow: css`
-    display: flex;
-    gap: 12px;
+  loadBar: css`
+    display: inline-flex;
+    flex: none;
+    flex-direction: row;
+    gap: 2px;
     align-items: center;
-    justify-content: space-between;
+  `,
+  loadSegment: css`
+    width: 3px;
+    height: 10px;
+    border-radius: 1.5px;
+    background: ${cssVar.colorFillSecondary};
   `,
   // Presence dot leading the footer's status text, so "online" reads as one
   // unit in the corner rather than a badge on the icon plus a label below.
@@ -143,18 +150,45 @@ const styles = createStaticStyles(({ css }) => ({
     height: 8px;
     border-radius: 50%;
   `,
-  statusNotice: css`
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-
-    padding-block: 12px;
-    padding-inline: 12px;
-    border-radius: ${cssVar.borderRadius};
-
-    background: ${cssVar.colorFillQuaternary};
-  `,
 }));
+
+const CARD_LOAD_SEGMENTS = 10;
+
+const SingleLoadBar = memo<{
+  hint: LoadHint;
+  tooltip: string;
+}>(({ hint, tooltip }) => {
+  const peak = Math.max(...hint.readings.map((r) => r.value));
+  const lit = litSegments(peak, CARD_LOAD_SEGMENTS);
+  const color = USAGE_COLOR[hint.level];
+  const iconColor = hint.level === 'normal' ? cssVar.colorTextTertiary : color;
+
+  return (
+    <Tooltip title={tooltip}>
+      <Flexbox
+        horizontal
+        align={'center'}
+        aria-label={tooltip}
+        gap={6}
+        role={'img'}
+        style={{ flex: 'none' }}
+      >
+        <Icon icon={GaugeIcon} size={ICON_SIZE.xs} style={{ color: iconColor }} />
+        <span className={styles.loadBar}>
+          {Array.from({ length: CARD_LOAD_SEGMENTS }, (_, i) => (
+            <span
+              className={styles.loadSegment}
+              key={i}
+              style={i < lit ? { background: color } : undefined}
+            />
+          ))}
+        </span>
+      </Flexbox>
+    </Tooltip>
+  );
+});
+
+SingleLoadBar.displayName = 'DeviceCardSingleLoadBar';
 
 interface DeviceCardProps {
   device: DeviceListItem;
@@ -166,10 +200,14 @@ interface DeviceCardProps {
 }
 
 const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpen }) => {
-  // Cards are not virtualized; only cards on screen keep their usage meters polling.
+  // Cards are not virtualized; only visible online cards poll live metrics
+  // (sleeping cloud hosts and offline own devices stay silent).
+  const isManaged = isManagedCloudDevice(device);
+  const channels = device.channels ?? [];
+  const online = channels.length > 0;
   const cardRef = useRef<HTMLDivElement>(null);
   const [inViewport] = useInViewport(cardRef);
-  const { data, error } = useDeviceMetricSeries(device.deviceId, device.scope, !!inViewport);
+  const { data } = useDeviceMetricSeries(device.deviceId, device.scope, !!inViewport && online);
   const { t } = useTranslation('setting');
   const { t: tCommon } = useTranslation('common');
   const { t: tDevice } = useTranslation('device');
@@ -179,19 +217,26 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
   const { removeDevice, setVisibility } = useDeviceCardMutations(device.scope);
 
   const isFallback = device.identitySource === 'fallback';
-  const isManaged = isManagedCloudDevice(device);
   const managedStatus = getManagedDeviceStatus(device);
-  // Online when the device has at least one live connection in `device.channels`.
-  const channels = device.channels ?? [];
-  const online = channels.length > 0;
-  const usage = latestUsageView({ data, error });
-  const { displayName, hasDistinctHostname, healthVariant, runningTopicsReachable } =
-    getDeviceCardViewState({
-      device,
-      managedStatus,
-      online,
-      usageLoading: usage.loading,
-    });
+  const { displayName, hasDistinctHostname } = getDeviceCardViewState({
+    device,
+    managedStatus,
+    online,
+    usageLoading: false,
+  });
+
+  const freshUsage = online && !managedStatus ? currentUsage(data) : null;
+  const freshDiskPercent = freshUsage ? (data?.points.at(-1)?.diskPercent ?? null) : null;
+  const overallLoad = loadHint(freshUsage);
+  const loadTooltip = overallLoad
+    ? [
+        formatLoadReadings(overallLoad.readings, (key) => t(key)),
+        ...(freshDiskPercent !== null
+          ? [`${t('devices.health.disk')} ${formatPercent(freshDiskPercent)}`]
+          : []),
+      ].join(' · ')
+    : undefined;
+
   // Rendered inline (not as a dot tooltip): "when was this machine last
   // reachable" is the answer needed to pick between rows, and hover can't
   // answer it for a whole list at once — nor at all on touch.
@@ -333,6 +378,12 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
     device.enroller?.username ||
     t('workspaceSetting.devices.unknownEnroller');
   const platformLabel = getPlatformLabel(device.platform, device.architecture, device.metadata);
+  const managedSpecLabel = isManaged
+    ? formatManagedDeviceSpec(device.managedSpec, {
+        formatCores: (count) => t('devices.spec.cores', { count }),
+        formatGiB: (count) => t('devices.spec.gib', { count }),
+      })
+    : undefined;
 
   return (
     <div
@@ -350,8 +401,8 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
         }
       }}
     >
-      <Flexbox className={styles.body} gap={20}>
-        <Flexbox horizontal align={'flex-start'} gap={16}>
+      <Flexbox className={styles.body}>
+        <Flexbox horizontal align={'center'} gap={16}>
           <div className={styles.iconTile}>
             {isManaged ? (
               <Icon icon={CloudIcon} size={ICON_SIZE.xl} />
@@ -369,32 +420,58 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
                 <PrivateLockIcon />
               )}
             </Flexbox>
-            <Flexbox horizontal align={'center'} gap={6} wrap={'wrap'}>
+            <Flexbox
+              horizontal
+              align={'center'}
+              gap={6}
+              style={{ minWidth: 0, overflow: 'hidden' }}
+            >
               {platformLabel && (
-                <Text fontSize={13} type={'secondary'}>
+                <Text fontSize={13} style={{ flex: 'none' }} type={'secondary'}>
                   {platformLabel}
                 </Text>
               )}
               {deviceClientKinds(device).map((kind) => (
-                <Tag key={kind} size={'small'}>
+                <Tag key={kind} size={'small'} style={{ flex: 'none' }}>
                   {kind}
                 </Tag>
               ))}
+              {managedSpecLabel && (
+                <Text
+                  ellipsis
+                  fontSize={13}
+                  style={{ fontVariantNumeric: 'tabular-nums', minWidth: 0 }}
+                  type={'secondary'}
+                >
+                  {managedSpecLabel}
+                </Text>
+              )}
+              {!isManaged && hasDistinctHostname && device.hostname && (
+                <span className={styles.hostname} title={device.hostname}>
+                  {device.hostname}
+                </span>
+              )}
               {idFragment && (
-                <Text fontSize={12} type={'secondary'}>
+                <Text fontSize={12} style={{ flex: 'none' }} type={'secondary'}>
                   #{idFragment}
                 </Text>
               )}
-              {isCurrent && <Tag size={'small'}>{t('devices.currentBadge')}</Tag>}
+              {isCurrent && (
+                <Tag size={'small'} style={{ flex: 'none' }}>
+                  {t('devices.currentBadge')}
+                </Tag>
+              )}
               {device.scope === 'workspace' && device.sharedFromPersonal && (
                 // Member-shared machine (vs directly enrolled infra) — mirrors the
                 // "Shared by {name}" tag on workspace connectors/credentials.
-                <Tag size={'small'}>{t('devices.share.sharedByTag', { name: enrollerName })}</Tag>
+                <Tag size={'small'} style={{ flex: 'none' }}>
+                  {t('devices.share.sharedByTag', { name: enrollerName })}
+                </Tag>
               )}
               {device.scope === 'personal' && !!device.sharedWorkspaces?.length && (
                 // At-a-glance "this machine also lives in N workspaces" marker;
                 // the per-workspace list (and revoke) sits on the detail page.
-                <Tag size={'small'}>
+                <Tag size={'small'} style={{ flex: 'none' }}>
                   {t('devices.share.badge', { count: device.sharedWorkspaces.length })}
                 </Tag>
               )}
@@ -444,84 +521,43 @@ const DeviceCard = memo<DeviceCardProps>(({ device, idFragment, isCurrent, onOpe
             )}
           </Flexbox>
         </Flexbox>
-
-        {hasDistinctHostname ? (
-          <div className={styles.infoGrid}>
-            <Flexbox gap={4} style={{ minWidth: 0 }}>
-              <Text fontSize={13} type={'secondary'}>
-                {t('devices.card.hostname')}
-              </Text>
-              <span className={styles.code} title={device.hostname ?? undefined}>
-                {device.hostname || '--'}
-              </span>
-            </Flexbox>
-            <Flexbox gap={4} style={{ minWidth: 0 }}>
-              <Text fontSize={13} type={'secondary'}>
-                {t('devices.card.runningTopics')}
-              </Text>
-              <DeviceRunningSummaryValue
-                deviceId={device.deviceId}
-                online={runningTopicsReachable}
-              />
-            </Flexbox>
-          </div>
-        ) : (
-          <div className={styles.infoRow}>
-            <Text fontSize={13} type={'secondary'}>
-              {t('devices.card.runningTopics')}
-            </Text>
-            <DeviceRunningSummaryValue deviceId={device.deviceId} online={runningTopicsReachable} />
-          </div>
-        )}
-
-        {healthVariant === 'sleeping' ? (
-          <div className={styles.statusNotice}>
-            <Text fontSize={13} weight={500}>
-              {t('devices.card.sleepingTitle')}
-            </Text>
-            <Text color={cssVar.colorTextTertiary} fontSize={12}>
-              {t('devices.card.sleepingDesc')}
-            </Text>
-          </div>
-        ) : healthVariant === 'offline' ? (
-          <div className={styles.statusNotice}>
-            <Text fontSize={13} type={'secondary'} weight={500}>
-              {t('devices.card.offlineTitle')}
-            </Text>
-            <Text color={cssVar.colorTextTertiary} fontSize={12}>
-              {t('devices.card.offlineDesc')}
-            </Text>
-          </div>
-        ) : usage.loading || healthVariant === 'loading' ? (
-          <UsageMeterGroup loading>
-            <UsageMeterSkeleton />
-            <UsageMeterSkeleton />
-          </UsageMeterGroup>
-        ) : (
-          <UsageMeterGroup>
-            <UsageMeter label={t('devices.card.cpuUsage')} value={usage.latest?.cpuPercent} />
-            <UsageMeter label={t('devices.card.memoryUsage')} value={usage.latest?.memoryPercent} />
-            {usage.reportsDisk && (
-              <UsageMeter label={t('devices.card.diskUsage')} value={usage.latest?.diskPercent} />
-            )}
-          </UsageMeterGroup>
-        )}
       </Flexbox>
 
-      <Flexbox horizontal align={'center'} className={styles.footer} gap={8}>
-        <span
-          aria-hidden
-          className={styles.presence}
-          style={{ background: presenceDotColor(managedStatus, online) }}
-        />
-        <Text
-          ellipsis
-          fontSize={13}
-          style={{ minWidth: 0 }}
-          type={managedStatus === 'failed' ? 'danger' : 'secondary'}
-        >
-          {activityText}
-        </Text>
+      <Flexbox
+        horizontal
+        align={'center'}
+        className={styles.footer}
+        gap={12}
+        justify={'space-between'}
+      >
+        <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0 }}>
+          <span
+            aria-hidden
+            className={styles.presence}
+            style={{ background: presenceDotColor(managedStatus, online) }}
+          />
+          {!isManaged && !managedStatus && online && overallLoad ? (
+            <Tooltip title={activityText}>
+              <Text ellipsis fontSize={13} style={{ minWidth: 0 }} type={'secondary'}>
+                {channels.length > 1
+                  ? t('devices.status.onlineConnections', { count: channels.length })
+                  : t('devices.status.online')}
+              </Text>
+            </Tooltip>
+          ) : (
+            <Text
+              ellipsis
+              fontSize={13}
+              style={{ minWidth: 0 }}
+              type={managedStatus === 'failed' ? 'danger' : 'secondary'}
+            >
+              {isManaged && !managedStatus && online
+                ? t('devices.managed.status.running')
+                : activityText}
+            </Text>
+          )}
+        </Flexbox>
+        {overallLoad && loadTooltip && <SingleLoadBar hint={overallLoad} tooltip={loadTooltip} />}
       </Flexbox>
     </div>
   );

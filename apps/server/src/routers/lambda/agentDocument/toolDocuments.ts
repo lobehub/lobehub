@@ -5,13 +5,21 @@ import {
   LOAD_RULE_REGEXP_UNSUPPORTED_MESSAGE,
   MAX_LOAD_RULE_REGEXP_LENGTH,
 } from '@lobechat/agent-templates';
-import { MOVE_DOCUMENTS_MAX_IDS } from '@lobechat/builtin-tool-agent-documents';
+import {
+  AGENT_DOCUMENT_TOOL_LOAD_MODES,
+  MOVE_DOCUMENTS_MAX_IDS,
+} from '@lobechat/builtin-tool-agent-documents';
+import { AGENT_DOCUMENT_AUDIENCES } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import { TaskModel } from '@/database/models/task';
 import { router } from '@/libs/trpc/lambda';
 import { AgentDocumentEditRejectedError } from '@/server/services/agentDocuments/editRejectedError';
+import {
+  explainMissingDocument,
+  resolveParentOrRoot,
+} from '@/server/services/agentDocuments/missingDocument';
 import { findRevokedDocumentReads } from '@/server/services/agentDocuments/revokedReads';
 import { emitAgentDocumentToolOutcomeSafely } from '@/server/services/agentDocuments/toolOutcome';
 import { assertCanPerformResourceAction } from '@/server/services/resourcePermission';
@@ -27,9 +35,11 @@ import {
 } from './procedures';
 
 const toolLoadRuleSchema = z.object({
+  audience: z.enum(AGENT_DOCUMENT_AUDIENCES).optional(),
   keywordMatchMode: z.enum(['any', 'all']).optional(),
   keywords: z.array(z.string()).optional(),
   maxTokens: z.number().int().min(0).optional(),
+  mode: z.enum(AGENT_DOCUMENT_TOOL_LOAD_MODES).optional(),
   policyLoadFormat: z.nativeEnum(DocumentLoadFormat).optional(),
   priority: z.number().int().min(0).optional(),
   regexp: z
@@ -129,6 +139,18 @@ const emitCreateDocumentToolOutcome = async (input: {
   });
 };
 
+/**
+ * A document written by the model is kept at the root when its parent is wrong; a person's request
+ * still fails, so the page can say that the folder is gone.
+ */
+const resolveToolParent = async (
+  service: Parameters<typeof resolveParentOrRoot>[0],
+  input: { agentId: string; parentId?: string; trigger?: string },
+): Promise<{ parentId?: string; problem?: string }> =>
+  input.trigger === 'tool'
+    ? resolveParentOrRoot(service, input.agentId, input.parentId)
+    : { parentId: input.parentId };
+
 export const toolDocumentsRouter = router({
   /**
    * Tool-oriented: associate an existing document with an agent
@@ -187,13 +209,15 @@ export const toolDocumentsRouter = router({
         input.toolContext = { ...input.toolContext, taskId: task.id };
       }
       try {
+        const parent = await resolveToolParent(ctx.agentDocumentService, input);
         const doc = await ctx.agentDocumentService.createDocument(
           input.agentId,
           input.title,
           input.content,
           {
+            createdByAgentId: input.trigger === 'tool' ? input.agentId : undefined,
             hintIsSkill: input.hintIsSkill,
-            parentId: input.parentId,
+            parentId: parent.parentId,
           },
         );
 
@@ -209,7 +233,7 @@ export const toolDocumentsRouter = router({
           });
         }
 
-        return doc;
+        return parent.problem ? { ...doc, parentProblem: parent.problem } : doc;
       } catch (error) {
         if (input.trigger === 'tool') {
           await emitCreateDocumentToolOutcome({
@@ -264,12 +288,17 @@ export const toolDocumentsRouter = router({
           [topic ?? input.topicId],
         );
         const title = input.title.trim() || topic?.title || '';
+        const parent = await resolveToolParent(ctx.agentDocumentService, input);
         const doc = await ctx.agentDocumentService.createForTopic(
           input.agentId,
           title,
           input.content,
           input.topicId,
-          { hintIsSkill: input.hintIsSkill, parentId: input.parentId },
+          {
+            createdByAgentId: input.trigger === 'tool' ? input.agentId : undefined,
+            hintIsSkill: input.hintIsSkill,
+            parentId: parent.parentId,
+          },
         );
 
         if (input.trigger === 'tool') {
@@ -285,7 +314,7 @@ export const toolDocumentsRouter = router({
           });
         }
 
-        return doc;
+        return parent.problem ? { ...doc, parentProblem: parent.problem } : doc;
       } catch (error) {
         if (input.trigger === 'tool') {
           await emitCreateDocumentToolOutcome({
@@ -375,6 +404,15 @@ export const toolDocumentsRouter = router({
     )
     .query(async ({ ctx, input }) =>
       findRevokedDocumentReads(ctx.agentDocumentModel, input.agentId, input.documentIds),
+    ),
+  /**
+   * Why the agent has no document for a reference its tool call used: deleted, or a miscopied id.
+   * Used by browser-side runs; the server runtime calls the same resolver directly.
+   */
+  explainMissingDocument: agentDocumentProcedure
+    .input(z.object({ agentId: z.string(), id: z.string() }))
+    .query(async ({ ctx, input }) =>
+      explainMissingDocument(ctx.agentDocumentModel, input.agentId, input.id),
     ),
   readDocument: agentDocumentProcedure
     .input(
@@ -487,6 +525,7 @@ export const toolDocumentsRouter = router({
           input.id,
           input.newTitle,
           input.agentId,
+          { createdByAgentId: input.trigger === 'tool' ? input.agentId : undefined },
         );
 
         return doc;
@@ -529,6 +568,7 @@ export const toolDocumentsRouter = router({
         agentId: z.string(),
         parentId: z.string().nullish(),
         title: z.string(),
+        trigger: z.literal('tool').optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -537,6 +577,7 @@ export const toolDocumentsRouter = router({
           input.agentId,
           input.title,
           input.parentId,
+          { createdByAgentId: input.trigger === 'tool' ? input.agentId : undefined },
         );
       } catch (error) {
         handleAgentDocumentVfsError(error);
@@ -576,6 +617,14 @@ export const toolDocumentsRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      return ctx.agentDocumentService.updateLoadRuleById(input.id, input.rule, input.agentId);
+      try {
+        return await ctx.agentDocumentService.updateLoadRuleById(
+          input.id,
+          input.rule,
+          input.agentId,
+        );
+      } catch (error) {
+        handleAgentDocumentVfsError(error);
+      }
     }),
 });

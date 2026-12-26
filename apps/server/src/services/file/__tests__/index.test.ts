@@ -432,6 +432,7 @@ describe('FileService', () => {
       await service.uploadBase64(
         Buffer.from('test content').toString('base64'),
         'assets/generations/2026-06-19/generated.png',
+        { ref: { type: 'library' } },
       );
 
       expect(mockFileModel.create).toHaveBeenCalledWith(
@@ -457,7 +458,7 @@ describe('FileService', () => {
       await service.uploadBase64(
         Buffer.from('audio content').toString('base64'),
         'files/mcp/audio/2026-07-07/voice.mp3',
-        { fileType: 'audio/mpeg' },
+        { fileType: 'audio/mpeg', ref: { type: 'message' } },
       );
 
       expect(service['impl'].uploadMedia).toHaveBeenCalledWith(
@@ -494,6 +495,8 @@ describe('FileService', () => {
         content,
         'application/pdf',
         'files/test-user/abc/report.pdf',
+        undefined,
+        { ref: { type: 'library' } },
       );
 
       expect(result.fileId).toBe('new-file-id');
@@ -509,7 +512,13 @@ describe('FileService', () => {
     it('records upload metadata and a nonempty content hash', async () => {
       const content = Buffer.from('test content');
 
-      await service.uploadFromBuffer(content, 'text/plain', 'files/test-user/abc/test.txt');
+      await service.uploadFromBuffer(
+        content,
+        'text/plain',
+        'files/test-user/abc/test.txt',
+        undefined,
+        { ref: { type: 'library' } },
+      );
 
       expect(mockFileModel.create).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -539,13 +548,18 @@ describe('FileService', () => {
         'images/test.png',
         beforeRecord,
         {
+          ref: { type: 'document' },
           source: FileSource.PageEditor,
           visibility: 'private',
         },
       );
       expect(beforeRecord).toHaveBeenCalled();
       expect(mockFileModel.create).toHaveBeenCalledWith(
-        expect.objectContaining({ source: 'page-editor', visibility: 'private' }),
+        expect.objectContaining({
+          ref: { type: 'document' },
+          source: 'page-editor',
+          visibility: 'private',
+        }),
         expect.any(Boolean),
         expect.anything(),
       );
@@ -565,7 +579,13 @@ describe('FileService', () => {
       vi.mocked(txService['impl'].getFileMetadata).mockRejectedValue(new Error('NoSuchKey'));
       mockFileModel.checkHash.mockResolvedValue({ isExist: true, url: 'images/old.png' });
 
-      await txService.uploadFromBuffer(Buffer.from('image'), 'image/png', 'images/new.png');
+      await txService.uploadFromBuffer(
+        Buffer.from('image'),
+        'image/png',
+        'images/new.png',
+        undefined,
+        { ref: { type: 'library' } },
+      );
 
       expect(mockFileModel.checkHash).toHaveBeenCalledWith(expect.any(String), tx);
       expect(mockFileModel.updateGlobalFile).toHaveBeenCalledWith(
@@ -593,6 +613,7 @@ describe('FileService', () => {
         name: 'test.png',
         size: 1024,
         url: 'files/test.png',
+        ref: { type: 'library' },
       });
 
       expect(result).toEqual({
@@ -613,6 +634,7 @@ describe('FileService', () => {
         name: 'test.png',
         size: 1024,
         url: 'files/test.png',
+        ref: { type: 'library' },
       });
 
       expect(mockFileModel.create.mock.calls[0][0]).not.toHaveProperty('id');
@@ -628,6 +650,7 @@ describe('FileService', () => {
         name: 'test.txt',
         size: 100,
         url: 'files/test.txt',
+        ref: { type: 'library' },
       });
 
       expect(mockFileModel.create).toHaveBeenCalledWith(
@@ -649,6 +672,7 @@ describe('FileService', () => {
         name: 'test.txt',
         size: 100,
         url: 'files/test.txt',
+        ref: { type: 'library' },
       });
 
       expect(mockFileModel.create).toHaveBeenCalledWith(
@@ -674,6 +698,7 @@ describe('FileService', () => {
         name: 'test.txt',
         size: 100,
         url: 'new/path.txt',
+        ref: { type: 'library' },
       });
 
       expect(mockFileModel.updateGlobalFile).toHaveBeenCalledWith(
@@ -710,6 +735,7 @@ describe('FileService', () => {
         name: 'test.txt',
         size: 100,
         url: 'new/path.txt',
+        ref: { type: 'library' },
       });
 
       expect(mockFileModel.updateGlobalFile).not.toHaveBeenCalled();

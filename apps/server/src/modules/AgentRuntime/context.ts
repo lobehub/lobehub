@@ -36,7 +36,7 @@ export interface RuntimeExecutorContext {
    * its presence alone is the signal every per-step consumer keys off. Forwarded
    * into `ToolExecutionContext.agentShareVisitor` so
    * `BuiltinToolsExecutor.execute` can re-check the visitor's grants right
-   * before dispatch — see `isShareBlockedDataToolCall` in `shareGate/dispatch.ts`.
+   * before dispatch — see `isShareBlockedBuiltinDispatch`.
    */
   agentShareVisitor?: AgentShareVisitorContext;
   /**
@@ -86,7 +86,7 @@ export interface RuntimeExecutorContext {
   ) => Promise<CancelVirtualSubAgentResult>;
   /**
    * Callback to fork a group member ("call agent member") under a
-   * `lobe-group-management` tool call. Injected by AiAgentService; powers the
+   * `builtin-group-management` tool call. Injected by AiAgentService; powers the
    * per-tool `agentMember` runner (in-group + isolated members, K=N barrier).
    */
   execGroupMember?: (params: ExecGroupMemberParams) => Promise<ExecGroupMemberResult>;
@@ -104,6 +104,7 @@ export interface RuntimeExecutorContext {
   execVirtualSubAgent?: (params: ExecVirtualSubAgentParams) => Promise<ExecSubAgentResult>;
   hookDispatcher?: HookDispatcher;
   isInterrupted?: (operationId: string) => Promise<boolean>;
+  isolatedVisitorUserId?: string;
   loadAgentState?: (operationId: string) => Promise<AgentState | null>;
   messageModel: MessageModel;
   modelRuntimeConfig?: AgentState['modelRuntimeConfig'];

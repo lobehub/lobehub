@@ -30,6 +30,7 @@ For the full repository map or help locating a code layer, read the `project-ove
 - `src/spa`: SPA entry points and React Router configuration. `src/routes` holds thin page segments that compose `src/features`; business UI and logic belong in features by domain.
 - `src/services` and `src/store`: client API services and Zustand state. Keep fetch/cache guidance in `data-fetching-architecture` and store conventions in `zustand`.
 - `apps/desktop`, `apps/cli`: Electron and CLI applications. `packages` holds shared code, including `database`, `agent-runtime`, `env`, and `locales`.
+- `go`, `proto`: services written in Go and the Protobuf definitions they share with TypeScript (`packages/proto`). Run `bun run go:generate` after changing a definition, a Go query or the Drizzle schema; see `go/README.md`.
 - `e2e`: end-to-end tests using Cucumber and Playwright.
 
 Before changing SPA routes, read the `spa-routes` skill. Register common Web/Electron paths, metadata, lazy loaders and `preloadId` values once in `src/spa/router/desktopRouter.shared.tsx`; keep `desktopRouter.config*.tsx` limited to platform differences and `desktopRouter.sync.test.tsx` passing. Do not create `features` directories inside `src/routes`.
