@@ -127,6 +127,7 @@ apps/cli/src/
 | `lh migrate`       | -     | Import data from external tools (OpenClaw, ChatGPT, Claude, etc.)                   |
 | `lh bot`           | -     | Manage bot integrations (channels, access policies, messengers)                     |
 | `lh skill`         | -     | Skill CRUD + import (GitHub/URL/market)                                             |
+| `lh agent db`      | -     | Hosted databases of an agent: schema, SQL, CSV import (not on every deployment)     |
 | `lh slide`         | -     | PowerPoint decks: create, import, edit in place, view as pictures, download         |
 | `lh model`         | -     | Model CRUD, toggle, batch-toggle, clear                                             |
 | `lh provider`      | -     | Provider CRUD, config, test, toggle                                                 |

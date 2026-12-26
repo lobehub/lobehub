@@ -13,18 +13,12 @@ tags:
 
 # 在 Claude Code、Cursor 和 Codex 中使用 LobeHub（MCP）
 
-<Callout type="info">
-  **即将推出**（[#25767](https://github.com/lobehub/lobehub/pull/25767)）。MCP Server 尚未上线
-  LobeHub Cloud，在此之前 `https://mcp.lobehub.com/mcp` 还不能按本文使用。
-</Callout>
+**LobeHub 本身就是一个 MCP 服务。** 任何支持 Streamable HTTP 的 [Model Context Protocol](https://modelcontextprotocol.io) 客户端 —— Claude Code、Cursor、Codex 等 —— 都可以连接它，使用你在 LobeHub 中的助理、对话和文件。URL 取决于你的 LobeHub 部署在哪里：
 
-**LobeHub 本身就是一个 MCP 服务。** 任何支持 Streamable HTTP 的 [Model Context Protocol](https://modelcontextprotocol.io) 客户端 —— Claude Code、Cursor、Codex 等 —— 都可以连接它，使用你在 LobeHub 中的助理、对话和文件：
+- **LobeHub Cloud**：`https://mcp.lobehub.com/mcp`
+- **自部署**：`https://<你的域名>/mcp`。需要包含 [#25767](https://github.com/lobehub/lobehub/pull/25767) 的版本。
 
-```plaintext
-https://mcp.lobehub.com/mcp
-```
-
-自部署时换成你自己的域名：`https://<你的域名>/mcp`。
+下面的示例使用 Cloud 的 URL，自部署时请换成你自己的地址。
 
 ## 创建 API Key
 

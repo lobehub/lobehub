@@ -18,7 +18,7 @@ const {
   mockMessageFindById,
   mockMessageQuery,
   mockCreateOperation,
-  mockFindShareById,
+  mockRestoreShareGate,
   mockQueryTree,
   mockAppEnv,
   mockFeatureFlags,
@@ -27,7 +27,7 @@ const {
   mockAppEnv: {} as Record<string, unknown>,
   mockFeatureFlags: vi.fn(),
   mockCreateOperation: vi.fn(),
-  mockFindShareById: vi.fn(),
+  mockRestoreShareGate: vi.fn(),
   mockQueryTree: vi.fn(),
   mockMessageCreate: vi.fn(),
   mockMessageFindById: vi.fn(),
@@ -47,19 +47,6 @@ vi.mock('@/envs/app', async (importOriginal) => {
 
 vi.mock('@/server/featureFlags', () => ({
   getServerFeatureFlagsStateFromRuntimeConfig: mockFeatureFlags,
-}));
-
-vi.mock('@/database/models/agentShare', () => ({
-  AgentShareModel: {
-    // A `card` share admits only `card-grantee`; the grant lookup itself is the model's test.
-    admitsVisitor: vi.fn(
-      async (_db: unknown, share: { visibility: string }, visitorUserId: string) =>
-        share.visibility === 'link' ||
-        (share.visibility === 'card' && visitorUserId === 'card-grantee'),
-    ),
-    findByShareId: mockFindShareById,
-    isRunStillAuthorized: vi.fn().mockResolvedValue(true),
-  },
 }));
 
 // Pass-through spy: the seam under test is what each path hands the init.
@@ -150,7 +137,12 @@ vi.mock('@/database/models/topic', () => ({
 // here, and `mockDb = {}` has no `transaction`. Delegate straight to the
 // underlying model methods so a share-gated run in these tests exercises the
 // same message-creation call the non-share path does.
-vi.mock('../shareVisitorAbuseGuards', () => ({
+vi.mock('@/business/server/agent-share/gate', () =>
+  import('@/server/services/aiAgent/shareGate/testSlots').then((m) => m.shareGateSlot()),
+);
+vi.mock('@/business/server/agent-share/runtime', () => ({
+  resolveShareAutoAgentGrants: vi.fn(async (gate) => gate),
+  restoreShareGate: mockRestoreShareGate,
   // Not exercised by these tests (they all target an existing topic), but
   // stubbed so an accidental new-topic share run doesn't hit `db.transaction`.
   reserveShareVisitorTopic: vi.fn().mockResolvedValue({ id: 'topic-shared-new' }),
@@ -451,38 +443,27 @@ describe('AiAgentService.runDeferredInit - parity with the send path', () => {
       shareId: 'share-1',
       visitorUserId: 'visitor-1',
     };
-    const liveShare = {
-      agentId: 'agent-1',
-      ownerId: userId,
-      shareConfig: shareGate.shareConfig,
-      shareId: 'share-1',
-      visibility: 'link',
-    };
 
     it('works under the share as it stands, exactly as the send path did', async () => {
-      mockFindShareById.mockResolvedValue(liveShare);
+      mockRestoreShareGate.mockResolvedValue(shareGate);
 
       const run = await sendThenDefer({ agentId: 'agent-1', prompt: 'Hello', shareGate });
 
-      expect(mockFindShareById).toHaveBeenCalledWith(mockDb, 'share-1');
+      expect(mockRestoreShareGate).toHaveBeenCalledWith(
+        expect.objectContaining({ agentId: 'agent-1', shareId: 'share-1' }),
+        expect.objectContaining({ db: mockDb, userId }),
+      );
       expect(comparableContext(run.workerCtx)).toEqual(comparableContext(run.sendCtx));
       expect(throughRedis(run.deferred.state.operationToolSet)).toEqual(
         throughRedis(run.created.toolSet),
       );
     });
 
-    it.each([
-      ['gone', null],
-      ['no longer public', { ...liveShare, visibility: 'private' }],
-      ['card-only, without the visitor’s grant', { ...liveShare, visibility: 'card' }],
-      ['moved to another agent', { ...liveShare, agentId: 'agent-2' }],
-    ])('refuses to initialize when the share is %s', async (_label, share) => {
-      mockFindShareById.mockResolvedValue(liveShare);
+    it('refuses to initialize when the share no longer admits the visitor', async () => {
       await service.execAgent({ agentId: 'agent-1', prompt: 'Hello', shareGate });
       const [, , request, operationId] = vi.mocked(runOperationInit).mock.calls[0];
       const state = buildPreInitState(mockCreateOperation.mock.calls[0][0], {});
-
-      mockFindShareById.mockResolvedValue(share);
+      mockRestoreShareGate.mockRejectedValue(new Error('Share share-1 no longer authorizes'));
 
       await expect(
         service.runDeferredInit({
@@ -490,7 +471,7 @@ describe('AiAgentService.runDeferredInit - parity with the send path', () => {
           request: throughRedis(request),
           state: throughRedis({ ...state, request }) as any,
         }),
-      ).rejects.toThrow('no longer authorizes this run');
+      ).rejects.toThrow('no longer authorizes');
       expect(runOperationInit).toHaveBeenCalledTimes(1);
     });
   });

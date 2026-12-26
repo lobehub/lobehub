@@ -23,6 +23,7 @@ import {
   deriveAgentInterventionContinuationMessageId,
   deriveAgentInterventionContinuationOperationId,
 } from '@/business/server/agent-run/agentInterventionIdentity';
+import { resolveShareAutoAgentGrants } from '@/business/server/agent-share/runtime';
 import type { AgentModel } from '@/database/models/agent';
 import type { AgentOperationModel } from '@/database/models/agentOperation';
 import type { ConnectorModel } from '@/database/models/connector';
@@ -48,8 +49,6 @@ import type { MarketService } from '@/server/services/market';
 
 import { createRunFacts, type RunFacts } from '../runFacts';
 import { resolveSentAt } from '../sentAt';
-import { applyShareGateToAgentConfig } from '../shareGate';
-import { resolveShareAutoAgentGrants } from '../shareGate/autoGrants';
 import { assertAgentRelayHop } from '../sourceAttribution';
 import type { ExecRunContext, InternalExecAgentParams } from '../types';
 import type { ApprovalClaimState } from './approvalResume';
@@ -413,7 +412,12 @@ export const execAgentTurn = async (
   // Share-visitor runs must never see the creator's files/knowledge bases.
   // Applied to the resolved config before anything downstream (knowledge
   // flags, tools engine, context snapshot) reads it.
-  if (requestedShareGate || isolatedVisitorUserId) applyShareGateToAgentConfig(agentConfig);
+  // Written in place: `agentConfig` is threaded by reference, so a filtered copy
+  // would silently diverge.
+  if (requestedShareGate || isolatedVisitorUserId) {
+    agentConfig.files = [];
+    agentConfig.knowledgeBases = [];
+  }
 
   // Each run brings part of the agent's documents into its dedicated space, in
   // the background (see `services/agentSpace`). A share visitor runs someone
