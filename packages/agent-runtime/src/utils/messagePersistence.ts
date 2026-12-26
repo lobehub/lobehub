@@ -58,6 +58,8 @@ export const mergePersistedMessages = (
     ),
   );
   // Rows up to here predate the run; those it does not hold were left out on purpose.
+  // Compressed history is still found, by its summary. Without any history the run
+  // started on an empty conversation, so every row is newer than its prompt.
   const historyIds = new Set(current.slice(0, promptIndex + 1).map((message) => message.id));
   const rowsSinceStart = rows.slice(rows.findLastIndex((row) => historyIds.has(row.id)) + 1);
 

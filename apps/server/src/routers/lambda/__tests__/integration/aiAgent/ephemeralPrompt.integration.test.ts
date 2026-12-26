@@ -21,6 +21,7 @@ import { ToolExecutionService } from '@/server/services/toolExecution';
 import { cleanupTestUser, createTestUser } from '../setup';
 import {
   createScriptedTurn,
+  type HistoryFiller,
   outline,
   type ScriptedTurn,
   search,
@@ -81,8 +82,7 @@ afterEach(async () => {
 });
 
 interface RunOptions {
-  /** Text that follows `Q1` in the seeded history. */
-  filler?: string;
+  filler?: HistoryFiller;
   /** `chatConfig.historyCount`; unlimited when absent. */
   historyCount?: number;
   /** Hang the run under the last answer, the way a group member hangs under its supervisor. */
@@ -134,6 +134,7 @@ const run = async (
   return requests.map(outline);
 };
 
+const LONG = ' lorem ipsum dolor'.repeat(80_000);
 const PAST = ['Q1', 'A1', 'Q2', 'call:call_past', 'result:call_past', 'A2'];
 const FIRST = ['call:call_1a', 'call:call_1b', 'result:call_1a', 'result:call_1b'];
 const SECOND = ['call:call_2', 'result:call_2'];
@@ -256,7 +257,7 @@ describe('a run driven by a prompt that is not stored', () => {
     'keeps the prompt after the remaining history when older history is compressed',
     async () => {
       const outlines = await run([{ text: 'SUMMARY' }, ...TURNS], {
-        filler: ' lorem ipsum dolor'.repeat(80_000),
+        filler: { first: LONG },
       });
 
       // The first request asks for the summary; the run itself starts after it.
@@ -264,6 +265,20 @@ describe('a run driven by a prompt that is not stored', () => {
         ['SUMMARY', ...PAST.slice(1), 'PROMPT'],
         ['SUMMARY', ...PAST.slice(1), 'PROMPT', ...FIRST],
         ['SUMMARY', ...PAST.slice(1), 'PROMPT', ...FIRST, ...SECOND],
+      ]);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'does not bring compressed history back after the prompt',
+    async () => {
+      const outlines = await run([{ text: 'SUMMARY' }, ...TURNS], { filler: { last: LONG } });
+
+      expect(outlines.slice(1)).toEqual([
+        ['SUMMARY', 'PROMPT'],
+        ['SUMMARY', 'PROMPT', ...FIRST],
+        ['SUMMARY', 'PROMPT', ...FIRST, ...SECOND],
       ]);
     },
     TIMEOUT,

@@ -4182,7 +4182,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
         expect.any(Object),
       );
 
-      expect(result.newState.messages[0]).toEqual({ content: 'old', role: 'user' });
+      expect(result.newState.messages.map(({ id }) => id)).toEqual([undefined, 'msg-1']);
     });
 
     it('leaves the topic read to the next step entry', async () => {

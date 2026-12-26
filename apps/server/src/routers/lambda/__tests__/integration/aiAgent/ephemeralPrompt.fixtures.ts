@@ -62,6 +62,13 @@ export const search = (id: string, query = id): ScriptedCall => ({
   name: 'lobe-web-browsing____search',
 });
 
+export interface HistoryFiller {
+  /** Text that follows `Q1`. */
+  first?: string;
+  /** Text that follows `A2`, the newest message. */
+  last?: string;
+}
+
 /**
  * A topic holding two finished turns: a plain answer, then an answer that used a
  * tool. Read back for display they are four items: Q1, A1, Q2 and one A2 group.
@@ -70,7 +77,7 @@ export const seedHistory = async (
   db: LobeChatDatabase,
   userId: string,
   agentId: string,
-  filler = '',
+  { first = '', last = '' }: HistoryFiller = {},
 ) => {
   const [topic] = await db.insert(topics).values({ agentId, title: 'Seeded', userId }).returning();
   const model = new MessageModel(db, userId);
@@ -84,7 +91,7 @@ export const seedHistory = async (
     identifier: 'lobe-web-browsing',
     type: 'builtin',
   };
-  const q1 = await add({ content: `Q1${filler}`, role: 'user' });
+  const q1 = await add({ content: `Q1${first}`, role: 'user' });
   const a1 = await add({ content: 'A1', parentId: q1.id, role: 'assistant' });
   const q2 = await add({ content: 'Q2', parentId: a1.id, role: 'user' });
   const a2 = await add({ content: 'A2-step', parentId: q2.id, role: 'assistant', tools: [tool] });
@@ -95,7 +102,7 @@ export const seedHistory = async (
     role: 'tool',
     tool_call_id: tool.id,
   });
-  const answer = await add({ content: 'A2', parentId: a2.id, role: 'assistant' });
+  const answer = await add({ content: `A2${last}`, parentId: a2.id, role: 'assistant' });
 
   return { lastMessageId: answer.id, topicId: topic.id };
 };
