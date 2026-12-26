@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { Navigate } from 'react-router';
 
 import Loading from '@/components/Loading/CircleLoading';
+import SkillPageSkeleton from '@/components/Skeleton/SkillPage';
 import { skillEntryPath } from '@/features/SkillSync/skillSyncView';
 import { useSkillSections } from '@/features/SkillSync/useSkillSections';
 
@@ -22,7 +23,13 @@ const SkillIndexPage = memo(() => {
   const sections = useSkillSections();
 
   // Relative, so `/:workspaceSlug/skills` stays in its space.
-  const open = (path: string) => <Navigate replace to={path.replace('/skills/', '')} />;
+  // The skeleton covers the time its page takes to load.
+  const open = (path: string) => (
+    <>
+      <Navigate replace to={path.replace('/skills/', '')} />
+      <SkillPageSkeleton />
+    </>
+  );
   const [skill] = sections.library;
   if (skill) return open(`/skills/library/${skill.id}`);
   if (sections.isLoading) return <Loading />;
