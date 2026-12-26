@@ -162,6 +162,15 @@ describe('claimAutoMemoryTopic', () => {
 
     expect(await listIds()).toEqual(['t']);
   });
+
+  it('returns null when the topic is no longer there', async () => {
+    expect(
+      await model.claimAutoMemoryTopic(
+        { id: 'missing-topic', lastMessageAt: now.toISOString() },
+        now,
+      ),
+    ).toBeNull();
+  });
 });
 
 describe('resetMemoryExtractStatus', () => {

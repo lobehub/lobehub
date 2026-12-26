@@ -313,4 +313,39 @@ describe('DocumentModel.countPersonalAuthoredDocuments', () => {
 
     expect(await wsKbModel.countAuthoredDocuments(kb!.id)).toBe(1);
   });
+
+  it('counts authored documents of a knowledge base that has no attached files', async () => {
+    const wsKbModel = new KnowledgeBaseModel(serverDB, userId, workspaceId);
+    const kb = await wsKbModel.create({ name: 'Docs Only KB' });
+
+    await serverDB.insert(documents).values([
+      {
+        content: 'kb page',
+        fileType: 'custom/document',
+        knowledgeBaseId: kb!.id,
+        source: 'document',
+        sourceType: 'api',
+        title: 'KB Page',
+        totalCharCount: 7,
+        totalLineCount: 1,
+        userId,
+        workspaceId,
+      },
+      {
+        content: 'draft',
+        fileType: 'custom/document',
+        isDeleted: true,
+        knowledgeBaseId: kb!.id,
+        source: 'document',
+        sourceType: 'api',
+        title: 'Trashed Page',
+        totalCharCount: 5,
+        totalLineCount: 1,
+        userId,
+        workspaceId,
+      },
+    ]);
+
+    expect(await wsKbModel.countAuthoredDocuments(kb!.id)).toBe(1);
+  });
 });
