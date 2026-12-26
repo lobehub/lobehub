@@ -99,6 +99,8 @@ export type ArtboardToolWriteOutcome =
   | {
       artboard: ArtboardToolSnapshot;
       changedIds: string[];
+      /** Paths whose content was written or deleted. */
+      changedPaths: string[];
       ok: true;
       task?: { identifier: string } | null;
     }
@@ -113,7 +115,13 @@ export type ArtboardToolReadOutcome =
   | ArtboardToolFailure;
 
 /** Paths written or deleted. */
-export type ArtboardToolFilesOutcome = { ok: true; paths: string[] } | ArtboardToolFailure;
+export type ArtboardToolFilesOutcome =
+  | {
+      artboard: Pick<ArtboardToolSnapshot, 'description' | 'id' | 'projectId' | 'title'>;
+      ok: true;
+      paths: string[];
+    }
+  | ArtboardToolFailure;
 
 /** A stored copy of an image file, in the shape tool results carry images to the model. */
 export interface ArtboardToolImage {

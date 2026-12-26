@@ -369,6 +369,9 @@ export const artboardRouter = router({
   writeFiles: artboardProcedureWrite
     .input(idInput.extend({ files: artboardFileChangesSchema }))
     .mutation(({ ctx, input }) =>
-      run('writeFiles', () => ctx.artboardService.writeFiles(input.id, input.files)),
+      run('writeFiles', async () => {
+        const { files } = await ctx.artboardService.writeFiles(input.id, input.files);
+        return { files };
+      }),
     ),
 });
