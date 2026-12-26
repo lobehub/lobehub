@@ -1,4 +1,4 @@
-import { type AssistantContentBlock, type UIChatMessage } from '@lobechat/types';
+import { type UIChatMessage } from '@lobechat/types';
 
 import { INBOX_SESSION_ID } from '@/const/session';
 import { useAgentStore } from '@/store/agent';
@@ -230,25 +230,30 @@ const getGroupLatestMessageWithoutTools = (id: string) => (s: ChatStoreState) =>
 };
 
 /**
- * Helper to find last message ID in an AssistantContentBlock
- */
-const findLastBlockId = (block: AssistantContentBlock | undefined): string | undefined => {
-  if (!block) return undefined;
-
-  return block.id;
-};
-
-/**
  * Recursively finds the last message ID in a message tree
  * Priority: children > tools > compressedGroup.lastMessageId > self
  */
 const findLastMessageIdRecursive = (node: UIChatMessage | undefined): string | undefined => {
   if (!node) return undefined;
 
+  // Council containers are client-only views. Resolve their members so a
+  // synthetic container ID is never persisted as a message's parent_id.
+  if (node.role === 'agentCouncil') {
+    const lastMember = node.members?.at(-1);
+    return lastMember ? findLastMessageIdRecursive(lastMember) : undefined;
+  }
+
   // Priority 1: Dive into children recursively
   if (node.children && node.children.length > 0) {
     const lastChild = node.children.at(-1);
-    return findLastBlockId(lastChild);
+    if (!lastChild) return undefined;
+
+    if (lastChild.council) {
+      const lastCouncilMember = lastChild.council.at(-1);
+      return lastCouncilMember ? findLastMessageIdRecursive(lastCouncilMember) : undefined;
+    }
+
+    return lastChild.id;
   }
 
   // Priority 2: Check tools for result message ID
