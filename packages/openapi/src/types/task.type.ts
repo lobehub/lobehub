@@ -294,7 +294,7 @@ const TaskCredentialAllowanceSchema = z
     agentId: z.string(),
     allowedAt: z.string(),
     allowedBy: z.string(),
-    instructionHash: z.string(),
+    contentHash: z.string(),
     keys: z.array(z.string()),
   })
   .meta({ id: 'TaskCredentialAllowance' });

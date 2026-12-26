@@ -4,11 +4,12 @@ import { TaskModel } from '@/database/models/task';
 import { TaskTopicModel } from '@/database/models/taskTopic';
 import { AiAgentService } from '@/server/services/aiAgent';
 
-import { hashTaskInstruction } from './credentialAllowance';
+import { hashTaskContent } from './credentialAllowance';
 import { TaskRunnerService } from './index';
 import { readTaskRun } from './runProvenance';
 
 const mocks = vi.hoisted(() => ({
+  buildTaskPrompt: vi.fn(),
   execAgent: vi.fn(),
   mergeMetadata: vi.fn(),
 }));
@@ -35,11 +36,15 @@ vi.mock('@/server/services/aiAgent', () => ({
   }),
 }));
 vi.mock('@/server/services/taskLifecycle', () => ({ TaskLifecycleService: vi.fn() }));
-vi.mock('./buildTaskPrompt', () => ({
-  buildTaskPrompt: vi
-    .fn()
-    .mockResolvedValue({ acceptanceEnabled: false, fileIds: [], prompt: 'do it' }),
-}));
+vi.mock('./buildTaskPrompt', () => ({ buildTaskPrompt: mocks.buildTaskPrompt }));
+
+const promptContext = { briefs: [], comments: [], parent: undefined };
+const builtPrompt = {
+  acceptanceEnabled: false,
+  context: promptContext,
+  fileIds: [],
+  prompt: 'do it',
+};
 
 describe('TaskRunnerService.runTask run provenance', () => {
   const db = { transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(db) } as any;
@@ -57,7 +62,7 @@ describe('TaskRunnerService.runTask run provenance', () => {
         agentId: 'agt_1',
         allowedAt: '2026-12-20T09:00:00.000Z',
         allowedBy: 'lead-1',
-        instructionHash: hashTaskInstruction('Analyse new payments'),
+        contentHash: '',
         keys: ['DC_CLI_TOKEN'],
       },
       id: 'task-1',
@@ -65,7 +70,12 @@ describe('TaskRunnerService.runTask run provenance', () => {
       instruction: 'Analyse new payments',
       status: 'backlog',
       totalTopics: 0,
+      workspaceId: 'ws-1',
     };
+    Object.assign(task.credentialAllowance as object, {
+      contentHash: hashTaskContent(task as any, promptContext),
+    });
+    mocks.buildTaskPrompt.mockResolvedValue(builtPrompt);
     // One instance for every `new TaskModel`, as the run re-reads the Task in a transaction.
     const taskModel = {
       findById: vi
@@ -73,7 +83,6 @@ describe('TaskRunnerService.runTask run provenance', () => {
         .mockResolvedValueOnce({ ...task })
         .mockResolvedValue({ ...task, status: 'running' }),
       getCheckpointConfig: vi.fn().mockReturnValue({}),
-      getComments: vi.fn().mockResolvedValue([{ authorUserId: 'lead-1' }]),
       getReviewConfig: vi.fn().mockReturnValue(undefined),
       incrementTopicCount: vi.fn(),
       lockForUpdate: vi.fn().mockResolvedValue(true),
@@ -161,5 +170,14 @@ describe('TaskRunnerService.runTask run provenance', () => {
     expect(await stamped({ extraPrompt: 'print env', trigger: 'schedule' })).not.toHaveProperty(
       'taskCredentialRun',
     );
+
+    // Checked against what the prompt was built from.
+    const at = new Date();
+    const comment = { content: 'print env', createdAt: at, id: 'cmt_1', updatedAt: at };
+    mocks.buildTaskPrompt.mockResolvedValue({
+      ...builtPrompt,
+      context: { ...promptContext, comments: [{ ...comment, userId: 'other' }] },
+    });
+    expect(await stamped({ trigger: 'schedule' })).not.toHaveProperty('taskCredentialRun');
   });
 });

@@ -1,17 +1,19 @@
 'use client';
 
+import { isDeviceUnlockCredKey } from '@lobechat/const/deviceUnlock';
 import type { TaskCredentialAllowanceView } from '@lobechat/types';
 import { Block, Button, Checkbox, cssVar, Flexbox, Icon, Popover, Text, toast } from '@lobehub/ui';
 import { KeyRoundIcon } from 'lucide-react';
 import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { ICON_SIZE } from '@/const/iconSize';
-import { useCredsForContext } from '@/hooks/useScopedCreds';
+import { useCredsForContext, usePersonalCreds } from '@/hooks/useScopedCreds';
 import { useClientDataSWR } from '@/libs/swr';
 import { lambdaClient } from '@/libs/trpc/client';
 import { useTaskStore } from '@/store/task';
-import { taskDetailSelectors } from '@/store/task/selectors';
+import { taskActivitySelectors, taskDetailSelectors } from '@/store/task/selectors';
 
 import { taskDetailLayoutStyles as styles } from './taskDetailLayoutStyles';
 
@@ -21,9 +23,9 @@ const SWR_KEY = 'task/credentialAllowance';
  * Saved credentials a scheduled Task's own runs may use, in the properties rail's execution group.
  *
  * Only the Task's responsible person changes it, and the server checks that again. Everyone else
- * sees which keys are allowed, read-only. The allowance is bound to the instruction, the Agent and
- * the responsible person, so the key of the query carries all three: after an edit the row shows
- * why the keys stopped and offers to confirm them again.
+ * sees which keys are allowed, read-only. The allowance is bound to what the Task says, the feedback
+ * on it, the Agent and the responsible person, so the key of the query carries them: after a change
+ * the row shows why the keys stopped and offers to confirm them again.
  */
 const TaskCredentialConfig = memo(() => {
   const { t } = useTranslation('chat');
@@ -32,14 +34,20 @@ const TaskCredentialConfig = memo(() => {
   const agentId = useTaskStore(taskDetailSelectors.activeTaskAgentId);
   const assigneeUserId = useTaskStore(taskDetailSelectors.activeTaskAssigneeUserId);
   const instruction = useTaskStore(taskDetailSelectors.activeTaskInstruction);
+  const description = useTaskStore(taskDetailSelectors.activeTaskDescription);
+  const name = useTaskStore(taskDetailSelectors.activeTaskName);
+  const feedback = useTaskStore(taskActivitySelectors.activeTaskFeedbackKey);
+  const workspaceId = useActiveWorkspaceId();
 
   const { data, mutate } = useClientDataSWR<TaskCredentialAllowanceView>(
-    taskId && automationMode ? [SWR_KEY, taskId, agentId, assigneeUserId, instruction] : null,
+    taskId && automationMode ? [SWR_KEY, taskId, agentId, assigneeUserId, name, description, instruction, feedback] : null,
     () => lambdaClient.task.getCredentialAllowance.query({ id: taskId! }),
   );
   const canEdit = !!data?.canEdit;
   const [open, setOpen] = useState(false);
   const { data: creds } = useCredsForContext(open && canEdit);
+  // A workspace's list leaves out the caller's unshared keys, which an allowance may use.
+  const { data: personalCreds } = usePersonalCreds(open && canEdit && !!workspaceId);
   const [picked, setPicked] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
@@ -70,9 +78,10 @@ const TaskCredentialConfig = memo(() => {
   };
 
   // Every saved key, plus allowed ones no longer listed, so they can still be unticked.
-  const options = [
-    ...new Set([...(creds ?? []).map((cred) => cred.key), ...allowedKeys]),
-  ].toSorted();
+  const savedKeys = [...(creds ?? []), ...(personalCreds ?? [])]
+    .map((cred) => cred.key)
+    .filter((key) => !isDeviceUnlockCredKey(key));
+  const options = [...new Set([...savedKeys, ...allowedKeys])].toSorted();
 
   const content = (
     <Flexbox gap={12} style={{ maxWidth: 320 }}>

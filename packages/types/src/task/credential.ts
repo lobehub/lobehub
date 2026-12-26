@@ -5,9 +5,9 @@
  * responsible person allows keys on the Task itself, in LobeHub, and the runs resolve them from
  * that person's vault. The responsible person is the member assigned to the Task; in a personal
  * space, where nobody is assigned, it is the Task's creator. The allowance holds key names only,
- * never a value, and is bound to what its owner looked at when allowing: the instruction, the
- * assignee Agent and themselves as the responsible person. Once any of them changes, the allowance
- * stops reaching runs until it is allowed again.
+ * never a value, and is bound to what its owner looked at when allowing: what the Task says and
+ * others' feedback on it, the assignee Agent and themselves as the responsible person. Once any of
+ * them changes, the allowance stops reaching runs until it is allowed again.
  *
  * Written only by the `task.setCredentialAllowance` procedure from a person's own session, never by
  * a Task update, an Agent's tool or the `lh` CLI.
@@ -22,15 +22,15 @@ export interface TaskCredentialAllowance {
   allowedAt: string;
   /** Who allowed it: the responsible person then, whose vault the keys resolve from. */
   allowedBy: string;
-  /** SHA-256 (hex) of the instruction when allowed; an edited instruction gets nothing. */
-  instructionHash: string;
+  /** SHA-256 (hex) of the Task's content and others' feedback when allowed; any change gets nothing. */
+  contentHash: string;
   /** Environment variable names, e.g. `DC_CLI_TOKEN`. */
   keys: string[];
 }
 
 /** Why an allowance on a Task does not reach its runs right now, or `active` when it does. */
 export type TaskCredentialAllowanceStatus =
-  'active' | 'agentChanged' | 'instructionChanged' | 'ownerChanged';
+  'active' | 'agentChanged' | 'contentChanged' | 'ownerChanged';
 
 /** The allowance as the Task detail shows it. */
 export interface TaskCredentialAllowanceView {

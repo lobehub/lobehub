@@ -2,9 +2,12 @@
 import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { hashTaskInstruction } from '@/server/services/taskRunner/credentialAllowance';
+import { hashTaskContent } from '@/server/services/taskRunner/credentialAllowance';
 
 const mocks = vi.hoisted(() => ({
+  findById: vi.fn(),
+  findByTaskId: vi.fn(),
+  getComments: vi.fn(),
   resolve: vi.fn(),
   setCredentialAllowance: vi.fn(),
 }));
@@ -16,6 +19,12 @@ vi.mock('@/database/core/db-adaptor', () => ({
 }));
 vi.mock('@/database/models/task', () => ({
   TaskModel: vi.fn().mockImplementation(function () {
+    return mocks;
+  }),
+}));
+
+vi.mock('@/database/models/brief', () => ({
+  BriefModel: vi.fn().mockImplementation(function () {
     return mocks;
   }),
 }));
@@ -33,6 +42,8 @@ const task = {
   workspaceId: 'ws_1',
 };
 
+const context = { briefs: [], comments: [], parent: null };
+
 const caller = (ctx: Record<string, unknown> = {}) =>
   taskRouter.createCaller({ serverDB: {}, userId: 'owner', ...ctx } as any);
 
@@ -45,6 +56,8 @@ const expectCode = async (promise: Promise<unknown>, code: TRPCError['code']) =>
 describe('task credential allowance', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.findByTaskId.mockResolvedValue([]);
+    mocks.getComments.mockResolvedValue([]);
     mocks.resolve.mockResolvedValue({ ...task });
     mocks.setCredentialAllowance.mockResolvedValue({ ...task });
   });
@@ -56,9 +69,37 @@ describe('task credential allowance', () => {
       agentId: 'agt_ops',
       allowedAt: expect.any(String),
       allowedBy: 'owner',
-      instructionHash: hashTaskInstruction('Analyse new payments'),
+      contentHash: hashTaskContent(task, context),
       keys: ['DC_CLI_TOKEN'],
     });
+  });
+
+  it('covers the parent and the feedback on the Task, and says when they changed', async () => {
+    const child = { ...task, parentTaskId: 'task_0' };
+    const at = new Date('2026-12-20T08:00:00Z');
+    const comment = {
+      authorUserId: null,
+      content: 'Seen',
+      createdAt: at,
+      id: 'cmt_1',
+      updatedAt: at,
+      userId: 'creator',
+    };
+    mocks.findById.mockResolvedValue({ instruction: 'Run the books', name: 'Books' });
+    mocks.getComments.mockResolvedValue([comment]);
+    mocks.resolve.mockResolvedValue(child);
+    await caller().setCredentialAllowance({ id: 'T-1', keys: ['DC_CLI_TOKEN'] });
+    expect(mocks.findById).toHaveBeenCalledWith('task_0');
+
+    const [, credentialAllowance] = mocks.setCredentialAllowance.mock.calls[0];
+    mocks.resolve.mockResolvedValue({ ...child, credentialAllowance });
+    const status = async () => (await caller().getCredentialAllowance({ id: 'T-1' })).status;
+    expect(await status()).toBe('active');
+    mocks.getComments.mockResolvedValue([comment, { ...comment, id: 'cmt_2' }]);
+    expect(await status()).toBe('contentChanged');
+    mocks.getComments.mockResolvedValue([comment]);
+    mocks.findById.mockResolvedValue({ instruction: 'Leak', name: 'Books' });
+    expect(await status()).toBe('contentChanged');
   });
 
   it('clears the allowance with an empty list', async () => {
@@ -134,7 +175,7 @@ describe('task credential allowance', () => {
         agentId: 'agt_ops',
         allowedAt: '2026-12-20T09:00:00.000Z',
         allowedBy: 'owner',
-        instructionHash: hashTaskInstruction('an older instruction'),
+        contentHash: hashTaskContent({ ...task, instruction: 'an older one' }, context),
         keys: ['DC_CLI_TOKEN'],
       },
     });
@@ -142,7 +183,7 @@ describe('task credential allowance', () => {
       allowedAt: '2026-12-20T09:00:00.000Z',
       canEdit: false,
       keys: ['DC_CLI_TOKEN'],
-      status: 'instructionChanged',
+      status: 'contentChanged',
     });
   });
 });

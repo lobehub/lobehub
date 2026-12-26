@@ -12312,7 +12312,7 @@ components:
           type: string
         allowedBy:
           type: string
-        instructionHash:
+        contentHash:
           type: string
         keys:
           type: array
@@ -12322,7 +12322,7 @@ components:
         - agentId
         - allowedAt
         - allowedBy
-        - instructionHash
+        - contentHash
         - keys
     TaskLabelRef:
       type: object

@@ -4004,7 +4004,7 @@ export type TaskCredentialAllowance = {
     agentId: string;
     allowedAt: string;
     allowedBy: string;
-    instructionHash: string;
+    contentHash: string;
     keys: Array<string>;
 };
 

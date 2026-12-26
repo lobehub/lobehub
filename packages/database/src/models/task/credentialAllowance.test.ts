@@ -17,7 +17,7 @@ const allowance = {
   agentId: 'agt_ops',
   allowedAt: '2026-12-20T09:00:00.000Z',
   allowedBy: userId,
-  instructionHash: 'hash',
+  contentHash: 'hash',
   keys: ['DC_CLI_TOKEN'],
 };
 
