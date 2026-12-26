@@ -128,13 +128,16 @@ const runScript = (scriptPath, useProxy = false, args = []) => {
     ? ['/bin/proxychains', '-q', '/bin/node', scriptPath, ...args]
     : ['/bin/node', scriptPath, ...args];
   return new Promise((resolve, reject) => {
-    const child = spawn(command.shift(), command, { stdio: 'inherit' });
+    // detached: Ctrl+C in a terminal would otherwise reach the child directly and again through
+    // forwardSignal, and the server aborts on a second signal.
+    const child = spawn(command.shift(), command, { detached: true, stdio: 'inherit' });
 
     // In the container the launcher is PID 1, so `docker stop` signals only the launcher.
-    // The database migration is left to finish: interrupting it can leave a new database half migrated.
+    // Migrations are left to finish: interrupting them can leave a new database half migrated, or
+    // the Elasticsearch migration lock, which never expires, behind.
     const forwardSignal = (signal) => {
       stopRequested = true;
-      if (scriptPath !== DB_MIGRATION_SCRIPT_PATH) child.kill(signal);
+      if (scriptPath === SERVER_SCRIPT_PATH) child.kill(signal);
     };
     process.on('SIGTERM', forwardSignal);
     process.on('SIGINT', forwardSignal);
@@ -294,7 +297,7 @@ const runServer = async () => {
     }
   }
 
-  // Asked to stop during the migration: exit now that it is done, without starting the server.
+  // Asked to stop during a migration: exit once it is done, without starting anything else.
   if (stopRequested) process.exit(0);
 
   /** Search indexes must be ready before the application can accept requests. */
@@ -308,6 +311,7 @@ const runServer = async () => {
       console.error(err);
       process.exit(1);
     }
+    if (stopRequested) process.exit(0);
   }
 
   // Start gateway in background after server is ready
