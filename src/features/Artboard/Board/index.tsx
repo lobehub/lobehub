@@ -20,6 +20,7 @@ import Header from './Header';
 import Outline from './Outline';
 import { BoardEmpty, BoardError, BoardLoading } from './States';
 import SubmitBar from './SubmitBar';
+import { useRequestedBoard } from './useRequestedBoard';
 
 const NARROW_WIDTH = 768;
 
@@ -107,11 +108,15 @@ const SidePanel = ({
   );
 };
 
-type BoardLayoutProps = Pick<BoardViewProps, 'onClose' | 'onExitFullscreen'>;
+type BoardLayoutProps = Pick<BoardViewProps, 'onClose' | 'onExitFullscreen'> & {
+  /** The artboard on screen may be an older cached copy. */
+  refreshing: boolean;
+};
 
-const BoardLayout = ({ onClose, onExitFullscreen }: BoardLayoutProps) => {
+const BoardLayout = ({ onClose, onExitFullscreen, refreshing }: BoardLayoutProps) => {
   const board = useBoard();
   useArtboardRevisionWatch(board.artboard);
+  useRequestedBoard(refreshing);
   const rootRef = useRef<HTMLDivElement>(null);
   const size = useSize(rootRef);
   const narrow = !!size && size.width < NARROW_WIDTH;
@@ -154,7 +159,7 @@ interface BoardViewProps {
 
 const BoardView = ({ artboardId, onClose, onExitFullscreen }: BoardViewProps) => {
   const { enabled } = useArtboardFeature();
-  const { data, error, isLoading, mutate } = useArtboard(artboardId);
+  const { data, error, isLoading, isValidating, mutate } = useArtboard(artboardId);
 
   useEffect(() => {
     if (enabled) artboardActions.bindBoard(artboardId);
@@ -170,7 +175,11 @@ const BoardView = ({ artboardId, onClose, onExitFullscreen }: BoardViewProps) =>
   return (
     <BoardProvider artboard={data.artboard} fileBaseUrl={resolveArtboardFileBase(data.fileBaseUrl)}>
       <AppBoardCapabilities>
-        <BoardLayout onClose={onClose} onExitFullscreen={onExitFullscreen} />
+        <BoardLayout
+          refreshing={isValidating}
+          onClose={onClose}
+          onExitFullscreen={onExitFullscreen}
+        />
       </AppBoardCapabilities>
     </BoardProvider>
   );

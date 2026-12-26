@@ -221,6 +221,15 @@ describe('parseInternalLink', () => {
     });
   });
 
+  it('keeps the board an artboard link opens at', () => {
+    expect(parseInternalLink('https://app.lobehub.com/artboards/art_1?board=b%201')).toEqual({
+      artboardId: 'art_1',
+      boardId: 'b 1',
+      pathname: '/artboards/art_1?board=b%201',
+      type: 'artboard',
+    });
+  });
+
   it('parses the skill pages skill authoring hands out, workspace-prefixed or not', () => {
     expect(parseInternalLink('https://app.lobehub.com/skills/skl_1')).toEqual({
       pathname: '/skills/skl_1',

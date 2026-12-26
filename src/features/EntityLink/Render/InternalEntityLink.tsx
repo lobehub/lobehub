@@ -272,7 +272,7 @@ export const InternalEntityLink = memo<InternalEntityLinkProps>(({ href, label, 
         case 'artboard': {
           // Its own conversation docks it in the working sidebar; anywhere else
           // with a side panel shows it there instead of leaving the chat.
-          void openArtboard(reference.artboardId, { portal: true });
+          void openArtboard(reference.artboardId, { boardId: reference.boardId, portal: true });
           break;
         }
         case 'goal': {
