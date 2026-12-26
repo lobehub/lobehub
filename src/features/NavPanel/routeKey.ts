@@ -7,12 +7,13 @@ export const FULLSCREEN_NAV_KEY = 'fullscreen';
 export const resolveNavPanelKey = (
   pathname: string,
   activeWorkspaceSlug: string | null,
+  search = '',
 ): string => {
   const segments = pathname.split('/').filter(Boolean);
   const isWorkspaceRoute =
     !!activeWorkspaceSlug && segments.length > 0 && segments[0] === activeWorkspaceSlug;
   const routeSegments = isWorkspaceRoute ? segments.slice(1) : segments;
-  const [rootSegment, childSegment, grandchildSegment] = routeSegments;
+  const [rootSegment, childSegment, grandchildSegment, greatGrandchildSegment] = routeSegments;
 
   if (rootSegment === 'settings') {
     return isWorkspaceRoute ? 'workspace-settings' : 'settings';
@@ -25,7 +26,12 @@ export const resolveNavPanelKey = (
     }
 
     case 'agent': {
-      return grandchildSegment === 'docs' ? 'agent-docs' : 'agent';
+      // An own skill's page (`/agent/:aid/skills/:skillId`) shares the docs
+      // sidebar; the bare `/agent/:aid/skills` is the profile Skills tab.
+      const isResourcePage =
+        grandchildSegment === 'docs' ||
+        (grandchildSegment === 'skills' && !!greatGrandchildSegment);
+      return isResourcePage ? 'agent-docs' : 'agent';
     }
 
     // `community` is the pre-rename URL; it only redirects to `marketplace`.
@@ -63,6 +69,13 @@ export const resolveNavPanelKey = (
     }
 
     case 'resource': {
+      // An opened file takes the whole window: its own page, or the drive's
+      // `?file=` view. A page keeps the Docs sidebar, a library file its tree.
+      const isOpenedFile =
+        (childSegment === 'file' && !!grandchildSegment) ||
+        (childSegment === 'drive' && !!new URLSearchParams(search).get('file'));
+      if (isOpenedFile) return FULLSCREEN_NAV_KEY;
+
       // `/resource/library` is the library gallery under the Docs sidebar; only
       // a concrete library (`/resource/library/:id`) owns the library sidebar.
       return childSegment === 'library' && grandchildSegment ? 'resourceLibrary' : 'resource';

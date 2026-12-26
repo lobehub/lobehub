@@ -91,7 +91,10 @@ describe('importerRouter', () => {
       const result = await caller.importByFile({ pathname: 'test.json' });
 
       expect(result).toEqual(mockImportResult);
-      expect(mockGetFileContent).toHaveBeenCalledWith('test.json');
+      expect(mockGetFileContent).toHaveBeenCalledWith('test.json', undefined, {
+        maxBytes: MAX_IMPORT_FILE_BYTES,
+        op: 'importer.importByFile',
+      });
       expect(mockImportData).toHaveBeenCalledWith(JSON.parse(mockFileContent));
       expect(mockReleaseBestEffort).toHaveBeenCalledWith('test.json');
       expect(mockDeleteFile).not.toHaveBeenCalled();

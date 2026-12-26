@@ -70,6 +70,13 @@ export interface ReadDocumentState {
   /** @deprecated Written by older versions only; the document lives in the message body. */
   content?: string;
   id: string;
+  /**
+   * The read found nothing, so the message holds an explanation and no document text. Without this
+   * mark the result counts as one of a deleted document and is withheld from the model.
+   */
+  notFound?: boolean;
+  /** The raw reference the call gave, when it was normalized or miscopied and `id` is the document read. */
+  requestedId?: string;
   title?: string;
   /** @deprecated Written by older versions only; the document lives in the message body. */
   xml?: string;
@@ -89,6 +96,7 @@ export interface ReplaceDocumentContentState {
   documentId?: string;
   /** @deprecated Prefer {@link agentDocumentId}; same-meaning alias kept for historical states. */
   id: string;
+  title?: string;
   updated: boolean;
 }
 
@@ -282,6 +290,8 @@ export interface MoveDocumentsState {
   failedCount: number;
   movedCount: number;
   parentId: string | null;
+  /** Set for a folder outside the agent's own library, which the client cannot look up. */
+  parentTitle?: string;
   results: MoveDocumentResultItem[];
 }
 

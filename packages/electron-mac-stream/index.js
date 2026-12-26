@@ -47,7 +47,7 @@ const openWindowStream = (options, handlers) =>
 
 const listWindows = () => requireBinding().listWindows();
 
-const windowFrame = (id) => requireBinding().windowFrame(id);
+const windowFrame = (id, includeTitle) => requireBinding().windowFrame(id, includeTitle);
 
 const focusWindow = (id) => requireBinding().focusWindow(id);
 
@@ -64,8 +64,27 @@ const requestDisplayPermissions = () => requireBinding().requestDisplayPermissio
 
 const readPasteboard = (name) => requireBinding().readPasteboard(name);
 
-const writePasteboard = (content, name) => {
-  if (!requireBinding().writePasteboard(content.mime, content.data, name)) {
+const readSyncablePasteboard = (name) => requireBinding().readSyncablePasteboard(name);
+
+const pasteboardChangeCount = (name) => requireBinding().pasteboardChangeCount(name);
+
+const pasteboardReadsSilently = (name) => requireBinding().pasteboardReadsSilently(name);
+
+const screenLocked = () => requireBinding().screenLocked();
+
+const displayAsleep = () => requireBinding().displayAsleep();
+const declareUserActivity = () => requireBinding().declareUserActivity();
+
+const typeText = (text) => requireBinding().typeText(text);
+
+const tapKey = (keyCode) => requireBinding().tapKey(keyCode);
+
+const lockScreen = () => requireBinding().lockScreen();
+
+const currentCursor = (knownHash) => requireBinding().currentCursor(knownHash);
+
+const writePasteboard = (content, name, { currentHostOnly = false } = {}) => {
+  if (!requireBinding().writePasteboard(content.mime, content.data, name, currentHostOnly)) {
     throw new Error(
       content.mime === 'image/png' ? 'The image could not be read.' : 'The text is not UTF-8.',
     );
@@ -92,7 +111,8 @@ const openSimulatorInput = (options, handlers = {}) => {
     },
     close: () => native.close(),
     key: (usage, phase) => native.key(usage, phase),
-    touch: (phase, points) => native.touch(phase, points),
+    hinge: (degrees) => native.hinge(Math.min(180, Math.max(0, degrees))),
+    touch: (phase, points, screenId) => native.touch(phase, points, screenId),
   };
 };
 
@@ -109,7 +129,17 @@ module.exports = {
   openSimulatorInput,
   openSimulatorStream,
   openWindowStream,
+  pasteboardChangeCount,
+  pasteboardReadsSilently,
   readPasteboard,
+  readSyncablePasteboard,
+  currentCursor,
+  declareUserActivity,
+  displayAsleep,
+  lockScreen,
+  screenLocked,
+  tapKey,
+  typeText,
   windowFrame,
   writePasteboard,
 };

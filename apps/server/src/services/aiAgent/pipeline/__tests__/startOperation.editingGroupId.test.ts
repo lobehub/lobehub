@@ -82,6 +82,8 @@ describe('startOperation › group builder editing target inheritance', () => {
     expect(agentRuntimeService.createOperation).toHaveBeenCalledWith(
       expect.objectContaining({
         appContext: expect.objectContaining({ editingGroupId: 'cg_edited' }),
+        // Without a resolution id nothing else says which run this one carries on.
+        continuesOperationId: 'op-parked',
       }),
     );
     // Read before the parked operation is retired.

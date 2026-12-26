@@ -4,6 +4,7 @@ import {
   connectionFromPeerState,
   DISPLAY_SOURCE,
   fromSourceValue,
+  isAndroidValue,
   isDesktopValue,
   pickInitialSource,
   type SimulatorEntry,
@@ -25,6 +26,7 @@ describe('source values', () => {
       { kind: 'display' as const },
       { kind: 'simulator' as const, udid: 'ABC-123' },
       { kind: 'window' as const, windowId: 42 },
+      { kind: 'android' as const, serial: '192.168.1.5:5555' },
     ]) {
       expect(fromSourceValue(toSourceValue(source))).toEqual(source);
     }
@@ -36,22 +38,44 @@ describe('source values', () => {
     expect(isDesktopValue('ABC-123')).toBe(false);
     expect(isDesktopValue(undefined)).toBe(false);
   });
+
+  it('tells a phone apart: touch input, not the desktop', () => {
+    const value = toSourceValue({ kind: 'android', serial: 'R5CT1234' });
+    expect(isAndroidValue(value)).toBe(true);
+    expect(isDesktopValue(value)).toBe(false);
+    expect(isAndroidValue('ABC-123')).toBe(false);
+  });
 });
 
 describe('pickInitialSource', () => {
+  const display = { available: true };
+
+  it('opens the desktop, even with a Simulator booted', () => {
+    expect(pickInitialSource({ display, simulators: [] })).toBe(DISPLAY_SOURCE);
+    expect(pickInitialSource({ display, simulators: [sim('A', 'booted')] })).toBe(DISPLAY_SOURCE);
+  });
+
   it('prefers the Simulator the window was opened for, booted or not', () => {
     const simulators = [sim('A', 'booted'), sim('B', 'shutdown')];
-    expect(pickInitialSource({ simulators }, 'B')).toBe('B');
+    expect(pickInitialSource({ display, simulators }, { preferredUdid: 'B' })).toBe('B');
   });
 
-  it('falls back to the first booted Simulator', () => {
+  it('stays with Simulators when the one it was opened for is gone', () => {
     const simulators = [sim('A', 'shutdown'), sim('B', 'booted'), sim('C', 'booted')];
-    expect(pickInitialSource({ simulators }, 'gone')).toBe('B');
+    expect(pickInitialSource({ display, simulators }, { preferredUdid: 'gone' })).toBe('B');
   });
 
-  it('picks nothing, not the desktop, when no Simulator is booted', () => {
-    expect(pickInitialSource({ simulators: [sim('A', 'shutdown')] })).toBeUndefined();
-    expect(pickInitialSource({ simulators: [] })).toBeUndefined();
+  it('falls back to a booted Simulator when the desktop cannot be streamed', () => {
+    const simulators = [sim('A', 'shutdown'), sim('B', 'booted')];
+    expect(pickInitialSource({ display: { available: false }, simulators })).toBe('B');
+  });
+
+  it('never asks for the desktop from a host that shows Simulators only', () => {
+    const options = { simulatorsOnly: true };
+    expect(pickInitialSource({ display, simulators: [sim('A', 'booted')] }, options)).toBe('A');
+    expect(
+      pickInitialSource({ display, simulators: [sim('A', 'shutdown')] }, options),
+    ).toBeUndefined();
   });
 });
 
@@ -76,6 +100,8 @@ describe('toEndReason / toErrorCode', () => {
     expect(toEndReason('busy')).toBe('busy');
     expect(toEndReason('peer_closed')).toBe('peer_closed');
     expect(toEndReason('relay_unavailable')).toBe('relay_unavailable');
+    expect(toEndReason('local_network_denied')).toBe('local_network_denied');
+    expect(toEndReason('peer_local_network_denied')).toBe('peer_local_network_denied');
     expect(toEndReason('rejected')).toBe('unknown');
     expect(toErrorCode('consent_denied')).toBe('consent_denied');
     expect(toErrorCode('decoder')).toBe('unknown');

@@ -46,6 +46,7 @@ export interface SelectorView {
   dimensions: SelectorDimension[];
   isCatalogModel: boolean;
   isFastSpeed: boolean;
+  /** Effective effort to carry over when a pick replaces a legacy model slug. */
   legacyEffort?: HeterogeneousReasoningEffort;
   model: string;
   /** Where the current model comes from; shown on the catalog model submenu too. */
@@ -180,15 +181,27 @@ export const buildSelectorView = ({
   const variant =
     provider.type === 'antigravity' ? findAntigravityVariant(models, configuredModel) : undefined;
   const model = variant?.model.id ?? configuredModel;
-  const effort = variant?.effort ?? capability.effort?.resolve(provider);
+  const catalogModel =
+    provider.type === 'antigravity'
+      ? (variant?.model ?? models?.find(({ id }) => id === model))
+      : undefined;
+  const configuredEffort = capability.effort?.resolve(provider);
+  // ACP sets the model first, then applies an explicit tier only if the model offers it.
+  // Until the device confirms the model, preserve the configured choice.
+  const useModelEffort =
+    catalogModel &&
+    (!configuredEffort ||
+      configuredEffort === HETEROGENEOUS_AGENT_DEFAULT_SELECTION ||
+      !catalogModel.effortLevels?.includes(configuredEffort));
+  const effort = useModelEffort
+    ? (variant?.effort ?? HETEROGENEOUS_AGENT_DEFAULT_SELECTION)
+    : configuredEffort;
   const mode = capability.mode?.resolve(provider);
   const speed = capability.speed?.resolve(provider) ?? HETEROGENEOUS_AGENT_DEFAULT_SELECTION;
   const isFastSpeed = speed === 'fast' || speed === 'ultrafast';
 
   const defaultLabel = t('heteroAgent.modelSelector.default');
-  const catalogLabel =
-    provider.type === 'antigravity' ? models?.find(({ id }) => id === model)?.label : undefined;
-  const modelLabel = catalogLabel ?? getModelLabel(model, defaultLabel);
+  const modelLabel = catalogModel?.label ?? getModelLabel(model, defaultLabel);
   const effortLabelKeys = getEffortLabelKeys(provider.type);
   const effortLabel = effort ? t(effortLabelKeys[effort]) : undefined;
   const modeLabel = mode ? t(getModeLabelKey(mode)) : undefined;
@@ -263,7 +276,7 @@ export const buildSelectorView = ({
       current: effort,
       key: 'reasoning',
       label: t('heteroAgent.modelSelector.reasoning'),
-      source: variant ? modelSource : getSource(topicPin?.effort !== undefined),
+      source: variant && useModelEffort ? modelSource : getSource(topicPin?.effort !== undefined),
       options: [
         { label: defaultLabel, value: HETEROGENEOUS_AGENT_DEFAULT_SELECTION },
         ...levels.map((level) => ({
@@ -322,7 +335,7 @@ export const buildSelectorView = ({
     dimensions,
     isCatalogModel,
     isFastSpeed,
-    legacyEffort: variant?.effort,
+    legacyEffort: variant ? effort : undefined,
     model,
     speed,
     modelSource,

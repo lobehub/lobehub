@@ -58,6 +58,20 @@ describe('builtin tool registry', () => {
     registerBuiltinToolSurfaces();
   });
 
+  it('draws calls persisted before a tool was renamed with the current surfaces', () => {
+    const inspector = getBuiltinInspector('builtin-video-generation', 'generateVideo');
+    expect(inspector).toBeDefined();
+    expect(getBuiltinInspector('lobe-video-generation', 'generateVideo')).toBe(inspector);
+
+    const videoRender = getBuiltinRender('builtin-video-generation', 'generateVideo');
+    expect(videoRender).toBeDefined();
+    expect(getBuiltinRender('lobe-video-generation', 'generateVideo')).toBe(videoRender);
+
+    const intervention = getBuiltinIntervention('builtin-webhook', 'createWebhook');
+    expect(intervention).toBeDefined();
+    expect(getBuiltinIntervention('lobe-webhook', 'createWebhook')).toBe(intervention);
+  });
+
   it('includes skill store in builtin identifiers', () => {
     expect(builtinToolIdentifiers).toContain(SkillStoreIdentifier);
   });
@@ -429,6 +443,14 @@ describe('builtin tool registry', () => {
     for (const apiName of Object.values(RemoteDeviceApiName)) {
       expect(getBuiltinInspector(RemoteDeviceIdentifier, apiName)).toBeDefined();
       expect(getBuiltinRender(RemoteDeviceIdentifier, apiName)).toBeDefined();
+    }
+  });
+
+  it('shows the ask user question surfaces under the upcoming name of the tool', () => {
+    for (const get of [getBuiltinInspector, getBuiltinRender, getBuiltinIntervention]) {
+      const surface = get(UserInteractionIdentifier, UserInteractionApiName.askUserQuestion);
+      expect(surface).toBeDefined();
+      expect(get('builtin-user-interaction', UserInteractionApiName.askUserQuestion)).toBe(surface);
     }
   });
 

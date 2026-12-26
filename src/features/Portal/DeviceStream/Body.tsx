@@ -5,6 +5,7 @@ import { AppWindowIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useRelayOnly } from '@/features/DeviceStreaming/useRelayOnly';
 import StreamViewer from '@/features/DeviceStreaming/Viewer';
 import type { ViewerClient } from '@/features/DeviceStreaming/Viewer/client/ViewerClient';
 import { isDesktopValue } from '@/features/DeviceStreaming/Viewer/client/viewerState';
@@ -29,7 +30,7 @@ const styles = stylex.create({
 });
 
 interface PortalStreamProps {
-  deviceId: string;
+  deviceId?: string;
   deviceName: string;
   viewer: ViewerClient;
 }
@@ -38,18 +39,20 @@ const PortalStream = memo<PortalStreamProps>(({ deviceId, deviceName, viewer }) 
   const { t } = useTranslation('device');
   const snapshot = useViewerSnapshot(viewer);
   const clearPortalStack = useChatStore((s) => s.clearPortalStack);
+  const relayOnly = useRelayOnly();
 
-  const openInWindow = () => {
+  const openInWindow = (deviceId: string) => {
     const udid =
       snapshot.streaming && !isDesktopValue(snapshot.streaming) ? snapshot.streaming : undefined;
     clearPortalStack();
-    void electronStreamingService.openStreamViewer({ deviceId, deviceName, udid });
+    void electronStreamingService.openStreamViewer({ deviceId, deviceName, relayOnly, udid });
   };
 
   return (
     <StreamViewer
       simulatorsOnly
       close={{ label: t('streaming.ended.closePortal'), onClose: clearPortalStack }}
+      deviceId={deviceId}
       name={deviceName}
       snapshot={snapshot}
       viewer={viewer}
@@ -59,14 +62,16 @@ const PortalStream = memo<PortalStreamProps>(({ deviceId, deviceName, viewer }) 
             {picker}
           </Flexbox>
           {actions}
-          <ActionIcon
-            aria-label={t('streaming.portal.openInWindow')}
-            icon={AppWindowIcon}
-            size={{ blockSize: 28, size: 16 }}
-            title={t('streaming.portal.openInWindow')}
-            tooltipProps={{ placement: 'bottom' }}
-            onClick={openInWindow}
-          />
+          {deviceId && (
+            <ActionIcon
+              aria-label={t('streaming.portal.openInWindow')}
+              icon={AppWindowIcon}
+              size={{ blockSize: 28, size: 16 }}
+              title={t('streaming.portal.openInWindow')}
+              tooltipProps={{ placement: 'bottom' }}
+              onClick={() => openInWindow(deviceId)}
+            />
+          )}
         </Flexbox>
       )}
     />
@@ -78,7 +83,11 @@ PortalStream.displayName = 'PortalDeviceStream';
 const Body = memo(() => {
   const { t } = useTranslation('device');
   const view = useChatStore(chatPortalSelectors.deviceStreamPortal);
-  const { error, viewer } = usePortalStream(view?.deviceId ?? '', view?.udid);
+  const { error, viewer } = usePortalStream({
+    deviceId: view?.deviceId,
+    enabled: !!view,
+    preferredUdid: view?.udid,
+  });
 
   if (!view) return null;
   if (error)
@@ -93,8 +102,8 @@ const Body = memo(() => {
     <Flexbox flex={1} style={{ minHeight: 0 }}>
       <PortalStream
         deviceId={view.deviceId}
-        deviceName={view.deviceName ?? view.deviceId}
-        key={view.deviceId}
+        deviceName={view.deviceName ?? view.deviceId ?? 'Mac'}
+        key={view.deviceId ?? 'local'}
         viewer={viewer}
       />
     </Flexbox>

@@ -44,7 +44,7 @@ interface Viewer {
  * The column an agent check reads the agent id from. It is an identifier spliced into `sql.raw`,
  * not a value that could be bound, so only these fixed references are accepted.
  */
-type AgentIdColumn = '"ses_link"."agent_id"' | '"topics"."agent_id"';
+type AgentIdColumn = '"agents"."id"' | '"ses_link"."agent_id"' | '"topics"."agent_id"';
 
 /**
  * Someone else's private agent `agentId` in this workspace. Unlike
@@ -71,6 +71,18 @@ const othersPrivateVirtualParentGroup = (agentId: AgentIdColumn, viewer: Viewer)
 /** An agent the guard checks for the topic that the viewer cannot see: itself or its group. */
 const hidesTopic = (agentId: AgentIdColumn, viewer: Viewer) =>
   sql`(${othersPrivateAgent(agentId, viewer)} OR ${othersPrivateVirtualParentGroup(agentId, viewer)})`;
+
+/**
+ * Keep a workspace agent row (an unaliased `agents` in the outer query) unless it is a live
+ * virtual member of another member's private group: the parent-group cap the resource guard
+ * applies to a direct agent id. The agent's own visibility stays with
+ * `buildWorkspaceWhere(scope, agents)`. Personal scope has no visibility, so it returns `undefined`.
+ */
+export const agentParentsVisibleTo = (scope: { userId: string; workspaceId?: string | null }) => {
+  const workspaceId = normalizeWorkspaceId(scope.workspaceId);
+  if (!workspaceId) return undefined;
+  return sql`NOT ${othersPrivateVirtualParentGroup('"agents"."id"', { userId: scope.userId, workspaceId })}`;
+};
 
 /**
  * Keep a workspace topic only when its agent and group let the caller view it. A topic whose own

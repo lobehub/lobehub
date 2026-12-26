@@ -24,6 +24,7 @@ type LabFeatureI18nKey =
   | 'deviceTunnel'
   | 'evalCapture'
   | 'imessage'
+  | 'nightlyReview'
   | 'oauthApps'
   | 'pageCollab'
   | 'projects'
@@ -31,7 +32,7 @@ type LabFeatureI18nKey =
   | 'topicBugReport';
 
 /** Locale key stems that also carry a `features.${stem}.note` line */
-type LabFeatureNoteI18nKey = 'selfLearning';
+type LabFeatureNoteI18nKey = 'nightlyReview' | 'selfLearning';
 
 export interface LabFeatureItem {
   /**
@@ -84,6 +85,15 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
       'verifier',
     ],
     stage: 'alpha',
+  },
+  {
+    // Needs the nightly cron, which only the cloud deployment runs.
+    businessOnly: true,
+    flag: 'enableNightlyReview',
+    i18nKey: 'nightlyReview',
+    noteI18nKey: 'nightlyReview',
+    searchKeywords: ['nightly review', 'self-evolving', 'skills', 'workflow'],
+    stage: 'beta',
   },
   {
     flag: 'enableEvalCapture',

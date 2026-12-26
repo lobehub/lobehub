@@ -1,6 +1,7 @@
 import { AGENT_DOCUMENT_FILE_TYPE, AGENT_DOCUMENT_SOURCE_TYPE } from '@lobechat/const';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 
+import { bindFileRef } from '../../../repositories/fileRef';
 import {
   agentDocuments,
   type DocumentItem,
@@ -11,6 +12,7 @@ import {
 } from '../../../schemas';
 import type { Transaction } from '../../../type';
 import { AGENT_SPACE_TYPE } from '../../../utils/agentSpaceOwnership';
+import { DEFAULT_AGENT_DOCUMENT_BINDING } from '../defaultBinding';
 import { normalizePolicy } from '../policy';
 import {
   AgentAccess,
@@ -68,20 +70,10 @@ export async function associate(
   const [result] = await ctx.db
     .insert(agentDocuments)
     .values({
-      accessPublic: 0,
-      accessSelf:
-        AgentAccess.EXECUTE |
-        AgentAccess.LIST |
-        AgentAccess.READ |
-        AgentAccess.WRITE |
-        AgentAccess.DELETE,
-      accessShared: 0,
+      ...DEFAULT_AGENT_DOCUMENT_BINDING,
       agentId,
       documentId,
-      policyLoad: policyLoad ?? PolicyLoad.PROGRESSIVE,
-      policyLoadFormat: DocumentLoadFormat.RAW,
-      policyLoadPosition: DocumentLoadPosition.BEFORE_FIRST_USER,
-      policyLoadRule: DocumentLoadRule.ALWAYS,
+      ...(policyLoad && { policyLoad }),
       userId: ctx.userId,
       workspaceId: ctx.workspaceId ?? null,
     })
@@ -134,6 +126,7 @@ export async function insertBackingDocument(
 ): Promise<DocumentItem> {
   const {
     createdAt,
+    createdByAgentId,
     editorData,
     fileId,
     fileType = AGENT_DOCUMENT_FILE_TYPE,
@@ -152,6 +145,7 @@ export async function insertBackingDocument(
   const documentPayload: NewDocument = {
     content,
     createdAt,
+    createdByAgentId,
     description: getMetadataDescription(scopedMetadata),
     // NOTICE:
     // Agent documents often carry Markdown `content`, but editor history and restore UI
@@ -180,6 +174,14 @@ export async function insertBackingDocument(
   };
 
   const [insertedDocument] = await trx.insert(documents).values(documentPayload).returning();
+  // A file uploaded into the agent's documents belongs to the document made from it; a
+  // Resources file imported here is library material and stays unbound.
+  if (fileId)
+    await bindFileRef(trx, {
+      fileIds: [fileId],
+      ref: { id: insertedDocument!.id, type: 'document' },
+      userId: ctx.userId,
+    });
 
   return insertedDocument!;
 }

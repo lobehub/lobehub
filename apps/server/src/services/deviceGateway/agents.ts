@@ -9,7 +9,11 @@ import {
   type GatewayMcpParams,
   type GatewayToolCallCompletion,
 } from '@lobechat/device-gateway-client';
-import type { HeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
+import type {
+  HeterogeneousAgentCliJob,
+  HeterogeneousAgentCliJobAction,
+  HeterogeneousAgentType,
+} from '@lobechat/heterogeneous-agents';
 import type {
   AntigravityQuotaParams,
   AntigravityQuotaSnapshot,
@@ -24,9 +28,11 @@ import type {
   CodexCollaborationMode,
   DeviceClient,
   DeviceUnavailableErrorData,
+  HeteroBrainExecTarget,
   HeteroBuiltinTools,
   HeteroCallerTool,
   HeterogeneousAgentModelCatalog,
+  HeteroHandToolsMode,
   HeteroPermissionMode,
   ListHeterogeneousAgentModelsParams,
 } from '@lobechat/types';
@@ -158,6 +164,70 @@ export function kimiCodeQuota(
   });
 }
 
+/** A remote agent CLI install or update as the server relays it. */
+export type AgentCliJobResult =
+  | { job: HeterogeneousAgentCliJob | null; status: 'ok' }
+  | { message: string; status: 'unavailable' | 'unsupported' };
+
+interface AgentCliJobTarget {
+  deviceId: string;
+  type: string;
+  userId: string;
+  workspaceId?: string;
+}
+
+const invokeAgentCliJob = async (
+  getClient: DeviceClientGetter,
+  method: 'getHeterogeneousAgentCliJob' | 'startHeterogeneousAgentCliJob',
+  { deviceId, userId, workspaceId }: AgentCliJobTarget,
+  params: { action?: HeterogeneousAgentCliJobAction; type: string },
+): Promise<AgentCliJobResult> => {
+  const client = getClient();
+  if (!client) return { message: 'Device Gateway is not configured', status: 'unavailable' };
+
+  try {
+    const result = await client.invokeRpc<HeterogeneousAgentCliJob | null>(
+      { deviceId, timeout: 15_000, userId, workspaceId },
+      { method, params },
+    );
+    if (result.success) return { job: result.data ?? null, status: 'ok' };
+
+    const message = result.error || `${method} failed`;
+    log('%s: failed for deviceId=%s — %s', method, deviceId, message);
+    return {
+      message,
+      status: message.includes('Unknown device RPC method') ? 'unsupported' : 'unavailable',
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    log('%s: error for deviceId=%s — %s', method, deviceId, message);
+    return { message, status: 'unavailable' };
+  }
+};
+
+/**
+ * Start installing or updating an agent CLI on a device. The device runs it in
+ * the background, so this returns at once and the caller polls `getAgentCliJob`
+ * until the job ends.
+ */
+export const startAgentCliJob = async (
+  getClient: DeviceClientGetter,
+  { action, ...target }: AgentCliJobTarget & { action: HeterogeneousAgentCliJobAction },
+) => {
+  const result = await invokeAgentCliJob(getClient, 'startHeterogeneousAgentCliJob', target, {
+    action,
+    type: target.type,
+  });
+  if (result.status !== 'ok') return result;
+  return result.job
+    ? { job: result.job, status: result.status }
+    : { message: 'The device started no job', status: 'unavailable' as const };
+};
+
+/** The latest install or update of an agent CLI on a device. */
+export const getAgentCliJob = (getClient: DeviceClientGetter, target: AgentCliJobTarget) =>
+  invokeAgentCliJob(getClient, 'getHeterogeneousAgentCliJob', target, { type: target.type });
+
 /** Query a heterogeneous CLI's model catalog on the device that will execute it. */
 export async function listHeterogeneousAgentModels(
   getClient: DeviceClientGetter,
@@ -214,11 +284,15 @@ export async function listHeterogeneousAgentModels(
 export async function dispatchAgentRun(
   getClient: DeviceClientGetter,
   params: {
+    /** Sanitized agent-configured env vars; see `AgentRunRequestMessage.agentEnv`. */
+    agentEnv?: Record<string, string>;
     agentId?: string;
     agentType: HeterogeneousAgentType;
     assistantMessageId: string;
     /** Resolved `lh hetero exec` wrapper args. */
     args?: string[];
+    /** See `AgentRunRequestMessage.brainExec`. */
+    brainExec?: HeteroBrainExecTarget;
     /** See `AgentRunRequestMessage.builtinTools`. */
     builtinTools?: HeteroBuiltinTools;
     /** See `AgentRunRequestMessage.callerTools`. */
@@ -239,6 +313,8 @@ export async function dispatchAgentRun(
     /** See `AgentRunRequestMessage.denyToolPermissions`. */
     denyToolPermissions?: boolean;
     deviceId?: string;
+    /** See `AgentRunRequestMessage.handTools`. */
+    handTools?: HeteroHandToolsMode;
     /** Image attachments forwarded to the device as fetchable (signed) URLs. */
     imageList?: Array<{ id?: string; url: string }>;
     jwt: string;

@@ -1,4 +1,4 @@
-import { isManagedCloudDevice } from '@lobechat/types';
+import { isHiddenBrainDevice, isManagedCloudDevice } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -68,6 +68,13 @@ export const toRegistrationError = (error: unknown) =>
  * shared infra every member works on, so any member may operate it; a private
  * one stays limited to the enrolling member or a workspace owner.
  */
+/**
+ * Refuse any user-initiated operation (terminal, tunnel, file browse, git,
+ * CLI maintenance, `lh device exec`) against a hidden coding-plan Brain node.
+ */
+const HIDDEN_BRAIN_OPERABLE_REFUSAL =
+  'This platform-managed Brain node does not allow direct terminal, file, or command access.';
+
 export const assertDeviceOperable = async (
   ctx: {
     deviceModel: DeviceModel;
@@ -78,10 +85,19 @@ export const assertDeviceOperable = async (
   deviceId: string,
   action: string,
 ) => {
-  if (!ctx.workspaceId) return;
+  if (!ctx.workspaceId) {
+    const personal = await ctx.deviceModel.findPersonalByDeviceId?.(deviceId);
+    if (personal && isHiddenBrainDevice(personal)) {
+      throw new TRPCError({ code: 'FORBIDDEN', message: HIDDEN_BRAIN_OPERABLE_REFUSAL });
+    }
+    return;
+  }
 
   const row = await ctx.deviceModel.findWorkspaceDeviceById(deviceId);
   if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
+  if (isHiddenBrainDevice(row)) {
+    throw new TRPCError({ code: 'FORBIDDEN', message: HIDDEN_BRAIN_OPERABLE_REFUSAL });
+  }
   if (!canOperateWorkspaceDevice(ctx.workspaceRole, ctx.userId, row)) {
     throw new TRPCError({
       code: 'FORBIDDEN',
@@ -128,4 +144,20 @@ export const assertDeviceExecAllowed = async (
     });
   }
   return { grantId: grant.id };
+};
+
+/**
+ * Whether the caller may run commands on the device, for a client that shows an
+ * action only to those who can take it.
+ */
+export const isDeviceExecAllowed = async (
+  ...args: Parameters<typeof assertDeviceExecAllowed>
+): Promise<boolean> => {
+  try {
+    await assertDeviceExecAllowed(...args);
+    return true;
+  } catch (error) {
+    if (error instanceof TRPCError && error.code === 'FORBIDDEN') return false;
+    throw error;
+  }
 };

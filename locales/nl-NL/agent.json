@@ -794,7 +794,6 @@
   "share.settings.link.modelDisabled": "Je huidige model gebruikt een andere provider. Kies een model dat door LobeHub wordt geleverd en schakel vervolgens delen in.",
   "share.settings.link.modelDisabledTitle": "Schakel van modelprovider om delen in te schakelen",
   "share.settings.link.offHint": "Delen is uitgeschakeld. Schakel het in om een link te krijgen die u kunt delen — het opnieuw uitschakelen pauzeert het alleen, en dezelfde link wordt hervat wanneer u het weer inschakelt.",
-  "share.settings.link.publishDisabled": "Delen is nog niet beschikbaar op uw account. U kunt nog steeds een eerder gepubliceerde link uitschakelen.",
   "share.settings.link.slugError.invalid": "Gebruik alleen kleine letters, cijfers en koppeltekens, en begin of eindig niet met een koppelteken.",
   "share.settings.link.slugError.reserved": "Dit woord is gereserveerd. Kies een andere.",
   "share.settings.link.slugError.taken": "Deze aangepaste link is al in gebruik.",

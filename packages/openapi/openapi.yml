@@ -8610,6 +8610,10 @@ components:
         id:
           type: string
           description: The client id (`lca_…`).
+        issuer:
+          type: string
+          description: The OIDC issuer to set the app up with. Its discovery document is
+            at `<issuer>/.well-known/openid-configuration`.
         lastUsedAt:
           anyOf:
             - type: string
@@ -8659,6 +8663,7 @@ components:
         - grants
         - hasSecret
         - id
+        - issuer
         - lastUsedAt
         - logoUri
         - name
@@ -8693,6 +8698,10 @@ components:
         id:
           type: string
           description: The client id (`lca_…`).
+        issuer:
+          type: string
+          description: The OIDC issuer to set the app up with. Its discovery document is
+            at `<issuer>/.well-known/openid-configuration`.
         lastUsedAt:
           anyOf:
             - type: string
@@ -8749,6 +8758,7 @@ components:
         - grants
         - hasSecret
         - id
+        - issuer
         - lastUsedAt
         - logoUri
         - name
@@ -14973,6 +14983,8 @@ components:
             enableMessageTextSelectionActions:
               type: boolean
             enableIntegrations:
+              type: boolean
+            enableNightlyReview:
               type: boolean
             enableOAuthApps:
               type: boolean
@@ -40199,175 +40211,6 @@ paths:
         - $ref: "#/components/parameters/WorkspaceId"
       description: "**API key scopes:** `agent:read`."
   /api/v1/plugins/{identifier}:
-    patch:
-      operationId: plugins.update
-      description: >-
-        Changes the manifest, settings or custom connection parameters of an
-        installed plugin.
-
-
-        **API key scopes:** `agent:write`.
-      summary: Update an installed plugin
-      tags:
-        - plugins
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    $ref: "#/components/schemas/InstalledPlugin"
-                  message:
-                    type: string
-                  success:
-                    type: boolean
-                    const: true
-                  timestamp:
-                    type: string
-                    format: date-time
-                required:
-                  - data
-                  - success
-                  - timestamp
-                additionalProperties: false
-          description: Successful response
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Invalid request
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-        "401":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Authentication required
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-        "403":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Insufficient permission
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Resource not found
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-        "429":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Rate limit exceeded
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-            Retry-After:
-              $ref: "#/components/headers/RetryAfter"
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-          description: Internal server error
-          headers:
-            X-Request-Id:
-              $ref: "#/components/headers/RequestId"
-            X-RateLimit-Limit:
-              $ref: "#/components/headers/RateLimitLimit"
-            X-RateLimit-Remaining:
-              $ref: "#/components/headers/RateLimitRemaining"
-            X-RateLimit-Reset:
-              $ref: "#/components/headers/RateLimitReset"
-      x-required-scopes:
-        - agent:write
-      parameters:
-        - in: path
-          name: identifier
-          schema:
-            type: string
-            minLength: 1
-            maxLength: 255
-          required: true
-        - $ref: "#/components/parameters/WorkspaceId"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                customParams:
-                  type: object
-                  propertyNames:
-                    type: string
-                  additionalProperties: {}
-                manifest:
-                  type: object
-                  propertyNames:
-                    type: string
-                  additionalProperties: {}
-                settings:
-                  type: object
-                  propertyNames:
-                    type: string
-                  additionalProperties: {}
-              additionalProperties: false
     delete:
       operationId: plugins.uninstall
       summary: Uninstall a plugin
@@ -63803,8 +63646,7 @@ paths:
                             properties:
                               type:
                                 type: string
-                                format: starts_with
-                                pattern: ^lobe-.*
+                                pattern: ^(?:builtin|lobe)-
                             required:
                               - type
                     - type: "null"
@@ -78371,6 +78213,8 @@ paths:
                         enableMessageTextSelectionActions:
                           type: boolean
                         enableIntegrations:
+                          type: boolean
+                        enableNightlyReview:
                           type: boolean
                         enableOAuthApps:
                           type: boolean

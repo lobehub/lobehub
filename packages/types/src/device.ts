@@ -98,6 +98,7 @@ export {
   deriveWorktreePath,
   type DeriveWorktreePathOptions,
   isCentralWorktreePath,
+  isCheckoutOfSource,
 } from './worktreePath';
 
 export interface WorkingDirEntry extends WorkingDirConfig {
@@ -261,6 +262,18 @@ export const DEVICE_TERMINAL_METADATA_KEY = 'terminal';
  */
 export const DEVICE_STREAMING_METADATA_KEY = 'streaming';
 
+export interface ManagedDeviceSpec {
+  cpuCores?: number;
+  memoryGiB?: number;
+  storageGiB?: number;
+}
+
+/** Lifecycle phase and configured hardware spec of one managed cloud device. */
+export interface ManagedDeviceRuntimeInfo {
+  phase?: ManagedDevicePhase;
+  spec?: ManagedDeviceSpec;
+}
+
 export interface DeviceListItem {
   architecture?: string | null;
   channels: DeviceChannel[];
@@ -289,6 +302,12 @@ export interface DeviceListItem {
    * answer).
    */
   managedPhase?: ManagedDevicePhase;
+  /**
+   * Managed cloud devices only: configured CPU, memory, and disk limits
+   * reported by the managed device provider so the card can show specs even
+   * while the machine is sleeping.
+   */
+  managedSpec?: ManagedDeviceSpec;
   /**
    * What the client reported about itself on its last connect — the desktop
    * app sends `appVersion` (plus runtime versions), the CLI `cliVersion`.
@@ -1018,6 +1037,9 @@ export type DeviceAppUpdateStateResult =
 
 export type DeviceAppUpdateInstallResult =
   { status: 'ok'; targetVersion: string } | { message: string; status: DeviceAppUpdateFailure };
+
+export type DeviceAppRestartResult =
+  { status: 'ok' } | { message: string; status: DeviceAppUpdateFailure };
 
 // ─── Interactive terminal (PTY) ───
 //

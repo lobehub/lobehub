@@ -13,6 +13,7 @@ const {
   mockMarketServiceCtor,
   mockPublishPlugin,
   mockPublishPluginVersion,
+  mockRefreshPlugin,
   mockRevokeGithubConnect,
   mockUpdatePluginStatus,
 } = vi.hoisted(() => ({
@@ -26,6 +27,7 @@ const {
   mockMarketServiceCtor: vi.fn(),
   mockPublishPlugin: vi.fn(),
   mockPublishPluginVersion: vi.fn(),
+  mockRefreshPlugin: vi.fn(),
   mockRevokeGithubConnect: vi.fn(),
   mockUpdatePluginStatus: vi.fn(),
 }));
@@ -71,6 +73,7 @@ vi.mock('@/server/services/market', () => ({
       listOwnPlugins: mockListOwnPlugins,
       publishPlugin: mockPublishPlugin,
       publishPluginVersion: mockPublishPluginVersion,
+      refreshPlugin: mockRefreshPlugin,
       revokeGithubConnect: mockRevokeGithubConnect,
       updatePluginStatus: mockUpdatePluginStatus,
     };
@@ -174,6 +177,24 @@ describe('mcpRouter owner management & GitHub procedures', () => {
 
     expect(await caller.deletePlugin({ identifier: 'ios-sim' })).toEqual({ success: true });
     expect(mockDeletePlugin).toHaveBeenCalledWith('ios-sim');
+  });
+
+  it('refreshes README and repository metadata for an owned plugin', async () => {
+    const response = {
+      hasReadme: true,
+      identifier: 'ios-sim',
+      license: 'MIT',
+      repositoryUrl: 'https://github.com/acme/ios-sim',
+      stars: 12,
+      status: 'succeeded' as const,
+      updated: true,
+      version: '1.4.0',
+    };
+    mockRefreshPlugin.mockResolvedValue(response);
+    const caller = await createCaller();
+
+    expect(await caller.refreshPlugin({ identifier: 'ios-sim' })).toEqual(response);
+    expect(mockRefreshPlugin).toHaveBeenCalledWith('ios-sim');
   });
 
   it('publishes a new plugin with validated manifest and gitUrl', async () => {

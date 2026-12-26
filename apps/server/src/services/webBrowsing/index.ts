@@ -12,6 +12,8 @@ import { isHeadlessEditorUnavailableError } from '@/server/services/headlessEdit
 import { updateDocumentThroughRoom } from '@/server/services/pageCollab/bodyWriter';
 
 export interface UpsertCrawledDocumentParams {
+  /** The agent whose crawl this is; recorded when the page is new. */
+  agentId?: string;
   content: string;
   /**
    * Crawler content type from `CrawlSuccessResult`. A `json` body is wrapped
@@ -144,7 +146,7 @@ export class WebBrowsingDocumentService {
   upsertCrawledDocument = async (
     params: UpsertCrawledDocumentParams,
   ): Promise<UpsertCrawledDocumentResult> => {
-    const { content, contentType, description, title, url } = params;
+    const { agentId, content, contentType, description, title, url } = params;
     // The junction insert does not enforce provenance: pin visitor writes to the authorized topic.
     const topicId =
       this.documentAccessScope.type === 'agentShare'
@@ -222,6 +224,7 @@ export class WebBrowsingDocumentService {
       };
       const created = await this.documentModel.create({
         content: snapshot.content,
+        createdByAgentId: agentId,
         description,
         editorData: snapshot.editorData,
         fileType: 'article',

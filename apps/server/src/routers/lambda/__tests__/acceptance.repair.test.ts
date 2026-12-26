@@ -21,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as AcceptanceModelModule from '@/database/models/acceptance';
 import type * as AcceptanceEventsModule from '@/server/services/acceptanceReview/events';
+import * as runMeterReport from '@/server/services/agentRuntime/runMeterReport';
 import { ProjectReviewService } from '@/server/services/projectReview';
 import { AcceptanceService } from '@/server/services/verify';
 
@@ -392,6 +393,7 @@ describe('acceptance repair handoff', () => {
         failedOperationId = result.operationId;
         throw new Error('Queue enqueue failed after persistence');
       });
+      const endRunMeter = vi.spyOn(runMeterReport, 'endRunMeter');
       const caller = acceptanceRouter.createCaller(createTestContext(userId));
       expect(
         await caller.requestRepair({ id: acceptanceId, comment: 'Frozen scope' }),
@@ -400,6 +402,11 @@ describe('acceptance repair handoff', () => {
         where: eq(agentOperations.id, failedOperationId!),
       });
       expect(failed?.status).toBe('error');
+      expect(endRunMeter).toHaveBeenCalledWith({
+        operationId: failedOperationId!,
+        reason: 'error',
+        userId,
+      });
       expect(await caller.requestRepair({ id: acceptanceId })).toMatchObject({ dispatched: true });
       const stale = await serverDB.query.agentOperations.findFirst({
         where: eq(agentOperations.id, failedOperationId!),

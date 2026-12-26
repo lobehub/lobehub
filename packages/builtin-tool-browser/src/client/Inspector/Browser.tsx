@@ -7,6 +7,7 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import type { LucideIcon } from 'lucide-react';
 import {
+  AppWindow,
   Camera,
   Globe,
   Keyboard,
@@ -15,6 +16,7 @@ import {
   MoveVertical,
   ScanText,
   TextCursorInput,
+  X,
 } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -56,6 +58,7 @@ interface BrowserArgs {
   height?: number;
   key?: string;
   ref?: string;
+  tabId?: string;
   text?: string;
   url?: string;
   width?: number;
@@ -65,7 +68,9 @@ interface BrowserArgs {
 
 const API_ICONS: Record<BrowserApiNameType, LucideIcon> = {
   [BrowserApiName.click]: MousePointerClick,
+  [BrowserApiName.closeTab]: X,
   [BrowserApiName.fill]: TextCursorInput,
+  [BrowserApiName.listTabs]: AppWindow,
   [BrowserApiName.navigate]: Globe,
   [BrowserApiName.press]: Keyboard,
   [BrowserApiName.readPage]: ScanText,
@@ -73,6 +78,7 @@ const API_ICONS: Record<BrowserApiNameType, LucideIcon> = {
   [BrowserApiName.scroll]: MoveVertical,
   [BrowserApiName.setViewport]: Monitor,
   [BrowserApiName.snapshot]: ScanText,
+  [BrowserApiName.switchTab]: AppWindow,
 };
 
 const stripProtocol = (url: string): string => url.replace(/^https?:\/\//i, '');
@@ -104,6 +110,10 @@ const getChipValue = (apiName: BrowserApiNameType, args: BrowserArgs): string =>
     case BrowserApiName.scroll: {
       return formatScroll(args);
     }
+    case BrowserApiName.switchTab:
+    case BrowserApiName.closeTab: {
+      return args.tabId || '';
+    }
     case BrowserApiName.setViewport: {
       const { height, width } = args;
       return typeof width === 'number' && typeof height === 'number' ? `${width}×${height}` : '';
@@ -118,13 +128,16 @@ export const BrowserInspector = memo<BuiltinInspectorProps<BrowserArgs>>(
   ({ apiName, args, partialArgs, isArgumentsStreaming, isLoading }) => {
     const { t } = useTranslation('plugin');
     const browserApiName = apiName as BrowserApiNameType;
-    const label = t(`builtins.lobe-browser.apiName.${browserApiName}` as any);
+    const isRunning = isArgumentsStreaming || isLoading;
+    const label = t(
+      `builtins.lobe-browser.${isRunning ? 'apiNameRunning' : 'apiName'}.${browserApiName}` as any,
+    );
     const value = getChipValue(browserApiName, args || partialArgs || {});
     const Icon = API_ICONS[browserApiName];
 
     return (
       <div className={inspectorTextStyles.root}>
-        <span className={cx((isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText)}>
+        <span className={cx(isRunning && shinyTextStyles.shinyText)}>
           {value ? `${label}:` : label}
         </span>
         {value && Icon && (

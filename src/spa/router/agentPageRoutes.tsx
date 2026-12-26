@@ -1,5 +1,6 @@
 import type { RouteObject } from 'react-router';
 
+import { BusinessAgentPageRoutes } from '@/business/client/BusinessAgentPageRoutes';
 import { agentDocumentRouteMeta } from '@/features/AgentDocumentPage/routeMeta';
 import { goalDetailRouteMeta } from '@/features/AgentGoals/routeMeta';
 import { taskRouteMeta } from '@/features/AgentTasks/routeMeta';
@@ -7,7 +8,6 @@ import {
   agentAutomationsRouteMeta,
   agentChannelDetailRouteMeta,
   agentChannelRouteMeta,
-  agentChannelRunTopicRouteMeta,
   agentCredentialsRouteMeta,
   agentDeliveriesRouteMeta,
   agentDocumentsRouteMeta,
@@ -25,6 +25,7 @@ import {
   agentSelfLearningRouteMeta,
   agentShareRouteMeta,
   agentShareVisitorTopicRouteMeta,
+  agentSkillDetailRouteMeta,
   agentSkillsRouteMeta,
   agentStatisticsRouteMeta,
   agentTasksRouteMeta,
@@ -33,14 +34,26 @@ import {
   topicsRouteMeta,
 } from '@/routes/(main)/agent/features/routeMeta';
 import { agentDocumentListLoader } from '@/spa/router/agentDocumentListLoader';
+import { AGENT_RESOURCE_PRELOAD_ID } from '@/spa/router/agentResourcePreload';
+import { agentSkillPageLoader } from '@/spa/router/agentSkillPageLoader';
 import { agentUsageLoader } from '@/spa/router/agentUsageLoader';
 import { channelDataLoader } from '@/spa/router/channelDataLoader';
 import { selfLearningLoader } from '@/spa/router/expertiseLoaders';
+import { LegacyChannelRunTopicRedirect } from '@/spa/router/legacyPathRedirect';
+import { LEGACY_REDIRECT_HANDLE } from '@/spa/router/marketplaceRoutes';
 import { NoRouteSkeleton, routeMeta } from '@/spa/router/routeMeta';
 import { taskDetailLoader } from '@/spa/router/taskDetailLoader';
 import { TASK_DETAIL_PRELOAD_ID } from '@/spa/router/taskDetailPreload';
 import { taskListLoader } from '@/spa/router/taskListLoader';
 import { dynamicElement, dynamicLayout, redirectElement } from '@/utils/router';
+
+// One element for both routes: a document and a skill share the same mounted
+// layout, so moving between them keeps the sidebar instead of remounting it.
+const agentResourceLayoutElement = dynamicLayout(
+  () => import('@/routes/(main)/agent/docs/_layout'),
+  'Desktop > Chat > DocumentLayout',
+  { preloadId: AGENT_RESOURCE_PRELOAD_ID },
+);
 
 /**
  * The full-page agent surfaces under `/agent/:aid` beside the chat: docs,
@@ -49,6 +62,7 @@ import { dynamicElement, dynamicLayout, redirectElement } from '@/utils/router';
  * and reused by the mobile router (`mobileAgentRoutes.tsx`).
  */
 export const agentPageChildren: RouteObject[] = [
+  ...BusinessAgentPageRoutes,
   {
     children: [
       {
@@ -68,10 +82,7 @@ export const agentPageChildren: RouteObject[] = [
         path: ':docId',
       },
     ],
-    element: dynamicLayout(
-      () => import('@/routes/(main)/agent/docs/_layout'),
-      'Desktop > Chat > DocumentLayout',
-    ),
+    element: agentResourceLayoutElement,
     // Seed the persisted document list before the docs sidebar paints.
     loader: agentDocumentListLoader,
     path: 'docs',
@@ -141,6 +152,25 @@ export const agentPageChildren: RouteObject[] = [
     ),
     handle: { meta: agentSkillsRouteMeta },
     path: 'skills',
+  },
+  // One of the agent's own skills. It shares the document view's layout, whose
+  // sidebar switches between the agent's Documents and Skills.
+  {
+    children: [
+      {
+        element: dynamicElement(
+          () => import('@/routes/(main)/agent/skills/[skillId]'),
+          'Desktop > Chat > Skill Detail',
+          { preloadId: AGENT_RESOURCE_PRELOAD_ID },
+        ),
+        handle: { meta: agentSkillDetailRouteMeta },
+        index: true,
+      },
+    ],
+    element: agentResourceLayoutElement,
+    // Seed the persisted lists and the skill itself before the page paints.
+    loader: agentSkillPageLoader,
+    path: 'skills/:skillId',
   },
   {
     element: dynamicElement(
@@ -236,11 +266,8 @@ export const agentPageChildren: RouteObject[] = [
     path: 'visitor/:topicId',
   },
   {
-    element: dynamicElement(
-      () => import('@/routes/(main)/agent/channel-topic/[topicId]'),
-      'Desktop > Chat > Channel Run Topic',
-    ),
-    handle: { meta: agentChannelRunTopicRouteMeta },
+    element: <LegacyChannelRunTopicRedirect />,
+    handle: LEGACY_REDIRECT_HANDLE,
     path: 'channel-topic/:topicId',
   },
   {

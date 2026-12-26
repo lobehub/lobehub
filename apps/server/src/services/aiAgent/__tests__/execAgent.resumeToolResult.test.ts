@@ -165,6 +165,7 @@ vi.mock('@/server/services/agentRuntime', () => ({
       controlCompletedToolResult: mockControlToolResult,
       createOperation: mockCreateOperation,
       ensureInterventionContinuationStarted: vi.fn().mockResolvedValue('scheduled'),
+      findOperationDeviceId: vi.fn().mockResolvedValue(undefined),
       loadInterventionContinuationState: mockLoadInterventionContinuationState,
     };
   }),

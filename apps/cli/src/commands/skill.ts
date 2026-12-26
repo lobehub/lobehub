@@ -5,6 +5,7 @@ import { getTrpcClient } from '../api/client';
 import { registerCommandWithAliases } from '../utils/commandAlias';
 import { confirm, outputJson, printTable, truncate } from '../utils/format';
 import { log } from '../utils/logger';
+import { registerSkillSyncCommands } from './skillSync';
 
 type SourceType = 'github' | 'market' | 'url';
 
@@ -26,7 +27,7 @@ export function detectSourceType(source: string): SourceType {
 }
 
 export function registerSkillCommand(program: Command) {
-  const skill = program.command('skill').description('Manage agent skills');
+  const skill = program.command('skill').alias('skills').description('Manage agent skills');
 
   // ── list ──────────────────────────────────────────────
 
@@ -269,6 +270,8 @@ export function registerSkillCommand(program: Command) {
         );
       }
     });
+
+  registerSkillSyncCommands(skill);
 
   // ── resource ──────────────────────────────────────────
 

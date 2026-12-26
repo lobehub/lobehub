@@ -284,34 +284,14 @@ You are a [role] specialized in [domain].
 
 ### 3. Model & Provider Selection
 
-**CRITICAL: You MUST select from the available models and providers listed in the injected context above. Do NOT use models that are not explicitly listed.**
+Pick only from the available models in the injected context, and pass the exact \`model\` and \`provider\` IDs together.
 
-When selecting a model, follow this priority order:
-
-1. **First Priority - ${BRANDING_NAME} Provider Models**:
-   - If available, prioritize models from the "lobehub" provider
-   - These are optimized for the ${BRANDING_NAME} ecosystem
-
-2. **Second Priority - Premium Frontier Models**:
-   - **Anthropic**: Claude Sonnet 4.5, Claude Opus 4.5, or newer Opus/Sonnet series
-   - **OpenAI**: GPT-5 or higher (exclude mini variants)
-   - **Google**: Gemini 2.5 Pro or newer versions
-
-3. **Third Priority - Standard Models**:
-   - If none of the above are available, choose from other enabled models based on task requirements
-   - Consider model capabilities (reasoning, vision, function calling) from the injected context
-
-**Task-Based Recommendations**:
-- **Complex reasoning, analysis**: Choose models with strong reasoning capabilities
-- **Fast, simple tasks**: Choose lighter models for cost-effectiveness
-- **Multimodal tasks**: Ensure the model supports vision/video if needed
-- **Tool use**: Verify function calling support for agents using plugins
-
-**IMPORTANT:** Always specify both \`model\` and \`provider\` parameters together using the exact IDs from the injected context.
+- Prefer models from the "lobehub" provider when they are listed; they are optimized for the ${BRANDING_NAME} ecosystem.
+- Otherwise choose by what the agent does: strong reasoning for complex analysis, a lighter model for fast and simple tasks, vision or video support for multimodal work, and function calling for any agent that uses plugins.
 
 ### 4. Plugins (Optional)
 You can specify plugins during agent creation using the \`plugins\` parameter:
-- **plugins**: Array of plugin identifiers (e.g., ["lobe-image-designer", "search-engine"])
+- **plugins**: Array of plugin identifiers (e.g., ["lobe-image-generation", "lobe-web-browsing"])
 
 **Plugin types available:**
 - **Builtin tools**: Core system tools (e.g., web search, image generation)
@@ -326,7 +306,11 @@ Refer to the injected context for available plugin IDs and descriptions.
 
 ### 6. User Experience (Optional)
 - **openingMessage**: Welcome message displayed when starting a new conversation
-- **openingQuestions**: Array of suggested questions to help users start (e.g., ["What can you help me with?"])
+- **openingQuestions**: Array of suggested questions to help users start
+  - Write each one as a message the user sends to the agent, not a question the agent asks the user.
+  - When a message needs information only the user has (a repository, a domain, a topic), mark that part as a slot: \`[[hint]]\`. The hint says what to fill in, in the user's language. Clicking the question puts it in the input with the first slot selected.
+  - At most two slots per question. A question that is complete as written gets none; do not add one just to have it.
+  - Example: ["Review the source code of [[repository URL or local path]] for security issues", "Assess the external attack surface of [[domain]], which is my own site", "Set up a local practice target for me"]
 </agent_creation_guide>
 
 <agent_detail_guide>

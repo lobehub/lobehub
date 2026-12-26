@@ -16,6 +16,17 @@ export interface BuildAgentDocumentUrlOptions {
   workspaceSlug?: string | null;
 }
 
+const buildAppUrl = (
+  origin: string | undefined,
+  path: string,
+  options?: BuildAgentDocumentUrlOptions,
+): string | undefined => {
+  const base = origin && trimTrailingSlashes(origin);
+  if (!base) return undefined;
+
+  return `${base}${options?.workspaceSlug ? `/${options.workspaceSlug}` : ''}${path}`;
+};
+
 /**
  * Build a shareable URL that opens an agent document in the standalone
  * document route (`/:workspaceSlug?/agent/:agentId/docs/:docId`). Returns
@@ -31,11 +42,18 @@ export const buildAgentDocumentUrl = (
   agentId: string,
   documentId: string,
   options?: BuildAgentDocumentUrlOptions,
-): string | undefined => {
-  if (!origin) return undefined;
-  const base = trimTrailingSlashes(origin);
-  if (!base) return undefined;
+): string | undefined =>
+  buildAppUrl(origin, `/agent/${agentId}/docs/${stripDocumentPrefix(documentId)}`, options);
 
-  const workspacePrefix = options?.workspaceSlug ? `/${options.workspaceSlug}` : '';
-  return `${base}${workspacePrefix}/agent/${agentId}/docs/${stripDocumentPrefix(documentId)}`;
-};
+/**
+ * Build a shareable URL that opens a document inside its knowledge base
+ * (`/:workspaceSlug?/resource/library/:knowledgeBaseId/docs/:documentId`, which carries the full
+ * id). Returns `undefined` when no origin is available.
+ */
+export const buildLibraryDocumentUrl = (
+  origin: string | undefined,
+  knowledgeBaseId: string,
+  documentId: string,
+  options?: BuildAgentDocumentUrlOptions,
+): string | undefined =>
+  buildAppUrl(origin, `/resource/library/${knowledgeBaseId}/docs/${documentId}`, options);

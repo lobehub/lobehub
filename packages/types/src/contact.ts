@@ -17,6 +17,7 @@ export const CONTACT_REMARK_MAX_LENGTH = 64;
 
 export interface ContactUserProfile {
   avatar: string | null;
+  bio?: string | null;
   fullName: string | null;
   id: string;
   username: string | null;

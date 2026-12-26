@@ -13,6 +13,7 @@ import {
   UploadPartCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { reportLargeAllocation } from '@lobechat/const/largeAllocation';
 import mime from 'mime';
 import { z } from 'zod';
 
@@ -32,6 +33,33 @@ export const listFileSchema = z.array(fileSchema);
 export type FileType = z.infer<typeof fileSchema>;
 
 const DEFAULT_S3_REGION = 'us-east-1';
+
+/** Options for reading a whole object into memory. */
+export interface ReadObjectOptions {
+  /**
+   * Refuse objects larger than this many bytes, before the body is read.
+   * Throws {@link FileTooLargeError}.
+   */
+  maxBytes?: number;
+  /** Names the caller in the large-allocation log, e.g. `asr.transcribe`. */
+  op?: string;
+}
+
+/**
+ * A stored object was larger than the caller's {@link ReadObjectOptions.maxBytes}.
+ * Thrown before the body is read, so nothing was buffered.
+ */
+export class FileTooLargeError extends RangeError {
+  readonly bytes: number;
+  readonly maxBytes: number;
+
+  constructor(bytes: number, maxBytes: number) {
+    super(`File is ${bytes} bytes, more than the ${maxBytes}-byte limit`);
+    this.name = 'FileTooLargeError';
+    this.bytes = bytes;
+    this.maxBytes = maxBytes;
+  }
+}
 const PUBLIC_READ_ACL_HEADER = 'public-read';
 // S3 DeleteObjects rejects more than 1000 keys per request.
 const DELETE_OBJECTS_MAX_KEYS = 1000;
@@ -197,7 +225,11 @@ export class S3 {
     );
   }
 
-  public async getFileContent(key: string, byteLength?: number): Promise<string> {
+  public async getFileContent(
+    key: string,
+    byteLength?: number,
+    options: ReadObjectOptions = {},
+  ): Promise<string> {
     const boundedLength = byteLength ? Math.max(1, Math.floor(byteLength)) : undefined;
     const command = new GetObjectCommand({
       Bucket: this.bucket,
@@ -211,10 +243,12 @@ export class S3 {
       throw new Error(`No body in response with ${key}`);
     }
 
+    this.checkObjectSize(response, { op: 's3.getFileContent', ...options });
+
     return response.Body.transformToString();
   }
 
-  public async getFileByteArray(key: string): Promise<Uint8Array> {
+  public async getFileByteArray(key: string, options: ReadObjectOptions = {}): Promise<Uint8Array> {
     const command = new GetObjectCommand({
       Bucket: this.bucket,
       Key: key,
@@ -226,7 +260,30 @@ export class S3 {
       throw new Error(`No body in response with ${key}`);
     }
 
+    this.checkObjectSize(response, { op: 's3.getFileByteArray', ...options });
+
     return response.Body.transformToByteArray();
+  }
+
+  /**
+   * Before a whole body is read into memory: refuse it past `maxBytes` (closing
+   * the stream so the rest is never downloaded) and log it when it is large.
+   * Uses the response's ContentLength, so no extra request.
+   */
+  private checkObjectSize(
+    response: { Body?: unknown; ContentLength?: number },
+    { maxBytes, op }: ReadObjectOptions & { op: string },
+  ) {
+    const bytes = response.ContentLength;
+    if (bytes === undefined) return;
+
+    if (maxBytes !== undefined && bytes > maxBytes) {
+      reportLargeAllocation({ bytes, limitBytes: maxBytes, op, rejected: true });
+      (response.Body as { destroy?: () => void } | undefined)?.destroy?.();
+      throw new FileTooLargeError(bytes, maxBytes);
+    }
+
+    reportLargeAllocation({ bytes, limitBytes: maxBytes, op });
   }
 
   /**

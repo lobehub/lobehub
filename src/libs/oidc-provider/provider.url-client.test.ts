@@ -1,0 +1,287 @@
+/**
+ * @vitest-environment node
+ *
+ * Boots the real provider configuration with a deployment that allows a client identified by the
+ * URL of its metadata, and walks its sign-in the way ChatGPT does it: it asks for `offline_access`
+ * without `prompt=consent`, and proves who it is with a key of its own. The pages are stood in for
+ * by `/test/login/` and `/test/consent/`.
+ */
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+import { decodeJwt, exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+const USER_ID = 'user_document';
+const CLIENT_ID = 'https://client.test/oauth/client.json';
+const NARROW_CLIENT_ID = 'https://client.test/oauth/narrow.json';
+const JWKS_URI = 'https://client.test/oauth/jwks.json';
+const REDIRECT_URI = 'https://client.test/callback';
+const RESOURCE = 'https://api.lobehub.test/mcp';
+
+const { authEnvMock } = vi.hoisted(() => ({
+  authEnvMock: { ENABLE_OIDC: true, JWKS_KEY: '' },
+}));
+
+vi.mock('@/envs/auth', () => ({ authEnv: authEnvMock }));
+vi.mock('@/config/db', () => ({ serverDBEnv: { KEY_VAULTS_SECRET: 'test-secret-key' } }));
+vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'http://localhost:3010' } }));
+vi.mock('@/server/services/projectReview/sites', () => ({ findSiteForOrigin: vi.fn() }));
+vi.mock('@/database/models/user', () => ({
+  UserModel: {
+    findById: vi.fn(async () => ({ banExpires: null, banned: false, id: USER_ID })),
+  },
+}));
+vi.mock('@/business/server/oidcResources', () => ({
+  businessClientIdMetadataDocument: () => ({
+    allowClient: () => true,
+    allowFetch: (id: string) => id.startsWith('https://client.test/'),
+  }),
+  businessResourceServers: () => ({
+    [RESOURCE]: { audience: RESOURCE, paths: ['/mcp'], scope: 'mcp' },
+  }),
+}));
+
+vi.mock('@/libs/oidc-provider/adapter', () => {
+  const store = new Map<string, any>();
+  const key = (model: string, id: string) => `${model}:${id}`;
+
+  class MemoryAdapter {
+    constructor(private readonly model: string) {}
+    async upsert(id: string, payload: any) {
+      store.set(key(this.model, id), { ...payload });
+    }
+    async find(id: string) {
+      return store.get(key(this.model, id));
+    }
+    async findByUid(uid: string) {
+      for (const [k, payload] of store) {
+        if (k.startsWith(`${this.model}:`) && payload.uid === uid) return payload;
+      }
+    }
+    async findByUserCode() {
+      return undefined;
+    }
+    async consume(id: string) {
+      const payload = store.get(key(this.model, id));
+      if (payload) payload.consumed = Math.floor(Date.now() / 1000);
+    }
+    async destroy(id: string) {
+      store.delete(key(this.model, id));
+    }
+    async revokeByGrantId(grantId: string) {
+      for (const [k, payload] of store) {
+        if (payload.grantId === grantId) store.delete(k);
+      }
+    }
+  }
+
+  return { DrizzleAdapter: { createAdapterFactory: () => MemoryAdapter } };
+});
+
+const { createOIDCProvider } = await import('./provider');
+const { legacyOidcIssuerUrl } = await import('./issuer');
+
+let provider: Awaited<ReturnType<typeof createOIDCProvider>>;
+let server: Server;
+let origin: string;
+let clientKey: CryptoKey;
+
+const signedInBrowser = () => {
+  const jar = new Map<string, string>();
+  const visit = async (path: string) => {
+    const response = await fetch(origin + path, {
+      headers: { cookie: [...jar].map(([name, value]) => `${name}=${value}`).join('; ') },
+      redirect: 'manual',
+    });
+    for (const cookie of response.headers.getSetCookie()) {
+      const [pair] = cookie.split(';');
+      const at = pair!.indexOf('=');
+      jar.set(pair!.slice(0, at), pair!.slice(at + 1));
+    }
+    return new URL(response.headers.get('location') ?? '/nowhere', origin);
+  };
+
+  /** Answers the pages until the browser is back at the client. */
+  const signIn = async (path: string) => {
+    const asked: { prompt: string; scope: unknown }[] = [];
+    let at = await visit(path);
+    while (at.pathname.startsWith('/oauth/consent/')) {
+      const uid = at.pathname.split('/').pop()!;
+      const { params, prompt } = (await provider.Interaction.find(uid))!;
+      asked.push({ prompt: prompt.name, scope: params.scope });
+      const resume = await visit(`/test/${prompt.name}/${uid}`);
+      at = await visit(resume.pathname);
+    }
+    expect(at.href.startsWith(REDIRECT_URI), at.href).toBe(true);
+    return { asked, params: at.searchParams };
+  };
+  return { signIn };
+};
+
+const verifier = randomBytes(32).toString('base64url');
+const authorize = (changes: Record<string, string> = {}) =>
+  `/oidc/auth?${new URLSearchParams({
+    client_id: CLIENT_ID,
+    code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+    code_challenge_method: 'S256',
+    redirect_uri: REDIRECT_URI,
+    resource: RESOURCE,
+    response_type: 'code',
+    scope: 'openid email offline_access profile',
+    state: 'state-1',
+    ...changes,
+  })}`;
+
+const token = async (form: Record<string, string>, clientId = CLIENT_ID) => {
+  const assertion = await new SignJWT({})
+    .setProtectedHeader({ alg: 'RS256', kid: 'client-key' })
+    .setIssuer(clientId)
+    .setSubject(clientId)
+    .setAudience(legacyOidcIssuerUrl())
+    .setJti(randomUUID())
+    .setIssuedAt()
+    .setExpirationTime('1m')
+    .sign(clientKey);
+  const response = await fetch(`${origin}/oidc/token`, {
+    body: new URLSearchParams({
+      client_assertion: assertion,
+      client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+      client_id: clientId,
+      ...form,
+    }),
+    method: 'POST',
+  });
+  const body = (await response.json()) as Record<string, string>;
+  expect(response.status, JSON.stringify(body)).toBe(200);
+  return body;
+};
+
+const redeem = (params: URLSearchParams, clientId?: string) =>
+  token(
+    {
+      code: params.get('code')!,
+      code_verifier: verifier,
+      grant_type: 'authorization_code',
+      redirect_uri: REDIRECT_URI,
+    },
+    clientId,
+  );
+
+beforeAll(async () => {
+  const own = await generateKeyPair('RS256', { extractable: true });
+  authEnvMock.JWKS_KEY = JSON.stringify({
+    keys: [{ ...(await exportJWK(own.privateKey)), alg: 'RS256', kid: 'test', use: 'sig' }],
+  });
+  const client = await generateKeyPair('RS256', { extractable: true });
+  clientKey = client.privateKey;
+  const jwk = { ...(await exportJWK(client.publicKey)), alg: 'RS256', kid: 'client-key' };
+
+  const document = {
+    client_id: CLIENT_ID,
+    client_name: 'Client',
+    grant_types: ['authorization_code', 'refresh_token'],
+    jwks_uri: JWKS_URI,
+    redirect_uris: [REDIRECT_URI],
+    response_types: ['code'],
+    token_endpoint_auth_method: 'private_key_jwt',
+    token_endpoint_auth_signing_alg: 'RS256',
+  };
+  const published: Record<string, unknown> = {
+    [CLIENT_ID]: document,
+    [JWKS_URI]: { keys: [jwk] },
+    [NARROW_CLIENT_ID]: { ...document, client_id: NARROW_CLIENT_ID, scope: 'openid email profile' },
+  };
+  const network = globalThis.fetch;
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    return url in published ? Response.json(published[url]) : network(input, init);
+  });
+
+  provider = await createOIDCProvider({} as any);
+  const handle = provider.callback();
+  server = createServer(async (req, res) => {
+    if (req.url?.startsWith('/test/login/')) {
+      const location = await provider.interactionResult(req, res, {
+        login: { accountId: USER_ID, remember: true },
+      });
+      return void res.writeHead(303, { location }).end();
+    }
+    if (req.url?.startsWith('/test/consent/')) {
+      const details = await provider.interactionDetails(req, res);
+      const grant =
+        (details.grantId && (await provider.Grant.find(details.grantId))) ||
+        new provider.Grant({
+          accountId: details.session!.accountId,
+          clientId: details.params.client_id as string,
+        });
+      // Like `OIDCService.grantConsentPrompt`.
+      const { missingOIDCScope = [], missingResourceScopes = {} } = details.prompt.details as {
+        missingOIDCScope?: string[];
+        missingResourceScopes?: Record<string, string[]>;
+      };
+      grant.addOIDCScope(missingOIDCScope.join(' '));
+      for (const [indicator, scopes] of Object.entries(missingResourceScopes))
+        grant.addResourceScope(indicator, scopes.join(' '));
+      const location = await provider.interactionResult(req, res, {
+        consent: { grantId: await grant.save() },
+      });
+      return void res.writeHead(303, { location }).end();
+    }
+    return handle(req, res);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterAll(async () => {
+  vi.unstubAllGlobals();
+  await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
+});
+
+describe('a client identified by its metadata document', () => {
+  it('stays signed in when it asks for offline_access without prompt=consent', async () => {
+    const { asked, params } = await signedInBrowser().signIn(authorize());
+    expect(asked.at(-1)).toEqual({
+      prompt: 'consent',
+      scope: 'openid email offline_access profile',
+    });
+
+    let tokens = await redeem(params);
+    const forms: Record<string, string>[] = [{}, { resource: RESOURCE }];
+    for (const form of forms) {
+      expect(tokens.refresh_token).toEqual(expect.any(String));
+      tokens = await token({
+        grant_type: 'refresh_token',
+        refresh_token: tokens.refresh_token,
+        ...form,
+      });
+      expect(decodeJwt(tokens.access_token)).toMatchObject({ aud: RESOURCE, sub: USER_ID });
+    }
+  });
+
+  it('asks the user again each time, since access lasts beyond this visit', async () => {
+    const { signIn } = signedInBrowser();
+    await signIn(authorize());
+    const { asked } = await signIn(authorize());
+    expect(asked.map(({ prompt }) => prompt)).toEqual(['consent']);
+  });
+
+  it('keeps a silent request silent', async () => {
+    const { signIn } = signedInBrowser();
+    await signIn(authorize());
+    const { asked, params } = await signIn(authorize({ prompt: 'none' }));
+    expect(asked).toEqual([]);
+    expect((await redeem(params)).refresh_token).toBeUndefined();
+  });
+
+  it('still signs in, without renewal, when its own scope leaves offline_access out', async () => {
+    const { params } = await signedInBrowser().signIn(authorize({ client_id: NARROW_CLIENT_ID }));
+    expect((await redeem(params, NARROW_CLIENT_ID)).refresh_token).toBeUndefined();
+  });
+
+  it('can be looked up outside a request, as the consent page does', async () => {
+    await expect(provider.Client.find(CLIENT_ID)).resolves.toMatchObject({ clientName: 'Client' });
+  });
+});

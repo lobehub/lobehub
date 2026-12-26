@@ -1,6 +1,7 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import { afterTaskStats } from './requestScope';
 import {
   after,
   afterUnscoped,
@@ -10,6 +11,42 @@ import {
 } from './scheduleAfterResponse';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe('failing after() work', () => {
+  it('is logged with the call site that scheduled it and counted', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failedBefore = afterTaskStats().failed;
+
+    after(async () => {
+      throw new Error('charge failed');
+    });
+    await sleep(5);
+
+    expect(afterTaskStats().failed).toBe(failedBefore + 1);
+    const [message, error] = errorSpy.mock.calls[0];
+    expect(message).toMatch(
+      /^\[after\] after\(\) task failed \(scheduled at .*scheduleAfterResponse\.test\.ts/,
+    );
+    expect(error).toEqual(new Error('charge failed'));
+    errorSpy.mockRestore();
+  });
+
+  it('is logged and counted inside a scheduled work scope too', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failedBefore = afterTaskStats().failed;
+
+    await runWithScheduledWorkScope(async () => {
+      after(async () => {
+        throw new Error('settle failed');
+      });
+      await flushScheduledWork();
+    });
+
+    expect(afterTaskStats().failed).toBe(failedBefore + 1);
+    expect(errorSpy.mock.calls[0][0]).toMatch(/^\[after\] after\(\) task failed/);
+    errorSpy.mockRestore();
+  });
+});
 
 describe('scheduled work scope', () => {
   it('starts deferred work immediately and waits for it on flush', async () => {

@@ -5,88 +5,81 @@ import { Button, Flexbox } from '@lobehub/ui';
 import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import AuthCard from '@/features/AuthCard';
 import { useSession } from '@/libs/better-auth/auth-client';
 import type { OidcClientMetadata } from '@/types/oidc';
 
+import ConsentAccount from './Consent/ConsentAccount';
+import ConsentActions from './Consent/ConsentActions';
+import ConsentHeader from './Consent/ConsentHeader';
+import { redirectHostOf } from './Consent/scopeItems';
 import DesktopSignInNotice from './DesktopSignInNotice';
-import OAuthApplicationLogo from './OAuthApplicationLogo';
-import SignedInAccount from './SignedInAccount';
-import SwitchAccountForm from './SwitchAccountForm';
 
 interface LoginConfirmProps {
   clientId: string;
   clientMetadata: OidcClientMetadata;
+  redirectUri?: string;
   uid: string;
 }
 
-const LoginConfirmClient = memo<LoginConfirmProps>(({ clientId, uid, clientMetadata }) => {
-  const { t } = useTranslation('oauth'); // Assuming translations are in 'oauth'
+/** Confirms that the signed-in account is the one to sign in to the client with. */
+const LoginConfirmClient = memo<LoginConfirmProps>(
+  ({ clientId, uid, clientMetadata, redirectUri }) => {
+    const { t } = useTranslation('oauth');
 
-  const clientDisplayName = clientMetadata?.clientName || 'the application';
+    const clientDisplayName = clientMetadata?.clientName || clientId;
 
-  const { data: session, isPending } = useSession();
-  const isUserStateInit = !isPending && !!session;
+    const { data: session, isPending } = useSession();
+    const isUserStateInit = !isPending && !!session;
 
-  const [isLoading, setIsLoading] = React.useState(false);
-  const [isSwitching, setIsSwitching] = React.useState(false);
+    const [isLoading, setIsLoading] = React.useState(false);
+    const [isSwitching, setIsSwitching] = React.useState(false);
 
-  const titleText = t('login.title', { clientName: clientDisplayName });
-  const descriptionText = t('login.description', { clientName: clientDisplayName });
-  const buttonText = t('login.button'); // Or "Continue"
-
-  return (
-    <Flexbox gap={16} width={'min(100%,400px)'}>
-      <OAuthApplicationLogo
-        clientDisplayName={clientDisplayName}
-        isFirstParty={clientMetadata.isFirstParty}
-        logoUrl={clientMetadata.logo}
-      />
-      <AuthCard
-        centered
-        subtitle={descriptionText}
-        title={titleText}
-        footer={
-          <Flexbox gap={8} width={'100%'}>
-            <form
-              action="/oidc/consent"
-              method="post"
-              style={{ width: '100%' }}
-              onSubmit={() => setIsLoading(true)}
-            >
-              <input name="uid" type="hidden" value={uid} />
-              <input name="consent" type="hidden" value="accept" />
-              <Button
-                block
-                data-testid="oauth-consent-accept"
-                disabled={!isUserStateInit || isSwitching}
-                htmlType="submit"
-                loading={isLoading}
-                size="large"
-                variant="primary"
-              >
-                {buttonText}
-              </Button>
-            </form>
-            <SwitchAccountForm
-              disabled={!isUserStateInit || isLoading}
-              loading={isSwitching}
-              uid={uid}
-              onSubmit={() => setIsSwitching(true)}
-            />
-          </Flexbox>
-        }
-      >
+    return (
+      <Flexbox gap={20} style={{ paddingBlockStart: 8 }} width={'min(100%,400px)'}>
+        <ConsentHeader
+          clientDisplayName={clientDisplayName}
+          host={redirectHostOf(redirectUri)}
+          isFirstParty={clientMetadata.isFirstParty}
+          logoUrl={clientMetadata.logo}
+          title={t('login.title', { clientName: clientDisplayName })}
+        />
         <Flexbox gap={16}>
-          <SignedInAccount />
+          <ConsentAccount
+            disabled={isLoading}
+            switching={isSwitching}
+            uid={uid}
+            onSwitch={() => setIsSwitching(true)}
+          />
           {isDesktopOidcClient(clientId) && (
             <DesktopSignInNotice clientDisplayName={clientDisplayName} />
           )}
         </Flexbox>
-      </AuthCard>
-    </Flexbox>
-  );
-});
+        <ConsentActions>
+          <form
+            action="/oidc/consent"
+            method="post"
+            style={{ width: '100%' }}
+            onSubmit={() => setIsLoading(true)}
+          >
+            <input name="uid" type="hidden" value={uid} />
+            <input name="consent" type="hidden" value="accept" />
+            <Button
+              block
+              data-testid="oauth-consent-accept"
+              disabled={!isUserStateInit || isSwitching}
+              htmlType="submit"
+              loading={isLoading}
+              size="large"
+              variant="primary"
+            >
+              {t('login.button')}
+            </Button>
+          </form>
+        </ConsentActions>
+      </Flexbox>
+    );
+  },
+);
 
 LoginConfirmClient.displayName = 'LoginConfirmClient';
 

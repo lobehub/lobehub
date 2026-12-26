@@ -141,7 +141,9 @@ bool DisplaySource::Start(FrameHandler onFrame, EventHandler onEvent, std::strin
   config.minimumFrameInterval = CMTimeMake(1, 60);
   config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
   config.colorMatrix = kCGDisplayStreamYCbCrMatrix_ITU_R_709_2;
-  config.showsCursor = YES;
+  // The viewer's own pointer already sits where the remote one is, without the round trip; a
+  // captured cursor would draw a second, lagging one beside it.
+  config.showsCursor = NO;
   // Two frames in the encoder plus the one kept for Refresh() must not starve the surface pool.
   config.queueDepth = 5;
   if (onAudio_) {

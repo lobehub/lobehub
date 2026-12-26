@@ -276,13 +276,13 @@ export const startOperation = async (
       includeFinalState: input.includeFinalState,
       llmExecutor,
       agentConfig,
+      isolatedVisitorUserId: ctx.isolatedVisitorUserId,
       agentShareVisitor: shareGate
         ? {
             agentId: shareGate.agentId,
             // Mirrors `shareConfig.allowReadMemory` so `BuiltinToolsExecutor`
             // can re-check the memory tool's grant at dispatch time (the
-            // actual chokepoint) via `isShareBlockedDataToolCall` — see
-            // `shareGate/dispatch.ts`.
+            // actual chokepoint) via `isShareBlockedBuiltinDispatch`.
             allowReadMemory: shareGate.shareConfig.allowReadMemory,
             // Re-applied at dispatch by the device-builtin and device-only MCP
             // gates, so they decide exactly as the assembled tool set did.
@@ -292,10 +292,9 @@ export const startOperation = async (
             // builtin/DB skills by name) can enforce the same allowlist.
             toolGrants: shareGate.shareConfig.toolGrants,
             // Sourced from the agent's OWN persisted assignment
-            // (`agentConfig.knowledgeBases`, already blanked by
-            // `applyShareGateToAgentConfig` in `execAgent`), never from visitor
-            // input. Lets `isShareBlockedDataToolCall` scope
-            // `lobe-knowledge-base.viewKnowledgeBase`'s `id` argument to
+            // (`agentConfig.knowledgeBases`, already blanked in `execTurn`),
+            // never from visitor input. Lets `isShareBlockedBuiltinDispatch` scope
+            // `builtin-knowledge-base.viewKnowledgeBase`'s `id` argument to
             // knowledge bases actually mounted on this agent.
             knowledgeBaseIds: (agentConfig.knowledgeBases ?? [])
               .filter((kb: { enabled?: boolean | null; id?: string | null }) => kb.enabled && kb.id)
@@ -303,7 +302,7 @@ export const startOperation = async (
             // The share instance this run was authorized against. Re-read (not
             // reused) at every step boundary by
             // `AgentRuntimeService.executeStep` via
-            // `AgentShareModel.isRunStillAuthorized`, so a revocation
+            // `isShareRunStillAuthorized`, so a revocation
             // committed mid-run is caught at the next step instead of only at
             // creation time. See `AgentShareGate.shareId`'s JSDoc for why the
             // id itself is the revocation token.
@@ -314,6 +313,7 @@ export const startOperation = async (
             // resolves a model-supplied skill NAME, so a name the pool never
             // offered still reaches the runtime.
             skillGrants: shareGate.shareConfig.skillGrants,
+            visitorScope: shareGate.visitorScope,
             visitorUserId: shareGate.visitorUserId,
           }
         : undefined,
@@ -396,6 +396,7 @@ export const startOperation = async (
       enableExpertise,
       initialLlmCalls,
       initialStepCount,
+      ...(approvalSourceOperationId && { continuesOperationId: approvalSourceOperationId }),
       ...(providedApprovalResolutionRequestId && approvalSourceOperationId
         ? {
             interventionResolution: {
@@ -483,7 +484,7 @@ export const startOperation = async (
     // registered under the visitor's id (`streamOwnerUserId`), so the
     // visitor's own `sub` matches.
     let gatewayToken: string | undefined;
-    if (!deps.withholdGatewayToken) {
+    if (!deps.withholdGatewayToken && !ctx.isolatedVisitorUserId) {
       try {
         gatewayToken = await traceStartStage('sign_gateway_token', () =>
           signUserJWT(shareGate?.visitorUserId ?? deps.userId),

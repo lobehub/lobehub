@@ -13,6 +13,8 @@ export const streamSourceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('display') }),
   z.object({ kind: z.literal('simulator'), udid: z.string().min(1) }),
   z.object({ kind: z.literal('window'), windowId: z.number().int().positive() }),
+  // An Android phone plugged into the publisher, by its adb serial.
+  z.object({ kind: z.literal('android'), serial: z.string().min(1).max(128) }),
 ]);
 export type StreamSource = z.infer<typeof streamSourceSchema>;
 
@@ -26,6 +28,15 @@ const simulatorEntry = z.object({
   udid: z.string(),
 });
 
+const androidEntry = z.object({
+  /** e.g. `Pixel 9` */
+  model: z.string().max(200),
+  serial: z.string().max(128),
+  /** `unauthorized`: the phone has not accepted this computer's USB debugging key yet. */
+  state: z.enum(['device', 'unauthorized', 'offline']),
+});
+export type StreamAndroidEntry = z.infer<typeof androidEntry>;
+
 const windowEntry = z.object({
   app: z.string().max(200),
   id: z.number().int().positive(),
@@ -33,9 +44,63 @@ const windowEntry = z.object({
 });
 export type StreamWindowEntry = z.infer<typeof windowEntry>;
 
+const points = z.number().finite().min(0).max(8192);
+
+const deviceScreenSchema = z.object({
+  height: points.positive(),
+  radius: points,
+  width: points.positive(),
+  x: points,
+  y: points,
+});
+
+const deviceBodySchema = z.object({
+  buttons: z
+    .array(z.object({ length: points, offset: points, side: z.enum(['left', 'right', 'top']) }))
+    .max(16),
+  // A foldable opened flat; everything else describes it closed, with its hinge on the left.
+  fold: z
+    .object({
+      height: points.positive(),
+      hingeRadius: points,
+      screen: deviceScreenSchema,
+      width: points.positive(),
+    })
+    .optional(),
+  height: points.positive(),
+  homeButton: z.object({ diameter: points, y: points }).optional(),
+  // The device type, e.g. `iPhone 17 Pro`: a Simulator's own name is the user's to choose.
+  model: z.string().max(200),
+  radius: points,
+  screen: deviceScreenSchema,
+  width: points.positive(),
+});
+export type DeviceBody = z.infer<typeof deviceBodySchema>;
+
+const qualityLimits = z.object({
+  /** Bits per second the publisher may climb to; what it sends still follows the network. */
+  maxBitrate: z.number().int().min(100_000).max(200_000_000).optional(),
+  /** Pixels on the picture's shorter side, e.g. 1080 for 1080p. The desktop and windows only. */
+  maxShortSide: z.number().int().min(240).max(4320).optional(),
+  /**
+   * Pixels per point for the desktop and windows. 2 sends a Retina Mac's full detail whatever the
+   * viewer's screen, 1 one pixel per point. Left out, the full detail goes over the LAN and elsewhere
+   * the picture is no larger than the viewer's screen.
+   */
+  scale: z.union([z.literal(1), z.literal(2)]).optional(),
+});
+/** The viewer's limits on the picture; one left out is up to the publisher. */
+export type StreamQuality = z.infer<typeof qualityLimits>;
+export type StreamScale = NonNullable<StreamQuality['scale']>;
+
 const controlSchema = z.discriminatedUnion('type', [
   // viewer → publisher
   z.object({
+    /**
+     * The viewer can show phones: only then does the publisher ask adb for them, so a Mac with adb
+     * installed runs nothing new for a viewer that predates Android sources.
+     */
+    android: z.boolean().optional(),
     decoders: z.object({ h264: z.boolean(), hevc: z.boolean() }),
     protocol: z.number().int(),
     type: z.literal('hello'),
@@ -54,13 +119,26 @@ const controlSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('list-windows') }),
   // viewer → publisher: the sound switch; publisher → viewer: whether sound is now on.
   z.object({ enabled: z.boolean(), type: z.literal('audio') }),
+  // viewer → publisher: replaces all limits sent before
+  qualityLimits.extend({ type: z.literal('quality') }),
   z.object({ type: z.literal('bye') }),
+  // viewer → publisher: how far a foldable Simulator is opened, 0 closed and 180 flat
+  z.object({ angle: z.number().min(0).max(180), type: z.literal('hinge') }),
+  // viewer → publisher
+  z.object({ password: z.string().min(1).max(512), type: z.literal('unlock') }),
   // either direction: round-trip probe for the latency panel's `net` segment, echoed verbatim
   z.object({ t: z.number(), type: z.literal('ping') }),
   z.object({ t: z.number(), type: z.literal('pong') }),
   // publisher → viewer
   z.object({
+    /** Phones on adb; absent from publishers that predate Android sources. */
+    android: z.array(androidEntry).max(64).optional(),
+    androidUnavailableReason: z.string().optional(),
     display: z.object({ available: z.boolean(), reason: z.string().optional() }),
+    /** Follows `quality`; absent from publishers that predate it. */
+    quality: z.boolean().optional(),
+    /** Follows `quality.scale`; absent from publishers that predate it. */
+    scale: z.boolean().optional(),
     simulators: z.array(simulatorEntry),
     simulatorsUnavailableReason: z.string().optional(),
     type: z.literal('sources'),
@@ -72,6 +150,8 @@ const controlSchema = z.discriminatedUnion('type', [
     type: z.literal('selected'),
     width: z.number().int().positive(),
   }),
+  z.object({ body: deviceBodySchema, type: z.literal('device-body'), udid: z.string().min(1) }),
+  z.object({ type: z.literal('window-title'), window: windowEntry }),
   z.object({ type: z.literal('windows'), windows: z.array(windowEntry).max(500) }),
   z.object({
     bitrate: z.number().int().positive(),
@@ -85,6 +165,22 @@ const controlSchema = z.discriminatedUnion('type', [
     state: z.enum(['booting', 'booted', 'failed']),
   }),
   z.object({ credential: z.string().max(128), type: z.literal('unattended-credential') }),
+  z.object({ locked: z.boolean(), type: z.literal('screen-lock') }),
+  // Size, hotspot and sourceWidth in points of what is streamed; png only the first time an id is sent.
+  z.object({
+    height: z.number().positive().max(512),
+    hotX: z.number().min(0).max(512),
+    hotY: z.number().min(0).max(512),
+    id: z.string().min(1).max(64),
+    png: z.string().max(262_144).optional(),
+    sourceWidth: z.number().positive().max(65_536),
+    type: z.literal('cursor'),
+    width: z.number().positive().max(512),
+  }),
+  z.object({
+    outcome: z.enum(['unlocked', 'still_locked', 'not_allowed']),
+    type: z.literal('unlock-result'),
+  }),
   z.object({ code: z.string(), message: z.string(), type: z.literal('error') }),
 ]);
 export type ControlMessage = z.infer<typeof controlSchema>;
@@ -122,7 +218,8 @@ const inputSchema = z.discriminatedUnion('t', [
     t: z.literal('key'),
   }),
   z.object({
-    name: z.enum(['home', 'lock', 'siri', 'volumeDown', 'volumeUp']),
+    // `back` and `appSwitch` exist on Android only; a Simulator ignores them.
+    name: z.enum(['appSwitch', 'back', 'home', 'lock', 'siri', 'volumeDown', 'volumeUp']),
     phase: pressPhase,
     s: z.number().int(),
     t: z.literal('button'),

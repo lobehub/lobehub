@@ -73,14 +73,16 @@ const AgentOwnSkills = memo<AgentOwnSkillsProps>(({ agentId, hideWhenEmpty }) =>
         key={`owned:${skill.id}`}
         title={skill.name}
         actions={
-          <DropdownMenu items={buildMenuItems(skill)} placement={'bottomRight'}>
-            <ActionIcon
-              aria-label={t('agentOwnedSkill.action.more')}
-              icon={MoreHorizontalIcon}
-              size={'small'}
-              title={t('agentOwnedSkill.action.more')}
-            />
-          </DropdownMenu>
+          canManage ? (
+            <DropdownMenu items={buildMenuItems(skill)} placement={'bottomRight'}>
+              <ActionIcon
+                aria-label={t('agentOwnedSkill.action.more')}
+                icon={MoreHorizontalIcon}
+                size={'small'}
+                title={t('agentOwnedSkill.action.more')}
+              />
+            </DropdownMenu>
+          ) : undefined
         }
         meta={
           skill.latestVersion ? (

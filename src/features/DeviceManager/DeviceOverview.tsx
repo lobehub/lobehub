@@ -52,7 +52,7 @@ import { formatSize } from '@/utils/format';
 import { isMacOS } from '@/utils/platform';
 
 import Connections from './Connections';
-import { refreshDeviceList } from './const';
+import { refreshDeviceList, refreshOwnDeviceQuota } from './const';
 import { BoundAgentList, RunningTopicList } from './DeviceActivity';
 import DeviceHealth, { HealthLegend } from './DeviceHealth';
 import {
@@ -333,6 +333,7 @@ const DeviceOverview = ({
             deviceId: share.deviceId,
           });
           refreshDeviceList();
+          void refreshOwnDeviceQuota();
         } catch (error) {
           toast.error((error as Error).message);
           throw error;

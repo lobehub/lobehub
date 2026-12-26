@@ -794,7 +794,6 @@
   "share.settings.link.modelDisabled": "النموذج الحالي الخاص بك يستخدم مزودًا آخر. اختر نموذجًا مقدمًا من LobeHub، ثم قم بتفعيل المشاركة.",
   "share.settings.link.modelDisabledTitle": "قم بتبديل مزودي النموذج لتمكين المشاركة",
   "share.settings.link.offHint": "المشاركة متوقفة. قم بتشغيلها للحصول على رابط يمكنك توزيعه — إيقافها مرة أخرى يوقفها مؤقتًا، ويستأنف نفس الرابط كلما قمت بتشغيلها مرة أخرى.",
-  "share.settings.link.publishDisabled": "المشاركة غير متاحة على حسابك بعد. لا يزال بإمكانك إيقاف مشاركة قمت بنشرها بالفعل.",
   "share.settings.link.slugError.invalid": "استخدم الأحرف الصغيرة، الأرقام والشرطات فقط، ولا تبدأ أو تنتهي بشرطة.",
   "share.settings.link.slugError.reserved": "هذه الكلمة محجوزة. يرجى اختيار كلمة أخرى.",
   "share.settings.link.slugError.taken": "هذا الرابط المخصص مأخوذ بالفعل.",

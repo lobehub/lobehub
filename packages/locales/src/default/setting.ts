@@ -197,10 +197,30 @@ export default {
   'artworkStudio.reference.title': 'Reference',
   'artworkStudio.remove': 'Remove',
   'artworkStudio.style.anime': 'Anime',
+  'artworkStudio.style.anime-cel': 'Cel-shaded',
+  'artworkStudio.style.anime-soft': 'Soft anime',
+  'artworkStudio.style.colored-pencil': 'Colored pencil',
+  'artworkStudio.style.crochet': 'Crochet',
+  'artworkStudio.style.cyanotype': 'Cyanotype',
+  'artworkStudio.style.fashion-sketch': 'Fashion sketch',
+  'artworkStudio.style.flat-big-head': 'Flat big head',
+  'artworkStudio.style.fuse-beads': 'Fuse beads',
+  'artworkStudio.style.graffiti': 'Graffiti',
+  'artworkStudio.style.halftone': 'Halftone',
+  'artworkStudio.style.ink-wash': 'Ink wash',
   'artworkStudio.style.lineArt': 'Hand-drawn lines',
   'artworkStudio.style.lobe': 'Lobe style',
+  'artworkStudio.style.monotype': 'Monotype',
+  'artworkStudio.style.oil-pastel': 'Oil pastel',
+  'artworkStudio.style.painted-canvas': 'Canvas',
+  'artworkStudio.style.painted-leather': 'Leather',
   'artworkStudio.style.painterly': 'Hand-painted',
+  'artworkStudio.style.papier-mache': 'Papier-mâché',
   'artworkStudio.style.pixel': 'Pixel art',
+  'artworkStudio.style.rubber-stamp': 'Rubber stamp',
+  'artworkStudio.style.showAll': 'All {{total}} styles',
+  'artworkStudio.style.showLess': 'Show fewer',
+  'artworkStudio.style.tattoo-flash': 'Tattoo flash',
   'artworkStudio.style.title': 'Style',
   'artworkStudio.upload': 'Upload',
   'artworkStudio.uploadSpec.avatar': '1:1 · PNG / JPG ≤ 1 MB',
@@ -557,6 +577,8 @@ export default {
   'permission.page.entry': 'Permissions',
   'permission.page.groupTransferDesc':
     'Hand this group to another workspace member. It moves to them once they accept.',
+  'permission.page.groupWorkingDirectoryPolicyDesc':
+    "Whether members can switch the working directory in this group's runs.",
   'permission.page.kbAccessibleWhenShared': 'Can access when shared',
   'permission.page.kbNoAccessWhenShared': 'No access when shared',
   'permission.page.libraryAccessLevelPrivateHint':
@@ -631,6 +653,16 @@ export default {
   'permission.page.visibilityCreatorOnlyDesc':
     'Only the creator can make a shared agent private again',
   'permission.page.visibilityDesc': 'Who in the workspace can see and use this agent',
+  'permission.page.workingDirectoryPolicyDesc':
+    'Whether members can switch the working directory in their own runs.',
+  'permission.page.workingDirectoryPolicyFixedDesc':
+    'Members can only run in the directory you set',
+  'permission.page.workingDirectoryPolicyMemberDesc':
+    'Members can pick their own working directory',
+  'permission.page.workingDirectoryPolicyNeedsFixedDevice':
+    'Fix the execution environment to a device first — a directory only exists on one machine.',
+  'permission.page.workingDirectoryPolicyUnset':
+    'Pick a working directory on the fixed device first, then you can fix it here.',
   'permission.saveNoEditPermission':
     'You have view-only access to this page, so your changes were not saved',
   'permission.updateError': 'Failed to update permission',
@@ -662,7 +694,8 @@ export default {
   // Heterogeneous agent CLI status (shown on agent profile page in integration mode)
   'heterogeneousStatus.account.label': 'Account',
   'heterogeneousStatus.apiMode.configureProvider': 'Go to provider settings',
-  'heterogeneousStatus.apiMode.localOnly': 'Available only for desktop local execution',
+  'heterogeneousStatus.apiMode.localOnly':
+    'API runs only in the desktop app on This computer. Other environments use Subscription.',
   'heterogeneousStatus.apiMode.defaultProvider': 'LobeHub',
   'heterogeneousStatus.apiMode.model': 'Model',
   'heterogeneousStatus.apiMode.modelPlaceholder': 'Select a model',
@@ -691,6 +724,8 @@ export default {
   'heterogeneousStatus.apiMode.serverDefault.unsupported':
     'The deployment provider does not expose a compatible model for this CLI.',
   'heterogeneousStatus.auth.api': 'API',
+  'heterogeneousStatus.auth.desc':
+    'Subscription uses the account signed in where it runs. API uses your provider’s key.',
   'heterogeneousStatus.auth.label': 'Auth method',
   'heterogeneousStatus.auth.subscription': 'Subscription',
   'heterogeneousStatus.command.edit': 'Edit command',
@@ -700,6 +735,20 @@ export default {
   'heterogeneousStatus.entrypoint.description':
     'LobeHub reports {{name}} as the launch source to Claude Code by default. You can turn this off to use Claude Code’s default for future runs.',
   'heterogeneousStatus.entrypoint.label': 'Launch source',
+  'heterogeneousStatus.install.action': 'Install',
+  'heterogeneousStatus.install.askOwner':
+    'Ask {{owner}} or a workspace owner to install it on {{device}}.',
+  'heterogeneousStatus.install.askWorkspaceOwner':
+    'Ask a workspace owner to install it on {{device}}.',
+  'heterogeneousStatus.install.desc': 'Runs the official installer on {{device}}.',
+  'heterogeneousStatus.install.done': '{{name}} CLI is installed on {{device}}',
+  'heterogeneousStatus.install.failed':
+    '{{name}} CLI could not be installed. You can also run this on {{device}}:',
+  'heterogeneousStatus.install.retry': 'Install again',
+  'heterogeneousStatus.install.running': 'Installing {{name}} CLI on {{device}}…',
+  'heterogeneousStatus.install.runningDesc': 'It keeps going if you leave this page.',
+  'heterogeneousStatus.install.signIn':
+    'If it is not signed in there yet, run `{{command}}` on {{device}} once.',
   'heterogeneousStatus.plan.label': 'Plan',
   'heterogeneousStatus.redetect': 'Re-detect',
   'heterogeneousStatus.unavailable': '{{name}} CLI not found. Please install or configure it.',
@@ -768,6 +817,15 @@ export default {
   'heterogeneousStatus.target.fixed': 'This environment is fixed. Members can’t change it.',
   'heterogeneousStatus.target.overridden':
     'Applies only to you. Other members keep the agent default.',
+  'heterogeneousStatus.update.action': 'Update to {{version}}',
+  'heterogeneousStatus.update.available': 'Update to {{version}}',
+  'heterogeneousStatus.update.busy': 'Topics are running on {{device}}. Update once they finish.',
+  'heterogeneousStatus.update.desc':
+    'Run one of these commands in a terminal on {{device}} to update:',
+  'heterogeneousStatus.update.failed': 'Update failed',
+  'heterogeneousStatus.update.running': 'Updating {{name}} CLI…',
+  'heterogeneousStatus.update.upToDate':
+    '{{name}} CLI is already on the newest version this device can get',
 
   // Connected agent profile config panel (openclaw / hermes)
   'externalAgentConfig.title': 'Connection',
@@ -1022,9 +1080,48 @@ export default {
   'devices.empty.methodDesktop.title': 'Connect via desktop',
   'devices.empty.orConnectOwn': 'Or connect your own device',
   'devices.empty.title': 'Connect your first device',
+  'devices.ownQuota.full': 'Limit reached: new devices will not connect.',
+  'devices.ownQuota.gate.cloudExemptHint':
+    'Cloud machines don’t count toward this limit; existing devices can still reconnect.',
+  'devices.ownQuota.gate.countBadge': '{{count}} / {{limit}}',
+  'devices.ownQuota.gate.desc':
+    'Your current plan includes up to {{limit}} own devices. Upgrade to connect more computers and unlock higher usage limits, or remove a device below to free a slot.',
+  'devices.ownQuota.gate.hiddenWorkspaceDevices':
+    '{{count}} more private device(s) belong to other members and can only be removed by their owner or a workspace admin.',
+  'devices.ownQuota.gate.overDesc':
+    'Your current plan includes up to {{limit}} own devices, and {{count}} are currently registered (existing devices stay connected). Upgrade to add more computers right away, or remove {{removeCount}} devices below to free a slot.',
+  'devices.ownQuota.gate.reconnectHint':
+    'Reconnecting or adding CLI on an already-registered computer does not use a new slot. Brand-new computers will be refused until a slot is available.',
+  'devices.ownQuota.gate.reconnectToggle':
+    'Already in the list? Reconnect or set up CLI on an existing device',
+  'devices.ownQuota.gate.removeHeading': 'Or remove a device you no longer use',
+  'devices.ownQuota.gate.removeManyHeading': 'Or remove {{removeCount}} devices to free a slot',
+  'devices.ownQuota.gate.slotFreed':
+    'Slot available ({{count}} / {{limit}}). You can connect your new device now.',
+  'devices.ownQuota.gate.title': 'Device limit reached',
+  'devices.ownQuota.gate.workspaceCloudExemptHint':
+    'Cloud machines and private devices don’t count toward this limit; existing devices can still reconnect.',
+  'devices.ownQuota.gate.workspaceDesc':
+    'This workspace plan includes up to {{limit}} shared public devices (private devices are unlimited). Upgrade the workspace plan to share more machines, or make a public device private or remove one below to free a slot.',
+  'devices.ownQuota.gate.workspaceOverDesc':
+    'This workspace plan includes up to {{limit}} shared public devices, and {{count}} are currently published (existing devices stay connected; private devices are unlimited). Upgrade the workspace plan to share more machines right away, or remove {{removeCount}} public devices below to free a slot.',
+  'devices.ownQuota.gate.workspaceTitle': 'Workspace shared device limit reached',
+  'devices.ownQuota.pillFullHint':
+    'Device limit reached. Upgrade your plan or remove an unused device to free a slot.',
+  'devices.ownQuota.workspacePillFullHint':
+    'Shared public device limit reached (private devices are unlimited). Make a device private, remove one, or upgrade the workspace plan.',
+  'devices.ownQuota.workspacePillHint':
+    '{{count}} of {{limit}} shared public devices used (private devices don’t count toward this limit)',
+  'devices.ownQuota.usage': 'Your devices: {{count}} of {{limit}}',
+  'devices.ownQuota.workspaceUsage': 'Shared workspace devices: {{count}} of {{limit}}',
+  'devices.errors.ownDeviceLimitReached':
+    'Your plan allows {{limit}} devices and all are in use. Remove a device you no longer use, or upgrade your plan.',
+  'devices.errors.workspaceDeviceLimitReached':
+    "This workspace's plan allows {{limit}} shared public devices and all are in use. Make a device private, remove one, or upgrade the workspace plan.",
   'devices.errors.boundToFixedAgent':
     "This device is set as the fixed run device for one or more workspace agents. Change those agents' run device settings first.",
   'devices.execGrants.add': 'Grant access',
+  'devices.execGrants.approve': 'Approve',
   'devices.execGrants.desc':
     'The enroller, workspace owners and admins can always run commands on this device. Any other member needs a grant, whether they run commands themselves or through their agents.',
   'devices.execGrants.empty': 'No member has been granted access yet.',
@@ -1050,19 +1147,35 @@ export default {
   'devices.execGrants.modal.title': 'Grant command access',
   'devices.execGrants.neverUsed': 'Not used yet',
   'devices.execGrants.noExpiry': 'No expiry',
+  'devices.execGrants.pending': 'Waiting for approval',
+  'devices.execGrants.reject': 'Reject',
+  'devices.execGrants.requestedAt': 'Asked {{time}}',
   'devices.execGrants.revoke': 'Revoke',
   'devices.execGrants.revokeConfirmDesc':
     '{{name}} can no longer run commands on this device. Commands already running are not stopped.',
   'devices.execGrants.revokeConfirmTitle': "Revoke {{name}}'s command access?",
   'devices.execGrants.title': 'Command access',
   'devices.fallbackBadge': 'Unstable identity',
+  'devices.fixedAgents.cleared':
+    'No workspace agent pins this device any more. Members of those agents now choose their own run device.',
+  'devices.fixedAgents.createdBy': 'Created by {{name}}',
+  'devices.fixedAgents.createdByYou': 'Created by you',
   'devices.fixedAgents.desc':
-    'These workspace agents use this device as their fixed run device. Change their run device first.',
+    'These workspace agents use this device as their fixed run device. Ask their creators to change it first.',
   'devices.fixedAgents.hidden_one': '1 more agent you don’t have access to',
   'devices.fixedAgents.hidden_other': '{{count}} more agents you don’t have access to',
+  'devices.fixedAgents.open': 'Open agent',
+  'devices.fixedAgents.unbind': 'Unbind',
+  'devices.fixedAgents.unbindAll_one': 'Unbind {{count}}',
+  'devices.fixedAgents.unbindAll_other': 'Unbind all {{count}}',
+  'devices.fixedAgents.unbindDesc':
+    'These workspace agents use this device as their fixed run device. Unbinding lets each member choose the run device; you can fix it again in the agent’s permissions.',
+  'devices.fixedAgents.unbindFailed':
+    'Couldn’t unbind some agents. Try again, or change them in the agent’s permissions.',
   'devices.fallbackTooltip':
     "This device couldn't be identified by its machine ID, so reinstalling the app may create a duplicate entry.",
   'devices.health.cpu': 'CPU',
+  'devices.health.disk': 'Disk',
   'devices.health.error': "Couldn't load health data",
   'devices.health.loading': 'Loading health data…',
   'devices.health.retry': 'Retry',
@@ -1099,7 +1212,7 @@ export default {
   'devices.managed.create.custom.memoryLabel': 'Memory',
   'devices.managed.create.custom.memoryValue': '{{gib}} GiB',
   'devices.managed.create.desc':
-    'LobeHub runs this cloud machine for you. It sleeps when idle and wakes when an agent needs it.',
+    'A cloud computer for your agents—tasks keep running even when your laptop is closed. Files persist, and it sleeps at no cost when idle and wakes when needed.',
   'devices.managed.create.failed': 'Could not create the cloud machine. Try again.',
   'devices.managed.create.forbidden':
     'Only workspace members who can add devices can create a cloud machine.',
@@ -1147,6 +1260,7 @@ export default {
   'devices.managed.resize.titleFallback': 'Resize cloud machine',
   'devices.managed.status.deleting': 'Deleting',
   'devices.managed.status.failed': 'Unavailable',
+  'devices.managed.status.running': 'Running',
   'devices.managed.status.sleeping': 'Sleeping',
   'devices.managed.status.sleepingHint': 'Sleeping · wakes when an agent needs it',
   'devices.managed.status.starting': 'Starting',
@@ -1168,7 +1282,10 @@ export default {
   'devices.search.placeholder': 'Search name or hostname',
   'devices.sections.cloud': 'Cloud machines',
   'devices.sections.cloudHint': 'Persistent files · sleeps when idle at no cost',
+  'devices.sections.cloudQuotaFullHint': 'Cloud machine limit reached for your current plan',
   'devices.sections.own': 'Self-hosted servers',
+  'devices.spec.cores': '{{count}} vCPU',
+  'devices.spec.gib': '{{count}} GiB',
   'devices.share.alreadyShared': 'Shared',
   'devices.share.badge': 'Shared to {{count}} workspaces',
   'devices.share.confirm': 'Share',
@@ -1489,6 +1606,7 @@ export default {
   'plugin.settings.title': '{{id}} connector configuration',
   'plugin.settings.tooltip': 'Connector configuration',
   'plugin.store': 'Skill store',
+  'settingAgent.avatar.persona': 'Illustration',
   'settingAgent.avatar.sizeExceeded': 'Image size exceeds 1MB limit, please choose a smaller image',
   'settingAgent.avatar.title': 'Avatar',
   'settingAgent.artwork.avatar.generating': 'Creating an image that matches this agent…',
@@ -1675,8 +1793,12 @@ export default {
   'settingAgent.driver.switchOk': 'Switch driver',
   'settingAgent.driver.switchTitle': 'Switch the driver to {{name}}?',
   'settingAgent.driver.switched': 'Switched to {{name}}',
-  'settingAgent.driver.title': 'Driver',
-  'settingAgent.engine.desc': 'What runs this agent, and where it works.',
+  'settingAgent.engine.configDir.desc':
+    'Where it keeps settings and sessions ({{key}}). Kept when you switch devices.',
+  'settingAgent.engine.envVars.desc':
+    'Passed to {{name}} when it starts. Kept when you switch devices.',
+  'settingAgent.engine.envVars.descShared':
+    'Passed to {{name}} when it starts. Shared by all members, kept when you switch devices.',
   'settingAgent.engine.heteroHint':
     'Where {{name}} runs and what it needs there is set under Environment.',
   'settingAgent.engine.configTitle': '{{name}} settings',
@@ -1686,9 +1808,7 @@ export default {
   'settingAgent.heteroDefaults.title': 'Default model and reasoning',
   'settingAgent.environment.title': 'Environment',
   'settingAgent.environment.desc': 'Where it runs, and what it needs there.',
-  'settingAgent.envPage.modeTitle': 'Choose how this agent runs',
   'settingAgent.envPage.modes.cloud.title': 'Cloud machine',
-  'settingAgent.envPage.modes.cloud.badge': 'Recommended',
   'settingAgent.envPage.modes.cloud.desc':
     'Persistent files, 24/7 auto-wake, sleeps free after 5 min idle.',
   'settingAgent.envPage.modes.sandbox.title': 'Cloud sandbox',
@@ -1698,49 +1818,61 @@ export default {
   'settingAgent.envPage.modes.device.title': 'My devices',
   'settingAgent.envPage.modes.device.desc':
     'Runs on your own computer. Pauses when offline or asleep.',
-  'settingAgent.envPage.cloud.listTitle': 'Select a cloud machine',
-  'settingAgent.envPage.cloud.manageAction': 'Manage cloud machines',
-  'settingAgent.envPage.cloud.createAction': 'Create cloud machine',
-  'settingAgent.envPage.cloud.emptyTitle': 'Give this agent a dedicated cloud machine',
-  'settingAgent.envPage.cloud.emptyDesc':
-    'No local install required. Files and dependencies persist across conversations, and idle machines auto-sleep after 5 minutes at no cost.',
-  'settingAgent.envPage.cloud.perkPersist': 'Persistent disk across sessions',
-  'settingAgent.envPage.cloud.perkAlwaysOn': 'Auto-wakes for IM bots & automations',
-  'settingAgent.envPage.cloud.perkSleepFree': 'Auto-sleeps after 5 min idle ($0 paused)',
-  'settingAgent.envPage.cloud.openTerminal': 'Open terminal',
-  'settingAgent.envPage.cloud.manageDetail': 'Manage',
-  'settingAgent.envPage.cloud.wakeNow': 'Wake now',
-  'settingAgent.envPage.cloud.sleepingNote':
-    'Paused at zero cost — wakes automatically when you send a message or a scheduled task / IM bot triggers.',
-  'settingAgent.envPage.device.listTitle': 'Select a connected device',
+  'settingAgent.envPage.configDir.codingPlanHint':
+    'Credentials are injected by your Coding Plan; this directory stores sessions and settings.',
+  'settingAgent.envPage.configDir.defaultTag': 'Default',
+  'settingAgent.envPage.configDir.edit': 'Edit',
+  'settingAgent.envPage.configDir.editHint':
+    "Leave empty or enter {{defaultPath}} to use the device's default profile directory.",
+  'settingAgent.envPage.configDir.resetDefault': 'Reset to default',
+  'settingAgent.envPage.configDir.title': 'Config directory',
   'settingAgent.envPage.device.manageDevices': 'Manage devices',
+  'settingAgent.envPage.envVars.add': 'Add variable',
+  'settingAgent.envPage.envVars.count': '{{count}} vars',
+  'settingAgent.envPage.envVars.countWithReadonly': '{{count}} vars · {{readonlyCount}} read-only',
+  'settingAgent.envPage.envVars.effectOnNextRun': 'Takes effect on the next run',
+  'settingAgent.envPage.envVars.emptyCount': 'None',
+  'settingAgent.envPage.envVars.errorEmptyKey': 'Variable name is required',
+  'settingAgent.envPage.envVars.errorEmptyValue': 'Value is required',
+  'settingAgent.envPage.envVars.errorInvalidKey':
+    'Use letters, numbers, and underscores only (must not start with a number)',
+  'settingAgent.envPage.envVars.errorManagedByPlan':
+    '{{key}} is injected by the Coding Plan and cannot be edited here',
+  'settingAgent.envPage.envVars.errorReservedKey':
+    '{{key}} is reserved by the runtime and cannot be overridden',
+  'settingAgent.envPage.envVars.errorUseConfigDir':
+    'Configure {{key}} in the Config directory row above',
+  'settingAgent.envPage.envVars.hideValue': 'Hide value',
+  'settingAgent.envPage.envVars.injectedByPlan': 'Managed by Coding Plan',
+  'settingAgent.envPage.envVars.keyPlaceholder': 'KEY',
+  'settingAgent.envPage.envVars.planProvided': 'Provided by plan',
+  'settingAgent.envPage.envVars.secretTag': 'Secret',
+  'settingAgent.envPage.envVars.showValue': 'Show value',
+  'settingAgent.envPage.envVars.title': 'Environment variables',
+  'settingAgent.envPage.envVars.valuePlaceholder': 'Value',
+  'settingAgent.envPage.deviceDetail': 'Device details',
+  'settingAgent.envPage.deviceOffline':
+    '{{device}} is offline. New topics can’t run until it reconnects.',
+  'settingAgent.envPage.envVars.collapse': 'Hide',
+  'settingAgent.envPage.envVars.expand': 'View',
+  'settingAgent.envPage.policyAction': 'Permissions',
+  'settingAgent.envPage.policyHint': 'Whether members can change this is set in',
+  'settingAgent.envPage.resetToDefault': 'Use workspace default',
+  'settingAgent.envPage.row.selfDesc': 'Affects only you',
+  'settingAgent.envPage.row.singleTitle': 'Runs on',
+  'settingAgent.envPage.row.workspaceDesc': 'For all members',
+  'settingAgent.envPage.saved': 'New topics will run on {{name}}',
+  'settingAgent.envPage.savedFollow': 'Now following the workspace default',
+  'settingAgent.envPage.undo': 'Undo',
   'settingAgent.envPage.fixedNotice':
     'This environment is fixed by workspace policy. Members cannot switch it.',
-  'settingAgent.envScope.banner.managerFixed':
-    'Fixed for everyone: members can’t change it, and nobody can pick their own.',
-  'settingAgent.envScope.banner.memberFixed': 'Admins fixed this agent’s environment for everyone.',
-  'settingAgent.envScope.banner.self':
-    'Only your runs change. Everyone else stays on the workspace default ({{name}}).',
-  'settingAgent.envScope.banner.workspace':
-    'You’re editing the workspace default. It applies to every member who hasn’t picked Only me.',
-  'settingAgent.envScope.banner.workspaceOwnPick':
-    'You run on your own pick ({{name}}), so this change doesn’t affect your runs.',
-  'settingAgent.envScope.banner.workspaceReadOnly':
-    'Admins set this for everyone. Pick your own under Only me.',
-  'settingAgent.envScope.followDefault.desc':
-    'Now {{name}}. Follows the workspace default when it changes.',
+  'settingAgent.envPage.workingDirectory.desc':
+    'Folder where new conversations start on this device. Each conversation can still switch folders on its own.',
+  'settingAgent.envPage.workingDirectory.title': 'Default working directory',
   'settingAgent.envScope.followDefault.title': 'Same as workspace default',
-  'settingAgent.envScope.memberPolicy.off':
-    'Everyone runs on the default and only admins can change it. Only me picks are paused and come back when you turn this on.',
-  'settingAgent.envScope.memberPolicy.on':
-    'Members can change the workspace default, or pick their own under Only me.',
-  'settingAgent.envScope.memberPolicy.title': 'Members can change the environment',
   'settingAgent.envScope.privateOwner':
     'Only you use this agent for now. Once it’s published, this becomes the workspace default. If you picked this computer, it stays your Only me choice.',
-  'settingAgent.envScope.runsOn': 'Your new topics run on',
-  'settingAgent.envScope.source.default': 'Workspace default',
   'settingAgent.envScope.source.fixed': 'Fixed by admins',
-  'settingAgent.envScope.source.self': 'Only me',
   'settingAgent.envScope.tab.self': 'Only me',
   'settingAgent.envScope.tab.workspace': 'Workspace default',
   'settingAgent.readiness.localTitle': 'Running on personal device “{{name}}”',
@@ -1762,6 +1894,9 @@ export default {
   'settingAgent.knowledgePage.libraries.title': 'Knowledge bases',
   'settingAgent.knowledgePage.libraries.desc':
     'Knowledge bases you manage in Library. Switch one off to keep it without searching it.',
+  'settingAgent.knowledgePage.own.title': "{{name}}'s knowledge base",
+  'settingAgent.knowledgePage.own.desc':
+    'What it writes and what you put in here. It can always read and change this one.',
   'settingAgent.knowledgePage.libraries.empty': 'No knowledge base attached yet',
   'settingAgent.knowledgePage.files.count_one': '{{count}} file',
   'settingAgent.knowledgePage.files.count_other': '{{count}} files',
@@ -1796,6 +1931,7 @@ export default {
     'Private device: only you can reach it. Pick it under Only me',
   'settingAgent.devicePolicy.selectTarget': 'Select environment',
   'settingAgent.devicePolicy.title': 'Execution environment',
+  'settingAgent.workingDirectoryPolicy.title': 'Working directory',
   'settingAgent.device.label': 'Device',
   'settingAgent.device.cloudHost.title': 'Cloud host',
   'settingAgent.device.cloudHost.desc':
@@ -2128,7 +2264,7 @@ export default {
     'Hello, I am your custom agent. You can start chatting with me right away, or go to Agent settings to complete my information.',
   'settingOpening.openingMessage.title': 'Opening message',
   'settingOpening.openingQuestions.desc':
-    'Guiding questions displayed at the beginning of the conversation',
+    'Guiding questions displayed at the beginning of the conversation. Put [[ ]] around a part users should fill in, for example: Review the code in [[repository URL]]',
   'settingOpening.openingQuestions.empty':
     'Add opening questions to help users start the conversation quickly',
   'settingOpening.openingQuestions.placeholder': 'Please enter a question',
@@ -2469,6 +2605,7 @@ When I am ___, I need ___
   'storageOverage.payOnce.subscribeTitle': 'Switch to a monthly or yearly plan',
   'storageOverage.quota.action': 'Get more storage',
   'storageOverage.quota.askOwner': 'Ask a workspace owner to get more storage.',
+  'storageOverage.quota.fileBilled': '{{size}} over the included storage, billed as pay-as-you-go.',
   'storageOverage.quota.fileFull':
     'File storage is full. New uploads will fail until you free up space or get more storage.',
   'storageOverage.quota.fileNearlyFull':
@@ -2660,9 +2797,9 @@ When I am ___, I need ___
   'tab.uploadZip': 'Upload zip',
   'tab.uploadZip.desc': 'Upload a local .zip or .skill file',
   'tab.usage': 'Usage',
-  'tools.builtins.lobe-attachments.description':
+  'tools.builtins.builtin-attachments.description':
     'Page through attached files that were too long to include in full',
-  'tools.builtins.lobe-attachments.title': 'Attachments',
+  'tools.builtins.builtin-attachments.title': 'Attachments',
   'trash.actions.empty': 'Empty trash',
   'trash.actions.emptyFiltered': 'Empty filtered ({{count}})',
   'trash.actions.emptyFilteredPending': 'Empty filtered',
@@ -3297,6 +3434,8 @@ When I am ___, I need ___
   'workspace.billingPage.unifiedPlans.confirm.addSeats_other':
     'Add {{count}} extra seats now. You pay a prorated amount for the rest of this billing period.',
   'workspace.billingPage.unifiedPlans.confirm.cancel': 'Cancel',
+  'workspace.billingPage.unifiedPlans.confirm.cancelsPending':
+    'Confirming cancels the change already scheduled.',
   'workspace.billingPage.unifiedPlans.confirm.downgrade':
     'Switch to {{plan}} at the end of this billing period. Until then the current plan stays active.',
   'workspace.billingPage.unifiedPlans.confirm.dueNow': 'Due now',
@@ -3330,6 +3469,8 @@ When I am ___, I need ___
   'workspace.billingPage.unifiedPlans.legacy.renewsNoTarget':
     'It keeps its current price until it renews on {{date}}.',
   'workspace.billingPage.unifiedPlans.legacy.title': 'Current plan: Workspace {{plan}} (legacy)',
+  'workspace.billingPage.unifiedPlans.pending.upgradeNote':
+    'You can still upgrade at any time and pay only the difference for the rest of this period. That cancels the scheduled change.',
   'workspace.billingPage.unifiedPlans.seats.addHint_one':
     'Adds {{count}} seat now, with a prorated charge for this billing period.',
   'workspace.billingPage.unifiedPlans.seats.addHint_other':
@@ -4886,10 +5027,13 @@ When I am ___, I need ___
     'Generate and live-preview interactive UI components, data visualizations, charts, SVG graphics, and web applications. Create rich visual content that users can interact with directly.',
   'tools.builtins.lobe-artifacts.title': 'Artifacts',
   'tools.builtins.lobe-canvas.title': 'Canvas',
-  'tools.builtins.lobe-calculator.title': 'Calculator',
-  'tools.builtins.lobe-calculator.description':
+  'tools.builtins.builtin-artboard.description':
+    'Lay out designs, options and reports as pages on a board you can comment on and choose from',
+  'tools.builtins.builtin-artboard.title': 'Artboard',
+  'tools.builtins.builtin-calculator.title': 'Calculator',
+  'tools.builtins.builtin-calculator.description':
     'Perform mathematical calculations, solve equations, and work with symbolic expressions',
-  'tools.builtins.lobe-calculator.readme':
+  'tools.builtins.builtin-calculator.readme':
     'Advanced mathematical calculator supporting basic arithmetic, algebraic equations, calculus operations, and symbolic math. Includes base conversion, equation solving, differentiation, integration, and more.',
   'tools.builtins.lobe-cloud-sandbox.description':
     'Execute code, run commands, and manage files in a secure cloud environment',
@@ -4919,56 +5063,56 @@ When I am ___, I need ___
   'tools.builtins.lobe-a2ui.title': 'Cards',
   'tools.builtins.lobe-a2ui.description':
     'Answer with visual cards: reports, comparisons, schedules, charts, tables and forms',
-  'tools.builtins.lobe-work.title': 'Works',
-  'tools.builtins.lobe-work.description':
+  'tools.builtins.builtin-work.title': 'Works',
+  'tools.builtins.builtin-work.description':
     'Show what you produced as a Work card under your reply, such as an image collection or a published link',
-  'tools.builtins.lobe-webhook.title': 'Webhooks',
-  'tools.builtins.lobe-webhook.description':
+  'tools.builtins.builtin-webhook.title': 'Webhooks',
+  'tools.builtins.builtin-webhook.description':
     'Manage the custom webhooks of this agent: create a URL other systems call to run it, then test, pause or delete it',
-  'tools.builtins.lobe-agent-builder.description':
+  'tools.builtins.builtin-agent-builder.description':
     'Configure agent metadata, model settings, plugins, and the system prompt',
-  'tools.builtins.lobe-agent-builder.title': 'Agent builder',
+  'tools.builtins.builtin-agent-builder.title': 'Agent builder',
   'tools.builtins.lobe-agent-documents.description':
-    'Manage agent-scoped documents (list, create, read, edit, remove, rename) and load rules. Not for your uploaded files — see knowledge base for those.',
-  'tools.builtins.lobe-agent-documents.title': 'Documents',
+    "Read and write the agent's own knowledge base, and organize your other ones. When this is off, the agent can still use the knowledge bases you attached.",
+  'tools.builtins.lobe-agent-documents.title': 'Knowledge base',
   'tools.builtins.lobe-agent-management.description': 'Create, manage, and orchestrate AI agents',
   'tools.builtins.lobe-agent-management.title': 'Agent management',
   'tools.builtins.lobe-agent.description':
     'Built-in Lobe Agent capabilities: plan and todo management, sub-agent dispatch, and multimodal media analysis',
   'tools.builtins.lobe-agent.title': 'Lobe Agent',
-  'tools.builtins.lobe-brief.description':
+  'tools.builtins.builtin-brief.description':
     'Report progress, deliver results, and request user decisions',
-  'tools.builtins.lobe-brief.title': 'Brief tools',
+  'tools.builtins.builtin-brief.title': 'Brief tools',
   'tools.builtins.lobe-creds.description':
     'Manage user credentials for authentication, environment variable injection, and API verification — handle API keys, OAuth tokens, and secrets for third-party integrations.',
   'tools.builtins.lobe-creds.title': 'Credentials',
-  'tools.builtins.lobe-group-agent-builder.description':
+  'tools.builtins.builtin-group-agent-builder.description':
     'Configure group metadata, members, and shared content for multi-agent groups',
-  'tools.builtins.lobe-group-agent-builder.title': 'Group agent builder',
-  'tools.builtins.lobe-group-management.description':
+  'tools.builtins.builtin-group-agent-builder.title': 'Group agent builder',
+  'tools.builtins.builtin-group-management.description':
     'Orchestrate and manage multi-agent group conversations',
-  'tools.builtins.lobe-group-management.title': 'Group management',
-  'tools.builtins.lobe-knowledge-base.description':
+  'tools.builtins.builtin-group-management.title': 'Group management',
+  'tools.builtins.builtin-knowledge-base.description':
     'Find, browse, and read your uploaded files, and search organized knowledge bases via semantic vector search',
-  'tools.builtins.lobe-knowledge-base.title': 'Knowledge base',
+  'tools.builtins.builtin-knowledge-base.title': 'Knowledge base',
   'tools.builtins.lobe-message.description':
     'Send, read, edit, and manage messages across multiple messaging platforms with a unified interface',
   'tools.builtins.lobe-message.readme':
     'Cross-platform messaging tool supporting Discord, Telegram, Slack, Google Chat, and IRC. Provides unified APIs for message operations, reactions, pins, threads, channel management, and platform-specific features like polls.',
   'tools.builtins.lobe-message.title': 'Message',
-  'tools.builtins.lobe-page-agent.description':
+  'tools.builtins.builtin-page-agent.description':
     'Create, read, update, and delete nodes in XML-structured documents',
-  'tools.builtins.lobe-page-agent.readme':
+  'tools.builtins.builtin-page-agent.readme':
     'Create and edit structured documents with precise node-level control. Initialize from Markdown, perform batch insert/modify/remove operations, and find-and-replace text across documents.',
-  'tools.builtins.lobe-page-agent.title': 'Document',
+  'tools.builtins.builtin-page-agent.title': 'Document',
   'tools.builtins.lobe-remote-device.description':
     'Discover and manage remote desktop device connections',
   'tools.builtins.lobe-remote-device.readme':
     'Manage connections to your desktop devices. List online devices, activate a device for remote operations, and check connection status.',
   'tools.builtins.lobe-remote-device.title': 'Remote device',
-  'tools.builtins.lobe-skill-store.description':
+  'tools.builtins.builtin-skill-store.description':
     'Browse and install agent skills from the LobeHub marketplace. Use this when you need extended capabilities or want to install a specific skill.',
-  'tools.builtins.lobe-skill-store.title': 'Skill store',
+  'tools.builtins.builtin-skill-store.title': 'Skill store',
   'tools.builtins.builtin-skills.description':
     "Activate and use reusable skill packages, and write this agent's own skills",
   'tools.builtins.builtin-skills.title': 'Skills',
@@ -4991,11 +5135,11 @@ When I am ___, I need ___
   'tools.builtins.lobe-image-generation.readme':
     'Opt-in image generation for models without native image output. Enable this tool to use it in chat or agent mode; disable it to avoid exposing the tool.',
   'tools.builtins.lobe-image-generation.title': 'Image generation',
-  'tools.builtins.lobe-video-generation.description':
+  'tools.builtins.builtin-video-generation.description':
     'Generate videos through LobeHub providers from text or reference images.',
-  'tools.builtins.lobe-video-generation.readme':
+  'tools.builtins.builtin-video-generation.readme':
     'Opt-in video generation. Enable this tool to use it in chat or agent mode; disable it to avoid exposing the tool.',
-  'tools.builtins.lobe-video-generation.title': 'Video generation',
+  'tools.builtins.builtin-video-generation.title': 'Video generation',
   // ===== Builtin Agent Skills =====
   'tools.builtins.find-skills.description':
     'Helps users discover and install agent skills when they ask "how do I do X", "find a skill for X", or want to extend capabilities',
@@ -5982,8 +6126,12 @@ When I am ___, I need ___
   'taskLabels.form.saveFailedRetry': "Couldn't save the label. Check your network and try again.",
   'workspace.billing.paymentMethods.portalFailedRetry':
     "Couldn't open the billing portal. Check your network and try again.",
+  'workspace.billingPage.billing.changeAuthenticationRequired':
+    "Your bank needs to verify this payment, which can't be done here, so this change wasn't applied. Update your payment method and try again.",
   'workspace.billingPage.billing.changeFailedRetry':
-    "Couldn't update the subscription. Check your connection and try again.",
+    "Couldn't update the subscription. Try again later.",
+  'workspace.billingPage.billing.changePaymentDeclined':
+    "Payment failed, so this change wasn't applied. Check your balance or update your payment method, then try again.",
   'workspace.billingPage.billing.keepPlanSuccess':
     'Plan cancellation undone. Your plan will renew normally.',
   'workspace.billingPage.billing.manage.cancelPlanItem': 'Cancel plan',

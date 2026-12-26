@@ -1,5 +1,5 @@
 // Messages on the MessagePort between the stream host (utility process) and the viewer window.
-import type { ControlMessage, InputMessage, StreamSource } from './protocol';
+import type { ControlMessage, InputMessage, StreamQuality, StreamSource } from './protocol';
 
 export type ClipboardMime = 'image/png' | 'text/plain';
 
@@ -16,6 +16,22 @@ export type ViewerInput = InputMessage extends infer T
     ? Omit<T, 's'>
     : never
   : never;
+
+export type FileTransferFailure =
+  | 'cancelled'
+  | 'downloads_denied'
+  | 'ended'
+  | 'folder'
+  | 'not_allowed'
+  | 'outdated'
+  | 'unreadable'
+  | 'write_failed';
+
+/** Where one dropped file is; `savedAs` is its name on the streamed Mac. */
+export type FileTransferUpdate =
+  | { id: number; savedAs: string; state: 'done' }
+  | { id: number; message?: string; reason: FileTransferFailure; state: 'failed' }
+  | { id: number; sent: number; size: number; state: 'sending' };
 
 export type HostToViewerMessage =
   | {
@@ -40,6 +56,13 @@ export type HostToViewerMessage =
   | { action: 'sent'; type: 'clipboard' }
   | { action: 'fetched'; content?: { data: ArrayBuffer; mime: ClipboardMime }; type: 'clipboard' }
   | { action: 'failed'; message: string; type: 'clipboard' }
+  /** Clipboard sync could not carry something, or does not work with the streamed Mac. */
+  | {
+      action: 'sync-failed';
+      message?: string;
+      reason: 'failed' | 'outdated' | 'too-large';
+      type: 'clipboard';
+    }
   | {
       /** Publisher-side numbers, present only when the publisher runs in this process (loopback). */
       publisher?: {
@@ -58,6 +81,7 @@ export type HostToViewerMessage =
       rttMs: number;
       type: 'stats';
     }
+  | { type: 'file'; update: FileTransferUpdate }
   /** A control message from the publisher: sources, selected, error, boot progress, consent. */
   | { message: ControlMessage; type: 'control' }
   /** The PeerConnection state (`connecting`, `connected`, `disconnected`, `failed`, `closed`). */
@@ -87,6 +111,19 @@ export type ViewerToHostMessage =
   | { data: ArrayBuffer; mime: ClipboardMime; type: 'clipboard-send' }
   /** Bring back the clipboard of what is streamed. */
   | { type: 'clipboard-fetch' }
+  /**
+   * Whether the viewer is in the streamed desktop with clipboard sync on: entering brings along what
+   * was copied on this device, and while in it what is copied there arrives here.
+   */
+  | { active: boolean; type: 'clipboard-sync' }
+  /** Send the file at `path` on this device to the streamed Mac. */
+  | { id: number; path: string; type: 'file-send' }
+  | { id: number; type: 'file-cancel' }
+  | { id: number; type: 'file-reveal' }
   | { input: ViewerInput; type: 'input' }
+  | (StreamQuality & { type: 'quality' })
+  /** Opens a foldable Simulator this far, from 0 (closed) to 180 (flat). */
+  | { angle: number; type: 'hinge' }
+  | { password: string; type: 'unlock' }
   | { type: 'keyframe' }
   | { samples: number[]; type: 'probe-result' };

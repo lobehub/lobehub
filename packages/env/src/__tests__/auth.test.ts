@@ -46,4 +46,18 @@ describe('getAuthConfig', () => {
       await expect(import('../auth')).rejects.toThrow(/Invalid environment variables/);
     },
   );
+
+  it('takes OIDC_SERVICE_TOKEN only when a header can carry it', async () => {
+    const token = 'a'.repeat(32);
+    // A file with the secret often ends with a line break.
+    vi.stubEnv('OIDC_SERVICE_TOKEN', `${token}\n`);
+    const { getAuthConfig } = await import('../auth');
+    expect(getAuthConfig().OIDC_SERVICE_TOKEN).toBe(token);
+
+    vi.resetModules();
+    vi.stubEnv('OIDC_SERVICE_TOKEN', `${token}\n${token}`);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(import('../auth')).rejects.toThrow(/Invalid environment variables/);
+    expect(JSON.stringify(logged.mock.calls)).not.toContain(token);
+  });
 });

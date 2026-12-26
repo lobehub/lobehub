@@ -1,3 +1,6 @@
+import { DEFAULT_REMOTE_BINARY_MAX_BYTES } from '@lobechat/const/largeAllocation';
+
+import { readBlobWithLimit } from './readBlobWithLimit';
 import { ssrfFetch } from './ssrfFetch';
 
 /**
@@ -13,6 +16,8 @@ export const videoUrlToBase64 = async (
     const response = await ssrfFetch(
       videoUrl,
       isServer ? { signal: AbortSignal.timeout(30_000) } : undefined, // 30 seconds
+      // ssrfSafeFetch truncates silently; one extra byte lets readBlobWithLimit reject.
+      { maxContentLength: DEFAULT_REMOTE_BINARY_MAX_BYTES + 1 },
     );
 
     if (!response.ok) {
@@ -24,7 +29,13 @@ export const videoUrlToBase64 = async (
       throw new Error('URL does not point to a valid video file');
     }
 
-    const arrayBuffer = await response.arrayBuffer();
+    // Capped: the video, its ArrayBuffer and the base64 string are all in memory at once.
+    const blob = await readBlobWithLimit(
+      response,
+      DEFAULT_REMOTE_BINARY_MAX_BYTES,
+      'videoUrlToBase64',
+    );
+    const arrayBuffer = await blob.arrayBuffer();
     const base64 = isServer
       ? Buffer.from(arrayBuffer).toString('base64')
       : btoa(

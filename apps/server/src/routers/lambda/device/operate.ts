@@ -175,6 +175,16 @@ export const operateRouter = router({
         workspaceId: ctx.workspaceId,
       });
     }),
+  restartApp: deviceProcedure
+    .input(z.object({ deviceId: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      await assertDeviceOperable(ctx, input.deviceId, 'restart the app');
+      return deviceGateway.restartApp({
+        deviceId: input.deviceId,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
+    }),
 
   // ─── Interactive terminal ───
   //
@@ -360,6 +370,22 @@ export const operateRouter = router({
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Tunnel not found.' });
       }
       return { success: true };
+    }),
+  /**
+   * Forward human presence on a conversation or file surface to the device's
+   * activity reporter so a managed cloud machine does not suspend mid-review or
+   * mid-edit. Best-effort: answers `{ active: false }` once the device sleeps.
+   */
+  touchDeviceActivity: deviceProcedure
+    .input(z.object({ deviceId: z.string().min(1).max(64) }))
+    .mutation(async ({ ctx, input }) => {
+      await assertDeviceOperable(ctx, input.deviceId, 'use this device');
+      const active = await deviceGateway.touchDeviceActivity({
+        deviceId: input.deviceId,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+      });
+      return { active, success: true };
     }),
   /**
    * Mint the ticket `lh device exec --workspace` presents to the device

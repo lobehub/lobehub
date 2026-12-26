@@ -320,8 +320,12 @@ const resolveConnectorDevice = async (
       serverDB,
       userId,
     });
-    const apps = mcpApps && (await resolveMcpDeviceFeatures(userId, target)).includes('apps');
-    return { ...target, apps };
+    const features = mcpApps ? await resolveMcpDeviceFeatures(userId, target) : [];
+    // Thrown so that it isn't kept: a device that is still connecting answers the next try
+    if (cached && !features) {
+      throw new ConnectorToolCallError('PRECONDITION_FAILED', DEVICE_DID_NOT_ANSWER);
+    }
+    return { ...target, apps: !!features?.includes('apps') };
   };
   try {
     return cached
@@ -343,6 +347,8 @@ const resolveConnectorDevice = async (
   }
 };
 
+const DEVICE_DID_NOT_ANSWER =
+  'The device that runs this connector did not answer. It may still be connecting; try again in a moment.';
 const DEVICE_SERVES_NO_VIEWS =
   'The app on the device that runs this connector is too old to show interactive views. Update the desktop app or the `lh` CLI on that computer, then try again.';
 

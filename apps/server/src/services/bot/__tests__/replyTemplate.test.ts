@@ -814,6 +814,15 @@ describe('replyTemplate', () => {
       expect(zh).not.toContain('暂时不可用');
     });
 
+    it('explains a used-up output limit instead of blaming an empty provider response', () => {
+      const en = renderAgentError('ModelOutputLimitReached', undefined, 'op-1');
+      expect(en).toContain('lower reasoning effort');
+      expect(en).not.toContain('empty response');
+      expect(renderAgentError('ModelOutputLimitReached', undefined, 'op-1', 'zh-CN')).toContain(
+        '调低推理强度',
+      );
+    });
+
     it('renders provider content-policy violations as content moderation blocks', () => {
       const en = renderAgentError(
         'ProviderContentPolicyViolation',

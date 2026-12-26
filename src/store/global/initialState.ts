@@ -53,7 +53,6 @@ export type WorkingSidebarTab =
   | 'params'
   | 'pr'
   | 'review'
-  | 'search'
   | 'skills'
   | 'tools'
   | 'web'
@@ -70,9 +69,12 @@ export const artboardIdOfTab = (tab: string) =>
   tab.startsWith(ARTBOARD_TAB_PREFIX) ? tab.slice(ARTBOARD_TAB_PREFIX.length) : undefined;
 
 export const DEFAULT_RESOURCE_MANAGER_COLUMN_WIDTHS = {
+  /** Workspace only: the agent column. */
+  agent: 120,
   date: 160,
   name: 574,
   size: 140,
+  /** The creator column. */
   uploader: 180,
 };
 
@@ -484,6 +486,7 @@ export interface SystemStatus {
    * Resource Manager column widths
    */
   resourceManagerColumnWidths?: {
+    agent?: number;
     date: number;
     name: number;
     size: number;
@@ -709,7 +712,29 @@ export interface GlobalNavigationRef {
 /** Fresh ref object — use for store init and resets so `initialState` is not aliased by nested mutation. */
 export const createNavigationRef = (): GlobalNavigationRef => ({ current: null });
 
+export interface CommandMenuOpenOptions {
+  /** `'search'` opens straight into content search without mixing in global commands. */
+  mode?: 'default' | 'search';
+  typeFilter?:
+    | 'agent'
+    | 'chatGroup'
+    | 'communityAgent'
+    | 'file'
+    | 'folder'
+    | 'goal'
+    | 'knowledgeBase'
+    | 'mcp'
+    | 'memory'
+    | 'message'
+    | 'page'
+    | 'plugin'
+    | 'task'
+    | 'topic';
+}
+
 export interface GlobalState {
+  /** Launch options for the current CommandMenu session; cleared on close. */
+  commandMenuOpenOptions?: CommandMenuOpenOptions;
   hasNewVersion?: boolean;
   isMobile?: boolean;
   isNavPanelResizing?: boolean;

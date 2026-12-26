@@ -20,6 +20,7 @@ export default {
   'table.columns.trigger.enums.agent_meta': 'Agent profile',
   'table.columns.trigger.enums.agent_share': 'Agent share',
   'table.columns.trigger.enums.agent_signal': 'Agent Signal',
+  'table.columns.trigger.enums.official_agent': 'Official Agent',
   'table.columns.trigger.enums.api': 'API call',
   'table.columns.trigger.enums.asr': 'Voice transcription',
   'table.columns.trigger.enums.bot': 'Bot message',

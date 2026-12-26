@@ -197,7 +197,10 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
 
         setAvatarUploading(true);
         try {
-          const result = await uploadWithProgress({ file });
+          const result = await uploadWithProgress({
+            file,
+            ref: { kind: 'user', type: 'avatar' },
+          });
           if (result?.url) {
             setAvatarUrl(result.url);
           }
@@ -227,7 +230,10 @@ const ProfileSetupModal = memo<ProfileSetupModalProps>(
 
         setBannerUploading(true);
         try {
-          const result = await uploadWithProgress({ file });
+          const result = await uploadWithProgress({
+            file,
+            ref: { kind: 'user', type: 'avatar' },
+          });
           if (result?.url) {
             setBannerUrl(result.url);
           }

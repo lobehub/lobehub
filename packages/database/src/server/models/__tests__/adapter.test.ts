@@ -181,6 +181,36 @@ describe('DrizzleAdapter', () => {
       ).toBeUndefined();
     });
 
+    it('should fail a database write without logging or rethrowing its payload', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const adapter = new DrizzleAdapter('AccessToken', serverDB);
+      const tokenId = 'opaque-access-token-value';
+      // No accountId and no signed-in user: `oidc_access_tokens.user_id` is NOT NULL.
+      const payload = { clientId: testClientId, cookie: 'cookie-value', secret: 'token-secret' };
+
+      try {
+        const error = await adapter.upsert(tokenId, payload, 3600).then(
+          () => undefined,
+          (rejection: unknown) => rejection as Error & Record<string, unknown>,
+        );
+
+        expect(error).toMatchObject({ code: '23502', model: 'AccessToken', operation: 'upsert' });
+        expect(error?.cause).toBeUndefined();
+
+        const logged = consoleError.mock.calls.flat().map(String).join('\n');
+        expect(logged).toContain('model=AccessToken');
+        expect(logged).toContain('code=23502');
+        for (const leaked of [tokenId, 'cookie-value', 'token-secret']) {
+          expect(logged).not.toContain(leaked);
+          expect(`${error?.message} ${error?.stack} ${JSON.stringify(error)}`).not.toContain(
+            leaked,
+          );
+        }
+      } finally {
+        consoleError.mockRestore();
+      }
+    });
+
     describe('DeviceCode payload accountId protection', () => {
       afterEach(async () => {
         const { getUserAuth } = await import('@lobechat/utils/server');

@@ -22,31 +22,7 @@ describe('getCanonicalUrl', () => {
   });
 
   it('should return correct URL for production environment', async () => {
-    process.env.VERCEL = undefined;
-    process.env.VERCEL_ENV = undefined;
-
     const { getCanonicalUrl } = await import('./url'); // 动态导入以获取最新的环境变量状态
-    const result = getCanonicalUrl('path', 'to', 'page');
-    expect(result).toBe('https://lobechat.com/path/to/page');
-    expect(urlJoin).toHaveBeenCalledWith('https://lobechat.com', 'path', 'to', 'page');
-  });
-
-  it('should return correct URL for Vercel preview environment', async () => {
-    process.env.VERCEL = '1';
-    process.env.VERCEL_ENV = 'preview';
-    process.env.VERCEL_URL = 'preview-url.vercel.app';
-
-    const { getCanonicalUrl } = await import('./url'); // 动态导入
-    const result = getCanonicalUrl('path', 'to', 'page');
-    expect(result).toBe('https://preview-url.vercel.app/path/to/page');
-    expect(urlJoin).toHaveBeenCalledWith('https://preview-url.vercel.app', 'path', 'to', 'page');
-  });
-
-  it('should return production URL when VERCEL is set but VERCEL_ENV is production', async () => {
-    process.env.VERCEL = '1';
-    process.env.VERCEL_ENV = 'production';
-
-    const { getCanonicalUrl } = await import('./url'); // 动态导入
     const result = getCanonicalUrl('path', 'to', 'page');
     expect(result).toBe('https://lobechat.com/path/to/page');
     expect(urlJoin).toHaveBeenCalledWith('https://lobechat.com', 'path', 'to', 'page');

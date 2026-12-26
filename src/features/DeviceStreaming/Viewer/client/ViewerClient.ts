@@ -3,23 +3,32 @@
 // and sends pointer, keyboard, button and clipboard requests back. React reads its snapshot.
 import {
   type ControlMessage,
+  type DeviceBody,
+  type FileTransferFailure,
+  type FileTransferUpdate,
   type HostToViewerMessage,
   STREAM_VIEWER_PORT_CHANNEL,
   STREAM_VIEWER_PORT_REQUEST,
   type StreamLink,
+  type StreamQuality,
   type StreamWindowEntry,
   type ViewerInput,
   type ViewerToHostMessage,
 } from '@lobechat/electron-client-ipc/streaming';
 
 import { AudioPlayer, type AudioSummary } from './audioPlayer';
+import type { ClipboardSyncPreference } from './clipboardSyncPreference';
+import { HingeControl } from './hingeControl';
 import { readLocalClipboard, writeLocalClipboard } from './localClipboard';
-import { attachPointerInput } from './pointerInput';
+import { attachPointerInput, type PointLocator } from './pointerInput';
+import { compactQuality, type QualityPreference } from './qualityPreference';
+import type { RemoteCursor } from './remoteCursor';
 import { TapProbe } from './tapProbe';
 import {
   connectionFromPeerState,
   endsStreaming,
   fromSourceValue,
+  isAndroidValue,
   isCapabilityWarning,
   isDesktopValue,
   pickInitialSource,
@@ -33,11 +42,19 @@ import {
 } from './viewerState';
 
 const MAX_DECODE_QUEUE = 2;
+/**
+ * How long a keyframe request may go unanswered while deltas keep arriving before it is sent again.
+ * Longer than the stream host's own request spacing (250 ms), which drops a request that comes too
+ * soon after the previous one.
+ */
+const KEYFRAME_RETRY_MS = 500;
 /** Main profile, level 5.1: covers a Simulator screen at 60 fps. */
 const HEVC_PROBE_CODEC = 'hvc1.1.6.L153.B0';
 const TICK_MS = 1000;
 
 type PublisherStats = NonNullable<Extract<HostToViewerMessage, { type: 'stats' }>['publisher']>;
+
+export type UnlockOutcome = Extract<ControlMessage, { type: 'unlock-result' }>['outcome'] | 'ended';
 
 export interface ViewerStats {
   audio?: AudioSummary;
@@ -56,18 +73,36 @@ export interface ViewerStats {
   rttMs?: number;
 }
 
+export type FileTransfer = { id: number; name: string } & (
+  | { state: 'queued' }
+  | { savedAs: string; state: 'done' }
+  | { message?: string; reason: FileTransferFailure; state: 'failed' }
+  | { sent: number; size: number; state: 'sending' }
+);
+
+export const isFileSettled = ({ state }: FileTransfer) => state === 'done' || state === 'failed';
+
 export interface ViewerSnapshot {
+  // The hardware of the Simulator `udid`, which may not be the one streaming any more.
+  body?: { body: DeviceBody; udid: string };
   /** A Simulator the publisher is booting for this viewer, or failed to. */
   boot?: { state: 'booting' | 'failed'; udid: string };
   clipboardBusy?: 'fetch' | 'send';
+  /** The clipboard sync switch; undefined where this viewer does not offer it. */
+  clipboardSync?: boolean;
   connection: ViewerConnection;
   /** The person at the Mac is being asked to allow the desktop. */
   consentPending: boolean;
+  cursor?: RemoteCursor;
   endReason?: StreamEndReason;
   /** The publisher's last error about the chosen source; cleared when a source is streamed. */
   error?: { code: StreamErrorCode; message: string };
+  files: FileTransfer[];
   /** At least one frame of the current source was drawn. */
   hasPicture: boolean;
+  /** The limits chosen for the picture; undefined where this viewer does not offer them. */
+  quality?: StreamQuality;
+  screenLocked: boolean;
   /** The picker value: what the user (or the first listing) chose. */
   selected?: string;
   sound: boolean;
@@ -75,6 +110,9 @@ export interface ViewerSnapshot {
   stats: ViewerStats;
   /** What the publisher actually streams; input follows this, not the picker. */
   streaming?: string;
+  /** Latest title sample, which can arrive before the source is confirmed. */
+  streamWindow?: StreamWindowEntry;
+  unlocking: boolean;
   /** The streamed desktop's windows, as last listed. */
   windows?: StreamWindowEntry[];
 }
@@ -87,27 +125,55 @@ export type ClipboardNotice =
   | 'localEmpty'
   | 'readFailed'
   | 'sent'
+  | 'syncFailed'
+  | 'syncOutdated'
+  | 'syncTooLarge'
   | 'writeFailed';
 
+const SYNC_NOTICE = {
+  'failed': 'syncFailed',
+  'outdated': 'syncOutdated',
+  'too-large': 'syncTooLarge',
+} as const satisfies Record<string, ClipboardNotice>;
+
 export interface ViewerClientOptions {
+  /** Offers clipboard sync and keeps its switch; it needs a viewer on a Mac. */
+  clipboardSync?: ClipboardSyncPreference;
   /** Transient outcomes the page shows as a toast; `detail` is the system's own message. */
   onClipboardNotice: (notice: ClipboardNotice, detail?: string) => void;
   /** The pixel size of each source the publisher starts streaming, so the window can fit it. */
   onSourceSize?: (size: { height: number; width: number }) => void;
   preferredUdid?: string;
   probe: boolean;
+  /** Offers the picture limits and keeps them. */
+  quality?: QualityPreference;
+  /** Leaves the desktop out of what is opened first, for hosts that do not offer it. */
+  simulatorsOnly?: boolean;
   viewerName: string;
 }
 
 export class ViewerClient {
+  readonly hinge = new HingeControl((angle) => this.send({ angle, type: 'hinge' }));
   private snapshot: ViewerSnapshot = {
     connection: 'connecting',
     consentPending: false,
+    files: [],
     hasPicture: false,
+    screenLocked: false,
     sound: false,
     stats: { decodeMs: 0, fps: 0, hostToViewerMs: 0, probe: '' },
+    unlocking: false,
   };
+  /** Whether the host was last told that the viewer is in the stream with clipboard sync on. */
+  private clipboardSyncActive = false;
+  private focused = false;
+  private nextFileId = 1;
+  private readonly cursorImages = new Map<string, string>();
+  private pendingUnlock?: Promise<UnlockOutcome>;
+  private settleUnlock?: (outcome: UnlockOutcome) => void;
   private readonly listeners = new Set<() => void>();
+  private readonly pictureListeners = new Set<() => void>();
+  private pointLocator?: PointLocator;
 
   private port?: MessagePort;
   private canvas?: HTMLCanvasElement;
@@ -116,10 +182,12 @@ export class ViewerClient {
   private decoder?: VideoDecoder;
   private configuredCodec?: string;
   private waitingForKeyframe = true;
+  private lastKeyframeRequestMs = -Infinity;
   private chunkTimestamp = 0;
   private readonly decodeStartedAt = new Map<number, number>();
   private framesThisSecond = 0;
   private bytesThisSecond = 0;
+  private sourceSize?: { height: number; width: number };
   private resolution?: { height: number; width: number };
   private encoder?: { bitrate: number; link?: StreamLink };
   private decodeMs = 0;
@@ -130,7 +198,19 @@ export class ViewerClient {
   private readonly probe?: TapProbe;
   private timer?: ReturnType<typeof setInterval>;
 
+  /** Only standalone viewers own a native window. */
+  readonly fitWindow?: () => void;
+
   constructor(private readonly options: ViewerClientOptions) {
+    const { onSourceSize } = options;
+    if (onSourceSize) {
+      this.fitWindow = () => {
+        if (this.sourceSize && this.snapshot.streaming && this.snapshot.connection !== 'ended')
+          onSourceSize(this.sourceSize);
+      };
+    }
+    this.snapshot.clipboardSync = options.clipboardSync?.read();
+    this.snapshot.quality = options.quality?.read();
     if (options.probe) {
       this.probe = new TapProbe(
         (input) => this.sendInput(input),
@@ -150,10 +230,24 @@ export class ViewerClient {
 
   getSnapshot = () => this.snapshot;
 
+  onPicture(listener: () => void) {
+    this.pictureListeners.add(listener);
+    return () => {
+      this.pictureListeners.delete(listener);
+    };
+  }
+
+  setPointLocator(locator: PointLocator | undefined) {
+    this.pointLocator = locator;
+  }
+
   /** Asks the preload for the port to the stream host; the window's one session starts with it. */
   connect() {
     if (this.timer) return;
     window.addEventListener('message', this.onWindowMessage);
+    window.addEventListener('focus', this.onFocusChange);
+    window.addEventListener('blur', this.onFocusChange);
+    this.focused = document.hasFocus();
     window.postMessage(STREAM_VIEWER_PORT_REQUEST, '*');
     this.timer = setInterval(() => this.tick(), TICK_MS);
   }
@@ -161,10 +255,13 @@ export class ViewerClient {
   /** Ends this viewer's side: no more messages either way, and the port is closed. */
   dispose() {
     window.removeEventListener('message', this.onWindowMessage);
+    window.removeEventListener('focus', this.onFocusChange);
+    window.removeEventListener('blur', this.onFocusChange);
     clearInterval(this.timer);
     this.timer = undefined;
     this.port?.close();
     this.port = undefined;
+    this.hinge.reset();
     this.end('viewer_closed');
   }
 
@@ -178,6 +275,8 @@ export class ViewerClient {
     this.context = canvas.getContext('2d') ?? undefined;
     this.input = attachPointerInput(canvas, {
       isDisplay: () => isDesktopValue(this.snapshot.streaming),
+      locate: () => this.pointLocator,
+      scrollsWithWheel: () => isAndroidValue(this.snapshot.streaming),
       sendInput: (input) => this.sendInput(input),
     });
     return () => {
@@ -193,7 +292,11 @@ export class ViewerClient {
   // ── Commands from the page ─────────────────────────────────────────────────────────────────
 
   selectSource(value: string) {
-    if (value === this.snapshot.selected) return;
+    if (value !== this.snapshot.selected) this.reopenSource(value);
+  }
+
+  /** Asks for `value` even when it is already chosen, e.g. after a permission was given. */
+  reopenSource(value: string) {
     this.input?.reset();
     this.set({ boot: undefined, error: undefined, selected: value });
     this.send({ source: fromSourceValue(value), type: 'select' });
@@ -207,7 +310,15 @@ export class ViewerClient {
     this.send({ enabled, type: 'audio' });
   }
 
-  /** Presses and releases a Simulator hardware button. */
+  /** Changes the limits in `patch`; one set to undefined is automatic again. */
+  setQuality(patch: StreamQuality) {
+    const quality = compactQuality({ ...this.snapshot.quality, ...patch });
+    this.options.quality?.write(quality);
+    this.set({ quality });
+    this.send({ ...quality, type: 'quality' });
+  }
+
+  /** Presses and releases a hardware button of the streamed Simulator or phone. */
   pressButton(name: Extract<ViewerInput, { t: 'button' }>['name']) {
     this.sendInput({ name, phase: 'down', t: 'button' });
     this.sendInput({ name, phase: 'up', t: 'button' });
@@ -234,6 +345,83 @@ export class ViewerClient {
     this.send({ type: 'clipboard-fetch' });
   }
 
+  setClipboardSync(enabled: boolean) {
+    this.options.clipboardSync?.write(enabled);
+    this.set({ clipboardSync: enabled });
+  }
+
+  private onFocusChange = (event: FocusEvent) => {
+    this.focused = event.type === 'focus';
+    this.updateClipboardSync();
+  };
+
+  /**
+   * Clipboards are synced only while the user is in the streamed desktop, so nothing copied there
+   * in the meantime replaces what they copy elsewhere on this device.
+   */
+  private updateClipboardSync() {
+    const { clipboardSync, connection, streaming } = this.snapshot;
+    const active =
+      !!clipboardSync && this.focused && connection === 'connected' && isDesktopValue(streaming);
+    if (active === this.clipboardSyncActive) return;
+    this.clipboardSyncActive = active;
+    this.send({ active, type: 'clipboard-sync' });
+  }
+
+  /** `path` is null for something dropped that is no file on this device, e.g. a web page's image. */
+  sendFiles(files: { name: string; path: string | null }[]) {
+    if (this.snapshot.connection === 'ended') return;
+    const added = files.map(({ name, path }): FileTransfer => {
+      const id = this.nextFileId++;
+      if (!path) return { id, name, reason: 'unreadable', state: 'failed' };
+      this.send({ id, path, type: 'file-send' });
+      return { id, name, state: 'queued' };
+    });
+    this.set({ files: [...this.snapshot.files, ...added] });
+  }
+
+  revealFile(id: number) {
+    this.send({ id, type: 'file-reveal' });
+  }
+
+  /** Cancels a file still on its way, or takes a settled one off the list. */
+  removeFile(id: number) {
+    const file = this.snapshot.files.find((item) => item.id === id);
+    if (!file) return;
+    if (!isFileSettled(file)) this.send({ id, type: 'file-cancel' });
+    this.set({ files: this.snapshot.files.filter((item) => item !== file) });
+  }
+
+  clearSettledFiles() {
+    this.set({ files: this.snapshot.files.filter((file) => !isFileSettled(file)) });
+  }
+
+  private onFileUpdate(update: FileTransferUpdate) {
+    this.set({
+      files: this.snapshot.files.map((file) =>
+        file.id === update.id ? { ...update, name: file.name } : file,
+      ),
+    });
+  }
+
+  unlock(password: string): Promise<UnlockOutcome> {
+    if (this.pendingUnlock) return this.pendingUnlock;
+    const { promise, resolve } = Promise.withResolvers<UnlockOutcome>();
+    this.pendingUnlock = promise;
+    this.settleUnlock = resolve;
+    this.set({ unlocking: true });
+    this.send({ password, type: 'unlock' });
+    return promise;
+  }
+
+  private finishUnlock(outcome: UnlockOutcome) {
+    const settle = this.settleUnlock;
+    this.pendingUnlock = undefined;
+    this.settleUnlock = undefined;
+    if (this.snapshot.unlocking) this.set({ unlocking: false });
+    settle?.(outcome);
+  }
+
   // ── Host messages ──────────────────────────────────────────────────────────────────────────
 
   private onWindowMessage = (event: MessageEvent) => {
@@ -244,7 +432,8 @@ export class ViewerClient {
     port.onmessage = ({ data }: MessageEvent<HostToViewerMessage>) => this.onHostMessage(data);
     // A host process that dies cannot post `ended`; its end of the port closing is all that is left.
     port.addEventListener('close', () => {
-      if (this.port === port && this.snapshot.connection !== 'ended') this.end('host_exited');
+      if (this.port !== port || this.snapshot.connection === 'ended') return;
+      this.end(this.snapshot.connection === 'connecting' ? 'host_start_failed' : 'host_exited');
     });
     void this.sendHello();
   };
@@ -265,6 +454,8 @@ export class ViewerClient {
         width: Math.round(screen.width * devicePixelRatio),
       },
     });
+    const { quality } = this.snapshot;
+    if (quality && Object.keys(quality).length > 0) this.send({ ...quality, type: 'quality' });
   }
 
   private onHostMessage(data: HostToViewerMessage) {
@@ -288,6 +479,10 @@ export class ViewerClient {
       }
       case 'clipboard': {
         void this.onClipboardResult(data);
+        break;
+      }
+      case 'file': {
+        this.onFileUpdate(data.update);
         break;
       }
       case 'connection': {
@@ -314,12 +509,28 @@ export class ViewerClient {
           sources: message,
         });
         if (this.snapshot.selected) return;
-        const initial = pickInitialSource(message, this.options.preferredUdid);
+        const initial = pickInitialSource(message, this.options);
         if (initial) this.selectSource(initial);
         break;
       }
+      case 'window-title': {
+        this.set({ streamWindow: message.window });
+        break;
+      }
       case 'windows': {
-        this.set({ windows: message.windows });
+        // A fresh picker listing supersedes an earlier sample of the same window.
+        const { streamWindow } = this.snapshot;
+        this.set({
+          streamWindow: message.windows.some(({ id }) => id === streamWindow?.id)
+            ? undefined
+            : streamWindow,
+          windows: message.windows,
+        });
+        break;
+      }
+      case 'device-body': {
+        this.set({ body: { body: message.body, udid: message.udid } });
+        this.followFold();
         break;
       }
       case 'boot-progress': {
@@ -333,7 +544,11 @@ export class ViewerClient {
         const streaming = toSourceValue(message.source);
         const previous = this.snapshot.streaming;
         // The Mac opens a fresh input for every source, also one it falls back to by itself.
-        if (streaming !== previous) this.input?.reset();
+        if (streaming !== previous) {
+          this.input?.reset();
+          this.hinge.reset();
+          this.resolution = undefined;
+        }
         this.set({
           boot: undefined,
           consentPending: false,
@@ -345,7 +560,8 @@ export class ViewerClient {
         // Video and control travel apart: the new source's first keyframe may have decoded before
         // this, and an idle desktop sends no other frame to show the picture by.
         if (streaming !== previous) this.requestKeyframe();
-        this.options.onSourceSize?.({ height: message.height, width: message.width });
+        this.sourceSize = { height: message.height, width: message.width };
+        this.fitWindow?.();
         break;
       }
       case 'encoder': {
@@ -359,6 +575,21 @@ export class ViewerClient {
       }
       case 'consent': {
         this.set({ consentPending: message.state === 'pending' });
+        break;
+      }
+      case 'cursor': {
+        const { id, png, type: _type, ...shape } = message;
+        if (png) this.cursorImages.set(id, `data:image/png;base64,${png}`);
+        const url = this.cursorImages.get(id);
+        if (url) this.set({ cursor: { ...shape, url } });
+        break;
+      }
+      case 'screen-lock': {
+        this.set({ screenLocked: message.locked });
+        break;
+      }
+      case 'unlock-result': {
+        this.finishUnlock(message.outcome);
         break;
       }
       case 'error': {
@@ -383,8 +614,12 @@ export class ViewerClient {
   }
 
   private async onClipboardResult(result: Extract<HostToViewerMessage, { type: 'clipboard' }>) {
-    this.set({ clipboardBusy: undefined });
     const notify = this.options.onClipboardNotice;
+    if (result.action === 'sync-failed') {
+      notify(SYNC_NOTICE[result.reason], result.message);
+      return;
+    }
+    this.set({ clipboardBusy: undefined });
     switch (result.action) {
       case 'sent': {
         notify('sent');
@@ -411,6 +646,7 @@ export class ViewerClient {
   }
 
   private end(reason: string) {
+    this.finishUnlock('ended');
     this.decoder?.close();
     this.decoder = undefined;
     this.configuredCodec = undefined;
@@ -422,6 +658,11 @@ export class ViewerClient {
       connection: 'ended',
       consentPending: false,
       endReason: toEndReason(reason),
+      files: this.snapshot.files.map((file) =>
+        isFileSettled(file)
+          ? file
+          : { id: file.id, name: file.name, reason: 'ended', state: 'failed' },
+      ),
     });
   }
 
@@ -429,6 +670,7 @@ export class ViewerClient {
 
   private requestKeyframe() {
     this.waitingForKeyframe = true;
+    this.lastKeyframeRequestMs = performance.now();
     this.send({ type: 'keyframe' });
   }
 
@@ -466,7 +708,13 @@ export class ViewerClient {
       if (!unit.key) this.requestKeyframe();
       return;
     }
-    if (this.waitingForKeyframe && !unit.key) return;
+    if (this.waitingForKeyframe && !unit.key) {
+      // A request can be lost on the way, and nothing else would ask again: the picture would stay
+      // frozen while deltas keep arriving.
+      if (performance.now() - this.lastKeyframeRequestMs >= KEYFRAME_RETRY_MS)
+        this.requestKeyframe();
+      return;
+    }
     // A decoder that falls behind would show a picture drifting into the past; skip to a keyframe.
     if (!unit.key && decoder.decodeQueueSize > MAX_DECODE_QUEUE) {
       this.requestKeyframe();
@@ -495,16 +743,34 @@ export class ViewerClient {
         canvas.height = frame.displayHeight;
       }
       this.context.drawImage(frame, 0, 0);
+      for (const listener of this.pictureListeners) listener();
     }
     if (
       this.resolution?.width !== frame.displayWidth ||
       this.resolution.height !== frame.displayHeight
-    )
+    ) {
       this.resolution = { height: frame.displayHeight, width: frame.displayWidth };
+      // Rotation can change the decoded picture without another source selection.
+      if (
+        this.sourceSize?.width !== frame.displayWidth ||
+        this.sourceSize.height !== frame.displayHeight
+      ) {
+        this.sourceSize = this.resolution;
+        this.fitWindow?.();
+      }
+      this.followFold();
+    }
     this.probe?.onFrame(frame);
     frame.close();
     this.framesThisSecond++;
     if (!this.snapshot.hasPicture) this.set({ hasPicture: true });
+  }
+
+  /** A foldable's inner display is the one that is wider than tall. */
+  private followFold() {
+    const { body, streaming } = this.snapshot;
+    if (this.resolution && body?.body.fold && body.udid === streaming)
+      this.hinge.showing(this.resolution.width > this.resolution.height);
   }
 
   // ── Plumbing ───────────────────────────────────────────────────────────────────────────────
@@ -552,6 +818,7 @@ export class ViewerClient {
 
   private set(patch: Partial<ViewerSnapshot>) {
     this.snapshot = { ...this.snapshot, ...patch };
+    this.updateClipboardSync();
     for (const listener of this.listeners) listener();
   }
 }

@@ -352,6 +352,11 @@ export interface BuiltinToolResolveContext {
    */
   isSubAgent?: boolean;
   /**
+   * The run gets one tool for documents and knowledge bases (see `areLibraryToolsMerged` in
+   * `@lobechat/mecha`): the documents tool covers both and the knowledge-base tool leaves the pool.
+   */
+  libraryToolsMerged?: boolean;
+  /**
    * Conversation scope, e.g. 'main' | 'page' | 'task' | 'group' | 'group_agent'
    * | 'thread' | 'sub_agent'. Kept as a string to avoid coupling the tool layer
    * to the operation/message scope unions.
@@ -461,6 +466,8 @@ export interface BuiltinPortalProps<Arguments = Record<string, any>, State = any
   apiName?: string;
   arguments: Arguments;
   identifier: string;
+  /** The model has not written all of `arguments` yet. */
+  isArgumentsStreaming?: boolean;
   messageId: string;
   /**
    * Extra params the opener passed to `openToolUI` — e.g. which list item the
@@ -468,9 +475,30 @@ export interface BuiltinPortalProps<Arguments = Record<string, any>, State = any
    */
   params?: Record<string, any>;
   state: State;
+  /** The call has no result yet. */
+  streaming?: boolean;
+  /** Set when the portal was opened from a call and not from its result. */
+  toolCallId?: string;
 }
 
 export type BuiltinPortal = <T = any>(props: BuiltinPortalProps<T>) => ReactNode;
+
+/**
+ * Where the work of a call can be watched beside the conversation: in the
+ * portal of its tool, or in the preview of the file it works on.
+ */
+export type BuiltinLiveView = { fileId: string; type: 'file' } | { type: 'portal' };
+
+export interface BuiltinLiveViewCall {
+  apiName: string;
+  /** What the model has written so far; the last value in it may be cut off. */
+  arguments: Record<string, any>;
+  /** The state of the result, once there is one. */
+  state?: any;
+}
+
+/** Undefined while there is nothing to show for the call. */
+export type BuiltinLiveViewResolver = (call: BuiltinLiveViewCall) => BuiltinLiveView | undefined;
 
 /**
  * Props for a tool's optional portal header content. The framework owns the
@@ -483,6 +511,8 @@ export interface BuiltinPortalTitleProps {
   messageId: string;
   /** Extra params the opener passed to `openToolUI` (e.g. focused item index). */
   params?: Record<string, any>;
+  /** Set when the portal shows a call that may still run; `messageId` is the assistant message then. */
+  toolCallId?: string;
 }
 
 export type BuiltinPortalTitle = (props: BuiltinPortalTitleProps) => ReactNode;
@@ -1030,7 +1060,7 @@ export interface IBuiltinToolExecutor {
   hasApi: (apiName: string) => boolean;
 
   /**
-   * The tool identifier (e.g., 'lobe-group-management')
+   * The tool identifier (e.g., 'builtin-group-management')
    */
   readonly identifier: string;
 
@@ -1122,7 +1152,7 @@ export abstract class BaseExecutor<
   TApiEnum extends Record<string, string>,
 > implements IBuiltinToolExecutor {
   /**
-   * The tool identifier (e.g., 'lobe-group-management')
+   * The tool identifier (e.g., 'builtin-group-management')
    */
   abstract readonly identifier: string;
 

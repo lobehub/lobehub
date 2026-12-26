@@ -27,9 +27,9 @@ import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { sql } from 'drizzle-orm';
 
+import { isShareRunStillAuthorized } from '@/business/server/agent-share/runtime';
 import { AgentModel } from '@/database/models/agent';
 import { AgentOperationModel } from '@/database/models/agentOperation';
-import { AgentShareModel } from '@/database/models/agentShare';
 import { ChatGroupModel } from '@/database/models/chatGroup';
 import { ConnectorModel } from '@/database/models/connector';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
@@ -454,8 +454,8 @@ export class AiAgentService {
           ).content,
         // The parked step never returned through `ServerToolTransport`, so this
         // is the only place an `afterToolCall` policy can see its answer.
-        checkDeferredShellWait: (operationId) =>
-          this.agentRuntimeService.checkDeferredShellWait(operationId),
+        checkDeferredShellWait: (operationId, toolCallId) =>
+          this.agentRuntimeService.checkDeferredShellWait(operationId, toolCallId),
         controlCompletedToolResult: (input) =>
           this.agentRuntimeService.controlCompletedToolResult(input),
         findParkedToolMessageId: (operationId, toolCallId) =>
@@ -631,8 +631,8 @@ export class AiAgentService {
         runFacts,
       );
     } finally {
-      await releaseUnstartedRunSlot(runSlot, this.userId);
-      await releaseUnstartedRunFee(runFee, this.userId);
+      await releaseUnstartedRunSlot(runSlot);
+      await releaseUnstartedRunFee(runFee);
       if (
         !approvalClaim.continuationPrepared &&
         !approvalClaim.continuationStarted &&
@@ -799,8 +799,7 @@ export class AiAgentService {
 
   /**
    * `AgentRuntimeDelegate.verifyShareRunStillAuthorized` implementation — see
-   * `AgentShareModel.isRunStillAuthorized`'s JSDoc for what "authorized" means
-   * and why a per-step recheck (not only at step 0) is what actually stops a
+   * `isShareRunStillAuthorized` in `@/business/server/agent-share/runtime` — and why a per-step recheck (not only at step 0) is what actually stops a
    * revoked share's run: nothing tears down an operation that already exists,
    * and the visitor's own Stop button breaks the instant the share goes
    * private, so the step loop has to re-prove authorization itself.
@@ -817,7 +816,7 @@ export class AiAgentService {
     agentId: string;
     shareId: string;
     visitorUserId?: string;
-  }): Promise<boolean> => AgentShareModel.isRunStillAuthorized(this.db, params);
+  }): Promise<boolean> => isShareRunStillAuthorized(this.db, params);
 
   /**
    * `AgentRuntimeDelegate.startQueuedFollowUp` implementation — see
@@ -995,7 +994,7 @@ export class AiAgentService {
   };
 
   /**
-   * Fork a single group member ("call agent member") under a `lobe-group-management`
+   * Fork a single group member ("call agent member") under a `builtin-group-management`
    * tool call. Dispatches to the in-group (non-isolated, shared group session)
    * or isolated (own thread) path, installing the group-action member completion
    * bridge. Invoked once per member by the runtime's `agentMember` runner.

@@ -24,15 +24,18 @@ import {
   reviewResourceServer,
 } from './acceptanceReview';
 import { isOIDCUserBanned } from './access-control';
+import { profileOf } from './account';
 import { DrizzleAdapter } from './adapter';
-import { businessResourceFor } from './businessResources';
+import { API_AUDIENCE, businessResourceFor } from './businessResources';
 import { stampClientLastUsed } from './clientLastUsed';
 import { defaultClaims, defaultClients, defaultScopes } from './config';
 import { getOIDCCookieKeys } from './cookies';
 import { followRequestIssuer } from './grantIssuer';
 import { createInteractionPolicy } from './interaction-policy';
 import { oidcIssuerUrl } from './issuer';
+import { askConsentForOfflineAccess } from './offlineAccess';
 import {
+  apiResourceScope,
   createExtraTokenClaims,
   createRegistrationFeature,
   getOpenPlatformFlags,
@@ -54,17 +57,22 @@ const clientIdMetadataDocumentFeature = (): ClientIdMetadataDocumentFeature => {
   if (!cimd) return { enabled: false };
   return {
     ack: 'draft-03',
-    allowClient: (_ctx, client) =>
-      cimd.allowClient({
+    allowClient: (ctx, client) => {
+      const allowed = cimd.allowClient({
         clientId: client.clientId,
         redirectUris: [...(client.redirectUris ?? [])],
-      }),
+      });
+      // The only hook between loading such a client, which happens for every request, and the
+      // check of its scopes.
+      if (allowed) askConsentForOfflineAccess(ctx, client);
+      return allowed;
+    },
     allowFetch: (_ctx, clientId) => cimd.allowFetch(clientId),
     enabled: true,
   };
 };
 
-export const API_AUDIENCE = 'urn:lobehub:chat';
+export { API_AUDIENCE };
 
 const MINUTE_SECONDS = 60;
 const HOUR_SECONDS = 60 * MINUTE_SECONDS;
@@ -131,6 +139,7 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
   };
 
   const openPlatform = getOpenPlatformFlags();
+  const availableScopes = [...defaultScopes, ...openPlatformScopes(openPlatform)];
 
   const configuration: Configuration = {
     // 11. Database adapter
@@ -252,13 +261,25 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
           }
           if (review) return review;
 
-          // A deployment's own resource (e.g. its MCP endpoint), for any client that asks for it.
+          const clientScope = apiResourceScope(ctx.oidc.client?.scope, openPlatform);
+
+          // The API by its address, or a deployment's own resource (e.g. its MCP endpoint), for any
+          // client that asks for it.
           const business = businessResourceFor(resourceIndicator);
           if (business) {
+            const { params, requestParamScopes, route } = ctx.oidc;
+            // What an app gets for itself is limited to its scopes everywhere: nobody has consented.
+            const isForItself = params?.grant_type === 'client_credentials';
+            // An authorization has to ask for something, or the user consents and is refused. A
+            // client that names nothing it could get means the resource (RFC 6749, section 3.3).
+            const starts = route === 'authorization' || route === 'device_authorization';
+            const known = new Set([...availableScopes, ...(business.scope?.split(' ') ?? [])]);
+            if (starts && business.scope && ![...requestParamScopes].some((it) => known.has(it)))
+              params!.scope = [...requestParamScopes, business.scope].join(' ');
             return {
               accessTokenFormat: 'jwt',
               audience: business.audience,
-              scope: business.scope,
+              scope: isForItself ? clientScope : business.scope || clientScope,
               ...(business.accessTokenTTL && { accessTokenTTL: business.accessTokenTTL }),
             };
           }
@@ -268,7 +289,7 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
             return {
               accessTokenFormat: 'jwt',
               audience: API_AUDIENCE,
-              scope: ctx.oidc.client?.scope || 'read',
+              scope: clientScope,
             };
           }
 
@@ -343,17 +364,15 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
               sub: user.id,
             };
 
+            const profile = profileOf(user);
             if (scope.includes('profile')) {
-              claims.name =
-                user.fullName ||
-                user.username ||
-                `${user.firstName || ''} ${user.lastName || ''}`.trim();
-              claims.picture = user.avatar;
+              claims.name = profile.name;
+              claims.picture = profile.picture;
             }
 
             if (scope.includes('email')) {
-              claims.email = user.email;
-              claims.email_verified = !!user.emailVerifiedAt;
+              claims.email = profile.email;
+              claims.email_verified = profile.email_verified;
             }
 
             logProvider('Returning claims: %O', claims);
@@ -458,7 +477,7 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
     // arrives as `/oidc/jwks` and the provider answers 404.
     routes: { ...OIDC_ROUTES },
     // 3. Scopes definition
-    scopes: [...defaultScopes, ...openPlatformScopes(openPlatform)],
+    scopes: availableScopes,
 
     // 8. Token TTL
     ttl: {
@@ -472,7 +491,7 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
 
   const provider = new Provider(baseUrl, configuration);
   provider.proxy = true;
-  // Grants created before an issuer move keep answering with the old issuer.
+  // A grant from another issuer, such as the separate OIDC service, keeps answering with it.
   followRequestIssuer(provider);
 
   provider.use(stripOpenPlatformMetadata as Parameters<typeof provider.use>[0]);

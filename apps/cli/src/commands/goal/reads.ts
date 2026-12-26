@@ -1,33 +1,17 @@
 import { getTrpcClient } from '../../api/client';
+import { hasOperationToken } from '../../api/workspace';
+
+export { hasOperationToken };
 
 /**
- * Whether this process runs with a server-minted operation token (device and
- * gateway runs) rather than the user's own login. Operation tokens are refused
- * on ordinary routes, so commands that act for the running conversation pick
- * the operation-authenticated endpoint instead.
- */
-export const hasOperationToken = () => {
-  const injectedJwt = process.env.LOBEHUB_JWT;
-  if (!injectedJwt) return false;
-  try {
-    return (
-      JSON.parse(Buffer.from(injectedJwt.split('.')[1], 'base64url').toString()).purpose ===
-      'hetero-operation'
-    );
-  } catch {
-    return false;
-  }
-};
-
-/**
- * The Channel run this process acts for. A run token names its own; a person's own login (Lobot or
+ * The run whose Channel commands this process executes. A run token names its own; a person's own login (Lobot or
  * LobeHub desktop running the run's commands) names it with `LOBEHUB_OPERATION_ID`, which the
- * Channel procedures check is that person's running Channel run.
+ * server checks belongs to that person and supports the requested command.
  */
 export const channelRunOperationId = () =>
   hasOperationToken() ? undefined : process.env.LOBEHUB_OPERATION_ID?.trim() || undefined;
 
-/** Whether this process runs inside a Channel run: with its run token, or a login naming the run. */
+/** Whether to use run-scoped Channel procedures. The server determines which run kind this is. */
 export const inChannelRun = () => hasOperationToken() || !!channelRunOperationId();
 
 /**

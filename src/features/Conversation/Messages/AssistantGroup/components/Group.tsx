@@ -1,7 +1,7 @@
 import { Flexbox } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
-import { Fragment, memo, useMemo } from 'react';
+import { Fragment, memo, useEffect, useMemo } from 'react';
 
 import ContentLoading from '@/features/Conversation/Messages/components/ContentLoading';
 import { useChatStore } from '@/store/chat';
@@ -25,6 +25,7 @@ import {
   isCollapsibleWorkflowSegment,
   renderChainSegment,
 } from './renderChainSegment';
+import { chainContainsMessage, segmentsContainMessage } from './revealTarget';
 import type { GroupRenderSegment } from './segments';
 import {
   countAssistantLlmCalls,
@@ -74,7 +75,7 @@ const Group = memo<GroupChildrenProps>(
       () => [{ blocks, contentId, id }, ...(continuations ?? [])],
       [blocks, contentId, continuations, id],
     );
-    const [isCollapsed, generatingFlags] = useConversationStore(
+    const [isCollapsed, generatingFlags, toggleMessageCollapsed] = useConversationStore(
       (s) => [
         messageStateSelectors.isMessageCollapsed(id)(s),
         chains.map(
@@ -82,9 +83,22 @@ const Group = memo<GroupChildrenProps>(
             messageStateSelectors.isAssistantGroupItemGenerating(chain.id)(s) ||
             messageStateSelectors.isMessageCreating(chain.id)(s),
         ),
+        s.toggleMessageCollapsed,
       ],
       isEqual,
     );
+    const groupRevealTarget = useConversationStore((s) =>
+      s.revealTarget &&
+      chains.some((chain) => chainContainsMessage(chain, s.revealTarget!.messageId))
+        ? s.revealTarget
+        : undefined,
+    );
+
+    useEffect(() => {
+      if (isCollapsed && groupRevealTarget) {
+        void toggleMessageCollapsed(id, false);
+      }
+    }, [groupRevealTarget, id, isCollapsed, toggleMessageCollapsed]);
     // A running op whose visible output already ended (`visible_output_end` →
     // `metadata.visibleLoadingDone`) only has terminal bookkeeping left
     // (server-side persistence, agent_runtime_end, completeRun). Treating it as
@@ -174,6 +188,7 @@ const Group = memo<GroupChildrenProps>(
       disableEditing,
       enableProcessFold,
       messageIndex,
+      revealTarget: groupRevealTarget,
     };
 
     const renderChain = (
@@ -243,10 +258,14 @@ const Group = memo<GroupChildrenProps>(
       // summarizing the same work. Show its steps directly; with several
       // workflows split by narration, their summary rows still group the steps.
       const bareWorkflow = segments.filter(isCollapsibleWorkflowSegment).length === 1;
+      const shouldRevealFold =
+        groupRevealTarget !== undefined &&
+        segmentsContainMessage(segments, groupRevealTarget.messageId);
       return (
         <ProcessFold
           durationText={durationMs >= 1000 ? formatReasoningDuration(durationMs) : undefined}
           key={view.id}
+          revealNonce={shouldRevealFold ? groupRevealTarget.nonce : undefined}
           stepCount={countAssistantLlmCalls(view.segments)}
         >
           <Flexbox gap={8}>

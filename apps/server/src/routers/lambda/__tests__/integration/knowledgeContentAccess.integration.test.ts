@@ -4,10 +4,10 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { GET } from '@/app/(backend)/f/[id]/route';
 import { createPGlite, readPGliteSnapshot } from '@/database/core/pgliteSnapshot';
 import * as schema from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { GET } from '@/server/routeHandlers/f/[id]/route';
 import { resolveEnterpriseContentScopes } from '@/server/services/enterpriseKnowledge/contentAccess';
 import { KnowledgeBaseSearchService } from '@/server/services/knowledgeBase';
 import { attachmentsRuntime } from '@/server/services/toolExecution/serverRuntimes/attachments';
@@ -15,6 +15,7 @@ import { knowledgeBaseRuntime } from '@/server/services/toolExecution/serverRunt
 import type * as workspacePermission from '@/server/services/workspacePermission';
 
 import { chunkRouter } from '../../chunk';
+import { fileRouter } from '../../file';
 
 const boundary = vi.hoisted(() => ({
   db: undefined as LobeChatDatabase | undefined,
@@ -749,6 +750,18 @@ describe('knowledge content read boundaries', () => {
     expect(
       (await contents(owner, ['docs_content_workspace'], 'content-workspace'))[0].content,
     ).toBe('restricted text');
+  });
+
+  it('leaves makers of no-browse content out of the creator filter options', async () => {
+    const members = async (userId: string) => {
+      const { users } = await fileRouter
+        .createCaller({ userId, workspaceId: 'content-workspace' })
+        .resourceCreators({ filesOnly: true });
+      return users.map(({ id }) => id);
+    };
+
+    expect(await members(owner)).toEqual([owner]);
+    expect(await members(viewer)).toEqual([]);
   });
 
   it('lets an agent read a No-access knowledge base a browser mounted, never a self-mount', async () => {

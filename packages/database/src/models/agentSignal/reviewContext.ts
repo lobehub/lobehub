@@ -1,5 +1,5 @@
 import { INBOX_SESSION_ID } from '@lobechat/const';
-import { and, count, desc, eq, gte, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gte, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
 import {
@@ -8,6 +8,7 @@ import {
   documents,
   messagePlugins,
   messages,
+  operationAnalyses,
   topics,
   userMemories,
 } from '../../schemas';
@@ -211,6 +212,38 @@ export class AgentSignalReviewContextModel {
       .groupBy(messagePlugins.identifier, messagePlugins.apiName)
       .orderBy(desc(sql`COUNT(${messagePlugins.id})`))
       .limit(20);
+  };
+
+  /**
+   * Lists how the user received the agent's turns in the window, newest first, as judged on the
+   * user's next message (`operation_analyses`). Empty for users without Labs → Self-evolving:
+   * their turns are not judged.
+   */
+  listFeedbackActivity = (options: ListAgentSignalActivityWindowOptions) => {
+    return this.db
+      .select({
+        confidence: operationAnalyses.confidence,
+        evidence: operationAnalyses.evidence,
+        fault: operationAnalyses.fault,
+        judgedAt: operationAnalyses.updatedAt,
+        reason: operationAnalyses.reason,
+        result: operationAnalyses.result,
+        targetMessageId: operationAnalyses.targetMessageId,
+        topicId: operationAnalyses.topicId,
+        triggerMessageId: operationAnalyses.triggerMessageId,
+      })
+      .from(operationAnalyses)
+      .where(
+        and(
+          this.ws(operationAnalyses),
+          eq(operationAnalyses.agentId, options.agentId),
+          isNotNull(operationAnalyses.result),
+          gte(operationAnalyses.updatedAt, options.windowStart),
+          lte(operationAnalyses.updatedAt, options.windowEnd),
+        ),
+      )
+      .orderBy(desc(operationAnalyses.updatedAt))
+      .limit(200);
   };
 
   /** Lists review-window agent document activity for nightly self-iteration context. */

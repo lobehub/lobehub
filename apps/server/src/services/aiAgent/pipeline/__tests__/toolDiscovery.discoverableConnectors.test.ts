@@ -15,6 +15,9 @@ const explicitConnectorInput = (toolId: string) => ({
   toolIds: [toolId],
 });
 
+vi.mock('@/business/server/agent-share/gate', () =>
+  import('@/server/services/aiAgent/shareGate/testSlots').then((m) => m.shareGateSlot()),
+);
 vi.mock('@/business/client/model-bank/loadModels', () => ({
   loadModels: vi.fn().mockResolvedValue([]),
 }));
@@ -509,7 +512,10 @@ describe('discoverTools — custom MCP connector discovery', () => {
       vi.mocked(scheduleStaleConnectorToolsRefresh).mockClear();
 
       const result = await run({
-        shareGate: shareGateFor([{ identifier: 'lobe-calculator' }, { identifier: 'other-mcp' }]),
+        shareGate: shareGateFor([
+          { identifier: 'builtin-calculator' },
+          { identifier: 'other-mcp' },
+        ]),
       });
 
       expect(result.toolManifestMap[YINGMI]).toBeUndefined();

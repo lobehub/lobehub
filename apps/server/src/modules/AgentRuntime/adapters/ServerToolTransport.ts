@@ -209,6 +209,7 @@ export class ServerToolTransport implements ToolTransport {
           expectedBinding: context.state.binding?.executionBinding,
           grantedToolIds,
           includeShareVisitor: !!this.ctx.agentShareVisitor,
+          isolatedVisitorUserId: context.state.principal?.actor?.isolatedVisitorUserId,
         });
       let toolCallMocked = false;
 
@@ -336,6 +337,7 @@ export class ServerToolTransport implements ToolTransport {
               // Share-visitor marker: lets `BuiltinToolsExecutor.execute`
               // re-apply the share data-tool gate at the actual dispatch site.
               agentShareVisitor: this.ctx.agentShareVisitor,
+              isolatedVisitorUserId: context.state.principal?.actor?.isolatedVisitorUserId,
               billingAgentId: this.ctx.billingAgentId,
               ...(agentVisibility !== undefined && { agentVisibility }),
               // Assistant message owning this tool call (≠ source user message).
@@ -374,8 +376,10 @@ export class ServerToolTransport implements ToolTransport {
               memoryEffort: context.state.world?.agent?.chatConfig?.memory?.effort,
               memoryToolPermission: context.state.world?.agent?.chatConfig?.memory?.toolPermission,
               messageId: context.state.origin?.sourceMessageId,
+              model: context.state.modelRuntimeConfig?.model,
               operationId,
               projectId: context.state.origin?.projectId,
+              provider: context.state.modelRuntimeConfig?.provider,
               projectSkills: resolveRunProjectSkills(
                 context.state.plan,
                 context.state.discoveredAgentFiles,

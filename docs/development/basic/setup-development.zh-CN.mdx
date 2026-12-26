@@ -69,14 +69,14 @@ pnpm i
 # Docker 服务配置
 cp docker-compose/dev/.env.example docker-compose/dev/.env
 
-# Next.js 开发服务器配置
+# 应用服务端配置
 cp .env.example.development .env
 ```
 
 根据需要编辑这些文件：
 
 - `docker-compose/dev/.env` - Docker 服务配置（PostgreSQL、Redis、RustFS、SearXNG）
-- `.env` - Next.js 开发服务器配置（数据库连接、S3 存储、认证等）
+- `.env` - 应用服务端配置（数据库连接、S3 存储、认证等）
 
 #### 4. 启动 Docker 服务
 
@@ -116,6 +116,8 @@ pnpm db:migrate
 ```bash
 bun run dev
 ```
+
+该命令会同时启动 Hono 服务端（端口 3010）和 SPA 的 Vite 开发服务器。
 
 现在，你可以在浏览器中打开 `http://localhost:3010`，你应该能看到 LobeHub 的欢迎页面。这表明你已经成功地设置了开发环境。
 

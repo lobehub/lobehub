@@ -1,17 +1,20 @@
 #include <napi.h>
 
+#import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 
 #include <cmath>
 #include <memory>
 #include <string>
 
+#import "Cursor.h"
 #import "DisplayInput.h"
 #import "DisplaySource.h"
 #import "WindowList.h"
 #import "OpusEncoder.h"
 #import "Pasteboard.h"
 #import "ProcessTapSource.h"
+#import "ScreenLock.h"
 #import "SimulatorHID.h"
 #import "SimulatorSource.h"
 #import "VideoEncoder.h"
@@ -284,6 +287,7 @@ class SimulatorInput : public Napi::ObjectWrap<SimulatorInput> {
                                         InstanceMethod("touch", &SimulatorInput::Touch),
                                         InstanceMethod("button", &SimulatorInput::Button),
                                         InstanceMethod("key", &SimulatorInput::Key),
+                                        InstanceMethod("hinge", &SimulatorInput::Hinge),
                                         InstanceMethod("close", &SimulatorInput::Close),
                                     });
     exports.Set("SimulatorInput", fn);
@@ -318,7 +322,7 @@ class SimulatorInput : public Napi::ObjectWrap<SimulatorInput> {
     eventTsfn_.Release();
   }
 
-  // touch(phase: 'down'|'move'|'up', points: {x, y}[])
+  // touch(phase: 'down'|'move'|'up', points: {x, y}[], screenId?)
   Napi::Value Touch(const Napi::CallbackInfo &info) {
     if (closed_ || info.Length() < 2 || !info[0].IsString() || !info[1].IsArray()) return info.Env().Undefined();
     std::string phaseName = info[0].As<Napi::String>().Utf8Value();
@@ -331,7 +335,15 @@ class SimulatorInput : public Napi::ObjectWrap<SimulatorInput> {
       Napi::Object point = item.As<Napi::Object>();
       points.push_back({GetNumber(point, "x", 0), GetNumber(point, "y", 0)});
     }
-    hid_->Touch(phase, std::move(points));
+    uint32_t screenId = info.Length() > 2 && info[2].IsNumber() ? info[2].As<Napi::Number>().Uint32Value() : 0;
+    hid_->Touch(phase, std::move(points), screenId);
+    return info.Env().Undefined();
+  }
+
+  // hinge(degrees)
+  Napi::Value Hinge(const Napi::CallbackInfo &info) {
+    if (!closed_ && info.Length() > 0 && info[0].IsNumber())
+      hid_->Hinge(info[0].As<Napi::Number>().DoubleValue());
     return info.Env().Undefined();
   }
 
@@ -542,13 +554,18 @@ Napi::Value ListWindowsJs(const Napi::CallbackInfo &info) {
   return out;
 }
 
-// windowFrame(id): { x, y, width, height } in global points, or null once the window is gone.
+// Fetch the title only for the periodic check, never for each pointer event.
 Napi::Value WindowFrameJs(const Napi::CallbackInfo &info) {
   Napi::Env env = info.Env();
   CGRect frame;
-  if (info.Length() < 1 || !info[0].IsNumber() || !WindowFrame(info[0].As<Napi::Number>().Uint32Value(), &frame))
+  std::optional<std::string> title;
+  const bool includeTitle = info.Length() > 1 && info[1].ToBoolean().Value();
+  if (info.Length() < 1 || !info[0].IsNumber() ||
+      !WindowFrame(info[0].As<Napi::Number>().Uint32Value(), &frame, includeTitle ? &title : nullptr))
     return env.Null();
-  return FrameToJs(env, frame);
+  Napi::Object result = FrameToJs(env, frame);
+  if (title) result.Set("title", *title);
+  return result;
 }
 
 // focusWindow(id): whether the window was raised with its app brought to the front.
@@ -558,29 +575,41 @@ Napi::Value FocusWindowJs(const Napi::CallbackInfo &info) {
   return Napi::Boolean::New(env, FocusWindow(info[0].As<Napi::Number>().Uint32Value()));
 }
 
-// readPasteboard(name?): { mime, data } or null.
+std::string PasteboardName(const Napi::CallbackInfo &info, size_t index) {
+  return info.Length() > index && info[index].IsString() ? info[index].As<Napi::String>().Utf8Value() : "";
+}
+
+// readPasteboard(name?), readSyncablePasteboard(name?): { mime, data } or null.
+template <bool (*Read)(const std::string &, PasteboardContent *)>
 Napi::Value ReadPasteboardJs(const Napi::CallbackInfo &info) {
   Napi::Env env = info.Env();
-  std::string name = info.Length() > 0 && info[0].IsString() ? info[0].As<Napi::String>().Utf8Value() : "";
   PasteboardContent content;
-  if (!ReadPasteboard(name, &content)) return env.Null();
+  if (!Read(PasteboardName(info, 0), &content)) return env.Null();
   Napi::Object out = Napi::Object::New(env);
   out.Set("mime", content.mime);
   out.Set("data", ToBuffer(env, content.data));
   return out;
 }
 
-// writePasteboard(mime, data, name?): whether it was written.
+Napi::Value PasteboardChangeCountJs(const Napi::CallbackInfo &info) {
+  return Napi::Number::New(info.Env(), PasteboardChangeCount(PasteboardName(info, 0)));
+}
+
+Napi::Value PasteboardReadsSilentlyJs(const Napi::CallbackInfo &info) {
+  return Napi::Boolean::New(info.Env(), PasteboardReadsSilently(PasteboardName(info, 0)));
+}
+
+// writePasteboard(mime, data, name?, currentHostOnly?): whether it was written.
 Napi::Value WritePasteboardJs(const Napi::CallbackInfo &info) {
   Napi::Env env = info.Env();
   if (info.Length() < 2 || !info[0].IsString() || !info[1].IsTypedArray()) {
-    Napi::TypeError::New(env, "writePasteboard(mime, data, name?)").ThrowAsJavaScriptException();
+    Napi::TypeError::New(env, "writePasteboard(mime, data, name?, currentHostOnly?)").ThrowAsJavaScriptException();
     return env.Undefined();
   }
   Napi::Uint8Array data = info[1].As<Napi::Uint8Array>();
-  std::string name = info.Length() > 2 && info[2].IsString() ? info[2].As<Napi::String>().Utf8Value() : "";
-  return Napi::Boolean::New(
-      env, WritePasteboard(name, info[0].As<Napi::String>().Utf8Value(), data.Data(), data.ByteLength()));
+  bool current_host_only = info.Length() > 3 && info[3].ToBoolean().Value();
+  return Napi::Boolean::New(env, WritePasteboard(PasteboardName(info, 2), info[0].As<Napi::String>().Utf8Value(),
+                                                 data.Data(), data.ByteLength(), current_host_only));
 }
 
 // displayPermissions(): what this process holds, checked without prompting.
@@ -601,6 +630,49 @@ Napi::Value RequestDisplayPermissions(const Napi::CallbackInfo &info) {
   return out;
 }
 
+Napi::Value ScreenLockedJs(const Napi::CallbackInfo &info) {
+  return Napi::Boolean::New(info.Env(), IsScreenLocked());
+}
+
+Napi::Value DisplayAsleepJs(const Napi::CallbackInfo &info) {
+  return Napi::Boolean::New(info.Env(), CGDisplayIsAsleep(CGMainDisplayID()));
+}
+
+Napi::Value DeclareUserActivityJs(const Napi::CallbackInfo &info) {
+  return Napi::Boolean::New(info.Env(), DeclareUserActivity());
+}
+
+Napi::Value TypeTextJs(const Napi::CallbackInfo &info) {
+  if (info.Length() > 0 && info[0].IsString()) TypeText(info[0].As<Napi::String>().Utf8Value());
+  return info.Env().Undefined();
+}
+
+Napi::Value TapKeyJs(const Napi::CallbackInfo &info) {
+  if (info.Length() > 0 && info[0].IsNumber()) TapKey((uint16_t)info[0].As<Napi::Number>().Uint32Value());
+  return info.Env().Undefined();
+}
+
+// currentCursor(knownHash?): { hash, hotX, hotY, width, height, png? } in points; png only when the
+// shape differs from knownHash. null when no cursor can be read.
+Napi::Value CurrentCursorJs(const Napi::CallbackInfo &info) {
+  Napi::Env env = info.Env();
+  std::string known = info.Length() > 0 && info[0].IsString() ? info[0].As<Napi::String>().Utf8Value() : "";
+  CursorShape shape;
+  if (!ReadCurrentCursor(known, &shape)) return env.Null();
+  Napi::Object out = Napi::Object::New(env);
+  out.Set("hash", shape.hash);
+  out.Set("hotX", shape.hotX);
+  out.Set("hotY", shape.hotY);
+  out.Set("width", shape.width);
+  out.Set("height", shape.height);
+  if (!shape.png.empty()) out.Set("png", Napi::Buffer<uint8_t>::Copy(env, shape.png.data(), shape.png.size()));
+  return out;
+}
+
+Napi::Value LockScreenJs(const Napi::CallbackInfo &info) {
+  return Napi::Boolean::New(info.Env(), LockScreen());
+}
+
 }  // namespace
 
 Napi::Object Init(Napi::Env env, Napi::Object exports) {
@@ -614,8 +686,18 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   exports.Set("focusWindow", Napi::Function::New(env, FocusWindowJs));
   exports.Set("displayPermissions", Napi::Function::New(env, DisplayPermissions));
   exports.Set("requestDisplayPermissions", Napi::Function::New(env, RequestDisplayPermissions));
-  exports.Set("readPasteboard", Napi::Function::New(env, ReadPasteboardJs));
+  exports.Set("readPasteboard", Napi::Function::New(env, ReadPasteboardJs<ReadPasteboard>));
+  exports.Set("readSyncablePasteboard", Napi::Function::New(env, ReadPasteboardJs<ReadSyncablePasteboard>));
+  exports.Set("pasteboardChangeCount", Napi::Function::New(env, PasteboardChangeCountJs));
+  exports.Set("pasteboardReadsSilently", Napi::Function::New(env, PasteboardReadsSilentlyJs));
   exports.Set("writePasteboard", Napi::Function::New(env, WritePasteboardJs));
+  exports.Set("screenLocked", Napi::Function::New(env, ScreenLockedJs));
+  exports.Set("displayAsleep", Napi::Function::New(env, DisplayAsleepJs));
+  exports.Set("declareUserActivity", Napi::Function::New(env, DeclareUserActivityJs));
+  exports.Set("typeText", Napi::Function::New(env, TypeTextJs));
+  exports.Set("tapKey", Napi::Function::New(env, TapKeyJs));
+  exports.Set("lockScreen", Napi::Function::New(env, LockScreenJs));
+  exports.Set("currentCursor", Napi::Function::New(env, CurrentCursorJs));
   return exports;
 }
 

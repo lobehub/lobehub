@@ -16,7 +16,9 @@ export const BROWSER_MCP_PREFIX = 'mcp__lobe_cc__';
  */
 const TOOL_TO_API = {
   browser_click: 'click',
+  browser_close_tab: 'closeTab',
   browser_fill: 'fill',
+  browser_list_tabs: 'listTabs',
   browser_navigate: 'navigate',
   browser_press: 'press',
   browser_read_page: 'readPage',
@@ -24,6 +26,7 @@ const TOOL_TO_API = {
   browser_scroll: 'scroll',
   browser_set_viewport: 'setViewport',
   browser_snapshot: 'snapshot',
+  browser_switch_tab: 'switchTab',
 } as const;
 
 export type BrowserMcpApi = (typeof TOOL_TO_API)[keyof typeof TOOL_TO_API];
@@ -47,16 +50,17 @@ export const isBrowserMcpApiName = (apiName: string): boolean => !!parseBrowserM
  * keys — so a locale that hasn't been filled in yet still reads as a sentence
  * instead of `mcp__lobe_cc__browser_read_page`.
  *
- * Past tense, because every surface these appear on reports what the agent has
- * already done: the inspector row of a finished call and the collapsed summary
- * ("Ran 6 steps · Opened page, Captured screenshot"). An imperative ("Open
+ * Past tense for a finished call, because the row reports what the agent has
+ * already done; a call still in progress reads RUNNING_API_LABELS. An imperative ("Open
  * page") reads as a button the user is being offered. The wire names also leak
  * their implementation — `snapshot` returns the accessibility tree — so the
  * label says what the agent got out of it instead.
  */
 const API_LABELS: Record<BrowserMcpApi, string> = {
   click: 'Clicked element',
+  closeTab: 'Closed tab',
   fill: 'Filled input',
+  listTabs: 'Listed tabs',
   navigate: 'Opened page',
   press: 'Pressed key',
   readPage: 'Read page text',
@@ -64,12 +68,29 @@ const API_LABELS: Record<BrowserMcpApi, string> = {
   scroll: 'Scrolled page',
   setViewport: 'Set viewport',
   snapshot: 'Read page elements',
+  switchTab: 'Switched tab',
 };
 
-export const browserMcpLabelKey = (api: BrowserMcpApi): string =>
-  `workingPanel.browser.tool.${api}`;
+const RUNNING_API_LABELS: Record<BrowserMcpApi, string> = {
+  click: 'Clicking element',
+  closeTab: 'Closing tab',
+  fill: 'Filling input',
+  listTabs: 'Listing tabs',
+  navigate: 'Opening page',
+  press: 'Pressing key',
+  readPage: 'Reading page text',
+  screenshot: 'Capturing screenshot',
+  scroll: 'Scrolling page',
+  setViewport: 'Setting viewport',
+  snapshot: 'Reading page elements',
+  switchTab: 'Switching tab',
+};
 
-export const browserMcpLabelFallback = (api: BrowserMcpApi): string => API_LABELS[api];
+export const browserMcpLabelKey = (api: BrowserMcpApi, isRunning?: boolean): string =>
+  `workingPanel.browser.${isRunning ? 'toolRunning' : 'tool'}.${api}`;
+
+export const browserMcpLabelFallback = (api: BrowserMcpApi, isRunning?: boolean): string =>
+  (isRunning ? RUNNING_API_LABELS : API_LABELS)[api];
 
 /** Translate one `chat`-namespace key with its English fallback. */
 export type BrowserMcpTranslate = (key: string, defaultValue: string) => string;
@@ -82,8 +103,9 @@ export type BrowserMcpTranslate = (key: string, defaultValue: string) => string;
 export const formatBrowserMcpShortLabel = (
   apiName: string,
   translate: BrowserMcpTranslate,
+  isRunning?: boolean,
 ): string | null => {
   const api = parseBrowserMcpApi(apiName);
   if (!api) return null;
-  return translate(browserMcpLabelKey(api), browserMcpLabelFallback(api));
+  return translate(browserMcpLabelKey(api, isRunning), browserMcpLabelFallback(api, isRunning));
 };

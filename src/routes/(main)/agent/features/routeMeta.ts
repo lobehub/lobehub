@@ -1,3 +1,4 @@
+import { SkillsIcon } from '@lobehub/ui/icons';
 import {
   ChartColumnBigIcon,
   CpuIcon,
@@ -17,7 +18,6 @@ import {
   RadioTowerIcon,
   ScrollTextIcon,
   Share2Icon,
-  SparklesIcon,
   UsersIcon,
   WebhookIcon,
   WrenchIcon,
@@ -35,6 +35,7 @@ import AgentConversationLayoutSkeleton from '@/components/Skeleton/Conversation/
 import ConversationLayoutSkeleton from '@/components/Skeleton/Conversation/Layout';
 import ReadOnlyConversationSkeleton from '@/components/Skeleton/Conversation/ReadOnly';
 import ProfileSkeleton from '@/components/Skeleton/Profile';
+import SkillPageSkeleton from '@/components/Skeleton/SkillPage';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
 import TopicsSkeleton from '@/components/Skeleton/Topics';
 import { goalsRouteMeta } from '@/features/AgentGoals/routeMeta';
@@ -75,6 +76,11 @@ const KnowledgeDynamicMeta = lazy(() =>
 const CredentialsDynamicMeta = lazy(() =>
   import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
     default: module.CredentialsDynamicMeta,
+  })),
+);
+const AgentSkillDetailDynamicMeta = lazy(() =>
+  import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
+    default: module.AgentSkillDetailDynamicMeta,
   })),
 );
 const SkillsDynamicMeta = lazy(() =>
@@ -187,9 +193,6 @@ export const agentShareVisitorTopicRouteMeta = routeMeta({
   titleKey: 'navigation.topics',
 });
 
-/** A Channel run topic, read-only beside the Agent sidebar; titled like a visitor topic. */
-export const agentChannelRunTopicRouteMeta = agentShareVisitorTopicRouteMeta;
-
 export const topicsRouteMeta = routeMeta({
   DynamicMeta: TopicsDynamicMeta,
   icon: MessagesSquareIcon,
@@ -220,8 +223,15 @@ export const agentKnowledgeRouteMeta = routeMeta({
 
 export const agentSkillsRouteMeta = routeMeta({
   DynamicMeta: SkillsDynamicMeta,
-  icon: SparklesIcon,
+  icon: SkillsIcon,
   Skeleton: ProfileSkeleton,
+  titleKey: 'navigation.skills',
+});
+
+export const agentSkillDetailRouteMeta = routeMeta({
+  DynamicMeta: AgentSkillDetailDynamicMeta,
+  icon: SkillsIcon,
+  Skeleton: SkillPageSkeleton,
   titleKey: 'navigation.skills',
 });
 

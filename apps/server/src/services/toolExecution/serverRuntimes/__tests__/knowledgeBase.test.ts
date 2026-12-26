@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   assertContentsNotInRestrictedKnowledgeBase: vi.fn(),
   assertKnowledgeBaseBrowsable: vi.fn(),
   deleteWithFiles: vi.fn(),
+  findAgentSpaceId: vi.fn(),
   findFile: vi.fn(),
   getFileAccessUrl: vi.fn(),
   getKnowledgeBaseIdsMountedByBrowsers: vi.fn(),
@@ -29,6 +30,17 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/database/models/agent', () => ({
   AgentModel: vi.fn().mockImplementation(function () {
     return { getAgentAssignedKnowledge: mocks.getAgentAssignedKnowledge };
+  }),
+}));
+
+vi.mock('@/database/repositories/agentSpace', () => ({
+  AgentSpaceRepository: vi.fn().mockImplementation(function () {
+    return {
+      adopt: vi.fn().mockResolvedValue(0),
+      findAgentId: vi.fn(),
+      findId: mocks.findAgentSpaceId,
+      listFiledDocumentIds: vi.fn().mockResolvedValue([]),
+    };
   }),
 }));
 
@@ -100,6 +112,7 @@ const createRuntime = (context: Partial<ToolExecutionContext> = {}) =>
 describe('knowledgeBaseRuntime searchKnowledgeBase scope', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.findAgentSpaceId.mockResolvedValue(undefined);
     mocks.getEnabledKnowledgeBaseIds.mockResolvedValue([]);
     mocks.getEnabledKnowledgeBaseIdsForTask.mockResolvedValue([]);
   });
@@ -137,6 +150,33 @@ describe('knowledgeBaseRuntime searchKnowledgeBase scope', () => {
       expect.objectContaining({ knowledgeIds: ['kb_product'], query: 'launch checklist' }),
     );
     expect(result.content).toContain('No relevant files found');
+  });
+
+  it("searches the agent's own library along with the ones attached to it", async () => {
+    mocks.findAgentSpaceId.mockResolvedValue('kb-own');
+    mocks.getAgentAssignedKnowledge.mockResolvedValue({
+      files: [],
+      knowledgeBases: [{ enabled: true, id: 'kb-1' }],
+    });
+    mocks.semanticSearchForChat.mockResolvedValue({ chunks: [], documents: [], fileResults: [] });
+
+    await createRuntime().searchKnowledgeBase({ query: 'pricing' });
+
+    expect(mocks.semanticSearchForChat).toHaveBeenCalledWith(
+      expect.objectContaining({ knowledgeIds: ['kb-own', 'kb-1'] }),
+    );
+  });
+
+  it("never searches the agent's own library for a share visitor", async () => {
+    mocks.findAgentSpaceId.mockResolvedValue('kb-own');
+    mocks.getAgentAssignedKnowledge.mockResolvedValue({ files: [], knowledgeBases: [] });
+
+    await createRuntime({
+      agentShareVisitor: { shareId: 'share', visitorUserId: 'visitor' },
+    } as never).searchKnowledgeBase({ query: 'pricing' });
+
+    expect(mocks.findAgentSpaceId).not.toHaveBeenCalled();
+    expect(mocks.semanticSearchForChat).not.toHaveBeenCalled();
   });
 
   it('searches the project knowledge for an agent talking inside a project', async () => {
@@ -187,6 +227,7 @@ describe('knowledgeBaseRuntime createDocument', () => {
     expect(mocks.createDocument).toHaveBeenCalledWith(
       expect.objectContaining({
         content: '- ship it\n',
+        createdByAgentId: 'agt_research',
         editorData: expect.objectContaining({ root: expect.anything() }),
         title: 'Launch checklist',
       }),
@@ -214,7 +255,7 @@ describe('knowledgeBaseRuntime updateDocument', () => {
     }).updateDocument({ content: '- ship it\n- announce\n', documentId: 'docs_1' });
 
     expect(result.success).toBe(true);
-    expect(result.state).toEqual({ id: 'docs_1' });
+    expect(result.state).toMatchObject({ id: 'docs_1', knowledgeBaseId: 'kb_product' });
     expect(mocks.updateDocumentFromInput).toHaveBeenCalledWith(
       expect.objectContaining({ userId: 'user_alice' }),
       {

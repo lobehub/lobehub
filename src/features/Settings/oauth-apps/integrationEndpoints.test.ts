@@ -32,6 +32,19 @@ describe('getIntegrationEndpoints', () => {
     expect(endpoints[2].url).toBe('http://localhost:3010/oidc/device/auth');
   });
 
+  it('follows an issuer on a domain of its own, which has no /oidc', () => {
+    expect(getIntegrationEndpoints('https://id.example.com', 'web')).toEqual([
+      { key: 'issuer', url: 'https://id.example.com' },
+      { key: 'discovery', url: 'https://id.example.com/.well-known/openid-configuration' },
+      { key: 'authorization', url: 'https://id.example.com/auth' },
+      { key: 'token', url: 'https://id.example.com/token' },
+    ]);
+    expect(getIntegrationEndpoints('https://id.example.com')[2].url).toBe(
+      'https://id.example.com/device/auth',
+    );
+    expect(getRegistrationEndpoint('https://id.example.com')).toBe('https://id.example.com/reg');
+  });
+
   it('keeps the configured issuer verbatim, including a reverse-proxy path prefix', () => {
     const endpoints = getIntegrationEndpoints('https://example.com/lobe/oidc', 'web');
 

@@ -218,7 +218,7 @@ export interface ToolExecutionContext {
   agentId?: string;
   /**
    * Server-side "call agent member" runner, injected per tool call by the agent
-   * runtime for group orchestration. The `lobe-group-management` server tool
+   * runtime for group orchestration. The `builtin-group-management` server tool
    * calls `agentMember.run(...)` to fork member op(s) and returns a `deferred`
    * result; the member barrier backfills + resumes/finishes the parked supervisor.
    */
@@ -345,6 +345,8 @@ export interface ToolExecutionContext {
   groupId?: string | null;
   /** Eval trials must run on isolated Memory; set even when the scope is missing. */
   isEval?: boolean;
+  /** Bind this dispatch to the same isolated visitor topic as the parent run. */
+  isolatedVisitorUserId?: string;
   /** Whether this tool call is executing inside an isolated sub-agent run. */
   isSubAgent?: boolean;
   /**
@@ -371,6 +373,11 @@ export interface ToolExecutionContext {
   /** Source user message ID used by Agent Signal procedure suppression. */
   messageId?: string;
   /**
+   * Model driving this run (`state.modelRuntimeConfig.model`). Device commands
+   * export it as `LOBEHUB_MODEL`.
+   */
+  model?: string;
+  /**
    * Sink for a Work-registration intent produced as a side-effect inside a tool
    * runtime (e.g. the agentDocuments runtime, whose registration is decoupled
    * from the returned tool result). The builtin executor installs this collector
@@ -395,6 +402,11 @@ export interface ToolExecutionContext {
     name: string;
     source?: 'device' | 'project';
   }[];
+  /**
+   * Provider of {@link model} (`state.modelRuntimeConfig.provider`). Device
+   * commands export it as `LOBEHUB_PROVIDER`.
+   */
+  provider?: string;
   /** Root AI runtime operation ID used to aggregate artifacts produced by one run. */
   rootOperationId?: string;
   /**

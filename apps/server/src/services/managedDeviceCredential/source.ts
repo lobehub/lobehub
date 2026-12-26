@@ -1,3 +1,5 @@
+import { isDeviceUnlockCredKey } from '@lobechat/const/deviceUnlock';
+
 import { type CredentialVault, resolveCredentialVault } from '@/business/server/credentialVault';
 
 import { credentialScope } from './policy';
@@ -23,6 +25,7 @@ export const credentialSource = async (
   metadata: Record<string, unknown> | null | undefined,
   input: CredentialSourceInput,
 ): Promise<CredentialSource | null> => {
+  if (isDeviceUnlockCredKey(input.key)) return null;
   const vault = await resolveCredentialVault({ ...input, metadata });
   if (vault !== undefined) return vault;
   return { userId: input.userId, ...credentialScope(metadata, input.key) };

@@ -102,6 +102,11 @@ export const OAuthAppSchema = z
       .boolean()
       .describe('Whether a client secret has been issued. The secret itself is never returned.'),
     id: z.string().describe('The client id (`lca_…`).'),
+    issuer: z
+      .string()
+      .describe(
+        'The OIDC issuer to set the app up with. Its discovery document is at `<issuer>/.well-known/openid-configuration`.',
+      ),
     lastUsedAt: dateTimeSchema.nullable(),
     logoUri: z.string().nullable(),
     name: z.string(),

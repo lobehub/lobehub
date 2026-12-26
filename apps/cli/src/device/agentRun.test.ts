@@ -661,3 +661,38 @@ describe('spawnHeteroAgentRun Codex account routing', () => {
     expect(childEnv).not.toHaveProperty('OPENAI_API_KEY');
   });
 });
+
+describe('spawnHeteroAgentRun brainExec session pre-seeding', () => {
+  it('forwards brainExec in stdin payload', async () => {
+    vi.mocked(statSync).mockReturnValue(asDirectory);
+    const child = makeFakeChild();
+    spawnMock.mockReturnValue(child);
+
+    const pending = spawnHeteroAgentRun({
+      ...baseParams,
+      brainExec: {
+        deviceName: 'MacBook Pro',
+        handDeviceId: 'dev_hand_1',
+        handDeviceWorkspaceId: 'ws_1',
+        handWorkingDirectory: '/Users/dev/repo',
+        mode: 'local-system',
+      },
+    });
+    await vi.waitFor(() => expect(spawnMock).toHaveBeenCalled());
+    child.emit('spawn');
+    expect(await pending).toEqual({ status: 'accepted' });
+
+    const written = vi
+      .mocked(child.stdin.write)
+      .mock.calls.map(([c]) => String(c))
+      .join('');
+    const parsed = JSON.parse(written);
+    expect(parsed.brainExec).toEqual({
+      deviceName: 'MacBook Pro',
+      handDeviceId: 'dev_hand_1',
+      handDeviceWorkspaceId: 'ws_1',
+      handWorkingDirectory: '/Users/dev/repo',
+      mode: 'local-system',
+    });
+  });
+});

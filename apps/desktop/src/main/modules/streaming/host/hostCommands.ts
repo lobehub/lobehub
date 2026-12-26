@@ -2,16 +2,21 @@ import type { IceServerInput } from '../transport/iceServers';
 import type { SignalMessage } from '../transport/signaling';
 
 export type PublishingSource =
-  { kind: 'display' } | { kind: 'simulator'; name: string } | { kind: 'window'; name: string };
+  | { kind: 'display' }
+  | { kind: 'android'; name: string }
+  | { kind: 'simulator'; name: string }
+  | { kind: 'window'; name: string };
 
 /** Commands the main process sends to the stream host utility process over its parentPort. */
 export type HostCommand =
   | { type: 'attach-viewer' }
-  /** Publisher and viewer in one process over localhost (M0 harness). */
+  /** Publisher and viewer in one process over localhost: this Mac's own Simulators. */
   | { type: 'start-loopback' }
   /** One end of a real session; signaling flows through the main process and Device Gateway. */
   | {
       iceServers: IceServerInput[];
+      /** Viewer role: connect through TURN only and log what the relay answers. */
+      relayOnly?: boolean;
       role: 'publisher' | 'viewer';
       type: 'start';
       /** Viewer role: the credential this publisher issued earlier, presented in the hello. */
@@ -32,6 +37,7 @@ export type HostEvent =
   | { credential?: string; requestId: number; type: 'consent-request'; viewerName: string }
   /** Publisher role: who is watching and what, for the streaming indicator. */
   | { source?: PublishingSource; type: 'publishing'; viewerName: string }
+  | { type: 'local-network-blocked' }
   /** Viewer role: the publisher allowed this device unattended access; keep the credential. */
   | { credential: string; type: 'unattended-credential' }
   /** Synthesized by the main process when the utility process exits (crash or `stop`). */

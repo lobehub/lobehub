@@ -26,6 +26,7 @@ export { MessageContentProcessor } from './MessageContent';
 export { PlaceholderMessageFilterProcessor } from './PlaceholderMessageFilter';
 export {
   buildPlaceholderGenerators,
+  ConversationLiteralGuardProcessor,
   formatPlaceholderValues,
   HYDRATED_TOOL_RESULTS,
   PlaceholderVariablesProcessor,

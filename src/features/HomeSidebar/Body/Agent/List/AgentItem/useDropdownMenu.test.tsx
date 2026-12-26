@@ -14,6 +14,12 @@ const mocks = vi.hoisted(() => ({
   canManageSettings: false,
   myPinnedIds: [] as string[],
   recommendedIds: [] as string[],
+  registryLabels: [] as Array<{
+    archived?: boolean;
+    color?: string | null;
+    id: string;
+    name: string;
+  }>,
   confirmModal: vi.fn(),
   confirmRemoveAgent: vi.fn(),
   copyToClipboard: vi.fn(),
@@ -121,7 +127,7 @@ vi.mock('@/store/home', () => ({
 
 vi.mock('@/store/home/selectors', () => ({
   agentLabelSelectors: {
-    allLabels: () => [],
+    allLabels: () => mocks.registryLabels,
   },
   homeAgentListSelectors: {
     agentGroups: () => [],
@@ -180,13 +186,17 @@ const getMenuItem = (
 };
 
 type PublicAgentMenuOptions = Partial<
-  Pick<Parameters<typeof useAgentDropdownMenu>[0], 'id' | 'labelsEnabled' | 'pinned' | 'visibility'>
+  Pick<
+    Parameters<typeof useAgentDropdownMenu>[0],
+    'id' | 'labels' | 'labelsEnabled' | 'pinned' | 'visibility'
+  >
 >;
 
 const renderPublicAgentMenu = (
   userId: string,
   {
     id = 'agent-1',
+    labels,
     labelsEnabled,
     pinned = false,
     visibility = 'public',
@@ -196,6 +206,7 @@ const renderPublicAgentMenu = (
     useAgentDropdownMenu({
       group: undefined,
       id,
+      ...(labels === undefined ? {} : { labels }),
       ...(labelsEnabled === undefined ? {} : { labelsEnabled }),
       openCreateGroupModal: vi.fn(),
       pinned,
@@ -217,6 +228,7 @@ describe('useAgentDropdownMenu', () => {
     mocks.canManageSettings = false;
     mocks.myPinnedIds = [];
     mocks.recommendedIds = [];
+    mocks.registryLabels = [];
   });
 
   describe('workspace pins', () => {
@@ -331,6 +343,62 @@ describe('useAgentDropdownMenu', () => {
     const { result } = renderPublicAgentMenu('creator-1', { labelsEnabled: true });
 
     expect(getMenuKeys(result.current())).toContain('labels');
+  });
+
+  it('renders label submenu items as native-safe checkbox items with a single color dot in the icon slot', async () => {
+    mocks.registryLabels = [
+      { color: '#3b82f6', id: 'lbl-1', name: 'Branding & 设计' },
+      { color: '#f59e0b', id: 'lbl-2', name: 'Benchmark' },
+    ];
+
+    const { result } = renderPublicAgentMenu('creator-1', {
+      labels: [{ color: '#3b82f6', id: 'lbl-1', name: 'Branding & 设计' }],
+      labelsEnabled: true,
+    });
+
+    const items = result.current() ?? [];
+    expect(canGoNative(items)).toBe(true);
+
+    const labelsSubmenu = items.find(
+      (item) => item && typeof item === 'object' && 'key' in item && item.key === 'labels',
+    ) as { children?: Array<Record<string, unknown>> } | undefined;
+    const assigned = labelsSubmenu?.children?.find((child) => child.key === 'label-lbl-1');
+    const unassigned = labelsSubmenu?.children?.find((child) => child.key === 'label-lbl-2');
+
+    // Regression: packing a check slot + dot inside the 14px `.lobe-menu-icon`
+    // overflowed into the margin and jammed the dot against the label text.
+    // Using `type: 'checkbox'` keeps only the 8px dot in `icon` and lets the
+    // menu component place the check indicator on the right, while
+    // `closeOnClick: true` prevents ContextMenu from staying open on a stale
+    // controlled snapshot (Base UI defaults CheckboxItem `closeOnClick` to false).
+    expect(assigned).toMatchObject({
+      checked: true,
+      closeOnClick: true,
+      key: 'label-lbl-1',
+      label: 'Branding & 设计',
+      type: 'checkbox',
+    });
+    expect(unassigned).toMatchObject({
+      checked: false,
+      closeOnClick: true,
+      key: 'label-lbl-2',
+      label: 'Benchmark',
+      type: 'checkbox',
+    });
+    const dotStyle = (assigned?.icon as { props?: { style?: Record<string, unknown> } })?.props
+      ?.style;
+    expect(dotStyle).toMatchObject({
+      background: '#3b82f6',
+      borderRadius: '50%',
+      height: 8,
+      width: 8,
+    });
+
+    await (unassigned?.onCheckedChange as (checked: boolean) => Promise<void>)(true);
+    expect(mocks.home.toggleAgentLabel).toHaveBeenCalledWith('agent-1', 'lbl-2', true);
+
+    await (assigned?.onCheckedChange as (checked: boolean) => Promise<void>)(false);
+    expect(mocks.home.toggleAgentLabel).toHaveBeenCalledWith('agent-1', 'lbl-1', false);
   });
 
   it('offers the Labels submenu on an agent the member cannot configure', () => {

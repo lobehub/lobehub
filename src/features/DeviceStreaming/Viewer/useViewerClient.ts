@@ -4,7 +4,10 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { electronStreamingService } from '@/services/electron/streaming';
+import { isMacOS } from '@/utils/platform';
 
+import { clipboardSyncPreference } from './client/clipboardSyncPreference';
+import { qualityPreference } from './client/qualityPreference';
 import { type ClipboardNotice, ViewerClient } from './client/ViewerClient';
 
 let client: ViewerClient | undefined;
@@ -14,6 +17,7 @@ let clipboardNotice: (notice: ClipboardNotice, detail?: string) => void = () => 
 export const readViewerParams = () => {
   const params = new URLSearchParams(location.search);
   return {
+    deviceId: params.get('device') ?? undefined,
     /** The streamed device's name. */
     name: params.get('name') ?? '',
     preferredUdid: params.get('udid') ?? undefined,
@@ -30,6 +34,8 @@ const getClient = () => {
   if (!client) {
     const params = readViewerParams();
     client = new ViewerClient({
+      clipboardSync:
+        params.deviceId && isMacOS() ? clipboardSyncPreference(params.deviceId) : undefined,
       onClipboardNotice: (notice, detail) => clipboardNotice(notice, detail),
       onSourceSize: (size) =>
         void electronStreamingService
@@ -37,6 +43,7 @@ const getClient = () => {
           .catch(() => {}),
       preferredUdid: params.preferredUdid,
       probe: params.probe,
+      quality: params.deviceId ? qualityPreference(params.deviceId) : undefined,
       viewerName: params.viewerName,
     });
   }
@@ -51,6 +58,9 @@ const NOTICE_TONE: Record<ClipboardNotice, 'error' | 'info' | 'success'> = {
   localEmpty: 'info',
   readFailed: 'error',
   sent: 'success',
+  syncFailed: 'error',
+  syncOutdated: 'info',
+  syncTooLarge: 'info',
   writeFailed: 'error',
 };
 

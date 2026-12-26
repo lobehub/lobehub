@@ -476,7 +476,7 @@ describe('generic webhook wakes', () => {
     expect((await model.findById(id))?.lastError).toBe('channel_unavailable');
   });
 
-  it('wakes once for Layer 2 routes, injecting lobe-webhook-delivery and only active routes', async () => {
+  it('wakes once for Layer 2 routes, injecting builtin-webhook-delivery and only active routes', async () => {
     boundary.channelDeliveryAvailable.mockReturnValue(true);
     boundary.visibleChannels.mockResolvedValue(
       new Map([
@@ -506,7 +506,7 @@ describe('generic webhook wakes', () => {
     expect(params.hooks).toBeUndefined();
     expect(boundary.reportHook).not.toHaveBeenCalled();
     expect(params.instructions).not.toContain('Post final answer');
-    expect(params.additionalPluginIds).toEqual(['lobe-a2ui', 'lobe-webhook-delivery']);
+    expect(params.additionalPluginIds).toEqual(['lobe-a2ui', 'builtin-webhook-delivery']);
     expect(params.userInterventionConfig).toEqual({
       allowList: ['safe-read'],
       approvalMode: 'manual',
@@ -589,7 +589,7 @@ describe('generic webhook wakes', () => {
           'safe-read',
           'lobe-a2ui/renderUI',
           'lobe-a2ui/readCardDocs',
-          ...(route ? ['lobe-webhook-delivery/deliverToRoute'] : []),
+          ...(route ? ['builtin-webhook-delivery/deliverToRoute'] : []),
         ],
         approvalMode: 'allow-list',
         unattended: true,

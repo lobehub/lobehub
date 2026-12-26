@@ -1,9 +1,10 @@
 import type { DeviceListItem } from '@lobechat/types';
 import { toast } from '@lobehub/ui';
 
+import { refreshManagedDeviceQuota } from '@/business/client/hooks/useManagedDeviceQuota';
 import { lambdaQuery } from '@/libs/trpc/client';
 
-import { refreshDeviceList } from './const';
+import { refreshDeviceList, refreshOwnDeviceQuota } from './const';
 import { getDeviceActionErrorMessage } from './deviceActionError';
 
 /**
@@ -15,21 +16,28 @@ import { getDeviceActionErrorMessage } from './deviceActionError';
  */
 export const useDeviceCardMutations = (scope: DeviceListItem['scope']) => {
   const onError = (error: unknown) => toast.error(getDeviceActionErrorMessage(error));
-  const onSuccess = () => refreshDeviceList();
+  const onQuotaAffectingSuccess = () => {
+    void refreshDeviceList();
+    void refreshOwnDeviceQuota();
+    void refreshManagedDeviceQuota();
+  };
 
   // Workspace devices are self-or-owner-gated + workspace-scoped on the
   // server; personal devices stay userId-scoped. Route by the device's own
   // scope.
-  const removePersonal = lambdaQuery.device.removeDevice.useMutation({ onError, onSuccess });
+  const removePersonal = lambdaQuery.device.removeDevice.useMutation({
+    onError,
+    onSuccess: onQuotaAffectingSuccess,
+  });
   const removeWorkspace = lambdaQuery.device.removeWorkspaceDevice.useMutation({
     onError,
-    onSuccess,
+    onSuccess: onQuotaAffectingSuccess,
   });
-  // Success feedback is the row itself moving to the other tab after the list
-  // refresh.
+  // Publishing a private workspace device takes a public quota slot, and
+  // pulling a public one back to private frees it — refresh the quota too.
   const setVisibility = lambdaQuery.device.setWorkspaceDeviceVisibility.useMutation({
     onError,
-    onSuccess,
+    onSuccess: onQuotaAffectingSuccess,
   });
 
   return {
