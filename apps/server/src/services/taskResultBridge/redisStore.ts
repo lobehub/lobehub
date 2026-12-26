@@ -6,6 +6,12 @@ const PREFIX = 'task-result-callback:';
 const RECEIPT_TTL_SECONDS = 6 * 60 * 60;
 const PENDING_RETRY_DELAY_MS = 60_000;
 const PROCESSING_TIMEOUT_MS = 35 * 60_000;
+/**
+ * Creator runs one receipt may start without any of them settling. Every requeue runs the creator
+ * agent again, so a delivery that can never succeed (the bot was removed from the chat, say) would
+ * otherwise repeat a paid run every timeout until the receipt expires.
+ */
+const MAX_STALLED_RUNS = 3;
 
 const MARK_DELIVERY_CHUNK_SCRIPT = `
 local current = tonumber(redis.call('GET', KEYS[1]) or '0')
@@ -89,6 +95,36 @@ end
 redis.call('EXPIRE', KEYS[1], ARGV[4])
 redis.call('ZADD', KEYS[4], ARGV[5], ARGV[6])
 return #ARGV - 6
+`;
+
+// Takes back a processing batch whose creator run never settled: receipts go back to pending, or are
+// abandoned once they stalled too often. An abandoned receipt is not `delivered`, so a late webhook
+// for it may still deliver and settle it. Expired receipts are dropped, not recreated without a TTL.
+const RESET_STALE_SCRIPT = `
+local startedAt = tonumber(redis.call('GET', KEYS[3]) or '0')
+if startedAt == 0 or startedAt > tonumber(ARGV[7]) then return {} end
+local ids = redis.call('LRANGE', KEYS[2], 0, -1)
+redis.call('DEL', KEYS[2], KEYS[3])
+local abandoned = {}
+for _, id in ipairs(ids) do
+  local key = ARGV[1] .. id
+  if redis.call('EXISTS', key) == 1 then
+    if redis.call('HINCRBY', key, 'stalls', 1) >= tonumber(ARGV[8]) then
+      redis.call('HSET', key, 'status', 'abandoned', 'error', ARGV[2], 'updatedAt', ARGV[3])
+      table.insert(abandoned, id)
+    else
+      redis.call('HSET', key, 'status', 'pending', 'creatorOperationId', '', 'error', ARGV[2], 'updatedAt', ARGV[3])
+      redis.call('ZADD', KEYS[1], ARGV[3], id)
+    end
+  end
+end
+if redis.call('ZCARD', KEYS[1]) == 0 then
+  redis.call('ZREM', KEYS[4], ARGV[6])
+else
+  redis.call('EXPIRE', KEYS[1], ARGV[4])
+  redis.call('ZADD', KEYS[4], ARGV[5], ARGV[6])
+end
+return abandoned
 `;
 
 const SETTLE_SCRIPT = `
@@ -295,10 +331,28 @@ export class TaskResultCallbackRedisStore {
   }
 
   async resetStaleProcessing(): Promise<void> {
-    const startedAt = Number((await this.redis.get(this.processingStartedAtKey)) || 0);
-    if (!startedAt || startedAt > Date.now() - PROCESSING_TIMEOUT_MS) return;
-    const ids = await this.redis.lrange(this.processingKey, 0, -1);
-    await this.release(ids, 'Creator callback processing timed out');
+    const now = Date.now();
+    const abandoned = (await this.redis.eval(
+      RESET_STALE_SCRIPT,
+      4,
+      this.pendingKey,
+      this.processingKey,
+      this.processingStartedAtKey,
+      `${PREFIX}recovery`,
+      `${PREFIX}receipt:`,
+      'Creator callback processing timed out',
+      String(now),
+      String(RECEIPT_TTL_SECONDS),
+      String(now + PENDING_RETRY_DELAY_MS),
+      this.scopeKey,
+      String(now - PROCESSING_TIMEOUT_MS),
+      String(MAX_STALLED_RUNS),
+    )) as string[];
+    if (abandoned.length > 0) {
+      console.error(
+        `[taskResultBridge] gave up on creator callbacks after ${MAX_STALLED_RUNS} unsettled runs (topic=${this.originTopicId}, receipts=${abandoned.join(',')})`,
+      );
+    }
   }
 
   async settle(ids: string[]): Promise<void> {
