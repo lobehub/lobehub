@@ -3,10 +3,15 @@ import {
   isExternalAgentType,
 } from '@lobechat/heterogeneous-agents';
 import type { ExecAgentResult } from '@lobechat/types';
-import { ChatErrorType, resolveHeterogeneousRuntimeConfig } from '@lobechat/types';
+import {
+  ChatErrorType,
+  HETEROGENEOUS_AGENT_DEFAULT_SELECTION,
+  resolveHeterogeneousRuntimeConfig,
+} from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
 
+import { resolveHeteroBrainRoute } from '@/business/server/heteroBrainRoute';
 import { signUserJWT } from '@/libs/trpc/utils/internalJwt';
 import {
   createAgentStateManager,
@@ -14,9 +19,11 @@ import {
 } from '@/server/modules/AgentRuntime/factory';
 import { CompletionLifecycle } from '@/server/services/agentRuntime/CompletionLifecycle';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
+import { redisService } from '@/server/services/redis';
 
 import type { ExecRunContext } from '../../types';
 import { traceHeteroStage } from '../sendTracing';
+import { dispatchBrainHandRun } from './brainHand';
 import { isDeferredHeteroDispatchEnabled, shouldDeferHeteroDispatch } from './deferDispatchGate';
 import { deferCliDeviceDispatch, dispatchToCliDevice, dispatchToWakingCliDevice } from './device';
 import { recordHeteroDeviceRoute } from './deviceRoute';
@@ -26,7 +33,7 @@ import { dispatchToPlatformDevice } from './remote';
 import { resolveHeteroRouting } from './routing';
 import { spawnInCloudSandbox } from './sandbox';
 import type { HeteroDispatchDeps, HeteroDispatchInput, HeteroRun } from './types';
-import { failHeteroDispatch, heteroErrorResult, settleInOrder } from './utils';
+import { failHeteroDispatch, heteroErrorResult, markRunPlaceholder, settleInOrder } from './utils';
 
 export type { HeteroDispatchDeps, HeteroDispatchInput } from './types';
 
@@ -97,6 +104,13 @@ const dispatchHeteroAgentImpl = async (
     ),
     operationId,
   };
+  // The row records the model the CLI is told to run, not the Agent's chat model a
+  // reservation (a Channel claim) was seeded with. A device default stays NULL until
+  // heteroFinish backfills the model the run reported. No operation token carries a
+  // model claim on this path, so the row may change before the token is minted.
+  const runtimeModel = runtimeConfig.fields.find((field) => field.key === 'model')?.value;
+  const operationModel =
+    runtimeModel && runtimeModel !== HETEROGENEOUS_AGENT_DEFAULT_SELECTION ? runtimeModel : null;
 
   // Hooks belong to this operation's lifecycle. Persist their serializable
   // form on the durable operation row before dispatch; runningOperation below
@@ -129,9 +143,14 @@ const dispatchHeteroAgentImpl = async (
         ...(shareGate && {
           agentShareVisitor: { shareId: shareGate.shareId, visitorUserId: shareGate.visitorUserId },
         }),
+        ...(input.apiKeyId && { apiKeyId: input.apiKeyId }),
+        ...(input.oauthClientId && { clientId: input.oauthClientId }),
         assistantMessageId,
         heterogeneousRuntimeConfig: runtimeConfig,
+        // GET /runs reads the pending caller tool calls only for such a run.
+        ...(input.callerTools?.length && { heteroCallerTools: true }),
       },
+      model: operationModel,
       operationId,
       parentOperationId,
       provider: heteroType,
@@ -167,7 +186,7 @@ const dispatchHeteroAgentImpl = async (
     () => isDeferredHeteroDispatchEnabled(deps.userId),
   );
 
-  // Three independent waits, overlapped:
+  // Four independent waits, overlapped:
   // - the verify plan: the builder runs elsewhere and this request ends once
   //   it is dispatched, so the plan has to be in place before the dispatch or
   //   the builder finds no criteria to file evidence against. It never throws,
@@ -176,7 +195,9 @@ const dispatchHeteroAgentImpl = async (
   //   token (sandbox runs only, so it waits for the routing), recovery
   //   history, sandbox placement, system contexts and the CLI request (the
   //   JWT is still minted only after the row above persisted);
-  // - the routing: execution plans and device workspaces, reads only.
+  // - the routing: execution plans and device workspaces, reads only;
+  // - the operation id on the reply placeholder, which has to land before the
+  //   producer starts writing that row. Best-effort: it never throws.
   // A failure rethrows in this order, the order they used to run in.
   const routingPromise = traceHeteroStage('resolve_routing', () =>
     resolveHeteroRouting(deps, ctx, input),
@@ -192,14 +213,13 @@ const dispatchHeteroAgentImpl = async (
       }),
     ),
     routingPromise,
+    markRunPlaceholder(deps, { assistantMessageId, operationId }),
   ]);
   const {
     cliDeviceId,
     cliDeviceWorkspaceId,
     deviceAccessDenied,
     deviceHeteroPlan,
-    poolAssignment,
-    poolFailure,
     remoteDeviceId,
     remoteDeviceUserId,
     remoteDeviceWorkspaceId,
@@ -278,7 +298,7 @@ const dispatchHeteroAgentImpl = async (
         {
           agentId: persistAgentId,
           assistantMessageId,
-          error: { message, type: 'AgentRuntimeError' },
+          error: { message, type: 'HeteroAgentRuntimeError' },
           operationId,
           orchestrationRole: appContext?.orchestrationRole,
           serializedHooks,
@@ -365,6 +385,26 @@ const dispatchHeteroAgentImpl = async (
         error: HETEROGENEOUS_PROVIDER_BINDING_LOCAL_ONLY_ERROR,
         message: 'Heterogeneous agent provider binding requires Desktop local execution',
       },
+    );
+  }
+
+  // Only Claude Code can be held to the caller's tools: Qoder has no switch for
+  // its own, and every other runtime would run without them.
+  const callerToolsRequested = !!input.callerTools?.length || input.builtinTools === 'none';
+  const callerToolRefusal =
+    prepared.callerToolConflict ??
+    (callerToolsRequested && heteroType !== 'claude-code'
+      ? `Caller tools and builtinTools 'none' are not supported on ${heteroType} agents yet`
+      : undefined) ??
+    (input.callerTools?.length && !(await redisService.heteroCallerTools.available())
+      ? 'Caller tools need Redis, which this server does not have'
+      : undefined);
+  if (callerToolRefusal) {
+    return failHeteroDispatch(
+      deps,
+      run,
+      { detail: callerToolRefusal, message: callerToolRefusal },
+      { error: callerToolRefusal, message: callerToolRefusal },
     );
   }
 
@@ -464,6 +504,19 @@ const dispatchHeteroAgentImpl = async (
     }
 
     const heteroPlan = deviceHeteroPlan!;
+    if (
+      callerToolsRequested &&
+      heteroPlan.kind !== 'device' &&
+      heteroPlan.kind !== 'device-wakeable'
+    ) {
+      const detail = 'Caller tools need an online device to run this agent on';
+      return failHeteroDispatch(
+        deps,
+        run,
+        { detail, message: detail },
+        { error: detail, message: detail },
+      );
+    }
     // `setupTurn` already refused a share run whose device is not online; this
     // keeps the sandbox (creator JWT + GitHub token in a box the visitor's
     // prompt controls) out of reach even if routing changed in between.
@@ -488,46 +541,83 @@ const dispatchHeteroAgentImpl = async (
       cliDeviceWorkspaceId,
       heteroType,
       heterogeneousProvider,
-      poolAssignment,
-      poolFailure,
       prepared,
     };
     let failure: ExecAgentResult | undefined;
-    switch (heteroPlan.kind) {
-      case 'sandbox': {
-        failure = await traceHeteroStage('sandbox_spawn', () =>
-          spawnInCloudSandbox(deps, run, { deviceAccessDenied, heteroType, prepared }),
-        );
-        break;
-      }
-      case 'device-wakeable': {
-        // Wakes the device and dispatches after the response, once it is
-        // online (or when the wait times out, through the offline handling).
-        failure = await traceHeteroStage('waking_device_dispatch', () =>
-          dispatchToWakingCliDevice(deps, run, {
-            ...cliDispatchParams,
-            device: wakeableCliDevices.find((device) => device.deviceId === heteroPlan.deviceId)!,
-            heteroPlan,
-          }),
-        );
-        break;
-      }
-      case 'device': {
-        // Behind `agent_deferred_hetero_dispatch` a plain chat send answers
-        // now and the device steps run after the response.
-        if (await deferDispatchPromise) {
-          deferCliDeviceDispatch(deps, run, { ...cliDispatchParams, heteroPlan });
+    // Brain-Hand separation: when the deployment assigns an isolated hidden
+    // Brain node, dispatch the CLI to the Brain (`lh device exec` mode for any
+    // local provider, or legacy `lobe_cc` MCP proxy for Claude Code).
+    const brainRoute =
+      !callerToolsRequested && !shareGate
+        ? await traceHeteroStage('resolve_brain_route', () =>
+            resolveHeteroBrainRoute({
+              ...(prepared.topic?.metadata?.heteroRunAccount?.accountId && {
+                accountId: prepared.topic.metadata.heteroRunAccount.accountId,
+              }),
+              agentId: resolvedAgentId,
+              agentType: heteroType,
+              ...(cliDeviceId && { handDeviceId: cliDeviceId }),
+              operationId,
+              userId: deps.userId,
+              ...(deps.workspaceId && { workspaceId: deps.workspaceId }),
+            }),
+          )
+        : undefined;
+
+    if (brainRoute) {
+      failure = await traceHeteroStage('brain_hand_dispatch', () =>
+        dispatchBrainHandRun(deps, run, {
+          agentConfig,
+          appContext,
+          brainRoute,
+          cliDeviceWorkspaceId,
+          handPlan: heteroPlan,
+          heteroType,
+          prepared,
+        }),
+      );
+    } else {
+      switch (heteroPlan.kind) {
+        case 'sandbox': {
+          failure = await traceHeteroStage('sandbox_spawn', () =>
+            spawnInCloudSandbox(deps, run, {
+              deviceAccessDenied,
+              disabledCredentialKeys: agentConfig.chatConfig?.disabledCredentialKeys,
+              heteroType,
+              prepared,
+            }),
+          );
           break;
         }
-        failure = await traceHeteroStage('device_dispatch', () =>
-          dispatchToCliDevice(deps, run, { ...cliDispatchParams, heteroPlan }),
-        );
-        break;
-      }
-      default: {
-        failure = await traceHeteroStage('device_dispatch', () =>
-          dispatchToCliDevice(deps, run, { ...cliDispatchParams, heteroPlan }),
-        );
+        case 'device-wakeable': {
+          // Wakes the device and dispatches after the response, once it is
+          // online (or when the wait times out, through the offline handling).
+          failure = await traceHeteroStage('waking_device_dispatch', () =>
+            dispatchToWakingCliDevice(deps, run, {
+              ...cliDispatchParams,
+              device: wakeableCliDevices.find((device) => device.deviceId === heteroPlan.deviceId)!,
+              heteroPlan,
+            }),
+          );
+          break;
+        }
+        case 'device': {
+          // Behind `agent_deferred_hetero_dispatch` a plain chat send answers
+          // now and the device steps run after the response.
+          if (await deferDispatchPromise) {
+            deferCliDeviceDispatch(deps, run, { ...cliDispatchParams, heteroPlan });
+            break;
+          }
+          failure = await traceHeteroStage('device_dispatch', () =>
+            dispatchToCliDevice(deps, run, { ...cliDispatchParams, heteroPlan }),
+          );
+          break;
+        }
+        default: {
+          failure = await traceHeteroStage('device_dispatch', () =>
+            dispatchToCliDevice(deps, run, { ...cliDispatchParams, heteroPlan }),
+          );
+        }
       }
     }
     if (failure) return failure;

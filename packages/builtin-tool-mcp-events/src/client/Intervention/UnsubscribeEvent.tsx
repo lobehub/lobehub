@@ -43,8 +43,8 @@ const UnsubscribeEventIntervention = ({ args }: BuiltinInterventionProps<Unsubsc
       )}
       <Alert
         showIcon
-        description={t('builtins.lobe-mcp-events.intervention.unsubscribeDesc')}
-        title={t('builtins.lobe-mcp-events.intervention.unsubscribeTitle')}
+        description={t('builtins.builtin-mcp-events.intervention.unsubscribeDesc')}
+        title={t('builtins.builtin-mcp-events.intervention.unsubscribeTitle')}
         type={'warning'}
         variant={'borderless'}
       />

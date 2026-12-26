@@ -1,24 +1,18 @@
 import type { WriteLocalFileParams } from '@lobechat/electron-client-ipc';
+import {
+  ToolResult,
+  ToolResultDiff,
+  ToolResultSection,
+  ToolResultText,
+} from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Flexbox, Icon, Markdown, PatchDiff, Skeleton } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
+import { Flexbox, Icon, Skeleton } from '@lobehub/ui';
 import { ChevronRight } from 'lucide-react';
 import path from 'path-browserify-esm';
 import { memo } from 'react';
 
 import { InlineHtmlPreview, isHtmlFile } from '@/components/HtmlPreview';
 import { LocalFile, LocalFolder } from '@/features/LocalFile';
-
-const styles = stylex.create({
-  container: { paddingBlock: '4px' },
-  previewBox: {
-    overflow: 'hidden',
-    borderRadius: '8px',
-    backgroundColor: cssVar.colorFillTertiary,
-    backgroundImage: 'none',
-  },
-});
 
 const buildNewFilePatch = (filePath: string, content: string) => {
   const hasTrailingNewline = content.endsWith('\n');
@@ -47,47 +41,40 @@ const WriteFile = memo<BuiltinRenderProps<WriteFileArgs>>(({ args }) => {
   const isMarkdown = ext === 'md' || ext === 'mdx';
 
   // Code-type files render as a "new file" unified diff so the visual is
-  // consistent with EditLocalFile's PatchDiff. Markdown keeps its rendered
-  // preview because a rendered doc reads better than an all-green diff.
+  // consistent with EditLocalFile's. Markdown keeps its rendered preview
+  // because a rendered doc reads better than an all-green diff.
   if (!isMarkdown && !isHtml && args.content) {
     return (
-      <PatchDiff
-        fileName={base}
-        language={ext || undefined}
-        patch={buildNewFilePatch(filePath, args.content)}
-        showHeader={false}
-        variant={'borderless'}
-        viewMode={'unified'}
-      />
+      <ToolResult>
+        <ToolResultDiff
+          fileName={base}
+          language={ext || undefined}
+          patch={buildNewFilePatch(filePath, args.content)}
+        />
+      </ToolResult>
     );
   }
 
   return (
-    <Flexbox className={stylex.props(styles.container).className} gap={12}>
-      <Flexbox horizontal align={'center'}>
-        <LocalFolder path={dir} />
-        <Icon icon={ChevronRight} />
-        <LocalFile name={base} path={filePath} />
-      </Flexbox>
-
-      {args.content && (
-        <Flexbox
-          className={stylex.props(styles.previewBox).className}
-          style={{ height: isHtml ? 260 : undefined }}
-        >
-          {isHtml ? (
-            <InlineHtmlPreview content={args.content} />
-          ) : (
-            <Markdown
-              style={{ maxHeight: 240, overflow: 'auto', padding: '0 8px' }}
-              variant={'chat'}
-            >
-              {args.content}
-            </Markdown>
-          )}
+    <ToolResult>
+      <ToolResultSection>
+        <Flexbox horizontal align={'center'}>
+          <LocalFolder path={dir} />
+          <Icon icon={ChevronRight} />
+          <LocalFile name={base} path={filePath} />
         </Flexbox>
-      )}
-    </Flexbox>
+      </ToolResultSection>
+      {args.content &&
+        (isHtml ? (
+          <ToolResultSection flush maxHeight={false}>
+            <Flexbox height={260}>
+              <InlineHtmlPreview content={args.content} />
+            </Flexbox>
+          </ToolResultSection>
+        ) : (
+          <ToolResultText>{args.content}</ToolResultText>
+        ))}
+    </ToolResult>
   );
 });
 

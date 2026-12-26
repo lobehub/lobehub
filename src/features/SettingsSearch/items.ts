@@ -289,6 +289,14 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
     visible: (ctx) => ctx.isLogin && !ctx.isDesktop && !ctx.disableEmailPassword,
   },
   {
+    anchor: 'profile-passkey',
+    keywords: ['passkey', 'webauthn', 'touch id', 'face id', 'fingerprint', 'security key'],
+    labelKey: 'profile.passkey.title',
+    ns: 'auth',
+    tab: SettingsTabs.Profile,
+    visible: (ctx) => ctx.isLogin && !ctx.isDesktop && !ctx.disableEmailPassword,
+  },
+  {
     anchor: 'profile-email',
     keywords: ['email', 'email address', 'update email', 'change email'],
     labelKey: 'profile.email',
@@ -589,6 +597,15 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
         : {}),
     }),
   ),
+  // Memory
+  {
+    anchor: 'memory-nightly-review',
+    descKey: 'memory.nightlyReview.desc',
+    keywords: ['nightly review', 'self-evolving', 'skills', 'workflow'],
+    labelKey: 'memory.nightlyReview.title',
+    tab: SettingsTabs.Memory,
+    visible: (ctx) => ctx.enableBusinessFeatures,
+  },
   // Service Model
   {
     anchor: 'service-model-assignments',

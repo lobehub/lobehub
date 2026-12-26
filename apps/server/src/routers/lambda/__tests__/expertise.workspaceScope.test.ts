@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExpertiseModel } from '@/database/models/expertise';
 import { ExpertiseDomainService } from '@/server/services/expertise/domain';
 import { ExpertiseIngestionService } from '@/server/services/expertise/ingestion';
+import { ExpertiseHistoryWorkflow } from '@/server/workflows/expertiseHistory';
 
 import { expertiseRouter } from '../expertise';
 
@@ -45,6 +46,7 @@ vi.mock('@/libs/trpc/lambda/middleware', () => ({
 
 describe('expertiseRouter — workspace scoping', () => {
   let model: any;
+  let ingestion: any;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -58,6 +60,14 @@ describe('expertiseRouter — workspace scoping', () => {
       reliabilitySeries: vi.fn().mockResolvedValue([]),
       seriesForDomains: vi.fn().mockResolvedValue([]),
     };
+    ingestion = {
+      countHistoricalTopics: vi.fn().mockResolvedValue(12),
+      listHistoricalTopicSummaries: vi.fn().mockResolvedValue({ items: [], nextCursor: undefined }),
+      resolveHistoricalTopicSelection: vi.fn().mockResolvedValue([
+        { lastActivityAt: new Date('2026-01-01T00:00:00Z'), topicId: 't-1' },
+        { lastActivityAt: new Date('2026-01-02T00:00:00Z'), topicId: 't-2' },
+      ]),
+    };
     vi.mocked(ExpertiseModel).mockImplementation(function () {
       return model;
     });
@@ -65,8 +75,9 @@ describe('expertiseRouter — workspace scoping', () => {
       return {} as any;
     });
     vi.mocked(ExpertiseIngestionService).mockImplementation(function () {
-      return {} as any;
+      return ingestion;
     });
+    vi.mocked(ExpertiseHistoryWorkflow.trigger).mockResolvedValue({ workflowRunId: 'wf-1' } as any);
   });
 
   const callerFor = (workspaceId?: string) =>
@@ -101,5 +112,44 @@ describe('expertiseRouter — workspace scoping', () => {
     await callerFor('ws-1').listByAgent({ agentId: 'agent-1' });
 
     expect(workspaceAuthHits.roles).toEqual([]);
+  });
+
+  it('lists history topics through wsCompatProcedure without a write role gate', async () => {
+    await callerFor('ws-1').listHistoryTopics({
+      agentId: 'agent-1',
+      limit: 20,
+      search: 'design',
+    });
+
+    expect(workspaceAuthHits.compat).toBe(1);
+    expect(workspaceAuthHits.roles).toEqual([]);
+    expect(ingestion.listHistoricalTopicSummaries).toHaveBeenCalledWith('agent-1', {
+      cursor: undefined,
+      limit: 20,
+      search: 'design',
+    });
+  });
+
+  it('schedules only resolved topicIds when ingestHistory receives a limit or topicIds subset', async () => {
+    const result = await callerFor('ws-1').ingestHistory({ agentId: 'agent-1', limit: 20 });
+
+    expect(workspaceAuthHits.roles).toEqual(['member']);
+    expect(ingestion.resolveHistoricalTopicSelection).toHaveBeenCalledWith('agent-1', {
+      limit: 20,
+      topicIds: undefined,
+    });
+    expect(ExpertiseHistoryWorkflow.trigger).toHaveBeenCalledWith({
+      agentId: 'agent-1',
+      topicIds: ['t-1', 't-2'],
+      userId: 'user_test',
+      workspaceId: 'ws-1',
+    });
+    expect(result).toEqual({ candidateCount: 2, workflowRunId: 'wf-1' });
+  });
+
+  it('rejects ingestHistory when both limit and topicIds are provided', async () => {
+    await expect(
+      callerFor('ws-1').ingestHistory({ agentId: 'agent-1', limit: 10, topicIds: ['t-1'] }),
+    ).rejects.toThrow();
   });
 });

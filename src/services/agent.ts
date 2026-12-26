@@ -5,6 +5,7 @@ import {
   type AgentPluginMode,
   type AgentRankItem,
   type LobeAgentConfig,
+  type SharedExecutionTarget,
 } from '@lobechat/types';
 import { type PartialDeep } from 'type-fest';
 
@@ -273,6 +274,9 @@ class AgentService {
     return lambdaClient.agent.getPluginAgentModes.query({ identifier });
   };
 
+  /** The same for every plugin and skill at once, for a page that lists the whole library. */
+  getAllPluginModes = async () => lambdaClient.agent.getAllPluginModes.query();
+
   /**
    * Sets a plugin or skill's mode on my own agents in one atomic server write.
    * `auto` removes it; `auto` without `agentIds` removes it from every agent
@@ -300,6 +304,22 @@ class AgentService {
         replaceWorkingDirDeviceIds,
         value: config,
       },
+      { context: { showNotification: false }, signal },
+    );
+  };
+
+  /**
+   * Set a public Workspace Agent's one shared execution target (applies to
+   * every member). Narrower than {@link updateAgentConfig}: members may call it
+   * under the `member` selection policy without edit access to the agent.
+   */
+  updateAgentExecutionTarget = async (
+    agentId: string,
+    target: { boundDeviceId?: string; executionTarget: SharedExecutionTarget },
+    signal?: AbortSignal,
+  ) => {
+    return lambdaClient.agent.updateAgentExecutionTarget.mutate(
+      { agentId, ...target },
       { context: { showNotification: false }, signal },
     );
   };

@@ -8,10 +8,18 @@ export interface BusinessResourceServer {
   accessTokenTTL?: number;
   /** The `aud` the token carries; usually the resource URL itself. */
   audience: string;
+  /**
+   * What the consent page says a token for it can do, whichever scopes the client asked for: names
+   * with a `consent.scope.*` text. Just `scope` when unset.
+   */
+  consentScopes?: string[];
   /** Request paths (exact or below) the token is accepted on. */
   paths: string[];
-  /** The scope granted with the token. */
-  scope: string;
+  /**
+   * The scope granted with the token; what the client may ask for anyway when unset. The consent
+   * page describes it, so it needs a name of its own (`mcp`), or `consentScopes` next to it.
+   */
+  scope?: string;
 }
 
 /**
@@ -20,13 +28,20 @@ export interface BusinessResourceServer {
  * clients they describe may sign in.
  */
 export interface BusinessClientIdMetadataDocument {
-  /** Whether the fetched client may sign in, e.g. by its redirect URIs. */
-  allowClient: (client: { clientId: string; redirectUris: string[] }) => boolean;
+  /** Whether the fetched client may sign in, e.g. by its name and redirect URIs. */
+  allowClient: (client: {
+    clientId: string;
+    clientName?: string;
+    redirectUris: string[];
+  }) => boolean;
   /** Whether the issuer may fetch this client id (a URL). */
   allowFetch: (clientId: string) => boolean;
 }
 
-/** The deployment's extra resources, keyed by resource indicator. The open-source build has none. */
+/**
+ * The deployment's extra resources, keyed by resource indicator. The open-source build has none
+ * besides its MCP endpoint, which every build has; an entry for another `/mcp` address replaces it.
+ */
 export const businessResourceServers = (): Record<string, BusinessResourceServer> => ({});
 
 /** CIMD settings, or `undefined` to keep it off, as in the open-source build. */

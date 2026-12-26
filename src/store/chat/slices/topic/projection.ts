@@ -1,6 +1,7 @@
 import type { SendMessageServerParams } from '@lobechat/types';
 import isEqual from 'fast-deep-equal';
 
+import { wantsChannelTopics } from '@/const/topic';
 import { definePagedReplica, defineReplica } from '@/libs/replica';
 import { topicMapKey } from '@/store/chat/utils/topicMapKey';
 import type { ChatTopic, TopicQuerySortBy } from '@/types/topic';
@@ -70,6 +71,21 @@ export const normalizeTopicListParams = (
   };
 };
 
+// A stored operation may have finished while this tab was closed. Reconnect
+// only from a fresh list or detail response, never from the first cached paint.
+// A persisted null would look like an explicit stop if it hydrates mid-read.
+export const withoutCachedRun = (topic: ChatTopic): ChatTopic => {
+  if (topic.metadata?.runningOperation === undefined) return topic;
+  const { runningOperation: _run, ...metadata } = topic.metadata;
+  return { ...topic, metadata };
+};
+
+// The page-size expansion flag is transient UI state.
+export const toPersistedTopicPage = ({ isExpandingPageSize: _expanding, ...data }: TopicData) => ({
+  ...data,
+  items: data.items.map(withoutCachedRun),
+});
+
 const topicPaging = {
   direction: 'forward',
   getId: (topic: ChatTopic) => topic.id,
@@ -108,7 +124,7 @@ export const topicListResource = definePagedReplica<TopicListParams, ChatTopic, 
     withDetails: Boolean(withDetails),
   }),
   storage: 'indexedDB',
-  version: 2,
+  version: 3,
 });
 
 /** Query descriptors a fetched page stamps onto its `topicDataMap` bucket. */
@@ -147,6 +163,9 @@ export const topicListFilterOf = (
   return {
     ...(excludeStatuses?.length ? { excludeStatuses } : {}),
     ...(excludeTriggers?.length ? { excludeTriggers } : {}),
+    ...(wantsChannelTopics({ excludeTriggers, includeTriggers })
+      ? { includeChannelTopics: true }
+      : {}),
     ...(includeTriggers?.length ? { includeTriggers } : {}),
     ...(onlyMine ? { onlyMine } : {}),
   };
@@ -177,7 +196,7 @@ export const topicDetailResource = defineReplica<string, ChatTopic, ChatTopic | 
   key: (topicId) => topicId,
   name: 'topicDetail',
   storage: 'indexedDB',
-  version: 1,
+  version: 2,
 });
 
 export type TopicShareVisibility = 'private' | 'link';

@@ -12,6 +12,7 @@ import { AskUserQuestionInspector } from './AskUserQuestion';
 import { BashInspector } from './Bash';
 import { BrowserMcpInspectors } from './BrowserMcp';
 import { EditInspector } from './Edit';
+import { HandMcpInspectors } from './HandMcp';
 import { LinearMcpInspectors } from './LinearMcp';
 import { MonitorInspector } from './Monitor';
 import { ReadInspector } from './Read';
@@ -47,7 +48,7 @@ const FixedClaudeCodeInspectors = {
   [ClaudeCodeApiName.ExitWorktree]: ExitWorktreeInspector,
   [ClaudeCodeApiName.Glob]: createGlobLocalFilesInspector(ClaudeCodeApiName.Glob),
   [ClaudeCodeApiName.Grep]: createGrepContentInspector({
-    noResultsKey: 'No results',
+    noResultsKey: 'builtins.lobe-local-system.inspector.noResults',
     translationKey: ClaudeCodeApiName.Grep,
   }),
   // Monitor is a long-running tracked tool — its turns drive a SignalCallbacks
@@ -74,6 +75,7 @@ const FixedClaudeCodeInspectors = {
   [ClaudeCodeApiName.WebSearch]: WebSearchInspector,
   [ClaudeCodeApiName.Write]: WriteInspector,
   ...BrowserMcpInspectors,
+  ...HandMcpInspectors,
   ...LinearMcpInspectors,
 };
 
@@ -81,6 +83,6 @@ export const ClaudeCodeInspectors = new Proxy(FixedClaudeCodeInspectors, {
   get: (target, prop) => {
     if (typeof prop !== 'string') return undefined;
     if (prop in target) return target[prop as keyof typeof target];
-    return BrowserMcpInspectors[prop] ?? LinearMcpInspectors[prop];
+    return HandMcpInspectors[prop] ?? BrowserMcpInspectors[prop] ?? LinearMcpInspectors[prop];
   },
 }) as unknown as Record<string, BuiltinInspector>;

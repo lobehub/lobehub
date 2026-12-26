@@ -8,7 +8,7 @@ import type {
   AcceptanceReviewStatus,
   AcceptanceReviewTargets,
 } from '@lobechat/types';
-import { sql } from 'drizzle-orm';
+import { isNotNull, sql } from 'drizzle-orm';
 import { index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 import { createdAt, timestamptz, updatedAt } from './_helpers';
@@ -85,5 +85,8 @@ export const acceptanceReviewMarks = pgTable(
     uniqueIndex('acceptance_review_marks_review_id_client_id_unique').on(t.reviewId, t.clientId),
     uniqueIndex('acceptance_review_marks_review_id_seq_unique').on(t.reviewId, t.seq),
     index('acceptance_review_marks_route_key_review_id_idx').on(t.routeKey, t.reviewId),
+    index('acceptance_review_marks_screenshot_file_id_idx')
+      .on(t.screenshotFileId)
+      .where(isNotNull(t.screenshotFileId)),
   ],
 );

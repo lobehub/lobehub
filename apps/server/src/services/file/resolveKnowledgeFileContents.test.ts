@@ -1,11 +1,18 @@
+import { TRPCError } from '@trpc/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { getRestrictedKnowledgeBaseIds } from '@/server/services/knowledgeBaseAccess';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 import {
   mayBeOversizedKnowledgeFile,
   resolveKnowledgeFileContents,
+  visibleKnowledgeFiles,
 } from './resolveKnowledgeFileContents';
+
+vi.mock('@/server/services/knowledgeBaseAccess', () => ({
+  getRestrictedKnowledgeBaseIds: vi.fn().mockResolvedValue([]),
+}));
 
 const { mockParseFile, MockDocumentService } = vi.hoisted(() => {
   const mockParseFile = vi.fn();
@@ -33,6 +40,44 @@ describe('resolveKnowledgeFileContents', () => {
     vi.mocked(afterUnscoped).mockClear();
     mockParseFile.mockReset();
     MockDocumentService.mockClear();
+  });
+
+  it('excludes restricted workspace files before reading cached or missing content', async () => {
+    const findMany = vi.fn().mockResolvedValue([{ fileId: 'restricted' }, { fileId: 'cached' }]);
+    const serverDB = { query: { knowledgeBaseFiles: { findMany } } } as unknown as typeof db;
+    vi.mocked(getRestrictedKnowledgeBaseIds).mockResolvedValueOnce(['closed-library']);
+    const files = await visibleKnowledgeFiles({
+      agentId: 'agent',
+      db: serverDB,
+      files: [
+        { enabled: true, id: 'restricted' },
+        { content: 'private', enabled: true, id: 'cached' },
+        { enabled: true, id: 'visible' },
+      ],
+      scope: { type: 'ordinary' },
+      userId: 'member',
+      workspaceId: 'workspace',
+    });
+
+    expect(getRestrictedKnowledgeBaseIds).toHaveBeenCalledWith({
+      serverDB,
+      userId: 'member',
+      workspaceId: 'workspace',
+    });
+    expect(files).toEqual([{ enabled: true, id: 'visible' }]);
+    expect(findMany).toHaveBeenCalledOnce();
+  });
+
+  it('allows a retry on the next turn when the worker queue was full', async () => {
+    mockParseFile
+      .mockRejectedValueOnce(new TRPCError({ code: 'TOO_MANY_REQUESTS' }))
+      .mockResolvedValue({ content: 'available' });
+    const params = { db, files: [{ enabled: true, id: 'busy' }], userId: 'member' };
+    const [busy] = await resolveKnowledgeFileContents(params);
+    expect(busy.error).toContain('still being processed');
+    const [retry] = await resolveKnowledgeFileContents(params);
+    expect(retry.content).toBe('available');
+    expect(mockParseFile).toHaveBeenCalledTimes(2);
   });
 
   it('passes cached content through without parsing', async () => {
@@ -100,7 +145,7 @@ describe('resolveKnowledgeFileContents', () => {
     });
 
     expect(mockParseFile).toHaveBeenCalledTimes(1);
-    expect(mockParseFile).toHaveBeenCalledWith('f2');
+    expect(mockParseFile).toHaveBeenCalledWith('f2', undefined, { automatic: true });
     expect(MockDocumentService).toHaveBeenCalledWith(db, 'u1', 'w1');
     expect(result).toEqual([
       { content: 'cached', fileId: 'f1', filename: 'a.md' },
@@ -221,6 +266,7 @@ describe('resolveKnowledgeFileContents', () => {
   });
 
   it('skips parsing when the file id or the user id is missing', async () => {
+    mockParseFile.mockResolvedValue({ content: 'inaccessible text' });
     const withoutFileId = await resolveKnowledgeFileContents({
       db,
       files: [

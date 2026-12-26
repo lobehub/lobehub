@@ -2,7 +2,7 @@
 
 import { type IEditor } from '@lobehub/editor';
 import isEqual from 'fast-deep-equal';
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createStoreUpdater } from 'zustand-utils';
 
@@ -65,14 +65,21 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
     storeUpdater('editor', editor);
 
     // Get document store actions
-    const [onEditorInit, handleContentChangeStore, useFetchDocument, performSave, saveVersion] =
-      useDocumentStore((s) => [
-        s.onEditorInit,
-        s.handleContentChange,
-        s.useFetchDocument,
-        s.performSave,
-        s.saveVersion,
-      ]);
+    const [
+      onEditorInit,
+      handleContentChangeStore,
+      markEditorChanged,
+      useFetchDocument,
+      performSave,
+      saveVersion,
+    ] = useDocumentStore((s) => [
+      s.onEditorInit,
+      s.handleContentChange,
+      s.markEditorChanged,
+      s.useFetchDocument,
+      s.performSave,
+      s.saveVersion,
+    ]);
 
     const handleManualSave = useCallback(async () => {
       handleContentChangeStore();
@@ -124,9 +131,10 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
       />
     );
 
-    // Handle content change
+    // Every keystroke: the store only notes that the editor is ahead and reads
+    // the body later (see `markEditorChanged`).
     const handleChange = () => {
-      handleContentChangeStore();
+      markEditorChanged();
       onContentChange?.();
     };
 
@@ -188,6 +196,34 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
         };
       },
       [documentId, onEditorInit, onInit],
+    );
+
+    // The autosave of a long page waits up to 10 s after the last key (see
+    // `getAutoSaveTiming`). Save right away when the user switches away from the tab
+    // or the page is being hidden, so less is left to a tab that is closed or
+    // discarded meanwhile.
+    useEffect(() => {
+      const flushWhenHidden = () => {
+        if (document.visibilityState === 'hidden')
+          useDocumentStore.getState().flushSave(documentId);
+      };
+      const flushOnPageHide = () => useDocumentStore.getState().flushSave(documentId);
+      document.addEventListener('visibilitychange', flushWhenHidden);
+      window.addEventListener('pagehide', flushOnPageHide);
+      return () => {
+        document.removeEventListener('visibilitychange', flushWhenHidden);
+        window.removeEventListener('pagehide', flushOnPageHide);
+      };
+    }, [documentId]);
+
+    // Leaving a document (a switch or unmount) reads what its editor holds into the
+    // store before the editor moves on or goes away; its autosave then sends it.
+    // A layout cleanup runs before the parent's passive cleanups tear the editor down.
+    useLayoutEffect(
+      () => () => {
+        useDocumentStore.getState().flushEditorSync(documentId);
+      },
+      [documentId],
     );
 
     // A load waiting for its paint belongs to the document it was scheduled for.
@@ -259,11 +295,16 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
       hydratedVersionRef.current = remoteDocumentVersion;
 
       // Every autosave mirrors its row into the detail replica, so the version also
-      // moves on our own writes. The store body is synced from the editor on each
-      // change, so when it still matches the editor nothing remote was adopted:
-      // re-hydrating would only `setDocument` the same body and reset the caret and
-      // selection mid-edit.
-      const doc = useDocumentStore.getState().documents[documentId];
+      // moves on our own writes. The store reads the editor later than each change,
+      // so after our own save the editor can be ahead of the stored body: loading it
+      // then would drop what was typed while the save was in flight and move the
+      // caret. A store body that is still the one the editor loaded or that was read
+      // from it means nothing remote was adopted either; only then is the export
+      // compared, before a reload that would reset the caret and selection.
+      const state = useDocumentStore.getState();
+      if (state.isEditorAhead(documentId)) return;
+      const doc = state.documents[documentId];
+      if (doc && state.isStoreBodyFromEditor(documentId, editor)) return;
       if (doc && isEqual(editor.getDocument('json'), doc.editorData)) return;
 
       hydrate(editor);
@@ -338,6 +379,7 @@ const DocumentIdMode = memo<DocumentIdModeProps>(
             a long body loads into the hidden editor after the switch paints. */}
         <div style={{ display: pendingBody || isAwaitingBody ? 'none' : 'contents' }}>
           <InternalEditor
+            deferContentCompare
             contentChangeLockRef={contentChangeLockRef}
             editor={editor}
             placeholder={editorProps.placeholder || t('pageEditor.editorPlaceholder')}

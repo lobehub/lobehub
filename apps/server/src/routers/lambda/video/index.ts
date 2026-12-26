@@ -47,6 +47,12 @@ import { assertFfmpegAvailable } from '@/server/services/generation/ffmpeg';
 import { getVideoAvgLatencies, getVideoLatencyKey } from '@/server/services/generation/latency';
 import { processBackgroundVideoPolling } from '@/server/services/generation/videoBackgroundPolling';
 import { fillVideoPricingDefaults } from '@/server/services/generation/videoPricingDefaults';
+import {
+  assertVisitorGenerationInput,
+  assertVisitorGenerationScope,
+  generationProviderConfig,
+} from '@/server/services/generation/visitor';
+import { loadVisitorGenerationModels } from '@/server/services/generation/visitorModels';
 import { after } from '@/server/utils/scheduleAfterResponse';
 import { AsyncTaskStatus, AsyncTaskType } from '@/types/asyncTask';
 
@@ -148,6 +154,20 @@ export const videoRouter = router({
       const { userId, serverDB, asyncTaskModel, fileService, generationTopicModel } = ctx;
       const wsId = ctx.workspaceId ?? undefined;
       const { generationTopicId, previousGenerationId, provider, model } = input;
+      const visitor = ctx.spendOrigin?.visitorShare;
+      if (visitor) {
+        if (
+          previousGenerationId ||
+          !ctx.generationShareScope?.topicId ||
+          ctx.generationShareScope.type !== 'video'
+        )
+          throw new TRPCError({ code: 'FORBIDDEN' });
+        assertVisitorGenerationScope(ctx.spendOrigin, provider, userId, wsId);
+        assertVisitorGenerationInput(input.params);
+        if (!(await loadVisitorGenerationModels(userId, 'video')).some(({ id }) => id === model))
+          throw new TRPCError({ code: 'FORBIDDEN' });
+      }
+      const shareMetadata = visitor ? { shareTopicId: ctx.generationShareScope?.topicId } : {};
 
       const { resolvedModelId } = await resolveBusinessModelMapping(provider, model);
       // Everything downstream (billing, stored config, provider request) sees the same params
@@ -270,7 +290,14 @@ export const videoRouter = router({
 
       // Step 0: Pre-charge (atomic budget deduction to prevent concurrent abuse)
       const generationTopic = await generationTopicModel.findById(generationTopicId);
-      if (!generationTopic) {
+      if (
+        !generationTopic ||
+        (visitor &&
+          (generationTopic.userId !== userId ||
+            generationTopic.workspaceId !== visitor.workspaceId ||
+            generationTopic.type !== 'video' ||
+            (wsId && generationTopic.visibility !== 'private')))
+      ) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Invalid generation topic' });
       }
 
@@ -346,69 +373,90 @@ export const videoRouter = router({
         asyncTaskId,
         batch: createdBatch,
         generation: createdGeneration,
-      } = await serverDB.transaction(async (tx) => {
-        log('Starting database transaction for video generation');
+      } = await serverDB
+        .transaction(async (tx) => {
+          log('Starting database transaction for video generation');
 
-        // 1. Create generationBatch
-        const newBatch: NewGenerationBatch = {
-          config: {
-            ...configForDatabase,
-          },
-          generationTopicId,
-          model,
-          prompt: params.prompt,
-          provider,
-          userId,
-          workspaceId: wsId,
-        };
-        log('Creating generation batch: %O', newBatch);
-        const [batch] = await tx.insert(generationBatches).values(newBatch).returning();
-        log('Generation batch created: %s', batch.id);
-
-        // 2. Create single generation (video is always 1)
-        const newGeneration: NewGeneration = {
-          generationBatchId: batch.id,
-          seed: params.seed ?? null,
-          userId,
-          workspaceId: wsId,
-        };
-        const [generation] = await tx.insert(generations).values(newGeneration).returning();
-        log('Generation created: %s', generation.id);
-
-        // 3. Create asyncTask with precharge metadata
-        const [asyncTask] = await tx
-          .insert(asyncTasks)
-          .values({
-            metadata: {
-              ...(prechargeResult ? { precharge: prechargeResult } : {}),
-              ...(previousGenerationId ? { previousGenerationId } : {}),
-              // The completion charge runs in a webhook/polling context that no
-              // longer sees this request; carry the origin so the spend stays
-              // attributed to it.
-              ...(ctx.spendOrigin ? { spendOrigin: ctx.spendOrigin } : {}),
-              webhookToken,
+          // 1. Create generationBatch
+          const newBatch: NewGenerationBatch = {
+            config: {
+              ...configForDatabase,
             },
-            status: AsyncTaskStatus.Pending,
-            type: AsyncTaskType.VideoGeneration,
+            generationTopicId,
+            model,
+            prompt: params.prompt,
+            provider,
             userId,
             workspaceId: wsId,
-          })
-          .returning();
-        log('Async task created: %s', asyncTask.id);
+          };
+          log('Creating generation batch: %O', newBatch);
+          const [batch] = await tx.insert(generationBatches).values(newBatch).returning();
+          log('Generation batch created: %s', batch.id);
 
-        // 4. Link asyncTask to generation
-        await tx
-          .update(generations)
-          .set({ asyncTaskId: asyncTask.id })
-          .where(and(eq(generations.id, generation.id), eq(generations.userId, userId)));
+          // 2. Create single generation (video is always 1)
+          const newGeneration: NewGeneration = {
+            generationBatchId: batch.id,
+            seed: params.seed ?? null,
+            userId,
+            workspaceId: wsId,
+          };
+          const [generation] = await tx.insert(generations).values(newGeneration).returning();
+          log('Generation created: %s', generation.id);
 
-        return {
-          asyncTaskCreatedAt: asyncTask.createdAt,
-          asyncTaskId: asyncTask.id,
-          batch,
-          generation,
-        };
-      });
+          // 3. Create asyncTask with precharge metadata
+          const [asyncTask] = await tx
+            .insert(asyncTasks)
+            .values({
+              metadata: {
+                ...shareMetadata,
+                ...(prechargeResult ? { precharge: prechargeResult } : {}),
+                ...(previousGenerationId ? { previousGenerationId } : {}),
+                // The completion charge runs in a webhook/polling context that no
+                // longer sees this request; carry the origin so the spend stays
+                // attributed to it.
+                ...(ctx.spendOrigin ? { spendOrigin: ctx.spendOrigin } : {}),
+                webhookToken,
+              },
+              status: AsyncTaskStatus.Pending,
+              type: AsyncTaskType.VideoGeneration,
+              userId,
+              workspaceId: wsId,
+            })
+            .returning();
+          log('Async task created: %s', asyncTask.id);
+
+          // 4. Link asyncTask to generation
+          await tx
+            .update(generations)
+            .set({ asyncTaskId: asyncTask.id })
+            .where(and(eq(generations.id, generation.id), eq(generations.userId, userId)));
+
+          return {
+            asyncTaskCreatedAt: asyncTask.createdAt,
+            asyncTaskId: asyncTask.id,
+            batch,
+            generation,
+          };
+        })
+        .catch(async (error: unknown) => {
+          if (visitor && prechargeResult) {
+            await chargeAfterGenerate({
+              isError: true,
+              metadata: {
+                ...ctx.spendOrigin,
+                asyncTaskId: '',
+                generationBatchId: '',
+                modelId: resolvedModelId,
+              },
+              model: resolvedModelId,
+              prechargeResult,
+              provider,
+              userId,
+              workspaceId: wsId,
+            });
+          }
+          throw error;
+        });
 
       log('Database transaction completed. Calling model runtime for video generation.');
 
@@ -418,7 +466,13 @@ export const videoRouter = router({
         // provider has generated and billed a video the deployment cannot process.
         await assertFfmpegAvailable();
 
-        const modelRuntime = await initModelRuntimeFromDB(serverDB, userId, provider, wsId);
+        const modelRuntime = await initModelRuntimeFromDB(
+          serverDB,
+          userId,
+          provider,
+          wsId,
+          ...generationProviderConfig(ctx.spendOrigin, provider, userId, wsId),
+        );
 
         const callbackBaseUrl = appEnv.WEBHOOK_PROXY_URL || appEnv.APP_URL;
         // Append to the base instead of resolving a root-relative path, which would drop a
@@ -430,7 +484,10 @@ export const videoRouter = router({
         callbackUrl.searchParams.set('token', webhookToken);
         log('Using callback URL: %s', callbackUrl);
 
-        const requestMetadata: Record<string, unknown> = { trigger: RequestTrigger.Video };
+        const requestMetadata: Record<string, unknown> = {
+          trigger: RequestTrigger.Video,
+          ...(visitor && ctx.spendOrigin),
+        };
         const response = await modelRuntime.createVideo(
           {
             callbackUrl: callbackUrl.toString(),
@@ -451,6 +508,7 @@ export const videoRouter = router({
 
         const route = getVideoGenerationRoute(requestMetadata.routeAttempt);
         const taskMetadata: VideoGenerationTaskMetadata = {
+          ...shareMetadata,
           completionMode: response.completionMode,
           ...(prechargeResult ? { precharge: prechargeResult } : {}),
           ...(previousGenerationId ? { previousGenerationId } : {}),
@@ -518,6 +576,7 @@ export const videoRouter = router({
       } catch (e) {
         console.error('Failed to submit video generation task:', e);
 
+        if (visitor && !(await AsyncTaskModel.claimVideoCompletion(serverDB, asyncTaskId))) throw e;
         const providerContentPolicyMessage = await getProviderContentPolicyErrorMessage({
           error: e,
           provider,
@@ -534,6 +593,7 @@ export const videoRouter = router({
             await chargeAfterGenerate({
               isError: true,
               metadata: {
+                ...(visitor && ctx.spendOrigin),
                 asyncTaskId,
                 generationBatchId: createdBatch.id,
                 topicId: generationTopicId,

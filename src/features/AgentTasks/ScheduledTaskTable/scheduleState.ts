@@ -4,7 +4,7 @@ import {
   TRANSIENT_FAILED_RUN_STATUS,
 } from '@lobechat/const/goal';
 import type { TaskAutomationPauseCause, TaskContext, TaskRecentRun } from '@lobechat/types';
-import { TASK_AUTOMATION_FAILURE_FUSE } from '@lobechat/types';
+import { TASK_AUTOMATION_FAILURE_FUSE, TASK_RUN_SKIPPED_STATUS } from '@lobechat/types';
 import { DEFAULT_SCHEDULE_GRACE_MINUTES, validateCronPattern } from '@lobechat/utils/cronEval';
 
 /**
@@ -205,7 +205,8 @@ export const groupScheduleRows = <T extends ScheduleTaskInput>(
 };
 
 /** How a past run reads at a glance. */
-export type RunOutcome = 'canceled' | 'failed' | 'interrupted' | 'running' | 'succeeded';
+export type RunOutcome =
+  'canceled' | 'failed' | 'interrupted' | 'running' | 'skipped' | 'succeeded';
 
 const RUN_OUTCOME_BY_STATUS: Record<string, RunOutcome> = {
   canceled: 'canceled',
@@ -216,6 +217,8 @@ const RUN_OUTCOME_BY_STATUS: Record<string, RunOutcome> = {
   failed: 'failed',
   [QUOTA_LIMITED_RUN_STATUS]: 'interrupted',
   running: 'running',
+  // The run found nothing to do this time.
+  [TASK_RUN_SKIPPED_STATUS]: 'skipped',
   timeout: 'failed',
   [TRANSIENT_FAILED_RUN_STATUS]: 'interrupted',
 };

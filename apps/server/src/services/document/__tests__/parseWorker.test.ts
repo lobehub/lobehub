@@ -68,6 +68,37 @@ describe('DocumentService parsing through the worker boundary', () => {
     service = new DocumentService(db, 'user-1');
   });
 
+  it('keeps a private source private during an automatic knowledge parse', async () => {
+    downloadFileToLocal.mockResolvedValueOnce({
+      cleanup: vi.fn(),
+      file: { name: 'private.txt', url: 'private.txt', visibility: 'private' },
+      filePath: '/tmp/private.txt',
+    });
+    vi.mocked(parseFileInWorker).mockResolvedValue({
+      content: 'private text',
+      createdTime: new Date(0),
+      filename: 'private.txt',
+      fileType: 'text/plain',
+      metadata: {},
+      modifiedTime: new Date(0),
+      pages: [],
+      source: 'private.txt',
+      totalCharCount: 12,
+      totalLineCount: 1,
+    });
+
+    await service.parseFile('file-1', undefined, { automatic: true });
+
+    expect(downloadFileToLocal).toHaveBeenCalledWith(
+      'file-1',
+      expect.anything(),
+      expect.objectContaining({ automatic: true }),
+    );
+    expect(createdDocument).toHaveBeenCalledWith(
+      expect.objectContaining({ visibility: 'private' }),
+    );
+  });
+
   it.each([
     ['QUEUE_FULL', 'TOO_MANY_REQUESTS'],
     ['QUEUE_TIMEOUT', 'TOO_MANY_REQUESTS'],

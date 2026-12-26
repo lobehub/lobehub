@@ -21,6 +21,15 @@ describe('resolveAgentManagementManifest', () => {
     expect(resolveAgentManagementManifest({})).toBe(AgentManagementManifest);
   });
 
+  // Agent avatars no longer carry a background color, so the model must not be offered one.
+  it('does not let the model pass an avatar background color', () => {
+    const schemaOf = (name: string) =>
+      JSON.stringify(AgentManagementManifest.api.find((a) => a.name === name)?.parameters);
+    expect(schemaOf(AgentManagementApiName.createAgent)).not.toContain('backgroundColor');
+    expect(schemaOf(AgentManagementApiName.updateAgent)).not.toContain('backgroundColor');
+    expect(systemPrompt).not.toContain('backgroundColor');
+  });
+
   // installPlugin(source: 'market') needs an identifier the model can only get
   // from a marketplace search; without one it guessed ids.
   it('pairs market installPlugin with searchMarketTools', () => {

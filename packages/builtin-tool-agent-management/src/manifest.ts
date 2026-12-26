@@ -29,13 +29,9 @@ export const AgentManagementManifest: BuiltinToolManifest = {
             description: 'Agent avatar (emoji like "🤖" or image URL)',
             type: 'string',
           },
-          backgroundColor: {
-            description: 'Background color for the agent card (hex color code)',
-            type: 'string',
-          },
           model: {
             description:
-              'The AI model to use (e.g., "gpt-4o", "gpt-4o-mini", "claude-3-5-sonnet-20241022")',
+              'The AI model to use: an exact ID from the available models in the injected context. Set provider together with it.',
             type: 'string',
           },
           provider: {
@@ -52,7 +48,8 @@ export const AgentManagementManifest: BuiltinToolManifest = {
             type: 'string',
           },
           openingQuestions: {
-            description: 'Suggested questions to help users start the conversation',
+            description:
+              'Suggested questions to help users start the conversation. Mark a part the user must fill in as [[hint]], at most two per question, e.g. "Review the source code of [[repository URL or local path]]".',
             items: { type: 'string' },
             type: 'array',
           },
@@ -101,7 +98,8 @@ export const AgentManagementManifest: BuiltinToolManifest = {
                 type: 'string',
               },
               openingQuestions: {
-                description: 'Suggested opening questions',
+                description:
+                  'Suggested opening questions. Mark a part the user must fill in as [[hint]], at most two per question, e.g. "Review the source code of [[repository URL or local path]]".',
                 items: { type: 'string' },
                 type: 'array',
               },
@@ -121,10 +119,6 @@ export const AgentManagementManifest: BuiltinToolManifest = {
               },
               avatar: {
                 description: 'Agent avatar',
-                type: 'string',
-              },
-              backgroundColor: {
-                description: 'Background color',
                 type: 'string',
               },
               tags: {

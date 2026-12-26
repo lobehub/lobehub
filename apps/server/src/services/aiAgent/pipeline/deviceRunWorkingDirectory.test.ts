@@ -22,7 +22,39 @@ const createModel = (stored: WorkingDirEntry[] = []) => {
   return { model, writes };
 };
 
+const topicWorktree = '/Users/me/.lobehub/worktrees/repo-1a2b3c4d/202612212259-noble-otter';
+const topicWorktreeConfig = {
+  git: {
+    activeWorktree: topicWorktree,
+    autoCreated: true,
+    branch: 'lobehub/202612212259-noble-otter',
+    isWorktree: true,
+  },
+  path: '/repo',
+  repoType: 'git' as const,
+  sessionPath: topicWorktree,
+};
+
 describe('registerDeviceRunWorkingDirectory', () => {
+  it("lists a topic's own worktree apart from its source directory", async () => {
+    const { model, writes } = createModel([{ path: '/srv/other' }]);
+
+    await registerDeviceRunWorkingDirectory(
+      model as unknown as DeviceModel,
+      { deviceId: 'dev-1', workingDirs: [], workspaceId: 'ws-1' },
+      topicWorktreeConfig,
+    );
+
+    // The next topic picked in /repo starts in /repo; the worktree stays readable.
+    expect(writes).toEqual([
+      [
+        { path: '/repo', repoType: 'git' },
+        { path: topicWorktree, repoType: 'git' },
+        { path: '/srv/other' },
+      ],
+    ]);
+  });
+
   it('lists the run cwd on a workspace device that never recorded it', async () => {
     // A managed cloud device starts with no working dirs, while the agent runs in /home/agent.
     const { model, writes } = createModel([]);

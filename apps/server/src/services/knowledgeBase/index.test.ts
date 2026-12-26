@@ -50,6 +50,7 @@ describe('KnowledgeBaseSearchService', () => {
     searchRepoMock = { searchKnowledgeBaseDocuments: vi.fn() };
     documentServiceMock = { parseFile: vi.fn() };
     serverDB = {
+      execute: vi.fn().mockResolvedValue([]),
       query: {
         knowledgeBaseFiles: { findMany: vi.fn().mockResolvedValue([]) },
       },
@@ -76,6 +77,18 @@ describe('KnowledgeBaseSearchService', () => {
   });
 
   describe('getFileContents', () => {
+    it('still returns the content when the folder lookup fails', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      serverDB.execute.mockRejectedValue(new Error('timeout'));
+      documentModelMock.findById.mockResolvedValue({ content: 'Body', id: 'docs_a', title: 'A' });
+
+      const [file] = await service.getFileContents(['docs_a']);
+
+      expect(file).toMatchObject({ content: 'Body', filename: 'A' });
+      expect(file.path).toBeUndefined();
+      consoleError.mockRestore();
+    });
+
     it('reads docs_* directly from documents table without touching files', async () => {
       documentModelMock.findById.mockResolvedValue({
         content: '# Title\n\nBody.',
@@ -268,7 +281,10 @@ describe('KnowledgeBaseSearchService', () => {
         fileModelMock.findById.mockResolvedValue(file);
         documentModelMock.findByFileId.mockResolvedValue(undefined);
         const deferred = Promise.withResolvers<{ content: string }>();
-        documentServiceMock.parseFile.mockReturnValue(deferred.promise);
+        // Only the first parse is slow. A duplicate must fail the call-count assertion immediately.
+        documentServiceMock.parseFile
+          .mockReturnValueOnce(deferred.promise)
+          .mockResolvedValue({ content: 'duplicate parse' });
 
         const hydration = resolveKnowledgeFileContents({
           db: serverDB,
@@ -279,13 +295,15 @@ describe('KnowledgeBaseSearchService', () => {
         const [processing] = await hydration;
 
         const [pendingRead] = await service.getFileContents([file.id]);
+        expect(documentServiceMock.parseFile).toHaveBeenCalledExactlyOnceWith(file.id, undefined, {
+          automatic: true,
+        });
         expect(pendingRead).toMatchObject({
           content: '',
           error: processing.error,
           fileId: file.id,
         });
         expect(pendingRead.error).toContain('still being processed');
-        expect(documentServiceMock.parseFile).toHaveBeenCalledExactlyOnceWith(file.id);
 
         deferred.reject(new Error('internal parser details'));
         await vi.advanceTimersByTimeAsync(0);

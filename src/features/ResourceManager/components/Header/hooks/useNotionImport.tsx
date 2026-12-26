@@ -7,6 +7,7 @@ import { useCallback, useRef } from 'react';
 
 import { createGuideModal } from '@/components/GuideModal';
 import GuideVideo from '@/components/GuideVideo';
+import { isDocumentCountLimitError } from '@/services/document/countLimit';
 import { type DocumentAction } from '@/store/file/slices/document/action';
 import { unzipFile } from '@/utils/unzipFile';
 
@@ -107,7 +108,7 @@ const useNotionImport = ({
         let successCount = 0;
         let failedCount = 0;
 
-        for (const mdFile of mdFiles) {
+        for (const [index, mdFile] of mdFiles.entries()) {
           try {
             let content = await mdFile.text();
             let title = '';
@@ -132,6 +133,10 @@ const useNotionImport = ({
 
             successCount++;
           } catch (error) {
+            if (isDocumentCountLimitError(error)) {
+              failedCount += mdFiles.length - index;
+              break;
+            }
             console.error(`Failed to import ${mdFile.name}:`, error);
             failedCount++;
           }

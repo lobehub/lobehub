@@ -44,9 +44,9 @@ const DOCUMENT_WRITING_APIS = new Set<string>([
 
 export class AgentDocumentsExecutor extends BaseExecutor<typeof AgentDocumentsApiName> {
   readonly identifier = AgentDocumentsIdentifier;
-  protected readonly apiEnum = AgentDocumentsApiName;
+  protected readonly apiEnum: typeof AgentDocumentsApiName = AgentDocumentsApiName;
 
-  private runtime: AgentDocumentsExecutionRuntime;
+  protected readonly runtime: AgentDocumentsExecutionRuntime;
 
   constructor(runtime: AgentDocumentsExecutionRuntime) {
     super();

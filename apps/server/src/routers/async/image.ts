@@ -22,6 +22,10 @@ import { GenerationBatchModel } from '@/database/models/generationBatch';
 import { asyncAuthedProcedure, asyncRouter as router } from '@/libs/trpc/async';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import { GenerationService } from '@/server/services/generation';
+import {
+  assertVisitorGenerationInput,
+  generationProviderConfig,
+} from '@/server/services/generation/visitor';
 import { sanitizeFileName } from '@/utils/sanitizeFileName';
 
 import { categorizeImageGenerationError } from './imageError';
@@ -108,12 +112,14 @@ export const imageRouter = router({
         taskId,
       });
 
-      // Check if generationBatch exists before processing
+      const asyncTask = await asyncTaskModel.findById(taskId);
+      const taskMetadata = asyncTask?.metadata as
+        { precharge?: unknown; requestedModelId?: string; spendOrigin?: SpendOrigin } | undefined;
+      const spendOrigin = taskMetadata?.spendOrigin;
+      const prechargeResult = taskMetadata?.precharge;
       const generationBatch = await generationBatchModel.findById(generationBatchId);
-      if (!generationBatch) {
-        log('Generation batch not found: %s, skipping image generation', generationBatchId);
+      if (!generationBatch && !spendOrigin?.visitorShare)
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Invalid Request!' });
-      }
 
       // Billing context is loaded inside the guarded section below so that a
       // failure (e.g. a stale model mapping) still marks the task as Error and
@@ -123,11 +129,11 @@ export const imageRouter = router({
       // undefined even though it defaults to the raw model id.
       let requestedModelId: string | undefined = model;
       let resolvedModelId = model;
-      let prechargeResult: unknown;
-      let spendOrigin: SpendOrigin | undefined;
 
       log('Updating task status to Processing: %s', taskId);
-      await asyncTaskModel.update(taskId, { status: AsyncTaskStatus.Processing });
+      // A visitor task was already claimed by the admission middleware.
+      if (!spendOrigin?.visitorShare)
+        await asyncTaskModel.update(taskId, { status: AsyncTaskStatus.Processing });
 
       // Use AbortController to prevent resource leaks
       const abortController = new AbortController();
@@ -138,24 +144,38 @@ export const imageRouter = router({
         Boolean(params.imageUrls && params.imageUrls.length > 0);
 
       try {
-        // Opaque billing handle stored on the task at submission time; threaded
-        // to the completion charge so it can reconcile the pre-submission
-        // billing. Loaded before the model mapping so the handle is available
-        // for reconciliation even when mapping resolution throws.
-        const asyncTask = await asyncTaskModel.findById(taskId);
-        const taskMetadata = asyncTask?.metadata as
-          { precharge?: unknown; spendOrigin?: SpendOrigin } | undefined;
-        prechargeResult = taskMetadata?.precharge;
-        // Origin of the submitting request, stamped on the completion charge so
-        // spend keeps its attribution across the async boundary.
-        spendOrigin = taskMetadata?.spendOrigin;
+        if (!generationBatch) throw new TRPCError({ code: 'FORBIDDEN' });
+        if (spendOrigin?.visitorShare) {
+          const generation = await generationModel.findByAsyncTaskId(taskId);
+          if (
+            generation?.id !== generationId ||
+            generation.generationBatchId !== generationBatchId ||
+            generation.userId !== ctx.userId ||
+            generation.workspaceId !== (workspaceId ?? null) ||
+            generationBatch.generationTopicId !== generationTopicId ||
+            generationBatch.provider !== provider ||
+            generationBatch.model !== model ||
+            generationBatch.userId !== ctx.userId ||
+            generationBatch.workspaceId !== (workspaceId ?? null)
+          )
+            throw new TRPCError({ code: 'FORBIDDEN' });
+          assertVisitorGenerationInput(params);
+        }
+        // Upstream routed/virtual model id (when resolved at submission time)
+        // must survive the async boundary and take precedence over any model
+        // alias mapping for both personal and workspace settlement.
+        const persistedRequestedModelId = taskMetadata?.requestedModelId;
+        if (persistedRequestedModelId) {
+          requestedModelId = persistedRequestedModelId;
+        }
 
         // Resolve model mapping up front so both the success and error billing
         // paths can reference the resolved model id.
-        ({ requestedModelId, resolvedModelId } = await resolveBusinessModelMapping(
-          provider,
-          model,
-        ));
+        const resolvedMapping = await resolveBusinessModelMapping(provider, model);
+        resolvedModelId = resolvedMapping.resolvedModelId;
+        if (!persistedRequestedModelId) {
+          requestedModelId = resolvedMapping.requestedModelId;
+        }
 
         const imageGenerationPromise = async (signal: AbortSignal) => {
           log('Initializing agent runtime for provider: %s', provider);
@@ -166,6 +186,7 @@ export const imageRouter = router({
             ctx.userId,
             provider,
             workspaceId,
+            ...generationProviderConfig(spendOrigin, provider, ctx.userId, workspaceId),
           );
 
           // Check if operation has been cancelled
@@ -177,6 +198,7 @@ export const imageRouter = router({
               generationId,
               taskId,
               trigger: RequestTrigger.Image,
+              ...(spendOrigin?.visitorShare && spendOrigin),
             },
           };
           const response = await modelRuntime.createImage!(
@@ -194,6 +216,8 @@ export const imageRouter = router({
 
           log('Create image response: %O', {
             ...response,
+            // Each layer is a multi-MB data URI; log the count, not the payload
+            layers: response.layers?.length,
             imageUrl: response.imageUrl?.startsWith('data:')
               ? response.imageUrl.slice(0, IMAGE_URL_PREVIEW_LENGTH) + '...'
               : response.imageUrl,
@@ -228,47 +252,86 @@ export const imageRouter = router({
             }
           }
 
-          const { image, thumbnailImage } = await generationService.transformImageForGeneration(
-            imageUrl,
-            authHeaders,
-          );
+          // A layer decomposition stores every layer and uses their composite as the main
+          // image, so every surface that reads a single asset shows the full scene.
+          const layerResult = response.layers?.length
+            ? await generationService.uploadLayersForGeneration(
+                response.layers.map((layer) => layer.imageUrl),
+                authHeaders,
+              )
+            : undefined;
 
-          // Check if operation has been cancelled
-          checkAbortSignal(signal);
+          const { image, thumbnailImage } =
+            layerResult?.composite ??
+            (await generationService.transformImageForGeneration(imageUrl, authHeaders));
 
-          log('Uploading image for generation');
-          const { imageUrl: uploadedImageUrl, thumbnailImageUrl } =
-            await generationService.uploadImageForGeneration(image, thumbnailImage);
+          // Until the asset row commits, nothing references the stored layers or main image, so a
+          // cancel, upload or write failure removes them with the failed run.
+          const uploadedKeys =
+            layerResult?.layers.flatMap(({ layer }) => [layer.url, layer.thumbnailUrl]) ?? [];
+          let uploadedImageUrl: string;
+          let thumbnailImageUrl: string;
+          try {
+            // Check if operation has been cancelled
+            checkAbortSignal(signal);
 
-          // Check if operation has been cancelled
-          checkAbortSignal(signal);
+            log('Uploading image for generation');
+            ({ imageUrl: uploadedImageUrl, thumbnailImageUrl } =
+              await generationService.uploadImageForGeneration(image, thumbnailImage));
+            uploadedKeys.push(uploadedImageUrl, thumbnailImageUrl);
 
-          log('Updating generation asset and file');
-          await generationModel.createAssetAndFile(
-            generationId,
-            {
-              height: height ?? image.height,
-              // If imageUrl is base64 data, use uploadedImageUrl instead to avoid storing large base64 in DB
-              originalUrl: imageUrl.startsWith('data:') ? uploadedImageUrl : imageUrl,
-              thumbnailUrl: thumbnailImageUrl,
-              type: 'image',
-              url: uploadedImageUrl,
-              width: width ?? image.width,
-            },
-            {
-              fileHash: image.hash,
-              fileType: image.mime,
-              metadata: {
-                generationId,
-                height: image.height,
-                path: uploadedImageUrl,
-                width: image.width,
+            // Check if operation has been cancelled
+            checkAbortSignal(signal);
+
+            log('Updating generation asset and file');
+            const fileBaseName = sanitizeFileName(params.prompt, generationId);
+            await generationModel.createAssetAndFile(
+              generationId,
+              {
+                height: layerResult ? image.height : (height ?? image.height),
+                // If imageUrl is base64 data, use uploadedImageUrl instead to avoid storing large base64 in DB
+                originalUrl: imageUrl.startsWith('data:') ? uploadedImageUrl : imageUrl,
+                thumbnailUrl: thumbnailImageUrl,
+                type: 'image',
+                url: uploadedImageUrl,
+                width: layerResult ? image.width : (width ?? image.width),
               },
-              name: `${sanitizeFileName(params.prompt, generationId)}.${image.extension}`,
-              size: image.size,
-              url: uploadedImageUrl,
-            },
-          );
+              {
+                fileHash: image.hash,
+                fileType: image.mime,
+                metadata: {
+                  generationId,
+                  height: image.height,
+                  path: uploadedImageUrl,
+                  width: image.width,
+                },
+                name: `${fileBaseName}.${image.extension}`,
+                size: image.size,
+                url: uploadedImageUrl,
+              },
+              undefined,
+              layerResult?.layers.map(({ image: layerImage, layer }, index) => ({
+                file: {
+                  fileHash: layerImage.hash,
+                  fileType: layerImage.mime,
+                  metadata: {
+                    generationId,
+                    height: layerImage.height,
+                    layerIndex: index,
+                    path: layer.url,
+                    width: layerImage.width,
+                  },
+                  name: `${fileBaseName}_layer-${index}.${layerImage.extension}`,
+                  size: layerImage.size,
+                  url: layer.url,
+                },
+                layer,
+              })),
+            );
+          } catch (error) {
+            await generationService.discardUploadedImages(uploadedKeys);
+            throw error;
+          }
 
           // Before marking Success so the client's post-success topic refresh sees it
           await generationService.ensureTopicCover(generationTopicId, thumbnailImageUrl);

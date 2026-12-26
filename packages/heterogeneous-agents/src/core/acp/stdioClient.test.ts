@@ -49,7 +49,7 @@ describe('AcpStdioClient', () => {
       args: [],
       commandPath: 'agent',
       cwd: '/workspace',
-      env: {},
+      env: {} as unknown as NodeJS.ProcessEnv,
       onMessage: vi.fn(),
       onRawMessage: vi.fn(),
       onStderr: vi.fn(),
@@ -99,6 +99,63 @@ describe('AcpStdioClient', () => {
     ]);
     expect(messages).toHaveLength(2);
     client.close();
+  });
+
+  it('decodes UTF-8 across byte boundaries on both output streams', async () => {
+    const { child, stdout } = createProcess();
+    spawnMock.mockReturnValue(child);
+    const onMessage = vi.fn();
+    const onRawMessage = vi.fn();
+    const onStderr = vi.fn();
+    const client = new AcpStdioClient({
+      args: [],
+      commandPath: 'agent',
+      cwd: '/workspace',
+      env: process.env,
+      onMessage,
+      onRawMessage,
+      onStderr,
+    });
+    await client.start();
+
+    const text = '中文🙂';
+    const message = { method: 'session/update', params: { text } };
+    const line = `${JSON.stringify(message)}\n`;
+    for (const byte of Buffer.from(line)) stdout.write(Buffer.from([byte]));
+    for (const byte of Buffer.from(text)) child.stderr.write(Buffer.from([byte]));
+    await client.drain();
+    client.close(null);
+
+    expect(onMessage).toHaveBeenCalledWith(message);
+    expect(onRawMessage).toHaveBeenCalledWith(line);
+    expect(onStderr.mock.calls.flat().join('')).toBe(text);
+  });
+
+  it('frames records on LF only so U+2028/U+2029 inside JSON strings and trailing EOF lines stay intact', async () => {
+    const { child, stdout } = createProcess();
+    spawnMock.mockReturnValue(child);
+    const onMessage = vi.fn();
+    const client = new AcpStdioClient({
+      args: [],
+      commandPath: 'agent',
+      cwd: '/workspace',
+      env: process.env,
+      onMessage,
+      onRawMessage: vi.fn(),
+      onStderr: vi.fn(),
+    });
+    await client.start();
+
+    const first = { method: 'session/update', params: { text: 'line1\u2028line2\u2029line3' } };
+    const final = { method: 'session/update', params: { text: 'tail-without-lf' } };
+    stdout.write(`${JSON.stringify(first)}\r\n`);
+    stdout.end(JSON.stringify(final));
+    await vi.waitFor(() => expect(onMessage).toHaveBeenCalledTimes(2));
+    await client.drain();
+    client.close(null);
+
+    expect(onMessage).toHaveBeenNthCalledWith(1, first);
+    expect(onMessage).toHaveBeenNthCalledWith(2, final);
   });
 
   it('drains a final structured RPC error before applying the process-exit fallback', async () => {

@@ -1,9 +1,7 @@
 'use client';
 
-import { Icon } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { ArrowUpRightIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -11,10 +9,6 @@ import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 
 const styles = stylex.create({
   link: {
-    display: 'inline-flex',
-    gap: '2px',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
     fontSize: '12px',
     color: { 'default': cssVar.colorTextSecondary, ':hover': cssVar.colorText },
   },
@@ -30,8 +24,7 @@ const ManageLink = memo(() => {
 
   return (
     <WorkspaceLink to={'/settings/automations'} {...stylex.props(styles.link)}>
-      {t('builtins.lobe-mcp-events.render.manage')}
-      <Icon icon={ArrowUpRightIcon} />
+      {t('builtins.builtin-mcp-events.render.manage')}
     </WorkspaceLink>
   );
 });

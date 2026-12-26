@@ -4,18 +4,32 @@ import type { ToolStoreState } from '../../initialState';
 import {
   AGENT_SKILL_LIST_KEY,
   type AgentSkillDetailItem,
+  agentSkillDetailResource,
   type AgentSkillListItem,
+  agentSkillListResource,
 } from './projection';
 
+const isCurrentListScope = (s: ToolStoreState): boolean => {
+  const scope = s.agentSkillListReplica?.scope;
+  return scope === undefined || scope === agentSkillListResource.scope.get();
+};
+
+const isCurrentDetailScope = (s: ToolStoreState): boolean => {
+  const scope = s.agentSkillDetailReplica?.scope;
+  return scope === undefined || scope === agentSkillDetailResource.scope.get();
+};
+
 const getAgentSkills = (s: ToolStoreState): AgentSkillListItem[] =>
-  s.agentSkillListMap?.[AGENT_SKILL_LIST_KEY] || [];
+  isCurrentListScope(s) ? s.agentSkillListMap?.[AGENT_SKILL_LIST_KEY] || [] : [];
 
 /**
- * Whether the installed skills list holds the server's answer. The replica also
- * hydrates from IndexedDB, and that copy can predate a skill installed on
- * another device, so a populated list alone is not proof it is current.
+ * Whether the installed skills list holds the server's answer for the active
+ * scope. The replica also hydrates from IndexedDB (which can predate a skill
+ * installed on another device) and may hold a previous workspace's list before
+ * a scope broadcast lands, so neither counts as current.
  */
 const isAgentSkillListSynced = (s: ToolStoreState): boolean =>
+  isCurrentListScope(s) &&
   s.agentSkillListReplica?.entries[AGENT_SKILL_LIST_KEY]?.source === 'server';
 
 const getMarketAgentSkills = (s: ToolStoreState): AgentSkillListItem[] =>
@@ -32,7 +46,7 @@ const getAgentSkillByIdentifier =
 const getAgentSkillDetail =
   (id: string) =>
   (s: ToolStoreState): AgentSkillDetailItem | undefined =>
-    s.agentSkillDetailMap?.[id]?.skillDetail;
+    isCurrentDetailScope(s) ? s.agentSkillDetailMap?.[id]?.skillDetail : undefined;
 
 const isAgentSkill =
   (identifier: string) =>

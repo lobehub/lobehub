@@ -12,13 +12,12 @@ import {
 } from '@lobehub/ui';
 import { type FieldPath, Form, type FormInstance, useWatch } from '@lobehub/ui/form';
 import isEqual from 'fast-deep-equal';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import KeyValueEditor from '@/components/KeyValueEditor';
 import MCPStdioCommandInput from '@/components/MCPStdioCommandInput';
 import ErrorDetails from '@/features/MCP/MCPInstallProgress/InstallError/ErrorDetails';
-import { lambdaClient } from '@/libs/trpc/client';
 import { useToolStore } from '@/store/tool';
 import { mcpStoreSelectors, pluginSelectors } from '@/store/tool/selectors';
 import { type McpConnectionParams, type MCPErrorInfoMetadata } from '@/types/plugins';
@@ -48,6 +47,11 @@ interface MCPManifestFormProps {
   isEditMode?: boolean;
   /** What saving the OAuth settings will do to the connected accounts. */
   oauthNotice?: OAuthNotice;
+  /**
+   * The redirect URI the server uses at authorize time, shown so the user
+   * registers the same one with their OAuth app.
+   */
+  oauthRedirectUri?: string;
   /**
    * Run the connector OAuth authorize flow. Called instead of the token-less
    * manifest test when the OAuth auth type is selected (testing an OAuth server
@@ -111,6 +115,7 @@ const MCPManifestForm = ({
   enableOAuth,
   onAuthorizeOAuth,
   oauthNotice,
+  oauthRedirectUri,
   privateConnector,
 }: MCPManifestFormProps) => {
   const { t, i18n } = useTranslation('plugin');
@@ -133,22 +138,6 @@ const MCPManifestForm = ({
   const [advancedExpanded, setAdvancedExpanded] = useAdvancedSectionExpanded(
     hasAdvancedValue({ clientId, clientSecret, connectVia, headers, isOAuth }),
   );
-
-  // The redirect URI the server will use at authorize time (APP_URL-based), shown
-  // so the user registers a matching URI on their OAuth app. Fetched lazily once
-  // the OAuth auth type is in play.
-  const [redirectUri, setRedirectUri] = useState('');
-  useEffect(() => {
-    if (!enableOAuth || authType !== 'oauth2' || redirectUri) return;
-    lambdaClient.connector.getRedirectUri
-      .query()
-      .then((r) => setRedirectUri(r.redirectUri))
-      .catch(() => {
-        if (typeof window !== 'undefined') {
-          setRedirectUri(`${window.location.origin}/oauth/connector/callback`);
-        }
-      });
-  }, [enableOAuth, authType, redirectUri]);
 
   const pluginIds = useToolStore(pluginSelectors.storeAndInstallPluginsIdList);
   const [isTesting, setIsTesting] = useState(false);
@@ -401,7 +390,7 @@ const MCPManifestForm = ({
                     >
                       {t('dev.mcp.auth.oauth.redirectHint')}
                       <br />
-                      <code style={{ wordBreak: 'break-all' }}>{redirectUri}</code>
+                      <code style={{ wordBreak: 'break-all' }}>{oauthRedirectUri}</code>
                     </div>
                   </>
                 )}

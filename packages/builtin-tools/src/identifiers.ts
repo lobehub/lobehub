@@ -8,6 +8,7 @@ import {
   agentSignalFeedbackIntentManifest,
   agentSignalReflectionManifest,
   agentSignalReviewManifest,
+  agentSignalSkillCuratorManifest,
   agentSignalSkillManagementManifest,
 } from '@lobechat/builtin-tool-agent-signal';
 import { ArtboardManifest } from '@lobechat/builtin-tool-artboard';
@@ -84,6 +85,7 @@ export const builtinToolIdentifiers: string[] = [
   agentSignalReflectionManifest.identifier,
   agentSignalFeedbackIntentManifest.identifier,
   agentSignalSkillManagementManifest.identifier,
+  agentSignalSkillCuratorManifest.identifier,
   SkillsManifest.identifier,
   SkillStoreManifest.identifier,
   LobeActivatorManifest.identifier,

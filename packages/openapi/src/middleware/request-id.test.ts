@@ -3,8 +3,14 @@ import { describe, expect, it } from 'vitest';
 
 import { REQUEST_ID_HEADER, requestIdMiddleware } from './request-id';
 
+interface TestHonoEnv {
+  Variables: {
+    requestId: string;
+  };
+}
+
 const createApp = () => {
-  const app = new Hono();
+  const app = new Hono<TestHonoEnv>();
   app.use('*', requestIdMiddleware);
   app.get('/', (c) => c.json({ requestId: c.get('requestId') }));
   app.get('/raw', () => new Response('raw'));

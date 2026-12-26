@@ -201,7 +201,11 @@ describe('useSeedTemporaryRepository — the first-send default', () => {
           project,
           temporary: true,
         }),
-      { initialProps: { project: { environmentId: 'env-project' } } },
+      {
+        initialProps: { project: { environmentId: 'env-project' } } as {
+          project?: { environmentId: string };
+        },
+      },
     );
     expect(getPendingSandboxSelection(AGENT)?.environmentId).toBe('env-project');
 

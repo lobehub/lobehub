@@ -167,9 +167,12 @@ export class ClientMessageTransport implements MessageTransport {
     // assistant's `tools[]` entry, which is what the intervention card reads
     // once the conversation has been folded — updating only the tool row would
     // clear the state in the store while the card kept rendering.
-    await this.get().optimisticUpdateMessagePlugin(id, { intervention } as any, {
-      operationId: this.operationId,
-    });
+    // The write replaces the stored intervention, so it restates who owns the row.
+    await this.get().optimisticUpdateMessagePlugin(
+      id,
+      { intervention: { ...intervention, runtimeType: 'client' } } as any,
+      { operationId: this.operationId },
+    );
   }
 
   async updateToolMessage(id: string, params: UpdateToolMessageInput): Promise<void> {

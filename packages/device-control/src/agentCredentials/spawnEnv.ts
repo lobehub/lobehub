@@ -59,6 +59,9 @@ const claudeCredentialSpawnEnv = (token: string, claudeConfigDir: string) =>
  */
 const CODEX_CREDENTIAL_OVERRIDDEN_ENV = ['CODEX_API_KEY', 'OPENAI_API_KEY'] as const;
 
+/** API key that could override Antigravity's installed file OAuth token. */
+const ANTIGRAVITY_CREDENTIAL_OVERRIDDEN_ENV = ['GEMINI_API_KEY'] as const;
+
 export type AgentCredentialSpawnEnv =
   /** No credential installed for this agent: spawn as before. */
   | { kind: 'none' }
@@ -70,8 +73,6 @@ export type AgentCredentialSpawnEnv =
 const NONE: AgentCredentialSpawnEnv = { kind: 'none' };
 
 export interface ResolveAgentCredentialSpawnEnvOptions extends AgentCredentialStoreOptions {
-  /** Home directory override for tests. */
-  homeDir?: string;
   /** Env the agent would inherit; locates the user's own config to seed from. */
   inheritedEnv?: Record<string, string | undefined>;
 }
@@ -89,7 +90,9 @@ export const resolveAgentCredentialSpawnEnv = async (
   agentType: string,
   options: ResolveAgentCredentialSpawnEnvOptions,
 ): Promise<AgentCredentialSpawnEnv> => {
-  if (agentType !== 'claude-code' && agentType !== 'codex') return NONE;
+  if (agentType !== 'claude-code' && agentType !== 'codex' && agentType !== 'antigravity') {
+    return NONE;
+  }
   // The common case is no credential at all: answer it without async I/O, so
   // a spawn on a device that never had one is not delayed by a file read.
   if (!existsSync(path.join(options.rootDir, agentType))) return NONE;
@@ -97,7 +100,8 @@ export const resolveAgentCredentialSpawnEnv = async (
   const credential = await readInstalledAgentCredential(agentType, options).catch(
     () => ({ status: 'invalid' }) as const,
   );
-  const label = agentType === 'claude-code' ? 'Claude Code' : 'Codex';
+  const label =
+    agentType === 'claude-code' ? 'Claude Code' : agentType === 'codex' ? 'Codex' : 'Antigravity';
   const seed = { env: options.inheritedEnv ?? process.env, homeDir: options.homeDir };
   if (credential.status === 'missing') return NONE;
   if (credential.status === 'invalid') {
@@ -117,6 +121,19 @@ export const resolveAgentCredentialSpawnEnv = async (
     }
     await seedClaudeProfile(credential.claudeConfigDir, seed);
     return claudeCredentialSpawnEnv(credential.token, credential.claudeConfigDir);
+  }
+
+  if (credential.provider === 'antigravity') {
+    return {
+      env: {
+        // The run wrapper leases the login here, so replacing or removing it
+        // can stop runs that would otherwise write the old login back.
+        [AGENT_CREDENTIAL_RUN_DIR_ENV]: agentCredentialRunDirFor(options.rootDir, 'antigravity'),
+        AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
+      },
+      kind: 'spawn',
+      unsetEnv: [...ANTIGRAVITY_CREDENTIAL_OVERRIDDEN_ENV],
+    };
   }
 
   try {

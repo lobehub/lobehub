@@ -1449,7 +1449,7 @@ describe('heterogeneousAgentExecutor DB persistence', () => {
       }),
       message:
         'Claude Code could not authenticate. Sign in again or refresh its credentials, then retry.',
-      type: 'AgentRuntimeError',
+      type: 'HeteroAgentRuntimeError',
     });
 
     const createExpectedAuthErrorUpdate = (rawAuthError: string) => ({
@@ -1672,7 +1672,7 @@ describe('heterogeneousAgentExecutor DB persistence', () => {
 
       expect(mockUpdateMessageError).toHaveBeenCalledWith(
         'ast-initial',
-        {
+        expect.objectContaining({
           body: expect.objectContaining({
             agentType: 'codex',
             clearEchoedContent: true,
@@ -1680,8 +1680,8 @@ describe('heterogeneousAgentExecutor DB persistence', () => {
             stderr: rawCodexError,
           }),
           message: codexModelError,
-          type: 'AgentRuntimeError',
-        },
+          type: 'HeteroAgentRuntimeError',
+        }),
         expect.any(Object),
       );
       expect(mockUpdateMessageError).not.toHaveBeenCalledWith(
@@ -1725,7 +1725,7 @@ describe('heterogeneousAgentExecutor DB persistence', () => {
           severity: 'warning',
           body: { ...cliError, details: { kind: 'cli_not_found' } },
           message: 'Claude Code CLI was not found',
-          type: 'AgentRuntimeError',
+          type: 'HeteroAgentRuntimeError',
         },
         {
           agentId: 'agent-1',
@@ -1751,7 +1751,7 @@ describe('heterogeneousAgentExecutor DB persistence', () => {
               severity: 'warning',
               body: { ...cliError, details: { kind: 'cli_not_found' } },
               message: 'Claude Code CLI was not found',
-              type: 'AgentRuntimeError',
+              type: 'HeteroAgentRuntimeError',
             },
           },
         },

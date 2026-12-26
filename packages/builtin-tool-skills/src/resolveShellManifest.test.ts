@@ -22,6 +22,7 @@ describe('resolveSkillsShellManifest', () => {
 
     expect(apiNames(shell)).toEqual([
       SkillsApiName.runCommand,
+      SkillsApiName.getCommandOutput,
       SkillsApiName.exportFile,
       ...authoringApis,
     ]);
@@ -33,6 +34,7 @@ describe('resolveSkillsShellManifest', () => {
 
     expect(systemRole).toContain('**runCommand**');
     expect(systemRole).toContain('**exportFile**');
+    expect(systemRole).toContain('**getCommandOutput**');
     expect(systemRole).toContain('{{sandbox_workspace}}');
     expect(systemRole).not.toContain('activateSkill');
     expect(systemRole).not.toContain('readReference');

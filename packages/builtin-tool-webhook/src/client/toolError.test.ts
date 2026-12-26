@@ -22,7 +22,9 @@ describe('webhook tool errors', () => {
   });
 
   it('titles a failure by code and keeps the server words in the details', () => {
-    expect(toolErrorTitleKey('not_in_channel')).toBe('builtins.lobe-webhook.error.not_in_channel');
+    expect(toolErrorTitleKey('not_in_channel')).toBe(
+      'builtins.builtin-webhook.error.not_in_channel',
+    );
     expect(toolErrorDetails({ code: 'bad_request', message: ' Nothing to change. ' })).toBe(
       'Nothing to change.\n(bad_request)',
     );

@@ -1,9 +1,15 @@
 import type { LobeChatDatabase } from '@lobechat/database';
 import { type FileContent, isOversizedFileContent } from '@lobechat/prompts';
+import type { DocumentAccessScope } from '@lobechat/types';
+import { TRPCError } from '@trpc/server';
 import debug from 'debug';
+import { and, inArray } from 'drizzle-orm';
 
+import { AgentDocumentModel } from '@/database/models/agentDocuments';
+import { knowledgeBaseFiles } from '@/database/schemas';
 import { readOriginalCharCount } from '@/database/utils/parsedDocument';
 import { DocumentService } from '@/server/services/document';
+import { getRestrictedKnowledgeBaseIds } from '@/server/services/knowledgeBaseAccess';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
 const log = debug('lobe-server:resolveKnowledgeFileContents');
@@ -67,6 +73,41 @@ export interface KnowledgeFileItem {
   name?: string | null;
   originalCharCount?: number;
 }
+
+/** Discovery and prompt assembly must both exclude files this conversation cannot read. */
+export const visibleKnowledgeFiles = async ({
+  agentId,
+  db,
+  files,
+  scope,
+  userId,
+  workspaceId,
+}: ResolveKnowledgeArgs & { agentId?: string; scope: DocumentAccessScope }) => {
+  const mounted = (files ?? []).filter(
+    (file): file is KnowledgeFileItem & { id: string } => file.enabled === true && !!file.id,
+  );
+  if (!mounted.length || !userId || scope.type === 'agentShare') return [];
+
+  const ids = mounted.map((file) => file.id);
+  const model = new AgentDocumentModel(db, userId, workspaceId, scope);
+  const [hiddenIds, restricted] = await Promise.all([
+    model.listHiddenDocumentIds(ids, agentId),
+    getRestrictedKnowledgeBaseIds({ serverDB: db, userId, workspaceId }),
+  ]);
+  const hidden = new Set(hiddenIds);
+  // Like readAttachment, a direct file mount grants no access to a restricted library.
+  if (restricted.length) {
+    const links = await db.query.knowledgeBaseFiles.findMany({
+      columns: { fileId: true },
+      where: and(
+        inArray(knowledgeBaseFiles.fileId, ids),
+        inArray(knowledgeBaseFiles.knowledgeBaseId, restricted),
+      ),
+    });
+    for (const { fileId } of links) hidden.add(fileId);
+  }
+  return mounted.filter((file) => !hidden.has(file.id));
+};
 
 const isMediaFileType = (fileType?: string | null): boolean => {
   const type = fileType || '';
@@ -144,7 +185,7 @@ export const resolveKnowledgeFileContents = async ({
     const pending: SharedParse = {
       failed: false,
       scheduled: false,
-      task: documentService.parseFile(fileId).then(
+      task: documentService.parseFile(fileId, undefined, { automatic: true }).then(
         (document) => {
           scopedParses.delete(key);
           settle({
@@ -154,6 +195,11 @@ export const resolveKnowledgeFileContents = async ({
         },
         (error: unknown) => {
           log('parseFile failed for id=%s: %O', fileId, error);
+          if (error instanceof TRPCError && error.code === 'TOO_MANY_REQUESTS') {
+            scopedParses.delete(key);
+            settle({ content: '', error: STILL_PROCESSING });
+            return;
+          }
           pending.failed = true;
           // Server processes outlive user sessions, so permission errors also
           // expire here and can recover after access is granted.

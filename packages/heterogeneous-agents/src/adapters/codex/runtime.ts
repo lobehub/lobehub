@@ -22,6 +22,7 @@ import type {
 export const CODEX_REQUIRED_ARGS = ['--json', '--skip-git-repo-check'] as const;
 export const CODEX_BYPASS_APPROVALS_AND_SANDBOX_ARG = '--dangerously-bypass-approvals-and-sandbox';
 export const CODEX_DEFAULT_EXECUTION_ARGS = [CODEX_BYPASS_APPROVALS_AND_SANDBOX_ARG] as const;
+const CODEX_CWD_FLAGS = ['-C', '--cd'] as const;
 export const CODEX_EXECUTION_MODE_FLAGS = [
   '--full-auto',
   CODEX_BYPASS_APPROVALS_AND_SANDBOX_ARG,
@@ -245,6 +246,7 @@ const buildServerDefaultModelCatalog = (
 export class CodexRuntime implements HarnessRuntime {
   buildArgs({
     configArgs = [],
+    cwd,
     extraArgs,
     inputArgs,
     resumeSessionId,
@@ -260,9 +262,13 @@ export class CodexRuntime implements HarnessRuntime {
       ...inputArgs,
     ];
 
-    return resumeSessionId
-      ? ['exec', 'resume', ...optionArgs, resumeSessionId, '-']
-      : ['exec', ...optionArgs];
+    if (!resumeSessionId) return ['exec', ...optionArgs];
+
+    // `-C` belongs to `exec`, not `resume`. Without it the resumed thread keeps
+    // the cwd it was saved with, not the directory this run happens in.
+    const cwdArgs =
+      cwd && !hasAnyFlag([...configArgs, ...extraArgs], CODEX_CWD_FLAGS) ? ['-C', cwd] : [];
+    return ['exec', ...cwdArgs, 'resume', ...optionArgs, resumeSessionId, '-'];
   }
 
   prepareProviderBinding({

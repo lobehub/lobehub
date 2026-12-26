@@ -1,53 +1,71 @@
 import type { RecentItem } from '@lobechat/types';
-import { ActionIcon, cssVar, DropdownMenu, Flexbox, Icon } from '@lobehub/ui';
-import { FileTextIcon, HashIcon, MoreHorizontalIcon } from 'lucide-react';
+import { ActionIcon, DropdownMenu, Flexbox, Tooltip } from '@lobehub/ui';
+import { MoreHorizontalIcon } from 'lucide-react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { getPlatformIcon } from '@/features/AgentChannel/const';
-import TaskStatusIcon from '@/features/AgentTasks/features/TaskStatusIcon';
-import RunningGlyph from '@/features/Home/components/RunningGlyph';
+import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import UserAvatar from '@/components/UserAvatar';
+import { useUserDisplayMeta } from '@/features/AgentTasks/shared/useUserDisplayMeta';
 import NavItem from '@/features/NavPanel/components/NavItem';
+import { useNavItemMetrics } from '@/features/NavPanel/density';
 import { usePrefetchAgent } from '@/hooks/usePrefetchAgent';
 import { usePrefetchPage } from '@/hooks/usePrefetchPage';
+import { preloadRegisteredRoute } from '@/spa/router/routePreloadRegistry';
 
 import { useRecentItemDropdownMenu } from './useDropdownMenu';
 
-/** Same size as the Favorites row icons above. */
-const ICON_SIZE = 16;
+const AVATAR_SIZE = 20;
 
-const TYPE_ICON_MAP: Partial<Record<'document' | 'task' | 'topic', typeof FileTextIcon>> = {
-  document: FileTextIcon,
-  topic: HashIcon,
-};
+interface RecentListItemProps extends RecentItem {
+  /** The row's conversation is the one open on the right. */
+  active?: boolean;
+}
 
-const RecentListItem = memo<RecentItem>((item) => {
-  const { title, type, agentId, id, metadata, status } = item;
+const RecentListItem = memo<RecentListItemProps>(({ active, ...item }) => {
+  const { title, type, agentId, id } = item;
   const { t } = useTranslation('common');
-  const IconComponent = TYPE_ICON_MAP[type] || FileTextIcon;
+  // A workspace is shared, so its rows lead with who started the conversation.
+  const isWorkspace = !!useActiveWorkspaceId();
+  const sender = useUserDisplayMeta(isWorkspace ? item.userId : undefined);
+  // Without an avatar, keep its column: titles line up with the icon rows above.
+  const metrics = useNavItemMetrics();
+  const titleInset = metrics.paddingInline + metrics.iconBox + metrics.gap;
   const prefetchAgent = usePrefetchAgent();
   const prefetchPage = usePrefetchPage();
 
   const handleMouseEnter = useCallback(() => {
-    switch (type) {
-      case 'topic':
-      case 'task': {
-        if (agentId) prefetchAgent(agentId);
-        break;
-      }
-      case 'document': {
-        prefetchPage(id);
-        break;
-      }
+    if (type === 'document') {
+      prefetchPage(id);
+      return;
     }
+    if (agentId) prefetchAgent(agentId);
+    if (type === 'topic') void preloadRegisteredRoute('topic');
   }, [type, agentId, id, prefetchAgent, prefetchPage]);
 
   const { dropdownMenu } = useRecentItemDropdownMenu(item);
 
+  const avatar = sender && (
+    <Tooltip title={sender.title}>
+      <span style={{ display: 'inline-flex' }}>
+        <UserAvatar
+          avatar={sender.avatar}
+          name={sender.title}
+          shape={'circle'}
+          size={AVATAR_SIZE}
+          variant={'outlined'}
+        />
+      </span>
+    </Tooltip>
+  );
+
   return (
     <Flexbox style={{ position: 'relative' }}>
       <NavItem
+        active={active}
         contextMenuItems={dropdownMenu}
+        icon={avatar}
+        style={avatar ? undefined : { paddingInlineStart: titleInset }}
         title={title}
         actions={
           <DropdownMenu items={dropdownMenu()}>
@@ -59,28 +77,6 @@ const RecentListItem = memo<RecentItem>((item) => {
             />
           </DropdownMenu>
         }
-        icon={(() => {
-          if (type === 'task') {
-            // Same liveness signal as running topics: an executing task wears
-            // the animated running mark, not the static status glyph.
-            if (status === 'running') return <RunningGlyph size={ICON_SIZE} />;
-            return <TaskStatusIcon size={ICON_SIZE} status={status ?? 'backlog'} />;
-          }
-
-          if (type === 'topic' && metadata?.bot?.platform) {
-            const ProviderIcon = getPlatformIcon(metadata.bot.platform);
-            if (ProviderIcon) {
-              return <ProviderIcon color={cssVar.colorTextDescription} size={ICON_SIZE} />;
-            }
-          }
-          return (
-            <Icon
-              icon={IconComponent}
-              size={ICON_SIZE}
-              style={{ color: cssVar.colorTextDescription }}
-            />
-          );
-        })()}
         onMouseEnter={handleMouseEnter}
       />
     </Flexbox>

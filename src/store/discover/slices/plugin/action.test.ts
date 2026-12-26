@@ -7,6 +7,7 @@ import type { PluginListResponse } from '@/types/discover';
 
 import { pluginSelectors } from '../../selectors';
 import { useDiscoverStore as useStore } from '../../store';
+import type { PluginSliceState } from './initialState';
 import {
   pluginCategoriesQueryKey,
   pluginDetailQueryKey,
@@ -38,7 +39,7 @@ const makeList = (identifier = 'plugin-1'): PluginListResponse => ({
   totalPages: 1,
 });
 
-const emptyPluginState = () => ({
+const emptyPluginState = (): PluginSliceState => ({
   pluginCategoriesMap: {},
   pluginCategoriesReplica: createReplicaState(),
   pluginDetailMap: {},

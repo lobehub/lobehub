@@ -97,3 +97,30 @@ describe('marketRouter detail procedures keep the upstream Market status', () =>
     });
   });
 });
+
+describe('marketRouter detail procedures reject identifiers that would re-route the Market request', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const probe = '../user/creds/kv?';
+  const probeCalls: Array<[string, (caller: any) => Promise<unknown>]> = [
+    ['getAssistantDetail', (c) => c.getAssistantDetail({ identifier: probe })],
+    ['getGroupAgentDetail', (c) => c.getGroupAgentDetail({ identifier: probe })],
+    ['getMcpDetail', (c) => c.getMcpDetail({ identifier: probe })],
+    ['getMcpManifest', (c) => c.getMcpManifest({ identifier: probe })],
+    ['getPluginDetail', (c) => c.getPluginDetail({ identifier: probe })],
+    ['getUserInfo', (c) => c.getUserInfo({ username: probe })],
+  ];
+
+  it.each(probeCalls)('%s answers BAD_REQUEST without calling Market', async (name, call) => {
+    await expect(call(await createCaller())).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(mockDiscover[name as keyof typeof mockDiscover]).not.toHaveBeenCalled();
+  });
+
+  it('still accepts a slash-separated plugin identifier', async () => {
+    mockDiscover.getMcpManifest.mockResolvedValue({ identifier: 'lobehub/web-search' });
+
+    await expect(
+      (await createCaller()).getMcpManifest({ identifier: 'lobehub/web-search' }),
+    ).resolves.toEqual({ identifier: 'lobehub/web-search' });
+  });
+});

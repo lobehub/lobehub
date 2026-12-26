@@ -25,7 +25,10 @@ export interface ModelEmptyCompletionDiagnostics {
  * authorize route fallback while the attempt is still buffered and uncommitted.
  */
 export class ModelEmptyError extends Error {
-  readonly errorType = AgentRuntimeErrorType.ModelEmptyCompletion;
+  readonly errorType:
+    | typeof AgentRuntimeErrorType.ModelEmptyCompletion
+    | typeof AgentRuntimeErrorType.ModelOutputLimitReached =
+    AgentRuntimeErrorType.ModelEmptyCompletion;
   readonly diagnostics?: ModelEmptyCompletionDiagnostics;
 
   constructor(

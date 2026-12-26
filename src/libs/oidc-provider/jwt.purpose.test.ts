@@ -8,6 +8,7 @@ const { authEnvMock } = vi.hoisted(() => ({
   authEnvMock: { INTERNAL_JWT_EXPIRATION: '30s', JWKS_KEY: '' },
 }));
 
+vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.example.com' } }));
 vi.mock('@/envs/auth', () => ({ authEnv: authEnvMock }));
 
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -71,7 +72,7 @@ describe('validateOIDCJWT token purposes', () => {
 
   it('rejects the other device gateway tokens as a login', async () => {
     const { validateOIDCJWT } = await import('./jwt');
-    const { signTunnelAccessToken, signWorkspaceDeviceToken } =
+    const { signDeviceExecToken, signTunnelAccessToken, signWorkspaceDeviceToken } =
       await import('@/libs/trpc/utils/internalJwt');
 
     await expect(
@@ -80,6 +81,12 @@ describe('validateOIDCJWT token purposes', () => {
     await expect(
       validateOIDCJWT(await signWorkspaceDeviceToken('workspace-1')),
     ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+    const { token: execToken } = await signDeviceExecToken({
+      deviceId: 'device-1',
+      userId: 'user-1',
+      workspaceId: 'workspace-1',
+    });
+    await expect(validateOIDCJWT(execToken)).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
   });
 
   it('still accepts an OIDC access token', async () => {

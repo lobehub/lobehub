@@ -199,6 +199,8 @@ export default {
     'Provide help in direct and group chats—ideal for customer service, communities, and official accounts.',
   'channel.platform.qq.description':
     'Serve users in private, group, and guild chats—ideal for Chinese communities, support, and fan groups.',
+  'channel.platform.webhook.description':
+    "Connect any chat platform you run: it POSTs signed messages in, and the agent's replies are POSTed to your callback URL—ideal for in-house IM, custom apps and platforms without a built-in channel.",
   'channel.platform.wecom.description':
     'Answer colleagues in WeCom direct chats and in internal group chats when they @-mention the bot—ideal for teams that already work in WeCom.',
   'channel.platform.slack.description':
@@ -362,6 +364,27 @@ export default {
   'channel.qq.webhookMigrationTitle': 'Consider migrating to WebSocket mode',
   'channel.qq.webhookMigrationDesc':
     'WebSocket mode provides real-time event delivery and automatic reconnection without needing a callback URL. To migrate, create a new bot on QQ Open Platform without configuring a callback URL, then switch the Connection Mode to WebSocket under Connection options on the Connect tab.',
+  'channel.webhook.botId': 'Bot ID',
+  'channel.webhook.botIdHint':
+    'A name for this bot, unique across LobeHub. It is part of the inbound URL and is sent back as `botId` in every callback.',
+  'channel.webhook.botIdPlaceholder': 'e.g. support-bot',
+  'channel.webhook.botIdInvalid':
+    'Use 3–64 letters, digits, "-" or "_", starting with a letter or digit (not a UUID).',
+  'channel.webhook.callbackUrl': 'Callback URL',
+  'channel.webhook.callbackUrlHint':
+    "Where LobeHub POSTs the agent's replies. It must be publicly reachable; private and internal addresses are refused.",
+  'channel.webhook.callbackUrlInvalid': 'Enter an http:// or https:// URL.',
+  'channel.webhook.signingSecret': 'Signing Secret',
+  'channel.webhook.signingSecretHint':
+    'Shared by both directions: sign inbound requests with it, and verify the X-LobeHub-Signature on callbacks. At least 32 characters; stored encrypted.',
+  'channel.webhook.signingSecretInvalid':
+    'The secret must be at least 32 characters with no spaces.',
+  'channel.webhook.generateSecret': 'Generate secret',
+  'channel.webhook.generateSecretSuccess':
+    'Secret generated. Copy it to your platform before saving.',
+  'channel.webhook.inboundUrl': 'Inbound URL',
+  'channel.webhook.inboundUrlHint':
+    'Have your platform POST each message to this URL, signed with the signing secret. See the setup guide for the message format.',
   'channel.wecom.botId': 'BotID',
   'channel.wecom.botIdHint': 'The BotID of your WeCom AI bot (API mode).',
   'channel.wecom.secret': 'Secret',
@@ -420,7 +443,8 @@ export default {
   'channel.updateFailed': 'Failed to update status',
   'channel.validationError': 'Please fill in Application ID and Token',
   'channel.verificationToken': 'Verification Token',
-  'channel.verificationTokenHint': 'Optional. Used to verify webhook event source.',
+  'channel.verificationTokenHint':
+    'Required in Webhook mode, optional in WebSocket mode. Copy it from Encryption Strategy on the event subscription page; events without it are rejected.',
   'channel.verificationTokenPlaceholder': 'Paste your verification token here',
 
   'channel.appSecretHint':
@@ -988,377 +1012,15 @@ export default {
   'inbox.runs.expiryHint': 'A message nobody answers for an hour is closed.',
   'inbox.runs.title': 'Waiting for a reply',
   'share.entry': 'Share this agent',
-  'share.settings.autoGrant.desc':
-    'Visitors get every tool and skill turned on in this agent, including ones you turn on later. Anything you untick below stays closed.',
-  'share.settings.autoGrant.title': 'Open new agent tools and skills automatically',
-  'share.settings.device.desc':
-    'Choose who may run this agent on your execution environment, for example to read files or run commands. Local CLI agents such as Claude Code and Codex run only there, so other visitors can’t use them. Chatting with the agent doesn’t include device access.',
-  'share.settings.device.title': 'Device access',
-  'share.settings.device.who': 'Who can use your device',
-  'share.settings.limits.desc':
-    'Every visitor run is billed to your account, so these caps are what keep a shared link from running up your bill. They always apply — you can change the numbers, but not turn them off.',
-  'share.settings.limits.maxFileStorageHint':
-    'Files visitors attach are stored on your account. Uploads stop once they reach this total; set 0 to turn attachments off.',
-  // Renamed from `maxFileStorage` when the MB unit moved into an input suffix: a new key lets
-  // auto-i18n translate it, which it never does for a changed value under an existing key.
-  'share.settings.limits.maxFileStorageLabel': 'File storage limit',
-  'share.settings.limits.maxFileStorageWorkspaceHint':
-    'Files visitors attach are stored in the workspace. Uploads stop once they reach this total; set 0 to turn attachments off.',
-  'share.settings.limits.maxMessagesPerVisitor': 'Messages per visitor',
-  'share.settings.limits.maxMessagesPerVisitorHint':
-    'How many messages each signed-in visitor can send to this agent in total. The agent’s replies don’t count.',
-  'share.settings.limits.maxMessagesPerVisitorUnit': 'messages',
-  'share.settings.limits.monthlySpendLimit': 'Monthly spend cap',
-  'share.settings.limits.monthlySpendLimitHint':
-    'Visitor runs stop once this month’s spend on this agent reaches the cap. Resets on the 1st of each month (UTC).',
-  'share.settings.limits.monthlySpendLimitTipsHint':
-    'Caps what you pay for visitor runs each month. Visitors’ tips are spent first and don’t count toward it; set 0 to run on tips only. Resets on the 1st of each month (UTC).',
-  'share.settings.limits.monthlySpendLimitUnit': 'USD',
-  'share.settings.limits.saved': 'Limits saved',
-  'share.settings.limits.title': 'Limits',
-  'share.settings.limits.workspaceDesc':
-    'Every visitor run is billed to the workspace budget, not to the visitor or any member quota. These per-agent caps always apply — you can change the numbers, but not turn them off.',
-  'share.settings.link.copied': 'Link copied',
-  'share.settings.link.copy': 'Copy link',
-  'share.settings.link.desc':
-    'Anyone signed in who has the link can chat with this agent. Runs execute on your account.',
-  'share.settings.link.disableConfirmContent':
-    'Visitors lose access to the link right away. The link itself is kept, so turning sharing back on later republishes the exact same URL.',
-  'share.settings.link.disableConfirmOk': 'Turn off sharing',
-  'share.settings.link.disableConfirmTitle': 'Turn off sharing?',
-  'share.settings.link.offHint':
-    'Sharing is off. Turn it on to get a link you can hand out — turning it off again only pauses it, and the same link resumes whenever you turn it back on.',
-  'share.settings.link.publishDisabled':
-    'Sharing is not available on your account yet. You can still turn off a share you already published.',
-  'share.settings.link.modelDisabledTitle': 'Switch model providers to enable sharing',
-  'share.settings.link.changeModel': 'Change model',
   'share.settings.modelRestriction.title':
     'Sharing is on: models are limited to the LobeHub provider',
   'share.settings.modelRestriction.description':
     'To choose a model from another provider, turn off sharing first.',
-  'share.settings.link.modelDisabled':
-    'Your current model uses another provider. Choose a model provided by LobeHub, then turn on sharing.',
-  'share.settings.link.slugError.invalid':
-    'Use lowercase letters, numbers and hyphens only, and don’t start or end with a hyphen.',
-  'share.settings.link.slugError.reserved': 'This word is reserved. Please pick another one.',
-  'share.settings.link.slugError.taken': 'This custom link is already taken.',
-  'share.settings.link.slugError.tooLong': 'Custom links can be at most 64 characters.',
-  'share.settings.link.slugError.tooShort': 'Custom links need at least 3 characters.',
-  'share.settings.link.slugHint':
-    '3–64 characters: lowercase letters, numbers and hyphens. Leave it empty to use the generated link.',
-  'share.settings.link.slugLabel': 'Custom link suffix',
-  'share.settings.link.slugSaved': 'Custom link updated',
-  'share.settings.link.title': 'Share link',
-  'share.settings.link.workspaceDesc':
-    'Anyone signed in who has the link can chat with this agent. Runs execute in the workspace and are charged to its budget.',
-  'share.settings.notice.desc':
-    'Visitors can use the tools and data you allow below. Review permissions and the monthly spend cap before sharing.',
-  'share.settings.notice.title': 'You pay for visitor usage.',
-  'share.settings.notice.workspaceDesc':
-    'Visitors don’t just read this agent — they run it. Every reply is generated in the workspace and charged to its shared budget, without consuming the creator’s or another member’s quota. The agent only acts with the visitor access you grant below.',
-  'share.settings.notice.workspaceTitle': 'Visitors run this agent on the workspace budget',
-  'share.settings.pendingGrants.decline': 'Don’t open',
-  'share.settings.pendingGrants.desc':
-    'Includes {{names}}. If you choose not to open them, you won’t be asked about them again.',
-  'share.settings.pendingGrants.grantAll': 'Open to visitors',
-  'share.settings.pendingGrants.title':
-    '{{count}} tools or skills turned on in this agent aren’t open to visitors yet',
-  'share.settings.permissions.allowCreatorViewSessions': 'Let me read visitor conversations',
-  'share.settings.permissions.allowCreatorViewSessionsHint':
-    "You can read visitors' conversations with the agent.",
-  'share.settings.permissions.allowCreatorViewSessionsOffHint':
-    'Visitor conversations stay private to each visitor. Turn this on to read them.',
-  'share.settings.permissions.allowReadMemory': 'Allow reading my memory',
-  'share.settings.permissions.allowReadMemoryHint':
-    'The agent may draw on your long-term memory while answering a visitor.',
-  'share.settings.permissions.deviceAccessConfirm.messageLimit':
-    'The monthly spend cap does not limit that usage. Only the message limit per visitor does.',
-  'share.settings.permissions.deviceAccessOption.allowlist': 'Allowlist',
-  'share.settings.permissions.deviceAccessConfirm.okContacts': 'Allow all friends',
-  'share.settings.permissions.deviceAccessOption.contacts': 'Friends only',
-  'share.settings.permissions.deviceAccessOption.none': 'No visitors',
-  'share.settings.permissions.deviceAccessOption.noneDesc':
-    'Visitors can chat with this agent but never run it on your execution environment.',
-  'share.settings.permissions.deviceAccessOption.contactsDesc':
-    'All your friends can use it, including friends you add later. Removing a friend also removes their access.',
-  'share.settings.permissions.deviceAccessOption.allowlistDesc':
-    'Only the friends you add to the allowlist below can use it.',
-  'share.settings.permissions.deviceAccessConfirm.commands':
-    'They can run any command and read or write any file on the machine this agent runs on, including through a local CLI agent such as Claude Code or Codex.',
-  'share.settings.permissions.deviceAccessConfirm.contactsScope':
-    'Friends you add later get this access too, not only your friends now.',
-  'share.settings.permissions.deviceAccessConfirm.intro':
-    'People you grant access will run this agent on your execution environment:',
-  'share.settings.permissions.deviceAccessConfirm.ok': 'Allow people on the allowlist',
-  'share.settings.permissions.deviceAccessConfirm.subscription':
-    'Local CLI agents such as Claude Code and Codex use the model subscription or key signed in on that machine.',
-  'share.settings.permissions.deviceAccessConfirm.title':
-    'Let people use your execution environment?',
-  'share.settings.permissions.deviceAllowContactsUnavailable':
-    'Device access works through friends, and friends aren’t available for your account yet.',
-  'share.settings.permissions.deviceAllowHint':
-    'Only your friends can be added. Removing a friend also removes their access.',
-  'share.settings.permissions.deviceAllowLimitReached': 'You can add up to {{limit}} people.',
-  'share.settings.permissions.deviceAllowLoadFailed':
-    'Couldn’t load your friends. Refresh to try again.',
-  'share.settings.permissions.deviceAllowNoContacts':
-    'You haven’t added any friends yet. Add a friend first.',
-  'share.settings.permissions.deviceAllowPlaceholder': 'Choose from your friends',
-  'share.settings.permissions.deviceAllowUnlisted':
-    'No longer your friends, so they can’t use it: {{names}}. They’re removed the next time you edit the allowlist.',
-  'share.settings.permissions.deviceAccessOption.contactsWorkspace':
-    'Workspace members and contacts',
-  'share.settings.permissions.deviceAccessOption.contactsWorkspaceDesc':
-    'Every member and contact of this workspace can use it, including people who join later. Anyone who leaves the workspace or is removed from its contacts loses access too.',
-  'share.settings.permissions.deviceAccessOption.allowlistWorkspaceDesc':
-    'Only the members or contacts you add to the allowlist below can use it.',
-  'share.settings.permissions.deviceAccessOption.everyone': 'Anyone with the link',
-  'share.settings.permissions.deviceAccessOption.everyoneDesc':
-    'Anyone who signs in with the share link can use it, friend or not. Choose this only for an agent you mean to open to the public.',
-  'share.settings.permissions.deviceAccessConfirm.contactsScopeWorkspace':
-    'People who join this workspace or its contacts later get this access too.',
-  'share.settings.permissions.deviceAccessConfirm.everyoneScope':
-    'Anyone who gets the link gets this access, including people you don’t know. A forwarded link can’t be taken back: to stop it, change this setting or turn off sharing.',
-  'share.settings.permissions.deviceAccessConfirm.okContactsWorkspace':
-    'Allow all members and contacts',
-  'share.settings.permissions.deviceAccessConfirm.okEveryone': 'Allow anyone with the link',
-  'share.settings.permissions.deviceAllowContactsUnavailableWorkspace':
-    'Device access works through contacts, and contacts aren’t available for this workspace yet.',
-  'share.settings.permissions.deviceAllowHintWorkspace':
-    'Only members and contacts of this workspace can be added. Anyone who leaves the workspace or is removed from its contacts loses access too.',
-  'share.settings.permissions.deviceAllowLoadFailedWorkspace':
-    'Couldn’t load members and contacts. Refresh to try again.',
-  'share.settings.permissions.deviceAllowNoContactsWorkspace':
-    'This workspace has no other members or contacts yet.',
-  'share.settings.permissions.deviceAllowPlaceholderWorkspace': 'Choose from members and contacts',
-  'share.settings.permissions.deviceAllowUnlistedWorkspace':
-    'No longer a member or contact of this workspace, so they can’t use it: {{names}}. They’re removed the next time you edit the allowlist.',
-  'share.settings.permissions.desc':
-    'What a visitor’s run may read, and whether you can read visitor conversations.',
-  'share.settings.permissions.title': 'Permissions',
-  'share.settings.permissions.visitorConversations.topics_one': '{{count}} conversation',
-  'share.settings.permissions.visitorConversations.topics_other': '{{count}} conversations',
-  'share.settings.permissions.visitorConversations.view': 'View conversations',
-  'share.settings.permissions.visitorConversations.visitors_one': '{{count}} visitor',
-  'share.settings.permissions.visitorConversations.visitors_other': '{{count}} visitors',
-  'share.settings.profile.demoCases.item': 'Example {{number}}',
-  'share.settings.profile.featuredWorks.select': 'Feature',
-  'share.settings.profile.featuredWorks.selected': 'Selected: {{count}} / 100',
-  'share.settings.skills.autoGranted': 'Open automatically because this agent can use it',
-  'share.settings.tabs.access': 'Access',
-  'share.settings.tabs.profile': 'Public profile',
-  'share.settings.tabs.stats': 'Stats',
-  'share.settings.tips.desc':
-    'Visitors can tip this agent. Tips pay for visitor runs before your own credits. They can’t be withdrawn, expire 6 months after they’re given, and are lost if you permanently delete the agent.',
-  'share.settings.tips.emptyForfeit':
-    'The agents being deleted still hold {{amount}} in visitor tips. Emptying the trash forfeits them, and they can’t be refunded.',
-  'share.settings.tips.enabled': 'Show the tip button',
-  'share.settings.tips.enabledHint':
-    'Turning it off only hides the button. Tips already given keep paying for visitor runs.',
-  'share.settings.tips.purgeForfeit':
-    'This agent still holds {{amount}} in visitor tips. Deleting it permanently forfeits them, and they can’t be refunded.',
-  'share.settings.tips.style': 'Tip style',
-  'share.settings.tips.style.formal': 'Formal',
-  'share.settings.tips.style.playful': 'Playful',
-  'share.settings.tips.styleHint':
-    'Playful lets visitors treat the agent to a coffee or a cake. Formal shows the amounts alone, for an agent used for work.',
-  'share.settings.tips.title': 'Visitor tips',
-  'share.settings.title': 'Share agent',
-  'share.settings.tools.autoGranted': 'Open automatically because it’s turned on in this agent',
-  'share.settings.usage.conversations': 'Topics',
-  'share.settings.usage.conversationsHint': 'Topics created by visitors through this share.',
-  'share.settings.usage.desc': 'What this share has attracted, and what it has cost you.',
-  'share.settings.usage.detail.desc':
-    'Every model call made by visitors of this share, billed to your account.',
-  'share.settings.usage.detail.title': 'Details',
-  'share.settings.usage.detail.workspaceDesc':
-    'Every model call made by visitors of this share, billed to the workspace.',
-  'share.settings.usage.fileStorage': 'File storage',
-  'share.settings.usage.fileStorageOfLimit': '{{used}} of {{limit}}',
-  'share.settings.usage.fileStorageOff': '{{used}} · attachments off',
-  'share.settings.usage.loadFailed': 'Usage could not be loaded',
-  'share.settings.usage.monthlySpend': 'This month’s spend',
-  'share.settings.usage.spendOfLimit': '${{spend}} of ${{limit}}',
-  'share.settings.usage.spendOfLimitCredits': '{{spend}} of {{limit}}',
-  'share.settings.usage.title': 'Usage',
-  'share.settings.usage.tips.balance': 'Tips left',
-  'share.settings.usage.tips.balanceHint': 'Spent on visitor runs before your own credits.',
-  'share.settings.usage.tips.desc':
-    'What visitors have tipped this agent. You never see who tipped.',
-  'share.settings.usage.tips.lifetime': 'Tipped in total',
-  'share.settings.usage.tips.lifetimeHint': 'Refunded and disputed tips excluded.',
-  'share.settings.usage.tips.loadFailed': 'Tips could not be loaded',
-  'share.settings.usage.tips.monthSpend': 'Paid by tips this month',
-  'share.settings.usage.tips.monthSpendHint': 'Not counted toward your monthly spend cap.',
-  'share.settings.usage.tips.title': 'Tips',
-  'share.settings.usage.views': 'Page views',
-  'share.settings.usage.viewsHint': 'Repeat views included. Your own previews are excluded.',
-  'share.settings.usage.visitors': 'Users',
-  'share.settings.usage.visitorsHint': 'Distinct signed-in users who created a topic.',
-  'share.settings.skills.availableGroup': 'Not granted · {{count}}',
-  'share.settings.skills.desc':
-    'Only the skills you tick here can be loaded during a visitor run. A skill you grant runs on your account, with whatever its instructions say.',
-  'share.settings.skills.empty': 'This agent has no skills that can be granted to visitors.',
-  'share.settings.skills.grantedEmpty':
-    'No skills granted yet — visitors cannot load any. Pick from the list below to grant one.',
-  'share.settings.skills.grantedGroup': 'Granted to visitors · {{count}}',
-  'share.settings.skills.loadFailed':
-    'Could not load this agent’s skills. Close and reopen the share settings to try again.',
-  'share.settings.skills.loading': 'Loading skills…',
-  'share.settings.skills.title': 'Skills visitors can use',
-  'share.settings.tools.agentOffDesc':
-    'This tool is not turned on in the agent’s tools and connectors.',
-  'share.settings.tools.agentOffLegend': 'Tools not turned on in the agent’s tools and connectors',
-  'share.settings.tools.apiWritesOwnerDocuments':
-    'Visitors can never delete or copy your documents or change their load rules — this action stays off in shared runs.',
-  'share.settings.tools.desc':
-    'Only the tools you tick here can be called during a visitor run. Tools that could reach your device or local files are never offered.',
-  'share.settings.tools.apiNotAvailableToVisitors':
-    'This action is never available to visitors in a shared run.',
-  'share.settings.tools.apiWritesOwnerData':
-    'Visitors can never write to your memory — this action stays off in shared runs.',
-  'share.settings.tools.availableGroup': 'Not granted · {{count}}',
-  'share.settings.tools.apiGrantedCount': '{{granted}} of {{total}} APIs granted',
-  'share.settings.tools.configureApis': 'Choose which APIs visitors can call',
-  'share.settings.tools.empty': 'This agent has no tools that can be granted to visitors.',
-  'share.settings.tools.grantedEmpty':
-    'No tools granted yet — visitors get a plain chat. Pick from the list below to grant one.',
-  'share.settings.tools.grantedGroup': 'Granted to visitors · {{count}}',
-  'share.settings.tools.loadFailed':
-    'Could not load this agent’s tools. Close and reopen the share settings to try again.',
-  'share.settings.tools.loading': 'Loading tools…',
-  'share.settings.tools.needsMemoryPermission':
-    'Also turn on “Allow reading my memory” above, or this tool stays inert for visitors.',
-  'share.settings.tools.notAvailableToVisitors':
-    'This tool can never be used in a shared run — visitor runs are blocked from your knowledge base and agent files.',
   /** @deprecated Unused since the on-demand filter was removed; delete after the Cloud picker stops reading it. */
-  'share.settings.tools.onDemandDesc':
-    'Not enabled on this agent. Once granted, the model turns it on in a visitor run only when needed.',
-  'share.settings.tools.ownerCredentials':
-    'Visitors use MCP servers, connections and plugins with your accounts and credentials.',
   /** @deprecated See `share.settings.tools.onDemandDesc`. */
-  'share.settings.tools.showOnDemand': 'Show on-demand tools',
-  'share.settings.tools.title': 'Tools visitors can use',
-  'share.settings.updateError': 'Could not save the change. Please try again.',
-  'share.visitor.access.backHome': 'Back to home',
-  'share.visitor.access.forbidden': "You don't have access to this shared agent.",
-  'share.visitor.access.notFound': 'This share link is no longer available.',
-  'share.visitor.access.signInCta': 'Sign in',
-  'share.visitor.access.signInDesc':
-    'Sign in to start chatting with this shared agent. Your topics stay tied to your account.',
-  'share.visitor.access.signInTitle': 'Sign in to continue',
-  'share.visitor.chat.channelsDisabled':
-    "Chatting with shared agents isn't available for your account yet.",
-  'share.visitor.errors.fileUnavailable':
-    'One of the attachments is no longer available. Remove it and try again.',
-  'share.visitor.errors.generic': 'Failed to send the message. Please try again.',
-  'share.visitor.errors.heteroDeviceUnavailable':
-    "The creator's device is offline. Try again later.",
-  'share.visitor.errors.heterogeneousUnsupported':
-    "This agent can run for you only with its creator's permission. Ask its creator for access.",
-  'share.visitor.errors.insufficientBudget':
-    'This shared agent has run out of budget. Please contact its owner.',
-  'share.visitor.errors.promptTooLong':
-    'Your message is too long. Please shorten it to {{max}} characters or fewer and try again.',
-  'share.visitor.errors.providerNotSupported':
-    'This shared agent is not available right now. Please contact its owner.',
-  'share.visitor.errors.sharingPaused':
-    'The owner has paused sharing, so new messages are turned off.',
-  'share.visitor.errors.spendLimit':
-    'This shared agent has reached its monthly usage limit set by its creator. It will be available again next month.',
-  'share.visitor.errors.stopFailed': "Couldn't stop the run. Please try again.",
-  'share.visitor.errors.unavailable':
-    'This topic is no longer available. Try switching to another topic or starting a new one.',
-  'share.visitor.input.placeholder': 'Message this shared agent…',
-  'share.visitor.input.send': 'Send',
-  'share.visitor.input.stop': 'Stop',
-  'share.visitor.privacyNotice':
-    'This topic runs on the creator’s account. Only you can see its messages.',
-  'share.visitor.privacyNoticeCreatorVisible':
-    'This topic runs on the creator’s account. The creator has turned on topic access and may read its messages, so avoid sharing sensitive information.',
-  'share.visitor.privacyNoticeWorkspace':
-    'This topic runs in the owner workspace. Only you can see its messages.',
-  'share.visitor.privacyNoticeWorkspaceCreatorVisible':
-    'This topic runs in the owner workspace. The agent creator has turned on topic access and may read its messages, so avoid sharing sensitive information.',
-  'share.visitor.profile.about': 'About',
-  'share.visitor.profile.createdBy': 'Created by {{creator}}',
-  'share.visitor.profile.cta': 'Start a conversation',
-  'share.visitor.profile.ctaSignIn': 'Sign in to start',
-  'share.visitor.profile.free': 'Free',
-  'share.visitor.profile.freeNote': 'Free · paid for by the creator',
-  'share.visitor.profile.freeNoteWorkspace': 'Free · paid for by the workspace',
-  'share.visitor.profile.lobotFallback.description':
-    'If Lobot is not installed yet, download it to chat with this agent from your desktop, or keep chatting in the browser.',
-  'share.visitor.profile.lobotFallback.download': 'Download Lobot',
-  'share.visitor.profile.lobotFallback.title': 'Lobot didn’t open',
-  'share.visitor.profile.openInLobot': 'Open in Lobot',
-  'share.visitor.profile.metrics.conversations': 'Topics',
-  'share.visitor.profile.metrics.conversationsCaption': 'started so far',
-  'share.visitor.profile.metrics.tools': 'Open tools',
-  'share.visitor.profile.metrics.toolsCaption': 'available to you',
-  'share.visitor.profile.metrics.views': 'Views',
-  'share.visitor.profile.metrics.viewsCaption': 'on this page',
-  'share.visitor.profile.metrics.visitors': 'People who used it',
-  'share.visitor.profile.metrics.visitorsCaption': 'visitors',
-  'share.visitor.profile.starters.desc': 'Pick one and it goes straight into the composer.',
-  'share.visitor.profile.starters.title': 'Try these',
-  'share.visitor.profile.terms.account':
-    'It runs on the creator’s account, and every reply is paid for by them.',
-  'share.visitor.profile.terms.accountWorkspace':
-    'It runs in the owner workspace, and every reply is paid from the workspace budget.',
-  'share.visitor.profile.terms.desc':
-    'Today these rules only show up as errors once you hit them. Here they are up front.',
-  'share.visitor.profile.terms.free': 'Free to use — doesn’t use your credits.',
-  'share.visitor.profile.terms.messages_one': 'You can send up to {{count}} message.',
-  'share.visitor.profile.terms.messages_other': 'You can send up to {{count}} messages.',
-  'share.visitor.profile.terms.title': 'Before you start',
-  'share.visitor.profile.terms.tools_one': '{{count}} tool is open to visitors.',
-  'share.visitor.profile.terms.tools_other': '{{count}} tools are open to visitors.',
-  'share.visitor.profile.terms.uploads':
-    'You can attach files; this agent has {{size}} of file storage for visitors.',
-  'share.visitor.profile.terms.uploadsOff': 'Attachments are turned off.',
-  'share.visitor.profile.terms.visibilityCreator':
-    'The creator has turned on topic access and may read the messages in your topics.',
-  'share.visitor.profile.terms.visibilityPrivate': 'Only you can see your topics.',
-  'share.visitor.tip.action': 'Tip',
-  'share.visitor.tip.amountRangeCents':
-    'Enter an amount from {{min}} to {{max}}, with up to two decimals.',
-  'share.visitor.tip.bindCard.action': 'Add a card to tip',
-  'share.visitor.tip.bindCard.desc':
-    'Add a card to tip this agent. Tips are charged to your card right away, with no extra checkout.',
-  'share.visitor.tip.bindCard.descRefused':
-    'This agent has used up its funds for visitor replies. Add a card to tip it, and your message runs again once the tip arrives.',
-  'share.visitor.tip.bindCard.failed': 'Couldn’t open the card page. Please try again.',
-  'share.visitor.tip.charge.error': 'Couldn’t complete your tip. Please try again.',
-  'share.visitor.tip.charge.failed': 'Your card was declined. Update your card and try again.',
-  'share.visitor.tip.charge.preview': '{{amount}} will be charged to {{method}}',
-  'share.visitor.tip.charge.requiresAction':
-    'Your bank wants to verify this payment, which can’t be done here. Update your card or add another one.',
-  'share.visitor.tip.charge.updateCard': 'Update card',
-  'share.visitor.tip.checkoutFailed': 'Couldn’t open the payment page. Please try again.',
-  'share.visitor.tip.confirmFailed':
-    'We couldn’t confirm your tip yet. If it doesn’t show up soon, contact support.',
-  'share.visitor.tip.continue': 'Leave a tip',
-  'share.visitor.tip.customAmount': 'Other amount',
-  'share.visitor.tip.desc':
-    'Your tip pays for the conversations visitors have with this agent, yours included. Tips expire 6 months after payment.',
-  'share.visitor.tip.processing': 'Your payment is processing. The tip is added once it clears.',
-  'share.visitor.tip.refunded':
-    'This agent was deleted before your payment went through, so it has been refunded.',
-  'share.visitor.tip.retryFailed':
-    'Your tip arrived, but your last message didn’t run again. Please send it again.',
-  'share.visitor.tip.thanks': 'Thanks for your tip! The agent can keep replying to visitors.',
-  'share.visitor.tip.tipped': 'You’ve tipped {{amount}} so far',
-  'share.visitor.tip.title': 'Tip this agent',
-  'share.visitor.tip.treat.cake': '🍰 Cake',
-  'share.visitor.tip.treat.coffee': '☕ Coffee',
-  'share.visitor.tip.treat.gift': '🎁 Gift',
-  'share.visitor.tip.unavailable': 'This agent isn’t accepting tips right now.',
-  'share.visitor.topBar.home': 'Go to my LobeHub',
   'share.visitor.upload.creatorStorageBlocked':
     "This agent's upload space is full. Ask its creator to free up room or raise the cap.",
   'share.visitor.upload.fileTooLarge': 'Files must be under {{max}}.',
-  'share.visitor.upload.tooManyFiles': 'You can attach up to {{max}} files per message.',
 
   'transfer.title': 'Move',
   'transfer.copyTo': 'Copy to…',
@@ -1448,92 +1110,9 @@ export default {
   'transferRequest.untitledResource': 'Untitled',
   'transferRequest.withdraw': 'Withdraw',
   'transferRequest.withdrawnToast': 'Transfer request withdrawn.',
-  'share.visitor.profile.metrics.unknown': 'No data yet',
-  'share.visitor.profile.metrics.lastDelivered': 'Latest delivery',
-  'share.visitor.profile.metrics.lastDeliveredCaption': 'most recent update',
-  'share.visitor.profile.metrics.works': 'Total works',
-  'share.visitor.profile.metrics.worksCaption': 'creator deliveries',
-  'share.visitor.profile.metrics.duration': 'Average duration',
-  'share.visitor.profile.metrics.durationCaption': 'per operation',
-  'share.visitor.profile.metrics.cost': 'Average cost',
-  'share.visitor.profile.metrics.costCaption': 'per work · paid by the creator',
-  'share.visitor.profile.metrics.costPerWorkCaption': 'per work',
-  'share.visitor.profile.works.title': 'Featured works',
-  'share.visitor.profile.works.desc': 'Selected by the creator. See what this agent can deliver.',
-  'share.visitor.profile.works.untitled': 'Untitled work',
-  'share.visitor.profile.works.open': 'Open work',
-  'share.visitor.profile.works.type.artboard': 'Artboard',
-  'share.visitor.profile.works.type.canvas': 'Canvas',
-  'share.visitor.profile.works.type.document': 'Document',
-  'share.visitor.profile.works.type.task': 'Task',
-  'share.visitor.profile.works.type.file': 'File',
-  'share.visitor.profile.works.images_one': '{{count}} image',
-  'share.visitor.profile.works.images_other': '{{count}} images',
-  'share.visitor.profile.works.type.collection': 'Gallery',
-  'share.visitor.profile.works.viewImages': 'View images',
-  'share.visitor.profile.works.type.external': 'Linked work',
-  'share.settings.profile.title': 'Public profile',
-  'share.settings.profile.desc':
-    'Choose what visitors see before starting a topic. Changes are published when you save.',
-  'share.settings.profile.save': 'Save profile',
-  'share.settings.profile.saved': 'Profile saved',
-  'share.settings.profile.saveError': 'Could not save. Your draft is preserved. Try again.',
-  'share.settings.profile.invalid':
-    'Each example needs a task prompt. Keep at most 20 examples and 100 featured works.',
-  'share.settings.profile.demoCases.promptLabel': 'Task prompt (required)',
-  'share.settings.profile.demoCases.promptHint':
-    'Shown as the example title. Clicking it fills the visitor’s chat input without sending.',
-  'share.settings.profile.demoCases.descriptionLabel': 'Description (optional)',
-  'share.settings.profile.demoCases.descriptionHint':
-    'Shown below the task prompt to explain what this agent can help with. This text is not added to the chat.',
-  'share.settings.profile.demoCases.title': 'Example tasks',
-  'share.settings.profile.demoCases.desc':
-    'Write examples for visitors to try. These are separate from the agent’s opening questions.',
-  'share.settings.profile.demoCases.add': 'Add example',
-  'share.settings.profile.demoCases.empty': 'No examples published yet.',
-  'share.settings.profile.demoCases.prompt': 'Task prompt',
-  'share.settings.profile.demoCases.promptPlaceholder': 'What would you ask this agent to do?',
-  'share.settings.profile.demoCases.description': 'Description',
-  'share.settings.profile.demoCases.descriptionPlaceholder':
-    'Explain the expected result (optional)',
-  'share.settings.profile.demoCases.remove': 'Remove example',
-  'share.settings.profile.featuredWorks.title': 'Featured works',
-  'share.settings.profile.featuredWorks.desc':
-    'Choose this agent’s works to showcase. Visitor works are never included.',
-  'share.settings.profile.featuredWorks.withdraw': 'Remove',
-  'share.settings.profile.featuredWorks.empty':
-    'No eligible works yet. Create a work with this agent first.',
-  'share.settings.profile.featuredWorks.loadFailed': 'Could not load works. Try again.',
-  'share.settings.profile.featuredWorks.reload': 'Retry',
-  'share.settings.profile.featuredWorks.loadMore': 'Load more works',
-  'share.workFeatured.feature': 'Show on share page',
-  'share.workFeatured.unfeature': 'Remove from share page',
-  'share.workFeatured.featured': 'Now shown on the share page',
-  'share.workFeatured.onPage': 'On share page',
-  'share.workFeatured.unfeatured': 'Removed from the share page',
-  'share.workFeatured.limit': 'Up to 100 Works on the share page',
-  'share.workFeatured.failed': 'Couldn’t update the share page. Try again.',
-  'share.settings.profile.featuredWorks.unavailable': 'Unavailable work',
-  'share.settings.profile.unsaved':
-    'You have unsaved changes. Visitors will only see them after you save.',
-  'share.settings.profile.upToDate': 'Visitors see the saved content.',
-  'share.settings.profile.demoCases.untitled': 'No task prompt yet',
-  'share.settings.profile.discard': 'Discard changes',
-  'share.settings.profile.featuredWorks.pick': 'Choose works',
-  'share.settings.profile.featuredWorks.pickConfirm': 'Done',
-  'share.settings.profile.featuredWorks.pickTitle': 'Choose featured works',
-  'share.settings.profile.preview.desktop': 'Desktop',
-  'share.settings.profile.preview.draft': 'Draft',
-  'share.settings.profile.preview.loadFailed': 'Could not load the preview.',
-  'share.settings.profile.preview.mobile': 'Mobile',
-  'share.settings.profile.preview.open': 'Open the published page',
-  'share.settings.profile.preview.published': 'Published',
-  'share.settings.profile.preview.retry': 'Retry',
-  'share.settings.profile.preview.show': 'Preview',
-  'share.settings.profile.preview.title': 'Visitor preview',
-  'share.settings.profile.preview.unsaved': 'Unsaved changes',
   'webhook.actions.delete': 'Delete',
   'webhook.actions.details': 'Details',
+  'webhook.columns.creator': 'Creator',
   'webhook.columns.delivery': 'Delivery',
   'webhook.columns.lastCall': 'Last call',
   'webhook.columns.name': 'Webhook',
@@ -1579,6 +1158,7 @@ export default {
   'webhook.created.done': 'Done',
   'webhook.created.title': 'Webhook created',
   'webhook.created.tryIt': 'Try it now',
+  'webhook.creator.me': 'Me',
   'webhook.defaultName': 'Webhook',
   'webhook.delete.content':
     'The URL of "{{name}}" stops working at once, and its calls no longer wake this agent. This cannot be undone.',
