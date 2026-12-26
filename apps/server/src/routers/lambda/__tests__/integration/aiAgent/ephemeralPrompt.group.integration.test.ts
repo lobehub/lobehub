@@ -146,70 +146,82 @@ const step = (...calls: string[]) => [
 ];
 
 describe('group members answering at the same time', () => {
-  // `undefined`: nobody touched the reply switcher; otherwise the reply on display.
+  interface Scenario {
+    /** Tool calls whose result is long enough to make the member compress. */
+    long: string[];
+    /** Reply of the supervisor message on display; untouched when absent. */
+    shown?: number;
+  }
+
+  const runGroup = async ({ long, shown }: Scenario) => {
+    const { alpha, beta, group, supervisor } = await createGroup();
+    script = {
+      ALPHA: [
+        { calls: [search('a1')], text: 'alpha one' },
+        { calls: [search('a2'), search('a2b')], text: 'alpha two' },
+        { calls: [search('a3'), search('a3b')], text: 'alpha three' },
+        { text: 'alpha done' },
+      ],
+      BETA: [
+        { calls: [search('b1'), search('b1b')], text: 'beta one' },
+        { calls: [search('b2'), search('b2b')], text: 'beta two' },
+        { text: 'beta done' },
+      ],
+      SUPERVISOR: [
+        {
+          calls: [
+            speak('call_alpha', alpha.id, 'S1 is for alpha'),
+            speak('call_beta', beta.id, 'S2 is for beta'),
+          ],
+          text: 'please speak',
+        },
+        { text: 'supervisor done' },
+      ],
+    };
+    const longText = Array.from({ length: 14_000 }, (_, i) => `w${i % 97}`).join(' ');
+    toolResults = Object.fromEntries(long.map((id) => [id, longText]));
+
+    // Each member reads back while the other one is in the middle of a step.
+    const started = new Set<string>();
+    const until = (condition: () => boolean) =>
+      vi.waitFor(() => expect(condition()).toBe(true), { interval: 20, timeout: 30_000 });
+    const start = (id: string, wait: () => Promise<unknown>) => async () => {
+      started.add(id);
+      await wait();
+    };
+    duringTool = {
+      // What clicking the reply switcher persists.
+      a1: async () => {
+        if (shown === undefined) return;
+        const rows = await testDB.select().from(messages).where(eq(messages.userId, userId));
+        const row = rows.find(({ content }) => content === 'please speak')!;
+        await testDB
+          .update(messages)
+          .set({ metadata: { ...(row.metadata as object), activeBranchIndex: shown } })
+          .where(eq(messages.id, row.id));
+      },
+      // The window shrinks here, so Alpha compresses right after this step's read.
+      a2: start('a2', async () => {
+        await until(() => started.has('b1'));
+        model.contextWindowTokens = 60_000;
+      }),
+      a3: start('a3', () => until(() => started.has('b2'))),
+      b1: start('b1', () => until(() => summaryRequests.length === 1 && started.has('a3'))),
+      b2: start('b2', async () => {}),
+    };
+
+    const run = await aiAgentRouter
+      .createCaller({ jwtPayload: { userId }, userId } as any)
+      .execGroupAgent({ agentId: supervisor.id, groupId: group.id, message: 'Q1' });
+    const state = await waitForOperationComplete(inMemoryAgentStateManager, run.operationId);
+    expect(state.status).toBe('done');
+  };
+
+  // Which reply is on display decides what a summary shows of the parallel answers.
   it.each([undefined, 0, 1])(
     'keeps each instruction in place through batch reads and a compression (reply %s shown)',
     async (shown) => {
-      const { alpha, beta, group, supervisor } = await createGroup();
-      script = {
-        ALPHA: [
-          { calls: [search('a1')], text: 'alpha one' },
-          { calls: [search('a2'), search('a2b')], text: 'alpha two' },
-          { calls: [search('a3'), search('a3b')], text: 'alpha three' },
-          { text: 'alpha done' },
-        ],
-        BETA: [
-          { calls: [search('b1'), search('b1b')], text: 'beta one' },
-          { calls: [search('b2'), search('b2b')], text: 'beta two' },
-          { text: 'beta done' },
-        ],
-        SUPERVISOR: [
-          {
-            calls: [
-              speak('call_alpha', alpha.id, 'S1 is for alpha'),
-              speak('call_beta', beta.id, 'S2 is for beta'),
-            ],
-            text: 'please speak',
-          },
-          { text: 'supervisor done' },
-        ],
-      };
-      toolResults = { a1: Array.from({ length: 14_000 }, (_, i) => `w${i % 97}`).join(' ') };
-
-      // Each member reads back while the other one is in the middle of a step.
-      const started = new Set<string>();
-      const until = (condition: () => boolean) =>
-        vi.waitFor(() => expect(condition()).toBe(true), { interval: 20, timeout: 30_000 });
-      const start = (id: string, wait: () => Promise<unknown>) => async () => {
-        started.add(id);
-        await wait();
-      };
-      duringTool = {
-        // What clicking the reply switcher persists.
-        a1: async () => {
-          if (shown === undefined) return;
-          const rows = await testDB.select().from(messages).where(eq(messages.userId, userId));
-          const row = rows.find(({ content }) => content === 'please speak')!;
-          await testDB
-            .update(messages)
-            .set({ metadata: { ...(row.metadata as object), activeBranchIndex: shown } })
-            .where(eq(messages.id, row.id));
-        },
-        // The window shrinks here, so Alpha compresses right after this step's read.
-        a2: start('a2', async () => {
-          await until(() => started.has('b1'));
-          model.contextWindowTokens = 60_000;
-        }),
-        a3: start('a3', () => until(() => started.has('b2'))),
-        b1: start('b1', () => until(() => summaryRequests.length === 1 && started.has('a3'))),
-        b2: start('b2', async () => {}),
-      };
-
-      const run = await aiAgentRouter
-        .createCaller({ jwtPayload: { userId }, userId } as any)
-        .execGroupAgent({ agentId: supervisor.id, groupId: group.id, message: 'Q1' });
-      const state = await waitForOperationComplete(inMemoryAgentStateManager, run.operationId);
-      expect(state.status).toBe('done');
+      await runGroup({ long: ['a1'], shown });
 
       expect(summaryRequests).toHaveLength(1);
       expect(requests.ALPHA).toEqual([
@@ -222,6 +234,26 @@ describe('group members answering at the same time', () => {
         ['Q1', 'S2'],
         ['Q1', 'S2', ...step('b1', 'b1b')],
         ['Q1', 'S2', ...step('b1', 'b1b'), ...step('b2', 'b2b')],
+      ]);
+    },
+    90_000,
+  );
+
+  // Alpha's summary covers the shared history, so Beta takes it over when it compresses.
+  it.each([undefined, 0, 1])(
+    'keeps each instruction in place when both compress (reply %s shown)',
+    async (shown) => {
+      await runGroup({ long: ['a1', 'b1'], shown });
+
+      expect(summaryRequests).toHaveLength(2);
+      expect(requests.ALPHA.slice(2)).toEqual([
+        ['SUMMARY', 'S1', ...step('a2', 'a2b')],
+        ['SUMMARY', 'S1', ...step('a2', 'a2b'), ...step('a3', 'a3b')],
+      ]);
+      expect(requests.BETA).toEqual([
+        ['Q1', 'S2'],
+        ['SUMMARY', 'S2', 'SUMMARY'],
+        ['SUMMARY', 'S2', 'SUMMARY', ...step('b2', 'b2b')],
       ]);
     },
     90_000,

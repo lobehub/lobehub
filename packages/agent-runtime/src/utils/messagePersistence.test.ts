@@ -138,8 +138,17 @@ describe('applyCompressionToMessages', () => {
     current: any[],
     compressed: any[],
     messageIds: string[],
-    group: { messageGroupId: string; sourceGroupIds?: string[] } = { messageGroupId: 'g1' },
-  ) => applyCompressionToMessages(current, compressed, { ...group, messageIds });
+    {
+      stored: storedGroupIds = {},
+      ...group
+    }: { messageGroupId?: string; sourceGroupIds?: string[]; stored?: Record<string, string> } = {},
+  ) =>
+    applyCompressionToMessages(
+      current,
+      compressed,
+      { messageGroupId: 'g1', messageIds, ...group },
+      new Map(Object.entries(storedGroupIds)),
+    );
 
   it('puts the summary where the compressed messages were and keeps the prompt in place', () => {
     // The stored list has no place for the prompt; compression appended it.
@@ -176,10 +185,12 @@ describe('applyCompressionToMessages', () => {
   });
 
   it('replaces an earlier summary that another run merged into its own', () => {
-    const earlier = { ...summary, compressedOmittedIds: ['q1'], id: 'g0' };
-    const merged = { ...summary, compressedOmittedIds: ['q1', 'a1'], id: 'g9' };
+    const earlier = { ...summary, id: 'g0', lastMessageId: 'q1' };
+    const merged = { ...summary, id: 'g9', lastMessageId: 'a1' };
     expect(
-      apply([earlier, a1, prompt, step, first, next], [merged, summary, next], ['s1', 't1']),
+      apply([earlier, a1, prompt, step, first, next], [merged, summary, next], ['s1', 't1'], {
+        stored: { a1: 'g9', q1: 'g9', s1: 'g1', t1: 'g1' },
+      }),
     ).toEqual([merged, prompt, summary, next]);
   });
 
@@ -202,18 +213,14 @@ describe('applyCompressionToMessages', () => {
   });
 
   it('takes over the summary of another run only for history it covers', () => {
-    const folded = { children: [{ content: 'A', id: 'a1' }], id: 'a1', role: 'assistantGroup' };
-    const shared = {
-      compressedMessages: [folded],
-      compressedOmittedIds: ['q1'],
-      content: 'by another run',
-      id: 'g0',
-      role: 'compressedGroup',
-    };
-    const unrelated = { ...shared, compressedMessages: [], compressedOmittedIds: ['b1'], id: 'g9' };
+    // Folded for display, a summary does not name every message it covers.
+    const shared = { ...summary, compressedMessages: [], id: 'g0' };
+    const unrelated = { ...summary, compressedMessages: [], id: 'g9' };
 
     expect(
-      apply([q1, a1, prompt, step, first, next], [shared, unrelated, summary, next], ['s1', 't1']),
+      apply([q1, a1, prompt, step, first, next], [shared, unrelated, summary, next], ['s1', 't1'], {
+        stored: { a1: 'g0', b1: 'g9', q1: 'g0', s1: 'g1', t1: 'g1' },
+      }),
     ).toEqual([shared, prompt, summary, next]);
   });
 });

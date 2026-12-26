@@ -510,11 +510,12 @@ export const compressContext =
       // A run holding a message that is not in the database keeps its own list:
       // the one built here comes from stored rows, which lack that message's place.
       newState.messages = hasNonPersistedMessage(state.messages)
-        ? applyCompressionToMessages(state.messages, compressedMessages, {
-            messageGroupId: compressionResult.messageGroupId,
-            messageIds,
-            sourceGroupIds,
-          })
+        ? applyCompressionToMessages(
+            state.messages,
+            compressedMessages,
+            { messageGroupId: compressionResult.messageGroupId, messageIds, sourceGroupIds },
+            await transports.messages.queryMessageGroupIds?.({ threadId, topicId }),
+          )
         : compressedMessages;
       // Mid-run agent files live only in the tool result that found them, and
       // the summary may have replaced it. Forget them so the next file tool in

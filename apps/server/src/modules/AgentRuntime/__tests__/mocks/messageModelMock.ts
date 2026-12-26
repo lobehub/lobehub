@@ -9,6 +9,7 @@ export const createRuntimeMessageModelMock = () => ({
   findMessagePlugin: vi.fn().mockResolvedValue(undefined),
   findToolMessageIdByToolCallId: vi.fn().mockResolvedValue(null),
   query: vi.fn().mockResolvedValue([]),
+  queryTopicMessageTree: vi.fn().mockResolvedValue([]),
   update: vi.fn().mockResolvedValue({}),
   updateMessagePlugin: vi.fn().mockResolvedValue({ success: true }),
   updateToolMessage: vi.fn().mockResolvedValue({ success: true }),
