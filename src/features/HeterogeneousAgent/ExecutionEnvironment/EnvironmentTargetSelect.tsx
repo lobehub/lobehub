@@ -81,7 +81,11 @@ const selectClassNames = {
   value: executionTargetSelectClassNames.value,
 };
 
-export type EnvironmentPick = ScopedTarget | 'follow';
+/**
+ * `deviceName` names a machine created a moment ago: the device list this page
+ * holds was read before it existed.
+ */
+export type EnvironmentPick = (ScopedTarget & { deviceName?: string }) | 'follow';
 
 interface EnvironmentTargetSelectProps {
   agentId: string;
@@ -302,7 +306,13 @@ const EnvironmentTargetSelect = ({
                 scope,
               })}
               onBeforeOpen={() => setOpen(false)}
-              onCreated={(created) => onPick({ deviceId: created.deviceId, target: 'device' })}
+              onCreated={({ deviceId, friendlyName }) =>
+                onPick({
+                  deviceId,
+                  deviceName: friendlyName || t('settingAgent.envPage.modes.cloud.title'),
+                  target: 'device',
+                })
+              }
             />,
           ),
         ]
