@@ -13,6 +13,7 @@ const MODEL_TYPES = [
   'tts',
   'asr',
   'image',
+  'video',
   'text2video',
   'text2music',
   'realtime',
