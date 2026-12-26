@@ -3,12 +3,18 @@
 import { ActionIcon, Flexbox, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
+import { useSize } from 'ahooks';
 import { ChevronLeftIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useRef } from 'react';
 
 import NavHeader from '@/features/NavHeader';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { densityTokens } from '@/styles/density.stylex';
+
+import { NarrowPageContext } from './SidePanel';
+
+/** Below this a panel would leave too little of the list to read. */
+const TWO_COLUMNS = 760;
 
 const styles = stylex.create({
   body: {
@@ -52,35 +58,51 @@ const PageFrame = ({
   panel,
   scrollId,
   title,
-}: PageFrameProps) => (
-  <Flexbox horizontal height={'100%'} style={{ minHeight: 0 }} width={'100%'}>
-    <Flexbox flex={1} height={'100%'} style={{ minWidth: 0 }}>
-      <div {...stylex.props(styles.header)}>
-        <NavHeader
-          left={
-            <Flexbox horizontal align={'center'} gap={8} paddingInline={8} style={{ minWidth: 0 }}>
-              {back && (
-                <WorkspaceLink aria-label={back.label} to={back.to}>
-                  <ActionIcon icon={ChevronLeftIcon} size={'small'} title={back.label} />
-                </WorkspaceLink>
-              )}
-              {icon}
-              <Text ellipsis as={'h1'} fontSize={14} style={{ margin: 0 }} weight={600}>
-                {title}
-              </Text>
-              {count !== undefined && <Text type={'secondary'}>{count}</Text>}
-            </Flexbox>
-          }
-        />
-      </div>
-      <div id={scrollId} {...stylex.props(styles.body)}>
-        <div {...stylex.props(styles.content)}>{children}</div>
-      </div>
-      {footer}
+}: PageFrameProps) => {
+  const ref = useRef<HTMLDivElement>(null);
+  const width = useSize(ref)?.width;
+  return (
+    <Flexbox
+      horizontal
+      height={'100%'}
+      ref={ref}
+      style={{ minHeight: 0, position: 'relative' }}
+      width={'100%'}
+    >
+      <Flexbox flex={1} height={'100%'} style={{ minWidth: 0 }}>
+        <div {...stylex.props(styles.header)}>
+          <NavHeader
+            left={
+              <Flexbox
+                horizontal
+                align={'center'}
+                gap={8}
+                paddingInline={8}
+                style={{ minWidth: 0 }}
+              >
+                {back && (
+                  <WorkspaceLink aria-label={back.label} to={back.to}>
+                    <ActionIcon icon={ChevronLeftIcon} size={'small'} title={back.label} />
+                  </WorkspaceLink>
+                )}
+                {icon}
+                <Text ellipsis as={'h1'} fontSize={14} style={{ margin: 0 }} weight={600}>
+                  {title}
+                </Text>
+                {count !== undefined && <Text type={'secondary'}>{count}</Text>}
+              </Flexbox>
+            }
+          />
+        </div>
+        <div id={scrollId} {...stylex.props(styles.body)}>
+          <div {...stylex.props(styles.content)}>{children}</div>
+        </div>
+        {footer}
+      </Flexbox>
+      <NarrowPageContext value={!!width && width < TWO_COLUMNS}>{panel}</NarrowPageContext>
     </Flexbox>
-    {panel}
-  </Flexbox>
-);
+  );
+};
 
 PageFrame.displayName = 'SkillPageFrame';
 
