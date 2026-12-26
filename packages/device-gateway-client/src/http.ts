@@ -102,6 +102,8 @@ export type GatewayDispatchTarget =
 
 export interface GatewayHttpClientOptions {
   gatewayUrl: string;
+  /** Extra headers for every request, e.g. one a proxy in front of the gateway looks for. */
+  headers?: Record<string, string>;
   /**
    * Which device clients can serve a request, sent to the gateway as
    * `clientKinds` so it skips connections of other clients (one device can
@@ -114,11 +116,13 @@ export interface GatewayHttpClientOptions {
 
 export class GatewayHttpClient {
   private gatewayUrl: string;
+  private headers?: Record<string, string>;
   private resolveClientKinds?: GatewayHttpClientOptions['resolveClientKinds'];
   private serviceToken: string;
 
   constructor(options: GatewayHttpClientOptions) {
     this.gatewayUrl = options.gatewayUrl;
+    this.headers = options.headers;
     this.resolveClientKinds = options.resolveClientKinds;
     this.serviceToken = options.serviceToken;
   }
@@ -605,6 +609,7 @@ export class GatewayHttpClient {
     return fetch(`${this.gatewayUrl}${path}`, {
       body: JSON.stringify(body),
       headers: {
+        ...this.headers,
         'Authorization': `Bearer ${this.serviceToken}`,
         'Content-Type': 'application/json',
       },
@@ -616,7 +621,7 @@ export class GatewayHttpClient {
   /** Bodyless service-authenticated call, for the registry's GET/DELETE routes. */
   private request(path: string, method: 'DELETE' | 'GET'): Promise<Response> {
     return fetch(`${this.gatewayUrl}${path}`, {
-      headers: { Authorization: `Bearer ${this.serviceToken}` },
+      headers: { ...this.headers, Authorization: `Bearer ${this.serviceToken}` },
       method,
       signal: AbortSignal.timeout(DEVICE_QUERY_TIMEOUT_MS),
     });

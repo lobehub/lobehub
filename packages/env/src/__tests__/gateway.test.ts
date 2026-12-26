@@ -42,3 +42,19 @@ describe('DEVICE_GATEWAY_PUBLIC_URL', () => {
     expect(report).not.toContain('synthetic-secret');
   });
 });
+
+describe('GATEWAY_REQUEST_SECRET', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([undefined, '', '   '])('treats %j as not configured', (value) => {
+    vi.stubEnv('GATEWAY_REQUEST_SECRET', value);
+
+    expect(getGatewayConfig().GATEWAY_REQUEST_SECRET).toBeUndefined();
+  });
+
+  it('drops the newline a pasted value ends with, which no header may carry', () => {
+    vi.stubEnv('GATEWAY_REQUEST_SECRET', 'edge-secret\n');
+
+    expect(getGatewayConfig().GATEWAY_REQUEST_SECRET).toBe('edge-secret');
+  });
+});
