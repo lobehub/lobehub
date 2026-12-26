@@ -1046,4 +1046,27 @@ Connect to your own Unsloth Studio instance. See [Using Unsloth in LobeHub](/doc
 - Default: Unset; the browser sends the requests.
 - Example: `http://magpie.example.com:3425/v1`
 
+## NodeHelix
+
+### `NODEHELIX_API_KEY`
+
+- Type: Optional for the deployment; set a NodeHelix API key to share server-side access across users, or leave unset so users enter their own key in Provider Settings.
+- Description: The API key created in the [NodeHelix AI dashboard](https://nodehelix.io/dashboard/ai). Setting a non-empty value enables the provider in server configuration (`ENABLED_NODEHELIX` is derived from this key).
+- Default: -
+- Example: `nh_sk_xxxxxx...xxxxxx`
+
+### `NODEHELIX_PROXY_URL`
+
+- Type: Optional
+- Description: Overrides the OpenAI-compatible API base URL for NodeHelix.
+- Default: `https://nodehelix.io/api/v1`
+- Example: `https://nodehelix.io/api/v1`
+
+### `NODEHELIX_MODEL_LIST`
+
+- Type: Optional
+- Description: Customizes the NodeHelix model list using the shared [model-list syntax][model-list]: `+` adds a model, `-` hides a model, and `model_id=display_name` renames a model. Separate multiple entries with commas.
+- Default: `-`
+- Example: `-all,+deepseek-v4.1-flash,+glm-5.4`
+
 [model-list]: /docs/self-hosting/advanced/model-list

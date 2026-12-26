@@ -1,0 +1,46 @@
+---
+title: Using NodeHelix in LobeHub
+description: >-
+  Configure NodeHelix in LobeHub to access DeepSeek, GLM, and Seed models through an
+  OpenAI-compatible gateway with prepaid IDR billing.
+tags:
+  - LobeHub
+  - NodeHelix
+  - Provider Configuration
+  - Setup Guide
+---
+
+# Using NodeHelix in LobeHub
+
+[NodeHelix](https://nodehelix.io) is an AI inference gateway that exposes DeepSeek, GLM, and Seed models through an OpenAI-compatible API (`https://nodehelix.io/api/v1`) and Anthropic Messages API, using prepaid IDR billing via QRIS and Virtual Account. For the live model catalog and current token rates, see [NodeHelix Models](https://nodehelix.io/models) and [Pricing](https://nodehelix.io/pricing).
+
+<Steps>
+  ### Step 1: Create a NodeHelix API key
+
+  - Sign in at [nodehelix.io](https://nodehelix.io) and top up prepaid balance in the console.
+  - Open the [NodeHelix AI dashboard](https://nodehelix.io/dashboard/ai) and create an API key (prefixed with `nh_sk_` or `nh-`).
+
+  ### Step 2: Configure NodeHelix in LobeHub
+
+  - Open **Settings → AI Provider** and select **NodeHelix**.
+  - Enable the provider and paste your API key.
+  - Leave **API Proxy URL** empty to use the default endpoint `https://nodehelix.io/api/v1`.
+  - Click **Check** to verify the connection using `deepseek-v4.1-flash`.
+
+  ### Step 3: Choose or fetch models
+
+  - Active chat models are bundled by default. Click **Fetch models** to sync new chat models returned by `GET /api/v1/models`.
+  - Select a NodeHelix model in the chat model picker to start chatting.
+</Steps>
+
+## Request routing and server configuration
+
+- NodeHelix requests run through the LobeHub server because the API endpoint does not emit cross-origin browser headers.
+- Self-hosted deployments can configure a shared key via `NODEHELIX_API_KEY`, override the endpoint with `NODEHELIX_PROXY_URL`, or customize visible models with `NODEHELIX_MODEL_LIST`. See [Model provider environment variables](/docs/self-hosting/environment-variables/model-provider#nodehelix).
+- LobeHub integrates NodeHelix chat models through the OpenAI-compatible Chat Completions endpoint (`https://nodehelix.io/api/v1`). Non-chat media models exposed on `/api/v1/models` are excluded from the chat model fetcher.
+
+## Troubleshooting
+
+- **401 Unauthorized**: verify that the API key from the [NodeHelix AI dashboard](https://nodehelix.io/dashboard/ai) is active and entered without extra spaces.
+- **402 or insufficient balance**: top up your prepaid IDR balance in the NodeHelix console.
+- **Model not found**: click **Fetch models** in provider settings or check the live catalog at [nodehelix.io/models](https://nodehelix.io/models).
