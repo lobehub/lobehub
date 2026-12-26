@@ -122,6 +122,11 @@ export interface ArtboardToolImage {
   url: string;
 }
 
+export interface ReadArtboardFileState {
+  images?: ArtboardToolImage[];
+  path: string;
+}
+
 export type ArtboardToolFileOutcome =
   | {
       /** Text of the file; null for a binary one. */
