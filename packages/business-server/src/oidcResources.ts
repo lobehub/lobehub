@@ -36,12 +36,6 @@ export interface BusinessClientIdMetadataDocument {
   }) => boolean;
   /** Whether the issuer may fetch this client id (a URL). */
   allowFetch: (clientId: string) => boolean;
-  /**
-   * Whether the deployment knows this client, and not only its document: it may ask for the API,
-   * and the consent page shows its logo. Any other one may only ask for resources with a scope of
-   * their own, such as the MCP endpoint. Nobody is known when unset.
-   */
-  isKnown?: (clientId: string) => boolean;
 }
 
 /**

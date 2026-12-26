@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -122,32 +121,25 @@ func TestDocumentClientHasAPlainName(t *testing.T) {
 	}
 }
 
-// The page would link to the policy of someone else as that of the client, and
-// the service would load a file that a stranger picked.
-func TestDocumentClientOnlyNamesItsOwnAddresses(t *testing.T) {
-	load := func(more string) (*clients.Client, error) {
-		d := testDocuments(func(*http.Request) (*http.Response, error) { return answer(200, document(more)), nil })
-		return d.client(t.Context(), documentID)
+// The service would load a file that a stranger picked.
+func TestDocumentClientHasItsKeysOnItsSite(t *testing.T) {
+	load := func(address string) error {
+		d := testDocuments(func(*http.Request) (*http.Response, error) {
+			return answer(200, document(`,"token_endpoint_auth_method":"private_key_jwt","token_endpoint_auth_signing_alg":"RS256","jwks_uri":"`+address+`"`)), nil
+		})
+		_, err := d.client(t.Context(), documentID)
+		return err
 	}
-	for given, want := range map[string]string{
-		"https://app.test/privacy":     "https://app.test/privacy",
-		"https://lobehub.test/privacy": "",
-	} {
-		if client, err := load(`,"policy_uri":"` + given + `"`); err != nil || client.PolicyURI != want {
-			t.Errorf("%s: %+v, %v", given, client, err)
-		}
-	}
-	const signs = `,"token_endpoint_auth_method":"private_key_jwt","token_endpoint_auth_signing_alg":"RS256","jwks_uri":`
-	if _, err := load(signs + `"https://app.test/keys.json"`); err != nil {
+	if err := load("https://app.test/keys.json"); err != nil {
 		t.Error(err)
 	}
-	if _, err := load(signs + `"https://victim.test/large.json"`); err == nil {
+	if load("https://victim.test/large.json") == nil {
 		t.Error("the keys may be anywhere")
 	}
 }
 
 // ruled is a request of a client with a document, for a service with an MCP
-// endpoint. The deployment knows the client "https://known.test/client.json".
+// endpoint.
 func ruled(client *clients.Client, params Params) *request {
 	const mcp = "https://api.test/mcp"
 	app, _ := url.Parse("https://lobehub.test")
@@ -155,7 +147,7 @@ func ruled(client *clients.Client, params Params) *request {
 	return &request{
 		Provider: &Provider{
 			config:    Config{Deployment: business.Deployment{AppURL: app}},
-			documents: &documents{rules: business.Documents{Known: func(id string) bool { return id == "https://known.test/client.json" }}},
+			documents: &documents{},
 			resources: map[string]business.Resource{
 				APIAudience: {Audience: APIAudience},
 				mcp:         {Audience: mcp, Scope: "mcp"},
@@ -165,28 +157,17 @@ func ruled(client *clients.Client, params Params) *request {
 	}
 }
 
-func TestDocumentClientGetsNoAPI(t *testing.T) {
+func TestDocumentClientMayAskForEveryResource(t *testing.T) {
 	const mcp = "https://api.test/mcp"
-	for _, it := range []struct {
-		id, resource string
-		refused      bool
-	}{
-		{id: documentID, resource: mcp},
-		{id: documentID, resource: APIAudience, refused: true},
-		// Without a resource, a client asks for the API.
-		{id: documentID, refused: true},
-		{id: "https://known.test/client.json", resource: mcp},
-		{id: "https://known.test/client.json", resource: APIAudience},
-		{id: "https://known.test/client.json"},
-	} {
+	// Without a resource, a client asks for the API.
+	for given, want := range map[string]string{mcp: mcp, APIAudience: APIAudience, "": APIAudience} {
 		params := Params{}
-		if it.resource != "" {
-			params["resource"] = it.resource
+		if given != "" {
+			params["resource"] = given
 		}
-		_, err := ruled(&clients.Client{ID: it.id}, params).targets()
-		var refusal *Error
-		if errors.As(err, &refusal) != it.refused || it.refused && refusal.Code != "invalid_target" {
-			t.Errorf("%s for %q: %v", it.id, it.resource, err)
+		got, err := ruled(&clients.Client{ID: documentID}, params).targets()
+		if err != nil || len(got) != 1 || got[0].audience != want {
+			t.Errorf("%q: %+v, %v", given, got, err)
 		}
 	}
 }

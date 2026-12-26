@@ -41,7 +41,7 @@ import {
   openPlatformScopes,
   stripOpenPlatformMetadata,
 } from './openPlatform';
-import { clientIdMetadataDocumentFeature, mayUseResource } from './urlClients';
+import { clientIdMetadataDocumentFeature } from './urlClients';
 import { defaultAccessTokenTTL } from './userClientTTL';
 
 const logProvider = debug('lobe-oidc:provider');
@@ -234,9 +234,6 @@ export const createOIDCProvider = async (db: LobeChatDatabase): Promise<Provider
             throw new errors.InvalidTarget('site is not registered for this origin');
           }
           if (review) return review;
-
-          if (!mayUseResource(ctx.oidc.client?.clientId, resourceIndicator))
-            throw new errors.InvalidTarget();
 
           const clientScope = apiResourceScope(ctx.oidc.client?.scope, openPlatform);
 

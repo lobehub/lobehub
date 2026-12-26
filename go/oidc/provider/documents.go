@@ -47,10 +47,10 @@ const invisibleLetters = "\u034f\u115f\u1160\u17b4\u17b5\u3164\uffa0"
 var documentGrants = []string{clients.GrantAuthorizationCode, clients.GrantRefreshToken}
 
 // documents loads clients that are identified by the URL of their metadata
-// (OAuth Client ID Metadata Document), and their keys. Nobody has registered
-// them here, so they get less than a registered client: see limit,
-// mayUse and consentPrompt. src/libs/oidc-provider/urlClients.ts has the same
-// rules.
+// (OAuth Client ID Metadata Document), and their keys. They may ask for all that
+// a registered client may ask for. But nobody has registered them here, so they
+// only sign in where the user sees who asks: see limit and consentPrompt.
+// src/libs/oidc-provider/urlClients.ts has the same rules.
 type documents struct {
 	rules  business.Documents
 	http   *http.Client
@@ -196,15 +196,11 @@ func (d *documents) limit(client *clients.Client) error {
 	if len(client.ResponseTypes) == 0 {
 		return refusedDocument("client_id metadata document must allow the response type code", "")
 	}
-	own := func(address string) bool {
-		u := clients.ParseURL(address)
-		return u != nil && clients.Origin(u) == clients.Origin(clients.ParseURL(client.ID))
-	}
-	if client.JWKSURI != "" && !own(client.JWKSURI) { // a stranger would pick what this service loads
-		return refusedDocument("client_id metadata document jwks_uri must be on the site of the client", "")
-	}
-	if !own(client.PolicyURI) && !d.rules.Knows(client.ID) {
-		client.PolicyURI = ""
+	if client.JWKSURI != "" { // elsewhere, a stranger would pick what this service loads
+		u := clients.ParseURL(client.JWKSURI)
+		if u == nil || clients.Origin(u) != clients.Origin(clients.ParseURL(client.ID)) {
+			return refusedDocument("client_id metadata document jwks_uri must be on the site of the client", "")
+		}
 	}
 	if client.Name != "" && !isPlainName(client.Name) {
 		return refusedDocument(fmt.Sprintf("client_name must have letters or digits, at most %d characters, and no invisible ones", maxClientName), "")

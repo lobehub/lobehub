@@ -2,14 +2,14 @@ import type { Configuration } from 'oidc-provider';
 
 import { businessClientIdMetadataDocument } from '@/business/server/oidcResources';
 
-import { isOpened } from './businessResources';
 import { askConsentForOfflineAccess } from './offlineAccess';
 import { MAX_CLIENT_NAME_LENGTH } from './openPlatform';
 
 /**
  * Clients that are identified by the URL of their metadata (OAuth Client ID Metadata Document).
- * Whoever has a website can have one, and nobody has registered it here, so it gets less than a
- * registered app. `go/oidc/provider/documents.go` has the same rules.
+ * Whoever has a website can have one. It may ask for all that a registered app may ask for, but
+ * nobody has registered it here, so it only signs in where the user sees who asks.
+ * `go/oidc/provider/documents.go` has the same rules.
  */
 
 /** CIMD, configured by the deployment; off in the open-source build. */
@@ -32,26 +32,8 @@ const GRANT_TYPES = new Set(['authorization_code', 'refresh_token']);
 export const isUrlClient = (clientId: string | undefined): clientId is string =>
   !!clientId && /^https:\/\//i.test(clientId);
 
-/** A client that the deployment knows, and has not only read about in a document. */
-const isKnown = (clientId: string) =>
-  businessClientIdMetadataDocument()?.isKnown?.(clientId) ?? false;
-
-/**
- * Whether the client may ask for this resource. One that the deployment does not know only gets
- * tokens for a resource with a scope of its own, such as the MCP endpoint, never for the API.
- */
-export const mayUseResource = (clientId: string | undefined, indicator: string) =>
-  !isUrlClient(clientId) || isKnown(clientId) || isOpened(indicator);
-
 const isOwnAddress = (clientId: string, uri: string) =>
   URL.parse(uri)?.origin === new URL(clientId).origin;
-
-/** Whether the pages may show the client's logo. A stranger could take the logo of someone else. */
-export const mayShowLogo = (clientId: string) => !isUrlClient(clientId) || isKnown(clientId);
-
-/** Whether the pages may link to this address, such as the client's privacy policy. */
-export const mayLinkTo = (clientId: string, uri: string) =>
-  mayShowLogo(clientId) || isOwnAddress(clientId, uri);
 
 /**
  * The consent page shows the name above the host that tells who the client is. A long or an empty

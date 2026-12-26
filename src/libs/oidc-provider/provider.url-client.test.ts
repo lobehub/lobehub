@@ -16,8 +16,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 const USER_ID = 'user_document';
 const CLIENT_ID = 'https://client.test/oauth/client.json';
 const NARROW_CLIENT_ID = 'https://client.test/oauth/narrow.json';
-/** A client that the deployment knows. */
-const KNOWN_CLIENT_ID = 'https://client.test/oauth/known.json';
 /** It asks for everything that a document can ask for. */
 const GREEDY_CLIENT_ID = 'https://client.test/oauth/greedy.json';
 const CLAUDE_CODE_ID = 'https://claude.ai/oauth/claude-code-client-metadata';
@@ -65,7 +63,6 @@ vi.mock('@/business/server/oidcResources', () => ({
   businessClientIdMetadataDocument: () => ({
     allowClient: () => true,
     allowFetch: (id: string) => /^https:\/\/(client\.test|claude\.ai)\//.test(id),
-    isKnown: (id: string) => id === 'https://client.test/oauth/known.json',
   }),
   businessResourceServers: () => ({
     [RESOURCE]: { audience: RESOURCE, paths: ['/mcp'], scope: 'mcp' },
@@ -250,7 +247,6 @@ beforeAll(async () => {
       grant_types: ['implicit'],
       response_types: ['id_token'],
     },
-    [KNOWN_CLIENT_ID]: { ...document, client_id: KNOWN_CLIENT_ID },
     [LONG_CLIENT_ID]: { ...document, client_id: LONG_CLIENT_ID },
     [NARROW_CLIENT_ID]: { ...document, client_id: NARROW_CLIENT_ID, scope: 'openid email profile' },
   };
@@ -370,20 +366,14 @@ describe('a client identified by its metadata document', () => {
     ['the API', API_AUDIENCE],
     ['the API at its address', 'http://localhost:3010/api/v1'],
     ['no resource, which means the API', undefined],
-  ])('cannot ask for %s, unless the deployment knows it', async (_, resource) => {
-    const link = (clientId: string) => {
-      const [path, query] = authorize({ client_id: clientId }).split('?');
-      const params = new URLSearchParams(query);
-      if (resource) params.set('resource', resource);
-      else params.delete('resource');
-      return `${path}?${params}`;
-    };
-    const refused = await signedInBrowser().signIn(link(CLIENT_ID));
-    expect(refused.asked).toEqual([]);
-    expect(refused.params.get('error')).toBe('invalid_target');
+  ])('can ask for %s, like a registered app', async (_, resource) => {
+    const [path, query] = authorize().split('?');
+    const asked = new URLSearchParams(query);
+    if (resource) asked.set('resource', resource);
+    else asked.delete('resource');
 
-    const { params } = await signedInBrowser().signIn(link(KNOWN_CLIENT_ID));
-    const { access_token } = await redeem(params, KNOWN_CLIENT_ID);
+    const { params } = await signedInBrowser().signIn(`${path}?${asked}`);
+    const { access_token } = await redeem(params);
     expect(decodeJwt(access_token!).aud).toBe(resource ?? API_AUDIENCE);
   });
 

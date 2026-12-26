@@ -10,6 +10,7 @@ import { API_V1_PATH } from './discovery-metadata';
 import { oidcIssuerOrigin } from './issuer';
 import { MCP_PATH, mcpResourceServer } from './mcpEndpoint';
 import { getOpenPlatformFlags, oauthTokenApiScopes, OIDC_SCOPES } from './openPlatform';
+import { isUrlClient } from './urlClients';
 
 export const API_AUDIENCE = 'urn:lobehub:chat';
 
@@ -109,7 +110,8 @@ const scopesOf = ({ consentScopes, scope }: BusinessResourceServer): string[] =>
  * resources can do in any case. A scope of a resource that the request is not for says nothing,
  * unless every request can have it.
  *
- * All of the API is only named where the user could take the request for one about the MCP endpoint
+ * All of the API is named for a client that is identified by a URL, which nobody has registered. For
+ * any other one it is only named where the user could take the request for one about the MCP endpoint
  * alone: when it is for both, or for the API after a consent to the endpoint.
  */
 export const consentScopesFor = ({
@@ -131,7 +133,8 @@ export const consentScopesFor = ({
     clientId,
     scope: getOpenPlatformFlags().apiScopes ? scopes.join(' ') : undefined,
   });
-  if (indicators.some(isApi) && besidesMcp && isUnlimited) implied.push(WHOLE_API_CONSENT_SCOPE);
+  if (indicators.some(isApi) && (besidesMcp || isUrlClient(clientId)) && isUnlimited)
+    implied.push(WHOLE_API_CONSENT_SCOPE);
 
   const isGeneral = (it: string) => OIDC_SCOPES.has(it) || isOAuthApiScope(it);
   const elsewhere = new Set(

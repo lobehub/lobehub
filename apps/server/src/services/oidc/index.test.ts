@@ -386,32 +386,6 @@ describe('OIDCService', () => {
     });
   });
 
-  // Such a client could show the logo or the privacy policy of someone else as its own.
-  it.each([
-    ['https://app.test/privacy', 'https://app.test/privacy'],
-    ['https://lobehub.com/privacy', undefined],
-  ])('takes only its own address %s from a client known by its URL', async (given, policyUri) => {
-    const provider = createMockProvider();
-    provider.Client.find.mockResolvedValue({
-      metadata: () => ({
-        client_name: 'App',
-        logo_uri: 'https://app.test/logo.png',
-        policy_uri: given,
-      }),
-    });
-    dbMocks.findFirstClient.mockResolvedValue(undefined);
-
-    const service = new OIDCService(provider as any);
-    const metadata = await service.getConsentClientMetadata('https://app.test/client.json');
-
-    expect(metadata).toEqual({
-      clientName: 'App',
-      isFirstParty: false,
-      logo: undefined,
-      policyUri,
-    });
-  });
-
   it('getConsentClientMetadata should omit developerName when the owner has no name', async () => {
     const provider = createMockProvider();
     provider.Client.find.mockResolvedValue({ metadata: () => ({}) });

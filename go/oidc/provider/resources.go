@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lobehub/lobehub/go/business"
 	"github.com/lobehub/lobehub/go/oidc/clients"
 	"github.com/lobehub/lobehub/go/oidc/store"
 )
@@ -76,7 +75,7 @@ func (r *request) target(id string) (*resource, error) {
 		return &resource{id, id, ReviewScope, 8 * time.Hour}, nil
 	}
 	it, ok := r.resources[id]
-	if !ok || !r.mayUse(it) {
+	if !ok {
 		return nil, invalidTarget("")
 	}
 	// What an app gets for itself is limited to its scopes everywhere: nobody has
@@ -93,12 +92,6 @@ func (r *request) target(id string) (*resource, error) {
 		}
 	}
 	return &resource{id, it.Audience, it.Scope, it.TTL}, nil
-}
-
-// mayUse tells whether the client may ask for the resource. One that the
-// deployment only knows from its document gets no tokens for the API.
-func (r *request) mayUse(it business.Resource) bool {
-	return !r.client.Document || it.Scope != "" || r.documents.rules.Knows(r.client.ID)
 }
 
 // targets resolves the "resource" parameter, or the default without one.

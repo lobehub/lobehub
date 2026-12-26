@@ -47,10 +47,8 @@ func TestDocumentClientRenewsItsAccess(t *testing.T) {
 	slots.Resources = func() map[string]business.Resource {
 		return map[string]business.Resource{resource: {Audience: resource, Scope: "mcp"}}
 	}
-	known := false
 	slots.Documents = func() business.Documents {
 		return business.Documents{
-			Known:       func(string) bool { return known },
 			AllowFetch:  func(string) bool { return true },
 			AllowClient: func(*clients.Client) bool { return true },
 		}
@@ -174,11 +172,8 @@ func TestDocumentClientRenewsItsAccess(t *testing.T) {
 		}
 	}
 
-	for logo, isKnown := range map[string]bool{"": false, "https://app.test/logo.png": true} {
-		known = isKnown
-		if shown, err := p.Describe(t.Context(), documentID); err != nil || shown.Name != "App" || shown.LogoURI != logo {
-			t.Errorf("known %v: the pages show %+v, %v", isKnown, shown, err)
-		}
+	if shown, err := p.Describe(t.Context(), documentID); err != nil || shown.Name != "App" || shown.LogoURI != "https://app.test/logo.png" {
+		t.Errorf("the pages show %+v, %v", shown, err)
 	}
 
 	// Access lasts beyond this visit, so what the user allowed before is no answer.
