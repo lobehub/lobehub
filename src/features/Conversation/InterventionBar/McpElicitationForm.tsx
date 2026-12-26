@@ -5,6 +5,7 @@ import {
   validateMcpElicitationResponse,
 } from '@lobechat/mcp-elicitation/form';
 import { MCP_CONTINUATION_CONTROL } from '@lobechat/mcp-elicitation/types';
+import { uuid } from '@lobechat/utils';
 import { Alert, Button, Flexbox, Input, InputNumber, Select, Switch, Text } from '@lobehub/ui';
 import type { ElicitRequestParams, ElicitResult } from '@modelcontextprotocol/client';
 import { useId, useState } from 'react';
@@ -33,7 +34,7 @@ function McpElicitationBatch({ pending }: { pending: PendingMcpElicitation }) {
   const [requestIndex, setRequestIndex] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [resolutionRequestId] = useState(() => crypto.randomUUID());
+  const [resolutionRequestId] = useState(() => uuid());
   const requests = Object.entries(pending.requests);
   const current = requests[requestIndex];
 

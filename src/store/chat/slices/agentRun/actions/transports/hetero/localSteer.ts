@@ -1,5 +1,6 @@
 import type { HeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
 import type { ConversationContext } from '@lobechat/types';
+import { uuid } from '@lobechat/utils';
 import debug from 'debug';
 
 import { heterogeneousAgentService } from '@/services/electron/heterogeneousAgent';
@@ -166,7 +167,7 @@ export const createLocalSteer = (options: LocalSteerOptions) => {
     const merged = mergeQueuedMessages(taken);
     const steer: PendingSteer = {
       content: merged.content,
-      messageId: crypto.randomUUID(),
+      messageId: uuid(),
       state: 'delivering',
       taken,
     };

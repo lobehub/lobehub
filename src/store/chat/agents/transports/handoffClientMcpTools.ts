@@ -1,6 +1,7 @@
 import type { AgentInstruction, AgentRuntimeHost } from '@lobechat/agent-runtime';
 import { isDesktop } from '@lobechat/const';
 import type { ChatToolPayload } from '@lobechat/types';
+import { uuid } from '@lobechat/utils';
 import { toRecord } from '@lobechat/utils/object';
 
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
@@ -65,7 +66,7 @@ export async function prepareClientMcpTools(
         })
       ).id;
   }
-  const owner = crypto.randomUUID();
+  const owner = uuid();
   const workspaceId = getActiveWorkspaceId() ?? undefined;
   const lambdaClient = createWorkspaceLambdaClient(workspaceId ?? null);
   const anchor = await lambdaClient.mcpElicitation.registerClientStep.mutate({
