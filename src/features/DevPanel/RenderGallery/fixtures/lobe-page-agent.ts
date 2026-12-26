@@ -76,10 +76,10 @@ export default defineFixtures({
       pluginState: {
         results: [
           { action: 'insert', success: true },
-          { action: 'modify', success: true },
+          { action: 'modify', error: 'The paragraph no longer exists', success: false },
           { action: 'remove', success: true },
         ],
-        successCount: 3,
+        successCount: 2,
         totalCount: 3,
       },
     }),

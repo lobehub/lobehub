@@ -55,6 +55,41 @@ describe('ToolResult', () => {
     expect(screen.getByText('plain').closest('[role=button]')).toBeNull();
   });
 
+  it('does not trigger the row from a control inside it', () => {
+    const onClick = vi.fn();
+    render(<ToolResultRow actions={<button>folder</button>} title="a.ts" onClick={onClick} />);
+
+    fireEvent.click(screen.getByText('folder'));
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it('links to an address, in a new tab', () => {
+    render(<ToolResultRow linkProps={{ href: 'https://example.com/a' }} title="a" />);
+
+    const link = screen.getByText('a').closest('a')!;
+    expect(link.getAttribute('href')).toBe('https://example.com/a');
+    expect(link.getAttribute('target')).toBe('_blank');
+  });
+
+  it('shows why an item failed instead of what it is', () => {
+    render(<ToolResultRow description="an issue" error="already running" title="T-1" />);
+
+    expect(screen.getByText('already running')).toBeTruthy();
+    expect(screen.queryByText('an issue')).toBeNull();
+  });
+
+  it('unfolds a row to its detail and back', () => {
+    render(<ToolResultRow detail={<p>more</p>} title="T-1" />);
+    const row = screen.getByRole('button');
+
+    expect(screen.queryByText('more')).toBeNull();
+    fireEvent.click(row);
+    expect(screen.getByText('more')).toBeTruthy();
+    expect(row.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.keyDown(row, { key: 'Enter' });
+    expect(screen.queryByText('more')).toBeNull();
+  });
+
   it('shows every step with its state', () => {
     const { container } = render(
       <ToolResultSteps
