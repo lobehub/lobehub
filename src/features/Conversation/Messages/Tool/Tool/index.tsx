@@ -86,7 +86,6 @@ const Tool = memo<InspectorProps>(
           {
             action: !disableEditing && (
               <Actions
-                assistantMessageId={messageId}
                 canToggleCustomToolRender={hasCustomRender}
                 setShowCustomToolRender={setShowCustomToolRender}
                 setShowDebug={setShowDebug}
