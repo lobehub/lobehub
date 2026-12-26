@@ -1,5 +1,5 @@
 /** @see https://github.com/lobehub/lobe-chat/discussions/6563 */
-import type { ModelPricingContext } from '@lobechat/types';
+import type { ModelPricingContext, ModelUsage } from '@lobechat/types';
 import debug from 'debug';
 
 import type {
@@ -39,6 +39,7 @@ import { createChatAttemptFallbackCheck, resolveHoldReasoning } from './chatFall
 import type { ChatStreamFallbackAttempt } from './chatStreamFallback';
 import { createChatStreamFallbackResponse } from './chatStreamFallback';
 import { runDecision } from './decisionRuntime';
+import { createNonStreamAttemptReporter, withRecordedUsage } from './nonStreamAttempt';
 import { createRuntimeFromOption } from './optionRuntime';
 import type { RouteAttemptStart } from './routeAttempt';
 import { createRouteRequestTasks } from './routeRequestTasks';
@@ -251,12 +252,21 @@ export const createRouterRuntime = ({
       }
     }
 
-    /** Try channels in order; an attempt commits as soon as its method returns. */
+    /**
+     * Try channels in order; an attempt commits as soon as its method returns.
+     * With `observeCompletion`, each attempt also gets a terminal `onRouteAttemptFinished`
+     * report carrying the usage the method reported through `recordUsage`.
+     */
     private async runWithFallback<T>(
       model: string,
-      requestHandler: (runtime: LobeRuntimeAI, attempt: RouteAttemptStart) => Promise<T>,
+      requestHandler: (
+        runtime: LobeRuntimeAI,
+        attempt: RouteAttemptStart,
+        recordUsage?: (usage: ModelUsage) => void,
+      ) => Promise<T>,
       routeContext: RouteAttemptContext,
       signal?: AbortSignal,
+      { observeCompletion = false }: { observeCompletion?: boolean } = {},
     ): Promise<T> {
       const totalStartedAt = Date.now();
       const { metadata } = routeContext;
@@ -299,6 +309,10 @@ export const createRouterRuntime = ({
         const startTime = Date.now();
         const prepared = await run.prepareAttempt(index);
         const { apiType: resolvedApiType, channelId, remark, runtime } = prepared;
+        const reporter =
+          observeCompletion && params.onRouteAttemptFinished
+            ? createNonStreamAttemptReporter(prepared.attempt, params.onRouteAttemptFinished)
+            : undefined;
 
         try {
           this.trace(
@@ -311,7 +325,8 @@ export const createRouterRuntime = ({
             resolvedApiType,
             metadata?.traceId,
           );
-          const result = await requestHandler(runtime, prepared.attempt);
+          const result = await requestHandler(runtime, prepared.attempt, reporter?.recordUsage);
+          const completedAt = Date.now();
           this.trace(
             'attempt request success model=%s attempt=%d/%d routerId=%s channelId=%s apiType=%s durationMs=%d totalMs=%d traceId=%s',
             model,
@@ -346,13 +361,17 @@ export const createRouterRuntime = ({
           }
 
           await run.notifyRouteSuccess(prepared);
+          // A reported attempt defers its success handling to the terminal report, as chat does.
           run.reportAttempt(prepared.attempt, {
+            ...(reporter ? { completionPending: true } : {}),
             durationMs: Date.now() - prepared.attempt.startedAt,
             success: true,
           });
           run.attachSuccessMetadata(prepared, {
+            completionPending: Boolean(reporter),
             durationMs: Date.now() - prepared.attempt.startedAt,
           });
+          reporter?.finish('completed', completedAt);
 
           return result;
         } catch (error) {
@@ -370,7 +389,13 @@ export const createRouterRuntime = ({
             metadata?.traceId,
           );
 
-          run.reportFailure(prepared, error);
+          // Cancellation health handling is deferred to the terminal report, which ignores it.
+          run.reportFailure(
+            prepared,
+            error,
+            reporter ? { completionPending: signal?.aborted ?? false } : undefined,
+          );
+          reporter?.finish(signal?.aborted ? 'cancelled' : 'failed', Date.now(), error);
 
           if (!(await run.shouldContinueAfterError(error, index))) throw error;
 
@@ -492,12 +517,19 @@ export const createRouterRuntime = ({
     async createImage(payload: CreateImagePayload, options?: CreateImageMethodOptions) {
       return this.runWithFallback(
         payload.model,
-        (runtime) => runtime.createImage!(payload, options),
+        async (runtime, _attempt, recordUsage) => {
+          const result = await runtime.createImage!(payload, options);
+          // Image models report usage on the result rather than through `onUsage`.
+          if (result.modelUsage) recordUsage?.(result.modelUsage);
+          return result;
+        },
         {
           metadata: options?.metadata,
           method: 'createImage',
           pricingContext: options?.pricingContext,
         },
+        undefined,
+        { observeCompletion: true },
       );
     }
 
@@ -710,7 +742,11 @@ export const createRouterRuntime = ({
     async generateObject(payload: GenerateObjectPayload, options?: GenerateObjectOptions) {
       return this.runWithFallback(
         payload.model,
-        (runtime, attempt) => runtime.generateObject!(payload, withAttemptUsage(options, attempt)),
+        (runtime, attempt, recordUsage) =>
+          runtime.generateObject!(
+            payload,
+            withAttemptUsage(withRecordedUsage(options, recordUsage), attempt),
+          ),
         {
           metadata: options?.metadata,
           method: 'generateObject',
@@ -719,13 +755,18 @@ export const createRouterRuntime = ({
           user: options?.user,
         },
         options?.signal,
+        { observeCompletion: true },
       );
     }
 
     async embeddings(payload: EmbeddingsPayload, options?: EmbeddingsOptions) {
       return this.runWithFallback(
         payload.model,
-        (runtime, attempt) => runtime.embeddings!(payload, withAttemptUsage(options, attempt)),
+        (runtime, attempt, recordUsage) =>
+          runtime.embeddings!(
+            payload,
+            withAttemptUsage(withRecordedUsage(options, recordUsage), attempt),
+          ),
         {
           metadata: options?.metadata,
           method: 'embeddings',
@@ -733,13 +774,18 @@ export const createRouterRuntime = ({
           user: options?.user,
         },
         options?.signal,
+        { observeCompletion: true },
       );
     }
 
     async textToSpeech(payload: TextToSpeechPayload, options?: TextToSpeechOptions) {
       return this.runWithFallback(
         payload.model,
-        (runtime, attempt) => runtime.textToSpeech!(payload, withAttemptUsage(options, attempt)),
+        (runtime, attempt, recordUsage) =>
+          runtime.textToSpeech!(
+            payload,
+            withAttemptUsage(withRecordedUsage(options, recordUsage), attempt),
+          ),
         {
           metadata: options?.metadata,
           method: 'textToSpeech',
@@ -747,15 +793,21 @@ export const createRouterRuntime = ({
           user: options?.user,
         },
         options?.signal,
+        { observeCompletion: true },
       );
     }
 
     async transcribe(payload: ASRPayload, options?: ASROptions) {
       return this.runWithFallback(
         payload.model,
-        (runtime, attempt) => runtime.transcribe!(payload, withAttemptUsage(options, attempt)),
+        (runtime, attempt, recordUsage) =>
+          runtime.transcribe!(
+            payload,
+            withAttemptUsage(withRecordedUsage(options, recordUsage), attempt),
+          ),
         { metadata: options?.metadata, method: 'transcribe', user: options?.user },
         options?.signal,
+        { observeCompletion: true },
       );
     }
 
@@ -765,7 +817,8 @@ export const createRouterRuntime = ({
     ) {
       return this.runWithFallback(
         payload.model,
-        (runtime) => runDecision(runtime, payload, options, this._id),
+        (runtime, _attempt, recordUsage) =>
+          runDecision(runtime, payload, withRecordedUsage(options, recordUsage), this._id),
         {
           metadata: options?.metadata,
           method: 'decide',
@@ -773,6 +826,7 @@ export const createRouterRuntime = ({
           user: options?.user,
         },
         options?.signal,
+        { observeCompletion: true },
       );
     }
   };
