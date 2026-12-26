@@ -1,1 +1,1 @@
-export { default } from '@/features/AgentOwnedSkillModal/SkillIndexPage';
+export { default } from '@/features/SkillCenter/LibraryPage';

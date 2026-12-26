@@ -66,6 +66,7 @@ describe('SkillSync', () => {
       backupRoot: path.join(home, '.lobehub', 'skill-backups'),
       home,
       library,
+      store: path.join(home, '.lobehub', 'skills'),
       state: new SyncState(path.join(home, '.lobehub', 'skill-sync'), 'test'),
     });
     const at = (...parts: string[]) => path.join(home, ...parts);
@@ -126,6 +127,45 @@ describe('SkillSync', () => {
     expect(existsSync(laptop.at('.claude/skills/deploy/scripts'))).toBe(false);
     expect(existsSync(laptop.at('.claude/skills/deploy/node_modules/dep/index.js'))).toBe(true);
     expect(await laptop.sync.sync()).toMatchObject([{ action: 'unchanged', version: 2 }]);
+  });
+
+  it('downloads new library skills when asked to, and leaves a removed one removed', async () => {
+    const laptop = await computer();
+    const desktop = await computer();
+    await laptop.write('.agents/skills/deploy/SKILL.md', skillMd('deploy', 'v1'));
+    await laptop.write('.agents/skills/notes/SKILL.md', skillMd('notes', 'v1'));
+    await laptop.sync.push({ all: true });
+    await desktop.write('.agents/skills/notes/other.txt', 'not a skill');
+
+    expect(await desktop.sync.sync()).toEqual([]);
+    expect(await desktop.sync.sync({ includeNew: true })).toMatchObject([
+      { action: 'pulled', name: 'deploy' },
+      { action: 'conflict', code: 'folder-taken', name: 'notes' },
+    ]);
+
+    await rm(desktop.at('.agents/skills/deploy'), { recursive: true });
+    expect(await desktop.sync.sync({ includeNew: true })).toMatchObject([
+      { action: 'unchanged', name: 'deploy' },
+      { action: 'conflict', name: 'notes' },
+    ]);
+    expect(existsSync(desktop.at('.agents/skills/deploy'))).toBe(false);
+
+    // Asking for it by name is what gives it to the agents again.
+    expect(await desktop.sync.pull({ names: ['deploy'] })).toMatchObject([{ action: 'linked' }]);
+    expect(await desktop.read('.agents/skills/deploy/SKILL.md')).toContain('v1');
+  });
+
+  it('names the files that would stop an upload before it is tried', async () => {
+    const laptop = await computer();
+    await laptop.write('.agents/skills/deploy/SKILL.md', skillMd('deploy', 'v1'));
+    await laptop.write('.agents/skills/deploy/.env', 'A=1');
+
+    const [entry] = await laptop.sync.status();
+    expect(entry.local?.description).toBe('About deploy');
+    expect(await laptop.sync.exposedFiles(entry)).toEqual(['.env']);
+    expect(await laptop.sync.push({ names: ['deploy'] })).toMatchObject([
+      { action: 'blocked', code: 'credentials', files: ['.env'] },
+    ]);
   });
 
   describe('when both sides changed', () => {
@@ -426,6 +466,154 @@ describe('SkillSync', () => {
         { action: 'pulled', backup: expect.any(String) },
       ]);
       expect(await laptop.states()).toEqual({ deploy: 'synced' });
+    });
+  });
+
+  describe('when agents are switched one by one', () => {
+    /** Every agent `lh` knows, so each has its config folder. */
+    const withAgents = async (...configDirs: string[]) => {
+      const laptop = await computer();
+      for (const dir of configDirs) await mkdir(laptop.at(dir), { recursive: true });
+      const on = async (name = 'deploy') => {
+        const entry = (await laptop.sync.status()).find((item) => item.name === name)!;
+        return (await laptop.sync.accessOf(entry)).flatMap(({ id, on }) => (on ? id : []));
+      };
+      return { ...laptop, on };
+    };
+    const published = () => {
+      library.skills.set('skill-1', {
+        files: encode({ [SKILL_MD]: skillMd('deploy', 'v1') }),
+        name: 'deploy',
+        version: 1,
+      });
+    };
+
+    it('downloads a skill for the agents asked for and no others', async () => {
+      published();
+      const laptop = await withAgents('.claude', '.codex', '.gemini');
+
+      expect(await laptop.sync.link(['deploy'], ['codex'])).toMatchObject([{ action: 'pulled' }]);
+      expect(await laptop.on()).toEqual(['codex']);
+      expect(existsSync(laptop.at('.agents/skills/deploy'))).toBe(false);
+
+      expect(await laptop.sync.link(['deploy'], ['codex', 'claude-code'])).toMatchObject([
+        { action: 'linked' },
+      ]);
+      expect(await laptop.on()).toEqual(['claude-code', 'codex']);
+
+      // One copy behind both links: an update reaches them together.
+      library.edit('skill-1', { [SKILL_MD]: skillMd('deploy', 'v2') });
+      await laptop.sync.sync();
+      expect(await laptop.read('.claude/skills/deploy/SKILL.md')).toContain('v2');
+      expect(await laptop.read('.codex/skills/deploy/SKILL.md')).toContain('v2');
+    });
+
+    it('takes one agent off the shared folder and leaves the others their skill', async () => {
+      const laptop = await withAgents('.claude', '.codex', '.gemini');
+      await laptop.write('.agents/skills/deploy/SKILL.md', skillMd('deploy', 'v1'));
+      await laptop.write('.agents/skills/deploy/node_modules/dep/index.js', 'x');
+      await laptop.sync.push({ all: true });
+      await laptop.sync.link(['deploy'], ['claude-code']);
+
+      expect(await laptop.sync.unlink(['deploy'], ['codex'])).toMatchObject([
+        { action: 'unlinked' },
+      ]);
+
+      expect(await laptop.on()).toEqual(['claude-code', 'gemini-cli']);
+      expect(await laptop.states()).toEqual({ deploy: 'synced' });
+      expect(existsSync(laptop.at('.agents/skills/deploy'))).toBe(false);
+      // The folder moved as it was, and the link that led to it followed.
+      expect(await laptop.read('.claude/skills/deploy/node_modules/dep/index.js')).toBe('x');
+      expect(await laptop.sync.sync()).toMatchObject([{ action: 'unchanged' }]);
+      await laptop.write('.gemini/skills/deploy/SKILL.md', skillMd('deploy', 'v2'));
+      expect(await laptop.sync.sync()).toMatchObject([{ action: 'pushed', version: 2 }]);
+    });
+
+    it('keeps a skill no agent has, and gives it back', async () => {
+      const laptop = await withAgents('.claude');
+      await laptop.write('.claude/skills/deploy/SKILL.md', skillMd('deploy', 'v1'));
+
+      await laptop.sync.unlink(['deploy'], ['claude-code']);
+      expect(await laptop.on()).toEqual([]);
+      expect(await laptop.states()).toEqual({ deploy: 'local-only' });
+
+      await laptop.sync.link(['deploy'], ['claude-code']);
+      expect(await laptop.on()).toEqual(['claude-code']);
+      expect(await laptop.read('.claude/skills/deploy/SKILL.md')).toContain('v1');
+    });
+
+    it('does not pretend to switch Cursor off while it reads what Claude Code has', async () => {
+      const laptop = await withAgents('.claude', '.cursor');
+      await laptop.write('.claude/skills/deploy/SKILL.md', skillMd('deploy', 'v1'));
+
+      const [entry] = await laptop.sync.status();
+      expect(await laptop.sync.accessOf(entry)).toEqual([
+        { id: 'claude-code', moves: true, on: true },
+        { id: 'cursor', lockedBy: 'claude-code', on: true },
+      ]);
+      expect(await laptop.sync.unlink(['deploy'], ['cursor'])).toMatchObject([
+        { action: 'blocked', code: 'followed' },
+      ]);
+      expect(await laptop.sync.unlink(['deploy'], ['claude-code', 'cursor'])).toMatchObject([
+        { action: 'unlinked' },
+      ]);
+      expect(await laptop.on()).toEqual([]);
+    });
+
+    it('refuses when two agents share one folder on disk', async () => {
+      const laptop = await withAgents('.claude', '.codex');
+      await laptop.write('.agents/skills/deploy/SKILL.md', skillMd('deploy', 'v1'));
+      await symlink(laptop.at('.agents/skills'), laptop.at('.claude/skills'));
+
+      expect(await laptop.sync.unlink(['deploy'], ['codex'])).toMatchObject([
+        { action: 'blocked', code: 'followed' },
+      ]);
+      expect(await laptop.sync.unlink(['deploy'], ['claude-code'])).toMatchObject([
+        { action: 'unlinked' },
+      ]);
+      expect(await laptop.on()).toEqual(['codex']);
+    });
+
+    it('removes only the link of a skill kept in a project', async () => {
+      const laptop = await withAgents('.claude');
+      await laptop.write('project/skills/dc/SKILL.md', skillMd('dc', 'v1'));
+      await mkdir(laptop.at('.claude/skills'), { recursive: true });
+      await symlink(laptop.at('project/skills/dc'), laptop.at('.claude/skills/dc'));
+
+      await laptop.sync.unlink(['dc'], ['claude-code']);
+      expect(await laptop.on('dc')).toEqual([]);
+      expect(await laptop.read('project/skills/dc/SKILL.md')).toContain('v1');
+
+      await laptop.sync.link(['dc'], ['claude-code']);
+      expect(await laptop.on('dc')).toEqual(['claude-code']);
+    });
+
+    it('never loses an edit that only one of two copies has', async () => {
+      const laptop = await withAgents('.claude', '.codex');
+      await laptop.write('.claude/skills/deploy/SKILL.md', skillMd('deploy', 'v1'));
+      await laptop.write('.codex/skills/deploy/SKILL.md', skillMd('deploy', 'v1'));
+      await laptop.sync.push({ all: true });
+      await laptop.write('.claude/skills/deploy/SKILL.md', skillMd('deploy', 'edited'));
+
+      await laptop.sync.unlink(['deploy'], ['claude-code']);
+      expect(await laptop.on()).toEqual(['codex']);
+      expect(await laptop.sync.sync()).toMatchObject([{ action: 'pushed', version: 2 }]);
+      expect(await laptop.read('.codex/skills/deploy/SKILL.md')).toContain('edited');
+    });
+
+    it('replaces nothing that already has the name, and changes nothing on a dry run', async () => {
+      published();
+      const laptop = await withAgents('.claude', '.codex');
+      await laptop.write('.codex/skills/deploy/notes.txt', 'mine');
+
+      expect(await laptop.sync.link(['deploy'], ['codex'])).toMatchObject([
+        { action: 'conflict', code: 'folder-taken' },
+      ]);
+      expect(await laptop.sync.link(['deploy'], ['claude-code'], { dryRun: true })).toMatchObject([
+        { action: 'pulled', dryRun: true },
+      ]);
+      expect(await laptop.states()).toEqual({ deploy: 'cloud-only' });
+      await expect(laptop.sync.link(['deploy'], ['cursor'])).rejects.toThrow('Not found');
     });
   });
 
