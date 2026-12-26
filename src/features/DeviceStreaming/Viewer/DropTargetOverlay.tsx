@@ -8,10 +8,8 @@ import { useTranslation } from 'react-i18next';
 import { sx } from '@/styles/sx';
 
 import type { DropTarget } from './client/ViewerClient';
+import { dropTagPlacement } from './dropTagPlacement';
 import type { PictureGeometry, StagePoint } from './pictureGeometry';
-
-/** Space a tag above its window needs; nearer the top it goes inside the window. */
-const TAG_SPACE = 36;
 
 const styles = stylex.create({
   hint: {
@@ -74,12 +72,8 @@ interface DropTargetOverlayProps {
 const DropTargetOverlay = ({ deviceName, picture, pointer, target }: DropTargetOverlayProps) => {
   const { t } = useTranslation('device');
   const box = target?.rect && picture.box(target.rect);
-  const tagAt = box
-    ? {
-        left: box.left + 8,
-        top: box.top >= TAG_SPACE ? box.top - TAG_SPACE + 4 : box.top + 8,
-      }
-    : pointer && { left: pointer.x + 16, top: pointer.y + 16 };
+  const stage = picture.size();
+  const tagAt = stage && dropTagPlacement({ box, pointer, stage });
 
   return (
     <>

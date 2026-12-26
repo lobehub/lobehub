@@ -18,6 +18,8 @@ export interface PictureGeometry {
   box: (rect: { height: number; width: number; x: number; y: number }) => StageBox | undefined;
   /** Where a client point lies on the picture, 0..1; undefined off the picture. */
   locate: (client: StagePoint) => StagePoint | undefined;
+  /** The stage's size; undefined before the first frame. */
+  size: () => { height: number; width: number } | undefined;
   /** A client point in the stage's coordinates. */
   toStage: (client: StagePoint) => StagePoint | undefined;
 }
@@ -41,6 +43,10 @@ export const canvasPictureGeometry = (
       if (!at) return undefined;
       const box = contentRectIn(rect, at.view, at.canvas);
       return { ...box, left: box.left - at.stage.left, top: box.top - at.stage.top };
+    },
+    size: () => {
+      const at = shown();
+      return at && { height: at.stage.height, width: at.stage.width };
     },
     locate: (client) => {
       const at = shown();
