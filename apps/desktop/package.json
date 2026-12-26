@@ -54,7 +54,6 @@
   "dependencies": {
     "@auv-js/cli": "0.0.43",
     "@auv-js/sdk": "0.0.43",
-    "@lobechat/electron-mac-keychain": "workspace:*",
     "@lobechat/mcp-elicitation": "workspace:*",
     "@lobehub/fluent-emoji": "^5.0.0",
     "@lydell/node-pty": "1.2.0-beta.15",
@@ -81,6 +80,7 @@
     "@lobechat/device-mcp": "workspace:*",
     "@lobechat/device-sandbox": "workspace:*",
     "@lobechat/electron-client-ipc": "workspace:*",
+    "@lobechat/electron-mac-keychain": "workspace:*",
     "@lobechat/electron-mac-notifications": "workspace:*",
     "@lobechat/electron-mac-permission-guide": "workspace:*",
     "@lobechat/electron-mac-sidebar-glass": "workspace:*",

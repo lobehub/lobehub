@@ -25,9 +25,6 @@ importers:
       '@auv-js/sdk':
         specifier: 0.0.43
         version: 0.0.43
-      '@lobechat/electron-mac-keychain':
-        specifier: workspace:*
-        version: link:../../packages/electron-mac-keychain
       '@lobechat/mcp-elicitation':
         specifier: workspace:*
         version: link:../../packages/mcp-elicitation
@@ -101,6 +98,9 @@ importers:
       '@lobechat/electron-client-ipc':
         specifier: workspace:*
         version: link:../../packages/electron-client-ipc
+      '@lobechat/electron-mac-keychain':
+        specifier: workspace:*
+        version: link:../../packages/electron-mac-keychain
       '@lobechat/electron-mac-notifications':
         specifier: workspace:*
         version: link:../../packages/electron-mac-notifications
