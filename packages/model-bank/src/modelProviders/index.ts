@@ -50,6 +50,7 @@ import MinimaxCodingPlanProvider from './minimaxCodingPlan';
 import MistralProvider from './mistral';
 import ModelScopeProvider from './modelscope';
 import MoonshotProvider from './moonshot';
+import { NaceProvider } from './nace';
 import NebiusProvider from './nebius';
 import NewAPIProvider from './newapi';
 import NovitaProvider from './novita';
@@ -195,6 +196,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   NvidiaProvider,
   TogetherAIProvider,
   TypeSafeProvider,
+  NaceProvider,
   FireworksAIProvider,
   GroqProvider,
   PerplexityProvider,
