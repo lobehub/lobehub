@@ -130,10 +130,7 @@ export class TopicDocumentModel {
       .innerJoin(documents, eq(topicDocuments.documentId, documents.id))
       .where(
         and(
-          eq(topicDocuments.topicId, topicId),
-          this.ownership(),
-          buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, documents),
-          documentMatchesAccessScope(documents.metadata, this.documentAccessScope),
+          this.readableIn(topicId),
           filter?.type
             ? inArray(documents.fileType, documentFileTypesOfKind(filter.type))
             : undefined,
@@ -146,6 +143,30 @@ export class TopicDocumentModel {
       associatedAt: r.associatedAt,
     }));
   };
+
+  /**
+   * Ids of the documents {@link findByTopicId} returns, in the same order, for a caller that reads
+   * its own view of each: the whole rows carry every document's text.
+   */
+  findIdsByTopicId = async (topicId: string): Promise<string[]> => {
+    const rows = await this.db
+      .select({ id: documents.id })
+      .from(topicDocuments)
+      .innerJoin(documents, eq(topicDocuments.documentId, documents.id))
+      .where(this.readableIn(topicId))
+      .orderBy(desc(topicDocuments.createdAt));
+
+    return rows.map(({ id }) => id);
+  };
+
+  /** The associations of a topic whose document the current viewer can read. */
+  private readableIn = (topicId: string) =>
+    and(
+      eq(topicDocuments.topicId, topicId),
+      this.ownership(),
+      buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, documents),
+      documentMatchesAccessScope(documents.metadata, this.documentAccessScope),
+    );
 
   /**
    * A document this topic already holds under the same title, the same body and

@@ -2,7 +2,20 @@ import { agents, messagePlugins, messages, topics } from '@lobechat/database/sch
 import { isAgentOperationInFlight, type TopicSkillCaptureState } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
-import { and, count, desc, eq, gte, inArray, isNotNull, isNull, max, sql } from 'drizzle-orm';
+import {
+  and,
+  count,
+  desc,
+  eq,
+  exists,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  max,
+  or,
+  sql,
+} from 'drizzle-orm';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { TopicModel } from '@/database/models/topic';
@@ -33,6 +46,9 @@ const log = debug('lobe-server:agent-signal:skill-capture');
 
 /** Other topics handed to the run besides the current one, as comparison material. */
 const MAX_EXTRA_SOURCES = 2;
+/** Conversations whose tool calls are read in one query, and how many such reads a lookup makes. */
+const TOPIC_PAGE_SIZE = SKILL_CAPTURE_MAX_CANDIDATE_TOPICS;
+const MAX_TOPIC_PAGES = 5;
 /** Conversations of one night compared with earlier ones, newest first. */
 const MAX_NIGHTLY_TOPICS = 8;
 /** Tools named in the suggestion copy. */
@@ -144,8 +160,58 @@ export class SkillCaptureService {
     return new TopicModel(this.db, this.userId, this.workspaceId);
   }
 
-  /** Per-topic workflow tool sets, newest topic first. */
-  private async listWorkflows(agentId: string, options: { since?: Date; topicId?: string }) {
+  /**
+   * Workflows of the agent's recent conversations, newest first, up to `limit`.
+   *
+   * Reads the conversations first and then only their tool calls. An agent used all day has tens
+   * of thousands of messages in the lookback window, and this runs each time a reply finishes, so
+   * reading them all to keep the newest few conversations took up to half a minute.
+   */
+  private async listRecentWorkflows(agentId: string, since: Date, limit: number) {
+    const workflows: Awaited<ReturnType<typeof this.listWorkflows>> = [];
+
+    for (let page = 0; page < MAX_TOPIC_PAGES && workflows.length < limit; page += 1) {
+      const recent = await this.db
+        .select({ id: topics.id })
+        .from(topics)
+        .where(
+          and(
+            eq(topics.userId, this.userId),
+            this.workspaceId
+              ? eq(topics.workspaceId, this.workspaceId)
+              : isNull(topics.workspaceId),
+            gte(topics.updatedAt, since),
+            or(
+              eq(topics.agentId, agentId),
+              // A group or an older conversation names its agent on the messages.
+              and(
+                or(isNull(topics.agentId), isNotNull(topics.groupId)),
+                exists(
+                  this.db
+                    .select({ id: messages.id })
+                    .from(messages)
+                    .where(and(eq(messages.topicId, topics.id), eq(messages.agentId, agentId))),
+                ),
+              ),
+            ),
+          ),
+        )
+        .orderBy(desc(topics.updatedAt), desc(topics.id))
+        .limit(TOPIC_PAGE_SIZE)
+        .offset(page * TOPIC_PAGE_SIZE);
+      if (recent.length === 0) break;
+
+      workflows.push(
+        ...(await this.listWorkflows(agentId, { since, topicIds: recent.map(({ id }) => id) })),
+      );
+      if (recent.length < TOPIC_PAGE_SIZE) break;
+    }
+
+    return workflows.slice(0, limit);
+  }
+
+  /** Per-topic workflow tool sets of the given topics, newest topic first. */
+  private async listWorkflows(agentId: string, options: { since?: Date; topicIds: string[] }) {
     const rows = await this.db
       .select({
         apiName: messagePlugins.apiName,
@@ -160,9 +226,8 @@ export class SkillCaptureService {
       .where(
         and(
           this.messageScope(),
-          isNotNull(messages.topicId),
           sql`COALESCE(${messages.agentId}, ${topics.agentId}) = ${agentId}`,
-          options.topicId ? eq(messages.topicId, options.topicId) : undefined,
+          inArray(messages.topicId, options.topicIds),
           options.since ? gte(messages.createdAt, options.since) : undefined,
         ),
       )
@@ -233,9 +298,8 @@ export class SkillCaptureService {
   /** Recent workflows of the agent, compared against the current one. */
   private async listCandidates(agentId: string) {
     const since = new Date(Date.now() - SKILL_CAPTURE_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
-    const workflows = await this.listWorkflows(agentId, { since });
 
-    return workflows.slice(0, SKILL_CAPTURE_MAX_CANDIDATE_TOPICS);
+    return this.listRecentWorkflows(agentId, since, SKILL_CAPTURE_MAX_CANDIDATE_TOPICS);
   }
 
   private async resolve(
@@ -243,7 +307,7 @@ export class SkillCaptureService {
     topicId: string,
     { candidates: knownCandidates, origin = 'user' }: ResolveOptions = {},
   ): Promise<SuggestionDetail> {
-    const [current] = await this.listWorkflows(agentId, { topicId });
+    const [current] = await this.listWorkflows(agentId, { topicIds: [topicId] });
     const states = await this.readStates([topicId]);
     const settled = await this.settleState(states.get(topicId));
     const state =
@@ -402,10 +466,7 @@ export class SkillCaptureService {
       .limit(1);
     if (!agent || agent.agencyConfig?.heterogeneousProvider) return;
 
-    const recent = (await this.listWorkflows(agentId, { since: options.since })).slice(
-      0,
-      MAX_NIGHTLY_TOPICS,
-    );
+    const recent = await this.listRecentWorkflows(agentId, options.since, MAX_NIGHTLY_TOPICS);
     if (recent.length === 0) return;
     if (!(await this.canEditAgent(agentId))) return;
 
