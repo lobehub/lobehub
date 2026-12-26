@@ -145,6 +145,41 @@ describe('Kubernetes lifecycle probes', () => {
     expect((await probe('/nope')).status).toBe(404);
   });
 
+  it('has started, but is not ready, until what it waits for is there', async () => {
+    let arrive = () => {};
+    const readyWhen = vi.fn(() => new Promise<void>((resolve) => (arrive = resolve)));
+    const { lifecycle, probe } = await start({ readyWhen });
+    expect(readyWhen).not.toHaveBeenCalled();
+
+    lifecycle.markStarted();
+    lifecycle.markStarted();
+
+    expect(readyWhen).toHaveBeenCalledTimes(1);
+    expect((await probe('/livez')).status).toBe(200);
+    expect((await probe('/startupz')).status).toBe(200);
+    expect(await probe('/readyz')).toEqual({ body: '{"status":"waiting"}', status: 503 });
+
+    arrive();
+    await vi.waitFor(async () => expect((await probe('/readyz')).status).toBe(200));
+  });
+
+  it('never becomes ready when waiting fails, or once it drains', async () => {
+    const failed = await start({ readyWhen: () => Promise.reject(new Error('no keys')) });
+    failed.lifecycle.markStarted();
+    await vi.waitFor(() => expect(failed.lines.join('\n')).toContain('no keys'));
+    expect((await failed.probe('/readyz')).status).toBe(503);
+
+    let arrive = () => {};
+    const { host, lifecycle, probe } = await start({
+      drainDelayMs: 5000,
+      readyWhen: () => new Promise<void>((resolve) => (arrive = resolve)),
+    });
+    lifecycle.markStarted();
+    host.emit('SIGTERM', 'SIGTERM');
+    arrive();
+    expect(await probe('/readyz')).toEqual({ body: '{"status":"draining"}', status: 503 });
+  });
+
   it('counts open application responses but not probes', async () => {
     const app = await application();
     const { lifecycle, probe } = await start();

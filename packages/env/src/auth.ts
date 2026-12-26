@@ -134,6 +134,7 @@ declare global {
        * Used for internal service authentication and other cryptographic operations.
        * Must be a JWKS JSON string containing an RS256 RSA key pair.
        * Can be generated using `node scripts/generate-oidc-jwk.mjs`.
+       * Not read when `OIDC_SERVICE_URL` is set: the service has the key, and tells the public part.
        */
       JWKS_KEY?: string;
 
@@ -151,9 +152,10 @@ declare global {
       OIDC_SERVICE_TOKEN?: string;
       /**
        * Internal address of the OIDC service written in Go (see `go/README.md`). When set, it
-       * answers every `/oidc` protocol request, keeps the state and signs the internal tokens;
-       * without it, this server and the provider built into it do. Both use the same tables, so a
-       * deployment can switch either way.
+       * answers every `/oidc` protocol request, keeps the state, signs the internal tokens and
+       * provides the public keys that this server checks tokens with; without it, this server and
+       * the provider built into it do. Both use the same tables, so a deployment can switch either
+       * way.
        */
       OIDC_SERVICE_URL?: string;
     }
@@ -367,7 +369,7 @@ export const getAuthConfig = () => {
       CASDOOR_WEBHOOK_SECRET: process.env.CASDOOR_WEBHOOK_SECRET,
 
       JWKS_KEY: process.env.JWKS_KEY,
-      ENABLE_OIDC: !!process.env.JWKS_KEY,
+      ENABLE_OIDC: !!(process.env.JWKS_KEY || process.env.OIDC_SERVICE_URL),
       OIDC_SERVICE_URL: process.env.OIDC_SERVICE_URL || undefined,
       OIDC_SERVICE_TOKEN: process.env.OIDC_SERVICE_TOKEN || undefined,
       OIDC_PUBLIC_URL: process.env.OIDC_PUBLIC_URL || undefined,
