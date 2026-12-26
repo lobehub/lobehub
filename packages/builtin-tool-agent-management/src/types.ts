@@ -328,6 +328,7 @@ export interface GetAgentDetailState {
      * such agents ignore the `model`/`plugins` fields above.
      */
     runtime?: HeteroAgentRuntimeDescriptor;
+    speakingStyle?: string;
     systemRole?: string;
   };
   /**
