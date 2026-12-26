@@ -239,9 +239,8 @@ export const completeMarketConnect = async (request: Request): Promise<Response>
       .catch(() => ({}));
 
     const back = result.redirectUrl ? new URL(result.redirectUrl) : undefined;
-    // The success page only knows how to announce a success.
-    const hasOwnFailurePage =
-      back && !(back.origin === appOrigin() && back.pathname === SUCCESS_PATH);
+    // The success page only knows how to announce a success, on a self-hosted app too.
+    const hasOwnFailurePage = back && back.pathname !== SUCCESS_PATH;
     if (!result.success && !hasOwnFailurePage) {
       log('complete refused: provider=%s status=%d', provider, response.status);
       return finish(

@@ -179,12 +179,15 @@ describe('Market connection in the browser', () => {
     expect(response.headers.get('location')).toBe(`${APP}/oauth/callback/success?provider=github`);
   });
 
-  it('does not show the success page for a denied authorization', async () => {
+  it.each([
+    ['this app', APP],
+    ['a self-hosted app', 'http://192.168.1.5:3210'],
+  ])('does not show the success page of %s for a denied authorization', async (_name, origin) => {
     const flow = await startFlow();
     upstream.mockResolvedValueOnce(
       Response.json({
         error: 'denied',
-        redirectUrl: `${APP}/oauth/callback/success?provider=github&oauth=error`,
+        redirectUrl: `${origin}/oauth/callback/success?provider=github&oauth=error`,
         success: false,
       }),
     );
@@ -192,6 +195,16 @@ describe('Market connection in the browser', () => {
     const response = await post(flow);
 
     expect(response.headers.get('location')).toBe(failure('failed'));
+  });
+
+  it('returns a denied authorization to a page that shows failures itself', async () => {
+    const flow = await startFlow();
+    const redirectUrl = `${APP}/oauth/callback/social?provider=github&oauth=error&error=denied`;
+    upstream.mockResolvedValueOnce(Response.json({ redirectUrl, success: false }));
+
+    const response = await post(flow);
+
+    expect(await response.text()).toContain('/oauth/callback/social?');
   });
 
   it('refuses an answer posted from another browser, site or sign-in', async () => {
