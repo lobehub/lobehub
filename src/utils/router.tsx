@@ -15,7 +15,7 @@ import SPAGlobalProvider from '@/layout/SPAGlobalProvider';
 import AppLayer from '@/spa/AppLayer';
 import { registerRoutePreloadLoader } from '@/spa/router/routePreloadRegistry';
 import { createSPABrowserRouter } from '@/spa/runtime';
-import { isChunkLoadError, notifyChunkError } from '@/utils/chunkError';
+import { ChunkLoadError, isChunkLoadError, notifyChunkError } from '@/utils/chunkError';
 
 import { NavigatorRegistrar } from './NavigatorRegistrar';
 
@@ -24,11 +24,7 @@ async function importModule<T>(importFn: () => Promise<T>): Promise<T> {
 }
 
 function resolveLazyModule<P>(module: { default: ComponentType<P> } | ComponentType<P>) {
-  if (module == null) {
-    throw new Error(
-      'Dynamic import resolved to undefined. This usually means a chunk failed to load.',
-    );
-  }
+  if (module == null) throw new ChunkLoadError();
   if (typeof module === 'function') {
     return { default: module };
   }
