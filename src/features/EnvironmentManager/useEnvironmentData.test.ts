@@ -44,6 +44,7 @@ const storedRow = {
   kind: 'code',
   name: 'Lobehub Dev',
   repository: 'lobehub/lobehub',
+  updatedAt: '2026-10-01T00:00:00.000Z',
   userId: 'user-1',
   visibility: 'private',
   workspaceId: 'ws-1',

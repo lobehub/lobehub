@@ -5851,6 +5851,7 @@ When I am ___, I need ___
   'environments.form.appliesOnInit':
     'Takes effect the next time the environment is applied to a working directory. Folders it was already applied to keep what they have.',
   'environments.refresh': 'Refresh',
+  'environments.searchPlaceholder': 'Search environments',
   'environments.visibility.publish': 'Publish to workspace',
   'environments.visibility.createPublishedConfirmTitle':
     'Create this environment in the workspace?',

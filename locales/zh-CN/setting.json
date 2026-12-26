@@ -1312,6 +1312,7 @@
   "environments.removeConfirmTitle": "删除环境 {{name}}？",
   "environments.removeFailed": "删除环境失败",
   "environments.saveFailedRetry": "保存失败，请检查网络后重试",
+  "environments.searchPlaceholder": "搜索环境",
   "environments.sessions.activeBuild": "{{instance}} 正在构建",
   "environments.sessions.activeSession": "沙箱正在 {{instance}} 中运行",
   "environments.sessions.desc": "这些副本最近的运行会话和构建，最新的在前，含各自的结束方式，以及安装的内容是否被保存。",

@@ -54,13 +54,39 @@ const credsApiWith = (rows: UserCredSummary[]) =>
   }) as unknown as CredsApi;
 
 describe('WorkspaceCredsList', () => {
-  it("shows each row's visibility and, for the viewer's own credentials, their avatar", () => {
+  it("shows each row's visibility and creator/owner avatar when profile metadata is present", () => {
     render(
       <WorkspaceCredsList
         credsApi={credsApiWith([
           cred({ id: 1, key: 'TEAM_TOKEN', name: 'Team token', visibility: 'public' }),
           cred({ id: 2, key: 'MY_TOKEN', name: 'My token', visibility: 'private' }),
-          cred({ createdByAccountId: 9, id: 3, key: 'OTHER', name: 'Other', visibility: 'public' }),
+          cred({
+            createdByAccountId: 9,
+            createdByAvatar: 'https://cdn.example.com/alice.png',
+            createdByDisplayName: 'Alice',
+            id: 3,
+            key: 'ALICE_ORG',
+            name: 'Alice org cred',
+            visibility: 'public',
+          }),
+          cred({
+            createdByAccountId: undefined,
+            id: 4,
+            key: 'LEGACY',
+            name: 'Legacy',
+            visibility: 'public',
+          }),
+          cred({
+            createdByAccountId: undefined,
+            id: 5,
+            key: 'BOB_SHARED',
+            name: 'Bob shared cred',
+            ownerAccountId: 10,
+            ownerAvatar: 'https://cdn.example.com/bob.png',
+            ownerDisplayName: 'Bob',
+            ownerType: 'user',
+            visibility: 'public',
+          }),
         ])}
       />,
     );
@@ -73,8 +99,12 @@ describe('WorkspaceCredsList', () => {
     expect(screen.getByTestId('cred-visibility-2')).toHaveAttribute('data-visibility', 'private');
     expect(screen.queryByText('visibilityFilter.workspace')).toBeNull();
     expect(screen.getByTestId('cred-author-1')).toBeInTheDocument();
-    // Market returns no profile for another member's workspace credential.
-    expect(screen.queryByTestId('cred-author-3')).toBeNull();
+    // Another member's workspace credential shows their avatar from Market creator profile.
+    expect(screen.getByTestId('cred-author-3')).toBeInTheDocument();
+    // Legacy workspace credential without a recorded creator omits the author avatar.
+    expect(screen.queryByTestId('cred-author-4')).toBeNull();
+    // Another member's shared personal credential shows their avatar from owner profile.
+    expect(screen.getByTestId('cred-author-5')).toBeInTheDocument();
     // The row no longer carries a write-only tag or a private lock.
     expect(screen.queryByText('creds.writeOnly.tag')).toBeNull();
     expect(screen.queryByTestId('private-lock')).toBeNull();
@@ -151,5 +181,46 @@ describe('WorkspaceCredsList', () => {
     expect(screen.getAllByText('creds.types.kv-env')).toHaveLength(1);
     expect(screen.getAllByText('creds.types.oauth')).toHaveLength(1);
     expect(screen.getByText('@me')).toBeInTheDocument();
+  });
+
+  it('orders rows by updatedAt descending within flat and grouped views', () => {
+    render(
+      <WorkspaceCredsList
+        credsApi={credsApiWith([
+          cred({
+            id: 1,
+            key: 'a-oldest',
+            name: 'Oldest env',
+            type: 'kv-env',
+            updatedAt: '2026-11-01T00:00:00.000Z',
+          }),
+          cred({
+            id: 2,
+            key: 'z-newest',
+            name: 'Newest env',
+            type: 'kv-env',
+            updatedAt: '2026-11-20T00:00:00.000Z',
+          }),
+          cred({
+            id: 3,
+            key: 'a-oauth-old',
+            name: 'Old OAuth',
+            type: 'oauth',
+            updatedAt: '2026-11-05T00:00:00.000Z',
+          }),
+          cred({
+            id: 4,
+            key: 'z-oauth-new',
+            name: 'New OAuth',
+            type: 'oauth',
+            updatedAt: '2026-11-25T00:00:00.000Z',
+          }),
+        ])}
+      />,
+    );
+
+    expect(
+      screen.getAllByRole('button').map((button) => button.getAttribute('aria-label')),
+    ).toEqual(['Newest env', 'Oldest env', 'New OAuth', 'Old OAuth']);
   });
 });

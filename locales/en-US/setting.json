@@ -1312,6 +1312,7 @@
   "environments.removeConfirmTitle": "Delete environment {{name}}?",
   "environments.removeFailed": "Could not delete this environment",
   "environments.saveFailedRetry": "Could not save this change. Check your network and try again.",
+  "environments.searchPlaceholder": "Search environments",
   "environments.sessions.activeBuild": "{{instance}} is being built right now",
   "environments.sessions.activeSession": "A sandbox is running in {{instance}} right now",
   "environments.sessions.desc": "The most recent sessions that ran in these copies and the builds of them, newest first, with how each ended and whether what it installed was saved.",

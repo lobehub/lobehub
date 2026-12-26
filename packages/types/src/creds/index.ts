@@ -40,6 +40,12 @@ export interface UserCredSummary {
    * before creators were recorded (those are admin-managed).
    */
   createdByAccountId?: number;
+  /** Avatar URL of `createdByAccountId` (organization-scoped responses only). */
+  createdByAvatar?: string;
+  /** Display name of `createdByAccountId` (organization-scoped responses only). */
+  createdByDisplayName?: string;
+  /** Namespace of `createdByAccountId` (organization-scoped responses only). */
+  createdByNamespace?: string;
   description?: string;
   // File type specific
   fileName?: string;
@@ -63,6 +69,8 @@ export interface UserCredSummary {
    * list/get responses (`workspaceCreds.list` / `workspaceCreds.get`).
    */
   ownerAccountId?: number;
+  /** Avatar URL of `ownerAccountId` (organization-scoped responses only). */
+  ownerAvatar?: string;
   /** See `ownerAccountId`. */
   ownerDisplayName?: string;
   /** See `ownerAccountId`. */
