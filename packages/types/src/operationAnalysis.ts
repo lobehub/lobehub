@@ -4,10 +4,76 @@
  * message arrives). Both land on the same `operation_analyses` row.
  */
 
-/** Satisfaction the user's next message expressed about this turn. */
-export const OPERATION_FEEDBACK_RESULTS = ['satisfied', 'neutral', 'not_satisfied'] as const;
+/**
+ * Satisfaction the user's next message expressed about this turn. From prompt version `v3` on it is
+ * derived from the reaction and the emotion, never asked of the model.
+ *
+ * - `neutral`: the user moved the work forward, or only corrected its format, which is low urgency
+ *   and reported on its own.
+ * - `unstated`: the user only asked something, so there is no opinion to read. Stays in the total of
+ *   a dissatisfaction rate, never in its numerator.
+ */
+export const OPERATION_FEEDBACK_RESULTS = [
+  'satisfied',
+  'neutral',
+  'unstated',
+  'not_satisfied',
+] as const;
 
 export type OperationFeedbackResult = (typeof OPERATION_FEEDBACK_RESULTS)[number];
+
+/**
+ * What the user's next message did about this turn. Kept as fine as people label it, so a coarser
+ * grouping can change without judging again.
+ */
+export const OPERATION_FEEDBACK_REACTIONS = [
+  'approve',
+  'proceed',
+  'instruct',
+  'choose',
+  'provide',
+  'set_rule',
+  'follow_up',
+  'correct',
+  'give_up',
+  'not_user',
+  'other',
+] as const;
+
+export type OperationFeedbackReaction = (typeof OPERATION_FEEDBACK_REACTIONS)[number];
+
+/** Whether a correction or requirement is about the substance or only its presentation. */
+export const OPERATION_FEEDBACK_ASPECTS = ['content', 'format'] as const;
+
+export type OperationFeedbackAspect = (typeof OPERATION_FEEDBACK_ASPECTS)[number];
+
+/** Tone of the user's own words, judged apart from what they did. */
+export const OPERATION_FEEDBACK_EMOTIONS = ['positive', 'calm', 'frustrated'] as const;
+
+export type OperationFeedbackEmotion = (typeof OPERATION_FEEDBACK_EMOTIONS)[number];
+
+/**
+ * What the judge reads from the user's message, one key per dimension. Every dimension holds a list
+ * with the main value first, so a new dimension or a second value needs no schema change. A
+ * dimension that does not apply is left out. `OperationFeedbackResult` follows from these.
+ */
+export interface OperationFeedbackLabels {
+  [dimension: string]: string[] | undefined;
+  /** Only with a correction, a requirement or a standing rule. */
+  aspect?: OperationFeedbackAspect[];
+  emotion?: OperationFeedbackEmotion[];
+  /** The main thing the message did, then whatever else it clearly did. */
+  reaction: OperationFeedbackReaction[];
+}
+
+/**
+ * `operation_analyses.labels`: the dimensions of each writer under its own key, so a new judgement
+ * replaces its own labels and leaves the other half alone.
+ */
+export interface OperationAnalysisLabels {
+  classification?: Record<string, unknown>;
+  feedback?: OperationFeedbackLabels;
+}
 
 /**
  * Platform failure in the judged turn, decided from recorded errors rather than by the model.
@@ -28,8 +94,10 @@ export interface OperationFeedback {
   fault: OperationFeedbackFault | null;
   /** Prompt version of the judge that produced it. */
   feedbackVersion: string;
+  labels: OperationFeedbackLabels;
   reason: string;
-  result: OperationFeedbackResult;
+  /** `null` when the message was not the user's own words, so nothing was judged. */
+  result: OperationFeedbackResult | null;
   /** The assistant message that was judged. */
   targetMessageId: string;
   /** The user message whose arrival triggered the judgement. */
