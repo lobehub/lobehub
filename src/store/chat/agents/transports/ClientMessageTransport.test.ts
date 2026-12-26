@@ -1,3 +1,10 @@
+import type {
+  AgentInstructionCallLlm,
+  AgentRuntimeHost,
+  AgentState,
+} from '@lobechat/agent-runtime';
+import { callLlm } from '@lobechat/agent-runtime';
+import { parse } from '@lobechat/conversation-flow';
 import type { CreateMessageParams } from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -200,6 +207,236 @@ describe('ClientMessageTransport', () => {
 
       expect(row.content).toBe('');
       error.mockRestore();
+    });
+  });
+
+  describe('findById after a context compression (#24167)', () => {
+    // What `finalizeCompression` hands back: the summary row with its members
+    // already parsed for display, so `assistant-2` exists only as a child block.
+    const issueProjection = () => [
+      {
+        compressedMessages: [
+          {
+            children: [
+              { content: 'First step', id: 'assistant-1' },
+              { content: 'Second step', id: 'assistant-2' },
+            ],
+            content: '',
+            id: 'assistant-1',
+            role: 'assistantGroup',
+          },
+        ],
+        content: 'summary',
+        id: 'summary-1',
+        lastMessageId: 'assistant-2',
+        role: 'compressedGroup',
+      },
+      { content: 'continue', id: 'user-2', role: 'user' },
+    ];
+
+    // The same shape built by the parser the server uses for `compressedMessages`.
+    const parsedProjection = () => {
+      const createdAt = Date.now();
+      const rows = [
+        { content: 'go', createdAt, id: 'user-1', role: 'user' },
+        {
+          content: 'First step',
+          createdAt: createdAt + 1,
+          id: 'assistant-1',
+          parentId: 'user-1',
+          role: 'assistant',
+          tools: [
+            {
+              apiName: 'search',
+              arguments: '{}',
+              id: 'call-1',
+              identifier: 'web',
+              type: 'default',
+            },
+          ],
+        },
+        {
+          content: 'found it',
+          createdAt: createdAt + 2,
+          id: 'tool-1',
+          parentId: 'assistant-1',
+          plugin: { apiName: 'search', arguments: '{}', identifier: 'web', type: 'default' },
+          role: 'tool',
+          tool_call_id: 'call-1',
+        },
+        {
+          content: 'Second step',
+          createdAt: createdAt + 3,
+          id: 'assistant-2',
+          parentId: 'tool-1',
+          role: 'assistant',
+        },
+      ];
+      return [
+        {
+          compressedMessages: parse(rows as any).flatList,
+          content: 'summary',
+          id: 'summary-1',
+          lastMessageId: 'assistant-2',
+          role: 'compressedGroup',
+        },
+      ];
+    };
+
+    const transportOver = (messages: any[]) => {
+      const store = createStore();
+      (store as any).dbMessagesMap['message-key'] = messages;
+      return new ClientMessageTransport(() => store, 'message-key', 'operation-1');
+    };
+
+    it('resolves a step that only exists as an assistant group child', async () => {
+      const transport = transportOver(issueProjection());
+
+      expect(await transport.findById('assistant-1')).toMatchObject({ id: 'assistant-1' });
+      expect(await transport.findById('assistant-2')).toEqual({
+        content: 'Second step',
+        id: 'assistant-2',
+        role: 'assistant',
+      });
+      expect(await transport.findById('user-2')).toMatchObject({ role: 'user' });
+    });
+
+    it('resolves children and folded tool results of a parsed compressed turn', async () => {
+      const transport = transportOver(parsedProjection());
+      const group = (parsedProjection()[0] as any).compressedMessages.find(
+        (message: any) => message.role === 'assistantGroup',
+      );
+
+      expect(group.children.map((block: any) => block.id)).toEqual(['assistant-1', 'assistant-2']);
+      expect(await transport.findById('assistant-2')).toMatchObject({
+        id: 'assistant-2',
+        role: 'assistant',
+      });
+      expect(await transport.findById('tool-1')).toEqual({
+        content: 'found it',
+        id: 'tool-1',
+        parentId: 'assistant-1',
+        role: 'tool',
+      });
+    });
+
+    it('still finds nothing for an id that is in no row, group or child', async () => {
+      expect(await transportOver(issueProjection()).findById('deleted-1')).toBeUndefined();
+      expect(await transportOver(parsedProjection()).findById('deleted-1')).toBeUndefined();
+    });
+
+    describe('next call_llm', () => {
+      const instructionWithParent = (parentMessageId: string): AgentInstructionCallLlm => ({
+        payload: {
+          assistantMessageId: 'assistant-3',
+          messages: [],
+          model: 'gpt-4',
+          parentMessageId,
+          provider: 'openai',
+          tools: [],
+        } as AgentInstructionCallLlm['payload'],
+        type: 'call_llm',
+      });
+
+      const runNextCall = async (parentMessageId: string) => {
+        const stream = { publishChunk: vi.fn(), publishError: vi.fn(), publishEvent: vi.fn() };
+        const runAttempt = vi.fn().mockResolvedValue({
+          ok: true,
+          output: {
+            answerSalvagedFromReasoning: false,
+            content: 'Third step',
+            contentParts: [],
+            grounding: null,
+            hasContentImages: false,
+            hasReasoningImages: false,
+            imageList: [],
+            reasoningParts: [],
+            thinkingContent: '',
+            toolCalls: [],
+            toolsCalling: [],
+          },
+        });
+        const host: AgentRuntimeHost = {
+          operation: { operationId: 'operation-1', stepIndex: 3 },
+          transports: {
+            context: {
+              build: vi.fn().mockResolvedValue({
+                messages: [{ content: 'continue', role: 'user' }],
+                replayAssistantReasoning: false,
+                resolvedTools: {
+                  enabledToolIds: [],
+                  manifestMap: {},
+                  promptManifestMap: {},
+                  sourceMap: {},
+                  tools: [],
+                },
+              }),
+            },
+            llm: {
+              retryPolicy: {
+                classifyError: vi.fn().mockReturnValue({ kind: 'stop', message: 'failed' }),
+                maxAttempts: vi.fn().mockReturnValue(1),
+                onError: vi.fn(),
+                resolveRetryBudget: vi.fn().mockReturnValue(0),
+                waitForRetry: vi.fn(),
+              },
+              runAttempt,
+              stream: vi.fn(),
+            },
+            messages: transportOver(issueProjection()),
+            stream,
+          },
+        };
+        const state = {
+          messages: [],
+          modelRuntimeConfig: { model: 'gpt-4', provider: 'openai' },
+          origin: { agentId: 'agent-1', topicId: 'topic-1' },
+          operationId: 'operation-1',
+          stepCount: 3,
+          usage: {
+            humanInteraction: {
+              approvalRequests: 0,
+              promptRequests: 0,
+              selectRequests: 0,
+              totalWaitingTimeMs: 0,
+            },
+            llm: { apiCalls: 0, processingTimeMs: 0, tokens: { input: 0, output: 0, total: 0 } },
+            tools: { byTool: [], totalCalls: 0, totalTimeMs: 0 },
+          },
+        } as unknown as AgentState;
+
+        const result = callLlm(host)(instructionWithParent(parentMessageId), state);
+        return { result, runAttempt, stream };
+      };
+
+      const preflightEvent = (stream: { publishEvent: ReturnType<typeof vi.fn> }) =>
+        stream.publishEvent.mock.calls.find(
+          ([event]) => event.data?.phase === 'parent_message_preflight',
+        );
+
+      it('sends the request when the parent is an assistant group child', async () => {
+        const { result, runAttempt, stream } = await runNextCall('assistant-2');
+
+        await expect(result).resolves.toBeDefined();
+        expect(preflightEvent(stream)).toBeUndefined();
+        expect(runAttempt).toHaveBeenCalledTimes(1);
+      });
+
+      it('still refuses a parent that exists nowhere', async () => {
+        const { result, runAttempt, stream } = await runNextCall('deleted-1');
+
+        await expect(result).rejects.toMatchObject({
+          errorType: 'ConversationParentMissing',
+          parentId: 'deleted-1',
+        });
+        expect(preflightEvent(stream)?.[0].data).toEqual({
+          error:
+            'Conversation parent message deleted-1 no longer exists. It was likely deleted while the operation was running.',
+          errorType: 'ConversationParentMissing',
+          phase: 'parent_message_preflight',
+        });
+        expect(runAttempt).not.toHaveBeenCalled();
+      });
     });
   });
 
