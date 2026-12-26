@@ -1,15 +1,14 @@
 'use client';
 
-import { ARTBOARD_BOARD_PARAM, ARTBOARD_LIST_PATH } from '@lobechat/types';
+import { ARTBOARD_BOARD_PARAM } from '@lobechat/types';
 import { Flexbox } from '@lobehub/ui';
 import { memo, useEffect, useLayoutEffect } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 
-import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
-
 import BoardView from '../Board';
 import { PlaceStorageProvider } from '../Canvas/PlaceStorage';
 import { artboardActions } from '../store';
+import { useLeaveArtboardPage } from './useLeaveArtboardPage';
 import { usePagePlaceStorage } from './usePagePlaceStorage';
 
 /** An artboard's own page (`/artboards/:id`): the link a reply or the CLI hands out. */
@@ -17,7 +16,7 @@ const ArtboardPage = memo(() => {
   const { id } = useParams<{ id: string }>();
   const [params] = useSearchParams();
   const boardId = params.get(ARTBOARD_BOARD_PARAM);
-  const navigate = useWorkspaceAwareNavigate();
+  const leave = useLeaveArtboardPage();
   const storage = usePagePlaceStorage(id);
   // Before the board binds, which happens in an effect and opens the remembered page.
   useLayoutEffect(() => {
@@ -38,7 +37,7 @@ const ArtboardPage = memo(() => {
   return (
     <Flexbox height={'100%'} style={{ minHeight: 0 }} width={'100%'}>
       <PlaceStorageProvider value={storage}>
-        <BoardView artboardId={id} onClose={() => navigate(ARTBOARD_LIST_PATH)} />
+        <BoardView artboardId={id} onClose={leave} />
       </PlaceStorageProvider>
     </Flexbox>
   );
