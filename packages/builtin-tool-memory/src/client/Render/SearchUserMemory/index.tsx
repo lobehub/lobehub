@@ -1,11 +1,6 @@
 'use client';
 
-import {
-  ToolResult,
-  ToolResultEmpty,
-  ToolResultList,
-  ToolResultRow,
-} from '@lobechat/shared-tool-ui/tool-result';
+import { ToolResult, ToolResultList, ToolResultRow } from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -63,11 +58,11 @@ const SearchUserMemoryRender = memo<BuiltinRenderProps<SearchMemoryParams, Searc
       },
     ].filter(({ items }) => items.length > 0);
 
+    // The title row already says that nothing was found
+    if (groups.length === 0) return null;
+
     return (
       <ToolResult>
-        {groups.length === 0 && (
-          <ToolResultEmpty>{t('builtins.lobe-user-memory.inspector.noResults')}</ToolResultEmpty>
-        )}
         {groups.map(({ items, key, label }) => (
           <ToolResultList key={key} label={`${label} ${items.length}`}>
             {items.map(({ content, id, title }) => (
