@@ -50,7 +50,11 @@ const InspectorSheet = ({ toolsets }: { toolsets: ToolsetEntry[] }) => {
           size={'small'}
           onChange={(key) => setMode(key as LifecycleMode)}
         />
-        <Checkbox checked={expanded} onChange={setExpanded}>
+        <Checkbox
+          checked={expanded}
+          style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+          onChange={setExpanded}
+        >
           Expanded
         </Checkbox>
       </Flexbox>

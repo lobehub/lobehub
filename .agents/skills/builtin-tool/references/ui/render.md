@@ -52,20 +52,11 @@ Use Pattern B when the Render has internal state (editing mode, expanded items),
 
 ## Error handling in Render
 
-Renders are the canonical place to surface `pluginError` because the chat doesn't auto-render typed errors:
+An errored call falls back to the framework's view: the reason, then the arguments. A Render only handles `pluginError` when it can offer more than the message, such as a settings form or a retry. Such an API has to be listed in `shouldShowCustomToolRender`, and shows the failure as a `ToolResultStatus`:
 
 ```tsx
-if (pluginError) {
-  if (pluginError?.type === 'PluginSettingsInvalid') {
-    return <ConfigForm id={messageId} provider={pluginError.body?.provider} />;
-  }
-  return (
-    <Alert
-      title={pluginError?.message}
-      type="error"
-      extra={<Highlighter language="json">{JSON.stringify(pluginError.body, null, 2)}</Highlighter>}
-    />
-  );
+if (pluginError?.type === 'PluginSettingsInvalid') {
+  return <ConfigForm id={messageId} provider={pluginError.body?.provider} />;
 }
 ```
 
@@ -74,7 +65,7 @@ if (pluginError) {
 - **Return `null`** if there's nothing useful to draw yet (avoids empty cards during stream).
 - Use `pluginState` for server-truth (ids, counts, server-assigned status) and `args` for what the LLM asked. **Combine — neither alone is enough.**
 - For lists, summarize with a header line and show top N items with a "+N more" tail rather than rendering everything.
-- **Keep the Render single-layer** — the tool card is already your surface, so don't open with your own filled container and then nest more filled boxes inside it. See [shared-rules.md](shared-rules.md) → "Stay single-layer".
+- **Draw inside `ToolResult`, and nothing else.** One outlined panel, no header, no inner box. See [shared-rules.md](shared-rules.md) → "One surface".
 - For modals from a Render, use `@lobehub/ui/base-ui` (`createModal`, `useModalContext`, `confirmModal`) — see the **modal** skill.
 
 ## Render registry — `client/Render/index.ts`
