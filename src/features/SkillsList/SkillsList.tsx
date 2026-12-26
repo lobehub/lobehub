@@ -52,6 +52,8 @@ interface SkillsListProps {
    * (see `writeSkillDragData`), letting the chat input resolve it on drop.
    */
   onSkillDragStart?: (item: SkillListItem, event: React.DragEvent) => void;
+  /** The pointer moved onto a skill's row, e.g. to warm what opening it reads. */
+  onSkillHover?: (item: SkillListItem) => void;
   /** Trailing content of a row, e.g. a source tag, a version or a row menu. */
   renderSkillExtra?: (item: SkillListItem) => React.ReactNode;
 }
@@ -388,6 +390,7 @@ interface SkillRowProps {
   onSelectSkill?: (item: SkillListItem) => void;
   onSkillContextMenu?: (item: SkillListItem, event: React.MouseEvent) => void;
   onSkillDragStart?: (item: SkillListItem, event: React.DragEvent) => void;
+  onSkillHover?: (item: SkillListItem) => void;
   onToggle: (id: string) => void;
   renderSkillExtra?: (item: SkillListItem) => React.ReactNode;
   reserveChevronSlot: boolean;
@@ -407,6 +410,7 @@ const SkillRow = memo<SkillRowProps>(
     onSelectSkill,
     onSkillContextMenu,
     onSkillDragStart,
+    onSkillHover,
     onToggle,
     renderSkillExtra,
     reserveChevronSlot,
@@ -456,6 +460,7 @@ const SkillRow = memo<SkillRowProps>(
         onClick={activateSkill ? () => activateSkill(item) : undefined}
         onContextMenu={onSkillContextMenu ? (event) => onSkillContextMenu(item, event) : undefined}
         onDragStart={onSkillDragStart ? (event) => onSkillDragStart(item, event) : undefined}
+        onMouseEnter={onSkillHover ? () => onSkillHover(item) : undefined}
         onKeyDown={(event) => {
           if (!activateSkill || event.target !== event.currentTarget) return;
           if (event.key === 'Enter' || event.key === ' ') {
@@ -544,6 +549,7 @@ const SkillsList = memo<SkillsListProps>(
     onSelectSkill,
     onSkillContextMenu,
     onSkillDragStart,
+    onSkillHover,
     renderSkillExtra,
   }) => {
     const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -578,6 +584,7 @@ const SkillsList = memo<SkillsListProps>(
             onSelectSkill={onSelectSkill}
             onSkillContextMenu={onSkillContextMenu}
             onSkillDragStart={onSkillDragStart}
+            onSkillHover={onSkillHover}
             onToggle={toggle}
           />
         ))}

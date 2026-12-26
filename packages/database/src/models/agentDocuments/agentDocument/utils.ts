@@ -2,6 +2,7 @@ import { eq, isNotNull, isNull, ne } from 'drizzle-orm';
 
 import { agentDocuments, type DocumentItem, documents } from '../../../schemas';
 import { deriveAgentDocumentFields } from '../deriveFields';
+import { resolveDocumentAudience } from '../policy';
 import type {
   AgentDocument,
   AgentDocumentListItem,
@@ -24,6 +25,7 @@ export const listItemColumns = {
   id: agentDocuments.id,
   parentId: documents.parentId,
   policy: agentDocuments.policy,
+  policyLoad: agentDocuments.policyLoad,
   sourceType: documents.sourceType,
   templateId: agentDocuments.templateId,
   title: documents.title,
@@ -114,6 +116,7 @@ export function toAgentDocumentListItem(row: AgentDocumentListQueryRow): AgentDo
   const filename = row.filename ?? '';
   const policy = (row.policy as AgentDocumentPolicy | null) ?? null;
   const item = {
+    audience: resolveDocumentAudience(policy),
     createdAt: row.createdAt,
     description: row.description ?? null,
     documentId: row.documentId,
@@ -123,7 +126,9 @@ export function toAgentDocumentListItem(row: AgentDocumentListQueryRow): AgentDo
     filename,
     id: row.id,
     loadPosition: policy?.context?.position,
+    maxTokens: policy?.context?.maxTokens,
     parentId: row.parentId ?? null,
+    policyLoad: row.policyLoad as PolicyLoad,
     sourceType: row.sourceType,
     templateId: row.templateId ?? null,
     title: row.title ?? filename,

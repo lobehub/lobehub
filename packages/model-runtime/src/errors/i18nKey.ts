@@ -8,8 +8,9 @@ export interface RuntimeErrorI18nKey {
   ns: 'error' | 'modelRuntime';
 }
 
-/** Cloud-only codes about the model itself, whose copy is in `modelRuntime`. */
-const CLOUD_CODES_IN_MODEL_RUNTIME = new Set<string>([
+/** Codes whose copy is in `modelRuntime`: the runtime's own, and Cloud-only ones about the model. */
+const CODES_IN_MODEL_RUNTIME = new Set<string>([
+  ...Object.values(AgentRuntimeErrorType),
   ChatErrorType.LobeHubModelDeprecated,
   ChatErrorType.WorkspaceModelRestricted,
 ]);
@@ -17,9 +18,9 @@ const CLOUD_CODES_IN_MODEL_RUNTIME = new Set<string>([
 /**
  * Locate the localized message for an error type.
  *
- * Runtime error codes (everything in `ERROR_CODE_SPECS`) live in the dedicated
+ * Runtime error codes (`AgentRuntimeErrorType`) live in the dedicated
  * `modelRuntime` namespace, one key per canonical code. HTTP statuses, `Plugin*`
- * and Cloud-only `ChatErrorType` values stay in the legacy `error:response.<X>`
+ * and other `ChatErrorType` values (Cloud-only or device codes) stay in the legacy `error:response.<X>`
  * map. Deprecated aliases (`PipelineError`, `QuotaLimitReached`) resolve to their
  * canonical code so the lookup hits the key that actually exists.
  *
@@ -35,7 +36,7 @@ export const getRuntimeErrorI18nKey = (code: string | number): RuntimeErrorI18nK
 
   const spec = typeof code === 'string' ? getErrorCodeSpec(code) : undefined;
 
-  const inModelRuntime = spec && (!spec.cloudOnly || CLOUD_CODES_IN_MODEL_RUNTIME.has(spec.code));
+  const inModelRuntime = spec && CODES_IN_MODEL_RUNTIME.has(spec.code);
 
   return inModelRuntime
     ? { key: spec.code, ns: 'modelRuntime' }

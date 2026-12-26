@@ -4,7 +4,7 @@ import { defineReplica, type ReplicaEntityAdapter } from '@/libs/replica';
 import type { GoalListItem, goalService } from '@/services/goal';
 import type { MetricSeriesWithPoints } from '@/services/metric';
 
-import type { GoalListFilter } from './initialState';
+import type { GoalListFilter, GoalSourceTopicEntry } from './initialState';
 
 type GoalListResponse = Awaited<ReturnType<typeof goalService.list>>;
 
@@ -132,6 +132,17 @@ export const goalMetricSeriesResource = defineReplica<string, MetricSeriesWithPo
   key: (goalId) => goalId,
   name: 'goalMetricSeries',
   storage: 'indexedDB',
+  version: 1,
+});
+
+/**
+ * The conversation a goal was created from, keyed by goal id. Memory-only: a
+ * persisted copy could open a topic that has been deleted since.
+ */
+export const goalSourceTopicResource = defineReplica<string, GoalSourceTopicEntry>({
+  key: (goalId) => goalId,
+  name: 'goalSourceTopic',
+  storage: 'memory',
   version: 1,
 });
 

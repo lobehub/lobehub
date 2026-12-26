@@ -5,6 +5,7 @@ import { getOIDCClientAccess } from '@/business/server/oidcClientAccess';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { authEnv } from '@/envs/auth';
 import { isAcceptanceReviewClient } from '@/libs/oidc-provider/acceptanceReview';
+import { consentScopesFor } from '@/libs/oidc-provider/businessResources';
 import { canRestartAuthorization } from '@/libs/oidc-provider/restartAuthorization';
 import { withNoStore } from '@/server/routeHandlers/middleware/cacheControl';
 import { describeReviewTarget } from '@/server/services/acceptanceReview/reviewTarget';
@@ -61,7 +62,12 @@ async function interaction(request: RouteRequest, props: { params: Promise<{ uid
     }
 
     const clientId = (details.params.client_id as string) || 'unknown';
-    const scopes = (details.params.scope as string)?.split(' ') || [];
+    const scopes = consentScopesFor({
+      clientId,
+      missing: details.prompt.details?.missingResourceScopes as Record<string, string[]>,
+      resource: details.params.resource,
+      scopes: (details.params.scope as string)?.split(' ') || [],
+    });
 
     const clientMetadata = await oidcService.getConsentClientMetadata(clientId);
     const acceptanceReview =

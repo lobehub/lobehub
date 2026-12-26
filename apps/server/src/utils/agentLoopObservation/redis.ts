@@ -1,7 +1,14 @@
-import { currentObservationScope, getAgentLoopObservation } from './registry';
+import {
+  currentObservationScope,
+  getAgentLoopObservation,
+  getAgentLoopObservers,
+} from './registry';
 
 const recordIoOf = (ms: number, bytes: number) =>
   getAgentLoopObservation().recordIo('redis', ms, bytes);
+
+/** Whether anyone hears of a command sent now: a step, or the host for every request. */
+const isObserved = () => !!currentObservationScope()?.step || !!getAgentLoopObservers().io;
 
 /** The parts of an ioredis client that are wrapped. */
 interface MeasurableRedis {
@@ -39,7 +46,8 @@ const sizeOf = (value: unknown): number => {
 /**
  * Times every command an agent step sends on this ioredis client and adds it to the step's current
  * phase as `redis` I/O, with the bytes of string arguments and replies (string lengths, an
- * approximation of the wire size). Outside a step a command costs one `getStore()` lookup.
+ * approximation of the wire size). The host hears of commands outside a step too, when it asks to
+ * (`AgentLoopObservers.io`); otherwise such a command costs one `getStore()` lookup.
  *
  * A pipeline or transaction counts once, timed around `exec()`: its commands reach `sendCommand`
  * with a stream argument and are skipped there, so they are not counted again.
@@ -53,7 +61,7 @@ export const instrumentRedisClient = <T extends object>(client: T): T => {
   redis.sendCommand = function (this: unknown, command: MeasurableCommand, ...rest: unknown[]) {
     const result = sendCommand.call(this, command, ...rest);
     // A pipeline's commands carry their stream; the pipeline is timed as a whole.
-    if (rest[0] !== undefined || !command?.promise || !currentObservationScope()?.step) {
+    if (rest[0] !== undefined || !command?.promise || !isObserved()) {
       return result;
     }
     const startedAt = performance.now();
@@ -73,7 +81,7 @@ export const instrumentRedisClient = <T extends object>(client: T): T => {
       if (!pipeline || typeof pipeline.exec !== 'function') return pipeline;
       const exec = pipeline.exec;
       pipeline.exec = function (this: unknown, ...execArgs: unknown[]) {
-        if (!currentObservationScope()?.step) return exec.apply(this, execArgs);
+        if (!isObserved()) return exec.apply(this, execArgs);
         const startedAt = performance.now();
         return exec.apply(this, execArgs).then(
           (replies) => {

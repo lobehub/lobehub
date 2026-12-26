@@ -14,7 +14,7 @@ import {
 import { getOpenPlatformFlags } from '@/libs/oidc-provider/openPlatform';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
-import { oauthAppIssuers } from '@/server/services/oidc/appIssuer';
+import { newAppIssuer, oauthAppIssuer } from '@/server/services/oidc/appIssuer';
 import { type OAuthAppStore, oauthAppStore } from '@/server/services/oidc/apps';
 
 const oauthAppProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
@@ -151,9 +151,8 @@ export const oauthAppRouter = router({
     )
     .mutation(async ({ input, ctx }) => {
       const { app, secret } = await ctx.oauthApps.create(input);
-      const issuerOf = await oauthAppIssuers();
 
-      return { ...app, clientSecret: secret, issuer: issuerOf(app.createdAt) };
+      return { ...app, clientSecret: secret, ...oauthAppIssuer(app) };
     }),
 
   /**
@@ -170,11 +169,8 @@ export const oauthAppRouter = router({
       });
     }
 
-    const [created, issuerOf] = await Promise.all([
-      ctx.oauthApps.createRegistrationToken(),
-      oauthAppIssuers(),
-    ]);
-    return { ...created, issuer: issuerOf(new Date()) };
+    const created = await ctx.oauthApps.createRegistrationToken();
+    return { ...created, issuer: newAppIssuer() };
   }),
 
   delete: oauthAppWriteProcedure
@@ -184,17 +180,32 @@ export const oauthAppRouter = router({
     }),
 
   getById: oauthAppProcedure.input(z.object({ id: z.string() })).query(async ({ input, ctx }) => {
-    const [app, issuerOf] = await Promise.all([
-      ctx.oauthApps.findById(input.id),
-      oauthAppIssuers(),
-    ]);
-    return app && { ...app, issuer: issuerOf(app.createdAt) };
+    const app = await ctx.oauthApps.findById(input.id);
+    return app && { ...app, ...oauthAppIssuer(app) };
   }),
 
   list: oauthAppProcedure.query(async ({ ctx }) => {
-    const [apps, issuerOf] = await Promise.all([ctx.oauthApps.list(), oauthAppIssuers()]);
-    return apps.map((app) => ({ ...app, issuer: issuerOf(app.createdAt) }));
+    const apps = await ctx.oauthApps.list();
+    return apps.map((app) => ({ ...app, ...oauthAppIssuer(app) }));
   }),
+
+  /**
+   * The owner says that the app has moved to the issuer of new apps. From then on it is one of
+   * them: the address at `APP_URL` refuses it.
+   */
+  markIssuerMigrated: oauthAppWriteProcedure
+    .input(z.object({ id: z.string() }))
+    .mutation(async ({ input, ctx }) => {
+      const app = await ctx.oauthApps.findById(input.id);
+      if (!app) throw new TRPCError({ code: 'NOT_FOUND' });
+
+      if (oauthAppIssuer(app).nextIssuer) await ctx.oauthApps.markIssuerMigrated(input.id);
+      else if (!app.issuerMigratedAt)
+        throw new TRPCError({
+          code: 'PRECONDITION_FAILED',
+          message: 'There is no other issuer for this app to move to',
+        });
+    }),
 
   /** Which OAuth open platform capabilities the server has switched on. */
   openPlatform: oauthAppProcedure.query(() => {

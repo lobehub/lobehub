@@ -11,6 +11,7 @@ import { confirm, outputJson, printTable, truncate } from '../utils/format';
 import { log } from '../utils/logger';
 import { registerAgentAccountCommand, registerAgentEmailCommand } from './agent/account';
 import { registerAgentConnectCommand } from './agent/connect';
+import { registerAgentDatabaseCommand } from './agent/db';
 import { registerAgentExecCommand } from './agent/exec';
 import { registerAgentMoveCommands } from './agent/move';
 import { resolveAgentId } from './agent/resolveAgentId';
@@ -495,6 +496,10 @@ export function registerAgentCommand(program: Command) {
   // ── connect ─────────────────────────────────────────
 
   registerAgentConnectCommand(agent);
+
+  // ── db ────────────────────────────────────────────────
+
+  registerAgentDatabaseCommand(agent);
 
   // ── file ───────────────────────────────────────────
 

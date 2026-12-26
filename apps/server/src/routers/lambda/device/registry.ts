@@ -5,7 +5,7 @@ import type {
   DeviceRunningSummary,
   DeviceScope,
   DeviceWorkspaceShare,
-  ManagedDevicePhase,
+  ManagedDeviceRuntimeInfo,
   WorkingDirEntry,
 } from '@lobechat/types';
 import {
@@ -48,25 +48,37 @@ export const MANAGED_PHASES_TIMEOUT_MS = 3000;
  * {@link MANAGED_PHASES_TIMEOUT_MS} leaves the phases unknown: the list must
  * still load, and a managed device then reads like any other offline device.
  */
-const loadManagedPhases = async (
+const loadManagedRuntimeInfo = async (
   rows: { identitySource: string }[],
   scope: { userId: string; workspaceId?: string },
-): Promise<Record<string, ManagedDevicePhase>> => {
+): Promise<Record<string, ManagedDeviceRuntimeInfo>> => {
   if (!rows.some(isManagedCloudDevice)) return {};
   if (!(await managedDeviceProvider.isAvailable())) return {};
 
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<Record<string, ManagedDevicePhase>>((resolve) => {
+  const timeout = new Promise<Record<string, ManagedDeviceRuntimeInfo>>((resolve) => {
     timer = setTimeout(() => {
-      log('listStates timed out for scope=%o', scope);
+      log('listRuntimeInfo timed out for scope=%o', scope);
       resolve({});
     }, MANAGED_PHASES_TIMEOUT_MS);
   });
 
+  const fetchRuntimeInfo = async (): Promise<Record<string, ManagedDeviceRuntimeInfo>> => {
+    if (managedDeviceProvider.listRuntimeInfo) {
+      return managedDeviceProvider.listRuntimeInfo(scope);
+    }
+    const phases = await managedDeviceProvider.listStates(scope);
+    const info: Record<string, ManagedDeviceRuntimeInfo> = {};
+    for (const [deviceId, phase] of Object.entries(phases)) {
+      info[deviceId] = { phase };
+    }
+    return info;
+  };
+
   try {
-    return await Promise.race([managedDeviceProvider.listStates(scope), timeout]);
+    return await Promise.race([fetchRuntimeInfo(), timeout]);
   } catch (error) {
-    log('listStates failed for scope=%o: %O', scope, error);
+    log('listRuntimeInfo failed for scope=%o: %O', scope, error);
     return {};
   } finally {
     clearTimeout(timer);
@@ -250,10 +262,10 @@ export const registryRouter = router({
     // Personal and workspace managed devices belong to different provider
     // scopes, so each pool that holds one asks once; a pool without managed
     // rows asks nothing.
-    const [personalPhases, workspacePhases] = await Promise.all([
-      loadManagedPhases(personalRows, { userId: ctx.userId }),
+    const [personalRuntimeInfo, workspaceRuntimeInfo] = await Promise.all([
+      loadManagedRuntimeInfo(personalRows, { userId: ctx.userId }),
       wsId
-        ? loadManagedPhases(workspaceRows, { userId: ctx.userId, workspaceId: wsId })
+        ? loadManagedRuntimeInfo(workspaceRows, { userId: ctx.userId, workspaceId: wsId })
         : Promise.resolve({}),
     ]);
 
@@ -320,7 +332,7 @@ export const registryRouter = router({
       rows: Awaited<ReturnType<typeof ctx.deviceModel.queryPersonal>>,
       onlineList: DeviceAttachment[],
       scope: DeviceScope,
-      phases: Record<string, ManagedDevicePhase>,
+      runtimeInfo: Record<string, ManagedDeviceRuntimeInfo>,
     ): DeviceListItem[] => {
       const visibleRows = rows.filter((d) => !isHiddenBrainDevice(d));
       const hiddenBrainDeviceIds = new Set(
@@ -361,7 +373,8 @@ export const registryRouter = router({
           lastSeen: d.lastSeenAt.toISOString(),
           // Only a managed row takes a phase: the provider never relabels a
           // machine a user connected.
-          managedPhase: isManagedCloudDevice(d) ? phases[d.deviceId] : undefined,
+          managedPhase: isManagedCloudDevice(d) ? runtimeInfo[d.deviceId]?.phase : undefined,
+          managedSpec: isManagedCloudDevice(d) ? runtimeInfo[d.deviceId]?.spec : undefined,
           metadata: d.metadata,
           online: channels.length > 0,
           ownedByCaller: d.userId === ctx.userId,
@@ -423,8 +436,13 @@ export const registryRouter = router({
     // and their ghosts have to be merged first, then ordered as one list.
     // Consumers (settings list, picker) filter this down to a single scope, and
     // filtering preserves order, so one pass serves every surface.
-    const personalItems = buildItems(personalRows, personalOnline, 'personal', personalPhases);
-    const workspaceItems = buildItems(workspaceRows, workspaceOnline, 'workspace', workspacePhases);
+    const personalItems = buildItems(personalRows, personalOnline, 'personal', personalRuntimeInfo);
+    const workspaceItems = buildItems(
+      workspaceRows,
+      workspaceOnline,
+      'workspace',
+      workspaceRuntimeInfo,
+    );
 
     // Record what each pool's gateway reports online, so an offline row's
     // `lastSeen` is when it was last alive rather than when it registered.

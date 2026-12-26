@@ -1,30 +1,18 @@
 'use client';
 
-import { Markdown } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
+import { ToolResult, ToolResultText } from '@lobechat/shared-tool-ui/tool-result';
 import { memo } from 'react';
 
-const styles = stylex.create({
-  // Full height: the plan reads as part of Claude's reply, so the conversation
-  // is its only scroll container.
-  plan: {
-    paddingBlock: '4px',
-    paddingInline: '12px',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: cssVar.colorBorderSecondary,
-    borderRadius: cssVar.borderRadius,
-  },
-});
-
-/** The plan Claude Code asks to approve, as it stays in the conversation. */
+/**
+ * The plan Claude Code asks to approve, as it stays in the conversation. Shown in
+ * full: it reads as part of the reply, so the conversation is its only scroll.
+ */
 const PlanView = memo<{ plan: string }>(({ plan }) => (
-  <div {...stylex.props(styles.plan)}>
-    <Markdown variant={'chat'}>{plan}</Markdown>
-  </div>
+  <ToolResult>
+    <ToolResultText maxHeight={false}>{plan}</ToolResultText>
+  </ToolResult>
 ));
 
-PlanView.displayName = 'CCPlanView';
+PlanView.displayName = 'ClaudeCodePlanView';
 
 export default PlanView;

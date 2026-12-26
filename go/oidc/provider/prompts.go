@@ -93,6 +93,54 @@ const (
 	resourceScopesMissing = "rs_scopes_missing"
 )
 
+func grantSettles(reason string) bool {
+	return reason == scopesMissing || reason == resourceScopesMissing
+}
+
+// wholeAPI is the scope in a grant that allows all of LobeHub's API.
+const wholeAPI = "read"
+
+// api tells whether tokens for the target are for the API, limited to its scopes
+// in them, if there are any.
+func (r *request) api(target *resource) bool {
+	it, known := r.resources[target.id]
+	return known && it.Scope == ""
+}
+
+// opened tells whether a token for the target opens all of it, whichever scopes
+// the client asks for: a resource with a scope of its own.
+func (r *request) opened(target *resource) bool {
+	return r.resources[target.id].Scope != ""
+}
+
+// scopesToAllow returns the scopes of a target that the user has to have
+// allowed. Without the scopes that a client did not ask for, a token could open
+// more than the user knows.
+func (r *request) scopesToAllow(target *resource) []string {
+	supported := strings.Fields(target.scope)
+	if r.opened(target) {
+		return supported
+	}
+	asked := strings.Fields(within(r.params.scopes(), supported))
+	asksOpened := slices.ContainsFunc(r.requested, r.opened)
+	named := len(r.grant.Resources) > 0 || asksOpened || r.openedBefore
+	settled := slices.ContainsFunc(asked, func(it string) bool { return it == wholeAPI || slices.Contains(apiScopes, it) })
+	if !r.api(target) || !named || settled {
+		return asked
+	}
+	// A token for the API without any of its scopes opens all of it. A grant that
+	// names no resource is of a login to the API, as all of them were once; any
+	// other one has to name the API. A request that asks for nothing there is gets
+	// refused, so the user must not agree to all of the API first.
+	if len(asked) == 0 && !asksOpened && len(r.knownScopes()) == 0 {
+		return nil
+	}
+	if len(asked) == 0 || r.grant.Resources[target.id] == "" {
+		return append(asked, wholeAPI)
+	}
+	return asked
+}
+
 func (r *request) consentPrompt() *openPrompt {
 	answered := r.result != nil && r.result.Consent != nil
 	it := &openPrompt{Prompt: store.Prompt{Name: "consent", Details: map[string]any{}}}
@@ -115,8 +163,7 @@ func (r *request) consentPrompt() *openPrompt {
 	}
 	missing := map[string][]string{}
 	for _, target := range r.requested {
-		asked := strings.Fields(within(r.params.scopes(), strings.Fields(target.scope)))
-		if scopes := without(asked, strings.Fields(r.grant.Resources[target.id])); len(scopes) > 0 {
+		if scopes := without(r.scopesToAllow(target), strings.Fields(r.grant.Resources[target.id])); len(scopes) > 0 {
 			missing[target.id] = scopes
 		}
 	}
@@ -128,6 +175,11 @@ func (r *request) consentPrompt() *openPrompt {
 	// user has to confirm each one.
 	if r.desktop() && !answered && (r.result == nil || r.result.Login == nil) {
 		it.add("desktop_client_prompt", "interaction_required", "desktop clients require End-User interaction")
+	}
+	// Any program can take the name of a client that runs on the user's computer,
+	// and not every document says that its client does.
+	if r.client.Document && r.params.get("response_type") != "none" && !answered {
+		it.add("url_client_prompt", "interaction_required", "clients identified by a URL require End-User interaction")
 	}
 	return it
 }
@@ -223,8 +275,9 @@ func (r *request) pageFor(it *store.Interaction) string {
 		// client wants to be sure that the user is there, or names the user: it may
 		// be another one. A program on the user's computer or phone cannot be told
 		// apart from another one that pretends to be it, so there the user confirms.
+		// A client with a document always asks for a consent next, which does that.
 		page = "/oidc/session-sign-in/"
-		if r.wantsLoginTime() || r.params.has("id_token_hint") || r.desktop() || r.client.Native() {
+		if r.wantsLoginTime() || r.params.has("id_token_hint") || r.desktop() || r.client.Native() && !r.client.Document {
 			page = "/oidc/confirm-sign-in/"
 		}
 	}

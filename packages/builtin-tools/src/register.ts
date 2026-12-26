@@ -98,13 +98,12 @@ import {
 } from '@lobechat/builtin-tool-lobe-agent/client';
 import {
   LocalSystemApiName,
+  LocalSystemFilesPlaceholder,
   LocalSystemIdentifier,
   LocalSystemInspectors,
   LocalSystemInterventions,
-  LocalSystemListFilesPlaceholder,
   LocalSystemManifest,
   LocalSystemRenders,
-  LocalSystemSearchFilesPlaceholder,
   LocalSystemStreamings,
 } from '@lobechat/builtin-tool-local-system/client';
 import {
@@ -549,11 +548,11 @@ export const registerBuiltinToolSurfaces = (): void => {
 
   registerBuiltinPlaceholders({
     [LocalSystemIdentifier]: {
-      [LocalSystemApiName.searchFiles]: LocalSystemSearchFilesPlaceholder as BuiltinPlaceholder,
-      [LocalSystemApiName.listFiles]: LocalSystemListFilesPlaceholder as BuiltinPlaceholder,
+      [LocalSystemApiName.searchFiles]: LocalSystemFilesPlaceholder as BuiltinPlaceholder,
+      [LocalSystemApiName.listFiles]: LocalSystemFilesPlaceholder as BuiltinPlaceholder,
       // Legacy aliases — keep these so historical messages keep rendering.
-      listLocalFiles: LocalSystemListFilesPlaceholder as BuiltinPlaceholder,
-      searchLocalFiles: LocalSystemSearchFilesPlaceholder as BuiltinPlaceholder,
+      listLocalFiles: LocalSystemFilesPlaceholder as BuiltinPlaceholder,
+      searchLocalFiles: LocalSystemFilesPlaceholder as BuiltinPlaceholder,
     },
     [VideoGenerationManifest.identifier]: VideoGenerationPlaceholders as Record<
       string,

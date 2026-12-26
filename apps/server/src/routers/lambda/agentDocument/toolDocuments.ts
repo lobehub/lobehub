@@ -5,7 +5,11 @@ import {
   LOAD_RULE_REGEXP_UNSUPPORTED_MESSAGE,
   MAX_LOAD_RULE_REGEXP_LENGTH,
 } from '@lobechat/agent-templates';
-import { MOVE_DOCUMENTS_MAX_IDS } from '@lobechat/builtin-tool-agent-documents';
+import {
+  AGENT_DOCUMENT_TOOL_LOAD_MODES,
+  MOVE_DOCUMENTS_MAX_IDS,
+} from '@lobechat/builtin-tool-agent-documents';
+import { AGENT_DOCUMENT_AUDIENCES } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -31,9 +35,11 @@ import {
 } from './procedures';
 
 const toolLoadRuleSchema = z.object({
+  audience: z.enum(AGENT_DOCUMENT_AUDIENCES).optional(),
   keywordMatchMode: z.enum(['any', 'all']).optional(),
   keywords: z.array(z.string()).optional(),
   maxTokens: z.number().int().min(0).optional(),
+  mode: z.enum(AGENT_DOCUMENT_TOOL_LOAD_MODES).optional(),
   policyLoadFormat: z.nativeEnum(DocumentLoadFormat).optional(),
   priority: z.number().int().min(0).optional(),
   regexp: z
@@ -209,6 +215,7 @@ export const toolDocumentsRouter = router({
           input.title,
           input.content,
           {
+            createdByAgentId: input.trigger === 'tool' ? input.agentId : undefined,
             hintIsSkill: input.hintIsSkill,
             parentId: parent.parentId,
           },
@@ -287,7 +294,11 @@ export const toolDocumentsRouter = router({
           title,
           input.content,
           input.topicId,
-          { hintIsSkill: input.hintIsSkill, parentId: parent.parentId },
+          {
+            createdByAgentId: input.trigger === 'tool' ? input.agentId : undefined,
+            hintIsSkill: input.hintIsSkill,
+            parentId: parent.parentId,
+          },
         );
 
         if (input.trigger === 'tool') {
@@ -514,6 +525,7 @@ export const toolDocumentsRouter = router({
           input.id,
           input.newTitle,
           input.agentId,
+          { createdByAgentId: input.trigger === 'tool' ? input.agentId : undefined },
         );
 
         return doc;
@@ -556,6 +568,7 @@ export const toolDocumentsRouter = router({
         agentId: z.string(),
         parentId: z.string().nullish(),
         title: z.string(),
+        trigger: z.literal('tool').optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -564,6 +577,7 @@ export const toolDocumentsRouter = router({
           input.agentId,
           input.title,
           input.parentId,
+          { createdByAgentId: input.trigger === 'tool' ? input.agentId : undefined },
         );
       } catch (error) {
         handleAgentDocumentVfsError(error);
@@ -603,6 +617,14 @@ export const toolDocumentsRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      return ctx.agentDocumentService.updateLoadRuleById(input.id, input.rule, input.agentId);
+      try {
+        return await ctx.agentDocumentService.updateLoadRuleById(
+          input.id,
+          input.rule,
+          input.agentId,
+        );
+      } catch (error) {
+        handleAgentDocumentVfsError(error);
+      }
     }),
 });

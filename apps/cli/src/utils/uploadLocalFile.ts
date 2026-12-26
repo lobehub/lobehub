@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { MAX_UPLOAD_FILE_SIZE, UPLOAD_FILE_SIZE_LIMIT_ERROR_MESSAGE } from '@lobechat/const';
+import type { FileUploadRef } from '@lobechat/types';
 import { resolveMimeType } from '@lobechat/utils/mimeType';
 
 import type { TrpcClient } from '../api/client';
@@ -13,6 +14,8 @@ export interface UploadLocalFileOptions {
   conversationAgentId?: string;
   knowledgeBaseId?: string;
   parentId?: string;
+  /** What the upload belongs to; without one it counts as library material and is listed there. */
+  ref?: FileUploadRef;
   /** File source stored on the record, e.g. `tool-result` for a run's own output. */
   source?: string;
 }
@@ -116,6 +119,7 @@ export const uploadFileBuffer = async (
       },
       name: fileName,
       parentId: options.parentId,
+      ref: options.ref,
       size: buffer.length,
       source: options.source,
       url: pathname,

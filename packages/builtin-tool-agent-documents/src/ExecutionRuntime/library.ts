@@ -153,12 +153,15 @@ export class LibraryExecutionRuntime extends AgentDocumentsExecutionRuntime {
     const id = text(knowledgeBaseId);
     if (!id) return super.createDocument(args, context);
 
-    const result = await this.knowledge.createDocument({
-      content: args.content,
-      knowledgeBaseId: id,
-      parentId: text(args.parentId),
-      title: args.title,
-    });
+    const result = await this.knowledge.createDocument(
+      {
+        content: args.content,
+        knowledgeBaseId: id,
+        parentId: text(args.parentId),
+        title: args.title,
+      },
+      { agentId: this.resolveAgentId(context) },
+    );
     const documentId = (result.state as { id?: string } | undefined)?.id;
 
     if (!result.success) return result;

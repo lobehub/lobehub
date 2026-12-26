@@ -179,7 +179,12 @@ const runtime = new LibraryExecutionRuntime(
       return doc;
     },
     createFolder: async ({ agentId, parentId, title }) => {
-      const result = await agentDocumentService.createFolderById({ agentId, parentId, title });
+      const result = await agentDocumentService.createFolderById({
+        agentId,
+        parentId,
+        title,
+        trigger: 'tool',
+      });
       if (!result) throw new Error(`Failed to create folder "${title}".`);
       return result;
     },

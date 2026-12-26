@@ -1,9 +1,12 @@
 'use client';
 
+import {
+  ToolResult,
+  ToolResultSection,
+  ToolResultText,
+} from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinStreamingProps } from '@lobechat/types';
-import { Button, Flexbox, Markdown, Text } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
+import { Button } from '@lobehub/ui';
 import { ListTree } from 'lucide-react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -12,20 +15,6 @@ import { useChatStore } from '@/store/chat';
 import { portalThreadSelectors, threadSelectors } from '@/store/chat/selectors';
 
 import type { AgentArgs } from '../../../types';
-
-const styles = stylex.create({
-  container: { paddingBlock: '4px' },
-  label: { paddingInlineStart: '4px', fontSize: '12px', color: cssVar.colorTextTertiary },
-  labelRow: { marginBlockEnd: '4px' },
-  openThread: { height: '22px', paddingInline: '6px', fontSize: '12px' },
-  promptBox: {
-    paddingBlock: '8px',
-    paddingInline: '12px',
-    borderRadius: cssVar.borderRadiusLG,
-    backgroundColor: cssVar.colorFillTertiary,
-    backgroundImage: 'none',
-  },
-});
 
 /**
  * Streaming view for CC's `Agent` tool — shown while the subagent is still
@@ -62,39 +51,23 @@ const AgentStreaming = memo<BuiltinStreamingProps<AgentArgs>>(({ args, toolCallI
 
   if (!prompt && !subagentThread) return null;
 
+  const label = t('builtins.lobe-claude-code.agent.instruction');
+  const openThread = subagentThread && (
+    <Button icon={ListTree} size={'small'} variant={'ghost'} onClick={handleToggleThread}>
+      {isOpenInPortal ? tChat('thread.closeSubagentThread') : tChat('thread.openSubagentThread')}
+    </Button>
+  );
+
   return (
-    <Flexbox className={stylex.props(styles.container).className} gap={12}>
-      {prompt && (
-        <Flexbox>
-          <Flexbox
-            horizontal
-            align={'center'}
-            className={stylex.props(styles.labelRow).className}
-            justify={'space-between'}
-          >
-            <Text className={stylex.props(styles.label).className}>
-              {t('builtins.lobe-claude-code.agent.instruction')}
-            </Text>
-            {subagentThread && (
-              <Button
-                className={stylex.props(styles.openThread).className}
-                icon={ListTree}
-                size={'small'}
-                variant={'ghost'}
-                onClick={handleToggleThread}
-              >
-                {isOpenInPortal
-                  ? tChat('thread.closeSubagentThread')
-                  : tChat('thread.openSubagentThread')}
-              </Button>
-            )}
-          </Flexbox>
-          <Flexbox className={stylex.props(styles.promptBox).className}>
-            <Markdown variant={'chat'}>{prompt}</Markdown>
-          </Flexbox>
-        </Flexbox>
+    <ToolResult>
+      {prompt ? (
+        <ToolResultText action={openThread} label={label} maxHeight={false}>
+          {prompt}
+        </ToolResultText>
+      ) : (
+        <ToolResultSection action={openThread} />
       )}
-    </Flexbox>
+    </ToolResult>
   );
 });
 

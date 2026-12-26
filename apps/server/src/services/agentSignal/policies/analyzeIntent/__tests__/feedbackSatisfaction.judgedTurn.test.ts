@@ -29,6 +29,7 @@ const source = (
 const verdict = {
   confidence: 0.92,
   evidence: [{ cue: 'correction', excerpt: '不对' }],
+  labels: { aspect: ['content'], emotion: ['calm'], reaction: ['correct'] },
   reason: 'user corrects the table',
   result: 'not_satisfied' as const,
 };

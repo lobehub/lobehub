@@ -16,12 +16,19 @@ const publicBaseUrl = z
   }, 'Expected an http(s) base URL without credentials, query or fragment')
   .transform((value) => value.replace(/\/+$/, ''));
 
+// Rejected here, because `fetch` would quote the value in the error it throws.
+const headerValue = z
+  .string()
+  .trim()
+  .regex(/^[\x21-\x7E]+$/, 'Expected printable ASCII without spaces or line breaks');
+
 export const getGatewayConfig = () => {
   return createEnv({
     runtimeEnv: {
       DEVICE_GATEWAY_PUBLIC_URL: process.env.DEVICE_GATEWAY_PUBLIC_URL,
       DEVICE_GATEWAY_SERVICE_TOKEN: process.env.DEVICE_GATEWAY_SERVICE_TOKEN,
       DEVICE_GATEWAY_URL: process.env.DEVICE_GATEWAY_URL,
+      GATEWAY_REQUEST_SECRET: process.env.GATEWAY_REQUEST_SECRET,
       MESSAGE_GATEWAY_ENABLED: process.env.MESSAGE_GATEWAY_ENABLED,
       MESSAGE_GATEWAY_NODE_PLATFORMS: process.env.MESSAGE_GATEWAY_NODE_PLATFORMS,
       MESSAGE_GATEWAY_NODE_PULL_TOKEN: process.env.MESSAGE_GATEWAY_NODE_PULL_TOKEN,
@@ -35,6 +42,12 @@ export const getGatewayConfig = () => {
       DEVICE_GATEWAY_PUBLIC_URL: z.preprocess(blankToUndefined, publicBaseUrl.optional()),
       DEVICE_GATEWAY_SERVICE_TOKEN: z.string().optional(),
       DEVICE_GATEWAY_URL: z.string().url().optional(),
+      /**
+       * Sent as `x-lobe-gateway-secret` on every server request to the agent, device and message
+       * gateways, for a proxy in front of them to recognise this server by. Not a credential of
+       * the gateways themselves, so never reuse a service token here.
+       */
+      GATEWAY_REQUEST_SECRET: z.preprocess(blankToUndefined, headerValue.optional()),
       MESSAGE_GATEWAY_ENABLED: z.string().optional(),
       /**
        * Comma-separated platform ids whose gateway connections live on the

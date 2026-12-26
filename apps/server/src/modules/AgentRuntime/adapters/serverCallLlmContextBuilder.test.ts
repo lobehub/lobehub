@@ -4,6 +4,8 @@ import type { ResolvedToolSet } from '@lobechat/context-engine';
 import type { ContextReplaySnapshot } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AgentDocumentModel } from '@/database/models/agentDocuments';
+
 import type { RuntimeExecutorContext } from '../context';
 import { buildServerCallLlmContext } from './serverCallLlmContextBuilder';
 import type { ServerCallLlmTooling } from './serverCallLlmTooling';
@@ -238,6 +240,47 @@ describe('buildServerCallLlmContext - system-message context reaches the engine'
       ],
       knowledgeBases: [{ id: 'kb-visible', name: 'Visible KB' }],
     });
+  });
+
+  it.each([
+    ['a group', { isDirectMessage: false }, ['file-open']],
+    ['a direct message of the owner', { isDirectMessage: true }, ['file-open', 'file-private']],
+  ])('sends the attached files %s may use', async (_, conversation, expected) => {
+    const listHidden = vi
+      .spyOn(AgentDocumentModel.prototype, 'listHiddenDocumentIds')
+      .mockImplementation(async function (this: any) {
+        return this.ctx.documentAccessScope.excludePrivate ? ['file-private'] : [];
+      });
+    const files = ['file-open', 'file-private'].map((id) => ({
+      content: id,
+      enabled: true,
+      id,
+      name: id,
+    }));
+
+    await buildServerCallLlmContext({
+      ctx: createCtx({
+        botContext: {
+          applicationId: 'app',
+          isOwner: true,
+          platform: 'feishu',
+          platformThreadId: 'thread',
+          senderExternalUserId: 'owner',
+          ...conversation,
+        },
+      }),
+      llmPayload,
+      model: 'gpt-4',
+      provider: 'openai',
+      state: createState({
+        world: { agent: { ...agent, files } as unknown as AgentWorldSnapshot['agent'] },
+      }),
+      tooling,
+    });
+
+    const { fileContents } = serverMessagesEngineMock.mock.calls[0][0].knowledge;
+    expect(fileContents.map(({ fileId }: { fileId: string }) => fileId)).toEqual(expected);
+    listHidden.mockRestore();
   });
 
   it('forwards the project instructions off the world snapshot', async () => {

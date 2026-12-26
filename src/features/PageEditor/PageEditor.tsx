@@ -3,7 +3,7 @@
 import { DEFAULT_BLOCK_ANCHOR_PADDING, EditorProvider } from '@lobehub/editor/react';
 import { cssVar, Flexbox } from '@lobehub/ui';
 import type { FC, MouseEvent, ReactNode, UIEvent } from 'react';
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import PageEditorSkeleton from '@/components/Skeleton/PageEditor';
 import type { ComposerTarget } from '@/features/Conversation/types';
@@ -20,6 +20,7 @@ import { StyleSheet } from '@/utils/styles';
 import { focusEditorAtBlankPoint } from './blankAreaClick';
 import CollabBlockedBanner from './collab/CollabBlockedBanner';
 import { usePageCollabEligible, usePageCollabEnabled } from './collab/usePageCollab';
+import { usePageContentTypography } from './contentTypography/usePageContentTypography';
 import DocumentComments from './DocumentComments';
 import BlockCommentMarker from './DocumentComments/BlockCommentMarker';
 import { DocumentCommentsProvider } from './DocumentComments/context';
@@ -171,6 +172,14 @@ const PageEditorCanvas = memo<PageEditorCanvasProps>((props) => {
   const editorPaneRef = useRef<HTMLDivElement>(null);
   const contentWrapperRef = useRef<HTMLDivElement>(null);
   const editorContentRef = useRef<HTMLDivElement>(null);
+  const contentTypography = usePageContentTypography();
+  const editorContentStyle = useMemo(
+    () => ({
+      ...(mobile ? styles.editorContentMobile : styles.editorContent),
+      ...contentTypography.style,
+    }),
+    [mobile, contentTypography.style],
+  );
 
   const isUserInteractingWithEditor = useCallback(() => {
     if (isPointerInsideEditorPaneRef.current) return true;
@@ -406,8 +415,9 @@ const PageEditorCanvas = memo<PageEditorCanvasProps>((props) => {
           >
             <Flexbox
               flex={1}
+              lang={contentTypography.lang}
               ref={editorContentRef}
-              style={mobile ? styles.editorContentMobile : styles.editorContent}
+              style={editorContentStyle}
               {...{ [GUTTER_COLUMN_ATTRIBUTE]: true }}
             >
               <TitleSection />

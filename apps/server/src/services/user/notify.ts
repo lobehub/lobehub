@@ -1,6 +1,7 @@
 import debug from 'debug';
 
 import { appEnv } from '@/envs/app';
+import { gatewayRequestHeaders } from '@/server/utils/gatewayHeaders';
 
 const log = debug('lobe-server:user:notify');
 
@@ -25,7 +26,7 @@ export const notifyUsers = async (topic: string, userIds: string[]) => {
           topic,
           userIds: recipients.slice(offset, offset + MAX_USERS_PER_REQUEST),
         }),
-        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+        headers: { ...gatewayRequestHeaders(token), 'Content-Type': 'application/json' },
         method: 'POST',
         signal: AbortSignal.timeout(3000),
       });

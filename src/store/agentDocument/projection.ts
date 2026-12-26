@@ -23,7 +23,8 @@ export const agentDocumentListResource = defineReplica<string, AgentDocumentList
   name: 'agentDocumentList',
   persist: { maxEntries: MAX_PERSISTED_AGENT_DOCUMENT_LISTS },
   storage: 'indexedDB',
-  version: 1,
+  // 2: rows carry `audience`, `policyLoad` and `maxTokens`.
+  version: 2,
 });
 
 export interface AgentDocumentReaderParams {

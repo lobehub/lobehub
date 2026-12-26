@@ -67,6 +67,7 @@ Entries are grouped by status. **Released** entries are merged and on LobeHub Cl
 
 | Date       | Change                                                                                                                                                     | Pull request                                            |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| 2026-12-25 | MCP server at `/mcp`, with API Key access and OAuth sign-in; replaces `/api/v1/mcp`                                                                        | [#25767](https://github.com/lobehub/lobehub/pull/25767) |
 | 2026-12-01 | `POST /objects/generations` returns `usage`; generation usage adds `cachedInputTokens`                                                                     | [#24201](https://github.com/lobehub/lobehub/pull/24201) |
 | 2026-12-01 | Run tool results can carry images; `POST /runs` takes `model` and `provider` to override the Agent's model                                                 | [#24125](https://github.com/lobehub/lobehub/pull/24125) |
 | 2026-11-30 | `stream: true` on text and object generations keeps slow generations alive behind proxies                                                                  | [#24121](https://github.com/lobehub/lobehub/pull/24121) |
@@ -100,7 +101,6 @@ Entries are grouped by status. **Released** entries are merged and on LobeHub Cl
 | Projects, widgets, dashboards, artifact publishing; `project:*`, `widget:*`, `dashboard:*`, `artifact:publish`       | [#23311](https://github.com/lobehub/lobehub/pull/23311) |
 | Settings, model and provider operations, OAuth apps, trash, export / import; `oauth_app:*`, `trash:*`                | [#23315](https://github.com/lobehub/lobehub/pull/23315) |
 | Devices and sandboxes; `device:read`, explicit `device:operate`                                                      | [#23316](https://github.com/lobehub/lobehub/pull/23316) |
-| MCP server at `/api/v1/mcp`                                                                                          | [#23318](https://github.com/lobehub/lobehub/pull/23318) |
 | OAuth open platform: dynamic client registration, `client_credentials`, API scopes for OAuth tokens                  | [#23322](https://github.com/lobehub/lobehub/pull/23322) |
 | Custom Webhook channel and `/bots`; `bot:*`                                                                          | [#23332](https://github.com/lobehub/lobehub/pull/23332) |
 | Python SDK `lobehub`                                                                                                 | [#23337](https://github.com/lobehub/lobehub/pull/23337) |

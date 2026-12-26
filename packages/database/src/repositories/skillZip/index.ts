@@ -1,4 +1,4 @@
-import { and, inArray, like, lt, sql } from 'drizzle-orm';
+import { and, eq, inArray, like, lt, or, sql } from 'drizzle-orm';
 
 import {
   agentSkills,
@@ -77,6 +77,40 @@ export class SkillZipRepository {
       );
     return released;
   };
+
+  /**
+   * Deletes the object of an upload whose bytes are now stored as a package, or
+   * were turned down. Call it after the upload's `files` row is gone: another row
+   * with the same bytes keeps it, and so does a skill whose package still sits there.
+   */
+  releaseUpload = async (
+    { hash, url }: { hash: string; url: string },
+    deleteObjects: DeleteObjects,
+  ): Promise<void> => {
+    await this.db.transaction(async (tx) => {
+      const [stored] = await tx
+        .select({ url: globalFiles.url })
+        .from(globalFiles)
+        .where(eq(globalFiles.hashId, hash))
+        .for('update');
+      const [sharing] = await tx
+        .select({ id: files.id })
+        .from(files)
+        .where(or(eq(files.url, url), eq(files.fileHash, hash)))
+        .limit(1);
+      if (sharing) return;
+
+      const isStoredHere = stored?.url === url;
+      if (isStoredHere && (url.startsWith(SKILL_ZIP_PREFIX) || (await this.isUsed(tx, hash))))
+        return;
+      const failed = await deleteObjects([url]);
+      if (isStoredHere && failed.length === 0)
+        await tx.delete(globalFiles).where(eq(globalFiles.hashId, hash));
+    });
+  };
+
+  private isUsed = async (tx: Transaction, hash: string) =>
+    (await this.findUsed(tx, [hash])).has(hash);
 
   private releaseBatch = (hashes: string[], deleteObjects: DeleteObjects): Promise<string[]> =>
     this.db.transaction(async (tx) => {
