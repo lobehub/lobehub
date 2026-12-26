@@ -4,6 +4,7 @@ import {
   LocalExecutionHeterogeneousAgentTypeSchema,
 } from './agent/heterogeneousAgent';
 import type { ChannelAgentAccessCard } from './agentAccess';
+import type { AgentShareVisitorContext } from './agentRuntime';
 import type { ChannelAsk, ChannelMessageKind } from './channelAsk';
 import type { ChannelMessageCredential } from './channelCredential';
 import type { ChannelDecision } from './channelDecision';
@@ -184,6 +185,8 @@ export interface ChannelReplyErrorRef {
 
 /** Free-form public message state that does not need its own column. */
 export type ChannelMessageMetadata = Record<string, unknown> & {
+  /** Bound by the server to the share and scope shown at send, never a choice of payer. */
+  acknowledgedShare?: { shareId: string; workspaceId: string | null };
   /** Present while an Agent's reply slot shows why its reply failed. */
   replyError?: ChannelReplyErrorRef;
 };
@@ -265,6 +268,7 @@ export interface ChannelMessagePostedFor {
 export interface ChannelSharedAgentAccess {
   ownerId: string;
   shareId: string;
+  visitorScope?: AgentShareVisitorContext['visitorScope'];
   /** The Agent's scope, which the run and its topic use; not the Channel's. */
   workspaceId: string | null;
 }
@@ -361,6 +365,8 @@ export type ChannelJobBlockCode =
   | 'topic_awaiting_human'
   | 'topic_busy'
   | 'unavailable'
+  /** The Workspace already runs as many tasks at once as it may; the job starts when one ends. */
+  | 'workspace_busy'
   | 'workspace_changed';
 
 /** Approval of a member that executes on someone's personal device (or a private shared one). */
@@ -389,10 +395,6 @@ export type ChannelAgentGrantMetadata = Record<string, unknown>;
  */
 export const CHANNEL_CREDENTIAL_GRANT_SCOPES = ['once', 'thread', 'channel', 'agent'] as const;
 export type ChannelCredentialGrantScope = (typeof CHANNEL_CREDENTIAL_GRANT_SCOPES)[number];
-
-/** Expiry choices for `thread` / `channel` / `agent` grants; `once` has none. */
-export const CHANNEL_CREDENTIAL_GRANT_EXPIRIES = ['7d', '30d', 'never'] as const;
-export type ChannelCredentialGrantExpiry = (typeof CHANNEL_CREDENTIAL_GRANT_EXPIRIES)[number];
 
 export type ChannelCredentialGrantRevokeReason =
   'agent_deleted' | 'agent_removed' | 'credential_deleted' | 'credential_rotated' | 'grantor';
@@ -779,6 +781,11 @@ export interface ChannelListItem {
    * Channel list. Personal: other members never see it.
    */
   pinnedAt?: Date | null;
+  /**
+   * Server-computed: the Channel its project started with (`metadata.projectDefault`). Set by the
+   * Channel list; absent on older payloads and on default Channels from before the mark.
+   */
+  projectDefault?: boolean;
   /** The project the channel is grouped under; null for a standalone channel. */
   projectId: string | null;
   /**

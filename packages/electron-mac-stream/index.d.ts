@@ -79,6 +79,11 @@ export interface AudioStats {
 export type VideoStreamEvent =
   /** A Simulator's framebuffer surface was (re)created. */
   | { height: number; surfaceId: number; type: 'surface'; width: number }
+  /**
+   * The display a foldable Simulator shows its picture on, at the start and after a fold. The
+   * frames of a `sideways` one are turned upright, but touches on it are in its own coordinates.
+   */
+  | { screenId: number; sideways: boolean; type: 'panel' }
   /** Display capture ended on its own: permission revoked, display gone. */
   | { message: string; type: 'stopped' };
 
@@ -105,10 +110,15 @@ export type SimulatorInputEvent = { type: 'hid-ready' } | { message: string; typ
 export interface SimulatorInput {
   button: (name: SimulatorButton, phase: PressPhase) => void;
   close: () => void;
+  /** Opens or closes a foldable Simulator: 0 is closed, 180 flat. Others ignore it. */
+  hinge: (degrees: number) => void;
   /** USB HID keyboard usage (page 0x07), e.g. 0x04 for A. */
   key: (usage: number, phase: PressPhase) => void;
-  /** One point for a finger, two for a pinch. Events sent before `hid-ready` are dropped. */
-  touch: (phase: TouchPhase, points: TouchPoint[]) => void;
+  /**
+   * One point for a finger, two for a pinch. Events sent before `hid-ready` are dropped. A
+   * foldable needs the id of the display it is showing.
+   */
+  touch: (phase: TouchPhase, points: TouchPoint[], screenId?: number) => void;
 }
 
 export type MouseButton = 'left' | 'middle' | 'right';
@@ -154,8 +164,30 @@ export function isSupported(): boolean;
  */
 export function readPasteboard(name?: string): (PasteboardContent & { data: Buffer }) | null;
 
-/** Replaces the clipboard's (or the named pasteboard's) contents; throws when they do not decode. */
-export function writePasteboard(content: PasteboardContent, name?: string): void;
+/**
+ * `readPasteboard` for passing the clipboard on without anyone asking: also null for contents marked
+ * concealed (passwords) or transient, copied files, and what Universal Clipboard brought from another
+ * device.
+ */
+export function readSyncablePasteboard(
+  name?: string,
+): (PasteboardContent & { data: Buffer }) | null;
+
+/** Grows with every change of the clipboard. Reads no contents, so macOS never asks about it. */
+export function pasteboardChangeCount(name?: string): number;
+
+/** Whether macOS lets this process read the clipboard without asking the user each time. */
+export function pasteboardReadsSilently(name?: string): boolean;
+
+/**
+ * Replaces the clipboard's (or the named pasteboard's) contents; throws when they do not decode.
+ * `currentHostOnly` keeps them from Universal Clipboard.
+ */
+export function writePasteboard(
+  content: PasteboardContent,
+  name?: string,
+  options?: { currentHostOnly?: boolean },
+): void;
 
 export function displayPermissions(): DisplayPermissions;
 
@@ -167,6 +199,21 @@ export function displayPermissions(): DisplayPermissions;
 export function requestDisplayPermissions(): DisplayPermissions;
 
 export function mainDisplay(): MainDisplay;
+
+/** What a drop did: `app` owns the window that was under the point, when there was one. */
+export interface DropResult {
+  app?: string;
+  dropped: boolean;
+}
+
+/**
+ * Drops files at a global point (display points, origin at the main display's top left) as a mouse
+ * drag would, in a helper process that briefly moves the pointer. `dropped` is false when nothing
+ * there took them. Rejects when the drag could not run; posting the mouse events needs the same
+ * permission as remote control.
+ */
+export function dropFiles(files: string[], point: { x: number; y: number }): Promise<DropResult>;
+export function displayAsleep(): boolean;
 
 /** Whether the console session shows the lock screen. */
 export function screenLocked(): boolean;
@@ -237,9 +284,22 @@ export function listWindows(): MacWindow[];
 
 /** Where the window is now, or null once it is gone. */
 export function windowFrame(id: number): ScreenFrame | null;
+export function windowFrame(
+  id: number,
+  includeTitle: true,
+): (ScreenFrame & { title?: string }) | null;
 
 /** Raises the window and brings its app to the front. Needs Accessibility. */
 export function focusWindow(id: number): boolean;
+
+/**
+ * The window on top at a global point (display points), as a drop there would find it, or null
+ * over the desktop. Reads the window server's list, so it may be asked as often as a drag moves.
+ */
+export function windowAtPoint(
+  x: number,
+  y: number,
+): { app: string; frame: ScreenFrame; id: number } | null;
 
 export type ProcessAudioEvent =
   | { message: string; type: 'audio-error' }

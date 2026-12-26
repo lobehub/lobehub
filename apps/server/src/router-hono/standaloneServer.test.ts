@@ -113,6 +113,21 @@ describe('createStandaloneServer', () => {
     expect(result).toBe('closed');
   });
 
+  it('close() bounds what runs after the drain by the same timeout', async () => {
+    const app = new Hono().get('/', (c) => c.text('ok'));
+    const onDrained = vi.fn(async () => {});
+    const { close } = await start(app, { onDrained });
+    await expect(close()).resolves.toBe('closed');
+    expect(onDrained).toHaveBeenCalledTimes(1);
+
+    const stuck = await start(app, {
+      logger: { error: () => {}, info: () => {} },
+      onDrained: () => new Promise(() => {}),
+      shutdownTimeoutMs: 100,
+    });
+    await expect(stuck.close()).resolves.toBe('timeout');
+  });
+
   it('close() logs how many after() tasks it drains, while and once they finish', async () => {
     const work = Promise.withResolvers<void>();
     const lines: string[] = [];

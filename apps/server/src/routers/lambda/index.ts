@@ -2,10 +2,13 @@
  * This file contains the root router of Lobe Chat tRPC-backend
  */
 import { accountDeletionRouter } from '@/business/server/lambda-routers/accountDeletion';
+import { agentAvailabilityRouter } from '@/business/server/lambda-routers/agentAvailability';
+import { agentDatabaseRouter } from '@/business/server/lambda-routers/agentDatabase';
 import { agentShareRouter } from '@/business/server/lambda-routers/agentShare';
 import { artifactShareRouter } from '@/business/server/lambda-routers/artifactShare';
 import { channelRouter } from '@/business/server/lambda-routers/channel';
 import { contactRouter } from '@/business/server/lambda-routers/contact';
+import { fileEditorRouter } from '@/business/server/lambda-routers/fileEditor';
 import { fileShareRouter } from '@/business/server/lambda-routers/fileShare';
 import { pageShareRouter } from '@/business/server/lambda-routers/pageShare';
 import { referralRouter } from '@/business/server/lambda-routers/referral';
@@ -31,7 +34,6 @@ import { acceptanceRouter } from './acceptance';
 import { acceptanceCommentRouter } from './acceptanceComment';
 import { agentRouter } from './agent';
 import { agentAccountRouter } from './agentAccount';
-import { agentAvailabilityRouter } from './agentAvailability';
 import { agentBotProviderRouter } from './agentBotProvider';
 import { agentBotWakeRouter } from './agentBotWake';
 import { agentDocumentRouter } from './agentDocument';
@@ -150,6 +152,7 @@ export const lambdaRouter = router({
   agentBotWake: agentBotWakeRouter,
   agentNotify: agentNotifyRouter,
   botMessage: botMessageRouter,
+  agentDatabase: agentDatabaseRouter,
   agentDocument: agentDocumentRouter,
   agentEval: agentEvalRouter,
   agentEvalExternal: agentEvalExternalRouter,
@@ -270,6 +273,7 @@ export const lambdaRouter = router({
   workspaceUserSettings: workspaceUserSettingsRouter,
   accountDeletion: accountDeletionRouter,
   artifactShare: artifactShareRouter,
+  fileEditor: fileEditorRouter,
   fileShare: fileShareRouter,
   pageShare: pageShareRouter,
   referral: referralRouter,

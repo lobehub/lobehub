@@ -9,7 +9,7 @@
 
 import { LegacyDashboardIdentifier } from '@lobechat/builtin-tool-dashboard';
 import { LegacyGoalIdentifier } from '@lobechat/builtin-tool-goal';
-import { LegacySkillsIdentifier } from '@lobechat/builtin-tool-skills';
+import { normalizeBuiltinToolIdentifier } from '@lobechat/types';
 
 import { businessServerRuntimes } from '@/business/server/tool-runtimes';
 
@@ -24,7 +24,10 @@ import { agentManagementRuntime } from './agentManagement';
 import { agentSignalFeedbackIntentRuntime } from './agentSignalFeedbackIntent';
 import { agentSignalReflectionRuntime } from './agentSignalReflection';
 import { agentSignalReviewRuntime } from './agentSignalReview';
-import { agentSignalSkillManagementRuntime } from './agentSignalSkillManagement';
+import {
+  agentSignalSkillCuratorRuntime,
+  agentSignalSkillManagementRuntime,
+} from './agentSignalSkillManagement';
 import { artboardRuntime } from './artboard';
 import { attachmentsRuntime } from './attachments';
 import { auvRuntime } from './auv';
@@ -125,6 +128,7 @@ registerRuntimes([
   lobeAgentRuntime,
   selfFeedbackIntentRuntime,
   agentSignalSkillManagementRuntime,
+  agentSignalSkillCuratorRuntime,
   agentSignalReviewRuntime,
   agentSignalReflectionRuntime,
   agentSignalFeedbackIntentRuntime,
@@ -139,8 +143,11 @@ registerRuntimes(businessServerRuntimes);
 serverRuntimeFactories.set(LegacyGoalIdentifier, goalRuntime.factory);
 // Same for dashboard calls approved after the rename from `lobe-dashboard`.
 serverRuntimeFactories.set(LegacyDashboardIdentifier, dashboardRuntime.factory);
-// Same for skills calls persisted before the rename from `lobe-skills`.
-serverRuntimeFactories.set(LegacySkillsIdentifier, skillsRuntime.factory);
+
+/** Other renamed tools (`lobe-skills`, `lobe-calculator`, …) resolve through the shared rename map. */
+const findServerRuntimeFactory = (identifier: string) =>
+  serverRuntimeFactories.get(identifier) ??
+  serverRuntimeFactories.get(normalizeBuiltinToolIdentifier(identifier));
 
 // ==================== Registry API ====================
 
@@ -154,7 +161,7 @@ export const getServerRuntime = (
   identifier: string,
   context: ToolExecutionContext,
 ): any | Promise<any> => {
-  const factory = serverRuntimeFactories.get(identifier);
+  const factory = findServerRuntimeFactory(identifier);
   return factory?.(context);
 };
 
@@ -162,7 +169,7 @@ export const getServerRuntime = (
  * Check if a server runtime exists for the given identifier
  */
 export const hasServerRuntime = (identifier: string): boolean => {
-  return serverRuntimeFactories.has(identifier);
+  return !!findServerRuntimeFactory(identifier);
 };
 
 /**

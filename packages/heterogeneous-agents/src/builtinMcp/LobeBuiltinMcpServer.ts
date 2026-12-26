@@ -103,12 +103,16 @@ interface RegisteredOperation {
   builtinTools?: HeteroBuiltinTools;
   callerToolBridge?: CallerToolBridge;
   callerTools?: HeteroCallerTool[];
+  /** Operation-specific extra tools (e.g. Brain-Hand proxy tools for this run). */
+  extraTools?: McpExtraTool[];
 }
 
 export interface RegisterOperationOptions {
   builtinTools?: HeteroBuiltinTools;
   callerToolBridge?: CallerToolBridge;
   callerTools?: HeteroCallerTool[];
+  /** Additional tools mounted only on this operation's MCP sessions. */
+  extraTools?: McpExtraTool[];
 }
 
 interface SessionEntry {
@@ -357,6 +361,7 @@ export class LobeBuiltinMcpServer {
     if (op?.builtinTools !== 'none') {
       this.registerAskUserTool(mcp);
       for (const tool of this.options.extraTools ?? []) this.registerExtraTool(mcp, tool);
+      for (const tool of op?.extraTools ?? []) this.registerExtraTool(mcp, tool);
     }
     if (op?.callerToolBridge) {
       for (const tool of op.callerTools ?? [])
@@ -404,10 +409,34 @@ export class LobeBuiltinMcpServer {
             "Missing 'op' query parameter on MCP server URL — producer should append ?op=<operationId>",
           );
         }
+        const rawProgressToken = ctx.mcpReq._meta?.progressToken;
+        const progressToken =
+          typeof rawProgressToken === 'string' || typeof rawProgressToken === 'number'
+            ? rawProgressToken
+            : undefined;
+        let keepalive: ReturnType<typeof setInterval> | undefined;
+        if (progressToken !== undefined && ctx.mcpReq.notify && this.progressIntervalMs > 0) {
+          const startedAt = Date.now();
+          keepalive = setInterval(() => {
+            const elapsedMs = Date.now() - startedAt;
+            void Promise.resolve(
+              ctx.mcpReq.notify({
+                method: 'notifications/progress',
+                params: {
+                  message: `Running ${tool.name} (${Math.round(elapsedMs / 1000)}s)`,
+                  progress: elapsedMs,
+                  progressToken,
+                },
+              }),
+            ).catch(() => {});
+          }, this.progressIntervalMs);
+        }
         try {
           return { ...(await tool.handler(operationId, args)) };
         } catch (error) {
           return errorResult(String((error as Error)?.message ?? error));
+        } finally {
+          if (keepalive) clearInterval(keepalive);
         }
       },
     );

@@ -1,6 +1,10 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 'use strict';
 
+const { execFile } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+
 const { loadNativeBinding } = require('@lobechat/napi-loader');
 
 const binding =
@@ -47,9 +51,11 @@ const openWindowStream = (options, handlers) =>
 
 const listWindows = () => requireBinding().listWindows();
 
-const windowFrame = (id) => requireBinding().windowFrame(id);
+const windowFrame = (id, includeTitle) => requireBinding().windowFrame(id, includeTitle);
 
 const focusWindow = (id) => requireBinding().focusWindow(id);
+
+const windowAtPoint = (x, y) => requireBinding().windowAtPoint(x, y);
 
 const openDisplayInput = (options = {}) => new (requireBinding().DisplayInput)(options);
 
@@ -64,8 +70,15 @@ const requestDisplayPermissions = () => requireBinding().requestDisplayPermissio
 
 const readPasteboard = (name) => requireBinding().readPasteboard(name);
 
+const readSyncablePasteboard = (name) => requireBinding().readSyncablePasteboard(name);
+
+const pasteboardChangeCount = (name) => requireBinding().pasteboardChangeCount(name);
+
+const pasteboardReadsSilently = (name) => requireBinding().pasteboardReadsSilently(name);
+
 const screenLocked = () => requireBinding().screenLocked();
 
+const displayAsleep = () => requireBinding().displayAsleep();
 const declareUserActivity = () => requireBinding().declareUserActivity();
 
 const typeText = (text) => requireBinding().typeText(text);
@@ -76,8 +89,8 @@ const lockScreen = () => requireBinding().lockScreen();
 
 const currentCursor = (knownHash) => requireBinding().currentCursor(knownHash);
 
-const writePasteboard = (content, name) => {
-  if (!requireBinding().writePasteboard(content.mime, content.data, name)) {
+const writePasteboard = (content, name, { currentHostOnly = false } = {}) => {
+  if (!requireBinding().writePasteboard(content.mime, content.data, name, currentHostOnly)) {
     throw new Error(
       content.mime === 'image/png' ? 'The image could not be read.' : 'The text is not UTF-8.',
     );
@@ -104,12 +117,59 @@ const openSimulatorInput = (options, handlers = {}) => {
     },
     close: () => native.close(),
     key: (usage, phase) => native.key(usage, phase),
-    touch: (phase, points) => native.touch(phase, points),
+    hinge: (degrees) => native.hinge(Math.min(180, Math.max(0, degrees))),
+    touch: (phase, points, screenId) => native.touch(phase, points, screenId),
   };
 };
 
+const DROP_HELPER = 'build/Release/lobehub-drop';
+const DROP_TIMEOUT_MS = 15_000;
+
+// Next to the addon: in the package, or unpacked from the app's asar (an executable cannot run from
+// inside it), also when this wrapper was inlined into a bundle elsewhere.
+const dropHelperPath = () => {
+  const candidates = [
+    path.join(__dirname.replace(/app\.asar(?=[/\\])/, 'app.asar.unpacked'), DROP_HELPER),
+  ];
+  if (process.resourcesPath) {
+    candidates.push(
+      path.join(
+        process.resourcesPath,
+        'app.asar.unpacked/node_modules',
+        require('./package.json').name,
+        DROP_HELPER,
+      ),
+    );
+  }
+  return candidates.find((candidate) => fs.existsSync(candidate));
+};
+
+const dropFiles = (files, point) =>
+  new Promise((resolve, reject) => {
+    const helper = process.platform === 'darwin' ? dropHelperPath() : undefined;
+    if (!helper) {
+      reject(new Error('Dropping files is not available on this Mac'));
+      return;
+    }
+    execFile(
+      helper,
+      [String(point.x), String(point.y), ...files],
+      { timeout: DROP_TIMEOUT_MS },
+      (error, stdout, stderr) => {
+        const line = String(stdout).trim().split('\n').pop();
+        try {
+          const result = JSON.parse(line);
+          resolve({ app: result.app || undefined, dropped: result.dropped === true });
+        } catch {
+          reject(error ?? new Error(String(stderr).trim() || 'The drop helper gave no answer'));
+        }
+      },
+    );
+  });
+
 module.exports = {
   displayPermissions,
+  dropFiles,
   focusWindow,
   isSupported,
   listWindows,
@@ -121,13 +181,18 @@ module.exports = {
   openSimulatorInput,
   openSimulatorStream,
   openWindowStream,
+  pasteboardChangeCount,
+  pasteboardReadsSilently,
   readPasteboard,
+  readSyncablePasteboard,
   currentCursor,
   declareUserActivity,
+  displayAsleep,
   lockScreen,
   screenLocked,
   tapKey,
   typeText,
+  windowAtPoint,
   windowFrame,
   writePasteboard,
 };

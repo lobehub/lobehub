@@ -1,3 +1,5 @@
+import type { LocalSkillContent, SkillSyncSnapshot } from '@lobechat/electron-client-ipc';
+
 import { defineReplica } from '@/libs/replica';
 
 /** This machine has one stable gateway device id, so the replica has one entry. */
@@ -18,5 +20,26 @@ export const gatewayStableDeviceIdResource = defineReplica<string, GatewayStable
   key: (key) => key,
   name: 'electronGatewayStableDeviceId',
   storage: 'localStorage',
+  version: 1,
+});
+
+/** This computer has one snapshot per account, so the replica has one entry. */
+export const SKILL_SYNC_KEY = 'self';
+
+/**
+ * This computer's skill folders compared with the library. Comparing takes seconds, so the
+ * last result paints first and is replaced when the new one arrives.
+ */
+export const skillSyncResource = defineReplica<string, SkillSyncSnapshot>({
+  key: (key) => key,
+  name: 'electronSkillSync',
+  storage: 'localStorage',
+  version: 1,
+});
+
+/** One skill folder's files by its path. Memory only: the disk is right here. */
+export const localSkillResource = defineReplica<string, LocalSkillContent>({
+  key: (dir) => dir,
+  name: 'electronLocalSkill',
   version: 1,
 });

@@ -1,5 +1,7 @@
 import { lstat, realpath } from 'node:fs/promises';
 
+import type { HeterogeneousAgentCliJobAction } from '@lobechat/heterogeneous-agents';
+import { getAgentCliJob, startAgentCliJob } from '@lobechat/heterogeneous-agents/agentCliJob';
 import type { AntigravityQuotaParams } from '@lobechat/heterogeneous-agents/quota';
 import {
   copyLocalFiles,
@@ -111,6 +113,9 @@ export const DEVICE_RPC_METHODS = [
   'listMcpTools',
   'readMcpUiResource',
   'getAntigravityQuota',
+  // Remote agent CLI install or update: start in the background, then poll the job.
+  'startHeterogeneousAgentCliJob',
+  'getHeterogeneousAgentCliJob',
   'getClaudeCodeQuota',
   'getCodexQuota',
   'getKimiCodeQuota',
@@ -180,6 +185,10 @@ export const DEVICE_RPC_METHODS = [
   'removeAgentCredential',
   'checkAgentCredential',
   'runManagedCredentialCommand',
+  // Human-presence keep-alive for managed cloud machines: the daemon's
+  // `rpc_request` activity hook renews the idle window for every RPC, so this
+  // one only needs to arrive.
+  'touchActivity',
   // One-time device secrets (ASC/1): signed requests out, sealed envelopes in, handles back.
   'createDeviceSecretRequest',
   'deliverDeviceSecret',
@@ -327,6 +336,17 @@ export const executeDeviceRpc = async (
     case 'readMcpUiResource': {
       if (!deps.readMcpUiResource) throw new Error(MCP_UNSUPPORTED_MESSAGE);
       return deps.readMcpUiResource(params as ReadMcpUiResourceParams);
+    }
+
+    // Both hosts run the shared jobs; the scan's `installable` and `updatable`
+    // flags are what tell the server a client knows these methods.
+    case 'startHeterogeneousAgentCliJob': {
+      const { action, type } = params as { action: HeterogeneousAgentCliJobAction; type: string };
+      return startAgentCliJob(type, action);
+    }
+
+    case 'getHeterogeneousAgentCliJob': {
+      return getAgentCliJob((params as { type: string }).type);
     }
 
     case 'getClaudeCodeQuota': {
@@ -763,6 +783,13 @@ export const executeDeviceRpc = async (
         // RPC errors are logged. Never forward fetch, validation or spawn exceptions.
         throw new Error('Managed credential command unavailable');
       }
+    }
+
+    case 'touchActivity': {
+      // Nothing to do here: arriving as an `rpc_request` is the whole effect
+      // (`apps/cli/src/commands/connect/handlers.ts` wraps each RPC in
+      // `activity.begin()`), so the answer only confirms the device heard it.
+      return { ok: true };
     }
 
     default: {

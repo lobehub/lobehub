@@ -4,8 +4,9 @@ import {
   type ActionIconGroupItemType,
   type DropdownItem,
 } from '@lobehub/ui';
-import { toast } from '@lobehub/ui';
+import { copyToClipboard, toast } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
+import { Braces, Hash, Wrench } from 'lucide-react';
 import { type MouseEvent, type ReactNode } from 'react';
 import { useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -20,6 +21,8 @@ import { useSessionStore } from '@/store/session';
 import { sessionSelectors } from '@/store/session/selectors';
 
 import { openShareMessageModal } from '../components/ShareMessageModal';
+import { resolveOperationId } from '../Messages/components/MessageActionBar/actions/copyOperationId';
+import { idGroupIndex } from '../Messages/components/MessageActionBar/idGroup';
 import { cardActionCopyText } from '../Messages/User/cardAction';
 import {
   createStore,
@@ -54,7 +57,7 @@ export const useChatItemContextMenu = ({
   inPortalThread,
   topic,
 }: UseChatItemContextMenuProps) => {
-  const { t } = useTranslation('common');
+  const { t } = useTranslation(['common', 'chat']);
   const { allowed: canCreateContent } = usePermission('create_content');
   const { allowed: canEditContent } = usePermission('edit_own_content');
   // Mutating menu entries need the workspace-role capability AND use-level
@@ -370,26 +373,79 @@ export const useChatItemContextMenu = ({
     });
   }, [handleMenuClick, menuItems]);
 
+  /**
+   * The ids entry of the message, placed and nested by the same rules as the
+   * action bar's (`withIdGroup`). Built when the menu opens, so rows do not each
+   * subscribe to the operation map.
+   */
+  const addIdItems = useCallback(
+    (items: DropdownItem[]): DropdownItem[] => {
+      const { actionsBar, context } = storeApi.getState();
+      const config = role === 'user' ? actionsBar?.user : actionsBar?.assistant;
+      const isReadOnlyRecord = config?.bar?.length === 0 && config.menu?.length === 0;
+      // A share visitor reads someone else's conversation: its ids are not theirs.
+      if (!role || isReadOnlyRecord || context.topicShareId) return items;
+
+      const tail = dataSelectors.getRowTail(id)(storeApi.getState());
+      const operationId = resolveOperationId(tail, id)(useChatStore.getState());
+      const copyId = async (value: string) => {
+        await copyToClipboard(value);
+        toast.success(t('copySuccess'));
+      };
+
+      const ids: DropdownItem[] = [
+        {
+          icon: Braces,
+          key: 'copyMessageId',
+          label: t('messageAction.copyMessageId', { ns: 'chat' }),
+          onClick: () => copyId(tail.messageId),
+        },
+      ];
+      if (role !== 'user')
+        ids.push({
+          disabled: !operationId,
+          icon: Hash,
+          key: 'copyOperationId',
+          label: t('messageAction.copyOperationId', { ns: 'chat' }),
+          onClick: () => operationId && copyId(operationId),
+        });
+
+      const group: DropdownItem[] =
+        tail.failed || tail.endsWithTool
+          ? ids
+          : [
+              {
+                children: ids,
+                icon: Wrench,
+                key: 'advanced',
+                label: t('messageAction.advanced', { ns: 'chat' }),
+              },
+            ];
+      const index = idGroupIndex(
+        items.map((item) =>
+          item && 'type' in item && item.type === 'divider'
+            ? 'divider'
+            : String(item && 'key' in item ? item.key : ''),
+        ),
+      );
+
+      return [...items.slice(0, index), { type: 'divider' }, ...group, ...items.slice(index)];
+    },
+    [id, role, storeApi, t],
+  );
+
   const handleContextMenu = useCallback(
     (event: MouseEvent<HTMLDivElement>) => {
       if (editing) {
         return;
       }
 
-      let target = event.target as HTMLElement;
-      let hasMessageId = false;
+      const origin = event.target as Element;
+      // An error card can hold a form (an API key to fill in): keep paste there.
+      if (origin.closest('input, textarea, [contenteditable="true"]')) return;
 
-      while (target && target !== document.body) {
-        if (target.className.includes(MSG_CONTENT_CLASSNAME)) {
-          hasMessageId = true;
-          break;
-        }
-        target = target.parentElement as HTMLElement;
-      }
-
-      if (!hasMessageId || contextMenuItems.length === 0) {
-        return;
-      }
+      const target = origin.closest(`.${MSG_CONTENT_CLASSNAME}`);
+      if (!target || contextMenuItems.length === 0) return;
 
       const selection = window.getSelection();
       const selectedText = selection?.toString().trim() || '';
@@ -407,9 +463,9 @@ export const useChatItemContextMenu = ({
       event.preventDefault();
       event.stopPropagation();
 
-      showContextMenu(contextMenuItems);
+      showContextMenu(addIdItems(contextMenuItems));
     },
-    [contextMenuItems, editing],
+    [addIdItems, contextMenuItems, editing],
   );
 
   return {

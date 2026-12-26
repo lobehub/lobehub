@@ -1,6 +1,6 @@
 import { ActionIcon, Flexbox, Popover, Text } from '@lobehub/ui';
 import { Clock3Icon, PanelRightCloseIcon, PlusIcon } from 'lucide-react';
-import { memo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { conversationSelectors, useConversationStore } from '@/features/Conversation';
@@ -20,11 +20,13 @@ const Toolbar = memo(() => {
 
   useFetchAgentChatTopics(agentId);
 
-  const [activeTopicId, switchTopic, topics] = useChatStore((s) => [
+  const [activeTopicId, switchTopic, listedTopics] = useChatStore((s) => [
     s.activeTopicId,
     s.switchTopic,
     topicSelectors.currentTopics(s),
   ]);
+  // Channel runs share this list but belong to their Channel, not to this panel.
+  const topics = useMemo(() => listedTopics?.filter((topic) => !topic.channelRun), [listedTopics]);
   const currentTopic = useChatStore(topicSelectors.currentActiveTopic);
 
   const toggleTaskAgentPanel = useGlobalStore((s) => s.toggleTaskAgentPanel);

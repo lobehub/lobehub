@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 
-import { cutOutAvatarArtwork, cutOutFullBodyArtwork } from '@/services/artworkGeneration';
+import { cutOutAvatarArtwork, cutOutFullBodyArtwork, type Rgb } from '@/services/artworkGeneration';
 import { useFileStore } from '@/store/file';
 
 /**
@@ -18,7 +18,7 @@ export const useTransparentArtwork = () => {
       if (!file) return url;
 
       try {
-        const result = await uploadWithProgress({ file });
+        const result = await uploadWithProgress({ file, ref: { kind: 'agent', type: 'avatar' } });
 
         return result?.url || url;
       } catch (error) {
@@ -31,11 +31,13 @@ export const useTransparentArtwork = () => {
   );
 
   const toTransparentAvatar = useCallback(
-    (url: string) => upload(url, cutOutAvatarArtwork),
+    (url: string, options?: { fixedBackdrop?: Rgb }) =>
+      upload(url, (source) => cutOutAvatarArtwork(source, options)),
     [upload],
   );
   const toTransparentFullBody = useCallback(
-    (url: string) => upload(url, cutOutFullBodyArtwork),
+    (url: string, options?: { fixedBackdrop?: Rgb }) =>
+      upload(url, (source) => cutOutFullBodyArtwork(source, options)),
     [upload],
   );
 

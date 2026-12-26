@@ -1,5 +1,5 @@
 // Messages on the MessagePort between the stream host (utility process) and the viewer window.
-import type { ControlMessage, InputMessage, StreamSource } from './protocol';
+import type { ControlMessage, InputMessage, StreamQuality, StreamSource } from './protocol';
 
 export type ClipboardMime = 'image/png' | 'text/plain';
 
@@ -29,7 +29,8 @@ export type FileTransferFailure =
 
 /** Where one dropped file is; `savedAs` is its name on the streamed Mac. */
 export type FileTransferUpdate =
-  | { id: number; savedAs: string; state: 'done' }
+  /** `placedIn` is set once it was dropped into an app: its name, or empty when unknown. */
+  | { id: number; placedIn?: string; savedAs: string; state: 'done' }
   | { id: number; message?: string; reason: FileTransferFailure; state: 'failed' }
   | { id: number; sent: number; size: number; state: 'sending' };
 
@@ -56,6 +57,13 @@ export type HostToViewerMessage =
   | { action: 'sent'; type: 'clipboard' }
   | { action: 'fetched'; content?: { data: ArrayBuffer; mime: ClipboardMime }; type: 'clipboard' }
   | { action: 'failed'; message: string; type: 'clipboard' }
+  /** Clipboard sync could not carry something, or does not work with the streamed Mac. */
+  | {
+      action: 'sync-failed';
+      message?: string;
+      reason: 'failed' | 'outdated' | 'too-large';
+      type: 'clipboard';
+    }
   | {
       /** Publisher-side numbers, present only when the publisher runs in this process (loopback). */
       publisher?: {
@@ -104,11 +112,23 @@ export type ViewerToHostMessage =
   | { data: ArrayBuffer; mime: ClipboardMime; type: 'clipboard-send' }
   /** Bring back the clipboard of what is streamed. */
   | { type: 'clipboard-fetch' }
+  /**
+   * Whether the viewer is in the streamed desktop with clipboard sync on: entering brings along what
+   * was copied on this device, and while in it what is copied there arrives here.
+   */
+  | { active: boolean; type: 'clipboard-sync' }
   /** Send the file at `path` on this device to the streamed Mac. */
-  | { id: number; path: string; type: 'file-send' }
+  | { batch?: number; id: number; path: string; type: 'file-send' }
+  /** Files are being dragged over this point of the picture (0..1): what is there? */
+  | { type: 'drop-hover'; x: number; y: number }
+  /** Drop the files sent with this batch where they were let go: 0..1 of the picture. */
+  | { batch: number; type: 'file-place'; x: number; y: number }
   | { id: number; type: 'file-cancel' }
   | { id: number; type: 'file-reveal' }
   | { input: ViewerInput; type: 'input' }
+  | (StreamQuality & { type: 'quality' })
+  /** Opens a foldable Simulator this far, from 0 (closed) to 180 (flat). */
+  | { angle: number; type: 'hinge' }
   | { password: string; type: 'unlock' }
   | { type: 'keyframe' }
   | { samples: number[]; type: 'probe-result' };

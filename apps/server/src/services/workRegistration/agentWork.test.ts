@@ -379,10 +379,13 @@ describe('resolveAgentWorkCollectionItems', () => {
       404,
     );
     // This tool's own refusal names the id too, and must not prove it on a retry.
-    await expectStatus(
-      visitorRun([{ content: 'Image file_img not found', identifier: 'lobe-work', role: 'tool' }]),
-      404,
-    );
+    // Refusals written before the tool's rename carry its old id.
+    for (const identifier of ['builtin-work', 'lobe-work']) {
+      await expectStatus(
+        visitorRun([{ content: 'Image file_img not found', identifier, role: 'tool' }]),
+        404,
+      );
+    }
     // The creator's other images never appeared to this visitor.
     await expectStatus(visitorRun([]), 404);
   });

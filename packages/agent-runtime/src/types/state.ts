@@ -152,6 +152,8 @@ export interface AgentRunPrincipal {
      * run was routed to the caller's own device via a per-user `local` override.
      */
     deviceScope?: 'personal' | 'workspace';
+    /** Server-only restrictions for a visitor turn without an Agent Share grant. */
+    isolatedVisitorUserId?: string;
     /** Shared-agent visitor marker. Present only for a share-visitor run. */
     shareVisitor?: AgentShareVisitorContext;
   };
@@ -757,6 +759,15 @@ export interface AgentState {
    * deploy.
    */
   stepCount: number;
+
+  /**
+   * Set when the run ended because consecutive LLM turns kept naming tools
+   * that do not exist (finish reason `tool_name_unresolved`). The run lands in
+   * `status: 'done'` with its earlier work kept, so without this marker the
+   * stop is indistinguishable from a real answer once the step's `done` event
+   * is gone, and `agent_operations` cannot count it.
+   */
+  stoppedByUnresolvedToolNames?: boolean;
 
   systemRole?: string;
 

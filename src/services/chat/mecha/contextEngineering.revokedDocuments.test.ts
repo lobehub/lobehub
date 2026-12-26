@@ -107,7 +107,7 @@ describe('contextEngineering — revoked document reads', () => {
             apiName: 'readKnowledge',
             arguments: JSON.stringify({ fileIds: ['docs_rule'] }),
             id: 'call_read',
-            identifier: 'lobe-knowledge-base',
+            identifier: 'builtin-knowledge-base',
             type: 'builtin',
           },
         ],
@@ -118,7 +118,7 @@ describe('contextEngineering — revoked document reads', () => {
         plugin: {
           apiName: 'readKnowledge',
           arguments: JSON.stringify({ fileIds: ['docs_rule'] }),
-          identifier: 'lobe-knowledge-base',
+          identifier: 'builtin-knowledge-base',
           type: 'builtin',
         },
         role: 'tool',

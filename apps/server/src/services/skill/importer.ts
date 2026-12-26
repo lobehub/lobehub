@@ -13,12 +13,14 @@ import {
   type ImportUrlInput,
   type ImportZipInput,
   type ParsedZipSkill,
+  type PublishSkillPackageInput,
   type SkillImportResult,
   type SkillItem,
   type SkillManifest,
 } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
+import { isEqual, omit } from 'es-toolkit';
 
 import { AgentSkillModel } from '@/database/models/agentSkill';
 import {
@@ -45,6 +47,7 @@ import {
 } from './githubUpdates';
 import { SkillParser } from './parser';
 import { SkillResourceService } from './resource';
+import { discardSkillUpload, releaseSkillZips, storeSkillZip } from './zipStorage';
 
 const sourceKey = (info: GitHubRepoInfo) =>
   JSON.stringify([info.owner.toLowerCase(), info.repo.toLowerCase(), info.path ?? '']);
@@ -56,6 +59,14 @@ const unchanged = (skill: SkillItem, parsed: ParsedZipSkill) =>
   skill.content === parsed.content &&
   skill.name === parsed.manifest.name &&
   skill.description === parsed.manifest.description;
+
+/** An edit in the app can change the front matter alone, which leaves the archive as it was. */
+const sameManifest = (skill: SkillItem, parsed: ParsedZipSkill) => {
+  // Through JSON, as the row was stored: YAML turns a date into a `Date`.
+  const own = (manifest: SkillManifest) =>
+    omit(JSON.parse(JSON.stringify(manifest ?? {})), ['repository', 'sourceUrl']);
+  return isEqual(own(skill.manifest), own(parsed.manifest));
+};
 
 const log = debug('lobe-chat:service:skill-importer');
 
@@ -75,6 +86,7 @@ const asImportError = (error: unknown): never => {
 };
 
 export class SkillImporter {
+  private db: LobeChatDatabase;
   private skillModel: AgentSkillModel;
   private parser: SkillParser;
   private resourceService: SkillResourceService;
@@ -96,6 +108,7 @@ export class SkillImporter {
       workspaceRole?: string;
     },
   ) {
+    this.db = db;
     this.skillModel = new AgentSkillModel(db, userId, workspaceId);
     this.parser = new SkillParser();
     this.resourceService = new SkillResourceService(db, userId, workspaceId);
@@ -222,6 +235,89 @@ export class SkillImporter {
     } finally {
       await cleanup();
       log('importFromZip: cleaned up temp file');
+    }
+  }
+
+  /**
+   * Publishes a package from a synced folder (`lh skill push`) as the next
+   * version of the library skill it was made from, or as a new skill.
+   *
+   * `baseVersion` is the version the folder last matched. A skill that moved on
+   * since then is a conflict, so a push never silently covers an edit made
+   * elsewhere; `force` publishes on top of it anyway, and the covered version
+   * stays in the history.
+   */
+  async publishPackage(input: PublishSkillPackageInput): Promise<SkillImportResult> {
+    const { cleanup, file, filePath } = await this.fileService.downloadFileToLocal(input.zipFileId);
+    try {
+      const bytes = await readFile(filePath);
+      const parsed = await this.parser.parseZipPackage(bytes);
+      const { content, manifest, resources, zipHash } = parsed;
+
+      const named = await this.skillModel.findByName(manifest.name);
+      const existing = input.id ? await this.skillModel.findById(input.id) : named;
+      if (input.id && !existing)
+        throw new SkillImportError('This skill is no longer in the library', 'NOT_FOUND');
+      // The folder's SKILL.md was renamed to a name another skill already has.
+      if (named && named.id !== existing?.id)
+        throw new SkillImportError(`Skill with name "${manifest.name}" already exists`, 'CONFLICT');
+
+      if (existing) {
+        if (unchanged(existing, parsed) && sameManifest(existing, parsed))
+          return { skill: existing, status: 'unchanged' };
+        this.assertCanOverwrite(existing);
+        if (!input.force && input.baseVersion !== (existing.latestVersion ?? 0))
+          throw new SkillImportError(
+            `Skill "${existing.name}" has a newer version in the library`,
+            'CONFLICT',
+          );
+      }
+
+      if (zipHash) await storeSkillZip(this.owner, zipHash, bytes);
+      const resourceIds = zipHash
+        ? await this.resourceService.storeResources(zipHash, resources)
+        : {};
+      const data = {
+        content,
+        description: manifest.description,
+        name: manifest.name,
+        resources: resourceIds,
+        ...(zipHash && { zipFileHash: zipHash }),
+      };
+      const meta = { ...IMPORT_VERSION, note: input.note };
+
+      if (!existing) {
+        const skill = await this.skillModel.create(
+          { ...data, identifier: `user.${nanoid(12)}`, manifest, source: 'user' },
+          meta,
+        );
+        return { skill, status: 'created' };
+      }
+
+      // The row keeps its identity: agents reference the identifier, and an
+      // installed skill keeps the source its later updates come from.
+      const { repository, sourceUrl } = existing.manifest ?? {};
+      const droppedZips: string[] = [];
+      const skill = await this.skillModel.replaceImportedSkill(
+        existing,
+        {
+          ...data,
+          editorData: null,
+          manifest: {
+            ...(repository && { repository }),
+            ...(sourceUrl && { sourceUrl }),
+            ...manifest,
+          },
+        },
+        { ...meta, droppedZips },
+      );
+      if (!skill)
+        throw new SkillImportError(`Skill "${existing.name}" changed while publishing`, 'CONFLICT');
+      await releaseSkillZips(this.owner, droppedZips);
+      return { skill, status: 'updated' };
+    } finally {
+      await cleanup();
+      await discardSkillUpload(this.owner, file);
     }
   }
 
@@ -500,20 +596,7 @@ export class SkillImporter {
     let zipFileHash: string | undefined;
     const zipToUpload = skillZipBuffer ?? originalZip;
     if (zipHash && zipToUpload) {
-      const zipKey = `skills/zip/${zipHash}.zip`;
-      await this.fileService.uploadBuffer(zipKey, zipToUpload, 'application/zip');
-      // Use createGlobalFile directly - no need to create then delete user file record
-      await this.fileService.createGlobalFile({
-        fileHash: zipHash,
-        fileType: 'application/zip',
-        metadata: {
-          dirname: 'skills/zip',
-          filename: `${zipHash}.zip`,
-          path: zipKey,
-        },
-        size: zipToUpload.length,
-        url: zipKey,
-      });
+      await storeSkillZip(this.owner, zipHash, zipToUpload);
       zipFileHash = zipHash;
       log(
         'importFromGitHub: uploaded ZIP file, hash=%s, size=%d bytes',
@@ -522,7 +605,8 @@ export class SkillImporter {
       );
     }
 
-    return this.skillModel.withImportLock(async (model) => {
+    const droppedZips: string[] = [];
+    const saved = await this.skillModel.withImportLock<SkillImportResult>(async (model) => {
       const { identifier, existing } = await inspect(model, revisionOf(before.existing));
       if (existing && matches(existing)) return { skill: existing, status: 'unchanged' };
       const data = {
@@ -535,10 +619,11 @@ export class SkillImporter {
       };
       const tracking = { ...upstream, installedFingerprint: installedFingerprint(data) };
       if (existing) {
-        const skill = await model.replaceImportedSkill(existing, {
-          ...data,
-          upstream: tracking,
-        });
+        const skill = await model.replaceImportedSkill(
+          existing,
+          { ...data, upstream: tracking },
+          { ...IMPORT_VERSION, droppedZips },
+        );
         if (!skill)
           throw new SkillImportError('The installed skill changed. Find skills again.', 'CONFLICT');
         return { skill, status: unchanged(existing, parsed) ? 'unchanged' : 'updated' };
@@ -549,6 +634,12 @@ export class SkillImporter {
       );
       return { skill, status: 'created' };
     });
+    await releaseSkillZips(this.owner, droppedZips);
+    return saved;
+  }
+
+  private get owner() {
+    return { db: this.db, userId: this.userId, workspaceId: this.workspaceId };
   }
 
   private get importScope() {
@@ -871,20 +962,7 @@ export class SkillImporter {
     // 8. Upload ZIP file to S3 and create globalFiles record (for zipFileHash foreign key)
     let zipFileHash: string | undefined;
     if (zipHash && zipBuffer) {
-      const zipKey = `skills/zip/${zipHash}.zip`;
-      await this.fileService.uploadBuffer(zipKey, zipBuffer, 'application/zip');
-      // Use createGlobalFile directly - no need to create then delete user file record
-      await this.fileService.createGlobalFile({
-        fileHash: zipHash,
-        fileType: 'application/zip',
-        metadata: {
-          dirname: 'skills/zip',
-          filename: `${zipHash}.zip`,
-          path: zipKey,
-        },
-        size: zipBuffer.length,
-        url: zipKey,
-      });
+      await storeSkillZip(this.owner, zipHash, zipBuffer);
       zipFileHash = zipHash;
       log(
         'importFromUrl: uploaded ZIP file, hash=%s, size=%d bytes',
@@ -906,6 +984,7 @@ export class SkillImporter {
 
       this.assertCanOverwrite(existing);
       log('importFromUrl: skill exists but content changed, updating id=%s', existing.id);
+      const droppedZips: string[] = [];
       const skill = await this.skillModel.update(
         existing.id,
         {
@@ -916,8 +995,9 @@ export class SkillImporter {
           ...(resourceMap && { resources: resourceMap }),
           ...(zipFileHash && { zipFileHash }),
         },
-        IMPORT_VERSION,
+        { ...IMPORT_VERSION, droppedZips },
       );
+      await releaseSkillZips(this.owner, droppedZips);
       log('importFromUrl: updated skill id=%s', skill.id);
       return { skill, status: 'updated' };
     }

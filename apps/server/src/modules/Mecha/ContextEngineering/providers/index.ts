@@ -14,13 +14,7 @@ import {
   reusablePinnedAgentDocumentIndex,
 } from '@lobechat/context-engine/agent-document';
 import type { ContextFactProviders, ContextFactRequest } from '@lobechat/mecha';
-import {
-  agentShareDocumentAccessScope,
-  getOptedInPluginIds,
-  isLiveAgentAccount,
-  ordinaryDocumentAccessScope,
-  type ProviderConfig,
-} from '@lobechat/types';
+import { getOptedInPluginIds, isLiveAgentAccount, type ProviderConfig } from '@lobechat/types';
 
 import { loadModels } from '@/business/client/model-bank/loadModels';
 import { composioEnv } from '@/config/composio';
@@ -38,6 +32,7 @@ import { UserModel } from '@/database/models/user';
 import { WorkspaceModel } from '@/database/models/workspace';
 import { AiInfraRepos } from '@/database/repositories/aiInfra';
 import type { TopicItem, UserSettingsItem } from '@/database/schemas';
+import { visitorFileOwner } from '@/database/utils/visitorFile';
 import { appEnv } from '@/envs/app';
 import { getServerGlobalConfig } from '@/server/globalConfig';
 import { loadConnectedComposioIds } from '@/server/modules/AgentRuntime/adapters/composioConnectedIds';
@@ -47,12 +42,14 @@ import { resolveModelMediaCapabilities } from '@/server/modules/AgentRuntime/res
 import { canViewTopic } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
 import { applyPlatformAgentOverlay } from '@/server/services/agent/platformAgent';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
+import { resolveConversationDocumentScope } from '@/server/services/agentDocuments/conversationScope';
 import { findRevokedDocumentReads } from '@/server/services/agentDocuments/revokedReads';
 import { AgentInboxService } from '@/server/services/agentIdentity/inbox';
 import { getUserScopedAiProviderRuntimeState } from '@/server/services/aiProviderAccess';
 import { MarketService } from '@/server/services/market';
 import { listCredentialFacts } from '@/server/services/market/listCredentialFacts';
 import { resolveSandboxSessionConfig } from '@/server/services/sandbox';
+import { listGatedToolIds } from '@/server/services/toolExecution/gatedToolIds';
 import { toAgentContextDocuments } from '@/utils/agentDocumentContextMapping';
 
 import { type AgentDocumentIndexTurn, resolveServerAgentDocumentIndex } from './agentDocumentIndex';
@@ -124,13 +121,11 @@ export const createServerContextFactProviders = ({
     userSettingsPromise ??= new UserModel(db, userId).getUserSettings();
     return userSettingsPromise;
   };
-  const documentAccessScope = ctx.agentShareVisitor
-    ? agentShareDocumentAccessScope({
-        shareId: ctx.agentShareVisitor.shareId,
-        topicId: state.origin?.topicId ?? ctx.topicId ?? '',
-        visitorUserId: ctx.agentShareVisitor.visitorUserId,
-      })
-    : ordinaryDocumentAccessScope;
+  const documentAccessScope = resolveConversationDocumentScope({
+    agentShareVisitor: ctx.agentShareVisitor,
+    botContext: ctx.botContext ?? state.principal?.actor?.bot,
+    topicId: runTopicId,
+  });
 
   // `listAgentDocuments` and `listAgentDocumentChanges` must render from the
   // same snapshot, and resolving one may write it, so resolve once per agent.
@@ -481,6 +476,8 @@ export const createServerContextFactProviders = ({
         title: a.title,
       })),
 
+    listGatedToolIds: () => listGatedToolIds({ userId, workspaceId }),
+
     // The uninstalled list lives on the user's tool settings, one slot per
     // workspace plus the personal one — the same slot the tool store reads.
     listUninstalledBuiltinIds: async () => {
@@ -492,7 +489,10 @@ export const createServerContextFactProviders = ({
     },
 
     listSandboxFiles: async (topicId) =>
-      new FileModel(db, userId).findFilesToInitInSandbox(topicId),
+      new FileModel(db, userId).findFilesToInitInSandbox(
+        topicId,
+        visitorFileOwner(ctx.agentShareVisitor),
+      ),
 
     // Resolved from the same inputs the cloud-sandbox runtime uses, so the model
     // is never told its files persist while its tools write to a directory that

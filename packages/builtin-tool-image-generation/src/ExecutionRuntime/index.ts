@@ -7,6 +7,7 @@ import {
 import type { RuntimeImageGenParams } from 'model-bank';
 import { extractDefaultValues } from 'model-bank';
 
+import { parseStorageBlock } from '../storageBlock';
 import type {
   GeneratedImageTask,
   GenerateImageParams,
@@ -32,6 +33,8 @@ const MIN_WAIT_TIMEOUT_MS = 1000;
 const WAIT_TIMEOUT_BUFFER_MS = 5000;
 const WAIT_POLL_INTERVAL_MS = 3000;
 const MAX_GENERATION_TOPIC_TITLE_LENGTH = 100;
+/** Bounds the user request a model may echo back; the manifest asks for at most 200 characters. */
+const MAX_USER_REQUEST_LENGTH = 500;
 
 export interface GenerateImageRuntimeContext {
   executionTimeoutMs?: number;
@@ -72,6 +75,17 @@ const clampInteger = (value: number | undefined, fallback: number, max: number) 
 
 const formatErrorMessage = (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : typeof error === 'string' ? error : fallback;
+
+/**
+ * The bare quota code (`storage_block:upgrade_required`) reads like a model
+ * restriction, so models retried it with one image model after another.
+ */
+const formatStartFailedContent = (message: string) => {
+  const block = parseStorageBlock(message);
+  if (!block) return message;
+
+  return `The user's LobeHub file storage accepts no new files (storage_block:${block.reason}), so a generated image cannot be saved. This applies to every image model: do not retry with another one. ${block.advice}`;
+};
 
 const formatGenerationTopicTitle = (prompt: string) =>
   prompt.replaceAll(/\s+/g, ' ').trim().slice(0, MAX_GENERATION_TOPIC_TITLE_LENGTH);
@@ -535,6 +549,7 @@ export class ImageGenerationExecutionRuntime {
     context: GenerateImageRuntimeContext = {},
   ): Promise<BuiltinServerRuntimeOutput> {
     const prompt = args.prompt?.trim();
+    const userRequest = args.userRequest?.trim().slice(0, MAX_USER_REQUEST_LENGTH) || undefined;
     if (!prompt) {
       return errorOutput('InvalidToolArguments', '`prompt` is required.');
     }
@@ -580,7 +595,7 @@ export class ImageGenerationExecutionRuntime {
     try {
       const generationTopicId = await this.service.createGenerationTopic(
         'image',
-        formatGenerationTopicTitle(prompt),
+        formatGenerationTopicTitle(userRequest || prompt),
       );
       const result = await this.service.createImage({
         generationTopicId,
@@ -588,6 +603,7 @@ export class ImageGenerationExecutionRuntime {
         model: requestedModel,
         params,
         provider: requestedProvider,
+        ...(userRequest && { userRequest }),
       });
 
       const resolvedModel = result.data?.batch?.model ?? requestedModel ?? fallbackModel;
@@ -697,10 +713,14 @@ export class ImageGenerationExecutionRuntime {
       if (context.signal?.aborted) throw error;
 
       const message = formatErrorMessage(error, 'Failed to start image generation');
-      return errorOutput('GenerateImageFailed', message, {
-        model: requestedModel ?? fallbackModel,
-        provider: requestedProvider ?? fallbackProvider,
-      });
+      return {
+        ...errorOutput('GenerateImageFailed', message, {
+          model: requestedModel ?? fallbackModel,
+          provider: requestedProvider ?? fallbackProvider,
+        }),
+        // Advice to the model. The card reads `error` and has its own words for the user.
+        content: formatStartFailedContent(message),
+      };
     }
   }
 

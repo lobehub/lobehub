@@ -28,6 +28,7 @@ vi.mock('@/server/services/file', () => ({
   FileService: vi.fn().mockImplementation(function () {
     return {
       createGlobalFile: vi.fn().mockResolvedValue({ id: 'mock-global-file-id' }),
+      isContentStored: vi.fn().mockResolvedValue(false),
       uploadBuffer: vi.fn().mockResolvedValue({ key: 'mock-key' }),
     };
   }),

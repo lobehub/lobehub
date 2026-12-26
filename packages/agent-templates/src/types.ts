@@ -80,6 +80,8 @@ export interface DocumentLoadRules {
 export interface AgentDocumentPolicy {
   [key: string]: any;
   context?: {
+    /** Conversations the document may be used in; missing means every conversation. */
+    audience?: 'all' | 'private';
     keywordMatchMode?: 'all' | 'any';
     keywords?: string[];
     policyLoadFormat?: DocumentLoadFormat;

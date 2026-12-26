@@ -1,3 +1,4 @@
+import { PLAN_GATE_PATTERN } from '@lobechat/model-runtime/errors';
 import type { MemoryExtractionTraceError } from '@lobechat/types';
 import { ChatErrorType } from '@lobechat/types';
 
@@ -96,13 +97,12 @@ const MODEL_ACCESS_REFUSAL_TYPES = new Set<unknown>([
   ChatErrorType.FreePlanLimit,
   ChatErrorType.InsufficientBudgetForModel,
   ChatErrorType.LobeHubModelDeprecated,
+  ChatErrorType.OnboardingRequired,
+  ChatErrorType.PlanModelNotIncluded,
   ChatErrorType.SubscriptionPlanLimit,
+  ChatErrorType.UsageSecurityBlocked,
   ChatErrorType.WorkspaceModelRestricted,
 ]);
-
-/** The model gate's messages for a model the user's plan does not include. */
-const PLAN_GATE_MESSAGE =
-  /available on paid plans only|is not included in this plan|needs a Plus, Pro or Max subscription/i;
 
 /**
  * A 403 counts only with the gate's own evidence: the plan gate names the refused `tier`, the
@@ -117,7 +117,7 @@ const isExplainedForbidden = (error: Record<string, unknown>) => {
     if (typeof body.reason === 'string' && body.reason) return true;
   }
 
-  return PLAN_GATE_MESSAGE.test(describeError(error));
+  return PLAN_GATE_PATTERN.test(describeError(error));
 };
 
 /**

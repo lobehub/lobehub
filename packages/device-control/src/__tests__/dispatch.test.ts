@@ -30,6 +30,13 @@ import {
 import type { DeviceControlDeps } from '../types';
 import { WORKSPACE_ESCAPE_MESSAGE } from '../workspaceGuard';
 
+const agentCliJobMocks = vi.hoisted(() => ({
+  getAgentCliJob: vi.fn(),
+  startAgentCliJob: vi.fn(),
+}));
+
+vi.mock('@lobechat/heterogeneous-agents/agentCliJob', () => agentCliJobMocks);
+
 let root: string;
 let deviceHome: string;
 
@@ -156,6 +163,29 @@ describe('executeDeviceRpc', () => {
       expect(DEVICE_RPC_METHODS).toContain(method);
     },
   );
+
+  it('starts an agent CLI job and reads it back', async () => {
+    expect(DEVICE_RPC_METHODS).toEqual(
+      expect.arrayContaining(['startHeterogeneousAgentCliJob', 'getHeterogeneousAgentCliJob']),
+    );
+    const job = { agentType: 'claude-code', startedAt: 1, status: 'running' };
+    agentCliJobMocks.startAgentCliJob.mockReturnValue(job);
+    agentCliJobMocks.getAgentCliJob.mockReturnValue(job);
+
+    await expect(
+      executeDeviceRpc(
+        'startHeterogeneousAgentCliJob',
+        { action: 'install', type: 'claude-code' },
+        makeDeps(),
+      ),
+    ).resolves.toBe(job);
+    expect(agentCliJobMocks.startAgentCliJob).toHaveBeenCalledWith('claude-code', 'install');
+
+    await expect(
+      executeDeviceRpc('getHeterogeneousAgentCliJob', { type: 'claude-code' }, makeDeps()),
+    ).resolves.toBe(job);
+    expect(agentCliJobMocks.getAgentCliJob).toHaveBeenCalledWith('claude-code');
+  });
 
   it('dispatches CLI maintenance and preserves the restart idempotency key', async () => {
     const state = {
@@ -1010,6 +1040,11 @@ describe('deviceRpcClients', () => {
 
   it.each(cliOnly)('routes %s, which the desktop rejects, to the CLI', (method) => {
     expect(deviceRpcClients(method)).toEqual(['cli']);
+  });
+
+  it('publishes the human-presence keep-alive and answers it without any host handler', async () => {
+    expect(DEVICE_RPC_METHODS).toContain('touchActivity');
+    await expect(executeDeviceRpc('touchActivity', {}, makeDeps())).resolves.toEqual({ ok: true });
   });
 
   // Both clients run MCP servers; the server pins the one it picked per device

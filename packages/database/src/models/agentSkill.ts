@@ -6,6 +6,8 @@ import isEqual from 'fast-deep-equal';
 import type { NewAgentSkill } from '../schemas';
 import { agentSkills, agentSkillVersions } from '../schemas';
 import type { LobeChatDatabase, Transaction } from '../type';
+import { skillTitle, withCleanTitle } from '../utils/skillTitle';
+import { pruneSkillVersions } from '../utils/skillVersionRetention';
 import {
   buildWorkspacePayload,
   buildWorkspaceWhere,
@@ -49,10 +51,16 @@ const skillListColumns = {
   latestVersion: agentSkills.latestVersion,
   ownerAgentId: agentSkills.ownerAgentId,
   visibility: agentSkills.visibility,
+  title: skillTitle,
 };
 
 /** What a library write records on the version it publishes. */
 export interface LibraryVersionMeta {
+  /**
+   * Collects the package hashes of the versions this write drops, for the
+   * caller to release once it has committed (see `pruneSkillVersions`).
+   */
+  droppedZips?: string[];
   note?: string;
   origin?: SkillVersionOrigin;
 }
@@ -126,11 +134,14 @@ export class AgentSkillModel {
       return result;
     });
 
-  /** Snapshots `row` (already at its new `latestVersion`) as that version. */
+  /**
+   * Snapshots `row` (already at its new `latestVersion`) as that version, and
+   * drops the versions past the retention limit.
+   */
   private insertVersion = async (
     tx: Transaction,
     row: SkillItem,
-    { note, origin }: LibraryVersionMeta,
+    { droppedZips, note, origin }: LibraryVersionMeta,
   ) => {
     await tx.insert(agentSkillVersions).values(
       buildWorkspacePayload(
@@ -147,6 +158,8 @@ export class AgentSkillModel {
         },
       ),
     );
+    const dropped = await pruneSkillVersions(tx, row.id, row.latestVersion!);
+    droppedZips?.push(...dropped);
   };
 
   /** The next version number, read from the row in the statement that writes it. */
@@ -224,7 +237,7 @@ export class AgentSkillModel {
       .where(this.scopeWhere())
       .orderBy(desc(agentSkills.updatedAt));
 
-    return { data, total: data.length };
+    return { data: data.map(withCleanTitle), total: data.length };
   };
 
   findByIds = async (ids: string[]): Promise<SkillItem[]> => {
@@ -244,7 +257,7 @@ export class AgentSkillModel {
       .where(and(eq(agentSkills.source, source), this.scopeWhere()))
       .orderBy(desc(agentSkills.updatedAt));
 
-    return { data, total: data.length };
+    return { data: data.map(withCleanTitle), total: data.length };
   };
 
   search = async (query: string): Promise<{ data: SkillListItem[]; total: number }> => {
@@ -259,7 +272,7 @@ export class AgentSkillModel {
       )
       .orderBy(desc(agentSkills.updatedAt));
 
-    return { data, total: data.length };
+    return { data: data.map(withCleanTitle), total: data.length };
   };
 
   // ========== Update ==========

@@ -56,6 +56,8 @@ vi.mock('@/database/models/agentSignal/reviewContext', () => ({
 
 vi.mock('@/server/services/agentSignal/featureGate', () => ({
   isAgentSignalEnabledForUser: mockIsAgentSignalEnabledForUser,
+  // Self-review proposals come from nightly review, gated by its own switch.
+  isNightlyReviewEnabledForUser: mockIsAgentSignalEnabledForUser,
 }));
 
 vi.mock('@/server/services/agentSignal/services/receiptService', () => ({

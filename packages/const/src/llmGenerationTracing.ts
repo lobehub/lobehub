@@ -43,6 +43,8 @@ export const TRACING_SCENARIOS = {
   SignalFeedbackSatisfaction: 'signal_feedback_satisfaction',
   SignalSkillIntent: 'signal_skill_intent',
   SignalSkillManagement: 'signal_skill_management',
+  SelfEvolutionRoute: 'self_evolution_route',
+  SelfEvolutionSameJob: 'self_evolution_same_job',
   SignupEmailReview: 'signup_email_review',
   TaskBrief: 'task_brief',
   TaskBriefJudge: 'task_brief_judge',

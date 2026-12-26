@@ -28,6 +28,20 @@ export const resolveTopicCommentMessageLocation = (
   return { elementId: messages[index].id, index };
 };
 
+export const findLocateTargetElement = (messageId: string): HTMLElement | undefined => {
+  const rowElement = Array.from(document.querySelectorAll<HTMLElement>('[data-message-id]')).find(
+    (element) => element.dataset.messageId === messageId,
+  );
+  if (rowElement) return rowElement;
+
+  for (const id of [messageId, `${messageId}__answer`, `${messageId}__workflow`]) {
+    const element = document.getElementById(id);
+    if (element) return element;
+  }
+
+  return undefined;
+};
+
 export const highlightMessageWhenScrollSettles = (messageId: string) => {
   const sequence = ++messageHighlightSequence;
   let remainingFrames = MESSAGE_HIGHLIGHT_MAX_FRAMES;
@@ -42,9 +56,7 @@ export const highlightMessageWhenScrollSettles = (messageId: string) => {
   const waitForScrollEnd = (timestamp: number) => {
     if (sequence !== messageHighlightSequence) return;
 
-    const messageElement = Array.from(
-      document.querySelectorAll<HTMLElement>('[data-message-id]'),
-    ).find((element) => element.dataset.messageId === messageId);
+    const messageElement = findLocateTargetElement(messageId);
 
     if (!messageElement) {
       if (remainingFrames-- > 0) requestAnimationFrame(waitForScrollEnd);

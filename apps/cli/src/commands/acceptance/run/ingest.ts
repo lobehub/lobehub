@@ -26,6 +26,11 @@ import {
   subjectFromResult,
   type Verdict,
 } from '../utils';
+import {
+  type ExistingAcceptanceCheckEvidence,
+  findUnchangedEvidenceChecks,
+  formatUnchangedEvidenceError,
+} from './duplicateEvidence';
 import type { FailedReportEvidence } from './evidenceUpload';
 import { storageQuotaRecovery, uploadReportEvidence } from './evidenceUpload';
 import { ingestIntoPlanRound } from './planRound';
@@ -67,6 +72,18 @@ export interface IngestReportOptions {
 
 /** What a published authored round reports back (`--json`). */
 export type IngestReportSummary = Exclude<Awaited<ReturnType<typeof ingestReportAction>>, void>;
+
+const rejectUnchangedEvidence = (params: {
+  cases: ReportRound['cases'];
+  dir: string;
+  existingChecks: ExistingAcceptanceCheckEvidence[] | null | undefined;
+  plan: ReportRound['plan'];
+}) => {
+  const offenders = findUnchangedEvidenceChecks(params);
+  if (offenders.length === 0) return;
+  for (const line of formatUnchangedEvidenceError(offenders)) log.error(line);
+  process.exit(1);
+};
 
 export async function ingestReportAction(reportDir: string, options: IngestReportOptions) {
   const dir = path.resolve(reportDir);
@@ -161,6 +178,16 @@ export async function ingestReportAction(reportDir: string, options: IngestRepor
     startDirs: [dir, process.cwd()],
   });
   if (options.dryRun) {
+    if (requestedAcceptanceId && cases.length > 0) {
+      const dryRunBundle = await client.acceptance.getBundle.query({ id: requestedAcceptanceId });
+      const dryRunPlan = reuseSourceCriteria(plan, dryRunBundle?.checks);
+      rejectUnchangedEvidence({
+        cases,
+        dir,
+        existingChecks: dryRunBundle?.checks,
+        plan: dryRunPlan,
+      });
+    }
     const checked =
       language.status === 'enforced'
         ? `report language ${language.locale} ✓`
@@ -330,6 +357,7 @@ export async function ingestReportAction(reportDir: string, options: IngestRepor
     );
     process.exit(1);
   }
+  rejectUnchangedEvidence({ cases, dir, existingChecks: bundle?.checks, plan });
   // An acceptance named by id skips `ensure`, so apply its precedence here: a
   // `--project` files an ungrouped acceptance, while the repository's default
   // only fills a standalone one — a task or conversation defers to its own

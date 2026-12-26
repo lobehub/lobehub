@@ -8,8 +8,6 @@ export const labPreferSelectors = {
     DEFAULT_PREFERENCE.lab?.enableAgentGraphConfig ??
     false,
   enableAgentIdentity: (s: UserState): boolean => s.preference.lab?.enableAgentIdentity ?? false,
-  enableArtifactDeployment: (s: UserState): boolean =>
-    s.preference.lab?.enableArtifactDeployment ?? false,
   enableClaudeCodeSdk: (s: UserState): boolean => s.preference.lab?.enableClaudeCodeSdk ?? false,
   enableCodexAppServer: (s: UserState): boolean => s.preference.lab?.enableCodexAppServer ?? false,
   enableDeviceStreaming: (s: UserState): boolean =>
@@ -19,8 +17,9 @@ export const labPreferSelectors = {
     s.preference.lab?.enableDesktopSplitView ?? false,
   enableEvalCapture: (s: UserState): boolean => s.preference.lab?.enableEvalCapture ?? false,
   enableImessage: (s: UserState): boolean => s.preference.lab?.enableImessage ?? false,
+  /** On by default: only an explicit `false` turns nightly review off (see the server gate). */
+  enableNightlyReview: (s: UserState): boolean => s.preference.lab?.enableNightlyReview ?? true,
   enablePageCollab: (s: UserState): boolean => s.preference.lab?.enablePageCollab ?? false,
-  enableOAuthApps: (s: UserState): boolean => s.preference.lab?.enableOAuthApps ?? false,
   enableSelfLearning: (s: UserState): boolean => s.preference.lab?.enableSelfLearning ?? false,
   enableProjects: (s: UserState): boolean => s.preference.lab?.enableProjects ?? false,
   enableTaskVerify: (s: UserState): boolean => s.preference.lab?.enableTaskVerify ?? false,

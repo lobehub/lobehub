@@ -5,10 +5,16 @@ import { AbandonOperationService } from '../AbandonOperationService';
 
 const mocks = vi.hoisted(() => ({
   completeOperation: vi.fn(async () => undefined),
+  finishAgentRunMeter: vi.fn(async () => undefined),
   recordCompletion: vi.fn(async () => undefined),
   settleHeteroTrace: vi.fn(async () => true),
+  settleRunResources: vi.fn(),
 }));
 
+vi.mock('../settleRunResources', () => ({ settleRunResources: mocks.settleRunResources }));
+vi.mock('@/business/server/agent-run/runMeter', () => ({
+  finishAgentRunMeter: mocks.finishAgentRunMeter,
+}));
 vi.mock('@/server/services/heterogeneousAgent/finalizeTrace', () => ({
   settleHeteroTrace: mocks.settleHeteroTrace,
 }));
@@ -82,6 +88,29 @@ describe('AbandonOperationService — device run trace', () => {
     mocks.settleHeteroTrace.mockClear();
     mocks.recordCompletion.mockClear();
     mocks.completeOperation.mockClear();
+    mocks.settleRunResources.mockClear();
+  });
+
+  it('returns the visitor’s own resources when neither snapshot nor hooks survive', async () => {
+    const visitorRunOwner = { userId: 'visitor', workspaceId: null };
+    await abandon(deviceRow({ visitorRunOwner }));
+    expect(mocks.completeOperation).not.toHaveBeenCalled();
+    expect(mocks.settleRunResources).toHaveBeenCalledExactlyOnceWith(
+      visitorRunOwner,
+      'op_x',
+      'error',
+    );
+  });
+
+  it('passes the original Workspace to the terminal lifecycle without settling it twice', async () => {
+    const visitorRunOwner = { userId: 'visitor', workspaceId: 'visitor-ws' };
+    await abandon(deviceRow({ _hooks: [{ id: 'task', type: 'onComplete' }], visitorRunOwner }));
+    expect(mocks.completeOperation).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'user_x' }),
+      'error',
+      expect.objectContaining({ visitorRunOwner }),
+    );
+    expect(mocks.settleRunResources).not.toHaveBeenCalled();
   });
 
   it('writes the trace and totals of an abandoned device run', async () => {
@@ -100,6 +129,18 @@ describe('AbandonOperationService — device run trace', () => {
         workspaceId: 'ws_x',
       }),
     );
+  });
+
+  it('ends the run time of a run without hooks at its last sign of life', async () => {
+    await abandon(deviceRow({}));
+
+    expect(mocks.completeOperation).not.toHaveBeenCalled();
+    expect(mocks.finishAgentRunMeter).toHaveBeenCalledWith({
+      lost: true,
+      operationId: 'op_x',
+      reason: 'error',
+      userId: 'user_x',
+    });
   });
 
   it('writes the totals after the terminal hooks, whose write would clear them', async () => {

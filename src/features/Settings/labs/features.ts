@@ -16,7 +16,6 @@ export type LabStage = 'alpha' | 'beta';
 type LabFeatureI18nKey =
   | 'agentGraphConfig'
   | 'agentIdentity'
-  | 'artifactDeployment'
   | 'claudeCodeSdk'
   | 'codexAppServer'
   | 'desktopSplitView'
@@ -24,7 +23,6 @@ type LabFeatureI18nKey =
   | 'deviceTunnel'
   | 'evalCapture'
   | 'imessage'
-  | 'oauthApps'
   | 'pageCollab'
   | 'projects'
   | 'selfLearning'
@@ -109,18 +107,6 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     i18nKey: 'projects',
     searchKeywords: ['project', 'workspace'],
     stage: 'alpha',
-  },
-  {
-    flag: 'enableOAuthApps',
-    i18nKey: 'oauthApps',
-    searchKeywords: ['oauth', 'oauth apps'],
-    stage: 'beta',
-  },
-  {
-    flag: 'enableArtifactDeployment',
-    i18nKey: 'artifactDeployment',
-    searchKeywords: ['artifact', 'deploy', 'publish'],
-    stage: 'beta',
   },
   {
     businessOnly: true,

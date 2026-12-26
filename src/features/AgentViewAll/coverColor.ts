@@ -4,6 +4,9 @@ import { cssVar, getAgentAvatarTraits, parseAgentAvatar } from '@lobehub/ui';
 import { isDefaultAgentAvatar } from '@/components/AgentAvatar';
 import { remoteAvatarSrc } from '@/components/Avatar/fallback';
 
+/** The part of an agent its cover color is derived from. */
+export type AgentCoverSource = Pick<SidebarAgentItem, 'avatar' | 'id'>;
+
 /**
  * The generated character's palette as theme colors. `ink` / `gray` share the
  * gray scale: the cover is mixed toward the container color, which keeps both
@@ -32,7 +35,7 @@ const SEED_COLORS: Record<string, string> = {
  * one derived from the agent id. An agent without an image of its own gets a
  * band that matches its face, and any other agent still gets a stable one.
  */
-export const seedCoverColor = (item: SidebarAgentItem): string => {
+export const seedCoverColor = (item: AgentCoverSource): string => {
   const picked = typeof item.avatar === 'string' ? parseAgentAvatar(item.avatar) : undefined;
 
   return SEED_COLORS[picked?.color ?? getAgentAvatarTraits(item.id).color] ?? cssVar.gray;
@@ -66,11 +69,11 @@ const hashString = (text: string): number => {
  * Cover texture derived from the agent id. Hashed separately from the color
  * (salted), so two agents that share a color still read apart.
  */
-export const coverPattern = (item: SidebarAgentItem): AgentCoverPattern =>
+export const coverPattern = (item: Pick<SidebarAgentItem, 'id'>): AgentCoverPattern =>
   AGENT_COVER_PATTERNS[hashString(`cover-pattern:${item.id}`) % AGENT_COVER_PATTERNS.length];
 
 /** The uploaded image worth sampling, if the avatar is one. */
-export const coverImageSrc = (item: SidebarAgentItem): string | undefined => {
+export const coverImageSrc = (item: AgentCoverSource): string | undefined => {
   const { avatar } = item;
   if (typeof avatar !== 'string' || isDefaultAgentAvatar(avatar)) return undefined;
 

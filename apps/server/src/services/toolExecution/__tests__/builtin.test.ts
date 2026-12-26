@@ -8,6 +8,7 @@ import type { ToolExecutionContext } from '../types';
 const mocks = vi.hoisted(() => ({
   apiHandler: vi.fn(),
   executeLobehubSkill: vi.fn(),
+  isShareBlockedBuiltinDispatch: vi.fn(),
 }));
 const mockApiHandler = mocks.apiHandler;
 
@@ -19,6 +20,10 @@ vi.mock('../serverRuntimes', () => ({
     runCommand: mocks.apiHandler,
     searchUserMemory: mocks.apiHandler,
   })),
+}));
+
+vi.mock('@/business/server/agent-share/gate', () => ({
+  isShareBlockedBuiltinDispatch: mocks.isShareBlockedBuiltinDispatch,
 }));
 
 vi.mock('@/server/services/composio', () => ({
@@ -37,16 +42,7 @@ vi.mock('@/server/services/market', () => ({
 // The runtime mock above only exposes `createDocument`, but the manifest is the
 // authoritative source of declared APIs — it also lists `listDocuments`, so an
 // UNKNOWN_API hint sourced from the manifest must surface both.
-//
-// The share-gate exports mirror the real module's semantics on this mock's
-// registry: both mocked identifiers are "builtin", neither is share-allowed —
-// except `lobe-user-memory`, granted so the memory-permission dispatch tests
-// below can exercise the per-API data-tool rules.
 vi.mock('@lobechat/builtin-tools', () => ({
-  AGENT_SHARE_ALLOWED_BUILTIN_IDENTIFIERS: new Set(['lobe-user-memory']),
-  AGENT_SHARE_IMPLIED_BUILTIN_IDENTIFIERS: new Set<string>(),
-  isBuiltinToolIdentifier: (id: string) =>
-    ['lobe-notebook', 'lobe-task', 'lobe-user-memory'].includes(id),
   builtinTools: [
     {
       identifier: 'lobe-notebook',
@@ -68,17 +64,6 @@ vi.mock('@lobechat/builtin-tools', () => ({
             name: 'getCommandOutput',
             parameters: { properties: { shell_id: { type: 'string' } }, type: 'object' },
           },
-        ],
-      },
-    },
-    {
-      identifier: 'lobe-user-memory',
-      manifest: {
-        api: [
-          { name: 'searchUserMemory' },
-          { name: 'addContextMemory' },
-          // intervention-gated: the dispatch gate must not re-block it
-          { humanIntervention: 'required', name: 'consentGated' },
         ],
       },
     },
@@ -615,101 +600,38 @@ describe('BuiltinToolsExecutor manifest-driven Work registration', () => {
 // discovery routes) executes with the creator's full permissions.
 describe('BuiltinToolsExecutor share-visitor gate', () => {
   const executor = new BuiltinToolsExecutor({} as any, 'user-1');
-
-  const memoryPayload = (apiName: string): ChatToolPayload => ({
-    apiName,
-    arguments: '{"query":"hi"}',
-    id: 't-share',
-    identifier: 'lobe-user-memory',
-    type: 'default' as any,
-  });
-
-  // AgentShareVisitorContext now requires these id fields for billing
-  // attribution and revocation checks; the gate tests below only vary the
-  // permission fields, so share the ids across fixtures.
-  const visitorIds = { agentId: 'agent-1', shareId: 'share-1', visitorUserId: 'visitor-1' };
+  const agentShareVisitor = { agentId: 'agent-1', shareId: 'share-1', visitorUserId: 'visitor-1' };
 
   beforeEach(() => {
     mockApiHandler.mockReset();
     mockApiHandler.mockResolvedValue({ content: 'ok', success: true });
+    mocks.isShareBlockedBuiltinDispatch.mockReset();
   });
 
-  it('blocks a builtin identifier outside the share allowlist', async () => {
-    const result = await executor.execute(buildPayload('{}'), {
-      ...context,
-      agentShareVisitor: { ...visitorIds },
-    });
+  it('refuses a call the share blocks before it reaches the runtime', async () => {
+    mocks.isShareBlockedBuiltinDispatch.mockReturnValue(true);
+
+    const result = await executor.execute(buildPayload('{}'), { ...context, agentShareVisitor });
 
     expect(result.success).toBe(false);
     expect(result.error?.code).toBe('SHARE_GATE_BLOCKED');
     expect(mockApiHandler).not.toHaveBeenCalled();
   });
 
-  it('executes the same call untouched when the run is not a share run', async () => {
-    const result = await executor.execute(buildPayload('{}'), context);
+  it('runs a call the share allows', async () => {
+    mocks.isShareBlockedBuiltinDispatch.mockReturnValue(false);
+
+    const result = await executor.execute(buildPayload('{}'), { ...context, agentShareVisitor });
 
     expect(result.error?.code).not.toBe('SHARE_GATE_BLOCKED');
     expect(mockApiHandler).toHaveBeenCalled();
   });
 
-  it('blocks an allowlisted builtin the owner did not enable for the share', async () => {
-    // On the master allowlist AND permission-granted, but absent from the
-    // owner's toolGrants picker — must still be blocked at dispatch.
-    const result = await executor.execute(memoryPayload('searchUserMemory'), {
-      ...context,
-      agentShareVisitor: { ...visitorIds, allowReadMemory: true },
-    });
+  it("never asks the share about a run that is not a visitor's", async () => {
+    await executor.execute(buildPayload('{}'), context);
 
-    expect(result.error?.code).toBe('SHARE_GATE_BLOCKED');
-    expect(mockApiHandler).not.toHaveBeenCalled();
-  });
-
-  it('does not share-block a granted consent-gated (humanIntervention) API', async () => {
-    // Share runs keep the intervention config and the visitor approves the
-    // call before it is dispatched, so the dispatch gate must not re-block it.
-    const result = await executor.execute(memoryPayload('consentGated'), {
-      ...context,
-      agentShareVisitor: {
-        ...visitorIds,
-        allowReadMemory: true,
-        toolGrants: [{ identifier: 'lobe-user-memory' }],
-      },
-    });
-
-    expect(result.error?.code).not.toBe('SHARE_GATE_BLOCKED');
-  });
-
-  it('blocks memory reads without allowReadMemory', async () => {
-    const result = await executor.execute(memoryPayload('searchUserMemory'), {
-      ...context,
-      agentShareVisitor: { ...visitorIds, toolGrants: [{ identifier: 'lobe-user-memory' }] },
-    });
-
-    expect(result.error?.code).toBe('SHARE_GATE_BLOCKED');
-    expect(mockApiHandler).not.toHaveBeenCalled();
-  });
-
-  it('allows memory reads with allowReadMemory but still blocks memory writes', async () => {
-    const read = await executor.execute(memoryPayload('searchUserMemory'), {
-      ...context,
-      agentShareVisitor: {
-        ...visitorIds,
-        allowReadMemory: true,
-        toolGrants: [{ identifier: 'lobe-user-memory' }],
-      },
-    });
-    expect(read.error?.code).not.toBe('SHARE_GATE_BLOCKED');
+    expect(mocks.isShareBlockedBuiltinDispatch).not.toHaveBeenCalled();
     expect(mockApiHandler).toHaveBeenCalled();
-
-    const write = await executor.execute(memoryPayload('addContextMemory'), {
-      ...context,
-      agentShareVisitor: {
-        ...visitorIds,
-        allowReadMemory: true,
-        toolGrants: [{ identifier: 'lobe-user-memory' }],
-      },
-    });
-    expect(write.error?.code).toBe('SHARE_GATE_BLOCKED');
   });
 });
 

@@ -403,6 +403,7 @@ describe('agentDocumentsRuntime auto-pin to task', () => {
       'Visitor Note',
       'body',
       'topic-1',
+      { createdByAgentId: 'agent-1' },
     );
     expect(serviceImpl.createDocument).not.toHaveBeenCalled();
     expect(serviceImpl.listDocumentsForTopic).toHaveBeenCalledWith('agent-1', 'topic-1', 'all', {

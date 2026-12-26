@@ -3,6 +3,7 @@ import { CloudSandboxExecutionRuntime } from '@lobechat/builtin-tool-cloud-sandb
 import debug from 'debug';
 
 import { UserModel } from '@/database/models/user';
+import { visitorFileOwner } from '@/database/utils/visitorFile';
 import { resolveFeishuCliAuth } from '@/server/services/connector/feishuCli';
 import { FileService } from '@/server/services/file';
 import { createSandboxService, resolveSandboxSessionConfig } from '@/server/services/sandbox';
@@ -177,14 +178,17 @@ export const cloudSandboxRuntime: ServerRuntimeRegistration = {
       workspaceId,
       sandbox.claim,
     );
-    const fileService = new FileService(context.serverDB, context.userId, workspaceId);
+    const visitor = visitorFileOwner(context.agentShareVisitor);
+    const owner = visitor ?? { userId: context.userId, workspaceId };
+    const fileService = new FileService(context.serverDB, owner.userId, owner.workspaceId);
     const sandboxService = createSandboxService({
-      agentShareVisitor: context.agentShareVisitor
-        ? {
-            shareId: context.agentShareVisitor.shareId,
-            visitorUserId: context.agentShareVisitor.visitorUserId,
-          }
-        : undefined,
+      agentShareVisitor:
+        context.agentShareVisitor && !visitor
+          ? {
+              shareId: context.agentShareVisitor.shareId,
+              visitorUserId: context.agentShareVisitor.visitorUserId,
+            }
+          : undefined,
       fileService,
       marketService,
       sandboxCwd: sandbox.cwd,
@@ -196,6 +200,7 @@ export const cloudSandboxRuntime: ServerRuntimeRegistration = {
       serverDB: context.serverDB,
       topicId: context.topicId,
       userId: context.userId,
+      visitorFileOwner: visitor,
     });
 
     const wrapPage = pageSandboxWrapper(context, workspaceId);

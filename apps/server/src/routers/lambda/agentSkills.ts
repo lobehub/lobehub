@@ -1,4 +1,4 @@
-import type { SkillManifest } from '@lobechat/types';
+import type { SkillManifest, SkillPackage } from '@lobechat/types';
 import { SKILL_VISIBILITY, skillManifestSchema } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
@@ -24,6 +24,7 @@ import {
   SkillResourceService,
 } from '@/server/services/skill';
 import { resolveVaultGitHubToken, workspaceOwned } from '@/server/services/skill/vaultGitHubToken';
+import { releaseSkillZips } from '@/server/services/skill/zipStorage';
 import { renderSkillIndexContent } from '@/server/services/skillManagement/frontmatter';
 import { SkillRegistryError, SkillRegistryService } from '@/server/services/skillRegistry';
 
@@ -304,11 +305,18 @@ export const agentSkillsRouter = router({
         }
       }
       assertWorkspaceRowManageable(ctx, target.userId, 'skill');
-      return new AgentSkillDeletionRepository(
-        ctx.serverDB,
-        ctx.userId,
-        ctx.workspaceId ?? undefined,
+      const owner = {
+        db: ctx.serverDB,
+        userId: ctx.userId,
+        workspaceId: ctx.workspaceId ?? undefined,
+      };
+      const { droppedZips, success } = await new AgentSkillDeletionRepository(
+        owner.db,
+        owner.userId,
+        owner.workspaceId,
       ).deleteSkill(input.id);
+      await releaseSkillZips(owner, droppedZips);
+      return { success };
     }),
 
   ensureFromMarket: skillWriteProcedure
@@ -461,6 +469,27 @@ export const agentSkillsRouter = router({
       return { name: skill.name, url: fullUrl || null };
     }),
 
+  /** Everything `lh skill pull` needs to write one version to disk. */
+  getPackage: skillProcedure
+    .input(z.object({ id: z.string() }))
+    .query(async ({ ctx, input }): Promise<SkillPackage> => {
+      const skill = await ctx.skillModel.findById(input.id);
+      if (!skill) throw new TRPCError({ code: 'NOT_FOUND', message: 'Skill not found' });
+
+      const file = skill.zipFileHash ? await ctx.fileModel.checkHash(skill.zipFileHash) : undefined;
+      const zipUrl = file?.url ? await ctx.fileService.getFullFileUrl(file.url) : null;
+      return {
+        content: skill.content ?? '',
+        description: skill.description ?? '',
+        id: skill.id,
+        manifest: skill.manifest,
+        name: skill.name,
+        resourcePaths: Object.keys(skill.resources ?? {}),
+        version: skill.latestVersion ?? 0,
+        zipUrl: zipUrl || null,
+      };
+    }),
+
   getByIdentifier: skillProcedure
     .input(z.object({ identifier: z.string() }))
     .query(async ({ ctx, input }) => {
@@ -553,6 +582,25 @@ export const agentSkillsRouter = router({
       }
     }),
 
+  /** Publishes a package from a folder synced with the library (`lh skill push`). */
+  publishPackage: skillWriteProcedure
+    .input(
+      z.object({
+        baseVersion: z.number().int().min(0).optional(),
+        force: z.boolean().optional(),
+        id: z.string().optional(),
+        note: z.string().max(500).optional(),
+        zipFileId: z.string(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await ctx.skillImporter.publishPackage(input);
+      } catch (error) {
+        return handleSkillImportError(error);
+      }
+    }),
+
   importFromMarket: skillWriteProcedure
     .input(z.object({ identifier: z.string() }))
     .mutation(async ({ ctx, input }) => {
@@ -640,13 +688,23 @@ export const agentSkillsRouter = router({
     assertWorkspaceRowManageable(ctx, target.userId, 'skill');
 
     const { id, content, manifest } = input;
-    return ctx.skillModel.update(id, {
-      content,
-      // Sync name/description from manifest to top-level fields
-      description: manifest?.description,
-      manifest: manifest as SkillManifest | undefined,
-      name: manifest?.name,
-    });
+    const droppedZips: string[] = [];
+    const skill = await ctx.skillModel.update(
+      id,
+      {
+        content,
+        // Sync name/description from manifest to top-level fields
+        description: manifest?.description,
+        manifest: manifest as SkillManifest | undefined,
+        name: manifest?.name,
+      },
+      { droppedZips },
+    );
+    await releaseSkillZips(
+      { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+      droppedZips,
+    );
+    return skill;
   }),
 });
 

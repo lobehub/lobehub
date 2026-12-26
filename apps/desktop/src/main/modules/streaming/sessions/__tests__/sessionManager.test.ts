@@ -10,6 +10,7 @@ import { type GatewayLink, type HostHandle, StreamingSessionManager } from '../s
 const ICE = [{ urls: ['stun:stun.cloudflare.com:3478'] }];
 
 class FakeGateway implements GatewayLink {
+  connected = true;
   readonly sent: Array<Omit<StreamSignalMessage, 'type'>> = [];
   private listener?: (message: StreamSignalDeliveryMessage) => void;
   onStreamSignal(listener: (message: StreamSignalDeliveryMessage) => void) {
@@ -49,6 +50,7 @@ describe('StreamingSessionManager', () => {
   let manager: StreamingSessionManager;
   let ended: Array<{ reason: string; sessionId: string }>;
   let localNetworkDenied: Array<'publisher' | 'viewer'>;
+  let permissionsNeeded: string[];
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -56,6 +58,7 @@ describe('StreamingSessionManager', () => {
     hosts = [];
     ended = [];
     localNetworkDenied = [];
+    permissionsNeeded = [];
     manager = new StreamingSessionManager({
       createHost: () => {
         const host = new FakeHost();
@@ -64,6 +67,7 @@ describe('StreamingSessionManager', () => {
       },
       onEnded: (sessionId, reason) => ended.push({ reason, sessionId }),
       onLocalNetworkDenied: (role) => localNetworkDenied.push(role),
+      onPermissionNeeded: (permission) => permissionsNeeded.push(permission),
     });
     manager.attachGateway(gateway);
   });
@@ -83,6 +87,27 @@ describe('StreamingSessionManager', () => {
         { iceServers: ICE, role: 'viewer', type: 'start' },
         { message: { kind: 'description', sdp: 'v=0 offer', type: 'offer' }, type: 'signal' },
       ]);
+    });
+
+    it('starts only the session asked for it through the relay', () => {
+      const relayed = manager.openViewer('mac', { relayOnly: true });
+      const direct = manager.openViewer('mini');
+      gateway.deliver({
+        fromDeviceId: 'mac',
+        iceServers: ICE,
+        kind: 'ice_servers',
+        sessionId: relayed.sessionId,
+      });
+      gateway.deliver({
+        fromDeviceId: 'mini',
+        iceServers: ICE,
+        kind: 'ice_servers',
+        sessionId: direct.sessionId,
+      });
+      expect(hosts[0].commands).toEqual([
+        { iceServers: ICE, relayOnly: true, role: 'viewer', type: 'start' },
+      ]);
+      expect(hosts[1].commands).toEqual([{ iceServers: ICE, role: 'viewer', type: 'start' }]);
     });
 
     it('forwards its own answer and candidates to the publisher', () => {
@@ -165,6 +190,32 @@ describe('StreamingSessionManager', () => {
       expect(ended).toEqual([{ reason: 'connection_failed', sessionId }]);
     });
 
+    it('holds open while waiting for authentication and sends it only once', () => {
+      gateway.connected = false;
+      const { sessionId } = manager.openViewer('mac');
+      expect(gateway.sent).toEqual([]);
+      gateway.connected = true;
+      manager.gatewayConnected();
+      manager.gatewayConnected();
+      expect(gateway.sent).toEqual([{ kind: 'open', sessionId, targetDeviceId: 'mac' }]);
+    });
+
+    it('allows a slow relay to connect after an unreachable interface', () => {
+      const { sessionId } = manager.openViewer('mac');
+      gateway.deliver({
+        fromDeviceId: 'mac',
+        iceServers: [{ urls: 'turns:relay.example.com' }],
+        kind: 'ice_servers',
+        sessionId,
+      });
+      hosts[0].emit({ type: 'local-network-blocked' });
+      vi.advanceTimersByTime(8000);
+      hosts[0].emit({ state: 'connected', type: 'peer-state' });
+      vi.advanceTimersByTime(60_000);
+      expect(ended).toEqual([]);
+      expect(localNetworkDenied).toEqual([]);
+    });
+
     it('ends early and blames this Mac when it cannot reach the local network', () => {
       const { sessionId } = manager.openViewer('mac');
       gateway.deliver({ fromDeviceId: 'mac', iceServers: ICE, kind: 'ice_servers', sessionId });
@@ -225,6 +276,23 @@ describe('StreamingSessionManager', () => {
   });
 
   describe('as the publisher', () => {
+    it('guides the person at this Mac to the permission streaming is missing', () => {
+      gateway.deliver({
+        fromDeviceId: 'laptop',
+        iceServers: ICE,
+        kind: 'open',
+        sessionId: 'session-1',
+      });
+      hosts[0].emit({ permission: 'screen', type: 'permission-needed' });
+      hosts[0].emit({ permission: 'accessibility', type: 'permission-needed' });
+      expect(permissionsNeeded).toEqual(['screen', 'accessibility']);
+
+      const { sessionId } = manager.openViewer('mac');
+      gateway.deliver({ fromDeviceId: 'mac', iceServers: ICE, kind: 'ice_servers', sessionId });
+      hosts[1].emit({ permission: 'screen', type: 'permission-needed' });
+      expect(permissionsNeeded).toHaveLength(2);
+    });
+
     it('tells the viewer when this Mac cannot reach the local network', () => {
       gateway.deliver({
         fromDeviceId: 'laptop',

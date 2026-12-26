@@ -9,6 +9,7 @@ import {
   withMarkdownStreamingState,
 } from './groupChain';
 import GroupItem from './GroupItem';
+import { findRevealBlockIndex, type RevealTarget } from './revealTarget';
 import type { GroupRenderSegment } from './segments';
 import WorkflowCollapse, { type WorkflowExpandLevelDefault } from './WorkflowCollapse';
 import WorkflowExpandedList from './WorkflowExpandedList';
@@ -25,6 +26,7 @@ export interface ChainSegmentRenderOptions {
   disableEditing?: boolean;
   enableProcessFold?: boolean;
   messageIndex: number;
+  revealTarget?: RevealTarget;
 }
 
 /**
@@ -68,6 +70,7 @@ export const renderChainSegment = (
     disableEditing,
     enableProcessFold,
     messageIndex,
+    revealTarget,
   } = options;
   const index = segments.indexOf(segment);
 
@@ -93,12 +96,16 @@ export const renderChainSegment = (
     }
 
     if (bareWorkflow) {
+      const bareBlocks = segment.blocks.map((block) =>
+        withMarkdownStreamingState(block, lastBlockId),
+      );
       return (
         <WorkflowExpandedList
           assistantId={id}
-          blocks={segment.blocks.map((block) => withMarkdownStreamingState(block, lastBlockId))}
+          blocks={bareBlocks}
           disableEditing={disableEditing}
           key={segment.blocks[0]?.renderKey ?? `${id}.workflow.${index}`}
+          revealIndex={findRevealBlockIndex(bareBlocks, revealTarget?.messageId)}
         />
       );
     }
@@ -110,6 +117,7 @@ export const renderChainSegment = (
         defaultWorkflowExpandLevel={defaultWorkflowExpandLevel}
         disableEditing={disableEditing}
         key={segment.blocks[0]?.renderKey ?? `${id}.workflow.${index}`}
+        revealTarget={revealTarget}
         // While the turn's operation is still running, process folding may
         // take over the moment it ends: the segment tree re-parents into
         // ProcessFold, which remounts WorkflowCollapse already collapsed —

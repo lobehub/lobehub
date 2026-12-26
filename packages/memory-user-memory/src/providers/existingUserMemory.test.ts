@@ -92,6 +92,41 @@ describe('RetrievalUserMemoryContextProvider', () => {
       '<user_memories activities="1" contexts="1" memory_fetched_at="2024-02-01T00:00:00.000Z" preferences="1"><user_memories_activity id="act-1" activity_type="meeting" status="completed" timezone="UTC" starts_at="2024-02-01T01:00:00.000Z" ends_at="2024-02-01T02:00:00.000Z"><activity_narrative>Weekly sync about roadmap</activity_narrative><activity_notes>Agenda: roadmap</activity_notes><activity_feedback>Felt good</activity_feedback><activity_associated_location>Zoom</activity_associated_location><activity_associated_subject>Alice | type: person</activity_associated_subject><activity_tags>meeting</activity_tags></user_memories_activity><user_memories_context id="ctx-1" type="project"><context_title>LobeHub</context_title><context_description>Weekly syncs for LobeHub</context_description><context_current_status>active</context_current_status><context_tags>project, team</context_tags></user_memories_context><user_memories_preference id="pref-1" type="style"><preference_conclusion_directives>Always keep updates concise</preference_conclusion_directives><preference_suggestions>Use bullet points</preference_suggestions><preference_tags>communication</preference_tags></user_memories_preference></user_memories>',
     );
   });
+
+  it('includes consolidated context now, nextSteps, and openQuestions when present', async () => {
+    const fetchedAt = new Date('2026-12-25T00:00:00.000Z').valueOf();
+
+    const provider = new RetrievalUserMemoryContextProvider({
+      fetchedAt,
+      retrievedMemories: {
+        activities: [],
+        contexts: [
+          {
+            description: 'Auto memory rollout',
+            id: 'ctx-consolidated',
+            nextSteps: ['Verify on Arvin account', 'Roll out to 70 users'],
+            now: 'Backing personas on canonical documents with weekly refresh',
+            openQuestions: ['Keep legacy history fallback?'],
+            title: 'Auto Memory',
+            type: 'project',
+          } as any,
+        ],
+        preferences: [],
+      },
+    });
+
+    const result = await provider.buildContext(job.userId, job.sourceId);
+
+    expect(result.context).toContain(
+      '<context_now>Backing personas on canonical documents with weekly refresh</context_now>',
+    );
+    expect(result.context).toContain(
+      '<context_next_steps>Verify on Arvin account; Roll out to 70 users</context_next_steps>',
+    );
+    expect(result.context).toContain(
+      '<context_open_questions>Keep legacy history fallback?</context_open_questions>',
+    );
+  });
 });
 
 describe('RetrievalUserMemoryIdentitiesProvider', () => {

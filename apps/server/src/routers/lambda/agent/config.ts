@@ -41,6 +41,7 @@ const stripAgentPermissionPolicies = (value: Record<string, unknown>) => {
     executionTargetSelectionPolicy: _executionTargetSelectionPolicy,
     modelSelectionPolicy: _modelSelectionPolicy,
     topicSharePolicy: _topicSharePolicy,
+    workingDirectorySelectionPolicy: _workingDirectorySelectionPolicy,
     ...safeAgencyConfig
   } = policyPatch;
 
@@ -181,6 +182,8 @@ export const configRouter = router({
       const config = await ctx.agentService.getBuiltinAgent(input.slug);
       return config?.id ? protectAgentConfig(ctx, config.id, config) : config;
     }),
+  /** The same for every plugin and skill at once, for a page that lists the whole library. */
+  getAllPluginModes: agentProcedure.query(async ({ ctx }) => ctx.agentModel.listAllPluginModes()),
   /**
    * Which of the caller's own agents carry a plugin or skill (`pinned` or
    * `disabled`), in one query over `plugins` instead of a full config per agent.

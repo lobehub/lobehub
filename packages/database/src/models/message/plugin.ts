@@ -1,4 +1,5 @@
 import type { MessageMetadata, MessagePluginItem } from '@lobechat/types';
+import { builtinToolIdentifierCandidates } from '@lobechat/types';
 import type { AnyColumn, SQL } from 'drizzle-orm';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 
@@ -333,7 +334,8 @@ export class MessagePluginStore extends MessageScope {
         and(
           eq(messages.topicId, params.topicId),
           threadCondition,
-          eq(messagePlugins.identifier, params.identifier),
+          // Rows written before a builtin tool was renamed carry its old id
+          inArray(messagePlugins.identifier, builtinToolIdentifierCandidates(params.identifier)),
           eq(messagePlugins.apiName, params.apiName),
           isNotNull(messagePlugins.state),
           this.ownership(),

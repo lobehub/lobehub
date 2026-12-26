@@ -379,6 +379,7 @@ describe('fileRouter rehostImage', () => {
       caller.rehostImage({ url: 'https://cdn.discordapp.com/image.png' }),
     ).resolves.toEqual({ fileId: 'image-id', url: 'https://lobehub.com/f/image-id' });
     expect(mockUploadFromBuffer.mock.calls[0][4]).toEqual({
+      ref: { type: 'document' },
       source: FileSource.PageEditor,
       visibility: 'private',
     });
@@ -791,7 +792,7 @@ describe('fileRouter', () => {
         fileHash: 'test-hash',
         fileType: 'text/plain',
         id: 'settled-file-id',
-        metadata: {},
+        metadata: { refDefaulted: true },
         name: 'test.txt',
         parentId: null,
         size: 100,

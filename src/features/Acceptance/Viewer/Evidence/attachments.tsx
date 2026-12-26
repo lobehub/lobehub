@@ -125,7 +125,10 @@ export const useFeedbackAttachments = (max = 6, initialAttachments: PendingAttac
             // The file store reaches the whole chat stack; load it at the first
             // upload instead of with every page that merely shows thumbnails.
             const { useFileStore } = await import('@/store/file');
-            const result = await useFileStore.getState().uploadWithProgress({ file });
+            const result = await useFileStore.getState().uploadWithProgress({
+              file,
+              ref: { kind: 'acceptance', type: 'other' },
+            });
             if (result?.id && result.url) {
               setAttachments((previous) => [
                 ...previous,

@@ -11,15 +11,23 @@ import { getServerAuthConfig } from '@/server/globalConfig/getServerAuthConfig';
 // unauthenticated, so it carries only the fields the auth pages actually read.
 // `enableBusinessFeatures` is not among them — it is a build-time constant.
 export const GET = () => {
-  const { disableEmailPassword, enableEmailVerification, enableMagicLink, oAuthSSOProviders } =
-    getServerAuthConfig();
+  const {
+    appOrigin,
+    disableEmailPassword,
+    enableEmailVerification,
+    enableLegacyPasskey,
+    enableMagicLink,
+    oAuthSSOProviders,
+  } = getServerAuthConfig();
 
   return Response.json(
     {
       analyticsConfig: buildAnalyticsConfig(),
       config: {
+        appOrigin,
         disableEmailPassword,
         enableEmailVerification,
+        enableLegacyPasskey,
         enableMagicLink,
         oAuthSSOProviders,
       },

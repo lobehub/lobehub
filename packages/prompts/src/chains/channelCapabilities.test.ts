@@ -112,4 +112,11 @@ describe('channel capabilities', () => {
     expect(nativeGuide).toContain('find them with listChannels by their name');
     expect(cliGuide).toContain('find them with `lh channel list` by their name');
   });
+
+  it('teaches the CLI guide how to request and type one-time device passwords without leaking into the native guide', () => {
+    expect(cliGuide).toContain('lh device secret ask');
+    expect(cliGuide).toContain('lh device secret type <handle>');
+    expect(cliGuide).toContain('lh term new --name <name> -- <command>');
+    expect(nativeGuide).not.toContain('Need a one-time device password');
+  });
 });

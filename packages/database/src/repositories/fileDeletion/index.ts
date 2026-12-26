@@ -1,6 +1,7 @@
 import { FileSource } from '@lobechat/types';
 import type { SQL } from 'drizzle-orm';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { groupBy } from 'es-toolkit/compat';
 import pMap from 'p-map';
 
 import type { FileItem } from '../../schemas';
@@ -19,10 +20,11 @@ import {
 import type { LobeChatDatabase, Transaction } from '../../type';
 import { findReferencedFileIds } from '../../utils/fileReferences';
 import { notAgentShareFile } from '../../utils/fileVisibility';
-import { buildWorkspaceWhere } from '../../utils/workspace';
+import { buildEntireWorkspaceWhere, buildWorkspaceWhere } from '../../utils/workspace';
 import {
+  fileNotAttachedOrParsed,
+  findFileIdsShownByToolCallOrWork,
   findToolResultImageFileIds,
-  toolResultFileUnreferenced,
   type ToolResultImageScope,
 } from './toolResultImages';
 
@@ -94,10 +96,21 @@ export class FileDeletionRepository {
     private readonly db: LobeChatDatabase,
     private readonly userId: string,
     private readonly workspaceId?: string,
+    private readonly options: {
+      /**
+       * Reach every member's files, private and trashed ones included. Only for
+       * a caller already verified as an administrator of the workspace.
+       */
+      entireWorkspace?: boolean;
+    } = {},
   ) {}
 
-  private ownership = () =>
-    buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, files);
+  private scope = (table: typeof documents | typeof files) =>
+    this.options.entireWorkspace
+      ? buildEntireWorkspaceWhere(this.workspaceId, table)
+      : buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, table);
+
+  private ownership = () => this.scope(files);
 
   /** Delete the caller's library files (agent-share uploads excluded). */
   deleteMany = async (
@@ -133,7 +146,10 @@ export class FileDeletionRepository {
           trx,
           fileList.map(({ id }) => id),
         );
-        fileList = fileList.filter(({ id }) => !referencedIds.has(id));
+        // A file the user saved to the Drive is theirs now, not transient output.
+        fileList = fileList.filter(
+          ({ id, refType }) => !referencedIds.has(id) && refType !== 'library',
+        );
       }
 
       return this.deleteRows(trx, fileList, removeGlobalFile);
@@ -184,12 +200,15 @@ export class FileDeletionRepository {
       scope,
     );
 
-  /** Delete tool-result uploads nothing shows anymore (see {@link toolResultFileUnreferenced}). */
+  /**
+   * Delete tool-result uploads nothing shows anymore: no message attachment,
+   * document, tool call or Work version (see {@link findFileIdsShownByToolCallOrWork}).
+   */
   deleteUnreferencedToolResultFiles = async (ids: string[], removeGlobalFile: boolean = true) => {
     if (ids.length === 0) return [];
 
     return this.db.transaction(async (trx) => {
-      const fileList = await trx
+      const candidates = await trx
         .select()
         .from(files)
         .where(
@@ -197,11 +216,29 @@ export class FileDeletionRepository {
             inArray(files.id, ids),
             this.ownership(),
             eq(files.source, FileSource.ToolResult),
-            toolResultFileUnreferenced(trx),
+            fileNotAttachedOrParsed(trx),
           ),
         );
 
-      return this.deleteRows(trx, fileList, removeGlobalFile);
+      // Tool calls are read once per file owner, not once per file. The scope is
+      // the file's own owner: in a workspace that may be another member.
+      const shown = new Set<string>();
+      for (const owned of Object.values(groupBy(candidates, (file) => file.userId))) {
+        const { userId, workspaceId } = owned[0];
+        const ownedIds = owned.map((file) => file.id);
+        for (const id of await findFileIdsShownByToolCallOrWork(
+          trx,
+          { userId, workspaceId },
+          ownedIds,
+        ))
+          shown.add(id);
+      }
+
+      return this.deleteRows(
+        trx,
+        candidates.filter((file) => !shown.has(file.id)),
+        removeGlobalFile,
+      );
     });
   };
 
@@ -291,7 +328,7 @@ export class FileDeletionRepository {
       .where(
         and(
           inArray(documents.fileId, targetIds),
-          buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, documents),
+          this.scope(documents),
           eq(documents.sourceType, 'file'),
         ),
       );

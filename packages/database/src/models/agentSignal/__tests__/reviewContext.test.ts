@@ -5,10 +5,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { getTestDB } from '../../../core/getTestDB';
 import {
   agentDocuments,
+  agentOperations,
   agents,
   documents,
   messagePlugins,
   messages,
+  operationAnalyses,
   topics,
   userMemories,
   users,
@@ -36,6 +38,49 @@ beforeEach(async () => {
 });
 
 describe('AgentSignalReviewContextModel', () => {
+  describe('listFeedbackActivity', () => {
+    it("lists this agent's judged turns inside the window, newest first", async () => {
+      const otherAgentId = 'agent-signal-review-context-other';
+      await serverDB.insert(users).values({ id: userId });
+      await serverDB
+        .insert(agents)
+        .values([
+          ...createReviewAgents(agentId, userId),
+          ...createReviewAgents(otherAgentId, userId),
+        ]);
+      await serverDB.insert(topics).values({ id: topicId, title: 'Layout', userId });
+      const at = (hour: number) => new Date(Date.UTC(2026, 11, 22, hour));
+      const seed = async (
+        id: string,
+        values: Partial<typeof operationAnalyses.$inferInsert>,
+        updatedAt: Date,
+      ) => {
+        await serverDB.insert(agentOperations).values({ id, status: 'done', userId });
+        await serverDB
+          .insert(operationAnalyses)
+          .values({ agentId, operationId: id, topicId, updatedAt, userId, ...values });
+      };
+      await seed('op-fb-1', { result: 'not_satisfied', triggerMessageId: 'msg-1' }, at(9));
+      await seed('op-fb-2', { fault: 'tool', result: 'not_satisfied' }, at(10));
+      // Classified but never judged, another agent's, and outside the window.
+      await seed('op-fb-3', { category: 'design' }, at(10));
+      await seed('op-fb-4', { agentId: otherAgentId, result: 'satisfied' }, at(10));
+      await seed('op-fb-5', { result: 'satisfied' }, at(20));
+
+      const rows = await new AgentSignalReviewContextModel(serverDB, userId).listFeedbackActivity({
+        agentId,
+        windowEnd: at(12),
+        windowStart: at(0),
+      });
+
+      expect(rows).toEqual([
+        expect.objectContaining({ fault: 'tool', result: 'not_satisfied', topicId }),
+        expect.objectContaining({ fault: null, triggerMessageId: 'msg-1' }),
+      ]);
+      await serverDB.delete(agentOperations);
+    });
+  });
+
   describe('canAgentRunSelfIteration', () => {
     /**
      * @example

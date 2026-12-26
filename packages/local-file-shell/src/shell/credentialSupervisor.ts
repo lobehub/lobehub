@@ -7,6 +7,12 @@ import ctypes, json, os, resource, selectors, signal, subprocess, sys, time
 LIMIT = 65536
 FAILED = {'success': False, 'error': 'Managed command failed'}
 
+# Fixed codes only: exception text may contain redeemed fields.
+def failed(reason): return {**FAILED, 'reason': reason}
+
+class SpawnFailed(Exception):
+    def __init__(self, reason): self.reason = reason
+
 def redact(raw, values):
     text = raw.decode('utf-8', 'replace')
     # Mark the union of matches against the original text. Replacing values one by one
@@ -133,6 +139,7 @@ def spawn_in_pid_namespace(argv, cwd, env):
             if libc.prctl(4, 0, 0, 0, 0) != 0: raise RuntimeError()
             inner = os.fork()
             if inner == 0:
+                stage = b'i'
                 try:
                     # MS_REC | MS_PRIVATE, then mount a private procfs for the new PID namespace.
                     if libc.mount(None, b'/', None, 0x4000 | (1 << 18), None) != 0: raise RuntimeError()
@@ -144,10 +151,11 @@ def spawn_in_pid_namespace(argv, cwd, env):
                     os.dup2(err_w, 2)
                     os.close(out_w)
                     os.close(err_w)
+                    stage = b's'
                     if cwd is not None: os.chdir(cwd)
                     os.execvpe(argv[0], argv, env)
                 except Exception:
-                    try: os.write(fail_w, b'1')
+                    try: os.write(fail_w, stage)
                     except OSError: pass
                     os._exit(126)
             os.close(fail_w)
@@ -161,14 +169,14 @@ def spawn_in_pid_namespace(argv, cwd, env):
                 os._exit(128 + sig)
             os._exit(os.WEXITSTATUS(status))
         except Exception:
-            try: os.write(fail_w, b'1')
+            try: os.write(fail_w, b'i')
             except OSError: pass
             os._exit(126)
     os.close(out_w)
     os.close(err_w)
     os.close(fail_w)
     try:
-        setup_failed = bool(os.read(fail_r, 1))
+        setup_failed = os.read(fail_r, 1)
     finally:
         os.close(fail_r)
     if setup_failed:
@@ -176,14 +184,17 @@ def spawn_in_pid_namespace(argv, cwd, env):
         os.close(err_r)
         try: os.waitpid(mid, 0)
         except ChildProcessError: pass
-        raise RuntimeError()
+        raise SpawnFailed('start' if setup_failed == b's' else 'isolation')
     return _NamespaceProc(mid, out_r, err_r)
 
 def spawn_isolated(argv, cwd, env):
     if has_landlock():
-        return subprocess.Popen(argv, cwd=cwd, env=env,
-                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                preexec_fn=isolate_processes)
+        try:
+            return subprocess.Popen(argv, cwd=cwd, env=env,
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    preexec_fn=isolate_processes)
+        except subprocess.SubprocessError: raise SpawnFailed('isolation')  # raised by preexec_fn
+        except OSError: raise SpawnFailed('start')
     return spawn_in_pid_namespace(argv, cwd, env)
 
 def run():
@@ -213,7 +224,7 @@ def run():
                 sel.register(proc.stdout, selectors.EVENT_READ, stdout)
                 sel.register(proc.stderr, selectors.EVENT_READ, stderr)
                 while True:
-                    if time.monotonic() >= deadline: return FAILED
+                    if time.monotonic() >= deadline: return failed('timeout')
                     # Reclaim descendants immediately on leader exit, not on pipe EOF: a
                     # background process may still own either descriptor.
                     code = proc.poll()
@@ -224,7 +235,7 @@ def run():
                         if key.data is None: return FAILED
                         chunk = os.read(key.fd, 16384)
                         if chunk:
-                            if len(stdout) + len(stderr) + len(chunk) > LIMIT: return FAILED
+                            if len(stdout) + len(stderr) + len(chunk) > LIMIT: return failed('output')
                             key.data.extend(chunk)
                         else: sel.unregister(key.fd)
             finally:
@@ -234,12 +245,13 @@ def run():
             if code < 0: return FAILED
             result = {'success': code == 0, 'exitCode': code,
                       'stdout': redact(stdout, spec['env'].values()), 'stderr': redact(stderr, spec['env'].values())}
-            if len(result['stdout'].encode()) + len(result['stderr'].encode()) > LIMIT: return FAILED
+            if len(result['stdout'].encode()) + len(result['stderr'].encode()) > LIMIT: return failed('output')
             return result
     finally:
         if children is not None: children.close()
 
 try: result = run()
+except SpawnFailed as e: result = failed(e.reason)
 except Exception: result = FAILED  # Exceptions and tracebacks may contain redeemed fields.
 sys.stdout.write(json.dumps(result, ensure_ascii=False))
 `;

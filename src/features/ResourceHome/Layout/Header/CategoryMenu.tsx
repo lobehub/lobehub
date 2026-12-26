@@ -8,6 +8,7 @@ import {
   HouseIcon,
   LibraryBigIcon,
   type LucideIcon,
+  PaperclipIcon,
 } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -24,6 +25,7 @@ import { useActiveLocation } from '@/hooks/useActiveLocation';
 
 import {
   ARTBOARDS_PATH,
+  ATTACHMENTS_PATH,
   type DocsSection,
   DRIVE_PATH,
   LIBRARY_INDEX_PATH,
@@ -81,6 +83,12 @@ const CategoryMenu = memo(() => {
           ]
         : []),
       { icon: ClipboardListIcon, key: 'works', title: t('docs.section.works'), url: WORKS_PATH },
+      {
+        icon: PaperclipIcon,
+        key: 'attachments',
+        title: t('docs.section.attachments'),
+        url: ATTACHMENTS_PATH,
+      },
     ],
     [showArtboards, t],
   );

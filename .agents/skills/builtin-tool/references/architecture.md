@@ -229,16 +229,16 @@ Source of truth: `packages/locales/src/default/plugin.ts`. Keys follow `builtins
 | ------------------------------------- | ------------------------------------------------------------ |
 | `builtins.<identifier>.title`         | Display title (overrides `manifest.meta.title` when present) |
 | `builtins.<identifier>.apiName.<api>` | Inspector header label (one per ApiName)                     |
-| `builtins.<identifier>.inspector.<…>` | Extra Inspector strings ("no results", chips, counters)      |
+| `builtins.<identifier>.inspector.<…>` | Extra Inspector strings ("no results", counters)             |
 | `builtins.<identifier>.<feature>.<…>` | Render / Intervention strings, free-form per tool            |
 
-For dev preview, also seed `locales/zh-CN/plugin.json` and `locales/en-US/plugin.json`. Run `bun run i18n` before opening a PR — it's slow, so do it once at the end. (See the **i18n** skill for the full workflow.)
+Also write the `locales/en-US/plugin.json` and `locales/zh-CN/plugin.json` entries by hand; the daily `auto-i18n.yml` workflow translates the other locales. (See the **i18n** skill for the full workflow.)
 
 ---
 
 ## Registry Wiring
 
-Five core files plus optional ones. Miss any and you'll see "tool not found", a missing chip, a blank result card, a stuck spinner, or an approval dialog that never appears.
+Five core files plus optional ones. Miss any and you'll see "tool not found", a missing title row, a blank result card, a stuck spinner, or an approval dialog that never appears.
 
 | File                                               | Add what                                                                                  |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------- |

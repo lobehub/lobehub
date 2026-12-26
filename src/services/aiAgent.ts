@@ -327,12 +327,32 @@ class AiAgentService {
 
   /** Holds the run fee of an external agent this desktop spawns itself. */
   async beginLocalHeteroRunFee(
-    params: { topicId?: string },
+    params: { agentId?: string; agentType?: string; topicId?: string },
     options: { signal?: AbortSignal; workspaceId: string | null },
   ) {
     return await createWorkspaceLambdaClient(
       options.workspaceId,
     ).aiAgent.beginLocalHeteroRunFee.mutate(params, { signal: options.signal });
+  }
+
+  /** Has the server measure such a run that continues one which already held a fee. */
+  async measureLocalHeteroRun(
+    params: { agentId?: string; agentType?: string; topicId?: string },
+    options: { signal?: AbortSignal; workspaceId: string | null },
+  ) {
+    return await createWorkspaceLambdaClient(
+      options.workspaceId,
+    ).aiAgent.measureLocalHeteroRun.mutate(params, { signal: options.signal });
+  }
+
+  /** Says such a run is still going, or that it waits for an answer from the user. */
+  async heartbeatLocalHeteroRun(
+    params: { feeId: string; waiting?: boolean },
+    options: { signal?: AbortSignal; workspaceId: string | null },
+  ) {
+    return await createWorkspaceLambdaClient(
+      options.workspaceId,
+    ).aiAgent.heartbeatLocalHeteroRun.mutate(params, { signal: options.signal });
   }
 
   /** Charges or gives back that fee once the run ends, in the scope it was held in. */

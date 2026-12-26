@@ -10,9 +10,6 @@ export default {
   'features.agentSelfIteration.desc':
     'Allow the agent to reflect, build self-awareness, and continuously iterate through ongoing attempts and interactions.',
   'features.agentSelfIteration.title': 'Agent self-iteration',
-  'features.artifactDeployment.desc':
-    'Publish artifacts to a hosted URL and manage releases from the conversation sidebar',
-  'features.artifactDeployment.title': 'Artifact deployments',
   'features.assistantMessageGroup.desc':
     'Group agent messages and their tool call results together for display',
   'features.assistantMessageGroup.title': 'Agent message grouping',
@@ -42,9 +39,6 @@ export default {
   'features.inAppBrowser.title': 'In-app browser',
   'features.groupChat.desc': 'Enable multi-agent group chat coordination.',
   'features.groupChat.title': 'Group chat (multi-agent)',
-  'features.oauthApps.desc':
-    'Show OAuth app management in personal and workspace settings. This feature is hidden by default.',
-  'features.oauthApps.title': 'OAuth apps',
   'features.pageCollab.desc':
     "Edit workspace pages together in real time and see who else is on the page. When off, pages still save normally and show teammates' changes after a refresh.",
   'features.pageCollab.title': 'Live page collaboration',

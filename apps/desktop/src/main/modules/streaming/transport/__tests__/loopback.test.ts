@@ -15,7 +15,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { FileReceiver } from '../../files/receiver';
 import { FileSender } from '../../files/sender';
 import { PublisherSession } from '../publisherSession';
+import { relayOnlySignaling } from '../relayOnly';
 import { createLoopbackSignaling } from '../signaling';
+import { prepareTurn } from '../turnTunnel';
 import { type ReceivedAccessUnit, type ReceivedAudioPacket, ViewerSession } from '../viewerSession';
 
 const nal = (type: number, length: number) =>
@@ -248,6 +250,83 @@ describe('PublisherSession ↔ ViewerSession over loopback', () => {
     expect(inputsDuringTransfer).toBeGreaterThan(0);
     await rm(directory, { force: true, recursive: true });
   }, 30_000);
+
+  // Run against comma-separated TURN fixture URLs with demo/demo credentials and a trusted certificate.
+  it.runIf(process.env.STREAM_TEST_TURN_URLS)(
+    'sends video and input through a TURN relay with direct paths disabled',
+    async () => {
+      const [publisherSignaling, viewerSignaling] = createLoopbackSignaling();
+      const inputs: InputMessage[] = [];
+      const frames: ReceivedAccessUnit[] = [];
+      const prepare = async () => {
+        const servers = [
+          {
+            urls: process.env.STREAM_TEST_TURN_URLS!.split(','),
+            username: 'demo',
+            credential: 'demo',
+          },
+        ];
+        const tunnel = await prepareTurn(servers);
+        sessions.push(tunnel);
+        return tunnel.servers;
+      };
+      const [pub, sub] = await Promise.all([prepare(), prepare()]);
+      const publisher = new PublisherSession({
+        iceServers: pub,
+        onControl: () => {},
+        onInput: (input) => inputs.push(input),
+        onKeyframeRequest: () => {},
+        onStats: () => {},
+        signaling: publisherSignaling,
+      });
+      const viewer = new ViewerSession({
+        iceServers: sub,
+        onAccessUnit: (frame) => frames.push(frame),
+        onControl: () => {},
+        signaling: relayOnlySignaling(viewerSignaling),
+      });
+      sessions.push(publisher, viewer);
+      await waitUntil(() => viewer.controlOpen && publisher.controlOpen);
+      expect(viewer.link).toBe('relay');
+      await waitUntil(() => publisher.videoOpen);
+      const keyframe = nal(5, 12001);
+      publisher.sendVideo({
+        captureUs: 1000000,
+        data: avcc(keyframe),
+        paramSets: [nal(7, 12), nal(8, 4)],
+      });
+      await waitUntil(() => frames.length > 0);
+      expect(Buffer.from(frames[0].nalUnits.at(-1)!)).toEqual(keyframe);
+      viewer.sendInput({ code: 'KeyA', phase: 'down', t: 'key' });
+      await waitUntil(() => inputs.some((input) => input.t === 'key'));
+    },
+    12000,
+  );
+
+  it('never connects a relay-only viewer directly when there is no relay', async () => {
+    const [publisherSignaling, viewerSignaling] = createLoopbackSignaling();
+    const states: string[] = [];
+    const publisher = new PublisherSession({
+      iceServers: [],
+      onControl: () => {},
+      onInput: () => {},
+      onKeyframeRequest: () => {},
+      onStats: () => {},
+      signaling: publisherSignaling,
+    });
+    const viewer = new ViewerSession({
+      iceServers: [],
+      onAccessUnit: () => {},
+      onControl: () => {},
+      onStateChange: (state) => states.push(state),
+      signaling: relayOnlySignaling(viewerSignaling),
+    });
+    sessions.push(publisher, viewer);
+
+    // Without the filter the same two peers connect within about 60 ms.
+    await expect(waitUntil(() => states.includes('connected'), 1500)).rejects.toThrow('timed out');
+    expect(states).toContain('connecting');
+  });
 
   it('turns a viewer keyframe request into a publisher callback', async () => {
     const { keyframeRequests, viewer } = await connect();

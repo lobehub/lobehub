@@ -20,18 +20,23 @@ import { ModelIcon } from '@/components/LobeIcons';
 import { ICON_SIZE } from '@/const/iconSize';
 import { FORM_STYLE } from '@/const/layoutTokens';
 import AgentDriverSelect from '@/features/AgentDriver';
+import { useHeteroAuthRows } from '@/features/HeterogeneousAgent/AuthMode';
 import HeteroDefaultSelection, {
   useHasHeteroDefaultSelection,
 } from '@/features/HeterogeneousAgent/DefaultSelection';
-import ReasoningEffortSelect from '@/features/ModelSelect/ReasoningEffortSelect';
+import HeteroRuntimeRows, {
+  useHeteroRuntimeConfig,
+} from '@/features/HeterogeneousAgent/RuntimeConfig';
+import ModelSelect from '@/features/ModelSelect';
+import ReasoningEffortSelect, {
+  useHasReasoningEffortSelect,
+} from '@/features/ModelSelect/ReasoningEffortSelect';
 import ModelSwitchPanel from '@/features/ModelSwitchPanel';
 import { useEnabledChatModels } from '@/hooks/useEnabledChatModels';
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
-
-import { WorkspaceAgentModelPolicy } from '../ProfileEditor/WorkspaceAgentModelPolicy';
 
 const EngineEditor = memo(() => {
   const { t } = useTranslation(['setting', 'agent']);
@@ -51,6 +56,7 @@ const EngineEditor = memo(() => {
   const selectedModel = useAiInfraStore(
     aiModelSelectors.getEnabledModelById(config?.model ?? '', config?.provider ?? ''),
   );
+  const hasReasoningEffortSelect = useHasReasoningEffortSelect(config?.model, config?.provider);
   const isWorkspaceAgent = useAgentStore(agentByIdSelectors.isWorkspaceAgentById(agentId));
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
   const isHeterogeneous = useAgentStore(agentSelectors.isCurrentAgentHeterogeneous);
@@ -61,27 +67,9 @@ const EngineEditor = memo(() => {
   // What is configured below depends on the driver above, so the section is named after it.
   const configTitle = t('settingAgent.engine.configTitle', { name: driverName });
 
-  // The driver is the one big choice on this page, so every option is laid out in view with what
-  // the current one means for you above them.
-  const driverForm = (
-    <Flexbox gap={16}>
-      <Flexbox gap={4}>
-        <Text style={{ fontSize: 16, fontWeight: 600 }}>{t('settingAgent.driver.title')}</Text>
-        <Text type={'secondary'}>
-          {t(
-            !heterogeneousProvider
-              ? 'settingAgent.driver.brings.harness'
-              : usesHeterogeneousAgentSystemRole(heterogeneousProvider.type)
-                ? 'settingAgent.driver.brings.heteroInstruction'
-                : 'settingAgent.driver.brings.hetero',
-          )}
-        </Text>
-      </Flexbox>
-      <AgentDriverSelect agentId={agentId} canEdit={canEdit} />
-    </Flexbox>
-  );
-
+  const authRows = useHeteroAuthRows(agentId, canEdit);
   const hasHeteroDefaults = useHasHeteroDefaultSelection(agentId);
+  const runtimeConfig = useHeteroRuntimeConfig(agentId);
   const [savingLaunchSource, setSavingLaunchSource] = useState(false);
   const showLaunchSource = heterogeneousProvider?.type === 'claude-code';
 
@@ -108,6 +96,52 @@ const EngineEditor = memo(() => {
     }
   };
 
+  const heteroRows: Extract<FormGroupItem['children'], unknown[]> = [
+    ...authRows,
+    ...(hasHeteroDefaults
+      ? [
+          {
+            children: (
+              <HeteroDefaultSelection
+                agentId={agentId}
+                canEdit={canEdit}
+                readOnlyReason={editDeniedReason}
+              />
+            ),
+            desc: t('settingAgent.heteroDefaults.desc'),
+            label: t('settingAgent.heteroDefaults.title'),
+            layout: 'horizontal' as const,
+            minWidth: undefined,
+          },
+        ]
+      : []),
+    ...(showLaunchSource
+      ? [
+          {
+            children: (
+              <Switch
+                aria-label={t('heterogeneousStatus.entrypoint.label')}
+                disabled={!canEdit}
+                loading={savingLaunchSource}
+                checked={Boolean(
+                  resolveClaudeCodeEntrypoint(
+                    heterogeneousProvider?.env?.[CLAUDE_CODE_ENTRYPOINT_ENV],
+                  ),
+                )}
+                onChange={(enabled) => void updateLaunchSource(enabled)}
+              />
+            ),
+            desc: t('heterogeneousStatus.entrypoint.description', {
+              name: CLAUDE_CODE_ENTRYPOINT,
+            }),
+            label: t('heterogeneousStatus.entrypoint.label'),
+            layout: 'horizontal' as const,
+            minWidth: undefined,
+          },
+        ]
+      : []),
+  ];
+
   // Same Form shape as the built-in model rows below, so both drivers read alike.
   const heteroDefaultsForm = (
     <Form
@@ -117,50 +151,22 @@ const EngineEditor = memo(() => {
       variant={'filled'}
       items={[
         {
-          children: [
-            ...(hasHeteroDefaults
-              ? [
-                  {
-                    children: (
-                      <HeteroDefaultSelection
-                        agentId={agentId}
-                        canEdit={canEdit}
-                        readOnlyReason={editDeniedReason}
-                      />
-                    ),
-                    desc: t('settingAgent.heteroDefaults.desc'),
-                    label: t('settingAgent.heteroDefaults.title'),
-                    layout: 'horizontal' as const,
-                    minWidth: undefined,
-                  },
-                ]
-              : []),
-            ...(showLaunchSource
-              ? [
-                  {
-                    children: (
-                      <Switch
-                        aria-label={t('heterogeneousStatus.entrypoint.label')}
-                        disabled={!canEdit}
-                        loading={savingLaunchSource}
-                        checked={Boolean(
-                          resolveClaudeCodeEntrypoint(
-                            heterogeneousProvider?.env?.[CLAUDE_CODE_ENTRYPOINT_ENV],
-                          ),
-                        )}
-                        onChange={(enabled) => void updateLaunchSource(enabled)}
-                      />
-                    ),
-                    desc: t('heterogeneousStatus.entrypoint.description', {
-                      name: CLAUDE_CODE_ENTRYPOINT,
-                    }),
-                    label: t('heterogeneousStatus.entrypoint.label'),
-                    layout: 'horizontal' as const,
-                    minWidth: undefined,
-                  },
-                ]
-              : []),
-          ],
+          children: (
+            <>
+              {heteroRows.map((row, index) => (
+                <Form.Field divider={index > 0} key={index} {...row} />
+              ))}
+              {runtimeConfig && (
+                <HeteroRuntimeRows
+                  agentId={agentId}
+                  canEdit={canEdit}
+                  config={runtimeConfig}
+                  divider={heteroRows.length > 0}
+                  key={`${agentId}:${runtimeConfig.provider.type}`}
+                />
+              )}
+            </>
+          ),
           title: configTitle,
         } satisfies FormGroupItem,
       ]}
@@ -168,10 +174,47 @@ const EngineEditor = memo(() => {
     />
   );
 
-  const configHeading = (
-    <Text fontSize={16} style={{ marginBlockStart: 8 }} weight={600}>
-      {configTitle}
-    </Text>
+  // A workspace agent's list also says when the saved model is retired or above the tier
+  // the workspace allows, so it keeps the full select.
+  const modelPicker = isWorkspaceAgent ? (
+    <ModelSelect
+      disabled={!canEdit}
+      style={{ maxWidth: '100%', width: 280 }}
+      value={config?.model ? { model: config.model, provider: config.provider } : undefined}
+      onChange={(value) => {
+        if (canEdit) void updateAgentConfigById(agentId, value);
+      }}
+    />
+  ) : (
+    <ModelSwitchPanel
+      enabledList={enabledList}
+      model={config?.model}
+      open={canEdit ? undefined : false}
+      openOnHover={false}
+      placement={'bottomRight'}
+      provider={config?.provider}
+      notice={
+        enabledList && (
+          <Alert
+            showIcon
+            title={t('share.settings.modelRestriction.title', { ns: 'agent' })}
+            type={'info'}
+            description={t('share.settings.modelRestriction.description', {
+              ns: 'agent',
+            })}
+          />
+        )
+      }
+      onModelChange={async (value) => {
+        if (canEdit) await updateAgentConfigById(agentId, value);
+      }}
+    >
+      <Button disabled={!canEdit}>
+        <ModelIcon model={config?.model} size={ICON_SIZE.xl} />
+        {selectedModel?.displayName || config?.model}
+        <ChevronDown size="1em" />
+      </Button>
+    </ModelSwitchPanel>
   );
 
   const modelForm = (
@@ -186,53 +229,32 @@ const EngineEditor = memo(() => {
             ? []
             : [
                 {
-                  children: (
-                    <ModelSwitchPanel
-                      enabledList={enabledList}
-                      model={config?.model}
-                      open={canEdit ? undefined : false}
-                      openOnHover={false}
-                      placement={'bottomRight'}
-                      provider={config?.provider}
-                      notice={
-                        enabledList && (
-                          <Alert
-                            showIcon
-                            title={t('share.settings.modelRestriction.title', { ns: 'agent' })}
-                            type={'info'}
-                            description={t('share.settings.modelRestriction.description', {
-                              ns: 'agent',
-                            })}
-                          />
-                        )
-                      }
-                      onModelChange={async (value) => {
-                        if (canEdit) await updateAgentConfigById(agentId, value);
-                      }}
-                    >
-                      <Button disabled={!canEdit}>
-                        <ModelIcon model={config?.model} size={ICON_SIZE.xl} />
-                        {selectedModel?.displayName || config?.model}
-                        <ChevronDown size="1em" />
-                      </Button>
-                    </ModelSwitchPanel>
-                  ),
+                  children: modelPicker,
                   desc: t('settingAgent.model.desc'),
                   label: t('settingAgent.model.title'),
                   layout: 'horizontal' as const,
                   minWidth: undefined,
                 },
-                ...(config?.model && config.provider
+                // A model without levels says so: a missing row reads as a missing setting.
+                ...(config?.model && config.provider && (hasReasoningEffortSelect || selectedModel)
                   ? [
                       {
-                        children: (
+                        children: hasReasoningEffortSelect ? (
                           <ReasoningEffortSelect
                             disabled={!canEdit}
                             model={config.model}
                             provider={config.provider}
                           />
+                        ) : (
+                          <Text type={'secondary'}>{t('settingAgent.reasoning.unsupported')}</Text>
                         ),
-                        desc: t('settingAgent.reasoning.desc'),
+                        // The value is the viewer's own default for this model, which a shared
+                        // agent's page has to spell out.
+                        desc: t(
+                          isWorkspaceAgent && hasReasoningEffortSelect
+                            ? 'settingAgent.reasoning.descWorkspace'
+                            : 'settingAgent.reasoning.desc',
+                        ),
                         label: t('settingAgent.reasoning.title'),
                         layout: 'horizontal' as const,
                         minWidth: undefined,
@@ -253,23 +275,24 @@ const EngineEditor = memo(() => {
         <Text fontSize={24} weight={600}>
           {t('settingAgent.engine.title')}
         </Text>
-        <Text type={'secondary'}>{t('settingAgent.engine.desc')}</Text>
+        {/* The page heading introduces the driver, the one big choice here: it says what the
+            current one means for you, and every option is laid out right below. */}
+        <Text type={'secondary'}>
+          {t(
+            !heterogeneousProvider
+              ? 'settingAgent.driver.brings.harness'
+              : usesHeterogeneousAgentSystemRole(heterogeneousProvider.type)
+                ? 'settingAgent.driver.brings.heteroInstruction'
+                : 'settingAgent.driver.brings.hetero',
+          )}
+        </Text>
       </Flexbox>
-      {driverForm}
-      {isHeterogeneous ? (
-        hasHeteroDefaults || showLaunchSource ? (
-          heteroDefaultsForm
-        ) : null
-      ) : isWorkspaceAgent ? (
-        <>
-          {configHeading}
-          <Flexbox horizontal gap={8} wrap={'wrap'}>
-            <WorkspaceAgentModelPolicy agentId={agentId} />
-          </Flexbox>
-        </>
-      ) : (
-        modelForm
-      )}
+      <AgentDriverSelect agentId={agentId} canEdit={canEdit} />
+      {isHeterogeneous
+        ? heteroRows.length > 0 || runtimeConfig
+          ? heteroDefaultsForm
+          : null
+        : modelForm}
     </Flexbox>
   );
 });

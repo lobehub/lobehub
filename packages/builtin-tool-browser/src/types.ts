@@ -2,7 +2,9 @@ export const BrowserIdentifier = 'lobe-browser';
 
 export const BrowserApiName = {
   click: 'click',
+  closeTab: 'closeTab',
   fill: 'fill',
+  listTabs: 'listTabs',
   navigate: 'navigate',
   press: 'press',
   readPage: 'readPage',
@@ -10,6 +12,7 @@ export const BrowserApiName = {
   scroll: 'scroll',
   setViewport: 'setViewport',
   snapshot: 'snapshot',
+  switchTab: 'switchTab',
 } as const;
 
 export type BrowserApiNameType = (typeof BrowserApiName)[keyof typeof BrowserApiName];
@@ -19,7 +22,10 @@ export interface BrowserPageState {
   url?: string;
 }
 
-export interface BrowserNavigateState extends BrowserPageState {}
+export interface BrowserNavigateState extends BrowserPageState {
+  /** Set when the page was opened in a new tab. */
+  tabId?: string;
+}
 
 export interface BrowserSnapshotState extends BrowserPageState {
   snapshot: string;
@@ -49,17 +55,43 @@ export interface BrowserReadPageState extends BrowserPageState {
   content: string;
 }
 
-export interface BrowserNavigateArgs {
+/**
+ * Every page action takes an optional tab. Omitted, it acts on the agent's
+ * current tab; named, that tab becomes current. `main` is the conversation's
+ * first tab, which always exists.
+ */
+export interface BrowserPageArgs {
+  tabId?: string;
+}
+
+export interface BrowserTabArgs {
+  tabId: string;
+}
+
+export interface BrowserTabInfo {
+  tabId: string;
+  title?: string;
+  url?: string;
+}
+
+export interface BrowserListTabsState {
+  current: string;
+  tabs: BrowserTabInfo[];
+}
+
+export interface BrowserNavigateArgs extends BrowserPageArgs {
+  /** Open the URL in a new tab, which becomes the current tab. */
+  newTab?: boolean;
   url: string;
 }
 
-export interface BrowserClickArgs {
+export interface BrowserClickArgs extends BrowserPageArgs {
   ref?: string;
   x?: number;
   y?: number;
 }
 
-export interface BrowserFillArgs {
+export interface BrowserFillArgs extends BrowserPageArgs {
   /** Code editors only: replace this exact passage instead of the whole text. */
   oldText?: string;
   ref: string;
@@ -67,16 +99,16 @@ export interface BrowserFillArgs {
   text: string;
 }
 
-export interface BrowserPressArgs {
+export interface BrowserPressArgs extends BrowserPageArgs {
   key: string;
 }
 
-export interface BrowserScrollArgs {
+export interface BrowserScrollArgs extends BrowserPageArgs {
   dx?: number;
   dy: number;
 }
 
-export interface BrowserSetViewportArgs {
+export interface BrowserSetViewportArgs extends BrowserPageArgs {
   height?: number;
   width?: number;
 }
