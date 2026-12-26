@@ -2,6 +2,7 @@ import { hostname } from 'node:os';
 
 import type { DeviceSecretRpcDeps } from '@lobechat/device-control';
 import type { DeviceSecretPairedClient, DeviceSecretSettings } from '@lobechat/electron-client-ipc';
+import * as sharedKeychain from '@lobechat/electron-mac-keychain';
 import {
   type AscEnvelope,
   type AscIdentityKeyPair,
@@ -150,7 +151,16 @@ export default class DeviceSecretSrv extends ServiceModule implements ServiceLif
     );
   }
 
-  private createIdentity(): StoredDeviceSecretIdentity {
+  /** This app's old per-app seed, if one was stored before the shared key; used once to migrate. */
+  private legacySeed(): Uint8Array | null {
+    const stored = this.storedIdentity();
+    // A stored seed that cannot be decrypted throws: replacing it would break every existing pin.
+    return stored
+      ? fromBase64Url(safeStorage.decryptString(Buffer.from(stored.wrappedSeed, 'base64')))
+      : null;
+  }
+
+  private createLegacyIdentity(): StoredDeviceSecretIdentity {
     if (!safeStorage.isEncryptionAvailable())
       throw new Error('The system keychain is unavailable, so this device cannot receive secrets');
     const identity = generateIdentity();
@@ -165,8 +175,26 @@ export default class DeviceSecretSrv extends ServiceModule implements ServiceLif
     return stored;
   }
 
+  /**
+   * The signing identity for this device, as a key pair.
+   *
+   * Prefers one identity per machine, held in a keychain group LobeHub and Lobot share
+   * (`@lobechat/electron-mac-keychain`): read it, and on first use migrate this app's old per-app
+   * seed or generate one — `addSeed` never overwrites, so the first app to run wins the group and
+   * the other re-reads the winner. Where the build is not signed for that group (or is not
+   * macOS) it falls back to the per-app `safeStorage` identity, unchanged.
+   */
   private loadIdentity(): AscIdentityKeyPair {
-    const stored = this.storedIdentity() ?? this.createIdentity();
+    let shared = sharedKeychain.readSeed();
+    if (shared.state === 'empty') {
+      sharedKeychain.addSeed(this.legacySeed() ?? generateIdentity().secretKey);
+      // Read back rather than trust ours: the other app may have stored one first.
+      shared = sharedKeychain.readSeed();
+      if (shared.state !== 'found') throw new Error('The shared device identity was not stored');
+    }
+    if (shared.state === 'found') return identityFromSeed(new Uint8Array(shared.seed));
+
+    const stored = this.storedIdentity() ?? this.createLegacyIdentity();
     const seed = fromBase64Url(
       safeStorage.decryptString(Buffer.from(stored.wrappedSeed, 'base64')),
     );
@@ -182,21 +210,26 @@ export default class DeviceSecretSrv extends ServiceModule implements ServiceLif
 
   /** The identity a person's client pins for this device; creates it on first use. */
   getIdentity(): DeviceSecretIdentity {
-    const stored = this.storedIdentity() ?? this.createIdentity();
+    const { publicKey } = this.loadIdentity();
     return {
       ...this.profile(),
-      identityKeyFp: fingerprintIdentityKey(stored.publicKey),
-      identityPublicKey: stored.publicKey,
+      identityKeyFp: fingerprintIdentityKey(publicKey),
+      identityPublicKey: publicKey,
     };
   }
 
   /**
    * Replace the identity and drop every pending request and held secret. Clients that pinned the
-   * old fingerprint refuse the new one until the person confirms it again.
+   * old fingerprint refuse the new one until the person confirms it again. On a machine that shares
+   * the key, this replaces the one identity both apps use.
    */
   rotateIdentity(): DeviceSecretIdentity {
     this.executor.clear();
-    this.createIdentity();
+    if (sharedKeychain.readSeed().state === 'unavailable') {
+      this.createLegacyIdentity();
+    } else {
+      sharedKeychain.writeSeed(generateIdentity().secretKey);
+    }
     return this.getIdentity();
   }
 

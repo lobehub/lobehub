@@ -98,6 +98,9 @@ importers:
       '@lobechat/electron-client-ipc':
         specifier: workspace:*
         version: link:../../packages/electron-client-ipc
+      '@lobechat/electron-mac-keychain':
+        specifier: workspace:*
+        version: link:../../packages/electron-mac-keychain
       '@lobechat/electron-mac-notifications':
         specifier: workspace:*
         version: link:../../packages/electron-mac-notifications
@@ -481,6 +484,19 @@ importers:
       electron:
         specifier: ^43.2.0
         version: 43.7.7(supports-color@9.4.0)
+
+  ../../packages/electron-mac-keychain:
+    dependencies:
+      '@lobechat/napi-loader':
+        specifier: workspace:*
+        version: link:../napi-loader
+    devDependencies:
+      node-addon-api:
+        specifier: ^8.5.0
+        version: 8.9.2
+      node-gyp:
+        specifier: ^12.4.0
+        version: 12.4.0
 
   ../../packages/electron-mac-notifications:
     dependencies:

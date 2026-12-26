@@ -1,4 +1,5 @@
 import { generateClientKey, sealSecret, utf8Encode } from '@lobechat/secret-channel';
+import { safeStorage } from 'electron';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { App } from '@/core/App';
@@ -7,7 +8,8 @@ import { LocalTermError } from '@/modules/deviceSecret/localTerm';
 
 import DeviceSecretSrv from '../deviceSecretSrv';
 
-const { localTerms, messageBox, platform, terminals } = vi.hoisted(() => ({
+const { keychain, localTerms, messageBox, platform, terminals } = vi.hoisted(() => ({
+  keychain: { addSeed: vi.fn(), readSeed: vi.fn(), writeSeed: vi.fn() },
   localTerms: { findSession: vi.fn(), send: vi.fn() },
   messageBox: vi.fn(),
   platform: {
@@ -19,6 +21,7 @@ const { localTerms, messageBox, platform, terminals } = vi.hoisted(() => ({
   terminals: { livePid: vi.fn(), writeBytes: vi.fn() },
 }));
 
+vi.mock('@lobechat/electron-mac-keychain', () => keychain);
 vi.mock('electron', () => ({
   dialog: { showMessageBox: messageBox },
   safeStorage: {
@@ -62,6 +65,7 @@ const safariField = {
 describe('DeviceSecretSrv', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    keychain.readSeed.mockReturnValue({ state: 'unavailable' });
     platform.hasAccessibilityAccess.mockReturnValue(true);
     terminals.livePid.mockReturnValue(42);
     localTerms.findSession.mockRejectedValue(new LocalTermError('not_found', 'none'));
@@ -77,6 +81,63 @@ describe('DeviceSecretSrv', () => {
     expect(identity.identityKeyFp).toMatch(/^SHA256:/);
     expect(Buffer.from(stored.wrappedSeed, 'base64').toString()).toMatch(/^wrapped:/);
     expect(service.getIdentity().identityKeyFp).toBe(identity.identityKeyFp);
+  });
+
+  describe('the identity shared with the other app on this machine', () => {
+    /** One keychain group, as both apps see it. */
+    const shareKeychain = () => {
+      let stored: Uint8Array | undefined;
+      keychain.readSeed.mockImplementation(() =>
+        stored ? { seed: Buffer.from(stored), state: 'found' } : { state: 'empty' },
+      );
+      keychain.addSeed.mockImplementation((seed: Uint8Array) => {
+        stored ??= Uint8Array.from(seed);
+      });
+      keychain.writeSeed.mockImplementation((seed: Uint8Array) => {
+        stored = Uint8Array.from(seed);
+      });
+    };
+
+    it('gives both apps one fingerprint, before and after a rotation', () => {
+      shareKeychain();
+      const first = createService().service;
+      const second = createService().service;
+      const before = first.getIdentity().identityKeyFp;
+      expect(second.getIdentity().identityKeyFp).toBe(before);
+
+      const rotated = first.rotateIdentity().identityKeyFp;
+      expect(rotated).not.toBe(before);
+      expect(second.getIdentity().identityKeyFp).toBe(rotated);
+    });
+
+    it('moves the per-app identity into the shared keychain, so existing pins keep working', () => {
+      const { service } = createService();
+      const before = service.getIdentity().identityKeyFp;
+      shareKeychain();
+      expect(service.getIdentity().identityKeyFp).toBe(before);
+      expect(createService().service.getIdentity().identityKeyFp).toBe(before);
+    });
+
+    it('fails instead of replacing a per-app identity it cannot decrypt', () => {
+      const { service } = createService();
+      service.getIdentity();
+      shareKeychain();
+      vi.spyOn(safeStorage, 'decryptString').mockImplementationOnce(() => {
+        throw new Error('cannot decrypt');
+      });
+      expect(() => service.getIdentity()).toThrow('cannot decrypt');
+      expect(keychain.addSeed).not.toHaveBeenCalled();
+    });
+
+    it('fails instead of taking another identity when the shared keychain cannot be read', () => {
+      const { service, store } = createService();
+      keychain.readSeed.mockImplementation(() => {
+        throw new Error('OSStatus -25308');
+      });
+      expect(() => service.getIdentity()).toThrow(/-25308/);
+      expect(() => service.rotateIdentity()).toThrow(/-25308/);
+      expect(store.has('deviceSecretIdentity')).toBe(false);
+    });
   });
 
   it('asks for a sudo password bound to the command, then types it once with Enter', async () => {
