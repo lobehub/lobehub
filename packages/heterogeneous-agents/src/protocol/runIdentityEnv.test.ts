@@ -7,6 +7,7 @@ describe('stripInheritedRunIdentity', () => {
     const env = {
       HOME: '/home/u',
       LOBEHUB_AGENT_ID: 'agt',
+      LOBEHUB_ANTIGRAVITY_GEMINI_DIR: '/tmp/store/antigravity/relay-gemini',
       LOBEHUB_ASSISTANT_MESSAGE_ID: 'msg',
       LOBEHUB_JWT: 'launcher-token',
       LOBEHUB_JWT_FILE: '/tmp/ancestor/jwt',
