@@ -459,6 +459,8 @@ export const createServerContextFactProviders = ({
                     builtinModels,
                     model: model.id,
                     provider: model.providerId,
+                    serverModels:
+                      aiProvider[model.providerId as keyof typeof aiProvider]?.serverModelLists,
                     userAbilities: model.abilities,
                   }),
                 },
