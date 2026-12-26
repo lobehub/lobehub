@@ -42,8 +42,13 @@ const responseError = (error: unknown): ResponseError => {
   if (error instanceof ClientToolResumeError)
     return { code: 'invalid_request_error', message: error.message };
 
-  const { type } = normalizeChatMessageError(error);
-  const spec = getErrorCodeSpec(String(type));
+  const { code, type } = normalizeChatMessageError(error);
+  let spec = getErrorCodeSpec(String(type));
+  // Admission refusals keep their HTTP status as the type and carry the classification in code.
+  if (!spec && String(type) === '403' && typeof code === 'string') {
+    const refusal = getErrorCodeSpec(code);
+    if (refusal?.httpStatus === 403) spec = refusal;
+  }
   if (type === 429 || spec?.httpStatus === 429)
     return { code: 'rate_limit_error', message: spec?.description ?? 'Rate limit exceeded.' };
   if (!spec || spec.isFallback)

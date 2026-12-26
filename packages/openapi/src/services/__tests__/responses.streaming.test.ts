@@ -120,6 +120,39 @@ describe('ResponsesService.createStreamingResponse', () => {
     return events;
   };
 
+  it.each([
+    { body: { tier: 'pro' }, message: /plan/i, stream: false },
+    { body: { reason: 'not_onboarded' }, message: /onboarding/i, stream: true },
+  ])(
+    'reports the classified reason for a 403 (stream=$stream)',
+    async ({ body, message, stream }) => {
+      const error = { body, message: 'private provider details', type: 403 };
+      if (stream) executeSyncMock.mockRejectedValue(error);
+      else executeSyncMock.mockResolvedValue({ error, messages: history, status: 'error' });
+
+      const response = stream
+        ? (await streamEvents()).at(-1)?.response
+        : await buildService().createResponse(params);
+      expect(response.error).toEqual({
+        code: 'model_error',
+        message: expect.stringMatching(message),
+      });
+      expect(JSON.stringify(response)).not.toContain('private provider details');
+    },
+  );
+
+  it.each([{ code: 'RateLimitExceeded' }, { code: ['PlanModelNotIncluded'] }])(
+    'ignores a mismatched or invalid 403 code ($code)',
+    async ({ code }) => {
+      executeSyncMock.mockRejectedValue({ code, message: 'private provider details', type: 403 });
+      const response = await buildService().createResponse(params);
+      expect(response.error).toEqual({
+        code: 'server_error',
+        message: 'The request could not be completed.',
+      });
+    },
+  );
+
   it.each([false, true])(
     'reports a failed run without provider details (stream=%s)',
     async (stream) => {
