@@ -61,6 +61,8 @@ The main server uses the service when `OIDC_SERVICE_URL` and `OIDC_SERVICE_TOKEN
 
 With a domain of its own, also give the main server `OIDC_PUBLIC_URL`, the same as here. It tells LobeHub's desktop app and CLI in the global config (`oidcPublicUrl`), which then sign in and renew at that address without the detour through `/oidc` of the main server. That one keeps working for older versions and for everybody else.
 
+OAuth apps that users create still use the issuer below `APP_URL`. To give new ones the address of this service, set `OAUTH_APP_ISSUER_SINCE` on the main server to the current time, such as `2027-01-31T08:00:00Z`. Apps created since then are refused at the old address, apps from before work at both. Do not change the time later.
+
 The other way, services call the main server with ConnectRPC on a port of its own. Set `INTERNAL_RPC_PORT` there, such as `3313`, and `INTERNAL_RPC_TOKENS`, which names the callers in the form of `OIDC_SERVICE_TOKENS`. Without the port the main server does not answer them at all, and this service cannot work. Do not expose the port. What it serves, and to whom, is listed in [`internal-rpc`](../apps/server/src/router-hono/internal-rpc/index.ts).
 
 This service also signs all internal tokens, once the main server has `OIDC_SERVICE_URL`. Without it the main server signs them itself, with the same keys and claims, so either can take over at any time. The types are in [`oidc/tokens/types.go`](oidc/tokens/types.go). The service has to know a type before the main server asks for it: deploy a new one here first. No token is valid for more than a day, whatever `INTERNAL_JWT_EXPIRATION` says.

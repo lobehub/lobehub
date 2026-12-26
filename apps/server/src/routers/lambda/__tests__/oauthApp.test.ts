@@ -39,8 +39,8 @@ vi.mock('@/database/models/oidcClient', () => ({
   }),
 }));
 
-const { mockAppIssuer, mockFlags, mockIssueRegistrationToken } = vi.hoisted(() => ({
-  mockAppIssuer: vi.fn(),
+const { mockAuthEnv, mockFlags, mockIssueRegistrationToken } = vi.hoisted(() => ({
+  mockAuthEnv: {} as { OAUTH_APP_ISSUER_SINCE?: Date; OIDC_PUBLIC_URL?: string },
   mockFlags: vi.fn(),
   mockIssueRegistrationToken: vi.fn(),
 }));
@@ -50,11 +50,9 @@ vi.mock('@/libs/oidc-provider/openPlatform', () => ({
   issueRegistrationToken: mockIssueRegistrationToken,
 }));
 
-vi.mock('@/server/services/edgeConfig', () => ({
-  EdgeConfig: class {
-    static isEnabled = () => true;
-    getValue = mockAppIssuer;
-  },
+vi.mock('@/envs/auth', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  authEnv: mockAuthEnv,
 }));
 
 const offFlags = {
@@ -81,7 +79,8 @@ describe('oauthAppRouter', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockAppIssuer.mockResolvedValue(undefined);
+    mockAuthEnv.OAUTH_APP_ISSUER_SINCE = undefined;
+    mockAuthEnv.OIDC_PUBLIC_URL = 'https://id.example.com/';
     mockCreate.mockResolvedValue({ client: { ...webApp, clientSecret: null } });
   });
 
@@ -223,27 +222,16 @@ describe('oauthAppRouter', () => {
       return listed;
     };
 
-    beforeEach(() => {
-      vi.spyOn(console, 'error').mockImplementation(() => {});
-    });
-
-    it('is the configured one only for apps created since it is', async () => {
-      mockAppIssuer.mockResolvedValue({ enabled: true, issuer, since: '2026-12-25T00:00:00Z' });
+    it('is that of the OIDC service only for apps created since the set time', async () => {
+      mockAuthEnv.OAUTH_APP_ISSUER_SINCE = created.createdAt;
       await expect(shown()).resolves.toEqual([atAppUrl, issuer]);
-      expect(mockAppIssuer).toHaveBeenCalledWith('oauth_app_issuer');
     });
 
-    it.each([
-      ['not set', undefined],
-      ['switched off', { enabled: false, issuer, since: '2026-01-01T00:00:00Z' }],
-      ['broken', { enabled: true, issuer: 'http://localhost', since: 'yesterday' }],
-    ])('is the one at APP_URL while the item is %s', async (_, value) => {
-      mockAppIssuer.mockResolvedValue(value);
+    it('is the one at APP_URL without a time, or without an address of the service', async () => {
       await expect(shown()).resolves.toEqual([atAppUrl, atAppUrl]);
-    });
 
-    it('does not keep an app from its owner when the item cannot be read', async () => {
-      mockAppIssuer.mockRejectedValue(new Error('down'));
+      mockAuthEnv.OAUTH_APP_ISSUER_SINCE = created.createdAt;
+      mockAuthEnv.OIDC_PUBLIC_URL = undefined;
       await expect(shown()).resolves.toEqual([atAppUrl, atAppUrl]);
     });
 
@@ -252,13 +240,9 @@ describe('oauthAppRouter', () => {
       const at = (offset: number) => new Date(Date.now() + offset);
       const app = { ...webApp, createdAt: at(-2 * HOUR), issuerMigratedAt: null };
       const moved = { ...app, issuerMigratedAt: at(0) };
-      const configure = (since: Date, changes = {}) =>
-        mockAppIssuer.mockResolvedValue({
-          enabled: true,
-          issuer,
-          since: since.toISOString(),
-          ...changes,
-        });
+      const configure = (since?: Date) => {
+        mockAuthEnv.OAUTH_APP_ISSUER_SINCE = since;
+      };
       const migrate = () => caller().markIssuerMigrated({ id: 'lca_app' });
       const read = () => caller().getById({ id: 'lca_app' });
 
@@ -279,12 +263,12 @@ describe('oauthAppRouter', () => {
         expect(mockMarkIssuerMigrated).not.toHaveBeenCalled();
       });
 
-      // The mark would cut the app off later, when somebody switches the item on.
+      // The mark would cut the app off later, when somebody sets the time.
       it.each([
-        ['is switched off', at(-HOUR), { enabled: false }],
-        ['is not in effect yet', at(HOUR), {}],
-      ])('is refused while the item %s', async (_, since, changes) => {
-        configure(since, changes);
+        ['is not set', undefined],
+        ['is still to come', at(HOUR)],
+      ])('is refused while the time %s', async (_, since) => {
+        configure(since);
         mockFindById.mockResolvedValue(app);
         expect((await read())?.nextIssuer).toBeUndefined();
         await expect(migrate()).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });

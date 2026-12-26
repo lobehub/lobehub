@@ -10,9 +10,6 @@ import * as requestScopeModule from '@/server/utils/requestScope';
 
 import { type Browser, USER_COOKIE } from './browser';
 
-/** The items of Edge Config, for every main service of a test. */
-export const edgeConfig: Record<string, unknown> = {};
-
 const getSession = async ({ headers }: { headers: Headers }) => {
   const id = parse(headers.get('cookie') ?? '')[USER_COOKIE];
   return id ? { session: { createdAt: new Date() }, user: { id } } : null;
@@ -38,12 +35,6 @@ export const startMainService = async (
     getServerDB: async () => db,
     getServerDBInstance: () => db,
   }));
-  vi.doMock('@/server/services/edgeConfig', () => ({
-    EdgeConfig: class {
-      static isEnabled = () => true;
-      getValue = async (key: string) => edgeConfig[key];
-    },
-  }));
   vi.unstubAllEnvs(); // A service that was started before has other settings.
   for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
 
@@ -60,6 +51,7 @@ export const startMainService = async (
   const { createStandaloneServer } = await import('@/server/router-hono/standaloneServer');
   const { OIDCService } = await import('@/server/services/oidc');
   const { oauthAppStore } = await import('@/server/services/oidc/apps');
+  const { authEnv } = await import('@/envs/auth');
   const internalTokens = await import('@/libs/trpc/utils/internalJwt');
   const loginTokens = await import('@/libs/oidc-provider/jwt');
   const { revokeOIDCArtifactsByUserId } = await import('@/libs/oidc-provider/access-control');
@@ -113,6 +105,10 @@ export const startMainService = async (
     /** What happens when a user is banned or signs out everywhere. */
     revokeUser: (userId: string) => revokeOIDCArtifactsByUserId(db, userId),
     origin,
+    /** Sets `OAUTH_APP_ISSUER_SINCE` of the running service. */
+    setAppIssuerSince: (since?: Date) => {
+      Object.assign(authEnv, { OAUTH_APP_ISSUER_SINCE: since });
+    },
   };
 };
 

@@ -35,6 +35,7 @@ export const startServices = async (
     ...env,
     INTERNAL_RPC_PORT: '3313',
     INTERNAL_RPC_TOKENS: `oidc=${HOST_TOKEN}`,
+    OIDC_PUBLIC_URL: DIRECT_URL,
     OIDC_SERVICE_TOKEN: SERVICE_TOKEN,
     OIDC_SERVICE_URL: `http://127.0.0.1:${port}`,
   });

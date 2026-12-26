@@ -65,7 +65,7 @@ const forwardedHeaders = async (req: RouteRequest, token: string) => {
     }),
   );
 
-  const refusedSince = await appsRefusedSince();
+  const refusedSince = appsRefusedSince();
   if (refusedSince) headers.set(APPS_BEFORE_HEADER, refusedSince.toISOString());
 
   const cookie = req.headers.get('cookie');

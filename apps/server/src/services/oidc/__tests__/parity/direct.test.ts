@@ -17,7 +17,6 @@ import {
   type Tokens,
   tokensOf,
 } from './flows';
-import { edgeConfig } from './mainService';
 import { openPerson, type Person } from './person';
 import { APP_URL, DIRECT_URL, type Services, startServices } from './services';
 
@@ -492,13 +491,12 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
       error: 'unauthorized_client',
       error_description: `this app has to use the issuer ${DIRECT_URL}`,
     };
-    const item = { enabled: true, issuer: DIRECT_URL, since: at(-HOUR) };
 
     try {
       await createdAt(0);
       expect(await starts()).toBe('started');
 
-      edgeConfig.oauth_app_issuer = item;
+      running.main.setAppIssuerSince(new Date(at(-HOUR)));
       expect(await starts()).toBe(refused.error);
       expect(await redeems()).toEqual(refused);
       expect(issuerOf(await signIn(person))).toBe(DIRECT_URL);
@@ -512,10 +510,10 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
       expect(await startDevice(person.web)).toMatchObject({ user_code: expect.any(String) });
 
       await createdAt(0);
-      edgeConfig.oauth_app_issuer = { ...item, enabled: false };
+      running.main.setAppIssuerSince();
       expect(await starts()).toBe('started');
     } finally {
-      delete edgeConfig.oauth_app_issuer;
+      running.main.setAppIssuerSince();
     }
   });
 
@@ -530,11 +528,7 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
         form: { ...app, grant_type: 'refresh_token', refresh_token },
       });
     await pool.query("UPDATE oidc_clients SET created_at = now() - interval '2 hours'");
-    edgeConfig.oauth_app_issuer = {
-      enabled: true,
-      issuer: DIRECT_URL,
-      since: new Date(Date.now() - HOUR).toISOString(),
-    };
+    running.main.setAppIssuerSince(new Date(Date.now() - HOUR));
     try {
       let earlier = tokensOf(await redeem(person.web, await codeAtMain(person), app));
       // The old version sends the user off and the new one gets the answer.
@@ -560,7 +554,7 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
       expect(issuerOf(later)).toBe(DIRECT_URL);
       expect(decodeJwt(later.id_token).sub).toBe(decodeJwt(earlier.id_token).sub);
     } finally {
-      delete edgeConfig.oauth_app_issuer;
+      running.main.setAppIssuerSince();
     }
   });
 
@@ -574,11 +568,7 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
     });
     const client = { client_id: 'lca_device', scope: 'openid profile' };
     const { direct, web } = openBrowser('user_a');
-    edgeConfig.oauth_app_issuer = {
-      enabled: true,
-      issuer: DIRECT_URL,
-      since: new Date(Date.now() - 3_600_000).toISOString(),
-    };
+    running.main.setAppIssuerSince(new Date(Date.now() - 3_600_000));
     try {
       const { body } = await direct.send('/device/auth', { form: client });
       const { device_code, user_code } = body as { device_code: string; user_code: string };
@@ -593,7 +583,7 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
         error: 'unauthorized_client',
       });
     } finally {
-      delete edgeConfig.oauth_app_issuer;
+      running.main.setAppIssuerSince();
     }
   });
 
@@ -620,11 +610,7 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
       json: { client_name: 'App', redirect_uris: [REDIRECT] },
     };
     const { direct, web } = openBrowser();
-    edgeConfig.oauth_app_issuer = {
-      enabled: true,
-      issuer: DIRECT_URL,
-      since: new Date(Date.now() - 1000).toISOString(),
-    };
+    running.main.setAppIssuerSince(new Date(Date.now() - 1000));
     try {
       expect((await web.send('/oidc/reg', metadata)).body).toEqual({
         error: 'unauthorized_client',
@@ -633,7 +619,7 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
       // The token is not used up.
       expect(await direct.send('/reg', metadata)).toMatchObject({ status: 201 });
     } finally {
-      delete edgeConfig.oauth_app_issuer;
+      running.main.setAppIssuerSince();
     }
   });
 

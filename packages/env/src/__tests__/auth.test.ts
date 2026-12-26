@@ -47,6 +47,16 @@ describe('getAuthConfig', () => {
     },
   );
 
+  it('reads OAUTH_APP_ISSUER_SINCE as a moment', async () => {
+    const { getAuthConfig } = await import('../auth');
+    vi.stubEnv('OAUTH_APP_ISSUER_SINCE', '2026-12-25T13:10:43+08:00');
+    expect(getAuthConfig().OAUTH_APP_ISSUER_SINCE).toEqual(new Date('2026-12-25T05:10:43Z'));
+
+    // It would be another moment on every server.
+    vi.stubEnv('OAUTH_APP_ISSUER_SINCE', '2026-12-25T13:10:43');
+    expect(() => getAuthConfig()).toThrow();
+  });
+
   it('takes OIDC_SERVICE_TOKEN only when a header can carry it', async () => {
     const token = 'a'.repeat(32);
     // A file with the secret often ends with a line break.
