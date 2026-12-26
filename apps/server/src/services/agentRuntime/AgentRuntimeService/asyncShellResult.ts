@@ -304,6 +304,11 @@ export async function completeDeferredShell(
 
   const exitCode = (result.state as { exitCode?: unknown } | undefined)?.exitCode;
   const timedOut = reason === 'timeout';
+  // The device also reports a command that is still running but went quiet
+  // (`state.idle`), so the run resumes instead of waiting out the deadline on
+  // a prompt. The command lives on: its background task stays running.
+  const stillRunning =
+    !timedOut && (result.state as { running?: unknown } | undefined)?.running === true;
   const failed =
     timedOut ||
     result.success === false ||
@@ -333,7 +338,8 @@ export async function completeDeferredShell(
       finishedAt: new Date().toISOString(),
       status: failed ? 'error' : 'completed',
       ...(pluginState.backgroundTask &&
-        !timedOut && {
+        !timedOut &&
+        !stillRunning && {
           backgroundTask: settleShellBackgroundTask(pluginState.backgroundTask, {
             ...observeCommandOutput({ ...result.state, error: result.error?.message }),
             running: false,

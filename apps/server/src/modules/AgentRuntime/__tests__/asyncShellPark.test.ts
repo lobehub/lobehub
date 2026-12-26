@@ -119,6 +119,12 @@ describe('parkAsyncShell', () => {
     // An older device (or a gateway that did not relay the registration) never
     // reports back: parking would leave the run waiting for its timeout.
     ['the device is not watching the command', { commandId: 'sh-3', running: true }],
+    // Went quiet inside its wait window — likely a prompt only the model can
+    // answer, so it must see the shell rather than wait out the deadline.
+    [
+      'the command went quiet and may be waiting for input',
+      { commandId: 'sh-3', completionWatch: true, idle: true, running: true },
+    ],
   ])('does not park when %s', async (_label, resultState) => {
     const { ctx, create } = buildCtx();
 
