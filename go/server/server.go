@@ -193,12 +193,21 @@ func New(slots business.Slots, config Config, pool *pgxpool.Pool) (*Handlers, er
 		return nil, err
 	}
 
-	sets := []jose.JSONWebKeySet{config.Provider.Deployment.Keys.Public(), registry.Keys()}
+	deployment := config.Provider.Deployment.Keys.Public()
+	var logins jose.JSONWebKeySet
 	for _, it := range oidc.Issuers() {
-		sets = append(sets, it.Keys.Public())
+		if logins, err = keys.Merge(logins, it.Keys.Public()); err != nil {
+			return nil, err
+		}
 	}
-	if _, err := keys.Merge(sets...); err != nil {
+	if _, err := keys.Merge(deployment, registry.Keys(), logins); err != nil {
 		return nil, err
+	}
+	// The main service takes the keys that GetInternalKeys and GetLoginKeys both
+	// return for the deployment's own, and trusts only those for tokens that do not
+	// say what they are (src/libs/oidc-provider/tokenKeys.ts).
+	if !keys.Covers(logins, deployment) || !keys.Covers(registry.Keys(), deployment) {
+		return nil, errors.New("a login issuer and the internal tokens have to keep the keys of JWKS_KEY")
 	}
 
 	internal, forwarded, public := http.NewServeMux(), http.NewServeMux(), http.NewServeMux()

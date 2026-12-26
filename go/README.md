@@ -67,7 +67,9 @@ The other way, services call the main server with ConnectRPC on a port of its ow
 
 This service also signs all internal tokens, once the main server has `OIDC_SERVICE_URL`. Without it the main server signs them itself, with the same keys and claims, so either can take over at any time. The types are in [`oidc/tokens/types.go`](oidc/tokens/types.go). The service has to know a type before the main server asks for it: deploy a new one here first. No token is valid for more than a day, whatever `INTERNAL_JWT_EXPIRATION` says.
 
-To change a key, first add the new one behind the old one in `JWKS_KEY`, everywhere, and let it run for ten minutes, so that whoever checks tokens has it. Then put it first: the first key signs, the others only verify. Remove the old one when its last token has expired.
+The main server gets the public keys from here too, instead of reading `JWKS_KEY`, and keeps them in memory: it goes on checking tokens when this service does not answer, unless it has just started. It asks again every ten minutes, and when a token names a key it does not know. Keep `JWKS_KEY` there while you may want to go back to the provider in Node.
+
+To change a key, first add the new one behind the old one in `JWKS_KEY`, everywhere, and let it run for a quarter of an hour, so that whoever checks tokens has it. Then put it first: the first key signs, the others only verify. Remove the old one when its last token has expired.
 
 `GET /healthz` answers while the process runs, `GET /readyz` when the database answers too.
 
