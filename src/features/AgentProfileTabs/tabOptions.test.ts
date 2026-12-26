@@ -15,6 +15,7 @@ vi.mock('@/business/client/agentProfileTabs', () => ({ businessAgentProfileTabs:
 const labels = {
   'automations': 'tab.automations',
   'channel': 'tab.integration',
+  'character': 'agentTab.character',
   'credentials': 'creds.agent.title',
   'deliveries': 'tab.deliveries',
   'engine': 'tab.engine',
@@ -108,6 +109,7 @@ describe('getAgentProfileTab', () => {
     ['/acme/agent/agt_1/deliveries', 'deliveries'],
     ['/agent/agt_1/webhook', 'webhook'],
     ['/acme/agent/agt_1/inbox', 'inbox'],
+    ['/acme/agent/agt_1/character', 'character'],
     ['/acme/agent/agt_1/opening', 'opening'],
     ['/agent/agt_1/graph', 'graph'],
     ['/acme/agent/agt_1/knowledge/documents', 'knowledge'],
@@ -645,6 +647,22 @@ describe('opening and graph tabs', () => {
     heterogeneous: false,
   };
 
+  it('puts the character card first under Shape', () => {
+    const groups = groupAgentProfileTabOptions(
+      buildAgentProfileTabOptions({
+        ...base,
+        active: 'profile',
+        canConfigure: true,
+        characterSupported: true,
+        openingSupported: true,
+      }),
+    );
+
+    expect(
+      groups.find((group) => group.key === 'shape')?.options.map((option) => option.value),
+    ).toEqual(['character', 'instruction', 'knowledge', 'opening']);
+  });
+
   it('lists opening under Shape and graph under its own Advanced section', () => {
     const groups = groupAgentProfileTabOptions(
       buildAgentProfileTabOptions({
@@ -699,6 +717,8 @@ describe('opening and graph tabs', () => {
   it.each([
     ['opening', { canConfigure: false, openingSupported: true }],
     ['opening', { canConfigure: true, openingSupported: false }],
+    ['character', { canConfigure: false, characterSupported: true }],
+    ['character', { canConfigure: true, characterSupported: false }],
     ['graph', { canConfigure: false, graphSupported: true }],
     ['graph', { canConfigure: true, graphSupported: false }],
   ] as const)('leaves %s out when its gate is closed', (tab, gate) => {
@@ -707,9 +727,12 @@ describe('opening and graph tabs', () => {
     expect(options.map((option) => option.value)).not.toContain(tab);
   });
 
-  it.each(['opening', 'graph'] as const)('keeps %s on its own page when gated off', (active) => {
-    const options = buildAgentProfileTabOptions({ ...base, active, canConfigure: false });
+  it.each(['character', 'opening', 'graph'] as const)(
+    'keeps %s on its own page when gated off',
+    (active) => {
+      const options = buildAgentProfileTabOptions({ ...base, active, canConfigure: false });
 
-    expect(options.map((option) => option.value)).toContain(active);
-  });
+      expect(options.map((option) => option.value)).toContain(active);
+    },
+  );
 });

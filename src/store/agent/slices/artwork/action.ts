@@ -1,7 +1,17 @@
-import type { AgentArtworkPromptInput } from '@lobechat/prompts';
-import { buildAgentArtworkPrompt } from '@lobechat/prompts';
+import type { AgentArtworkPromptInput, AgentArtworkStyle } from '@lobechat/prompts';
+import {
+  buildAgentArtworkPrompt,
+  buildCharacterSheetPrompt,
+  characterStyleDirectionOf,
+} from '@lobechat/prompts';
+import type { AgentProfile } from '@lobechat/types';
+import { omitBy } from 'es-toolkit/compat';
 
 import { generateArtworkImage } from '@/services/artworkGeneration';
+import {
+  isCharacterTextIncomplete,
+  writeCharacterCardText,
+} from '@/services/artworkGeneration/characterCardText';
 import { generationService } from '@/services/generation';
 import type { StoreSetter } from '@/store/types';
 
@@ -22,6 +32,16 @@ interface GenerateAgentArtworkInput extends AgentArtworkPromptInput {
   finalize?: (url: string) => Promise<string>;
   /** False for companion artwork that is previewed without replacing the avatar or cover. */
   persist?: boolean;
+}
+
+interface GenerateAgentCharacterCardInput {
+  id: string;
+  /** Language the card is written in. */
+  locale: string;
+  /** The agent's own artwork. Without one a new character is designed in `style`. */
+  referenceImageUrl?: string;
+  style: AgentArtworkStyle;
+  styleReferenceImageUrls?: string[];
 }
 
 type Setter = StoreSetter<AgentStore>;
@@ -67,14 +87,42 @@ export class AgentArtworkActionImpl {
     );
   };
 
-  generateAgentArtwork = async (input: GenerateAgentArtworkInput): Promise<string | undefined> => {
-    if (this.#get().agentArtworkGenerationMap[input.id]?.status === 'generating') return;
+  /**
+   * Runs one generation per agent at a time and owns its state on every surface: resolves with
+   * `undefined` when another one is running or this one was cancelled, and throws on failure.
+   */
+  #runGeneration = async <T>(
+    agentId: string,
+    kind: AgentArtworkGenerationState['kind'],
+    run: (job: AgentArtworkGenerationJob) => Promise<T>,
+  ): Promise<T | undefined> => {
+    if (this.#get().agentArtworkGenerationMap[agentId]?.status === 'generating') return;
 
     const job: AgentArtworkGenerationJob = { controller: new AbortController() };
-    this.#generationJobs.set(input.id, job);
-    this.#setGenerationState(input.id, { kind: input.kind, status: 'generating' });
+    this.#generationJobs.set(agentId, job);
+    this.#setGenerationState(agentId, { kind, status: 'generating' });
 
     try {
+      const result = await run(job);
+      this.#setGenerationState(agentId, undefined);
+      return result;
+    } catch (error) {
+      if (job.controller.signal.aborted) return;
+
+      console.error('Failed to generate agent artwork:', error);
+      this.#setGenerationState(agentId, {
+        error: error instanceof Error ? error.message : 'Image generation failed',
+        kind,
+        status: 'error',
+      });
+      throw error;
+    } finally {
+      if (this.#generationJobs.get(agentId) === job) this.#generationJobs.delete(agentId);
+    }
+  };
+
+  generateAgentArtwork = (input: GenerateAgentArtworkInput): Promise<string | undefined> =>
+    this.#runGeneration(input.id, input.kind, async (job) => {
       const url = await generateArtworkImage({
         buildPrompt: (references) => buildAgentArtworkPrompt({ ...input, ...references }),
         composition: input.composition,
@@ -97,25 +145,83 @@ export class AgentArtworkActionImpl {
           input.kind === 'avatar' ? { avatar: savedUrl } : { backgroundColor: savedUrl },
         );
       }
-      this.#setGenerationState(input.id, undefined);
       // Resolves with the generated original even when a finalized copy was
       // saved: callers chain it into the next generation as a reference, where
       // the opaque source reads better than a cut-out with no backdrop.
       return url;
-    } catch (error) {
-      if (job.controller.signal.aborted) return;
+    });
 
-      console.error('Failed to generate agent artwork:', error);
-      this.#setGenerationState(input.id, {
-        error: error instanceof Error ? error.message : 'Image generation failed',
-        kind: input.kind,
-        status: 'error',
-      });
-      throw error;
-    } finally {
-      if (this.#generationJobs.get(input.id) === job) this.#generationJobs.delete(input.id);
-    }
+  /**
+   * Merges into the saved character sheet, which the server replaces as a whole. Reads the current
+   * one at the moment of saving, so a slow generation never writes back text edited meanwhile; an
+   * empty value removes its field.
+   */
+  updateAgentProfileById = async (agentId: string, patch: Partial<AgentProfile>): Promise<void> => {
+    const profile = { ...this.#get().agentMap[agentId]?.profile, ...patch } as AgentProfile;
+
+    await this.#get().updateAgentMetaById(
+      agentId,
+      { profile: omitBy(profile, (value) => value === undefined || value === '') },
+      { rethrow: true },
+    );
   };
+
+  /**
+   * Writes whatever text the character card still lacks, then draws its sheet from that text, so
+   * the habits and objects in the notes are the ones in the picture. Text already there is kept.
+   */
+  generateAgentCharacterCard = ({
+    id,
+    locale,
+    referenceImageUrl,
+    style,
+    styleReferenceImageUrls,
+  }: GenerateAgentCharacterCardInput): Promise<string | undefined> =>
+    this.#runGeneration(id, 'sheet', async (job) => {
+      const { signal } = job.controller;
+      const readAgent = () => {
+        const { description, name, profile, systemRole, title } = this.#get().agentMap[id] ?? {};
+        return {
+          description,
+          name,
+          profile: (profile ?? undefined) as AgentProfile | undefined,
+          systemRole,
+          title,
+        };
+      };
+
+      if (isCharacterTextIncomplete(readAgent().profile)) {
+        const written = await writeCharacterCardText(
+          { ...readAgent(), agentId: id, locale },
+          job.controller,
+        );
+        signal.throwIfAborted();
+        await this.updateAgentProfileById(id, { ...written, ...readAgent().profile });
+      }
+
+      const url = await generateArtworkImage({
+        buildPrompt: (references) =>
+          buildCharacterSheetPrompt({
+            ...readAgent(),
+            ...references,
+            styleDirection: characterStyleDirectionOf(style),
+          }),
+        composition: 'sheet',
+        kind: 'avatar',
+        onGenerationCreated: (generationId) => {
+          job.generationId = generationId;
+        },
+        referenceImageUrl,
+        signal,
+        // References to a look and to the character itself contradict each other.
+        styleReferenceImageUrls: referenceImageUrl ? undefined : styleReferenceImageUrls,
+        topicTitle: 'Agent character sheet',
+      });
+      signal.throwIfAborted();
+      await this.updateAgentProfileById(id, { characterSheet: url });
+
+      return url;
+    });
 }
 
 export type AgentArtworkSliceAction = Pick<AgentArtworkActionImpl, keyof AgentArtworkActionImpl>;

@@ -8,6 +8,7 @@ import {
   agentAutomationsRouteMeta,
   agentChannelDetailRouteMeta,
   agentChannelRouteMeta,
+  agentCharacterRouteMeta,
   agentCredentialsRouteMeta,
   agentDeliveriesRouteMeta,
   agentDocumentsRouteMeta,
@@ -337,6 +338,14 @@ export const agentPageChildren: RouteObject[] = [
     ),
     handle: { meta: routeMeta({ Skeleton: NoRouteSkeleton }) },
     path: 'self-learning/*',
+  },
+  {
+    element: dynamicElement(
+      () => import('@/routes/(main)/agent/character'),
+      'Desktop > Chat > Character Card',
+    ),
+    handle: { meta: agentCharacterRouteMeta },
+    path: 'character',
   },
   {
     element: dynamicElement(

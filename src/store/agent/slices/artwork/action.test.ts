@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { aiChatService } from '@/services/aiChat';
 import { generationService } from '@/services/generation';
 import { generationTopicService } from '@/services/generationTopic';
 import { imageService } from '@/services/image';
@@ -7,6 +8,8 @@ import { getAiInfraStoreState } from '@/store/aiInfra';
 import { AsyncTaskStatus } from '@/types/asyncTask';
 
 import { useAgentStore } from '../../store';
+
+vi.mock('@/services/aiChat', () => ({ aiChatService: { generateJSON: vi.fn() } }));
 
 vi.mock('@/services/generation', () => ({
   generationService: { deleteGeneration: vi.fn(), getGenerationStatus: vi.fn() },
@@ -386,5 +389,122 @@ describe('AgentArtworkAction', () => {
     expect(generationService.deleteGeneration).toHaveBeenCalledWith('generation-1');
     expect(generationService.getGenerationStatus).not.toHaveBeenCalled();
     expect(useAgentStore.getState().agentArtworkGenerationMap?.['agent-a']).toBeUndefined();
+  });
+});
+
+describe('generateAgentCharacterCard', () => {
+  const written = {
+    catchphrase: 'Let me find a counterexample.',
+    gender: 'unknown',
+    mbti: 'ENTP',
+    notes: [{ description: 'Full of labels.', title: 'Notebook' }],
+    zodiac: 'gemini',
+  };
+  const request = {
+    id: 'agent-a',
+    locale: 'en-US',
+    referenceImageUrl: 'https://example.com/avatar.png',
+    style: 'anime' as const,
+  };
+  const sentPrompt = () => {
+    const [params] = vi.mocked(imageService.createImage).mock.calls[0];
+    return (params.params as { prompt: string }).prompt;
+  };
+
+  beforeEach(() => {
+    vi.mocked(aiChatService.generateJSON).mockResolvedValue({
+      data: written,
+      tracingId: 'trace-1',
+    });
+    vi.mocked(generationTopicService.createTopic).mockResolvedValue('topic-1');
+    vi.mocked(imageService.createImage).mockResolvedValue({
+      data: { generations: [{ asyncTaskId: 'task-1', id: 'generation-1' }] },
+      success: true,
+    } as never);
+    vi.mocked(generationService.getGenerationStatus).mockResolvedValue({
+      generation: { asset: { url: 'https://example.com/sheet.webp' } },
+      status: AsyncTaskStatus.Success,
+    } as never);
+    useAgentStore.setState({
+      agentMap: { 'agent-a': { name: 'Coco', profile: { mbti: 'INTJ' } } },
+      updateAgentMetaById: vi.fn(async (id: string, meta: object) => {
+        useAgentStore.setState((s) => ({
+          agentMap: { ...s.agentMap, [id]: { ...s.agentMap[id], ...meta } },
+        }));
+      }),
+    });
+  });
+
+  it('writes the missing text, draws the sheet from it and keeps what was there', async () => {
+    await useAgentStore.getState().generateAgentCharacterCard(request);
+
+    expect(sentPrompt()).toContain('Notebook: Full of labels.');
+    expect(useAgentStore.getState().agentMap['agent-a']?.profile).toEqual({
+      catchphrase: written.catchphrase,
+      characterNotes: written.notes,
+      characterSheet: 'https://example.com/sheet.webp',
+      mbti: 'INTJ',
+      zodiac: 'gemini',
+    });
+    expect(useAgentStore.getState().agentArtworkGenerationMap).toEqual({});
+  });
+
+  it('only redraws when the text is complete', async () => {
+    useAgentStore.setState({
+      agentMap: {
+        'agent-a': {
+          profile: {
+            catchphrase: 'Mine',
+            characterNotes: [{ description: 'Red.', title: 'Scarf' }],
+            mbti: 'INTJ',
+            zodiac: 'leo',
+          },
+        },
+      },
+    });
+
+    await useAgentStore.getState().generateAgentCharacterCard(request);
+
+    expect(aiChatService.generateJSON).not.toHaveBeenCalled();
+    expect(sentPrompt()).toContain('Scarf: Red.');
+  });
+
+  it('keeps text edited while the sheet was being drawn', async () => {
+    vi.mocked(generationService.getGenerationStatus).mockImplementationOnce(async () => {
+      await useAgentStore
+        .getState()
+        .updateAgentProfileById('agent-a', { catchphrase: 'Edited', mbti: undefined });
+      return {
+        generation: { asset: { url: 'https://example.com/sheet.webp' } },
+        status: AsyncTaskStatus.Success,
+      } as never;
+    });
+
+    await useAgentStore.getState().generateAgentCharacterCard(request);
+
+    const profile = useAgentStore.getState().agentMap['agent-a']?.profile;
+    expect(profile).toMatchObject({
+      catchphrase: 'Edited',
+      characterSheet: 'https://example.com/sheet.webp',
+    });
+    expect(profile).not.toHaveProperty('mbti');
+  });
+
+  it('keeps the written text when the drawing fails, so a retry only draws', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(imageService.createImage).mockRejectedValueOnce(new Error('No quota'));
+
+    await expect(useAgentStore.getState().generateAgentCharacterCard(request)).rejects.toThrow(
+      'No quota',
+    );
+
+    expect(useAgentStore.getState().agentMap['agent-a']?.profile?.catchphrase).toBe(
+      written.catchphrase,
+    );
+    expect(useAgentStore.getState().agentArtworkGenerationMap['agent-a']).toEqual({
+      error: 'No quota',
+      kind: 'sheet',
+      status: 'error',
+    });
   });
 });
