@@ -1,1 +1,1 @@
-export { default } from '@/features/SkillSync/SkillSyncPage';
+export { default } from '@/features/SkillCenter/SyncPage';

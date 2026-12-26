@@ -30,10 +30,12 @@ import {
   createLibraryRouteMeta,
 } from '@/features/ResourceManager/routeMeta';
 import {
-  librarySkillRouteMeta,
-  localSkillRouteMeta,
+  assistantSkillsRouteMeta,
+  localAgentSkillsRouteMeta,
+  skillInstallRouteMeta,
+  skillLibraryRouteMeta,
   skillSyncRouteMeta,
-} from '@/features/SkillSync/routeMeta';
+} from '@/features/SkillCenter/routeMeta';
 import { docsPageLoader } from '@/spa/router/docsPageLoader';
 import { libraryTreeLoader } from '@/spa/router/libraryTreeLoader';
 import { routeMeta } from '@/spa/router/routeMeta';
@@ -325,43 +327,30 @@ export const resourceRoute: RouteObject = {
  * root, workspace and mobile route trees.
  */
 /**
- * Where skills are managed. `/skills/:id` is an agent-owned skill, the link skill
- * authoring hands out; `library/:id` is a skill of the space's library, `local/…`
- * a folder only this computer has, and `sync` compares the two. The bare
- * `/skills` opens the first one. The layout owns the sidebar listing them all (a
- * drawer on mobile, which reuses this route).
+ * Where skills are managed: the library at the bare `/skills`, `install` for the
+ * Marketplace's catalog, `computer/…` and `agent/…` for what one agent can use, and
+ * `sync` for this computer against the cloud. `/skills/:id` is an agent-owned skill,
+ * the link skill authoring hands out. The layout owns the sidebar (a drawer on mobile,
+ * which reuses this route).
  */
 export const skillPageRoute: RouteObject = {
   children: [
-    // The sidebar's Skills entry lands here and opens the first skill.
+    // The library: every skill of the space and of this computer.
     {
       element: dynamicElement(
         () => import('@/routes/(main)/skills/(index)'),
-        'Desktop > Skills > Index',
+        'Desktop > Skills > Library',
       ),
-      handle: { meta: skillPageRouteMeta },
+      handle: { meta: skillLibraryRouteMeta },
       index: true,
     },
     {
-      element: dynamicElement(() => import('@/routes/(main)/skills/[id]'), 'Desktop > Skill'),
-      handle: { meta: skillPageRouteMeta },
-      path: ':id',
-    },
-    {
       element: dynamicElement(
-        () => import('@/routes/(main)/skills/library/[id]'),
-        'Desktop > Skills > Library skill',
+        () => import('@/routes/(main)/skills/install'),
+        'Desktop > Skills > Install',
       ),
-      handle: { meta: librarySkillRouteMeta },
-      path: 'library/:id',
-    },
-    {
-      element: dynamicElement(
-        () => import('@/routes/(main)/skills/local/[source]/[name]'),
-        'Desktop > Skills > Local skill',
-      ),
-      handle: { meta: localSkillRouteMeta },
-      path: 'local/:source/:name',
+      handle: { meta: skillInstallRouteMeta },
+      path: 'install',
     },
     {
       element: dynamicElement(
@@ -370,6 +359,28 @@ export const skillPageRoute: RouteObject = {
       ),
       handle: { meta: skillSyncRouteMeta },
       path: 'sync',
+    },
+    {
+      element: dynamicElement(
+        () => import('@/routes/(main)/skills/computer/[agent]'),
+        'Desktop > Skills > Agent on this computer',
+      ),
+      handle: { meta: localAgentSkillsRouteMeta },
+      path: 'computer/:agent',
+    },
+    {
+      element: dynamicElement(
+        () => import('@/routes/(main)/skills/agent/[agentId]'),
+        'Desktop > Skills > Assistant',
+      ),
+      handle: { meta: assistantSkillsRouteMeta },
+      path: 'agent/:agentId',
+    },
+    // The link a `createSkill` result hands out: it opens beside its assistant's skills.
+    {
+      element: dynamicElement(() => import('@/routes/(main)/skills/[id]'), 'Desktop > Skill'),
+      handle: { meta: skillPageRouteMeta },
+      path: ':id',
     },
   ],
   element: dynamicLayout(

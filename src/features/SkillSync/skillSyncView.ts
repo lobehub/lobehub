@@ -101,16 +101,6 @@ export const localSkillView = (entry: SkillSyncEntry): SkillSyncView => {
   return { action: 'upload' };
 };
 
-/**
- * What "upload all" takes: only what one click can settle. Links lead into a project, and a
- * skill deleted from the library was deleted on purpose; both stay a choice of their own.
- */
-export const uploadableDirs = (entries: SkillSyncEntry[]): string[] =>
-  entries.flatMap((entry) => {
-    const { action, note } = localSkillView(entry);
-    return action === 'upload' && !note && entry.dir ? entry.dir : [];
-  });
-
 /** One of the contents a person can choose between; without a folder it is the library's. */
 export interface SkillVersionOption {
   dir?: string;
@@ -134,48 +124,6 @@ export const skillVersionOptions = (entry: SkillSyncEntry | undefined): SkillVer
   return [...(entry.id ? [{ key: CLOUD_VERSION }] : []), ...dirs.map((dir) => ({ dir, key: dir }))];
 };
 
-/** `/home/me/.claude/skills/deploy` → `claude` and `deploy`, whichever separator the OS uses. */
-const splitSkillDir = (dir: string) => {
-  const parts = dir.split(/[/\\]/).filter(Boolean);
-  return { name: parts.at(-1) ?? '', source: (parts.at(-3) ?? '').replace(/^\./, '') };
-};
-
-export const localSkillPath = (dir: string): string => {
-  const { name, source } = splitSkillDir(dir);
-  return `/skills/local/${encodeURIComponent(source)}/${encodeURIComponent(name)}`;
-};
-
-/** Where this computer and the library are compared. */
-export const SKILL_SYNC_PATH = '/skills/sync';
-
-/** The agent folder a skill sits in: `~/.claude`. */
-export const skillRootLabel = (dir: string): string => `~/.${splitSkillDir(dir).source}`;
-
-const entryDirs = ({ dir, duplicates }: SkillSyncEntry) => [
-  ...(dir ? [dir] : []),
-  ...(duplicates ?? []),
-];
-
-/** Where a skill's row leads: its library page, or its folder's while it is only here. */
-export const skillEntryPath = (entry: SkillSyncEntry): string | undefined => {
-  if (entry.id && !entry.shadows) return `/skills/library/${entry.id}`;
-  const [dir] = entryDirs(entry);
-  return dir && localSkillPath(dir);
-};
-
-/** The entry and folder a local page's address names. */
-export const findLocalSkill = (
-  entries: SkillSyncEntry[],
-  { name, source }: { name?: string; source?: string },
-): { dir: string; entry: SkillSyncEntry } | undefined => {
-  for (const entry of entries) {
-    const dir = entryDirs(entry).find((item) => {
-      const parts = splitSkillDir(item);
-      return parts.name === name && parts.source === source;
-    });
-    if (dir) return { dir, entry };
-  }
-};
-
-export const matchesKeyword = (name: string, keyword: string): boolean =>
-  name.toLowerCase().includes(keyword.trim().toLowerCase());
+/** The agent folder a skill sits in, whichever separator the OS uses: `~/.claude`. */
+export const skillRootLabel = (dir: string): string =>
+  `~/.${(dir.split(/[/\\]/).filter(Boolean).at(-3) ?? '').replace(/^\./, '')}`;

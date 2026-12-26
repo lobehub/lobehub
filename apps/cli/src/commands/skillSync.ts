@@ -156,12 +156,14 @@ export const registerSkillSyncCommands = (skill: Command) => {
             await Promise.all(
               entries.map(async (entry) => {
                 const { copies, duplicates, local, name, problem, record, remote } = entry;
+                // Of several folders with one name, the first says what they are about.
+                const about = local ?? entry.installed?.[0];
                 const credentialFiles = await sync.exposedFiles(entry);
                 return {
                   agents: await sync.accessOf(entry),
                   copies: copies?.length ? copies.map(({ dir }) => dir) : undefined,
                   credentialFiles: credentialFiles.length > 0 ? credentialFiles : undefined,
-                  description: local?.description,
+                  description: about?.description,
                   dir: local?.dir ?? record?.dir,
                   duplicates,
                   id: remote?.id,
@@ -170,7 +172,7 @@ export const registerSkillSyncCommands = (skill: Command) => {
                   problem,
                   shadows: entry.shadows,
                   state: entry.state,
-                  title: local?.title,
+                  title: about?.title,
                   version: remote?.version,
                 };
               }),
@@ -239,7 +241,9 @@ export const registerSkillSyncCommands = (skill: Command) => {
     .option('--json', 'Output JSON')
     .action((names: string[], options: SyncCommandOptions) =>
       run(async () => {
-        const outcomes = await (await createSync()).pull({ ...options, agents: options.agent, names });
+        const outcomes = await (
+          await createSync()
+        ).pull({ ...options, agents: options.agent, names });
         report(
           outcomes,
           options,

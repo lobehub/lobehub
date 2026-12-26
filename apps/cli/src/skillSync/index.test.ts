@@ -548,7 +548,7 @@ describe('SkillSync', () => {
 
       const [entry] = await laptop.sync.status();
       expect(await laptop.sync.accessOf(entry)).toEqual([
-        { id: 'claude-code', on: true },
+        { id: 'claude-code', moves: true, on: true },
         { id: 'cursor', lockedBy: 'claude-code', on: true },
       ]);
       expect(await laptop.sync.unlink(['deploy'], ['cursor'])).toMatchObject([

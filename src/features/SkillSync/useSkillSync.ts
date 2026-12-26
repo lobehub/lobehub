@@ -2,6 +2,7 @@ import { isDesktop } from '@lobechat/const';
 import type {
   SkillSyncDownloadParams,
   SkillSyncOutcome,
+  SkillSyncSwitchParams,
   SkillSyncUploadParams,
 } from '@lobechat/electron-client-ipc';
 import { useWatchBroadcast } from '@lobechat/electron-client-ipc';
@@ -50,12 +51,21 @@ export const useSkillSyncUpdates = () => {
   });
 };
 
+const DONE = new Set<SkillSyncOutcome['action']>([
+  'linked',
+  'pulled',
+  'pushed',
+  'unchanged',
+  'unlinked',
+]);
+
 /** Uploads and downloads the person asked for, with the result said once. */
 export const useSkillSyncActions = () => {
   const { t } = useTranslation('setting');
-  const [upload, download, sync, refreshSkillSync] = useElectronStore((s) => [
+  const [upload, download, switchAgents, sync, refreshSkillSync] = useElectronStore((s) => [
     s.uploadLocalSkills,
     s.downloadSkillsHere,
+    s.switchSkillAgents,
     s.syncSkillsNow,
     s.refreshSkillSync,
   ]);
@@ -64,26 +74,28 @@ export const useSkillSyncActions = () => {
   const problemText = ({ code, files, reason }: SkillSyncOutcome) => {
     if (code === 'credentials') return t('skillSync.note.credentials', { file: files?.[0] });
     if (code === 'folder-taken') return t('skillSync.note.folderTaken');
+    if (code === 'followed') return t('skillCenter.access.followed');
     if (code === 'front-matter') return t('skillSync.note.frontMatter');
     return reason;
   };
 
   const run = async (
     work: () => Promise<SkillSyncOutcome[]>,
-    done: 'downloaded' | 'uploaded',
-  ): Promise<void> => {
+    /** What to say when all of it worked; nothing where the page shows it by itself. */
+    done?: 'downloaded' | 'uploaded',
+  ): Promise<boolean> => {
+    let ok = false;
     try {
       const outcomes = await work();
-      const left = outcomes.filter(
-        ({ action }) => !['pulled', 'pushed', 'unchanged'].includes(action),
-      );
+      const left = outcomes.filter(({ action }) => !DONE.has(action));
       const count = outcomes.length - left.length;
       if (left.length > 0)
         toast.error({
           description: left.map((item) => `${item.name}: ${problemText(item)}`).join('\n'),
           title: t('skillSync.toast.left', { count: left.length }),
         });
-      else toast.success(t(`skillSync.toast.${done}`, { count }));
+      else if (done) toast.success(t(`skillSync.toast.${done}`, { count }));
+      ok = left.length === 0;
     } catch (error) {
       toast.error({
         description: error instanceof Error ? error.message : undefined,
@@ -91,6 +103,7 @@ export const useSkillSyncActions = () => {
       });
     }
     await Promise.allSettled([refreshSkillSync(), refreshAgentSkills()]);
+    return ok;
   };
 
   /** The page itself says what is left to decide, and why a run failed. */
@@ -111,6 +124,7 @@ export const useSkillSyncActions = () => {
     download: (params: SkillSyncDownloadParams) => run(() => download(params), 'downloaded'),
     openFolder: (dir: string) =>
       void localFileService.openLocalFolder({ isDirectory: true, path: dir }),
+    switchAgents: (params: SkillSyncSwitchParams) => run(() => switchAgents(params)),
     syncNow,
     upload: (params: SkillSyncUploadParams) => run(() => upload(params), 'uploaded'),
   };
@@ -123,7 +137,7 @@ export const useSkillSyncRun = (onSettled?: () => unknown) => {
   const { download, openFolder, syncNow, upload } = useSkillSyncActions();
   const [running, setRunning] = useState(false);
 
-  const track = async (work: Promise<void>) => {
+  const track = async (work: Promise<unknown>) => {
     setRunning(true);
     try {
       await work;

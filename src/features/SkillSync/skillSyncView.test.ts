@@ -2,13 +2,10 @@ import type { SkillSyncEntry } from '@lobechat/electron-client-ipc';
 import { describe, expect, it } from 'vitest';
 
 import {
-  findLocalSkill,
   librarySkillView,
-  localSkillPath,
   localSkillView,
-  skillEntryPath,
+  skillRootLabel,
   skillVersionOptions,
-  uploadableDirs,
 } from './skillSyncView';
 
 const entry = (patch: Partial<SkillSyncEntry>): SkillSyncEntry => ({
@@ -62,18 +59,6 @@ describe('localSkillView', () => {
       localSkillView(entry({ id: 's1', shadows: '/other/deploy', state: 'conflict' })),
     ).toEqual({ action: 'openFolder', note: { key: 'sameName' } });
   });
-
-  it('leaves what needs a look out of "upload all"', () => {
-    expect(
-      uploadableDirs([
-        entry({ dir: '/a' }),
-        entry({ credentialFiles: ['.env'], dir: '/b' }),
-        entry({ dir: '/c', linkTarget: '/code/c' }),
-        entry({ dir: '/d', state: 'deleted-in-cloud' }),
-        entry({ duplicates: ['/e', '/f'], state: 'duplicate' }),
-      ]),
-    ).toEqual(['/a']);
-  });
 });
 
 describe('skillVersionOptions', () => {
@@ -92,30 +77,9 @@ describe('skillVersionOptions', () => {
   });
 });
 
-describe('page addresses', () => {
-  const duplicate = entry({
-    dir: undefined,
-    duplicates: ['/home/me/.agents/skills/notes', '/home/me/.claude/skills/notes'],
-    name: 'notes',
-    state: 'duplicate',
-  });
-
-  it('finds the folder an address names, on Windows too', () => {
-    expect(localSkillPath('C:\\Users\\me\\.codex\\skills\\my skill')).toBe(
-      '/skills/local/codex/my%20skill',
-    );
-    expect(findLocalSkill([entry({}), duplicate], { name: 'notes', source: 'claude' })).toEqual({
-      dir: '/home/me/.claude/skills/notes',
-      entry: duplicate,
-    });
-    expect(findLocalSkill([duplicate], { name: 'notes', source: 'codex' })).toBeUndefined();
-  });
-
-  it('leads to the library only for a skill the library has', () => {
-    expect(skillEntryPath(entry({ id: 's1', state: 'conflict' }))).toBe('/skills/library/s1');
-    expect(skillEntryPath(entry({ id: 's1', shadows: '/other' }))).toBe(
-      '/skills/local/agents/deploy',
-    );
-    expect(skillEntryPath(duplicate)).toBe('/skills/local/agents/notes');
+describe('skillRootLabel', () => {
+  it('names the agent folder, on Windows too', () => {
+    expect(skillRootLabel('/home/me/.claude/skills/notes')).toBe('~/.claude');
+    expect(skillRootLabel('C:\\Users\\me\\.codex\\skills\\my skill')).toBe('~/.codex');
   });
 });

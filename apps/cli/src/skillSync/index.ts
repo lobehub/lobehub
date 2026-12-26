@@ -7,8 +7,8 @@ import type { LocalSkillAgentId } from '@lobechat/heterogeneous-agents/localSkil
 import {
   type AgentAccess,
   agentAccess,
-  type DetectedAgent,
   detectAgents,
+  type DetectedAgent,
   planSwitchOff,
   sharedFolder,
 } from './agents';

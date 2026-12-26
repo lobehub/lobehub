@@ -6,7 +6,14 @@ import { skillSyncOverview, skillSyncStatus } from './skillSyncOverview';
 const snapshotOf = (
   entries: SkillSyncEntry[],
   rest: Partial<SkillSyncSnapshot> = {},
-): SkillSyncSnapshot => ({ autoSync: false, entries, history: [], problems: [], ...rest });
+): SkillSyncSnapshot => ({
+  agents: [],
+  autoSync: false,
+  entries,
+  history: [],
+  problems: [],
+  ...rest,
+});
 
 const namesOf = (snapshot: SkillSyncSnapshot) => {
   const { groups, synced } = skillSyncOverview(snapshot);

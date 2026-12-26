@@ -5,6 +5,8 @@ export interface SkillAgentAccess {
   id: LocalSkillAgentId;
   /** It has the skill through this other agent's folder, so it cannot be switched off alone. */
   lockedBy?: LocalSkillAgentId;
+  /** Switching it off moves the folder out of the one it is in now. */
+  moves?: boolean;
   on: boolean;
 }
 

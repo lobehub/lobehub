@@ -27,6 +27,8 @@ export interface AgentAccess {
    * one with it.
    */
   lockedBy?: LocalSkillAgentId;
+  /** Switching it off moves the folder itself, out of sight of tools `lh` does not know. */
+  moves?: boolean;
   on: boolean;
 }
 
@@ -116,7 +118,14 @@ export const agentAccess = (skills: LocalSkill[], agents: DetectedAgent[]): Agen
   const seen = foldersOf(skills);
   return agents.map((agent) => {
     if (!reads(agent, seen)) return { id: agent.id, on: false };
-    const { lockedBy } = planSwitchOff(skills, agents, [agent.id]);
-    return { id: agent.id, ...(lockedBy && { lockedBy }), on: true };
+    const { lockedBy, removeFrom } = planSwitchOff(skills, agents, [agent.id]);
+    const moves =
+      !lockedBy &&
+      skills.some(({ places, realDir }) =>
+        places.some(
+          ({ entry, folder }) => removeFrom.has(folder) && path.join(folder, entry) === realDir,
+        ),
+      );
+    return { id: agent.id, ...(lockedBy && { lockedBy }), ...(moves && { moves }), on: true };
   });
 };
