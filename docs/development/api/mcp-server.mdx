@@ -13,11 +13,6 @@ tags:
 
 # Connect to LobeHub as an MCP Server
 
-<Callout type="info">
-  **Coming soon** ([#25767](https://github.com/lobehub/lobehub/pull/25767)). The MCP server is not
-  on LobeHub Cloud yet, so `https://mcp.lobehub.com/mcp` does not work as described here until then.
-</Callout>
-
 LobeHub can act as an [MCP](https://modelcontextprotocol.io) server, so a coding assistant or any MCP client can list your Agents, run one, and read Topics, messages, files, and Libraries.
 
 The user guide is [Use LobeHub from Claude Code, Cursor and Codex](/docs/usage/integrations/mcp-server); this page is the developer reference.
@@ -26,7 +21,15 @@ This is the opposite direction from the MCP servers you add **to** LobeHub Agent
 
 ## Endpoint and Authentication
 
-- URL: `https://mcp.lobehub.com/mcp` (self-hosted: `<your origin>/mcp`)
+The URL depends on where your LobeHub runs:
+
+| Deployment    | URL                                                                |
+| ------------- | ------------------------------------------------------------------ |
+| LobeHub Cloud | `https://mcp.lobehub.com/mcp`                                      |
+| Self-hosted   | `/mcp` on your own origin (`APP_URL`): `https://<your-domain>/mcp` |
+
+The examples on this page use the Cloud URL. For a self-hosted deployment, replace it with your own, and use an API key created on that deployment. Self-hosting needs a version that includes [#25767](https://github.com/lobehub/lobehub/pull/25767), merged on 2026-12-25; earlier versions do not have this endpoint.
+
 - Transport: Streamable HTTP, stateless. Clients send JSON-RPC with `POST`; `GET` and `DELETE` return `405`. Accept both `application/json` and `text/event-stream`: a tool that takes long answers with a stream that sends a comment every 15 seconds, so set no shorter idle timeout.
 - Authentication: `Authorization: Bearer <token>`, with an API key or an OAuth access token.
 
@@ -68,6 +71,8 @@ Resources: `lobehub://agents`, `lobehub://agents/{agentId}`, `lobehub://topics/{
 When `run_agent` does not finish within `waitSeconds`, it returns the run id; call `get_run` later.
 
 ## Client Configuration
+
+Self-hosted: replace `https://mcp.lobehub.com/mcp` with `https://<your-domain>/mcp`.
 
 ### Claude Code
 
