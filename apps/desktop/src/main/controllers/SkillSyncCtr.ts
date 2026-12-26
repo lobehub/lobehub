@@ -1,10 +1,12 @@
 import type {
+  LocalSkillContent,
   SkillSyncDownloadParams,
   SkillSyncOutcome,
   SkillSyncSnapshot,
   SkillSyncUploadParams,
 } from '@lobechat/electron-client-ipc';
 
+import { readLocalSkill } from '@/modules/localSkill';
 import SkillSyncService from '@/services/skillSyncSrv';
 
 import { ControllerModule, IpcMethod } from './index';
@@ -39,5 +41,10 @@ export default class SkillSyncCtr extends ControllerModule {
   @IpcMethod()
   async download(params: SkillSyncDownloadParams): Promise<SkillSyncOutcome[]> {
     return this.service.download(params);
+  }
+
+  @IpcMethod()
+  async readSkill(dir: string): Promise<LocalSkillContent> {
+    return readLocalSkill(dir);
   }
 }

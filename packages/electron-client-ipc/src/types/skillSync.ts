@@ -71,3 +71,12 @@ export interface SkillSyncDownloadParams {
   /** Library skill ids. */
   ids: string[];
 }
+
+/** A skill folder on this computer, read for display. */
+export interface LocalSkillContent {
+  /** Files beside `SKILL.md`; one without `content` is binary or too long to show. */
+  files: { content?: string; path: string }[];
+  /** Changes when any file does. */
+  revision: string;
+  skillMd: string;
+}

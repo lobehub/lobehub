@@ -8,6 +8,7 @@ import type {
 import { useWatchBroadcast } from '@lobechat/electron-client-ipc';
 import { toast } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
@@ -26,20 +27,12 @@ const isUnsupported = (error: unknown) =>
  * Skill sync of this computer: the desktop app only, and the personal library only, because
  * one folder cannot follow several libraries.
  */
-export const useSkillSync = (enabled: boolean) => {
-  const isPersonal = !useActiveWorkspaceId();
-  const active = isDesktop && isPersonal && enabled;
+export const useSkillSync = () => {
+  const active = isDesktop && !useActiveWorkspaceId();
   const { error, isValidating, revalidate } = useElectronStore((s) => s.useFetchSkillSync)(active);
   const snapshot = useElectronStore(skillSyncSelectors.snapshot, isEqual);
   const localEntries = useElectronStore(skillSyncSelectors.localEntries, isEqual);
   const setSkillAutoSync = useElectronStore((s) => s.setSkillAutoSync);
-  const refreshAgentSkills = useToolStore((s) => s.refreshAgentSkills);
-
-  useWatchBroadcast('skillSyncUpdated', () => {
-    if (!active) return;
-    void revalidate();
-    void refreshAgentSkills();
-  });
 
   const available = active && !isUnsupported(error);
   return {
@@ -54,6 +47,18 @@ export const useSkillSync = (enabled: boolean) => {
     },
     snapshot: available ? snapshot : undefined,
   };
+};
+
+/** Brings in what an automatic run changed. Mounted once, with the sidebar. */
+export const useSkillSyncUpdates = () => {
+  const active = isDesktop && !useActiveWorkspaceId();
+  // Through the hook, so a comparison that fails shows as its error.
+  const { revalidate } = useElectronStore((s) => s.useFetchSkillSync)(active);
+  const refreshAgentSkills = useToolStore((s) => s.refreshAgentSkills);
+
+  useWatchBroadcast('skillSyncUpdated', () => {
+    if (active) void Promise.allSettled([revalidate(), refreshAgentSkills()]);
+  });
 };
 
 /** Uploads and downloads the person asked for, with the result said once. */
@@ -103,5 +108,30 @@ export const useSkillSyncActions = () => {
     openFolder: (dir: string) =>
       void localFileService.openLocalFolder({ isDirectory: true, path: dir }),
     upload: (params: SkillSyncUploadParams) => run(() => upload(params), 'uploaded'),
+  };
+};
+
+export type SkillSyncRun = ReturnType<typeof useSkillSyncRun>;
+
+/** The same actions with one shared "running", for a page where only one can be meant. */
+export const useSkillSyncRun = (onSettled?: () => unknown) => {
+  const { download, openFolder, upload } = useSkillSyncActions();
+  const [running, setRunning] = useState(false);
+
+  const track = async (work: Promise<void>) => {
+    setRunning(true);
+    try {
+      await work;
+      await onSettled?.();
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  return {
+    download: (params: SkillSyncDownloadParams) => void track(download(params)),
+    openFolder,
+    running,
+    upload: (params: SkillSyncUploadParams) => void track(upload(params)),
   };
 };

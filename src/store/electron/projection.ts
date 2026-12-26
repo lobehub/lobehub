@@ -1,4 +1,4 @@
-import type { SkillSyncSnapshot } from '@lobechat/electron-client-ipc';
+import type { LocalSkillContent, SkillSyncSnapshot } from '@lobechat/electron-client-ipc';
 
 import { defineReplica } from '@/libs/replica';
 
@@ -34,5 +34,12 @@ export const skillSyncResource = defineReplica<string, SkillSyncSnapshot>({
   key: (key) => key,
   name: 'electronSkillSync',
   storage: 'localStorage',
+  version: 1,
+});
+
+/** One skill folder's files by its path. Memory only: the disk is right here. */
+export const localSkillResource = defineReplica<string, LocalSkillContent>({
+  key: (dir) => dir,
+  name: 'electronLocalSkill',
   version: 1,
 });

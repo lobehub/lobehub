@@ -1,5 +1,6 @@
 import { isDesktop } from '@lobechat/const';
 import type {
+  LocalSkillContent,
   SkillSyncDownloadParams,
   SkillSyncOutcome,
   SkillSyncSnapshot,
@@ -10,7 +11,7 @@ import { createReplicaSlice, recordLens, type ReplicaSyncResult } from '@/libs/r
 import { electronSkillSyncService } from '@/services/electron/skillSync';
 import { type StoreSetter } from '@/store/types';
 
-import { SKILL_SYNC_KEY, skillSyncResource } from '../projection';
+import { localSkillResource, SKILL_SYNC_KEY, skillSyncResource } from '../projection';
 import { type ElectronStore } from '../store';
 
 type Setter = StoreSetter<ElectronStore>;
@@ -18,10 +19,19 @@ export const skillSyncSlice = (set: Setter, get: () => ElectronStore, _api?: unk
   new ElectronSkillSyncActionImpl(set, get, _api);
 
 export class ElectronSkillSyncActionImpl {
+  readonly #content;
   readonly #snapshot;
 
   constructor(set: Setter, get: () => ElectronStore, _api?: unknown) {
     void _api;
+    this.#content = createReplicaSlice(localSkillResource, {
+      actionPrefix: 'localSkill',
+      fetcher: (dir) => electronSkillSyncService.readSkill(dir),
+      get,
+      set,
+      stateKey: 'localSkillReplica',
+      view: recordLens<ElectronStore, LocalSkillContent>('localSkillMap'),
+    });
     this.#snapshot = createReplicaSlice(skillSyncResource, {
       actionPrefix: 'skillSync',
       fetcher: () => electronSkillSyncService.getSnapshot(),
@@ -35,6 +45,10 @@ export class ElectronSkillSyncActionImpl {
   /** Fetch orchestration only; read the value through `skillSyncSelectors`. */
   useFetchSkillSync = (enabled: boolean): ReplicaSyncResult =>
     this.#snapshot.useSync(isDesktop && enabled ? SKILL_SYNC_KEY : null);
+
+  /** Fetch orchestration only; read the value through `skillSyncSelectors.localContent`. */
+  useFetchLocalSkill = (dir: string | undefined): ReplicaSyncResult =>
+    this.#content.useSync(isDesktop && dir ? dir : null);
 
   refreshSkillSync = async (): Promise<void> => {
     await this.#snapshot.fetch(SKILL_SYNC_KEY, { fresh: true });

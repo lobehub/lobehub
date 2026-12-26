@@ -1,4 +1,8 @@
-import type { SkillSyncEntry, SkillSyncOutcome } from '@lobechat/electron-client-ipc';
+import type {
+  LocalSkillContent,
+  SkillSyncEntry,
+  SkillSyncOutcome,
+} from '@lobechat/electron-client-ipc';
 
 import { type ElectronState } from '../initialState';
 import { SKILL_SYNC_KEY } from '../projection';
@@ -21,4 +25,15 @@ const problemOf =
   (s: ElectronState): SkillSyncOutcome | undefined =>
     name ? snapshot(s)?.problems.find((problem) => problem.name === name) : undefined;
 
-export const skillSyncSelectors = { linkedEntry, localEntries, problemOf, snapshot };
+const localContent =
+  (dir: string | undefined) =>
+  (s: ElectronState): LocalSkillContent | undefined =>
+    dir ? s.localSkillMap[dir] : undefined;
+
+export const skillSyncSelectors = {
+  linkedEntry,
+  localContent,
+  localEntries,
+  problemOf,
+  snapshot,
+};

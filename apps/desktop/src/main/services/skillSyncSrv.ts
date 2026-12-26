@@ -13,6 +13,7 @@ import type {
 
 import RemoteServerConfigCtr from '@/controllers/RemoteServerConfigCtr';
 import { execEmbeddedCli, withEmbeddedCliSession } from '@/modules/embeddedCli';
+import { SKILL_ROOTS } from '@/modules/localSkill';
 import { extractUserIdFromJwt } from '@/services/gatewayTokenFreshness';
 import { createLogger } from '@/utils/logger';
 
@@ -28,8 +29,6 @@ const SETTLE_MS = 15_000;
 const FRESH_MS = 60_000;
 const CLI_TIMEOUT_MS = 5 * 60_000;
 const CLI_MAX_OUTPUT = 32 * 1024 * 1024;
-
-const SKILL_ROOTS = ['.agents', '.claude', '.codex'].map((agent) => path.join(agent, 'skills'));
 
 const LEFT_BEHIND = new Set<SkillSyncOutcome['action']>(['blocked', 'conflict', 'failed']);
 const CHANGED = new Set<SkillSyncOutcome['action']>(['pulled', 'pushed']);

@@ -4,14 +4,12 @@ import { Icon } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ChevronRightIcon } from 'lucide-react';
-import { memo, type ReactNode } from 'react';
+import { memo } from 'react';
 
 const styles = stylex.create({
   // The Codex group heading (`Popular >`): 16px semibold, inset 12px so it
   // shares a left edge with the page title and the rows' icon tiles.
-  row: { display: 'flex', gap: '12px', alignItems: 'center', paddingInlineEnd: '12px' },
   heading: {
-    flex: '1',
     display: 'flex',
     gap: '8px',
     alignItems: 'center',
@@ -48,8 +46,6 @@ const styles = stylex.create({
 });
 
 interface PageSectionHeadingProps {
-  /** The group's own action, at the end of the heading line. */
-  action?: ReactNode;
   /**
    * Whether the group has more rows than its preview (or is already expanded).
    * Without it the heading is plain text and carries no chevron.
@@ -69,30 +65,27 @@ interface PageSectionHeadingProps {
  * shows every row (the chevron turns down) or folds back to the preview.
  */
 const PageSectionHeading = memo<PageSectionHeadingProps>(
-  ({ action, expandable, expanded, label, onToggle, toggleLabel }) => (
-    <div {...stylex.props(styles.row)}>
-      <h3 {...stylex.props(styles.heading)}>
-        {expandable ? (
-          <button
-            aria-expanded={expanded}
-            aria-label={`${label} · ${toggleLabel}`}
-            title={toggleLabel}
-            type={'button'}
-            {...stylex.props(styles.toggle)}
-            onClick={onToggle}
-          >
-            {label}
-            <Icon
-              icon={ChevronRightIcon}
-              {...stylex.props(styles.chevron, expanded && styles.chevronExpanded)}
-            />
-          </button>
-        ) : (
-          label
-        )}
-      </h3>
-      {action}
-    </div>
+  ({ expandable, expanded, label, onToggle, toggleLabel }) => (
+    <h3 {...stylex.props(styles.heading)}>
+      {expandable ? (
+        <button
+          aria-expanded={expanded}
+          aria-label={`${label} · ${toggleLabel}`}
+          title={toggleLabel}
+          type={'button'}
+          {...stylex.props(styles.toggle)}
+          onClick={onToggle}
+        >
+          {label}
+          <Icon
+            icon={ChevronRightIcon}
+            {...stylex.props(styles.chevron, expanded && styles.chevronExpanded)}
+          />
+        </button>
+      ) : (
+        label
+      )}
+    </h3>
   ),
 );
 

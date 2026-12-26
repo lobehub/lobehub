@@ -29,6 +29,7 @@ import {
   createDocsItemRouteMeta,
   createLibraryRouteMeta,
 } from '@/features/ResourceManager/routeMeta';
+import { librarySkillRouteMeta, localSkillRouteMeta } from '@/features/SkillSync/routeMeta';
 import { docsPageLoader } from '@/spa/router/docsPageLoader';
 import { libraryTreeLoader } from '@/spa/router/libraryTreeLoader';
 import { routeMeta } from '@/spa/router/routeMeta';
@@ -320,9 +321,11 @@ export const resourceRoute: RouteObject = {
  * root, workspace and mobile route trees.
  */
 /**
- * An agent-owned skill's own page (`/skills/:id`), the link skill authoring
- * hands out; the bare `/skills` opens the first one. Its layout owns the sidebar listing every agent's skills (a
- * drawer on mobile, which reuses this route).
+ * Where skills are managed. `/skills/:id` is an agent-owned skill, the link skill
+ * authoring hands out; `library/:id` is a skill of the space's library, `local/…`
+ * a folder only this computer has. The bare `/skills` opens the first one. The
+ * layout owns the sidebar listing them all (a drawer on mobile, which reuses
+ * this route).
  */
 export const skillPageRoute: RouteObject = {
   children: [
@@ -339,6 +342,22 @@ export const skillPageRoute: RouteObject = {
       element: dynamicElement(() => import('@/routes/(main)/skills/[id]'), 'Desktop > Skill'),
       handle: { meta: skillPageRouteMeta },
       path: ':id',
+    },
+    {
+      element: dynamicElement(
+        () => import('@/routes/(main)/skills/library/[id]'),
+        'Desktop > Skills > Library skill',
+      ),
+      handle: { meta: librarySkillRouteMeta },
+      path: 'library/:id',
+    },
+    {
+      element: dynamicElement(
+        () => import('@/routes/(main)/skills/local/[source]/[name]'),
+        'Desktop > Skills > Local skill',
+      ),
+      handle: { meta: localSkillRouteMeta },
+      path: 'local/:source/:name',
     },
   ],
   element: dynamicLayout(

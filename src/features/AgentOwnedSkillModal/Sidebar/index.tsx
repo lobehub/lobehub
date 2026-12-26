@@ -8,6 +8,10 @@ import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspace
 import { NavPanelPortal } from '@/features/NavPanel/NavPanelPortal';
 import SideBarHeaderLayout from '@/features/NavPanel/SideBarHeaderLayout';
 import SideBarLayout from '@/features/NavPanel/SideBarLayout';
+import AutoSyncFooter from '@/features/SkillSync/AutoSyncFooter';
+import SidebarSections from '@/features/SkillSync/SidebarSections';
+import { useSkillSections } from '@/features/SkillSync/useSkillSections';
+import { useSkillSyncUpdates } from '@/features/SkillSync/useSkillSync';
 import { useGlobalStore } from '@/store/global';
 import type { AgentSkillSidebarGroupBy } from '@/store/global/initialState';
 import { systemStatusSelectors } from '@/store/global/selectors';
@@ -23,7 +27,10 @@ const Header = memo(() => {
 
 Header.displayName = 'AgentOwnedSkillSidebarHeader';
 
-/** The skill page's own sidebar (`/skills/:id`): every agent's skills, not the home nav. */
+/**
+ * The Skills page's own sidebar, not the home nav: the library's skills, the ones only
+ * this computer has, and every agent's own.
+ */
 const AgentOwnedSkillSidebar = () => {
   const [keyword, setKeyword] = useState('');
   const [selectedAgentId, setSelectedAgentId] = useState<string>();
@@ -46,10 +53,26 @@ const AgentOwnedSkillSidebar = () => {
     ? selectedAgentId
     : undefined;
 
+  useSkillSyncUpdates();
+  const { library, local, synced } = useSkillSections(keyword);
+  // Filtering by an agent asks for that agent's skills alone.
+  const showSections = !agentId && library.length + local.length > 0;
+
   return (
     <NavPanelPortal navKey="skills">
       <SideBarLayout
-        body={<SkillList agentId={agentId} groupBy={groupBy} keyword={keyword} />}
+        footer={<AutoSyncFooter />}
+        body={
+          <Flexbox gap={12} paddingBlock={4} paddingInline={4}>
+            {showSections && <SidebarSections library={library} local={local} synced={synced} />}
+            <SkillList
+              agentId={agentId}
+              groupBy={groupBy}
+              keyword={keyword}
+              secondary={showSections}
+            />
+          </Flexbox>
+        }
         header={
           <Flexbox>
             <Header />

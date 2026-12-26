@@ -7,6 +7,8 @@ import { useTranslation } from 'react-i18next';
 import { Navigate } from 'react-router';
 
 import Loading from '@/components/Loading/CircleLoading';
+import { skillEntryPath } from '@/features/SkillSync/skillSyncView';
+import { useSkillSections } from '@/features/SkillSync/useSkillSections';
 
 import { useSkillItems } from './Sidebar/useSkillItems';
 
@@ -17,20 +19,29 @@ import { useSkillItems } from './Sidebar/useSkillItems';
 const SkillIndexPage = memo(() => {
   const { t } = useTranslation('chat');
   const { error, items } = useSkillItems();
+  const sections = useSkillSections();
 
-  if (error)
-    return (
-      <Center flex={1} height={'100%'}>
-        <Empty description={t('agentOwnedSkill.sidebar.loadError')} icon={SkillsIcon} />
-      </Center>
-    );
-  if (!items) return <Loading />;
   // Relative, so `/:workspaceSlug/skills` stays in its space.
-  if (items.length > 0) return <Navigate replace to={items[0].id} />;
+  const open = (path: string) => <Navigate replace to={path.replace('/skills/', '')} />;
+  const [skill] = sections.library;
+  if (skill) return open(`/skills/library/${skill.id}`);
+  if (sections.isLoading) return <Loading />;
+
+  const local = sections.local.map(skillEntryPath).find(Boolean);
+  if (local) return open(local);
+  if (items && items.length > 0) return open(`/skills/${items[0].id}`);
+  if ((!items && !error) || sections.localPending) return <Loading />;
 
   return (
     <Center flex={1} height={'100%'}>
-      <Empty description={t('agentOwnedSkill.sidebar.empty')} icon={SkillsIcon} />
+      <Empty
+        icon={SkillsIcon}
+        description={t(
+          error || sections.error
+            ? 'agentOwnedSkill.sidebar.loadError'
+            : 'agentOwnedSkill.sidebar.empty',
+        )}
+      />
     </Center>
   );
 });

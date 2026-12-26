@@ -5,7 +5,6 @@ import { Avatar, Empty, Flexbox, Text } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
 import { memo, type ReactNode, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useParams } from 'react-router';
 
 import AgentAvatar from '@/components/AgentAvatar';
 import AsyncError from '@/components/AsyncError';
@@ -13,6 +12,7 @@ import NavItem from '@/features/NavPanel/components/NavItem';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import { useNavItemMetrics } from '@/features/NavPanel/density';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
+import { useActiveRouteParams } from '@/hooks/useActiveRouteParams';
 import type { AgentSkillSidebarGroupBy } from '@/store/global/initialState';
 
 import {
@@ -63,7 +63,7 @@ const SkillRow = memo<SkillRowProps>(({ active, showAgent, skill }) => (
 SkillRow.displayName = 'AgentOwnedSkillSidebarRow';
 
 interface GroupHeaderProps {
-  avatar: ReactNode;
+  avatar?: ReactNode;
   count: number;
   label: string;
 }
@@ -87,6 +87,8 @@ GroupHeader.displayName = 'AgentOwnedSkillSidebarGroupHeader';
 
 interface SkillListProps extends AgentSkillFilter {
   groupBy: AgentSkillSidebarGroupBy;
+  /** Other lists stand above: the flat list gets a title, and an empty one says nothing. */
+  secondary?: boolean;
 }
 
 /**
@@ -95,9 +97,9 @@ interface SkillListProps extends AgentSkillFilter {
  * the open one highlighted: the body of the skill page's sidebar. Outside an
  * agent's section each row carries the owning agent's avatar on its right.
  */
-const SkillList = memo<SkillListProps>(({ agentId, groupBy, keyword }) => {
+const SkillList = memo<SkillListProps>(({ agentId, groupBy, keyword, secondary }) => {
   const { t } = useTranslation('chat');
-  const { id: activeId } = useParams<{ id: string }>();
+  const { id: activeId } = useActiveRouteParams<{ id: string }>();
   const { error, isLoading, items, mutate } = useSkillItems();
 
   const visible = useMemo(
@@ -115,7 +117,7 @@ const SkillList = memo<SkillListProps>(({ agentId, groupBy, keyword }) => {
 
   if (!items && error)
     return (
-      <Flexbox paddingInline={8}>
+      <Flexbox paddingInline={4}>
         <AsyncError
           error={error}
           title={t('agentOwnedSkill.sidebar.loadError')}
@@ -125,6 +127,7 @@ const SkillList = memo<SkillListProps>(({ agentId, groupBy, keyword }) => {
       </Flexbox>
     );
   if (!items && isLoading) return <SkeletonList paddingBlock={8} />;
+  if (secondary && visible.length === 0) return null;
   if (!items || items.length === 0)
     return (
       <Empty
@@ -144,7 +147,10 @@ const SkillList = memo<SkillListProps>(({ agentId, groupBy, keyword }) => {
 
   if (!groups)
     return (
-      <Flexbox gap={1} paddingBlock={4} paddingInline={4}>
+      <Flexbox gap={1}>
+        {secondary && (
+          <GroupHeader count={visible.length} label={t('agentOwnedSkill.sidebar.agentSkills')} />
+        )}
         {visible.map((skill) => (
           <SkillRow showAgent active={skill.id === activeId} key={skill.id} skill={skill} />
         ))}
@@ -152,7 +158,7 @@ const SkillList = memo<SkillListProps>(({ agentId, groupBy, keyword }) => {
     );
 
   return (
-    <Flexbox gap={12} paddingBlock={4} paddingInline={4}>
+    <Flexbox gap={12}>
       {groups.map((group) => {
         const author =
           group.kind === 'user' && group.userId ? authors.get(group.userId) : undefined;

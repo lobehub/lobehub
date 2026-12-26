@@ -6,6 +6,8 @@ import { ensureElectronIpc } from '@/utils/electron/ipc';
 class ElectronSkillSyncService {
   getSnapshot = () => ensureElectronIpc().skillSync.getSnapshot();
 
+  readSkill = (dir: string) => ensureElectronIpc().skillSync.readSkill(dir);
+
   setAutoSync = (enabled: boolean) => ensureElectronIpc().skillSync.setAutoSync(enabled);
 
   upload = (params: SkillSyncUploadParams) => ensureElectronIpc().skillSync.upload(params);
