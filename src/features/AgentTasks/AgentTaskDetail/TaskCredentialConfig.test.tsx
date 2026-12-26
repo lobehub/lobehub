@@ -59,7 +59,7 @@ vi.mock('@/hooks/useScopedCreds', () => ({
 vi.mock('@/libs/trpc/client', () => ({
   lambdaClient: {
     workspaceId: null as string | null,
-  task: {
+    task: {
       getCredentialAllowance: { query: vi.fn() },
       setCredentialAllowance: { mutate: fixture.set },
     },

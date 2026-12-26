@@ -156,9 +156,9 @@ describe('taskRunCredentialMetadata', () => {
 
   it("carries nothing once the run's prompt has feedback the owner did not confirm", () => {
     const comments = [...context.comments, comment('other', { authorUserId: null })];
-    expect(
-      taskRunCredentialMetadata(task, { ...tick, context: { ...context, comments } }),
-    ).toEqual({});
+    expect(taskRunCredentialMetadata(task, { ...tick, context: { ...context, comments } })).toEqual(
+      {},
+    );
   });
 
   it('carries nothing once the Task no longer matches the allowance', () => {

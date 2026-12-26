@@ -40,7 +40,9 @@ const TaskCredentialConfig = memo(() => {
   const workspaceId = useActiveWorkspaceId();
 
   const { data, mutate } = useClientDataSWR<TaskCredentialAllowanceView>(
-    taskId && automationMode ? [SWR_KEY, taskId, agentId, assigneeUserId, name, description, instruction, feedback] : null,
+    taskId && automationMode
+      ? [SWR_KEY, taskId, agentId, assigneeUserId, name, description, instruction, feedback]
+      : null,
     () => lambdaClient.task.getCredentialAllowance.query({ id: taskId! }),
   );
   const canEdit = !!data?.canEdit;
