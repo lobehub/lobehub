@@ -79,7 +79,7 @@ export class ElectronSkillSyncActionImpl {
         snapshot && {
           ...snapshot,
           entries: snapshot.entries.map((entry) =>
-            skills.has(entry.name) || (entry.id && skills.has(entry.id))
+            !params.onlyAbsent && (skills.has(entry.name) || (entry.id && skills.has(entry.id)))
               ? {
                   ...entry,
                   agents: entry.agents?.map((agent) =>

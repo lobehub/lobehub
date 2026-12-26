@@ -27,7 +27,7 @@ const Pending = ({ error, onRetry }: { error?: unknown; onRetry: () => unknown }
 export const LibrarySkillBody = ({ id }: { id: string }) => {
   const { t } = useTranslation('setting');
   const { data, error, revalidate } = useToolStore((s) => s.useFetchAgentSkillDetail)(id);
-  useWatchBroadcast('skillSyncUpdated', () => void revalidate());
+  useWatchBroadcast('skillFilesUpdated', () => void revalidate());
   const files = useMemo(
     () => flattenSkillFiles(data?.resourceTree, t('skillSync.noPreview')),
     [data?.resourceTree, t],
@@ -44,7 +44,7 @@ export const LocalSkillBody = ({ dir }: { dir: string }) => {
   const { t } = useTranslation('setting');
   const { error, revalidate } = useElectronStore((s) => s.useFetchLocalSkill)(dir);
   const content = useElectronStore(skillSyncSelectors.localContent(dir));
-  useWatchBroadcast('skillSyncUpdated', () => void revalidate());
+  useWatchBroadcast('skillFilesUpdated', () => void revalidate());
   const files = useMemo(
     () =>
       content?.files.map((file) => ({

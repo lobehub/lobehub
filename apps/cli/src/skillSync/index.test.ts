@@ -5,6 +5,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  readlink,
   realpath,
   rm,
   stat,
@@ -22,6 +23,7 @@ import { folderName, SkillSync } from '.';
 import { SKILL_MD, type SkillFiles } from './package';
 import type { PublishOptions, SkillLibrary } from './remote';
 import { SyncState } from './state';
+import { moveFolder } from './writeFolder';
 
 const skillMd = (name: string, body: string) =>
   `---\nname: ${name}\ndescription: About ${name}\n---\n\n${body}\n`;
@@ -162,10 +164,25 @@ describe('SkillSync', () => {
 
     const [entry] = await laptop.sync.status();
     expect(entry.local?.description).toBe('About deploy');
-    expect(await laptop.sync.exposedFiles(entry)).toEqual(['.env']);
+    const shared = laptop.at('.agents/skills/deploy');
+    expect(await laptop.sync.exposedFiles(entry)).toEqual(new Map([[shared, ['.env']]]));
     expect(await laptop.sync.push({ names: ['deploy'] })).toMatchObject([
       { action: 'blocked', code: 'credentials', files: ['.env'] },
     ]);
+
+    // Also while a version has to be chosen first, since that uploads it.
+    await library.publish(
+      { files: encode({ [SKILL_MD]: skillMd('deploy', 'other') }), name: 'deploy' },
+      {},
+    );
+    const [conflict] = await laptop.sync.status();
+    expect(conflict.state).toBe('conflict');
+    expect(await laptop.sync.exposedFiles(conflict)).toEqual(new Map([[shared, ['.env']]]));
+
+    await laptop.write('.claude/skills/deploy/SKILL.md', skillMd('deploy', 'v2'));
+    const [duplicate] = await laptop.sync.status();
+    expect(duplicate.state).toBe('duplicate');
+    expect(await laptop.sync.exposedFiles(duplicate)).toEqual(new Map([[shared, ['.env']]]));
   });
 
   describe('when both sides changed', () => {
@@ -508,6 +525,100 @@ describe('SkillSync', () => {
       expect(await laptop.read('.codex/skills/deploy/SKILL.md')).toContain('v2');
     });
 
+    it('hands out no other skill of the same name', async () => {
+      published();
+      const laptop = await withAgents('.claude', '.codex');
+      await laptop.write('.claude/skills/deploy/SKILL.md', skillMd('deploy', 'my own'));
+
+      expect(await laptop.sync.link(['skill-1'], ['codex'])).toMatchObject([
+        { action: 'conflict', code: 'different-skill' },
+      ]);
+      expect(await laptop.on()).toEqual(['claude-code']);
+
+      // Choosing the library's version for an agent gives it to that agent too.
+      expect(
+        await laptop.sync.pull({ agents: ['codex'], force: true, names: ['skill-1'] }),
+      ).toMatchObject([{ action: 'pulled' }]);
+      expect(await laptop.on()).toEqual(['claude-code', 'codex']);
+      expect(await laptop.read('.codex/skills/deploy/SKILL.md')).toContain('v1');
+    });
+
+    it('downloads nothing by itself that no agent here was to have', async () => {
+      published();
+      const laptop = await withAgents('.claude', '.codex');
+
+      // One of two says nothing about the other.
+      expect(await laptop.sync.unlink(['skill-1'], ['codex'])).toMatchObject([
+        { action: 'skipped' },
+      ]);
+      expect(await laptop.sync.unlink(['skill-1'], ['claude-code', 'codex'])).toMatchObject([
+        { action: 'unlinked' },
+      ]);
+      expect(await laptop.sync.sync({ includeNew: true })).toEqual([]);
+      expect(await laptop.states()).toEqual({ deploy: 'cloud-only' });
+
+      await laptop.sync.link(['skill-1'], ['codex']);
+      expect(await laptop.on()).toEqual(['codex']);
+      library.edit('skill-1', { [SKILL_MD]: skillMd('deploy', 'v2') });
+      expect(await laptop.sync.sync({ includeNew: true })).toMatchObject([{ action: 'pulled' }]);
+    });
+
+    it('takes nothing away when only absent skills are meant', async () => {
+      published();
+      const laptop = await withAgents('.claude', '.codex');
+      const decline = () =>
+        laptop.sync.unlink(['skill-1'], ['claude-code', 'codex'], { onlyAbsent: true });
+
+      // A folder of that name, the library's skill or not, is somebody's already.
+      for (const body of ['my own', 'v1']) {
+        await laptop.write('.claude/skills/deploy/SKILL.md', skillMd('deploy', body));
+        expect(await decline()).toMatchObject([{ action: 'unchanged' }]);
+        expect(await laptop.on()).toEqual(['claude-code']);
+      }
+
+      await rm(laptop.at('.claude/skills/deploy'), { recursive: true });
+      expect(await decline()).toMatchObject([{ action: 'unlinked' }]);
+      expect(await laptop.sync.sync({ includeNew: true })).toEqual([]);
+    });
+
+    it('keeps the links in a folder working when the folder moves', async () => {
+      const laptop = await withAgents('.claude', '.codex');
+      const shared = '.agents/skills/deploy';
+      await laptop.write(`${shared}/SKILL.md`, skillMd('deploy', 'v1'));
+      await laptop.write(`${shared}/scripts/run.sh`, 'run');
+      await laptop.write('.agents/common.md', 'common');
+      await symlink(laptop.at(shared, 'scripts/run.sh'), laptop.at(shared, 'absolute.sh'));
+      await symlink(laptop.at(shared, 'scripts'), laptop.at(shared, 'bin'));
+      await symlink('../deploy/scripts/run.sh', laptop.at(shared, 'around.sh'));
+      await symlink('scripts/run.sh', laptop.at(shared, 'inside.sh'));
+      await symlink('../../common.md', laptop.at(shared, 'common.md'));
+      await symlink('nowhere', laptop.at(shared, 'dangling'));
+      await laptop.write('.agents/releases/v1/config', 'v1');
+      await laptop.write('.agents/releases/v2/config', 'v2');
+      await symlink('v1', laptop.at('.agents/releases/current'));
+      await symlink('../../releases/current/config', laptop.at(shared, 'config'));
+      await symlink(laptop.at(shared, 'config'), laptop.at(shared, 'config-again'));
+      // The store has the name already, so the folder gets another one there.
+      await mkdir(laptop.at('.lobehub/skills/deploy'), { recursive: true });
+
+      expect(await laptop.sync.unlink(['deploy'], ['claude-code', 'codex'])).toMatchObject([
+        { action: 'unlinked' },
+      ]);
+
+      const moved = '.lobehub/skills/deploy-2';
+      expect(existsSync(laptop.at(shared))).toBe(false);
+      for (const file of ['absolute.sh', 'around.sh', 'bin/run.sh', 'inside.sh'])
+        expect(await laptop.read(`${moved}/${file}`)).toBe('run');
+      expect(await laptop.read(`${moved}/common.md`)).toBe('common');
+      expect(await readlink(laptop.at(moved, 'inside.sh'))).toBe('scripts/run.sh');
+      expect(await readlink(laptop.at(moved, 'dangling'))).toBe('nowhere');
+      // One that leads through a link elsewhere still follows it.
+      await rm(laptop.at('.agents/releases/current'));
+      await symlink('v2', laptop.at('.agents/releases/current'));
+      for (const file of ['config', 'config-again'])
+        expect(await laptop.read(`${moved}/${file}`)).toBe('v2');
+    });
+
     it('takes one agent off the shared folder and leaves the others their skill', async () => {
       const laptop = await withAgents('.claude', '.codex', '.gemini');
       await laptop.write('.agents/skills/deploy/SKILL.md', skillMd('deploy', 'v1'));
@@ -676,6 +787,27 @@ describe('SkillSync', () => {
       { action: 'failed', reason: 'storage is down' },
       { action: 'pushed' },
     ]);
+  });
+});
+
+describe('moveFolder', () => {
+  const { platform } = process;
+  const pretend = (value: string) => Object.defineProperty(process, 'platform', { value });
+  afterEach(() => pretend(platform));
+
+  it('sets junctions again where the folder ends up, as they take no relative target', async () => {
+    const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'skill-move-')));
+    const [from, to] = [path.join(root, 'from'), path.join(root, 'store', 'to')];
+    await mkdir(path.join(from, 'lib'), { recursive: true });
+    await writeFile(path.join(from, 'lib', 'run.js'), 'run');
+    await symlink(path.join(from, 'lib'), path.join(from, 'linked'));
+
+    pretend('win32');
+    await moveFolder(from, to);
+
+    expect(await readlink(path.join(to, 'linked'))).toBe(path.join(to, 'lib'));
+    expect(await readFile(path.join(to, 'linked', 'run.js'), 'utf8')).toBe('run');
+    await rm(root, { force: true, recursive: true });
   });
 });
 

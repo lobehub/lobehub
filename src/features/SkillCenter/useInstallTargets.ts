@@ -60,14 +60,25 @@ export const useInstallTargets = (localAgents: LocalSkillAgentId[]) => {
     assistantIds,
     assistants,
     count: agents.filter(({ on }) => on).length + assistantIds.length,
-    /** Turns freshly installed skills on for everyone picked. */
+    /**
+     * Turns freshly installed skills on for everyone picked. With no agent of this computer
+     * among them that is said too, or the automatic sync would bring the new ones here.
+     */
     give: async (skills: Pick<SkillListItem, 'id' | 'identifier'>[]): Promise<boolean> => {
       if (skills.length === 0) return true;
       // The locked ones read another agent's folder, so they have it as soon as that one does.
       const chosen = agents.filter(({ lockedBy, on }) => on && !lockedBy).map(({ id }) => id);
+      const ids = skills.map(({ id }) => id);
       const results = [
-        chosen.length === 0 ||
-          (await switchAgents({ agents: chosen, on: true, skills: skills.map(({ id }) => id) })),
+        chosen.length > 0
+          ? await switchAgents({ agents: chosen, on: true, skills: ids })
+          : localAgents.length === 0 ||
+            (await switchAgents({
+              agents: localAgents,
+              on: false,
+              onlyAbsent: true,
+              skills: ids,
+            })),
       ];
       for (const { identifier } of skills)
         for (const id of assistantIds) results.push(await switchAssistant(identifier, id, true));

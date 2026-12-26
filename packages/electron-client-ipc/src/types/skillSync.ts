@@ -31,6 +31,8 @@ export interface SkillSyncEntry {
   description?: string;
   /** The folder, as the agent on this computer sees it. */
   dir?: string;
+  /** The same as `credentialFiles`, for each folder of a `duplicate` that has any. */
+  duplicateCredentialFiles?: Record<string, string[]>;
   /** The folders of a `duplicate`. */
   duplicates?: string[];
   /** The library skill, absent while it exists only here. */
@@ -47,7 +49,8 @@ export interface SkillSyncEntry {
   title?: string;
 }
 
-export type SkillSyncProblem = 'credentials' | 'folder-taken' | 'followed' | 'front-matter';
+export type SkillSyncProblem =
+  'credentials' | 'different-skill' | 'folder-taken' | 'followed' | 'front-matter';
 
 export interface SkillSyncOutcome {
   action:
@@ -118,6 +121,11 @@ export interface SkillSyncDownloadParams {
 export interface SkillSyncSwitchParams {
   agents: LocalSkillAgentId[];
   on: boolean;
+  /**
+   * With `on: false`: only keep the automatic sync from downloading what is not here, and
+   * take nothing away. Decided on a fresh look at the folders, not on what the page knows.
+   */
+  onlyAbsent?: boolean;
   /** Skill names or library ids. One that is only in the library is downloaded first. */
   skills: string[];
 }

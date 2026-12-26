@@ -34,6 +34,7 @@ interface SyncCommandOptions {
   includeNew?: boolean;
   json?: boolean;
   message?: string;
+  onlyAbsent?: boolean;
 }
 
 const createSync = async () => {
@@ -158,13 +159,15 @@ export const registerSkillSyncCommands = (skill: Command) => {
                 const { copies, duplicates, local, name, problem, record, remote } = entry;
                 // Of several folders with one name, the first says what they are about.
                 const about = local ?? entry.installed?.[0];
-                const credentialFiles = await sync.exposedFiles(entry);
+                const exposed = await sync.exposedFiles(entry);
                 return {
                   agents: await sync.accessOf(entry),
                   copies: copies?.length ? copies.map(({ dir }) => dir) : undefined,
-                  credentialFiles: credentialFiles.length > 0 ? credentialFiles : undefined,
+                  credentialFiles: local && exposed.get(local.dir),
                   description: about?.description,
                   dir: local?.dir ?? record?.dir,
+                  duplicateCredentialFiles:
+                    duplicates && exposed.size > 0 ? Object.fromEntries(exposed) : undefined,
                   duplicates,
                   id: remote?.id,
                   linkTarget: local?.linkTarget,
@@ -281,12 +284,17 @@ export const registerSkillSyncCommands = (skill: Command) => {
       `The agent (${LOCAL_SKILL_AGENT_IDS.join(', ')}); repeat it for more`,
       agentIds,
     )
+    .option(
+      '--only-absent',
+      'Only for skills that are not on this computer: keeps an automatic sync from downloading them',
+    )
     .option('--dry-run', 'Show what would change')
     .option('--json', 'Output JSON')
     .action((names: string[], options: SyncCommandOptions) =>
       run(async () => {
         const sync = await createSync();
-        report(await sync.unlink(names, options.agent!, { dryRun: options.dryRun }), options, '');
+        const { agent, dryRun, onlyAbsent } = options;
+        report(await sync.unlink(names, agent!, { dryRun, onlyAbsent }), options, '');
       }),
     );
 

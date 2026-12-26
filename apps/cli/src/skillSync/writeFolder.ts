@@ -5,10 +5,12 @@ import {
   mkdir,
   mkdtemp,
   readdir,
+  readlink,
   realpath,
   rename,
   rm,
   rmdir,
+  stat,
   symlink,
   unlink,
   writeFile,
@@ -143,9 +145,57 @@ export const backUpFolder = async (dir: string, backupRoot: string): Promise<str
   return target;
 };
 
+/** Puts another link in the place of `link`, which stays as it is when that fails. */
+const replaceLink = async (link: string, target: string, type: 'dir' | 'file' | 'junction') => {
+  const staging = await mkdtemp(path.join(path.dirname(link), '.lh-link-'));
+  try {
+    const next = path.join(staging, 'link');
+    await symlink(target, next, type);
+    await unlink(link);
+    await rename(next, link);
+  } finally {
+    await rm(staging, { force: true, recursive: true });
+  }
+};
+
+/**
+ * Rewrites the links in a folder that a move would break, so that they lead to the same
+ * place before and after it: one back into the folder becomes relative to it, and one
+ * that climbs out of it absolute. Returns the junctions, by path in the folder: they take
+ * only an absolute target, so they can be set only where the folder ends up.
+ */
+const makeMovable = async (root: string, folder = root): Promise<[string, string][]> => {
+  const junctions: [string, string][] = [];
+  for (const entry of await readdir(folder, { withFileTypes: true })) {
+    const link = path.join(folder, entry.name);
+    if (entry.isDirectory()) junctions.push(...(await makeMovable(root, link)));
+    if (!entry.isSymbolicLink()) continue;
+    const text = await readlink(link);
+    const real = await realpath(link).catch(() => undefined);
+    // It leads nowhere already.
+    if (!real) continue;
+    // The path as written keeps the links on its way, such as one to a current version.
+    const written = path.resolve(folder, text);
+    const same = (await realpath(written).catch(() => undefined)) === real;
+    const target = same && (isWithin(root, written) || !isWithin(root, real)) ? written : real;
+    const type = (await stat(real)).isDirectory() ? 'dir' : 'file';
+    if (!isWithin(root, target)) {
+      if (!path.isAbsolute(text)) await replaceLink(link, target, type);
+      continue;
+    }
+    const inside = path.relative(folder, target) || '.';
+    if (path.normalize(text) === inside) continue;
+    if (process.platform === 'win32' && type === 'dir')
+      junctions.push([path.relative(root, link), path.relative(root, target)]);
+    else await replaceLink(link, inside, type);
+  }
+  return junctions;
+};
+
 /** Moves a skill's folder with everything in it, also what a skill never carries. */
 export const moveFolder = async (from: string, to: string) => {
   await mkdir(path.dirname(to), { recursive: true });
+  const junctions = await makeMovable(from);
   try {
     await rename(from, to);
   } catch (error) {
@@ -154,6 +204,8 @@ export const moveFolder = async (from: string, to: string) => {
     await cp(from, to, { recursive: true, verbatimSymlinks: true });
     await rm(from, { force: true, recursive: true });
   }
+  for (const [link, target] of junctions)
+    await replaceLink(path.join(to, link), path.join(to, target), 'junction');
 };
 
 /** What an entry of a skills folder is, without following it. */
