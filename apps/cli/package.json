@@ -1,6 +1,6 @@
 {
   "name": "@lobehub/cli",
-  "version": "0.0.452",
+  "version": "0.1.0",
   "repository": {
     "type": "git",
     "url": "https://github.com/lobehub/lobehub",
