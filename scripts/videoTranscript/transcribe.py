@@ -102,14 +102,17 @@ def video_input(source):
     ]
 
 
-def extract_frames(source, directory):
+def extract_frames(source, directory, duration):
+    limit = 1800
     # Resample to a one-second clock before scene detection. Output names are playback seconds.
+    # Release the frame budget over playback time. Sparse sections leave room for later cuts.
     filters = (
         "fps=1:round=up,scale='min(1280,iw)':-2,"
-        "select='isnan(prev_selected_t)+gte(t-prev_selected_t,5)+gt(scene,0.14)'"
+        "select='isnan(prev_selected_t)+gte(t-prev_selected_t,5)+"
+        f"gt(scene,0.14)*lte(selected_n*{duration},t*{limit})'"
     )
     subprocess.run(video_input(source) + [
-        "-an", "-vf", filters, "-frames:v", "1800", "-fps_mode", "vfr",
+        "-an", "-vf", filters, "-frames:v", str(limit), "-fps_mode", "vfr",
         "-enc_time_base", "1:1", "-frame_pts", "1", "-q:v", "3",
         str(Path(directory) / "%06d.jpg"),
     ], check=True, timeout=85)
@@ -147,7 +150,7 @@ def process_frames(source, reader, duration, vision_deadline, image_model=None):
     started = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="frames-", dir=source.parent) as directory:
         try:
-            extract_frames(source, directory)
+            extract_frames(source, directory, duration)
         except (subprocess.SubprocessError, OSError, ValueError):
             if reader.is_file():
                 print("VIDEO_OCR_PARTIAL", file=sys.stderr)

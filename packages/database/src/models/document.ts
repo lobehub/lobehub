@@ -53,6 +53,7 @@ import {
   fileReferenceMatchesAccessScope,
   notAgentShareFileReference,
 } from '../utils/fileVisibility';
+import { lockVideoTranscript } from '../utils/lockVideoTranscript';
 import { documentOriginalCharCount } from '../utils/originalCharCount';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
@@ -605,6 +606,8 @@ export class DocumentModel {
     if (value.parentId !== undefined) patch.parentId = value.parentId;
     if (Object.keys(patch).length === 0) return [];
 
+    // A first publication may still be invisible to the mirror update.
+    await lockVideoTranscript(this.db, fileId);
     return this.db
       .update(documents)
       .set({ ...patch, updatedAt: nextDocumentUpdatedAt() })

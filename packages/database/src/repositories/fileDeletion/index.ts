@@ -20,6 +20,7 @@ import {
 import type { LobeChatDatabase, Transaction } from '../../type';
 import { findReferencedFileIds } from '../../utils/fileReferences';
 import { notAgentShareFile } from '../../utils/fileVisibility';
+import { lockVideoTranscripts } from '../../utils/lockVideoTranscript';
 import { buildEntireWorkspaceWhere, buildWorkspaceWhere } from '../../utils/workspace';
 import {
   fileNotAttachedOrParsed,
@@ -125,6 +126,7 @@ export class FileDeletionRepository {
     if (ids.length === 0) return [];
 
     return this.db.transaction(async (trx) => {
+      await lockVideoTranscripts(trx, inArray(files.id, ids), this.ownership());
       let fileList = await trx
         .select()
         .from(files)
@@ -165,21 +167,20 @@ export class FileDeletionRepository {
     if (agentIds.length === 0) return [];
 
     return this.db.transaction(async (trx) => {
+      const shareFiles = inArray(
+        sql`${files.metadata} -> 'agentShare' ->> 'shareId'`,
+        trx
+          .select({ id: sql`${agentShares.id}::text` })
+          .from(agentShares)
+          .where(inArray(agentShares.agentId, agentIds)),
+      );
+      await lockVideoTranscripts(trx, shareFiles, this.ownership());
       const fileList = await trx
         .select()
         .from(files)
-        .where(
-          and(
-            this.ownership(),
-            inArray(
-              sql`${files.metadata} -> 'agentShare' ->> 'shareId'`,
-              trx
-                .select({ id: sql`${agentShares.id}::text` })
-                .from(agentShares)
-                .where(inArray(agentShares.agentId, agentIds)),
-            ),
-          ),
-        );
+        .where(and(this.ownership(), shareFiles))
+        .orderBy(files.id)
+        .for('update');
 
       const removed = await this.deleteRows(trx, fileList, removeGlobalFile);
       // A share upload without a hash owns a key under its share's prefix alone.
@@ -267,6 +268,7 @@ export class FileDeletionRepository {
     if (ids.length === 0) return { deleted: [], released: [] };
 
     return this.db.transaction(async (trx) => {
+      await lockVideoTranscripts(trx, inArray(files.id, ids), this.ownership());
       let fileList = await trx
         .select()
         .from(files)

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { uuid } from '@/utils/uuid';
@@ -24,6 +24,7 @@ import { INSERT_BATCH_SIZE } from '../../utils/batchInsert';
 import { ChunkModel } from '../chunk';
 import { DocumentModel } from '../document';
 import { FileModel } from '../file';
+import { KnowledgeBaseModel } from '../knowledgeBase';
 import { MessageRelationQueries } from '../message/relations';
 import { codeEmbedding, designThinkingQuery, designThinkingQuery2 } from './fixtures/embedding';
 
@@ -76,7 +77,7 @@ afterEach(async () => {
 });
 
 describe('ChunkModel', () => {
-  it.each(['publish', 'visibility', 'transfer'])(
+  it.each(['publish', 'visibility', 'transfer', 'delete'])(
     'locks the transcript before the file during %s',
     async (operation) => {
       const order: string[] = [];
@@ -89,7 +90,12 @@ describe('ChunkModel', () => {
         execute: async () => {},
         query: { files: { findFirst: async () => ({ id: 'file' }) } },
         select: () => ({
-          from: (table: unknown) => ({ where: () => ({ for: () => lock(table) }) }),
+          from: (table: unknown) => ({
+            where: () => ({
+              for: () => lock(table),
+              orderBy: async () => [{ id: 'file' }],
+            }),
+          }),
         }),
         update: lock,
       };
@@ -109,7 +115,9 @@ describe('ChunkModel', () => {
             })
           : operation === 'visibility'
             ? file.setVisibility('file', 'public')
-            : file.transferTo('file', null, userId);
+            : operation === 'delete'
+              ? file.delete('file')
+              : file.transferTo('file', null, userId);
       await expect(write).rejects.toBe(stop);
       expect(order).toEqual(['documents']);
     },
@@ -230,6 +238,181 @@ describe('ChunkModel', () => {
     ).toBe('second');
     await serverDB.update(files).set({ isDeleted: true }).where(eq(files.id, 'lecture'));
     await expect(publish('trashed')).rejects.toThrow();
+  });
+
+  // PGlite has a single connection. These races require independent PostgreSQL sessions.
+  describe.skipIf(process.env.TEST_SERVER_DB !== '1')('video publication races', () => {
+    const fileId = '1';
+    const file = new FileModel(serverDB, userId);
+    const knowledgeBase = new KnowledgeBaseModel(serverDB, userId);
+    const taskId = uuid();
+    const publish = (db: LobeChatDatabase) =>
+      new ChunkModel(db, userId).publishVideo({
+        assertActive: () => {},
+        content: 'Private transcript',
+        fileId,
+        items: [{ index: 0, metadata: { startTime: 0, endTime: 1 }, text: 'Private transcript' }],
+        taskId,
+        url: sharedFileList[0].url,
+      });
+
+    beforeEach(async () => {
+      await serverDB.insert(asyncTasks).values({ id: taskId, userId });
+      await file.update(fileId, { chunkTaskId: taskId, fileType: 'video/mp2t', name: 'video.ts' });
+    });
+
+    const race = async (
+      hold: (db: LobeChatDatabase) => Promise<unknown>,
+      write: () => Promise<unknown>,
+      check?: (db: LobeChatDatabase) => Promise<unknown>,
+    ) => {
+      let pending: Promise<unknown> | undefined;
+      try {
+        await serverDB.transaction(async (tx) => {
+          const db = tx as unknown as LobeChatDatabase;
+          const { rows } = await db.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`);
+          await hold(db);
+          pending = write();
+          pending.catch(() => {});
+          await expect
+            .poll(
+              async () => {
+                const waiting = await serverDB.execute(sql`
+              SELECT pid FROM pg_stat_activity WHERE ${rows[0].pid} = ANY(pg_blocking_pids(pid))
+            `);
+                return waiting.rows.length;
+              },
+              { timeout: 5000 },
+            )
+            .toBeGreaterThan(0);
+          await check?.(db);
+        });
+      } finally {
+        await pending;
+      }
+    };
+
+    it('removes the first published transcript and every chunk when deletion waits', async () => {
+      await race(publish, () => file.delete(fileId));
+      expect(await serverDB.select().from(chunks).where(eq(chunks.userId, userId))).toEqual([]);
+      expect(await serverDB.select().from(documents).where(eq(documents.userId, userId))).toEqual(
+        [],
+      );
+    });
+
+    it('keeps an ordinary file unlocked while its mirror is being renamed', async () => {
+      await file.update(fileId, { fileType: 'application/pdf', name: 'manual.pdf' });
+      await serverDB.insert(documents).values({
+        userId,
+        fileId,
+        sourceType: 'file',
+        source: fileId,
+        fileType: 'custom/document',
+        totalCharCount: 0,
+        totalLineCount: 0,
+        title: 'Manual',
+      });
+      await race(
+        (db) => db.select().from(documents).where(eq(documents.fileId, fileId)).for('update'),
+        () => file.delete(fileId),
+        (db) => db.select().from(files).where(eq(files.id, fileId)).for('update', { noWait: true }),
+      );
+    });
+
+    it('renames the first transcript even when publication has not committed yet', async () => {
+      await race(publish, () =>
+        serverDB.transaction(async (tx) => {
+          const db = tx as unknown as LobeChatDatabase;
+          await new DocumentModel(db, userId).syncFromFile(fileId, { name: 'new.ts' });
+          await new FileModel(db, userId).update(fileId, { name: 'new.ts' });
+        }),
+      );
+      expect(
+        await serverDB.query.documents.findFirst({ where: eq(documents.fileId, fileId) }),
+      ).toMatchObject({ filename: 'new.ts', title: 'new.ts' });
+    });
+
+    it.each(['visibility', 'transfer', 'delete'])(
+      'keeps the file unlocked while %s waits on the existing transcript',
+      async (operation) => {
+        await publish(serverDB);
+        const kb = await knowledgeBase.create({ name: 'Video library' });
+        await knowledgeBase.addFilesToKnowledgeBase(kb.id, [fileId]);
+
+        await race(
+          (db) => db.select().from(documents).where(eq(documents.fileId, fileId)).for('update'),
+          () => {
+            if (operation === 'delete') return file.deleteMany([fileId]);
+            if (operation === 'transfer')
+              return knowledgeBase.transferTo(kb.id, workspaceId, userId);
+            return knowledgeBase.setVisibility(kb.id, 'private');
+          },
+          (db) =>
+            db.select().from(files).where(eq(files.id, fileId)).for('update', { noWait: true }),
+        );
+      },
+    );
+  });
+
+  describe('video index replacement', () => {
+    const fileId = 'sorted-video';
+    const taskId = uuid();
+    const publish = (content: string, assertActive = () => {}) =>
+      chunkModel.publishVideo({
+        assertActive,
+        content,
+        fileId,
+        items: [{ index: 0, text: content }],
+        taskId,
+        url: sharedFileList[0].url,
+      });
+
+    beforeEach(async () => {
+      await serverDB.insert(asyncTasks).values({ id: taskId, userId });
+      await serverDB.insert(files).values({
+        ...sharedFileList[0],
+        chunkTaskId: taskId,
+        fileType: 'video/mp2t',
+        id: fileId,
+        metadata: { sortOrder: 1000, unrelated: true },
+        name: 'sorted.ts',
+      });
+      await publish('first');
+    });
+
+    it('inherits the file order and preserves existing transcript metadata on reindex', async () => {
+      const read = () =>
+        serverDB.query.documents.findFirst({ where: eq(documents.fileId, fileId) });
+      const first = await read();
+      expect(first?.metadata).toEqual({ sortOrder: 1000, source: 'video-transcript' });
+      const metadata = { emoji: 'star', sortOrder: 3000, source: 'video-transcript' };
+      await serverDB.update(documents).set({ metadata }).where(eq(documents.id, first!.id));
+
+      await publish('second');
+      expect(await read()).toMatchObject({ content: 'second', id: first!.id, metadata });
+    });
+
+    it('detaches the previous embedding task only when the new index commits', async () => {
+      const embeddingTaskId = uuid();
+      await serverDB.insert(asyncTasks).values({
+        id: embeddingTaskId,
+        status: 'success',
+        type: 'embedding',
+        userId,
+      });
+      await serverDB.update(files).set({ embeddingTaskId }).where(eq(files.id, fileId));
+      const read = () => serverDB.query.files.findFirst({ where: eq(files.id, fileId) });
+
+      await expect(
+        publish('expired', () => {
+          throw new Error('expired');
+        }),
+      ).rejects.toThrow('expired');
+      expect((await read())?.embeddingTaskId).toBe(embeddingTaskId);
+
+      await publish('second');
+      expect((await read())?.embeddingTaskId).toBeNull();
+    });
   });
 
   describe('bulkCreate', () => {
@@ -400,6 +583,27 @@ describe('ChunkModel', () => {
   });
 
   describe('semanticSearch', () => {
+    it('excludes timed chunks that lost their file access boundary', async () => {
+      const [orphan, standalone] = await serverDB
+        .insert(chunks)
+        .values([
+          { metadata: { startTime: 0, endTime: 1 }, text: 'Private transcript', userId },
+          { text: 'Standalone text', userId },
+        ])
+        .returning();
+      await serverDB.insert(embeddings).values([
+        { chunkId: orphan.id, embeddings: designThinkingQuery, userId },
+        { chunkId: standalone.id, embeddings: codeEmbedding, userId },
+      ]);
+
+      const result = await chunkModel.semanticSearch({
+        embedding: designThinkingQuery,
+        fileIds: undefined,
+        query: 'transcript',
+      });
+      expect(result.map((row) => row.id)).toEqual([standalone.id]);
+    });
+
     it('should perform semantic search and return results', async () => {
       const fileId = '1';
       const [chunk1, chunk2] = await serverDB
@@ -635,7 +839,7 @@ describe('ChunkModel', () => {
   describe('countByFileId', () => {
     it('should count chunks by file id', async () => {
       const fileId = '1';
-      const [chunk1, chunk2, chunk3] = await serverDB
+      const [chunk1, chunk2] = await serverDB
         .insert(chunks)
         .values([
           { text: 'Chunk 1', userId, index: 0 },

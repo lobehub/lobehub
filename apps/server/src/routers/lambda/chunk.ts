@@ -20,11 +20,15 @@ import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import { ChunkService } from '@/server/services/chunk';
+import { getVideoTranscriber } from '@/server/services/chunk/videoTranscript';
 import { DocumentService } from '@/server/services/document';
 import { FileService } from '@/server/services/file';
 import { videoPreviewKey } from '@/server/services/file/videoPreview';
 import { KnowledgeBaseSearchService } from '@/server/services/knowledgeBase';
-import { resolveClientSearchMounts } from '@/server/services/knowledgeBase/clientMounts';
+import {
+  resolveClientReadMounts,
+  resolveClientSearchMounts,
+} from '@/server/services/knowledgeBase/clientMounts';
 import { resolveFileEmbeddingModel } from '@/server/services/knowledgeBase/fileEmbeddingModel';
 import { AsyncTaskStatus } from '@/types/asyncTask';
 
@@ -115,9 +119,10 @@ export const chunkRouter = router({
             maxBytes: TRANSPORT_STREAM_HEADER_SIZE,
           });
           if (!isTransportStreamHeader(header)) return null;
-          if (forbidden) throw error;
+          if (!input.includeStatus) throw error;
 
-          if (file.chunkTaskId) {
+          const transcriber = getVideoTranscriber(file);
+          if (transcriber && file.chunkTaskId) {
             const task = await ctx.asyncTaskModel.findById(file.chunkTaskId);
             if (
               (task?.status === AsyncTaskStatus.Pending ||
@@ -125,9 +130,16 @@ export const chunkRouter = router({
               Date.now() - task.createdAt.getTime() <= ASYNC_TASK_TIMEOUT
             )
               return { status: 'pending' as const };
-          } else if (Date.now() - file.createdAt.getTime() < 60_000) {
+          } else if (transcriber && Date.now() - file.createdAt.getTime() < 60_000) {
             return { status: 'pending' as const };
           }
+          if (forbidden) throw error;
+          // A failed status offers a new parse, which cannot help without a transcriber.
+          if (!transcriber)
+            throw new TRPCError({
+              code: 'PRECONDITION_FAILED',
+              message: 'Video transcription is not configured',
+            });
           return { status: 'failed' as const };
         }
         throw error;
@@ -157,10 +169,13 @@ export const chunkRouter = router({
         // Accepts both file IDs (file_*) and document IDs (docs_*).
         // Name kept as `fileIds` for backward compatibility with existing callers.
         fileIds: z.array(z.string()),
+        toolMessageId: z.string().optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      return ctx.knowledgeBaseSearchService.getFileContents(input.fileIds);
+      return ctx.knowledgeBaseSearchService.getFileContents(input.fileIds, {
+        resolveUsableKnowledgeBaseIds: (ids) => resolveClientReadMounts(ctx, input, ids),
+      });
     }),
 
   retryParseFileTask: chunkProcedure

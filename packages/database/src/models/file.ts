@@ -60,7 +60,7 @@ import {
   visitorFileId,
   visitorOwnsFile,
 } from '../utils/fileVisibility';
-import { lockVideoTranscript } from '../utils/lockVideoTranscript';
+import { lockVideoTranscript, lockVideoTranscripts } from '../utils/lockVideoTranscript';
 import type { VisitorFileOwner } from '../utils/visitorFile';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
@@ -356,8 +356,11 @@ export class FileModel {
     } = {},
   ) => {
     const { accessScope = ordinaryFileAccessScope, removeGlobalFile = true, transaction } = options;
-    const executeInTransaction = (tx: Transaction) =>
-      this.deleteInTransaction(id, removeGlobalFile, tx, accessScope);
+    const executeInTransaction = async (tx: Transaction) => {
+      // Wait for first publication before enumerating the chunks to remove.
+      await lockVideoTranscripts(tx, eq(files.id, id), this.ownership());
+      return this.deleteInTransaction(id, removeGlobalFile, tx, accessScope);
+    };
 
     return transaction
       ? executeInTransaction(transaction)
@@ -385,6 +388,7 @@ export class FileModel {
   ) => {
     const { accessScope = ordinaryFileAccessScope, removeGlobalFile = true } = options;
     return this.db.transaction(async (trx) => {
+      await lockVideoTranscripts(trx, eq(files.id, id), this.ownership());
       const [file] = await trx
         .select({ id: files.id })
         .from(files)

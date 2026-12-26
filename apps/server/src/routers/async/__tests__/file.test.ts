@@ -119,6 +119,48 @@ describe('fileRouter.parseFileToChunks — NoSuchKey + internal:// branches', ()
     );
   });
 
+  it('rejects small TS videos but still indexes TypeScript without a transcriber', async () => {
+    vi.stubEnv('VIDEO_TRANSCRIPTION_COMMAND', undefined);
+    try {
+      const video = new Uint8Array(564);
+      video[0] = video[188] = video[376] = 0x47;
+      const source = Buffer.from('export const x = 1;'.padEnd(video.length));
+      fileModelMock.findById.mockResolvedValue({
+        fileType: 'video/mp2t',
+        name: 'example.ts',
+        size: video.length,
+        url: 'key',
+      });
+      asyncTaskModelMock.findById.mockResolvedValue({ id: 'task' });
+      fileServiceMock.getFileByteArray.mockResolvedValueOnce(video).mockResolvedValueOnce(source);
+      chunkServiceMock.chunkContent.mockResolvedValue({
+        chunks: [{ text: 'export const x = 1;' }],
+      });
+
+      const caller = fileRouter.createCaller(mockCtx);
+      const input = { fileId: 'example', taskId: 'task' };
+      await expect(caller.parseFileToChunks(input)).resolves.toMatchObject({
+        message: expect.stringContaining('Video transcription is not configured'),
+        success: false,
+      });
+      expect(asyncTaskModelMock.update).toHaveBeenCalledWith(
+        'task',
+        expect.objectContaining({ status: AsyncTaskStatus.Error }),
+      );
+      expect(documentServiceMock.parseFile).not.toHaveBeenCalled();
+      expect(chunkServiceMock.chunkContent).not.toHaveBeenCalled();
+      expect(chunkModelMock.bulkCreate).not.toHaveBeenCalled();
+      expect(chunkServiceMock.asyncEmbeddingFileChunks).not.toHaveBeenCalled();
+
+      await expect(caller.parseFileToChunks(input)).resolves.toMatchObject({ success: true });
+      expect(chunkServiceMock.chunkContent).toHaveBeenCalledWith(
+        expect.objectContaining({ content: source }),
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('indexes a large TS transcript without parsing the video as text', async () => {
     vi.stubEnv('VIDEO_TRANSCRIPTION_COMMAND', '/opt/transcribe');
     try {

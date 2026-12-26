@@ -117,22 +117,23 @@ export class ChunkModel {
     await this.db.transaction(async (tx) => {
       const scope = { userId: this.userId, workspaceId: this.workspaceId };
       await lockVideoTranscript(tx, fileId);
+      // Lock the current file and invalidate the old index's embedding status atomically.
       const [file] = await tx
-        .select()
-        .from(files)
+        .update(files)
+        .set({ embeddingTaskId: null, updatedAt: files.updatedAt })
         .where(
           and(
             eq(files.id, fileId),
             eq(files.chunkTaskId, taskId),
+            eq(files.fileType, 'video/mp2t'),
             eq(files.url, url),
             buildWorkspaceWhere(scope, files),
           ),
         )
-        .for('update');
+        .returning();
       if (!file) throw new Error('Video task is no longer current');
       const values = {
         content,
-        metadata: { source: 'video-transcript' },
         totalCharCount: content.length,
         totalLineCount: content.split('\n').length,
         visibility: file.visibility,
@@ -151,17 +152,24 @@ export class ChunkModel {
           ),
         )
         .returning({ id: documents.id });
-      if (!updated.length)
+      if (!updated.length) {
+        // The library reads document metadata first once a file has a transcript.
+        const sortOrder = (file.metadata as { sortOrder?: unknown } | null)?.sortOrder;
         await tx.insert(documents).values({
           ...values,
           fileId,
           fileType: CUSTOM_DOCUMENT_FILE_TYPE,
           filename: file.name,
+          metadata: {
+            source: 'video-transcript',
+            ...(typeof sortOrder === 'number' && { sortOrder }),
+          },
           parentId: file.parentId,
           source: file.url,
           sourceType: 'file',
           title: file.name,
         });
+      }
 
       const previous = tx
         .select({ id: fileChunks.chunkId })
@@ -360,7 +368,10 @@ export class ChunkModel {
       .where(
         and(
           this.ownership(),
-          or(isNull(fileChunks.fileId), and(this.fileChunksOwnership(), this.fileOwnership())),
+          or(
+            and(isNull(fileChunks.fileId), sql`${chunks.metadata}->>'startTime' IS NULL`),
+            and(this.fileChunksOwnership(), this.fileOwnership()),
+          ),
           restrictedKnowledgeBaseIds?.length
             ? notExists(
                 this.db

@@ -126,11 +126,12 @@ from the description. Use the original video to verify fine details.
 - Whisper uses the first audio track at 16 kHz mono, offline. An optional
   `data/ready/<sha256>.json` transcript for the exact source bytes skips ASR.
   Frame recognition still runs. Silent recordings need OCR text or a frame description.
-- With `data/frameText` installed, FFmpeg checks scenes at 1 fps and selects a
-  frame every five seconds or on a scene change. Vision reads simplified Chinese
-  and English. Similar frames are skipped for up to 30 seconds. Sampling stops
-  at 1,800 images. If the OCR process fails, the server logs a warning and keeps
-  available speech and completed frame text. Temporary frames are removed.
+- With `data/frameText` installed, FFmpeg checks scenes at 1 fps and samples a
+  frame at least every five seconds. It spreads the 1,800-frame limit across the
+  recording and adds scene changes as the budget permits. Vision reads simplified
+  Chinese and English. Similar frames are skipped for up to 30 seconds. If OCR
+  fails, the server logs a warning and keeps available speech and completed frame
+  text. Temporary frames are removed.
 - For slides with file extensions, Vision reads the frame again in English.
   The adapter uses the positions of matching cells to keep each category and
   its extensions on one line. It can recover a missing cell from the previous

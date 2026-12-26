@@ -1,5 +1,6 @@
 import { ASYNC_TASK_TIMEOUT } from '@lobechat/business-config/server';
 import { RequestTrigger } from '@lobechat/types';
+import { isTransportStreamHeader } from '@lobechat/utils/transportStream';
 import { TRPCError } from '@trpc/server';
 import { eq } from 'drizzle-orm';
 import { chunk } from 'es-toolkit/compat';
@@ -461,6 +462,14 @@ export const fileRouter = router({
               }
 
               if (!content) throw new Error('No file content available');
+              if (
+                !transcriber &&
+                file.fileType === 'video/mp2t' &&
+                /\.ts$/i.test(file.name) &&
+                isTransportStreamHeader(content)
+              )
+                throw new Error('Video transcription is not configured');
+
               // parse file to document record first (for detailed content viewing)
               try {
                 await documentService.parseFile(input.fileId);

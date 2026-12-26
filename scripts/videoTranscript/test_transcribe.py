@@ -6,6 +6,36 @@ from transcribe import merge_frames
 
 
 class FrameTests(unittest.TestCase):
+    def test_scene_sampling_reaches_the_end_without_exceeding_the_frame_budget(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        import imageio_ffmpeg
+
+        from transcribe import process_frames
+
+        def timestamps(directory, *_):
+            return sorted(int(path.stem) for path in Path(directory).glob("*.jpg"))
+
+        with TemporaryDirectory() as folder, patch(
+            "transcribe.collect_frames", side_effect=timestamps
+        ):
+            source = Path(folder) / "input.ts"
+            for duration in (14, 4000):
+                # A cut every two seconds produces 2,000 candidate frames in the long recording.
+                subprocess.run([
+                    imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-y", "-f", "lavfi", "-i",
+                    f"color=black:s=32x32:r=1:d={duration},negate=enable='lt(mod(n,4),2)'",
+                    "-c:v", "mpeg4", "-f", "mpegts", str(source),
+                ], check=True)
+                seconds, _ = process_frames(source, source, duration, None)
+                self.assertEqual(seconds[0], 0)
+                self.assertLessEqual(len(seconds), 1800)
+                self.assertGreaterEqual(seconds[-1], duration - 5)
+                self.assertTrue(all(b - a <= 5 for a, b in zip(seconds, seconds[1:])))
+                if duration == 14:
+                    self.assertEqual(seconds, list(range(0, duration, 2)))
+
     def test_opt_in_frames_do_not_require_ocr_or_speech(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory

@@ -36,6 +36,9 @@ describe('useVideoPreview', () => {
     const state = (data: unknown) => ({ state: { data } });
     expect(refetchInterval(state({ status: 'pending' }))).toBeGreaterThan(0);
     expect(refetchInterval(state('ready'))).toBe(false);
+    expect(
+      refetchInterval({ state: { data: { status: 'pending' }, error: new Error('Denied') } }),
+    ).toBe(false);
     expect(staleTime(state(null))).toBe(0);
     expect(staleTime(state('ready'))).toBeGreaterThan(0);
     query.mockReturnValue({ data: 'ready' });

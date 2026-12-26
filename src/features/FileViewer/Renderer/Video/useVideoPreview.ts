@@ -15,7 +15,9 @@ export const useVideoPreview = (fileId: string, seek?: VideoSeek) => {
       { id: fileId, includeStatus: true },
       {
         refetchInterval: (query) =>
-          typeof query.state.data === 'object' && query.state.data?.status === 'pending'
+          !query.state.error &&
+          typeof query.state.data === 'object' &&
+          query.state.data?.status === 'pending'
             ? 3000
             : false,
         refetchOnWindowFocus: false,

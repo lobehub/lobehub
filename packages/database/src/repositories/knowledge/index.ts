@@ -380,6 +380,31 @@ export class KnowledgeRepo {
     this.visibilityFilter(visibility, cols.visibility),
   ];
 
+  // A .ts file may have been parsed as text before video indexing. Only check
+  // for a replacement transcript on legacy cache rows, leaving edited pages intact.
+  private currentFileDocument = () => {
+    const legacyCache = and(
+      eq(f.fileType, 'video/mp2t'),
+      eq(d.sourceType, 'file'),
+      eq(d.fileType, CUSTOM_DOCUMENT_FILE_TYPE),
+      isNull(d.editorData),
+      sql`${d.metadata}->>'source' IS DISTINCT FROM 'video-transcript'`,
+    );
+    const transcript = this.db
+      .select({ id: documents.id })
+      .from(documents)
+      .where(
+        and(
+          eq(documents.fileId, f.id),
+          eq(documents.sourceType, 'file'),
+          sql`${documents.metadata}->>'source' = 'video-transcript'`,
+          buildWorkspaceWhere(this.scope(), documents),
+          notAgentShareDocument(documents.metadata),
+        ),
+      );
+    return sql<boolean>`CASE WHEN ${legacyCache} THEN ${notExists(transcript)} ELSE TRUE END`;
+  };
+
   private fileArm = (
     where: (SQL | undefined)[],
     knowledgeBaseId?: string,
@@ -411,7 +436,7 @@ export class KnowledgeRepo {
         // workspace-public file); handing out that page's id makes the library
         // list an entry that 404s the moment a member clicks it. Left join, so
         // the file keeps its row and simply carries no page to open.
-        .leftJoin(d, and(eq(d.fileId, f.id), this.documentScope()))
+        .leftJoin(d, and(eq(d.fileId, f.id), this.documentScope(), this.currentFileDocument()))
         .leftJoin(users, eq(users.id, f.userId))
         .where(and(this.fileScope(sourceFilter), ...where))
     );

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getKnowledgeBaseIdsMountedByBrowsers } from '@/server/services/knowledgeBaseAccess';
 
-import { resolveClientSearchMounts } from './clientMounts';
+import { resolveClientReadMounts, resolveClientSearchMounts } from './clientMounts';
 
 const exists = vi.hoisted(() => vi.fn());
 vi.mock('@/database/models/agent', () => ({
@@ -91,6 +91,24 @@ describe('client search mount authorization', () => {
       expect(getKnowledgeBaseIdsMountedByBrowsers).not.toHaveBeenCalled();
     },
   );
+
+  it('never reuses a search, foreign tool or changed batch to read restricted content', async () => {
+    const fileIds = ['docs_a', 'file_b'];
+    const read = { ...plugin, apiName: 'readKnowledge', arguments: JSON.stringify({ fileIds }) };
+    const request = { fileIds, toolMessageId: 'tool' };
+    for (const row of [
+      plugin,
+      { ...read, identifier: 'lobe-agent-documents' },
+      { ...read, arguments: 'invalid' },
+      { ...read, userId: 'other' },
+      { ...read, arguments: '{"fileIds":["docs_a","file_x"]}' },
+    ]) {
+      findFirst.mockResolvedValueOnce(row);
+      expect(await resolveClientReadMounts(ctx, request, restricted)).toEqual([]);
+    }
+    expect(await resolveClientReadMounts(ctx, { fileIds }, restricted)).toEqual([]);
+    expect(getKnowledgeBaseIdsMountedByBrowsers).not.toHaveBeenCalled();
+  });
 
   it('rejects foreign messages and inaccessible agents', async () => {
     findById
