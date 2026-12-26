@@ -77,6 +77,7 @@
     "./qwen": "./src/aiModels/qwen/index.ts",
     "./replicate": "./src/aiModels/replicate.ts",
     "./sambanova": "./src/aiModels/sambanova.ts",
+    "./scrokroad": "./src/aiModels/scrokroad.ts",
     "./search1api": "./src/aiModels/search1api.ts",
     "./sensenova": "./src/aiModels/sensenova.ts",
     "./siliconcloud": "./src/aiModels/siliconcloud/index.ts",
