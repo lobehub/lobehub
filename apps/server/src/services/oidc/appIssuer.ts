@@ -1,16 +1,11 @@
 import { authEnv } from '@/envs/auth';
 import { oidcIssuerUrl } from '@/libs/oidc-provider/issuer';
 
-/** The issuer of new OAuth apps and since when they have it, if it is not the one at `APP_URL`. */
-const newAppIssuer = () => {
-  const { OAUTH_APP_ISSUER_SINCE: since, OIDC_PUBLIC_URL: url } = authEnv;
-  return since && url ? { issuer: url.replace(/\/+$/, ''), since } : undefined;
+/** The issuer of the OIDC service on its own domain, when this deployment has both. */
+const serviceIssuer = () => {
+  const { OIDC_PUBLIC_URL: url, OIDC_SERVICE_URL: service } = authEnv;
+  return service && url ? url.replace(/\/+$/, '') : undefined;
 };
-
-interface AppAge {
-  createdAt: Date;
-  issuerMigratedAt?: Date | null;
-}
 
 export interface AppIssuer {
   /** What the app has to be set up with. */
@@ -20,20 +15,18 @@ export interface AppIssuer {
 }
 
 /**
- * Tells the owner of an OAuth app which issuer to set it up with: the one at
- * `APP_URL`, or `OIDC_PUBLIC_URL` for apps created since `OAUTH_APP_ISSUER_SINCE`.
+ * Tells the owner of an OAuth app which issuer to set it up with. The database says which apps use
+ * the one of the OIDC service: it marks those that it creates.
  *
- * An app from before keeps the one it was shown until its owner says that it
- * has moved. Its code compares the issuer of the answers with the one it was
- * set up with, so changing what it is told on its own would break its login.
+ * An app from before keeps the one at `APP_URL` until its owner says that it has moved. Its code
+ * compares the issuer of the answers with the one it was set up with, so changing what it is told
+ * on its own would break its login.
  */
-export const oauthAppIssuer = ({ createdAt, issuerMigratedAt }: AppAge): AppIssuer => {
-  const next = newAppIssuer();
-  if (next && (issuerMigratedAt ?? createdAt) >= next.since) return { issuer: next.issuer };
-  // Moving before it is in effect would not count.
-  const nextIssuer = next && next.since <= new Date() ? next.issuer : undefined;
-  return { issuer: oidcIssuerUrl(), nextIssuer };
+export const oauthAppIssuer = (app: { issuerMigratedAt?: Date | null }): AppIssuer => {
+  const next = serviceIssuer();
+  if (next && app.issuerMigratedAt) return { issuer: next };
+  return { issuer: oidcIssuerUrl(), nextIssuer: next };
 };
 
-/** Apps created or moved since then may not use the issuer at `APP_URL`: they were shown another one. */
-export const appsRefusedSince = (): Date | undefined => newAppIssuer()?.since;
+/** Where an app that does not exist yet has to register itself. */
+export const newAppIssuer = (): string => serviceIssuer() ?? oidcIssuerUrl();

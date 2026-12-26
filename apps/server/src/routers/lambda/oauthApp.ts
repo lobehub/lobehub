@@ -14,7 +14,7 @@ import {
 import { getOpenPlatformFlags } from '@/libs/oidc-provider/openPlatform';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
-import { oauthAppIssuer } from '@/server/services/oidc/appIssuer';
+import { newAppIssuer, oauthAppIssuer } from '@/server/services/oidc/appIssuer';
 import { type OAuthAppStore, oauthAppStore } from '@/server/services/oidc/apps';
 
 const oauthAppProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
@@ -170,7 +170,7 @@ export const oauthAppRouter = router({
     }
 
     const created = await ctx.oauthApps.createRegistrationToken();
-    return { ...created, issuer: oauthAppIssuer({ createdAt: new Date() }).issuer };
+    return { ...created, issuer: newAppIssuer() };
   }),
 
   delete: oauthAppWriteProcedure

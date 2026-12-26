@@ -137,13 +137,6 @@ declare global {
        */
       JWKS_KEY?: string;
 
-      /**
-       * OAuth apps created since this time (ISO 8601 with a time zone) use `OIDC_PUBLIC_URL` as
-       * their issuer: their owners are shown it, and `<APP_URL>/oidc` refuses them. Older apps can
-       * use either. Do not change it later: an app only accepts the issuer that its owner was
-       * shown. Has no effect without `OIDC_PUBLIC_URL`.
-       */
-      OAUTH_APP_ISSUER_SINCE?: string;
       OIDC_DYNAMIC_REGISTRATION_REQUIRE_APPROVAL?: string;
       OIDC_ENABLE_API_SCOPES?: string;
       OIDC_ENABLE_CLIENT_CREDENTIALS?: string;
@@ -263,10 +256,6 @@ export const getAuthConfig = () => {
       OIDC_SERVICE_TOKEN: serviceCredential.optional(),
       OIDC_PUBLIC_URL: z.string().url().optional(),
       CONNECTOR_OAUTH_URL: z.url({ protocol: /^https$/ }).optional(),
-      OAUTH_APP_ISSUER_SINCE: z.iso
-        .datetime({ offset: true })
-        .transform((value) => new Date(value))
-        .optional(),
 
       // OAuth open platform — every switch is off unless set to `1`
       // Advertise API key scopes (`agent:read`, …) as OAuth scopes and narrow tokens to them
@@ -383,7 +372,6 @@ export const getAuthConfig = () => {
       OIDC_SERVICE_TOKEN: process.env.OIDC_SERVICE_TOKEN || undefined,
       OIDC_PUBLIC_URL: process.env.OIDC_PUBLIC_URL || undefined,
       CONNECTOR_OAUTH_URL: process.env.CONNECTOR_OAUTH_URL || undefined,
-      OAUTH_APP_ISSUER_SINCE: process.env.OAUTH_APP_ISSUER_SINCE || undefined,
 
       OIDC_ENABLE_API_SCOPES: process.env.OIDC_ENABLE_API_SCOPES === '1',
       OIDC_ENABLE_DYNAMIC_REGISTRATION: process.env.OIDC_ENABLE_DYNAMIC_REGISTRATION === '1',

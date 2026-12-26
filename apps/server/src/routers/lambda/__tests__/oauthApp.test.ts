@@ -40,10 +40,13 @@ vi.mock('@/database/models/oidcClient', () => ({
 }));
 
 const { mockAuthEnv, mockFlags, mockIssueRegistrationToken } = vi.hoisted(() => ({
-  mockAuthEnv: {} as { OAUTH_APP_ISSUER_SINCE?: Date; OIDC_PUBLIC_URL?: string },
+  mockAuthEnv: {} as Record<string, string | undefined>,
   mockFlags: vi.fn(),
   mockIssueRegistrationToken: vi.fn(),
 }));
+
+// The apps are those of the model above.
+vi.mock('@/libs/oidc-provider/service', () => ({ oidcServiceClient: () => undefined }));
 
 vi.mock('@/libs/oidc-provider/openPlatform', () => ({
   getOpenPlatformFlags: mockFlags,
@@ -79,7 +82,7 @@ describe('oauthAppRouter', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockAuthEnv.OAUTH_APP_ISSUER_SINCE = undefined;
+    mockAuthEnv.OIDC_SERVICE_URL = 'http://oidc.internal';
     mockAuthEnv.OIDC_PUBLIC_URL = 'https://id.example.com/';
     mockCreate.mockResolvedValue({ client: { ...webApp, clientSecret: null } });
   });
@@ -208,13 +211,13 @@ describe('oauthAppRouter', () => {
   describe('the issuer to set an app up with', () => {
     const issuer = 'https://id.example.com';
     const atAppUrl = expect.stringMatching(/^https?:\/\/.+\/oidc$/);
-    const old = webApp;
-    const created = { ...webApp, createdAt: new Date('2026-12-25T00:00:00Z') };
+    const old = { ...webApp, issuerMigratedAt: null };
+    const marked = { ...webApp, issuerMigratedAt: new Date('2026-12-25T00:00:00Z') };
     const shown = async () => {
-      mockList.mockResolvedValue([old, created]);
+      mockList.mockResolvedValue([old, marked]);
       const listed = (await caller().list()).map((app) => app.issuer);
       const details = [];
-      for (const app of [old, created]) {
+      for (const app of [old, marked]) {
         mockFindById.mockResolvedValue(app);
         details.push((await caller().getById({ id: 'lca_app' }))?.issuer);
       }
@@ -222,38 +225,38 @@ describe('oauthAppRouter', () => {
       return listed;
     };
 
-    it('is that of the OIDC service only for apps created since the set time', async () => {
-      mockAuthEnv.OAUTH_APP_ISSUER_SINCE = created.createdAt;
+    it('is that of the OIDC service only for apps that are marked in the database', async () => {
       await expect(shown()).resolves.toEqual([atAppUrl, issuer]);
     });
 
-    it('is the one at APP_URL without a time, or without an address of the service', async () => {
-      await expect(shown()).resolves.toEqual([atAppUrl, atAppUrl]);
+    it.each(['OIDC_PUBLIC_URL', 'OIDC_SERVICE_URL'])(
+      'is the one at APP_URL without %s, and there is no other one to move to',
+      async (name) => {
+        mockAuthEnv[name] = undefined;
+        await expect(shown()).resolves.toEqual([atAppUrl, atAppUrl]);
 
-      mockAuthEnv.OAUTH_APP_ISSUER_SINCE = created.createdAt;
-      mockAuthEnv.OIDC_PUBLIC_URL = undefined;
-      await expect(shown()).resolves.toEqual([atAppUrl, atAppUrl]);
-    });
+        mockFindById.mockResolvedValue(old);
+        await expect(caller().getById({ id: 'lca_app' })).resolves.toMatchObject({
+          nextIssuer: undefined,
+        });
+        await expect(caller().markIssuerMigrated({ id: 'lca_app' })).rejects.toMatchObject({
+          code: 'PRECONDITION_FAILED',
+        });
+        expect(mockMarkIssuerMigrated).not.toHaveBeenCalled();
+      },
+    );
 
     describe('moving to it', () => {
-      const HOUR = 3_600_000;
-      const at = (offset: number) => new Date(Date.now() + offset);
-      const app = { ...webApp, createdAt: at(-2 * HOUR), issuerMigratedAt: null };
-      const moved = { ...app, issuerMigratedAt: at(0) };
-      const configure = (since?: Date) => {
-        mockAuthEnv.OAUTH_APP_ISSUER_SINCE = since;
-      };
       const migrate = () => caller().markIssuerMigrated({ id: 'lca_app' });
       const read = () => caller().getById({ id: 'lca_app' });
 
       it('is offered to an app from before, until its owner says that it has moved', async () => {
-        configure(at(-HOUR));
-        mockFindById.mockResolvedValue(app);
+        mockFindById.mockResolvedValue(old);
         await expect(read()).resolves.toMatchObject({ issuer: atAppUrl, nextIssuer: issuer });
         await migrate();
         expect(mockMarkIssuerMigrated).toHaveBeenCalledWith('lca_app');
 
-        mockFindById.mockResolvedValue(moved);
+        mockFindById.mockResolvedValue(marked);
         const after = await read();
         expect(after?.issuer).toBe(issuer);
         expect(after?.nextIssuer).toBeUndefined();
@@ -263,20 +266,7 @@ describe('oauthAppRouter', () => {
         expect(mockMarkIssuerMigrated).not.toHaveBeenCalled();
       });
 
-      // The mark would cut the app off later, when somebody sets the time.
-      it.each([
-        ['is not set', undefined],
-        ['is still to come', at(HOUR)],
-      ])('is refused while the time %s', async (_, since) => {
-        configure(since);
-        mockFindById.mockResolvedValue(app);
-        expect((await read())?.nextIssuer).toBeUndefined();
-        await expect(migrate()).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
-        expect(mockMarkIssuerMigrated).not.toHaveBeenCalled();
-      });
-
       it('is not possible for an app that the caller does not have', async () => {
-        configure(at(-HOUR));
         mockFindById.mockResolvedValue(undefined);
         await expect(migrate()).rejects.toMatchObject({ code: 'NOT_FOUND' });
       });
@@ -343,7 +333,7 @@ describe('oauthAppRouter', () => {
       });
       expect(result).toEqual({
         expiresAt,
-        issuer: expect.stringMatching(/\/oidc$/),
+        issuer: 'https://id.example.com',
         token: 'iat_plain',
       });
     });
