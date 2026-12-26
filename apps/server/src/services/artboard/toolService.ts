@@ -8,13 +8,18 @@ import {
   type ArtboardItem,
   type ArtboardOp,
   artboardOpSchema,
+  isArtboardImagePath,
 } from '@lobechat/types';
+import debug from 'debug';
 import { z } from 'zod';
 
 import type { LobeChatDatabase } from '@/database/type';
 
-import type { ArtboardFileChanges } from './files';
+import { storeToolResultImage } from '../toolExecution/storeToolResultImage';
+import type { ArtboardFileChanges, ArtboardFileContent } from './files';
 import { type ArtboardContext, ArtboardService, ArtboardServiceError } from './index';
+
+const log = debug('lobe-server:artboard-tool');
 
 export interface ArtboardToolScope extends ArtboardContext {
   userId: string;
@@ -72,6 +77,24 @@ export const createArtboardToolService = (
   const { userId, workspaceId, ...context } = scope;
   const service = new ArtboardService(db, userId, workspaceId, { context });
 
+  /** Artboard files are private, so the model and its tools get a stored copy of an image. */
+  const storeImage = async ({ bytes, content, contentType, path }: ArtboardFileContent) => {
+    if (content !== undefined || !isArtboardImagePath(path)) return;
+    try {
+      return await storeToolResultImage({
+        buffer: Buffer.from(bytes),
+        filename: path.split('/').pop()!,
+        mediaType: contentType,
+        serverDB: db,
+        userId,
+        workspaceId,
+      });
+    } catch (error) {
+      // Over quota, say: the read still answers, and names the way to get the file.
+      log('could not store image %s: %O', path, error);
+    }
+  };
+
   return {
     askQuestion: ({ id, ...question }) =>
       guard(async () => ({
@@ -124,7 +147,14 @@ export const createArtboardToolService = (
     readFile: (params) =>
       guard(async () => {
         const file = await service.readFile(params.id, params.path);
-        return { content: file.content ?? null, ok: true as const, path: file.path };
+        return {
+          content: file.content ?? null,
+          contentType: file.contentType,
+          image: await storeImage(file),
+          ok: true as const,
+          path: file.path,
+          size: file.bytes.byteLength,
+        };
       }),
     replyComment: (params) =>
       guard(async () => ({
