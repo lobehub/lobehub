@@ -19,8 +19,9 @@ export type CredentialSource = CredentialVault;
 
 /**
  * Whose vault a key resolves from for this run. By default the requester's, scoped by
- * `credentialScope`, or for a Task tick carrying the Task's allowance its responsible person's; a deployment may point it at another vault, pin it to one credential, or
- * refuse it, and a refusal never falls back to another vault.
+ * `credentialScope`, or for a Task tick carrying the Task's allowance its responsible person's; a
+ * deployment may point it at another vault, pin it to one credential, or refuse it, and a refusal
+ * never falls back to another vault.
  */
 export const credentialSource = async (
   metadata: Record<string, unknown> | null | undefined,
