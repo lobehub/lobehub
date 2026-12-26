@@ -72,7 +72,11 @@ export const CreateRoleRequestSchema = z.object({
  */
 export type UpdateRoleRequest = Partial<CreateRoleRequest>;
 
-export const UpdateRoleRequestSchema = CreateRoleRequestSchema.partial();
+// `.partial()` keeps the defaults, so an update without these fields would reset them.
+export const UpdateRoleRequestSchema = CreateRoleRequestSchema.extend({
+  isActive: CreateRoleRequestSchema.shape.isActive.unwrap(),
+  isSystem: CreateRoleRequestSchema.shape.isSystem.unwrap(),
+}).partial();
 
 /**
  * Role permissions update request
