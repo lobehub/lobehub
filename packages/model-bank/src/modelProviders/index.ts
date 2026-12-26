@@ -69,6 +69,7 @@ import SambaNovaProvider from './sambanova';
 import Search1APIProvider from './search1api';
 import SenseNovaProvider from './sensenova';
 import SiliconCloudProvider from './siliconcloud';
+import SinoGateProvider from './sinogate';
 import SparkProvider from './spark';
 import StepfunProvider from './stepfun';
 import StraicoProvider from './straico';
@@ -240,6 +241,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   LongCatProvider,
   MagpieProvider,
   StreamLakeProvider,
+  SinoGateProvider,
   AntGroupProvider,
 ];
 
@@ -395,6 +397,7 @@ export { default as SambaNovaProviderCard } from './sambanova';
 export { default as Search1APIProviderCard } from './search1api';
 export { default as SenseNovaProviderCard } from './sensenova';
 export { default as SiliconCloudProviderCard } from './siliconcloud';
+export { default as SinoGateProviderCard } from './sinogate';
 export { default as SparkProviderCard } from './spark';
 export { default as StepfunProviderCard } from './stepfun';
 export { default as StraicoProviderCard } from './straico';

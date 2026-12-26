@@ -66,6 +66,7 @@ import { LobeSambaNovaAI } from './providers/sambanova';
 import { LobeSearch1API } from './providers/search1api';
 import { LobeSenseNovaAI } from './providers/sensenova';
 import { LobeSiliconCloudAI } from './providers/siliconcloud';
+import { LobeSinoGateAI } from './providers/sinogate';
 import { LobeSparkAI } from './providers/spark';
 import { LobeStepfunAI } from './providers/stepfun';
 import { LobeStraicoAI } from './providers/straico';
@@ -160,6 +161,7 @@ export const providerRuntimeMap = {
   search1api: LobeSearch1API,
   sensenova: LobeSenseNovaAI,
   siliconcloud: LobeSiliconCloudAI,
+  sinogate: LobeSinoGateAI,
   spark: LobeSparkAI,
   stepfun: LobeStepfunAI,
   straico: LobeStraicoAI,
