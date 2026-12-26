@@ -22,6 +22,7 @@ const dayjsLocaleLoaders: Record<string, DayjsLocaleGlobEntry> = {
   'pl': () => import('dayjs/locale/pl'),
   'pt-br': () => import('dayjs/locale/pt-br'),
   'ru': () => import('dayjs/locale/ru'),
+  'sv': () => import('dayjs/locale/sv'),
   'tr': () => import('dayjs/locale/tr'),
   'vi': () => import('dayjs/locale/vi'),
   'zh-cn': () => import('dayjs/locale/zh-cn'),

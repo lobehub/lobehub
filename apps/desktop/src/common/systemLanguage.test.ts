@@ -25,6 +25,8 @@ describe('normalizeSystemLanguage', () => {
     ['en-SG', 'en-US'],
     ['fr-FR', 'fr-FR'],
     ['fr', 'fr-FR'],
+    ['sv', 'sv-SE'],
+    ['sv-FI', 'sv-SE'],
     ['ja-JP', 'ja-JP'],
     ['pt-PT', 'pt-BR'],
     ['ar-EG', 'ar'],

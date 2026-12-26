@@ -16,6 +16,7 @@ describe('normalizeDayjsLocale', () => {
     expect(normalizeDayjsLocale('en-US')).toBe('en');
     expect(normalizeDayjsLocale('zh-CN')).toBe('zh-cn');
     expect(normalizeDayjsLocale('pt-BR')).toBe('pt-br');
+    expect(normalizeDayjsLocale('sv-SE')).toBe('sv');
   });
 
   it('should normalize simplified Chinese script locales to zh-cn', () => {
