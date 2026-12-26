@@ -53,6 +53,7 @@ interface RpcCase {
   success?: unknown;
 }
 
+const FENCE = { agentId: 'agt_1', sharedPaths: ['/data'], visitorUserId: 'visitor' };
 const UNDEFINED: FailureMode = { kind: 'undefined' };
 const errorResult = (defaultError: string): FailureMode => ({
   defaultError,
@@ -347,6 +348,66 @@ const cases: RpcCase[] = [
       method: 'prepareSkillDirectory',
       params: { forceRefresh: true, url: 'https://x', zipHash: 'h' },
     },
+  },
+  {
+    address: address(60_000),
+    call: (g) => g.prepareSkillDirectory({ ...base, fence: FENCE, url: 'https://x', zipHash: 'h' }),
+    failure: {
+      defaultError: 'prepareSkillDirectory failed',
+      kind: 'errorResult',
+      unconfigured: 'Device Gateway is not configured',
+    },
+    name: 'prepareSkillDirectory for a visitor',
+    payload: {
+      method: 'runVisitorFencedRpc',
+      params: {
+        fence: FENCE,
+        method: 'prepareSkillDirectory',
+        params: { url: 'https://x', zipHash: 'h' },
+      },
+    },
+  },
+  {
+    address: address(30_000),
+    call: (g) =>
+      g.readExternalAssetForPublish({
+        ...base,
+        fence: FENCE,
+        path: 'a.png',
+        workingDirectory: '.',
+      }),
+    failure: errorResult('Failed to read external publish asset'),
+    name: 'readExternalAssetForPublish for a visitor',
+    payload: {
+      method: 'runVisitorFencedRpc',
+      params: {
+        fence: FENCE,
+        method: 'readExternalAssetForPublish',
+        params: { path: 'a.png', workingDirectory: '.' },
+      },
+    },
+  },
+  {
+    address: address(30_000),
+    call: (g) =>
+      g.listVisitorDirectories({ ...base, agentId: 'agt_1', sharedPaths: ['/data/shared'] }),
+    failure: fileThrow('Failed to list visitor directories'),
+    name: 'listVisitorDirectories',
+    payload: {
+      method: 'listVisitorDirectories',
+      params: { agentId: 'agt_1', sharedPaths: ['/data/shared'] },
+    },
+  },
+  {
+    address: address(60_000),
+    call: (g) => g.removeVisitorDirectory({ ...base, agentId: 'agt_1', visitorUserId: 'visitor' }),
+    failure: fileThrow('Failed to remove the visitor directory'),
+    name: 'removeVisitorDirectory',
+    payload: {
+      method: 'removeVisitorDirectory',
+      params: { agentId: 'agt_1', visitorUserId: 'visitor' },
+    },
+    success: undefined,
   },
   {
     address: { deviceId: 'device-1', timeout: 30_000, userId: 'user-1' },

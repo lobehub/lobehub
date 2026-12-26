@@ -24,6 +24,7 @@ import * as projectFileMutations from './projectFileMutations';
 import * as projectFiles from './projectFiles';
 import * as terminal from './terminal';
 import type { DeviceClientGetter, DeviceRpcArgs } from './types';
+import * as visitorFence from './visitorFence';
 import * as workspace from './workspace';
 
 const log = debug('lobe-server:device-gateway');
@@ -304,6 +305,14 @@ export class DeviceGateway {
 
   prepareSkillDirectory(...args: DeviceRpcArgs<typeof workspace.prepareSkillDirectory>) {
     return workspace.prepareSkillDirectory(this.clientGetter, ...args);
+  }
+
+  listVisitorDirectories(...args: DeviceRpcArgs<typeof visitorFence.listVisitorDirectories>) {
+    return visitorFence.listVisitorDirectories(this.clientGetter, ...args);
+  }
+
+  removeVisitorDirectory(...args: DeviceRpcArgs<typeof visitorFence.removeVisitorDirectory>) {
+    return visitorFence.removeVisitorDirectory(this.clientGetter, ...args);
   }
 
   enrollWorkspace(...args: DeviceRpcArgs<typeof workspace.enrollWorkspace>) {

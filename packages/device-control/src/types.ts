@@ -13,6 +13,10 @@ import type {
   DeviceCliUpdateState,
   InstallAgentCredentialResult,
   RemoveAgentCredentialResult,
+  VisitorDirectoriesParams,
+  VisitorDirectoriesResult,
+  VisitorFence,
+  VisitorFencedRpcParams,
 } from '@lobechat/types';
 
 // ─── Workspace scan ───
@@ -535,6 +539,8 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
    * dispatcher fails the RPC with {@link MCP_UNSUPPORTED_MESSAGE}.
    */
   listMcpTools?: (params: ListMcpToolsParams) => Promise<ListedMcpServerTool[]>;
+  /** What each share visitor of an Agent stores on this device (`lh connect` only). */
+  listVisitorDirectories?: (params: VisitorDirectoriesParams) => Promise<VisitorDirectoriesResult>;
   /** Read raw bytes after the user explicitly approved an external publish closure. */
   readExternalAssetForPublish?: (
     params: ExternalAssetForPublishParams,
@@ -550,6 +556,10 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
   readTerminal?: (params: ReadTerminalParams) => Promise<ReadTerminalResult>;
   /** Delete an installed agent credential and its managed config. Idempotent. */
   removeAgentCredential?: (params: unknown) => Promise<RemoveAgentCredentialResult>;
+  /** End a visitor's session and delete their directory (`lh connect` only). */
+  removeVisitorDirectory?: (
+    params: Pick<VisitorFence, 'agentId' | 'visitorUserId'>,
+  ) => Promise<void>;
   resizeTerminal?: (params: ResizeTerminalParams) => Promise<void>;
   /**
    * Quit and reopen the app, for a state only a fresh process clears (macOS
@@ -561,6 +571,8 @@ export interface DeviceControlDeps extends SkillDirectoryDeps, WorkspaceScanDeps
   restartCli?: (params: DeviceCliRestartParams) => Promise<DeviceCliUpdateState>;
   /** Only `lh connect --managed` has an identity that may redeem a command. */
   runManagedCredentialCommand?: (ticket: string) => Promise<ManagedCredentialCommandResult>;
+  /** Run one of a share visitor's RPCs behind the visitor fence (`lh connect` only). */
+  runVisitorFencedRpc?: (params: VisitorFencedRpcParams) => Promise<unknown>;
   /** Search project files without shipping the whole index to the caller. */
   searchProjectFiles: (params: ProjectFileSearchParams) => Promise<ProjectFileSearchResult>;
   /**

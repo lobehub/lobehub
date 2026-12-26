@@ -1,0 +1,149 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type * as DirectoriesModule from './directories';
+import { VISITOR_FENCE_UNSUPPORTED, VisitorFenceManager } from './index';
+
+const mocks = vi.hoisted(() => ({
+  probe: vi.fn(),
+  removeVisitorDirectory: vi.fn(),
+  sessions: [] as any[],
+}));
+
+vi.mock('./egressProxy', () => ({
+  startEgressProxy: async () => ({ close: vi.fn(), port: 40_000 }),
+}));
+vi.mock('./directories', async (importOriginal) => ({
+  ...(await importOriginal<typeof DirectoriesModule>()),
+  ensureVisitorRoot: async (fence: any) => `/home/${fence.agentId}/${fence.visitorUserId}`,
+  removeVisitorDirectory: mocks.removeVisitorDirectory,
+  listVisitorDirectories: async () => ({ directories: [], limitBytes: 1 }),
+  resolveSharedPaths: async (paths: string[]) => {
+    if (paths.includes('/')) throw new Error('cannot be shared');
+    return paths;
+  },
+}));
+vi.mock('./fence', () => ({
+  probeVisitorFence: mocks.probe,
+  VisitorFenceSession: class {
+    busy = false;
+    closed = false;
+    full = false;
+    lastUsedAt = Date.now();
+    sharedKey: string;
+    call = vi.fn(async () => ({ content: 'ran', success: true }));
+    constructor(readonly options: any) {
+      this.sharedKey = JSON.stringify(options.sharedPaths);
+      mocks.sessions.push(this);
+    }
+    close = vi.fn(async () => {
+      this.closed = true;
+      this.options.onExit();
+    });
+  },
+}));
+
+const fence = (overrides = {}) => ({
+  agentId: 'agt_1',
+  sharedPaths: ['/data'],
+  visitorUserId: 'user_1',
+  ...overrides,
+});
+const call = (overrides = {}, apiName = 'runCommand') =>
+  JSON.stringify({ apiName, arguments: '{"command":"id"}', fence: fence(overrides) });
+
+let manager: VisitorFenceManager;
+beforeEach(() => {
+  mocks.sessions.length = 0;
+  mocks.removeVisitorDirectory.mockReset();
+  mocks.probe.mockResolvedValue(true);
+  manager = new VisitorFenceManager();
+});
+afterEach(() => manager.closeAll());
+
+describe('VisitorFenceManager', () => {
+  it('refuses every call on a machine that cannot hold the fence', async () => {
+    mocks.probe.mockResolvedValue(false);
+
+    await expect(manager.executeTool(call())).rejects.toThrow(VISITOR_FENCE_UNSUPPORTED);
+    expect(mocks.sessions).toHaveLength(0);
+  });
+
+  it('refuses a call that names no visitor', async () => {
+    await expect(
+      manager.executeTool(JSON.stringify({ apiName: 'runCommand', arguments: '{}' })),
+    ).rejects.toThrow('Invalid visitor fence');
+    await expect(manager.executeTool(call({ sharedPaths: [1] }))).rejects.toThrow('Invalid');
+  });
+
+  it('keeps one session per visitor and Agent, concurrent first calls included', async () => {
+    await Promise.all([manager.executeTool(call()), manager.executeTool(call())]);
+    await manager.executeTool(call({ visitorUserId: 'user_2' }));
+    await manager.executeTool(call({ agentId: 'agt_2' }));
+
+    expect(mocks.sessions.map((session) => session.options.root)).toEqual([
+      '/home/agt_1/user_1',
+      '/home/agt_1/user_2',
+      '/home/agt_2/user_1',
+    ]);
+  });
+
+  it('ends the session when the owner changes what is shared', async () => {
+    await manager.executeTool(call());
+    await manager.executeTool(call({ sharedPaths: [] }));
+
+    expect(mocks.sessions[0].close).toHaveBeenCalled();
+    expect(mocks.sessions[1].options.sharedPaths).toEqual([]);
+  });
+
+  it('writes nothing more into a full directory, but still runs a delete', async () => {
+    await manager.executeTool(call());
+    mocks.sessions[0].full = true;
+
+    await expect(manager.executeTool(call({}, 'writeFile'))).rejects.toThrow('full');
+    await expect(manager.executeTool(call())).resolves.toMatchObject({ content: 'ran' });
+  });
+
+  it('runs only the RPCs a visitor may make', async () => {
+    await manager.executeRpc({ fence: fence(), method: 'prepareSkillDirectory', params: {} });
+    await expect(
+      manager.executeRpc({ fence: fence(), method: 'installAgentCredential', params: {} }),
+    ).rejects.toThrow('cannot call');
+  });
+
+  it('makes room by ending the longest idle visitor, never a busy one', async () => {
+    for (let index = 0; index < 12; index++)
+      await manager.executeTool(call({ visitorUserId: `v${index}` }));
+    mocks.sessions.forEach((session, index) => {
+      session.lastUsedAt = index;
+      session.busy = index === 0;
+    });
+    await manager.executeTool(call({ visitorUserId: 'v12' }));
+    expect(mocks.sessions[0].closed).toBe(false);
+    expect(mocks.sessions[1].closed).toBe(true);
+
+    for (const session of mocks.sessions) session.busy = true;
+    await expect(manager.executeTool(call({ visitorUserId: 'v13' }))).rejects.toThrow('busy');
+  });
+
+  it('tells the owner which shared directories it refuses and whether it can isolate at all', async () => {
+    await expect(
+      manager.list({ agentId: 'agt_1', sharedPaths: ['/data', '/'] }),
+    ).resolves.toMatchObject({ refusedPaths: ['/'], supported: true });
+
+    mocks.probe.mockResolvedValue(false);
+    await expect(new VisitorFenceManager().list({ agentId: 'agt_1' })).resolves.toMatchObject({
+      refusedPaths: [],
+      supported: false,
+    });
+  });
+
+  it('ends the visitor before deleting their directory', async () => {
+    await manager.executeTool(call());
+    mocks.removeVisitorDirectory.mockImplementation(async () => {
+      expect(mocks.sessions[0].closed).toBe(true);
+    });
+    await manager.clear({ agentId: 'agt_1', visitorUserId: 'user_1' });
+
+    expect(mocks.removeVisitorDirectory).toHaveBeenCalledOnce();
+  });
+});

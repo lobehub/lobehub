@@ -97,7 +97,15 @@ export const resolveDevicePlan = async (
     requestedDeviceId,
     requireDevice,
   } = input;
-  const { boundDeviceId, gatewayConfigured, onlineDevices, soleOwnDeviceId } = devices;
+  const { boundDeviceId, gatewayConfigured, soleOwnDeviceId } = devices;
+  // A share visitor's run sees only the devices its grant names: the one cloud machine they have a
+  // fence on, or else the creator's own computers. Dispatch refuses any other (`resolveVisitorDeviceRoute`).
+  const visitorFence = shareGate?.visitorFence;
+  const onlineDevices = shareGate
+    ? devices.onlineDevices.filter((device) =>
+        visitorFence ? device.deviceId === visitorFence.deviceId : !device.managed,
+      )
+    : devices.onlineDevices;
   const onlineDeviceIds = onlineDevices.map((device) => device.deviceId);
 
   // A bound managed cloud device that is offline is woken instead of leaving
@@ -106,7 +114,9 @@ export const resolveDevicePlan = async (
     gatewayConfigured && canUseDevice
       ? await findWakeableManagedDevices(
           { db: deps.db, userId: deps.userId, workspaceId: deps.workspaceId },
-          [requestedDeviceId, agentConfig.agencyConfig?.boundDeviceId, localDeviceId],
+          shareGate
+            ? [visitorFence?.deviceId]
+            : [requestedDeviceId, agentConfig.agencyConfig?.boundDeviceId, localDeviceId],
           onlineDeviceIds,
         )
       : [];

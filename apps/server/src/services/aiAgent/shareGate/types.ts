@@ -39,6 +39,8 @@ export interface AgentShareGate {
    * or an agent delete + recreate.
    */
   shareId: string;
+  /** Resolved together with {@link canUseDevice}; see {@link AgentShareVisitorContext.visitorFence}. */
+  visitorFence?: AgentShareVisitorContext['visitorFence'];
   visitorScope?: AgentShareVisitorContext['visitorScope'];
   /**
    * The signed-in visitor driving this run. Recorded on `topics.senderId` and
@@ -73,6 +75,8 @@ export interface ShareDataToolPermissions {
    */
   skillGrants?: string[];
   toolGrants?: AgentShareToolGrant[];
+  /** {@link AgentShareGate.visitorFence}: of the device tools, only local-system runs behind it. */
+  visitorFence?: AgentShareVisitorContext['visitorFence'];
 }
 
 /**
