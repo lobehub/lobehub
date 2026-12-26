@@ -50,13 +50,6 @@ const FOLLOW_VALUE = 'follow';
 /** Long lists get a search box; a short one is quicker to scan. */
 const SEARCH_THRESHOLD = 7;
 
-// Every row here is a single line, so it keeps the Select's own row height
-// instead of the taller one the two-line pickers need.
-const selectClassNames = {
-  popup: executionTargetSelectClassNames.popup,
-  value: executionTargetSelectClassNames.value,
-};
-
 const styles = stylex.create({
   dot: { borderRadius: '50%', flexShrink: 0, height: 6, width: 6 },
   footerButton: {
@@ -74,9 +67,19 @@ const styles = stylex.create({
     textAlign: 'start',
     width: '100%',
   },
+  // Lets a long name shorten instead of pushing the status out of the list.
+  itemText: { minWidth: 0 },
   groupHint: { color: cssVar.colorTextTertiary, fontWeight: 400, marginInlineStart: 8 },
   select: { flex: '1', minWidth: 200 },
 });
+
+// Every row here is a single line, so it keeps the Select's own row height
+// instead of the taller one the two-line pickers need.
+const selectClassNames = {
+  itemText: stylex.props(styles.itemText).className,
+  popup: executionTargetSelectClassNames.popup,
+  value: executionTargetSelectClassNames.value,
+};
 
 export type EnvironmentPick = ScopedTarget | 'follow';
 
