@@ -605,5 +605,85 @@ describe('AgentCouncilFlattenProcessor', () => {
       expect(result.metadata.agentCouncilAssistantMessagesCreated).toBe(3);
       expect(result.metadata.agentCouncilToolMessagesCreated).toBe(0);
     });
+
+    it('should preserve tool.thoughtSignature on both direct and assistantGroup council members', async () => {
+      const processor = new AgentCouncilFlattenProcessor();
+
+      const input: any[] = [
+        {
+          id: 'council-thought-sig',
+          members: [
+            {
+              content: 'Direct member',
+              id: 'member-direct',
+              role: 'assistant',
+              tools: [
+                {
+                  apiName: 'search',
+                  arguments: '{}',
+                  id: 'call_direct',
+                  identifier: 'web',
+                  result: { content: 'ok', id: 'tool-direct' },
+                  thoughtSignature: 'sig-direct',
+                  type: 'builtin',
+                },
+                {
+                  apiName: 'plain',
+                  arguments: '{}',
+                  id: 'call_direct_plain',
+                  identifier: 'web',
+                  type: 'builtin',
+                },
+              ],
+            },
+            {
+              children: [
+                {
+                  content: 'Group member',
+                  id: 'member-group-child',
+                  tools: [
+                    {
+                      apiName: 'readFile',
+                      arguments: '{}',
+                      id: 'call_group',
+                      identifier: 'fs',
+                      result: { content: 'data', id: 'tool-group' },
+                      thoughtSignature: 'sig-group',
+                      type: 'builtin',
+                    },
+                  ],
+                },
+              ],
+              id: 'member-group',
+              role: 'assistantGroup',
+            },
+          ],
+          role: 'agentCouncil',
+        },
+      ];
+
+      const result = await processor.process(createContext(input));
+
+      const directAssistant = result.messages.find((m) => m.id === 'member-direct');
+      const groupAssistant = result.messages.find((m) => m.id === 'member-group-child');
+
+      expect(directAssistant?.tools?.[0]).toEqual({
+        apiName: 'search',
+        arguments: '{}',
+        id: 'call_direct',
+        identifier: 'web',
+        thoughtSignature: 'sig-direct',
+        type: 'builtin',
+      });
+      expect('thoughtSignature' in (directAssistant?.tools?.[1] ?? {})).toBe(false);
+      expect(groupAssistant?.tools?.[0]).toEqual({
+        apiName: 'readFile',
+        arguments: '{}',
+        id: 'call_group',
+        identifier: 'fs',
+        thoughtSignature: 'sig-group',
+        type: 'builtin',
+      });
+    });
   });
 });
