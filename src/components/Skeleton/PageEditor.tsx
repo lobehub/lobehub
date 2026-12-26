@@ -4,7 +4,7 @@ import { Flexbox } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 
-import { CONVERSATION_MIN_WIDTH } from '@/const/layoutTokens';
+import { PAGE_BLOCK_GUTTER, PAGE_COLUMN_WIDTH } from '@/const/layoutTokens';
 import type { RouteSkeletonProps } from '@/spa/router/routeMeta';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
@@ -13,13 +13,6 @@ import { isMobileSurface } from '@/utils/mobileSurface';
 
 import ArticleSkeleton from './Article';
 import SkeletonBar from './Bar';
-
-/**
- * `DEFAULT_BLOCK_ANCHOR_PADDING` of `@lobehub/editor`: the side gutter the page
- * body reserves for block handles. Copied instead of imported because route
- * skeletons stay in the entry chunk and must not pull in the editor.
- */
-const BLOCK_ANCHOR_PADDING = 54;
 
 /** Height of the invisible "Choose icon" ghost button above the title. */
 const ICON_BUTTON_HEIGHT = 24;
@@ -79,9 +72,9 @@ const PageEditorSkeleton = ({ chrome = 'page', panelOpen }: PageEditorSkeletonPr
         )}
         <Flexbox width={'100%'}>
           <Flexbox
-            paddingInline={16 + BLOCK_ANCHOR_PADDING}
+            paddingInline={16 + PAGE_BLOCK_GUTTER}
             style={{ alignSelf: 'center' }}
-            width={`min(${CONVERSATION_MIN_WIDTH}px, 100%)`}
+            width={`min(${PAGE_COLUMN_WIDTH}px, 100%)`}
           >
             <Flexbox gap={16} paddingBlock={16}>
               <div style={{ height: ICON_BUTTON_HEIGHT }} />
