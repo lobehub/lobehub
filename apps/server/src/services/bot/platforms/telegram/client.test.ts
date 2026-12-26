@@ -608,6 +608,76 @@ describe('TelegramWebhookClient.extractFiles', () => {
       size: 88,
     });
   });
+
+  it('downloads media blocks inside reply_to_message.rich_message', async () => {
+    const photoBuf = Buffer.from('rich-photo');
+    const docBuf = Buffer.from('rich-doc');
+    downloadFileSpy.mockResolvedValueOnce(photoBuf).mockResolvedValueOnce(docBuf);
+
+    const client = createClient();
+    const result = await client.extractFiles!(
+      makeMessage({
+        raw: {
+          reply_to_message: {
+            rich_message: {
+              blocks: [
+                {
+                  photo: [
+                    { file_id: 'rich-small', file_size: 100 },
+                    { file_id: 'rich-large', file_size: 5000 },
+                  ],
+                  type: 'photo',
+                },
+                {
+                  blocks: [
+                    {
+                      document: {
+                        file_id: 'rich-doc',
+                        file_name: 'metrics.csv',
+                        file_size: 1024,
+                        mime_type: 'text/csv',
+                      },
+                      type: 'document',
+                    },
+                  ],
+                  summary: 'Attachments',
+                  type: 'details',
+                },
+              ],
+            },
+          },
+        },
+      }),
+    );
+
+    expect(downloadFileSpy).toHaveBeenCalledWith('rich-large');
+    expect(downloadFileSpy).toHaveBeenCalledWith('rich-doc');
+    expect((result as ExtractFilesResult)?.files).toEqual([
+      { buffer: photoBuf, mimeType: 'image/jpeg', name: 'image.jpg', size: 5000 },
+      { buffer: docBuf, mimeType: 'text/csv', name: 'metrics.csv', size: 1024 },
+    ]);
+  });
+
+  it('downloads media from external_reply when present', async () => {
+    const buffer = Buffer.from('external-photo');
+    downloadFileSpy.mockResolvedValue(buffer);
+
+    const client = createClient();
+    const result = await client.extractFiles!(
+      makeMessage({
+        raw: {
+          external_reply: {
+            photo: [{ file_id: 'ext-photo', file_size: 2500 }],
+          },
+        },
+      }),
+    );
+
+    expect(downloadFileSpy).toHaveBeenCalledWith('ext-photo');
+    expect((result as ExtractFilesResult)?.files).toEqual([
+      { buffer, mimeType: 'image/jpeg', name: 'image.jpg', size: 2500 },
+    ]);
+  });
 });
 
 describe('TelegramWebhookClient.extractAuthorLocale', () => {
