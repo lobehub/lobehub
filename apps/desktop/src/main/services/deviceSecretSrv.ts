@@ -183,22 +183,19 @@ export default class DeviceSecretSrv extends ServiceModule implements ServiceLif
    * Prefers one identity per machine, held in a keychain group LobeHub and Lobot share
    * (`@lobechat/electron-mac-keychain`): read it, and on first use migrate this app's old per-app
    * seed or generate one — `addSeed` never overwrites, so the first app to run wins the group and
-   * the other re-reads the winner. Where that group is unavailable (another team's build, non-mac,
-   * older OS) it falls back to the per-app `safeStorage` identity, unchanged.
+   * the other re-reads the winner. Where the build is not signed for that group (or is not
+   * macOS) it falls back to the per-app `safeStorage` identity, unchanged.
    */
   private loadIdentity(): AscIdentityKeyPair {
-    if (sharedKeychain.isAvailable()) {
-      const existing = sharedKeychain.readSeed();
-      if (existing) return identityFromSeed(new Uint8Array(existing));
-      const candidate = this.legacySeed() ?? generateIdentity().secretKey;
-      sharedKeychain.addSeed(candidate);
-      const seed = sharedKeychain.readSeed();
-      const resolved = seed ? new Uint8Array(seed) : candidate;
-      logger.info(
-        `Resolved shared device secret identity ${fingerprintIdentityKey(identityFromSeed(resolved).publicKey)}`,
-      );
-      return identityFromSeed(resolved);
+    let shared = sharedKeychain.readSeed();
+    if (shared.state === 'empty') {
+      sharedKeychain.addSeed(this.legacySeed() ?? generateIdentity().secretKey);
+      // Read back rather than trust ours: the other app may have stored one first.
+      shared = sharedKeychain.readSeed();
+      if (shared.state !== 'found') throw new Error('The shared device identity was not stored');
     }
+    if (shared.state === 'found') return identityFromSeed(new Uint8Array(shared.seed));
+
     const stored = this.storedIdentity() ?? this.createLegacyIdentity();
     const seed = fromBase64Url(
       safeStorage.decryptString(Buffer.from(stored.wrappedSeed, 'base64')),
@@ -230,12 +227,10 @@ export default class DeviceSecretSrv extends ServiceModule implements ServiceLif
    */
   rotateIdentity(): DeviceSecretIdentity {
     this.executor.clear();
-    if (sharedKeychain.isAvailable()) {
-      const identity = generateIdentity();
-      sharedKeychain.writeSeed(identity.secretKey);
-      identity.secretKey.fill(0);
-    } else {
+    if (sharedKeychain.readSeed().state === 'unavailable') {
       this.createLegacyIdentity();
+    } else {
+      sharedKeychain.writeSeed(generateIdentity().secretKey);
     }
     return this.getIdentity();
   }

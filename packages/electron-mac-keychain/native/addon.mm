@@ -27,7 +27,7 @@ static NSDictionary *BaseQuery(const Napi::CallbackInfo &info) {
   };
 }
 
-// read(service, account, group) -> Buffer | null
+// read(service, account, group) -> Buffer | OSStatus (never errSecSuccess)
 static Napi::Value Read(const Napi::CallbackInfo &info) {
   Napi::Env env = info.Env();
   NSMutableDictionary *query = [BaseQuery(info) mutableCopy];
@@ -36,13 +36,14 @@ static Napi::Value Read(const Napi::CallbackInfo &info) {
 
   CFTypeRef result = NULL;
   OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result);
-  if (status != errSecSuccess || result == NULL) return env.Null();
+  if (status == errSecSuccess && result == NULL) status = errSecItemNotFound;
+  if (status != errSecSuccess) return Napi::Number::New(env, status);
 
   NSData *data = (__bridge_transfer NSData *)result;
   return Napi::Buffer<uint8_t>::Copy(env, (const uint8_t *)data.bytes, data.length);
 }
 
-// add(service, account, group, data: Buffer) -> boolean
+// add(service, account, group, data: Buffer) -> OSStatus
 // Adds the item only if the group has none yet; never overwrites. Race-safe:
 // when two apps add at once the loser gets `errSecDuplicateItem` and both then
 // read the one that won, so the identity is created once (see `ensureSeed`).
@@ -56,10 +57,10 @@ static Napi::Value Add(const Napi::CallbackInfo &info) {
   add[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly;
 
   OSStatus status = SecItemAdd((__bridge CFDictionaryRef)add, NULL);
-  return Napi::Boolean::New(env, status == errSecSuccess);
+  return Napi::Number::New(env, status);
 }
 
-// write(service, account, group, data: Buffer) -> boolean
+// write(service, account, group, data: Buffer) -> OSStatus
 // Replaces the stored value (identity rotation); adds it when none exists.
 static Napi::Value Write(const Napi::CallbackInfo &info) {
   Napi::Env env = info.Env();
@@ -75,14 +76,14 @@ static Napi::Value Write(const Napi::CallbackInfo &info) {
     status = SecItemUpdate((__bridge CFDictionaryRef)BaseQuery(info),
                            (__bridge CFDictionaryRef) @{(__bridge id)kSecValueData : value});
   }
-  return Napi::Boolean::New(env, status == errSecSuccess);
+  return Napi::Number::New(env, status);
 }
 
-// remove(service, account, group) -> boolean
+// remove(service, account, group) -> OSStatus
 static Napi::Value Remove(const Napi::CallbackInfo &info) {
   Napi::Env env = info.Env();
   OSStatus status = SecItemDelete((__bridge CFDictionaryRef)BaseQuery(info));
-  return Napi::Boolean::New(env, status == errSecSuccess || status == errSecItemNotFound);
+  return Napi::Number::New(env, status);
 }
 
 static Napi::Object Init(Napi::Env env, Napi::Object exports) {

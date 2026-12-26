@@ -1,20 +1,15 @@
-/** The shared keychain access group carrying the device-secret identity seed. */
-export declare const ACCESS_GROUP: string;
+export type SharedSeed =
+  | { seed: Buffer; state: 'found' }
+  /** This build may use the group, and no identity is stored yet. */
+  | { state: 'empty' }
+  /** Not macOS, or this build is not signed for the group: use per-app storage. */
+  | { state: 'unavailable' };
 
-/** Whether the shared keychain is usable on this build (a signed macOS desktop). */
-export declare function isAvailable(): boolean;
+/** Read the shared identity seed. Throws when the keychain fails for any other reason. */
+export declare function readSeed(): SharedSeed;
 
-/** The shared identity seed, or null when none is stored yet or the read failed. */
-export declare function readSeed(): Buffer | null;
+/** Store the seed unless one exists already; never overwrites. Throws when it was not stored. */
+export declare function addSeed(seed: Uint8Array): void;
 
-/**
- * Store the seed only if the group has none yet; never overwrites. Returns
- * whether this call created it (race-safe for first-run create).
- */
-export declare function addSeed(seed: Uint8Array): boolean;
-
-/** Replace the stored seed (identity rotation). Returns whether it was saved. */
-export declare function writeSeed(seed: Uint8Array): boolean;
-
-/** Remove the shared identity seed (identity rotation). */
-export declare function deleteSeed(): boolean;
+/** Replace the stored seed (identity rotation). Throws when it was not stored. */
+export declare function writeSeed(seed: Uint8Array): void;

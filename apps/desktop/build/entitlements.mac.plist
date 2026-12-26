@@ -17,12 +17,5 @@
     <!-- Camera access (for future video features) -->
     <key>com.apple.security.device.camera</key>
     <true/>
-
-    <!-- Shared keychain group for the device one-time-secret identity, so LobeHub and
-         Lobot on one machine sign with the same key (@lobechat/electron-mac-keychain). -->
-    <key>keychain-access-groups</key>
-    <array>
-      <string>4684H589ZU.com.lobehub.device-secret</string>
-    </array>
   </dict>
 </plist>
