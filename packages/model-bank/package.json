@@ -98,6 +98,7 @@
     "./volcengine": "./src/aiModels/volcengine/index.ts",
     "./volcengineCodingPlan": "./src/aiModels/volcengineCodingPlan.ts",
     "./wenxin": "./src/aiModels/wenxin.ts",
+    "./wowrouter": "./src/aiModels/wowrouter.ts",
     "./xai": "./src/aiModels/xai.ts",
     "./xiaomimimo": "./src/aiModels/xiaomimimo.ts",
     "./xinference": "./src/aiModels/xinference.ts",
