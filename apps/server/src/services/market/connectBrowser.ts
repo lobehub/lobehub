@@ -13,11 +13,9 @@ import { getMarketServerBaseUrl } from './baseUrl';
 /**
  * The app's half of connecting a Market OAuth account.
  *
- * Market hands out a link to `/oauth/market/start` instead of one to the provider,
- * so whoever opens it is first checked against the account that asked for it. Only
- * then does Market send them to the provider, and what the provider answers is
- * accepted only from the same sign-in and the same browser. Without this, anybody
- * opening a shared link would connect their own provider account to someone else.
+ * Market can hand out a link to `/oauth/market/start` instead of one to the
+ * provider. The app checks that it was opened from the account that asked for it,
+ * and hands the provider's answer back from the same sign-in and browser.
  */
 const log = debug('lobe-server:market:connect');
 
