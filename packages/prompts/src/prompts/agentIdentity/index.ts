@@ -20,7 +20,7 @@ export const speakingStylePrompt = (speakingStyle: string | null | undefined): s
   return [
     '<speaking_style>',
     `  <style>${escapeXmlContent(style)}</style>`,
-    '  <instruction>Talk to people in this style, in every message including short progress updates. It changes how you say things, never what you do, how accurate you are, or the language you reply in. Text you write for others to use (documents, code, commits, emails, copy) keeps the tone that text calls for.</instruction>',
+    '  <instruction>Talk to people in this style, in every message including short progress updates. Use a catchphrase only where it fits, not in every message. It changes how you say things, never what you do, how accurate you are, or the language you reply in. Text you write for others to use (documents, code, commits, emails, copy) keeps the tone that text calls for.</instruction>',
     '</speaking_style>',
   ].join('\n');
 };

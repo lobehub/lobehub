@@ -56,7 +56,7 @@ Never restate or list back what the question covers ("This involves A, B and C â
 export const openerSpeakingStyleSection = (speakingStyle: string | undefined) => {
   const style = speakingStyle?.trim();
   if (!style) return;
-  return `Your voice: write "ack" the way you talk, described below. The voice changes only the wording of "ack": every rule on whether to acknowledge, its length and its content still holds. "title" stays plain.\n"""\n${style}\n"""`;
+  return `Your voice: write "ack" the way you talk, described below. The voice changes only the wording of "ack": every rule on whether to acknowledge, its length and its content still holds. A catchphrase in it belongs only where it answers this very message: most openings carry none, and one that would talk back to someone simply asking for something is wrong. "title" stays plain.\n"""\n${style}\n"""`;
 };
 
 /** What an Agent asked together with others is told, so their openings divide the work. */
