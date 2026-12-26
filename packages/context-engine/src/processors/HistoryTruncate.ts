@@ -33,7 +33,7 @@ interface MinimalMessage {
   parentId?: string;
   role: string;
   tool_call_id?: string;
-  tools?: Array<{ id: string; [key: string]: any }>;
+  tools?: Array<{ id: string; result_msg_id?: string; [key: string]: any }>;
 }
 
 /**
@@ -61,52 +61,131 @@ const buildMessageMaps = (messages: MinimalMessage[]) => {
 };
 
 /**
- * Collect all message IDs in an AssistantGroup chain
- * Follows the same logic as MessageCollector.collectAssistantChain
+ * Collect tool messages associated with an assistant message.
+ * Mirrors MessageCollector.collectToolMessages:
+ * 1. Explicit link via tool.result_msg_id
+ * 2. Fallback to child tool message matching parentId === assistant.id && tool_call_id === tool.id
+ * 3. Legacy fallback when tool.id directly matches a tool message ID
+ */
+const collectToolMessages = (
+  assistant: MinimalMessage,
+  messageMap: Map<string, MinimalMessage>,
+  childrenMap: Map<string, string[]>,
+): MinimalMessage[] => {
+  const tools = assistant.tools || [];
+  if (tools.length === 0) return [];
+
+  const assistantChildren = childrenMap.get(assistant.id) || [];
+  const toolChildren = assistantChildren
+    .map((id) => messageMap.get(id))
+    .filter((msg): msg is MinimalMessage => msg?.role === 'tool');
+
+  const collected: MinimalMessage[] = [];
+  const collectedIds = new Set<string>();
+
+  for (const tool of tools) {
+    let toolMsg: MinimalMessage | undefined;
+
+    if (tool.result_msg_id) {
+      const explicit = messageMap.get(tool.result_msg_id);
+      if (explicit?.role === 'tool') {
+        toolMsg = explicit;
+      }
+    }
+
+    if (!toolMsg) {
+      toolMsg = toolChildren.find((child) => child.tool_call_id === tool.id);
+    }
+
+    if (!toolMsg) {
+      const legacy = messageMap.get(tool.id);
+      if (legacy?.role === 'tool') {
+        toolMsg = legacy;
+      }
+    }
+
+    if (toolMsg && !collectedIds.has(toolMsg.id)) {
+      collected.push(toolMsg);
+      collectedIds.add(toolMsg.id);
+    }
+  }
+
+  return collected;
+};
+
+/**
+ * Collect an AssistantGroup or AgentCouncil, including member tool chains.
+ * Follows the same logic as MessageCollector.collectAssistantChain:
+ * - Resolves tool messages via result_msg_id, parentId + tool_call_id, or legacy tool.id
+ * - Walks both tool-anchored (next.parentId === toolMsg.id) and
+ *   assistant-anchored (next.parentId === assistant.id) continuations
+ * - Stops linear continuation when a tool fans out to an AgentCouncil or tasks
  */
 const collectAssistantGroupIds = (
-  assistantId: string,
+  start: MinimalMessage,
   messageMap: Map<string, MinimalMessage>,
   childrenMap: Map<string, string[]>,
   collected: Set<string>,
 ): void => {
-  const assistant = messageMap.get(assistantId);
-  if (!assistant || assistant.role !== 'assistant') return;
+  const queue: MinimalMessage[] = [start];
 
-  // Mark assistant as collected
-  collected.add(assistantId);
+  for (const message of queue) {
+    if (collected.has(message.id)) continue;
+    collected.add(message.id);
 
-  // Get the agentId from the first assistant in chain
-  const groupAgentId = assistant.agentId;
+    // A council may start its own group or be resolved by a supervisor tool call.
+    // In either case, each member starts a chain with its own agent identity.
+    if (message.role === 'tool') {
+      for (const childId of childrenMap.get(message.id) || []) {
+        const child = messageMap.get(childId);
+        if (child?.role === 'assistant' && child.tools?.length) {
+          queue.push(child);
+        } else {
+          collected.add(childId);
+        }
+      }
+      continue;
+    }
 
-  // Collect tool messages
-  const tools = assistant.tools || [];
-  for (const tool of tools) {
-    const toolId = tool.id;
-    const toolMsg = messageMap.get(toolId);
-    if (!toolMsg) continue;
+    const assistant = message;
+    const toolMessages = collectToolMessages(assistant, messageMap, childrenMap);
+    const candidateParentIds: string[] = [];
+    let hasFanOutTool = false;
 
-    // Mark tool as collected
-    collected.add(toolId);
+    for (const toolMsg of toolMessages) {
+      if (toolMsg.metadata?.agentCouncil === true) {
+        queue.push(toolMsg);
+        hasFanOutTool = true;
+        continue;
+      }
 
-    // Check if tool has agentCouncil metadata (stop here if true)
-    if (toolMsg.metadata?.agentCouncil === true) continue;
+      collected.add(toolMsg.id);
+      const toolChildren = childrenMap.get(toolMsg.id) || [];
+      const hasTaskChild = toolChildren.some((cid) => messageMap.get(cid)?.role === 'task');
 
-    // Check if tool has multiple task children (stop here if true)
-    const toolChildren = childrenMap.get(toolId) || [];
-    const taskChildren = toolChildren.filter((cid) => messageMap.get(cid)?.role === 'task');
-    if (taskChildren.length > 1) continue;
+      if (hasTaskChild) {
+        hasFanOutTool = true;
+        continue;
+      }
 
-    // Find first child of tool message
-    const firstChildId = toolChildren[0];
-    if (!firstChildId) continue;
+      candidateParentIds.push(toolMsg.id);
+    }
 
-    const nextMsg = messageMap.get(firstChildId);
-    if (!nextMsg) continue;
+    // Assistant-anchored continuations (siblings of tool rows) only count when
+    // this step did not fan out to an AgentCouncil or async tasks.
+    if (!hasFanOutTool) {
+      candidateParentIds.push(assistant.id);
+    }
 
-    // If next message is assistant with same agentId, recurse
-    if (nextMsg.role === 'assistant' && nextMsg.agentId === groupAgentId) {
-      collectAssistantGroupIds(firstChildId, messageMap, childrenMap, collected);
+    for (const parentId of candidateParentIds) {
+      const childIds = childrenMap.get(parentId) || [];
+      for (const childId of childIds) {
+        if (collected.has(childId)) continue;
+        const nextMsg = messageMap.get(childId);
+        if (nextMsg?.role === 'assistant' && nextMsg.agentId === assistant.agentId) {
+          queue.push(nextMsg);
+        }
+      }
     }
   }
 };
@@ -158,26 +237,11 @@ const collectGroupIds = (
   const startMsg = messageMap.get(startId);
   if (!startMsg) return collected;
 
-  // AssistantGroup
-  if (startMsg.role === 'assistant' && startMsg.tools && startMsg.tools.length > 0) {
-    collectAssistantGroupIds(startId, messageMap, childrenMap, collected);
-    return collected;
-  }
-
-  // AgentCouncil: collect tool + all its children
-  if (startMsg.role === 'tool' && startMsg.metadata?.agentCouncil === true) {
-    collected.add(startId);
-    const children = childrenMap.get(startId) || [];
-    for (const childId of children) {
-      collected.add(childId);
-      // Also collect their tool messages if they have any
-      const child = messageMap.get(childId);
-      if (child?.tools) {
-        for (const tool of child.tools) {
-          collected.add(tool.id);
-        }
-      }
-    }
+  if (
+    (startMsg.role === 'assistant' && startMsg.tools?.length) ||
+    (startMsg.role === 'tool' && startMsg.metadata?.agentCouncil === true)
+  ) {
+    collectAssistantGroupIds(startMsg, messageMap, childrenMap, collected);
     return collected;
   }
 
