@@ -88,6 +88,8 @@ const actionBarHolderStyles = stylex.create({
   // mark takes their grid: centered on the status column (`StepStatusBox`,
   // 16px compact / 24px loose), the name 6px after it like a step title, and
   // the loose step trigger's 4px inset (`STEP_TRIGGER_STYLES`).
+  // Lets the usage row shrink so only the model name yields (with an ellipsis).
+  usage: { minWidth: 0 },
   usageCompact: {
     [usageModelVars.iconGap]: {
       default: null,
@@ -398,6 +400,7 @@ const GroupMessage = memo<GroupMessageProps>(
                 horizontal
                 align={'center'}
                 {...stylex.props(
+                  actionBarHolderStyles.usage,
                   compact ? actionBarHolderStyles.usageCompact : actionBarHolderStyles.usageLoose,
                 )}
               >

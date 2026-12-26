@@ -28,21 +28,34 @@ import { usageModelVars } from './vars.stylex';
 
 export const styles = stylex.create({
   container: {
+    minWidth: 0,
+    maxWidth: '100%',
     fontSize: '12px',
     color: cssVar.colorTextQuaternary,
     fontVariantNumeric: 'tabular-nums',
     whiteSpace: 'nowrap',
   },
   model: {
+    overflow: 'hidden',
     display: 'flex',
-    alignItems: 'center',
+    flexShrink: 1,
     gap: usageModelVars.iconGap,
+    alignItems: 'center',
+    minWidth: 0,
   },
   modelIcon: {
     display: 'flex',
     flexShrink: 0,
     justifyContent: 'center',
     width: usageModelVars.iconSlot,
+  },
+  modelName: {
+    overflow: 'hidden',
+    minWidth: 0,
+    textOverflow: 'ellipsis',
+  },
+  stat: {
+    flexShrink: 0,
   },
 });
 
@@ -97,83 +110,92 @@ const Usage = memo<UsageProps>(({ model, usage, performance, provider }) => {
     provider && isExternalAgentType(provider) ? HETEROGENEOUS_TYPE_LABELS[provider] : undefined;
 
   return (
+    // Every usage stat stays in one start-aligned row, so the footer reads the same
+    // whatever width its host gives it. Only the model name yields when space runs out.
     <Flexbox
       horizontal
       align={'center'}
       className={stylex.props(styles.container).className}
-      gap={12}
-      justify={'space-between'}
+      gap={6}
     >
-      {/* The speed describes how this model ran, so it sits with the model name
-          rather than in the token/cost cluster. A spelled-out "tok/s" unit rather
-          than an icon: at 12px a gauge glyph is indistinguishable from the
-          neighbouring coin, so the reader can't tell what the number measures.
-          TTFT rides in the hover instead of taking a second inline slot — it's a
-          diagnostic, not an at-a-glance metric. */}
-      <Center horizontal gap={6} style={{ fontSize: 12 }}>
-        <div {...stylex.props(styles.model)}>
-          {heteroName || (
-            <>
-              <span {...stylex.props(styles.modelIcon)}>
-                <ModelIcon model={displayModel} type={'mono'} />
-              </span>
-              {modelCard?.displayName || displayModel}
-            </>
-          )}
-        </div>
-        {!!performance?.tps && (
+      <div {...stylex.props(styles.model)}>
+        {heteroName ? (
+          <span {...stylex.props(styles.modelName)}>{heteroName}</span>
+        ) : (
           <>
-            <span>·</span>
-            <Tooltip
-              title={
-                <Flexbox gap={6}>
-                  <span>{t('messages.tokenDetails.speed.tps.tooltip')}</span>
-                  {!!performance.ttft && (
-                    <Flexbox horizontal gap={12} justify={'space-between'}>
-                      <span>{t('messages.tokenDetails.speed.ttft.title')}</span>
-                      <span>{formatNumber(performance.ttft / 1000, 2)}s</span>
-                    </Flexbox>
-                  )}
-                </Flexbox>
-              }
-            >
-              <Center horizontal gap={4}>
-                <span>{formatNumber(performance.tps, 1)}</span>
-                <span>{t('messages.tokenDetails.speed.tps.title')}</span>
-              </Center>
-            </Tooltip>
+            <span {...stylex.props(styles.modelIcon)}>
+              <ModelIcon model={displayModel} type={'mono'} />
+            </span>
+            <span {...stylex.props(styles.modelName)}>
+              {modelCard?.displayName || displayModel}
+            </span>
           </>
         )}
-      </Center>
-
-      <Center horizontal gap={8}>
-        {!!usage?.totalTokens && (
-          <TokenDetail
-            hideCost={hideCost}
-            model={displayModel}
-            performance={performance}
-            provider={displayProvider}
-            usage={usage}
-          />
-        )}
-        {/* CLI subscription credits (e.g. Qoder) — the CLI reports these instead
-            of token counts, so without them the footer would show no usage at
-            all. Not LobeHub 积分 and not USD, hence the separate label. */}
-        {!!usage?.credits && (
+      </div>
+      {/* A spelled-out "tok/s" unit rather than an icon: at 12px a gauge glyph is
+          indistinguishable from the neighbouring coin, so the reader can't tell what
+          the number measures. TTFT rides in the hover instead of taking a second
+          inline slot — it's a diagnostic, not an at-a-glance metric. */}
+      {!!performance?.tps && (
+        <>
+          <span {...stylex.props(styles.stat)}>·</span>
+          <Tooltip
+            title={
+              <Flexbox gap={6}>
+                <span>{t('messages.tokenDetails.speed.tps.tooltip')}</span>
+                {!!performance.ttft && (
+                  <Flexbox horizontal gap={12} justify={'space-between'}>
+                    <span>{t('messages.tokenDetails.speed.ttft.title')}</span>
+                    <span>{formatNumber(performance.ttft / 1000, 2)}s</span>
+                  </Flexbox>
+                )}
+              </Flexbox>
+            }
+          >
+            <Center horizontal className={stylex.props(styles.stat).className} gap={4}>
+              <span>{formatNumber(performance.tps, 1)}</span>
+              <span>{t('messages.tokenDetails.speed.tps.title')}</span>
+            </Center>
+          </Tooltip>
+        </>
+      )}
+      {!!usage?.totalTokens && (
+        <>
+          <span {...stylex.props(styles.stat)}>·</span>
+          <div {...stylex.props(styles.stat)}>
+            <TokenDetail
+              hideCost={hideCost}
+              model={displayModel}
+              performance={performance}
+              provider={displayProvider}
+              usage={usage}
+            />
+          </div>
+        </>
+      )}
+      {/* CLI subscription credits (e.g. Qoder) — the CLI reports these instead
+          of token counts, so without them the footer would show no usage at
+          all. Not LobeHub 积分 and not USD, hence the separate label. */}
+      {!!usage?.credits && (
+        <>
+          <span {...stylex.props(styles.stat)}>·</span>
           <Tooltip title={t('messages.tokenDetails.cliCredits.tooltip')}>
-            <Center horizontal gap={2}>
+            <Center horizontal className={stylex.props(styles.stat).className} gap={2}>
               <Icon icon={CoinsIcon} />
               {t('messages.tokenDetails.cliCredits.title', {
                 value: formatNumber(usage.credits, 2),
               })}
             </Center>
           </Tooltip>
-        )}
-        {/* The `$` already says what the number is, so no coin icon beside it */}
-        {!isShowCredit && !hideCost && !!usage?.cost && usage.cost >= MIN_DISPLAY_COST && (
-          <span>{formatUsd(usage.cost)}</span>
-        )}
-      </Center>
+        </>
+      )}
+      {/* The `$` already says what the number is, so no coin icon beside it */}
+      {!isShowCredit && !hideCost && !!usage?.cost && usage.cost >= MIN_DISPLAY_COST && (
+        <>
+          <span {...stylex.props(styles.stat)}>·</span>
+          <span {...stylex.props(styles.stat)}>{formatUsd(usage.cost)}</span>
+        </>
+      )}
     </Flexbox>
   );
 }, isEqual);
