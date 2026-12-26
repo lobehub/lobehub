@@ -5,7 +5,7 @@ import WorkingStatusText from './WorkingStatusText';
 
 const state = vi.hoisted(() => ({
   disabled: false,
-  setChatConfig: vi.fn(),
+  updateChatConfig: vi.fn(),
   workingStatusText: undefined as string | undefined,
 }));
 
@@ -14,14 +14,19 @@ vi.mock('../store', () => ({
     selector({
       config: { chatConfig: { workingStatusText: state.workingStatusText } },
       disabled: state.disabled,
-      setChatConfig: state.setChatConfig,
+      id: 'agent-a',
     }),
+}));
+
+vi.mock('@/store/agent', () => ({
+  useAgentStore: (selector: (s: unknown) => unknown) =>
+    selector({ updateAgentChatConfigById: state.updateChatConfig }),
 }));
 
 describe('WorkingStatusText', () => {
   beforeEach(() => {
     state.disabled = false;
-    state.setChatConfig.mockReset();
+    state.updateChatConfig.mockReset();
     state.workingStatusText = undefined;
   });
 
@@ -32,7 +37,11 @@ describe('WorkingStatusText', () => {
     fireEvent.change(input, { target: { value: '  写稿中 ' } });
     fireEvent.blur(input);
 
-    expect(state.setChatConfig).toHaveBeenCalledWith({ workingStatusText: '写稿中' });
+    expect(state.updateChatConfig).toHaveBeenCalledWith(
+      'agent-a',
+      { workingStatusText: '写稿中' },
+      { rethrow: true },
+    );
     expect((input as HTMLInputElement).value).toBe('写稿中');
   });
 
@@ -44,7 +53,11 @@ describe('WorkingStatusText', () => {
     fireEvent.change(input, { target: { value: '' } });
     fireEvent.keyDown(input, { key: 'Enter', keyCode: 13 });
 
-    expect(state.setChatConfig).toHaveBeenCalledWith({ workingStatusText: '' });
+    expect(state.updateChatConfig).toHaveBeenCalledWith(
+      'agent-a',
+      { workingStatusText: '' },
+      { rethrow: true },
+    );
   });
 
   it('does not save an unchanged value or while disabled', () => {
@@ -60,6 +73,6 @@ describe('WorkingStatusText', () => {
     fireEvent.change(input, { target: { value: '写稿中' } });
     fireEvent.blur(input);
 
-    expect(state.setChatConfig).not.toHaveBeenCalled();
+    expect(state.updateChatConfig).not.toHaveBeenCalled();
   });
 });

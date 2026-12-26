@@ -1,5 +1,5 @@
 import { Icon } from '@lobehub/ui';
-import { Bot, Handshake, LinkIcon } from 'lucide-react';
+import { Bot, Handshake, LinkIcon, SpeechIcon } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -24,6 +24,11 @@ export const useCategory = ({ mobile }: UseCategoryOptions = {}) => {
           icon: <Icon icon={Bot} size={iconSize} />,
           key: ChatSettingsTabs.Prompt,
           label: t('agentTab.prompt'),
+        },
+        {
+          icon: <Icon icon={SpeechIcon} size={iconSize} />,
+          key: ChatSettingsTabs.Speaking,
+          label: t('settingAgent.speakingStyle.label'),
         },
         !isInbox && {
           icon: <Icon icon={Handshake} size={iconSize} />,

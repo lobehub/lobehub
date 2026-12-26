@@ -144,6 +144,7 @@ export const ChannelDynamicMeta = createAgentSectionDynamicMeta('navigation.chan
 export const DeliveriesDynamicMeta = createAgentSectionDynamicMeta('navigation.deliveries');
 export const StatisticsDynamicMeta = createAgentSectionDynamicMeta('navigation.stats');
 export const SelfLearningDynamicMeta = createAgentSectionDynamicMeta('navigation.selfLearning');
+export const SpeakingDynamicMeta = createAgentSectionDynamicMeta('navigation.speaking');
 export const OpeningDynamicMeta = createAgentSectionDynamicMeta('navigation.opening');
 export const GraphDynamicMeta = createAgentSectionDynamicMeta('navigation.graph');
 export const PermissionDynamicMeta = createAgentSectionDynamicMeta('navigation.permission');
