@@ -15,6 +15,11 @@ const { acceptTurn, dispatchHeteroAgent, wasAccepted } = vi.hoisted(() => ({
   dispatchHeteroAgent: vi.fn(),
   wasAccepted: vi.fn(),
 }));
+vi.mock('@/business/server/agent-share/runtime', async () => {
+  const { shareRuntimeSlot } =
+    await import('@/server/services/agentLoop/start/shareSlot.testHelper');
+  return shareRuntimeSlot();
+});
 vi.mock('../pipeline/heteroDispatch', () => ({ dispatchHeteroAgent }));
 vi.mock('@/server/services/agentLoop/start/accept', () => ({ acceptTurn }));
 vi.mock('@/server/services/agentLoop/start/command', () => ({ wasAccepted }));
