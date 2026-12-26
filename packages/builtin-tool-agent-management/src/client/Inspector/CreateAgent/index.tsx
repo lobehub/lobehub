@@ -1,7 +1,7 @@
 'use client';
 
 import { InspectorRow } from '@lobechat/shared-tool-ui/components';
-import type { BuiltinInspectorProps } from '@lobechat/types';
+import { agentDisplayName, type BuiltinInspectorProps } from '@lobechat/types';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -13,17 +13,15 @@ export const CreateAgentInspector = memo<BuiltinInspectorProps<CreateAgentParams
   ({ args, partialArgs, isArgumentsStreaming, isLoading }) => {
     const { t } = useTranslation('plugin');
 
-    const title = args?.title || partialArgs?.title;
+    const label = agentDisplayName(args) || agentDisplayName(partialArgs);
     const avatar = args?.avatar || partialArgs?.avatar;
 
     return (
       <InspectorRow
         active={isArgumentsStreaming || isLoading}
-        subject={title}
+        subject={label}
         title={t('builtins.lobe-agent-management.inspector.createAgent.title')}
-        subjectIcon={
-          <AgentAvatar avatar={avatar} shape={'square'} size={16} title={title || undefined} />
-        }
+        subjectIcon={<AgentAvatar avatar={avatar} shape={'square'} size={16} title={label} />}
       />
     );
   },

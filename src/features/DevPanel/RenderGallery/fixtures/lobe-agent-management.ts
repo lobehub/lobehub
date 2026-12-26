@@ -17,6 +17,7 @@ export default defineFixtures({
         avatar: '🦊',
         description: 'Internal helper for preview and QA workflows.',
         model: 'gpt-5.4',
+        name: 'Alice',
         plugins: ['lobe-web-browsing', 'lobe-local-system'],
         provider: 'openai',
         systemRole: [

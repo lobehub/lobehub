@@ -2,7 +2,11 @@
 
 import { AGENT_CHAT_URL } from '@lobechat/const';
 import { ToolResult } from '@lobechat/shared-tool-ui/tool-result';
-import type { BuiltinRenderProps } from '@lobechat/types';
+import {
+  agentDisplayName,
+  agentSecondaryDisplayName,
+  type BuiltinRenderProps,
+} from '@lobechat/types';
 import { memo } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -12,10 +16,10 @@ import { AgentConfigSections } from '../../components/AgentConfigSections';
 export const CreateAgentRender = memo<BuiltinRenderProps<CreateAgentParams, CreateAgentState>>(
   ({ args, pluginState }) => {
     const navigate = useNavigate();
-    const { title, description, systemRole, plugins, model, provider, avatar } = args || {};
+    const { name, title, description, systemRole, plugins, model, provider, avatar } = args || {};
     const agentId = pluginState?.success ? pluginState.agentId : undefined;
 
-    if (!title && !description && !systemRole && !plugins?.length) return null;
+    if (!name && !title && !description && !systemRole && !plugins?.length) return null;
 
     return (
       <ToolResult>
@@ -26,8 +30,9 @@ export const CreateAgentRender = memo<BuiltinRenderProps<CreateAgentParams, Crea
           model={model}
           plugins={plugins}
           provider={provider}
+          role={agentSecondaryDisplayName(args)}
           systemRole={systemRole}
-          title={title}
+          title={agentDisplayName(args)}
           onClick={agentId ? () => navigate(AGENT_CHAT_URL(agentId)) : undefined}
         />
       </ToolResult>
