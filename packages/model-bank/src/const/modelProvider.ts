@@ -12,6 +12,7 @@ export enum ModelProvider {
   BailianCodingPlan = 'bailiancodingplan',
   Bedrock = 'bedrock',
   Bfl = 'bfl',
+  BullModel = 'bullmodel',
   Cerebras = 'cerebras',
   ChatGPT = 'chatgpt',
   Cloudflare = 'cloudflare',

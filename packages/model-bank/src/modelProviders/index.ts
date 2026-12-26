@@ -14,6 +14,7 @@ import BaichuanProvider from './baichuan';
 import BailianCodingPlanProvider from './bailianCodingPlan';
 import BedrockProvider from './bedrock';
 import BflProvider from './bfl';
+import BullModelProvider from './bullmodel';
 import CerebrasProvider from './cerebras';
 import ChatGPTProvider from './chatGPT';
 import CloudflareProvider from './cloudflare';
@@ -102,6 +103,7 @@ export const LOBE_DEFAULT_MODEL_LIST: ChatModelCard[] = [
   QwenProvider.chatModels,
   ZhiPuProvider.chatModels,
   BedrockProvider.chatModels,
+  BullModelProvider.chatModels,
   DeepSeekProvider.chatModels,
   GoogleProvider.chatModels,
   GroqProvider.chatModels,
@@ -173,6 +175,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   MistralProvider,
   XiaomiMiMoProvider,
   AiHubMixProvider,
+  BullModelProvider,
   OpenRouterProvider,
   FalProvider,
   ElevenLabsProvider,
@@ -340,6 +343,7 @@ export { default as BaichuanProviderCard } from './baichuan';
 export { default as BailianCodingPlanProviderCard } from './bailianCodingPlan';
 export { default as BedrockProviderCard } from './bedrock';
 export { default as BflProviderCard } from './bfl';
+export { default as BullModelProviderCard } from './bullmodel';
 export { default as CerebrasProviderCard } from './cerebras';
 export { default as ChatGPTProviderCard } from './chatGPT';
 export { default as CloudflareProviderCard } from './cloudflare';
