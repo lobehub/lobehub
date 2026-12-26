@@ -101,6 +101,7 @@ const MessageItem = memo<MessageItemProps>(
     ]);
 
     const { handleContextMenu } = useChatItemContextMenu({
+      disableEditing: effectiveDisableEditing,
       editing,
       id,
       inPortalThread,

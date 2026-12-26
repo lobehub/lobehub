@@ -9,7 +9,7 @@ const UNREAD_TOPIC_PREFETCH_LIMIT = 5;
 /**
  * The topics of a fetched page that just became unread, whose messages are worth warming. A first
  * load (no previous items) sweeps every unread topic: those runs finished while the app was closed
- * and nothing else will warm them. A guest's Channel run is listed but opens for nobody else.
+ * and nothing else will warm them. A guest's Channel run is unread for the guest, not the viewer.
  */
 export const topicsToPrefetch = (
   fetchedTopics: ChatTopic[],

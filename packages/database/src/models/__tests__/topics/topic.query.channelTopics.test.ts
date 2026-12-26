@@ -15,6 +15,7 @@ import {
   workspaces,
 } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
+import { MessageModel } from '../../message';
 import { TopicModel } from '../../topic';
 
 const ownerId = 'topic-channel-list-owner';
@@ -190,6 +191,40 @@ describe('TopicModel.query with Channel topics', () => {
       'run-member',
       'run-owner',
     ]);
+  });
+
+  it("opens a guest's run and its messages for whoever sees it listed", async () => {
+    await addRun({ day: 6, id: 'run-guest', senderId: memberId, userId: ownerId });
+    await serverDB.insert(messages).values({
+      agentId,
+      content: 'answer',
+      id: 'msg-guest',
+      reasoning: { content: 'thinking' },
+      role: 'assistant',
+      topicId: 'run-guest',
+      userId: ownerId,
+      workspaceId,
+    });
+    const topicOf = (userId: string, id = 'run-guest') =>
+      new TopicModel(serverDB, userId, workspaceId).findReadableGuestRun(id);
+    const messagesOf = (userId: string) =>
+      new MessageModel(serverDB, userId, workspaceId).findReadableGuestRunMessageIds(['msg-guest']);
+
+    expect((await topicOf(ownerId))?.id).toBe('run-guest');
+    expect(await messagesOf(ownerId)).toEqual(['msg-guest']);
+    const page = await new MessageModel(serverDB, ownerId, workspaceId, undefined, {
+      includeShareVisitor: true,
+    }).queryTopicMessagesByCursor({ topicId: 'run-guest' });
+    expect(page.messages.map(({ id }) => id)).toEqual(['msg-guest']);
+
+    // An ordinary run is not a guest's, and another Channel member reads neither.
+    expect(await topicOf(ownerId, 'run-member')).toBeUndefined();
+    expect(await topicOf(outsiderId)).toBeUndefined();
+    expect(await messagesOf(outsiderId)).toEqual([]);
+
+    await leave(ownerId);
+    expect(await topicOf(ownerId)).toBeUndefined();
+    expect(await messagesOf(ownerId)).toEqual([]);
   });
 
   it('drops trashed runs, runs of a trashed Channel, and runs of another workspace', async () => {

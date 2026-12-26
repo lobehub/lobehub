@@ -140,6 +140,7 @@ export class TopicModel {
   findById = this.withContext(find.findById);
   resolveConversationMode = this.withContext(update.resolveConversationMode);
   findOwnTopicById = this.withContext(find.findOwnTopicById);
+  findReadableGuestRun = this.withContext(find.findReadableGuestRun);
   findShareVisitorTopicIds = this.withContext(find.findShareVisitorTopicIds);
   findByIds = this.withContext(find.findByIds);
   findOwnTopicsByIds = this.withContext(find.findOwnTopicsByIds);

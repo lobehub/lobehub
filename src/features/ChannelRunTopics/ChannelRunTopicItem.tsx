@@ -1,5 +1,6 @@
 'use client';
 
+import { AGENT_CHAT_TOPIC_URL } from '@lobechat/const';
 import type { ChannelRunTopicSource, ChatTopic } from '@lobechat/types';
 import { Icon, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
@@ -16,7 +17,6 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
 import { useChatStore } from '@/store/chat';
 
-import { channelRunTopicUrl } from './channelRunTopicUrl';
 import RequesterAvatar from './RequesterAvatar';
 
 /** Where a run was asked: `# channel › thread`. */
@@ -42,7 +42,7 @@ const ChannelRunTopicItem = memo<ChannelRunTopicItemProps>(({ agentId, run, topi
   const navigate = useWorkspaceAwareNavigate();
   const workspaceSlug = useActiveWorkspaceSlug();
 
-  const path = channelRunTopicUrl(agentId, { ...run, id: topic.id });
+  const path = AGENT_CHAT_TOPIC_URL(agentId, topic.id);
   const requesterName = run.requester?.name || t('channelRunTopics.unknownRequester');
   const title =
     channelRunTopicTitle({ preview: run.preview, title: topic.title }) ||
