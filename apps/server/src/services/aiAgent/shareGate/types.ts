@@ -24,20 +24,19 @@ export interface AgentShareGate {
   shareConfig: AgentShareConfig;
   /**
    * The `agentShares.id` this run was authorized against — read together with
-   * `shareConfig` in the SAME `AgentShareModel.findByShareIdWithAccessCheck`
-   * call.
+   * `shareConfig` in the same access-checked query.
    *
    * "The share row for this agent still exists AND its id still equals
    * `shareId` AND its visibility is still `link`" is exactly the condition
    * "this run's authorization has not been revoked". Every re-validation in
-   * the visitor chain (`shareVisitorAbuseGuards`, the per-step runtime
+   * the visitor chain (the topic and turn reservations, the per-step runtime
    * re-check) is that one comparison.
    *
    * The visibility half carries the ordinary case: turning sharing off flips
    * the row to `private` and keeps it, so the owner can resume the same link
-   * later (`AgentShareModel.updateVisibility`). The id half covers a row that
+   * later. The id half covers a row that
    * genuinely went away and came back as a different instance — a hard delete
-   * (`AgentShareModel.deleteByAgentId`) or an agent delete + recreate.
+   * or an agent delete + recreate.
    */
   shareId: string;
   visitorScope?: AgentShareVisitorContext['visitorScope'];
@@ -52,7 +51,7 @@ export interface AgentShareGate {
  * Minimal shape a `DataToolAccessRule.grant` needs — either the full share
  * gate's `shareConfig`, or the trimmed `agentShare` marker threaded through
  * `RuntimeExecutorContext` / `ToolExecutionContext` for tool calls resolved
- * outside this module (see {@link isShareBlockedDataToolCall}).
+ * outside the gate (see `isShareBlockedBuiltinDispatch`).
  */
 export interface ShareDataToolPermissions {
   allowReadMemory?: boolean;
@@ -61,7 +60,7 @@ export interface ShareDataToolPermissions {
   /**
    * Agent's own persisted, `enabled` knowledge-base ids (never
    * visitor-supplied). Currently always empty for a share run — see
-   * {@link applyShareGateToAgentConfig} — but kept so the id-scoping rule
+   * `execTurn` — but kept so the id-scoping rule
    * below stays wired should a knowledge-base grant return.
    */
   knowledgeBaseIds?: string[];
@@ -69,7 +68,7 @@ export interface ShareDataToolPermissions {
    * The share's `skillGrants`. Read here only to answer "does this share
    * authorize any skill at all", which is what turns the `builtin-skills` TOOL on;
    * which individual skills it may load is decided by
-   * {@link filterSkillsByShareGate} at assembly and re-checked at load time in
+   * `filterSkillsByShareGate` at assembly and re-checked at load time in
    * the skill runtime.
    */
   skillGrants?: string[];

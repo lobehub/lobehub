@@ -249,13 +249,15 @@ export const uploadRouter = router({
         : undefined;
 
       // Filing into a knowledge base or a folder makes the upload library material.
-      // An upload that names no ref (an older client, an operation token) is
-      // owned by what its source says it was made for, else it is library material.
+      // An upload that names no ref (Lobot, an older client, an operation token) is
+      // owned by what its source says it was made for, else it is library material,
+      // marked as a guess so the message that sends it can still claim it.
       const sourceRefType = refTypeOfSource(fileSource);
       const ref: FileRef =
         input.knowledgeBaseId || resolvedParentId
           ? LIBRARY_FILE_REF
-          : (input.ref ?? (sourceRefType ? { type: sourceRefType } : LIBRARY_FILE_REF));
+          : (input.ref ??
+            (sourceRefType ? { type: sourceRefType } : { ...LIBRARY_FILE_REF, defaulted: true }));
 
       if (latestUpload?.status === 'settled') {
         const settledFile = latestUpload.fileId
@@ -278,7 +280,13 @@ export const uploadRouter = router({
           (settledFile.refType ?? LIBRARY_FILE_REF.type) === ref.type &&
           isEqual(
             settledFile.metadata,
-            ref.kind ? { ...metadata, refKind: ref.kind } : (metadata ?? null),
+            ref.kind || ref.defaulted
+              ? {
+                  ...metadata,
+                  ...(ref.kind && { refKind: ref.kind }),
+                  ...(ref.defaulted && { refDefaulted: true }),
+                }
+              : (metadata ?? null),
           );
 
         if (isRetry) {

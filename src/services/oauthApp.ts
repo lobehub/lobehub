@@ -22,6 +22,8 @@ class OAuthAppService {
   /** Which OAuth open platform capabilities the server switched on. */
   getOpenPlatform = () => lambdaClient.oauthApp.openPlatform.query();
 
+  markIssuerMigrated = (id: string) => lambdaClient.oauthApp.markIssuerMigrated.mutate({ id });
+
   rotateSecret = (id: string) => lambdaClient.oauthApp.rotateSecret.mutate({ id });
 
   setEnabled = (id: string, enabled: boolean) =>

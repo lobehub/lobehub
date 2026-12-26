@@ -92,8 +92,8 @@ func (r *request) decide(done func() error) error {
 		if err != nil {
 			return err
 		}
-		if allowed {
-			open = nil
+		if open = nil; !allowed {
+			open = r.consentPrompt()
 		}
 	}
 	if open != nil {
@@ -262,7 +262,28 @@ func (r *request) useDefaults() error {
 	if age := r.client.DefaultMaxAge; age != nil && !r.params.has("max_age") {
 		r.params["max_age"] = strconv.FormatInt(*age, 10)
 	}
+	if r.client.Document && r.route == "authorization" {
+		r.askForOfflineAccess()
+	}
 	return nil
+}
+
+// askForOfflineAccess asks the user as if the client had said "prompt=consent",
+// without which checkScope takes offline_access, and so the refresh token, away.
+// A client with a document of its own was written for any server and cannot know
+// that: ChatGPT leaves the prompt out. OpenID Connect Core, section 11, leaves
+// such conditions to the server.
+func (r *request) askForOfflineAccess() {
+	prompts, scope := r.prompts(), strings.Fields(r.client.Scope)
+	if slices.Contains(prompts, "none") || slices.Contains(prompts, "consent") || // Nobody may be asked with "none".
+		!slices.Contains(r.params.scopes(), "offline_access") ||
+		!slices.Contains(strings.Split(r.params.get("response_type"), " "), "code") ||
+		!r.client.AllowsGrant(clients.GrantRefreshToken) ||
+		// Kept, a scope that the document leaves out would fail the whole sign-in.
+		len(scope) > 0 && !slices.Contains(scope, "offline_access") {
+		return
+	}
+	r.params["prompt"] = strings.Join(append(prompts, "consent"), " ")
 }
 
 func (r *request) checkOpenID() error {
@@ -319,8 +340,19 @@ func (r *request) checkChallenge() error {
 }
 
 func (r *request) useResources() (err error) {
-	r.requested, err = r.targets()
-	return err
+	if r.requested, err = r.targets(); err != nil {
+		return err
+	}
+	// An authorization has to ask for something, or the user consents and is
+	// refused. A client that names nothing it could get means the resource (RFC
+	// 6749, section 3.3).
+	for _, target := range r.requested {
+		asked := r.params.scopes()
+		if r.opened(target) && len(r.knownScopes()) == 0 && within(asked, strings.Fields(target.scope)) == "" {
+			r.params["scope"] = strings.Join(append(asked, target.scope), " ")
+		}
+	}
+	return nil
 }
 
 func (r *request) checkMaxAge() error {
@@ -492,19 +524,31 @@ func (r *request) allowedBefore() (bool, error) {
 	if !r.session.temporary || r.account == nil || r.result != nil && r.result.Consent != nil {
 		return false, nil
 	}
-	if slices.ContainsFunc(r.consentPrompt().Reasons, func(reason string) bool {
-		return reason != scopesMissing && reason != resourceScopesMissing
-	}) {
-		return false, nil // The user has to answer, whatever they allowed before.
+	// Whatever they allowed before, the user has to answer. The page still depends
+	// on it when the client asks for the API.
+	mustAnswer := slices.ContainsFunc(r.consentPrompt().Reasons, func(it string) bool { return !grantSettles(it) })
+	if mustAnswer && !slices.ContainsFunc(r.requested, r.api) {
+		return false, nil
 	}
 	ctx, fresh := r.r.Context(), r.grant
 	defer func() { r.grant = fresh }()
+	opened := false
 	covered, err := r.store.HasGrant(ctx, r.account.ID, r.client.ID, func(it *store.Grant) bool {
+		if it.Issuer != fresh.Issuer {
+			return false
+		}
 		r.grant = it
-		return it.Issuer == fresh.Issuer && len(r.consentPrompt().Reasons) == 0
+		for id := range it.Resources {
+			opened = opened || r.resources[id].Scope != ""
+		}
+		return !slices.ContainsFunc(r.consentPrompt().Reasons, grantSettles)
 	})
 	if err != nil || !covered {
+		r.openedBefore = opened
 		return false, err
+	}
+	if mustAnswer {
+		return false, nil
 	}
 	allowed, err := r.host.ClientAccess(ctx, r.client.ID, r.account.ID)
 	if err != nil || !allowed {
@@ -513,7 +557,7 @@ func (r *request) allowedBefore() (bool, error) {
 	fresh.Meta = meta("Grant", newID(), grantTTL)
 	fresh.AddScope(r.knownScopes()...)
 	for _, target := range r.requested {
-		fresh.AddResourceScope(target.id, strings.Fields(within(r.params.scopes(), strings.Fields(target.scope)))...)
+		fresh.AddResourceScope(target.id, r.scopesToAllow(target)...)
 	}
 	return true, r.store.SaveGrant(ctx, fresh)
 }

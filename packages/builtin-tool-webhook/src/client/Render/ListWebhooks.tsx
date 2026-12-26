@@ -1,9 +1,13 @@
 'use client';
 
+import {
+  TOOL_RESULT_FOLD_MAX_HEIGHT,
+  ToolResult,
+  ToolResultEmpty,
+  ToolResultList,
+  ToolResultSection,
+} from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Flexbox, Text } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
 import { useTranslation } from 'react-i18next';
 
 import type { ListWebhooksState } from '../../types';
@@ -12,46 +16,48 @@ import ToolError from '../components/ToolError';
 import WebhookCard from '../components/WebhookCard';
 import { getToolError } from '../toolError';
 
-const styles = stylex.create({
-  row: {
-    paddingBlock: '12px',
-    borderBlockEndWidth: '1px',
-    borderBlockEndStyle: 'solid',
-    borderBlockEndColor: { 'default': cssVar.colorBorderSecondary, ':last-child': 'transparent' },
-  },
-});
-
-/** The agent's custom webhooks, one card each, offering a new key to their creator. */
+/** The agent's custom webhooks, a row each that unfolds to its URL, its task and, for its creator, a new key. */
 const ListWebhooksRender = ({
   pluginError,
   pluginState,
 }: BuiltinRenderProps<unknown, ListWebhooksState>) => {
   const { t } = useTranslation('plugin');
   const error = getToolError(pluginState, pluginError);
-  if (error) return <ToolError error={error} />;
-  if (!pluginState?.webhooks) return null;
+  const webhooks = pluginState?.webhooks;
 
-  const { webhooks } = pluginState;
+  if (error)
+    return (
+      <ToolResult>
+        <ToolResultSection>
+          <ToolError error={error} />
+        </ToolResultSection>
+      </ToolResult>
+    );
+  if (!webhooks) return null;
+
   const agentId = webhooks.find((webhook) => webhook.agentId)?.agentId;
 
   return (
-    <Flexbox gap={6} paddingBlock={4}>
-      {webhooks.length === 0 ? (
-        <Text style={{ fontSize: 13 }} type={'secondary'}>
-          {t('builtins.builtin-webhook.render.listEmpty')}
-        </Text>
-      ) : (
-        <Flexbox>
-          {webhooks.map((webhook) => (
-            <div key={webhook.id} {...stylex.props(styles.row)}>
-              <WebhookCard keyAction={'new'} webhook={webhook} />
-            </div>
-          ))}
-        </Flexbox>
+    <ToolResult>
+      {webhooks.length === 0 && (
+        <ToolResultEmpty>{t('builtins.builtin-webhook.render.listEmpty')}</ToolResultEmpty>
       )}
-      {agentId && <ManageLink agentId={agentId} />}
-    </Flexbox>
+      {webhooks.length > 0 && (
+        <ToolResultList maxHeight={TOOL_RESULT_FOLD_MAX_HEIGHT}>
+          {webhooks.map((webhook) => (
+            <WebhookCard fold keyAction={'new'} key={webhook.id} webhook={webhook} />
+          ))}
+        </ToolResultList>
+      )}
+      {agentId && (
+        <ToolResultSection>
+          <ManageLink agentId={agentId} />
+        </ToolResultSection>
+      )}
+    </ToolResult>
   );
 };
+
+ListWebhooksRender.displayName = 'ListWebhooksRender';
 
 export default ListWebhooksRender;

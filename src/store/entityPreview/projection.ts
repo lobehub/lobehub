@@ -4,7 +4,7 @@ import { defineReplica } from '@/libs/replica';
 
 /** Entities an internal link can name and preview (every reference type but `route`). */
 export type EntityPreviewType =
-  'acceptance' | 'agent' | 'artboard' | 'document' | 'goal' | 'task' | 'verify';
+  'acceptance' | 'agent' | 'artboard' | 'document' | 'goal' | 'skill' | 'task' | 'verify';
 
 export interface EntityPreviewParams {
   id: string;

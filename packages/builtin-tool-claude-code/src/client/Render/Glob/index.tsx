@@ -1,7 +1,7 @@
 'use client';
 
+import { ToolResult, ToolResultOutput } from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Highlighter } from '@lobehub/ui';
 import { memo } from 'react';
 
 interface GlobArgs {
@@ -13,15 +13,9 @@ const Glob = memo<BuiltinRenderProps<GlobArgs>>(({ content }) => {
   if (!content) return null;
 
   return (
-    <Highlighter
-      wrap
-      language={'text'}
-      showLanguage={false}
-      style={{ maxHeight: 240, overflow: 'auto' }}
-      variant={'borderless'}
-    >
-      {content}
-    </Highlighter>
+    <ToolResult>
+      <ToolResultOutput>{content}</ToolResultOutput>
+    </ToolResult>
   );
 });
 

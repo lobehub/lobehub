@@ -29,7 +29,8 @@ export type FileTransferFailure =
 
 /** Where one dropped file is; `savedAs` is its name on the streamed Mac. */
 export type FileTransferUpdate =
-  | { id: number; savedAs: string; state: 'done' }
+  /** `placedIn` is set once it was dropped into an app: its name, or empty when unknown. */
+  | { id: number; placedIn?: string; savedAs: string; state: 'done' }
   | { id: number; message?: string; reason: FileTransferFailure; state: 'failed' }
   | { id: number; sent: number; size: number; state: 'sending' };
 
@@ -117,7 +118,11 @@ export type ViewerToHostMessage =
    */
   | { active: boolean; type: 'clipboard-sync' }
   /** Send the file at `path` on this device to the streamed Mac. */
-  | { id: number; path: string; type: 'file-send' }
+  | { batch?: number; id: number; path: string; type: 'file-send' }
+  /** Files are being dragged over this point of the picture (0..1): what is there? */
+  | { type: 'drop-hover'; x: number; y: number }
+  /** Drop the files sent with this batch where they were let go: 0..1 of the picture. */
+  | { batch: number; type: 'file-place'; x: number; y: number }
   | { id: number; type: 'file-cancel' }
   | { id: number; type: 'file-reveal' }
   | { input: ViewerInput; type: 'input' }

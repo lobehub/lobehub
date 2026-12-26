@@ -22,10 +22,17 @@ export interface HeteroBrainRouteRequest extends ManagedDeviceScope {
 }
 
 export interface HeteroBrainRoute {
-  /** Gateway device id of the hidden Brain node where locked-down Claude Code runs. */
+  /** Gateway device id of the hidden Brain node where the CLI runs. */
   brainDeviceId: string;
   /** Gateway workspace pool of the Brain node (`undefined` for personal scope). */
   brainDeviceWorkspaceId?: string;
+  /**
+   * Brain-Hand execution transport:
+   * - `'device-exec'` (default): native CLI harness in isolated empty scratch cwd
+   *   with pre-bound `lh device exec|read|edit|write|cp` and mandatory relay credential.
+   * - `'hand-proxy'`: legacy `--tools ""` + `lobe_cc` MCP proxy mode.
+   */
+  mode?: 'device-exec' | 'hand-proxy';
   /** Optional purchase/account id for `runAccount` bookkeeping. */
   planPurchaseId?: string;
   /** In-memory run credential for the Brain node (never sent to the Hand). */

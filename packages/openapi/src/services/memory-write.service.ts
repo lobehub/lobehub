@@ -334,7 +334,9 @@ export class MemoryWriteRestService extends BaseService {
     const persona = await this.memory.getPersona();
     return {
       historyId,
-      persona: persona ?? { content: '', summary: '' },
+      persona: persona
+        ? { content: persona.content, summary: persona.summary }
+        : { content: '', summary: '' },
       version: personaVersion,
     };
   }

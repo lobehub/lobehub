@@ -1,7 +1,10 @@
 // @vitest-environment node
+import { expect } from 'vitest';
+
 import type { Browser, Exchange } from './browser';
 import { answerPages, goOn, interactionOf, refresh, tokensOf } from './flows';
 import { describeParity, type Scenario } from './parity';
+import { APP_URL } from './services';
 
 const GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:device_code';
 
@@ -59,6 +62,16 @@ const scenarios: Record<string, Scenario> = {
     await answerPages(b, await goOn(b, await confirm(b, userCodeOf(second))));
     await poll(cli, second);
     await confirm(b, userCodeOf(second));
+  },
+  'a device signs in to the MCP endpoint': async ({ browser, pool }) => {
+    const cli = browser();
+    const b = browser('user_a');
+    const resource = `${APP_URL}/mcp`;
+    const started = await start(cli, { resource, scope: 'openid' });
+    await answerPages(b, await goOn(b, await confirm(b, userCodeOf(started))));
+    tokensOf(await poll(cli, started));
+    const { rows } = await pool.query("SELECT data -> 'resources' AS resources FROM oidc_grants");
+    expect(rows).toEqual([{ resources: { [resource]: 'mcp' } }]);
   },
   // One service asks and goes on, while the other one takes the answers.
   'every question is opened twice': async ({ browser }) => {

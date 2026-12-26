@@ -14,6 +14,7 @@ import {
   type KnowledgeItemStatus,
   type QueryFileListParams,
   type QueryFileListSchemaType,
+  type ResourceCreatorFilter,
   type UploadFileParams,
 } from '@/types/files';
 
@@ -232,8 +233,17 @@ export class FileService {
   };
 
   /** The Docs home list: pages and files mixed, newest update first. */
-  getDocsHomeItems = async (tab: 'mine' | 'recent' | 'shared', limit?: number) => {
-    return lambdaClient.file.homeItems.query({ limit, tab });
+  getDocsHomeItems = async (
+    tab: 'mine' | 'recent' | 'shared',
+    limit?: number,
+    filter?: ResourceCreatorFilter,
+  ) => {
+    return lambdaClient.file.homeItems.query({ ...filter, limit, tab });
+  };
+
+  /** Members and agents that made something: the options of the creator filters. */
+  getResourceCreators = async (params: { filesOnly?: boolean; knowledgeBaseId?: string }) => {
+    return lambdaClient.file.resourceCreators.query(params);
   };
 
   getRecentFiles = async (limit?: number, visibility?: QueryFileListParams['visibility']) => {

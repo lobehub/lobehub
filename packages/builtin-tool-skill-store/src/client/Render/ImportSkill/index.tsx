@@ -1,68 +1,53 @@
 'use client';
 
+import {
+  ToolResult,
+  ToolResultList,
+  ToolResultRow,
+  ToolResultStatus,
+} from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Flexbox } from '@lobehub/ui';
-import { CheckCircle, XCircle } from 'lucide-react';
+import { Tag } from '@lobehub/ui';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import type { ImportSkillParams, ImportSkillState } from '../../../types';
 
+const STATUS_KEY = {
+  created: 'builtins.builtin-skill-store.render.status.created',
+  unchanged: 'builtins.builtin-skill-store.render.status.unchanged',
+  updated: 'builtins.builtin-skill-store.render.status.updated',
+} as const;
+
 const ImportSkill = memo<BuiltinRenderProps<ImportSkillParams, ImportSkillState>>(
   ({ pluginState, content }) => {
-    const { name, status, success } = pluginState || {};
-
+    const { t } = useTranslation('plugin');
+    const { description, name, status, success } = pluginState || {};
     if (success === undefined) return null;
 
-    if (!success) {
-      return (
-        <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 13 }}>
-          <XCircle size="1em" style={{ color: 'var(--lobe-error-6)' }} />
-          <span style={{ fontWeight: 500 }}>
-            Failed to import skill
-            {content && (
-              <>
-                :{' '}
-                <code
-                  style={{
-                    background: 'var(--lobe-fill-tertiary)',
-                    borderRadius: 4,
-                    color: 'var(--lobe-text)',
-                    fontSize: 12,
-                    padding: '2px 6px',
-                  }}
-                >
-                  {content}
-                </code>
-              </>
-            )}
-          </span>
-        </Flexbox>
-      );
-    }
-
-    const statusLabel =
-      status === 'created' ? 'Imported' : status === 'updated' ? 'Updated' : 'Already up to date';
-
     return (
-      <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 13 }}>
-        <CheckCircle size="1em" style={{ color: 'var(--lobe-success-6)' }} />
-        <span style={{ fontWeight: 500 }}>
-          {statusLabel}:{' '}
-          <code
-            style={{
-              background: 'var(--lobe-fill-tertiary)',
-              borderRadius: 4,
-              color: 'var(--lobe-text)',
-              fontSize: 12,
-              padding: '2px 6px',
-            }}
+      <ToolResult>
+        {success ? (
+          <ToolResultList>
+            <ToolResultRow
+              description={description}
+              tags={status && <Tag>{t(STATUS_KEY[status])}</Tag>}
+              title={name}
+            />
+          </ToolResultList>
+        ) : (
+          <ToolResultStatus
+            title={t('builtins.builtin-skill-store.render.importFailed')}
+            tone={'error'}
           >
-            {name}
-          </code>
-        </span>
-      </Flexbox>
+            {content}
+          </ToolResultStatus>
+        )}
+      </ToolResult>
     );
   },
 );
+
+ImportSkill.displayName = 'ImportSkill';
 
 export default ImportSkill;

@@ -63,6 +63,10 @@ export const getResourceSourceFilter = (s: State): ResourceSourceFilter => {
   );
 };
 
+/** Whether the list is narrowed to what some user or agent made. */
+export const hasCreatorFilter = ({ creatorFilter }: Pick<State, 'creatorFilter'>): boolean =>
+  creatorFilter.creatorAgentId !== undefined || creatorFilter.creatorUserId !== undefined;
+
 /**
  * Query of the explorer's search overlay, or `null` while no keyword is typed.
  * The overlay lists these rows and a select-all resolves against the same
@@ -73,6 +77,7 @@ export const getExplorerSearchParams = (s: State): ExplorerSearchParams | null =
   if (!s.searchQuery) return null;
 
   return {
+    ...s.creatorFilter,
     category: s.libraryId ? undefined : s.category,
     includeContentPreview: s.viewMode === 'masonry',
     libraryId: s.libraryId,

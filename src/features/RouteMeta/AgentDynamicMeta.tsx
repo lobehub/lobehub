@@ -56,12 +56,9 @@ const AgentDynamicMeta = ({ onResolve, params }: DynamicRouteMetaProps) => {
  * Agent sub-pages (topics / profile / channel / stats) share the same title
  * shape: `<section label> · <agent name>`. The factory keeps them in sync.
  */
-const createAgentSectionDynamicMeta = (titleKey: string) => {
+export const createAgentPageDynamicMeta = (useSectionTitle: () => string) => {
   const AgentSectionDynamicMeta = ({ onResolve, params }: DynamicRouteMetaProps) => {
-    const { t } = useTranslation('electron');
-    // Widen the namespace-typed `t` so the factory can accept any key
-    // (same approach as RouteMetaBridge's `translateTitleKey`).
-    const translate = t as unknown as (key: string) => string;
+    const sectionTitle = useSectionTitle();
     const routeWorkspaceId = useRouteWorkspaceId(params);
     const meta = useAgentStore((state) => {
       const agentId = params.aid ?? '';
@@ -79,7 +76,7 @@ const createAgentSectionDynamicMeta = (titleKey: string) => {
         avatar: hasMeta ? (meta.avatar ?? null) : undefined,
         ...agentAvatarIdentity(params.aid),
         backgroundColor: meta.backgroundColor,
-        title: [translate(titleKey), agentTitle].filter(Boolean).join(' · ') || undefined,
+        title: [sectionTitle, agentTitle].filter(Boolean).join(' · ') || undefined,
       },
       onResolve,
     );
@@ -88,6 +85,14 @@ const createAgentSectionDynamicMeta = (titleKey: string) => {
   };
   return AgentSectionDynamicMeta;
 };
+
+const createAgentSectionDynamicMeta = (titleKey: string) =>
+  createAgentPageDynamicMeta(() => {
+    const { t } = useTranslation('electron');
+    // Widen the namespace-typed `t` so the factory can accept any key
+    // (same approach as RouteMetaBridge's `translateTitleKey`).
+    return (t as unknown as (key: string) => string)(titleKey);
+  });
 
 /** `/agent/:aid/skills/:skillId`: `<skill title> · <agent name>`. */
 export const AgentSkillDetailDynamicMeta = ({ onResolve, params }: DynamicRouteMetaProps) => {
@@ -138,7 +143,6 @@ export const SkillsDynamicMeta = createAgentSectionDynamicMeta('navigation.skill
 export const ChannelDynamicMeta = createAgentSectionDynamicMeta('navigation.channels');
 export const DeliveriesDynamicMeta = createAgentSectionDynamicMeta('navigation.deliveries');
 export const StatisticsDynamicMeta = createAgentSectionDynamicMeta('navigation.stats');
-export const ShareDynamicMeta = createAgentSectionDynamicMeta('navigation.agentShare');
 export const SelfLearningDynamicMeta = createAgentSectionDynamicMeta('navigation.selfLearning');
 export const OpeningDynamicMeta = createAgentSectionDynamicMeta('navigation.opening');
 export const GraphDynamicMeta = createAgentSectionDynamicMeta('navigation.graph');

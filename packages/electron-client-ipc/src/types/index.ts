@@ -21,6 +21,7 @@ export * from './proxyTRPCRequest';
 export * from './route';
 export * from './screenCapture';
 export * from './shortcut';
+export * from './skillSync';
 export * from './system';
 export * from './tabPreview';
 export * from './terminal';

@@ -1,5 +1,8 @@
+import { eq } from 'drizzle-orm';
+
 import { AgentModel } from '../../models/agent';
 import { AgentSkillModel } from '../../models/agentSkill';
+import { agentSkillVersions } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 
 /**
@@ -8,6 +11,8 @@ import type { LobeChatDatabase } from '../../type';
  * so a later install starts from the default instead of switching itself back on where it was
  * enabled before. A workspace can hold several members' copies of one market skill; while one
  * remains, the agents keep their settings.
+ *
+ * Returns the packages its versions held: pass them to `releaseSkillZips` after this commits.
  */
 export class AgentSkillDeletionRepository {
   constructor(
@@ -16,14 +21,19 @@ export class AgentSkillDeletionRepository {
     private readonly workspaceId?: string,
   ) {}
 
-  deleteSkill = async (id: string): Promise<{ success: boolean }> =>
+  deleteSkill = async (id: string): Promise<{ droppedZips: string[]; success: boolean }> =>
     this.db.transaction(async (tx) => {
+      const versions = await tx
+        .selectDistinct({ hash: agentSkillVersions.zipFileHash })
+        .from(agentSkillVersions)
+        .where(eq(agentSkillVersions.skillId, id));
       const skills = new AgentSkillModel(tx, this.userId, this.workspaceId);
       const { identifier, success } = await skills.delete(id);
       if (identifier && !(await skills.existsInLibrary(identifier)))
         await new AgentModel(tx, this.userId, this.workspaceId).removePluginFromLibraryAgents(
           identifier,
         );
-      return { success };
+      const droppedZips = success ? versions.flatMap(({ hash }) => hash ?? []) : [];
+      return { droppedZips, success };
     });
 }

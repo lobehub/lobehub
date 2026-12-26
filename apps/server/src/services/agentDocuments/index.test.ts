@@ -126,8 +126,10 @@ describe('AgentDocumentsService', () => {
     findByDocumentIds: vi.fn(),
     findByFilename: vi.fn(),
     findByParentAndFilename: vi.fn(),
+    findParentDocumentId: vi.fn(),
     findSkillDocsByAgent: vi.fn(),
     hasByAgent: vi.fn(),
+    hasHiddenDescendants: vi.fn(),
     listByAgent: vi.fn(),
     listByDocumentIds: vi.fn(),
     movePath: vi.fn(),
@@ -705,9 +707,7 @@ describe('AgentDocumentsService', () => {
           id: 'child-row',
           parentId: 'docs_folder',
         };
-        mockModel.findByDocumentId.mockImplementation(async (_agentId: string, id: string) =>
-          id === 'docs_child' ? child : id === 'docs_folder' ? folder : undefined,
-        );
+        mockModel.findByDocumentId.mockResolvedValue(child);
         mockModel.findById.mockResolvedValue(folder);
         const service = new AgentDocumentsService(db, userId);
 

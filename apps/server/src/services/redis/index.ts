@@ -1,4 +1,3 @@
-import { agentAvailability } from './agentAvailability';
 import { agentDocumentIndex } from './agentDocumentIndex';
 import { agentIdentity } from './agentIdentity';
 import { agentRunContext } from './agentRunContext';
@@ -41,7 +40,6 @@ import { workspaceRescan } from './workspaceRescan';
 
 /** Business Redis API. Providers, keys and expiry policy stay inside each domain. */
 export const redisService = {
-  agentAvailability,
   agentDocumentIndex,
   agentIdentity,
   agentRunContext,

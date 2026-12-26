@@ -16,15 +16,24 @@
         "native/VideoEncoder.mm",
         "native/WindowList.mm"
       ],
-      "include_dirs": ["<!@(node -p \"require('node-addon-api').include\")"],
-      "dependencies": ["<!(node -p \"require('node-addon-api').gyp\")"],
-      "defines": ["NAPI_DISABLE_CPP_EXCEPTIONS"],
+      "include_dirs": [
+        "<!@(node -p \"require('node-addon-api').include\")"
+      ],
+      "dependencies": [
+        "<!(node -p \"require('node-addon-api').gyp\")"
+      ],
+      "defines": [
+        "NAPI_DISABLE_CPP_EXCEPTIONS"
+      ],
       "conditions": [
         [
           "OS=='mac'",
           {
             "xcode_settings": {
-              "OTHER_CPLUSPLUSFLAGS": ["-fobjc-arc", "-std=c++17"],
+              "OTHER_CPLUSPLUSFLAGS": [
+                "-fobjc-arc",
+                "-std=c++17"
+              ],
               "OTHER_LDFLAGS": [
                 "-framework Foundation",
                 "-framework AppKit",
@@ -38,6 +47,33 @@
                 "-framework IOSurface",
                 "-framework ScreenCaptureKit",
                 "-framework VideoToolbox"
+              ],
+              "MACOSX_DEPLOYMENT_TARGET": "14.2"
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "target_name": "lobehub-drop",
+      "type": "executable",
+      "sources": [
+        "native/DropHelper.mm"
+      ],
+      "conditions": [
+        [
+          "OS=='mac'",
+          {
+            "xcode_settings": {
+              "OTHER_CPLUSPLUSFLAGS": [
+                "-fobjc-arc",
+                "-std=c++17"
+              ],
+              "OTHER_LDFLAGS": [
+                "-framework Foundation",
+                "-framework AppKit",
+                "-framework ApplicationServices",
+                "-framework CoreGraphics"
               ],
               "MACOSX_DEPLOYMENT_TARGET": "14.2"
             }

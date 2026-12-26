@@ -72,3 +72,32 @@ func TestTheUserIsAskedWhenTheClientWantsTheTime(t *testing.T) {
 		}
 	}
 }
+
+// Only where the browser goes may change with it: clients have stored the
+// address of the API and the issuer.
+func TestThePagesCanBeOnAnotherDomain(t *testing.T) {
+	p := apiProvider(t, "id.test")
+	p.slots.Pages = func(business.Deployment) *url.URL { return &url.URL{Scheme: "https", Host: "pages.test"} }
+	open := func(entry business.Entry) *request {
+		return &request{
+			Provider: p,
+			client:   &clients.Client{ID: "app"},
+			entry:    entry,
+			session:  &browserSession{Session: newSession(), temporary: !entry.Forwarded},
+		}
+	}
+	it := &store.Interaction{Meta: store.Meta{ID: "uid"}, Prompt: store.Prompt{Name: "consent"}}
+	direct, forwarded := open(business.Entry{Host: "id.test"}), open(business.Entry{Forwarded: true, Host: "lobehub.test"})
+	if got := direct.pageFor(it); got != "https://pages.test/oauth/consent/uid" {
+		t.Errorf("direct: %s", got)
+	}
+	if got := forwarded.pageFor(it); got != "/oauth/consent/uid" {
+		t.Errorf("forwarded: %s", got)
+	}
+	if got := addressOf(resources(p.config, nil), apiPath); got != "https://lobehub.test/api/v1" {
+		t.Errorf("API: %s", got)
+	}
+	if got := p.forwardedBase(); got != "https://lobehub.test/oidc" {
+		t.Errorf("issuer behind the main service: %s", got)
+	}
+}

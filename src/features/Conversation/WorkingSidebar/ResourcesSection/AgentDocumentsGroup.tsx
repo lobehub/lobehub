@@ -485,9 +485,27 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       [agentSkillItems, skillSearchQuery],
     );
 
+    // The open skill's page has nothing left to show once the skill is gone:
+    // move to its neighbour, or to the agent's Skills page after the last one.
+    const leaveRemovedSkill = useCallback(
+      ({ id }: { id: string }) => {
+        if (!agentId || id !== activeSkillId) return;
+        const index = ownedSkillItems.findIndex((item) => item.id === id);
+        const next = ownedSkillItems[index + 1] ?? ownedSkillItems[index - 1];
+        navigate(
+          next
+            ? buildAgentSkillPath(agentId, next.id)
+            : buildAgentProfileTabPath(agentId, 'skills'),
+          { replace: true },
+        );
+      },
+      [activeSkillId, agentId, navigate, ownedSkillItems],
+    );
+
     const ownedRows = useAgentOwnedSkillRows({
       agentId: agentId || '',
-      canManage: canManageSkills,
+      canManage: canManageUserSkills,
+      onRemoved: leaveRemovedSkill,
     });
 
     const openAgentDocument = useCallback(
@@ -641,6 +659,7 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       handleDragStart: handleOwnedSkillDragStart,
       isOwned,
       openDetail: openOwnedSkill,
+      prefetchOnHover: prefetchOwnedSkill,
       renderExtra: renderOwnedSkillExtra,
       selectSkill: selectOwnedSkill,
     } = ownedRows;
@@ -718,7 +737,9 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
 
     if (!agentId) return null;
 
-    if (isLoading) {
+    // The Skills tab only merges document skills into its list, so it shows the
+    // skills it already has rather than waiting for the whole document list.
+    if (isLoading && activeFilter !== 'skills') {
       if (compact) return <SkeletonList compact rows={6} />;
       return (
         <Center flex={1} paddingBlock={24}>
@@ -770,6 +791,8 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
             onSelectSkill={selectMergedAgentSkill}
             onSkillContextMenu={handleMergedAgentSkillContextMenu}
             onSkillDragStart={handleMergedAgentSkillDragStart}
+            // In the chat a click picks the skill for the composer instead of opening it.
+            onSkillHover={resolvedOpenMode === 'route' ? prefetchOwnedSkill : undefined}
           />
         )}
         {!!ownedSkillsError && (
@@ -799,7 +822,7 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(
       const hasUser = userSkillItems.length > 0;
       const otherCount = (hasProject ? 1 : 0) + (hasDevice ? 1 : 0) + (hasUser ? 1 : 0);
       const activeCount = (hasAgent ? 1 : 0) + otherCount;
-      const isAgentLoading = isOwnedSkillsLoading;
+      const isAgentLoading = isOwnedSkillsLoading || isLoading;
       const isOtherLoading = showProjectSkills && isProjectSkillsLoading;
 
       const loadingOrEmpty = (loading: boolean, emptyText: string) => {

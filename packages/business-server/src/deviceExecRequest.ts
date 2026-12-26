@@ -9,6 +9,10 @@
 
 /** A request that was just made, with what an approval card is written from. */
 export interface DeviceExecRequestNotice {
+  /** The Agent whose run asked, resolved from the signed operation token. */
+  agentId?: string;
+  /** The Channel the run started in, when it came from a Channel job. */
+  channelId?: string;
   /** The command the request is for, cut to a short preview. */
   command: string | null;
   /** `devices.deviceId` of the device asked for. */

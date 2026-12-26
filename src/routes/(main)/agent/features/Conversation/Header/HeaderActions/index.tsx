@@ -66,7 +66,13 @@ const HeaderActions = memo(() => {
         items={menuItems}
         onOpenChangeComplete={handleMenuOpenChangeComplete}
       >
-        <ActionIcon icon={MoreHorizontal} ref={triggerRef} size={'small'} />
+        {/* A long title fills the capped slot; without this the button is squeezed. */}
+        <ActionIcon
+          icon={MoreHorizontal}
+          ref={triggerRef}
+          size={'small'}
+          style={{ flexShrink: 0 }}
+        />
       </DropdownMenu>
       {shareInMenu && enableTopicLinkShare && canShare && (
         <SharePopover
