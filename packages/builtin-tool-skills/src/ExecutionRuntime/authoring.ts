@@ -263,6 +263,7 @@ export class SkillAuthoringRuntime {
         origin: this.origin(agentId, context),
       });
       const state: AgentSkillWriteState = {
+        agentId,
         files: skill.files,
         id: skill.id,
         name: skill.name,
@@ -303,6 +304,7 @@ export class SkillAuthoringRuntime {
         origin: this.origin(agentId, context),
       });
       const state: AgentSkillWriteState = {
+        agentId,
         files: skill.files,
         id: skill.id,
         name: skill.name,

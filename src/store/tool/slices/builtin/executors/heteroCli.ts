@@ -1,7 +1,8 @@
 import type { ToolAfterCallContext } from '@lobechat/types';
 import { BaseExecutor } from '@lobechat/types';
-import { isRecord } from '@lobechat/utils/object';
+import { isRecord, pickNonEmptyString, toRecord } from '@lobechat/utils/object';
 
+import { getExecutor } from './index';
 import {
   recordGitCommandEffects,
   recordWorktreeEnter,
@@ -40,6 +41,25 @@ const readShellCommand = (params: unknown): string | string[] | undefined => {
 };
 
 /**
+ * The LobeHub tool a CLI agent ran through the `lobehub_exec` MCP bridge. Claude Code and
+ * most CLIs put the bridge's name in the api name (`mcp__lobe_cc__lobehub_exec`); Codex
+ * reports every MCP call as `mcp_tool_call`, with the name and arguments in its params.
+ */
+const readLobeHubToolCall = (apiName: string, params: unknown) => {
+  const input = toRecord(params);
+  const isCodexMcpCall = apiName === 'mcp_tool_call';
+  const toolName = isCodexMcpCall ? input?.tool : apiName;
+  if (typeof toolName !== 'string' || !toolName.endsWith('lobehub_exec')) return undefined;
+
+  const call = isCodexMcpCall ? toRecord(input?.arguments) : input;
+  const identifier = pickNonEmptyString(call?.identifier);
+  const api = pickNonEmptyString(call?.api);
+  return identifier && api
+    ? { apiName: api, identifier, params: call?.arguments ?? {} }
+    : undefined;
+};
+
+/**
  * The CLI's own worktree tools, when it has any. Claude Code moves its session with
  * `EnterWorktree` / `ExitWorktree` and never shells out, so the `git worktree add`
  * sniffing in `recordGitCommandEffects` cannot observe those moves. Codex has no
@@ -68,13 +88,16 @@ class HeteroCliExecutor extends BaseExecutor<typeof EMPTY_API_ENUM> {
     super();
   }
 
-  onAfterCall = async ({
-    apiName,
-    params,
-    result,
-    toolCallId,
-    topicId,
-  }: ToolAfterCallContext): Promise<void> => {
+  onAfterCall = async (ctx: ToolAfterCallContext): Promise<void> => {
+    const { apiName, params, result, toolCallId, topicId } = ctx;
+
+    // The bridged tool ran on the server: its own hook knows which views to refresh.
+    const lobeHubCall = readLobeHubToolCall(apiName, params);
+    if (lobeHubCall) {
+      await getExecutor(lobeHubCall.identifier)?.onAfterCall?.({ ...ctx, ...lobeHubCall });
+      return;
+    }
+
     // Constrain to a SUCCESSFUL call bound to a run topic. A refused `ExitWorktree`
     // (dirty worktree, no active session) fails validation and lands here with
     // `success: false` — it must not clear the topic's worktree.

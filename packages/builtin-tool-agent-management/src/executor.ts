@@ -11,7 +11,9 @@ import {
   type BuiltinToolContext,
   type BuiltinToolResult,
   type ConversationContext,
+  type ToolAfterCallContext,
 } from '@lobechat/types';
+import { pickNonEmptyString, toRecord } from '@lobechat/utils/object';
 
 import { agentService } from '@/services/agent';
 import { discoverService } from '@/services/discover';
@@ -37,6 +39,13 @@ import {
   type UpdateAgentParams,
   type UpdatePromptParams,
 } from './types';
+
+// Write APIs that change an existing agent's config, which open pages must re-read.
+const CONFIG_WRITE_APIS = new Set<string>([
+  AgentManagementApiName.installPlugin,
+  AgentManagementApiName.updateAgent,
+  AgentManagementApiName.updatePrompt,
+]);
 
 const runtime = new AgentManagerRuntime({
   agentService,
@@ -266,6 +275,16 @@ class AgentManagementExecutor extends BaseExecutor<typeof AgentManagementApiName
       stop: true,
       success: false,
     };
+  };
+
+  // ==================== Hooks ====================
+
+  onAfterCall = async ({ apiName, params, result }: ToolAfterCallContext): Promise<void> => {
+    if (!result.success || !CONFIG_WRITE_APIS.has(apiName)) return;
+
+    // The server runtime writes the agent without touching this client's store.
+    const agentId = pickNonEmptyString(toRecord(params)?.agentId);
+    if (agentId) await getAgentStoreState().internal_refreshAgentConfig(agentId);
   };
 }
 
