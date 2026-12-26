@@ -1,7 +1,7 @@
 ---
 title: 在 Claude Code、Cursor 和 Codex 中使用 LobeHub（MCP）
 description: >-
-  让任意 MCP 客户端连接 LobeHub 的 MCP 服务 /api/v1/mcp，列出并运行你的助理、搜索历史对话、读取和上传文件。
+  让任意 MCP 客户端连接 LobeHub 的 MCP 服务，列出并运行你的助理、搜索历史对话、读取和上传文件。
 tags:
   - LobeHub
   - MCP
@@ -13,13 +13,18 @@ tags:
 
 # 在 Claude Code、Cursor 和 Codex 中使用 LobeHub（MCP）
 
+<Callout type="info">
+  **即将推出**（[#25767](https://github.com/lobehub/lobehub/pull/25767)）。MCP Server 尚未上线
+  LobeHub Cloud，在此之前 `https://mcp.lobehub.com/mcp` 还不能按本文使用。
+</Callout>
+
 **LobeHub 本身就是一个 MCP 服务。** 任何支持 Streamable HTTP 的 [Model Context Protocol](https://modelcontextprotocol.io) 客户端 —— Claude Code、Cursor、Codex 等 —— 都可以连接它，使用你在 LobeHub 中的助理、对话和文件：
 
 ```plaintext
-https://app.lobehub.com/api/v1/mcp
+https://mcp.lobehub.com/mcp
 ```
 
-自部署时换成你自己的域名：`https://<你的域名>/api/v1/mcp`。
+自部署时换成你自己的域名：`https://<你的域名>/mcp`。
 
 ## 创建 API Key
 
@@ -32,7 +37,7 @@ https://app.lobehub.com/api/v1/mcp
 ## Claude Code
 
 ```bash
-claude mcp add --transport http lobehub https://app.lobehub.com/api/v1/mcp \
+claude mcp add --transport http lobehub https://mcp.lobehub.com/mcp \
   --header "Authorization: Bearer sk-lh-your-key"
 ```
 
@@ -46,7 +51,7 @@ claude mcp add --transport http lobehub https://app.lobehub.com/api/v1/mcp \
 {
   "mcpServers": {
     "lobehub": {
-      "url": "https://app.lobehub.com/api/v1/mcp",
+      "url": "https://mcp.lobehub.com/mcp",
       "headers": { "Authorization": "Bearer sk-lh-your-key" }
     }
   }
@@ -59,15 +64,37 @@ claude mcp add --transport http lobehub https://app.lobehub.com/api/v1/mcp \
 
 ```toml
 [mcp_servers.lobehub]
-url = "https://app.lobehub.com/api/v1/mcp"
+url = "https://mcp.lobehub.com/mcp"
 bearer_token_env_var = "LOBEHUB_API_KEY"
 ```
 
 ## 其他客户端
 
-把客户端指向上面的地址，并带上请求头 `Authorization: Bearer sk-lh-your-key`。也可以用 LobeHub 签发的 OIDC Access Token 代替 API Key；使用个人 OIDC Token 时，加上 `X-Workspace-Id: <工作区 ID>` 即可在工作区内操作。
+把客户端指向上面的地址，并带上请求头 `Authorization: Bearer sk-lh-your-key`。
 
-该服务是无状态的：每次请求都是一个返回 JSON 的 POST，调用之间不保留会话。
+该服务是无状态的：每次请求都是一个 POST，调用之间不保留会话。耗时较长的结果（例如 `run_agent` 的回复）以事件流返回。
+
+## 用登录代替 API Key
+
+支持 OAuth 的客户端可以直接让你登录。客户端会从服务自动获知登录地址，授权页会列出它能做什么。这样登录后可以使用全部工具，但只对 MCP 服务有效，客户端不能用它访问 LobeHub 的其他 API。
+
+LobeHub 不允许未知客户端自行注册，所以要先为客户端创建一个应用：
+
+1. 打开 **设置 → OAuth 应用**，创建一个 Web 应用。重定向 URI 填客户端要求的地址，例如 Claude Code 用 `http://localhost:8976/callback`。
+2. 把应用的 ID 和密钥交给客户端：
+
+```bash
+claude mcp add --transport http lobehub https://mcp.lobehub.com/mcp \
+  --client-id lca_your-app --client-secret --callback-port 8976
+```
+
+自部署时需要配置 `JWKS_KEY` 才能登录，否则只能使用 API Key。
+
+## 工作区
+
+- **API Key**：个人 Key 在个人空间中操作，工作区 Key 在所属的工作区中操作。
+- **登录**：默认在个人空间中操作，除非调用时指定了工作区。`list_workspaces` 列出你的工作区，其他工具都有可选的 `workspaceId` 参数。资源和提示词始终来自个人空间。
+- **登录并带上请求头 `X-Workspace-Id: <工作区 ID>`**（客户端支持自定义请求头时）：所有操作都在该工作区中进行，工具不再有 `workspaceId` 参数。
 
 ## 工具
 
@@ -84,6 +111,7 @@ bearer_token_env_var = "LOBEHUB_API_KEY"
 | `read_file`            | 读取文件详情、下载链接和解析后的文本                        | `file:read`                |
 | `upload_file`          | 以文本上传文件，或以 base64 加 `mimeType` 上传，可选放入知识库 | `file:write`               |
 | `list_knowledge_bases` | 列出你的知识库                                   | `knowledge:read`           |
+| `list_workspaces`      | 列出你的工作区（仅限登录方式，见 [工作区](#工作区)）             | `workspace:read`           |
 
 `write` scope 包含对应的 `read` scope。你自己的角色权限仍然生效：Key 的权限永远不会超过创建它的人。
 

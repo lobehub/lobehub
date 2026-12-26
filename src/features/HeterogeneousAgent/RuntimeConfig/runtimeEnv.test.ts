@@ -4,9 +4,9 @@ import {
   buildNextConfigDirEnv,
   extractCustomEnvEntries,
   validateCustomEnvEntry,
-} from './deviceConfigEnv';
+} from './runtimeEnv';
 
-describe('deviceConfigEnv', () => {
+describe('runtimeEnv', () => {
   it('normalizes default path back to unset when saving config dir', () => {
     expect(
       buildNextConfigDirEnv({

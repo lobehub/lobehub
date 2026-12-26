@@ -192,6 +192,7 @@ export default {
   'streaming.files.queued': 'Waiting',
   'streaming.files.reveal': 'Show in Finder',
   'streaming.files.title': 'File transfer',
+  'streaming.fitWindow': 'Fit to screen',
   'streaming.fold.angle': 'Fold angle',
   'streaming.fold.close': 'Fold',
   'streaming.fold.open': 'Unfold',

@@ -21,6 +21,29 @@ vi.mock('@/business/server/oidcResources', () => {
 const { GET: getProtectedResourceMetadata } =
   await import('@/server/routeHandlers/well-known/oauth-protected-resource/api/v1/route');
 
+const { GET: getMcpMetadata } =
+  await import('@/server/routeHandlers/well-known/oauth-protected-resource/mcp/route');
+
+describe('GET /.well-known/oauth-protected-resource/mcp', () => {
+  it('describes the MCP endpoint and its issuer (RFC 9728)', async () => {
+    auth.ENABLE_OIDC = true;
+    const res = getMcpMetadata();
+
+    expect(await res.json()).toMatchObject({
+      authorization_servers: ['https://app.lobehub.com/oidc'],
+      resource: 'https://app.lobehub.com/mcp',
+      resource_name: 'LobeHub MCP',
+    });
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
+  });
+
+  it('names no authorization server without OIDC: only API keys work', async () => {
+    auth.ENABLE_OIDC = false;
+
+    expect(await getMcpMetadata().json()).not.toHaveProperty('authorization_servers');
+  });
+});
+
 const read = (headers: Record<string, string> = {}) =>
   getProtectedResourceMetadata(
     createRouteRequest('http://10.0.0.1:3210/.well-known/oauth-protected-resource/api/v1', {

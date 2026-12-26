@@ -32,6 +32,7 @@ export enum PortalViewType {
   MemoryDetail = 'memoryDetail',
   MessageDetail = 'messageDetail',
   Notebook = 'notebook',
+  SkillDetail = 'skillDetail',
   TaskDetail = 'taskDetail',
   TaskResult = 'taskResult',
   Thread = 'thread',
@@ -161,6 +162,8 @@ export type PortalViewData =
       params?: Record<string, any>;
       type: PortalViewType.ToolUI;
     }
+  /** An agent-owned skill; without `agentId` the view looks the owner up by the skill id. */
+  | { agentId?: string; skillId: string; type: PortalViewType.SkillDetail }
   | { startMessageId?: string; threadId?: string; type: PortalViewType.Thread }
   | { topicId: string; type: PortalViewType.Topic }
   | { agentId: string; type: PortalViewType.GroupThread }

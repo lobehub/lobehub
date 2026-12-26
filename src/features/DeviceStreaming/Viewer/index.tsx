@@ -28,8 +28,8 @@ const styles = stylex.create({
     width: '100%',
     height: '100%',
     objectFit: 'contain',
-    // Clicking the picture focuses it for typing; only keyboard focus draws the ring.
-    outline: { 'default': 'none', ':focus-visible': `2px solid ${cssVar.colorPrimary}` },
+    // Keep the picture unobstructed while allowing forced-colors mode to show focus.
+    outline: { 'default': null, ':focus-visible': '2px solid transparent' },
     outlineOffset: '-2px',
     touchAction: 'none',
   },
@@ -151,6 +151,7 @@ const StreamViewer = memo<StreamViewerProps>(
             />
           )}
           <canvas
+            data-lobe-focus-ring="off"
             data-testid={'stream-canvas'}
             ref={canvasRef}
             tabIndex={0}

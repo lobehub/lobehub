@@ -1,8 +1,12 @@
+import type { CutOutOptions, SubjectBounds } from './cutOutFlatBackground';
 import { cutOutFlatBackground } from './cutOutFlatBackground';
+import { seatBust } from './seatBust';
 
-interface CutOutArtworkOptions {
-  /** Crop the file to the surviving subject instead of keeping the source canvas. */
-  crop: boolean;
+type FixedBackdropOptions = Pick<CutOutOptions, 'fixedBackdrop'>;
+
+interface CutOutArtworkOptions extends FixedBackdropOptions {
+  /** The part of the canvas to keep; the whole source canvas when omitted. */
+  crop?: (bounds: SubjectBounds, canvas: { height: number; width: number }) => SubjectBounds;
   fileName: string;
 }
 
@@ -23,7 +27,7 @@ const toPngFile = async (canvas: HTMLCanvasElement, fileName: string) => {
  */
 const cutOutCharacterArtwork = async (
   url: string,
-  { crop, fileName }: CutOutArtworkOptions,
+  { crop, fixedBackdrop, fileName }: CutOutArtworkOptions,
 ): Promise<File | undefined> => {
   try {
     const response = await fetch(url);
@@ -41,7 +45,7 @@ const cutOutCharacterArtwork = async (
     bitmap.close();
 
     const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
-    const { applied, bounds } = cutOutFlatBackground(imageData);
+    const { applied, bounds } = cutOutFlatBackground(imageData, { fixedBackdrop });
     if (!applied || !bounds) return;
 
     context.clearRect(0, 0, canvas.width, canvas.height);
@@ -49,22 +53,23 @@ const cutOutCharacterArtwork = async (
 
     if (!crop) return toPngFile(canvas, fileName);
 
+    const box = crop(bounds, canvas);
     const cropped = document.createElement('canvas');
-    cropped.width = bounds.width;
-    cropped.height = bounds.height;
+    cropped.width = box.width;
+    cropped.height = box.height;
     const croppedContext = cropped.getContext('2d');
     if (!croppedContext) return;
 
     croppedContext.drawImage(
       canvas,
-      bounds.left,
-      bounds.top,
-      bounds.width,
-      bounds.height,
+      box.left,
+      box.top,
+      box.width,
+      box.height,
       0,
       0,
-      bounds.width,
-      bounds.height,
+      box.width,
+      box.height,
     );
 
     return toPngFile(cropped, fileName);
@@ -80,13 +85,18 @@ const cutOutCharacterArtwork = async (
  * edges: the model frames a standing figure with whatever margin it likes, and
  * a surface cannot size artwork it has to guess the padding of.
  */
-export const cutOutFullBodyArtwork = (url: string) =>
-  cutOutCharacterArtwork(url, { crop: true, fileName: 'full-body.png' });
+export const cutOutFullBodyArtwork = (url: string, options?: FixedBackdropOptions) =>
+  cutOutCharacterArtwork(url, { ...options, crop: (bounds) => bounds, fileName: 'full-body.png' });
 
 /**
- * Avatars keep their square canvas: every avatar slot is square, and the prompt
- * already asks for a head-dominant close-up, so cropping would only turn a
- * consistent square into an arbitrary rectangle.
+ * Avatars stay square: every avatar slot is square, and cropping to the character
+ * would only turn a consistent square into an arbitrary rectangle. A head-dominant
+ * close-up keeps its canvas; the portraits drawn on a fixed backdrop are reframed,
+ * see {@link seatBust}.
  */
-export const cutOutAvatarArtwork = (url: string) =>
-  cutOutCharacterArtwork(url, { crop: false, fileName: 'avatar.png' });
+export const cutOutAvatarArtwork = (url: string, options?: FixedBackdropOptions) =>
+  cutOutCharacterArtwork(url, {
+    ...options,
+    crop: options?.fixedBackdrop ? seatBust : undefined,
+    fileName: 'avatar.png',
+  });

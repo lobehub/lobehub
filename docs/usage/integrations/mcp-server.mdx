@@ -1,8 +1,8 @@
 ---
 title: Use LobeHub from Claude Code, Cursor and Codex (MCP)
 description: >-
-  Connect any MCP client to LobeHub's MCP server at /api/v1/mcp to list and run
-  your Agents, search past conversations, and read and upload files.
+  Connect any MCP client to LobeHub's MCP server to list and run your Agents,
+  search past conversations, and read and upload files.
 tags:
   - LobeHub
   - MCP
@@ -14,13 +14,18 @@ tags:
 
 # Use LobeHub from Claude Code, Cursor and Codex (MCP)
 
+<Callout type="info">
+  **Coming soon** ([#25767](https://github.com/lobehub/lobehub/pull/25767)). The MCP server is not
+  on LobeHub Cloud yet, so `https://mcp.lobehub.com/mcp` does not work as described here until then.
+</Callout>
+
 **LobeHub is an MCP server.** Any client that speaks the [Model Context Protocol](https://modelcontextprotocol.io) over Streamable HTTP — Claude Code, Cursor, Codex and others — can connect to it and work with your LobeHub Agents, conversations and files:
 
 ```plaintext
-https://app.lobehub.com/api/v1/mcp
+https://mcp.lobehub.com/mcp
 ```
 
-For a self-hosted deployment, use your own domain: `https://<your-domain>/api/v1/mcp`.
+For a self-hosted deployment, use your own domain: `https://<your-domain>/mcp`.
 
 ## Create an API Key
 
@@ -33,7 +38,7 @@ To work inside a Workspace, create the key in that Workspace's settings: a Works
 ## Claude Code
 
 ```bash
-claude mcp add --transport http lobehub https://app.lobehub.com/api/v1/mcp \
+claude mcp add --transport http lobehub https://mcp.lobehub.com/mcp \
   --header "Authorization: Bearer sk-lh-your-key"
 ```
 
@@ -47,7 +52,7 @@ Add the server to `~/.cursor/mcp.json` (all projects) or `.cursor/mcp.json` (one
 {
   "mcpServers": {
     "lobehub": {
-      "url": "https://app.lobehub.com/api/v1/mcp",
+      "url": "https://mcp.lobehub.com/mcp",
       "headers": { "Authorization": "Bearer sk-lh-your-key" }
     }
   }
@@ -60,15 +65,37 @@ Add the server to `~/.codex/config.toml` and export the key as `LOBEHUB_API_KEY`
 
 ```toml
 [mcp_servers.lobehub]
-url = "https://app.lobehub.com/api/v1/mcp"
+url = "https://mcp.lobehub.com/mcp"
 bearer_token_env_var = "LOBEHUB_API_KEY"
 ```
 
 ## Other clients
 
-Point the client at the URL above with the header `Authorization: Bearer sk-lh-your-key`. An OIDC access token issued by LobeHub works in place of an API key. With a personal OIDC token, add `X-Workspace-Id: <workspace id>` to act inside a Workspace.
+Point the client at the URL above with the header `Authorization: Bearer sk-lh-your-key`.
 
-The server is stateless: every request is a POST that answers with JSON, so no session is kept between calls.
+The server is stateless: every request is a POST, and no session is kept between calls. Long answers, such as the reply of `run_agent`, arrive as an event stream.
+
+## Sign in instead of using a key
+
+A client that supports OAuth can sign you in instead. It finds out where from the server itself, and the page that asks for your consent lists what the client will be able to do. Such a sign-in reaches every tool, and works for the MCP server only: the client cannot use it for the rest of LobeHub's API.
+
+LobeHub does not let unknown clients register themselves, so create an app for the client first:
+
+1. Open **Settings → OAuth Apps** and create a web app. Use the redirect URI the client asks for, such as `http://localhost:8976/callback` for Claude Code.
+2. Give the client the app's id and secret:
+
+```bash
+claude mcp add --transport http lobehub https://mcp.lobehub.com/mcp \
+  --client-id lca_your-app --client-secret --callback-port 8976
+```
+
+A self-hosted deployment needs `JWKS_KEY` for this. Without it, only API Keys work.
+
+## Workspaces
+
+- **API Key**: a personal key works in your personal space, a Workspace key in its Workspace.
+- **Sign-in**: the tools work in your personal space unless a call names a Workspace. `list_workspaces` lists yours, and every other tool takes an optional `workspaceId`. Resources and prompts are always those of your personal space.
+- **Sign-in with the header `X-Workspace-Id: <workspace id>`**, for clients that can send one: everything works in that Workspace, and the tools take no `workspaceId`.
 
 ## Tools
 
@@ -85,6 +112,7 @@ The server is stateless: every request is a POST that answers with JSON, so no s
 | `read_file`            | Read a file's details, download URL and parsed text                                          | `file:read`                 |
 | `upload_file`          | Upload a file as text, or as base64 with its `mimeType`, optionally into a Knowledge Base    | `file:write`                |
 | `list_knowledge_bases` | List your Knowledge Bases                                                                    | `knowledge:read`            |
+| `list_workspaces`      | List your Workspaces (only for a sign-in, see [Workspaces](#workspaces))                     | `workspace:read`            |
 
 A `write` scope includes its `read` scope. Your own role still applies on top: a key never reaches more than the person who created it.
 

@@ -1118,3 +1118,32 @@ export const applyWorkingDirByDevicePatch = (
     else if (replaceDeviceIds.includes(key)) target[key] = incoming[key];
   }
 };
+
+/** The variables a `heterogeneousProvider.env` patch removes: its keys set to `undefined`. */
+export const getRemovedHeteroEnvKeys = (
+  patch:
+    | { heterogeneousProvider?: { env?: Record<string, string | undefined> } | null }
+    | null
+    | undefined,
+): string[] => {
+  const env = patch?.heterogeneousProvider?.env;
+  return env ? Object.keys(env).filter((key) => env[key] === undefined) : [];
+};
+
+/**
+ * Remove the environment variables a patch sets to `undefined`.
+ *
+ * Run after a config deep-merge, which reads both a missing key and an
+ * `undefined` one as "leave it alone". Mutates `merged` in place.
+ */
+export const applyHeteroEnvRemovals = (
+  merged:
+    | { heterogeneousProvider?: { env?: Record<string, string | undefined> } | null }
+    | null
+    | undefined,
+  patch: Parameters<typeof getRemovedHeteroEnvKeys>[0],
+): void => {
+  const env = merged?.heterogeneousProvider?.env;
+  if (!env) return;
+  for (const key of getRemovedHeteroEnvKeys(patch)) delete env[key];
+};

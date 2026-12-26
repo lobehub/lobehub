@@ -37,6 +37,9 @@ type request struct {
 	grant   *store.Grant
 	account *Account
 	session *browserSession
+	// openedBefore is set when the user has only allowed the client a resource
+	// with a scope of its own, in a grant that this session does not remember.
+	openedBefore bool
 	// result is the answer of the user, when the browser comes back with one.
 	result *store.Result
 	// interaction is what the user has answered.

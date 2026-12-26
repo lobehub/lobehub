@@ -480,28 +480,25 @@ describe('AgentDocumentsGroup', () => {
       key: string;
       onClick: () => void;
     }[];
-    expect(items.map((item) => item.key)).toEqual(['details', 'promote', undefined, 'delete']);
-    items[3].onClick();
+    expect(items.map((item) => item.key)).toEqual(['promote', undefined, 'delete']);
+    items[2].onClick();
     await modalConfirm.mock.calls.at(-1)![0].onOk();
     expect(deleteOwnedSkillMock).toHaveBeenCalledWith({ agentId: 'agent-1', skillId: 'owned-1' });
-    items[1].onClick();
+    items[0].onClick();
     expect(openPromoteModalMock).toHaveBeenCalledWith(
       expect.objectContaining({ agentId: 'agent-1', name: 'weekly-report', skillId: 'owned-1' }),
     );
-    items[0].onClick();
-    expect(openOwnedSkillModalMock).toHaveBeenCalledWith({
-      agentId: 'agent-1',
-      skillId: 'owned-1',
-      title: 'weekly-report',
-    });
     unmount();
 
-    // Without edit access, only the details.
+    // Without edit access there is nothing to offer: no menu button, no context menu.
     userSkillInventory.canManage = false;
+    showContextMenuMock.mockClear();
     render(<AgentDocumentsGroup />);
     fireEvent.contextMenu(screen.getByText('weekly-report'));
-    const viewerItems = showContextMenuMock.mock.calls.at(-1)![0] as { key: string }[];
-    expect(viewerItems.map((item) => item.key)).toEqual(['details']);
+    expect(showContextMenuMock).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole('button', { name: 'agentOwnedSkill.action.more' }),
+    ).not.toBeInTheDocument();
   });
 
   it('shows a retry instead of the empty state when the owned skills fail to load', () => {
@@ -834,6 +831,55 @@ describe('AgentDocumentsGroup', () => {
     expect(openOwnedSkillModalMock).not.toHaveBeenCalled();
   });
 
+  it('deletes the open own skill from its page and moves on to its neighbour', async () => {
+    useParamsMock.mockReturnValue({ aid: 'agent-1', skillId: 'owned-2' });
+    documentListMock.mockReturnValue(singleFileListState());
+    ownedSkills.list = [ownedSkill, { ...ownedSkill, id: 'owned-2', name: 'release-notes' }];
+    render(<AgentDocumentsGroup pageMode activeFilter="skills" openMode="route" />);
+
+    const deleteFromMenu = async (name: string) => {
+      fireEvent.contextMenu(screen.getByText(name));
+      const items = showContextMenuMock.mock.calls.at(-1)![0] as {
+        key: string;
+        onClick: () => void;
+      }[];
+      expect(items.map((item) => item.key)).toEqual(['promote', undefined, 'delete']);
+      items[2].onClick();
+      await modalConfirm.mock.calls.at(-1)![0].onOk();
+    };
+
+    // Another skill's page is open: stay on it.
+    await deleteFromMenu('weekly-report');
+    expect(deleteOwnedSkillMock).toHaveBeenLastCalledWith({
+      agentId: 'agent-1',
+      skillId: 'owned-1',
+    });
+    expect(navigateMock).not.toHaveBeenCalled();
+
+    await deleteFromMenu('release-notes');
+    expect(navigateMock).toHaveBeenCalledWith('/agent/agent-1/skills/owned-1', { replace: true });
+  });
+
+  it('opens the skills page after the last own skill is deleted from its page', async () => {
+    useParamsMock.mockReturnValue({ aid: 'agent-1', skillId: 'owned-1' });
+    documentListMock.mockReturnValue(singleFileListState());
+    ownedSkills.list = [ownedSkill];
+    render(<AgentDocumentsGroup pageMode activeFilter="skills" openMode="route" />);
+
+    fireEvent.contextMenu(screen.getByText('weekly-report'));
+    const items = showContextMenuMock.mock.calls.at(-1)![0] as { onClick: () => void }[];
+
+    // A failed deletion leaves the page where it is.
+    deleteOwnedSkillMock.mockRejectedValueOnce(new Error('boom'));
+    items[2].onClick();
+    await modalConfirm.mock.calls.at(-1)![0].onOk();
+    expect(navigateMock).not.toHaveBeenCalled();
+
+    items[2].onClick();
+    await modalConfirm.mock.calls.at(-1)![0].onOk();
+    expect(navigateMock).toHaveBeenCalledWith('/agent/agent-1/skills', { replace: true });
+  });
+
   it('renders the document tree when switching to the Documents tab', () => {
     documentListMock.mockReturnValue(mixedDocumentListState());
 
@@ -1120,7 +1166,34 @@ describe('AgentDocumentsGroup', () => {
       mutate: vi.fn(),
     });
 
-    render(<AgentDocumentsGroup />);
+    render(<AgentDocumentsGroup pageMode activeFilter={'documents'} />);
     expect(screen.getByRole('status')).toBeInTheDocument();
+  });
+
+  /** @example The Skills tab lists the agent's own skills before its documents arrive. */
+  it('shows the skills it has while the document list is still loading', () => {
+    // ROOT CAUSE:
+    // The whole panel waited on the document list, so entering a skill page put a
+    // spinner over skills that were already in the store.
+    documentListMock.mockReturnValue({
+      data: undefined,
+      error: undefined,
+      isLoading: true,
+      mutate: vi.fn(),
+    });
+    ownedSkills.list = [
+      {
+        description: '',
+        id: 'skill-1',
+        identifier: 'agent-skills:report',
+        latestVersion: 1,
+        name: 'weekly-report',
+      },
+    ];
+
+    render(<AgentDocumentsGroup pageMode activeFilter={'skills'} />);
+
+    expect(screen.getByText('weekly-report')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 });

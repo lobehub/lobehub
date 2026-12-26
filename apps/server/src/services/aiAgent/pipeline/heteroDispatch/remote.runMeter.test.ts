@@ -1,10 +1,13 @@
 // @vitest-environment node
+import { MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { dispatchToPlatformDevice } from './remote';
 
 const mocks = vi.hoisted(() => ({
   executeToolCall: vi.fn(),
+  failHeteroDispatch: vi.fn(async (..._args: unknown[]) => ({ success: false })),
+  findByDeviceId: vi.fn(),
   signalAgentRunMeter: vi.fn(async () => {}),
 }));
 
@@ -24,8 +27,13 @@ vi.mock('@/server/services/deviceGateway', () => ({
 vi.mock('@/server/services/deviceGateway/dispatchAuthorization', () => ({
   resolveDeviceDispatchAuthorizationFailure: vi.fn(async () => undefined),
 }));
+vi.mock('@/database/models/device', () => ({
+  DeviceModel: vi.fn(function () {
+    return { findByDeviceId: mocks.findByDeviceId };
+  }),
+}));
 vi.mock('./utils', () => ({
-  failHeteroDispatch: vi.fn(async () => ({ success: false })),
+  failHeteroDispatch: mocks.failHeteroDispatch,
 }));
 
 const dispatch = () =>
@@ -65,5 +73,40 @@ describe('dispatchToPlatformDevice run time', () => {
     await dispatch();
 
     expect(mocks.signalAgentRunMeter).not.toHaveBeenCalled();
+  });
+});
+
+describe('dispatchToPlatformDevice failure type', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.executeToolCall.mockResolvedValue({
+      error: '{"error":"DEVICE_NOT_FOUND","success":false}',
+      success: false,
+    });
+  });
+
+  it.each([
+    [
+      'a cloud device',
+      { identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE },
+      'ManagedDeviceUnreachable',
+    ],
+    ["the user's machine", { identitySource: 'machine-id' }, 'DeviceOffline'],
+    ['a device that is gone', undefined, 'DeviceBindingStale'],
+  ])('names the failure of %s', async (_, row, errorType) => {
+    mocks.findByDeviceId.mockResolvedValue(row);
+    await dispatch();
+
+    expect(mocks.failHeteroDispatch.mock.calls[0][2]).toMatchObject({
+      dispatchCode: 'DEVICE_NOT_FOUND',
+      errorType,
+    });
+  });
+
+  it('still settles the run when the registry cannot be read', async () => {
+    mocks.findByDeviceId.mockRejectedValue(new Error('db down'));
+    await dispatch();
+
+    expect(mocks.failHeteroDispatch.mock.calls[0][2]).toMatchObject({ errorType: 'DeviceOffline' });
   });
 });

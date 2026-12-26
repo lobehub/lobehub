@@ -51,8 +51,12 @@ func (s *interactions) GetInteraction(ctx context.Context, r *oidcv1.GetInteract
 	if err != nil {
 		return nil, err
 	}
+	details, err := structpb.NewStruct(it.Prompt.Details)
+	if err != nil {
+		return nil, err
+	}
 	out := &oidcv1.GetInteractionResponse{
-		Uid: it.ID, Prompt: it.Prompt.Name, Params: params, ForDevice: it.DeviceCode != "",
+		Uid: it.ID, Prompt: it.Prompt.Name, PromptDetails: details, Params: params, ForDevice: it.DeviceCode != "",
 	}
 	if it.Direct {
 		out.DirectUrl = s.oidc.DirectURL()

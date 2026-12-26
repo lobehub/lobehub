@@ -1,8 +1,9 @@
-import { isDesktopOidcClient } from '@lobechat/const';
+import { isDesktopOidcClient, isOAuthApiScope } from '@lobechat/const';
 import debug from 'debug';
-import { interactionPolicy } from 'oidc-provider';
+import { interactionPolicy, type KoaContextWithOIDC } from 'oidc-provider';
 
 import { needsWebSessionLogin } from './acceptanceReview';
+import { isApi, isOpened, WHOLE_API_SCOPE } from './businessResources';
 
 const { base, Check } = interactionPolicy;
 const log = debug('lobe-oidc:interaction-policy');
@@ -22,12 +23,65 @@ export const needsDesktopConfirmation = (
   result: { consent?: unknown; login?: unknown } | undefined,
 ) => isDesktopOidcClient(clientId) && !result?.login && !result?.consent;
 
+/**
+ * The scopes of the requested resources that the user has not allowed the client yet, by resource
+ * indicator. Where a token opens more than the scopes the client asks for, that counts, too:
+ * otherwise the client could get it silently. `go/oidc/provider/prompts.go` has the same rule.
+ *
+ * - A resource with a scope of its own, such as the MCP endpoint, always needs that scope.
+ * - A token for the API without any of its scopes opens all of it. A grant that names no resource is
+ *   of a login to the API, as all of them were once; any other one has to name the API. A request
+ *   that asks for nothing there is gets refused, so the user must not agree to all of the API first.
+ */
+const missingResourceScopes = ({ oidc }: KoaContextWithOIDC) => {
+  const requested = Object.entries(oidc.resourceServers ?? {});
+  const granted = oidc.grant!.resources ?? {};
+  const asksOpened = requested.some(([it]) => isOpened(it));
+  const namesResources = Object.keys(granted).length > 0 || asksOpened;
+  const asksNothing = !asksOpened && oidc.requestParamOIDCScopes.size === 0;
+
+  const needed = (indicator: string, scopes: Set<string>) => {
+    if (isOpened(indicator)) return [...scopes];
+    const asked = [...oidc.requestParamScopes].filter((it) => scopes.has(it));
+    const isSettled = asked.some((it) => it === WHOLE_API_SCOPE || isOAuthApiScope(it));
+    if (!isApi(indicator) || !namesResources || isSettled) return asked;
+    if (asked.length === 0) return asksNothing ? [] : [WHOLE_API_SCOPE];
+    return granted[indicator] ? asked : [...asked, WHOLE_API_SCOPE];
+  };
+
+  const missing: Record<string, string[]> = {};
+  for (const [indicator, { scopes }] of requested) {
+    const allowed = new Set(oidc.grant!.getResourceScopeEncountered(indicator).split(' '));
+    const rest = needed(indicator, scopes).filter((it) => !allowed.has(it));
+    if (rest.length > 0) missing[indicator] = rest;
+  }
+  return missing;
+};
+
 export const createInteractionPolicy = () => {
   const policy = base();
   const loginPrompt = policy.get('login');
   const consentPrompt = policy.get('consent');
 
   if (consentPrompt) {
+    // Takes the place of the library's check, which only looks at the scopes the client asks for.
+    const reason = 'rs_scopes_missing';
+    const { checks } = consentPrompt;
+    const index = checks.findIndex((it) => it.reason === reason);
+    checks.remove(reason);
+    checks.add(
+      new Check(
+        reason,
+        'requested scopes not granted',
+        'consent_required',
+        (ctx) =>
+          Object.keys(missingResourceScopes(ctx)).length > 0
+            ? Check.REQUEST_PROMPT
+            : Check.NO_NEED_TO_PROMPT,
+        (ctx) => ({ missingResourceScopes: missingResourceScopes(ctx) }),
+      ),
+      index,
+    );
     consentPrompt.checks.add(
       new Check(
         'desktop_client_prompt',

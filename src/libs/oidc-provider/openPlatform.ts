@@ -162,7 +162,8 @@ export const consumeRegistrationToken = async (db: LobeChatDatabase, token: stri
 // Registration rules
 // ---------------------------------------------------------------------------
 
-const OIDC_SCOPES = new Set(['openid', 'profile', 'email', 'offline_access']);
+/** Scopes that say who the user is, and for how long, whatever a token is for. */
+export const OIDC_SCOPES = new Set(['openid', 'profile', 'email', 'offline_access']);
 
 const DEVICE_CODE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
 
