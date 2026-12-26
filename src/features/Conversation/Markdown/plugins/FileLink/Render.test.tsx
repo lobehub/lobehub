@@ -36,6 +36,9 @@ vi.mock('@/store/file', () => ({
 const renderLink = () =>
   render(
     <Render
+      id="file-link-1"
+      tagName="lobeFileLink"
+      type="lobeFileLink"
       node={{
         properties: {
           fileId: 'file_1',
@@ -44,7 +47,9 @@ const renderLink = () =>
           linkScope: 'active',
         },
       }}
-    />,
+    >
+      {null}
+    </Render>,
   );
 
 describe('FileLink Render', () => {

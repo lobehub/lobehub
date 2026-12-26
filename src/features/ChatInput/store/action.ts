@@ -9,13 +9,15 @@ import { fileChatSelectors, useFileStore } from '@/store/file';
 import { useUserStore } from '@/store/user';
 import { systemAgentSelectors, userProfileSelectors } from '@/store/user/selectors';
 
-import { removeDraft } from '../draftStorage';
-import { readDocument, writeDocument } from '../editorDocument';
+import { completeDraftHydration, removeDraft } from '../draftStorage';
+import { canSerialize, readDocument, writeDocument } from '../editorDocument';
 import { getInstalledSkillIdentifiers } from '../InputEditor/ActionTag/useInstalledSkillsAndTools';
 import {
   PRUNE_UNATTACHED_IMAGE_REFS_COMMAND,
   SYNC_IMAGE_REF_TAGS_COMMAND,
 } from '../InputEditor/ImageRefTag/ImageRefTagPlugin';
+import { SELECT_FIRST_INPUT_SLOT_COMMAND } from '../InputEditor/InputSlot/command';
+import { createInputTemplateDocument, storeInputSlots } from '../InputEditor/InputSlot/syntax';
 import {
   applyInstalledMarketAgents,
   collectPendingMarketAgents,
@@ -43,6 +45,8 @@ export interface Action {
   setExpand: (expend: boolean) => void;
   setJSONState: (content: any) => void;
   setShowTypoBar: (show: boolean) => void;
+  /** Fill in a prompt template, its `[[hint]]` parts as slots with the first one selected. */
+  setTemplate: (template: string) => void;
   updateMarkdownContent: () => void;
 }
 
@@ -80,7 +84,7 @@ export const store: CreateStore = (publicState) => (set, get) => ({
   },
 
   getJSONState: () => {
-    return readDocument(get().editor, 'json') as Record<string, any> | undefined;
+    return storeInputSlots(readDocument(get().editor, 'json') as Record<string, any> | undefined);
   },
   getMarkdownContent: () => {
     return String(readDocument(get().editor, 'markdown', { format: false }) || '').trimEnd();
@@ -279,10 +283,22 @@ export const store: CreateStore = (publicState) => (set, get) => ({
     set({ showTypoBar });
   },
 
-  updateMarkdownContent: () => {
-    if (!get().onMarkdownContentChange) return;
+  setTemplate: (template) => {
+    const editor = get().editor;
+    const document = createInputTemplateDocument(template);
+    if (!document) {
+      writeDocument(editor, 'text', template);
+      return;
+    }
+    writeDocument(editor, 'json', document);
+    if (canSerialize(editor)) editor!.dispatchCommand(SELECT_FIRST_INPUT_SLOT_COMMAND, undefined);
+  },
 
+  updateMarkdownContent: () => {
     const content = get().getMarkdownContent();
+    completeDraftHydration(get().draftKey, content);
+
+    if (!get().onMarkdownContentChange) return;
 
     if (content === get().markdownContent) return;
 

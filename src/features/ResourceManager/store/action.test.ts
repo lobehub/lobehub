@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { initialState as fileInitialState } from '@/store/file/initialState';
 import { useFileStore } from '@/store/file/store';
-import { SortType } from '@/types/files';
+import { FilesTabs, SortType } from '@/types/files';
 import type { ResourceItem } from '@/types/resource';
 
 import { useResourceManagerStore } from '.';
@@ -112,6 +112,39 @@ describe('resource manager store actions', () => {
     expect(useFileStore.getState().resourceList).toEqual([{ id: 'file-1' }]);
   });
 
+  it('should drop the selection and the rows when the creator filter changes', () => {
+    useFileStore.setState({ resourceList: [{ id: 'file-1' }] as any } as any);
+    useResourceManagerStore.setState({ selectAllState: 'all', selectedFileIds: ['file-1'] });
+
+    useResourceManagerStore.getState().setCreatorFilter({ creatorAgentId: 'agent-1' });
+
+    expect(useResourceManagerStore.getState()).toMatchObject({
+      creatorFilter: { creatorAgentId: 'agent-1' },
+      selectAllState: 'none',
+      selectedFileIds: [],
+    });
+    expect(useFileStore.getState().resourceList).toEqual([]);
+  });
+
+  it.each([
+    ['another category', () => useResourceManagerStore.getState().setCategory(FilesTabs.Documents)],
+    ['another library', () => useResourceManagerStore.getState().setLibraryId('kb-2')],
+    [
+      'the gallery, which has no header',
+      () => useResourceManagerStore.getState().setViewMode('masonry'),
+    ],
+  ])('should take the creator filter off for %s', (_name, leave) => {
+    useResourceManagerStore.setState({
+      creatorFilter: { creatorAgentId: 'agent-1' },
+      libraryId: 'kb-1',
+      viewMode: 'list',
+    });
+
+    leave();
+
+    expect(useResourceManagerStore.getState().creatorFilter).toEqual({});
+  });
+
   it('should exclude deselected ids when resolving all-selected resources', async () => {
     useResourceManagerStore.setState({
       selectAllState: 'all',
@@ -199,7 +232,15 @@ describe('resource manager store actions', () => {
   it('should drop the deleted rows from the cached explorer searches', async () => {
     const params = { pageSize: 50, q: 'report' } as any;
     const key = explorerSearchResource.key(params);
-    const row = (id: string): ResourceItem => ({ fileType: 'custom/document', id, name: id });
+    const row = (id: string): ResourceItem => ({
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      fileType: 'custom/document',
+      id,
+      name: id,
+      size: 0,
+      sourceType: 'document',
+      updatedAt: new Date('2026-01-01T00:00:00Z'),
+    });
 
     useResourceManagerStore.setState({
       explorerSearchEntries: {
@@ -236,7 +277,17 @@ describe('resource manager store actions', () => {
         [key]: {
           currentPage: 0,
           hasMore: false,
-          items: [{ fileType: 'custom/document', id: 'file-1', name: 'file-1' }],
+          items: [
+            {
+              createdAt: new Date('2026-01-01T00:00:00Z'),
+              fileType: 'custom/document',
+              id: 'file-1',
+              name: 'file-1',
+              size: 0,
+              sourceType: 'document',
+              updatedAt: new Date('2026-01-01T00:00:00Z'),
+            },
+          ],
           pageSize: 50,
           searchParams: params,
           total: 1,
@@ -294,7 +345,17 @@ describe('resource manager store actions', () => {
         [key]: {
           currentPage: 0,
           hasMore: false,
-          items: [{ fileType: 'application/pdf', id: 'hit-1', name: 'hit-1' }],
+          items: [
+            {
+              createdAt: new Date('2026-01-01T00:00:00Z'),
+              fileType: 'application/pdf',
+              id: 'hit-1',
+              name: 'hit-1',
+              size: 0,
+              sourceType: 'file',
+              updatedAt: new Date('2026-01-01T00:00:00Z'),
+            },
+          ],
           pageSize: 50,
           searchParams: params,
           total: 1,
@@ -373,7 +434,17 @@ describe('resource manager store actions', () => {
           [explorerSearchResource.key(params)]: {
             currentPage: 0,
             hasMore: false,
-            items: [{ fileType: 'application/pdf', id: 'hit-1', name: 'report.pdf' }],
+            items: [
+              {
+                createdAt: new Date('2026-01-01T00:00:00Z'),
+                fileType: 'application/pdf',
+                id: 'hit-1',
+                name: 'report.pdf',
+                size: 0,
+                sourceType: 'file',
+                updatedAt: new Date('2026-01-01T00:00:00Z'),
+              },
+            ],
             pageSize: 50,
             searchParams: params,
             total: 1,

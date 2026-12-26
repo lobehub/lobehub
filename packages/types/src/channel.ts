@@ -4,14 +4,18 @@ import {
   LocalExecutionHeterogeneousAgentTypeSchema,
 } from './agent/heterogeneousAgent';
 import type { ChannelAgentAccessCard } from './agentAccess';
+import type { AgentShareVisitorContext } from './agentRuntime';
 import type { ChannelAsk, ChannelMessageKind } from './channelAsk';
 import type { ChannelMessageCredential } from './channelCredential';
+import type { ChannelDecision } from './channelDecision';
 import type { ChannelPublicMember } from './channelMember';
 import type {
   ChannelConnectorRequest,
+  ChannelDeviceExecRequestCard,
   ChannelDeviceGrantCard,
   ChannelMessageSurface,
 } from './channelMessageCard';
+import type { ChannelPinnedMessage } from './channelPin';
 import type { ChannelMessageVoice } from './channelVoice';
 import type { ContactCard, ContactCardType, ContactUserProfile } from './contact';
 import type { UIChatMessage } from './message/ui/chat';
@@ -134,6 +138,13 @@ export type ChannelMemberMetadata = Record<string, unknown> & {
    */
   notificationsMuted?: boolean;
   /**
+   * The member is timed out here until this ISO time, or for good when `'permanent'`: it cannot
+   * post or react, and an Agent is not woken, not even by an @mention. An admin sets and clears
+   * it; a past time has simply lapsed and needs no cleanup. Kept here, not in `config`, because a
+   * person's member row carries no config.
+   */
+  timeoutUntil?: string;
+  /**
    * Worktrees per conversation branch that were dropped because their folder disappeared from
    * the device. The next worktree for that branch gets a new git branch name, since the old
    * branch still exists and `git worktree add -b` refuses it.
@@ -174,6 +185,8 @@ export interface ChannelReplyErrorRef {
 
 /** Free-form public message state that does not need its own column. */
 export type ChannelMessageMetadata = Record<string, unknown> & {
+  /** Bound by the server to the share and scope shown at send, never a choice of payer. */
+  acknowledgedShare?: { shareId: string; workspaceId: string | null };
   /** Present while an Agent's reply slot shows why its reply failed. */
   replyError?: ChannelReplyErrorRef;
 };
@@ -255,6 +268,7 @@ export interface ChannelMessagePostedFor {
 export interface ChannelSharedAgentAccess {
   ownerId: string;
   shareId: string;
+  visitorScope?: AgentShareVisitorContext['visitorScope'];
   /** The Agent's scope, which the run and its topic use; not the Channel's. */
   workspaceId: string | null;
 }
@@ -351,6 +365,8 @@ export type ChannelJobBlockCode =
   | 'topic_awaiting_human'
   | 'topic_busy'
   | 'unavailable'
+  /** The Workspace already runs as many tasks at once as it may; the job starts when one ends. */
+  | 'workspace_busy'
   | 'workspace_changed';
 
 /** Approval of a member that executes on someone's personal device (or a private shared one). */
@@ -368,6 +384,20 @@ export type ChannelAgentGrantRevokeReason =
   'agent_removed' | 'grantee_left' | 'owner_left' | 'revoked_by_owner';
 
 export type ChannelAgentGrantMetadata = Record<string, unknown>;
+
+/**
+ * A Channel member authorizing an Agent's credential request with a private key from their own
+ * vault. The value stays in the grantor's vault and is resolved at run time.
+ * - `once`: only the run(s) answering that card's continue message; never expires.
+ * - `thread`: this Agent in this Thread, woken by any member.
+ * - `channel`: this Agent in this Channel (main timeline and its Threads), woken by any member.
+ * - `agent`: this Agent in any Channel the grantor is an active member of, woken by any member.
+ */
+export const CHANNEL_CREDENTIAL_GRANT_SCOPES = ['once', 'thread', 'channel', 'agent'] as const;
+export type ChannelCredentialGrantScope = (typeof CHANNEL_CREDENTIAL_GRANT_SCOPES)[number];
+
+export type ChannelCredentialGrantRevokeReason =
+  'agent_deleted' | 'agent_removed' | 'credential_deleted' | 'credential_rotated' | 'grantor';
 
 export interface ChannelContextMessage {
   /** `id` is the actual user/Agent id, or NULL after author deletion. */
@@ -530,6 +560,8 @@ export interface ChannelThreadSummary {
   run: ChannelThreadRun | null;
   status: ChannelThreadStatus;
   threadId: string;
+  /** Explicit short title set on the Thread, if any. */
+  title?: string | null;
 }
 
 /** Opens a new Thread in the current Channel and gives an Agent its first request there. */
@@ -545,6 +577,19 @@ export interface ChannelCreateThreadParams {
 export interface ChannelCreatedThread {
   agent: { agentId: string; name: string };
   messageId: string;
+  threadId: string;
+  title: string;
+}
+
+/** Renames an existing Thread in the current Channel. */
+export interface ChannelRenameThreadParams {
+  /** Thread to rename (from `listThreads`); omit to rename the Thread you are answering in. */
+  threadId?: string;
+  /** New short title for the Thread. */
+  title: string;
+}
+
+export interface ChannelRenamedThread {
   threadId: string;
   title: string;
 }
@@ -685,6 +730,12 @@ export interface ChannelListItem {
    */
   displayTitle: string;
   /**
+   * Server-computed: the caller sits in this workspace group as an external member, a person
+   * from outside the workspace a member brought in. They archive only the Threads they opened.
+   * Absent on older payloads.
+   */
+  external?: boolean;
+  /**
    * The caller hid the conversation from their list; new activity brings it back. Set by the
    * Channel list. Personal: other members never see it.
    */
@@ -730,6 +781,11 @@ export interface ChannelListItem {
    * Channel list. Personal: other members never see it.
    */
   pinnedAt?: Date | null;
+  /**
+   * Server-computed: the Channel its project started with (`metadata.projectDefault`). Set by the
+   * Channel list; absent on older payloads and on default Channels from before the mark.
+   */
+  projectDefault?: boolean;
   /** The project the channel is grouped under; null for a standalone channel. */
   projectId: string | null;
   /**
@@ -798,11 +854,18 @@ export interface ChannelPublicMessage {
   connector?: ChannelConnectorRequest | null;
   content: string;
   createdAt: Date;
+  /** The calls and work an Agent put to its requester, on a `decision` message; null otherwise. */
+  decision?: ChannelDecision | null;
   /**
    * Set once the message was deleted. Its row stays as a tombstone, without text, mentions or
    * attachments, so Threads, replies and jobs that point at it still resolve.
    */
   deletedAt?: Date | null;
+  /**
+   * A member's request, through this Agent, to run commands on a device the reader manages, with
+   * its current status.
+   */
+  deviceExecRequest?: ChannelDeviceExecRequestCard | null;
   /** An Agent's request card for the reader's private device, with the grant's current status. */
   deviceGrant?: ChannelDeviceGrantCard | null;
   /** Set once the author has edited the text; shown as "(edited)". */
@@ -903,6 +966,12 @@ export type ChannelReplyJob = Pick<
 >;
 
 export interface ChannelPublicThread {
+  /**
+   * The person who opened the Thread; an external member of the Channel may archive only the
+   * Threads they opened. Null for Threads opened before this was recorded; absent in views cached
+   * before that.
+   */
+  createdByUserId?: string | null;
   followerMemberIds: string[];
   id: string;
   /**
@@ -938,6 +1007,11 @@ export interface ChannelDetail {
   joined?: boolean;
   members: ChannelPublicMember[];
   messages: ChannelPublicMessage[];
+  /**
+   * Pinned messages on the Channel's main timeline, ordered by original message sequence ascending.
+   * Present on main-timeline views; omitted in Thread views and older servers.
+   */
+  pinnedMessages?: ChannelPinnedMessage[];
   /**
    * True while a shared Agent's owner reads a visitor's conversation with it: the same view, with
    * no composer and no message actions.

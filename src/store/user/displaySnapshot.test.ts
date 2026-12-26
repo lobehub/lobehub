@@ -54,6 +54,7 @@ describe('user display snapshot', () => {
 
   it('keeps the profile and allowlisted settings, never secrets or entitlement', () => {
     writeUserDisplaySnapshot('user-a', {
+      bio: 'Building agents',
       email: 'a@example.com',
       fullName: 'Ada',
       interests: ['ai', 3 as any],
@@ -71,6 +72,7 @@ describe('user display snapshot', () => {
     } as any);
 
     expect(readUserDisplaySnapshot('user-a')).toEqual({
+      bio: 'Building agents',
       email: 'a@example.com',
       fullName: 'Ada',
       interests: ['ai'],

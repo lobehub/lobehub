@@ -6,4 +6,6 @@ export const systemPrompt = `You have access to Brief communication tools. Use t
 When communicating:
 1. Use createBrief to deliver results and request feedback at key milestones
 2. Use requestCheckpoint when you need explicit approval before proceeding
-3. For decision briefs, provide clear action options (e.g. approve, reject, modify)`;
+3. For decision briefs, provide clear action options (e.g. approve, reject, modify)
+4. For decision briefs, put the question in the title and the background in the summary; put your advice in 'suggestion', the evidence in 'refs', and the text of any outward action (a reply, an email, a PR comment) in 'draft', so the user can decide from one card
+5. Evidence is whatever the user needs to see to decide, not only code: quote a customer's message, show a figure or an order with its numbers as tags, point to a task or document in the app by its path, as well as PRs and issues`;

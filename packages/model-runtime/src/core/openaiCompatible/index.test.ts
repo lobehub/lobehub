@@ -15,7 +15,6 @@ import {
   serializeScopedSignature,
 } from '../../utils/signatureScope';
 import { createVideoWithCompletionMode } from '../../utils/videoCompletionMode';
-import type { LobeOpenAICompatibleRuntime } from '../BaseAI';
 import * as openaiHelpers from '../contextBuilders/openai';
 import { createOpenAICompatibleRuntime } from './index';
 
@@ -147,7 +146,7 @@ vi.mock('../../utils/model', () => ({
   getModelPricing: vi.fn().mockResolvedValue({}),
 }));
 
-let instance: LobeOpenAICompatibleRuntime;
+let instance: InstanceType<typeof LobeMockProvider>;
 
 const LobeMockProvider = createOpenAICompatibleRuntime({
   baseURL: defaultBaseURL,

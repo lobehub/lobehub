@@ -2,6 +2,7 @@ import type { AiProviderModelListItem } from 'model-bank';
 import {
   AiModelSourceEnum,
   getChatCardImageResolutions,
+  pickReasoningConfig,
   resolveChatImageResolutions,
   resolveReasoningEffortSettings,
 } from 'model-bank/aiModel';
@@ -176,6 +177,23 @@ const isModelHasReasoningMode = (id: string, provider: string) => (s: AIProvider
 const isModelHasReasoningControls = (id: string, provider: string) => (s: AIProviderStoreState) =>
   !!modelReasoningEffortSettings(id, provider)(s) || isModelHasReasoningMode(id, provider)(s);
 
+const isModelHasPreserveThinking = (id: string, provider: string) => (s: AIProviderStoreState) =>
+  !!modelExtendParams(id, provider)(s)?.includes('preserveThinking');
+
+/**
+ * Whether the user can save any chat setting on this model instance
+ * (`AiModelChatConfig`), i.e. whether its saved config is worth loading.
+ */
+const isModelHasChatConfig = (id: string, provider: string) => (s: AIProviderStoreState) =>
+  isModelHasReasoningControls(id, provider)(s) || isModelHasPreserveThinking(id, provider)(s);
+
+/**
+ * The extend params an agent can set. `preserveThinking` is the user's setting
+ * for the model, edited in the provider settings, so a ControlsForm never renders it.
+ */
+const modelAgentExtendParams = (id: string, provider: string) => (s: AIProviderStoreState) =>
+  (modelExtendParams(id, provider)(s) ?? []).filter((param) => param !== 'preserveThinking');
+
 /**
  * Whether the model exposes extend params beyond the reasoning controls. Those
  * are edited through the ChatInput Effort control (user-level model-instance
@@ -185,13 +203,24 @@ const isModelHasReasoningControls = (id: string, provider: string) => (s: AIProv
  */
 const isModelHasNonReasoningExtendParams =
   (id: string, provider: string) => (s: AIProviderStoreState) =>
-    (modelExtendParams(id, provider)(s) ?? []).some((param) => param !== 'reasoningMode');
+    modelAgentExtendParams(id, provider)(s).some((param) => param !== 'reasoningMode');
 
 /**
- * The user's saved per-model-instance reasoning defaults (personal scope).
+ * The user's saved per-model-instance chat settings (personal scope).
  */
 const modelReasoningConfig = (id: string, provider: string) => (s: AIProviderStoreState) =>
   s.modelReasoningConfigMap?.[modelReasoningConfigKey(provider, id)];
+
+/**
+ * What a new topic pins out of the saved config: the reasoning picks alone.
+ * `preserveThinking` stays user-level so a change reaches existing topics.
+ */
+const modelReasoningPin = (id: string, provider: string) => (s: AIProviderStoreState) =>
+  pickReasoningConfig(modelReasoningConfig(id, provider)(s));
+
+const isModelPreserveThinkingEnabled =
+  (id: string, provider: string) => (s: AIProviderStoreState) =>
+    !!modelReasoningConfig(id, provider)(s)?.preserveThinking;
 
 /**
  * Whether the replica holds a saved config for this model (the key is kept
@@ -217,11 +246,9 @@ const modelDisabledParams = (id: string, provider: string) => (s: AIProviderStor
  * Whether the model has any control the ControlsForm renders: an extend param
  * or a reasoning effort control.
  */
-const isModelHasExtendParams = (id: string, provider: string) => (s: AIProviderStoreState) => {
-  const controls = modelExtendParams(id, provider)(s);
-
-  return (!!controls && controls.length > 0) || !!modelReasoningEffortSettings(id, provider)(s);
-};
+const isModelHasExtendParams = (id: string, provider: string) => (s: AIProviderStoreState) =>
+  modelAgentExtendParams(id, provider)(s).length > 0 ||
+  !!modelReasoningEffortSettings(id, provider)(s);
 
 const modelBuiltinSearchImpl = (id: string, provider: string) => (s: AIProviderStoreState) => {
   const model = getEnabledModelById(id, provider)(s);
@@ -271,10 +298,12 @@ export const aiModelSelectors = {
   isModelHasBuiltinSearch,
   isModelHasBuiltinSearchConfig,
   isModelHasContextWindowToken,
+  isModelHasChatConfig,
   isModelHasExtendParams,
   isModelHasNonReasoningExtendParams,
   isModelHasReasoningControls,
   isModelHasReasoningMode,
+  isModelPreserveThinkingEnabled,
   isModelLoading,
   isModelReasoningConfigLoaded,
   isModelReasoningConfigUpdating,
@@ -291,6 +320,7 @@ export const aiModelSelectors = {
   modelDisabledParams,
   modelExtendParams,
   modelReasoningConfig,
+  modelReasoningPin,
   modelReasoningEffortSettings,
   totalAiProviderModelList,
 };

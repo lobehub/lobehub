@@ -88,7 +88,7 @@ describe('WorkModel · artboard', () => {
 
     const page = await model.listByWorkspace({ includeArtboardWorks: true, type: 'artboard' });
     expect(page.items).toHaveLength(1);
-    expect(page.items[0].version.version).toBe(2);
+    expect(page.items[0].version?.version).toBe(2);
     const bindings = await serverDB
       .select()
       .from(projectWorks)
@@ -221,7 +221,17 @@ describe('WorkModel · artboard publish', () => {
     // Publish metadata without a link.
     await serverDB
       .update(works)
-      .set({ metadata: { artboardPublish: { deploymentId: 'dep_1' } }, url: null })
+      .set({
+        metadata: {
+          artboardPublish: {
+            deploymentId: 'dep_1',
+            publishedRevision: 4,
+            publisherUserId: userId,
+            snapshotHash: 'hash_1',
+          },
+        },
+        url: null,
+      })
       .where(eq(works.id, work.id));
     expect(await model.findArtboardPublishedUrls([artboardId])).toEqual(new Map());
 

@@ -80,11 +80,10 @@ describe('EditTaskRender', () => {
       <EditTaskRender {...renderProps} args={{ identifier: 'T-1', ...args } as EditTaskParams} />,
     );
 
-  it('renders the identifier and edit title', () => {
+  it('renders the task by its new name and number', () => {
     renderEdit({ name: 'Renamed task' });
 
     expect(screen.getByText('T-1')).toBeTruthy();
-    expect(screen.getByText('editTask')).toBeTruthy();
     expect(screen.getByText('Renamed task')).toBeTruthy();
   });
 
@@ -99,7 +98,7 @@ describe('EditTaskRender', () => {
   it('shows the unassign label when the assignee is cleared', () => {
     renderEdit({ assigneeAgentId: null });
 
-    expect(screen.getByText('unassign')).toBeTruthy();
+    expect(screen.getByText('unassigned')).toBeTruthy();
     expect(screen.queryByTestId('assignee-avatar')).toBeNull();
   });
 
@@ -182,20 +181,19 @@ describe('RunTaskRender', () => {
       />,
     );
 
-  it('renders the run title and identifier', () => {
+  it('names the task', () => {
     renderRun({});
 
-    expect(screen.getByText('runTask')).toBeTruthy();
     expect(screen.getByText('T-1')).toBeTruthy();
   });
 
-  it('renders the prompt and resolved topic id', () => {
+  it('renders the prompt, and keeps the raw topic id out', () => {
     renderRun(
       { prompt: 'Focus on the MVP' },
       { identifier: 'T-1', success: true, topicId: 'tpc_123' },
     );
 
     expect(screen.getByText('Focus on the MVP')).toBeTruthy();
-    expect(screen.getByText('tpc_123')).toBeTruthy();
+    expect(screen.queryByText('tpc_123')).toBeNull();
   });
 });

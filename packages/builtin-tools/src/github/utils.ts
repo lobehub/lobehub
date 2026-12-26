@@ -9,7 +9,9 @@ export interface GithubRunCommandArgs {
 
 export interface GithubRunCommandState {
   exitCode?: number;
+  isBackground?: boolean;
   output?: string;
+  running?: boolean;
   stderr?: string;
   stdout?: string;
   success?: boolean;

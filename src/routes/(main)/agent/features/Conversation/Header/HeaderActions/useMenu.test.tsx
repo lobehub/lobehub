@@ -22,6 +22,7 @@ const updateTopicTitleMock = vi.hoisted(() => vi.fn());
 const useLocationMock = vi.hoisted(() => vi.fn());
 const labState = vi.hoisted(() => ({ enableTopicBugReport: false }));
 const bugReportTargetMock = vi.hoisted(() => vi.fn());
+const workingDirectoryMock = vi.hoisted(() => ({ value: '/tmp/workdir' as string | undefined }));
 
 vi.mock('@/business/client/hooks/useAuthorInfo', () => ({
   useAuthorInfo: () => ({ fullName: 'Miao Miao' }),
@@ -111,7 +112,7 @@ vi.mock('@/store/chat', () => ({
       favoriteTopic: favoriteTopicMock,
       removeTopic: removeTopicMock,
       updateTopicTitle: updateTopicTitleMock,
-      workingDirectory: '/tmp/workdir',
+      workingDirectory: workingDirectoryMock.value,
     }),
 }));
 
@@ -132,15 +133,24 @@ vi.mock('@/store/global/selectors', () => ({
 const isActionItem = (
   item: unknown,
 ): item is {
+  children?: unknown[];
   desc?: unknown;
   key: string;
   label?: unknown;
   onClick?: () => void;
 } => !!item && typeof item === 'object' && 'key' in item;
 
+const findCopySubmenuItem = (items: unknown[], key: string) => {
+  const copyMenu = items.find((item) => isActionItem(item) && item.key === 'copy');
+  if (!isActionItem(copyMenu) || !copyMenu.children) return undefined;
+  return copyMenu.children.find((item) => isActionItem(item) && item.key === key);
+};
+
 describe('Conversation header action menu', () => {
   afterEach(() => {
     labState.enableTopicBugReport = false;
+    workingDirectoryMock.value = '/tmp/workdir';
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
     Reflect.deleteProperty(document, 'execCommand');
   });
@@ -155,9 +165,7 @@ describe('Conversation header action menu', () => {
     });
     Object.defineProperty(document, 'execCommand', { configurable: true, value: copy });
     const { result } = renderHook(() => useMenu());
-    const item = result.current
-      .menuItems()
-      .find((item) => isActionItem(item) && item.key === 'copySessionId');
+    const item = findCopySubmenuItem(result.current.menuItems(), 'copySessionId');
     if (!isActionItem(item)) throw new Error('Expected copy action');
 
     await item.onClick?.();
@@ -165,6 +173,39 @@ describe('Conversation header action menu', () => {
     expect(copy).toHaveBeenCalledWith('copy');
     expect(copiedText).toBe('topic-1');
     expect(document.querySelector('textarea')).toBeNull();
+  });
+
+  it('groups topic ID and working directory under a Copy submenu when both exist, and stays flat otherwise', () => {
+    useLocationMock.mockReturnValue({ pathname: '/agent/agent-1' });
+
+    const { result } = renderHook(() => useMenu());
+    const desktopItems = result.current.menuItems();
+    const copyMenu = desktopItems.find((item) => isActionItem(item) && item.key === 'copy');
+    expect(copyMenu).toMatchObject({ key: 'copy', label: 'common:copy' });
+    expect(isActionItem(copyMenu) ? copyMenu.children : []).toMatchObject([
+      { key: 'copySessionId', label: 'topic:actions.copyMenu.topicId' },
+      { key: 'copyWorkingDirectory', label: 'topic:actions.copyMenu.workingDirectory' },
+    ]);
+
+    workingDirectoryMock.value = undefined;
+    const { result: singleCopyResult } = renderHook(() => useMenu());
+    const singleItems = singleCopyResult.current.menuItems();
+    expect(singleItems.find((item) => isActionItem(item) && item.key === 'copy')).toBeUndefined();
+    expect(
+      singleItems.find((item) => isActionItem(item) && item.key === 'copySessionId'),
+    ).toMatchObject({ label: 'topic:actions.copySessionId' });
+
+    workingDirectoryMock.value = '/tmp/workdir';
+    vi.stubGlobal('__MOBILE__', true);
+    const { result: mobileResult } = renderHook(() => useMenu());
+    const mobileItems = mobileResult.current.menuItems();
+    expect(mobileItems.find((item) => isActionItem(item) && item.key === 'copy')).toBeUndefined();
+    expect(
+      mobileItems.find((item) => isActionItem(item) && item.key === 'copySessionId'),
+    ).toMatchObject({ label: 'topic:actions.copySessionId' });
+    expect(
+      mobileItems.find((item) => isActionItem(item) && item.key === 'copyWorkingDirectory'),
+    ).toMatchObject({ label: 'topic:actions.copyWorkingDirectory' });
   });
   it('reuses the sidebar open-in-new-window action for the active topic', () => {
     useLocationMock.mockReturnValue({ pathname: '/agent/agent-1' });
@@ -249,9 +290,10 @@ describe('Conversation header action menu', () => {
     const { result } = renderHook(() => useMenu({ share: { disabled: true, onClick: onShare } }));
     const items = result.current.menuItems();
     const keys = keysOf(items);
-    expect(keys.slice(keys.indexOf('share'), keys.indexOf('share') + 2)).toEqual([
+    expect(keys.slice(keys.indexOf('share'), keys.indexOf('share') + 3)).toEqual([
       'share',
-      'copyWorkingDirectory',
+      'openInNewWindow',
+      'copy',
     ]);
 
     const shareItem = items.find((item) => isActionItem(item) && item.key === 'share');

@@ -10,6 +10,10 @@ import { MessageActionBar } from './index';
 const permissionMock = vi.hoisted(() => ({
   canEdit: true,
 }));
+/** What the store reports about the last step of the row under test. */
+const tailMock = vi.hoisted(() => ({
+  current: { endsWithTool: false, failed: false, messageId: 'message-1' },
+}));
 const actionMocks = vi.hoisted(() => ({
   commentsAvailable: true,
   onCopyMessageId: vi.fn(),
@@ -51,6 +55,11 @@ vi.mock('@/hooks/usePermission', () => ({
   usePermission: () => ({ allowed: permissionMock.canEdit, reason: '' }),
 }));
 
+vi.mock('../../../store', () => ({
+  dataSelectors: { getRowTail: () => () => tailMock.current },
+  useConversationStore: (selector: (s: object) => unknown) => selector({}),
+}));
+
 vi.mock('./useBuildActions', () => ({
   useBuildActions: () => ({
     advanced: { key: 'advanced', label: 'Advanced' },
@@ -66,9 +75,11 @@ vi.mock('./useBuildActions', () => ({
       key: 'copyMessageId',
       label: 'Copy Message ID',
     },
+    copyOperationId: { key: 'copyOperationId', label: 'Copy Operation ID' },
     del: { key: 'del', label: 'Delete' },
     edit: { key: 'edit', label: 'Edit' },
     regenerate: { key: 'regenerate', label: 'Regenerate' },
+    saveAsEvalCase: { key: 'saveAsEvalCase', label: 'Save as eval case' },
   }),
 }));
 
@@ -113,7 +124,12 @@ describe('MessageActionBar', () => {
 
     const group = screen.getByTestId('action-group');
     expect(group).toHaveAttribute('data-items', 'copy,comments');
-    expect(group).toHaveAttribute('data-menu', '');
+    // Copying an id changes nothing, so it is the one part of the menu viewers keep.
+    expect(group).toHaveAttribute('data-menu', 'advanced');
+    expect(rendered.menu[0].children.map((item: { key: string }) => item.key)).toEqual([
+      'copyMessageId',
+      'copyOperationId',
+    ]);
   });
 
   it('promotes the zero-comment entry from the menu to the action bar', () => {
@@ -134,7 +150,7 @@ describe('MessageActionBar', () => {
 
     const group = screen.getByTestId('action-group');
     expect(group).toHaveAttribute('data-items', 'copy,comments');
-    expect(group).toHaveAttribute('data-menu', '');
+    expect(group).toHaveAttribute('data-menu', 'advanced');
   });
 
   it('keeps the direct action absent when the message already has comments', () => {
@@ -155,20 +171,17 @@ describe('MessageActionBar', () => {
 
     const group = screen.getByTestId('action-group');
     expect(group).toHaveAttribute('data-items', 'copy');
-    expect(group).toHaveAttribute('data-menu', '');
+    expect(group).toHaveAttribute('data-menu', 'advanced');
   });
 
-  it('collapses a menu whose every action opted out instead of passing []', () => {
-    actionMocks.commentsAvailable = true;
+  it('renders no menu when the host emptied the whole bar', () => {
     permissionMock.canEdit = true;
 
-    // 'unavailableAction' is not in the mocked registry — the slot resolves to nothing, like
-    // copyOperationId with dev mode off. ActionIconGroup would render an empty
-    // overflow trigger for [], so the bar must pass undefined instead.
+    // A subagent thread is a read-only record: `{ bar: [], menu: [] }`.
     render(
       <MessageActionBar
-        bar={['copy']}
-        menu={['unavailableAction']}
+        bar={[]}
+        menu={[]}
         ctx={{
           data: { content: 'hello', role: 'assistant' } as UIChatMessage,
           id: 'message-1',
@@ -207,7 +220,10 @@ describe('MessageActionBar', () => {
       />,
     );
 
-    expect(screen.getByTestId('action-group')).toHaveAttribute('data-menu', 'edit,divider,del');
+    expect(screen.getByTestId('action-group')).toHaveAttribute(
+      'data-menu',
+      'edit,divider,advanced,divider,del',
+    );
   });
 
   // The menu never invokes an item that has no `onClick` of its own, and
@@ -220,7 +236,7 @@ describe('MessageActionBar', () => {
     render(
       <MessageActionBar
         bar={['copy']}
-        menu={[{ children: ['copyMessageId'], key: 'advanced' }]}
+        menu={[]}
         ctx={{
           data: { content: 'hello', role: 'assistant' } as UIChatMessage,
           id: 'message-1',
@@ -233,5 +249,46 @@ describe('MessageActionBar', () => {
     expect(child.key).toBe('copyMessageId');
     child.onClick();
     expect(actionMocks.onCopyMessageId).toHaveBeenCalledTimes(1);
+  });
+
+  describe('id entries', () => {
+    // ROOT CAUSE:
+    // Each role list named the ids itself, and a Claude Code / Codex agent's
+    // override replaced the whole list without them, so a finished reply had none.
+    // The bar adds them now; `HETERO_MENU` is that override, still without ids.
+    const HETERO_MENU = ['copy', 'divider', 'select', 'divider', 'del'];
+
+    const menuKeys = (tail: { endsWithTool?: boolean; failed?: boolean }) => {
+      permissionMock.canEdit = true;
+      tailMock.current = { endsWithTool: false, failed: false, messageId: 'message-1', ...tail };
+      render(
+        <MessageActionBar
+          advanced={['saveAsEvalCase']}
+          bar={['copy']}
+          menu={HETERO_MENU}
+          ctx={{
+            data: { content: 'hello', role: 'assistant' } as UIChatMessage,
+            id: 'message-1',
+            role: 'assistant',
+          }}
+        />,
+      );
+      tailMock.current = { endsWithTool: false, failed: false, messageId: 'message-1' };
+      return screen.getByTestId('action-group').getAttribute('data-menu');
+    };
+
+    it('nests them under Advanced for a reply that ended on text', () => {
+      expect(menuKeys({})).toBe('copy,divider,advanced,divider,del');
+      const advanced = rendered.menu.find((item: { key?: string }) => item.key === 'advanced');
+      expect(advanced.children.map((item: { key: string }) => item.key)).toEqual([
+        'copyMessageId',
+        'copyOperationId',
+        'saveAsEvalCase',
+      ]);
+    });
+
+    it.each([{ failed: true }, { endsWithTool: true }])('lists them directly when %o', (tail) => {
+      expect(menuKeys(tail)).toBe('copy,divider,copyMessageId,copyOperationId,divider,del');
+    });
   });
 });

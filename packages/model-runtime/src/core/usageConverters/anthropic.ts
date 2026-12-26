@@ -24,6 +24,10 @@ export const buildAnthropicInitialUsage = (
     inputCacheMissTokens: usage.input_tokens,
     inputCachedTokens: usage.cache_read_input_tokens ?? undefined,
     inputWriteCacheTokens: usage.cache_creation_input_tokens || undefined,
+    ...(usage.cache_creation_input_tokens &&
+      typeof usage.cache_creation?.ephemeral_1h_input_tokens === 'number' && {
+        inputWriteCacheTokens1h: usage.cache_creation.ephemeral_1h_input_tokens,
+      }),
     totalInputTokens,
     totalOutputTokens,
     totalTokens: totalInputTokens + totalOutputTokens,
@@ -83,6 +87,11 @@ const mergeDeltaUsage = (
 
     base.inputCacheMissTokens = initial.inputCacheMissTokens;
     base.inputCachedTokens = initial.inputCachedTokens;
+    // The delta repeats the write total without its split by TTL, which stays valid only for the
+    // total it came with.
+    if (base.inputWriteCacheTokens !== initial.inputWriteCacheTokens) {
+      delete base.inputWriteCacheTokens1h;
+    }
     base.inputWriteCacheTokens = initial.inputWriteCacheTokens;
     base.totalInputTokens = initial.totalInputTokens;
   }
@@ -100,6 +109,22 @@ const mergeDeltaUsage = (
   return base;
 };
 
+/**
+ * Settles how many cache writes were 1h ones: the reported split when there is one (a 1h request
+ * can still write 5m entries, e.g. for server tool results), otherwise the TTL the request asked
+ * for. The field stays off a plain 5m request.
+ */
+const settleOneHourWrites = (usage: ModelUsage, requestedTTL: unknown): ModelUsage => {
+  const { inputWriteCacheTokens1h, ...rest } = usage;
+  if (requestedTTL !== '1h') return inputWriteCacheTokens1h ? usage : rest;
+  if (!usage.inputWriteCacheTokens) return rest;
+
+  return {
+    ...rest,
+    inputWriteCacheTokens1h: inputWriteCacheTokens1h ?? usage.inputWriteCacheTokens,
+  };
+};
+
 export const convertAnthropicUsage = (
   messageEvent: Anthropic.MessageStreamEvent,
   streamContextUsage?: ModelUsage,
@@ -111,7 +136,13 @@ export const convertAnthropicUsage = (
     }
     case 'message_delta': {
       const usage = mergeDeltaUsage(streamContextUsage, messageEvent.usage);
-      return usage && withUsageCost(usage, payload?.pricing, payload?.pricingOptions);
+      if (!usage) return undefined;
+
+      return withUsageCost(
+        settleOneHourWrites(usage, payload?.pricingOptions?.lookupParams?.ttl),
+        payload?.pricing,
+        payload?.pricingOptions,
+      );
     }
     default: {
       return streamContextUsage;

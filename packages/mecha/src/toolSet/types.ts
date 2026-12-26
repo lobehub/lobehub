@@ -58,15 +58,25 @@ export interface ToolRuleRequest {
    * never pays a schema for it — the addresses themselves reach the model as
    * context, not through the tool.
    */
-  hasIdentityAccount?: boolean;
+  hasMailAccount?: boolean;
   /**
    * An attached or agent-assigned file is too long to inline and is sent as a preview; the
    * attachments tool is enabled so the model can read the rest with `readAttachment`.
    */
   hasOversizedFiles?: boolean;
   isBotConversation?: boolean;
-  /** Verified against the persisted roster, never a client claim. */
+  /**
+   * Verified against the persisted roster, never a client claim. `true`
+   * enables the group-orchestration tools; `false` walls them off even when
+   * pinned. Leave unset when the host does not verify the roster (the browser
+   * runtime), which keeps the agent's own plugin selection.
+   */
   isGroupSupervisor?: boolean;
+  /**
+   * Documents and knowledge bases are one tool for this run; decided by the host with
+   * `areLibraryToolsMerged` so that the manifests and the rules agree.
+   */
+  libraryToolsMerged?: boolean;
   /**
    * Local tools can actually run for a `local` target: the routed device is
    * online and auto-activated (gateway), or the host itself is the local

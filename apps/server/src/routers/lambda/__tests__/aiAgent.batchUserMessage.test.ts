@@ -177,3 +177,46 @@ describe('aiAgent router - composer user message on the batch route', () => {
     ]);
   });
 });
+
+describe('aiAgent router - deployment extensions on the batch route', () => {
+  let serverDB: LobeChatDatabase;
+  let userId: string;
+  let testAgentId: string;
+
+  beforeEach(async () => {
+    serverDB = await getTestDB();
+    testDB = serverDB;
+    userId = await createTestUser(serverDB);
+    const [agent] = await serverDB
+      .insert(agents)
+      .values({ model: 'gpt-4o-mini', provider: 'openai', title: 'Test Agent', userId })
+      .returning();
+    testAgentId = agent.id;
+  });
+
+  afterEach(async () => {
+    await cleanupTestUser(serverDB, userId);
+    vi.restoreAllMocks();
+  });
+
+  // `ExecAgentsSchema.tasks` reuses `ExecAgentSchema`, so a batch task accepts
+  // `extensions`; dropping it on the way to the service would open the topic
+  // without the deployment's metadata while the send still succeeds.
+  it('forwards each task’s extensions to the run', async () => {
+    const spy = vi.spyOn(AiAgentService.prototype, 'execAgent');
+    const caller = aiAgentRouter.createCaller({ jwtPayload: { userId }, userId });
+
+    await caller.execAgents({
+      parallel: false,
+      tasks: [
+        { agentId: testAgentId, extensions: { runAccount: 'plan-1' }, prompt: 'With' },
+        { agentId: testAgentId, prompt: 'Without' },
+      ],
+    });
+
+    expect(spy.mock.calls.map(([params]) => params.extensions)).toEqual([
+      { runAccount: 'plan-1' },
+      undefined,
+    ]);
+  });
+});

@@ -1,7 +1,7 @@
 'use client';
 
+import { ToolResult, ToolResultText } from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinStreamingProps } from '@lobechat/types';
-import { Block, Markdown } from '@lobehub/ui';
 import { memo } from 'react';
 
 import type { UpdateAgentPromptParams } from '../../../types';
@@ -13,11 +13,11 @@ export const UpdateAgentPromptStreaming = memo<BuiltinStreamingProps<UpdateAgent
     if (!prompt) return null;
 
     return (
-      <Block paddingBlock={8} paddingInline={12} variant={'outlined'} width="100%">
-        <Markdown animated variant={'chat'}>
+      <ToolResult>
+        <ToolResultText animated follow>
           {prompt}
-        </Markdown>
-      </Block>
+        </ToolResultText>
+      </ToolResult>
     );
   },
 );

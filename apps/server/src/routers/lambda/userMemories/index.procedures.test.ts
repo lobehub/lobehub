@@ -41,7 +41,6 @@ function expected(): Array<
   return [
     ['getMemoryDetail', 'query', 11],
     ['queryActivities', 'query', 12],
-    ['queryExperiences', 'query', 12],
     ['queryIdentities', 'query', 12],
     ['queryIdentitiesForInjection', 'query', 11],
     ['queryIdentityRoles', 'query', 11],
@@ -53,11 +52,16 @@ function expected(): Array<
     ['searchMemory', 'query', 12],
     ['toolAddActivityMemory', 'mutation', 12],
     ['toolAddContextMemory', 'mutation', 12],
-    ['toolAddExperienceMemory', 'mutation', 12],
     ['toolAddIdentityMemory', 'mutation', 12],
     ['toolAddPreferenceMemory', 'mutation', 12],
+    ['toolRemoveActivityMemory', 'mutation', 12],
+    ['toolRemoveContextMemory', 'mutation', 12],
     ['toolRemoveIdentityMemory', 'mutation', 12],
+    ['toolRemovePreferenceMemory', 'mutation', 12],
     ['toolSearchMemory', 'query', 12],
+    ['toolUpdateActivityMemory', 'mutation', 12],
+    ['toolUpdateContextMemory', 'mutation', 12],
     ['toolUpdateIdentityMemory', 'mutation', 12],
+    ['toolUpdatePreferenceMemory', 'mutation', 12],
   ];
 }

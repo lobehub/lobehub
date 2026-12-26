@@ -17,6 +17,7 @@ describe('customInteractionHandlers', () => {
   it.each([
     [LobeAgentIdentifier, LobeAgentApiName.askUserQuestion],
     [UserInteractionIdentifier, UserInteractionApiName.askUserQuestion],
+    ['builtin-user-interaction', UserInteractionApiName.askUserQuestion],
   ])('persists structured ask-user answers for %s', async (identifier, apiName) => {
     const payload = {
       'How broad should this pass be?': 'Focused',
@@ -34,6 +35,13 @@ describe('customInteractionHandlers', () => {
       payload,
     });
   });
+
+  it.each(['lobe-user-interaction', 'builtin-user-interaction'])(
+    'renders a %s question as a form instead of approve / reject',
+    (identifier) => {
+      expect(isCustomInteractionIdentifier(identifier, 'askUserQuestion')).toBe(true);
+    },
+  );
 
   it.each(['codex', 'devin', 'droid', 'opencode', 'qoder'])(
     'routes %s tools through the heterogeneous custom flow',

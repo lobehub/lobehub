@@ -11,7 +11,6 @@ import {
   ChartColumnBigIcon,
   ChartPieIcon,
   CodeXmlIcon,
-  Coins,
   ContainerIcon,
   CreditCard,
   Database,
@@ -58,7 +57,7 @@ import {
   useServerConfigStore,
 } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
-import { labPreferSelectors, userProfileSelectors } from '@/store/user/selectors';
+import { userProfileSelectors } from '@/store/user/selectors';
 import { WorkspaceSettingsTabs } from '@/types/workspaceSettings';
 
 export enum WorkspaceSettingsGroupKey {
@@ -93,6 +92,11 @@ export interface WorkspaceSettingCategoryItem {
   icon: any;
   key: WorkspaceSettingsTabs | PersonalOnlyAccountTab;
   label: string;
+  /**
+   * Tabs whose content this page now holds, so settings search sends their
+   * keywords here (Usage holding the balance for billing viewers).
+   */
+  mergedTabs?: readonly WorkspaceSettingsTabs[];
 }
 
 export interface WorkspaceSettingCategoryGroup {
@@ -117,7 +121,6 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
   // up, never to Viewer. Without this the tab leads to a list request that
   // immediately 403s.
   const { allowed: canCreateContent } = usePermission('create_content');
-  const enableOAuthApps = useUserStore(labPreferSelectors.enableOAuthApps);
   const { hideDocs } = useServerConfigStore(featureFlagsSelectors);
   const enableWebhook = useServerConfigStore(serverConfigSelectors.enableWebhook);
   const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
@@ -170,21 +173,15 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               key: WorkspaceSettingsTabs.Conversation,
               label: t('tab.conversation'),
             },
-            // Notification preferences, memory and referral exist only as
-            // personal pages; listing them keeps the account set the same in
-            // every space. The workspace's own Notifications tab stays in the
+            // Notification preferences and referral exist only as personal
+            // pages; listing them keeps the account set the same in every
+            // space. The workspace's own Notifications tab stays in the
             // Workspace group.
             (enableBusinessFeatures || isDesktop) && {
               href: `/settings/${SettingsTabs.Notification}`,
               icon: BellIcon,
               key: SettingsTabs.Notification,
               label: t('tab.notification'),
-            },
-            {
-              href: `/settings/${SettingsTabs.Memory}`,
-              icon: BrainCircuit,
-              key: SettingsTabs.Memory,
-              label: t('tab.memory'),
             },
             enableBusinessFeatures && {
               href: `/settings/${SettingsTabs.Referral}`,
@@ -243,19 +240,23 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               key: WorkspaceSettingsTabs.CodingPlans,
               label: codingPlansTab.label,
             },
-            {
-              icon: ChartPieIcon,
-              key: WorkspaceSettingsTabs.Usage,
-              label: t('tab.usage'),
-            },
-            // Credits / Billing are readable by Admin-or-higher; the pages
-            // themselves keep the money-moving controls (top-up, payment
-            // methods, plan changes) behind the narrower subscription gate.
-            canViewBilling && {
-              icon: Coins,
-              key: WorkspaceSettingsTabs.Credits,
-              label: tSubscription('tab.credits'),
-            },
+            // One entry for usage and balance, like personal settings:
+            // `/:slug/settings/credits` redirects into it. The balance is
+            // readable by Admin-or-higher, so members see plain usage; the
+            // page keeps the money-moving controls (top-up, auto top-up)
+            // behind the narrower subscription gate.
+            canViewBilling
+              ? {
+                  icon: ChartPieIcon,
+                  key: WorkspaceSettingsTabs.Usage,
+                  label: tSubscription('tab.usage'),
+                  mergedTabs: [WorkspaceSettingsTabs.Credits],
+                }
+              : {
+                  icon: ChartPieIcon,
+                  key: WorkspaceSettingsTabs.Usage,
+                  label: t('tab.usage'),
+                },
             // Spend governance (budget pools + member caps) — admin task,
             // same visibility gate as the other money pages.
             canViewBilling && {
@@ -305,6 +306,15 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               icon: TagIcon,
               key: WorkspaceSettingsTabs.Labels,
               label: t('workspaceSetting.tab.labels'),
+            },
+            // The member's own memory settings, listed where personal settings
+            // list them. They are personal in every space, so the item opens
+            // the personal page.
+            {
+              href: `/settings/${SettingsTabs.Memory}`,
+              icon: BrainCircuit,
+              key: SettingsTabs.Memory,
+              label: t('tab.memory'),
             },
           ].filter(Boolean) as WorkspaceSettingCategoryItem[],
           key: WorkspaceSettingsGroupKey.Agent,
@@ -431,7 +441,7 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
               key: WorkspaceSettingsTabs.Advanced,
               label: t('tab.diagnostics'),
             },
-            enableOAuthApps && {
+            {
               icon: AppWindowIcon,
               key: WorkspaceSettingsTabs.OAuthApps,
               label: tAuth('tab.oauthApps'),
@@ -459,7 +469,6 @@ export const useWorkspaceSettingCategory = (): WorkspaceSettingCategoryGroup[] =
       tLabs,
       tSubscription,
       slug,
-      enableOAuthApps,
       canManageWorkspace,
       canViewBilling,
       canCreateContent,

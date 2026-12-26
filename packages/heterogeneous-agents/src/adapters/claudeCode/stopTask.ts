@@ -3,7 +3,12 @@ import type { ClaudeCodeControlRequest, ClaudeCodeControlRequestHandle } from '.
 /** How long Claude Code gets to accept a stop before the request is given up. */
 export const STOP_TASK_ANSWER_TIMEOUT_MS = 10_000;
 
-const waitForAnswer = <T>(answer: Promise<T>, timeoutMs: number, signal?: AbortSignal) =>
+export const waitForControlAnswer = <T>(
+  answer: Promise<T>,
+  timeoutMs: number,
+  signal?: AbortSignal,
+  timeoutMessage = 'Claude Code did not answer the stop request in time',
+) =>
   new Promise<T>((resolve, reject) => {
     const onAbort = () => fail('The run ended before Claude Code answered');
     const fail = (message: string) => {
@@ -11,10 +16,7 @@ const waitForAnswer = <T>(answer: Promise<T>, timeoutMs: number, signal?: AbortS
       signal?.removeEventListener('abort', onAbort);
       reject(new Error(message));
     };
-    const timer = setTimeout(
-      () => fail('Claude Code did not answer the stop request in time'),
-      timeoutMs,
-    );
+    const timer = setTimeout(() => fail(timeoutMessage), timeoutMs);
     if (signal?.aborted) return onAbort();
     signal?.addEventListener('abort', onAbort, { once: true });
     void answer.then((value) => {
@@ -43,7 +45,7 @@ export const stopClaudeCodeTask = async (
   const sent = send({ subtype: 'stop_task', task_id: taskId });
   if (!sent) throw new Error('The Claude Code session no longer takes input');
 
-  const answer = await waitForAnswer(
+  const answer = await waitForControlAnswer(
     sent.response,
     options.timeoutMs ?? STOP_TASK_ANSWER_TIMEOUT_MS,
     options.signal,

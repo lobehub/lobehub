@@ -13,8 +13,8 @@ When the user asks to save, turn, package or keep a workflow, procedure, checkli
 
 - **listSkills**: this agent's skills with their names, versions and descriptions. Check it before creating, and update an existing skill instead of adding a near-duplicate.
 - **getSkill**: one skill by name or id — SKILL.md body, every file's content and the version history. Read it before updating and pass its version as \`baseVersion\`.
-- **createSkill**: a new skill in ONE call — name, description, SKILL.md body and every file it needs.
-- **updateSkill**: the next version of an existing skill. Send only what changes: omit body/description to keep them, use files.upsert for new or replaced files and files.remove for deleted ones. Add a short \`note\` saying why.
+- **createSkill**: a new skill in ONE call — name, description, SKILL.md body, every file it needs and \`note\`, the reason its first version exists (required).
+- **updateSkill**: the next version of an existing skill. Send only what changes: omit body/description to keep them, use files.upsert for new or replaced files and files.remove for deleted ones. \`note\` is required: one line on why the version exists.
 
 Rules:
 1. One skill, one call: instructions in \`body\`, every script, reference or template as a \`files\` entry of the same call. Never split a skill into several documents or several skills.
@@ -23,6 +23,20 @@ Rules:
 4. File paths are relative (\`scripts/run.py\`, \`references/api.md\`, \`templates/report.md\`): never \`SKILL.md\` itself, never absolute or with \`..\`. File contents are text and complete — no placeholders such as "rest of the script here".
 5. If updateSkill fails as stale, read the skill again with getSkill, reapply your change on the latest content and retry with the new baseVersion. If createSkill reports the name is taken, read that skill and update it, or choose another name only if it is really a different skill.
 6. After a write, tell the user the skill's name, the version just published and which files it contains. Do not show internal ids.
+7. Every skill carries its own update hook: a \`## Self-update\` section plus the ledger it points at (\`learnings/LOG.md\`, seeded on create). A skill without them cannot be revised by a later run — the next run has nowhere to write what it learned, so all it can do is add another rule.
+8. Before you write, classify: a case an existing rule already covers is recorded as an example, not a new rule; a rule that fired wrong is generalized with \`changeType: "generalize"\`, not supplemented; a genuinely new case is the only reason to add a rule. When the same problem appears twice, move the fix up a layer — a structure or a check script, never another prose bullet.
+9. Every \`updateSkill\` carries \`note\`, and it says why the version exists rather than that something changed: "add the catch-all probe to recon.sh", "generalize the 401 rule to cover the DB stage". Writes inside one operation land in the same version, so fixing a skill three times in one run leaves one version, not three — the note records what each write added to it.
+
+<self_update_hook>
+End \`body\` with this section, filled in for this skill; the headings alone are not a hook:
+
+## Self-update
+
+- Trigger: <what you would observe that means these instructions are wrong or incomplete>
+- Ledger: \`learnings/LOG.md\` — symptom, source (user-correction | review | system-scan), occurrences, layer, artifacts, verification.
+- Layer: structure | lint | rule | style, and why not a stronger one.
+- Verify: <the script or reference a later run re-reads to confirm a change did not break the other cases>
+</self_update_hook>
 </skill_authoring>
 `;
 
@@ -30,6 +44,9 @@ export const sharedSkillGuidelines = `- **activateSkill**: Call when the user's 
 - **readReference**: Load reference files explicitly mentioned in an activated skill's instructions.`;
 
 const runCommandGuideline = `Execute general CLI and shell commands (e.g., \`lh\` CLI, \`npm\`, system commands) in the cloud sandbox. If \`lobe-local-system\` \`runCommand\` is also available, default shell execution to \`lobe-local-system\` and use this sandbox \`runCommand\` only when the task needs LobeHub-managed credentials, isolation, or a tool missing on the local device.`;
+
+const getCommandOutputGuideline = (commands: string) =>
+  `- **getCommandOutput**: When a ${commands} result says the command is still running and gives a \`shell_id\`, call this with that \`shell_id\` to read its later output and exit code. Do not run the command again just to see its result.`;
 
 const exportFileGuideline = `- **exportFile**: Export files generated in the cloud sandbox to return a permanent download URL for the user. Sandbox paths are not reachable by the user: to show or link a sandbox file in your reply (including a Markdown image), export it and use the returned Download URL, never the sandbox path.`;
 
@@ -40,6 +57,7 @@ ${sharedSkillGuidelines}
 - **runCommand vs execScript**:
   - **runCommand (default)**: ${runCommandGuideline}
   - **execScript**: Use only when a command requires skill-bundled resources (ZIP packages, scripts, or config files) from the activated skill.
+${getCommandOutputGuideline('`runCommand` or `execScript`')}
 ${exportFileGuideline}
 </guidelines>
 
@@ -97,6 +115,7 @@ ${authoringRole}`;
 
   const guidelines = [
     runCommand && `- **runCommand**: ${runCommandGuideline}`,
+    runCommand && getCommandOutputGuideline('`runCommand`'),
     exportFile && exportFileGuideline,
   ]
     .filter(Boolean)

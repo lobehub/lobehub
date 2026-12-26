@@ -97,6 +97,9 @@ describe('HeterogeneousAgentService — phase 2c session id persistence + resume
       expect(updateMetadata).toHaveBeenCalledWith('topic-1', {
         heteroSessionId: 'cc-session-fresh',
       });
+      // The new session spends what a machine move left for this run to restore.
+      const patches = updateMetadata.mock.calls.map((call: unknown[]) => call[1] as object);
+      expect(patches.every((patch) => 'heteroSessionCarryover' in patch)).toBe(true);
     });
 
     it('skips the metadata write when no sessionId is provided on success', async () => {
@@ -441,6 +444,9 @@ describe('HeterogeneousAgentService — phase 2c session id persistence + resume
       expect(updateMetadata).toHaveBeenCalledWith('topic-abandon', {
         heteroSessionId: 'cc-live-session',
       });
+      expect(
+        'heteroSessionCarryover' in ((updateMetadata.mock.calls[0] as unknown[])[1] as object),
+      ).toBe(true);
     });
 
     it('does not re-write when stream_start repeats the same session id', async () => {

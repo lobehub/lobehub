@@ -1,7 +1,7 @@
 'use client';
 
+import { ToolResult, ToolResultCode, ToolResultText } from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Highlighter, Markdown } from '@lobehub/ui';
 import { Skeleton } from '@lobehub/ui';
 import path from 'path-browserify-esm';
 import { memo } from 'react';
@@ -17,31 +17,17 @@ const Write = memo<BuiltinRenderProps<WriteArgs>>(({ args }) => {
   const filePath = args.file_path || '';
   const ext = filePath ? path.extname(filePath).slice(1).toLowerCase() : '';
 
-  const renderContent = () => {
-    if (!args.content) return null;
+  if (!args.content) return null;
 
-    if (ext === 'md' || ext === 'mdx') {
-      return (
-        <Markdown style={{ maxHeight: 240, overflow: 'auto' }} variant={'chat'}>
-          {args.content}
-        </Markdown>
-      );
-    }
-
-    return (
-      <Highlighter
-        wrap
-        language={ext || 'text'}
-        showLanguage={false}
-        style={{ maxHeight: 240, overflow: 'auto' }}
-        variant={'borderless'}
-      >
-        {args.content}
-      </Highlighter>
-    );
-  };
-
-  return renderContent();
+  return (
+    <ToolResult>
+      {ext === 'md' || ext === 'mdx' ? (
+        <ToolResultText>{args.content}</ToolResultText>
+      ) : (
+        <ToolResultCode language={ext || undefined}>{args.content}</ToolResultCode>
+      )}
+    </ToolResult>
+  );
 });
 
 Write.displayName = 'ClaudeCodeWrite';

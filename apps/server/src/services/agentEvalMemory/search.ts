@@ -36,7 +36,7 @@ import { attemptWhere } from './where';
 type Payload = Record<string, any>;
 type Item = Record<string, unknown> & { id: string; tags: string[] };
 
-/** The layers the account's search ranks; experience memory is retired there too. */
+/** The layers the account's search ranks. */
 type SearchedLayer = 'activity' | 'context' | 'identity' | 'preference';
 
 interface LayerSpec {
@@ -45,7 +45,7 @@ interface LayerSpec {
   lexicalFields: string[];
 }
 
-const LAYERS: Record<Exclude<SearchLayerKey, 'experiences'>, LayerSpec> = {
+const LAYERS: Record<SearchLayerKey, LayerSpec> = {
   activities: { layer: 'activity', lexicalFields: ['narrative', 'notes', 'feedback'] },
   contexts: { layer: 'context', lexicalFields: ['title', 'description', 'currentStatus'] },
   identities: { layer: 'identity', lexicalFields: ['description', 'role'] },
@@ -256,20 +256,6 @@ export const toSearchItem = (row: AgentEvalMemoryItem, userId: string): Item => 
         userMemoryId: row.id,
       };
     }
-    case 'experience': {
-      return {
-        ...common,
-        action: p.action ?? null,
-        keyLearning: p.keyLearning ?? null,
-        metadata: null,
-        possibleOutcome: p.possibleOutcome ?? null,
-        reasoning: p.reasoning ?? null,
-        scoreConfidence: p.scoreConfidence ?? null,
-        situation: p.situation ?? row.summary ?? null,
-        type: p.type ?? row.memoryType ?? null,
-        userMemoryId: row.id,
-      };
-    }
     default: {
       const metadata: Record<string, unknown> = {};
       if (p.scoreConfidence !== null && p.scoreConfidence !== undefined) {
@@ -327,7 +313,6 @@ export const searchEvalMemory = async (
   const limits: Record<SearchLayerKey, number> = {
     activities: params.topK?.activities ?? DEFAULT_HYBRID_SEARCH_LIMIT,
     contexts: params.topK?.contexts ?? DEFAULT_HYBRID_SEARCH_LIMIT,
-    experiences: params.topK?.experiences ?? DEFAULT_HYBRID_SEARCH_LIMIT,
     identities: params.topK?.identities ?? DEFAULT_HYBRID_SEARCH_LIMIT,
     preferences: params.topK?.preferences ?? DEFAULT_HYBRID_SEARCH_LIMIT,
   };
@@ -355,9 +340,7 @@ export const searchEvalMemory = async (
 
   const own = attemptWhere(userId, reference);
 
-  const searchLayer = async (
-    key: Exclude<SearchLayerKey, 'experiences'>,
-  ): Promise<RankedSearchCandidate<Item>[]> => {
+  const searchLayer = async (key: SearchLayerKey): Promise<RankedSearchCandidate<Item>[]> => {
     const spec = LAYERS[key];
     if (!requestedLayers.has(spec.layer)) return [];
     const limit = limits[key] * HYBRID_SEARCH_OVERFETCH_MULTIPLIER;
@@ -454,7 +437,6 @@ export const searchEvalMemory = async (
   const layerMeta: Record<SearchLayerKey, HybridSearchLayerMeta> = {
     activities: { hasMore: false, returned: 0, total: 0 },
     contexts: { hasMore: false, returned: 0, total: 0 },
-    experiences: { hasMore: false, returned: 0, total: 0 },
     identities: { hasMore: false, returned: 0, total: 0 },
     preferences: { hasMore: false, returned: 0, total: 0 },
   };
@@ -475,7 +457,6 @@ export const searchEvalMemory = async (
   return {
     activities: finalizeLayer('activities', activities),
     contexts: finalizeLayer('contexts', contexts),
-    experiences: finalizeLayer('experiences', []),
     identities: finalizeLayer('identities', identities),
     meta: {
       appliedFilters: {

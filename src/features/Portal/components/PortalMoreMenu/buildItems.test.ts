@@ -5,11 +5,17 @@ import { type PortalMoreMenuConfig } from './types';
 
 const t = (key: string) => `t:${key}`;
 
-const build = (config: PortalMoreMenuConfig | undefined, copy = vi.fn()) =>
-  buildPortalMoreMenuItems(config, { copy, t });
+const build = (
+  config: PortalMoreMenuConfig | undefined,
+  copy = vi.fn(),
+  options?: { mobile?: boolean },
+) => buildPortalMoreMenuItems(config, { copy, mobile: options?.mobile, t });
 
 const keysOf = (items: ReturnType<typeof build>) =>
   items.map((item) => (item && 'type' in item && item.type === 'divider' ? '|' : item?.key));
+
+const childKeysOf = (item: ReturnType<typeof build>[number]) =>
+  item && 'children' in item && item.children ? item.children.map((child) => child?.key) : [];
 
 describe('buildPortalMoreMenuItems', () => {
   it('renders nothing without a config or with no capability declared', () => {
@@ -31,8 +37,7 @@ describe('buildPortalMoreMenuItems', () => {
     expect(keysOf(items)).toEqual([
       'rename',
       '|',
-      'copyLink',
-      'copyId',
+      'copy',
       'openInPage',
       'refresh',
       '|',
@@ -40,12 +45,33 @@ describe('buildPortalMoreMenuItems', () => {
       '|',
       'delete',
     ]);
+    expect(items[2]).toMatchObject({ key: 'copy', label: 't:copy' });
+    expect(childKeysOf(items[2])).toEqual(['copyLink', 'copyId']);
   });
 
-  it('places copy path right after copy id in the share group', () => {
+  it('places copy path right after copy id inside the copy submenu when multiple copy items exist', () => {
     const items = build({ copyId: 'id_1', copyPath: '/repo/a.ts', refresh: vi.fn() });
 
-    expect(keysOf(items)).toEqual(['copyId', 'copyPath', 'refresh']);
+    expect(keysOf(items)).toEqual(['copy', 'refresh']);
+    expect((items[0] as any).children).toMatchObject([
+      { key: 'copyId', label: 't:moreMenu.copyMenu.id' },
+      { key: 'copyPath', label: 't:moreMenu.copyMenu.path' },
+    ]);
+  });
+
+  it('keeps copy items flat with full labels on mobile surfaces', () => {
+    const items = build(
+      { copyId: 'id_1', copyLink: 'https://app.lobehub.com/x', copyPath: '/repo/a.ts' },
+      vi.fn(),
+      { mobile: true },
+    );
+
+    expect(keysOf(items)).toEqual(['copyLink', 'copyId', 'copyPath']);
+    expect(items).toMatchObject([
+      { key: 'copyLink', label: 't:moreMenu.copyLink' },
+      { key: 'copyId', label: 't:moreMenu.copyId' },
+      { key: 'copyPath', label: 't:moreMenu.copyPath' },
+    ]);
   });
 
   it('copies a path with its own label and success message', () => {
@@ -105,12 +131,18 @@ describe('buildPortalMoreMenuItems', () => {
     expect(items.at(-1)).toMatchObject({ danger: true, label: 't:moreMenu.delete' });
   });
 
-  it('copies link and id with their own success messages', () => {
+  it('copies link and id with their own success messages from the copy submenu', () => {
     const copy = vi.fn();
-    const items = build({ copyId: 'id_1', copyLink: 'https://app.lobehub.com/x' }, copy);
+    const [copyMenu] = build({ copyId: 'id_1', copyLink: 'https://app.lobehub.com/x' }, copy);
+    const children = (copyMenu as any).children;
 
-    (items[0] as any).onClick();
-    (items[1] as any).onClick();
+    expect(children).toMatchObject([
+      { key: 'copyLink', label: 't:moreMenu.copyMenu.link' },
+      { key: 'copyId', label: 't:moreMenu.copyMenu.id' },
+    ]);
+
+    children[0].onClick();
+    children[1].onClick();
 
     expect(copy).toHaveBeenNthCalledWith(
       1,

@@ -37,11 +37,14 @@ describe('MCP Events tool visibility', () => {
       );
       expect(gated.excludedIdentifiers.has(McpEventsIdentifier)).toBe(true);
     }
-    const chat = resolveToolRules(
-      request({ agent: { chatConfig: { toolMode: 'chat' } }, hasEventConnector: true }),
+    const customWithoutPin = resolveToolRules(
+      request({
+        agent: { chatConfig: { toolMode: 'custom' }, plugins: [] },
+        hasEventConnector: true,
+      }),
     );
-    expect(chat.rules[McpEventsIdentifier]).toBeUndefined();
-    expect(chat.defaultToolIds).not.toContain(McpEventsIdentifier);
+    expect(customWithoutPin.rules[McpEventsIdentifier]).toBeUndefined();
+    expect(customWithoutPin.defaultToolIds).not.toContain(McpEventsIdentifier);
   });
 
   it('is hidden and runtime managed, with no share-visitor grant', () => {

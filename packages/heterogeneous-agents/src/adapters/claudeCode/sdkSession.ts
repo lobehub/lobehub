@@ -414,6 +414,34 @@ export class ClaudeAgentSdkSession {
     return true;
   }
 
+  async cancelSteer(uuid: string): Promise<boolean> {
+    const index = this.steerQueue.findIndex((message) => message.uuid === uuid);
+    if (index !== -1) {
+      this.steerQueue.splice(index, 1);
+      this.unconsumed.delete(uuid);
+      this.closeInputIfIdle();
+      return true;
+    }
+    if (!this.unconsumed.has(uuid) || !this.queryHandle) return false;
+
+    // The SDK ships `cancelAsyncMessage` on the query without declaring it.
+    const query = this.queryHandle as ClaudeAgentSdkQuery & {
+      cancelAsyncMessage?: (messageUuid: string) => Promise<boolean>;
+    };
+    if (typeof query.cancelAsyncMessage !== 'function') return false;
+    const cancelled = await query.cancelAsyncMessage(uuid);
+    if (cancelled) {
+      this.unconsumed.delete(uuid);
+      this.closeInputIfIdle();
+    }
+    return cancelled;
+  }
+
+  private closeInputIfIdle(): void {
+    if (this.turnOpen || this.unconsumed.size > 0 || this.steerQueue.length > 0) return;
+    if (this.activeTasks.size === 0 && !this.taskNotificationPending) this.closeInput = true;
+  }
+
   close(): void {
     this.closedByHost = true;
     this.closeInput = true;

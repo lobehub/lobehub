@@ -12,6 +12,10 @@ import {
   CODEX_ACCOUNT_ROUTING_RUNTIME,
   CODEX_COLLABORATION_MODE_RUNTIME,
   DENY_TOOL_PERMISSIONS_RUNTIME,
+  HETERO_BRAIN_EXEC_RUNTIME,
+  HETERO_CALLER_TOOLS_RUNTIME,
+  HETERO_HAND_PROXY_RUNTIME,
+  OWN_RUN_CREDENTIALS_RUNTIME,
 } from '@lobechat/types';
 
 import { resolveCliDirName } from '../constants/identity';
@@ -85,7 +89,14 @@ async function supportsNativeCodex(): Promise<boolean> {
  * `denyToolPermissions`, so a share visitor's Claude Code run may go here.
  */
 export async function probeNativeRuntimes(): Promise<string[]> {
-  const always = [CODEX_ACCOUNT_ROUTING_RUNTIME, DENY_TOOL_PERMISSIONS_RUNTIME];
+  const always = [
+    CODEX_ACCOUNT_ROUTING_RUNTIME,
+    DENY_TOOL_PERMISSIONS_RUNTIME,
+    HETERO_BRAIN_EXEC_RUNTIME,
+    HETERO_CALLER_TOOLS_RUNTIME,
+    HETERO_HAND_PROXY_RUNTIME,
+    OWN_RUN_CREDENTIALS_RUNTIME,
+  ];
   return (await supportsNativeCodex())
     ? ['codex-app-server-v1', CODEX_COLLABORATION_MODE_RUNTIME, ...always]
     : always;

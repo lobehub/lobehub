@@ -18,14 +18,18 @@ import {
   ReactVideoPlugin,
 } from '@lobehub/editor';
 import { Editor, useEditorState } from '@lobehub/editor/react';
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- list markers live in editor content DOM no prop reaches
 import { createStaticStyles, cx } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
+import { HISTORY_MERGE_TAG } from 'lexical';
 import type { CSSProperties, RefObject } from 'react';
 import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { createChatInputRichPlugins } from '@/features/ChatInput/InputEditor/plugins';
 import { writeTopicCommentMentionMarkdown } from '@/features/Portal/TopicComments/editorUtils';
+import { installTableObserverTeardownFix } from '@/libs/editor/tableObserverTeardown';
 
 import { type EditorCanvasProps } from './EditorCanvas';
 import InlineToolbar from './InlineToolbar';
@@ -55,13 +59,9 @@ const VIDEO_FILTERS: FileFilter[] = [
 // Force the Lexical FileNode's outer `<span>` to render as its own block-
 // level row inside the paragraph. The inner card visuals (icon + name + size
 // + download button) live in `LinearFilePlugin`.
-const fileNodeStyles = createStaticStyles(({ css }) => ({
-  fileWrapper: css`
-    display: block !important;
-    width: 100% !important;
-    margin-block: 8px !important;
-  `,
-}));
+const fileNodeStyles = stylex.create({
+  fileWrapper: { display: 'block', width: '100%', marginBlock: '8px' },
+});
 
 // A bullet item's marker at a given nesting depth. Lexical nests a list inside a
 // `.editor_listItemNested` item; items holding only a nested list, and check
@@ -151,6 +151,8 @@ const listMarkerStyles = createStaticStyles(({ css, cssVar }) => {
   };
 });
 
+installTableObserverTeardownFix();
+
 /**
  * Base plugins for the editor (without image and toolbar, which need dynamic config)
  */
@@ -211,6 +213,20 @@ export interface InternalEditorProps extends EditorCanvasProps {
   contentChangeLockRef?: RefObject<boolean>;
 
   /**
+   * Report every update that touched nodes, without exporting the document to
+   * compare it with the previous one. Exporting a long page costs hundreds of
+   * milliseconds per keystroke; the caller decides later whether anything
+   * changed (the document store does at its deferred read), so an update that
+   * leaves the tree as it was is reported too.
+   *
+   * Until the first edit after a load, updates tagged `history-merge` are not
+   * reported: they are plugins normalizing the loaded body (caret anchors, code
+   * highlight, image sizes, a virtualized island's write-back), and reporting
+   * them would read and save the whole body right after it opened.
+   */
+  deferContentCompare?: boolean;
+
+  /**
    * Editor instance (required)
    */
   editor: IEditor;
@@ -226,6 +242,7 @@ const InternalEditor = memo<InternalEditorProps>(
     className,
     contentChangeLockRef,
     contentStyle,
+    deferContentCompare = false,
     disabled,
     editable = true,
     editor,
@@ -326,7 +343,7 @@ const InternalEditor = memo<InternalEditorProps>(
 
       const filePlugin = Editor.withProps(LinearFilePlugin, {
         handleUpload: handleFileUpload,
-        theme: { file: fileNodeStyles.fileWrapper as unknown as string },
+        theme: { file: stylex.props(fileNodeStyles.fileWrapper).className },
       });
 
       const mathPlugin = Editor.withProps(ReactMathPlugin, { enableInlineMath });
@@ -492,6 +509,8 @@ const InternalEditor = memo<InternalEditorProps>(
 
     // Use refs for stable references across re-renders
     const previousDocumentSnapshotRef = useRef<unknown>(undefined);
+    // Whether no edit has been reported since the last load (see `deferContentCompare`).
+    const awaitingFirstEditRef = useRef(true);
     const onContentChangeRef = useRef(onContentChange);
     onContentChangeRef.current = onContentChange;
 
@@ -504,30 +523,44 @@ const InternalEditor = memo<InternalEditorProps>(
       if (!lexicalEditor) return;
 
       // Initialize snapshot before registering listener
-      previousDocumentSnapshotRef.current = editor.getDocument('json');
+      if (!deferContentCompare) previousDocumentSnapshotRef.current = editor.getDocument('json');
 
-      const unregister = lexicalEditor.registerUpdateListener(({ dirtyElements, dirtyLeaves }) => {
-        // Skip selection-only / caret-movement updates — no content was mutated.
-        if (dirtyElements.size === 0 && dirtyLeaves.size === 0) return;
+      const unregister = lexicalEditor.registerUpdateListener(
+        ({ dirtyElements, dirtyLeaves, tags }) => {
+          // Skip selection-only / caret-movement updates — no content was mutated.
+          if (dirtyElements.size === 0 && dirtyLeaves.size === 0) return;
 
-        const currentDocumentSnapshot = editor.getDocument('json');
+          if (deferContentCompare) {
+            if (contentChangeLockRef?.current) {
+              awaitingFirstEditRef.current = true;
+              return;
+            }
+            if (disabled) return;
+            if (awaitingFirstEditRef.current && tags.has(HISTORY_MERGE_TAG)) return;
+            awaitingFirstEditRef.current = false;
+            onContentChangeRef.current?.();
+            return;
+          }
 
-        if (!isEqual(currentDocumentSnapshot, previousDocumentSnapshotRef.current)) {
-          previousDocumentSnapshotRef.current = currentDocumentSnapshot;
+          const currentDocumentSnapshot = editor.getDocument('json');
 
-          // During document hydration (e.g. route switch), we only advance snapshot
-          // and skip external change callback to avoid false dirty checks.
-          if (contentChangeLockRef?.current) return;
-          if (disabled) return;
+          if (!isEqual(currentDocumentSnapshot, previousDocumentSnapshotRef.current)) {
+            previousDocumentSnapshotRef.current = currentDocumentSnapshot;
 
-          onContentChangeRef.current?.();
-        }
-      });
+            // During document hydration (e.g. route switch), we only advance snapshot
+            // and skip external change callback to avoid false dirty checks.
+            if (contentChangeLockRef?.current) return;
+            if (disabled) return;
+
+            onContentChangeRef.current?.();
+          }
+        },
+      );
 
       return () => {
         unregister();
       };
-    }, [contentChangeLockRef, disabled, editor]); // Only depend on stable refs and editor
+    }, [contentChangeLockRef, deferContentCompare, disabled, editor]); // Only depend on stable refs and editor
 
     return (
       <>

@@ -12,7 +12,7 @@ import { buildFileParseWorker } from '../../../../../scripts/buildFileParseWorke
 import { FILE_PARSE_WORKER_PATH_ENV } from './artifact';
 import { parseDatasetInWorker, parseFileInWorker } from './index';
 
-// Real built artifact, real threads: the Excel budget refusals must survive the thread boundary
+// Real built artifact, real processes: the Excel budget refusals must survive the child boundary
 // with reason / limit / actual, and a dataset xlsx must not reach SheetJS without the zip preflight
 // however its format is named or detected.
 const here = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));

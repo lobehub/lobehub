@@ -6,7 +6,11 @@ import type {
   ConversationContext,
   HeterogeneousProviderConfig,
 } from '@lobechat/types';
-import { applyTopicModelToHeterogeneousProvider, resolveAgentAgencyConfig } from '@lobechat/types';
+import {
+  applicableAgentDeviceOverride,
+  applyTopicModelToHeterogeneousProvider,
+  resolveAgentAgencyConfig,
+} from '@lobechat/types';
 import { toast } from '@lobehub/ui';
 import { t } from 'i18next';
 
@@ -22,6 +26,7 @@ import {
   resolveWorkspaceScoped,
 } from '@/helpers/executionTarget';
 import { globalAgentContextManager } from '@/helpers/GlobalAgentContextManager';
+import { getLatestHeteroSessionId } from '@/helpers/heteroSessionByWorkingDirectory';
 import { messageService } from '@/services/message';
 import { getAgentStoreState } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
@@ -29,9 +34,10 @@ import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import {
   getNativeHeteroSessionBindingKey,
-  resolveHeteroResume,
+  resolveHeteroResumeWithCarryover,
 } from '@/store/chat/slices/agentRun/actions/transports/hetero/heteroResume';
 import { resolveTopicHeteroPin } from '@/store/chat/slices/topic/selectors';
+import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { getElectronStoreState } from '@/store/electron';
 import { getUserStoreState } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
@@ -101,12 +107,11 @@ export const getEffectiveAgencyConfig = (agentId: string, topic?: ChatTopic | nu
   });
   const usesWorkspaceMemberSelection =
     !!agent?.workspaceId && agent.visibility !== 'private' && !canManage;
-  // Every workspace caller's override matters — a manager's / private owner's
-  // `local` pick also lives in `agentDeviceOverrides` (the shared row must
-  // never reference a personal device); `resolveAgentAgencyConfig` decides how
-  // it applies per role.
   const deviceOverride = agent?.workspaceId
-    ? getUserStoreState().workspaceUserPreference.agentDeviceOverrides?.[agentId]
+    ? applicableAgentDeviceOverride(
+        getUserStoreState().workspaceUserPreference.agentDeviceOverrides?.[agentId],
+        { ...agent, selectionPolicy: sharedAgencyConfig?.executionTargetSelectionPolicy },
+      )
     : undefined;
 
   const { agencyConfig, workspaceScoped } = applyTopicDeviceBinding(
@@ -153,6 +158,12 @@ export const resolveHeteroRunContext = (
   agentId: string,
   /** Topic row when the caller already holds it (the paginated store may not). */
   topicOverride?: ChatTopic,
+  /**
+   * Resume the session a machine move left behind when the topic has none
+   * here yet. Only for a run about to start: a probe would report a session
+   * the current machine has no transcript of.
+   */
+  options?: { restoreCarryover?: boolean },
 ) => {
   const topic =
     topicOverride ??
@@ -174,17 +185,16 @@ export const resolveHeteroRunContext = (
 
   // Drops the saved sessionId when its bound cwd disagrees with the current
   // one — without this CC emits "No conversation found with session ID".
-  const { cwdChanged, reason, resumeBindingKey, resumeSessionId } = resolveHeteroResume(
-    topic?.metadata,
-    workingDirectory,
-    {
+  const { cwdChanged, reason, resumeBindingKey, resumeSessionId } =
+    resolveHeteroResumeWithCarryover(topic?.metadata, workingDirectory, {
+      agentType: options?.restoreCarryover ? heterogeneousProvider?.type : undefined,
+      latestSessionId: getLatestHeteroSessionId(chatStore.dbMessagesMap?.[messageMapKey(context)]),
       currentBindingKey:
         heterogeneousProvider && !providerBinding
           ? getNativeHeteroSessionBindingKey(heterogeneousProvider.type)
           : undefined,
       providerBinding,
-    },
-  );
+    });
 
   return { cwdChanged, reason, resumeBindingKey, resumeSessionId, workingDirectory };
 };
@@ -250,7 +260,10 @@ export const runHeterogeneousFromExistingMessage = async (
   const workspaceId = 'workspaceId' in params ? params.workspaceId : getActiveWorkspaceId();
   await ensureEffectiveAgencyAccess(agentId);
   const { cwdChanged, reason, resumeBindingKey, resumeSessionId, workingDirectory } =
-    resolveHeteroRunContext(chatStore, context, agentId, topicOverride);
+    resolveHeteroRunContext(chatStore, context, agentId, topicOverride, {
+      // Restart recovery replays the transcript of a run that already ran here.
+      restoreCarryover: !replayTranscript,
+    });
   if (replayTranscript && !resumeSessionId) {
     throw new Error('Transcript replay needs a resumable CLI session on the topic');
   }

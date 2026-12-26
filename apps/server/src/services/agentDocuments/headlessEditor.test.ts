@@ -241,6 +241,43 @@ describe('agent document headless editor', () => {
     ).rejects.toBeInstanceOf(AgentDocumentEditRejectedError);
   });
 
+  // #17879: a long single-node write was reported as saved while the stored
+  // text was cut at ~1350 characters. The full text must round-trip, and a
+  // payload cut off before its closing tag must be rejected, not half-saved.
+  describe('a long single-node modify', () => {
+    const spanOf = async () => {
+      const initial = await exportEditorDataSnapshot({
+        fallbackContent: 'old text',
+        litexml: true,
+      });
+      const spanId = initial.litexml!.match(/<span id="([^"]+)">old text<\/span>/)![1];
+      return { initial, spanId };
+    };
+
+    it('saves 5000 characters intact', async () => {
+      const { initial, spanId } = await spanOf();
+      const text = '测'.repeat(5000);
+
+      const result = await applyLiteXMLOperations({
+        editorData: initial.editorData,
+        operations: [{ action: 'modify', litexml: `<span id="${spanId}">${text}</span>` }],
+      });
+
+      expect(result.content.trim()).toBe(text);
+    });
+
+    it('rejects a payload cut off before its closing tag', async () => {
+      const { initial, spanId } = await spanOf();
+
+      await expect(
+        applyLiteXMLOperations({
+          editorData: initial.editorData,
+          operations: [{ action: 'modify', litexml: `<span id="${spanId}">${'测'.repeat(1500)}` }],
+        }),
+      ).rejects.toThrow('<span> is never closed');
+    });
+  });
+
   describe('LiteXML that is not well-formed', () => {
     // Fragment from a real modifyNodes insert that was reported as
     // "the editor rejected it": the text holds a raw `<model>`.
@@ -257,16 +294,42 @@ describe('agent document headless editor', () => {
       return { afterId: ids.at(-1)!, initial };
     };
 
-    it('names the unclosed tag and how to escape it instead of "the editor rejected it"', async () => {
+    it('reads a raw "<" that starts no tag of the editor as text', async () => {
+      const { afterId, initial } = await lastParagraphId();
+
+      const result = await applyLiteXMLOperations({
+        editorData: initial.editorData,
+        operations: [
+          { action: 'insert', afterId, litexml: fragment },
+          {
+            action: 'insert',
+            afterId,
+            litexml:
+              '<p>level <DEBUG> of Map<string, number>, if (a<b)</p><p>one<br>two</p><p>填 <中文></p>',
+          },
+          { action: 'modify', litexml: [`<p id="${afterId}">last <T></p>`] },
+        ],
+      });
+
+      // Markdown may escape the "<" itself; both read the same.
+      const text = result.content.replaceAll('\\<', '<');
+      expect(text).toContain('test -m <model> 能把');
+      expect(text).toContain('level <DEBUG> of Map<string, number>, if (a<b)');
+      expect(text).toContain('one\ntwo');
+      expect(text).toContain('填 <中文>');
+      expect(text).toContain('last <T>');
+    });
+
+    it('names the unclosed tag and how to escape it when it cannot tell text from markup', async () => {
       const { afterId, initial } = await lastParagraphId();
 
       const attempt = applyLiteXMLOperations({
         editorData: initial.editorData,
-        operations: [{ action: 'insert', afterId, litexml: fragment }],
+        operations: [{ action: 'insert', afterId, litexml: '<p>wrap it in a <span> first</p>' }],
       });
 
       await expect(attempt).rejects.toThrow(
-        'Operation 1 of 1 (insert) failed: litexml is not well-formed XML (<model> is never closed)',
+        'Operation 1 of 1 (insert) failed: litexml is not well-formed XML (<span> is never closed)',
       );
       await expect(attempt).rejects.toThrow('"&lt;"');
       await expect(attempt).rejects.not.toThrow('the editor rejected it');
@@ -284,6 +347,92 @@ describe('agent document headless editor', () => {
 
       expect(result.content).toContain('https://api.deepseek.com/v1');
       expect(result.content).toContain('<model>');
+    });
+  });
+
+  describe('text given where a node id belongs', () => {
+    const load = () =>
+      exportEditorDataSnapshot({
+        fallbackContent: 'intro\n\n12/21 shipped the fix\n\n- same\n- same\n\ntail',
+        litexml: true,
+      });
+
+    it('inserts next to the only block with that text', async () => {
+      const initial = await load();
+
+      const result = await applyLiteXMLOperations({
+        editorData: initial.editorData,
+        operations: [
+          { action: 'insert', afterId: '12/21 shipped', litexml: '<p>12/22 verified</p>' },
+          { action: 'insert', beforeId: '## intro', litexml: '<p>top</p>' },
+        ],
+      });
+
+      expect(result.content).toMatch(
+        /^top\n\nintro\n\n12\/21 shipped the fix\n\n12\/22 verified\n\n/,
+      );
+    });
+
+    it('preserves batch order when mixing a quote anchor and canonical id for the same block', async () => {
+      const initial = await load();
+      const id = initial.litexml!.match(/<p id="(\w+)">\s*<span id="\w+">12\/21/)![1];
+
+      const mixed = await applyLiteXMLOperations({
+        editorData: initial.editorData,
+        operations: [
+          { action: 'insert', afterId: '12/21 shipped the fix', litexml: '<p>First</p>' },
+          { action: 'insert', afterId: id, litexml: '<p>Second</p>' },
+        ],
+      });
+
+      expect(mixed.content).toContain('12/21 shipped the fix\n\nFirst\n\nSecond');
+
+      const twoQuotes = await applyLiteXMLOperations({
+        editorData: initial.editorData,
+        operations: [
+          { action: 'insert', afterId: '12/21 shipped the fix', litexml: '<p>First</p>' },
+          { action: 'insert', afterId: '12/21 shipped', litexml: '<p>Second</p>' },
+        ],
+      });
+
+      expect(twoQuotes.content).toContain('12/21 shipped the fix\n\nFirst\n\nSecond');
+    });
+
+    it('stops merging quoted after-inserts when an operation in between removes that anchor', async () => {
+      const initial = await load();
+      const id = initial.litexml!.match(/<p id="(\w+)">\s*<span id="\w+">12\/21/)![1];
+
+      await expect(
+        applyLiteXMLOperations({
+          editorData: initial.editorData,
+          operations: [
+            { action: 'insert', afterId: '12/21 shipped the fix', litexml: '<p>First</p>' },
+            { action: 'remove', id },
+            { action: 'insert', afterId: '12/21 shipped the fix', litexml: '<p>Second</p>' },
+          ],
+        }),
+      ).rejects.toThrow(`node "${id}" not found in the document`);
+    });
+
+    it('never guesses between blocks, nor what to change or remove, but names the ids', async () => {
+      const initial = await load();
+      const id = initial.litexml!.match(/<p id="(\w+)">\s*<span id="\w+">12\/21/)![1];
+      const apply = (operation: any) =>
+        applyLiteXMLOperations({ editorData: initial.editorData, operations: [operation] });
+
+      await expect(
+        apply({ action: 'insert', afterId: 'same', litexml: '<li>x</li>' }),
+      ).rejects.toThrow(/"same" is text, not an id; it is in <li id="\w+">, <li id="\w+">/);
+      for (const operation of [
+        { action: 'remove', id: '12/21 shipped the fix' },
+        { action: 'modify', litexml: '<p id="12/21 shipped the fix">x</p>' },
+      ])
+        await expect(apply(operation)).rejects.toThrow(
+          `"12/21 shipped the fix" is text, not an id; it is in <p id="${id}">`,
+        );
+      await expect(apply({ action: 'remove', id: 'zzzzzzzz' })).rejects.toThrow(
+        'Call readDocument to get the current node ids',
+      );
     });
   });
 

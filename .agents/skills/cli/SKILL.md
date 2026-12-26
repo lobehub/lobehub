@@ -38,6 +38,7 @@ apps/cli/src/
 │   ├── artifact.ts           # Publish local HTML pages as artifacts
 │   ├── automation.ts         # Automations = MCP Events subscriptions (helpers in automation/)
 │   ├── bot.ts                # Bot integrations (channels, access policies, messengers)
+│   ├── brief.ts              # Home page briefs: ask for a decision, resolve it
 │   ├── completion.ts         # Shell completion script output
 │   ├── config.ts             # whoami, usage
 │   ├── connect.ts            # Device gateway connection + daemon
@@ -60,12 +61,12 @@ apps/cli/src/
 │   ├── model.ts              # AI model management
 │   ├── notification.ts       # Notification delivery settings (personal / workspace)
 │   ├── notify.ts             # Send a callback message to a topic to trigger the agent
-│   ├── plugin.ts             # Legacy 1.0 plugins (`lh legacy-plugin`)
 │   ├── project.ts            # Goal-oriented project management
 │   ├── provider.ts           # AI provider management
 │   ├── search.ts             # Global search
 │   ├── session-group.ts      # Agent session group management
 │   ├── skill.ts              # Agent skill management
+│   ├── slide/                # PowerPoint decks edited on the server (not on every deployment)
 │   ├── status.ts             # Gateway connectivity check
 │   ├── task/                 # Agent task management (assignees, checkpoints, deps, review)
 │   ├── thread.ts             # Message thread management
@@ -114,7 +115,7 @@ apps/cli/src/
 | `lh eval`          | -     | Manage evaluation workflows and benchmarks                                          |
 | `lh generate`      | `gen` | Content generation (text, image, video, tts, asr, download)                         |
 | `lh doc`           | -     | Document CRUD, batch-create, parse, topic linking                                   |
-| `lh file`          | -     | File list, view, delete, recent                                                     |
+| `lh file`          | -     | File upload, list, view, edit, delete, kb-items, recent                             |
 | `lh artifact`      | -     | Publish local HTML pages as artifacts                                               |
 | `lh automation`    | -     | Automations (alias `automations`): list, view, rename, check, delete                |
 | `lh kb`            | -     | Knowledge base CRUD, folders, docs, upload, tree view                               |
@@ -126,9 +127,10 @@ apps/cli/src/
 | `lh migrate`       | -     | Import data from external tools (OpenClaw, ChatGPT, Claude, etc.)                   |
 | `lh bot`           | -     | Manage bot integrations (channels, access policies, messengers)                     |
 | `lh skill`         | -     | Skill CRUD + import (GitHub/URL/market)                                             |
+| `lh agent db`      | -     | Hosted databases of an agent: schema, SQL, CSV import (not on every deployment)     |
+| `lh slide`         | -     | PowerPoint decks: create, import, edit in place, view as pictures, download         |
 | `lh model`         | -     | Model CRUD, toggle, batch-toggle, clear                                             |
 | `lh provider`      | -     | Provider CRUD, config, test, toggle                                                 |
-| `lh legacy-plugin` | -     | Legacy 1.0 plugins: list, search, uninstall                                         |
 | `lh search`        | -     | Global search across all types                                                      |
 | `lh work`          | -     | Register the files and links an agent run produced as Works, update, delete, lookup |
 | `lh session-group` | -     | Manage agent session groups                                                         |
@@ -371,7 +373,7 @@ See `references/` for each command group:
 - **Knowledge & Files**: `references/knowledge.md` (kb, file, doc)
 - **Conversation**: `references/conversation.md` (topic, message)
 - **Memory**: `references/memory.md` (memory management, extraction)
-- **Skills & Plugins**: `references/skills-plugins.md` (skill, plugin)
+- **Skills**: `references/skills.md` (skill)
 - **Models & Providers**: `references/models-providers.md` (model, provider)
 - **Search & Config**: `references/search-config.md` (search, whoami, usage, workspace)
 - **Webhooks**: `references/webhook.md` (custom webhooks, identifier, Channel delivery)

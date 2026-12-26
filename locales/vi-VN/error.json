@@ -82,7 +82,6 @@
   "response.520": "Chúng tôi xin lỗi, máy chủ gặp sự cố bất ngờ khiến không thể hoàn tất yêu cầu của bạn. Vui lòng thử lại sau, chúng tôi đang khắc phục sự cố.",
   "response.522": "Chúng tôi xin lỗi, kết nối máy chủ đã hết thời gian chờ và không thể phản hồi kịp thời. Có thể do mạng không ổn định hoặc máy chủ tạm thời không truy cập được. Vui lòng thử lại sau.",
   "response.524": "Chúng tôi xin lỗi, máy chủ đã hết thời gian chờ trong khi đợi phản hồi. Có thể do phản hồi chậm. Vui lòng thử lại sau.",
-  "response.AccountPoolUnavailable": "Hiện không có tài khoản nào trong nhóm tài khoản có thể nhận lượt chạy này. Hãy kiểm tra nhóm tài khoản rồi thử lại.",
   "response.CreateMessageError": "Xin lỗi, không thể gửi tin nhắn thành công. Vui lòng sao chép nội dung và thử gửi lại. Tin nhắn này sẽ không được lưu sau khi làm mới trang.",
   "response.DeviceGatewayNotConfigured": "Không thể kết nối với thiết bị chạy cho tác nhân này. Hãy kết nối một thiết bị hoặc cấu hình cổng thiết bị trên máy chủ, sau đó thử lại.",
   "response.DeviceRejected": "Thiết bị đã từ chối bắt đầu lượt chạy này.",

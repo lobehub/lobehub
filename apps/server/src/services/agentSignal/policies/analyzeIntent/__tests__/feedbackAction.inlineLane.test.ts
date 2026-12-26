@@ -42,6 +42,8 @@ const createServerInboundSkillSignal = (trigger: string): SignalFeedbackDomainSk
     messageId: 'msg_skill_inline',
     reason: 'test-domain-signal',
     satisfactionResult: 'not_satisfied',
+    serializedContext:
+      '<feedback_analysis_context><message>context</message></feedback_analysis_context>',
     skillActionIntent: 'create',
     skillIntentConfidence: 0.9,
     skillIntentExplicitness: 'implicit_strong_learning',
@@ -53,10 +55,6 @@ const createServerInboundSkillSignal = (trigger: string): SignalFeedbackDomainSk
   signalId: 'sig_skill_inline',
   signalType: 'signal.feedback.domain.skill',
   source: {
-    payload: {
-      serializedContext:
-        '<feedback_analysis_context><message>context</message></feedback_analysis_context>',
-    },
     sourceId: 'source_inline',
     sourceType: 'agent.user.message',
   },

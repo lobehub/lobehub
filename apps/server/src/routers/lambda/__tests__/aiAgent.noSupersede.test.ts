@@ -198,4 +198,33 @@ describe('aiAgent router - non-superseding start', () => {
       .where(eq(messages.topicId, topicId));
     expect(written).toHaveLength(0);
   }, 20_000);
+
+  // ROOT CAUSE:
+  //
+  // A send to a topic deleted after the client loaded it failed the topic
+  // start reservation with "Topic not found"; only a non-superseding start
+  // mapped that error, so the default send surfaced it as a 500.
+  //
+  // Before: INTERNAL_SERVER_ERROR. After: NOT_FOUND for either start mode.
+  it.each([true, false])(
+    'reports a deleted topic as NOT_FOUND (supersedeLiveRun=%s)',
+    async (supersedeLiveRun) => {
+      const [topic] = await serverDB
+        .insert(topics)
+        .values({ agentId, title: 'Gone', userId })
+        .returning();
+      await serverDB.delete(topics).where(eq(topics.id, topic.id));
+      const caller = aiAgentRouter.createCaller({ jwtPayload: { userId }, userId });
+
+      await expect(
+        caller.execAgent({
+          agentId,
+          appContext: { topicId: topic.id },
+          prompt: 'Hello',
+          supersedeLiveRun,
+        }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    },
+    20_000,
+  );
 });

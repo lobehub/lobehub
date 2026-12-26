@@ -40,8 +40,11 @@ const completion = {
 };
 
 describe('deviceToolCompletion', () => {
+  let infoSpy: ReturnType<typeof vi.spyOn>;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {});
   });
 
   it('resumes the parked operation with the device result', async () => {
@@ -118,6 +121,63 @@ describe('deviceToolCompletion', () => {
 
     // 5xx → the gateway answers `retry`; acknowledging would drop the only copy.
     expect(res.status).toBe(503);
+  });
+
+  it('rejects a completion whose tool message is gone so the device stops resending', async () => {
+    mockCompleteDeferredShell.mockResolvedValueOnce({
+      handled: false,
+      reason: 'placeholder_gone',
+    });
+
+    const res = await deviceToolCompletion(buildContext(completion));
+
+    // 4xx → the gateway answers `rejected`; a 5xx kept the device retrying a
+    // write that can never land.
+    expect(res.status).toBe(404);
+    await expect(res.json()).resolves.toMatchObject({ reason: 'placeholder_gone' });
+  });
+
+  it.each(['operation_gone', 'operation_ended', 'no_step_in_flight'])(
+    'rejects a completion nothing is waiting for any more (%s)',
+    async (wait) => {
+      mockCompleteDeferredShell.mockResolvedValueOnce({
+        handled: false,
+        reason: 'not_awaiting',
+        wait,
+      });
+
+      const res = await deviceToolCompletion(buildContext(completion));
+
+      // 4xx → the gateway answers `rejected`: the run ended, was interrupted, or
+      // has no step left that could park this call, so a resend can never land.
+      expect(res.status).toBe(404);
+      await expect(res.json()).resolves.toMatchObject({ reason: 'not_awaiting', wait });
+    },
+  );
+
+  it('logs which call a 503 or 404 was for, without the result', async () => {
+    mockCompleteDeferredShell
+      .mockResolvedValueOnce({ handled: false, reason: 'placeholder_missing' })
+      .mockResolvedValueOnce({ handled: false, reason: 'not_awaiting', wait: 'operation_ended' })
+      .mockResolvedValueOnce({ handled: false, reason: 'placeholder_gone' });
+
+    await deviceToolCompletion(buildContext(completion));
+    await deviceToolCompletion(buildContext(completion));
+    await deviceToolCompletion(buildContext(completion));
+
+    const lines = infoSpy.mock.calls.map(([line]: unknown[]) => String(line));
+    expect(lines).toEqual([
+      expect.stringContaining(
+        'status=503, operationId=op_1, toolCallId=call_1, reason=placeholder_missing',
+      ),
+      expect.stringContaining(
+        'status=404, operationId=op_1, toolCallId=call_1, reason=not_awaiting:operation_ended',
+      ),
+      expect.stringContaining(
+        'status=404, operationId=op_1, toolCallId=call_1, reason=placeholder_gone',
+      ),
+    ]);
+    for (const line of lines) expect(line).not.toContain('Command completed successfully.');
   });
 
   it('acknowledges a completion for a call that was never parked', async () => {

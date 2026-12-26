@@ -16,6 +16,7 @@
     "@lobechat/mcp-elicitation": "workspace:*",
     "@lobechat/types": "workspace:*",
     "https-proxy-agent": "^9.1.0",
+    "jose": "^6.2.8",
     "proxy-from-env": "^2.1.0",
     "ws": "^8.21.0"
   },

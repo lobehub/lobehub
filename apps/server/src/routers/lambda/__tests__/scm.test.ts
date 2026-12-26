@@ -473,7 +473,7 @@ describe('scmRouter', () => {
 
       mocks.listRepositories.mockRejectedValue(new Error('down'));
       await expect(caller({ userId }).listRepositories()).rejects.toMatchObject({
-        code: 'BAD_GATEWAY',
+        code: 'INTERNAL_SERVER_ERROR',
       });
     });
   });

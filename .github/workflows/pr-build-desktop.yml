@@ -479,15 +479,19 @@ jobs:
       - name: Generate PR Release Body
         id: pr_release_body
         uses: actions/github-script@v8
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BRANCH: ${{ github.head_ref }}
         with:
           result-encoding: string
           script: |
             const generateReleaseBody = require('${{ github.workspace }}/.github/scripts/pr-release-body.js');
 
             const body = generateReleaseBody({
-              version: "${{ needs.version.outputs.version }}",
-              prNumber: "${{ github.event.pull_request.number }}",
-              branch: "${{ github.head_ref }}"
+              version: process.env.VERSION,
+              prNumber: process.env.PR_NUMBER,
+              branch: process.env.BRANCH,
             });
 
             return body;

@@ -486,21 +486,6 @@ export class MessageLookupQueries extends MessageScope {
     return result[0];
   };
 
-  // Plain select builder instead of `db.query...findMany`: the relational
-  // query API re-qualifies raw SQL fragments to the outer table alias, which
-  // breaks the `topics`-referencing NOT EXISTS inside `notShareVisitorMessage`.
-  queryBySessionId = async (sessionId?: string | null) => {
-    const result = await this.db
-      .select()
-      .from(messages)
-      // Visitor messages have no sessionId, so the null-session (inbox) branch
-      // would otherwise sweep them in.
-      .where(and(this.ownership(), this.matchSession(sessionId), notShareVisitorMessage()))
-      .orderBy(asc(messages.createdAt));
-
-    return result as DBMessageItem[];
-  };
-
   /**
    * Literal, case-insensitive find over one topic's mainline (thread rows are
    * left out), oldest first: the order the conversation reads in. Tool results

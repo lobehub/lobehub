@@ -3,7 +3,6 @@ export { MemoryInspectors } from './Inspector';
 export {
   AddActivityMemoryInspector,
   AddContextMemoryInspector,
-  AddExperienceMemoryInspector,
   AddIdentityMemoryInspector,
   AddPreferenceMemoryInspector,
   QueryTaxonomyOptionsInspector,
@@ -22,7 +21,6 @@ export { MemoryRenders } from './Render';
 export {
   AddActivityMemoryStreaming,
   AddContextMemoryStreaming,
-  AddExperienceMemoryStreaming,
   AddIdentityMemoryStreaming,
   MemoryStreamings,
 } from './Streaming';
@@ -33,8 +31,6 @@ export {
   type ActivityMemoryCardProps,
   ContextMemoryCard,
   type ContextMemoryCardProps,
-  ExperienceMemoryCard,
-  type ExperienceMemoryCardProps,
   IdentityMemoryCard,
   type IdentityMemoryCardProps,
   RemovedIdentityCard,

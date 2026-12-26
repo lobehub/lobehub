@@ -51,7 +51,7 @@ const ResourceCategorySkeleton = ({ chrome = 'page' }: RouteSkeletonProps) => {
         {view === 'masonry' ? (
           <MasonryViewSkeleton columnCount={columnCount} />
         ) : (
-          <ListViewSkeleton showUploader={!pathname.startsWith('/resource')} />
+          <ListViewSkeleton isWorkspace={!pathname.startsWith('/resource')} />
         )}
       </Flexbox>
     </Flexbox>
