@@ -1,6 +1,6 @@
 import { getAgentPersistConfig } from '@lobechat/builtin-agents';
 import { INBOX_SESSION_ID } from '@lobechat/const';
-import { isPlatformAgentSlug } from '@lobechat/types';
+import { agentDisplayName, agentRenameField, isPlatformAgentSlug } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
 import pMap from 'p-map';
 
@@ -145,6 +145,17 @@ export const duplicate = async (
       )[0]
     : (sourceAgent.agencyConfig ?? null);
 
+  // A caller or platform can supply a title. A copied name would hide it.
+  const copyByName = !newTitle && !overrides?.title && agentRenameField(sourceAgent) === 'name';
+  const label = agentDisplayName(sourceAgent);
+  const suffix = ' (Copy)';
+  // Both columns are varchar(255). Count code points so the suffix fits.
+  const copyLabel = label
+    ? Array.from(label)
+        .slice(0, 255 - suffix.length)
+        .join('') + suffix
+    : 'Copy';
+
   // Create new agent with explicit include fields
   const [newAgent] = await ctx.db
     .insert(agents)
@@ -163,6 +174,7 @@ export const duplicate = async (
           description: sourceAgent.description,
           fewShots: sourceAgent.fewShots,
           model: sourceAgent.model,
+          name: copyByName ? copyLabel : null,
           openingMessage: sourceAgent.openingMessage,
           openingQuestions: sourceAgent.openingQuestions,
           params: sourceAgent.params,
@@ -184,7 +196,7 @@ export const duplicate = async (
 
           tags: sourceAgent.tags,
           // Metadata
-          title: newTitle || (sourceAgent.title ? `${sourceAgent.title} (Copy)` : 'Copy'),
+          title: newTitle || (copyByName ? sourceAgent.title : copyLabel),
           tts: sourceAgent.tts,
           ...overrides,
         },
