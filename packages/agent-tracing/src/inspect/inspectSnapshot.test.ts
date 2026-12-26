@@ -85,6 +85,68 @@ describe('inspectSnapshot', () => {
     });
   });
 
+  it('displays model parameters and actual function definitions even when only refs are present', () => {
+    const tools = [
+      { type: 'function', function: { name: 'readFile', description: 'Read a local fixture' } },
+    ];
+    const snap = snapshot([
+      {
+        loop: {},
+        contextEngine: {
+          inputRefs: { tools: 'tools', temperature: 'zero' },
+          outputRef: 'a',
+          pool: { tools, zero: 0, a: { refs: [] } },
+        },
+      },
+      {
+        loop: {},
+        contextEngine: {
+          inputRefs: { tools: 'tools', temperature: 'zero' },
+          outputRef: 'b',
+          pool: { b: { base: 'a', refs: [] } },
+        },
+      },
+    ]);
+    expect(
+      JSON.parse(inspectSnapshot(snap, { json: true, step: '1', payloadTools: true })),
+    ).toEqual({ payloadTools: tools });
+    expect(inspectSnapshot(snap, { step: '1', payloadTools: true })).toContain('readFile');
+    expect(inspectSnapshot(snap, { step: '1', payload: true })).toContain('"temperature":0');
+    expect(JSON.parse(inspectSnapshot(snap, { json: true, step: '1' })).context.payload).toEqual({
+      temperature: 0,
+      tools,
+    });
+    expect(snap.steps[1].context).toBeUndefined();
+  });
+
+  it('shows a step of the previous engine as it was recorded', () => {
+    const tools = [{ function: { name: 'search' }, type: 'function' }];
+    const input = { model: 'm', temperature: 1, toolsConfig: { tools: ['search'] } };
+    const later = {
+      context: { payload: { messageCount: 2 }, phase: 'tool_result' },
+      contextEngine: { input, output: [] },
+    };
+    const snap = snapshot([{ context: { payload: { tools }, phase: 'user_input' } }, later]);
+    const view = (opts: Parameters<typeof inspectSnapshot>[1]) =>
+      inspectSnapshot(snap, { ...opts, step: '1' });
+
+    expect(JSON.parse(view({ json: true }))).toMatchObject(later);
+    expect(JSON.parse(view({ json: true })).context).toEqual(later.context);
+    expect(JSON.parse(view({ json: true, payloadTools: true }))).toEqual({
+      toolsConfig: input.toolsConfig,
+    });
+    expect(view({ payloadTools: true })).not.toContain('LLM Payload Functions');
+    expect(view({ payload: true })).not.toMatch(/Generation parameters|LLM payload functions/);
+    expect(view({ context: true })).not.toContain('"tools"');
+  });
+
+  it('reads the leading number of a step', () => {
+    expect(JSON.parse(inspectSnapshot(snapshot([{}, {}]), { json: true, step: '1x' }))).toEqual(
+      expect.objectContaining({ stepIndex: 1 }),
+    );
+    expect(() => inspectSnapshot(snapshot([{}]), { step: 'x' })).toThrow(/Step NaN not found/);
+  });
+
   it('surfaces the payload tools recorded on the step', () => {
     const tools = [{ function: { name: 'search' }, type: 'function' }];
     const snap = snapshot([{ context: { payload: { tools }, phase: 'x' } }]);

@@ -24,6 +24,8 @@ import { afterTaskStats } from '../../../utils/requestScope';
 import { describeActiveAgentPhases, installAgentLoopMetrics } from './agentLoop';
 import { createEventLoopStalls, DEFAULT_STALL_THRESHOLD_MS } from './eventLoopStalls';
 import { createHttpRequestMetrics } from './httpRequests';
+import { installLoopBrowserMetrics } from './loopBrowser';
+import { installLoopHostMetrics } from './loopHost';
 import { createRouteClassifier, createTrpcProcedureReader } from './routeLabel';
 import { createSlowRequestLog, DEFAULT_SLOW_REQUEST_MS } from './slowRequests';
 import { type StallStackWatchdog, startStallStackWatchdog } from './stallStackWatchdog';
@@ -100,6 +102,8 @@ export const createServerMetrics = ({
         query: (_pool, _outcome, seconds) => slowRequests.record('db', seconds * 1000),
       })
     : undefined;
+  const uninstallLoopBrowserMetrics = installLoopBrowserMetrics(registers);
+  const uninstallLoopHostMetrics = installLoopHostMetrics(registers);
   let stackWatchdog: StallStackWatchdog | undefined;
   if (stallStackCaptureMs > 0) {
     try {
@@ -210,6 +214,8 @@ export const createServerMetrics = ({
     stop() {
       stalls.stop();
       uninstallAgentLoopMetrics();
+      uninstallLoopBrowserMetrics();
+      uninstallLoopHostMetrics();
       stopObservingPools?.();
       void stackWatchdog?.stop();
       registry.clear();

@@ -29,6 +29,16 @@ export const gatewayRunOperationMetadata = ({
 });
 
 /**
+ * Whether an op mirrors a Go turn on a thread.
+ *
+ * Use when:
+ * - Judging a run by what its topic row says. Such a turn never touches the row: it is marked on
+ *   the thread, and its own subscription finds out when it is over.
+ */
+export const isIndependentThreadRun = ({ context, metadata }: Operation): boolean =>
+  !!context.threadId && !!metadata.serverOperationId?.startsWith('op_go_');
+
+/**
  * Whether a hub `op_lifecycle` notice reports the end of a run the user stopped in this tab.
  *
  * Use when:

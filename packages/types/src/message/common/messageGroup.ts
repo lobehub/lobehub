@@ -45,6 +45,8 @@ export interface CompressionGroupMetadata {
    * the last question.
    */
   keepPosition?: boolean;
+  /** The run that wrote this summary, so a retry of its step can find it again. */
+  operationId?: string;
   originalMessageCount?: number;
 
   // Statistics

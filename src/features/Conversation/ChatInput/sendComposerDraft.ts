@@ -34,7 +34,10 @@ export interface ComposerSendDeps {
   gate: ReturnType<typeof createSendPreflightGate>;
   sendMessage: ConversationStore['sendMessage'];
   storeApi: {
-    getState: () => Pick<ConversationStore, 'commitScheduledSend' | 'context' | 'scheduledSendAt'>;
+    getState: () => Pick<
+      ConversationStore,
+      'commitScheduledSend' | 'context' | 'scheduledSendAt' | 'displayMessages'
+    >;
   };
 }
 
@@ -62,6 +65,7 @@ export const sendComposerDraft = async (
   }: Omit<Parameters<SendButtonHandler>[0], 'editor'>,
   { contextKey, gate, sendMessage, storeApi }: ComposerSendDeps,
 ) => {
+  const browserSubmittedAt = performance.now();
   // Get instant values from stores at trigger time
   const fileStore = useFileStore.getState();
   const uploadList = fileChatSelectors.chatUploadFileList(contextKey)(fileStore);
@@ -100,7 +104,11 @@ export const sendComposerDraft = async (
     // stays live meanwhile: the editor, the armed schedule and the open
     // conversation may all belong to a newer draft by the time this resumes.
     const editorData = getEditorData();
-    const { context: sendContext, scheduledSendAt } = storeApi.getState();
+    const { context: sendContext, scheduledSendAt, displayMessages } = storeApi.getState();
+    const branchAtSend =
+      sendContext.topicId && !sendContext.isNew && displayMessages?.length
+        ? { context: sendContext, displayMessages }
+        : undefined;
     const sendKey = messageMapKey(sendContext);
 
     // What this send may still take out of the composer after an await (see
@@ -127,7 +135,10 @@ export const sendComposerDraft = async (
       ? topicSelectors.getTopicById(sendContext.topicId)(chatState)
       : undefined;
     try {
-      await checkProjectExecution(topic, chatState.isGatewayModeEnabled(sendContext.agentId));
+      await checkProjectExecution(
+        topic,
+        chatState.isGatewayModeEnabled(sendContext.agentId, sendContext.topicId),
+      );
     } catch (error) {
       console.error('Project execution preflight failed', error);
       toast.error(error instanceof Error ? error.message : String(error));
@@ -182,7 +193,7 @@ export const sendComposerDraft = async (
         pageSelections,
         send: (files, { context: targetContext, messageId: optimisticId, signal }) =>
           sendUploadedTurn(
-            sendMessage,
+            (params) => sendMessage({ ...params, branchAtSend }),
             { ...turn, files },
             { context: targetContext, optimisticUserMessageId: optimisticId, signal },
           ),
@@ -213,6 +224,8 @@ export const sendComposerDraft = async (
 
     // Fire and forget - send with captured message
     await sendMessage({
+      branchAtSend,
+      browserSubmittedAt,
       contextSelections,
       ...(followUpMode && { followUpMode }),
       editorData,

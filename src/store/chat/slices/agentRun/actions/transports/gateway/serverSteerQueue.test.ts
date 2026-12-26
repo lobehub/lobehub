@@ -951,3 +951,50 @@ describe('withdrawQueuedMessage / reclaimServerQueuedMessages', () => {
     expect(get().drainQueuedMessages(key)).toHaveLength(1);
   });
 });
+
+describe('the server queue of a Go topic', () => {
+  const thread = { ...context, scope: 'thread' as const, threadId: 'thd-1' };
+
+  beforeEach(() => {
+    get().internal_dispatchTopic({
+      type: 'addTopic',
+      value: { id: 'tpc-1', metadata: { harness: 'go-v1' }, title: 't' } as any,
+    });
+  });
+
+  it('is also used by a thread, which has its own', async () => {
+    const list = vi
+      .spyOn(aiAgentService, 'listQueuedFollowUps')
+      .mockResolvedValue([pending('q1', { prompt: 'later' })]);
+
+    expect(canQueueOnServer(get, key, { context: thread, isGatewayRun: true })).toBe(true);
+    await restoreServerQueuedMessages(get, thread);
+
+    expect(list).toHaveBeenCalledWith({ threadId: 'thd-1', topicId: 'tpc-1' });
+    expect(queue()).toHaveLength(0);
+    expect(
+      get().queuedMessages[messageMapKey(thread)]?.[0].serverRequest?.appContext?.threadId,
+    ).toBe('thd-1');
+  });
+
+  it.each([
+    ['ended without taking them', false],
+    ['was stopped elsewhere', true],
+  ])('keeps the follow-ups and stops polling after the run %s', async (_label, stopped) => {
+    const { operationId } = startRun();
+    const list = vi.spyOn(aiAgentService, 'listQueuedFollowUps').mockResolvedValue([pending('q1')]);
+    const remove = vi.spyOn(aiAgentService, 'removeQueuedFollowUp');
+    get().enqueueMessage(key, queued('q1', { serverDelivery: 'server', serverRequest: request }));
+    watchServerQueue(get, key, context);
+
+    get().completeOperation(operationId);
+    if (stopped) get().updateOperationMetadata(operationId, { endedWithoutCompletion: true });
+    await vi.advanceTimersByTimeAsync(SERVER_QUEUE_POLL_MS * (stopped ? 2 : 25));
+
+    expect(remove).not.toHaveBeenCalled();
+    expect(queue()[0].serverDelivery).toBe('server');
+    const polls = list.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(SERVER_QUEUE_POLL_MS * 5);
+    expect(list).toHaveBeenCalledTimes(polls);
+  });
+});

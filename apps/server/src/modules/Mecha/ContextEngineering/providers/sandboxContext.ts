@@ -13,7 +13,7 @@ import {
 import type { ContextFactProviders } from '@lobechat/mecha';
 import type { RuntimeAdditionalContextFragment } from '@lobechat/types';
 
-import type { RuntimeExecutorContext } from '@/server/modules/AgentRuntime/context';
+import type { RuntimePromptContext } from '@/server/modules/AgentRuntime/context';
 import { redisService } from '@/server/services/redis';
 
 /**
@@ -299,7 +299,7 @@ export const createSandboxContextResolver = ({
   turn,
 }: {
   agentId?: string;
-  ctx: RuntimeExecutorContext;
+  ctx: RuntimePromptContext;
   now?: Date;
   state: AgentState;
   turn: SandboxContextTurn;

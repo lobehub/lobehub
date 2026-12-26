@@ -1,0 +1,450 @@
+// @vitest-environment node
+/**
+ * Sends the same conversations through the previous engine and through the Go
+ * engine, and compares what a model vendor receives, byte for byte.
+ *
+ * Needs Go, a PostgreSQL server and a Redis server:
+ *   LOOP_INTEROP_REDIS_URL=redis://127.0.0.1:6379/9 \
+ *   TEST_SERVER_DB=1 DATABASE_TEST_URL=postgres://... vitest run <this file>
+ */
+import { writeFileSync } from 'node:fs';
+import path from 'node:path';
+
+import { getTestDatabaseUrl, getTestDB } from '@lobechat/database/test-utils';
+import type { ContextFactProviders } from '@lobechat/mecha';
+import { and, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import {
+  agentOperations,
+  agents,
+  aiProviders,
+  messagePlugins,
+  messages,
+  topics,
+  users,
+} from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
+import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
+import type * as SandboxContext from '@/server/modules/Mecha/ContextEngineering/providers/sandboxContext';
+import { AiAgentService } from '@/server/services/aiAgent';
+
+import type * as Look from './look';
+import { basics, now, type Place, type Scenario, scenarios } from './scenarios.testHelper';
+import { openVendor } from './vendor.testHelper';
+import { openWorker } from './worker.testHelper';
+
+const { database, vendorPort } = await vi.hoisted(async () => {
+  process.env.KEY_VAULTS_SECRET = 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=';
+  // The stand-in for the vendors listens on this machine.
+  process.env.SSRF_ALLOW_PRIVATE_IP_ADDRESS = '1';
+  for (const name of ['ACCESS_KEY_ID', 'SECRET_ACCESS_KEY', 'BUCKET'])
+    process.env[`S3_${name}`] = 'parity';
+  const { createServer } = await import('node:net');
+  const vendorPort = await new Promise<number>((resolve) => {
+    const server = createServer().listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as { port: number };
+      server.close(() => resolve(port));
+    });
+  });
+  // The previous engine downloads what is at 127.0.0.1 itself, as the local
+  // file server of the desktop app. No deployment stores files there.
+  const url = `http://localhost:${vendorPort}`;
+  Object.assign(process.env, {
+    ANTHROPIC_ENABLE_INLINE_TOOLS: '1',
+    REDIS_PREFIX: `parity-${process.pid}-${Date.now()}`,
+    REDIS_URL: process.env.LOOP_INTEROP_REDIS_URL ?? '',
+    APP_URL: url,
+    DEVICE_GATEWAY_SERVICE_TOKEN: 'parity',
+    DEVICE_GATEWAY_URL: url,
+    S3_ENDPOINT: url,
+    S3_PUBLIC_DOMAIN: url,
+    S3_SET_ACL: '1',
+  });
+  return { database: { current: undefined as unknown }, vendorPort };
+});
+vi.mock('@/database/core/db-adaptor', () => ({
+  getServerDB: async () => database.current,
+  serverDB: undefined,
+}));
+
+/**
+ * What serves a model of LobeHub. It may write more in one step than the engines
+ * allow. They limit it only when the selected model has a card that says the same.
+ */
+const served: Record<string, string> = {
+  'auto': 'claude-opus-4-6',
+  'claude-opus-4-7': 'claude-opus-4-6',
+};
+const servedOf = (model: string) => served[model] ?? model;
+const serving = {
+  apiType: 'anthropic',
+  options: { baseURL: `http://localhost:${vendorPort}` } as {
+    baseURL: string;
+    defaultHeaders?: Record<string, string>;
+  },
+};
+vi.mock('@/business/server/agent-share/runtime', async () =>
+  (await import('./shareSlot.testHelper')).shareRuntimeSlot(),
+);
+vi.mock('@/business/server/agent-share/gate', async () =>
+  (await import('@/server/services/aiAgent/shareGate/testSlots')).shareGateSlot(),
+);
+vi.mock('@/business/server/resolveExecutionModel', () => ({
+  resolveExecutionModelId: async ({ model }: { model: string }) => servedOf(model),
+}));
+// The previous engine replaces the model and picks a channel in its runtime.
+vi.mock('@/business/server/model-runtime', () => ({
+  getBusinessModelRuntimeHooks: () => ({
+    beforeChat: async (payload: { model: string }) => {
+      payload.model = servedOf(payload.model);
+    },
+  }),
+}));
+vi.mock('@lobechat/business-model-runtime', async (original) => ({
+  ...(await original<object>()),
+  lobehubRouterRuntimeOptions: {
+    id: 'lobehub',
+    routers: async () => {
+      const { apiType, options } = serving;
+      return [{ apiType, options: { apiKey: 'sk-test-parity', ...options } }];
+    },
+  },
+}));
+// The new one is told the channel, and sends the request through a gateway.
+vi.mock('@/business/server/agent-run/loopModelRoute', () => ({
+  resolveBilledRoute: async ({ model, provider }: { model: string; provider: string }) => {
+    if (provider !== 'lobehub') return;
+    const { apiType, options } = serving;
+    return {
+      apiType,
+      billed: true,
+      channelId: 'channel',
+      model,
+      optionsJson: JSON.stringify(options),
+      provider,
+      revision: 'revision',
+      rewritesJson: '{}',
+      routerId: provider,
+    };
+  },
+}));
+
+/**
+ * How often an engine looked at the sandbox, and how often Go had the host look
+ * at it, list all anew, or find out what else the request shows.
+ */
+const looked = vi.hoisted(() => ({ asked: 0, relisted: 0, sandbox: 0, shown: 0 }));
+vi.mock('@/server/modules/Mecha/ContextEngineering/providers/sandboxContext', async (original) => {
+  const module = await original<typeof SandboxContext>();
+  return {
+    ...module,
+    createSandboxContextResolver: (
+      options: Parameters<typeof module.createSandboxContextResolver>[0],
+    ) => {
+      const resolver = module.createSandboxContextResolver(options);
+      return {
+        ...resolver,
+        wrap: ({ resolveSandboxPersistence, ...providers }: ContextFactProviders) =>
+          resolver.wrap({
+            ...providers,
+            // The query names no order. In another one the files are told again,
+            // by either engine, which would make a difference by chance.
+            listSandboxFiles: async (id) =>
+              ((await providers.listSandboxFiles?.(id)) ?? []).toSorted((a, b) =>
+                a.name.localeCompare(b.name),
+              ),
+            resolveSandboxPersistence: async () => {
+              looked.sandbox += 1;
+              return resolveSandboxPersistence?.();
+            },
+          }),
+      };
+    },
+  };
+});
+vi.mock('./look', async (original) => {
+  const { contextLooker } = await original<typeof Look>();
+  return {
+    contextLooker: (db: LobeChatDatabase): ReturnType<typeof contextLooker> => {
+      const look = contextLooker(db);
+      return async (turn, deployment) => {
+        const { facts, relist } = turn.look;
+        if (facts) looked.shown += 1;
+        if (relist) looked.relisted += 1;
+        else if (!facts) looked.asked += 1;
+        return look(turn, deployment);
+      };
+    },
+  };
+});
+
+const { LOOP_INTEROP_REDIS_URL: redisUrl } = process.env;
+
+/** IDs made on the way and times read from the clock differ from run to run. IDs are named by their order. */
+const comparable = (bodies: string[]) => {
+  const known = new Map<string, string>();
+  return bodies.map((body) =>
+    body
+      .replaceAll(
+        /\b(?:(op(?:_go)?|msg|skl|thd|tpc)_(?:[\w-]{8,}|\w{1,6}(?=\.image_))|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})/g,
+        (id, kind = 'uuid') => {
+          if (!known.has(id)) known.set(id, `${kind.slice(0, 2)}#${known.size}`);
+          return known.get(id)!;
+        },
+      )
+      // The address of a document ends with a random name.
+      .replaceAll(/(?<=\/docs\/)\w{16}\b/g, 'name')
+      .replaceAll(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|\+00:00)/g, (time) =>
+        // The messages of a scenario have fixed times.
+        time.startsWith('2026-03-04') ? time : 'now',
+      ),
+  );
+};
+
+const vendors = [
+  ['anthropic', 'claude-sonnet-4-5-20250929'],
+  ['openai', 'gpt-4o'],
+  ['openai', 'gpt-5'],
+  ['google', 'gemini-2.5-pro'],
+  ['deepseek', 'deepseek-chat'],
+] as const;
+
+type Route = readonly [provider: string, model: string];
+
+describe.skipIf(!redisUrl)('requests of both engines', () => {
+  let db: LobeChatDatabase;
+  let vendor: Awaited<ReturnType<typeof openVendor>>;
+  let worker: Awaited<ReturnType<typeof openWorker>>;
+
+  beforeAll(async () => {
+    db = await getTestDB();
+    database.current = db;
+    vendor = await openVendor(vendorPort);
+    worker = await openWorker({
+      databaseUrl: await getTestDatabaseUrl(),
+      db,
+      deviceUrl: vendor.url,
+      redisUrl: redisUrl!,
+    });
+  }, 300_000);
+
+  afterAll(() => {
+    worker?.close();
+    vendor?.close();
+  });
+
+  let runs = 0;
+  const run = async (
+    [provider, model]: Route,
+    scenarioOf: (place: Place) => Scenario,
+    engine: 'go-v1' | 'legacy',
+  ) => {
+    const unique = `${process.pid}x${Date.now().toString(36)}x${(runs += 1)}`;
+    const id = (name: string) => `${name}_${unique}`;
+    const [agentId, topicId, userId] = [id('agt'), id('tpc'), id('user')];
+    const place = { agentId, db, id, topicId, userId, vendor };
+    const scenario = scenarioOf(place);
+
+    await db.insert(users).values({ id: userId });
+    const vault = await KeyVaultsGateKeeper.initWithEnvKey();
+    await db.insert(aiProviders).values({
+      enabled: true,
+      id: provider,
+      keyVaults: await vault.encrypt(
+        JSON.stringify({ apiKey: 'sk-test-parity', baseURL: `${vendor.url}/v1` }),
+      ),
+      settings: {},
+      source: 'builtin',
+      userId,
+    });
+    await db.insert(agents).values({
+      chatConfig: {},
+      id: agentId,
+      model,
+      plugins: [],
+      provider,
+      systemRole: 'You answer in one sentence.',
+      title: 'Parity',
+      ...scenario.agent,
+      userId,
+    });
+    await db.insert(topics).values({
+      agentId,
+      createdAt: now,
+      id: topicId,
+      metadata: engine === 'go-v1' ? { harness: 'go-v1' } : {},
+      title: 'A conversation',
+      updatedAt: now,
+      userId,
+    });
+    vendor.devices.length = 0;
+    const prepared = await scenario.prepare?.();
+
+    vendor.plan(scenario.replies);
+    Object.assign(looked, { asked: 0, relisted: 0, sandbox: 0, shown: 0 });
+    const ids = { assistantMessageId: id('msg_answer'), userMessageId: id('msg_question') };
+    const sends = [
+      { clientIds: ids, ...scenario.send, ...prepared },
+      ...(scenario.next ? [scenario.next] : []),
+    ];
+    for (const send of sends) {
+      const { operationId } = await new AiAgentService(db, userId, scenario.service).execAgent({
+        agentId,
+        appContext: { topicId },
+        clientCapabilities: ['go-v1'],
+        interactiveStart: true,
+        prompt: 'How much is 6 times 7?',
+        sentAt: now,
+        trigger: 'chat',
+        userInterventionConfig: { approvalMode: 'headless' },
+        ...send,
+      });
+      expect(operationId.startsWith('op_go_')).toBe(engine === 'go-v1');
+      await vi.waitFor(
+        async () => {
+          const [operation] = await db
+            .select()
+            .from(agentOperations)
+            .where(eq(agentOperations.id, operationId));
+          if (['error', 'interrupted'].includes(operation.status))
+            throw new Error(`${operation.status}: ${JSON.stringify(operation.error)}`);
+          expect(operation.status).toBe('done');
+        },
+        { interval: 100, timeout: 30_000 },
+      );
+    }
+    const bodies = comparable(vendor.requests.map(({ body }) => body.replaceAll(`_${unique}`, '')));
+    expect(bodies).toHaveLength(scenario.replies.length);
+    // What the interface shows of an answer, and what usage is counted by.
+    const answers = await db
+      .select({
+        content: messages.content,
+        model: messages.model,
+        provider: messages.provider,
+        usage: messages.usage,
+      })
+      .from(messages)
+      .where(and(eq(messages.topicId, topicId), eq(messages.role, 'assistant')))
+      .orderBy(messages.createdAt, messages.id);
+    // What the interface shows of a tool.
+    const cards = await db
+      .select({
+        apiName: messagePlugins.apiName,
+        arguments: messagePlugins.arguments,
+        content: messages.content,
+        error: messagePlugins.error,
+        identifier: messagePlugins.identifier,
+        state: messagePlugins.state,
+        type: messagePlugins.type,
+      })
+      .from(messages)
+      .innerJoin(messagePlugins, eq(messagePlugins.id, messages.id))
+      .where(and(eq(messages.topicId, topicId), eq(messages.role, 'tool')));
+    return {
+      answers,
+      // By what they say: the IDs of calls that the vendor gave none are random.
+      cards: comparable(
+        cards.map((card) => JSON.stringify(card).replaceAll(`_${unique}`, '')).sort(),
+      ),
+      deviceCalls: scenario.replies
+        .flatMap(({ calls = [] }) => calls)
+        .filter(({ name }) => name.startsWith('lobe-local-system____')).length,
+      looked: { ...looked },
+      showing: scenario.showing,
+      summaries: scenario.summaries ?? 0,
+      requests: vendor.requests.map(({ path }, index) => ({ body: bodies[index], path })),
+    };
+  };
+
+  /** Both engines have to ask the same, for every request of the turn. */
+  const compare = async (route: Route, scenarioOf: (place: Place) => Scenario) => {
+    const expected = await run(route, scenarioOf, 'legacy');
+    worker.log.length = 0;
+    const actual = await run(route, scenarioOf, 'go-v1').catch((error) => {
+      throw new Error(`${error}\n${worker.log.join('')}`);
+    });
+    if (process.env.LOOP_INTEROP_DUMP)
+      writeFileSync(
+        path.join(
+          process.env.LOOP_INTEROP_DUMP,
+          `${expect.getState().currentTestName}.json`.replaceAll(/[^\w.]+/g, '-'),
+        ),
+        JSON.stringify(
+          { actual, asked: vendor.engineCalls, expected, log: worker.log.join('') },
+          null,
+          1,
+        ),
+      );
+    expect(actual).toEqual({ ...expected, looked: actual.looked });
+    // What the previous engine does not look at costs no question either.
+    const late = expected.showing === 'late' ? 1 : 0;
+    expect(actual.looked.sandbox - late).toBe(expected.looked.sandbox);
+    if (expected.looked.sandbox === 0) expect(actual.looked.asked).toBe(0);
+    // Nobody asks for what the model does not see.
+    if (expected.showing) expect(actual.looked.shown).toBeGreaterThan(0);
+    else expect(actual.looked.shown).toBe(0);
+    // Only a summary that a turn itself makes replaces what was listed.
+    expect(actual.looked.relisted).toBe(expected.summaries);
+    // The engine calls the device itself, once for each call of the model.
+    expect(vendor.engineCalls.filter((type) => type === 'dispatch')).toHaveLength(
+      actual.deviceCalls,
+    );
+    expect(worker.log.join('')).not.toMatch(/context differs|not delivered/);
+    return actual.requests;
+  };
+
+  describe.each(vendors.map((route) => [route.join(' '), route] as const))(
+    '%s',
+    { timeout: 120_000 },
+    (_route, route) => {
+      it.each(Object.entries(basics))('%s', async (_name, scenario) => {
+        await compare(route, scenario);
+      });
+    },
+  );
+
+  it.each(Object.entries(scenarios))('%s', { timeout: 120_000 }, async (_name, scenario) => {
+    await compare(vendors[0], scenario);
+  });
+
+  // A stored call has no signature, the call the model wrote has.
+  it.each(Object.entries(scenarios).filter(([name]) => name.includes('that is not stored')))(
+    'signed calls, %s',
+    { timeout: 120_000 },
+    async (_name, scenario) => {
+      await compare(['google', 'gemini-2.5-pro'], scenario);
+    },
+  );
+
+  describe.each(Object.keys(served))(
+    '%s served by another model',
+    { timeout: 120_000 },
+    (model) => {
+      it.each(Object.entries(basics))('%s', async (_name, scenario) => {
+        await compare(['lobehub', model], scenario);
+      });
+    },
+  );
+
+  // Only with a header and a switch, which production has, does a request declare
+  // tools where the model activated them.
+  describe('tools declared inside of the conversation', { timeout: 120_000 }, () => {
+    beforeAll(() => {
+      serving.options.defaultHeaders = { 'anthropic-beta': 'inline-tools-2026-09-15' };
+      served['claude-opus-4-7'] = 'claude-opus-4-8';
+    });
+    afterAll(() => {
+      delete serving.options.defaultHeaders;
+      served['claude-opus-4-7'] = 'claude-opus-4-6';
+    });
+
+    it.each(Object.entries(basics).filter(([name]) => name.includes('tool')))(
+      '%s',
+      async (_name, scenario) => {
+        const requests = await compare(['lobehub', 'claude-opus-4-7'], scenario);
+        expect(requests.some(({ body }) => body.includes('"tool_addition"'))).toBe(true);
+      },
+    );
+  });
+});

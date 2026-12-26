@@ -7,13 +7,7 @@ import type {
 } from '@lobechat/types';
 import { isManagedCloudDevice, isWakeableManagedDevice } from '@lobechat/types';
 import { createStaticStyles, cssVar, Flexbox, Icon } from '@lobehub/ui';
-import {
-  BoxIcon,
-  CloudIcon,
-  LaptopIcon,
-  MonitorOffIcon,
-  RouteIcon,
-} from 'lucide-react';
+import { BoxIcon, CloudIcon, LaptopIcon, MonitorOffIcon, RouteIcon } from 'lucide-react';
 import { memo } from 'react';
 
 import { ICON_SIZE } from '@/const/iconSize';

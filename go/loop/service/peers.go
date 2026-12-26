@@ -1,0 +1,154 @@
+package service
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+	"google.golang.org/protobuf/proto"
+
+	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+)
+
+const (
+	// peerTime is how long another worker may take to show a turn. What is
+	// saved is shown instead.
+	peerTime = time.Second
+	// mostView is the largest view that goes through Redis.
+	mostView = 4 << 20
+	// mostServed is how many questions one worker answers at once.
+	mostServed = 16
+)
+
+// Peers asks the worker that runs a turn for its view. The words of a reply
+// that is being written are nowhere else.
+type Peers struct {
+	db     *redis.Client
+	prefix string
+	worker string
+	views  Views
+	log    *slog.Logger
+
+	mu      sync.Mutex
+	waiting map[string]chan *loopv1.GetViewResponse
+}
+
+type question struct {
+	ID    string `json:"id"`
+	From  string `json:"from,omitempty"`
+	Turn  string `json:"turn,omitempty"`
+	Who   string `json:"who,omitempty"`
+	After uint64 `json:"after,omitempty"`
+	// Reply is set in the answer.
+	Reply []byte `json:"reply,omitempty"`
+}
+
+func NewPeers(db *redis.Client, deployment, worker string, views Views, log *slog.Logger) *Peers {
+	sum := sha256.Sum256([]byte(deployment))
+	return &Peers{db: db, prefix: "loop:peer:" + hex.EncodeToString(sum[:]) + ":", worker: worker, views: views, log: log, waiting: map[string]chan *loopv1.GetViewResponse{}}
+}
+
+// Run answers the others until ctx ends.
+func (p *Peers) Run(ctx context.Context) {
+	sub := p.db.Subscribe(ctx, p.prefix+p.worker)
+	defer sub.Close()
+	defer context.AfterFunc(ctx, func() { sub.Close() })()
+	slots := make(chan struct{}, mostServed)
+	for {
+		message, err := sub.ReceiveMessage(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			_ = pause(ctx, time.Second)
+			continue
+		}
+		q := question{}
+		if err = json.Unmarshal([]byte(message.Payload), &q); err != nil {
+			p.log.Warn("a question of another worker could not be read", "error", err)
+			continue
+		}
+		if q.From == "" {
+			p.answered(&q)
+			continue
+		}
+		select {
+		case slots <- struct{}{}:
+			go func() {
+				defer func() { <-slots }()
+				p.answer(ctx, &q)
+			}()
+		default: // The other shows what is saved.
+		}
+	}
+}
+
+func (p *Peers) answer(ctx context.Context, q *question) {
+	view := p.views.Read(q.Turn, q.Who, q.After)
+	if view == nil {
+		view = &loopv1.GetViewResponse{}
+	}
+	body, err := proto.Marshal(view)
+	if err != nil || len(body) > mostView {
+		body = nil
+	}
+	reply, _ := json.Marshal(question{ID: q.ID, Reply: body})
+	ctx, cancel := context.WithTimeout(ctx, peerTime)
+	defer cancel()
+	if err = p.db.Publish(ctx, p.prefix+q.From, reply).Err(); err != nil {
+		p.log.Warn("a view could not be sent to another worker", "error", err)
+	}
+}
+
+func (p *Peers) answered(q *question) {
+	p.mu.Lock()
+	waiting := p.waiting[q.ID]
+	delete(p.waiting, q.ID)
+	p.mu.Unlock()
+	if waiting == nil {
+		return
+	}
+	view := &loopv1.GetViewResponse{}
+	if err := proto.Unmarshal(q.Reply, view); err != nil {
+		view = &loopv1.GetViewResponse{}
+	}
+	waiting <- view
+}
+
+// Ask returns nil when the other does not answer or does not run the turn.
+func (p *Peers) Ask(ctx context.Context, worker, turn, visibility string, after uint64) *loopv1.GetViewResponse {
+	if worker == p.worker {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, peerTime)
+	defer cancel()
+	q := question{ID: rand.Text(), From: p.worker, Turn: turn, Who: visibility, After: after}
+	body, _ := json.Marshal(q)
+	reply := make(chan *loopv1.GetViewResponse, 1)
+	p.mu.Lock()
+	p.waiting[q.ID] = reply
+	p.mu.Unlock()
+	defer func() {
+		p.mu.Lock()
+		delete(p.waiting, q.ID)
+		p.mu.Unlock()
+	}()
+	if n, err := p.db.Publish(ctx, p.prefix+worker, body).Result(); err != nil || n == 0 {
+		return nil
+	}
+	select {
+	case <-ctx.Done():
+		return nil
+	case view := <-reply:
+		if !view.GetFound() {
+			return nil
+		}
+		return view
+	}
+}

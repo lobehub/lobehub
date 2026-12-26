@@ -1,6 +1,7 @@
 import type { ConversationContext } from '@lobechat/types';
 import debug from 'debug';
 
+import { usesGoHarness } from '@/helpers/agentHarness';
 import { aiAgentService, type QueuedFollowUpRequest } from '@/services/aiAgent';
 import { topicService } from '@/services/topic';
 import { topicSelectors } from '@/store/chat/selectors';
@@ -83,20 +84,28 @@ const surfaceOf = (request: QueuedFollowUpRequest) => ({
 const hasLocalRun = (get: Get, context: ConversationContext) =>
   operationSelectors.getRunningQueueBlockingOperationIds(context)(get()).length > 0;
 
+const isGoConversation = (get: Get, { agentId, topicId }: ConversationContext) =>
+  usesGoHarness(
+    agentId,
+    topicId,
+    topicId ? topicSelectors.getTopicById(topicId)(get())?.metadata?.harness : undefined,
+  );
+
 /**
  * Whether the server queue — one per user, topic and thread — is this
  * conversation's alone: an agent's own main conversation on an existing
  * topic. Group, group-member, page-document, builder, thread and shared
  * conversations split one topic into several message buckets the server
- * cannot tell apart, so they keep the client queue.
+ * cannot tell apart, so they keep the client queue. A thread of a Go topic
+ * runs its own turns and has its own queue.
  */
-const ownsTopicQueue = (context: ConversationContext): boolean =>
-  !!context.topicId &&
-  !context.threadId &&
-  !context.groupId &&
-  !context.agentShareId &&
-  !context.topicShareId &&
-  (!context.scope || context.scope === 'main');
+const ownsTopicQueue = (get: Get, context: ConversationContext): boolean => {
+  if (!context.topicId || context.groupId || context.agentShareId || context.topicShareId)
+    return false;
+  if (!context.scope || context.scope === 'main')
+    return !context.threadId || isGoConversation(get, context);
+  return context.scope === 'thread' && !!context.threadId && isGoConversation(get, context);
+};
 
 /**
  * Whether a send queued behind this conversation's run can be queued on the
@@ -110,7 +119,7 @@ export const canQueueOnServer = (
   params: { context: ConversationContext; isGatewayRun: boolean },
 ): boolean => {
   const { context, isGatewayRun } = params;
-  if (!isGatewayRun || !ownsTopicQueue(context)) return false;
+  if (!isGatewayRun || !ownsTopicQueue(get, context)) return false;
 
   return !queueOf(get, contextKey).some(isClientHeldQueuedMessage);
 };
@@ -454,11 +463,22 @@ export const watchServerQueue = (get: Get, contextKey: string, context: Conversa
     const stopped =
       operationSelectors.getIdleQueueHost(context)(get())?.metadata.endedWithoutCompletion;
     if (stopped || ticksWithoutRun >= ORPHANED_QUEUE_TICKS) {
-      await reclaimServerQueuedMessages(get, contextKey);
-      // One still on its way stays the server's until it lands or comes back.
-      if (!queueOf(get, contextKey).some((message) => message.serverDelivery === 'server')) {
-        watchers.delete(contextKey);
-        return;
+      if (isGoConversation(get, context)) {
+        // They stay on the server, where every tab can still edit them.
+        const unsettled = queueOf(get, contextKey).some(
+          (item) => item.serverUnconfirmed || item.serverDelivering,
+        );
+        if (!failures && !unsettled) {
+          watchers.delete(contextKey);
+          return;
+        }
+      } else {
+        await reclaimServerQueuedMessages(get, contextKey);
+        // One still on its way stays the server's until it lands or comes back.
+        if (!queueOf(get, contextKey).some((message) => message.serverDelivery === 'server')) {
+          watchers.delete(contextKey);
+          return;
+        }
       }
     }
 
@@ -469,7 +489,7 @@ export const watchServerQueue = (get: Get, contextKey: string, context: Conversa
 };
 
 /** Read the queue, retrying with backoff: a failed read is unknown, not empty. */
-const listWithRetry = async (surface: { threadId: null; topicId: string }) => {
+const listWithRetry = async (surface: { threadId: string | null; topicId: string }) => {
   for (let attempt = 0; attempt < RESTORE_ATTEMPTS; attempt++) {
     try {
       return await aiAgentService.listQueuedFollowUps(surface);
@@ -495,9 +515,9 @@ export const restoreServerQueuedMessages = async (
   const { agentId, topicId } = context;
   // Not gated on Gateway mode being on now: entries accepted while it was stay
   // up to a day and must remain visible and withdrawable after it is turned off.
-  if (!agentId || !topicId || !ownsTopicQueue(context)) return;
+  if (!agentId || !topicId || !ownsTopicQueue(get, context)) return;
 
-  const surface = { threadId: null, topicId };
+  const surface = { threadId: context.threadId ?? null, topicId };
   const pending = await listWithRetry(surface);
   if (pending.length === 0) return;
 
@@ -523,7 +543,7 @@ export const restoreServerQueuedMessages = async (
       ...(entry.delivering && { serverDelivering: true }),
       serverRequest: {
         agentId,
-        appContext: { threadId: null, topicId },
+        appContext: surface,
         fileIds: entry.fileIds ?? undefined,
         mentionedAgents: entry.mentionedAgents ?? undefined,
         prompt: entry.prompt,

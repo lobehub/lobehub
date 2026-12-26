@@ -82,6 +82,25 @@ beforeEach(() => {
 });
 
 describe('sendComposerDraft while project preflight is pending (#20824)', () => {
+  it('captures the selected branch before an async directory check', async () => {
+    const release = holdPreflight();
+    const { deps, sendMessage, state } = createComposer(topicA);
+    const original = {
+      id: 'original',
+      role: 'assistant',
+      topicId: topicA.topicId,
+    };
+    const other = { ...original, id: 'other' };
+    Object.assign(state, { displayMessages: [original] });
+    const sending = sendComposerDraft(createEditor('reply', {}).handlers, deps as any);
+    Object.assign(state, { displayMessages: [other] });
+    release();
+    await sending;
+    expect(sendMessage.mock.calls[0][0]).toMatchObject({
+      branchAtSend: { context: topicA, displayMessages: [original] },
+    });
+  });
+
   /**
    * @example Send "Original message", then keep typing before the directory check returns.
    */

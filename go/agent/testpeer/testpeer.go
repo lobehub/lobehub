@@ -1,0 +1,200 @@
+// Package testpeer runs a gateway Worker of LobeHub on this machine, for tests
+// that need the real peer of a bridge. It never uses the deployment
+// configuration, secrets or routes of a checkout.
+package testpeer
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/base64"
+	"encoding/json"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+
+	"github.com/lobehub/lobehub/go/agent/bridge"
+)
+
+// Fixtures is the directory that holds the checkouts `agent-gateway` and
+// `device-gateway` with their dependencies installed. Without one the test is
+// skipped.
+func Fixtures(t *testing.T) string {
+	t.Helper()
+	root := os.Getenv("LOOP_GATEWAY_FIXTURES")
+	if root == "" {
+		t.Skip("set LOOP_GATEWAY_FIXTURES to a directory of trusted, installed gateway checkouts")
+	}
+	root, err := filepath.Abs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+// Users signs the tokens that people log in with.
+type Users struct{ key *rsa.PrivateKey }
+
+func NewUsers(t *testing.T) Users {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Users{key}
+}
+
+// Token is what the desktop app and `lh login` hold.
+func (u Users) Token(t *testing.T, user string) string {
+	t.Helper()
+	now := time.Now()
+	token, err := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+		"sub": user, "aud": "urn:lobehub:chat", "client_id": "lobehub-desktop", "scope": "openid profile",
+		"iat": now.Unix(), "exp": now.Add(10 * time.Minute).Unix(),
+	}).SignedString(u.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return token
+}
+
+func (u Users) keys() string {
+	if u.key == nil {
+		return `{"keys":[]}`
+	}
+	raw, _ := json.Marshal(map[string]any{"keys": []map[string]string{{
+		"alg": "RS256", "kty": "RSA", "e": "AQAB", "n": base64.RawURLEncoding.EncodeToString(u.key.N.Bytes()),
+	}}})
+	return string(raw)
+}
+
+type Options struct {
+	Role  string // agent or device
+	Users Users
+	// TicketSecret signs the tickets of the agent gateway.
+	TicketSecret string
+	// Dir keeps the storage between two starts.
+	Dir     string
+	Version uint64
+	// LobeHub is where the device gateway sends late results.
+	LobeHub string
+	// Addr is where to listen. It is a free port by default.
+	Addr string
+}
+
+// Peer is a running gateway.
+type Peer struct {
+	bridge.Config
+	// ServiceToken lets LobeHub Server call the gateway without the bridge.
+	ServiceToken string
+	ReceiptToken string
+	Addr         string
+	Stop         func()
+}
+
+func secret() string { return rand.Text() + rand.Text() }
+
+// Start runs the gateway until the test ends.
+func Start(t *testing.T, o Options) *Peer {
+	t.Helper()
+	dir := filepath.Join(Fixtures(t), o.Role+"-gateway")
+	if o.Dir == "" {
+		o.Dir = t.TempDir()
+	}
+	if o.LobeHub == "" {
+		o.LobeHub = "http://127.0.0.1:1"
+	}
+	if o.TicketSecret == "" {
+		o.TicketSecret = secret()
+	}
+	if o.Addr == "" {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		o.Addr = listener.Addr().String()
+		listener.Close()
+	}
+	config, err := os.ReadFile(filepath.Join(dir, "test", "loop-fixture.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Date       string          `json:"compatibility_date"`
+		Objects    json.RawMessage `json:"durable_objects"`
+		Migrations json.RawMessage `json:"migrations"`
+	}
+	if err = json.Unmarshal(config, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	peer := &Peer{
+		Config:       bridge.Config{URL: "ws://" + o.Addr, Role: o.Role, Token: secret(), Version: max(1, o.Version), Idle: 250 * time.Millisecond},
+		ServiceToken: secret(), ReceiptToken: secret(), Addr: o.Addr,
+	}
+	role := "LOOP_" + strings.ToUpper(o.Role)
+	raw, err := json.Marshal(map[string]any{
+		"name": "loop-test-" + o.Role, "main": filepath.Join(dir, "src", "index.ts"),
+		"compatibility_date": fixture.Date, "durable_objects": fixture.Objects, "migrations": fixture.Migrations,
+		"vars": map[string]string{
+			role + "_BRIDGE_TOKEN": peer.Token, role + "_BRIDGE_VERSION": strconv.FormatUint(peer.Version, 10),
+			"SERVICE_TOKEN": peer.ServiceToken, "ADMIN_TOKEN": secret(), "LOOP_GATEWAY_JWT_SECRET": o.TicketSecret,
+			"LOOP_DEVICE_RECEIPT_TOKEN": peer.ReceiptToken, "LOOP_DEVICE_RECEIPT_URL": o.LobeHub + "/api/agent/device-tool-completion",
+			"LOBE_API_BASE_URL": "http://127.0.0.1:1", "JWKS_PUBLIC_KEY": o.Users.keys(),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(o.Dir, "wrangler.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := net.SplitHostPort(o.Addr)
+	cmd := exec.Command(filepath.Join(dir, "node_modules", ".bin", "wrangler"), "dev", "--local", "--config", "wrangler.json", "--ip", "127.0.0.1", "--port", port, "--inspector-port", "0", "--log-level", "error")
+	cmd.Dir = o.Dir
+	cmd.Env = []string{"CI=true", "HOME=" + o.Dir, "PATH=" + os.Getenv("PATH"), "WRANGLER_SEND_METRICS=false"}
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	if err = cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(done) }()
+	peer.Stop = func() {
+		_ = cmd.Process.Signal(os.Interrupt)
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			_ = cmd.Process.Kill()
+			<-done
+		}
+	}
+	t.Cleanup(peer.Stop)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	for {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+o.Addr+"/health", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if response, err := http.DefaultClient.Do(request); err == nil {
+			response.Body.Close()
+			if response.StatusCode == http.StatusOK {
+				return peer
+			}
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("the %s gateway did not become ready", o.Role)
+		case <-done:
+			t.Fatalf("the %s gateway stopped", o.Role)
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}

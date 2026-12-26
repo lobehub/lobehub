@@ -1,0 +1,94 @@
+name: Go Loop CI
+
+# The gateway and the agent loop. Their tests need Redis as well, and take
+# longer than those of the other Go services.
+on:
+  push:
+    branches:
+      - main
+      - canary
+    paths: &paths
+      - '.github/workflows/go-loop.yml'
+      - 'go/agent/**'
+      - 'go/caller/**'
+      - 'go/cmd/**'
+      - 'go/gateway/**'
+      - 'go/gen/lobehub/loop/**'
+      - 'go/loop/**'
+      - 'go/testdb/**'
+      - 'go/.dockerignore'
+      - 'go/Dockerfile'
+      - 'go/go.mod'
+      - 'go/go.sum'
+      - 'packages/database/migrations/**'
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # As in the images: a build without cgo fails when the tag is missing.
+  GOFLAGS: -tags=nodynamic
+  GO_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+  GO_TEST_REDIS_URL: redis://localhost:6379
+
+jobs:
+  test:
+    name: Go Loop Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: postgres
+        # Every test gets a copy of the database.
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10 --tmpfs /var/lib/postgresql/data:rw,size=4g
+        ports:
+          - 5432:5432
+    defaults:
+      run:
+        working-directory: go
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+
+      # A service container cannot be given these options.
+      - name: Start Redis
+        run: >-
+          docker run --detach --publish 127.0.0.1:6379:6379 redis:7-alpine redis-server --save "" --appendonly yes --appendfsync always --maxmemory-policy noeviction
+
+      # Two packages at a time: more slow each other down until tests with a time limit fail.
+      - name: Test
+        run: go test -race -count=1 -p 2 -timeout 30m ./agent/... ./cmd/... ./gateway/... ./loop/...
+
+      # With the large images, which take too long above.
+      - name: Test all pictures
+        run: go test -count=1 ./loop/picture
+
+  images:
+    name: Go Loop Images
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [gateway, watchdog, worker]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build
+        run: docker build --target ${{ matrix.target }} go

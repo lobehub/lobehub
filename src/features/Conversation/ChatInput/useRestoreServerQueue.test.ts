@@ -1,6 +1,8 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useChatStore } from '@/store/chat';
+
 import { useRestoreServerQueue } from './useRestoreServerQueue';
 
 const { restoreServerQueuedMessages } = vi.hoisted(() => ({
@@ -42,5 +44,17 @@ describe('useRestoreServerQueue', () => {
     renderHook(() => useRestoreServerQueue({ agentId: 'agt-1', topicId: null }, true));
     renderHook(() => useRestoreServerQueue({ agentId: 'agt-1', topicId: 'tpc-1' }, false));
     expect(restoreServerQueuedMessages).not.toHaveBeenCalled();
+  });
+
+  it('reads the queue of a thread in a Go topic', () => {
+    useChatStore.setState({
+      topicDetailMap: { 'tpc-go': { id: 'tpc-go', metadata: { harness: 'go-v1' } } as any },
+    });
+    const context = { agentId: 'agt-1', threadId: 'thd-1', topicId: 'tpc-go' };
+    renderHook(() => useRestoreServerQueue(context, true));
+    expect(restoreServerQueuedMessages).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Function),
+      context,
+    );
   });
 });

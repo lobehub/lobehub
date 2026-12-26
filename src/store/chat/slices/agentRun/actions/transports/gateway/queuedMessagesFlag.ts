@@ -84,6 +84,7 @@ export const syncQueuedMessagesFlag = (get: () => ChatStore, contextKey: string)
     if (
       !operation ||
       !serverOperationId ||
+      serverOperationId.startsWith('op_go_') ||
       operation.type !== 'execServerAgentRuntime' ||
       operation.status !== 'running'
     )

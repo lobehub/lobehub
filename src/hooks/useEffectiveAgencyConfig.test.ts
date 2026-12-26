@@ -46,6 +46,7 @@ const topicState = vi.hoisted(() => ({
         agentId?: string;
         metadata?: {
           boundDeviceId?: string;
+          harness?: 'go-v1';
           projectSandboxFallback?: boolean;
           workingDirectory?: string;
         };
@@ -500,6 +501,17 @@ describe('useEffectiveAgencyConfig', () => {
         boundDeviceId: 'laptop',
         executionTarget: 'device',
       });
+    });
+
+    it('binds the only online own device of a Go topic with Gateway Mode off', () => {
+      constState.gatewayMode = false;
+      setupStores({ agencyConfig: {} });
+      setDevices([device('laptop')]);
+      topicState.topic = { metadata: { harness: 'go-v1' } };
+
+      const { result } = renderHook(() => useEffectiveAgencyConfig('agent-1'));
+
+      expect(result.current.agencyConfig?.boundDeviceId).toBe('laptop');
     });
 
     it('leaves the target unset when no own device is online', () => {

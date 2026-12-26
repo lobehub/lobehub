@@ -413,7 +413,7 @@ export class ServerToolTransport implements ToolTransport {
             }),
           {
             isInterrupted: () => isOperationInterrupted(this.ctx),
-            maxRetries: TOOL_MAX_RETRIES,
+            maxRetries: this.maxRetries,
             onRetry: ({ attempt, kind, maxAttempts }) =>
               log(
                 '[%s] Tool %s failed with kind=%s (attempt %d/%d), retrying ...',

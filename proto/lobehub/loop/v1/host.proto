@@ -1,0 +1,141 @@
+syntax = "proto3";
+
+package lobehub.loop.v1;
+
+import "lobehub/loop/v1/input.proto";
+import "lobehub/loop/v1/signal.proto";
+
+// Go -> LobeHub Server.
+service HostService {
+  // Runs one tool that is not a device tool and changes no turn state. A lost
+  // connection never cancels it: the result then arrives as a tool_result
+  // signal.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc ExecuteTool(ExecuteToolRequest) returns (stream ExecuteToolEvent);
+  // Acknowledged only after the host finished or durably queued its work.
+  // Go also stores the events under this name.
+  // buf:lint:ignore RPC_REQUEST_STANDARD_NAME
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc OnTurnEvent(TurnEvent) returns (TurnEventAck);
+}
+
+message ExecuteToolRequest {
+  string dispatch_id = 1;
+  string turn_id = 2;
+  TurnScope scope = 3;
+  uint32 step_index = 4;
+  string assistant_message_id = 5;
+  string tool_message_id = 6;
+  string tool_call_id = 7;
+  string identifier = 8;
+  string api_name = 9;
+  string arguments_json = 10;
+  string source = 11;
+  // Definition of a tool that is not in the catalog.
+  string manifest_json = 12;
+  int64 deadline_ms = 13;
+  // Run facts tools read, such as the activated skills and working directory.
+  string runtime_json = 14;
+  // Continues a deferred call with what the host returned for it.
+  bytes continuation = 15;
+  string answer_json = 16;
+  uint64 epoch = 17;
+}
+
+message ExecuteToolEvent {
+  oneof kind {
+    // Sent before the tool starts. Without it the call may be sent again.
+    Accepted accepted = 1;
+    Progress progress = 2;
+    ToolResult result = 3;
+    Deferred deferred = 4;
+  }
+}
+
+message Accepted {}
+
+message Progress {
+  // Shown to the user only.
+  string content = 1;
+  // A call made by running code, reported before it starts and when it ends.
+  string child_call_json = 2;
+}
+
+message Deferred {
+  // child, input, remote or approval.
+  string reason = 1;
+  // Encrypted by the host. Go stores and returns it unread.
+  bytes continuation = 2;
+  int64 next_check_ms = 3;
+  // The question for the user, or the nested call to approve.
+  string request_json = 4;
+  string child_turn_id = 5;
+}
+
+message TurnEvent {
+  string event_id = 1;
+  string turn_id = 2;
+  TurnScope scope = 3;
+  uint64 epoch = 4;
+  int64 occurred_at_ms = 5;
+  oneof kind {
+    ApprovalRequested approval_requested = 6;
+    Parked parked = 7;
+    Resumed resumed = 8;
+    ToolCancelled tool_cancelled = 9;
+    Finished finished = 10;
+    StepCompleted step_completed = 11;
+  }
+}
+
+message TurnEventAck {}
+
+message ApprovalRequested {
+  string assistant_message_id = 1;
+  repeated string tool_message_ids = 2;
+  // In force when the calls were held.
+  Approval approval = 3;
+  // One of the calls names an API that no definition of the turn has.
+  bool unknown_api = 4;
+}
+
+message Parked {
+  string park_id = 1;
+  // waiting_for_human, waiting_for_async_tool or waiting_for_client.
+  string status = 2;
+}
+
+message Resumed {
+  string park_id = 1;
+}
+
+message ToolCancelled {
+  repeated string dispatch_ids = 1;
+  string reason = 2;
+}
+
+message Finished {
+  // The status and completion reason stored on the operation.
+  string status = 1;
+  string reason = 2;
+  string error_json = 3;
+  string final_message_id = 4;
+  uint64 history_rev = 5;
+  int64 elapsed_ms = 6;
+  // Not adopted, in the order they were sent.
+  repeated Steer steers = 7;
+  // The entry that asked the turn to finish early, if it did.
+  string finish_early_entry_id = 8;
+  repeated string pending_tool_message_ids = 9;
+}
+
+// Only sent when the start asked for it.
+message StepCompleted {
+  uint32 step_index = 1;
+  // Whether the run goes on, and the status the previous engine's state had.
+  bool should_continue = 2;
+  string status = 3;
+  // What the afterStep hooks of the previous engine got about the step: its
+  // presentation and the totals of the run.
+  string presentation_json = 4;
+}

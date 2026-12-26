@@ -2,12 +2,12 @@ import type { AiModelReasoningConfig } from 'model-bank';
 import { AiModelReasoningConfigWriteSchema } from 'model-bank/aiModel';
 import { z } from 'zod';
 
+import type { AgentHarness } from '../agent/chatConfig';
 import type { HeterogeneousRuntimeConfigField } from '../agent/heterogeneousRuntimeConfig';
 import type {
   HeterogeneousReasoningEffort,
   HeterogeneousSpeedMode,
 } from '../agent/heteroSelectorCapabilities';
-import type { SerializedAgentHook } from '../agentHook';
 import type { ChannelRunTopicSource } from '../channelRunTopic';
 import type { WorkingDirConfig } from '../device';
 import { workingDirConfigSchema } from '../device';
@@ -22,6 +22,7 @@ import type { OnboardingTaskRecommendationSession } from '../user/onboardingTask
 import type { TopicPullRequestsMeta } from '../work';
 import type { ChatTopicBotContext } from './botContext';
 import type { TopicCredentialAllowances, TopicCredentialRequest } from './credentialRequest';
+import type { TopicRunningOperation } from './runningOperation';
 
 export type ShareVisibility = 'private' | 'link';
 
@@ -246,6 +247,8 @@ export interface ChatTopicMetadata {
   evalHistoryTailMessageId?: string;
   /** Immutable initial Memory hashes keyed by run/topic/thread attempt ID, including empty fixtures. */
   evalMemoryFixtures?: Record<string, string>;
+  /** Owner of future sends. A topic may move from legacy to go-v1 only. */
+  harness?: AgentHarness;
   /**
    * Scoped pointer to the currently active assistant message for a running
    * heterogeneous agent operation. Includes `operationId` so cold-start
@@ -458,58 +461,7 @@ export interface ChatTopicMetadata {
    * Set when agent execution starts, cleared when it completes/fails.
    * Used to reconnect WebSocket after page reload.
    */
-  runningOperation?: {
-    assistantMessageId: string;
-    childOperations?: Array<{
-      assistantMessageId: string;
-      deviceId?: string;
-      deviceUserId?: string;
-      deviceWorkspaceId?: string;
-      heteroType?: string | null;
-      hooks?: SerializedAgentHook[];
-      operationId: string;
-      orchestrationRole?: 'supervisor' | 'member';
-      scope?: string;
-      threadId?: string | null;
-    }>;
-    /** Device selected for a notify-based platform task. */
-    deviceId?: string;
-    /** Personal-device owner used to route dispatch and cancellation through the same principal. */
-    deviceUserId?: string;
-    /** Workspace principal used for a workspace-enrolled device. */
-    deviceWorkspaceId?: string;
-    /** Notify-based platform type used to select the cancellation protocol. */
-    heteroType?: string | null;
-    /**
-     * Serialized lifecycle hooks (onComplete / onError) registered for this run.
-     *
-     * Persisted so the heterogeneous-agent terminal path can fire them through
-     * the same `hookDispatcher` the normal LLM runtime uses, instead of a
-     * bespoke single-webhook callback. Read by every hetero terminal site —
-     * the CLI exit (`aiAgent.heteroFinish`), the remote-agent `agentNotify`
-     * done signal, and a synchronous dispatch failure — so the task lifecycle
-     * (`onTopicComplete`) and IM bot completion callbacks fire uniformly.
-     *
-     * Only hooks carrying a webhook config are serializable (handler closures
-     * can't cross a process boundary); queue mode delivers these webhooks while
-     * local mode dispatches the in-memory handlers registered at dispatch time.
-     */
-    hooks?: SerializedAgentHook[];
-    operationId: string;
-    orchestrationRole?: 'supervisor' | 'member';
-    scope?: string;
-    /**
-     * When this run claimed the topic, as an ISO string. This marker gates every
-     * background existing-topic start (`TopicModel.tryReserveTaskCallback`), so
-     * without a liveness stamp a run that dies before clearing it holds the
-     * topic hostage forever.
-     *
-     * Optional for back-compat: markers written before this field existed carry
-     * no stamp and cannot be proven live.
-     */
-    startedAt?: string;
-    threadId?: string | null;
-  } | null;
+  runningOperation?: TopicRunningOperation | null;
   /**
    * When the current run claimed this topic, as an ISO string. Stamped by the
    * server whenever a status write moves the topic into `running` (see
@@ -811,6 +763,8 @@ export const parseTopicScheduledRun = (raw: unknown): TopicScheduledRun | null =
 
 export const chatTopicMetadataUpdateSchema = z.object({
   boundDeviceId: z.string().optional(),
+  /** A topic may opt in exactly once. No update can undo the binding. */
+  harness: z.literal('go-v1').optional(),
   heteroEffort: z
     .custom<HeterogeneousReasoningEffort>((value) => typeof value === 'string')
     .optional(),

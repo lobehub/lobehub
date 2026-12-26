@@ -21,6 +21,9 @@ export interface AgentInterventionContext {
 export type AgentInterventionFamily = 'agent' | 'mcp';
 
 export const agentInterventionSources = ['runtime', 'heterogeneous'] as const;
+export type StandardSource = (typeof agentInterventionSources)[number];
+export const isStandardSource = (source: string): source is StandardSource =>
+  agentInterventionSources.some((allowed) => allowed === source);
 
 export const familyFilter = (
   column: typeof agentInterventions.source | typeof agentInterventionResolutions.source,

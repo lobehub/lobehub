@@ -1,0 +1,167 @@
+package upstream
+
+import (
+	"context"
+	"io"
+	"math"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"google.golang.org/protobuf/encoding/protojson"
+
+	"github.com/lobehub/lobehub/go/agent/js"
+	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/loop/engine"
+	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/loop/rules"
+)
+
+const (
+	// gatewayHeader marks an answer of the gateway itself.
+	gatewayHeader = "Loop-Gateway"
+	// These name the channel of a request, and in an answer the one that gave it.
+	routerHeader  = "Loop-Router-Id"
+	channelHeader = "Loop-Channel-Id"
+	// moves is how many other routes one call accepts. More means the two sides
+	// do not agree on what a revision is.
+	moves = 5
+)
+
+// billed sends a request the deployment pays for through its model gateway.
+func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit func(provider.Event) error) (*provider.Completion, error) {
+	if u.HostURL == "" {
+		return nil, misfit("this server has no model gateway")
+	}
+	asked := request.Route
+	key := strings.Join([]string{request.Turn, asked.GetProvider(), asked.GetModel(), asked.GetChannelId(), asked.GetRevision()}, "\x00")
+	route, moved := u.moved.get(key)
+	if !moved {
+		route = asked
+	}
+	for range moves {
+		ch, err := u.prepare(ctx, request, route)
+		if err != nil {
+			return nil, err
+		}
+		converted, err := u.convert(ctx, request, ch)
+		if err != nil {
+			return nil, err
+		}
+		next, err := u.gatewayRequest(ctx, request, route, converted)
+		if err != nil {
+			return nil, err
+		}
+		answer, err := u.web.do(ctx, u.web.host, converted.Client, next)
+		if err != nil {
+			return nil, u.unanswered(ctx, ch, converted, err)
+		}
+		kind := answer.Header.Get(gatewayHeader)
+		if kind == "" {
+			defer func() { _ = answer.Body.Close() }()
+			options := u.reading(request, ch)
+			// The gateway goes on with the next channel by itself when the body suits it.
+			if _, named := answer.Header[channelHeader]; named {
+				options.Served = &provider.Channel{RouterID: answer.Header.Get(routerHeader), ID: answer.Header.Get(channelHeader)}
+			}
+			return converted.Read(ctx, answer, options, emit)
+		}
+		text, err := io.ReadAll(io.LimitReader(answer.Body, 16<<20))
+		_ = answer.Body.Close()
+		if err != nil {
+			return nil, u.unanswered(ctx, ch, converted, plain(err))
+		}
+		value, _ := js.Parse(string(text))
+		said := js.AsObject(value)
+		if kind != "route" {
+			return nil, refusal(said, answer.StatusCode)
+		}
+		route = &loopv1.ModelRoute{}
+		if err := protojson.Unmarshal(js.Stringify(said.Get("route")), route); err != nil || said.Get("route") == nil {
+			return nil, misfit("the model gateway answered with a route this version does not know")
+		}
+		u.moved.put(key, route, 1)
+	}
+	return nil, misfit("the model gateway named another route %d times", moves)
+}
+
+// refusal is an error the deployment threw before it asked a vendor.
+func refusal(said *js.Object, status int) error {
+	kind := js.AsString(said.Get("errorType"))
+	if number, ok := said.Get("errorType").(float64); ok {
+		// Old kinds are the status of an answer.
+		kind = js.String(number)
+	}
+	if kind == "" {
+		kind = "AgentRuntimeError"
+		said = js.Obj("error", js.Obj("message", "The model gateway refused the request without a reason"), "errorType", kind)
+	}
+	message := js.AsString(js.AsObject(said.Get("error")).Get("message"))
+	if message == "" {
+		message = kind
+	}
+	return &provider.Failure{Type: kind, Message: message, Detail: said, Status: status}
+}
+
+func (u *Upstream) gatewayRequest(ctx context.Context, request *engine.Request, route *loopv1.ModelRoute, r *provider.Request) (*http.Request, error) {
+	protocol := protocolOf(route.GetApiType(), r)
+	if protocol == "" {
+		return nil, misfit("requests of %s cannot go through a model gateway", route.GetApiType())
+	}
+	out, err := httpRequest(ctx, r, u.Version)
+	if err != nil {
+		return nil, err
+	}
+	target, err := http.NewRequest(out.Method, strings.TrimSuffix(u.HostURL, "/")+"/internal/llm/"+protocol, nil)
+	if err != nil {
+		return nil, plain(err)
+	}
+	out.URL, out.Host = target.URL, target.Host
+	for _, name := range credentials {
+		out.Header.Del(name)
+	}
+	messages, _ := js.AsArray(request.Payload.Get("messages"))
+	tools, _ := js.AsArray(request.Payload.Get("tools"))
+	tokens, _ := rules.RequestTokens(messages, tools).Get("total").(float64)
+	scope := request.Start.GetScope()
+	trigger := scope.GetTrigger()
+	if request.Summary {
+		trigger = "context_compression"
+	}
+	if scope.GetVisitor() != nil {
+		trigger = "agent_share"
+	}
+	for name, value := range map[string]string{
+		"Authorization": "Bearer " + u.ServiceToken, "Loop-Turn-Id": request.Turn, "Loop-Llm-Call-Id": request.LLMCall,
+		"Loop-Step": strconv.Itoa(request.Step), "Loop-Trigger": trigger, "Loop-Estimated-Input-Tokens": strconv.Itoa(int(math.Ceil(tokens))),
+		"Loop-Route-Revision": route.GetRevision(), routerHeader: route.GetRouterId(), channelHeader: route.GetChannelId(),
+		"Loop-Model": route.GetModel(), "Loop-Upstream-Url": r.URL,
+	} {
+		if value != "" {
+			out.Header.Set(name, value)
+		}
+	}
+	return out, nil
+}
+
+// protocolOf names the format of a request, "" when a gateway has none for it.
+func protocolOf(apiType string, r *provider.Request) string {
+	switch r.Client {
+	case provider.GoogleClient:
+		return "generate-content"
+	case provider.AWSClient:
+		return "bedrock-invoke"
+	}
+	path, _, _ := strings.Cut(r.URL, "?")
+	for suffix, name := range map[string]string{
+		"/messages": "messages", "/chat/completions": "chat-completions", "/responses": "responses", "/api/chat": "ollama-chat",
+	} {
+		if strings.HasSuffix(path, suffix) {
+			return name
+		}
+	}
+	if apiType == "cloudflare" {
+		return "cloudflare-run"
+	}
+	return ""
+}

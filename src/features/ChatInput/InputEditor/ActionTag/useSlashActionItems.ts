@@ -4,8 +4,8 @@ import type { IEditor, SlashOptions } from '@lobehub/editor';
 import { SkillsIcon } from '@lobehub/ui/icons';
 import Fuse from 'fuse.js';
 import { $getSelection, $isRangeSelection } from 'lexical';
-import { ArchiveIcon, MessageSquarePlusIcon, TargetIcon } from 'lucide-react';
-import { useCallback, useMemo } from 'react';
+import { ArchiveIcon, ChartPie, MessageSquarePlusIcon, TargetIcon } from 'lucide-react';
+import { use, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { resolveExecutionTarget } from '@/helpers/executionTarget';
@@ -19,6 +19,7 @@ import { useChatStore } from '@/store/chat';
 import { useToolStore } from '@/store/tool';
 import { projectSkillsSelectors } from '@/store/tool/selectors';
 
+import { LoopContextTrigger } from '../../ActionBar/Token/loopContextTrigger';
 import { useAgentId } from '../../hooks/useAgentId';
 import { useTopicId } from '../../hooks/useTopicId';
 import { useChatInputStore } from '../../store';
@@ -45,6 +46,7 @@ const COMMAND_ICONS: Record<string, any> = {
 
 export const useSlashActionItems = (): SlashOptions['items'] => {
   const { t } = useTranslation('editor');
+  const openContext = use(LoopContextTrigger);
   const editorInstance = useChatInputStore((s) => s.editor);
   const activeTopicId = useChatStore((s) => s.activeTopicId);
 
@@ -230,6 +232,18 @@ export const useSlashActionItems = (): SlashOptions['items'] => {
 
       // Built-in commands — line-start only
       if (isAtLineStart) {
+        if (openContext) {
+          // Resolve this read-only command before "Compact context" can win fuzzy matching.
+          const inspect: SlashMenuOption = {
+            icon: ChartPie,
+            key: 'context',
+            label: t('loop.context.title', { ns: 'chat' }),
+            metadata: { category: 'command', type: 'context' },
+            onSelect: openContext,
+          };
+          if (search?.matchingString === 'context') return [inspect as SlashItem];
+          allItems.push(inspect as SlashItem);
+        }
         allItems.push({
           icon: TargetIcon,
           key: GOAL_COMMAND_TYPE,
@@ -280,6 +294,6 @@ export const useSlashActionItems = (): SlashOptions['items'] => {
 
       return allItems;
     },
-    [t, editorInstance, activeTopicId, projectSkills, installedSkills, agentSkills],
+    [t, editorInstance, activeTopicId, projectSkills, installedSkills, agentSkills, openContext],
   );
 };

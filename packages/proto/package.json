@@ -4,6 +4,7 @@
   "private": true,
   "exports": {
     "./client": "./src/client.ts",
+    "./loop/*": "./src/gen/lobehub/loop/v1/*_pb.ts",
     "./oidc": "./src/oidc.ts",
     "./server": "./src/server.ts"
   },

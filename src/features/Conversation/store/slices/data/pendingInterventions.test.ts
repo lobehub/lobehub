@@ -57,6 +57,21 @@ describe('getPendingInterventions', () => {
     expect(pending.assistantGroupId).toBe('assistant-1');
   });
 
+  it('lists the requests of Go turns like any other', () => {
+    const standalone = toolMessage('msg-1', 'call-1', 'assistant-1');
+    const folded = assistantGroup('assistant-2', ['call-2']);
+    for (const intervention of [
+      standalone.pluginIntervention!,
+      folded.children![0].tools![0].intervention!,
+    ])
+      Object.assign(intervention, { batchId: 'turn:1', engine: 'go-v1', operationId: 'op_go_1' });
+
+    expect(getPendingInterventions([standalone, folded])).toEqual([
+      expect.objectContaining({ batchId: 'turn:1', operationId: 'op_go_1', toolCallId: 'call-1' }),
+      expect.objectContaining({ batchId: 'turn:1', operationId: 'op_go_1', toolCallId: 'call-2' }),
+    ]);
+  });
+
   it('drops a standalone card whose turn the platform abandoned', () => {
     const abandoned = {
       error: {

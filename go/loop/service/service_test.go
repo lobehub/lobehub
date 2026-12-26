@@ -1,0 +1,401 @@
+package service
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/redis/go-redis/v9"
+
+	"github.com/lobehub/lobehub/go/agent/durable"
+	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/agent/ledger"
+	"github.com/lobehub/lobehub/go/agent/testredis"
+	"github.com/lobehub/lobehub/go/caller"
+	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/gen/lobehub/loop/v1/loopv1connect"
+	"github.com/lobehub/lobehub/go/loop/engine"
+	"github.com/lobehub/lobehub/go/loop/rules"
+	"github.com/lobehub/lobehub/go/loop/view"
+)
+
+const token = "service-token-of-at-least-32-characters"
+
+type side struct {
+	*Service
+	hub    *view.Hub
+	client loopv1connect.TurnServiceClient
+}
+
+type world struct {
+	t   *testing.T
+	db  *redis.Client
+	dep string
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	t.Parallel()
+	dep := "service-" + strings.ToLower(js.ToString(float64(time.Now().UnixNano()))) + strings.ToLower(t.Name())
+	db, err := durable.Open(testredis.URL(t), dep, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx := context.Background()
+		for i := range durable.Partitions {
+			if keys, _ := db.Keys(ctx, durable.Prefix(dep, i)+"*").Result(); len(keys) > 0 {
+				db.Del(ctx, keys...)
+			}
+		}
+		db.Close()
+	})
+	return &world{t, db, dep}
+}
+
+// side starts one process.
+func (w *world) side(name string) *side {
+	w.t.Helper()
+	l := ledger.New(w.db, ledger.Config{Deployment: w.dep, Worker: name})
+	hub := view.New(view.Config{})
+	peers := NewPeers(w.db, w.dep, name, hub, slog.Default())
+	ctx, cancel := context.WithCancel(context.Background())
+	w.t.Cleanup(cancel)
+	go peers.Run(ctx)
+	snapshots := NewSnapshots(w.db, w.dep)
+	callers, err := caller.ParseCredentials("lobehub=" + token)
+	w.ok(err)
+	s := New(Config{
+		Ledger: l, Views: hub, Peers: peers, Snapshots: snapshots, Callers: callers, MostStart: 1 << 20,
+		Engine: engine.New(l, engine.Config{Snapshots: snapshots, Access: open{}, Names: rules.ToolNames{MaxLength: 64}}),
+	})
+	s.closing = 300 * time.Millisecond
+	mux := http.NewServeMux()
+	s.Register(mux)
+	server := httptest.NewServer(mux)
+	w.t.Cleanup(server.Close)
+	authorized := connect.WithInterceptors(connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
+		return func(ctx context.Context, r connect.AnyRequest) (connect.AnyResponse, error) {
+			r.Header().Set("Authorization", "Bearer "+token)
+			return next(ctx, r)
+		}
+	}))
+	return &side{s, hub, loopv1connect.NewTurnServiceClient(server.Client(), server.URL, authorized)}
+}
+
+type open struct{}
+
+func (open) Allowed(context.Context, *loopv1.StartRequest) (string, error) { return "", nil }
+func (open) Revoked(context.Context, *loopv1.StartRequest, []string) ([]string, error) {
+	return nil, nil
+}
+
+func request() *loopv1.StartRequest {
+	return &loopv1.StartRequest{TurnId: "op", Scope: &loopv1.TurnScope{UserId: "u", AgentId: "agt", TopicId: "tpc"}, Route: &loopv1.ModelRoute{Provider: "p", Model: "m"}}
+}
+
+func (s *side) start(r *loopv1.StartRequest) (string, error) {
+	out, err := s.client.Start(context.Background(), r)
+	if err != nil {
+		return connect.CodeOf(err).String(), err
+	}
+	return fmt.Sprintf("duplicate=%v need=%v", out.GetDuplicate(), out.GetNeedCatalog()), nil
+}
+
+func (s *side) signal(id string, m *loopv1.SignalRequest) (*loopv1.SignalResponse, error) {
+	if m.TurnId == "" {
+		m.TurnId = "op"
+	}
+	m.SignalId, m.SentAtMs = id, time.Now().UnixNano()
+	out, err := s.client.Signal(context.Background(), m)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (w *world) equal(got, want any) {
+	w.t.Helper()
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		w.t.Fatalf("got  %v\nwant %v", got, want)
+	}
+}
+
+func (w *world) ok(err error) {
+	w.t.Helper()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func TestStart(t *testing.T) {
+	w := newWorld(t)
+	s := w.side("a")
+	catalog := `{"files":{"identifier":"files"}}`
+	sum := sha256.Sum256([]byte(catalog))
+	hash := hex.EncodeToString(sum[:])
+	with := func(change func(*loopv1.StartRequest)) string {
+		r := request()
+		r.Toolset = &loopv1.Toolset{CatalogHash: hash}
+		change(r)
+		out, _ := s.start(r)
+		return out
+	}
+	w.equal(with(func(*loopv1.StartRequest) {}), "duplicate=false need=true")
+	view, err := s.Ledger.Inspect(t.Context(), "op")
+	w.ok(err)
+	if view != nil {
+		t.Fatal("accepted without a catalog")
+	}
+	w.equal(with(func(r *loopv1.StartRequest) { r.Toolset.CatalogJson = catalog + " " }), "invalid_argument")
+	w.equal(with(func(r *loopv1.StartRequest) { r.Toolset.CatalogJson = catalog }), "duplicate=false need=false")
+	w.equal(with(func(r *loopv1.StartRequest) { r.UserMessageId = "collected again" }), "duplicate=true need=false")
+	w.equal(with(func(r *loopv1.StartRequest) { r.Scope.TopicId = "other" }), "already_exists")
+	w.equal(with(func(r *loopv1.StartRequest) { r.Features = []string{"steer_during_answer"} }), "failed_precondition")
+	w.equal(with(func(r *loopv1.StartRequest) { r.Scope.UserId = "" }), "invalid_argument")
+	w.equal(with(func(r *loopv1.StartRequest) {
+		r.Context = &loopv1.TurnContext{MaterialsJson: strings.Repeat("x", 2<<20)}
+	}), "resource_exhausted")
+	claim, _, err := s.Ledger.Next(t.Context(), nil, false)
+	w.ok(err)
+	if strings.Contains(string(claim.Parts["start"]), "identifier") {
+		t.Fatal("the catalog is stored with the turn")
+	}
+	bare, err := http.Post(strings.Replace(httptestURL(s), "\n", "", 1), "application/json", strings.NewReader("{}"))
+	w.ok(err)
+	w.equal(bare.StatusCode, 401)
+}
+
+// httptestURL serves the same handler without a token.
+func httptestURL(s *side) string {
+	mux := http.NewServeMux()
+	s.Register(mux)
+	server := httptest.NewServer(mux)
+	s.Ledger.Report(context.Background(), "ready", 0)
+	return server.URL + loopv1connect.TurnServiceStartProcedure
+}
+
+func decision(card, kind, resolution string, size uint32) *loopv1.SignalRequest {
+	return &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Decision{Decision: &loopv1.Decision{Kind: kind, ToolMessageId: card, ResolutionId: resolution, BatchSize: size}}}
+}
+
+func TestSignal(t *testing.T) {
+	w := newWorld(t)
+	s := w.side("a")
+	status := func(id string, m *loopv1.SignalRequest) string {
+		out, err := s.signal(id, m)
+		if err != nil {
+			return connect.CodeOf(err).String()
+		}
+		return strings.TrimPrefix(out.GetStatus().String(), "SIGNAL_STATUS_") + out.GetCurrentJson()
+	}
+	stop := &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Stop{Stop: &loopv1.Stop{}}}
+	w.equal(status("s", stop), "not_found")
+	_, err := s.start(request())
+	w.ok(err)
+	// The same decision, sent again by a page that was reloaded.
+	w.equal(status("d1", decision("t1", "approve", "r1", 0)), "ACCEPTED")
+	w.equal(status("d1", decision("t1", "approve", "r1", 0)), "DUPLICATE")
+	w.equal(status("d2", decision("t1", "approve", "r1", 0)), "DUPLICATE")
+	// Sent again, it brings a plan that was worked out anew.
+	repeated := decision("t1", "approve", "r1", 0)
+	for _, prompt := range []string{"{}", `{"input":{}}`} {
+		repeated.GetDecision().Plan = &loopv1.Plan{MaterialsJson: prompt, Route: &loopv1.ModelRoute{Provider: "p", Model: "m"}}
+		w.equal(status("d1", repeated), "DUPLICATE")
+		w.equal(status("d2", repeated), "DUPLICATE")
+	}
+	w.equal(status("d3", decision("t1", "reject", "r2", 0)), `CONFLICT{"conflict":"decision:t1"}`)
+	w.equal(status("d4", decision("t2", "approve", "r3", 2)), "ACCEPTED")
+	w.equal(status("d5", decision("t2", "approve", "r4", 0)), "ACCEPTED")
+	// What the engine could not read is refused.
+	route := &loopv1.ModelRoute{Provider: "p", Model: "m"}
+	planned := func(next *loopv1.Plan) *loopv1.SignalRequest {
+		m := decision("t3", "approve", "r", 0)
+		m.GetDecision().Plan = next
+		return m
+	}
+	for i, bad := range []*loopv1.SignalRequest{
+		{}, decision("", "approve", "r", 0), decision("t3", "maybe", "r", 0), decision("t3", "answer", "r", 0), decision("t3", "approve", "", 2),
+		planned(&loopv1.Plan{}), planned(&loopv1.Plan{Route: route, MaterialsJson: "[]"}), planned(&loopv1.Plan{Route: route, Toolset: &loopv1.Toolset{DefinitionsJson: "{}"}}),
+		planned(&loopv1.Plan{Route: route, Toolset: &loopv1.Toolset{CatalogHash: "x"}}), planned(&loopv1.Plan{Route: route, Toolset: &loopv1.Toolset{Tools: []*loopv1.Tool{{Identifier: "x"}}}}),
+		{Kind: &loopv1.SignalRequest_ToolResult{ToolResult: &loopv1.ToolResult{DispatchId: "d", MaterialsPatchJson: "[1]"}}},
+		{Kind: &loopv1.SignalRequest_ToolResult{ToolResult: &loopv1.ToolResult{DispatchId: "d", StateJson: "{"}}},
+		{Kind: &loopv1.SignalRequest_SwitchModel{SwitchModel: &loopv1.SwitchModel{Route: &loopv1.ModelRoute{Provider: "p"}}}},
+		{Kind: &loopv1.SignalRequest_ClaimClientTool{ClaimClientTool: &loopv1.ClaimClientTool{DispatchId: "d"}}},
+	} {
+		if got := status(fmt.Sprint("bad", i), bad); got != "invalid_argument" {
+			t.Errorf("%d: %s", i, got)
+		}
+	}
+	steer := &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_Steer{Steer: &loopv1.Steer{Id: "x", Text: "look here"}}}
+	w.equal(status("p1", steer), "ACCEPTED")
+	steer.GetSteer().Id, steer.GetSteer().Queued = "y", ledger.SteerLimit
+	w.equal(status("p2", steer), "FULL")
+
+	// A browser gets a tool once.
+	claim, _, err := s.Ledger.Next(t.Context(), nil, false)
+	w.ok(err)
+	w.ok(claim.Save(t.Context(), ledger.Change{Open: []ledger.Dispatch{{ID: "c1", Executor: "client"}}}))
+	tool := func(client string) *loopv1.SignalRequest {
+		return &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_ClaimClientTool{ClaimClientTool: &loopv1.ClaimClientTool{DispatchId: "c1", ClientId: client}}}
+	}
+	first, err := s.signal("k1", tool("one"))
+	w.ok(err)
+	again, err := s.signal("k2", tool("one"))
+	w.ok(err)
+	if first.GetGrant() == "" || first.GetGrant() != again.GetGrant() {
+		t.Fatal(first, again)
+	}
+	w.equal(status("k3", tool("two")), `CONFLICT{"conflict":"claimed"}`)
+	result := &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_ToolResult{ToolResult: &loopv1.ToolResult{DispatchId: "c1"}}}
+	w.equal(status("k4", result), `CONFLICT{"conflict":"grant"}`)
+	result.GetToolResult().Grant = first.GetGrant()
+	w.equal(status("k5", result), "ACCEPTED")
+
+	// The result is being stored: wait, and then the conversation is free.
+	signals, err := claim.Signals(t.Context())
+	w.ok(err)
+	w.equal(len(signals) > 0, true)
+	w.ok(claim.Seal(t.Context(), ledger.Change{}))
+	w.equal(status("late1", stop), "unavailable")
+	s.closing = 10 * time.Second
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		_ = claim.Finish(context.Background(), []byte("finished"))
+	}()
+	w.equal(status("late2", stop), "TURN_ENDED")
+	result.GetToolResult().DispatchId = "c2"
+	w.equal(status("late3", result), `TURN_ENDED{"content":"`+engine.UnknownOutcome+`"}`)
+}
+
+func TestGetView(t *testing.T) {
+	w := newWorld(t)
+	a, b := w.side("a"), w.side("b")
+	read := func(s *side, who string, after uint64) *loopv1.GetViewResponse {
+		t.Helper()
+		out, err := s.client.GetView(t.Context(), &loopv1.GetViewRequest{TurnId: "op", Visibility: who, AfterViewSeq: after})
+		w.ok(err)
+		return out
+	}
+	if read(a, "owner", 0).GetFound() {
+		t.Fatal("found nothing")
+	}
+	r := request()
+	_, err := a.start(r)
+	w.ok(err)
+	if v := read(b, "owner", 0); v.GetPhase() != "queued" || !v.GetFound() {
+		t.Fatal(v)
+	}
+	claim, _, err := a.Ledger.Next(t.Context(), nil, false)
+	w.ok(err)
+	a.hub.Show("op", engine.Update{Kind: "claimed", Data: &engine.Claimed{Start: r, Epoch: claim.Epoch}})
+	a.hub.Show("op", engine.Update{Kind: "stream_start", Call: "c", Answer: "m1", Data: js.Obj("model", "secret-model")})
+	// The other process has to ask, once it listens.
+	deadline := time.Now().Add(5 * time.Second)
+	for n := 0; n == 0 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		counts, _ := w.db.PubSubNumSub(t.Context(), b.Peers.prefix+"a", b.Peers.prefix+"b").Result()
+		if counts[b.Peers.prefix+"a"] > 0 && counts[b.Peers.prefix+"b"] > 0 {
+			n = 1
+		}
+	}
+	for _, s := range []*side{a, b} {
+		v := read(s, "owner", 0)
+		if v.GetPhase() != "running" || v.GetEpoch() != 1 || v.GetViewSeq() == 0 || !strings.Contains(v.GetViewJson(), "secret-model") {
+			t.Fatal(v)
+		}
+		if again := read(s, "owner", v.GetViewSeq()); again.GetViewJson() != "" || !again.GetFound() {
+			t.Fatal(again)
+		}
+		if v = read(s, "visitor", 0); strings.Contains(v.GetViewJson(), "secret-model") || !strings.Contains(v.GetViewJson(), "m1") {
+			t.Fatal(v)
+		}
+	}
+	a.hub.Show("op", engine.Update{Kind: "left"})
+	w.ok(claim.Release(t.Context(), 0, false))
+	if v := read(b, "owner", 0); !v.GetFound() || v.GetEpoch() != 1 {
+		t.Fatal(v)
+	}
+	if _, err = a.client.GetView(t.Context(), &loopv1.GetViewRequest{TurnId: "op", Visibility: "everybody"}); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatal(err)
+	}
+}
+
+func TestSnapshots(t *testing.T) {
+	w := newWorld(t)
+	s := w.side("a")
+	first := js.Obj("changes", []any{}, "n", 1.0)
+	got, err := s.Snapshots.Commit(t.Context(), "u", "m1", first)
+	w.ok(err)
+	w.equal(string(js.Stringify(got)), string(js.Stringify(first)))
+	got, err = s.Snapshots.Commit(t.Context(), "u", "m1", js.Obj("n", 2.0))
+	w.ok(err)
+	w.equal(string(js.Stringify(got)), string(js.Stringify(first)))
+	large := js.Obj("text", strings.Repeat("x", 5<<20))
+	for _, id := range []string{"m2", "m3", "m4"} {
+		_, err = s.Snapshots.Commit(t.Context(), "u", id, large)
+		w.ok(err)
+	}
+	all, err := s.Snapshots.Load(t.Context(), "u", []string{"m1", "gone", "m2", "m3", "m4"})
+	w.ok(err)
+	w.equal(len(all), 4)
+	if other, err := s.Snapshots.Load(t.Context(), "somebody else", []string{"m1"}); err != nil || len(other) != 0 {
+		t.Fatal(other, err)
+	}
+	ids, seen, rounds := []string{"m1", "gone", "m2", "m3", "m4"}, []string{}, 0
+	for len(ids) > 0 {
+		out, err := s.client.GetView(t.Context(), &loopv1.GetViewRequest{SnapshotIds: ids, SnapshotUserId: "u"})
+		w.ok(err)
+		for _, one := range out.GetSnapshots() {
+			seen = append(seen, fmt.Sprint(one.GetAssistantMessageId(), one.GetSnapshotJson() != ""))
+		}
+		ids = out.GetRemainingSnapshotIds()
+		rounds++
+	}
+	w.equal(seen, "[m1true gonefalse m2true m3true m4true]")
+	w.equal(rounds, 2)
+	if ttl := w.db.TTL(t.Context(), s.Snapshots.key("u", "m1")).Val(); ttl < 59*time.Minute || ttl > time.Hour {
+		t.Fatal(ttl)
+	}
+}
+
+func TestEstimateChangesNothing(t *testing.T) {
+	w := newWorld(t)
+	s := w.side("a")
+	ask := func(text string, window int) *loopv1.ContextEstimate {
+		out, err := s.client.EstimateContext(t.Context(), &loopv1.EstimateContextRequest{
+			Scope: &loopv1.TurnScope{UserId: "u", TopicId: "tpc", AgentId: "agt", HistoryRev: 7, Generation: 2}, PendingActions: 1,
+			Context: &loopv1.TurnContext{MaterialsJson: `{"input":{"systemRole":"Be brief.","messages":[
+				{"id":"q","role":"user","content":"` + text + `","createdAt":1,"updatedAt":1},{"id":"a","role":"assistant","content":"yes","parentId":"q","createdAt":2,"updatedAt":2},
+				{"id":"q2","role":"user","content":"and?","parentId":"a","createdAt":3,"updatedAt":3}]},"model":{"agent":{"chatConfig":{}}}}`},
+			Toolset: &loopv1.Toolset{},
+			Route:   &loopv1.ModelRoute{Provider: "p", Model: "m", CardJson: fmt.Sprintf(`{"id":"m","contextWindowTokens":%d}`, window)},
+		})
+		w.ok(err)
+		return out.GetEstimate()
+	}
+	small, large := ask("hi", 100_000), ask(strings.Repeat("many words ", 4000), 10_000)
+	if small.GetInput() == 0 || small.GetInput() > 200 || small.GetCompression() != "none" || small.GetBudget() != 100_000 || small.GetPendingActions() != 1 || small.GetHistoryRev() != 7 {
+		t.Fatal(small)
+	}
+	if large.GetInput() < 6000 || large.GetCompression() != "may_compress" {
+		t.Fatal(large)
+	}
+	sum := uint64(0)
+	for _, section := range large.GetSections() {
+		sum += section.GetTokens()
+	}
+	if diff := int64(sum) - int64(large.GetInput()); diff < 0 || diff > 8 {
+		t.Fatal(sum, large.GetInput())
+	}
+	if keys := w.db.Keys(t.Context(), s.Snapshots.prefix+"*").Val(); len(keys) != 0 {
+		t.Fatal(keys)
+	}
+}

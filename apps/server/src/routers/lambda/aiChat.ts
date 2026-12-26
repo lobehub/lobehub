@@ -42,6 +42,12 @@ import { AiGenerationService } from '@/server/services/aiGeneration';
 import { FileService } from '@/server/services/file';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
 
+import {
+  assertLegacyNewTopic,
+  assertLegacyTopic,
+  legacyRunsAgent,
+} from './_helpers/legacyTurnGuard';
+
 const log = debug('lobe-lambda-router:ai-chat');
 
 const PG_UNIQUE_VIOLATION = '23505';
@@ -104,7 +110,7 @@ export const aiChatRouter = router({
         ctx.serverDB,
         ctx.userId,
         ctx.workspaceId ?? undefined,
-      ).resolveConversationMode(input.topicId, input.fallback);
+      ).resolveConversationMode(input.topicId, input.fallback, assertLegacyTopic);
     }),
   /**
    * Asks a decision model (e.g. `lobehub/jev-1.14.0`) typed questions about one state and returns
@@ -228,6 +234,9 @@ export const aiChatRouter = router({
               )
             ).agentId
           : replyId;
+      // An agent that is mentioned directly answers in a thread of its own, which
+      // picks its engine. Only the question and the place of the answer are stored here.
+      const directMention = !!replyAgentId && !rawInput.groupId;
       const input = {
         ...rawInput,
         agentId: context.agentId ?? undefined,
@@ -265,6 +274,11 @@ export const aiChatRouter = router({
 
       // create topic if there should be a new topic
       if (input.newTopic) {
+        if (!directMention)
+          await assertLegacyNewTopic(ctx.agentModel, input.agentId, {
+            topicId: input.newTopic.id,
+            userMessageId: input.newUserMessage.id,
+          });
         log('creating new topic with title: %s', input.newTopic.title);
         const { projectId } = input.newTopic;
         if (
@@ -280,6 +294,8 @@ export const aiChatRouter = router({
           () => {
             const payload = {
               agentId: input.agentId,
+              // Without a turn of its own, the topic takes the engine its agent is set to.
+              creationContext: directMention ? undefined : ('admitted-turn' as const),
               groupId: input.groupId,
               messages: input.newTopic!.topicMessageIds,
               metadata: input.newTopic!.metadata,
@@ -326,17 +342,37 @@ export const aiChatRouter = router({
         }
       }
 
-      const conversationMode = await new TopicModel(
-        ctx.serverDB,
-        ctx.userId,
-        ctx.workspaceId ?? undefined,
-      ).resolveConversationMode(
-        topicId,
-        await agentDefaultConversationMode(
-          { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
-          input.agentId,
-        ),
+      const topicModel = new TopicModel(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined);
+      const defaultMode = await agentDefaultConversationMode(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+        input.agentId,
       );
+      const conversationMode = await topicModel
+        .resolveConversationMode(
+          topicId,
+          defaultMode,
+          directMention
+            ? undefined
+            : // A just-created topic is already a write, so it cannot be retried.
+              input.newTopic
+              ? assertLegacyTopic
+              : (metadata) =>
+                  assertLegacyTopic(metadata, {
+                    agentId: input.agentId,
+                    topicId: input.topicId,
+                    userMessageId: input.newUserMessage.id,
+                  }),
+        )
+        .catch(async (error) => {
+          // Only a topic bound to Go pays for this read.
+          if (
+            error instanceof TRPCError &&
+            error.code === 'PRECONDITION_FAILED' &&
+            (await legacyRunsAgent(ctx.agentModel, input.agentId))
+          )
+            return topicModel.resolveConversationMode(topicId, defaultMode);
+          throw error;
+        });
 
       // create thread if there should be a new thread
       if (input.newThread) {

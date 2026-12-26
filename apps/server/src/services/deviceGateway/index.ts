@@ -10,6 +10,7 @@ import type { DeviceClient, DeviceMetricSample } from '@lobechat/types';
 import debug from 'debug';
 
 import { gatewayEnv } from '@/envs/gateway';
+import { goServesDevices } from '@/server/modules/AgentLoop/configuration';
 import { redisService } from '@/server/services/redis';
 import { gatewaySecretHeaders } from '@/server/utils/gatewayHeaders';
 
@@ -20,6 +21,7 @@ import * as clientUpdate from './clientUpdate';
 import { classifyCredentialCommandFailure } from './credentialCommandFailure';
 import * as gitRead from './gitRead';
 import * as gitWrite from './gitWrite';
+import { readGoDevices } from './goPresence';
 import * as projectFileMutations from './projectFileMutations';
 import * as projectFiles from './projectFiles';
 import * as terminal from './terminal';
@@ -97,7 +99,10 @@ export class DeviceGateway {
 
   async queryDeviceStatus(userId: string, workspaceId?: string): Promise<DeviceStatusResult> {
     const client = this.getClient();
-    if (!client) return { deviceCount: 0, online: false };
+    if (!client) {
+      const { length } = await this.queryDeviceList(userId, workspaceId);
+      return { deviceCount: length, online: length > 0 };
+    }
 
     return this.readDevices(
       'queryDeviceStatus',
@@ -131,7 +136,7 @@ export class DeviceGateway {
   // routes to the `workspace:<id>` principal); omit it for the personal pool.
   async queryDeviceList(userId: string, workspaceId?: string): Promise<DeviceAttachment[]> {
     const client = this.getClient();
-    if (!client) return [];
+    if (!client) return (await this.queryGoDevices(userId, workspaceId)) ?? [];
 
     return this.readDevices(
       'queryDeviceList',
@@ -143,7 +148,7 @@ export class DeviceGateway {
 
   async readDeviceList(userId: string, workspaceId?: string): Promise<DeviceAttachment[] | null> {
     const client = this.getClient();
-    if (!client) return null;
+    if (!client) return this.queryGoDevices(userId, workspaceId);
 
     return this.readDevices<DeviceAttachment[] | null>(
       'readDeviceList',
@@ -151,6 +156,21 @@ export class DeviceGateway {
       () => this.fetchDeviceList(client, userId, workspaceId),
       null,
     );
+  }
+
+  /** The devices connected to the Go gateway, or null when it does not serve any or cannot say. */
+  private async queryGoDevices(userId: string, workspaceId?: string) {
+    if (!goServesDevices()) return null;
+    try {
+      return await readGoDevices(userId, workspaceId);
+    } catch (error) {
+      console.warn('[DeviceGateway] Go device presence is unavailable', {
+        error: error instanceof Error ? error.message : String(error),
+        userId,
+        workspaceId,
+      });
+      return null;
+    }
   }
 
   private async fetchDeviceList(

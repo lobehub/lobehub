@@ -1,0 +1,255 @@
+// @vitest-environment node
+import { create } from '@bufbuild/protobuf';
+import { Code, ConnectError } from '@connectrpc/connect';
+import { StartRequestSchema } from '@lobechat/proto/loop/turn';
+import { eq } from 'drizzle-orm';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { agentOperations, messages } from '@/database/schemas';
+
+import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
+import { clean, deployment, ids, seed } from '../host/host.testHelper';
+import { toolCatalog } from '../toolCatalog';
+import { giveUpAfterMs, launch, restart, restartAfterMs } from './launch';
+
+const turnId = 'op_go_0123456789abcdef0123456789abcdef';
+const mocks = vi.hoisted(() => ({
+  buildRunState: vi.fn(),
+  buildStartRequest: vi.fn(),
+  getView: vi.fn(),
+  report: vi.fn(async (_event: unknown) => {}),
+  start: vi.fn(),
+}));
+vi.mock('../turn/client', () => ({
+  turnClient: () => ({ getView: mocks.getView, start: mocks.start }),
+}));
+vi.mock('../turn/services', () => ({ turnServices: () => ({ report: mocks.report }) }));
+vi.mock('./collect', () => ({ buildRunState: mocks.buildRunState, collectContext: vi.fn() }));
+vi.mock('./request', () => ({ buildStartRequest: mocks.buildStartRequest }));
+vi.mock('./ask', () => ({
+  openAsk: vi.fn(),
+  restoreSource: async () => ({ deps: {}, params: {} }),
+}));
+
+const db = await getTestDB();
+const row = async () =>
+  (await db.select().from(agentOperations).where(eq(agentOperations.id, turnId)))[0]!;
+const source = { deps: { db }, params: {} } as never;
+const fails = (code: Code) => () => Promise.reject(new ConnectError('secret text', code));
+
+const accept = async (ageMs = 0, loop: object = {}) => {
+  await seed(db, {
+    operation: {
+      createdAt: new Date(Date.now() - ageMs),
+      id: turnId,
+      metadata: {
+        _hooks: [{ id: 'hook', type: 'afterStep' }],
+        loop: {
+          ask: 'sealed',
+          deploymentId: deployment.LOOP_DEPLOYMENT_ID,
+          generation: 1,
+          ...loop,
+        },
+        timeLimit: { deadline: '2027-01-01T00:00:00.000Z', timeoutMs: 1 },
+      } as never,
+    },
+  });
+  return row();
+};
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout'] });
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  mocks.buildRunState.mockResolvedValue({});
+  mocks.buildStartRequest.mockImplementation(async () =>
+    create(StartRequestSchema, { toolset: { catalogHash: 'hash' }, turnId }),
+  );
+  mocks.getView.mockResolvedValue({ found: false });
+  mocks.start.mockResolvedValue({ needCatalog: false });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+});
+afterAll(() => clean(db));
+
+/** Lets the pauses between two attempts pass at once. */
+async function hurry<T>(work: Promise<T>) {
+  let settled = false;
+  const done = work.finally(() => {
+    settled = true;
+  });
+  done.catch(() => {});
+  while (!settled) {
+    await vi.advanceTimersByTimeAsync(10_000);
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+  }
+  return done;
+}
+
+describe('launch', () => {
+  it('sends the limits and the place the operation has', async () => {
+    const operation = await accept(0, { branchId: 'branch', stopAtMs: 42 });
+    await launch(db, deployment, operation, source);
+    expect(mocks.buildStartRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        hookTypes: ['afterStep'],
+        limits: { deadlineMs: Date.parse('2027-01-01T00:00:00.000Z'), stopMs: 42 },
+        place: expect.objectContaining({ branchId: 'branch', generation: 1 }),
+      }),
+    );
+    expect(mocks.start).toHaveBeenCalledTimes(1);
+    expect(await row()).toMatchObject({ status: 'running' });
+  });
+
+  it('repeats the same request until the engine answers', async () => {
+    mocks.start
+      .mockImplementationOnce(fails(Code.Unavailable))
+      .mockImplementationOnce(fails(Code.DeadlineExceeded))
+      .mockImplementationOnce(fails(Code.ResourceExhausted));
+    await hurry(launch(db, deployment, await accept(), source));
+    expect(mocks.start).toHaveBeenCalledTimes(4);
+    expect(new Set(mocks.start.mock.calls.map(([request]) => request)).size).toBe(1);
+    expect(mocks.buildStartRequest).toHaveBeenCalledTimes(1);
+    expect((await row()).status).toBe('running');
+  });
+
+  it('leaves the turn to a later restart when the engine stays away', async () => {
+    mocks.start.mockImplementation(fails(Code.Unavailable));
+    await hurry(launch(db, deployment, await accept(), source));
+    expect(mocks.start).toHaveBeenCalledTimes(6);
+    expect((await row()).status).toBe('running');
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain('secret text');
+  });
+
+  it('sends the catalog only when the engine lacks it', async () => {
+    const sent: string[] = [];
+    mocks.start.mockImplementation(async ({ toolset }) => {
+      sent.push(toolset.catalogJson);
+      return { needCatalog: !toolset.catalogJson };
+    });
+    await launch(db, deployment, await accept(), source);
+    expect(sent).toEqual(['', toolCatalog().json]);
+    expect((await row()).status).toBe('running');
+  });
+
+  it.each([Code.FailedPrecondition, Code.InvalidArgument])(
+    'ends a refused turn and keeps its messages (%s)',
+    async (code) => {
+      mocks.start.mockImplementation(fails(code));
+      await launch(db, deployment, await accept(), source);
+      expect(mocks.start).toHaveBeenCalledTimes(1);
+      expect(await row()).toMatchObject({
+        completionReason: 'error',
+        error: { type: 'ServerAgentRuntimeError' },
+        status: 'error',
+      });
+      expect(JSON.stringify(await row())).not.toContain('secret text');
+      expect(await db.select().from(messages).where(eq(messages.id, ids.assistant))).toHaveLength(
+        1,
+      );
+      expect(mocks.report).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('ends a turn too large for the engine without sending it', async () => {
+    mocks.buildStartRequest.mockResolvedValue(
+      create(StartRequestSchema, {
+        context: { materialsJson: 'x'.repeat(64 * 1024 * 1024) },
+        turnId,
+      }),
+    );
+    await launch(db, deployment, await accept(), source);
+    expect(mocks.start).not.toHaveBeenCalled();
+    expect((await row()).status).toBe('error');
+  });
+
+  it('ends a turn whose context cannot be collected', async () => {
+    mocks.buildRunState.mockRejectedValue(new Error('No agent'));
+    await launch(db, deployment, await accept(), source);
+    expect(await row()).toMatchObject({ error: { message: 'No agent' }, status: 'error' });
+  });
+
+  it('sends nothing for a turn stopped while its context was collected', async () => {
+    const operation = await accept();
+    mocks.buildRunState.mockImplementation(async () => {
+      await db
+        .update(agentOperations)
+        .set({ status: 'interrupted' })
+        .where(eq(agentOperations.id, turnId));
+      return {};
+    });
+    await launch(db, deployment, operation, source);
+    expect(mocks.start).not.toHaveBeenCalled();
+    expect((await row()).status).toBe('interrupted');
+  });
+});
+
+describe('restart', () => {
+  it('sends a turn the engine does not know', async () => {
+    await accept(restartAfterMs + 1000);
+    await restart(db, turnId, deployment);
+    expect(mocks.getView).toHaveBeenCalledWith({ turnId, visibility: 'owner' });
+    expect(mocks.start).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['is still on its way', restartAfterMs - 5000, {}],
+    ['runs already', giveUpAfterMs, { epoch: 1 }],
+    ['belongs to another deployment', giveUpAfterMs, { deploymentId: 'other' }],
+  ])('leaves a turn alone that %s', async (_, age, loop) => {
+    await accept(age, loop);
+    await restart(db, turnId, deployment);
+    expect(mocks.getView).not.toHaveBeenCalled();
+    expect(mocks.start).not.toHaveBeenCalled();
+    expect((await row()).status).toBe('running');
+  });
+
+  it('collects nothing when the engine has the turn', async () => {
+    mocks.getView.mockResolvedValue({ found: true });
+    await accept(giveUpAfterMs + 1000);
+    await restart(db, turnId, deployment);
+    expect(mocks.buildRunState).not.toHaveBeenCalled();
+    expect((await row()).status).toBe('running');
+  });
+
+  it('decides nothing while the engine cannot say what it has', async () => {
+    mocks.getView.mockImplementation(fails(Code.Unavailable));
+    await accept(giveUpAfterMs + 1000);
+    await expect(restart(db, turnId, deployment)).rejects.toThrow();
+    expect(mocks.start).not.toHaveBeenCalled();
+    expect((await row()).status).toBe('running');
+  });
+
+  it('gives up collecting only after fifteen minutes', async () => {
+    mocks.buildRunState.mockRejectedValue(new Error('No agent'));
+    await accept(giveUpAfterMs - 5000);
+    await restart(db, turnId, deployment);
+    expect((await row()).status).toBe('running');
+
+    await accept(giveUpAfterMs + 1000);
+    // Another server got through while this one collected.
+    mocks.getView.mockResolvedValueOnce({ found: false }).mockResolvedValueOnce({ found: true });
+    await restart(db, turnId, deployment);
+    expect((await row()).status).toBe('running');
+    // The engine cannot be asked again.
+    mocks.getView
+      .mockResolvedValueOnce({ found: false })
+      .mockImplementationOnce(fails(Code.Unavailable));
+    await expect(restart(db, turnId, deployment)).rejects.toThrow();
+    expect((await row()).status).toBe('running');
+
+    await restart(db, turnId, deployment);
+    expect(await row()).toMatchObject({ error: { message: 'No agent' }, status: 'error' });
+  });
+
+  it('ends a refused turn', async () => {
+    mocks.start.mockImplementation(fails(Code.FailedPrecondition));
+    await accept(restartAfterMs + 1000);
+    await restart(db, turnId, deployment);
+    expect((await row()).status).toBe('error');
+  });
+});

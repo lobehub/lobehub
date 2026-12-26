@@ -7,7 +7,8 @@ import {
   resolveClaudeCodeEntrypoint,
   usesHeterogeneousAgentSystemRole,
 } from '@lobechat/heterogeneous-agents';
-import { Alert, Button, Flexbox, Switch, Text } from '@lobehub/ui';
+import type { AgentHarness } from '@lobechat/types';
+import { Alert, Button, Flexbox, Switch, Text, toast } from '@lobehub/ui';
 import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
 import isEqual from 'fast-deep-equal';
 import { ChevronDown } from 'lucide-react';
@@ -33,6 +34,7 @@ import ReasoningEffortSelect, {
 } from '@/features/ModelSelect/ReasoningEffortSelect';
 import ModelSwitchPanel from '@/features/ModelSwitchPanel';
 import { useEnabledChatModels } from '@/hooks/useEnabledChatModels';
+import { useHarnessSettings } from '@/hooks/useHarnessSettings';
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
@@ -59,6 +61,23 @@ const EngineEditor = memo(() => {
   const hasReasoningEffortSelect = useHasReasoningEffortSelect(config?.model, config?.provider);
   const isWorkspaceAgent = useAgentStore(agentByIdSelectors.isWorkspaceAgentById(agentId));
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
+  const showHarness = useHarnessSettings(agentId);
+  const [savingHarness, setSavingHarness] = useState(false);
+  const saveHarness = async (newTopicHarness: AgentHarness) => {
+    if (!canEdit || savingHarness) return;
+    setSavingHarness(true);
+    try {
+      await updateAgentConfigById(
+        agentId,
+        { chatConfig: { newTopicHarness } },
+        { rethrow: true, showErrorMessage: false },
+      );
+    } catch {
+      toast.error(t('operationFailed', { ns: 'common' }));
+    } finally {
+      setSavingHarness(false);
+    }
+  };
   const isHeterogeneous = useAgentStore(agentSelectors.isCurrentAgentHeterogeneous);
   const heterogeneousProvider = config?.agencyConfig?.heterogeneousProvider;
   const driverName = heterogeneousProvider
@@ -66,6 +85,22 @@ const EngineEditor = memo(() => {
     : t('settingAgent.driver.harness');
   // What is configured below depends on the driver above, so the section is named after it.
   const configTitle = t('settingAgent.engine.configTitle', { name: driverName });
+
+  const harnessRow = showHarness && !isHeterogeneous && (
+    <Flexbox horizontal align={'center'} gap={16} justify={'space-between'}>
+      <Flexbox gap={4}>
+        <Text weight={500}>{t('settingAgent.newTopicHarness.title')}</Text>
+        <Text type={'secondary'}>{t('settingAgent.newTopicHarness.desc')}</Text>
+      </Flexbox>
+      <Switch
+        aria-label={t('settingAgent.newTopicHarness.title')}
+        checked={config?.chatConfig?.newTopicHarness === 'go-v1'}
+        disabled={!canEdit || savingHarness}
+        loading={savingHarness}
+        onChange={(checked) => saveHarness(checked ? 'go-v1' : 'legacy')}
+      />
+    </Flexbox>
+  );
 
   const authRows = useHeteroAuthRows(agentId, canEdit);
   const hasHeteroDefaults = useHasHeteroDefaultSelection(agentId);
@@ -287,7 +322,10 @@ const EngineEditor = memo(() => {
           )}
         </Text>
       </Flexbox>
-      <AgentDriverSelect agentId={agentId} canEdit={canEdit} />
+      <Flexbox gap={16}>
+        <AgentDriverSelect agentId={agentId} canEdit={canEdit} />
+        {harnessRow}
+      </Flexbox>
       {isHeterogeneous
         ? heteroRows.length > 0 || runtimeConfig
           ? heteroDefaultsForm

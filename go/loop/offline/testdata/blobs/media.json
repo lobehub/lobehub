@@ -1,0 +1,54 @@
+[
+ {
+  "blob": "fcf53cae03b62e1f0638cd9c39be3cdb68198f743d42bd2aee7c9f56aa5320e5",
+  "mimeType": "image/png"
+ },
+ {
+  "blob": "0cba0495ba1031be50e13d0c66fca4bc42189fd6b1483c55efba9bf2990cef19",
+  "mimeType": "image/jpeg"
+ },
+ {
+  "blob": "ffdc339481068bc172f42873e709b63d566594a6ad59c909b3b5ae031ee555c7",
+  "mimeType": "image/gif"
+ },
+ {
+  "blob": "f596f1b0d4d34215ef035f5c5fd8791ef797d68b6e4bbc245d81a186929626be",
+  "mimeType": "image/webp"
+ },
+ {
+  "blob": "475c81dc095d25d94e4976cdede8f0a7ad335f32b6946a452eb9a45dbe1376ab",
+  "mimeType": "image/bmp"
+ },
+ {
+  "blob": "ac1e84183d814ccf7d81ef4fb1cfcc6d6c1583d0818e525e81116a42f34924ab",
+  "mimeType": "image/png"
+ },
+ {
+  "blob": "bcf06e432e444a964d03ff2a1f8e35bf9f8a5c3f1740db90c71253cd5b1e6e64",
+  "mimeType": "image/avif",
+  "sent": {
+   "blob": "bcf06e432e444a964d03ff2a1f8e35bf9f8a5c3f1740db90c71253cd5b1e6e64",
+   "mimeType": "image/avif"
+  }
+ },
+ {
+  "blob": "657661afbc8c8c6f4227d12e40ba4eac87e284725c6ce4c64c3ed3cb90ee8ada",
+  "mimeType": "image/png",
+  "sent": {
+   "blob": "18601cfd70b0ef34ef57049437c8cd3f9d2f594aad96cad1f6cc95a27b66417b",
+   "mimeType": "image/webp"
+  }
+ },
+ {
+  "blob": "900fbe934249ad120004bd24adf66aad8817d89586273c0cc50e187bddebb601",
+  "mimeType": "image/svg+xml",
+  "sent": {
+   "blob": "900fbe934249ad120004bd24adf66aad8817d89586273c0cc50e187bddebb601",
+   "mimeType": "image/svg+xml"
+  }
+ },
+ {
+  "blob": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "mimeType": "image/png"
+ }
+]

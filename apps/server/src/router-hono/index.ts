@@ -7,6 +7,8 @@ import { honoExtensions } from '@/server/router-hono/extensions';
 import { requestScope } from '../utils/requestScope';
 import acceptanceReview from './acceptance-review';
 import agent from './agent';
+import { loopModelGateway } from './agentLoop';
+import agentLoopApi from './agentLoopApi';
 import composio from './composio';
 import device from './device';
 import devtools from './devtools';
@@ -42,6 +44,8 @@ export const routeModuleLoaders = Object.assign(
 
 export const routeTemplates = [
   '/health',
+  '/internal/llm/[protocol]',
+  '/api/loop/v1/[...route]',
   '/api/agent/[[...route]]',
   '/api/acceptance-review/[...route]',
   '/api/composio/[...route]',
@@ -69,6 +73,8 @@ app.get('/health', (c) =>
   }),
 );
 
+app.post('/internal/llm/:protocol', loopModelGateway);
+
 // File routes come before the mounted apps so the hosted build can claim paths under them.
 app.use('/oidc/*', oidcSignInGate());
 app.use('*', fileRoutes(compileRouteTrees(routeTrees)));
@@ -78,6 +84,7 @@ for (const { app: mounted, path } of honoExtensions.mounts) {
   app.all(`${path}/*`, (c) => mounted.fetch(c.req.raw));
 }
 
+app.route('/api/loop/v1', agentLoopApi);
 app.all('/api/agent', (c) => agent.fetch(c.req.raw));
 app.all('/api/agent/*', (c) => agent.fetch(c.req.raw));
 app.all('/api/acceptance-review/*', (c) => acceptanceReview.fetch(c.req.raw));

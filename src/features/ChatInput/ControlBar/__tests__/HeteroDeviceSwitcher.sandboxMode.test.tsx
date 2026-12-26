@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   selectExecutionTarget: vi.fn(),
   capability: undefined as object | undefined,
   devices: [] as object[],
+  goTopic: false,
   isDesktop: false,
   localSandboxEntryEnabled: false,
   revalidateCapability: vi.fn(),
@@ -98,6 +99,7 @@ vi.mock('@/hooks/useEffectiveAgencyConfig', () => ({
     workspaceScoped: false,
   }),
 }));
+vi.mock('@/hooks/useLoopBinding', () => ({ useLoopBinding: () => state.goTopic }));
 vi.mock('@/hooks/useLocalMachineDeviceIds', () => ({ useLocalMachineDeviceIds: () => [] }));
 vi.mock('@/services/device', () => ({ deviceService: {} }));
 vi.mock('@/services/electron/localFileService', () => ({ localFileService: {} }));
@@ -153,6 +155,7 @@ beforeEach(() => {
   };
   state.capability = undefined;
   state.devices = [];
+  state.goTopic = false;
   state.isDesktop = false;
   state.localSandboxEntryEnabled = false;
   state.revalidateCapability.mockReset();
@@ -347,6 +350,20 @@ describe('HeteroDeviceSwitcher — auto chip', () => {
     render(<HeteroDeviceSwitcher agentId="agent-1" />);
 
     expect(chipText()).toBe('heteroAgent.executionTarget.autoNoDevice');
+  });
+
+  // Its turns run behind a gateway even while Gateway Mode is off, so a stored
+  // "this computer" is the bound device there.
+  it.each([
+    [true, 'mac-mini'],
+    [false, SANDBOX],
+  ])('names where "this computer" leads on the web (Go topic: %s)', (goTopic, name) => {
+    state.goTopic = goTopic;
+    state.agencyConfig = { boundDeviceId: 'mac-mini', executionTarget: 'local' };
+    state.devices = [device('mac-mini', true)];
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+
+    expect(chipText()).toContain(name);
   });
 
   // A member who picked "This computer" keeps that personal device bound when

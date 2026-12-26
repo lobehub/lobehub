@@ -1,6 +1,7 @@
 import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { cliVersion } from '../pkg';
 import { streamAgentEvents } from './agentStream';
 import type { AgentHistoryPage } from './agentStreamTransport';
 import { AgentGatewayUnavailableError, consumeAgentStream } from './agentStreamTransport';
@@ -220,7 +221,9 @@ describe('protocol v2 (/v2/ws) wake channel', () => {
 
     expect(muxSockets()).toHaveLength(0);
     expect(v1Sockets()).toHaveLength(1);
-    expect(v1Sockets()[0].url).toBe('wss://gateway.test/ws?operationId=op-1');
+    expect(v1Sockets()[0].url).toBe(
+      `wss://gateway.test/ws?operationId=op-1&clientVersion=${encodeURIComponent(cliVersion)}`,
+    );
     expect(v1Sockets()[0].sent[0]).toEqual({
       serverUrl: 'https://server.test',
       token: 'cli-credential',

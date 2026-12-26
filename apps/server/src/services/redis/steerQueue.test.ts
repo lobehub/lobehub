@@ -39,8 +39,8 @@ const createFakeRedis = () => {
   };
   const takes = (item: string, op: string) => ['*', op, `=${op}`].includes(header(item).behind);
   const held = (item: string) => header(item).behind?.startsWith('=');
-  const unbind = (item: string) =>
-    held(item) ? item : `${header(item).id}\t*${item.slice(item.indexOf('\n'))}`;
+  const rebind = (item: string, op = '*') =>
+    held(item) ? item : `${header(item).id}\t${op}${item.slice(item.indexOf('\n'))}`;
   const inFlight = (key: string) =>
     [...batchesOf(key).values()].reduce((n, batch) => n + batch.items.length, 0);
   // Whether the scripts' `pushFront` renews the queue TTL, read off their source.
@@ -48,7 +48,7 @@ const createFakeRedis = () => {
   const reclaim = (qkey: string, pkey: string, now: number) => {
     for (const [id, batch] of batchesOf(pkey)) {
       if (batch.expiry <= now) {
-        lists.set(qkey, [...batch.items.map(unbind), ...listOf(qkey)]);
+        lists.set(qkey, [...batch.items.map((item) => rebind(item)), ...listOf(qkey)]);
         if (pushFrontRenewsTtl) ttls.set(qkey, 24 * 60 * 60);
         batchesOf(pkey).delete(id);
       }
@@ -107,24 +107,27 @@ const createFakeRedis = () => {
     }
     if (script.includes('local back = {}')) {
       const [, pkey] = keys;
-      const [drainId, , ...ids] = args;
+      const [drainId, , behind, ...ids] = args;
       const batch = batchesOf(pkey).get(drainId);
       if (!batch) return 0;
       const returned = batch.items.filter((item) => ids.includes(header(item).id));
       const kept = batch.items.filter((item) => !ids.includes(header(item).id));
-      lists.set(key, [...returned.map(unbind), ...list]);
+      lists.set(key, [...returned.map((item) => rebind(item, behind || undefined)), ...list]);
       if (ids.length === 0 || kept.length === 0) batchesOf(pkey).delete(drainId);
       else batch.items = kept;
       return returned.length;
     }
     if (script.includes('table.insert(items, item)')) {
-      const [op, now] = args;
+      const [op, now, ...ended] = args;
       let items: string[] = [];
       for (const batch of batchesOf(keys[1]).values()) {
         if (batch.expiry > Number(now)) continue;
         items = [...batch.items.filter((item) => !held(item) || takes(item, op)), ...items];
       }
-      return [...items, ...list.filter((item) => takes(item, op))];
+      return [
+        ...items,
+        ...list.filter((item) => takes(item, op) || ended.includes(header(item).behind)),
+      ];
     }
     if (script.includes('local count = 0')) {
       const [op, now] = args;
@@ -416,6 +419,8 @@ describe('redisService.steerQueue', () => {
       operationIds: ['op-ended', 'op-live'],
       total: 2,
     });
+    await expect(q.peek(scope, 'op-next')).resolves.toEqual([]);
+    await expect(q.peek(scope, 'op-next', ['op-ended'])).resolves.toEqual([entry('orphan')]);
     await expect(q.drain(scope, 'op-next', ['op-ended'], 'd1')).resolves.toEqual([entry('orphan')]);
     expect(await ids()).toEqual(['behind-live']);
   });
@@ -434,6 +439,16 @@ describe('redisService.steerQueue', () => {
     await expect(q.boundOperations(scope)).resolves.toMatchObject({ total: 3 });
     await q.settle(scope, 'd1');
     await expect(q.boundOperations(scope)).resolves.toMatchObject({ total: 2 });
+  });
+
+  it('returns entries behind a run that is still going, for that run or once it ended', async () => {
+    await q.append(scope, entry('b'), 'op-1');
+    await q.drain(scope, 'op-1', [], 'd1');
+    await q.settle(scope, 'd1', ['b'], 'op-1');
+
+    await expect(q.length(scope, 'op-9')).resolves.toBe(0);
+    await expect(q.length(scope, 'op-1')).resolves.toBe(1);
+    await expect(q.boundOperations(scope)).resolves.toEqual({ operationIds: ['op-1'], total: 1 });
   });
 
   it('puts a batch nobody settled back into the queue once its lease lapses', async () => {

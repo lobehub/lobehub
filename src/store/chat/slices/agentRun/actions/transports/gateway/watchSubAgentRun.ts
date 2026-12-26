@@ -1,4 +1,4 @@
-import type { ConversationContext } from '@lobechat/types';
+import type { AgentHarness, ConversationContext } from '@lobechat/types';
 
 import type { ChatStore } from '@/store/chat/store';
 
@@ -7,8 +7,11 @@ import { createGatewayEventHandler } from './gatewayEventHandler';
 export interface WatchSubAgentRunParams {
   assistantMessageId: string;
   context: ConversationContext;
+  /** The engine that runs it, absent for the previous one. */
+  engine?: AgentHarness;
   operationId: string;
-  token: string;
+  /** The Go gateway needs none: its connection has a ticket of its own. */
+  token?: string;
 }
 
 /**
@@ -22,10 +25,10 @@ export interface WatchSubAgentRunParams {
  */
 export const watchSubAgentRun = (
   get: () => ChatStore,
-  { assistantMessageId, context, operationId, token }: WatchSubAgentRunParams,
+  { assistantMessageId, context, engine, operationId, token }: WatchSubAgentRunParams,
   gateway: { disconnect: (operationId: string) => void; gatewayUrl?: string },
 ): (() => void) => {
-  if (!gateway.gatewayUrl || !context.topicId) return () => {};
+  if (!gateway.gatewayUrl || !context.topicId || (!token && engine !== 'go-v1')) return () => {};
 
   const { operationId: localOperationId } = get().startOperation({
     context,
@@ -40,6 +43,7 @@ export const watchSubAgentRun = (
   };
 
   get().connectToGateway({
+    engine,
     executor: false,
     gatewayUrl: gateway.gatewayUrl,
     localOperationId,
@@ -52,7 +56,8 @@ export const watchSubAgentRun = (
     onSessionComplete: settle,
     operationId,
     resumeOnConnect: true,
-    token,
+    threadId: context.threadId,
+    token: token ?? '',
     topicId: context.topicId,
   });
 

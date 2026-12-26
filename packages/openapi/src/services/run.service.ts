@@ -15,6 +15,7 @@ import {
   createStreamEventManager,
 } from '@/server/modules/AgentRuntime/factory';
 import type { IAgentStateManager, IStreamEventManager } from '@/server/modules/AgentRuntime/types';
+import { assertLegacyOperation } from '@/server/routers/lambda/_helpers/legacyTurnGuard';
 import { assertOperationVisibleToCaller } from '@/server/routers/lambda/_helpers/operationReadGuard';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { bridgeLegacyResumeToSourceIntervention } from '@/server/routers/lambda/aiAgent/exec';
@@ -31,7 +32,7 @@ import { readRunAdditionalContexts } from '@/server/services/aiAgent/runContext'
 import {
   listFollowUps,
   queueFollowUp,
-  removeFollowUp,
+  withdrawFollowUp,
 } from '@/server/services/aiAgent/steerQueue/followUps';
 import {
   ForeignLiveRunError,
@@ -254,7 +255,7 @@ export class RunRestService extends BaseService {
    * in. Ids are not bearer tokens: anything else is a 404, so the API does not
    * confirm which runs exist.
    */
-  async requireRun(id: string): Promise<AgentOperationItem> {
+  async requireRun(id: string, options?: { legacyRuntime?: boolean }): Promise<AgentOperationItem> {
     await assertOperationVisibleToCaller({
       db: this.db,
       operationId: id,
@@ -270,12 +271,13 @@ export class RunRestService extends BaseService {
     if (!row || (row.workspaceId ?? undefined) !== this.workspaceId) {
       throw this.createNotFoundError('Run not found');
     }
+    if (options?.legacyRuntime) assertLegacyOperation(row);
     return row;
   }
 
   /** {@link requireRun}, plus `use` access to the run's agent for writes. */
-  private async requireWritableRun(id: string) {
-    const row = await this.requireRun(id);
+  private async requireWritableRun(id: string, options?: { allowLoop?: boolean }) {
+    const row = await this.requireRun(id, { legacyRuntime: !options?.allowLoop });
     await assertCanUseOperationAgent({
       db: this.db,
       operationId: id,
@@ -286,6 +288,7 @@ export class RunRestService extends BaseService {
   }
 
   loadState(id: string) {
+    if (id.startsWith('op_go_')) return Promise.resolve(null);
     return this.stateManager.loadAgentState(id).catch(() => null);
   }
 
@@ -297,6 +300,7 @@ export class RunRestService extends BaseService {
   async resolveStatus(row: AgentOperationItem, state: AgentState | null): Promise<RunStatus> {
     const status = toRunStatus(row.status, state);
     if (status !== 'queued' || row.status === 'idle') return status;
+    if (row.metadata?.loop) return toRunStatus(row.status, state, true);
     return toRunStatus(row.status, state, await this.hasStartedStep(row.id));
   }
 
@@ -539,7 +543,7 @@ export class RunRestService extends BaseService {
 
   /** The run plus the interventions it waits on, read together for the event stream. */
   async snapshot(id: string): Promise<{ interventions: RunIntervention[]; run: Run }> {
-    const row = await this.requireRun(id);
+    const row = await this.requireRun(id, { legacyRuntime: true });
     const state = await this.loadState(id);
     return { interventions: pendingInterventionsOf(state), run: await this.toRun(row, state) };
   }
@@ -628,7 +632,8 @@ export class RunRestService extends BaseService {
   // ==================== Cancel ====================
 
   async cancelRun(id: string): ServiceResult<CancelRunResult> {
-    const row = await this.requireWritableRun(id);
+    // interruptTask also handles Go operations through the authenticated host.
+    const row = await this.requireWritableRun(id, { allowLoop: true });
     const state = await this.loadState(id);
     const status = await this.resolveStatus(row, state);
     if (TERMINAL_RUN_STATUSES.includes(status)) return { cancelled: false, id, status };
@@ -688,7 +693,7 @@ export class RunRestService extends BaseService {
   // ==================== Interventions ====================
 
   async listInterventions(id: string): ServiceResult<{ items: RunIntervention[] }> {
-    await this.requireRun(id);
+    await this.requireRun(id, { legacyRuntime: true });
     return { items: pendingInterventionsOf(await this.loadState(id)) };
   }
 
@@ -1078,7 +1083,7 @@ export class RunRestService extends BaseService {
     id: string,
     body: QueueRunMessageRequest,
   ): ServiceResult<QueueRunMessageResult> {
-    const row = await this.requireWritableRun(id);
+    const row = await this.requireWritableRun(id, { allowLoop: true });
     const scope = this.queueScope(row);
     await assertCanUseAgentRunConversation({
       db: this.db,
@@ -1124,7 +1129,7 @@ export class RunRestService extends BaseService {
 
   async listQueuedMessages(id: string): ServiceResult<{ items: RunQueuedMessage[] }> {
     const row = await this.requireRun(id);
-    const items = await listFollowUps(this.queueScope(row));
+    const items = await listFollowUps({ db: this.db }, this.queueScope(row));
     return {
       items: items.map((item) => ({
         content: item.prompt,
@@ -1140,8 +1145,12 @@ export class RunRestService extends BaseService {
     id: string,
     messageId: string,
   ): ServiceResult<RemoveRunQueuedMessageResult> {
-    const row = await this.requireWritableRun(id);
-    const { removed, state } = await removeFollowUp(this.queueScope(row), messageId);
+    const row = await this.requireWritableRun(id, { allowLoop: true });
+    const { removed, state } = await withdrawFollowUp(
+      { db: this.db, workspaceId: this.workspaceId },
+      this.queueScope(row),
+      messageId,
+    );
     return { id: messageId, removed, state };
   }
 }

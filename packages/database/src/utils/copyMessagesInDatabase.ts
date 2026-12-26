@@ -14,8 +14,10 @@ import {
   messagesFiles,
   messageTranslates,
   messageTTS,
+  topics,
 } from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import { loopFieldNames } from './loopMessageMetadata';
 
 export type IdPair = [sourceId: string, newId: string];
 
@@ -85,6 +87,10 @@ export interface CopyMessagesInDatabaseParams {
   targetUserId: string;
   targetWorkspaceId: null | string;
   threadIdPairs: IdPair[];
+  /** The copy is a topic of the Go engine whatever its source is. */
+  toGo?: boolean;
+  /** New sidebar activity time for a direct copy in the same session. */
+  topicCopy?: { copiedAt: Date; sessionId: string | null };
   topicIdPairs: IdPair[];
 }
 
@@ -96,7 +102,7 @@ const seedIdMapTable = async (
   const table = sql.raw(tableName);
   await executor.execute(sql`drop table if exists ${table}`);
   await executor.execute(
-    sql`create temp table ${table} (source_id text primary key, new_id text not null) on commit drop`,
+    sql`create temp table ${table} (source_id text primary key, new_id text not null, position bigint not null) on commit drop`,
   );
 
   if (pairs.length === 0) return;
@@ -104,8 +110,8 @@ const seedIdMapTable = async (
   // A single JSONB parameter carries the whole map — portable across drivers
   // (some do not encode JS arrays as PostgreSQL array literals).
   await executor.execute(
-    sql`insert into ${table} (source_id, new_id)
-        select pair ->> 0, pair ->> 1 from jsonb_array_elements(${JSON.stringify(pairs)}::jsonb) as pair`,
+    sql`insert into ${table} (source_id, new_id, position)
+        select pair ->> 0, pair ->> 1, ord from jsonb_array_elements(${JSON.stringify(pairs)}::jsonb) with ordinality as ids(pair,ord)`,
   );
 };
 
@@ -116,6 +122,13 @@ const seedIdMapTable = async (
  */
 const remappedToolId = (newMessageIdExpr: SQL, sourceToolIdExpr: SQL) =>
   sql`'toolu_' || substr(md5(${newMessageIdExpr} || ${sourceToolIdExpr}), 1, 24)`;
+
+/** A transcript can show the outcome of an approval, but it cannot
+ * resolve an action from the source conversation. */
+const copiedIntervention = (value: SQL) => sql`case when jsonb_typeof(${value})='object' then
+  ((${value}) - 'operationId' - 'resolutionRequestId' - 'resolving' - 'batchId')
+  || case when (${value})->>'status'='pending' then '{"status":"aborted"}'::jsonb else '{}'::jsonb end
+  else ${value} end`;
 
 const buildCopyColumns = (table: PgTable, overrides: Record<string, SQL | undefined>) => {
   const names: SQL[] = [];
@@ -153,6 +166,8 @@ export const copyMessagesInDatabase = async ({
   targetWorkspaceId,
   threadIdPairs,
   topicIdPairs,
+  toGo,
+  topicCopy,
 }: CopyMessagesInDatabaseParams) => {
   if (messageIdPairs.length === 0) return;
 
@@ -160,6 +175,18 @@ export const copyMessagesInDatabase = async ({
   await seedIdMapTable(executor, '_copy_topic_id_map', topicIdPairs);
   await seedIdMapTable(executor, '_copy_thread_id_map', threadIdPairs);
   if (agentIdPairs) await seedIdMapTable(executor, '_copy_agent_id_map', agentIdPairs);
+
+  // The Go engine keeps the identity of a call across a chain of results, and a
+  // copy of its history cannot refer to a run or an approval of the source.
+  await executor.execute(sql`drop table if exists _copy_go_topic`);
+  await executor.execute(sql`
+    create temp table _copy_go_topic on commit drop as
+    select ${topics.id} as id from ${topics}
+    join _copy_topic_id_map on _copy_topic_id_map.source_id = ${topics.id}
+    where ${toGo ? sql`true` : sql`${topics.metadata} ->> 'harness' = 'go-v1'`}
+  `);
+  const inGoTopic = (topicId: SQL) => sql`${topicId} in (select id from _copy_go_topic)`;
+  const isGo = inGoTopic(sql`${messages.topicId}`);
 
   const newMessageId = sql.raw('_copy_msg_id_map.new_id');
 
@@ -205,6 +232,9 @@ export const copyMessagesInDatabase = async ({
         case
           when jsonb_typeof(_tool.elem) = 'object' and jsonb_typeof(_tool.elem -> 'id') = 'string'
             then jsonb_set(_tool.elem, '{id}', to_jsonb(${remappedToolId(newMessageId, sql`(_tool.elem ->> 'id')`)}))
+              || case when ${isGo} and _tool.elem ? 'intervention'
+                then jsonb_build_object('intervention', ${copiedIntervention(sql`_tool.elem -> 'intervention'`)})
+                else '{}'::jsonb end
               || case when _tool.elem ? 'result_msg_id'
                 then jsonb_build_object('result_msg_id', (
                   select _result.new_id from _copy_msg_id_map _result
@@ -225,20 +255,33 @@ export const copyMessagesInDatabase = async ({
   // token/cost chips and push the context engine onto heuristic estimation.
   const metadataExpr = sql`case
     when jsonb_typeof(${messages.metadata}) = 'object'
-      then jsonb_set(${messages.metadata}, '{copied}', 'true'::jsonb)
+      then jsonb_set(
+        case when ${isGo} then ${messages.metadata} - 'operationId' - ${loopFieldNames}
+          else ${messages.metadata} end,
+        '{copied}', 'true'::jsonb)
     else '{"copied": true}'::jsonb
   end`;
 
+  // Preserve parent-first order for timestamp ties and imported messages.
+  // Use the map's ordinality, never the physical insertion order.
+  const activity = topicCopy
+    ? sql`${topicCopy.copiedAt.toISOString()}::timestamptz
+      - (${messageIdPairs.length}::bigint - _copy_msg_id_map.position) * interval '1 millisecond'`
+    : undefined;
   const messageColumns = buildCopyColumns(messages, {
     agentId: agentIdExpr,
     clientId: sql`null`,
+    createdAt: activity,
+    updatedAt: activity,
     groupId: sql`${groupId}`,
     id: newMessageId,
     messageGroupId: sql.raw('_gmap.new_id'),
     metadata: metadataExpr,
+    traceId: sql`case when ${isGo} then null else ${messages.traceId} end`,
+    observationId: sql`case when ${isGo} then null else ${messages.observationId} end`,
     parentId: sql.raw('_pmap.new_id'),
     quotaId: sql.raw('_qmap.new_id'),
-    sessionId: sql`null`,
+    sessionId: topicCopy ? sql`${topicCopy.sessionId}` : sql`null`,
     targetId: targetIdExpr,
     threadId: sql.raw('_thmap.new_id'),
     tools: toolsExpr,
@@ -270,6 +313,11 @@ export const copyMessagesInDatabase = async ({
     where _copied.id = _gmap.new_id
   `);
 
+  const childColumns = {
+    clientId: sql`null`,
+    userId: sql`${targetUserId}`,
+    workspaceId: sql`${targetWorkspaceId}`,
+  };
   const copyChildRows = async (
     table: ScopedMessageChildTable,
     anchor: PgColumn,
@@ -277,9 +325,7 @@ export const copyMessagesInDatabase = async ({
   ) => {
     const scope = childScope?.(table);
     const columns = buildCopyColumns(table, {
-      clientId: sql`null`,
-      userId: sql`${targetUserId}`,
-      workspaceId: sql`${targetWorkspaceId}`,
+      ...childColumns,
       ...overrides,
     });
     await executor.execute(sql`
@@ -291,27 +337,65 @@ export const copyMessagesInDatabase = async ({
     `);
   };
 
-  await copyChildRows(messagePlugins, messagePlugins.id, {
+  const pluginScope = childScope?.(messagePlugins);
+  const pluginColumns = buildCopyColumns(messagePlugins, {
+    ...childColumns,
     apiName: sql`left(${messagePlugins.apiName}, ${MAX_TOOL_IDENTIFIER_LENGTH})`,
     id: newMessageId,
     identifier: sql`left(${messagePlugins.identifier}, ${MAX_TOOL_IDENTIFIER_LENGTH})`,
+    intervention: sql`case when ${inGoTopic(sql`_result.topic_id`)}
+      then ${copiedIntervention(sql`${messagePlugins.intervention}`)}
+      else ${messagePlugins.intervention} end`,
     toolCallId: sql`case
       when ${messagePlugins.toolCallId} is null then null
       else ${remappedToolId(
         // A separate result borrows its parent's seed only when that parent owns the call.
         // Legacy same-row calls/plugins retain their own seed, regardless of parent role.
-        sql`coalesce((
-          select _assistant.new_id from ${messages} _result
-          join _copy_msg_id_map _assistant on _assistant.source_id = _result.parent_id
-          join ${messages} _owner on _owner.id = _assistant.source_id
-          where _result.id = ${messagePlugins.id} and _result.role = 'tool'
+        sql`case when ${inGoTopic(sql`_result.topic_id`)}
+          then case when _result.role = 'tool'
             and _owner.tools @> jsonb_build_array(jsonb_build_object('id', ${messagePlugins.toolCallId}))
             and not coalesce(_result.tools @> jsonb_build_array(jsonb_build_object('id', ${messagePlugins.toolCallId})), false)
-        ), ${newMessageId})`,
+            then _exchange.new_owner_id else ${newMessageId} end
+          else coalesce((
+            select _assistant.new_id from ${messages} _row
+            join _copy_msg_id_map _assistant on _assistant.source_id = _row.parent_id
+            join ${messages} _call on _call.id = _assistant.source_id
+            where _row.id = ${messagePlugins.id} and _row.role = 'tool'
+              and _call.tools @> jsonb_build_array(jsonb_build_object('id', ${messagePlugins.toolCallId}))
+              and not coalesce(_row.tools @> jsonb_build_array(jsonb_build_object('id', ${messagePlugins.toolCallId})), false)
+          ), ${newMessageId}) end`,
         sql`${messagePlugins.toolCallId}`,
       )}
     end`,
   });
+  // In the Go engine a result is a child of the call or of a preceding result. Walk only selected edges within the original thread
+  // before flattening a fork. Each result has exactly one parent, so a
+  // detached cycle cannot be reached from any assistant root.
+  await executor.execute(sql`
+    with recursive _exchange(id, owner_id, new_owner_id, topic_id, thread_id) as (
+      select _root.id, _root.id, _map.new_id, _root.topic_id, _root.thread_id
+      from _copy_msg_id_map _map
+      join ${messages} _root on _root.id = _map.source_id
+      where _root.role = 'assistant' and _root.tools is not null
+        and ${inGoTopic(sql`_root.topic_id`)}
+      union all
+      select _child.id, _parent.owner_id, _parent.new_owner_id, _parent.topic_id, _parent.thread_id
+      from _exchange _parent
+      join ${messages} _child on _child.parent_id = _parent.id
+      join _copy_msg_id_map _map on _map.source_id = _child.id
+      where _child.role = 'tool'
+        and _child.topic_id is not distinct from _parent.topic_id
+        and _child.thread_id is not distinct from _parent.thread_id
+    )
+    insert into ${messagePlugins} (${pluginColumns.names})
+    select ${pluginColumns.exprs}
+    from ${messagePlugins}
+    join _copy_msg_id_map on _copy_msg_id_map.source_id = ${messagePlugins.id}
+    join ${messages} _result on _result.id = ${messagePlugins.id}
+    left join _exchange on _exchange.id = _result.id
+    left join ${messages} _owner on _owner.id = _exchange.owner_id
+    ${pluginScope ? sql`where ${pluginScope}` : sql``}
+  `);
 
   // 1:1 satellites keyed by the message id.
   await copyChildRows(messageTranslates, messageTranslates.id, { id: newMessageId });

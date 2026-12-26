@@ -16,12 +16,12 @@ import type { InboundWebhookView } from '@/database/models/inboundWebhook';
 import { InboundWebhookModel } from '@/database/models/inboundWebhook';
 import { TaskModel } from '@/database/models/task';
 import { TaskTopicModel } from '@/database/models/taskTopic';
-import { signals } from '@/database/schemas';
+import { signalDecisions, signals } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
+import { webhookOwnerMayRun, webhookSource } from '@/server/services/agentLoop/webhook';
 import { AiAgentService } from '@/server/services/aiAgent';
 import { resolveForegroundInterventionConfig } from '@/server/services/aiAgent/foregroundIntervention';
-import { canPerformResourceAction, getResourceMeta } from '@/server/services/resourcePermission';
 
 import { getInboundWebhookKind } from './kinds';
 import type { InboundWebhookKindHandler } from './kinds/types';
@@ -126,27 +126,6 @@ const ignoreWaiting = (db: LobeChatDatabase, id: string, reason: string) =>
     );
 
 /**
- * Whether the webhook's owner may still run its agent, checked at every wake rather than once at
- * creation: a member removed from the workspace, or one whose access to the agent was taken away,
- * keeps the rows they created, and a call must not run the agent as them. Personal agents have no
- * one else to answer to.
- */
-const ownerMayRun = async (db: LobeChatDatabase, row: InboundWebhookView) => {
-  if (!row.workspaceId) return true;
-  const meta = await getResourceMeta(db, 'agent', row.agentId);
-  if (!meta) return false;
-  return canPerformResourceAction({
-    action: 'use',
-    db,
-    meta,
-    resourceId: row.agentId,
-    resourceType: 'agent',
-    userId: row.userId,
-    workspaceId: row.workspaceId,
-  });
-};
-
-/**
  * Whether the subscription's Topic belongs to a task that has since been archived. Archived tasks
  * are hidden everywhere and every task run refuses them, so an event must not run one either.
  */
@@ -214,7 +193,7 @@ export async function wakeInboundWebhook(
   }
   // Kept, not deleted: access can come back, a task can be restored, and the owner or an admin
   // decides about the row.
-  const held = !(await ownerMayRun(db, row))
+  const held = !(await webhookOwnerMayRun(db, row))
     ? 'owner_access_revoked'
     : (await inArchivedTask(db, row))
       ? 'task_archived'
@@ -398,6 +377,7 @@ async function runClaim(
       await settle('ignored', 'wake_cap');
       return { outcome: 'capped' };
     }
+    let acceptedByHost: string | undefined;
     try {
       const execute =
         deps.execute ??
@@ -411,6 +391,14 @@ async function runClaim(
       }
       const result = await execute({
         agentId: row.agentId,
+        loopSource: webhookSource(claim, hasRoutes, async (tx, operationId, topicId) => {
+          await settleWebhookSignals(tx, claim, batch, 'processed', 'event_delivery', {
+            operationId,
+            topicId,
+            requireLiveClaim: true,
+          });
+          acceptedByHost = operationId;
+        }),
         ...(hasRoutes && {
           [webhookRouteGrantKey]: {
             agentId: claim.row.agentId,
@@ -436,14 +424,41 @@ async function runClaim(
       if (result.error) throw result.error;
       if (hasRoutes && (!result.success || !result.autoStarted))
         throw new Error('Routed webhook run did not start');
-      await settle('processed', 'event_delivery', {
-        operationId: result.operationId,
-        topicId: result.topicId ?? run.topicId,
-      });
+      if (result.engine === 'go-v1') {
+        if (!acceptedByHost || result.operationId !== acceptedByHost)
+          throw new Error('Webhook acceptance missing.');
+      } else
+        await settle('processed', 'event_delivery', {
+          operationId: result.operationId,
+          topicId: result.topicId ?? run.topicId,
+        });
       handled = true;
       await model.recordRunStarted(id);
       return { outcome: 'processed' };
     } catch (error) {
+      // A crash or a lost acknowledgement after the commit must not
+      // return the batch to the queue or mark the delivered run failed.
+      if (acceptedByHost) {
+        const [committed] = await db
+          .select({ id: signalDecisions.id })
+          .from(signalDecisions)
+          .where(
+            and(
+              eq(signalDecisions.userId, claim.row.userId),
+              eq(signalDecisions.agentId, claim.row.agentId),
+              eq(signalDecisions.scopeKey, 'inbound-webhook:' + id),
+              eq(signalDecisions.signalId, batch[0].id),
+              eq(signalDecisions.operationId, acceptedByHost),
+              eq(signalDecisions.outcome, 'wake'),
+            ),
+          )
+          .limit(1);
+        if (committed) {
+          handled = true;
+          await model.recordRunStarted(id);
+          return { outcome: 'processed' };
+        }
+      }
       if (
         hasRoutes &&
         (error instanceof Error ? error.message : error) === WEBHOOK_ROUTE_TOOL_UNAVAILABLE

@@ -95,6 +95,7 @@ import { printConnectStatus } from '../connectStatus';
 import { createWork, isManagedDeviceBusy } from './connectWork';
 import { buildDaemonArgs } from './daemonArgs';
 import { registerConnectExternalCommand } from './external';
+import { createGoLogin } from './goLogin';
 import { bindGatewayClientHandlers, type GatewayHandlerContext } from './handlers';
 import { registerConnectHostedCommand } from './hosted';
 import { getManagedFlagConflicts, startManagedDevice } from './managed';
@@ -502,18 +503,17 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
   // platform so presence (and ghost rows) don't show the device as a Linux desktop.
   const { platform: devicePlatform } = resolveDevicePlatform();
 
+  const account = { getAuth: () => auth, setAuth: (next: typeof auth) => void (auth = next) };
   const getFreshMainToken = createMainGatewayTokenGetter({
-    getAuth: () => auth,
+    ...account,
     getConnectToken: () => connectToken,
-    setAuth: (next) => {
-      auth = next;
-    },
     setConnectToken: (next) => {
       connectToken = next;
     },
     workspaceId,
   });
 
+  const goLogin = createGoLogin(gateway.endpoint, account);
   const client = new GatewayClient({
     channel,
     clientVersion: cliVersion,
@@ -529,6 +529,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     userAgent: CLI_USER_AGENT,
     userId: managed ? managed.principal.userId : workspaceId ? undefined : auth.userId,
     workspaceId: managed ? managedWorkspaceId : workspaceId,
+    ...goLogin(deviceId, workspaceId),
   });
 
   if (managed) {
@@ -820,11 +821,8 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
     const wsIdentity = resolveWorkspaceDeviceIdentity(wsId, undefined, loadOrCreateConnectionId());
 
     const wsTokens = createWorkspaceShareTokenController({
-      getAuth: () => auth,
+      ...account,
       initialToken,
-      setAuth: (next) => {
-        auth = next;
-      },
       workspaceId: wsId,
     });
 
@@ -843,6 +841,7 @@ async function runConnect(options: ConnectOptions, isDaemonChild: boolean) {
       userAgent: CLI_USER_AGENT,
       userId: undefined,
       workspaceId: wsId,
+      ...goLogin(wsIdentity.deviceId, wsId),
     });
 
     bindGatewayClientHandlers(wsClient, handlerContext, wsId);

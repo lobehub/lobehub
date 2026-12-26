@@ -17,6 +17,12 @@ vi.mock('@/database/core/db-adaptor', () => ({
 const mocks = vi.hoisted(() => ({
   findOwnLiveRuns: vi.fn(),
   interruptOperation: vi.fn(),
+  stopLoopTurn: vi.fn(),
+}));
+
+vi.mock('@/server/services/agentLoop/turn/stop', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  stopForUser: mocks.stopLoopTurn,
 }));
 
 vi.mock('@/server/services/agentRuntime', () => ({
@@ -46,6 +52,8 @@ describe('aiAgentRouter.interruptTask — by topic', () => {
     mocks.interruptOperation.mockReset();
     mocks.interruptOperation.mockResolvedValue(true);
     mocks.findOwnLiveRuns.mockReset();
+    mocks.stopLoopTurn.mockReset();
+    mocks.stopLoopTurn.mockResolvedValue({ success: true });
 
     const [agent] = await serverDB.insert(agents).values({ title: 'A', userId }).returning();
     const [topic] = await serverDB
@@ -96,6 +104,29 @@ describe('aiAgentRouter.interruptTask — by topic', () => {
       stopped: 0,
       success: false,
     });
+  });
+
+  it('keeps stopping the remaining runs when a Go turn cannot be stopped', async () => {
+    const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.findOwnLiveRuns.mockResolvedValue(['op_go_a', 'op-b', 'op_go_c']);
+    mocks.stopLoopTurn.mockRejectedValueOnce(new Error('worker unavailable'));
+
+    expect(await caller().interruptTask({ topicId })).toMatchObject({
+      running: 3,
+      stopped: 2,
+      success: false,
+    });
+    expect(mocks.stopLoopTurn).toHaveBeenCalledTimes(2);
+    expect(mocks.interruptOperation).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports the error of a run it could not stop', async () => {
+    mocks.findOwnLiveRuns.mockResolvedValue(['op-a', 'op-b']);
+    mocks.interruptOperation.mockRejectedValueOnce(new Error('runtime unavailable'));
+
+    await expect(caller().interruptTask({ topicId })).rejects.toThrow('runtime unavailable');
+    expect(mocks.interruptOperation).toHaveBeenCalledTimes(1);
   });
 
   it('still requires one of thread, operation or topic', async () => {

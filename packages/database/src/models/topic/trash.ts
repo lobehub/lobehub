@@ -2,6 +2,7 @@ import { INBOX_SESSION_ID } from '@lobechat/const';
 import { and, eq, exists, inArray, isNull, or, type SQL } from 'drizzle-orm';
 
 import { agents, type TopicItem, topics } from '../../schemas';
+import { deleteLoopSource } from '../../utils/loopDeletion';
 import {
   isTrashed,
   restoreStamp,
@@ -188,9 +189,11 @@ export const purge = async (ctx: TopicModelContext, ids: string[]): Promise<stri
   if (ids.length === 0) return [];
   // Only rows still stamped: a restore that commits between the registry
   // read and this delete must win, not be hard-deleted as a stale purge.
-  const rows = await ctx.db
-    .delete(topics)
-    .where(and(inArray(topics.id, ids), ctx.trashScope(), isTrashed(topics.isDeleted)))
-    .returning({ id: topics.id });
+  const rows = await deleteLoopSource(
+    ctx.db,
+    topics,
+    and(inArray(topics.id, ids), ctx.trashScope(), isTrashed(topics.isDeleted)),
+    (tx, filter) => tx.delete(topics).where(filter).returning({ id: topics.id }),
+  );
   return rows.map((row) => row.id);
 };

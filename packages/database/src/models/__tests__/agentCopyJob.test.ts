@@ -16,6 +16,7 @@ import {
 } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { idGenerator } from '../../utils/idGenerator';
+import { type DeletionScope, registerLoopDeletion } from '../../utils/loopDeletion';
 import { AGENT_COPY_IN_PROGRESS, AgentCopyJobModel } from '../agentCopyJob';
 import { processNextAgentHistoryJobTopic } from '../agentHistoryJob';
 import { AgentTransferJobModel } from '../agentTransferJob';
@@ -36,6 +37,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  registerLoopDeletion();
   await serverDB.delete(users);
   // Jobs deliberately carry no FK onto users; clean them up explicitly.
   await serverDB.delete(agentHistoryJobs);
@@ -200,7 +202,12 @@ describe('AgentCopyJobModel', () => {
     // the user deletes one conversation while the copy is still queued
     await serverDB.delete(topics).where(eq(topics.id, 'acj-t1'));
 
+    const events: DeletionScope[] = [];
+    registerLoopDeletion(async (_tx, scope) => {
+      events.push(scope);
+    });
     await AgentCopyJobModel.drain(serverDB, jobId);
+    expect(events).toEqual([{ topicIds: [newTopicIds.get('acj-t1')] }]);
 
     // the shell that can never be filled is gone, not left empty
     expect(
@@ -240,7 +247,12 @@ describe('AgentCopyJobModel', () => {
     });
     await serverDB.delete(topics).where(eq(topics.id, 'acj-t1'));
 
+    const events: DeletionScope[] = [];
+    registerLoopDeletion(async (_tx, scope) => {
+      events.push(scope);
+    });
     await AgentCopyJobModel.drain(serverDB, jobId);
+    expect(events).toEqual([]);
 
     expect(await serverDB.query.topics.findFirst({ where: eq(topics.id, shellId) })).toBeDefined();
     expect(
@@ -269,7 +281,12 @@ describe('AgentCopyJobModel', () => {
     });
     await serverDB.delete(topics).where(eq(topics.id, 'acj-t1'));
 
+    const events: DeletionScope[] = [];
+    registerLoopDeletion(async (_tx, scope) => {
+      events.push(scope);
+    });
     await AgentCopyJobModel.drain(serverDB, jobId);
+    expect(events).toEqual([]);
 
     expect(await serverDB.query.topics.findFirst({ where: eq(topics.id, shellId) })).toBeDefined();
     expect(

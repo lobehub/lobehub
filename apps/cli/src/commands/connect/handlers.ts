@@ -25,6 +25,7 @@ import type { WorkQueue } from '../../daemon/workQueue';
 import type { ActivityReporter } from '../../device/activityHook';
 import { spawnHeteroAgentRun } from '../../device/agentRun';
 import { handleExecSessionOpen } from '../../device/execRelay';
+import { runDeviceMcp } from '../../device/loopMcp';
 import { executeDeviceMcpCall } from '../../device/mcp';
 import { collectSystemInfo } from '../../device/systemInfo';
 import { executeToolCall } from '../../tools';
@@ -167,6 +168,38 @@ export function bindGatewayClientHandlers(
     work,
   } = ctx;
 
+  // The MCP calls that this connection runs by ticket, by the request ID it got.
+  const activeMcp = new Map<string, AbortController>();
+  if (!externalOnly) {
+    client.setCapabilities({ loopMcpV1: true, terminalRpc: true, toolCallCancelV1: true });
+    client.on('tool_call_cancel', ({ requestId }) => activeMcp.get(requestId)?.abort());
+  }
+
+  const runMcpByTicket = async (request: ToolCallRequestMessage) => {
+    const { requestId } = request;
+    const deviceId = client.currentDeviceId;
+    if (externalOnly || !deviceId) throw new Error('Unsupported device.');
+    if (!requestId || activeMcp.has(requestId)) return;
+    const stop = new AbortController();
+    activeMcp.set(requestId, stop);
+    const connection = watchConnectionLoss(client);
+    try {
+      await work.run('request', () =>
+        runDeviceMcp(request, {
+          cancel: stop.signal,
+          client,
+          deviceId,
+          getAuth: getToolAuth,
+          signal: connection.signal,
+          workspaceId: connectionWorkspaceId,
+        }),
+      );
+    } finally {
+      activeMcp.delete(requestId);
+      connection.dispose();
+    }
+  };
+
   // Handle system info requests
   client.on('system_info_request', async (request: SystemInfoRequestMessage) => {
     info(`Received system_info_request: requestId=${request.requestId}`);
@@ -182,6 +215,17 @@ export function bindGatewayClientHandlers(
     recordRequest();
     const endActivity = activity?.begin();
     const { operationId, requestId, timeout, toolCall } = request;
+    if (toolCall.identifier === 'lobe-device-mcp') {
+      try {
+        await runMcpByTicket(request);
+      } catch {
+        // The ticket, the arguments and the output of the call stay out of the log.
+        error('An MCP call was not confirmed.');
+      } finally {
+        endActivity?.();
+      }
+      return;
+    }
     if (isDaemonChild) {
       appendLog(
         `[TOOL] ${toolCall.apiName}${operationId ? ` op=${operationId}` : ''} (${requestId})`,

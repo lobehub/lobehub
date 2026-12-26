@@ -40,11 +40,11 @@ const repository = new AgentInterventionRepository(serverDB, ownerId, workspaceI
 const setOperationStatus = (status: 'done' | 'running' | 'waiting_for_human') =>
   serverDB.update(agentOperations).set({ status }).where(eq(agentOperations.id, operationId));
 
-const readOperationStatus = async () => {
+const readOperationStatus = async (id = operationId) => {
   const [operation] = await serverDB
     .select({ status: agentOperations.status })
     .from(agentOperations)
-    .where(eq(agentOperations.id, operationId));
+    .where(eq(agentOperations.id, id));
   return operation.status;
 };
 
@@ -63,7 +63,7 @@ const readToolArguments = async () => {
   };
 };
 
-const createApprovalBatch = async (): Promise<AgentInterventionItem[]> => {
+const createApprovalBatch = async (owner = operationId): Promise<AgentInterventionItem[]> => {
   await setOperationStatus('waiting_for_human');
   return model.createBatch({
     activityKey: 'repo-activity',
@@ -89,7 +89,7 @@ const createApprovalBatch = async (): Promise<AgentInterventionItem[]> => {
         toolMessageId,
       },
     ],
-    operationId,
+    operationId: owner,
     source: 'runtime',
     stepIndex: 0,
     systemActionEligibility: 'safe_single_binary',
@@ -104,7 +104,7 @@ const claimApproval = (rows: AgentInterventionItem[]) =>
     expectedItemCount: rows.length,
     expectedRequestRevisionHashes: { [rows[0].id]: rows[0].requestRevisionHash },
     expectedVersions: { [rows[0].id]: rows[0].version },
-    operationId,
+    operationId: rows[0].operationId,
     resolutionRequestId: randomUUID(),
     scope: 'single',
     selectedInterventionIds: [rows[0].id],
@@ -197,6 +197,28 @@ describe('AgentInterventionRepository', () => {
     expect(completed.outcome).toBe('applied');
     expect(completed.resolution?.status).toBe('completed');
     expect(await readOperationStatus()).toBe('done');
+  });
+
+  it('leaves an operation of the Go engine to go on by itself', async () => {
+    const goOperationId = 'op_go_agent-intervention-repo';
+    await serverDB.insert(agentOperations).values({
+      id: goOperationId,
+      status: 'waiting_for_human',
+      userId: ownerId,
+      workspaceId,
+    });
+    const rows = await createApprovalBatch(goOperationId);
+    const claimed = await claimApproval(rows);
+    if (claimed.outcome !== 'applied') throw new Error('claim failed');
+    await model.markResolutionPublished(claimed.resolution.resolutionRequestId);
+
+    const completed = await repository.completeRuntimeResolution(
+      claimed.resolution.resolutionRequestId,
+    );
+
+    expect(completed.resolution?.status).toBe('completed');
+    expect(completed.interventions?.[0].status).toBe('resolved');
+    expect(await readOperationStatus(goOperationId)).toBe('waiting_for_human');
   });
 
   it('commits neither side when the operation can no longer be retired', async () => {

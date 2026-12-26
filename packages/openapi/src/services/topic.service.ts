@@ -2,6 +2,7 @@ import { TRPCError } from '@trpc/server';
 import { and, count, desc, eq, ilike, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 
 import { TopicModel } from '@/database/models/topic';
+import { newTopicMetadata } from '@/database/models/topic/create';
 import { agentsToSessions, messages, topics, users } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { idGenerator } from '@/database/utils/idGenerator';
@@ -262,6 +263,7 @@ export class TopicService extends BaseService {
           favorite: favorite ?? false,
           groupId: groupId ?? null,
           id: idGenerator('topics'),
+          metadata: newTopicMetadata(this.guardCtx, agentId),
           sessionId: effectiveSessionId,
           title,
           ...this.buildWorkspacePayload({}),

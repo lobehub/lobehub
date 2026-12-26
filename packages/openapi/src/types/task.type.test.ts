@@ -5,9 +5,20 @@ import {
   TaskDetailSchema,
   TaskListResponseSchema,
   TaskRunSchema,
+  TaskRunStartedSchema,
   TaskSchema,
   UpdateTaskRequestSchema,
 } from './task.type';
+
+describe('task execution ownership', () => {
+  it('preserves a supported engine and turn without requiring either on older runs', () => {
+    const ownership = TaskRunStartedSchema.pick({ engine: true, turnId: true });
+    expect(ownership.parse({})).toEqual({});
+    const current = { engine: 'go-v1', turnId: 'turn-001' };
+    expect(ownership.parse(current)).toEqual(current);
+    expect(ownership.safeParse({ engine: 'unsupported' }).success).toBe(false);
+  });
+});
 
 // Services return the page's rows and total; the controller adds `hasMore`/`nextCursor`.
 const SERVICE_PAGE_FIELDS = { hasMore: true, nextCursor: true } as const;

@@ -2,13 +2,10 @@ import { HETERO_CONTINUE_PROMPT, LOADING_FLAT } from '@lobechat/const';
 
 import { isHeterogeneousAgentStatusGuideError } from '@/features/Conversation/Error/heterogeneous';
 import { useChatStore } from '@/store/chat';
-import { topicSelectors } from '@/store/chat/selectors';
-import { selectRuntimeType } from '@/store/chat/slices/agentRun/actions/dispatch/agentDispatcher';
 
 import { type Store as ConversationStore } from '../../action';
+import { canGenerate, generationTarget } from './generationTarget';
 import {
-  ensureEffectiveAgencyAccess,
-  getEffectiveAgencyConfig,
   resolveHeteroRunContext,
   runHeterogeneousFromExistingMessage,
   settleGenerationEntry,
@@ -35,26 +32,9 @@ export const continueHeteroAfterError = async (
   // tool/provider error on a grouped reply is not resumable this way.
   if (!isHeterogeneousAgentStatusGuideError(erroredStep.error?.body)) return;
 
-  await ensureEffectiveAgencyAccess(context.agentId);
-  const { agencyConfig, isWorkspaceAgent, workspaceScoped } = getEffectiveAgencyConfig(
-    context.agentId,
-    context.topicId
-      ? topicSelectors.getTopicById(context.topicId)(useChatStore.getState())
-      : undefined,
-  );
-  const heterogeneousProvider = agencyConfig?.heterogeneousProvider;
-  const runtimeType = selectRuntimeType({
-    boundDeviceId: agencyConfig?.boundDeviceId,
-    executionTarget: agencyConfig?.executionTarget,
-    heterogeneousProvider,
-    isGatewayMode: chatStore.isGatewayModeEnabled(context.agentId),
-    isWorkspaceAgent,
-    workspaceScoped,
-  });
+  if (!canGenerate(context)) return;
+  const { heterogeneousProvider, runtimeType, topic } = await generationTarget(context);
   const agentId = context.agentId;
-  const topic = context.topicId
-    ? topicSelectors.getTopicById(context.topicId)(useChatStore.getState())
-    : undefined;
 
   // In-process runs resolve the resumable session against this desktop's cwd.
   // A device/sandbox run (`gateway`) resolves it on the server against the

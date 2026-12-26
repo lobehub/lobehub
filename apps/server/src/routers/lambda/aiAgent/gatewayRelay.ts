@@ -4,7 +4,13 @@ import { z } from 'zod';
 import { router } from '@/libs/trpc/lambda';
 import { markSilentTRPCErrorLog } from '@/libs/trpc/utils/errorLogger';
 import { signUserJWT } from '@/libs/trpc/utils/internalJwt';
+import {
+  issueLoopGatewayTicket,
+  requireLoopDeployment,
+} from '@/server/modules/AgentLoop/configuration';
 import { isOperationOwnedByAnotherUser } from '@/server/routers/lambda/_helpers/operationReadGuard';
+import { openTurn } from '@/server/services/agentLoop/turn/access';
+import { threadTurn } from '@/server/services/agentLoop/turn/view';
 
 import { LlmExecutorSchema } from './execSchemas';
 import { aiAgentProcedure, aiAgentWriteProcedure } from './procedures';
@@ -51,17 +57,43 @@ export const gatewayRelayRouter = router({
    * `refreshGatewayToken`: the JWT it returns passes `oidcAuth` as ordinary
    * non-API-key auth, so a scoped key must never be able to mint one.
    */
-  issueGatewayUserToken: aiAgentProcedure.query(async ({ ctx }) => {
-    const token = await signUserJWT(ctx.userId);
+  issueGatewayUserToken: aiAgentProcedure
+    .input(
+      z
+        .object({
+          engine: z.enum(['legacy', 'go-v1']),
+          operationId: z.string().max(256).optional(),
+        })
+        .optional(),
+    )
+    .query(async ({ ctx, input }) => {
+      if (input?.engine !== 'go-v1') return { token: await signUserJWT(ctx.userId) };
 
-    return { token };
-  }),
+      const deployment = requireLoopDeployment();
+      let projection: { operationId: string; scope: 'workspace' } | undefined;
+      if (input.operationId) {
+        const { scope } = await openTurn(ctx.serverDB, input.operationId, ctx);
+        if (scope === 'workspace') projection = { operationId: input.operationId, scope };
+      }
+      return {
+        engine: 'go-v1' as const,
+        gatewayUrl: deployment.LOOP_GATEWAY_URL,
+        token: await issueLoopGatewayTicket(ctx.userId, deployment, projection),
+      };
+    }),
   /**
    * Refresh Gateway JWT token for an existing operation.
    * Used when reconnecting after page reload (original token expired).
    */
   refreshGatewayToken: aiAgentProcedure
-    .input(z.object({ topicId: z.string() }))
+    .input(
+      z.object({
+        topicId: z.string(),
+        thread: z
+          .object({ threadId: z.string().min(1).max(512), operationId: z.string().min(1).max(256) })
+          .optional(),
+      }),
+    )
     .query(async ({ input, ctx }) => {
       // Verify the topic belongs to this user and has a running operation.
       // Use the creator-facing finder: a creator must not mint a token
@@ -72,10 +104,20 @@ export const gatewayRelayRouter = router({
       // Same liveness check as `shareChat.refreshGatewayToken`: the marker is
       // cleared best-effort, so refuse to reconnect a client to a run that has
       // already ended — the client treats NOT_FOUND as "stale marker, clear it".
-      const runningOperation = topic?.metadata?.runningOperation;
+      const running =
+        input.thread && topic?.metadata?.harness === 'go-v1'
+          ? await threadTurn(ctx.serverDB, ctx, {
+              threadId: input.thread.threadId,
+              topicId: input.topicId,
+            })
+          : undefined;
+      // Another turn may have followed the one the client asks about.
+      const thread =
+        running?.marker.operationId === input.thread?.operationId ? running : undefined;
+      const runningOperation = input.thread ? thread?.marker : topic?.metadata?.runningOperation;
       if (
         !runningOperation ||
-        !(await ctx.topicModel.isRunningOperationAlive(ctx.serverDB, runningOperation))
+        (!thread && !(await ctx.topicModel.isRunningOperationAlive(ctx.serverDB, runningOperation)))
       ) {
         // An expected answer, not a server fault: keep it out of the error log.
         const error = new TRPCError({
@@ -87,6 +129,21 @@ export const gatewayRelayRouter = router({
         throw error;
       }
 
+      if (runningOperation.engine === 'go-v1') {
+        const deployment = requireLoopDeployment();
+        const operationId = runningOperation.operationId;
+        const scope = thread?.scope ?? (await openTurn(ctx.serverDB, operationId, ctx)).scope;
+        return {
+          engine: 'go-v1' as const,
+          operationId,
+          scope,
+          token: await issueLoopGatewayTicket(
+            ctx.userId,
+            deployment,
+            scope === 'workspace' ? { operationId, scope } : undefined,
+          ),
+        };
+      }
       // A workspace member can read a teammate's topic, but the gateway only
       // streams an operation to the user who started it (it compares the
       // token's `sub` with the registered owner). A caller-signed token would
@@ -107,8 +164,6 @@ export const gatewayRelayRouter = router({
         });
       }
 
-      const token = await signUserJWT(ctx.userId);
-
-      return { token };
+      return { token: await signUserJWT(ctx.userId) };
     }),
 });

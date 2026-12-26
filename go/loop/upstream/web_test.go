@@ -1,0 +1,252 @@
+package upstream
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lobehub/lobehub/go/agent/js"
+	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/loop/provider"
+)
+
+func TestAddresses(t *testing.T) {
+	typed, strict := &policy{deny: linkLocal, allowPrivate: true}, &policy{}
+	except := &policy{deny: linkLocal, allow: prefixes([]string{"10.1.0.0/16", "169.254.1.1", "nonsense"})}
+	for _, test := range []struct {
+		address               string
+		typed, strict, except bool
+	}{
+		{"8.8.8.8", true, true, true}, {"127.0.0.1", true, false, false}, {"10.1.2.3", true, false, true}, {"10.2.2.3", true, false, false},
+		{"::ffff:10.1.2.3", true, false, true}, {"::ffff:10.2.2.3", true, false, false}, {"169.254.169.254", false, false, false}, {"169.254.1.1", false, false, true},
+		{"::ffff:169.254.169.254", false, false, false}, {"fe80::1", false, false, false}, {"64:ff9b::a9fe:a9fe", false, false, false},
+		{"::1", true, false, false}, {"fd00::1", true, false, false}, {"2606:4700::1", true, true, true}, {"2001:db8::1", true, false, false}, {"100.64.0.1", true, false, false},
+		{"0.0.0.0", true, false, false}, {"224.0.0.1", true, false, false}, {"192.168.1.1", true, false, false}, {"172.32.0.1", true, true, true},
+	} {
+		at := netip.MustParseAddr(test.address)
+		if typed.allows(at) != test.typed || strict.allows(at) != test.strict || except.allows(at) != test.except {
+			t.Errorf("%s: %t %t %t", at, typed.allows(at), strict.allows(at), except.allows(at))
+		}
+	}
+}
+
+// TestTypedEndpoint sends to real sockets on this machine.
+func TestTypedEndpoint(t *testing.T) {
+	hits := 0
+	server := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, _ *http.Request) {
+		hits++
+		greet(out)
+	}))
+	defer server.Close()
+	call := func(hosted bool, env map[string]string, base string, typed bool) error {
+		u := newUpstream(t, Config{Hosted: hosted}, env)
+		u.sleep = func(context.Context, time.Duration) error { return nil }
+		fields, options := js.Obj("apiKey", "k", "baseURL", base), ""
+		if !typed {
+			fields, options = js.Obj("apiKey", "k"), `{"baseURL":"`+base+`"}`
+		}
+		_, err := u.Call(t.Context(), ask(u.route("openai", options, fields)), none)
+		return err
+	}
+	for _, test := range []struct {
+		name   string
+		hosted bool
+		env    map[string]string
+		typed  bool
+		ok     bool
+	}{
+		{"own machine", false, nil, true, true},
+		{"forbidden", false, map[string]string{"SSRF_ALLOW_PRIVATE_IP_ADDRESS": "0"}, true, false},
+		{"excepted", false, map[string]string{"SSRF_ALLOW_PRIVATE_IP_ADDRESS": "0", "SSRF_ALLOW_IP_ADDRESS_LIST": "10.0.0.1, 127.0.0.1"}, true, true},
+		{"hosted", true, map[string]string{"SSRF_ALLOW_PRIVATE_IP_ADDRESS": "1"}, true, false},
+		{"set by the deployment", true, nil, false, true},
+	} {
+		for _, host := range []string{"127.0.0.1", "localhost"} {
+			hits = 0
+			base := strings.Replace(server.URL, "127.0.0.1", host, 1)
+			err := call(test.hosted, test.env, base, test.typed)
+			if test.ok && test.name == "excepted" && host == "localhost" && err != nil {
+				continue // the name also has ::1 on some machines
+			}
+			if (err == nil) != test.ok || (hits > 0) != test.ok {
+				t.Errorf("%s through %s: %v after %d requests", test.name, host, err, hits)
+			}
+			if !test.ok {
+				failure := failureOf(t, err)
+				if hostname := js.AsObject(failure.Detail.Get("error")).Get("hostname"); failure.Type != "ProviderBaseURLBlocked" || hostname != host {
+					t.Errorf("%+v", failure)
+				}
+			}
+		}
+	}
+	if refused := refusalOf(t, call(false, nil, "ftp://x", true)); refused.Type != "400" {
+		t.Errorf("%+v", refused)
+	}
+}
+
+// TestRedirectStaysGuarded follows a redirect from an allowed address to one
+// that is not.
+func TestRedirectStaysGuarded(t *testing.T) {
+	secret := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("the guarded server was asked") }))
+	defer secret.Close()
+	hits := 0
+	open := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
+		hits++
+		http.Redirect(out, r, "http://0.0.0.0:"+portOf(secret.URL), http.StatusTemporaryRedirect)
+	}))
+	defer open.Close()
+	u := newUpstream(t, Config{}, map[string]string{"SSRF_ALLOW_PRIVATE_IP_ADDRESS": "0", "SSRF_ALLOW_IP_ADDRESS_LIST": "127.0.0.1"})
+	_, err := u.Call(t.Context(), ask(u.route("openai", "", js.Obj("apiKey", "k", "baseURL", open.URL))), none)
+	if failureOf(t, err).Type != "ProviderBaseURLBlocked" || hits != 1 {
+		t.Errorf("%v after %d requests", err, hits)
+	}
+}
+
+func portOf(address string) string { u, _ := url.Parse(address); return u.Port() }
+
+// TestRebinding lets the check see a public address and the socket another.
+func TestRebinding(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer server.Close()
+	p := &policy{lookup: func(context.Context, string, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("8.8.8.8")}, nil
+	}}
+	if err := p.vet(t.Context(), "localhost"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := p.dial(t.Context(), "tcp", "localhost:"+portOf(server.URL))
+	if host, blocked := blockedHost(err); !blocked || host != "localhost" {
+		t.Errorf("%v", err)
+	}
+}
+
+func TestProxyChecksTheName(t *testing.T) {
+	asked := 0
+	proxy := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, _ *http.Request) {
+		asked++
+		greet(out)
+	}))
+	defer proxy.Close()
+	env := map[string]string{"HTTP_PROXY": proxy.URL, "NODE_USE_ENV_PROXY": "1", "SSRF_ALLOW_PRIVATE_IP_ADDRESS": "0"}
+	u := newUpstream(t, Config{}, env)
+	_, err := u.Call(t.Context(), ask(u.route("openai", "", js.Obj("apiKey", "k", "baseURL", "http://10.0.0.7/v1"))), none)
+	if failureOf(t, err).Type != "ProviderBaseURLBlocked" || asked != 0 {
+		t.Errorf("%v after %d requests", err, asked)
+	}
+	if _, err = u.Call(t.Context(), ask(u.route("openai", "", js.Obj("apiKey", "k", "baseURL", "http://1.1.1.1/v1"))), none); err != nil || asked != 1 {
+		t.Errorf("%v after %d requests", err, asked)
+	}
+	// Node's fetch does not look at the variables by itself.
+	delete(env, "NODE_USE_ENV_PROXY")
+	request, _ := http.NewRequest(http.MethodGet, "http://1.1.1.1", nil)
+	for kind, want := range map[provider.Client]bool{provider.OpenAIClient: false, provider.AzureClient: true} {
+		through := newUpstream(t, Config{}, env).web.client(kind, "").Transport.(*http.Transport).Proxy
+		if got := through != nil; got != want {
+			t.Errorf("client %d uses a proxy: %t", kind, got)
+		} else if got {
+			if to, _ := through(request); to == nil || to.String() != proxy.URL {
+				t.Errorf("proxy %v", to)
+			}
+		}
+	}
+}
+
+func TestRedirects(t *testing.T) {
+	var last http.Header
+	end := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { last = r.Header }))
+	defer end.Close()
+	start := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
+		http.Redirect(out, r, end.URL, http.StatusTemporaryRedirect)
+	}))
+	defer start.Close()
+	w := newUpstream(t, Config{}, nil).web
+	for kind, status := range map[provider.Client]int{provider.OpenAIClient: 200, provider.AWSClient: 307, provider.AzureClient: 307} {
+		last = nil
+		request, _ := http.NewRequest(http.MethodPost, start.URL, strings.NewReader("{}"))
+		request.Header.Set("Authorization", "Bearer k")
+		request.Header.Set("X-Api-Key", "k")
+		answer, err := w.do(t.Context(), w.client(kind, ""), kind, request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = answer.Body.Close()
+		if answer.StatusCode != status || (last != nil) != (status == 200) || last != nil && (last.Get("Authorization") != "" || last.Get("X-Api-Key") != "k") {
+			t.Errorf("client %d: %d %v", kind, answer.StatusCode, last)
+		}
+	}
+}
+
+func TestSilence(t *testing.T) {
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/body" {
+			_, _ = io.WriteString(out, "start")
+			_ = http.NewResponseController(out).Flush()
+		}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer server.Close()
+	defer close(release)
+	w := newUpstream(t, Config{}, map[string]string{"ANTHROPIC_CLIENT_TIMEOUT": "30"}).web
+	request, _ := http.NewRequest(http.MethodGet, server.URL+"/headers?key=sk-secret", nil)
+	_, err := w.do(t.Context(), w.client(provider.AnthropicClient, ""), provider.AnthropicClient, request)
+	if !errors.Is(err, errHeaders) || strings.Contains(err.Error(), "secret") {
+		t.Errorf("headers: %v", err)
+	}
+	request, _ = http.NewRequest(http.MethodGet, "http://127.0.0.1:1/?key=sk-secret", nil)
+	if _, err = w.do(t.Context(), w.client(provider.OpenAIClient, ""), provider.OpenAIClient, request); err == nil || strings.Contains(err.Error(), "secret") {
+		t.Errorf("refused: %v", err)
+	}
+	request, _ = http.NewRequest(http.MethodGet, server.URL+"/body", nil)
+	answer, err := w.do(t.Context(), w.client(provider.OpenAIClient, ""), provider.OpenAIClient, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer.Body.(*patientBody).limit = 30 * time.Millisecond
+	if text, err := io.ReadAll(answer.Body); string(text) != "start" || !errors.Is(err, errIdle) {
+		t.Errorf("body: %q %v", text, err)
+	}
+	_ = answer.Body.Close()
+}
+
+func TestStoppedMidStream(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
+		out.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(out, `data: {"id":"c","choices":[{"index":0,"delta":{"content":"hel"}}]}`+"\n\n")
+		_ = http.NewResponseController(out).Flush()
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	u := newUpstream(t, Config{}, nil)
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	route := u.route("openai", `{"baseURL":"`+server.URL+`"}`, js.Obj("apiKey", "k"))
+	completion, err := u.Call(ctx, ask(route, &loopv1.ModelRoute{ApiType: "nothing"}), func(provider.Event) error { stop(); return nil })
+	if err == nil || completion == nil || completion.Content != "hel" {
+		t.Errorf("%v %+v", err, completion)
+	}
+}
+
+// A server may refuse a Host with a port that fetch leaves out.
+func TestTheHostHasNoImpliedPort(t *testing.T) {
+	for base, want := range map[string]string{
+		"https://Models.test:443": "models.test", "https://models.test": "models.test", "https://models.test:8443": "models.test:8443",
+	} {
+		u, w, _ := lonely(t, nil, func(out http.ResponseWriter, _ *http.Request) { refuse(out, 400, "invalid request") })
+		_, err := u.Call(t.Context(), ask(u.route("ollama", "", js.Obj("baseURL", base))), none)
+		failureOf(t, err)
+		if w.said[0].host != want {
+			t.Errorf("%s is asked as %s, want %s", base, w.said[0].host, want)
+		}
+	}
+}

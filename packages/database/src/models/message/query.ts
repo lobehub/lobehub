@@ -14,8 +14,10 @@ import {
 import type { SQL } from 'drizzle-orm';
 import { and, asc, count, desc, eq, inArray, isNotNull, ne } from 'drizzle-orm';
 
-import { messagePlugins, messages } from '../../schemas';
+import { files, messagePlugins, messages, messagesFiles } from '../../schemas';
+import { notAgentShareFile } from '../../utils/fileVisibility';
 import { notShareVisitorMessage } from '../../utils/shareVisitor';
+import { buildWorkspaceWhere } from '../../utils/workspace';
 import { nonNull } from '../utils/rows';
 import { resolveCursorPageWindow } from './cursorWindow';
 import type { MessageLookupQueries } from './lookup';
@@ -28,6 +30,7 @@ import type {
   QueryMessagesOptions,
   QueryTopicByCursorParams,
   TopicMessagesByCursorResult,
+  TopicTranscriptMessage,
   TopicTranscriptResult,
 } from './types';
 import { toVisitorMessage } from './visitor';
@@ -369,10 +372,12 @@ export class MessageConversationQueries extends MessageScope {
    * the complete persisted transcript and exact database pagination.
    */
   queryTopicTranscript = async ({
+    includeFiles,
     limit,
     offset,
     topicId,
   }: {
+    includeFiles?: boolean;
     limit: number;
     offset: number;
     topicId: string;
@@ -415,9 +420,43 @@ export class MessageConversationQueries extends MessageScope {
         .where(where),
     ]);
 
+    const byMessage = new Map<string, NonNullable<TopicTranscriptMessage['files']>>();
+    if (includeFiles && items.length) {
+      // A workspace-visible message can outlive the viewer's access to its
+      // file. Omit even the reference if the source is no longer visible.
+      const visible = await this.db
+        .select({
+          fileType: files.fileType,
+          id: files.id,
+          messageId: messagesFiles.messageId,
+          name: files.name,
+          size: files.size,
+        })
+        .from(messagesFiles)
+        .innerJoin(files, eq(files.id, messagesFiles.fileId))
+        .where(
+          and(
+            inArray(
+              messagesFiles.messageId,
+              items.map(({ id }) => id),
+            ),
+            buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, files),
+            // Visitor uploads can share the creator's user id but never this creator-facing grant.
+            notAgentShareFile(files.metadata),
+          ),
+        )
+        .orderBy(asc(files.id));
+      for (const { messageId, ...file } of visible) {
+        const refs = byMessage.get(messageId) ?? [];
+        refs.push(file);
+        byMessage.set(messageId, refs);
+      }
+    }
+
     return {
       items: items.map(({ tools, usage, ...message }) => ({
         ...message,
+        ...(includeFiles && { files: byMessage.get(message.id) ?? [] }),
         error: message.error as ChatMessageError | null,
         metadata: message.metadata as MessageMetadata | null,
         tools: Array.isArray(tools) ? (tools as ChatToolPayload[]) : null,

@@ -57,6 +57,7 @@ export const isSamePendingInterventionList = (
       item.deadline === b[i].deadline,
   );
 
+/** Requests this conversation can answer through the message itself. */
 export const getPendingInterventions = (
   displayMessages: UIChatMessage[],
 ): PendingIntervention[] => {

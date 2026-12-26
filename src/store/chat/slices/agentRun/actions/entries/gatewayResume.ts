@@ -16,7 +16,6 @@ import {
 } from '@/helpers/executionTarget';
 import { getAgentStoreState } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
-import { topicSelectors } from '@/store/chat/selectors';
 import { dbMessageSelectors } from '@/store/chat/slices/message/selectors';
 import { type ChatStore } from '@/store/chat/store';
 import { getElectronStoreState } from '@/store/electron';
@@ -24,6 +23,7 @@ import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
 import { selectRuntimeType } from '../dispatch/agentDispatcher';
+import { findUnlistedGoTopic, resolveSendHarness } from './conversationLifecycle/sendHarness';
 
 /** A persisted server source survives reloads and changes to the agent's execution target. */
 export const shouldUseGatewayResume = async (
@@ -40,8 +40,14 @@ export const shouldUseGatewayResume = async (
     )
   )
     return true;
-  if (interventions.length > 0 && interventions.every((source) => source?.runtimeType === 'client'))
-    return false;
+  if (
+    interventions.length > 0 &&
+    interventions.every((source) => source?.runtimeType === 'client')
+  ) {
+    // A completed legacy run may have left a client intervention marker. It
+    // does not authorize a new local execution after a topic was upgraded.
+    return resolveSendHarness(get, context).go || !!(await findUnlistedGoTopic(get, context));
+  }
 
   return shouldUseConfiguredGatewayResume(context, get);
 };
@@ -58,6 +64,8 @@ export const shouldUseConfiguredGatewayResume = async (
   const agentId = context.agentId;
   if (!agentId) return false;
 
+  const target = resolveSendHarness(get, context);
+  if (target.go) return true;
   const agentState = getAgentStoreState();
   const agentConfig = agentSelectors.getAgentConfigById(agentId)(agentState);
   const agent = agentByIdSelectors.getAgentById(agentId)(agentState);
@@ -93,27 +101,26 @@ export const shouldUseConfiguredGatewayResume = async (
       }),
       workspaceScoped: resolveWorkspaceScoped(usesWorkspaceMemberSelection, deviceOverride),
     },
-    getTopicBoundDeviceId(
-      context.topicId ? topicSelectors.getTopicById(context.topicId)(get()) : undefined,
-      agentId,
-    ),
+    getTopicBoundDeviceId(target.boundTopic, agentId),
     getElectronStoreState().gatewayDeviceInfo?.deviceId,
   );
-  const isGatewayMode = get().isGatewayModeEnabled(agentId);
+  const isGatewayMode = get().isGatewayModeEnabled(agentId, context.topicId);
   const heterogeneousProvider =
     agencyConfig?.heterogeneousProvider ??
     (!isGatewayMode && isHeterogeneousAgentModelId(agentConfig?.model)
       ? { type: agentConfig.model }
       : undefined);
 
+  const runtimeType = selectRuntimeType({
+    boundDeviceId: agencyConfig?.boundDeviceId,
+    executionTarget: agencyConfig?.executionTarget,
+    heterogeneousProvider,
+    isGatewayMode,
+    isWorkspaceAgent: !!agent?.workspaceId,
+    workspaceScoped,
+  });
   return (
-    selectRuntimeType({
-      boundDeviceId: agencyConfig?.boundDeviceId,
-      executionTarget: agencyConfig?.executionTarget,
-      heterogeneousProvider,
-      isGatewayMode,
-      isWorkspaceAgent: !!agent?.workspaceId,
-      workspaceScoped,
-    }) === 'gateway'
+    runtimeType === 'gateway' ||
+    (runtimeType === 'client' && !!(await findUnlistedGoTopic(get, context)))
   );
 };

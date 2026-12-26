@@ -1,0 +1,160 @@
+package engine
+
+import (
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/loop/contextengine"
+)
+
+// replayed is what earlier requests of the conversation added to the context.
+type replayed struct {
+	// others are the snapshots by answer.
+	others object
+	// input is the `contextReplay` of the request being built.
+	input object
+}
+
+// replay reads the snapshots of a conversation. What the turn may no longer
+// read is taken out of them.
+func (t *turn) replay(ctx context.Context, messages []any) (*replayed, error) {
+	scope := t.plan.start.GetScope()
+	ids := append(contextengine.ReplayMessageIDs(messages), t.Answer)
+	// The snapshots this turn read or wrote do not change.
+	missing := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { _, known := t.snapshots[id]; return known })
+	if len(missing) > 0 {
+		var found map[string]object
+		err := t.insist(ctx, func(ctx context.Context) (err error) {
+			found, err = t.Snapshots.Load(ctx, scope.GetUserId(), missing)
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+		if t.snapshots == nil {
+			t.snapshots = map[string]object{}
+		}
+		for _, id := range missing {
+			snapshot := found[id]
+			if snapshot == nil {
+				if text := t.plan.start.GetContext().GetSnapshotsJson()[id]; text != "" {
+					if snapshot, err = parseObject(text, "context snapshot"); err != nil {
+						return nil, err
+					}
+				}
+			}
+			t.snapshots[id] = snapshot
+		}
+	}
+	var sources []string
+	seen := map[string]bool{}
+	for _, id := range ids {
+		for _, source := range list(t.snapshots[id].Get("sourceIds")) {
+			if name := str(source); !seen[name] {
+				seen[name] = true
+				sources = append(sources, name)
+			}
+		}
+	}
+	denied := map[any]bool{}
+	if len(sources) > 0 {
+		revoked, err := t.revoked(ctx, sources)
+		if err != nil {
+			return nil, err
+		}
+		for _, source := range revoked {
+			denied[source] = true
+		}
+	}
+	out := &replayed{others: js.Obj()}
+	for _, id := range ids {
+		if snapshot := t.snapshots[id]; snapshot != nil {
+			out.others.Set(id, withoutSources(snapshot, denied))
+		}
+	}
+	own := obj(t.plan.input().Get("contextReplay"))
+	out.input = own.Clone().Assign(js.Obj("invocationId", t.Answer, "committedSnapshot", out.others.Get(t.Answer)))
+	// The language is told apart from the variables, but is one of them.
+	if told, variables := obj(own.Get("runtimeContext")), obj(t.plan.input().Get("additionalVariables")); told.Has("replyLanguage") && variables.Has("language") {
+		out.input.Set("runtimeContext", told.With("replyLanguage", variables.Get("language")))
+	}
+	if binding := obj(obj(out.others.Get(t.Answer)).Get("executionBinding")); binding != nil {
+		out.input.Set("executionBinding", binding)
+	}
+	return out, nil
+}
+
+// withoutSources removes what a snapshot took from the denied sources. When
+// that cannot be told apart, the snapshot loses everything.
+func withoutSources(snapshot object, denied map[any]bool) object {
+	blocked, whole := false, false
+	for _, source := range list(snapshot.Get("sourceIds")) {
+		if denied[source] {
+			blocked = true
+			whole = whole || !contextengine.IsWithholdable(str(source))
+		}
+	}
+	switch {
+	case whole:
+		return snapshot.With("changes", []any{}, "system", js.Undefined, "sourceIds", []any{}, "invalidated", true)
+	case !blocked:
+		return snapshot
+	}
+	kept := []any{}
+	for _, change := range list(snapshot.Get("changes")) {
+		if !slices.ContainsFunc(list(obj(change).Get("sourceIds")), func(source any) bool { return denied[source] }) {
+			kept = append(kept, change)
+		}
+	}
+	return snapshot.With("changes", kept)
+}
+
+// commitReplay records what the request adds before it is sent. When the
+// answer has a snapshot already, the request is built again from that one.
+func (t *turn) commitReplay(ctx context.Context, input object, env contextengine.Env, built contextengine.Output) (contextengine.Output, error) {
+	if built.Snapshot == nil {
+		return built, nil
+	}
+	own := built.Snapshot.With("createdBy", t.plan.start.GetScope().GetUserId())
+	var winner object
+	err := t.insist(ctx, func(ctx context.Context) (err error) {
+		winner, err = t.Snapshots.Commit(ctx, t.plan.start.GetScope().GetUserId(), t.Answer, own)
+		return err
+	})
+	if err != nil {
+		return built, err
+	}
+	t.snapshots[t.Answer] = winner
+	if js.StableDigest(winner.Without("createdBy")) == js.StableDigest(own.Without("createdBy")) {
+		return built, nil
+	}
+	replay := obj(input.Get("contextReplay")).With("committedSnapshot", winner)
+	again, err := contextengine.Build(ctx, input.With("contextReplay", replay), env)
+	if err != nil {
+		return built, buildFailed(ctx, err)
+	}
+	return again, nil
+}
+
+// readsRevoked reports whether rows hold something the turn may no longer
+// read, which a summary would carry on.
+func (t *turn) readsRevoked(ctx context.Context, rows []any) (bool, error) {
+	var sources []string
+	for _, id := range contextengine.ReplayMessageIDs(rows) {
+		for _, source := range list(t.snapshots[id].Get("sourceIds")) {
+			if !contextengine.IsWithholdable(str(source)) {
+				sources = append(sources, str(source))
+			}
+		}
+	}
+	sources = append(sources, contextengine.SourcesOf(rows)...)
+	slices.Sort(sources)
+	sources = slices.DeleteFunc(slices.Compact(sources), func(source string) bool { return strings.TrimSpace(source) == "" })
+	if len(sources) == 0 {
+		return false, nil
+	}
+	revoked, err := t.revoked(ctx, sources)
+	return len(revoked) > 0, err
+}

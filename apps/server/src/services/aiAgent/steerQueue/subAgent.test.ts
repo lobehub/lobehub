@@ -6,11 +6,15 @@ import { queueSubAgentSteer } from './subAgent';
 
 const mocks = vi.hoisted(() => ({
   append: vi.fn(),
+  give: vi.fn(),
   isRunAlive: vi.fn(),
   isSealed: vi.fn(),
   remove: vi.fn(),
 }));
 
+vi.mock('@/server/services/agentLoop/turn/followUps', () => ({
+  turnFollowUps: () => ({ queue: mocks.give }),
+}));
 vi.mock('@/server/services/redis', () => ({
   redisService: {
     steerQueue: { append: mocks.append, isSealed: mocks.isSealed, remove: mocks.remove },
@@ -48,7 +52,33 @@ describe('queueSubAgentSteer', () => {
       }),
       'op-child',
     );
+    const entry = mocks.append.mock.calls[0][1];
+    expect(entry).not.toHaveProperty('joinOnly');
+    expect(entry).not.toHaveProperty('followUpMode');
     expect(mocks.remove).not.toHaveBeenCalled();
+  });
+
+  it('gives a Go child the same instruction for every try, only to join', async () => {
+    const child = { ...params, id: 'stable', operationId: 'op_go_' + 'e'.repeat(32) };
+    mocks.give.mockResolvedValueOnce('unknown').mockResolvedValueOnce('queued');
+    await expect(queueSubAgentSteer(ctx, child)).resolves.toEqual({
+      queued: false,
+      reason: 'unknown',
+    });
+    await expect(queueSubAgentSteer(ctx, child)).resolves.toEqual({ queued: true });
+    expect(mocks.give).toHaveBeenCalledTimes(2);
+    for (const call of mocks.give.mock.calls)
+      expect(call).toEqual([
+        child.operationId,
+        expect.objectContaining({
+          followUpMode: 'steer',
+          id: 'stable',
+          joinOnly: true,
+          subAgentSteer: true,
+        }),
+        scope,
+      ]);
+    expect(mocks.append).not.toHaveBeenCalled();
   });
 
   it('takes the instruction back when the run ended meanwhile', async () => {

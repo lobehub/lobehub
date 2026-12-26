@@ -160,7 +160,7 @@ export async function settleWebhookSignals(
   status: SignalItem['status'],
   reason: string,
   /** The run the batch started, and its Topic when the row has none of its own (generic). */
-  run: { operationId?: string; topicId?: string } = {},
+  run: { operationId?: string; topicId?: string; requireLiveClaim?: boolean } = {},
 ) {
   const topicId = run.topicId ?? claim.row.topicId ?? undefined;
   if (!batch.length) return;
@@ -186,9 +186,20 @@ export async function settleWebhookSignals(
             batch.map((signal) => signal.id),
           ),
           eq(tokenOf, claim.token),
+          run.requireLiveClaim
+            ? and(
+                eq(signals.scopeKey, 'inbound-webhook:' + claim.row.id),
+                eq(signals.agentId, claim.row.agentId),
+                eq(signals.source, claim.row.kind === 'mcp_events' ? 'mcp-events' : 'webhook'),
+                inArray(signals.status, ['pending', 'failed']),
+                sql`${leaseUntil} > extract(epoch from clock_timestamp()) * 1000`,
+              )
+            : undefined,
         ),
       )
       .returning({ id: signals.id });
+    if (run.requireLiveClaim && rows.length !== batch.length)
+      throw new Error('Webhook signal ownership changed.');
     const changed = new Set(rows.map((signal) => signal.id));
     const model = new SignalDecisionModel(
       tx as unknown as LobeChatDatabase,
@@ -205,11 +216,20 @@ export async function settleWebhookSignals(
             : status === 'pending' || status === 'failed'
               ? 'defer'
               : 'skip',
-        pipelineVersion: `inbound-webhook@1:attempt-${signal.attempts}`,
+        // A deferred wake spends no attempt. Keep the later successful
+        // admission distinct from its existing defer decision.
+        pipelineVersion: `inbound-webhook@1:attempt-${signal.attempts}${run.requireLiveClaim ? ':wake' : ''}`,
         scopeKey: `inbound-webhook:${claim.row.id}`,
         signalId: signal.id,
         topicId: topicId ?? null,
       });
+      if (
+        run.requireLiveClaim &&
+        (!decision ||
+          decision.outcome !== 'wake' ||
+          (decision.operationId && decision.operationId !== run.operationId))
+      )
+        throw new Error('Webhook decision ownership changed.');
       if (decision && run.operationId)
         await model.linkRun(decision.id, { operationId: run.operationId, topicId });
     }

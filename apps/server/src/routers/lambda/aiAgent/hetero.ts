@@ -304,6 +304,8 @@ const authorizeOperationCallback = async (
   capability: 'hetero:finish' | 'hetero:ingest' | 'hetero:intervention:read',
   options: { allowTerminalOperation?: boolean } = {},
 ) => {
+  // An external agent never runs under the id of a Go turn.
+  if (operationId.startsWith('op_go_')) throw new TRPCError({ code: 'FORBIDDEN' });
   if (ctx.heteroAuthKind !== 'operation') return;
   if (!ctx.heteroOperation) throw new TRPCError({ code: 'UNAUTHORIZED' });
   try {

@@ -1,0 +1,208 @@
+// Package engine runs turns. A turn is one goroutine that asks the model,
+// carries out the tools it wants and stores the result, step by step. The
+// ledger holds its state between steps, so that another worker can go on, and
+// the store writes the rows people see.
+package engine
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"log/slog"
+	"time"
+
+	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/agent/ledger"
+	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/loop/rules"
+	"github.com/lobehub/lobehub/go/loop/store"
+)
+
+// Store writes the business records. *store.Store is the real one.
+type Store interface {
+	Claim(ctx context.Context, id string, epoch int64) (store.Turn, error)
+	Heartbeat(ctx context.Context, t store.Turn) error
+	OpenAnswer(ctx context.Context, t store.Turn, a store.NewAnswer) error
+	SaveAnswer(ctx context.Context, t store.Turn, a store.Answer, p *store.Progress, refused []store.NewTool) error
+	DropAnswer(ctx context.Context, t store.Turn, id string) error
+	OpenTools(ctx context.Context, t store.Turn, parent string, tools []store.NewTool) error
+	FinishTool(ctx context.Context, t store.Turn, r store.ToolOutcome, p store.Progress, next *store.NewAnswer) error
+	AddUserMessages(ctx context.Context, t store.Turn, messages []store.UserMessage) error
+	Decide(ctx context.Context, t store.Turn, d store.Decision) error
+	OpenGroup(ctx context.Context, t store.Turn, g store.Group) error
+	FinishGroup(ctx context.Context, t store.Turn, id, summary string, sources []string) error
+	DropGroup(ctx context.Context, t store.Turn, id string) error
+	Park(ctx context.Context, t store.Turn, status string, at time.Time, totals store.Totals) error
+	Finish(ctx context.Context, t store.Turn, end store.End) (rev int64, err error)
+	Remains(ctx context.Context, id string) (*store.Remains, error)
+}
+
+// Host is LobeHub Server: it runs tools and is told what became of a turn.
+type Host interface {
+	ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error
+	OnTurnEvent(ctx context.Context, event *loopv1.TurnEvent) error
+}
+
+// Request is one attempt to call a model.
+type Request struct {
+	Turn, LLMCall string
+	// Step of the turn, from 1.
+	Step    int
+	Start   *loopv1.StartRequest
+	Route   *loopv1.ModelRoute
+	Payload *js.Object
+	// Activations places tools that joined during the run, or is nil.
+	Activations *js.Object
+	// Attempt counts from 1.
+	Attempt, MaxAttempts int
+	StartedAt            time.Time
+	// Summary marks a request for a summary, Closing the last answer of a run
+	// that reached its limit.
+	Summary, Closing bool
+	// Sent is told the body of every request before it leaves, unless it is nil.
+	Sent func(body []byte)
+}
+
+// Models sends requests to models. The error of a call that failed upstream is
+// a *provider.Failure. The completion then holds what arrived, and is nil when
+// the request was refused.
+type Models interface {
+	Call(ctx context.Context, request *Request, emit func(provider.Event) error) (*provider.Completion, error)
+}
+
+// Tools runs the calls whose executor is not the host, for example on a device.
+type Tools interface {
+	ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error
+}
+
+// Access reads what the people of a turn may use now.
+type Access interface {
+	// Allowed reports why the turn may not go on, or is empty.
+	Allowed(ctx context.Context, start *loopv1.StartRequest) (string, error)
+}
+
+// Snapshots keeps what context each request added, by user and answer.
+type Snapshots interface {
+	Load(ctx context.Context, user string, ids []string) (map[string]*js.Object, error)
+	// Commit stores a snapshot unless the answer has one, and returns the one
+	// that counts.
+	Commit(ctx context.Context, user, id string, snapshot *js.Object) (*js.Object, error)
+}
+
+// Viewer shows a running turn. It must not block.
+type Viewer interface {
+	Show(turn string, update Update)
+	// Settle returns once those who watch know that a turn ended.
+	Settle(ctx context.Context, ended *loopv1.TurnEvent) error
+}
+
+// Update is something people who watch a turn see. Its kinds are those of the
+// previous engine's stream, and these:
+//   - claimed: this worker has the turn. Data is a *Claimed.
+//   - parked, resumed: Data has the status.
+//   - tool_execute: a browser may claim a call.
+//   - tool_input_required: a call needs an answer.
+//   - ended: Data is the *loopv1.TurnEvent the host gets.
+//   - left: nothing more comes from this worker.
+type Update struct {
+	Kind string
+	// Answer is the message it belongs to, Call the model request.
+	Answer, Call string
+	Step         int
+	Data         any
+}
+
+// Row is a row that a turn adds to the conversation.
+type Row struct {
+	Turn string
+	// ID is the one the engine derived.
+	ID string
+	// Role is assistant, tool, user or compressedGroup.
+	Role string
+	// Answer is the reply that made a call, Call the ID the model gave it.
+	Answer, Call string
+}
+
+// Awaited is a call that a turn waits for. Row is its message.
+type Awaited struct{ Dispatch, Row, Executor string }
+
+// Claimed describes a turn that begins here or goes on here.
+type Claimed struct {
+	Start *loopv1.StartRequest
+	Epoch uint64
+	// Open are the calls that already wait for a browser, as the updates that
+	// announced them, with their kind.
+	Open []*js.Object
+}
+
+type Config struct {
+	// Slots is how many turns run here at once.
+	Slots     int
+	Store     Store
+	Host      Host
+	Device    Tools
+	Models    Models
+	Access    Access
+	Snapshots Snapshots
+	Viewer    Viewer
+	Recorder  Recorder
+	Names     rules.ToolNames
+	Log       *slog.Logger
+	Now       func() time.Time
+	NewID     func() string
+	// Mark returns 24 random hexadecimal digits.
+	Mark func() string
+
+	// What follows lets loop/replay run a turn from a recording. A service
+	// leaves it out.
+
+	// RowID replaces the ID of a new row.
+	RowID func(Row) string
+	// Idle is told when a turn waits for these calls and starts no others, once
+	// for every result. Without calls the turn is between two steps, and reads
+	// its signals next. It returns true after it sent a signal.
+	Idle func(turn string, open []Awaited) bool
+	// After is time.After for the pause before a request is sent again.
+	After func(time.Duration) <-chan time.Time
+}
+
+// Engine runs the turns that the ledger hands out.
+type Engine struct {
+	Config
+	*worker
+	ledger *ledger.Ledger
+}
+
+func New(l *ledger.Ledger, c Config) *Engine {
+	c.Now = orFunc(c.Now, time.Now)
+	c.NewID = orFunc(c.NewID, rand.Text)
+	c.Mark = orFunc(c.Mark, func() string {
+		var mark [12]byte
+		_, _ = rand.Read(mark[:])
+		return hex.EncodeToString(mark[:])
+	})
+	if c.After == nil {
+		c.After = time.After
+	}
+	if c.Log == nil {
+		c.Log = slog.Default()
+	}
+	return &Engine{Config: c, worker: newWorker(), ledger: l}
+}
+
+func orFunc[T any](own, common func() T) func() T {
+	if own == nil {
+		return common
+	}
+	return own
+}
+
+func (e *Engine) leaving() bool {
+	select {
+	case <-e.draining:
+		return true
+	default:
+		return false
+	}
+}

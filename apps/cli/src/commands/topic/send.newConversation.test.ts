@@ -7,6 +7,7 @@ import { registerTopicSendCommand } from './send';
 
 const { client, mockGetTrpcClient, mockResolveLocalDeviceId } = vi.hoisted(() => ({
   client: {
+    agent: { getAgentConfigById: { query: vi.fn() } },
     agentSteerQueue: { append: { mutate: vi.fn() } },
     aiAgent: { execAgent: { mutate: vi.fn() }, submitWorktreeTurn: { mutate: vi.fn() } },
     device: { listDevices: { query: vi.fn() }, wakeManagedDevice: { mutate: vi.fn() } },
@@ -85,6 +86,8 @@ describe('sending into a new conversation', () => {
 
     expect(client.aiAgent.execAgent.mutate).toHaveBeenCalledWith({
       agentId: 'agt-self',
+      clientCapabilities: ['go-v1'],
+      commandId: expect.any(String),
       // Opened from inside a conversation: it becomes the new topic's parent.
       openedByTopicId: 'tpc-here',
       prompt: 'Draft the release notes',
@@ -168,6 +171,48 @@ describe('sending into a new conversation', () => {
     expect(exit).toHaveBeenCalledTimes(2);
     expect(errorLogged()).toContain('"dev-off" is not online');
     expect(errorLogged()).toContain('"dev-gone" was not found');
+  });
+
+  it('routes a registered device on a Go agent without assuming legacy gateway presence', async () => {
+    client.device.listDevices.query.mockResolvedValue([
+      { deviceId: 'go-device', registered: true, online: false },
+    ]);
+    client.agent.getAgentConfigById.query.mockResolvedValue({
+      chatConfig: { newTopicHarness: 'go-v1' },
+    });
+    await run('topic', 'send', '--new', '-c', 'local', '--device', 'go-device');
+    expect(client.aiAgent.execAgent.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        clientCapabilities: ['go-v1'],
+        deviceId: 'go-device',
+        requireDevice: true,
+      }),
+    );
+    expect(client.device.wakeManagedDevice.mutate).not.toHaveBeenCalled();
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { chatConfig: {} },
+    // An external agent stays on the legacy gateway whatever the default says.
+    { chatConfig: { newTopicHarness: 'go-v1' }, model: 'claude-code' },
+  ])('still refuses a registered offline target of %j', async (config) => {
+    client.device.listDevices.query.mockResolvedValue([
+      { deviceId: 'offline', registered: true, online: false },
+    ]);
+    client.agent.getAgentConfigById.query.mockResolvedValue(config);
+    await run('topic', 'send', '--new', '-c', 'local', '--device', 'offline');
+    expect(client.aiAgent.execAgent.mutate).not.toHaveBeenCalled();
+    expect(errorLogged()).toContain('is not online');
+  });
+
+  it('names the offline device even when the agent cannot be read', async () => {
+    client.device.listDevices.query.mockResolvedValue([
+      { deviceId: 'offline', registered: true, online: false },
+    ]);
+    client.agent.getAgentConfigById.query.mockRejectedValue(new Error('no access'));
+    await run('topic', 'send', '--new', '-c', 'local', '--device', 'offline');
+    expect(errorLogged()).toContain('is not online');
   });
 
   describe('a sleeping cloud device', () => {

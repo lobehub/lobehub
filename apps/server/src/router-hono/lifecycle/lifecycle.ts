@@ -29,8 +29,11 @@ import { DEFAULT_SLOW_REQUEST_MS } from './metrics/slowRequests';
 
 export const DEFAULT_MANAGEMENT_PORT = 9090;
 export const DEFAULT_SHUTDOWN_DRAIN_DELAY_MS = 5000;
-/** 29.5 minutes: fires before SIGKILL with `terminationGracePeriodSeconds: 1800`. */
-export const DEFAULT_SHUTDOWN_TIMEOUT_MS = 1_770_000;
+/**
+ * 59.5 minutes, so that model streams and tools can finish. Fires before SIGKILL with
+ * `terminationGracePeriodSeconds: 3600`.
+ */
+export const DEFAULT_SHUTDOWN_TIMEOUT_MS = 3_570_000;
 /** setTimeout clamps anything longer to 1 ms. */
 const MAX_TIMER_MS = 2_147_483_647;
 

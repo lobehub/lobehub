@@ -5,26 +5,18 @@ import {
   GeneralChatAgent,
   resolveRunRootAgentId,
 } from '@lobechat/agent-runtime';
-import {
-  AGENT_EMAIL_OUTBOUND_AUDIT,
-  createAgentEmailOutboundAudit,
-} from '@lobechat/builtin-tool-agent-email';
-import { DASHBOARD_DRY_RUN_AUDIT } from '@lobechat/builtin-tool-dashboard';
 import { LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
-import { dynamicInterventionAudits } from '@lobechat/builtin-tools/dynamicInterventionAudits';
 import { getModelPropertyWithFallback } from '@lobechat/model-runtime';
 import { type UIChatMessage } from '@lobechat/types';
 import { RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 
-import { AgentInboxModel } from '@/database/models/agentInbox';
 import {
   createRuntimeExecutors,
   type RuntimeExecutorContext,
 } from '@/server/modules/AgentRuntime/RuntimeExecutors';
 import { LocalQueueServiceImpl } from '@/server/services/queue/impls';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
-import { createWidgetDryRunAudit } from '@/server/services/widget/dryRunAudit';
 import { stateHasEntityFileEdits } from '@/server/services/workRegistration';
 
 import { hookDispatcher } from '../hooks';
@@ -33,6 +25,7 @@ import { createEvalConnectorHook } from './evalConnectorHook';
 import { createEvalToolGateHook } from './evalToolGateHook';
 import { DurableStatusUnavailableError } from './executionErrors';
 import { withGraphSteerReopen } from './graphSteerReopen';
+import { serverInterventionAudits } from './serverInterventionAudits';
 import type { AgentRuntimeServiceContext } from './types';
 
 const log = debug('lobe-server:agent-runtime-service');
@@ -223,27 +216,6 @@ export async function getLlmExecutor(
 }
 
 /**
- * Whether a run may be acting on mail from outside: an inbound message started it, or it runs in
- * a topic that holds one. The second covers every later turn there — a background sub-agent's
- * continuation, the owner chatting on — whatever trigger it carries. Fails closed: a lookup that
- * errors holds the send.
- */
-const holdsMailFromOutside = async (
-  db: RuntimeFactoryDeps['serverDB'],
-  origin: AgentState['origin'] | undefined,
-): Promise<boolean> => {
-  if (origin?.trigger === RequestTrigger.Inbox) return true;
-  if (!origin?.topicId) return false;
-
-  try {
-    return await AgentInboxModel.isInboxTopic(db, origin.topicId);
-  } catch (error) {
-    log('inbox topic lookup failed for %s; holding the send: %O', origin.topicId, error);
-    return true;
-  }
-};
-
-/**
  * Create Agent Runtime instance
  */
 export async function createAgentRuntime(
@@ -298,19 +270,13 @@ export async function createAgentRuntime(
       enabled: world?.agent?.chatConfig?.enableContextCompression ?? true,
       maxWindowToken: contextWindowTokens ?? undefined,
     },
-    dynamicInterventionAudits: {
-      ...dynamicInterventionAudits,
-      // A run that may be acting on mail from outside answers to whoever wrote
-      // it: every send it makes waits for the owner's approval.
-      [AGENT_EMAIL_OUTBOUND_AUDIT]: createAgentEmailOutboundAudit({
-        holdEverySend: () => holdsMailFromOutside(deps.serverDB, origin),
-      }),
-      [DASHBOARD_DRY_RUN_AUDIT]: createWidgetDryRunAudit(
-        deps.serverDB,
-        origin?.userId ?? deps.userId,
-        deps.workspaceId,
-      ),
-    },
+    dynamicInterventionAudits: serverInterventionAudits({
+      db: deps.serverDB,
+      topicId: origin?.topicId,
+      trigger: origin?.trigger,
+      userId: origin?.userId ?? deps.userId,
+      workspaceId: deps.workspaceId,
+    }),
     modelRuntimeConfig,
     operationId,
     userId: origin?.userId,
@@ -414,7 +380,7 @@ export async function createAgentRuntime(
  * Uses findInMessages visitor to scan tool messages for device activation.
  */
 export async function computeDeviceContext(
-  deps: RuntimeFactoryDeps,
+  deps: Pick<RuntimeFactoryDeps, 'messageModel'>,
   state: any,
   entryMessages?: UIChatMessage[],
 ) {

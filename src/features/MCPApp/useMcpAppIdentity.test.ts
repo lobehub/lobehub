@@ -80,6 +80,15 @@ describe('useMcpAppInvocationSource', () => {
     expect(result.current).toBeUndefined();
   });
 
+  it('keeps the id of a turn of the Go engine, whose rows say nothing else', () => {
+    const operationId = `op_go_${'a'.repeat(32)}`;
+    seed({ operationId });
+
+    const { result } = renderHook(() => useMcpAppInvocationSource('tool-1', 'call_1'));
+
+    expect(result.current?.operationId).toBe(operationId);
+  });
+
   it('keeps the server operation id for server-runtime rows', () => {
     seed({ operationId: 'server-operation-id' });
 

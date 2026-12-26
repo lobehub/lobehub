@@ -1,5 +1,7 @@
 import { register } from '@lobechat/observability-otel/node';
 
+import { startTurnScan } from '@/server/services/agentLoop/turn/scan';
+
 import { version } from '../../../../package.json';
 import { installFetchDataCache } from '../utils/fetchDataCache';
 
@@ -29,6 +31,9 @@ export const bootstrapServer = async (
       await new GatewayService().ensureRunning();
     });
   }
+
+  if (env.DATABASE_URL && env.LOOP_DEPLOYMENT_ID)
+    runInBackground('scanning running agent turns', () => startTurnScan(env));
 
   // The in-process job driver forgets its running set on restart.
   if (env.DATABASE_URL) {

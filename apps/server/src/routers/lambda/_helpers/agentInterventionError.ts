@@ -1,3 +1,4 @@
+import { Code, ConnectError } from '@connectrpc/connect';
 import { TRPCError } from '@trpc/server';
 
 import { HumanApprovalAlreadyResolvedError } from '@/database/models/message';
@@ -104,6 +105,16 @@ const INTERVENTION_ERROR_CODES: Record<string, { code: TRPCError['code']; messag
   },
 };
 
+/** The go-v1 engine refuses a decision by status alone. */
+const LOOP_REFUSAL_CODES: Partial<Record<Code, { code: TRPCError['code']; message: string }>> = {
+  [Code.Aborted]: INTERVENTION_ERROR_CODES.AGENT_INTERVENTION_REVIEW_STALE,
+  [Code.AlreadyExists]: INTERVENTION_ERROR_CODES.AGENT_INTERVENTION_RESOLUTION_CONFLICT,
+  [Code.FailedPrecondition]: INTERVENTION_ERROR_CODES.AGENT_INTERVENTION_REVIEW_STALE,
+  [Code.InvalidArgument]: INTERVENTION_ERROR_CODES.AGENT_INTERVENTION_INVALID_ACTION,
+  [Code.NotFound]: { code: 'NOT_FOUND', message: 'This approval no longer exists.' },
+  [Code.PermissionDenied]: INTERVENTION_ERROR_CODES.AGENT_INTERVENTION_REVIEW_UNAVAILABLE,
+};
+
 /**
  * Maps an intervention resolution failure to its public tRPC representation.
  *
@@ -121,7 +132,10 @@ export const mapAgentInterventionTRPCError = (error: unknown): unknown => {
   if (error instanceof TRPCError) return error;
   if (!(error instanceof Error)) return error;
 
-  const mapped = INTERVENTION_ERROR_CODES[error.message];
+  const mapped =
+    error instanceof ConnectError
+      ? LOOP_REFUSAL_CODES[error.code]
+      : INTERVENTION_ERROR_CODES[error.message];
   if (!mapped) return error;
 
   return new TRPCError({ cause: error, code: mapped.code, message: mapped.message });

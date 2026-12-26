@@ -361,6 +361,7 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
     const conversationAgentId = useConversationStore(contextSelectors.agentId);
     const conversationTopicId = useConversationStore(contextSelectors.topicId);
     const isSharedTopic = useConversationStore((s) => !!s.context?.topicShareId);
+    const isSharedAgent = useConversationStore((s) => !!s.context?.agentShareId);
     // A static transcript (a render gallery, a preview, a conversation read
     // through a grant) is held, never synced: nothing behind it could take the
     // delete-and-regenerate, so it must not offer one.
@@ -679,9 +680,13 @@ const ErrorMessageExtra = memo<ErrorExtraProps>(
         }
 
         case AgentRuntimeErrorType.ExceededContextWindow: {
+          // The Go engine measured the context itself and says what does not fit.
+          const measured = sessionErrorBody?.code === 'context_budget';
+          const writable = canCreate && !isStaticTranscript && !isSharedTopic && !isSharedAgent;
           return (
             <ExceededContextWindowError
-              canCompact={canCreate}
+              budgetFeedback={measured && writable ? rawErrorMessage : undefined}
+              canCompact={measured ? writable : canCreate}
               id={data.id}
               parentId={retryScopeId}
             />

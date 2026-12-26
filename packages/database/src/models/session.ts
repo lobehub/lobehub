@@ -9,6 +9,7 @@ import type { AgentItem, NewAgent, NewSession, SessionItem } from '../schemas';
 import { agents, agentsToSessions, messages, sessionGroups, sessions, topics } from '../schemas';
 import type { LobeChatDatabase } from '../type';
 import { idGenerator } from '../utils/idGenerator';
+import { loopDeleteFilter } from '../utils/loopDeletion';
 import { isTrashed, notTrashed } from '../utils/softDelete';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
@@ -351,7 +352,9 @@ export class SessionModel {
       // Delete the session (this will cascade delete messages, topics, etc.)
       const result = await trx
         .delete(sessions)
-        .where(and(eq(sessions.id, id), this.writeOwnership()));
+        .where(
+          await loopDeleteFilter(trx, sessions, and(eq(sessions.id, id), this.writeOwnership())),
+        );
 
       // Delete orphaned agents
       const orphanedAgentIds = await this.clearOrphanAgent(agentIds, trx);
@@ -392,7 +395,13 @@ export class SessionModel {
       // Delete the sessions
       const result = await trx
         .delete(sessions)
-        .where(and(inArray(sessions.id, ids), this.writeOwnership()));
+        .where(
+          await loopDeleteFilter(
+            trx,
+            sessions,
+            and(inArray(sessions.id, ids), this.writeOwnership()),
+          ),
+        );
 
       // Delete orphaned agents
       const orphanedAgentIds = await this.clearOrphanAgent(agentIds, trx);
@@ -417,8 +426,10 @@ export class SessionModel {
       await trx
         .delete(agentsToSessions)
         .where(and(inArray(agentsToSessions.sessionId, ids), this.agentsToSessionsOwnership()));
-      await trx.delete(agents).where(this.agentsOwnership());
-      return trx.delete(sessions).where(and(inArray(sessions.id, ids), this.scope()));
+      await trx.delete(agents).where(await loopDeleteFilter(trx, agents, this.agentsOwnership()));
+      return trx
+        .delete(sessions)
+        .where(await loopDeleteFilter(trx, sessions, and(inArray(sessions.id, ids), this.scope())));
     });
   };
 
@@ -441,7 +452,13 @@ export class SessionModel {
     if (orphanedAgentIds.length > 0) {
       await trx
         .delete(agents)
-        .where(and(inArray(agents.id, orphanedAgentIds), this.agentsOwnership()));
+        .where(
+          await loopDeleteFilter(
+            trx,
+            agents,
+            and(inArray(agents.id, orphanedAgentIds), this.agentsOwnership()),
+          ),
+        );
     }
 
     return orphanedAgentIds;

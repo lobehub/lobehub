@@ -15,7 +15,7 @@ export type {
   McpSessionOptions,
   McpToolOutput,
 } from './runtime';
-export { DeviceMcpRuntime, withStdioOutput } from './runtime';
+export { DeviceMcpPreflightError, DeviceMcpRuntime, withStdioOutput } from './runtime';
 export {
   isDeadTransportError,
   isStaleSessionError,

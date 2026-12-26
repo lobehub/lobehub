@@ -29,6 +29,9 @@ export interface AgentSelfIterationChatConfig {
   };
 }
 
+/** Execution owner of a topic. Missing values predate harness selection. */
+export type AgentHarness = 'go-v1' | 'legacy';
+
 export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIterationChatConfig {
   /**
    * Disable context caching
@@ -110,6 +113,8 @@ export interface LobeAgentChatConfig extends AgentMemoryChatConfig, AgentSelfIte
    */
   imageResolution2?: '512' | '1K' | '2K' | '4K';
   inputTemplate?: string;
+  /** Copied to a new topic at creation. Changing this never re-routes existing topics. */
+  newTopicHarness?: AgentHarness;
 
   reasoningBudgetToken?: number;
   /**
@@ -241,6 +246,7 @@ export const AgentChatConfigSchema = z
     imageAspectRatio2: z.string().optional(),
     imageResolution: z.enum(['1K', '2K', '4K', '8K']).optional(),
     imageResolution2: z.enum(['512', '1K', '2K', '4K']).optional(),
+    newTopicHarness: z.enum(['legacy', 'go-v1']).optional(),
     runtimeEnv: RuntimeEnvConfigSchema.optional(),
     reasoningBudgetToken: z.number().optional(),
     reasoningBudgetToken32k: z.number().optional(),

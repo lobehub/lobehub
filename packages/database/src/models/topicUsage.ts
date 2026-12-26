@@ -262,19 +262,24 @@ export const recomputeTopicUsage = async (
   userId: string,
   topicId: string,
   workspaceId?: string,
+  /** The caller already owns the topic and holds its lock. These columns, if
+   * any, are settled in the rollup write. */
+  settlement?: { metadata?: SQL; status?: SQL; updatedAt?: Date },
 ): Promise<void> => {
   // Serialize concurrent recomputes for the same topic before any aggregate
   // read (see the concurrency note above). Every caller touches messages /
   // agent_operations before topics, so taking the topic lock last in that
   // order introduces no new deadlock path. Also short-circuits when the topic
   // row is missing or not owned — the final UPDATE could never match anyway.
-  const [locked] = await trx
-    .select({ id: topics.id })
-    .from(topics)
-    .where(and(eq(topics.id, topicId), buildWorkspaceWhere({ userId, workspaceId }, topics)))
-    .for('update');
+  if (!settlement) {
+    const [locked] = await trx
+      .select({ id: topics.id })
+      .from(topics)
+      .where(and(eq(topics.id, topicId), buildWorkspaceWhere({ userId, workspaceId }, topics)))
+      .for('update');
 
-  if (!locked) return;
+    if (!locked) return;
+  }
 
   // Reads prefer the dedicated `usage` column, falling back to legacy
   // `metadata->'usage'` for rows written before the migration.
@@ -328,6 +333,7 @@ export const recomputeTopicUsage = async (
         totalTokens: null,
         updatedAt: topics.updatedAt,
         usage: null,
+        ...settlement,
       })
       .where(and(eq(topics.id, topicId), buildWorkspaceWhere({ userId, workspaceId }, topics)));
     return;
@@ -433,6 +439,7 @@ export const recomputeTopicUsage = async (
       totalTokens: hasLlmGroups ? totalTokens : null,
       updatedAt: topics.updatedAt,
       usage,
+      ...settlement,
     })
     .where(and(eq(topics.id, topicId), buildWorkspaceWhere({ userId, workspaceId }, topics)));
 };

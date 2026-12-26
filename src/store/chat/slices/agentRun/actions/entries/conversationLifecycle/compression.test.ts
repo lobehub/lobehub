@@ -71,6 +71,45 @@ afterEach(() => {
 });
 
 describe('executeCompression', () => {
+  it('compacts the conversation of a Go topic in the same way', async () => {
+    useChatStore.setState({
+      topicDetailMap: { [topicId]: { id: topicId, metadata: { harness: 'go-v1' } } as any },
+    });
+    vi.spyOn(chatService, 'fetchPresetTaskResult').mockImplementation(
+      async ({ onMessageHandle }) => {
+        onMessageHandle?.({ type: 'text', text: 'summary' });
+      },
+    );
+    vi.spyOn(messageService, 'finalizeCompression').mockResolvedValue({ messages: [] });
+    expect(await useChatStore.getState().executeCompression(context, '')).toBe(true);
+    expect(messageService.createCompressionGroup).toHaveBeenCalledOnce();
+    expect(messageService.finalizeCompression).toHaveBeenCalledWith(
+      expect.objectContaining({ content: 'summary', topicId }),
+    );
+  });
+  it('restores the original rows and asks for refresh when the server refuses during a Go turn', async () => {
+    useChatStore.setState({
+      topicDetailMap: { [topicId]: { id: topicId, metadata: { harness: 'go-v1' } } as any },
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(messageService.createCompressionGroup).mockRejectedValueOnce({
+      data: { code: 'PRECONDITION_FAILED' },
+    });
+    expect(await useChatStore.getState().executeCompression(context, '')).toBe(false);
+    expect(messageService.createCompressionGroup).toHaveBeenCalledOnce();
+    expect(getMessageIds()).toEqual(['user-1', 'assistant-1']);
+    expect(toast.error).toHaveBeenCalledWith(expect.any(String));
+  });
+  it('says why the server refused and offers a retry on the previous engine', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(messageService.createCompressionGroup).mockRejectedValueOnce(
+      Object.assign(new Error('Message group changed'), { data: { code: 'PRECONDITION_FAILED' } }),
+    );
+    expect(await useChatStore.getState().executeCompression(context, '')).toBe(false);
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.objectContaining({ actions: [expect.anything()], duration: 0 }),
+    );
+  });
   it('keeps a source-only compaction visible and allows the composer Stop action to cancel it', async () => {
     const prior = {
       id: 'prior-summary',

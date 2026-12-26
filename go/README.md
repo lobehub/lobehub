@@ -2,22 +2,25 @@
 
 One Go module for the services of LobeHub that are written in Go. LobeHub works without them: nothing in the main server calls this code unless a deployment turns it on, and the Docker image does not contain it yet.
 
-| Path                                 | Content                                                                      |
-| ------------------------------------ | ---------------------------------------------------------------------------- |
-| `cmd/oidc`                           | The open-source program. It only passes `business.Default()` to `server.Run` |
-| `server`                             | Configuration, start and stop, health checks, the internal port              |
-| `caller`                             | Which internal service sent a request, by its own token                      |
-| `business`                           | Business Slots: what a deployment may replace                                |
-| `oidc/store`                         | Queries, the generated code for them, and `grants.sql`                       |
-| `oidc/provider`                      | The OAuth and OpenID Connect endpoints                                       |
-| `oidc/tokens`                        | The kinds of internal tokens, and who may ask for them                       |
-| `verify`                             | For services that check a token: a copy of the public keys                   |
-| `oidc/apps`                          | The OAuth apps that users create                                             |
-| `oidc/rpc`, `oidc/host`              | The internal API, and the calls back to the main service                     |
-| `oidc/connector`                     | LobeHub's own metadata as a client of other services                         |
-| `oidc/clients`, `oidc/keys`          | Client metadata; signing keys, cookie signatures and stored secrets          |
-| `testdb`                             | A database for each test, built from the real migrations                     |
-| `gen`, `schema.sql`, `oidc/store/db` | Generated. Do not edit                                                       |
+| Path                              | Content                                                                      |
+| --------------------------------- | ---------------------------------------------------------------------------- |
+| `cmd/oidc`                        | The open-source program. It only passes `business.Default()` to `server.Run` |
+| `server`                          | Configuration, start and stop, health checks, the internal port              |
+| `caller`                          | Which internal service sent a request, by its own token                      |
+| `business`                        | Business Slots: what a deployment may replace                                |
+| `oidc/store`                      | Queries, the generated code for them, and `grants.sql`                       |
+| `oidc/provider`                   | The OAuth and OpenID Connect endpoints                                       |
+| `oidc/tokens`                     | The kinds of internal tokens, and who may ask for them                       |
+| `verify`                          | For services that check a token: a copy of the public keys                   |
+| `oidc/apps`                       | The OAuth apps that users create                                             |
+| `oidc/rpc`, `oidc/host`           | The internal API, and the calls back to the main service                     |
+| `oidc/connector`                  | LobeHub's own metadata as a client of other services                         |
+| `oidc/clients`, `oidc/keys`       | Client metadata; signing keys, cookie signatures and stored secrets          |
+| `gateway`, `cmd/gateway`          | Carries events to clients, calls to devices ([README](gateway/README.md))    |
+| `loop`, `cmd/loop-*`              | Runs agents, and watches over their turns ([README](loop/README.md))         |
+| `agent/`                          | What the gateway and the agent loop share                                    |
+| `testdb`                          | A database for each test, built from the real migrations                     |
+| `gen`, `schema.sql`, `*/store/db` | Generated. Do not edit                                                       |
 
 ## Generated code
 
@@ -63,7 +66,7 @@ With a domain of its own, also give the main server `OIDC_PUBLIC_URL`, the same 
 
 OAuth apps that users create from then on have this address as their issuer, and are refused below `/oidc` of the main server. Apps from before work at both, until their owner says on the settings page that the app has moved. `oidc_clients.issuer_migrated_at` tells which is which.
 
-The other way, services call the main server with ConnectRPC on a port of its own. Set `INTERNAL_RPC_PORT` there, such as `3313`, and `INTERNAL_RPC_TOKENS`, which names the callers in the form of `OIDC_SERVICE_TOKENS`. Without the port the main server does not answer them at all, and this service cannot work. Do not expose the port. What it serves, and to whom, is listed in [`internal-rpc`](../apps/server/src/router-hono/internal-rpc/index.ts).
+The other way, services call the main server with ConnectRPC on a port of its own. Set `INTERNAL_RPC_PORT` there, such as `3313`, and `INTERNAL_RPC_TOKENS`, which names the callers in the form of `OIDC_SERVICE_TOKENS`. Without the port the main server does not answer them at all: this service cannot work, and [the agent loop](loop/README.md) is not offered. Do not expose the port. What it serves, and to whom, is listed in [`internal-rpc`](../apps/server/src/router-hono/internal-rpc/index.ts).
 
 This service also signs all internal tokens, once the main server has `OIDC_SERVICE_URL`. Without it the main server signs them itself, with the same keys and claims, so either can take over at any time. The types are in [`oidc/tokens/types.go`](oidc/tokens/types.go). The service has to know a type before the main server asks for it: deploy a new one here first. No token is valid for more than a day, whatever `INTERNAL_JWT_EXPIRATION` says.
 
@@ -85,7 +88,7 @@ cd go && go vet ./... && go test -race -count=1 ./...
 
 `-count=1` matters: Go caches results without noticing a changed migration. The databases are left behind when a run is killed, so use a container that can be thrown away.
 
-Tests that need the database are skipped without the variable, except in CI.
+Tests that need the database are skipped without the variable, except in CI. The gateway and the agent loop also need a disposable Redis 7 in `GO_TEST_REDIS_URL`, and `-tags nodynamic` on every command.
 
 The comparison sends the same requests to the provider in Node and to this service, and expects the same answers, cookies and rows:
 

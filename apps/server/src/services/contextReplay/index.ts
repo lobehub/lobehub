@@ -229,8 +229,15 @@ export const redactRevokedSnapshots = (
   );
 };
 
-export const loadContextReplays = async (ctx: ReplayAccessContext, ids: string[]) => {
-  const { snapshots, storeFailed } = await redisService.contextReplay.getMany(ctx.userId, ids);
+export type ReadContextSnapshots = typeof redisService.contextReplay.getMany;
+
+/** `read` replaces this server's own store, for a conversation another engine keeps snapshots of. */
+export const loadContextReplays = async (
+  ctx: ReplayAccessContext,
+  ids: string[],
+  read: ReadContextSnapshots = redisService.contextReplay.getMany,
+) => {
+  const { snapshots, storeFailed } = await read(ctx.userId, ids);
   if (!Object.keys(snapshots).length)
     return { invalidatedBy: [] as string[], snapshots, storeFailed };
   await assertCanViewMessageTargets(ctx, Object.keys(snapshots));

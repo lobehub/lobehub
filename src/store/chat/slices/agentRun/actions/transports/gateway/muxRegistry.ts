@@ -1,4 +1,5 @@
 import { GatewayMuxClient } from '@lobechat/agent-gateway-client';
+import type { AgentHarness } from '@lobechat/types';
 
 import { getLlmRelayClientId } from '@/services/llmRelay/clientId';
 import { shareChatService } from '@/services/shareChat';
@@ -10,8 +11,14 @@ export interface GatewayMuxIdentity {
    * with the owner-scoped socket of the same page.
    */
   agentShareId?: string;
+  /** Isolate credentials even when a reverse proxy fronts both engines. */
+  engine?: AgentHarness;
   /** Gateway URL base (e.g. https://agent-gateway.lobehub.com). */
   gatewayUrl: string;
+  /** Workspace observers receive a ticket restricted to this operation. */
+  observedOperationId?: string;
+  /** Where to ask for an observer's ticket. The ticket of an owner covers every workspace. */
+  workspaceId?: string | null;
 }
 
 const registry = new Map<string, GatewayMuxClient>();
@@ -25,8 +32,14 @@ const registry = new Map<string, GatewayMuxClient>();
  */
 const unavailableIdentities = new Set<string>();
 
-const identityKey = ({ agentShareId, gatewayUrl }: GatewayMuxIdentity): string =>
-  `${gatewayUrl}|${agentShareId ?? 'owner'}`;
+const identityKey = ({
+  agentShareId,
+  engine = 'legacy',
+  gatewayUrl,
+  observedOperationId,
+  workspaceId,
+}: GatewayMuxIdentity): string =>
+  JSON.stringify([engine, gatewayUrl, agentShareId, observedOperationId, workspaceId]);
 
 /**
  * `getToken` is invoked before EVERY dial (initial connect, backoff retry,
@@ -35,25 +48,48 @@ const identityKey = ({ agentShareId, gatewayUrl }: GatewayMuxIdentity): string =
  * to the share.
  */
 const buildGetToken =
-  ({ agentShareId }: GatewayMuxIdentity): (() => Promise<string>) =>
+  ({
+    agentShareId,
+    engine,
+    observedOperationId,
+    workspaceId,
+    gatewayUrl,
+  }: GatewayMuxIdentity): (() => Promise<string>) =>
   async () => {
-    const { token } = agentShareId
-      ? await shareChatService.issueGatewayUserToken(agentShareId)
-      : await // Lazy: the agent service pulls the model-bank catalog and the relay
-        // through this module, which every realtime-aware page imports.
-        (
-          await import('@/services/aiAgent')
-        ).aiAgentService.issueGatewayUserToken();
-    return token;
+    if (agentShareId) {
+      if (engine === 'go-v1') {
+        if (!observedOperationId) throw new Error('Missing visitor operation');
+        const ticket = await shareChatService.issueGatewayUserToken(
+          agentShareId,
+          observedOperationId,
+        );
+        if (!ticket.gatewayUrl || ticket.gatewayUrl !== gatewayUrl)
+          throw new Error('Visitor gateway changed');
+        return ticket.token;
+      }
+      return (await shareChatService.issueGatewayUserToken(agentShareId)).token;
+    }
+    // Lazy: aiAgent pulls in the model catalog and the relay.
+    const { aiAgentService } = await import('@/services/aiAgent');
+    if (engine !== 'go-v1') return (await aiAgentService.issueGatewayUserToken()).token;
+    const ticket = await aiAgentService.issueGatewayUserToken(
+      engine,
+      observedOperationId,
+      workspaceId,
+    );
+    // A rolled-back host may ignore the engine selector and mint a legacy user JWT.
+    // Never send that credential, or a reissued ticket, to a stale gateway address.
+    if (ticket.engine !== 'go-v1' || !ticket.gatewayUrl || ticket.gatewayUrl !== gatewayUrl) {
+      throw new Error('Gateway changed');
+    }
+    return ticket.token;
   };
 
 /**
- * One `GatewayMuxClient` per `${gatewayUrl}|${agentShareId ?? 'owner'}` for
- * the lifetime of the page. Every operation on the same identity multiplexes
- * over that single socket (protocol v2). The socket is dialed on app entry by
- * `warmupGatewayMux` (or lazily on the first `subscribe` if that never ran)
- * and is kept up across runs — `keepAlive` so a drop is redialed even while
- * nothing is subscribed.
+ * A mux is shared by operations on one engine, gateway and identity. It stays
+ * up for the lifecycle notices of runs started elsewhere, except on Go with a
+ * ticket for one operation: that socket carries no notices, so it closes after
+ * its last subscription leaves.
  */
 export const getGatewayMux = (identity: GatewayMuxIdentity): GatewayMuxClient => {
   const key = identityKey(identity);
@@ -65,7 +101,7 @@ export const getGatewayMux = (identity: GatewayMuxIdentity): GatewayMuxClient =>
       ...(!identity.agentShareId && { clientId: getLlmRelayClientId() }),
       gatewayUrl: identity.gatewayUrl,
       getToken: buildGetToken(identity),
-      keepAlive: true,
+      keepAlive: identity.engine !== 'go-v1' || !identity.observedOperationId,
     });
     registry.set(key, mux);
   }

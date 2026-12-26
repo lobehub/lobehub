@@ -2186,6 +2186,8 @@
   "settingAgent.modelPolicy.title": "模型",
   "settingAgent.name.placeholder": "请输入助理名称",
   "settingAgent.name.title": "名称",
+  "settingAgent.newTopicHarness.desc": "所有人用这个智能体新建的话题都会采用该设置。已有话题保持原来的引擎。",
+  "settingAgent.newTopicHarness.title": "新话题使用新版引擎",
   "settingAgent.personalName.label": "名字",
   "settingAgent.personalName.pickFailed": "名字保存失败，请重试",
   "settingAgent.personalName.pickForMe": "一键起名",

@@ -25,8 +25,18 @@ import {
 } from '@modelcontextprotocol/client';
 import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 
+import { flushCancellationsOnClose } from './cancellation';
+import { DeviceRoots } from './deviceRoots';
+import { deviceLegacySse } from './legacySse';
 import { reapOrphanedProcessGroup, terminatePrecheckProcess } from './process-tree';
-import type { MCPClientParams, McpPrompt, McpResource, McpTool, ToolCallResult } from './types';
+import type {
+  DeviceMcpGrant,
+  MCPClientParams,
+  McpPrompt,
+  McpResource,
+  McpTool,
+  ToolCallResult,
+} from './types';
 
 // Process-tree teardown lives in ./process-tree; re-export so existing
 // importers of this module (and the focused test file) keep one import path.
@@ -362,8 +372,22 @@ export interface MCPClientOptions {
    * announcing client with app-specific results instead of its text fallback.
    */
   mcpApps?: boolean;
+  singleDispatch?: DeviceMcpGrant;
   /** Default per-call `tools/call` deadline; the SDK default applies when unset. */
   toolTimeoutMs?: number;
+}
+
+/** A pinned modern session must negotiate on the same stdio pipe. The SDK
+ * uses in-place negotiation for custom transports, avoiding a disposable
+ * probe subprocess that would run the same command twice. */
+class SingleProcessTransport extends StdioClientTransport {
+  private started = false;
+
+  override async start() {
+    if (this.started) throw new Error('Device MCP subprocess already started');
+    this.started = true;
+    await super.start();
+  }
 }
 
 export class MCPClient {
@@ -376,6 +400,8 @@ export class MCPClient {
   private static readonly STDERR_LOG_LIMIT = 200;
 
   private readonly mcp: Client;
+  private readonly singleDispatch?: DeviceMcpGrant;
+  private readonly roots?: DeviceRoots;
   private readonly elicitation: McpElicitationClient;
 
   private transport: Transport;
@@ -409,9 +435,14 @@ export class MCPClient {
       mcpApps = false,
       elicitationEnabled = false,
       toolTimeoutMs,
+      singleDispatch,
     }: MCPClientOptions = {},
   ) {
     this.mcpApps = mcpApps;
+    this.singleDispatch = singleDispatch;
+    const legacySse = params.type === 'http' && params.transport === 'sse';
+    if (legacySse && params.protocolVersion === '2026-07-28')
+      throw new Error('SSE requires legacy MCP');
     this.toolTimeoutMs = toolTimeoutMs;
     this.mcp = new McpProtocolClient(
       { name: clientName, version: '1.0.0' },
@@ -424,8 +455,15 @@ export class MCPClient {
           },
         }),
         // Do not add a probe subprocess/timeout to stdio installations or calls.
-        versionNegotiation: { mode: params.type === 'http' ? 'auto' : 'legacy' },
+        versionNegotiation: {
+          mode:
+            params.protocolVersion === '2026-07-28'
+              ? { pin: params.protocolVersion }
+              : (params.protocolVersion ??
+                (params.type === 'http' && !legacySse ? 'auto' : 'legacy')),
+        },
         inputRequired: { autoFulfill: false },
+        listMaxPages: 64,
       },
     );
     // A server whose tools changed (a view's visibility, its `ui://` resource)
@@ -438,6 +476,8 @@ export class MCPClient {
       this.toolListingFailedAt = undefined;
     });
 
+    if (singleDispatch?.roots && params.type === 'stdio')
+      this.roots = new DeviceRoots(this.mcp, singleDispatch.roots);
     this.elicitation = new McpElicitationClient(this.mcp, elicitationEnabled, () =>
       this.disconnect(),
     );
@@ -456,9 +496,11 @@ export class MCPClient {
           }
         }
 
-        this.transport = new StreamableHTTPClientTransport(new URL(params.url), {
-          requestInit: { headers },
-        });
+        this.transport = legacySse
+          ? deviceLegacySse(new URL(params.url), headers)
+          : new StreamableHTTPClientTransport(new URL(params.url), {
+              requestInit: { headers, ...(singleDispatch && { redirect: 'error' }) },
+            });
         break;
       }
 
@@ -469,7 +511,8 @@ export class MCPClient {
           command: params.command,
           env: params.env,
         };
-        const stdioTransport = new StdioClientTransport({
+        const Stdio = singleDispatch ? SingleProcessTransport : StdioClientTransport;
+        const stdioTransport = new Stdio({
           args: params.args,
           command: params.command,
           env: {
@@ -745,7 +788,11 @@ export class MCPClient {
 
   async initialize(options: { onProgress?: (progress: Progress) => void } = {}) {
     try {
-      await this.mcp.connect(this.transport, { onprogress: options.onProgress });
+      if (this.singleDispatch) flushCancellationsOnClose(this.transport);
+      await this.mcp.connect(this.transport, {
+        onprogress: options.onProgress,
+        ...(this.singleDispatch?.signal && { signal: this.singleDispatch.signal }),
+      });
     } catch (error) {
       // If this is a STDIO connection and we have stderr logs, enhance the error
       if (this.isStdio && this.stderrLogs.length > 0) {
@@ -760,7 +807,12 @@ export class MCPClient {
       // through the transport) gain nothing from a re-spawn: the probe can
       // only diagnose startup liveness, so gate it to the bare
       // connection-closed failure (P2 4306033474).
-      if (this.isStdio && this.stdioParams?.command && isBareConnectionClosedError(error)) {
+      if (
+        !this.singleDispatch &&
+        this.isStdio &&
+        this.stdioParams?.command &&
+        isBareConnectionClosedError(error)
+      ) {
         const preCheck = await this.preCheckStdioCommand({
           args: this.stdioParams.args,
           command: this.stdioParams.command,
@@ -796,7 +848,11 @@ export class MCPClient {
   }
 
   async listTools() {
-    const { tools } = await this.mcp.listTools();
+    const { tools } = this.singleDispatch
+      ? await this.mcp.listTools(undefined, { signal: this.singleDispatch.signal })
+      : await this.mcp.listTools();
+    if (this.singleDispatch && Buffer.byteLength(JSON.stringify(tools)) > 4 * 1024 * 1024)
+      throw new Error('Device MCP catalog exceeds the byte limit');
     this.toolUiMeta = this.mcpApps
       ? new Map(tools.map((tool) => [tool.name, resolveMcpUiToolMeta(tool._meta)]))
       : undefined;
@@ -955,6 +1011,11 @@ export class MCPClient {
             options.continuation,
           );
     try {
+      if (this.roots)
+        return (await this.roots.invoke(
+          { arguments: args, name: toolName },
+          { timeout: options.timeoutMs ?? this.toolTimeoutMs, signal: options.signal },
+        )) as ToolCallResult;
       return (await invoke()) as ToolCallResult;
     } catch (error) {
       if (

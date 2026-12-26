@@ -1,0 +1,290 @@
+package devicetool
+
+import (
+	"bufio"
+	"compress/gzip"
+	"context"
+	"os"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/lobehub/lobehub/go/agent/device"
+	"github.com/lobehub/lobehub/go/agent/js"
+	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+)
+
+// recordedAt is the clock of the recorder.
+var recordedAt = float64(time.Date(2026, 3, 4, 5, 6, 7, 89e6, time.UTC).UnixMilli())
+
+// canned is a gateway with one device that always gives the same reply.
+type canned struct {
+	online bool
+	reply  *js.Object
+	sent   *device.Request
+}
+
+func (g *canned) Lookup(_ context.Context, target device.Target) (device.Info, error) {
+	return device.Info{Target: target, Online: g.online, SessionEpoch: 1}, nil
+}
+
+func (g *canned) Dispatch(_ context.Context, request device.Request) (device.Result, error) {
+	g.sent = &request
+	return device.Result{Status: "completed", Result: js.Stringify(g.reply)}, nil
+}
+
+func (g *canned) Probe(context.Context, device.Request) (device.Result, error) {
+	return device.Result{}, &device.Refusal{Kind: "probe", Reason: device.NeverSent}
+}
+
+func (g *canned) Cancel(ctx context.Context, request device.Request) (device.Result, error) {
+	return g.Probe(ctx, request)
+}
+
+// access is what a run may use.
+type access struct {
+	owner              Enrollment
+	gone, changed, off bool
+	// err keeps the tools of a user unknown.
+	err error
+}
+
+func (a access) Device(context.Context, *loopv1.TurnScope, string) (Enrollment, bool, error) {
+	return a.owner, !a.gone, nil
+}
+
+func (a access) Changed(context.Context, *loopv1.TurnScope, string, string, *js.Object) (bool, error) {
+	return a.changed, nil
+}
+
+func (a access) Disabled(context.Context, *loopv1.TurnScope, string, string) (bool, error) {
+	return a.off, a.err
+}
+
+// free is a call that nobody made before.
+type free struct{}
+
+func (free) Get(context.Context, string, string) (string, error) { return "", nil }
+
+func (free) Swap(_ context.Context, _, _, _, to string) (string, error) { return to, nil }
+
+// passed counts the calls that went to the host.
+type passed int
+
+func (p *passed) ExecuteTool(context.Context, *loopv1.ExecuteToolRequest, func(*loopv1.ExecuteToolEvent) error) error {
+	*p++
+	return nil
+}
+
+func scopeOf(from *js.Object) *loopv1.TurnScope {
+	scope := &loopv1.TurnScope{UserId: "u1", AgentId: js.AsString(from.Get("agentId")), TopicId: js.AsString(from.Get("topicId"))}
+	if workspace := js.AsString(from.Get("workspaceId")); workspace != "" {
+		scope.WorkspaceId = &workspace
+	}
+	if visitor := js.AsObject(from.Get("visitor")); visitor != nil {
+		scope.Visitor = &loopv1.Visitor{UserId: "v1", ShareId: "s1", CanUseDevice: visitor.Get("canUseDevice") == true}
+	}
+	return scope
+}
+
+func factsOf(in *js.Object) *facts {
+	f := &facts{turn: "op1", scope: scopeOf(js.AsObject(in.Get("scope"))), device: js.AsObject(in.Get("device")), step: js.AsObject(in.Get("step"))}
+	f.id, f.directory, f.api = js.AsString(f.device.Get("id")), js.AsString(f.device.Get("workingDirectory")), js.AsString(in.Get("api"))
+	return f
+}
+
+// atRecorded moves the start of a background command to the recorder's clock.
+func atRecorded(t *testing.T, state any) any {
+	task := js.AsObject(js.AsObject(state).Get("backgroundTask"))
+	if task == nil {
+		return state
+	}
+	if at := js.ToNumber(task.Get("startedAt")); at < millis(time.Now().Add(-time.Minute)) || at > millis(time.Now()) {
+		t.Errorf("a command started at %v", at)
+	}
+	return js.AsObject(state).With("backgroundTask", task.With("startedAt", recordedAt))
+}
+
+// runCall makes a recorded call and returns what the recorder wrote about it.
+func runCall(t *testing.T, in *js.Object) any {
+	scope, reply := scopeOf(js.AsObject(in.Get("scope"))), js.AsObject(in.Get("reply"))
+	gateway := &canned{online: !js.Truthy(reply.Get("status")), reply: js.AsObject(reply.Get("body"))}
+	owner := Enrollment{UserID: "u1"}
+	if js.AsObject(in.Get("device")).Get("scope") != "personal" {
+		owner.WorkspaceID = scope.GetWorkspaceId()
+	}
+	host := new(passed)
+	r := New(Config{
+		Gateway: gateway, Access: access{owner: owner, gone: owner.WorkspaceID != "" && in.Get("shared") == false}, Host: host, Routes: free{}, MCPKey: []byte("key"),
+	})
+	runtime := js.Obj("device", js.AsObject(in.Get("device")).With("timeoutMs", 60_000.0, "binding", js.Obj(), "sandbox", js.Coalesce(js.AsObject(in.Get("device")).Get("sandbox"), nil), "resultMaxLength", 1e9), "step", in.Get("step"))
+	source := "builtin"
+	if in.Get("identifier") == "tools" {
+		source = "mcp"
+	}
+	var last *loopv1.ExecuteToolEvent
+	err := r.ExecuteTool(t.Context(), &loopv1.ExecuteToolRequest{
+		TurnId: "op1", DispatchId: "d-1", Scope: scope, Identifier: js.AsString(in.Get("identifier")), ApiName: js.AsString(in.Get("api")), Source: source,
+		ArgumentsJson: js.AsString(in.Get("arguments")), ManifestJson: string(js.Stringify(in.Get("manifest"))), RuntimeJson: string(js.Stringify(runtime)),
+		DeadlineMs: time.Now().Add(time.Minute).UnixMilli(),
+	}, func(event *loopv1.ExecuteToolEvent) error { last = event; return nil })
+	if err != nil {
+		t.Error(err)
+	}
+	if known := builtins[js.AsString(in.Get("identifier"))]; *host > 0 && (js.Truthy(reply.Get("status")) || !slices.Contains(known, js.AsString(in.Get("api")))) {
+		// The host does it with the code of the recorder.
+		return nil
+	}
+	out := js.Obj()
+	if parked := last.GetDeferred(); parked != nil {
+		request, _ := js.Parse(parked.GetRequestJson())
+		out.Set("parked", atRecorded(t, js.AsObject(request).Get("state")))
+	} else {
+		result := js.Obj("content", last.GetResult().GetContent())
+		for key, text := range map[string]string{"error": last.GetResult().GetErrorJson(), "state": last.GetResult().GetStateJson()} {
+			if text != "" {
+				value, _ := js.Parse(text)
+				result.Set(key, atRecorded(t, value))
+			}
+		}
+		out.Set("result", js.Obj("content", result.Get("content"), "error", result.Get("error"), "state", result.Get("state"), "success", last.GetResult().GetSuccess()))
+	}
+	if gateway.sent != nil {
+		arguments, _ := js.Parse(string(gateway.sent.Arguments))
+		out.Set("sent", js.Obj("apiName", gateway.sent.ToolName, "arguments", arguments, "identifier", gateway.sent.Identifier))
+	}
+	return out
+}
+
+// compared puts what Go and TypeScript do differently on purpose side by side.
+func compared(t *testing.T, in, want *js.Object) (got, wanted any) {
+	out := js.AsObject(runCall(t, in))
+	if out == nil {
+		return nil, nil
+	}
+	result, sent := js.AsObject(want.Get("result")), js.AsObject(want.Get("sent"))
+	if in.Get("identifier") == "tools" && sent != nil {
+		// The device fetches the MCP server and the arguments with a ticket.
+		if call := js.AsObject(out.Get("sent")); call.Get("identifier") != deviceMCP || call.Get("apiName") != "execute" || js.AsObject(call.Get("arguments")).Has("x") {
+			t.Errorf("an MCP call was sent as %s", js.Stringify(call))
+		}
+		out.Set("sent", sent)
+	}
+	if js.Truthy(js.AsObject(in.Get("reply")).Get("status")) {
+		// The gateway of the recorder gets the call and refuses it.
+		sent = nil
+		want = want.Without("sent")
+	}
+	if card := js.AsObject(out.Get("parked")); card != nil {
+		// The recorder stops before the engine decides to wait.
+		state := js.AsObject(result.Get("state"))
+		if id := watchedShell(state); id == "" || js.AsObject(card.Get("asyncShell")).Get("commandId") != id {
+			t.Errorf("parked %s for %s", js.Stringify(card), js.Stringify(state))
+		}
+		return js.Obj("sent", out.Get("sent"), "task", card.Get("backgroundTask")), js.Obj("sent", sent, "task", state.Get("backgroundTask"))
+	}
+	if sent != nil && in.Get("api") == "runCommand" && in.Get("identifier") == localSystem && watchedShell(js.AsObject(result.Get("state"))) != "" {
+		t.Errorf("did not wait for %s", js.Stringify(result))
+	}
+	return out, want
+}
+
+// TestParity compares with calls that loop/scripts/record-device.mts made with the
+// TypeScript engine. LOOP_DEVICE_CALLS names a bigger file.
+func TestParity(t *testing.T) {
+	name := os.Getenv("LOOP_DEVICE_CALLS")
+	if name == "" {
+		name = "testdata/calls.jsonl.gz"
+	}
+	file, err := os.Open(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	text, err := gzip.NewReader(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	orNull := func(o *js.Object) any {
+		if o == nil {
+			return nil
+		}
+		return o
+	}
+	answers := map[string]func(in *js.Object) any{
+		"search": func(in *js.Object) any {
+			directory := js.AsString(in.Get("directory"))
+			if found := findSearch(js.AsString(in.Get("command")), directory); found != nil {
+				return found.refuse(directory)
+			}
+			return nil
+		},
+		"targets": func(in *js.Object) any {
+			out := []any{}
+			for _, one := range targetsOf(js.AsString(in.Get("command"))) {
+				kind := "file"
+				if one.directory {
+					kind = "dir"
+				}
+				out = append(out, js.Obj("kind", kind, "path", one.path))
+			}
+			return out
+		},
+		"scan": func(in *js.Object) any {
+			f := factsOf(in)
+			if known := f.knownFiles(); known.isNew(f.api, js.AsObject(in.Get("args")), f.directory) {
+				return values(known.directories)
+			}
+			return nil
+		},
+		"arguments": func(in *js.Object) any { return orNull(badArguments(js.AsString(in.Get("text")))) },
+		"refusal": func(in *js.Object) any {
+			return gatewayFailure(int(js.ToNumber(in.Get("status"))), js.AsString(in.Get("body")))
+		},
+		"shell": func(in *js.Object) any {
+			f, state := factsOf(in), js.AsObject(in.Get("state"))
+			id := watchedShell(state)
+			if id == "" {
+				return nil
+			}
+			card := f.waiting(id, state, recordedAt)
+			ended := endShell(card, js.AsObject(in.Get("ended")), recordedAt)
+			return js.Obj("card", card, "ended", js.Obj("content", ended.Get("content"), "error", ended.Get("error"), "executionTime", ended.Get("executionTime"), "state", ended.Get("state"), "success", ended.Get("success")))
+		},
+	}
+	scanner := bufio.NewScanner(text)
+	scanner.Buffer(nil, 1<<26)
+	counts, failures := map[string]int{}, map[string]int{}
+	for scanner.Scan() {
+		parsed, err := js.Parse(scanner.Text())
+		if err != nil {
+			t.Fatal(err)
+		}
+		vector := js.AsObject(parsed)
+		kind, in, want := js.AsString(vector.Get("kind")), js.AsObject(vector.Get("input")), vector.Get("output")
+		var got any
+		if kind == "refusal" && in.Get("status") == 503.0 {
+			continue // Go has the host look for a device that is away.
+		}
+		if kind == "call" {
+			got, want = compared(t, in, js.AsObject(want))
+		} else {
+			got = answers[kind](in)
+		}
+		counts[kind]++
+		if a, b := string(js.Stringify(got)), string(js.Stringify(want)); a != b {
+			if failures[kind]++; failures[kind] <= 4 {
+				t.Errorf("%s %s\n got %s\nwant %s", kind, js.Stringify(in), a, b)
+			}
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"call", "search", "targets", "scan", "arguments", "refusal", "shell"} {
+		if counts[kind] == 0 {
+			t.Errorf("no %s cases", kind)
+		}
+	}
+	t.Log(counts, "failures", failures)
+}

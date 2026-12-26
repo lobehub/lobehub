@@ -1,0 +1,42 @@
+[
+  {
+    "kind": "audio",
+    "blob": "d3236311124dbc189d6de7b5189f765e9e0d64a329f0705cba97627304bf0f3d",
+    "mimeType": "audio/wav"
+  },
+  {
+    "kind": "audio",
+    "blob": "9d43d9a351eb974da34104ea0036eb8dee18eb43933a7e0a3b0a9c8afacc25cc",
+    "mimeType": "audio/mpeg"
+  },
+  {
+    "kind": "audio",
+    "blob": "513d60081eadbec610fa2f77520710b074378fff544281e4e477b5105a58b95c",
+    "mimeType": "application/octet-stream"
+  },
+  {
+    "kind": "audio",
+    "blob": "8be1390a46c8bbf05f2c3244973c94ec65f4f24e383399ddc5f28de7dfd50f06",
+    "mimeType": "audio/ogg"
+  },
+  {
+    "kind": "video",
+    "blob": "251c1a1661e204a5cb155b0bfc8f6de0f1cb0adc8cfd8ec91537564908f83a38",
+    "mimeType": "video/mp4"
+  },
+  {
+    "kind": "video",
+    "blob": "251c1a1661e204a5cb155b0bfc8f6de0f1cb0adc8cfd8ec91537564908f83a38",
+    "mimeType": "video/mp4; codecs=avc1"
+  },
+  {
+    "kind": "video",
+    "blob": "251c1a1661e204a5cb155b0bfc8f6de0f1cb0adc8cfd8ec91537564908f83a38",
+    "mimeType": "application/octet-stream"
+  },
+  {
+    "blob": "db6459185ee57843fb8f5bbdb871e8c22ce0d900b228f4481cb69b82e8df9c8c",
+    "kind": "audio",
+    "mimeType": "application/octet-stream"
+  }
+]

@@ -1,14 +1,26 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 
 import type { DescService } from '@bufbuild/protobuf';
-import { type ConnectRouter, createConnectRouter, type ServiceImpl } from '@connectrpc/connect';
+import {
+  type ConnectRouter,
+  type ConnectRouterOptions,
+  createConnectRouter,
+  type ServiceImpl,
+} from '@connectrpc/connect';
 import { createFetchHandler } from '@connectrpc/connect/protocol';
 
 export type { ServiceImpl } from '@connectrpc/connect';
 
+/** What a service may set for itself. */
+export type RpcServiceOptions = Pick<
+  ConnectRouterOptions,
+  'acceptCompression' | 'readMaxBytes' | 'writeMaxBytes'
+>;
+
 export interface RpcService {
   /** The names of the credentials that may call it. */
   callers: readonly string[];
+  options?: RpcServiceOptions;
   register: (router: ConnectRouter) => void;
   /** Its name with the package, such as `lobehub.oidc.v1.HostService`. */
   typeName: string;
@@ -34,9 +46,18 @@ const refuse = (status: number, code: string, message: string) =>
 
 export const rpcService = <T extends DescService>(
   service: T,
-  { callers, implementation }: { callers: readonly string[]; implementation: ServiceImpl<T> },
+  {
+    callers,
+    implementation,
+    options,
+  }: {
+    callers: readonly string[];
+    implementation: ServiceImpl<T>;
+    options?: RpcServiceOptions;
+  },
 ): RpcService => ({
   callers,
+  options,
   register: (router) => router.service(service, implementation),
   typeName: service.typeName,
 });
@@ -44,12 +65,13 @@ export const rpcService = <T extends DescService>(
 /** Answers the ConnectRPC calls of LobeHub's other services, as a fetch handler. */
 export const createRpcHandler = ({ credentials, services }: RpcHandlerOptions) => {
   const handlers = new Map(
-    services.flatMap(({ callers, register }) => {
+    services.flatMap(({ callers, options, register }) => {
       const router = createConnectRouter({
         connect: true,
         grpc: false,
         grpcWeb: false,
         readMaxBytes: MAX_REQUEST_BYTES,
+        ...options,
       });
       register(router);
       return router.handlers.map(

@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   append: vi.fn(),
+  completedNormally: vi.fn(),
+  remove: vi.fn(),
   cancelHeteroDelivery: vi.fn(),
   entryState: vi.fn(),
   findOwnLiveRuns: vi.fn(),
@@ -10,11 +12,12 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/server/services/redis', () => ({
   redisService: {
-    steerQueue: { append: mocks.append, entryState: mocks.entryState, remove: vi.fn() },
+    steerQueue: { append: mocks.append, entryState: mocks.entryState, remove: mocks.remove },
   },
 }));
 vi.mock('./heteroCancelSteer', () => ({ cancelHeteroDelivery: mocks.cancelHeteroDelivery }));
 vi.mock('./liveRuns', () => ({
+  completedNormally: mocks.completedNormally,
   findOwnLiveRuns: mocks.findOwnLiveRuns,
   isRunAlive: mocks.isRunAlive,
 }));
@@ -34,6 +37,14 @@ beforeEach(() => {
 });
 
 describe('queueFollowUp behindOperationId', () => {
+  it('takes the entry back however the run ended during append', async () => {
+    mocks.isRunAlive.mockResolvedValue(false);
+    mocks.completedNormally.mockResolvedValue(false);
+    mocks.remove.mockResolvedValue(true);
+    expect(await queueFollowUp(ctx, { request, scope })).toEqual({ queued: false, reason: 'idle' });
+    expect(mocks.remove).toHaveBeenCalledWith(scope, expect.any(String));
+  });
+
   it('queues behind the newest live run when no run is named', async () => {
     const result = await queueFollowUp(ctx, { request, scope });
     expect(result).toMatchObject({ length: 1, queued: true, state: 'queued' });

@@ -2,11 +2,18 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { isManagedCloudDevice, type ManagedDevicePhase } from '@lobechat/types';
+import { runsExternalAgent } from '@lobechat/const';
+import {
+  type ChatTopicMetadata,
+  type ExecAgentResult,
+  isManagedCloudDevice,
+  type ManagedDevicePhase,
+} from '@lobechat/types';
 import { generateEntityId } from '@lobechat/utils/entityId';
 import { type Command, InvalidArgumentError } from 'commander';
 import pc from 'picocolors';
 
+import { startCliTurn } from '../../api/agentLoop';
 import type { TrpcClient } from '../../api/client';
 import { getTrpcClient } from '../../api/client';
 import { resolveWorkspaceRef } from '../../api/workspaceRef';
@@ -58,7 +65,7 @@ export interface ConversationSendResult {
  */
 export const sendToConversation = async (
   client: TrpcClient,
-  params: { content: string; threadId?: string; topicId: string },
+  params: { content: string; threadId?: string; topicId: string; workspaceId?: string },
 ): Promise<ConversationSendResult> => {
   const { content, threadId, topicId } = params;
 
@@ -71,6 +78,7 @@ export const sendToConversation = async (
   const topic = (await client.topic.getTopicDetail.query({ id: topicId })) as {
     agentId?: null | string;
     groupId?: null | string;
+    metadata?: ChatTopicMetadata | null;
   } | null;
   if (!topic) throw new Error(`Topic ${topicId} not found in this workspace.`);
   if (topic.groupId) {
@@ -97,12 +105,24 @@ export const sendToConversation = async (
   // then the message goes back to the queue. One entry id across attempts, so a
   // retried append is stored at most once.
   const entryId = randomUUID();
-  let started: { error?: string; operationId?: string; success?: boolean } | undefined;
+  const loop = topic.metadata?.harness === 'go-v1';
+  let started: ExecAgentResult | undefined;
   for (let attempt = 0; attempt < MAX_DELIVERY_ATTEMPTS && !started; attempt += 1) {
-    const queued = await client.agentSteerQueue.append.mutate({ id: entryId, request } as any);
-    if (queued.queued) {
-      return { agentId: topic.agentId, delivery: 'queued', threadId, topicId };
+    let queued;
+    try {
+      queued = await client.agentSteerQueue.append.mutate({ id: entryId, request } as any);
+    } catch (error) {
+      const code = (error as { data?: { code?: string } })?.data?.code;
+      if (
+        !loop ||
+        attempt + 1 >= MAX_DELIVERY_ATTEMPTS ||
+        (code && !['SERVICE_UNAVAILABLE', 'BAD_GATEWAY', 'TIMEOUT'].includes(code))
+      )
+        throw error;
+      // An uncertain append may have landed. The same entry ID stores it once.
+      continue;
     }
+    if (queued.queued) return { agentId: topic.agentId, delivery: 'queued', threadId, topicId };
     if (queued.reason !== 'idle') {
       throw new Error(
         queued.reason === 'full'
@@ -112,10 +132,11 @@ export const sendToConversation = async (
     }
 
     try {
-      started = (await client.aiAgent.execAgent.mutate({
+      started = await client.aiAgent.execAgent.mutate({
         ...request,
+        ...(loop && { clientCapabilities: ['go-v1'], commandId: entryId }),
         supersedeLiveRun: false,
-      } as any)) as typeof started;
+      } as any);
     } catch (error) {
       if ((error as { data?: { code?: string } })?.data?.code !== 'CONFLICT') throw error;
     }
@@ -151,7 +172,7 @@ const UNWAKEABLE_PHASES: readonly ManagedDevicePhase[] = ['deleting', 'failed'];
 const resolveTargetDevice = async (
   client: TrpcClient,
   device: string,
-  { allowOffline = false }: { allowOffline?: boolean } = {},
+  { allowOffline = false, agentId }: { allowOffline?: boolean; agentId?: string } = {},
 ): Promise<{ asleep: boolean; deviceId: string; online: boolean }> => {
   const deviceId = device === 'local' ? resolveLocalDeviceId() : device;
   if (!deviceId) {
@@ -165,6 +186,7 @@ const resolveTargetDevice = async (
     identitySource?: string | null;
     managedPhase?: ManagedDevicePhase;
     online?: boolean;
+    registered?: boolean;
   }[];
   const matched = devices.find((candidate) => candidate.deviceId === deviceId);
   if (!matched) {
@@ -183,6 +205,15 @@ const resolveTargetDevice = async (
   }
   // A worktree turn is queued by the server and waits for its device.
   if (allowOffline) return { asleep: false, deviceId, online: false };
+  // The legacy gateway does not see a device connected only to Go. A
+  // registered device is still checked for ownership and availability by
+  // the selected gateway. Never reroute to a replacement device. An external
+  // agent is dispatched over the legacy gateway, so its device has to be there.
+  if (matched.registered && agentId) {
+    const config = await client.agent.getAgentConfigById.query({ agentId }).catch(() => undefined);
+    if (config?.chatConfig?.newTopicHarness === 'go-v1' && !runsExternalAgent(config))
+      return { asleep: false, deviceId, online: false };
+  }
   throw new Error(
     device === 'local'
       ? `Local device "${deviceId}" is not online. Reconnect with 'lh connect' and try again.`
@@ -335,7 +366,10 @@ export const sendToNewConversation = async (
   if (params.device) {
     // A worktree turn is queued by the server and waits for its device, so an
     // offline one is accepted there; any other run needs the device now.
-    target = await resolveTargetDevice(client, params.device, { allowOffline: params.worktree });
+    target = await resolveTargetDevice(client, params.device, {
+      agentId,
+      allowOffline: params.worktree,
+    });
     request.deviceId = target.deviceId;
     if (target.asleep) deviceAsleep = target.deviceId;
     // The server refuses (nothing written) when the agent's effective execution
@@ -397,7 +431,7 @@ export const sendToNewConversation = async (
     };
   }
 
-  const started = (await client.aiAgent.execAgent.mutate(request as any)) as {
+  const started = (await startCliTurn(client, request)) as {
     error?: string;
     operationId?: string;
     success?: boolean;
@@ -580,7 +614,8 @@ after a few rounds, so a person can step in.`,
           workspace?: string;
         },
       ) => {
-        const client = await getTrpcClient(await resolveWorkspaceRef(options.workspace));
+        const workspaceId = await resolveWorkspaceRef(options.workspace);
+        const client = await getTrpcClient(workspaceId);
         await reportConversationSend(() => {
           if (options.new) {
             if (topicId) throw new Error('Pass either <topicId> or --new, not both.');
@@ -604,7 +639,7 @@ after a few rounds, so a person can step in.`,
               '--agent-id, --device, --cwd, --worktree, --base-branch, --title, --ext, --parent-topic-id and --detach only apply with --new; an existing conversation keeps its own.',
             );
           }
-          return sendToConversation(client, { content: options.content, topicId });
+          return sendToConversation(client, { content: options.content, workspaceId, topicId });
         }, options);
       },
     );

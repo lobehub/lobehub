@@ -90,7 +90,7 @@ export const assertDeviceOperable = async (
     if (personal && isHiddenBrainDevice(personal)) {
       throw new TRPCError({ code: 'FORBIDDEN', message: HIDDEN_BRAIN_OPERABLE_REFUSAL });
     }
-    return;
+    return personal;
   }
 
   const row = await ctx.deviceModel.findWorkspaceDeviceById(deviceId);
@@ -107,7 +107,19 @@ export const assertDeviceOperable = async (
           : `Only the enrolling member or a workspace owner can ${action} on this private device.`,
     });
   }
+  return row;
 };
+
+/** The one refusal a caller can lift: by asking a manager of the device for an exec grant. */
+export class DeviceExecNeedsApproval extends TRPCError {
+  constructor() {
+    super({
+      code: 'FORBIDDEN',
+      message:
+        'Running commands on this device needs approval. Ask the device owner or a workspace owner to run `lh device grant`.',
+    });
+  }
+}
 
 /** The agent run behind the call, when its own signed token made it. */
 export const operationIdOf = (ctx: unknown): string | undefined => {
@@ -137,11 +149,19 @@ export const assertDeviceExecAllowed = async (
     workspaceRole?: WorkspaceRole;
   },
   deviceId: string,
-  options?: { consume?: boolean },
+  options?: {
+    /** A row checked in this invocation, never one kept from an earlier call. */
+    checked?: Awaited<ReturnType<typeof assertDeviceOperable>>;
+    consume?: boolean;
+  },
 ): Promise<{ grantId?: string; singleUse?: boolean }> => {
   if (!ctx.workspaceId) return {};
 
-  const row = await ctx.deviceModel.findWorkspaceDeviceById(deviceId);
+  const checked = options?.checked;
+  const row =
+    checked?.deviceId === deviceId && checked.workspaceId === ctx.workspaceId
+      ? checked
+      : await ctx.deviceModel.findWorkspaceDeviceById(deviceId);
   if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace device not found.' });
   if (canEditWorkspaceDevice(ctx.workspaceRole, ctx.userId, row.userId, row)) return {};
 
@@ -154,22 +174,14 @@ export const assertDeviceExecAllowed = async (
   if (options?.consume) {
     const acquired = await grants.acquireActive(deviceId, ctx.userId, callerContext);
     if (!acquired) {
-      throw new TRPCError({
-        code: 'FORBIDDEN',
-        message:
-          'Running commands on this device needs approval. Ask the device owner or a workspace owner to run `lh device grant`.',
-      });
+      throw new DeviceExecNeedsApproval();
     }
     return { grantId: acquired.grant.id, singleUse: acquired.singleUse };
   }
 
   const grant = await grants.findActive(deviceId, ctx.userId, callerContext);
   if (!grant) {
-    throw new TRPCError({
-      code: 'FORBIDDEN',
-      message:
-        'Running commands on this device needs approval. Ask the device owner or a workspace owner to run `lh device grant`.',
-    });
+    throw new DeviceExecNeedsApproval();
   }
   return { grantId: grant.id, singleUse: grant.scope === 'once' };
 };

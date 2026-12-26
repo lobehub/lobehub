@@ -12,7 +12,12 @@ const device = (deviceId: string, defaultCwd: string) =>
 
 const { deviceStore, env } = vi.hoisted(() => ({
   deviceStore: { current: undefined as any },
-  env: { currentDeviceId: undefined as string | undefined, isDesktop: false },
+  env: {
+    currentDeviceId: undefined as string | undefined,
+    gatewayMode: true,
+    go: false,
+    isDesktop: false,
+  },
 }));
 
 vi.mock('@lobechat/const', async (importOriginal) => ({
@@ -33,7 +38,8 @@ vi.mock('@/hooks/useEffectiveAgencyConfig', () => ({
 vi.mock('@/hooks/useEffectiveWorkingDirectory', () => ({
   useEffectiveWorkingDirectory: () => '/repo-on-b',
 }));
-vi.mock('@/helpers/gatewayMode', () => ({ useIsGatewayModeEnabled: () => true }));
+vi.mock('@/helpers/gatewayMode', () => ({ useIsGatewayModeEnabled: () => env.gatewayMode }));
+vi.mock('@/hooks/useLoopBinding', () => ({ useLoopBinding: () => env.go }));
 
 vi.mock('@/store/electron', () => ({
   useElectronStore: (selector: (s: unknown) => unknown) =>
@@ -55,6 +61,8 @@ const createTab = vi.fn(async () => undefined);
 
 beforeEach(() => {
   env.currentDeviceId = undefined;
+  env.gatewayMode = true;
+  env.go = false;
   env.isDesktop = false;
   deviceStore.current = create(() => ({
     deviceListMap: { all: [device('dev_a', '/home/a'), device('dev_b', '/home/b')] },
@@ -66,6 +74,14 @@ beforeEach(() => {
 });
 
 describe('useTerminalTarget', () => {
+  it('follows the device of a Go topic while Gateway Mode is off', () => {
+    env.gatewayMode = false;
+    env.isDesktop = true;
+    env.go = true;
+    const { result } = renderHook(() => useTerminalTarget('tpc_1', 'agt_1'));
+    expect(result.current.targetDeviceId).toBe('dev_b');
+  });
+
   it("defaults to the topic's device, in the conversation's directory", () => {
     const { result } = renderHook(() => useTerminalTarget('tpc_1', 'agt_1'));
 

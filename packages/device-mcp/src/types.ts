@@ -1,6 +1,7 @@
 export interface McpTool {
   /** Server metadata, e.g. MCP Apps `ui.resourceUri` / `ui.visibility` */
   _meta?: Record<string, unknown>;
+  annotations?: { title?: string; readOnlyHint?: boolean; destructiveHint?: boolean };
   description: string;
   inputSchema: {
     [k: string]: unknown;
@@ -100,6 +101,8 @@ export interface HttpMCPClientParams {
   auth?: AuthConfig;
   headers?: Record<string, string>;
   name: string;
+  protocolVersion?: 'legacy' | '2026-07-28';
+  transport?: 'sse' | 'streamable';
   type: 'http';
   url: string;
 }
@@ -109,7 +112,14 @@ export interface StdioMCPClientParams {
   command: string;
   env?: Record<string, string>;
   name: string;
+  protocolVersion?: 'legacy' | '2026-07-28';
   type: 'stdio';
 }
 
 export type MCPClientParams = HttpMCPClientParams | StdioMCPClientParams;
+export interface DeviceMcpGrant {
+  expectedSchema?: Record<string, unknown>;
+  requireReadOnly?: boolean;
+  roots?: () => Promise<Array<{ uri: string }>>;
+  signal?: AbortSignal;
+}

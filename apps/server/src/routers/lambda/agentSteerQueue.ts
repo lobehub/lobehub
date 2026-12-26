@@ -189,7 +189,7 @@ export const agentSteerQueueRouter = router({
       workspaceId: ctx.workspaceId,
     });
 
-    return listFollowUps(toScope(input, ctx.userId));
+    return listFollowUps({ db: ctx.serverDB }, toScope(input, ctx.userId));
   }),
 
   /**

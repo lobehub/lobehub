@@ -1,0 +1,52 @@
+import type { AgentHarness } from '../agent/chatConfig';
+import type { SerializedAgentHook } from '../agentHook';
+
+/** Dispatch and cancellation must use the same identity for a child as for the topic owner. */
+type TopicOperation = {
+  assistantMessageId: string;
+  /** Device selected for a notify-based platform task. */
+  deviceId?: string;
+  /** Personal-device owner used to route dispatch and cancellation through the same principal. */
+  deviceUserId?: string;
+  /** Workspace principal used for a workspace-enrolled device. */
+  deviceWorkspaceId?: string;
+  /** Owner of this operation, even after the topic's harness changes. */
+  engine?: AgentHarness;
+  generation?: number;
+  /** Notify-based platform type used to select the cancellation protocol. */
+  heteroType?: string | null;
+  /**
+   * Serialized lifecycle hooks (onComplete / onError) registered for this run.
+   *
+   * Persisted so the heterogeneous-agent terminal path can fire them through
+   * the same `hookDispatcher` the normal LLM runtime uses, instead of a
+   * bespoke single-webhook callback. Read by every hetero terminal site —
+   * the CLI exit (`aiAgent.heteroFinish`), the remote-agent `agentNotify`
+   * done signal, and a synchronous dispatch failure — so the task lifecycle
+   * (`onTopicComplete`) and IM bot completion callbacks fire uniformly.
+   *
+   * Only hooks carrying a webhook config are serializable (handler closures
+   * can't cross a process boundary); queue mode delivers these webhooks while
+   * local mode dispatches the in-memory handlers registered at dispatch time.
+   */
+  hooks?: SerializedAgentHook[];
+  operationId: string;
+  orchestrationRole?: 'supervisor' | 'member';
+  scope?: string;
+  threadId?: string | null;
+  turnId?: string;
+};
+
+export type TopicRunningOperation = TopicOperation & {
+  childOperations?: TopicOperation[];
+  /**
+   * When this run claimed the topic, as an ISO string. This marker gates every
+   * background existing-topic start (`TopicModel.tryReserveTaskCallback`), so
+   * without a liveness stamp a run that dies before clearing it holds the
+   * topic hostage forever.
+   *
+   * Optional for back-compat: markers written before this field existed carry
+   * no stamp and cannot be proven live.
+   */
+  startedAt?: string;
+};

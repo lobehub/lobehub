@@ -1,6 +1,7 @@
 import type { AgentStreamClientFeature } from '@lobechat/agent-gateway-client';
 import { CLIENT_PROTOCOL_VERSION } from '@lobechat/agent-gateway-client';
 import type {
+  AgentHarness,
   ClientLlmWaitItem,
   CodexCollaborationMode,
   ComposerUserMessage,
@@ -18,7 +19,9 @@ import type {
   ScheduleAgentRunResult,
   UserInterventionConfig,
 } from '@lobechat/types';
+import { nanoid } from 'nanoid';
 
+import { getGatewayServerConfig } from '@/helpers/gatewayMode';
 import { canUseGatewayProtocolV2 } from '@/helpers/gatewayProtocol';
 import { createWorkspaceLambdaClient, lambdaClient } from '@/libs/trpc/client';
 import { buildLlmExecutorDeclaration } from '@/services/llmRelay';
@@ -155,6 +158,8 @@ export interface ExecAgentTaskParams {
    * live, to tell whether the client never saw it or its stop never landed.
    */
   clientOperations?: ClientOperationSnapshot[];
+  /** Stable across retries of a command without a fresh user message. */
+  commandId?: string;
   /** @deprecated Mirror of `userMessage.metadata.contextSelections` for servers that predate it. */
   contextSelections?: ContextSelection[];
   deviceId?: string;
@@ -383,12 +388,21 @@ class AiAgentService {
     // of providers only this device can reach (a local Ollama, a private
     // endpoint); the server hands them over as `llm_execute`.
     const llmExecutor = buildLlmExecutorDeclaration();
+    // Build once before the mutation so transport retries reuse the command.
+    // Native sends also keep their identity across a repeated call from the UI.
+    const loop = getGatewayServerConfig()?.goAgentGatewayUrl
+      ? {
+          clientCapabilities: ['go-v1'],
+          commandId: params.commandId ?? params.clientIds?.userMessageId ?? nanoid(),
+        }
+      : undefined;
 
     return await lambdaClient.aiAgent.execAgent.mutate(
       {
         clientProtocol,
         ...(llmExecutor && { llmExecutor }),
         ...params,
+        ...loop,
         streamFeatures: streamFeatures(),
       },
       options,
@@ -467,8 +481,14 @@ class AiAgentService {
   /**
    * Get a fresh JWT token for Gateway WebSocket reconnection.
    */
-  async refreshGatewayToken(topicId: string): Promise<{ token: string }> {
-    return await lambdaClient.aiAgent.refreshGatewayToken.query({ topicId });
+  async refreshGatewayToken(
+    topicId: string,
+    thread?: { threadId: string; operationId: string },
+  ): Promise<{ engine?: AgentHarness; operationId?: string; scope?: string; token: string }> {
+    return await lambdaClient.aiAgent.refreshGatewayToken.query({
+      topicId,
+      ...(thread && { thread }),
+    });
   }
 
   /**
@@ -476,7 +496,15 @@ class AiAgentService {
    * socket per user). Not bound to any operation — the mux client calls this
    * before every connect attempt.
    */
-  async issueGatewayUserToken(): Promise<{ token: string }> {
+  async issueGatewayUserToken(
+    engine?: AgentHarness,
+    operationId?: string,
+    workspaceId?: string | null,
+  ): Promise<{ engine?: AgentHarness; gatewayUrl?: string; token: string }> {
+    if (engine === 'go-v1')
+      return await (
+        workspaceId === undefined ? lambdaClient : createWorkspaceLambdaClient(workspaceId)
+      ).aiAgent.issueGatewayUserToken.query({ engine, operationId });
     return await lambdaClient.aiAgent.issueGatewayUserToken.query();
   }
 

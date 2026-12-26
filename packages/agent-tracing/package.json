@@ -4,6 +4,8 @@
   "private": true,
   "exports": {
     ".": "./src/index.ts",
+    "./modelPayload": "./src/utils/modelPayload.ts",
+    "./modelRequest": "./src/utils/modelRequest.ts",
     "./store": "./src/store/types.ts",
     "./recorder": "./src/recorder/index.ts",
     "./replay": "./src/replay/index.ts"

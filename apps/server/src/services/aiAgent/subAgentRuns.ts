@@ -1,5 +1,5 @@
 import type { AgentRunLlmExecutor } from '@lobechat/agent-runtime';
-import { isCallSubAgentCall } from '@lobechat/builtin-tool-lobe-agent';
+import { isCallSubAgentCall, SUB_AGENT_TIMEOUT_GRACE_MS } from '@lobechat/builtin-tool-lobe-agent';
 import type {
   CancelVirtualSubAgentParams,
   CancelVirtualSubAgentResult,
@@ -22,6 +22,9 @@ import debug from 'debug';
 import type { AgentOperationModel } from '@/database/models/agentOperation';
 import type { MessageModel } from '@/database/models/message';
 import type { ThreadModel } from '@/database/models/thread';
+import type { ChildSource } from '@/server/services/agentLoop/childTypes';
+import { sha256 } from '@/server/services/agentLoop/host/seal';
+import { isTurn } from '@/server/services/agentLoop/turn/identity';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
 import type { AgentHook } from '@/server/services/agentRuntime/hooks/types';
@@ -45,6 +48,23 @@ const HEADLESS_INTERVENTION: UserInterventionConfig = { approvalMode: 'headless'
 
 const log = debug('lobe-server:ai-agent-service');
 
+/**
+ * A child of a turn of the Go engine. That engine runs the child as well, or
+ * the previous path does when it is an external agent.
+ */
+export type TurnChild = Omit<ChildSource, 'stopAtMs'>;
+
+/** Lets a repeated or a cancelled call find the external run it started. */
+const bridgeOf = (hook: AgentHook, child: TurnChild | undefined): AgentHook => {
+  if (child && hook.webhook)
+    hook.webhook.body = {
+      ...hook.webhook.body,
+      childTurnId: child.turnId,
+      parentDispatchId: child.dispatchId,
+    };
+  return hook;
+};
+
 export interface SubAgentRunDeps {
   agentOperationModel: AgentOperationModel;
   agentRuntimeService: AgentRuntimeService;
@@ -55,6 +75,7 @@ export interface SubAgentRunDeps {
   queueSubAgentSteer: (params: {
     agentId: string;
     groupId?: string | null;
+    id?: string;
     instruction: string;
     operationId: string;
     threadId: string;
@@ -85,6 +106,8 @@ export interface ExecAgentThreadRunOptions {
    * Only set by the callSubAgent path.
    */
   chatConfig?: Partial<LobeAgentChatConfig> | null;
+  /** Set when a turn of the Go engine starts the run. */
+  child?: TurnChild;
   /**
    * Device the spawned run inherits from its parent, forwarded to execAgent as
    * `deviceId` / `localDeviceId`. Only set by the callSubAgent path; see
@@ -118,6 +141,8 @@ export interface ExecAgentThreadRunOptions {
   orchestrationRole?: 'member';
   provider?: string;
   resumeParentOnComplete?: boolean;
+  /** When the Go engine stops a run that is still going. */
+  stopAfterMs?: number;
   /**
    * Wall-clock budget of a `callSubAgent` run. Past it the run wraps up with a
    * summary of its progress, as at its step limit. Group members are stopped by
@@ -260,6 +285,13 @@ const claimSubAgentThread = async (
   return claimed ? { thread, carryOver } : { claimLost: true };
 };
 
+/** The message a call hands to a running sub-agent, the same however often it is sent. */
+export const subAgentSteerId = (dispatchId: string) => `sub-agent:${dispatchId}`;
+
+/** When a run with this time budget is stopped if it did not wrap up by itself. */
+export const subAgentStopMs = (timeoutMs: number | undefined) =>
+  timeoutMs && timeoutMs > 0 ? timeoutMs + SUB_AGENT_TIMEOUT_GRACE_MS : undefined;
+
 const STEER_REFUSALS: Record<'full' | 'unavailable' | 'unknown', (threadId: string) => string> = {
   full: (threadId) =>
     `Sub-agent "${threadId}" already has too many instructions waiting. Wait for its result before sending another.`,
@@ -283,6 +315,8 @@ const continueSubAgentThread = async (
     groupId?: string | null;
     instruction: string;
     startedAt: string;
+    /** Makes a repeated call hand over the same message. */
+    steerId?: string;
     threadId: string;
     topicId: string;
   },
@@ -291,7 +325,7 @@ const continueSubAgentThread = async (
   | { steered: { operationId: string } }
   | { thread: ThreadRow; carryOver: ThreadCarryOver }
 > => {
-  const { groupId, instruction, ...claimParams } = params;
+  const { groupId, instruction, steerId, ...claimParams } = params;
   const { threadId } = claimParams;
 
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -303,6 +337,7 @@ const continueSubAgentThread = async (
     const outcome = await deps.queueSubAgentSteer({
       agentId: claimParams.agentId,
       groupId,
+      id: steerId,
       instruction,
       operationId,
       threadId,
@@ -417,10 +452,17 @@ export const cancelSubAgentThreadRun = async (
   // `interruptOperation` then acknowledges the terminal state without setting
   // the interrupt sentinel, and its completion records a real answer that must
   // still reach the parent.
-  const stoppedByUs = await deps.isOperationInterrupted(operationId).catch((error) => {
-    log('cancelSubAgent: reading the interrupt mark of %s failed: %O', operationId, error);
-    return false;
-  });
+  const stopWaitMs = deps.stopWaitMs ?? STOP_WAIT_MS;
+  // Go has no such mark. The row of its turn tells how the turn ended.
+  const settled = isTurn(operationId)
+    ? await waitForRunToStop(deps, operationId, stopWaitMs)
+    : undefined;
+  const stoppedByUs =
+    settled === false ||
+    (await deps.isOperationInterrupted(operationId).catch((error) => {
+      log('cancelSubAgent: reading the interrupt mark of %s failed: %O', operationId, error);
+      return false;
+    }));
   if (!stoppedByUs) {
     await restoreDelivery(suppressed);
     return { operationId, status: 'not_running', threadId };
@@ -447,7 +489,7 @@ export const cancelSubAgentThreadRun = async (
   // The run only ends at its next step boundary. Waiting for it lets the parent
   // steer the sub-agent right away: a follow-up is refused while the stopped run
   // is still finishing, and nothing would tell the parent when it finally stopped.
-  const stopped = await waitForRunToStop(deps, operationId, deps.stopWaitMs ?? STOP_WAIT_MS);
+  const stopped = settled ?? (await waitForRunToStop(deps, operationId, stopWaitMs));
 
   // The interrupt mark can land after the run's last check but before it saves
   // its end state, so the run may still finish with an answer. Its completion
@@ -513,6 +555,7 @@ export const execAgentThreadRun = async (
       groupId,
       instruction,
       startedAt,
+      steerId: options.child && subAgentSteerId(options.child.dispatchId),
       threadId: continueThreadId,
       topicId,
     });
@@ -570,20 +613,26 @@ export const execAgentThreadRun = async (
     log('%s: continuing thread %s', options.logScope, thread.id);
   } else {
     // 1. Create Thread for isolated agent execution
+    const id =
+      options.child &&
+      `thd_${sha256(JSON.stringify(['thread', options.child.turnId])).slice(0, 16)}`;
     const created = await deps.threadModel.create({
       agentId,
       groupId,
+      ...(id && { id }),
       sourceMessageId: parentMessageId,
       title,
       topicId,
       type: ThreadType.Isolation,
     });
 
-    if (!created) {
+    // A call whose process died before it started the run finds its thread.
+    const own = created ?? (id && (await deps.threadModel.findById(id)));
+    if (!own) {
       throw new Error('Failed to create thread for agent execution');
     }
 
-    thread = created;
+    thread = own;
     log('%s: created thread %s', options.logScope, thread.id);
 
     // The spawning tool call marks the thread as a sub-agent in the UI; it rides
@@ -619,14 +668,17 @@ export const execAgentThreadRun = async (
     hasCompletionBridge && parentOperationId
       ? [
           ...threadHooks,
-          options.bridgeHookFactory
-            ? options.bridgeHookFactory(thread.id)
-            : createSubAgentBridgeHook(
-                deps.agentRuntimeService,
-                parentOperationId,
-                parentMessageId,
-                thread.id,
-              ),
+          bridgeOf(
+            options.bridgeHookFactory
+              ? options.bridgeHookFactory(thread.id)
+              : createSubAgentBridgeHook(
+                  deps.agentRuntimeService,
+                  parentOperationId,
+                  parentMessageId,
+                  thread.id,
+                ),
+            options.child,
+          ),
         ]
       : threadHooks;
 
@@ -688,6 +740,9 @@ export const execAgentThreadRun = async (
   // The instruction will be created as user message in the Thread
   // Headless (skip human approval) unless the caller hands down the parent's
   // policy — isolated group members answer to the supervisor's approval mode.
+  const attachRun = async (operationId: string) => {
+    await deps.threadModel.attachRunOperation(thread.id, { ...carryOver, operationId, startedAt });
+  };
   let result: ExecAgentResult;
   try {
     result = await deps.execAgent({
@@ -704,6 +759,14 @@ export const execAgentThreadRun = async (
       hooks,
       ...(options.llmExecutor && { llmExecutor: options.llmExecutor }),
       localDeviceId: options.localDeviceId,
+      ...(options.child && {
+        loopSource: {
+          ...options.child,
+          stopAtMs: options.stopAfterMs ? Date.now() + options.stopAfterMs : undefined,
+        },
+        // Go settles the thread of the operation it finds there.
+        onOperationCreated: attachRun,
+      }),
       maxSteps: inheritedEval?.maxSteps ?? DEFAULT_SUB_AGENT_MAX_STEPS,
       // Explicit sub-agent model override resolved at the spawn site.
       model: options.model,
@@ -747,11 +810,7 @@ export const execAgentThreadRun = async (
   );
 
   // 5. Store operationId in Thread metadata
-  await deps.threadModel.attachRunOperation(thread.id, {
-    ...carryOver,
-    operationId: result.operationId,
-    startedAt,
-  });
+  if (!options.child) await attachRun(result.operationId);
 
   // 6. If operation failed to start, update thread status
   if (!result.success) {
@@ -795,6 +854,7 @@ export const execAgentThreadRun = async (
 
   return {
     assistantMessageId: result.assistantMessageId,
+    ...(result.engine === 'go-v1' && { engine: result.engine }),
     error: result.error,
     operationId: result.operationId,
     success: result.success ?? false,
@@ -827,7 +887,8 @@ export const armSubAgentTimeout = async (
   const { parentMessageId, parentOperationId, timeout } = params;
   if (!(typeof timeout === 'number' && timeout > 0)) return;
   if (!result.success || result.steered || !result.operationId || !result.threadId) return;
-  if (!parentOperationId) return;
+  // Go stops its own turns.
+  if (!parentOperationId || isTurn(result.operationId)) return;
 
   await deps.agentRuntimeService.scheduleSubAgentTimeout({
     operationId: result.operationId,
@@ -848,6 +909,7 @@ export const armSubAgentTimeout = async (
 export const execAgentMember = async (
   deps: SubAgentRunDeps,
   params: ExecGroupMemberParams,
+  child?: TurnChild,
 ): Promise<ExecGroupMemberResult> => {
   const {
     agentId,
@@ -930,15 +992,19 @@ export const execAgentMember = async (
     disableTools,
     ephemeralUserMessage: speakerInstruction,
     hooks: [
-      createGroupActionMemberBridgeHook(deps.agentRuntimeService, {
-        anchorMessageId,
-        expectedMembers,
-        groupToolMessageId,
-        mode: 'in_group',
-        onComplete,
-        parentOperationId,
-      }),
+      bridgeOf(
+        createGroupActionMemberBridgeHook(deps.agentRuntimeService, {
+          anchorMessageId,
+          expectedMembers,
+          groupToolMessageId,
+          mode: 'in_group',
+          onComplete,
+          parentOperationId,
+        }),
+        child,
+      ),
     ],
+    ...(child && { loopSource: child }),
     maxSteps: DEFAULT_SUB_AGENT_MAX_STEPS,
     parentMessageId: supervisorMessageId ?? groupToolMessageId,
     parentOperationId,
@@ -973,6 +1039,7 @@ export const execAgentMember = async (
 export const execIsolatedAgentMember = async (
   deps: SubAgentRunDeps,
   params: ExecGroupMemberParams,
+  child?: TurnChild,
 ): Promise<ExecGroupMemberResult> => {
   // Isolated members reuse the sub-agent isolation-thread machinery, swapping
   // in the group-action member bridge (K=N barrier + resume/finish).
@@ -1002,12 +1069,14 @@ export const execIsolatedAgentMember = async (
           parentOperationId: params.parentOperationId,
           threadId,
         }),
+      child,
       isSubAgent: true,
       logScope: 'execVirtualSubAgent',
       // Tag the op as a group member so the abandon path routes its parent
       // resume through the group bridge (its own timeout), not the sub-agent one.
       orchestrationRole: 'member',
       resumeParentOnComplete: true,
+      stopAfterMs: params.timeout,
       userInterventionConfig: params.userInterventionConfig,
     },
   );
@@ -1015,7 +1084,13 @@ export const execIsolatedAgentMember = async (
   // Enforce the requested timeout: if the member op is still running when the
   // deadline passes, the watchdog interrupts it and bridges a `timeout`
   // completion so the supervisor doesn't stay parked indefinitely.
-  if (result.success && result.operationId && params.timeout && params.timeout > 0) {
+  if (
+    result.success &&
+    result.operationId &&
+    !isTurn(result.operationId) &&
+    params.timeout &&
+    params.timeout > 0
+  ) {
     await deps.agentRuntimeService.scheduleGroupMemberTimeout(
       {
         anchorMessageId: params.anchorMessageId,

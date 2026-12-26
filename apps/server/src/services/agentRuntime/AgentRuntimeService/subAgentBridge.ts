@@ -1,6 +1,10 @@
 import type { AgentState } from '@lobechat/agent-runtime';
 import type { CallSubAgentState } from '@lobechat/builtin-tool-lobe-agent';
-import { appendSubAgentReference, isCallSubAgentCall } from '@lobechat/builtin-tool-lobe-agent';
+import {
+  appendSubAgentReference,
+  isCallSubAgentCall,
+  SUB_AGENT_TIMEOUT_GRACE_MS,
+} from '@lobechat/builtin-tool-lobe-agent';
 import debug from 'debug';
 
 import {
@@ -465,7 +469,7 @@ export async function isCallSubAgentToolMessage(
   }
 }
 
-const formatTimeoutDuration = (timeoutMs: number): string => {
+export const formatTimeoutDuration = (timeoutMs: number): string => {
   const minutes = Math.round(timeoutMs / 60_000);
   if (minutes >= 1) return `${minutes} minute${minutes === 1 ? '' : 's'}`;
   const seconds = Math.max(1, Math.round(timeoutMs / 1000));
@@ -484,13 +488,6 @@ const formatSubAgentTimeoutResult = (
   const head = `${timeoutNote ?? 'Sub-agent timed out'} and was stopped before it finished. Anything it already did is kept in its thread.`;
   return partialAnswer ? `${head}\n\nIts last reply before the timeout:\n\n${partialAnswer}` : head;
 };
-
-/**
- * How long past its deadline a `callSubAgent` child may take to write its
- * wrap-up summary (`state.timeLimit`): finishing the step in flight plus one
- * tool-less LLM call. Past it the watchdog stops the child instead.
- */
-export const SUB_AGENT_TIMEOUT_GRACE_MS = 3 * 60_000;
 
 /**
  * Schedule the fallback stop of a `callSubAgent` child — the sub-agent

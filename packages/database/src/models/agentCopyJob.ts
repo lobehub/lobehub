@@ -18,6 +18,7 @@ import type { LobeChatDatabase, Transaction } from '../type';
 import { insertInBatches, splitCrossBatchSelfReferences } from '../utils/batchInsert';
 import { copyMessagesInDatabase, type IdPair } from '../utils/copyMessagesInDatabase';
 import { idGenerator } from '../utils/idGenerator';
+import { loopDeleteFilter } from '../utils/loopDeletion';
 import { buildWorkspaceWhere } from '../utils/workspace';
 import type { AgentTransferTargetScope } from './agentTransferJob';
 
@@ -348,22 +349,23 @@ export class AgentCopyJobModel {
           .where(eq(table.topicId, newTopicId)),
       );
 
-    await trx
-      .delete(topics)
-      .where(
-        and(
-          eq(topics.id, newTopicId),
-          buildWorkspaceWhere(
-            { userId: target.userId, workspaceId: target.workspaceId ?? undefined },
-            topics,
-          ),
-          hasNo(messages),
-          hasNo(threads),
-          hasNo(topicComments),
-          hasNo(topicDocuments),
-          hasNo(topicShares),
+    const where = await loopDeleteFilter(
+      trx,
+      topics,
+      and(
+        eq(topics.id, newTopicId),
+        buildWorkspaceWhere(
+          { userId: target.userId, workspaceId: target.workspaceId ?? undefined },
+          topics,
         ),
-      );
+        hasNo(messages),
+        hasNo(threads),
+        hasNo(topicComments),
+        hasNo(topicDocuments),
+        hasNo(topicShares),
+      ),
+    );
+    await trx.delete(topics).where(where);
   };
 
   /**

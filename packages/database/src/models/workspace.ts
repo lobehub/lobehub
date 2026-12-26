@@ -13,6 +13,7 @@ import {
   workspaceTeams,
 } from '../schemas/workspace';
 import type { LobeChatDatabase } from '../type';
+import { deleteLoopSource } from '../utils/loopDeletion';
 import { AGENT_TRANSFER_PENDING_OWNER_DELETE, AgentTransferJobModel } from './agentTransferJob';
 import { countOf } from './utils/rows';
 import { DEFAULT_TEAM_IDENTIFIER, deriveTeamIdentifier } from './workspaceTeam';
@@ -163,9 +164,12 @@ export class WorkspaceModel {
     if (await AgentTransferJobModel.hasPendingJobTouchingWorkspace(this.db, id)) {
       throw new Error(AGENT_TRANSFER_PENDING_OWNER_DELETE);
     }
-    return this.db
-      .delete(workspaces)
-      .where(and(eq(workspaces.id, id), eq(workspaces.primaryOwnerId, this.userId)));
+    return deleteLoopSource(
+      this.db,
+      workspaces,
+      and(eq(workspaces.id, id), eq(workspaces.primaryOwnerId, this.userId)),
+      (tx, filter) => tx.delete(workspaces).where(filter),
+    );
   };
 
   findById = async (id: string) => {

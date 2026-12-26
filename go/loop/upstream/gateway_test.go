@@ -1,0 +1,235 @@
+package upstream
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"google.golang.org/protobuf/encoding/protojson"
+
+	"github.com/lobehub/lobehub/go/agent/js"
+	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/loop/provider"
+)
+
+func gated(t *testing.T, answers http.HandlerFunc) (*Upstream, *world) {
+	u, w, _ := lonely(t, nil, answers)
+	u.HostURL, u.ServiceToken = "http://host:3210/", "service"
+	u.web.host = &http.Client{Transport: w}
+	return u, w
+}
+
+func paid(api, model, revision string) *loopv1.ModelRoute {
+	return &loopv1.ModelRoute{Provider: "lobehub", Model: model, ApiType: api, Billed: true, Revision: revision, RouterId: "r", ChannelId: "c-" + revision,
+		OptionsJson: `{"region":"us-east-1","project":"p","location":"global"}`}
+}
+
+func TestBilledRequest(t *testing.T) {
+	u, w := gated(t, func(out http.ResponseWriter, _ *http.Request) { greet(out) })
+	request := ask(paid("openai", "m", "v1"), u.route("openai", "", js.Obj("apiKey", "k")))
+	request.Step = 7
+	completion, err := u.Call(t.Context(), request, none)
+	if err != nil || completion.Content != "hello" {
+		t.Fatal(completion, err)
+	}
+	sent := w.said[0]
+	if sent.host != "host:3210" || sent.path != "/internal/llm/chat-completions" {
+		t.Errorf("sent to %s%s", sent.host, sent.path)
+	}
+	for name, want := range map[string]string{
+		"Authorization": "Bearer service", "Loop-Turn-Id": "op_1", "Loop-Llm-Call-Id": "call_1", "Loop-Step": "7", "Loop-Trigger": "chat", "Loop-Route-Revision": "v1",
+		"Loop-Router-Id": "r", "Loop-Channel-Id": "c-v1", "Loop-Model": "m", "Loop-Upstream-Url": "https://api.openai.com/v1/chat/completions", "Content-Type": "application/json",
+	} {
+		if got := sent.header.Get(name); got != want {
+			t.Errorf("%s is %q, not %q", name, got, want)
+		}
+	}
+	if tokens := sent.header.Get("Loop-Estimated-Input-Tokens"); tokens == "" || tokens == "0" {
+		t.Errorf("%q tokens", tokens)
+	}
+	// The body is the one a vendor would get.
+	direct, there, _ := lonely(t, nil, func(out http.ResponseWriter, _ *http.Request) { greet(out) })
+	route := direct.route("openai", "", js.Obj("apiKey", "k"))
+	if _, err := direct.Call(t.Context(), ask(route), none); err != nil || there.said[0].body != sent.body {
+		t.Errorf("%v\n%s\n%s", err, there.said[0].body, sent.body)
+	}
+	request.Summary = true
+	_, _ = u.Call(t.Context(), request, none)
+	request.Start.Scope.Visitor = &loopv1.Visitor{}
+	_, _ = u.Call(t.Context(), request, none)
+	if a, b := w.said[1].header.Get("Loop-Trigger"), w.said[2].header.Get("Loop-Trigger"); a != "context_compression" || b != "agent_share" {
+		t.Errorf("triggers %s and %s", a, b)
+	}
+}
+
+func TestBilledProtocols(t *testing.T) {
+	u, w := gated(t, func(out http.ResponseWriter, _ *http.Request) { refuse(out, 500, "busy") })
+	for _, test := range [][3]string{
+		{"anthropic", "claude-sonnet-4-5", "messages"}, {"google", "gemini-2.5-flash", "generate-content"}, {"vertexai", "gemini-2.5-flash", "generate-content"},
+		{"bedrock", "us.anthropic.claude-sonnet-4-20250514-v1:0", "bedrock-invoke"}, {"xai", "grok-4", "responses"}, {"zhipu", "glm-4.6", "chat-completions"},
+	} {
+		w.said = nil
+		_, err := u.Call(t.Context(), ask(paid(test[0], test[1], "v")), none)
+		failureOf(t, err)
+		if len(w.said) != 1 || w.said[0].path != "/internal/llm/"+test[2] {
+			t.Errorf("%s: %+v", test[0], w.said)
+			continue
+		}
+		for name, values := range w.said[0].header {
+			if strings.Contains(strings.Join(values, " "), "gateway") {
+				t.Errorf("%s: %s is %v", test[0], name, values)
+			}
+		}
+	}
+}
+
+func TestGatewayMovesTheRoute(t *testing.T) {
+	next, _ := protojson.Marshal(paid("anthropic", "claude-sonnet-4-5", "v2"))
+	u, w := gated(t, func(out http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Loop-Route-Revision") == "v2" {
+			refuse(out, 503, "busy")
+			return
+		}
+		out.Header().Set("Loop-Gateway", "route")
+		out.WriteHeader(409)
+		_, _ = fmt.Fprintf(out, `{"route":%s}`, next)
+	})
+	request := ask(paid("openai", "m", "v1"))
+	for call := range 2 {
+		_, err := u.Call(t.Context(), request, none)
+		if failure := failureOf(t, err); failure.Status != 503 {
+			t.Fatal(err)
+		}
+		// The second call knows the route.
+		if len(w.said) != 2+call {
+			t.Fatalf("%d requests", len(w.said))
+		}
+	}
+	first, second := w.said[0], w.said[1]
+	if second.path != "/internal/llm/messages" || !strings.Contains(second.body, `"model":"claude-sonnet-4-5"`) ||
+		first.header.Get("Loop-Llm-Call-Id") != second.header.Get("Loop-Llm-Call-Id") || second.header.Get("Loop-Channel-Id") != "c-v2" {
+		t.Errorf("%+v", second)
+	}
+	// Another turn asks again.
+	request.Turn, w.said = "op_2", nil
+	_, _ = u.Call(t.Context(), request, none)
+	if len(w.said) != 2 {
+		t.Errorf("%d requests", len(w.said))
+	}
+}
+
+func TestGatewayAnswers(t *testing.T) {
+	for _, test := range []struct {
+		name, header, body string
+		status             int
+		kind, message      string
+	}{
+		{"quota", "refusal", `{"errorType":"FreePlanLimit","error":{"message":"no more"},"provider":"lobehub"}`, 402, "FreePlanLimit", "no more"},
+		{"no text", "refusal", `{"errorType":"SubscriptionPlanLimit"}`, 429, "SubscriptionPlanLimit", "SubscriptionPlanLimit"},
+		{"a number", "refusal", `{"errorType":403,"error":{"message":"not yours"},"provider":"lobehub"}`, 403, "403", "not yours"},
+		{"nothing", "refusal", `oops`, 500, "AgentRuntimeError", "The model gateway refused the request without a reason"},
+		{"a vendor's conflict", "", `{"error":{"message":"conflict"}}`, 409, "ProviderBizError", ""},
+	} {
+		u, w := gated(t, func(out http.ResponseWriter, _ *http.Request) {
+			if test.header != "" {
+				out.Header().Set("Loop-Gateway", test.header)
+			}
+			out.Header().Set("Content-Type", "application/json")
+			out.WriteHeader(test.status)
+			_, _ = io.WriteString(out, test.body)
+		})
+		completion, err := u.Call(t.Context(), ask(paid("openai", "m", "v1"), paid("openai", "m", "v1")), none)
+		failure := failureOf(t, err)
+		if completion != nil || test.kind != failure.Type || test.message != "" && failure.Message != test.message || len(w.said) != 1 {
+			t.Errorf("%s: %+v after %d requests", test.name, failure, len(w.said))
+		}
+	}
+}
+
+func TestGatewayThatNeverAgrees(t *testing.T) {
+	for body, requests := range map[string]int{
+		`{"route":{"provider":"lobehub","model":"m","apiType":"openai","billed":true}}`: moves, `{"route":{"somethingNew":1}}`: 1, `{}`: 1,
+	} {
+		u, w := gated(t, func(out http.ResponseWriter, _ *http.Request) {
+			out.Header().Set("Loop-Gateway", "route")
+			out.WriteHeader(409)
+			_, _ = io.WriteString(out, body)
+		})
+		_, err := u.Call(t.Context(), ask(paid("openai", "m", "v1")), none)
+		if refusalOf(t, err); len(w.said) != requests {
+			t.Errorf("%s: %d requests", body, len(w.said))
+		}
+	}
+	u, _, _ := lonely(t, nil, nil)
+	if _, err := u.Call(t.Context(), ask(paid("openai", "m", "v1")), none); refusalOf(t, err).Type != "AgentRuntimeError" {
+		t.Error(err)
+	}
+	if _, err := New(Config{Version: "1", HostURL: "http://x", Env: func(string) (string, bool) { return secret, true }}); err == nil {
+		t.Error("a gateway without a token was accepted")
+	}
+}
+
+// The gateway may ask several channels before it answers. It gives each of them
+// the time it always had, so the engine does not count.
+func TestBilledRequestWaitsForTheGateway(t *testing.T) {
+	gateway := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, _ *http.Request) {
+		time.Sleep(100 * time.Millisecond)
+		refuse(out, 500, "busy")
+	}))
+	defer gateway.Close()
+	u, _, _ := lonely(t, nil, nil)
+	u.HostURL, u.ServiceToken, u.web.anthropicTime = gateway.URL, "service", 20*time.Millisecond
+	_, err := u.Call(t.Context(), ask(paid("anthropic", "claude-sonnet-4-5", "v")), none)
+	if failure := failureOf(t, err); !strings.Contains(fmt.Sprint(failure), "busy") {
+		t.Fatal(failure)
+	}
+}
+
+// State a vendor returns can only be sent back to the channel that answered,
+// which is not the one asked for when the gateway fell back on its own.
+func TestStateBelongsToTheChannelThatAnswered(t *testing.T) {
+	const answer = `data: {"responseId":"r","candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"look","args":{}},"thoughtSignature":"c2ln"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1,"totalTokenCount":2}}` + "\n\n"
+	signed := func(asked string, served http.Header) string {
+		u, _ := gated(t, func(out http.ResponseWriter, _ *http.Request) {
+			for name, values := range served {
+				out.Header()[name] = values
+			}
+			out.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(out, answer)
+		})
+		route := paid("google", "gemini-2.5-flash", "v")
+		route.ChannelId = asked
+		signature := ""
+		_, err := u.Call(t.Context(), ask(route), func(event provider.Event) error {
+			if calls, ok := js.AsArray(event.Data); ok && event.Type == "tool_calls" {
+				signature = js.AsString(js.AsObject(calls[0]).Get("thoughtSignature"))
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return signature
+	}
+	first, second := signed("first", nil), signed("second", nil)
+	if first == "" || first == second {
+		t.Fatalf("%q and %q", first, second)
+	}
+	from := func(router, channel string) http.Header {
+		return http.Header{"Loop-Router-Id": {router}, "Loop-Channel-Id": {channel}}
+	}
+	if got := signed("first", from("r", "second")); got != second {
+		t.Errorf("kept as %q, not %q", got, second)
+	}
+	if got := signed("first", from("other", "first")); got == "" || got == first {
+		t.Errorf("another router's channel kept as %q", got)
+	}
+	// Nothing tells a channel without an id from its neighbours.
+	if got := signed("first", from("r", "")); got != "" {
+		t.Errorf("an unnamed channel kept %q", got)
+	}
+}

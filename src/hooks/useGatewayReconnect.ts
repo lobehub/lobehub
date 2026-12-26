@@ -1,6 +1,8 @@
+import type { AgentHarness } from '@lobechat/types';
 import { useParams } from 'react-router';
 import useSWR from 'swr';
 
+import { operationGatewayUrl } from '@/helpers/gatewayMode';
 import { gatewayKeys } from '@/libs/swr/keys';
 import { useChatStore } from '@/store/chat';
 import { useServerConfigStore } from '@/store/serverConfig';
@@ -8,11 +10,14 @@ import { isTrpcErrorCode } from '@/utils/trpcError';
 
 interface RunningOperation {
   assistantMessageId: string;
+  engine?: AgentHarness;
+  generation?: number;
   heteroType?: string | null;
   operationId: string;
   scope?: string;
   startedAt?: string;
   threadId?: string | null;
+  turnId?: string;
 }
 
 /**
@@ -47,10 +52,14 @@ export const useGatewayReconnect = (
   agentShareId?: string,
 ) => {
   const { workspaceSlug } = useParams<'workspaceSlug'>();
-  const agentGatewayUrl = useServerConfigStore((s) => s.serverConfig.agentGatewayUrl);
+  const agentGatewayUrl = useServerConfigStore((s) =>
+    operationGatewayUrl(s.serverConfig, runningOperation?.engine),
+  );
 
   useSWR(
-    runningOperation && topicId && agentGatewayUrl
+    runningOperation &&
+      topicId &&
+      (agentGatewayUrl || (agentShareId && runningOperation.engine === 'go-v1'))
       ? gatewayKeys.reconnect(runningOperation.operationId)
       : null,
     async () => {
@@ -60,6 +69,9 @@ export const useGatewayReconnect = (
         agentId,
         agentShareId,
         assistantMessageId: runningOperation.assistantMessageId,
+        engine: runningOperation.engine,
+        generation: runningOperation.generation,
+        turnId: runningOperation.turnId,
         heteroType: runningOperation.heteroType,
         operationId: runningOperation.operationId,
         scope: runningOperation.scope,

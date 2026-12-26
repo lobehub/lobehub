@@ -1,0 +1,714 @@
+import { runsExternalAgent } from '@lobechat/const';
+import { buildSentAt } from '@lobechat/prompts';
+import type { ExecAgentResult } from '@lobechat/types';
+import { shareSpendOrigin } from '@lobechat/types';
+import { nanoid } from '@lobechat/utils';
+import { TRPCError } from '@trpc/server';
+import { and, eq, isNull, sql } from 'drizzle-orm';
+
+import { startAgentRunMeter } from '@/business/server/agent-run/runMeter';
+import { MessageModel } from '@/database/models/message';
+import { TopicModel } from '@/database/models/topic';
+import { agentOperations, messages } from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
+import { type BranchHead, branchHead, initialBranch } from '@/database/utils/loopBranch';
+import { sourceBinding } from '@/database/utils/operationSource';
+import { notTrashed } from '@/database/utils/softDelete';
+import {
+  type LoopDeployment,
+  requireLoopDeployment,
+} from '@/server/modules/AgentLoop/configuration';
+import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
+import { toRunMeterStart } from '@/server/services/agentRuntime/CompletionLifecycle/runMeter';
+import { parseSerializedHooks } from '@/server/services/agentRuntime/hooks';
+import { signalRunMeter } from '@/server/services/agentRuntime/runMeterReport';
+import { shouldUseAgentS3Tracing } from '@/server/services/agentRuntime/snapshotStore';
+import type { ExecAgentTurnDeps } from '@/server/services/aiAgent/pipeline/execTurn';
+import {
+  bindRunFee,
+  claimRunFee,
+  type RunFeeClaim,
+  shouldHoldRunFee,
+} from '@/server/services/aiAgent/pipeline/runFee';
+import type { RunAgent } from '@/server/services/aiAgent/pipeline/runInit';
+import {
+  bindRunSlot,
+  claimRunSlot,
+  resolveRunSlotPolicy,
+  type RunSlotClaim,
+} from '@/server/services/aiAgent/pipeline/runSlot';
+import { resolveRunStartingModel } from '@/server/services/aiAgent/pipeline/topicModelPin';
+import { setupTurn } from '@/server/services/aiAgent/pipeline/turnSetup';
+import type { RunFacts } from '@/server/services/aiAgent/runFacts';
+import { resolveSentAt } from '@/server/services/aiAgent/sentAt';
+import { assertAgentRelayHop } from '@/server/services/aiAgent/sourceAttribution';
+import { whileTopicBusy } from '@/server/services/aiAgent/topicStartReservation';
+import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
+import { redisService } from '@/server/services/redis';
+import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
+
+import { LoopRefusedError } from '../admissionError';
+import { verifyFiles } from '../attachments';
+import type { HostOperation } from '../host/operation';
+import { registerLocalHooks } from '../hostHooks';
+import { requestFields } from '../operationFields';
+import { allowedParent, createTurnThread, readThread } from '../threadScope';
+import { archiveRoot } from '../traceDestination';
+import { turnServices } from '../turn/services';
+import { endUnstarted } from '../turn/unstarted';
+import { planVerification } from '../verificationPlan';
+import { requireWakeSource } from '../webhook';
+import { askOf, sealAsk } from './ask';
+import { requireHistory, reserveBranch } from './branch';
+import type { RunSource } from './collect';
+import { type Command, commandOf } from './command';
+import { followUpSettingsOf } from './followUpSettings';
+import { type AcceptedTurn, acceptedTurn, launch } from './launch';
+import { lockTopic, requireFreeThread } from './occupancy';
+import { callerHooks } from './request';
+import { requireServerProvider } from './serverProvider';
+
+export interface AcceptInput {
+  agent: RunAgent;
+  deployment?: LoopDeployment;
+  operationTaskId?: string;
+  /** Only the first result of this command may be returned. */
+  replayOnly?: boolean;
+  runFacts: RunFacts;
+  runFee: RunFeeClaim;
+  runSlot: RunSlotClaim;
+  throwIfExecutionAborted: (stage: string) => Promise<void>;
+}
+
+interface Accepted {
+  createdThreadId?: string;
+  operation: HostOperation;
+  /** Missing for a turn that was accepted before. */
+  source?: RunSource;
+}
+
+const threadFenceWaitMs = 3000;
+
+function unsupported(message = 'This conversation does not support the request.'): never {
+  throw new LoopRefusedError(message);
+}
+
+function conflict(
+  message = 'The command or conversation is already owned by another turn.',
+): never {
+  throw new TRPCError({ code: 'CONFLICT', message });
+}
+
+/** Requests the engine has no turn for. They are refused before anything is written. */
+function requireSupported(params: InternalExecAgentParams, agent: RunAgent) {
+  const { appContext, commandId, historyRev, loopSource, reservedOperationId } = params;
+  // The answer to a card goes to the turn that asked.
+  if (
+    params.approvalResolutionRequestId ||
+    params.resumeApproval ||
+    params.resumeApprovals?.length ||
+    params.resumeToolResult
+  )
+    unsupported('This answer belongs to a turn that is not running any more.');
+  // Every accepted turn is handed over. There is no second call to start one.
+  if (params.autoStart === false) unsupported();
+  // Nothing hands a tool call back to the caller who brought the tool.
+  if (params.functionTools?.length)
+    unsupported('Tools of the caller cannot run in this conversation. Start a new one.');
+  if (params.interactiveStart && !loopSource && !params.clientCapabilities?.includes('go-v1'))
+    unsupported('Update the client to send messages in this conversation.');
+  if (
+    (commandId?.length ?? 0) > 512 ||
+    (historyRev !== undefined && (!Number.isSafeInteger(historyRev) || historyRev < 0)) ||
+    (reservedOperationId && !/^op_go_[\da-f]{32}$/.test(reservedOperationId)) ||
+    (loopSource && !loopSource.sourceId) ||
+    (appContext?.threadId && !appContext.topicId)
+  )
+    unsupported();
+  if (loopSource?.kind === 'webhook') requireWakeSource(loopSource, params);
+
+  const { agencyConfig } = agent.agentConfig;
+  const legacy = agent.agentConfig.chatConfig as
+    { enableGraphMode?: boolean; graph?: unknown } | undefined;
+  if (
+    (agencyConfig?.enableGraphMode ?? legacy?.enableGraphMode) === true &&
+    (agencyConfig?.graph ?? legacy?.graph)
+  )
+    unsupported('Graph agents cannot run in this conversation.');
+}
+
+const readOperation = async (db: LobeChatDatabase, turnId: string, lock = false) => {
+  const query = db.select().from(agentOperations).where(eq(agentOperations.id, turnId));
+  const [operation] = await (lock ? query.for('update') : query);
+  return operation as HostOperation | undefined;
+};
+
+/** Self-learning runs work for the agent they review, not for the one that runs. */
+const rowAgentOf = ({ appContext }: InternalExecAgentParams, { resolvedAgentId }: RunAgent) =>
+  appContext?.agentSignal?.agentId ?? resolvedAgentId;
+
+/** The first result of a repeated command. */
+function replay(
+  operation: HostOperation,
+  owner: { userId: string; workspaceId?: string },
+  params: InternalExecAgentParams,
+  agent: RunAgent,
+  command: Command,
+): Accepted {
+  const { appContext } = params;
+  if (
+    operation.userId !== owner.userId ||
+    (operation.workspaceId ?? undefined) !== owner.workspaceId ||
+    operation.agentId !== rowAgentOf(params, agent) ||
+    !operation.topicId ||
+    acceptedTurn(operation)?.commandDigest !== command.digest
+  )
+    conflict();
+  const createdThreadId =
+    !appContext?.threadId && appContext?.newThread ? operation.threadId : undefined;
+  return { createdThreadId: createdThreadId ?? undefined, operation };
+}
+
+/**
+ * An idle row a server entry point wrote for exactly this turn. What the run is
+ * recorded as is only known now: a channel answers with a shared agent as a share.
+ */
+function requireReservation(
+  reserved: HostOperation | undefined,
+  { userId, workspaceId }: { userId: string; workspaceId?: string },
+  params: InternalExecAgentParams,
+  agentId: string,
+) {
+  if (
+    reserved?.status !== 'idle' ||
+    reserved.userId !== userId ||
+    reserved.agentId !== agentId ||
+    reserved.topicId !== params.appContext?.topicId ||
+    (reserved.workspaceId ?? undefined) !== workspaceId
+  )
+    conflict();
+  return reserved;
+}
+
+/** A message a client names has to be part of the conversation it is sent to. */
+async function verifyParent(
+  db: LobeChatDatabase,
+  { userId, workspaceId }: { userId: string; workspaceId?: string },
+  { appContext, parentMessageId }: InternalExecAgentParams,
+) {
+  if (!parentMessageId) return;
+  if (!appContext?.topicId) unsupported();
+  const thread = appContext.threadId
+    ? await readThread(db, { userId, workspaceId }, appContext.topicId, appContext.threadId)
+    : undefined;
+  const [parent] = await db
+    .select({ id: messages.id, threadId: messages.threadId })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.id, parentMessageId),
+        notTrashed(messages.isDeleted),
+        eq(messages.topicId, appContext.topicId),
+        workspaceId
+          ? eq(messages.workspaceId, workspaceId)
+          : and(eq(messages.userId, userId), isNull(messages.workspaceId)),
+      ),
+    );
+  if (!parent || !allowedParent(parent, appContext.threadId, thread)) unsupported();
+}
+
+/** The run is measured from here on. That must never keep it from running. */
+const startMeter = (
+  { id, metadata, provider, trigger, userId, workspaceId, ...row }: HostOperation,
+  continuesOperationId: string | undefined,
+) =>
+  startAgentRunMeter(
+    toRunMeterStart(
+      {
+        agentId: row.agentId,
+        continuesOperationId,
+        metadata: metadata ?? undefined,
+        model: row.model,
+        operationId: id,
+        parentOperationId: row.parentOperationId,
+        provider: provider ?? undefined,
+        taskId: row.taskId,
+        topicId: row.topicId,
+        trigger: trigger ?? undefined,
+      },
+      { userId, workspaceId: workspaceId ?? undefined },
+    ),
+  ).catch((error) => {
+    console.error('[AgentLoop] The start of a turn could not be metered', { error, turnId: id });
+  });
+
+/** Takes a turn over: its rows are written, and the engine gets it afterwards. */
+export async function acceptTurn(
+  deps: ExecAgentTurnDeps,
+  params: InternalExecAgentParams,
+  input: AcceptInput,
+): Promise<ExecAgentResult> {
+  const { db, userId, workspaceId } = deps;
+  const owner = { userId, workspaceId };
+  const { agent, runFacts, runFee, runSlot } = input;
+  const { agentConfig, resolvedAgentId } = agent;
+  requireSupported(params, agent);
+  const deployment = requireLoopDeployment(input.deployment);
+  const command = commandOf(owner, params, resolvedAgentId, input.operationTaskId);
+  const { turnId } = command;
+
+  const earlier = await readOperation(db, turnId);
+  if (earlier && acceptedTurn(earlier))
+    return resultOf(replay(earlier, owner, params, agent, command));
+  if (input.replayOnly) conflict();
+
+  const topicId = params.appContext?.topicId;
+  const readStart = () =>
+    resolveRunStartingModel(deps, {
+      agentConfig,
+      modelOverride: params.model,
+      providerOverride: params.provider,
+      resolvedAgentId,
+      runFacts,
+      topicId,
+    });
+  const { model, provider } = await readStart();
+  if (!model || !provider || runsExternalAgent({ agencyConfig: agentConfig.agencyConfig, model }))
+    unsupported();
+  await requireServerProvider({ db, ...owner }, provider, agent.shareGate);
+  const agentSender =
+    params.agentSender ??
+    (await deps.resolveSourceAgentSnapshot(resolvedAgentId, params.sourceOperationId));
+  assertAgentRelayHop(agentSender);
+
+  // First, because the run it takes over from holds a slot as well.
+  const { appContext, historyRev } = params;
+  let tookOver = false;
+  let repeated: HostOperation | undefined;
+  await deps.retireLiveRun(params, runFacts, async (running) => {
+    // The same request got here first, and what runs is its own turn.
+    const own = await readOperation(db, turnId);
+    if (own && acceptedTurn(own)) repeated = own;
+    if (repeated) return false;
+    const head =
+      topicId && (appContext?.threadId || !appContext?.newThread)
+        ? await branchHead(db, owner, topicId, appContext?.threadId)
+        : undefined;
+    requireHistory(head ?? initialBranch(), { historyRev, tookOver });
+    tookOver ||= head?.activeTurnId === running;
+    return true;
+  });
+  if (repeated) return resultOf(replay(repeated, owner, params, agent, command));
+  // Which may have changed the topic.
+  const { topic } = await readStart();
+  // Before the turn writes any row: a refused send leaves nothing behind.
+  await claimRunSlot(runSlot, {
+    heldBy: params.runSlotHolderId,
+    owner: { userId, workspaceId },
+    policy: resolveRunSlotPolicy(params, { agentConfig, workspaceId }),
+  });
+  await claimRunFee(runFee, {
+    ...(agent.shareGate && shareSpendOrigin(agent.shareGate)),
+    hold: shouldHoldRunFee(params, { workspaceId }),
+    model,
+    provider,
+    userId,
+  });
+  const threadId = params.appContext?.threadId;
+  // The previous engine starts a run on a thread only while it holds this.
+  const fence = `turn-start-${nanoid()}`;
+  const fenced =
+    threadId && params.loopSource?.kind !== 'child' && !params.threadStartFenceHeld
+      ? await redisService.threadStartFence.acquire(threadId, fence, threadFenceWaitMs)
+      : undefined;
+  if (fenced === 'busy') conflict('Another run is starting in this thread.');
+
+  // The transaction asks for them again, when a pool of one has no connection left.
+  await runFacts.userSettings(agent.shareGate?.visitorUserId).catch(() => {});
+
+  let afterCommit: (() => unknown)[] = [];
+  let accepted: Accepted;
+  try {
+    accepted = await whileTopicBusy(() => {
+      afterCommit = [];
+      return write(deps, params, {
+        ...input,
+        afterCommit,
+        agentSender,
+        command,
+        deployment,
+        starting: { model, provider },
+        tookOver,
+        topic,
+      });
+    });
+  } finally {
+    if (fenced === 'held') await redisService.threadStartFence.release(threadId!, fence);
+  }
+  const { operation, source } = accepted;
+  // Another request of the same command came first, and has its own fee and slot.
+  if (!source) return resultOf(accepted);
+  runSlot.handedOff = true;
+  runFee.handedOff = true;
+
+  // Awaited before anything can report a sign of life or the end.
+  const metered = startMeter(operation, params.approvalSourceOperationId);
+
+  const hooks = callerHooks(params);
+  registerLocalHooks(turnId, hooks);
+  try {
+    await params.onOperationCreated?.(turnId);
+  } catch (error) {
+    await metered;
+    await endUnstarted(db, turnId, turnServices(db, deployment).report, {
+      message: error instanceof Error ? error.message : 'Unknown error starting agent',
+    });
+    throw error;
+  }
+  for (const work of afterCommit) afterUnscoped(work);
+  afterUnscoped(async () => {
+    await metered;
+    await signalRunMeter({ operationId: turnId, state: 'working', userId });
+    // The plan has to be there before the turn can end.
+    await planVerification(db, operation).catch((error) =>
+      console.error('[AgentLoop] The verification of a turn could not be planned', error),
+    );
+    await launch(
+      db,
+      deployment,
+      operation,
+      source,
+      hooks.map(({ type }) => type),
+    );
+  });
+  return resultOf(accepted);
+}
+
+interface WriteInput extends AcceptInput {
+  afterCommit: (() => unknown)[];
+  agentSender: InternalExecAgentParams['agentSender'];
+  command: Command;
+  deployment: LoopDeployment;
+  starting: { model: string; provider: string };
+  tookOver: boolean;
+  topic: Awaited<ReturnType<typeof resolveRunStartingModel>>['topic'];
+}
+
+/** The messages, the operation and the mark on the conversation, all or nothing. */
+const write = async (
+  deps: ExecAgentTurnDeps,
+  request: InternalExecAgentParams,
+  input: WriteInput,
+): Promise<Accepted> => {
+  const { userId, workspaceId } = deps;
+  const owner = { userId, workspaceId };
+  const { agent, command, deployment, operationTaskId, runFee, runSlot, starting } = input;
+  const { agentConfig, resolvedAgentId, shareGate } = agent;
+  const { turnId } = command;
+  const { evalContext, loopSource } = request;
+  const child = loopSource?.kind === 'child' ? loopSource : undefined;
+  // It speaks in the conversation of its supervisor, which waits for it.
+  const supervisor = request.topicStartOwnerOperationId;
+
+  return deps.db.transaction(async (tx) => {
+    const db = tx as unknown as LobeChatDatabase;
+    // Also holds back the same command before there is a row to lock.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${turnId}, 0))`);
+    const existing = await readOperation(db, turnId, true);
+    if (existing && acceptedTurn(existing)) return replay(existing, owner, request, agent, command);
+    if (existing && !request.reservedOperationId) conflict();
+    const reserved = request.reservedOperationId
+      ? requireReservation(existing, owner, request, resolvedAgentId)
+      : undefined;
+    // A child speaks for whom its parent speaks for.
+    const { channelBinding } =
+      (reserved ?? (child && (await readOperation(db, child.parentTurn))))?.appContext ?? {};
+
+    // Again, on what is stored now.
+    if (workspaceId)
+      await assertCanUseWorkspaceAgent({
+        agentId: resolvedAgentId,
+        db,
+        groupId: request.appContext?.groupId,
+        userId,
+        workspaceId,
+      });
+    const includeShareVisitor = deps.topicModel.includesShareVisitors;
+    const topicModel = new TopicModel(db, userId, workspaceId, undefined, { includeShareVisitor });
+    const messageModel = new MessageModel(db, userId, workspaceId, undefined, {
+      includeShareVisitor,
+    });
+    const { runFacts } = input;
+
+    let { appContext, createdThreadId } = request;
+    const newThread = !appContext?.threadId && appContext?.newThread;
+    if (appContext?.topicId)
+      await lockTopic(db, owner, topicModel, request, {
+        binding: channelBinding,
+        mainSpine: !appContext.threadId && !newThread && !child && !supervisor,
+      });
+    if (newThread) {
+      createdThreadId = await createTurnThread(db, owner, request);
+      appContext = { ...appContext, threadId: createdThreadId };
+    } else if (appContext?.threadId && !child)
+      await requireFreeThread(db, owner, appContext.threadId, request);
+    const params = { ...request, appContext, createdThreadId, shareGate };
+    if (!child && !supervisor) await verifyParent(db, owner, params);
+    await verifyFiles(db, { ...owner, agentShare: shareGate }, params.fileIds);
+
+    const turn = await setupTurn(
+      {
+        afterCommit: (work) => input.afterCommit.push(work),
+        db,
+        messageModel,
+        operationId: turnId,
+        queuedEntryIds: params.queuedEntryIds,
+        runFacts,
+        topicModel,
+        userId,
+        workspaceId,
+      },
+      {
+        agentConfig,
+        agentSender: input.agentSender,
+        agentSlug: agent.agentSlug,
+        appContext,
+        assistantAgentId: agent.assistantAgentId,
+        attachedFileIds: params.fileIds,
+        botContext: params.botContext,
+        botSender: params.botSender,
+        // A repeated answer must not take over the IDs of the first one.
+        clientIds: params.resume || params.parentMessageId ? undefined : params.clientIds,
+        continuationAssistantId: params.reservedAssistantMessageId,
+        conversationAgentId: agent.conversationAgentId,
+        createdThreadId,
+        cronJobId: params.cronJobId,
+        extensions: params.extensions,
+        externalOrigin: params.externalOrigin,
+        files: params.files,
+        hasMentionedAgents: !appContext?.groupId && !!params.mentionedAgents?.length,
+        modelOverride: params.model,
+        openedByTopicId: params.openedByTopicId,
+        operationTaskId,
+        parentMessageId: params.parentMessageId,
+        persistedUserMessageId:
+          params.suppressUserMessage &&
+          !params.resume &&
+          params.persistedUserMessageId === params.parentMessageId
+            ? params.persistedUserMessageId
+            : undefined,
+        prompt: params.prompt,
+        providerOverride: params.provider,
+        requestedDeviceId: params.deviceId,
+        requireDevice: params.requireDevice,
+        reservedOperationId: params.reservedOperationId,
+        resolvedAgentId,
+        resume: params.resume,
+        reusedTopic: input.topic,
+        runFromHistory: !!params.resume || !!params.suppressUserMessage,
+        selectedSkillIds: params.selectedSkillIds,
+        selectedToolIds: params.selectedToolIds,
+        sentAt: evalContext?.sessionDate
+          ? Promise.resolve(
+              buildSentAt(new Date(evalContext.sessionDate), evalContext.timezone ?? 'UTC'),
+            )
+          : resolveSentAt(
+              () => runFacts.userSettings(shareGate?.visitorUserId),
+              params.sentAt ?? new Date(),
+            ),
+        shareGate,
+        sourceDeviceId: params.sourceDeviceId,
+        steer: params.steer,
+        throwIfExecutionAborted: input.throwIfExecutionAborted,
+        title: params.title,
+        trigger: params.trigger,
+        userMessage: params.userMessage,
+        webhookThread: params.webhookThread,
+      },
+    );
+    // The topic was switched to another model after the fee was held for this one.
+    if (turn.isHeteroAgent || turn.model !== starting.model || turn.provider !== starting.provider)
+      conflict('The model of the conversation changed. Retry this send.');
+    const { topicId } = turn;
+    const threadId = appContext?.threadId ?? undefined;
+    const rowAgentId = rowAgentOf(params, agent);
+    const startedAt = new Date();
+
+    const running = {
+      assistantMessageId: turn.assistantMessageId,
+      operationId: turnId,
+      scope: appContext?.scope ?? undefined,
+      startedAt: startedAt.toISOString(),
+    };
+    let branch: BranchHead | null | undefined;
+    if (supervisor) {
+      const attached = await topicModel.appendRunningOperationChild(topicId, supervisor, {
+        ...running,
+        orchestrationRole: appContext?.orchestrationRole,
+        threadId,
+      });
+      if (!attached) conflict('Group supervisor finished before this member could start.');
+      branch = await branchHead(db, owner, topicId);
+      if (!branch) conflict();
+    } else
+      branch = await reserveBranch(
+        db,
+        owner,
+        topicId,
+        turnId,
+        threadId,
+        { ...params, tookOver: input.tookOver },
+        threadId
+          ? undefined
+          : async (next) => {
+              // One write takes the branch and shows the topic as running.
+              const [saved] = await topicModel.updateMetadata(
+                topicId,
+                {
+                  harness: 'go-v1',
+                  runningOperation: {
+                    ...running,
+                    engine: 'go-v1',
+                    generation: next.generation,
+                    heteroType: null,
+                    turnId,
+                  },
+                },
+                { loopBranch: next, status: 'running' },
+              );
+              return !!saved;
+            },
+      );
+
+    const source: RunSource = {
+      agent,
+      deps,
+      inherited: child?.inherited,
+      operationId: turnId,
+      operationTaskId,
+      params: { ...params, appContext: { ...appContext, topicId } },
+      rootAgentId: child?.rootAgentId,
+      runFacts: input.runFacts,
+      throwIfExecutionAborted: input.throwIfExecutionAborted,
+      turn,
+    };
+    const loop: AcceptedTurn = {
+      agentShare: shareGate && {
+        agentId: shareGate.agentId,
+        canUseDevice: shareGate.canUseDevice === true,
+        shareId: shareGate.shareId,
+        visitorUserId: shareGate.visitorUserId,
+      },
+      ask: await sealAsk(deployment, turnId, askOf(source)),
+      assistantMessageId: turn.assistantMessageId,
+      billingAgentId: child?.rootAgentId ?? resolvedAgentId,
+      branchId: branch.id,
+      causeId: command.id,
+      commandDigest: command.digest,
+      deploymentId: deployment.LOOP_DEPLOYMENT_ID,
+      followUpSettings: followUpSettingsOf(params, !!shareGate),
+      generation: branch.generation,
+      historyRev: branch.historyRev,
+      parentDispatchId: child?.dispatchId,
+      stopAtMs: child?.stopAtMs,
+      tracePolicy: shouldUseAgentS3Tracing() ? 'full' : 'off',
+      traceRef: archiveRoot(JSON.stringify([workspaceId ?? null, userId]), turnId),
+      trigger: params.trigger,
+    };
+    const { timeLimitMs } = params;
+    const hooks = parseSerializedHooks(
+      callerHooks(params).flatMap(({ id, matcher, type, webhook }) =>
+        webhook ? [{ id, matcher, type, webhook }] : [],
+      ),
+    );
+    const memberBridge = params.hooks?.find(({ id }) => id === 'group-member-bridge')?.webhook
+      ?.body;
+    const fields = requestFields(params, turnId, turn.topicEditingGroupId);
+    const values = {
+      agentId: rowAgentId,
+      appContext: {
+        ...fields.appContext,
+        ...(channelBinding && { channelBinding }),
+        editingAgentId: appContext?.scope === 'agent_builder' ? turn.editingAgentId : undefined,
+        sourceBinding: sourceBinding({ ...owner, agentId: rowAgentId, threadId, topicId }),
+        sourceMessageId: turn.userMessageId ?? params.parentMessageId,
+      },
+      chatGroupId: appContext?.groupId,
+      id: turnId,
+      llmCalls: 0,
+      maxSteps: fields.maxSteps,
+      metadata: {
+        ...reserved?.metadata,
+        ...fields.metadata,
+        ...(hooks.length > 0 && { _hooks: hooks }),
+        ...(memberBridge && { groupMemberBridge: memberBridge }),
+        // Where the request came from, for those who judge the spending of the turn.
+        clientIp: params.clientIp,
+        userAgent: params.userAgent,
+        lineage: {
+          isSubAgent: appContext?.isSubAgent,
+          orchestrationRole: appContext?.orchestrationRole,
+          parentOperationId: params.parentOperationId,
+          progressAnchor: appContext?.subAgentProgress,
+          rootAgentId: params.parentOperationId ? child?.rootAgentId : resolvedAgentId,
+        },
+        loop,
+        ...(timeLimitMs &&
+          timeLimitMs > 0 && {
+            timeLimit: {
+              deadline: new Date(startedAt.getTime() + timeLimitMs).toISOString(),
+              timeoutMs: timeLimitMs,
+            },
+          }),
+      },
+      model: turn.model,
+      modelRuntimeConfig: { model: turn.model, provider: turn.provider },
+      parentOperationId: params.parentOperationId,
+      provider: turn.provider,
+      startedAt,
+      status: 'running' as const,
+      stepCount: 0,
+      taskId: operationTaskId,
+      threadId,
+      toolCalls: 0,
+      topicId,
+      trigger: params.trigger,
+      userId,
+      workspaceId,
+    };
+    // The lock on the reserved row keeps it from being given up meanwhile.
+    const [operation] = await (reserved
+      ? tx.update(agentOperations).set(values).where(eq(agentOperations.id, turnId)).returning()
+      : tx.insert(agentOperations).values(values).returning());
+    if (loopSource?.kind === 'webhook')
+      await loopSource.accept(db, turnId, { ...owner, agentId: resolvedAgentId, topicId });
+
+    await bindRunSlot(runSlot, turnId);
+    await bindRunFee(runFee, turnId);
+    return { createdThreadId, operation: operation as HostOperation, source };
+  });
+};
+
+function resultOf({ createdThreadId, operation }: Accepted): ExecAgentResult {
+  const { appContext, createdAt, id, topicId } = operation;
+  const { assistantMessageId, generation, historyRev } = acceptedTurn(operation)!;
+  return {
+    agentId: operation.agentId!,
+    assistantMessageId,
+    autoStarted: true,
+    createdAt: createdAt.toISOString(),
+    ...(createdThreadId && { createdThreadId }),
+    engine: 'go-v1',
+    generation,
+    heteroType: null,
+    historyRev,
+    message: 'Operation accepted',
+    operationId: id,
+    status: 'created',
+    success: true,
+    timestamp: createdAt.toISOString(),
+    topicId: topicId!,
+    turnId: id,
+    userMessageId: appContext?.sourceMessageId ?? '',
+  };
+}

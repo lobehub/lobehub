@@ -7,10 +7,12 @@ import { useChatItemContextMenu } from './useChatItemContextMenu';
 const MSG_CONTENT_CLASSNAME = 'msg-content';
 
 const mocks = vi.hoisted(() => ({
+  go: false,
   allowed: true,
   context: {} as Record<string, any>,
   copyToClipboard: vi.fn(),
   messages: {} as Record<string, any>,
+  forkTopic: vi.fn(),
   openShareMessageModal: vi.fn(),
   showContextMenu: vi.fn(),
 }));
@@ -27,9 +29,10 @@ vi.mock('@lobehub/ui', async (importOriginal) => ({
   toast: { success: vi.fn(), warning: vi.fn() },
 }));
 vi.mock('@/hooks/usePermission', () => ({ usePermission: () => ({ allowed: mocks.allowed }) }));
+vi.mock('@/hooks/useLoopBinding', () => ({ useLoopBinding: () => mocks.go }));
 vi.mock('@/libs/contextMenu', () => ({ showContextMenu: mocks.showContextMenu }));
 vi.mock('@/store/chat', () => {
-  const chatState = { forkTopic: vi.fn(), messageOperationMap: {}, operations: {} };
+  const chatState = { forkTopic: mocks.forkTopic, messageOperationMap: {}, operations: {} };
   return {
     useChatStore: Object.assign((selector: (s: object) => unknown) => selector(chatState), {
       getState: () => chatState,
@@ -69,30 +72,21 @@ vi.mock('./useChatListActionsBar', () => {
     }),
   };
 });
-vi.mock('../store', () => {
+vi.mock('../store', async () => {
+  const { dataSelectors } = await import('../store/slices/data/selectors');
   const state = () => ({
     context: { agentId: 'agent-1', topicId: 'topic-1', ...mocks.context },
     hooks: {},
-    messages: mocks.messages,
+    displayMessages: Object.values(mocks.messages),
+    compressedHistoryPages: {},
     skipFetch: false,
   });
   const alwaysFalse = () => () => false;
 
   return {
+    contextSelectors: { agentId: () => 'agent-1' },
     createStore: vi.fn(),
-    dataSelectors: {
-      getDisplayMessageById: (id: string) => (s: ReturnType<typeof state>) => s.messages[id],
-      getRowTail: (id: string) => (s: ReturnType<typeof state>) => {
-        const message = s.messages[id];
-        const last = message.children?.at(-1) ?? message;
-        return {
-          endsWithTool: !!last.tools?.length,
-          failed: !!last.error,
-          messageId: last.id,
-          operationId: message.metadata?.operationId,
-        };
-      },
-    },
+    dataSelectors,
     messageStateSelectors: {
       hasThreadBySourceMsgId: alwaysFalse,
       isMessageCollapsed: alwaysFalse,
@@ -106,7 +100,9 @@ vi.mock('../store', () => {
 
 /** Right-clicks the message and returns the items the menu opened with. */
 const openMenu = (id: string, inner?: Element) => {
-  const { result } = renderHook(() => useChatItemContextMenu({ id, inPortalThread: false }));
+  const { result } = renderHook(() =>
+    useChatItemContextMenu({ id, inPortalThread: false, topic: 'topic-1' }),
+  );
 
   const target = document.createElement('div');
   target.className = MSG_CONTENT_CLASSNAME;
@@ -141,6 +137,24 @@ const rightClickAndChoose = (id: string, key: string) => {
     item!.onClick({ key, keyPath: [key] });
   });
 };
+
+it.each([
+  [true, 'result'],
+  [false, 'reply'],
+])('forks a reply that hosts a steered continuation (Go topic: %s)', async (go, anchor) => {
+  mocks.go = go;
+  mocks.messages = {
+    reply: { id: 'reply', role: 'assistant', content: 'first' },
+    steer: { id: 'steer', role: 'user', metadata: { steer: true } },
+    answer: {
+      id: 'answer',
+      role: 'assistantGroup',
+      children: [{ id: 'call', tools: [{ result_msg_id: 'result' }] }],
+    },
+  };
+  rightClickAndChoose('reply', 'fork');
+  await vi.waitFor(() => expect(mocks.forkTopic).toHaveBeenLastCalledWith(anchor));
+});
 
 describe('useChatItemContextMenu share', () => {
   beforeEach(() => {

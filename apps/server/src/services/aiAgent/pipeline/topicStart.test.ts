@@ -26,6 +26,7 @@ const composerSend = onThread({ interactiveStart: true });
 const createDeps = (liveRuns: string[] = []) =>
   ({
     findOwnLiveRuns: vi.fn().mockResolvedValue(liveRuns),
+    topicModel: { findById: vi.fn() },
     userId: 'user-1',
   }) as unknown as TopicStartDeps;
 
@@ -37,6 +38,23 @@ describe('runWithTopicStart — existing threads', () => {
     fence.acquire.mockResolvedValue('held');
     fence.release.mockResolvedValue(undefined);
     run.mockResolvedValue({ operationId: 'op-new' });
+  });
+
+  it('lets the Go host atomically create a first child branch while its parent owns the topic', async () => {
+    const child = onThread({
+      appContext: { isolationThread: true, isSubAgent: true, topicId: 'tpc-1' },
+      loopSource: {
+        kind: 'child',
+        parentTurn: 'parent',
+        dispatchId: 'dispatch',
+        sourceId: 'action',
+      },
+    });
+    await expect(runWithTopicStart(createDeps(['parent']), child, run)).resolves.toEqual({
+      operationId: 'op-new',
+    });
+    expect(run).toHaveBeenCalledWith(child);
+    expect(fence.acquire).not.toHaveBeenCalled();
   });
 
   it('starts a queued follow-up inside the thread fence once no run is live there', async () => {
@@ -93,7 +111,9 @@ describe('runWithTopicStart — existing threads', () => {
       userId: 'user-1',
     } as unknown as TopicStartDeps;
 
-    await expect(supersedeRunningForegroundOperation(deps, 'tpc-1', [])).resolves.toBeUndefined();
+    await expect(
+      supersedeRunningForegroundOperation(deps, composerSend, 'tpc-1', []),
+    ).resolves.toBeUndefined();
     await expect(
       resolveRunStartingModel(
         { topicModel: deps.topicModel },
@@ -134,7 +154,9 @@ describe('runWithTopicStart — existing threads', () => {
       userId: 'user-1',
     } as unknown as TopicStartDeps;
 
-    await expect(supersedeRunningForegroundOperation(deps, 'tpc-1', [])).resolves.toEqual({
+    await expect(
+      supersedeRunningForegroundOperation(deps, composerSend, 'tpc-1', []),
+    ).resolves.toEqual({
       holderId: 'op-live',
       kind: 'client_missed',
     });

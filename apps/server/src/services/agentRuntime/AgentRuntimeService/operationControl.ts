@@ -3,6 +3,8 @@ import { getLlmCallCount, isParkedStatus } from '@lobechat/agent-runtime';
 import type { FollowUpBehavior } from '@lobechat/types';
 import debug from 'debug';
 
+import { isTurn } from '@/server/services/agentLoop/turn/identity';
+import { turnStatus } from '@/server/services/agentLoop/turn/status';
 import {
   createFollowUpModeResolver,
   headEntryFollowUpMode,
@@ -181,6 +183,9 @@ export async function isOperationInterrupted(
   deps: OperationControlDeps,
   operationId: string,
 ): Promise<boolean> {
+  // A turn of the Go engine shows it once the stop took effect.
+  if (isTurn(operationId))
+    return (await deps.agentOperationModel.findById(operationId))?.status === 'interrupted';
   return deps.coordinator.isInterrupted(operationId);
 }
 
@@ -672,6 +677,12 @@ export async function getOperationStatus(
 
   try {
     log('Getting operation status for %s', operationId);
+    if (isTurn(operationId))
+      return await turnStatus(
+        deps.serverDB,
+        { userId: deps.userId, workspaceId: deps.workspaceId },
+        operationId,
+      );
 
     // Get current state and metadata
     const [currentState, operationMetadata] = await Promise.all([

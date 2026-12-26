@@ -35,7 +35,14 @@ const { boundOperations, findOwnLiveRuns, isRunAlive, settle } = vi.hoisted(() =
 vi.mock('@/server/services/redis', () => ({
   redisService: { steerQueue: { boundOperations, drain, restore, settle } },
 }));
-vi.mock('./liveRuns', () => ({ findOwnLiveRuns, isRunAlive }));
+vi.mock('./liveRuns', () => ({
+  completedNormally: vi.fn(async () => false),
+  findOwnLiveRuns,
+  isRunAlive,
+}));
+vi.mock('./written', () => ({
+  unwrittenFollowUps: async (_db: unknown, _scope: unknown, entries: unknown[]) => entries,
+}));
 const { readFollowUpMode } = vi.hoisted(() => ({ readFollowUpMode: vi.fn() }));
 vi.mock('./followUpMode', () => ({ readFollowUpMode }));
 const { findMessageById } = vi.hoisted(() => ({ findMessageById: vi.fn() }));
@@ -488,6 +495,50 @@ describe('startQueuedFollowUp', () => {
       expect.any(String),
       entries.map((e) => e.id),
     );
+  });
+
+  it('starts the first follow-up even when returning the ones behind it fails', async () => {
+    drain.mockResolvedValue([
+      { ...followUp('a', 1, {}), followUpMode: 'queue' as const },
+      followUp('b', 2, {}),
+    ]);
+    settle.mockRejectedValueOnce(new Error('redis down'));
+
+    await expect(startQueuedFollowUp(ctx, finished({ topicId: 'tpc-1' }))).resolves.toEqual({
+      operationId: 'op-2',
+    });
+    expect(startComposerRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands restored entries to a competing Go turn without replaying the old run', async () => {
+    const next = 'op_go_' + 'b'.repeat(32);
+    drain.mockResolvedValue([followUp('a', 1, {})]);
+    findOwnLiveRuns.mockResolvedValue(['op-1', next]);
+    await startQueuedFollowUp(ctx, finished({ topicId: 'tpc-1' }));
+    expect(settle).toHaveBeenCalledWith(expect.anything(), expect.any(String), ['a']);
+    expect(startComposerRun).not.toHaveBeenCalled();
+  });
+  it('takes what a stopped Go turn left once a later turn ends normally', async () => {
+    const [turn, stopped] = ['c', 'd'].map((char) => 'op_go_' + char.repeat(32));
+    boundOperations.mockResolvedValue({ operationIds: [stopped, 'op-live'], total: 1 });
+    isRunAlive.mockImplementation(async (_ctx: unknown, _user: string, id: string) =>
+      ['op-live', turn].includes(id),
+    );
+    findOwnLiveRuns.mockResolvedValue([turn]);
+    drain.mockResolvedValue([followUp('a', 1, {})]);
+    await startQueuedFollowUp(ctx, { ...finished({ topicId: 'tpc-1' }), operationId: turn });
+    expect(drain.mock.calls[0].slice(1, 3)).toEqual([turn, [stopped]]);
+    expect(startComposerRun).toHaveBeenCalledTimes(1);
+  });
+  it('retries a transferred batch when the successor start is temporarily unavailable', async () => {
+    const turn = 'op_go_' + 'c'.repeat(32);
+    findOwnLiveRuns.mockResolvedValue([turn]);
+    drain.mockResolvedValue([followUp('a', 1, {})]);
+    startComposerRun.mockRejectedValueOnce(new Error('offline'));
+    await expect(
+      startQueuedFollowUp(ctx, { ...finished({ topicId: 'tpc-1' }), operationId: turn }),
+    ).rejects.toThrow('offline');
+    expect(settle).toHaveBeenCalledWith(expect.anything(), expect.any(String), ['a']);
   });
 
   it('reads a drain back once with the same id when its response was lost', async () => {

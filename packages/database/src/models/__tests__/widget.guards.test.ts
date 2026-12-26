@@ -77,6 +77,20 @@ describe('WidgetModel guards and scheduling', () => {
     ).rejects.toThrow('Version does not belong to this widget');
   });
 
+  it('finds only versions of widgets the user can read', async () => {
+    const mine = await model.create({ title: 'Mine' });
+    const theirs = await other.create({ title: 'Theirs' });
+    const version = await model.createVersion(mine!.id, script(1));
+    const foreign = await other.createVersion(theirs!.id, script(2));
+
+    const found = await model.findVersions([version!.id, foreign!.id, NOT_A_UUID]);
+
+    expect(found.map(({ id, manifest }) => [id, manifest])).toEqual([
+      [version!.id, { title: 'v1' }],
+    ]);
+    expect(await model.findVersions([NOT_A_UUID])).toEqual([]);
+  });
+
   it('filters malformed scheduler ids instead of querying', async () => {
     const options = {
       createdAfter: new Date(0),

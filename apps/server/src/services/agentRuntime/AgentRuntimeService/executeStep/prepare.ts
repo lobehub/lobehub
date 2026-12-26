@@ -10,12 +10,11 @@ import {
 import { type ChatToolPayload } from '@lobechat/types';
 import debug from 'debug';
 
-import { isDeviceCapablePlan, isDeviceLockedPlan } from '@/helpers/executionTarget';
-import { runMayUseDevice } from '@/server/modules/AgentRuntime/executors/resolveRunActiveDeviceId';
 import { buildClientLlmWaitResumeContext } from '@/server/modules/AgentRuntime/llmRelay/clientWait';
 
 import { type AgentExecutionParams } from '../../types';
 import type { AgentRuntimeServiceContext } from '../types';
+import { bindActivatedDevice } from './deviceBinding';
 
 const log = debug('lobe-server:agent-runtime-service');
 
@@ -222,65 +221,19 @@ export async function prepareStepInput(
     );
   }
 
-  // Pre-step computation: extract device context from DB messages
-  // Follows front-end computeStepContext pattern — computed at step boundary, not inside executors
-  // Only for a run that may actually touch a device: the executors read the
-  // id through the same gate, so binding one here for a forbidden run buys
-  // nothing and puts the device's working directory and system info into
-  // the prompt variables (`serverCallLlmContextBuilder`).
-  //
-  // A run whose plan still leaves the device open (unrouted, not locked)
-  // keeps the remote-device picker for its whole lifetime, so it must keep
-  // following it: re-read on every step and let the latest activation win.
-  // Binding only once made every later `activateDevice` report success
-  // while local tools stayed on the first device.
-  const executionPlan = currentState.plan?.execution;
-  const deviceStillSelectable =
-    !!executionPlan && isDeviceCapablePlan(executionPlan) && !isDeviceLockedPlan(executionPlan);
-  if (
-    (!currentState.binding?.device?.id || deviceStillSelectable) &&
-    runMayUseDevice(currentState)
-  ) {
-    // Interventions and async resumes can change tool rows after the
-    // entry snapshot. Those paths still need a fresh device read.
-    const canReuseEntryMessages =
-      !humanInput &&
-      !approvedToolCall &&
-      !rejectionReason &&
-      !resumeAsyncTool &&
-      !finishAfterAsyncTool;
-    const deviceContext = await deps.computeDeviceContext(
-      currentState,
-      canReuseEntryMessages ? stepEntryMessages : undefined,
-    );
-    if (deviceContext && deviceContext.activeDeviceId !== currentState.binding?.device?.id) {
-      currentState.binding = {
-        ...currentState.binding,
-        device: {
-          id: deviceContext.activeDeviceId,
-          platform: deviceContext.devicePlatform,
-          systemInfo: deviceContext.deviceSystemInfo,
-        },
-      };
-      // Follow the activated device's pool too: a workspace run may activate
-      // the caller's personal device, and `resolveRunWorkspaceId` must then
-      // address the personal pool. An activation that names no scope (older
-      // tool rows) falls back to the run's own scope, never a stale one.
-      currentState.principal = {
-        ...currentState.principal,
-        actor: {
-          ...currentState.principal?.actor,
-          deviceScope: deviceContext.activeDeviceScope,
-        },
-      };
-      log(
-        '[%s][%d] Pre-step: device context computed from messages (deviceId: %s)',
-        operationId,
-        stepIndex,
-        deviceContext.activeDeviceId,
-      );
-    }
-  }
+  // Interventions and async resumes can change tool rows after the entry
+  // snapshot. Those paths still need a fresh device read.
+  const canReuseEntryMessages =
+    !humanInput &&
+    !approvedToolCall &&
+    !rejectionReason &&
+    !resumeAsyncTool &&
+    !finishAfterAsyncTool;
+  await bindActivatedDevice(
+    deps,
+    currentState,
+    canReuseEntryMessages ? stepEntryMessages : undefined,
+  );
 
   // A follow-up the user queued behind this run joins it here, right before
   // the next LLM call, so the model reads it on its next step instead of after

@@ -19,6 +19,7 @@ import { after } from '@/server/utils/scheduleAfterResponse';
 import { isSuccessLikeCompletionReason } from '../completionReason';
 import { CriticalHookDeliveryError, hookDispatcher } from '../hooks';
 import { readVisitorRunOwner, visitorRunOwnerOf } from '../runOwner';
+import { releaseAgentRunSlot } from '../runSlots';
 import { settleRunResources } from '../settleRunResources';
 import {
   markInterruptedTurn,
@@ -469,6 +470,7 @@ export class CompletionLifecycle {
     // `waiting_for_client` (no client to run the next LLM call) parks the same
     // operation the same way: it resumes under this id or expires to `error`.
     const isAsyncToolPark = reason === 'waiting_for_async_tool' || reason === 'waiting_for_client';
+    const persisted = options?.persisted;
     let shouldRetainHooksForRetry = false;
 
     try {
@@ -478,16 +480,19 @@ export class CompletionLifecycle {
         metadata,
         origin: runOrigin,
       } = this.buildLifecycleEvent(operationId, state, reason);
+      if (persisted) event.duration = persisted.durationMs;
 
       // Finalize the agent_operations row before user hooks fire so
       // downstream consumers see the row in its terminal shape.
-      const completionAccepted = await this.persistCompletion(
-        operationId,
-        state,
-        reason,
-        options?.settledAsAbandoned,
-        options?.terminalClaimed,
-      );
+      const completionAccepted =
+        persisted ??
+        (await this.persistCompletion(
+          operationId,
+          state,
+          reason,
+          options?.settledAsAbandoned,
+          options?.terminalClaimed,
+        ));
       if (completionAccepted === false) {
         log('[%s] Skipping hooks for an operation with a conflicting terminal owner', operationId);
         return;
@@ -508,11 +513,11 @@ export class CompletionLifecycle {
       if (isAsyncToolPark) return;
 
       // Before the hooks, so a parent resumed by the bridge reads a closed thread.
-      await settleRunThread(this.deps(), operationId, state, reason);
+      if (!persisted) await settleRunThread(this.deps(), operationId, state, reason);
 
       // Every stop (before step 0, during a deferred init, mid-stream, during a
       // tool call) marks the turn it interrupted; a run that finished is untouched.
-      if (reason === 'interrupted') {
+      if (reason === 'interrupted' && !persisted) {
         await markInterruptedTurn(this.deps(), operationId, state, runOrigin);
       }
 
@@ -530,7 +535,9 @@ export class CompletionLifecycle {
       }
       owner ??= { userId: runOrigin.userId || this.userId, workspaceId: this.workspaceId };
       // A human park also settles: its continuation takes another slot but no second fee.
-      await settleRunResources(owner, operationId, reason, event.duration);
+      // The host of the Go engine settles the fee of a run that it persisted.
+      if (persisted) await releaseAgentRunSlot(owner, operationId);
+      else await settleRunResources(owner, operationId, reason, event.duration);
 
       // `lastAssistantContent` comes off the Redis-backed `state.messages`,
       // while the assistant message row is persisted through a separate
@@ -708,11 +715,12 @@ export class CompletionLifecycle {
       if (reason === 'error') {
         await hookDispatcher.dispatch(operationId, 'onError', event, state?.host?.hooks);
 
+        const skipErrorMessageWrite = options?.skipErrorMessageWrite || !!persisted;
         const assistantMessageId =
-          state?.error && !options?.skipErrorMessageWrite
+          state?.error && !skipErrorMessageWrite
             ? await this.resolveErrorMessageId(operationId, metadata, runOrigin)
             : undefined;
-        if (assistantMessageId && state?.error && !options?.skipErrorMessageWrite) {
+        if (assistantMessageId && state?.error && !skipErrorMessageWrite) {
           // Preserve the semantic error type written by the runtime. Rebuilding
           // this as a generic AgentRuntimeError would lose UI routing data such
           // as quota context and force the client into the fallback card.
@@ -740,6 +748,7 @@ export class CompletionLifecycle {
       }
     } catch (error) {
       if (
+        persisted ||
         error instanceof CriticalHookDeliveryError ||
         error instanceof CriticalAgentInterventionPersistenceError
       ) {
@@ -755,7 +764,8 @@ export class CompletionLifecycle {
       // Keep hooks registered across an async-tool park so the eventual resume
       // (same operationId) can still fire onComplete/onError. Critical delivery
       // failures likewise keep them until the provider redelivery settles.
-      if (!isAsyncToolPark && !shouldRetainHooksForRetry) {
+      const resumesHere = isAsyncToolPark || (!!persisted && reason === 'waiting_for_human');
+      if (!resumesHere && !shouldRetainHooksForRetry) {
         hookDispatcher.unregister(operationId);
         // The instantiation has settled (awaited above) or this op never opted in
         // — drop the entry so the map doesn't grow across the service's lifetime.

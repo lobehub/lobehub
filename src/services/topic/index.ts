@@ -20,6 +20,8 @@ import {
   type TopicRankItem,
 } from '@/types/topic';
 
+import { notifyTopicRetirement } from './retirement';
+
 /**
  * A row from `queryTopics`. It comes straight off the `topics` table, so it
  * carries `agentId` even though `ChatTopic` doesn't declare it, plus the
@@ -276,6 +278,7 @@ export class TopicService {
   /** Trashing topics cleans up the worktrees the app created for them. */
   private retiring = async <T>(request: Promise<T>): Promise<T> => {
     const result = await request;
+    notifyTopicRetirement();
     afterTopicsRetired();
     return result;
   };

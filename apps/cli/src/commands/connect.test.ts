@@ -142,6 +142,7 @@ let mockRunningPid: number | null = null;
 let mockSpawnedPid = 0;
 let mockStatus: any = null;
 vi.mock('../daemon/manager', () => ({
+  isProcessAlive: vi.fn(() => false),
   appendLog: vi.fn(),
   getLogPath: vi.fn().mockReturnValue('/tmp/test-daemon.log'),
   getRunningDaemonPid: vi.fn().mockImplementation(() => mockRunningPid),
@@ -216,6 +217,7 @@ vi.mock('@lobechat/device-gateway-client', async (importOriginal) => ({
       }),
       reconnect: vi.fn().mockResolvedValue(undefined),
       reportMetrics: clientReportMetrics,
+      setCapabilities: vi.fn(),
       sendRpcResponse: vi.fn(),
       sendSystemInfoResponse: vi.fn().mockImplementation((data: any) => {
         lastSentSystemInfoResponse = data;
@@ -638,6 +640,35 @@ describe('connect command', () => {
       expect(client.disconnect).toHaveBeenCalledOnce();
       expect(client.reconnect).not.toHaveBeenCalled();
     });
+  });
+
+  it('dials with a ticket when the only device gateway of the server is the Go one', async () => {
+    vi.mocked(resolveToken).mockResolvedValueOnce({
+      serverUrl: 'https://self-hosted.example.com',
+      token: 'login',
+      tokenType: 'apiKey',
+      userId: 'user',
+    });
+    getGlobalConfig.mockResolvedValue({
+      serverConfig: { deviceGatewayEngine: 'go-v1', deviceGatewayUrl: 'https://go.example.com' },
+    });
+    const fetchMock = vi.fn(async () => Response.json({ token: 'ticket' }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await createProgram().parseAsync(['node', 'test', 'connect', '--device-id', 'laptop']);
+      expect(clientOptions).toMatchObject({
+        deviceId: 'laptop',
+        gatewayUrl: 'https://go.example.com',
+        tokenType: 'jwt',
+      });
+      await expect(clientOptions.getToken()).resolves.toBe('ticket');
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+        'https://self-hosted.example.com/api/loop/v1/tickets/device',
+        expect.objectContaining({ body: '{"deviceId":"laptop"}' }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('should ignore auth_expired for api key auth', async () => {

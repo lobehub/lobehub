@@ -101,8 +101,14 @@ const createPublicLambdaClientMock = vi.hoisted(() =>
 );
 // Worktree cleanups that waited for this device, drained on every connect.
 const drainWorktreeCleanups = vi.hoisted(() => vi.fn(async () => ({ scheduled: true })));
+const listDevices = vi.hoisted(() => vi.fn());
 const createLambdaClientMock = vi.hoisted(() =>
-  vi.fn(() => ({ device: { drainWorktreeCleanups: { mutate: drainWorktreeCleanups } } })),
+  vi.fn(() => ({
+    device: {
+      drainWorktreeCleanups: { mutate: drainWorktreeCleanups },
+      listDevices: { query: listDevices },
+    },
+  })),
 );
 vi.mock('../api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof ApiClientModule>()),
@@ -126,6 +132,7 @@ let mockRunningPid: number | null = null;
 let mockSpawnedPid = 0;
 let mockStatus: any = null;
 vi.mock('../daemon/manager', () => ({
+  isProcessAlive: vi.fn(() => false),
   appendLog: vi.fn(),
   getLogPath: vi.fn().mockReturnValue('/tmp/test-daemon.log'),
   getRunningDaemonPid: vi.fn().mockImplementation(() => mockRunningPid),
@@ -190,9 +197,14 @@ vi.mock('@lobechat/device-gateway-client', async (importOriginal) => ({
         connectCalled = true;
       }),
       currentDeviceId: 'mock-device-id',
+      setCapabilities: vi.fn(),
       disconnect: vi.fn(),
       on: vi.fn().mockImplementation((event: string, handler: (...args: any[]) => any) => {
-        clientEventHandlers[event] = handler;
+        // The share has both a token refresh listener and a cleanup listener.
+        const previous = clientEventHandlers[event];
+        clientEventHandlers[event] = previous
+          ? (...args) => Promise.all([previous(...args), handler(...args)])
+          : handler;
       }),
       reconnect: vi.fn().mockResolvedValue(undefined),
       reportMetrics: clientReportMetrics,
@@ -377,14 +389,7 @@ describe('connect command', () => {
     it('refreshes the workspace row platform when restoring a persisted share', async () => {
       const wsIdentity = resolveWorkspaceDeviceIdentity('ws-1', undefined, 'test-connection-id');
       vi.mocked(loadWorkspaceEnrollments).mockReturnValueOnce(['ws-1']);
-      createLambdaClientMock.mockReturnValueOnce({
-        device: {
-          drainWorktreeCleanups: { mutate: drainWorktreeCleanups },
-          listDevices: {
-            query: vi.fn().mockResolvedValue([{ deviceId: wsIdentity.deviceId, registered: true }]),
-          },
-        },
-      });
+      listDevices.mockResolvedValueOnce([{ deviceId: wsIdentity.deviceId, registered: true }]);
       mintWorkspaceConnectTokenMock.mockResolvedValueOnce({
         token: 'ws-token',
         workspaceId: 'ws-1',

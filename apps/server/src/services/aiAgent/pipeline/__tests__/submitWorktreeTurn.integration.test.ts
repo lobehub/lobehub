@@ -78,6 +78,7 @@ describe('submitWorktreeTurn', () => {
     expect(
       await operationModel.findById(run!.kind === 'worktree_start' ? run!.operationId : ''),
     ).toMatchObject({
+      appContext: null,
       metadata: { firstSendWorktree: { worktree: input.worktree } },
       status: 'idle',
       topicId: input.topicId,
@@ -87,6 +88,27 @@ describe('submitWorktreeTurn', () => {
       topic: { id: input.topicId },
     });
     expect((await topicModel.findById(input.topicId))?.metadata?.scheduledRun).toEqual(run);
+  });
+
+  it('reserves a turn of the Go engine for an agent that uses it', async () => {
+    const input = request();
+    const useEngine = (chatConfig: object) =>
+      db.update(agents).set({ chatConfig }).where(eq(agents.id, agentId));
+    await useEngine({ newTopicHarness: 'go-v1' });
+    const { topic } = await submitWorktreeTurn(deps, input).finally(() => useEngine({}));
+    expect(topic.metadata!.harness).toBe('go-v1');
+    const run = topic.metadata!.scheduledRun as { operationId: string };
+    // The engine accepts no other form.
+    expect(run.operationId).toMatch(/^op_go_[\da-f]{32}$/);
+    expect(await topicModel.findById(input.topicId)).toMatchObject({
+      metadata: { harness: 'go-v1', scheduledRun: run },
+      status: 'scheduled',
+    });
+    expect(await operationModel.findById(run.operationId)).toMatchObject({
+      appContext: { sourceBinding: [1, userId, null, agentId, input.topicId, null] },
+      status: 'idle',
+      topicId: input.topicId,
+    });
   });
 
   it('names the topic after the prompt and records a chat trigger by default', async () => {

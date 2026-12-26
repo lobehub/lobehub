@@ -1,0 +1,243 @@
+package picture
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/binary"
+	"fmt"
+	"image"
+	"image/draw"
+	"image/gif"
+	"image/jpeg"
+	"image/png"
+	"math"
+
+	"github.com/gen2brain/webp"
+	"golang.org/x/image/tiff"
+
+	"github.com/lobehub/lobehub/go/loop/provider"
+)
+
+// Port of inlineImageNormalizer.ts. The samples of a JPEG or an AVIF source are now
+// and then one or two apart from those of sharp.
+
+// ladder are the WebP fallbacks for an image that is still too large, best
+// first. The steps are fixed, so that a source always gives the same bytes.
+var ladder = []rung{{1, 85}, {1, 70}, {0.75, 70}, {0.5, 65}, {0.35, 60}}
+
+type rung struct{ scale, quality float64 }
+
+func (r rung) edge(fit int) int { return int(math.Floor(float64(fit)*r.scale + 0.5)) }
+
+// Untouched is the step of an image that is within the limits.
+const Untouched = -1
+
+// Fit encodes an image so that it fits an edge and a size in base64. The step
+// says how: 0 keeps the format, the others are those of the ladder. An image
+// that fails comes back as it was.
+func Fit(source provider.Media, maxEdge, maxBase64 int) (out provider.Media, step int, err error) {
+	// A decoder that gives up on a broken file must not take the worker along.
+	defer func() {
+		if broken := recover(); broken != nil {
+			out, step, err = source, Untouched, fmt.Errorf("decoding failed: %v", broken)
+		}
+	}()
+	image, err := open(source.Data)
+	if err != nil {
+		return source, Untouched, err
+	}
+	long := max(image.size.X, image.size.Y)
+	if long <= maxEdge && base64.StdEncoding.EncodedLen(len(source.Data)) <= maxBase64 {
+		return source, Untouched, nil
+	}
+	turn, fit := orientation(source.Data), min(long, maxEdge)
+	format := keptFormat(source.MIME)
+	data, err := encode(image.fit(fit).turned(turn), format, 80, density(source.Data))
+	for i, rung := range ladder {
+		if err != nil || base64.StdEncoding.EncodedLen(len(data)) <= maxBase64 {
+			break
+		}
+		format, step = "webp", i+1
+		data, err = encode(image.fit(rung.edge(fit)).turned(turn), format, int(rung.quality), 0)
+	}
+	if err != nil {
+		return source, Untouched, err
+	}
+	return provider.Media{MIME: "image/" + format, Data: data}, step, nil
+}
+
+func keptFormat(mime string) string {
+	switch mime {
+	case "image/jpeg":
+		return "jpeg"
+	case "image/webp":
+		return "webp"
+	}
+	return "png"
+}
+
+// Steps lists the steps that give an image of this type and size. Steps with
+// the same scale cannot be told apart.
+func Steps(source provider.Media, maxEdge int, mime string, size image.Point) []int {
+	config, kind, err := configOf(source.Data)
+	if err != nil {
+		return nil
+	}
+	whole, turn := image.Pt(config.Width, config.Height), orientation(source.Data)
+	if avifLies(source.Data) {
+		whole.X, whole.Y = whole.Y, whole.X
+	}
+	fit := min(max(whole.X, whole.Y), maxEdge)
+	matches := func(format string, edge int) bool {
+		out := scaled(sizeOnLoad(kind, whole, edge), edge)
+		if turn >= 5 && turn <= 8 {
+			out.X, out.Y = out.Y, out.X
+		}
+		return mime == "image/"+format && size == out
+	}
+	var steps []int
+	if matches(keptFormat(source.MIME), fit) {
+		steps = append(steps, 0)
+	}
+	for i, rung := range ladder {
+		if matches("webp", rung.edge(fit)) {
+			steps = append(steps, i+1)
+		}
+	}
+	return steps
+}
+
+func encode(p *pixels, format string, quality int, density uint32) ([]byte, error) {
+	switch format {
+	case "jpeg":
+		return writeJPEG(p.flat(), int32(quality)), nil
+	case "png":
+		return writePNG(p, density), nil
+	}
+	var out bytes.Buffer
+	image := plain(raster[uint8]{p.width, p.height, p.bands, func(y int, out []uint8) { copy(out, p.row(y)) }})
+	err := webp.Encode(&out, image, webp.Options{Quality: quality, Method: webp.DefaultMethod})
+	return out.Bytes(), err
+}
+
+func scaled(size image.Point, edge int) image.Point {
+	across, down := shrinkOf(size.X, size.Y, edge)
+	return image.Pt(newSize(size.X, across), newSize(size.Y, down))
+}
+
+// Decode reads the formats Go and sharp have in common. An animation gives
+// its first picture.
+func Decode(data []byte) (image.Image, error) {
+	if isPNG(data) {
+		return png.Decode(bytes.NewReader(data))
+	}
+	m, _, err := decode(data)
+	if frame, ok := m.(*webpFrame); ok {
+		m = plain(frame.raster())
+	}
+	return m, err
+}
+
+// plain is an image of the standard library.
+func plain(source raster[uint8]) *image.NRGBA {
+	out := image.NewNRGBA(image.Rect(0, 0, source.width, source.height))
+	row := make([]uint8, source.width*source.bands)
+	for y := range source.height {
+		source.row(y, row)
+		to := out.Pix[y*out.Stride:]
+		for x := range source.width {
+			to[4*x+3] = 255
+			copy(to[4*x:][:4], row[x*source.bands:][:source.bands])
+		}
+	}
+	return out
+}
+
+func decode(data []byte) (m image.Image, format string, err error) {
+	config, format, err := configOf(data)
+	if err != nil {
+		return nil, "", err
+	}
+	switch {
+	case config.Width*config.Height > mostPixels:
+		return nil, "", errPixels
+	case decodedSize(data, format, config) > mostMemory:
+		return nil, "", errMemory
+	}
+	m, err = decodeAs(data, format, config)
+	return m, format, err
+}
+
+// configOf is image.DecodeConfig, but for a PNG with what openPNG says.
+func configOf(data []byte) (config image.Config, format string, err error) {
+	if !isPNG(data) {
+		return image.DecodeConfig(bytes.NewReader(data))
+	}
+	file, err := openPNG(data)
+	if err != nil {
+		return image.Config{}, "", err
+	}
+	return file.config(), "png", nil
+}
+
+// open reads an image for Fit, or gets ready to read its rows.
+func open(data []byte) (*loaded, error) {
+	if isPNG(data) {
+		return loadPNG(data)
+	}
+	m, format, err := decode(data)
+	if err != nil {
+		return nil, err
+	}
+	return load(m, data, format), nil
+}
+
+func decodeAs(data []byte, format string, config image.Config) (image.Image, error) {
+	switch format {
+	case "jpeg":
+		return jpeg.Decode(bytes.NewReader(data))
+	case "tiff":
+		return tiff.Decode(bytes.NewReader(data))
+	case "gif":
+		first, err := gif.Decode(bytes.NewReader(data))
+		if err != nil {
+			return nil, err
+		}
+		return placed(first, first.Bounds().Min, config.Width, config.Height), nil
+	case "webp":
+		frame, err := decodeWebP(data, config.Width, config.Height)
+		if err != nil {
+			return nil, err
+		}
+		return frame, nil
+	case "avif":
+		return decodeAVIF(data)
+	}
+	return nil, fmt.Errorf("%s images are not resized", format)
+}
+
+func placed(m image.Image, at image.Point, width, height int) image.Image {
+	canvas := image.Rect(0, 0, width, height)
+	if m.Bounds() == canvas {
+		return m
+	}
+	out := image.NewNRGBA(canvas)
+	draw.Draw(out, m.Bounds().Sub(m.Bounds().Min).Add(at), m, m.Bounds().Min, draw.Src)
+	return out
+}
+
+// jpegSegments walks the segments of a JPEG before its first scan.
+func jpegSegments(data []byte) func(yield func(byte, []byte) bool) {
+	return func(yield func(byte, []byte) bool) {
+		if !bytes.HasPrefix(data, []byte("\xff\xd8")) {
+			return
+		}
+		for rest := data[2:]; len(rest) >= 4 && rest[0] == 0xff && rest[1] != 0xda; {
+			size := int(binary.BigEndian.Uint16(rest[2:]))
+			if size < 2 || size+2 > len(rest) || !yield(rest[1], rest[4:2+size]) {
+				return
+			}
+			rest = rest[2+size:]
+		}
+	}
+}

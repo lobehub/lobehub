@@ -1,0 +1,151 @@
+// @vitest-environment node
+import { Code, ConnectError } from '@connectrpc/connect';
+import { SignalStatus } from '@lobechat/proto/loop/signal';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { agentOperations, agents, topics, users } from '@/database/schemas';
+import type { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+
+import { getTestDB } from '../../../../../../packages/database/src/core/getTestDB';
+import { issueVisitorTicket } from '../visitor';
+import { loopApi } from './api';
+import { answer, type FakeTurn, fakeTurn, signals, turnId } from './turn.testHelper';
+
+const { go } = vi.hoisted(() => ({ go: { current: undefined as unknown } }));
+vi.mock('@/server/routers/lambda/aiAgent/procedures', async () => {
+  const { trpc } = await import('@/libs/trpc/lambda/init');
+  return { aiAgentBaseProcedure: trpc.procedure };
+});
+vi.mock('./services', async (original) => ({
+  ...(await original<object>()),
+  turnServices: () => go.current,
+}));
+vi.mock('@/server/services/file/impls', () => ({ createFileServiceModule: () => ({}) }));
+
+const db = await getTestDB();
+const userId = 'turn-api-user';
+const client = (caller = userId) =>
+  loopApi.createCaller({ serverDB: db, userId: caller, workspaceId: null } as never);
+let fake: FakeTurn;
+
+const seed = async (values: Partial<typeof agentOperations.$inferInsert> = {}) => {
+  await db.delete(agentOperations);
+  await db.delete(users);
+  await db.insert(users).values([{ id: userId }, { id: 'turn-api-other' }]);
+  await db.insert(agents).values({ id: 'agent', userId });
+  await db.insert(topics).values({ agentId: 'agent', id: 'topic', userId });
+  await db.insert(agentOperations).values({
+    agentId: 'agent',
+    id: turnId,
+    metadata: { loop: { ask: 'sealed', epoch: 1 } } as never,
+    status: 'running',
+    topicId: 'topic',
+    userId,
+    ...values,
+  });
+};
+
+beforeEach(async () => {
+  await seed();
+  fake = fakeTurn(db);
+  go.current = fake;
+});
+
+describe('what a client may ask of a turn', () => {
+  it('has nothing an open window does not need', () => {
+    expect(Object.keys(loopApi._def.procedures).sort()).toEqual([
+      'claim',
+      'command',
+      'contextSummary',
+      'previewContext',
+      'receipt',
+      'threadRun',
+      'view',
+    ]);
+  });
+
+  it('stops the turn of its user, and of nobody else', async () => {
+    const stop = { body: { commandId: 'c', kind: 'stop' as const }, turnId };
+    await expect(client('turn-api-other').command(stop)).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    expect(fake.signal).not.toHaveBeenCalled();
+    await expect(client().command(stop)).resolves.toEqual({ turnId });
+    expect(signals(fake)).toEqual([
+      expect.objectContaining({ actorId: userId, case: 'stop', turnId }),
+    ]);
+  });
+
+  it.each(['steer', 'queue', 'decision'])('takes no command %s here', async (kind) => {
+    const body = { commandId: 'c', kind, text: 'raw' } as never;
+    await expect(client().command({ body, turnId })).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(fake.signal).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [Code.InvalidArgument, 'BAD_REQUEST'],
+    [Code.PermissionDenied, 'FORBIDDEN'],
+    [Code.Unavailable, 'SERVICE_UNAVAILABLE'],
+    [Code.Internal, 'SERVICE_UNAVAILABLE'],
+  ])('hides what the engine said when it fails with %s', async (code, expected) => {
+    fake.view.mockRejectedValue(new ConnectError('private details', code));
+    const failure = await client()
+      .view(turnId)
+      .catch((error) => error);
+    expect(failure).toMatchObject({ code: expected });
+    expect(String(failure.message)).not.toContain('private');
+    expect(failure.cause?.message ?? '').not.toContain('private');
+  });
+
+  it('answers a claim another window was faster with, without an error', async () => {
+    fake.signal.mockResolvedValue(answer(SignalStatus.CONFLICT));
+    const claim = { clientId: 'window', dispatchId: 'dispatch', turnId };
+    await expect(client().claim(claim)).resolves.toBeNull();
+  });
+});
+
+describe('the ticket of a visitor', () => {
+  const request = {
+    agentId: 'agent',
+    operationId: turnId,
+    shareId: 'share',
+    topicId: 'topic',
+    visitorUserId: 'visitor',
+  };
+  const loop = { agentShare: { agentId: 'agent', shareId: 'share', visitorUserId: 'visitor' } };
+  const deployment = {
+    LOOP_DEPLOYMENT_ID: 'test',
+    LOOP_GATEWAY_JWT_SECRET: 'g'.repeat(32),
+    LOOP_GATEWAY_URL: 'https://gateway.test',
+  } as ReturnType<typeof requireLoopDeployment>;
+  const issue = (changes: object = {}) =>
+    issueVisitorTicket(db, { ...request, ...changes }, deployment);
+
+  it('is for one turn of this visitor, also shortly after its end', async () => {
+    await seed({ metadata: { loop } as never });
+    await expect(issue()).resolves.toMatchObject({ engine: 'go-v1' });
+    await seed({ metadata: { loop } as never, status: 'done' });
+    await expect(issue()).resolves.toMatchObject({ engine: 'go-v1' });
+    await seed({
+      metadata: { loop } as never,
+      status: 'done',
+      updatedAt: new Date(Date.now() - 10 * 60_000),
+    });
+    await expect(issue()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it.each([
+    { agentId: 'other' },
+    { operationId: 'op_go_other' },
+    { shareId: 'other' },
+    { topicId: 'other' },
+    { visitorUserId: 'other' },
+  ])('is refused for %o', async (changes) => {
+    await seed({ metadata: { loop } as never });
+    await expect(issue(changes)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('is refused for a turn nobody shared', async () => {
+    await expect(issue()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+});

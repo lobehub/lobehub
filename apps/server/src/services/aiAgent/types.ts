@@ -28,6 +28,8 @@ import type {
   webhookRouteGrantKey,
 } from '@/server/services/inboundWebhook/routeGrant';
 
+import type { ChildSource } from '../agentLoop/childTypes';
+import type { WebhookSource } from '../agentLoop/webhook';
 import type { DeviceAccessReason } from './deviceAccessPolicy';
 import type { RunFacts } from './runFacts';
 import type { AgentShareGate } from './shareGate/types';
@@ -73,6 +75,8 @@ export interface ExecRunContext {
   provider: string;
   /** The actual executing agent row id resolved from id/slug. */
   resolvedAgentId: string;
+  /** The Go engine runs this turn, so it also reaches devices connected to its own gateway. */
+  runByGo?: boolean;
   /**
    * Turn-invariant facts (device system info, the user's row), read once and
    * shared by every stage of the send window.
@@ -156,6 +160,8 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * continuation has been scheduled. Never client-passable.
    */
   approvalSourceOperationId?: string;
+  /** Internal origin of an authorized task from the batch route. Never set by a client. */
+  batchStart?: true;
   /** Bot context for topic metadata (platform, applicationId, platformThreadId) */
   botContext?: ChatTopicBotContext;
   /** Bot platform context for injecting platform capabilities (e.g. markdown support) */
@@ -256,11 +262,19 @@ export interface InternalExecAgentParams extends ExecAgentParams {
   interactiveStart?: boolean;
   /** Trusted server dispatch only: isolate an existing visitor topic from owner context. Grants no access. */
   isolatedVisitorUserId?: string;
+  /** Only the server's Redis drain can mark an already accepted legacy entry.
+   * An ordinary non-superseding CLI send also sets queuedSuccessor. */
+  legacySteerDelivery?: true;
   /**
    * The client's relay executor. Server callers may also set the channel it
    * relays on (`channelOperationId`), which a client never can.
    */
   llmExecutor?: AgentRunLlmExecutor;
+  /** Set by the authenticated host entry point only. Never read from an HTTP body. */
+  loopSource?:
+    | { kind: 'scheduled' | 'task' | 'bot' | 'callback' | 'verify'; sourceId: string }
+    | ChildSource
+    | WebhookSource;
   /**
    * Explicit server-only opt-in for an unattended topic run to surface in Inbox.
    * Set running atomically with its operation marker before dispatch; existing
@@ -291,6 +305,8 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * setting for the model; `null` means none is sent. Set by evals only.
    */
   preserveThinkingOverride?: boolean | null;
+  /** Server-verified ids of entries being consumed by this successor. */
+  queuedEntryIds?: string[];
   /**
    * A server-started turn that takes over where a finished run left off (the
    * server-side drain of queued follow-ups). Non-interactive thread starts
@@ -425,6 +441,8 @@ export interface InternalExecAgentParams extends ExecAgentParams {
   suppressUserMessage?: boolean;
   /** Task ID that triggered this execution (if trigger is 'task') */
   taskId?: string;
+  /** The caller holds the thread's start fence, see `startOnThread`. */
+  threadStartFenceHeld?: boolean;
   /**
    * Wall-clock budget in ms. Past it the run wraps up with a summary, like at
    * `maxSteps` (`state.timeLimit`).

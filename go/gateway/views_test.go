@@ -1,0 +1,107 @@
+package gateway
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/coder/websocket"
+	"github.com/golang-jwt/jwt/v5"
+)
+
+func TestRestrictedProjectionAndAdmin(t *testing.T) {
+	cfg := Config{JWTSecret: rand.Text() + rand.Text(), ServiceToken: rand.Text() + rand.Text(), AdminToken: rand.Text() + rand.Text()}
+	gw, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(gw)
+	defer server.Close()
+	defer gw.Close()
+	s := &testServer{Server: gw, url: server.URL, init: Init{OperationID: "op1", UserID: "owner", Epoch: 1, StreamID: "worker"}}
+	p := s.publisher(t, s.init)
+	publish(t, p, "tool", event("tool_start", "private"))
+	projection := json.RawMessage(`{"operationId":"op1","type":"loop_view","data":{"scope":"read","turn":"t1","generation":1,"epoch":1,"viewSeq":1,"eventId":"e1","baseRev":2,"entity":"action:x","entityVersion":1,"kind":"tool.progress","payload":{"percent":25}}}`)
+	publish(t, p, "e1", projection)
+	publish(t, p, "e1", projection)
+	subscriber := func() *websocket.Conn {
+		c := userClaims{RegisteredClaims: validClaims("reader"), Scope: "read", OperationID: "op1"}
+		token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString([]byte(cfg.JWTSecret))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ws, _, err := websocket.Dial(t.Context(), server.URL+browserPath+"?token="+token, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ws.CloseNow() })
+		read(t, ws, "ready")
+		return ws
+	}
+	sub := subscriber()
+	write(t, sub, request{Type: "subscribe", OperationID: "another"})
+	read(t, sub, "subscribe_failed")
+	write(t, sub, request{Type: "subscribe", OperationID: "op1"})
+	if first := read(t, sub, "agent_event"); first["id"] != "1" || first["event"].(map[string]any)["type"] != "loop_view" {
+		t.Fatal("projection leak", first)
+	}
+	read(t, sub, "resume_complete")
+	requestHTTP := func(path, token, body string, status int) string {
+		method := "GET"
+		if body != "" {
+			method = "POST"
+		}
+		r, err := http.NewRequestWithContext(t.Context(), method, server.URL+"/internal/v1/"+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Authorization", "Bearer "+token)
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		raw, _ := io.ReadAll(res.Body)
+		if res.StatusCode != status {
+			t.Fatalf("%s got %d %s", path, res.StatusCode, raw)
+		}
+		return string(raw)
+	}
+	requestHTTP("admin/stats", cfg.ServiceToken, "", 401)
+	requestHTTP("admin/operations/op1/ticket", cfg.AdminToken, `{"userId":"other","actorId":"dc"}`, 404)
+	raw := requestHTTP("admin/operations/op1/ticket", cfg.AdminToken, `{"userId":"owner","actorId":"dc"}`, 200)
+	var token struct{ Token string }
+	if json.Unmarshal([]byte(raw), &token) != nil || token.Token == "" {
+		t.Fatal("missing observer token")
+	}
+	observer, _, err := websocket.Dial(t.Context(), server.URL+browserPath+"?token="+token.Token, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer observer.CloseNow()
+	read(t, observer, "ready")
+	write(t, observer, request{Type: "subscribe", OperationID: "other"})
+	read(t, observer, "subscribe_failed")
+	write(t, observer, request{Type: "subscribe", OperationID: "op1"})
+	read(t, observer, "agent_event")
+	read(t, observer, "resume_complete")
+	for _, path := range []string{"stats", "operations", "operations/op1", "metrics"} {
+		requestHTTP("admin/"+path, cfg.AdminToken, "", 200)
+	}
+	admin := requestHTTP("admin/operations/op1/events?after=0", cfg.AdminToken, "", 200)
+	if strings.Contains(admin, "loop_view") || !strings.Contains(admin, "private") {
+		t.Error(admin)
+	}
+	requestHTTP("revoke", cfg.ServiceToken, `{"operationId":"op1","userId":"reader"}`, 204)
+	again := subscriber()
+	write(t, again, request{Type: "subscribe", OperationID: "op1"})
+	read(t, again, "subscribe_failed")
+	publish(t, p, "tool2", event("tool_end", "done"))
+	if err := p.End(t.Context(), "done", json.RawMessage(done)); err != nil {
+		t.Fatal(err)
+	}
+}

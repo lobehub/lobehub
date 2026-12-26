@@ -32,6 +32,16 @@ describe('createPreferenceSlice', () => {
   });
 
   describe('updateLab', () => {
+    it('keeps the choice on screen when saving it fails', async () => {
+      vi.spyOn(userService, 'updatePreference').mockRejectedValueOnce(new Error('offline'));
+
+      await expect(useUserStore.getState().updateLab({ enableProjects: true })).rejects.toThrow(
+        'offline',
+      );
+
+      expect(useUserStore.getState().preference.lab?.enableProjects).toBe(true);
+    });
+
     it('preserves other saved preferences when updating a lab', async () => {
       const updatePreferenceSpy = vi
         .spyOn(userService, 'updatePreference')

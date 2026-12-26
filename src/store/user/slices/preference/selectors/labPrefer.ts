@@ -24,4 +24,5 @@ export const labPreferSelectors = {
   enableProjects: (s: UserState): boolean => s.preference.lab?.enableProjects ?? false,
   enableTaskVerify: (s: UserState): boolean => s.preference.lab?.enableTaskVerify ?? false,
   enableTopicBugReport: (s: UserState): boolean => s.preference.lab?.enableTopicBugReport ?? false,
+  showHarnessSettings: (s: UserState): boolean => s.preference.lab?.showHarnessSettings ?? false,
 };

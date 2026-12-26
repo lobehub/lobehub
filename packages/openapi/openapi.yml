@@ -13622,6 +13622,11 @@ components:
           format: date-time
         createdThreadId:
           type: string
+        engine:
+          type: string
+          enum:
+            - legacy
+            - go-v1
         error:
           type: string
         errorData:
@@ -13648,12 +13653,20 @@ components:
             - retryable
             - scope
           additionalProperties: false
+        generation:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
         groupMemberContinuation:
           type: boolean
         heteroType:
           type:
             - string
             - "null"
+        historyRev:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
         memberOperationId:
           type: string
         message:
@@ -13682,6 +13695,9 @@ components:
           type: string
         topicId:
           type: string
+        turnId:
+          type: string
+          minLength: 1
         userMessageId:
           type: string
       required:
@@ -15028,6 +15044,8 @@ components:
             enableEvalCapture:
               type: boolean
             enableTopicBugReport:
+              type: boolean
+            showHarnessSettings:
               type: boolean
             enableGoals:
               type: boolean
@@ -78258,6 +78276,8 @@ paths:
                         enableEvalCapture:
                           type: boolean
                         enableTopicBugReport:
+                          type: boolean
+                        showHarnessSettings:
                           type: boolean
                         enableGoals:
                           type: boolean

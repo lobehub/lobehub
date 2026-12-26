@@ -1,0 +1,234 @@
+package upstream
+
+import (
+	"context"
+	"crypto/rand"
+	"fmt"
+	"math/big"
+	"net/url"
+	"regexp"
+	"strings"
+
+	"github.com/lobehub/lobehub/go/agent/js"
+	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/loop/engine"
+	"github.com/lobehub/lobehub/go/loop/provider"
+)
+
+// channel is one route made ready to be called.
+type channel struct {
+	call provider.Call
+	// name is the provider the user chose, for errors.
+	name string
+	// guarded is the host of an address the user typed.
+	guarded string
+	aws     *provider.AWSCredentials
+	copilot *provider.CopilotTokens
+	// retries is how often the vendor's library may repeat a request, negative
+	// for its own default.
+	retries int
+}
+
+// prepare builds the call for a route.
+func (u *Upstream) prepare(ctx context.Context, request *engine.Request, route *loopv1.ModelRoute) (*channel, error) {
+	options, err := parseObject(route.GetOptionsJson(), "options_json")
+	if err != nil {
+		return nil, err
+	}
+	rewrites, err := parseRewrites(route.GetRewritesJson())
+	if err != nil {
+		return nil, err
+	}
+	api := route.GetApiType()
+	payload := request.Payload
+	if own := request.Route.GetModel(); route.GetModel() != "" && route.GetModel() != own && payload.Get("model") == own {
+		payload = payload.With("model", route.GetModel())
+	}
+	scope := request.Start.GetScope()
+	ch := &channel{name: route.GetProvider(), retries: -1, call: provider.Call{
+		Payload: payload,
+		Options: provider.Options{
+			User: scope.GetUserId(), TopicID: scope.GetTopicId(), SessionID: randomUUID(), ToolActivationContext: request.Activations,
+		},
+		Route: provider.Route{
+			Provider: provider.RuntimeOf(route.GetProvider(), api), APIType: api, RouterID: route.GetRouterId(), ChannelID: route.GetChannelId(),
+			Options: options, Rewrites: rewrites,
+		},
+		Env:     u.environment,
+		Catalog: u.Catalog,
+		Version: u.Version,
+	}}
+	// The runtime for Copilot does not know the option.
+	if most, ok := options.Get("maxRetries").(float64); ok && api != "githubcopilot" {
+		ch.retries = int(most)
+	}
+	if api == "opencodecodingplan" {
+		ch.call.ModelsDev = u.planModels(ctx)
+	}
+	if route.GetBilled() {
+		// The gateway puts the real key in.
+		ch.call.Route.APIKey, ch.call.Route.AccountToken = "gateway", "gateway"
+		return ch, nil
+	}
+	return ch, u.authorize(ctx, ch, route.GetCredential())
+}
+
+func (u *Upstream) environment(name string) (*string, bool) {
+	if value, set := u.Env(name); set {
+		return &value, true
+	}
+	return nil, true
+}
+
+var vertexRegion = regexp.MustCompile(`^[a-z0-9-]+$`)
+
+// authorize adds the credential to a channel, the way initModelRuntimeFromDB does.
+func (u *Upstream) authorize(ctx context.Context, ch *channel, credential *loopv1.Credential) error {
+	call := &ch.call.Route
+	if row := credential.GetProviderRowId(); row != "" {
+		tokens, err := u.connected(ctx, ch, row)
+		if err != nil {
+			return err
+		}
+		call.APIKey = tokens.access
+		if tokens.account != "" {
+			call.Options = call.Options.With("chatgptAccountId", tokens.account)
+		}
+		return nil
+	}
+	fields := js.Obj()
+	if sealed := credential.GetSealed(); len(sealed) > 0 {
+		if opened, err := u.vault.open(string(sealed)); err == nil {
+			fields = opened
+		} else {
+			// The TypeScript server goes on without a key too, which the vendor's
+			// own check then reports.
+			u.Log.Error("a provider credential was not used", "provider", ch.name, "error", err)
+		}
+	}
+	text := func(name string) string { return js.AsString(fields.Get(name)) }
+	if base := text("baseURL"); base != "" {
+		address, err := url.Parse(base)
+		if err != nil || address.Scheme != "http" && address.Scheme != "https" || address.Host == "" {
+			return &provider.RefusedError{Type: "400", Message: "Invalid provider baseURL"}
+		}
+		call.Options, ch.guarded = call.Options.With("baseURL", base), hostOf(address)
+	}
+	if base := text("baseURLOrAccountID"); base != "" {
+		call.Options = call.Options.With("baseURLOrAccountID", base)
+		if address, err := url.Parse(base); err == nil && address.Host != "" {
+			ch.guarded = hostOf(address)
+		}
+	}
+	switch call.APIType {
+	case "bedrock":
+		call.APIKey = u.pick(text("apiKey"))
+		if call.APIKey != "" {
+			return nil
+		}
+		ch.aws = &provider.AWSCredentials{
+			AccessKeyID: text("awsAccessKeyId"), SecretAccessKey: text("awsSecretAccessKey"), SessionToken: text("awsSessionToken"),
+		}
+		if ch.aws.AccessKeyID == "" || ch.aws.SecretAccessKey == "" {
+			return &provider.RefusedError{Type: "InvalidBedrockCredentials", Message: "InvalidBedrockCredentials"}
+		}
+	case "githubcopilot":
+		return u.authorizeCopilot(ch, fields)
+	case "vertexai":
+		return u.authorizeVertex(ctx, ch, text("apiKey"))
+	case "ollama":
+		// Its client sends no key.
+	case "azure":
+		// The only runtime that does not choose among several keys.
+		call.APIKey = text("apiKey")
+	default:
+		call.APIKey = u.pick(text("apiKey"))
+	}
+	return nil
+}
+
+// pick chooses one of several keys separated by commas.
+func (u *Upstream) pick(keys string) string {
+	var usable []string
+	for _, key := range strings.Split(keys, ",") {
+		if js.Trim(key) != "" {
+			usable = append(usable, key)
+		}
+	}
+	if len(usable) < 2 {
+		return strings.Join(usable, "")
+	}
+	switch mode, set := u.Env("API_KEY_SELECT_MODE"); {
+	case !set || mode == "random":
+		n, _ := rand.Int(rand.Reader, big.NewInt(int64(len(usable))))
+		return usable[n.Int64()]
+	case mode == "turn":
+		counter := u.turns.getOr(digest(keys), func() *counter { return &counter{} })
+		return usable[counter.next()%len(usable)]
+	}
+	return usable[0]
+}
+
+// misfit is a route this version cannot follow. The turn ends with it, because
+// another worker would say the same.
+func misfit(format string, args ...any) error {
+	return &provider.RefusedError{Type: "AgentRuntimeError", Message: fmt.Sprintf(format, args...)}
+}
+
+func parseObject(text, what string) (*js.Object, error) {
+	if text == "" {
+		return js.Obj(), nil
+	}
+	value, err := js.Parse(text)
+	object := js.AsObject(value)
+	if err != nil || object == nil {
+		return nil, misfit("the route's %s is not an object", what)
+	}
+	return object, nil
+}
+
+func parseRewrites(text string) (provider.Rewrites, error) {
+	var out provider.Rewrites
+	record, err := parseObject(text, "rewrites_json")
+	if err != nil {
+		return out, err
+	}
+	for kind, value := range record.All() {
+		switch kind {
+		case "metadataUserId":
+			id, ok := value.(string)
+			if !ok && value != nil {
+				return out, misfit("the route's metadataUserId is neither text nor null")
+			}
+			out.MetadataUserID = &id
+		case "bodyDefaults":
+			list, ok := js.AsArray(value)
+			if !ok {
+				return out, misfit("the route's bodyDefaults is not a list")
+			}
+			for _, item := range list {
+				entry := js.AsObject(item)
+				next := provider.BodyDefault{
+					Path: js.AsString(entry.Get("path")), Key: js.AsString(entry.Get("key")), Value: js.AsObject(entry.Get("value")),
+				}
+				if next.Path == "" || next.Key == "" || next.Value == nil || entry.Len() != 3 {
+					return out, misfit("an entry of the route's bodyDefaults needs path, key and value")
+				}
+				out.BodyDefaults = append(out.BodyDefaults, next)
+			}
+		default:
+			// Leaving one out would send a request the deployment did not mean.
+			return out, misfit("this version does not know the route rewrite %q", kind)
+		}
+	}
+	return out, nil
+}
+
+func hostOf(address *url.URL) string { return strings.ToLower(address.Hostname()) }
+
+func randomUUID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+}

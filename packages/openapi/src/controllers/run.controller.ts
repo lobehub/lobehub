@@ -66,7 +66,7 @@ export class RunController extends BaseController {
       }
       const service = await this.service(c);
       // Authorize before the stream opens, so a refusal is a plain JSON error.
-      await service.requireRun(id);
+      await service.requireRun(id, { legacyRuntime: true });
 
       return streamSSE(c, async (stream) => {
         const controller = new AbortController();

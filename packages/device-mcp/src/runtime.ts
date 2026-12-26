@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import {
   getMcpServerFingerprint,
   isMcpThreadEntrypoint,
@@ -5,6 +7,11 @@ import {
   withListingUiMeta,
 } from '@lobechat/const/mcpApp';
 import type { McpElicitationContinuation, McpElicitationHost } from '@lobechat/mcp-elicitation';
+import {
+  isDeclaredMcpReadOnly,
+  modelMcpResult,
+  withMcpStructuredContent,
+} from '@lobechat/utils/mcpModelResult';
 
 import type { MCPClient } from './client';
 import {
@@ -19,7 +26,7 @@ import {
   isStaleSessionError,
   serializeMcpClientParams,
 } from './sessionGuards';
-import type { MCPClientParams, ToolCallContent, ToolCallResult } from './types';
+import type { DeviceMcpGrant, MCPClientParams, ToolCallContent, ToolCallResult } from './types';
 
 const loadMcpClient = () => import('./client');
 
@@ -59,8 +66,24 @@ export interface McpCallOptions extends McpSessionOptions {
     signal: AbortSignal;
     continuation?: McpElicitationContinuation;
   };
+  /** A durable device grant belongs to one dispatch only. */
+  singleDispatch?: DeviceMcpGrant & {
+    /** Use the issuing principal for this result even during concurrent calls. */
+    uploadMedia?: McpMediaUploader;
+  };
   /** This call's deadline, e.g. the one a tunneled call carries. */
   timeoutMs?: number;
+}
+
+/** A verified refusal before tools/call. Network or tool failures never
+ * constitute proof that the device did not execute the request. */
+export class DeviceMcpPreflightError extends Error {
+  readonly reason: 'readOnly' | 'schema' | 'unavailable';
+
+  constructor(reason: DeviceMcpPreflightError['reason']) {
+    super('MCP tool unavailable for this device.');
+    this.reason = reason;
+  }
 }
 
 export interface McpToolOutput {
@@ -150,16 +173,24 @@ export class DeviceMcpRuntime {
   async createClient(
     params: MCPClientParams,
     { mcpApps = false, elicitationEnabled = false }: McpSessionOptions = {},
+    singleDispatch?: DeviceMcpGrant,
   ) {
     const { MCPClient } = await loadMcpClient();
     const client = new MCPClient(params, {
       clientName: this.options.clientName,
       mcpApps,
       ...(elicitationEnabled && { elicitationEnabled }),
+      ...(singleDispatch && { singleDispatch }),
       toolTimeoutMs: this.options.toolTimeoutMs,
     });
-    await client.initialize();
-    return client;
+    try {
+      singleDispatch?.signal?.throwIfAborted();
+      await client.initialize();
+      return client;
+    } catch (error) {
+      if (singleDispatch) await client.disconnect().catch(() => {});
+      throw error;
+    }
   }
 
   /**
@@ -467,6 +498,7 @@ export class DeviceMcpRuntime {
       mcpApps = false,
       timeoutMs,
       interaction,
+      singleDispatch,
     }: McpCallOptions,
   ): Promise<McpToolOutput> {
     if (
@@ -515,21 +547,34 @@ export class DeviceMcpRuntime {
     const preferredModelDisplayMode = uiResourceUri
       ? (await client.getToolUiMeta(toolName))?.preferredModelDisplayMode
       : undefined;
-    const raw = (
-      timeoutMs === undefined && !interaction
+    const response = (
+      timeoutMs === undefined && !interaction && !singleDispatch
         ? await client.callTool(toolName, args)
-        : await client.callTool(toolName, args, { timeoutMs, ...interaction })
+        : await client.callTool(toolName, args, {
+            timeoutMs,
+            ...(singleDispatch && { signal: singleDispatch.signal }),
+            ...interaction,
+          })
     ) as ToolCallResult;
+    // Bound and sanitize a model-only receipt before side-effectful uploads.
+    const raw = singleDispatch ? modelMcpResult(response) : response;
+    if (!raw) throw new Error('Device MCP result exceeded the authorized budget.');
     // A view gets the tool's own MCP result: its media stays base64
     // `data`, not the uploaded keys the chat stores and renders
     const uploads = !(raw.isError || fromApp || fromEntrypoint);
     const processed: ToolCallContent[] = uploads
-      ? await uploadMediaBlocks(raw.content, this.options.uploadMedia)
+      ? await uploadMediaBlocks(
+          raw.content,
+          singleDispatch?.uploadMedia ?? this.options.uploadMedia,
+        )
       : raw.content;
-    const content =
+    const rendered =
       fromApp || fromEntrypoint
         ? processed.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n')
         : await contentBlocksToMarkdown(processed, this.options.getMediaUrl);
+    const content = singleDispatch
+      ? withMcpStructuredContent(rendered, raw.structuredContent)
+      : rendered;
     const images = uploads ? await uploadedImagesOf(processed, this.options.getMediaUrl) : [];
     const state = {
       ...raw,
@@ -573,6 +618,29 @@ export class DeviceMcpRuntime {
     const { mcpApps = false } = options;
     try {
       const args = options.fromEntrypoint ? {} : safeParseToRecord(rawArgs);
+
+      if (options.singleDispatch) {
+        options.singleDispatch.signal?.throwIfAborted();
+        const client = await this.createClient(params, { mcpApps: true }, options.singleDispatch);
+        try {
+          const listed = await client.listTools();
+          const matches = listed.filter((item) => item.name === toolName);
+          const [tool] = matches;
+          if (!tool || matches.length !== 1 || (await client.isToolHiddenFromModel(toolName)))
+            throw new DeviceMcpPreflightError('unavailable');
+          if (
+            !options.singleDispatch.expectedSchema ||
+            !isDeepStrictEqual(tool.inputSchema, options.singleDispatch.expectedSchema)
+          )
+            throw new DeviceMcpPreflightError('schema');
+          if (options.singleDispatch.requireReadOnly && !isDeclaredMcpReadOnly(tool.annotations))
+            throw new DeviceMcpPreflightError('readOnly');
+          options.singleDispatch.signal?.throwIfAborted();
+          return await this.callOnClient(client, params, toolName, args, options);
+        } finally {
+          await client.disconnect().catch(() => {});
+        }
+      }
 
       // The failing client is tagged onto the error so eviction carries an
       // identity guard.
@@ -647,7 +715,7 @@ export class DeviceMcpRuntime {
       }
     } catch (error) {
       const enhanced = await withStdioOutput(error);
-      this.logger.error('callTool failed:', enhanced);
+      if (!options.singleDispatch) this.logger.error('callTool failed:', enhanced);
       throw enhanced;
     }
   }

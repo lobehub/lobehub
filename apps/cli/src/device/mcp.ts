@@ -8,10 +8,12 @@ import type {
 } from '@lobechat/device-control';
 import type { GatewayMcpParams } from '@lobechat/device-gateway-client';
 import type {
+  DeviceMcpPreflightError,
   DeviceMcpRuntime,
   McpCallOptions,
   MCPClientParams,
   McpInvocationRegistry,
+  McpMediaUploader,
   McpToolOutput,
 } from '@lobechat/device-mcp';
 import { resolveUserSpawnPath } from '@lobechat/heterogeneous-agents/resolveCliCommand';
@@ -33,15 +35,22 @@ export interface DeviceMcpCall {
    * end with `cancel`.
    */
   cancelOn?: AbortSignal;
+  expectedSchema?: Record<string, unknown>;
   params: GatewayMcpParams;
+  requireReadOnly?: boolean;
+  roots?: () => Promise<Array<{ uri: string }>>;
+  singleDispatch?: boolean;
   timeout?: number;
+  workspaceId?: string;
 }
 
 export interface DeviceMcpCallResult {
   content: string;
   error?: string;
+  preflightFailure?: DeviceMcpPreflightError['reason'];
   state?: unknown;
   success: boolean;
+  toolReportedError?: boolean;
 }
 
 let runtime: Promise<DeviceMcpRuntime> | undefined;
@@ -54,6 +63,19 @@ let runtimeInstance: DeviceMcpRuntime | undefined;
 /** Read per upload: the device's credentials may be refreshed mid-session. */
 let currentToolAuth: () => ToolAuth | undefined = () => undefined;
 
+const uploadResultMedia =
+  (getAuth: () => ToolAuth | undefined, workspaceId?: string): McpMediaUploader =>
+  async ({ buffer, filename, mimeType }) => {
+    const auth = getAuth();
+    if (!auth) return;
+    const file = await uploadFileBuffer(createLambdaClient(auth, workspaceId), {
+      buffer,
+      fileName: filename,
+      fileType: mimeType,
+    });
+    return (file as { url?: string })?.url;
+  };
+
 const getRuntime = () => {
   // Lazy: the MCP SDK and the runtime load only once a device runs an MCP call.
   runtime ??= import('@lobechat/device-mcp').then(({ DeviceMcpRuntime }) => {
@@ -62,17 +84,7 @@ const getRuntime = () => {
       // An uploaded block's key is already the file's URL.
       getMediaUrl: async (url) => url,
       logger: { error: (message) => log.debug(message), warn: (message) => log.debug(message) },
-      uploadMedia: async ({ buffer, filename, mimeType }) => {
-        const auth = currentToolAuth();
-        // A managed device's token authenticates with the gateway only.
-        if (!auth) return undefined;
-        const file = await uploadFileBuffer(createLambdaClient(auth), {
-          buffer,
-          fileName: filename,
-          fileType: mimeType,
-        });
-        return (file as { url?: string })?.url;
-      },
+      uploadMedia: uploadResultMedia(() => currentToolAuth()),
     });
     return runtimeInstance;
   });
@@ -90,6 +102,8 @@ const toClientParams = async (
 ): Promise<MCPClientParams> => {
   if (params.type === 'http') {
     return {
+      ...(params.protocolVersion && { protocolVersion: params.protocolVersion }),
+      ...(params.transport && { transport: params.transport }),
       auth: params.auth,
       headers: params.headers,
       name: params.name,
@@ -101,6 +115,7 @@ const toClientParams = async (
   const env = params.env ?? {};
   const spawnPath = env.PATH === undefined ? await resolveUserSpawnPath() : undefined;
   return {
+    ...(params.protocolVersion && { protocolVersion: params.protocolVersion }),
     args: params.args ?? [],
     command: params.command,
     env: spawnPath ? { ...env, PATH: spawnPath } : params.env,
@@ -165,14 +180,28 @@ export async function executeDeviceMcpCall(
   call: DeviceMcpCall,
   getToolAuth: () => ToolAuth | undefined,
 ): Promise<DeviceMcpCallResult> {
-  currentToolAuth = getToolAuth;
+  if (!call.singleDispatch) currentToolAuth = getToolAuth;
   try {
     const mcp = await getRuntime();
     // A server that reads our `'apps'` MCP feature says how the call runs: a
     // view's call keeps its media inline and reaches only app-visible tools.
     const { fromApp, fromEntrypoint, mcpApps } = call.params.mcpCall ?? {};
     const params = await toClientParams(call.params);
-    const options = { fromApp, fromEntrypoint, mcpApps, timeoutMs: call.timeout };
+    const options = {
+      fromApp,
+      fromEntrypoint,
+      mcpApps,
+      timeoutMs: call.timeout,
+      ...(call.singleDispatch && {
+        singleDispatch: {
+          signal: call.cancelOn,
+          expectedSchema: call.expectedSchema,
+          ...(call.requireReadOnly && { requireReadOnly: true }),
+          uploadMedia: uploadResultMedia(getToolAuth, call.workspaceId),
+          ...(call.roots && { roots: call.roots }),
+        },
+      }),
+    };
     const elicitation = call.params.elicitation;
     const auth = getToolAuth();
     const result =
@@ -183,9 +212,17 @@ export async function executeDeviceMcpCall(
       content: result.content,
       error: result.error?.message,
       state: result.state,
+      ...(call.singleDispatch &&
+        result.error?.name === 'MCPToolError' && { toolReportedError: true }),
       success: result.success,
     };
   } catch (error) {
+    if (call.singleDispatch && runtimeInstance) {
+      // Match the local class, never a remote error's name or message.
+      const { DeviceMcpPreflightError } = await import('@lobechat/device-mcp');
+      if (error instanceof DeviceMcpPreflightError)
+        return { content: '', preflightFailure: error.reason, success: false };
+    }
     const message = error instanceof Error ? error.message : String(error);
     return { content: message, error: message, state: undefined, success: false };
   }

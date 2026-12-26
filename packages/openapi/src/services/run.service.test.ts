@@ -56,7 +56,7 @@ vi.mock('@/server/services/aiAgent/topicStartReservation', () => ({
 vi.mock('@/server/services/aiAgent/steerQueue/followUps', () => ({
   listFollowUps: vi.fn(),
   queueFollowUp: mocks.queueFollowUp,
-  removeFollowUp: vi.fn(),
+  withdrawFollowUp: vi.fn(),
 }));
 vi.mock('@/server/services/agentRuntime', () => ({ AgentRuntimeService: class {} }));
 vi.mock('@/server/services/redis', () => ({

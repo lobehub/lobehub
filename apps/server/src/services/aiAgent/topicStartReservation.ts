@@ -1,3 +1,5 @@
+import { TRPCError } from '@trpc/server';
+
 import type { TopicModel } from '@/database/models/topic';
 
 const INITIAL_RETRY_DELAY_MS = 100;
@@ -46,6 +48,30 @@ export class ForeignLiveRunError extends Error {
   }
 }
 
+/** Refuse a start before it wrote anything. A person can send again, a background start repeats itself. */
+export function conversationBusy(
+  { interactiveStart }: { interactiveStart?: boolean },
+  reason: string,
+): never {
+  if (interactiveStart) throw new TRPCError({ code: 'CONFLICT', message: reason });
+  throw new TopicStartReservationError(reason);
+}
+
+const retryDelay = (attempt: number) =>
+  Math.min(INITIAL_RETRY_DELAY_MS * 2 ** attempt, MAX_RETRY_DELAY_MS);
+
+/** Repeats a start that finds its topic busy, as long as a reservation is waited for. */
+export const whileTopicBusy = async <T>(start: () => Promise<T>): Promise<T> => {
+  for (let attempt = 0; ; attempt += 1)
+    try {
+      return await start();
+    } catch (error) {
+      if (!(error instanceof TopicStartReservationError) || attempt >= MAX_RESERVATION_ATTEMPTS - 1)
+        throw error;
+      await delay(retryDelay(attempt));
+    }
+};
+
 /**
  * Claim the gap between choosing a conversation parent and publishing the
  * operation's `runningOperation` marker. Every existing-topic start uses the
@@ -92,8 +118,7 @@ export const acquireTopicStartReservation = async ({
     if (reservation) return true;
 
     if (attempt < MAX_RESERVATION_ATTEMPTS - 1) {
-      const retryDelay = Math.min(INITIAL_RETRY_DELAY_MS * 2 ** attempt, MAX_RETRY_DELAY_MS);
-      await delay(retryDelay);
+      await delay(retryDelay(attempt));
     }
   }
 

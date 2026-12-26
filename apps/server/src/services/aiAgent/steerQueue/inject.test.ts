@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   settle: vi.fn(),
 }));
 
+vi.mock('../composerRun', () => ({ startComposerRun: vi.fn() }));
 vi.mock('@/server/services/redis', () => ({
   redisService: {
     steerQueue: {

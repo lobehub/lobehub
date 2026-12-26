@@ -4,6 +4,7 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 import { messageGroups, messages } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import { branchHead, isLoopTopic } from '../../utils/loopBranch';
 import { notTrashed } from '../../utils/softDelete';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 
@@ -24,11 +25,23 @@ export class CompressionGroupScopeError extends Error {
   }
 }
 
+/** A turn of the Go engine is running on the messages to fold. */
+export class CompressionBranchBusyError extends CompressionGroupScopeError {
+  constructor() {
+    super('unavailable', 'The conversation is unavailable or a turn is running in it');
+    this.name = 'CompressionBranchBusyError';
+  }
+}
+
 export interface CreateCompressionGroupParams {
   content: string;
   editorData?: any;
+  /** Set by a caller that must know the id before the group exists. */
+  id?: string;
   messageIds: string[];
   metadata: CompressionGroupMetadata;
+  /** A running Go turn holds the history it was given, so nobody else may fold it. */
+  requireIdleBranch?: boolean;
   sourceGroupIds?: string[];
   threadId?: string | null;
   topicId: string;
@@ -153,6 +166,11 @@ export class CompressionRepository {
       notTrashed(messages.isDeleted),
     );
     return this.db.transaction(async (tx) => {
+      if (params.requireIdleBranch && (await isLoopTopic(tx, topicId))) {
+        const owner = { userId: this.userId, workspaceId: this.workspaceId };
+        const branch = await branchHead(tx, owner, topicId, params.threadId, true);
+        if (branch === undefined || branch?.activeTurnId) throw new CompressionBranchBusyError();
+      }
       // A merge without new messages still takes over the source groups' members.
       let newestMemberCreatedAt = await this.assertGroupScope(
         tx,
@@ -183,6 +201,7 @@ export class CompressionRepository {
       const [group] = await tx
         .insert(messageGroups)
         .values({
+          ...(params.id && { id: params.id }),
           content,
           // Date the group where its members sit in the conversation, not when it
           // was created. Readers place the group node by `createdAt`, and a

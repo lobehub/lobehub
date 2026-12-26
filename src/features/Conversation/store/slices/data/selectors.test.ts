@@ -249,6 +249,21 @@ describe('getRowTail', () => {
     expect(dataSelectors.getRowTail('g1')(state).messageId).toBe('g1');
   });
 
+  it.each([
+    ['op_go_1', undefined],
+    ['op-source', 'op-source'],
+  ])('names the operation of a copied topic only when it is not a Go one (%s)', (id, named) => {
+    const metadata = { copied: true, operationId: id };
+    const step = { content: 'Hi', id: 'g1', metadata };
+    const state = stateWith([
+      { content: 'Hi', id: 'a1', metadata, role: 'assistant' },
+      { children: [step], id: 'g1', metadata, role: 'assistantGroup' },
+    ]);
+
+    expect(dataSelectors.getRowTail('a1')(state).operationId).toBe(named);
+    expect(dataSelectors.getRowTail('g1')(state).operationId).toBe(named);
+  });
+
   it('describes a plain message by itself', () => {
     const state = stateWith([
       { content: 'Hi', id: 'a1', metadata: { operationId: 'op-1' }, role: 'assistant' },

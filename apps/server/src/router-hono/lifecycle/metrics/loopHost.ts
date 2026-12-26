@@ -1,0 +1,65 @@
+import { Counter, Histogram, type Registry } from '@prometheus-io/client';
+
+import {
+  hostBridge,
+  type HostObserver,
+  LOOP_HOST_OBSERVER,
+} from '../../../utils/loopHostObservation';
+
+const buckets = [
+  0.00005, 0.0001, 0.00025, 0.0005, 0.001, 0.002, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5,
+  10, 20, 30, 60, 120, 300, 600, 1800, 3600, 7200,
+];
+
+export function installLoopHostMetrics(registers: Registry[]) {
+  const phaseDuration = new Histogram({
+    name: 'lobehub_loop_host_phase_seconds',
+    help: 'Go turn host durations. Phases overlap and represent distinct intervals.',
+    buckets,
+    registers,
+    labelNames: ['phase', 'outcome'] as const,
+  });
+  const ioDuration = new Histogram({
+    name: 'lobehub_loop_host_io_seconds',
+    help: 'Individual I/O durations within the innermost Go turn host phase.',
+    buckets: buckets.slice(0, 21),
+    registers,
+    labelNames: ['phase', 'resource'] as const,
+  });
+  const ioBytes = new Counter({
+    name: 'lobehub_loop_host_io_bytes_total',
+    help: 'Observed byte counts where available, including estimated Redis string sizes.',
+    registers,
+    labelNames: ['phase', 'resource'] as const,
+  });
+  const ioWithoutSize = new Counter({
+    name: 'lobehub_loop_host_io_without_size_total',
+    help: 'I/O calls without a byte measurement.',
+    registers,
+    labelNames: ['phase', 'resource'] as const,
+  });
+  const traceBytes = new Counter({
+    name: 'lobehub_loop_host_trace_bytes_total',
+    help: 'Compressed bytes read from the diagnostic archive.',
+    registers,
+    labelNames: ['stage'] as const,
+  });
+  const observe: HostObserver = {
+    duration: (phase, ms, outcome) => phaseDuration.observe({ phase, outcome }, ms / 1000),
+    io: (phase, resource, ms, bytes) => {
+      ioDuration.observe({ phase, resource }, ms / 1000);
+      // The shared DB/Redis hooks use zero when no size was recorded.
+      // Object I/O preserves measured zero separately from a missing value.
+      if (bytes !== undefined && bytes > 0 && Number.isSafeInteger(bytes)) {
+        ioBytes.inc({ phase, resource }, bytes);
+      } else if (resource !== 's3' || bytes !== 0) {
+        ioWithoutSize.inc({ phase, resource });
+      }
+    },
+    volume: (stage, n) => traceBytes.inc({ stage }, n),
+  };
+  hostBridge[LOOP_HOST_OBSERVER] = observe;
+  return () => {
+    if (hostBridge[LOOP_HOST_OBSERVER] === observe) delete hostBridge[LOOP_HOST_OBSERVER];
+  };
+}

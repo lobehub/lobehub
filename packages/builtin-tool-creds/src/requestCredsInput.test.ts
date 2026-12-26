@@ -103,7 +103,10 @@ describe('requestCredsInput — T-675 form-bypass guidance', () => {
   });
 
   it('renders the credential name in the manual path when provided', () => {
-    const result = buildRequestCredsInputResult({ key: 'gitlab-selfhosted', name: 'Self-hosted GitLab PAT' }, false);
+    const result = buildRequestCredsInputResult(
+      { key: 'gitlab-selfhosted', name: 'Self-hosted GitLab PAT' },
+      false,
+    );
 
     expect(result.content).toContain('("Self-hosted GitLab PAT")');
   });

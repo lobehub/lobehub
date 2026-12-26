@@ -1,10 +1,6 @@
 import type {
-  ChatMessageError,
-  ChatToolPayload,
-  MessageMetadata,
   MessagePluginItem,
-  ModelReasoning,
-  ModelUsage,
+  TopicTranscriptMessage,
   UIChatMessage,
   WorkAccessScope,
 } from '@lobechat/types';
@@ -125,25 +121,7 @@ export interface QueryMessagesOptions {
   workAccessScope?: WorkAccessScope;
 }
 
-export interface TopicTranscriptMessage {
-  agentId: string | null;
-  content: string | null;
-  createdAt: Date;
-  error: ChatMessageError | null;
-  id: string;
-  messageGroupId: string | null;
-  metadata: MessageMetadata | null;
-  model: string | null;
-  parentId: string | null;
-  pluginError: unknown;
-  provider: string | null;
-  reasoning: ModelReasoning | null;
-  role: string;
-  threadId: string | null;
-  toolCallId: string | null;
-  tools: ChatToolPayload[] | null;
-  usage: ModelUsage | null;
-}
+export type { TopicTranscriptMessage } from '@lobechat/types';
 
 export interface TopicTranscriptResult {
   items: TopicTranscriptMessage[];

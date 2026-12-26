@@ -3,13 +3,7 @@ import pc from 'picocolors';
 
 import { getTrpcClient } from '../api/client';
 import { isMissingProcedure } from '../utils/error';
-import {
-  confirm,
-  formatTimestamp,
-  outputJson,
-  printTable,
-  truncate,
-} from '../utils/format';
+import { confirm, formatTimestamp, outputJson, printTable, truncate } from '../utils/format';
 import { log } from '../utils/logger';
 import type { TimeWindow } from '../utils/timeWindow';
 import { parseTimeWindow, TIME_POINT_HELP } from '../utils/timeWindow';

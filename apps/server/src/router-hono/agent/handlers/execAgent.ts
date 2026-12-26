@@ -2,6 +2,7 @@ import debug from 'debug';
 import type { Context } from 'hono';
 
 import { getServerDB } from '@/database/core/db-adaptor';
+import { LoopRefusedError } from '@/server/services/agentLoop/admissionError';
 import { AiAgentService } from '@/server/services/aiAgent';
 
 const log = debug('lobe-server:agent:exec');
@@ -59,6 +60,8 @@ export async function execAgent(c: Context): Promise<Response> {
     return c.json({ ...result, executionTime });
   } catch (error) {
     const executionTime = Date.now() - startTime;
+    if (error instanceof LoopRefusedError)
+      return c.json({ error: error.message, executionTime }, 412);
     const message = error instanceof Error ? error.message : 'unknown error';
     console.error('[exec] Error in agent execution: %O', error);
     return c.json({ error: message, executionTime }, 500);

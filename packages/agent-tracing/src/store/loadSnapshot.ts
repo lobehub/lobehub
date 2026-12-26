@@ -22,7 +22,8 @@ export interface LoadSnapshotOptions {
    * through the LobeHub server — which knows the key from
    * `agent_operations.trace_s3_key` and signs it for the caller's own scope —
    * so no public bucket domain has to be configured. Returning `null` falls
-   * back to `TRACING_BASE_URL`.
+   * back to `TRACING_BASE_URL` for legacy ids only. Opaque Go operations always
+   * need a fresh authorization. An explicitly named JSON file still works offline.
    */
   resolveDownloadUrl?: (operationId: string) => Promise<string | null>;
   /** Root that the snapshot directory resolves against. Defaults to `process.cwd()`. */
@@ -83,6 +84,14 @@ export async function loadSnapshot(
       );
     }
     return (await res.json()) as ExecutionSnapshot;
+  }
+
+  // A workspace can change or revoke access even after the archive is complete.
+  // Resolve opaque ids only via the current session. Keep explicit files offline.
+  if (target?.startsWith('op_go_')) {
+    if (!isOperationId(target) || !allowDownload) return;
+    const url = await resolveDownloadUrl?.(target);
+    return url ? new RemoteSnapshotStore(rootDir).fetch(url, target) : undefined;
   }
 
   const local = await new FileSnapshotStore(rootDir, dirName).get(target ?? 'latest');

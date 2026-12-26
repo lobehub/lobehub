@@ -1,7 +1,8 @@
 import { encode } from 'gpt-tokenizer';
 
 import type { ExecutionSnapshot, StepSnapshot } from '../types';
-import { resolveContextEngineSteps } from '../utils/contextEngine';
+import { missingModelEvidence, resolveContextEngineSteps } from '../utils/contextEngine';
+import { modelPayloadAt } from '../utils/modelPayload';
 import { analyzeToolResult } from './toolFeedback';
 
 /**
@@ -125,7 +126,7 @@ export function contentText(m: PayloadMessage): string {
  * Resolve the messages array the model saw at each `call_llm` step from the resolved
  * `contextEngine.output`, carrying the last one forward past steps that did not run the CE.
  */
-export function resolvePayloads(snapshot: ExecutionSnapshot): {
+export function resolvePayloads(snapshot: Pick<ExecutionSnapshot, 'steps'>): {
   payloadSource: ContextLintFeatures['payloadSource'];
   payloads: Array<{ messages: PayloadMessage[]; stepIndex: number }>;
 } {
@@ -133,6 +134,10 @@ export function resolvePayloads(snapshot: ExecutionSnapshot): {
   let current: PayloadMessage[] | undefined;
   const payloads: Array<{ messages: PayloadMessage[]; stepIndex: number }> = [];
   for (const step of snapshot.steps) {
+    if (missingModelEvidence(step)) {
+      current = undefined;
+      continue;
+    }
     const out = resolvedCe.get(step)?.output;
     if (Array.isArray(out)) current = out as PayloadMessage[];
     if (step.stepType === 'call_llm' && current)
@@ -144,6 +149,10 @@ export function resolvePayloads(snapshot: ExecutionSnapshot): {
   let legacy: PayloadMessage[] | undefined;
   const legacyPayloads: Array<{ messages: PayloadMessage[]; stepIndex: number }> = [];
   for (const step of snapshot.steps) {
+    if (missingModelEvidence(step)) {
+      legacy = undefined;
+      continue;
+    }
     const msgs = (step as StepSnapshot).messages;
     if (Array.isArray(msgs) && msgs.length > 0) legacy = msgs as PayloadMessage[];
     if (step.stepType === 'call_llm' && legacy)
@@ -201,8 +210,8 @@ function distinctToolNames(snapshot: ExecutionSnapshot): Set<string> {
 
 function toolsOfferedCount(snapshot: ExecutionSnapshot): number {
   for (const step of snapshot.steps) {
-    const payload = (step.context?.payload ?? {}) as { tools?: unknown[] };
-    if (Array.isArray(payload.tools)) return payload.tools.length;
+    const { currentTools } = modelPayloadAt(snapshot.steps, step.stepIndex);
+    if (currentTools) return currentTools.length;
     const baseline = step.toolsetBaseline as { tools?: unknown[] } | undefined;
     if (Array.isArray(baseline?.tools)) return baseline.tools.length;
   }

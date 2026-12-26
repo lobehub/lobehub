@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { deriveWorktreePath, isCheckoutOfSource } from '../worktreePath';
 import {
   allowsAgentWorkingDirectory,
   getFixedAgentWorkingDirectory,
@@ -7,7 +8,6 @@ import {
   isWorkingDirectorySelectionFixed,
   resolveAgentAgencyConfig,
 } from './agencyConfig';
-import { deriveWorktreePath, isCheckoutOfSource } from '../worktreePath';
 
 const fixedBoth = {
   boundDeviceId: 'mac',

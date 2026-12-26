@@ -151,6 +151,40 @@ describe('ThreadModel', () => {
     });
   });
 
+  it.each([
+    ['trashed', { isDeleted: true }],
+    ['Channel', { trigger: 'channel' }],
+    ['share-visitor', { senderId: otherUserId }],
+  ])('reads the threads of a %s topic', async (_, patch) => {
+    await serverDB.insert(threads).values(activeStandaloneThread());
+    await serverDB.update(topics).set(patch).where(eq(topics.id, topicId));
+
+    expect(await threadModel.findById('thread-1')).toMatchObject({ topicId });
+    expect((await threadModel.queryByTopicId(topicId)).map((t) => t.id)).toEqual(['thread-1']);
+    expect((await threadModel.query()).map((t) => t.id)).toEqual(['thread-1']);
+  });
+
+  it("reads the threads of a teammate's private topic in the workspace", async () => {
+    const workspaceId = 'ws-thread-read';
+    await serverDB
+      .insert(workspaces)
+      .values({ id: workspaceId, name: workspaceId, primaryOwnerId: userId, slug: workspaceId });
+    await serverDB
+      .insert(topics)
+      .values({ id: 'ws-private', userId: otherUserId, workspaceId, visibility: 'private' });
+    await serverDB.insert(threads).values({
+      ...activeStandaloneThread(),
+      topicId: 'ws-private',
+      userId: otherUserId,
+      workspaceId,
+    });
+    const caller = new ThreadModel(serverDB, userId, workspaceId);
+
+    expect(await caller.findById('thread-1')).toMatchObject({ id: 'thread-1' });
+    expect((await caller.queryByTopicId('ws-private')).map((t) => t.id)).toEqual(['thread-1']);
+    expect((await caller.query()).map((t) => t.id)).toEqual(['thread-1']);
+  });
+
   describe('queryByTopicId', () => {
     it('should return threads for a specific topic', async () => {
       await serverDB.transaction(async (tx) => {

@@ -261,7 +261,9 @@ const fanout = async (db: ServerDB, due: DueTask[]): Promise<number> => {
   // Local / dev: invoke runScheduleTick directly. Errors are logged but don't
   // fail the dispatch — one bad task shouldn't block the rest. A failed tick
   // releases its reservation so the next sweep retries the occurrence.
-  const results = await Promise.allSettled(due.map((d) => runScheduleTick(d.taskId, d.userId)));
+  const results = await Promise.allSettled(
+    due.map((d) => runScheduleTick(d.taskId, d.userId, { automationOccurrence: d.occurrence })),
+  );
   let dispatched = 0;
   for (const [i, r] of results.entries()) {
     if (r.status === 'fulfilled') {

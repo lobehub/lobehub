@@ -4,8 +4,9 @@
  * Step definitions for Page editor title and emoji editing E2E tests
  */
 import { Given, Then, When } from '@cucumber/cucumber';
-import { expect, type Locator } from '@playwright/test';
+import { expect } from '@playwright/test';
 
+import { getIdFromIdentifier } from '../../../../src/utils/identifier';
 import type { CustomWorld } from '../../support/world';
 import { WAIT_TIMEOUT } from '../../support/world';
 import { openDocsHome } from './docs-home';
@@ -105,6 +106,60 @@ Given('用户打开一个文稿编辑器', async function (this: CustomWorld) {
   console.log('   ✅ 已打开文稿编辑器');
 });
 
+const initialEmoji = '😀';
+const replacementEmoji = '😃';
+
+const titleIcon = (world: CustomWorld) =>
+  world.page.locator(':has(textarea[data-page-title-input]) > .lobe-emoji-picker-avatar');
+
+async function openIconPicker(world: CustomWorld) {
+  await world.page.locator('textarea[data-page-title-input]').hover();
+  await world.page.getByRole('button', { name: /choose.*icon|选择图标/i }).click();
+}
+
+async function selectEmoji(world: CustomWorld, emoji: string) {
+  // The picker and its data are lazy-loaded. Category buttons have titles too.
+  const picker = world.page.locator('em-emoji-picker');
+  const option = picker.locator(`button[aria-posinset][aria-label="${emoji}"]`).first();
+  // Match this document's debounced save, even if tRPC batches other mutations with it.
+  const { pathname } = new URL(world.page.url());
+  const documentId = getIdFromIdentifier(
+    decodeURIComponent(pathname.slice(pathname.lastIndexOf('/') + 1)),
+    'docs',
+  );
+  const [saved] = await Promise.all([
+    world.page.waitForResponse(
+      (res) => {
+        const req = res.request();
+        if (req.method() !== 'POST') return false;
+
+        const url = new URL(req.url());
+        const procedures = url.pathname.split('/').at(-1)?.split(',') ?? [];
+        if (!procedures.includes('document.updateDocument')) return false;
+
+        const body = req.postDataJSON();
+        return procedures.some((procedure, index) => {
+          if (procedure !== 'document.updateDocument') return false;
+          const input = (url.searchParams.has('batch') ? body[index] : body)?.json;
+          return input?.id === documentId && input.metadata?.emoji === emoji;
+        });
+      },
+      { timeout: WAIT_TIMEOUT },
+    ),
+    option.click({ timeout: 10_000 }),
+  ]);
+  expect(saved.ok()).toBe(true);
+  await expect(picker).toBeHidden();
+}
+
+async function expectTitleIcon(world: CustomWorld, emoji: string) {
+  // FluentEmoji renders an image or falls back to native text offline.
+  const icon = titleIcon(world);
+  await expect(
+    icon.getByAltText(emoji, { exact: true }).or(icon.getByText(emoji, { exact: true })),
+  ).toBeVisible();
+}
+
 Given('用户打开一个带有 Emoji 的文稿', async function (this: CustomWorld) {
   console.log('   📍 Step: 创建并打开一个带 Emoji 的文稿...');
 
@@ -119,33 +174,9 @@ Given('用户打开一个带有 Emoji 的文稿', async function (this: CustomWo
   await this.page.waitForLoadState('domcontentloaded');
   await this.page.waitForTimeout(500);
 
-  // Add emoji by clicking the "Choose Icon" button
-  console.log('   📍 Step: 添加 Emoji 图标...');
-
-  // Hover over title section to show the button
-  const titleSection = this.page.locator('textarea').first().locator('xpath=ancestor::div[1]');
-  await titleSection.hover();
-  await this.page.waitForTimeout(300);
-
-  // Click the choose icon button
-  const chooseIconButton = this.page.getByRole('button', { name: /choose.*icon|选择图标/i });
-  if ((await chooseIconButton.count()) > 0) {
-    await chooseIconButton.click();
-    await this.page.waitForTimeout(500);
-
-    // Select the first emoji in the picker
-    const emojiGrid = this.page.locator('[data-emoji]').first();
-    if ((await emojiGrid.count()) > 0) {
-      await emojiGrid.click();
-    } else {
-      // Fallback: click any emoji button
-      const emojiButton = this.page.locator('button[title]').filter({ hasText: /^.$/ }).first();
-      if ((await emojiButton.count()) > 0) {
-        await emojiButton.click();
-      }
-    }
-    await this.page.waitForTimeout(500);
-  }
+  await openIconPicker(this);
+  await selectEmoji(this, initialEmoji);
+  await expectTitleIcon(this, initialEmoji);
 
   console.log('   ✅ 已打开带 Emoji 的文稿');
 });
@@ -203,104 +234,20 @@ When('用户清空标题内容', async function (this: CustomWorld) {
 // ============================================
 
 When('用户点击选择图标按钮', async function (this: CustomWorld) {
-  console.log('   📍 Step: 点击选择图标按钮...');
-
-  // Hover to show the button
-  const titleSection = this.page.locator('textarea').first().locator('xpath=ancestor::div[1]');
-  await titleSection.hover();
-  await this.page.waitForTimeout(300);
-
-  // Click the choose icon button
-  const chooseIconButton = this.page.getByRole('button', { name: /choose.*icon|选择图标/i });
-  await expect(chooseIconButton).toBeVisible({ timeout: 5000 });
-  await chooseIconButton.click();
-  await this.page.waitForTimeout(500);
-
-  console.log('   ✅ 已点击选择图标按钮');
+  await openIconPicker(this);
 });
 
 When('用户选择一个 Emoji', async function (this: CustomWorld) {
-  console.log('   📍 Step: 选择一个 Emoji...');
-
-  const emojiButton = this.page.locator('em-emoji-picker button[aria-posinset]').nth(5);
-  await emojiButton.waitFor({ state: 'visible', timeout: 10_000 });
-  await emojiButton.click();
-
-  await this.page.waitForTimeout(1000);
-
-  console.log('   ✅ 已选择 Emoji');
+  await selectEmoji(this, initialEmoji);
 });
 
 When('用户点击已有的 Emoji 图标', async function (this: CustomWorld) {
-  console.log('   📍 Step: 点击已有的 Emoji 图标...');
-
-  // The setup step can leave the picker open over the title; a pointer aimed
-  // through it never lands on the emoji, so dismiss it first.
-  await this.page.keyboard.press('Escape');
-  await this.page.waitForTimeout(300);
-
-  // Docs lists every page in the sidebar with an Avatar for its emoji, so a
-  // bare `[class*="Avatar"]` matches a nav row instead of the editor's title.
-  // Take the first Avatar that is not inside a page link.
-  const avatars = this.page.locator('[class*="Avatar"]');
-  const avatarCount = await avatars.count();
-  let emojiAvatar: Locator | null = null;
-
-  for (let i = 0; i < avatarCount; i += 1) {
-    const candidate = avatars.nth(i);
-
-    const insideNavRow = await candidate.evaluate((node) =>
-      Boolean(node.closest('a[href*="/resource/page/"]')),
-    );
-
-    if (!insideNavRow) {
-      emojiAvatar = candidate;
-      break;
-    }
-  }
-
-  if (emojiAvatar) {
-    // Bounded: an unreachable target should fail the step fast instead of
-    // eating the whole 30s budget inside Playwright's default retry window.
-    await emojiAvatar.click({ timeout: 5000 });
-  } else {
-    // Fallback: look for span with emoji
-    const emojiSpan = this.page
-      .locator('span')
-      .filter({ hasText: /^[\u{1F300}-\u{1F9FF}]$/u })
-      .first();
-    if ((await emojiSpan.count()) > 0) {
-      await emojiSpan.click({ timeout: 5000 });
-    }
-  }
-
-  await this.page.waitForTimeout(500);
-
-  console.log('   ✅ 已点击 Emoji 图标');
+  await titleIcon(this).click();
+  await expect(this.page.locator('em-emoji-picker')).toBeVisible();
 });
 
 When('用户选择另一个 Emoji', async function (this: CustomWorld) {
-  console.log('   📍 Step: 选择另一个 Emoji...');
-
-  // Same as selecting an emoji, but choose a different index
-  await this.page.waitForTimeout(500);
-
-  const emojiSelectors = ['[data-emoji]', 'button[title]:not([title=""])'];
-
-  for (const selector of emojiSelectors) {
-    const emojis = this.page.locator(selector);
-    const count = await emojis.count();
-    if (count > 0) {
-      // Click a different emoji
-      const index = Math.min(10, count - 1);
-      await emojis.nth(index).click();
-      break;
-    }
-  }
-
-  await this.page.waitForTimeout(1000);
-
-  console.log('   ✅ 已选择另一个 Emoji');
+  await selectEmoji(this, replacementEmoji);
 });
 
 When('用户点击删除图标按钮', async function (this: CustomWorld) {
@@ -367,66 +314,11 @@ Then('应该显示标题占位符', async function (this: CustomWorld) {
 });
 
 Then('文稿应该显示所选的 Emoji 图标', async function (this: CustomWorld) {
-  console.log('   📍 Step: 验证显示 Emoji 图标...');
-
-  // Look for emoji display - could be in Avatar or span element
-  // The emoji picker uses @lobehub/ui which may render differently
-  const emojiSelectors = [
-    '[class*="Avatar"]',
-    '[class*="avatar"]',
-    '[class*="emoji"]',
-    'span[role="img"]',
-  ];
-
-  let found = false;
-  for (const selector of emojiSelectors) {
-    const element = this.page.locator(selector).first();
-    if ((await element.count()) > 0 && (await element.isVisible())) {
-      found = true;
-      break;
-    }
-  }
-
-  // Also check if the "Choose Icon" button is NOT visible (meaning emoji was set)
-  if (!found) {
-    const chooseIconButton = this.page.getByRole('button', { name: /choose.*icon|选择图标/i });
-    found = (await chooseIconButton.count()) === 0 || !(await chooseIconButton.isVisible());
-  }
-
-  expect(found).toBe(true);
-
-  console.log('   ✅ 文稿显示 Emoji 图标');
+  await expectTitleIcon(this, initialEmoji);
 });
 
 Then('文稿图标应该更新为新的 Emoji', async function (this: CustomWorld) {
-  console.log('   📍 Step: 验证 Emoji 图标已更新...');
-
-  // Look for emoji display
-  const emojiSelectors = [
-    '[class*="Avatar"]',
-    '[class*="avatar"]',
-    '[class*="emoji"]',
-    'span[role="img"]',
-  ];
-
-  let found = false;
-  for (const selector of emojiSelectors) {
-    const element = this.page.locator(selector).first();
-    if ((await element.count()) > 0 && (await element.isVisible())) {
-      found = true;
-      break;
-    }
-  }
-
-  // Also check if the "Choose Icon" button is NOT visible (meaning emoji was set)
-  if (!found) {
-    const chooseIconButton = this.page.getByRole('button', { name: /choose.*icon|选择图标/i });
-    found = (await chooseIconButton.count()) === 0 || !(await chooseIconButton.isVisible());
-  }
-
-  expect(found).toBe(true);
-
-  console.log('   ✅ Emoji 图标已更新');
+  await expectTitleIcon(this, replacementEmoji);
 });
 
 Then('文稿不应该显示 Emoji 图标', async function (this: CustomWorld) {

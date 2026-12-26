@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { AcceptanceEvidenceIdentifier } from '@lobechat/builtin-tool-acceptance-evidence';
 import { BriefIdentifier } from '@lobechat/builtin-tool-brief';
 import { INBOX_SESSION_ID } from '@lobechat/const';
@@ -24,6 +26,7 @@ import { TaskModel } from '@/database/models/task';
 import { TaskTopicModel } from '@/database/models/taskTopic';
 import { TopicModel } from '@/database/models/topic';
 import type { LobeChatDatabase } from '@/database/type';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { AiAgentService } from '@/server/services/aiAgent';
 import { resolveFailedRunStatus } from '@/server/services/goal/recoveryPolicy';
 import { taskChannelDeliveryRun } from '@/server/services/task/channelDelivery';
@@ -31,6 +34,7 @@ import { resolveMissingTaskModelConfig } from '@/server/services/task/modelSnaps
 import { createTaskRunHooks } from '@/server/services/task/runHooks';
 import { readTaskSkillIds } from '@/server/services/userSkill';
 
+import { hostCommandId, hostTurnId } from '../agentLoop/identity';
 import { buildTaskPrompt } from './buildTaskPrompt';
 import { taskRunCredentialMetadata } from './credentialAllowance';
 import {
@@ -56,6 +60,8 @@ interface TopicRetarget {
 export interface RunTaskParams {
   /** Extra builtin tools this run mounts for the task, e.g. the Goal report tool. */
   additionalPluginIds?: string[];
+  /** Canonical cron time or heartbeat lease token. Internal scheduler input only. */
+  automationOccurrence?: string;
   continueTopicId?: string;
   /** Explicit device target for this run only. The Task itself does not retain the binding. */
   deviceId?: string;
@@ -197,6 +203,31 @@ export class TaskRunnerService {
         code: 'PRECONDITION_FAILED',
         message: 'Restore this archived task before running it',
       });
+    }
+
+    const occurrence =
+      trigger === 'schedule' || trigger === 'heartbeat' ? params.automationOccurrence : undefined;
+    const loopSource = {
+      kind: 'task' as const,
+      sourceId: JSON.stringify([task.id, trigger, occurrence ?? randomUUID()]),
+    };
+    if (occurrence && readLoopDeployment()) {
+      // Check before transitioning the task: a retry after a successful
+      // completion must not set it back to running or count a second topic.
+      const operationId = hostTurnId(
+        { userId: this.userId, workspaceId: this.workspaceId },
+        hostCommandId(loopSource, task.assigneeAgentId ?? ''),
+      );
+      const existing = await new AgentOperationModel(
+        this.db,
+        this.userId,
+        this.workspaceId,
+      ).findById(operationId);
+      if (existing)
+        throw new TRPCError({
+          code: 'CONFLICT',
+          message: 'This automation occurrence was already accepted.',
+        });
     }
 
     // Track whether *this* invocation transitioned the task to 'running'. The
@@ -438,6 +469,7 @@ export class TaskRunnerService {
       log('runTask: %s (continue=%s, model=%s)', taskIdentifier, continueTopicId, model);
 
       const result = await aiAgentService.execAgent({
+        loopSource,
         // What started this run, on the operation itself: a tool deciding whether
         // an unattended run is the owner's own automation reads it from there.
         onOperationCreated: async (operationId) => {

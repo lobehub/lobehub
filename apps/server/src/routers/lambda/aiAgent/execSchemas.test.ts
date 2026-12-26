@@ -10,6 +10,14 @@ import {
 const quote = { content: 'Quoted reply', id: 'selection-1', source: 'text' as const };
 const page = { content: 'Selected paragraph', id: 'page-selection-1', pageId: 'page-1' };
 
+it('retains a known history revision and refuses malformed revisions', () => {
+  const base = { agentId: 'agent-1', prompt: 'Hello' };
+  expect(ExecAgentSchema.parse({ ...base, historyRev: 0 }).historyRev).toBe(0);
+  for (const historyRev of [-1, 1.1, '2', Number.MAX_SAFE_INTEGER + 1]) {
+    expect(ExecAgentSchema.safeParse({ ...base, historyRev }).success).toBe(false);
+  }
+});
+
 it('reserves webhook ingress for the server in both single and batch exec', () => {
   const task = { agentId: 'agent-1', prompt: 'Hello', trigger: 'webhook' };
   expect(ExecAgentSchema.safeParse(task).success).toBe(false);

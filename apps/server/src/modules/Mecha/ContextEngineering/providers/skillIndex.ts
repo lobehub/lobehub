@@ -6,7 +6,7 @@ import {
   type SkillMeta,
 } from '@lobechat/context-engine';
 
-import type { RuntimeExecutorContext } from '@/server/modules/AgentRuntime/context';
+import type { RuntimePromptContext } from '@/server/modules/AgentRuntime/context';
 import { redisService } from '@/server/services/redis';
 
 /** What the skill-index snapshot decision needs to know about the step. */
@@ -21,7 +21,7 @@ export interface SkillIndexTurn {
 
 interface ResolveInput {
   agentId?: string;
-  ctx: RuntimeExecutorContext;
+  ctx: RuntimePromptContext;
   skills: SkillMeta[];
   state: AgentState;
   turn: SkillIndexTurn;

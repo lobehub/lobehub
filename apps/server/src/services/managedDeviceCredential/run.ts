@@ -4,7 +4,6 @@ import pMap from 'p-map';
 
 import { managedDeviceProvider } from '@/business/server/managedDevice';
 import { getServerDB } from '@/database/core/web-server';
-import { AgentOperationModel } from '@/database/models/agentOperation';
 import { DeviceModel } from '@/database/models/device';
 import { WorkspaceMemberModel } from '@/database/models/workspaceMember';
 import type { ManagedDevicePrincipal } from '@/libs/trpc/utils/internalJwt';
@@ -12,6 +11,7 @@ import { redisService } from '@/server/services/redis';
 import type { ManagedCredentialRunInput } from '@/server/services/redis/managedCredentialCommand';
 
 import { lookupManagedCredential, resolveManagedCredentialEnv } from './market';
+import { findCredentialRun } from './operation';
 import { isOwnCredential } from './ownership';
 import { attachedCredentialKeys, isRequesterAuthoredRun } from './policy';
 import { credentialSource } from './source';
@@ -44,9 +44,7 @@ const runCredentials = async (
   // A device of another workspace is never this run's.
   const none = { keys: [] };
   if (workspaceId && workspaceId !== runWorkspaceId) return none;
-  const operation = await new AgentOperationModel(db, userId, runWorkspaceId).findOwnOperationById(
-    operationId,
-  );
+  const operation = await findCredentialRun(db, userId, runWorkspaceId, operationId);
   const keys = attachedCredentialKeys(operation?.metadata);
   if (
     keys.length === 0 ||

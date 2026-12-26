@@ -79,6 +79,10 @@ const RENAMED_BUILTIN_TOOL_IDENTIFIERS = new Map<string, string>([
   ['lobe-work', 'builtin-work'],
 ]);
 
+/** The current identifier of every renamed builtin tool, by the one it had. */
+export const renamedBuiltinTools = (): Record<string, string> =>
+  Object.fromEntries(RENAMED_BUILTIN_TOOL_IDENTIFIERS);
+
 /**
  * The current identifier of a renamed builtin tool, or `identifier` itself.
  * Stored configs are never migrated: every read goes through this, and the

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { cliVersion } from '../pkg';
 import type { AgentStreamEvent } from './agentStream';
 import { replayAgentEvents, streamAgentEvents as streamImpl } from './agentStream';
 import type { AgentHistoryPage, AgentStreamAuth } from './agentStreamTransport';
@@ -340,7 +341,9 @@ describe('streamAgentEvents', () => {
     });
 
     await flush();
-    expect(capturedWs!.url).toBe('wss://agent-gateway.lobehub.com/ws?operationId=op-123');
+    expect(capturedWs!.url).toBe(
+      `wss://agent-gateway.lobehub.com/ws?operationId=op-123&clientVersion=${encodeURIComponent(cliVersion)}`,
+    );
 
     journal.push({
       data: { reason: 'done' },

@@ -1947,6 +1947,9 @@ export default {
   'settingAgent.knowledgePage.addFile': 'Add file',
   'settingAgent.knowledgePage.remove': 'Remove from this agent',
   'settingAgent.model.desc': 'The model it answers with.',
+  'settingAgent.newTopicHarness.desc':
+    'This applies to everyone who starts a new topic with this agent. Existing topics keep their current harness.',
+  'settingAgent.newTopicHarness.title': 'Use the new harness for new topics',
   'settingAgent.model.title': 'Model',
   'settingAgent.reasoning.desc': 'Thinking longer is more accurate, but slower and costlier.',
   'settingAgent.reasoning.descWorkspace':

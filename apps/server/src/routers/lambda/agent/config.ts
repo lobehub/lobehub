@@ -13,6 +13,7 @@ import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPer
 import { DeviceModel } from '@/database/models/device';
 import { UserModel } from '@/database/models/user';
 import { router } from '@/libs/trpc/lambda';
+import { requireLoopConfiguration } from '@/server/modules/AgentLoop/configuration';
 import {
   InboxNotProvisionedError,
   resolveAgentReference,
@@ -341,6 +342,20 @@ export const configRouter = router({
       });
 
       let safeValue = input.value;
+      if (isRecord(input.value.chatConfig) && 'newTopicHarness' in input.value.chatConfig) {
+        const harness = z
+          .enum(['legacy', 'go-v1'])
+          .safeParse(input.value.chatConfig.newTopicHarness);
+        if (!harness.success)
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid topic harness.' });
+        if (
+          harness.data === 'go-v1' &&
+          (await ctx.agentModel.getAgentToolPolicy(agentId))?.chatConfig?.newTopicHarness !==
+            'go-v1'
+        ) {
+          requireLoopConfiguration(ctx.userId, agentId);
+        }
+      }
 
       // Model / execution-environment / topic-share policies govern every member.
       // Only the creator or workspace primary owner may write them; other

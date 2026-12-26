@@ -1,7 +1,8 @@
-import type { IceServer } from 'node-datachannel';
 import { createSocket, type Socket } from 'node:dgram';
 import { isIP } from 'node:net';
 import { connect, type TLSSocket } from 'node:tls';
+
+import type { IceServer } from 'node-datachannel';
 
 import { type IceServerInput, toRtcIceServers } from './iceServers';
 

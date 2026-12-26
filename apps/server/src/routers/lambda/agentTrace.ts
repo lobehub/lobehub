@@ -6,7 +6,20 @@ import { AgentOperationModel } from '@/database/models/agentOperation';
 import { GoalTraceModel } from '@/database/models/goalTrace';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { FileS3 } from '@/server/modules/S3';
+import { operationTiming } from '@/server/services/agentLoop/operationTiming';
+import { traceDownload } from '@/server/services/agentLoop/traceArchive/download';
+import {
+  isLegacyTraceId,
+  legacyTraceId,
+  legacyTraceOperation,
+} from '@/server/services/agentLoop/traceArchive/legacyId';
+import { byMessage } from '@/server/services/agentLoop/traceArchive/lookup';
+import { isRecorded } from '@/server/services/agentLoop/traceArchive/operation';
+import { traceIndex, traceStep } from '@/server/services/agentLoop/traceArchive/read';
+import { turnClient } from '@/server/services/agentLoop/turn/client';
+import { hostPhase } from '@/server/utils/loopHostObservation';
 
 import {
   assertCanViewConversationTargets,
@@ -41,7 +54,114 @@ const agentTraceProcedure = wsCompatProcedure.use(serverDatabase).use(async (opt
   });
 });
 
+const operationInput = z.object({ operationId: z.string().min(1).max(256) });
+const traceInput = operationInput.extend({ version: z.number().int().positive().optional() });
+
+/** @returns whether the engine still knows the turn. */
+const prepareSnapshot = async (turnId: string) => {
+  const deployment = readLoopDeployment();
+  if (!deployment) return false;
+  // The caller was authorized here. The engine only has to make the file.
+  const { found } = await turnClient(deployment).getView({
+    prepareTraceSnapshot: true,
+    turnId,
+    visibility: 'owner',
+  });
+  return found;
+};
+
+const notFound = () => new TRPCError({ code: 'NOT_FOUND', message: 'Operation not found' });
+const scopeOperation = (allowLegacyId = false) =>
+  agentTraceProcedure.input(operationInput).use(async ({ ctx, input, next }) => {
+    const canonical = allowLegacyId ? legacyTraceOperation(input.operationId) : undefined;
+    const operation = await ctx.agentOperationModel.findOwnOperationById(
+      canonical ?? input.operationId,
+    );
+    if (!operation || (canonical && !operation.metadata?.loop)) throw notFound();
+    const authorize = async () => {
+      if (operation.topicId) await assertCanViewTopicTargets(guardCtx(ctx), [operation.topicId]);
+      else if (operation.agentId)
+        await assertCanViewConversationTargets(guardCtx(ctx), [{ agentId: operation.agentId }]);
+    };
+    await authorize();
+    const result = await next({
+      ctx: { operation, legacyId: canonical ? input.operationId : undefined },
+    });
+    // Reading a trace of the Go engine can outlive a deletion or a grant.
+    if (result.ok && operation.metadata?.loop) {
+      if (ctx.workspaceId) await authorize();
+      if (!(await ctx.agentOperationModel.stillReadable([operation]))) throw notFound();
+    }
+    return result;
+  });
+const scopedOperation = scopeOperation();
+
 export const agentTraceRouter = router({
+  getOperationTiming: scopedOperation
+    .input(
+      operationInput.extend({
+        offset: z.number().int().nonnegative().max(1_000_000).default(0),
+        limit: z.number().int().min(1).max(100).default(100),
+      }),
+    )
+    .query(async ({ ctx, input }) => ({
+      success: true as const,
+      data: await hostPhase('trace.read_timing', () => operationTiming(ctx.operation, input)),
+    })),
+  getTraceIndex: scopedOperation
+    .input(
+      traceInput.extend({
+        offset: z.number().int().nonnegative().default(0),
+        limit: z.number().int().min(1).max(100).default(50),
+      }),
+    )
+    .query(async ({ ctx, input }) => ({
+      success: true as const,
+      data: await hostPhase('trace.read_index', () => traceIndex(ctx.operation, input)),
+    })),
+  getTraceStep: scopedOperation
+    .input(
+      traceInput.extend({
+        stepIndex: z.number().int().nonnegative(),
+        compareTo: z.number().int().nonnegative().optional(),
+        requests: z.boolean().optional(),
+      }),
+    )
+    .query(async ({ ctx, input }) => ({
+      success: true as const,
+      data: await hostPhase('trace.read_step', () => traceStep(ctx.operation, input)),
+    })),
+  operationsByMessage: agentTraceProcedure
+    .input(
+      z.object({
+        messageId: z.string().min(1).max(256),
+        topicId: z.string().optional(),
+        cursor: z.string().min(1).max(256).optional(),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      const scope = guardCtx(ctx);
+      const page = await byMessage(scope, input.messageId, input.topicId, input.cursor);
+      const rows = page.slice(0, 100);
+      const topics = [...new Set(rows.flatMap((row) => (row.topicId ? [row.topicId] : [])))];
+      if (topics.length) await assertCanViewTopicTargets(scope, topics);
+      const agents = rows.flatMap((row) =>
+        !row.topicId && row.agentId ? [{ agentId: row.agentId }] : [],
+      );
+      if (agents.length) await assertCanViewConversationTargets(scope, agents);
+      if (
+        ctx.workspaceId &&
+        !(await ctx.agentOperationModel.stillReadable(
+          rows.map(({ agentId, operationId, topicId }) => ({ agentId, id: operationId, topicId })),
+        ))
+      )
+        throw notFound();
+      return {
+        success: true as const,
+        data: rows,
+        nextCursor: page.length > 100 ? rows.at(-1)?.operationId : undefined,
+      };
+    }),
   /**
    * Pre-signed GET for one operation's snapshot object.
    *
@@ -50,57 +170,47 @@ export const agentTraceRouter = router({
    * through superjson would serialize the whole thing twice on the server.
    * The client downloads and decompresses it directly instead.
    */
-  getSnapshotUrl: agentTraceProcedure
-    .input(z.object({ operationId: z.string() }))
-    .query(async ({ input, ctx }) => {
-      try {
-        // Ownership-scoped: an operation belonging to someone else reads as
-        // absent rather than forbidden, so this can't be used to probe ids.
-        // Agent-share visitor runs execute under the CREATOR's identity and so
-        // pass plain ownership — `findOwnOperationById` additionally excludes
-        // them, otherwise a creator holding a visitor operation id could pull
-        // that conversation's full trajectory snapshot.
-        const operation = await ctx.agentOperationModel.findOwnOperationById(input.operationId);
-        if (!operation) {
-          throw new TRPCError({ code: 'NOT_FOUND', message: 'Operation not found' });
-        }
-        // Ownership matches every member's operations; the snapshot holds the
-        // whole conversation, so it needs `view` on the topic (or agent) it ran in.
-        if (operation.topicId) {
-          await assertCanViewTopicTargets(guardCtx(ctx), [operation.topicId]);
-        } else if (operation.agentId) {
-          await assertCanViewConversationTargets(guardCtx(ctx), [{ agentId: operation.agentId }]);
-        }
+  getSnapshotUrl: scopeOperation(true).query(async ({ ctx }) => {
+    try {
+      const { operation } = ctx;
+      if (ctx.legacyId && !isLegacyTraceId(ctx.legacyId, ctx, operation)) throw notFound();
+      if (operation.metadata?.loop) {
+        const file = await hostPhase('trace.export', () =>
+          traceDownload(operation, () => prepareSnapshot(operation.id)),
+        );
+        return { data: { ...file, operationId: operation.id }, success: true as const };
+      }
+      const key = operation.id.startsWith('op_go_') ? null : operation.traceS3Key;
 
-        if (!operation.traceS3Key) {
-          throw new TRPCError({
-            code: 'NOT_FOUND',
-            message:
-              'No trace was recorded for this operation (trace_s3_key is empty). ' +
-              'Snapshot upload may have been disabled when it ran.',
-          });
-        }
-
-        const url = await new FileS3().createPreSignedUrlForPreview(operation.traceS3Key);
-
-        return {
-          data: {
-            key: operation.traceS3Key,
-            operationId: operation.id,
-            url,
-          },
-          success: true as const,
-        };
-      } catch (error) {
-        if (error instanceof TRPCError) throw error;
-        console.error('[agentTrace:getSnapshotUrl]', error);
+      if (!key) {
         throw new TRPCError({
-          cause: error,
-          code: 'INTERNAL_SERVER_ERROR',
-          message: 'Failed to sign the trace snapshot URL',
+          code: 'NOT_FOUND',
+          message:
+            'No trace was recorded for this operation (trace_s3_key is empty). ' +
+            'Snapshot upload may have been disabled when it ran.',
         });
       }
-    }),
+
+      const url = await new FileS3().createPreSignedUrlForPreview(key);
+
+      return {
+        data: {
+          key,
+          operationId: operation.id,
+          url,
+        },
+        success: true as const,
+      };
+    } catch (error) {
+      if (error instanceof TRPCError) throw error;
+      console.error('[agentTrace:getSnapshotUrl]', error);
+      throw new TRPCError({
+        cause: error,
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'Failed to sign the trace snapshot URL',
+      });
+    }
+  }),
 
   /**
    * Pre-signed GET for one goal's trajectory object.
@@ -183,17 +293,34 @@ export const agentTraceRouter = router({
       await assertCanViewTopicTargets(guardCtx(ctx), [input.topicId]);
       try {
         const operations = await ctx.agentOperationModel.listByTopic(input.topicId, input.limit);
-
         return {
           // The key itself is an internal storage detail; callers only need to
           // know whether there is a snapshot to fetch.
-          data: operations.map(({ traceS3Key, ...operation }) => ({
-            ...operation,
-            hasTrace: Boolean(traceS3Key),
-          })),
+          data: operations.map(({ completedAt, metadata, traceS3Key, updatedAt, ...operation }) => {
+            if (!operation.id.startsWith('op_go_'))
+              return { ...operation, hasTrace: Boolean(traceS3Key) };
+            const recorded = isRecorded({
+              completedAt,
+              id: operation.id,
+              metadata,
+              traceS3Key,
+            });
+            // Nothing can be shown before the first step.
+            const hasTrace = recorded && (!!completedAt || !!operation.stepCount);
+            return {
+              ...operation,
+              hasTrace,
+              legacyTraceId: hasTrace
+                ? legacyTraceId(ctx, operation, input.topicId, (completedAt ?? updatedAt).getTime())
+                : undefined,
+              ...(recorded &&
+                !completedAt && { archiveState: 'recording' as const, stageSnapshot: true }),
+            };
+          }),
           success: true as const,
         };
       } catch (error) {
+        if (error instanceof TRPCError) throw error;
         console.error('[agentTrace:listOperations]', error);
         throw new TRPCError({
           cause: error,

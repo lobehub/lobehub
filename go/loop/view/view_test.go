@@ -1,0 +1,463 @@
+package view
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"google.golang.org/protobuf/proto"
+
+	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/gateway"
+	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/loop/engine"
+	"github.com/lobehub/lobehub/go/loop/provider"
+)
+
+// window is a gateway that can be away, lose answers and refuse events.
+type window struct {
+	mu     sync.Mutex
+	inits  []gateway.Init
+	ids    []string
+	bodies map[string]json.RawMessage
+	ends   int
+	// away connections fail, lost answers do after the event is taken.
+	away, lost int
+	refuse     map[string]string
+}
+
+func (w *window) open(_ context.Context, init gateway.Init) (Conn, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.away > 0 {
+		w.away--
+		return nil, errors.New("away")
+	}
+	w.inits = append(w.inits, init)
+	return &pipe{w}, nil
+}
+
+type pipe struct{ w *window }
+
+func (p *pipe) Close() error { return nil }
+
+func (p *pipe) End(ctx context.Context, id string, event json.RawMessage) error {
+	p.w.mu.Lock()
+	p.w.ends++
+	p.w.mu.Unlock()
+	return p.Publish(ctx, id, event)
+}
+
+func (p *pipe) Publish(_ context.Context, id string, event json.RawMessage) error {
+	w := p.w
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for text, code := range w.refuse {
+		if strings.Contains(string(event), text) {
+			return &gateway.Rejection{Frame: "publish", Code: code}
+		}
+	}
+	if old, ok := w.bodies[id]; ok && !bytes.Equal(old, event) {
+		return &gateway.Rejection{Frame: "publish", Code: "event_conflict"}
+	} else if !ok {
+		w.bodies[id] = bytes.Clone(event)
+		w.ids = append(w.ids, id)
+	}
+	if w.lost > 0 {
+		w.lost--
+		return errors.New("lost")
+	}
+	return nil
+}
+
+// lines are the events as "type" or "type field", without the numbered views.
+func (w *window) lines(views bool) (out []string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, id := range w.ids {
+		parsed, _ := js.Parse(string(w.bodies[id]))
+		event := js.AsObject(parsed)
+		data := js.AsObject(event.Get("data"))
+		line := js.AsString(event.Get("type"))
+		switch line {
+		case "loop_view":
+			if !views {
+				continue
+			}
+			line = fmt.Sprint(data.Get("scope"), " ", data.Get("viewSeq"), " ", data.Get("kind"), " ", string(js.Stringify(data.Get("payload"))))
+		case "stream_chunk":
+			line = strings.TrimSpace(fmt.Sprint(js.AsString(data.Get("chunkType")), " ", js.AsString(data.Get("content")), js.AsString(data.Get("reasoning"))))
+			if at := data.Get("textOffset"); at != nil && at != js.Undefined {
+				line += fmt.Sprint("@", at)
+			}
+		case "agent_runtime_end":
+			line += " " + string(js.Stringify(data))
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+func newWindow() *window {
+	return &window{bodies: map[string]json.RawMessage{}, refuse: map[string]string{}}
+}
+
+func route(context.Context) (*loopv1.GatewayRoute, error) {
+	return &loopv1.GatewayRoute{AgentAuthority: "go", AgentRouteVersion: 1}, nil
+}
+
+func scope() *loopv1.TurnScope {
+	return &loopv1.TurnScope{UserId: "u", AgentId: "agt", TopicId: "tpc", Generation: 3, HistoryRev: 4}
+}
+
+func claimed(s *loopv1.TurnScope) engine.Update {
+	return engine.Update{Kind: "claimed", Data: &engine.Claimed{Epoch: 2, Start: &loopv1.StartRequest{
+		TurnId: "op", AssistantMessageId: "a1", Scope: s, Gateway: &loopv1.GatewayRoute{AgentAuthority: "go", AgentRouteVersion: 1}}}}
+}
+
+func ended(s *loopv1.TurnScope) *loopv1.TurnEvent {
+	return &loopv1.TurnEvent{EventId: "finished", TurnId: "op", Epoch: 2, Scope: s, OccurredAtMs: time.Now().UnixMilli(),
+		Kind: &loopv1.TurnEvent_Finished{Finished: &loopv1.Finished{Status: "done", Reason: "done", HistoryRev: 5}}}
+}
+
+func piece(kind string, data any) engine.Update {
+	return engine.Update{Kind: "stream_chunk", Answer: "a1", Call: "c1", Data: provider.Event{Type: kind, Data: data}}
+}
+
+func play(h *Hub, s *loopv1.TurnScope, end *loopv1.TurnEvent) {
+	h.Show("op", claimed(s))
+	h.Show("op", engine.Update{Kind: "stream_start", Answer: "a1", Call: "c1", Data: js.Obj("assistantMessage", js.Obj("id", "a1", "model", "m"), "model", "m", "provider", "p")})
+	for _, text := range []string{"hé", "l", "lo"} {
+		h.Show("op", piece("text", text))
+	}
+	h.Show("op", piece("reasoning", "hm"))
+	h.Show("op", piece("text", "!"))
+	h.Show("op", engine.Update{Kind: "stream_end", Answer: "a1", Call: "c1", Data: js.Obj("finalContent", "héllo!", "usage", js.Obj("cost", 1.0))})
+	h.Show("op", engine.Update{Kind: "ended", Data: end})
+	h.Show("op", engine.Update{Kind: "left"})
+}
+
+func same(t *testing.T, got []string, want ...string) {
+	t.Helper()
+	if g, w := strings.Join(got, "\n"), strings.Join(want, "\n"); g != w {
+		t.Fatalf("got\n%s\nwant\n%s", g, w)
+	}
+}
+
+const ending0 = `agent_runtime_end {"reason":"done","historyRev":5,"pendingCount":0}`
+
+func TestTurnIsShownInOrder(t *testing.T) {
+	t.Parallel()
+	for name, trouble := range map[string]func(*window){
+		"well": func(*window) {}, "away": func(w *window) { w.away = 2 }, "lost answers": func(w *window) { w.lost = 2 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newWindow()
+			trouble(w)
+			h := New(Config{Open: w.open, Route: route})
+			end := ended(scope())
+			play(h, scope(), end)
+			if err := h.Settle(t.Context(), end); err != nil {
+				t.Fatal(err)
+			}
+			got := strings.Join(w.lines(false), "|")
+			// How the text is cut depends on the time.
+			got = strings.NewReplacer("text hé@0|text llo@3", "text héllo@0").Replace(got)
+			if want := "stream_start|text héllo@0|reasoning hm|text !@6|stream_end|" + ending0; got != want {
+				t.Fatalf("got  %s\nwant %s", got, want)
+			}
+			if w.ends < 1 || w.inits[0].UserID != "u" || w.inits[0].TopicID != "tpc" || w.inits[len(w.inits)-1] != w.inits[0] {
+				t.Fatalf("%d ends, %+v", w.ends, w.inits)
+			}
+		})
+	}
+}
+
+func TestChangesAreNumberedForEachAudience(t *testing.T) {
+	t.Parallel()
+	s := scope()
+	s.WorkspaceId = new("ws")
+	w := newWindow()
+	h := New(Config{Open: w.open, Route: route})
+	h.Show("op", claimed(s))
+	h.Show("op", engine.Update{Kind: "parked", Data: js.Obj("status", "waiting_for_human")})
+	h.Show("op", engine.Update{Kind: "left"})
+	h.Close(t.Context())
+	same(t, w.lines(true),
+		`workspace 1 turn.updated {"status":"running"}`,
+		`owner 1 turn.updated {"status":"running","turnId":"op","operationId":"op","generation":3,"assistantMessageId":"a1"}`,
+		`workspace 2 turn.updated {"status":"waiting"}`,
+		`owner 2 turn.updated {"status":"waiting","turnId":"op","operationId":"op","generation":3,"assistantMessageId":"a1"}`)
+}
+
+// A browser that is connected already learns of the calls it may run, and
+// nobody else does.
+func TestOpenCallsAreAnnouncedToTheOwner(t *testing.T) {
+	t.Parallel()
+	s := scope()
+	s.WorkspaceId = new("ws")
+	w := newWindow()
+	h := New(Config{Open: w.open, Route: route})
+	call := func(id string) *js.Object {
+		return js.Obj("call", js.Obj("id", "call-"+id, "arguments", "private"), "dispatchId", "d/"+id)
+	}
+	h.Show("op", claimed(s))
+	h.Show("op", engine.Update{Kind: "tool_execute", Data: call("0")})
+	h.Show("op", engine.Update{Kind: "tool_execute", Data: call("1")})
+	h.Show("op", engine.Update{Kind: "tool_input_required", Data: js.Obj("dispatchId", "d/2")})
+	for _, id := range []string{"0", "1"} {
+		h.Show("op", engine.Update{Kind: "tool_end", Data: js.Obj("payload", js.Obj("toolCalling", js.Obj("id", "call-"+id)))})
+	}
+	h.Show("op", engine.Update{Kind: "compression_start"})
+	h.Show("op", engine.Update{Kind: "left"})
+	h.Close(t.Context())
+	const own = `turn.updated {"status":"running","turnId":"op","operationId":"op","generation":3,"assistantMessageId":"a1"`
+	same(t, slices.DeleteFunc(w.lines(true), func(line string) bool { return line == "tool_end" }),
+		`workspace 1 turn.updated {"status":"running"}`, `owner 1 `+own+`}`,
+		`workspace 2 turn.updated {"status":"running"}`, `owner 2 `+own+`,"openCalls":["d/0"]}`,
+		`workspace 3 turn.updated {"status":"running"}`, `owner 3 `+own+`,"openCalls":["d/0","d/1"]}`,
+		`workspace 4 turn.updated {"status":"running"}`, `owner 4 `+own+`,"openCalls":["d/0","d/1"]}`,
+		`workspace 5 turn.updated {"status":"running"}`, `owner 5 `+own+`}`)
+}
+
+func TestVisitorDoesNotLearnWhatItRunsOn(t *testing.T) {
+	t.Parallel()
+	s := scope()
+	s.Visitor = &loopv1.Visitor{UserId: "guest"}
+	w := newWindow()
+	h := New(Config{Open: w.open, Route: route})
+	end := ended(s)
+	play(h, s, end)
+	h.Close(t.Context())
+	for id, body := range w.bodies {
+		for _, secret := range []string{`"model"`, `"provider"`, `"usage"`, `"cost"`, `"owner"`, "pendingCount"} {
+			if strings.Contains(string(body), secret) {
+				t.Errorf("%s has %s: %s", id, secret, body)
+			}
+		}
+	}
+	if w.inits[0].UserID != "guest" || w.inits[0].Scope != "visitor" || w.inits[0].TopicID != "" {
+		t.Fatalf("%+v", w.inits[0])
+	}
+}
+
+// The end reaches the gateway even if the process that ran the turn is gone,
+// and is not sent again by one that did.
+func TestSettle(t *testing.T) {
+	t.Parallel()
+	w := newWindow()
+	h := New(Config{Open: w.open, Route: route})
+	end := ended(scope())
+	w.away = 1
+	if h.Settle(t.Context(), end) == nil {
+		t.Fatal("settled without a gateway")
+	}
+	if err := h.Settle(t.Context(), end); err != nil {
+		t.Fatal(err)
+	}
+	same(t, w.lines(true), ending0)
+	// The same from the process that ran it.
+	other := New(Config{Open: w.open, Route: route})
+	play(other, scope(), end)
+	other.Close(t.Context())
+	before := len(w.inits)
+	if err := other.Settle(t.Context(), end); err != nil || len(w.inits) != before {
+		t.Fatal("settled twice", err)
+	}
+	old := ended(scope())
+	old.OccurredAtMs -= 11 * 60_000
+	w.away = 1
+	if err := h.Settle(t.Context(), old); err != nil {
+		t.Fatal("an end from long ago holds up the events", err)
+	}
+	w.away = 0
+	w.refuse["agent_runtime_end"] = "stale_publisher"
+	if err := h.Settle(t.Context(), end); err != nil {
+		t.Fatal("a later owner has the turn", err)
+	}
+	w.refuse["agent_runtime_end"] = "bridge_rejected"
+	if h.Settle(t.Context(), end) == nil {
+		t.Fatal("a refusal for now counts as delivered")
+	}
+}
+
+func TestOneBadEventDoesNotStopTheRest(t *testing.T) {
+	t.Parallel()
+	w := newWindow()
+	w.refuse["poison"] = "invalid_event"
+	h := New(Config{Open: w.open, Route: route})
+	h.Show("op", claimed(scope()))
+	h.Show("op", engine.Update{Kind: "tool_start", Data: js.Obj("poison", true)})
+	h.Show("op", engine.Update{Kind: "tool_end", Data: js.Obj("isSuccess", true, "result", js.Obj("content", strings.Repeat("x", 2<<20)))})
+	h.Show("op", engine.Update{Kind: "left"})
+	h.Close(t.Context())
+	same(t, w.lines(false), "tool_end")
+	for _, body := range w.bodies {
+		if len(body) > mostEvent {
+			t.Fatal(len(body))
+		}
+	}
+}
+
+// Offering it again cannot help, and what follows would wait.
+func TestAnEventThatNeverFitsIsOfferedOnce(t *testing.T) {
+	t.Parallel()
+	w := newWindow()
+	w.refuse["huge"] = gateway.TooLarge
+	h := New(Config{Open: w.open, Route: route})
+	h.Show("op", claimed(scope()))
+	h.Show("op", engine.Update{Kind: "tool_start", Data: js.Obj("huge", true)})
+	h.Show("op", engine.Update{Kind: "tool_end", Data: js.Obj("isSuccess", true)})
+	h.Show("op", engine.Update{Kind: "left"})
+	h.Close(t.Context())
+	same(t, w.lines(false), "tool_end")
+	if len(w.inits) != 1 {
+		t.Fatal("connections", len(w.inits))
+	}
+}
+
+func TestBacklogIsBounded(t *testing.T) {
+	t.Parallel()
+	w := newWindow()
+	w.away = 1 << 30
+	h := New(Config{Open: w.open, Route: route})
+	h.Show("op", claimed(scope()))
+	h.Show("op", engine.Update{Kind: "stream_start", Answer: "a1", Call: "c1", Data: js.Obj()})
+	text := strings.Repeat("é", 30<<10)
+	for range 200 {
+		h.Show("op", piece("text", text))
+		h.Show("op", engine.Update{Kind: "tool_end", Data: js.Obj("result", text)})
+	}
+	h.mu.Lock()
+	l := h.turns["op"]
+	h.mu.Unlock()
+	l.out.mu.Lock()
+	size, sum := l.out.waiting, 0
+	for _, i := range l.out.queue {
+		sum += i.size()
+	}
+	l.out.mu.Unlock()
+	if size > mostWaiting || size != sum {
+		t.Fatal(size, sum)
+	}
+	// What a window reads now is complete.
+	view := h.Read("op", "owner", 0)
+	var shown struct{ Text string }
+	if json.Unmarshal([]byte(view.GetViewJson()), &shown) != nil || shown.Text != strings.Repeat(text, 200) {
+		t.Fatal(len(shown.Text))
+	}
+	w.mu.Lock()
+	w.away = 0
+	w.mu.Unlock()
+	h.Show("op", engine.Update{Kind: "ended", Data: ended(scope())})
+	h.Show("op", engine.Update{Kind: "left"})
+	h.Close(t.Context())
+	if got := w.lines(false); got[len(got)-1] != ending0 {
+		t.Fatal(got[len(got)-1])
+	}
+}
+
+func TestRead(t *testing.T) {
+	t.Parallel()
+	w := newWindow()
+	h := New(Config{Open: w.open, Route: route})
+	if h.Read("op", "owner", 0) != nil {
+		t.Fatal("read a turn that is not here")
+	}
+	h.Show("op", claimed(scope()))
+	h.Show("op", engine.Update{Kind: "stream_start", Answer: "a1", Call: "c1", Data: js.Obj("model", "m", "provider", "p")})
+	h.Show("op", piece("text", "hel"))
+	h.Show("op", piece("tool_calls", []any{js.Obj("id", "t1")}))
+	h.Show("op", engine.Update{Kind: "tool_execute", Data: js.Obj("toolCallId", "t1", "dispatchId", "d")})
+	owner := h.Read("op", "owner", 0)
+	want := `{"status":"running","messageId":"a1","llmCallId":"c1","text":"hel","reasoning":"","toolsCalling":[{"id":"t1"}],"model":"m","provider":"p","stepIndex":0,"generation":3,"historyRev":4,"openCalls":[{"toolCallId":"t1","dispatchId":"d","kind":"tool_execute"}]}`
+	if owner.GetViewJson() != want || owner.GetEpoch() != 2 || owner.GetViewSeq() != 2 || len(owner.GetLlmCalls()) != 1 || owner.GetLlmCalls()[0].GetFirstTokenAtMs() == 0 {
+		t.Fatalf("%v", owner)
+	}
+	if again := h.Read("op", "owner", 2); again.GetViewJson() != "" || !again.GetFound() {
+		t.Fatalf("%v", again)
+	}
+	if visitor := h.Read("op", "visitor", 0); strings.Contains(visitor.GetViewJson(), `"model"`) || visitor.GetLlmCalls() != nil {
+		t.Fatalf("%v", visitor)
+	}
+	h.Show("op", engine.Update{Kind: "tool_end", Data: js.Obj("payload", js.Obj("toolCalling", js.Obj("id", "t1")))})
+	if left := h.Read("op", "owner", 0); !strings.Contains(left.GetViewJson(), `"openCalls":[]`) {
+		t.Fatalf("%v", left)
+	}
+	h.Show("op", engine.Update{Kind: "left"})
+}
+
+// The worker before this one had opened a call. It is there until its result.
+func TestReadAfterATakeover(t *testing.T) {
+	t.Parallel()
+	w := newWindow()
+	h := New(Config{Open: w.open, Route: route})
+	begun := claimed(scope())
+	begun.Data.(*engine.Claimed).Open = []*js.Object{js.Obj("dispatchId", "d", "call", js.Obj("id", "t1"), "kind", "tool_execute")}
+	h.Show("op", begun)
+	if view := h.Read("op", "owner", 0).GetViewJson(); !strings.Contains(view, `"openCalls":[{"dispatchId":"d","call":{"id":"t1"},"kind":"tool_execute"}]`) {
+		t.Fatal(view)
+	}
+	h.Show("op", engine.Update{Kind: "tool_end", Data: js.Obj("payload", js.Obj("toolCalling", js.Obj("id", "t1")))})
+	if view := h.Read("op", "owner", 0).GetViewJson(); !strings.Contains(view, `"openCalls":[]`) {
+		t.Fatal(view)
+	}
+	h.Show("op", engine.Update{Kind: "left"})
+}
+
+// A view is written out while the turn goes on.
+func TestReadTimesDoNotChange(t *testing.T) {
+	t.Parallel()
+	w := newWindow()
+	h := New(Config{Open: w.open, Route: route})
+	h.Show("op", claimed(scope()))
+	h.Show("op", engine.Update{Kind: "stream_start", Answer: "a1", Call: "c1", Data: js.Obj("model", "m")})
+	view := h.Read("op", "owner", 0)
+	var others sync.WaitGroup
+	others.Go(func() {
+		h.Show("op", piece("text", "hello"))
+		h.Show("op", engine.Update{Kind: "stream_end", Answer: "a1", Call: "c1", Data: js.Obj()})
+	})
+	if _, err := proto.Marshal(view); err != nil {
+		t.Fatal(err)
+	}
+	others.Wait()
+	if call := view.GetLlmCalls()[0]; call.GetState() != "sent" || call.GetFirstTokenAtMs() != 0 || call.GetFinishedAtMs() != 0 {
+		t.Fatal("a view that was read before has", call)
+	}
+}
+
+// The route of a start is a placeholder. What counts is where the gateway is
+// when a turn is shown, and it can be away or move meanwhile.
+func TestAnEventGoesWhereTheGatewayIs(t *testing.T) {
+	t.Parallel()
+	w := newWindow()
+	asked := 0
+	w.refuse["held"] = "invalid_event"
+	h := New(Config{Open: w.open, Route: func(context.Context) (*loopv1.GatewayRoute, error) {
+		if asked++; asked == 1 {
+			return nil, errors.New("away")
+		}
+		return &loopv1.GatewayRoute{AgentAuthority: "edge", AgentRouteVersion: uint64(asked)}, nil
+	}})
+	h.Show("op", claimed(scope()))
+	h.Show("op", engine.Update{Kind: "tool_start", Data: js.Obj("held", true)})
+	h.Show("op", engine.Update{Kind: "left"})
+	h.Close(t.Context())
+	if len(w.lines(true)) != 1 || len(w.inits) < 2 {
+		t.Fatal(w.lines(true), w.inits)
+	}
+	for i, init := range w.inits {
+		if init.AgentAuthority != "edge" || init.RouteVersion != uint64(i+2) || init.StreamID != "op:2" {
+			t.Fatalf("%+v", w.inits)
+		}
+	}
+}

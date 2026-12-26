@@ -1,0 +1,331 @@
+{
+  "agents": [
+    "antigravity",
+    "amp",
+    "claude-code",
+    "codebuddy",
+    "codex",
+    "copilot",
+    "cursor",
+    "droid",
+    "devin",
+    "grok-build",
+    "kimi-code",
+    "opencode",
+    "pi",
+    "qoder",
+    "trae"
+  ],
+  "guides": {
+    "auth_required": "auth_required",
+    "cli_not_found": "cli_not_found",
+    "overloaded": "server_overloaded",
+    "rate_limit": "usage_limit",
+    "working_directory_not_found": "working_directory_not_found"
+  },
+  "kinds": {
+    "auth_required": {
+      "guideCode": "auth_required",
+      "spec": {
+        "attribution": "user",
+        "category": "auth",
+        "countAsFailure": false,
+        "errorRef": "H1001",
+        "isFallback": false,
+        "numericId": 1001,
+        "retryable": false,
+        "severity": "warning"
+      }
+    },
+    "usage_limit": {
+      "guideCode": "rate_limit",
+      "spec": {
+        "attribution": "user",
+        "category": "quota",
+        "countAsFailure": false,
+        "errorRef": "H2001",
+        "isFallback": false,
+        "numericId": 2001,
+        "retryable": false,
+        "severity": "warning"
+      }
+    },
+    "credit_limit": {
+      "guideCode": "rate_limit",
+      "spec": {
+        "attribution": "user",
+        "category": "quota",
+        "countAsFailure": false,
+        "errorRef": "H2002",
+        "isFallback": false,
+        "numericId": 2002,
+        "retryable": false,
+        "severity": "warning"
+      }
+    },
+    "server_overloaded": {
+      "guideCode": "overloaded",
+      "spec": {
+        "attribution": "provider",
+        "category": "capacity",
+        "countAsFailure": true,
+        "errorRef": "H3001",
+        "isFallback": false,
+        "numericId": 3001,
+        "retryable": true,
+        "severity": "warning"
+      }
+    },
+    "server_throttle": {
+      "guideCode": "overloaded",
+      "spec": {
+        "attribution": "provider",
+        "category": "capacity",
+        "countAsFailure": true,
+        "errorRef": "H3002",
+        "isFallback": false,
+        "numericId": 3002,
+        "retryable": true,
+        "severity": "warning"
+      }
+    },
+    "invalid_request": {
+      "spec": {
+        "attribution": "harness",
+        "category": "request",
+        "countAsFailure": true,
+        "errorRef": "H4001",
+        "isFallback": false,
+        "numericId": 4001,
+        "retryable": false,
+        "severity": "error"
+      }
+    },
+    "unsupported_attachment": {
+      "spec": {
+        "attribution": "user",
+        "category": "request",
+        "countAsFailure": false,
+        "errorRef": "H4002",
+        "isFallback": false,
+        "numericId": 4002,
+        "retryable": false,
+        "severity": "warning"
+      }
+    },
+    "network_drop": {
+      "guideCode": "overloaded",
+      "spec": {
+        "attribution": "system",
+        "category": "network",
+        "countAsFailure": true,
+        "errorRef": "H5001",
+        "isFallback": false,
+        "numericId": 5001,
+        "retryable": true,
+        "severity": "warning"
+      }
+    },
+    "aborted": {
+      "spec": {
+        "attribution": "user",
+        "category": "lifecycle",
+        "countAsFailure": false,
+        "errorRef": "H6001",
+        "isFallback": false,
+        "numericId": 6001,
+        "retryable": false,
+        "severity": "info"
+      }
+    },
+    "max_turns": {
+      "spec": {
+        "attribution": "harness",
+        "category": "lifecycle",
+        "countAsFailure": true,
+        "errorRef": "H6002",
+        "isFallback": false,
+        "numericId": 6002,
+        "retryable": false,
+        "severity": "warning"
+      }
+    },
+    "resume_thread_not_found": {
+      "spec": {
+        "attribution": "harness",
+        "category": "session",
+        "countAsFailure": true,
+        "errorRef": "H7001",
+        "isFallback": false,
+        "numericId": 7001,
+        "retryable": false,
+        "severity": "warning"
+      }
+    },
+    "resume_cwd_mismatch": {
+      "spec": {
+        "attribution": "harness",
+        "category": "session",
+        "countAsFailure": true,
+        "errorRef": "H7002",
+        "isFallback": false,
+        "numericId": 7002,
+        "retryable": false,
+        "severity": "warning"
+      }
+    },
+    "cli_not_found": {
+      "guideCode": "cli_not_found",
+      "spec": {
+        "attribution": "user",
+        "category": "environment",
+        "countAsFailure": false,
+        "errorRef": "H8001",
+        "isFallback": false,
+        "numericId": 8001,
+        "retryable": false,
+        "severity": "warning"
+      }
+    },
+    "working_directory_not_found": {
+      "guideCode": "working_directory_not_found",
+      "spec": {
+        "attribution": "user",
+        "category": "environment",
+        "countAsFailure": false,
+        "errorRef": "H8002",
+        "isFallback": false,
+        "numericId": 8002,
+        "retryable": false,
+        "severity": "warning"
+      }
+    },
+    "model_unavailable": {
+      "spec": {
+        "attribution": "provider",
+        "category": "provider",
+        "countAsFailure": true,
+        "errorRef": "H9001",
+        "isFallback": false,
+        "numericId": 9001,
+        "retryable": false,
+        "severity": "warning"
+      }
+    },
+    "agent_failed": {
+      "spec": {
+        "attribution": "harness",
+        "category": "provider",
+        "countAsFailure": true,
+        "errorRef": "H9002",
+        "isFallback": true,
+        "numericId": 9002,
+        "retryable": false,
+        "severity": "error"
+      }
+    }
+  },
+  "quota": {
+    "credit": [
+      {
+        "ignoreCase": true,
+        "source": "you'?ve reached your .{0,40}\\blimit\\b"
+      },
+      {
+        "ignoreCase": true,
+        "source": "\\/usage-credits\\b"
+      }
+    ],
+    "remedy": [
+      {
+        "ignoreCase": true,
+        "source": "\\/usage-credits\\b"
+      }
+    ],
+    "reset": [
+      {
+        "ignoreCase": true,
+        "source": "\\bresets?\\b"
+      },
+      {
+        "ignoreCase": true,
+        "source": "\\b(?:refresh|renew)(?:ed|es|s)?\\b"
+      },
+      {
+        "ignoreCase": false,
+        "source": "后可继续使用"
+      },
+      {
+        "ignoreCase": false,
+        "source": "(?:额度|配额|上限)[^。]{0,12}(?:重置|刷新|恢复)"
+      }
+    ],
+    "throttle": [
+      {
+        "ignoreCase": true,
+        "source": "not your usage limit"
+      },
+      {
+        "ignoreCase": true,
+        "source": "server is temporarily limiting requests"
+      }
+    ],
+    "user": [
+      {
+        "ignoreCase": true,
+        "source": "you'?ve hit your limit"
+      },
+      {
+        "ignoreCase": true,
+        "source": "you'?ve hit your \\S+ limit"
+      },
+      {
+        "ignoreCase": true,
+        "source": "you'?ve reached your .{0,40}\\blimit\\b"
+      },
+      {
+        "ignoreCase": true,
+        "source": "\\/usage-credits\\b"
+      },
+      {
+        "ignoreCase": true,
+        "source": "\\b(?:individual|third-party) quota reached\\b"
+      },
+      {
+        "ignoreCase": true,
+        "source": "usage limit reached"
+      },
+      {
+        "ignoreCase": true,
+        "source": "\\blimit reached\\b"
+      },
+      {
+        "ignoreCase": false,
+        "source": "使用上限"
+      }
+    ],
+    "windows": [
+      {
+        "name": "seven_day",
+        "ignoreCase": true,
+        "source": "\\bweekly\\b|\\b7[\\s-]?day\\b|\\bseven[\\s-]?day\\b|每周|7\\s*天|七天"
+      },
+      {
+        "name": "five_hour",
+        "ignoreCase": true,
+        "source": "\\b5[\\s-]?hour\\b|\\bfive[\\s-]?hour\\b|\\bsession limit\\b|5\\s*小时"
+      }
+    ]
+  },
+  "refusals": {
+    "planGate": {
+      "ignoreCase": true,
+      "source": "available on paid plans only|is not included in this plan|needs a Plus, Pro or Max subscription|requires Auto or a top-up package|require a Max plan or a paid Workspace plan"
+    },
+    "refs": {
+      "OnboardingRequired": "C1005",
+      "PlanModelNotIncluded": "C2012",
+      "UsageSecurityBlocked": "C1004"
+    }
+  }
+}

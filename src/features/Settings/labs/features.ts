@@ -22,6 +22,7 @@ type LabFeatureI18nKey =
   | 'deviceStreaming'
   | 'deviceTunnel'
   | 'evalCapture'
+  | 'harnessSettings'
   | 'imessage'
   | 'pageCollab'
   | 'projects'
@@ -56,6 +57,12 @@ export interface LabFeatureItem {
 }
 
 const ALL_LAB_FEATURES: LabFeatureItem[] = [
+  {
+    flag: 'showHarnessSettings',
+    i18nKey: 'harnessSettings',
+    searchKeywords: ['agent harness', 'execution engine', 'topic'],
+    stage: 'alpha',
+  },
   {
     flag: 'enableAgentGraphConfig',
     i18nKey: 'agentGraphConfig',
