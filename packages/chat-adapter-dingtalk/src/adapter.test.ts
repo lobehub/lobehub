@@ -50,6 +50,22 @@ function groupAt(overrides: Partial<DingTalkRawMessage> = {}): DingTalkRawMessag
   });
 }
 
+function cardCallback(overrides: Record<string, any> = {}) {
+  return {
+    content: JSON.stringify({
+      cardPrivateData: { actionIds: ['1'], params: { action: 'accept' } },
+    }),
+    corpId: 'ding_corp',
+    outTrackId: 'track_1',
+    spaceId: 'cidGroupABC+/=',
+    spaceType: 'IM_GROUP',
+    type: 'actionCallback',
+    userId: 'staff_1',
+    userIdType: 1,
+    ...overrides,
+  };
+}
+
 function signedRequest(body: unknown, secret = SECRET, timestamp = String(Date.now())): Request {
   return new Request('http://localhost/api/agent/webhooks/dingtalk/app', {
     body: typeof body === 'string' ? body : JSON.stringify(body),
@@ -261,6 +277,79 @@ describe('DingTalkAdapter', () => {
     it('ignores messages sent by the robot itself and payloads without ids', async () => {
       await adapter.handleWebhook(signedRequest(singleText({ senderId: BOT_ID })));
       await adapter.handleWebhook(signedRequest({ hello: 'world' }));
+      expect(mockChat.processMessage).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('inbound: card callbacks', () => {
+    async function receiveCard(payload = cardCallback()) {
+      const res = await adapter.handleWebhook(signedRequest(payload));
+      expect(res.status).toBe(200);
+      const call = mockChat.processMessage.mock.calls.at(-1);
+      return {
+        body: await res.json(),
+        message: call ? await call[2]() : undefined,
+        threadId: call?.[1],
+      };
+    }
+
+    it("turns a group card action into a mention on the card's conversation", async () => {
+      const { body, message, threadId } = await receiveCard();
+
+      expect(body).toEqual({ response: null });
+      expect(threadId).toBe('dingtalk:group:cidGroupABC+/=');
+      expect(message.text).toBe('[Card action] action=accept | actionIds: 1');
+      expect(message.isMention).toBe(true);
+      expect(message.author).toMatchObject({
+        fullName: 'staff_1',
+        isBot: false,
+        isMe: false,
+        userId: 'staff_1',
+      });
+      expect(message.threadId).toBe('dingtalk:group:cidGroupABC+/=');
+    });
+
+    it("maps an IM_ROBOT card to the member's single-chat thread", async () => {
+      const { threadId, message } = await receiveCard(
+        cardCallback({ spaceId: 'staff_1', spaceType: 'IM_ROBOT' }),
+      );
+
+      expect(threadId).toBe('dingtalk:single:staff_1');
+      expect(message.raw.conversationType).toBe('1');
+      expect(message.raw.conversationId).toBe('staff_1');
+    });
+
+    it('renders nested params as JSON and tolerates a missing params object', async () => {
+      const { message: withParams } = await receiveCard(
+        cardCallback({
+          content: JSON.stringify({
+            cardPrivateData: { actionIds: [], params: { form: { a: 1 } } },
+          }),
+        }),
+      );
+      expect(withParams.text).toBe('[Card action] form={"a":1}');
+
+      const { message: withoutParams } = await receiveCard(
+        cardCallback({ content: JSON.stringify({ cardPrivateData: { actionIds: ['2'] } }) }),
+      );
+      expect(withoutParams.text).toBe('[Card action] actionIds: 2');
+    });
+
+    it('still delivers the action when the content payload is malformed', async () => {
+      const { body, message } = await receiveCard(cardCallback({ content: '{oops' }));
+
+      expect(body).toEqual({ response: null });
+      expect(message.text).toBe('[Card action]');
+    });
+
+    it('rejects an unsigned card callback', async () => {
+      const req = new Request('http://localhost/x', {
+        body: JSON.stringify(cardCallback()),
+        method: 'POST',
+      });
+      const res = await adapter.handleWebhook(req);
+
+      expect(res.status).toBe(401);
       expect(mockChat.processMessage).not.toHaveBeenCalled();
     });
   });

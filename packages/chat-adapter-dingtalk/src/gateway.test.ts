@@ -122,6 +122,36 @@ function botFrame(messageId = 'msg_1', data: Record<string, any> = { msgId: 'm1'
   };
 }
 
+function cardCallback(overrides: Record<string, any> = {}) {
+  return {
+    content: JSON.stringify({
+      cardPrivateData: { actionIds: ['1'], params: { action: 'accept' } },
+    }),
+    corpId: 'ding_corp',
+    outTrackId: 'track_1',
+    spaceId: 'cid_group==',
+    spaceType: 'IM_GROUP',
+    type: 'actionCallback',
+    userId: 'staff_1',
+    userIdType: 1,
+    ...overrides,
+  };
+}
+
+function cardFrame(messageId = 'card_1', data: Record<string, any> = cardCallback()) {
+  return {
+    data: JSON.stringify(data),
+    headers: {
+      contentType: 'application/json',
+      messageId,
+      time: String(Date.now()),
+      topic: DINGTALK_STREAM_TOPICS.CARD_CALLBACK,
+    },
+    specVersion: '1.0',
+    type: 'CALLBACK',
+  };
+}
+
 describe('DingTalkStreamConnection', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -165,6 +195,7 @@ describe('DingTalkStreamConnection', () => {
       expect(api.openStreamConnection).toHaveBeenCalledWith(DEFAULT_STREAM_SUBSCRIPTIONS);
       expect(DEFAULT_STREAM_SUBSCRIPTIONS).toEqual([
         { topic: '/v1.0/im/bot/messages/get', type: 'CALLBACK' },
+        { topic: '/v1.0/card/instances/callback', type: 'CALLBACK' },
       ]);
       expect(ws.url).toBe('wss://wss-open-connection.dingtalk.com:443/connect?ticket=t1');
       conn.close();
@@ -243,12 +274,68 @@ describe('DingTalkStreamConnection', () => {
 
       ws.simulateFrame({
         data: '{}',
-        headers: { messageId: 'card_1', topic: '/v1.0/card/instances/callback' },
+        headers: { messageId: 'other_1', topic: '/v1.0/some/other/topic' },
         type: 'CALLBACK',
       });
 
-      expect(ws.sent()[0]).toMatchObject({ code: 404, headers: { messageId: 'card_1' } });
+      expect(ws.sent()[0]).toMatchObject({ code: 404, headers: { messageId: 'other_1' } });
       expect(fetchMock).not.toHaveBeenCalled();
+      conn.close();
+    });
+
+    it('forwards a card callback and ACKs with the response the webhook returns', async () => {
+      const cardResponse = { response: { cardData: { cardParamMap: { status: 'done' } } } };
+      fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(cardResponse), { status: 200 }));
+      const { ws, conn } = await connected();
+      const data = cardCallback();
+
+      ws.simulateFrame(cardFrame('card_1', data));
+      await vi.advanceTimersByTimeAsync(10);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe(WEBHOOK_URL);
+      expect(JSON.parse(init.body)).toEqual(data);
+      expect(verifyCallbackSignature(init.headers.timestamp, init.headers.sign, SECRET)).toBe(true);
+
+      expect(ws.sent()).toEqual([
+        {
+          code: 200,
+          data: JSON.stringify(cardResponse),
+          headers: { contentType: 'application/json', messageId: 'card_1' },
+          message: 'OK',
+        },
+      ]);
+      conn.close();
+    });
+
+    it('ACKs a card callback with an empty response when the webhook is unreachable', async () => {
+      fetchMock.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+      const { ws, conn } = await connected();
+
+      ws.simulateFrame(cardFrame('card_2'));
+      await vi.advanceTimersByTimeAsync(10);
+
+      expect(ws.readyState).toBe(MockWebSocket.OPEN);
+      expect(ws.sent()).toEqual([
+        {
+          code: 200,
+          data: JSON.stringify({ response: null }),
+          headers: { contentType: 'application/json', messageId: 'card_2' },
+          message: 'OK',
+        },
+      ]);
+      conn.close();
+    });
+
+    it('falls back to an empty response when the webhook answers without a `response` field', async () => {
+      fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+      const { ws, conn } = await connected();
+
+      ws.simulateFrame(cardFrame('card_3'));
+      await vi.advanceTimersByTimeAsync(10);
+
+      expect(ws.sent()[0].data).toBe(JSON.stringify({ response: null }));
       conn.close();
     });
 
