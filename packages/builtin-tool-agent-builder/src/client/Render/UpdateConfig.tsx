@@ -2,10 +2,11 @@
 
 import { ToolResult, ToolResultFields } from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Avatar, Flexbox, Text } from '@lobehub/ui';
+import { Flexbox, Text } from '@lobehub/ui';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import Avatar from '@/components/Avatar';
 import ToolTag from '@/features/ToolTag';
 
 import type { UpdateAgentConfigParams, UpdateConfigState } from '../../types';
