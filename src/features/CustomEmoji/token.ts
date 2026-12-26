@@ -36,3 +36,9 @@ export const splitCustomEmoji = (text: string): (CustomEmojiRef | string)[] => {
   } else if (rest) parts.push(rest);
   return parts;
 };
+
+/** Whether the text is one token and nothing else; `<:name:em` counts while it may still grow. */
+export const isCustomEmojiToken = (text: string): boolean => {
+  const parts = splitCustomEmoji(text);
+  return parts.length === 1 && typeof parts[0] !== 'string';
+};

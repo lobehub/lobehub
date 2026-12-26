@@ -54,6 +54,17 @@ describe('useCustomEmoji', () => {
     expect(resolve).toHaveBeenCalledTimes(2);
   });
 
+  it('gives the image up when asking again brings the same URL', async () => {
+    const id = nextId();
+    resolve.mockResolvedValue([emoji(id)]);
+    const { result } = renderHook(() => useCustomEmoji(id));
+    await waitFor(() => expect(result.current.image).toBeDefined());
+
+    act(() => result.current.onError());
+    await waitFor(() => expect(result.current.image).toBeUndefined());
+    expect(resolve).toHaveBeenCalledTimes(2);
+  });
+
   it('reads all emojis of one view in a single request', async () => {
     const [a, b] = [nextId(), nextId()];
     resolve.mockImplementation(async (ids) => ids.map((id) => emoji(id)));

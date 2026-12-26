@@ -20,7 +20,13 @@ export const useCustomEmoji = (id: string | undefined) => {
       return;
     }
     setRetriedId(emoji.id);
-    customEmojiActions.refreshEmoji(emoji.id).catch(() => setBrokenUrl(emoji.url));
+    const { id: emojiId, url } = emoji;
+    // The same URL again would not make the image load once more, so it counts as broken.
+    const giveUpUnlessChanged = () => {
+      const current = customEmojiSelectors.emoji(emojiId)(useCustomEmojiStore.getState());
+      if (!current || current.url === url) setBrokenUrl(url);
+    };
+    customEmojiActions.refreshEmoji(emojiId).then(giveUpUnlessChanged, giveUpUnlessChanged);
   }, [emoji, retriedId]);
 
   return {

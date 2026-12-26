@@ -49,6 +49,27 @@ describe('remarkCustomEmoji', () => {
     expect(sizes(`好 ${FANLI}`)).toEqual([undefined]);
   });
 
+  it('keeps a name with underscores whole, also while it is being written', () => {
+    const id = 'emj_aaaaaaaaaaaa';
+    for (const name of ['_foo_', '__foo__', '_a_b_'])
+      for (const [tail, emojiId] of [
+        [`${id}>`, id],
+        ['emj_aa', undefined],
+      ])
+        expect(parse(`看 <:${name}:${tail}`).emojis).toEqual([
+          { hName: CUSTOM_EMOJI_TAG, hProperties: { emojiId, name } },
+        ]);
+    expect(parse(`_斜体 <:_foo_:${id}> 还是斜体_`).emojis).toHaveLength(1);
+  });
+
+  it('still reads tags, links and emphasis that start like a token', () => {
+    const types: string[] = [];
+    visit(parse('<https://a.test> <b>x</b> <:_a_ 1 < 2').tree as any, (node: any) => {
+      types.push(node.type);
+    });
+    expect(types).toEqual(expect.arrayContaining(['link', 'html', 'emphasis']));
+  });
+
   it('leaves code and other text alone', () => {
     for (const markdown of [
       `\`${FANLI}\``,
