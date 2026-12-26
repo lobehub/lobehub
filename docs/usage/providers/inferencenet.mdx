@@ -1,0 +1,36 @@
+---
+title: Using Inference.net in LobeHub
+description: >-
+  Configure Inference.net in LobeHub to run frontier open-weight models including DeepSeek V4.1
+  Flash, Kimi K3.1 Pro, and GLM-5.3 through an OpenAI-compatible API.
+tags:
+  - Inference.net
+  - Provider Configuration
+  - Setup Guide
+---
+
+# Using Inference.net in LobeHub
+
+[Inference.net](https://inference.net) provides an OpenAI-compatible serverless inference API for frontier open-weight models including DeepSeek V4.1 Flash, Kimi K3.1 Pro, GLM-5.3, and Schematron V2 Turbo.
+
+<Steps>
+  ### Create an Inference.net API key
+
+  - Sign in at [inference.net](https://inference.net) and create an API key in your dashboard.
+  - Review available models and pricing at [inference.net/models](https://inference.net/models).
+
+  ### Configure Inference.net in LobeHub
+
+  - Open **Settings -> Provider** and select **Inference.net**.
+  - Paste your API key and click **Check** to verify connectivity.
+  - Leave **API Proxy URL** empty to use the default endpoint `https://api.inference.net/v1`.
+
+  ### Choose a model
+
+  - Popular models are bundled out of the box. Click **Fetch models** to sync the latest model catalog directly from `/v1/models`.
+  - Select an Inference.net model in the model picker to start chatting.
+</Steps>
+
+## Server-side configuration
+
+Administrators can configure Inference.net for all users using `INFERENCENET_API_KEY`, `INFERENCENET_PROXY_URL`, and `INFERENCENET_MODEL_LIST`. See [Model provider environment variables](/docs/self-hosting/environment-variables/model-provider#inferencenet).

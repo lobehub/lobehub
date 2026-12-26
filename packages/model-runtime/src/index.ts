@@ -66,6 +66,7 @@ export { LobeGLMCodingPlanAI } from './providers/glmCodingPlan';
 export { LobeGoogleAI } from './providers/google';
 export * from './providers/google/modelId';
 export { LobeGroq } from './providers/groq';
+export { LobeInferenceNetAI } from './providers/inferencenet';
 export { LobeKimiCodingPlanAI } from './providers/kimiCodingPlan';
 export { LobeLobeBaseAI } from './providers/lobebase';
 export { LobeHubAI } from './providers/lobehub';
