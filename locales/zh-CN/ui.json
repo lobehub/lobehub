@@ -32,6 +32,8 @@
   "messageModal.cancel": "取消",
   "messageModal.confirm": "确认",
   "messageModal.edit": "编辑",
+  "modal.cancel": "取消",
+  "modal.ok": "确定",
   "sideNav.collapse": "折叠侧边栏",
   "sideNav.demoActiveLabel": "启用",
   "sideNav.demoFeatureAutoCollapseDesc": "拖动到阈值以下智能折叠",
