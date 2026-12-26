@@ -25,7 +25,7 @@ export const createGatewayLocalSystemService = (
   readLocalFile: (p) => local.readFile(p),
   readLocalFiles: (p) => local.readFiles(p),
   renameLocalFile: (p) => local.handleRenameFile(p),
-  runCommand: (p) => shell.handleRunCommand(p),
+  runCommand: (p) => shell.handleGatewayRunCommand(p),
   searchLocalFiles: (p) => local.handleLocalFilesSearch(p),
   writeFile: (p) => local.handleWriteFile(p),
 });

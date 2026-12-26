@@ -340,6 +340,7 @@ const mockLocalFileCtr = {
 } as unknown as LocalFileCtr;
 
 const mockShellCommandCtr = {
+  handleGatewayRunCommand: vi.fn().mockResolvedValue({ success: true, stdout: '' }),
   handleGetCommandOutput: vi.fn().mockResolvedValue({ output: '' }),
   handleKillCommand: vi.fn().mockResolvedValue({ success: true }),
   handleRunCommand: vi.fn().mockResolvedValue({ success: true, stdout: '' }),
@@ -1265,7 +1266,7 @@ describe('GatewayConnectionCtr', () => {
       ['editFile', 'handleEditFile', mockLocalFileCtr],
       ['globFiles', 'handleGlobFiles', mockLocalFileCtr],
       ['grepContent', 'handleGrepContent', mockLocalFileCtr],
-      ['runCommand', 'handleRunCommand', mockShellCommandCtr],
+      ['runCommand', 'handleGatewayRunCommand', mockShellCommandCtr],
       ['getCommandOutput', 'handleGetCommandOutput', mockShellCommandCtr],
       ['killCommand', 'handleKillCommand', mockShellCommandCtr],
       // Legacy aliases — older Gateway versions may still send the long form.
