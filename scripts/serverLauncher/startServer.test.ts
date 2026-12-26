@@ -8,16 +8,29 @@ import { describe, expect, it } from 'vitest';
 const launcher = path.join(import.meta.dirname, 'startServer.js');
 
 /** Exercise the real launcher with child processes replaced by deterministic exits. */
-const launch = async (env: Record<string, string>, failure?: { code: number; script: string }) => {
+const launch = async (
+  env: Record<string, string>,
+  failure?: { code: number; script: string },
+  stop?: { script: string; signal: string },
+) => {
   const commands: string[][] = [];
   const exits: number[] = [];
+  const signals: string[][] = [];
+  const spawnOptions: Record<string, unknown>[] = [];
+  const launcherProcess = new EventEmitter();
   const source = await readFile(launcher, 'utf8');
   const modules: Record<string, unknown> = {
     'node:child_process': {
-      spawn: (executable: string, args: string[]) => {
+      spawn: (executable: string, args: string[], options: Record<string, unknown>) => {
         commands.push([executable, ...args]);
-        const child = new EventEmitter();
-        queueMicrotask(() => child.emit('close', args[0] === failure?.script ? failure.code : 0));
+        spawnOptions.push(options);
+        const child = Object.assign(new EventEmitter(), {
+          kill: (signal: string) => signals.push([args[0], signal]),
+        });
+        queueMicrotask(() => {
+          if (stop?.script === args[0]) launcherProcess.emit(stop.signal, stop.signal);
+          child.emit('close', args[0] === failure?.script ? failure.code : 0);
+        });
         return child;
       },
     },
@@ -29,20 +42,20 @@ const launch = async (env: Record<string, string>, failure?: { code: number; scr
     .runInNewContext(source, {
       __dirname: '/app',
       console: { error: () => undefined, log: () => undefined, warn: () => undefined },
-      process: {
+      process: Object.assign(launcherProcess, {
         env,
         exit: (code: number) => {
           exits.push(code);
           throw new Error('launcher exited');
         },
-      },
+      }),
       require: (name: string) =>
         modules[name] ?? { checkDeprecatedAuth: () => undefined, checkGatewayConfig: () => [] },
     })
     .catch((error: Error) => {
       if (error.message !== 'launcher exited') throw error;
     });
-  return { commands, exits };
+  return { commands, exits, launcherProcess, signals, spawnOptions };
 };
 
 describe('Docker startup migrations', () => {
@@ -106,4 +119,35 @@ describe('Docker startup migrations', () => {
       expect(result.exits).toEqual([1]);
     },
   );
+});
+
+describe('Docker stop signals', () => {
+  it.each(['SIGTERM', 'SIGINT'])('forwards %s to the running server', async (signal) => {
+    const script = '/app/dist/standalone.js';
+    const result = await launch({}, undefined, { script, signal });
+    expect(result.signals).toEqual([[script, signal]]);
+    expect(result.launcherProcess.listenerCount(signal)).toBe(0);
+  });
+
+  it.each([
+    ['/app/docker.cjs', ['/app/docker.cjs']],
+    [
+      '/app/fts-search-elasticsearch-reindex.cjs',
+      ['/app/docker.cjs', '/app/fts-search-elasticsearch-reindex.cjs'],
+    ],
+  ])('lets %s finish and exits without starting anything else', async (script, started) => {
+    const result = await launch({ FTS_SEARCH_PROVIDER: 'elasticsearch' }, undefined, {
+      script,
+      signal: 'SIGTERM',
+    });
+    expect(result.commands.map((command) => command[1])).toEqual(started);
+    expect(result.signals).toEqual([]);
+    expect(result.exits).toEqual([0]);
+  });
+
+  it('keeps a terminal interrupt from reaching a child twice', async () => {
+    const result = await launch({ FTS_SEARCH_PROVIDER: 'elasticsearch' });
+    expect(result.spawnOptions).toHaveLength(3);
+    expect(result.spawnOptions.every((options) => options.detached === true)).toBe(true);
+  });
 });

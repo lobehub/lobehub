@@ -120,17 +120,35 @@ ${protocol} ${ip} ${port} ${user} ${pass}
   console.log('-------------------------------------');
 };
 
+let stopRequested = false;
+
 // Function to execute a script with child process spawn
 const runScript = (scriptPath, useProxy = false, args = []) => {
   const command = useProxy
     ? ['/bin/proxychains', '-q', '/bin/node', scriptPath, ...args]
     : ['/bin/node', scriptPath, ...args];
   return new Promise((resolve, reject) => {
-    const process = spawn(command.shift(), command, { stdio: 'inherit' });
-    process.on('error', reject);
-    process.on('close', (code) =>
-      code === 0 ? resolve() : reject(new Error(`🔴 Process exited with code ${code}`)),
-    );
+    // detached: Ctrl+C in a terminal would otherwise reach the child directly and again through
+    // forwardSignal, and the server aborts on a second signal.
+    const child = spawn(command.shift(), command, { detached: true, stdio: 'inherit' });
+
+    // In the container the launcher is PID 1, so `docker stop` signals only the launcher.
+    // Migrations are left to finish: interrupting them can leave a new database half migrated, or
+    // the Elasticsearch migration lock, which never expires, behind.
+    const forwardSignal = (signal) => {
+      stopRequested = true;
+      if (scriptPath === SERVER_SCRIPT_PATH) child.kill(signal);
+    };
+    process.on('SIGTERM', forwardSignal);
+    process.on('SIGINT', forwardSignal);
+
+    child.on('error', reject);
+    child.on('close', (code) => {
+      process.off('SIGTERM', forwardSignal);
+      process.off('SIGINT', forwardSignal);
+      if (code === 0) resolve();
+      else reject(new Error(`🔴 Process exited with code ${code}`));
+    });
   });
 };
 
@@ -163,7 +181,8 @@ const startGateway = async () => {
       console.warn(`⚠️ Gateway: Received status ${res.status}, retrying...`);
     } catch {
       if (i < maxRetries - 1) {
-        await new Promise((r) => setTimeout(r, retryDelay));
+        // unref: a pending retry must not keep the launcher alive after the server has stopped.
+        await new Promise((r) => setTimeout(r, retryDelay).unref());
       }
     }
   }
@@ -278,6 +297,9 @@ const runServer = async () => {
     }
   }
 
+  // Asked to stop during a migration: exit once it is done, without starting anything else.
+  if (stopRequested) process.exit(0);
+
   /** Search indexes must be ready before the application can accept requests. */
   if (migrateElasticsearch) {
     try {
@@ -289,6 +311,7 @@ const runServer = async () => {
       console.error(err);
       process.exit(1);
     }
+    if (stopRequested) process.exit(0);
   }
 
   // Start gateway in background after server is ready
