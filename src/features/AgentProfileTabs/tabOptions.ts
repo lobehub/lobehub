@@ -52,7 +52,7 @@ export const buildAgentProfileTabPath = (agentId: string, tab: AgentProfileTab) 
   urlJoin('/agent', agentId, tab);
 
 const PROFILE_SEGMENTS = [
-  'profile|instruction|knowledge|engine|environment|tools|skills|credentials|opening|graph|inbox',
+  'profile|instruction|knowledge(?:/documents)?|engine|environment|tools|skills|credentials|opening|graph|inbox',
   'mail(?:/[^/]+)?|channel(?:/[^/]+)?|automations|webhook|self-evolving(?:/[^/]+)*',
   'deliveries|statistics|permission|share',
   ...businessAgentProfileTabs,

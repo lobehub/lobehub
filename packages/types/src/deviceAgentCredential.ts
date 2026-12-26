@@ -1,16 +1,18 @@
 /**
  * Provider credentials a server installs on a connected device so the
- * heterogeneous agents there (Claude Code, Codex) run with them instead of a
- * local interactive login. The device-control RPCs `installAgentCredential`,
- * `removeAgentCredential` and `checkAgentCredential` carry these shapes.
+ * heterogeneous agents there (Claude Code, Codex, Antigravity) run with them
+ * instead of a local interactive login. The device-control RPCs
+ * `installAgentCredential`, `removeAgentCredential` and `checkAgentCredential`
+ * carry these shapes.
  */
 
 /** Heterogeneous agents that accept an installed credential. */
-export type DeviceAgentCredentialProvider = 'claude-code' | 'codex';
+export type DeviceAgentCredentialProvider = 'antigravity' | 'claude-code' | 'codex';
 
 export const DEVICE_AGENT_CREDENTIAL_PROVIDERS: readonly DeviceAgentCredentialProvider[] = [
   'claude-code',
   'codex',
+  'antigravity',
 ];
 
 /**
@@ -21,10 +23,13 @@ export const DEVICE_AGENT_CREDENTIAL_PROVIDERS: readonly DeviceAgentCredentialPr
  *   `CLAUDE_CODE_OAUTH_TOKEN`. `expiresAt` is an ISO date; once it passes the
  *   device refuses runs instead of falling back to another login.
  * - `codex-auth-json`: the full contents of a Codex `auth.json`.
+ * - `antigravity-oauth-token`: the full contents of an Antigravity CLI
+ *   `antigravity-oauth-token` JSON file.
  */
 export type DeviceAgentCredentialSecret =
   | { expiresAt: string; token: string; type: 'claude-oauth-token' }
-  | { authJson: string; type: 'codex-auth-json' };
+  | { authJson: string; type: 'codex-auth-json' }
+  | { tokenJson: string; type: 'antigravity-oauth-token' };
 
 /** A Claude Code OAuth token for one run, handed to the CLI as `CLAUDE_CODE_OAUTH_TOKEN`. */
 export interface AgentRunClaudeOAuthSecret {

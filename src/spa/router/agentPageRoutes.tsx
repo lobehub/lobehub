@@ -23,8 +23,6 @@ import {
   agentPermissionRouteMeta,
   agentProfileRouteMeta,
   agentSelfLearningRouteMeta,
-  agentShareRouteMeta,
-  agentShareVisitorTopicRouteMeta,
   agentSkillDetailRouteMeta,
   agentSkillsRouteMeta,
   agentStatisticsRouteMeta,
@@ -57,7 +55,7 @@ const agentResourceLayoutElement = dynamicLayout(
 
 /**
  * The full-page agent surfaces under `/agent/:aid` beside the chat: docs,
- * goals, profile, instruction, knowledge, engine, environment, tools, skills, credentials, channels, topics, deliveries, statistics, share, self-evolving,
+ * goals, profile, instruction, knowledge, engine, environment, tools, skills, credentials, channels, topics, deliveries, statistics, self-evolving,
  * permission and tasks. Mounted by the desktop router under the agent layout
  * and reused by the mobile router (`mobileAgentRoutes.tsx`).
  */
@@ -123,6 +121,16 @@ export const agentPageChildren: RouteObject[] = [
     ),
     handle: { meta: agentKnowledgeRouteMeta },
     path: 'knowledge',
+  },
+  {
+    element: dynamicElement(
+      () => import('@/routes/(main)/agent/knowledge/documents'),
+      'Desktop > Chat > Document Rules',
+    ),
+    handle: { meta: agentKnowledgeRouteMeta },
+    // The page lists the same documents as the docs sidebar.
+    loader: agentDocumentListLoader,
+    path: 'knowledge/documents',
   },
   {
     element: dynamicElement(
@@ -250,30 +258,9 @@ export const agentPageChildren: RouteObject[] = [
     path: 'statistics',
   },
   {
-    element: dynamicElement(
-      () => import('@/routes/(main)/agent/visitor'),
-      'Desktop > Chat > Share Visitors',
-    ),
-    handle: { meta: agentShareVisitorTopicRouteMeta },
-    path: 'visitor',
-  },
-  {
-    element: dynamicElement(
-      () => import('@/routes/(main)/agent/visitor/[topicId]'),
-      'Desktop > Chat > Share Visitor Topic',
-    ),
-    handle: { meta: agentShareVisitorTopicRouteMeta },
-    path: 'visitor/:topicId',
-  },
-  {
     element: <LegacyChannelRunTopicRedirect />,
     handle: LEGACY_REDIRECT_HANDLE,
     path: 'channel-topic/:topicId',
-  },
-  {
-    element: dynamicElement(() => import('@/routes/(main)/agent/share'), 'Desktop > Chat > Share'),
-    handle: { meta: agentShareRouteMeta },
-    path: 'share',
   },
   // Legacy `/agent/:aid/stats` URLs — kept for deep-links.
   {

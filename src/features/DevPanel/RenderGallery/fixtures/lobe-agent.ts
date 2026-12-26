@@ -105,8 +105,8 @@ export default defineFixtures({
         label: 'Many todos',
         pluginState: {
           todos: {
-            items: Array.from({ length: 10 }, (_, i) => ({
-              status: i < 3 ? 'completed' : i < 5 ? 'processing' : 'todo',
+            items: Array.from({ length: 20 }, (_, i) => ({
+              status: i < 11 ? 'completed' : i < 12 ? 'processing' : 'todo',
               text: `Subtask ${i + 1}: prepare fixtures for batch ${i + 1}`,
             })),
           },

@@ -24,7 +24,15 @@ describe('topicListFilterOf', () => {
       topicListFilterOf(
         bucket({ excludeStatuses: ['completed'], excludeTriggers: ['cron'], onlyMine: true }),
       ),
-    ).toEqual({ excludeStatuses: ['completed'], excludeTriggers: ['cron'], onlyMine: true });
+    ).toEqual({
+      excludeStatuses: ['completed'],
+      excludeTriggers: ['cron'],
+      includeChannelTopics: true,
+      onlyMine: true,
+    });
+    expect(topicListFilterOf(bucket({ excludeTriggers: ['channel'] }))).toEqual({
+      excludeTriggers: ['channel'],
+    });
     expect(topicListFilterOf(bucket({ onlyMine: true }))).toEqual({ onlyMine: true });
   });
 });

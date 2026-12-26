@@ -16,7 +16,6 @@ export type LabStage = 'alpha' | 'beta';
 type LabFeatureI18nKey =
   | 'agentGraphConfig'
   | 'agentIdentity'
-  | 'artifactDeployment'
   | 'claudeCodeSdk'
   | 'codexAppServer'
   | 'desktopSplitView'
@@ -24,15 +23,13 @@ type LabFeatureI18nKey =
   | 'deviceTunnel'
   | 'evalCapture'
   | 'imessage'
-  | 'nightlyReview'
-  | 'oauthApps'
   | 'pageCollab'
   | 'projects'
   | 'selfLearning'
   | 'topicBugReport';
 
 /** Locale key stems that also carry a `features.${stem}.note` line */
-type LabFeatureNoteI18nKey = 'nightlyReview' | 'selfLearning';
+type LabFeatureNoteI18nKey = 'selfLearning';
 
 export interface LabFeatureItem {
   /**
@@ -87,15 +84,6 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     stage: 'alpha',
   },
   {
-    // Needs the nightly cron, which only the cloud deployment runs.
-    businessOnly: true,
-    flag: 'enableNightlyReview',
-    i18nKey: 'nightlyReview',
-    noteI18nKey: 'nightlyReview',
-    searchKeywords: ['nightly review', 'self-evolving', 'skills', 'workflow'],
-    stage: 'beta',
-  },
-  {
     flag: 'enableEvalCapture',
     i18nKey: 'evalCapture',
     searchKeywords: ['eval', 'test case', 'capture', 'regression', 'benchmark'],
@@ -119,18 +107,6 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     i18nKey: 'projects',
     searchKeywords: ['project', 'workspace'],
     stage: 'alpha',
-  },
-  {
-    flag: 'enableOAuthApps',
-    i18nKey: 'oauthApps',
-    searchKeywords: ['oauth', 'oauth apps'],
-    stage: 'beta',
-  },
-  {
-    flag: 'enableArtifactDeployment',
-    i18nKey: 'artifactDeployment',
-    searchKeywords: ['artifact', 'deploy', 'publish'],
-    stage: 'beta',
   },
   {
     businessOnly: true,

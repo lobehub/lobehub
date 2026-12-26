@@ -1,5 +1,5 @@
 {
-  "id": "9d56b9e4-6581-4268-9273-e536a23558d9",
+  "id": "ba720055-bb0d-4a38-a7e5-7ca314f37e60",
   "prevId": "5c22915d-3989-457b-8148-2da860710b01",
   "version": "7",
   "dialect": "postgresql",
@@ -42306,81 +42306,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.video_frame_embeddings": {
-      "name": "video_frame_embeddings",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "chunk_id": {
-          "name": "chunk_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "model": {
-          "name": "model",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "embedding": {
-          "name": "embedding",
-          "type": "vector(768)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "video_frame_embeddings_chunk_id_unique": {
-          "name": "video_frame_embeddings_chunk_id_unique",
-          "columns": [
-            {
-              "expression": "chunk_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "video_frame_embeddings_chunk_id_chunks_id_fk": {
-          "name": "video_frame_embeddings_chunk_id_chunks_id_fk",
-          "tableFrom": "video_frame_embeddings",
-          "tableTo": "chunks",
-          "columnsFrom": [
-            "chunk_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.rag_eval_dataset_records": {
       "name": "rag_eval_dataset_records",
       "schema": "",
@@ -48762,6 +48687,12 @@
           "primaryKey": false,
           "notNull": false,
           "default": "'{}'::jsonb"
+        },
+        "credential_allowance": {
+          "name": "credential_allowance",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "error": {
           "name": "error",

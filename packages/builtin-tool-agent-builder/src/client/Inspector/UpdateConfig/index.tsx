@@ -1,18 +1,11 @@
 'use client';
 
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { cx } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
-import { Check } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { highlightTextStyles, inspectorTextStyles, shinyTextStyles } from '@/styles';
-
 import type { UpdateAgentConfigParams, UpdateConfigState } from '../../../types';
-
-const styles = stylex.create({ statusIcon: { marginBlockEnd: '-2px', marginInlineStart: '4px' } });
 
 export const UpdateConfigInspector = memo<
   BuiltinInspectorProps<UpdateAgentConfigParams, UpdateConfigState>
@@ -55,37 +48,12 @@ export const UpdateConfigInspector = memo<
     return fields.length > 0 ? fields.join(', ') : '';
   }, [togglePlugin, config, meta, pluginState, t]);
 
-  // Initial streaming state
-  if (isArgumentsStreaming && !displayText) {
-    return (
-      <div className={inspectorTextStyles.root}>
-        <span className={shinyTextStyles.shinyText}>
-          {t('builtins.builtin-agent-builder.apiName.updateConfig')}
-        </span>
-      </div>
-    );
-  }
-
-  const isSuccess = pluginState?.success;
-
   return (
-    <div className={inspectorTextStyles.root}>
-      <span className={cx((isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText)}>
-        {t('builtins.builtin-agent-builder.apiName.updateConfig')}
-      </span>
-      {displayText && (
-        <>
-          :<span className={highlightTextStyles.primary}>{displayText}</span>
-        </>
-      )}
-      {!isLoading && isSuccess && (
-        <Check
-          className={stylex.props(styles.statusIcon).className}
-          color={cssVar.colorSuccess}
-          size="1em"
-        />
-      )}
-    </div>
+    <InspectorRow
+      active={isArgumentsStreaming || isLoading}
+      subject={displayText}
+      title={t('builtins.builtin-agent-builder.apiName.updateConfig')}
+    />
   );
 });
 

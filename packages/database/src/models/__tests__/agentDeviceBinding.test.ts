@@ -249,6 +249,75 @@ describe('AgentModel workspace device binding', () => {
     });
   });
 
+  describe('fixed agent whose device left the workspace', () => {
+    const privateDeviceId = 'workspace-private-device';
+
+    const createAgentWithLostDevice = async (lose: 'private' | 'removed') => {
+      const wsModel = new AgentModel(serverDB, userId, wsId);
+      const agent = await wsModel.create({
+        agencyConfig: {
+          boundDeviceId: workspaceDeviceId,
+          executionTarget: 'device',
+          executionTargetSelectionPolicy: 'fixed',
+          heterogeneousProvider: { command: 'claude', type: 'claude-code' },
+        },
+        provider: 'claude-code',
+        title: 'Fixed WS agent',
+        visibility: 'public',
+      });
+      const device = eq(devices.deviceId, workspaceDeviceId);
+      if (lose === 'removed') await serverDB.delete(devices).where(device);
+      else await serverDB.update(devices).set({ visibility: 'private' }).where(device);
+      return { agent, wsModel };
+    };
+
+    it.each(['private', 'removed'] as const)(
+      'still switches the engine when the device is %s',
+      async (lose) => {
+        const { agent, wsModel } = await createAgentWithLostDevice(lose);
+
+        await wsModel.updateConfig(agent.id, {
+          agencyConfig: { heterogeneousProvider: null },
+          model: 'deepseek-v4-flash',
+          provider: 'deepseek',
+        } as unknown as Parameters<AgentModel['updateConfig']>[1]);
+
+        const stored = await serverDB.query.agents.findFirst({ where: eq(agents.id, agent.id) });
+        expect(stored?.provider).toBe('deepseek');
+        expect(stored?.agencyConfig?.heterogeneousProvider).toBeFalsy();
+        expect(stored?.agencyConfig?.boundDeviceId).toBe(workspaceDeviceId);
+      },
+    );
+
+    it('still rejects moving it to another device that is not public', async () => {
+      const { agent, wsModel } = await createAgentWithLostDevice('removed');
+      await serverDB.insert(devices).values({
+        deviceId: privateDeviceId,
+        identitySource: 'machine-id',
+        userId,
+        visibility: 'private',
+        workspaceId: wsId,
+      });
+
+      await expect(
+        wsModel.updateConfig(agent.id, { agencyConfig: { boundDeviceId: privateDeviceId } }),
+      ).rejects.toThrow(/requires a public device/);
+    });
+
+    it('still rejects fixing a member-selectable agent on it', async () => {
+      const { agent, wsModel } = await createAgentWithLostDevice('removed');
+      await wsModel.updateConfig(agent.id, {
+        agencyConfig: { executionTargetSelectionPolicy: 'member' },
+      });
+
+      await expect(
+        wsModel.updateConfig(agent.id, {
+          agencyConfig: { executionTargetSelectionPolicy: 'fixed' },
+        }),
+      ).rejects.toThrow(/requires a public device/);
+    });
+  });
+
   describe('private fixed agent (T-14315)', () => {
     const privateDeviceId = 'workspace-private-device';
 

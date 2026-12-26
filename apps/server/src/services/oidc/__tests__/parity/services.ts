@@ -34,6 +34,8 @@ export const startServices = async (
   const port = await freePort();
   const main = await startMainService(database.db, {
     ...env,
+    // It gets the public keys from the service.
+    JWKS_KEY: undefined,
     INTERNAL_RPC_PORT: '3313',
     INTERNAL_RPC_TOKENS: `oidc=${HOST_TOKEN}`,
     OIDC_SERVICE_TOKEN: SERVICE_TOKEN,

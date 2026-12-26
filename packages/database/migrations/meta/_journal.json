@@ -1845,8 +1845,15 @@
     {
       "idx": 263,
       "version": "7",
-      "when": 1798265509499,
-      "tag": "0263_video_frame_embeddings",
+      "when": 1798273723068,
+      "tag": "0263_task_credential_allowance",
+      "breakpoints": true
+    },
+    {
+      "idx": 264,
+      "version": "7",
+      "when": 1798279270546,
+      "tag": "0264_video_frame_embeddings",
       "breakpoints": true
     }
   ],

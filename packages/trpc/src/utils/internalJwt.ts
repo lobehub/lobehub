@@ -77,7 +77,7 @@ export interface HeteroOperationJwtClaims {
 }
 
 const verifyJwt = async (token: string, options: JWTVerifyOptions) =>
-  verifyWithKeys(token, await getVerificationKeys(), options);
+  verifyWithKeys(token, await getVerificationKeys(token), options);
 
 let reused: { expiresAt: number; issuedAt: number; token: string } | undefined;
 

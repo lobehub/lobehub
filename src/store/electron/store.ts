@@ -15,6 +15,8 @@ import { type RecentPagesAction } from './actions/recentPages';
 import { createRecentPagesSlice } from './actions/recentPages';
 import { type ElectronSettingsAction } from './actions/settings';
 import { settingsSlice } from './actions/settings';
+import { type ElectronSkillSyncAction } from './actions/skillSync';
+import { skillSyncSlice } from './actions/skillSync';
 import { type ElectronRemoteServerAction } from './actions/sync';
 import { remoteSyncSlice } from './actions/sync';
 import { type TabPagesAction } from './actions/tabPages';
@@ -31,6 +33,7 @@ export interface ElectronStore
     ElectronAppAction,
     ElectronGatewayAction,
     ElectronSettingsAction,
+    ElectronSkillSyncAction,
     CurrentRouteMetaAction,
     RecentPagesAction,
     TabPagesAction {
@@ -41,6 +44,7 @@ type ElectronStoreAction = ElectronRemoteServerAction &
   ElectronAppAction &
   ElectronGatewayAction &
   ElectronSettingsAction &
+  ElectronSkillSyncAction &
   CurrentRouteMetaAction &
   RecentPagesAction &
   TabPagesAction;
@@ -54,6 +58,7 @@ const createStore: StateCreator<ElectronStore, [['zustand/devtools', never]]> = 
     createElectronAppSlice(...parameters),
     gatewaySlice(...parameters),
     settingsSlice(...parameters),
+    skillSyncSlice(...parameters),
     createCurrentRouteMetaSlice(...parameters),
     createRecentPagesSlice(...parameters),
     createTabPagesSlice(...parameters),
