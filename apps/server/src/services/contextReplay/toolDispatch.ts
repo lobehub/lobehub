@@ -23,6 +23,11 @@ import {
 interface ToolPolicyContext {
   agentId: string;
   db: LobeChatDatabase;
+  /**
+   * Set by a server run checking its own topic, which was authorized when the run started. A run
+   * that answers someone else as the agent's owner works on a topic tagged with the asker, which
+   * the owner's own reads leave out. A client's check never sets it.
+   */
   includeShareVisitor?: boolean;
   isolatedVisitorUserId?: string;
   /**

@@ -894,6 +894,18 @@ describe('AgentService', () => {
       return { mockAgentModel, service: new AgentService(mockDb, mockUserId) };
     };
 
+    it('refuses a speaking style over the limit instead of storing it', async () => {
+      const { mockAgentModel, service } = createPromptService();
+
+      await expect(
+        service.updateAgentConfig('agent-1', { chatConfig: { speakingStyle: 'x'.repeat(501) } }),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST', message: expect.stringContaining('500') });
+      expect(mockAgentModel.updateConfig).not.toHaveBeenCalled();
+
+      await service.updateAgentConfig('agent-1', { chatConfig: { speakingStyle: '短句' } });
+      expect(mockAgentModel.updateConfig).toHaveBeenCalled();
+    });
+
     it('clears stale editorData when only systemRole is written', async () => {
       const { mockAgentModel, service } = createPromptService();
 

@@ -40,6 +40,7 @@ import {
   logDeviceToolAudit,
 } from '@/server/services/aiAgent/deviceToolAudit';
 import { assertCurrentToolDispatch } from '@/server/services/contextReplay/toolDispatch';
+import type { ToolExecutionContext } from '@/server/services/toolExecution/types';
 import { resolveRunWorkAccessScope } from '@/server/services/workRegistration';
 
 import { parkAsyncShell } from '../asyncShellPark';
@@ -208,7 +209,7 @@ export class ServerToolTransport implements ToolTransport {
           expectedDeviceId: resolveRunActiveDeviceId(context.state),
           expectedBinding: context.state.binding?.executionBinding,
           grantedToolIds,
-          includeShareVisitor: !!this.ctx.agentShareVisitor,
+          includeShareVisitor: true,
           isolatedVisitorUserId: context.state.principal?.actor?.isolatedVisitorUserId,
         });
       let toolCallMocked = false;
@@ -301,7 +302,7 @@ export class ServerToolTransport implements ToolTransport {
           args: context.parsedArgs,
           manifest: context.effectiveManifestMap[chatToolPayload.identifier],
         });
-        const agentVisibility = await this.resolveAgentVisibility(context);
+        const { agentVisibility, answersSomeoneElse } = await this.resolveAgentAccess(context);
 
         // Re-checked after the visibility await for the same reason as above:
         // every await between entry and launch reopens the cancellation window.
@@ -340,6 +341,7 @@ export class ServerToolTransport implements ToolTransport {
               isolatedVisitorUserId: context.state.principal?.actor?.isolatedVisitorUserId,
               billingAgentId: this.ctx.billingAgentId,
               ...(agentVisibility !== undefined && { agentVisibility }),
+              ...(answersSomeoneElse && { answersSomeoneElse }),
               // Assistant message owning this tool call (≠ source user message).
               assistantMessageId: context.parentMessageId,
               // Who in the IM conversation asked for this run; tools that act for the owner
@@ -630,22 +632,33 @@ export class ServerToolTransport implements ToolTransport {
       .catch(() => {});
   }
 
-  private async resolveAgentVisibility(context: ToolRunContext) {
-    if (context.mode !== 'single') return undefined;
-
+  private async resolveAgentAccess(
+    context: ToolRunContext,
+  ): Promise<Pick<ToolExecutionContext, 'agentVisibility' | 'answersSomeoneElse'>> {
+    const single = context.mode === 'single';
     const agentId = context.state.origin?.agentId;
     const workspaceId = context.state.origin?.workspaceId ?? this.ctx.workspaceId;
-    if (!agentId || !this.ctx.serverDB || !this.ctx.userId) return null;
+    if (!agentId || !this.ctx.serverDB || !this.ctx.userId)
+      return single ? { agentVisibility: null } : {};
 
     try {
       const agentModel = new AgentModel(this.ctx.serverDB, this.ctx.userId, workspaceId);
-      return await agentModel.getAgentVisibility(agentId);
+      if (this.ctx.agentShareVisitor)
+        return single ? { agentVisibility: await agentModel.getAgentVisibility(agentId) } : {};
+      const { answersSomeoneElse, visibility } = await agentModel.getRunAgentAccess(
+        agentId,
+        context.state.origin?.topicId,
+      );
+      // Parallel calls carry it only where the asker is not the run's own user.
+      return single || answersSomeoneElse
+        ? { agentVisibility: visibility, answersSomeoneElse }
+        : {};
     } catch (error) {
       log(
         `[${this.ctx.operationId}:${this.ctx.stepIndex}] Failed to resolve agent visibility: %O`,
         error,
       );
-      return null;
+      return single ? { agentVisibility: null } : {};
     }
   }
 }

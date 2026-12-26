@@ -1162,7 +1162,7 @@ export const skillsRuntime: ServerRuntimeRegistration = {
       sandboxSpecification: sandbox.specification,
       sandboxWorkingDir: sandbox.workingDir,
       serverDB: context.serverDB,
-      shareVisitorBlocked: !!context.agentShareVisitor,
+      shareVisitorBlocked: !!context.agentShareVisitor || !!context.answersSomeoneElse,
       skillModel,
       topicId: context.topicId,
       userId: context.userId,

@@ -232,6 +232,7 @@ export interface BotWakeRecorderOptions {
   identity?: () => Promise<{
     agentDescription?: string;
     agentName?: string;
+    agentSpeakingStyle?: string;
     agentTitle?: string;
     ownerNames?: readonly string[];
   }>;
@@ -547,6 +548,7 @@ export const createBotWakeRecorder = (options: BotWakeRecorderOptions): BotWakeR
       identity.agentDescription ||
       identity.agentName ||
       identity.agentTitle ||
+      identity.agentSpeakingStyle ||
       identity.ownerNames?.length
     );
     if (botNames.length === 0 && !lines && !hasIdentity) return;
@@ -575,10 +577,14 @@ export const createBotWakeRecorder = (options: BotWakeRecorderOptions): BotWakeR
 
     return {
       agent:
-        identity.agentName || identity.agentTitle || identity.agentDescription
+        identity.agentName ||
+        identity.agentTitle ||
+        identity.agentDescription ||
+        identity.agentSpeakingStyle
           ? {
               description: identity.agentDescription,
               name: identity.agentName,
+              speakingStyle: identity.agentSpeakingStyle,
               title: identity.agentTitle,
             }
           : undefined,

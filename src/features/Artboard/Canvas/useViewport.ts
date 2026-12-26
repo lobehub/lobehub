@@ -226,6 +226,13 @@ export const useViewport = (
     if (d && !d.moved && !d.onItem) onBackgroundClick();
   };
 
+  // Ctrl+click and a long press open a menu mid-press, and the release then lands on
+  // the menu: end the drag here, or the canvas keeps following the pointer.
+  const onContextMenu = () => {
+    drag.current = null;
+    setPanning(false);
+  };
+
   const onClickCapture = (e: { stopPropagation: () => void }) => {
     if (!suppressClick.current) return;
     suppressClick.current = false;
@@ -237,6 +244,7 @@ export const useViewport = (
     flying,
     handlers: {
       onClickCapture,
+      onContextMenu,
       onPointerCancel: onPointerUp,
       onPointerDown,
       onPointerMove,

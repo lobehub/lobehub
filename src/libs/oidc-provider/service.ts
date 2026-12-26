@@ -17,7 +17,7 @@ const targetAt = (baseUrl?: string) => {
 export const oidcServiceTarget = () => targetAt(authEnv.OIDC_SERVICE_URL);
 
 /** Where internal tokens and the keys for them come from. A deployment can use only this part. */
-export const tokenServiceTarget = () =>
+const tokenServiceTarget = () =>
   targetAt(authEnv.OIDC_TOKEN_SERVICE_URL ?? authEnv.OIDC_SERVICE_URL);
 
 const clients = new Map<string, Client<DescService>>();

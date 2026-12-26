@@ -12,7 +12,7 @@ import {
 
 import { authEnv } from '@/envs/auth';
 
-import { oidcServiceClient, tokenServiceTarget } from './service';
+import { oidcServiceClient } from './service';
 import { TokenKeysUnavailableError } from './tokenKeysError';
 
 const isRsaSigningKey = (key: JWK): key is JWK_RSA_Public =>
@@ -147,7 +147,7 @@ const refreshServedKeys = () => {
  * Tries until it succeeds. The keys stay, so there is nothing to wait for later.
  */
 export const waitForVerificationKeys = async () => {
-  if (!tokenServiceTarget()) return;
+  if (!oidcServiceClient(TokenService)) return;
   for (;;) {
     refreshServedKeys();
     await loading;
@@ -195,7 +195,7 @@ const getServedKeys = async (token: string) => {
  */
 export const getVerificationKeys = async (token: string) => {
   if (authEnv.OIDC_SERVICE_URL) return getServedKeys(token);
-  if (!tokenServiceTarget()) return getConfiguredKeys();
+  if (!oidcServiceClient(TokenService)) return getConfiguredKeys();
 
   const own = await getConfiguredKeys();
   const { kid } = peek(token);

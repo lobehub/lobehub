@@ -21,6 +21,12 @@ vi.mock('@/store/tool', () => ({
   getToolStoreState: () => ({ refreshAgentSkills }),
 }));
 
+const refreshAgentConfig = vi.hoisted(() => vi.fn());
+
+vi.mock('@/store/agent', () => ({
+  getAgentStoreState: () => ({ internal_refreshAgentConfig: refreshAgentConfig }),
+}));
+
 const AGENT_ID = 'agent-1';
 const skill = {
   description: 'Builds the weekly report',
@@ -45,6 +51,7 @@ beforeEach(() => {
   vi.restoreAllMocks();
   refreshAgentSkills.mockReset();
   refreshAgentSkills.mockResolvedValue(undefined);
+  refreshAgentConfig.mockReset();
   useAgentOwnedSkillStore.setState(initialState, true);
 });
 
@@ -88,6 +95,34 @@ describe('agentOwnedSkillActions.promoteSkill', () => {
     expect(list).not.toHaveBeenCalled();
     expect(refreshAgentSkills).not.toHaveBeenCalled();
     expect(useAgentOwnedSkillStore.getState().promotingSkillIds).toEqual([]);
+  });
+});
+
+describe('agentOwnedSkillActions.moveSkillToAgent', () => {
+  const params = { agentId: AGENT_ID, skillId: skill.id };
+
+  it('shows the skill on the agent and re-reads the library and the agent config', async () => {
+    const move = vi
+      .spyOn(agentSkillService, 'moveToAgentOwned')
+      .mockResolvedValue({ id: skill.id, identifier: skill.identifier, name: skill.name });
+    vi.spyOn(agentSkillService, 'listAgentOwned').mockResolvedValue([skill] as never);
+
+    await act(() => agentOwnedSkillActions.moveSkillToAgent(params));
+
+    expect(move).toHaveBeenCalledWith({ agentId: AGENT_ID, id: skill.id });
+    expect(refreshAgentSkills).toHaveBeenCalled();
+    expect(refreshAgentConfig).toHaveBeenCalledWith(AGENT_ID);
+    expect(
+      agentOwnedSkillSelectors.getSkillList(AGENT_ID)(useAgentOwnedSkillStore.getState()),
+    ).toEqual([skill]);
+  });
+
+  it('rethrows a refusal and refreshes nothing', async () => {
+    vi.spyOn(agentSkillService, 'moveToAgentOwned').mockRejectedValue(new Error('in use'));
+
+    await expect(agentOwnedSkillActions.moveSkillToAgent(params)).rejects.toThrow('in use');
+    expect(refreshAgentSkills).not.toHaveBeenCalled();
+    expect(refreshAgentConfig).not.toHaveBeenCalled();
   });
 });
 

@@ -111,4 +111,27 @@ describe('heterogeneous message errors', () => {
       expect(result).toEqual({ agentType: 'claude-code', kind });
     }
   });
+
+  it('recovers Antigravity relay 5-hour and weekly quota errors with ISO reset timestamps', () => {
+    const result = normalizeHeterogeneousMessageError(
+      {
+        message: "You've hit your 5-hour limit · resets 2026-12-26T20:00:00Z",
+        type: 'AgentRuntimeError',
+      },
+      'antigravity',
+    );
+    expect(result).toMatchObject({
+      body: {
+        agentType: 'antigravity',
+        code: 'rate_limit',
+        details: { kind: 'usage_limit' },
+        rateLimitInfo: {
+          rateLimitType: 'five_hour',
+          resetsAt: Math.floor(Date.parse('2026-12-26T20:00:00Z') / 1000),
+          status: 'rejected',
+        },
+      },
+      errorRef: 'H2001',
+    });
+  });
 });

@@ -14,7 +14,7 @@ const createInspector = (apiName: ArtboardApiNameType) => {
   const Inspector = memo<Props>((props) => {
     const { t } = useTranslation('plugin');
     const args = { ...props.partialArgs, ...props.args };
-    const subject = props.pluginState?.title ?? args.title ?? args.id;
+    const subject = args.path ?? props.pluginState?.title ?? args.title ?? args.id;
     const busy = !!(props.isArgumentsStreaming || props.isLoading);
 
     return (

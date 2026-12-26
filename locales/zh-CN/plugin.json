@@ -1430,6 +1430,7 @@
   "toolResult.agent.openingQuestions": "开场问题",
   "toolResult.agent.plugins": "工具",
   "toolResult.agent.provider": "服务商",
+  "toolResult.agent.speakingStyle": "说话方式",
   "toolResult.agent.systemRole": "系统提示词",
   "toolResult.agent.tags": "标签",
   "toolResult.agent.title": "名称",

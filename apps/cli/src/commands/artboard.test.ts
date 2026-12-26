@@ -253,14 +253,28 @@ describe('lh artboard', () => {
     write.mockRestore();
   });
 
-  it('refuses to print a binary file', async () => {
+  it('saves a binary file with --output', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'artboard-read-'));
+    const target = path.join(dir, 'a.png');
+    readFile.mockResolvedValue({
+      base64: 'iVBORw==',
+      contentType: 'image/png',
+      path: 'shots/a.png',
+    });
+    await run(['artboard', 'files', 'read', 'art_8f2k', 'shots/a.png', '--output', target]);
+
+    expect(fs.readFileSync(target)).toEqual(Buffer.from([137, 80, 78, 71]));
+    fs.rmSync(dir, { force: true, recursive: true });
+  });
+
+  it('refuses to print a binary file and names the way to save it', async () => {
     readFile.mockResolvedValue({
       base64: 'iVBORw==',
       contentType: 'image/png',
       path: 'shots/a.png',
     });
     await expect(run(['artboard', 'files', 'read', 'art_8f2k', 'shots/a.png'])).rejects.toThrow(
-      'shots/a.png is binary',
+      'shots/a.png is binary (image/png): save it with --output <file>',
     );
   });
 

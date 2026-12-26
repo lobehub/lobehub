@@ -23,6 +23,7 @@ import { useChatStore } from '@/store/chat';
 import { dispatchNonHeteroSubAgent } from '@/store/chat/slices/agentRun/actions/dispatch/nonHeteroSubAgentDispatcher';
 import { dbMessageSelectors } from '@/store/chat/slices/message/selectors';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
+import { getHomeStoreState } from '@/store/home';
 
 import {
   AgentManagementApiName,
@@ -45,6 +46,14 @@ const CONFIG_WRITE_APIS = new Set<string>([
   AgentManagementApiName.installPlugin,
   AgentManagementApiName.updateAgent,
   AgentManagementApiName.updatePrompt,
+]);
+
+// Write APIs that add, remove or rename a row of the agent lists (sidebar, switcher, pickers).
+const LIST_WRITE_APIS = new Set<string>([
+  AgentManagementApiName.createAgent,
+  AgentManagementApiName.deleteAgent,
+  AgentManagementApiName.duplicateAgent,
+  AgentManagementApiName.updateAgent,
 ]);
 
 const runtime = new AgentManagerRuntime({
@@ -280,11 +289,17 @@ class AgentManagementExecutor extends BaseExecutor<typeof AgentManagementApiName
   // ==================== Hooks ====================
 
   onAfterCall = async ({ apiName, params, result }: ToolAfterCallContext): Promise<void> => {
-    if (!result.success || !CONFIG_WRITE_APIS.has(apiName)) return;
+    if (!result.success) return;
 
-    // The server runtime writes the agent without touching this client's store.
-    const agentId = pickNonEmptyString(toRecord(params)?.agentId);
-    if (agentId) await getAgentStoreState().internal_refreshAgentConfig(agentId);
+    // The server runtime writes the agent without touching this client's stores.
+    // The config and the lists are separate copies, and both carry the name and avatar.
+    const agentId = CONFIG_WRITE_APIS.has(apiName)
+      ? pickNonEmptyString(toRecord(params)?.agentId)
+      : undefined;
+    await Promise.all([
+      agentId && getAgentStoreState().internal_refreshAgentConfig(agentId),
+      LIST_WRITE_APIS.has(apiName) && getHomeStoreState().refreshAgentList(),
+    ]);
   };
 }
 

@@ -44,6 +44,9 @@ const fetchModes = async (): Promise<AssistantModes> => {
 export const useAssistantModes = () =>
   useClientDataSWR(ASSISTANT_MODES_SWR_KEY, fetchModes, { dedupingInterval: 2000 }).data;
 
+/** After the server changed what an assistant has on by itself. */
+export const refreshAssistantModes = () => mutate(ASSISTANT_MODES_SWR_KEY);
+
 /** Every assistant's own skills that I can see. */
 export const useOwnSkills = () =>
   useClientDataSWR(
