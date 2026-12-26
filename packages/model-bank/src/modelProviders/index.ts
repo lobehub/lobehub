@@ -52,6 +52,7 @@ import ModelScopeProvider from './modelscope';
 import MoonshotProvider from './moonshot';
 import NebiusProvider from './nebius';
 import NewAPIProvider from './newapi';
+import NexRouteProvider from './nexroute';
 import NovitaProvider from './novita';
 import NvidiaProvider from './nvidia';
 import OllamaProvider from './ollama';
@@ -241,6 +242,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   MagpieProvider,
   StreamLakeProvider,
   AntGroupProvider,
+  NexRouteProvider,
 ];
 
 // Business builds serve hosted models through LobeHub; LobeBase is for self-hosted deployments.
@@ -378,6 +380,7 @@ export { default as ModelScopeProviderCard } from './modelscope';
 export { default as MoonshotProviderCard } from './moonshot';
 export { default as NebiusProviderCard } from './nebius';
 export { default as NewAPIProviderCard } from './newapi';
+export { default as NexRouteProviderCard } from './nexroute';
 export { default as NovitaProviderCard } from './novita';
 export { default as NvidiaProviderCard } from './nvidia';
 export { default as OllamaProviderCard } from './ollama';
