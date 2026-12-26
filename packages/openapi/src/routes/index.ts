@@ -23,7 +23,6 @@ import ImRoutes from './im.route';
 import ImagesRoutes from './images.route';
 import ImportsRoutes from './imports.route';
 import KnowledgeBasesRoutes from './knowledge-bases.route';
-import McpRoutes from './mcp.route';
 import McpServersRoutes from './mcp-servers.route';
 import MemoriesRoutes from './memories.route';
 import MessageTranslationsRoutes from './message-translations.route';
@@ -79,7 +78,6 @@ export default {
   'im': ImRoutes,
   'imports': ImportsRoutes,
   'knowledge-bases': KnowledgeBasesRoutes,
-  'mcp': McpRoutes,
   'mcp-servers': McpServersRoutes,
   'memories': MemoriesRoutes,
   'message-translations': MessageTranslationsRoutes,

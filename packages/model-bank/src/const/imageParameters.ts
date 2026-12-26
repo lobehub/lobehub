@@ -16,8 +16,16 @@ const NANO_BANANA_ASPECT_RATIOS = [
 
 const NANO_BANANA_2_ASPECT_RATIOS = [...NANO_BANANA_ASPECT_RATIOS, '1:4', '4:1', '1:8', '8:1'];
 
+// OpenAI /v1/images/edits accepts up to 16 input images for gpt-image-* models.
+// https://platform.openai.com/docs/api-reference/images/createEdit
+const GPT_IMAGE_MAX_REFERENCE_IMAGES = 16;
+
 export const gptImage1Schema: ModelParamsSchema = {
-  imageUrls: { default: [], maxCount: 1, maxFileSize: 5 * 1024 * 1024 },
+  imageUrls: {
+    default: [],
+    maxCount: GPT_IMAGE_MAX_REFERENCE_IMAGES,
+    maxFileSize: 5 * 1024 * 1024,
+  },
   prompt: { default: '' },
   size: {
     default: 'auto',
@@ -26,7 +34,11 @@ export const gptImage1Schema: ModelParamsSchema = {
 };
 
 export const gptImage2Schema: ModelParamsSchema = {
-  imageUrls: { default: [], maxCount: 1, maxFileSize: 5 * 1024 * 1024 },
+  imageUrls: {
+    default: [],
+    maxCount: GPT_IMAGE_MAX_REFERENCE_IMAGES,
+    maxFileSize: 5 * 1024 * 1024,
+  },
   prompt: { default: '' },
   size: {
     default: 'auto',

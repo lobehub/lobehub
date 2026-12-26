@@ -1,3 +1,4 @@
+import { AgentDocumentsIdentifier, LibraryManifest } from '@lobechat/builtin-tool-agent-documents';
 import { eq } from 'drizzle-orm';
 import { afterEach, expect, it, vi } from 'vitest';
 
@@ -11,6 +12,34 @@ const userId = 'fresh-tool-policy';
 afterEach(async () => {
   await db.delete(users).where(eq(users.id, userId));
 });
+
+it('requires the same visitor and personal agent when rechecking the live topic', async () => {
+  const agentId = 'policy-agent';
+  const topicId = 'policy-topic';
+  const isolatedVisitorUserId = 'visitor';
+  await db.insert(users).values({ id: userId });
+  await db.insert(agents).values([
+    { id: agentId, userId },
+    { id: 'other-agent', userId },
+  ]);
+  await db.insert(topics).values({ agentId, id: topicId, senderId: isolatedVisitorUserId, userId });
+  const call = { agentId, db, isolatedVisitorUserId, topicId, userId };
+  await expect(getCurrentExecutionBinding(call)).resolves.toBeDefined();
+  for (const tool of [
+    { apiName: 'search', identifier: 'lobe-web-browsing' },
+    { apiName: 'listChannels', identifier: 'lobe-channel' },
+  ]) {
+    await expect(assertCurrentToolDispatch({ ...call, ...tool })).rejects.toThrow(
+      /unavailable to this visitor/i,
+    );
+  }
+  await expect(getCurrentExecutionBinding({ ...call, agentId: 'other-agent' })).rejects.toThrow(
+    /no longer available/i,
+  );
+  await db.update(topics).set({ senderId: 'other-visitor' }).where(eq(topics.id, topicId));
+  await expect(getCurrentExecutionBinding(call)).rejects.toThrow(/no longer available/i);
+});
+
 it('reads current policy on every call and blocks a previously permitted builtin', async () => {
   await db.insert(users).values({ id: userId });
   await db.insert(agents).values({ id: 'policy-agent', userId });
@@ -251,4 +280,20 @@ it('an unset target switched to "none" mid-run refuses execution', async () => {
       expectedDeviceId: 'pc',
     }),
   ).rejects.toThrow(/from the default to "none"/);
+});
+
+it('runs every API of the documents tool that also covers the knowledge bases', async () => {
+  await db.insert(users).values({ id: userId });
+  await db.insert(agents).values({ id: 'policy-agent', userId });
+  const call = (apiName: string) =>
+    assertCurrentToolDispatch({
+      agentId: 'policy-agent',
+      apiName,
+      db,
+      identifier: AgentDocumentsIdentifier,
+      userId,
+    });
+
+  for (const { name } of LibraryManifest.api) await expect(call(name)).resolves.toBeUndefined();
+  await expect(call('viewKnowledgeBase')).rejects.toThrow('Tool API is no longer available');
 });

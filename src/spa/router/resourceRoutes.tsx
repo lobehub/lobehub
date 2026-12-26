@@ -11,7 +11,7 @@ import {
   ImageIcon,
   LibraryBigIcon,
   Mic2,
-  ServerIcon,
+  PaperclipIcon,
   SquarePlay,
 } from 'lucide-react';
 import type { RouteObject } from 'react-router';
@@ -81,19 +81,16 @@ export const resourceRoute: RouteObject = {
         },
         ...BusinessResourceRoutes,
         ...resourceDriveRoutes,
-        // The cloud sandbox's drives, beside the file drive (moved out of settings).
+        // Legacy /resource/sandbox-storage: kept as a static segment so it does
+        // not tie with `/:workspaceSlug/*` on route score; redirects to the drive.
         {
           element: dynamicElement(
-            () => import('@/routes/(main)/resource/(home)/sandbox-storage'),
-            'Desktop > Resource > Sandbox Storage',
+            () => import('@/routes/(main)/resource/(home)'),
+            'Desktop > Resource > Home > Sandbox Storage',
             { preloadId: 'resource' },
           ),
           handle: {
-            meta: routeMeta({
-              icon: ServerIcon,
-              Skeleton: createSurfaceSkeleton('list'),
-              titleKey: 'navigation.resourceSandboxStorage',
-            }),
+            meta: routeMeta({ icon: HardDriveIcon, titleKey: 'navigation.resourceDrive' }),
           },
           path: 'sandbox-storage',
         },
@@ -108,6 +105,18 @@ export const resourceRoute: RouteObject = {
           },
           loader: worksLoader,
           path: 'works',
+        },
+        // 附件与生成: files that belong to a chat, a Channel, a page or a generation.
+        {
+          element: dynamicElement(
+            () => import('@/routes/(main)/resource/(home)'),
+            'Desktop > Resource > Home > Attachments',
+            { preloadId: 'resource' },
+          ),
+          handle: {
+            meta: routeMeta({ icon: PaperclipIcon, titleKey: 'navigation.resourceAttachments' }),
+          },
+          path: 'attachments',
         },
         // Artboards: every board the user can reach, each on its own page.
         {
@@ -236,6 +245,19 @@ export const resourceRoute: RouteObject = {
           },
           path: 'permission',
         },
+        {
+          element: dynamicElement(
+            () => import('@/routes/(main)/resource/library/settings'),
+            'Desktop > Resource > Library > Settings',
+          ),
+          handle: {
+            meta: createLibraryRouteMeta({
+              icon: LibraryBigIcon,
+              Skeleton: createSurfaceSkeleton('form'),
+            }),
+          },
+          path: 'settings',
+        },
         // A folder (`folder/<docs_id>`), page (`docs/<docs_id>`) or file
         // (`file/<file_id>`) opened inside the library, all addressed by id.
         // Opened items get the viewer's skeleton instead of the inherited list,
@@ -299,11 +321,20 @@ export const resourceRoute: RouteObject = {
  */
 /**
  * An agent-owned skill's own page (`/skills/:id`), the link skill authoring
- * hands out. Its layout owns the sidebar listing every agent's skills (a
+ * hands out; the bare `/skills` opens the first one. Its layout owns the sidebar listing every agent's skills (a
  * drawer on mobile, which reuses this route).
  */
 export const skillPageRoute: RouteObject = {
   children: [
+    // The sidebar's Skills entry lands here and opens the first skill.
+    {
+      element: dynamicElement(
+        () => import('@/routes/(main)/skills/(index)'),
+        'Desktop > Skills > Index',
+      ),
+      handle: { meta: skillPageRouteMeta },
+      index: true,
+    },
     {
       element: dynamicElement(() => import('@/routes/(main)/skills/[id]'), 'Desktop > Skill'),
       handle: { meta: skillPageRouteMeta },

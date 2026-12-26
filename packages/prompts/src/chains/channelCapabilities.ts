@@ -53,7 +53,9 @@ export type ChannelCapabilityId =
   | 'sendMessage'
   | 'requestConnector'
   | 'requestCredential'
+  | 'requestDeviceSecret'
   | 'askUser'
+  | 'requestDecisions'
   | 'reportProgress'
   | 'card'
   | 'fileUpload'
@@ -145,12 +147,28 @@ const capabilities: Record<ChannelCapabilityId, ChannelCapability> = {
     native: ['requestCredential'],
     title: 'Need a key, token or password',
   },
+  requestDeviceSecret: {
+    cli: '`lh device secret ask --label "<what>" (--terminal <session> | --field) [--device <deviceId>] [--reason "<why>"]` and `lh device secret type <handle> [--terminal <session>] [--device <deviceId>]`',
+    group: 'conversation',
+    guide: () =>
+      'When a command or app on a connected desktop needs a one-time password (`sudo`, `ssh`, a focused password field), do not give up or ask the person to run it themselves, and never ask them to paste the password in chat or use `lh vault request`. For a terminal prompt, start the command in `lh term` on that device (`lh term new --name <name> -- <command>`, or `lh device exec <deviceId> -- lh term new --name <name> -- <command>` from another machine), wait for the prompt (`lh term wait <name> --for "[Pp]assword"`), then call `lh device secret ask --terminal <name> --label "<what>" --device <deviceId>` while the prompt is waiting. End your turn saying the card is there; once the person answers, your next run receives a one-time `secret://…` handle to type into the same target with `lh device secret type <handle> --terminal <name> --device <deviceId>` (or without `--terminal` for a `--field` request).',
+    title: 'Need a one-time device password',
+  },
   askUser: {
     group: 'conversation',
     guide: () =>
       'When you need your requester to decide between options before you can go on, ask with a card instead of a question in prose: they pick with one tap. The run does not wait; end your turn with a one-line lead-in to the question. Their answer arrives as a new request replying to your question. Ask only what blocks you, at most once per reply.',
     native: ['askUser'],
     title: 'Ask your requester to choose',
+  },
+  requestDecisions: {
+    cli: '`lh channel decide --file <items.json>` (the JSON is `{ "title"?, "items": [...] }`, items as the builtin tool takes them)',
+    cliCommands: ['channel decide'],
+    group: 'conversation',
+    guide: () =>
+      'When a round of work leaves several things for your requester to settle (approve a merge, close a PR, run a workflow), send them as one card instead of a numbered list in prose, 1 to 10 items. A `decide` item is a call they make (title = the question, summary = background, suggestion = your advice, refs = the evidence, draft = the text an approval sends); it also reaches their home inbox. An `execute` item is work to hand to an Agent (title = the work, instruction = everything the doer needs, recommendedAgentIds = who should do it, you first); starting it opens a Thread under the card. Each answer comes back to you as a reply to the card, so end your turn with a one-line lead-in and act on the answers when they arrive.',
+    native: ['requestDecisions'],
+    title: 'Put calls and work to your requester',
   },
   reportProgress: {
     cli: '`lh channel post --progress -c "<one or two lines>"` (add `--needs-action` when the person must act)',

@@ -2,16 +2,21 @@ import type { IceServerInput } from '../transport/iceServers';
 import type { SignalMessage } from '../transport/signaling';
 
 export type PublishingSource =
-  { kind: 'display' } | { kind: 'simulator'; name: string } | { kind: 'window'; name: string };
+  | { kind: 'display' }
+  | { kind: 'android'; name: string }
+  | { kind: 'simulator'; name: string }
+  | { kind: 'window'; name: string };
 
 /** Commands the main process sends to the stream host utility process over its parentPort. */
 export type HostCommand =
   | { type: 'attach-viewer' }
-  /** Publisher and viewer in one process over localhost (M0 harness). */
+  /** Publisher and viewer in one process over localhost: this Mac's own Simulators. */
   | { type: 'start-loopback' }
   /** One end of a real session; signaling flows through the main process and Device Gateway. */
   | {
       iceServers: IceServerInput[];
+      /** Viewer role: connect through TURN only and log what the relay answers. */
+      relayOnly?: boolean;
       role: 'publisher' | 'viewer';
       type: 'start';
       /** Viewer role: the credential this publisher issued earlier, presented in the hello. */
@@ -33,6 +38,11 @@ export type HostEvent =
   /** Publisher role: who is watching and what, for the streaming indicator. */
   | { source?: PublishingSource; type: 'publishing'; viewerName: string }
   | { type: 'local-network-blocked' }
+  /**
+   * Publisher role: streaming lacks a permission on this Mac; guide whoever sits at it to allow it.
+   * `accessibility` is the permission to control the Mac (remote input, dropping files).
+   */
+  | { permission: 'accessibility' | 'screen'; type: 'permission-needed' }
   /** Viewer role: the publisher allowed this device unattended access; keep the credential. */
   | { credential: string; type: 'unattended-credential' }
   /** Synthesized by the main process when the utility process exits (crash or `stop`). */

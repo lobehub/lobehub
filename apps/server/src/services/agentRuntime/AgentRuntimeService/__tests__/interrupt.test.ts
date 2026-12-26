@@ -10,6 +10,16 @@ import { hookDispatcher } from '../../hooks';
 import { AgentRuntimeService } from '..';
 import { setUpService } from './testUtils';
 
+const settleRunResources = vi.hoisted(() => vi.fn());
+vi.mock('../../settleRunResources', () => ({ settleRunResources }));
+
+const meter = vi.hoisted(() => ({
+  finishAgentRunMeter: vi.fn(async (_params: unknown) => {}),
+  signalAgentRunMeter: vi.fn(async (_params: unknown) => {}),
+  startAgentRunMeter: vi.fn(async (_params: unknown) => {}),
+}));
+vi.mock('@/business/server/agent-run/runMeter', () => meter);
+
 vi.mock('@lobechat/model-runtime', (...args) =>
   import('./testUtils').then((m) =>
     (m.lobechatModelRuntimeModule as (...a: any[]) => any)(...args),
@@ -179,6 +189,56 @@ describe('AgentRuntimeService', () => {
       );
     });
 
+    describe('operation parked on an async tool', () => {
+      const parked = { operationId: 'op-parked', status: 'waiting_for_async_tool', stepCount: 2 };
+      let settle: MockInstance<AgentOperationModel['settleAsyncToolWait']>;
+      let dispatchHooks: MockInstance;
+
+      beforeEach(() => {
+        mockCoordinator.loadAgentState.mockResolvedValue(parked);
+        settle = vi.spyOn(AgentOperationModel.prototype, 'settleAsyncToolWait');
+        dispatchHooks = vi
+          .spyOn((service as any).completionLifecycle, 'dispatchHooks')
+          .mockResolvedValue(undefined);
+      });
+
+      afterEach(() => {
+        settle.mockRestore();
+      });
+
+      it('ends the run, since no step is left to do it', async () => {
+        // Regression: the row stayed `waiting_for_async_tool` forever, so every
+        // follow-up to the stopped sub-agent was refused as "still finishing".
+        settle.mockResolvedValue(true);
+
+        expect(await service.interruptOperation('op-parked')).toBe(true);
+
+        expect(settle).toHaveBeenCalledWith('op-parked');
+        expect(dispatchHooks).toHaveBeenCalledWith(
+          'op-parked',
+          expect.objectContaining({ status: 'interrupted' }),
+          'interrupted',
+        );
+      });
+
+      it('leaves the ending to the step a tool result already resumed', async () => {
+        settle.mockResolvedValue(false);
+
+        expect(await service.interruptOperation('op-parked')).toBe(true);
+
+        expect(mockCoordinator.markInterrupted).toHaveBeenCalledWith('op-parked');
+        expect(dispatchHooks).not.toHaveBeenCalled();
+      });
+
+      it('keeps the row open for a caller that reports the ending first', async () => {
+        await service.interruptOperation('op-parked', { deferParkSettle: true });
+
+        expect(mockCoordinator.markInterrupted).toHaveBeenCalledWith('op-parked');
+        expect(settle).not.toHaveBeenCalled();
+        expect(dispatchHooks).not.toHaveBeenCalled();
+      });
+    });
+
     it('should return false when state and owned operation are not found', async () => {
       mockCoordinator.loadAgentState.mockResolvedValue(null);
 
@@ -268,12 +328,34 @@ describe('AgentRuntimeService', () => {
         settleStale.mockRestore();
       });
 
+      it('returns the visitor hold only when this stop wins the stale lease', async () => {
+        settleRunResources.mockClear();
+        const visitorRunOwner = { userId: 'visitor', workspaceId: null };
+        vi.mocked(AgentOperationModel.prototype.findById, { partial: true }).mockResolvedValue({
+          id: 'op-visitor',
+          metadata: { visitorRunOwner },
+          status: 'running',
+          updatedAt: new Date(0),
+          userId: 'creator',
+        });
+        settleStale.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+        expect(await service.interruptOperation('op-visitor')).toBe(false);
+        expect(settleRunResources).not.toHaveBeenCalled();
+        expect(await service.interruptOperation('op-visitor')).toBe(true);
+        expect(settleRunResources).toHaveBeenCalledExactlyOnceWith(
+          visitorRunOwner,
+          'op-visitor',
+          'abandoned',
+        );
+      });
+
       it('retires a dead operation so the stop is confirmed', async () => {
         const updatedAt = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000);
         findOperation.mockResolvedValue({
           id: 'op-dead',
           status: 'running',
           updatedAt,
+          userId: 'member-who-ran-it',
         } as Awaited<ReturnType<AgentOperationModel['findById']>>);
         settleStale.mockResolvedValue(true);
 
@@ -282,6 +364,13 @@ describe('AgentRuntimeService', () => {
         const staleBefore = settleStale.mock.calls[0][1];
         expect(staleBefore.getTime()).toBeGreaterThan(updatedAt.getTime());
         expect(staleBefore.getTime()).toBeLessThan(Date.now() - 5 * 60 * 1000);
+        expect(meter.finishAgentRunMeter).toHaveBeenCalledWith(
+          expect.objectContaining({
+            lost: true,
+            operationId: 'op-dead',
+            userId: 'member-who-ran-it',
+          }),
+        );
       });
 
       it('keeps refusing while the lease is fresh', async () => {

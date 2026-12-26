@@ -265,6 +265,41 @@ describe('ConnectorOAuthCtr', () => {
     expect(BrowserWindow).not.toHaveBeenCalled();
   });
 
+  it('follows the callback the server names when the redirect URI is another address', async () => {
+    remoteUrl = 'https://app.lobehub.com';
+    const redirectUri = 'https://oidc.lobehub.com/connector/callback';
+    const callbackUrl = 'https://lobehub.com/oauth/connector/callback';
+    const url = new URL(authorizationUrl);
+    url.searchParams.set('redirect_uri', redirectUri);
+    const result = controller.authorize({ ...params, authorizationUrl: url.href, callbackUrl });
+    await Promise.resolve();
+
+    // Only the page of the server gets the token, not the address that passes the browser on.
+    const listener = lastHeadersListener(popup);
+    await expect(headersFor(listener, redirectUri)).resolves.toEqual(withoutToken);
+    await expect(headersFor(listener, callbackUrl)).resolves.toEqual(withToken);
+
+    popup.webContents.mainFrame.url = `${redirectUri}?state=expected-state`;
+    send();
+    expect(popup.destroy).not.toHaveBeenCalled();
+    popup.webContents.mainFrame.url = `${callbackUrl}?state=expected-state`;
+    send();
+    await expect(result).resolves.toBe('success');
+  });
+
+  it.each([
+    'https://evil.example/oauth/connector/callback',
+    'https://server.example/other',
+    'http://server.example/oauth/connector/callback',
+  ])('rejects %s as the callback, whatever the redirect URI is', async (callbackUrl) => {
+    await expect(controller.authorize({ ...params, callbackUrl })).resolves.toBe('failed');
+    expect(BrowserWindow).not.toHaveBeenCalled();
+  });
+
+  it('tells the page that it follows the callback', async () => {
+    await expect(controller.acceptsCallbackUrl()).resolves.toBe(true);
+  });
+
   it('keeps waiting after an aborted load caused by navigation', async () => {
     popup.loadURL.mockRejectedValue(Object.assign(new Error('aborted'), { code: 'ERR_ABORTED' }));
     const result = controller.authorize(params);

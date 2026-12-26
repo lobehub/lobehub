@@ -794,7 +794,6 @@
   "share.settings.link.modelDisabled": "현재 모델은 다른 제공업체를 사용 중입니다. LobeHub에서 제공하는 모델을 선택한 후 공유를 활성화하세요.",
   "share.settings.link.modelDisabledTitle": "공유를 활성화하려면 모델 제공업체를 전환하세요",
   "share.settings.link.offHint": "공유가 꺼져 있습니다. 링크를 얻어 배포하려면 켜십시오. 다시 끄면 일시 중지되며, 다시 켜면 동일한 링크가 재개됩니다.",
-  "share.settings.link.publishDisabled": "귀하의 계정에서는 아직 공유가 활성화되지 않았습니다. 이미 게시한 공유를 끌 수는 있습니다.",
   "share.settings.link.slugError.invalid": "소문자, 숫자 및 하이픈만 사용하고 하이픈으로 시작하거나 끝내지 마십시오.",
   "share.settings.link.slugError.reserved": "이 단어는 예약되어 있습니다. 다른 단어를 선택하십시오.",
   "share.settings.link.slugError.taken": "이 사용자 지정 링크는 이미 사용 중입니다.",

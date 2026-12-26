@@ -8,6 +8,7 @@ import { type LobeRuntimeAI } from '../../core/BaseAI';
 import { pruneReasoningPayload } from '../../core/contextBuilders/openai';
 import { transformResponseAPIToStream } from '../../core/openaiCompatible';
 import { AnthropicStream } from '../../core/protocols/anthropicMessages/stream';
+import { withAcceptedToolUseIds } from '../../core/protocols/anthropicMessages/toolUseId';
 import { convertOpenAIMessages } from '../../core/protocols/openaiChatCompletions/messages';
 import { OpenAIStream } from '../../core/protocols/openaiChatCompletions/stream';
 import { convertOpenAIResponseInputs } from '../../core/protocols/openaiResponses/inputs';
@@ -231,6 +232,7 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
           ...(rest as ChatStreamPayload),
           // The Messages API reads only `effort`; map the unified `reasoning_effort` like the Anthropic adapter.
           effort: resolveAnthropicEffort(model, rest.effort, rest.reasoning_effort),
+          messages: withAcceptedToolUseIds((rest as ChatStreamPayload).messages, model, model),
           model,
         });
 

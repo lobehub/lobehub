@@ -1,9 +1,12 @@
 import type { RecentItem } from '@lobechat/types';
-import { ActionIcon, DropdownMenu, Flexbox } from '@lobehub/ui';
+import { ActionIcon, DropdownMenu, Flexbox, Tooltip } from '@lobehub/ui';
 import { MoreHorizontalIcon } from 'lucide-react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import UserAvatar from '@/components/UserAvatar';
+import { useUserDisplayMeta } from '@/features/AgentTasks/shared/useUserDisplayMeta';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import { useNavItemMetrics } from '@/features/NavPanel/density';
 import { usePrefetchAgent } from '@/hooks/usePrefetchAgent';
@@ -11,6 +14,8 @@ import { usePrefetchPage } from '@/hooks/usePrefetchPage';
 import { preloadRegisteredRoute } from '@/spa/router/routePreloadRegistry';
 
 import { useRecentItemDropdownMenu } from './useDropdownMenu';
+
+const AVATAR_SIZE = 20;
 
 interface RecentListItemProps extends RecentItem {
   /** The row's conversation is the one open on the right. */
@@ -20,7 +25,10 @@ interface RecentListItemProps extends RecentItem {
 const RecentListItem = memo<RecentListItemProps>(({ active, ...item }) => {
   const { title, type, agentId, id } = item;
   const { t } = useTranslation('common');
-  // No icon, but keep its column: titles line up with the icon rows above.
+  // A workspace is shared, so its rows lead with who started the conversation.
+  const isWorkspace = !!useActiveWorkspaceId();
+  const sender = useUserDisplayMeta(isWorkspace ? item.userId : undefined);
+  // Without an avatar, keep its column: titles line up with the icon rows above.
   const metrics = useNavItemMetrics();
   const titleInset = metrics.paddingInline + metrics.iconBox + metrics.gap;
   const prefetchAgent = usePrefetchAgent();
@@ -37,12 +45,27 @@ const RecentListItem = memo<RecentListItemProps>(({ active, ...item }) => {
 
   const { dropdownMenu } = useRecentItemDropdownMenu(item);
 
+  const avatar = sender && (
+    <Tooltip title={sender.title}>
+      <span style={{ display: 'inline-flex' }}>
+        <UserAvatar
+          avatar={sender.avatar}
+          name={sender.title}
+          shape={'circle'}
+          size={AVATAR_SIZE}
+          variant={'outlined'}
+        />
+      </span>
+    </Tooltip>
+  );
+
   return (
     <Flexbox style={{ position: 'relative' }}>
       <NavItem
         active={active}
         contextMenuItems={dropdownMenu}
-        style={{ paddingInlineStart: titleInset }}
+        icon={avatar}
+        style={avatar ? undefined : { paddingInlineStart: titleInset }}
         title={title}
         actions={
           <DropdownMenu items={dropdownMenu()}>

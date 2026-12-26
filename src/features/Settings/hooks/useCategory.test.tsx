@@ -95,9 +95,10 @@ describe('settings useCategory', () => {
       SettingsTabs.Conversation,
       SettingsTabs.Hotkey,
       SettingsTabs.Notification,
-      SettingsTabs.Memory,
       SettingsTabs.Referral,
     ]);
+    // Memory settings are one entry of the Agent group, not a section of memory pages.
+    expect(groupKeys(SettingsGroupKey.Agent)?.at(-1)).toBe(SettingsTabs.Memory);
     // Diagnostics is desktop-only.
     expect(groupKeys(SettingsGroupKey.System)).toEqual([SettingsTabs.Labs, SettingsTabs.About]);
 

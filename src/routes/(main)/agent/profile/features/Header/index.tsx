@@ -1,5 +1,6 @@
 import { isDesktop } from '@lobechat/const';
 import { getOptedInPluginIds, type LobeAgentConfig } from '@lobechat/types';
+import { type IEditor } from '@lobehub/editor';
 import { ActionIcon, cssVar, DropdownMenu, Flexbox, Icon, toast } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import type { TFunction } from 'i18next';
@@ -56,6 +57,27 @@ type HeaderTranslation = TFunction<
   readonly ['setting', 'chat', 'file', 'common', 'agent'],
   undefined
 >;
+
+/**
+ * The prompt as the Instruction editor holds it, or `undefined` when that
+ * editor is not mounted. The profile store creates the editor up front for
+ * every profile page, but its `json` / `markdown` data sources are registered
+ * only while the Instruction page mounts it; anywhere else `getDocument` throws
+ * "DataSource ... is not registered", and the saved config is the prompt.
+ */
+const readMountedEditorPrompt = (
+  editor: IEditor | undefined,
+): Pick<LobeAgentConfig, 'editorData' | 'systemRole'> | undefined => {
+  if (!editor) return;
+  try {
+    return {
+      editorData: editor.getDocument('json') as LobeAgentConfig['editorData'],
+      systemRole: editor.getDocument('markdown') as unknown as string,
+    };
+  } catch {
+    return;
+  }
+};
 
 const buildAgentProfileMarkdown = (params: {
   description?: string;
@@ -191,7 +213,7 @@ const Header = memo<HeaderProps>(({ active = 'profile' }) => {
     try {
       const editorMarkdown = isHeterogeneous
         ? undefined
-        : (editor?.getDocument('markdown') as string | null | undefined);
+        : readMountedEditorPrompt(editor)?.systemRole;
       const profileMarkdown = buildAgentProfileMarkdown({
         description: meta?.description,
         model: config?.model,
@@ -264,12 +286,8 @@ const Header = memo<HeaderProps>(({ active = 'profile' }) => {
   const marketSubmission = useAgentMarketSubmission({
     agentId: activeAgentId,
     canSubmit: canSubmitToMarket,
-    getPrompt: () => ({
-      editorData: editor
-        ? (editor.getDocument('json') as LobeAgentConfig['editorData'])
-        : config?.editorData,
-      systemRole: editor ? (editor.getDocument('markdown') as unknown as string) : systemRole,
-    }),
+    getPrompt: () =>
+      readMountedEditorPrompt(editor) ?? { editorData: config?.editorData, systemRole },
   });
 
   // Share settings are a sibling tab of the profile group, not a popup — the

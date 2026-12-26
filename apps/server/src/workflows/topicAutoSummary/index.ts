@@ -51,10 +51,11 @@ export class TopicAutoSummaryWorkflow {
         key: `topic-auto-summary.execute.user.${payload.userId}`,
         parallelism: 2,
       } satisfies FlowControl,
-      // Only transient failures (timeouts, 429, 5xx) still fail a step: final
-      // ones end it normally. Every retry of the summary step calls the model
-      // again, and the next dispatch run picks the topic up anyway, so two
-      // retries (instead of Upstash's default three) are enough.
+      // Model-call failures (timeouts, 429, 5xx, provider rejections) end the
+      // step normally and are deferred to the next dispatch run, so retries
+      // only cover unexpected errors such as a database outage. Two retries
+      // (instead of Upstash's default three) keep those visible without
+      // multiplying the 5xx count.
       retries: EXECUTE_RETRIES,
       url: getUrl(EXECUTE_PATH),
     });

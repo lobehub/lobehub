@@ -38,6 +38,7 @@ export const createGatewayConnectedHandler = ({
   getServerAuth,
   logger,
   heterogeneousAgentCtr,
+  registerWorkspaceSecretIdentity,
   sweepOrphanRuns,
 }: {
   gateway: Pick<GatewayConnectionService, 'getStatus' | 'matchesDeviceId'>;
@@ -52,6 +53,14 @@ export const createGatewayConnectedHandler = ({
     getCodexQuota: () => Promise<CodexQuotaSnapshot>;
     listClaudeCodeAccounts: () => Promise<ClaudeCodeLocalAccount[]>;
   };
+  /**
+   * Registers this machine's one-time secret identity under a workspace share's own device id, so
+   * the workspace can ask it for secrets too (the personal id is registered with the device row).
+   */
+  registerWorkspaceSecretIdentity?: (
+    auth: ServerAuth,
+    workspace: { deviceId: string; workspaceId: string },
+  ) => Promise<void> | undefined;
   /** Stops the gateway runs whose process exited without settling them (`GatewayRunSettlement`). */
   sweepOrphanRuns?: () => Promise<unknown>;
 }) => {
@@ -97,6 +106,9 @@ export const createGatewayConnectedHandler = ({
     void claudeLogins.report({ deviceId, workspaceId });
     void sweepOrphanRuns?.().catch((error) => logger.warn(`Gateway run sweep failed: ${error}`));
     const auth = await getServerAuth();
-    if (auth) await requestWorktreeCleanupDrain({ deviceId, workspaceId }, auth);
+    if (!auth) return;
+    // Not awaited: it may touch the keychain on first use and logs its own failures.
+    if (workspaceId) void registerWorkspaceSecretIdentity?.(auth, { deviceId, workspaceId });
+    await requestWorktreeCleanupDrain({ deviceId, workspaceId }, auth);
   };
 };

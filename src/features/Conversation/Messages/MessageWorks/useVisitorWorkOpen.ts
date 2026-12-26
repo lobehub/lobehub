@@ -4,6 +4,7 @@ import { useCallback } from 'react';
 import { openCollectionModal } from '@/features/CollectionModal/loader';
 import { getWorkTypeDescriptor, isSafeExternalUrl } from '@/features/Work/descriptors';
 import { createShareVisitorDocumentModal } from '@/features/Work/ShareVisitorDocumentModal';
+import { buildFileProxyUrl } from '@/helpers/fileLinkOrigin';
 import { useAppOrigin } from '@/hooks/useAppOrigin';
 import { useChatStore } from '@/store/chat';
 
@@ -44,7 +45,7 @@ export const useVisitorWorkOpen = () => {
         case 'filePreview': {
           const url = isSafeExternalUrl(target.url)
             ? target.url
-            : `${appOrigin}/f/${encodeURIComponent(target.fileId)}`;
+            : buildFileProxyUrl(target.fileId, appOrigin);
           openFilePreview({
             fileId: target.fileId,
             source: { name: descriptor.getTitle(item) || target.fileId, url },

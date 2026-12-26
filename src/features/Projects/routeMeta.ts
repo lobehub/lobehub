@@ -1,8 +1,8 @@
 import { ClipboardCheckIcon, FolderClosedIcon } from 'lucide-react';
 import { lazy } from 'react';
 
+import ProjectHomeSkeleton from '@/business/client/channel/ProjectHomeSkeleton';
 import ConversationSegmentSkeleton from '@/components/Skeleton/Conversation/Segment';
-import ProjectHomeSkeleton from '@/components/Skeleton/ProjectHome';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
 import { goalsRouteMeta } from '@/features/AgentGoals/routeMeta';
 import { tasksRouteMeta } from '@/features/AgentTasks/routeMeta';
@@ -35,6 +35,7 @@ export const projectDirectoriesRouteMeta = routeMeta({
 
 // The home is a centered composer page, not a detail surface: its skeleton keeps
 // the title/subtitle and the tray + card instead of an avatar header and pills.
+// Where a project opens in its channel, the slot paints that page instead.
 export const projectHomeRouteMeta = routeMeta({
   DynamicMeta: ProjectSectionDynamicMeta,
   icon: FolderClosedIcon,

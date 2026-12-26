@@ -214,6 +214,19 @@ export default {
   'betterAuth.signin.nextStep': 'Next',
   'betterAuth.signin.noAccount': "Don't have an account?",
   'betterAuth.signin.orContinueWith': 'OR',
+  'betterAuth.signin.passkey.button': 'Sign in with a passkey',
+  'betterAuth.signin.passkey.failed':
+    "Verification wasn't completed. Try again or sign in another way.",
+  'betterAuth.signin.passkey.upgrade.create': 'Upgrade now',
+  'betterAuth.signin.passkey.upgrade.description':
+    "You're using an older version of our passkeys. Upgrade to sign in directly and securely next time. The old one will be deleted, so update the mobile app on your phones too.",
+  'betterAuth.signin.passkey.upgrade.descriptionKeepOld':
+    "You're using an older version of our passkeys. Upgrade to sign in here directly and securely next time. The old one keeps working.",
+  'betterAuth.signin.passkey.upgrade.failed':
+    "The new passkey wasn't created. Try again, or skip for now.",
+  'betterAuth.signin.passkey.upgrade.skip': 'Skip for now',
+  'betterAuth.signin.passkey.upgrade.title': 'Upgrade your passkey',
+  'betterAuth.signin.passkey.useLegacy': 'Use a passkey created earlier in the mobile app',
   'betterAuth.signin.passwordPlaceholder': 'Enter your password',
   'betterAuth.signin.passwordStep.subtitle': 'Enter your password to continue',
   'betterAuth.signin.passwordStep.title': 'Enter your password',
@@ -364,7 +377,7 @@ export default {
   'oauthApp.integration.issuer': 'Issuer',
   'oauthApp.integration.oneClick': 'One-prompt integration',
   'oauthApp.integration.oneClickDesc':
-    'Paste this prompt into a coding agent such as Claude Code or Codex to add LobeHub sign-in to your project.',
+    'Paste this prompt into a coding agent such as LobeHub, Claude Code or Codex to add LobeHub sign-in to your project.',
   'oauthApp.integration.prompt.device':
     'Add LobeHub sign-in to this command-line tool using the OAuth 2.0 device authorization flow.\n\n- Issuer: {{issuer}} (discover the endpoints from {{discovery}})\n- Client ID: {{clientId}} (public client, no secret)\n- Device authorization endpoint: {{deviceAuthorization}}\n- Token endpoint: {{token}}\n- Scopes: openid profile email offline_access\n\nRequest a device code, show the user the verification URL and code, and poll the token endpoint until they approve. Store the refresh token securely (for example in the OS keychain) and refresh the access token when it expires.',
   'oauthApp.integration.prompt.web':
@@ -380,6 +393,30 @@ export default {
     'Let a CLI tool or your own website sign people in with their LobeHub account.',
   'oauthApp.list.emptyTitle': 'Create your first OAuth app',
   'oauthApp.list.neverUsed': 'Never used',
+  'oauthApp.migration.action': "I've migrated",
+  'oauthApp.migration.confirm.content.device':
+    "{{oldIssuer}} refuses this app right away. Copies of your tool that still use it can't sign in or stay signed in until people update them. This cannot be undone.",
+  'oauthApp.migration.confirm.content.web':
+    "{{oldIssuer}} refuses this app right away. A deployment that still uses it can't sign users in or keep them signed in. This cannot be undone.",
+  'oauthApp.migration.confirm.ok': 'Turn off the old endpoint',
+  'oauthApp.migration.confirm.title': 'Turn off the old OIDC endpoint for this app?',
+  'oauthApp.migration.desc':
+    "LobeHub's OIDC endpoint has moved to {{issuer}}. {{oldIssuer}} still works for this app, so you can move it without interrupting anyone. Its client ID and settings stay the same.",
+  'oauthApp.migration.failed': "The old endpoint couldn't be turned off. Try again.",
+  'oauthApp.migration.finish': '2. Turn off the old endpoint',
+  'oauthApp.migration.finishDesc.device':
+    'Once the people who use your tool have updated it. After that, only the new endpoint accepts this app.',
+  'oauthApp.migration.finishDesc.web':
+    'Once every deployment runs the updated version. After that, only the new endpoint accepts this app.',
+  'oauthApp.migration.prompt.device':
+    'Move LobeHub sign-in in this command-line tool to LobeHub\'s new OIDC endpoint, without signing anyone out.\n\n- Old issuer: {{oldIssuer}}\n- New issuer: {{issuer}} (discover the endpoints from {{discovery}})\n- Client ID: {{clientId}} (unchanged, and so are the scopes)\n- New device authorization endpoint: {{deviceAuthorization}}\n- New token endpoint: {{token}}\n\n1. Send every request to the new issuer: device authorization, polling, renewal and revocation. The paths differ as well, so replace whole URLs, not only the host.\n2. Keep the refresh tokens that are already stored: the new token endpoint renews them. Do not make people sign in again.\n3. Accept both issuers wherever "iss" is checked, and nothing else. New sign-ins carry the new issuer. People who signed in earlier keep the old one, also after a renewal, until they sign in again. If "iss" must match a single configured value, change that to these two instead of turning the check off.\n4. It is the same account system: "sub" does not change. If accounts or stored credentials are looked up by issuer, treat both issuers as the same one.\n\nTest a new sign-in and the renewal of an earlier one. Then tell me what you changed and that I should release it. I will turn off the old endpoint in LobeHub only after people have updated, because older versions stop signing in and renewing at that moment.',
+  'oauthApp.migration.prompt.web':
+    'Move "Sign in with LobeHub" in this project to LobeHub\'s new OIDC endpoint, without interrupting sign-ins.\n\n- Old issuer: {{oldIssuer}}\n- New issuer: {{issuer}} (discover the endpoints from {{discovery}})\n- Client ID: {{clientId}} (unchanged, and so are the client secret, redirect URIs and scopes)\n- New authorization endpoint: {{authorization}}\n- New token endpoint: {{token}}\n\n1. Send every request to the new issuer: sign-in, code exchange, renewal and revocation. The paths differ as well, so replace whole URLs, not only the host.\n2. Keep the refresh tokens that are already stored: the new token endpoint renews them.\n3. Accept both issuers wherever "iss" is checked (the ID token and the "iss" parameter of the callback), and nothing else. New sign-ins carry the new issuer. Users who signed in earlier keep the old one, also after a renewal, until they sign in again, and so does a sign-in that is under way during the deployment. If the library takes a single issuer, configure the new one and add the old one in its validation hook. Do not turn the check off.\n4. It is the same account system: "sub" does not change. If users are looked up by issuer and "sub", treat both issuers as the same one, so that nobody ends up with a second account.\n\nTest a new sign-in and the renewal of an earlier one. Then tell me what you changed and that I should deploy it. I will turn off the old endpoint in LobeHub only after every deployment runs the new version, because older ones stop working at that moment.',
+  'oauthApp.migration.success': 'The app now uses the new OIDC endpoint',
+  'oauthApp.migration.title': 'Move to the new OIDC endpoint',
+  'oauthApp.migration.update': '1. Update your project',
+  'oauthApp.migration.updateDesc':
+    'Paste this prompt into a coding agent such as LobeHub, Claude Code or Codex. Your project then works with both endpoints, so sign-ins keep working during the move.',
   'oauthApp.redirectUris.add': 'Add redirect URI',
   'oauthApp.redirectUris.empty':
     'No redirect URIs yet. Add one so users can sign in with this app.',
@@ -457,15 +494,69 @@ export default {
   'profile.emailInvalid': 'Please enter a valid email address',
   'profile.emailNotAllowed':
     "This email isn't allowed on this site. Use an address your administrator permits.",
+  'profile.bio': 'Bio',
+  'profile.bioPlaceholder': 'Introduce yourself in a sentence or two…',
   'profile.emailPlaceholder': 'new-email@example.com',
   'profile.fullName': 'Fullname',
   'profile.interests': 'Interests',
+  'profile.passkey.add.alreadyRegistered': 'This device already has a passkey for your account',
+  'profile.passkey.add.button': 'Add passkey',
+  'profile.passkey.add.failed': "Couldn't add the passkey",
+  'profile.passkey.add.incomplete': "Verification wasn't completed, so no passkey was added",
+  'profile.passkey.add.success': 'Passkey added',
+  'profile.passkey.createdAt': 'Created {{date}}',
+  'profile.passkey.delete.description':
+    'You will no longer be able to sign in with "{{name}}". It may still appear in your device\'s password manager, where you can remove it.',
+  'profile.passkey.delete.failed': "Couldn't delete the passkey",
+  'profile.passkey.delete.success': 'Passkey deleted',
+  'profile.passkey.delete.title': 'Delete passkey',
+  'profile.passkey.empty':
+    'Sign in with your fingerprint, face or device PIN instead of a password.',
+  'profile.passkey.lastUsedAt': 'Last used {{date}}',
+  'profile.passkey.legacy.hint':
+    'Passkeys marked "Update recommended" were created earlier in the mobile app. We suggest adding a new one, then deleting the old ones.',
+  'profile.passkey.legacy.hintDelete':
+    'We suggest deleting passkeys marked "Update recommended", which were created earlier in the mobile app. Update the app on your phones first.',
+  'profile.passkey.legacy.suggest.description':
+    'Your new passkey is ready. Once the mobile app is updated on your phones, you no longer need passkeys marked "Update recommended".',
+  'profile.passkey.legacy.suggest.keep': 'Keep for now',
+  'profile.passkey.legacy.suggest.ok': 'Delete old one',
+  'profile.passkey.legacy.suggest.title': 'We suggest deleting old passkeys',
+  'profile.passkey.legacy.tag': 'Update recommended',
+  'profile.passkey.loadFailed': "Couldn't load your passkeys",
+  'profile.passkey.rename.failed': "Couldn't rename the passkey",
+  'profile.passkey.rename.title': 'Rename passkey',
+  'profile.passkey.title': 'Passkeys',
+  'profile.passkey.unnamed': 'Unnamed passkey',
+  'profile.passkey.unsupported':
+    "This browser doesn't support passkeys. Open this page in an up-to-date browser to add one.",
+  'profile.passkey.verify.description':
+    'Adding a passkey requires a recent sign-in. Sign in again and you will come back here to add it.',
+  'profile.passkey.verify.ok': 'Sign in again',
+  'profile.passkey.verify.title': "Confirm it's you",
   'profile.password': 'Password',
   'profile.resetPasswordError': 'Failed to send password reset link',
   'profile.resetPasswordSent': 'Reset link sent to {{email}}',
   'profile.save': 'Save',
   'profile.saveError': 'Changes could not be saved',
   'profile.setPassword': 'Set password',
+  'profile.sessions.current': 'This device',
+  'profile.sessions.lastActive': 'Active {{time}}',
+  'profile.sessions.revoke': 'Sign out',
+  'profile.sessions.revokeCurrentDescription':
+    'This is the device you are using now. You will need to sign in again.',
+  'profile.sessions.revokeDescription':
+    'That device will be signed out right away and has to sign in again to continue.',
+  'profile.sessions.revokeError': 'Could not sign out this device. Please try again.',
+  'profile.sessions.revokeTitle': 'Sign out {{name}}?',
+  'profile.sessions.title': 'Signed-in devices',
+  'profile.sessions.unknownDevice': 'Unknown device',
+  'profile.signOutAllDevices.action': 'Sign out of all devices',
+  'profile.signOutAllDevices.confirm': 'Sign out everywhere',
+  'profile.signOutAllDevices.description':
+    'Ends every session on the web, desktop and mobile apps, the CLI and connected apps, including this one. Use it if you think someone else has access to your account.',
+  'profile.signOutAllDevices.error': 'Could not sign out of all devices. Please try again.',
+  'profile.signOutAllDevices.title': 'Sign out of all devices?',
   'profile.sso.link.button': 'Connect account',
   'profile.sso.link.success': 'Account linked successfully',
   'profile.sso.loading': 'Loading linked third-party accounts',

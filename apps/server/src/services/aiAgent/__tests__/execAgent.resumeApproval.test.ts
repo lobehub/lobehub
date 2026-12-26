@@ -38,10 +38,12 @@ const {
   mockRepairAgentInterventionContinuation,
   mockInterruptOperation,
   mockEnsureInterventionContinuationStarted,
+  mockFindOperationDeviceId,
   mockLoadInterventionContinuationState,
   mockReleaseTaskCallbackReservation,
   mockTryReserveTaskCallback,
 } = vi.hoisted(() => ({
+  mockFindOperationDeviceId: vi.fn(),
   mockCompleteGroupActionMember: vi.fn(),
   mockLoadGroupMemberBridge: vi.fn(),
   mockEnsureInterventionContinuationStarted: vi.fn(),
@@ -172,6 +174,7 @@ vi.mock('@/server/services/agentRuntime', () => ({
       completeGroupActionMember: mockCompleteGroupActionMember,
       createOperation: mockCreateOperation,
       ensureInterventionContinuationStarted: mockEnsureInterventionContinuationStarted,
+      findOperationDeviceId: mockFindOperationDeviceId,
       interruptOperation: mockInterruptOperation,
       loadGroupMemberBridge: mockLoadGroupMemberBridge,
       loadInterventionContinuationState: mockLoadInterventionContinuationState,
@@ -281,6 +284,7 @@ describe('AiAgentService.execAgent - resumeApproval', () => {
     mockResolveHumanApproval.mockResolvedValue('applied');
     mockLoadInterventionContinuationState.mockResolvedValue(null);
     mockEnsureInterventionContinuationStarted.mockResolvedValue('scheduled');
+    mockFindOperationDeviceId.mockResolvedValue(undefined);
     mockReleaseTaskCallbackReservation.mockResolvedValue('released');
     mockRepairAgentInterventionContinuation.mockResolvedValue('repaired');
     mockTryReserveTaskCallback.mockResolvedValue(true);
@@ -427,6 +431,52 @@ describe('AiAgentService.execAgent - resumeApproval', () => {
         status: 'done',
       });
       expect(mockRestoreHumanApproval).not.toHaveBeenCalled();
+    });
+
+    it('continues on the device the parked operation ran on', async () => {
+      mockFindMessagePlugin.mockResolvedValue({
+        ...pendingToolPlugin,
+        intervention: { operationId: 'op-parked', status: 'pending' },
+      });
+      mockFindOperationById.mockResolvedValue({ id: 'op-parked', status: 'waiting_for_human' });
+      mockInterruptOperation.mockResolvedValue(true);
+      mockRecordCompletion.mockResolvedValue(true);
+      mockFindOperationDeviceId.mockResolvedValue('dev-parked');
+
+      await service.execAgent({
+        ...baseParams,
+        approvalSourceOperationId: 'op-parked',
+        resumeApproval: approvedResumeInput(),
+      });
+
+      expect(mockFindOperationDeviceId).toHaveBeenCalledWith('op-parked');
+      // The continuation carries no request device and no user message, so
+      // the parked run's device is the only thing that can bind it. No device
+      // gateway is online in this suite, so the bound plan reads as offline.
+      expect(mockCreateOperation.mock.calls[0][0].executionPlan).toMatchObject({
+        kind: 'device-unrouted',
+        reason: 'bound-device-offline',
+      });
+    });
+
+    it('leaves the continuation unbound when the parked operation had no device', async () => {
+      mockFindMessagePlugin.mockResolvedValue({
+        ...pendingToolPlugin,
+        intervention: { operationId: 'op-parked', status: 'pending' },
+      });
+      mockFindOperationById.mockResolvedValue({ id: 'op-parked', status: 'waiting_for_human' });
+      mockInterruptOperation.mockResolvedValue(true);
+      mockRecordCompletion.mockResolvedValue(true);
+
+      await service.execAgent({
+        ...baseParams,
+        approvalSourceOperationId: 'op-parked',
+        resumeApproval: approvedResumeInput(),
+      });
+
+      expect(mockCreateOperation.mock.calls[0][0].executionPlan).not.toMatchObject({
+        reason: 'bound-device-offline',
+      });
     });
 
     it('defers generic old-operation retirement to the shared dispatch boundary', async () => {

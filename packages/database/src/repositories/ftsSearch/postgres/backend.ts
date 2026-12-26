@@ -48,10 +48,24 @@ export abstract class PostgresFtsSearchBackend implements FtsSearchBackend {
     if (entity === 'agents') return searchAgents(this.context, query, limit);
     if (entity === 'chatGroups') return searchChatGroups(this.context, query, limit);
     if (entity === 'topics') {
-      return searchTopics(this.context, query, limit, filters.agentId, filters.timeRange);
+      return searchTopics(
+        this.context,
+        query,
+        limit,
+        filters.agentId,
+        filters.timeRange,
+        filters.sort,
+      );
     }
     if (entity === 'messages') {
-      return searchMessages(this.context, query, limit, filters.agentId, filters.timeRange);
+      return searchMessages(
+        this.context,
+        query,
+        limit,
+        filters.agentId,
+        filters.timeRange,
+        filters.sort,
+      );
     }
     if (entity === 'files') {
       return searchFiles(this.context, query, limit, filters.excludeKnowledgeBaseIds);

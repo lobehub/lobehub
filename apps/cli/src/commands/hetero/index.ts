@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import path from 'node:path';
 
 import { trackAgentCredentialRun } from '@lobechat/device-control/agent-credentials';
 import {
@@ -17,7 +16,10 @@ import {
   type PiRpcStartupControl,
   preparePiRpcInput,
 } from '@lobechat/heterogeneous-agents/rpc';
-import type { UploadHeterogeneousImage } from '@lobechat/heterogeneous-agents/spawn';
+import type {
+  AgentStreamEvent,
+  UploadHeterogeneousImage,
+} from '@lobechat/heterogeneous-agents/spawn';
 import {
   classifyHeteroProcessFailure,
   createCodexAgentHandle,
@@ -41,12 +43,12 @@ import { createLocalTraceStore } from '../../utils/traceStore';
 import { createServerIngester, errorTail, TrpcIngestSink } from '../../utils/TrpcIngestSink';
 import type { HeteroCliArgumentOptions } from './buildExtraArgs';
 import { buildExtraArgs } from './buildExtraArgs';
-import { callerToolSpawnArgs, callerToolSpawnEnv } from './callerTools';
+import { callerToolSpawnArgs, callerToolSpawnEnv, resolveBrainScratchCwd } from './callerTools';
 import { dispatchedModeSpawnOptions } from './dispatchedModes';
 import { startInterventionRelay } from './interventionRelay';
 import { type ResolvedPrompt, resolvePrompt } from './prompt';
 import { RawStreamDump } from './rawStreamDump';
-import { isMissingGrokResumeSession, looksLikeNeedsRetryWithoutResume } from './resumeRetry';
+import { shouldRetryWithoutResume } from './resumeRetry';
 import { reportRoutedAccount } from './routedAccount';
 import { isSelfInterruptedEnd, resolveRunOutcome } from './runOutcome';
 
@@ -395,7 +397,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
       operationHeartbeat?.stop();
       await serverIngester?.drain();
       const finishError = terminalError
-        ? { message: terminalError, type: 'AgentRuntimeError' }
+        ? { message: terminalError, type: 'HeteroAgentRuntimeError' }
         : undefined;
       // Before the sink, so a failing server call still leaves a snapshot.
       await traceRecorder.finalize({
@@ -418,14 +420,14 @@ const exec = async (options: ExecOptions): Promise<void> => {
       log.error('DeepSeek Harness execution failed:', message);
       operationHeartbeat?.stop();
       await traceRecorder.finalize({
-        error: { message, type: 'AgentRuntimeError' },
+        error: { message, type: 'HeteroAgentRuntimeError' },
         result: 'error',
       });
       if (sink) {
         await serverIngester?.drain().catch(() => {});
         await sink
           .finish({
-            error: { message, type: 'AgentRuntimeError' },
+            error: { message, type: 'HeteroAgentRuntimeError' },
             result: 'error',
             sessionId: session?.sessionId ?? options.resume,
           })
@@ -467,7 +469,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
    * card. Unclassifiable failures keep the flat `{ message, type }` everything
    * downstream already handles.
    *
-   * A classified error is always typed `AgentRuntimeError` — matching how the
+   * A classified error is always typed `HeteroAgentRuntimeError` — matching how the
    * adapters' in-stream classified errors (overloaded / rate_limit) persist —
    * instead of leaking the transport-internal `type` the failure happened to
    * surface through (`stream_error` for a spawn ENOENT reads wrong on a
@@ -485,15 +487,18 @@ const exec = async (options: ExecOptions): Promise<void> => {
       errnoCode,
     });
     if (!classified) return { message, type };
-    return { body: { ...classified }, message: classified.message, type: 'AgentRuntimeError' };
+    return {
+      body: { ...classified },
+      message: classified.message,
+      type: 'HeteroAgentRuntimeError',
+    };
   };
 
   /**
    * Spawn one agent process and stream all its events into the server ingester.
    *
-   * When `interceptResumeErrors` is true, any `error`-type event whose
-   * message matches `RESUME_RETRY_PATTERNS` is withheld from the
-   * ingester and signals a retry instead.  This keeps the server's
+   * Before the first output, a recoverable resume error is withheld from
+   * the ingester and signals a retry instead. This keeps the server's
    * operation state clean: no terminal error event is pushed, so the
    * retry's events land on the same operationId without confusing the
    * renderer.
@@ -678,14 +683,14 @@ const exec = async (options: ExecOptions): Promise<void> => {
           : undefined;
       log.error('Failed to start agent:', message);
       await traceRecorder.finalize({
-        error: buildFinishError(message, 'AgentRuntimeError', errnoCode),
+        error: buildFinishError(message, 'HeteroAgentRuntimeError', errnoCode),
         result: 'error',
       });
       if (serverIngester && sink) {
         try {
           await serverIngester.drain();
           await sink.finish({
-            error: buildFinishError(message, 'AgentRuntimeError', errnoCode),
+            error: buildFinishError(message, 'HeteroAgentRuntimeError', errnoCode),
             result: 'error',
           });
         } catch {
@@ -721,10 +726,17 @@ const exec = async (options: ExecOptions): Promise<void> => {
     // Stream events (steering Claude Code, native Codex or Antigravity, see withHeteroSteer); each is optionally written as JSONL
     // and pushed into the ingester. A resume `error` is withheld and flags a retry instead.
     let resumeNotFound = false;
+    let canRetry = interceptResumeErrors;
+    let deferredVisibleOutputEnd: AgentStreamEvent | undefined;
     let endedInterrupted = false;
     let sawTerminalError = false;
     let terminalErrorMessage: string | undefined;
     let terminalErrorData: Record<string, unknown> | undefined;
+    const flushDeferredVisibleOutputEnd = () => {
+      if (!deferredVisibleOutputEnd) return;
+      serverIngester?.push(deferredVisibleOutputEnd);
+      deferredVisibleOutputEnd = undefined;
+    };
     try {
       const steerContext = !!sink && {
         getTrpcClient,
@@ -732,10 +744,22 @@ const exec = async (options: ExecOptions): Promise<void> => {
         operationId,
       };
       for await (const event of withHeteroSteer(handle, steerContext)) {
-        if (interceptResumeErrors && event.type === 'error') {
+        // A fresh attempt would replay work. Framing alone (including
+        // visible_output_end on a failed load) does not indicate any output.
+        if (
+          event.type === 'stream_chunk' ||
+          event.type.startsWith('tool_') ||
+          event.type === 'background_task' ||
+          event.type === 'agent_intervention_request' ||
+          event.type === 'caller_tool_request'
+        ) {
+          canRetry = false;
+        }
+        if (event.type === 'agent_runtime_end') endedInterrupted = isSelfInterruptedEnd(event);
+        if (event.type === 'error') {
           const data = event.data as Record<string, unknown> | undefined;
           const msg = String(data?.message ?? data?.error ?? '');
-          if (looksLikeNeedsRetryWithoutResume(msg) || isMissingGrokResumeSession(data)) {
+          if (canRetry && shouldRetryWithoutResume(agentType, msg, data)) {
             resumeNotFound = true;
             // Emit to JSONL for observability but do NOT push to ingester —
             // we are about to retry; the server must not see a terminal error.
@@ -745,14 +769,10 @@ const exec = async (options: ExecOptions): Promise<void> => {
             traceRecorder.observe(event);
             continue;
           }
-        }
-        if (event.type === 'agent_runtime_end') endedInterrupted = isSelfInterruptedEnd(event);
-        // A terminal `error` (e.g. a rate limit CC relays on stdout) fails the run even on
-        // exit 0; its message becomes the finish payload's task-level error detail.
-        if (event.type === 'error') {
+          // A terminal error wins over stderr and fails the run even on exit 0.
+          canRetry = false;
           sawTerminalError = true;
-          const data = event.data as Record<string, unknown> | undefined;
-          terminalErrorMessage = String(data?.message ?? data?.error ?? '') || undefined;
+          terminalErrorMessage = msg || undefined;
           // Keep the adapter's classified status-guide payload (overloaded / rate_limit carry
           // `agentType` + `code`): the finish leg's classifier only knows cli/auth failures.
           terminalErrorData = isHeteroStatusGuideErrorData(data) ? data : undefined;
@@ -760,6 +780,14 @@ const exec = async (options: ExecOptions): Promise<void> => {
         if (emitJsonl) process.stdout.write(`${JSON.stringify(event)}\n`);
         operationHeartbeat?.observe(event);
         traceRecorder.observe(event);
+        if (canRetry && event.type === 'visible_output_end') {
+          // Hold `visible_output_end` (emitted by `AcpSessionAdapter.fail()` right
+          // before `error`) until we know Attempt 1 won't retry, so a retried
+          // load failure does not prematurely end the UI's loading indicator.
+          deferredVisibleOutputEnd = event;
+          continue;
+        }
+        flushDeferredVisibleOutputEnd();
         serverIngester?.push(event);
       }
     } catch (err) {
@@ -777,6 +805,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
       });
       if (serverIngester && sink) {
         try {
+          flushDeferredVisibleOutputEnd();
           await serverIngester.drain();
           // A spawn failure (missing CLI binary / cwd) surfaces HERE, not via
           // `exit`: `spawnAgent` fails the event stream on the child's `error`
@@ -814,14 +843,10 @@ const exec = async (options: ExecOptions): Promise<void> => {
 
     // Fallback stderr detection: CC may exit non-zero without emitting a
     // result event (e.g. it writes to stderr and quits immediately).
-    if (
-      interceptResumeErrors &&
-      !resumeNotFound &&
-      code !== 0 &&
-      looksLikeNeedsRetryWithoutResume(stderrContent)
-    ) {
-      resumeNotFound = true;
-    }
+    const retry =
+      canRetry &&
+      (resumeNotFound || (code !== 0 && shouldRetryWithoutResume(agentType, stderrContent)));
+    if (!retry) flushDeferredVisibleOutputEnd();
 
     return {
       cancelled: interrupted,
@@ -831,7 +856,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
       // retry would be dropped, with no second abort to stop it) nor report it
       // as anything but failed.
       ingestError: ingestLoss !== undefined,
-      resumeNotFound,
+      resumeNotFound: retry,
       endedInterrupted,
       sawTerminalError,
       sessionId: handle.sessionId,
@@ -864,12 +889,16 @@ const exec = async (options: ExecOptions): Promise<void> => {
   });
   const toolEnv = callerToolSpawnEnv(options.type, resolved);
   const commandEnv = Object.keys(toolEnv).length > 0 ? { ...processEnv, ...toolEnv } : processEnv;
+  const spawnCwd =
+    resolved.handTools || resolved.brainExec
+      ? resolveBrainScratchCwd(options.topic)
+      : options.cwd || process.cwd();
   const spawnOptions = {
     agentType: options.type,
     askUserBridge: askBridge,
     command: resolvedCommand.command,
     commandVersion: resolvedCommand.version,
-    cwd: options.cwd || process.cwd(),
+    cwd: spawnCwd,
     detached: process.env[HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV] !== '1',
     env: commandEnv,
     extraArgs,
@@ -898,7 +927,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
   });
   const admissionError = await credentialRun.admitted.then(
     () => undefined,
-    (error: Error) => buildFinishError(error.message, 'AgentRuntimeError'),
+    (error: Error) => buildFinishError(error.message, 'HeteroAgentRuntimeError'),
   );
   if (admissionError) {
     // Never start an agent the installed credential's replacement cannot see.
@@ -985,10 +1014,10 @@ const exec = async (options: ExecOptions): Promise<void> => {
         ? {
             body: { ...result.terminalErrorData },
             message: String(result.terminalErrorData.message ?? errorDetail ?? ''),
-            type: 'AgentRuntimeError',
+            type: 'HeteroAgentRuntimeError',
           }
         : errorDetail
-          ? buildFinishError(errorTail(sink, errorDetail), 'AgentRuntimeError')
+          ? buildFinishError(errorTail(sink, errorDetail), 'HeteroAgentRuntimeError')
           : undefined;
 
   // Close the local trace for EVERY run — the outcome is derived above from the

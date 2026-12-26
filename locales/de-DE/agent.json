@@ -794,7 +794,6 @@
   "share.settings.link.modelDisabled": "Ihr aktuelles Modell verwendet einen anderen Anbieter. Wählen Sie ein Modell, das von LobeHub bereitgestellt wird, und aktivieren Sie dann die Freigabe.",
   "share.settings.link.modelDisabledTitle": "Modellanbieter wechseln, um Freigabe zu aktivieren",
   "share.settings.link.offHint": "Die Freigabe ist deaktiviert. Aktivieren Sie sie, um einen Link zu erhalten, den Sie weitergeben können – das erneute Deaktivieren pausiert ihn nur, und derselbe Link wird wieder aktiviert, wenn Sie ihn erneut einschalten.",
-  "share.settings.link.publishDisabled": "Die Freigabe ist auf Ihrem Konto noch nicht verfügbar. Sie können jedoch eine bereits veröffentlichte Freigabe deaktivieren.",
   "share.settings.link.slugError.invalid": "Verwenden Sie nur Kleinbuchstaben, Zahlen und Bindestriche, und beginnen oder enden Sie nicht mit einem Bindestrich.",
   "share.settings.link.slugError.reserved": "Dieses Wort ist reserviert. Bitte wählen Sie ein anderes.",
   "share.settings.link.slugError.taken": "Dieser benutzerdefinierte Link ist bereits vergeben.",

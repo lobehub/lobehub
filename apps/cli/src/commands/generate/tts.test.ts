@@ -84,9 +84,10 @@ describe('generate tts', () => {
   it("omits params and voice so the server applies the model's defaults", async () => {
     await run('hello', '-o', output);
 
+    // The default is a Gemini model the server routes to google, not OpenAI's retiring tts-1.
     expect(synthesize).toHaveBeenCalledWith({
       input: 'hello',
-      model: 'tts-1',
+      model: 'gemini-3.8-flash-tts',
       params: undefined,
       provider: undefined,
       speed: undefined,

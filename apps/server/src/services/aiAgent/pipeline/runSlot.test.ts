@@ -20,7 +20,7 @@ const slots = vi.hoisted(() => ({
   releaseAgentRunSlot: vi.fn(),
 }));
 
-vi.mock('@/business/server/agent-run/runConcurrency', () => slots);
+vi.mock('@/server/services/agentRuntime/runSlots', () => slots);
 
 const agentConfig = { id: 'agt_1', model: 'gpt-4o' } as AgentConfigWithId;
 const composerSend = {
@@ -47,25 +47,35 @@ describe('resolveRunSlotPolicy', () => {
     expect(policyOf({ interactiveStart: false })).toBe('counted');
   });
 
-  it('exempts sub-agent, group member, Workspace and background runs', () => {
+  it('exempts sub-agent, group member and background runs', () => {
     expect(policyOf({ parentOperationId: 'op_parent' })).toBe('exempt');
     expect(policyOf({ appContext: { isSubAgent: true } as any })).toBe('exempt');
     expect(policyOf({ appContext: { orchestrationRole: 'member' } as any })).toBe('exempt');
-    expect(policyOf({}, 'ws_1')).toBe('exempt');
     expect(policyOf({ trigger: 'cron' } as any)).toBe('exempt');
+    expect(policyOf({ trigger: 'cron' } as any, 'ws_1')).toBe('exempt');
+    expect(policyOf({ appContext: { isSubAgent: true } as any }, 'ws_1')).toBe('exempt');
   });
 
-  it('exempts external agents', () => {
-    expect(
-      resolveRunSlotPolicy(composerSend, {
-        agentConfig: {
-          ...agentConfig,
-          agencyConfig: { heterogeneousProvider: { type: 'claude-code' } },
-        } as AgentConfigWithId,
-      }),
-    ).toBe('exempt');
+  it('caps a Workspace run like a personal one', () => {
+    expect(policyOf({}, 'ws_1')).toBe('enforced');
+    expect(policyOf({ resumeApproval: { decision: 'approved' } as any }, 'ws_1')).toBe('counted');
+    expect(policyOf({ interactiveStart: false, trigger: 'channel' }, 'ws_1')).toBe('counted');
+  });
+
+  it('counts external agents in a Workspace but not in the personal space', () => {
+    const external = {
+      ...agentConfig,
+      agencyConfig: { heterogeneousProvider: { type: 'claude-code' } },
+    } as AgentConfigWithId;
+
+    expect(resolveRunSlotPolicy(composerSend, { agentConfig: external })).toBe('exempt');
+    expect(resolveRunSlotPolicy(composerSend, { agentConfig: external, workspaceId: 'ws_1' })).toBe(
+      'enforced',
+    );
   });
 });
+
+const owner = { userId: 'u1', workspaceId: 'ws_1' };
 
 describe('run slot claim', () => {
   beforeEach(() => {
@@ -76,9 +86,7 @@ describe('run slot claim', () => {
     slots.acquireAgentRunSlot.mockResolvedValue({ acquired: false });
     const claim: RunSlotClaim = {};
 
-    const error = await claimRunSlot(claim, { policy: 'enforced', userId: 'u1' }).catch(
-      (e: unknown) => e,
-    );
+    const error = await claimRunSlot(claim, { owner, policy: 'enforced' }).catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(TRPCError);
     expect((error as TRPCError).code).toBe('TOO_MANY_REQUESTS');
@@ -88,42 +96,54 @@ describe('run slot claim', () => {
 
   it('takes no slot for an exempt run', async () => {
     const claim: RunSlotClaim = {};
-    await claimRunSlot(claim, { policy: 'exempt', userId: 'u1' });
+    await claimRunSlot(claim, { owner, policy: 'exempt' });
 
     expect(slots.acquireAgentRunSlot).not.toHaveBeenCalled();
-    await releaseUnstartedRunSlot(claim, 'u1');
+    await releaseUnstartedRunSlot(claim);
     expect(slots.releaseAgentRunSlot).not.toHaveBeenCalled();
   });
 
   it('asks a continuation to be counted without enforcement', async () => {
     slots.acquireAgentRunSlot.mockResolvedValue({ acquired: true });
-    await claimRunSlot({}, { policy: 'counted', userId: 'u1' });
+    await claimRunSlot({}, { owner, policy: 'counted' });
 
     expect(slots.acquireAgentRunSlot).toHaveBeenCalledWith(
-      expect.objectContaining({ enforce: false, userId: 'u1' }),
+      expect.objectContaining({ enforce: false, owner }),
     );
+  });
+
+  it('keeps the slot its dispatcher already took instead of taking another', async () => {
+    slots.acquireAgentRunSlot.mockResolvedValue({ acquired: true });
+    const claim: RunSlotClaim = {};
+    await claimRunSlot(claim, { heldBy: 'channel:job_1', owner, policy: 'counted' });
+
+    expect(slots.acquireAgentRunSlot).toHaveBeenCalledWith(
+      expect.objectContaining({ holderId: 'channel:job_1' }),
+    );
+    await bindRunSlot(claim, 'op_1');
+    expect(slots.rebindAgentRunSlot).toHaveBeenCalledWith(owner, 'channel:job_1', 'op_1');
   });
 
   it('moves the slot to the operation and frees it when the operation never starts', async () => {
     slots.acquireAgentRunSlot.mockResolvedValue({ acquired: true });
     const claim: RunSlotClaim = {};
-    await claimRunSlot(claim, { policy: 'enforced', userId: 'u1' });
+    await claimRunSlot(claim, { owner, policy: 'enforced' });
     const provisional = claim.holderId!;
 
-    await bindRunSlot(claim, 'u1', 'op_1');
-    expect(slots.rebindAgentRunSlot).toHaveBeenCalledWith('u1', provisional, 'op_1');
+    await bindRunSlot(claim, 'op_1');
+    expect(slots.rebindAgentRunSlot).toHaveBeenCalledWith(owner, provisional, 'op_1');
 
-    await releaseUnstartedRunSlot(claim, 'u1');
-    expect(slots.releaseAgentRunSlot).toHaveBeenCalledWith('u1', 'op_1');
+    await releaseUnstartedRunSlot(claim);
+    expect(slots.releaseAgentRunSlot).toHaveBeenCalledWith(owner, 'op_1');
   });
 
   it('leaves the slot to the started operation once handed off', async () => {
     slots.acquireAgentRunSlot.mockResolvedValue({ acquired: true });
     const claim: RunSlotClaim = {};
-    await claimRunSlot(claim, { policy: 'enforced', userId: 'u1' });
+    await claimRunSlot(claim, { owner, policy: 'enforced' });
     claim.handedOff = true;
 
-    await releaseUnstartedRunSlot(claim, 'u1');
+    await releaseUnstartedRunSlot(claim);
     expect(slots.releaseAgentRunSlot).not.toHaveBeenCalled();
   });
 });

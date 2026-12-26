@@ -61,7 +61,7 @@ describe('HeterogeneousAgentService.heteroFinish — gateway error board', () =>
     });
 
     expect(data).toMatchObject({
-      errorType: 'AgentRuntimeError',
+      errorType: 'HeteroAgentRuntimeError',
       reason: 'error',
       reasonDetail: "You've hit your session limit · resets 2:00am (Asia/Shanghai)",
       recordError: false,
@@ -75,7 +75,7 @@ describe('HeterogeneousAgentService.heteroFinish — gateway error board', () =>
     });
 
     expect(data).toMatchObject({
-      errorType: 'AgentRuntimeError',
+      errorType: 'HeteroAgentRuntimeError',
       reasonDetail: 'thread-store conflict',
       recordError: true,
     });

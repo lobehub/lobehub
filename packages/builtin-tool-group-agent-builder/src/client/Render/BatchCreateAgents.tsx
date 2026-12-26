@@ -100,7 +100,7 @@ const BatchCreateAgentsRender = memo<
     return (
       <Flexbox align="center" className={stylex.props(styles.empty).className} gap={8}>
         <Users size={ICON_SIZE.xxl} />
-        <span>{t('builtins.lobe-group-agent-builder.inspector.noResults')}</span>
+        <span>{t('builtins.builtin-group-agent-builder.inspector.noResults')}</span>
       </Flexbox>
     );
   }

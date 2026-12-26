@@ -1015,6 +1015,17 @@ export default {
   'share.settings.autoGrant.desc':
     'Visitors get every tool and skill turned on in this agent, including ones you turn on later. Anything you untick below stays closed.',
   'share.settings.autoGrant.title': 'Open new agent tools and skills automatically',
+  'share.settings.billing.desc': 'Choose whose credits pay when visitors chat with this agent.',
+  'share.settings.billing.mode': 'Who pays for visitor usage',
+  'share.settings.billing.modeHeteroHint':
+    'Visitor-paid billing requires a LobeHub-hosted model; local CLI agents run on your device.',
+  'share.settings.billing.modeHint': 'Visitors see who pays before sending a message.',
+  'share.settings.billing.option.owner': 'My account',
+  'share.settings.billing.option.ownerWorkspace': 'This workspace',
+  'share.settings.billing.option.visitor': 'Visitor',
+  'share.settings.billing.title': 'Billing',
+  'share.settings.billing.workspaceDesc':
+    'Choose whether visitor chats use this workspace’s budget or each visitor’s credits.',
   'share.settings.device.desc':
     'Choose who may run this agent on your execution environment, for example to read files or run commands. Local CLI agents such as Claude Code and Codex run only there, so other visitors can’t use them. Chatting with the agent doesn’t include device access.',
   'share.settings.device.title': 'Device access',
@@ -1037,6 +1048,8 @@ export default {
     'Visitor runs stop once this month’s spend on this agent reaches the cap. Resets on the 1st of each month (UTC).',
   'share.settings.limits.monthlySpendLimitTipsHint':
     'Caps what you pay for visitor runs each month. Visitors’ tips are spent first and don’t count toward it; set 0 to run on tips only. Resets on the 1st of each month (UTC).',
+  'share.settings.limits.monthlySpendLimitWorkspaceTipsHint':
+    'Caps what the workspace pays for visitor runs each month. Visitors’ tips are spent first and don’t count toward it; set 0 to run on tips only. Resets on the 1st of each month (UTC).',
   'share.settings.limits.monthlySpendLimitUnit': 'USD',
   'share.settings.limits.saved': 'Limits saved',
   'share.settings.limits.title': 'Limits',
@@ -1052,8 +1065,6 @@ export default {
   'share.settings.link.disableConfirmTitle': 'Turn off sharing?',
   'share.settings.link.offHint':
     'Sharing is off. Turn it on to get a link you can hand out — turning it off again only pauses it, and the same link resumes whenever you turn it back on.',
-  'share.settings.link.publishDisabled':
-    'Sharing is not available on your account yet. You can still turn off a share you already published.',
   'share.settings.link.modelDisabledTitle': 'Switch model providers to enable sharing',
   'share.settings.link.changeModel': 'Change model',
   'share.settings.modelRestriction.title':
@@ -1187,11 +1198,15 @@ export default {
   'share.settings.tips.styleHint':
     'Playful lets visitors treat the agent to a coffee or a cake. Formal shows the amounts alone, for an agent used for work.',
   'share.settings.tips.title': 'Visitor tips',
+  'share.settings.tips.workspaceDesc':
+    'Visitors can tip this agent. Tips pay for visitor runs before the workspace budget. They can’t be withdrawn, expire 6 months after they’re given, and are lost if the agent is permanently deleted.',
   'share.settings.title': 'Share agent',
   'share.settings.tools.autoGranted': 'Open automatically because it’s turned on in this agent',
   'share.settings.usage.conversations': 'Topics',
   'share.settings.usage.conversationsHint': 'Topics created by visitors through this share.',
   'share.settings.usage.desc': 'What this share has attracted, and what it has cost you.',
+  'share.settings.usage.visitorPaidDesc':
+    'What this share has attracted. Visitor runs use each visitor’s credits.',
   'share.settings.usage.detail.desc':
     'Every model call made by visitors of this share, billed to your account.',
   'share.settings.usage.detail.title': 'Details',
@@ -1215,6 +1230,9 @@ export default {
   'share.settings.usage.tips.monthSpend': 'Paid by tips this month',
   'share.settings.usage.tips.monthSpendHint': 'Not counted toward your monthly spend cap.',
   'share.settings.usage.tips.title': 'Tips',
+  'share.settings.usage.tips.workspaceBalanceHint':
+    'Spent on visitor runs before the workspace budget.',
+  'share.settings.usage.tips.workspaceMonthSpendHint': 'Not counted toward the monthly spend cap.',
   'share.settings.usage.views': 'Page views',
   'share.settings.usage.viewsHint': 'Repeat views included. Your own previews are excluded.',
   'share.settings.usage.visitors': 'Users',
@@ -1344,6 +1362,9 @@ export default {
   'share.visitor.profile.terms.visibilityCreator':
     'The creator has turned on topic access and may read the messages in your topics.',
   'share.visitor.profile.terms.visibilityPrivate': 'Only you can see your topics.',
+  'share.visitor.profile.terms.visitorCredits':
+    'Replies use your personal or workspace credits. Check which credits the conversation uses before sending.',
+  'share.visitor.profile.visitorCredits': 'Replies use your personal or workspace credits',
   'share.visitor.tip.action': 'Tip',
   'share.visitor.tip.amountRangeCents':
     'Enter an amount from {{min}} to {{max}}, with up to two decimals.',
@@ -1482,6 +1503,14 @@ export default {
   'share.visitor.profile.metrics.cost': 'Average cost',
   'share.visitor.profile.metrics.costCaption': 'per work · paid by the creator',
   'share.visitor.profile.metrics.costPerWorkCaption': 'per work',
+  'share.visitor.profile.facts.cost': 'avg. cost per work',
+  'share.visitor.profile.facts.duration': 'average run',
+  'share.visitor.profile.facts.visitors_one': 'person has used it',
+  'share.visitor.profile.facts.visitors_other': 'people have used it',
+  'share.visitor.profile.facts.works_one': 'work delivered',
+  'share.visitor.profile.facts.works_other': 'works delivered',
+  'share.visitor.profile.works.makeSame': 'Make one like this',
+  'share.visitor.profile.works.makeSamePrompt': 'Make one for me like “{{title}}”.',
   'share.visitor.profile.works.title': 'Featured works',
   'share.visitor.profile.works.desc': 'Selected by the creator. See what this agent can deliver.',
   'share.visitor.profile.works.untitled': 'Untitled work',

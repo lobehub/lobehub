@@ -43,7 +43,6 @@ export class MessageModel {
   listLatestTurnAssistantContents: MessageLookupQueries['listLatestTurnAssistantContents'];
   getThreadParentMessages: MessageLookupQueries['getThreadParentMessages'];
   findMessageQueriesById: MessageLookupQueries['findMessageQueriesById'];
-  queryBySessionId: MessageLookupQueries['queryBySessionId'];
   queryByKeyword: MessageLookupQueries['queryByKeyword'];
   searchInTopic: MessageLookupQueries['searchInTopic'];
   searchByKeyword: MessageKeywordSearchQueries['searchByKeyword'];
@@ -60,7 +59,6 @@ export class MessageModel {
   queryTopicMessageTree: MessageConversationQueries['queryTopicMessageTree'];
   queryTopicMessagesByCursor: MessageConversationQueries['queryTopicMessagesByCursor'];
 
-  queryAll: MessageAnalyticsQueries['queryAll'];
   count: MessageAnalyticsQueries['count'];
   countApproximate: MessageAnalyticsQueries['countApproximate'];
   countGroupByTopic: MessageAnalyticsQueries['countGroupByTopic'];
@@ -172,7 +170,6 @@ export class MessageModel {
     this.listLatestTurnAssistantContents = lookups.listLatestTurnAssistantContents;
     this.getThreadParentMessages = lookups.getThreadParentMessages;
     this.findMessageQueriesById = lookups.findMessageQueriesById;
-    this.queryBySessionId = lookups.queryBySessionId;
     this.queryByKeyword = lookups.queryByKeyword;
     this.searchInTopic = lookups.searchInTopic;
     this.searchByKeyword = keywordSearch.searchByKeyword;
@@ -185,7 +182,6 @@ export class MessageModel {
     this.queryTopicTranscript = conversation.queryTopicTranscript;
     this.queryTopicMessageTree = conversation.queryTopicMessageTree;
     this.queryTopicMessagesByCursor = conversation.queryTopicMessagesByCursor;
-    this.queryAll = analytics.queryAll;
     this.count = analytics.count;
     this.countApproximate = analytics.countApproximate;
     this.countGroupByTopic = analytics.countGroupByTopic;

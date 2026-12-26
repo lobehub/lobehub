@@ -56,6 +56,67 @@ const fallback = createStaticStyles(({ css, cssVar }) => ({
       margin-inline: 0;
     }
 
+    /* Reset @lobehub/ui Markdown typography rules that leak into inline A2UI tables */
+    & [data-a2ui='floor'] :is(.lobe-table, .lobe-comparison-table) table {
+      overflow: visible;
+      display: table;
+
+      width: 100%;
+      max-width: none;
+      margin-block: 0;
+      border-radius: 0;
+
+      text-wrap: initial;
+      word-break: normal;
+
+      box-shadow: none;
+    }
+
+    & [data-a2ui='floor'] .lobe-table table {
+      border-collapse: separate;
+    }
+
+    & [data-a2ui='floor'] .lobe-comparison-table table {
+      border-collapse: collapse;
+    }
+
+    & [data-a2ui='floor'] :is(.lobe-table, .lobe-comparison-table) thead {
+      background: transparent;
+    }
+
+    & [data-a2ui='floor'] :is(.lobe-table, .lobe-comparison-table) tr {
+      box-shadow: none;
+    }
+
+    & [data-a2ui='floor'] :is(.lobe-table, .lobe-comparison-table) :is(th, td) {
+      min-width: 0;
+    }
+
+    & [data-a2ui='floor'] .lobe-table .lobe-table-cell:not(.lobe-table-selection-column) {
+      padding-inline: var(--lobe-table-padding-inline);
+    }
+
+    & [data-a2ui='floor'] .lobe-comparison-table thead th {
+      padding-block: 12px;
+      padding-inline: 16px;
+    }
+
+    & [data-a2ui='floor'] .lobe-comparison-table th.lobe-comparison-table__option {
+      padding-inline: 12px;
+      text-align: center;
+    }
+
+    & [data-a2ui='floor'] .lobe-comparison-table td.lobe-comparison-table__feature {
+      padding-block: 10px;
+      padding-inline: 16px;
+    }
+
+    & [data-a2ui='floor'] .lobe-comparison-table td.lobe-comparison-table__cell {
+      padding-block: 10px;
+      padding-inline: 12px;
+      text-align: center;
+    }
+
     &:is([data-a2ui-variant='flat'], [data-a2ui-variant='card']) {
       & [data-a2ui='floor'] figure,
       &

@@ -68,6 +68,34 @@ describe('executeGatewayAgentRun with an installed agent credential', () => {
     );
   });
 
+  it('drops agent-configured env that would outrank the installed credential', async () => {
+    const deps = createDeps({
+      env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN },
+      kind: 'spawn',
+      unsetEnv: ['ANTHROPIC_API_KEY'],
+    });
+    const agentEnv = { ANTHROPIC_API_KEY: 'sk-agent-api-key', DISABLE_TELEMETRY: '1' };
+
+    await executeGatewayAgentRun({ ...pinnedElsewhere, agentEnv }, deps);
+
+    const { accountEnv } = vi.mocked(deps.heterogeneousAgentCtr.spawnLhHeteroExec).mock.calls[0][0];
+    expect(accountEnv).not.toHaveProperty('ANTHROPIC_API_KEY');
+    expect(accountEnv).toMatchObject({ CLAUDE_CODE_OAUTH_TOKEN: TOKEN, DISABLE_TELEMETRY: '1' });
+  });
+
+  it('keeps the agent-configured API key when no credential is selected', async () => {
+    const deps = createDeps({ kind: 'none' });
+    const agentEnv = { ANTHROPIC_API_KEY: 'sk-agent-api-key' };
+
+    await executeGatewayAgentRun(
+      { ...pinnedElsewhere, agentEnv, claudeAccountRouting: undefined },
+      deps,
+    );
+
+    const { accountEnv } = vi.mocked(deps.heterogeneousAgentCtr.spawnLhHeteroExec).mock.calls[0][0];
+    expect(accountEnv).toMatchObject(agentEnv);
+  });
+
   it('rejects the run when the installed credential is unusable', async () => {
     const deps = createDeps({ kind: 'reject', reason: 'The credential expired.' });
 

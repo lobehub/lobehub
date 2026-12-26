@@ -46,10 +46,11 @@ export interface GeneralAgentCallLLMResultPayload {
   hasToolsCalling: boolean;
   /**
    * The calls in `toolsCalling` that exceed their API's
-   * `maxCallsPerOperation`, with the limit they hit. The agent answers them
-   * with a rejected tool result instead of dispatching them.
+   * `maxCallsPerOperation`, with the limit they hit, or (`kind: 'stale'`)
+   * that keep returning the same result with nothing new in between. The
+   * agent answers them with a rejected tool result instead of dispatching them.
    */
-  overBudgetToolCalls?: Array<{ id: string; limit: number }>;
+  overBudgetToolCalls?: Array<{ id: string; kind?: 'stale'; limit: number }>;
   parentMessageId: string;
   result: { content: string; tool_calls: MessageToolCall[] };
   toolsCalling: ChatToolPayload[];
@@ -70,6 +71,22 @@ export interface GeneralAgentCallToolResultPayload {
   stop?: boolean;
   toolCall: ChatToolPayload;
   toolCallId: string;
+}
+
+/** Payload of the `human_approved_tool` phase: run what the user approved, then go on. */
+export interface HumanApprovedToolPayload {
+  approvedToolCall?: ChatToolPayload;
+  /**
+   * Batch approval — every tool the user approved in ONE action.
+   * Present instead of `approvedToolCall` when the client resolved the
+   * whole pending batch at once.
+   */
+  approvedToolCalls?: ChatToolPayload[];
+  assistantMessageId?: string;
+  parentMessageId: string;
+  skipCreateToolMessage?: boolean;
+  /** `tool_call_id → pending tool message id`, batch path only. */
+  toolMessageIds?: Record<string, string>;
 }
 
 export interface GeneralAgentCallToolsBatchInstructionPayload {

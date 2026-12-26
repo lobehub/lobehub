@@ -18,9 +18,11 @@ export interface ManagedDeviceCreateEntryProps {
    * - `banner`: standalone showcase banner below a device list
    * - `card`: in-grid create / unlock card alongside listed devices
    * - `menu`: compact card inside an execution-target picker menu
+   * - `menuFooter`: one row pinned under the cloud machines a picker menu lists,
+   *   for callers who already have one and want another
    * - `toolbar`: action button in a toolbar
    */
-  placement: 'banner' | 'card' | 'empty' | 'menu' | 'toolbar';
+  placement: 'banner' | 'card' | 'empty' | 'menu' | 'menuFooter' | 'toolbar';
   /** Which device pool the surface manages. */
   scope: DeviceScope;
   /** Compact control sizing forwarded from the toolbar. */
@@ -33,7 +35,7 @@ export interface ManagedDeviceCreateEntryProps {
 
 /**
  * An entry for creating or unlocking a managed cloud device, rendered at the
- * slot given by `placement` while the `managed_cloud_device` flag is on.
+ * slot given by `placement`.
  *
  * Nothing in the open-source build: it has no managed device provider.
  * Downstream builds override this module through their own `@/business/...`

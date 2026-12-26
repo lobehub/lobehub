@@ -1,7 +1,9 @@
 import type {
   CodexCollaborationMode,
+  HeteroBrainExecTarget,
   HeteroBuiltinTools,
   HeteroCallerTool,
+  HeteroHandToolsMode,
   HeteroPermissionMode,
 } from '@lobechat/types';
 
@@ -51,11 +53,15 @@ export interface HeteroExecImageRef {
  * skill either; an older `lh` drops it and still loads the Claude Code skill.
  */
 export const buildHeteroExecStdinPayload = (params: {
+  /** Brain-Hand `lh device exec` mode target; keeps native harness in scratch cwd. */
+  brainExec?: HeteroBrainExecTarget;
   builtinTools?: HeteroBuiltinTools;
   callerTools?: HeteroCallerTool[];
   collaborationMode?: CodexCollaborationMode;
   /** Claude Code: deny tool permission requests instead of raising cards. */
   denyToolPermissions?: boolean;
+  /** Brain-Hand proxy mode: locks down local tools and mounts Hand MCP tools. */
+  handTools?: HeteroHandToolsMode;
   imageList?: HeteroExecImageRef[];
   isNewSession?: boolean;
   permissionMode?: HeteroPermissionMode;
@@ -70,10 +76,12 @@ export const buildHeteroExecStdinPayload = (params: {
   systemPrompt?: string;
 }): string => {
   const {
+    brainExec,
     builtinTools,
     callerTools,
     collaborationMode,
     denyToolPermissions,
+    handTools,
     imageList = [],
     isNewSession,
     permissionMode,
@@ -83,7 +91,7 @@ export const buildHeteroExecStdinPayload = (params: {
     systemContext,
     systemPrompt,
   } = params;
-  const lobeHubCli = builtinTools !== 'none' && runtimePrompt !== 'none';
+  const lobeHubCli = builtinTools !== 'none' && !handTools && runtimePrompt !== 'none';
   const blocks = buildHeterogeneousPrompt({
     imageList,
     isNewSession,
@@ -98,16 +106,20 @@ export const buildHeteroExecStdinPayload = (params: {
     collaborationMode ||
     systemPrompt ||
     denyToolPermissions ||
+    brainExec ||
     builtinTools ||
+    handTools ||
     runtimePrompt ||
     callerTools?.length
   ) {
     return JSON.stringify({
+      ...(brainExec && { brainExec }),
       ...(builtinTools && { builtinTools }),
       ...(callerTools?.length && { callerTools }),
       ...(collaborationMode && { collaborationMode }),
       content: blocks,
       ...(denyToolPermissions && { denyToolPermissions: true }),
+      ...(handTools && { handTools }),
       ...(permissionMode && { permissionMode }),
       resumeFallback:
         resumeFallbackSystemContext === undefined

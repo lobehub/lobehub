@@ -139,11 +139,6 @@ export const useCategory = () => {
         key: SettingsTabs.Notification,
         label: t('tab.notification'),
       },
-      {
-        icon: BrainCircuit,
-        key: SettingsTabs.Memory,
-        label: t('tab.memory'),
-      },
       enableBusinessFeatures && {
         icon: Gift,
         key: SettingsTabs.Referral,
@@ -218,6 +213,13 @@ export const useCategory = () => {
         icon: TagIcon,
         key: SettingsTabs.Labels,
         label: t('tab.labels'),
+      },
+      // Only the memory settings form: the memories themselves are browsed at
+      // `/memory`, reached from the main sidebar.
+      {
+        icon: BrainCircuit,
+        key: SettingsTabs.Memory,
+        label: t('tab.memory'),
       },
     ].filter(Boolean) as CategoryItem[];
 

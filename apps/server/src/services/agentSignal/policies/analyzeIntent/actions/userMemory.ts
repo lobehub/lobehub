@@ -6,6 +6,7 @@ import type {
   SignalAttempt,
 } from '@lobechat/agent-signal';
 import { MemoryIdentifier } from '@lobechat/builtin-tool-memory';
+import { LOCKED_MEMORY_WRITER_MODEL } from '@lobechat/business-const';
 import type { LobeToolManifest, ToolExecutor, ToolSource } from '@lobechat/context-engine';
 import {
   createAgentSignalMemoryWriterPrompt,
@@ -231,7 +232,10 @@ export const runMemoryActionAgent = async (
     };
   }
 
-  if (!agentConfig?.model || !agentConfig?.provider) {
+  const model = LOCKED_MEMORY_WRITER_MODEL?.model ?? agentConfig?.model;
+  const provider = LOCKED_MEMORY_WRITER_MODEL?.provider ?? agentConfig?.provider;
+
+  if (!agentConfig || !model || !provider) {
     return {
       detail: 'Missing runnable agent config for memory action.',
       status: 'failed',
@@ -255,20 +259,31 @@ export const runMemoryActionAgent = async (
 
   const memoryRuntimeAgentConfig = {
     ...agentConfig,
+    // Sampling, reasoning and history settings were tuned for the chat model.
+    ...(LOCKED_MEMORY_WRITER_MODEL && {
+      chatConfig: {
+        memory: agentConfig.chatConfig?.memory,
+        runtimeEnv: agentConfig.chatConfig?.runtimeEnv,
+        searchMode: agentConfig.chatConfig?.searchMode,
+      },
+      params: {},
+    }),
+    model,
     plugins: [MemoryIdentifier],
+    provider,
     systemRole: createAgentSignalMemoryWriterSystemRole({ memoryLanguage }),
   };
 
   const toolsEngine = createServerAgentToolsEngine(toolsContext, {
     agentConfig: memoryToolsAgentConfig,
     globalMemoryEnabled: true,
-    model: agentConfig.model,
-    provider: agentConfig.provider,
+    model,
+    provider,
   });
 
   const toolsResult = toolsEngine.generateToolsDetailed({
-    model: agentConfig.model,
-    provider: agentConfig.provider,
+    model,
+    provider,
     skipDefaultTools: true,
     toolIds: [MemoryIdentifier],
   });
@@ -340,8 +355,8 @@ export const runMemoryActionAgent = async (
     initialContext,
     initialMessages: [seedMessage],
     modelRuntimeConfig: {
-      model: agentConfig.model,
-      provider: agentConfig.provider,
+      model,
+      provider,
     },
     operationId,
     toolSet: {

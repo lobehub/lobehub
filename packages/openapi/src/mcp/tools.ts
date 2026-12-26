@@ -11,6 +11,7 @@ import { KnowledgeBaseService } from '../services/knowledge-base.service';
 import { MessageService } from '../services/message.service';
 import { RunRestService } from '../services/run.service';
 import { TopicService } from '../services/topic.service';
+import { WorkspaceRestService } from '../services/workspace.service';
 import type { Run } from '../types/run.type';
 import { TERMINAL_RUN_STATUSES } from '../types/run.type';
 import type { McpCallContext } from './context';
@@ -200,6 +201,22 @@ export const listAgents = async (
   );
   return { agents: agents.map((agent) => pick(agent, AGENT_SUMMARY_FIELDS)), total };
 };
+
+/** Only for callers that may name a workspace in each call. */
+export const LIST_WORKSPACES_TOOL = defineTool({
+  annotations: READ_ONLY,
+  description:
+    'List the workspaces you are a member of. Pass an `id` from here as `workspaceId` to work in that workspace; without it the other tools work in your personal space.',
+  inputSchema: z.object({}),
+  name: 'list_workspaces',
+  permissions: [],
+  run: async (ctx) => {
+    const workspaces = await new WorkspaceRestService(ctx.db, ctx.userId).listWorkspaces();
+    return { workspaces: workspaces.map((it) => pick(it, ['id', 'name', 'description', 'role'])) };
+  },
+  scopes: ['workspace:read'],
+  title: 'List workspaces',
+});
 
 export const MCP_TOOLS: McpToolDefinition[] = [
   defineTool({

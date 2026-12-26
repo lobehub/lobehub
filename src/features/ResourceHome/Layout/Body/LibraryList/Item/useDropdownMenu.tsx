@@ -1,5 +1,5 @@
 import type { DropdownItem } from '@lobehub/ui';
-import { confirmModal, Icon, toast } from '@lobehub/ui';
+import { Icon } from '@lobehub/ui';
 import { EyeOffIcon, FileText, GlobeIcon, PencilLine, Trash, UsersIcon } from 'lucide-react';
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,7 +10,7 @@ import { useFavoriteMenuItem } from '@/features/Favorites';
 import { libraryCoverOf } from '@/features/LibraryCover/presets';
 import { useCreateNewModal } from '@/features/LibraryModal';
 import { libraryFavoriteTarget } from '@/features/ResourceLibrary/libraryFavorite';
-import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';
+import { useLibraryActions } from '@/features/ResourceLibrary/useLibraryActions';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { usePermission } from '@/hooks/usePermission';
 import { useResourceManageable } from '@/hooks/useResourceManageable';
@@ -42,11 +42,7 @@ export const useDropdownMenu = ({
 }: ActionProps): (() => DropdownItem[]) => {
   const { t } = useTranslation(['file', 'common', 'chat', 'setting']);
 
-  const removeKnowledgeBase = useKnowledgeBaseStore((s) => s.removeKnowledgeBase);
-  const publishKnowledgeBaseToWorkspace = useKnowledgeBaseStore(
-    (s) => s.publishKnowledgeBaseToWorkspace,
-  );
-  const setKnowledgeBaseVisibility = useKnowledgeBaseStore((s) => s.setKnowledgeBaseVisibility);
+  const { confirmDelete, confirmMakePrivate, confirmPublish } = useLibraryActions(id);
   const { open } = useCreateNewModal();
   const { allowed: canEdit } = usePermission('edit_own_content');
   // Cross-workspace move/copy follows the same creator-or-owner rule as the
@@ -91,26 +87,6 @@ export const useDropdownMenu = ({
     [activeWorkspaceId, permissionManageable, id, t, wsNavigate],
   );
 
-  const handleDelete = useCallback(() => {
-    if (!canEdit) return;
-    if (!id) return;
-
-    confirmModal({
-      cancelText: t('cancel', { ns: 'common' }),
-      content: t('library.list.confirmRemoveLibrary'),
-      okButtonProps: { danger: true },
-      okText: t('delete', { ns: 'common' }),
-      onOk: async () => {
-        try {
-          await removeKnowledgeBase(id);
-        } catch {
-          toast.error(t('operationFailed', { ns: 'common' }));
-        }
-      },
-      title: t('header.actions.deleteLibrary'),
-    });
-  }, [canEdit, id, removeKnowledgeBase, t]);
-
   const handleEditDescription = useCallback(() => {
     if (!canEdit) return;
     // The cover rides on the loaded list row, not on this sidebar item's props.
@@ -129,45 +105,6 @@ export const useDropdownMenu = ({
       },
     });
   }, [canEdit, description, id, name, open]);
-
-  const handlePublish = useCallback(() => {
-    if (!isOwnPrivateKb) return;
-    confirmModal({
-      cancelText: t('cancel', { ns: 'common' }),
-      content: <VisibilityConfirmContent variant="publish" />,
-      okText: t('continue', { ns: 'common' }),
-      onOk: async () => {
-        try {
-          await publishKnowledgeBaseToWorkspace(id);
-          toast.success(t('resources.publishToWorkspace.success', { ns: 'chat' }));
-        } catch (error) {
-          console.error(error);
-          toast.error(t('resources.publishToWorkspace.error', { ns: 'chat' }));
-        }
-      },
-      title: t('library.publishConfirm.title'),
-    });
-  }, [isOwnPrivateKb, id, publishKnowledgeBaseToWorkspace, t]);
-
-  const handleMakePrivate = useCallback(() => {
-    if (!isOwnPublicKb) return;
-    confirmModal({
-      cancelText: t('cancel', { ns: 'common' }),
-      content: <VisibilityConfirmContent variant="makePrivate" />,
-      okButtonProps: { danger: true },
-      okText: t('continue', { ns: 'common' }),
-      onOk: async () => {
-        try {
-          await setKnowledgeBaseVisibility(id, 'private');
-          toast.success(t('makePrivate.success', { ns: 'common' }));
-        } catch (error) {
-          console.error(error);
-          toast.error(t('makePrivate.error', { ns: 'common' }));
-        }
-      },
-      title: t('makePrivate.confirm.title', { ns: 'common' }),
-    });
-  }, [isOwnPublicKb, id, setKnowledgeBaseVisibility, t]);
 
   return useCallback(() => {
     // Assemble the menu as ordered groups and let the dividers fall out of which
@@ -216,7 +153,7 @@ export const useDropdownMenu = ({
               label: t('library.publish'),
               onClick: (info: any) => {
                 info.domEvent?.stopPropagation();
-                handlePublish();
+                confirmPublish();
               },
             }
           : null,
@@ -227,7 +164,7 @@ export const useDropdownMenu = ({
               label: t('makePrivate', { ns: 'common' }),
               onClick: (info: any) => {
                 info.domEvent?.stopPropagation();
-                handleMakePrivate();
+                confirmMakePrivate();
               },
             }
           : null,
@@ -242,7 +179,7 @@ export const useDropdownMenu = ({
               icon: <Icon icon={Trash} />,
               key: 'delete',
               label: t('delete', { ns: 'common' }),
-              onClick: handleDelete,
+              onClick: confirmDelete,
             },
           ]
         : [],
@@ -257,10 +194,10 @@ export const useDropdownMenu = ({
     favoriteMenuItem,
     t,
     toggleEditing,
-    handleDelete,
+    confirmDelete,
     handleEditDescription,
-    handlePublish,
-    handleMakePrivate,
+    confirmPublish,
+    confirmMakePrivate,
     isOwnPrivateKb,
     isOwnPublicKb,
     memberPermissionMenuItem,

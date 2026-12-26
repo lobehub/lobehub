@@ -180,6 +180,7 @@ export interface WorkspaceUserPreference {
 
 export interface LobeUser {
   avatar?: string;
+  bio?: string | null;
   email?: string | null;
   firstName?: string | null;
   fullName?: string | null;
@@ -273,6 +274,13 @@ export const UserLabSchema = z.object({
    * from an older released client is not stripped by the schema.
    */
   enableIntegrations: z.boolean().optional(),
+  /**
+   * nightly review: once a night, look back at each active agent's day, save the tool workflows
+   * it keeps repeating as skills, remember lasting preferences and suggest prompt changes. On
+   * unless explicitly `false` — unlike `enableSelfLearning`, which stays opt-in because it runs a
+   * model on every message. An explicit `enableSelfLearning: false` keeps only the skill saving.
+   */
+  enableNightlyReview: z.boolean().optional(),
   /**
    * show OAuth app management in personal and workspace settings
    */
@@ -490,6 +498,7 @@ export type ReferralStatusString =
 export interface UserInitializationState {
   agentOnboarding?: UserAgentOnboarding;
   avatar?: string;
+  bio?: string | null;
   canEnablePWAGuide?: boolean;
   canEnableTrace?: boolean;
   /** Account creation time in ms since epoch. */

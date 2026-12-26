@@ -15,7 +15,7 @@
   "desktop.showApp.title": "显示/隐藏主窗口",
   "editMessage.desc": "通过按住 Alt 并双击消息进入编辑模式",
   "editMessage.title": "编辑消息",
-  "findInTopic.desc": "在右侧面板中搜索当前话题的所有消息；在任务详情页中查找任务内容",
+  "findInTopic.desc": "在悬浮查找条中搜索当前话题的所有消息；在任务详情页中查找任务内容",
   "findInTopic.title": "在话题或任务中查找",
   "navigateToChat.desc": "切换至会话标签并进入Lobe AI",
   "navigateToChat.title": "切换至默认会话",

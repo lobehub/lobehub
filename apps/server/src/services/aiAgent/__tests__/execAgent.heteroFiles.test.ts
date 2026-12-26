@@ -98,6 +98,7 @@ vi.mock('@/database/models/message', () => ({
       getLatestSpineMessageId: vi.fn().mockResolvedValue(undefined),
       query: mockMessageQuery,
       update: mockMessageUpdate,
+      updateMetadata: vi.fn().mockResolvedValue(undefined),
     };
   }),
 }));

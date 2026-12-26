@@ -141,7 +141,7 @@ describe('spawnAgent codex shell environment', () => {
     });
     const { args } = spawnCalls[0];
 
-    expect(args.slice(0, 2)).toEqual(['exec', 'resume']);
+    expect(args.slice(0, 4)).toEqual(['exec', '-C', process.cwd(), 'resume']);
     expect(args.slice(-2)).toEqual(['thread-1', '-']);
     expect(setOverride(args, 'LOBEHUB_OPERATION_ID')).toBe('op_1');
 

@@ -94,6 +94,17 @@ export const AGENT_SHARE_VISITOR_TOPIC_URL = (agentId: string, topicId: string) 
  */
 export const TOPIC_URL = (topicId: string) => urlJoin('/topic', topicId);
 
+/**
+ * The agent a standalone topic page belongs to, carried in its query until the topic's own row
+ * says so: a new conversation started from Home has no topic yet, and the first send's topic
+ * switch keeps it so the page never waits on the topic detail to know its agent.
+ */
+export const TOPIC_AGENT_QUERY = 'agent';
+
+/** A new conversation beside the Home sidebar, before its first send creates the topic. */
+export const TOPIC_DRAFT_URL = (agentId: string) =>
+  `/topic?${TOPIC_AGENT_QUERY}=${encodeURIComponent(agentId)}`;
+
 export const AGENT_PROFILE_URL = (agentId: string) => `/agent/${agentId}/profile`;
 
 export const GROUP_CHAT_URL = (groupId: string) => `/group/${groupId}`;

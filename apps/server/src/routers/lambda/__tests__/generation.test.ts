@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AsyncTaskModel } from '@/database/models/asyncTask';
 import { GenerationModel } from '@/database/models/generation';
 import { FileService } from '@/server/services/file';
-import { AsyncTaskStatus } from '@/types/asyncTask';
+import { AsyncTaskStatus, AsyncTaskType } from '@/types/asyncTask';
 
 import { generationRouter } from '../generation';
 
@@ -19,6 +19,69 @@ describe('generationRouter', () => {
   };
 
   describe('getGenerationStatus', () => {
+    it('binds a visitor result to the exact conversation, kind, share and generation before signing URLs', async () => {
+      const callerScope = { userId: 'test-user', workspaceId: null };
+      const visitorShare = {
+        agentId: 'agent',
+        shareId: 'share',
+        visitorUserId: 'test-user',
+        workspaceId: null,
+      };
+      const spendOrigin = { visitorShare };
+      const checkTimeoutTasks = vi.fn();
+      const findByIdAndTransform = vi.fn().mockResolvedValue({ id: 'gen-1' });
+      vi.mocked(AsyncTaskModel).mockImplementation(function () {
+        return {
+          checkTimeoutTasks,
+          findById: vi.fn().mockResolvedValue({
+            ...callerScope,
+            metadata: { shareTopicId: 'conversation', spendOrigin },
+            status: AsyncTaskStatus.Success,
+            type: AsyncTaskType.ImageGeneration,
+          }),
+        } as unknown as AsyncTaskModel;
+      });
+      vi.mocked(GenerationModel).mockImplementation(function () {
+        return {
+          findByAsyncTaskId: vi.fn().mockResolvedValue({ ...callerScope, id: 'gen-1' }),
+          findByIdAndTransform,
+        } as unknown as GenerationModel;
+      });
+      const ctx = {
+        ...callerScope,
+        generationShareScope: { topicId: 'conversation', type: 'image' as const },
+        spendOrigin,
+      };
+      const input = { asyncTaskId: 'task-1', generationId: 'gen-1' };
+      for (const scope of [
+        { topicId: 'other', type: 'image' as const },
+        { topicId: 'conversation', type: 'video' as const },
+      ]) {
+        await expect(
+          generationRouter
+            .createCaller({ ...ctx, generationShareScope: scope })
+            .getGenerationStatus(input),
+        ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      }
+      await expect(
+        generationRouter
+          .createCaller({
+            ...ctx,
+            spendOrigin: { visitorShare: { ...visitorShare, shareId: 'other' } },
+          })
+          .getGenerationStatus(input),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      const caller = generationRouter.createCaller(ctx);
+      await expect(
+        caller.getGenerationStatus({ ...input, generationId: 'other' }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      expect(findByIdAndTransform).not.toHaveBeenCalled();
+      expect(checkTimeoutTasks).not.toHaveBeenCalled();
+      await expect(caller.getGenerationStatus(input)).resolves.toMatchObject({
+        generation: { id: 'gen-1' },
+      });
+    });
+
     it('should tag the request span with the polled task type', async () => {
       const activeSpan = { setAttributes: vi.fn() };
       const getActiveSpan = vi.spyOn(trace, 'getActiveSpan').mockReturnValue(activeSpan as any);

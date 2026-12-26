@@ -148,6 +148,22 @@ html.desktop[data-window-fullscreen] body {
 
 @layer lobe-base, lobe-popup, lobe-ui, lobe-density;
 
+/* @lobehub/ui places the checkbox indicator as a direct sibling after the label when items
+   also carry an icon (`indicatorOnRight`), without spacing or flex alignment. Place this in
+   `@layer lobe-ui` so `@layer lobe-density` overrides it cleanly in compact mode. */
+@layer lobe-ui {
+  .lobe-dropdown-menu__item-content > .lobe-dropdown-menu__checkbox-indicator,
+  .lobe-context-menu__item-content > .lobe-context-menu__checkbox-indicator {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+
+    margin-inline-start: 12px;
+
+    color: var(--lobe-menu-icon-color, var(--lobe-color-text-secondary));
+  }
+}
+
 /* lobe-ui ships its rules inside @layer lobe-ui; placing density overrides in @layer lobe-density
    beats @layer lobe-ui defaults without !important while letting unlayered app StyleX / static styles win. */
 @layer lobe-density {
@@ -203,6 +219,15 @@ html.desktop[data-window-fullscreen] body {
 
   html[data-density='compact'] .lobe-menu-icon {
     margin-inline-end: 8px;
+  }
+
+  html[data-density='compact']
+    .lobe-dropdown-menu__item-content
+    > .lobe-dropdown-menu__checkbox-indicator,
+  html[data-density='compact']
+    .lobe-context-menu__item-content
+    > .lobe-context-menu__checkbox-indicator {
+    margin-inline-start: 8px;
   }
 
   /* Keep min-height (not fixed height) so multiple / tags Select wraps cleanly without clipping. */

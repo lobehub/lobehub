@@ -30,7 +30,7 @@ import type {
 
 import type { DeviceAccessReason } from './deviceAccessPolicy';
 import type { RunFacts } from './runFacts';
-import type { AgentShareGate } from './shareGate';
+import type { AgentShareGate } from './shareGate/types';
 
 /**
  * Resolved run state shared by the {@link AiAgentService.execAgent} pipeline
@@ -63,6 +63,7 @@ export interface ExecRunContext {
   /** Tri-state disabled plugin identifiers; mirrored on `world.disabledPluginIds`. */
   disabledPluginIds: string[];
   discordContext?: InternalExecAgentParams['discordContext'];
+  isolatedVisitorUserId?: string;
   /** Effective model for this run (topic-pinned model already applied). */
   model: string;
   parentMessageId?: string;
@@ -253,6 +254,8 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * and a refusal here destroys the message before it is ever persisted.
    */
   interactiveStart?: boolean;
+  /** Trusted server dispatch only: isolate an existing visitor topic from owner context. Grants no access. */
+  isolatedVisitorUserId?: string;
   /**
    * The client's relay executor. Server callers may also set the channel it
    * relays on (`channelOperationId`), which a client never can.
@@ -283,6 +286,11 @@ export interface InternalExecAgentParams extends ExecAgentParams {
   parentMessageId?: string;
   /** User turn already saved and verified by a trusted server dispatcher. */
   persistedUserMessageId?: string;
+  /**
+   * This run's own choice on replaying historical reasoning, over the user's
+   * setting for the model; `null` means none is sent. Set by evals only.
+   */
+  preserveThinkingOverride?: boolean | null;
   /**
    * A server-started turn that takes over where a finished run left off (the
    * server-side drain of queued follow-ups). Non-interactive thread starts
@@ -354,6 +362,11 @@ export interface InternalExecAgentParams extends ExecAgentParams {
     rejectionReason?: string;
     toolCallId: string;
   };
+  /**
+   * Holder of the concurrency slot the dispatcher already took for this run, so
+   * it could wait for a free one before starting. The run keeps that slot.
+   */
+  runSlotHolderId?: string;
   runtimePrompt?: 'none';
   /**
    * Skill identifiers the user selected for this message. Persisted on the

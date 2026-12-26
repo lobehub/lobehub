@@ -12,7 +12,15 @@ interface ViewerPage {
 interface PortalViewersOptions {
   closeSession: (sessionId: string) => void;
   createChannel: () => { port1: MessagePortMain; port2: MessagePortMain };
-  openSession: (deviceId: string) => { host: Pick<HostHandle, 'send'>; sessionId: string };
+  /** `start` runs once the host holds the page's port. */
+  openSession: (
+    deviceId: string | undefined,
+    relayOnly: boolean | undefined,
+  ) => {
+    host: Pick<HostHandle, 'send'>;
+    sessionId: string;
+    start?: () => void;
+  };
 }
 
 /**
@@ -25,11 +33,12 @@ export class PortalViewers {
 
   constructor(private readonly options: PortalViewersOptions) {}
 
-  open(page: ViewerPage, deviceId: string) {
+  open(page: ViewerPage, deviceId: string | undefined, relayOnly?: boolean) {
     this.endPageSession(page.id);
-    const { host, sessionId } = this.options.openSession(deviceId);
+    const { host, sessionId, start } = this.options.openSession(deviceId, relayOnly);
     const { port1, port2 } = this.options.createChannel();
     host.send({ type: 'attach-viewer' }, [port1]);
+    start?.();
     page.postMessage(STREAM_VIEWER_PORT_CHANNEL, null, [port2]);
     this.sessionByPage.set(page.id, sessionId);
     if (!this.watchedPages.has(page.id)) {

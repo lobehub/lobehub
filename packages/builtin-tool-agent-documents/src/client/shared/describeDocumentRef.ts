@@ -22,12 +22,14 @@ export const describeDocumentRef = (
   lookup: DocumentRefLookup,
   ref?: string | null,
   fallbackTitle?: string,
+  fallbackKind: 'document' | 'folder' = 'document',
 ): DocumentRefView => {
   if (!ref) return { kind: 'root' };
   const doc = lookup(ref);
   const title = doc?.title || fallbackTitle;
   if (!title) return { id: ref, kind: 'unknown' };
-  return { kind: doc?.fileType === 'custom/folder' ? 'folder' : 'document', title };
+  if (!doc) return { kind: fallbackKind, title };
+  return { kind: doc.fileType === 'custom/folder' ? 'folder' : 'document', title };
 };
 
 /** Where a document sits now: its parent's view, the root when it has none. */

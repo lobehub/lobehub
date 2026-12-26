@@ -49,6 +49,27 @@ describe('oidcSignInGate', () => {
     expect(auth.api.getSession).not.toHaveBeenCalled();
   });
 
+  it.each(['POST', 'OPTIONS'])('lets a device %s its authorization request', async (method) => {
+    const response = await app.request('/oidc/device/auth', { method });
+
+    expect(await response.text()).toBe('handler');
+    expect(auth.api.getSession).not.toHaveBeenCalled();
+  });
+
+  it.each(['GET', 'HEAD'])(
+    'sends a signed-out browser that opens the device endpoint (%s) to sign in',
+    async (method) => {
+      vi.mocked(auth.api.getSession).mockResolvedValue(null);
+
+      const response = await app.request('/oidc/device/auth', { method });
+
+      expect(response.status).toBe(302);
+      const location = new URL(response.headers.get('location')!);
+      expect(location.pathname).toBe('/signin');
+      expect(new URL(location.searchParams.get('callbackUrl')!).pathname).toBe('/oidc/device/auth');
+    },
+  );
+
   it('lets a signed-out browser reach a path the hosted build lists as public', async () => {
     vi.mocked(auth.api.getSession).mockResolvedValue(null);
 

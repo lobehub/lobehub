@@ -1,6 +1,6 @@
 @journey @home @chat-input
 Feature: Home 页面默认 Chat Input 发送链路
-  作为用户，我希望首次从 Home 页面发送默认消息时，可以稳定进入新建 Topic 对话页面
+  作为用户，我希望首次从 Home 页面发送默认消息时，可以在 Home 侧栏旁稳定进入新建 Topic 对话页面（/topic/:topicId）
 
   Background:
     Given 用户已登录系统

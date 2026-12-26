@@ -7,6 +7,8 @@ const agent = {
   backgroundColor: null,
   id: 'agt_1',
   name: null,
+  canUnbind: true,
+  creator: { avatar: null, fullName: 'Ada', userId: 'user-1', username: null },
   title: 'Build bot',
   visibility: 'public' as const,
 };

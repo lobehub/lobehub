@@ -72,16 +72,7 @@ vi.mock('@/server/services/agentQuota', () => ({
   }),
 }));
 
-const availabilityScopes = vi.hoisted(() => [] as (string | undefined)[]);
-vi.mock('@/server/services/agentAvailability', () => ({
-  AgentAvailabilityService: vi.fn(function (_db: unknown, _userId: string, workspaceId?: string) {
-    availabilityScopes.push(workspaceId);
-    return { getAvailability: vi.fn(async () => ({})) };
-  }),
-}));
-
 const { agentQuotaRouter } = await import('../agentQuota');
-const { agentAvailabilityRouter } = await import('../agentAvailability');
 
 const ctxOf = (userId: string, workspaceId: string) =>
   ({ serverDB: {}, userId, workspaceId }) as any;
@@ -89,7 +80,6 @@ const ctxOf = (userId: string, workspaceId: string) =>
 beforeEach(() => {
   vi.clearAllMocks();
   scopes.account.length = 0;
-  availabilityScopes.length = 0;
 });
 
 describe('agentQuota workspace scope', () => {
@@ -133,17 +123,5 @@ describe('agentQuota workspace scope', () => {
       agentQuotaRouter.createCaller(ctxOf('user-1', 'ws-1')).deleteAccount({ id: 'acc-none' }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(deleteAccount).not.toHaveBeenCalled();
-  });
-});
-
-describe('agentAvailability workspace scope', () => {
-  it('reads a workspace only for its members', async () => {
-    await agentAvailabilityRouter.createCaller(ctxOf('user-1', 'ws-1')).getAvailability({
-      agentIds: ['agt-1'],
-    });
-    await agentAvailabilityRouter.createCaller(ctxOf('outsider', 'ws-1')).getAvailability({
-      agentIds: ['agt-1'],
-    });
-    expect(availabilityScopes).toEqual(['ws-1', undefined]);
   });
 });

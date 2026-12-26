@@ -1,23 +1,7 @@
 import { getTrpcClient } from '../../api/client';
+import { hasOperationToken } from '../../api/workspace';
 
-/**
- * Whether this process runs with a server-minted operation token (device and
- * gateway runs) rather than the user's own login. Operation tokens are refused
- * on ordinary routes, so commands that act for the running conversation pick
- * the operation-authenticated endpoint instead.
- */
-export const hasOperationToken = () => {
-  const injectedJwt = process.env.LOBEHUB_JWT;
-  if (!injectedJwt) return false;
-  try {
-    return (
-      JSON.parse(Buffer.from(injectedJwt.split('.')[1], 'base64url').toString()).purpose ===
-      'hetero-operation'
-    );
-  } catch {
-    return false;
-  }
-};
+export { hasOperationToken };
 
 /**
  * The run whose Channel commands this process executes. A run token names its own; a person's own login (Lobot or

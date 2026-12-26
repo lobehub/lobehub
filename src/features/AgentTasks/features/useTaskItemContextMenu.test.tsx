@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { canGoNative } from '@/libs/contextMenu/canGoNative';
 
@@ -103,6 +103,10 @@ describe('useTaskItemContextMenu', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.manageable = true;
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('does not render adjacent dividers around transfer actions', () => {
@@ -274,6 +278,52 @@ describe('useTaskItemContextMenu', () => {
     });
   });
 
+  it('groups copy actions into a Copy submenu on desktop and keeps them flat on mobile', () => {
+    const { result } = renderHook(() =>
+      useTaskItemContextMenu({
+        id: 'task_1',
+        identifier: 'T-1',
+        priority: 0,
+        status: 'backlog',
+      }),
+    );
+
+    const copyMenu = result.current.items.find(
+      (item) => item && typeof item === 'object' && 'key' in item && item.key === 'copy',
+    ) as { children?: { key: string; label: string; sfSymbol?: string }[]; label?: string };
+    expect(copyMenu).toMatchObject({ label: 'copy' });
+    expect(copyMenu.children).toMatchObject([
+      { key: 'copyId', label: 'taskList.contextMenu.copyMenu.id', sfSymbol: 'number' },
+      { key: 'copyLink', label: 'taskList.contextMenu.copyMenu.link', sfSymbol: 'link' },
+    ]);
+
+    vi.stubGlobal('__MOBILE__', true);
+    const { result: mobileResult } = renderHook(() =>
+      useTaskItemContextMenu({
+        id: 'task_1',
+        identifier: 'T-1',
+        priority: 0,
+        status: 'backlog',
+      }),
+    );
+
+    expect(
+      mobileResult.current.items.find(
+        (item) => item && typeof item === 'object' && 'key' in item && item.key === 'copy',
+      ),
+    ).toBeUndefined();
+    expect(
+      mobileResult.current.items.find(
+        (item) => item && typeof item === 'object' && 'key' in item && item.key === 'copyId',
+      ),
+    ).toMatchObject({ label: 'taskList.contextMenu.copyId' });
+    expect(
+      mobileResult.current.items.find(
+        (item) => item && typeof item === 'object' && 'key' in item && item.key === 'copyLink',
+      ),
+    ).toMatchObject({ label: 'taskList.contextMenu.copyLink' });
+  });
+
   it('copies the global task detail link in global route scope', async () => {
     const { result } = renderHook(() =>
       useTaskItemContextMenu(
@@ -288,11 +338,12 @@ describe('useTaskItemContextMenu', () => {
       ),
     );
 
-    const copyLinkItem = result.current.items.find(
-      (item) => item && typeof item === 'object' && 'key' in item && item.key === 'copyLink',
-    );
+    const copyMenu = result.current.items.find(
+      (item) => item && typeof item === 'object' && 'key' in item && item.key === 'copy',
+    ) as { children?: { key: string; onClick: (info: unknown) => Promise<void> }[] };
+    const copyLinkItem = copyMenu.children?.find((item) => item.key === 'copyLink');
 
-    await (copyLinkItem as { onClick: (info: unknown) => Promise<void> }).onClick({
+    await copyLinkItem!.onClick({
       domEvent: { stopPropagation: vi.fn() },
     });
 

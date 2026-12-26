@@ -25,6 +25,7 @@ import {
   hasToolCallBurst,
   TOOL_CALL_BURST_LIMIT,
   TOOL_CALL_REPEAT_LIMIT,
+  updateStaleToolCallGuard,
   updateToolCallBudget,
   updateToolCallRepeatGuard,
 } from '../utils/toolCallRepeatGuard';
@@ -355,7 +356,21 @@ export const finalizeCallLlmTurn = async ({
   // the model can still answer. A model that keeps asking after that feedback
   // gets the same stop as a repeated call.
   const budget = updateToolCallBudget(state, output.toolsCalling);
-  const budgetIgnored = hasIgnoredToolCallBudget(budget.overBudgetRounds);
+  // Calls that keep returning the same result with nothing new in between —
+  // including a model alternating between two reads, which the consecutive
+  // count above never sees — get the same rejected-result treatment.
+  const staleGuard = updateStaleToolCallGuard(
+    state,
+    output.toolsCalling,
+    new Set(budget.overBudgetCalls.map(({ toolCalling }) => toolCalling.id)),
+  );
+  const rejectedCalls = [
+    ...budget.overBudgetCalls.map((call) => ({ ...call, kind: 'budget' as const })),
+    ...staleGuard.staleCalls.map((call) => ({ ...call, kind: 'stale' as const })),
+  ];
+  const overBudgetRounds =
+    rejectedCalls.length > 0 ? (state.toolCallRepeatGuard?.overBudgetRounds ?? 0) + 1 : 0;
+  const budgetIgnored = hasIgnoredToolCallBudget(overBudgetRounds);
   const stoppedByRepeatLimit =
     output.finishReason !== 'abort' && (repeated || burst || budgetIgnored);
   // Carried on the state so the terminal reason can name this stop. Sticky once
@@ -365,7 +380,14 @@ export const finalizeCallLlmTurn = async ({
   const toolCallRepeatGuard = {
     ...repeatCounts,
     ...(Object.keys(budget.apiCalls).length > 0 && { apiCalls: budget.apiCalls }),
-    ...(budget.overBudgetRounds > 0 && { overBudgetRounds: budget.overBudgetRounds }),
+    ...(overBudgetRounds > 0 && { overBudgetRounds }),
+    ...(staleGuard.novelResults > 0 && { novelResults: staleGuard.novelResults }),
+    ...(Object.keys(staleGuard.staleResults).length > 0 && {
+      staleResults: staleGuard.staleResults,
+    }),
+    // Nothing is dispatched once the turn is stopped, so nothing to read back.
+    ...(!stoppedByRepeatLimit &&
+      staleGuard.pendingCallIds.length > 0 && { pendingCallIds: staleGuard.pendingCallIds }),
     ...((stoppedByRepeatLimit || state.toolCallRepeatGuard?.stoppedByRepeatLimit) && {
       stoppedByRepeatLimit: true,
     }),
@@ -377,7 +399,9 @@ export const finalizeCallLlmTurn = async ({
           ? `Stopped after the same tool call was requested ${TOOL_CALL_REPEAT_LIMIT} consecutive times.`
           : burst
             ? `Stopped after ${output.toolsCalling.length} tool calls were requested in one turn (limit ${TOOL_CALL_BURST_LIMIT}).`
-            : `Stopped after ${budget.overBudgetCalls[0].toolCalling.apiName} kept being called past its limit of ${budget.overBudgetCalls[0].limit} calls.`,
+            : rejectedCalls[0].kind === 'stale'
+              ? `Stopped after ${rejectedCalls[0].toolCalling.apiName} kept being called with the same arguments although it returned the same result each time.`
+              : `Stopped after ${rejectedCalls[0].toolCalling.apiName} kept being called past its limit of ${rejectedCalls[0].limit} calls.`,
         finishReason: 'tool_call_repeat_limit',
         toolCalls: [],
         toolsCalling: [],
@@ -488,9 +512,10 @@ export const finalizeCallLlmTurn = async ({
         // Only meaningful while the calls are still on the turn: a stop above
         // already dropped them.
         ...(!stoppedByRepeatLimit &&
-          budget.overBudgetCalls.length > 0 && {
-            overBudgetToolCalls: budget.overBudgetCalls.map(({ limit, toolCalling }) => ({
+          rejectedCalls.length > 0 && {
+            overBudgetToolCalls: rejectedCalls.map(({ kind, limit, toolCalling }) => ({
               id: toolCalling.id,
+              ...(kind === 'stale' && { kind }),
               limit,
             })),
           }),
