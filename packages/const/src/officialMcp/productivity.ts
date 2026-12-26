@@ -314,6 +314,16 @@ export const PRODUCTIVITY_SERVERS: OfficialMcpServerType[] = [
   },
   {
     auth: 'oauth',
+    author: 'Thine',
+    category: 'productivity',
+    description: 'Search conversations, meeting notes and transcripts recorded in Thine',
+    icon: favicon('thine.com'),
+    identifier: 'thine',
+    label: 'Thine',
+    url: 'https://mcp.thine.com/mcp',
+  },
+  {
+    auth: 'oauth',
     author: 'TickTick',
     category: 'productivity',
     description: 'Manage tasks, lists, habits and focus in TickTick',
