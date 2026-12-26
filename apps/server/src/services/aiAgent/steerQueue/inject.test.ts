@@ -210,7 +210,7 @@ describe('injectQueuedFollowUp', () => {
       expect.objectContaining({
         agentId: 'agt-1',
         content: 'first\n\nsecond',
-        metadata: expect.objectContaining({ steer: true }),
+        metadata: expect.objectContaining({ steer: true, steerOperationId: 'op-1' }),
         parentId: 'msg-assistant',
         role: 'user',
         topicId: 'tpc-1',

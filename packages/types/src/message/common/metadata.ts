@@ -548,6 +548,7 @@ export const MessageMetadataSchema = ModelUsageSchema.merge(ModelPerformanceSche
   sentAt: SentAtMetadataSchema.optional(),
   sourceDevice: SourceDeviceMetadataSchema.optional(),
   steer: z.boolean().optional(),
+  steerOperationId: z.string().optional(),
   // User message carrying a background sub-agent's answer back to its parent;
   // its sender is that sub-agent.
   subAgentCallback: MessageSubAgentCallbackSchema.optional(),
@@ -908,6 +909,12 @@ export interface MessageMetadata {
    * running. Renders as a continuation of that turn instead of a new one.
    */
   steer?: boolean;
+  /**
+   * The running operation a server-side `steer` message joined. The message is
+   * stored on the branch the user looked at, which need not be the run's, so the
+   * run recognizes it by this.
+   */
+  steerOperationId?: string;
   /**
    * Sub Agent ID - behavior depends on scope
    * - scope: 'sub_agent': conversation-flow will transform message.agentId to this value for display
