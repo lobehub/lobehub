@@ -76,6 +76,8 @@ export default {
   'actions.removeUnstarredOwn': 'Delete my unstarred topics',
   'actions.removeUnpinnedWorkspace': 'Delete all unpinned topics',
   'channelRunTopics.empty': 'No channel conversations yet',
+  'channelRunTopics.guestHint': '{{name}} started this in a Channel. Reply to them there.',
+  'channelRunTopics.openChannel': 'Open Channel',
   'channelRunTopics.unknownRequester': 'Former member',
   'channelRunTopics.untitled': 'Untitled topic',
   'defaultTitle': 'Default topic',

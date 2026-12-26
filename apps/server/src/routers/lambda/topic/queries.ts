@@ -54,9 +54,20 @@ export const queryRouter = router({
     .input(z.object({ id: z.string() }))
     .query(async ({ input, ctx }) => {
       const topic = await ctx.topicModel.findOwnTopicById(input.id);
+      if (!topic) {
+        // A guest's Channel run opens from the topic list too, described the way the list does.
+        const guestRun = await ctx.topicModel.findReadableGuestRun(input.id);
+        if (!guestRun || !(await canViewTopic(guardCtx(ctx), guestRun))) return null;
+        const [described] = await withChannelRuns([guestRun], {
+          db: ctx.serverDB,
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId,
+        });
+        return described;
+      }
       // A topic the caller may not view reads as missing, so the id says
       // nothing about whether it exists.
-      if (!topic || !(await canViewTopic(guardCtx(ctx), topic))) return null;
+      if (!(await canViewTopic(guardCtx(ctx), topic))) return null;
       return topic;
     }),
   getTopicTranscript: topicProcedure

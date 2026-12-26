@@ -54,6 +54,8 @@
   "actions.unmarkCompleted": "取消归档",
   "actions.unpin": "取消置顶",
   "channelRunTopics.empty": "暂无频道对话",
+  "channelRunTopics.guestHint": "这是{{name}}在频道里发起的话题，要回复请到频道。",
+  "channelRunTopics.openChannel": "前往频道",
   "channelRunTopics.unknownRequester": "已离开的成员",
   "channelRunTopics.untitled": "未命名话题",
   "defaultTitle": "默认话题",

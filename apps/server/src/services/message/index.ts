@@ -129,11 +129,13 @@ export class MessageService {
     db: LobeChatDatabase,
     userId: string,
     workspaceId?: string,
-    options: { workTypeOptIn?: WorkTypeOptIn } = {},
+    options: { includeShareVisitor?: boolean; workTypeOptIn?: WorkTypeOptIn } = {},
   ) {
     this.compressionAccess = { db, userId, workspaceId };
     this.workTypeOptIn = options.workTypeOptIn ?? {};
-    this.messageModel = new MessageModel(db, userId, workspaceId);
+    this.messageModel = new MessageModel(db, userId, workspaceId, undefined, {
+      includeShareVisitor: options.includeShareVisitor,
+    });
     this.fileService = new FileService(db, userId, workspaceId);
     this.compressionRepository = new CompressionRepository(db, userId, workspaceId);
     this.trashService = new TrashService(db, userId, workspaceId);
