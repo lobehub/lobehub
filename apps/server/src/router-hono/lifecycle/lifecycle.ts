@@ -25,6 +25,7 @@ import { afterTaskStats } from '../../utils/requestScope';
 import { DEFAULT_STALL_THRESHOLD_MS } from './metrics/eventLoopStalls';
 import type { ServerMetricsOptions } from './metrics/index';
 import { createServerMetrics } from './metrics/index';
+import { DEFAULT_SLOW_REQUEST_MS } from './metrics/slowRequests';
 
 export const DEFAULT_MANAGEMENT_PORT = 9090;
 export const DEFAULT_SHUTDOWN_DRAIN_DELAY_MS = 5000;
@@ -164,6 +165,9 @@ export async function createKubernetesLifecycle(
   const metrics = createServerMetrics({
     extend: options.extendMetrics,
     routeTemplates: options.routeTemplates ?? [],
+    slowRequestMs: readDuration(env, 'SLOW_REQUEST_LOG_MS', DEFAULT_SLOW_REQUEST_MS, logger, {
+      allowZero: true,
+    }),
     stallStackCaptureMs: readDuration(env, 'EVENT_LOOP_STALL_STACK_MS', 0, logger, {
       allowZero: true,
     }),
