@@ -30,6 +30,7 @@ Keep the browser and device addresses separate from the Worker's internal gatewa
 | `LOOP_GATEWAY_ALLOWED_ORIGINS`                          | Comma-separated exact HTTP(S) origins for browser traffic                                    |
 | `LOOP_GATEWAY_MAX_WINDOWS`                              | Concurrent v2 connections, default 32,768                                                    |
 | `LOOP_GATEWAY_MAX_PUBLISHERS`                           | Concurrent publishing operations and separate device RPC admission limit, each default 4,096 |
+| `GATEWAY_REQUEST_SECRET`                                | Optional. Sent as `x-lobe-gateway-secret` when a bridge connects, for a proxy or WAF there   |
 | `LOOP_AGENT_ROUTE_VERSION`, `LOOP_DEVICE_ROUTE_VERSION` | Positive integers up to 2^53 − 1. Each defaults to its bridge version or 1                   |
 
 Use separate random credentials of at least 32 bytes for each purpose. Serve public routes over TLS. Deny public access to `/internal/*`. Scrub URLs, query strings and authorization headers in ingress and request logs. Browser mux tickets use HS256, issuer `urn:lobehub:loop`, audience `urn:lobehub:loop:gateway` and a lifetime of at most five minutes. Device and terminal tickets have audiences ending in `:device` and `:terminal`.

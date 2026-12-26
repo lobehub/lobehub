@@ -78,11 +78,11 @@ func TestServiceAuthentication(t *testing.T) {
 		}
 	}
 	browserTicket := sign(t, validClaims("owner"), s.cfg.JWTSecret)
-	if p, err := Open(t.Context(), s.url, browserTicket, s.init); err == nil {
+	if p, err := Open(t.Context(), s.url, browserTicket, "", s.init); err == nil {
 		_ = p.Close()
 		t.Fatal("accepted browser ticket on publisher endpoint")
 	}
-	if p, err := Open(t.Context(), "file:///wrong", s.cfg.ServiceToken, s.init); err == nil {
+	if p, err := Open(t.Context(), "file:///wrong", s.cfg.ServiceToken, "", s.init); err == nil {
 		_ = p.Close()
 		t.Fatal("accepted invalid URL")
 	}
@@ -90,7 +90,7 @@ func TestServiceAuthentication(t *testing.T) {
 		http.Redirect(w, r, s.url+publishPath, http.StatusTemporaryRedirect)
 	}))
 	defer redirected.Close()
-	if p, err := Open(t.Context(), redirected.URL, s.cfg.ServiceToken, s.init); err == nil {
+	if p, err := Open(t.Context(), redirected.URL, s.cfg.ServiceToken, "", s.init); err == nil {
 		_ = p.Close()
 		t.Fatal("followed publisher redirect")
 	}

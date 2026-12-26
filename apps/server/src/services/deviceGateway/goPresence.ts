@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { DeviceModel } from '@/database/models/device';
 import { goServesDevices, readLoopDeployment } from '@/server/modules/AgentLoop/configuration';
+import { gatewayRequestHeaders } from '@/server/utils/gatewayHeaders';
 
 /** What the Go gateway accepts in one request. */
 const MAX_DEVICES = 64;
@@ -37,7 +38,8 @@ export async function readGoDevices(
 ): Promise<DeviceAttachment[]> {
   const deployment = readLoopDeployment();
   const publicUrl = goServesDevices();
-  if (!deployment || !publicUrl) return [];
+  const token = deployment?.LOOP_DEVICE_RECEIPT_TOKEN;
+  if (!token || !publicUrl) return [];
   const url = deployment.LOOP_DEVICE_GATEWAY_INTERNAL_URL ?? publicUrl;
 
   const model = new DeviceModel(await getServerDB(), userId, workspaceId);
@@ -55,7 +57,7 @@ export async function readGoDevices(
           workspaceId: workspaceId ?? '',
         }),
         headers: {
-          'Authorization': `Bearer ${deployment.LOOP_DEVICE_RECEIPT_TOKEN}`,
+          ...gatewayRequestHeaders(token),
           'Content-Type': 'application/json',
         },
         method: 'POST',

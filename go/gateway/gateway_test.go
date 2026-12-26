@@ -100,7 +100,7 @@ func read(t *testing.T, ws *websocket.Conn, kind string) map[string]any {
 
 func (s *testServer) publisher(t *testing.T, init Init) *Publisher {
 	t.Helper()
-	p, err := Open(t.Context(), s.url+"/", s.cfg.ServiceToken, init)
+	p, err := Open(t.Context(), s.url+"/", s.cfg.ServiceToken, "", init)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestFencingAndConflictingEvents(t *testing.T) {
 	} {
 		i := takeover
 		change(&i)
-		if p, err := Open(t.Context(), s.url, s.cfg.ServiceToken, i); err == nil {
+		if p, err := Open(t.Context(), s.url, s.cfg.ServiceToken, "", i); err == nil {
 			_ = p.Close()
 			t.Fatal("bad init accepted")
 		}

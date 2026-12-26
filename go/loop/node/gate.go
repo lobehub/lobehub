@@ -11,6 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/lobehub/lobehub/go/agent/edge"
 	"github.com/lobehub/lobehub/go/gateway"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
 )
@@ -22,12 +23,12 @@ var (
 
 // gate asks the gateway who serves the browsers and the devices.
 type gate struct {
-	url, token string
-	client     *http.Client
+	url, token, secret string
+	client             *http.Client
 }
 
-func newGate(url, token string) *gate {
-	return &gate{strings.TrimRight(url, "/") + "/internal/v1/route", token, &http.Client{
+func newGate(url, token, secret string) *gate {
+	return &gate{strings.TrimRight(url, "/") + "/internal/v1/route", token, secret, &http.Client{
 		Timeout:       1500 * time.Millisecond,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
@@ -38,7 +39,7 @@ func (g *gate) route(ctx context.Context) (*loopv1.GatewayRoute, error) {
 	if err != nil {
 		return nil, errWrong
 	}
-	request.Header.Set("Authorization", "Bearer "+g.token)
+	request.Header = edge.Headers(g.token, g.secret)
 	reply, err := g.client.Do(request)
 	if err != nil {
 		return nil, errAway

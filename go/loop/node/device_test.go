@@ -42,7 +42,7 @@ func (l *lobehub) laptop() *laptop {
 		CheckpointRedisURL: l.config.RedisURL, DeploymentID: l.config.Deployment,
 	})
 	ok(l.t, err)
-	server := httptest.NewServer(gate)
+	server := httptest.NewServer(l.marked(gate))
 	l.t.Cleanup(func() { _ = gate.Close(); server.Close() })
 	l.config.DeviceURL = server.URL
 	l.exec(`INSERT INTO devices (user_id, device_id, identity_source) VALUES ('u', 'laptop', 'machine-id')`)

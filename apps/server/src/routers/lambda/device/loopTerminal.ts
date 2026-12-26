@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { requireLoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { deviceProof } from '@/server/modules/AgentLoop/deviceProof';
 import { workspaceDeviceGrant } from '@/server/services/agentLoop/workspaceDevice';
+import { gatewayRequestHeaders } from '@/server/utils/gatewayHeaders';
 
 import { assertDeviceExecAllowed, DeviceExecNeedsApproval } from './guards';
 
@@ -102,7 +103,7 @@ export async function relayLoopTerminal<M extends Method>(
     // Deployment URLs are validated HTTP(S) service roots, never caller input.
     const response = await fetch(config.LOOP_DEVICE_GATEWAY_URL + '/loop/v1/terminal-rpc', {
       method: 'POST',
-      headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
+      headers: { ...gatewayRequestHeaders(token), 'Content-Type': 'application/json' },
       body,
       redirect: 'error',
       signal: AbortSignal.timeout(15_000),

@@ -61,7 +61,7 @@ func configuredPair(t *testing.T, callback http.HandlerFunc, configure func(stri
 		srv.Config.Handler = mux
 		srv.Start()
 		ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
-		replicas[id] = &fixture{hub, Client{srv.URL, cfg.ServiceToken}, ctx, func() {
+		replicas[id] = &fixture{hub, Client{BaseURL: srv.URL, ServiceToken: cfg.ServiceToken}, ctx, func() {
 			stop()
 			if hub.ctx.Err() == nil {
 				hub.Close()

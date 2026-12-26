@@ -80,7 +80,7 @@ func TestReplicasSubscribeHandoffReplay(t *testing.T) {
 	if err := first.Publish(t.Context(), "bad", event("stream_chunk", "stale")); err == nil {
 		t.Fatal("old generation published")
 	}
-	if _, err := Open(t.Context(), a.url, cfg.ServiceToken, a.init); err == nil {
+	if _, err := Open(t.Context(), a.url, cfg.ServiceToken, "", a.init); err == nil {
 		t.Fatal("old generation obtained a writer")
 	}
 	publish(t, second, "id2", event("stream_chunk", "world"))

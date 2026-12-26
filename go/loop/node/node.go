@@ -49,6 +49,8 @@ type Config struct {
 	// credential that is named "loop" there.
 	RPCURL, RPCToken         string
 	GatewayURL, GatewayToken string
+	// RequestSecret is for the proxy in front of the gateways, see edge.Headers.
+	RequestSecret string
 	// DeviceURL is the gateway of the devices, which takes the same token. The
 	// host makes the calls of devices when it is empty.
 	DeviceURL    string
@@ -143,9 +145,9 @@ func New(c Config) (*Node, error) {
 	}
 	worker := rand.Text()
 	turns := ledger.New(shared, ledger.Config{Deployment: c.Deployment, Worker: worker, Release: c.Release})
-	gate := newGate(c.GatewayURL, c.GatewayToken)
+	gate := newGate(c.GatewayURL, c.GatewayToken, c.RequestSecret)
 	views := view.New(view.Config{Log: c.Log, Route: gate.route, Open: func(ctx context.Context, init gateway.Init) (view.Conn, error) {
-		conn, err := gateway.Open(ctx, c.GatewayURL, c.GatewayToken, init)
+		conn, err := gateway.Open(ctx, c.GatewayURL, c.GatewayToken, c.RequestSecret, init)
 		if err != nil {
 			return nil, err
 		}
@@ -160,7 +162,7 @@ func New(c Config) (*Node, error) {
 	peers := service.NewPeers(shared, c.Deployment, worker, views, c.Log)
 	devices := devicetool.Config{Access: db, Host: server, Routes: devicetool.SharedRoutes{Redis: shared, Deployment: c.Deployment}}
 	if c.DeviceURL != "" {
-		devices.Gateway = device.Client{BaseURL: c.DeviceURL, ServiceToken: c.GatewayToken}
+		devices.Gateway = device.Client{BaseURL: c.DeviceURL, ServiceToken: c.GatewayToken, RequestSecret: c.RequestSecret}
 	}
 	runs := engine.Config{
 		Slots: c.Slots, Store: db, Host: server, Device: devicetool.New(devices), Models: models, Access: db, Snapshots: snapshots, Viewer: views, Names: c.names(), Log: c.Log,

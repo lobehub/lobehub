@@ -21,6 +21,8 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+
+	"github.com/lobehub/lobehub/go/agent/edge"
 )
 
 const (
@@ -40,8 +42,10 @@ const (
 type Config struct {
 	Role       string
 	URL, Token string
-	Version    uint64
-	Idle       time.Duration
+	// RequestSecret is for the proxy in front of the peer, see edge.Headers.
+	RequestSecret string
+	Version       uint64
+	Idle          time.Duration
 }
 
 type Pool struct {
@@ -353,7 +357,7 @@ func (link *peer) connect(ctx context.Context, p *Pool) (*socket, error) {
 	defer stop()
 	p.dials.Add(1)
 	ws, res, err := websocket.Dial(dial, u.String(), &websocket.DialOptions{
-		HTTPHeader: http.Header{"Authorization": {"Bearer " + p.cfg.Token}},
+		HTTPHeader: edge.Headers(p.cfg.Token, p.cfg.RequestSecret),
 		HTTPClient: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	})
 	if err != nil {

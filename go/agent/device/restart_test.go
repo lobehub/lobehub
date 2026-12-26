@@ -80,7 +80,7 @@ func gatewayProcess(t *testing.T, cfg Config) *fixture {
 	if err := json.NewDecoder(output).Decode(&address); err != nil {
 		t.Fatal("gateway did not start")
 	}
-	return &fixture{&Hub{cfg: cfg}, Client{address, cfg.ServiceToken}, ctx, kill}
+	return &fixture{&Hub{cfg: cfg}, Client{BaseURL: address, ServiceToken: cfg.ServiceToken}, ctx, kill}
 }
 
 func TestGatewayProcessAndRedisRestart(t *testing.T) {

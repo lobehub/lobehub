@@ -50,7 +50,7 @@ func start(t *testing.T, cfg Config) *fixture {
 	hub.Register(mux)
 	srv := httptest.NewServer(mux)
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
-	f := &fixture{hub, Client{srv.URL, cfg.ServiceToken}, ctx, nil}
+	f := &fixture{hub, Client{BaseURL: srv.URL, ServiceToken: cfg.ServiceToken}, ctx, nil}
 	f.close = func() {
 		if ctx.Err() == nil {
 			cancel()
@@ -157,7 +157,7 @@ func TestTargetAuthorizationAndTakeover(t *testing.T) {
 		_ = send(f.ctx, ws, envelope{Type: "auth", Token: token, TokenType: "jwt"})
 		f.read(t, ws, "auth_failed")
 	}
-	if _, err := (Client{f.BaseURL, secret()}).Lookup(f.ctx, owner); err == nil {
+	if _, err := (Client{BaseURL: f.BaseURL, ServiceToken: secret()}).Lookup(f.ctx, owner); err == nil {
 		t.Fatal("invalid service token")
 	}
 	if info, err := f.Lookup(f.ctx, owner); err != nil || info.Online {

@@ -31,7 +31,7 @@ func TestLocalAgentPeerRetiresSupersededWorker(t *testing.T) {
 	init := Init{OperationID: "op_go_bridge_takeover", Scope: "owner", StreamID: "shared", Epoch: 1, UserID: "owner"}
 	connect := func(base string) *Publisher {
 		t.Helper()
-		p, e := Open(t.Context(), base, cfg.ServiceToken, init)
+		p, e := Open(t.Context(), base, cfg.ServiceToken, "", init)
 		if e != nil {
 			t.Fatal(e)
 		}

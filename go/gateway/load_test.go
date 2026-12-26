@@ -33,7 +33,7 @@ func (h *loadHarness) publish(t *testing.T) (end func()) {
 	var open []*Publisher
 	for range loadStreams {
 		id := "op_go_" + rand.Text()
-		p, err := Open(t.Context(), h.listeners[0][0]+"/", h.gw.cfg.ServiceToken, Init{OperationID: id, StreamID: rand.Text(), Epoch: 1, UserID: "active", TopicID: id})
+		p, err := Open(t.Context(), h.listeners[0][0]+"/", h.gw.cfg.ServiceToken, "", Init{OperationID: id, StreamID: rand.Text(), Epoch: 1, UserID: "active", TopicID: id})
 		if err != nil {
 			t.Fatal(err)
 		}

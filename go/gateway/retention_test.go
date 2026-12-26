@@ -43,7 +43,7 @@ func testSilentWriter(t *testing.T, first, next *testServer, newEpoch bool) {
 	original := first.publisher(t, init)
 	invalid := init
 	invalid.UserID = "other"
-	if p, e := Open(ctx, next.url, next.cfg.ServiceToken, invalid); e == nil {
+	if p, e := Open(ctx, next.url, next.cfg.ServiceToken, "", invalid); e == nil {
 		p.Close()
 		t.Fatal("conflicting user displaced the writer")
 	}
@@ -128,7 +128,7 @@ func TestCompletedHistoryPressurePreservesFences(t *testing.T) {
 	if err := late.Publish(t.Context(), "new", chunk); err == nil || !strings.Contains(err.Error(), "already_ended") {
 		t.Fatal("terminal operation revived", err)
 	}
-	if old, err := Open(t.Context(), s.url, s.cfg.ServiceToken, init); err == nil {
+	if old, err := Open(t.Context(), s.url, s.cfg.ServiceToken, "", init); err == nil {
 		old.Close()
 		t.Fatal("old epoch returned")
 	}

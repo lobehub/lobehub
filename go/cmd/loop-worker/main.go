@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/lobehub/lobehub/go/agent/edge"
 	"github.com/lobehub/lobehub/go/loop/node"
 )
 
@@ -28,13 +29,17 @@ func run() error {
 	if err != nil {
 		return errors.New("invalid LOOP_CONCURRENCY")
 	}
+	mark, err := edge.Secret(os.Getenv(edge.Env))
+	if err != nil {
+		return err
+	}
 	n, err := node.New(node.Config{
 		RedisURL: os.Getenv("LOOP_CHECKPOINT_REDIS_URL"), Deployment: os.Getenv("LOOP_DEPLOYMENT_ID"),
 		DatabaseURL: cmp.Or(os.Getenv("LOOP_DATABASE_URL"), os.Getenv("DATABASE_URL")),
 		HostURL:     os.Getenv("LOOP_HOST_URL"), ServiceToken: os.Getenv("LOOP_SERVICE_TOKEN"),
 		RPCURL: os.Getenv("LOOP_HOST_RPC_URL"), RPCToken: os.Getenv("LOOP_HOST_RPC_TOKEN"),
 		GatewayURL: os.Getenv("LOOP_GATEWAY_INTERNAL_URL"), GatewayToken: os.Getenv("LOOP_GATEWAY_SERVICE_TOKEN"),
-		DeviceURL:    os.Getenv("LOOP_DEVICE_GATEWAY_INTERNAL_URL"),
+		DeviceURL: os.Getenv("LOOP_DEVICE_GATEWAY_INTERNAL_URL"), RequestSecret: mark,
 		MetricsToken: os.Getenv("LOOP_WORKER_METRICS_TOKEN"), Release: os.Getenv("LOOP_RELEASE"),
 		Version: os.Getenv("LOOP_LOBEHUB_VERSION"), Hosted: os.Getenv("LOOP_HOSTED") == "1", Slots: slots, Env: os.LookupEnv,
 	})

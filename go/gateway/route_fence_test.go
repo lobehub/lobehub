@@ -20,13 +20,13 @@ func TestRouteAdmissionFencesOldRoles(t *testing.T) {
 	init := s.init
 	init.AgentAuthority = "edge"
 	init.RouteVersion = 9
-	if p, err := Open(t.Context(), s.url, cfg.ServiceToken, init); err == nil {
+	if p, err := Open(t.Context(), s.url, cfg.ServiceToken, "", init); err == nil {
 		_ = p.Close()
 		t.Fatal("reused a different authority at the same revision")
 	}
 	init.AgentAuthority = "go"
 	init.RouteVersion = 8
-	if p, err := Open(t.Context(), s.url, cfg.ServiceToken, init); err == nil {
+	if p, err := Open(t.Context(), s.url, cfg.ServiceToken, "", init); err == nil {
 		_ = p.Close()
 		t.Fatal("stale route")
 	}

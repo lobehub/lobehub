@@ -107,6 +107,16 @@ func (l *lobehub) OnTurnEvent(_ context.Context, r *loopv1.TurnEvent) (*loopv1.T
 	return &loopv1.TurnEventAck{}, nil
 }
 
+// marked is a gateway that the Worker calls with the secret of its proxy.
+func (l *lobehub) marked(gate http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("x-lobe-gateway-secret"); strings.HasPrefix(r.URL.Path, "/internal/") && got != l.config.RequestSecret {
+			l.t.Errorf("%s without the secret: %q", r.URL.Path, got)
+		}
+		gate.ServeHTTP(w, r)
+	})
+}
+
 func newLobehub(t *testing.T) *lobehub {
 	t.Helper()
 	t.Parallel()
@@ -116,7 +126,7 @@ func newLobehub(t *testing.T) *lobehub {
 	env := map[string]string{"KEY_VAULTS_SECRET": secret}
 	l.config = Config{
 		RedisURL: testredis.URL(t), Deployment: "node-" + strings.ToLower(rand.Text()), DatabaseURL: db.URL, ServiceToken: rand.Text() + rand.Text(), RPCToken: rand.Text() + rand.Text(),
-		GatewayToken: rand.Text() + rand.Text(), MetricsToken: rand.Text() + rand.Text(), Version: "2.1.0", Slots: 4,
+		GatewayToken: rand.Text() + rand.Text(), RequestSecret: "edge-secret", MetricsToken: rand.Text() + rand.Text(), Version: "2.1.0", Slots: 4,
 		Log: slog.New(slog.NewTextHandler(testLog{t}, &slog.HandlerOptions{Level: slog.LevelWarn})),
 		Env: func(name string) (string, bool) { value, set := env[name]; return value, set },
 	}
@@ -131,7 +141,7 @@ func newLobehub(t *testing.T) *lobehub {
 
 	gate, err := gateway.New(gateway.Config{ServiceToken: l.config.GatewayToken, JWTSecret: secret + secret, AllowedOrigins: []string{"https://lobehub.test"}})
 	ok(t, err)
-	server := httptest.NewServer(gate)
+	server := httptest.NewServer(l.marked(gate))
 	t.Cleanup(func() { _ = gate.Close(); server.Close() })
 	l.gate, l.config.GatewayURL = server.URL, server.URL
 
@@ -481,7 +491,7 @@ func TestGate(t *testing.T) {
 		_, _ = io.WriteString(w, answer)
 	}))
 	defer server.Close()
-	g := newGate(server.URL+"/", "t")
+	g := newGate(server.URL+"/", "t", "")
 	for _, c := range []struct {
 		status int
 		answer string

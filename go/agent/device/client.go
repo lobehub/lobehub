@@ -16,6 +16,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 
 	"github.com/lobehub/lobehub/go/agent/bridge"
+	"github.com/lobehub/lobehub/go/agent/edge"
 )
 
 // Reasons of a Refusal that say for certain what became of a call.
@@ -101,6 +102,8 @@ type response struct {
 
 type Client struct {
 	BaseURL, ServiceToken string
+	// RequestSecret is for the proxy in front of the gateway, see edge.Headers.
+	RequestSecret string
 }
 
 func (c Client) Lookup(ctx context.Context, t Target) (Info, error) {
@@ -153,7 +156,7 @@ func (c Client) call(ctx context.Context, kind string, r Request) (response, err
 	start, cancel := context.WithTimeout(ctx, handshakeTimeout)
 	defer cancel()
 	ws, _, err := websocket.Dial(start, u.String(), &websocket.DialOptions{
-		HTTPHeader: http.Header{"Authorization": {"Bearer " + c.ServiceToken}},
+		HTTPHeader: edge.Headers(c.ServiceToken, c.RequestSecret),
 		HTTPClient: &http.Client{CheckRedirect: noRedirect},
 	})
 	if err != nil {

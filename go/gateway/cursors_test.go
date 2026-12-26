@@ -92,7 +92,7 @@ func TestLegacyPublisherAckHasNoViewWatermark(t *testing.T) {
 		_, _, _ = ws.Read(t.Context())
 	}))
 	defer server.Close()
-	p, err := Open(t.Context(), server.URL, "test", Init{Epoch: 1})
+	p, err := Open(t.Context(), server.URL, "test", "", Init{Epoch: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

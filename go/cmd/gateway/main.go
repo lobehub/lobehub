@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/lobehub/lobehub/go/agent/bridge"
+	"github.com/lobehub/lobehub/go/agent/edge"
 	"github.com/lobehub/lobehub/go/gateway"
 )
 
@@ -66,6 +67,10 @@ func run(ctx context.Context) error {
 			return errors.New("LOOP_GATEWAY_PEERS must map instance IDs to internal origins")
 		}
 	}
+	mark, err := edge.Secret(os.Getenv(edge.Env))
+	if err != nil {
+		return err
+	}
 	for role, target := range map[string]**bridge.Config{"agent": &cfg.AgentBridge, "device": &cfg.DeviceBridge} {
 		prefix := "LOOP_" + strings.ToUpper(role) + "_BRIDGE_"
 		url, token, version := os.Getenv(prefix+"URL"), os.Getenv(prefix+"TOKEN"), os.Getenv(prefix+"VERSION")
@@ -79,7 +84,7 @@ func run(ctx context.Context) error {
 		if err != nil {
 			return errors.New("invalid bridge route version")
 		}
-		*target = &bridge.Config{Role: role, URL: url, Token: token, Version: n}
+		*target = &bridge.Config{Role: role, URL: url, Token: token, Version: n, RequestSecret: mark}
 	}
 	gw, err := gateway.New(cfg)
 	if err != nil {

@@ -94,7 +94,7 @@ func TestLocalGatewayPeerRolloutAndRollback(t *testing.T) {
 			}
 			wrong := origin
 			wrong.RouteVersion = revision
-			if pub, err := Open(t.Context(), s.url, s.cfg.ServiceToken, wrong); err == nil {
+			if pub, err := Open(t.Context(), s.url, s.cfg.ServiceToken, "", wrong); err == nil {
 				_ = pub.Close()
 				t.Fatal("second authority claimed a live operation")
 			}
