@@ -64,6 +64,64 @@ LobeHub 在 [很早以前](https://x.com/lobehub/status/1724289575672291782) 就
   </Callout>
 </Steps>
 
+## 浏览器访问与跨域（CORS）
+
+浏览器会直接访问存储桶：文件通过预签名的 `PUT` 请求上传到 `S3_ENDPOINT`，图片预览和客户端模型请求也会从 `S3_ENDPOINT`（或 `S3_PUBLIC_DOMAIN`）读取图片。这个请求没有完成时，上传会提示「网络异常或跨域配置不正确。请检查文件存储服务的 CORS 设置后重试」。浏览器不会把失败原因告诉 LobeHub，请按顺序排查：
+
+1. **用户的设备能访问 `S3_ENDPOINT`。** 它会写进每个预签名 URL，所以 `http://rustfs:9000`、`http://minio:9000` 这类 Docker 服务名在浏览器里一定无法访问。请把 `S3_ENDPOINT` 设为用户能打开的地址，服务端自己的请求改用 `S3_INTERNAL_ENDPOINT` 填写内网地址。
+2. **协议与 LobeHub 一致。** LobeHub 使用 HTTPS 时，`S3_ENDPOINT` 也必须是 HTTPS：浏览器会拦截 HTTPS 页面发往 `http://` 的上传（混合内容）。
+3. **存储桶为你的 LobeHub 地址配置了跨域规则。** 见下方规则。
+4. **存储前面的反向代理放行上传。** 64 MB 以下的文件一次请求上传，更大的文件按 32 MB 分片上传，因此代理至少要接受 64 MB 的请求体；nginx 默认只接受 1 MB（`client_max_body_size 64m;`）。代理返回的错误页如果不带 CORS 响应头（例如 `413 Request Entity Too Large`），在浏览器里同样表现为跨域错误，于是会出现小图能上传、较大的粘贴截图却失败的情况。
+
+<Callout type={'info'}>
+  桌面端会自行为所有响应补上 CORS 响应头。如果只有桌面端上传失败，原因在第 1 步或第 4 步，而不是存储桶的跨域规则。
+</Callout>
+
+### 跨域规则
+
+把 `https://lobehub.example.com` 换成用户访问 LobeHub 的地址（即 `APP_URL`，末尾不带 `/`）。LobeHub 有多个访问地址时全部列上。
+
+在 Cloudflare R2、AWS S3 以及大多数云控制台的存储桶 CORS 设置中填写：
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://lobehub.example.com"],
+    "AllowedMethods": ["GET", "PUT", "HEAD"],
+    "AllowedHeaders": ["*"],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+支持 `PutBucketCors` 的 S3 兼容服务（RustFS、Cloudflare R2、AWS S3 等）也可以用 AWS CLI 设置：
+
+```shell
+aws s3api put-bucket-cors \
+  --endpoint-url "$S3_ENDPOINT" \
+  --bucket "$S3_BUCKET" \
+  --cors-configuration '{"CORSRules":[{"AllowedOrigins":["https://lobehub.example.com"],"AllowedMethods":["GET","PUT","HEAD"],"AllowedHeaders":["*"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":3600}]}'
+```
+
+- 使用 LobeHub Docker Compose 模板中的 RustFS：`rustfs-init` 服务会设置这条规则。如果你的 `docker-compose.yml` 早于这一步，请按当前模板更新后执行 `docker compose up -d --force-recreate rustfs-init`。
+- MinIO 不使用存储桶级规则，而是一个全局配置 `MINIO_API_CORS_ALLOW_ORIGIN`，未设置时允许所有来源。
+
+### 检查规则
+
+在浏览器开发者工具的 Network 面板中复制失败的 `PUT` 请求 URL，发送与浏览器相同的预检请求：
+
+```shell
+curl -si -X OPTIONS '<失败的 PUT 请求 URL>' \
+  -H 'Origin: https://lobehub.example.com' \
+  -H 'Access-Control-Request-Method: PUT' \
+  -H 'Access-Control-Request-Headers: content-type'
+```
+
+- 响应包含 `Access-Control-Allow-Origin: https://lobehub.example.com`：跨域规则没有问题，请在 Network 面板查看 `PUT` 请求本身的状态码（例如 `413`，见第 4 步）。
+- 响应没有 `Access-Control-Allow-Origin`，或返回 `403`：存储桶没有匹配的跨域规则（第 3 步）。
+- `curl` 无法连接：当前设备访问不到该地址（第 1、2 步）。
+
 ## S3 配置指南
 
 目前文档中包含的 S3 配置指南如下：

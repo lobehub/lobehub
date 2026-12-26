@@ -68,6 +68,65 @@ The best practice in this area is to use a file storage service (S3) to store im
   </Callout>
 </Steps>
 
+## Browser Access and CORS
+
+Browsers talk to the bucket directly: files are uploaded with a presigned `PUT` request to `S3_ENDPOINT`, and images are read from `S3_ENDPOINT` (or `S3_PUBLIC_DOMAIN`) for previews and for client-side model requests. When that request does not complete, the upload fails with "Please check your network connection and ensure that the file storage service's cross-origin configuration is correct." The browser does not tell LobeHub why, so check these in order:
+
+1. **`S3_ENDPOINT` is reachable from the user's device.** It is written into every presigned URL, so a Docker service name such as `http://rustfs:9000` or `http://minio:9000` never works from a browser. Set `S3_ENDPOINT` to an address users can open, and put the internal address in `S3_INTERNAL_ENDPOINT` for the server's own requests.
+2. **It uses the same protocol as LobeHub.** When LobeHub is served over HTTPS, `S3_ENDPOINT` must be HTTPS too: browsers block `http://` uploads from an HTTPS page (mixed content).
+3. **The bucket has a CORS rule for your LobeHub address.** See the rule below.
+4. **A reverse proxy in front of the storage lets the upload through.** Files under 64 MB are sent in one request and larger files in 32 MB parts, so the proxy must accept request bodies of at least 64 MB; nginx accepts only 1 MB by default (`client_max_body_size 64m;`). An error page the proxy returns without CORS headers, such as `413 Request Entity Too Large`, also shows up as a CORS error in the browser, so a large pasted screenshot can fail while small images upload.
+
+<Callout type={'info'}>
+  The desktop app adds CORS headers to every response itself. If uploads fail only in the desktop
+  app, the cause is step 1 or step 4, not the bucket's CORS rule.
+</Callout>
+
+### CORS rule
+
+Replace `https://lobehub.example.com` with the address users open LobeHub at (your `APP_URL`, without a trailing slash). List several addresses if LobeHub is reachable under more than one.
+
+In the bucket's CORS settings of Cloudflare R2, AWS S3 and most cloud consoles:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://lobehub.example.com"],
+    "AllowedMethods": ["GET", "PUT", "HEAD"],
+    "AllowedHeaders": ["*"],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+For any S3-compatible service that accepts `PutBucketCors` (RustFS, Cloudflare R2, AWS S3 and others), with the AWS CLI:
+
+```shell
+aws s3api put-bucket-cors \
+  --endpoint-url "$S3_ENDPOINT" \
+  --bucket "$S3_BUCKET" \
+  --cors-configuration '{"CORSRules":[{"AllowedOrigins":["https://lobehub.example.com"],"AllowedMethods":["GET","PUT","HEAD"],"AllowedHeaders":["*"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":3600}]}'
+```
+
+- RustFS from the LobeHub Docker Compose template: the `rustfs-init` service applies this rule. If your `docker-compose.yml` predates that step, update it from the current template, then run `docker compose up -d --force-recreate rustfs-init`.
+- MinIO uses one server-wide setting instead of bucket rules: `MINIO_API_CORS_ALLOW_ORIGIN`, which allows every origin when it is not set.
+
+### Check the rule
+
+Copy the URL of the failed `PUT` request from the browser's developer tools (Network panel) and send the same preflight request the browser sends:
+
+```shell
+curl -si -X OPTIONS '<URL of the failed PUT>' \
+  -H 'Origin: https://lobehub.example.com' \
+  -H 'Access-Control-Request-Method: PUT' \
+  -H 'Access-Control-Request-Headers: content-type'
+```
+
+- The response contains `Access-Control-Allow-Origin: https://lobehub.example.com`: the CORS rule is fine; look at the status of the `PUT` itself in the Network panel (for example `413`, step 4).
+- The response has no `Access-Control-Allow-Origin`, or answers `403`: the bucket has no matching CORS rule (step 3).
+- `curl` cannot connect: the endpoint is not reachable from this device (steps 1 and 2).
+
 ## S3 Configuration Guide
 
 Currently, the S3 configuration tutorials included in the documentation are:
