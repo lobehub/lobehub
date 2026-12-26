@@ -94,7 +94,7 @@ func TestThePagesCanBeOnAnotherDomain(t *testing.T) {
 	if got := forwarded.pageFor(it); got != "/oauth/consent/uid" {
 		t.Errorf("forwarded: %s", got)
 	}
-	if got := direct.apiAddress(); got != "https://lobehub.test/api/v1" {
+	if got := addressOf(resources(p.config, nil), apiPath); got != "https://lobehub.test/api/v1" {
 		t.Errorf("API: %s", got)
 	}
 	if got := p.forwardedBase(); got != "https://lobehub.test/oidc" {
