@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createSandboxStorageClient, SandboxStorageFilesError } from '../storageFiles';
 
-const client = createSandboxStorageClient({ baseURL: 'http://market.test', headers: {} });
+const client = createSandboxStorageClient({
+  baseURL: 'http://market.test',
+  getHeaders: async () => ({}),
+});
 
 const respond = (status: number, body: unknown) =>
   vi.stubGlobal(

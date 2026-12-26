@@ -44,14 +44,6 @@ const needsGitHubCheckout = (command: unknown): boolean =>
     return (group === 'repo' && action === 'clone') || (group === 'pr' && action === 'checkout');
   });
 
-/**
- * Market rejects a trusted-client token 5 minutes after it was minted, while one
- * executor can outlive that (the inline step loop keeps it for a whole
- * `/api/agent/run` invocation). Rebuild the MarketService — and so re-mint the
- * token — well before the deadline.
- */
-const MARKET_SERVICE_MAX_AGE_MS = 4 * 60 * 1000;
-
 /** Market's 401 code for a trusted-client token it refuses (expired, skewed, …). */
 const INVALID_TRUST_TOKEN = 'invalid_trust_token';
 
@@ -107,7 +99,7 @@ const collectRuntimeApiNames = (runtime: Record<string, any>): string[] => {
 export class BuiltinToolsExecutor implements IToolExecutor {
   private db: LobeChatDatabase;
   private userId: string;
-  private _marketService?: { createdAt: number; service: MarketService };
+  private _marketService?: MarketService;
 
   constructor(db: LobeChatDatabase, userId: string) {
     this.db = db;
@@ -115,12 +107,8 @@ export class BuiltinToolsExecutor implements IToolExecutor {
   }
 
   private async getMarketService({ fresh }: { fresh?: boolean } = {}): Promise<MarketService> {
-    if (
-      !fresh &&
-      this._marketService &&
-      Date.now() - this._marketService.createdAt < MARKET_SERVICE_MAX_AGE_MS
-    )
-      return this._marketService.service;
+    // Safe to keep: the service gets a trusted client token for each request.
+    if (!fresh && this._marketService) return this._marketService;
 
     let accessToken: string | undefined;
     try {
@@ -131,12 +119,11 @@ export class BuiltinToolsExecutor implements IToolExecutor {
       // non-fatal — MarketService will fall back to trustedClientToken
     }
 
-    const service = new MarketService({
+    this._marketService = new MarketService({
       accessToken,
       userInfo: { userId: this.userId },
     });
-    this._marketService = { createdAt: Date.now(), service };
-    return service;
+    return this._marketService;
   }
 
   async execute(

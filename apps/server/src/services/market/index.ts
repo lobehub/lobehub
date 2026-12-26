@@ -8,6 +8,7 @@ import {
   orgRefToPathSegment,
   type PublishPluginParams,
   type RunBuildInToolsContext,
+  type TrustedClientTokenProvider,
 } from '@lobehub/market-sdk';
 import debug from 'debug';
 import pMap from 'p-map';
@@ -134,8 +135,8 @@ export interface MarketServiceOptions {
    * its Market organization via {@link WorkspaceMarketIdentityService}.
    */
   ownerAccountId?: number;
-  /** Pre-generated trusted client token (alternative to userInfo) */
-  trustedClientToken?: string;
+  /** Trusted client token, or what returns one for each request (alternative to userInfo) */
+  trustedClientToken?: string | TrustedClientTokenProvider;
   /** User info for generating trusted client token */
   userInfo?: TrustedClientUserInfo;
 }
@@ -168,7 +169,11 @@ export interface MarketServiceOptions {
 export class MarketService {
   market: MarketSDK;
 
-  private readonly oauthProxyHeaders: Record<string, string>;
+  /**
+   * Who a request sent without the SDK is from. Asked for each request, because the token in it
+   * expires; it throws when there should be a token and none can be had right now.
+   */
+  private readonly getIdentityHeaders: () => Promise<Record<string, string>>;
 
   /**
    * Who the cached skill tool lists belong to. A service built without a user
@@ -181,16 +186,20 @@ export class MarketService {
       options;
     this.skillCacheScope = userInfo?.userId;
 
-    // Use provided trustedClientToken or generate from userInfo
-    const resolvedTrustedClientToken =
-      trustedClientToken || (userInfo ? generateTrustedClientToken(userInfo) : undefined);
+    // Use the provided trustedClientToken, or make one from userInfo for each request
+    const tokenSource =
+      trustedClientToken || (userInfo ? () => generateTrustedClientToken(userInfo) : undefined);
 
-    this.oauthProxyHeaders = {
-      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-      ...(ownerAccountId === undefined
-        ? {}
-        : { 'x-lobe-owner-account-id': String(ownerAccountId) }),
-      ...(resolvedTrustedClientToken ? { 'x-lobe-trust-token': resolvedTrustedClientToken } : {}),
+    this.getIdentityHeaders = async () => {
+      const token = typeof tokenSource === 'function' ? await tokenSource() : tokenSource;
+
+      return {
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        ...(ownerAccountId === undefined
+          ? {}
+          : { 'x-lobe-owner-account-id': String(ownerAccountId) }),
+        ...(token ? { 'x-lobe-trust-token': token } : {}),
+      };
     };
 
     this.market = createMarketSDK({
@@ -198,17 +207,17 @@ export class MarketService {
       clientId: clientCredentials?.clientId,
       clientSecret: clientCredentials?.clientSecret,
       ownerAccountId,
-      trustedClientToken: resolvedTrustedClientToken,
+      trustedClientToken: tokenSource,
     });
 
     log(
-      'MarketService initialized: baseURL=%s, hasAccessToken=%s, hasTrustedToken=%s, hasClientCredentials=%s, ownerAccountId=%s',
+      'MarketService initialized: baseURL=%s, hasAccessToken=%s, hasTrustedTokenSource=%s, hasClientCredentials=%s, ownerAccountId=%s',
       resolveMarketSDKBaseUrl({
         clientId: clientCredentials?.clientId,
         clientSecret: clientCredentials?.clientSecret,
       }),
       !!accessToken,
-      !!resolvedTrustedClientToken,
+      !!tokenSource,
       !!clientCredentials,
       ownerAccountId ?? 'none',
     );
@@ -218,15 +227,12 @@ export class MarketService {
 
   /**
    * Create MarketService from Next.js request (server-side only)
-   * Extracts accessToken from Authorization header and trustedClientToken from session
+   * Takes the accessToken from the Authorization header, and trusted client tokens from the session
    */
   static async createFromRequest(req: RouteRequest): Promise<MarketService> {
-    const accessToken = extractAccessToken(req);
-    const trustedClientToken = await getTrustedClientTokenForSession();
-
     return new MarketService({
-      accessToken,
-      trustedClientToken,
+      accessToken: extractAccessToken(req),
+      trustedClientToken: getTrustedClientTokenForSession,
     });
   }
 
@@ -273,7 +279,7 @@ export class MarketService {
 
     // Block identity headers case-insensitively above, then add only the
     // server-resolved identity used to authenticate this request to Market.
-    Object.assign(forwardedHeaders, this.oauthProxyHeaders);
+    Object.assign(forwardedHeaders, await this.getIdentityHeaders());
 
     // NOTICE:
     // Request an uncompressed Market response because the OAuth proxy currently preserves the
@@ -375,8 +381,7 @@ export class MarketService {
   async getUserInfoWithTrustedClient() {
     const userInfoUrl = `${MARKET_BASE_URL}/lobehub-oidc/userinfo`;
     const response = await fetch(userInfoUrl, {
-      // @ts-ignore
-      headers: this.market.headers,
+      headers: await this.market.getRequestHeaders(),
       method: 'GET',
     });
 
@@ -644,7 +649,7 @@ export class MarketService {
     );
     const response = await fetch(url, {
       headers: {
-        ...this.oauthProxyHeaders,
+        ...(await this.getIdentityHeaders()),
         Accept: 'application/json',
       },
       method: 'POST',
@@ -1138,8 +1143,7 @@ export class MarketService {
     // Extract only auth headers (not Content-Type, which would break multipart/form-data).
     // We deliberately also strip `x-lobe-owner-account-id` for the org path —
     // ownership is in the URL now, the header is ignored by the org route.
-    // @ts-ignore - market.headers contains auth headers
-    const sdkHeaders = this.market.headers as Record<string, string>;
+    const sdkHeaders = await this.market.getRequestHeaders();
     const authHeaders: Record<string, string> = {};
     for (const [key, value] of Object.entries(sdkHeaders)) {
       const lower = key.toLowerCase();
@@ -1182,7 +1186,7 @@ export class MarketService {
   getSandboxStorageClient(): SandboxStorageClient {
     return createSandboxStorageClient({
       baseURL: getMarketServerBaseUrl(),
-      headers: this.oauthProxyHeaders,
+      getHeaders: this.getIdentityHeaders,
     });
   }
 
