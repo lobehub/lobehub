@@ -1,7 +1,5 @@
-import { randomUUID } from 'node:crypto';
-
 import { UNFINISHED_TASK_STATUSES } from '@lobechat/builtin-tool-task';
-import type { TaskContext, TaskItem, TaskSchedulerContext, TaskStatus } from '@lobechat/types';
+import type { TaskItem, TaskStatus } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import pMap from 'p-map';
 
@@ -11,8 +9,8 @@ import { TaskTopicModel } from '@/database/models/taskTopic';
 
 import { AiAgentService } from '../aiAgent';
 import { TaskRunnerService } from '../taskRunner';
-import { createTaskSchedulerModule } from '../taskScheduler';
 import { assertArchivedTaskStaysIdle, writeKeepingArchivedIdle } from './archiveGuard';
+import { armHeartbeatTick } from './armHeartbeatTick';
 import type { TaskServiceDeps } from './deps';
 import { findTaskOrThrow, interruptTaskOperation } from './utils';
 
@@ -224,49 +222,24 @@ export async function updateStatus(
     resolved.status !== 'running' &&
     resolved.status !== 'scheduled'
   ) {
-    const scheduler = createTaskSchedulerModule();
-    const schedulerContext = (resolved.context as TaskContext | null)?.scheduler as
-      TaskSchedulerContext | undefined;
-    const previousTickMessageId = schedulerContext?.tickMessageId;
-    const tickToken = randomUUID();
-    let tickMessageId: string | undefined;
-
     try {
-      // Invalidate the previous generation before publishing. This closes
-      // the race where an old QStash delivery arrives while the replacement
-      // message is being created.
-      await deps.taskModel.updateContext(task.id, { scheduler: { tickToken } });
-      tickMessageId = await scheduler.scheduleNextTopic({
-        delay: task.heartbeatInterval,
+      await armHeartbeatTick({
+        heartbeatInterval: task.heartbeatInterval,
+        previousContext: resolved.context,
         taskId: task.id,
-        tickToken,
-        userId: deps.userId,
-      });
-
-      await deps.taskModel.updateContext(task.id, {
-        scheduler: {
-          consecutiveFailures: schedulerContext?.consecutiveFailures ?? 0,
-          scheduledAt: new Date().toISOString(),
-          tickMessageId,
-          tickToken,
-        },
+        taskModel: deps.taskModel,
+        // Same creator-identity rule as the column-write arming path.
+        userId: task.createdByUserId,
       });
     } catch (error) {
       // Never expose a scheduled status without a persisted tick. Restore
-      // the user-visible state and cancel a newly published message when
-      // persistence was the failing step.
-      if (tickMessageId) await scheduler.cancelScheduled(tickMessageId).catch(() => undefined);
-      await deps.taskModel.update(task.id, { context: resolved.context });
+      // the user-visible state (the tick helper already restored context).
       // The logged transition really happened and is now being undone, so
       // the undo is logged too (same actor, back to the same value): the
       // audit trail stays truthful and the feed folds the pair away.
       if (actor) await deps.taskModel.updateWithLog(task.id, { status: resolved.status }, actor);
       else await deps.taskModel.updateStatus(task.id, resolved.status);
       throw error;
-    }
-
-    if (previousTickMessageId) {
-      await scheduler.cancelScheduled(previousTickMessageId).catch(() => undefined);
     }
   }
 
