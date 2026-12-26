@@ -32,6 +32,11 @@ interface GroupSubmenuProps {
   children: ReactNode;
   /** A status line under the label, such as how many machines are online. */
   desc?: ReactNode;
+  /**
+   * Pinned under the choices, outside their scroll area, so an action such as
+   * "New cloud machine" stays in reach however long the list grows.
+   */
+  footer?: ReactNode;
   /** The current pick by name, beside the label. */
   hint?: ReactNode;
   icon: ReactNode;
@@ -46,7 +51,7 @@ interface GroupSubmenuProps {
  * level never depends on hover alone.
  */
 const GroupSubmenu = memo<GroupSubmenuProps>(
-  ({ active, badge, children, desc, hint, icon, label, testId }) => (
+  ({ active, badge, children, desc, footer, hint, icon, label, testId }) => (
     <Popover
       arrow={false}
       closeDelay={150}
@@ -56,6 +61,7 @@ const GroupSubmenu = memo<GroupSubmenuProps>(
       content={
         <Flexbox gap={2} style={{ maxWidth: 280, minWidth: 220 }}>
           <div {...stylex.props(styles.list)}>{children}</div>
+          {footer}
         </Flexbox>
       }
     >

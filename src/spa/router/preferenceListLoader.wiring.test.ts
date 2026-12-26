@@ -27,7 +27,7 @@ describe('preference list loader wiring', () => {
     const routes = flatten(desktopRoutes).filter(
       (r) =>
         r.path === 'preferences' &&
-        // The old `/memory/preferences` URLs only forward to Settings.
+        // The old `/settings/memory/preferences` URLs only forward to it.
         (r.element as { type?: unknown } | undefined)?.type !== LegacyMemoryRedirect,
     );
 

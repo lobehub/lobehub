@@ -10,6 +10,7 @@ const ROUTE_ROOTS = new Set([
   'goal',
   'page',
   'resource',
+  'skills',
   'task',
   'tasks',
   'verify',
@@ -52,6 +53,14 @@ export type InternalLinkReference =
   | { agentId?: string; goalId: string; pathname: string; type: 'goal'; workspaceSlug?: string }
   | { pathname: string; type: 'route'; workspaceSlug?: string }
   | { pathname: string; runId: string; type: 'verify'; workspaceSlug?: string }
+  | {
+      /** Known only from an agent-scoped link; `/skills/:id` looks its owner up. */
+      agentId?: string;
+      pathname: string;
+      skillId: string;
+      type: 'skill';
+      workspaceSlug?: string;
+    }
   | {
       agentId?: string;
       pathname: string;
@@ -108,7 +117,8 @@ export const isBareLinkLabel = (label: string, href: string) => label === href;
  * says no more than the URL does, so it is resolved to the title like one.
  */
 export const isEntityIdLabel = (label: string, reference: InternalLinkReference) =>
-  reference.type === 'goal' && label === reference.goalId;
+  (reference.type === 'goal' && label === reference.goalId) ||
+  (reference.type === 'skill' && label === reference.skillId);
 
 /**
  * Parse a LobeHub route into a semantic entity reference.
@@ -222,6 +232,17 @@ const parseInternalLinkReference = (
     };
   }
 
+  // An agent-owned skill's own page: the link a created or updated skill is
+  // reported with. The bare `/skills` is a list, so it stays a route.
+  if (segments[0] === 'skills' && segments[1] && !segments[2]) {
+    return {
+      pathname,
+      skillId: segments[1],
+      type: 'skill',
+      ...(workspaceSlug ? { workspaceSlug } : {}),
+    };
+  }
+
   if (segments[0] === 'task' && segments[1]) {
     return {
       pathname,
@@ -261,6 +282,16 @@ const parseInternalLinkReference = (
         goalId: segments[3],
         pathname,
         type: 'goal',
+        ...(workspaceSlug ? { workspaceSlug } : {}),
+      };
+    }
+
+    if (segments[2] === 'skills' && segments[3] && !segments[4]) {
+      return {
+        agentId,
+        pathname,
+        skillId: segments[3],
+        type: 'skill',
         ...(workspaceSlug ? { workspaceSlug } : {}),
       };
     }

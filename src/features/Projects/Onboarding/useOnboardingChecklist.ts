@@ -1,3 +1,4 @@
+import { useProjectDefaultChannel } from '@/business/client/channel/useProjectDefaultChannel';
 import { useFetchWorkspaceMembers } from '@/business/client/hooks/useFetchWorkspaceMembers';
 import { useGoalStore } from '@/store/goal';
 import { goalListScopeId } from '@/store/goal/projection';
@@ -21,6 +22,7 @@ export const useOnboardingChecklist = (detail: ProjectDetail, waitingForScript: 
   const directories = useProjectDirectories(project.id);
   const topicsRequest = useProjectDirectoryStore((s) => s.useFetchProjectTopics)(project.id);
   const topics = useProjectDirectoryStore((s) => s.projectTopicsMap[project.id]);
+  const defaultChannel = useProjectDefaultChannel(project.id, project.coordinatorAgentId);
   const goalsRequest = useGoalStore((s) => s.useFetchGoals)(undefined, project.id);
   const goals = useGoalStore(
     goalSelectors.goalListView(goalListScopeId({ projectId: project.id })),
@@ -39,7 +41,10 @@ export const useOnboardingChecklist = (detail: ProjectDetail, waitingForScript: 
       members: toMemberSource(members),
       sites: { error: sites.error, rows: sites.data },
       tasks: detail.tasks ?? undefined,
-      topics: { error: topicsRequest.error, rows: topicsRequest.hasData ? topics : undefined },
+      // The first chat may be a message in the project's channel rather than a topic.
+      topics: defaultChannel.hasMessages
+        ? { error: undefined, rows: [defaultChannel.channelId] }
+        : { error: topicsRequest.error, rows: topicsRequest.hasData ? topics : undefined },
     }),
   );
 

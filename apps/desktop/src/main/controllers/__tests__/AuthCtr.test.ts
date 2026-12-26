@@ -250,6 +250,30 @@ describe('AuthCtr', () => {
         );
       });
 
+      it('signs in at the address that the server names, and collects the code from the server', async () => {
+        mockFetch.mockImplementation(async (url: string) => {
+          const { pathname } = new URL(url);
+          if (pathname.endsWith('/config.getGlobalConfig'))
+            return Response.json({
+              result: { data: { json: { serverConfig: { oidcPublicUrl: 'https://id.test' } } } },
+            });
+          return pathname === '/oidc/handoff' ? createAuthCodeResponse() : createTokenResponse();
+        });
+
+        await authCtr.requestAuthorization(createCloudAuthConfig());
+        await vi.advanceTimersByTimeAsync(3500);
+
+        const authUrl = new URL(vi.mocked(shell.openExternal).mock.calls[0][0]);
+        expect(authUrl.origin + authUrl.pathname).toBe('https://id.test/auth');
+        expect(authUrl.searchParams.get('redirect_uri')).toBe(
+          'https://lobehub-cloud.com/oidc/callback/desktop',
+        );
+        const asked = mockFetch.mock.calls.map(([url]) => (url as string).split('?')[0]);
+        expect(asked).toContain('https://lobehub-cloud.com/oidc/handoff');
+        expect(asked).toContain('https://id.test/token');
+        expect(asked).not.toContain('https://lobehub-cloud.com/oidc/token');
+      });
+
       it('should handle authorization request error gracefully', async () => {
         const config: DataSyncConfig = createCloudAuthConfig();
 

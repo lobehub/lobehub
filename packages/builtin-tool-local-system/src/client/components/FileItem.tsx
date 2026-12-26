@@ -1,64 +1,15 @@
 import { ICON_SIZE } from '@lobechat/const/iconSize';
 import { useToolRenderCapabilities } from '@lobechat/shared-tool-ui';
-import { ActionIcon, createStaticStyles, Flexbox } from '@lobehub/ui';
+import { ToolResultRow } from '@lobechat/shared-tool-ui/tool-result';
+import { ActionIcon } from '@lobehub/ui';
 import dayjs from 'dayjs';
 import { FolderOpen } from 'lucide-react';
 import nodePath from 'path-browserify-esm';
-import React, { memo, useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
 import { formatSize } from '@/utils/format';
-
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  container: css`
-    border-radius: 4px;
-    color: ${cssVar.colorTextSecondary};
-
-    :hover {
-      color: ${cssVar.colorText};
-      background: ${cssVar.colorFillTertiary};
-    }
-  `,
-  dir: css`
-    overflow: hidden;
-
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 11px;
-    line-height: 1.3;
-    color: ${cssVar.colorTextTertiary};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  size: css`
-    flex-shrink: 0;
-
-    min-width: 56px;
-
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 11px;
-    color: ${cssVar.colorTextTertiary};
-    text-align: end;
-  `,
-  time: css`
-    overflow: hidden;
-
-    font-size: 11px;
-    line-height: 1.3;
-    color: ${cssVar.colorTextDescription};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  title: css`
-    overflow: hidden;
-    display: block;
-
-    line-height: 1.3;
-    color: inherit;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-}));
 
 interface FileItemProps {
   createdTime?: Date | string;
@@ -87,59 +38,42 @@ const FileItem = memo<FileItemProps>(
       return displayRelativePath?.(dir) ?? dir;
     }, [path, isDirectory, displayRelativePath]);
 
-    const handleRowClick = () => {
-      if (!path) return;
-      if (isDirectory) openFolder?.(path);
-      else openFile?.(path);
-    };
-
-    const handleOpenFolder = (e: React.MouseEvent) => {
-      e.stopPropagation();
-      if (path) openFolder?.(path);
-    };
+    const open = isDirectory ? openFolder : openFile;
 
     return (
-      <Flexbox
-        horizontal
-        align={'center'}
-        className={styles.container}
-        gap={12}
-        padding={'4px 8px'}
-        style={{
-          cursor: openFile || openFolder ? 'pointer' : 'default',
-          fontSize: 12,
-          width: '100%',
-        }}
-        onClick={handleRowClick}
-      >
-        <FileIcon
-          fileName={name || ''}
-          fileType={type}
-          isDirectory={isDirectory}
-          size={ICON_SIZE.xl}
-          variant={'raw'}
-        />
-        <Flexbox flex={1} gap={2} style={{ overflow: 'hidden', minWidth: 0 }}>
-          <div className={styles.title}>{name}</div>
-          {showTime ? (
-            createdTime && (
-              <div className={styles.time}>{dayjs(createdTime).format('MMM DD hh:mm')}</div>
-            )
-          ) : parentDir ? (
-            <div className={styles.dir}>{parentDir}</div>
-          ) : null}
-        </Flexbox>
-        {size !== undefined && <span className={styles.size}>{formatSize(size)}</span>}
-        {!isDirectory && openFolder && path && (
-          <ActionIcon
-            icon={FolderOpen}
-            size={'small'}
-            style={{ height: 24, width: 24 }}
-            title={t('localFiles.openFolder')}
-            onClick={handleOpenFolder}
+      <ToolResultRow
+        description={
+          showTime ? createdTime && dayjs(createdTime).format('MMM DD hh:mm') : parentDir
+        }
+        meta={size === undefined ? undefined : formatSize(size)}
+        title={name}
+        actions={
+          !isDirectory &&
+          openFolder &&
+          path && (
+            <ActionIcon
+              icon={FolderOpen}
+              size={'small'}
+              style={{ height: 24, width: 24 }}
+              title={t('localFiles.openFolder')}
+              onClick={(e) => {
+                e.stopPropagation();
+                openFolder(path);
+              }}
+            />
+          )
+        }
+        icon={
+          <FileIcon
+            fileName={name || ''}
+            fileType={type}
+            isDirectory={isDirectory}
+            size={ICON_SIZE.xl}
+            variant={'raw'}
           />
-        )}
-      </Flexbox>
+        }
+        onClick={open && path ? () => open(path) : undefined}
+      />
     );
   },
 );

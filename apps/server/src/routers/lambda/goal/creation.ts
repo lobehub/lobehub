@@ -5,6 +5,7 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import { GoalModel } from '@/database/models/goal';
+import { TopicModel } from '@/database/models/topic';
 import { heteroAuthedProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { GoalService } from '@/server/services/goal';
@@ -347,12 +348,17 @@ export const creationRouter = router({
          * caller and to this agent before accepting it.
          */
         conversationTopicId: z.string().min(1).optional(),
+        /**
+         * The conversation the `/goal` tool ran in, recorded as the goal's
+         * source. Unlike `conversationOperationId` it adopts no planning turn.
+         */
+        topicId: z.string().min(1).optional(),
       }),
     )
     .mutation(
       async ({
         ctx,
-        input: { conversationOperationId, conversationTopicId, taskModelConfig, ...input },
+        input: { conversationOperationId, conversationTopicId, taskModelConfig, topicId, ...input },
       }) => {
         try {
           if (conversationOperationId) {
@@ -373,9 +379,17 @@ export const creationRouter = router({
             return { data: graph, message: 'Goal created', success: true, turnToken };
           }
           const { draft: _draft, ...standaloneInput } = input;
+          // Only a link: a topic the caller does not own is left out, not refused.
+          const sourceTopic = topicId
+            ? await new TopicModel(
+                ctx.serverDB,
+                ctx.userId,
+                ctx.workspaceId ?? undefined,
+              ).findOwnTopicById(topicId)
+            : undefined;
           const data = await applyCreatedTaskModel(
             ctx.goalService,
-            await ctx.goalService.create(standaloneInput),
+            await ctx.goalService.create({ ...standaloneInput, topicId: sourceTopic?.id }),
             taskModelConfig,
           );
           // A goal is not a document — creating one means starting it. The

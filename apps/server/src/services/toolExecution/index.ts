@@ -1,6 +1,7 @@
+import { resolveToolSettingsIdentifier } from '@lobechat/builtin-tool-agent-documents';
 import { BRANDING_NAME } from '@lobechat/business-const';
 import { McpInputRequiredError } from '@lobechat/mcp-elicitation';
-import { ToolDispatchRefusedError } from '@lobechat/mecha';
+import { getToolCredentialKeys, ToolDispatchRefusedError } from '@lobechat/mecha';
 import { DEFAULT_TOOL_RESULT_MAX_LENGTH, truncateToolResult } from '@lobechat/prompts/toolResult';
 import {
   type ChatToolPayload,
@@ -220,10 +221,12 @@ export class ToolExecutionService {
           topicId: context.topicId,
           identifier,
           apiName,
+          credentialKeys: getToolCredentialKeys(payload),
           expectedBinding: context.executionBinding,
           expectedDeviceId: context.activeDeviceId,
           grantedToolIds: context.grantedToolIds,
           includeShareVisitor: !!context.agentShareVisitor,
+          isolatedVisitorUserId: context.isolatedVisitorUserId,
         });
       } catch (error) {
         const message = getThrownErrorText(error);
@@ -260,7 +263,7 @@ export class ToolExecutionService {
       const permission = await getConnectorToolPermission(
         context.serverDB,
         context.userId,
-        identifier,
+        resolveToolSettingsIdentifier(identifier, apiName),
         apiName,
         context.workspaceId,
         { agentId: context.agentId, topicId: context.topicId },
@@ -653,10 +656,15 @@ export class ToolExecutionService {
         argsStr: args,
         clientParams: mcpParams,
         mcpApps: await isMcpAppsEnabled(context.userId),
+        // A connector's session is keyed by the connector's workspace, as its
+        // MCP App view calls (`connector/exec`) are, so they reach this session.
+        owner: {
+          userId: context.userId,
+          workspaceId: relayConnector ? relayConnector.workspaceId : context.workspaceId,
+        },
         processContentBlocks: createRunMcpMediaProcessor(context),
         toolName: apiName,
         elicitation: {
-          scope: JSON.stringify([context.userId, context.workspaceId]),
           signal: context.abortSignal
             ? AbortSignal.any([
                 context.abortSignal,
@@ -891,7 +899,7 @@ export class ToolExecutionService {
     const mcpApps =
       relaysView &&
       (await isMcpAppsEnabled(context.userId)) &&
-      (await resolveMcpDeviceFeatures(context.userId!, target)).includes('apps');
+      !!(await resolveMcpDeviceFeatures(context.userId!, target))?.includes('apps');
     const deadline = Date.now() + (context.executionTimeoutMs ?? 60_000);
     const identity =
       context.operationId && context.assistantMessageId
@@ -980,7 +988,8 @@ export class ToolExecutionService {
     });
 
     return {
-      content: result.content,
+      // The device gives the text of the content blocks only
+      content: state ? toMcpModelContent({ content: result.content, state }) : result.content,
       state: result.state ? state : undefined,
       toolMessageId: existingToolMessageId ?? undefined,
       success: true,

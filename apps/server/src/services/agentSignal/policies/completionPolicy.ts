@@ -25,6 +25,8 @@ export interface CompletionCallbackParams {
   /** Agent that ran — a builtin self-iteration slug, or a user agent for memory. */
   agentId: string;
   operationId: string;
+  /** Why the run stopped: `done`, a pause (`waiting_for_*`), `interrupted`, a limit, … */
+  reason?: string;
   /**
    * Compact self-iteration tool outcomes + run marker, extracted from the run's
    * finalState by the executor and carried on the completion payload. Absent for
@@ -49,7 +51,7 @@ export const createCompletionPolicy = (options: CreateCompletionPolicyOptions = 
       AGENT_SIGNAL_SOURCE_TYPES.agentExecutionCompleted,
       'agent.execution.completed:completion-fanout',
       async (source) => {
-        const { agentId, operationId, selfIteration, topicId } = source.payload;
+        const { agentId, operationId, reason, selfIteration, topicId } = source.payload;
 
         log(
           '[completion-policy] received agent.execution.completed agentId=%s op=%s selfIteration=%s',
@@ -72,6 +74,7 @@ export const createCompletionPolicy = (options: CreateCompletionPolicyOptions = 
         const params: CompletionCallbackParams = {
           agentId,
           operationId,
+          ...(reason ? { reason } : {}),
           selfIteration: selfIteration as SelfIterationCompletionPayload,
           ...(topicId ? { topicId } : {}),
         };

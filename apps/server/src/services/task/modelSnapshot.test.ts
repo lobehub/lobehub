@@ -36,20 +36,24 @@ describe('resolveMissingTaskModelConfig', () => {
   // Missing or deployment-owned API bindings cannot use the Agent row's wrapper
   // provider as a personal binding. Null keeps that inference unavailable.
   /** @example API configuration without a personal binding must not be synthesized. */
-  it.each<HeterogeneousProviderConfig>([
+  const unavailableBindings: HeterogeneousProviderConfig[] = [
     { authMode: 'api', type: 'codex' },
     {
       authMode: 'api',
       type: 'codex',
-      apiConfig: { model: 'gpt-5.4', providerId: 'openai', source: 'server-default' },
+      apiConfig: { model: 'gpt-5.4', source: 'server-default' },
     },
-  ])('does not infer a personal provider from unavailable binding %j', (config) => {
-    const provider = getHeterogeneousTaskModelProvider(config);
-    /** @example Existing dispatch guards receive the unchanged missing/deployment binding. */
-    expect(resolveMissingTaskModelConfig({ model: 'gpt-5.4-mini' }, snapshot, provider)).toEqual(
-      {},
-    );
-  });
+  ];
+  it.each(unavailableBindings)(
+    'does not infer a personal provider from unavailable binding %j',
+    (config) => {
+      const provider = getHeterogeneousTaskModelProvider(config);
+      /** @example Existing dispatch guards receive the unchanged missing/deployment binding. */
+      expect(resolveMissingTaskModelConfig({ model: 'gpt-5.4-mini' }, snapshot, provider)).toEqual(
+        {},
+      );
+    },
+  );
 
   /** @example Runtime identity is a snapshot rather than a native/API model override. */
   it('retains the wrapper provider for runtime-ID input', () => {

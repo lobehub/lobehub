@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { SortType } from '@/types/files';
 import type { ResourceItem } from '@/types/resource';
 
 import {
@@ -37,7 +38,7 @@ describe('isOptimisticRowInRequestedPool', () => {
       isOptimisticRowInRequestedPool(key, {
         parentId: 'folder-a',
         sorter: 'size',
-        sortType: 'asc',
+        sortType: SortType.Asc,
       }),
     ).toBe(true);
   });

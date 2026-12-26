@@ -21,6 +21,7 @@ const toModelCard = (item: LobeDefaultAiModelListItem): ModelCardFacts => {
       : undefined;
   return {
     abilities: item.abilities,
+    contextWindowTokens: 'contextWindowTokens' in item ? item.contextWindowTokens : undefined,
     deploymentName: item.config?.deploymentName,
     displayName: item.displayName,
     extendParams: settings?.extendParams ?? undefined,

@@ -55,7 +55,14 @@ const RUN: Run = {
   threadId: null,
   topicId: 'tpc-1',
   trigger: null,
-  usage: { inputTokens: 0, llmCalls: 0, outputTokens: 0, toolCalls: 0, totalTokens: 0 },
+  usage: {
+    cachedInputTokens: null,
+    inputTokens: 0,
+    llmCalls: 0,
+    outputTokens: 0,
+    toolCalls: 0,
+    totalTokens: 0,
+  },
 };
 
 const mockFetch = (handler: (request: Request, index: number) => Response | Promise<Response>) => {

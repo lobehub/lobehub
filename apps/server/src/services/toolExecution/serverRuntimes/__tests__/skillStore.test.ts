@@ -18,7 +18,7 @@ vi.mock('@/database/models/agent', () => ({
 }));
 
 vi.mock('@lobechat/builtin-tool-skill-store', () => ({
-  SkillStoreIdentifier: 'lobe-skill-store',
+  SkillStoreIdentifier: 'builtin-skill-store',
 }));
 
 vi.mock('@lobechat/builtin-tool-skill-store/executionRuntime', () => ({

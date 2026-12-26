@@ -72,6 +72,30 @@ describe('clearBlockingRun', () => {
       expect(mocks.claim).toHaveBeenCalledWith('tpc_stale', 'op_old', 'completed');
     });
 
+    it('settles a run that reported nothing to do as skipped, like its lost hook would', async () => {
+      mocks.findById.mockResolvedValue(operation());
+
+      await clearBlockingRun(ctx, row(), {
+        continuing: false,
+        now: NOW,
+        skippedOperationId: 'op_old',
+      });
+
+      expect(mocks.claim).toHaveBeenCalledWith('tpc_stale', 'op_old', 'skipped');
+    });
+
+    it("does not apply another run's skip request", async () => {
+      mocks.findById.mockResolvedValue(operation());
+
+      await clearBlockingRun(ctx, row(), {
+        continuing: false,
+        now: NOW,
+        skippedOperationId: 'op_other',
+      });
+
+      expect(mocks.claim).toHaveBeenCalledWith('tpc_stale', 'op_old', 'completed');
+    });
+
     it('settles an interrupted run the way a Stop would', async () => {
       mocks.findById.mockResolvedValue(
         operation({ completionReason: 'interrupted', status: 'interrupted' }),

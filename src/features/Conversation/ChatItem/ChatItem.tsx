@@ -15,7 +15,7 @@ import { contextSelectors, useConversationStore } from '../store';
 import Actions from './components/Actions';
 import Avatar from './components/Avatar';
 import ErrorContent from './components/ErrorContent';
-import MessageContent from './components/MessageContent';
+import MessageContent, { MSG_CONTENT_CLASSNAME } from './components/MessageContent';
 import Title from './components/Title';
 import { chatItemMarker } from './markers.stylex';
 import { shouldInlineTimeInActions } from './timePlacement';
@@ -130,7 +130,8 @@ const ChatItem = memo<ChatItemProps>(
 
     const messageNode =
       error && isEmptyMessage ? (
-        errorContent
+        // The card is all this message has, so it is what a right-click lands on.
+        <div className={MSG_CONTENT_CLASSNAME}>{errorContent}</div>
       ) : (
         <MessageContent
           disabled={disabled}

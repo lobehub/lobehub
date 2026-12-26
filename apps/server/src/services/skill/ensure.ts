@@ -1,15 +1,22 @@
 import { builtinSkillManifests } from '@lobechat/builtin-skills/manifests';
 import { builtinToolIdentifiers } from '@lobechat/builtin-tools/identifiers';
+import { getConnectorCatalog } from '@lobechat/const';
+import type { LobeChatDatabase } from '@lobechat/database';
+import {
+  type AgentPluginEntry,
+  normalizeBuiltinToolIdentifier,
+  parsePluginEntry,
+} from '@lobechat/types';
 import { MarketAPIError } from '@lobehub/market-sdk';
 import debug from 'debug';
 import pMap from 'p-map';
 import { z } from 'zod';
 
-import type { AgentSkillModel } from '@/database/models/agentSkill';
-import type { MarketService } from '@/server/services/market';
+import { AgentSkillModel } from '@/database/models/agentSkill';
+import { MarketService } from '@/server/services/market';
 
 import { SkillImportError } from './errors';
-import type { SkillImporter } from './importer';
+import { SkillImporter } from './importer';
 
 const log = debug('lobe-chat:service:skill-ensure');
 
@@ -47,6 +54,35 @@ const builtinIdentifiers = new Set([
   ...builtinSkillManifests.map((skill) => skill.identifier),
 ]);
 
+let connectorCatalogIdentifiers: Set<string> | undefined;
+const getConnectorCatalogIdentifiers = (): Set<string> => {
+  connectorCatalogIdentifiers ??= new Set(
+    getConnectorCatalog({ composio: true, lobehub: true }).map((item) =>
+      item.type === 'lobehub' ? item.provider.id : item.serverType.identifier,
+    ),
+  );
+  return connectorCatalogIdentifiers;
+};
+
+/**
+ * Candidate identifiers in an agent's `plugins` that are neither builtin tools /
+ * skills nor catalog connectors, and therefore may reference Market skills.
+ */
+export const collectMarketSkillCandidateIds = (
+  plugins: readonly AgentPluginEntry[] | null | undefined,
+): string[] => {
+  if (!plugins || plugins.length === 0) return [];
+  const connectors = getConnectorCatalogIdentifiers();
+  const seen = new Set<string>();
+  for (const entry of plugins) {
+    if (!entry) continue;
+    const trimmed = parsePluginEntry(entry).identifier?.trim();
+    if (!trimmed || builtinIdentifiers.has(trimmed) || connectors.has(trimmed)) continue;
+    seen.add(trimmed);
+  }
+  return [...seen];
+};
+
 interface EnsureMarketSkillsDependencies {
   marketService: Pick<MarketService, 'getSkillDetail' | 'getSkillDownloadUrl'>;
   skillImporter: Pick<SkillImporter, 'importFromUrl'>;
@@ -74,7 +110,9 @@ export const ensureMarketSkills = async (
   pMap(
     identifiers,
     async (identifier): Promise<EnsureMarketSkillResult> => {
-      if (builtinIdentifiers.has(identifier)) return { identifier, status: 'skipped' };
+      // Clients send the ids an agent saved, which may predate a tool's rename.
+      if (builtinIdentifiers.has(normalizeBuiltinToolIdentifier(identifier)))
+        return { identifier, status: 'skipped' };
 
       try {
         const existing = await skillModel.findByIdentifier(identifier);
@@ -130,3 +168,39 @@ export const ensureMarketSkills = async (
     },
     { concurrency: 4 },
   );
+
+export interface EnsureAgentPluginMarketSkillsParams {
+  db: LobeChatDatabase;
+  deps?: EnsureMarketSkillsDependencies;
+  plugins: readonly AgentPluginEntry[] | null | undefined;
+  userId: string;
+  workspaceId?: string;
+}
+
+/**
+ * Best-effort server-side installation of Market skills referenced by a newly
+ * created agent's `plugins`. Never throws: an agent creation succeeds even when
+ * the Market is unreachable or an entry names a non-skill plugin.
+ */
+export const ensureAgentPluginMarketSkills = async ({
+  db,
+  deps,
+  plugins,
+  userId,
+  workspaceId,
+}: EnsureAgentPluginMarketSkillsParams): Promise<EnsureMarketSkillResult[]> => {
+  try {
+    const candidates = collectMarketSkillCandidateIds(plugins);
+    if (candidates.length === 0) return [];
+
+    const resolvedDeps = deps ?? {
+      marketService: new MarketService({ userInfo: { userId } }),
+      skillImporter: new SkillImporter(db, userId, workspaceId),
+      skillModel: new AgentSkillModel(db, userId, workspaceId),
+    };
+    return await ensureMarketSkills(candidates, resolvedDeps);
+  } catch (error) {
+    console.error('[skill-ensure] Failed to ensure Market skills for agent plugins:', error);
+    return [];
+  }
+};

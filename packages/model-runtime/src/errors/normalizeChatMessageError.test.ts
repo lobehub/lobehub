@@ -144,7 +144,9 @@ describe('platform admission 403s', () => {
     ).toMatchObject({
       attribution: 'user',
       category: 'quota',
+      code: 'PlanModelNotIncluded',
       countAsFailure: false,
+      errorRef: 'C2012',
       message: planGate,
       retryable: false,
       type: 403,
@@ -174,9 +176,34 @@ describe('platform admission 403s', () => {
       expect(normalizeChatMessageError(error)).toMatchObject({
         attribution: 'user',
         category: 'auth',
+        code: 'OnboardingRequired',
         countAsFailure: false,
+        errorRef: 'C1005',
         type: 403,
       });
+  });
+
+  it.each([
+    'Model "gpt-6-astra" needs a Plus, Pro or Max subscription. Current personal plan: free.',
+    'Model "claude-fable-5-2" is not included in this plan (model tier: ultra). Current plan: plus.',
+    'This workspace plan requires Auto or a top-up package.',
+    'Uncensored models require a Max plan or a paid Workspace plan.',
+  ])('recognises every wording of the plan gate: %s', (message) => {
+    expect(normalizeChatMessageError({ message, type: '403' })).toMatchObject({
+      category: 'quota',
+      code: 'PlanModelNotIncluded',
+      type: '403',
+    });
+  });
+
+  it('gives any other usage-security reason its own code, before the plan tier', () => {
+    expect(
+      normalizeChatMessageError({
+        body: { reason: 'disposable_email', tier: 'pro' },
+        message: 'Request blocked.',
+        type: 403,
+      }),
+    ).toMatchObject({ category: 'auth', code: 'UsageSecurityBlocked', errorRef: 'C1004' });
   });
 
   it('leaves a bare Forbidden that lost its explanation unclassified', () => {
@@ -193,5 +220,15 @@ describe('platform admission 403s', () => {
 
     expect(normalized.category).toBeUndefined();
     expect(normalized.attribution).toBeUndefined();
+  });
+
+  it('drops a reference that belonged to the type the error had before it was refined', () => {
+    const cliError = { errorRef: 'H9002', type: 'HeteroAgentRuntimeError' as const };
+    const refined = normalizeChatMessageError({ ...cliError, message: 'Failed query: select 1' });
+    expect(refined.type).toBe('DatabasePersistError');
+    expect(refined).not.toHaveProperty('errorRef');
+
+    const kept = normalizeChatMessageError({ ...cliError, message: 'boom' });
+    expect(kept).toMatchObject({ ...cliError, message: 'boom' });
   });
 });

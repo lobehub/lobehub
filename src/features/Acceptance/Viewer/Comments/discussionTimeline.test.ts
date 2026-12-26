@@ -43,6 +43,7 @@ const item = (overrides: Partial<AcceptanceCommentItem> = {}): AcceptanceComment
     rect: null,
     resolvedAt: null,
     resolvedByUserId: null,
+    source: null,
     updatedAt: new Date(2026, 8, 9, 10, seq),
     ...overrides,
   };
@@ -225,7 +226,9 @@ describe('buildDiscussionTimeline', () => {
           ? entry.comment.id
           : entry.kind === 'approval'
             ? entry.approval.id
-            : `round-${entry.roundIndex}`,
+            : entry.kind === 'round'
+              ? `round-${entry.roundIndex}`
+              : entry.kind,
       ),
     ).toEqual(['first', 'round-2', 'second', 'approval', 'reply']);
   });
@@ -377,7 +380,7 @@ describe('buildDiscussionTimeline', () => {
 describe('access requests', () => {
   const request = (overrides: Partial<AcceptanceCommentItem> = {}) =>
     item({
-      accessRequest: { permission: 'reject', status: 'pending' },
+      accessRequest: { permission: 'collaborate', status: 'pending' },
       content: 'C2 still overlaps',
       kind: 'access_request',
       ...overrides,

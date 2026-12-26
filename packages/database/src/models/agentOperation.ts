@@ -5,7 +5,7 @@ import {
   type ServerDefaultHeterogeneousRelayInvocation,
   type VerifyRunStatus,
 } from '@lobechat/types';
-import { and, desc, eq, gte, inArray, isNotNull, or, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, or, sql } from 'drizzle-orm';
 
 import { today } from '@/utils/time';
 
@@ -20,6 +20,8 @@ import type { LobeChatDatabase } from '../type';
 import { notShareVisitorTopicRef } from '../utils/shareVisitor';
 import { buildWorkspaceWhere } from '../utils/workspace';
 import { findLiveTopicOperations, findScopedOperation } from './agentOperationQueries';
+import { claimStaleRedrive, releaseStaleRedrive } from './agentOperationRedrive';
+import { listClientWaits, moveOperationStatus } from './agentOperationWaits';
 
 /**
  * Verify rollup states. Aliases the single `VerifyRunStatus` source of truth in
@@ -63,7 +65,8 @@ export interface RecordOperationStartParams {
    * (`metadata.agentSignal`) at tool-call time.
    */
   metadata?: Record<string, unknown>;
-  model?: string;
+  /** `null` clears a reservation's model; omit to keep it. */
+  model?: string | null;
   modelRuntimeConfig?: Record<string, unknown>;
   operationId: string;
   parentOperationId?: string | null;
@@ -749,94 +752,24 @@ export class AgentOperationModel {
     return Boolean(row);
   }
 
-  /**
-   * Atomically claim the next redrive attempt for an operation whose liveness
-   * lease has expired, so a stale step can be re-queued instead of stranding.
-   *
-   * The claim is the concurrency control for the whole reaper: the same
-   * predicate that selects a candidate also consumes it, so two overlapping
-   * sweeps (or two instances of one sweep) can never both re-queue the same
-   * step. Three guards ride in the WHERE clause rather than in the caller:
-   * - `status = 'running'` — a terminal op is nobody's business anymore.
-   * - `updatedAt < staleBefore` — a heartbeat that landed between the SELECT
-   *   and this UPDATE means the step is alive after all, and wins the race.
-   * - attempt budget — a step that dies deterministically (poison payload,
-   *   OOM) must stop costing LLM calls; when this predicate fails the caller
-   *   falls back to abandoning the op with a user-visible error.
-   *
-   * Writing `metadata` also bumps `updatedAt` via `$onUpdate`, which re-arms
-   * the lease: the redriven step gets a fresh stall window before the next
-   * sweep can look at it again, and no extra bookkeeping is needed to keep
-   * ticks from piling redrives onto an operation that is busy recovering.
-   *
-   * @returns the 1-based attempt number just claimed, or `null` when this
-   *   operation is not (or no longer) eligible.
-   */
+  /** Claim the next redrive of a stale step; `null` when not eligible. See `claimStaleRedrive`. */
   async claimStaleRedrive(
     operationId: string,
     staleBefore: Date,
     maxAttempts: number,
+    stepIndex?: number,
   ): Promise<number | null> {
-    // `jsonb_build_object` and the bare comparison below both take `any`, so
-    // every parameter feeding them needs an explicit cast — Postgres cannot
-    // infer a placeholder's type from an `any` argument (42P18).
-    const attempts = sql`coalesce((${agentOperations.metadata} #>> '{staleRedrive,attempts}')::int, 0)`;
-
-    const [row] = await this.db
-      .update(agentOperations)
-      .set({
-        metadata: sql`coalesce(${agentOperations.metadata}, '{}'::jsonb) || jsonb_build_object('staleRedrive', jsonb_build_object('attempts', ${attempts} + 1, 'lastAttemptAt', ${new Date().toISOString()}::text))`,
-      })
-      .where(
-        and(
-          eq(agentOperations.id, operationId),
-          eq(agentOperations.status, 'running'),
-          sql`${agentOperations.updatedAt} < ${staleBefore}`,
-          sql`${attempts} < ${maxAttempts}::int`,
-          this.ownership(),
-        ),
-      )
-      .returning({ metadata: agentOperations.metadata });
-
-    if (!row) return null;
-
-    const claimed = (row.metadata as { staleRedrive?: { attempts?: number } } | null)?.staleRedrive
-      ?.attempts;
-
-    return typeof claimed === 'number' ? claimed : null;
+    return claimStaleRedrive(this.db, this.ownership(), {
+      maxAttempts,
+      operationId,
+      staleBefore,
+      stepIndex,
+    });
   }
 
-  /**
-   * Give back an attempt claimed by {@link claimStaleRedrive} when the redrive
-   * it was claimed for never actually went out.
-   *
-   * The budget exists to bound LLM spend on a step that dies deterministically,
-   * so a delivery that failed to publish must not consume it — otherwise a
-   * brief queue outage walks an otherwise healthy operation to its attempt
-   * limit and retires it without a single recovery ever having been attempted.
-   *
-   * The claimed attempt number is checked in SQL so this can only ever undo
-   * *its own* increment: a concurrent sweep that claimed the next attempt in
-   * between moves the counter past `attempt` and this becomes a no-op.
-   * `updatedAt` is deliberately left where the claim moved it, so the release
-   * shortens no stall window — the next sweep still waits out a full lease.
-   */
+  /** Give back an attempt whose redrive never went out. See `releaseStaleRedrive`. */
   async releaseStaleRedrive(operationId: string, attempt: number): Promise<boolean> {
-    const [row] = await this.db
-      .update(agentOperations)
-      .set({
-        metadata: sql`jsonb_set(coalesce(${agentOperations.metadata}, '{}'::jsonb), '{staleRedrive,attempts}', to_jsonb(${attempt - 1}::int))`,
-      })
-      .where(
-        and(
-          eq(agentOperations.id, operationId),
-          sql`(${agentOperations.metadata} #>> '{staleRedrive,attempts}')::int = ${attempt}::int`,
-          this.ownership(),
-        ),
-      )
-      .returning({ id: agentOperations.id });
-
-    return Boolean(row);
+    return releaseStaleRedrive(this.db, this.ownership(), { attempt, operationId });
   }
 
   /**
@@ -1095,18 +1028,8 @@ export class AgentOperationModel {
    * double-resuming the parent.
    */
   async tryResumeFromAsyncTool(operationId: string): Promise<boolean> {
-    const rows = await this.db
-      .update(agentOperations)
-      .set({ status: 'running' })
-      .where(
-        and(
-          eq(agentOperations.id, operationId),
-          eq(agentOperations.userId, this.userId),
-          eq(agentOperations.status, 'waiting_for_async_tool'),
-        ),
-      )
-      .returning({ id: agentOperations.id });
-    return rows.length === 1;
+    const owner = eq(agentOperations.userId, this.userId);
+    return moveOperationStatus(this.db, owner, operationId, 'waiting_for_async_tool', 'running');
   }
 
   /**
@@ -1115,18 +1038,13 @@ export class AgentOperationModel {
    * automatic one resumes the run once.
    */
   async tryResumeFromClientWait(operationId: string): Promise<boolean> {
-    const rows = await this.db
-      .update(agentOperations)
-      .set({ status: 'running' })
-      .where(
-        and(
-          eq(agentOperations.id, operationId),
-          this.ownership(),
-          eq(agentOperations.status, 'waiting_for_client'),
-        ),
-      )
-      .returning({ id: agentOperations.id });
-    return rows.length === 1;
+    return moveOperationStatus(
+      this.db,
+      this.ownership(),
+      operationId,
+      'waiting_for_client',
+      'running',
+    );
   }
 
   /**
@@ -1135,18 +1053,13 @@ export class AgentOperationModel {
    * sitting in `running` with nothing scheduled.
    */
   async revertClientWaitResume(operationId: string): Promise<boolean> {
-    const rows = await this.db
-      .update(agentOperations)
-      .set({ status: 'waiting_for_client' })
-      .where(
-        and(
-          eq(agentOperations.id, operationId),
-          this.ownership(),
-          eq(agentOperations.status, 'running'),
-        ),
-      )
-      .returning({ id: agentOperations.id });
-    return rows.length === 1;
+    return moveOperationStatus(
+      this.db,
+      this.ownership(),
+      operationId,
+      'running',
+      'waiting_for_client',
+    );
   }
 
   /**
@@ -1162,29 +1075,21 @@ export class AgentOperationModel {
   }
 
   /**
+   * Retire a stopped op still parked in `waiting_for_async_tool`. Only matches
+   * the parked row, so a run its tool result already resumed is left alone.
+   */
+  async settleAsyncToolWait(operationId: string): Promise<boolean> {
+    return this.settleFrom(operationId, 'interrupted', ['waiting_for_async_tool']);
+  }
+
+  /**
    * Operations of this user parked in `waiting_for_client`, newest first.
    * `providers` narrows to the ones the asking client can run before the
    * limit applies, so waits for another device's providers cannot crowd out
    * the ones it could take.
    */
   async listWaitingForClient(options: { limit?: number; providers?: string[] } = {}) {
-    const { limit = 20, providers } = options;
-    return this.db
-      .select({
-        id: agentOperations.id,
-        provider: agentOperations.provider,
-        topicId: agentOperations.topicId,
-      })
-      .from(agentOperations)
-      .where(
-        and(
-          eq(agentOperations.status, 'waiting_for_client'),
-          this.ownership(),
-          providers ? inArray(agentOperations.provider, providers) : undefined,
-        ),
-      )
-      .orderBy(desc(agentOperations.createdAt))
-      .limit(limit);
+    return listClientWaits(this.db, this.ownership(), options);
   }
 
   // ============================================

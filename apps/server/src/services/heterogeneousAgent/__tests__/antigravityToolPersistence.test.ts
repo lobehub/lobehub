@@ -112,4 +112,25 @@ describe('Antigravity ACP adapter → coordinator → tool persistence', () => {
       { result_msg_id: replay.tools()[0].id },
     ]);
   });
+
+  it('persists the final reply in a separate tool-free assistant message when an earlier tool never finished', async () => {
+    const replay = await createReplay();
+    await replay.ingestRaw(toolCall('call-orphan', 'read slow-file'));
+    await replay.ingestRaw(toolCall('call-2', 'pnpm build'));
+    await replay.ingestRaw(toolDone('call-2', 'built'));
+    await replay.ingestRaw({
+      content: { text: 'All changes published.', type: 'text' },
+      sessionUpdate: 'agent_message_chunk',
+    });
+    await replay.ingestRaw({ stopReason: 'end_turn', type: 'antigravity_prompt_completed' });
+    await replay.ingestEvents(replay.adapter.flush());
+
+    const assistants = [...replay.messages.values()].filter(
+      (message) => message.role === 'assistant',
+    );
+    expect(assistants).toHaveLength(2);
+    expect(assistants[0].tools).toHaveLength(2);
+    expect(assistants[1].content).toBe('All changes published.');
+    expect(assistants[1].tools ?? []).toHaveLength(0);
+  });
 });

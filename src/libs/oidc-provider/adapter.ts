@@ -10,11 +10,17 @@ import {
   oidcSessions,
 } from '@lobechat/database/schemas';
 import debug from 'debug';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 
 import { stampClientLastUsed } from './clientLastUsed';
+import { rememberGrantIssuer, withGrantIssuer } from './grantIssuer';
+import {
+  CLIENT_OWNER_USER_METADATA,
+  CLIENT_OWNER_WORKSPACE_METADATA,
+  CLIENT_PENDING_APPROVAL_METADATA,
+} from './openPlatform';
 
 // Create adapter logging namespace
 const log = debug('lobe-oidc:adapter');
@@ -32,6 +38,63 @@ const log = debug('lobe-oidc:adapter');
  * Default: 180 seconds (3 minutes)
  */
 const REFRESH_TOKEN_GRACE_PERIOD_SECONDS = 180;
+
+/**
+ * Logs never carry a whole id. The id of an access token, refresh token or authorization code is
+ * the bearer value itself, a session's id is its cookie, an interaction's uid is in its URL, so a
+ * prefix is all a log line gets: enough to correlate lines, too little to replay. Short ids get
+ * half their length, so none is ever printed whole.
+ */
+const ID_PREFIX_LENGTH = 6;
+
+const idPrefix = (id: unknown): string => {
+  if (typeof id !== 'string' || !id) return '-';
+  return `${id.slice(0, Math.min(ID_PREFIX_LENGTH, Math.floor(id.length / 2)))}…`;
+};
+
+/**
+ * The only thing a log may say about why a database call failed. The failure carries the
+ * statement's parameters — drizzle puts them in its message, Postgres puts the failing row in
+ * `detail` — and those parameters are the payload: a session's xsrf `state.secret`, tokens,
+ * client secrets, cookies' session ids. So what leaves this module is the SQLSTATE or driver code
+ * found on the error or its causes, or the error's class when there is none.
+ */
+const errorCode = (error: unknown): string => {
+  let current: unknown = error;
+  for (let depth = 0; current && typeof current === 'object' && depth < 5; depth++) {
+    const code = (current as { code?: unknown }).code;
+    if ((typeof code === 'string' && code) || typeof code === 'number') return String(code);
+    current = (current as { cause?: unknown }).cause;
+  }
+  return error instanceof Error ? error.name : typeof error;
+};
+
+/**
+ * What the adapter throws in place of a database error. oidc-provider logs whatever reaches it
+ * (`server_error`, Koa's default handler, the route's catch, which also echoes the message in
+ * the response body), so the original error — and the payload in its parameters — must not
+ * travel past the adapter, not even as `cause`.
+ */
+class OIDCAdapterError extends Error {
+  readonly code: string;
+  readonly model: string;
+  readonly operation: string;
+
+  constructor(model: string, operation: string, id: unknown, code: string) {
+    super(`OIDC adapter ${operation} failed (model=${model} id=${idPrefix(id)} code=${code})`);
+    this.name = 'OIDCAdapterError';
+    this.code = code;
+    this.model = model;
+    this.operation = operation;
+  }
+}
+
+/** Logs a failed adapter call without its payload, and returns the error safe to rethrow. */
+const reportFailure = (model: string, operation: string, id: unknown, error: unknown) => {
+  const failure = new OIDCAdapterError(model, operation, id, errorCode(error));
+  console.error(`[OIDC Adapter] ${failure.message}`);
+  return failure;
+};
 
 /**
  * Client secrets of user-created OAuth apps are stored encrypted (see
@@ -69,7 +132,7 @@ const decryptClientSecret = async (clientId: string, stored: string | null) => {
 
     return plaintext;
   } catch (error) {
-    log('[Client] Error while decrypting the client secret of %s: %O', clientId, error);
+    log('[Client] Error while decrypting the client secret of %s: %s', clientId, errorCode(error));
     return null;
   }
 };
@@ -143,8 +206,7 @@ class OIDCAdapter {
    * Create or update model instance
    */
   async upsert(id: string, payload: any, expiresIn: number): Promise<void> {
-    log('[%s] upsert called - id: %s, expiresIn: %d', this.name, id, `${expiresIn}s`);
-    log('[%s] payload: %O', this.name, payload);
+    log('[%s] upsert called - id: %s, expiresIn: %s', this.name, idPrefix(id), `${expiresIn}s`);
 
     const table = this.getTable();
     if (!table) {
@@ -153,59 +215,41 @@ class OIDCAdapter {
     }
 
     if (this.name === 'Client') {
-      // Special handling for client model, directly use the passed data
-      log('[Client] Upserting client record');
+      // oidc-provider only writes clients through dynamic registration; apps
+      // created on the settings page are inserted by `OidcClientModel`.
+      log('[Client] Inserting dynamically registered client');
+      const ownerUserId = payload[CLIENT_OWNER_USER_METADATA];
+      if (!ownerUserId) {
+        // The owner policy runs on every registration; a client without an
+        // owner could never be managed, disabled or attributed.
+        throw new Error('Dynamically registered client has no owner');
+      }
+
       try {
         const clientSecret = await encryptClientSecret(payload.client_secret);
 
-        await this.db
-          .insert(table)
-          .values({
-            applicationType: payload.application_type,
-            clientSecret,
-            clientUri: payload.client_uri,
-            description: payload.description,
-            grants: payload.grant_types || [],
-            id,
-            isFirstParty: !!payload.isFirstParty,
-            logoUri: payload.logo_uri,
-            name: payload.name,
-            policyUri: payload.policy_uri,
-            redirectUris: payload.redirectUris || [],
-            responseTypes: payload.response_types || [],
-            scopes: Array.isArray(payload.scopes)
-              ? payload.scopes
-              : payload.scope
-                ? payload.scope.split(' ')
-                : [],
-            tokenEndpointAuthMethod: payload.token_endpoint_auth_method,
-            tosUri: payload.tos_uri,
-          } as any)
-          .onConflictDoUpdate({
-            set: {
-              applicationType: payload.application_type,
-              // Left untouched when the payload carries no secret, so an update
-              // that omits it cannot wipe the stored one.
-              ...(clientSecret ? { clientSecret } : {}),
-              clientUri: payload.client_uri,
-              description: payload.description,
-              grants: payload.grant_types || [],
-              isFirstParty: !!payload.isFirstParty,
-              logoUri: payload.logo_uri,
-              name: payload.name,
-              policyUri: payload.policy_uri,
-              redirectUris: payload.redirectUris || [],
-              responseTypes: payload.response_types || [],
-              scopes: payload.scope ? payload.scope.split(' ') : [],
-              tokenEndpointAuthMethod: payload.token_endpoint_auth_method,
-              tosUri: payload.tos_uri,
-            } as any,
-            target: (table as any).id,
-          });
-        log('[Client] Successfully upserted client: %s', id);
+        await this.db.insert(table).values({
+          applicationType: payload.application_type,
+          clientSecret,
+          clientUri: payload.client_uri,
+          enabled: !payload[CLIENT_PENDING_APPROVAL_METADATA],
+          grants: payload.grant_types || [],
+          id,
+          isFirstParty: false,
+          logoUri: payload.logo_uri,
+          name: payload.client_name || id,
+          policyUri: payload.policy_uri,
+          redirectUris: payload.redirect_uris || [],
+          responseTypes: payload.response_types || [],
+          scopes: payload.scope ? String(payload.scope).split(' ') : [],
+          tokenEndpointAuthMethod: payload.token_endpoint_auth_method,
+          tosUri: payload.tos_uri,
+          userId: ownerUserId,
+          workspaceId: payload[CLIENT_OWNER_WORKSPACE_METADATA] || null,
+        } as any);
+        log('[Client] Successfully inserted client: %s', id);
       } catch (error) {
-        log('[Client] ERROR upserting client: %O', error);
-        throw error;
+        throw reportFailure('Client', 'upsert', id, error);
       }
       return;
     }
@@ -242,11 +286,11 @@ class OIDCAdapter {
             log('[%s] Setting userId from auth context: %s', this.name, userId);
           }
         } catch (authError) {
-          log('[%s] Error getting userId from auth context: %O', this.name, authError);
+          log('[%s] Error getting userId from auth context: %s', this.name, errorCode(authError));
           // If getting userId fails, continue processing without throwing error
         }
       } catch (importError) {
-        log('[%s] Error importing auth module: %O', this.name, importError);
+        log('[%s] Error importing auth module: %s', this.name, errorCode(importError));
         // If importing module fails, continue processing without throwing error
       }
     }
@@ -263,10 +307,14 @@ class OIDCAdapter {
 
     if (this.name === 'DeviceCode' && payload.userCode) {
       record.userCode = payload.userCode;
-      log('[DeviceCode] Setting userCode: %s', payload.userCode);
+      log('[DeviceCode] Setting userCode');
     }
 
     try {
+      // A grant records the issuer it was created under, and keeps it when updated.
+      if (this.name === 'Grant') record.data = withGrantIssuer(payload, await this.findData(id));
+      const data = record.data;
+
       log('[%s] Executing upsert DB operation', this.name);
 
       await this.db
@@ -274,7 +322,7 @@ class OIDCAdapter {
         .values(record as any)
         .onConflictDoUpdate({
           set: {
-            data: payload,
+            data,
             expiresAt,
             ...(payload.accountId ? { userId: payload.accountId } : {}),
             ...(payload.clientId ? { clientId: payload.clientId } : {}),
@@ -285,7 +333,7 @@ class OIDCAdapter {
           } as any,
           target: (table as any).id,
         });
-      log('[%s] Successfully upserted record: %s', this.name, id);
+      log('[%s] Successfully upserted record: %s', this.name, idPrefix(id));
 
       // Only opaque access tokens reach the adapter; JWT ones (the API audience
       // default) are stamped from the provider's `access_token.issued` event.
@@ -293,17 +341,26 @@ class OIDCAdapter {
         stampClientLastUsed(this.db, payload.clientId);
       }
     } catch (error) {
-      log('[%s] ERROR upserting record: %O', this.name, error);
-      console.error(`[OIDC Adapter] Error upserting ${this.name}:`, error);
-      throw error;
+      throw reportFailure(this.name, 'upsert', id, error);
     }
+  }
+
+  /** The stored data of a row, whatever its state (expired or consumed rows included). */
+  private async findData(id: string): Promise<Record<string, unknown> | undefined> {
+    const table = this.getTable() as any;
+    const [row] = await this.db
+      .select({ data: table.data })
+      .from(table)
+      .where(eq(table.id, id))
+      .limit(1);
+    return row?.data as Record<string, unknown> | undefined;
   }
 
   /**
    * Find model instance
    */
   async find(id: string): Promise<any> {
-    log('[%s] find called - id: %s', this.name, id);
+    log('[%s] find called - id: %s', this.name, idPrefix(id));
 
     const table = this.getTable();
     if (!table) {
@@ -319,10 +376,8 @@ class OIDCAdapter {
         .where(eq((table as any).id, id))
         .limit(1);
 
-      log('[%s] Find query results: %O', this.name, result);
-
       if (!result || result.length === 0) {
-        log('[%s] No record found for id: %s', this.name, id);
+        log('[%s] No record found for id: %s', this.name, idPrefix(id));
         return undefined;
       }
 
@@ -346,6 +401,7 @@ class OIDCAdapter {
         const clientMetadata: Record<string, any> = {
           application_type: model.applicationType,
           client_id: model.id,
+          client_name: model.name,
           client_secret: await decryptClientSecret(model.id, model.clientSecret),
           client_uri: model.clientUri,
           grant_types: model.grants,
@@ -411,11 +467,12 @@ class OIDCAdapter {
         return undefined;
       }
 
+      if (this.name === 'Grant') rememberGrantIssuer(id, model.data);
+
       log('[%s] Successfully found and returning record data', this.name);
       return model.data;
     } catch (error) {
-      log('[%s] ERROR finding record: %O', this.name, error);
-      console.error(`[OIDC Adapter] Error finding ${this.name}:`, error);
+      reportFailure(this.name, 'find', id, error);
       return undefined;
     }
   }
@@ -424,7 +481,7 @@ class OIDCAdapter {
    * Find model instance by userCode (only for device flow)
    */
   async findByUserCode(userCode: string): Promise<any> {
-    log('[DeviceCode] findByUserCode called - userCode: %s', userCode);
+    log('[DeviceCode] findByUserCode called');
 
     if (this.name !== 'DeviceCode') {
       const error = 'findByUserCode can only be used for DeviceCode model';
@@ -440,10 +497,8 @@ class OIDCAdapter {
         .where(eq(oidcDeviceCodes.userCode, userCode))
         .limit(1);
 
-      log('[DeviceCode] findByUserCode query results: %O', result);
-
       if (!result || result.length === 0) {
-        log('[DeviceCode] No record found for userCode: %s', userCode);
+        log('[DeviceCode] No record found for the user code');
         return undefined;
       }
 
@@ -466,8 +521,8 @@ class OIDCAdapter {
       log('[DeviceCode] Successfully found and returning record data by userCode');
       return model.data;
     } catch (error) {
-      log('[DeviceCode] ERROR finding record by userCode: %O', error);
-      console.error('[OIDC Adapter] Error finding DeviceCode by userCode:', error);
+      // A user code is a credential while it waits for approval: not even a prefix is logged.
+      reportFailure('DeviceCode', 'findByUserCode', undefined, error);
       return undefined;
     }
   }
@@ -476,33 +531,30 @@ class OIDCAdapter {
    * Find interaction instance by uid
    */
   async findByUid(uid: string): Promise<any> {
-    log('[Interaction] findByUid called - uid: %s', uid);
+    log('[Interaction] findByUid called - uid: %s', idPrefix(uid));
     const table = this.getTable();
     if (this.name === 'Session') {
       try {
         const jsonbUidEq = sql`${(table as any).data}->>'uid' = ${uid}`;
         // @ts-ignore
         const results = await this.db.select().from(table).where(jsonbUidEq).limit(1);
-        log('[Session] Find by data.uid query results: %O', results);
-
         if (!results || results.length === 0) {
-          log('[Session] No record found by data.uid: %s', uid);
+          log('[Session] No record found by data.uid: %s', idPrefix(uid));
           return undefined;
         }
 
         const model = results[0] as any;
         // Check expiration
         if (model.expiresAt && model.expiresAt < new Date()) {
-          log('[Session] Record found by data.uid but expired: %s', uid);
+          log('[Session] Record found by data.uid but expired: %s', idPrefix(uid));
           await this.destroy(model.id); // Still use primary key id for deletion
           return undefined;
         }
 
-        log('[Session] Successfully found by data.uid and returning record data for uid %s', uid);
+        log('[Session] Found by data.uid, returning record data for uid %s', idPrefix(uid));
         return model.data;
       } catch (error) {
-        log('[Session] ERROR during findSessionByUid operation for %s: %O', uid, error);
-        console.error(`[OIDC Adapter] Error finding Session by uid:`, error);
+        reportFailure('Session', 'findByUid', uid, error);
       }
     }
     // Reuse find method implementation
@@ -536,8 +588,6 @@ class OIDCAdapter {
         .where(eq((table as any).userId, userId))
         .limit(1);
 
-      log('[%s] findSessionByUserId query results: %O', this.name, result);
-
       if (!result || result.length === 0) {
         log('[%s] No session found for userId: %s', this.name, userId);
         return undefined;
@@ -545,8 +595,7 @@ class OIDCAdapter {
 
       return (result[0] as { data: any }).data;
     } catch (error) {
-      log('[%s] ERROR finding session by userId: %O', this.name, error);
-      console.error(`[OIDC Adapter] Error finding session by userId:`, error);
+      reportFailure(this.name, 'findSessionByUserId', userId, error);
       return undefined;
     }
   }
@@ -555,7 +604,7 @@ class OIDCAdapter {
    * Destroy model instance
    */
   async destroy(id: string): Promise<void> {
-    log('[%s] destroy called - id: %s', this.name, id);
+    log('[%s] destroy called - id: %s', this.name, idPrefix(id));
 
     const table = this.getTable();
     if (!table) {
@@ -566,19 +615,22 @@ class OIDCAdapter {
     try {
       log('[%s] Executing destroy DB operation', this.name);
       await this.db.delete(table).where(eq((table as any).id, id));
-      log('[%s] Successfully destroyed record: %s', this.name, id);
+      log('[%s] Successfully destroyed record: %s', this.name, idPrefix(id));
     } catch (error) {
-      log('[%s] ERROR destroying record: %O', this.name, error);
-      console.error(`[OIDC Adapter] Error destroying ${this.name}:`, error);
-      throw error;
+      throw reportFailure(this.name, 'destroy', id, error);
     }
   }
 
   /**
    * Mark model instance as consumed
+   *
+   * Only the first consumption is recorded. A RefreshToken reused inside its retry
+   * window is consumed again by oidc-provider when it rotates, and moving `consumedAt`
+   * forward on that call would keep restarting the window, so the old token would
+   * never stop working as long as it is reused before the window ends.
    */
   async consume(id: string): Promise<void> {
-    log('[%s] consume called - id: %s', this.name, id);
+    log('[%s] consume called - id: %s', this.name, idPrefix(id));
 
     const table = this.getTable();
     if (!table) {
@@ -592,12 +644,10 @@ class OIDCAdapter {
         .update(table)
         // @ts-ignore
         .set({ consumedAt: new Date() })
-        .where(eq((table as any).id, id));
-      log('[%s] Successfully consumed record: %s', this.name, id);
+        .where(and(eq((table as any).id, id), isNull((table as any).consumedAt)));
+      log('[%s] Successfully consumed record: %s', this.name, idPrefix(id));
     } catch (error) {
-      log('[%s] ERROR consuming record: %O', this.name, error);
-      console.error(`[OIDC Adapter] Error consuming ${this.name}:`, error);
-      throw error;
+      throw reportFailure(this.name, 'consume', id, error);
     }
   }
 
@@ -605,7 +655,7 @@ class OIDCAdapter {
    * Revoke all related model instances by grantId
    */
   async revokeByGrantId(grantId: string): Promise<void> {
-    log('[%s] revokeByGrantId called - grantId: %s', this.name, grantId);
+    log('[%s] revokeByGrantId called - grantId: %s', this.name, idPrefix(grantId));
 
     // Grants themselves don't need to be revoked by grantId
     if (this.name === 'Grant') {
@@ -631,7 +681,7 @@ class OIDCAdapter {
 
         for (const table of tables) {
           if ('grantId' in table) {
-            log('[%s] Revoking %s records by grantId: %s', this.name, grantId);
+            log('[%s] Revoking records by grantId: %s', this.name, idPrefix(grantId));
             await tx.delete(table).where(eq((table as any).grantId, grantId));
           }
         }
@@ -640,12 +690,10 @@ class OIDCAdapter {
       log(
         '[%s] Successfully completed transaction for revoking all records by grantId: %s',
         this.name,
-        grantId,
+        idPrefix(grantId),
       );
     } catch (error) {
-      log('[%s] ERROR in revokeByGrantId transaction: %O', this.name, error);
-      console.error(`[OIDC Adapter] Error in revokeByGrantId transaction:`, error);
-      throw error;
+      throw reportFailure(this.name, 'revokeByGrantId', grantId, error);
     }
   }
 

@@ -219,7 +219,10 @@ describe('DbPageSessions through withPageSync', () => {
     // Loading a page with stored ids resets Lexical's process-wide node counter (here to 3).
     hooks.duringCommand = () => {
       const other = createHeadlessEditor();
-      other.hydrateEditorData(pageData(['x']), { keepId: true });
+      other.hydrateEditorData(
+        pageData(['x']) as unknown as Parameters<typeof other.hydrateEditorData>[0],
+        { keepId: true },
+      );
       other.destroy();
     };
 

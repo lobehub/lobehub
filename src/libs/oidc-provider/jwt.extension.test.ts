@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 const { authEnvMock } = vi.hoisted(() => ({ authEnvMock: { JWKS_KEY: '' } }));
 
+vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.example.com' } }));
 vi.mock('@/envs/auth', () => ({ authEnv: authEnvMock }));
 
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });

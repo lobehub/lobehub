@@ -126,10 +126,18 @@ export class HeteroSessionImporterRepo {
         .from(topics)
         .where(and(eq(topics.clientId, session.topicClientId), this.identityScopeWhere(topics)));
 
+      // the user deleted the imported topic: honor that instead of reviving it
+      // or failing every later sync — report it as skipped
       if (existingTopic?.isDeleted === true) {
-        throw new Error(
-          `session ${session.sessionId} is already imported into a trashed topic; restore it before syncing`,
-        );
+        return {
+          created: false,
+          insertedMessages: 0,
+          insertedThreads: 0,
+          sessionId: session.sessionId,
+          skippedMessages: session.messages.length,
+          skippedReason: 'trashed' as const,
+          topicId: existingTopic.id,
+        };
       }
 
       // the (clientId, userId) unique index makes one session = one topic per

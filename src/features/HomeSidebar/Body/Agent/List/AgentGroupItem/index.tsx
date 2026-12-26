@@ -1,12 +1,10 @@
 import { GROUP_CHAT_URL } from '@lobechat/const';
 import { type SidebarAgentItem } from '@lobechat/types';
-import { ActionIcon, cssVar, Flexbox, Spin, Tag } from '@lobehub/ui';
-import { PinIcon } from 'lucide-react';
+import { cssVar, Flexbox, Spin, Tag } from '@lobehub/ui';
 import { type CSSProperties, type DragEvent } from 'react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import PrivateLockIcon from '@/components/PrivateLockIcon';
 import AgentGroupAvatar from '@/features/AgentGroupAvatar';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
@@ -15,6 +13,7 @@ import { useHomeStore } from '@/store/home';
 
 import { useSidebarPinState } from '../../useSidebarPinState';
 import Actions from '../Item/Actions';
+import RowStatusIcons from '../Item/RowStatusIcons';
 import { useGroupDropdownMenu } from './useDropdownMenu';
 
 interface GroupItemProps {
@@ -73,17 +72,10 @@ const GroupItem = memo<GroupItemProps>(({ item, style, className, onNavigate }) 
     [id, openAgentInNewWindow],
   );
 
-  // The lock sits with the pin in the fixed trailing slot so a long title
-  // can't truncate it out of view.
-  const pinIcon = useMemo(
+  const statusIcons = useMemo(
     () =>
       isMyPinned || isPrivate ? (
-        <>
-          {isPrivate && <PrivateLockIcon />}
-          {isMyPinned && (
-            <ActionIcon icon={PinIcon} size={12} style={{ opacity: 0.5, pointerEvents: 'none' }} />
-          )}
-        </>
+        <RowStatusIcons isMyPinned={isMyPinned} isPrivate={isPrivate} />
       ) : undefined,
     [isMyPinned, isPrivate],
   );
@@ -132,7 +124,7 @@ const GroupItem = memo<GroupItemProps>(({ item, style, className, onNavigate }) 
         contextMenuItems={dropdownMenu}
         disabled={isUpdating}
         draggable={!isUpdating}
-        extra={pinIcon}
+        extra={statusIcons}
         icon={avatarIcon}
         key={id}
         style={style}
