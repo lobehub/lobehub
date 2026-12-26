@@ -1,39 +1,12 @@
 import type { ILobeAgentRuntimeErrorType } from '@lobechat/types';
 import { AgentRuntimeErrorType, ChatErrorType } from '@lobechat/types';
 
+import { CLOUD_ERROR_CODE_SPECS, type CloudErrorCode } from './cloudSpecs';
+import { RUN_DISPATCH_ERROR_CODE_SPECS, type RunDispatchErrorCode } from './runDispatchSpecs';
 import type { ErrorAttribution, ErrorCategory, ErrorSeverity } from './taxonomy';
 
-/**
- * Cloud-only business codes live in `ChatErrorType` (not `AgentRuntimeErrorType`)
- * because they're emitted solely by LobeHub Cloud. They're still classified
- * here, marked `cloudOnly`, and shown with a `C` prefix (e.g. `C2002`).
- */
-export type CloudErrorCode =
-  | typeof ChatErrorType.AgentConcurrencyLimitExceeded
-  | typeof ChatErrorType.AgentShareProviderNotSupported
-  | typeof ChatErrorType.ChannelAttachmentUnavailable
-  | typeof ChatErrorType.FreePlanLimit
-  | typeof ChatErrorType.InsufficientBudgetForAgentRunFee
-  | typeof ChatErrorType.InsufficientBudgetForModel
-  | typeof ChatErrorType.LobeHubModelDeprecated
-  | typeof ChatErrorType.ManagedDeviceEnded
-  | typeof ChatErrorType.ManagedDeviceFrozen
-  | typeof ChatErrorType.ShareAttachmentTooLarge
-  | typeof ChatErrorType.ShareFileStorageExceeded
-  | typeof ChatErrorType.ShareFundingExhausted
-  | typeof ChatErrorType.ShareHeteroDeviceUnavailable
-  | typeof ChatErrorType.ShareHeterogeneousAgentUnsupported
-  | typeof ChatErrorType.ShareMessageLimitExceeded
-  | typeof ChatErrorType.SharePromptTooLong
-  | typeof ChatErrorType.ShareSpendLimitExceeded
-  | typeof ChatErrorType.SubscriptionPlanLimit
-  | typeof ChatErrorType.WorkspaceFrozenByAdmin
-  | typeof ChatErrorType.WorkspaceFrozenByRiskControl
-  | typeof ChatErrorType.WorkspaceModelRestricted
-  | typeof ChatErrorType.WorkspaceSubscriptionInactive;
-
 /** Every code the spec table can classify. */
-export type SpecErrorCode = CloudErrorCode | ILobeAgentRuntimeErrorType;
+export type SpecErrorCode = CloudErrorCode | ILobeAgentRuntimeErrorType | RunDispatchErrorCode;
 
 export interface ErrorCodeSpec {
   attribution: ErrorAttribution;
@@ -85,12 +58,16 @@ type SpecMap = Partial<Record<SpecErrorCode, ErrorCodeSpec>>;
  *
  * To add a new code:
  *   1. Add it to `AgentRuntimeErrorType` in `@lobechat/types/agentRuntime.ts`
- *      (or `ChatErrorType` + `CloudErrorCode` above for Cloud-only codes).
- *   2. Add a spec entry here (Cloud-only codes set `cloudOnly`).
+ *      (or to `ChatErrorType`, for a Cloud-only or run-dispatch code).
+ *   2. Add a spec entry here, in `./cloudSpecs.ts` (Cloud-only codes, which set `cloudOnly`)
+ *      or in `./runDispatchSpecs.ts` (runs that could not start on a device).
  *   3. Add a locale key `response.<code>` in `src/locales/default/error.ts`.
  *   4. (If user-side) add upstream message patterns in `./patterns.ts`.
  */
 export const ERROR_CODE_SPECS: SpecMap = {
+  ...CLOUD_ERROR_CODE_SPECS,
+  ...RUN_DISPATCH_ERROR_CODE_SPECS,
+
   // ─── 1xxx Auth / Credentials ──────────────────────────────────────────
   [AgentRuntimeErrorType.InvalidProviderAPIKey]: {
     code: AgentRuntimeErrorType.InvalidProviderAPIKey,
@@ -182,42 +159,6 @@ export const ERROR_CODE_SPECS: SpecMap = {
     description: 'Provider unavailable from the caller geographic region.',
   },
   // —— Cloud-only ——
-  [ChatErrorType.WorkspaceModelRestricted]: {
-    code: ChatErrorType.WorkspaceModelRestricted,
-    numericId: 1001,
-    cloudOnly: true,
-    category: 'auth',
-    severity: 'info',
-    attribution: 'user',
-    httpStatus: 403,
-    retryable: false,
-    countAsFailure: false,
-    description: 'A workspace admin restricted the requested LobeHub Cloud model for this member.',
-  },
-  [ChatErrorType.WorkspaceFrozenByAdmin]: {
-    code: ChatErrorType.WorkspaceFrozenByAdmin,
-    numericId: 1002,
-    cloudOnly: true,
-    category: 'auth',
-    severity: 'warning',
-    attribution: 'user',
-    httpStatus: 403,
-    retryable: false,
-    countAsFailure: false,
-    description: 'Workspace was frozen by a LobeHub admin.',
-  },
-  [ChatErrorType.WorkspaceFrozenByRiskControl]: {
-    code: ChatErrorType.WorkspaceFrozenByRiskControl,
-    numericId: 1003,
-    cloudOnly: true,
-    category: 'auth',
-    severity: 'warning',
-    attribution: 'user',
-    httpStatus: 403,
-    retryable: false,
-    countAsFailure: false,
-    description: 'Workspace was frozen automatically by risk control.',
-  },
 
   // ─── 2xxx Quota / Billing ─────────────────────────────────────────────
   [AgentRuntimeErrorType.InsufficientQuota]: {
@@ -232,142 +173,6 @@ export const ERROR_CODE_SPECS: SpecMap = {
     description: 'Account balance or billing quota exhausted.',
   },
   // —— Cloud-only ——
-  [ChatErrorType.FreePlanLimit]: {
-    code: ChatErrorType.FreePlanLimit,
-    numericId: 2001,
-    cloudOnly: true,
-    category: 'quota',
-    severity: 'warning',
-    attribution: 'user',
-    httpStatus: 402,
-    retryable: false,
-    countAsFailure: false,
-    description: 'LobeHub Cloud free-plan usage limit reached.',
-  },
-  [ChatErrorType.InsufficientBudgetForModel]: {
-    code: ChatErrorType.InsufficientBudgetForModel,
-    numericId: 2002,
-    cloudOnly: true,
-    category: 'quota',
-    severity: 'warning',
-    attribution: 'user',
-    httpStatus: 402,
-    retryable: false,
-    countAsFailure: false,
-    description: 'LobeHub Cloud balance is positive but below the model’s estimated cost.',
-  },
-  [ChatErrorType.SubscriptionPlanLimit]: {
-    code: ChatErrorType.SubscriptionPlanLimit,
-    numericId: 2003,
-    cloudOnly: true,
-    category: 'quota',
-    severity: 'warning',
-    attribution: 'user',
-    httpStatus: 402,
-    retryable: false,
-    countAsFailure: false,
-    description:
-      'LobeHub Cloud paid-plan allowance reached, or the plan tier does not cover the requested model.',
-  },
-  [ChatErrorType.InsufficientBudgetForAgentRunFee]: {
-    code: ChatErrorType.InsufficientBudgetForAgentRunFee,
-    numericId: 2004,
-    cloudOnly: true,
-    category: 'quota',
-    severity: 'warning',
-    attribution: 'user',
-    httpStatus: 402,
-    retryable: false,
-    countAsFailure: false,
-    description:
-      'Balance cannot pay the per-run agent fee; refused before the run starts, also on the user’s own key.',
-  },
-  [ChatErrorType.WorkspaceSubscriptionInactive]: {
-    code: ChatErrorType.WorkspaceSubscriptionInactive,
-    numericId: 2005,
-    cloudOnly: true,
-    category: 'quota',
-    severity: 'warning',
-    attribution: 'user',
-    httpStatus: 403,
-    retryable: false,
-    countAsFailure: false,
-    description:
-      'Workspace’s paid subscription has lapsed; spending is blocked until it is renewed.',
-  },
-  [ChatErrorType.ShareSpendLimitExceeded]: {
-    code: ChatErrorType.ShareSpendLimitExceeded,
-    numericId: 2006,
-    cloudOnly: true,
-    category: 'quota',
-    severity: 'warning',
-    attribution: 'user',
-    httpStatus: 403,
-    retryable: false,
-    countAsFailure: false,
-    description: 'Shared agent reached its monthly spend limit; recovers on the next reset.',
-  },
-  [ChatErrorType.ShareFundingExhausted]: {
-    code: ChatErrorType.ShareFundingExhausted,
-    numericId: 2007,
-    cloudOnly: true,
-    category: 'quota',
-    severity: 'warning',
-    attribution: 'user',
-    httpStatus: 403,
-    retryable: false,
-    countAsFailure: false,
-    description: 'Shared agent’s visitor tips are spent and its owner’s monthly limit is reached.',
-  },
-  [ChatErrorType.ShareMessageLimitExceeded]: {
-    code: ChatErrorType.ShareMessageLimitExceeded,
-    numericId: 2008,
-    cloudOnly: true,
-    category: 'quota',
-    severity: 'warning',
-    attribution: 'user',
-    httpStatus: 429,
-    retryable: false,
-    countAsFailure: false,
-    description: 'Visitor sent every message this shared agent allows them.',
-  },
-  [ChatErrorType.ShareFileStorageExceeded]: {
-    code: ChatErrorType.ShareFileStorageExceeded,
-    numericId: 2009,
-    cloudOnly: true,
-    category: 'quota',
-    severity: 'warning',
-    attribution: 'user',
-    httpStatus: 403,
-    retryable: false,
-    countAsFailure: false,
-    description:
-      'Visitor attachments would exceed the shared agent’s file storage or its creator’s own.',
-  },
-  [ChatErrorType.ManagedDeviceEnded]: {
-    code: ChatErrorType.ManagedDeviceEnded,
-    numericId: 2010,
-    cloudOnly: true,
-    category: 'quota',
-    severity: 'warning',
-    attribution: 'user',
-    httpStatus: 410,
-    retryable: false,
-    countAsFailure: false,
-    description: 'Managed cloud device was deleted because its service period ended.',
-  },
-  [ChatErrorType.ManagedDeviceFrozen]: {
-    code: ChatErrorType.ManagedDeviceFrozen,
-    numericId: 2011,
-    cloudOnly: true,
-    category: 'quota',
-    severity: 'warning',
-    attribution: 'user',
-    httpStatus: 402,
-    retryable: false,
-    countAsFailure: false,
-    description: 'Managed cloud device is paused until its service is renewed.',
-  },
 
   // ─── 3xxx Capacity ────────────────────────────────────────────────────
   [AgentRuntimeErrorType.RateLimitExceeded]: {
@@ -426,19 +231,6 @@ export const ERROR_CODE_SPECS: SpecMap = {
     description: 'Local ComfyUI service is not reachable.',
   },
   // —— Cloud-only ——
-  [ChatErrorType.AgentConcurrencyLimitExceeded]: {
-    code: ChatErrorType.AgentConcurrencyLimitExceeded,
-    numericId: 3001,
-    cloudOnly: true,
-    category: 'capacity',
-    severity: 'warning',
-    attribution: 'user',
-    httpStatus: 429,
-    retryable: true,
-    countAsFailure: false,
-    description:
-      'User already has as many agent runs in flight as allowed; recovers when one finishes.',
-  },
 
   // ─── 4xxx Request / Model ─────────────────────────────────────────────
   [AgentRuntimeErrorType.ModelNotFound]: {
@@ -535,78 +327,6 @@ export const ERROR_CODE_SPECS: SpecMap = {
     description: 'A user-attached file exceeds the size limit for inlining into the model request.',
   },
   // —— Cloud-only ——
-  [ChatErrorType.LobeHubModelDeprecated]: {
-    code: ChatErrorType.LobeHubModelDeprecated,
-    numericId: 4001,
-    cloudOnly: true,
-    category: 'request',
-    severity: 'warning',
-    attribution: 'user',
-    httpStatus: 404,
-    retryable: false,
-    countAsFailure: false,
-    description: 'Requested LobeHub Cloud model has been deprecated / removed.',
-  },
-  [ChatErrorType.SharePromptTooLong]: {
-    code: ChatErrorType.SharePromptTooLong,
-    numericId: 4002,
-    cloudOnly: true,
-    category: 'request',
-    severity: 'warning',
-    attribution: 'user',
-    httpStatus: 400,
-    retryable: false,
-    countAsFailure: false,
-    description: 'Visitor’s message to a shared agent is too long.',
-  },
-  [ChatErrorType.ShareAttachmentTooLarge]: {
-    code: ChatErrorType.ShareAttachmentTooLarge,
-    numericId: 4003,
-    cloudOnly: true,
-    category: 'request',
-    severity: 'warning',
-    attribution: 'user',
-    httpStatus: 413,
-    retryable: false,
-    countAsFailure: false,
-    description: 'Visitor’s turn carries too many files, or one that is too large.',
-  },
-  [ChatErrorType.ShareHeterogeneousAgentUnsupported]: {
-    code: ChatErrorType.ShareHeterogeneousAgentUnsupported,
-    numericId: 4004,
-    cloudOnly: true,
-    category: 'request',
-    severity: 'warning',
-    attribution: 'user',
-    httpStatus: 403,
-    retryable: false,
-    countAsFailure: false,
-    description: 'Agent’s configuration cannot run for shared visitors.',
-  },
-  [ChatErrorType.AgentShareProviderNotSupported]: {
-    code: ChatErrorType.AgentShareProviderNotSupported,
-    numericId: 4005,
-    cloudOnly: true,
-    category: 'request',
-    severity: 'warning',
-    attribution: 'user',
-    httpStatus: 403,
-    retryable: false,
-    countAsFailure: false,
-    description: 'Shared agent uses a provider that is not supported for visitors.',
-  },
-  [ChatErrorType.ChannelAttachmentUnavailable]: {
-    code: ChatErrorType.ChannelAttachmentUnavailable,
-    numericId: 4006,
-    cloudOnly: true,
-    category: 'request',
-    severity: 'warning',
-    attribution: 'user',
-    httpStatus: 400,
-    retryable: false,
-    countAsFailure: false,
-    description: 'Channel message names a file its sender cannot attach there.',
-  },
 
   // ─── 5xxx Safety ──────────────────────────────────────────────────────
   [AgentRuntimeErrorType.ContentModeration]: {
@@ -685,18 +405,6 @@ export const ERROR_CODE_SPECS: SpecMap = {
       'Provider closed the stream before sending a terminal event (stop / usage / error).',
   },
   // —— Cloud-only ——
-  [ChatErrorType.ShareHeteroDeviceUnavailable]: {
-    code: ChatErrorType.ShareHeteroDeviceUnavailable,
-    numericId: 6001,
-    cloudOnly: true,
-    category: 'network',
-    severity: 'warning',
-    attribution: 'user',
-    httpStatus: 409,
-    retryable: false,
-    countAsFailure: false,
-    description: 'Device that runs the shared local CLI agent is offline or not set.',
-  },
 
   // ─── 7xxx Stream / Runtime ────────────────────────────────────────────
   [AgentRuntimeErrorType.StreamChunkError]: {

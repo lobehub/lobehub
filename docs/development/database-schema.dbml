@@ -3737,6 +3737,8 @@ table message_plugins {
     user_id [name: 'message_plugins_user_id_idx']
     tool_call_id [name: 'message_plugins_tool_call_id_idx']
     workspace_id [name: 'message_plugins_workspace_id_idx']
+    user_id [name: 'message_plugins_user_id_with_files_idx']
+    workspace_id [name: 'message_plugins_workspace_id_with_files_idx']
   }
 }
 
@@ -6063,6 +6065,7 @@ table user_memory_persona_document_histories {
 table user_memory_persona_documents {
   id varchar(255) [pk, not null]
   user_id text
+  document_id varchar(255)
   profile varchar(255) [not null, default: 'default']
   tagline text
   persona text
@@ -6078,6 +6081,7 @@ table user_memory_persona_documents {
   indexes {
     (user_id, profile) [name: 'user_persona_documents_user_id_profile_unique', unique]
     user_id [name: 'user_persona_documents_user_id_index']
+    document_id [name: 'user_persona_documents_document_id_index']
   }
 }
 

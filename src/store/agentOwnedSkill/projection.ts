@@ -4,6 +4,9 @@ import type { AgentOwnedSkillDetail, AgentOwnedSkillListItem } from '@/services/
 /** Agents whose own-skill list survives a reload, most recently used first. */
 const MAX_PERSISTED_AGENT_OWNED_SKILL_LISTS = 30;
 
+/** Skills whose content survives a reload, most recently opened first. */
+const MAX_PERSISTED_AGENT_OWNED_SKILL_DETAILS = 20;
+
 /**
  * The skills one agent owns (registry rows with `owner_agent_id` set), keyed by
  * `agentId`. Rows carry metadata only, so the persisted copy paints the working
@@ -33,8 +36,9 @@ export const agentOwnedSkillKey = ({ agentId, skillId }: AgentOwnedSkillParams) 
 
 /**
  * One agent-owned skill with every file's text and its version history, read by
- * the detail modal. Memory-only: it carries file contents and is only read on
- * demand, so a persisted copy would cost more than the request it saves.
+ * the skill's page and the detail modal. The persisted copy paints a skill that
+ * was opened before on the page's first frame while the network confirms it; it
+ * carries file contents, so the cap keeps only the most recently opened ones.
  */
 export const agentOwnedSkillDetailResource = defineReplica<
   AgentOwnedSkillParams,
@@ -42,6 +46,7 @@ export const agentOwnedSkillDetailResource = defineReplica<
 >({
   key: agentOwnedSkillKey,
   name: 'agentOwnedSkillDetail',
-  storage: 'memory',
+  persist: { maxEntries: MAX_PERSISTED_AGENT_OWNED_SKILL_DETAILS },
+  storage: 'indexedDB',
   version: 1,
 });

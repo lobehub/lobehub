@@ -85,6 +85,16 @@ describe('question submission feedback', () => {
     },
   );
 
+  it.each(['lobe-user-interaction', 'builtin-user-interaction'])(
+    'settles a confirmed %s question',
+    (identifier) => {
+      const { action, state } = createAction();
+      state.dbMessagesMap[key] = [{ ...question, plugin: { ...question.plugin!, identifier } }];
+      action.internal_confirmQuestionSubmission(question.id, { type: 'skip_interaction' }, context);
+      expect(state.dbMessagesMap[key][0].pluginIntervention?.status).toBe('rejected');
+    },
+  );
+
   it('reconciles a stale resolving flag from the authoritative pending row', async () => {
     const { action, state } = createAction();
     state.dbMessagesMap[key] = [

@@ -58,6 +58,7 @@ const mockOpenAcceptance = vi.fn();
 const mockOpenAgentDetail = vi.fn();
 const mockOpenDocument = vi.fn();
 const mockOpenGoal = vi.fn();
+const mockOpenSkillDetail = vi.fn();
 const mockOpenTaskDetail = vi.fn();
 const mockOpenVerifyReport = vi.fn();
 
@@ -109,6 +110,7 @@ vi.mock('@/store/chat', () => ({
       openAgentDetail: mockOpenAgentDetail,
       openDocument: mockOpenDocument,
       openGoal: mockOpenGoal,
+      openSkillDetail: mockOpenSkillDetail,
       openTaskDetail: mockOpenTaskDetail,
       openVerifyReport: mockOpenVerifyReport,
     }),
@@ -561,6 +563,52 @@ describe('Link Render — internal entities', () => {
     });
     fireEvent.click(agent.getByRole('link', { name: 'Research agent' }));
     expect(mockOpenAgentDetail).toHaveBeenCalledWith('agt_1');
+  });
+
+  it('opens a skill beside the chat from an icon-led chip', () => {
+    const { container, getByRole } = renderLink({
+      linkHref: '/skills/skl_1',
+      linkKind: 'generic',
+      linkLabel: 'lobe-marker-daily-tick',
+    });
+
+    expect(container.querySelector('a svg')).toBeTruthy();
+    fireEvent.click(getByRole('link', { name: 'lobe-marker-daily-tick' }));
+
+    expect(mockOpenSkillDetail).toHaveBeenCalledWith('skl_1', undefined);
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('passes the owner along when an agent-scoped skill link names it', () => {
+    const { getByRole } = renderLink({
+      linkHref: '/agent/agt_other/skills/skl_1',
+      linkKind: 'generic',
+      linkLabel: 'daily-tick',
+    });
+
+    fireEvent.click(getByRole('link', { name: 'daily-tick' }));
+
+    expect(mockOpenSkillDetail).toHaveBeenCalledWith('skl_1', 'agt_other');
+  });
+
+  it('opens the skill page where there is no side panel to read it in', () => {
+    const properties = { linkHref: '/skills/skl_1', linkKind: 'generic', linkLabel: 'daily-tick' };
+
+    const inbox = renderLinkInHost(properties, ['acceptance']);
+    fireEvent.click(inbox.getByRole('link', { name: 'daily-tick' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/skills/skl_1');
+    inbox.unmount();
+
+    mockNavigate.mockClear();
+    vi.stubGlobal('__MOBILE__', true);
+    try {
+      const mobile = renderLink(properties);
+      fireEvent.click(mobile.getByRole('link', { name: 'daily-tick' }));
+      expect(mockNavigate).toHaveBeenCalledWith('/skills/skl_1');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(mockOpenSkillDetail).not.toHaveBeenCalled();
   });
 
   it('shows a goal the CLI printed by its title and goal icon, and opens it beside the chat', () => {

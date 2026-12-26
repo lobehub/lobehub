@@ -1,0 +1,582 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+
+import {
+  localFingerprint,
+  type LocalSkill,
+  openLocalSkill,
+  scanLocalSkills,
+  SHARED_SKILLS_DIR,
+} from './local';
+import {
+  findCredentialFiles,
+  fingerprint,
+  readFrontMatter,
+  readSkillFolder,
+  SKILL_MD,
+  type SkillFiles,
+} from './package';
+import { errorCode, type RemotePackage, type RemoteSkill, type SkillLibrary } from './remote';
+import type { SyncRecord, SyncState } from './state';
+import { backUpFolder, linkIntoClaude, writeSkillFolder } from './writeFolder';
+
+export type SkillState =
+  /** Linked, and the same on both sides. */
+  | 'synced'
+  /** Linked, changed only here. */
+  | 'local-changes'
+  /** Linked, changed only in the library. */
+  | 'cloud-changes'
+  /** Changed on both sides, or two different skills with one name. */
+  | 'conflict'
+  | 'local-only'
+  | 'cloud-only'
+  /** Linked, and its folder, or the link that installed it, is gone. */
+  | 'missing-locally'
+  /** Linked, and no longer in the library. */
+  | 'deleted-in-cloud'
+  /** Several folders hold different skills with this name. */
+  | 'duplicate'
+  /** Its folder or its package could not be read, so nothing is known about it. */
+  | 'unreadable';
+
+export interface SkillEntry {
+  /** Other folders with the same skill, such as one per agent. They get what `local` gets. */
+  copies?: LocalSkill[];
+  /** The folders of a `duplicate`. */
+  duplicates?: string[];
+  local?: LocalSkill;
+  name: string;
+  /** Why it is `unreadable`. */
+  problem?: string;
+  record?: SyncRecord;
+  remote?: RemoteSkill;
+  /** Something else has taken the place of the folder that was linked to `remote`. */
+  replaces?: boolean;
+  /** Set when the library's skill of this name already follows another folder: that one. */
+  shadows?: string;
+  state: SkillState;
+}
+
+type Comparison = Pick<SkillEntry, 'copies' | 'duplicates' | 'local' | 'problem' | 'state'>;
+
+export type SyncAction =
+  'blocked' | 'conflict' | 'failed' | 'pulled' | 'pushed' | 'skipped' | 'unchanged';
+
+export interface SyncOutcome {
+  action: SyncAction;
+  /** Where the local changes a forced pull gave up were kept. */
+  backup?: string;
+  dir?: string;
+  dryRun?: boolean;
+  name: string;
+  reason?: string;
+  version?: number;
+}
+
+export interface SyncRequest {
+  all?: boolean;
+  allowSecrets?: boolean;
+  dryRun?: boolean;
+  force?: boolean;
+  /** Skill names; `push` also takes folders. */
+  names?: string[];
+  note?: string;
+}
+
+const key = (name: string) => name.trim().toLowerCase();
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const joinReasons = (...reasons: (string | undefined)[]) =>
+  reasons.filter(Boolean).join('. ') || undefined;
+const looksLikePath = (value: string) => /[/\\]/.test(value) || value === '.' || value === '..';
+
+/** A folder name for a skill called `name`, which may hold spaces or characters a disk refuses. */
+export const folderName = (name: string): string =>
+  name
+    .trim()
+    .toLowerCase()
+    .replaceAll(/[^\p{L}\p{N}._-]+/gu, '-')
+    .replaceAll(/^[.-]+|[.-]+$/g, '') || 'skill';
+
+/** Keeps this computer's skill folders and the skill library in step. */
+export class SkillSync {
+  constructor(
+    private readonly options: {
+      backupRoot: string;
+      home: string;
+      library: SkillLibrary;
+      state: SyncState;
+    },
+  ) {}
+
+  /** Every skill on either side, by name, and how the two sides compare. */
+  status = async (extra: LocalSkill[] = []): Promise<SkillEntry[]> => {
+    const [remotes, scanned] = await Promise.all([
+      this.options.library.list(),
+      scanLocalSkills(this.options.home),
+    ]);
+    const records = this.options.state.list();
+
+    const locals = new Map(scanned.map((skill) => [skill.realDir, skill]));
+    // One that is installed too keeps what the scan knows, such as being a link.
+    for (const skill of extra) if (!locals.has(skill.realDir)) locals.set(skill.realDir, skill);
+    // A folder outside the usual places stays linked once it was pushed by its path.
+    const linkedDirs = new Set(records.flatMap(({ copies = [], dir }) => [dir, ...copies]));
+    // One that was a link does not: without the link it is no longer installed.
+    const external = new Set(records.flatMap((record) => (record.external ? record.dir : [])));
+    for (const dir of linkedDirs) {
+      if (locals.has(dir) || external.has(dir) || !existsSync(path.join(dir, SKILL_MD))) continue;
+      const skill = await openLocalSkill(dir).catch(() => undefined);
+      if (skill) locals.set(dir, skill);
+    }
+
+    const entries: SkillEntry[] = [];
+    const taken = new Set<string>();
+    const remoteById = new Map(remotes.map((remote) => [remote.id, remote]));
+    const linkedTo = new Map<string, string>();
+    const replaced = new Set<string>();
+
+    for (const record of records) {
+      const remote = remoteById.get(record.id);
+      const known = [record.dir, ...(record.copies ?? [])].flatMap((dir) => locals.get(dir) ?? []);
+      const sameName = [...locals.values()].filter(
+        ({ name, realDir }) => key(name) === key(record.name) && !linkedDirs.has(realDir),
+      );
+      if (known.length === 0) {
+        const moved = await this.findMoved(record, sameName);
+        if (moved) known.push(...sameName.splice(sameName.indexOf(moved), 1));
+        else if (!remote) {
+          this.options.state.remove(record.id);
+          continue;
+        } else if (sameName.length > 0) {
+          // Its folder is gone and something else has the name: no reason to follow that.
+          replaced.add(record.id);
+          continue;
+        }
+      }
+      const compared = await this.compareLinked(record, known, sameName, extra, remote);
+      for (const { realDir } of [...known, ...(compared.copies ?? [])]) taken.add(realDir);
+      if (compared.local) linkedTo.set(record.id, compared.local.dir);
+      entries.push({ ...compared, name: remote?.name ?? known[0].name, record, remote });
+    }
+
+    const unlinked = new Map<string, LocalSkill[]>();
+    for (const local of locals.values()) {
+      if (taken.has(local.realDir)) continue;
+      unlinked.set(key(local.name), [...(unlinked.get(key(local.name)) ?? []), local]);
+    }
+    const remoteByName = new Map(remotes.map((item) => [key(item.name), item]));
+    const linkedIds = new Set(records.map(({ id }) => id));
+
+    for (const [name, candidates] of unlinked) {
+      const remote = remoteByName.get(name);
+      entries.push({
+        ...(await this.compareUnlinked(candidates, extra, remote)),
+        name: remote?.name ?? candidates[0].name,
+        remote,
+        replaces: !!remote && replaced.has(remote.id),
+        shadows: remote && linkedTo.get(remote.id),
+      });
+    }
+    for (const remote of remotes) {
+      if (linkedIds.has(remote.id) || unlinked.has(key(remote.name))) continue;
+      entries.push({ name: remote.name, remote, state: 'cloud-only' });
+    }
+
+    return entries.sort((a, b) => a.name.localeCompare(b.name));
+  };
+
+  /** The folder of a record under another agent, told by its content: a name alone can be anyone's. */
+  private findMoved = async (record: SyncRecord, sameName: LocalSkill[]) => {
+    for (const skill of sameName) {
+      const print = await localFingerprint(skill).catch(() => undefined);
+      if (print === record.fingerprint) return skill;
+    }
+  };
+
+  /**
+   * `known` are the folders the record names. Another folder of the same name joins
+   * them while it holds what was last in sync: that content is safe in the library.
+   */
+  private compareLinked = async (
+    record: SyncRecord,
+    known: LocalSkill[],
+    sameName: LocalSkill[],
+    preferred: LocalSkill[],
+    remote?: RemoteSkill,
+  ): Promise<Comparison> => {
+    if (known.length === 0) return { state: 'missing-locally' };
+    const isPreferred = ({ realDir }: LocalSkill) => preferred.some((p) => p.realDir === realDir);
+    try {
+      const prints = new Map<LocalSkill, string>();
+      for (const skill of known) prints.set(skill, await localFingerprint(skill));
+      for (const skill of sameName) {
+        // A project's own folder is not one to write to. An unreadable one is reported by itself.
+        const print = skill.linkTarget
+          ? undefined
+          : await localFingerprint(skill).catch(() => undefined);
+        if (print === record.fingerprint) prints.set(skill, print);
+      }
+      const all = [...prints.keys()];
+      const edited = all.filter((skill) => prints.get(skill) !== record.fingerprint);
+      const named = all.find(isPreferred);
+      if (!named && new Set(edited.map((skill) => prints.get(skill))).size > 1)
+        return { duplicates: edited.map(({ dir }) => dir), state: 'duplicate' };
+
+      const local = named ?? edited[0] ?? all[0];
+      const print = prints.get(local);
+      const copies = all.filter(
+        (skill) =>
+          skill !== local &&
+          !skill.linkTarget &&
+          [print, record.fingerprint].includes(prints.get(skill) as string),
+      );
+      const changedHere = print !== record.fingerprint;
+      if (!remote) return { copies, local, state: 'deleted-in-cloud' };
+      const changedThere = remote.version !== record.version;
+      if (changedHere && changedThere) return { copies, local, state: 'conflict' };
+      if (changedHere) return { copies, local, state: 'local-changes' };
+      return { copies, local, state: changedThere ? 'cloud-changes' : 'synced' };
+    } catch (error) {
+      return {
+        local: known.find(isPreferred) ?? known[0],
+        problem: messageOf(error),
+        state: 'unreadable',
+      };
+    }
+  };
+
+  /**
+   * Folders nothing links yet. One that already equals the library's skill of
+   * the same name counts as synced, as on a second computer that had a copy.
+   */
+  private compareUnlinked = async (
+    candidates: LocalSkill[],
+    preferred: LocalSkill[],
+    remote?: RemoteSkill,
+  ): Promise<Comparison> => {
+    const named = candidates.find(({ realDir }) => preferred.some((p) => p.realDir === realDir));
+    const local = named ?? candidates.find(({ linkTarget }) => !linkTarget) ?? candidates[0];
+    try {
+      const prints = new Map<LocalSkill, string>();
+      for (const skill of candidates) prints.set(skill, await localFingerprint(skill));
+      const own = prints.get(local);
+      if (!named && [...prints.values()].some((print) => print !== own))
+        return { duplicates: candidates.map(({ dir }) => dir), state: 'duplicate' };
+
+      const copies = candidates.filter(
+        (skill) => skill !== local && !skill.linkTarget && prints.get(skill) === own,
+      );
+      if (!remote) return { copies, local, state: 'local-only' };
+      const { files } = await this.options.library.fetch(remote.id);
+      return { copies, local, state: fingerprint(files) === own ? 'synced' : 'conflict' };
+    } catch (error) {
+      return { local, problem: messageOf(error), state: 'unreadable' };
+    }
+  };
+
+  /** Uploads folders to the library: the named ones, every one, or those already linked. */
+  push = async (request: SyncRequest): Promise<SyncOutcome[]> => {
+    const paths = (request.names ?? []).filter(looksLikePath);
+    const opened = await Promise.all(paths.map(openLocalSkill));
+    const entries = await this.status(opened);
+    const names = (request.names ?? []).filter((name) => !looksLikePath(name));
+    const chosen = names.length + opened.length > 0;
+
+    const selected = chosen
+      ? [
+          ...opened.map(({ dir, realDir }) => {
+            const entry = entries.find(({ copies = [], local }) =>
+              [local, ...copies].some((skill) => skill?.realDir === realDir),
+            );
+            if (!entry) throw new Error(`${dir} shares its name with another folder named here`);
+            return entry;
+          }),
+          ...this.find(entries, names),
+        ]
+      : entries.filter(({ local, record, replaces, shadows, state }) =>
+          request.all
+            ? local || state === 'duplicate'
+            : !shadows &&
+              ((local && record) || replaces || ['duplicate', 'synced'].includes(state)),
+        );
+    return this.each(selected, (entry) => this.pushOne(entry, request, chosen));
+  };
+
+  private pushOne = async (
+    entry: SkillEntry,
+    request: SyncRequest,
+    chosen: boolean,
+  ): Promise<SyncOutcome> => {
+    const { local, name, record, remote, state } = entry;
+    if (state === 'duplicate') return this.reportDuplicate(entry);
+    if (state === 'unreadable') return this.reportUnreadable(entry);
+    if (!local) return { action: 'skipped', name, reason: 'It is not on this computer' };
+    const dir = local.dir;
+    if (state === 'synced') return this.link(entry, request);
+    if (local.linkTarget && !record && !chosen)
+      return {
+        action: 'skipped',
+        dir,
+        name,
+        reason: `It links to ${local.linkTarget}; name it to upload it anyway`,
+      };
+    if (state === 'deleted-in-cloud' && !chosen)
+      return {
+        action: 'skipped',
+        dir,
+        name,
+        reason: 'It was deleted from the library; name it to upload it again',
+      };
+    if (state === 'cloud-changes' && !request.force)
+      return { action: 'skipped', dir, name, reason: 'The library has a newer version; pull it' };
+    if (state === 'conflict' && !request.force) return this.reportConflict(entry);
+
+    const { files, outsideLinks } = await readSkillFolder(local.realDir);
+    const frontMatter = readFrontMatter(new TextDecoder().decode(files.get(SKILL_MD)));
+    if (!frontMatter.name || !frontMatter.description)
+      return {
+        action: 'blocked',
+        dir,
+        name,
+        reason: `Its ${SKILL_MD} needs a name and a description at the top`,
+      };
+    if (!request.allowSecrets) {
+      const exposed = findCredentialFiles(files);
+      if (exposed.length > 0)
+        return {
+          action: 'blocked',
+          dir,
+          name,
+          reason: `It may hold a key or password in ${exposed.join(', ')}; remove it, or pass --allow-secrets`,
+        };
+    }
+    const reason =
+      outsideLinks.length > 0
+        ? `Left out links to other places: ${outsideLinks.join(', ')}`
+        : undefined;
+    if (request.dryRun) return { action: 'pushed', dir, dryRun: true, name, reason };
+
+    try {
+      const result = await this.options.library.publish(
+        { files, name: frontMatter.name },
+        {
+          // Without a skill to compare with, there is no version this was made from.
+          baseVersion: remote && (record?.version ?? remote.version),
+          force: request.force,
+          id: remote?.id,
+          note: request.note,
+        },
+      );
+      if (record && record.id !== result.id) this.options.state.remove(record.id);
+      const { copies, problem } = await this.updateCopies(entry, files);
+      this.remember(result, local, fingerprint(files), copies);
+      return {
+        action: result.status === 'unchanged' ? 'unchanged' : 'pushed',
+        dir,
+        name: result.name,
+        reason: joinReasons(reason, problem),
+        version: result.version,
+      };
+    } catch (error) {
+      // Someone published between the comparison above and this upload.
+      if (errorCode(error) === 'CONFLICT')
+        return { action: 'conflict', dir, name, reason: (error as Error).message };
+      throw error;
+    }
+  };
+
+  /** Writes library skills to this computer: the named ones, every one, or those already linked. */
+  pull = async (request: SyncRequest): Promise<SyncOutcome[]> => {
+    const entries = await this.status();
+    const chosen = (request.names ?? []).length > 0;
+    const selected = chosen
+      ? this.find(entries, request.names!)
+      : entries.filter(
+          ({ record, remote, replaces, state }) =>
+            remote && (request.all || replaces || (record && state !== 'missing-locally')),
+        );
+    return this.each(selected, (entry) => this.pullOne(entry, request));
+  };
+
+  private pullOne = async (entry: SkillEntry, request: SyncRequest): Promise<SyncOutcome> => {
+    const { local, name, remote, state } = entry;
+    if (!remote) return { action: 'skipped', dir: local?.dir, name, reason: 'Not in the library' };
+    if (state === 'duplicate') return this.reportDuplicate(entry);
+    if (state === 'unreadable') return this.reportUnreadable(entry);
+    if (state === 'synced') return this.link(entry, request);
+    if (state === 'local-changes' && !request.force)
+      return { action: 'skipped', dir: local!.dir, name, reason: 'It has changes to push' };
+    if (state === 'conflict' && !request.force) return this.reportConflict(entry);
+    if (local?.linkTarget)
+      return {
+        action: 'skipped',
+        dir: local.dir,
+        name,
+        reason: `It links to ${local.linkTarget}, which a pull does not write to`,
+      };
+
+    const shared = path.join(this.options.home, SHARED_SKILLS_DIR);
+    const dir = local?.realDir ?? path.join(shared, folderName(name));
+    if (!local && existsSync(dir))
+      return { action: 'conflict', dir, name, reason: 'Another skill already uses this folder' };
+    if (request.dryRun)
+      return { action: 'pulled', dir, dryRun: true, name, version: remote.version };
+
+    const fetched = await this.options.library.fetch(remote.id);
+    const givesUpChanges = local && (state === 'conflict' || state === 'local-changes');
+    const backup = givesUpChanges
+      ? await backUpFolder(local.realDir, this.options.backupRoot)
+      : undefined;
+    const previous = local ? (await readSkillFolder(local.realDir)).files.keys() : [];
+    await writeSkillFolder(dir, fetched.files, previous);
+    if (!local) await linkIntoClaude(this.options.home, dir);
+    const { copies, problem } = await this.updateCopies(entry, fetched.files);
+    // A folder beside the linked one joins it by content on the next run.
+    if (!entry.shadows)
+      this.remember(fetched, { realDir: dir }, fingerprint(fetched.files), copies);
+    return { action: 'pulled', backup, dir, name, reason: problem, version: fetched.version };
+  };
+
+  /** Brings every linked skill up to date in whichever direction it changed. */
+  sync = async (request: Pick<SyncRequest, 'dryRun'> = {}): Promise<SyncOutcome[]> => {
+    const linked = (await this.status()).filter(
+      ({ record, replaces, shadows, state }) =>
+        record || replaces || (shadows && state !== 'synced'),
+    );
+    return this.each(linked, async (entry) => {
+      if (entry.shadows)
+        return {
+          action: 'skipped',
+          dir: entry.local?.dir,
+          name: entry.name,
+          reason: `${(entry.duplicates ?? [entry.local!.dir]).join(', ')} holds something else under this name and was left alone; the library follows ${entry.shadows}`,
+        };
+      switch (entry.state) {
+        case 'local-changes': {
+          return this.pushOne(entry, request, false);
+        }
+        case 'missing-locally': {
+          return {
+            action: 'skipped',
+            name: entry.name,
+            reason: 'It was removed from this computer',
+          };
+        }
+        case 'deleted-in-cloud': {
+          return {
+            action: 'skipped',
+            dir: entry.local?.dir,
+            name: entry.name,
+            reason: 'It was deleted from the library; the folder stays',
+          };
+        }
+        default: {
+          return this.pullOne(entry, request);
+        }
+      }
+    });
+  };
+
+  private find = (entries: SkillEntry[], names: string[]): SkillEntry[] =>
+    names.map((name) => {
+      const entry = entries.find(
+        (item) =>
+          key(item.name) === key(name) ||
+          item.remote?.id === name ||
+          (!!item.local && path.basename(item.local.dir) === name),
+      );
+      if (!entry) throw new Error(`No skill named "${name}" here or in the library`);
+      return entry;
+    });
+
+  /** One failure is one line in the report, not the end of the others. */
+  private each = async (
+    entries: SkillEntry[],
+    run: (entry: SkillEntry) => Promise<SyncOutcome>,
+  ): Promise<SyncOutcome[]> => {
+    const outcomes: SyncOutcome[] = [];
+    for (const entry of new Set(entries)) {
+      outcomes.push(
+        await run(entry).catch((error: unknown) => ({
+          action: 'failed' as const,
+          dir: entry.local?.dir,
+          name: entry.name,
+          reason: messageOf(error),
+        })),
+      );
+    }
+    return outcomes;
+  };
+
+  private link = async (
+    { copies = [], local, name, record, remote, shadows }: SkillEntry,
+    { dryRun }: SyncRequest,
+  ): Promise<SyncOutcome> => {
+    const dirs = [local!, ...copies].map(({ realDir }) => realDir);
+    const linked = record ? [record.dir, ...(record.copies ?? [])] : [];
+    const sameDirs = dirs.length === linked.length && dirs.every((dir) => linked.includes(dir));
+    if (!dryRun && !shadows && !sameDirs)
+      this.remember(remote!, local!, await localFingerprint(local!), dirs.slice(1));
+    return { action: 'unchanged', dir: local!.dir, name, version: remote!.version };
+  };
+
+  /**
+   * Gives the other folders of a skill the same files. Their content was in sync or
+   * equal to `local`, so nothing is lost. One that fails is no longer followed, and
+   * shows up as a different skill of this name.
+   */
+  private updateCopies = async ({ copies = [] }: SkillEntry, files: SkillFiles) => {
+    const updated: string[] = [];
+    const failed: string[] = [];
+    for (const { dir, realDir } of copies) {
+      try {
+        const previous = (await readSkillFolder(realDir)).files;
+        if (fingerprint(previous) !== fingerprint(files))
+          await writeSkillFolder(realDir, files, previous.keys());
+        updated.push(realDir);
+      } catch (error) {
+        failed.push(`${dir} was not updated: ${messageOf(error)}`);
+      }
+    }
+    return { copies: updated, problem: failed.join('; ') || undefined };
+  };
+
+  private remember = (
+    { id, name, version }: RemotePackage | RemoteSkill,
+    { linkTarget, realDir }: Pick<LocalSkill, 'linkTarget' | 'realDir'>,
+    print: string,
+    copies: string[] = [],
+  ) =>
+    this.options.state.save({
+      ...(copies.length > 0 && { copies }),
+      dir: realDir,
+      ...(linkTarget && { external: true }),
+      fingerprint: print,
+      id,
+      name,
+      version,
+    });
+
+  private reportUnreadable = ({ local, name, problem }: SkillEntry): SyncOutcome => ({
+    action: 'failed',
+    dir: local?.dir,
+    name,
+    reason: problem,
+  });
+
+  private reportConflict = ({ local, name, record }: SkillEntry): SyncOutcome => ({
+    action: 'conflict',
+    dir: local?.dir,
+    name,
+    reason: record
+      ? 'Changed both here and in the library'
+      : 'The library has a different skill with this name',
+  });
+
+  private reportDuplicate = ({ duplicates = [], name }: SkillEntry): SyncOutcome => ({
+    action: 'conflict',
+    name,
+    reason: `Different skills share this name: ${duplicates.join(', ')}; push one by its folder`,
+  });
+}

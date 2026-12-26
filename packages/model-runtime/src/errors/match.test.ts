@@ -2,7 +2,7 @@ import { AgentRuntimeErrorType, ChatErrorType } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import { isUserSideError, matchErrorPattern } from './match';
-import { ERROR_CODE_SPECS, formatErrorRef, parseErrorRef } from './specs';
+import { ERROR_CODE_SPECS, formatErrorRef, getErrorCodeSpec, parseErrorRef } from './specs';
 import { CATEGORY_NUMERIC_PREFIX } from './taxonomy';
 
 describe('matchErrorPattern', () => {
@@ -231,15 +231,54 @@ describe('numericId contract', () => {
 
   it('gives C references to exactly the codes only LobeHub Cloud emits', () => {
     // `ChatErrorType` also lists runtime codes the open-source build raises itself.
-    const ossCodes = new Set<string>(Object.values(AgentRuntimeErrorType));
+    const ossCodes = new Set<string>([
+      ...Object.values(AgentRuntimeErrorType),
+      ...Object.values(ChatErrorType)
+        .map(String)
+        .filter((code) => code.startsWith('Device') || code === 'ServerAgentRuntimeError'),
+    ]);
     for (const spec of specs)
       expect(formatErrorRef(spec.code)?.[0], spec.code).toBe(ossCodes.has(spec.code) ? 'E' : 'C');
 
     const shareCodes = Object.values(ChatErrorType).filter(
-      (code) => typeof code === 'string' && /^(?:Share|AgentShare|WorkspaceFrozen)/.test(code),
+      (code) =>
+        typeof code === 'string' &&
+        /^(?:Share|AgentShare|WorkspaceFrozen|ManagedDevice)/.test(code),
     );
-    expect(shareCodes).toHaveLength(11);
+    expect(shareCodes).toHaveLength(18);
     for (const code of shareCodes) expect(formatErrorRef(String(code)), String(code)).toMatch(/^C/);
+  });
+});
+
+describe('spec coverage', () => {
+  /** Never stored on an operation: raised and shown by the client, or settled before a run. */
+  const WITHOUT_SPEC = new Set<string>([
+    'CreateMessageError',
+    'InvalidAccessCode',
+    'InvalidUserKey',
+    'NoOpenAIAPIKey',
+    'PluginFailToTransformArguments',
+    'RemoteServerCertInvalid',
+    'RemoteServerConnectionRefused',
+    'RemoteServerDNSFailed',
+    'RemoteServerOffline',
+    'RemoteServerTimeout',
+    'RemoteServerUnreachable',
+    'SupervisorDecisionFailed',
+    'SystemTimeNotMatchError',
+    'UnknownChatFetchError',
+  ]);
+
+  it('classifies every named ChatErrorType, or lists it as an exception', () => {
+    const unclassified = Object.values(ChatErrorType).filter(
+      (code) => typeof code === 'string' && !getErrorCodeSpec(code) && !WITHOUT_SPEC.has(code),
+    );
+    expect(unclassified).toEqual([]);
+  });
+
+  it('does not count a user-side code as a failure', () => {
+    for (const spec of Object.values(ERROR_CODE_SPECS))
+      if (spec!.attribution === 'user') expect(spec!.countAsFailure, spec!.code).toBe(false);
   });
 });
 

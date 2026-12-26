@@ -1,6 +1,7 @@
 'use client';
 
 import { Flexbox, Text } from '@lobehub/ui';
+import { SkillsIcon } from '@lobehub/ui/icons';
 import type { LucideIcon } from 'lucide-react';
 import {
   ChartColumnBigIcon,
@@ -18,7 +19,6 @@ import {
   RadioTowerIcon,
   ScrollTextIcon,
   Share2Icon,
-  SparklesIcon,
   UserRoundIcon,
   UsersIcon,
   WebhookIcon,
@@ -31,6 +31,7 @@ import urlJoin from 'url-join';
 import {
   type AgentProfileTab,
   buildAgentProfileTabPath,
+  type BuiltinAgentProfileTab,
   groupAgentProfileTabOptions,
 } from '@/features/AgentProfileTabs/tabOptions';
 import { useAgentProfileTabOptions } from '@/features/AgentProfileTabs/useAgentProfileTabOptions';
@@ -44,7 +45,7 @@ import { agentByIdSelectors } from '@/store/agent/selectors';
 
 import Agent from './Header/Agent';
 
-const TAB_ICONS: Record<AgentProfileTab, LucideIcon> = {
+const TAB_ICONS: Record<BuiltinAgentProfileTab, LucideIcon> = {
   'automations': ZapIcon,
   'channel': RadioTowerIcon,
   'credentials': KeyRoundIcon,
@@ -61,7 +62,7 @@ const TAB_ICONS: Record<AgentProfileTab, LucideIcon> = {
   'profile': UserRoundIcon,
   'self-evolving': DnaIcon,
   'share': Share2Icon,
-  'skills': SparklesIcon,
+  'skills': SkillsIcon,
   'statistics': ChartColumnBigIcon,
   'tools': WrenchIcon,
   'webhook': WebhookIcon,
@@ -97,10 +98,10 @@ const ProfileNav = ({ active }: ProfileNavProps) => {
                   {t(`tab.group.${group.key}`)}
                 </Text>
               )}
-              {group.options.map(({ label, value }) => (
+              {group.options.map(({ icon, label, value }) => (
                 <NavItem
                   active={value === active}
-                  icon={TAB_ICONS[value]}
+                  icon={icon ?? TAB_ICONS[value as BuiltinAgentProfileTab]}
                   key={value}
                   title={label}
                   onClick={() => navigate(buildAgentProfileTabPath(agentId, value))}

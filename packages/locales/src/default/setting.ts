@@ -197,10 +197,30 @@ export default {
   'artworkStudio.reference.title': 'Reference',
   'artworkStudio.remove': 'Remove',
   'artworkStudio.style.anime': 'Anime',
+  'artworkStudio.style.anime-cel': 'Cel-shaded',
+  'artworkStudio.style.anime-soft': 'Soft anime',
+  'artworkStudio.style.colored-pencil': 'Colored pencil',
+  'artworkStudio.style.crochet': 'Crochet',
+  'artworkStudio.style.cyanotype': 'Cyanotype',
+  'artworkStudio.style.fashion-sketch': 'Fashion sketch',
+  'artworkStudio.style.flat-big-head': 'Flat big head',
+  'artworkStudio.style.fuse-beads': 'Fuse beads',
+  'artworkStudio.style.graffiti': 'Graffiti',
+  'artworkStudio.style.halftone': 'Halftone',
+  'artworkStudio.style.ink-wash': 'Ink wash',
   'artworkStudio.style.lineArt': 'Hand-drawn lines',
   'artworkStudio.style.lobe': 'Lobe style',
+  'artworkStudio.style.monotype': 'Monotype',
+  'artworkStudio.style.oil-pastel': 'Oil pastel',
+  'artworkStudio.style.painted-canvas': 'Canvas',
+  'artworkStudio.style.painted-leather': 'Leather',
   'artworkStudio.style.painterly': 'Hand-painted',
+  'artworkStudio.style.papier-mache': 'Papier-mâché',
   'artworkStudio.style.pixel': 'Pixel art',
+  'artworkStudio.style.rubber-stamp': 'Rubber stamp',
+  'artworkStudio.style.showAll': 'All {{total}} styles',
+  'artworkStudio.style.showLess': 'Show fewer',
+  'artworkStudio.style.tattoo-flash': 'Tattoo flash',
   'artworkStudio.style.title': 'Style',
   'artworkStudio.upload': 'Upload',
   'artworkStudio.uploadSpec.avatar': '1:1 · PNG / JPG ≤ 1 MB',
@@ -1079,19 +1099,25 @@ export default {
   'devices.ownQuota.gate.slotFreed':
     'Slot available ({{count}} / {{limit}}). You can connect your new device now.',
   'devices.ownQuota.gate.title': 'Device limit reached',
+  'devices.ownQuota.gate.workspaceCloudExemptHint':
+    'Cloud machines and private devices don’t count toward this limit; existing devices can still reconnect.',
   'devices.ownQuota.gate.workspaceDesc':
-    'This workspace plan includes up to {{limit}} own devices. Upgrade the workspace plan to connect more machines, or remove an unused device below to free a slot.',
+    'This workspace plan includes up to {{limit}} shared public devices (private devices are unlimited). Upgrade the workspace plan to share more machines, or make a public device private or remove one below to free a slot.',
   'devices.ownQuota.gate.workspaceOverDesc':
-    'This workspace plan includes up to {{limit}} own devices, and {{count}} are currently registered (existing devices stay connected). Upgrade the workspace plan to add more right away, or remove {{removeCount}} devices below to free a slot.',
-  'devices.ownQuota.gate.workspaceTitle': 'Workspace device limit reached',
+    'This workspace plan includes up to {{limit}} shared public devices, and {{count}} are currently published (existing devices stay connected; private devices are unlimited). Upgrade the workspace plan to share more machines right away, or remove {{removeCount}} public devices below to free a slot.',
+  'devices.ownQuota.gate.workspaceTitle': 'Workspace shared device limit reached',
   'devices.ownQuota.pillFullHint':
     'Device limit reached. Upgrade your plan or remove an unused device to free a slot.',
+  'devices.ownQuota.workspacePillFullHint':
+    'Shared public device limit reached (private devices are unlimited). Make a device private, remove one, or upgrade the workspace plan.',
+  'devices.ownQuota.workspacePillHint':
+    '{{count}} of {{limit}} shared public devices used (private devices don’t count toward this limit)',
   'devices.ownQuota.usage': 'Your devices: {{count}} of {{limit}}',
-  'devices.ownQuota.workspaceUsage': 'Workspace devices: {{count}} of {{limit}}',
+  'devices.ownQuota.workspaceUsage': 'Shared workspace devices: {{count}} of {{limit}}',
   'devices.errors.ownDeviceLimitReached':
     'Your plan allows {{limit}} devices and all are in use. Remove a device you no longer use, or upgrade your plan.',
   'devices.errors.workspaceDeviceLimitReached':
-    "This workspace's plan allows {{limit}} devices and all are in use. Remove a device from the workspace, or upgrade the workspace plan.",
+    "This workspace's plan allows {{limit}} shared public devices and all are in use. Make a device private, remove one, or upgrade the workspace plan.",
   'devices.errors.boundToFixedAgent':
     "This device is set as the fixed run device for one or more workspace agents. Change those agents' run device settings first.",
   'devices.execGrants.add': 'Grant access',
@@ -1149,6 +1175,7 @@ export default {
   'devices.fallbackTooltip':
     "This device couldn't be identified by its machine ID, so reinstalling the app may create a duplicate entry.",
   'devices.health.cpu': 'CPU',
+  'devices.health.disk': 'Disk',
   'devices.health.error': "Couldn't load health data",
   'devices.health.loading': 'Loading health data…',
   'devices.health.retry': 'Retry',
@@ -1233,6 +1260,7 @@ export default {
   'devices.managed.resize.titleFallback': 'Resize cloud machine',
   'devices.managed.status.deleting': 'Deleting',
   'devices.managed.status.failed': 'Unavailable',
+  'devices.managed.status.running': 'Running',
   'devices.managed.status.sleeping': 'Sleeping',
   'devices.managed.status.sleepingHint': 'Sleeping · wakes when an agent needs it',
   'devices.managed.status.starting': 'Starting',
@@ -1254,7 +1282,10 @@ export default {
   'devices.search.placeholder': 'Search name or hostname',
   'devices.sections.cloud': 'Cloud machines',
   'devices.sections.cloudHint': 'Persistent files · sleeps when idle at no cost',
+  'devices.sections.cloudQuotaFullHint': 'Cloud machine limit reached for your current plan',
   'devices.sections.own': 'Self-hosted servers',
+  'devices.spec.cores': '{{count}} vCPU',
+  'devices.spec.gib': '{{count}} GiB',
   'devices.share.alreadyShared': 'Shared',
   'devices.share.badge': 'Shared to {{count}} workspaces',
   'devices.share.confirm': 'Share',
@@ -1762,6 +1793,12 @@ export default {
   'settingAgent.driver.switchOk': 'Switch driver',
   'settingAgent.driver.switchTitle': 'Switch the driver to {{name}}?',
   'settingAgent.driver.switched': 'Switched to {{name}}',
+  'settingAgent.engine.configDir.desc':
+    'Where it keeps settings and sessions ({{key}}). Kept when you switch devices.',
+  'settingAgent.engine.envVars.desc':
+    'Passed to {{name}} when it starts. Kept when you switch devices.',
+  'settingAgent.engine.envVars.descShared':
+    'Passed to {{name}} when it starts. Shared by all members, kept when you switch devices.',
   'settingAgent.engine.heteroHint':
     'Where {{name}} runs and what it needs there is set under Environment.',
   'settingAgent.engine.configTitle': '{{name}} settings',
@@ -1824,9 +1861,6 @@ export default {
   'settingAgent.envPage.row.selfDesc': 'Affects only you',
   'settingAgent.envPage.row.singleTitle': 'Runs on',
   'settingAgent.envPage.row.workspaceDesc': 'For all members',
-  'settingAgent.envPage.runtime.desc': 'Kept when you switch devices',
-  'settingAgent.envPage.runtime.descShared': 'Shared by all members, kept when you switch devices',
-  'settingAgent.envPage.runtime.title': '{{name}} runtime',
   'settingAgent.envPage.saved': 'New topics will run on {{name}}',
   'settingAgent.envPage.savedFollow': 'Now following the workspace default',
   'settingAgent.envPage.undo': 'Undo',

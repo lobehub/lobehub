@@ -65,7 +65,7 @@ import {
   type SimulatorEntry,
 } from '../sources/simulators';
 import { type ActiveSource, SourceError, SourceManager } from '../sources/sourceManager';
-import { fitWindowSize, toWindowEntries, windowResized } from '../sources/windows';
+import { fitWindowSize, toWindowEntries, toWindowEntry, watchWindow } from '../sources/windows';
 import type { IceServerInput } from '../transport/iceServers';
 import { PublisherSession } from '../transport/publisherSession';
 import type { SignalingChannel } from '../transport/signaling';
@@ -98,9 +98,6 @@ interface OpenedSource {
   stopWatching?: () => void;
   stream: VideoStream;
 }
-
-/** How often a streamed window is checked for a new size, which reopens its capture. */
-const WINDOW_RESIZE_CHECK_MS = 1000;
 
 /** Encode latencies kept between two stats drains: well over one second of frames. */
 const MAX_ENCODE_SAMPLES = 600;
@@ -703,14 +700,16 @@ export class PublisherController {
       },
     );
     focusWindow(windowId);
-    let captured = frame;
-    const resizeCheck = setInterval(() => {
-      const next = windowFrame(windowId);
-      if (!next || !windowResized(captured, next)) return;
-      captured = next;
-      void this.sources.select({ kind: 'window', windowId });
-    }, WINDOW_RESIZE_CHECK_MS);
-    const stopWatching = () => clearInterval(resizeCheck);
+    const stopWatching = watchWindow({
+      frame,
+      onResize: () => void this.sources.select({ kind: 'window', windowId }),
+      onTitle: (title) =>
+        this.session.sendControl({
+          type: 'window-title',
+          window: toWindowEntry({ app: entry?.app ?? '', id: windowId, title }),
+        }),
+      read: () => windowFrame(windowId, true),
+    });
     if (!permissions.accessibility) {
       this.viewOnly();
       return { closeInput: () => {}, name, sourceWidth: frame.width, stopWatching, stream };

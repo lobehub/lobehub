@@ -151,6 +151,7 @@ const controlSchema = z.discriminatedUnion('type', [
     width: z.number().int().positive(),
   }),
   z.object({ body: deviceBodySchema, type: z.literal('device-body'), udid: z.string().min(1) }),
+  z.object({ type: z.literal('window-title'), window: windowEntry }),
   z.object({ type: z.literal('windows'), windows: z.array(windowEntry).max(500) }),
   z.object({
     bitrate: z.number().int().positive(),

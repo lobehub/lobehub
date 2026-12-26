@@ -7,10 +7,9 @@ import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
 import Loading from '@/components/Loading/CircleLoading';
-import { useClientDataSWR } from '@/libs/swr';
-import { agentSkillService } from '@/services/skill';
 
 import AgentOwnedSkillPageBody from './SkillPageBody';
+import { useLocateAgentOwnedSkill } from './useLocateAgentOwnedSkill';
 
 /**
  * One of an agent's own skills on a page of its own (`/skills/:id`): the link a
@@ -20,9 +19,7 @@ import AgentOwnedSkillPageBody from './SkillPageBody';
 const AgentOwnedSkillPage = memo(() => {
   const { id } = useParams<{ id: string }>();
   const { t } = useTranslation('chat');
-  const { data, error } = useClientDataSWR(id ? ['agent-owned-skill-locate', id] : null, () =>
-    agentSkillService.locateAgentOwned(id!),
-  );
+  const { data, error } = useLocateAgentOwnedSkill(id);
 
   if (!id || error)
     return (

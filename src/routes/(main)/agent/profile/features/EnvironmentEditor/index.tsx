@@ -201,11 +201,9 @@ const EnvironmentEditor = memo(() => {
           <>
             <AgentEnvironment
               agentId={agentId}
-              canEdit={canEdit}
               executionTarget={executionTarget}
-              provider={heterogeneousProvider}
+              providerType={heterogeneousProvider.type}
               view={scopeView}
-              onEnvChange={updateHeterogeneousEnv}
             />
             {showsDeviceAccount && (
               <HeteroDeviceAccountField
@@ -218,12 +216,7 @@ const EnvironmentEditor = memo(() => {
           </>
         ) : (
           // A LobeHub agent: the model runs here, its tools reach the environment picked here.
-          <AgentEnvironment
-            agentId={agentId}
-            canEdit={canEdit}
-            executionTarget={executionTarget}
-            view={scopeView}
-          />
+          <AgentEnvironment agentId={agentId} executionTarget={executionTarget} view={scopeView} />
         )}
       </Flexbox>
     </Flexbox>
