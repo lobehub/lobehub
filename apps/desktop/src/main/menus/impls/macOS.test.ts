@@ -275,7 +275,7 @@ describe('MacOSMenu', () => {
       const template = (Menu.buildFromTemplate as any).mock.calls[0][0];
       const appMenu = template[0];
       const checkUpdatesItem = appMenu.submenu.find(
-        (item: any) => item.label === 'Check for updates...',
+        (item: any) => item.label === 'Check for Updates…',
       );
 
       expect(checkUpdatesItem).toBeDefined();
@@ -288,7 +288,7 @@ describe('MacOSMenu', () => {
 
       const template = (Menu.buildFromTemplate as any).mock.calls[0][0];
       const appMenu = template[0];
-      const preferencesItem = appMenu.submenu.find((item: any) => item.label === 'Preferences...');
+      const preferencesItem = appMenu.submenu.find((item: any) => item.label === 'Settings…');
 
       expect(preferencesItem).toBeDefined();
       await preferencesItem.click();
@@ -385,7 +385,7 @@ describe('MacOSMenu', () => {
 
       const template = (Menu.buildFromTemplate as any).mock.calls[0][0];
       const appMenu = template[0];
-      const preferencesItem = appMenu.submenu.find((item: any) => item.label === 'Preferences...');
+      const preferencesItem = appMenu.submenu.find((item: any) => item.label === 'Settings…');
 
       expect(preferencesItem.accelerator).toBe('Command+,');
     });

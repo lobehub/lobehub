@@ -37,11 +37,11 @@ const createMockApp = () => {
   const mockT = vi.fn((key: string, params?: any) => {
     const translations: Record<string, string> = {
       'file.title': 'File',
-      'file.preferences': 'Preferences',
+      'file.preferences': 'Settings',
       'file.quit': 'Quit',
-      'common.checkUpdates': 'Check for Updates',
-      'common.restartToUpdate': 'Restart to update',
-      'common.updateUnsupported': 'Download latest version...',
+      'common.checkUpdates': 'Check for Updates…',
+      'common.restartToUpdate': 'Restart to Update',
+      'common.updateUnsupported': 'Download Latest Version',
       'window.close': 'Close',
       'window.minimize': 'Minimize',
       'window.title': 'Window',
@@ -297,7 +297,7 @@ describe('LinuxMenu', () => {
 
       const template = (Menu.buildFromTemplate as any).mock.calls[0][0];
       const fileMenu = template.find((item: any) => item.label === 'File');
-      const preferencesItem = fileMenu.submenu.find((item: any) => item.label === 'Preferences');
+      const preferencesItem = fileMenu.submenu.find((item: any) => item.label === 'Settings');
 
       expect(preferencesItem).toBeDefined();
       preferencesItem.click();
@@ -312,7 +312,7 @@ describe('LinuxMenu', () => {
       const template = (Menu.buildFromTemplate as any).mock.calls[0][0];
       const fileMenu = template.find((item: any) => item.label === 'File');
       const checkUpdatesItem = fileMenu.submenu.find(
-        (item: any) => item.label === 'Check for Updates',
+        (item: any) => item.label === 'Check for Updates…',
       );
 
       expect(checkUpdatesItem).toBeDefined();
@@ -329,7 +329,7 @@ describe('LinuxMenu', () => {
 
       const template = (Menu.buildFromTemplate as any).mock.calls.at(-1)[0];
       const fileMenu = template.find((item: any) => item.label === 'File');
-      const item = fileMenu.submenu.find((entry: any) => entry.label === 'Restart to update');
+      const item = fileMenu.submenu.find((entry: any) => entry.label === 'Restart to Update');
 
       expect(item).toBeDefined();
       item.click();
@@ -347,7 +347,7 @@ describe('LinuxMenu', () => {
 
       const template = (Menu.buildFromTemplate as any).mock.calls.at(-1)[0];
       const fileMenu = template.find((item: any) => item.label === 'File');
-      const item = fileMenu.submenu.find((entry: any) => entry.label === 'Check for Updates');
+      const item = fileMenu.submenu.find((entry: any) => entry.label === 'Check for Updates…');
 
       expect(item).toBeDefined();
       expect(item.enabled).not.toBe(false);
@@ -363,7 +363,7 @@ describe('LinuxMenu', () => {
       const template = (Menu.buildFromTemplate as any).mock.calls.at(-1)[0];
       const fileMenu = template.find((item: any) => item.label === 'File');
 
-      expect(fileMenu.submenu.find((entry: any) => entry.label === 'Check for Updates')).toBe(
+      expect(fileMenu.submenu.find((entry: any) => entry.label === 'Check for Updates…')).toBe(
         undefined,
       );
     });
@@ -374,9 +374,7 @@ describe('LinuxMenu', () => {
 
       const template = (Menu.buildFromTemplate as any).mock.calls.at(-1)[0];
       const fileMenu = template.find((item: any) => item.label === 'File');
-      const item = fileMenu.submenu.find(
-        (entry: any) => entry.label === 'Download latest version...',
-      );
+      const item = fileMenu.submenu.find((entry: any) => entry.label === 'Download Latest Version');
 
       expect(item).toBeDefined();
       item.click();
