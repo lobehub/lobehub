@@ -120,12 +120,16 @@ describe('Docker startup migrations', () => {
 });
 
 describe('Docker stop signals', () => {
-  it.each(['SIGTERM', 'SIGINT'])('forwards %s to the running child process', async (signal) => {
-    const result = await launch({ DATABASE_DRIVER: 'node' }, undefined, signal);
-    expect(result.signals).toEqual([
-      ['/app/docker.cjs', signal],
-      ['/app/dist/standalone.js', signal],
-    ]);
+  it.each(['SIGTERM', 'SIGINT'])('forwards %s to the running server', async (signal) => {
+    const result = await launch({}, undefined, signal);
+    expect(result.signals).toEqual([['/app/dist/standalone.js', signal]]);
     expect(result.launcherProcess.listenerCount(signal)).toBe(0);
+  });
+
+  it('finishes the database migration and exits without starting the server', async () => {
+    const result = await launch({ DATABASE_DRIVER: 'node' }, undefined, 'SIGTERM');
+    expect(result.commands).toEqual([['/bin/node', '/app/docker.cjs']]);
+    expect(result.signals).toEqual([]);
+    expect(result.exits).toEqual([0]);
   });
 });

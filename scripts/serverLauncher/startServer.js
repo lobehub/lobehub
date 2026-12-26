@@ -120,6 +120,8 @@ ${protocol} ${ip} ${port} ${user} ${pass}
   console.log('-------------------------------------');
 };
 
+let stopRequested = false;
+
 // Function to execute a script with child process spawn
 const runScript = (scriptPath, useProxy = false, args = []) => {
   const command = useProxy
@@ -129,7 +131,11 @@ const runScript = (scriptPath, useProxy = false, args = []) => {
     const child = spawn(command.shift(), command, { stdio: 'inherit' });
 
     // In the container the launcher is PID 1, so `docker stop` signals only the launcher.
-    const forwardSignal = (signal) => child.kill(signal);
+    // The database migration is left to finish: interrupting it can leave a new database half migrated.
+    const forwardSignal = (signal) => {
+      stopRequested = true;
+      if (scriptPath !== DB_MIGRATION_SCRIPT_PATH) child.kill(signal);
+    };
     process.on('SIGTERM', forwardSignal);
     process.on('SIGINT', forwardSignal);
 
@@ -287,6 +293,9 @@ const runServer = async () => {
       }
     }
   }
+
+  // Asked to stop during the migration: exit now that it is done, without starting the server.
+  if (stopRequested) process.exit(0);
 
   /** Search indexes must be ready before the application can accept requests. */
   if (migrateElasticsearch) {
