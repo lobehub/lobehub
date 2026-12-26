@@ -46,6 +46,7 @@ import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 import type { PhaseTimer } from '@/server/utils/phaseTimer';
 
 import type { RuntimePromptContext } from '../context';
+import { attachedFiles, listHiddenAttachments } from './attachedFiles';
 import {
   resolveServerCallLlmContextHints,
   type ServerCallLlmContextHints,
@@ -290,6 +291,12 @@ export const buildServerCallLlmContext = async ({
         ...(runTopicLoader && { topic: runTopicLoader }),
       })));
   if (executionBinding) state.binding = { ...state.binding, executionBinding };
+  const hiddenFileIds = await listHiddenAttachments(
+    ctx,
+    state,
+    (agentConfig.files ?? []).flatMap((file: { id?: string | null }) => (file.id ? [file.id] : [])),
+    agentId,
+  );
   const contextEngineInput = {
     ...(replayContext && {
       contextReplay: {
@@ -374,24 +381,7 @@ export const buildServerCallLlmContext = async ({
     knowledge: {
       // A mount the caller cannot see comes back with a null id. Its empty source id would be
       // judged revoked by context replay and reset the history on every turn.
-      fileContents: agentConfig.files
-        ?.filter(
-          (file: { enabled?: boolean | null; id?: string | null }) =>
-            file.enabled === true && !!file.id,
-        )
-        .map(
-          (file: {
-            content?: string | null;
-            id?: string;
-            name?: string;
-            originalCharCount?: number;
-          }) => ({
-            content: file.content ?? '',
-            fileId: file.id ?? '',
-            filename: file.name ?? '',
-            originalChars: file.originalCharCount,
-          }),
-        ),
+      fileContents: attachedFiles(agentConfig.files, hiddenFileIds),
       knowledgeBases: agentConfig.knowledgeBases
         ?.filter(
           (knowledgeBase: { enabled?: boolean | null; id?: string | null }) =>
