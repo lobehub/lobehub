@@ -29,19 +29,20 @@ const apiResourceServer = (): Record<string, BusinessResourceServer> => {
   return { [url]: { audience: url, paths: [API_V1_PATH] } };
 };
 
-const isMcpAddress = (indicator: string) =>
-  URL.canParse(indicator) && new URL(indicator).pathname === MCP_PATH;
+const isAddressOf = (path: string) => (indicator: string) =>
+  URL.canParse(indicator) && new URL(indicator).pathname === path;
 
 /**
  * The REST API, the MCP endpoint and the deployment's own resources, by resource indicator. Clients
- * know the MCP endpoint by one address, so one that a deployment names takes the place of the usual
- * one. `go/oidc/provider/builtin.go` has the same rule.
+ * know the first two by one address each, so one that a deployment names takes the place of the
+ * usual one. `go/oidc/provider/builtin.go` has the same rule.
  */
 const resourceServers = (): Record<string, BusinessResourceServer> => {
   const own = businessResourceServers();
+  const names = (path: string) => Object.keys(own).some(isAddressOf(path));
   return {
-    ...apiResourceServer(),
-    ...(!Object.keys(own).some(isMcpAddress) && mcpResourceServer()),
+    ...(!names(API_V1_PATH) && apiResourceServer()),
+    ...(!names(MCP_PATH) && mcpResourceServer()),
     ...own,
   };
 };
@@ -66,16 +67,11 @@ export const isApi = (indicator: string) =>
   indicator === API_AUDIENCE || (!!businessResourceFor(indicator) && !isOpened(indicator));
 
 /**
- * The origin under which the client that asked this host knows the REST API. A client only trusts
- * metadata of the address it has used. Hosts that are not registered get the deployment's own.
+ * The origin of the REST API. The issuer knows the API by this address only, so whoever asks at
+ * another host of the deployment is told this one, too.
  */
-export const apiOriginFor = (host: string): string => {
-  const known = Object.keys(resourceServers())
-    .filter((it) => URL.canParse(it))
-    .map((it) => new URL(it))
-    .find((it) => it.host === host && it.pathname === API_V1_PATH);
-  return known?.origin ?? oidcIssuerOrigin();
-};
+export const apiOrigin = (): string =>
+  new URL(Object.keys(resourceServers()).find(isAddressOf(API_V1_PATH))!).origin;
 
 /**
  * Whether a token with this audience may be used on this request. Tokens for a resource of its own
