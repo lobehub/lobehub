@@ -10,6 +10,7 @@ import type { BusinessAgentProfileTabItem } from '@/business/client/hooks/useBus
 export type BuiltinAgentProfileTab =
   | 'automations'
   | 'channel'
+  | 'character'
   | 'credentials'
   | 'deliveries'
   | 'engine'
@@ -54,7 +55,7 @@ export const buildAgentProfileTabPath = (agentId: string, tab: AgentProfileTab) 
   urlJoin('/agent', agentId, tab);
 
 const PROFILE_SEGMENTS = [
-  'profile|instruction|knowledge(?:/documents)?|engine|environment|tools|skills|credentials|opening|graph|inbox',
+  'profile|character|instruction|knowledge(?:/documents)?|engine|environment|tools|skills|credentials|opening|graph|inbox',
   'mail(?:/[^/]+)?|channel(?:/[^/]+)?|automations|webhook|self-evolving(?:/[^/]+)*',
   'deliveries|statistics|permission|share',
   ...businessAgentProfileTabs,
@@ -91,6 +92,7 @@ export const buildAgentProfileTabOptions = ({
   active,
   automationsSupported = false,
   canConfigure,
+  characterSupported = false,
   deliveriesSupported = false,
   graphSupported = false,
   hosted = false,
@@ -108,6 +110,8 @@ export const buildAgentProfileTabOptions = ({
   /** Inbound webhooks are switched on for this member (`webhook`). */
   automationsSupported?: boolean;
   canConfigure: boolean;
+  /** This surface lists the character card; mobile has its own settings screen. */
+  characterSupported?: boolean;
   /** This deployment records the agent's deliveries and this surface lists them (`deliveries`). */
   deliveriesSupported?: boolean;
   /** The Graph runtime option applies to this agent on this surface (`graph`). */
@@ -139,6 +143,7 @@ export const buildAgentProfileTabOptions = ({
   webhookSupported?: boolean;
 }): AgentProfileTabOption[] => {
   const showProfile = canConfigure || active === 'profile';
+  const showCharacter = (canConfigure && characterSupported) || active === 'character';
   // Pages that edit the agent configuration share the Profile access gate.
   const showEngine = canConfigure || active === 'engine';
   const showKnowledge = (canConfigure && !heterogeneous) || active === 'knowledge';
@@ -180,6 +185,7 @@ export const buildAgentProfileTabOptions = ({
 
   return [
     showProfile ? { label: labels.profile, value: 'profile' as const } : null,
+    showCharacter ? { label: labels.character, value: 'character' as const } : null,
     showInstruction ? { label: labels.instruction, value: 'instruction' as const } : null,
     showKnowledge ? { label: labels.knowledge, value: 'knowledge' as const } : null,
     showOpening ? { label: labels.opening, value: 'opening' as const } : null,
@@ -223,7 +229,7 @@ const AGENT_PROFILE_TAB_GROUPS: {
   tabs: BuiltinAgentProfileTab[];
 }[] = [
   { key: 'profile', tabs: ['profile'] },
-  { key: 'shape', tabs: ['instruction', 'knowledge', 'opening'] },
+  { key: 'shape', tabs: ['character', 'instruction', 'knowledge', 'opening'] },
   { key: 'setup', tabs: ['engine', 'environment', 'tools', 'skills', 'credentials'] },
   { key: 'connections', tabs: ['inbox', 'mail', 'channel'] },
   { key: 'advanced', tabs: ['automations', 'webhook', 'graph'] },

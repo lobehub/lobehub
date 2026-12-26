@@ -58,6 +58,7 @@ export default {
   'navigation.newChat': 'New chat',
   'navigation.noPages': 'No pages yet',
   'navigation.onboarding': 'Onboarding',
+  'navigation.character': 'Character card',
   'navigation.opening': 'Opening settings',
   'navigation.page': 'Page',
   'navigation.pages': 'Pages',

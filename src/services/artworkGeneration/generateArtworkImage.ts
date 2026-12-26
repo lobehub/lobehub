@@ -60,7 +60,8 @@ const pollGeneratedImageUrl = async (
 
 export interface GenerateArtworkImageOptions {
   buildPrompt: (references: AttachedArtworkReferences) => string;
-  composition?: AgentArtworkComposition;
+  /** `sheet` is the landscape character sheet; the others are single figures. */
+  composition?: AgentArtworkComposition | 'sheet';
   kind: AgentArtworkKind;
   /**
    * Fires as soon as the remote generation exists, so a caller that owns the
@@ -93,7 +94,9 @@ export const generateArtworkImage = async ({
   topicTitle,
 }: GenerateArtworkImageOptions): Promise<string> => {
   const enabledImageModelList = aiProviderSelectors.enabledImageModelList(getAiInfraStoreState());
-  const selection = selectAgentArtworkModel(enabledImageModelList);
+  const selection = selectAgentArtworkModel(enabledImageModelList, {
+    sheet: composition === 'sheet',
+  });
   if (!selection) throw new Error('No image generation model is available');
 
   const { model, provider } = selection;
@@ -113,16 +116,30 @@ export const generateArtworkImage = async ({
   const preferredSizes =
     kind === 'background'
       ? ['2048x1152', '1536x1024', '3840x2160']
-      : composition === 'fullBody'
-        ? ['1024x1536', '2048x3072', '1440x2560', '2160x3840']
-        : ['1024x1024', '2048x2048'];
+      : composition === 'sheet'
+        ? ['1536x1024', '3072x2048']
+        : composition === 'fullBody'
+          ? ['1024x1536', '2048x3072', '1440x2560', '2160x3840']
+          : ['1024x1024', '2048x2048'];
   const size = preferredSizes.find((item) => supportedSizes?.includes(item));
   const generationTopicId = await generationTopicService.createTopic(
     'image',
     'private',
     topicTitle,
   );
-  const aspectRatio = kind === 'background' ? '16:9' : composition === 'fullBody' ? '3:4' : '1:1';
+  const supportedRatios =
+    model.parameters && 'aspectRatio' in model.parameters
+      ? model.parameters.aspectRatio?.enum
+      : undefined;
+  const sheetRatio = supportedRatios && !supportedRatios.includes('3:2') ? '4:3' : '3:2';
+  const aspectRatio =
+    kind === 'background'
+      ? '16:9'
+      : composition === 'sheet'
+        ? sheetRatio
+        : composition === 'fullBody'
+          ? '3:4'
+          : '1:1';
   const params = {
     ...(model.parameters && 'aspectRatio' in model.parameters ? { aspectRatio } : {}),
     ...(imageUrls ? { imageUrls } : {}),

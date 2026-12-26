@@ -48,6 +48,15 @@ export const AGENT_GENDERS = ['female', 'male', 'neutral'] as const;
 
 export type AgentGender = (typeof AGENT_GENDERS)[number];
 
+/** One captioned detail of the character sheet: a habit, or an object it always carries. */
+export interface AgentCharacterNote {
+  description: string;
+  title: string;
+}
+
+/** Notes sit side by side under the sheet, which has room for this many. */
+export const AGENT_CHARACTER_NOTE_COUNT = 4;
+
 /**
  * Who an agent *is*: the character sheet a user shapes and the artwork that
  * depicts it. One bag rather than a column per trait — none of this is ever a
@@ -76,6 +85,15 @@ export interface AgentProfile {
    * studio's own preset ids; the studio narrows the string it reads back.
    */
   artworkStyle?: string;
+  /** The line this character always says; the quote on its character card. */
+  catchphrase?: string;
+  /** Habits and props, captioned under the character sheet. */
+  characterNotes?: AgentCharacterNote[];
+  /**
+   * Landscape character sheet: the same character from several angles, its
+   * expressions, props and palette on one paper-coloured image.
+   */
+  characterSheet?: string;
   /**
    * Head-to-toe artwork of the same character as the agent's avatar, stored as
    * a transparent PNG so large surfaces can composite it over their own

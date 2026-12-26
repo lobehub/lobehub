@@ -1,4 +1,5 @@
 export * from './abstractChunk';
+export * from './agentCharacterCard';
 export * from './agentSignal/analyzeIntent';
 export * from './agentSignal/selfEvolution';
 export * from './answerWithContext';

@@ -10,6 +10,7 @@ import {
   CpuIcon,
   DnaIcon,
   GitBranchIcon,
+  IdCardIcon,
   InboxIcon,
   KeyRoundIcon,
   LibraryBigIcon,
@@ -49,6 +50,7 @@ import Agent from './Header/Agent';
 const TAB_ICONS: Record<BuiltinAgentProfileTab, LucideIcon> = {
   'automations': ZapIcon,
   'channel': RadioTowerIcon,
+  'character': IdCardIcon,
   'credentials': KeyRoundIcon,
   'deliveries': PackageCheckIcon,
   'engine': CpuIcon,

@@ -57,6 +57,7 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
   const agentGraphSupported = useAgentGraphSupported();
   const graphSupported = agentGraphSupported && !isMobileSurface();
   const openingSupported = !isMobileSurface();
+  const characterSupported = !isMobileSurface();
   const permissionSupported = hasActiveWorkspace && !isMobileSurface();
   const deliveriesSupported = useAgentDeliveriesSupported(agentId) && !isMobileSurface();
 
@@ -72,6 +73,7 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
         active,
         automationsSupported: webhookSupported,
         canConfigure,
+        characterSupported,
         deliveriesSupported,
         graphSupported,
         hosted: isHosted,
@@ -79,6 +81,7 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
         labels: {
           'automations': t('tab.automations'),
           'channel': t('tab.integration'),
+          'character': t('agentTab.character', { ns: 'setting' }),
           'credentials': t('creds.agent.title', { ns: 'setting' }),
           'deliveries': t('tab.deliveries'),
           'engine': t('tab.engine'),
@@ -113,6 +116,7 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
       active,
       canConfigure,
       canManageShare,
+      characterSupported,
       deliveriesSupported,
       graphSupported,
       instructionSupported,
