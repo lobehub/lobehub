@@ -77,6 +77,7 @@ export { LobeMoonshotAI } from './providers/moonshot';
 export { isKimiAlwaysPreserveThinkingModel } from './providers/moonshot/modelId';
 export { LobeNebiusAI } from './providers/nebius';
 export { LobeNewAPIAI } from './providers/newapi';
+export { LobeNodecodeAI } from './providers/nodecode';
 export { LobeOllamaAI } from './providers/ollama';
 export { LobeOllamaCloudAI } from './providers/ollamacloud';
 export { LobeOpenAI } from './providers/openai';
