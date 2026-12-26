@@ -101,24 +101,19 @@ export const fetchMarketUserInfo = async (
     return null;
   }
 
-  let response: Response;
   try {
     // The public origin: the userinfo request belongs to the Market sign-in.
-    response = await fetch(`${getMarketPublicBaseUrl()}/lobehub-oidc/userinfo`, {
+    const response = await fetch(`${getMarketPublicBaseUrl()}/lobehub-oidc/userinfo`, {
       headers,
       method: 'GET',
     });
     if (response.ok) return (await response.json()) as MarketUserInfo;
-  } catch (error) {
-    log('Error fetching Market user info: %O', error);
-    return null;
-  }
 
-  log('Failed to fetch Market user info: %s %s', response.status, response.statusText);
-  if (response.status === 503) {
-    throw new TrustedClientUnavailableError(
-      new MarketAPIError(response.status, response.statusText),
-    );
+    log('Failed to fetch Market user info: %s %s', response.status, response.statusText);
+    // The Market does not know the user. Anything else is no answer.
+    if ([401, 403, 404].includes(response.status)) return null;
+    throw new MarketAPIError(response.status, response.statusText);
+  } catch (error) {
+    throw new TrustedClientUnavailableError(error);
   }
-  return null;
 };

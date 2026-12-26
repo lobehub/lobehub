@@ -44,6 +44,12 @@ const needsGitHubCheckout = (command: unknown): boolean =>
     return (group === 'repo' && action === 'clone') || (group === 'pr' && action === 'checkout');
   });
 
+/**
+ * One executor can live for a whole `/api/agent/run` invocation, longer than the user's own Market
+ * access token, which another request may have renewed. Rebuild the MarketService to read it again.
+ */
+const MARKET_SERVICE_MAX_AGE_MS = 4 * 60 * 1000;
+
 /** Market's 401 code for a trusted-client token it refuses (expired, skewed, …). */
 const INVALID_TRUST_TOKEN = 'invalid_trust_token';
 
@@ -99,7 +105,7 @@ const collectRuntimeApiNames = (runtime: Record<string, any>): string[] => {
 export class BuiltinToolsExecutor implements IToolExecutor {
   private db: LobeChatDatabase;
   private userId: string;
-  private _marketService?: MarketService;
+  private _marketService?: { createdAt: number; service: MarketService };
 
   constructor(db: LobeChatDatabase, userId: string) {
     this.db = db;
@@ -107,8 +113,12 @@ export class BuiltinToolsExecutor implements IToolExecutor {
   }
 
   private async getMarketService({ fresh }: { fresh?: boolean } = {}): Promise<MarketService> {
-    // Safe to keep: the service gets a trusted client token for each request.
-    if (!fresh && this._marketService) return this._marketService;
+    if (
+      !fresh &&
+      this._marketService &&
+      Date.now() - this._marketService.createdAt < MARKET_SERVICE_MAX_AGE_MS
+    )
+      return this._marketService.service;
 
     let accessToken: string | undefined;
     try {
@@ -119,11 +129,12 @@ export class BuiltinToolsExecutor implements IToolExecutor {
       // non-fatal — MarketService will fall back to trustedClientToken
     }
 
-    this._marketService = new MarketService({
+    const service = new MarketService({
       accessToken,
       userInfo: { userId: this.userId },
     });
-    return this._marketService;
+    this._marketService = { createdAt: Date.now(), service };
+    return service;
   }
 
   async execute(

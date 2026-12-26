@@ -88,8 +88,8 @@ describe('fetchMarketUserInfo', () => {
     expect(await fetchMarketUserInfo(identity)).toEqual({ accountId: 7, sub: 'user-1' });
   });
 
-  it('returns null when the Market does not accept the user', async () => {
-    answer(401);
+  it.each([401, 403, 404])('returns null when the Market answers %i', async (status) => {
+    answer(status);
 
     expect(await fetchMarketUserInfo(identity)).toBeNull();
   });
@@ -100,7 +100,14 @@ describe('fetchMarketUserInfo', () => {
   });
 
   it('fails instead of returning null when nobody can say who the user is', async () => {
-    answer(503);
+    for (const status of [429, 500, 502, 503, 504]) {
+      answer(status);
+      await expect(fetchMarketUserInfo(identity)).rejects.toBeInstanceOf(
+        TrustedClientUnavailableError,
+      );
+    }
+
+    fetchMock.mockRejectedValue(new TypeError('fetch failed'));
     await expect(fetchMarketUserInfo(identity)).rejects.toBeInstanceOf(
       TrustedClientUnavailableError,
     );
