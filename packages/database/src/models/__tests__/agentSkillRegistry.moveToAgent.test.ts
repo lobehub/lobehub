@@ -491,6 +491,54 @@ describe('moveToAgent in a workspace', () => {
   });
 });
 
+describe('checkMoveToAgent', () => {
+  const librarySkill = { identifier: MARKET_ID, name: 'papercraft', userId };
+
+  it('reports nothing while no other agent uses the skill', async () => {
+    await install();
+
+    expect(await registry.checkMoveToAgent(agentA, librarySkill, 'private')).toBeUndefined();
+  });
+
+  it('reports the agent that still uses it', async () => {
+    const skill = await install();
+    await registry.bind({ agentId: agentB, skillId: skill.id });
+
+    expect(await registry.checkMoveToAgent(agentA, librarySkill, 'private')).toMatchObject({
+      agents: [{ id: agentB }],
+      hidden: 0,
+      kind: 'in-use',
+    });
+  });
+
+  it('reports a skill of the same name already on the agent, whatever its case', async () => {
+    await install();
+    await registry.createOwned({
+      agentId: agentA,
+      content: 'mine',
+      description: 'd',
+      identifier: 'agent-skills:PaperCraft',
+      manifest: { description: 'd', name: 'PaperCraft' },
+      name: 'PaperCraft',
+      resources: {},
+      visibility: 'private',
+    });
+
+    expect(await registry.checkMoveToAgent(agentA, librarySkill, 'private')).toEqual({
+      kind: 'name-taken',
+    });
+  });
+
+  it('reports a private move of another member’s skill in a workspace', async () => {
+    const theirs = { identifier: MARKET_ID, name: 'papercraft', userId: memberId };
+
+    expect(await inWorkspace().checkMoveToAgent(agentA, theirs, 'private')).toEqual({
+      kind: 'other-member',
+    });
+    expect(await inWorkspace().checkMoveToAgent(agentA, theirs, 'public')).toBeUndefined();
+  });
+});
+
 describe('promoteToLibrary', () => {
   it('turns a skill the agent wrote on for it, and leaves an off switch off', async () => {
     const own = (name: string) =>

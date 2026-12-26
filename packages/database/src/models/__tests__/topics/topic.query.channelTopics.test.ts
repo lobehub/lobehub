@@ -212,6 +212,9 @@ describe('TopicModel.query with Channel topics', () => {
 
     expect((await topicOf(ownerId))?.id).toBe('run-guest');
     expect(await messagesOf(ownerId)).toEqual(['msg-guest']);
+    expect(
+      await new MessageModel(serverDB, ownerId, workspaceId).findReadableGuestRunMessageIds([]),
+    ).toEqual([]);
     const page = await new MessageModel(serverDB, ownerId, workspaceId, undefined, {
       includeShareVisitor: true,
     }).queryTopicMessagesByCursor({ topicId: 'run-guest' });
