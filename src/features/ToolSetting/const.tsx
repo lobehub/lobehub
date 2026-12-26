@@ -16,6 +16,7 @@ const CHANNEL_DISPLAY_NAME: Record<string, string> = {
   bocha: 'Bocha',
   brave: 'Brave',
   browserless: 'Browserless',
+  context: 'Context.dev',
   deepseek: 'DeepSeek',
   exa: 'Exa',
   firecrawl: 'Firecrawl',

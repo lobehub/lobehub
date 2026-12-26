@@ -49,6 +49,7 @@ describe('searchRouter', () => {
 
       const allImpls = [
         'browserless',
+        'context',
         'exa',
         'firecrawl',
         'jina',
