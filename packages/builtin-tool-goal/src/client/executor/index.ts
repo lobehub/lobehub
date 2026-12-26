@@ -75,6 +75,8 @@ class GoalExecutor extends BaseExecutor<typeof GoalApiName> {
         problemDescription: params.instruction,
         requirement: buildGoalRequirement(params.name, criteria, params.instruction),
         title: params.name,
+        // The goal page opens this conversation by default.
+        topicId: ctx.topicId ?? undefined,
       });
 
       return await this.reportCreatedGoal(graph, criteria.length, params.name);

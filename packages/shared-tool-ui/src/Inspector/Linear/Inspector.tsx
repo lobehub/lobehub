@@ -1,93 +1,22 @@
 'use client';
 
 import type { BuiltinInspector, BuiltinInspectorProps } from '@lobechat/types';
-import { cx } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { CornerLeftUp } from 'lucide-react';
 import { memo } from 'react';
 
-import { inspectorTextStyles, shinyTextStyles } from '../../styles';
+import { InspectorRow } from '../../components/InspectorRow';
 import { capitalize, type ParsedTool, parseToolName } from './labels';
 
 const styles = stylex.create({
-  chip: {
-    overflow: 'hidden',
-    display: 'inline-flex',
-    flexShrink: 1,
-    alignItems: 'stretch',
-    minWidth: '0',
-    marginInlineStart: '6px',
-    borderRadius: '999px',
-    fontSize: '12px',
-    lineHeight: '18px',
-    backgroundColor: cssVar.colorFillTertiary,
-    backgroundImage: 'none',
-  },
-  chipAction: {
-    flexShrink: 0,
-    paddingBlock: '2px',
-    paddingInline: '10px',
-    color: cssVar.colorText,
-  },
-  chipDivider: {
-    flexShrink: 0,
-    alignSelf: 'stretch',
-    width: '1px',
-    backgroundColor: cssVar.colorBorderSecondary,
-    backgroundImage: 'none',
-  },
-  chipIcon: { flexShrink: 0, color: cssVar.colorTextDescription },
-  chipKey: { color: cssVar.colorTextDescription },
-  chipValue: {
-    overflow: 'hidden',
-    display: 'inline-flex',
-    flexShrink: 1,
-    gap: '4px',
-    alignItems: 'center',
-    minWidth: '0',
-    paddingBlock: '2px',
-    paddingInline: '10px',
-    fontFamily: cssVar.fontFamilyCode,
-    color: cssVar.colorText,
-  },
-  chipValueText: {
-    overflow: 'hidden',
-    minWidth: '0',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  },
-  icon: { flexShrink: 0, marginInlineEnd: '6px', color: cssVar.colorTextDescription },
-  parentBadge: {
-    display: 'inline-flex',
-    flexShrink: 0,
-    gap: '4px',
-    alignItems: 'center',
-    marginInlineStart: '6px',
-    paddingBlock: '2px',
-    paddingInline: '8px',
-    borderRadius: '999px',
-    fontFamily: cssVar.fontFamilyCode,
-    fontSize: '12px',
-    color: cssVar.colorText,
-    backgroundColor: cssVar.colorFillQuaternary,
-    backgroundImage: 'none',
-  },
-  parentBadgeIcon: { flexShrink: 0, color: cssVar.colorTextDescription },
-  productPrefix: {
-    flexShrink: 0,
-    marginInlineEnd: '2px',
-    fontWeight: 500,
-    color: cssVar.colorTextSecondary,
-  },
-  root: { fontSize: '13px' },
+  figure: { display: 'inline-flex', gap: '4px', alignItems: 'center' },
 });
 
 const LinearLogomark = memo<{ size?: number | string }>(({ size = '1em' }) => (
   <svg
-    aria-hidden="true"
-    {...stylex.props(styles.icon)}
+    aria-label="Linear"
     height={size}
+    role="img"
     viewBox="0 0 100 100"
     width={size}
     xmlns="http://www.w3.org/2000/svg"
@@ -143,9 +72,15 @@ const PRIORITY_LABEL: Record<number, string> = {
   4: 'Low',
 };
 
+const ParentFigure = memo<{ id: string }>(({ id }) => (
+  <span {...stylex.props(styles.figure)} title={`parent: ${id}`}>
+    <CornerLeftUp size="1em" />
+    {id}
+  </span>
+));
+ParentFigure.displayName = 'LinearParentFigure';
+
 interface Chip {
-  iconType?: 'parent';
-  key?: string;
   value: string;
 }
 
@@ -157,7 +92,7 @@ interface ChipResult {
 const pickPrimaryChip = (parsed: ParsedTool, args: Record<string, unknown>): Chip | null => {
   const { verb } = parsed;
 
-  // Hard cap chip text so very long bodies/queries don't push the rest of the
+  // Hard cap the text so very long bodies/queries don't push the rest of the
   // inspector row off-screen; CSS ellipsis was unreliable at deep flex nesting.
   const PRIMARY_MAX = 60;
   const FILTER_MAX = 40;
@@ -169,40 +104,35 @@ const pickPrimaryChip = (parsed: ParsedTool, args: Record<string, unknown>): Chi
 
   if (verb === 'get' || verb === 'delete') {
     const id = stringArg(args, 'id');
-    if (id) return { key: 'id', value: id };
+    if (id) return { value: id };
   }
 
   if (verb === 'save' || verb === 'create') {
     const id = stringArg(args, 'id');
-    if (id) return { key: 'id', value: id };
+    if (id) return { value: id };
     const title = stringArg(args, 'title') ?? stringArg(args, 'name') ?? stringArg(args, 'body');
     if (title) return { value: truncate(title, PRIMARY_MAX) };
   }
 
   if (verb === 'list') {
     const query = stringArg(args, 'query');
-    if (query) return { key: 'query', value: truncate(query, PRIMARY_MAX) };
+    if (query) return { value: truncate(query, PRIMARY_MAX) };
 
     const filterKeys = ['team', 'project', 'assignee', 'state', 'cycle', 'parentId', 'label'];
     for (const key of filterKeys) {
       const value = stringArg(args, key);
       if (value) {
-        return key === 'parentId'
-          ? { iconType: 'parent', value }
-          : { key, value: truncate(value, FILTER_MAX) };
+        return { value: truncate(value, FILTER_MAX) };
       }
     }
     if (typeof args.priority === 'number') {
-      return {
-        key: 'priority',
-        value: PRIORITY_LABEL[args.priority as number] ?? String(args.priority),
-      };
+      return { value: PRIORITY_LABEL[args.priority as number] ?? String(args.priority) };
     }
   }
 
-  for (const [key, value] of Object.entries(args)) {
+  for (const value of Object.values(args)) {
     if (typeof value === 'string' && value.length > 0) {
-      return { key, value: truncate(value, PRIMARY_MAX) };
+      return { value: truncate(value, PRIMARY_MAX) };
     }
   }
   return null;
@@ -212,7 +142,7 @@ const pickChip = (parsed: ParsedTool, args: Record<string, unknown> | undefined)
   if (!args) return { primary: null };
   const primary = pickPrimaryChip(parsed, args);
   const parentId = stringArg(args, 'parentId');
-  // Skip the secondary badge when parentId is already the primary chip value
+  // Skip the parent when parentId is already the subject
   // (avoid duplicating the same identifier on the row).
   const showParent = parentId && primary?.value !== parentId;
   return { parentId: showParent ? parentId : undefined, primary };
@@ -226,39 +156,13 @@ const LinearInspectorImpl = memo<BuiltinInspectorProps<Record<string, unknown>>>
     const { primary, parentId } = pickChip(parsed, effectiveArgs);
 
     return (
-      <div className={cx(inspectorTextStyles.root, stylex.props(styles.root).className)}>
-        <LinearLogomark />
-        <span
-          className={cx(
-            stylex.props(styles.productPrefix).className,
-            (isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText,
-          )}
-        >
-          Linear
-        </span>
-        <span {...stylex.props(styles.chip)}>
-          <span {...stylex.props(styles.chipAction)}>{label}</span>
-          {primary && (
-            <>
-              <span {...stylex.props(styles.chipDivider)} />
-              <span {...stylex.props(styles.chipValue)}>
-                {primary.iconType === 'parent' ? (
-                  <CornerLeftUp className={stylex.props(styles.chipIcon).className} size="1em" />
-                ) : (
-                  primary.key && <span {...stylex.props(styles.chipKey)}>{primary.key}:</span>
-                )}
-                <span {...stylex.props(styles.chipValueText)}>{primary.value}</span>
-              </span>
-            </>
-          )}
-        </span>
-        {parentId && (
-          <span {...stylex.props(styles.parentBadge)} title={`parent: ${parentId}`}>
-            <CornerLeftUp className={stylex.props(styles.parentBadgeIcon).className} size="1em" />
-            <span>{parentId}</span>
-          </span>
-        )}
-      </div>
+      <InspectorRow
+        active={isArgumentsStreaming || isLoading}
+        icon={<LinearLogomark />}
+        meta={parentId && <ParentFigure id={parentId} />}
+        subject={primary?.value}
+        title={label}
+      />
     );
   },
 );

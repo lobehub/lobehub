@@ -1,17 +1,12 @@
 'use client';
 
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import {
   GitHubInspector,
   LINEAR_TOOL_NAMES,
   LinearInspector,
 } from '@lobechat/shared-tool-ui/inspectors';
-import {
-  highlightTextStyles,
-  inspectorTextStyles,
-  shinyTextStyles,
-} from '@lobechat/shared-tool-ui/styles';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { cx } from '@lobehub/ui';
 import type { ComponentType } from 'react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -81,24 +76,15 @@ const McpToolInspector = memo<BuiltinInspectorProps<CodexMcpToolArgs, CodexMcpTo
       );
     }
 
-    const target = [server, tool].filter(Boolean).join(' > ');
-
-    if (isArgumentsStreaming && !target) {
-      return <div className={cx(inspectorTextStyles.root, shinyTextStyles.shinyText)}>{label}</div>;
-    }
+    const target = [server, tool].filter(Boolean).join('.');
 
     return (
-      <div className={inspectorTextStyles.root}>
-        <span className={cx((isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText)}>
-          {label}
-        </span>
-        {target && (
-          <>
-            <span>: </span>
-            <span className={highlightTextStyles.primary}>{target}</span>
-          </>
-        )}
-      </div>
+      <InspectorRow
+        active={isArgumentsStreaming || isLoading}
+        code={true}
+        subject={target}
+        title={label}
+      />
     );
   },
 );

@@ -1,15 +1,15 @@
 'use client';
 
+import {
+  ToolResult,
+  ToolResultCode,
+  ToolResultEmpty,
+  ToolResultText,
+} from '@lobechat/shared-tool-ui/tool-result';
 import { type BuiltinRenderProps } from '@lobechat/types';
-import { Block, Flexbox, Highlighter, Markdown, Text } from '@lobehub/ui';
-import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
 import type { ReadReferenceParams, ReadReferenceState } from '../../../types';
-
-const styles = stylex.create({
-  container: { overflow: 'hidden', paddingInlineStart: '8px', paddingInlineEnd: '0' },
-});
 
 const getFileExtension = (path: string): string => {
   const parts = path.split('.');
@@ -53,53 +53,26 @@ const ReadReference = memo<BuiltinRenderProps<ReadReferenceParams, ReadReference
 
     if (!path || !content) return null;
 
-    const displayPath = fullPath || path;
-
     const ext = getFileExtension(path);
-    const isMarkdown = ext === 'md' || ext === 'markdown';
-    const isBinary = encoding === 'base64';
+    const label = [fullPath || path, size && formatSize(size)].filter(Boolean).join(' · ');
 
-    const sizeText = size ? formatSize(size) : '';
+    if (encoding === 'base64')
+      return (
+        <ToolResult>
+          <ToolResultEmpty>{label}</ToolResultEmpty>
+        </ToolResult>
+      );
 
     return (
-      <Flexbox className={stylex.props(styles.container).className} gap={8}>
-        <Flexbox horizontal align={'center'} justify={'space-between'}>
-          <Text code ellipsis as={'span'} fontSize={12}>
-            {displayPath}
-          </Text>
-          {sizeText && (
-            <Text code noWrap as={'span'} fontSize={12} type={'secondary'}>
-              {sizeText}
-            </Text>
-          )}
-        </Flexbox>
-
-        {isBinary ? (
-          <Block padding={12} variant={'outlined'}>
-            <Text fontSize={12} type={'secondary'}>
-              Binary file ({sizeText})
-            </Text>
-          </Block>
-        ) : isMarkdown ? (
-          <Block padding={12} variant={'outlined'}>
-            <Markdown style={{ overflow: 'unset' }} variant={'chat'}>
-              {content}
-            </Markdown>
-          </Block>
+      <ToolResult>
+        {ext === 'md' || ext === 'markdown' ? (
+          <ToolResultText label={label}>{content}</ToolResultText>
         ) : (
-          <Block padding={8} variant={'outlined'}>
-            <Highlighter
-              showLanguage
-              wrap
-              language={getLanguage(ext)}
-              style={{ maxHeight: 400, overflow: 'auto' }}
-              variant={'borderless'}
-            >
-              {content}
-            </Highlighter>
-          </Block>
+          <ToolResultCode label={label} language={getLanguage(ext)}>
+            {content}
+          </ToolResultCode>
         )}
-      </Flexbox>
+      </ToolResult>
     );
   },
 );
