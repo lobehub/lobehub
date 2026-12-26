@@ -14,18 +14,12 @@ tags:
 
 # Use LobeHub from Claude Code, Cursor and Codex (MCP)
 
-<Callout type="info">
-  **Coming soon** ([#25767](https://github.com/lobehub/lobehub/pull/25767)). The MCP server is not
-  on LobeHub Cloud yet, so `https://mcp.lobehub.com/mcp` does not work as described here until then.
-</Callout>
+**LobeHub is an MCP server.** Any client that speaks the [Model Context Protocol](https://modelcontextprotocol.io) over Streamable HTTP — Claude Code, Cursor, Codex and others — can connect to it and work with your LobeHub Agents, conversations and files. The URL depends on where your LobeHub runs:
 
-**LobeHub is an MCP server.** Any client that speaks the [Model Context Protocol](https://modelcontextprotocol.io) over Streamable HTTP — Claude Code, Cursor, Codex and others — can connect to it and work with your LobeHub Agents, conversations and files:
+- **LobeHub Cloud**: `https://mcp.lobehub.com/mcp`
+- **Self-hosted**: `https://<your-domain>/mcp`. It needs a version that includes [#25767](https://github.com/lobehub/lobehub/pull/25767).
 
-```plaintext
-https://mcp.lobehub.com/mcp
-```
-
-For a self-hosted deployment, use your own domain: `https://<your-domain>/mcp`.
+The examples below use the Cloud URL; for a self-hosted deployment, replace it with your own.
 
 ## Create an API Key
 
