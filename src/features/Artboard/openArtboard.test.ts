@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { artboardOpensInPanel, openArtboard } from './openArtboard';
+import { artboardActions, useArtboardStore } from './store';
 
 const mocks = vi.hoisted(() => ({
   fullscreen: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock('./loadArtboardTool', () => ({ loadArtboardTool: vi.fn() }));
 vi.mock('./useArtboardFeature', () => ({ isArtboardEnabled: () => true }));
 
 afterEach(() => {
+  artboardActions.reset();
   vi.clearAllMocks();
   window.history.replaceState(null, '', '/');
 });
@@ -73,6 +75,18 @@ describe('openArtboard', () => {
     expect(mocks.portal).toHaveBeenCalledWith('art_1');
     expect(mocks.fullscreen).not.toHaveBeenCalled();
     expect(mocks.panel).not.toHaveBeenCalled();
+  });
+
+  it('remembers the board a link asks for before it opens the artboard', async () => {
+    window.history.replaceState(null, '', '/channel/chn_1');
+    mocks.get.mockResolvedValue({ artboard: { id: 'art_1', topicId: 'tpc_1' } });
+    mocks.portal.mockImplementationOnce(() =>
+      expect(useArtboardStore.getState().requested).toEqual({ artboardId: 'art_1', boardId: 'b1' }),
+    );
+
+    await openArtboard('art_1', { boardId: 'b1', portal: true });
+
+    expect(mocks.portal).toHaveBeenCalledWith('art_1');
   });
 
   it('still prefers the working sidebar of the conversation the board belongs to', async () => {
