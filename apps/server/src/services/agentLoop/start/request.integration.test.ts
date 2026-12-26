@@ -22,8 +22,10 @@ import { TopicDocumentModel } from '@/database/models/topicDocument';
 import {
   agentOperations,
   agents,
+  agentsFiles,
   agentShares,
   aiProviders,
+  documents,
   files,
   messagePlugins,
   messages,
@@ -1157,6 +1159,63 @@ describe('what changes without a call', () => {
     vi.mocked(redisService.agentRunContext.get).mockResolvedValue(contexts('Page 2'));
     const patch = await lookedAt(turn, asked);
     expect(patch!.input).toEqual({ additionalContexts: contexts('Page 2') });
+    expect(await lookedAt(after(turn, patch), asked)).toBeUndefined();
+  });
+
+  const attachPrivately = async (isDirectMessage: boolean) => {
+    const model = new AgentDocumentModel(db, userId);
+    const ids = ['one', 'two'].map((name) => `file_start_request_${name}`);
+    const bindings: string[] = [];
+    for (const fileId of ids) {
+      const documentId = fileId.replace('file', 'docs');
+      const file = { fileType: 'text/plain', userId };
+      await db.insert(files).values({ ...file, id: fileId, name: fileId, size: 1, url: fileId });
+      await db.insert(documents).values({
+        ...file,
+        content: `Secret of ${fileId}`,
+        fileId,
+        id: documentId,
+        source: fileId,
+        sourceType: 'file',
+        totalCharCount: 1,
+        totalLineCount: 1,
+      });
+      await db.insert(agentsFiles).values({ agentId, enabled: true, fileId, userId });
+      bindings.push((await model.associate({ agentId, documentId })).id);
+    }
+    await model.updateToolLoadRule(bindings[0], { audience: 'private' });
+    const turn = await begin({
+      botContext: {
+        applicationId: 'app',
+        isDirectMessage,
+        isOwner: true,
+        platform: 'telegram',
+        platformThreadId: 'telegram:1',
+        senderExternalUserId: 'owner',
+      },
+    });
+    return { bindings, ids, model, turn };
+  };
+
+  it('is nothing of the attached files in the own chat of the owner', async () => {
+    const { turn } = await attachPrivately(true);
+    expect(turn.materials.live).toMatchObject({ always: [] });
+    expect(turn.materials.input).not.toHaveProperty('hiddenFiles');
+    expect(turn.materials.input.knowledge?.fileContents).toHaveLength(2);
+  });
+
+  it('is which attached files a group may not see', async () => {
+    const { bindings, ids, model, turn } = await attachPrivately(false);
+    const facts = ['hiddenFiles'];
+    expect(turn.materials.live).toMatchObject({ always: facts });
+    expect(turn.materials.input.hiddenFiles).toEqual([ids[0]]);
+    expect(turn.materials.input.knowledge?.fileContents).toHaveLength(2);
+    const asked = { enabledToolIds: [], facts };
+    expect(await lookedAt(turn, asked)).toBeUndefined();
+
+    await model.updateToolLoadRule(bindings[1], { audience: 'private' });
+    const patch = await lookedAt(turn, asked);
+    expect(patch!.input.hiddenFiles).toHaveLength(2);
     expect(await lookedAt(after(turn, patch), asked)).toBeUndefined();
   });
 

@@ -193,6 +193,8 @@ const comparable = (bodies: string[]) => {
           return known.get(id)!;
         },
       )
+      // The address of a document ends with a random name.
+      .replaceAll(/(?<=\/docs\/)\w{16}\b/g, 'name')
       .replaceAll(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|\+00:00)/g, (time) =>
         // The messages of a scenario have fixed times.
         time.startsWith('2026-03-04') ? time : 'now',

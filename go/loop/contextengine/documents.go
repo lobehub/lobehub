@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/lobehub/lobehub/go/agent/js"
+	"github.com/lobehub/lobehub/go/loop/provider"
 )
 
 // documentsAt renders the agent documents placed at one position, "" without
@@ -123,10 +124,8 @@ func (e *engine) matchesLoadRules(rules object) bool {
 
 func formatDocument(d object) string {
 	content := text(or(d.Get("content"), ""))
-	if limit, _ := number(obj(d.Get("loadRules")).Get("maxTokens")); limit > 0 {
-		if words := splitSpaces(content); float64(len(words)) > limit {
-			content = strings.Join(words[:int(limit)], " ") + "\n...[truncated]"
-		}
+	if limit, _ := number(obj(d.Get("loadRules")).Get("maxTokens")); limit > 0 && float64(provider.TextTokens(content)) > limit {
+		content = provider.HeadTokens(content, limit) + "\n...[truncated]"
 	}
 	if d.Get("policyLoadFormat") != "file" {
 		return content
@@ -138,11 +137,6 @@ func formatDocument(d object) string {
 		}
 	}
 	return tag + ">\n" + content + "\n</agent_document>"
-}
-
-// splitSpaces is s.split(/\s+/).
-func splitSpaces(s string) []string {
-	return strings.Split(js.CollapseSpaces(s, "\n"), "\n")
 }
 
 func documentLength(d object) float64 {

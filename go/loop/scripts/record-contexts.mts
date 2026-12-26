@@ -314,8 +314,20 @@ const libraries = async (cases: Cases) => {
   }
 };
 
+/** Documents that are cut to their limit, with every kind of text tokenx tells apart. */
+const limits = async (cases: Cases) => {
+  const pieces = ['word', 'extraordinarily', '中文', '日本語のテキスト', 'カタカナ', '한국어', 'Größe', 'élève', 'żółć', 'привет', 'καλημέρα', '👍', '👨‍👩‍👧', '😀😃😄😁😆', '1234567', '...', '!?', '----------', ' ', '  ', '\n', '\n\n  ', '\t', '\u00A0', '，。', 'a😀b中c', '\uD83D', ''];
+  for (let i = 0; i < 120; i++) {
+    const content = Array.from({ length: cases.int(30) }, () => cases.pick(pieces)).join(cases.pick(['', ' ']));
+    const maxTokens = cases.pick([0, 0.5, 1, 2, 3, 5, 8, 13, 13.5, 21, -1]);
+    const document = { content, filename: 'a.md', id: 'd', loadRules: { maxTokens }, policyLoad: 'always', policyLoadFormat: cases.pick(['file', 'raw']) };
+    await helper('documents', [[document], cases.date(500)], (documents, runStartedAt) => combineDocuments(documents, { runStartedAt }));
+  }
+};
+
 const dateDifferences: string[] = [];
 const cases = new Cases(Number(seed));
 for (let i = 0; i < Number(count); i++) await conversation(cases, `${seed}.${i}`);
 for (let i = 0; i < Math.max(1, Number(count) / 100); i++) await libraries(cases);
+if (Number(count) >= 100) await limits(cases);
 process.stderr.write(`${JSON.stringify({ dateDifferences, stages: Object.fromEntries(stages) }, null, 1)}\n`);

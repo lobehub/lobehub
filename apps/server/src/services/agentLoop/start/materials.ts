@@ -4,6 +4,10 @@ import { renamedBuiltinTools, type RuntimeAdditionalContextFragment } from '@lob
 import isEqual from 'fast-deep-equal';
 
 import { isLocalSandboxEnabled } from '@/helpers/executionTarget';
+import {
+  attachedFiles,
+  documentScopeOf,
+} from '@/server/modules/AgentRuntime/adapters/attachedFiles';
 import type { ServerCallLlmContextBuildResult } from '@/server/modules/AgentRuntime/adapters/serverCallLlmContextBuilder';
 import { mayHaveRunContext } from '@/server/services/aiAgent/runContext';
 
@@ -150,6 +154,22 @@ const liveVariables = [
   'username',
 ];
 
+/**
+ * Files of the agent that other people in the conversation must not see. Somebody
+ * may change which they are during the run, so the engine gets all of them, and
+ * asks for the names before every request.
+ */
+function hiddenAttachments(state: AgentState, { knowledge }: ContextInput) {
+  const scope = documentScopeOf({}, state);
+  const all = attachedFiles(state.world?.agent?.files) ?? [];
+  if (scope.type !== 'ordinary' || !scope.excludePrivate || all.length === 0) return;
+  const shown = new Set(knowledge?.fileContents?.map(({ fileId }) => fileId));
+  return {
+    hiddenFiles: all.flatMap(({ fileId }) => (shown.has(fileId) ? [] : [fileId])),
+    knowledge: { ...knowledge, fileContents: all },
+  };
+}
+
 /** What the engine needs to run tools on the device by itself. */
 export function deviceRun(state: AgentState, { hosted }: { hosted: boolean }) {
   const agency = state.world?.agent?.agencyConfig;
@@ -184,6 +204,7 @@ export function buildMaterials(options: MaterialsInput) {
   const { contextEngineInput, sandboxTail } = built;
   if (!contextEngineInput) throw new Error('A turn cannot start without an agent');
   const deferred = state.operationToolSet?.deferredManifestMap;
+  const hidden = hiddenAttachments(state, contextEngineInput);
 
   return {
     // Tools the conversation activated before this turn.
@@ -195,21 +216,27 @@ export function buildMaterials(options: MaterialsInput) {
       ),
     deviceRun: deviceRun(state, { hosted }),
     execution: state.plan?.execution,
-    input: contextInput(
-      {
-        ...contextEngineInput,
-        additionalContexts: contextEngineInput.additionalContexts?.filter(
-          (context) => context !== sandboxTail,
-        ),
-      },
-      messagesBefore(state),
-      tooling.toolDiscoveryConfig,
-    ),
+    input: {
+      ...contextInput(
+        {
+          ...contextEngineInput,
+          additionalContexts: contextEngineInput.additionalContexts?.filter(
+            (context) => context !== sandboxTail,
+          ),
+        },
+        messagesBefore(state),
+        tooling.toolDiscoveryConfig,
+      ),
+      ...hidden,
+    },
     // What else can change without a call. The engine asks for it while the
     // request shows it to the model.
     live: !state.principal?.actor?.isolatedVisitorUserId && {
       // The caller of an API run may also give it a first context at any time.
-      always: mayHaveRunContext(state) ? ['additionalContexts'] : [],
+      always: [
+        ...(mayHaveRunContext(state) ? ['additionalContexts'] : []),
+        ...(hidden ? ['hiddenFiles'] : []),
+      ],
       variables: liveVariables,
     },
     // With this the engine asks for what the previous one looked up again before

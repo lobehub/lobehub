@@ -21,6 +21,8 @@ import { open, seal } from './seal';
 
 /** What the prompt says about LobeHub, as far as a tool may change it. */
 export interface LiveFacts {
+  /** Files of the agent, when some may have to be hidden from the conversation. */
+  attachedFiles?: string[];
   /** Read when the turn started. Unset once the turn may have changed them. */
   credentials?: FrozenCredentialFacts;
   /** Tools that can be activated. Only the first request decides which. */

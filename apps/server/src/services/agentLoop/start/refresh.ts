@@ -16,6 +16,7 @@ import { pick } from 'es-toolkit/compat';
 
 import { MessageModel } from '@/database/models/message';
 import type { LobeChatDatabase } from '@/database/type';
+import { listHiddenAttachments } from '@/server/modules/AgentRuntime/adapters/attachedFiles';
 import {
   contextFactRequest,
   factsInput,
@@ -101,6 +102,7 @@ export function liveFacts(
 ): LiveFacts {
   const tools = tooling.toolDiscoveryConfig?.availableTools;
   return {
+    attachedFiles: input.hiddenFiles && input.knowledge?.fileContents?.map(({ fileId }) => fileId),
     credentials: state.operationCredentials,
     discovery: tools && {
       // Only the text of this one depends on what is connected.
@@ -114,7 +116,7 @@ export function liveFacts(
     mentionedAgents: (state as any).initialContext?.initialContext?.mentionedAgents,
     sent: {
       ...Object.fromEntries(
-        [...live, 'documentReferences' as const, 'topicReferences' as const].map((name) => [
+        ([...live, 'documentReferences', 'hiddenFiles', 'topicReferences'] as const).map((name) => [
           name,
           digest(input[name]),
         ]),
@@ -385,15 +387,27 @@ async function readPolicy(db: LobeChatDatabase, call: FinishedCall, facts: LiveF
 export async function shownFacts(db: LobeChatDatabase, turn: Turn, asked: ContextLook) {
   const { operation, run } = turn;
   if (!run.live || !asked.facts?.length) return;
-  const [found, contexts] = await Promise.all([
+  const { attachedFiles, sent } = run.live;
+  const [found, contexts, hiddenFiles] = await Promise.all([
     readLive(db, turn, run.live, { asked, documents: false, plans: true }),
     // Without a replacement those of the start stay.
     asked.facts.includes('additionalContexts')
       ? redisService.agentRunContext.get(operation.id)
       : undefined,
+    attachedFiles && asked.facts.includes('hiddenFiles')
+      ? listHiddenAttachments(
+          promptContext(db, turn),
+          run,
+          attachedFiles,
+          operation.agentId ?? undefined,
+        )
+      : undefined,
   ]);
-  const { sent } = run.live;
-  const now = Object.entries({ ...found, ...(contexts && { additionalContexts: contexts }) });
+  const now = Object.entries({
+    ...found,
+    ...(contexts && { additionalContexts: contexts }),
+    ...(hiddenFiles && { hiddenFiles }),
+  });
   const changed = now.filter(([name, value]) => digest(value) !== sent[name]);
   if (changed.length === 0) return;
   return {

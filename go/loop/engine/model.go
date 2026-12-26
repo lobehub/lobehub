@@ -164,6 +164,7 @@ func (t *turn) assemble(ctx context.Context, messages []any, summary, looked boo
 		input.Set("planTodo", todo.With("injectTodos", contextengine.InjectTodos(shown, t.Step-1)))
 	}
 	t.withSandbox(input, offer)
+	withoutHidden(input)
 	env := contextengine.Env{
 		Now: t.Now(), LiteralMark: t.Mark, ToolNameMaxLength: t.Names.MaxLength,
 		ValidateSources: func(ctx context.Context, ids []string) ([]string, error) {

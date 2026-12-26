@@ -221,3 +221,25 @@ func TestASummaryBringsNewLists(t *testing.T) {
 		`{"activatedSkills":[{"identifier":"a","activated":true,"content":"text"}],"agentMode":true}`)
 	w.equal(obj(list(w.looked[0].Get("messages"))[0]).Get("role"), "compressedGroup")
 }
+
+// Which files of the agent a group may see can change without a call of the turn.
+func TestAFileHiddenFromTheConversationIsNotSent(t *testing.T) {
+	w := newWorld(t)
+	w.facts = func(object) (object, error) {
+		hidden := [][]any{{"one", "two"}, {"one"}, {}}[len(w.looked)-1]
+		return js.Obj("input", js.Obj("hiddenFiles", hidden)), nil
+	}
+	w.replies = []reply{says("", `nothing {}`), says("", `nothing {}`), says("done")}
+	r := w.request()
+	r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, "{", `{"lookup":{},"live":{"always":["hiddenFiles"]},`, 1)
+	r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `"input":{`, `"input":{"hiddenFiles":["one"],"knowledge":{"fileContents":[`+
+		`{"content":"Secret one","fileId":"one","filename":"one.txt"},{"content":"Secret two","fileId":"two","filename":"two.txt"}]},`, 1)
+	w.start(r)
+	w.engine()
+	w.finished("done", "done")
+	w.equal(len(w.looked), 3)
+	for i, want := range [][2]bool{{false, false}, {false, true}, {true, true}} {
+		asked := w.whole(i)
+		w.equal([2]bool{strings.Contains(asked, "Secret one"), strings.Contains(asked, "Secret two")}, want)
+	}
+}

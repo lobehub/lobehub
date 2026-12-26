@@ -226,3 +226,16 @@ func (t *turn) withSandbox(input object, offer *rules.ToolOffer) {
 	variables.Set("sandbox_enabled", js.ToString(slices.Contains(offer.Enabled, any(cloudSandbox))))
 	input.Set("additionalVariables", variables)
 }
+
+// withoutHidden leaves out the files of the agent that this conversation may
+// not use, as other people see it. The host names them before every request.
+func withoutHidden(input object) {
+	if !input.Has("hiddenFiles") {
+		return
+	}
+	hidden, knowledge := list(input.Get("hiddenFiles")), obj(input.Get("knowledge"))
+	open := slices.DeleteFunc(slices.Clone(list(knowledge.Get("fileContents"))), func(file any) bool {
+		return slices.Contains(hidden, obj(file).Get("fileId"))
+	})
+	input.Set("hiddenFiles", js.Undefined).Set("knowledge", js.Obj().Assign(knowledge).Set("fileContents", open))
+}

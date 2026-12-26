@@ -2,6 +2,7 @@ package provider
 
 import (
 	"fmt"
+	"iter"
 	"math"
 	"strings"
 	"unicode"
@@ -131,17 +132,31 @@ func (s *segment) tokens() int {
 	return ceilDiv(s.units, 6)
 }
 
+// segments cuts a text into its runs of characters of one class.
+func segments(text string) iter.Seq[*segment] {
+	return func(yield func(*segment) bool) {
+		var current segment
+		for r := range js.CodePoints(text) {
+			if class := classOf(r); class != current.class || current.points == 0 {
+				if current.points > 0 && !yield(&current) {
+					return
+				}
+				current = segment{class: class}
+			}
+			current.add(r)
+		}
+		if current.points > 0 {
+			yield(&current)
+		}
+	}
+}
+
 func textTokens(text string) int {
 	total := 0
-	var current segment
-	for r := range js.CodePoints(text) {
-		if class := classOf(r); class != current.class || current.points == 0 {
-			total += current.tokens()
-			current = segment{class: class}
-		}
-		current.add(r)
+	for run := range segments(text) {
+		total += run.tokens()
 	}
-	return total + current.tokens()
+	return total
 }
 
 func valueTokens(value any) int {
@@ -231,3 +246,23 @@ func (c *conversion) safeMaxTokens(payload *js.Object, vendor string) (any, erro
 
 // TextTokens estimates the tokens of a text the way LobeHub does.
 func TextTokens(text string) int { return textTokens(text) }
+
+// HeadTokens is the beginning of a text that fits the limit, which is above
+// zero: sliceByTokens(text, 0, limit) of tokenx.
+func HeadTokens(text string, limit float64) string {
+	at, units := 0.0, 0
+	for run := range segments(text) {
+		if at >= limit {
+			break
+		}
+		tokens := float64(run.tokens())
+		if room := limit - at; room < tokens {
+			// In this order, as the rounding shows.
+			units += int(math.Ceil(room / tokens * float64(run.units)))
+			break
+		}
+		units += run.units
+		at += tokens
+	}
+	return js.Slice(text, 0, units)
+}

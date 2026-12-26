@@ -1029,6 +1029,80 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
       showing: true,
     };
   },
+  // It is long, so the prompt has as much of it as the model asked for.
+  'a document the model has loaded into the prompt': (place) => {
+    const load = { id: '', rule: { maxTokens: 21, mode: 'always' } };
+    return {
+      agent: agentMode,
+      prepare: async () => {
+        const text = 'Six is a number. 六是一个数字，七也是。\n\n'.repeat(5);
+        ({ id: load.id } = await new AgentDocumentModel(place.db, place.userId).create(
+          place.agentId,
+          'notes.md',
+          text,
+          { ...dates, policyLoad: PolicyLoad.PROGRESSIVE },
+        ));
+        return { prompt: `Always load ${load.id}.` };
+      },
+      replies: [
+        activate('call_0', 'lobe-agent-documents', 'builtin-calculator'),
+        call('call_1', 'lobe-agent-documents____updateLoadRule', load),
+        calculate('call_2'),
+        answer,
+      ],
+      showing: true,
+    };
+  },
+  'private documents and files, and a bot in a group': (place) => {
+    const { agentId, db, userId } = place;
+    const model = new AgentDocumentModel(db, userId);
+    const ids: Record<string, string> = {};
+    const show = (name: string, audience: 'all' | 'private') =>
+      model.updateToolLoadRule(ids[name], { audience });
+    return {
+      agent: agentMode,
+      prepare: async () => {
+        for (const name of ['six', 'seven', 'eight']) {
+          const fileId = await addFile(place, `${name}.txt`, `The secret of ${name}.`);
+          await db.insert(agentsFiles).values({ ...dates, agentId, enabled: true, fileId, userId });
+          const documentId = place.id(`docs_${name}`);
+          ({ id: ids[name] } = await model.associate({ agentId, documentId }));
+        }
+        for (const name of ['rules', 'salary'])
+          ({ id: ids[name] } = await model.create(agentId, `${name}.md`, `All about ${name}.`, {
+            ...dates,
+            policyLoad: PolicyLoad.ALWAYS,
+          }));
+        await show('six', 'private');
+        await show('salary', 'private');
+      },
+      replies: [
+        {
+          ...calculate('call_0'),
+          meanwhile: async () => {
+            await show('six', 'all');
+            await show('seven', 'private');
+            await show('rules', 'private');
+          },
+        },
+        answer,
+      ],
+      send: {
+        botContext: {
+          applicationId: 'app',
+          isDirectMessage: false,
+          isOwner: true,
+          platform: 'telegram',
+          platformThreadId: 'telegram:1',
+          senderExternalUserId: 'owner',
+        } as never,
+        botPlatformContext: { platformName: 'Telegram', supportsMarkdown: false } as never,
+        interactiveStart: false,
+        trigger: RequestTrigger.Bot,
+      },
+      showing: true,
+    };
+  },
   'a document that is gone after the model read it': (place) => {
     const { db, userId } = place;
     const model = new AgentDocumentModel(db, userId);
