@@ -338,11 +338,13 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
       })
       .from(messages)
       .innerJoin(messagePlugins, eq(messagePlugins.id, messages.id))
-      .where(and(eq(messages.topicId, topicId), eq(messages.role, 'tool')))
-      .orderBy(messagePlugins.toolCallId);
+      .where(and(eq(messages.topicId, topicId), eq(messages.role, 'tool')));
     return {
       answers,
-      cards: comparable(cards.map((card) => JSON.stringify(card).replaceAll(`_${unique}`, ''))),
+      // By what they say: the IDs of calls that the vendor gave none are random.
+      cards: comparable(
+        cards.map((card) => JSON.stringify(card).replaceAll(`_${unique}`, '')).sort(),
+      ),
       deviceCalls: scenario.replies
         .flatMap(({ calls = [] }) => calls)
         .filter(({ name }) => name.startsWith('lobe-local-system____')).length,
@@ -403,6 +405,15 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
   it.each(Object.entries(scenarios))('%s', { timeout: 120_000 }, async (_name, scenario) => {
     await compare(vendors[0], scenario);
   });
+
+  // A stored call has no signature, the call the model wrote has.
+  it.each(Object.entries(scenarios).filter(([name]) => name.includes('that is not stored')))(
+    'signed calls, %s',
+    { timeout: 120_000 },
+    async (_name, scenario) => {
+      await compare(['google', 'gemini-2.5-pro'], scenario);
+    },
+  );
 
   describe.each(Object.keys(served))(
     '%s served by another model',

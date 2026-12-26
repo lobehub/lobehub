@@ -178,7 +178,13 @@ const gemini = ({ calls, text }: Reply) =>
           content: {
             parts: [
               ...(text ? [{ text }] : []),
-              ...(calls ?? []).map(({ args, name }) => ({ functionCall: { args, name } })),
+              // The vendor signs the first call of an answer.
+              ...(calls ?? []).map(({ args, id, name }, index) => ({
+                functionCall: { args, name },
+                ...(index === 0 && {
+                  thoughtSignature: Buffer.from(`signed ${id}`).toString('base64'),
+                }),
+              })),
             ],
             role: 'model',
           },
