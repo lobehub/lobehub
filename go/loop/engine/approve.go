@@ -295,7 +295,7 @@ func (t *turn) beginWithCause(cause *loopv1.Cause) error {
 		}
 		parent = str(row.Get("parentId"))
 		others = []*card{{place: place{Row: cause.GetToolMessageId(), Action: t.id + "/" + cause.GetToolMessageId()}}}
-		calls = []any{row.Get("plugin")}
+		calls = []any{rules.CallOf(row)}
 	}
 	asked.Cards, asked.Calls = others, calls
 	for _, c := range asked.Cards {

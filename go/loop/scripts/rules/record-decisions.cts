@@ -99,6 +99,11 @@ const history = () => {
     await record('reply', { config: { allowedToolNames }, context: { phase: 'llm_result', payload: { hasToolsCalling: true, parentMessageId: 'p', result: { content: '', tool_calls: calls.map(({ id }) => ({ id, function: { name: `${id}____read`, arguments: '{}' } })) }, toolsCalling: calls } }, state: { messages: [], plan: {}, operationToolSet: { manifestMap: map, tools: [] } }, maxLength: 64 }, decide);
   }
   for (const row of [{ parentId: 'a' }, { parentId: 'b' }]) for (const calls of [{ tools: [{ id: 'c' }] }, { tool_calls: [{ id: 'c' }] }, {}]) await record('pendingRows', { messages: [{ id: 'a', role: 'assistant', ...calls }, { id: 't', role: 'tool', tool_call_id: 'c', plugin: { id: 'c' }, pluginIntervention: { status: 'pending' }, ...row }] }, (input: any) => findCurrentTurnPendingToolMessages(input.messages));
+  // A group folds every step of a run.
+  for (const steps of [['pending', 'pending'], ['pending', 'approved'], ['approved', 'pending'], ['pending', undefined]]) {
+    const children = steps.map((status, i) => ({ id: `s${i}`, tools: status ? [{ id: `c${i}`, identifier: 'files', apiName: 'read', arguments: '{}', result_msg_id: `t${i}`, intervention: { status } }] : [] }));
+    await record('pendingRows', { messages: [{ id: 'a', role: 'assistantGroup', children }] }, (input: any) => findCurrentTurnPendingToolMessages(input.messages));
+  }
   // Names that differ in one letter or digit only.
   for (const extra of ['a', 'z', '0', '9', '-', 'é']) {
     const map = { files: { api: [{ name: 'read' }, { name: `read${extra}` }] } };

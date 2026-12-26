@@ -167,7 +167,7 @@ func readReply(t *testing.T, line, wantLine string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in.Request.Version = recordedVersion
+	in.Request.Version = recordedVersion(wantLine)
 	value, err := js.Parse(wantLine)
 	if err != nil {
 		t.Fatal(err)

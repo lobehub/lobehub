@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -12,8 +13,16 @@ import (
 	"github.com/lobehub/lobehub/go/loop/provider"
 )
 
-// recordedVersion is LobeHub's version at the revision the requests were recorded from.
-const recordedVersion = "2.3.11"
+var sentVersion = regexp.MustCompile(`(?i)"lobehub/(\d[^" ]*)`)
+
+// recordedVersion is LobeHub's version at the revision a request was recorded
+// from. Every release has another one. Few requests name it.
+func recordedVersion(line string) string {
+	if found := sentVersion.FindStringSubmatch(line); found != nil {
+		return found[1]
+	}
+	return "2.3.11"
+}
 
 func readLines(t *testing.T, name string) []string {
 	t.Helper()
@@ -71,7 +80,7 @@ func compare(t *testing.T, line, wantLine string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in.Request.Version = recordedVersion
+	in.Request.Version = recordedVersion(wantLine)
 	value, err := js.Parse(wantLine)
 	if err != nil {
 		t.Fatal(err)
