@@ -9,14 +9,14 @@ testProvider({
   Runtime: LobeUttapenAI,
   chatDebugEnv: 'DEBUG_UTTAPEN_CHAT_COMPLETION',
   chatModel: 'uttapen/piko',
-  defaultBaseURL: 'https://api.uttapen.ir/v1',
+  defaultBaseURL: 'https://api.uttapen.com/v1',
   provider: ModelProvider.Uttapen,
 });
 
 describe('LobeUttapenAI', () => {
   it('uses the Uttapen OpenAI-compatible baseURL and provider enum', () => {
     expect(params.provider).toBe(ModelProvider.Uttapen);
-    expect(params.baseURL).toBe('https://api.uttapen.ir/v1');
+    expect(params.baseURL).toBe('https://api.uttapen.com/v1');
   });
 
   it('maps /v1/models chat entries and filters non-chat models', async () => {

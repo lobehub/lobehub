@@ -28,7 +28,7 @@ const stripVendorPrefix = (name: string) => {
 };
 
 export const params = {
-  baseURL: 'https://api.uttapen.ir/v1',
+  baseURL: 'https://api.uttapen.com/v1',
   debug: {
     chatCompletion: () => process.env.DEBUG_UTTAPEN_CHAT_COMPLETION === '1',
   },

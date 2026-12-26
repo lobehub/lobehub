@@ -1,6 +1,6 @@
 import type { AIChatModelCard } from '../types/aiModel';
 
-// ref: https://api.uttapen.ir/v1/models
+// ref: https://api.uttapen.com/v1/models
 const uttapenChatModels: AIChatModelCard[] = [
   {
     abilities: { functionCall: true, vision: true },
