@@ -203,6 +203,15 @@ describe('agentManagementRuntime', () => {
       );
     });
 
+    it('stores the name and the title separately', async () => {
+      const result = await createRuntime().createAgent({ name: '阿灿', title: '运营增长分析' });
+
+      expect(mockCreateAgent).toHaveBeenCalledWith(
+        expect.objectContaining({ name: '阿灿', title: '运营增长分析' }),
+      );
+      expect(result.content).toContain('created agent "阿灿"');
+    });
+
     it('leaves a heterogeneous agent to its own runtime', async () => {
       await createRuntime().createAgent({ model: 'claude-code', title: 'CC' } as any);
 
@@ -333,6 +342,15 @@ describe('agentManagementRuntime', () => {
       expect(result.content).not.toContain('lobe-web-browsing');
       expect(result.state.config.systemRole).toBeUndefined();
       expect(result.state.config.plugins).toBeUndefined();
+    });
+
+    it('tells the name from the title in the detail', async () => {
+      mockGetAgentConfigById.mockResolvedValueOnce({ name: '阿灿', title: '运营增长分析' });
+
+      const result = await createWorkspaceRuntime().getAgentDetail({ agentId: 'agent-1' });
+
+      expect(result.content).toBe('**阿灿**\nTitle (role): 运营增长分析');
+      expect(result.state.meta).toMatchObject({ name: '阿灿', title: '运营增长分析' });
     });
 
     it('keeps the full detail for members who may edit the agent', async () => {
