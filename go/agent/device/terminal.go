@@ -20,6 +20,10 @@ const maxScreen = 1 << 20
 // any number of connections while it lasts.
 const maxReaders = 16
 
+// maxTerminals bounds the terminals of a gateway, and maxUserTerminals those one
+// user has among them. A terminal counts from its ticket on.
+const maxTerminals, maxUserTerminals = 1024, 64
+
 // The existing CLI speaks a binary exec protocol and authenticates the
 // executor independently. Binary inputs are never stored or retried. Only
 // authorized, read-only attachments can replay the bounded output suffix.
@@ -66,8 +70,19 @@ func (h *Hub) openTerminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.mu.Lock()
+	held := 0
+	for _, t := range h.terminals {
+		if t.grant.actor == c.Subject {
+			held++
+		}
+	}
+	if held >= maxUserTerminals {
+		h.mu.Unlock()
+		http.Error(w, "too many terminals", http.StatusTooManyRequests)
+		return
+	}
 	s := h.online.best(c.target())
-	if s == nil || s.socket == nil || h.terminals[c.TerminalID] != nil || len(h.terminals) >= 1024 {
+	if s == nil || s.socket == nil || h.terminals[c.TerminalID] != nil || len(h.terminals) >= maxTerminals {
 		h.mu.Unlock()
 		http.Error(w, "terminal unavailable", 409)
 		return
