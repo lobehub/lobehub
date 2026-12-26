@@ -83,6 +83,7 @@ const ToolRender = memo<ToolRenderProps>(
         content={resolvedContent}
         identifier={plugin?.identifier}
         messageId={messageId}
+        pluginError={pluginError}
         pluginState={unwrapMcpToolState(resolvedState)}
         requestArgs={plugin?.arguments}
         toolCallId={toolCallId}

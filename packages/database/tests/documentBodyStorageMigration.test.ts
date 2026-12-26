@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import journal from '../migrations/meta/_journal.json';
 
 const migrationsFolder = path.join(__dirname, '../migrations');
-const TAG = '0259_document_body_storage';
+const TAG = '0264_document_body_storage';
 
 interface BodyColumnRow {
   column_name: string;

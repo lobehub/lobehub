@@ -396,10 +396,6 @@ export type ChannelAgentGrantMetadata = Record<string, unknown>;
 export const CHANNEL_CREDENTIAL_GRANT_SCOPES = ['once', 'thread', 'channel', 'agent'] as const;
 export type ChannelCredentialGrantScope = (typeof CHANNEL_CREDENTIAL_GRANT_SCOPES)[number];
 
-/** Expiry choices for `thread` / `channel` / `agent` grants; `once` has none. */
-export const CHANNEL_CREDENTIAL_GRANT_EXPIRIES = ['7d', '30d', 'never'] as const;
-export type ChannelCredentialGrantExpiry = (typeof CHANNEL_CREDENTIAL_GRANT_EXPIRIES)[number];
-
 export type ChannelCredentialGrantRevokeReason =
   'agent_deleted' | 'agent_removed' | 'credential_deleted' | 'credential_rotated' | 'grantor';
 

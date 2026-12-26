@@ -108,6 +108,13 @@ export interface FileUploadRef {
  * bound once that object is created.
  */
 export interface FileRef extends FileUploadRef {
+  /**
+   * Set by the server only: the writer named no ref (Lobot, an older client) and
+   * nothing else said what the file is for, so `library` is a guess. Kept in
+   * `files.metadata.refDefaulted` until a message that sends the fresh upload
+   * claims it (`bindFileRef`).
+   */
+  defaulted?: boolean;
   id?: string | null;
 }
 

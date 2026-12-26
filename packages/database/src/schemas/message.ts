@@ -220,6 +220,15 @@ export const messagePlugins = pgTable(
     index('message_plugins_user_id_idx').on(t.userId),
     index('message_plugins_tool_call_id_idx').on(t.toolCallId),
     index('message_plugins_workspace_id_idx').on(t.workspaceId),
+    // An owner's few tool calls that name a file, found without reading the
+    // (large) state of all the others. A query uses these only when it repeats
+    // the condition: `toolCallNamesFile` in repositories/fileDeletion.
+    index('message_plugins_user_id_with_files_idx')
+      .on(t.userId)
+      .where(sql`${t.state} ? 'images' OR ${t.state} ? 'fileId'`),
+    index('message_plugins_workspace_id_with_files_idx')
+      .on(t.workspaceId)
+      .where(sql`${t.state} ? 'images' OR ${t.state} ? 'fileId'`),
   ],
 );
 

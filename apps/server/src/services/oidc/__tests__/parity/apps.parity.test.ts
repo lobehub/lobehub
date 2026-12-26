@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { vi } from 'vitest';
+import { expect, vi } from 'vitest';
 
 import { codeOf, insertAccessToken, redeem, refresh, signIn, tokensOf } from './flows';
 import { describeParity, type Scenario } from './parity';
@@ -35,6 +35,9 @@ const scenarios: Record<string, Scenario> = {
     await call('disable', ({ apps }) => apps('user_a').setEnabled(app.id, false));
     await refresh(b, tokens.refresh_token, { client_id: app.id, client_secret: next! });
     await call('enable', ({ apps }) => apps('user_a').setEnabled(app.id, true));
+    await call('move', ({ apps }) => apps('user_a').markIssuerMigrated(app.id));
+    const moved = await call('read', ({ apps }) => apps('user_a').findById(app.id));
+    expect(moved?.issuerMigratedAt).toBeInstanceOf(Date);
     await insertAccessToken(pool, { clientId: app.id });
     await call('delete', ({ apps }) => apps('user_a').delete(app.id));
     await call('read again', ({ apps }) => apps('user_a').findById(app.id));
@@ -86,6 +89,7 @@ const scenarios: Record<string, Scenario> = {
       await call('read', ({ apps }) => apps(user, workspace).findById(id));
       await call('update', ({ apps }) => apps(user, workspace).update(id, { name: 'Taken' }));
       await call('disable', ({ apps }) => apps(user, workspace).setEnabled(id, false));
+      await call('move', ({ apps }) => apps(user, workspace).markIssuerMigrated(id));
       await call('rotate', ({ apps }) => apps(user, workspace).rotateSecret(id));
       await call('list', ({ apps }) => apps(user, workspace).list());
     }

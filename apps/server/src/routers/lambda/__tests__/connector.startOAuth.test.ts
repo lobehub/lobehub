@@ -7,7 +7,10 @@ import { ConnectorToolModel } from '@/database/models/connectorTool';
 
 import { connectorRouter } from '../connector';
 
-const mocks = vi.hoisted(() => ({ identityConfig: vi.fn(), saveState: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  authEnv: {} as { CONNECTOR_OAUTH_URL?: string },
+  saveState: vi.fn(),
+}));
 
 vi.mock('@/database/models/agent', () => ({ AgentModel: vi.fn() }));
 vi.mock('@/database/models/connector', () => ({ ConnectorModel: vi.fn() }));
@@ -26,12 +29,7 @@ vi.mock('@/libs/trpc/lambda/middleware', () => ({
     opts.next({ ctx: { ...opts.ctx, serverDB: opts.ctx.serverDB ?? {} } }),
 }));
 vi.mock('@/envs/app', () => ({ appEnv: { APP_URL: 'https://app.example.com' } }));
-vi.mock('@/server/services/edgeConfig', () => ({
-  EdgeConfig: class {
-    static isEnabled = () => true;
-    getValue = mocks.identityConfig;
-  },
-}));
+vi.mock('@/envs/auth', () => ({ authEnv: mocks.authEnv }));
 vi.mock('@/server/services/connector/stateStore', () => ({
   generateConnectorOAuthState: () => 'state-1',
   saveConnectorOAuthState: mocks.saveState,
@@ -519,7 +517,6 @@ describe('connectorRouter.startOAuth client registration', () => {
 describe('connectorRouter OAuth identity of new connectors', () => {
   const APP_CALLBACK = 'https://app.example.com/oauth/connector/callback';
   const identity = {
-    callbackUrl: APP_CALLBACK,
     clientMetadataUrl: 'https://id.example.com/connector/client-metadata.json',
     redirectUri: 'https://id.example.com/connector/callback',
   };
@@ -536,7 +533,7 @@ describe('connectorRouter OAuth identity of new connectors', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     stored = { scheme: 'dcr' };
-    mocks.identityConfig.mockResolvedValue({ ...identity, enabled: true });
+    mocks.authEnv.CONNECTOR_OAUTH_URL = 'https://id.example.com/connector';
     vi.mocked(ConnectorModel).mockImplementation(function () {
       return {
         findById: vi.fn(async () => ({
@@ -552,21 +549,24 @@ describe('connectorRouter OAuth identity of new connectors', () => {
     });
   });
 
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    delete mocks.authEnv.CONNECTOR_OAUTH_URL;
+    vi.unstubAllGlobals();
+  });
 
-  it('keeps the identity a connector started with, whichever way the switch turns', async () => {
+  it('gives new connectors the configured identity, and leaves the others alone', async () => {
     stubAuthorizationServer({ client_id_metadata_document_supported: true });
     const configured = [identity.clientMetadataUrl, identity.redirectUri];
     const atAppUrl = [METADATA_URL, APP_CALLBACK];
 
-    expect(await sent()).toEqual(configured);
-    mocks.identityConfig.mockResolvedValue({ ...identity, enabled: false });
-    expect(await sent()).toEqual(configured);
+    delete mocks.authEnv.CONNECTOR_OAUTH_URL;
+    expect(await sent()).toEqual(atAppUrl);
+    mocks.authEnv.CONNECTOR_OAUTH_URL = 'https://id.example.com/connector';
+    expect(await sent()).toEqual(atAppUrl);
 
     stored = { scheme: 'dcr' };
-    expect(await sent()).toEqual(atAppUrl);
-    mocks.identityConfig.mockResolvedValue({ ...identity, enabled: true });
-    expect(await sent()).toEqual(atAppUrl);
+    expect(await sent()).toEqual(configured);
+    expect(await sent()).toEqual(configured);
   });
 
   it('registers the redirect URI it sends, and tells where the result comes from', async () => {
@@ -599,17 +599,6 @@ describe('connectorRouter OAuth identity of new connectors', () => {
     expect(stored).toBe(before);
   });
 
-  it('leaves the stored client alone while the switch cannot be read', async () => {
-    stubAuthorizationServer({ client_id_metadata_document_supported: true });
-    await start(true);
-    const before = stored;
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    mocks.identityConfig.mockRejectedValue(new Error('down'));
-
-    await expect(start(true)).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
-    expect(stored).toBe(before);
-  });
-
   it('shows the redirect URI that authorizing a pre-registered client sends', async () => {
     stubAuthorizationServer({});
     const { redirectUri } = await caller().getRedirectUri({ acceptsCallbackUrl: true });
@@ -617,7 +606,7 @@ describe('connectorRouter OAuth identity of new connectors', () => {
     stored = { clientId: 'mine', redirectUri, scheme: 'pre_registration' };
     expect(await sent()).toEqual(['mine', redirectUri]);
 
-    // Registered before the switch, through a caller that knew one address only.
+    // Registered before the address was configured, through a caller that knew one address only.
     await expect(caller().getRedirectUri()).resolves.toEqual({ redirectUri: APP_CALLBACK });
     stored = { clientId: 'mine', scheme: 'pre_registration' };
     await expect(

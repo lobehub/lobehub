@@ -9,6 +9,7 @@ import {
 } from '@/server/services/aiAgent/steerQueue/entryFollowUpMode';
 import { redisService } from '@/server/services/redis';
 import { createHeartbeatWatch } from '@/server/utils/agentLoopObservation';
+import { getInvocationDeadline } from '@/server/utils/invocationDeadline';
 
 import { hookDispatcher } from '../hooks';
 import {
@@ -16,6 +17,7 @@ import {
   type DeferredToolResultControlInput,
   loadDurableToolResultHooks,
 } from '../hooks/deferredToolResultControl';
+import { OPERATION_LEASE_STALE_MS } from '../operationLease';
 import { endRunMeter } from '../runMeterReport';
 import { readVisitorRunOwner } from '../runOwner';
 import { settleRunResources } from '../settleRunResources';
@@ -57,56 +59,118 @@ export type OperationControlDeps = Pick<
   | 'workspaceId'
 >;
 
+/** Why a heartbeat stopped vouching for a step that has not ended. */
+type LivenessReleaseReason = 'invocation-deadline' | 'lease-unconfirmed';
+
+/**
+ * Keep a running step's two liveness records fresh: the step lock in Redis,
+ * which keeps a redelivery from running the step twice, and the durable lease
+ * on the row, which keeps `StaleOperationReaper` from redriving it.
+ *
+ * The timer only proves that the process is alive, not that the step moves: a
+ * step awaiting something that never settles (a query on a connection that
+ * died silently) would be vouched for until the process exits, and nothing
+ * else could take the run over. So the heartbeat gives up, for good, when
+ *
+ * - the invocation deadline passed. No host kills an invocation at it, and no
+ *   step may outlast it: the LLM call is stopped a minute before.
+ * - the lease was not refreshed for the whole stale window. The reaper then
+ *   treats the step as dead, and every redrive would bounce off a lock this
+ *   heartbeat kept alive until the redrive budget is spent.
+ *
+ * For the same reason the lease is only refreshed on a lock that was: a worker
+ * that lost the lock may not commit, so it must not hide the run either.
+ *
+ * Giving up does not stop the step. If it does settle later it can commit only
+ * while nobody else took the lock (see `assertStepOwnership`).
+ */
 export function startStepLockHeartbeat(
   deps: OperationControlDeps,
   operationId: string,
   stepIndex: number,
   ownerId: string,
 ): () => void {
-  let heartbeatTick = 0;
+  const deadlineAt = getInvocationDeadline();
+  let beatsSinceLease = 0;
+  let leaseConfirmedAt = Date.now();
+  let stopped = false;
   const watch = createHeartbeatWatch({
     intervalMs: STEP_LOCK_HEARTBEAT_MS,
     lockTtlMs: STEP_LOCK_TTL_SECONDS * 1000,
     operationId,
     stepIndex,
   });
+
+  const stop = () => {
+    stopped = true;
+    clearInterval(timer);
+  };
+
+  const releaseReason = (now: number): LivenessReleaseReason | undefined => {
+    if (deadlineAt !== undefined && now >= deadlineAt) return 'invocation-deadline';
+    if (now - leaseConfirmedAt >= OPERATION_LEASE_STALE_MS) return 'lease-unconfirmed';
+  };
+
+  const beat = async () => {
+    beatsSinceLease += 1;
+    const lockRefreshed = await deps.coordinator.refreshStepLock(
+      operationId,
+      stepIndex,
+      STEP_LOCK_TTL_SECONDS,
+      ownerId,
+    );
+    watch.refreshed(lockRefreshed);
+    if (!lockRefreshed) {
+      log(
+        '[%s][%d] Step lock heartbeat did not refresh; ownership may have changed',
+        operationId,
+        stepIndex,
+      );
+      return;
+    }
+    if (stopped || beatsSinceLease < DURABLE_LEASE_HEARTBEAT_EVERY_TICKS) return;
+
+    const touchedAt = Date.now();
+    const leaseRefreshed = await deps.agentOperationModel.touchRunning(operationId);
+    // `false` is an answer too: the row left `running`, so there is no lease to keep.
+    beatsSinceLease = 0;
+    leaseConfirmedAt = Math.max(leaseConfirmedAt, touchedAt);
+    if (!leaseRefreshed) {
+      log(
+        '[%s][%d] Durable operation lease was lost; terminal persistence will be rejected',
+        operationId,
+        stepIndex,
+      );
+    }
+  };
+
   const timer = setInterval(() => {
     watch.beat();
-    heartbeatTick += 1;
-    const refreshDurableLease = heartbeatTick % DURABLE_LEASE_HEARTBEAT_EVERY_TICKS === 0;
 
-    Promise.all([
-      deps.coordinator.refreshStepLock(operationId, stepIndex, STEP_LOCK_TTL_SECONDS, ownerId),
-      refreshDurableLease
-        ? deps.agentOperationModel.touchRunning(operationId)
-        : Promise.resolve(true),
-    ])
-      .then(([refreshed, leaseRefreshed]) => {
-        watch.refreshed(refreshed);
-        if (!refreshed) {
-          log(
-            '[%s][%d] Step lock heartbeat did not refresh; ownership may have changed',
-            operationId,
-            stepIndex,
-          );
-        }
-        if (!leaseRefreshed) {
-          log(
-            '[%s][%d] Durable operation lease was lost; terminal persistence will be rejected',
-            operationId,
-            stepIndex,
-          );
-        }
-      })
-      .catch((error) => {
-        log('[%s][%d] Step lock heartbeat failed: %O', operationId, stepIndex, error);
-      });
+    const reason = releaseReason(Date.now());
+    if (reason) {
+      stop();
+      console.warn(
+        JSON.stringify({
+          event: 'agent.step_liveness_released',
+          operationId,
+          reason,
+          stepIndex,
+          ...watch.inFlight(),
+        }),
+      );
+      return;
+    }
+
+    beat().catch((error) => {
+      log('[%s][%d] Step lock heartbeat failed: %O', operationId, stepIndex, error);
+    });
   }, STEP_LOCK_HEARTBEAT_MS);
 
   const timerWithUnref = timer as { unref?: () => void };
   timerWithUnref.unref?.();
 
-  return () => clearInterval(timer);
+  return stop;
 }
 
 /**

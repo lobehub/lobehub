@@ -23,7 +23,7 @@ export interface OidcInteraction {
    * `https://oidc.example.com`. The browser goes on there, not on this server's domain.
    */
   directUrl?: string;
-  /** Only from the built-in provider, as are the details of the prompt. */
+  /** Only from the built-in provider. */
   grantId?: string;
   /** What the user has already answered in this authorization. */
   lastSubmission?: { login?: unknown };

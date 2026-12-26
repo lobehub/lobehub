@@ -1817,8 +1817,43 @@
     {
       "idx": 259,
       "version": "7",
-      "when": 1798187019429,
-      "tag": "0259_document_body_storage",
+      "when": 1798176879988,
+      "tag": "0259_oidc_client_issuer_migrated",
+      "breakpoints": true
+    },
+    {
+      "idx": 260,
+      "version": "7",
+      "when": 1798188886063,
+      "tag": "0260_user_memory_persona_document_id",
+      "breakpoints": true
+    },
+    {
+      "idx": 261,
+      "version": "7",
+      "when": 1798206273623,
+      "tag": "0261_tool_call_file_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 262,
+      "version": "7",
+      "when": 1798213162712,
+      "tag": "0262_generation_async_task_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 263,
+      "version": "7",
+      "when": 1798273723068,
+      "tag": "0263_task_credential_allowance",
+      "breakpoints": true
+    },
+    {
+      "idx": 264,
+      "version": "7",
+      "when": 1798291935089,
+      "tag": "0264_document_body_storage",
       "breakpoints": true
     }
   ],

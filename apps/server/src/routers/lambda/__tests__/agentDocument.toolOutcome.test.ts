@@ -136,6 +136,12 @@ describe('agentDocumentRouter tool outcomes', () => {
       trigger: 'tool',
     });
 
+    expect(serviceImpl.createDocument).toHaveBeenCalledWith(
+      'agent-1',
+      'Daily Brief',
+      'body',
+      expect.objectContaining({ createdByAgentId: 'agent-1' }),
+    );
     expect(emitAgentDocumentToolOutcomeSafely).toHaveBeenCalledWith(
       expect.objectContaining({
         agentDocumentId: 'agent-document-1',
@@ -182,6 +188,13 @@ describe('agentDocumentRouter tool outcomes', () => {
       title: 'Daily Brief',
     });
 
+    // The agent's own document page, where the user adds a document by hand.
+    expect(serviceImpl.createDocument).toHaveBeenCalledWith(
+      'agent-1',
+      'Daily Brief',
+      'body',
+      expect.objectContaining({ createdByAgentId: undefined }),
+    );
     expect(emitAgentDocumentToolOutcomeSafely).not.toHaveBeenCalled();
     expect(agentDocumentMocks.registerDocument).not.toHaveBeenCalled();
   });

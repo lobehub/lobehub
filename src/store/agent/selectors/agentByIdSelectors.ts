@@ -20,7 +20,7 @@ import {
   type RuntimeEnvConfig,
 } from '@lobechat/types';
 
-import { resolveTargetDeviceId } from '@/helpers/agentWorkingDirectory';
+import { getAgentDeviceWorkingDir, resolveTargetDeviceId } from '@/helpers/agentWorkingDirectory';
 import { globalAgentContextManager } from '@/helpers/GlobalAgentContextManager';
 
 import { type AgentStoreState } from '../initialState';
@@ -164,9 +164,9 @@ const getAgentWorkingDirectoryById =
     const ctx = globalAgentContextManager.getContext();
     const agencyConfig = agentSelectors.getAgentConfigById(agentId)(s)?.agencyConfig;
     const targetDeviceId = resolveTargetDeviceId(agencyConfig, currentDeviceId);
-    const agentChoice = targetDeviceId
-      ? getWorkingDirEffectivePath(agencyConfig?.workingDirByDevice?.[targetDeviceId])
-      : undefined;
+    const agentChoice = getWorkingDirEffectivePath(
+      getAgentDeviceWorkingDir(agencyConfig, targetDeviceId),
+    );
 
     return (
       agentChoice ?? s.localAgentWorkingDirectoryMap[agentId] ?? ctx.desktopPath ?? ctx.homePath

@@ -97,7 +97,6 @@ runs:
           if (stat.isDirectory()) {
             fs.mkdirSync(to, { recursive: true });
             for (const entry of fs.readdirSync(from)) {
-              if (skip.has(entry)) continue;
               copy(path.join(from, entry), path.join(to, entry));
             }
             return;

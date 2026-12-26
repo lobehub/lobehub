@@ -1,4 +1,8 @@
-import { DEVICE_LOGIN_RUN_ACCOUNT_ID, RUN_ACCOUNT_METADATA_KEY } from '@lobechat/types';
+import {
+  DEVICE_LOGIN_RUN_ACCOUNT_ID,
+  MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
+  RUN_ACCOUNT_METADATA_KEY,
+} from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ExecRunContext } from '../../types';
@@ -21,7 +25,8 @@ const mocks = vi.hoisted(() => ({
   resolveDeviceDispatchAuthorizationFailure: vi.fn(),
   selectCodexDeviceDispatch: vi.fn(),
   waitForManagedDeviceOnline: vi.fn(),
-  wakeManagedDevice: vi.fn(),
+  describeUnavailable: vi.fn(),
+  wakeManagedDeviceOrReason: vi.fn(),
 }));
 
 vi.mock('@/server/utils/scheduleAfterResponse', () => ({
@@ -44,7 +49,11 @@ vi.mock('@/business/server/deviceAgentRunAccount', () => ({
 
 vi.mock('@/server/services/deviceGateway/managedDeviceWake', () => ({
   waitForManagedDeviceOnline: mocks.waitForManagedDeviceOnline,
-  wakeManagedDevice: mocks.wakeManagedDevice,
+  wakeManagedDeviceOrReason: mocks.wakeManagedDeviceOrReason,
+}));
+
+vi.mock('@/server/services/deviceGateway/managedDeviceUnavailable', () => ({
+  describeUnavailableManagedDevice: mocks.describeUnavailable,
 }));
 
 vi.mock('@/database/models/agentOperation', () => ({
@@ -141,6 +150,7 @@ const runScheduledWork = async () => {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.afterWork.length = 0;
+  mocks.describeUnavailable.mockResolvedValue(undefined);
   mocks.dispatchAgentRun.mockResolvedValue({ success: true });
   mocks.finalizeHeteroDispatchError.mockResolvedValue(true);
   mocks.findByDeviceId.mockResolvedValue(undefined);
@@ -151,7 +161,7 @@ beforeEach(() => {
   mocks.resolveDeviceDispatchAuthorizationFailure.mockResolvedValue(undefined);
   mocks.selectCodexDeviceDispatch.mockResolvedValue({ kind: 'exec' });
   mocks.waitForManagedDeviceOnline.mockResolvedValue(true);
-  mocks.wakeManagedDevice.mockResolvedValue(true);
+  mocks.wakeManagedDeviceOrReason.mockResolvedValue(undefined);
 });
 
 describe('dispatchToWakingCliDevice', () => {
@@ -160,7 +170,7 @@ describe('dispatchToWakingCliDevice', () => {
 
     await expect(dispatch(deps)).resolves.toBeUndefined();
 
-    expect(mocks.wakeManagedDevice).toHaveBeenCalledWith('user-1', device, {
+    expect(mocks.wakeManagedDeviceOrReason).toHaveBeenCalledWith('user-1', device, {
       source: 'hetero_dispatch',
     });
     expect(mocks.waitForManagedDeviceOnline).not.toHaveBeenCalled();
@@ -202,7 +212,7 @@ describe('dispatchToWakingCliDevice', () => {
   });
 
   it('dispatches at once without waiting when the provider refuses the wake', async () => {
-    mocks.wakeManagedDevice.mockResolvedValue(false);
+    mocks.wakeManagedDeviceOrReason.mockResolvedValue('provider_error');
     mocks.dispatchAgentRun.mockResolvedValue({ error: 'DEVICE_OFFLINE', success: false });
     const { deps } = createDeps();
 
@@ -224,23 +234,72 @@ describe('dispatchToWakingCliDevice', () => {
   });
 
   it.each([
-    [true, 'ShareHeteroDeviceUnavailable'],
-    [undefined, 'DeviceGatewayNotConfigured'],
+    ['provider_error', undefined, 'ManagedDeviceWakeFailed'],
+    ['funds', undefined, 'ManagedDeviceFundsExhausted'],
+    ['quota', undefined, 'ManagedDeviceConcurrencyLimitExceeded'],
+    ['provider_error', true, 'ShareHeteroDeviceUnavailable'],
   ])(
-    'reports a device that did not wake (share visitor: %s) as %s',
-    async (includeShareVisitor, errorType) => {
-      mocks.wakeManagedDevice.mockResolvedValue(false);
-      mocks.dispatchAgentRun.mockResolvedValue({ error: 'DEVICE_OFFLINE', success: false });
+    'reports a wake that failed for %s (share visitor: %s) as %s',
+    async (reason, includeShareVisitor, errorType) => {
+      mocks.wakeManagedDeviceOrReason.mockResolvedValue(reason);
+      mocks.dispatchAgentRun.mockResolvedValue({ error: 'DEVICE_NOT_FOUND', success: false });
       const deps = { ...createDeps().deps, includeShareVisitor };
 
       await dispatch(deps);
 
       expect(mocks.finalizeHeteroDispatchError).toHaveBeenCalledWith(
         deps,
-        expect.objectContaining({ errorType }),
+        expect.objectContaining({ dispatchCode: 'DEVICE_NOT_FOUND', errorType }),
       );
     },
   );
+
+  it('reports a device that stayed offline after an accepted wake as a failed wake', async () => {
+    mocks.waitForManagedDeviceOnline.mockResolvedValue(false);
+    mocks.dispatchAgentRun.mockResolvedValue({ error: 'DEVICE_OFFLINE', success: false });
+    const { deps } = createDeps();
+
+    await dispatch(deps);
+    await runScheduledWork();
+
+    expect(mocks.finalizeHeteroDispatchError).toHaveBeenCalledWith(
+      deps,
+      expect.objectContaining({ errorType: 'ManagedDeviceWakeFailed' }),
+    );
+  });
+
+  it('names an ended service before the failed wake it caused', async () => {
+    mocks.wakeManagedDeviceOrReason.mockResolvedValue('not_found');
+    mocks.dispatchAgentRun.mockResolvedValue({ error: 'DEVICE_NOT_FOUND', success: false });
+    mocks.describeUnavailable.mockResolvedValue({
+      errorType: 'ManagedDeviceEnded',
+      message: 'ended',
+    });
+    const { deps } = createDeps();
+
+    await dispatch(deps);
+
+    expect(mocks.finalizeHeteroDispatchError).toHaveBeenCalledWith(
+      deps,
+      expect.objectContaining({ errorType: 'ManagedDeviceEnded', message: 'ended' }),
+    );
+  });
+
+  it('blames neither the wake nor the user when a woken cloud device drops off again', async () => {
+    mocks.findByDeviceId.mockResolvedValue({
+      identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE,
+    });
+    mocks.dispatchAgentRun.mockResolvedValue({ error: 'DEVICE_NOT_FOUND', success: false });
+    const { deps } = createDeps();
+
+    await dispatch(deps);
+    await runScheduledWork();
+
+    expect(mocks.finalizeHeteroDispatchError).toHaveBeenCalledWith(
+      deps,
+      expect.objectContaining({ errorType: 'ManagedDeviceUnreachable' }),
+    );
+  });
 
   it('does not dispatch a run that was stopped while the device woke', async () => {
     mocks.isRunningOnTopic.mockResolvedValue(false);

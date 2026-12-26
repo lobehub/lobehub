@@ -107,6 +107,34 @@ const BRAIN_ONLY_TOOL_APIS: ReadonlySet<string> = new Set(['cancelHeteroTask']);
 const BRAIN_ONLY_REFUSAL =
   'This node is a platform-managed coding-plan Brain; direct terminal, file, exec, and unlocked agent operations are disabled.';
 
+const BRAIN_ONLY_RAW_OAUTH_REFUSAL =
+  'This Brain node refuses raw OAuth credentials when local tools are enabled; dispatch with a short-lived relay credential instead.';
+
+/**
+ * Policy gate for `agent_run_request` on a `LOBEHUB_BRAIN_ONLY=1` node:
+ * - Legacy MCP hand-proxy mode (`handTools` set): Claude Code only (native tools stripped).
+ * - Converged `lh device exec` Brain-Hand mode (`brainExec` set): any local CLI provider,
+ *   but defense-in-depth refuses raw `claude-oauth-token` credentials because the CLI retains
+ *   Bash (only short-lived operation-scoped `anthropic-relay` tokens may enter its env).
+ */
+const checkBrainOnlyAgentRun = (
+  request: AgentRunRequestMessage,
+): { allowed: true } | { allowed: false; reason: string } => {
+  if (request.brainExec) {
+    if (
+      request.runCredential?.provider === 'claude-code' &&
+      request.runCredential.secret.type === 'claude-oauth-token'
+    ) {
+      return { allowed: false, reason: BRAIN_ONLY_RAW_OAUTH_REFUSAL };
+    }
+    return { allowed: true };
+  }
+  if (request.agentType === 'claude-code' && request.handTools) {
+    return { allowed: true };
+  }
+  return { allowed: false, reason: BRAIN_ONLY_REFUSAL };
+};
+
 /**
  * How long after its last tool call a conversation may still count on what this process keeps for
  * it: MCP sessions with their state, output of finished commands, operation scopes. As long as
@@ -336,14 +364,17 @@ export function bindGatewayClientHandlers(
       endActivity?.();
       return;
     }
-    if (brainOnly && (request.agentType !== 'claude-code' || !request.handTools)) {
-      client.sendAgentRunAck({
-        operationId: request.operationId,
-        reason: BRAIN_ONLY_REFUSAL,
-        status: 'rejected',
-      });
-      endActivity?.();
-      return;
+    if (brainOnly) {
+      const check = checkBrainOnlyAgentRun(request);
+      if (!check.allowed) {
+        client.sendAgentRunAck({
+          operationId: request.operationId,
+          reason: check.reason,
+          status: 'rejected',
+        });
+        endActivity?.();
+        return;
+      }
     }
     try {
       const { serverUrl, token } = getAuth();
@@ -363,6 +394,7 @@ export function bindGatewayClientHandlers(
             agentType: request.agentType,
             assistantMessageId: request.assistantMessageId,
             args: request.args,
+            brainExec: request.brainExec,
             builtinTools: request.builtinTools,
             callerTools: request.callerTools,
             claudeAccountRouting: request.claudeAccountRouting,

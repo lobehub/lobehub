@@ -14,6 +14,31 @@ export interface FileUploader {
   username?: string | null;
 }
 
+/** The agent that made a resource. */
+export interface ResourceCreatorAgent {
+  avatar?: string | null;
+  backgroundColor?: string | null;
+  id: string;
+  /** The label it is shown by; `null` once the agent is deleted or not visible to the caller. */
+  name: string | null;
+}
+
+/** Who made something in a listing, for the creator column filters. */
+export interface ResourceCreators {
+  agents: ResourceCreatorAgent[];
+  users: FileUploader[];
+}
+
+/**
+ * Narrowing by creator. A row always belongs to a user; it also has an agent
+ * when an agent made it on that user's behalf.
+ */
+export interface ResourceCreatorFilter {
+  /** An agent id, or `null` for what users made themselves. Absent: any. */
+  creatorAgentId?: string | null;
+  creatorUserId?: string;
+}
+
 export interface FileListItem {
   chunkCount: number | null;
   chunkingError: any | null;
@@ -28,6 +53,8 @@ export interface FileListItem {
    */
   contentPreview?: string | null;
   createdAt: Date;
+  /** The agent that made the row on the user's behalf; `null` when the user made it. */
+  creatorAgent?: ResourceCreatorAgent | null;
   editorData?: Record<string, any> | null;
   embeddingError: any | null;
   embeddingStatus?: AsyncTaskStatus | null;
@@ -98,6 +125,10 @@ const MAX_RESOURCE_LIST_PAGE_SIZE = 100;
 
 export const QueryFileListSchema = z.object({
   category: z.string().optional(),
+  /** An agent id, or `null` for what users made themselves. */
+  creatorAgentId: z.string().nullable().optional(),
+  /** Rows of one workspace member. */
+  creatorUserId: z.string().optional(),
   /** Keep pages out of the listing: the drive lists uploaded files and their folders. */
   filesOnly: z.boolean().optional(),
   /** Return a bounded server-generated plain-text preview for preview surfaces. */
@@ -128,7 +159,7 @@ export const QueryFileListSchema = z.object({
 
 export type QueryFileListSchemaType = z.infer<typeof QueryFileListSchema>;
 
-export interface QueryFileListParams {
+export interface QueryFileListParams extends ResourceCreatorFilter {
   category?: string;
   filesOnly?: boolean;
   includeContentPreview?: boolean;

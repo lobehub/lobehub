@@ -234,6 +234,7 @@ const Conversation = memo(() => {
           ) : (
             <RenderProfiler region={'messages'}>
               <ChatList
+                enableTopicFind
                 printable
                 headerSlot={<div aria-hidden className={styles.floatingHeaderSpacer} />}
                 messageDeepLink={messageDeepLink}

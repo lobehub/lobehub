@@ -87,6 +87,7 @@ const PUBLIC_METHODS = [
   'getSlugAndModelById',
   'getTopicShareSubject',
   'hasTrashedOwner',
+  'listAllPluginModes',
   'listMessengerBindableAgents',
   'listPluginModes',
   'lockTrashedForPurge',

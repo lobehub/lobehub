@@ -14,7 +14,12 @@ import {
 import { useFileStore } from '@/store/file';
 import type { StoreSetter } from '@/store/types';
 import { flattenActions } from '@/store/utils/flattenActions';
-import type { FilesTabs, ResourceSourceFilter, SortType } from '@/types/files';
+import type {
+  FilesTabs,
+  ResourceCreatorFilter,
+  ResourceSourceFilter,
+  SortType,
+} from '@/types/files';
 import type { ResourceItem, ResourceQueryParams, ResourceSorter } from '@/types/resource';
 import { setNamespace } from '@/utils/storeDebug';
 
@@ -30,7 +35,7 @@ import {
   hierarchySearchResource,
   type HierarchySearchValue,
 } from './projection';
-import { getDefaultLibrarySort, getExplorerSearchParams } from './selectors';
+import { getDefaultLibrarySort, getExplorerSearchParams, hasCreatorFilter } from './selectors';
 
 const n = setNamespace('resourceManager');
 
@@ -78,6 +83,8 @@ const toSearchPageResult = (
 /** The resource query an explorer search narrows to, without paging or preview. */
 const toExplorerSearchQuery = (params: ExplorerSearchParams): ResourceQueryParams => ({
   category: params.category,
+  creatorAgentId: params.creatorAgentId,
+  creatorUserId: params.creatorUserId,
   filesOnly: !params.libraryId,
   libraryId: params.libraryId,
   q: params.q,
@@ -521,7 +528,18 @@ export class ResourceManagerStoreActionImpl {
     // Drop any explicit source pick so the new category falls back to its own
     // default — an "AI generated" choice made under Images must not silently
     // hide every uploaded file under Documents.
-    this.#set({ category, sourceFilter: undefined });
+    this.#set({ category, creatorFilter: {}, sourceFilter: undefined });
+  };
+
+  setCreatorFilter = (creatorFilter: ResourceCreatorFilter): void => {
+    // Same resets as the source filter, for the same reasons.
+    this.#set({
+      creatorFilter,
+      selectAllState: 'none',
+      selectedFileIds: [],
+      selectionTotal: undefined,
+    });
+    useFileStore.getState().clearCurrentQueryResources();
   };
 
   setSourceFilter = (sourceFilter: ResourceSourceFilter): void => {
@@ -563,6 +581,7 @@ export class ResourceManagerStoreActionImpl {
     // library would show results the user never asked for.
     this.#set({
       ...getDefaultLibrarySort(libraryId),
+      creatorFilter: {},
       libraryId,
       librarySearchQuery: '',
       sortLibraryId: libraryId,
@@ -670,6 +689,8 @@ export class ResourceManagerStoreActionImpl {
   };
 
   setViewMode = (viewMode: ViewMode): void => {
+    // The gallery has no header to show or undo a creator filter in.
+    if (viewMode !== 'list' && hasCreatorFilter(this.#get())) this.setCreatorFilter({});
     this.#set({ viewMode });
   };
 

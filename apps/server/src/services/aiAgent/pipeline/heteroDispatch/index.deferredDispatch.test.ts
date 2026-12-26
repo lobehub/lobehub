@@ -314,6 +314,28 @@ describe('dispatchHeteroAgent — overlapping waits', () => {
   });
 });
 
+describe('dispatchHeteroAgent — run id on the reply', () => {
+  /** @example The device refuses the run; the failed reply still names its operation. */
+  it('names the run on the reply placeholder before a device can write to it', async () => {
+    const order: string[] = [];
+    const updateMetadata = vi.fn(async () => {
+      order.push('stamp');
+    });
+    mocks.dispatchAgentRun.mockImplementation(async () => {
+      order.push('dispatch');
+      return { success: true };
+    });
+    const { deps } = createDeps({
+      messageModel: { query: vi.fn().mockResolvedValue([]), updateMetadata } as any,
+    });
+
+    const result = await dispatchHeteroAgent(deps, deviceCtx(), plainInput());
+
+    expect(updateMetadata).toHaveBeenCalledWith('asst-1', { operationId: result.operationId });
+    expect(order).toEqual(['stamp', 'dispatch']);
+  });
+});
+
 describe('dispatchHeteroAgent — agent_deferred_hetero_dispatch', () => {
   beforeEach(() => {
     mocks.featureFlags.mockResolvedValue({ enableDeferredHeteroDispatch: true });

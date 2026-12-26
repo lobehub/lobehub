@@ -1,6 +1,7 @@
 import { TRPCError } from '@trpc/server';
 
 import { appEnv } from '@/envs/app';
+import { gatewayRequestHeaders } from '@/server/utils/gatewayHeaders';
 
 import type { PageCollabCrdt } from './crdt';
 
@@ -124,7 +125,7 @@ export class PageRoomClient {
 
   private headers(crdt: PageCollabCrdt = 'yjs') {
     return {
-      Authorization: `Bearer ${this.serviceToken}`,
+      ...gatewayRequestHeaders(this.serviceToken),
       ...(crdt === 'loro' ? { 'X-Room-Crdt': 'loro' } : {}),
     };
   }

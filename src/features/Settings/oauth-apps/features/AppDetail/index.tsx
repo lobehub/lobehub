@@ -33,6 +33,7 @@ import BasicInfoCard from './BasicInfoCard';
 import CredentialsCard from './CredentialsCard';
 import IntegrationCard from './IntegrationCard';
 import ManualSetupCard from './ManualSetupCard';
+import MigrationCard from './MigrationCard';
 import RedirectUrisCard from './RedirectUrisCard';
 import SectionCard from './SectionCard';
 
@@ -81,9 +82,15 @@ interface AppDetailProps {
 const AppDetail: FC<AppDetailProps> = ({ canEdit, id, onBack }) => {
   const { t } = useTranslation(['auth', 'common']);
 
-  const [useFetchAppDetail, updateApp, setAppEnabled, rotateSecret, deleteApp] = useOAuthAppStore(
-    (s) => [s.useFetchAppDetail, s.updateApp, s.setAppEnabled, s.rotateSecret, s.deleteApp],
-  );
+  const [useFetchAppDetail, updateApp, setAppEnabled, markIssuerMigrated, rotateSecret, deleteApp] =
+    useOAuthAppStore((s) => [
+      s.useFetchAppDetail,
+      s.updateApp,
+      s.setAppEnabled,
+      s.markIssuerMigrated,
+      s.rotateSecret,
+      s.deleteApp,
+    ]);
   // The persisted copy paints the page on open; the network only confirms.
   const { error, isValidating, revalidate } = useFetchAppDetail(id);
   const detail = useOAuthAppStore(oauthAppSelectors.appById(id));
@@ -139,6 +146,16 @@ const AppDetail: FC<AppDetailProps> = ({ canEdit, id, onBack }) => {
     }
   };
 
+  const handleMigrated = async () => {
+    try {
+      await markIssuerMigrated(id);
+      toast.success(t('oauthApp.migration.success'));
+    } catch (error) {
+      toast.error(t('oauthApp.migration.failed'));
+      throw error;
+    }
+  };
+
   const handleRotateSecret = () =>
     confirmModal({
       cancelText: t('cancel', { ns: 'common' }),
@@ -190,6 +207,8 @@ const AppDetail: FC<AppDetailProps> = ({ canEdit, id, onBack }) => {
 
   const isWebApp = detail.applicationType === 'web';
   const isDisabled = !detail.enabled;
+  // A project that starts now needs no move later: the app works with both.
+  const issuerForNewSetups = detail.nextIssuer ?? detail.issuer;
   // Relative times, matching the list rows.
   const meta = [
     t('oauthApp.detail.createdRelative', { time: dayjs(detail.createdAt).fromNow() }),
@@ -216,6 +235,17 @@ const AppDetail: FC<AppDetailProps> = ({ canEdit, id, onBack }) => {
   // The landing tab: what the app is and how to wire it in.
   const overviewTab = (
     <>
+      {detail.nextIssuer && (
+        <MigrationCard
+          applicationType={detail.applicationType}
+          canEdit={canEdit}
+          clientId={detail.id}
+          issuer={detail.issuer}
+          name={detail.name}
+          nextIssuer={detail.nextIssuer}
+          onMigrated={handleMigrated}
+        />
+      )}
       <BasicInfoCard
         canEdit={canEdit}
         detail={detail}
@@ -225,7 +255,7 @@ const AppDetail: FC<AppDetailProps> = ({ canEdit, id, onBack }) => {
       <IntegrationCard
         applicationType={detail.applicationType}
         clientId={detail.id}
-        issuer={detail.issuer}
+        issuer={issuerForNewSetups}
         name={detail.name}
       />
       <div {...stylex.props(styles.statsCard)}>
@@ -252,7 +282,7 @@ const AppDetail: FC<AppDetailProps> = ({ canEdit, id, onBack }) => {
         />
       )}
       {/* Reference material for configuring a client by hand: last, folded. */}
-      <ManualSetupCard applicationType={detail.applicationType} issuer={detail.issuer} />
+      <ManualSetupCard applicationType={detail.applicationType} issuer={issuerForNewSetups} />
     </>
   );
 

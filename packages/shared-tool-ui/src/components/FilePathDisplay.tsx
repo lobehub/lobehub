@@ -27,7 +27,7 @@ const IMAGE_EXTENSIONS = new Set([
 
 const styles = stylex.create({
   icon: { flexShrink: 0, marginInlineEnd: '4px' },
-  text: { paddingBlock: '1px', color: cssVar.colorText },
+  text: { minWidth: '0', paddingBlock: '1px', color: cssVar.colorText },
 });
 
 interface FilePathDisplayProps {

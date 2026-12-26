@@ -1,6 +1,7 @@
 import { FileSource } from '@lobechat/types';
 import type { SQL } from 'drizzle-orm';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { groupBy } from 'es-toolkit/compat';
 import pMap from 'p-map';
 
 import type { FileItem } from '../../schemas';
@@ -22,8 +23,9 @@ import { findReferencedFileIds } from '../../utils/fileReferences';
 import { notAgentShareFile } from '../../utils/fileVisibility';
 import { buildEntireWorkspaceWhere, buildWorkspaceWhere } from '../../utils/workspace';
 import {
+  fileNotAttachedOrParsed,
+  findFileIdsShownByToolCallOrWork,
   findToolResultImageFileIds,
-  toolResultFileUnreferenced,
   type ToolResultImageScope,
 } from './toolResultImages';
 
@@ -209,12 +211,15 @@ export class FileDeletionRepository {
       scope,
     );
 
-  /** Delete tool-result uploads nothing shows anymore (see {@link toolResultFileUnreferenced}). */
+  /**
+   * Delete tool-result uploads nothing shows anymore: no message attachment,
+   * document, tool call or Work version (see {@link findFileIdsShownByToolCallOrWork}).
+   */
   deleteUnreferencedToolResultFiles = async (ids: string[], removeGlobalFile: boolean = true) => {
     if (ids.length === 0) return [];
 
     return this.transactionReleasingBodies(async (trx, bodyIds) => {
-      const fileList = await trx
+      const candidates = await trx
         .select()
         .from(files)
         .where(
@@ -222,11 +227,30 @@ export class FileDeletionRepository {
             inArray(files.id, ids),
             this.ownership(),
             eq(files.source, FileSource.ToolResult),
-            toolResultFileUnreferenced(trx),
+            fileNotAttachedOrParsed(trx),
           ),
         );
 
-      return this.deleteRows(trx, fileList, removeGlobalFile, bodyIds);
+      // Tool calls are read once per file owner, not once per file. The scope is
+      // the file's own owner: in a workspace that may be another member.
+      const shown = new Set<string>();
+      for (const owned of Object.values(groupBy(candidates, (file) => file.userId))) {
+        const { userId, workspaceId } = owned[0];
+        const ownedIds = owned.map((file) => file.id);
+        for (const id of await findFileIdsShownByToolCallOrWork(
+          trx,
+          { userId, workspaceId },
+          ownedIds,
+        ))
+          shown.add(id);
+      }
+
+      return this.deleteRows(
+        trx,
+        candidates.filter((file) => !shown.has(file.id)),
+        removeGlobalFile,
+        bodyIds,
+      );
     });
   };
 

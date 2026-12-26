@@ -344,7 +344,12 @@ export class MemoryExtractionWorkflowService {
   static triggerPersonaUpdate(
     userId: string,
     baseUrl: string,
-    options?: { extraHeaders?: Record<string, string>; hourlyTaskId?: string },
+    options?: {
+      automatic?: boolean;
+      extraHeaders?: Record<string, string>;
+      force?: boolean;
+      hourlyTaskId?: string;
+    },
   ) {
     if (!baseUrl) {
       throw new Error('Missing baseUrl for workflow trigger');
@@ -352,7 +357,12 @@ export class MemoryExtractionWorkflowService {
 
     const url = getWorkflowUrl(WORKFLOW_PATHS.personaUpdate, baseUrl);
     return this.getClient().trigger({
-      body: { hourlyTaskId: options?.hourlyTaskId, userIds: [userId] },
+      body: {
+        ...(options?.automatic ? { automatic: true } : {}),
+        ...(options?.force ? { force: true } : {}),
+        hourlyTaskId: options?.hourlyTaskId,
+        userIds: [userId],
+      },
       flowControl: {
         key: `memory-user-memory.pipelines.persona.update-write.${userId}`,
         parallelism: 1,

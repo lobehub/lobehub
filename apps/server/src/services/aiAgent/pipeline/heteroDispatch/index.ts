@@ -33,7 +33,7 @@ import { dispatchToPlatformDevice } from './remote';
 import { resolveHeteroRouting } from './routing';
 import { spawnInCloudSandbox } from './sandbox';
 import type { HeteroDispatchDeps, HeteroDispatchInput, HeteroRun } from './types';
-import { failHeteroDispatch, heteroErrorResult, settleInOrder } from './utils';
+import { failHeteroDispatch, heteroErrorResult, markRunPlaceholder, settleInOrder } from './utils';
 
 export type { HeteroDispatchDeps, HeteroDispatchInput } from './types';
 
@@ -186,7 +186,7 @@ const dispatchHeteroAgentImpl = async (
     () => isDeferredHeteroDispatchEnabled(deps.userId),
   );
 
-  // Three independent waits, overlapped:
+  // Four independent waits, overlapped:
   // - the verify plan: the builder runs elsewhere and this request ends once
   //   it is dispatched, so the plan has to be in place before the dispatch or
   //   the builder finds no criteria to file evidence against. It never throws,
@@ -195,7 +195,9 @@ const dispatchHeteroAgentImpl = async (
   //   token (sandbox runs only, so it waits for the routing), recovery
   //   history, sandbox placement, system contexts and the CLI request (the
   //   JWT is still minted only after the row above persisted);
-  // - the routing: execution plans and device workspaces, reads only.
+  // - the routing: execution plans and device workspaces, reads only;
+  // - the operation id on the reply placeholder, which has to land before the
+  //   producer starts writing that row. Best-effort: it never throws.
   // A failure rethrows in this order, the order they used to run in.
   const routingPromise = traceHeteroStage('resolve_routing', () =>
     resolveHeteroRouting(deps, ctx, input),
@@ -211,6 +213,7 @@ const dispatchHeteroAgentImpl = async (
       }),
     ),
     routingPromise,
+    markRunPlaceholder(deps, { assistantMessageId, operationId }),
   ]);
   const {
     cliDeviceId,
@@ -541,12 +544,11 @@ const dispatchHeteroAgentImpl = async (
       prepared,
     };
     let failure: ExecAgentResult | undefined;
-    // Brain-Hand separation (Claude Code): when the deployment assigns an
-    // isolated hidden Brain node, dispatch locked-down Claude Code to the Brain
-    // and route file/shell operations to the user's selected Hand (`heteroPlan`)
-    // via `lobe_cc` MCP tools.
+    // Brain-Hand separation: when the deployment assigns an isolated hidden
+    // Brain node, dispatch the CLI to the Brain (`lh device exec` mode for any
+    // local provider, or legacy `lobe_cc` MCP proxy for Claude Code).
     const brainRoute =
-      heteroType === 'claude-code' && !callerToolsRequested && !shareGate
+      !callerToolsRequested && !shareGate
         ? await traceHeteroStage('resolve_brain_route', () =>
             resolveHeteroBrainRoute({
               ...(prepared.topic?.metadata?.heteroRunAccount?.accountId && {

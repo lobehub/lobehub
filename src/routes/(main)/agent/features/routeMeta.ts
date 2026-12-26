@@ -1,3 +1,4 @@
+import { SkillsIcon } from '@lobehub/ui/icons';
 import {
   ChartColumnBigIcon,
   CpuIcon,
@@ -16,8 +17,6 @@ import {
   PackageCheckIcon,
   RadioTowerIcon,
   ScrollTextIcon,
-  Share2Icon,
-  SparklesIcon,
   UsersIcon,
   WebhookIcon,
   WrenchIcon,
@@ -29,12 +28,11 @@ import {
   AgentChannelDetailSkeleton,
   AgentChannelSkeleton,
 } from '@/components/Skeleton/AgentChannel';
-import AgentShareSkeleton from '@/components/Skeleton/AgentShare';
 import AgentStatisticsSkeleton from '@/components/Skeleton/AgentStatistics';
 import AgentConversationLayoutSkeleton from '@/components/Skeleton/Conversation/AgentLayout';
 import ConversationLayoutSkeleton from '@/components/Skeleton/Conversation/Layout';
-import ReadOnlyConversationSkeleton from '@/components/Skeleton/Conversation/ReadOnly';
 import ProfileSkeleton from '@/components/Skeleton/Profile';
+import SkillPageSkeleton from '@/components/Skeleton/SkillPage';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
 import TopicsSkeleton from '@/components/Skeleton/Topics';
 import { goalsRouteMeta } from '@/features/AgentGoals/routeMeta';
@@ -117,11 +115,6 @@ const StatisticsDynamicMeta = lazy(() =>
     default: module.StatisticsDynamicMeta,
   })),
 );
-const ShareDynamicMeta = lazy(() =>
-  import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
-    default: module.ShareDynamicMeta,
-  })),
-);
 const SelfLearningDynamicMeta = lazy(() =>
   import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
     default: module.SelfLearningDynamicMeta,
@@ -182,16 +175,6 @@ export const agentChatDesktopRouteMeta = routeMeta({
   Skeleton: AgentConversationLayoutSkeleton,
 });
 
-/** A share visitor's run topic, read-only beside the Agent sidebar. */
-export const agentShareVisitorTopicRouteMeta = routeMeta({
-  // Titled like the Topics page (`Topics · <agent>`): the visitor transcript is fetched by the
-  // page, and a background tab should not poll it just to name itself.
-  DynamicMeta: TopicsDynamicMeta,
-  icon: MessagesSquareIcon,
-  Skeleton: ReadOnlyConversationSkeleton,
-  titleKey: 'navigation.topics',
-});
-
 export const topicsRouteMeta = routeMeta({
   DynamicMeta: TopicsDynamicMeta,
   icon: MessagesSquareIcon,
@@ -222,15 +205,15 @@ export const agentKnowledgeRouteMeta = routeMeta({
 
 export const agentSkillsRouteMeta = routeMeta({
   DynamicMeta: SkillsDynamicMeta,
-  icon: SparklesIcon,
+  icon: SkillsIcon,
   Skeleton: ProfileSkeleton,
   titleKey: 'navigation.skills',
 });
 
 export const agentSkillDetailRouteMeta = routeMeta({
   DynamicMeta: AgentSkillDetailDynamicMeta,
-  icon: SparklesIcon,
-  Skeleton: createSurfaceSkeleton('detail'),
+  icon: SkillsIcon,
+  Skeleton: SkillPageSkeleton,
   titleKey: 'navigation.skills',
 });
 
@@ -315,13 +298,6 @@ export const agentStatisticsRouteMeta = routeMeta({
   icon: ChartColumnBigIcon,
   Skeleton: AgentStatisticsSkeleton,
   titleKey: 'navigation.stats',
-});
-
-export const agentShareRouteMeta = routeMeta({
-  DynamicMeta: ShareDynamicMeta,
-  icon: Share2Icon,
-  Skeleton: AgentShareSkeleton,
-  titleKey: 'navigation.agentShare',
 });
 
 export const agentSelfLearningRouteMeta = routeMeta({

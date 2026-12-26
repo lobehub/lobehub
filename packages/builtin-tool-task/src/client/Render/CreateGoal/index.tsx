@@ -1,8 +1,9 @@
 'use client';
 
 import type { GoalStatus } from '@lobechat/const/goal';
+import { ToolResult, ToolResultList, ToolResultRow } from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
+import { cssVar, Icon } from '@lobehub/ui';
 import type { TFunction } from 'i18next';
 import {
   AlertTriangle,
@@ -10,10 +11,10 @@ import {
   CircleSlash,
   CircleX,
   LoaderCircle,
+  PanelRight,
   RefreshCw,
   RotateCcw,
   Stamp,
-  Target,
 } from 'lucide-react';
 import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -22,7 +23,6 @@ import { useChatStore } from '@/store/chat';
 import { goalSelectors, useGoalStore } from '@/store/goal';
 
 import type { CreateGoalParams, CreateGoalState } from '../../../types';
-import { TaskResultCard } from '../shared';
 
 const formatElapsed = (milliseconds: number) => {
   const seconds = Math.max(0, Math.floor(milliseconds / 1000));
@@ -153,40 +153,31 @@ const CreateGoalRender = memo<BuiltinRenderProps<CreateGoalParams, CreateGoalSta
     const openGoal = () => openGoalPortal(goalId);
 
     return (
-      <TaskResultCard
-        icon={Target}
-        iconColor={cssVar.colorTextSecondary}
-        title={snapshot?.goal.title ?? pluginState.name ?? args?.name}
-      >
-        <Flexbox
-          horizontal
-          align={'center'}
-          gap={8}
-          style={{ cursor: 'pointer', fontSize: 13 }}
-          onClick={openGoal}
-        >
-          <Icon
-            color={meta.color}
-            icon={meta.icon}
-            spin={phase === 'running' || phase === 'verifying' || phase === 'repairing'}
-          />
-          <Flexbox flex={1} gap={2}>
-            <Flexbox horizontal align={'center'} justify={'space-between'}>
-              <Text fontSize={13}>{phaseLabel(t, phase)}</Text>
-              {!meta.settled && (
-                <Text code fontSize={12} type={'secondary'}>
-                  {formatElapsed(now - new Date(pluginState.startedAt ?? Date.now()).getTime())}
-                </Text>
-              )}
-            </Flexbox>
-            <Text fontSize={12} type={'secondary'}>
-              {meta.settled
+      <ToolResult>
+        <ToolResultList>
+          <ToolResultRow
+            title={phaseLabel(t, phase)}
+            trailingIcon={PanelRight}
+            description={
+              meta.settled
                 ? t('builtins.lobe-task.goal.settledHint')
-                : t('builtins.lobe-task.goal.runningHint', { count: args?.criteria?.length ?? 0 })}
-            </Text>
-          </Flexbox>
-        </Flexbox>
-      </TaskResultCard>
+                : t('builtins.lobe-task.goal.runningHint', { count: args?.criteria?.length ?? 0 })
+            }
+            icon={
+              <Icon
+                color={meta.color}
+                icon={meta.icon}
+                spin={phase === 'running' || phase === 'verifying' || phase === 'repairing'}
+              />
+            }
+            meta={
+              !meta.settled &&
+              formatElapsed(now - new Date(pluginState.startedAt ?? Date.now()).getTime())
+            }
+            onClick={openGoal}
+          />
+        </ToolResultList>
+      </ToolResult>
     );
   },
 );

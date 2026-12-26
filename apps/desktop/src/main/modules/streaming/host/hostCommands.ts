@@ -38,6 +38,11 @@ export type HostEvent =
   /** Publisher role: who is watching and what, for the streaming indicator. */
   | { source?: PublishingSource; type: 'publishing'; viewerName: string }
   | { type: 'local-network-blocked' }
+  /**
+   * Publisher role: streaming lacks a permission on this Mac; guide whoever sits at it to allow it.
+   * `accessibility` is the permission to control the Mac (remote input, dropping files).
+   */
+  | { permission: 'accessibility' | 'screen'; type: 'permission-needed' }
   /** Viewer role: the publisher allowed this device unattended access; keep the credential. */
   | { credential: string; type: 'unattended-credential' }
   /** Synthesized by the main process when the utility process exits (crash or `stop`). */

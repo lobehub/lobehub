@@ -7,6 +7,7 @@ import {
   answerPages,
   authorizeUrl,
   codeOf,
+  goOn,
   insertApp,
   interactionOf,
   redeem,
@@ -15,6 +16,7 @@ import {
   tokensOf,
 } from './flows';
 import { describeParity, type Scenario } from './parity';
+import { APP_URL } from './services';
 
 const REFUSED: Record<string, Record<string, string | undefined>> = {
   'a bad code challenge': { code_challenge: 'short' },
@@ -37,6 +39,12 @@ const REFUSED: Record<string, Record<string, string | undefined>> = {
   'none among other prompts': { prompt: 'none login' },
   'a request object': { request: 'x' },
   'a request address': { request_uri: 'https://evil.test/' },
+};
+
+/** A client without scopes of its own: its tokens open all of the API. */
+const UNLIMITED = {
+  client_id: 'lobehub-market',
+  redirect_uri: 'http://localhost:8787/lobehub-oidc/consent/callback',
 };
 
 /** The user opens the page of an authorization that has ended meanwhile. */
@@ -144,6 +152,144 @@ const scenarios: Record<string, Scenario> = {
       body: { clientId: 'lca_app' },
       status: 200,
     });
+  },
+  // Its token opens the whole endpoint, although the client names no scope of it.
+  'the MCP endpoint, silently': async ({ browser, pool }) => {
+    await insertApp(pool, { scopes: ['openid', 'agent:read'] });
+    const b = browser('user_a');
+    const app = { client_id: 'lca_app', redirect_uri: 'https://app.test/callback' };
+    const silent = { ...app, prompt: 'none', scope: 'openid' };
+    const mcp = { ...silent, resource: `${APP_URL}/mcp` };
+    codeOf(await signIn(b, { ...app, scope: 'openid agent:read' }));
+    codeOf(await b.send(authorizeUrl(silent)));
+
+    const refused = await b.send(authorizeUrl(mcp));
+    expect(refused.headers.location).toContain('error=consent_required');
+    const uid = interactionOf(await b.send(authorizeUrl({ ...mcp, prompt: undefined })))!;
+    const { body } = await b.send(`/oidc/interaction/${uid}`);
+    expect(body).toMatchObject({
+      prompt: 'consent',
+      scopes: expect.arrayContaining(['openid', 'mcp']),
+    });
+
+    codeOf(await signIn(b, { ...mcp, prompt: undefined }));
+    codeOf(await b.send(authorizeUrl(mcp)));
+    codeOf(await b.send(authorizeUrl(silent)));
+  },
+  'the API, silently, after the MCP endpoint': async ({ browser }) => {
+    const api = { ...UNLIMITED, scope: 'openid email' };
+    const mcp = { ...api, resource: `${APP_URL}/mcp` };
+
+    const b = browser('user_a');
+    codeOf(await signIn(b, mcp));
+    for (const it of [api, { ...api, resource: `${APP_URL}/api/v1` }]) {
+      const refused = await b.send(authorizeUrl({ ...it, prompt: 'none' }));
+      expect(refused.headers.location).toContain('error=consent_required');
+      const uid = interactionOf(await b.send(authorizeUrl(it)))!;
+      const { body } = await b.send(`/oidc/interaction/${uid}`);
+      expect(body).toMatchObject({ scopes: ['openid', 'email', 'api'] });
+      codeOf(await signIn(b, it));
+      codeOf(await b.send(authorizeUrl({ ...it, prompt: 'none' })));
+    }
+    codeOf(await b.send(authorizeUrl({ ...mcp, prompt: 'none' })));
+  },
+  // One scope of the endpoint must not pay for the API next to it, also not for an app with scopes.
+  'the API, silently, together with the MCP endpoint': async ({ browser, pool }) => {
+    await insertApp(pool);
+    const app = { client_id: 'lca_app', redirect_uri: 'https://app.test/callback' };
+    const mcp = { ...app, resource: `${APP_URL}/mcp`, scope: 'openid profile' };
+    const both = `${authorizeUrl({ ...mcp, scope: 'mcp' })}&resource=urn:lobehub:chat`;
+
+    const b = browser('user_a');
+    codeOf(await signIn(b, mcp));
+    const refused = await b.send(`${both}&prompt=none`);
+    expect(refused.headers.location).toContain('error=consent_required');
+
+    const asked = await b.send(both);
+    const { body } = await b.send(`/oidc/interaction/${interactionOf(asked)}`);
+    expect(body).toMatchObject({ scopes: expect.arrayContaining(['mcp', 'api']) });
+    codeOf(await answerPages(b, asked));
+    codeOf(await b.send(`${both}&prompt=none`));
+  },
+  'an app with scopes at the API after the MCP endpoint': async ({ browser, pool }) => {
+    await insertApp(pool);
+    const app = { client_id: 'lca_app', redirect_uri: 'https://app.test/callback' };
+    const api = { ...app, scope: 'openid' };
+    const mcp = { ...api, resource: `${APP_URL}/mcp` };
+
+    const b = browser('user_a');
+    codeOf(await signIn(b, mcp));
+    const asked = await b.send(authorizeUrl(api));
+    const { body } = await b.send(`/oidc/interaction/${interactionOf(asked)}`);
+    expect(body).toMatchObject({ scopes: ['openid', 'api'] });
+    codeOf(await answerPages(b, asked));
+    for (const it of [api, mcp]) codeOf(await b.send(authorizeUrl({ ...it, prompt: 'none' })));
+
+    // The other way round, the login to the API stays as it is.
+    const other = browser('user_b');
+    codeOf(await signIn(other, api));
+    codeOf(await signIn(other, mcp));
+    codeOf(await other.send(authorizeUrl({ ...api, prompt: 'none' })));
+  },
+  'the API by the name of all of it, after the MCP endpoint': async ({ browser, pool }) => {
+    const b = browser('user_a');
+    codeOf(await signIn(b, { ...UNLIMITED, resource: `${APP_URL}/mcp`, scope: 'openid' }));
+    codeOf(await signIn(b, { ...UNLIMITED, scope: 'openid read' }));
+    const { rows } = await pool.query(
+      "SELECT data #>> '{resources,urn:lobehub:chat}' AS scope FROM oidc_grants",
+    );
+    expect(rows).toEqual([{ scope: 'read' }]);
+  },
+  // Nothing it asks for exists, so the user must not agree to all of the API for a refusal.
+  'the API without a scope that exists, after the MCP endpoint': async ({ browser }) => {
+    const b = browser('user_a');
+    codeOf(await signIn(b, { ...UNLIMITED, resource: `${APP_URL}/mcp`, scope: 'openid' }));
+    for (const scope of [undefined, 'offline_access', 'other']) {
+      const refused = await b.send(authorizeUrl({ ...UNLIMITED, scope }));
+      expect(refused.headers.location).toContain('error=access_denied');
+    }
+  },
+  // The page must not name the endpoint for a token that does not work there.
+  'a scope of the MCP endpoint at the API': async ({ browser }) => {
+    const b = browser('user_a');
+    const uid = interactionOf(
+      await goOn(b, await b.send(authorizeUrl({ ...UNLIMITED, scope: 'openid mcp' }))),
+    )!;
+    const { body } = await b.send(`/oidc/interaction/${uid}`);
+    expect(body).toMatchObject({ scopes: ['openid'] });
+  },
+  'the MCP endpoint without a scope that exists': async ({ browser }) => {
+    const b = browser('user_a');
+    for (const scope of [undefined, 'offline_access', 'other']) {
+      const it = { ...UNLIMITED, resource: `${APP_URL}/mcp`, scope };
+      codeOf(await signIn(b, { ...it, prompt: 'login' }));
+      codeOf(await b.send(authorizeUrl({ ...it, prompt: 'none' })));
+    }
+  },
+  // Its token is limited to the scopes of the API in it, and not at all without any.
+  'the API, silently, after a part of it': async ({ browser }) => {
+    const b = browser('user_a');
+    codeOf(await signIn(b, { ...UNLIMITED, scope: 'openid agent:read' }));
+    const all = { ...UNLIMITED, prompt: 'none', scope: 'openid' };
+    const refused = await b.send(authorizeUrl(all));
+    expect(refused.headers.location).toContain('error=consent_required');
+    codeOf(await b.send(authorizeUrl({ ...all, scope: 'openid agent:read' })));
+  },
+  'the API, silently, after an earlier login to it': async ({ browser, pool }) => {
+    const api = { ...UNLIMITED, scope: 'openid email' };
+    const b = browser('user_a');
+    codeOf(await signIn(b, api));
+    // As the grants of all logins before: they name no resource.
+    const { rows } = await pool.query("SELECT data -> 'resources' AS resources FROM oidc_grants");
+    expect(rows).toEqual([{ resources: null }]);
+    codeOf(await b.send(authorizeUrl({ ...api, prompt: 'none' })));
+
+    // Both at once are one question.
+    const both = `${authorizeUrl(api)}&resource=${encodeURIComponent(`${APP_URL}/mcp`)}`;
+    const uid = interactionOf(await b.send(both))!;
+    const answered = await b.send('/oidc/consent', { form: { consent: 'accept', uid } });
+    codeOf(await goOn(b, answered));
+    codeOf(await b.send(`${both}&prompt=none`));
   },
   'another account in the session': gone((_, pool) =>
     pool.query(

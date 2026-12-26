@@ -28,6 +28,7 @@ import type {
   CodexCollaborationMode,
   DeviceClient,
   DeviceUnavailableErrorData,
+  HeteroBrainExecTarget,
   HeteroBuiltinTools,
   HeteroCallerTool,
   HeterogeneousAgentModelCatalog,
@@ -290,6 +291,8 @@ export async function dispatchAgentRun(
     assistantMessageId: string;
     /** Resolved `lh hetero exec` wrapper args. */
     args?: string[];
+    /** See `AgentRunRequestMessage.brainExec`. */
+    brainExec?: HeteroBrainExecTarget;
     /** See `AgentRunRequestMessage.builtinTools`. */
     builtinTools?: HeteroBuiltinTools;
     /** See `AgentRunRequestMessage.callerTools`. */
