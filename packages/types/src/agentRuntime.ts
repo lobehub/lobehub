@@ -148,8 +148,7 @@ export interface AgentShareVisitorContext {
   knowledgeBaseIds?: string[];
   /**
    * The `agentShares.id` this run was authorized against — the revocation
-   * token re-checked at every step boundary (see
-   * `AgentShareModel.isRunStillAuthorized`).
+   * token re-checked at every step boundary.
    */
   shareId: string;
   /**

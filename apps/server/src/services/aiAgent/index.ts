@@ -27,9 +27,9 @@ import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { sql } from 'drizzle-orm';
 
+import { isShareRunStillAuthorized } from '@/business/server/agent-share/runtime';
 import { AgentModel } from '@/database/models/agent';
 import { AgentOperationModel } from '@/database/models/agentOperation';
-import { AgentShareModel } from '@/database/models/agentShare';
 import { ChatGroupModel } from '@/database/models/chatGroup';
 import { ConnectorModel } from '@/database/models/connector';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
@@ -799,8 +799,7 @@ export class AiAgentService {
 
   /**
    * `AgentRuntimeDelegate.verifyShareRunStillAuthorized` implementation — see
-   * `AgentShareModel.isRunStillAuthorized`'s JSDoc for what "authorized" means
-   * and why a per-step recheck (not only at step 0) is what actually stops a
+   * `isShareRunStillAuthorized` in `@/business/server/agent-share/runtime` — and why a per-step recheck (not only at step 0) is what actually stops a
    * revoked share's run: nothing tears down an operation that already exists,
    * and the visitor's own Stop button breaks the instant the share goes
    * private, so the step loop has to re-prove authorization itself.
@@ -817,7 +816,7 @@ export class AiAgentService {
     agentId: string;
     shareId: string;
     visitorUserId?: string;
-  }): Promise<boolean> => AgentShareModel.isRunStillAuthorized(this.db, params);
+  }): Promise<boolean> => isShareRunStillAuthorized(this.db, params);
 
   /**
    * `AgentRuntimeDelegate.startQueuedFollowUp` implementation — see
