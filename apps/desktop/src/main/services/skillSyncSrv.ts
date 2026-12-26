@@ -8,6 +8,7 @@ import type {
   SkillSyncEntry,
   SkillSyncOutcome,
   SkillSyncRecord,
+  SkillSyncRemoveParams,
   SkillSyncSnapshot,
   SkillSyncSwitchParams,
   SkillSyncUploadParams,
@@ -147,6 +148,8 @@ export default class SkillSyncService extends ServiceModule {
 
   download = ({ force, ids }: SkillSyncDownloadParams) =>
     this.act(['pull', ...(force ? ['--force'] : [])], ids);
+
+  remove = ({ dirs }: SkillSyncRemoveParams) => this.act(['remove'], dirs);
 
   switchAgents = ({ agents, on, onlyAbsent, skills }: SkillSyncSwitchParams) =>
     agents.length === 0

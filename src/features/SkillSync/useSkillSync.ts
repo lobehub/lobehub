@@ -2,6 +2,7 @@ import { isDesktop } from '@lobechat/const';
 import type {
   SkillSyncDownloadParams,
   SkillSyncOutcome,
+  SkillSyncRemoveParams,
   SkillSyncSwitchParams,
   SkillSyncUploadParams,
 } from '@lobechat/electron-client-ipc';
@@ -55,6 +56,7 @@ const DONE = new Set<SkillSyncOutcome['action']>([
   'linked',
   'pulled',
   'pushed',
+  'removed',
   'unchanged',
   'unlinked',
 ]);
@@ -62,14 +64,20 @@ const DONE = new Set<SkillSyncOutcome['action']>([
 /** Uploads and downloads the person asked for, with the result said once. */
 export const useSkillSyncActions = () => {
   const { t } = useTranslation('setting');
-  const [upload, download, switchAgents, sync, refreshSkillSync] = useElectronStore((s) => [
-    s.uploadLocalSkills,
-    s.downloadSkillsHere,
-    s.switchSkillAgents,
-    s.syncSkillsNow,
-    s.refreshSkillSync,
+  const [upload, download, removeHere, switchAgents, sync, refreshSkillSync] = useElectronStore(
+    (s) => [
+      s.uploadLocalSkills,
+      s.downloadSkillsHere,
+      s.removeLocalSkills,
+      s.switchSkillAgents,
+      s.syncSkillsNow,
+      s.refreshSkillSync,
+    ],
+  );
+  const [deleteAgentSkill, refreshAgentSkills] = useToolStore((s) => [
+    s.deleteAgentSkill,
+    s.refreshAgentSkills,
   ]);
-  const refreshAgentSkills = useToolStore((s) => s.refreshAgentSkills);
 
   const problemText = ({ code, files, reason }: SkillSyncOutcome) => {
     if (code === 'credentials') return t('skillSync.note.credentials', { file: files?.[0] });
@@ -84,6 +92,7 @@ export const useSkillSyncActions = () => {
     work: () => Promise<SkillSyncOutcome[]>,
     /** What to say when all of it worked; nothing where the page shows it by itself. */
     done?: 'downloaded' | 'uploaded',
+    failed?: string,
   ): Promise<boolean> => {
     let ok = false;
     try {
@@ -93,17 +102,17 @@ export const useSkillSyncActions = () => {
       if (left.length > 0)
         toast.error({
           description: left.map((item) => `${item.name}: ${problemText(item)}`).join('\n'),
-          title: t('skillSync.toast.left', { count: left.length }),
+          title: failed ?? t('skillSync.toast.left', { count: left.length }),
         });
       else if (done) toast.success(t(`skillSync.toast.${done}`, { count }));
       ok = left.length === 0;
     } catch (error) {
       toast.error({
         description: error instanceof Error ? error.message : undefined,
-        title: t('skillSync.toast.failed'),
+        title: failed ?? t('skillSync.toast.failed'),
       });
     }
-    await Promise.allSettled([refreshSkillSync(), refreshAgentSkills()]);
+    await Promise.allSettled([isDesktop && refreshSkillSync(), refreshAgentSkills()]);
     return ok;
   };
 
@@ -125,6 +134,19 @@ export const useSkillSyncActions = () => {
     download: (params: SkillSyncDownloadParams) => run(() => download(params), 'downloaded'),
     openFolder: (dir: string) =>
       void localFileService.openLocalFolder({ isDirectory: true, path: dir }),
+    /** Folders on this computer and skills of the library, which works in the browser too. */
+    remove: ({ dirs, ids }: SkillSyncRemoveParams & { ids: string[] }) =>
+      run(
+        async () => {
+          // The folders first: they can be put back, so a failure here leaves the library alone.
+          const outcomes = dirs.length > 0 ? await removeHere({ dirs }) : [];
+          if (outcomes.every(({ action }) => DONE.has(action)))
+            for (const id of ids) await deleteAgentSkill(id);
+          return outcomes;
+        },
+        undefined,
+        t('skillCenter.delete.failed'),
+      ),
     switchAgents: (params: SkillSyncSwitchParams) => run(() => switchAgents(params)),
     syncNow,
     upload: (params: SkillSyncUploadParams) => run(() => upload(params), 'uploaded'),

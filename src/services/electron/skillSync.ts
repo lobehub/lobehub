@@ -1,5 +1,6 @@
 import type {
   SkillSyncDownloadParams,
+  SkillSyncRemoveParams,
   SkillSyncSwitchParams,
   SkillSyncUploadParams,
 } from '@lobechat/electron-client-ipc';
@@ -11,6 +12,8 @@ class ElectronSkillSyncService {
   getSnapshot = () => ensureElectronIpc().skillSync.getSnapshot();
 
   readSkill = (dir: string) => ensureElectronIpc().skillSync.readSkill(dir);
+
+  remove = (params: SkillSyncRemoveParams) => ensureElectronIpc().skillSync.remove(params);
 
   setAutoSync = (enabled: boolean) => ensureElectronIpc().skillSync.setAutoSync(enabled);
 

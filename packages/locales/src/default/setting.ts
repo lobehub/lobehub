@@ -2550,6 +2550,16 @@ When I am ___, I need ___
   'skillCenter.bulk.picked_one': '1 selected',
   'skillCenter.bulk.picked_other': '{{count}} selected',
   'skillCenter.bulk.sync': 'Sync {{count}}',
+  'skillCenter.delete.computer': 'This computer',
+  'skillCenter.delete.computerDesc':
+    'The folder moves to ~/.lobehub/skill-backups, so you can get it back.',
+  'skillCenter.delete.failed': 'Not deleted',
+  'skillCenter.delete.folder': '{{folder}} on this computer',
+  'skillCenter.delete.libraryDesc': 'Assistants can no longer use it. This cannot be undone.',
+  'skillCenter.delete.linkDesc': 'Only the link is removed. The files in {{path}} stay.',
+  'skillCenter.delete.title': 'Delete “{{name}}”?',
+  'skillCenter.delete.titleMany_one': 'Delete 1 skill?',
+  'skillCenter.delete.titleMany_other': 'Delete {{count}} skills?',
   'skillCenter.empty.agent': '{{name}} has no skills yet',
   'skillCenter.empty.library': 'No skills yet. Install one and choose which agents use it.',
   'skillCenter.empty.noAgent':
@@ -2609,10 +2619,6 @@ When I am ___, I need ___
   'skillCenter.picker.settleFirst': 'Resolve this skill in the library first',
   'skillCenter.picker.title': 'Add skills to {{name}}',
   'skillCenter.picker.uploadAndAdd': 'Upload and add',
-  'skillCenter.remove.content':
-    'Nobody can use it from the library anymore. Copies on computers stay.',
-  'skillCenter.remove.ok': 'Delete from the library',
-  'skillCenter.remove.title': 'Delete this skill?',
   'skillCenter.search': 'Search skills',
   'skillCenter.status.cloudChanges': 'Newer in the cloud',
   'skillCenter.status.cloudOnly': 'Only in the cloud',
