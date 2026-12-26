@@ -1,7 +1,9 @@
 import {
   getGithubPublishScopes,
+  getRequestedPluginOverrides,
   GITHUB_PRIVATE_REPO_SCOPE,
   GITHUB_PUBLISHER_PROVIDER_ID,
+  type PluginOverrideKey,
   publishPluginInputSchema,
   publishPluginVersionInputSchema,
 } from '@lobechat/types/discover/mcpPublish';
@@ -122,6 +124,22 @@ const marketPersonalProcedure = authedProcedure
       },
     });
   });
+
+const assertMarketAppliedOverrides = (requested: PluginOverrideKey[], response: unknown): void => {
+  if (requested.length === 0) return;
+  const rawApplied = (response as { appliedOverrides?: unknown } | null)?.appliedOverrides;
+  const applied = Array.isArray(rawApplied) ? new Set(rawApplied) : new Set();
+  const missing = requested.filter((key) => !applied.has(key));
+  if (missing.length > 0) {
+    throw new TRPCError({
+      code: 'PRECONDITION_FAILED',
+      message:
+        `Market server did not confirm applying manifest override(s): ${missing.join(', ')}. ` +
+        'The Market backend may be running an older version that ignores these fields ' +
+        '(other manifest fields may already have been written). Upgrade Market and retry.',
+    });
+  }
+};
 
 export const mcpRouter = router({
   authorizeGithub: marketPersonalProcedure
@@ -257,7 +275,11 @@ export const mcpRouter = router({
     try {
       // Advertise the two mutations on the existing read so a newer CLI can
       // detect an older or rolled-back server before reporting a valid plan.
-      return { ...(await ctx.marketService.listOwnPlugins()), supportsPublishing: true };
+      return {
+        ...(await ctx.marketService.listOwnPlugins()),
+        supportsManifestOverrides: true,
+        supportsPublishing: true,
+      };
     } catch (error) {
       log('Error listing own plugins: %O', error);
       throw mapMarketError(error, 'Failed to list owned MCP plugins');
@@ -270,7 +292,9 @@ export const mcpRouter = router({
       log('publishPlugin input: %s@%s (%s)', input.identifier, input.version, input.gitUrl);
 
       try {
-        return await ctx.marketService.publishPlugin(input);
+        const result = await ctx.marketService.publishPlugin(input);
+        assertMarketAppliedOverrides(getRequestedPluginOverrides(input), result);
+        return result;
       } catch (error) {
         log('Error publishing plugin: %O', error);
         throw mapMarketError(error, 'Failed to publish MCP plugin');
@@ -283,7 +307,9 @@ export const mcpRouter = router({
       log('publishPluginVersion input: %s@%s', input.identifier, input.data.version);
 
       try {
-        return await ctx.marketService.publishPluginVersion(input.identifier, input.data);
+        const result = await ctx.marketService.publishPluginVersion(input.identifier, input.data);
+        assertMarketAppliedOverrides(getRequestedPluginOverrides(input.data), result);
+        return result;
       } catch (error) {
         log('Error publishing plugin version: %O', error);
         throw mapMarketError(error, 'Failed to publish MCP plugin version');

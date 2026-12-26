@@ -167,6 +167,15 @@ describe('pickMarketplaceDeployment', () => {
       'oauth',
     ],
     [
+      'a public-client OAuth HTTP server with clientId and scope',
+      {
+        deploymentOptions: [
+          httpOption({ auth: { clientId: 'pub-123', scope: 'read', type: 'oauth2' } }),
+        ],
+      },
+      'oauth',
+    ],
+    [
       'an HTTP server that needs config',
       {
         deploymentOptions: [

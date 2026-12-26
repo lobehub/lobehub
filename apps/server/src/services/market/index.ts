@@ -1,8 +1,11 @@
 import { type LobeToolManifest } from '@lobechat/context-engine';
 import { CacheRevalidate, CacheTag } from '@lobechat/types';
-import { GITHUB_PUBLISHER_PROVIDER_ID } from '@lobechat/types/discover/mcpPublish';
 import {
-  MarketAPIError,
+  GITHUB_PUBLISHER_PROVIDER_ID,
+  type publishPluginInputSchema,
+  type publishPluginVersionInputSchema,
+} from '@lobechat/types/discover/mcpPublish';
+import {
   type MarketSDK,
   type OrgRef,
   orgRefToPathSegment,
@@ -11,6 +14,7 @@ import {
 } from '@lobehub/market-sdk';
 import debug from 'debug';
 import pMap from 'p-map';
+import { type z } from 'zod';
 
 import { type TrustedClientUserInfo } from '@/libs/trusted-client';
 import { generateTrustedClientToken, getTrustedClientTokenForSession } from '@/libs/trusted-client';
@@ -27,6 +31,7 @@ import {
   listSkillToolsWithLiveFallback,
   type SkillToolsClient,
 } from './listSkillToolsWithLiveFallback';
+import { refreshOwnedPlugin, type RefreshPluginResult } from './refreshPlugin';
 import { createMarketSDK, resolveMarketSDKBaseUrl } from './sdk';
 
 const log = debug('lobe-server:market-service');
@@ -585,10 +590,12 @@ export class MarketService {
   /**
    * Publish an owner-declared MCP plugin and start repository enrichment
    */
-  async publishPlugin(params: PublishPluginParams) {
+  async publishPlugin(params: PublishPluginParams | z.output<typeof publishPluginInputSchema>) {
     log('publishPlugin: %s@%s (%s)', params.identifier, params.version, params.gitUrl);
 
-    return this.market.userPublish.publishPlugin(params);
+    return (await this.market.userPublish.publishPlugin(params as PublishPluginParams)) as Awaited<
+      ReturnType<MarketSDK['userPublish']['publishPlugin']>
+    > & { appliedOverrides?: string[] };
   }
 
   /**
@@ -596,11 +603,18 @@ export class MarketService {
    */
   async publishPluginVersion(
     identifier: string,
-    data: Parameters<MarketSDK['userPublish']['publishPluginVersion']>[1],
+    data:
+      | Parameters<MarketSDK['userPublish']['publishPluginVersion']>[1]
+      | z.output<typeof publishPluginVersionInputSchema>['data'],
   ) {
     log('publishPluginVersion: %s@%s', identifier, data.version);
 
-    return this.market.userPublish.publishPluginVersion(identifier, data);
+    return (await this.market.userPublish.publishPluginVersion(
+      identifier,
+      data as Parameters<MarketSDK['userPublish']['publishPluginVersion']>[1],
+    )) as Awaited<ReturnType<MarketSDK['userPublish']['publishPluginVersion']>> & {
+      appliedOverrides?: string[];
+    };
   }
 
   /**
@@ -624,38 +638,10 @@ export class MarketService {
   /**
    * Refresh README and repository metadata (language, license, stars) for an owned plugin
    */
-  async refreshPlugin(identifier: string): Promise<{
-    hasReadme: boolean;
-    identifier: string;
-    license: string | null;
-    licenseStatus?: 'found' | 'not_found';
-    readmeStatus?: 'found' | 'not_found';
-    repositoryUrl: string;
-    stars: number | null;
-    status: 'succeeded';
-    updated: boolean;
-    version: string;
-  }> {
+  async refreshPlugin(identifier: string): Promise<RefreshPluginResult> {
     log('refreshPlugin: %s', identifier);
 
-    const url = new URL(
-      `/api/v1/user/plugins/${encodeURIComponent(identifier)}/refresh`,
-      getMarketServerBaseUrl(),
-    );
-    const response = await fetch(url, {
-      headers: {
-        ...this.oauthProxyHeaders,
-        Accept: 'application/json',
-      },
-      method: 'POST',
-    });
-
-    const body = await response.json().catch(() => undefined);
-    if (!response.ok) {
-      throw new MarketAPIError(response.status, response.statusText, body);
-    }
-
-    return body;
+    return refreshOwnedPlugin(identifier, this.oauthProxyHeaders);
   }
 
   /**
