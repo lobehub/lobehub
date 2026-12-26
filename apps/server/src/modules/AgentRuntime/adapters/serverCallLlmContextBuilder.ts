@@ -6,6 +6,7 @@ import {
   selectExpertise,
 } from '@lobechat/agent-runtime';
 import { GroupAgentBuilderIdentifier } from '@lobechat/builtin-tool-group-agent-builder';
+import { ChannelIdentifier } from '@lobechat/const';
 import {
   cacheEconomicsForProvider,
   contextReplayMessageIds,
@@ -52,6 +53,7 @@ import { resolveBuilderGroupId } from '@/server/services/toolExecution/serverRun
 import type { PhaseTimer } from '@/server/utils/phaseTimer';
 
 import type { RuntimeExecutorContext } from '../context';
+import { channelProgressReminder } from './channelProgressReminder';
 import {
   resolveServerCallLlmContextHints,
   type ServerCallLlmContextHints,
@@ -131,8 +133,11 @@ const resolveAdditionalContexts = async (
 
 const withTail = (
   contexts: Awaited<ReturnType<typeof resolveAdditionalContexts>>,
-  tail: RuntimeAdditionalContextFragment | undefined,
-) => (tail ? [...(contexts ?? []), tail] : contexts);
+  ...tail: (RuntimeAdditionalContextFragment | undefined)[]
+) => {
+  const present = tail.filter((fragment) => fragment !== undefined);
+  return present.length > 0 ? [...(contexts ?? []), ...present] : contexts;
+};
 
 export const buildServerCallLlmContext = async ({
   contextReplay,
@@ -393,6 +398,13 @@ export const buildServerCallLlmContext = async ({
     additionalContexts: withTail(
       await resolveAdditionalContexts(operationId, state, llmPayload),
       sandboxOutcome.tail,
+      state.origin?.trigger === 'channel' && !state.origin.lineage?.isSubAgent && !state.forceFinish
+        ? channelProgressReminder({
+            manifest: resolved.promptManifestMap[ChannelIdentifier],
+            messages: messagesForContext,
+            startedAt: state.createdAt,
+          })
+        : undefined,
     ),
     attachmentPreviewFileIds: llmPayload.attachmentPreviewFileIds,
     agentDocumentChanges: facts.agentDocumentChanges,

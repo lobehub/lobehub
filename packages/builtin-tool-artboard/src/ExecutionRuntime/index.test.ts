@@ -249,8 +249,10 @@ describe('ArtboardExecutionRuntime', () => {
   it('reads one artboard file as text', async () => {
     const readFile = vi.fn().mockResolvedValue({
       content: '<h1>空项目</h1>',
+      contentType: 'text/html; charset=utf-8',
       ok: true,
       path: 'pages/empty.html',
+      size: 18,
     });
     const result = await new ArtboardExecutionRuntime(service({ readFile })).readArtboardFile({
       id: 'art_1',
@@ -259,6 +261,45 @@ describe('ArtboardExecutionRuntime', () => {
 
     expect(result.content).toBe('<h1>空项目</h1>');
     expect(result.state).toEqual({ path: 'pages/empty.html' });
+  });
+
+  it('hands over an image file: to the model as an image, to other tools as a file id and link', async () => {
+    const image = { fileId: 'file_1', mediaType: 'image/webp', url: 'https://app.test/f/file_1' };
+    const readFile = vi.fn().mockResolvedValue({
+      content: null,
+      contentType: 'image/webp',
+      image,
+      ok: true,
+      path: 'img/sheet.webp',
+      size: 2048,
+    });
+    const result = await new ArtboardExecutionRuntime(service({ readFile })).readArtboardFile({
+      id: 'art_1',
+      path: 'img/sheet.webp',
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.state).toEqual({ images: [image], path: 'img/sheet.webp' });
+    expect(result.content).toContain('file_1');
+    expect(result.content).toContain('https://app.test/f/file_1');
+  });
+
+  it('names the way to save a binary file it cannot show', async () => {
+    const readFile = vi.fn().mockResolvedValue({
+      content: null,
+      contentType: 'font/woff2',
+      ok: true,
+      path: 'fonts/a.woff2',
+      size: 512,
+    });
+    const result = await new ArtboardExecutionRuntime(service({ readFile })).readArtboardFile({
+      id: 'art_1',
+      path: 'fonts/a.woff2',
+    });
+
+    expect(result.content).toContain('fonts/a.woff2 (font/woff2, 512 B) is binary');
+    expect(result.content).toContain('lh artboard file read art_1 fonts/a.woff2 --output <file>');
+    expect(result.state).toEqual({ path: 'fonts/a.woff2' });
   });
 
   it('reads a round with its recommendation and the user’s choice, and a decision branch', async () => {

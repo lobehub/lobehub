@@ -115,8 +115,25 @@ export type ArtboardToolReadOutcome =
 /** Paths written or deleted. */
 export type ArtboardToolFilesOutcome = { ok: true; paths: string[] } | ArtboardToolFailure;
 
+/** A stored copy of an image file, in the shape tool results carry images to the model. */
+export interface ArtboardToolImage {
+  fileId: string;
+  mediaType: string;
+  url: string;
+}
+
 export type ArtboardToolFileOutcome =
-  { content: string | null; ok: true; path: string } | ArtboardToolFailure;
+  | {
+      /** Text of the file; null for a binary one. */
+      content: string | null;
+      contentType: string;
+      /** Only for a binary image that could be stored. */
+      image?: ArtboardToolImage;
+      ok: true;
+      path: string;
+      size: number;
+    }
+  | ArtboardToolFailure;
 
 export type ArtboardToolListOutcome =
   | {
