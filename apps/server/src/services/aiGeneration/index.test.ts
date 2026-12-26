@@ -1,7 +1,9 @@
 // @vitest-environment node
+import { createCallbacksTransformer } from '@lobechat/model-runtime';
 import { RequestTrigger } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { LobeChatDatabase } from '@/database/type';
 import { runWithLlmRelayRequest } from '@/server/modules/AgentRuntime/llmRelay/requestScope';
 import * as ModelRuntimeModule from '@/server/modules/ModelRuntime';
 
@@ -262,6 +264,50 @@ describe('AiGenerationService.generateText', () => {
       reasoning: 'One word is enough.',
       text: 'Pegboard',
       usage: { totalTokens: 9 },
+    });
+  });
+
+  it.each([
+    ['parts only', '', ''],
+    ['mixed deltas and parts', 'before ', ' after'],
+  ])('keeps text in stream order for %s', async (_kind, prefix, suffix) => {
+    chat.mockImplementation(async (_payload, { callback }) => {
+      const stream = new ReadableStream<string>({
+        start(controller) {
+          const emit = (event: string, data: unknown) => {
+            controller.enqueue('event: ' + event + '\n');
+            controller.enqueue('data: ' + JSON.stringify(data) + '\n\n');
+          };
+          if (prefix) emit('text', prefix);
+          emit('reasoning', 'thought');
+          emit('content_part', {
+            content: 'one ',
+            partType: 'text',
+            thoughtSignature: 'signature',
+          });
+          emit('content_part', { content: 'image', partType: 'image' });
+          emit('content_part', { content: 'two', partType: 'text' });
+          if (suffix) emit('text', suffix);
+          emit('usage', { totalTokens: 17 });
+          controller.close();
+        },
+      });
+      return new Response(stream.pipeThrough(createCallbacksTransformer(callback)));
+    });
+    const ai = new AiGenerationService({} as LobeChatDatabase, 'user-1');
+    const result = await ai.generateText(
+      {
+        messages: [{ content: 'list two', role: 'user' }],
+        model: 'gemini-3-pro',
+        provider: 'google',
+      },
+      { metadata: { trigger: RequestTrigger.Api } },
+    );
+    expect(result).toEqual({
+      finishReason: undefined,
+      reasoning: 'thought',
+      text: prefix + 'one two' + suffix,
+      usage: { totalTokens: 17 },
     });
   });
 

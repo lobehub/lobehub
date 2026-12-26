@@ -125,9 +125,9 @@ export class AiGenerationService {
    * One plain-text completion: the answer text, with any reasoning, usage and
    * finish reason reported separately (nothing is spliced into `text`).
    *
-   * Runs on the server only, like {@link decide}: the stream is consumed here
-   * and `onFinal` carries the assembled result, so providers that only stream
-   * behave the same as those that do not.
+   * Runs on the server only, like {@link decide}. Collect `onText` deltas and
+   * text content parts in stream order. `onFinal` supplies metadata and a
+   * fallback answer when no text was collected.
    */
   async generateText(
     input: AiGenerationTextInput,
@@ -147,15 +147,23 @@ export class AiGenerationService {
       temperature: input.temperature ?? 1,
     };
 
+    // The runtime's final text covers plain deltas only. Parts can be interleaved.
+    let text = '';
     let final: OnFinishData | undefined;
     let streamError: unknown;
     const response = await runtime.chat(payload, {
       callback: {
+        onContentPart: (part) => {
+          if (part.partType === 'text') text += part.content;
+        },
         onError: (error) => {
           streamError = error;
         },
         onFinal: (data) => {
           final = data;
+        },
+        onText: (chunk) => {
+          text += chunk;
         },
       },
       metadata: options.metadata,
@@ -170,7 +178,7 @@ export class AiGenerationService {
     return {
       finishReason: final.finishReason,
       reasoning: final.thinking || final.reasoning?.content || undefined,
-      text: final.text,
+      text: text || final.text,
       usage: final.usage,
     };
   }
