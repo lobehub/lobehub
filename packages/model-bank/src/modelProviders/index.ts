@@ -80,6 +80,7 @@ import TogetherAIProvider from './togetherai';
 import { TypeSafeProvider } from './typesafe';
 import UnslothProvider from './unsloth';
 import UpstageProvider from './upstage';
+import UttapenProvider from './uttapen';
 import V0Provider from './v0';
 import VercelAIGatewayProvider from './vercelaigateway';
 import VertexAIProvider from './vertexai';
@@ -234,6 +235,7 @@ const SHARED_MODEL_PROVIDER_LIST: ModelProviderCard[] = [
   VercelAIGatewayProvider,
   CerebrasProvider,
   ZenMuxProvider,
+  UttapenProvider,
   OpenCodeZenProvider,
   OpenCodeCodingPlanProvider,
   StraicoProvider,
@@ -405,6 +407,7 @@ export { default as TencentCloudProviderCard } from './tencentcloud';
 export { default as TogetherAIProviderCard } from './togetherai';
 export { default as UnslothProviderCard } from './unsloth';
 export { default as UpstageProviderCard } from './upstage';
+export { default as UttapenProviderCard } from './uttapen';
 export { default as V0ProviderCard } from './v0';
 export { default as VercelAIGatewayProviderCard } from './vercelaigateway';
 export { default as VertexAIProviderCard } from './vertexai';

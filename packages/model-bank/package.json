@@ -91,6 +91,7 @@
     "./typesafe": "./src/aiModels/typesafe.ts",
     "./unsloth": "./src/aiModels/unsloth.ts",
     "./upstage": "./src/aiModels/upstage.ts",
+    "./uttapen": "./src/aiModels/uttapen.ts",
     "./v0": "./src/aiModels/v0.ts",
     "./vercelaigateway": "./src/aiModels/vercelaigateway/index.ts",
     "./vertexai": "./src/aiModels/vertexai/index.ts",
