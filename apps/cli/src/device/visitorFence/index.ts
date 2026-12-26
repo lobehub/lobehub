@@ -65,6 +65,8 @@ const callTimeout = (timeout: unknown) =>
  */
 export class VisitorFenceManager {
   private proxy?: Promise<EgressProxy>;
+  /** Sessions ending to make room: each gives its place to one visitor only. */
+  private leaving = new Set<VisitorFenceSession>();
   /** Sessions being opened, which take a place before they are in `active`. */
   private opening = 0;
   private sessions = new Map<string, Promise<VisitorFenceSession>>();
@@ -201,6 +203,7 @@ export class VisitorFenceManager {
       const session: VisitorFenceSession = new VisitorFenceSession({
         onExit: () => {
           this.active.delete(session);
+          this.leaving.delete(session);
           forget();
         },
         proxyPort: proxy.port,
@@ -217,11 +220,12 @@ export class VisitorFenceManager {
 
   /** Called with this session already counted in `opening`. */
   private async makeRoom() {
-    if (this.active.size + this.opening <= MAX_SESSIONS) return;
+    if (this.active.size - this.leaving.size + this.opening <= MAX_SESSIONS) return;
     const [idle] = [...this.active]
-      .filter((session) => !session.busy)
+      .filter((session) => !session.busy && !this.leaving.has(session))
       .sort((a, b) => a.lastUsedAt - b.lastUsedAt);
     if (!idle) throw new Error('This machine is busy with other visitors. Try again in a minute.');
+    this.leaving.add(idle);
     await idle.close();
   }
 

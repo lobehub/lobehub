@@ -1,9 +1,8 @@
 /**
  * Runs one share visitor's tool worker inside a kernel-enforced fence, and
  * keeps it inside its limits. Embedded in the single-file CLI; needs only the
- * managed Linux image's system Python 3, no extra package, no root and no user
- * namespace: some cloud machines refuse user namespaces, all of them have
- * Landlock.
+ * system's Python 3 and Landlock: no extra package, no root and no user
+ * namespace, which not every Linux grants.
  *
  * The fence is a Landlock ruleset plus a seccomp filter, applied to the worker
  * before it starts and inherited by everything it runs:

@@ -130,6 +130,22 @@ describe('VisitorFenceManager', () => {
     expect(answers.some(({ status }) => status === 'fulfilled')).toBe(true);
   });
 
+  it('gives the place of one idle visitor to one other', async () => {
+    const visit = (index: number) => manager.executeTool(call({ visitorUserId: `user_${index}` }));
+    for (let index = 0; index < 12; index++) await visit(index);
+    for (const session of mocks.sessions.slice(1)) session.busy = true;
+    // A process takes a moment to end, and holds its place until then.
+    const end = mocks.sessions[0].close;
+    mocks.sessions[0].close = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      await end();
+    };
+
+    const answers = await Promise.allSettled([visit(12), visit(13)]);
+    expect(answers.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(mocks.sessions.filter((session) => !session.closed)).toHaveLength(12);
+  });
+
   it("ends every visitor of the Agent, and no other Agent's, when the owner takes access back", async () => {
     await manager.executeTool(call());
     await manager.executeTool(call({ visitorUserId: 'user_2' }));
