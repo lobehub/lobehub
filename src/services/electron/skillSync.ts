@@ -10,6 +10,8 @@ class ElectronSkillSyncService {
 
   setAutoSync = (enabled: boolean) => ensureElectronIpc().skillSync.setAutoSync(enabled);
 
+  syncNow = () => ensureElectronIpc().skillSync.syncNow();
+
   upload = (params: SkillSyncUploadParams) => ensureElectronIpc().skillSync.upload(params);
 
   download = (params: SkillSyncDownloadParams) => ensureElectronIpc().skillSync.download(params);

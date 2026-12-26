@@ -102,7 +102,7 @@ export const localSkillView = (entry: SkillSyncEntry): SkillSyncView => {
 };
 
 /**
- * What "sync all" takes: only what one click can settle. Links lead into a project, and a
+ * What "upload all" takes: only what one click can settle. Links lead into a project, and a
  * skill deleted from the library was deleted on purpose; both stay a choice of their own.
  */
 export const uploadableDirs = (entries: SkillSyncEntry[]): string[] =>
@@ -144,6 +144,9 @@ export const localSkillPath = (dir: string): string => {
   const { name, source } = splitSkillDir(dir);
   return `/skills/local/${encodeURIComponent(source)}/${encodeURIComponent(name)}`;
 };
+
+/** Where this computer and the library are compared. */
+export const SKILL_SYNC_PATH = '/skills/sync';
 
 /** The agent folder a skill sits in: `~/.claude`. */
 export const skillRootLabel = (dir: string): string => `~/.${splitSkillDir(dir).source}`;

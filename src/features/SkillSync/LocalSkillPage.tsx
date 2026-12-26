@@ -17,6 +17,7 @@ import SkillPageFrame from './SkillPageFrame';
 import {
   findLocalSkill,
   localSkillView,
+  SKILL_SYNC_PATH,
   skillEntryPath,
   skillVersionOptions,
 } from './skillSyncView';
@@ -70,6 +71,7 @@ const LocalSkillPageInner = ({ name, source }: { name?: string; source?: string 
   return (
     <SkillPageFrame
       actions={<SyncActions entry={entry} folder={dir} run={run} view={view} />}
+      back={{ label: t('skillSync.page.back'), to: SKILL_SYNC_PATH }}
       meta={path}
       title={entry.name}
       notice={

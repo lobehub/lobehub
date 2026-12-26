@@ -44,15 +44,31 @@ export interface SkillSyncOutcome {
   reason?: string;
 }
 
+export interface SkillSyncChange {
+  /** `up` went to the cloud, `down` came to this computer. */
+  direction: 'down' | 'up';
+  name: string;
+}
+
+/** One run of this computer that changed something. */
+export interface SkillSyncRecord {
+  /** Epoch milliseconds. */
+  at: number;
+  changes: SkillSyncChange[];
+  trigger: 'auto' | 'manual';
+}
+
 /** What this computer last knew, for the signed-in account's own library. */
 export interface SkillSyncSnapshot {
   autoSync: boolean;
   entries: SkillSyncEntry[];
-  /** Why the last automatic run did not finish. */
+  /** What this computer synced, newest first. */
+  history: SkillSyncRecord[];
+  /** Why the last run did not finish. */
   lastError?: string;
-  /** Epoch milliseconds of the last automatic run that finished. */
+  /** Epoch milliseconds of the last run over every synced skill that finished. */
   lastSyncedAt?: number;
-  /** Skills the last automatic run left behind. */
+  /** Skills the last run left behind. */
   problems: SkillSyncOutcome[];
 }
 

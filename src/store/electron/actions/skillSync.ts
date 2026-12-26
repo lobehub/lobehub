@@ -62,6 +62,8 @@ export class ElectronSkillSyncActionImpl {
     );
   };
 
+  syncSkillsNow = async (): Promise<SkillSyncOutcome[]> => electronSkillSyncService.syncNow();
+
   uploadLocalSkills = async (params: SkillSyncUploadParams): Promise<SkillSyncOutcome[]> =>
     electronSkillSyncService.upload(params);
 

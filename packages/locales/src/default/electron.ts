@@ -41,6 +41,7 @@ export default {
   'navigation.knowledge': 'Agent knowledge base',
   'navigation.tools': 'Agent tools',
   'navigation.credentials': 'Agent Credentials',
+  'navigation.skillSync': 'Skill sync',
   'navigation.skills': 'Agent Skills',
   'navigation.automations': 'Automations',
   'navigation.mail': 'Mail',

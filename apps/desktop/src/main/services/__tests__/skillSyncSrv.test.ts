@@ -25,7 +25,7 @@ const jwt = (sub: string) =>
     .join('.');
 
 describe('SkillSyncService', () => {
-  let accounts: string[];
+  let stored: Record<string, unknown>;
   let broadcast: ReturnType<typeof vi.fn>;
   let onChange: (() => void) | undefined;
   let service: SkillSyncService;
@@ -35,7 +35,7 @@ describe('SkillSyncService', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
-    accounts = [];
+    stored = {};
     userId = 'alice';
     broadcast = vi.fn();
     onChange = undefined;
@@ -51,8 +51,8 @@ describe('SkillSyncService', () => {
         getRemoteServerUrl: async () => 'https://lobe.test',
       }),
       storeManager: {
-        get: () => accounts,
-        set: (_key: string, value: string[]) => (accounts = value),
+        get: (key: string, fallback: unknown) => stored[key] ?? fallback,
+        set: (key: string, value: unknown) => (stored[key] = value),
       },
     } as unknown as App);
   });
@@ -130,11 +130,52 @@ describe('SkillSyncService', () => {
     });
     expect(commands()).toHaveLength(2);
 
-    // The page retries by turning the switch on again.
-    await service.setAutoSync(true);
-    await vi.advanceTimersByTimeAsync(0);
+    // The page retries by asking for a run.
+    await service.syncNow();
     expect((await service.getSnapshot()).lastError).toBeUndefined();
     expect(commands().filter((command) => command.startsWith('skill sync'))).toHaveLength(2);
+  });
+
+  it('syncs once on demand with the switch off, and remembers what changed', async () => {
+    execEmbeddedCli.mockResolvedValueOnce(
+      JSON.stringify([
+        { action: 'pushed', name: 'deploy' },
+        { action: 'pulled', name: 'review' },
+        { action: 'unchanged', name: 'notes' },
+      ]),
+    );
+    await service.syncNow();
+    // Without the switch, skills this computer never had stay in the cloud.
+    expect(commands()).toEqual(['skill sync --json']);
+    const at = Date.now();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    // Nothing changed: the time moves, the list does not grow.
+    await service.syncNow();
+    expect(await service.getSnapshot()).toMatchObject({
+      history: [
+        {
+          at,
+          changes: [
+            { direction: 'up', name: 'deploy' },
+            { direction: 'down', name: 'review' },
+          ],
+          trigger: 'manual',
+        },
+      ],
+      lastSyncedAt: at + 60_000,
+    });
+
+    // One upload is in the list, and says nothing about the other skills.
+    await vi.advanceTimersByTimeAsync(60_000);
+    execEmbeddedCli.mockResolvedValueOnce(JSON.stringify([{ action: 'pushed', name: 'draft' }]));
+    await service.upload({ dirs: ['/skills/draft'] });
+    const snapshot = await service.getSnapshot();
+    expect(snapshot.history.map(({ changes }) => changes[0].name)).toEqual(['draft', 'deploy']);
+    expect(snapshot.lastSyncedAt).toBe(at + 60_000);
+
+    userId = 'bob';
+    expect((await service.getSnapshot()).history).toEqual([]);
   });
 
   it('never turns an empty selection into every linked skill', async () => {

@@ -34,6 +34,11 @@ export default class SkillSyncCtr extends ControllerModule {
   }
 
   @IpcMethod()
+  async syncNow(): Promise<SkillSyncOutcome[]> {
+    return this.service.syncNow();
+  }
+
+  @IpcMethod()
   async upload(params: SkillSyncUploadParams): Promise<SkillSyncOutcome[]> {
     return this.service.upload(params);
   }

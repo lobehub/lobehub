@@ -7,6 +7,7 @@ import type {
   SkillSyncDownloadParams,
   SkillSyncEntry,
   SkillSyncOutcome,
+  SkillSyncRecord,
   SkillSyncSnapshot,
   SkillSyncUploadParams,
 } from '@lobechat/electron-client-ipc';
@@ -29,14 +30,22 @@ const SETTLE_MS = 15_000;
 const FRESH_MS = 60_000;
 const CLI_TIMEOUT_MS = 5 * 60_000;
 const CLI_MAX_OUTPUT = 32 * 1024 * 1024;
+const HISTORY_LIMIT = 50;
 
 const LEFT_BEHIND = new Set<SkillSyncOutcome['action']>(['blocked', 'conflict', 'failed']);
-const CHANGED = new Set<SkillSyncOutcome['action']>(['pulled', 'pushed']);
+
+const changesOf = (outcomes: SkillSyncOutcome[]): SkillSyncRecord['changes'] =>
+  outcomes.flatMap(({ action, name }) =>
+    action === 'pushed'
+      ? { direction: 'up' as const, name }
+      : action === 'pulled'
+        ? { direction: 'down' as const, name }
+        : [],
+  );
 
 interface LastRun {
   account: string;
   error?: string;
-  finishedAt?: number;
   problems: SkillSyncOutcome[];
 }
 
@@ -89,16 +98,17 @@ export default class SkillSyncService extends ServiceModule {
       void this.runAutoSync();
     const entries = await this.enqueue(() => this.runCli<SkillSyncEntry[]>(['status']));
     const run = this.lastRun?.account === account ? this.lastRun : undefined;
+    const { history, lastSyncedAt } = this.getRecords(account);
     return {
       autoSync: this.isEnabled(account),
       entries,
+      history,
       lastError: run?.error,
-      lastSyncedAt: run?.finishedAt,
+      lastSyncedAt,
       problems: run?.problems ?? [],
     };
   };
 
-  /** Turning it on again is how the page retries a failed run. */
   setAutoSync = async (enabled: boolean) => {
     const account = await this.getAccount();
     if (!account) throw new Error('Not signed in');
@@ -115,6 +125,13 @@ export default class SkillSyncService extends ServiceModule {
     }
   };
 
+  /** One run on demand. Skills this computer never had only come along with the switch on. */
+  syncNow = async (): Promise<SkillSyncOutcome[]> => {
+    const account = await this.getAccount();
+    if (!account) throw new Error('Not signed in');
+    return this.runSync(account, 'manual');
+  };
+
   upload = ({ allowSecrets, dirs, force }: SkillSyncUploadParams) =>
     this.act(
       ['push', ...(allowSecrets ? ['--allow-secrets'] : []), ...(force ? ['--force'] : [])],
@@ -128,6 +145,7 @@ export default class SkillSyncService extends ServiceModule {
   private act = async (args: string[], targets: string[]) => {
     // Without a target the CLI takes every linked skill.
     if (targets.length === 0) return [];
+    const account = await this.getAccount();
     const outcomes = await this.enqueue(() =>
       this.runCli<SkillSyncOutcome[]>([...args, '--', ...targets]),
     );
@@ -136,6 +154,7 @@ export default class SkillSyncService extends ServiceModule {
       const problems = this.lastRun.problems.filter(({ name }) => !settled.has(name));
       this.lastRun = { ...this.lastRun, problems };
     }
+    if (account) this.record(account, 'manual', outcomes);
     return outcomes;
   };
 
@@ -146,27 +165,66 @@ export default class SkillSyncService extends ServiceModule {
       this.unwatch();
       return;
     }
-    this.lastStartedAt = Date.now();
     this.watchFolders();
     try {
-      const outcomes = await this.enqueue(async () => {
-        // Turned off, or signed in as someone else, while an earlier command ran.
-        if ((await this.getAccount()) !== account || !this.isEnabled(account)) return;
-        return this.runCli<SkillSyncOutcome[]>(['sync', '--include-new']);
-      });
-      if (!outcomes) return;
-      const problems = outcomes.filter(({ action }) => LEFT_BEHIND.has(action));
-      this.lastRun = { account, finishedAt: Date.now(), problems };
-      const changed = outcomes.filter(({ action }) => CHANGED.has(action)).length;
-      logger.info(`Skill sync: ${changed} changed, ${problems.length} left behind`);
+      await this.runSync(account, 'auto');
     } catch (error) {
-      const { message } = error as Error;
-      logger.warn('Skill sync failed:', message);
-      const previous = this.lastRun?.account === account ? this.lastRun : undefined;
-      this.lastRun = { problems: [], ...previous, account, error: message };
+      logger.warn('Skill sync failed:', (error as Error).message);
     }
     this.app.browserManager.broadcastToAllWindows('skillSyncUpdated', undefined);
   };
+
+  /** Brings every synced skill up to date, and keeps what the page says about the run. */
+  private runSync = async (
+    account: string,
+    trigger: SkillSyncRecord['trigger'],
+  ): Promise<SkillSyncOutcome[]> => {
+    this.lastStartedAt = Date.now();
+    try {
+      const outcomes = await this.enqueue(async () => {
+        const enabled = this.isEnabled(account);
+        // Turned off, or signed in as someone else, while an earlier command ran.
+        if ((await this.getAccount()) !== account || (trigger === 'auto' && !enabled)) return;
+        return this.runCli<SkillSyncOutcome[]>(['sync', ...(enabled ? ['--include-new'] : [])]);
+      });
+      if (!outcomes) return [];
+      const problems = outcomes.filter(({ action }) => LEFT_BEHIND.has(action));
+      this.lastRun = { account, problems };
+      this.record(account, trigger, outcomes, Date.now());
+      logger.info(
+        `Skill sync: ${changesOf(outcomes).length} changed, ${problems.length} left behind`,
+      );
+      return outcomes;
+    } catch (error) {
+      const previous = this.lastRun?.account === account ? this.lastRun : undefined;
+      this.lastRun = { problems: [], ...previous, account, error: (error as Error).message };
+      throw error;
+    }
+  };
+
+  private getRecords(account: string): { history: SkillSyncRecord[]; lastSyncedAt?: number } {
+    return this.app.storeManager.get('skillSyncRecords', {})[account] ?? { history: [] };
+  }
+
+  /** A run that changed nothing only moves the time. */
+  private record(
+    account: string,
+    trigger: SkillSyncRecord['trigger'],
+    outcomes: SkillSyncOutcome[],
+    lastSyncedAt?: number,
+  ) {
+    const changes = changesOf(outcomes);
+    if (changes.length === 0 && !lastSyncedAt) return;
+    const records = this.getRecords(account);
+    const history =
+      changes.length > 0
+        ? [{ at: Date.now(), changes, trigger }, ...records.history].slice(0, HISTORY_LIMIT)
+        : records.history;
+    this.app.storeManager.set('skillSyncRecords', {
+      ...this.app.storeManager.get('skillSyncRecords', {}),
+      [account]: { history, lastSyncedAt: lastSyncedAt ?? records.lastSyncedAt },
+    });
+  }
 
   /** Folders that do not exist yet are picked up by a later run. */
   private watchFolders() {

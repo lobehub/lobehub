@@ -8,8 +8,6 @@ import { InfoIcon, TriangleAlertIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { ICON_SIZE } from '@/const/iconSize';
-import { useElectronStore } from '@/store/electron';
-import { desktopStateSelectors } from '@/store/electron/selectors';
 
 import {
   CLOUD_VERSION,
@@ -17,6 +15,7 @@ import {
   type SkillSyncView,
   type SkillVersionOption,
 } from './skillSyncView';
+import { useNoteText } from './useNoteText';
 import type { SkillSyncRun } from './useSkillSync';
 
 const styles = stylex.create({
@@ -53,9 +52,7 @@ interface SyncNoticeProps {
 const SyncNotice = ({ entry, onVersionChange, options, run, version, view }: SyncNoticeProps) => {
   const { t } = useTranslation('setting');
   const { note, warning } = view;
-  const path = useElectronStore(
-    desktopStateSelectors.displayRelativePath(note && 'path' in note ? note.path : ''),
-  );
+  const text = useNoteText(note);
   if (!note) return null;
 
   const { credentialFiles = [], dir, id, linkTarget, state } = entry;
@@ -109,7 +106,7 @@ const SyncNotice = ({ entry, onVersionChange, options, run, version, view }: Syn
             style={{ flex: 'none', marginBlockStart: 3 }}
           />
           <Flexbox gap={2} style={{ minWidth: 0 }}>
-            <Text>{t(`skillSync.note.${note.key}`, { ...note, path })}</Text>
+            <Text>{text}</Text>
             {desc && (
               <Text fontSize={12} type={'secondary'}>
                 {desc}

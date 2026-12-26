@@ -1,8 +1,7 @@
 'use client';
 
-import type { SkillSyncEntry } from '@lobechat/electron-client-ipc';
 import type { SkillListItem } from '@lobechat/types';
-import { Button, cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
+import { cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
 import isEqual from 'fast-deep-equal';
 import { TriangleAlertIcon } from 'lucide-react';
@@ -19,22 +18,14 @@ import { useActiveLocation } from '@/hooks/useActiveLocation';
 import { useElectronStore } from '@/store/electron';
 import { skillSyncSelectors } from '@/store/electron/selectors';
 
-import {
-  librarySkillView,
-  localSkillView,
-  skillEntryPath,
-  type SkillSyncView,
-  uploadableDirs,
-} from './skillSyncView';
-import { useSkillSyncRun } from './useSkillSync';
+import { librarySkillView, type SkillSyncView } from './skillSyncView';
 
 interface SectionHeaderProps {
-  action?: ReactNode;
   count: number;
   label: string;
 }
 
-const SectionHeader = ({ action, count, label }: SectionHeaderProps) => {
+const SectionHeader = ({ count, label }: SectionHeaderProps) => {
   const metrics = useNavItemMetrics();
   return (
     <Flexbox horizontal align={'center'} gap={6} paddingInline={8} style={{ minHeight: 28 }}>
@@ -44,7 +35,6 @@ const SectionHeader = ({ action, count, label }: SectionHeaderProps) => {
       <Text color={metrics.sectionLabelColor} fontSize={12} style={{ flex: 1 }}>
         {count}
       </Text>
-      {action}
     </Flexbox>
   );
 };
@@ -114,60 +104,25 @@ const LibraryRow = ({ skill, synced }: { skill: SkillListItem; synced: boolean }
 
 interface SidebarSectionsProps {
   library: SkillListItem[];
-  local: SkillSyncEntry[];
   /** Whether this computer's folders belong to the library on screen. */
   synced: boolean;
 }
 
-/** The library's skills, then the ones only this computer has. */
-const SidebarSections = ({ library, local, synced }: SidebarSectionsProps) => {
+/** The library's skills, above the agents' own. */
+const SidebarSections = ({ library, synced }: SidebarSectionsProps) => {
   const { t } = useTranslation('setting');
   const isWorkspace = !!useActiveWorkspaceId();
-  const run = useSkillSyncRun();
-  const dirs = uploadableDirs(local);
 
   return (
-    <>
-      {library.length > 0 && (
-        <Flexbox gap={1}>
-          <SectionHeader
-            count={library.length}
-            label={t(isWorkspace ? 'skillSync.section.workspace' : 'skillSync.section.library')}
-          />
-          {library.map((skill) => (
-            <LibraryRow key={skill.id} skill={skill} synced={synced} />
-          ))}
-        </Flexbox>
-      )}
-      {local.length > 0 && (
-        <Flexbox gap={1}>
-          <SectionHeader
-            count={local.length}
-            label={t('skillSync.section.local')}
-            action={
-              // One skill has the same button on its own page.
-              dirs.length > 1 && (
-                <Button
-                  loading={run.running}
-                  size={'small'}
-                  title={t('skillSync.action.uploadAllHint', { count: dirs.length })}
-                  type={'text'}
-                  onClick={() => run.upload({ dirs })}
-                >
-                  {t('skillSync.action.uploadAll')}
-                </Button>
-              )
-            }
-          />
-          {local.map((entry) => {
-            const to = skillEntryPath(entry);
-            return (
-              to && <SkillRow key={to} name={entry.name} to={to} view={localSkillView(entry)} />
-            );
-          })}
-        </Flexbox>
-      )}
-    </>
+    <Flexbox gap={1}>
+      <SectionHeader
+        count={library.length}
+        label={t(isWorkspace ? 'skillSync.section.workspace' : 'skillSync.section.library')}
+      />
+      {library.map((skill) => (
+        <LibraryRow key={skill.id} skill={skill} synced={synced} />
+      ))}
+    </Flexbox>
   );
 };
 

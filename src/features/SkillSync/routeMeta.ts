@@ -1,4 +1,5 @@
 import { SkillsIcon } from '@lobehub/ui/icons';
+import { CloudIcon } from 'lucide-react';
 import { lazy } from 'react';
 
 import { usePublishDynamicRouteMeta } from '@/features/RouteMeta/usePublishDynamicRouteMeta';
@@ -16,6 +17,11 @@ export const librarySkillRouteMeta = routeMeta({
   DynamicMeta: lazy(() => import('./LibrarySkillDynamicMeta')),
   icon: SkillsIcon,
   titleKey: 'navigation.skills',
+});
+
+export const skillSyncRouteMeta = routeMeta({
+  icon: CloudIcon,
+  titleKey: 'navigation.skillSync',
 });
 
 export const localSkillRouteMeta = routeMeta({

@@ -15,11 +15,7 @@ const linkedEntry =
   (s: ElectronState): SkillSyncEntry | undefined =>
     snapshot(s)?.entries.find(({ id, shadows }) => id === skillId && !shadows);
 
-/** Folders with no library skill of their own. */
-const localEntries = (s: ElectronState): SkillSyncEntry[] =>
-  snapshot(s)?.entries.filter(({ id, shadows }) => !id || shadows) ?? [];
-
-/** What the last automatic run said about a skill it left behind. */
+/** What the last run said about a skill it left behind. */
 const problemOf =
   (name: string | undefined) =>
   (s: ElectronState): SkillSyncOutcome | undefined =>
@@ -33,7 +29,6 @@ const localContent =
 export const skillSyncSelectors = {
   linkedEntry,
   localContent,
-  localEntries,
   problemOf,
   snapshot,
 };
