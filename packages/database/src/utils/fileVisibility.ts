@@ -46,7 +46,7 @@ export const ownChatAttachment = (source: AnyPgColumn, fileUserId: AnyPgColumn, 
   and(eq(source, FileSource.ChatAttachment), eq(fileUserId, userId));
 
 /** Sources whose files a run or an editor stored for a Work. */
-const WORK_FILE_SOURCES = [FileSource.ToolResult, FileSource.WorkVersion];
+export const WORK_FILE_SOURCES = [FileSource.ToolResult, FileSource.WorkVersion];
 
 /**
  * A file an agent delivered: the current version of a file Work the caller can

@@ -26,6 +26,7 @@ import {
 } from '@lobechat/types';
 import debug from 'debug';
 
+import { applyShareGateToToolSet } from '@/business/server/agent-share/gate';
 import type { AgentModel } from '@/database/models/agent';
 import { DeviceModel } from '@/database/models/device';
 import { ExpertiseModel } from '@/database/models/expertise';
@@ -47,7 +48,6 @@ import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 import { applyEvalGateToToolSet } from '../evalGate';
 import { pruneRegeneratedBranch } from '../pruneRegeneratedBranch';
 import { resolveDeviceWorkingDirectoryConfig } from '../resolveDeviceWorkingDirectory';
-import { applyShareGateToToolSet } from '../shareGate';
 import { stripApisFromTool } from '../shareGate/toolSetMutation';
 import type {
   BindTopicWorkingDirectoryParams,

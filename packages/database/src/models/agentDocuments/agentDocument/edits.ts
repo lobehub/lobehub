@@ -22,6 +22,7 @@ import {
   type AgentDocumentContext,
   documentOwnership,
   scopeMetadata,
+  withPrivateDocuments,
 } from './context';
 import { findById } from './queries';
 import type { AgentDocumentUpdateParams } from './types';
@@ -380,5 +381,6 @@ export async function updateToolLoadRule(
       ),
     );
 
-  return findById(ctx, documentId);
+  // The change can put the document out of this conversation's reach; report it all the same.
+  return findById(withPrivateDocuments(ctx), documentId);
 }

@@ -11,6 +11,8 @@ export const AGENT_DOCUMENT_FILE_TYPE = 'agent/document';
 export const AGENT_PLAN_FILE_TYPE = 'agent/plan';
 /** A verify criterion's detailed judging instruction / rule body. */
 export const VERIFY_INSTRUCTION_FILE_TYPE = 'verify/instruction';
+/** A user's memory persona document backed by the canonical `documents` table. */
+export const USER_MEMORY_PERSONA_FILE_TYPE = 'memory/persona';
 export const CUSTOM_DOCUMENT_FILE_TYPE = 'custom/document';
 export const CUSTOM_FOLDER_FILE_TYPE = 'custom/folder';
 /**
@@ -67,6 +69,7 @@ export const EXCLUDED_AUTHORED_DOCUMENT_FILE_TYPES = [
   AGENT_PLAN_FILE_TYPE,
   AGENT_DOCUMENT_FILE_TYPE,
   VERIFY_INSTRUCTION_FILE_TYPE,
+  USER_MEMORY_PERSONA_FILE_TYPE,
 ] as const;
 
 /**

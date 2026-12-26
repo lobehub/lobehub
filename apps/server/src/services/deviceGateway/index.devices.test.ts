@@ -548,6 +548,7 @@ describe('DeviceGateway', () => {
       expect(MockGatewayHttpClient).toHaveBeenCalledTimes(1);
       expect(MockGatewayHttpClient).toHaveBeenCalledWith({
         gatewayUrl: 'https://gateway.example.com',
+        headers: {},
         resolveClientKinds: resolveDeviceClientKinds,
         serviceToken: 'token',
       });

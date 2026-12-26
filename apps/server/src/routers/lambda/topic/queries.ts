@@ -14,6 +14,7 @@ import { agents, chatGroups } from '@/database/schemas';
 import { notTrashed } from '@/database/utils/softDelete';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import { router } from '@/libs/trpc/lambda';
+import { withChannelRuns } from '@/server/services/topicChannelRun';
 import { TopicReferenceService } from '@/server/services/topicReference';
 import { after } from '@/server/utils/scheduleAfterResponse';
 
@@ -127,6 +128,8 @@ export const queryRouter = router({
         excludeStatuses: z.array(z.string()).optional(),
         excludeTriggers: z.array(z.string()).optional(),
         groupId: z.string().nullish(),
+        /** Also list the agent's Channel run topics the caller may read. */
+        includeChannelTopics: z.boolean().optional(),
         includeTriggers: z.array(z.string()).optional(),
         isInbox: z.boolean().optional(),
         /** Only topics the caller created — the workspace "only mine" filter. */
@@ -268,7 +271,14 @@ export const queryRouter = router({
 
       after(runMigration);
 
-      return { items: result.items, total: result.total };
+      return {
+        items: await withChannelRuns(result.items, {
+          db: ctx.serverDB,
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId,
+        }),
+        total: result.total,
+      };
     }),
   hasTopicFiles: topicProcedure
     .use(withScopedPermission('topic:delete'))

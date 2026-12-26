@@ -285,7 +285,7 @@ export class AgentDocumentModel {
   async copy(
     documentId: string,
     newTitle?: string,
-    options?: DocumentBodyCopyOptions,
+    options?: DocumentBodyCopyOptions & Pick<AgentDocumentCreateParams, 'createdByAgentId'>,
   ): Promise<AgentDocument | undefined> {
     return this.repository.copy(documentId, newTitle, options);
   }
@@ -384,6 +384,29 @@ export class AgentDocumentModel {
 
   async listBindingStatesByRefs(agentId: string, refs: string[]) {
     return queries.listBindingStatesByRefs(this.ctx, agentId, refs);
+  }
+
+  /** Which of these document or file ids the agent keeps out of conversations others can see. */
+  async listPrivateDocumentIds(ids: string[], agentId?: string): Promise<string[]> {
+    return queries.listPrivateDocumentIds(this.ctx, ids, agentId);
+  }
+
+  /** Whether deleting this library would take a `private` document with it. */
+  async hasPrivateDocumentsInLibrary(knowledgeBaseId: string): Promise<boolean> {
+    return queries.hasPrivateDocumentsInLibrary(this.ctx, knowledgeBaseId);
+  }
+
+  /** Which of these document or file ids the current conversation may not use. */
+  async listHiddenDocumentIds(ids: string[], agentId?: string): Promise<string[]> {
+    return queries.listHiddenDocumentIds(this.ctx, ids, agentId);
+  }
+
+  async findParentDocumentId(agentId: string, documentId: string): Promise<string | null> {
+    return tree.findParentDocumentId(this.ctx, agentId, documentId);
+  }
+
+  async hasHiddenDescendants(agentId: string, documentId: string): Promise<boolean> {
+    return tree.hasHiddenDescendants(this.ctx, agentId, documentId);
   }
 
   async listRevokedFromAllAgents(documentIds: string[]): Promise<string[]> {

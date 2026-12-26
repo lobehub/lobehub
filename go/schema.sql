@@ -2944,6 +2944,7 @@ CREATE TABLE "oidc_clients" (
 	"workspace_id" text,
 	"enabled" boolean,
 	"last_used_at" timestamp with time zone,
+	"issuer_migrated_at" timestamp with time zone,
 	"accessed_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
@@ -3029,7 +3030,6 @@ CREATE TABLE "operation_analyses" (
 	"category" text,
 	"secondary_category" text,
 	"intent" text,
-	"labels" jsonb,
 	"model" text,
 	"provider" text,
 	"feedback_version" text,
@@ -3040,6 +3040,7 @@ CREATE TABLE "operation_analyses" (
 	"reason" text,
 	"evidence" jsonb,
 	"fault" text,
+	"labels" jsonb,
 	"metadata" jsonb,
 	"review" jsonb,
 	"accessed_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -3766,6 +3767,7 @@ CREATE TABLE "tasks" (
 	"current_topic_id" text,
 	"context" jsonb DEFAULT '{}'::jsonb,
 	"config" jsonb DEFAULT '{}'::jsonb,
+	"credential_allowance" jsonb,
 	"error" text,
 	"visibility" text DEFAULT 'public' NOT NULL,
 	"started_at" timestamp with time zone,
@@ -4293,6 +4295,7 @@ CREATE TABLE "user_memory_persona_document_histories" (
 CREATE TABLE "user_memory_persona_documents" (
 	"id" varchar(255) PRIMARY KEY NOT NULL,
 	"user_id" text,
+	"document_id" varchar(255),
 	"profile" varchar(255) DEFAULT 'default' NOT NULL,
 	"tagline" text,
 	"persona" text,
@@ -6334,6 +6337,8 @@ ALTER TABLE "user_memory_persona_document_histories" ADD CONSTRAINT "user_memory
 
 ALTER TABLE "user_memory_persona_documents" ADD CONSTRAINT "user_memory_persona_documents_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
 
+ALTER TABLE "user_memory_persona_documents" ADD CONSTRAINT "user_memory_persona_documents_document_id_documents_id_fk" FOREIGN KEY ("document_id") REFERENCES "public"."documents"("id") ON DELETE set null ON UPDATE no action;
+
 ALTER TABLE "user_memories_preferences" ADD CONSTRAINT "user_memories_preferences_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
 
 ALTER TABLE "user_memories_preferences" ADD CONSTRAINT "user_memories_preferences_user_memory_id_user_memories_id_fk" FOREIGN KEY ("user_memory_id") REFERENCES "public"."user_memories"("id") ON DELETE cascade ON UPDATE no action;
@@ -7618,6 +7623,8 @@ CREATE INDEX "generations_batch_id_idx" ON "generations" USING btree ("generatio
 
 CREATE INDEX "generations_file_id_idx" ON "generations" USING btree ("file_id");
 
+CREATE INDEX "generations_async_task_id_idx" ON "generations" USING btree ("async_task_id") WHERE "generations"."async_task_id" is not null;
+
 CREATE INDEX "generations_workspace_id_idx" ON "generations" USING btree ("workspace_id");
 
 CREATE INDEX "goals_user_id_idx" ON "goals" USING btree ("user_id");
@@ -7811,6 +7818,10 @@ CREATE INDEX "message_plugins_user_id_idx" ON "message_plugins" USING btree ("us
 CREATE INDEX "message_plugins_tool_call_id_idx" ON "message_plugins" USING btree ("tool_call_id");
 
 CREATE INDEX "message_plugins_workspace_id_idx" ON "message_plugins" USING btree ("workspace_id");
+
+CREATE INDEX "message_plugins_user_id_with_files_idx" ON "message_plugins" USING btree ("user_id") WHERE "message_plugins"."state" ? 'images' OR "message_plugins"."state" ? 'fileId';
+
+CREATE INDEX "message_plugins_workspace_id_with_files_idx" ON "message_plugins" USING btree ("workspace_id") WHERE "message_plugins"."state" ? 'images' OR "message_plugins"."state" ? 'fileId';
 
 CREATE UNIQUE INDEX "message_queries_client_id_user_id_unique" ON "message_queries" USING btree ("client_id","user_id");
 
@@ -8653,6 +8664,8 @@ CREATE INDEX "user_persona_document_histories_profile_index" ON "user_memory_per
 CREATE UNIQUE INDEX "user_persona_documents_user_id_profile_unique" ON "user_memory_persona_documents" USING btree ("user_id","profile");
 
 CREATE INDEX "user_persona_documents_user_id_index" ON "user_memory_persona_documents" USING btree ("user_id");
+
+CREATE INDEX "user_persona_documents_document_id_index" ON "user_memory_persona_documents" USING btree ("document_id");
 
 CREATE INDEX "user_memories_preferences_conclusion_directives_vector_index" ON "user_memories_preferences" USING hnsw ("conclusion_directives_vector" vector_cosine_ops);
 

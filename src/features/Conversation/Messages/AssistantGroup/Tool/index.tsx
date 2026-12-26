@@ -165,7 +165,6 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
         actions={
           !disableEditing && (
             <Actions
-              assistantMessageId={assistantMessageId}
               canToggleCustomToolRender={canToggleCustomToolRender}
               setShowCustomToolRender={setShowCustomToolRender}
               setShowDebug={setShowDebug}
@@ -206,7 +205,6 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
                 {canWatch && <LiveViewButton messageId={assistantMessageId} tool={tool} />}
                 {mountActions && (
                   <Actions
-                    assistantMessageId={assistantMessageId}
                     canToggleCustomToolRender={canToggleCustomToolRender}
                     setShowCustomToolRender={setShowCustomToolRender}
                     setShowDebug={setShowDebug}

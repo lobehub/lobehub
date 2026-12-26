@@ -1,24 +1,18 @@
 import type { SearchFilesState } from '@lobechat/tool-runtime';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Flexbox } from '@lobehub/ui';
 import { memo } from 'react';
 
 import SearchResult from './Result';
-import SearchQuery from './SearchQuery';
 
+/** The files found. The query and the count are in the title row. */
 const SearchFiles = memo<BuiltinRenderProps<any, SearchFilesState>>(
-  ({ messageId, pluginError, args, pluginState }) => {
-    return (
-      <Flexbox gap={4}>
-        <SearchQuery args={args} messageId={messageId} pluginState={pluginState} />
-        <SearchResult
-          messageId={messageId}
-          pluginError={pluginError}
-          searchResults={pluginState?.results}
-        />
-      </Flexbox>
-    );
-  },
+  ({ messageId, pluginError, pluginState }) => (
+    <SearchResult
+      messageId={messageId}
+      pluginError={pluginError}
+      searchResults={pluginState?.results}
+    />
+  ),
 );
 
 SearchFiles.displayName = 'SearchFiles';

@@ -25,6 +25,7 @@ import TaskTriggerTag from '../features/TaskTriggerTag';
 import { UnassignedAssigneeIcon } from '../features/UnassignedAssigneeIcon';
 import { shouldShowMemberAssignee } from '../shared/memberAssigneeMode';
 import { useUserDisplayMeta } from '../shared/useUserDisplayMeta';
+import TaskCredentialConfig from './TaskCredentialConfig';
 import TaskDetailAssignee from './TaskDetailAssignee';
 import { taskDetailLayoutStyles as styles } from './taskDetailLayoutStyles';
 import TaskExecutionConfig from './TaskExecutionConfig';
@@ -226,6 +227,7 @@ const TaskProperties = memo(() => {
         <TaskDetailAssignee />
         <TaskModelConfig />
         <TaskExecutionConfig />
+        <TaskCredentialConfig />
       </section>
 
       <section className={styles.propertyGroup}>

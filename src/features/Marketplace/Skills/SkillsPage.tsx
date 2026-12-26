@@ -42,6 +42,7 @@ import { parseGithubSource } from './github/githubSource';
 import { RowGridSkeleton, SectionSkeleton } from './MarketSkeleton';
 import { type MarketSkillImportChoice, selectMarketSkillImport } from './skillImportMenu';
 import SkillRow, { type SkillSummary } from './SkillRow';
+import { useSkillsHost } from './SkillsHost';
 import { useSkillsNav } from './useSkillsNav';
 import VirtualGrid, { MarketScrollProvider } from './VirtualGrid';
 
@@ -222,6 +223,8 @@ CategoryGroup.displayName = 'MarketSkillCategoryGroup';
 /** The grouped catalog: my skills, then each market category, all previews. */
 const Catalog = memo(() => {
   const { t } = useTranslation('setting');
+  // The host lists the library itself; here is what it does not have yet.
+  const hosted = !!useSkillsHost();
   const installed = useInstalledSkills();
   const fromGithub = useInstalledGithubSkills();
   const custom = useCustomSkills();
@@ -239,7 +242,7 @@ const Catalog = memo(() => {
 
   return (
     <>
-      {installed.length > 0 && (
+      {!hosted && installed.length > 0 && (
         <Group
           title={t('market.skills.installedGroup')}
           onMore={
@@ -249,12 +252,12 @@ const Catalog = memo(() => {
           <SkillGrid withAgents skills={installed.slice(0, PREVIEW_COUNT)} />
         </Group>
       )}
-      {fromGithub.length > 0 && (
+      {!hosted && fromGithub.length > 0 && (
         <Group title={t('market.skills.github.installedGroup')}>
           <InstalledGithubSkills items={fromGithub} />
         </Group>
       )}
-      {custom.length > 0 && (
+      {!hosted && custom.length > 0 && (
         <Group title={t('market.skills.customGroup')}>
           <CustomSkills items={custom} />
         </Group>
@@ -458,6 +461,7 @@ const SkillsPageContent = memo(() => {
   const [params] = useSearchParams();
   const q = params.get('q')?.trim() ?? '';
   const { githubUrl, group: skillGroup, setGithubUrl } = useSkillsNav();
+  const hosted = !!useSkillsHost();
 
   if (githubUrl !== null)
     return (
@@ -469,6 +473,7 @@ const SkillsPageContent = memo(() => {
     <>
       <DiscoverCatalogHeader
         action={<SkillImportMenu onOpenGithub={() => setGithubUrl('')} />}
+        bare={hosted}
         kind={'skill'}
       />
       <Flexbox gap={20}>{q ? <SearchResults query={q} /> : <Catalog />}</Flexbox>
@@ -479,16 +484,23 @@ const SkillsPageContent = memo(() => {
 SkillsPageContent.displayName = 'MarketSkillsPageContent';
 
 /** In the Marketplace's centered column, like the other catalogs and their pages. */
-const SkillsPage = memo(() => {
+const SkillsPage = memo<{
+  /** The scroll container of the page showing the catalog. */
+  viewportId?: string;
+}>(({ viewportId = SCROLL_PARENT_ID }) => {
+  const hosted = !!useSkillsHost();
   const { githubUrl, group } = useSkillsNav();
   // The catalog draws the shared header; a group or the GitHub page starts where it would.
   const subPage = githubUrl !== null || !!group;
   return (
-    <MarketScrollProvider viewportId={SCROLL_PARENT_ID}>
+    <MarketScrollProvider viewportId={viewportId}>
       <div
         {...stylex.props(
           catalogStyles.frame,
-          subPage && (isMobileSurface() ? catalogStyles.pageTopMobile : catalogStyles.pageTop),
+          hosted && catalogStyles.hosted,
+          !hosted &&
+            subPage &&
+            (isMobileSurface() ? catalogStyles.pageTopMobile : catalogStyles.pageTop),
         )}
       >
         <SkillsPageContent />

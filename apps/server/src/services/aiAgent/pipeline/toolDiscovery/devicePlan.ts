@@ -3,6 +3,7 @@ import type { DeviceUnavailableErrorData } from '@lobechat/device-gateway-client
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 
+import { shareGateGrantsCloudSandbox } from '@/business/server/agent-share/gate';
 import {
   isDeviceCapablePlan,
   isDeviceLockedPlan,
@@ -18,7 +19,6 @@ import {
 import { getSandboxDeployment } from '@/server/services/sandbox/deployment';
 import { afterUnscoped } from '@/server/utils/scheduleAfterResponse';
 
-import { shareGateGrantsCloudSandbox } from '../../shareGate';
 import type { ExecRunContext } from '../../types';
 import { traceDiscoveryStage } from '../discoveryTracing';
 import type { ToolDiscoveryDeps, ToolDiscoveryInput } from './types';

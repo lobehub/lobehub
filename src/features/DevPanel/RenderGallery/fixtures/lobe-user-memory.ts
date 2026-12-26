@@ -5,6 +5,51 @@ import { defineFixtures, single, variants } from './_helpers';
 export default defineFixtures({
   identifier: 'lobe-user-memory',
   fixtures: {
+    addActivityMemory: single({
+      args: {
+        details: 'Went through the build log together and split the slow step in two.',
+        summary: 'Cut the build from nine minutes to four.',
+        tags: ['build'],
+        title: 'Faster builds',
+        withActivity: {
+          associatedSubjects: [{ name: 'Lin', type: 'person' }],
+          feedback: 'Glad it no longer blocks reviews.',
+          narrative: 'Paired with Lin to find out why the build was slow.',
+          status: 'completed',
+          type: 'work',
+        },
+      },
+    }),
+    addContextMemory: single({
+      args: {
+        details: 'The new site replaces the docs and the blog.',
+        summary: 'Rebuilding the website before the spring launch.',
+        tags: ['website'],
+        title: 'Website rebuild',
+        withContext: {
+          currentStatus: 'ongoing',
+          description: 'Rebuilding the website before the spring launch.',
+          scoreImpact: 0.8,
+          scoreUrgency: 0.6,
+          title: 'Website rebuild',
+          type: 'project',
+        },
+      },
+    }),
+    addIdentityMemory: single({
+      args: {
+        summary: 'Leads the frontend team.',
+        tags: ['work'],
+        title: 'Frontend lead',
+        withIdentity: {
+          description: 'Leads the frontend team and reviews most interface changes.',
+          relationship: 'self',
+          role: 'Frontend lead',
+          scoreConfidence: 0.9,
+          type: 'professional',
+        },
+      },
+    }),
     addPreferenceMemory: single({
       args: {
         details: 'Prefer route-based previews for UI verification over isolated screenshots.',

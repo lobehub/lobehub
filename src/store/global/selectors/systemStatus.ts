@@ -121,9 +121,6 @@ const agentSidebarSections =
   (s: GlobalState): Record<string, boolean> | undefined =>
     agentId ? s.status.expandAgentSidebarSectionsByAgent?.[agentId] : undefined;
 
-const expandedChannelRunTopicGroups = (s: GlobalState): Record<string, boolean> | undefined =>
-  s.status.expandedChannelRunTopicGroups;
-
 const projectSidebarSections =
   (projectId: string | undefined) =>
   (s: GlobalState): Record<string, boolean> | undefined =>
@@ -193,8 +190,6 @@ const taskListViewMode = (s: GlobalState) => s.status.taskListViewMode ?? 'list'
 
 /** The Scheduled tab opens on its calendar unless the table was picked. */
 const scheduledTaskViewMode = (s: GlobalState) => s.status.scheduledTaskView ?? 'list';
-const agentSkillSidebarGroupBy = (s: GlobalState) => s.status.agentSkillSidebarGroupBy ?? 'agent';
-
 // Default the inline composer to collapsed so a populated task list keeps the
 // records at the top of the fold; the empty-state hero still shows the full
 // composer, and the header "+" expands it inline on demand.
@@ -235,12 +230,19 @@ export const SKILLS_SECTION_KEY = 'skills';
  */
 export const MEMORY_SECTION_KEY = 'memories';
 
-/** Markers for Skills and Memory starting in "More"; same rule as `GENERATION_IN_MORE_BY_DEFAULT`. */
-export const SKILLS_IN_MORE_BY_DEFAULT = 'skills:in-more-by-default';
+/**
+ * Marker for Skills' move out of "More" to a first-level link. A list without it gets Skills shown
+ * once; hiding Skills later adds `skills` back and keeps this marker, so the choice sticks.
+ */
+export const SKILLS_IN_SIDEBAR_BY_DEFAULT = 'skills:in-sidebar-by-default';
+/** Marker of the former default that started Skills in "More"; dropped from stored lists. */
+const FORMER_SKILLS_IN_MORE_BY_DEFAULT = 'skills:in-more-by-default';
+
+/** Marker for Memory starting in "More"; same rule as `GENERATION_IN_MORE_BY_DEFAULT`. */
 export const MEMORY_IN_MORE_BY_DEFAULT = 'memories:in-more-by-default';
 
 /**
- * Channels start hidden; the user turns them on from the sidebar customizer. Generation, Skills
+ * Channels start hidden; the user turns them on from the sidebar customizer. Generation
  * and Memory start in the "More" menu.
  */
 export const DEFAULT_HIDDEN_SECTIONS: string[] = [
@@ -248,8 +250,7 @@ export const DEFAULT_HIDDEN_SECTIONS: string[] = [
   CHANNELS_HIDDEN_BY_DEFAULT,
   GENERATION_SECTION_KEY,
   GENERATION_IN_MORE_BY_DEFAULT,
-  SKILLS_SECTION_KEY,
-  SKILLS_IN_MORE_BY_DEFAULT,
+  SKILLS_IN_SIDEBAR_BY_DEFAULT,
   MEMORY_SECTION_KEY,
   MEMORY_IN_MORE_BY_DEFAULT,
 ];
@@ -265,18 +266,27 @@ export const applyChannelsHiddenByDefault = (hidden: string[]): string[] =>
 export const applyGenerationInMoreByDefault = (hidden: string[]): string[] =>
   applyHiddenByDefault(hidden, GENERATION_SECTION_KEY, GENERATION_IN_MORE_BY_DEFAULT);
 
-/** Put Skills and Memory in "More" in a stored list that predates that default. */
-export const applySkillsAndMemoryInMoreByDefault = (hidden: string[]): string[] =>
-  applyHiddenByDefault(
-    applyHiddenByDefault(hidden, SKILLS_SECTION_KEY, SKILLS_IN_MORE_BY_DEFAULT),
-    MEMORY_SECTION_KEY,
-    MEMORY_IN_MORE_BY_DEFAULT,
-  );
+/** Bring Skills out of "More" in a stored list that predates its first-level link. */
+export const applySkillsInSidebarByDefault = (hidden: string[]): string[] =>
+  hidden.includes(SKILLS_IN_SIDEBAR_BY_DEFAULT)
+    ? hidden
+    : [
+        ...hidden.filter(
+          (item) => item !== SKILLS_SECTION_KEY && item !== FORMER_SKILLS_IN_MORE_BY_DEFAULT,
+        ),
+        SKILLS_IN_SIDEBAR_BY_DEFAULT,
+      ];
+
+/** Put Memory in "More" in a stored list that predates that default. */
+export const applyMemoryInMoreByDefault = (hidden: string[]): string[] =>
+  applyHiddenByDefault(hidden, MEMORY_SECTION_KEY, MEMORY_IN_MORE_BY_DEFAULT);
 
 const applySectionDefaults = (hidden: string[]): string[] =>
-  applySkillsAndMemoryInMoreByDefault(
-    applyGenerationInMoreByDefault(
-      applyChannelsHiddenByDefault(normalizeLegacyHiddenSections(hidden)),
+  applyMemoryInMoreByDefault(
+    applySkillsInSidebarByDefault(
+      applyGenerationInMoreByDefault(
+        applyChannelsHiddenByDefault(normalizeLegacyHiddenSections(hidden)),
+      ),
     ),
   );
 
@@ -816,7 +826,6 @@ export const systemStatusSelectors = {
   disabledModelProvidersSortType,
   disabledModelsSortType,
   expandInputActionbar,
-  expandedChannelRunTopicGroups,
   docsPageSectionView,
   filePanelWidth,
   getAgentSystemRoleExpanded,
@@ -854,7 +863,6 @@ export const systemStatusSelectors = {
   taskListCollapsedGroupKeys,
   taskListCollapsedGroups,
   scheduledTaskViewMode,
-  agentSkillSidebarGroupBy,
   taskListViewMode,
   taskListFilter,
   taskListFilters,

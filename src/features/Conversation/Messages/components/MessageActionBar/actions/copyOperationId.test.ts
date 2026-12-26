@@ -1,7 +1,7 @@
 /**
  * @vitest-environment happy-dom
  */
-import type { AssistantContentBlock, UIChatMessage } from '@lobechat/types';
+import type { UIChatMessage } from '@lobechat/types';
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -20,6 +20,17 @@ const mocks = vi.hoisted(() => ({
   messageOperationMap: {} as Record<string, string>,
   messageSuccess: vi.fn(),
   operations: {} as Record<string, MockOperation>,
+  tail: { endsWithTool: false, failed: false, messageId: 'message-1' } as {
+    endsWithTool: boolean;
+    failed: boolean;
+    messageId: string;
+    operationId?: string;
+  },
+}));
+
+vi.mock('../../../../store', () => ({
+  dataSelectors: { getRowTail: () => () => mocks.tail },
+  useConversationStore: (selector: (s: object) => unknown) => selector({}),
 }));
 
 vi.mock('@lobehub/ui', async (importOriginal) => {
@@ -70,18 +81,18 @@ vi.mock('@/store/chat/selectors', () => ({
 }));
 
 const build = (
-  data: Partial<UIChatMessage> = {},
+  tail: { messageId?: string; operationId?: string } = {},
   role: MessageActionContext['role'] = 'assistant',
-  contentBlock?: Partial<AssistantContentBlock>,
-) =>
-  renderHook(() =>
+) => {
+  mocks.tail = { endsWithTool: false, failed: false, messageId: 'message-1', ...tail };
+  return renderHook(() =>
     copyOperationIdAction.useBuild({
-      contentBlock: contentBlock as AssistantContentBlock,
-      data: { content: 'Hello', role: 'assistant', ...data } as UIChatMessage,
+      data: { content: 'Hello', role: 'assistant' } as UIChatMessage,
       id: 'message-1',
       role,
     }),
   ).result.current;
+};
 
 describe('copyOperationIdAction', () => {
   beforeEach(() => {
@@ -90,13 +101,26 @@ describe('copyOperationIdAction', () => {
     mocks.operations = {};
   });
 
-  it('is absent when no operation id is resolvable', () => {
-    expect(build()).toBeNull();
+  it('stays in the menu, disabled, when no operation id is resolvable', async () => {
+    const action = build();
+
+    expect(action).toMatchObject({ disabled: true, key: 'copyOperationId' });
+    await act(async () => action?.handleClick?.());
+    expect(mocks.copyToClipboard).not.toHaveBeenCalled();
+  });
+
+  it('is absent on a user message, which no operation produced', () => {
+    // The send operation maps to the user message too; its id is not what this copies.
+    mocks.messageOperationMap = { 'message-1': 'op-local' };
+    mocks.operations = { 'op-local': { id: 'op-local', isRuntimeRoot: true, metadata: {} } };
+
+    expect(build({}, 'user')).toBeNull();
   });
 
   it('copies the provenance stamp persisted on the message', async () => {
-    const action = build({ metadata: { operationId: 'op-durable' } });
+    const action = build({ operationId: 'op-durable' });
 
+    expect(action?.disabled).toBe(false);
     await act(async () => action?.handleClick?.());
 
     expect(mocks.copyToClipboard).toHaveBeenCalledWith('op-durable');
@@ -109,22 +133,11 @@ describe('copyOperationIdAction', () => {
       'op-local': { id: 'op-local', isRuntimeRoot: true, metadata: {} },
     };
 
-    const action = build({ metadata: { operationId: 'op-durable' } });
+    const action = build({ operationId: 'op-durable' });
 
     await act(async () => action?.handleClick?.());
 
     expect(mocks.copyToClipboard).toHaveBeenCalledWith('op-durable');
-  });
-
-  it('prefers the block-level stamp for group messages', async () => {
-    const action = build({ metadata: { operationId: 'op-message' } }, 'group', {
-      id: 'block-1',
-      metadata: { operationId: 'op-block' },
-    });
-
-    await act(async () => action?.handleClick?.());
-
-    expect(mocks.copyToClipboard).toHaveBeenCalledWith('op-block');
   });
 
   it('walks the runtime chain to the root and prefers its server operation id', async () => {
@@ -158,7 +171,7 @@ describe('copyOperationIdAction', () => {
     expect(mocks.copyToClipboard).toHaveBeenCalledWith('op-local');
   });
 
-  it('is absent when the mapped operation has no AI-runtime ancestor', () => {
+  it('is disabled when the mapped operation has no AI-runtime ancestor', () => {
     // messageOperationMap is last-write-wins: a later translate operation
     // can own the slot. Its id must not surface as the message's operation id.
     mocks.messageOperationMap = { 'message-1': 'op-translate' };
@@ -166,16 +179,16 @@ describe('copyOperationIdAction', () => {
       'op-translate': { id: 'op-translate', metadata: {} },
     };
 
-    expect(build()).toBeNull();
+    expect(build()).toMatchObject({ disabled: true });
   });
 
-  it('resolves the runtime operation through the content block id for groups', async () => {
+  it('resolves the runtime operation through the last step of a multi-step reply', async () => {
     mocks.messageOperationMap = { 'block-1': 'op-block-local' };
     mocks.operations = {
       'op-block-local': { id: 'op-block-local', isRuntimeRoot: true, metadata: {} },
     };
 
-    const action = build({}, 'group', { id: 'block-1' });
+    const action = build({ messageId: 'block-1' }, 'group');
 
     await act(async () => action?.handleClick?.());
 

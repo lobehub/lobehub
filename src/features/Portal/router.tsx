@@ -30,6 +30,7 @@ import { MemoryDetail } from './MemoryDetail';
 import { MessageDetail } from './MessageDetail';
 import { Notebook } from './Notebook';
 import { Plugins } from './Plugins';
+import { SkillDetail } from './SkillDetail';
 import { TaskDetail } from './TaskDetail';
 import { TaskResult } from './TaskResult';
 import { Thread } from './Thread';
@@ -68,6 +69,7 @@ const VIEW_COMPONENTS: Record<PortalViewType, PortalImpl> = {
   [PortalViewType.MessageDetail]: MessageDetail,
   [PortalViewType.ToolCall]: ToolCall,
   [PortalViewType.ToolUI]: Plugins,
+  [PortalViewType.SkillDetail]: SkillDetail,
   [PortalViewType.TaskDetail]: TaskDetail,
   [PortalViewType.TaskResult]: TaskResult,
   [PortalViewType.Thread]: Thread,

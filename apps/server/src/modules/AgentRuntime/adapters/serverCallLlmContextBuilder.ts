@@ -31,6 +31,7 @@ import {
   type UIChatMessage,
 } from '@lobechat/types';
 
+import { AgentDocumentModel } from '@/database/models/agentDocuments';
 import { serverMessagesEngine } from '@/server/modules/Mecha/ContextEngineering';
 import {
   createServerContextFactProviders,
@@ -38,6 +39,7 @@ import {
 } from '@/server/modules/Mecha/ContextEngineering/providers';
 import { createSandboxContextResolver } from '@/server/modules/Mecha/ContextEngineering/providers/sandboxContext';
 import { resolveServerSkillIndex } from '@/server/modules/Mecha/ContextEngineering/providers/skillIndex';
+import { resolveConversationDocumentScope } from '@/server/services/agentDocuments/conversationScope';
 import { readRunAdditionalContexts } from '@/server/services/aiAgent/runContext';
 import {
   loadContextReplays,
@@ -319,6 +321,24 @@ export const buildServerCallLlmContext = async ({
         ...(runTopicLoader && { topic: runTopicLoader }),
       })));
   if (executionBinding) state.binding = { ...state.binding, executionBinding };
+  // A file attached to the agent goes in whole, so it follows the rule of its document as well.
+  const attachedFileIds = (agentConfig.files ?? []).flatMap((file: { id?: string | null }) =>
+    file.id ? [file.id] : [],
+  );
+  const hiddenFileIds = new Set(
+    attachedFileIds.length > 0
+      ? await new AgentDocumentModel(
+          ctx.serverDB,
+          ctx.userId!,
+          ctx.workspaceId,
+          resolveConversationDocumentScope({
+            agentShareVisitor: state.principal?.actor?.shareVisitor ?? ctx.agentShareVisitor,
+            botContext: ctx.botContext ?? state.principal?.actor?.bot,
+            topicId,
+          }),
+        ).listHiddenDocumentIds(attachedFileIds, agentId)
+      : [],
+  );
   const contextEngineInput = {
     ...(replayContext && {
       contextReplay: {
@@ -425,7 +445,7 @@ export const buildServerCallLlmContext = async ({
       fileContents: agentConfig.files
         ?.filter(
           (file: { enabled?: boolean | null; id?: string | null }) =>
-            file.enabled === true && !!file.id,
+            file.enabled === true && !!file.id && !hiddenFileIds.has(file.id),
         )
         .map(
           (file: {

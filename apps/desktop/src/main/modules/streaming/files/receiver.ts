@@ -10,7 +10,13 @@ import {
   type ViewerFileMessage,
 } from './protocol';
 
+export interface DropOutcome {
+  app?: string;
+  dropped: boolean;
+}
+
 interface Incoming {
+  batch?: number;
   handle: FileHandle;
   id: number;
   name: string;
@@ -27,6 +33,8 @@ export class FileReceiver {
   /** On disk but not whole; removed synchronously on close, as the host process exits right after. */
   private partial?: string;
   private readonly saved = new Map<number, string>();
+  /** Saved files of each dropped batch, until the viewer says where to place them. */
+  private readonly batches = new Map<number, string[]>();
   private queue = Promise.resolve();
   private closed = false;
 
@@ -34,6 +42,8 @@ export class FileReceiver {
     private readonly deps: {
       allowed: () => boolean;
       directory: string;
+      /** Drops files at a point of the picture; absent where this Mac cannot. */
+      place?: (files: string[], point: { x: number; y: number }) => Promise<DropOutcome>;
       reveal: (file: string) => void;
       send: (wire: string) => void;
     },
@@ -58,13 +68,14 @@ export class FileReceiver {
     const message = parseViewerFileMessage(raw);
     if (message?.t === 'offer') await this.accept(message);
     else if (message?.t === 'cancel' && message.id === this.current?.id) await this.abandon();
+    else if (message?.t === 'place') await this.place(message);
     else if (message?.t === 'reveal' && this.deps.allowed()) {
       const file = this.saved.get(message.id);
       if (file) this.deps.reveal(file);
     }
   }
 
-  private async accept({ id, name, size }: Extract<ViewerFileMessage, { t: 'offer' }>) {
+  private async accept({ batch, id, name, size }: Extract<ViewerFileMessage, { t: 'offer' }>) {
     await this.abandon();
     if (!this.deps.allowed()) {
       this.reply({ code: 'not_allowed', id, message: '', t: 'error' });
@@ -80,7 +91,7 @@ export class FileReceiver {
         this.discardPartial(partial);
         return;
       }
-      this.current = { handle, id, name, partial, received: 0, size };
+      this.current = { batch, handle, id, name, partial, received: 0, size };
       this.reply({ id, t: 'accept' });
       if (size === 0) await this.finish(this.current);
     } catch (error) {
@@ -111,7 +122,25 @@ export class FileReceiver {
     const file = await keepDownload(incoming.partial, this.deps.directory, incoming.name);
     this.partial = undefined;
     this.saved.set(incoming.id, file);
+    if (incoming.batch !== undefined)
+      this.batches.set(incoming.batch, [...(this.batches.get(incoming.batch) ?? []), file]);
     this.reply({ id: incoming.id, name: path.basename(file), t: 'done' });
+  }
+
+  private async place({ batch, x, y }: Extract<ViewerFileMessage, { t: 'place' }>) {
+    const files = this.batches.get(batch) ?? [];
+    this.batches.delete(batch);
+    let outcome: DropOutcome = { dropped: false };
+    // Dropping acts on the Mac's apps as a mouse would, so only for a viewer still at its desktop.
+    if (files.length > 0 && this.deps.place && this.deps.allowed()) {
+      try {
+        outcome = await this.deps.place(files, { x, y });
+      } catch (error) {
+        console.error('[streamHost] could not drop files', error);
+      }
+    }
+    const app = outcome.app?.slice(0, 256);
+    this.reply({ batch, dropped: outcome.dropped, t: 'placed', ...(app ? { app } : {}) });
   }
 
   private async fail(id: number, error: unknown) {

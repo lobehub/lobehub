@@ -127,6 +127,7 @@ export async function insertBackingDocument(
 ): Promise<DocumentItem> {
   const {
     createdAt,
+    createdByAgentId,
     editorData,
     fileId,
     fileType = AGENT_DOCUMENT_FILE_TYPE,
@@ -146,6 +147,7 @@ export async function insertBackingDocument(
   const documentPayload: NewDocument = {
     content,
     createdAt,
+    createdByAgentId,
     description: getMetadataDescription(scopedMetadata),
     // NOTICE:
     // Agent documents often carry Markdown `content`, but editor history and restore UI

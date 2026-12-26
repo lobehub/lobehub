@@ -168,7 +168,7 @@ export class AgentDocumentRepository {
   async copy(
     documentId: string,
     newTitle?: string,
-    options?: DocumentBodyCopyOptions,
+    options?: DocumentBodyCopyOptions & Pick<AgentDocumentCreateParams, 'createdByAgentId'>,
   ): Promise<AgentDocument | undefined> {
     const existing = await findById(this.ctx, documentId);
     if (!existing) return undefined;
@@ -194,6 +194,7 @@ export class AgentDocumentRepository {
     // for the shell detection and raw-text downgrade.
     return this.create(existing.agentId, filename, existing.content, {
       ...buildCopyParams(existing, title),
+      ...(options?.createdByAgentId ? { createdByAgentId: options.createdByAgentId } : {}),
       ...(id && bodyKey && bodyBytes !== undefined
         ? { storedBody: { bodyBytes, bodyKey, id } }
         : {}),

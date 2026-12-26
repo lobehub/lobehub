@@ -162,8 +162,8 @@ const setup = async ({
 
 const placeCaret = (editor: LexicalEditor, line: number, offset: number) =>
   commit(editor, () => {
-    const paragraph = $getRoot().getChildAtIndex<ParagraphNode>(line)!;
-    const text = paragraph.getFirstChild<TextNode>();
+    const paragraph = $getRoot().getChildAtIndex(line) as ParagraphNode;
+    const text = paragraph.getFirstChild() as TextNode | null;
     if (text) text.select(offset, offset);
     else paragraph.select(0, 0);
   });
@@ -364,7 +364,7 @@ describe('registerTitleBodyNavigationOnLexical — Backspace', () => {
   it('outdents an indented first paragraph before leaving it', async () => {
     const { editor } = await setup({ lines: ['first'] });
     await commit(editor, () => {
-      $getRoot().getFirstChildOrThrow<ParagraphNode>().setIndent(1);
+      ($getRoot().getFirstChildOrThrow() as ParagraphNode).setIndent(1);
     });
     await placeCaret(editor, 0, 0);
 

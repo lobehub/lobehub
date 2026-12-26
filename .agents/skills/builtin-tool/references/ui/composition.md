@@ -7,7 +7,7 @@ Cross-cutting building blocks used by multiple surfaces live here, not duplicate
 Examples from `web-browsing/src/client/components/`:
 
 - `CategoryAvatar.tsx` — search category icon
-- `EngineAvatar.tsx` — search engine logo (used in Inspector chip + Render list + Portal header)
+- `EngineAvatar.tsx` — search engine logo (used in the Inspector row + Render list + Portal header)
 - `SearchBar.tsx` — editable query bar (used in Render and Portal)
 
 Examples from `local-system/src/client/components/`:

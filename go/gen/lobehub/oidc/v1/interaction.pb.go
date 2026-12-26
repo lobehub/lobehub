@@ -313,7 +313,10 @@ type GetInteractionResponse struct {
 	// Where the endpoints are when the authorization started on the service's own
 	// domain, such as "https://oidc.example.com". Empty when it started below
 	// /oidc of the main service: then the browser stays on the domain it is on.
-	DirectUrl     string `protobuf:"bytes,7,opt,name=direct_url,json=directUrl,proto3" json:"direct_url,omitempty"`
+	DirectUrl string `protobuf:"bytes,7,opt,name=direct_url,json=directUrl,proto3" json:"direct_url,omitempty"`
+	// Why the user is asked, by the names of oidc-provider. "missingResourceScopes"
+	// has the scopes that they have not allowed yet, by resource.
+	PromptDetails *structpb.Struct `protobuf:"bytes,8,opt,name=prompt_details,json=promptDetails,proto3" json:"prompt_details,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -395,6 +398,13 @@ func (x *GetInteractionResponse) GetDirectUrl() string {
 		return x.DirectUrl
 	}
 	return ""
+}
+
+func (x *GetInteractionResponse) GetPromptDetails() *structpb.Struct {
+	if x != nil {
+		return x.PromptDetails
+	}
+	return nil
 }
 
 type CompleteInteractionRequest struct {
@@ -1091,7 +1101,7 @@ const file_lobehub_oidc_v1_interaction_proto_rawDesc = "" +
 	"\bbuilt_in\x18\x05 \x01(\bR\abuiltIn\x12\x19\n" +
 	"\bowner_id\x18\x06 \x01(\tR\aownerId\"`\n" +
 	"\x15GetInteractionRequest\x12G\n" +
-	"\vinteraction\x18\x01 \x01(\v2%.lobehub.oidc.v1.InteractionReferenceR\vinteraction\"\x88\x02\n" +
+	"\vinteraction\x18\x01 \x01(\v2%.lobehub.oidc.v1.InteractionReferenceR\vinteraction\"\xc8\x02\n" +
 	"\x16GetInteractionResponse\x12\x10\n" +
 	"\x03uid\x18\x01 \x01(\tR\x03uid\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12/\n" +
@@ -1101,7 +1111,8 @@ const file_lobehub_oidc_v1_interaction_proto_rawDesc = "" +
 	"\n" +
 	"for_device\x18\x06 \x01(\bR\tforDevice\x12\x1d\n" +
 	"\n" +
-	"direct_url\x18\a \x01(\tR\tdirectUrl\"\x97\x02\n" +
+	"direct_url\x18\a \x01(\tR\tdirectUrl\x12>\n" +
+	"\x0eprompt_details\x18\b \x01(\v2\x17.google.protobuf.StructR\rpromptDetails\"\x97\x02\n" +
 	"\x1aCompleteInteractionRequest\x12G\n" +
 	"\vinteraction\x18\x01 \x01(\v2%.lobehub.oidc.v1.InteractionReferenceR\vinteraction\x124\n" +
 	"\x05login\x18\x02 \x01(\v2\x1c.lobehub.oidc.v1.LoginAnswerH\x00R\x05login\x12:\n" +
@@ -1188,30 +1199,31 @@ var file_lobehub_oidc_v1_interaction_proto_depIdxs = []int32{
 	0,  // 0: lobehub.oidc.v1.InteractionReference.cookie:type_name -> lobehub.oidc.v1.SignedCookie
 	1,  // 1: lobehub.oidc.v1.GetInteractionRequest.interaction:type_name -> lobehub.oidc.v1.InteractionReference
 	18, // 2: lobehub.oidc.v1.GetInteractionResponse.params:type_name -> google.protobuf.Struct
-	1,  // 3: lobehub.oidc.v1.CompleteInteractionRequest.interaction:type_name -> lobehub.oidc.v1.InteractionReference
-	6,  // 4: lobehub.oidc.v1.CompleteInteractionRequest.login:type_name -> lobehub.oidc.v1.LoginAnswer
-	7,  // 5: lobehub.oidc.v1.CompleteInteractionRequest.consent:type_name -> lobehub.oidc.v1.ConsentAnswer
-	8,  // 6: lobehub.oidc.v1.CompleteInteractionRequest.error:type_name -> lobehub.oidc.v1.ErrorAnswer
-	2,  // 7: lobehub.oidc.v1.DescribeClientResponse.client:type_name -> lobehub.oidc.v1.ClientInfo
-	19, // 8: lobehub.oidc.v1.CreatePairingCodeResponse.expires_in:type_name -> google.protobuf.Duration
-	0,  // 9: lobehub.oidc.v1.ClearSessionRequest.session:type_name -> lobehub.oidc.v1.SignedCookie
-	3,  // 10: lobehub.oidc.v1.InteractionService.GetInteraction:input_type -> lobehub.oidc.v1.GetInteractionRequest
-	5,  // 11: lobehub.oidc.v1.InteractionService.CompleteInteraction:input_type -> lobehub.oidc.v1.CompleteInteractionRequest
-	10, // 12: lobehub.oidc.v1.InteractionService.DescribeClient:input_type -> lobehub.oidc.v1.DescribeClientRequest
-	12, // 13: lobehub.oidc.v1.InteractionService.CreatePairingCode:input_type -> lobehub.oidc.v1.CreatePairingCodeRequest
-	14, // 14: lobehub.oidc.v1.InteractionService.GetAuthorizationCodeResource:input_type -> lobehub.oidc.v1.GetAuthorizationCodeResourceRequest
-	16, // 15: lobehub.oidc.v1.InteractionService.ClearSession:input_type -> lobehub.oidc.v1.ClearSessionRequest
-	4,  // 16: lobehub.oidc.v1.InteractionService.GetInteraction:output_type -> lobehub.oidc.v1.GetInteractionResponse
-	9,  // 17: lobehub.oidc.v1.InteractionService.CompleteInteraction:output_type -> lobehub.oidc.v1.CompleteInteractionResponse
-	11, // 18: lobehub.oidc.v1.InteractionService.DescribeClient:output_type -> lobehub.oidc.v1.DescribeClientResponse
-	13, // 19: lobehub.oidc.v1.InteractionService.CreatePairingCode:output_type -> lobehub.oidc.v1.CreatePairingCodeResponse
-	15, // 20: lobehub.oidc.v1.InteractionService.GetAuthorizationCodeResource:output_type -> lobehub.oidc.v1.GetAuthorizationCodeResourceResponse
-	17, // 21: lobehub.oidc.v1.InteractionService.ClearSession:output_type -> lobehub.oidc.v1.ClearSessionResponse
-	16, // [16:22] is the sub-list for method output_type
-	10, // [10:16] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	18, // 3: lobehub.oidc.v1.GetInteractionResponse.prompt_details:type_name -> google.protobuf.Struct
+	1,  // 4: lobehub.oidc.v1.CompleteInteractionRequest.interaction:type_name -> lobehub.oidc.v1.InteractionReference
+	6,  // 5: lobehub.oidc.v1.CompleteInteractionRequest.login:type_name -> lobehub.oidc.v1.LoginAnswer
+	7,  // 6: lobehub.oidc.v1.CompleteInteractionRequest.consent:type_name -> lobehub.oidc.v1.ConsentAnswer
+	8,  // 7: lobehub.oidc.v1.CompleteInteractionRequest.error:type_name -> lobehub.oidc.v1.ErrorAnswer
+	2,  // 8: lobehub.oidc.v1.DescribeClientResponse.client:type_name -> lobehub.oidc.v1.ClientInfo
+	19, // 9: lobehub.oidc.v1.CreatePairingCodeResponse.expires_in:type_name -> google.protobuf.Duration
+	0,  // 10: lobehub.oidc.v1.ClearSessionRequest.session:type_name -> lobehub.oidc.v1.SignedCookie
+	3,  // 11: lobehub.oidc.v1.InteractionService.GetInteraction:input_type -> lobehub.oidc.v1.GetInteractionRequest
+	5,  // 12: lobehub.oidc.v1.InteractionService.CompleteInteraction:input_type -> lobehub.oidc.v1.CompleteInteractionRequest
+	10, // 13: lobehub.oidc.v1.InteractionService.DescribeClient:input_type -> lobehub.oidc.v1.DescribeClientRequest
+	12, // 14: lobehub.oidc.v1.InteractionService.CreatePairingCode:input_type -> lobehub.oidc.v1.CreatePairingCodeRequest
+	14, // 15: lobehub.oidc.v1.InteractionService.GetAuthorizationCodeResource:input_type -> lobehub.oidc.v1.GetAuthorizationCodeResourceRequest
+	16, // 16: lobehub.oidc.v1.InteractionService.ClearSession:input_type -> lobehub.oidc.v1.ClearSessionRequest
+	4,  // 17: lobehub.oidc.v1.InteractionService.GetInteraction:output_type -> lobehub.oidc.v1.GetInteractionResponse
+	9,  // 18: lobehub.oidc.v1.InteractionService.CompleteInteraction:output_type -> lobehub.oidc.v1.CompleteInteractionResponse
+	11, // 19: lobehub.oidc.v1.InteractionService.DescribeClient:output_type -> lobehub.oidc.v1.DescribeClientResponse
+	13, // 20: lobehub.oidc.v1.InteractionService.CreatePairingCode:output_type -> lobehub.oidc.v1.CreatePairingCodeResponse
+	15, // 21: lobehub.oidc.v1.InteractionService.GetAuthorizationCodeResource:output_type -> lobehub.oidc.v1.GetAuthorizationCodeResourceResponse
+	17, // 22: lobehub.oidc.v1.InteractionService.ClearSession:output_type -> lobehub.oidc.v1.ClearSessionResponse
+	17, // [17:23] is the sub-list for method output_type
+	11, // [11:17] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_lobehub_oidc_v1_interaction_proto_init() }

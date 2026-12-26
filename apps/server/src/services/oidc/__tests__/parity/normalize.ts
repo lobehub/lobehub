@@ -41,6 +41,8 @@ export class Normalizer {
   }
 
   private time(seconds: number) {
+    // The time that clears a cookie is a fixed value, not a distance from now.
+    if (seconds === 0) return seconds;
     const distance = seconds - Date.now() / 1000;
     const rounded = Math.round(distance / 60) * 60;
     return Math.abs(distance - rounded) <= CLOCK_SLACK_SECONDS ? `<now+${rounded}>` : seconds;

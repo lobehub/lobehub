@@ -8,12 +8,14 @@ import {
   users,
 } from '@lobechat/database/schemas';
 import { getTestDB } from '@lobechat/database/test-utils';
+import type { OperationFeedbackLabels } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 
 import type { JudgedTurnMessage } from '@/database/models/operationAnalysis';
 import { uuid } from '@/utils/uuid';
 
+import { toLearningResult } from '../feedbackLabels';
 import {
   MAX_PRIOR_REPLY_CHARS,
   resolveJudgedTurn,
@@ -167,6 +169,7 @@ describe('resolveJudgedTurn', { timeout: 15_000 }, () => {
             cue: `c${i}`,
             excerpt: 'e'.repeat(300),
           })),
+          labels: { aspect: ['content'], emotion: ['calm'], reaction: ['correct', 'set_rule'] },
           reason: 'r'.repeat(500),
           result: 'not_satisfied',
         },
@@ -181,7 +184,10 @@ describe('resolveJudgedTurn', { timeout: 15_000 }, () => {
       .where(eq(operationAnalyses.operationId, rootId));
     expect(row).toMatchObject({
       fault: null,
-      feedbackVersion: 'v2',
+      feedbackVersion: 'v3',
+      labels: {
+        feedback: { aspect: ['content'], emotion: ['calm'], reaction: ['correct', 'set_rule'] },
+      },
       result: 'not_satisfied',
       targetMessageId: ids.assistant,
       triggerMessageId: ids.user2,
@@ -189,5 +195,42 @@ describe('resolveJudgedTurn', { timeout: 15_000 }, () => {
     expect(row.evidence).toHaveLength(3);
     expect(row.evidence![0].excerpt).toHaveLength(120);
     expect(row.reason).toHaveLength(200);
+  });
+
+  it('stores satisfaction, not the learning result, and no result for a message nobody wrote', async () => {
+    const { db, ids, rootId, userId } = await seed();
+    const turn = await resolveJudgedTurn({ db, userId }, ids.user2);
+    const save = async (labels: OperationFeedbackLabels) => {
+      await saveJudgedTurnFeedback(
+        { db, userId },
+        {
+          payload: {
+            confidence: 0.9,
+            evidence: [],
+            labels,
+            reason: 'r',
+            result: toLearningResult(labels),
+          },
+          triggerMessageId: ids.user2,
+          turn: { ...turn!, operationId: turn!.operationId! },
+        },
+      );
+      const [row] = await db
+        .select()
+        .from(operationAnalyses)
+        .where(eq(operationAnalyses.operationId, rootId));
+      return row;
+    };
+
+    // Learning reads a standing rule as "something to change"; the user is not dissatisfied.
+    const rule = await save({ aspect: ['format'], emotion: ['calm'], reaction: ['set_rule'] });
+    expect(rule).toMatchObject({
+      labels: { feedback: { reaction: ['set_rule'] } },
+      result: 'neutral',
+    });
+
+    const event = await save({ reaction: ['not_user'] });
+    expect(event.labels).toEqual({ feedback: { reaction: ['not_user'] } });
+    expect(event.result).toBeNull();
   });
 });

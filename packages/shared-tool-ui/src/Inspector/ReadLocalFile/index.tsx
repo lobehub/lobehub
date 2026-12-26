@@ -2,12 +2,11 @@
 
 import type { ReadFileState } from '@lobechat/tool-runtime';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { cx } from '@lobehub/ui';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { FilePathDisplay, getFilePathDisplayInfo } from '../../components/FilePathDisplay';
-import { inspectorTextStyles, shinyTextStyles } from '../../styles';
+import { InspectorRow } from '../../components/InspectorRow';
 import { formatReadLineRange } from './formatLineRange';
 
 interface ReadFileArgs {
@@ -51,35 +50,13 @@ export const createReadLocalFileInspector = (
         [args, partialArgs],
       );
 
-      if (isArgumentsStreaming) {
-        if (!filePath)
-          return (
-            <div className={inspectorTextStyles.root}>
-              <span className={shinyTextStyles.shinyText}>{t(label as any)}</span>
-            </div>
-          );
-
-        return (
-          <div className={inspectorTextStyles.root}>
-            <span className={shinyTextStyles.shinyText} style={{ marginInlineEnd: 6 }}>
-              {t(label as any)}:
-            </span>
-            <FilePathDisplay filePath={filePath} />
-          </div>
-        );
-      }
-
       return (
-        <div className={inspectorTextStyles.root}>
-          <span
-            className={cx(isLoading && shinyTextStyles.shinyText)}
-            style={{ marginInlineEnd: 6 }}
-          >
-            {t(label as any)}:
-          </span>
-          <FilePathDisplay filePath={filePath} />
-          {lineRange && <span style={{ marginInlineStart: 4 }}>({lineRange})</span>}
-        </div>
+        <InspectorRow
+          active={isArgumentsStreaming || isLoading}
+          meta={lineRange}
+          subject={filePath && <FilePathDisplay filePath={filePath} />}
+          title={t(label as any)}
+        />
       );
     },
   );
