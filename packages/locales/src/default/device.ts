@@ -148,7 +148,7 @@ export default {
   'streaming.ended.peer_local_network_denied':
     "LobeHub on {{name}} can't reach the local network. Restart LobeHub on that Mac. If that doesn't help, turn it on there in System Settings → Privacy & Security → Local Network.",
   'streaming.ended.relay_unavailable':
-    "These two Macs can't connect directly, and relayed connections aren't included in your plan. Put both on the same network and try again.",
+    "These two Macs can't connect directly, and this month's relayed connections are used up. Put both on the same network, or upgrade your plan for more.",
   'streaming.ended.replaced': 'A newer session replaced this one',
   'streaming.ended.self': 'This is the Mac you are using',
   'streaming.ended.signed_out': 'You signed out',
@@ -190,6 +190,8 @@ export default {
   'streaming.files.failed.folder': "Folders can't be sent yet. Compress it and send the archive.",
   'streaming.files.failed.not_allowed': 'Open the desktop first, then send the file again',
   'streaming.files.failed.outdated': 'Update LobeHub on {{name}} to receive files',
+  'streaming.files.failed.too_large_for_relay':
+    'Over a relayed connection, files can be up to {{message}}. Put both Macs on the same network to send it.',
   'streaming.files.failed.unreadable': "This file couldn't be read",
   'streaming.files.failed.write_failed': "{{name}} couldn't save this file: {{message}}",
   'streaming.files.placed': 'Dropped into {{app}}',

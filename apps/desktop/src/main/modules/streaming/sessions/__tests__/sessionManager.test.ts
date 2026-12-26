@@ -89,6 +89,21 @@ describe('StreamingSessionManager', () => {
       ]);
     });
 
+    it("hands the streaming process the plan's relay limits from the gateway", () => {
+      const relayQuota = { bitrateMbps: 8, fileBytes: 52_428_800, remainingBytes: 1_000 };
+      const { sessionId } = manager.openViewer('mac');
+      gateway.deliver({
+        fromDeviceId: 'mac',
+        iceServers: ICE,
+        kind: 'ice_servers',
+        relayQuota,
+        sessionId,
+      });
+      expect(hosts[0].commands).toEqual([
+        { iceServers: ICE, relayQuota, role: 'viewer', type: 'start' },
+      ]);
+    });
+
     it('starts only the session asked for it through the relay', () => {
       const relayed = manager.openViewer('mac', { relayOnly: true });
       const direct = manager.openViewer('mini');
