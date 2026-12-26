@@ -100,7 +100,8 @@ export const revisionAuthorKey = (revision: Pick<RuleRevision, 'byViewer' | 'cha
 
 /**
  * The sentence that says where a group takes effect, in the reader's language and with the
- * reader's list punctuation. Scopes with a deleted carrier still count; they just have no name.
+ * reader's list punctuation. Scopes with a deleted or unnamed carrier still count; they
+ * read as untitled, never as a raw id.
  */
 export const useScopeLabel = () => {
   const { i18n, t } = useTranslation('memory');
@@ -110,10 +111,12 @@ export const useScopeLabel = () => {
       scopes.map((scope) => {
         switch (scope.kind) {
           case 'project': {
-            return t('rules.scope.project', { title: scope.title ?? scope.id });
+            return t('rules.scope.project', { title: scope.title || t('rules.distill.untitled') });
           }
           case 'agent': {
-            return t('rules.scope.agent', { title: scope.title ?? scope.id });
+            return t('rules.scope.agent', {
+              title: scope.title || t('rules.owner.untitledAgent'),
+            });
           }
           case 'workspace': {
             return t('rules.scope.workspace');

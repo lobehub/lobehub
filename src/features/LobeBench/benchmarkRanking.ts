@@ -53,7 +53,7 @@ export const contenderName = (run: AgentEvalRunListItem) => {
   // Runs named before a model without a display name fell back to its id
   // start with the settings alone ("· reasoning on"): put the model back.
   if (name?.startsWith('·') && config.model) return `${config.model} ${name}`;
-  return name || config.model || run.targetAgent?.title || run.targetAgent?.id || 'Unknown';
+  return name || config.model || run.targetAgent?.title || 'Unknown';
 };
 
 /**

@@ -105,12 +105,13 @@ describe('EditTaskInspector', () => {
     expect(screen.queryByText('agt_worker')).toBeNull();
   });
 
-  it('falls back to the agent id when assignee metadata is unavailable', () => {
+  it('names an assignee without metadata as untitled, never by its raw id', () => {
     renderInspector({ assigneeAgentId: 'agt_missing' });
 
     expect(screen.getByTestId('assignee-avatar').dataset.agentId).toBe('agt_missing');
     expect(screen.getByTestId('assignee-avatar').dataset.fallbackToDefault).toBe('false');
-    expect(screen.getByText('agt_missing')).toBeTruthy();
+    expect(screen.getByText('untitledAgent')).toBeTruthy();
+    expect(screen.queryByText('agt_missing')).toBeNull();
     expect(screen.queryByText('Default Agent')).toBeNull();
   });
 
