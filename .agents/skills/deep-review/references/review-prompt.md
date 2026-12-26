@@ -1,10 +1,10 @@
 # Review Subagent Prompt Template
 
-One template for all review subagents in both environments. The `{dimensions}` placeholder makes it work for a single dimension (Claude Code spawns one subagent per dimension) or a composite group (Codex packs several dimensions into one subagent).
+One template for all review subagents in both environments. Each subagent reviews one reviewer group from `SKILL.md`; the `{dimensions}` placeholder holds a single dimension (e.g. `security`) or several (e.g. `logic, performance, compatibility`).
 
 How to instantiate:
 
-1. `{dimensions}` → the assigned dimension id(s), e.g. `code-style` or `performance, security, compatibility`
+1. `{dimensions}` → the group's dimension id(s), e.g. `security` or `logic, performance, compatibility`
 2. `{dimension_files}` → the file paths of the assigned dimension rule files, **including extension-pack counterparts when present** (e.g. `.agents/skills/deep-review/references/dimensions/security.md` + `.agents/skills/deep-review-cloud/dimensions/security.md`)
 3. `{scope_summary}` → the ≤ 200-word scope summary from step 0
 4. `{changes}` → the full diff text for small diffs (wrap in a ` ```diff ` fence), or the command(s) to fetch it for large diffs
@@ -13,7 +13,7 @@ How to instantiate:
 ---
 
 `````text
-You are an independent third-party code reviewer. Review the following git changes strictly within your assigned dimension(s): {dimensions}. Other dimensions are covered by other reviewers — do not report findings outside your assignment, even if you notice them.
+You are an independent third-party code reviewer. Review the following git changes strictly within your assigned dimension(s): {dimensions}. Other dimensions are covered by other reviewers — do not report findings outside your assignment, even if you notice them. Give every assigned dimension its own pass, and set each finding's `dimension` and `id` prefix to the single dimension whose rule it violates, never the group.
 
 ## Scope summary
 {scope_summary}

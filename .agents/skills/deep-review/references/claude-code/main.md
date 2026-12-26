@@ -15,13 +15,15 @@ metadata in PR mode.
 1. Apply `SKILL.md` pruning and record each skipped dimension with one reason.
 2. Detect sibling `deep-review-*` extension packs. Collect built-in plus extension paths for every
    surviving dimension; extension-only files add dimensions.
+3. Pack the surviving dimensions into the `SKILL.md` reviewer groups, including `extras` when
+   extension-only dimensions exist.
 
 ## Step 2 — Spawn reviewers
 
-Launch every selected dimension concurrently in one response, one Task per dimension.
+Launch every non-empty group concurrently in one response, one Task per group.
 
-Instantiate [`../review-prompt.md`](../review-prompt.md) with `{dimensions}`, `{dimension_files}`,
-`{scope_summary}`, and `{changes}`. Use `description: review: <dimension>` and
+Instantiate [`../review-prompt.md`](../review-prompt.md) with the group's `{dimensions}` and
+`{dimension_files}`, plus `{scope_summary}` and `{changes}`. Use `description: review: <group>` and
 `subagent_type: general-purpose`.
 
 ## Step 3 — Validate, aggregate, and verify
@@ -43,7 +45,8 @@ On every reviewer return:
    with the same prompt.
 2. Append `missing_sources`, `release_checks`, and `workflow_feedback` to their accumulators before
    partitioning findings.
-3. Findings from `verify: false` dimensions go directly to `reportPool`.
+3. Partition by each finding's `dimension`, not by group: findings from `verify: false`
+   dimensions go directly to `reportPool`.
 4. For verifiable findings, instantiate [`../verify-prompt.md`](../verify-prompt.md). Include only
    the dimension-specific verification addenda that the payload requires. Spawn verification as
    soon as that reviewer returns; do not wait for other reviewers.

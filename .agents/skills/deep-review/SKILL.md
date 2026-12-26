@@ -17,7 +17,7 @@ Every design choice below serves one of these. When unsure how to execute a step
 2. **Anti self-approval** — an agent that just wrote the code is grading its own homework and will pass it. Both modes use an **independent reviewer** with a third-party stance. Light: one reviewer that is not the main agent. Deep: independent subagents per the environment manual. Never silently degrade either mode to "the main agent reviews the diff itself".
 3. **Rules over model** — review quality comes from fine-grained, executable dimension rules, not from a smarter model. Subagents run on balanced/fast model tiers; each dimension file tells them exactly how to check, what counts, and what does not.
 4. **Calibrate to codebase and lifespan** — hold the diff to the standard the codebase already meets, not an idealized one. If a pattern is widespread in the existing code and this diff does not make it worse, it is not a finding. Declared-temporary code (time-boxed campaign, experiment, one-off script) is judged against its lifespan: hardcoding and low-extensibility shortcuts are the intended trade-off for shipping fast, and "delete the code at expiry" is a valid plan — do not demand configurability from code built to be deleted. (Security is exempt from all calibration — see the dimension file.)
-5. **Speed is a feature** — one wave of parallel reviewers, verification pipelined per dimension (never a global barrier), irrelevant dimensions pruned up front.
+5. **Speed is a feature** — one wave of parallel group reviewers, verification pipelined per reviewer (never a global barrier), irrelevant dimensions pruned up front.
 
 ## Two entry modes
 
@@ -97,6 +97,25 @@ Before spawning, the main agent prunes dimensions that cannot apply to the diff.
 **"Docs-only" means human-facing prose only.** Files that are executable instructions for agents — `.agents/skills/**`, `AGENTS.md` / `CLAUDE.md`, prompt templates, orchestration manuals — count as code for pruning purposes: their "prose" carries control flow, contracts, and rules whose contradictions are exactly what logic / business-logic / reuse-architecture exist to catch. A diff touching them is never docs-only.
 
 Light mode applies the same table to decide which Quick checklists to pass to the reviewer.
+
+### Reviewer groups (deep mode)
+
+Deep mode spawns one reviewer per group, not per dimension: each reviewer pays a cold-start context
+and diff fetch, so tiny single-dimension reviewers cost more than they find. Both environment
+manuals use this table.
+
+| Group         | Dimensions                                                                            |
+| ------------- | ------------------------------------------------------------------------------------- |
+| `quality`     | ai-coding-bad-habits, code-style, reuse-architecture, business-logic, new-feature, ux |
+| `correctness` | logic, performance, compatibility                                                     |
+| `security`    | security                                                                              |
+| `release`     | release-risk                                                                          |
+| `process`     | workflow, skill-freshness, observability                                              |
+
+`security` stays alone so it does not compete with `logic` for evidence-gathering turns. Pruning
+removes dimensions and empty groups disappear. Extension-only dimensions form an `extras` group;
+never drop it. Findings keep their own `dimension`, so verification, report ordering, and statistics
+still work per dimension.
 
 ## Extension packs
 

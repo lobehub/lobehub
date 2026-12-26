@@ -29,20 +29,9 @@ that matters.
 
 ## Group table
 
-Codex packs related dimensions to fit the normal three usable subagent slots:
-
-| Group         | Dimensions                                                               |
-| ------------- | ------------------------------------------------------------------------ |
-| `quality`     | ai-coding-bad-habits, code-style, reuse-architecture, business-logic, ux |
-| `correctness` | logic, performance, security, compatibility                              |
-| `release`     | release-risk                                                             |
-| `process`     | workflow, skill-freshness, observability                                 |
-
-Pruning removes dimensions; empty groups disappear. Start `release`, `correctness`, and `quality`
-first so the largest evidence passes begin immediately; queue `process`. Use a fast tier for
-`process` and a balanced tier elsewhere.
-
-Extension-only dimensions form an `extras` group and join the same queue. Never drop it.
+Use the `SKILL.md` reviewer groups. The normal three usable subagent slots start `release`,
+`correctness`, and `quality` first so the largest evidence passes begin immediately; queue
+`security`, `process`, and `extras`. Use a fast tier for `process` and a balanced tier elsewhere.
 
 ## Step 0 — Scope and background
 
@@ -74,7 +63,7 @@ Maintain:
 - `needsContext`
 - verification statistics
 
-Seed `pendingWork` in this order: `release`, `correctness`, `quality`, `process`, `extras`. Fill every
+Seed `pendingWork` in this order: `release`, `correctness`, `quality`, `security`, `process`, `extras`. Fill every
 usable slot.
 
 Whenever an agent completes:
@@ -154,5 +143,5 @@ scenario, likelihood, and verification evidence.
 
 - Small diff: ≤ 200 lines and ≤ 5 files; inline it. Otherwise pass fetch commands.
 - PR mode: GitHub URL or unambiguous `PR #123` / `pr 123` / `pull request 123`; a bare `#123` is not.
-- Increasing concurrency may start all four built-in groups together; the same queue algorithm
+- Increasing concurrency may start all five built-in groups together; the same queue algorithm
   remains valid.
