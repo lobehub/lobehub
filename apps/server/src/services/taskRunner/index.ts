@@ -40,6 +40,14 @@ import {
 } from './resolveRunExecution';
 import { clearBlockingRun } from './runConflict';
 import { taskRunMetadata } from './runProvenance';
+import {
+  isTaskStarting,
+  joinQueuedRun,
+  type QueuedTaskRun,
+  queueTaskRun,
+  readRunToJoin,
+} from './runQueue';
+import { claimTaskRunSlot, releaseTaskRunSlot, TaskRunSlotUnavailableError } from './runSlot';
 
 const log = debug('task-runner');
 
@@ -70,6 +78,8 @@ export interface RunTaskParams {
   onOperationCreated?: (operationId: string) => Promise<void>;
   /** Provider for `model`. Omitted means it resolves like a model-only Task override. */
   provider?: string;
+  /** Set when the queue starts a waiting run: only that one, as long as it still waits. */
+  queuedRunId?: string;
   taskId: string;
   /**
    * What triggered this run. Defaults to `'manual'` — the ad-hoc "run now"
@@ -171,6 +181,27 @@ export class TaskRunnerService {
     throw new Error(`Topic ${topicId} execution kept changing while this run was starting`);
   }
 
+  /**
+   * Starts a run, or leaves it waiting on the task when every concurrent-run
+   * slot is taken. For callers that can report "waiting"; the others call
+   * {@link runTask}, which refuses instead.
+   */
+  async runOrQueueTask(params: RunTaskParams): Promise<QueuedTaskRun | RunTaskResult> {
+    const scope = { taskModel: this.taskModel, userId: this.userId, workspaceId: this.workspaceId };
+    const task = params.queuedRunId ? null : await this.taskModel.findById(params.taskId);
+    const waiting = task && readRunToJoin(task, params);
+    if (waiting) return joinQueuedRun(scope, task, waiting);
+
+    try {
+      return await this.runTask(params);
+    } catch (error) {
+      if (!(error instanceof TaskRunSlotUnavailableError) || !error.task || error.taskBusy)
+        throw error;
+      return queueTaskRun(scope, error.task, params);
+    }
+  }
+
+  /** @throws {TaskRunSlotUnavailableError} before anything is written, when every slot is taken */
   async runTask(params: RunTaskParams): Promise<RunTaskResult> {
     const {
       additionalPluginIds,
@@ -182,6 +213,7 @@ export class TaskRunnerService {
       model,
       onOperationCreated,
       provider,
+      queuedRunId,
       trigger = 'manual',
     } = params;
 
@@ -197,6 +229,18 @@ export class TaskRunnerService {
         message: 'Restore this archived task before running it',
       });
     }
+    // The waiting run stays on the task until its start is recorded, so `running`
+    // with one means another caller is starting it: no topic shows that run yet.
+    const queuedRun = (task.context as TaskContext | null)?.queuedRun;
+    if (
+      (queuedRun && task.status === 'running') ||
+      (queuedRunId && queuedRun?.id !== queuedRunId)
+    ) {
+      throw new TRPCError({
+        code: 'CONFLICT',
+        message: 'The queued run of this task is starting or was withdrawn.',
+      });
+    }
 
     // Track whether *this* invocation transitioned the task to 'running'. The
     // catch-block rollback must only fire when we own the running state —
@@ -207,6 +251,8 @@ export class TaskRunnerService {
     // the run is not accepted — see `syncTopicExecution`.
     let topicRetarget: TopicRetarget | undefined;
     let runAccepted = false;
+    const slotOwner = { userId: this.userId, workspaceId: this.workspaceId };
+    let slotHolderId: string | undefined;
 
     try {
       if (!task.assigneeAgentId) {
@@ -279,6 +325,21 @@ export class TaskRunnerService {
         }
       }
 
+      const slot = await claimTaskRunSlot(slotOwner, {
+        agentModel: this.agentModel,
+        agentRef: task.assigneeAgentId!,
+      });
+      if (slot.full) {
+        // The runs in the way of this one are settled above; a continued topic
+        // leaves those on the task's other topics alone.
+        const taskBusy =
+          isTaskStarting(task) ||
+          (!!continueTopicId &&
+            existingTopics.some((t) => t.status === 'running' && t.topicId !== continueTopicId));
+        throw new TaskRunSlotUnavailableError(task, taskBusy);
+      }
+      slotHolderId = slot.holderId;
+
       const {
         acceptanceEnabled,
         fileIds: attachmentFileIds,
@@ -297,13 +358,15 @@ export class TaskRunnerService {
       );
 
       if (task.status !== 'running') {
-        // Conditional on the status read above: a task deleted (or started by
-        // another caller) in the meantime must not get an agent dispatched.
+        // Conditional on the status and waiting run read above: a task deleted
+        // (or started by another caller) in the meantime must not get an agent
+        // dispatched, nor one whose waiting run was withdrawn or replaced.
         const started = await this.taskModel.updateStatusIfCurrent(
           task.id,
           task.status,
           'running',
           { error: null, startedAt: new Date() },
+          queuedRun?.id ?? null,
         );
         if (!started) {
           throw new TRPCError({
@@ -461,6 +524,7 @@ export class TaskRunnerService {
         ...(maxSteps ? { maxSteps } : {}),
         ...(channelDelivery && { instructions: channelDelivery.instructions }),
         prompt,
+        ...(slotHolderId && { runSlotHolderId: slotHolderId }),
         taskId: task.id,
         title: extraPrompt ? extraPrompt.slice(0, 100) : task.name || task.identifier,
         trigger: TopicTrigger.RunTask,
@@ -584,6 +648,9 @@ export class TaskRunnerService {
         await this.taskModel.updateTaskConfig(task.id, replacedPin);
       }
 
+      // This run is the one that was waiting, whoever started it.
+      if (queuedRun) await this.taskModel.clearQueuedRun(task.id, queuedRun.id);
+
       await this.taskModel.updateHeartbeat(task.id);
 
       // Never echo a gateway token, whichever dispatch path produced the result.
@@ -594,6 +661,8 @@ export class TaskRunnerService {
         taskIdentifier: task.identifier,
       };
     } catch (error) {
+      if (slotHolderId) await releaseTaskRunSlot(slotOwner, slotHolderId);
+
       // The run never started on the requested device, so its retarget must
       // not outlive it: a later plain continuation would otherwise be routed
       // there while the task still pins its own machine.
@@ -612,6 +681,8 @@ export class TaskRunnerService {
 
       if (weSetRunning) {
         try {
+          // The failed start used up the waiting run; it is not tried once more.
+          if (queuedRun) await this.taskModel.clearQueuedRun(task.id, queuedRun.id);
           const failedTask = await this.taskModel.findById(taskId);
           if (failedTask && failedTask.status === 'running') {
             const errorText = error instanceof Error ? error.message : 'Unknown error';
@@ -684,7 +755,8 @@ export class TaskRunnerService {
       }
 
       try {
-        await this.runTask({ taskId: task.id });
+        // One that waits for a slot is on its way too: it needs nothing more from anyone.
+        await this.runOrQueueTask({ taskId: task.id });
         result.started.push(task.identifier);
         result.startedTasks!.push({ id: task.id, identifier: task.identifier });
       } catch (error) {

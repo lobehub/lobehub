@@ -32,6 +32,27 @@ export const rewriteConfig = async (
   });
 };
 
+/** {@link rewriteConfig} for the task's runtime `context`. */
+export const rewriteContext = async (
+  ctx: TaskModelContext,
+  id: string,
+  next: (current: Record<string, unknown>) => Record<string, unknown>,
+): Promise<TaskItem | null> =>
+  ctx.db.transaction(async (tx) => {
+    const runner = tx as LobeChatDatabase;
+    const [task] = await runner
+      .select({ context: tasks.context })
+      .from(tasks)
+      .where(and(eq(tasks.id, id), taskOwnership(ctx)))
+      .for('update')
+      .limit(1);
+    if (!task) return null;
+
+    return writeRow(ctx, runner, id, {
+      context: next((task.context as Record<string, unknown>) || {}),
+    });
+  });
+
 /**
  * Patch the task's own `config.verify`. Per-key semantics (a plain deep-merge
  * can't express "remove", and JSON can't transmit `undefined`):

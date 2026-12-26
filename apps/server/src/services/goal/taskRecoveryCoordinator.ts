@@ -8,6 +8,7 @@ import { TaskModel } from '@/database/models/task';
 import { TaskTopicModel } from '@/database/models/taskTopic';
 import type { LobeChatDatabase } from '@/database/type';
 import { TaskRunnerService } from '@/server/services/taskRunner';
+import { TaskRunSlotUnavailableError } from '@/server/services/taskRunner/runSlot';
 
 import { clearDeviceDispatchStreak, parkDeviceUnavailableDispatch } from './deviceDispatchStreak';
 import {
@@ -40,6 +41,8 @@ export type TaskRecoveryOutcome =
   | 'goal-stopped'
   | 'exhausted-cost'
   | 'exhausted-rounds'
+  /** Every concurrent-run slot is taken; the Task went back to `backlog` for the next advance. */
+  | 'awaiting-slot'
   | 'spawn-failed';
 
 /**
@@ -184,6 +187,10 @@ export class TaskRecoveryCoordinator {
       });
       return { operationId: run.operationId, outcome: 'started' };
     } catch (error) {
+      if (error instanceof TaskRunSlotUnavailableError) {
+        await taskModel.updateStatusIfCurrent(task.id, 'running', 'backlog', { error: null });
+        return { outcome: 'awaiting-slot' };
+      }
       log('task %s recovery spawn failed (non-fatal): %O', task.identifier, error);
       // A retry that could not reach its device keeps that reason, so the next
       // advance waits for the device instead of retrying into the same failure.

@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocalTaskScheduler } from './local';
 
+const drainTaskRunQueue = vi.hoisted(() => vi.fn());
+vi.mock('@/server/services/taskRunner/runQueueDrain', () => ({ drainTaskRunQueue }));
+
 describe('LocalTaskScheduler', () => {
   let scheduler: LocalTaskScheduler;
 
@@ -13,6 +16,22 @@ describe('LocalTaskScheduler', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  describe('scheduleRunQueueDrain', () => {
+    it('drains one queue once per interval', async () => {
+      await scheduler.scheduleRunQueueDrain({ delay: 30, userId: 'u' });
+      await scheduler.scheduleRunQueueDrain({ delay: 30, userId: 'u' });
+      await scheduler.scheduleRunQueueDrain({ delay: 30, userId: 'u', workspaceId: 'ws' });
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      await vi.dynamicImportSettled();
+
+      expect(drainTaskRunQueue.mock.calls).toEqual([
+        [{ userId: 'u', workspaceId: undefined }],
+        [{ userId: 'u', workspaceId: 'ws' }],
+      ]);
+    });
   });
 
   describe('scheduleNextTopic', () => {

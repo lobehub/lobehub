@@ -1,5 +1,5 @@
 import { isHeterogeneousAgentModelId } from '@lobechat/const';
-import { ChatErrorType } from '@lobechat/types';
+import { ChatErrorType, RequestTrigger } from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import { TRPCError } from '@trpc/server';
 
@@ -24,7 +24,8 @@ import type { InternalExecAgentParams } from '../types';
  *   while a Workspace's counts them.
  * - `counted`: takes a slot without being refused — it continues a run the
  *   user already started (an approval or tool-result resume, a queued
- *   follow-up, a regeneration), or no composer is there to tell.
+ *   follow-up, a regeneration), or no composer is there to tell. A task's run
+ *   that brings a slot keeps it: the task runner already waited for a free one.
  * - `enforced`: a fresh composer send, refused once the cap is reached.
  */
 export type RunSlotPolicy = 'counted' | 'enforced' | 'exempt';
@@ -42,6 +43,7 @@ export const resolveRunSlotPolicy = (
     appContext?.orchestrationRole === 'member'
   )
     return 'exempt';
+  if (params.trigger === RequestTrigger.Task && params.runSlotHolderId) return 'counted';
   // A visitor's send comes through a dispatcher, not the interactive composer.
   if (!visitorStart && !isForegroundOperationTrigger(params.trigger)) return 'exempt';
   if (

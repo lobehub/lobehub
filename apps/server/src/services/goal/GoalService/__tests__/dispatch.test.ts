@@ -11,6 +11,7 @@ import type { LobeChatDatabase } from '@/database/type';
 
 import { TaskService } from '../../../task';
 import { TaskRunnerService } from '../../../taskRunner';
+import { TaskRunSlotUnavailableError } from '../../../taskRunner/runSlot';
 import {
   LEASE_EXPIRED_ERROR,
   VERIFICATION_ERRORED_ERROR,
@@ -255,6 +256,78 @@ describe('GoalService', () => {
       expect((await service.graph(graph.goal.id)).goal.status).toBe('paused');
     },
   );
+
+  it('puts a Task back when every run slot is taken, and starts it on a later advance', async () => {
+    const runSpy = vi
+      .spyOn(TaskRunnerService.prototype, 'runTask')
+      .mockRejectedValueOnce(new TaskRunSlotUnavailableError())
+      .mockImplementation(async ({ taskId }) => ({ taskId }) as never);
+    const service = new GoalService(serverDB, userId);
+    const taskModel = new TaskModel(serverDB, userId);
+    const graph = await service.create({ tasks: ['Wait for a slot'], title: 'Full cap' });
+    const created = await service.tick(graph.goal.id);
+
+    const refused = await service.tick(graph.goal.id);
+
+    expect(refused).toMatchObject({ outcome: 'waiting_external', taskId: created.taskId });
+    expect(await taskModel.findById(created.taskId!)).toMatchObject({
+      error: null,
+      status: 'backlog',
+    });
+
+    const started = await service.tick(graph.goal.id);
+    expect(started.message).toContain('Started task');
+    expect(runSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes the place of a run somebody left waiting for a slot', async () => {
+    const runSpy = vi
+      .spyOn(TaskRunnerService.prototype, 'runTask')
+      .mockImplementation(async ({ taskId }) => ({ taskId }) as never);
+    const service = new GoalService(serverDB, userId);
+    const taskModel = new TaskModel(serverDB, userId);
+    const graph = await service.create({ tasks: ['Queued by hand'], title: 'Queued Task' });
+    const { taskId } = await service.tick(graph.goal.id);
+    await taskModel.queueRun(
+      taskId!,
+      { status: 'backlog' },
+      {
+        id: 'run-1',
+        queuedAt: new Date().toISOString(),
+        status: 'backlog',
+        trigger: 'manual',
+        userId,
+      },
+    );
+
+    await service.tick(graph.goal.id);
+
+    expect(runSpy).toHaveBeenCalledTimes(1);
+    expect((await taskModel.findById(taskId!))?.context).not.toHaveProperty('queuedRun');
+  });
+
+  it('spends no recovery attempt on a retry that finds every run slot taken', async () => {
+    const runSpy = vi
+      .spyOn(TaskRunnerService.prototype, 'runTask')
+      .mockRejectedValue(new TaskRunSlotUnavailableError());
+    const service = new GoalService(serverDB, userId);
+    const taskModel = new TaskModel(serverDB, userId);
+    const graph = await service.create({ tasks: ['Retry me'], title: 'Full cap recovery' });
+    const created = await service.tick(graph.goal.id);
+    await taskModel.updateStatus(created.taskId!, 'paused', { error: VERIFICATION_ERRORED_ERROR });
+
+    const recovery = await new TaskRecoveryCoordinator(serverDB, userId).recover({
+      goal: (await service.graph(graph.goal.id)).goal,
+      task: (await taskModel.findById(created.taskId!))!,
+    });
+
+    expect(runSpy).toHaveBeenCalledTimes(1);
+    expect(recovery).toEqual({ outcome: 'awaiting-slot' });
+    expect(await taskModel.findById(created.taskId!)).toMatchObject({
+      error: null,
+      status: 'backlog',
+    });
+  });
 
   it('does not restart a Task a person paused themselves', async () => {
     const runSpy = vi.spyOn(TaskRunnerService.prototype, 'runTask').mockResolvedValue({} as never);

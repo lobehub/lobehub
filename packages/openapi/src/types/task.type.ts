@@ -277,6 +277,9 @@ export const TaskContextSchema = z
       ),
     lifecycle: jsonObjectSchema.optional().describe('Lifecycle audit of the latest runs.'),
     origin: jsonObjectSchema.optional().describe('Where the task was created from.'),
+    queuedRun: jsonObjectSchema
+      .optional()
+      .describe('The run waiting for a free concurrent-run slot; it starts on its own.'),
     scheduler: jsonObjectSchema.optional().describe('Schedule and heartbeat bookkeeping.'),
     skip: z
       .object({
@@ -661,6 +664,8 @@ export const TaskDetailSchema = z
       .optional(),
     priority: z.number().int().nullable().optional(),
     projectId: z.string().nullable().optional(),
+    /** The run waiting for a free concurrent-run slot; null when none waits. */
+    queuedRun: z.object({ queuedAt: z.string() }).strict().nullable().optional(),
     schedule: z
       .object({
         maxExecutions: z.number().int().nullable().optional(),

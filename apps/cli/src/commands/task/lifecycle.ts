@@ -89,6 +89,10 @@ export function registerLifecycleCommands(task: Command) {
           log.error(`Failed to run task: ${result.error || result.message || 'Unknown error'}`);
           process.exit(1);
         }
+        if (result.queued) {
+          log.info(result.message);
+          return;
+        }
 
         log.info(
           `Operation: ${pc.dim(result.operationId)} · Topic: ${pc.dim(result.topicId || 'n/a')}`,
@@ -213,6 +217,19 @@ export function registerLifecycleCommands(task: Command) {
           if (!result.success) {
             log.error(`Failed to run task: ${result.error || result.message || 'Unknown error'}`);
             process.exit(1);
+          }
+          // The queued run has no operation to follow, and the task holds one waiting run.
+          if (result.queued) {
+            if (options.json) {
+              outputJson({
+                queuedAt: result.queuedAt,
+                status: result.status,
+                taskId: result.taskId,
+              });
+            } else {
+              log.info(result.message);
+            }
+            return;
           }
 
           const operationId = result.operationId;

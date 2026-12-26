@@ -1,5 +1,5 @@
 import { Button, SplitButton, toast } from '@lobehub/ui';
-import { CalendarOffIcon, PlayIcon, RotateCcwIcon } from 'lucide-react';
+import { CalendarOffIcon, PlayIcon, RotateCcwIcon, XIcon } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -97,6 +97,8 @@ const TaskDetailRunPauseAction = memo<TaskDetailRunPauseActionProps>(({ emphasis
   const taskId = useTaskStore(taskDetailSelectors.activeTaskId);
   const canRun = useTaskStore(taskDetailSelectors.canRunActiveTask);
   const canPause = useTaskStore(taskDetailSelectors.canPauseActiveTask);
+  const queued = !!useTaskStore(taskDetailSelectors.activeTaskQueuedRun);
+  const automationMode = useTaskStore(taskDetailSelectors.activeTaskAutomationMode);
   const status = useTaskStore(taskDetailSelectors.activeTaskStatus);
   const assigneeAgentId = useTaskStore(taskDetailSelectors.activeTaskAgentId);
   const assigneeUserId = useTaskStore(taskDetailSelectors.activeTaskAssigneeUserId);
@@ -104,6 +106,7 @@ const TaskDetailRunPauseAction = memo<TaskDetailRunPauseActionProps>(({ emphasis
   const isRerun = status === 'completed';
   const isArchived = !!useTaskStore(taskDetailSelectors.activeTaskArchivedAt);
   const runTask = useTaskStore((s) => s.runTask);
+  const cancelQueuedRun = useTaskStore((s) => s.cancelQueuedRun);
   const updateTask = useTaskStore((s) => s.updateTask);
   const updateTaskStatus = useTaskStore((s) => s.updateTaskStatus);
   const setAutomationMode = useTaskStore((s) => s.setAutomationMode);
@@ -111,6 +114,7 @@ const TaskDetailRunPauseAction = memo<TaskDetailRunPauseActionProps>(({ emphasis
   const [isStarting, setIsStarting] = useState(false);
   const [isCancellingSchedule, setIsCancellingSchedule] = useState(false);
   const [isRunningNow, setIsRunningNow] = useState(false);
+  const [isWithdrawing, setIsWithdrawing] = useState(false);
 
   const handleRunOrPause = useCallback(async () => {
     if (!canEditTask) return;
@@ -177,6 +181,19 @@ const TaskDetailRunPauseAction = memo<TaskDetailRunPauseActionProps>(({ emphasis
     updateTask,
   ]);
 
+  const handleWithdraw = useCallback(async () => {
+    if (!canEditTask || !taskId) return;
+    setIsWithdrawing(true);
+    try {
+      await cancelQueuedRun(taskId);
+    } catch (error) {
+      console.error('[TaskDetailRunPauseAction] failed to withdraw the queued run:', error);
+      toast.error(t('taskDetail.updateFailed'));
+    } finally {
+      setIsWithdrawing(false);
+    }
+  }, [canEditTask, cancelQueuedRun, t, taskId]);
+
   const handleCancelSchedule = useCallback(async () => {
     if (!canEditTask) return;
     if (!taskId) return;
@@ -190,6 +207,21 @@ const TaskDetailRunPauseAction = memo<TaskDetailRunPauseActionProps>(({ emphasis
       setIsCancellingSchedule(false);
     }
   }, [canEditTask, taskId, setAutomationMode, updateTaskStatus, status]);
+
+  // A recurring task keeps its schedule button: turning the schedule off withdraws the run too.
+  if (queued && !automationMode && !isStarting) {
+    return (
+      <Button
+        disabled={!canEditTask}
+        icon={XIcon}
+        loading={isWithdrawing}
+        title={canEditTask ? undefined : reason}
+        onClick={handleWithdraw}
+      >
+        {t('taskDetail.queuedRun.cancel')}
+      </Button>
+    );
+  }
 
   if (status === 'scheduled') {
     return (

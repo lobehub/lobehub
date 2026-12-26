@@ -84,6 +84,14 @@ export const runTaskDispatch = async (
       provider: args.provider,
     });
 
+    if ('queued' in result) {
+      return taskResult(
+        task,
+        `Task ${taskResultLabel(task)} is queued: every concurrent run slot is taken. It starts on its own once one is free; do not run it again.`,
+        { queued: true },
+      );
+    }
+
     const topicId = (result as { topicId?: string } | undefined)?.topicId;
     const operationId = (result as { operationId?: string } | undefined)?.operationId;
     const lines = [`Task ${taskResultLabel(task)} started.`];
@@ -117,6 +125,7 @@ export const runTasksDispatch = async (
   const results: {
     taskId?: string;
     identifier?: string;
+    queued?: boolean;
     refs: string[];
     success: boolean;
     error?: string;
@@ -128,13 +137,19 @@ export const runTasksDispatch = async (
       // continues a topic): inherit only when the task carries no execution
       // pin, so a pin keeps both its device and its working directory.
       const inheritDevice = !!deps.activeDeviceId && !taskExecutionOf(task);
-      await deps.taskCaller.run({
+      const run = await deps.taskCaller.run({
         ...(inheritDevice ? { deviceId: deps.activeDeviceId } : {}),
         id: task.id,
         model: args.model,
         provider: args.provider,
       });
-      results.push({ taskId: task.id, identifier: task.identifier, refs, success: true });
+      results.push({
+        taskId: task.id,
+        identifier: task.identifier,
+        ...('queued' in run && { queued: true }),
+        refs,
+        success: true,
+      });
     } catch (error) {
       results.push({
         taskId: task.id,
@@ -154,7 +169,7 @@ export const runTasksDispatch = async (
       `Started ${succeeded}/${results.length} tasks (${failed} failed):`,
       ...results.map(
         (result) =>
-          `${result.identifier ?? result.refs[0]}${result.taskId ? ` (id: ${result.taskId})` : ''} — ${result.success ? 'started' : `failed: ${result.error}`}`,
+          `${result.identifier ?? result.refs[0]}${result.taskId ? ` (id: ${result.taskId})` : ''} — ${result.success ? (result.queued ? 'queued, starts once a run slot is free' : 'started') : `failed: ${result.error}`}`,
       ),
     ].join('\n'),
     state: { results, succeeded, failed },

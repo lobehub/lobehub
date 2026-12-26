@@ -182,6 +182,25 @@ describe('resolveScheduleState', () => {
   });
 });
 
+describe('a run waiting for a free slot', () => {
+  const queuedRun = { queuedAt: '2026-11-22T11:00:00Z', status: 'scheduled' as const, userId: 'u' };
+
+  it('reads as queued and comes before the runs still ahead', () => {
+    const task = daily({ context: { queuedRun }, id: 'queued' });
+
+    expect(resolveScheduleState(task, NOW)).toMatchObject({ group: 'scheduled', health: 'queued' });
+    expect(
+      groupScheduleRows([heartbeat(), daily(), task], NOW)[0].rows.map((row) => row.task.id)[0],
+    ).toBe('queued');
+  });
+
+  it('no longer counts once the task moved on', () => {
+    const task = daily({ context: { queuedRun }, startedAt: NOW, status: 'running' });
+
+    expect(resolveScheduleState(task, NOW).health).toBe('running');
+  });
+});
+
 describe('groupScheduleRows', () => {
   it('lists what needs the user, then running, then waiting by next run', () => {
     const groups = groupScheduleRows(

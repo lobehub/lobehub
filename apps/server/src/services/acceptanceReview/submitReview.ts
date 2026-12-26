@@ -89,7 +89,7 @@ export const submitReviewRound = async (
     const result = await createTaskExecutionRouter(() => Promise.resolve())
       .createCaller(ctx)
       .run({ id: task.id });
-    if (!result.operationId) throw new Error('The task run did not start');
+    if ('queued' in result || !result.operationId) throw new Error('The task run did not start');
     return { operationId: result.operationId, taskId: task.id };
   } catch (error) {
     await model
@@ -104,7 +104,7 @@ const runTask = async (actor: ReviewActor, taskId: string, prompt?: string) => {
   const result = await createTaskExecutionRouter(() => Promise.resolve())
     .createCaller(ctx)
     .run({ id: taskId, prompt });
-  if (!result.operationId) throw new Error('The task run did not start');
+  if ('queued' in result || !result.operationId) throw new Error('The task run did not start');
   return { operationId: result.operationId, taskId };
 };
 

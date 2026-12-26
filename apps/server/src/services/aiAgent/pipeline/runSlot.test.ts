@@ -56,6 +56,11 @@ describe('resolveRunSlotPolicy', () => {
     expect(policyOf({ appContext: { isSubAgent: true } as any }, 'ws_1')).toBe('exempt');
   });
 
+  it('counts a task run that brings the slot its runner took, and no other', () => {
+    expect(policyOf({ runSlotHolderId: 'task:1', trigger: 'task' })).toBe('counted');
+    expect(policyOf({ trigger: 'task' })).toBe('exempt');
+  });
+
   it('caps a Workspace run like a personal one', () => {
     expect(policyOf({}, 'ws_1')).toBe('enforced');
     expect(policyOf({ resumeApproval: { decision: 'approved' } as any }, 'ws_1')).toBe('counted');

@@ -36,6 +36,7 @@ function expected(): Array<
     ['batchRevert', 'mutation', 13],
     ['batchUpdate', 'mutation', 13],
     ['batchUpdateStatus', 'mutation', 13],
+    ['cancelQueuedRun', 'mutation', 13],
     ['cancelTopic', 'mutation', 13],
     ['checkChannelDelivery', 'mutation', 13],
     ['clearAll', 'mutation', 12],

@@ -291,6 +291,8 @@ export interface RunTasksItemResult {
   error?: string;
   identifier: string;
   operationId?: string;
+  /** Waits for a free concurrent-run slot and starts on its own. */
+  queued?: boolean;
   refs?: string[];
   success: boolean;
   taskId?: string;

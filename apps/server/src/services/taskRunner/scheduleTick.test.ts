@@ -56,7 +56,7 @@ describe('runScheduleTick', () => {
     hasUnresolvedUrgentByTask: vi.fn().mockResolvedValue(false),
   };
   const mockRunner = {
-    runTask: vi.fn(),
+    runOrQueueTask: vi.fn().mockResolvedValue({ operationId: 'op-1' }),
   };
 
   const baseTask = (overrides: Partial<Record<string, unknown>> = {}) => ({
@@ -94,7 +94,7 @@ describe('runScheduleTick', () => {
     const outcome = await runScheduleTick(taskId, userId);
 
     expect(outcome).toEqual({ ran: false, reason: 'not-found' });
-    expect(mockRunner.runTask).not.toHaveBeenCalled();
+    expect(mockRunner.runOrQueueTask).not.toHaveBeenCalled();
   });
 
   it('excludes trashed tasks from the queued tick lookup', async () => {
@@ -111,7 +111,7 @@ describe('runScheduleTick', () => {
     const outcome = await runScheduleTick(taskId, userId);
 
     expect(outcome).toEqual({ ran: false, reason: 'mode-changed' });
-    expect(mockRunner.runTask).not.toHaveBeenCalled();
+    expect(mockRunner.runOrQueueTask).not.toHaveBeenCalled();
   });
 
   it('skips an archived task without running it', async () => {
@@ -120,7 +120,7 @@ describe('runScheduleTick', () => {
     const outcome = await runScheduleTick(taskId, userId);
 
     expect(outcome).toEqual({ ran: false, reason: 'archived' });
-    expect(mockRunner.runTask).not.toHaveBeenCalled();
+    expect(mockRunner.runOrQueueTask).not.toHaveBeenCalled();
   });
 
   it('skips terminal / paused tasks before checking maxExecutions', async () => {
@@ -134,7 +134,7 @@ describe('runScheduleTick', () => {
 
   it('runs the task when no maxExecutions is configured', async () => {
     mockSelectTask.mockResolvedValue([baseTask({ config: {} })]);
-    mockRunner.runTask.mockResolvedValue(undefined);
+    mockRunner.runOrQueueTask.mockResolvedValue({ operationId: 'op-1' });
 
     const outcome = await runScheduleTick(taskId, userId);
 
@@ -143,13 +143,13 @@ describe('runScheduleTick', () => {
       excludeTypes: ['error'],
     });
     expect(mockTaskTopicModel.countByTask).not.toHaveBeenCalled();
-    expect(mockRunner.runTask).toHaveBeenCalledWith({ taskId, trigger: 'schedule' });
+    expect(mockRunner.runOrQueueTask).toHaveBeenCalledWith({ taskId, trigger: 'schedule' });
   });
 
   it('runs the task when the run count is still under maxExecutions', async () => {
     mockSelectTask.mockResolvedValue([baseTask({ config: { schedule: { maxExecutions: 10 } } })]);
     mockTaskTopicModel.countByTask.mockResolvedValue(7);
-    mockRunner.runTask.mockResolvedValue(undefined);
+    mockRunner.runOrQueueTask.mockResolvedValue({ operationId: 'op-1' });
 
     const outcome = await runScheduleTick(taskId, userId);
 
@@ -160,7 +160,7 @@ describe('runScheduleTick', () => {
       since: new Date('2026-05-01T00:00:00Z'),
       triggers: ['schedule'],
     });
-    expect(mockRunner.runTask).toHaveBeenCalledWith({ taskId, trigger: 'schedule' });
+    expect(mockRunner.runOrQueueTask).toHaveBeenCalledWith({ taskId, trigger: 'schedule' });
     expect(mockTaskModel.updateStatus).not.toHaveBeenCalled();
   });
 
@@ -171,7 +171,7 @@ describe('runScheduleTick', () => {
     const outcome = await runScheduleTick(taskId, userId);
 
     expect(outcome).toEqual({ ran: false, reason: 'max-executions-reached' });
-    expect(mockRunner.runTask).not.toHaveBeenCalled();
+    expect(mockRunner.runOrQueueTask).not.toHaveBeenCalled();
     expect(mockTaskModel.updateStatus).toHaveBeenCalledWith(taskId, 'completed', {
       completedAt: expect.any(Date),
     });
@@ -184,18 +184,27 @@ describe('runScheduleTick', () => {
     mockSelectTask.mockResolvedValue([
       baseTask({ config: { schedule: { maxExecutions: 10 } }, context: {} }),
     ]);
-    mockRunner.runTask.mockResolvedValue(undefined);
+    mockRunner.runOrQueueTask.mockResolvedValue({ operationId: 'op-1' });
 
     const outcome = await runScheduleTick(taskId, userId);
 
     expect(outcome).toEqual({ ran: true, taskIdentifier: 'T-1' });
     expect(mockTaskTopicModel.countByTask).not.toHaveBeenCalled();
-    expect(mockRunner.runTask).toHaveBeenCalled();
+    expect(mockRunner.runOrQueueTask).toHaveBeenCalled();
+  });
+
+  it('reports a run that waits for a free slot as queued', async () => {
+    mockSelectTask.mockResolvedValue([baseTask()]);
+    mockRunner.runOrQueueTask.mockResolvedValueOnce({ queued: true });
+
+    expect(await runScheduleTick(taskId, userId)).toMatchObject({ ran: false, reason: 'queued' });
   });
 
   it('returns in-flight when runTask raises a CONFLICT', async () => {
     mockSelectTask.mockResolvedValue([baseTask({ config: {} })]);
-    mockRunner.runTask.mockRejectedValue(new TRPCError({ code: 'CONFLICT', message: 'busy' }));
+    mockRunner.runOrQueueTask.mockRejectedValue(
+      new TRPCError({ code: 'CONFLICT', message: 'busy' }),
+    );
 
     const outcome = await runScheduleTick(taskId, userId);
 
@@ -205,7 +214,7 @@ describe('runScheduleTick', () => {
   it('pauses the task and skips when its agent is gone, instead of throwing', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     mockSelectTask.mockResolvedValue([baseTask({ config: {} })]);
-    mockRunner.runTask.mockRejectedValue(
+    mockRunner.runOrQueueTask.mockRejectedValue(
       new TRPCError({ code: 'NOT_FOUND', message: 'Agent not found: agt_1' }),
     );
 
@@ -221,7 +230,7 @@ describe('runScheduleTick', () => {
 
   it('still throws other NOT_FOUND failures without pausing the task', async () => {
     mockSelectTask.mockResolvedValue([baseTask({ config: {} })]);
-    mockRunner.runTask.mockRejectedValue(
+    mockRunner.runOrQueueTask.mockRejectedValue(
       new TRPCError({ code: 'NOT_FOUND', message: 'Topic not found' }),
     );
 
@@ -239,7 +248,7 @@ describe('runScheduleTick', () => {
     expect(mockBriefModel.hasUnresolvedUrgentByTask).toHaveBeenCalledWith(taskId, {
       excludeTypes: ['error'],
     });
-    expect(mockRunner.runTask).not.toHaveBeenCalled();
+    expect(mockRunner.runOrQueueTask).not.toHaveBeenCalled();
   });
 
   describe('delayed delivery', () => {
@@ -256,7 +265,7 @@ describe('runScheduleTick', () => {
       await expect(
         runScheduleTick(taskId, userId, { occurrence: '2026-09-21T09:17:00.000Z' }),
       ).resolves.toEqual({ ran: false, reason: 'schedule-changed' });
-      expect(mockRunner.runTask).not.toHaveBeenCalled();
+      expect(mockRunner.runOrQueueTask).not.toHaveBeenCalled();
     });
   });
 });

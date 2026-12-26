@@ -64,7 +64,7 @@ interface TaskRecommendationServiceDependencies {
   materializer: Pick<TaskRecommendationMaterializer, 'materialize'>;
   onboarding: Pick<OnboardingService, 'getInboxAgentId'>;
   providers: ReadonlyMap<string, TaskRecommendationProvider>;
-  runner: Pick<TaskRunnerService, 'runTask'>;
+  runner: Pick<TaskRunnerService, 'runOrQueueTask'>;
   topic: Pick<TopicModel, 'findById' | 'updateMetadata'>;
   writer: Pick<TaskRecommendationWriter, 'generate'>;
 }
@@ -393,7 +393,7 @@ export class TaskRecommendationService {
       if (result.status === 'not-found') throw new TaskRecommendationNotFoundError();
       if (result.created) {
         try {
-          await this.dependencies.runner.runTask({ taskId: result.taskId });
+          await this.dependencies.runner.runOrQueueTask({ taskId: result.taskId });
         } catch (error) {
           // TaskRunnerService keeps a failed kickoff visible as a paused task with the error
           // attached. Do not fail onboarding after the durable task and idempotency mapping

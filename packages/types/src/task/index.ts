@@ -346,6 +346,29 @@ export interface TaskOriginContext {
   topicId?: string;
 }
 
+/**
+ * A run waiting for a free concurrent-run slot, with what it was asked to do.
+ * Stored on `tasks.context.queuedRun`; the task keeps its own status meanwhile.
+ */
+export interface TaskQueuedRun {
+  additionalPluginIds?: string[];
+  continueTopicId?: string;
+  deviceId?: string;
+  extraPrompt?: string;
+  /** New with every request, so a start takes exactly the one it read. */
+  id: string;
+  maxSteps?: number;
+  model?: string;
+  provider?: string;
+  /** When it began to wait (ISO). Runs start in this order. */
+  queuedAt: string;
+  /** The task's status while it waits; once it changes, the run is withdrawn. */
+  status: TaskStatus;
+  trigger: TaskRunTrigger;
+  /** Who asked for the run and executes it. */
+  userId: string;
+}
+
 export interface TaskContext {
   cancellation?: {
     /** The running operation that asked to cancel its own task. The lifecycle
@@ -362,6 +385,7 @@ export interface TaskContext {
   delivery?: TaskDeliveryContext;
   lifecycle?: TaskLifecycleAudit;
   origin?: TaskOriginContext;
+  queuedRun?: TaskQueuedRun;
   scheduler?: TaskSchedulerContext;
   skip?: {
     /** The running operation of an automation task that judged its tick had
@@ -803,6 +827,8 @@ export interface TaskDetailData {
   priority?: number | null;
   /** The project this task is filed under; null when it has none. */
   projectId?: string | null;
+  /** The run that waits for a free concurrent-run slot and starts on its own; null when none. */
+  queuedRun?: { queuedAt: string } | null;
   schedule?: {
     maxExecutions?: number | null;
     /**

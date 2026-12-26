@@ -6,6 +6,7 @@ import type { LobeChatDatabase } from '../../type';
 import { isUniqueViolation } from '../../utils/uniqueViolation';
 import { countOf } from '../utils/rows';
 import { seqOwnership, type TaskModelContext, taskOwnership } from './context';
+import { queuedRunIs } from './runQueue';
 import { normalizeTaskRefs } from './utils';
 
 /**
@@ -279,11 +280,20 @@ export const updateStatusIfCurrent = async (
   currentStatus: string,
   status: string,
   extra?: { completedAt?: Date | null; error?: string | null; startedAt?: Date },
+  /** Also only while this run is the one waiting on the task; null when none may be. */
+  queuedRunId?: string | null,
 ): Promise<TaskItem | null> => {
   const [task] = await ctx.db
     .update(tasks)
     .set({ status, updatedAt: new Date(), ...extra })
-    .where(and(eq(tasks.id, id), eq(tasks.status, currentStatus), taskOwnership(ctx)))
+    .where(
+      and(
+        eq(tasks.id, id),
+        eq(tasks.status, currentStatus),
+        taskOwnership(ctx),
+        queuedRunId === undefined ? undefined : queuedRunIs(queuedRunId),
+      ),
+    )
     .returning();
 
   return task ?? null;

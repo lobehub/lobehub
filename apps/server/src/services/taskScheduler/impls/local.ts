@@ -1,6 +1,10 @@
 import debug from 'debug';
 
-import type { ScheduleNextTopicParams, TaskSchedulerImpl } from './type';
+import type {
+  ScheduleNextTopicParams,
+  ScheduleRunQueueDrainParams,
+  TaskSchedulerImpl,
+} from './type';
 
 const log = debug('task-scheduler:local');
 
@@ -16,6 +20,7 @@ export type TaskExecutionCallback = (
  */
 export class LocalTaskScheduler implements TaskSchedulerImpl {
   private executionCallback: TaskExecutionCallback | null = null;
+  private pendingDrains = new Set<string>();
   private pendingSchedules: Map<string, NodeJS.Timeout> = new Map();
 
   setExecutionCallback(callback: TaskExecutionCallback): void {
@@ -50,6 +55,27 @@ export class LocalTaskScheduler implements TaskSchedulerImpl {
 
     this.pendingSchedules.set(scheduleId, timer);
     return scheduleId;
+  }
+
+  async scheduleRunQueueDrain({
+    delay,
+    userId,
+    workspaceId,
+  }: ScheduleRunQueueDrainParams): Promise<void> {
+    const key = `${workspaceId ?? userId}:${delay}`;
+    if (this.pendingDrains.has(key)) return;
+    this.pendingDrains.add(key);
+
+    setTimeout(async () => {
+      this.pendingDrains.delete(key);
+      try {
+        // Loaded late: the drain imports the task runner, which imports this scheduler.
+        const { drainTaskRunQueue } = await import('@/server/services/taskRunner/runQueueDrain');
+        await drainTaskRunQueue({ userId, workspaceId });
+      } catch (error) {
+        console.error('[taskScheduler] run queue drain failed:', error);
+      }
+    }, delay * 1000);
   }
 
   async cancelScheduled(scheduleId: string): Promise<void> {

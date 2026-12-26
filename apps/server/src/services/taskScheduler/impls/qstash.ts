@@ -1,11 +1,16 @@
 import type { Client } from '@upstash/qstash';
 import debug from 'debug';
 
-import type { ScheduleNextTopicParams, TaskSchedulerImpl } from './type';
+import type {
+  ScheduleNextTopicParams,
+  ScheduleRunQueueDrainParams,
+  TaskSchedulerImpl,
+} from './type';
 
 const log = debug('task-scheduler:qstash');
 
 const HEARTBEAT_TICK_PATH = '/api/workflows/task/heartbeat-tick';
+const RUN_QUEUE_DRAIN_PATH = '/api/workflows/task/run-queue-drain';
 
 export interface QStashTaskSchedulerConfig {
   /** Absolute base URL (e.g. `process.env.APP_URL`). Used to build the tick callback URL. */
@@ -45,6 +50,22 @@ export class QStashTaskScheduler implements TaskSchedulerImpl {
     const messageId = 'messageId' in response ? response.messageId : '';
     log('Published tick messageId=%s', messageId);
     return messageId;
+  }
+
+  async scheduleRunQueueDrain({
+    delay,
+    userId,
+    workspaceId,
+  }: ScheduleRunQueueDrainParams): Promise<void> {
+    await this.qstashClient.publishJSON({
+      body: { userId, workspaceId },
+      delay,
+      url: `${this.baseUrl}${RUN_QUEUE_DRAIN_PATH}`,
+      // Every run that starts waiting asks for a drain; one per interval is enough.
+      ...(delay > 0 && {
+        deduplicationId: `task-run-queue-${workspaceId ?? userId}-${Math.floor(Date.now() / 1000 / delay)}`,
+      }),
+    });
   }
 
   async cancelScheduled(messageId: string): Promise<void> {

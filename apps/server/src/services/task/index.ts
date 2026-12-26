@@ -93,6 +93,8 @@ export interface RunReadySubtasksResult {
   kickedOff: string[];
   kickedOffTasks?: { id: string; identifier: string }[];
   plan: SubtaskGraphPlan;
+  /** Subtasks waiting for a free concurrent-run slot; they start on their own. */
+  queued?: string[];
   skipped?: { reason: 'nothing-runnable' };
 }
 
@@ -595,14 +597,15 @@ export class TaskService {
     const runner = new TaskRunnerService(this.db, this.userId, this.workspaceId);
 
     const kickedOff: string[] = [];
+    const queued: string[] = [];
     const failed: { error: string; id?: string; identifier: string }[] = [];
 
     const settled = await pMap(
       firstLayer,
-      async (id): Promise<PromiseSettledResult<string>> => {
+      async (id): Promise<PromiseSettledResult<'queued' | 'started'>> => {
         try {
-          await runner.runTask({ taskId: id });
-          return { status: 'fulfilled', value: id };
+          const run = await runner.runOrQueueTask({ taskId: id });
+          return { status: 'fulfilled', value: 'queued' in run ? 'queued' : 'started' };
         } catch (reason) {
           return { reason, status: 'rejected' };
         }
@@ -614,7 +617,7 @@ export class TaskService {
       const id = firstLayer[index];
       const identifier = byId.get(id)!.identifier;
       if (result.status === 'fulfilled') {
-        kickedOff.push(identifier);
+        (result.value === 'queued' ? queued : kickedOff).push(identifier);
       } else {
         const message =
           result.reason instanceof Error ? result.reason.message : 'Failed to start task';
@@ -626,11 +629,12 @@ export class TaskService {
       failed,
       kickedOff,
       kickedOffTasks: settled.flatMap((result, index) =>
-        result.status === 'fulfilled'
+        result.status === 'fulfilled' && result.value === 'started'
           ? [{ id: firstLayer[index], identifier: byId.get(firstLayer[index])!.identifier }]
           : [],
       ),
       plan: displaySubtaskPlan(plan, descendants),
+      ...(queued.length > 0 && { queued }),
     };
   }
 

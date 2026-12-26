@@ -24,6 +24,12 @@ describe('hasInFlightActivity', () => {
     expect(hasInFlightActivity(undefined)).toBe(false);
   });
 
+  it('polls while a run waits for a slot', () => {
+    expect(hasInFlightActivity(detail({ queuedRun: { queuedAt: '2026-12-25T00:00:00Z' } }))).toBe(
+      true,
+    );
+  });
+
   it.each(TASK_STATUSES.map((status) => [status, status === 'running'] as const))(
     'polls a %s task only while it is running (%s)',
     (status, expected) => {

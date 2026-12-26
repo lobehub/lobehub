@@ -178,6 +178,8 @@ export class TaskRestService extends BaseService {
     if (!task) throw this.createNotFoundError('Task not found');
     // Same runner as the in-app "Run now" (tRPC `task.run`), so the archived-task
     // refusal, run bookkeeping and rollback on a failed start all apply here too.
+    // The caller follows the run by its operation, so a full concurrent-run cap
+    // answers 429 instead of leaving the run waiting.
     const runner = new TaskRunnerService(this.db, this.userId, this.workspaceId);
     return runner.runTask({ extraPrompt: input.prompt, taskId: task.id });
   }

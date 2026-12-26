@@ -18,11 +18,12 @@ import { DEFAULT_SCHEDULE_GRACE_MINUTES, validateCronPattern } from '@lobechat/u
  * - `awaitingHuman`: an urgent brief is unanswered; ticks are skipped.
  * - `awaitingReview`: the task is paused for review; a schedule skips it.
  * - `overrun`: a run is still going past the point the next one was due.
+ * - `queued`: a run is due and waits for a free concurrent-run slot.
  * - `running`: a run is in flight.
  * - `scheduled`: waiting for `nextRunAt`.
  */
 export type ScheduleHealth =
-  'awaitingHuman' | 'awaitingReview' | 'overrun' | 'running' | 'scheduled' | 'stopped';
+  'awaitingHuman' | 'awaitingReview' | 'overrun' | 'queued' | 'running' | 'scheduled' | 'stopped';
 
 /** The table's sections, in display order. */
 export const SCHEDULE_GROUP_KEYS = ['attention', 'running', 'scheduled'] as const;
@@ -32,6 +33,7 @@ const GROUP_BY_HEALTH: Record<ScheduleHealth, ScheduleGroupKey> = {
   awaitingHuman: 'attention',
   awaitingReview: 'attention',
   overrun: 'attention',
+  queued: 'scheduled',
   running: 'running',
   scheduled: 'scheduled',
   stopped: 'attention',
@@ -156,6 +158,7 @@ export const resolveScheduleState = (task: ScheduleTaskInput, now: Date): Schedu
   // The brief is the more specific ask: answering it is what unblocks the task.
   if (task.awaitingHuman) return state('awaitingHuman');
   if (task.status === 'paused') return state('awaitingReview');
+  if (context?.queuedRun && context.queuedRun.status === task.status) return state('queued');
   return state('scheduled', { nextRunAt: resolveNextRunAt(task, now) });
 };
 
@@ -184,6 +187,9 @@ const compareRows = <T extends ScheduleTaskInput>(a: ScheduleRow<T>, b: Schedule
   }
   // Longest-running first: the closest to becoming an overrun.
   if (a.state.group === 'running') return compareTimes(a.state.runningSince, b.state.runningSince);
+  // A run that is due already comes before any still ahead.
+  const queuedFirst = Number(b.state.health === 'queued') - Number(a.state.health === 'queued');
+  if (queuedFirst !== 0) return queuedFirst;
   // Soonest first; a schedule that cannot be evaluated sinks to the end.
   return compareTimes(a.state.nextRunAt, b.state.nextRunAt);
 };

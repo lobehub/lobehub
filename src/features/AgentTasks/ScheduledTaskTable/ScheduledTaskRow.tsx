@@ -47,6 +47,7 @@ const HEALTH_VISUALS: Record<ScheduleHealth, ExecutionStatusVisual> = {
   awaitingHuman: TASK_STATUS_VISUALS.paused,
   awaitingReview: TASK_STATUS_VISUALS.paused,
   overrun: { color: cssVar.colorWarning, icon: TriangleAlert },
+  queued: TASK_STATUS_VISUALS.scheduled,
   running: TASK_STATUS_VISUALS.running,
   scheduled: TASK_STATUS_VISUALS.scheduled,
   stopped: TASK_STATUS_VISUALS.failed,
