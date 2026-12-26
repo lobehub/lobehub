@@ -203,24 +203,27 @@ describe('groupAgentBuilderRuntime', () => {
   });
 
   describe('searchAgent', () => {
-    it('asks the query to exclude the inbox, which can never join a group', async () => {
-      // The exclusion lives in the query: filtering the page here let a
+    it('asks the query to include the inbox, which joins groups as a referenced member', async () => {
+      // The inclusion lives in the query: filtering the page afterwards let a
       // recently updated inbox spend a `limit` slot and hide an addable agent,
-      // so assert the contract instead of re-filtering a page that should no
-      // longer carry the inbox in the first place.
+      // so assert the contract instead of re-filtering a page.
       mockQueryAgents.mockResolvedValue([
         { description: null, id: 'agt_writer', isInbox: false, title: 'Writer' },
+        { description: null, id: 'agt_inbox', isInbox: true, title: 'Lobe AI' },
       ]);
 
       const result = await createRuntime().searchAgent({ query: '' }, groupCtx);
 
       expect(mockQueryAgents).toHaveBeenCalledWith({
-        includeInbox: false,
+        includeInbox: true,
         keyword: '',
         limit: 10,
       });
       expect(result.success).toBe(true);
-      expect((result.state as any).agents.map((a: { id: string }) => a.id)).toEqual(['agt_writer']);
+      expect((result.state as any).agents.map((a: { id: string }) => a.id)).toEqual([
+        'agt_writer',
+        'agt_inbox',
+      ]);
     });
   });
 
