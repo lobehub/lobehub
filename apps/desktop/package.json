@@ -129,7 +129,7 @@
     "prettier": "^3.9.9",
     "remark-cli": "^12.0.1",
     "resolve": "^1.22.12",
-    "semver": "^7.8.5",
+    "semver": "^7.8.6",
     "set-cookie-parser": "^3.1.2",
     "strip-ansi": "7.2.0",
     "stylelint": "^18.1.0",
