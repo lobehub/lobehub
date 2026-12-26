@@ -51,6 +51,7 @@
   "blocked.topic_awaiting_human": "De huidige taak wacht tot iemand reageert",
   "blocked.topic_busy": "Reageert na de huidige taak",
   "blocked.unavailable": "Agent niet beschikbaar",
+  "blocked.workspace_busy": "Deze werkruimte voert het maximale aantal taken uit. Start zodra er één is voltooid.",
   "blocked.workspace_changed": "Werkruimte gewijzigd",
   "browse.empty": "Nog geen openbare kanalen om je bij aan te sluiten.",
   "browse.join": "Deelnemen",
@@ -226,6 +227,7 @@
   "receipt.errorSharePromptTooLong": "Dit bericht is langer dan een gedeelde Agent accepteert. Maak het korter en verzend het opnieuw.",
   "receipt.errorShareSpendLimit": "Deze gedeelde Agent heeft de maandelijkse gebruikslimiet van de maker bereikt. Volgende maand is deze weer beschikbaar.",
   "receipt.errorUnavailable": "Er is geen gedetailleerde reden geregistreerd. Controleer het model en de apparaatinstellingen van de Agent voordat je het opnieuw verzendt.",
+  "receipt.errorVisitorBillingUnavailable": "De Agent kon niet antwoorden. Controleer de credits en machtigingen in je huidige ruimte en zorg ervoor dat de Agent gemachtigd is.",
   "receipt.failedHint": "Noem het opnieuw om het opnieuw te proberen.",
   "receipt.worktree": "Werkt in een eigen worktree · {{branch}}",
   "recipients.all": "Alle {{count}} Agenten zullen reageren",
@@ -238,6 +240,7 @@
   "rename": "Kanaal hernoemen",
   "renameFailed": "Kon het kanaal niet hernoemen. Probeer het opnieuw.",
   "renameForbidden": "Alleen de kanaaleigenaar of een beheerder kan dit kanaal hernoemen.",
+  "renameThread": "Thread hernoemen",
   "reply.action": "Antwoorden",
   "reply.attachment": "Bijlage",
   "reply.cancel": "Antwoord annuleren",
@@ -391,5 +394,8 @@
   "userCard.unavailable.title": "Contacten niet beschikbaar",
   "userCard.unnamed": "LobeHub-gebruiker",
   "visibilityFailed": "Kon niet wijzigen wie het kanaal kan zien. Probeer het opnieuw.",
-  "visibilityForbidden": "Alleen de kanaaleigenaar of een beheerder kan wijzigen wie het kan zien."
+  "visibilityForbidden": "Alleen de kanaaleigenaar of een beheerder kan wijzigen wie het kan zien.",
+  "visitorBilling.personal": "Gebruikt je persoonlijke credits",
+  "visitorBilling.unconfirmed": "Kon niet verifiëren welke credits je moet gebruiken. Vernieuw voordat je verzendt.",
+  "visitorBilling.workspace": "Gebruikt credits uit de werkruimte “{{name}}”"
 }

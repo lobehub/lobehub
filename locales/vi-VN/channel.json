@@ -51,6 +51,7 @@
   "blocked.topic_awaiting_human": "Tác vụ hiện tại của nó đang chờ ai đó phản hồi",
   "blocked.topic_busy": "Sẽ trả lời sau tác vụ hiện tại",
   "blocked.unavailable": "Ajan không khả dụng",
+  "blocked.workspace_busy": "Không gian làm việc này đang chạy tối đa số tác vụ có thể. Sẽ bắt đầu khi một tác vụ hoàn tất.",
   "blocked.workspace_changed": "Không gian làm việc đã thay đổi",
   "browse.empty": "Chưa có kênh công khai nào để tham gia.",
   "browse.join": "Tham gia",
@@ -226,6 +227,7 @@
   "receipt.errorSharePromptTooLong": "Tin nhắn này dài hơn mức Ajan được chia sẻ chấp nhận. Hãy rút ngắn và gửi lại.",
   "receipt.errorShareSpendLimit": "Ajan được chia sẻ này đã đạt giới hạn sử dụng hàng tháng do người tạo đặt ra. Nó sẽ khả dụng trở lại vào tháng sau.",
   "receipt.errorUnavailable": "Không có lý do chi tiết nào được ghi lại. Kiểm tra mô hình và cài đặt thiết bị của Ajan trước khi gửi lại.",
+  "receipt.errorVisitorBillingUnavailable": "Ajan không thể trả lời. Kiểm tra tín dụng và quyền trong không gian hiện tại của bạn và đảm bảo Ajan được cấp quyền.",
   "receipt.failedHint": "Nhắc lại để thử lại.",
   "receipt.worktree": "Đang làm việc trong worktree riêng · {{branch}}",
   "recipients.all": "Tất cả {{count}} Ajan sẽ trả lời",
@@ -238,6 +240,7 @@
   "rename": "Đổi tên kênh",
   "renameFailed": "Không thể đổi tên kênh. Thử lại.",
   "renameForbidden": "Chỉ chủ sở hữu kênh hoặc quản trị viên mới có thể đổi tên kênh này.",
+  "renameThread": "Đổi tên luồng",
   "reply.action": "Trả lời",
   "reply.attachment": "Tệp đính kèm",
   "reply.cancel": "Hủy trả lời",
@@ -391,5 +394,8 @@
   "userCard.unavailable.title": "Liên hệ không khả dụng",
   "userCard.unnamed": "Người dùng LobeHub",
   "visibilityFailed": "Không thể thay đổi ai có thể thấy kênh. Thử lại.",
-  "visibilityForbidden": "Chỉ chủ sở hữu kênh hoặc quản trị viên mới có thể thay đổi ai có thể thấy kênh."
+  "visibilityForbidden": "Chỉ chủ sở hữu kênh hoặc quản trị viên mới có thể thay đổi ai có thể thấy kênh.",
+  "visitorBilling.personal": "Sử dụng tín dụng cá nhân của bạn",
+  "visitorBilling.unconfirmed": "Không thể xác minh tín dụng nào sẽ được sử dụng. Làm mới trước khi gửi.",
+  "visitorBilling.workspace": "Sử dụng tín dụng từ không gian làm việc “{{name}}”"
 }

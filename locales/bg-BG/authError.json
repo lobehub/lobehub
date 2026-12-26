@@ -26,6 +26,7 @@
   "codes.INVALID_EMAIL_OR_PASSWORD": "Грешен имейл или парола",
   "codes.INVALID_PASSWORD": "Невалиден формат на парола",
   "codes.INVALID_TOKEN": "Токенът е невалиден или е изтекъл",
+  "codes.PASSKEY_NOT_FOUND": "Този ключ за достъп е премахнат от акаунта ви. Влезте по друг начин, след което добавете нов в Настройки.",
   "codes.PASSWORD_TOO_LONG": "Паролата е твърде дълга",
   "codes.PASSWORD_TOO_SHORT": "Паролата е твърде къса",
   "codes.PROVIDER_NOT_FOUND": "Конфигурацията на доставчика на идентичност не е намерена",

@@ -26,6 +26,7 @@
   "codes.INVALID_EMAIL_OR_PASSWORD": "E-posta veya şifre hatalı",
   "codes.INVALID_PASSWORD": "Geçersiz şifre formatı",
   "codes.INVALID_TOKEN": "Belirteç geçersiz veya süresi dolmuş",
+  "codes.PASSKEY_NOT_FOUND": "Bu geçiş anahtarı hesabınızdan kaldırıldı. Başka bir yolla giriş yapın, ardından Ayarlar'dan yeni bir tane ekleyin.",
   "codes.PASSWORD_TOO_LONG": "Şifre çok uzun",
   "codes.PASSWORD_TOO_SHORT": "Şifre çok kısa",
   "codes.PROVIDER_NOT_FOUND": "Kimlik sağlayıcı yapılandırması bulunamadı",

@@ -51,6 +51,7 @@
   "blocked.topic_awaiting_human": "مهمته الحالية في انتظار ردّ من أحدهم",
   "blocked.topic_busy": "سيرد بعد مهمته الحالية",
   "blocked.unavailable": "الوكيل غير متاح",
+  "blocked.workspace_busy": "تعمل مساحة العمل هذه على أقصى عدد ممكن من المهام. ستبدأ مهمة أخرى عندما تنتهي إحداها.",
   "blocked.workspace_changed": "تم تغيير مساحة العمل",
   "browse.empty": "لا توجد قنوات عامة للانضمام إليها بعد.",
   "browse.join": "انضمام",
@@ -226,6 +227,7 @@
   "receipt.errorSharePromptTooLong": "هذه الرسالة أطول مما يقبله الوكيل المشترك. اختصرها وأرسلها مجددًا.",
   "receipt.errorShareSpendLimit": "بلغ هذا الوكيل المشترك حد الاستخدام الشهري الذي حدده منشئه. سيكون متاحًا مجددًا الشهر القادم.",
   "receipt.errorUnavailable": "لم يتم تسجيل سبب تفصيلي. تحقق من إعدادات نموذج الوكيل والجهاز قبل الإرسال مرة أخرى.",
+  "receipt.errorVisitorBillingUnavailable": "تعذر على الوكيل الرد. تحقق من الأرصدة والأذونات في مساحتك الحالية وتأكد من أن الوكيل مصرح له.",
   "receipt.failedHint": "اذكره مرة أخرى لإعادة المحاولة.",
   "receipt.worktree": "يعمل في شجرة عمل خاصة به · {{branch}}",
   "recipients.all": "جميع الوكلاء {{count}} سيردون",
@@ -238,6 +240,7 @@
   "rename": "إعادة تسمية القناة",
   "renameFailed": "تعذر إعادة تسمية القناة. حاول مرة أخرى.",
   "renameForbidden": "فقط مالك القناة أو المسؤول يمكنه إعادة تسمية هذه القناة.",
+  "renameThread": "إعادة تسمية السلسلة",
   "reply.action": "رد",
   "reply.attachment": "مرفق",
   "reply.cancel": "إلغاء الرد",
@@ -391,5 +394,8 @@
   "userCard.unavailable.title": "جهات الاتصال غير متاحة",
   "userCard.unnamed": "مستخدم LobeHub",
   "visibilityFailed": "تعذر تغيير من يمكنه رؤية القناة. حاول مرة أخرى.",
-  "visibilityForbidden": "فقط مالك القناة أو المسؤول يمكنه تغيير من يمكنه رؤيتها."
+  "visibilityForbidden": "فقط مالك القناة أو المسؤول يمكنه تغيير من يمكنه رؤيتها.",
+  "visitorBilling.personal": "يستخدم أرصدتك الشخصية",
+  "visitorBilling.unconfirmed": "تعذر التحقق من الأرصدة التي يجب استخدامها. حدّث الصفحة قبل الإرسال.",
+  "visitorBilling.workspace": "يستخدم أرصدة من مساحة العمل «{{name}}»"
 }

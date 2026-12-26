@@ -26,6 +26,7 @@
   "codes.INVALID_EMAIL_OR_PASSWORD": "Неверный адрес электронной почты или пароль",
   "codes.INVALID_PASSWORD": "Неверный формат пароля",
   "codes.INVALID_TOKEN": "Токен недействителен или истек",
+  "codes.PASSKEY_NOT_FOUND": "Этот ключ доступа был удалён из вашей учетной записи. Войдите другим способом, затем добавьте новый в настройках.",
   "codes.PASSWORD_TOO_LONG": "Пароль слишком длинный",
   "codes.PASSWORD_TOO_SHORT": "Пароль слишком короткий",
   "codes.PROVIDER_NOT_FOUND": "Конфигурация провайдера не найдена",

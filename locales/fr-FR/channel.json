@@ -51,6 +51,7 @@
   "blocked.topic_awaiting_human": "Sa tâche actuelle attend que quelqu'un réponde",
   "blocked.topic_busy": "Répondra après sa tâche actuelle",
   "blocked.unavailable": "Agent indisponible",
+  "blocked.workspace_busy": "Cet espace de travail exécute autant de tâches qu'il le peut. Le traitement démarre dès qu'une tâche se termine.",
   "blocked.workspace_changed": "Espace de travail modifié",
   "browse.empty": "Aucun canal public à rejoindre pour le moment.",
   "browse.join": "Rejoindre",
@@ -226,6 +227,7 @@
   "receipt.errorSharePromptTooLong": "Ce message est plus long qu'un Agent partagé ne l'accepte. Raccourcissez-le et renvoyez-le.",
   "receipt.errorShareSpendLimit": "Cet Agent partagé a atteint la limite d'utilisation mensuelle définie par son créateur. Il sera de nouveau disponible le mois prochain.",
   "receipt.errorUnavailable": "Aucune raison détaillée n'a été enregistrée. Vérifiez le modèle et les paramètres de l'appareil de l'Agent avant de renvoyer.",
+  "receipt.errorVisitorBillingUnavailable": "L'Agent n'a pas pu répondre. Vérifiez les crédits et les autorisations de votre espace actuel et assurez-vous que l'Agent est autorisé.",
   "receipt.failedHint": "Mentionnez-le à nouveau pour réessayer.",
   "receipt.worktree": "Travaille dans son propre worktree · {{branch}}",
   "recipients.all": "Tous les {{count}} Agents répondront",
@@ -238,6 +240,7 @@
   "rename": "Renommer le canal",
   "renameFailed": "Impossible de renommer le canal. Réessayez.",
   "renameForbidden": "Seul le propriétaire du canal ou un administrateur peut renommer ce canal.",
+  "renameThread": "Renommer le fil de discussion",
   "reply.action": "Répondre",
   "reply.attachment": "Pièce jointe",
   "reply.cancel": "Annuler la réponse",
@@ -391,5 +394,8 @@
   "userCard.unavailable.title": "Contacts indisponibles",
   "userCard.unnamed": "Utilisateur LobeHub",
   "visibilityFailed": "Impossible de modifier qui peut voir le canal. Réessayez.",
-  "visibilityForbidden": "Seul le propriétaire du canal ou un administrateur peut modifier qui peut le voir."
+  "visibilityForbidden": "Seul le propriétaire du canal ou un administrateur peut modifier qui peut le voir.",
+  "visitorBilling.personal": "Utilise vos crédits personnels",
+  "visitorBilling.unconfirmed": "Impossible de vérifier quels crédits utiliser. Actualisez avant d'envoyer.",
+  "visitorBilling.workspace": "Utilise les crédits de l'espace de travail « {{name}} »"
 }

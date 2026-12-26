@@ -26,6 +26,7 @@
   "codes.INVALID_EMAIL_OR_PASSWORD": "Onjuist e-mailadres of wachtwoord",
   "codes.INVALID_PASSWORD": "Ongeldig wachtwoordformaat",
   "codes.INVALID_TOKEN": "Token is ongeldig of verlopen",
+  "codes.PASSKEY_NOT_FOUND": "Deze passkey is verwijderd van je account. Log op een andere manier in en voeg daarna een nieuwe toe in Instellingen.",
   "codes.PASSWORD_TOO_LONG": "Wachtwoord is te lang",
   "codes.PASSWORD_TOO_SHORT": "Wachtwoord is te kort",
   "codes.PROVIDER_NOT_FOUND": "Configuratie van identiteitsprovider niet gevonden",
