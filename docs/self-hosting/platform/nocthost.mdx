@@ -1,0 +1,33 @@
+---
+title: Deploy LobeHub on NoctHost
+description: >-
+  Learn how to deploy LobeHub on an hourly Linux VPS with NoctHost one-click Docker deployment.
+tags:
+  - Deploy LobeHub
+  - NoctHost Deployment
+  - Docker VPS
+---
+
+# Deploying LobeHub on NoctHost
+
+You can deploy LobeHub on an hourly Linux VPS with a single click using [NoctHost](https://nocthost.com/apps/lobehub).
+
+## Deployment Steps
+
+<Steps>
+  ### Create a NoctHost server with the LobeHub image
+
+  Open the [LobeHub one-click page on NoctHost](https://nocthost.com/apps/lobehub), choose a region (such as Amsterdam or Frankfurt on NoctHost Cloud, or any supported partner cloud region) and a plan with at least 2 GB RAM, attach your SSH key, and deploy.
+
+  ### Retrieve your generated access code
+
+  The installer pulls the official `lobehub/lobe-chat` Docker image, binds it to `127.0.0.1:3210`, and writes a generated `ACCESS_CODE` to `/root/lobehub-access.txt`.
+
+  ### Connect over SSH tunnel or reverse proxy
+
+  ```bash
+  ssh -N -L 3210:127.0.0.1:3210 root@YOUR_SERVER_IP
+  ```
+
+  Open `http://localhost:3210`, enter your access code, and configure your model provider API keys in Settings. For public HTTPS access, place LobeHub behind a reverse proxy such as Caddy or Nginx.
+</Steps>
