@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/lobehub/lobehub/go/agent/device"
 )
 
 type admission struct {
@@ -34,6 +36,7 @@ func (s *Server) admit(r *http.Request, w http.ResponseWriter) (func(), bool) {
 	case path == "/internal/v1/device" || path == "/api/exec/open":
 		counter, limit = &s.gate.activeRPC, s.cfg.MaxPublishers
 	case path == "/ws" || strings.HasSuffix(path, "/sessions"):
+		// The Device Hub bounds what these wait for, before it reads anything.
 		if s.ready() {
 			return nil, true
 		}
@@ -48,8 +51,7 @@ func (s *Server) admit(r *http.Request, w http.ResponseWriter) (func(), bool) {
 		counter.Add(-1)
 	}
 	s.gate.overload.Add(1)
-	w.Header().Set("Retry-After", "1")
-	http.Error(w, "gateway unavailable", http.StatusServiceUnavailable)
+	device.Refuse(w, r)
 	return nil, false
 }
 

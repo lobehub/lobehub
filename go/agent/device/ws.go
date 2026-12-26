@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -38,13 +37,11 @@ func send(ctx context.Context, ws *websocket.Conn, msg any) error {
 
 func (h *Hub) connect(w http.ResponseWriter, r *http.Request) {
 	// The ticket is in the first message, so anyone can get this far.
-	shown := sync.OnceFunc(func() { h.handshakes.Add(-1) })
-	defer shown()
-	if h.handshakes.Add(1) > maxHandshakes {
-		w.Header().Set("Retry-After", "1")
-		http.Error(w, "gateway unavailable", http.StatusServiceUnavailable)
+	shown, ok := h.handshakes.enter(w, r)
+	if !ok {
 		return
 	}
+	defer shown()
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: h.cfg.AllowedOrigins})
 	if err != nil {
 		return

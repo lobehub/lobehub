@@ -29,8 +29,6 @@ const (
 	lease            = 120 * time.Second
 	maxSessions      = 32768
 	maxPending       = 4096
-	// Devices that are connected and have not shown their ticket yet.
-	maxHandshakes = 1024
 )
 
 type Config struct {
@@ -60,7 +58,9 @@ type Hub struct {
 	late                 chan struct{}
 	terminals            map[string]*terminal
 	dispatches, receipts atomic.Uint64
-	handshakes           atomic.Int64
+	// Devices that connect wait apart from the requests of those that did. Anyone
+	// can open a socket, which must not keep a result from getting here.
+	handshakes, requests entry
 }
 
 // Different devices may legitimately contain equal dispatch IDs.
@@ -210,6 +210,14 @@ func (h *Hub) Register(m *http.ServeMux) {
 		routes["POST "+peerPath] = h.peer
 	}
 	for route, handler := range routes {
+		waiting := &h.requests
+		switch route {
+		case "POST /loop/v1/devices/{id}/sessions":
+			waiting = &h.handshakes
+		case "POST " + presencePath, "POST " + peerPath:
+			// Our own services, which must not wait behind devices.
+			waiting = nil
+		}
 		m.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
 			h.mu.Lock()
 			if h.ctx.Err() != nil {
@@ -225,8 +233,13 @@ func (h *Hub) Register(m *http.ServeMux) {
 				http.Error(w, "forbidden", 403)
 				return
 			}
-			if r.Method == "POST" {
-				_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(handshakeTimeout))
+			if waiting != nil && r.ContentLength != 0 {
+				leave, ok := waiting.enter(w, r)
+				if !ok {
+					return
+				}
+				defer leave()
+				r.Body = arriving{r.Body, leave}
 			}
 			if r.URL.Path == peerPath {
 				handler(w, r)

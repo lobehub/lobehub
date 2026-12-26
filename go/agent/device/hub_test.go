@@ -188,7 +188,7 @@ func TestTargetAuthorizationAndTakeover(t *testing.T) {
 func TestDevicesThatHaveNotShownATicketAreBounded(t *testing.T) {
 	f := start(t, setup(t, nil))
 	path := "/ws?deviceId=laptop&userId=alice"
-	f.handshakes.Add(maxHandshakes - 2)
+	f.handshakes.waiting.Add(maxWaiting - 2)
 	silent := []*websocket.Conn{f.dial(t, path, ""), f.dial(t, path, "")}
 	ws, res, err := websocket.Dial(f.ctx, f.BaseURL+path, nil)
 	if err == nil {

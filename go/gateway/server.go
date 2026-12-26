@@ -187,7 +187,15 @@ func New(cfg Config) (*Server, error) {
 	return s, nil
 }
 
+// bodyTimeout is how long the body of a request may take to arrive.
+const bodyTimeout = 8 * time.Second
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// It also ends the wait for a body that nobody reads. The time does not
+	// count any more once all of it is here.
+	if r.ContentLength != 0 {
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(bodyTimeout))
+	}
 	release, ok := s.admit(r, w)
 	if !ok {
 		return
