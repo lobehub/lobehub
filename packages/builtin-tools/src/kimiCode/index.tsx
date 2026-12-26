@@ -1,5 +1,6 @@
 'use client';
 
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import {
   createEditLocalFileInspector,
   createGlobLocalFilesInspector,
@@ -9,15 +10,8 @@ import {
   createWriteLocalFileInspector,
 } from '@lobechat/shared-tool-ui/inspectors';
 import { RunCommandRender } from '@lobechat/shared-tool-ui/renders';
-import {
-  highlightTextStyles,
-  inspectorTextStyles,
-  shinyTextStyles,
-} from '@lobechat/shared-tool-ui/styles';
 import type { BuiltinInspector, BuiltinInspectorProps, BuiltinRenderProps } from '@lobechat/types';
-import { CodeDiff, Highlighter, Markdown } from '@lobehub/ui';
-import { Skeleton } from '@lobehub/ui';
-import { cx } from '@lobehub/ui';
+import { CodeDiff, Highlighter, Markdown, Skeleton } from '@lobehub/ui';
 import path from 'path-browserify-esm';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -75,17 +69,11 @@ const KimiLabelInspector = memo<KimiLabelInspectorProps>(
     const value = args?.[field] || partialArgs?.[field] || '';
 
     return (
-      <div className={inspectorTextStyles.root}>
-        <span className={cx((isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText)}>
-          {label}
-        </span>
-        {value && (
-          <>
-            <span>: </span>
-            <span className={highlightTextStyles.primary}>{value}</span>
-          </>
-        )}
-      </div>
+      <InspectorRow
+        active={isArgumentsStreaming || isLoading}
+        subject={field === 'url' ? value.replace(/^https?:\/\//i, '') : value}
+        title={label}
+      />
     );
   },
 );
@@ -245,7 +233,7 @@ export const KimiCodeInspectors: Record<string, BuiltinInspector> = {
   ) as BuiltinInspector,
   [KimiCodeApiName.Glob]: createGlobLocalFilesInspector(KimiCodeApiName.Glob) as BuiltinInspector,
   [KimiCodeApiName.Grep]: createGrepContentInspector({
-    noResultsKey: 'No results',
+    noResultsKey: 'builtins.lobe-local-system.inspector.noResults',
     translationKey: KimiCodeApiName.Grep,
   }) as BuiltinInspector,
   [KimiCodeApiName.Read]: createReadLocalFileInspector(KimiCodeApiName.Read) as BuiltinInspector,

@@ -1,57 +1,25 @@
 'use client';
 
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { cx } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
-import { Check } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { highlightTextStyles, inspectorTextStyles, shinyTextStyles } from '@/styles';
-
 import type { AddContextMemoryParams, AddContextMemoryState } from '../../../types';
-
-const styles = stylex.create({ statusIcon: { marginBlockEnd: '-2px', marginInlineStart: '4px' } });
 
 export const AddContextMemoryInspector = memo<
   BuiltinInspectorProps<AddContextMemoryParams, AddContextMemoryState>
->(({ args, partialArgs, isArgumentsStreaming, isLoading, pluginState }) => {
+>(({ args, partialArgs, isArgumentsStreaming, isLoading }) => {
   const { t } = useTranslation('plugin');
 
   const title = args?.title || partialArgs?.title;
 
-  // Initial streaming state
-  if (isArgumentsStreaming && !title) {
-    return (
-      <div className={inspectorTextStyles.root}>
-        <span className={shinyTextStyles.shinyText}>
-          {t('builtins.lobe-user-memory.apiName.addContextMemory')}
-        </span>
-      </div>
-    );
-  }
-
-  const isSuccess = pluginState?.memoryId;
-
   return (
-    <div className={inspectorTextStyles.root}>
-      <span className={cx((isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText)}>
-        {t('builtins.lobe-user-memory.apiName.addContextMemory')}
-      </span>
-      {title && (
-        <>
-          :<span className={highlightTextStyles.primary}>{title}</span>
-        </>
-      )}
-      {!isLoading && isSuccess && (
-        <Check
-          className={stylex.props(styles.statusIcon).className}
-          color={cssVar.colorSuccess}
-          size="1em"
-        />
-      )}
-    </div>
+    <InspectorRow
+      active={isArgumentsStreaming || isLoading}
+      subject={title}
+      title={t('builtins.lobe-user-memory.apiName.addContextMemory')}
+    />
   );
 });
 

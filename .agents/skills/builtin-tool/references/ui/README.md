@@ -4,7 +4,7 @@ A builtin tool can ship up to **six client-side surfaces**, each with a differen
 
 | Surface      | Required? | When the chat shows it                                                | Registered in                                 |
 | ------------ | --------- | --------------------------------------------------------------------- | --------------------------------------------- |
-| Inspector    | ✅ Always | Header strip of every tool call (one-line chip)                       | `packages/builtin-tools/src/inspectors.ts`    |
+| Inspector    | ✅ Always | Header strip of every tool call (one-line title row)                  | `packages/builtin-tools/src/inspectors.ts`    |
 | Render       | Optional  | Rich result card below the header, after the call returns             | `packages/builtin-tools/src/renders.ts`       |
 | Placeholder  | Optional  | Skeleton between "args streaming complete" and "result arrives"       | `packages/builtin-tools/src/placeholders.ts`  |
 | Streaming    | Optional  | Live output during execution (e.g. command stdout)                    | `packages/builtin-tools/src/streamings.ts`    |
@@ -26,7 +26,7 @@ Read **principles** and **shared-rules** first — they apply to every surface. 
 | ---------------------------------- | ----------------------------------------------------------------------- |
 | [principles.md](principles.md)     | Design principles — when each surface exists and how far to take it     |
 | [shared-rules.md](shared-rules.md) | Cross-surface rules: component skeleton, styling, single-layer surfaces |
-| [inspector.md](inspector.md)       | Inspector — header chip (required)                                      |
+| [inspector.md](inspector.md)       | Inspector — title row (required)                                        |
 | [render.md](render.md)             | Render — rich result card                                               |
 | [placeholder.md](placeholder.md)   | Placeholder — skeleton between args and result                          |
 | [streaming.md](streaming.md)       | Streaming — live output during execution                                |

@@ -45,7 +45,7 @@ const READ_FILE_KEY = 'builtins.codex.commandExecution.readFile';
 
 const AGENT_BROWSER_DISPLAY: Record<
   AgentBrowserAction,
-  { icon: ComponentType<{ className?: string; size?: number }>; translationKey: string }
+  { icon: ComponentType<{ className?: string; size?: number | string }>; translationKey: string }
 > = {
   click: { icon: MousePointerClick, translationKey: 'builtins.codex.agentBrowser.click' },
   eval: { icon: CodeXml, translationKey: 'builtins.codex.agentBrowser.eval' },
@@ -63,7 +63,7 @@ const AGENT_BROWSER_DISPLAY: Record<
 /** Dedicated label + brand icon per program family. */
 const PROGRAM_DISPLAY: Record<
   CodexCommandProgram,
-  { icon: ComponentType<{ className?: string; size?: number }>; translationKey: string }
+  { icon: ComponentType<{ className?: string; size?: number | string }>; translationKey: string }
 > = {
   'agent-browser': {
     icon: SiGooglechrome,

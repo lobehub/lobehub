@@ -79,3 +79,18 @@ export const getRunCommandStdout = (
     ? cleanRunCommandBody(content, state?.stderr?.trim() ? state.stderr : undefined)
     : '';
 };
+
+/**
+ * How a command failed, for a row whose status icon only knows about tool
+ * errors: a shell call that ran and exited non-zero is a delivered result, so
+ * the icon stays a tick and the row has to say it. `undefined` when it did not
+ * fail, or when the tool itself errored and the icon already shows it.
+ */
+export const getCommandFailure = (
+  state?: { exitCode?: number | null; success?: boolean } | null,
+  toolError?: unknown,
+): string | true | undefined => {
+  if (!state || toolError) return undefined;
+  if (typeof state.exitCode === 'number' && state.exitCode !== 0) return `exit ${state.exitCode}`;
+  return state.success === false ? true : undefined;
+};

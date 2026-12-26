@@ -72,7 +72,7 @@ const baseRenderProps = {
 };
 
 describe('RunCommandInspector + DeviceCommandInspector', () => {
-  it('strips lh device exec device id boilerplate in the collapsed chip', () => {
+  it('strips lh device exec device id boilerplate in the title row', () => {
     render(
       <RunCommandInspector
         {...baseInspectorProps}
@@ -82,12 +82,12 @@ describe('RunCommandInspector + DeviceCommandInspector', () => {
       />,
     );
 
-    expect(screen.getByText('builtins.deviceCommand.exec:')).toBeTruthy();
+    expect(screen.getByText('builtins.deviceCommand.exec')).toBeTruthy();
     expect(screen.getByText('git status --short')).toBeTruthy();
     expect(screen.queryByText(/6a44284baf6d0fb1bb10c4ecac239879/)).toBeNull();
   });
 
-  it('shows file pill and +/- diff stats for lh device edit', () => {
+  it('shows the file and +/- diff stats for lh device edit', () => {
     const diff = [
       '--- a/src/app.ts',
       '+++ b/src/app.ts',
@@ -107,7 +107,7 @@ describe('RunCommandInspector + DeviceCommandInspector', () => {
       />,
     );
 
-    expect(screen.getByText('builtins.deviceCommand.edit:')).toBeTruthy();
+    expect(screen.getByText('builtins.deviceCommand.edit')).toBeTruthy();
     expect(screen.getByText('src/app.ts')).toBeTruthy();
     expect(container.textContent).toContain('2');
     expect(container.textContent).toContain('1');
@@ -123,7 +123,7 @@ describe('RunCommandInspector + DeviceCommandInspector', () => {
       />,
     );
 
-    expect(screen.getByText('builtins.deviceCommand.read:')).toBeTruthy();
+    expect(screen.getByText('builtins.deviceCommand.read')).toBeTruthy();
     expect(screen.getByText('src/a.ts')).toBeTruthy();
     expect(screen.getByText('+2')).toBeTruthy();
   });

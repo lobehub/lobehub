@@ -36,7 +36,7 @@ export default SearchInspector;
 
 ## Styling
 
-Use [react](../../../react/SKILL.md#styling) for the SPA styling rules. New tool surfaces use StyleX with lobe-ui theme tokens. See the [Artboard Inspector](../../../../../packages/builtin-tool-artboard/src/client/Inspector/index.tsx) for a chip that shares the chat typography.
+Use [react](../../../react/SKILL.md#styling) for the SPA styling rules. New tool surfaces use StyleX with lobe-ui theme tokens. See the [Artboard Inspector](../../../../../packages/builtin-tool-artboard/src/client/Inspector/index.tsx) for a row that shares the chat typography.
 
 - Components come from `@lobehub/ui` (`Block`, `Text`, `Flexbox`, `Highlighter`, `Alert`, `Tooltip`, `Skeleton`), not raw `antd`. Modals come from `@lobehub/ui/base-ui` (`createModal`, `useModalContext`, `confirmModal`) — see the **modal** skill.
 - `<Text type='secondary'>` is lighter than `colorTextSecondary`. For that exact shade use `color: cssVar.colorTextSecondary` in `stylex.create`.
