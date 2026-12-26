@@ -2,6 +2,7 @@ import { HostService } from '@lobechat/proto/oidc';
 import { createRpcHandler, rpcService } from '@lobechat/proto/server';
 import { Hono } from 'hono';
 
+import { businessRpcServices } from '@/business/server/internalRpc/services';
 import { internalRpcEnv } from '@/envs/internalRpc';
 import { oidcHost } from '@/server/services/oidc/host';
 import { requestScope } from '@/server/utils/requestScope';
@@ -10,7 +11,10 @@ import { requestScope } from '@/server/utils/requestScope';
  * Every ConnectRPC service that this server offers to LobeHub's other services. The Protobuf
  * package tells them apart, so a new one is one more line here.
  */
-const services = [rpcService(HostService, { callers: ['oidc'], implementation: oidcHost })];
+const services = [
+  rpcService(HostService, { callers: ['oidc'], implementation: oidcHost }),
+  ...businessRpcServices,
+];
 
 /** The labels of the calls in the metrics. */
 export const internalRpcTemplates = services.map(({ typeName }) => `/${typeName}/[method]`);
