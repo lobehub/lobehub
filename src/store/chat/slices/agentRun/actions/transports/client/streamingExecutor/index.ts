@@ -77,6 +77,7 @@ import { deferClientSkillsTool } from '.././deferSkillsTool';
 import { buildRunManifestMap } from '.././discoverableManifests';
 import { hydrateClientRunContext } from '.././hydrateClientRun';
 import { clientInterventionAudits } from '.././interventionAudits';
+import { mayNeedKnowledgeFileRead } from './knowledgeFileTools';
 import { resolveClientRunConfig } from './resolveClientRunConfig';
 
 const log = debug('lobe-store:streaming-executor');
@@ -253,6 +254,13 @@ export class StreamingExecutorActionImpl {
 
     // Generate tools using ToolsEngine (centralized here, passed to chatService via agentConfig)
     // When disableTools is true (broadcast mode), skipDefaultTools prevents default tools from being added
+    // Match ClientContextBuilder: only a group member replaces the parent for prompt knowledge.
+    const knowledgeAgentId = groupId && paramSubAgentId ? paramSubAgentId : agentId;
+    const agentState = getAgentStoreState();
+    const knowledgeFiles = knowledgeAgentId
+      ? agentSelectors.getAgentConfigById(knowledgeAgentId)(agentState)?.files
+      : undefined;
+    const canHydrate = knowledgeAgentId === agentState.activeAgentId;
     const toolsEngine = createAgentToolsEngine(
       { model: agentConfigData.model, provider: agentConfigData.provider! },
       // Use `mergedToolIds` (not `effectivePluginIds`) so the enable rules cover
@@ -267,7 +275,9 @@ export class StreamingExecutorActionImpl {
       // local-system can advertise IPC-only capabilities such as direct image reads.
       { executionEnv: isDesktop ? 'local' : undefined, isSubAgent, scope },
       {
-        hasOversizedFiles: hasPreviewableFiles(messages),
+        hasOversizedFiles:
+          hasPreviewableFiles(messages) ||
+          !!knowledgeFiles?.some((file) => mayNeedKnowledgeFileRead(file, canHydrate)),
         runAgent: { ...runAgent, connectors },
         ...(topicId && { topicId }),
         uninstalledBuiltinTools,

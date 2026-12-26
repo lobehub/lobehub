@@ -113,6 +113,7 @@ interface ContextEngineeringContext {
    */
   initialContext?: RuntimeInitialContext;
   inputTemplate?: string;
+  knowledgeFileErrors?: ReadonlyMap<string, string>;
   /** Tool manifests with systemRole and API definitions */
   manifests?: LobeToolManifest[];
   /** Memory-related context for prompt/runtime behavior */
@@ -152,6 +153,7 @@ export const contextEngineeringDetailed = async ({
   provider,
   systemRole,
   inputTemplate,
+  knowledgeFileErrors,
   enableUserMemories,
   enableHistoryCount,
   historyCount,
@@ -225,18 +227,29 @@ export const contextEngineeringDetailed = async ({
     enableAgentMode ??
     (storedChatConfig.toolMode === 'custom' ? storedChatConfig.enableAgentMode : true);
 
-  // Get enabled agent files with content and knowledge bases from agent store
-  const agentFiles = agentSelectors.currentAgentFiles(agentStoreState);
-  const agentKnowledgeBases = agentSelectors.currentAgentKnowledgeBases(agentStoreState);
+  // The active agent can change while this send waits for a parse.
+  const agentConfig = agentId
+    ? agentSelectors.getAgentConfigById(agentId)(agentStoreState)
+    : undefined;
+  const knowledgeAgent = agentId ? agentConfig : agentSelectors.currentAgentConfig(agentStoreState);
+  const agentFiles = knowledgeAgent?.files ?? [];
+  const agentKnowledgeBases = knowledgeAgent?.knowledgeBases ?? [];
 
-  const fileContents = agentFiles
-    .filter((file) => file.enabled && file.content)
-    .map((file) => ({
-      content: file.content!,
-      fileId: file.id,
-      filename: file.name,
-      originalChars: file.originalCharCount,
-    }));
+  const fileContents = agentFiles.flatMap((file) => {
+    if (!file.enabled) return [];
+    const error = !file.content ? knowledgeFileErrors?.get(file.id) : undefined;
+    if (!file.content && !error) return [];
+
+    return [
+      {
+        content: file.content ?? '',
+        ...(error && { error }),
+        fileId: file.id,
+        filename: file.name,
+        originalChars: file.originalCharCount,
+      },
+    ];
+  });
 
   const knowledgeBases = agentKnowledgeBases
     .filter((kb) => kb.enabled)
@@ -296,9 +309,6 @@ export const contextEngineeringDetailed = async ({
   // decided by the shared rules; the browser only answers the lookups they
   // ask for, from the stores first.
   const chatStoreState = getChatStoreState();
-  const agentConfig = agentId
-    ? agentSelectors.getAgentConfigById(agentId)(agentStoreState)
-    : undefined;
   const agentMeta = agentId ? agentSelectors.getAgentMetaById(agentId)(agentStoreState) : undefined;
   const agentItem = agentId ? agentByIdSelectors.getAgentById(agentId)(agentStoreState) : undefined;
   // The responding agent's chat config — the transient target's own row when

@@ -470,15 +470,16 @@ export const documentRouter = router({
     .use(withScopedPermission('document:update'))
     .input(
       z.object({
+        automatic: z.boolean().optional(),
         id: z.string(),
         skipExist: z.boolean().optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
       await assertContentsNotInRestrictedKnowledgeBase(ctx, [input.id]);
-      const lobeDocument = await ctx.documentService.parseFile(input.id);
-
-      return lobeDocument;
+      return input.automatic
+        ? ctx.documentService.parseFile(input.id, undefined, { automatic: true })
+        : ctx.documentService.parseFile(input.id);
     }),
 
   queryDocuments: documentProcedure

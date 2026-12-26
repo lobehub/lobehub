@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   findOwnOperationById: vi.fn(),
   getDocumentById: vi.fn(),
   getFileAccessUrl: vi.fn(),
+  parseFile: vi.fn(),
   registerDocument: vi.fn(),
   updateDocument: vi.fn(),
 }));
@@ -46,6 +47,7 @@ vi.mock('@/server/services/document', () => ({
       createDocument: mocks.createDocument,
       createDocuments: mocks.createDocuments,
       getDocumentById: mocks.getDocumentById,
+      parseFile: mocks.parseFile,
       updateDocument: mocks.updateDocument,
     };
   }),
@@ -61,6 +63,17 @@ vi.mock('./_helpers/knowledgeBaseAccess', () => ({
 }));
 const createCaller = createCallerFactory(documentRouter);
 const caller = async () => createCaller(await createContextInner({ userId: 'user-1' }));
+
+it('opts in to the non-destructive parse only for automatic knowledge reads', async () => {
+  const api = await caller();
+  await api.parseFileContent({ automatic: true, id: 'file-1' });
+  await api.parseFileContent({ id: 'file-2' });
+
+  expect(mocks.parseFile.mock.calls).toEqual([
+    ['file-1', undefined, { automatic: true }],
+    ['file-2'],
+  ]);
+});
 
 describe('document source URL resolution', () => {
   beforeEach(() => {

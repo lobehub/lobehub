@@ -56,6 +56,105 @@ describe('internal_createAgentState manifest map', () => {
     });
   });
 
+  it('offers attachment reading before an enabled knowledge file is parsed', () => {
+    const agentId = TEST_IDS.SESSION_ID;
+    useAgentStore.setState({
+      activeAgentId: agentId,
+      agentMap: {
+        [agentId]: createMockAgentConfig({
+          files: [{ content: null, enabled: true, fileType: 'text/plain', id: 'file-1' }],
+        }),
+      },
+    });
+
+    useChatStore.getState().internal_createAgentState({
+      agentId,
+      messages: [createMockMessage()],
+      parentMessageId: TEST_IDS.USER_MESSAGE_ID,
+    });
+
+    const options = vi.mocked(toolEngineering.createAgentToolsEngine).mock.calls.at(-1)?.[3];
+    expect(options).toMatchObject({ hasOversizedFiles: true });
+  });
+
+  it.each([
+    ['another agent', 'target', undefined, undefined, false],
+    ['a group member', 'parent', 'target', 'group', false],
+    ['a non-group subtask', 'parent', 'target', undefined, true],
+  ] as const)(
+    'selects file tools for the prompt recipient on %s',
+    (_, agentId, subAgentId, groupId, expected) => {
+      useAgentStore.setState({
+        activeAgentId: 'parent',
+        agentMap: {
+          parent: createMockAgentConfig({
+            files: [{ content: null, enabled: true, fileType: 'text/plain', id: 'parent-file' }],
+          }),
+          target: createMockAgentConfig({ files: [] }),
+        },
+      });
+      const store = useChatStore.getState();
+      const { operationId } = store.startOperation({
+        context: { agentId, groupId, scope: groupId ? 'group_agent' : undefined, subAgentId },
+        type: 'execAgentRuntime',
+      });
+      store.internal_createAgentState({
+        agentId,
+        messages: [createMockMessage()],
+        operationId,
+        parentMessageId: TEST_IDS.USER_MESSAGE_ID,
+        subAgentId,
+      });
+      const options = vi.mocked(toolEngineering.createAgentToolsEngine).mock.calls.at(-1)?.[3];
+      expect(options).toMatchObject({ hasOversizedFiles: expected });
+    },
+  );
+
+  it.each([
+    ['cached preview', 'preview', true],
+    ['unparsed file', null, false],
+  ] as const)(
+    'checks the %s of the inactive group member for attachment reading',
+    (_, content, expected) => {
+      useAgentStore.setState({
+        activeAgentId: 'parent',
+        agentMap: {
+          parent: createMockAgentConfig({ files: [] }),
+          target: createMockAgentConfig({
+            files: [
+              {
+                content,
+                enabled: true,
+                fileType: 'text/plain',
+                id: 'target-file',
+                originalCharCount: 100_001,
+              },
+            ],
+          }),
+        },
+      });
+      const store = useChatStore.getState();
+      const { operationId } = store.startOperation({
+        context: {
+          agentId: 'parent',
+          groupId: 'group',
+          scope: 'group_agent',
+          subAgentId: 'target',
+        },
+        type: 'execAgentRuntime',
+      });
+      store.internal_createAgentState({
+        agentId: 'parent',
+        messages: [createMockMessage()],
+        operationId,
+        parentMessageId: TEST_IDS.USER_MESSAGE_ID,
+        subAgentId: 'target',
+      });
+      const options = vi.mocked(toolEngineering.createAgentToolsEngine).mock.calls.at(-1)?.[3];
+      expect(options).toMatchObject({ hasOversizedFiles: expected });
+    },
+  );
+
   it('carries discoverable manifests so a tool activated mid-run keeps its own approval policy', () => {
     const { state } = useChatStore.getState().internal_createAgentState({
       agentId: TEST_IDS.SESSION_ID,

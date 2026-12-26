@@ -46,6 +46,7 @@ import type {
   LobeAgentConfig,
   RuntimeEnvConfig,
 } from '@/types/agent';
+import { isChunkingUnsupported } from '@/utils/isChunkingUnsupported';
 import { merge } from '@/utils/merge';
 
 import type { AgentStore } from '../../store';
@@ -53,6 +54,7 @@ import { heteroAgentDefaultName } from '../../utils/heteroAgentDefaultName';
 import { setLocalAgentWorkingDirectory } from '../../utils/localAgentWorkingDirectoryStorage';
 import { getSidebarAgentNames } from '../../utils/sidebarAgentNames';
 import type { AgentSliceState, LoadingState, SaveStatus } from './initialState';
+import { KnowledgeFileHydration } from './knowledgeFileHydration';
 import {
   agentConfigResource,
   agentSlugIdResource,
@@ -176,6 +178,10 @@ export class AgentSliceActionImpl {
   readonly #pendingAgentDocuments = new Map<string, Promise<AgentContextDocument[] | undefined>>();
   /** Bumped by invalidateAgentDocuments; a fetch started under an older value is stale. */
   readonly #agentDocumentsGeneration = new Map<string, number>();
+  readonly #knowledgeFileHydration = new KnowledgeFileHydration(
+    (agentIds, fileId, content, originalCharCount) =>
+      this.#syncAgentFileContent(agentIds, fileId, content, originalCharCount),
+  );
   readonly #updateAgentConfigControllers = new Map<string, AbortController>();
   readonly #updateAgentMetaControllers = new Map<string, AbortController>();
   readonly #config;
@@ -298,6 +304,28 @@ export class AgentSliceActionImpl {
       'syncAgentDocuments',
     );
   };
+
+  #syncAgentFileContent(
+    agentIds: ReadonlySet<string>,
+    fileId: string,
+    content: string,
+    originalCharCount?: number,
+  ) {
+    const current = this.#get().agentMap;
+    const agentMap = produce(current, (draft) => {
+      for (const agentId of agentIds) {
+        const agent = draft[agentId] as LobeAgentConfig | undefined;
+        for (const file of agent?.files ?? []) {
+          if (file?.enabled && file.id === fileId && typeof file.content !== 'string') {
+            file.content = content;
+            if (originalCharCount !== undefined) file.originalCharCount = originalCharCount;
+          }
+        }
+      }
+    });
+
+    if (agentMap !== current) this.#set({ agentMap }, false, 'syncAgentFileContent');
+  }
 
   appendStreamingSystemRole = (agentId: string, generation: number, chunk: string): void => {
     const {
@@ -852,6 +880,38 @@ export class AgentSliceActionImpl {
     this.#pendingAgentDocuments.set(agentId, request);
 
     return request;
+  };
+
+  getKnowledgeFileReadError = (agentId: string | undefined, fileId: string) => {
+    if (!agentId) return;
+    const agent = this.#get().agentMap[agentId] as LobeAgentConfig | undefined;
+    // A parse denial on one agent must not block an ordinary attachment in another chat.
+    const needsParse = agent?.files?.some(
+      (file) => file?.enabled && file.id === fileId && typeof file.content !== 'string',
+    );
+    if (needsParse) return this.#knowledgeFileHydration.readError(fileId);
+  };
+
+  /** Hydrate enabled knowledge files and return any per-send prompt placeholders. */
+  ensureAgentFileContents = async (
+    agentId?: string | null,
+    signal?: AbortSignal,
+  ): Promise<Map<string, string>> => {
+    const { activeAgentId, agentMap } = this.#get();
+    // Inactive group members can supply cached knowledge but cannot start a parse.
+    if (!agentId || agentId !== activeAgentId) return new Map();
+
+    const files = (agentMap[agentId] as LobeAgentConfig | undefined)?.files ?? [];
+    const fileIds = files.flatMap((file) => {
+      if (!file?.enabled || !file.id || typeof file.content === 'string') return [];
+
+      // Agent config responses carry the persisted file's MIME type as fileType.
+      const fileType =
+        'fileType' in file && typeof file.fileType === 'string' ? file.fileType : file.type;
+      return isChunkingUnsupported(fileType ?? '') ? [] : [file.id];
+    });
+
+    return this.#knowledgeFileHydration.hydrate(agentId, fileIds, signal);
   };
 
   /**

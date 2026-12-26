@@ -598,7 +598,7 @@ export class FileService {
   async downloadFileToLocal(
     fileId: string,
     accessScope: FileAccessScope = ordinaryFileAccessScope,
-    options: { maxBytes?: number } = {},
+    options: { automatic?: boolean; maxBytes?: number } = {},
   ): Promise<{ cleanup: () => Promise<void>; file: FileItem; filePath: string }> {
     const file = await this.fileModel.findById(fileId, { accessScope });
     if (!file) {
@@ -618,12 +618,14 @@ export class FileService {
       content = await this.getFileByteArray(file.url);
     } catch (e) {
       console.error(e);
-      // if file not found, delete it from db
       if ((e as any).Code === 'NoSuchKey') {
-        await this.fileModel.delete(fileId, {
-          accessScope,
-          removeGlobalFile: serverDBEnv.REMOVE_GLOBAL_FILE,
-        });
+        // A prompt build must never remove a user's file on a missing object response.
+        if (!options.automatic) {
+          await this.fileModel.delete(fileId, {
+            accessScope,
+            removeGlobalFile: serverDBEnv.REMOVE_GLOBAL_FILE,
+          });
+        }
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'File not found' });
       }
     }
