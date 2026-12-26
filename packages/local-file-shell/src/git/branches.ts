@@ -53,7 +53,9 @@ export const listGitBranches = async (dirPath: string): Promise<GitBranchListIte
       [
         'for-each-ref',
         '--sort=-committerdate',
-        '--format=%(HEAD)%09%(refname:short)%09%(upstream:short)',
+        // Not `refname:short`: with a tag of the same name it yields `heads/<branch>`,
+        // which `git checkout` takes as a commit and detaches HEAD.
+        '--format=%(HEAD)%09%(refname:lstrip=2)%09%(upstream:short)',
         'refs/heads',
       ],
       { cwd: dirPath, timeout: 5000 },

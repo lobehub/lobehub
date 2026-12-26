@@ -215,6 +215,13 @@ describe('pullGitBranch for a named branch', () => {
     expect(result).toMatchObject({ branch: 'main', noop: false, success: true });
   });
 
+  it('pulls the current branch the normal way when a tag shares its name', async () => {
+    git(repo, 'tag', 'main');
+    await advanceOnOrigin('main');
+    const result = await pullGitBranch({ branch: 'main', path: repo });
+    expect(result).toEqual({ branch: 'main', noop: false, success: true });
+  });
+
   it('refuses a branch another worktree has checked out, naming that worktree', async () => {
     const worktreePath = path.join(await tempDir('lfs-wt-'), 'feature');
     git(repo, 'worktree', 'add', worktreePath, 'feature');
