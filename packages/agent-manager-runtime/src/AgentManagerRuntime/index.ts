@@ -344,6 +344,7 @@ export class AgentManagerRuntime {
           plugins: pluginSummaries,
           provider: config.provider,
           ...(runtime && { runtime }),
+          speakingStyle: config.chatConfig?.speakingStyle,
           systemRole: config.systemRole,
         },
         meta: {
@@ -364,6 +365,7 @@ export class AgentManagerRuntime {
         parts.push(`Plugins: ${detail.config.plugins.join(', ')}`);
       }
       parts.push(...renderHeteroRuntimeLines(runtime));
+      if (detail.config.speakingStyle) parts.push(`Speaking style: ${detail.config.speakingStyle}`);
       if (detail.config.systemRole) {
         parts.push(`System Prompt: ${detail.config.systemRole}`);
       }

@@ -225,7 +225,7 @@ export class ToolExecutionService {
           expectedBinding: context.executionBinding,
           expectedDeviceId: context.activeDeviceId,
           grantedToolIds: context.grantedToolIds,
-          includeShareVisitor: !!context.agentShareVisitor,
+          includeShareVisitor: true,
           isolatedVisitorUserId: context.isolatedVisitorUserId,
         });
       } catch (error) {

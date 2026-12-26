@@ -21,6 +21,7 @@ const CHAT_CONFIG_CONTEXT_FIELDS = [
   'enableReasoning',
   'enableStreaming',
   'historyCount',
+  'speakingStyle',
 ] as const;
 
 /**

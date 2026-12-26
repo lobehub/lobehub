@@ -27,6 +27,7 @@ export const GetAgentDetailRender = memo<
         model={config?.model}
         plugins={config?.plugins}
         provider={config?.provider}
+        speakingStyle={config?.speakingStyle}
         systemRole={config?.systemRole}
         tags={meta?.tags}
         title={meta && (meta.title || t('toolResult.agent.untitled'))}

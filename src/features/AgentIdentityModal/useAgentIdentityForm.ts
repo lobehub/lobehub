@@ -5,7 +5,11 @@ import { useTranslation } from 'react-i18next';
 import { cacheScope } from '@/libs/replica';
 import { agentService } from '@/services/agent';
 import { useAgentStore } from '@/store/agent';
-import { agentSelectors } from '@/store/agent/selectors';
+import {
+  agentByIdSelectors,
+  agentSelectors,
+  chatConfigByIdSelectors,
+} from '@/store/agent/selectors';
 import { useHomeStore } from '@/store/home';
 
 interface UseAgentIdentityFormOptions {
@@ -28,6 +32,13 @@ export const useAgentIdentityForm = ({ agentId, onSaved }: UseAgentIdentityFormO
 
   const meta = useAgentStore(agentSelectors.getAgentMetaById(agentId));
   const slug = useAgentStore(agentSelectors.getAgentSlugById(agentId));
+  const savedSpeakingStyle =
+    useAgentStore((s) => chatConfigByIdSelectors.getChatConfigById(agentId)(s).speakingStyle) ?? '';
+  // It travels with the instruction, so an agent that runs on its own prompt alone never reads it.
+  const speakingStyleSupported = useAgentStore(
+    agentByIdSelectors.isAgentSystemRoleAppliedById(agentId),
+  );
+  const updateChatConfig = useAgentStore((s) => s.updateAgentChatConfigById);
   const refreshAgentConfig = useAgentStore((s) => s.internal_refreshAgentConfig);
   const confirmAgentSlug = useAgentStore((s) => s.internal_confirmAgentSlug);
   const updateAgentMeta = useHomeStore((s) => s.updateAgentMeta);
@@ -35,6 +46,10 @@ export const useAgentIdentityForm = ({ agentId, onSaved }: UseAgentIdentityFormO
   const [name, setName] = useState(meta.name || '');
   const [title, setTitle] = useState(meta.title || '');
   const [description, setDescription] = useState(meta.description || '');
+  const [speakingStyle, setSpeakingStyle] = useState(savedSpeakingStyle);
+  // Compared with the value the form opened on: the store already holds the new one after a failed
+  // save, which would make a retry skip it.
+  const [openedSpeakingStyle] = useState(savedSpeakingStyle);
   const [nextSlug, setNextSlug] = useState(slug || '');
   const [error, setError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
@@ -68,6 +83,20 @@ export const useAgentIdentityForm = ({ agentId, onSaved }: UseAgentIdentityFormO
         name: name.trim(),
         title: title.trim(),
       });
+      const nextStyle = speakingStyle.trim();
+      if (speakingStyleSupported && nextStyle !== openedSpeakingStyle) {
+        try {
+          await updateChatConfig(
+            agentId,
+            { speakingStyle: nextStyle },
+            { rethrow: true, showErrorMessage: false },
+          );
+        } catch (error) {
+          // The store keeps the unsaved value; take the saved one back before the form reports it.
+          void refreshAgentConfig(agentId);
+          throw error;
+        }
+      }
       onSaved();
     } catch {
       setError(t('settingAgent.identity.saveFailed'));
@@ -88,9 +117,11 @@ export const useAgentIdentityForm = ({ agentId, onSaved }: UseAgentIdentityFormO
       setNextSlug(value);
       setError(undefined);
     },
+    setSpeakingStyle,
     setTitle,
     slug: nextSlug,
     slugLocked,
+    speakingStyle: speakingStyleSupported ? speakingStyle : undefined,
     title,
   };
 };
