@@ -23,6 +23,7 @@ import { LobeElevenLabsAI } from './providers/elevenlabs';
 import { LobeFalAI } from './providers/fal';
 import { LobeFireworksAI } from './providers/fireworksai';
 import { LobeFishAudioAI } from './providers/fishaudio';
+import { LobeFunASRAI } from './providers/funasr';
 import { LobeGiteeAI } from './providers/giteeai';
 import { LobeGithubAI } from './providers/github';
 import { LobeGithubCopilotAI } from './providers/githubCopilot';
@@ -116,6 +117,7 @@ export const providerRuntimeMap = {
   fal: LobeFalAI,
   fireworksai: LobeFireworksAI,
   fishaudio: LobeFishAudioAI,
+  funasr: LobeFunASRAI,
   giteeai: LobeGiteeAI,
   github: LobeGithubAI,
   githubcopilot: LobeGithubCopilotAI,
