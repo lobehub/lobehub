@@ -447,8 +447,7 @@ describe('UsageRecordService', () => {
       const result = await service.findAndGroupByDay();
 
       // Should have entries for every day in the month
-      const daysInMonth = dayjs().endOf('month').date();
-      expect(result.length).toBeGreaterThanOrEqual(daysInMonth - 1);
+      expect(result).toHaveLength(dayjs().daysInMonth());
 
       // Check that padded days have zero values
       const paddedDay = result.find((log) => log.totalRequests === 0);
@@ -457,6 +456,25 @@ describe('UsageRecordService', () => {
         expect(paddedDay.totalTokens).toBe(0);
         expect(paddedDay.records).toHaveLength(0);
       }
+    });
+
+    it('should include usage from the last day of the month', async () => {
+      setupQueryChainMock([
+        {
+          id: 'msg-1',
+          userId,
+          role: 'assistant',
+          provider: 'openai',
+          model: 'gpt-4',
+          createdAt: dayjs('2026-10-31T15:00:00').toDate(),
+          metadata: { cost: 5 } as MessageMetadata,
+        },
+      ]);
+
+      const result = await service.findAndGroupByDay('2026-10');
+
+      expect(result).toHaveLength(31);
+      expect(result.at(-1)).toMatchObject({ day: '2026-10-31', totalRequests: 1, totalSpend: 5 });
     });
 
     it('should calculate correct totals for days with multiple records', async () => {
