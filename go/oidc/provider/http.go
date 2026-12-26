@@ -414,6 +414,9 @@ func (r *request) site() string {
 	if r.entry.Forwarded {
 		return ""
 	}
+	if pages := r.slots.Pages; pages != nil {
+		return clients.Origin(pages(r.config.Deployment))
+	}
 	return clients.Origin(r.config.Deployment.AppURL)
 }
 

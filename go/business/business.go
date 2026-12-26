@@ -26,7 +26,8 @@ type Deployment struct {
 	Keys *keys.Set
 }
 
-// Slots are the parts that a deployment decides. Every one must be set.
+// Slots are the parts that a deployment decides. Every one must be set, except
+// where it says otherwise.
 type Slots struct {
 	// Rules creates the policy that chooses the issuer and the keys of a login.
 	Rules func(Deployment) (RulePolicy, error)
@@ -44,6 +45,10 @@ type Slots struct {
 	Routes func(Deployment, Mounts) error
 	// Usage receives what is counted to retire old rules. It must not block.
 	Usage func(context.Context, Usage)
+	// Pages returns where people sign in and approve, when that is another domain
+	// than AppURL. LobeHub has to serve its pages there with the same sign-in. It
+	// may be nil.
+	Pages func(Deployment) *url.URL `slot:"optional"`
 }
 
 // Mounts are the ports of the service.
@@ -186,7 +191,7 @@ func Default() Slots {
 func (s Slots) Validate() error {
 	v := reflect.ValueOf(s)
 	for i := range v.NumField() {
-		if v.Field(i).IsNil() {
+		if v.Field(i).IsNil() && v.Type().Field(i).Tag.Get("slot") != "optional" {
 			return fmt.Errorf("business slot %s is not set", v.Type().Field(i).Name)
 		}
 	}
