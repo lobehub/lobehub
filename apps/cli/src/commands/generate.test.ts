@@ -1,4 +1,4 @@
-import { rm as fsRm, writeFile as fsWriteFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm as fsRm, writeFile as fsWriteFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -1088,6 +1088,59 @@ describe('generate command', () => {
       });
       expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('Deleted generation'));
     });
+  });
+
+  describe('download', () => {
+    it.each([
+      ['https://cdn.example.org/media/result.webp?sig=a.b', 'application/octet-stream', 'webp'],
+      ['https://cdn.example.org/f/file_123', 'image/png', 'png'],
+      ['https://cdn.example.org/v1.0/f/file_123', 'video/webm; codecs=vp9', 'webm'],
+      ['https://cdn.example.org/f/id?name=x.jpg', 'image/jpeg', 'jpg'],
+      ['https://cdn.example.org/f/file_123', 'video/mp4', 'mp4'],
+      ['https://cdn.example.org/v1.0/f/file_123', 'application/octet-stream', 'bin'],
+      ['https://cdn.example.org/f/file.png%2Fpath', '', 'bin'],
+      ['https://cdn.example.org/f/file_123', 'image/png', 'custom'],
+      ['https://cdn.example.org/f/file', 'IMAGE/GIF', 'gif'],
+      ['https://cdn.example.org/f/file', 'audio/mpeg', 'mp3'],
+      [
+        'https://cdn.example.org/opaque',
+        'application/octet-stream',
+        'webp',
+        'photo.webp?name=x.jpg',
+      ],
+      ['https://cdn.example.org/opaque', '', 'webp', 'photo.webp'],
+      ['https://cdn.example.org/opaque', 'image/png', 'png', 'photo.webp'],
+      ['https://cdn.example.org/asset.gif', 'image/png', 'gif', 'photo.webp'],
+    ])(
+      'saves %s with type %s and extension %s',
+      async (url, contentType, ext, original = 'f/file_123') => {
+        const dir = await mkdtemp(path.join(os.tmpdir(), 'lh-download-'));
+        const id = path.join(dir, 'gen_test');
+        const output = ext === 'custom' ? path.join(dir, 'named.custom') : `${id}.${ext}`;
+        const asset = { url: 'https://app.example.org/' + original };
+        mockTrpcClient.generation.getGenerationStatus.query.mockResolvedValue({
+          generation: { asset },
+          status: 'success',
+        });
+        const response = new Response('asset bytes', { headers: { 'Content-Type': contentType } });
+        vi.stubGlobal(
+          'fetch',
+          vi.fn().mockResolvedValue(Object.defineProperty(response, 'url', { value: url })),
+        );
+        try {
+          const args = ['node', 'test', 'gen', 'download', id, 'task'];
+          if (ext === 'custom') args.push('-o', output);
+          const program = createProgram();
+          await expect(program.parseAsync(args)).resolves.toBe(program);
+          expect(fetch).toHaveBeenCalledWith(asset.url);
+          expect(await readdir(dir)).toEqual([path.basename(output)]);
+          expect(await readFile(output, 'utf8')).toBe('asset bytes');
+        } finally {
+          vi.unstubAllGlobals();
+          await fsRm(dir, { force: true, recursive: true });
+        }
+      },
+    );
   });
 
   describe('status', () => {
