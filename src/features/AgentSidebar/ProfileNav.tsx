@@ -1,9 +1,10 @@
 'use client';
 
-import { Flexbox, Text } from '@lobehub/ui';
+import { cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
 import type { LucideIcon } from 'lucide-react';
 import {
+  ArrowUpRightIcon,
   ChartColumnBigIcon,
   ChevronLeftIcon,
   CpuIcon,
@@ -98,13 +99,23 @@ const ProfileNav = ({ active }: ProfileNavProps) => {
                   {t(`tab.group.${group.key}`)}
                 </Text>
               )}
-              {group.options.map(({ icon, label, value }) => (
+              {group.options.map(({ icon, label, onOpen, value }) => (
                 <NavItem
-                  active={value === active}
                   icon={icon ?? TAB_ICONS[value as BuiltinAgentProfileTab]}
                   key={value}
                   title={label}
-                  onClick={() => navigate(buildAgentProfileTabPath(agentId, value))}
+                  onClick={onOpen ?? (() => navigate(buildAgentProfileTabPath(agentId, value)))}
+                  active={value === active}
+                  // Leads out of the settings, so it says so before the click.
+                  extra={
+                    onOpen && (
+                      <Icon
+                        color={cssVar.colorTextQuaternary}
+                        icon={ArrowUpRightIcon}
+                        size={'small'}
+                      />
+                    )
+                  }
                 />
               ))}
             </Flexbox>
