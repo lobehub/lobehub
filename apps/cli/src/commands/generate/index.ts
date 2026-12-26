@@ -66,6 +66,30 @@ function parseGenStatusError(
   return null;
 }
 
+const assetExtensions = new Map([
+  ['audio/mpeg', 'mp3'],
+  ['audio/wav', 'wav'],
+  ['image/avif', 'avif'],
+  ['image/gif', 'gif'],
+  ['image/jpeg', 'jpg'],
+  ['image/png', 'png'],
+  ['image/webp', 'webp'],
+  ['video/mp4', 'mp4'],
+  ['video/quicktime', 'mov'],
+  ['video/webm', 'webm'],
+]);
+
+const pathExtension = (url: string) => /\.([a-z0-9]{1,10})$/i.exec(new URL(url).pathname)?.[1];
+
+function downloadExtension(response: Response, assetUrl: string) {
+  // A file proxy may redirect to storage or serve the bytes without a file name.
+  const extension = pathExtension(response.url || assetUrl);
+  if (extension) return extension;
+
+  const mime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+  return (mime && assetExtensions.get(mime)) || pathExtension(assetUrl) || 'bin';
+}
+
 export function registerGenerateCommand(program: Command) {
   const generate = program
     .command('generate')
@@ -167,10 +191,6 @@ export function registerGenerateCommand(program: Command) {
               process.exit(1);
             }
 
-            // Determine output path
-            const ext = url.split('?')[0].split('.').pop() || 'bin';
-            const outputPath = options.output || `${generationId}.${ext}`;
-
             console.log(`${pc.green('✓')} Generation complete. Downloading...`);
 
             // Download
@@ -180,6 +200,7 @@ export function registerGenerateCommand(program: Command) {
               process.exit(1);
             }
 
+            const outputPath = options.output || `${generationId}.${downloadExtension(res, url)}`;
             const { writeFile } = await import('node:fs/promises');
             const buffer = Buffer.from(await res.arrayBuffer());
             await writeFile(outputPath, buffer);
