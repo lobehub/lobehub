@@ -2243,6 +2243,7 @@
   "settingAgent.speakingStyle.hint": "它跟人说话时用的口吻，只改说法，不改做事。",
   "settingAgent.speakingStyle.label": "说话方式",
   "settingAgent.speakingStyle.placeholder": "语气、用词、口头禅，例如：短句，嘴硬心软，偶尔来一句冷幽默",
+  "settingAgent.speakingStyle.tone": "口吻",
   "settingAgent.submit": "更新助理信息",
   "settingAgent.tag.desc": "助理标签将在市场中展示",
   "settingAgent.tag.placeholder": "请输入标签",

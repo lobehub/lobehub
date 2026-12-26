@@ -25,6 +25,7 @@ import {
   agentSelfLearningRouteMeta,
   agentSkillDetailRouteMeta,
   agentSkillsRouteMeta,
+  agentSpeakingRouteMeta,
   agentStatisticsRouteMeta,
   agentTasksRouteMeta,
   agentToolsRouteMeta,
@@ -337,6 +338,14 @@ export const agentPageChildren: RouteObject[] = [
     ),
     handle: { meta: routeMeta({ Skeleton: NoRouteSkeleton }) },
     path: 'self-learning/*',
+  },
+  {
+    element: dynamicElement(
+      () => import('@/routes/(main)/agent/speaking'),
+      'Desktop > Chat > Speaking Style',
+    ),
+    handle: { meta: agentSpeakingRouteMeta },
+    path: 'speaking',
   },
   {
     element: dynamicElement(
