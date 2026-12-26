@@ -50,6 +50,7 @@ const HOME_UNREAD_EXCLUDE_TRIGGERS = [
   'eval',
   'task_manager',
   'task',
+  'goal_supervision',
   'document',
 ];
 
