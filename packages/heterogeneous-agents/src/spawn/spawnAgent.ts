@@ -27,11 +27,7 @@ import {
 import { readClaudeCodeSessionCost } from '../adapters/claudeCode/sessionCost';
 import { prepareClaudeCodeSystemPrompt } from '../adapters/claudeCode/systemPrompt';
 import { readCodexSessionModel, resolveCodexInitialModel } from '../adapters/codex/modelResolution';
-import {
-  buildCodexLobeHubContextArgs,
-  type CodexJwtFile,
-  createCodexJwtFile,
-} from '../adapters/codex/shellEnv';
+import { buildCodexLobeHubContextArgs, buildCodexShellEnvSetArgs } from '../adapters/codex/shellEnv';
 import { getHarnessArgsBuilder, getHarnessRuntime } from '../adapters/runtimes';
 import type { AskUserBridge } from '../askUser/AskUserBridge';
 import { resolveHeterogeneousAgentCommand } from '../config';
@@ -49,6 +45,11 @@ import { resolveCliSpawnPlan } from './cliSpawn';
 import type { AgentPromptInput, BuildAgentInputOptions } from './input';
 import { buildAgentInput } from './input';
 import { getHeterogeneousAgentSpawnEnv } from './presetEnv';
+import {
+  LOBEHUB_JWT_FILE_ENV,
+  type PreparedRunJwtEnv,
+  prepareRunJwtEnv,
+} from './runJwtFile';
 import { assertSpawnableWorkingDirectory } from './workingDirectory';
 
 export interface SpawnAgentOptions {
@@ -424,21 +425,19 @@ export const spawnAgent = async (options: SpawnAgentOptions): Promise<SpawnAgent
     options.env,
     process.env,
   );
-  // Codex builds each shell command's env from `[shell_environment_policy]`,
-  // not from its own process env, so a user's `inherit = "core"` strips the
-  // run context `lh` needs. Forward it as `shell_environment_policy.set.*`
-  // overrides; the JWT travels as a 0600 file path, never in argv.
-  let codexJwtFile: CodexJwtFile | undefined;
+  // Every heterogeneous agent gets a per-run 0600 JWT file so operation token
+  // renewals can reach nested `lh` commands in already-running agent shells.
+  // Codex additionally receives `shell_environment_policy.set.*` overrides so
+  // `inherit = "core"` cannot drop the context or file path; the raw JWT never
+  // enters argv.
+  let jwtEnv: PreparedRunJwtEnv | undefined;
   try {
-    codexJwtFile =
-      options.agentType === 'codex' && childEnv.LOBEHUB_JWT
-        ? await createCodexJwtFile(childEnv.LOBEHUB_JWT)
-        : undefined;
-    const handle = await spawnCliAgent(options, command, cwd, inputPlan, childEnv, codexJwtFile);
+    jwtEnv = await prepareRunJwtEnv(childEnv, options.env);
+    const handle = await spawnCliAgent(options, command, cwd, inputPlan, jwtEnv);
     if (systemPrompt) void handle.exit.then(systemPrompt.cleanup, systemPrompt.cleanup);
     return handle;
   } catch (error) {
-    await Promise.all([codexJwtFile?.cleanup(), systemPrompt?.cleanup()]);
+    await Promise.all([jwtEnv?.jwtFile?.cleanup(), systemPrompt?.cleanup()]);
     throw error;
   }
 };
@@ -449,15 +448,15 @@ interface CliInputPlan {
   stdin: Promise<string> | string;
 }
 
-/** One-shot JSONL CLI spawn; `spawnAgent` owns the Codex JWT file around it. */
+/** One-shot JSONL CLI spawn; `spawnAgent` owns the per-run JWT file around it. */
 const spawnCliAgent = async (
   options: SpawnAgentOptions,
   command: string,
   cwd: string,
   inputPlan: CliInputPlan,
-  childEnv: NodeJS.ProcessEnv,
-  codexJwtFile: CodexJwtFile | undefined,
+  jwtEnv: PreparedRunJwtEnv,
 ): Promise<SpawnAgentHandle> => {
+  const childEnv = jwtEnv.env;
   const claudeLiveInput =
     getHarnessRuntime(options.agentType).supportsLiveInput === true && options.liveInput === true;
   // Prompts need someone to answer them: the live stdin and a card bridge.
@@ -467,7 +466,12 @@ const spawnCliAgent = async (
   const args = getHarnessArgsBuilder(options.agentType)({
     configArgs:
       options.agentType === 'codex'
-        ? [...buildCodexLobeHubContextArgs(childEnv), ...(codexJwtFile?.args ?? [])]
+        ? [
+            ...buildCodexLobeHubContextArgs(childEnv),
+            ...(jwtEnv.jwtFilePath
+              ? buildCodexShellEnvSetArgs(LOBEHUB_JWT_FILE_ENV, jwtEnv.jwtFilePath)
+              : []),
+          ]
         : undefined,
     cwd,
     extraArgs: options.extraArgs ?? [],
@@ -574,8 +578,9 @@ const spawnCliAgent = async (
       });
     },
   );
-  if (codexJwtFile) {
-    const removeJwtFile = () => codexJwtFile.cleanup();
+  const runJwtFile = jwtEnv.jwtFile;
+  if (runJwtFile) {
+    const removeJwtFile = () => runJwtFile.cleanup();
     void exit.then(removeJwtFile, removeJwtFile);
   }
 

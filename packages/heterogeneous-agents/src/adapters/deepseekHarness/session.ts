@@ -18,6 +18,7 @@ import {
   detectInWslWhenMissing,
   detectValidatedCommandCandidates,
 } from '../../spawn/resolveCliCommand';
+import { prepareRunJwtEnv } from '../../spawn/runJwtFile';
 
 /**
  * DeepSeek Harness over the Agent Client Protocol.
@@ -402,56 +403,63 @@ export const spawnDshAcpSession = (options: SpawnDshAcpSessionOptions): DshAcpSe
     if (session) throw new Error('A DeepSeek Harness handle runs a single turn');
     if (disposed) return;
 
-    const queue: AgentStreamEvent[] = [];
-    let wake: (() => void) | undefined;
-    const notify = () => {
-      wake?.();
-      wake = undefined;
-    };
+    const jwtEnv = await prepareRunJwtEnv({ ...process.env, ...options.env }, options.env);
+    try {
+      if (disposed) return;
 
-    session = new DshAcpSession({
-      args: options.args ?? [],
-      clientVersion: options.clientVersion ?? '0.0.0',
-      commandPath: options.command ?? DSH_COMMAND,
-      cwd: options.cwd,
-      env: { ...process.env, ...options.env },
-      model: options.model,
-      onEvents: (events) => {
-        queue.push(...events);
-        notify();
-      },
-      onRawMessage: () => {},
-      onRuntimeStatus: () => {},
-      onSessionId: (sessionId) => options.onSessionId?.(sessionId),
-      onStderr: () => {},
-      operationId: options.operationId ?? '',
-      prompt: text,
-      resumeSessionId: options.resumeSessionId,
-      sessionId: options.resumeSessionId ?? '',
-    });
+      const queue: AgentStreamEvent[] = [];
+      let wake: (() => void) | undefined;
+      const notify = () => {
+        wake?.();
+        wake = undefined;
+      };
 
-    let settled = false;
-    let failure: unknown;
-    running = session.run().then(
-      () => {
-        settled = true;
-        notify();
-      },
-      (error) => {
-        settled = true;
-        failure = error;
-        notify();
-      },
-    );
-
-    while (true) {
-      while (queue.length > 0) yield queue.shift()!;
-      if (settled) break;
-      await new Promise<void>((resolve) => {
-        wake = resolve;
+      session = new DshAcpSession({
+        args: options.args ?? [],
+        clientVersion: options.clientVersion ?? '0.0.0',
+        commandPath: options.command ?? DSH_COMMAND,
+        cwd: options.cwd,
+        env: jwtEnv.env,
+        model: options.model,
+        onEvents: (events) => {
+          queue.push(...events);
+          notify();
+        },
+        onRawMessage: () => {},
+        onRuntimeStatus: () => {},
+        onSessionId: (sessionId) => options.onSessionId?.(sessionId),
+        onStderr: () => {},
+        operationId: options.operationId ?? '',
+        prompt: text,
+        resumeSessionId: options.resumeSessionId,
+        sessionId: options.resumeSessionId ?? '',
       });
+
+      let settled = false;
+      let failure: unknown;
+      running = session.run().then(
+        () => {
+          settled = true;
+          notify();
+        },
+        (error) => {
+          settled = true;
+          failure = error;
+          notify();
+        },
+      );
+
+      while (true) {
+        while (queue.length > 0) yield queue.shift()!;
+        if (settled) break;
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+        });
+      }
+      if (failure && !disposed) throw failure;
+    } finally {
+      await jwtEnv.jwtFile?.cleanup();
     }
-    if (failure && !disposed) throw failure;
   }
 
   return {

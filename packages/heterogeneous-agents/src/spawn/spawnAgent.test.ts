@@ -347,7 +347,7 @@ describe('spawnAgent', () => {
     execFileMock.mockReset();
     // ACP sessions read `process.platform` directly; pin it so signal tests skip win32 taskkill.
     Object.defineProperty(process, 'platform', { configurable: true, value: 'linux' });
-    vi.stubEnv('LOBEHUB_JWT', ''); // a host token would land in a never-cleaned Codex JWT file
+    vi.stubEnv('LOBEHUB_JWT', ''); // a host token would land in a per-run JWT file
     detectHeterogeneousCliCommandMock.mockResolvedValue({ available: true, path: 'traecli' });
   });
 

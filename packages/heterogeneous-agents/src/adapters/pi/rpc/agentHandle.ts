@@ -5,6 +5,7 @@ import type { AgentStreamEvent } from '@lobechat/agent-gateway-client';
 import type { AgentPromptInput } from '../../../protocol';
 import type { UploadHeterogeneousImage } from '../../../spawn/agentStreamPipeline';
 import { normalizeImage } from '../../../spawn/input/normalizeImage';
+import { prepareRunJwtEnvSync } from '../../../spawn/runJwtFile';
 import type { PiRpcImage } from './protocol';
 import { PiRpcSession } from './session';
 
@@ -125,85 +126,98 @@ export const toPiRpcPrompt = async (
 export const createPiRpcAgentHandle = async (
   options: PiRpcAgentHandleOptions,
 ): Promise<PiRpcAgentHandle> => {
-  const queue = createEventQueue();
-  const stderr = new PassThrough();
-  let nativeSessionId: string | undefined;
-  let runStarted = false;
-  let cancelledSignal: NodeJS.Signals | undefined;
+  // Prepare the per-run JWT file synchronously so `PiRpcSession` construction
+  // and `onStartupControl` still happen before the eager `session.start()` await.
+  const jwtEnv = prepareRunJwtEnvSync(options.env);
+  let exitOwned = false;
+  try {
+    const queue = createEventQueue();
+    const stderr = new PassThrough();
+    let nativeSessionId: string | undefined;
+    let runStarted = false;
+    let cancelledSignal: NodeJS.Signals | undefined;
 
-  const sessionOptions = {
-    args: options.args,
-    commandPath: options.commandPath,
-    cwd: options.cwd,
-    detached: options.detached,
-    env: options.env,
-    operationId: options.operationId,
-    resumeSessionId: options.resumeSessionId,
-    sessionId: options.operationId,
-    uploadImage: options.uploadImage,
-    onEvents: (events: AgentStreamEvent[]) => queue.push(events),
-    onRawStdout: options.onRawStdout,
-    onRuntimeStatus: () => {
-      /* no-op — the CLI surfaces state via events */
-    },
-    onSessionId: (id: string) => {
-      nativeSessionId = id;
-    },
-    onStderr: (data: string) => {
-      stderr.write(data);
-    },
-  };
-  const session = new PiRpcSession(sessionOptions);
+    const sessionOptions = {
+      args: options.args,
+      commandPath: options.commandPath,
+      cwd: options.cwd,
+      detached: options.detached,
+      env: jwtEnv.env,
+      operationId: options.operationId,
+      resumeSessionId: options.resumeSessionId,
+      sessionId: options.operationId,
+      uploadImage: options.uploadImage,
+      onEvents: (events: AgentStreamEvent[]) => queue.push(events),
+      onRawStdout: options.onRawStdout,
+      onRuntimeStatus: () => {
+        /* no-op — the CLI surfaces state via events */
+      },
+      onSessionId: (id: string) => {
+        nativeSessionId = id;
+      },
+      onStderr: (data: string) => {
+        stderr.write(data);
+      },
+    };
+    const session = new PiRpcSession(sessionOptions);
 
-  const cancel = async (signal: NodeJS.Signals) => {
-    cancelledSignal = signal;
-    if (signal === 'SIGKILL') {
-      await session.close({ force: true });
-    } else if (signal === 'SIGTERM' || !runStarted) {
-      await session.close();
-    } else {
-      await session.abort();
-    }
-  };
-  options.onStartupControl?.({ cancel });
+    const cancel = async (signal: NodeJS.Signals) => {
+      cancelledSignal = signal;
+      if (signal === 'SIGKILL') {
+        await session.close({ force: true });
+      } else if (signal === 'SIGTERM' || !runStarted) {
+        await session.close();
+      } else {
+        await session.abort();
+      }
+    };
+    options.onStartupControl?.({ cancel });
 
-  // Eager spawn + handshake: a missing/broken pi install rejects here so the
-  // CLI's existing spawn-failure classification runs.
-  await session.start();
+    // Eager spawn + handshake: a missing/broken pi install rejects here so the
+    // CLI's existing spawn-failure classification runs.
+    await session.start();
 
-  runStarted = true;
-  const exit = session
-    .run(options.prompt)
-    .then(() => {
-      queue.close();
-      stderr.end();
-      return cancelledSignal
-        ? { code: null, signal: cancelledSignal }
-        : { code: 0, signal: null as NodeJS.Signals | null };
-    })
-    .catch((error) => {
-      queue.close();
-      stderr.end(`${error instanceof Error ? error.message : String(error)}\n`);
-      return cancelledSignal
-        ? { code: null, signal: cancelledSignal }
-        : { code: 1, signal: null as NodeJS.Signals | null };
-    });
+    runStarted = true;
+    const exit = session
+      .run(options.prompt)
+      .then(() => {
+        queue.close();
+        stderr.end();
+        return cancelledSignal
+          ? { code: null, signal: cancelledSignal }
+          : { code: 0, signal: null as NodeJS.Signals | null };
+      })
+      .catch((error) => {
+        queue.close();
+        stderr.end(`${error instanceof Error ? error.message : String(error)}\n`);
+        return cancelledSignal
+          ? { code: null, signal: cancelledSignal }
+          : { code: 1, signal: null as NodeJS.Signals | null };
+      })
+      .finally(() => {
+        void jwtEnv.jwtFile?.cleanup();
+      });
+    exitOwned = true;
 
-  const signalSession = (signal?: NodeJS.Signals) => {
-    void cancel(signal ?? 'SIGINT').catch(() => {
-      /* legacy synchronous handle contract is best-effort */
-    });
-  };
+    const signalSession = (signal?: NodeJS.Signals) => {
+      void cancel(signal ?? 'SIGINT').catch(() => {
+        /* legacy synchronous handle contract is best-effort */
+      });
+    };
 
-  return {
-    events: queue,
-    exit,
-    interrupt: signalSession,
-    kill: signalSession,
-    pid: session.pid,
-    get sessionId() {
-      return nativeSessionId;
-    },
-    stderr,
-  };
+    return {
+      events: queue,
+      exit,
+      interrupt: signalSession,
+      kill: signalSession,
+      pid: session.pid,
+      get sessionId() {
+        return nativeSessionId;
+      },
+      stderr,
+    };
+  } catch (error) {
+    if (!exitOwned) await jwtEnv.jwtFile?.cleanup();
+    throw error;
+  }
 };

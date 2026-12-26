@@ -13,9 +13,10 @@ import {
   readExternalAgentReply,
 } from '@lobechat/heterogeneous-agents';
 import { findOperationProcessGroups } from '@lobechat/heterogeneous-agents/heteroExecProcess';
-import type {
-  HeterogeneousAgentCancellationResult,
-  HeterogeneousAgentCancellationSignal,
+import {
+  type HeterogeneousAgentCancellationResult,
+  type HeterogeneousAgentCancellationSignal,
+  stripInheritedRunIdentity,
 } from '@lobechat/heterogeneous-agents/protocol';
 import { resolveExternalAgent } from '@lobechat/heterogeneous-agents/scanHost';
 import { waitForExternalAgentPid } from '@lobechat/heterogeneous-agents/startedPid';
@@ -292,17 +293,10 @@ export async function runHeteroTask(params: RunHeteroTaskParams): Promise<string
     workspaceId,
   } = params;
   const workDir = cwd || process.cwd();
-  // A connector may run inside another agent's conversation. Never reuse that identity.
-  const inheritedEnv = { ...process.env };
-  for (const key of [
-    'LOBEHUB_AGENT_ID',
-    'LOBEHUB_JWT',
-    'LOBEHUB_ASSISTANT_MESSAGE_ID',
-    'LOBEHUB_TASK_ID',
-    'LOBEHUB_WORKSPACE_ID',
-  ]) {
-    delete inheritedEnv[key];
-  }
+  // A connector may run inside another agent's conversation. Never reuse that identity
+  // or its renewable JWT file.
+  const inheritedEnv = stripInheritedRunIdentity(process.env);
+  delete inheritedEnv.LOBEHUB_JWT;
   // Propagate workspace scope into the spawned child so its own `lh notify`
   // invocations (and any grandchildren it shells out) inherit the same scope
   // via getTrpcClient → resolveWorkspaceId.

@@ -7,6 +7,8 @@ import { PassThrough } from 'node:stream';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { refreshRunJwtFiles, RUN_JWT_DIR_PREFIX } from './runJwtFile';
+
 const spawnCalls: Array<{ args: string[]; command: string; options: any }> = [];
 let nextFakeProc: any = null;
 
@@ -156,7 +158,7 @@ describe('spawnAgent codex shell environment', () => {
     nextFakeProc = null;
     const { spawnAgent } = await import('./spawnAgent');
     const listJwtDirs = async () =>
-      (await readdir(os.tmpdir())).filter((name) => name.startsWith('lobehub-codex-'));
+      (await readdir(os.tmpdir())).filter((name) => name.startsWith(RUN_JWT_DIR_PREFIX));
     const before = new Set(await listJwtDirs());
 
     await expect(
@@ -171,7 +173,7 @@ describe('spawnAgent codex shell environment', () => {
     expect((await listJwtDirs()).filter((name) => !before.has(name))).toEqual([]);
   });
 
-  it('leaves other agent types untouched', async () => {
+  it('gives Claude Code a renewable per-run JWT file without Codex shell policy args', async () => {
     const held = createHeldProc();
     nextFakeProc = held.proc;
     const { spawnAgent } = await import('./spawnAgent');
@@ -183,11 +185,71 @@ describe('spawnAgent codex shell environment', () => {
       prompt: 'hello',
     });
     expect(spawnCalls[0].args.join('\n')).not.toContain('shell_environment_policy');
+    const jwtPath = spawnCalls[0].options.env.LOBEHUB_JWT_FILE as string | undefined;
+    expect(jwtPath).toBeDefined();
+    expect(await readFile(jwtPath!, 'utf8')).toBe(RUN_ENV.LOBEHUB_JWT);
+    expect((await stat(jwtPath!)).mode & 0o777).toBe(0o600);
+
+    // Operation token renewal updates the live file while the child is still running.
+    await refreshRunJwtFiles('renewed.operation.jwt');
+    expect(await readFile(jwtPath!, 'utf8')).toBe('renewed.operation.jwt');
 
     held.finish();
     for await (const _ of handle.events) {
       // drain
     }
     await handle.exit;
+    await vi.waitFor(async () => {
+      await expect(stat(path.dirname(jwtPath!))).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+  });
+
+  it('preserves a caller-supplied LOBEHUB_JWT_FILE and leaves it intact on exit', async () => {
+    const held = createHeldProc();
+    nextFakeProc = held.proc;
+    const { spawnAgent } = await import('./spawnAgent');
+    const desktopJwtPath = path.join(codexHome, 'desktop-jwt');
+
+    const handle = await spawnAgent({
+      agentType: 'claude-code',
+      env: { ...RUN_ENV, LOBEHUB_JWT_FILE: desktopJwtPath },
+      operationId: 'op_1',
+      prompt: 'hello',
+    });
+    expect(spawnCalls[0].options.env.LOBEHUB_JWT_FILE).toBe(desktopJwtPath);
+
+    held.finish();
+    for await (const _ of handle.events) {
+      // drain
+    }
+    await handle.exit;
+  });
+
+  it('gives ACP agents a renewable per-run JWT file and removes it on exit', async () => {
+    const held = createHeldProc();
+    nextFakeProc = held.proc;
+    const { spawnAgent } = await import('./spawnAgent');
+
+    const handle = await spawnAgent({
+      agentType: 'cursor',
+      env: RUN_ENV,
+      operationId: 'op_1',
+      prompt: 'hello',
+    });
+    await vi.waitFor(() => expect(spawnCalls).toHaveLength(1));
+    const jwtPath = spawnCalls[0].options.env.LOBEHUB_JWT_FILE as string | undefined;
+    expect(jwtPath).toBeDefined();
+    expect(await readFile(jwtPath!, 'utf8')).toBe(RUN_ENV.LOBEHUB_JWT);
+    expect((await stat(jwtPath!)).mode & 0o777).toBe(0o600);
+
+    await refreshRunJwtFiles('renewed.acp.jwt');
+    expect(await readFile(jwtPath!, 'utf8')).toBe('renewed.acp.jwt');
+
+    held.finish();
+    held.proc.emit('close', 0, null);
+    await handle.exit;
+    await vi.waitFor(async () => {
+      await expect(stat(path.dirname(jwtPath!))).rejects.toMatchObject({ code: 'ENOENT' });
+    });
   });
 });

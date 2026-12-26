@@ -121,6 +121,11 @@ describe('createCodexAgentHandle', () => {
     expect(JSON.stringify(config)).not.toContain('secret-jwt');
     const jwtPath = config['shell_environment_policy.set.LOBEHUB_JWT_FILE'] as string;
     expect(readFileSync(jwtPath, 'utf8')).toBe('secret-jwt');
+    expect(mocks.clientOptions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        env: expect.objectContaining({ LOBEHUB_JWT_FILE: jwtPath }),
+      }),
+    );
 
     await handle.exit;
     await vi.waitFor(() => expect(existsSync(jwtPath)).toBe(false));

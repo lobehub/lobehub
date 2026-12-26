@@ -16,6 +16,7 @@ import { TraeAcpSession } from '../../adapters/trae/session';
 import { resolveHeterogeneousAgentCommand } from '../../config';
 import { isPathLikeCommand } from '../../spawn/cliSpawn';
 import { getHeterogeneousAgentSpawnEnv } from '../../spawn/presetEnv';
+import { prepareRunJwtEnv, type RunJwtFile } from '../../spawn/runJwtFile';
 import type { SpawnAgentHandle, SpawnAgentOptions } from '../../spawn/spawnAgent';
 import { assertSpawnableWorkingDirectory } from '../../spawn/workingDirectory';
 import { buildTraeAcpPrompt } from './prompt';
@@ -143,31 +144,48 @@ interface AcpSpawnSession {
   supportsSteerImages?: boolean;
 }
 
+const attachRunJwtCleanup = (
+  handle: SpawnAgentHandle,
+  jwtFile: RunJwtFile | undefined,
+): SpawnAgentHandle => {
+  if (jwtFile) {
+    const removeJwtFile = () => {
+      void jwtFile.cleanup();
+    };
+    void handle.exit.then(removeJwtFile, removeJwtFile);
+  }
+  return handle;
+};
+
 const createAcpSpawnHandle = (
   bridge: ReturnType<typeof createAcpSpawnBridge>,
   session: AcpSpawnSession,
   getSessionId: () => string | undefined = () => session.sessionId,
   extra: Pick<SpawnAgentHandle, 'sendUserMessage' | 'steerCapabilities'> = {},
+  jwtFile?: RunJwtFile,
 ): SpawnAgentHandle => {
   const { exit, interrupt, kill } = bridge.attach(session);
 
-  return {
-    ...extra,
-    events: bridge.events,
-    exit,
-    interrupt,
-    kill,
-    get pid() {
-      return session.pid;
+  return attachRunJwtCleanup(
+    {
+      ...extra,
+      events: bridge.events,
+      exit,
+      interrupt,
+      kill,
+      get pid() {
+        return session.pid;
+      },
+      get sessionId() {
+        return getSessionId();
+      },
+      stderr: bridge.stderr,
+      get supportsSteerImageAttachments() {
+        return session.supportsSteerImages || undefined;
+      },
     },
-    get sessionId() {
-      return getSessionId();
-    },
-    stderr: bridge.stderr,
-    get supportsSteerImageAttachments() {
-      return session.supportsSteerImages || undefined;
-    },
-  };
+    jwtFile,
+  );
 };
 
 /**
@@ -180,37 +198,52 @@ export const spawnAntigravityAcpAgent = async (
   cwd: string,
 ): Promise<SpawnAgentHandle> => {
   const prompt = await buildAntigravityAcpPrompt(options.prompt, options.inputOptions);
-  const bridge = createAcpSpawnBridge();
-  const ready = Promise.withResolvers<false | { acceptsImages: boolean }>();
-  const session = new AntigravityAcpSession({
-    args: options.extraArgs ?? [],
-    askUserBridge: options.askUserBridge,
-    clientVersion: 'lobehub-cli',
-    commandPath: command,
-    cwd,
-    detached: options.detached,
-    env: getHeterogeneousAgentSpawnEnv('antigravity', options.env, process.env),
-    onEvents: bridge.onEvents,
-    onRawMessage: teeAcpRawStdout(options.onRawStdout),
-    onRuntimeStatus: ({ state }) => {
-      if (state === 'running') ready.resolve({ acceptsImages: session.supportsSteerImages });
-      if (state === 'error' || state === 'closed') ready.resolve(false);
-    },
-    onSessionId: () => {},
-    onStderr: bridge.onStderr,
-    operationId: options.operationId,
-    prompt,
-    resumeSessionId: options.resumeSessionId,
-    sessionId: options.operationId,
-  });
-  return createAcpSpawnHandle(bridge, session, undefined, {
-    sendUserMessage: async (followUp, sendOptions) => {
-      if (!sendOptions?.uuid) return false;
-      const blocks = await buildAntigravityAcpPrompt(followUp, options.inputOptions);
-      return session.steer(blocks, sendOptions.uuid);
-    },
-    steerCapabilities: ready.promise,
-  });
+  const jwtEnv = await prepareRunJwtEnv(
+    getHeterogeneousAgentSpawnEnv('antigravity', options.env, process.env),
+    options.env,
+  );
+  try {
+    const bridge = createAcpSpawnBridge();
+    const ready = Promise.withResolvers<false | { acceptsImages: boolean }>();
+    const session = new AntigravityAcpSession({
+      args: options.extraArgs ?? [],
+      askUserBridge: options.askUserBridge,
+      clientVersion: 'lobehub-cli',
+      commandPath: command,
+      cwd,
+      detached: options.detached,
+      env: jwtEnv.env,
+      onEvents: bridge.onEvents,
+      onRawMessage: teeAcpRawStdout(options.onRawStdout),
+      onRuntimeStatus: ({ state }) => {
+        if (state === 'running') ready.resolve({ acceptsImages: session.supportsSteerImages });
+        if (state === 'error' || state === 'closed') ready.resolve(false);
+      },
+      onSessionId: () => {},
+      onStderr: bridge.onStderr,
+      operationId: options.operationId,
+      prompt,
+      resumeSessionId: options.resumeSessionId,
+      sessionId: options.operationId,
+    });
+    return createAcpSpawnHandle(
+      bridge,
+      session,
+      undefined,
+      {
+        sendUserMessage: async (followUp, sendOptions) => {
+          if (!sendOptions?.uuid) return false;
+          const blocks = await buildAntigravityAcpPrompt(followUp, options.inputOptions);
+          return session.steer(blocks, sendOptions.uuid);
+        },
+        steerCapabilities: ready.promise,
+      },
+      jwtEnv.jwtFile,
+    );
+  } catch (error) {
+    await jwtEnv.jwtFile?.cleanup();
+    throw error;
+  }
 };
 
 export const spawnGrokAcpAgent = async (
@@ -219,25 +252,31 @@ export const spawnGrokAcpAgent = async (
   cwd: string,
 ): Promise<SpawnAgentHandle> => {
   const prompt = await buildGrokAcpPrompt(options.prompt, options.inputOptions);
-  const bridge = createAcpSpawnBridge();
-  const session = new GrokAcpSession({
-    args: options.extraArgs ?? [],
-    clientVersion: 'lobehub-cli',
-    commandPath: command,
-    cwd,
-    detached: options.detached,
-    env: { ...process.env, ...options.env },
-    onEvents: bridge.onEvents,
-    onRawMessage: teeAcpRawStdout(options.onRawStdout),
-    onRuntimeStatus: () => {},
-    onSessionId: () => {},
-    onStderr: bridge.onStderr,
-    operationId: options.operationId,
-    prompt,
-    resumeSessionId: options.resumeSessionId,
-    sessionId: options.operationId,
-  });
-  return createAcpSpawnHandle(bridge, session);
+  const jwtEnv = await prepareRunJwtEnv({ ...process.env, ...options.env }, options.env);
+  try {
+    const bridge = createAcpSpawnBridge();
+    const session = new GrokAcpSession({
+      args: options.extraArgs ?? [],
+      clientVersion: 'lobehub-cli',
+      commandPath: command,
+      cwd,
+      detached: options.detached,
+      env: jwtEnv.env,
+      onEvents: bridge.onEvents,
+      onRawMessage: teeAcpRawStdout(options.onRawStdout),
+      onRuntimeStatus: () => {},
+      onSessionId: () => {},
+      onStderr: bridge.onStderr,
+      operationId: options.operationId,
+      prompt,
+      resumeSessionId: options.resumeSessionId,
+      sessionId: options.operationId,
+    });
+    return createAcpSpawnHandle(bridge, session, undefined, {}, jwtEnv.jwtFile);
+  } catch (error) {
+    await jwtEnv.jwtFile?.cleanup();
+    throw error;
+  }
 };
 
 export const spawnCursorAcpAgent = async (
@@ -246,26 +285,32 @@ export const spawnCursorAcpAgent = async (
   cwd: string,
 ): Promise<SpawnAgentHandle> => {
   const prompt = buildCursorAcpPrompt(options.prompt);
-  const bridge = createAcpSpawnBridge();
-  const session = new CursorAcpSession({
-    args: options.extraArgs ?? [],
-    askUserBridge: options.askUserBridge,
-    clientVersion: 'lobehub-cli',
-    commandPath: command,
-    cwd,
-    detached: options.detached,
-    env: { ...process.env, ...options.env },
-    onEvents: bridge.onEvents,
-    onRawMessage: teeAcpRawStdout(options.onRawStdout),
-    onRuntimeStatus: () => {},
-    onSessionId: () => {},
-    onStderr: bridge.onStderr,
-    operationId: options.operationId,
-    prompt,
-    resumeSessionId: options.resumeSessionId,
-    sessionId: options.operationId,
-  });
-  return createAcpSpawnHandle(bridge, session);
+  const jwtEnv = await prepareRunJwtEnv({ ...process.env, ...options.env }, options.env);
+  try {
+    const bridge = createAcpSpawnBridge();
+    const session = new CursorAcpSession({
+      args: options.extraArgs ?? [],
+      askUserBridge: options.askUserBridge,
+      clientVersion: 'lobehub-cli',
+      commandPath: command,
+      cwd,
+      detached: options.detached,
+      env: jwtEnv.env,
+      onEvents: bridge.onEvents,
+      onRawMessage: teeAcpRawStdout(options.onRawStdout),
+      onRuntimeStatus: () => {},
+      onSessionId: () => {},
+      onStderr: bridge.onStderr,
+      operationId: options.operationId,
+      prompt,
+      resumeSessionId: options.resumeSessionId,
+      sessionId: options.operationId,
+    });
+    return createAcpSpawnHandle(bridge, session, undefined, {}, jwtEnv.jwtFile);
+  } catch (error) {
+    await jwtEnv.jwtFile?.cleanup();
+    throw error;
+  }
 };
 
 export const spawnDroidAcpAgent = async (
@@ -274,40 +319,32 @@ export const spawnDroidAcpAgent = async (
   cwd: string,
 ): Promise<SpawnAgentHandle> => {
   const prompt = await buildDroidAcpPrompt(options.prompt, options.inputOptions);
-  const bridge = createAcpSpawnBridge();
-  const session = new DroidAcpSession({
-    args: options.extraArgs ?? [],
-    askUserBridge: options.askUserBridge,
-    clientVersion: 'lobehub-cli',
-    commandPath: command,
-    cwd,
-    env: { ...process.env, ...options.env },
-    initialModel: options.initialModel,
-    onEvents: bridge.onEvents,
-    onRawMessage: teeAcpRawStdout(options.onRawStdout),
-    onRuntimeStatus: () => {},
-    onSessionId: () => {},
-    onStderr: bridge.onStderr,
-    operationId: options.operationId,
-    prompt,
-    resumeSessionId: options.resumeSessionId,
-    sessionId: options.operationId,
-  });
-  const { exit, interrupt, kill } = bridge.attach(session);
-
-  return {
-    events: bridge.events,
-    exit,
-    interrupt,
-    kill,
-    get pid() {
-      return session.pid;
-    },
-    get sessionId() {
-      return session.nativeSessionId;
-    },
-    stderr: bridge.stderr,
-  };
+  const jwtEnv = await prepareRunJwtEnv({ ...process.env, ...options.env }, options.env);
+  try {
+    const bridge = createAcpSpawnBridge();
+    const session = new DroidAcpSession({
+      args: options.extraArgs ?? [],
+      askUserBridge: options.askUserBridge,
+      clientVersion: 'lobehub-cli',
+      commandPath: command,
+      cwd,
+      env: jwtEnv.env,
+      initialModel: options.initialModel,
+      onEvents: bridge.onEvents,
+      onRawMessage: teeAcpRawStdout(options.onRawStdout),
+      onRuntimeStatus: () => {},
+      onSessionId: () => {},
+      onStderr: bridge.onStderr,
+      operationId: options.operationId,
+      prompt,
+      resumeSessionId: options.resumeSessionId,
+      sessionId: options.operationId,
+    });
+    return createAcpSpawnHandle(bridge, session, () => session.nativeSessionId, {}, jwtEnv.jwtFile);
+  } catch (error) {
+    await jwtEnv.jwtFile?.cleanup();
+    throw error;
+  }
 };
 
 export const spawnDevinAcpAgent = async (
@@ -316,41 +353,53 @@ export const spawnDevinAcpAgent = async (
   cwd: string,
 ): Promise<SpawnAgentHandle> => {
   const prompt = await buildDevinAcpPrompt(options.prompt, options.inputOptions);
-  const bridge = createAcpSpawnBridge();
-  const ready = Promise.withResolvers<false | { acceptsImages: boolean }>();
-  const session = new DevinAcpSession({
-    args: options.extraArgs ?? [],
-    askUserBridge: options.askUserBridge,
-    clientVersion: 'lobehub-cli',
-    commandPath: command,
-    cwd,
-    detached: options.detached,
-    env: { ...process.env, ...options.env },
-    initialModel: options.initialModel,
-    onEvents: bridge.onEvents,
-    onRawMessage: teeAcpRawStdout(options.onRawStdout),
-    onRuntimeStatus: ({ state }) => {
-      if (state === 'running') ready.resolve(session.supportsSteer && { acceptsImages: false });
-      if (state === 'closed') ready.resolve(false);
-    },
-    onSessionId: () => {},
-    onStderr: bridge.onStderr,
-    operationId: options.operationId,
-    prompt,
-    resumeSessionId: options.resumeSessionId,
-    sessionId: options.operationId,
-  });
-  return createAcpSpawnHandle(bridge, session, undefined, {
-    sendUserMessage: async (followUp, sendOptions) => {
-      if (
-        !sendOptions?.uuid ||
-        (Array.isArray(followUp) && followUp.some((block) => block.type !== 'text'))
-      )
-        return false;
-      return session.steer(await buildDevinAcpPrompt(followUp), sendOptions.uuid);
-    },
-    steerCapabilities: ready.promise,
-  });
+  const jwtEnv = await prepareRunJwtEnv({ ...process.env, ...options.env }, options.env);
+  try {
+    const bridge = createAcpSpawnBridge();
+    const ready = Promise.withResolvers<false | { acceptsImages: boolean }>();
+    const session = new DevinAcpSession({
+      args: options.extraArgs ?? [],
+      askUserBridge: options.askUserBridge,
+      clientVersion: 'lobehub-cli',
+      commandPath: command,
+      cwd,
+      detached: options.detached,
+      env: jwtEnv.env,
+      initialModel: options.initialModel,
+      onEvents: bridge.onEvents,
+      onRawMessage: teeAcpRawStdout(options.onRawStdout),
+      onRuntimeStatus: ({ state }) => {
+        if (state === 'running') ready.resolve(session.supportsSteer && { acceptsImages: false });
+        if (state === 'closed') ready.resolve(false);
+      },
+      onSessionId: () => {},
+      onStderr: bridge.onStderr,
+      operationId: options.operationId,
+      prompt,
+      resumeSessionId: options.resumeSessionId,
+      sessionId: options.operationId,
+    });
+    return createAcpSpawnHandle(
+      bridge,
+      session,
+      undefined,
+      {
+        sendUserMessage: async (followUp, sendOptions) => {
+          if (
+            !sendOptions?.uuid ||
+            (Array.isArray(followUp) && followUp.some((block) => block.type !== 'text'))
+          )
+            return false;
+          return session.steer(await buildDevinAcpPrompt(followUp), sendOptions.uuid);
+        },
+        steerCapabilities: ready.promise,
+      },
+      jwtEnv.jwtFile,
+    );
+  } catch (error) {
+    await jwtEnv.jwtFile?.cleanup();
+    throw error;
+  }
 };
 
 export const spawnCopilotAcpAgent = async (
@@ -359,27 +408,33 @@ export const spawnCopilotAcpAgent = async (
   cwd: string,
 ): Promise<SpawnAgentHandle> => {
   const prompt = await buildCopilotAcpPrompt(options.prompt, options.inputOptions);
-  const bridge = createAcpSpawnBridge();
-  const session = new CopilotAcpSession({
-    args: options.extraArgs ?? [],
-    askUserBridge: options.askUserBridge,
-    clientVersion: 'lobehub-cli',
-    commandPath: command,
-    cwd,
-    detached: options.detached,
-    env: { ...process.env, ...options.env },
-    initialModel: options.initialModel,
-    onEvents: bridge.onEvents,
-    onRawMessage: teeAcpRawStdout(options.onRawStdout),
-    onRuntimeStatus: () => {},
-    onSessionId: () => {},
-    onStderr: bridge.onStderr,
-    operationId: options.operationId,
-    prompt,
-    resumeSessionId: options.resumeSessionId,
-    sessionId: options.operationId,
-  });
-  return createAcpSpawnHandle(bridge, session);
+  const jwtEnv = await prepareRunJwtEnv({ ...process.env, ...options.env }, options.env);
+  try {
+    const bridge = createAcpSpawnBridge();
+    const session = new CopilotAcpSession({
+      args: options.extraArgs ?? [],
+      askUserBridge: options.askUserBridge,
+      clientVersion: 'lobehub-cli',
+      commandPath: command,
+      cwd,
+      detached: options.detached,
+      env: jwtEnv.env,
+      initialModel: options.initialModel,
+      onEvents: bridge.onEvents,
+      onRawMessage: teeAcpRawStdout(options.onRawStdout),
+      onRuntimeStatus: () => {},
+      onSessionId: () => {},
+      onStderr: bridge.onStderr,
+      operationId: options.operationId,
+      prompt,
+      resumeSessionId: options.resumeSessionId,
+      sessionId: options.operationId,
+    });
+    return createAcpSpawnHandle(bridge, session, undefined, {}, jwtEnv.jwtFile);
+  } catch (error) {
+    await jwtEnv.jwtFile?.cleanup();
+    throw error;
+  }
 };
 
 /** Spawn TRAE's bidirectional ACP runtime behind the ordinary SpawnAgentHandle contract. */
@@ -399,27 +454,36 @@ export const spawnTraeAcpAgent = async (options: SpawnAgentOptions): Promise<Spa
   }
 
   const prompt = await buildTraeAcpPrompt(options.prompt, options.inputOptions);
-  const bridge = createAcpSpawnBridge();
-  const session = new TraeAcpSession({
-    args: options.extraArgs ?? [],
-    clientVersion: '1.0.0',
-    commandPath: commandStatus.path,
-    cwd,
-    detached: options.detached,
-    env: {
+  const jwtEnv = await prepareRunJwtEnv(
+    {
       ...childEnv,
       ...(commandStatus.resolvedPathEnv ? { PATH: commandStatus.resolvedPathEnv } : {}),
     },
-    initialModel: options.initialModel,
-    onEvents: bridge.onEvents,
-    onRawMessage: teeAcpRawStdout(options.onRawStdout),
-    onRuntimeStatus: () => {},
-    onSessionId: () => {},
-    onStderr: bridge.onStderr,
-    operationId: options.operationId,
-    prompt,
-    resumeSessionId: options.resumeSessionId,
-    sessionId: options.operationId,
-  });
-  return createAcpSpawnHandle(bridge, session, () => session.nativeSessionId);
+    options.env,
+  );
+  try {
+    const bridge = createAcpSpawnBridge();
+    const session = new TraeAcpSession({
+      args: options.extraArgs ?? [],
+      clientVersion: '1.0.0',
+      commandPath: commandStatus.path,
+      cwd,
+      detached: options.detached,
+      env: jwtEnv.env,
+      initialModel: options.initialModel,
+      onEvents: bridge.onEvents,
+      onRawMessage: teeAcpRawStdout(options.onRawStdout),
+      onRuntimeStatus: () => {},
+      onSessionId: () => {},
+      onStderr: bridge.onStderr,
+      operationId: options.operationId,
+      prompt,
+      resumeSessionId: options.resumeSessionId,
+      sessionId: options.operationId,
+    });
+    return createAcpSpawnHandle(bridge, session, () => session.nativeSessionId, {}, jwtEnv.jwtFile);
+  } catch (error) {
+    await jwtEnv.jwtFile?.cleanup();
+    throw error;
+  }
 };
