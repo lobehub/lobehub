@@ -2,6 +2,7 @@ import { Checkbox, ChipSelect, Flexbox, Select, Text } from '@lobehub/ui';
 import { Form } from '@lobehub/ui/form';
 import {
   type AiModelReasoningEffortSettings,
+  normalizeReasoningEffortSettings,
   REASONING_EFFORT_LEVELS,
   type ReasoningEffortLevel,
 } from 'model-bank/aiModel';
@@ -18,8 +19,7 @@ const LevelLabel = ({ level }: { level: ReasoningEffortLevel }) => {
   const { t } = useTranslation('chat');
   const label = t(`reasoningEffort.levels.${level}`);
 
-  // The API value tells `none` and `no_think` apart (both read "Off"). It is
-  // left out when it only repeats the label.
+  // The API value is left out when it only repeats the label.
   if (label.toLowerCase() === level) return label;
 
   return (
@@ -53,9 +53,10 @@ interface ReasoningEffortSettingsFieldProps {
  * Renders its own form rows, so mount it in a `bare` field.
  */
 const ReasoningEffortSettingsField = memo<ReasoningEffortSettingsFieldProps>(
-  ({ disabled, onChange, value }) => {
+  ({ disabled, onChange, value: savedValue }) => {
     const { t } = useTranslation('modelProvider');
     const id = useId();
+    const value = normalizeReasoningEffortSettings(savedValue);
 
     return (
       <>

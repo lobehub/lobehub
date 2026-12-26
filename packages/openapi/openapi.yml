@@ -8348,7 +8348,6 @@ components:
           type: string
           enum:
             - none
-            - no_think
             - minimal
             - low
             - medium
@@ -65175,7 +65174,6 @@ paths:
                   type: string
                   enum:
                     - none
-                    - no_think
                     - minimal
                     - low
                     - medium
@@ -81964,7 +81962,6 @@ paths:
                   type: string
                   enum:
                     - none
-                    - no_think
                     - minimal
                     - low
                     - medium

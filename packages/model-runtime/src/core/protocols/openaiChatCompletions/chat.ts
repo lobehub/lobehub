@@ -2,6 +2,7 @@ import type debug from 'debug';
 import type OpenAI from 'openai';
 import type { Stream } from 'openai/streaming';
 
+import { toWireReasoningEffort } from '../../../providers/hunyuan/modelId';
 import type { ChatMethodOptions, ChatStreamPayload } from '../../../types';
 import { respondJsonAfterStream } from '../../../utils/consumeStream';
 import { debugPayload, debugResponse, debugStream } from '../../../utils/debugStream';
@@ -136,6 +137,9 @@ export const chatViaChatCompletions = async (
     const { apiMode: _, preserveThinking: _pt, ...cleanedPayload } = postPayload as any;
     const finalPayload = {
       ...cleanedPayload,
+      ...(cleanedPayload.reasoning_effort && {
+        reasoning_effort: toWireReasoningEffort(requestModel, cleanedPayload.reasoning_effort),
+      }),
       messages,
       ...(factory.chatCompletion?.noUserId ? {} : { user: options?.user }),
       ...runtime.resolvePromptCacheKeyParams(
