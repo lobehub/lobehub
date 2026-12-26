@@ -1,5 +1,4 @@
 import type { ChannelMemberActorType } from './channel';
-import type { UIChatMessage } from './message/ui/chat';
 
 /** The member who asked for a Channel run: a person, or another Agent. */
 export interface ChannelRunTopicRequester {
@@ -45,13 +44,3 @@ export type ChannelRunTopicSource = Pick<
   ChannelRunTopic,
   'channel' | 'forGuest' | 'preview' | 'requester' | 'thread'
 >;
-
-/**
- * A Channel run topic with its transcript, read-only. Only released clients still read it: runs
- * now open as regular conversations.
- */
-export interface ChannelRunTopicDetail {
-  /** Requests carry the requester as their sender. */
-  messages: UIChatMessage[];
-  topic: ChannelRunTopic & { agentId: string };
-}
