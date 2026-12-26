@@ -88,14 +88,15 @@ const ConsentClient = memo<ClientProps>(
             uid={uid}
             onSwitch={() => setIsSwitching(true)}
           />
+          {/* Above the list, which can push what follows below the fold. */}
+          {answersProgramOnDevice(clientId, redirectUri) && (
+            <DesktopSignInNotice clientDisplayName={clientDisplayName} />
+          )}
           {acceptanceReview && <ReviewTarget review={acceptanceReview} />}
           <ScopeList
             clientDisplayName={clientDisplayName}
             items={scopeItemsFor(scopes, acceptanceReview?.kind)}
           />
-          {answersProgramOnDevice(clientId, redirectUri) && (
-            <DesktopSignInNotice clientDisplayName={clientDisplayName} />
-          )}
           {isThirdParty && (
             <Text fontSize={12} style={{ lineHeight: 1.6 }} type={'secondary'}>
               {t('consent.thirdParty.footnote', {
