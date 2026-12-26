@@ -1,18 +1,18 @@
 import { type UIChatMessage } from '@lobechat/types';
-import { useMemoizedFn } from 'ahooks';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useShallow } from 'zustand/react/shallow';
+import isEqual from 'fast-deep-equal';
+import { useEffect, useMemo } from 'react';
 
 import { messageService } from '@/services/message';
 import {
-  mergeStoredToolPayloads,
-  selectProjectedToolIds,
+  hydrateProjectedToolMessages,
+  isOmittedReasoning,
 } from '@/services/message/hydrateProjectedTools';
 
 import { flattenExportMessages } from '../flattenExportMessages';
 import { useShareData } from '../ShareDataProvider';
 import { generateMarkdown } from '../ShareText/template';
 import { type FieldType } from '../ShareText/type';
+import { useExportMessages } from '../useExportMessages';
 import { type PdfGenerationParams, usePdfGeneration } from './usePdfGeneration';
 
 const REGENERATE_DELAY = 500;
@@ -20,137 +20,76 @@ const REGENERATE_DELAY = 500;
 export const useSharePdfExport = (fieldValue: FieldType, message?: UIChatMessage) => {
   const { context, dbMessages, displayMessages, systemRole, title } = useShareData();
   const pdf = usePdfGeneration();
-  const { generatePdf } = pdf;
-  const { includeTool, includeUser, withRole, withSystemRole } = fieldValue;
-  const messageCount = message ? 1 : displayMessages.length;
+  const { cancelPdf, generatePdf } = pdf;
 
-  const source = message ?? displayMessages;
-  // Streaming elsewhere in the topic must not keep resetting a single reply's debounce.
-  const toolIds = useMemo(() => {
-    if (!message || !includeTool) return;
-    const rows = flattenExportMessages([message]);
-    return new Set(rows.filter((row) => row.role === 'tool').map((row) => row.id));
-  }, [message, includeTool]);
-  const selectTools = useShallow((rows: UIChatMessage[]) =>
-    toolIds?.size ? rows.filter((row) => toolIds.has(row.id)) : [],
-  );
-  const raw = message || !includeTool ? selectTools(dbMessages ?? []) : dbMessages;
+  const messages = message ? [message] : displayMessages;
+  // Same source as the Markdown tab: unfold assistant groups and restore any projected tool body.
+  // A local edit keeps the omission mark, but already holds the newest text. The PDF prints no
+  // reasoning, so omitted reasoning is not read.
+  const included = flattenExportMessages(messages, dbMessages)
+    .filter((row) => fieldValue.includeTool || row.role !== 'tool')
+    .map((row) => ({
+      ...row,
+      payloadOmitted: row.content ? undefined : row.payloadOmitted,
+      reasoning: isOmittedReasoning(row.reasoning) ? undefined : row.reasoning,
+    }));
+  const {
+    isHydrating,
+    isIncomplete,
+    messages: exportMessages,
+    reloadTools,
+  } = useExportMessages(included);
 
-  const { format, ids, included, projected, snapshot } = useMemo(() => {
-    const folded = new Map<string, UIChatMessage>();
-    const rows = flattenExportMessages(
-      Array.isArray(source) ? source : [source],
-      raw,
-      (id, group) => folded.set(id, group),
-    );
-    const included = includeTool ? rows : rows.filter((row) => row.role !== 'tool');
-    const format = (messages: UIChatMessage[]): PdfGenerationParams => ({
-      content: generateMarkdown({
-        includeTool,
-        includeUser,
-        messages,
-        systemRole: systemRole ?? '',
-        title,
-        withRole,
-        withSystemRole,
-      }).replaceAll('\n\n\n', '\n'),
-      sessionId: context.agentId,
+  const serialize = (rows: UIChatMessage[]) =>
+    generateMarkdown({
+      ...fieldValue,
+      messages: rows,
+      systemRole: systemRole ?? '',
       title,
-      topicId: context.topicId || undefined,
-    });
-    const ids = selectProjectedToolIds(included);
-    const omitted = new Set(ids);
-    // A synthesized row is new on every flatten. Its owning group is the actual source.
-    const projected = included
-      .filter((row) => omitted.has(row.id))
-      .map((row) => folded.get(row.id) ?? row);
-    return { format, ids, included, projected, snapshot: format(included) };
-  }, [
-    context.agentId,
-    context.topicId,
-    raw,
-    source,
-    includeTool,
-    includeUser,
-    withRole,
-    withSystemRole,
-    systemRole,
-    title,
-  ]);
+    }).replaceAll('\n\n\n', '\n');
 
-  // Reasoning and excluded rows may stream without changing the PDF. A projected
-  // row can change independently of its visible text, so track those rows too.
-  const selectInputs = useShallow((params: PdfGenerationParams) => [
-    params.sessionId,
-    params.topicId,
-    params.title,
-    params.content,
-    ...projected,
-  ]);
-  const selection = selectInputs(snapshot);
-  const hasMessages = messageCount > 0;
-  const pending = useRef<typeof selection | null>(null);
-  const [prepared, setPrepared] = useState<{
-    request?: PdfGenerationParams;
-    selection: typeof selection;
-  }>();
-  const request = prepared?.selection === selection ? prepared.request : undefined;
-  const isIncomplete = prepared?.selection === selection && !request;
-  const isEmpty = messageCount === 0 || (!!request && !request.content.trim());
+  const content = serialize(exportMessages);
+  const sessionId = context.agentId;
+  const topicId = context.topicId || undefined;
+  const request = useMemo<PdfGenerationParams>(
+    () => ({ content, sessionId, title, topicId }),
+    [content, sessionId, title, topicId],
+  );
 
-  const prepare = useMemoizedFn(async (preview?: PdfGenerationParams) => {
-    if (!hasMessages || pending.current === selection) return;
-    let next = snapshot;
-    if (ids.length) {
-      // A folded tool has only the parent's timestamp. Even a complete ID-keyed cache
-      // can belong to an earlier edit, so read the payloads for this export.
-      pending.current = selection;
-      setPrepared(undefined);
-      const payloads = await messageService.getToolResultPayloads(ids).catch(() => undefined);
-      if (pending.current !== selection) return;
-      pending.current = null;
-      const restored = mergeStoredToolPayloads(included, payloads);
-      if (restored.missing.length) {
-        setPrepared({ selection });
-        return;
-      }
-      next = format(restored.messages);
-    }
+  const isEmpty = messages.length === 0 || !content.trim();
+  const isBlocked = isEmpty || isHydrating || isIncomplete;
+  // Compared on render, so an old PDF is invalid before the debounce fires.
+  const isSettled = !isBlocked && isEqual(pdf.settledFor, request);
+  const isDownloadReady = isSettled && pdf.pdfData !== null;
+  const error = isSettled ? pdf.error : null;
 
-    // An edit can leave the projected row unchanged while the dialog stays open.
-    // Save only the preview the user saw, otherwise render the new text first.
-    if (preview && preview.content === next.content) {
-      setPrepared({ request: preview, selection });
-      return true;
-    }
-    setPrepared({ request: next, selection });
-    if (next.content.trim()) void generatePdf(next);
-  });
+  // A queued render, or the result of the one in flight, is of no use for another request.
+  useEffect(() => cancelPdf, [cancelPdf, request]);
 
   useEffect(() => {
-    if (!hasMessages) return;
-    const timer = setTimeout(() => void prepare(), REGENERATE_DELAY);
-    return () => {
-      clearTimeout(timer);
-      pending.current = null;
-    };
-  }, [hasMessages, prepare, selection]);
+    if (isBlocked || isDownloadReady || error !== null) return;
 
-  // Invalidate on render, before the debounce fires or an older request settles.
-  const current = !!request && !isEmpty && pdf.settledFor === request;
-  const error = current && !pdf.loading ? pdf.error : null;
-  const isDownloadReady = current && !!pdf.pdfData && !pdf.loading && !error;
+    const timer = setTimeout(() => void generatePdf(request), REGENERATE_DELAY);
+    return () => clearTimeout(timer);
+  }, [error, generatePdf, isBlocked, isDownloadReady, request]);
+
+  /**
+   * Saves the options and messages of this render with the stored text of omitted tool results, or
+   * resolves to `false` if that text cannot be read.
+   */
   const downloadPdf = async () => {
-    if (!isDownloadReady || !request) return false;
-    if (ids.length && !(await prepare(request))) return false;
-    await pdf.downloadPdf();
+    // An edit may not have reached this client yet, so read the omitted text once more.
+    const { messages: latest, missing } = await hydrateProjectedToolMessages(
+      included,
+      messageService.getToolResultPayloads,
+    );
+    if (missing.length > 0) return false;
+
+    const latestContent = latest === included ? content : serialize(latest);
+    if (latestContent !== content) reloadTools();
+    await pdf.downloadPdf({ ...request, content: latestContent });
     return true;
   };
-
-  // Keep the last preview under the updating overlay only within its own conversation.
-  const sameConversation =
-    pdf.settledFor?.sessionId === context.agentId &&
-    pdf.settledFor?.topicId === (context.topicId || undefined);
 
   return {
     downloadPdf,
@@ -158,8 +97,8 @@ export const useSharePdfExport = (fieldValue: FieldType, message?: UIChatMessage
     isDownloadReady,
     isEmpty,
     isIncomplete,
-    messageCount,
-    pdfData: sameConversation && !isEmpty ? pdf.pdfData : null,
-    regenerate: () => void prepare(),
+    messageCount: messages.length,
+    pdfData: isEmpty ? null : pdf.pdfData,
+    regenerate: () => (isIncomplete ? reloadTools() : void generatePdf(request)),
   };
 };

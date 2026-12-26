@@ -34,7 +34,11 @@ const ShareText = memo(() => {
     isHydrating,
     isIncomplete,
     messages: exportMessages,
-  } = useExportMessages(flattenExportMessages(displayMessages, dbMessages));
+  } = useExportMessages(
+    flattenExportMessages(displayMessages, dbMessages).filter(
+      (row) => fieldValue.includeTool || row.role !== 'tool',
+    ),
+  );
   const content = generateMarkdown({
     ...fieldValue,
     messages: exportMessages,

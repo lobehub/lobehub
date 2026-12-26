@@ -4,8 +4,6 @@ import { DownloadIcon, RotateCwIcon } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import InlineErrorText from '@/components/InlineErrorText';
-import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
 import { densityVars } from '@/styles/densityVars';
 
 import ExportLayout from '../components/ExportLayout';
@@ -68,7 +66,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 
 const SharePdf = memo<{ message?: UIChatMessage }>(({ message }) => {
   const [fieldValue, setFieldValue] = useState(DEFAULT_FIELD_VALUE);
-  const [downloadError, setDownloadError] = useState<InlineErrorState | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
   const { t } = useTranslation(['chat', 'common']);
 
   const {
@@ -83,35 +81,32 @@ const SharePdf = memo<{ message?: UIChatMessage }>(({ message }) => {
   } = useSharePdfExport(fieldValue, message);
 
   const handleDownload = async () => {
-    if (!isDownloadReady) return;
-    setDownloadError(null);
+    setIsSaving(true);
     try {
       if (await downloadPdf()) toast.success(t('shareModal.downloadSuccess'));
-    } catch (cause) {
-      setDownloadError(toInlineError(t('shareModal.downloadFailedRetry'), cause));
+      else toast.error(t('shareModal.pdfToolLoadError'));
+    } catch {
+      toast.error(t('shareModal.downloadFailedRetry'));
     }
+    setIsSaving(false);
   };
 
-  const showError = isIncomplete || !!error;
+  const showError = isIncomplete || error !== null;
 
   return (
     <ExportLayout
+      meta={[t('shareModal.meta.messages', { count: messageCount }), '.pdf'].join(' · ')}
+      toolbar={<TextOptions value={fieldValue} onChange={setFieldValue} />}
       actions={
         <Button
           disabled={!isDownloadReady}
           icon={DownloadIcon}
+          loading={isSaving}
           variant={'primary'}
           onClick={handleDownload}
         >
           {t('shareModal.actions.download')}
         </Button>
-      }
-      meta={
-        downloadError ? (
-          <InlineErrorText detail={downloadError.detail}>{downloadError.summary}</InlineErrorText>
-        ) : (
-          [t('shareModal.meta.messages', { count: messageCount }), '.pdf'].join(' · ')
-        )
       }
       overlay={
         pdfData &&
@@ -122,15 +117,6 @@ const SharePdf = memo<{ message?: UIChatMessage }>(({ message }) => {
             {t('shareModal.pdfUpdating')}
           </div>
         )
-      }
-      toolbar={
-        <TextOptions
-          value={fieldValue}
-          onChange={(value) => {
-            setDownloadError(null);
-            setFieldValue(value);
-          }}
-        />
       }
     >
       {isEmpty ? (

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import isEqual from 'fast-deep-equal';
+import { useCallback, useRef, useState } from 'react';
 
-import { lambdaQuery } from '@/libs/trpc/client/lambda';
+import { exportService } from '@/services/export';
 
 export interface PdfGenerationParams {
   content: string;
@@ -10,10 +11,12 @@ export interface PdfGenerationParams {
 }
 
 interface PdfGenerationState {
-  downloadPdf: () => Promise<void>;
+  /** Drops the queued request and the result of a render in flight. */
+  cancelPdf: () => void;
+  /** Saves the PDF of `params`, and renders it first unless it is the current one. */
+  downloadPdf: (params: PdfGenerationParams) => Promise<void>;
   error: string | null;
   generatePdf: (params: PdfGenerationParams) => Promise<void>;
-  loading: boolean;
   pdfData: string | null;
   settledFor?: PdfGenerationParams;
 }
@@ -23,64 +26,53 @@ export const usePdfGeneration = (): PdfGenerationState => {
   const [filename, setFilename] = useState<string>('chat-export.pdf');
   const [error, setError] = useState<string | null>(null);
   const [settledFor, setSettledFor] = useState<PdfGenerationParams>();
-  const [loading, setLoading] = useState(false);
 
   const runningRef = useRef(false);
   // Options can change while a render is in flight; only the newest request
-  // matters, so it waits here and replaces any request queued before it.
+  // matters, so it stays here until its own render has ended.
   const pendingRef = useRef<PdfGenerationParams | null>(null);
 
-  useEffect(
-    () => () => {
-      pendingRef.current = null;
-    },
-    [],
-  );
+  const cancelPdf = useCallback(() => {
+    pendingRef.current = null;
+  }, []);
 
-  const exportPdfMutation = lambdaQuery.exporter.exportPdf.useMutation();
-  const { mutateAsync } = exportPdfMutation;
+  const generatePdf = useCallback(async (params: PdfGenerationParams) => {
+    pendingRef.current = params;
+    if (runningRef.current) return;
 
-  const generatePdf = useCallback(
-    async (params: PdfGenerationParams) => {
-      pendingRef.current = params;
-      if (runningRef.current) return;
+    runningRef.current = true;
 
-      runningRef.current = true;
-      setLoading(true);
+    while (pendingRef.current) {
+      const next = pendingRef.current;
 
-      while (pendingRef.current) {
-        const next = pendingRef.current;
-        pendingRef.current = null;
+      try {
+        setError(null);
+        const result = await exportService.exportPdf(next);
+        if (!isEqual(pendingRef.current, next)) continue;
 
-        try {
-          setError(null);
-          const result = await mutateAsync(next);
-          if (pendingRef.current) continue;
+        setPdfData(result.pdf);
+        setFilename(result.filename);
+      } catch (error) {
+        if (!isEqual(pendingRef.current, next)) continue;
 
-          setPdfData(result.pdf);
-          setFilename(result.filename);
-        } catch (error) {
-          if (pendingRef.current) continue;
-
-          setPdfData(null);
-          console.error('Failed to generate PDF:', error);
-          setError(error instanceof Error ? error.message : 'Failed to generate PDF');
-        }
-
-        setSettledFor(next);
+        setPdfData(null);
+        console.error('Failed to generate PDF:', error);
+        setError(error instanceof Error ? error.message : 'Failed to generate PDF');
       }
 
-      runningRef.current = false;
-      setLoading(false);
-    },
-    [mutateAsync],
-  );
+      pendingRef.current = null;
+      setSettledFor(next);
+    }
 
-  const downloadPdf = useCallback(async () => {
-    if (!pdfData) return;
+    runningRef.current = false;
+  }, []);
 
+  const downloadPdf = async (params: PdfGenerationParams) => {
     try {
-      const byteCharacters = atob(pdfData);
+      const isCurrent = !!pdfData && isEqual(settledFor, params);
+      const file = isCurrent ? { filename, pdf: pdfData } : await exportService.exportPdf(params);
+
+      const byteCharacters = atob(file.pdf);
       const byteNumbers = Array.from({ length: byteCharacters.length }, (_, i) =>
         byteCharacters.charCodeAt(i),
       );
@@ -90,7 +82,7 @@ export const usePdfGeneration = (): PdfGenerationState => {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = filename;
+      link.download = file.filename;
       document.body.append(link);
       link.click();
       link.remove();
@@ -99,13 +91,13 @@ export const usePdfGeneration = (): PdfGenerationState => {
       console.error('Failed to download PDF:', error);
       throw error;
     }
-  }, [pdfData, filename]);
+  };
 
   return {
+    cancelPdf,
     downloadPdf,
     error,
     generatePdf,
-    loading,
     pdfData,
     settledFor,
   };

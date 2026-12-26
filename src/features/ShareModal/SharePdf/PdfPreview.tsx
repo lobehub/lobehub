@@ -138,7 +138,10 @@ const FullscreenContent = memo<FullscreenContentProps>(({ pdfDataUri, initialPag
       <div className={styles.fullscreenContent}>
         <Document
           file={pdfDataUri}
-          onLoadSuccess={({ numPages: total }: { numPages: number }) => setNumPages(total)}
+          onLoadSuccess={({ numPages: total }: { numPages: number }) => {
+            setNumPages(total);
+            setPageNumber((page) => Math.min(page, total));
+          }}
         >
           <Page
             pageNumber={pageNumber}

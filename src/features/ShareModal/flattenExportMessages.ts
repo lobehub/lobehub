@@ -19,7 +19,6 @@ const GROUP_ROLES = new Set<UIChatMessage['role']>(['assistantGroup', 'superviso
 export const flattenExportMessages = (
   messages: UIChatMessage[],
   rawMessages: UIChatMessage[] = [],
-  onFoldedTool?: (id: string, group: UIChatMessage) => void,
 ): UIChatMessage[] => {
   const rawById = new Map(rawMessages.map((message) => [message.id, message]));
 
@@ -32,16 +31,15 @@ export const flattenExportMessages = (
 
     const raw = rawById.get(id);
     if (raw) return [raw];
-    onFoldedTool?.(id, group);
 
     return [
       {
         content: tool.result.content ?? '',
+        contentLength: tool.result.contentLength,
         createdAt: group.createdAt,
         id,
-        // A folded result keeps the stored length even when the raw row is not loaded.
-        payloadOmitted:
-          !tool.result.content && (tool.result.contentLength ?? 0) > 0 ? 'render' : undefined,
+        // A folded result has no omission mark, but it keeps the stored length.
+        payloadOmitted: !tool.result.content && tool.result.contentLength ? 'render' : undefined,
         plugin: tool,
         role: 'tool',
         tool_call_id: tool.id,
