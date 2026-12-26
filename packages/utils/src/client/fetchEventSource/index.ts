@@ -110,6 +110,6 @@ export function fetchEventSource(
       }
     }
 
-    create();
+    create().catch(reject);
   });
 }
