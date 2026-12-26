@@ -20,7 +20,6 @@
   "packages/builtin-tool-lobe-agent/src/client/components/SortableTodoList/AddItemRow.tsx",
   "packages/builtin-tool-lobe-agent/src/client/components/SortableTodoList/TodoItemRow.tsx",
   "packages/builtin-tool-local-system/src/client/Render/ReadLocalFile/ReadFileView.tsx",
-  "packages/builtin-tool-local-system/src/client/components/FileItem.tsx",
   "packages/builtin-tool-memory/src/client/components/MemoryCardParts.tsx",
   "packages/builtin-tool-task/src/client/Intervention/CreateGoal.tsx",
   "packages/builtin-tool-task/src/client/Render/shared.tsx",
