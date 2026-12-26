@@ -1,9 +1,12 @@
 import type {
+  ImageSearchMode,
+  SearchImageInput,
   SearchParams,
   SearchQuery,
   UniformSearchResponse,
   UserChannelPreferences,
 } from '@lobechat/types';
+import { imageUrlToBase64 } from '@lobechat/utils/imageToBase64';
 import type { Crawler, CrawlImplType, CrawlUniformResult } from '@lobechat/web-crawler';
 import debug from 'debug';
 import pMap from 'p-map';
@@ -15,6 +18,7 @@ import { createSearchServiceImpl } from './impls';
 
 const DEFAULT_CRAWL_CONCURRENCY = 3;
 const DEFAULT_CRAWLER_RETRY = 1;
+const IMAGE_SEARCH_BASE64_MAX_BYTES = 32 * 1024 * 1024;
 const SEARCH_PROVIDERS_FAILED =
   'Web search failed because all configured providers returned errors';
 const log = debug('lobe-oom:web-browsing:search-service');
@@ -44,7 +48,10 @@ export const DEFAULT_SEARCH_IMPLS = ['searxng'];
 const parseImplEnv = (envString: string = '') => {
   // Handle full-width commas and extra whitespace
   const envValue = envString.replaceAll('，', ',').trim();
-  return envValue.split(',').filter(Boolean);
+  return envValue
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
 };
 
 /**
@@ -98,6 +105,15 @@ const buildSearchParams = ({
   }
 
   return Object.keys(params).length > 0 ? params : undefined;
+};
+
+const stripBase64DataUri = (base64: string): string =>
+  base64.replace(/^data:image\/[^;]+;base64,/i, '');
+
+const getSearchImplIds = (impl: SearchServiceImpl): string[] => {
+  const className = impl.constructor.name;
+  const normalized = className.replace(/Impl$/, '').toLowerCase();
+  return [...new Set([className.toLowerCase(), normalized])];
 };
 
 const getMemorySnapshot = () => {
@@ -159,6 +175,16 @@ export class SearchService {
       impls.length > 0
         ? impls.map((impl) => createSearchServiceImpl(impl))
         : [createSearchServiceImpl()];
+  }
+
+  getSupportedImageSearchModes(): ImageSearchMode[] {
+    const modes = new Set<ImageSearchMode>();
+
+    for (const impl of this.searchImpList) {
+      for (const mode of impl.imageSearchModes ?? []) modes.add(mode);
+    }
+
+    return [...modes];
   }
 
   /**
@@ -317,19 +343,114 @@ export class SearchService {
     return this.queryWithImpl(this.searchImpList[0], query, params);
   }
 
-  async webSearch({ query, searchCategories, searchEngines, searchTimeRange }: SearchQuery) {
+  async webSearch({ image, query, searchCategories, searchEngines, searchTimeRange }: SearchQuery) {
+    const queryText = typeof query === 'string' ? query : '';
+    const imageSearchMode: ImageSearchMode | undefined = image
+      ? 'image_to_image'
+      : searchCategories?.includes('images')
+        ? 'text_to_image'
+        : undefined;
+
     try {
       if (log.enabled) {
         log(
           'webSearch:start providers=%d q=%d c=%d e=%d mem=%s',
           this.searchImpList.length,
-          query.length,
+          queryText.length,
           searchCategories?.length || 0,
           searchEngines?.length || 0,
           getMemorySnapshot(),
         );
       }
     } catch {}
+
+    if (imageSearchMode !== 'image_to_image' && queryText.trim().length === 0) {
+      return {
+        costTime: 0,
+        errorDetail:
+          imageSearchMode === 'text_to_image'
+            ? 'Image search requires a non-empty query.'
+            : 'Web search requires a non-empty query.',
+        query: queryText,
+        resultNumbers: 0,
+        results: [],
+      };
+    }
+
+    if (imageSearchMode) {
+      const requestedEngines = new Set(
+        (searchEngines ?? []).map((engine) => engine.trim().toLowerCase()).filter(Boolean),
+      );
+      const candidates = this.searchImpList.filter((impl) => {
+        if (!impl.imageSearchModes?.includes(imageSearchMode)) return false;
+        if (requestedEngines.size === 0) return true;
+        return getSearchImplIds(impl).some((id) => requestedEngines.has(id));
+      });
+
+      if (candidates.length === 0) {
+        return {
+          costTime: 0,
+          errorDetail:
+            'ImageSearchNotSupported: no enabled search provider supports this image search mode (enable a provider with image search support in SEARCH_PROVIDERS, such as deepseek)',
+          query: queryText,
+          resultNumbers: 0,
+          results: [],
+        };
+      }
+
+      let preparedImage: SearchImageInput | undefined = image;
+
+      if (preparedImage?.base64) {
+        preparedImage = {
+          ...preparedImage,
+          base64: stripBase64DataUri(preparedImage.base64),
+        };
+      }
+      if (preparedImage?.url && /^data:image\/[^;]+;base64,/i.test(preparedImage.url)) {
+        preparedImage = {
+          ...(preparedImage.region ? { region: preparedImage.region } : {}),
+          base64: stripBase64DataUri(preparedImage.url),
+        };
+      } else if (preparedImage?.url && process.env.LLM_VISION_IMAGE_USE_BASE64 === '1') {
+        try {
+          const { base64 } = await imageUrlToBase64(preparedImage.url, {
+            maxBytes: IMAGE_SEARCH_BASE64_MAX_BYTES,
+          });
+          preparedImage = {
+            ...(preparedImage.region ? { region: preparedImage.region } : {}),
+            base64: stripBase64DataUri(base64),
+          };
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          return {
+            costTime: 0,
+            errorDetail: `Failed to download image.url for base64 conversion: ${message}`,
+            query: queryText,
+            resultNumbers: 0,
+            results: [],
+          };
+        }
+      }
+
+      const effectiveParams: SearchParams = {
+        ...(searchCategories ? { searchCategories } : {}),
+        ...(searchEngines ? { searchEngines } : {}),
+        ...(searchTimeRange ? { searchTimeRange } : {}),
+        ...(preparedImage ? { image: preparedImage } : {}),
+      };
+
+      let lastEmpty: UniformSearchResponse | undefined;
+      let lastError: UniformSearchResponse | undefined;
+
+      for (const impl of candidates) {
+        const data = await this.queryWithImpl(impl, queryText, effectiveParams);
+        if (data.results.length > 0) return data;
+        if (data.errorDetail) lastError = data;
+        else lastEmpty = data;
+      }
+
+      return lastError ?? lastEmpty!;
+    }
 
     let lastSuccessfulEmpty: UniformSearchResponse | undefined;
 
@@ -350,7 +471,7 @@ export class SearchService {
         searchTimeRange,
       });
       while (true) {
-        const data = await this.queryWithImpl(impl, query, currentParams);
+        const data = await this.queryWithImpl(impl, queryText, currentParams);
 
         if (data.errorDetail) break;
         if (data.results.length > 0) return data;
@@ -379,7 +500,7 @@ export class SearchService {
     return {
       costTime: 0,
       errorDetail: SEARCH_PROVIDERS_FAILED,
-      query,
+      query: queryText,
       resultNumbers: 0,
       results: [],
     };

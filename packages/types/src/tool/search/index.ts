@@ -1,6 +1,32 @@
 import type { CrawlMultiPagesQuery, CrawlUniformResult } from '../crawler';
 
+export type ImageSearchMode = 'text_to_image' | 'image_to_image';
+
+declare module '../builtin' {
+  interface BuiltinToolResolveContext {
+    /**
+     * Image-search modes supported by the enabled search providers. Omitted when
+     * the caller does not know the server-side provider capabilities yet.
+     */
+    searchImageModes?: readonly ImageSearchMode[];
+  }
+}
+
+export interface SearchImageRegion {
+  x_max?: number;
+  x_min?: number;
+  y_max?: number;
+  y_min?: number;
+}
+
+export interface SearchImageInput {
+  base64?: string;
+  region?: SearchImageRegion;
+  url?: string;
+}
+
 export interface SearchParams {
+  image?: SearchImageInput;
   searchCategories?: string[];
   searchEngines?: string[];
   searchTimeRange?: string;
@@ -29,6 +55,8 @@ export interface UniformSearchResult {
    * Used for video results
    */
   iframeSrc?: string;
+  /** Alt text describing the image itself, distinct from the source page title. */
+  imageAlt?: string;
   imgSrc?: string;
   parsedUrl: string;
   publishedDate?: string;
@@ -57,6 +85,7 @@ export interface SearchServiceImpl {
     params: CrawlMultiPagesQuery,
     options?: { signal?: AbortSignal },
   ) => Promise<{ results: CrawlUniformResult[] }>;
+  readonly imageSearchModes?: readonly ImageSearchMode[];
   webSearch: (
     params: SearchQuery,
     options?: { signal?: AbortSignal },

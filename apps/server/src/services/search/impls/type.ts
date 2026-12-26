@@ -1,9 +1,15 @@
-import { type SearchParams, type UniformSearchResponse } from '@lobechat/types';
+import {
+  type ImageSearchMode,
+  type SearchParams,
+  type UniformSearchResponse,
+} from '@lobechat/types';
 
 /**
  * Search service implementation interface.
  */
 export interface SearchServiceImpl {
+  readonly imageSearchModes?: readonly ImageSearchMode[];
+
   /**
    * Query for search results
    */

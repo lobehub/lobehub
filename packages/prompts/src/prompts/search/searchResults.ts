@@ -2,6 +2,7 @@ import { escapeXmlAttr, escapeXmlContent } from './xmlEscape';
 
 export interface SearchResultItem {
   content?: string;
+  imageAlt?: string;
   imgSrc?: string;
   publishedDate?: string | null;
   thumbnail?: string | null;
@@ -52,6 +53,10 @@ export const searchResultsPrompt = (results: SearchResultItem[]): string => {
 
       if (item.thumbnail) {
         attrs.push(`thumbnail="${escapeXmlAttr(item.thumbnail)}"`);
+      }
+
+      if (item.imageAlt) {
+        attrs.push(`imageAlt="${escapeXmlAttr(item.imageAlt)}"`);
       }
 
       const attrString = attrs.join(' ');

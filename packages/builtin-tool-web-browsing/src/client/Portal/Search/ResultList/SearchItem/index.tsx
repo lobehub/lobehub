@@ -5,7 +5,7 @@ import { Flexbox, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import type { MouseEvent } from 'react';
-import { memo } from 'react';
+import { memo, useState } from 'react';
 
 import WebFavicon from '@/components/WebFavicon';
 import { useGlobalStore } from '@/store/global';
@@ -40,15 +40,40 @@ const styles = stylex.create({
     color: cssVar.colorTextDescription,
     textOverflow: 'ellipsis',
   },
+  thumbnail: {
+    display: 'block',
+    width: '48px',
+    height: '48px',
+    borderRadius: '8px',
+    objectFit: 'cover',
+    flexShrink: 0,
+  },
 });
 
 interface SearchResultProps extends UniformSearchResult {
   highlight?: boolean;
 }
 
+const ImageThumbnail = memo<{ src: string; title: string; url: string }>(({ src, title, url }) => {
+  const [failedSrc, setFailedSrc] = useState<string>();
+
+  if (failedSrc === src) return <WebFavicon title={title} url={url} />;
+
+  return (
+    <img
+      alt={title}
+      className={stylex.props(styles.thumbnail).className}
+      src={src}
+      onError={() => setFailedSrc(src)}
+    />
+  );
+});
+
 const SearchItem = memo<SearchResultProps>((props) => {
-  const { content, url, score, engines, title, category } = props;
+  const { content, url, score, engines, title, category, thumbnail, imgSrc } = props;
   const openInBrowserTab = useGlobalStore((s) => s.openInBrowserTab);
+  const imageSrc = thumbnail || imgSrc;
+  const showThumbnail = category === 'images' && Boolean(imageSrc);
 
   // Only claim the click when this onClick will actually handle it. Otherwise the
   // anchor's default behavior — and the desktop preload's external-link branch —
@@ -77,7 +102,11 @@ const SearchItem = memo<SearchResultProps>((props) => {
         <Flexbox gap={8}>
           <Flexbox horizontal align={'center'} distribution={'space-between'}>
             <Flexbox horizontal align={'center'} gap={8}>
-              <WebFavicon title={title} url={url} />
+              {showThumbnail ? (
+                <ImageThumbnail src={imageSrc!} title={title} url={url} />
+              ) : (
+                <WebFavicon title={title} url={url} />
+              )}
               <Flexbox className={stylex.props(styles.title).className}>{title}</Flexbox>
             </Flexbox>
             <TitleExtra

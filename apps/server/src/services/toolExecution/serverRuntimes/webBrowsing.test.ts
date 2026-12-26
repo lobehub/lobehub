@@ -1,4 +1,5 @@
 import { WebBrowsingManifest } from '@lobechat/builtin-tool-web-browsing';
+import { createMediaFileRef } from '@lobechat/const/mediaRef';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
@@ -14,6 +15,30 @@ const { isShareBlockedBuiltinDispatch } = vi.hoisted(() => ({
 }));
 vi.mock('@/business/server/agent-share/gate', () => ({ isShareBlockedBuiltinDispatch }));
 
+const runtimeMocks = vi.hoisted(() => ({
+  fileFindById: vi.fn(),
+  getFileAccessUrl: vi.fn(),
+  messageQuery: vi.fn(),
+}));
+
+vi.mock('@/database/models/file', () => ({
+  FileModel: vi.fn(function () {
+    return { findById: runtimeMocks.fileFindById };
+  }),
+}));
+
+vi.mock('@/database/models/message', () => ({
+  MessageModel: vi.fn(function () {
+    return { query: runtimeMocks.messageQuery };
+  }),
+}));
+
+vi.mock('@/server/services/file', () => ({
+  FileService: vi.fn(function () {
+    return { getFileAccessUrl: runtimeMocks.getFileAccessUrl };
+  }),
+}));
+
 describe('webBrowsingRuntime', () => {
   const url = 'https://example.com/report';
   const longPage = Array.from({ length: 1500 }, (_, i) => `line ${i + 1}: ${'x'.repeat(25)}`).join(
@@ -27,6 +52,9 @@ describe('webBrowsingRuntime', () => {
   };
 
   afterEach(() => {
+    runtimeMocks.fileFindById.mockReset();
+    runtimeMocks.getFileAccessUrl.mockReset();
+    runtimeMocks.messageQuery.mockReset();
     vi.restoreAllMocks();
   });
 
@@ -130,5 +158,146 @@ describe('webBrowsingRuntime', () => {
     expect(result.success).toBe(true);
     expect(upsertCrawledDocument).not.toHaveBeenCalled();
     expect(associateDocument).not.toHaveBeenCalled();
+  });
+
+  it('resolves image.ref through the topic messages and file service', async () => {
+    const ref = createMediaFileRef({ index: 0, messageId: 'msg_current', type: 'image' });
+    runtimeMocks.messageQuery.mockResolvedValue([
+      {
+        id: 'msg_current',
+        imageList: [{ id: 'file_1', url: 'storage-key' }],
+        role: 'user',
+      },
+    ]);
+    runtimeMocks.fileFindById.mockResolvedValue({
+      id: 'file_1',
+      url: 'storage-key',
+    });
+    vi.spyOn(userChannelsModule, 'getUserChannelPreferences').mockResolvedValue(undefined);
+    vi.spyOn(SearchService.prototype, 'webSearch').mockResolvedValue({
+      costTime: 1,
+      query: '',
+      resultNumbers: 0,
+      results: [],
+    });
+    vi.spyOn(webBrowsingServiceModule, 'WebBrowsingDocumentService');
+    runtimeMocks.getFileAccessUrl.mockResolvedValue('https://files.example.com/f/file_1');
+    const runtime = await webBrowsingRuntime.factory({
+      ...context,
+      messageId: 'msg_current',
+      threadId: 'thd_1',
+      topicId: 'tpc_1',
+    });
+
+    const result = await runtime.search({ image: { ref }, query: '' });
+
+    expect(runtimeMocks.messageQuery).toHaveBeenCalledWith({
+      threadId: 'thd_1',
+      topicId: 'tpc_1',
+    });
+    expect(runtimeMocks.fileFindById).toHaveBeenCalledWith(
+      'file_1',
+      expect.objectContaining({ accessScope: expect.any(Object) }),
+    );
+    expect(runtimeMocks.getFileAccessUrl).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'file_1', url: 'storage-key' }),
+    );
+    expect(SearchService.prototype.webSearch).toHaveBeenCalledWith(
+      {
+        image: { url: 'https://files.example.com/f/file_1' },
+        query: '',
+      },
+      undefined,
+    );
+    expect(result.content).toContain('No matching images found');
+  });
+
+  it('converts a data URI file access URL into raw base64', async () => {
+    const ref = createMediaFileRef({ index: 0, messageId: 'msg_current', type: 'image' });
+    runtimeMocks.messageQuery.mockResolvedValue([
+      {
+        id: 'msg_current',
+        imageList: [{ id: 'file_1', url: 'storage-key' }],
+        role: 'user',
+      },
+    ]);
+    runtimeMocks.fileFindById.mockResolvedValue({ id: 'file_1', url: 'storage-key' });
+    runtimeMocks.getFileAccessUrl.mockResolvedValue('data:image/png;base64,QUJD');
+    vi.spyOn(userChannelsModule, 'getUserChannelPreferences').mockResolvedValue(undefined);
+    vi.spyOn(SearchService.prototype, 'webSearch').mockResolvedValue({
+      costTime: 1,
+      query: '',
+      resultNumbers: 0,
+      results: [],
+    });
+    const runtime = await webBrowsingRuntime.factory({
+      ...context,
+      messageId: 'msg_current',
+      topicId: 'tpc_1',
+    });
+
+    await runtime.search({ image: { ref }, query: '' });
+
+    expect(SearchService.prototype.webSearch).toHaveBeenCalledWith(
+      { image: { base64: 'QUJD' }, query: '' },
+      undefined,
+    );
+  });
+
+  it('resolves an image_N shorthand against the user message before the tool-call trigger', async () => {
+    runtimeMocks.messageQuery.mockResolvedValue([
+      {
+        id: 'msg_user',
+        imageList: [{ id: 'file_1', url: 'https://files.example.com/f/file_1' }],
+        role: 'user',
+      },
+      { id: 'msg_assistant', role: 'assistant' },
+    ]);
+    runtimeMocks.fileFindById.mockResolvedValue({
+      id: 'file_1',
+      url: 'https://files.example.com/f/file_1',
+    });
+    runtimeMocks.getFileAccessUrl.mockResolvedValue('https://files.example.com/f/file_1');
+    vi.spyOn(userChannelsModule, 'getUserChannelPreferences').mockResolvedValue(undefined);
+    vi.spyOn(SearchService.prototype, 'webSearch').mockResolvedValue({
+      costTime: 1,
+      query: '',
+      resultNumbers: 0,
+      results: [],
+    });
+    const runtime = await webBrowsingRuntime.factory({
+      ...context,
+      messageId: 'msg_assistant',
+      topicId: 'tpc_1',
+    });
+
+    const result = await runtime.search({ image: { ref: 'image_1' }, query: '' });
+
+    expect(result.success).toBe(true);
+    expect(SearchService.prototype.webSearch).toHaveBeenCalledWith(
+      { image: { url: 'https://files.example.com/f/file_1' }, query: '' },
+      undefined,
+    );
+  });
+
+  it('rejects internal image.ref resolution for share visitors', async () => {
+    vi.spyOn(userChannelsModule, 'getUserChannelPreferences').mockResolvedValue(undefined);
+    const webSearch = vi.spyOn(SearchService.prototype, 'webSearch');
+    const runtime = await webBrowsingRuntime.factory({
+      ...context,
+      agentShareVisitor: {
+        agentId: context.agentId,
+        shareId: 'share',
+        toolGrants: [],
+        visitorUserId: 'visitor',
+      },
+    });
+
+    const result = await runtime.search({ image: { ref: 'image_1' }, query: '' });
+
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('unavailable to share visitors');
+    expect(runtimeMocks.messageQuery).not.toHaveBeenCalled();
+    expect(webSearch).not.toHaveBeenCalled();
   });
 });

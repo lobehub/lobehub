@@ -77,6 +77,47 @@ describe('searchResultsPrompt', () => {
 </searchResults>`);
   });
 
+  it('should keep XML byte-identical when imageAlt is absent or empty', () => {
+    const withoutField = searchResultsPrompt([
+      {
+        content: 'summary',
+        imgSrc: 'https://example.com/image.jpg',
+        thumbnail: 'https://example.com/thumb.jpg',
+        title: 'Page title',
+        url: 'https://example.com/page',
+      },
+    ]);
+    const emptyField = searchResultsPrompt([
+      {
+        content: 'summary',
+        imageAlt: '',
+        imgSrc: 'https://example.com/image.jpg',
+        thumbnail: 'https://example.com/thumb.jpg',
+        title: 'Page title',
+        url: 'https://example.com/page',
+      },
+    ]);
+
+    expect(emptyField).toBe(withoutField);
+    expect(withoutField).not.toContain('imageAlt');
+  });
+
+  it('should output imageAlt after thumbnail and escape it', () => {
+    const xml = searchResultsPrompt([
+      {
+        imageAlt: 'A <red> "fox" & snow',
+        imgSrc: 'https://example.com/image.jpg',
+        thumbnail: 'https://example.com/thumb.jpg',
+        title: 'Source page',
+        url: 'https://example.com/page',
+      },
+    ]);
+
+    expect(xml).toContain(
+      'thumbnail="https://example.com/thumb.jpg" imageAlt="A &lt;red&gt; &quot;fox&quot; &amp; snow"',
+    );
+  });
+
   it('should escape XML special characters in attributes', () => {
     const results = [
       {

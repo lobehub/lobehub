@@ -1,4 +1,5 @@
 import {
+  type ImageSearchMode,
   type SearchParams,
   type UniformSearchResponse,
   type UniformSearchResult,
@@ -31,6 +32,9 @@ const getTimeRangeOperator = (searchTimeRange?: string): string | undefined => {
   return `after:${after}`;
 };
 
+export const truncateDeepSeekQuery = (query: string, maxLength = MAX_QUERY_LENGTH): string =>
+  Array.from(query.trim()).slice(0, maxLength).join('').trim();
+
 /**
  * Build the query sent to DeepSeek: append the time-range operator and truncate the
  * user's query so the whole string stays within the length limit instead of failing with 400
@@ -38,12 +42,14 @@ const getTimeRangeOperator = (searchTimeRange?: string): string | undefined => {
 export const buildDeepSeekQuery = (query: string, params: SearchParams = {}): string => {
   const operator = getTimeRangeOperator(params.searchTimeRange);
   const suffix = operator ? ` ${operator}` : '';
-  const base = Array.from(query.trim())
-    .slice(0, MAX_QUERY_LENGTH - suffix.length)
-    .join('')
-    .trim();
+  const base = truncateDeepSeekQuery(query, MAX_QUERY_LENGTH - suffix.length);
 
   return `${base}${suffix}`;
+};
+
+const getImageSearchMode = (params: SearchParams): ImageSearchMode | undefined => {
+  if (params.image) return 'image_to_image';
+  if (params.searchCategories?.includes('images')) return 'text_to_image';
 };
 
 /**
@@ -63,19 +69,71 @@ export class DeepSeekImpl implements SearchServiceImpl {
     return 'https://api.deepseek.com';
   }
 
+  readonly imageSearchModes = ['text_to_image', 'image_to_image'] as const;
+
   async query(query: string, params: SearchParams = {}): Promise<UniformSearchResponse> {
+    const imageSearchMode = getImageSearchMode(params);
     log(
-      'Starting DeepSeek query (query length: %d, timeRange: %s)',
+      'Starting DeepSeek query (query length: %d, timeRange: %s, mode: %s)',
       query.length,
       params.searchTimeRange,
+      imageSearchMode || 'web',
     );
     const endpoint = urlJoin(this.baseUrl, '/v1/tools/search');
 
-    const body: DeepSeekSearchParameters = {
-      count: 10,
-      need_content: false,
-      query: buildDeepSeekQuery(query, params),
-    };
+    let body: DeepSeekSearchParameters;
+
+    if (imageSearchMode === 'text_to_image') {
+      const truncatedQuery = truncateDeepSeekQuery(query);
+      if (!truncatedQuery) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'Text-to-image search requires a non-empty query.',
+        });
+      }
+
+      body = {
+        count: 10,
+        need_content: false,
+        query: truncatedQuery,
+        type: 'text_to_image',
+      };
+    } else if (imageSearchMode === 'image_to_image') {
+      const image = params.image!;
+      const serializedImage = image.url
+        ? {
+            ...(image.region ? { region: image.region } : {}),
+            url: image.url,
+          }
+        : image.base64
+          ? {
+              ...(image.region ? { region: image.region } : {}),
+              base64: image.base64,
+            }
+          : undefined;
+
+      if (!serializedImage) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'Image-to-image search requires image.url or image.base64.',
+        });
+      }
+
+      const truncatedQuery = query.trim() ? truncateDeepSeekQuery(query) : undefined;
+      body = {
+        count: 10,
+        image: serializedImage,
+        need_content: false,
+        type: 'image_to_image',
+        ...(truncatedQuery ? { query: truncatedQuery } : {}),
+      };
+    } else {
+      body = {
+        count: 10,
+        need_content: false,
+        query: buildDeepSeekQuery(query, params),
+      };
+    }
 
     let response: Response;
     const startAt = Date.now();
@@ -107,27 +165,52 @@ export class DeepSeekImpl implements SearchServiceImpl {
         `DeepSeek request failed with status ${response.status}: %s`,
         errorBody.length > 200 ? `${errorBody.slice(0, 200)}...` : errorBody,
       );
+      let upstreamMessage: string | undefined;
+      try {
+        const parsedError = JSON.parse(errorBody) as {
+          error?: { message?: unknown };
+          message?: unknown;
+        };
+        const candidate = parsedError.error?.message ?? parsedError.message;
+        if (typeof candidate === 'string' && candidate.trim()) upstreamMessage = candidate.trim();
+      } catch {
+        upstreamMessage = response.statusText;
+      }
+
       throw new TRPCError({
         cause: errorBody,
         code: 'SERVICE_UNAVAILABLE',
-        message: `DeepSeek request failed: ${response.statusText}`,
+        message: `DeepSeek search failed (HTTP ${response.status}): ${upstreamMessage || response.statusText || 'Unknown error'}`,
       });
     }
 
     try {
       const deepseekResponse = (await response.json()) as DeepSeekSearchResponse;
 
-      const mappedResults = (deepseekResponse.results || []).map((result): UniformSearchResult => ({
-        category: 'general',
-        // `summary` is the longer excerpt DeepSeek prepares for model reading
-        content: result.summary || result.snippet || '',
-        engines: ['deepseek'],
-        parsedUrl: result.url ? new URL(result.url).hostname : '',
-        publishedDate: result.date || undefined,
-        score: result.rerank_score || 0,
-        title: result.title || '',
-        url: result.url,
-      }));
+      const mappedResults = (deepseekResponse.results || []).map((result): UniformSearchResult => {
+        const base = {
+          // `summary` is the longer excerpt DeepSeek prepares for model reading
+          content: result.summary || result.snippet || '',
+          engines: ['deepseek'],
+          parsedUrl: result.url ? new URL(result.url).hostname : '',
+          publishedDate: result.date || undefined,
+          score: result.rerank_score || 0,
+          title: result.title || '',
+          url: result.url,
+        };
+
+        if (!imageSearchMode) return { ...base, category: 'general' };
+
+        return {
+          ...base,
+          category: 'images',
+          ...(result.image?.image_alt ? { imageAlt: result.image.image_alt } : {}),
+          ...(result.image?.url || result.image?.originurl
+            ? { imgSrc: result.image.url || result.image.originurl }
+            : {}),
+          ...(result.image?.thumbnail_url ? { thumbnail: result.image.thumbnail_url } : {}),
+        };
+      });
 
       log('Mapped %d results to SearchResult format', mappedResults.length);
 

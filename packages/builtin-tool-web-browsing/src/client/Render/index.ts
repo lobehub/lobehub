@@ -1,6 +1,7 @@
 import { WebBrowsingApiName } from '../../types';
 import CrawlMultiPages from './CrawlMultiPages';
 import CrawlSinglePage from './CrawlSinglePage';
+import FetchImage from './FetchImage';
 import Search from './Search';
 
 /**
@@ -9,7 +10,9 @@ import Search from './Search';
 export const WebBrowsingRenders = {
   [WebBrowsingApiName.crawlMultiPages]: CrawlMultiPages,
   [WebBrowsingApiName.crawlSinglePage]: CrawlSinglePage,
+  [WebBrowsingApiName.fetchMultiImage]: FetchImage,
+  [WebBrowsingApiName.fetchSingleImage]: FetchImage,
   [WebBrowsingApiName.search]: Search,
 };
 
-export { CrawlMultiPages, CrawlSinglePage, Search };
+export { CrawlMultiPages, CrawlSinglePage, FetchImage, Search };

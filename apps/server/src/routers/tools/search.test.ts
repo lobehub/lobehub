@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { SEARCH_SEARXNG_NOT_CONFIG } from '@lobechat/types';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { toolsEnv } from '@/envs/tools';
 import { SearXNGClient } from '@/server/services/search/impls/searxng/client';
@@ -30,6 +30,10 @@ describe('searchRouter', () => {
     toolsEnv.SEARXNG_URL = 'http://test-searxng.com';
   });
 
+  afterEach(() => {
+    vi.mocked(toolsEnv).SEARCH_PROVIDERS = '';
+  });
+
   describe('crawlPages', () => {
     it('should crawl multiple pages successfully', async () => {
       const caller = searchRouter.createCaller(mockContext as any);
@@ -49,6 +53,7 @@ describe('searchRouter', () => {
 
       const allImpls = [
         'browserless',
+        'deepseek',
         'exa',
         'firecrawl',
         'jina',
@@ -190,6 +195,29 @@ describe('searchRouter', () => {
         resultNumbers: 0,
         results: [],
       });
+    });
+  });
+
+  describe('webSearch', () => {
+    it('accepts an image input without an explicit query and validates region bounds', async () => {
+      vi.mocked(toolsEnv).SEARCH_PROVIDERS = '';
+      const caller = searchRouter.createCaller(mockContext as any);
+
+      const result = await caller.webSearch({
+        image: {
+          region: { x_max: 1, x_min: 0, y_max: 1, y_min: 0 },
+          url: 'https://example.com/ref.png',
+        },
+      });
+
+      expect(result.query).toBe('');
+      expect(result.errorDetail).toContain('ImageSearchNotSupported');
+
+      await expect(
+        caller.webSearch({
+          image: { region: { x_min: 2 }, url: 'https://example.com/ref.png' },
+        } as any),
+      ).rejects.toThrow();
     });
   });
 });

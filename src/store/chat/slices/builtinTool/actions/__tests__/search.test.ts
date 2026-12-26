@@ -9,6 +9,9 @@ import { dbMessageSelectors } from '@/store/chat/selectors';
 
 // Mock the tools module to avoid importing the problematic dependencies
 vi.mock('@lobechat/builtin-tool-web-browsing', () => ({
+  resolveWebBrowsingManifest: () => ({
+    identifier: 'lobe-web-browsing',
+  }),
   WebBrowsingApiName: {
     search: 'search',
     crawlSinglePage: 'crawlSinglePage',
