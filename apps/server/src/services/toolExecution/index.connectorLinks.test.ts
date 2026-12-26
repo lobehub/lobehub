@@ -59,6 +59,12 @@ vi.mock('@/server/services/deviceGateway/deviceChannels', () => ({
   resolveDeviceClientKind: async () => 'desktop',
   resolveMcpClientKinds: async () => ['desktop'],
 }));
+// The device is the owner's own computer; a visitor is refused on a cloud machine.
+vi.mock('@/database/models/device', () => ({
+  DeviceModel: class {
+    findPersonalByDeviceId = async () => ({ identitySource: 'machine-id' });
+  },
+}));
 vi.mock('@/server/services/deviceGateway/dispatchAuthorization', () => ({
   resolveDeviceDispatchAuthorizationFailure: async () => undefined,
 }));

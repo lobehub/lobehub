@@ -982,6 +982,9 @@ importers:
       '@lobechat/prompts':
         specifier: workspace:*
         version: link:../../packages/prompts
+      '@lobechat/ssrf-safe-fetch':
+        specifier: workspace:*
+        version: link:../../packages/ssrf-safe-fetch
       '@lobechat/tool-runtime':
         specifier: workspace:*
         version: link:../../packages/tool-runtime

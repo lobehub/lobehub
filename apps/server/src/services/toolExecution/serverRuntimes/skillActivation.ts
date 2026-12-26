@@ -252,6 +252,7 @@ export const resolveSkillActivationResources = async (
           {
             deviceId: activeDeviceId,
             userId,
+            visitor: shareVisitor,
             workspaceId: await resolveDeviceWorkspaceId(),
           },
           {
@@ -286,6 +287,7 @@ export const resolveSkillActivationResources = async (
           {
             deviceId: activeDeviceId,
             userId,
+            visitor: shareVisitor,
             workspaceId: await resolveDeviceWorkspaceId(),
           },
           {

@@ -708,8 +708,12 @@ export const setupTurn = async (
       // workspace target still win. `auto` picked a fresh online device every
       // run, so its own earlier pick never pins the conversation — but a device
       // the caller chose explicitly did (see `deviceBindingPinned` below).
+      //
+      // A share visitor's conversation is never pinned: it follows the Agent's current target. The
+      // owner grants a device for that target, so an old conversation must not go back to a machine
+      // the Agent has left.
       const topicPinnedDeviceId =
-        !isolatedVisitorUserId && canUseTopicPin
+        !isolatedVisitorUserId && !shareGate && canUseTopicPin
           ? existingTopic?.metadata?.boundDeviceId
           : undefined;
       // A binding the caller chose for this conversation (`--device`, the

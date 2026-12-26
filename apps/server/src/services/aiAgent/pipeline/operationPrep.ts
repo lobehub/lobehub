@@ -69,6 +69,7 @@ import type { RunAttachments } from './runAttachments';
 import type { ToolDiscoveryResult } from './toolDiscovery';
 import { buildViewedGoalOverview } from './viewedGoalContext';
 import { buildViewedTaskContextPrompt } from './viewedTaskContext';
+import { applyVisitorFenceContext, toVisitorDeviceSystemInfo } from './visitorFenceContext';
 
 const log = debug('lobe-server:ai-agent-service');
 
@@ -721,15 +722,20 @@ export const prepareOperation = async (
   const desktopConnectionForWorkspace = liveDeviceForWorkspace?.channels?.length
     ? liveDeviceForWorkspace.channels.find((c) => isDesktopChannel(c.channel))
     : liveDeviceForWorkspace && { connectedAt: liveDeviceForWorkspace.lastSeen };
-  const workspaceInitPromise = started(
-    resolveWorkspaceInit(deps, {
-      activeDeviceId: activeDeviceId ?? wakingDeviceId,
-      agencyConfig: agentConfig.agencyConfig ?? undefined,
-      desktopConnection: desktopConnectionForWorkspace,
-      deviceWaking: !activeDeviceId && !!wakingDeviceId,
-      selectedSkillIds: input.selectedSkillIds,
-      topicId,
-    }),
+  // A visitor behind a fence works in their own directory. The scan would read the owner's project
+  // and home skills, and its result would name them to the visitor's model.
+  const visitorFence = shareGate?.visitorFence;
+  const workspaceInitPromise = started<ResolvedWorkspaceInit>(
+    visitorFence
+      ? Promise.resolve({ workspace: { instructions: [], skills: [] } })
+      : resolveWorkspaceInit(deps, {
+          activeDeviceId: activeDeviceId ?? wakingDeviceId,
+          agencyConfig: agentConfig.agencyConfig ?? undefined,
+          desktopConnection: desktopConnectionForWorkspace,
+          deviceWaking: !activeDeviceId && !!wakingDeviceId,
+          selectedSkillIds: input.selectedSkillIds,
+          topicId,
+        }),
   );
 
   // Resolve learned expertise once so every step in this operation uses the exact same snapshot.
@@ -757,7 +763,11 @@ export const prepareOperation = async (
         )
       : undefined;
 
-  const deviceSystemInfo = await deviceSystemInfoPromise;
+  const reportedSystemInfo = await deviceSystemInfoPromise;
+  const deviceSystemInfo =
+    shareGate && visitorFence
+      ? toVisitorDeviceSystemInfo(reportedSystemInfo, shareGate)
+      : reportedSystemInfo;
 
   // 9.5. The agent-management context (available agents / providers / plugins)
   // is gathered per step by the shared context rules (`@lobechat/mecha`),
@@ -869,7 +879,10 @@ export const prepareOperation = async (
     sourceMap: discovery.toolSourceMap,
     tools,
   };
-  if (shareGate) applyShareGateToToolSet(toolSet, shareGate);
+  if (shareGate) {
+    applyShareGateToToolSet(toolSet, shareGate);
+    applyVisitorFenceContext(toolSet, shareGate);
+  }
   if (isolatedVisitorUserId) {
     // The dispatcher selected exactly one builtin. Strip every other API,
     // including APIs introduced after this policy was written, from both surfaces.
