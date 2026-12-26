@@ -6,7 +6,7 @@ import {
   ToolResultRow,
   ToolResultText,
 } from '@lobechat/shared-tool-ui/tool-result';
-import { Flexbox, Tag } from '@lobehub/ui';
+import { Flexbox, Tag, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import { ArrowRight } from 'lucide-react';
 import { memo } from 'react';
@@ -30,6 +30,8 @@ export interface AgentConfigSectionsProps {
   onClick?: () => void;
   plugins?: string[];
   provider?: string;
+  /** What the agent does, beside its name. */
+  role?: string;
   systemRole?: string;
   tags?: string[];
   title?: string | null;
@@ -50,6 +52,7 @@ export const AgentConfigSections = memo<AgentConfigSectionsProps>(
     onClick,
     plugins,
     provider,
+    role,
     systemRole,
     tags,
     title,
@@ -57,6 +60,7 @@ export const AgentConfigSections = memo<AgentConfigSectionsProps>(
     const { t } = useTranslation('plugin');
     // While it is written the name may come last: "Untitled" would be wrong by then.
     const showIdentity = !!title || (!!avatar && !animated);
+    const name = title || t('toolResult.agent.untitled');
 
     return (
       <>
@@ -64,7 +68,6 @@ export const AgentConfigSections = memo<AgentConfigSectionsProps>(
           <ToolResultList>
             <ToolResultRow
               description={description}
-              title={title || t('toolResult.agent.untitled')}
               trailingIcon={onClick && ArrowRight}
               icon={
                 <AgentAvatar
@@ -75,6 +78,23 @@ export const AgentConfigSections = memo<AgentConfigSectionsProps>(
                   size={32}
                   title={title || undefined}
                 />
+              }
+              title={
+                role ? (
+                  <>
+                    {name}
+                    <Text
+                      as={'span'}
+                      fontSize={12}
+                      style={{ marginInlineStart: 6 }}
+                      type={'secondary'}
+                    >
+                      {role}
+                    </Text>
+                  </>
+                ) : (
+                  name
+                )
               }
               onClick={onClick}
             />

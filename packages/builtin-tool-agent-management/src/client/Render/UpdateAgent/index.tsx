@@ -9,6 +9,7 @@ import { agentSelectors } from '@/store/agent/selectors';
 
 import type { UpdateAgentParams } from '../../../types';
 import { AgentConfigSections } from '../../components/AgentConfigSections';
+import { resolveUpdatedIdentity } from './updatedIdentity';
 
 const safeParse = (val: unknown): Record<string, any> | undefined => {
   if (!val) return undefined;
@@ -33,8 +34,8 @@ export const UpdateAgentRender = memo<BuiltinRenderProps<UpdateAgentParams>>(({ 
     agentId ? agentSelectors.getAgentMetaById(agentId)(s) : undefined,
   );
 
+  const identity = resolveUpdatedIdentity(meta, agent);
   const changes = {
-    avatar: meta?.avatar,
     backgroundColor: meta?.backgroundColor,
     description: meta?.description,
     model: config?.model,
@@ -42,20 +43,19 @@ export const UpdateAgentRender = memo<BuiltinRenderProps<UpdateAgentParams>>(({ 
     provider: config?.provider,
     systemRole: config?.systemRole,
     tags: meta?.tags,
-    title: meta?.title,
   };
 
-  if (!Object.values(changes).some(Boolean)) return null;
+  if (!identity && !Object.values(changes).some(Boolean)) return null;
 
   return (
     <ToolResult>
       <AgentConfigSections
         {...changes}
         agentId={agentId}
-        // A renamed agent keeps its face, and one with a new face keeps its name.
-        avatar={changes.avatar || (changes.title && agent?.avatar)}
+        avatar={identity?.avatar}
         backgroundColor={changes.backgroundColor || agent?.backgroundColor}
-        title={changes.title || (changes.avatar && agent?.title)}
+        role={identity?.role}
+        title={identity?.label}
       />
     </ToolResult>
   );
