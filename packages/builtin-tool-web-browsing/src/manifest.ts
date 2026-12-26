@@ -1,11 +1,9 @@
 import type { BuiltinToolManifest } from '@lobechat/types';
 
 import { CRAWL_MAX_URLS } from './const';
-import { buildSearchApiSpec } from './resolveManifest';
+import { buildSearchApiSpec } from './searchApiSpec';
 import { systemPrompt } from './systemRole';
 import { WebBrowsingApiName } from './types';
-
-export { resolveWebBrowsingManifest } from './resolveManifest';
 
 export const WebBrowsingManifest: BuiltinToolManifest = {
   api: [

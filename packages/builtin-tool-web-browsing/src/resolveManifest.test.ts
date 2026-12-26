@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { WebBrowsingManifest } from './manifest';
-import { buildSearchApiSpec, resolveWebBrowsingManifest } from './resolveManifest';
+import { resolveWebBrowsingManifest } from './resolveManifest';
+import { buildSearchApiSpec } from './searchApiSpec';
 import { WebBrowsingApiName } from './types';
 
 const getSearchApi = (manifest: typeof WebBrowsingManifest) =>
