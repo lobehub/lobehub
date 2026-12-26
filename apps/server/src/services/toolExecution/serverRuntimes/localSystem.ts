@@ -194,7 +194,7 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
             runToken: await signDeviceRunToken({
               deviceId: context.activeDeviceId,
               operationId: context.operationId,
-              shareVisitor: !!context.agentShareVisitor,
+              shareVisitor: !!context.agentShareVisitor || !!context.answersSomeoneElse,
               userId: context.userId,
               workspaceId: contentWorkspaceId,
             }),

@@ -170,6 +170,18 @@ describe('cloudSandboxRuntime', () => {
     expect(result.state).toMatchObject({ success: false });
   });
 
+  // A private agent runs as its owner for a colleague in a Channel: the owner's account is not
+  // the colleague's to use.
+  it('refuses an lh command when a private agent answers someone else', async () => {
+    const { cloudSandboxRuntime } = await import('../cloudSandbox');
+    const runtime = await cloudSandboxRuntime.factory(buildContext({ answersSomeoneElse: true }));
+
+    const result = await runtime.runCommand({ command: 'lh doc list', description: 'list' });
+
+    expect(mocks.sandboxService.callTool).not.toHaveBeenCalled();
+    expect(result.state).toMatchObject({ success: false });
+  });
+
   // Regression: the refusal used the shim's permissive predicate, so a
   // visitor's harmless command that merely mentions `lh` was rejected outright.
   it('does not refuse a share-visitor command that only mentions lh', async () => {
