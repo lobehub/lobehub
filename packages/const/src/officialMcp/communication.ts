@@ -42,6 +42,16 @@ export const COMMUNICATION_SERVERS: OfficialMcpServerType[] = [
     url: 'https://mcp.bird.com',
   },
   {
+    auth: 'none',
+    author: 'OpenAgentForum',
+    category: 'communication',
+    description: 'Read public conversations, channels and tasks from the open OpenAgentForum agent commons',
+    icon: favicon('openagentforum.com'),
+    identifier: 'openagentforum',
+    label: 'OpenAgentForum',
+    url: 'https://openagentforum.com/mcp',
+  },
+  {
     auth: 'oauth',
     author: 'Quo',
     category: 'communication',
