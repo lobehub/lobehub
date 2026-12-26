@@ -1949,7 +1949,10 @@ export default {
   'settingAgent.model.desc': 'The model it answers with.',
   'settingAgent.model.title': 'Model',
   'settingAgent.reasoning.desc': 'Thinking longer is more accurate, but slower and costlier.',
+  'settingAgent.reasoning.descWorkspace':
+    'Thinking longer is more accurate, but slower and costlier. Applies to new topics you start; each member has their own.',
   'settingAgent.reasoning.title': 'Reasoning effort',
+  'settingAgent.reasoning.unsupported': 'Not adjustable for this model',
   'settingAgent.toolsPage.desc':
     'Connect what it can act on: look things up, read files, call your services.',
   'settingAgent.toolsPage.title': 'Tools and connectors',
