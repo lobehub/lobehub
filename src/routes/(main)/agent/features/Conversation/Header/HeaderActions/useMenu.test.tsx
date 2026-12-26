@@ -20,6 +20,7 @@ const autoRenameTopicTitleMock = vi.hoisted(() => vi.fn());
 const removeTopicMock = vi.hoisted(() => vi.fn());
 const updateTopicTitleMock = vi.hoisted(() => vi.fn());
 const useLocationMock = vi.hoisted(() => vi.fn());
+const channelRunMock = vi.hoisted(() => ({ value: undefined as { forGuest: true } | undefined }));
 const labState = vi.hoisted(() => ({ enableTopicBugReport: false }));
 const bugReportTargetMock = vi.hoisted(() => vi.fn());
 const workingDirectoryMock = vi.hoisted(() => ({ value: '/tmp/workdir' as string | undefined }));
@@ -97,6 +98,7 @@ vi.mock('@/store/chat', () => ({
       activeTopicId: 'topic-other-pane',
       topics: {
         'topic-1': {
+          channelRun: channelRunMock.value,
           favorite: false,
           id: 'topic-1',
           title: 'Topic 1',
@@ -148,6 +150,7 @@ const findCopySubmenuItem = (items: unknown[], key: string) => {
 
 describe('Conversation header action menu', () => {
   afterEach(() => {
+    channelRunMock.value = undefined;
     labState.enableTopicBugReport = false;
     workingDirectoryMock.value = '/tmp/workdir';
     vi.unstubAllGlobals();
@@ -173,6 +176,21 @@ describe('Conversation header action menu', () => {
     expect(copy).toHaveBeenCalledWith('copy');
     expect(copiedText).toBe('topic-1');
     expect(document.querySelector('textarea')).toBeNull();
+  });
+
+  it("offers nothing that would change or delete a guest's Channel run", () => {
+    useLocationMock.mockReturnValue({ pathname: '/agent/agent-1' });
+    const changes = () => {
+      const { result } = renderHook(() => useMenu({ share: { onClick: vi.fn() } }));
+      return result.current
+        .menuItems()
+        .flatMap((item) => (isActionItem(item) ? [item.key] : []))
+        .filter((key) => ['autoRename', 'delete', 'favorite', 'rename', 'share'].includes(key));
+    };
+
+    expect(changes()).toHaveLength(5);
+    channelRunMock.value = { forGuest: true };
+    expect(changes()).toEqual([]);
   });
 
   it('groups topic ID and working directory under a Copy submenu when both exist, and stays flat otherwise', () => {

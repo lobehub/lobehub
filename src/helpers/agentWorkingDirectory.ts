@@ -3,7 +3,11 @@ import type {
   WorkingDirConfig,
   WorkingDirConfigValue,
 } from '@lobechat/types';
-import { getWorkingDirEffectivePath, getWorkingDirSourcePath } from '@lobechat/types';
+import {
+  dropTopicWorktree,
+  getWorkingDirEffectivePath,
+  getWorkingDirSourcePath,
+} from '@lobechat/types';
 
 interface ResolveTargetDeviceIdOptions {
   workspaceScoped?: boolean;
@@ -35,11 +39,19 @@ export const resolveTargetDeviceId = (
       : currentDeviceId;
 };
 
-const toWorkingDirConfig = (
-  value: WorkingDirConfigValue | null | undefined,
+/**
+ * The agent's saved directory for a device. Older saves may still hold the
+ * worktree the app created for some earlier topic; a new one must not get it.
+ */
+export const getAgentDeviceWorkingDir = (
+  agencyConfig: LobeAgentAgencyConfig | undefined,
+  deviceId: string | undefined,
 ): WorkingDirConfig | undefined => {
+  const value: WorkingDirConfigValue | null | undefined = deviceId
+    ? agencyConfig?.workingDirByDevice?.[deviceId]
+    : undefined;
   if (!value) return;
-  return typeof value === 'string' ? { path: value } : value;
+  return typeof value === 'string' ? { path: value } : dropTopicWorktree(value);
 };
 
 /**
@@ -80,9 +92,7 @@ export const resolveAgentWorkingDirectoryConfig = (params: {
   const targetDeviceId = resolveTargetDeviceId(agencyConfig, currentDeviceId, {
     workspaceScoped,
   });
-  const agentChoice = toWorkingDirConfig(
-    targetDeviceId ? agencyConfig?.workingDirByDevice?.[targetDeviceId] : undefined,
-  );
+  const agentChoice = getAgentDeviceWorkingDir(agencyConfig, targetDeviceId);
   if (agentChoice) return agentChoice;
   // Legacy + desktop/home fallbacks belong to the current member's machine.
   // They are invalid when an unoverridden workspace config routes to a shared

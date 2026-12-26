@@ -20,4 +20,22 @@ describe('visibleRecentWorkingDirs', () => {
       visibleRecentWorkingDirs([channelWorktree, repo, topicWorktree], channelWorktree.path),
     ).toEqual([channelWorktree, repo]);
   });
+
+  it('offers the source directory without the worktree an earlier topic left on it', () => {
+    const path = '/Users/me/.lobehub/worktrees/repo-1a2b3c4d/202612212259-noble-otter';
+    expect(
+      visibleRecentWorkingDirs([
+        {
+          ...repo,
+          git: { activeWorktree: path, autoCreated: true, isWorktree: true },
+          sessionPath: path,
+        },
+      ]),
+    ).toEqual([repo]);
+  });
+
+  it('keeps a worktree someone selected on the row', () => {
+    const picked = { ...repo, git: { activeWorktree: '/Users/me/code/lobehub-wt' } };
+    expect(visibleRecentWorkingDirs([picked])).toEqual([picked]);
+  });
 });

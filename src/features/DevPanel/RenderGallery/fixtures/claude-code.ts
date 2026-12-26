@@ -655,6 +655,10 @@ export default defineFixtures({
         file_path: 'src/routes/(main)/devtools/featureFlag.ts',
       },
     }),
+    mcp__lobe_cc__browser_navigate: single({
+      args: { url: 'https://example.com/docs' },
+      content: 'Navigated to https://example.com/docs\nTitle: Getting started',
+    }),
     [linearIssueApiName]: single({
       args: {
         id: 'TEST-0000',

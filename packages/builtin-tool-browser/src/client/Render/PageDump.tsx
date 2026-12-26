@@ -1,7 +1,7 @@
 'use client';
 
+import { ToolResult, ToolResultOutput } from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Highlighter } from '@lobehub/ui';
 import { memo } from 'react';
 
 import type { BrowserReadPageState, BrowserSnapshotState } from '../../types';
@@ -14,10 +14,11 @@ export const PageDump = memo<BuiltinRenderProps<unknown, BrowserPageDumpState, s
       (pluginState && 'snapshot' in pluginState ? pluginState.snapshot : pluginState?.content) ||
       content;
     if (!pageContent) return null;
+
     return (
-      <Highlighter wrap language={'text'} showLanguage={false} style={{ maxHeight: 360 }}>
-        {pageContent}
-      </Highlighter>
+      <ToolResult>
+        <ToolResultOutput>{pageContent}</ToolResultOutput>
+      </ToolResult>
     );
   },
 );

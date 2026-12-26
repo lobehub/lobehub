@@ -47,6 +47,11 @@ import {
 import debug from 'debug';
 
 import { loadModels } from '@/business/client/model-bank/loadModels';
+import {
+  filterPluginsByShareGate,
+  getShareGrantActivatedPluginIds,
+  getShareGrantedExtensionIds,
+} from '@/business/server/agent-share/gate';
 import { type ExecutionPlan, executionPlanToManifestExecutionEnv } from '@/helpers/executionTarget';
 import { buildConnectorManifests } from '@/libs/mcp/buildConnectorManifests';
 import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
@@ -65,11 +70,6 @@ import { listGatedToolIds } from '@/server/services/toolExecution/gatedToolIds';
 
 import { buildAllowedBuiltinTools } from '../../deviceToolRegistry';
 import { applyFrozenEvalManifests } from '../../evalGate/frozenManifests';
-import {
-  filterPluginsByShareGate,
-  getShareGrantActivatedPluginIds,
-  getShareGrantedExtensionIds,
-} from '../../shareGate';
 import type { ExecRunContext } from '../../types';
 import {
   buildOwnershipNote,

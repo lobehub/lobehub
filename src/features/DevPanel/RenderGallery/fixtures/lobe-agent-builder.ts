@@ -59,7 +59,7 @@ export default defineFixtures({
         totalCount: 2,
       },
     }),
-    updateAgentConfig: single({
+    updateConfig: single({
       pluginState: {
         config: {
           newValues: { model: 'gpt-5.4', temperature: 0.4 },

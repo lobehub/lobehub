@@ -1,27 +1,12 @@
 'use client';
 
 import type { ModifyNodesArgs } from '@lobechat/editor-runtime';
+import { InspectorRow, LineStats } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { createStaticStyles, cssVar, cx, Icon, Text } from '@lobehub/ui';
-import { DiffIcon, Minus, Plus } from 'lucide-react';
-import type { ReactNode } from 'react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { oneLineEllipsis, shinyTextStyles } from '@/styles';
-
 import type { ModifyNodesState } from '../../../types';
-
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  separator: css`
-    margin-inline: 2px;
-    color: ${cssVar.colorTextQuaternary};
-  `,
-  title: css`
-    margin-inline-end: 8px;
-    color: ${cssVar.colorText};
-  `,
-}));
 
 export const ModifyNodesInspector = memo<BuiltinInspectorProps<ModifyNodesArgs, ModifyNodesState>>(
   ({ args, partialArgs, isArgumentsStreaming }) => {
@@ -60,61 +45,24 @@ export const ModifyNodesInspector = memo<BuiltinInspectorProps<ModifyNodesArgs, 
 
     const hasOperations = counts.insert > 0 || counts.modify > 0 || counts.remove > 0;
 
-    // During streaming without operations yet, show init message
-    if (isArgumentsStreaming && !hasOperations) {
-      return (
-        <div className={oneLineEllipsis}>
-          <span className={shinyTextStyles.shinyText}>
-            {t('builtins.builtin-page-agent.apiName.modifyNodes.init')}
-          </span>
-        </div>
-      );
-    }
-
-    // Build stats parts with colors and icons
-    const statsParts: ReactNode[] = [];
-    if (counts.insert > 0) {
-      statsParts.push(
-        <Text code as={'span'} color={cssVar.colorSuccess} fontSize={12} key="insert">
-          <Icon icon={Plus} />
-          {counts.insert}
-        </Text>,
-      );
-    }
-    if (counts.modify > 0) {
-      statsParts.push(
-        <Text code as={'span'} color={cssVar.colorWarning} fontSize={12} key="modify">
-          <Icon icon={DiffIcon} />
-          {counts.modify}
-        </Text>,
-      );
-    }
-    if (counts.remove > 0) {
-      statsParts.push(
-        <Text code as={'span'} color={cssVar.colorError} fontSize={12} key="remove">
-          <Icon icon={Minus} />
-          {counts.remove}
-        </Text>,
-      );
-    }
-
     return (
-      <div className={oneLineEllipsis}>
-        <span className={cx(styles.title, isArgumentsStreaming && shinyTextStyles.shinyText)}>
-          {t('builtins.builtin-page-agent.apiName.modifyNodes')}
-        </span>
-        {statsParts.length > 0 && (
-          <>
-            {' '}
-            {statsParts.map((part, index) => (
-              <span key={index}>
-                {index > 0 && <span className={styles.separator}> / </span>}
-                {part}
-              </span>
-            ))}
-          </>
+      <InspectorRow
+        active={isArgumentsStreaming}
+        meta={[
+          <LineStats
+            hideZeroDeltas
+            key="nodes"
+            linesAdded={counts.insert}
+            linesDeleted={counts.remove}
+          />,
+          counts.modify > 0 && `~${counts.modify}`,
+        ]}
+        title={t(
+          isArgumentsStreaming && !hasOperations
+            ? 'builtins.builtin-page-agent.apiName.modifyNodes.init'
+            : 'builtins.builtin-page-agent.apiName.modifyNodes',
         )}
-      </div>
+      />
     );
   },
 );

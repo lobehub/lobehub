@@ -1,11 +1,9 @@
 'use client';
 
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { cx } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
-
-import { highlightTextStyles, inspectorTextStyles, shinyTextStyles } from '@/styles';
 
 interface CrawlMultiPagesParams {
   urls: string[];
@@ -29,23 +27,12 @@ export const CrawlMultiPagesInspector = memo<BuiltinInspectorProps<CrawlMultiPag
       }
     }
 
-    if (isArgumentsStreaming && !displayText) {
-      return (
-        <div className={inspectorTextStyles.root}>
-          <span className={shinyTextStyles.shinyText}>
-            {t('builtins.lobe-web-browsing.apiName.crawlMultiPages')}
-          </span>
-        </div>
-      );
-    }
-
     return (
-      <div className={inspectorTextStyles.root}>
-        <span className={cx(isArgumentsStreaming && shinyTextStyles.shinyText)}>
-          {t('builtins.lobe-web-browsing.apiName.crawlMultiPages')}:{'\u00A0'}
-        </span>
-        {displayText && <span className={highlightTextStyles.gold}>{displayText}</span>}
-      </div>
+      <InspectorRow
+        active={isArgumentsStreaming}
+        subject={displayText}
+        title={t('builtins.lobe-web-browsing.apiName.crawlMultiPages')}
+      />
     );
   },
 );

@@ -354,3 +354,31 @@ describe('fixed directory: member-written repos', () => {
     ).toEqual({ path: '/code/repo' });
   });
 });
+
+describe('an agent directory saved with the worktree of an earlier topic', () => {
+  const topicWorktree = '/Users/me/.lobehub/worktrees/repo-1a2b3c4d/202612212259-noble-otter';
+  const saved = {
+    git: { activeWorktree: topicWorktree, autoCreated: true, isWorktree: true },
+    path: '/repo',
+    repoType: 'git' as const,
+  };
+
+  it('starts a new topic in the source directory', () => {
+    expect(
+      resolveDeviceWorkingDirectoryConfig({
+        deviceId: 'dev-1',
+        workingDirByDevice: { 'dev-1': saved },
+      }),
+    ).toEqual({ path: '/repo', repoType: 'git' });
+  });
+
+  it('keeps the worktree on the topic it was created for', () => {
+    expect(
+      resolveDeviceWorkingDirectoryConfig({
+        deviceId: 'dev-1',
+        topicWorkingDirectoryConfig: saved,
+        workingDirByDevice: { 'dev-1': '/repo' },
+      }),
+    ).toBe(saved);
+  });
+});

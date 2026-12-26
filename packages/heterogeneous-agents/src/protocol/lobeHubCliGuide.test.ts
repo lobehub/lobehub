@@ -26,4 +26,9 @@ describe('lobeHubCliGuide', () => {
     expect(lobeHubCliGuide).toContain('`lh device context <deviceId> [path]`');
     expect(lobeHubCliGuide).toContain('`<device_agent_files>`');
   });
+
+  it('documents one-time device passwords via lh device secret ask and type', () => {
+    expect(lobeHubCliGuide).toContain('`lh device secret ask --terminal <name>');
+    expect(lobeHubCliGuide).toContain('`lh device secret type <handle>');
+  });
 });

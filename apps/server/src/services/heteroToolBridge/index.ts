@@ -492,10 +492,9 @@ export class HeteroToolBridge {
       builtinToolsExecutor: new BuiltinToolsExecutor(this.db, this.run.userId),
       mcpService,
     });
-    const [agentVisibility, { chatConfig }] = await Promise.all([
-      this.getAgentVisibility(),
-      this.getToolSettings(),
-    ]);
+    const [{ answersSomeoneElse, visibility: agentVisibility }, { chatConfig }] = await Promise.all(
+      [this.getAgentAccess(), this.getToolSettings()],
+    );
     const hand = this.run.hand;
     const isLocalHand = hand?.mode === 'local-system';
     const result = await service.executeTool(
@@ -525,6 +524,7 @@ export class HeteroToolBridge {
         }),
         // Unresolvable reads as `null`, as native dispatch passes it.
         agentVisibility,
+        ...(answersSomeoneElse && { answersSomeoneElse }),
         billingAgentId: this.run.billingAgentId,
         groupId: this.run.groupId,
         memoryToolPermission: chatConfig?.memory?.toolPermission,
@@ -626,18 +626,29 @@ export class HeteroToolBridge {
     };
   }
 
-  private agentVisibility?: Promise<'private' | 'public' | null>;
+  private agentAccess?: Promise<{
+    answersSomeoneElse: boolean;
+    visibility: 'private' | 'public' | null;
+  }>;
 
-  /** The agent's visibility, resolved like `ServerToolTransport.resolveAgentVisibility`. */
-  private getAgentVisibility = () => {
-    this.agentVisibility ??= new AgentModel(this.db, this.run.userId, this.run.workspaceId)
-      .getAgentVisibility(this.run.agentId)
-      .then((visibility) => (visibility ?? null) as 'private' | 'public' | null)
-      .catch((error) => {
+  /** How the run reads its agent, resolved like `ServerToolTransport.resolveAgentAccess`. */
+  private getAgentAccess = () => {
+    this.agentAccess ??= (async () => {
+      const agentModel = new AgentModel(this.db, this.run.userId, this.run.workspaceId);
+      const { agentId, agentShareVisitor, topicId } = this.run;
+      try {
+        if (agentShareVisitor)
+          return {
+            answersSomeoneElse: false,
+            visibility: await agentModel.getAgentVisibility(agentId),
+          };
+        return await agentModel.getRunAgentAccess(agentId, topicId);
+      } catch (error) {
         log('failed to resolve agent visibility: %O', error);
-        return null;
-      });
-    return this.agentVisibility;
+        return { answersSomeoneElse: false, visibility: null };
+      }
+    })();
+    return this.agentAccess;
   };
 
   // ── catalog ────────────────────────────────────────────────────────────
@@ -680,6 +691,7 @@ export class HeteroToolBridge {
     this.dispatchFilter ??= createToolDispatchFilter({
       agentId: this.run.agentId,
       db: this.db,
+      includeShareVisitor: true,
       topicId: this.run.topicId,
       userId: this.run.userId,
       workspaceId: this.run.workspaceId,

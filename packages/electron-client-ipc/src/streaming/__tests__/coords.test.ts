@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { normalizeViewPoint } from '../coords';
+import { contentRectIn, normalizeViewPoint } from '../coords';
+
+describe('contentRectIn', () => {
+  it('gives where a part of the picture shows in the view, letterbox included', () => {
+    const view = { height: 1000, left: 10, top: 20, width: 1000 };
+    // A 500x1000 picture shows as 500x1000 at x=260; its right half is 250 wide from x=510.
+    expect(
+      contentRectIn({ height: 1, width: 0.5, x: 0.5, y: 0 }, view, { height: 1000, width: 500 }),
+    ).toEqual({ height: 1000, left: 510, top: 20, width: 250 });
+  });
+});
 
 describe('normalizeViewPoint', () => {
   // A 1000x1000 view showing a 500x1000 (1:2) picture letterboxed to 500x1000 at x=250.

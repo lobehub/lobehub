@@ -6,22 +6,23 @@ const REDACTED = '[redacted]';
 const secretValues = (params: unknown): string[] => {
   const secret = (params as { secret?: Record<string, unknown> } | null)?.secret;
   if (!secret || typeof secret !== 'object') return [];
-  const values = [secret.token, secret.authJson].filter(
+  const values = [secret.token, secret.authJson, secret.tokenJson].filter(
     (value): value is string => typeof value === 'string' && value.length > 0,
   );
-  // Codex auth.json embeds tokens; scrub each one on its own too.
-  if (typeof secret.authJson === 'string') {
+  // Codex auth.json and Antigravity tokenJson embed tokens; scrub each one on its own too.
+  for (const json of [secret.authJson, secret.tokenJson]) {
+    if (typeof json !== 'string') continue;
     try {
       const collect = (node: unknown) => {
         if (typeof node === 'string' && node.length >= 8) values.push(node);
         else if (node && typeof node === 'object') Object.values(node).forEach(collect);
       };
-      collect(JSON.parse(secret.authJson));
+      collect(JSON.parse(json));
     } catch {
       // Unparseable input: the whole string is already listed.
     }
   }
-  // Longest first, so a token inside the auth.json is not half-replaced.
+  // Longest first, so a token inside the JSON is not half-replaced.
   return values.sort((a, b) => b.length - a.length);
 };
 

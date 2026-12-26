@@ -12,7 +12,8 @@ import {
 } from '@lobechat/mecha';
 import type { LobeAgentChatConfig, UIChatMessage } from '@lobechat/types';
 
-import { applyShareGateToActivator } from '../shareGate/toolSet';
+import { applyShareGateToActivator } from '@/business/server/agent-share/gate';
+
 import { dropToolFromSet } from '../shareGate/toolSetMutation';
 import type { ShareGateToolSet } from '../shareGate/types';
 

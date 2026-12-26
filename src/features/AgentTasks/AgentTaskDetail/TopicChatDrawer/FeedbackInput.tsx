@@ -224,6 +224,7 @@ const FeedbackInput = memo<FeedbackInputProps>(
             // what is being typed is a follow-up to the working run, not a fresh
             // reply into an idle thread.
             style={{ paddingBlock: 0 }}
+            variant={'chat'}
             placeholder={
               placeholderVariant === 'followUp'
                 ? t('followUpPlaceholder')

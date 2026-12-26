@@ -155,7 +155,11 @@ vi.mock('@/server/modules/ModelRuntime', () => ({
 
 // The share path's atomic cap reservations open real DB transactions — stub
 // them so the forced-headless test below can drive execAgent with a bare mock db.
-vi.mock('../shareVisitorAbuseGuards', () => ({
+vi.mock('@/business/server/agent-share/gate', () =>
+  import('@/server/services/aiAgent/shareGate/testSlots').then((m) => m.shareGateSlot()),
+);
+vi.mock('@/business/server/agent-share/runtime', () => ({
+  resolveShareAutoAgentGrants: vi.fn(async (gate) => gate),
   reserveShareVisitorTopic: vi.fn().mockResolvedValue({ id: 'topic-1' }),
   reserveShareVisitorTurn: vi.fn().mockResolvedValue({ id: 'msg-1' }),
 }));

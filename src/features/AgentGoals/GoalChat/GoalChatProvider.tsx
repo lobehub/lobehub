@@ -18,6 +18,8 @@ interface GoalChatProviderProps {
   goalId: string;
   /** Open a specific conversation when entering the panel (e.g. supervision). */
   initialTopicId?: string;
+  /** Called once the panel is on `initialTopicId`, so the host can stop asking for it. */
+  onInitialTopicOpened?: () => void;
   /**
    * The goal is bound to `initialTopicId`: nothing inside the panel may switch
    * it to another topic (a topic reference opens in the portal instead).
@@ -31,7 +33,7 @@ interface GoalChatProviderProps {
  * progress overview into the request (see streamingExecutor).
  */
 export const GoalChatProvider = memo<GoalChatProviderProps>(
-  ({ agentId, children, goalId, initialTopicId, pinned }) => {
+  ({ agentId, children, goalId, initialTopicId, onInitialTopicOpened, pinned }) => {
     const [initialized, setInitialized] = useState(false);
     const setActiveAgentId = useAgentStore((s) => s.setActiveAgentId);
     const activeTopicId = useChatStore((s) => s.activeTopicId);
@@ -58,7 +60,8 @@ export const GoalChatProvider = memo<GoalChatProviderProps>(
         scope: 'main',
       });
       setInitialized(true);
-    }, [agentId, initialTopicId, setActiveAgentId]);
+      if (initialTopicId) onInitialTopicOpened?.();
+    }, [agentId, initialTopicId, onInitialTopicOpened, setActiveAgentId]);
 
     // A pinned panel reads its own record, not the store's active topic: other
     // hosts on the page write that too. On the agent-less `/goal/:goalId` route

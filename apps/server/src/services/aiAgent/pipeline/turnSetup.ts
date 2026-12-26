@@ -21,6 +21,10 @@ import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { pickReasoningConfig } from 'model-bank/aiModel';
 
+import {
+  reserveShareVisitorTopic,
+  reserveShareVisitorTurn,
+} from '@/business/server/agent-share/runtime';
 import { AiModelModel } from '@/database/models/aiModel';
 import type { MessageModel } from '@/database/models/message';
 import { ProjectWorkingDirectoryModel } from '@/database/models/projectWorkingDirectory';
@@ -39,8 +43,7 @@ import { toTitleText } from '@/utils/markdownToTxt';
 import type { DeviceAccessReason } from '../deviceAccessPolicy';
 import { resolveDeviceAccessPolicy } from '../deviceAccessPolicy';
 import type { RunFacts } from '../runFacts';
-import type { AgentShareGate } from '../shareGate';
-import { reserveShareVisitorTopic, reserveShareVisitorTurn } from '../shareVisitorAbuseGuards';
+import type { AgentShareGate } from '../shareGate/types';
 import type { InternalExecAgentParams } from '../types';
 import { resolveNewTopicExtensions } from './newTopicExtensions';
 import { buildNewTopicMetadata, resolveTopicOpenedBy } from './newTopicMetadata';
@@ -705,8 +708,12 @@ export const setupTurn = async (
       // workspace target still win. `auto` picked a fresh online device every
       // run, so its own earlier pick never pins the conversation — but a device
       // the caller chose explicitly did (see `deviceBindingPinned` below).
+      //
+      // A share visitor's conversation is never pinned: it follows the Agent's current target. The
+      // owner grants a device for that target, so an old conversation must not go back to a machine
+      // the Agent has left.
       const topicPinnedDeviceId =
-        !isolatedVisitorUserId && canUseTopicPin
+        !isolatedVisitorUserId && !shareGate && canUseTopicPin
           ? existingTopic?.metadata?.boundDeviceId
           : undefined;
       // A binding the caller chose for this conversation (`--device`, the

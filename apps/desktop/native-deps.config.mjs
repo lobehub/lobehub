@@ -138,6 +138,8 @@ export function getNativeModulesFilesConfig() {
 export function getAsarUnpackPatterns() {
   return [
     ...firstPartyNativeAddons.map((addon) => `node_modules/${addon.name}/build/Release/*.node`),
+    // Remote view drops files with this helper; an executable cannot run from inside the asar.
+    'node_modules/@lobechat/electron-mac-stream/build/Release/lobehub-drop',
     'node_modules/@lydell/node-pty-*/prebuilds/**/*.node',
     'node_modules/@lydell/node-pty-*/prebuilds/*/spawn-helper',
     'node_modules/font-list/libs/darwin/fontlist',

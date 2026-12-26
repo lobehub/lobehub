@@ -6,7 +6,7 @@ import * as stylex from '@stylexjs/stylex';
 import { type FC } from 'react';
 import { Outlet } from 'react-router';
 
-import AgentOwnedSkillSidebar from '@/features/AgentOwnedSkillModal/Sidebar';
+import SkillSidebar from '@/features/SkillCenter/Sidebar';
 import { sx } from '@/styles/sx';
 
 const styles = stylex.create({
@@ -17,10 +17,10 @@ const styles = stylex.create({
   },
 });
 
-/** Skill pages (`/skills/:id`) keep the full skill list in the sidebar. */
+/** Everything about skills: the library, each agent'"'"'s, installing and syncing. */
 const SkillsLayout: FC = () => (
   <>
-    <AgentOwnedSkillSidebar />
+    <SkillSidebar />
     <Flexbox {...sx(styles.main)} flex={1} height={'100%'}>
       <Outlet />
     </Flexbox>

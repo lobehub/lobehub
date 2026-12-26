@@ -59,7 +59,11 @@ async function getEditor(world: CustomWorld) {
 
 async function focusEditor(world: CustomWorld) {
   const editor = await getEditor(world);
-  await editor.click({ position: { x: 24, y: 16 } });
+  // Click the empty end of the first line. Hovering a heading shows its fold
+  // button right after the text, and on an empty heading that covers the start
+  // of the line: the click then waits for the button to go until it times out.
+  const box = await editor.boundingBox();
+  await editor.click({ position: { x: Math.max((box?.width ?? 0) - 24, 24), y: 16 } });
   await world.page.waitForTimeout(120);
 
   const focused = await editor.evaluate(

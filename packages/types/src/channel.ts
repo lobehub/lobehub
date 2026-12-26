@@ -138,6 +138,11 @@ export type ChannelMemberMetadata = Record<string, unknown> & {
    */
   notificationsMuted?: boolean;
   /**
+   * Agent members only: the owner of this private workspace Agent opened it to everyone in this
+   * Channel, and nowhere else. It answers the others as its owner.
+   */
+  openedBy?: string;
+  /**
    * The member is timed out here until this ISO time, or for good when `'permanent'`: it cannot
    * post or react, and an Agent is not woken, not even by an @mention. An admin sets and clears
    * it; a past time has simply lapsed and needs no cleanup. Kept here, not in `config`, because a
@@ -395,10 +400,6 @@ export type ChannelAgentGrantMetadata = Record<string, unknown>;
  */
 export const CHANNEL_CREDENTIAL_GRANT_SCOPES = ['once', 'thread', 'channel', 'agent'] as const;
 export type ChannelCredentialGrantScope = (typeof CHANNEL_CREDENTIAL_GRANT_SCOPES)[number];
-
-/** Expiry choices for `thread` / `channel` / `agent` grants; `once` has none. */
-export const CHANNEL_CREDENTIAL_GRANT_EXPIRIES = ['7d', '30d', 'never'] as const;
-export type ChannelCredentialGrantExpiry = (typeof CHANNEL_CREDENTIAL_GRANT_EXPIRIES)[number];
 
 export type ChannelCredentialGrantRevokeReason =
   'agent_deleted' | 'agent_removed' | 'credential_deleted' | 'credential_rotated' | 'grantor';

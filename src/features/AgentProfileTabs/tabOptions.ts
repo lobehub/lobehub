@@ -37,6 +37,8 @@ export interface AgentProfileTabOption {
   /** Only added pages bring their own; the sidebar knows the built-in ones. */
   icon?: LucideIcon;
   label: string;
+  /** For an entry that leads out of the profile group; it replaces opening the page beside the rest. */
+  onOpen?: () => void;
   value: AgentProfileTab;
 }
 
@@ -52,7 +54,7 @@ export const buildAgentProfileTabPath = (agentId: string, tab: AgentProfileTab) 
   urlJoin('/agent', agentId, tab);
 
 const PROFILE_SEGMENTS = [
-  'profile|instruction|knowledge|engine|environment|tools|skills|credentials|opening|graph|inbox',
+  'profile|instruction|knowledge(?:/documents)?|engine|environment|tools|skills|credentials|opening|graph|inbox',
   'mail(?:/[^/]+)?|channel(?:/[^/]+)?|automations|webhook|self-evolving(?:/[^/]+)*',
   'deliveries|statistics|permission|share',
   ...businessAgentProfileTabs,
@@ -200,12 +202,17 @@ export const buildAgentProfileTabOptions = ({
   ].filter((option) => !!option);
 };
 
-/** Lists each added page right after the built-in one it names, or last when that one is hidden. */
+/**
+ * Lists each added page right after the built-in one it names, or last when that one is hidden. One
+ * named like a built-in page takes that page's place.
+ */
 export const addBusinessAgentProfileTabs = (
   options: AgentProfileTabOption[],
   added: BusinessAgentProfileTabItem[],
 ): AgentProfileTabOption[] =>
   added.reduce<AgentProfileTabOption[]>((list, tab) => {
+    if (list.some(({ value }) => value === tab.value))
+      return list.map((option) => (option.value === tab.value ? tab : option));
     const position = list.findIndex(({ value }) => value === tab.after);
     if (position < 0) return [...list, tab];
     return [...list.slice(0, position + 1), tab, ...list.slice(position + 1)];
@@ -239,7 +246,7 @@ export const groupAgentProfileTabOptions = (
   return AGENT_PROFILE_TAB_GROUPS.map(({ key, tabs }) => ({
     key,
     options: tabs.flatMap((tab) =>
-      options.filter((option) => option.value === tab || option.after === tab),
+      options.filter((option) => (option.after ? option.after === tab : option.value === tab)),
     ),
   })).filter((group) => group.options.length > 0);
 };

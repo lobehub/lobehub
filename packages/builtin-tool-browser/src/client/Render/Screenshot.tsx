@@ -1,6 +1,9 @@
+'use client';
+
+import { ToolResultImages } from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Block, Image } from '@lobehub/ui';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import type { BrowserScreenshotState } from '../../types';
 import { resolveScreenshotSrc } from './screenshotSrc';
@@ -8,13 +11,15 @@ import { resolveScreenshotSrc } from './screenshotSrc';
 /** Screenshot: render the capture inline for the user. */
 const Screenshot = memo<BuiltinRenderProps<unknown, BrowserScreenshotState, string>>(
   ({ pluginState }) => {
+    const { t } = useTranslation('plugin');
     const src = resolveScreenshotSrc(pluginState);
     if (!src) return null;
 
     return (
-      <Block style={{ overflow: 'hidden', padding: 4 }} variant={'outlined'}>
-        <Image alt={'Browser screenshot'} src={src} style={{ borderRadius: 4, width: '100%' }} />
-      </Block>
+      <ToolResultImages
+        alt={t('builtins.lobe-browser.apiName.screenshot')}
+        images={[{ url: src }]}
+      />
     );
   },
 );

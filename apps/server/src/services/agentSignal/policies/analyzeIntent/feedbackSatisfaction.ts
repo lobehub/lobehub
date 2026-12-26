@@ -19,6 +19,12 @@ import { classifySatisfaction, transitionToSignals } from '../../processors';
 import { defineSourceHandler } from '../../runtime/middleware';
 import type { ClassifierDiagnosticsService, SatisfactionClassifierService } from '../../services';
 import {
+  FeedbackLabelOutputSchema,
+  FeedbackLabelsSchema,
+  toFeedbackLabels,
+  toLearningResult,
+} from '../../services/feedbackLabels';
+import {
   type JudgedTurn,
   resolveJudgedTurn,
   saveJudgedTurnFeedback,
@@ -32,9 +38,16 @@ const FeedbackEvidenceSchema = z.object({
   excerpt: z.string(),
 });
 
+const FeedbackJudgeOutputSchema = FeedbackLabelOutputSchema.extend({
+  confidence: z.number().min(0).max(1),
+  evidence: z.array(FeedbackEvidenceSchema),
+  reason: z.string(),
+});
+
 const FeedbackSatisfactionStagePayloadSchema = z.object({
   confidence: z.number().min(0).max(1),
   evidence: z.array(FeedbackEvidenceSchema),
+  labels: FeedbackLabelsSchema,
   reason: z.string(),
   result: z.enum(['neutral', 'not_satisfied', 'satisfied']),
 });
@@ -71,7 +84,7 @@ export interface FeedbackSatisfactionTurnStore {
  */
 export interface FeedbackSatisfactionJudge {
   /**
-   * Judges one feedback message for overall satisfaction only.
+   * Reads one feedback message as a reaction to the previous turn.
    *
    * Use when:
    * - One normalized feedback message needs a stage-local satisfaction result
@@ -81,7 +94,7 @@ export interface FeedbackSatisfactionJudge {
    * - `serializedContext` is the optional serialized execution context for the same event
    *
    * Returns:
-   * - One semantic satisfaction result with confidence, evidence, and reason
+   * - The reading, the learning result derived from it, confidence, evidence, and reason
    */
   judgeSatisfaction: (
     params: JudgeFeedbackSatisfactionParams,
@@ -157,7 +170,7 @@ export class FeedbackSatisfactionJudgeAgentService implements FeedbackSatisfacti
   }
 
   /**
-   * Judges one feedback message for overall satisfaction only.
+   * Reads one feedback message as a reaction to the previous turn.
    *
    * Use when:
    * - Agent Signal needs semantic satisfaction analysis before domain routing
@@ -166,7 +179,7 @@ export class FeedbackSatisfactionJudgeAgentService implements FeedbackSatisfacti
    * - The payload contains only the feedback message and serialized context
    *
    * Returns:
-   * - One validated semantic satisfaction result
+   * - One validated reading with the learning result derived from it
    */
   async judgeSatisfaction(
     params: JudgeFeedbackSatisfactionParams,
@@ -201,7 +214,9 @@ export class FeedbackSatisfactionJudgeAgentService implements FeedbackSatisfacti
       },
     );
 
-    return FeedbackSatisfactionStagePayloadSchema.parse(result);
+    const { confidence, evidence, reason, ...output } = FeedbackJudgeOutputSchema.parse(result);
+    const labels = toFeedbackLabels(output, params.message);
+    return { confidence, evidence, labels, reason, result: toLearningResult(labels) };
   }
 }
 
@@ -295,6 +310,7 @@ export const createFeedbackSatisfactionJudgeProcessor = (
     async (source, ctx): Promise<RuntimeProcessorResult | void> => {
       const triggerMessageId = source.payload.messageId;
       let turn: JudgedTurn | null = null;
+      let judgement: AgentSignalFeedbackSatisfactionStagePayload | null = null;
       const classifier: SatisfactionClassifierService = {
         // Resolved here, not up front: classify only runs after the free skips (first message,
         // daily budget), so a skipped message costs no parent-chain read.
@@ -305,7 +321,8 @@ export const createFeedbackSatisfactionJudgeProcessor = (
             ...(turn && { priorTurn: { fault: turn.fault, reply: turn.reply } }),
           });
 
-          return FeedbackSatisfactionStagePayloadSchema.parse(payload);
+          judgement = FeedbackSatisfactionStagePayloadSchema.parse(payload);
+          return judgement;
         },
       };
       const result = await classifySatisfaction(source, ctx, {
@@ -315,10 +332,12 @@ export const createFeedbackSatisfactionJudgeProcessor = (
       });
 
       if (result.type === 'continue') {
+        // Assigned inside `classify`, which control-flow narrowing cannot see.
         const judged = turn as JudgedTurn | null;
-        if (turnStore && judged?.operationId && triggerMessageId) {
+        const payload = judgement as AgentSignalFeedbackSatisfactionStagePayload | null;
+        if (turnStore && judged?.operationId && triggerMessageId && payload) {
           await writeFeedback(turnStore, {
-            payload: result.value.payload,
+            payload,
             triggerMessageId,
             turn: { ...judged, operationId: judged.operationId },
           });

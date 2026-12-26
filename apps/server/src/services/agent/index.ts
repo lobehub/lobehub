@@ -1,28 +1,26 @@
 import { type BuiltinAgentSlug } from '@lobechat/builtin-agents';
 import { BUILTIN_AGENTS } from '@lobechat/builtin-agents';
 import { DEFAULT_PROVIDER } from '@lobechat/business-const';
-import {
-  DEFAULT_MODEL,
-  isAgentShareModelRestrictionExempt,
-  isHeterogeneousAgentModelId,
-} from '@lobechat/const';
+import { DEFAULT_MODEL, isHeterogeneousAgentModelId } from '@lobechat/const';
 import { type LobeChatDatabase } from '@lobechat/database';
 import {
   type AgentItem,
-  type AgentShareAuthorizationObserver,
   type CreateAgentConfig,
-  isLiveAgentShareVisibility,
   type LobeAgentChatConfig,
   type LobeAgentConfig,
   parsePlatformAgentSlug,
   type PlatformAgentSummary,
+  SPEAKING_STYLE_MAX_LENGTH,
   toPlatformAgentSlug,
 } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { type PartialDeep } from 'type-fest';
 
-import { AGENT_SHARE_ALLOWED_PROVIDERS } from '@/business/agent-share';
+import {
+  resolveAgentConfigWrite,
+  withAgentConfigWriteLock,
+} from '@/business/server/agent-share/agentConfig';
 import {
   getPersonalAgentDefaults,
   type PersonalAgentDefaults,
@@ -33,7 +31,6 @@ import {
   type WorkspaceAgentDefaults,
 } from '@/business/server/workspaceAgentDefaults';
 import { AgentModel } from '@/database/models/agent';
-import { AgentShareModel } from '@/database/models/agentShare';
 import { ResourcePermissionModel } from '@/database/models/resourcePermission';
 import { SessionModel } from '@/database/models/session';
 import { UserModel } from '@/database/models/user';
@@ -52,9 +49,7 @@ import {
 } from '@/server/modules/Redis';
 import type { RunFacts } from '@/server/services/aiAgent/runFacts';
 import { bindReferencedFiles } from '@/server/services/file/bindReferencedFiles';
-import { assertCanPerformResourceAction } from '@/server/services/resourcePermission';
 import { ensureAgentPluginMarketSkills } from '@/server/services/skill/ensure';
-import { merge } from '@/utils/merge';
 
 import {
   applyPlatformAgentOverlay,
@@ -72,17 +67,6 @@ interface DefaultAgentConfigLayers {
 }
 
 const log = debug('lobe-agent:service');
-
-/**
- * Whether a config patch can change what a shared agent's model restriction sees: the model
- * selection itself, or the driver that exempts it. Clearing a Claude Code driver turns the
- * stored selection back into a native one, so it is checked under the same lock.
- */
-const touchesShareModel = (value: PartialDeep<AgentItem>): boolean =>
-  'model' in value ||
-  'provider' in value ||
-  value.agencyConfig === null ||
-  (!!value.agencyConfig && 'heterogeneousProvider' in value.agencyConfig);
 
 /**
  * Agent config with required id field.
@@ -206,124 +190,6 @@ export class AgentService {
       userId: this.userId,
       workspaceId: this.workspaceId,
     });
-  }
-
-  /**
-   * Validate the effective selection at configuration boundaries, including inherited defaults.
-   *
-   * Returns the resolved selection to pin, or `undefined` when there is nothing to check.
-   * A locally executed CLI agent (Claude Code, Codex, …) is exempt (`isAgentShareModelRestrictionExempt`): it runs on the
-   * creator's device and calls none of `provider`'s models. The decision reads the effective
-   * driver, the stored one merged with the patch, so switching back to LobeHub
-   * (`heterogeneousProvider: null`) is checked as usual, and a real provider saved next to the
-   * driver is checked too, since clearing the driver would make it the native selection.
-   */
-  async assertShareModelAllowed(
-    agentId: string,
-    patch: PartialDeep<AgentItem> = {},
-    options: { disallowHeterogeneous?: boolean } = {},
-  ) {
-    if (!AGENT_SHARE_ALLOWED_PROVIDERS) return;
-
-    const agent = await this.agentModel.getAgentConfigById(agentId);
-    if (!agent) throw new TRPCError({ code: 'NOT_FOUND', message: 'Agent not found' });
-
-    // Same deep merge as `AgentModel.updateConfig`, so a partial driver edit (`env` only) keeps
-    // the stored `type`. `agencyConfig: null` clears the whole block and must not fall back to it.
-    const effectiveAgencyConfig =
-      'agencyConfig' in patch
-        ? patch.agencyConfig === null
-          ? null
-          : merge(agent.agencyConfig ?? {}, patch.agencyConfig)
-        : agent.agencyConfig;
-    const effectiveModel = 'model' in patch ? patch.model : agent.model;
-    const provider = 'provider' in patch ? patch.provider : agent.provider;
-    if (
-      options.disallowHeterogeneous &&
-      (effectiveAgencyConfig?.heterogeneousProvider ||
-        isHeterogeneousAgentModelId(effectiveModel ?? ''))
-    ) {
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message:
-          'Visitor-paid shared agents require a hosted model. Switch billing mode or turn off sharing first.',
-      });
-    }
-    if (
-      isAgentShareModelRestrictionExempt({
-        agencyConfig: effectiveAgencyConfig as AgentItem['agencyConfig'],
-        provider,
-      })
-    )
-      return;
-    // Moving between two heterogeneous drivers clears the old one first and writes the new
-    // one second. The cleared row keeps only the runtime stamp, which names no chat provider.
-    if (
-      !effectiveAgencyConfig?.heterogeneousProvider &&
-      isAgentShareModelRestrictionExempt({ agencyConfig: agent.agencyConfig, provider })
-    )
-      return;
-
-    const selection = await this.resolveModelSelection({ ...agent, ...patch });
-    if (!AGENT_SHARE_ALLOWED_PROVIDERS.includes(selection.provider)) {
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message: `Shared agents only support models from: ${AGENT_SHARE_ALLOWED_PROVIDERS.join(', ')}. Switch providers or turn off sharing first.`,
-      });
-    }
-    return selection;
-  }
-
-  /** Serialize provider changes and publication on the existing shared-agent row lock. */
-  async withShareModelLock<T>(
-    agentId: string,
-    action: (service: AgentService, shares: AgentShareModel) => Promise<T>,
-    /** Handed to the share model, so the mutations `action` makes report what they authorize. */
-    options: { onAuthorizationChange?: AgentShareAuthorizationObserver } = {},
-  ): Promise<T> {
-    const { onAuthorizationChange } = options;
-    if (!AGENT_SHARE_ALLOWED_PROVIDERS) {
-      return action(
-        this,
-        new AgentShareModel(this.db, this.userId, this.workspaceId, { onAuthorizationChange }),
-      );
-    }
-    return this.db.transaction(async (transaction) => {
-      const tx = transaction as LobeChatDatabase;
-      if (
-        !(await AgentShareModel.lockScopedAgentRow(tx, agentId, {
-          userId: this.userId,
-          workspaceId: this.workspaceId,
-        }))
-      ) {
-        throw new TRPCError({ code: 'NOT_FOUND', message: 'Agent not found' });
-      }
-      if (this.workspaceId) {
-        await assertCanPerformResourceAction({
-          action: 'manage',
-          db: tx,
-          resourceId: agentId,
-          resourceType: 'agent',
-          userId: this.userId,
-          workspaceId: this.workspaceId,
-        });
-      }
-      return action(
-        new AgentService(tx, this.userId, this.workspaceId),
-        new AgentShareModel(tx, this.userId, this.workspaceId, { onAuthorizationChange }),
-      );
-    });
-  }
-
-  /** Pin inherited defaults so later account changes cannot alter a published model. */
-  async prepareShareModel(agentId: string, options: { disallowHeterogeneous?: boolean } = {}) {
-    if (!AGENT_SHARE_ALLOWED_PROVIDERS) return;
-    const disallowHeterogeneous =
-      options.disallowHeterogeneous ??
-      (await new AgentShareModel(this.db, this.userId, this.workspaceId).getByAgentId(agentId))
-        ?.shareConfig?.billingMode === 'visitor';
-    const selection = await this.assertShareModelAllowed(agentId, {}, { disallowHeterogeneous });
-    if (selection) await this.agentModel.updateConfig(agentId, selection);
   }
 
   async createInbox() {
@@ -641,12 +507,13 @@ export class AgentService {
     value: PartialDeep<AgentItem>,
     replaceWorkingDirDeviceIds?: string[],
   ): Promise<UpdateAgentResult> {
-    if (AGENT_SHARE_ALLOWED_PROVIDERS && !this.workspaceId && touchesShareModel(value)) {
-      return this.withShareModelLock(agentId, (service) =>
-        service.saveAgentConfig(agentId, value, replaceWorkingDirDeviceIds),
-      );
-    }
-    return this.saveAgentConfig(agentId, value, replaceWorkingDirDeviceIds);
+    return withAgentConfigWriteLock(
+      { agentId, db: this.db, userId: this.userId, value, workspaceId: this.workspaceId },
+      (db) => {
+        const service = db === this.db ? this : new AgentService(db, this.userId, this.workspaceId);
+        return service.saveAgentConfig(agentId, value, replaceWorkingDirDeviceIds);
+      },
+    );
   }
 
   private async saveAgentConfig(
@@ -663,26 +530,32 @@ export class AgentService {
       value = stripPlatformAgentLockedFields(value);
     }
 
+    // Agents write this themselves, and every reply and opening line carries it.
+    const speakingStyle = value.chatConfig?.speakingStyle;
+    if (speakingStyle && speakingStyle.length > SPEAKING_STYLE_MAX_LENGTH) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: `speakingStyle is ${speakingStyle.length} characters long; the limit is ${SPEAKING_STYLE_MAX_LENGTH}.`,
+      });
+    }
+
     // The prompt editor prefers editorData over systemRole, so a systemRole-only
     // write must drop the old rich document or the editor shows stale content.
     if ('systemRole' in value && !('editorData' in value)) {
       value = { ...value, editorData: null } as PartialDeep<AgentItem>;
     }
 
-    if (AGENT_SHARE_ALLOWED_PROVIDERS && touchesShareModel(value)) {
-      const share = await new AgentShareModel(this.db, this.userId, this.workspaceId).getByAgentId(
-        agentId,
-      );
-      if (isLiveAgentShareVisibility(share?.visibility)) {
-        const selection = await this.assertShareModelAllowed(agentId, value, {
-          disallowHeterogeneous: share?.shareConfig?.billingMode === 'visitor',
-        });
-        value = { ...value, ...selection };
-      }
-    }
+    const patch = await resolveAgentConfigWrite({
+      agentId,
+      db: this.db,
+      resolveModelSelection: (agent) => this.resolveModelSelection(agent),
+      userId: this.userId,
+      value,
+      workspaceId: this.workspaceId,
+    });
 
     // 1. Execute update
-    await this.agentModel.updateConfig(agentId, value as any, replaceWorkingDirDeviceIds);
+    await this.agentModel.updateConfig(agentId, patch, replaceWorkingDirDeviceIds);
     await this.bindArtworkFiles(agentId, value);
 
     // 2. Query and return updated data (with default config merged)

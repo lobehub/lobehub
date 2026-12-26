@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 
+import type { StreamRelayQuota } from '@lobechat/device-gateway-client';
 import type {
   HostToViewerMessage,
   ViewerToHostMessage,
@@ -102,6 +103,7 @@ const startPublisher = (
   signaling: SignalingChannel,
   iceServers: IceServerInput[],
   requestConsent: (viewerName: string, credential: string | undefined) => Promise<ConsentAnswer>,
+  relayQuota?: StreamRelayQuota,
 ) => {
   const controller = new PublisherController({
     // The scrcpy server is staged next to this bundle at build time.
@@ -111,6 +113,8 @@ const startPublisher = (
     developerDir,
     iceServers,
     onPeerState: (state) => emit({ state, type: 'peer-state' }),
+    onPermissionNeeded: (permission) => emit({ permission, type: 'permission-needed' }),
+    relayQuota,
     onPublishing: (viewerName, source) => emit({ source, type: 'publishing', viewerName }),
     requestConsent,
     signaling,
@@ -207,7 +211,12 @@ async function handleCommand(event: Electron.MessageEvent) {
         const tunnel = await prepareTurn(command.iceServers);
         resources.push(tunnel);
         if (command.role === 'publisher') {
-          startPublisher(parentSignaling, tunnel.servers, requestConsentFromMain);
+          startPublisher(
+            parentSignaling,
+            tunnel.servers,
+            requestConsentFromMain,
+            command.relayQuota,
+          );
         } else {
           if (command.relayOnly) traceRelay();
           const signaling = command.relayOnly

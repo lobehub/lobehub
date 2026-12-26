@@ -285,6 +285,7 @@ export const registerCatchAllHandler = (bot: Chat<any>, ctx: BotHandlerContext):
             deviceAllowlist,
             deviceChannelGranted: isDeviceChannelGrantedFor(thread),
             deviceChannelRestricted: isDeviceChannelRestrictedFor(thread),
+            isDirectMessage: thread.isDM === true,
             operatorUserId,
             platform,
             platformThreadId: thread.id,

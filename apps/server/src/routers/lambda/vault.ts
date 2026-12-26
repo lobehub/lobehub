@@ -1,4 +1,3 @@
-import { isDesktopOidcClient, LOBOT_MOBILE_CLIENT_ID } from '@lobechat/const';
 import { MAX_TOPIC_CREDENTIAL_KEYS } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
@@ -15,6 +14,10 @@ import {
   TopicCredentialError,
 } from '@/server/services/topicCredential';
 
+import { isPersonSession } from './_helpers/personSession';
+
+export { isPersonSession };
+
 const toTRPCError = (error: unknown): never => {
   if (error instanceof TopicCredentialError)
     throw new TRPCError({ cause: error, code: error.code, message: error.message });
@@ -25,22 +28,6 @@ const toTRPCError = (error: unknown): never => {
       message: error.message,
     });
   throw error;
-};
-
-/**
- * Only a person answers a credential card: their browser session, or one of the LobeHub apps they
- * signed in to. Never an API key, a run's operation token (`caller:act` included), or the `lh`
- * login an agent's shell can reach, so the agent that asked can never allow its own request.
- */
-export const isPersonSession = (ctx: {
-  apiKeyScopes?: unknown;
-  oidcAuth?: Record<string, unknown> | null;
-  oidcClientId?: string;
-}) => {
-  if (ctx.apiKeyScopes !== undefined) return false;
-  if (!ctx.oidcAuth) return true;
-  const app = isDesktopOidcClient(ctx.oidcClientId) || ctx.oidcClientId === LOBOT_MOBILE_CLIENT_ID;
-  return app && ctx.oidcAuth.purpose === undefined;
 };
 
 const personProcedure = wsCompatProcedure.use(serverDatabase).use(({ ctx, next }) => {

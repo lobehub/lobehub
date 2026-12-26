@@ -13,11 +13,6 @@ tags:
 
 # 将 LobeHub 作为 MCP Server 连接
 
-<Callout type="info">
-  **即将推出**（[#25767](https://github.com/lobehub/lobehub/pull/25767)）。MCP Server 尚未上线
-  LobeHub Cloud，在此之前 `https://mcp.lobehub.com/mcp` 还不能按本文使用。
-</Callout>
-
 LobeHub 可以作为 [MCP](https://modelcontextprotocol.io) Server，让编码助手或任意 MCP 客户端列出你的 Agent、运行 Agent，并读取话题、消息、文件和资源库。
 
 面向用户的使用指南见 [在 Claude Code、Cursor 和 Codex 中使用 LobeHub](/zh/docs/usage/integrations/mcp-server)；本页是开发者参考。
@@ -26,7 +21,15 @@ LobeHub 可以作为 [MCP](https://modelcontextprotocol.io) Server，让编码�
 
 ## 端点与鉴权
 
-- URL：`https://mcp.lobehub.com/mcp`（自部署：`<your origin>/mcp`）
+URL 取决于你的 LobeHub 部署在哪里：
+
+| 部署方式          | URL                                            |
+| ------------- | ---------------------------------------------- |
+| LobeHub Cloud | `https://mcp.lobehub.com/mcp`                  |
+| 自部署           | 你自己源站（`APP_URL`）下的 `/mcp`：`https://<你的域名>/mcp` |
+
+本页示例使用 Cloud 的 URL。自部署时请换成你自己的地址，并使用在该部署上创建的 API Key。自部署需要包含 [#25767](https://github.com/lobehub/lobehub/pull/25767)（2026-12-25 合并）的版本，更早的版本没有这个端点。
+
 - 传输方式：Streamable HTTP，无状态。客户端用 `POST` 发送 JSON-RPC；`GET` 和 `DELETE` 返回 `405`。需要同时接受 `application/json` 和 `text/event-stream`：耗时较长的工具以流返回，每 15 秒发送一次注释，空闲超时不要短于这个时间。
 - 鉴权：`Authorization: Bearer <token>`，使用 API Key 或 OAuth access token。
 
@@ -68,6 +71,8 @@ API Key 在其所属的空间中操作。使用 OAuth token 时，`X-Workspace-I
 如果 `run_agent` 未在 `waitSeconds` 内完成，会返回运行 id；稍后调用 `get_run` 获取结果。
 
 ## 客户端配置
+
+自部署时，把 `https://mcp.lobehub.com/mcp` 换成 `https://<你的域名>/mcp`。
 
 ### Claude Code
 

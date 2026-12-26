@@ -1,8 +1,9 @@
-import { Avatar, cx, Icon } from '@lobehub/ui';
+import { cx, Icon } from '@lobehub/ui';
 import { CheckIcon } from 'lucide-react';
 import type { KeyboardEvent } from 'react';
 import { memo, useCallback } from 'react';
 
+import Avatar from '@/components/Avatar';
 import { ICON_SIZE } from '@/const/iconSize';
 import type { AgentTemplate } from '@/types/agentTemplate';
 

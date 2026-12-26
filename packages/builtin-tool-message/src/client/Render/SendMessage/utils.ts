@@ -77,14 +77,6 @@ export const imageThumbnailSrc = (attachment: SendMessageAttachment): string | u
   return undefined;
 };
 
-/**
- * Platform ids like `oc_c07a6f73d01cba1b0bfd18c53b251871` carry no meaning for
- * a reader beyond "which conversation" — keep both ends so two ids can still be
- * told apart, and leave the full id in the tooltip.
- */
-export const shortenId = (id: string, head = 8, tail = 4): string =>
-  id.length <= head + tail + 1 ? id : `${id.slice(0, head)}…${id.slice(-tail)}`;
-
 const MIME_LABELS: Record<string, string> = {
   'application/msword': 'DOC',
   'application/pdf': 'PDF',

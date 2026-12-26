@@ -1,6 +1,7 @@
 import debug from 'debug';
 
 import { gatewayEnv } from '@/envs/gateway';
+import { gatewayRequestHeaders } from '@/server/utils/gatewayHeaders';
 
 const log = debug('lobe-server:message-gateway-client');
 
@@ -283,7 +284,7 @@ export class MessageGatewayClient {
       ...init,
       headers: {
         ...init?.headers,
-        Authorization: `Bearer ${this.serviceToken}`,
+        ...gatewayRequestHeaders(this.serviceToken),
       },
     });
   }

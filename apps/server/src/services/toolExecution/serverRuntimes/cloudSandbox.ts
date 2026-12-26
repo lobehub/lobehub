@@ -34,8 +34,8 @@ const SHELL_TOOL_NAMES = new Set(['execScript', 'runCommand']);
  * both expose a `runCommand` and nothing tells the model they differ — gets a
  * bare `lh: not found` for a command the platform advertises.
  *
- * `isShareVisitor` (set from `context.agentShareVisitor`, see the factory
- * below) disables the shim entirely: a share visitor's run executes under the
+ * `isShareVisitor` (from `context.agentShareVisitor` or
+ * `context.answersSomeoneElse`, see the factory below) disables the shim entirely: a share visitor's run executes under the
  * creator's identity, so the shim's `LOBEHUB_JWT=…` `lh` wrapper would
  * otherwise hand a JWT scoped to the CREATOR's own account into a shell the
  * VISITOR fully controls. `lobe-cloud-sandbox` is allowlisted for share
@@ -213,7 +213,7 @@ export const cloudSandboxRuntime: ServerRuntimeRegistration = {
           topicId: context.topicId,
           workspaceId,
         }),
-      isShareVisitor: Boolean(context.agentShareVisitor),
+      isShareVisitor: Boolean(context.agentShareVisitor) || !!context.answersSomeoneElse,
       operationId: context.operationId,
       userId: context.userId,
       workspaceId: async () => workspaceId,

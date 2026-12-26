@@ -1,8 +1,11 @@
 import { useToolRenderCapabilities } from '@lobechat/shared-tool-ui';
+import {
+  ToolResult,
+  ToolResultImages,
+  ToolResultSection,
+} from '@lobechat/shared-tool-ui/tool-result';
 import type { ReadFileState } from '@lobechat/tool-runtime';
-import { Flexbox, Image, Markdown, PreviewGroup, SyntaxHighlighter } from '@lobehub/ui';
-import { ActionIcon, Text } from '@lobehub/ui';
-import { createStaticStyles } from '@lobehub/ui';
+import { ActionIcon, createStaticStyles, Flexbox, Markdown, SyntaxHighlighter } from '@lobehub/ui';
 import { ExternalLink, FolderOpen, SquareArrowOutUpRight } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import React, { memo, useMemo } from 'react';
@@ -21,8 +24,6 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     transition: opacity 0.2s ${cssVar.motionEaseInOut};
   `,
   container: css`
-    justify-content: space-between;
-
     .local-file-actions {
       opacity: 0;
     }
@@ -30,12 +31,6 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     &:hover .local-file-actions {
       opacity: 1;
     }
-  `,
-  image: css`
-    border-radius: ${cssVar.borderRadiusLG};
-  `,
-  imageList: css`
-    flex-wrap: wrap;
   `,
   // Gutter drawn with a CSS counter on shiki's `.line` spans, so the numbers
   // never get copied along with the code. `&&` outranks the highlighter's own
@@ -69,27 +64,6 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     && pre code .line:empty::after {
       content: ' ';
     }
-  `,
-  // Shrinks to its text so the hover actions sit right after the path.
-  path: css`
-    flex: 0 1 auto;
-
-    min-width: 0;
-    padding-inline: 4px;
-
-    font-size: 12px;
-    color: ${cssVar.colorTextSecondary};
-  `,
-  previewBox: css`
-    position: relative;
-
-    overflow: hidden;
-
-    padding-block: 0;
-    padding-inline: 8px;
-    border-radius: 8px;
-
-    background: ${cssVar.colorBgContainer};
   `,
 }));
 
@@ -127,23 +101,7 @@ const ReadFileView = memo<ReadFileViewProps>(
 
     // Reading an image is best shown as the image itself: no card, no header, no path.
     if (images && images.length > 0) {
-      return (
-        <PreviewGroup>
-          <Flexbox horizontal align={'flex-start'} className={styles.imageList} gap={8}>
-            {images.map((image, index) => (
-              <Image
-                alt={filename || image.mediaType || ''}
-                className={styles.image}
-                key={image.url || index}
-                maxHeight={600}
-                objectFit={'contain'}
-                src={image.url}
-                variant={'outlined'}
-              />
-            ))}
-          </Flexbox>
-        </PreviewGroup>
-      );
+      return <ToolResultImages alt={filename} images={images.map(({ url }) => ({ url }))} />;
     }
 
     const isHtml = isHtmlFile({ fileName: filename, fileType, path });
@@ -167,73 +125,67 @@ const ReadFileView = memo<ReadFileViewProps>(
 
     const displayPath = displayRelativePath ? displayRelativePath(path) : path;
 
+    const actions = (openInPanel || handleOpenFile || handleOpenFolder) && (
+      <Flexbox horizontal className={`${styles.actions} local-file-actions`} flex={'none'} gap={2}>
+        {openInPanel && (
+          <ActionIcon
+            icon={SquareArrowOutUpRight}
+            size="small"
+            title={t('localFiles.openInPanel')}
+            onClick={(e) => {
+              e.stopPropagation();
+              openInPanel();
+            }}
+          />
+        )}
+        {handleOpenFile && (
+          <ActionIcon
+            icon={ExternalLink}
+            size="small"
+            title={t('localFiles.openFile')}
+            onClick={handleOpenFile}
+          />
+        )}
+        {handleOpenFolder && (
+          <ActionIcon
+            icon={FolderOpen}
+            size="small"
+            title={t('localFiles.openFolder')}
+            onClick={handleOpenFolder}
+          />
+        )}
+      </Flexbox>
+    );
+
     // The inspector header already names the file, so the card only carries its path.
     return (
-      <Flexbox className={styles.container} gap={8}>
-        <Flexbox horizontal align={'center'} gap={4}>
-          <Text ellipsis className={styles.path} title={path} type={'secondary'}>
-            {displayPath}
-          </Text>
-          {(openInPanel || handleOpenFile || handleOpenFolder) && (
-            <Flexbox
-              horizontal
-              className={`${styles.actions} local-file-actions`}
-              flex={'none'}
-              gap={2}
-            >
-              {openInPanel && (
-                <ActionIcon
-                  icon={SquareArrowOutUpRight}
-                  size="small"
-                  title={t('localFiles.openInPanel')}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openInPanel();
-                  }}
-                />
-              )}
-              {handleOpenFile && (
-                <ActionIcon
-                  icon={ExternalLink}
-                  size="small"
-                  title={t('localFiles.openFile')}
-                  onClick={handleOpenFile}
-                />
-              )}
-              {handleOpenFolder && (
-                <ActionIcon
-                  icon={FolderOpen}
-                  size="small"
-                  title={t('localFiles.openFolder')}
-                  onClick={handleOpenFolder}
-                />
-              )}
-            </Flexbox>
-          )}
-        </Flexbox>
-
-        <Flexbox
-          className={styles.previewBox}
-          style={{ height: isHtml ? 240 : undefined, maxHeight: 240 }}
+      <ToolResult className={styles.container}>
+        <ToolResultSection
+          flush={isHtml}
+          action={actions}
+          label={<span title={path}>{displayPath}</span>}
+          maxHeight={isHtml ? false : undefined}
         >
           {isHtml ? (
-            <InlineHtmlPreview content={content} />
+            <Flexbox height={240}>
+              <InlineHtmlPreview content={content} />
+            </Flexbox>
           ) : isMarkdown ? (
-            <Markdown style={{ overflow: 'auto' }}>{content}</Markdown>
+            <Markdown variant={'chat'}>{content}</Markdown>
           ) : (
             // The bare highlighter: `Highlighter` trims its input, which would
             // strip the first line's indentation and misalign the gutter.
             <SyntaxHighlighter
               className={styles.lineNumbers}
               language={fileType || 'text'}
-              style={{ ...lineNumberVars, overflow: 'auto' }}
+              style={lineNumberVars}
               variant={'borderless'}
             >
               {code}
             </SyntaxHighlighter>
           )}
-        </Flexbox>
-      </Flexbox>
+        </ToolResultSection>
+      </ToolResult>
     );
   },
 );

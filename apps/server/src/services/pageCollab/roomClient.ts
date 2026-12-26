@@ -1,6 +1,7 @@
 import { TRPCError } from '@trpc/server';
 
 import { appEnv } from '@/envs/app';
+import { gatewayRequestHeaders } from '@/server/utils/gatewayHeaders';
 
 export interface PageRoomState {
   bootstrapped: boolean;
@@ -89,7 +90,7 @@ export class PageRoomClient {
   }
 
   private headers() {
-    return { Authorization: `Bearer ${this.serviceToken}` };
+    return gatewayRequestHeaders(this.serviceToken);
   }
 }
 

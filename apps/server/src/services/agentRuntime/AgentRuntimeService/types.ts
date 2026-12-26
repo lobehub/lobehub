@@ -206,7 +206,7 @@ export interface AgentRuntimeDelegate {
    * `FORBIDDEN`). Re-checking at every step boundary means a revocation always
    * takes effect within one step, with no durable interrupt-retry machinery.
    *
-   * Implemented by AiAgentService via `AgentShareModel.isRunStillAuthorized`.
+   * Implemented by AiAgentService via the `isShareRunStillAuthorized` business slot.
    * Returns `false` (not a throw) for an ordinary "no longer authorized"
    * outcome; the caller treats a THROWN error the same as `false` — fail
    * closed, never fail open.

@@ -50,6 +50,7 @@ describe('StreamingSessionManager', () => {
   let manager: StreamingSessionManager;
   let ended: Array<{ reason: string; sessionId: string }>;
   let localNetworkDenied: Array<'publisher' | 'viewer'>;
+  let permissionsNeeded: string[];
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -57,6 +58,7 @@ describe('StreamingSessionManager', () => {
     hosts = [];
     ended = [];
     localNetworkDenied = [];
+    permissionsNeeded = [];
     manager = new StreamingSessionManager({
       createHost: () => {
         const host = new FakeHost();
@@ -65,6 +67,7 @@ describe('StreamingSessionManager', () => {
       },
       onEnded: (sessionId, reason) => ended.push({ reason, sessionId }),
       onLocalNetworkDenied: (role) => localNetworkDenied.push(role),
+      onPermissionNeeded: (permission) => permissionsNeeded.push(permission),
     });
     manager.attachGateway(gateway);
   });
@@ -83,6 +86,21 @@ describe('StreamingSessionManager', () => {
       expect(hosts[0].commands).toEqual([
         { iceServers: ICE, role: 'viewer', type: 'start' },
         { message: { kind: 'description', sdp: 'v=0 offer', type: 'offer' }, type: 'signal' },
+      ]);
+    });
+
+    it("hands the streaming process the plan's relay limits from the gateway", () => {
+      const relayQuota = { bitrateMbps: 8, fileBytes: 52_428_800, remainingBytes: 1_000 };
+      const { sessionId } = manager.openViewer('mac');
+      gateway.deliver({
+        fromDeviceId: 'mac',
+        iceServers: ICE,
+        kind: 'ice_servers',
+        relayQuota,
+        sessionId,
+      });
+      expect(hosts[0].commands).toEqual([
+        { iceServers: ICE, relayQuota, role: 'viewer', type: 'start' },
       ]);
     });
 
@@ -273,6 +291,23 @@ describe('StreamingSessionManager', () => {
   });
 
   describe('as the publisher', () => {
+    it('guides the person at this Mac to the permission streaming is missing', () => {
+      gateway.deliver({
+        fromDeviceId: 'laptop',
+        iceServers: ICE,
+        kind: 'open',
+        sessionId: 'session-1',
+      });
+      hosts[0].emit({ permission: 'screen', type: 'permission-needed' });
+      hosts[0].emit({ permission: 'accessibility', type: 'permission-needed' });
+      expect(permissionsNeeded).toEqual(['screen', 'accessibility']);
+
+      const { sessionId } = manager.openViewer('mac');
+      gateway.deliver({ fromDeviceId: 'mac', iceServers: ICE, kind: 'ice_servers', sessionId });
+      hosts[1].emit({ permission: 'screen', type: 'permission-needed' });
+      expect(permissionsNeeded).toHaveLength(2);
+    });
+
     it('tells the viewer when this Mac cannot reach the local network', () => {
       gateway.deliver({
         fromDeviceId: 'laptop',

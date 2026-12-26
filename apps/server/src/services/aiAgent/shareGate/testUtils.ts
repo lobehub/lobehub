@@ -1,6 +1,6 @@
 import { ToolNameResolver } from '@lobechat/context-engine';
 
-import type { AgentShareGate, ShareGateToolSet } from '.';
+import type { AgentShareGate, ShareGateToolSet } from './types';
 
 export const buildGate = (config: Partial<AgentShareGate['shareConfig']> = {}): AgentShareGate => ({
   agentId: 'agent-1',

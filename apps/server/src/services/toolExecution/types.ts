@@ -253,6 +253,11 @@ export interface ToolExecutionContext {
    */
   agentVisibility?: 'private' | 'public' | null;
   /**
+   * A private agent runs as its owner for a colleague who asked it in a Channel. Shell commands
+   * then get none of the owner's sign-ins (`lh`, `lark-cli`), which reach their whole account.
+   */
+  answersSomeoneElse?: boolean;
+  /**
    * The assistant message that carries this tool call (the runtime's
    * `payload.parentMessageId`). Distinct from `messageId`, which is the source
    * *user* message. Tools that need to anchor back to the exact tool-call turn

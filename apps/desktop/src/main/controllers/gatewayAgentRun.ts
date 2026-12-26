@@ -17,6 +17,7 @@ import {
   buildClaudeCodeEntrypointEnv,
   sanitizeDeviceAgentEnv,
 } from '@lobechat/heterogeneous-agents/protocol';
+import { DEVICE_AGENT_CREDENTIAL_PROVIDERS } from '@lobechat/types';
 import { app as electronApp } from 'electron';
 
 import { redeemRunCredentials } from './gatewayDeviceServerCalls';
@@ -63,7 +64,7 @@ export interface GatewayAgentRunDeps {
   resolveAgentCredential?: (agentType: string) => Promise<AgentCredentialSpawnEnv>;
   /**
    * The credential the server sent with this run, as spawn env (`none` when
-   * it sent none or the agent is not Claude Code). Tests inject it.
+   * it sent none or the agent does not take one). Tests inject it.
    */
   resolveRunCredential?: (
     agentType: string,
@@ -71,9 +72,13 @@ export interface GatewayAgentRunDeps {
   ) => Promise<AgentCredentialSpawnEnv>;
 }
 
-const credentialStore = () => ({
-  rootDir: defaultAgentCredentialRootDir(electronApp.getPath('home')),
-});
+const credentialStore = () => {
+  const homeDir = electronApp.getPath('home');
+  return {
+    homeDir,
+    rootDir: defaultAgentCredentialRootDir(homeDir),
+  };
+};
 
 const resolveInstalledCredential = (agentType: string) =>
   resolveAgentCredentialSpawnEnv(agentType, credentialStore());
@@ -141,7 +146,7 @@ export const executeGatewayAgentRun = async (
     const credential =
       fromRun.kind !== 'none'
         ? fromRun
-        : request.agentType === 'claude-code' || request.agentType === 'codex'
+        : (DEVICE_AGENT_CREDENTIAL_PROVIDERS as readonly string[]).includes(request.agentType)
           ? await (deps.resolveAgentCredential ?? resolveInstalledCredential)(request.agentType)
           : NO_CREDENTIAL;
     if (credential.kind === 'reject') return { reason: credential.reason, status: 'rejected' };

@@ -60,6 +60,8 @@ export interface PoolMetricsEntry {
 
 interface PoolMetricsRegistry {
   entries: PoolMetricsEntry[];
+  /** Hear the same timings next to `observers`, each in the async context of the caller. */
+  listeners?: Set<PoolMetricsObservers>;
   observers?: PoolMetricsObservers;
 }
 
@@ -77,6 +79,16 @@ export const enablePoolMetrics = (observers?: PoolMetricsObservers): PoolMetrics
   const registry = ((globalThis as RegistryGlobal)[REGISTRY_KEY] ??= { entries: [] });
   if (observers) registry.observers = observers;
   return registry;
+};
+
+/**
+ * Turns registration on and also sends the timings to `observers`, next to the endpoint's own.
+ * Returns a function that stops it.
+ */
+export const observePools = (observers: PoolMetricsObservers) => {
+  const listeners = (enablePoolMetrics().listeners ??= new Set());
+  listeners.add(observers);
+  return () => void listeners.delete(observers);
 };
 
 /** The registered pools, or none when metrics are off. */
@@ -102,7 +114,9 @@ export const registerPoolForMetrics = (name: string, pool: MeasurablePool) => {
         ? 'timeout'
         : 'error';
     if (outcome === 'timeout') entry.acquireTimeouts += 1;
-    safely(() => registry.observers?.acquire(name, outcome, secondsSince(start)));
+    const seconds = secondsSince(start);
+    safely(() => registry.observers?.acquire(name, outcome, seconds));
+    registry.listeners?.forEach((to) => safely(() => to.acquire(name, outcome, seconds)));
   };
 
   const connect = pool.connect;
@@ -112,11 +126,11 @@ export const registerPoolForMetrics = (name: string, pool: MeasurablePool) => {
     if (typeof callback === 'function') {
       // pg-pool hands a freed connection to a waiting checkout from the releasing caller's async
       // context. Run the callback (and `pool.query()`'s statement inside it) in this caller's.
-      const resume = AsyncResource.bind(callback);
-      return connect.call(this, (error, ...rest) => {
+      const resume = AsyncResource.bind((error: unknown, ...rest: unknown[]) => {
         settle(start, error);
-        resume(error, ...rest);
+        callback(error, ...rest);
       });
+      return connect.call(this, resume);
     }
     return (connect.call(this) as Promise<unknown>).then(
       (client) => {
@@ -133,7 +147,10 @@ export const registerPoolForMetrics = (name: string, pool: MeasurablePool) => {
   // Each new physical connection, before pg-pool hands it to its first borrower. On a Neon pool a
   // 'connect' listener also turns off `neonConfig.poolQueryViaFetch`, which is unset everywhere.
   pool.on?.('connect', (client) =>
-    measureQueries(client, (outcome, seconds) => registry.observers?.query(name, outcome, seconds)),
+    measureQueries(client, (outcome, seconds) => {
+      registry.listeners?.forEach((to) => safely(() => to.query(name, outcome, seconds)));
+      registry.observers?.query(name, outcome, seconds);
+    }),
   );
   registry.entries.push(entry);
 };

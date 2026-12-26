@@ -16,6 +16,7 @@
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 
 import type { RouteClassifier } from './routeLabel';
+import { readTraceId, type SlowRequestLog } from './slowRequests';
 
 const KNOWN_METHODS = new Set(['DELETE', 'GET', 'HEAD', 'OPTIONS', 'PATCH', 'POST', 'PUT']);
 const STREAM_CONTENT_TYPES = ['text/event-stream', 'application/x-ndjson'];
@@ -56,6 +57,7 @@ export interface HttpRequestMetricsOptions {
   observe: (labels: RequestLabels, seconds: number) => void;
   /** tRPC procedure names of a request URL (`createTrpcProcedureReader`), for the stall log. */
   procedures?: (url: string | undefined) => string[] | undefined;
+  slowRequests?: SlowRequestLog;
 }
 
 export const statusClass = (statusCode: number) =>
@@ -89,6 +91,7 @@ export const createHttpRequestMetrics = ({
   now = () => performance.now(),
   observe,
   procedures: readProcedures,
+  slowRequests,
 }: HttpRequestMetricsOptions) => {
   const open = new Map<ServerResponse, OpenRequest>();
   let streams = 0;
@@ -110,6 +113,8 @@ export const createHttpRequestMetrics = ({
       stream: false,
     };
     open.set(response, entry);
+    const ledger = slowRequests?.begin();
+    const traceId = ledger && readTraceId(request);
 
     // `write()` and `end()` send implicit headers through `this.writeHead`, so this sees them too.
     const writeHead = response.writeHead as WriteHead;
@@ -125,14 +130,10 @@ export const createHttpRequestMetrics = ({
     const done = () => {
       if (!open.delete(response)) return;
       if (entry.stream) streams -= 1;
-      observe(
-        {
-          method,
-          route: entry.route,
-          status_class: response.headersSent ? statusClass(response.statusCode) : CLOSED_EARLY,
-        },
-        Math.max(0, now() - entry.startedAt) / 1000,
-      );
+      const status = response.headersSent ? statusClass(response.statusCode) : CLOSED_EARLY;
+      const durationMs = Math.max(0, now() - entry.startedAt);
+      observe({ method, route: entry.route, status_class: status }, durationMs / 1000);
+      slowRequests?.end(ledger, { ...entry, durationMs, status, traceId });
     };
     response.once('close', done);
   };

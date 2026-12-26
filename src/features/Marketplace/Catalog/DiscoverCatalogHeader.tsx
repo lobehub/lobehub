@@ -23,6 +23,7 @@ import type { CatalogKind } from '../CatalogViewTabs';
 import { catalogSearchParams } from './sections';
 
 const styles = stylex.create({
+  bare: { paddingBlockStart: 0 },
   back: {
     alignItems: 'center',
     alignSelf: 'flex-start',
@@ -102,6 +103,8 @@ const SkillImportAction = () => {
 interface DiscoverCatalogHeaderProps {
   /** Replaces the kind's own button beside the search (a skill catalog's "Add from GitHub"). */
   action?: ReactNode;
+  /** The page around it already says what this is: only the search and the button. */
+  bare?: boolean;
   group?: { backTo: string; title: string };
   kind: Exclude<CatalogKind, 'connector'> | 'agent' | 'app';
   sortControl?: ReactNode;
@@ -110,6 +113,7 @@ interface DiscoverCatalogHeaderProps {
 
 const DiscoverCatalogHeader = ({
   action,
+  bare,
   group,
   kind,
   sortControl,
@@ -171,22 +175,30 @@ const DiscoverCatalogHeader = ({
         : ts('skillView.search.placeholder');
 
   return (
-    <header {...stylex.props(styles.header, isMobileSurface() && styles.headerMobile)}>
-      <Flexbox gap={4}>
-        {group && (
-          <WorkspaceLink replace to={group.backTo} {...stylex.props(styles.back)}>
-            <ChevronLeft aria-hidden size="1em" />
-            {title}
-          </WorkspaceLink>
-        )}
-        <Flexbox horizontal align={'center'} gap={12} justify={'space-between'} wrap={'wrap'}>
-          <h1 ref={headingRef} tabIndex={-1} {...stylex.props(styles.title)}>
-            {groupTitle ?? title}
-          </h1>
-          {titleExtra}
+    <header
+      {...stylex.props(
+        styles.header,
+        isMobileSurface() && styles.headerMobile,
+        bare && styles.bare,
+      )}
+    >
+      {!bare && (
+        <Flexbox gap={4}>
+          {group && (
+            <WorkspaceLink replace to={group.backTo} {...stylex.props(styles.back)}>
+              <ChevronLeft aria-hidden size="1em" />
+              {title}
+            </WorkspaceLink>
+          )}
+          <Flexbox horizontal align={'center'} gap={12} justify={'space-between'} wrap={'wrap'}>
+            <h1 ref={headingRef} tabIndex={-1} {...stylex.props(styles.title)}>
+              {groupTitle ?? title}
+            </h1>
+            {titleExtra}
+          </Flexbox>
+          {!group && <Text type={'secondary'}>{description}</Text>}
         </Flexbox>
-        {!group && <Text type={'secondary'}>{description}</Text>}
-      </Flexbox>
+      )}
       <Flexbox horizontal align={'center'} gap={8} style={{ flexWrap: 'wrap' }}>
         <SearchBar
           allowClear

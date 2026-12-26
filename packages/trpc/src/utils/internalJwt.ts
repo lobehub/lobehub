@@ -77,7 +77,7 @@ export interface HeteroOperationJwtClaims {
 }
 
 const verifyJwt = async (token: string, options: JWTVerifyOptions) =>
-  verifyWithKeys(token, await getVerificationKeys(), options);
+  verifyWithKeys(token, await getVerificationKeys(token), options);
 
 let reused: { expiresAt: number; issuedAt: number; token: string } | undefined;
 
@@ -293,12 +293,18 @@ export const DEVICE_EXEC_TOKEN_TTL_SECONDS = 5 * 60;
  */
 export const signDeviceExecToken = async (params: {
   deviceId: string;
+  /** When true, the gateway accepts this token for at most one exec session. */
+  singleUse?: boolean;
   userId: string;
   workspaceId?: string;
 }): Promise<{ expiresAt: string; token: string }> =>
   withExpiry(
     await issueToken('device-exec', {
-      claims: { device_id: params.deviceId, workspace_id: params.workspaceId },
+      claims: {
+        device_id: params.deviceId,
+        ...(params.singleUse ? { single_use: true } : {}),
+        workspace_id: params.workspaceId,
+      },
       expires: `${DEVICE_EXEC_TOKEN_TTL_SECONDS}s`,
       subject: params.userId,
     }),

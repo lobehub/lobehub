@@ -1,6 +1,7 @@
 import type { SendMessageServerParams } from '@lobechat/types';
 import isEqual from 'fast-deep-equal';
 
+import { wantsChannelTopics } from '@/const/topic';
 import { definePagedReplica, defineReplica } from '@/libs/replica';
 import { topicMapKey } from '@/store/chat/utils/topicMapKey';
 import type { ChatTopic, TopicQuerySortBy } from '@/types/topic';
@@ -162,6 +163,9 @@ export const topicListFilterOf = (
   return {
     ...(excludeStatuses?.length ? { excludeStatuses } : {}),
     ...(excludeTriggers?.length ? { excludeTriggers } : {}),
+    ...(wantsChannelTopics({ excludeTriggers, includeTriggers })
+      ? { includeChannelTopics: true }
+      : {}),
     ...(includeTriggers?.length ? { includeTriggers } : {}),
     ...(onlyMine ? { onlyMine } : {}),
   };

@@ -150,6 +150,7 @@ describe('agent create', () => {
     mockTrpcClient.agent.createAgent.mutate.mockResolvedValue({ agentId: 'a-new' });
     mockTrpcClient.agent.getAgentConfigById.query.mockResolvedValue({
       id: 'a-new',
+      name: 'Alice',
       title: 'x',
       visibility: 'private',
       workspaceId: 'ws-1',
@@ -161,6 +162,8 @@ describe('agent create', () => {
       'test',
       'agent',
       'create',
+      '-n',
+      'Alice',
       '-t',
       'x',
       '--visibility',
@@ -175,6 +178,7 @@ describe('agent create', () => {
     const output = JSON.parse(consoleSpy.mock.calls[0][0]);
     expect(output).toEqual({
       id: 'a-new',
+      name: 'Alice',
       title: 'x',
       url: expect.stringContaining('/agent/a-new'),
       visibility: 'private',

@@ -5,16 +5,18 @@ import {
   mkdir,
   mkdtemp,
   readdir,
+  readlink,
   realpath,
   rename,
   rm,
   rmdir,
+  stat,
   symlink,
+  unlink,
   writeFile,
 } from 'node:fs/promises';
 import path from 'node:path';
 
-import { CLAUDE_SKILLS_DIR } from './local';
 import { isWithin, type SkillFiles } from './package';
 
 const SHEBANG = [0x23, 0x21];
@@ -134,29 +136,113 @@ export const writeSkillFolder = async (
   await rm(staging, { force: true, recursive: true });
 };
 
+/** A place for a copy; two folders of one name can be put aside in the same millisecond. */
+const freeBackupPath = async (dir: string, backupRoot: string): Promise<string> => {
+  const stamp = new Date().toISOString().replaceAll(/[:.]/g, '-');
+  const base = path.join(backupRoot, `${path.basename(dir)}-${stamp}`);
+  for (let index = 1; ; index += 1) {
+    const target = index === 1 ? base : `${base}-${index}`;
+    if (!(await exists(target))) return target;
+  }
+};
+
 /** Copies a folder aside before its local changes are given up. Returns where. */
 export const backUpFolder = async (dir: string, backupRoot: string): Promise<string> => {
-  const stamp = new Date().toISOString().replaceAll(/[:.]/g, '-');
-  const target = path.join(backupRoot, `${path.basename(dir)}-${stamp}`);
+  const target = await freeBackupPath(dir, backupRoot);
   await mkdir(backupRoot, { recursive: true });
   await cp(dir, target, { recursive: true, verbatimSymlinks: true });
   return target;
 };
 
-/**
- * Claude Code does not read the shared folder, so a skill written there is also
- * linked into Claude Code's own, one by one: linking the whole folder would mix
- * in what Claude Code downloads there itself. Does nothing without Claude Code,
- * or when the name is taken.
- */
-export const linkIntoClaude = async (home: string, dir: string): Promise<string | undefined> => {
-  if (!(await exists(path.join(home, path.dirname(CLAUDE_SKILLS_DIR))))) return;
-  const folder = path.join(home, CLAUDE_SKILLS_DIR);
-  await mkdir(folder, { recursive: true });
-  const link = path.join(folder, path.basename(dir));
-  if (await exists(link)) return;
-  // A junction needs no administrator rights on Windows, but takes only an absolute target.
-  if (process.platform === 'win32') await symlink(dir, link, 'junction');
-  else await symlink(path.relative(await realpath(folder), dir), link);
-  return link;
+/** Puts another link in the place of `link`, which stays as it is when that fails. */
+const replaceLink = async (link: string, target: string, type: 'dir' | 'file' | 'junction') => {
+  const staging = await mkdtemp(path.join(path.dirname(link), '.lh-link-'));
+  try {
+    const next = path.join(staging, 'link');
+    await symlink(target, next, type);
+    await unlink(link);
+    await rename(next, link);
+  } finally {
+    await rm(staging, { force: true, recursive: true });
+  }
 };
+
+/**
+ * Rewrites the links in a folder that a move would break, so that they lead to the same
+ * place before and after it: one back into the folder becomes relative to it, and one
+ * that climbs out of it absolute. Returns the junctions, by path in the folder: they take
+ * only an absolute target, so they can be set only where the folder ends up.
+ */
+const makeMovable = async (root: string, folder = root): Promise<[string, string][]> => {
+  const junctions: [string, string][] = [];
+  for (const entry of await readdir(folder, { withFileTypes: true })) {
+    const link = path.join(folder, entry.name);
+    if (entry.isDirectory()) junctions.push(...(await makeMovable(root, link)));
+    if (!entry.isSymbolicLink()) continue;
+    const text = await readlink(link);
+    const real = await realpath(link).catch(() => undefined);
+    // It leads nowhere already.
+    if (!real) continue;
+    // The path as written keeps the links on its way, such as one to a current version.
+    const written = path.resolve(folder, text);
+    const same = (await realpath(written).catch(() => undefined)) === real;
+    const target = same && (isWithin(root, written) || !isWithin(root, real)) ? written : real;
+    const type = (await stat(real)).isDirectory() ? 'dir' : 'file';
+    if (!isWithin(root, target)) {
+      if (!path.isAbsolute(text)) await replaceLink(link, target, type);
+      continue;
+    }
+    const inside = path.relative(folder, target) || '.';
+    if (path.normalize(text) === inside) continue;
+    if (process.platform === 'win32' && type === 'dir')
+      junctions.push([path.relative(root, link), path.relative(root, target)]);
+    else await replaceLink(link, inside, type);
+  }
+  return junctions;
+};
+
+/** Moves a skill's folder with everything in it, also what a skill never carries. */
+export const moveFolder = async (from: string, to: string) => {
+  await mkdir(path.dirname(to), { recursive: true });
+  const junctions = await makeMovable(from);
+  try {
+    await rename(from, to);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error;
+    // The home folder may span disks.
+    await cp(from, to, { recursive: true, verbatimSymlinks: true });
+    await rm(from, { force: true, recursive: true });
+  }
+  for (const [link, target] of junctions)
+    await replaceLink(path.join(to, link), path.join(to, target), 'junction');
+};
+
+/** Takes a folder away for good, as far as agents can see. Returns where it is kept. */
+export const setFolderAside = async (dir: string, backupRoot: string): Promise<string> => {
+  const target = await freeBackupPath(dir, backupRoot);
+  await moveFolder(dir, target);
+  return target;
+};
+
+/** What an entry of a skills folder is, without following it. */
+export const entryKind = async (
+  target: string,
+): Promise<'broken-link' | 'folder' | 'link' | undefined> => {
+  const info = await lstat(target).catch(() => undefined);
+  if (!info) return;
+  if (!info.isSymbolicLink()) return 'folder';
+  return (await realpath(target).catch(() => undefined)) ? 'link' : 'broken-link';
+};
+
+/** Links `folder/entry` to a skill, one by one: linking a whole folder would mix in others. */
+export const linkSkill = async (folder: string, entry: string, skillDir: string) => {
+  await mkdir(folder, { recursive: true });
+  const link = path.join(folder, entry);
+  if ((await entryKind(link)) === 'broken-link') await unlink(link);
+  // A junction needs no administrator rights on Windows, but takes only an absolute target.
+  if (process.platform === 'win32') await symlink(skillDir, link, 'junction');
+  else await symlink(path.relative(await realpath(folder), skillDir), link);
+};
+
+/** Removes a link, never what it leads to. */
+export const unlinkSkill = (link: string) => unlink(link);

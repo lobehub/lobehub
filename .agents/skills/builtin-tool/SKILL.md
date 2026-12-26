@@ -71,7 +71,7 @@ packages/builtin-tool-<name>/
         ├── index.ts          # Re-exports for the registries
         ├── executor/         # ✅ Frontend executor — extends BaseExecutor, often delegates to ExecutionRuntime
         │   └── index.ts
-        ├── Inspector/        # required — header chip per API
+        ├── Inspector/        # required — title row per API
         ├── Render/           # optional — rich result card
         ├── Placeholder/      # optional — skeleton during streaming/execution
         ├── Streaming/        # optional — live output renderer (e.g. RunCommand, WriteFile)

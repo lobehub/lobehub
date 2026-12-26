@@ -79,16 +79,6 @@ export const AGENT_CHAT_TOPIC_PAGE_URL = (agentId: string, topicId: string, mobi
 };
 
 /**
- * Visitors' conversations with the shared Agent, opened from its Share settings. Lands on the
- * newest visitor topic, with the visitors listed in the sidebar.
- */
-export const AGENT_SHARE_VISITORS_URL = (agentId: string) => urlJoin('/agent', agentId, 'visitor');
-
-/** A share visitor's run topic, opened read-only by the shared Agent's owner. */
-export const AGENT_SHARE_VISITOR_TOPIC_URL = (agentId: string, topicId: string) =>
-  urlJoin('/agent', agentId, 'visitor', topicId);
-
-/**
  * A topic opened on its own, beside the Home sidebar (e.g. from Recent). The page resolves the
  * topic's agent; a group topic redirects to its group chat.
  */

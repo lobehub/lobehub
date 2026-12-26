@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type {
   StreamIceServer,
+  StreamRelayQuota,
   StreamSignalDeliveryMessage,
   StreamSignalMessage,
 } from '@lobechat/device-gateway-client';
@@ -36,13 +37,15 @@ interface Session {
   id: string;
   localNetworkBlocked?: boolean;
   localNetworkTimer?: NodeJS.Timeout;
-  pendingOpen?: boolean;
   /** The other device's id, as stamped by the gateway. */
   peer: string;
   /** Signals that arrived before the host was started. */
   pending: SignalMessage[];
+  pendingOpen?: boolean;
   /** Viewer role: connect through TURN only. */
   relayOnly?: boolean;
+  /** The plan's relay limits for this session, from the gateway. */
+  relayQuota?: StreamRelayQuota;
   /** The gateway gave this session no relay, so a network that needs one cannot connect. */
   relayUnavailable?: boolean;
   role: 'publisher' | 'viewer';
@@ -66,6 +69,8 @@ export interface StreamingSessionDeps {
   now?: () => number;
   onEnded?: (sessionId: string, reason: string) => void;
   onLocalNetworkDenied?: (role: Session['role']) => void;
+  /** Publisher role: guide the person at this Mac to a permission streaming lacks. */
+  onPermissionNeeded?: (permission: 'accessibility' | 'screen') => void;
   /** Publisher role: the connected viewers changed, for the streaming indicator. */
   onPublishingChanged?: (sessions: PublishingSessionInfo[]) => void;
   /** Viewer role: unattended credentials issued by the publishers, per publisher device. */
@@ -172,6 +177,7 @@ export class StreamingSessionManager {
     session.host.send({
       iceServers,
       relayOnly: session.relayOnly,
+      relayQuota: session.relayQuota,
       role: session.role,
       type: 'start',
       unattendedCredential:
@@ -190,6 +196,7 @@ export class StreamingSessionManager {
       }
       const publisher = this.create(message.sessionId, 'publisher', message.fromDeviceId);
       publisher.relayUnavailable = message.relayUnavailable;
+      publisher.relayQuota = message.relayQuota;
       this.log(publisher, `opened by ${message.fromDeviceId}, ${this.describeIce(message)}`);
       this.start(publisher, message.iceServers ?? []);
       return;
@@ -201,6 +208,7 @@ export class StreamingSessionManager {
       case 'ice_servers': {
         if (session.role === 'viewer' && !session.started) {
           session.relayUnavailable = message.relayUnavailable;
+          session.relayQuota = message.relayQuota;
           this.log(session, this.describeIce(message));
           this.start(session, message.iceServers ?? []);
         }
@@ -261,6 +269,10 @@ export class StreamingSessionManager {
       case 'unattended-credential': {
         if (session.role === 'viewer')
           this.deps.viewerCredentials?.save(session.peer, event.credential);
+        return;
+      }
+      case 'permission-needed': {
+        if (session.role === 'publisher') this.deps.onPermissionNeeded?.(event.permission);
         return;
       }
       case 'local-network-blocked': {

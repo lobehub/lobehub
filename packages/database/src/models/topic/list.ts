@@ -26,7 +26,11 @@ import {
   topicLiveMarkerRunStartedAt,
   topicRunStartedAtColumn,
 } from '../../utils/topicRunStartedAt';
-import { notChannelTopic } from '../../utils/topicVisibility';
+import {
+  CHANNEL_TOPIC_TRIGGER,
+  notChannelTopic,
+  readableChannelTopic,
+} from '../../utils/topicVisibility';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { topicMetadataWithCreator } from '../topicCreator';
 import { topicHasGoal } from '../topicGoal';
@@ -119,6 +123,7 @@ export const query = async (
     editingGroupId,
     excludeStatuses,
     excludeTriggers,
+    includeChannelTopics,
     includeTriggers,
     pageSize = 9999,
     groupId,
@@ -175,10 +180,14 @@ export const query = async (
     .where(and(eq(messages.topicId, topics.id), ctx.messageOwnership()))
     .orderBy(desc(messages.updatedAt))
     .limit(1);
-  const topicActivityAt =
-    sql<Date>`COALESCE((${latestMessageAtSubquery}), ${topics.updatedAt})`.mapWith(
-      topics.updatedAt,
-    );
+  const latestActivityAt = sql`COALESCE((${latestMessageAtSubquery}), ${topics.updatedAt})`;
+  // A run bumps its Channel topic's own row, and an Agent busy in Channels has thousands of them:
+  // the per-topic message read would run for each one just to order the page.
+  const topicActivityAt = (
+    includeChannelTopics
+      ? sql<Date>`CASE WHEN ${topics.trigger} = ${CHANNEL_TOPIC_TRIGGER} THEN ${topics.updatedAt} ELSE ${latestActivityAt} END`
+      : sql<Date>`${latestActivityAt}`
+  ).mapWith(topics.updatedAt);
 
   const runStartedAtColumn = topicRunStartedAtColumn(ctx.db);
 
@@ -387,10 +396,9 @@ export const query = async (
         : undefined,
     );
 
+    const ownTopics = and(ctx.ownership(), ctx.notShareVisitor(), notChannelTopic());
     const agentWhere = and(
-      ctx.ownership(),
-      ctx.notShareVisitor(),
-      notChannelTopic(),
+      includeChannelTopics ? or(ownTopics, readableChannelTopic(ctx)) : ownTopics,
       agentCondition,
       editingTargetCondition,
       includeTriggerCondition,

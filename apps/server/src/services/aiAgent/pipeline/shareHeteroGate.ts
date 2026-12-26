@@ -14,7 +14,7 @@ import { resolveExecutionPlan } from '@/helpers/executionTarget';
 import { findWakeableManagedDevices } from '@/server/services/deviceGateway/managedDeviceWake';
 import { getScopedOnlineDevices } from '@/server/services/deviceGateway/scopedDevices';
 
-import type { AgentShareGate } from '../shareGate';
+import type { AgentShareGate } from '../shareGate/types';
 import { type AgentRunSystemInfoRead, probeAgentRunRuntimes } from './codexDeviceRuntime';
 
 export interface AssertShareHeteroAllowedParams {

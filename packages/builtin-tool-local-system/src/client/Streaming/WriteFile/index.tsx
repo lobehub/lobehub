@@ -1,8 +1,8 @@
 'use client';
 
 import type { WriteLocalFileParams } from '@lobechat/electron-client-ipc';
+import { ToolResult, ToolResultCode, ToolResultText } from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinStreamingProps } from '@lobechat/types';
-import { Highlighter, Markdown } from '@lobehub/ui';
 import path from 'path-browserify-esm';
 import { memo } from 'react';
 
@@ -23,26 +23,18 @@ export const WriteFileStreaming = memo<BuiltinStreamingProps<WriteFileArgs>>(({ 
     .slice(1)
     .toLowerCase();
 
-  // Use Markdown for .md files, Highlighter for others
-  if (ext === 'md' || ext === 'mdx') {
-    return (
-      <Markdown animated style={{ overflow: 'auto' }} variant={'chat'}>
-        {content}
-      </Markdown>
-    );
-  }
-
   return (
-    <Highlighter
-      animated
-      wrap
-      language={ext || 'text'}
-      showLanguage={false}
-      style={{ padding: '4px 8px' }}
-      variant={'outlined'}
-    >
-      {content}
-    </Highlighter>
+    <ToolResult>
+      {ext === 'md' || ext === 'mdx' ? (
+        <ToolResultText animated maxHeight={false}>
+          {content}
+        </ToolResultText>
+      ) : (
+        <ToolResultCode animated language={ext || undefined} maxHeight={false}>
+          {content}
+        </ToolResultCode>
+      )}
+    </ToolResult>
   );
 });
 

@@ -41,11 +41,16 @@ func (o Owner) workspace() *string {
 }
 
 type Apps struct {
-	store *store.Store
-	vault *keys.Vault
+	store       *store.Store
+	vault       *keys.Vault
+	atPublicURL bool
 }
 
-func New(state *store.Store, vault *keys.Vault) *Apps { return &Apps{store: state, vault: vault} }
+// New manages the apps. With atPublicURL, the owners of new ones are told to use
+// the service's own domain.
+func New(state *store.Store, vault *keys.Vault, atPublicURL bool) *Apps {
+	return &Apps{store: state, vault: vault, atPublicURL: atPublicURL}
+}
 
 func (a *Apps) List(ctx context.Context, owner Owner) ([]db.OidcClient, error) {
 	return a.store.Queries().ListOwnedClients(ctx, db.ListOwnedClientsParams{WorkspaceID: owner.workspace(), UserID: &owner.UserID})
@@ -78,7 +83,7 @@ func (a *Apps) Create(ctx context.Context, owner Owner, web, withSecret bool, se
 		ID: "lca_" + randomName(24), Name: *settings.Name, Description: settings.Description, LogoUri: settings.LogoURI,
 		Scopes: settings.Scopes, UserID: &owner.UserID, WorkspaceID: owner.workspace(), Enabled: &enabled,
 		Grants:       []string{clients.GrantDeviceCode, clients.GrantRefreshToken},
-		RedirectUris: []string{}, ResponseTypes: []string{},
+		RedirectUris: []string{}, ResponseTypes: []string{}, AtPublicUrl: a.atPublicURL,
 	}
 	method, kind := "none", "native"
 	if web {

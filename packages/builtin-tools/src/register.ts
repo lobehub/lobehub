@@ -24,7 +24,11 @@ import {
   AgentManagementRenders,
   AgentManagementStreamings,
 } from '@lobechat/builtin-tool-agent-management/client';
-import { ArtboardInspectors, ArtboardManifest } from '@lobechat/builtin-tool-artboard/client';
+import {
+  ArtboardInspectors,
+  ArtboardManifest,
+  ArtboardRenders,
+} from '@lobechat/builtin-tool-artboard/client';
 import { AuvIdentifier, AuvInspectors } from '@lobechat/builtin-tool-auv/client';
 import {
   BrowserInspectors,
@@ -98,13 +102,12 @@ import {
 } from '@lobechat/builtin-tool-lobe-agent/client';
 import {
   LocalSystemApiName,
+  LocalSystemFilesPlaceholder,
   LocalSystemIdentifier,
   LocalSystemInspectors,
   LocalSystemInterventions,
-  LocalSystemListFilesPlaceholder,
   LocalSystemManifest,
   LocalSystemRenders,
-  LocalSystemSearchFilesPlaceholder,
   LocalSystemStreamings,
 } from '@lobechat/builtin-tool-local-system/client';
 import {
@@ -319,6 +322,7 @@ export const registerBuiltinToolSurfaces = (): void => {
     [VideoGenerationManifest.identifier]: VideoGenerationRenders as Record<string, BuiltinRender>,
     [KnowledgeBaseManifest.identifier]: KnowledgeBaseRenders as Record<string, BuiltinRender>,
     [LobeAgentManifest.identifier]: LobeAgentRenders as Record<string, BuiltinRender>,
+    [ArtboardManifest.identifier]: ArtboardRenders,
     [BrowserManifest.identifier]: BrowserRenders as Record<string, BuiltinRender>,
     [LocalSystemManifest.identifier]: LocalSystemRenders as Record<string, BuiltinRender>,
     [McpEventsIdentifier]: McpEventsRenders,
@@ -549,11 +553,11 @@ export const registerBuiltinToolSurfaces = (): void => {
 
   registerBuiltinPlaceholders({
     [LocalSystemIdentifier]: {
-      [LocalSystemApiName.searchFiles]: LocalSystemSearchFilesPlaceholder as BuiltinPlaceholder,
-      [LocalSystemApiName.listFiles]: LocalSystemListFilesPlaceholder as BuiltinPlaceholder,
+      [LocalSystemApiName.searchFiles]: LocalSystemFilesPlaceholder as BuiltinPlaceholder,
+      [LocalSystemApiName.listFiles]: LocalSystemFilesPlaceholder as BuiltinPlaceholder,
       // Legacy aliases — keep these so historical messages keep rendering.
-      listLocalFiles: LocalSystemListFilesPlaceholder as BuiltinPlaceholder,
-      searchLocalFiles: LocalSystemSearchFilesPlaceholder as BuiltinPlaceholder,
+      listLocalFiles: LocalSystemFilesPlaceholder as BuiltinPlaceholder,
+      searchLocalFiles: LocalSystemFilesPlaceholder as BuiltinPlaceholder,
     },
     [VideoGenerationManifest.identifier]: VideoGenerationPlaceholders as Record<
       string,

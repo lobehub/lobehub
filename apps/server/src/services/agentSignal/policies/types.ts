@@ -5,6 +5,7 @@ import type {
   SourceRuntimeAfterStep,
   SourceRuntimeBeforeStep,
 } from '@lobechat/agent-signal/source';
+import type { OperationFeedbackLabels } from '@lobechat/types';
 
 /** Server-owned built-in AgentSignal policy identifiers. */
 export const AGENT_SIGNAL_POLICIES = {
@@ -115,7 +116,10 @@ export interface AgentSignalFeedbackEvidence {
 export interface AgentSignalFeedbackSatisfactionStagePayload {
   confidence: number;
   evidence: AgentSignalFeedbackEvidence[];
+  /** What the user's message did and how it sounded; stored with the judged turn. */
+  labels: OperationFeedbackLabels;
   reason: string;
+  /** What learning should make of it, derived from `labels`. Not the stored satisfaction result. */
   result: AgentSignalFeedbackSatisfactionResult;
 }
 

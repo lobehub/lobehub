@@ -186,6 +186,7 @@ export const API_KEY_SCOPES = [
  * - `acceptance:*` — the acceptance and verify surfaces
  * - `artboard:*` — project artboards (boards, flows, choices and their comments)
  * - `bot:message` — sending and reading through the user's connected bots
+ * - `database:*` — the hosted databases of an agent and the user's data in them
  * - `device:exec` — minting the per-device ticket `lh device exec` opens a
  *   workspace device's remote shell with
  * - `device:wake` — starting one of the user's sleeping cloud devices
@@ -201,6 +202,8 @@ export const INTERNAL_API_KEY_SCOPES = [
   'artboard:read',
   'artboard:write',
   'bot:message',
+  'database:read',
+  'database:write',
   'device:exec',
   'device:wake',
   'emoji:write',
@@ -213,7 +216,7 @@ export type ApiKeyScope =
 /**
  * The scopes of a device run's `caller:act` token, which acts as the user who
  * started the run (`oidcAuth`). Limited to the work an agent does through `lh`
- * — tasks, documents, files, acceptance, artboards, bot messages, custom
+ * — tasks, documents, files, its agent's databases, acceptance, artboards, bot messages, custom
  * emojis, picking a device, waking a sleeping cloud device, running commands on
  * a workspace device the user may operate and reading traces —
  * so the run cannot reach the account's high-risk surfaces: workspace ownership
@@ -227,6 +230,7 @@ export const HETERO_CALLER_SCOPES: readonly ApiKeyScope[] = [
   'artboard:write',
   'bot:message',
   'chat:write',
+  'database:write',
   'device:exec',
   'device:read',
   'device:wake',
@@ -448,6 +452,9 @@ export const TRPC_NAMESPACE_API_KEY_RULES: Record<string, TrpcNamespaceScopeRule
   // a bot's wake records: channel message previews and the owner's marks, read through the same
   // bot lookup as agentBotProvider
   agentBotWake: 'blocked',
+  // `database:*` is internal, so restricted keys stay out: "may read agents" must not come to mean
+  // the user's own data in an agent's databases
+  agentDatabase: rw('database:read', 'database:write'),
   agentDocument: rw('knowledge:read', 'knowledge:write'),
   agentEval: 'blocked',
   agentEvalExternal: 'blocked',

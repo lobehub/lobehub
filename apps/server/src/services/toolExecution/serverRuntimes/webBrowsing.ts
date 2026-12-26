@@ -2,8 +2,8 @@ import { WebBrowsingApiName, WebBrowsingManifest } from '@lobechat/builtin-tool-
 import { WebBrowsingExecutionRuntime } from '@lobechat/builtin-tool-web-browsing/executionRuntime';
 import { agentShareDocumentAccessScope, ordinaryDocumentAccessScope } from '@lobechat/types';
 
+import { isShareBlockedBuiltinDispatch } from '@/business/server/agent-share/gate';
 import { AgentDocumentsService } from '@/server/services/agentDocuments';
-import { isShareBlockedBuiltinDispatch } from '@/server/services/aiAgent/shareGate';
 import { SearchService } from '@/server/services/search';
 import { getUserChannelPreferences } from '@/server/services/search/userChannels';
 import { WebBrowsingDocumentService } from '@/server/services/webBrowsing';

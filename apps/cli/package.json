@@ -1,6 +1,6 @@
 {
   "name": "@lobehub/cli",
-  "version": "0.0.452",
+  "version": "0.1.0",
   "repository": {
     "type": "git",
     "url": "https://github.com/lobehub/lobehub",
@@ -51,6 +51,7 @@
     "@lobechat/html-artifact": "workspace:*",
     "@lobechat/local-file-shell": "workspace:*",
     "@lobechat/prompts": "workspace:*",
+    "@lobechat/ssrf-safe-fetch": "workspace:*",
     "@lobechat/tool-runtime": "workspace:*",
     "@lobechat/types": "workspace:*",
     "@lobechat/utils": "workspace:*",

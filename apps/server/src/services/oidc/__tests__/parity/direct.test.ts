@@ -17,7 +17,6 @@ import {
   type Tokens,
   tokensOf,
 } from './flows';
-import { edgeConfig } from './mainService';
 import { openPerson, type Person } from './person';
 import { APP_URL, DIRECT_URL, type Services, startServices } from './services';
 
@@ -472,56 +471,49 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
       expect((await direct.send(path, { headers })).status, path).toBe(404);
   });
 
-  it('refuses a new app at the main domain once it has to use this one', async () => {
-    const HOUR = 3_600_000;
-    const at = (offset: number) => new Date(Date.now() + offset).toISOString();
-    const createdAt = (offset: number) =>
-      running.database.pool.query("UPDATE oidc_clients SET created_at = $1 WHERE id = 'lca_app'", [
-        at(offset),
-      ]);
+  // Its owner was only ever shown this one.
+  it('refuses an app at the main domain that was created since there is this one', async () => {
     const person = openBrowser('user_a');
-    const starts = async () => {
-      const { headers } = await person.web.send(authorizeUrl({ ...app, prompt: 'consent' }));
-      return new URL(headers.location, APP_URL).searchParams.get('error') ?? 'started';
+    const asks = async (client: typeof app & { client_secret?: string }) => {
+      const { headers } = await person.web.send(authorizeUrl({ ...client, prompt: 'consent' }));
+      const form = { ...client, code: 'x', code_verifier: 'x', grant_type: 'authorization_code' };
+      return {
+        redeems: (await person.web.send('/oidc/token', { form })).body,
+        starts: new URL(headers.location, APP_URL).searchParams.get('error') ?? 'started',
+      };
     };
-    const redeems = async () => {
-      const form = { ...app, code: 'x', code_verifier: 'x', grant_type: 'authorization_code' };
-      return (await person.web.send('/oidc/token', { form })).body;
-    };
-    const refused = {
-      error: 'unauthorized_client',
-      error_description: `this app has to use the issuer ${DIRECT_URL}`,
-    };
-    const item = { enabled: true, issuer: DIRECT_URL, since: at(-HOUR) };
+    // This one was there before.
+    expect(await asks(app)).toMatchObject({
+      redeems: { error: 'invalid_grant' },
+      starts: 'started',
+    });
 
-    try {
-      await createdAt(0);
-      expect(await starts()).toBe('started');
+    const { app: created, secret } = await running.main.apps('user_a').create({
+      issueSecret: true,
+      name: 'New',
+      redirectUris: [REDIRECT],
+      type: 'web',
+    });
+    const client = { client_id: created.id, redirect_uri: REDIRECT };
+    expect(created.issuerMigratedAt).toBeInstanceOf(Date);
+    expect(await asks({ ...client, client_secret: secret! })).toEqual({
+      redeems: {
+        error: 'unauthorized_client',
+        error_description: `this app has to use the issuer ${DIRECT_URL}`,
+      },
+      starts: 'unauthorized_client',
+    });
+    const other = openPerson(running, 'user_a', client);
+    const end = await other.answer(await other.authorize());
+    const tokens = tokensOf(await other.redeem(codeOf(end), { client_secret: secret! }));
+    expect(issuerOf(tokens)).toBe(DIRECT_URL);
 
-      edgeConfig.oauth_app_issuer = item;
-      expect(await starts()).toBe(refused.error);
-      expect(await redeems()).toEqual(refused);
-      expect(issuerOf(await signIn(person))).toBe(DIRECT_URL);
-
-      // Its owner may have been shown the address of the main domain.
-      await createdAt(-2 * HOUR);
-      expect(await starts()).toBe('started');
-      expect(await redeems()).toMatchObject({ error: 'invalid_grant' });
-
-      // LobeHub's own clients are no such apps.
-      expect(await startDevice(person.web)).toMatchObject({ user_code: expect.any(String) });
-
-      await createdAt(0);
-      edgeConfig.oauth_app_issuer = { ...item, enabled: false };
-      expect(await starts()).toBe('started');
-    } finally {
-      delete edgeConfig.oauth_app_issuer;
-    }
+    // LobeHub's own clients are no such apps.
+    expect(await startDevice(person.web)).toMatchObject({ user_code: expect.any(String) });
   });
 
   // Its owner follows the prompt on the page of the app: first both addresses, then only this one.
   it('treats an app as new once its owner says that it has moved here', async () => {
-    const HOUR = 3_600_000;
     const { pool } = running.database;
     const OLD_ISSUER = `${APP_URL}/oidc`;
     const person = openBrowser('user_a');
@@ -529,39 +521,29 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
       person[at].send(at === 'web' ? '/oidc/token' : '/token', {
         form: { ...app, grant_type: 'refresh_token', refresh_token },
       });
-    await pool.query("UPDATE oidc_clients SET created_at = now() - interval '2 hours'");
-    edgeConfig.oauth_app_issuer = {
-      enabled: true,
-      issuer: DIRECT_URL,
-      since: new Date(Date.now() - HOUR).toISOString(),
+    let earlier = tokensOf(await redeem(person.web, await codeAtMain(person), app));
+    // The old version sends the user off and the new one gets the answer.
+    const between = tokensOf(await person.redeem(await codeAtMain(person)));
+    expect([issuerOf(earlier), issuerOf(between)]).toEqual([OLD_ISSUER, OLD_ISSUER]);
+    const pending = await codeAtMain(person);
+
+    await pool.query('UPDATE oidc_clients SET issuer_migrated_at = now()');
+    const refused = {
+      error: 'unauthorized_client',
+      error_description: `this app has to use the issuer ${DIRECT_URL}`,
     };
-    try {
-      let earlier = tokensOf(await redeem(person.web, await codeAtMain(person), app));
-      // The old version sends the user off and the new one gets the answer.
-      const between = tokensOf(await person.redeem(await codeAtMain(person)));
-      expect([issuerOf(earlier), issuerOf(between)]).toEqual([OLD_ISSUER, OLD_ISSUER]);
-      const pending = await codeAtMain(person);
+    const { headers } = await person.web.send(authorizeUrl({ ...app, prompt: 'consent' }));
+    expect(new URL(headers.location, APP_URL).searchParams.get('error')).toBe(refused.error);
+    expect((await redeem(person.web, pending, app)).body).toEqual(refused);
+    expect((await renew('web', earlier)).body).toEqual(refused);
 
-      await pool.query('UPDATE oidc_clients SET issuer_migrated_at = now()');
-      const refused = {
-        error: 'unauthorized_client',
-        error_description: `this app has to use the issuer ${DIRECT_URL}`,
-      };
-      const { headers } = await person.web.send(authorizeUrl({ ...app, prompt: 'consent' }));
-      expect(new URL(headers.location, APP_URL).searchParams.get('error')).toBe(refused.error);
-      expect((await redeem(person.web, pending, app)).body).toEqual(refused);
-      expect((await renew('web', earlier)).body).toEqual(refused);
-
-      expect(issuerOf(tokensOf(await person.redeem(pending)))).toBe(OLD_ISSUER);
-      earlier = tokensOf(await renew('direct', earlier));
-      expect(issuerOf(earlier)).toBe(OLD_ISSUER);
-      expect(decodeJwt(earlier.id_token).iss).toBe(OLD_ISSUER);
-      const later = await signIn(person, { prompt: 'consent' });
-      expect(issuerOf(later)).toBe(DIRECT_URL);
-      expect(decodeJwt(later.id_token).sub).toBe(decodeJwt(earlier.id_token).sub);
-    } finally {
-      delete edgeConfig.oauth_app_issuer;
-    }
+    expect(issuerOf(tokensOf(await person.redeem(pending)))).toBe(OLD_ISSUER);
+    earlier = tokensOf(await renew('direct', earlier));
+    expect(issuerOf(earlier)).toBe(OLD_ISSUER);
+    expect(decodeJwt(earlier.id_token).iss).toBe(OLD_ISSUER);
+    const later = await signIn(person, { prompt: 'consent' });
+    expect(issuerOf(later)).toBe(DIRECT_URL);
+    expect(decodeJwt(later.id_token).sub).toBe(decodeJwt(earlier.id_token).sub);
   });
 
   // The user enters the code in LobeHub, whichever domain the device has asked.
@@ -571,33 +553,25 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
       application_type: 'native',
       grants,
       id: 'lca_device',
+      issuer_migrated_at: new Date(),
     });
     const client = { client_id: 'lca_device', scope: 'openid profile' };
     const { direct, web } = openBrowser('user_a');
-    edgeConfig.oauth_app_issuer = {
-      enabled: true,
-      issuer: DIRECT_URL,
-      since: new Date(Date.now() - 3_600_000).toISOString(),
-    };
-    try {
-      const { body } = await direct.send('/device/auth', { form: client });
-      const { device_code, user_code } = body as { device_code: string; user_code: string };
-      await answerPages(web, await confirmDevice(web, user_code));
-      const form = { ...client, device_code, grant_type: grants[0] };
-      expect((await web.send('/oidc/token', { form })).body).toMatchObject({
-        error: 'unauthorized_client',
-      });
-      expect(issuerOf(tokensOf(await direct.send('/token', { form })))).toBe(DIRECT_URL);
+    const { body } = await direct.send('/device/auth', { form: client });
+    const { device_code, user_code } = body as { device_code: string; user_code: string };
+    await answerPages(web, await confirmDevice(web, user_code));
+    const form = { ...client, device_code, grant_type: grants[0] };
+    expect((await web.send('/oidc/token', { form })).body).toMatchObject({
+      error: 'unauthorized_client',
+    });
+    expect(issuerOf(tokensOf(await direct.send('/token', { form })))).toBe(DIRECT_URL);
 
-      expect((await web.send('/oidc/device/auth', { form: client })).body).toMatchObject({
-        error: 'unauthorized_client',
-      });
-    } finally {
-      delete edgeConfig.oauth_app_issuer;
-    }
+    expect((await web.send('/oidc/device/auth', { form: client })).body).toMatchObject({
+      error: 'unauthorized_client',
+    });
   });
 
-  it('sends an app here to register itself once new ones have to use this domain', async () => {
+  it('sends an app here to register itself', async () => {
     const token = 'registration-token-of-exactly-43-characters';
     const now = Math.floor(Date.now() / 1000);
     await running.database.pool.query(
@@ -620,21 +594,18 @@ describe.skipIf(!serverUrl)("the OIDC service's own domain", () => {
       json: { client_name: 'App', redirect_uris: [REDIRECT] },
     };
     const { direct, web } = openBrowser();
-    edgeConfig.oauth_app_issuer = {
-      enabled: true,
-      issuer: DIRECT_URL,
-      since: new Date(Date.now() - 1000).toISOString(),
-    };
-    try {
-      expect((await web.send('/oidc/reg', metadata)).body).toEqual({
-        error: 'unauthorized_client',
-        error_description: `this app has to use the issuer ${DIRECT_URL}`,
-      });
-      // The token is not used up.
-      expect(await direct.send('/reg', metadata)).toMatchObject({ status: 201 });
-    } finally {
-      delete edgeConfig.oauth_app_issuer;
-    }
+    expect((await web.send('/oidc/reg', metadata)).body).toEqual({
+      error: 'unauthorized_client',
+      error_description: `this app has to use the issuer ${DIRECT_URL}`,
+    });
+    // The token is not used up.
+    const registered = await direct.send('/reg', metadata);
+    expect(registered.status).toBe(201);
+    const { rows } = await running.database.pool.query(
+      'SELECT issuer_migrated_at IS NOT NULL AS moved FROM oidc_clients WHERE id = $1',
+      [(registered.body as { client_id: string }).client_id],
+    );
+    expect(rows).toEqual([{ moved: true }]);
   });
 
   it('does not open an authorization of the main domain by its id', async () => {

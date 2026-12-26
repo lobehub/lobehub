@@ -48,8 +48,6 @@ const agentSubPages = overlayRoutes(agentPageChildren, {
   // The skill page draws only its title row; the shell adds back + the
   // Documents / Skills drawer it shares with the docs pages.
   'skills/:skillId/index': withHandle({ mobileShellHeader: true }),
-  // With no visitor topic to open there is no page header; the shell adds back + the sidebar drawer.
-  'visitor': (route) => ({ ...route, handle: { ...route.handle, mobileShellHeader: true } }),
   // Served from the task workspace (`mobileWorkspaceRoutes.tsx`) on mobile.
   'task/:taskId/:slug?': dropRoute,
 });

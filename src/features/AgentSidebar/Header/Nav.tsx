@@ -1,13 +1,14 @@
 'use client';
 
 import { Flexbox } from '@lobehub/ui';
-import { BotPromptIcon, SkillsIcon } from '@lobehub/ui/icons';
+import { SkillsIcon } from '@lobehub/ui/icons';
 import {
   CalendarClockIcon,
   DnaIcon,
   ListTodoIcon,
   MessageSquarePlusIcon,
   SearchIcon,
+  SettingsIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
@@ -50,9 +51,9 @@ const Nav = ({ onOpenProfile, showProfile }: NavProps) => {
   const params = useActiveRouteParams();
   const agentId = params.aid;
   const { pathname, search } = useActiveLocation();
-  // The profile entry owns a group of sub-views — profile / channels /
-  // statistics / share. On mobile they stay switched by a Segmented while this
-  // list remains in the drawer, so every one of them keeps this entry lit.
+  // The settings entry owns a group of sub-views — profile / channels /
+  // statistics / …. On mobile they stay switched by a menu in the header while
+  // this list remains in the drawer, so every one of them keeps this entry lit.
   // 下钻页 /self-evolving/:domainId 也算在这个入口下，否则点进去侧边栏就失焦了
   const isSelfLearningActive = pathname.includes('/self-evolving');
   const isProfileActive = isAgentProfileRoute(pathname) && !isSelfLearningActive;
@@ -102,14 +103,6 @@ const Nav = ({ onOpenProfile, showProfile }: NavProps) => {
           icon={SearchIcon}
           title={t('tab.search')}
           onClick={() => toggleCommandMenu(true, { mode: 'search', typeFilter: 'topic' })}
-        />
-      )}
-      {showProfile && isMobileSurface() && (
-        <NavItem
-          active={isProfileActive}
-          icon={BotPromptIcon}
-          title={t('tab.profile')}
-          onClick={onOpenProfile}
         />
       )}
       {showSelfLearningEntry && (
@@ -165,6 +158,14 @@ const Nav = ({ onOpenProfile, showProfile }: NavProps) => {
           void agentOwnedSkillActions.prefetchSkillDetail({ agentId, skillId: firstSkillId });
         }}
       />
+      {showProfile && (
+        <NavItem
+          active={isProfileActive}
+          icon={SettingsIcon}
+          title={t('tab.settings')}
+          onClick={onOpenProfile}
+        />
+      )}
     </Flexbox>
   );
 };

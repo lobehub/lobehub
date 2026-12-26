@@ -123,16 +123,6 @@ describe('mobile community route layouts', () => {
   });
 });
 
-describe('mobile share visitors page', () => {
-  it('gives the empty visitors page the shell back header', () => {
-    const route = matchRoutes(mobileRoutes, '/agent/agt_1/visitor')?.at(-1)?.route;
-
-    expect(route?.path).toBe('visitor');
-    expect((route?.handle as { mobileShellHeader?: boolean }).mobileShellHeader).toBe(true);
-    expect(getRouteMetaFromHandle(route?.handle)?.titleKey).toBeDefined();
-  });
-});
-
 describe('mobile agent skill page', () => {
   it.each(['/agent/agt_1/skills/skl_1', '/acme/agent/agt_1/skills/skl_1'])(
     'gives %s the shell back header and drawer',

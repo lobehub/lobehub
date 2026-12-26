@@ -3,6 +3,7 @@ import type { SkillVisibility } from '@lobechat/types';
 import { cacheScope, type ReplicaSyncResult } from '@/libs/replica';
 import { mutate } from '@/libs/swr';
 import { agentSkillService } from '@/services/skill';
+import { getAgentStoreState } from '@/store/agent';
 import { getToolStoreState } from '@/store/tool';
 import type { StoreSetter } from '@/store/types';
 import { setNamespace } from '@/utils/storeDebug';
@@ -90,15 +91,19 @@ export class AgentOwnedSkillActionImpl {
   };
 
   /**
-   * Re-reads an agent's own skills after a change made outside this store — a
-   * document converted into a skill, an Agent Signal undo that published a
-   * version: the list (fetched even when no list is mounted) and, with
-   * `skillId`, that skill's detail when a modal shows it.
+   * Re-reads an agent's own skills after a change made outside this store — the
+   * agent writing one in a conversation, a document converted into a skill, an
+   * Agent Signal undo that published a version: the list (fetched even when no
+   * list is mounted), the cross-agent list, and the detail of `skillId` when it
+   * is on screen. Without `skillId`, every detail on screen.
    */
   syncSkillChange = async (agentId: string, skillId?: string): Promise<void> => {
     await Promise.all([
       this.#private.list.fetch(agentId, { fresh: true }),
-      skillId ? this.#private.detail.revalidate(agentOwnedSkillKey({ agentId, skillId })) : null,
+      this.#private.detail.revalidate(
+        skillId ? agentOwnedSkillKey({ agentId, skillId }) : undefined,
+      ),
+      mutate(ALL_AGENT_OWNED_SKILLS_SWR_KEY),
     ]);
   };
 
@@ -118,11 +123,7 @@ export class AgentOwnedSkillActionImpl {
     );
     try {
       await agentSkillService.promoteAgentOwned({ agentId, id: skillId, visibility });
-      await Promise.all([
-        this.#private.list.fetch(agentId, { fresh: true }),
-        getToolStoreState().refreshAgentSkills(),
-        mutate(ALL_AGENT_OWNED_SKILLS_SWR_KEY),
-      ]);
+      await this.#syncOwnerChange(agentId);
       this.#private.detail.remove(agentOwnedSkillKey(params));
     } finally {
       this.#set(
@@ -131,6 +132,29 @@ export class AgentOwnedSkillActionImpl {
         n('promoteSkill/end'),
       );
     }
+  };
+
+  /**
+   * Makes a library skill one agent's own, the reverse of {@link promoteSkill}.
+   * Errors reach the caller.
+   */
+  moveSkillToAgent = async ({ agentId, skillId }: AgentOwnedSkillParams): Promise<void> => {
+    await agentSkillService.moveToAgentOwned({ agentId, id: skillId });
+    await this.#syncOwnerChange(agentId);
+  };
+
+  /**
+   * Re-reads what shows who has a skill after it moved between the library and
+   * an agent. The agent's config is part of it: the server rewrote its
+   * `plugins`, and a later save from a stale copy would undo that.
+   */
+  #syncOwnerChange = async (agentId: string): Promise<void> => {
+    await Promise.all([
+      this.#private.list.fetch(agentId, { fresh: true }),
+      getToolStoreState().refreshAgentSkills(),
+      getAgentStoreState().internal_refreshAgentConfig(agentId),
+      mutate(ALL_AGENT_OWNED_SKILLS_SWR_KEY),
+    ]);
   };
 
   /**

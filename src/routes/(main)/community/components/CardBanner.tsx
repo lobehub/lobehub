@@ -1,10 +1,11 @@
 import { type DivProps } from '@lobehub/ui';
-import { Avatar, Flexbox } from '@lobehub/ui';
+import { Flexbox } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { type ReactNode } from 'react';
 import { memo } from 'react';
 
+import Avatar from '@/components/Avatar';
 import { sx } from '@/styles/sx';
 
 const styles = stylex.create({

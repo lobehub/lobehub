@@ -93,7 +93,24 @@ const qualityLimits = z.object({
 export type StreamQuality = z.infer<typeof qualityLimits>;
 export type StreamScale = NonNullable<StreamQuality['scale']>;
 
+/** 0..1 of the streamed picture. */
+const pictureUnit = z.number().min(0).max(1);
+
 const controlSchema = z.discriminatedUnion('type', [
+  // viewer → publisher: files are being dragged over this point of the picture; answered with
+  // `drop-target`. A publisher that cannot drop never answers.
+  z.object({ type: z.literal('drop-hover'), x: pictureUnit, y: pictureUnit }),
+  // publisher → viewer: where files let go at the last `drop-hover` would land. `rect` is the window
+  // there (0..1 of the picture), absent over the desktop; `droppable` is false when only Downloads
+  // would get them.
+  z.object({
+    app: z.string().max(256).optional(),
+    droppable: z.boolean(),
+    rect: z
+      .object({ height: pictureUnit, width: pictureUnit, x: pictureUnit, y: pictureUnit })
+      .optional(),
+    type: z.literal('drop-target'),
+  }),
   // viewer → publisher
   z.object({
     /**

@@ -47,4 +47,27 @@ describe('nightly feedback activity', () => {
     expect(toFeedbackActivityDigest(rows).notSatisfied).toHaveLength(2);
     expect(collectCorrectionIds(rows)).toEqual(new Map([['topic-1', ['msg-user', 'msg-user-2']]]));
   });
+
+  it('still learns from a standing rule that is no longer counted as dissatisfaction', () => {
+    const rule = row({
+      labels: { feedback: { emotion: ['calm'], reaction: ['set_rule'] } },
+      result: 'neutral',
+    });
+
+    expect(toFeedbackActivityDigest([rule]).notSatisfied).toHaveLength(1);
+    expect(collectCorrectionIds([rule])).toEqual(new Map([['topic-1', ['msg-user']]]));
+  });
+
+  it('counts a question without an opinion as neutral', () => {
+    const question = row({
+      labels: { feedback: { emotion: ['calm'], reaction: ['follow_up'] } },
+      result: 'unstated',
+    });
+
+    expect(toFeedbackActivityDigest([question])).toEqual({
+      neutralCount: 1,
+      notSatisfied: [],
+      satisfied: [],
+    });
+  });
 });

@@ -28,11 +28,14 @@ export const startServices = async (
     OIDC_ENABLE_API_SCOPES: '1',
     OIDC_ENABLE_CLIENT_CREDENTIALS: '1',
     OIDC_ENABLE_DYNAMIC_REGISTRATION: '1',
+    OIDC_PUBLIC_URL: DIRECT_URL,
     ...extra,
   };
   const port = await freePort();
   const main = await startMainService(database.db, {
     ...env,
+    // It gets the public keys from the service.
+    JWKS_KEY: undefined,
     INTERNAL_RPC_PORT: '3313',
     INTERNAL_RPC_TOKENS: `oidc=${HOST_TOKEN}`,
     OIDC_SERVICE_TOKEN: SERVICE_TOKEN,
@@ -44,8 +47,7 @@ export const startServices = async (
     DATABASE_URL: database.serviceUrl,
     OIDC_HOST_TOKEN: HOST_TOKEN,
     OIDC_HOST_URL: main.internalOrigin,
-    OIDC_PUBLIC_ADDR: `127.0.0.1:${publicPort}`,
-    OIDC_PUBLIC_URL: DIRECT_URL,
+    ...(env.OIDC_PUBLIC_URL && { OIDC_PUBLIC_ADDR: `127.0.0.1:${publicPort}` }),
     OIDC_SERVICE_TOKENS: `lobehub=${SERVICE_TOKEN}`,
     ...(await goBuild.env()),
   });

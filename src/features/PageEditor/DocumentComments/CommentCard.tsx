@@ -70,19 +70,20 @@ const hasDocumentCommentEditorData = (editorData: DocumentCommentItem['editorDat
     Object.keys(editorData).length > 0,
   );
 
-const CommentContent = memo<
-  Pick<DocumentCommentItem, 'content' | 'editorData'> & { compact?: boolean }
->(({ compact, content, editorData }) => (
-  <div className={fallback.commentContent}>
-    {hasDocumentCommentEditorData(editorData) ? (
-      <RichTextMessage editorState={editorData} variant={'default'} />
-    ) : (
-      <Markdown fontSize={compact ? 14 : 16} variant={'chat'}>
-        {content}
-      </Markdown>
-    )}
-  </div>
-));
+/** A comment body: the chat scale at any card width, rich or Markdown-only. */
+export const CommentContent = memo<Pick<DocumentCommentItem, 'content' | 'editorData'>>(
+  ({ content, editorData }) => (
+    <div className={fallback.commentContent}>
+      {hasDocumentCommentEditorData(editorData) ? (
+        <RichTextMessage editorState={editorData} />
+      ) : (
+        <Markdown fontSize={14} variant={'chat'}>
+          {content}
+        </Markdown>
+      )}
+    </div>
+  ),
+);
 
 CommentContent.displayName = 'DocumentCommentContent';
 
@@ -415,11 +416,7 @@ const CommentCard = memo<CommentCardProps>(
               />
             </ChatInput>
           ) : (
-            <CommentContent
-              compact={compact}
-              content={comment.content}
-              editorData={comment.editorData}
-            />
+            <CommentContent content={comment.content} editorData={comment.editorData} />
           )}
         </div>
 

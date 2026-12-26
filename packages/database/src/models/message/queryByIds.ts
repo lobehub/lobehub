@@ -604,7 +604,7 @@ export class MessageByIdsQueries extends MessageScope {
           eq(messageGroups.id, params.groupId),
           eq(messageGroups.topicId, params.topicId),
           eq(messageGroups.type, MessageGroupType.Compression),
-          notShareVisitorTopicRef(messageGroups.topicId),
+          this.includeShareVisitor ? undefined : notShareVisitorTopicRef(messageGroups.topicId),
         ),
       )
       .limit(1);

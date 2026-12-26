@@ -30,10 +30,16 @@ vi.mock('@/database/models/device', () => ({
 vi.mock('@/database/models/deviceExecGrant', () => ({
   DeviceExecGrantModel: class {
     async findActive(_deviceId: string, granteeId: string) {
-      return mocks.grants.has(granteeId) ? { id: `grant-${granteeId}` } : undefined;
+      return mocks.grants.has(granteeId) ? { id: `grant-${granteeId}`, scope: 'user' } : undefined;
+    }
+    async acquireActive(_deviceId: string, granteeId: string) {
+      return mocks.grants.has(granteeId)
+        ? { grant: { id: `grant-${granteeId}`, scope: 'user' }, singleUse: false }
+        : undefined;
     }
     touch = mocks.touch;
   },
+  resolveExecCallerContext: async () => ({}),
 }));
 vi.mock('./procedures', async () => {
   const { publicProcedure } = await vi.importActual<typeof lambdaTrpc>('@/libs/trpc/lambda');

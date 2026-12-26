@@ -143,7 +143,6 @@ export const SkillsDynamicMeta = createAgentSectionDynamicMeta('navigation.skill
 export const ChannelDynamicMeta = createAgentSectionDynamicMeta('navigation.channels');
 export const DeliveriesDynamicMeta = createAgentSectionDynamicMeta('navigation.deliveries');
 export const StatisticsDynamicMeta = createAgentSectionDynamicMeta('navigation.stats');
-export const ShareDynamicMeta = createAgentSectionDynamicMeta('navigation.agentShare');
 export const SelfLearningDynamicMeta = createAgentSectionDynamicMeta('navigation.selfLearning');
 export const OpeningDynamicMeta = createAgentSectionDynamicMeta('navigation.opening');
 export const GraphDynamicMeta = createAgentSectionDynamicMeta('navigation.graph');

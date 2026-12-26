@@ -51,18 +51,26 @@ vi.mock('@/server/services/deviceGateway', () => ({ deviceGateway: {} }));
 vi.mock('@/database/models/deviceExecGrant', () => ({
   DeviceExecGrantModel: class {
     async findActive(deviceId: string, granteeId: string) {
-      return activeGrants.has(`${deviceId}:${granteeId}`)
-        ? { granteeId, id: `grant-${deviceId}-${granteeId}` }
-        : undefined;
+      const scope = activeGrants.get(`${deviceId}:${granteeId}`);
+      return scope ? { granteeId, id: `grant-${deviceId}-${granteeId}`, scope } : undefined;
+    }
+    async acquireActive(deviceId: string, granteeId: string) {
+      const scope = activeGrants.get(`${deviceId}:${granteeId}`);
+      if (!scope) return undefined;
+      return {
+        grant: { granteeId, id: `grant-${deviceId}-${granteeId}`, scope },
+        singleUse: scope === 'once',
+      };
     }
     async touch(id: string) {
       touched.push(id);
     }
   },
+  resolveExecCallerContext: async () => ({}),
 }));
 
 const { activeGrants, touched } = vi.hoisted(() => ({
-  activeGrants: new Set<string>(),
+  activeGrants: new Map<string, string>(),
   touched: [] as string[],
 }));
 
@@ -116,7 +124,7 @@ describe('device.mintDeviceExecToken', () => {
   it('lets a member with an active grant exec on that device only, and records the use', async () => {
     activeGrants.clear();
     touched.length = 0;
-    activeGrants.add('public-of-b:member-a');
+    activeGrants.set('public-of-b:member-a', 'user');
     await expect(mint('member-a', 'member', 'public-of-b')).resolves.toMatchObject({
       deviceId: 'public-of-b',
     });
@@ -125,9 +133,23 @@ describe('device.mintDeviceExecToken', () => {
     activeGrants.clear();
   });
 
+  it('mints a single-use token with jti when matched by a once grant', async () => {
+    activeGrants.clear();
+    touched.length = 0;
+    activeGrants.set('public-of-b:member-a', 'once');
+    const result = await mint('member-a', 'member', 'public-of-b');
+    const claims = decodeJwt(result.token);
+    expect(claims.single_use).toBe(true);
+    expect(typeof claims.jti).toBe('string');
+    expect(claims.jti).toBeTruthy();
+    // Already stamped atomically by acquireActive, so touch is not called a second time.
+    expect(touched).toEqual([]);
+    activeGrants.clear();
+  });
+
   it('does not let a grant carry over to another member', async () => {
     activeGrants.clear();
-    activeGrants.add('public-of-b:member-a');
+    activeGrants.set('public-of-b:member-a', 'user');
     await expect(mint('member-c', 'member', 'public-of-b')).rejects.toMatchObject({
       code: 'FORBIDDEN',
     });

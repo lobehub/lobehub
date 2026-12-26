@@ -7,7 +7,6 @@ import {
   type DeviceExecutionTarget,
   type DeviceListItem,
   isCodingPlanDevice,
-  isWakeableManagedDevice,
 } from '@lobechat/types';
 import {
   Flexbox,
@@ -27,11 +26,6 @@ import { useTranslation } from 'react-i18next';
 import ManagedDeviceCreateEntry from '@/business/client/features/ManagedDeviceCreateEntry';
 import { resolveAgentManagedDeviceVisibility } from '@/features/DeviceManager/BindAgent';
 import { isCurrentMachineDevice, useCurrentMachine } from '@/features/DeviceManager/devicePicker';
-import {
-  getManagedDeviceStatus,
-  managedStatusLabelKey,
-  presenceDotColor,
-} from '@/features/DeviceManager/managedDeviceStatus';
 import { OfflineDevicesToggle } from '@/features/DeviceManager/OfflineDevicesToggle';
 import {
   devicePoolForAgent,
@@ -48,7 +42,7 @@ import { useDeviceList } from '@/store/device';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { sx } from '@/styles/sx';
 
-import { groupEnvironmentTargets } from './environmentTargets';
+import { getEnvironmentDeviceStatus, groupEnvironmentTargets } from './environmentTargets';
 import type { ExecutionScope, ScopedTarget } from './executionScope';
 import { getTargetSelectValue } from './heteroTargetSelection';
 
@@ -73,11 +67,25 @@ const styles = stylex.create({
     textAlign: 'start',
     width: '100%',
   },
+  // Lets a long name shorten instead of pushing the status out of the list.
+  itemText: { minWidth: 0 },
   groupHint: { color: cssVar.colorTextTertiary, fontWeight: 400, marginInlineStart: 8 },
   select: { flex: '1', minWidth: 200 },
 });
 
-export type EnvironmentPick = ScopedTarget | 'follow';
+// Every row here is a single line, so it keeps the Select's own row height
+// instead of the taller one the two-line pickers need.
+const selectClassNames = {
+  itemText: stylex.props(styles.itemText).className,
+  popup: executionTargetSelectClassNames.popup,
+  value: executionTargetSelectClassNames.value,
+};
+
+/**
+ * `deviceName` names a machine created a moment ago: the device list this page
+ * holds was read before it existed.
+ */
+export type EnvironmentPick = (ScopedTarget & { deviceName?: string }) | 'follow';
 
 interface EnvironmentTargetSelectProps {
   agentId: string;
@@ -118,9 +126,7 @@ const EnvironmentTargetSelect = ({
   const agent = useAgentStore((s) => s.agentMap[agentId]);
   const { canManageAgent } = useAgentManagementAccess(agentId);
   const isWorkspaceAgent = !!agent?.workspaceId;
-  const managedDevicesEnabled = useServerConfigStore(
-    serverConfigSelectors.enableBusinessFeatures,
-  );
+  const managedDevicesEnabled = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
   const { data: devices, isConfirmed, isLoading } = useDeviceList();
 
   const builtin = !providerType;
@@ -141,18 +147,6 @@ const EnvironmentTargetSelect = ({
       : name;
   };
 
-  const deviceStatus = (device: DeviceListItem) => {
-    if (isWakeableManagedDevice(device)) return t('chat:heteroAgent.executionTarget.wakesWhenUsed');
-    const managedStatus = getManagedDeviceStatus(device);
-    if (managedStatus) return t(managedStatusLabelKey[managedStatus]);
-    if (device.onlineUnknown) return t('chat:heteroAgent.executionTarget.presenceChecking');
-    return t(
-      device.online
-        ? 'chat:heteroAgent.executionTarget.online'
-        : 'chat:heteroAgent.executionTarget.offline',
-    );
-  };
-
   const renderRow = (icon: ReactNode, name: string, extra?: ReactNode) => (
     <Flexbox horizontal align={'center'} gap={8} style={{ minWidth: 0, width: '100%' }}>
       {icon}
@@ -163,8 +157,12 @@ const EnvironmentTargetSelect = ({
     </Flexbox>
   );
 
-  const renderDevice = (device: DeviceListItem) =>
-    renderRow(
+  // The tag belongs to the machine's name; the status sits at the row's end, so
+  // the statuses of a long list line up and can be scanned in one column.
+  const renderDevice = (device: DeviceListItem) => {
+    const status = getEnvironmentDeviceStatus(device);
+
+    return renderRow(
       <ExecutionTargetIcon
         devicePlatform={device.platform}
         isCloud={groups.cloud.includes(device)}
@@ -172,24 +170,26 @@ const EnvironmentTargetSelect = ({
       />,
       deviceName(device),
       <>
-        <Flexbox horizontal align={'center'} flex={'none'} gap={6}>
-          <span
-            aria-hidden
-            {...sx(styles.dot, {
-              backgroundColor: presenceDotColor(getManagedDeviceStatus(device), device.online),
-            })}
-          />
-          <Text fontSize={12} type={'secondary'}>
-            {deviceStatus(device)}
-          </Text>
-        </Flexbox>
         {isCodingPlanDevice(device) && (
-          <Tag color={'purple'} size={'small'}>
+          <Tag color={'purple'} size={'small'} style={{ flex: 'none' }}>
             {t('chat:heteroAgent.executionTarget.codingPlanTag')}
           </Tag>
         )}
+        <Flexbox
+          horizontal
+          align={'center'}
+          flex={'none'}
+          gap={6}
+          style={{ marginInlineStart: 'auto' }}
+        >
+          <span aria-hidden {...sx(styles.dot, { backgroundColor: status.color })} />
+          <Text fontSize={12} type={'secondary'}>
+            {t(status.labelKey)}
+          </Text>
+        </Flexbox>
       </>,
     );
+  };
 
   const fixedTargets: Record<'auto' | 'local' | 'sandbox', { extra?: ReactNode; name: string }> = {
     auto: {
@@ -306,7 +306,13 @@ const EnvironmentTargetSelect = ({
                 scope,
               })}
               onBeforeOpen={() => setOpen(false)}
-              onCreated={(created) => onPick({ deviceId: created.deviceId, target: 'device' })}
+              onCreated={({ deviceId, friendlyName }) =>
+                onPick({
+                  deviceId,
+                  deviceName: friendlyName || t('settingAgent.envPage.modes.cloud.title'),
+                  target: 'device',
+                })
+              }
             />,
           ),
         ]
@@ -387,7 +393,7 @@ const EnvironmentTargetSelect = ({
   return (
     <Select
       {...stylex.props(styles.select)}
-      classNames={executionTargetSelectClassNames}
+      classNames={selectClassNames}
       disabled={disabled}
       id={id}
       open={open}

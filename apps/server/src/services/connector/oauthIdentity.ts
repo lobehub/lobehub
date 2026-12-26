@@ -1,10 +1,8 @@
 import { OFFICIAL_CLOUD_URL, OFFICIAL_URL } from '@lobechat/const';
 import type { ConnectorOIDCConfig } from '@lobechat/types';
-import { z } from 'zod';
 
 import { appEnv } from '@/envs/app';
-import { EdgeConfig } from '@/server/services/edgeConfig';
-import { isPublicHttpsUrl } from '@/server/utils/publicHttpsUrl';
+import { authEnv } from '@/envs/auth';
 
 export const CONNECTOR_OAUTH_CALLBACK_PATH = '/oauth/connector/callback';
 export const CONNECTOR_CLIENT_METADATA_PATH = '/oauth/connector/client-metadata.json';
@@ -46,33 +44,25 @@ const identityAt = (origin: string): ConnectorOAuthIdentity => {
   };
 };
 
-/** The identity at `APP_URL`: the default, and the only one without Edge Config. */
+/** The identity at `APP_URL`: the default, and the only one without `CONNECTOR_OAUTH_URL`. */
 export const getAppConnectorOAuthIdentity = (): ConnectorOAuthIdentity =>
   identityAt(connectorCallbackOrigins()[0]);
 
-const publicHttpsUrl = z.string().refine(isPublicHttpsUrl, 'must be a public https URL');
-
-const configSchema = z.object({
-  callbackUrl: publicHttpsUrl,
-  clientMetadataUrl: publicHttpsUrl,
-  enabled: z.boolean(),
-  redirectUri: publicHttpsUrl,
-});
-
-/** The `connector_oauth_identity` item, `null` when it is not set. Throws when it cannot be read. */
-const readConfiguredIdentity = async () => {
-  if (!EdgeConfig.isEnabled()) return null;
-  const value = await new EdgeConfig().getValue('connector_oauth_identity');
-  return value ? configSchema.parse(value) : null;
+/**
+ * The identity at `CONNECTOR_OAUTH_URL`. Whatever answers there passes the browser on to the
+ * callback page of this deployment, which is on the main site for the official cloud.
+ */
+const getConfiguredIdentity = (): ConnectorOAuthIdentity | undefined => {
+  const base = authEnv.CONNECTOR_OAUTH_URL?.replace(/\/+$/, '');
+  if (!base) return undefined;
+  const origins = connectorCallbackOrigins();
+  const home = origins.includes(OFFICIAL_CLOUD_URL) ? OFFICIAL_CLOUD_URL : origins[0];
+  return {
+    callbackUrl: identityAt(home).callbackUrl,
+    clientMetadataUrl: `${base}/client-metadata.json`,
+    redirectUri: `${base}/callback`,
+  };
 };
-
-/** The stored identity cannot be told apart from an outdated one right now. */
-export class ConnectorOAuthIdentityUnavailableError extends Error {
-  constructor(options?: ErrorOptions) {
-    super('Could not read how this connector identifies itself. Try again in a moment.', options);
-    this.name = 'ConnectorOAuthIdentityUnavailableError';
-  }
-}
 
 /**
  * The identity a connector authorizes with.
@@ -83,14 +73,13 @@ export class ConnectorOAuthIdentityUnavailableError extends Error {
  * stored redirect URI is only followed while it is one of ours: after a
  * self-hosted deployment moved to another `APP_URL`, the current one applies.
  *
- * New connectors use the `connector_oauth_identity` item of Edge Config when it
- * is switched on, else `APP_URL`.
+ * New connectors use `CONNECTOR_OAUTH_URL` when it is set, else `APP_URL`.
  */
-export const resolveConnectorOAuthIdentity = async (params: {
+export const resolveConnectorOAuthIdentity = (params: {
   /** Whether the caller waits for the result at `callbackUrl`, not at `redirectUri`. */
   acceptsCallbackUrl?: boolean;
   existing?: Pick<ConnectorOIDCConfig, 'clientId' | 'redirectUri'> | null;
-}): Promise<ConnectorOAuthIdentity> => {
+}): ConnectorOAuthIdentity => {
   const app = getAppConnectorOAuthIdentity();
   const stored = params.existing?.redirectUri;
 
@@ -105,19 +94,8 @@ export const resolveConnectorOAuthIdentity = async (params: {
     return app;
   }
 
-  let configured: Awaited<ReturnType<typeof readConfiguredIdentity>>;
-  try {
-    configured = await readConfiguredIdentity();
-  } catch (error) {
-    console.error('[connector OAuth] connector_oauth_identity cannot be used:', error);
-    // Falling back would give a connector of the configured identity another
-    // client, and end the accounts it has.
-    if (stored) throw new ConnectorOAuthIdentityUnavailableError({ cause: error });
-    return app;
-  }
+  const configured = getConfiguredIdentity();
   if (!configured) return app;
-
-  const { enabled, ...identity } = configured;
-  if (stored) return stored === identity.redirectUri ? identity : app;
-  return enabled && params.acceptsCallbackUrl ? identity : app;
+  if (stored) return stored === configured.redirectUri ? configured : app;
+  return params.acceptsCallbackUrl ? configured : app;
 };

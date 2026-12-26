@@ -33,6 +33,7 @@ type Summary = Record<string, unknown>;
 interface AgentLoopObservers {
   delivery?: (summary: Summary) => void;
   heartbeat?: (intervalMs: number) => void;
+  io?: (resource: IoResource, ms: number) => void;
   run?: (summary: Summary) => void;
   step?: (summary: Summary) => void;
 }
@@ -148,9 +149,13 @@ const msEntries = (value: unknown): [string, number][] =>
 
 /**
  * Registers the agent loop metrics on `registers` and installs the observers that feed them.
- * Returns a function that uninstalls them.
+ * Returns a function that uninstalls them. `onIo` hears of every call the process makes, in the
+ * async context that made it, inside a step or not.
  */
-export const installAgentLoopMetrics = (registers: Registry[]) => {
+export const installAgentLoopMetrics = (
+  registers: Registry[],
+  onIo?: (resource: IoResource, ms: number) => void,
+) => {
   const phase = new Histogram({
     buckets: AGENT_PHASE_BUCKETS,
     help: 'Agent step phase duration per step (wall clock). `runStep` holds the LLM call and tool execution; `llm.*` and `tool` are parts of it; `untimed` is step time outside any phase.',
@@ -241,6 +246,7 @@ export const installAgentLoopMetrics = (registers: Registry[]) => {
       if (typeof summary.retried === 'number' && summary.retried > 0) retries.inc();
     },
     heartbeat: (intervalMs) => heartbeat.observe(intervalMs / 1000),
+    io: onIo,
     run: (summary) => {
       const status = label(summary.status, RUN_STATUSES);
       runsStopped.inc({ status });

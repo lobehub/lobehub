@@ -378,6 +378,7 @@ describe('nightly review source handler', () => {
           judgeSatisfaction: async () => ({
             confidence: 1,
             evidence: [],
+            labels: { emotion: ['calm'], reaction: ['proceed'] },
             reason: 'No feedback in nightly review registration test.',
             result: 'neutral',
           }),

@@ -173,9 +173,6 @@ export type TaskViewMode = 'kanban' | 'list';
 /** Display mode of the Scheduled tasks tab: its month calendar or its table. */
 export type ScheduledTaskViewMode = 'calendar' | 'list';
 
-/** How the skill page's sidebar sections its skills: by owning agent, by that agent's creator, or not at all. */
-export type AgentSkillSidebarGroupBy = 'agent' | 'none' | 'user';
-
 /** How topics inside one byProject sidebar group are sectioned. */
 export type ProjectTopicSubGroupMode = 'none' | 'byDevice' | 'byTime' | 'byStatus';
 
@@ -277,11 +274,6 @@ export interface SystemStatus {
    */
   agentPageSize?: number;
   /**
-   * Grouping of the skill page's sidebar. "by user" only exists in a
-   * workspace; personal mode falls back to by agent.
-   */
-  agentSkillSidebarGroupBy?: AgentSkillSidebarGroupBy;
-  /**
    * Sidebar groups folded in the task assignee picker, keyed by group id.
    * Nested booleans so the lodash `merge` in `updateSystemStatus` replaces
    * scalars instead of index-merging arrays.
@@ -332,12 +324,6 @@ export interface SystemStatus {
    * `updateSystemStatus` replaces scalars cleanly instead of index-merging arrays.
    */
   expandAgentSidebarSectionsByAgent?: Record<string, Record<string, boolean>>;
-  /**
-   * Channel groups expanded in the agent sidebar topic list, keyed by channel id. Missing means
-   * collapsed: these are other members' runs, so they stay out of the way until opened.
-   * Booleans rather than a key array so the `merge` in `updateSystemStatus` can turn one off.
-   */
-  expandedChannelRunTopicGroups?: Record<string, boolean>;
   expandInputActionbar?: boolean;
   /**
    * Per-project expanded state of the project sidebar's sections (Channels / Topics), keyed by
@@ -788,7 +774,6 @@ export const INITIAL_STATUS = {
   },
   taskListViewMode: 'list' as const,
   scheduledTaskView: 'list' as const,
-  agentSkillSidebarGroupBy: 'agent' as const,
   taskKanbanHiddenColumns: ['done', 'canceled'],
   taskKanbanHiddenPanelCollapsed: false,
   disabledModelProvidersSortType: 'default',

@@ -16,10 +16,7 @@ import {
   resolveConnectorOAuthScopes,
   toClientInformation,
 } from '@/server/services/connector/oauth';
-import {
-  ConnectorOAuthIdentityUnavailableError,
-  resolveConnectorOAuthIdentity,
-} from '@/server/services/connector/oauthIdentity';
+import { resolveConnectorOAuthIdentity } from '@/server/services/connector/oauthIdentity';
 import {
   generateConnectorOAuthState,
   readConnectorOAuthCompletion,
@@ -91,16 +88,9 @@ export const connectorAccountProcedures = {
       if (linkTarget.kind === 'existing' && !links.some((link) => link.id === linkTarget.linkId))
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Connector account not found' });
       const existing: ConnectorOIDCConfig = connector.oidcConfig ?? { scheme: 'dcr' };
-      const identity = await resolveConnectorOAuthIdentity({
+      const identity = resolveConnectorOAuthIdentity({
         acceptsCallbackUrl: input.acceptsCallbackUrl,
         existing,
-      }).catch((error: unknown) => {
-        if (!(error instanceof ConnectorOAuthIdentityUnavailableError)) throw error;
-        throw new TRPCError({
-          cause: error,
-          code: 'SERVICE_UNAVAILABLE',
-          message: error.message,
-        });
       });
       const { callbackUrl, redirectUri } = identity;
       if (callbackUrl !== redirectUri && !input.acceptsCallbackUrl)

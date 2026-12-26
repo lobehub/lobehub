@@ -158,7 +158,11 @@ vi.mock('@/database/models/topic', () => ({
 // here, and `mockDb = {}` has no `transaction`. Delegate straight to the
 // underlying model methods so a share-gated run in these tests exercises the
 // same message-creation call the non-share path does.
-vi.mock('../shareVisitorAbuseGuards', () => ({
+vi.mock('@/business/server/agent-share/gate', () =>
+  import('@/server/services/aiAgent/shareGate/testSlots').then((m) => m.shareGateSlot()),
+);
+vi.mock('@/business/server/agent-share/runtime', () => ({
+  resolveShareAutoAgentGrants: vi.fn(async (gate) => gate),
   // Not exercised by these tests (they all target an existing topic), but
   // stubbed so an accidental new-topic share run doesn't hit `db.transaction`.
   reserveShareVisitorTopic: vi.fn().mockResolvedValue({ id: 'topic-shared-new' }),

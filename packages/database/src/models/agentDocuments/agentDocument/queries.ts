@@ -26,8 +26,9 @@ import type { LobeChatDatabase, Transaction } from '../../../type';
 import { documentMatchesAccessScope } from '../../../utils/documentVisibility';
 import { isUserKnowledgeBase } from '../../../utils/knowledgeBaseType';
 import { isUuid } from '../../../utils/uuid';
+import { buildWorkspaceWhere } from '../../../utils/workspace';
 import { deriveAgentDocumentFields } from '../deriveFields';
-import { canReadDocument, parseLoadRules } from '../policy';
+import { canReadDocument, parseLoadRules, resolveDocumentAudience } from '../policy';
 import {
   type AgentDocument,
   type AgentDocumentContextQueryOptions,
@@ -39,7 +40,14 @@ import {
   type DocumentLoadFormat,
   PolicyLoad,
 } from '../types';
-import { agentDocOwnership, type AgentDocumentContext, documentOwnership } from './context';
+import {
+  agentDocOwnership,
+  type AgentDocumentContext,
+  documentOwnership,
+  excludesPrivate,
+  isHiddenFromConversation,
+  withPrivateDocuments,
+} from './context';
 import type { AgentDocumentQueryOptions } from './types';
 import {
   buildDeletedAtFilters,
@@ -311,7 +319,9 @@ export async function findByDocumentIds(
  *   value is ignored, so a malformed id never reaches the UUID column.
  *
  * Returns:
- * - The matching rows' identity, soft-delete marker and owner access bitmask.
+ * - The matching rows' identity, soft-delete marker and owner access bitmask. A document this
+ *   conversation may not use (`private` audience) comes back without read access, so it reads as
+ *   withdrawn here instead of as one that was never bound.
  */
 export async function listBindingStatesByRefs(
   ctx: AgentDocumentContext,
@@ -327,15 +337,139 @@ export async function listBindingStatesByRefs(
     ...(bindingIds.length > 0 ? [inArray(agentDocuments.id, bindingIds)] : []),
   );
 
-  return ctx.db
+  const rows = await ctx.db
     .select({
       accessSelf: agentDocuments.accessSelf,
       deletedAt: agentDocuments.deletedAt,
       documentId: agentDocuments.documentId,
       id: agentDocuments.id,
+      policy: agentDocuments.policy,
     })
     .from(agentDocuments)
-    .where(and(agentDocOwnership(ctx), eq(agentDocuments.agentId, agentId), matchesRef));
+    .where(
+      and(
+        agentDocOwnership(withPrivateDocuments(ctx)),
+        eq(agentDocuments.agentId, agentId),
+        matchesRef,
+      ),
+    );
+
+  return rows.map(({ policy, ...row }) =>
+    isHiddenFromConversation(ctx, policy as AgentDocumentPolicy | null)
+      ? { ...row, accessSelf: 0 }
+      : row,
+  );
+}
+
+/**
+ * Which of these documents or files `agentId` keeps `private`.
+ *
+ * Use when:
+ * - A tool reaches documents by library or file id, past the agent's own document queries, in a
+ *   conversation other people can see.
+ *
+ * Expects:
+ * - `ids` mixes `documents.id` and `files.id` values.
+ *
+ * Returns:
+ * - The matching subset of `ids`. One file can have several rows (its parsed text, an import into
+ *   the agent), and the rule set on one covers them all. A document another agent keeps private
+ *   counts too, unless `agentId` holds it itself with a wider audience.
+ */
+export async function listPrivateDocumentIds(
+  ctx: AgentDocumentContext,
+  ids: string[],
+  agentId?: string,
+): Promise<string[]> {
+  const uniqueIds = [...new Set(ids)].filter((id) => id.length > 0);
+  if (uniqueIds.length === 0) return [];
+
+  const backed = await ctx.db
+    .select({ fileId: documents.fileId, id: documents.id })
+    .from(documents)
+    .where(
+      and(
+        buildWorkspaceWhere({ userId: ctx.userId, workspaceId: ctx.workspaceId }, documents),
+        inArray(documents.id, uniqueIds),
+        isNotNull(documents.fileId),
+      ),
+    );
+  const fileOf = new Map(backed.map(({ fileId, id }) => [id, fileId]));
+  const fileIds = [...new Set([...uniqueIds, ...backed.flatMap(({ fileId }) => fileId ?? [])])];
+
+  const bindings = await ctx.db
+    .select({
+      agentId: agentDocuments.agentId,
+      documentId: agentDocuments.documentId,
+      fileId: documents.fileId,
+      policy: agentDocuments.policy,
+    })
+    .from(agentDocuments)
+    .innerJoin(documents, eq(agentDocuments.documentId, documents.id))
+    .where(
+      and(
+        agentDocOwnership(withPrivateDocuments(ctx)),
+        isNull(agentDocuments.deletedAt),
+        or(inArray(agentDocuments.documentId, uniqueIds), inArray(documents.fileId, fileIds)),
+      ),
+    );
+
+  const isPrivate = ({ policy }: (typeof bindings)[number]) =>
+    resolveDocumentAudience(policy as AgentDocumentPolicy | null) === 'private';
+
+  return uniqueIds.filter((id) => {
+    // The agent's rule for this very row decides, whatever other rows of the file say.
+    const exact = bindings.find((row) => row.agentId === agentId && row.documentId === id);
+    if (exact) return isPrivate(exact);
+
+    const fileId = fileOf.get(id) ?? id;
+    const related = bindings.filter((row) => row.documentId === id || row.fileId === fileId);
+    return (
+      related.some(isPrivate) && !related.some((row) => row.agentId === agentId && !isPrivate(row))
+    );
+  });
+}
+
+/**
+ * Whether deleting this library would take a `private` document of any agent with it, filed
+ * there directly or through its file.
+ */
+export async function hasPrivateDocumentsInLibrary(
+  ctx: AgentDocumentContext,
+  knowledgeBaseId: string,
+): Promise<boolean> {
+  const libraryFiles = ctx.db
+    .select({ fileId: knowledgeBaseFiles.fileId })
+    .from(knowledgeBaseFiles)
+    .where(eq(knowledgeBaseFiles.knowledgeBaseId, knowledgeBaseId));
+
+  const rows = await ctx.db
+    .select({ policy: agentDocuments.policy })
+    .from(agentDocuments)
+    .innerJoin(documents, eq(agentDocuments.documentId, documents.id))
+    .where(
+      and(
+        agentDocOwnership(withPrivateDocuments(ctx)),
+        isNull(agentDocuments.deletedAt),
+        or(eq(documents.knowledgeBaseId, knowledgeBaseId), inArray(documents.fileId, libraryFiles)),
+      ),
+    );
+
+  return rows.some(
+    ({ policy }) => resolveDocumentAudience(policy as AgentDocumentPolicy | null) === 'private',
+  );
+}
+
+/**
+ * Which of these documents or files this conversation may not use, by any tool. None in the
+ * owner's own conversations. Takes and returns ids like {@link listPrivateDocumentIds}.
+ */
+export async function listHiddenDocumentIds(
+  ctx: AgentDocumentContext,
+  ids: string[],
+  agentId?: string,
+): Promise<string[]> {
+  return excludesPrivate(ctx) ? listPrivateDocumentIds(ctx, ids, agentId) : [];
 }
 
 /**
@@ -429,7 +563,9 @@ export async function listRevokedFromAllAgents(
       documentId: agentDocuments.documentId,
     })
     .from(agentDocuments)
-    .where(and(agentDocOwnership(ctx), inArray(agentDocuments.documentId, ids)));
+    .where(
+      and(agentDocOwnership(withPrivateDocuments(ctx)), inArray(agentDocuments.documentId, ids)),
+    );
 
   const live = new Set(
     bindings.filter((row) => !row.deletedAt && canReadDocument(row)).map((row) => row.documentId),

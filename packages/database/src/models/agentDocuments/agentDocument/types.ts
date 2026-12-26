@@ -67,6 +67,7 @@ export interface AgentDocumentListQueryRow {
   id: string;
   parentId: string | null;
   policy: unknown;
+  policyLoad: string;
   sourceType: AgentDocumentSourceType;
   templateId: string | null;
   title: string | null;

@@ -431,9 +431,8 @@ export async function skipUnrunnableStep(
   // (potentially very long) lifetime, and the visitor's own Stop button
   // has already stopped working (it re-resolves the now-private share and
   // gets FORBIDDEN). Re-checking here means a revocation cannot survive a
-  // step boundary. See `AgentShareModel.isRunStillAuthorized`'s JSDoc for
-  // why one query covers every revocation path (visibility flip — which
-  // is what turning sharing off does — share delete, agent delete).
+  // step boundary, whichever way access was withdrawn (visibility flip —
+  // which is what turning sharing off does — share delete, agent delete).
   if (
     await isShareRunRevoked(
       deps.delegate.verifyShareRunStillAuthorized,

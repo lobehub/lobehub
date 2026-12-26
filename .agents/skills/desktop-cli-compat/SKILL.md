@@ -15,6 +15,7 @@ A change to any of these, on either side, needs the decision below. Paths withou
 - `lh device exec-serve`: the stdin frame in `services/gatewayExecSession.ts`
 - `lh connect capabilities`: the stdout JSON read by `services/gatewaySystemInfo.ts`
 - `lh file upload --json id,url`: the output read by `services/remoteFileUploadSrv.ts`
+- `lh skill status | push | pull | link | unlink | remove | sync --json`: the argv and output in `services/skillSyncSrv.ts`
 - `modules/cliEmbedding/` and `controllers/CliCtr.ts`: the env vars, the app sign-in file, the node-pty path, the wrapper and the generated entry
 - `check-request` and `last-check.json` in the CLI OTA root (`apps/cli/src/utils/desktopCliOta.ts`)
 

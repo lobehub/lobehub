@@ -59,9 +59,7 @@ export const SKILL_AUTHORING_WRITE_API_NAMES: ReadonlySet<string> = new Set<stri
  * excluded because its only purpose is pulling artifacts out of an execution
  * those APIs would have started.
  *
- * Shared with the server share gate (`DATA_TOOL_ACCESS_RULES` in
- * `apps/server/src/services/aiAgent/shareGate/dataToolRules.ts`), which derives its block
- * list as "every API of this tool that is NOT in this set" — so a newly added
+ * Shared with the server share gate, which derives its block list as "every API of this tool that is NOT in this set" — so a newly added
  * skill API is denied to visitors by default rather than silently exposed.
  */
 export const AGENT_SHARE_SKILL_API_NAMES = new Set<string>([
@@ -286,6 +284,8 @@ export interface CreateSkillArgs {
 
 /** What a write leaves behind: the skill and the version just published. */
 export interface AgentSkillWriteState {
+  /** The agent that owns the skill. Absent on results saved before it was recorded. */
+  agentId?: string;
   files: string[];
   id: string;
   name: string;

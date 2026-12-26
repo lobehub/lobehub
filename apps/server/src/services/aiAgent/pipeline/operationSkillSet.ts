@@ -13,6 +13,7 @@ import {
 } from '@lobechat/types';
 import debug from 'debug';
 
+import { filterSkillsByShareGate } from '@/business/server/agent-share/gate';
 import {
   type BusinessConnectorSkillIds,
   resolveBusinessConnectorSkillIds,
@@ -26,7 +27,6 @@ import type { AgentDocumentsService } from '@/server/services/agentDocuments';
 import { loadBusinessConnectorSkills } from '@/server/services/businessConnectorSkills';
 import { readTaskSkillIds, UserSkillService } from '@/server/services/userSkill';
 
-import { filterSkillsByShareGate } from '../shareGate';
 import type { ExecRunContext, ResolvedWorkspaceInit } from '../types';
 import type { ToolDiscoveryResult } from './toolDiscovery';
 

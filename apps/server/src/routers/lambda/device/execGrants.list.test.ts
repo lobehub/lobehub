@@ -38,6 +38,7 @@ vi.mock('@/database/models/deviceExecGrant', () => ({
       ];
     }
   },
+  resolveExecCallerContext: async () => ({}),
 }));
 
 type Role = 'admin' | 'member' | 'owner' | 'viewer';

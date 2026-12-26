@@ -5,15 +5,7 @@ export { ContextMemoryCard, type ContextMemoryCardProps } from './ContextMemoryC
 export type { ContextMemoryViewModel } from './contextMemoryViewModel';
 export { getContextMemoryViewModel } from './contextMemoryViewModel';
 export { IdentityMemoryCard, type IdentityMemoryCardProps } from './IdentityMemoryCard';
-export type {
-  IdentityMemoryViewModel,
-  RemoveIdentityViewModel,
-  UpdateIdentityViewModel,
-} from './identityMemoryViewModel';
-export {
-  getIdentityMemoryViewModel,
-  getRemoveIdentityViewModel,
-  getUpdateIdentityViewModel,
-} from './identityMemoryViewModel';
+export type { IdentityMemoryViewModel } from './identityMemoryViewModel';
+export { getIdentityMemoryViewModel } from './identityMemoryViewModel';
 export { PreferenceMemoryCard, type PreferenceMemoryCardProps } from './PreferenceMemoryCard';
 export { RemovedIdentityCard, type RemovedIdentityCardProps } from './RemovedIdentityCard';

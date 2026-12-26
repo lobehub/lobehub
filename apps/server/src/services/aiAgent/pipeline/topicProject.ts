@@ -7,7 +7,7 @@ import { ProjectModel } from '@/database/models/project';
 import { TaskModel } from '@/database/models/task';
 import { resolveProjectTopicSandbox } from '@/server/services/sandbox/projectPlacement';
 
-import type { AgentShareGate } from '../shareGate';
+import type { AgentShareGate } from '../shareGate/types';
 
 /**
  * A move the Project tool recorded for the next turn: a project folder

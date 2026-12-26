@@ -56,7 +56,8 @@ type TokenServiceClient interface {
 	// For the few tokens that have to stop working at once. Every other token is
 	// verified locally with GetInternalKeys.
 	CheckToken(context.Context, *v1.CheckTokenRequest) (*v1.CheckTokenResponse, error)
-	// Returns the public keys of internal tokens. Callers cache them.
+	// Returns the public keys of internal tokens. Callers cache them. A key that
+	// GetLoginKeys returns too is the deployment's own, which can sign any token.
 	GetInternalKeys(context.Context, *v1.GetInternalKeysRequest) (*v1.GetInternalKeysResponse, error)
 	// Returns the issuers of logins that are still valid, with their public keys.
 	// A key belongs to its issuer only.
@@ -172,7 +173,8 @@ type TokenServiceHandler interface {
 	// For the few tokens that have to stop working at once. Every other token is
 	// verified locally with GetInternalKeys.
 	CheckToken(context.Context, *v1.CheckTokenRequest) (*v1.CheckTokenResponse, error)
-	// Returns the public keys of internal tokens. Callers cache them.
+	// Returns the public keys of internal tokens. Callers cache them. A key that
+	// GetLoginKeys returns too is the deployment's own, which can sign any token.
 	GetInternalKeys(context.Context, *v1.GetInternalKeysRequest) (*v1.GetInternalKeysResponse, error)
 	// Returns the issuers of logins that are still valid, with their public keys.
 	// A key belongs to its issuer only.

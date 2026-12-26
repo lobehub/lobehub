@@ -9,6 +9,11 @@ import * as webBrowsingServiceModule from '@/server/services/webBrowsing';
 
 import { webBrowsingRuntime } from './webBrowsing';
 
+const { isShareBlockedBuiltinDispatch } = vi.hoisted(() => ({
+  isShareBlockedBuiltinDispatch: vi.fn(),
+}));
+vi.mock('@/business/server/agent-share/gate', () => ({ isShareBlockedBuiltinDispatch }));
+
 describe('webBrowsingRuntime', () => {
   const url = 'https://example.com/report';
   const longPage = Array.from({ length: 1500 }, (_, i) => `line ${i + 1}: ${'x'.repeat(25)}`).join(
@@ -93,13 +98,13 @@ describe('webBrowsingRuntime', () => {
     'only suggests paging when crawlSinglePage is both offered ($offered) and granted ($granted)',
     async ({ granted, offered }) => {
       mockCrawl(longPage);
+      isShareBlockedBuiltinDispatch.mockReturnValue(!granted);
       const { api, identifier } = WebBrowsingManifest;
       const runtime = await webBrowsingRuntime.factory({
         ...context,
         agentShareVisitor: {
           agentId: context.agentId,
           shareId: 'share',
-          toolGrants: [{ apis: granted ? undefined : ['crawlMultiPages'], identifier }],
           visitorUserId: 'visitor',
         },
         toolManifestMap: {

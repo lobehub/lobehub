@@ -1,5 +1,12 @@
+import { AGENT_DOCUMENT_AUDIENCES, type AgentDocumentAudience } from '@lobechat/types';
+
 import type { AgentDocumentPolicy, DocumentLoadRules, ToolUpdateLoadRule } from '../types';
 import { DocumentLoadFormat, DocumentLoadPosition, DocumentLoadRule, PolicyLoad } from '../types';
+
+/** Documents written before audiences existed carry none and stay usable everywhere. */
+export const resolveDocumentAudience = (
+  policy: AgentDocumentPolicy | null | undefined,
+): AgentDocumentAudience => (policy?.context?.audience === 'private' ? 'private' : 'all');
 
 export const normalizePolicy = (
   loadPosition?: DocumentLoadPosition,
@@ -56,10 +63,18 @@ export const composeToolPolicyUpdate = (
     existingContext.rule ??
     DocumentLoadRule.ALWAYS) as DocumentLoadRule;
 
+  // An always-loaded document enters every conversation without anyone asking for it, so reaching
+  // the ones other people can see has to be chosen, not inherited.
+  const becomesAlways = rule.mode === 'always' && existingPolicyLoad !== PolicyLoad.ALWAYS;
+  // Tool arguments reach here unchecked; a value that is not an audience counts as none given.
+  const requested = AGENT_DOCUMENT_AUDIENCES.find((value) => value === rule.audience);
+  const audience = requested ?? existingContext.audience ?? (becomesAlways ? 'private' : undefined);
+
   const policy = {
     ...currentPolicy,
     context: {
       ...existingContext,
+      ...(audience && { audience }),
       loadMode: loadMode ?? existingContext.loadMode,
       keywordMatchMode: rule.keywordMatchMode ?? existingContext.keywordMatchMode,
       keywords: rule.keywords ?? existingContext.keywords,

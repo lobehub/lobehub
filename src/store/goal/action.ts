@@ -41,7 +41,7 @@ import { isTrpcErrorCode } from '@/utils/trpcError';
 import { goalArchivedForFilter, goalStatusesForFilter } from './goalListFilter';
 import { buildGoalTitleMessages } from './goalTitle';
 import { useGoalStore } from './index';
-import type { GoalListFilter, GoalState, GoalViewMode } from './initialState';
+import type { GoalListFilter, GoalSourceTopicEntry, GoalState, GoalViewMode } from './initialState';
 import { getPendingClarificationsPollInterval, getPendingIslandPollInterval } from './pendingPoll';
 import {
   GOAL_LIST_FILTERS,
@@ -53,6 +53,7 @@ import {
   goalListScopeParams,
   type GoalListValue,
   goalMetricSeriesResource,
+  goalSourceTopicResource,
   homeGoalListResource,
   topicGoalListResource,
 } from './projection';
@@ -204,6 +205,7 @@ export class GoalActionImpl {
   /** The list rows wherever they are held: the scope's tabs and the home rail. */
   readonly #goalListRows;
   readonly #goalMetricSeries;
+  readonly #goalSourceTopic;
   readonly #homeGoalList;
   readonly #set: Setter;
   readonly #topicGoalList;
@@ -288,6 +290,15 @@ export class GoalActionImpl {
       set,
       stateKey: 'goalMetricSeriesReplica',
       view: recordLens<GoalStore, MetricSeriesWithPoints[]>('goalMetricSeriesById'),
+    });
+
+    this.#goalSourceTopic = createReplicaSlice(goalSourceTopicResource, {
+      actionPrefix: 'goalSourceTopic',
+      fetcher: async (goalId) => ({ topic: await goalService.getSourceTopic(goalId) }),
+      get,
+      set,
+      stateKey: 'goalSourceTopicReplica',
+      view: recordLens<GoalStore, GoalSourceTopicEntry>('goalSourceTopicById'),
     });
   }
 
@@ -773,6 +784,14 @@ export class GoalActionImpl {
     });
     return { ...sync, isLoading: sync.isValidating, mutate: sync.revalidate };
   };
+
+  /**
+   * The conversation the goal was created from, read through
+   * `goalSelectors.goalSourceTopic`. `enabled` is false for a goal bound to its
+   * supervision record, whose page never opens another conversation.
+   */
+  useFetchGoalSourceTopic = (goalId: string, enabled: boolean) =>
+    this.#goalSourceTopic.useSync(goalId, { enabled });
 
   refreshGoalMetricSeries = async (goalId: string): Promise<void> => {
     await this.#goalMetricSeries.revalidate(goalId);

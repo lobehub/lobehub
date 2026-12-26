@@ -70,6 +70,8 @@ export interface AgentLoopObservers {
   delivery?: (summary: Record<string, unknown>) => void;
   /** Actual interval between two step lock heartbeats, in ms. */
   heartbeat?: (intervalMs: number) => void;
+  /** One I/O call, in the async context that made it, inside a step or not. */
+  io?: (resource: IoResource, ms: number) => void;
   run?: (summary: Record<string, unknown>) => void;
   step?: (summary: Record<string, unknown>) => void;
 }
@@ -133,6 +135,8 @@ const createRegistry = (): AgentLoopObservationRegistry => {
     },
     recent,
     recordIo: (resource, ms, bytes = 0) => {
+      const { io } = getAgentLoopObservers();
+      if (io) notifyObserver(() => io(resource, ms), undefined);
       const scope = als.getStore();
       if (!scope?.step) return;
       scope.step.addIo(scope.phase ?? 'unphased', resource, ms, bytes);

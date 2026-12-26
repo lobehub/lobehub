@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { ToolExecutionContext } from '../../types';
+
 const mocks = vi.hoisted(() => {
   const sandboxService = {
     callTool: vi.fn(),
@@ -153,6 +155,7 @@ const WORKING_DIR = '/home/user/LobeHub/sandbox/agent-1';
 
 const runOnDevice = async (context: {
   agentId?: string;
+  agentShareVisitor?: ToolExecutionContext['agentShareVisitor'];
   localSandbox?: boolean;
   localSandboxNetwork?: boolean;
   model?: string;
@@ -277,6 +280,62 @@ describe('skillsRuntime execScript Local Sandbox fence (device path)', () => {
     await runOnDevice({});
 
     expect(dispatchedArgs()).toEqual({ command: 'echo hi > /etc/owned', cwd: EXTRACTED_DIR });
+  });
+
+  // A share visitor's skill is unpacked and run behind their fence, or not at all.
+  describe('for a share visitor behind a fence', () => {
+    const agentShareVisitor = {
+      agentId: 'agent-1',
+      shareId: 'share-1',
+      skillGrants: ['user-skill'],
+      visitorFence: { deviceId: 'device-1', sharedPaths: ['/data'] },
+      visitorUserId: 'visitor',
+    };
+
+    beforeEach(() => {
+      mocks.findByName.mockResolvedValue({
+        id: 'user-skill-id',
+        identifier: 'user-skill',
+        name: 'user-skill',
+        zipFileHash: 'zip-hash-1',
+      });
+    });
+
+    it('prepares the skill behind the fence and hands the visitor to the dispatch', async () => {
+      await runOnDevice({ agentShareVisitor, localSandbox: true, workingDirectory: undefined });
+
+      expect(mocks.prepareSkillDirectory).toHaveBeenCalledWith(
+        expect.objectContaining({
+          fence: { agentId: 'agent-1', sharedPaths: ['/data'], visitorUserId: 'visitor' },
+        }),
+      );
+      expect(mocks.executeToolCall.mock.calls[0][0]).toMatchObject({ visitor: agentShareVisitor });
+    });
+
+    it('stops on a client without the fence instead of moving to the cloud sandbox', async () => {
+      mocks.prepareSkillDirectory.mockResolvedValue({
+        error: 'Unknown device RPC method: runVisitorFencedRpc',
+        success: false,
+      });
+      const result = await runOnDevice({ agentShareVisitor });
+
+      expect(result.content).toContain('must be updated');
+      expect(mocks.executeToolCall).not.toHaveBeenCalled();
+      expect(mocks.createSandboxService).not.toHaveBeenCalled();
+    });
+
+    it('runs nothing on a device the fence is not for', async () => {
+      const result = await runOnDevice({
+        agentShareVisitor: {
+          ...agentShareVisitor,
+          visitorFence: { deviceId: 'device-2', sharedPaths: [] },
+        },
+      });
+
+      expect(result.success).toBe(false);
+      expect(mocks.prepareSkillDirectory).not.toHaveBeenCalled();
+      expect(mocks.executeToolCall).not.toHaveBeenCalled();
+    });
   });
 
   // Like a local-system runCommand, a skill script learns which conversation,

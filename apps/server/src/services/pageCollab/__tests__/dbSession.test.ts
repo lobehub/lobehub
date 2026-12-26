@@ -226,8 +226,9 @@ describe('DbPageSessions through withPageSync', () => {
       other.destroy();
     };
 
+    // `1,/re/` instead of GNU-only `0,/re/`: the first `</p>` is not on line 1.
     const out = await exec(
-      `sed -i '0,/<\\/p>/s//<\\/p><p><span>inserted<\\/span><\\/p>/' ${pageDir}/doc.xml`,
+      `sed -i.bak '1,/<\\/p>/s/<\\/p>/&<p><span>inserted<\\/span><\\/p>/' ${pageDir}/doc.xml && rm ${pageDir}/doc.xml.bak`,
     );
 
     expect(out).toContain('1 inserted');

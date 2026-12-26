@@ -28,6 +28,7 @@ class TransferError extends Error {
 interface Outgoing {
   accepted: boolean;
   acked: number;
+  batch?: number;
   error?: TransferError;
   file: string;
   id: number;
@@ -41,6 +42,12 @@ export class FileSender {
   private current?: Outgoing;
   private wake?: () => void;
   private lastProgressMs = 0;
+  /** Where each batch was dropped, until its last file is settled. */
+  private readonly placements = new Map<number, { x: number; y: number }>();
+  /** Files of each batch that arrived, by id with their saved name. */
+  private readonly arrived = new Map<number, { id: number; savedAs: string }[]>();
+  /** Batches asked to be placed, waiting for the Mac's answer. */
+  private readonly placing = new Map<number, { id: number; savedAs: string }[]>();
 
   constructor(
     private readonly deps: {
@@ -52,16 +59,23 @@ export class FileSender {
     },
   ) {}
 
-  add(id: number, file: string) {
-    this.queue.push({ accepted: false, acked: 0, file, id, offered: false });
+  add(id: number, file: string, batch?: number) {
+    this.queue.push({ accepted: false, acked: 0, batch, file, id, offered: false });
     if (!this.current) void this.run();
+  }
+
+  /** Drops the batch at this point of the picture once each of its files is settled. */
+  place(batch: number, point: { x: number; y: number }) {
+    this.placements.set(batch, point);
+    this.flushPlacement(batch);
   }
 
   cancel(id: number) {
     const queued = this.queue.findIndex((item) => item.id === id);
     if (queued !== -1) {
-      this.queue.splice(queued, 1);
+      const [item] = this.queue.splice(queued, 1);
       this.deps.onUpdate({ id, reason: 'cancelled', state: 'failed' });
+      this.flushPlacement(item.batch);
     } else if (this.current?.id === id) this.stopCurrent(new TransferError('cancelled'));
   }
 
@@ -71,6 +85,14 @@ export class FileSender {
 
   onMessage(raw: ArrayBuffer | FileWire) {
     const message = typeof raw === 'string' ? parsePublisherFileMessage(raw) : undefined;
+    if (message?.t === 'placed') {
+      const files = this.placing.get(message.batch);
+      this.placing.delete(message.batch);
+      if (!files || !message.dropped) return;
+      for (const { id, savedAs } of files)
+        this.deps.onUpdate({ id, placedIn: message.app ?? '', savedAs, state: 'done' });
+      return;
+    }
     const { current } = this;
     if (!message || message.id !== current?.id) return;
     switch (message.t) {
@@ -98,6 +120,9 @@ export class FileSender {
 
   /** The session ended: whatever is not sent yet fails. */
   close() {
+    this.placements.clear();
+    this.arrived.clear();
+    this.placing.clear();
     for (const { id } of this.queue.splice(0))
       this.deps.onUpdate({ id, reason: 'ended', state: 'failed' });
     this.stopCurrent(new TransferError('ended'));
@@ -113,7 +138,13 @@ export class FileSender {
     for (let item = this.queue.shift(); item; item = this.queue.shift()) {
       this.current = item;
       try {
-        this.deps.onUpdate({ id: item.id, savedAs: await this.transfer(item), state: 'done' });
+        const savedAs = await this.transfer(item);
+        if (item.batch !== undefined)
+          this.arrived.set(item.batch, [
+            ...(this.arrived.get(item.batch) ?? []),
+            { id: item.id, savedAs },
+          ]);
+        this.deps.onUpdate({ id: item.id, savedAs, state: 'done' });
       } catch (error) {
         if (item.offered) this.send({ id: item.id, t: 'cancel' });
         const { message, reason } =
@@ -123,7 +154,23 @@ export class FileSender {
         this.deps.onUpdate({ id: item.id, message, reason, state: 'failed' });
       }
       this.current = undefined;
+      this.flushPlacement(item.batch);
     }
+  }
+
+  /** Asks the Mac to place a batch once it was dropped somewhere and none of its files is pending. */
+  private flushPlacement(batch: number | undefined) {
+    if (batch === undefined) return;
+    const point = this.placements.get(batch);
+    if (!point) return;
+    const pending = (item: Outgoing | undefined) => item?.batch === batch;
+    if (pending(this.current) || this.queue.some(pending)) return;
+    this.placements.delete(batch);
+    const files = this.arrived.get(batch) ?? [];
+    this.arrived.delete(batch);
+    if (files.length === 0) return;
+    this.placing.set(batch, files);
+    this.send({ batch, t: 'place', ...point });
   }
 
   private async transfer(item: Outgoing): Promise<string> {
@@ -135,7 +182,13 @@ export class FileSender {
       if (!stat.isFile()) throw new TransferError('unreadable');
       if (item.error) throw item.error;
       item.offered = true;
-      this.send({ id: item.id, name: path.basename(item.file), size: stat.size, t: 'offer' });
+      this.send({
+        batch: item.batch,
+        id: item.id,
+        name: path.basename(item.file),
+        size: stat.size,
+        t: 'offer',
+      });
       await this.until(item, () => item.accepted);
       await this.stream(item, handle, stat.size);
       await this.until(item, () => item.savedAs !== undefined);

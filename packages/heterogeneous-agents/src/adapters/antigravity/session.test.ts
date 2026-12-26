@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AskUserBridge } from '../../askUser/AskUserBridge';
 import { spawnAgent } from '../../spawn/spawnAgent';
+import { ANTIGRAVITY_RELAY_GEMINI_DIR_ENV } from './launch';
 import {
   AntigravityAcpSession,
   type AntigravityAcpSessionOptions,
@@ -1066,5 +1067,134 @@ describe('AntigravityAcpSession', () => {
       event.type === 'stream_chunk' && event.data.chunkType === 'text' ? [event.data.content] : [],
     );
     expect(texts).toEqual(['parent output']);
+  });
+
+  it('consumes LOBEHUB_ANTIGRAVITY_GEMINI_DIR into --gemini-dir and strips it from child env', async () => {
+    const agy = createAgy({
+      onPrompt: (prompt, { finish }) => finish(prompt.id, { stopReason: 'end_turn' }),
+    });
+    const { session } = createSession(agy, {
+      env: {
+        [ANTIGRAVITY_RELAY_GEMINI_DIR_ENV]: '/store/antigravity/relay-gemini',
+        GEMINI_API_KEY: 'relay-token',
+        GOOGLE_GEMINI_BASE_URL: 'https://relay.example.com/coding',
+      } as unknown as NodeJS.ProcessEnv,
+    });
+
+    await session.run();
+
+    expect(spawnMock).toHaveBeenCalledWith(
+      'agy',
+      ['acp', '--dangerously-skip-permissions', '--gemini-dir', '/store/antigravity/relay-gemini'],
+      expect.objectContaining({
+        env: expect.objectContaining({
+          GEMINI_API_KEY: 'relay-token',
+          GOOGLE_GEMINI_BASE_URL: 'https://relay.example.com/coding',
+        }),
+      }),
+    );
+    const spawnedEnv = spawnMock.mock.calls[0][2].env as Record<string, string | undefined>;
+    expect(spawnedEnv).not.toHaveProperty(ANTIGRAVITY_RELAY_GEMINI_DIR_ENV);
+  });
+
+  it('rejects user --gemini-dir args when LOBEHUB_ANTIGRAVITY_GEMINI_DIR is active', () => {
+    const agy = createAgy({});
+    expect(() =>
+      createSession(agy, {
+        args: ['--gemini-dir', '/other'],
+        env: {
+          [ANTIGRAVITY_RELAY_GEMINI_DIR_ENV]: '/store/antigravity/relay-gemini',
+        } as unknown as NodeJS.ProcessEnv,
+      }),
+    ).toThrow('managed credential');
+  });
+
+  it.each([
+    {
+      expectedType: 'five_hour',
+      message:
+        "\n⚠ agent executor error: generating and executing: Error 429, Message: You've hit your 5-hour limit · resets 2026-12-26T20:00:00Z, Status: RESOURCE_EXHAUSTED, Details: []\n",
+      resetsAt: Math.floor(Date.parse('2026-12-26T20:00:00Z') / 1000),
+      shape: 'whole',
+    },
+    {
+      expectedType: 'seven_day',
+      message:
+        "\n⚠ agent executor error: generating and executing: Error 429, Message: You've hit your weekly limit · resets 2026-12-30T00:00:00Z, Status: RESOURCE_EXHAUSTED, Details: []\n",
+      resetsAt: Math.floor(Date.parse('2026-12-30T00:00:00Z') / 1000),
+      shape: 'split',
+    },
+  ])(
+    'classifies relay $expectedType quota executor error ($shape) as usage_limit with ISO reset',
+    async ({ expectedType, message, resetsAt, shape }) => {
+      const agy = createAgy({
+        onPrompt: (prompt, { finish, update }) => {
+          for (const part of shape === 'whole' ? [message] : [...message]) {
+            update(textChunk(part));
+          }
+          finish(prompt.id, { stopReason: 'end_turn' });
+        },
+      });
+      const { events, session } = createSession(agy);
+
+      await expect(session.run()).rejects.toThrow("You've hit your");
+      expect(events.find((event) => event.type === 'error')?.data).toMatchObject({
+        agentType: 'antigravity',
+        code: 'rate_limit',
+        details: { kind: 'usage_limit' },
+        rateLimitInfo: {
+          rateLimitType: expectedType,
+          resetsAt,
+          status: 'rejected',
+        },
+      });
+      expect(events.some((event) => event.type === 'stream_chunk')).toBe(false);
+    },
+  );
+
+  it('classifies relay quota RPC error as usage_limit with window and ISO reset', async () => {
+    const agy = createAgy({
+      onPrompt: (prompt, { request }) => {
+        request({
+          error: {
+            code: -32_000,
+            message: "You've hit your 5-hour limit · resets 2026-12-26T20:00:00Z",
+          },
+          id: prompt.id,
+        });
+      },
+    });
+    const { events, session } = createSession(agy);
+
+    await expect(session.run()).rejects.toThrow("You've hit your 5-hour limit");
+    expect(events.find((event) => event.type === 'error')?.data).toMatchObject({
+      agentType: 'antigravity',
+      code: 'rate_limit',
+      details: { kind: 'usage_limit' },
+      rateLimitInfo: {
+        rateLimitType: 'five_hour',
+        resetsAt: Math.floor(Date.parse('2026-12-26T20:00:00Z') / 1000),
+        status: 'rejected',
+      },
+    });
+  });
+
+  it('does not misclassify a multi-line reply quoting a warning executor error', async () => {
+    const reply =
+      "⚠ agent executor error: Error 429, Message: You've hit your 5-hour limit\nHere is what that error means.";
+    const agy = createAgy({
+      onPrompt: (prompt, { finish, update }) => {
+        update(textChunk(reply));
+        finish(prompt.id, { stopReason: 'end_turn' });
+      },
+    });
+    const { events, session } = createSession(agy);
+    await session.run();
+
+    const texts = events.flatMap((event) =>
+      event.type === 'stream_chunk' && event.data.chunkType === 'text' ? [event.data.content] : [],
+    );
+    expect(texts.join('')).toBe(reply);
+    expect(events.some((event) => event.type === 'error')).toBe(false);
   });
 });

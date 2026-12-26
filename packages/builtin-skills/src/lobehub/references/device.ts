@@ -23,6 +23,12 @@ on a server). Reach one to run shell commands there.
   \`lh device exec -- <command...>\`
 - \`lh device use <deviceId>\` - Switch the remembered device · \`lh device use\` shows it · \`lh device use --clear\` forgets it
 
+## One-time passwords (Channel runs)
+
+- \`lh device secret ask --label <text> --terminal <terminalId> [--device <deviceId>] [--reason <text>] [--json]\` - Post a card asking the user for a one-time password (\`sudo\`, \`ssh\`) while an \`lh term\` session on that desktop is sitting at its password prompt; end your turn saying the card is there
+- \`lh device secret ask --label <text> --field [--device <deviceId>] [--reason <text>] [--json]\` - Same, for a password field that currently has focus on that desktop
+- \`lh device secret type <handle> [--terminal <terminalId>] [--device <deviceId>] [--json]\` - Type the one-time \`secret://…\` handle returned to your next run into the same target
+
 ## Tips
 
 - If the user's message carries a \`<sent_from_device>\` tag and they do not name another machine, use that device

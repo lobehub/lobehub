@@ -1,49 +1,55 @@
 'use client';
 
+import { AGENT_CHAT_URL } from '@lobechat/const';
+import { ToolResult, ToolResultList, ToolResultRow } from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Flexbox } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
+import { ArrowRight } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router';
+
+import AgentAvatar from '@/components/AgentAvatar';
+import { useAgentStore } from '@/store/agent';
+import { agentSelectors } from '@/store/agent/selectors';
 
 import type { DuplicateAgentParams, DuplicateAgentState } from '../../../types';
 
-const styles = stylex.create({
-  container: {
-    padding: '12px',
-    borderRadius: '8px',
-    backgroundColor: cssVar.colorFillQuaternary,
-    backgroundImage: 'none',
-  },
-  label: { fontSize: '12px', fontWeight: 500, color: cssVar.colorTextSecondary },
-  value: { fontSize: '13px' },
-});
-
+/** The copy, as a way in. Which agent it was made from is in the title row. */
 export const DuplicateAgentRender = memo<
   BuiltinRenderProps<DuplicateAgentParams, DuplicateAgentState>
->(({ pluginState }) => {
+>(({ args, pluginState }) => {
   const { t } = useTranslation('plugin');
+  const navigate = useNavigate();
+  const newAgentId = pluginState?.success ? pluginState.newAgentId : undefined;
+  const meta = useAgentStore((s) =>
+    newAgentId ? agentSelectors.getAgentMetaById(newAgentId)(s) : undefined,
+  );
 
-  if (!pluginState?.success) return null;
+  if (!newAgentId) return null;
+
+  const title = meta?.title || args?.newTitle || t('toolResult.agent.untitled');
 
   return (
-    <div {...stylex.props(styles.container)}>
-      <Flexbox gap={8}>
-        <Flexbox gap={2}>
-          <span {...stylex.props(styles.label)}>
-            {t('builtins.lobe-agent-management.render.duplicateAgent.sourceId')}
-          </span>
-          <span {...stylex.props(styles.value)}>{pluginState.sourceAgentId}</span>
-        </Flexbox>
-        <Flexbox gap={2}>
-          <span {...stylex.props(styles.label)}>
-            {t('builtins.lobe-agent-management.render.duplicateAgent.newId')}
-          </span>
-          <span {...stylex.props(styles.value)}>{pluginState.newAgentId}</span>
-        </Flexbox>
-      </Flexbox>
-    </div>
+    <ToolResult>
+      <ToolResultList>
+        <ToolResultRow
+          description={meta?.description}
+          title={title}
+          trailingIcon={ArrowRight}
+          icon={
+            <AgentAvatar
+              agentId={newAgentId}
+              avatar={meta?.avatar}
+              background={meta?.backgroundColor ?? undefined}
+              shape={'square'}
+              size={32}
+              title={title}
+            />
+          }
+          onClick={() => navigate(AGENT_CHAT_URL(newAgentId))}
+        />
+      </ToolResultList>
+    </ToolResult>
   );
 });
 

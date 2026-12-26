@@ -1,20 +1,13 @@
 'use client';
 
 import type { InitDocumentArgs } from '@lobechat/editor-runtime';
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { Icon, Text } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
-import { Plus } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { oneLineEllipsis, shinyTextStyles } from '@/styles';
-
 import type { InitDocumentState } from '../../../types';
 import { AnimatedNumber } from '../../components/AnimatedNumber';
-
-const styles = stylex.create({ title: { marginInlineEnd: '8px', color: cssVar.colorText } });
 
 export const InitPageInspector = memo<BuiltinInspectorProps<InitDocumentArgs, InitDocumentState>>(
   ({ args, partialArgs, isArgumentsStreaming, pluginState }) => {
@@ -29,62 +22,31 @@ export const InitPageInspector = memo<BuiltinInspectorProps<InitDocumentArgs, In
     const displayLines = pluginState?.nodeCount || lines;
     const hasContent = displayLines > 0 || chars > 0;
 
-    // During streaming without content, show init
-    if (isArgumentsStreaming) {
-      if (!hasContent)
-        return (
-          <div className={oneLineEllipsis}>
-            <span className={shinyTextStyles.shinyText}>
-              {t('builtins.builtin-page-agent.apiName.initPage')}
-            </span>
-          </div>
-        );
-
-      // During streaming with content, show "creating" title with shiny effect
-      return (
-        <div className={oneLineEllipsis}>
-          <span className={shinyTextStyles.shinyText}>
-            {t('builtins.builtin-page-agent.apiName.initPage.creating')}
-          </span>
-          {displayLines > 0 && (
-            <Text code as={'span'} color={cssVar.colorSuccess} fontSize={12}>
-              {' '}
-              <Icon icon={Plus} />
-              <AnimatedNumber value={displayLines} />
-              {t('builtins.builtin-page-agent.apiName.initPage.lines')}
-            </Text>
-          )}
-          {chars > 0 && (
-            <Text code as={'span'} color={cssVar.colorTextDescription} fontSize={12}>
-              {' '}
-              <AnimatedNumber value={chars} />
-              {t('builtins.builtin-page-agent.apiName.initPage.chars')}
-            </Text>
-          )}
-        </div>
-      );
-    }
-
     return (
-      <div className={oneLineEllipsis}>
-        <span {...stylex.props(styles.title)}>
-          {t('builtins.builtin-page-agent.apiName.initPage.result')}
-        </span>
-        {displayLines > 0 && (
-          <Text code as={'span'} color={cssVar.colorSuccess} fontSize={12}>
-            <Icon icon={Plus} />
-            <AnimatedNumber value={displayLines} />
-            {t('builtins.builtin-page-agent.apiName.initPage.lines')}
-          </Text>
+      <InspectorRow
+        active={isArgumentsStreaming}
+        meta={[
+          displayLines > 0 && (
+            <span key="lines">
+              <AnimatedNumber value={displayLines} />{' '}
+              {t('builtins.builtin-page-agent.apiName.initPage.lines')}
+            </span>
+          ),
+          chars > 0 && (
+            <span key="chars">
+              <AnimatedNumber value={chars} />{' '}
+              {t('builtins.builtin-page-agent.apiName.initPage.chars')}
+            </span>
+          ),
+        ]}
+        title={t(
+          isArgumentsStreaming
+            ? hasContent
+              ? 'builtins.builtin-page-agent.apiName.initPage.creating'
+              : 'builtins.builtin-page-agent.apiName.initPage'
+            : 'builtins.builtin-page-agent.apiName.initPage.result',
         )}
-        {chars > 0 && (
-          <Text code as={'span'} color={cssVar.colorTextDescription} fontSize={12}>
-            {' '}
-            <AnimatedNumber value={chars} />
-            {t('builtins.builtin-page-agent.apiName.initPage.chars')}
-          </Text>
-        )}
-      </div>
+      />
     );
   },
 );

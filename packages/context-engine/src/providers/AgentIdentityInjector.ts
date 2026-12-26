@@ -15,7 +15,7 @@ const log = debug('context-engine:provider:AgentIdentityInjector');
 export interface AgentIdentityInjectorConfig {
   /** Whether identity injection is enabled */
   enabled?: boolean;
-  /** The agent's identity (personal name + role title) */
+  /** The agent's identity (personal name + role title) and how it talks */
   identity?: AgentIdentityContext;
 }
 
@@ -28,8 +28,8 @@ export interface AgentIdentityInjectorConfig {
  * with a custom persona but no self-introduction in its systemRole would
  * otherwise fall back to the product or model name.
  *
- * Group chat is expected to disable this — GroupContextInjector already
- * establishes the speaking agent's identity there.
+ * Group chat is expected to pass only the speaking style — GroupContextInjector
+ * already establishes the speaking agent's name and title there.
  */
 export class AgentIdentityInjector extends BaseSystemRoleProvider {
   readonly name = 'AgentIdentityInjector';

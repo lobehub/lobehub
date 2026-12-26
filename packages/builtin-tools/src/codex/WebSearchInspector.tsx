@@ -1,12 +1,7 @@
 'use client';
 
-import {
-  highlightTextStyles,
-  inspectorTextStyles,
-  shinyTextStyles,
-} from '@lobechat/shared-tool-ui/styles';
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { cx } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -19,22 +14,8 @@ const WebSearchInspector = memo<BuiltinInspectorProps<CodexWebSearchArgs, CodexW
     const query =
       getWebSearchQuery(args) || getWebSearchQuery(partialArgs) || getWebSearchQuery(pluginState);
 
-    if (isArgumentsStreaming && !query) {
-      return <div className={cx(inspectorTextStyles.root, shinyTextStyles.shinyText)}>{label}</div>;
-    }
-
     return (
-      <div className={inspectorTextStyles.root}>
-        <span className={cx((isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText)}>
-          {label}
-        </span>
-        {query && (
-          <>
-            <span>: </span>
-            <span className={highlightTextStyles.primary}>{query}</span>
-          </>
-        )}
-      </div>
+      <InspectorRow active={isArgumentsStreaming || isLoading} subject={query} title={label} />
     );
   },
 );

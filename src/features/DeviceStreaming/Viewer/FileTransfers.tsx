@@ -3,7 +3,8 @@ import { formatSize } from '@lobechat/utils/format';
 import { ActionIcon, Button, Center, Flexbox, Icon, Progress, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { FileUpIcon, MonitorXIcon, XIcon } from 'lucide-react';
+import { MonitorXIcon, XIcon } from 'lucide-react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -13,6 +14,8 @@ import {
   type ViewerSnapshot,
 } from './client/ViewerClient';
 import { isDesktopValue } from './client/viewerState';
+import DropTargetOverlay from './DropTargetOverlay';
+import type { PictureGeometry, StagePoint } from './pictureGeometry';
 import { useFileDrop } from './useFileDrop';
 
 const styles = stylex.create({
@@ -69,13 +72,18 @@ const FileRow = ({ deviceName, ended, file, viewer }: FileRowProps) => {
         });
       }
       case 'done': {
+        if (file.placedIn !== undefined)
+          return file.placedIn
+            ? t('streaming.files.placed', { app: file.placedIn })
+            : t('streaming.files.placedUnknown');
         return file.savedAs === file.name
           ? t('streaming.files.done')
           : t('streaming.files.doneRenamed', { name: file.savedAs });
       }
       case 'failed': {
         return t(`streaming.files.failed.${file.reason}`, {
-          message: file.message,
+          message:
+            file.reason === 'too_large_for_relay' ? formatSize(Number(file.message)) : file.message,
           name: deviceName,
         });
       }
@@ -121,39 +129,57 @@ const FileRow = ({ deviceName, ended, file, viewer }: FileRowProps) => {
 interface FileTransfersProps {
   deviceName: string;
   onDropped: () => void;
+  picture: PictureGeometry;
   snapshot: ViewerSnapshot;
   viewer: ViewerClient;
 }
 
-const FileTransfers = ({ deviceName, onDropped, snapshot, viewer }: FileTransfersProps) => {
+const FileTransfers = ({
+  deviceName,
+  onDropped,
+  picture,
+  snapshot,
+  viewer,
+}: FileTransfersProps) => {
   const { t } = useTranslation('device');
-  const { connection, files, streaming } = snapshot;
+  const { connection, dropTarget, files, streaming } = snapshot;
+  const [pointer, setPointer] = useState<StagePoint>();
   const desktop = connection !== 'ended' && isDesktopValue(streaming);
   const failedFirst = files.toSorted(
     (a, b) => Number(b.state === 'failed') - Number(a.state === 'failed'),
   );
 
-  const dragging = useFileDrop((dropped) => {
-    if (!desktop) return;
-    viewer.sendFiles(dropped);
-    onDropped();
-  });
+  const dragging = useFileDrop(
+    (dropped, at) => {
+      if (!desktop) return;
+      // Let go on the picture: into whatever is there. Elsewhere (the margins): only to Downloads.
+      viewer.sendFiles(dropped, picture.locate(at));
+      onDropped();
+    },
+    (at) => {
+      setPointer(at && picture.toStage(at));
+      viewer.hoverDrop(at && desktop ? picture.locate(at) : undefined);
+    },
+  );
 
   return (
     <>
-      {dragging && connection !== 'ended' && (
-        <Center gap={8} {...stylex.props(styles.drop, !desktop && styles.dropRefused)}>
+      {dragging && desktop && (
+        <DropTargetOverlay
+          deviceName={deviceName}
+          picture={picture}
+          pointer={pointer}
+          target={dropTarget}
+        />
+      )}
+      {dragging && connection !== 'ended' && !desktop && (
+        <Center gap={8} {...stylex.props(styles.drop, styles.dropRefused)}>
           <Icon
-            icon={desktop ? FileUpIcon : MonitorXIcon}
+            icon={MonitorXIcon}
             size={ICON_DISPLAY_SIZE.xs}
-            style={{ color: desktop ? cssVar.colorPrimary : cssVar.colorTextTertiary }}
+            style={{ color: cssVar.colorTextTertiary }}
           />
-          <Text weight={600}>
-            {desktop
-              ? t('streaming.files.drop', { name: deviceName })
-              : t('streaming.files.dropRefused')}
-          </Text>
-          {desktop && <Text type={'secondary'}>{t('streaming.files.dropDesc')}</Text>}
+          <Text weight={600}>{t('streaming.files.dropRefused')}</Text>
         </Center>
       )}
       {files.length > 0 && (

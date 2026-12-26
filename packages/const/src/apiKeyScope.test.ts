@@ -432,6 +432,17 @@ describe('requiredApiKeyScopeForTrpc', () => {
     expect(hasApiKeyScope([...HETERO_CALLER_SCOPES], 'file:write')).toBe(true);
   });
 
+  it('opens the databases of an agent to its runs and to no restricted key', () => {
+    const [read, write] = (['query', 'mutation'] as const).map((type) =>
+      requiredApiKeyScopeForTrpc('agentDatabase.cli.query', type),
+    );
+    expect(read).toEqual({ scopes: ['database:read'] });
+    expect(write).toEqual({ scopes: ['database:write'] });
+    expect(hasApiKeyScope([...HETERO_CALLER_SCOPES], 'database:read')).toBe(true);
+    expect(hasApiKeyScope([...HETERO_CALLER_SCOPES], 'database:write')).toBe(true);
+    expect(isValidApiKeyScope('database:read')).toBe(false);
+  });
+
   it('blocks sensitive nested sub-surfaces regardless of the parent namespace', () => {
     expect(requiredApiKeyScopeForTrpc('market.creds.list', 'query')).toEqual({ blocked: true });
     expect(requiredApiKeyScopeForTrpc('market.creds.createKV', 'mutation')).toEqual({

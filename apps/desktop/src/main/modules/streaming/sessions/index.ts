@@ -10,6 +10,7 @@ import {
   nativeImage,
   powerSaveBlocker,
   safeStorage,
+  shell,
   Tray as ElectronTray,
   type WebContents,
 } from 'electron';
@@ -218,6 +219,7 @@ export class StreamingRuntime {
       onLocalNetworkDenied: (role) => {
         if (role === 'publisher') notifyLocalNetworkDenied();
       },
+      onPermissionNeeded: (permission) => void this.guidePermission(permission),
       onPublishingChanged: (sessions) => presence.update(sessions),
       viewerCredentials: {
         get: (publisherDeviceId) => viewerCredentials.get(publisherDeviceId),
@@ -258,6 +260,19 @@ export class StreamingRuntime {
   }
 
   /** Binds streaming to the personal gateway connection `client`. */
+  /**
+   * Guides the person at this Mac to a permission streaming lacks with the onboarding's floating
+   * guide over System Settings (on macOS 27.3 control lives in System & App Protection Override,
+   * where the app has to be added by hand); where that cannot run, opens the pane alone.
+   */
+  private async guidePermission(permission: 'accessibility' | 'screen') {
+    if (await this.app.permissionGuide.open(permission)) return;
+    const pane = permission === 'screen' ? 'ScreenCapture' : 'Accessibility';
+    await shell.openExternal(
+      `x-apple.systempreferences:com.apple.preference.security?Privacy_${pane}`,
+    );
+  }
+
   serve(client: GatewayClient) {
     client.setCapabilities(streamingCapabilities());
     this.sessions.attachGateway({

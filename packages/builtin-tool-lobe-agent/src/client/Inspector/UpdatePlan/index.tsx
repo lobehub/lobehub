@@ -1,58 +1,29 @@
 'use client';
 
+import { InspectorRow } from '@lobechat/shared-tool-ui/components';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { createStaticStyles, cssVar, cx, Icon, Text } from '@lobehub/ui';
-import { CheckCircle, DiffIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { oneLineEllipsis, shinyTextStyles } from '@/styles';
-
 import type { UpdatePlanParams, UpdatePlanState } from '../../../types';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  title: css`
-    margin-inline-end: 8px;
-    color: ${cssVar.colorText};
-  `,
-}));
-
 export const UpdatePlanInspector = memo<BuiltinInspectorProps<UpdatePlanParams, UpdatePlanState>>(
-  ({ args, partialArgs, isArgumentsStreaming }) => {
+  ({ args, isArgumentsStreaming }) => {
     const { t } = useTranslation('plugin');
 
-    const planId = args?.planId || partialArgs?.planId;
     const completed = args?.completed;
     const hasUpdates = args?.goal || args?.description || args?.context;
 
-    if (isArgumentsStreaming && !planId) {
-      return (
-        <div className={oneLineEllipsis}>
-          <span className={shinyTextStyles.shinyText}>
-            {t('builtins.lobe-agent.apiName.updatePlan')}
-          </span>
-        </div>
-      );
-    }
-
     return (
-      <div className={oneLineEllipsis}>
-        <span className={cx(styles.title, isArgumentsStreaming && shinyTextStyles.shinyText)}>
-          {t('builtins.lobe-agent.apiName.updatePlan')}
-        </span>
-        {completed && (
-          <Text code as={'span'} color={cssVar.colorSuccess} fontSize={12}>
-            <Icon icon={CheckCircle} />
-            {t('builtins.lobe-agent.apiName.updatePlan.completed')}
-          </Text>
-        )}
-        {hasUpdates && !completed && (
-          <Text code as={'span'} color={cssVar.colorWarning} fontSize={12}>
-            <Icon icon={DiffIcon} />
-            {t('builtins.lobe-agent.apiName.updatePlan.modified')}
-          </Text>
-        )}
-      </div>
+      <InspectorRow
+        active={isArgumentsStreaming}
+        title={t('builtins.lobe-agent.apiName.updatePlan')}
+        meta={
+          completed
+            ? t('builtins.lobe-agent.apiName.updatePlan.completed')
+            : hasUpdates && t('builtins.lobe-agent.apiName.updatePlan.modified')
+        }
+      />
     );
   },
 );

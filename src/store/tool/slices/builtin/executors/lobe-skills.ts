@@ -16,6 +16,7 @@ import { agentSkillService } from '@/services/skill';
 import { useChatStore } from '@/store/chat';
 
 import { clientSkillCatalog } from './clientSkillCatalog';
+import { syncWrittenSkill } from './syncWrittenSkill';
 
 /**
  * Map a cloud sandbox `runCommand` / `getCommandOutput` result. A command that
@@ -215,4 +216,4 @@ const runtime = (ctx: BuiltinToolContext) => {
 };
 
 // Create executor instance with the runtime
-export const skillsExecutor = new SkillsExecutor(runtime);
+export const skillsExecutor = new SkillsExecutor(runtime, { onSkillWritten: syncWrittenSkill });

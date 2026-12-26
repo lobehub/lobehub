@@ -125,6 +125,29 @@ describe('desktop agent credential RPC handlers', () => {
     ).toEqual({ removed: false });
   });
 
+  it('installs and removes an Antigravity credential under the Electron home', async () => {
+    const deps = createDesktopDeviceControlDeps(fakeApp);
+    const tokenJson = JSON.stringify({
+      id_token_email: 'user@example.com',
+      token: { access_token: 'ya29.desktop-access', refresh_token: '1//desktop-refresh' },
+    });
+
+    const installResult = await executeDeviceRpc(
+      'installAgentCredential',
+      { provider: 'antigravity', secret: { tokenJson, type: 'antigravity-oauth-token' } },
+      deps,
+    );
+    expect(installResult).toEqual({ installed: true, provider: 'antigravity' });
+
+    const tokenFile = path.join(home.dir, '.gemini', 'antigravity-cli', 'antigravity-oauth-token');
+    expect(await readFile(tokenFile, 'utf8')).toBe(tokenJson);
+
+    expect(
+      await executeDeviceRpc('removeAgentCredential', { provider: 'antigravity' }, deps),
+    ).toEqual({ removed: true });
+    await expect(readFile(tokenFile, 'utf8')).rejects.toThrow();
+  });
+
   it('refuses invalid params without echoing the secret', async () => {
     const deps = createDesktopDeviceControlDeps(fakeApp);
 

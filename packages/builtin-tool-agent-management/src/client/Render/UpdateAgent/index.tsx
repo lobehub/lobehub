@@ -1,29 +1,15 @@
 'use client';
 
+import { ToolResult } from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Block, Markdown } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
-import type { UpdateAgentParams } from '../../../types';
+import { useAgentStore } from '@/store/agent';
+import { agentSelectors } from '@/store/agent/selectors';
 
-const styles = stylex.create({
-  container: {
-    padding: '12px',
-    borderRadius: '8px',
-    backgroundColor: cssVar.colorFillQuaternary,
-    backgroundImage: 'none',
-  },
-  field: { marginBlockEnd: { 'default': '8px', ':last-child': '0' } },
-  label: {
-    marginBlockEnd: '4px',
-    fontSize: '12px',
-    fontWeight: 500,
-    color: cssVar.colorTextSecondary,
-  },
-  value: { fontSize: '13px' },
-});
+import type { UpdateAgentParams } from '../../../types';
+import { AgentConfigSections } from '../../components/AgentConfigSections';
+import { resolveUpdatedIdentity } from './updatedIdentity';
 
 const safeParse = (val: unknown): Record<string, any> | undefined => {
   if (!val) return undefined;
@@ -43,42 +29,36 @@ export const UpdateAgentRender = memo<BuiltinRenderProps<UpdateAgentParams>>(({ 
   const config = safeParse(args?.config);
   const meta = safeParse(args?.meta);
 
-  const hasConfig = config && Object.keys(config).length > 0;
-  const hasMeta = meta && Object.keys(meta).length > 0;
+  const agentId = args?.agentId;
+  const agent = useAgentStore((s) =>
+    agentId ? agentSelectors.getAgentMetaById(agentId)(s) : undefined,
+  );
 
-  if (!hasConfig && !hasMeta) return null;
+  const identity = resolveUpdatedIdentity(meta, agent);
+  const changes = {
+    backgroundColor: meta?.backgroundColor,
+    description: meta?.description,
+    model: config?.model,
+    plugins: config?.plugins,
+    provider: config?.provider,
+    speakingStyle: safeParse(config?.chatConfig)?.speakingStyle,
+    systemRole: config?.systemRole,
+    tags: meta?.tags,
+  };
+
+  if (!identity && !Object.values(changes).some(Boolean)) return null;
 
   return (
-    <div {...stylex.props(styles.container)}>
-      {meta?.title && (
-        <div {...stylex.props(styles.field)}>
-          <div {...stylex.props(styles.label)}>Title</div>
-          <div {...stylex.props(styles.value)}>{meta.title}</div>
-        </div>
-      )}
-      {meta?.description && (
-        <div {...stylex.props(styles.field)}>
-          <div {...stylex.props(styles.label)}>Description</div>
-          <div {...stylex.props(styles.value)}>{meta.description}</div>
-        </div>
-      )}
-      {config?.systemRole && (
-        <div {...stylex.props(styles.field)}>
-          <div {...stylex.props(styles.label)}>System prompt</div>
-          <Block paddingBlock={8} paddingInline={12} variant={'outlined'} width="100%">
-            <Markdown fontSize={13} variant={'chat'}>
-              {config.systemRole as string}
-            </Markdown>
-          </Block>
-        </div>
-      )}
-      {config?.model && (
-        <div {...stylex.props(styles.field)}>
-          <div {...stylex.props(styles.label)}>Model</div>
-          <div {...stylex.props(styles.value)}>{config.model as string}</div>
-        </div>
-      )}
-    </div>
+    <ToolResult>
+      <AgentConfigSections
+        {...changes}
+        agentId={agentId}
+        avatar={identity?.avatar}
+        backgroundColor={changes.backgroundColor || agent?.backgroundColor}
+        role={identity?.role}
+        title={identity?.label}
+      />
+    </ToolResult>
   );
 });
 

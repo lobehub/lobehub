@@ -359,6 +359,99 @@ describe('SkillRegistryService', () => {
     });
   });
 
+  describe('moveSkillToAgent', () => {
+    // Not UTF-8: a rebuild through the text-only create API would lose it.
+    const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
+
+    const installPapercraft = async () => {
+      const fileHash = sha256(jpg);
+      objects.set(`blob:${fileHash}`, jpg);
+      await serverDB.insert(globalFiles).values({
+        creator: userId,
+        fileType: 'application/zip',
+        hashId: 'papercraft-zip',
+        size: 1,
+        url: 'papercraft.zip',
+      });
+      return new AgentSkillModel(serverDB, userId).create({
+        content: 'See `assets/gallery/01.jpg`.',
+        description: 'Paper pop-up books',
+        identifier: 'lobehub-papercraft',
+        manifest: { description: 'Paper pop-up books', name: 'papercraft' },
+        name: 'papercraft',
+        resources: { 'assets/gallery/01.jpg': { fileHash, size: jpg.length } },
+        source: 'market',
+        zipFileHash: 'papercraft-zip',
+      });
+    };
+    const bytesOf = async (resources: Record<string, { fileHash: string }> | null) =>
+      skillRegistryStorage.readByHash(
+        { db: serverDB, userId },
+        resources!['assets/gallery/01.jpg'].fileHash,
+      );
+
+    it('keeps binary files through the move, an edit by the agent and the way back', async () => {
+      const skill = await installPapercraft();
+
+      const moved = await service().moveSkillToAgent(agentId, skill.id);
+      expect(moved).toMatchObject({
+        id: skill.id,
+        identifier: 'agent-skills:papercraft',
+        latestVersion: 1,
+        ownerAgentId: agentId,
+        // The agent's visibility.
+        visibility: 'private',
+        zipFileHash: 'papercraft-zip',
+      });
+      expect(moved.resources).toEqual(skill.resources);
+      expect(skillRegistryStorage.storeZip).not.toHaveBeenCalled();
+      expect(skillRegistryStorage.storeFiles).not.toHaveBeenCalled();
+
+      const edited = await service().updateAgentSkill({
+        agentId,
+        body: 'v2',
+        target: { id: skill.id },
+      });
+      expect(edited.latestVersion).toBe(2);
+      expect(await bytesOf(edited.resources)).toEqual(jpg);
+
+      const back = await service().promoteAgentSkill(agentId, skill.id, 'private');
+      expect(back).toMatchObject({ identifier: 'lobehub-papercraft', ownerAgentId: null });
+      expect(await bytesOf(back.resources)).toEqual(jpg);
+    });
+
+    it('names the refusals', async () => {
+      const skill = await installPapercraft();
+      await serverDB
+        .insert(agents)
+        .values({ id: 'skill-registry-other-agent', plugins: ['lobehub-papercraft'], userId });
+      await expect(service().moveSkillToAgent(agentId, skill.id)).rejects.toMatchObject({
+        code: 'IN_USE',
+      });
+      await expect(service().checkMoveToAgent(agentId, skill)).resolves.toMatchObject({
+        agents: [{ id: 'skill-registry-other-agent' }],
+        kind: 'in-use',
+      });
+
+      await serverDB.delete(agents).where(eq(agents.id, 'skill-registry-other-agent'));
+      await service().createAgentSkill({
+        agentId,
+        body: 'x',
+        description: 'd',
+        name: 'papercraft',
+      });
+      await expect(service().moveSkillToAgent(agentId, skill.id)).rejects.toMatchObject({
+        code: 'NAME_TAKEN',
+      });
+      await expect(service().moveSkillToAgent(agentId, 'missing')).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      });
+      await expect(service().moveSkillToAgent('missing', skill.id)).rejects.toMatchObject({
+        code: 'AGENT_NOT_FOUND',
+      });
+    });
+  });
+
   it('deletes an agent’s own skill and reports a missing one', async () => {
     const skill = await createBom();
 
@@ -569,6 +662,32 @@ describe('SkillRegistryService', () => {
       await expect(
         asMember(workspaceId).promoteAgentSkill(ownerAgent, skill.id, 'public'),
       ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+
+    it('gives a library skill to an agent only for members who can edit the agent', async () => {
+      const workspaceId = await setup('member');
+      const skill = await new AgentSkillModel(serverDB, memberId, workspaceId).create({
+        content: 'steps',
+        description: 'd',
+        identifier: 'shared-steps',
+        manifest: { description: 'd', name: 'shared-steps' },
+        name: 'shared-steps',
+        source: 'user',
+      });
+      const access = new ResourcePermissionModel(serverDB, workspaceId);
+
+      await access.setAccessLevel('agent', ownerAgent, 'use', userId);
+      await expect(
+        asMember(workspaceId).moveSkillToAgent(ownerAgent, skill.id),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      await expect(asMember(workspaceId).checkMoveToAgent(ownerAgent, skill)).rejects.toMatchObject(
+        { code: 'FORBIDDEN' },
+      );
+
+      await access.setAccessLevel('agent', ownerAgent, 'edit', userId);
+      await expect(
+        asMember(workspaceId).moveSkillToAgent(ownerAgent, skill.id),
+      ).resolves.toMatchObject({ ownerAgentId: ownerAgent, visibility: 'public' });
     });
 
     it('lets a workspace owner write another member’s agent skills', async () => {

@@ -12,8 +12,8 @@ import { checkToolArguments, safeParseJSON } from '@lobechat/utils';
 import { parseShellCommandSegments } from '@lobechat/utils/shellCommandParsing';
 import debug from 'debug';
 
+import { isShareBlockedBuiltinDispatch } from '@/business/server/agent-share/gate';
 import { UserModel } from '@/database/models/user';
-import { isShareBlockedBuiltinDispatch } from '@/server/services/aiAgent/shareGate';
 import { ComposioService } from '@/server/services/composio';
 import { MarketService } from '@/server/services/market';
 

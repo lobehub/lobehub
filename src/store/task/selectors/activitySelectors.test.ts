@@ -121,6 +121,20 @@ describe('taskActivitySelectors', () => {
     });
   });
 
+  describe('activeTaskFeedbackKey', () => {
+    it('changes with a comment or a reply to a brief, not with a run', () => {
+      const keyOf = (activities: TaskDetailActivity[]) =>
+        taskActivitySelectors.activeTaskFeedbackKey(
+          createState({ taskDetailMap: { 'T-1': { ...mockDetail, activities } } }),
+        );
+      const [topic, brief, comment] = mockDetail.activities!;
+      const before = keyOf([brief, comment]);
+      expect(keyOf([topic, brief, comment])).toBe(before);
+      expect(keyOf([brief, { ...comment, content: 'Edited' }])).not.toBe(before);
+      expect(keyOf([{ ...brief, resolvedComment: 'Reply' }, comment])).not.toBe(before);
+    });
+  });
+
   describe('hasUnresolvedBriefs', () => {
     it('should return true when unresolved briefs exist', () => {
       expect(taskActivitySelectors.hasUnresolvedBriefs(createState())).toBe(true);

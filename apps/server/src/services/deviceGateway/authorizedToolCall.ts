@@ -7,15 +7,31 @@ import type { DeviceClient } from '@lobechat/types';
 
 import { resolveDeviceDispatchAuthorizationFailure } from './dispatchAuthorization';
 import { deviceGateway } from './index';
+import {
+  type DeviceVisitor,
+  fenceToolCall,
+  resolveVisitorDeviceRoute,
+  VISITOR_DEVICE_REFUSED,
+  VISITOR_FENCE_OUTDATED,
+} from './visitorRoute';
+
+const refusedForVisitor = (content: string): DeviceToolCallResult => ({
+  content,
+  error: 'SHARE_GATE_BLOCKED',
+  success: false,
+});
 
 /**
- * Executes a device tool call after a last-moment workspace registry check.
+ * Executes a device tool call after a last-moment workspace registry check. A
+ * share visitor's call runs behind the device's visitor fence, or is refused
+ * (`resolveVisitorDeviceRoute`).
  *
  * Use when:
  * - An Agent runtime dispatches new work to its active device
  *
  * Expects:
  * - `workspaceId`, when present, is the same principal used during target selection
+ * - A run passes its `agentShareVisitor` as `visitor`; only calls no run makes may omit it
  *
  * Returns:
  * - The Gateway result, or immediate structured `DEVICE_NOT_FOUND` after Unshare
@@ -30,6 +46,8 @@ export const executeAuthorizedDeviceToolCall = async (
     deviceId: string;
     operationId?: string;
     userId: string;
+    /** The share visitor this run is for (`context.agentShareVisitor`). */
+    visitor?: DeviceVisitor;
     workspaceId?: string;
   },
   toolCall: { apiName: string; arguments: string; identifier: string },
@@ -50,5 +68,15 @@ export const executeAuthorizedDeviceToolCall = async (
     };
   }
 
-  return deviceGateway.executeToolCall(params, toolCall, timeout);
+  const { visitor, ...target } = params;
+  const route = await resolveVisitorDeviceRoute(serverDB, target, visitor);
+  if (route.kind === 'refused') return refusedForVisitor(route.message);
+  if (route.kind === 'plain') return deviceGateway.executeToolCall(target, toolCall, timeout);
+
+  const fenced = fenceToolCall(route.fence, toolCall);
+  if (!fenced) return refusedForVisitor(VISITOR_DEVICE_REFUSED);
+  const result = await deviceGateway.executeToolCall(target, fenced, timeout);
+  return result.error?.includes('Unknown tool API')
+    ? refusedForVisitor(VISITOR_FENCE_OUTDATED)
+    : result;
 };

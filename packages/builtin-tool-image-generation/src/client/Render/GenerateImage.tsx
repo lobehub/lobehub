@@ -1,7 +1,8 @@
 'use client';
 
+import { ToolResult, ToolResultStatus } from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Alert, Button, PreviewGroup, Text } from '@lobehub/ui';
+import { Button, PreviewGroup, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
@@ -138,12 +139,14 @@ export const GenerateImageRender = memo<
     const storageBlockKey = parseStorageBlock(message)?.localeKey;
 
     return (
-      <Alert
-        showIcon
-        description={storageBlockKey ? t(storageBlockKey, { ns: 'error' }) : message}
-        title={t('builtins.lobe-image-generation.render.generationFailed')}
-        type={'error'}
-      />
+      <ToolResult>
+        <ToolResultStatus
+          title={t('builtins.lobe-image-generation.render.generationFailed')}
+          tone={'error'}
+        >
+          {storageBlockKey ? t(storageBlockKey, { ns: 'error' }) : message}
+        </ToolResultStatus>
+      </ToolResult>
     );
   }
 

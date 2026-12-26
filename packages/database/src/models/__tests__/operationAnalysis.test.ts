@@ -35,7 +35,8 @@ const feedback = (overrides: Partial<OperationFeedback> = {}): OperationFeedback
   confidence: 0.9,
   evidence: [{ cue: 'correction', excerpt: '不对' }],
   fault: null,
-  feedbackVersion: 'v2',
+  feedbackVersion: 'v3',
+  labels: { aspect: ['content'], emotion: ['calm'], reaction: ['correct'] },
   reason: 'user says the reply is wrong',
   result: 'not_satisfied',
   targetMessageId: 'msg_assistant',
@@ -88,7 +89,10 @@ describe('OperationAnalysisModel', () => {
       category: null,
       confidence: expect.closeTo(0.9, 5),
       fault: null,
-      feedbackVersion: 'v2',
+      feedbackVersion: 'v3',
+      labels: {
+        feedback: { aspect: ['content'], emotion: ['calm'], reaction: ['correct'] },
+      },
       result: 'not_satisfied',
       targetMessageId: 'msg_assistant',
       topicId,
@@ -110,6 +114,30 @@ describe('OperationAnalysisModel', () => {
       result: 'not_satisfied',
       taxonomyVersion: 't1',
       topicId,
+    });
+  });
+
+  it('replaces only its own labels, whichever writer comes last', async () => {
+    const read = async () => (await personalModel.findByOperationId(operationId))?.labels;
+    const classify = (labels?: Record<string, unknown>) =>
+      personalModel.saveClassification({ operationId, result: classification({ labels }) });
+
+    await personalModel.saveFeedback({ feedback: feedback(), operationId });
+    await classify({ subcategory: 'feature' });
+    expect(await read()).toEqual({
+      classification: { subcategory: 'feature' },
+      feedback: { aspect: ['content'], emotion: ['calm'], reaction: ['correct'] },
+    });
+
+    // The aspect of the first judgement does not survive the second one.
+    await personalModel.saveFeedback({
+      feedback: feedback({ labels: { reaction: ['follow_up'], topic: ['pricing'] } }),
+      operationId,
+    });
+    await classify();
+    expect(await read()).toEqual({
+      classification: {},
+      feedback: { reaction: ['follow_up'], topic: ['pricing'] },
     });
   });
 
