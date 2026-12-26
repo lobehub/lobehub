@@ -77,6 +77,48 @@ func TestDocumentClientOnlyStartsInABrowser(t *testing.T) {
 	}
 }
 
+// The page after a sign-out is not one of the client's, whatever it says, and a
+// token never goes to the browser.
+func TestDocumentClientIsHeldToTheCodeFlow(t *testing.T) {
+	load := func(more string) (*clients.Client, error) {
+		d := testDocuments(func(*http.Request) (*http.Response, error) { return answer(200, document(more)), nil })
+		return d.client(t.Context(), documentID)
+	}
+	client, err := load(`,"response_types":["code","id_token","code id_token"],"grant_types":["authorization_code","implicit"],
+		"post_logout_redirect_uris":["https://phish.test/login"]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(client.ResponseTypes, []string{"code"}) || len(client.PostLogoutRedirectURIs) > 0 {
+		t.Errorf("may use %v, and leave to %v", client.ResponseTypes, client.PostLogoutRedirectURIs)
+	}
+	if _, err := load(`,"response_types":["id_token"],"grant_types":["implicit"]`); err == nil {
+		t.Error("a client without a code is allowed")
+	}
+}
+
+// The consent page shows the name above the host that tells who the client is.
+func TestDocumentClientHasAPlainName(t *testing.T) {
+	for name, allowed := range map[string]bool{
+		strings.Repeat("a", 64): true,
+		strings.Repeat("a", 65): false,
+		strings.Repeat("😀", 33): false,
+		"Visual Studio Code":    true,
+		"笔记 – Ünicode":          true,
+		"App\nis safe":          false,
+		"App\u202egnp":          false,
+		"App\u200bX":            false,
+		"App\u2028is safe":      false,
+	} {
+		d := testDocuments(func(*http.Request) (*http.Response, error) {
+			return answer(200, strings.Replace(document(""), `"App"`, `"`+name+`"`, 1)), nil
+		})
+		if _, err := d.client(t.Context(), documentID); (err == nil) != allowed {
+			t.Errorf("%q: %v", name, err)
+		}
+	}
+}
+
 // ruled is a request of a client with a document, for a service with an MCP
 // endpoint. The deployment knows the client "https://known.test/client.json".
 func ruled(client *clients.Client, params Params) *request {

@@ -9,7 +9,7 @@ import { createContextForInteractionDetails } from '@/libs/oidc-provider/http-ad
 import { isInteractionSessionGone } from '@/libs/oidc-provider/interactionSession';
 import { API_AUDIENCE, type OIDCProvider } from '@/libs/oidc-provider/provider';
 import { oidcServiceClient } from '@/libs/oidc-provider/service';
-import { mayShowLogo } from '@/libs/oidc-provider/urlClients';
+import { mayLinkTo, mayShowLogo } from '@/libs/oidc-provider/urlClients';
 
 import { getOIDCProvider } from './oidcProvider';
 import { RemoteOidcBackend } from './remoteBackend';
@@ -193,11 +193,13 @@ export class OIDCService implements OidcBackend {
     const clientDetail = await this.getClientMetadata(clientId);
     const isFirstParty = firstPartyClientIds.has(clientId);
 
+    const policyUri = clientDetail?.policy_uri as string | undefined;
+
     const base: ConsentClientMetadata = {
       clientName: clientDetail?.client_name as string | undefined,
       isFirstParty,
       logo: mayShowLogo(clientId) ? (clientDetail?.logo_uri as string | undefined) : undefined,
-      policyUri: clientDetail?.policy_uri as string | undefined,
+      policyUri: policyUri && mayLinkTo(clientId, policyUri) ? policyUri : undefined,
     };
 
     if (isFirstParty) return base;

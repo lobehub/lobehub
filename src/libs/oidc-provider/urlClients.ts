@@ -4,6 +4,7 @@ import { businessClientIdMetadataDocument } from '@/business/server/oidcResource
 
 import { isOpened } from './businessResources';
 import { askConsentForOfflineAccess } from './offlineAccess';
+import { MAX_CLIENT_NAME_LENGTH } from './openPlatform';
 
 /**
  * Clients that are identified by the URL of their metadata (OAuth Client ID Metadata Document).
@@ -42,6 +43,17 @@ export const mayUseResource = (clientId: string | undefined, indicator: string) 
 /** Whether the pages may show the client's logo. A stranger could take the logo of someone else. */
 export const mayShowLogo = (clientId: string) => !isUrlClient(clientId) || isKnown(clientId);
 
+/** Whether the pages may link to this address, such as the client's privacy policy. */
+export const mayLinkTo = (clientId: string, uri: string) =>
+  mayShowLogo(clientId) || URL.parse(uri)?.origin === new URL(clientId).origin;
+
+/**
+ * The consent page shows the name above the host that tells who the client is. A long name, or one
+ * with line breaks or a changed direction of writing, could hide the host.
+ */
+const isPlainName = (name: string | undefined) =>
+  !name || (name.length <= MAX_CLIENT_NAME_LENGTH && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name));
+
 export const clientIdMetadataDocumentFeature = (): ClientIdMetadataDocumentFeature => {
   const cimd = businessClientIdMetadataDocument();
   if (!cimd) return { enabled: false };
@@ -52,11 +64,15 @@ export const clientIdMetadataDocumentFeature = (): ClientIdMetadataDocumentFeatu
     allowClient: (ctx, client) => {
       const allowed = cimd.allowClient({
         clientId: client.clientId,
+        clientName: client.clientName,
         redirectUris: [...(client.redirectUris ?? [])],
       });
-      if (!allowed) return false;
+      if (!allowed || !isPlainName(client.clientName)) return false;
+      // An answer with a token in it needs no proof of the client (PKCE), and the page after a
+      // sign-out could be anywhere, reached through a link to LobeHub.
+      if (!client.responseTypes?.includes('code')) return false;
       const grantTypes = client.grantTypes?.filter((it) => GRANT_TYPES.has(it));
-      Object.assign(client, { grantTypes });
+      Object.assign(client, { grantTypes, postLogoutRedirectUris: [], responseTypes: ['code'] });
       askConsentForOfflineAccess(ctx, client);
       return true;
     },

@@ -123,7 +123,6 @@ func TestDocumentStaysSignedIn(t *testing.T) {
 		"consent":             {document: renews, prompt: "consent", wantPrompt: "consent", wantScope: "openid offline_access"},
 		"none":                {document: renews, prompt: "none", wantPrompt: "none", wantScope: "openid"},
 		"not asked for":       {document: renews, scope: "openid", wantScope: "openid"},
-		"no code":             {document: renews + `,"response_types":["id_token"]`, response: "id_token", wantScope: "openid"},
 		"cannot renew":        {document: `,"grant_types":["authorization_code"]`, wantScope: "openid"},
 		"not in its scope":    {document: renews + `,"scope":"openid"`, wantScope: "openid"},
 		"a registered client": {document: renews, registered: true, wantScope: "openid"},

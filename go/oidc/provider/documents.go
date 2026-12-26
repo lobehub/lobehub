@@ -16,6 +16,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
+	"unicode/utf16"
 
 	"github.com/go-jose/go-jose/v4"
 	"golang.org/x/sync/singleflight"
@@ -43,7 +45,7 @@ var documentGrants = []string{clients.GrantAuthorizationCode, clients.GrantRefre
 
 // documents loads clients that are identified by the URL of their metadata
 // (OAuth Client ID Metadata Document), and their keys. Nobody has registered
-// them here, so they get less than a registered client: see documentGrants,
+// them here, so they get less than a registered client: see limitDocument,
 // mayUse and consentPrompt. src/libs/oidc-provider/urlClients.ts has the same
 // rules.
 type documents struct {
@@ -154,7 +156,9 @@ func (d *documents) load(ctx context.Context, id string) (*clients.Client, error
 	if err != nil {
 		return nil, refusedDocument(err.Error(), "")
 	}
-	client.GrantTypes = slices.DeleteFunc(client.GrantTypes, func(it string) bool { return !slices.Contains(documentGrants, it) })
+	if err := limitDocument(client); err != nil {
+		return nil, err
+	}
 
 	age := min(max(maxAge(header), documentMinAge), documentMaxAge)
 	d.mu.Lock()
@@ -177,6 +181,25 @@ func remember[T any](known map[string]T, id string, value T, until func(T) time.
 		}
 	}
 	delete(known, first)
+}
+
+// limitDocument takes away what a stranger must not have. An answer with a token
+// in it needs no proof of the client (PKCE), and the page after a sign-out could
+// be anywhere, reached through a link to this service.
+func limitDocument(client *clients.Client) error {
+	client.GrantTypes = slices.DeleteFunc(client.GrantTypes, func(it string) bool { return !slices.Contains(documentGrants, it) })
+	client.ResponseTypes = slices.DeleteFunc(client.ResponseTypes, func(it string) bool { return it != "code" })
+	client.PostLogoutRedirectURIs = nil
+	if len(client.ResponseTypes) == 0 {
+		return refusedDocument("client_id metadata document must allow the response type code", "")
+	}
+	// A long name, or one with line breaks or a changed direction of writing,
+	// could hide the host below it.
+	if len(utf16.Encode([]rune(client.Name))) > maxClientName ||
+		strings.ContainsFunc(client.Name, func(c rune) bool { return unicode.In(c, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) }) {
+		return refusedDocument(fmt.Sprintf("client_name must be at most %d characters, without control characters", maxClientName), "")
+	}
+	return nil
 }
 
 func checkDocument(id string, given clients.Metadata) error {

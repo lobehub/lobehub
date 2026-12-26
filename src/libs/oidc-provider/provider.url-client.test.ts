@@ -21,6 +21,9 @@ const KNOWN_CLIENT_ID = 'https://client.test/oauth/known.json';
 /** It asks for everything that a document can ask for. */
 const GREEDY_CLIENT_ID = 'https://client.test/oauth/greedy.json';
 const CLAUDE_CODE_ID = 'https://claude.ai/oauth/claude-code-client-metadata';
+/** It only wants tokens in the browser. */
+const IMPLICIT_CLIENT_ID = 'https://client.test/oauth/implicit.json';
+const NAMED_CLIENT_ID = 'https://client.test/oauth/named.json?';
 const LONG_CLIENT_ID = `https://client.test/${'a'.repeat(240)}`;
 const JWKS_URI = 'https://client.test/oauth/jwks.json';
 const REDIRECT_URI = 'https://client.test/callback';
@@ -229,7 +232,16 @@ beforeAll(async () => {
         'refresh_token',
         'client_credentials',
         'urn:ietf:params:oauth:grant-type:device_code',
+        'implicit',
       ],
+      post_logout_redirect_uris: ['https://phish.test/login'],
+      response_types: ['code', 'id_token', 'code id_token'],
+    },
+    [IMPLICIT_CLIENT_ID]: {
+      ...document,
+      client_id: IMPLICIT_CLIENT_ID,
+      grant_types: ['implicit'],
+      response_types: ['id_token'],
     },
     [KNOWN_CLIENT_ID]: { ...document, client_id: KNOWN_CLIENT_ID },
     [LONG_CLIENT_ID]: { ...document, client_id: LONG_CLIENT_ID },
@@ -238,6 +250,10 @@ beforeAll(async () => {
   const network = globalThis.fetch;
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    if (url.startsWith(NAMED_CLIENT_ID)) {
+      const client_name = decodeURIComponent(url.slice(NAMED_CLIENT_ID.length));
+      return Response.json({ ...document, client_id: url, client_name });
+    }
     return url in published ? Response.json(published[url]) : network(input, init);
   });
 
@@ -376,6 +392,31 @@ describe('a client identified by its metadata document', () => {
     });
     const { params } = await signedInBrowser().signIn(authorize({ client_id: GREEDY_CLIENT_ID }));
     expect((await redeem(params, GREEDY_CLIENT_ID)).refresh_token).toEqual(expect.any(String));
+  });
+
+  // The page after a sign-out would be on any site, reached through a link to LobeHub.
+  it('only uses the code flow, and has no page after a sign-out', async () => {
+    await expect(provider.Client.find(GREEDY_CLIENT_ID)).resolves.toMatchObject({
+      postLogoutRedirectUris: [],
+      responseTypes: ['code'],
+    });
+    await expect(provider.Client.find(IMPLICIT_CLIENT_ID)).rejects.toThrow('invalid_client');
+  });
+
+  it.each([
+    ['a'.repeat(64), true],
+    ['a'.repeat(65), false],
+    ['😀'.repeat(33), false],
+    ['Visual Studio Code', true],
+    ['笔记 – Ünicode', true],
+    ['App\nis safe', false],
+    ['App\u202Egnp', false],
+    ['App\u200BX', false],
+    ['App\u2028is safe', false],
+  ])('may be called %j: %s', async (name, allowed) => {
+    const client = provider.Client.find(NAMED_CLIENT_ID + encodeURIComponent(name));
+    if (allowed) await expect(client).resolves.toMatchObject({ clientName: name });
+    else await expect(client).rejects.toThrow('invalid_client');
   });
 
   it('needs an id that the database can keep', async () => {
