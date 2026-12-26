@@ -1,14 +1,20 @@
-import type {
-  SkillBindingVersionPolicy,
-  SkillManifest,
-  SkillResourceMeta,
-  SkillVersionOrigin,
-  SkillVisibility,
+import {
+  agentDisplayName,
+  type AgentPluginEntry,
+  getLibrarySkillMode,
+  parsePluginEntry,
+  type SkillBindingVersionPolicy,
+  type SkillForkSource,
+  type SkillManifest,
+  type SkillResourceMeta,
+  type SkillVersionOrigin,
+  type SkillVisibility,
 } from '@lobechat/types';
-import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 
 import {
   agents,
+  agentShares,
   type AgentSkillBindingItem,
   agentSkillBindings,
   agentSkills,
@@ -18,7 +24,9 @@ import {
 import type { LobeChatDatabase, Transaction } from '../type';
 import { skillTitle, withCleanTitle } from '../utils/skillTitle';
 import { pruneSkillVersions } from '../utils/skillVersionRetention';
+import { notTrashed } from '../utils/softDelete';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
+import { carriesPlugin } from './agent/plugins';
 
 /** One published package: what a version snapshots and the skill row mirrors. */
 export interface SkillPackage {
@@ -89,6 +97,44 @@ export interface OwnedSkillWithAgent {
   updatedAt: Date;
 }
 
+/** An agent the skill is turned on for, as the caller may see it. */
+export interface SkillUserAgent {
+  avatar: string | null;
+  backgroundColor: string | null;
+  id: string;
+  name: string;
+}
+
+/**
+ * Why a library skill cannot become one agent's own:
+ * - `in-use`: other agents have it on and would lose it. `hidden` counts the
+ *   ones the caller cannot see (other members' private agents).
+ * - `name-taken`: the agent already owns a skill of this name.
+ * - `other-member`: the agent is private and the skill was added by someone
+ *   else. The row would turn private to its creator, so not even the agent
+ *   could read it.
+ */
+export type SkillMoveBlocker =
+  | { agents: SkillUserAgent[]; hidden: number; kind: 'in-use' }
+  | { kind: 'name-taken' }
+  | { kind: 'other-member' };
+
+/** What decides whether a library skill can move; `userId` is who added it. */
+export interface MovableSkill {
+  identifier: string;
+  name: string;
+  userId?: string | null;
+}
+
+export interface MoveToAgentParams {
+  agentId: string;
+  /** The identifier it takes as the agent's own skill. */
+  identifier: (name: string) => string;
+  skillId: string;
+  /** The agent's visibility, which its own skills mirror. */
+  visibility: SkillVisibility;
+}
+
 /** Version metadata without the package, for history lists. */
 export type SkillVersionSummary = Pick<
   AgentSkillVersionItem,
@@ -105,6 +151,9 @@ const mergeVersionNotes = (existing?: string | null, incoming?: string): string 
   if (!next || existing.includes(next)) return existing;
   return `${existing} · ${next}`;
 };
+
+const isEntryOf = (entry: AgentPluginEntry, identifier: string) =>
+  parsePluginEntry(entry).identifier === identifier;
 
 /**
  * Writes of the skill registry that `AgentSkillModel` (the library reader)
@@ -385,8 +434,9 @@ export class AgentSkillRegistryModel {
   };
 
   /**
-   * Moves an agent's own skill into the library with `visibility`, and binds it
-   * back to that agent (following `latest`), so the agent keeps using it.
+   * Moves an agent's own skill into the library with `visibility`, and turns it
+   * on for that agent (following `latest`), so the agent keeps using it. One
+   * that came from the library takes its identifier there back.
    */
   promoteToLibrary = async (
     agentId: string,
@@ -394,18 +444,239 @@ export class AgentSkillRegistryModel {
     visibility: SkillVisibility,
   ): Promise<RegistrySkill | undefined> =>
     this.db.transaction(async (tx) => {
+      const where = and(eq(agentSkills.id, skillId), this.ownedWhere(agentId));
+      const [owned] = await tx
+        .select({ forkedFrom: agentSkills.forkedFrom, identifier: agentSkills.identifier })
+        .from(agentSkills)
+        .where(where)
+        .for('update');
+      if (!owned) return undefined;
+
+      const origin = owned.forkedFrom?.kind === 'library' ? owned.forkedFrom : undefined;
       const [row] = await tx
         .update(agentSkills)
-        .set({ ownerAgentId: null, updatedAt: new Date(), visibility })
-        .where(and(eq(agentSkills.id, skillId), this.ownedWhere(agentId)))
+        .set({
+          ...(origin && { forkedFrom: origin.previous ?? null, identifier: origin.identifier }),
+          ownerAgentId: null,
+          updatedAt: new Date(),
+          visibility,
+        })
+        .where(where)
         .returning(skillColumns);
-      if (!row) return undefined;
       await tx
         .insert(agentSkillBindings)
         .values(buildWorkspacePayload(this.ctx(), { agentId, skillId }))
         .onConflictDoNothing();
+      // A library skill is off until an agent turns it on.
+      await this.rewritePlugins(tx, agentId, (plugins) => {
+        const entry = plugins.find((item) => isEntryOf(item, owned.identifier));
+        return [
+          ...plugins.filter(
+            (item) => !isEntryOf(item, owned.identifier) && !isEntryOf(item, row.identifier),
+          ),
+          {
+            identifier: row.identifier,
+            mode: entry ? parsePluginEntry(entry).mode : ('pinned' as const),
+          },
+        ];
+      });
+      await this.renameSharedSkill(tx, agentId, owned.identifier, row.identifier);
       return row;
     });
+
+  /**
+   * Moves a library skill into one agent, the reverse of
+   * {@link promoteToLibrary}: the row changes hands, so its package, files and
+   * version history stay as they are. The agent needs no binding or opt-in for
+   * its own skill, so both go, and what its share says about the skill follows
+   * the new identifier.
+   *
+   * Returns the blocker instead when the move would take the skill from another
+   * agent, clash with one the agent owns, or make it unreadable; nothing is
+   * written then. Undefined when the library has no such skill for the caller.
+   */
+  moveToAgent = async (
+    params: MoveToAgentParams,
+  ): Promise<{ blocker: SkillMoveBlocker } | { skill: RegistrySkill } | undefined> =>
+    this.db.transaction(async (tx) => {
+      const { agentId, skillId, visibility } = params;
+      const where = and(
+        eq(agentSkills.id, skillId),
+        isNull(agentSkills.ownerAgentId),
+        this.skillScope(),
+      );
+      const [current] = await tx
+        .select({
+          forkedFrom: agentSkills.forkedFrom,
+          identifier: agentSkills.identifier,
+          name: agentSkills.name,
+          userId: agentSkills.userId,
+        })
+        .from(agentSkills)
+        .where(where)
+        .for('update');
+      if (!current) return undefined;
+
+      const blocker = await this.findMoveBlocker(tx, agentId, current, visibility);
+      if (blocker) return { blocker };
+
+      const forkedFrom: SkillForkSource = {
+        identifier: current.identifier,
+        kind: 'library',
+        ...(current.forkedFrom && { previous: current.forkedFrom }),
+      };
+      const [skill] = await tx
+        .update(agentSkills)
+        .set({
+          forkedFrom,
+          identifier: params.identifier(current.name),
+          ownerAgentId: agentId,
+          updatedAt: new Date(),
+          visibility,
+        })
+        .where(where)
+        .returning(skillColumns);
+      await tx
+        .delete(agentSkillBindings)
+        .where(
+          and(eq(agentSkillBindings.agentId, agentId), eq(agentSkillBindings.skillId, skillId)),
+        );
+      await this.rewritePlugins(tx, agentId, (plugins) =>
+        plugins.filter((item) => !isEntryOf(item, current.identifier)),
+      );
+      await this.renameSharedSkill(tx, agentId, current.identifier, skill.identifier);
+      return { skill };
+    });
+
+  /** What stands in the way of {@link moveToAgent}; undefined when nothing does. */
+  checkMoveToAgent = async (
+    agentId: string,
+    skill: MovableSkill,
+    visibility: SkillVisibility,
+  ): Promise<SkillMoveBlocker | undefined> =>
+    this.findMoveBlocker(this.db, agentId, skill, visibility);
+
+  private findMoveBlocker = async (
+    db: LobeChatDatabase | Transaction,
+    agentId: string,
+    skill: MovableSkill,
+    visibility: SkillVisibility,
+  ): Promise<SkillMoveBlocker | undefined> => {
+    if (this.workspaceId && visibility === 'private' && skill.userId !== this.userId)
+      return { kind: 'other-member' };
+
+    const [sameName] = await db
+      .select({ id: agentSkills.id })
+      .from(agentSkills)
+      .where(
+        and(
+          eq(agentSkills.ownerAgentId, agentId),
+          sql`lower(${agentSkills.name}) = ${skill.name.toLowerCase()}`,
+        ),
+      )
+      .limit(1);
+    if (sameName) return { kind: 'name-taken' };
+
+    // `plugins` is what runs read; a binding left behind by a skill that was
+    // switched off is not a use. Every agent of the library counts, also the
+    // private ones of other members. External runtimes load no library skill.
+    const carriers = await db
+      .select({
+        avatar: agents.avatar,
+        backgroundColor: agents.backgroundColor,
+        id: agents.id,
+        name: agents.name,
+        plugins: agents.plugins,
+        title: agents.title,
+        userId: agents.userId,
+        visibility: agents.visibility,
+      })
+      .from(agents)
+      .where(
+        and(
+          this.ownershipScope(agents),
+          notTrashed(agents.isDeleted),
+          ne(agents.id, agentId),
+          carriesPlugin(skill.identifier),
+          sql`COALESCE(jsonb_typeof(${agents.agencyConfig}->'heterogeneousProvider'), '') <> 'object'`,
+        ),
+      )
+      .orderBy(asc(agents.id));
+    const users = carriers.filter(
+      ({ plugins }) => getLibrarySkillMode(plugins ?? undefined, skill.identifier) !== 'disabled',
+    );
+    if (users.length === 0) return undefined;
+
+    const visible = users.filter(
+      (agent) =>
+        !this.workspaceId || agent.visibility !== 'private' || agent.userId === this.userId,
+    );
+    return {
+      agents: visible.map(({ avatar, backgroundColor, id, name, title }) => ({
+        avatar,
+        backgroundColor,
+        id,
+        name: agentDisplayName({ name, title }, ''),
+      })),
+      hidden: users.length - visible.length,
+      kind: 'in-use',
+    };
+  };
+
+  /** Rewrites an agent's `plugins` under a row lock, so a concurrent switch is not lost. */
+  private rewritePlugins = async (
+    tx: Transaction,
+    agentId: string,
+    rewrite: (plugins: AgentPluginEntry[]) => AgentPluginEntry[],
+  ) => {
+    const where = and(eq(agents.id, agentId), this.ownershipScope(agents));
+    const [agent] = await tx
+      .select({ plugins: agents.plugins })
+      .from(agents)
+      .where(where)
+      .for('update');
+    if (!agent) return;
+    const plugins = Array.isArray(agent.plugins) ? agent.plugins : [];
+    await tx
+      .update(agents)
+      .set({ plugins: rewrite(plugins) })
+      .where(where);
+  };
+
+  /**
+   * An agent's share names skills by identifier: what it opens to visitors and
+   * what its creator kept from them. Both follow a skill that changes its
+   * identifier, or visitors would lose the first and gain the second.
+   */
+  private renameSharedSkill = async (
+    tx: Transaction,
+    agentId: string,
+    from: string,
+    to: string,
+  ) => {
+    if (from === to) return;
+    const [share] = await tx
+      .select({ id: agentShares.id, shareConfig: agentShares.shareConfig })
+      .from(agentShares)
+      .where(eq(agentShares.agentId, agentId))
+      .for('update');
+    const config = share?.shareConfig;
+    if (!config) return;
+
+    const rename = (ids: string[]) => [...new Set(ids.map((id) => (id === from ? to : id)))];
+    const { declinedGrantIds, skillGrants } = config;
+    if (!skillGrants?.includes(from) && !declinedGrantIds?.includes(from)) return;
+    await tx
+      .update(agentShares)
+      .set({
+        shareConfig: {
+          ...config,
+          ...(declinedGrantIds && { declinedGrantIds: rename(declinedGrantIds) }),
+          ...(skillGrants && { skillGrants: rename(skillGrants) }),
+        },
+      })
+      .where(eq(agentShares.id, share.id));
+  };
 
   /**
    * Deletes one of an agent's own skills; its versions go with it (FK
@@ -442,7 +713,9 @@ export class AgentSkillRegistryModel {
   };
 
   /** The caller's library or workspace, ignoring row visibility and trash. */
-  private ownershipScope = (table: typeof agentSkills | typeof agentSkillBindings) =>
+  private ownershipScope = (
+    table: typeof agents | typeof agentSkills | typeof agentSkillBindings,
+  ) =>
     this.workspaceId
       ? eq(table.workspaceId, this.workspaceId)
       : and(eq(table.userId, this.userId), isNull(table.workspaceId));

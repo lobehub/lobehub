@@ -17,7 +17,7 @@ export interface AgentPluginModeItem {
  * objects, so "carries the plugin" is one containment test per shape. Both
  * are plain `@>` checks a GIN index on `plugins` could serve.
  */
-const carriesPlugin = (identifier: string): SQL =>
+export const carriesPlugin = (identifier: string): SQL =>
   sql`(${agents.plugins} @> ${JSON.stringify([identifier])}::jsonb OR ${agents.plugins} @> ${JSON.stringify([{ identifier }])}::jsonb)`;
 
 /** One `plugins[]` element (aliased `e`) that names `identifier`, in either shape. */
