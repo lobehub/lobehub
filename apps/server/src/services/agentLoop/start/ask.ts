@@ -6,7 +6,6 @@ import {
 } from '@lobechat/types';
 import { eq, sql } from 'drizzle-orm';
 
-import { readLiveShareGate } from '@/business/server/agent-share/runtime';
 import { agentOperations } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
@@ -234,9 +233,8 @@ export async function restoreSource(
   const { attachments, fileTypes, turn, visitor } = ask;
   const { userId } = operation;
   const workspaceId = operation.workspaceId ?? undefined;
-  const [message, shareGate, priorMessages] = await Promise.all([
+  const [message, priorMessages] = await Promise.all([
     turn.userMessageId ? deps.messageModel.findById(turn.userMessageId) : undefined,
-    visitor && readLiveShareGate(visitor, { db, userId }),
     readHistory(deps, ask),
   ]);
   if (turn.userMessageId && !message) throw new Error('The message of the turn is gone');
@@ -248,10 +246,15 @@ export async function restoreSource(
     ...(fileTypes && { files: fileTypes.map((mimeType) => ({ mimeType })) }),
     ...(grant && { [webhookRouteGrantKey]: grant }),
     prompt: message ? (message.content ?? '') : (ask.prompt ?? ''),
-    shareGate,
   };
   const runFacts = createRunFacts({ db, userId, workspaceId });
-  const agent = await resolveRunAgent(deps, params, { runFacts, throwIfExecutionAborted: never });
+  const agent = await resolveRunAgent(deps, params, {
+    runFacts,
+    throwIfExecutionAborted: never,
+    visitor,
+  });
+  const { shareGate } = agent;
+  params.shareGate = shareGate;
   agent.agentConfig.agencyConfig = ask.agencyConfig;
   const runAttachments = await resolveRunAttachments(
     { ...deps, runFacts },

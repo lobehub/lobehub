@@ -13,7 +13,7 @@ const visitors = { includeShareVisitor: true };
  */
 export const shareRuntimeSlot = (): typeof shareRuntime => ({
   isShareRunStillAuthorized: async () => true,
-  readLiveShareGate: async ({ visitorUserId, ...visitor }, { db }) => {
+  restoreShareGate: async ({ visitorUserId, ...visitor }, { db }) => {
     const [share] = await db
       .select({ shareConfig: agentShares.shareConfig })
       .from(agentShares)
@@ -27,7 +27,4 @@ export const shareRuntimeSlot = (): typeof shareRuntime => ({
   reserveShareVisitorTurn: ({ db, ownerId, workspaceId }, params, id) =>
     new MessageModel(db, ownerId, workspaceId, undefined, visitors).create(params, id),
   resolveShareAutoAgentGrants: async (gate) => gate,
-  restoreShareGate: async () => {
-    throw new Error('Only the previous engine restores a share this way');
-  },
 });

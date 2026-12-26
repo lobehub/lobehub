@@ -2,7 +2,6 @@ import type { LobeChatDatabase } from '@lobechat/database';
 import type {
   AgentPluginEntry,
   AgentShareVisitorContext,
-  AgentShareVisitorIds,
   CreateMessageParams,
   DBMessageItem,
   LobeAgentChatConfig,
@@ -44,17 +43,6 @@ export interface ShareAgentScope {
 export const resolveShareAutoAgentGrants = async (
   _gate: AgentShareGate,
   _scope: ShareAgentScope,
-): Promise<AgentShareGate> => {
-  throw unavailable();
-};
-
-/**
- * A run's gate from the live share, before {@link resolveShareAutoAgentGrants}, for a caller that
- * resolves the agent afterwards. Throws when the share no longer admits the visitor.
- */
-export const readLiveShareGate = async (
-  _visitor: AgentShareVisitorIds,
-  _scope: Pick<ShareAgentScope, 'db' | 'userId'>,
 ): Promise<AgentShareGate> => {
   throw unavailable();
 };
