@@ -134,40 +134,86 @@ describe('applyCompressionToMessages', () => {
   const summary = { content: 'summary', id: 'g1', role: 'compressedGroup' };
   const first = result('t1', 'c1');
   const next = { content: 'ok', id: 's2', role: 'assistant' };
+  const apply = (
+    current: any[],
+    compressed: any[],
+    messageIds: string[],
+    group: { messageGroupId: string; sourceGroupIds?: string[] } = { messageGroupId: 'g1' },
+  ) => applyCompressionToMessages(current, compressed, { ...group, messageIds });
 
   it('puts the summary where the compressed messages were and keeps the prompt in place', () => {
     // The stored list has no place for the prompt; compression appended it.
     expect(
-      applyCompressionToMessages(
+      apply(
         [q1, a1, prompt, step, first, next],
         [summary, storedStep, first, stored(next), prompt],
+        ['q1', 'a1'],
       ),
     ).toEqual([summary, prompt, step, first, next]);
   });
 
   it('keeps history newer than the summary before the prompt', () => {
-    expect(
-      applyCompressionToMessages([q1, a1, prompt, step], [summary, stored(a1), storedStep]),
-    ).toEqual([summary, a1, prompt, step]);
+    expect(apply([q1, a1, prompt, step], [summary, stored(a1), storedStep], ['q1'])).toEqual([
+      summary,
+      a1,
+      prompt,
+      step,
+    ]);
   });
 
   it('keeps the prompt first when only steps of the run were compressed', () => {
     expect(
-      applyCompressionToMessages([prompt, step, first, next], [summary, stored(next), prompt]),
+      apply([prompt, step, first, next], [summary, stored(next), prompt], ['s1', 't1']),
     ).toEqual([prompt, summary, next]);
   });
 
   it('replaces an earlier summary', () => {
     const newer = { content: 'newer', id: 'g2', role: 'compressedGroup' };
+    const group = { messageGroupId: 'g2', sourceGroupIds: ['g1'] };
     expect(
-      applyCompressionToMessages([summary, prompt, step, first, next], [newer, stored(next)]),
+      apply([summary, prompt, step, first, next], [newer, stored(next)], ['s1', 't1'], group),
     ).toEqual([newer, prompt, next]);
+  });
+
+  it('replaces an earlier summary that another run merged into its own', () => {
+    const earlier = { ...summary, compressedOmittedIds: ['q1'], id: 'g0' };
+    const merged = { ...summary, compressedOmittedIds: ['q1', 'a1'], id: 'g9' };
+    expect(
+      apply([earlier, a1, prompt, step, first, next], [merged, summary, next], ['s1', 't1']),
+    ).toEqual([merged, prompt, summary, next]);
   });
 
   it("leaves out other runs' answers", () => {
     const other = { content: 'B', id: 'b1', role: 'assistant' };
+    expect(apply([q1, prompt, step], [summary, storedStep, other, prompt], ['q1'])).toEqual([
+      summary,
+      prompt,
+      step,
+    ]);
+  });
+
+  it('keeps history that the returned list leaves out but no summary covers', () => {
+    expect(apply([q1, a1, prompt, step], [summary, storedStep, prompt], ['q1'])).toEqual([
+      summary,
+      a1,
+      prompt,
+      step,
+    ]);
+  });
+
+  it('takes over the summary of another run only for history it covers', () => {
+    const folded = { children: [{ content: 'A', id: 'a1' }], id: 'a1', role: 'assistantGroup' };
+    const shared = {
+      compressedMessages: [folded],
+      compressedOmittedIds: ['q1'],
+      content: 'by another run',
+      id: 'g0',
+      role: 'compressedGroup',
+    };
+    const unrelated = { ...shared, compressedMessages: [], compressedOmittedIds: ['b1'], id: 'g9' };
+
     expect(
-      applyCompressionToMessages([q1, prompt, step], [summary, storedStep, other, prompt]),
-    ).toEqual([summary, prompt, step]);
+      apply([q1, a1, prompt, step, first, next], [shared, unrelated, summary, next], ['s1', 't1']),
+    ).toEqual([shared, prompt, summary, next]);
   });
 });

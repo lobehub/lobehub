@@ -1,3 +1,5 @@
+import { contextReplayMessageIds } from '@lobechat/context-engine';
+
 import type { AgentState } from '../types';
 
 type RuntimeMessage = AgentState['messages'][number];
@@ -78,31 +80,67 @@ export const mergePersistedMessages = (
   return merged;
 };
 
+/** Ids of a summary and of every message it covers, including those not loaded into it. */
+const summaryMemberIds = (summary: any): string[] => [
+  ...contextReplayMessageIds([summary]),
+  ...(summary.compressedOmittedIds ?? []),
+];
+
 /**
  * Apply a finished compression to the in-memory list of a run that holds a
- * non-persisted message: the summary takes the place of the messages it covers,
- * and everything that was not compressed, the prompt included, stays where and
- * as it was.
+ * non-persisted message: each summary takes the place of the messages it covers,
+ * and everything else, the prompt included, stays where and as it was.
+ *
+ * A message is only removed when a summary is known to cover it. One that is merely
+ * absent from `compressed` stays: a read can leave out stored messages for other
+ * reasons, and then nothing would be left of it.
  *
  * @param current - The run's in-memory list from before the compression.
  * @param compressed - The list after compression: summaries plus the rows left out of them.
+ * @param own - What this compression summarized: its group, and the messages and
+ *   earlier summaries that went into it.
  */
 export const applyCompressionToMessages = (
   current: AgentState['messages'],
   compressed: AgentState['messages'],
+  own: { messageGroupId: string; messageIds: string[]; sourceGroupIds?: string[] },
 ): AgentState['messages'] => {
   const currentIds = new Set(current.map((message) => message.id));
   const remainingIds = new Set(compressed.map((message) => message.id));
-  const summaries = compressed.filter(
-    (message) => message.role === 'compressedGroup' && !currentIds.has(message.id),
-  );
-  const isCovered = (message: RuntimeMessage) =>
-    !isNonPersistedMessage(message) && !remainingIds.has(message.id);
-  const summaryIndex = Math.max(0, current.findIndex(isCovered));
 
-  return [
-    ...current.slice(0, summaryIndex),
-    ...summaries,
-    ...current.slice(summaryIndex).filter((message) => !isCovered(message)),
-  ];
+  const covered = new Set<RuntimeMessage>();
+  const summariesAt = new Map<number, RuntimeMessage[]>();
+
+  for (const summary of compressed) {
+    if (summary.role !== 'compressedGroup' || currentIds.has(summary.id)) continue;
+
+    // Another run of the conversation may have compressed shared history meanwhile;
+    // its summary then stands in for that history here too.
+    const isOwn = summary.id === own.messageGroupId;
+    const memberIds = new Set<string>([
+      ...summaryMemberIds(summary),
+      ...(isOwn ? [...own.messageIds, ...(own.sourceGroupIds ?? [])] : []),
+    ]);
+    const isCovered = (message: RuntimeMessage) =>
+      !isNonPersistedMessage(message) &&
+      !remainingIds.has(message.id) &&
+      (memberIds.has(message.id) ||
+        // Members are folded for display: a tool result sits inside its answer.
+        (message.role === 'tool' && memberIds.has(message.parentId)) ||
+        // An earlier summary is replaced together with the messages it covers.
+        (message.role === 'compressedGroup' &&
+          summaryMemberIds(message).some((id) => memberIds.has(id))));
+
+    const index = current.findIndex(isCovered);
+    if (index === -1 && !isOwn) continue;
+    for (const message of current) if (isCovered(message)) covered.add(message);
+
+    const position = Math.max(0, index);
+    summariesAt.set(position, [...(summariesAt.get(position) ?? []), summary]);
+  }
+
+  return current.flatMap((message, index) => [
+    ...(summariesAt.get(index) ?? []),
+    ...(covered.has(message) ? [] : [message]),
+  ]);
 };
