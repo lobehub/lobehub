@@ -7,6 +7,7 @@ import {
   getTextInputUnitRate,
   getTextOutputUnitRate,
   getWriteCacheInputUnitRate,
+  weighCacheWriteTokens,
 } from '@/utils/pricing';
 
 const PER_MILLION = 1_000_000;
@@ -112,7 +113,8 @@ export const computeMessageCostSplit = (
   let freshInputCost =
     inputRate === undefined ? 0 : ((cacheMissTokens + toolTokens) * inputRate) / PER_MILLION;
   let cacheReadCost = cachedRate === undefined ? 0 : (cacheReadTokens * cachedRate) / PER_MILLION;
-  let cacheWriteCost = writeRate === undefined ? 0 : (cacheWriteTokens * writeRate) / PER_MILLION;
+  let cacheWriteCost =
+    writeRate === undefined ? 0 : (weighCacheWriteTokens(usage ?? {}) * writeRate) / PER_MILLION;
   let outputCost = outputRate === undefined ? 0 : (outputTokens * outputRate) / PER_MILLION;
   let computedTotal = freshInputCost + cacheReadCost + cacheWriteCost + outputCost;
 

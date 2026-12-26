@@ -2,14 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getCacheScope } from '@/libs/swr/useCacheScope';
 import { ragService } from '@/services/rag';
+import { DocumentSourceType } from '@/types/document';
 
 import { KnowledgeFileHydration } from './knowledgeFileHydration';
 
 vi.mock('@/libs/swr/useCacheScope', () => ({ getCacheScope: vi.fn() }));
-vi.mock('@/services/rag', () => ({ ragService: { parseFileContent: vi.fn() } }));
+vi.mock('@/services/rag', () => ({ ragService: { parseKnowledgeFile: vi.fn() } }));
 
-const parse = vi.mocked(ragService.parseFileContent);
-type Document = Awaited<ReturnType<typeof ragService.parseFileContent>>;
+const parse = vi.mocked(ragService.parseKnowledgeFile);
+type Document = Awaited<ReturnType<typeof ragService.parseKnowledgeFile>>;
 const failed = 'The file is attached but its contents could not be extracted.';
 const processing =
   'The file is attached but is still being processed; its contents are not available for this message.';
@@ -40,15 +41,26 @@ describe('knowledge file hydration', () => {
     await expect(first).resolves.toEqual(new Map([['file', processing]]));
 
     const second = hydration.hydrate('agent-b', ['file']);
+    expect(vi.getTimerCount()).toBe(0);
     expect(parse).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(5_000);
+    // A tool cycle on this same pending task must not start a second five-second wait.
     await expect(second).resolves.toEqual(new Map([['file', processing]]));
     expect(vi.getTimerCount()).toBe(0);
 
     parseResult.resolve({
       content: 'late text',
+      createdAt: new Date(0),
+      editorData: null,
+      filename: 'notes.md',
+      fileType: 'text/markdown',
+      id: 'parsed-file',
       metadata: { originalCharCount: 120_000 },
-    } as Document);
+      source: 'notes.md',
+      sourceType: DocumentSourceType.FILE,
+      totalCharCount: 9,
+      totalLineCount: 1,
+      updatedAt: new Date(0),
+    });
     await vi.advanceTimersByTimeAsync(0);
     expect(cache).toHaveBeenCalledExactlyOnceWith(
       new Set(['agent-a', 'agent-b']),
@@ -86,7 +98,12 @@ describe('knowledge file hydration', () => {
       if (code === 'BAD_REQUEST') {
         await expect(hydration.hydrate('agent-a', ['file'])).resolves.toEqual(new Map());
         expect(parse).toHaveBeenCalledTimes(2);
-        expect(cache).toHaveBeenCalledExactlyOnceWith(new Set(['agent-a']), 'file', 'retry', undefined);
+        expect(cache).toHaveBeenCalledExactlyOnceWith(
+          new Set(['agent-a']),
+          'file',
+          'retry',
+          undefined,
+        );
       } else {
         await expect(hydration.hydrate('agent-a', ['file'])).resolves.toEqual(
           new Map([['file', failed]]),
@@ -96,6 +113,18 @@ describe('knowledge file hydration', () => {
       expect(error).toHaveBeenCalledTimes(1);
     },
   );
+
+  it('retries worker queue pressure on the next send', async () => {
+    parse
+      .mockRejectedValueOnce({ data: { code: 'TOO_MANY_REQUESTS' } })
+      .mockResolvedValue({ content: 'ready' } as Document);
+    const hydration = new KnowledgeFileHydration(vi.fn());
+    await expect(hydration.hydrate('agent', ['file'])).resolves.toEqual(
+      new Map([['file', processing]]),
+    );
+    await expect(hydration.hydrate('agent', ['file'])).resolves.toEqual(new Map());
+    expect(parse).toHaveBeenCalledTimes(2);
+  });
 
   it('preserves a denial when switching away from a workspace and back', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -129,6 +158,11 @@ describe('knowledge file hydration', () => {
     expect(await hydration.hydrate('agent-a', ['file'])).toEqual(new Map());
     oldParse.resolve({ content: 'old' } as Document);
     await expect(oldSend).resolves.toEqual(new Map());
-    expect(cache).toHaveBeenCalledExactlyOnceWith(new Set(['agent-a']), 'file', 'current', undefined);
+    expect(cache).toHaveBeenCalledExactlyOnceWith(
+      new Set(['agent-a']),
+      'file',
+      'current',
+      undefined,
+    );
   });
 });

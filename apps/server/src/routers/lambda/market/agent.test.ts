@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { MarketAPIError } from '@lobehub/market-sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { agentRouter } from './agent';
@@ -102,5 +103,22 @@ describe('agentRouter.publishOrCreate', () => {
     });
     expect(mockCreateAgentVersionHeader).toHaveBeenCalledWith('123');
     expect(mockMarketSDK.headers['x-lobe-owner-account-id']).toBeUndefined();
+  });
+});
+
+describe('agentRouter.getAgentDetail', () => {
+  const caller = agentRouter.createCaller({ serverDB: {}, userId: 'user-1' } as any);
+
+  it.each([
+    [404, 'NOT_FOUND'],
+    [403, 'FORBIDDEN'],
+    [429, 'TOO_MANY_REQUESTS'],
+    [500, 'INTERNAL_SERVER_ERROR'],
+  ])('answers a Market %s with %s', async (status, code) => {
+    mockMarketSDK.agents.getAgentDetail.mockRejectedValue(
+      new MarketAPIError(status, `Market ${status}`),
+    );
+
+    await expect(caller.getAgentDetail({ identifier: 'my-agent' })).rejects.toMatchObject({ code });
   });
 });

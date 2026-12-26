@@ -7,12 +7,14 @@ import { createContextInner } from '@/libs/trpc/lambda/context';
 import { documentRouter } from './document';
 
 const mocks = vi.hoisted(() => ({
+  assertAgentUsableBy: vi.fn(),
   createDocument: vi.fn(),
   createDocuments: vi.fn(),
   findDocumentById: vi.fn(),
   findOwnOperationById: vi.fn(),
   getDocumentById: vi.fn(),
   getFileAccessUrl: vi.fn(),
+  parseFile: vi.fn(),
   registerDocument: vi.fn(),
   updateDocument: vi.fn(),
 }));
@@ -21,6 +23,9 @@ vi.mock('@/database/models/agentOperation', () => ({
   AgentOperationModel: vi.fn().mockImplementation(function () {
     return { findOwnOperationById: mocks.findOwnOperationById };
   }),
+}));
+vi.mock('@/database/utils/agent-access', () => ({
+  assertAgentUsableBy: mocks.assertAgentUsableBy,
 }));
 vi.mock('@/database/models/work', () => ({
   WorkModel: vi.fn().mockImplementation(function () {
@@ -42,6 +47,7 @@ vi.mock('@/server/services/document', () => ({
       createDocument: mocks.createDocument,
       createDocuments: mocks.createDocuments,
       getDocumentById: mocks.getDocumentById,
+      parseFile: mocks.parseFile,
       updateDocument: mocks.updateDocument,
     };
   }),
@@ -57,6 +63,17 @@ vi.mock('./_helpers/knowledgeBaseAccess', () => ({
 }));
 const createCaller = createCallerFactory(documentRouter);
 const caller = async () => createCaller(await createContextInner({ userId: 'user-1' }));
+
+it('opts in to the non-destructive parse only for automatic knowledge reads', async () => {
+  const api = await caller();
+  await api.parseFileContent({ automatic: true, id: 'file-1' });
+  await api.parseFileContent({ id: 'file-2' });
+
+  expect(mocks.parseFile.mock.calls).toEqual([
+    ['file-1', undefined, { automatic: true }],
+    ['file-2'],
+  ]);
+});
 
 describe('document source URL resolution', () => {
   beforeEach(() => {
@@ -134,6 +151,9 @@ describe('document work provenance', () => {
     expect(mocks.createDocument).toHaveBeenCalledWith(
       expect.not.objectContaining({ operationId: expect.anything() }),
     );
+    expect(mocks.createDocument).toHaveBeenCalledWith(
+      expect.objectContaining({ createdByAgentId: 'agent-1' }),
+    );
     expect(mocks.registerDocument).toHaveBeenCalledWith(
       expect.objectContaining({
         agentId: 'agent-1',
@@ -156,9 +176,32 @@ describe('document work provenance', () => {
       await expect(
         (await caller()).createDocument({ content: 'Report', operationId: 'child', title: 'R' }),
       ).resolves.toMatchObject({ id: 'doc-1' });
+      expect(mocks.createDocument.mock.calls[0][0].createdByAgentId).toBeUndefined();
       expect(mocks.registerDocument).not.toHaveBeenCalled();
     },
   );
+
+  it('records the agent a client-side tool call names, when the caller may use it', async () => {
+    await (await caller()).createDocument({ agentId: 'agent-1', content: 'Report', title: 'R' });
+
+    expect(mocks.assertAgentUsableBy).toHaveBeenCalledWith(
+      expect.anything(),
+      'agent-1',
+      expect.objectContaining({ userId: 'user-1' }),
+    );
+    expect(mocks.createDocument).toHaveBeenCalledWith(
+      expect.objectContaining({ createdByAgentId: 'agent-1' }),
+    );
+  });
+
+  it("writes the document without an agent when the named one is not the caller's", async () => {
+    mocks.assertAgentUsableBy.mockRejectedValue(new Error('NOT_FOUND'));
+
+    await expect(
+      (await caller()).createDocument({ agentId: 'theirs', content: 'Report', title: 'R' }),
+    ).resolves.toMatchObject({ id: 'doc-1' });
+    expect(mocks.createDocument.mock.calls[0][0].createdByAgentId).toBeUndefined();
+  });
 
   it('adds a version when a live run edits the content', async () => {
     mocks.findOwnOperationById.mockResolvedValue({ ...liveChild, parentOperationId: null });

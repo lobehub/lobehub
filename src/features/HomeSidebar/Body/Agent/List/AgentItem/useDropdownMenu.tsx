@@ -322,57 +322,45 @@ export const useAgentDropdownMenu = ({
               {
                 children: [
                   // Keep `label` a plain string so the menu stays eligible for
-                  // the native desktop context menu (canGoNative). The icon
-                  // slot stacks a fixed-width check area + the color dot, so
-                  // an applied label keeps its color (mirrors Linear).
+                  // the native desktop context menu (canGoNative). Using
+                  // `type: 'checkbox'` keeps only the 8px color dot inside the
+                  // 14px menu icon slot (so it aligns with the icons below and
+                  // keeps the slot's gap before the label) while putting the
+                  // check indicator on the right (and a native checkmark on
+                  // macOS desktop).
                   ...pickerLabels.map((label) => ({
+                    checked: assignedLabelIds.has(label.id),
+                    // Base UI `Menu.CheckboxItem` defaults `closeOnClick` to `false`,
+                    // which leaves `ContextMenu` open on a frozen item snapshot.
+                    closeOnClick: true,
                     icon: (
                       <span
                         style={{
-                          alignItems: 'center',
-                          display: 'inline-flex',
+                          background: label.color || 'currentColor',
+                          borderRadius: '50%',
+                          display: 'inline-block',
                           flex: 'none',
-                          gap: 6,
+                          height: 8,
+                          opacity: label.color ? 1 : 0.35,
+                          width: 8,
                         }}
-                      >
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            justifyContent: 'center',
-                            width: 14,
-                          }}
-                        >
-                          {assignedLabelIds.has(label.id) ? <Icon icon={Check} /> : null}
-                        </span>
-                        <span
-                          style={{
-                            background: label.color || 'currentColor',
-                            borderRadius: '50%',
-                            display: 'inline-block',
-                            flex: 'none',
-                            height: 8,
-                            opacity: label.color ? 1 : 0.35,
-                            width: 8,
-                          }}
-                        />
-                      </span>
+                      />
                     ),
                     key: `label-${label.id}`,
                     label: label.name,
-                    onClick: async ({ domEvent }: any) => {
-                      domEvent?.stopPropagation();
+                    onCheckedChange: async (checked: boolean) => {
                       // Delta, not a full replacement: `assignedLabelIds` is
                       // only as fresh as the last list fetch, so sending the
                       // whole set would drop a label another editor (or
                       // another tab) added since.
                       try {
-                        await toggleAgentLabel(id, label.id, !assignedLabelIds.has(label.id));
+                        await toggleAgentLabel(id, label.id, checked);
                       } catch (error) {
                         console.error('Failed to update agent labels:', error);
                         toast.error(t('operationFailed', { ns: 'common' }));
                       }
                     },
-                    sfSymbol: assignedLabelIds.has(label.id) ? 'checkmark' : undefined,
+                    type: 'checkbox' as const,
                   })),
                   ...(pickerLabels.length > 0 ? [{ type: 'divider' as const }] : []),
                   // In-place creation: creating a label from the picker and

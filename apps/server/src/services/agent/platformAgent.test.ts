@@ -26,6 +26,9 @@ vi.mock('@/business/agent-share', () => ({ AGENT_SHARE_ALLOWED_PROVIDERS: undefi
 vi.mock('@/business/server/agentDefaults', () => ({
   getPersonalAgentDefaults: vi.fn().mockResolvedValue(undefined),
 }));
+vi.mock('@/business/server/workspaceAgentDefaults', () => ({
+  getWorkspaceAgentDefaults: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('@/server/globalConfig', () => ({
   getServerDefaultAgentConfig: vi.fn(() => ({})),
 }));

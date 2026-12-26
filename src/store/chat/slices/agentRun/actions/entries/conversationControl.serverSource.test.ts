@@ -3,11 +3,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { lambdaClient } from '@/libs/trpc/client';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
+import {
+  getStagedToolArguments,
+  stageToolArguments,
+} from '@/store/chat/slices/agentRun/stagedToolArguments';
 import { operationSelectors } from '@/store/chat/slices/operation/selectors';
 import { useChatStore } from '@/store/chat/store';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
-import { createMockMessage, createMockResolvedAgentConfig } from '../__tests__/fixtures';
+import {
+  createMockAgentConfig,
+  createMockMessage,
+  createMockResolvedAgentConfig,
+} from '../__tests__/fixtures';
 
 vi.mock('@/libs/trpc/client', () => ({
   lambdaClient: {
@@ -63,10 +71,8 @@ const seed = (serverSource = true) => {
     questionSubmissions: {},
   });
   const store = useChatStore.getState();
-  vi.spyOn(agentSelectors, 'getAgentConfigById').mockReturnValue(() =>
-    createMockResolvedAgentConfig(),
-  );
-  vi.spyOn(agentByIdSelectors, 'getAgentById').mockReturnValue(() => undefined);
+  vi.spyOn(agentSelectors, 'getAgentConfigById').mockReturnValue(() => createMockAgentConfig());
+  vi.spyOn(agentByIdSelectors, 'getAgentById').mockReturnValue(() => undefined as any);
   vi.spyOn(store, 'isGatewayModeEnabled').mockReturnValue(false);
   vi.spyOn(store, 'executeGatewayAgent').mockResolvedValue({} as never);
   vi.spyOn(store, 'executeClientAgent').mockResolvedValue(undefined);
@@ -109,6 +115,125 @@ const actions = {
   skip: () => useChatStore.getState().skipToolInteraction(toolMessageId, undefined, context),
   cancel: () => useChatStore.getState().cancelToolInteraction(toolMessageId, context),
 };
+
+describe('client tool approval', () => {
+  it('runs the tool once when a card and approve-all overlap', async () => {
+    const store = seed(false);
+    const key = messageMapKey(context);
+    const [card] = useChatStore.getState().dbMessagesMap[key];
+    const plugin = {
+      apiName: 'write',
+      arguments: '{}',
+      identifier: 'fs',
+      type: 'default' as const,
+    };
+    const messages = [toolMessageId, 'sibling'].map((id) => ({
+      ...card,
+      content: '',
+      id,
+      plugin,
+      tool_call_id: `call-${id}`,
+    }));
+    useChatStore.setState({ dbMessagesMap: { [key]: messages }, messagesMap: { [key]: messages } });
+
+    await Promise.all([
+      store.approveAllToolCalls([toolMessageId, 'sibling'], context),
+      actions.approve(),
+    ]);
+
+    expect(
+      vi.mocked(store.executeClientAgent).mock.calls.map(([run]) => run.parentMessageId),
+    ).toEqual([toolMessageId, 'sibling']);
+  });
+
+  it.each([false, true])(
+    'ignores a second click after a refresh during the write (Stop: %s)',
+    async (stop) => {
+      const store = seed(false);
+      const { dbMessagesMap } = useChatStore.getState();
+      vi.mocked(store.optimisticUpdateMessagePlugin).mockImplementationOnce(async () => {
+        if (stop) store.cancelOperations({ messageId: toolMessageId, type: 'approveToolCalling' });
+        useChatStore.setState({ dbMessagesMap });
+        await actions.approve();
+      });
+
+      await actions.approve();
+
+      expect(store.executeClientAgent).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('preserves a remote abort received during source lookup', async () => {
+    const store = seed();
+    // The procedure returns a tagged tRPC promise; the mock only needs to resolve.
+    sourceMutation().mockImplementationOnce((async () => {
+      store.internal_dispatchMessage(
+        {
+          id: toolMessageId,
+          type: 'updateMessage',
+          value: { pluginIntervention: { status: 'aborted' } },
+        },
+        { context },
+      );
+      return { success: false };
+    }) as never);
+
+    await actions.approve();
+
+    expect(store.optimisticUpdateMessagePlugin).not.toHaveBeenCalled();
+    expect(store.executeClientAgent).not.toHaveBeenCalled();
+    expect(operationSelectors.isMessageProcessing(toolMessageId)(useChatStore.getState())).toBe(
+      false,
+    );
+    expect(
+      useChatStore.getState().dbMessagesMap[messageMapKey(context)][0].pluginIntervention?.status,
+    ).toBe('aborted');
+  });
+
+  it.each([
+    { status: 'approved' },
+    { status: 'rejected' },
+    { status: 'aborted' },
+    { resolving: true, status: 'pending' },
+  ] as const)(
+    'ignores a stale click on a settled or resolving card (%j)',
+    async (pluginIntervention) => {
+      const store = seed(false);
+      store.internal_dispatchMessage(
+        { id: toolMessageId, type: 'updateMessage', value: { pluginIntervention } },
+        { context },
+      );
+
+      await actions.approve();
+
+      expect(store.optimisticUpdateMessagePlugin).not.toHaveBeenCalled();
+      expect(store.executeClientAgent).not.toHaveBeenCalled();
+    },
+  );
+
+  it('allows a fresh approval after a failed write rolls back', async () => {
+    const store = seed(false);
+    vi.mocked(store.optimisticUpdateMessagePlugin).mockRejectedValueOnce(new Error('save failed'));
+    await expect(actions.approve()).rejects.toThrow('save failed');
+    expect(operationSelectors.isMessageProcessing(toolMessageId)(useChatStore.getState())).toBe(
+      false,
+    );
+    await actions.approve();
+    expect(store.executeClientAgent).toHaveBeenCalledOnce();
+  });
+
+  it('restores the pending card when stopped before the approval write starts', async () => {
+    const store = seed(false);
+    const approval = actions.approve();
+    store.cancelOperations({ messageId: toolMessageId, type: 'approveToolCalling' });
+    await approval;
+    expect(store.optimisticUpdateMessagePlugin).not.toHaveBeenCalled();
+    expect(store.executeClientAgent).not.toHaveBeenCalled();
+    expect(
+      useChatStore.getState().dbMessagesMap[messageMapKey(context)][0].pluginIntervention?.status,
+    ).toBe('pending');
+  });
+});
 
 describe('server-origin intervention with client-configured agent after reload', () => {
   it.each(Object.entries(actions))(
@@ -181,6 +306,28 @@ describe('server-origin intervention with client-configured agent after reload',
       expect(store.executeGatewayAgent).toHaveBeenCalledOnce();
       expect(store.executeClientAgent).not.toHaveBeenCalled();
       expect(store.optimisticUpdateMessagePlugin).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(
+    (['approve', 'reject', 'rejectContinue'] as const).flatMap((action) => [
+      { action, state: 'claimed', success: true },
+      { action, state: 'already_resolved', success: true },
+      { action, success: false },
+    ]),
+  )(
+    'drops the staged edits once $action has landed ($state)',
+    async ({ action, ...resolution }) => {
+      const store = seed();
+      vi.mocked(store.isGatewayModeEnabled).mockReturnValue(true);
+      stageToolArguments(toolMessageId, { path: 'edited' });
+      sourceMutation().mockRejectedValueOnce(new Error('offline'));
+      await expect(actions[action]()).rejects.toThrow('offline');
+      expect(getStagedToolArguments()).toEqual({ [toolMessageId]: { path: 'edited' } });
+
+      sourceMutation().mockResolvedValue({ contractVersion: 2, ...resolution } as never);
+      await actions[action]();
+      expect(getStagedToolArguments()).toEqual({});
     },
   );
 

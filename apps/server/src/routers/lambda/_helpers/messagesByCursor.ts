@@ -145,6 +145,7 @@ export const readMessagesByCursor = async (
       ...queryParams,
       ...resolved,
       direction,
+      omitOversizedToolContent: projectToolPayloads,
       omitReasoningContent,
       topicId,
       viewModelPluginState: projectToolPayloads,

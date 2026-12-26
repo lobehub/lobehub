@@ -3,7 +3,7 @@
 import { defineFixtures, single } from './_helpers';
 
 export default defineFixtures({
-  identifier: 'lobe-group-management',
+  identifier: 'builtin-group-management',
   fixtures: {
     broadcast: single({
       args: {

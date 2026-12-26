@@ -23,7 +23,7 @@ const enabledUserWithoutTimezoneId = 'nightly-review-enabled-user-utc';
 const disabledUserId = 'nightly-review-disabled-user';
 const otherUserId = 'nightly-review-other-user';
 
-/** Users the nightly scan may list: Labs → Self-evolving is the user-level gate. */
+/** A user with Labs → Self-evolving on; nightly review lists them by default as well. */
 const SELF_LEARNING_ON = { lab: { enableSelfLearning: true } };
 
 const withSelfLearning = <T extends object>(rows: T | T[]) =>
@@ -36,13 +36,13 @@ beforeEach(async () => {
 describe('AgentSignalNightlyReviewModel', () => {
   describe('listEligibleUsers', () => {
     /**
-     * The Labs → Self-evolving switch replaced the per-user `agent_self_iteration` flag lookup
-     * that ran after the scan; filtering in SQL keeps opted-out users out of the fan-out.
+     * Nightly review is on by default: only an explicit `lab.enableNightlyReview = false` keeps a
+     * user out of the fan-out. The Labs → Self-evolving switch no longer gates it either way.
      *
      * @example
-     * expect(result.map((user) => user.id)).toEqual([enabledUserId, enabledUserWithoutTimezoneId]);
+     * expect(result.map((user) => user.id)).toEqual([enabledUserId, enabledUserWithoutTimezoneId, otherUserId]);
      */
-    it('lists only users who turned Self-evolving on in Labs', async () => {
+    it('lists every user except those who switched nightly review off', async () => {
       await serverDB.insert(users).values(
         withSelfLearning([
           {
@@ -52,11 +52,13 @@ describe('AgentSignalNightlyReviewModel', () => {
           {
             createdAt: new Date('2026-05-02T00:00:00.000Z'),
             id: enabledUserWithoutTimezoneId,
+            // Labs off does not turn nightly review off.
+            preference: { lab: { enableSelfLearning: false } },
           },
           {
             createdAt: new Date('2026-05-03T00:00:00.000Z'),
             id: disabledUserId,
-            preference: { lab: { enableSelfLearning: false } },
+            preference: { lab: { enableNightlyReview: false, enableSelfLearning: true } },
           },
           {
             createdAt: new Date('2026-05-04T00:00:00.000Z'),
@@ -85,13 +87,32 @@ describe('AgentSignalNightlyReviewModel', () => {
           id: enabledUserWithoutTimezoneId,
           timezone: 'UTC',
         },
+        {
+          createdAt: new Date('2026-05-04T00:00:00.000Z'),
+          id: otherUserId,
+          timezone: 'UTC',
+        },
       ]);
     });
 
-    it('drops whitelisted users whose Self-evolving switch is off', async () => {
+    it('lists users with no stored preference (nightly review defaults on)', async () => {
       await serverDB
         .insert(users)
-        .values([{ createdAt: new Date('2026-05-01T00:00:00.000Z'), id: disabledUserId }]);
+        .values([{ createdAt: new Date('2026-05-01T00:00:00.000Z'), id: otherUserId }]);
+
+      const model = new AgentSignalNightlyReviewModel(serverDB);
+
+      expect((await model.listEligibleUsers()).map((user) => user.id)).toEqual([otherUserId]);
+    });
+
+    it('drops whitelisted users who switched nightly review off', async () => {
+      await serverDB.insert(users).values([
+        {
+          createdAt: new Date('2026-05-01T00:00:00.000Z'),
+          id: disabledUserId,
+          preference: { lab: { enableNightlyReview: false } },
+        },
+      ]);
 
       const model = new AgentSignalNightlyReviewModel(serverDB);
 
@@ -463,7 +484,11 @@ describe('AgentSignalNightlyReviewModel', () => {
       );
       await serverDB
         .update(agents)
-        .set({ chatConfig: { selfIteration: { enabled: false, optedOut: true } } })
+        .set({
+          chatConfig: {
+            selfIteration: { enabled: false, optedOut: true } as { enabled?: boolean },
+          },
+        })
         .where(eq(agents.id, lobeAiAgent.id));
 
       const model = new AgentSignalNightlyReviewModel(serverDB);
@@ -704,7 +729,7 @@ describe('AgentSignalNightlyReviewModel', () => {
       ]);
     });
 
-    it('excludes agent-share visitor and Channel run messages from the nightly digest', async () => {
+    it('excludes agent-share visitor messages but counts Channel run messages in the nightly digest', async () => {
       // Agent-share visitor topics keep the creator's userId on both the topic
       // and its messages, but a non-null topics.senderId marks the topic as
       // visitor traffic that must not feed the creator's own nightly review.
@@ -729,7 +754,7 @@ describe('AgentSignalNightlyReviewModel', () => {
           title: 'Creator topic',
           userId: enabledUserId,
         },
-        // Channel run topics carry other members' Channel content.
+        // Channel run topics are the Agent's own work and count like any topic.
         {
           agentId: 'nightly-share-agent',
           id: 'nightly-channel-topic',
@@ -775,18 +800,18 @@ describe('AgentSignalNightlyReviewModel', () => {
         windowStart: new Date('2026-05-03T00:00:00.000Z'),
       });
 
-      // Only the creator's own message counts; visitor and Channel messages are excluded
+      // Visitor messages are excluded; the creator's own and Channel run messages count
       expect(result).toEqual([
         {
           agentId: 'nightly-share-agent',
           failedToolCallCount: 0,
           firstActivityAt: new Date('2026-05-03T13:00:00.000Z'),
-          lastActivityAt: new Date('2026-05-03T13:00:00.000Z'),
-          messageCount: 1,
+          lastActivityAt: new Date('2026-05-03T14:00:00.000Z'),
+          messageCount: 2,
           name: null,
           timezone: 'UTC',
           title: 'Share agent',
-          topicCount: 1,
+          topicCount: 2,
         },
       ]);
     });

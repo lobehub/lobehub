@@ -181,6 +181,27 @@ describe('buildStepPresentation', () => {
       expect(summary).toContain('"final answer"');
     });
 
+    it('keeps each tool call id so the trace can match the call to its result', () => {
+      const { presentation } = buildStepPresentation(
+        {
+          events: [{ result: { content: '' }, type: 'llm_result' }],
+          newState: baseState,
+          nextContext: {
+            payload: {
+              toolsCalling: [
+                { apiName: 'q', arguments: '{}', id: 'call_1', identifier: 'sql' },
+                { apiName: 'r', arguments: '{}', id: 'call_2', identifier: 'web' },
+              ],
+            },
+            phase: 'tool_use',
+          },
+        },
+        25,
+      );
+
+      expect(presentation.toolsCalling?.map((call) => call.id)).toEqual(['call_1', 'call_2']);
+    });
+
     it('shows the call-tools arrow when there is no content but tools are calling', () => {
       const { summary } = buildStepPresentation(
         {

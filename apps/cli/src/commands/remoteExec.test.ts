@@ -2,17 +2,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { executeRemoteDeviceCommand } from './remoteExec';
 
-const { mockMintWorkspaceConnectToken, mockResolveToken, mockRunRemoteDeviceExec } = vi.hoisted(
-  () => ({
-    mockMintWorkspaceConnectToken: vi.fn(),
-    mockResolveToken: vi.fn(),
-    mockRunRemoteDeviceExec: vi.fn(),
-  }),
-);
+const {
+  mockMintDeviceExecToken,
+  mockMintWorkspaceConnectToken,
+  mockResolveToken,
+  mockRunRemoteDeviceExec,
+} = vi.hoisted(() => ({
+  mockMintDeviceExecToken: vi.fn(),
+  mockMintWorkspaceConnectToken: vi.fn(),
+  mockResolveToken: vi.fn(),
+  mockRunRemoteDeviceExec: vi.fn(),
+}));
 
 vi.mock('../auth/resolveToken', () => ({ resolveToken: mockResolveToken }));
 vi.mock('../device/execRelay', () => ({ runRemoteDeviceExec: mockRunRemoteDeviceExec }));
 vi.mock('../device/register', () => ({
+  mintDeviceExecToken: mockMintDeviceExecToken,
   mintWorkspaceConnectToken: mockMintWorkspaceConnectToken,
 }));
 vi.mock('../device/gatewayEndpoint', () => ({
@@ -34,6 +39,14 @@ const jwt = (claims: Record<string, unknown>) =>
 
 const personalToken = jwt({ aud: 'urn:lobehub:chat', sub: 'user-1' });
 
+/** A tRPC failure as the client surfaces it. */
+const trpcError = (code: string, message: string) =>
+  Object.assign(new Error(message), { data: { code } });
+
+/** What a server older than `device.mintDeviceExecToken` answers. */
+const missingProcedure = () =>
+  trpcError('NOT_FOUND', 'No "mutation"-procedure on path "device.mintDeviceExecToken"');
+
 const run = (workspaceId?: string) =>
   executeRemoteDeviceCommand({
     argv: ['uname', '-s'],
@@ -53,6 +66,7 @@ describe('executeRemoteDeviceCommand', () => {
       tokenType: 'jwt',
       userId: 'user-1',
     });
+    mockMintDeviceExecToken.mockResolvedValue({ token: 'exec-token' });
     mockRunRemoteDeviceExec.mockResolvedValue(0);
   });
 
@@ -61,86 +75,135 @@ describe('executeRemoteDeviceCommand', () => {
     exitSpy.mockRestore();
   });
 
-  it('exchanges a personal login token for a workspace token on a workspace exec', async () => {
-    mockMintWorkspaceConnectToken.mockResolvedValue({ token: 'ws-token', workspaceId: 'ws-1' });
-
+  it('opens a workspace exec with a token bound to the device', async () => {
     await run('ws-1');
 
-    expect(mockMintWorkspaceConnectToken).toHaveBeenCalledWith(
+    expect(mockMintDeviceExecToken).toHaveBeenCalledWith(
       expect.objectContaining({ token: personalToken, tokenType: 'jwt' }),
       'ws-1',
+      'device-1',
     );
+    expect(mockMintWorkspaceConnectToken).not.toHaveBeenCalled();
     expect(mockRunRemoteDeviceExec).toHaveBeenCalledWith(
-      expect.objectContaining({ token: 'ws-token', workspaceId: 'ws-1' }),
+      expect.objectContaining({ deviceId: 'device-1', token: 'exec-token', workspaceId: 'ws-1' }),
     );
     expect(exitSpy).toHaveBeenCalledWith(0);
   });
 
-  it('exchanges an API key for a workspace token on a workspace exec', async () => {
+  it('mints the device token with an API key too', async () => {
     mockResolveToken.mockResolvedValue({
       serverUrl: 'https://app.test',
       token: 'sk-lh-key',
       tokenType: 'apiKey',
       userId: 'user-1',
     });
-    mockMintWorkspaceConnectToken.mockResolvedValue({ token: 'ws-token', workspaceId: 'ws-1' });
 
     await run('ws-1');
 
+    expect(mockMintDeviceExecToken).toHaveBeenCalledWith(
+      expect.objectContaining({ tokenType: 'apiKey' }),
+      'ws-1',
+      'device-1',
+    );
     expect(mockRunRemoteDeviceExec).toHaveBeenCalledWith(
-      expect.objectContaining({ token: 'ws-token' }),
+      expect.objectContaining({ token: 'exec-token' }),
     );
   });
 
-  it('uses a token that already carries the requested workspace claim as-is', async () => {
-    const workspaceToken = jwt({ sub: 'ws-1', workspace_id: 'ws-1' });
+  it('mints the device token even when the login token carries the workspace claim', async () => {
     mockResolveToken.mockResolvedValue({
       serverUrl: 'https://app.test',
-      token: workspaceToken,
+      token: jwt({ sub: 'user-1', workspace_id: 'ws-1' }),
       tokenType: 'jwt',
-      userId: 'ws-1',
+      userId: 'user-1',
     });
+
+    await run('ws-1');
+
+    expect(mockMintDeviceExecToken).toHaveBeenCalledWith(expect.anything(), 'ws-1', 'device-1');
+    expect(mockRunRemoteDeviceExec).toHaveBeenCalledWith(
+      expect.objectContaining({ token: 'exec-token' }),
+    );
+  });
+
+  it('exits 1 without opening a session when the server refuses the device', async () => {
+    mockMintDeviceExecToken.mockRejectedValue(
+      trpcError(
+        'FORBIDDEN',
+        'Only the enrolling member or a workspace owner can run a command on this private device.',
+      ),
+    );
 
     await run('ws-1');
 
     expect(mockMintWorkspaceConnectToken).not.toHaveBeenCalled();
-    expect(mockRunRemoteDeviceExec).toHaveBeenCalledWith(
-      expect.objectContaining({ token: workspaceToken }),
-    );
+    expect(mockRunRemoteDeviceExec).not.toHaveBeenCalled();
+    expect(exitSpy).toHaveBeenCalledWith(1);
   });
 
-  it('re-mints when the token carries a different workspace claim', async () => {
-    mockResolveToken.mockResolvedValue({
-      serverUrl: 'https://app.test',
-      token: jwt({ sub: 'ws-2', workspace_id: 'ws-2' }),
-      tokenType: 'jwt',
-      userId: 'ws-2',
-    });
-    mockMintWorkspaceConnectToken.mockResolvedValue({ token: 'ws-token', workspaceId: 'ws-1' });
+  it('does not fall back when the device is unknown to the workspace', async () => {
+    mockMintDeviceExecToken.mockRejectedValue(
+      trpcError('NOT_FOUND', 'Workspace device not found.'),
+    );
 
     await run('ws-1');
 
-    expect(mockMintWorkspaceConnectToken).toHaveBeenCalledWith(expect.anything(), 'ws-1');
-    expect(mockRunRemoteDeviceExec).toHaveBeenCalledWith(
-      expect.objectContaining({ token: 'ws-token' }),
-    );
+    expect(mockMintWorkspaceConnectToken).not.toHaveBeenCalled();
+    expect(mockRunRemoteDeviceExec).not.toHaveBeenCalled();
+    expect(exitSpy).toHaveBeenCalledWith(1);
+  });
+
+  describe('against a server without device exec tokens', () => {
+    beforeEach(() => {
+      mockMintDeviceExecToken.mockRejectedValue(missingProcedure());
+    });
+
+    it('falls back to a workspace token', async () => {
+      mockMintWorkspaceConnectToken.mockResolvedValue({ token: 'ws-token', workspaceId: 'ws-1' });
+
+      await run('ws-1');
+
+      expect(mockMintWorkspaceConnectToken).toHaveBeenCalledWith(expect.anything(), 'ws-1');
+      expect(mockRunRemoteDeviceExec).toHaveBeenCalledWith(
+        expect.objectContaining({ token: 'ws-token' }),
+      );
+      expect(exitSpy).toHaveBeenCalledWith(0);
+    });
+
+    it('uses a token that already carries the workspace claim as-is', async () => {
+      const workspaceToken = jwt({ sub: 'ws-1', workspace_id: 'ws-1' });
+      mockResolveToken.mockResolvedValue({
+        serverUrl: 'https://app.test',
+        token: workspaceToken,
+        tokenType: 'jwt',
+        userId: 'ws-1',
+      });
+
+      await run('ws-1');
+
+      expect(mockMintWorkspaceConnectToken).not.toHaveBeenCalled();
+      expect(mockRunRemoteDeviceExec).toHaveBeenCalledWith(
+        expect.objectContaining({ token: workspaceToken }),
+      );
+    });
+
+    it('exits 1 when the workspace token exchange fails too', async () => {
+      mockMintWorkspaceConnectToken.mockRejectedValue(new Error('FORBIDDEN'));
+
+      await run('ws-1');
+
+      expect(mockRunRemoteDeviceExec).not.toHaveBeenCalled();
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
   });
 
   it('keeps the personal token for a personal exec', async () => {
     await run();
 
+    expect(mockMintDeviceExecToken).not.toHaveBeenCalled();
     expect(mockMintWorkspaceConnectToken).not.toHaveBeenCalled();
     expect(mockRunRemoteDeviceExec).toHaveBeenCalledWith(
       expect.objectContaining({ token: personalToken, workspaceId: undefined }),
     );
-  });
-
-  it('exits 1 without opening a session when the workspace token exchange fails', async () => {
-    mockMintWorkspaceConnectToken.mockRejectedValue(new Error('FORBIDDEN'));
-
-    await run('ws-1');
-
-    expect(mockRunRemoteDeviceExec).not.toHaveBeenCalled();
-    expect(exitSpy).toHaveBeenCalledWith(1);
   });
 });

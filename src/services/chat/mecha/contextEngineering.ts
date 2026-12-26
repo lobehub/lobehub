@@ -222,21 +222,22 @@ export const contextEngineeringDetailed = async ({
 
   // Agent store state: chat mode, knowledge and identity of the responding agent.
   const agentStoreState = getAgentStoreState();
-  // Example: preset-task calls omit `enableAgentMode`; preserve explicit chat mode
-  // from stored config instead of letting MessagesEngine treat `undefined` as agent mode.
+  const storedChatConfig = agentChatConfigSelectors.currentChatConfig(agentStoreState);
   const effectiveEnableAgentMode =
-    enableAgentMode ?? agentChatConfigSelectors.currentChatConfig(agentStoreState).enableAgentMode;
+    enableAgentMode ??
+    (storedChatConfig.toolMode === 'custom' ? storedChatConfig.enableAgentMode : true);
 
-  // Get enabled agent files with content and knowledge bases from agent store
-  const agentFiles = agentSelectors.currentAgentFiles(agentStoreState);
-  const agentKnowledgeBases = agentSelectors.currentAgentKnowledgeBases(agentStoreState);
+  // The active agent can change while this send waits for a parse.
+  const agentConfig = agentId
+    ? agentSelectors.getAgentConfigById(agentId)(agentStoreState)
+    : undefined;
+  const knowledgeAgent = agentId ? agentConfig : agentSelectors.currentAgentConfig(agentStoreState);
+  const agentFiles = knowledgeAgent?.files ?? [];
+  const agentKnowledgeBases = knowledgeAgent?.knowledgeBases ?? [];
 
   const fileContents = agentFiles.flatMap((file) => {
     if (!file.enabled) return [];
-    const error =
-      !file.content && agentId === agentStoreState.activeAgentId
-        ? knowledgeFileErrors?.get(file.id)
-        : undefined;
+    const error = !file.content ? knowledgeFileErrors?.get(file.id) : undefined;
     if (!file.content && !error) return [];
 
     return [
@@ -308,9 +309,6 @@ export const contextEngineeringDetailed = async ({
   // decided by the shared rules; the browser only answers the lookups they
   // ask for, from the stores first.
   const chatStoreState = getChatStoreState();
-  const agentConfig = agentId
-    ? agentSelectors.getAgentConfigById(agentId)(agentStoreState)
-    : undefined;
   const agentMeta = agentId ? agentSelectors.getAgentMetaById(agentId)(agentStoreState) : undefined;
   const agentItem = agentId ? agentByIdSelectors.getAgentById(agentId)(agentStoreState) : undefined;
   // The responding agent's chat config — the transient target's own row when
@@ -330,7 +328,7 @@ export const contextEngineeringDetailed = async ({
       },
       agentId,
       disabledPluginIds,
-      discoverableTools: toolDiscoveryConfig?.availableTools,
+      toolDiscoveryConfig,
       // The Profile panel edits `activeAgentId` / `activeGroupId`, not the
       // builder agent that is answering.
       editingAgentId: tools?.includes(AgentBuilderIdentifier)
@@ -445,7 +443,7 @@ export const contextEngineeringDetailed = async ({
       // Selected skills/tools from user for this request
       selectedSkills: initialContext?.selectedSkills,
       selectedTools: initialContext?.selectedTools,
-      toolDiscoveryConfig,
+      toolDiscoveryConfig: facts.toolDiscoveryConfig,
     },
     // Placeholders resolved by the shared rules (credentials, connectors,
     // sandbox files, agent / topic identity) plus the browser's own lazy

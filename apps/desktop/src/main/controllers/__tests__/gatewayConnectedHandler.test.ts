@@ -81,6 +81,26 @@ describe('createGatewayConnectedHandler', () => {
     );
   });
 
+  it('registers the secret identity under a workspace share’s own device id, not the personal one', async () => {
+    const registerWorkspaceSecretIdentity = vi.fn(async () => {});
+    const handler = createGatewayConnectedHandler({
+      getServerAuth: async () => ({ serverUrl: 'https://s.test', token: 't' }),
+      gateway,
+      logger: { warn: vi.fn() },
+      heterogeneousAgentCtr: agentCtr(),
+      registerWorkspaceSecretIdentity,
+    });
+
+    await handler({ deviceId: 'dev-personal' });
+    expect(registerWorkspaceSecretIdentity).not.toHaveBeenCalled();
+
+    await handler({ deviceId: 'dev-ws', workspaceId: 'ws-1' });
+    expect(registerWorkspaceSecretIdentity).toHaveBeenCalledWith(
+      { serverUrl: 'https://s.test', token: 't' },
+      { deviceId: 'dev-ws', workspaceId: 'ws-1' },
+    );
+  });
+
   it('stops reporting to a workspace share once it is unenrolled', async () => {
     vi.useFakeTimers();
     let enrolled = true;
@@ -100,6 +120,26 @@ describe('createGatewayConnectedHandler', () => {
     vi.useRealTimers();
 
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('stops the runs a quit or crash left unsettled on every connection', async () => {
+    const sweepOrphanRuns = vi.fn().mockRejectedValue(new Error('offline'));
+    const logger = { warn: vi.fn() };
+    const handler = createGatewayConnectedHandler({
+      getServerAuth: async () => ({ serverUrl: 'https://s.test', token: 't' }),
+      gateway,
+      logger,
+      heterogeneousAgentCtr: agentCtr(),
+      sweepOrphanRuns,
+    });
+
+    await handler({ deviceId: 'dev-1' });
+    await handler({ deviceId: 'dev-ws', workspaceId: 'ws-1' });
+
+    expect(sweepOrphanRuns).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() =>
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('offline')),
+    );
   });
 
   it('calls nothing while the desktop is signed out', async () => {

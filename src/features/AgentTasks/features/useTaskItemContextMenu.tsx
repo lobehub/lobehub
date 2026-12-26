@@ -15,7 +15,8 @@ import {
   BarChart3Icon,
   CircleDashedIcon,
   CopyIcon,
-  LinkIcon,
+  HashIcon,
+  Link2Icon,
   PlayIcon,
   Trash2Icon,
 } from 'lucide-react';
@@ -32,12 +33,13 @@ import type { NativeContextMenuItem } from '@/libs/contextMenu/types';
 import { useAgentStore } from '@/store/agent';
 import { builtinAgentSelectors } from '@/store/agent/selectors';
 import { useTaskStore } from '@/store/task';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 import { taskDetailPath } from '../shared/taskDetailPath';
 import { getArchiveErrorKey } from './archiveErrorKey';
 import { renderMenuExtra } from './menuExtra';
 import { PRIORITY_META } from './TaskPriorityTag';
-import { STATUS_META, USER_SELECTABLE_STATUSES } from './taskStatusMeta';
+import { getTaskStatusMeta, isScheduledTask, USER_SELECTABLE_STATUSES } from './taskStatusMeta';
 import { useTaskArchiveGate } from './useTaskArchiveGate';
 import { useTaskStatusChange } from './useTaskStatusChange';
 
@@ -114,15 +116,16 @@ export const useTaskContextMenuActions = (
     const buildItems = (task: TaskContextMenuTarget): NativeContextMenuItem[] => {
       const currentStatus = task.status as TaskStatus;
       const currentPriority = task.priority ?? 0;
+      const scheduled = isScheduledTask(task);
 
       const statusChildren = USER_SELECTABLE_STATUSES.map((status, index) => {
-        const meta = STATUS_META[status];
+        const meta = getTaskStatusMeta(status, scheduled);
         const isCurrent = status === currentStatus;
         return {
           extra: renderMenuExtra(String(index + 1), isCurrent),
           icon: <Icon color={meta.color} icon={meta.icon} />,
           key: `status-${status}`,
-          label: t(`taskDetail.status.${status}`, { defaultValue: meta.label }),
+          label: t(`taskDetail.${meta.labelKey}` as never, { defaultValue: meta.label }),
           disabled: !canEditTask,
           onClick: ({ domEvent }: MenuInfo) => {
             domEvent.stopPropagation();
@@ -205,6 +208,34 @@ export const useTaskContextMenuActions = (
               },
             ];
 
+      const mobile = isMobileSurface();
+      const copyItems: NativeContextMenuItem[] = [
+        {
+          icon: <Icon icon={HashIcon} />,
+          key: 'copyId',
+          label: mobile ? t('taskList.contextMenu.copyId') : t('taskList.contextMenu.copyMenu.id'),
+          onClick: async ({ domEvent }: MenuInfo) => {
+            domEvent.stopPropagation();
+            await copyToClipboard(task.identifier);
+            toast.success(t('taskList.contextMenu.copyIdSuccess'));
+          },
+          sfSymbol: 'number',
+        },
+        {
+          icon: <Icon icon={Link2Icon} />,
+          key: 'copyLink',
+          label: mobile
+            ? t('taskList.contextMenu.copyLink')
+            : t('taskList.contextMenu.copyMenu.link'),
+          onClick: async ({ domEvent }: MenuInfo) => {
+            domEvent.stopPropagation();
+            await copyToClipboard(taskUrl);
+            toast.success(t('taskList.contextMenu.copyLinkSuccess'));
+          },
+          sfSymbol: 'link',
+        },
+      ];
+
       return [
         ...(canRunNow
           ? ([
@@ -247,28 +278,17 @@ export const useTaskContextMenuActions = (
           },
         },
         { type: 'divider' },
-        {
-          icon: <Icon icon={CopyIcon} />,
-          key: 'copyId',
-          label: t('taskList.contextMenu.copyId'),
-          onClick: async ({ domEvent }: MenuInfo) => {
-            domEvent.stopPropagation();
-            await copyToClipboard(task.identifier);
-            toast.success(t('taskList.contextMenu.copyIdSuccess'));
-          },
-          sfSymbol: 'doc.on.doc',
-        },
-        {
-          icon: <Icon icon={LinkIcon} />,
-          key: 'copyLink',
-          label: t('taskList.contextMenu.copyLink'),
-          onClick: async ({ domEvent }: MenuInfo) => {
-            domEvent.stopPropagation();
-            await copyToClipboard(taskUrl);
-            toast.success(t('taskList.contextMenu.copyLinkSuccess'));
-          },
-          sfSymbol: 'doc.on.doc',
-        },
+        ...(mobile
+          ? copyItems
+          : [
+              {
+                children: copyItems,
+                icon: <Icon icon={CopyIcon} />,
+                key: 'copy',
+                label: t('copy', { ns: 'common' }),
+                sfSymbol: 'doc.on.doc' as const,
+              },
+            ]),
         ...archiveItems,
         { type: 'divider' },
         {

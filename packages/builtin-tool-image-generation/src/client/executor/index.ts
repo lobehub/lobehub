@@ -6,6 +6,7 @@ import type {
 import { BaseExecutor } from '@lobechat/types';
 import type { AiModelForSelect, AiProviderModelListItem, ModelParamsSchema } from 'model-bank';
 
+import { isBusinessRoutedImageModel } from '@/business/client/isBusinessRoutedImageModel';
 import { aiModelService } from '@/services/aiModel';
 import { aiProviderService } from '@/services/aiProvider';
 import { generationService } from '@/services/generation';
@@ -68,6 +69,7 @@ const createClientImageGenerationRuntime = (topicVisibility?: 'private' | 'publi
         generationId,
       };
     },
+    isServerRoutedModel: isBusinessRoutedImageModel,
     listImageModels: async ({ provider, limit }) => {
       const storeProviders = aiProviderSelectors.enabledImageModelList(getAiInfraStoreState());
       const filteredStoreProviders = provider
@@ -158,11 +160,12 @@ class ImageGenerationExecutor extends BaseExecutor<typeof ImageGenerationApiName
           ? { body: output.error, message: errorMessage ?? content, type: 'PluginServerError' }
           : undefined,
         state: output.state,
+        ...(output.stop && { stop: true }),
         success: false,
       };
     }
 
-    return { content, state: output.state, success: true };
+    return { content, state: output.state, ...(output.stop && { stop: true }), success: true };
   }
 
   listImageModels = async (params: ListImageModelsParams): Promise<BuiltinToolResult> =>

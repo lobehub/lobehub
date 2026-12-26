@@ -95,6 +95,8 @@ export interface RedactorOptions {
   env?: NodeJS.ProcessEnv;
   /** Replace the home directory with `~` (paths carry the account name). */
   homeDir?: string | null;
+  /** Names of the rules to apply; every rule when absent. */
+  only?: ReadonlySet<string>;
 }
 
 export const createRedactor = (options: RedactorOptions = {}): Redactor => {
@@ -139,13 +141,15 @@ export const createRedactor = (options: RedactorOptions = {}): Redactor => {
   // value can also occur earlier in the match (`password=pass` holds "pass" in
   // its field name), so searching for its text would mask the wrong span and
   // publish the secret. The `d` flag records where each group matched.
-  const compiled = rules.map((rule) => ({
-    ...rule,
-    pattern:
-      rule.group && !rule.pattern.hasIndices
-        ? new RegExp(rule.pattern.source, `${rule.pattern.flags}d`)
-        : rule.pattern,
-  }));
+  const compiled = rules
+    .filter((rule) => options.only?.has(rule.name) ?? true)
+    .map((rule) => ({
+      ...rule,
+      pattern:
+        rule.group && !rule.pattern.hasIndices
+          ? new RegExp(rule.pattern.source, `${rule.pattern.flags}d`)
+          : rule.pattern,
+    }));
 
   return {
     find: (text) => {

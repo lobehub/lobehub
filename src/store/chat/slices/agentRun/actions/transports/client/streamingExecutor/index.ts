@@ -184,7 +184,7 @@ export class StreamingExecutorActionImpl {
     const groupId = operation?.context.groupId;
 
     // Resolve agent config with builtin agent runtime config merged
-    // This ensures runtime plugins (e.g., 'lobe-agent-builder' for Agent Builder) are included
+    // This ensures runtime plugins (e.g., 'builtin-agent-builder' for Agent Builder) are included
     // - isSubAgent: filters out lobe-agent tool to prevent nested sub-agent creation
     // - disableTools: clears all plugins for broadcast scenarios
     const agentConfig = resolveClientRunConfig({
@@ -254,6 +254,13 @@ export class StreamingExecutorActionImpl {
 
     // Generate tools using ToolsEngine (centralized here, passed to chatService via agentConfig)
     // When disableTools is true (broadcast mode), skipDefaultTools prevents default tools from being added
+    // Match ClientContextBuilder: only a group member replaces the parent for prompt knowledge.
+    const knowledgeAgentId = groupId && paramSubAgentId ? paramSubAgentId : agentId;
+    const agentState = getAgentStoreState();
+    const knowledgeFiles = knowledgeAgentId
+      ? agentSelectors.getAgentConfigById(knowledgeAgentId)(agentState)?.files
+      : undefined;
+    const canHydrate = knowledgeAgentId === agentState.activeAgentId;
     const toolsEngine = createAgentToolsEngine(
       { model: agentConfigData.model, provider: agentConfigData.provider! },
       // Use `mergedToolIds` (not `effectivePluginIds`) so the enable rules cover
@@ -270,7 +277,7 @@ export class StreamingExecutorActionImpl {
       {
         hasOversizedFiles:
           hasPreviewableFiles(messages) ||
-          agentSelectors.currentAgentFiles(getAgentStoreState()).some(mayNeedKnowledgeFileRead),
+          !!knowledgeFiles?.some((file) => mayNeedKnowledgeFileRead(file, canHydrate)),
         runAgent: { ...runAgent, connectors },
         ...(topicId && { topicId }),
         uninstalledBuiltinTools,

@@ -40,6 +40,8 @@ export default {
     'This run reached its tool-call limit. Break the task into smaller steps, or ask the agent owner to adjust the tool-call limit.',
   HarnessJsonParseError:
     'An internal payload could not be read back, so this operation stopped. Retrying the same request will hit the same failure — please start a new message; if it persists, contact support.',
+  HeteroAgentRuntimeError:
+    'The agent stopped because of an error. Expand the details below to see the cause, or try again.',
   InputFileTooLarge:
     'An attached file is too large for this model. Remove it or use a smaller file, then try again.',
   InsufficientQuota:
@@ -73,6 +75,8 @@ export default {
     'The model provider returned an empty response. This request cost ${{credits}}. Retrying may incur a similar cost, or you can switch models.',
   ModelRefusal:
     'The model declined to answer this request. Try rephrasing it or choose another model.',
+  ModelOutputLimitReached:
+    'The model used up its output limit on thinking and stopped before writing an answer. Retrying as is will likely stop the same way and use the same tokens again. Try a lower reasoning effort or split the work into smaller requests. If you set an output limit for this agent, you can also raise it.',
   ModelNotFound:
     'Sorry, the requested model could not be found. It may not exist or you may not have the necessary access permissions. Please try again after changing the API key or adjusting your access permissions.',
   NoAvailableChannel:

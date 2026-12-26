@@ -8,15 +8,19 @@ const PARSE_FAILED = 'The file is attached but its contents could not be extract
 const STILL_PROCESSING =
   'The file is attached but is still being processed; its contents are not available for this message.';
 
-type Settlement = 'aborted' | 'failed' | 'ready';
+type Settlement = 'aborted' | 'busy' | 'failed' | 'ready';
 type WaitResult = Settlement | 'timeout';
 type Waiters = Set<(result: Settlement) => void>;
 interface PendingParse {
   agentIds: Set<string>;
+  deadline: number;
   waiters: Waiters;
 }
 
-const waitForParse = (waiters: Waiters, signal?: AbortSignal): Promise<WaitResult> =>
+const waitForParse = (
+  { deadline, waiters }: PendingParse,
+  signal?: AbortSignal,
+): Promise<WaitResult> =>
   new Promise((resolve) => {
     const finish = (result: WaitResult) => {
       clearTimeout(timeout);
@@ -25,7 +29,9 @@ const waitForParse = (waiters: Waiters, signal?: AbortSignal): Promise<WaitResul
       resolve(result);
     };
     const onAbort = () => finish('aborted');
-    const timeout = setTimeout(() => finish('timeout'), WAIT_MS);
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return resolve('timeout');
+    const timeout = setTimeout(() => finish('timeout'), remaining);
 
     waiters.add(finish);
     signal?.addEventListener('abort', onAbort, { once: true });
@@ -44,6 +50,12 @@ export class KnowledgeFileHydration {
       originalCharCount?: number,
     ) => void,
   ) {}
+
+  readError(fileId: string) {
+    const key = JSON.stringify([getCacheScope(), fileId]);
+    if (this.#pending.has(key)) return STILL_PROCESSING;
+    if ((this.#retryAt.get(key) ?? 0) > Date.now()) return PARSE_FAILED;
+  }
 
   async hydrate(
     agentId: string,
@@ -65,9 +77,9 @@ export class KnowledgeFileHydration {
 
         const pending = this.#pending.get(key) ?? this.#startParse(key, fileId, scope);
         pending.agentIds.add(agentId);
-        const result = await waitForParse(pending.waiters, signal);
+        const result = await waitForParse(pending, signal);
         if (result === 'failed') errors.set(fileId, PARSE_FAILED);
-        if (result === 'timeout') errors.set(fileId, STILL_PROCESSING);
+        if (result === 'timeout' || result === 'busy') errors.set(fileId, STILL_PROCESSING);
       }),
     );
 
@@ -75,7 +87,11 @@ export class KnowledgeFileHydration {
   }
 
   #startParse(key: string, fileId: string, scope: string): PendingParse {
-    const pending: PendingParse = { agentIds: new Set(), waiters: new Set() };
+    const pending: PendingParse = {
+      agentIds: new Set(),
+      deadline: Date.now() + WAIT_MS,
+      waiters: new Set(),
+    };
     this.#pending.set(key, pending);
 
     const settle = (result: Settlement) => {
@@ -84,7 +100,7 @@ export class KnowledgeFileHydration {
     };
 
     // The request outlives individual sends; a late result can warm the cache.
-    void ragService.parseFileContent(fileId).then(
+    void ragService.parseKnowledgeFile(fileId).then(
       (document) => {
         const currentScope = getCacheScope() === scope;
         settle(currentScope ? 'ready' : 'aborted');
@@ -101,6 +117,10 @@ export class KnowledgeFileHydration {
         }
       },
       (error: unknown) => {
+        if (isTrpcErrorCode(error, 'TOO_MANY_REQUESTS')) {
+          settle('busy');
+          return;
+        }
         const denied =
           isTrpcErrorCode(error, 'FORBIDDEN') || isTrpcErrorCode(error, 'UNAUTHORIZED');
         this.#retryAt.set(key, denied ? Infinity : Date.now() + RETRY_AFTER_MS);

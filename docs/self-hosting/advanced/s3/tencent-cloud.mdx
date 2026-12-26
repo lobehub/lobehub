@@ -62,3 +62,25 @@ We need to configure S3 storage service for file storage in the server-side data
 
 - Consider setting up CDN acceleration for improved access speed and reduced costs.
 - Use role management when creating API keys for enhanced security.
+
+## Clean up files a failed deletion left behind
+
+Before the fix for [#14927](https://github.com/lobehub/lobehub/issues/14927), COS rejected batch deletions with `InvalidRequest: Missing required header for this request: Content-MD5`. The file records were removed but the objects stayed in the bucket. Upgrading stops new leftovers; to remove the existing ones, run the cleanup bundled in the image from that release on:
+
+1. List what would be deleted. Nothing is removed in this step:
+
+   ```bash
+   docker exec lobehub /bin/node /app/s3-orphan-cleanup.cjs
+   ```
+
+   Each line is `key<TAB>bytes<TAB>last modified`, followed by a summary with the count and total size.
+
+2. After reviewing the list, delete them:
+
+   ```bash
+   docker exec lobehub /bin/node /app/s3-orphan-cleanup.cjs --apply --yes
+   ```
+
+   The summary reports `deleted`, and lists any keys the bucket refused under `failed`; the command then exits with status 1.
+
+The cleanup reads `DATABASE_URL` and the `S3_*` variables of the container. It only considers uploads under `NEXT_PUBLIC_S3_FILE_PATH` (`files/<hour>/<uuid>.<ext>`) that are older than 24 hours (change with `--min-age-hours`) and that no file, deduplicated file or upload in progress still uses. Generated images, tool output and other objects in the bucket are never touched. It works the same with any S3-compatible storage.

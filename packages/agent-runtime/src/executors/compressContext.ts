@@ -203,6 +203,12 @@ export const compressContext =
   async (instruction, state) => {
     const { payload } = instruction as Extract<AgentInstruction, { type: 'compress_context' }>;
     const { messages, currentTokenCount, keepRecentTokens = 0 } = payload;
+    // The caller names the assistant this turn continues from. Every skip
+    // below must return it: dropping it persisted the next step with a NULL
+    // parent, and the reader then rendered each step as its own one-step
+    // group instead of one folded turn.
+    const instructionParentId =
+      payload.parentMessageId ?? messages.findLast((message) => message.role === 'assistant')?.id;
     const { operation, transports } = host;
     const { operationId, stepIndex, userId } = operation;
     const events: AgentEvent[] = [];
@@ -256,7 +262,7 @@ export const compressContext =
     });
 
     if (!topicId || !agentId || !compression || !llm) {
-      return skippedResult();
+      return skippedResult(instructionParentId);
     }
 
     dispatchLifecycle(
@@ -331,7 +337,7 @@ export const compressContext =
         (messageIds.length === 0 && sourceGroupIds.length === 0) ||
         messagesToCompress.length === 0
       ) {
-        return skippedResult();
+        return skippedResult(instructionParentId);
       }
 
       const latestAssistantMessage = dbMessages.findLast((message) => message.role === 'assistant');
@@ -596,6 +602,6 @@ export const compressContext =
 
       events.push({ error, type: 'compression_error' });
 
-      return skippedResult();
+      return skippedResult(instructionParentId);
     }
   };

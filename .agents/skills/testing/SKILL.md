@@ -31,18 +31,18 @@ cd packages/database && TEST_SERVER_DB=1 bunx vitest run --silent='passed-only' 
 
 ## Test Categories
 
-| Category | Location                    | Config                          |
-| -------- | --------------------------- | ------------------------------- |
-| Webapp   | `src/**/*.test.ts(x)`       | `vitest.config.ts`              |
-| Packages | `packages/*/**/*.test.ts`   | `packages/*/vitest.config.ts`   |
-| Desktop  | `apps/desktop/**/*.test.ts` | `apps/desktop/vitest.config.ts` |
+| Category | Location                    | Config                           |
+| -------- | --------------------------- | -------------------------------- |
+| Webapp   | `src/**/*.test.ts(x)`       | `vitest.config.mts`              |
+| Packages | `packages/*/**/*.test.ts`   | `packages/*/vitest.config.mts`   |
+| Desktop  | `apps/desktop/**/*.test.ts` | `apps/desktop/vitest.config.mts` |
 
 ## Core Principles
 
 1. **Prefer `vi.spyOn` over `vi.mock`** - More targeted, easier to maintain. The root Vitest configs do not restore mocks automatically; restore spies in test cleanup with `vi.restoreAllMocks()`.
 2. **Test behavior, not implementation details**
    - Keep native `node:test` CI checks under `.github/scripts/`, outside the app Vitest discovery paths. When mixing test runners, verify both the intended runner and the owning Vitest project's file discovery before pushing.
-   - The root Vitest config excludes every dot directory (`**/.*/**`), so a test beside a route in `src/app/(backend)/.well-known/…` is never collected and `bun run check` reports `tests 0 passed` instead of failing. Put such a test next to the logic it covers (e.g. `src/libs/oidc-provider/*-route.test.ts`) and import the route through its `@/app/…` alias.
+   - The root Vitest config excludes every dot directory (`**/.*/**`), so a test placed inside any dot directory is never collected and `bun run check` reports `tests 0 passed` instead of failing. Put such a test next to the logic it covers in a non-dot directory instead.
 3. **Regression tests for bug fixes** - Include a regression test that fails without the fix and passes with it; write the failing test first when the failure is easy to reproduce. **Skip** pure style/CSS fixes (selector, hover, mask, spacing, color) when the only practical assertion would be source-string matching on the stylesheet — that is not a regression test worth shipping.
 4. **No new component tests** - Only update existing React component tests. Complex logic should be extracted into hooks and tested there instead
 

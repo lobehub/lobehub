@@ -77,7 +77,7 @@ describe('knowledge file readiness', () => {
       .mockResolvedValue({ messages: [], metadata: {} });
     vi.spyOn(chatService, 'getChatCompletion').mockResolvedValue(new Response(''));
     const parseSpy = vi
-      .spyOn(ragService, 'parseFileContent')
+      .spyOn(ragService, 'parseKnowledgeFile')
       .mockResolvedValue({ content: 'Project setup steps' } as any);
     useAgentStore.setState({
       activeAgentId: 'agent-1',
@@ -135,7 +135,7 @@ describe('knowledge file readiness', () => {
     vi.spyOn(chatService, 'getChatCompletion').mockResolvedValue(new Response(''));
 
     let releaseParse: (value: { content: string }) => void = () => {};
-    const parseSpy = vi.spyOn(ragService, 'parseFileContent').mockReturnValue(
+    const parseSpy = vi.spyOn(ragService, 'parseKnowledgeFile').mockReturnValue(
       new Promise<{ content: string }>((resolve) => {
         releaseParse = resolve;
       }) as any,
@@ -186,7 +186,7 @@ describe('knowledge file readiness', () => {
       .spyOn(mechaModule, 'contextEngineeringDetailed')
       .mockResolvedValue({ messages: [], metadata: {} });
     vi.spyOn(chatService, 'getChatCompletion').mockResolvedValue(new Response(''));
-    vi.spyOn(ragService, 'parseFileContent').mockReturnValue(
+    vi.spyOn(ragService, 'parseKnowledgeFile').mockReturnValue(
       new Promise<{ content: string }>(() => {}) as any,
     );
     useAgentStore.setState({
@@ -225,9 +225,40 @@ describe('knowledge file readiness', () => {
     await pending;
   });
 
+  it('never injects another agent’s files when navigation occurs during parsing', async () => {
+    type Document = Awaited<ReturnType<typeof ragService.parseKnowledgeFile>>;
+    const parse = Promise.withResolvers<Document>();
+    const parser = vi.spyOn(ragService, 'parseKnowledgeFile').mockReturnValue(parse.promise);
+    const create = vi.spyOn(chatService, 'getChatCompletion').mockResolvedValue(new Response(''));
+    useAgentStore.setState({
+      activeAgentId: 'agent-a',
+      agentMap: {
+        'agent-a': { files: [{ enabled: true, id: 'a-file', name: 'a.md', type: 'text/plain' }] },
+        'agent-b': {
+          files: [{ enabled: true, id: 'b-file', name: 'b.md', content: 'private-b-body' }],
+        },
+      } as any,
+    });
+
+    const pending = chatService.createAssistantMessage({
+      agentId: 'agent-a',
+      messages: [{ content: 'Hello', role: 'user' }] as UIChatMessage[],
+      resolvedAgentConfig: createMockResolvedConfig(),
+    });
+    await vi.waitFor(() => expect(parser).toHaveBeenCalledWith('a-file'));
+    useAgentStore.setState({ activeAgentId: 'agent-b' });
+    parse.resolve({ content: 'target-a-body' } as Document);
+    await pending;
+
+    const prompt = JSON.stringify(create.mock.calls[0][0].messages);
+    expect(prompt).toContain('target-a-body');
+    expect(prompt).not.toContain('private-b-body');
+    expect(prompt).not.toContain('b-file');
+  });
+
   it('passes the per-send failure marker into the actual prompt', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.spyOn(ragService, 'parseFileContent').mockRejectedValue(new Error('unsupported format'));
+    vi.spyOn(ragService, 'parseKnowledgeFile').mockRejectedValue(new Error('unsupported format'));
     const create = vi.spyOn(chatService, 'getChatCompletion').mockResolvedValue(new Response(''));
     const context = vi.spyOn(mechaModule, 'contextEngineeringDetailed');
     useAgentStore.setState({

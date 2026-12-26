@@ -2,10 +2,8 @@
 
 import { LINEAR_TOOL_NAMES } from '@lobechat/shared-tool-ui/inspectors';
 import { GitHubRender, LinearRender } from '@lobechat/shared-tool-ui/renders';
+import { ToolResult, ToolResultCode, ToolResultOutput } from '@lobechat/shared-tool-ui/tool-result';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Flexbox, Highlighter, Text } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
 import type { ComponentType } from 'react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -23,10 +21,6 @@ import {
   getMcpServer,
   getMcpToolName,
 } from './mcpToolUtils';
-
-const styles = stylex.create({
-  sectionLabel: { marginBlockEnd: '4px', fontSize: '12px', color: cssVar.colorTextSecondary },
-});
 
 const LINEAR_TOOL_NAME_SET = new Set<string>([...LINEAR_TOOL_NAMES, 'fetch', 'search']);
 const SharedLinearRender = LinearRender as ComponentType<
@@ -90,59 +84,27 @@ const McpToolRender = memo<BuiltinRenderProps<CodexMcpToolArgs, CodexMcpToolStat
     if (!input && !output && !error) return null;
 
     return (
-      <Flexbox gap={12}>
+      <ToolResult>
         {input && (
-          <div>
-            <Text className={stylex.props(styles.sectionLabel).className}>
-              {t('builtins.codex.mcpTool.input', { defaultValue: 'Input' })}
-            </Text>
-            <Highlighter
-              wrap
-              language={input.language}
-              showLanguage={input.language !== 'text'}
-              style={{ maxHeight: 220, overflow: 'auto', paddingInline: 8 }}
-              variant={'outlined'}
-            >
-              {input.text}
-            </Highlighter>
-          </div>
+          <ToolResultCode label={t('builtins.codex.mcpTool.input')} language={input.language}>
+            {input.text}
+          </ToolResultCode>
         )}
         {output && (
-          <div>
-            <Text className={stylex.props(styles.sectionLabel).className}>
-              {t('builtins.codex.mcpTool.result', { defaultValue: 'Result' })}
-            </Text>
-            <Highlighter
-              wrap
-              language={output.language}
-              showLanguage={output.language !== 'text'}
-              style={{ maxHeight: 360, overflow: 'auto', paddingInline: 8 }}
-              variant={'filled'}
-            >
-              {output.text}
-            </Highlighter>
-          </div>
+          <ToolResultCode
+            label={t('builtins.codex.mcpTool.result')}
+            language={output.language}
+            maxHeight={400}
+          >
+            {output.text}
+          </ToolResultCode>
         )}
         {error && (
-          <div>
-            <Text
-              className={stylex.props(styles.sectionLabel).className}
-              style={{ color: cssVar.colorError }}
-            >
-              {t('builtins.codex.mcpTool.error', { defaultValue: 'Error' })}
-            </Text>
-            <Highlighter
-              wrap
-              language={'text'}
-              showLanguage={false}
-              style={{ maxHeight: 220, overflow: 'auto', paddingInline: 8 }}
-              variant={'filled'}
-            >
-              {error}
-            </Highlighter>
-          </div>
+          <ToolResultOutput error label={t('builtins.codex.mcpTool.error')}>
+            {error}
+          </ToolResultOutput>
         )}
-      </Flexbox>
+      </ToolResult>
     );
   },
 );

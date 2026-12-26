@@ -11,6 +11,7 @@ import { restoreConnector } from '@/store/tool/slices/connector/replaceConnector
 import CustomConnectorModal from './index';
 import { saveOAuthConnectorEdit } from './oauthEdit';
 
+const REDIRECT_URI = vi.hoisted(() => 'https://id.example.com/connector/callback');
 const mocks = vi.hoisted(() => ({
   devModal: undefined as
     | undefined
@@ -20,6 +21,7 @@ const mocks = vi.hoisted(() => ({
           value: LobeToolCustomPlugin,
           ctx?: { oauthPopup?: Window | null },
         ) => Promise<void>;
+        oauthRedirectUri?: string;
       },
   state: {
     connector: undefined as unknown,
@@ -67,6 +69,9 @@ vi.mock('@/store/tool/slices/connector/replaceConnector', () => ({
   restoreConnector: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('@/utils/connectorOAuth', () => ({ waitForConnectorOAuth: vi.fn() }));
+vi.mock('./useConnectorRedirectUri', () => ({
+  useConnectorRedirectUri: () => REDIRECT_URI,
+}));
 vi.mock('./oauthEdit', () => ({ saveOAuthConnectorEdit: vi.fn() }));
 
 /**
@@ -251,6 +256,7 @@ describe('CustomConnectorModal edit save', () => {
         mcp: { args: ['--port', '1'], command: ' uvx ', env: { API_KEY: 'new' }, type: 'stdio' },
       },
       identifier: 'my-mcp',
+      type: 'customPlugin',
     });
 
     expect(mocks.state.updateConnector).toHaveBeenCalledWith(
@@ -278,6 +284,7 @@ describe('CustomConnectorModal edit save', () => {
     await mocks.devModal!.onSave!({
       customParams: { mcp: { type: 'http', url: 'https://new.example.com' } },
       identifier: 'my-mcp',
+      type: 'customPlugin',
     });
 
     expect(mocks.state.updateConnector).toHaveBeenCalledWith(
@@ -304,6 +311,7 @@ describe('CustomConnectorModal edit save', () => {
       mocks.devModal!.onSave!({
         customParams: { mcp: { command: 'not-a-command', type: 'stdio' } },
         identifier: 'my-mcp',
+        type: 'customPlugin',
       }),
     ).rejects.toBe(failure);
 
@@ -333,8 +341,9 @@ describe('CustomConnectorModal edit save', () => {
           mcp: { auth: { type: 'oauth2' }, type: 'http', url: 'https://new.example.com' },
         },
         identifier: 'my-mcp',
+        type: 'customPlugin',
       },
-      { oauthPopup: popup },
+      { oauthPopup: popup as unknown as Window },
     );
 
     expect(saveOAuthConnectorEdit).toHaveBeenCalledWith(
@@ -561,5 +570,27 @@ describe('CustomConnectorModal create visibility', () => {
         name: '团队文档 MCP',
       }),
     );
+  });
+
+  it('stores the redirect URI it shows with a client ID the user enters', async () => {
+    mocks.state.createConnector.mockResolvedValue('c1');
+    render(<CustomConnectorModal open onClose={() => {}} />);
+    expect(mocks.devModal!.oauthRedirectUri).toBe(REDIRECT_URI);
+    const save = (auth: object) =>
+      mocks.devModal!.onSave!({
+        customParams: { mcp: { auth, type: 'http', url: 'https://mcp.example' } },
+        identifier: 'team-docs',
+        type: 'customPlugin',
+      } as LobeToolCustomPlugin);
+
+    await save({ clientId: 'mine', type: 'oauth2' });
+    expect(mocks.state.createConnector.mock.lastCall![0].oidcConfig).toMatchObject({
+      clientId: 'mine',
+      redirectUri: REDIRECT_URI,
+    });
+
+    // The server registers a client itself, and decides with which address.
+    await save({ type: 'oauth2' });
+    expect(mocks.state.createConnector.mock.lastCall![0].oidcConfig.redirectUri).toBeUndefined();
   });
 });

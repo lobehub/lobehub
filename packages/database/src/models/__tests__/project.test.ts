@@ -33,11 +33,16 @@ const userId = 'project-model-user';
 const otherUserId = 'project-model-other-user';
 let projectIdentifierSequence = 0;
 
-const createProject = (repo: ProjectRepository, input: Omit<CreateProjectInput, 'identifier'>) =>
-  repo.create({
+const createProject = async (
+  repo: ProjectRepository,
+  input: Omit<CreateProjectInput, 'identifier'>,
+) => {
+  const project = await repo.create({
     ...input,
     identifier: `P${String(++projectIdentifierSequence).padStart(5, '0')}`,
   });
+  return { ...project, coordinatorAgentId: project.coordinatorAgentId! };
+};
 
 describe('ProjectModel', () => {
   const model = new ProjectModel(serverDB, userId);

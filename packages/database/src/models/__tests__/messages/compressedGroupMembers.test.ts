@@ -448,7 +448,7 @@ describe('MessageModel.query compression group member cap', () => {
         const user = {
           ...record('u', 'user', null),
           ...(hasSelection && {
-            toolSelection: { agentId: null, selectedToolIds: ['lobe-calculator'] },
+            toolSelection: { agentId: null, selectedToolIds: ['builtin-calculator'] },
           }),
         };
         const plan = planMessageGroupHydration(

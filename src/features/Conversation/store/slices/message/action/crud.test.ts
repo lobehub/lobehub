@@ -939,6 +939,49 @@ describe('Message CRUD Actions', () => {
       expect(updateFinished).toBe(true);
     });
 
+    it.each([
+      ['the server refuses it', async () => ({ success: false })],
+      [
+        'the request fails',
+        async () => {
+          throw new Error('offline');
+        },
+      ],
+    ])('restores the saved arguments and lets a retry save when %s', async (_, failure) => {
+      const save = vi
+        .spyOn(messageServiceModule.messageService, 'updateToolArguments')
+        .mockImplementationOnce(failure as any)
+        .mockResolvedValue({ success: true } as any);
+      const store = createTestStore();
+      act(() => {
+        store.getState().internal_dispatchMessage(assistantMessage());
+        store.getState().internal_dispatchMessage(assistantTool());
+        store.getState().internal_dispatchMessage(toolMessage());
+      });
+      const storedArguments = () =>
+        store.getState().dbMessages.find((m) => m.id === 'tool-msg-1')?.plugin?.arguments;
+      const before = storedArguments();
+      const update = () =>
+        store.getState().updatePluginArguments('tool-call-1', { key: 'new' }, true);
+
+      await expect(update()).rejects.toThrow();
+      expect(storedArguments()).toBe(before);
+
+      await update();
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(storedArguments()).toBe('{"key":"new"}');
+    });
+
+    it('rejects when the tool call is no longer loaded, so an approval cannot go on', async () => {
+      const save = vi.spyOn(messageServiceModule.messageService, 'updateToolArguments');
+      const store = createTestStore();
+
+      await expect(
+        store.getState().updatePluginArguments('tool-call-1', { key: 'new' }, true),
+      ).rejects.toThrow('tool-call-1');
+      expect(save).not.toHaveBeenCalled();
+    });
+
     it('should skip update if value is equal', async () => {
       const updateToolArgsSpy = vi.spyOn(
         messageServiceModule.messageService,

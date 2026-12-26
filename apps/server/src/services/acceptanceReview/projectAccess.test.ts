@@ -8,8 +8,8 @@ import { TRPCError } from '@trpc/server';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { ProjectModel } from '@/database/models/project';
 import { ProjectMemberModel } from '@/database/models/projectReview';
+import { ProjectRepository } from '@/database/repositories/project';
 import {
   cleanupTestUser,
   createTestUser,
@@ -56,7 +56,7 @@ describe('site review access', () => {
       { role: 'viewer', userId: viewerId, workspaceId },
     ]);
 
-    const project = await new ProjectModel(db, ownerId, workspaceId).create({
+    const project = await new ProjectRepository(db, ownerId, workspaceId).create({
       identifier: 'SITE',
       name: 'Fieldnotes site',
     });
@@ -174,6 +174,20 @@ describe('site review access', () => {
     expect(await resolveProjectReviewRole(db, teammateId, project)).toBe('admin');
     expect(await resolveProjectReviewRole(db, viewerId, project)).toBe('viewer');
     expect(await resolveProjectReviewRole(db, strangerId, project)).toBeNull();
+  });
+
+  it('gives nobody but the creator a role on a private project', async () => {
+    await db.update(projects).set({ visibility: 'private' }).where(eq(projects.id, projectId));
+    const [project] = await db.select().from(projects).where(eq(projects.id, projectId));
+    await add(teammateId, 'admin');
+
+    expect(await resolveProjectReviewRole(db, ownerId, project)).toBe('admin');
+    expect(await resolveProjectReviewRole(db, teammateId, project)).toBeNull();
+    expect(await resolveProjectReviewRole(db, viewerId, project)).toBeNull();
+    await notFound(teammateId);
+    expect(await resolveAcceptanceCommentAccess(db, ownerId, siteAcceptanceId)).toMatchObject({
+      canComment: true,
+    });
   });
 
   it('opens a project delivery filed outside the workspace to whoever may discuss it', async () => {

@@ -1,13 +1,12 @@
 import { TRACING_SCENARIOS } from '@lobechat/const';
 import type { TracingOptions } from '@lobechat/llm-generation-tracing';
-import { getErrorCodeSpec } from '@lobechat/model-runtime';
 import {
   chainTopicAutoSummary,
   TOPIC_AUTO_SUMMARY_JSON_SCHEMA,
   TOPIC_AUTO_SUMMARY_PROMPT_VERSION,
 } from '@lobechat/prompts';
 import type { SystemAgentItem, UserSystemAgentConfig } from '@lobechat/types';
-import { AgentRuntimeErrorType, ChatErrorType, RequestTrigger } from '@lobechat/types';
+import { AgentRuntimeErrorType, RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 import { and, desc, eq } from 'drizzle-orm';
 
@@ -21,6 +20,8 @@ import { notTrashed } from '@/database/utils/softDelete';
 import { AiGenerationService } from '@/server/services/aiGeneration';
 import { resolveSystemAgentModelConfig } from '@/server/services/systemAgent/modelConfig';
 
+import { classifyTopicSummaryFailure, type TopicSummaryFailure } from './failure';
+
 const log = debug('lobe-server:service:topic-auto-summary');
 
 const MAX_MESSAGES = 80;
@@ -31,13 +32,13 @@ const MAX_TRANSCRIPT_CHARS = 60_000;
 type SkipReason = 'disabled' | 'empty' | 'stale';
 
 export interface TopicAutoSummaryResult {
-  reason?: SkipReason | 'invalid-output' | 'no-executor' | 'provider-rejected';
+  reason?: SkipReason | 'deferred' | 'invalid-output' | 'no-executor' | 'provider-rejected';
   summarized: boolean;
 }
 
 export interface TopicAnalysisOutcome {
   analyzed: boolean;
-  reason?: SkipReason | 'invalid-output' | 'no-executor' | 'provider-rejected';
+  reason?: SkipReason | 'deferred' | 'invalid-output' | 'no-executor' | 'provider-rejected';
 }
 
 interface TopicContext {
@@ -47,38 +48,39 @@ interface TopicContext {
   transcript: string;
 }
 
-const errorTypeOf = (error: unknown) => (error as { errorType?: unknown })?.errorType;
-
 const isClientOnlyModelError = (error: unknown) =>
-  errorTypeOf(error) === AgentRuntimeErrorType.ClientLlmExecutorUnavailable;
+  (error as { errorType?: unknown } | null)?.errorType ===
+  AgentRuntimeErrorType.ClientLlmExecutorUnavailable;
+
+type FailureStage = 'analyze' | 'summarize';
+
+interface FailureContext {
+  model: string;
+  provider: string;
+  stage: FailureStage;
+  topicId: string;
+  userId: string;
+  workspaceId?: string;
+}
 
 /**
- * Codes outside the auth / quota / config categories that a retry cannot fix
- * either: the chosen model is gone, the local runtime is down, or the topic no
- * longer fits the model's context.
+ * One structured line per failed model call, so production logs show which
+ * topic, provider and model failed and whether the workflow will retry it.
  */
-const SETTLED_REQUEST_ERRORS = new Set<string>([
-  AgentRuntimeErrorType.ExceededContextWindow,
-  AgentRuntimeErrorType.ModelNotFound,
-  AgentRuntimeErrorType.OllamaServiceUnavailable,
-  ChatErrorType.LobeHubModelDeprecated,
-]);
-const SETTLED_CATEGORIES = new Set(['auth', 'config', 'quota']);
-
-/**
- * The user's own model setup rejected the call (invalid key, no balance or
- * budget, unknown or retired model). Retrying cannot succeed until the user
- * changes their settings. Request-shape errors stay out on purpose: they may
- * come from our own prompt or schema and must keep failing visibly.
- */
-const userSettingsRejected = (error: unknown): string | undefined => {
-  const errorType = errorTypeOf(error);
-  if (typeof errorType !== 'string') return;
-  const spec = getErrorCodeSpec(errorType);
-  if (!spec || spec.attribution !== 'user' || spec.retryable) return;
-  return SETTLED_CATEGORIES.has(spec.category) || SETTLED_REQUEST_ERRORS.has(errorType)
-    ? errorType
-    : undefined;
+const logFailure = (context: FailureContext, failure: TopicSummaryFailure) => {
+  const line = JSON.stringify({
+    errorType: failure.errorType,
+    event: `topic_auto_summary.${context.stage}_failed`,
+    message: failure.message,
+    model: context.model,
+    provider: context.provider,
+    retryable: failure.retryable,
+    status: failure.status,
+    topicId: context.topicId,
+    userId: context.userId,
+    workspaceId: context.workspaceId,
+  });
+  console.warn(`[topic-auto-summary] ${line}`);
 };
 
 export class TopicAutoSummaryService {
@@ -100,6 +102,7 @@ export class TopicAutoSummaryService {
       taskConfig: config,
       taskKey: 'topicAutoSummary',
     });
+    const failureContext = this.failureContext('summarize', topicId, model, provider);
     const ai = new AiGenerationService(this.db, this.userId, this.workspaceId);
     let output: { description?: string; summary?: string };
     try {
@@ -133,28 +136,30 @@ export class TopicAutoSummaryService {
         log('skip topic %s: %s has no executor outside a browser tab', topicId, provider);
         return { reason: 'no-executor', summarized: false };
       }
-      // Without a summary the watermark never moves, so every dispatch run would
-      // call the user's misconfigured model again for the same topic. Record the
-      // failure instead; a new message makes the topic a candidate again.
-      const rejected = userSettingsRejected(error);
-      if (rejected) {
-        console.warn(
-          `[topic-auto-summary] summary rejected by user settings: topicId=${topicId} provider=${provider} model=${model} errorType=${rejected}`,
-        );
-        await new TopicSummaryModel(this.db).markSummaryFailed({
-          lastMessageId: latest.id,
-          lastMessageUpdatedAt: latest.updatedAt,
-          reason: rejected,
-          topicId,
-        });
-        return { reason: 'provider-rejected', summarized: false };
-      }
-      throw error;
+      const failure = classifyTopicSummaryFailure(error);
+      logFailure(failureContext, failure);
+      // Throwing here would make the workflow endpoint answer 500 and have
+      // QStash replay the run, so every transient provider error became a 5xx.
+      // Return instead: the watermark stays put and the next dispatch run
+      // retries the topic. Settled failures are recorded so the dispatch stops
+      // re-queueing the topic until a new message arrives.
+      if (failure.retryable) return { reason: 'deferred', summarized: false };
+      await this.markFailed(topicId, latest, failure.errorType);
+      return {
+        reason:
+          failure.errorType === 'StructuredOutputError' ? 'invalid-output' : 'provider-rejected',
+        summarized: false,
+      };
     }
 
     const description = output.description?.trim();
     const summary = output.summary?.trim();
-    if (!description || !summary) return { reason: 'invalid-output', summarized: false };
+    if (!description || !summary) {
+      // A schema-valid but empty answer is just as final as an unparsable one.
+      logFailure(failureContext, { errorType: 'EmptySummary', retryable: false });
+      await this.markFailed(topicId, latest, 'EmptySummary');
+      return { reason: 'invalid-output', summarized: false };
+    }
 
     const updated = await new TopicSummaryModel(this.db).updateSummaryIfCurrent({
       description,
@@ -200,14 +205,16 @@ export class TopicAutoSummaryService {
       });
     } catch (error) {
       if (isClientOnlyModelError(error)) return { analyzed: false, reason: 'no-executor' };
-      const rejected = userSettingsRejected(error);
-      if (rejected) {
-        console.warn(
-          `[topic-auto-summary] analysis rejected by user settings: topicId=${topicId} provider=${provider} model=${model} errorType=${rejected}`,
-        );
-        return { analyzed: false, reason: 'provider-rejected' };
-      }
-      throw error;
+      const failure = classifyTopicSummaryFailure(error);
+      logFailure(this.failureContext('analyze', topicId, model, provider), failure);
+      if (failure.retryable) return { analyzed: false, reason: 'deferred' };
+      // The summary step already moved the watermark, so a settled analysis
+      // failure only needs to end the step without a retry.
+      return {
+        analyzed: false,
+        reason:
+          failure.errorType === 'StructuredOutputError' ? 'invalid-output' : 'provider-rejected',
+      };
     }
     if (!result) {
       log('topic %s: analysis by %s/%s returned no usable result', topicId, provider, model);
@@ -224,6 +231,29 @@ export class TopicAutoSummaryService {
     });
     return saved ? { analyzed: true } : { analyzed: false, reason: 'stale' };
   };
+
+  private failureContext = (
+    stage: FailureStage,
+    topicId: string,
+    model: string,
+    provider: string,
+  ): FailureContext => ({
+    model,
+    provider,
+    stage,
+    topicId,
+    userId: this.userId,
+    workspaceId: this.workspaceId,
+  });
+
+  /** Advance the watermark past a snapshot the model cannot summarize. */
+  private markFailed = (topicId: string, latest: TopicContext['latest'], reason: string) =>
+    new TopicSummaryModel(this.db).markSummaryFailed({
+      lastMessageId: latest.id,
+      lastMessageUpdatedAt: latest.updatedAt,
+      reason,
+      topicId,
+    });
 
   /** Shared opt-in, ownership and visitor guards, then the bounded recent transcript. */
   private loadContext = async (

@@ -34,7 +34,9 @@ describe('ServerBlobStore', () => {
     await store.resolveUrl({ id: 'file-1' });
 
     expect(FileService).toHaveBeenCalledTimes(1);
-    expect(uploadBase64).toHaveBeenCalledWith('BASE64', 'files/image.png');
+    expect(uploadBase64).toHaveBeenCalledWith('BASE64', 'files/image.png', {
+      ref: { type: 'message' },
+    });
     expect(getFileAccessUrl).toHaveBeenCalledWith({ id: 'file-1' });
   });
 

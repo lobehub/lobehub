@@ -279,4 +279,32 @@ describe('formatSearchResults', () => {
     });
     expect(result).toMatchSnapshot();
   });
+
+  it('tells results with the same name apart by path', () => {
+    const result = formatSearchResults(
+      [
+        {
+          fileId: 'file-1',
+          fileName: 'rest.md',
+          path: 'binance/rest.md',
+          relevanceScore: 0.9,
+          topChunks: [],
+        },
+      ],
+      'limits',
+      [
+        {
+          documentId: 'docs-1',
+          knowledgeBaseId: 'kb',
+          path: 'okx/rest.md',
+          relevance: 1,
+          snippet: 's',
+          title: 'rest.md',
+        },
+      ],
+    );
+
+    expect(result).toContain('name="rest.md" path="binance/rest.md" relevanceScore=');
+    expect(result).toContain('title="rest.md" path="okx/rest.md" relevance=');
+  });
 });

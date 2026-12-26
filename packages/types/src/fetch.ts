@@ -36,13 +36,37 @@ export const ChatErrorType = {
   PluginFailToTransformArguments: 'PluginFailToTransformArguments',
   UnknownChatFetchError: 'UnknownChatFetchError',
   SystemTimeNotMatchError: 'SystemTimeNotMatchError',
-  ServerAgentRuntimeError: 'ServerAgentRuntimeError',
-  DeviceGatewayNotConfigured: 'DeviceGatewayNotConfigured', // Heterogeneous agent has no reachable run device / gateway
-  ManagedDeviceEnded: 'ManagedDeviceEnded', // The managed cloud device's service ended and the device was deleted
-  ManagedDeviceFrozen: 'ManagedDeviceFrozen', // The managed cloud device's service ended and it is paused until renewed
+  ServerAgentRuntimeError: 'ServerAgentRuntimeError', // Catch-all of a run that failed before its agent started
+
+  // ******* LobeHub refused the model call for the account (Cloud) ******* //
+  OnboardingRequired: 'OnboardingRequired', // The account has not finished onboarding
+  PlanModelNotIncluded: 'PlanModelNotIncluded', // The user's plan does not include the requested model
+  UsageSecurityBlocked: 'UsageSecurityBlocked', // A usage-security rule holds the account
+
+  // ******* Starting a run on the user's own device ******* //
+  DeviceAccessDenied: 'DeviceAccessDenied', // The sender may not run agents on the bound device
+  DeviceBindingStale: 'DeviceBindingStale', // The bound device is no longer registered
+  DeviceClientUnsupported: 'DeviceClientUnsupported', // The device is online, but no connected client can run this agent (wrong client, or too old)
+  DeviceNotBound: 'DeviceNotBound', // The agent has no device to run on
+  DeviceOffline: 'DeviceOffline', // The device has no live connection; nothing started
   DeviceRejected: 'DeviceRejected', // The device refused to start the run and said why (account mismatch, bad credential)
   DeviceResponseTimeout: 'DeviceResponseTimeout', // Run reached the device, which did not answer in time
-  AccountPoolUnavailable: 'AccountPoolUnavailable', // The agent's subscription account pool has no account with quota on an online device for this run
+
+  // ******* The gateway between the server and devices ******* //
+  DeviceGatewayError: 'DeviceGatewayError', // The gateway failed while relaying the run
+  DeviceGatewayNotConfigured: 'DeviceGatewayNotConfigured', // The deployment has no device gateway. Older records use it for every unreachable device
+  DeviceGatewayRateLimited: 'DeviceGatewayRateLimited', // The gateway throttled the request
+  DeviceGatewayRejected: 'DeviceGatewayRejected', // The gateway refused the server's request or credentials
+  DeviceGatewayUnreachable: 'DeviceGatewayUnreachable', // The server could not connect to the gateway
+
+  // ******* Starting a run on a managed cloud device (Cloud) ******* //
+  ManagedDeviceConcurrencyLimitExceeded: 'ManagedDeviceConcurrencyLimitExceeded', // The plan runs no more cloud devices at once
+  ManagedDeviceEnded: 'ManagedDeviceEnded', // The managed cloud device's service ended and the device was deleted
+  ManagedDeviceFrozen: 'ManagedDeviceFrozen', // The managed cloud device's service ended and it is paused until renewed
+  ManagedDeviceFundsExhausted: 'ManagedDeviceFundsExhausted', // No device time is left to start the cloud device
+  ManagedDeviceResponseTimeout: 'ManagedDeviceResponseTimeout', // Run reached the cloud device, which did not answer in time
+  ManagedDeviceUnreachable: 'ManagedDeviceUnreachable', // The cloud device has no live connection; nothing started
+  ManagedDeviceWakeFailed: 'ManagedDeviceWakeFailed', // The sleeping cloud device did not start
 
   // ******* Desktop Backend-Proxy Network Errors ******* //
   // Emitted by the Electron backend proxy when the upstream fetch fails at the

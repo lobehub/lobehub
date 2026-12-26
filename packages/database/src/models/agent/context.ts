@@ -36,6 +36,7 @@ export interface AgentModelContext {
     agentWorkspaceId: string | null,
     agencyConfig: LobeAgentAgencyConfig | null | undefined,
     visibility?: AgentVisibility | null,
+    storedConfig?: LobeAgentAgencyConfig | null,
   ) => Promise<void>;
   assertWorkspaceDeviceBinding: (
     agentWorkspaceId: string | null,
@@ -217,14 +218,27 @@ export const createAgentModelContext = ({
      * (`publishToWorkspace` / `setVisibility('public')`) omits `visibility` and
      * re-checks the stored config, so a private device can never reach a
      * published fixed Agent.
+     *
+     * A config write passes `storedConfig`, and a fixed target it leaves as
+     * stored is grandfathered: the device can be removed or made private after
+     * it was fixed, and re-checking it would then reject every unrelated save
+     * (engine, model, name) until someone picks another device. Publication
+     * omits it and always checks.
      */
     assertFixedExecutionTarget: async (
       agentWorkspaceId: string | null,
       agencyConfig: LobeAgentAgencyConfig | null | undefined,
       visibility?: AgentVisibility | null,
+      storedConfig?: LobeAgentAgencyConfig | null,
     ): Promise<void> => {
       if (!agentWorkspaceId || agencyConfig?.executionTargetSelectionPolicy !== 'fixed') return;
       if (visibility === 'private') return;
+      if (
+        storedConfig?.executionTargetSelectionPolicy === 'fixed' &&
+        storedConfig.executionTarget === agencyConfig.executionTarget &&
+        storedConfig.boundDeviceId === agencyConfig.boundDeviceId
+      )
+        return;
 
       if (
         !agencyConfig.executionTarget ||
