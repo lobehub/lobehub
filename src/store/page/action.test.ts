@@ -230,6 +230,26 @@ describe('pageActions — duplicatePage', () => {
     expect(newPage.id).toBe('docs_copy');
     expect(items().map((doc) => doc.id)).toEqual(['docs_copy', 'docs_a']);
   });
+
+  it('revalidates the Docs sidebar sections so the copy shows under My docs', async () => {
+    const { mutate } = await import('@/libs/swr');
+    const { cacheScope } = await import('@/libs/replica');
+    vi.mocked(documentService.getDocumentById).mockResolvedValue(row('docs_a'));
+    vi.mocked(documentService.createDocument).mockResolvedValue(row('docs_copy'));
+
+    await pageActions.duplicatePage('docs_a');
+
+    const matchers = vi
+      .mocked(mutate)
+      .mock.calls.map(([arg]) => arg)
+      .filter((arg): arg is (key: unknown) => boolean => typeof arg === 'function');
+    const scope = cacheScope.get();
+    const query = { limit: 10, sortBy: 'updatedAt', type: 'all' };
+
+    expect(
+      matchers.some((matcher) => matcher(['replica:sync', 'pageSection', 3, scope, 'mine', query])),
+    ).toBe(true);
+  });
 });
 
 describe('pageActions — renamePage', () => {

@@ -279,7 +279,9 @@ export class PageActionImpl {
     });
 
     this.#private.insertListRow(documentItemToLobeDocument(newPage));
-    syncDocsHome();
+    // The Docs sidebar sections hold their own rows, so the copy only shows
+    // under My docs once they refetch.
+    await this.refreshDocuments();
 
     return newPage;
   };
