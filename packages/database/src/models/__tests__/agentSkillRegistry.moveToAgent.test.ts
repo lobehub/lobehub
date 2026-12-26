@@ -14,6 +14,7 @@ import {
   workspaces,
 } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import { AgentModel } from '../agent';
 import { AgentSkillModel } from '../agentSkill';
 import { AgentSkillRegistryModel } from '../agentSkillRegistry';
 
@@ -336,6 +337,97 @@ describe('moveToAgent', () => {
     const mine = await install();
     await move(mine.id);
     expect(await move(mine.id)).toBeUndefined();
+  });
+});
+
+describe('turning on a skill that became another agent’s own', () => {
+  const agentModel = new AgentModel(serverDB, userId);
+
+  it('is refused by the switch, and works again once the skill is back', async () => {
+    const skill = await install();
+    await move(skill.id);
+
+    await expect(agentModel.setPluginMode(MARKET_ID, 'pinned', [agentB])).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+    expect(await pluginsOf(agentB)).toBeNull();
+    // Anything that is no library skill is not affected.
+    await agentModel.setPluginMode('web', 'pinned', [agentB]);
+    expect(await pluginsOf(agentB)).toEqual([{ identifier: 'web', mode: 'pinned' }]);
+
+    await registry.promoteToLibrary(agentA, skill.id, 'private');
+    expect(await agentModel.setPluginMode(MARKET_ID, 'pinned', [agentB])).toHaveLength(1);
+  });
+
+  it('is left out of a config saved from a page opened before the move', async () => {
+    const skill = await install();
+    await move(skill.id);
+
+    await agentModel.updateConfig(agentB, {
+      plugins: ['web', { identifier: MARKET_ID, mode: 'pinned' }] as never,
+      title: 'Renamed',
+    });
+
+    expect(await pluginsOf(agentB)).toEqual(['web']);
+    const [agent] = await serverDB.select().from(agents).where(eq(agents.id, agentB));
+    expect(agent.title).toBe('Renamed');
+  });
+
+  it('is saved with a config while the skill is in the library', async () => {
+    await install();
+    const plugins = ['web', { identifier: MARKET_ID, mode: 'pinned' }];
+    await agentModel.updateConfig(agentB, { plugins: plugins as never });
+    expect(await pluginsOf(agentB)).toEqual(plugins);
+  });
+
+  // PGlite has one connection, so two open transactions need a server.
+  describe.skipIf(process.env.TEST_SERVER_DB !== '1')('at the same moment as the move', () => {
+    const pending = (promise: Promise<unknown>) =>
+      Promise.race([
+        promise.then(
+          () => 'settled',
+          () => 'settled',
+        ),
+        new Promise((resolve) => setTimeout(() => resolve('pending'), 300)),
+      ]);
+    const turnOn = {
+      config: (model: AgentModel) =>
+        model.updateConfig(agentB, {
+          plugins: [{ identifier: MARKET_ID, mode: 'pinned' }] as never,
+        }),
+      switch: (model: AgentModel) => model.setPluginMode(MARKET_ID, 'pinned', [agentB]),
+    };
+
+    it.each(['switch', 'config'] as const)('makes the move wait for the %s', async (way) => {
+      const skill = await install();
+      let moving: ReturnType<typeof move> | undefined;
+      await serverDB.transaction(async (tx) => {
+        await turnOn[way](new AgentModel(tx as unknown as LobeChatDatabase, userId));
+        moving = move(skill.id);
+        expect(await pending(moving)).toBe('pending');
+      });
+
+      expect(await moving).toMatchObject({ blocker: { agents: [{ id: agentB }] } });
+      expect((await rowOf(skill.id)).ownerAgentId).toBeNull();
+    });
+
+    it.each(['switch', 'config'] as const)('makes the %s wait for the move', async (way) => {
+      const skill = await install();
+      let turning: Promise<unknown> | undefined;
+      await serverDB.transaction(async (tx) => {
+        await move(
+          skill.id,
+          new AgentSkillRegistryModel(tx as unknown as LobeChatDatabase, userId),
+        );
+        turning = turnOn[way](agentModel);
+        expect(await pending(turning)).toBe('pending');
+      });
+
+      if (way === 'switch') await expect(turning).rejects.toMatchObject({ code: 'CONFLICT' });
+      else await turning;
+      expect((await pluginsOf(agentB)) ?? []).toEqual([]);
+      expect((await rowOf(skill.id)).ownerAgentId).toBe(agentA);
+    });
   });
 });
 

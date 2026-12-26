@@ -1,8 +1,10 @@
 import { INBOX_SESSION_ID } from '@lobechat/const';
 import { type AgentPluginEntry, type AgentPluginMode, getPluginMode } from '@lobechat/types';
-import { and, eq, inArray, isNull, or, type SQL, sql } from 'drizzle-orm';
+import { TRPCError } from '@trpc/server';
+import { and, eq, inArray, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm';
 
-import { agents } from '../../schemas';
+import { agents, agentSkills } from '../../schemas';
+import type { LobeChatDatabase, Transaction } from '../../type';
 import { normalizeWorkspaceId } from '../../utils/workspace';
 import { type AgentModelContext } from './context';
 
@@ -80,6 +82,52 @@ export const listAllPluginModes = async (ctx: AgentModelContext): Promise<AgentP
 };
 
 /**
+ * Which of `identifiers` name a skill that left the library for one agent
+ * (`AgentSkillRegistryModel.moveToAgent`), so no other agent can turn it on.
+ *
+ * The ones still in the library stay there until `tx` ends: the move locks the
+ * same row, so it either waits and then sees the agent this transaction turned
+ * the skill on for, or has finished and is reported here.
+ */
+export const findSkillsMovedToAgent = async (
+  ctx: AgentModelContext,
+  tx: Transaction,
+  identifiers: string[],
+): Promise<string[]> => {
+  if (identifiers.length === 0) return [];
+  const workspaceId = normalizeWorkspaceId(ctx.workspaceId);
+  const scope = workspaceId
+    ? eq(agentSkills.workspaceId, workspaceId)
+    : and(eq(agentSkills.userId, ctx.userId), isNull(agentSkills.workspaceId));
+
+  const library = await tx
+    .select({ identifier: agentSkills.identifier })
+    .from(agentSkills)
+    .where(
+      and(scope, isNull(agentSkills.ownerAgentId), inArray(agentSkills.identifier, identifiers)),
+    )
+    .for('share');
+  const inLibrary = new Set(library.map((skill) => skill.identifier));
+  // Tools and builtin skills have no row at all, and are not reported.
+  const others = identifiers.filter((identifier) => !inLibrary.has(identifier));
+  if (others.length === 0) return [];
+
+  const libraryIdentifier = sql<string>`${agentSkills.forkedFrom}->>'identifier'`;
+  const moved = await tx
+    .select({ identifier: libraryIdentifier })
+    .from(agentSkills)
+    .where(
+      and(
+        scope,
+        isNotNull(agentSkills.ownerAgentId),
+        sql`${agentSkills.forkedFrom}->>'kind' = 'library'`,
+        inArray(libraryIdentifier, others),
+      ),
+    );
+  return moved.map((skill) => skill.identifier);
+};
+
+/**
  * Sets a plugin's mode on several agents in one statement, rewriting
  * `plugins` in the database so a concurrent write to another entry of the
  * same list is never overwritten by a stale client copy.
@@ -87,7 +135,8 @@ export const listAllPluginModes = async (ctx: AgentModelContext): Promise<AgentP
  * - `auto` drops every entry for the identifier (absence is `auto`). Without
  *   `agentIds` it applies to every own agent carrying it: "remove from all".
  * - `pinned` / `disabled` rewrite the existing entry in place (a legacy string
- *   becomes an object) or append one; `agentIds` is required.
+ *   becomes an object) or append one; `agentIds` is required. Pinning a skill
+ *   that meanwhile became another agent's own is refused.
  *
  * Returns the rows written with their new `plugins`.
  */
@@ -117,18 +166,32 @@ export const setPluginMode = async (
           ELSE ${current} || jsonb_build_array(jsonb_build_object('identifier', ${identifier}::text, 'mode', ${mode}::text))
         END`;
 
-  const rows = await ctx.db
-    .update(agents)
-    .set({ plugins: next as unknown as AgentPluginEntry[] })
-    .where(
-      and(
-        ownPluginAgents(ctx),
-        agentIds ? inArray(agents.id, agentIds) : undefined,
-        // Removing touches only rows that carry the plugin.
-        mode === 'auto' ? carriesPlugin(identifier) : undefined,
-      ),
-    )
-    .returning({ id: agents.id, plugins: agents.plugins });
+  const write = (db: LobeChatDatabase | Transaction) =>
+    db
+      .update(agents)
+      .set({ plugins: next as unknown as AgentPluginEntry[] })
+      .where(
+        and(
+          ownPluginAgents(ctx),
+          agentIds ? inArray(agents.id, agentIds) : undefined,
+          // Removing touches only rows that carry the plugin.
+          mode === 'auto' ? carriesPlugin(identifier) : undefined,
+        ),
+      )
+      .returning({ id: agents.id, plugins: agents.plugins });
+
+  const rows =
+    mode === 'pinned'
+      ? await ctx.db.transaction(async (tx) => {
+          const moved = await findSkillsMovedToAgent(ctx, tx, [identifier]);
+          if (moved.length > 0)
+            throw new TRPCError({
+              code: 'CONFLICT',
+              message: 'This skill is no longer in the library: it became one agent’s own.',
+            });
+          return write(tx);
+        })
+      : await write(ctx.db);
 
   return rows.map(({ id, plugins }) => ({ id, plugins: (plugins ?? []) as AgentPluginEntry[] }));
 };
