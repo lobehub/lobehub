@@ -14,7 +14,7 @@ const CardAction = ({ card, onOpen }: { card: SkillCardData; onOpen: () => void 
 
   if (view.warning)
     return (
-      <Button size={'small'} onClick={onOpen}>
+      <Button size={'small'} variant={'secondary'} onClick={onOpen}>
         {t('skillSync.action.decide')}
       </Button>
     );
@@ -23,6 +23,7 @@ const CardAction = ({ card, onOpen }: { card: SkillCardData; onOpen: () => void 
       <Button
         loading={run.running}
         size={'small'}
+        variant={'secondary'}
         onClick={() => run.download({ ids: [entry.id!] })}
       >
         {t('skillCenter.action.update')}
@@ -33,6 +34,7 @@ const CardAction = ({ card, onOpen }: { card: SkillCardData; onOpen: () => void 
       <Button
         loading={run.running}
         size={'small'}
+        variant={'secondary'}
         onClick={() => run.upload({ dirs: [entry.dir!] })}
       >
         {t(item ? 'skillCenter.action.uploadChanges' : 'skillCenter.action.upload')}

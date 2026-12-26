@@ -84,6 +84,7 @@ const SkillPanel = ({ assistants, card, onClose }: SkillPanelProps) => {
               <Button
                 loading={run.running}
                 size={'small'}
+                variant={'secondary'}
                 onClick={() => run.upload({ dirs: [entry.dir!] })}
               >
                 {t(item ? 'skillCenter.action.uploadChanges' : 'skillCenter.action.upload')}
@@ -93,6 +94,7 @@ const SkillPanel = ({ assistants, card, onClose }: SkillPanelProps) => {
               <Button
                 loading={run.running}
                 size={'small'}
+                variant={'secondary'}
                 onClick={() => run.download({ ids: [entry.id!] })}
               >
                 {t(

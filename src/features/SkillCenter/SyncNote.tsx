@@ -115,7 +115,13 @@ const SyncNote = ({ card, onVersionChange, options, run, version }: SyncNoteProp
             {desc}
           </Text>
           {keep && (
-            <Button loading={run.running} size={'small'} style={{ flex: 'none' }} onClick={keep}>
+            <Button
+              loading={run.running}
+              size={'small'}
+              style={{ flex: 'none' }}
+              variant={'secondary'}
+              onClick={keep}
+            >
               {label}
             </Button>
           )}
