@@ -32,6 +32,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+        ports:
+          - 5432:5432
       redis:
         image: redis:7-alpine
         ports:
@@ -84,6 +92,7 @@ jobs:
         working-directory: go
         run: go test -count=1 ./loop/contextengine ./loop/offline ./loop/provider ./loop/replay ./loop/rules ./loop/upstream
         env:
+          GO_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
           LOOP_TURNS_DIR: ${{ runner.temp }}/turns
 
       - name: Report
