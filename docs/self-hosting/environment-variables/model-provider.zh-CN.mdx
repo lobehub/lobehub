@@ -901,6 +901,31 @@ LobeHub 在部署时提供了丰富的模型服务商相关的环境变量，你
 - 默认值：未设置，使用内置模型列表。
 - 示例：`-all,+seed-tts-2.0`
 
+## Aniwaffle
+
+仅提供语音合成（TTS）。设置步骤见[在 LobeHub 中使用 Aniwaffle](/zh/docs/usage/providers/aniwaffle)。
+
+### `ANIWAFFLE_API_KEY`
+
+- 类型：部署时可选；提供共享服务端密钥时必填。用户也可以在 Aniwaffle 服务商设置中填写自己的密钥，用户密钥优先。
+- 描述：在 [Aniwaffle API keys](https://aniwaffle.com/app/keys) 页面创建的工作区 API Key。设置非空密钥后，服务端配置会自动启用 Aniwaffle。`ENABLED_ANIWAFFLE` 由此密钥派生，不是独立的环境变量开关。两处都没有密钥时，调用 Aniwaffle 语音合成会返回 `InvalidProviderAPIKey` 错误。
+- 默认值：未设置，不提供共享服务端密钥。
+- 示例：`awp_xxxxxx...xxxxxx`
+
+### `ANIWAFFLE_PROXY_URL`
+
+- 类型：可选
+- 描述：覆盖 Aniwaffle API 的 Base URL，例如日本区域。服务端密钥会发送到该地址；用户在 Aniwaffle 设置中把 **API 代理地址** 留空时，其个人密钥也会发送到该地址。用户自行填写地址时，其个人密钥会发送到所填地址；如果没有填写自己的密钥，请求会失败，服务端密钥绝不会发送到用户填写的地址。请使用你信任的主机的 HTTPS 地址。末尾带 `/v1` 也可以。
+- 默认值：`https://aniwaffle.com`
+- 示例：`https://jp.aniwaffle.com`
+
+### `ANIWAFFLE_MODEL_LIST`
+
+- 类型：可选
+- 描述：使用通用的 [模型列表语法][model-list] 自定义 Aniwaffle 模型列表。
+- 默认值：未设置，使用内置模型列表。
+- 示例：`-all,+waffle:0.1-flash-preview`
+
 ## BFL
 
 ### `BFL_API_KEY`

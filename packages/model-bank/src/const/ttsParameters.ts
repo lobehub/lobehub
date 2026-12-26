@@ -546,6 +546,217 @@ export const doubaoSpeechTTSSchema: TTSModelParamsSchema = {
 };
 
 /**
+ * Aniwaffle built-in voices, which every workspace key can use with every Waffle model.
+ * `language` is the voice's native language. The first three (Kohana, Miharu and Shiho) are
+ * the ones cleared for commercial use. Cloned voices belong to the workspace and are passed
+ * by id.
+ * @see https://aniwaffle.com/docs/api-voices
+ */
+export const aniwaffleTTSVoices: TTSVoice[] = [
+  {
+    description: 'Japanese, light and clear',
+    displayName: 'Kohana',
+    gender: 'female',
+    id: 'builtin_voice_068',
+    language: 'ja-JP',
+  },
+  {
+    description: 'Japanese, bright and lilting',
+    displayName: 'Miharu',
+    gender: 'female',
+    id: 'builtin_voice_067',
+    language: 'ja-JP',
+  },
+  {
+    description: 'Japanese, calm and even',
+    displayName: 'Shiho',
+    gender: 'female',
+    id: 'builtin_voice_069',
+    language: 'ja-JP',
+  },
+  {
+    description: 'Japanese, low and even',
+    displayName: 'Nagi',
+    gender: 'female',
+    id: 'builtin_voice_062',
+    language: 'ja-JP',
+  },
+  {
+    description: 'Japanese, high and clear',
+    displayName: 'Ritsuka',
+    gender: 'female',
+    id: 'builtin_voice_048',
+    language: 'ja-JP',
+  },
+  {
+    description: 'Japanese, bright and lively',
+    displayName: 'Maki',
+    gender: 'female',
+    id: 'builtin_voice_051',
+    language: 'ja-JP',
+  },
+  {
+    description: 'Japanese, soft and breathy',
+    displayName: 'Yukino',
+    gender: 'female',
+    id: 'builtin_voice_065',
+    language: 'ja-JP',
+  },
+  {
+    description: 'Japanese, smooth and mature',
+    displayName: 'Reika',
+    gender: 'female',
+    id: 'builtin_voice_066',
+    language: 'ja-JP',
+  },
+  {
+    description: 'Japanese, cool and clear, bright when excited',
+    displayName: 'Chinatsu',
+    gender: 'female',
+    id: 'builtin_voice_070',
+    language: 'ja-JP',
+  },
+  {
+    description: 'Japanese, clear and youthful',
+    displayName: 'Naoto',
+    gender: 'male',
+    id: 'builtin_voice_040',
+    language: 'ja-JP',
+  },
+  {
+    description: 'Japanese, bright and youthful',
+    displayName: 'Yuma',
+    gender: 'male',
+    id: 'builtin_voice_041',
+    language: 'ja-JP',
+  },
+  {
+    description: 'Japanese, light and wry',
+    displayName: 'Itsuki',
+    gender: 'male',
+    id: 'builtin_voice_046',
+    language: 'ja-JP',
+  },
+  {
+    description: 'Japanese, crisp and friendly',
+    displayName: 'Kosei',
+    gender: 'male',
+    id: 'builtin_voice_052',
+    language: 'ja-JP',
+  },
+  {
+    description: 'Japanese, gentle and slightly husky',
+    displayName: 'Gaku',
+    gender: 'male',
+    id: 'builtin_voice_054',
+    language: 'ja-JP',
+  },
+  {
+    description: 'Japanese, booming and energetic',
+    displayName: 'Daigo',
+    gender: 'male',
+    id: 'builtin_voice_056',
+    language: 'ja-JP',
+  },
+  {
+    description: 'Japanese, deep and velvety',
+    displayName: 'Reiji',
+    gender: 'male',
+    id: 'builtin_voice_058',
+    language: 'ja-JP',
+  },
+  {
+    description: 'Japanese, calm and warm',
+    displayName: 'Sosuke',
+    gender: 'male',
+    id: 'builtin_voice_059',
+    language: 'ja-JP',
+  },
+  {
+    description: 'Japanese, low and rough',
+    displayName: 'Kenta',
+    gender: 'male',
+    id: 'builtin_voice_061',
+    language: 'ja-JP',
+  },
+  {
+    description: 'English, warm and gentle',
+    displayName: 'Poppy',
+    gender: 'female',
+    id: 'builtin_voice_053',
+    language: 'en-US',
+  },
+  {
+    description: 'English, soft and airy',
+    displayName: 'Indie',
+    gender: 'female',
+    id: 'builtin_voice_063',
+    language: 'en-US',
+  },
+  {
+    description: 'English, clear and earnest',
+    displayName: 'Ellis',
+    gender: 'male',
+    id: 'builtin_voice_039',
+    language: 'en-US',
+  },
+  {
+    description: 'English, low and smooth',
+    displayName: 'Julian',
+    gender: 'male',
+    id: 'builtin_voice_057',
+    language: 'en-US',
+  },
+];
+
+/** Kohana, one of the built-in voices cleared for commercial use. */
+export const ANIWAFFLE_DEFAULT_VOICE_ID = 'builtin_voice_068';
+
+/** Voice ids in the built-in Aniwaffle catalog. */
+export const ANIWAFFLE_VOICE_IDS: ReadonlySet<string> = new Set(
+  aniwaffleTTSVoices.map((voice) => voice.id),
+);
+
+/**
+ * Waffle emotion tags. `emotion` wraps the text in one of them (`<happy>…</happy>`);
+ * `neutral` adds none.
+ * @see https://aniwaffle.com/docs/emotion-tags
+ */
+export const ANIWAFFLE_EMOTIONS = [
+  'happy',
+  'sad',
+  'angry',
+  'afraid',
+  'disgusted',
+  'surprised',
+  'embarrassed',
+] as const;
+
+/**
+ * Waffle Mono and Waffle Mono Flash: `aac` is Aniwaffle's own `aac_44100_128`; `mp3`, `wav`
+ * and `pcm` are made from 16-bit PCM at `sampleRate`. Every Aniwaffle plan accepts every
+ * format and rate.
+ * @see https://aniwaffle.com/docs/output-formats
+ */
+export const aniwaffleTTSSchema: TTSModelParamsSchema = {
+  emotion: { default: 'neutral', enum: ['neutral', ...ANIWAFFLE_EMOTIONS] },
+  format: { default: 'mp3', enum: ['mp3', 'aac', 'wav', 'pcm'] },
+  sampleRate: {
+    default: 24_000,
+    description: 'mp3, wav and pcm: 24000, 44100 or 48000; aac: 44100',
+    enum: [24_000, 44_100, 48_000],
+  },
+  voice: { default: ANIWAFFLE_DEFAULT_VOICE_ID },
+};
+
+/** Waffle Stereo produces two-channel PCM only, so there is no `aac`. */
+export const aniwaffleStereoTTSSchema: TTSModelParamsSchema = {
+  ...aniwaffleTTSSchema,
+  format: { default: 'mp3', enum: ['mp3', 'wav', 'pcm'] },
+  sampleRate: { default: 24_000, enum: [24_000, 44_100, 48_000] },
+};
+
+/**
  * Gemini TTS prebuilt voices, shared by every Gemini TTS model. Descriptions are Google's
  * own one-word characterizations; genders follow the matching Chirp 3 HD voices.
  * @see https://ai.google.dev/gemini-api/docs/speech-generation#voices

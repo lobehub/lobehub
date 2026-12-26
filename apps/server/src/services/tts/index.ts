@@ -29,6 +29,7 @@ export const INLINE_TTS_AUDIO_FORMATS = ['mp3', 'opus', 'aac'] as const;
 export const INLINE_TTS_MAX_INPUT_CHARACTERS = 4096;
 
 const INLINE_INPUT_CAPPED_PROVIDERS = new Set<string>([
+  ModelProvider.Aniwaffle,
   ModelProvider.DoubaoSpeech,
   ModelProvider.ElevenLabs,
   ModelProvider.FishAudio,
