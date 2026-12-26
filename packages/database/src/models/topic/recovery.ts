@@ -1,5 +1,11 @@
 import { LOADING_FLAT } from '@lobechat/const';
 import { IN_FLIGHT_OPERATION_STATUS_LIST } from '@lobechat/types';
+import {
+  CLIENT_TIMEOUT,
+  FALLBACK_TIMEOUT,
+  LEGACY_PLACEHOLDER_TIMEOUT,
+  topicRunRecoveryAt,
+} from '@lobechat/utils/topicRunRecovery';
 import { and, desc, eq, gt, inArray, notExists, or, sql } from 'drizzle-orm';
 
 import { agentOperations, messages, topics } from '../../schemas';
@@ -10,10 +16,6 @@ import {
   UNBOUNDED_OPERATION_STATUSES,
 } from './runningOperation';
 import { hasLiveTaskCallbackReservation } from './taskCallback';
-
-const CLIENT_TIMEOUT = 5 * 60_000;
-const LEGACY_PLACEHOLDER_TIMEOUT = 10 * 60_000;
-const FALLBACK_TIMEOUT = 2 * 60 * 60_000;
 
 /** A delayed heartbeat must neither revive a finished run nor extend its successor. */
 export const heartbeatClientRun = async (ctx: TopicModelContext, id: string, runId: string) => {
@@ -59,28 +61,18 @@ export const recoverStaleRun = async (ctx: TopicModelContext, id: string) =>
     }
 
     const now = Date.now();
-    const age = now - row.updatedAt.getTime();
-    if (age < CLIENT_TIMEOUT) return null;
+    const updatedAt = row.updatedAt.getTime();
+    if (now < topicRunRecoveryAt(metadata, updatedAt)) return null;
 
-    // An old marker may coexist with a newer client turn.
-    if (metadata?.clientRun) {
-      const lastBeat = Date.parse(metadata.clientRun.heartbeatAt);
-      if (!Number.isFinite(lastBeat) || now - lastBeat < CLIENT_TIMEOUT) return null;
-    }
     let timeout = FALLBACK_TIMEOUT;
     if (marker) {
-      if (
-        age < FALLBACK_TIMEOUT ||
-        marker.childOperations?.length ||
-        (await isRunningOperationAlive(ctx, tx, marker))
-      )
+      if (marker.childOperations?.length || (await isRunningOperationAlive(ctx, tx, marker)))
         return null;
     } else if (metadata?.clientRun) {
       timeout = CLIENT_TIMEOUT;
-    } else if (age < FALLBACK_TIMEOUT) {
+    } else if (now - updatedAt < FALLBACK_TIMEOUT) {
       // Old clients did not send heartbeats. Only shorten the fallback for
       // the specific abandoned assistant placeholder, never an arbitrary reply.
-      if (age < LEGACY_PLACEHOLDER_TIMEOUT) return null;
       const [last] = await tx
         .select({
           placeholder: sql<boolean>`${messages.role} = 'assistant' and ${messages.content} = ${LOADING_FLAT}

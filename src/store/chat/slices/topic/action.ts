@@ -75,12 +75,12 @@ import {
   topicListViewFields,
 } from './projection';
 import { type ChatTopicDispatch } from './reducer';
+import { RunRecoveryProbes } from './runRecoveryProbes';
 import { topicSelectors } from './selectors';
 import { createTopicDetailSlice, useTopicDetailSync } from './topicDetail';
 
 const n = setNamespace('t');
 
-const RUN_RECOVERY_MIN_AGE = 5 * 60_000;
 const STALE_RUNNING_TOPIC_QUERY_PAGE_SIZE = 500;
 
 /**
@@ -186,6 +186,7 @@ export class ChatTopicActionImpl {
   #switchTopicEpoch = 0;
 
   #staleRunningTopicCleanupInFlight = false;
+  readonly #recoveryProbes = new RunRecoveryProbes();
 
   #summarizingTopicTitleIds = new Set<string>();
 
@@ -1073,33 +1074,32 @@ export class ChatTopicActionImpl {
 
     try {
       const scope = getCacheScope();
-      const now = Date.now();
-      const candidates = new Set<string>();
-      const consider = (topic: Pick<ChatTopic, 'id' | 'status' | 'updatedAt'>) => {
-        if (topic.status !== 'running') return;
-        const at = new Date(topic.updatedAt).getTime();
-        if (Number.isFinite(at) && now - at >= RUN_RECOVERY_MIN_AGE) candidates.add(topic.id);
-      };
-
-      // One global scan on expand. Periodic checks only revisit loaded rows,
-      // including a cached spinner already settled by another tab.
-      if (!options?.loadedOnly) {
-        const rows = await topicService.queryTopics({
-          pageSize: STALE_RUNNING_TOPIC_QUERY_PAGE_SIZE,
-          statuses: ['running'],
-        });
-        rows.forEach(consider);
-      }
-      topicSelectors.currentTopics(this.#get())?.forEach(consider);
+      // Only expanding the sidebar needs a global scan.
+      const rows = options?.loadedOnly
+        ? []
+        : await topicService.queryTopics({
+            pageSize: STALE_RUNNING_TOPIC_QUERY_PAGE_SIZE,
+            statuses: ['running'],
+          });
+      if (scope !== getCacheScope()) return 0;
+      const candidates = this.#recoveryProbes.select(
+        scope,
+        rows,
+        topicSelectors.currentTopics(this.#get()),
+      );
       const results = await pMap(
         candidates,
-        async (id) => {
+        async (topic) => {
+          const { id } = topic;
           if (scope !== getCacheScope() || this.#hasAliveOperationForTopic(id)) return false;
           const snapshot = topicSelectors.getTopicById(id)(this.#get());
           try {
             const result = await topicService.recoverStaleRun(id);
-            if (!result || scope !== getCacheScope() || this.#hasAliveOperationForTopic(id))
+            if (scope !== getCacheScope() || this.#hasAliveOperationForTopic(id)) return false;
+            if (!result) {
+              this.#recoveryProbes.defer(topic);
               return false;
+            }
             // A new turn, a local pin or a refetch can win while the server is
             // checking the old run. Never issue a second, unconditional write.
             if (snapshot !== topicSelectors.getTopicById(id)(this.#get())) return false;

@@ -135,6 +135,121 @@ describe('persistent topic recovery', () => {
     expect(topicService.queryTopics).not.toHaveBeenCalled();
   });
 
+  it('never probes healthy Gateway runs between five minutes and two hours', async () => {
+    const runningOperation = { assistantMessageId: 'message', operationId: 'gateway' };
+    const gateway = (minutes: number) => ({
+      ...row('gateway-' + minutes, minutes),
+      metadata: { runningOperation },
+    });
+    useChatStore.setState({ topicDataMap: { [key]: page([gateway(5), gateway(119)]) } });
+    vi.mocked(topicService.queryTopics).mockResolvedValue([gateway(60)]);
+    const recover = vi.spyOn(topicService, 'recoverStaleRun').mockResolvedValue(null);
+
+    await get().cleanupStaleRunningTopics();
+    await sweep();
+    expect(recover).not.toHaveBeenCalled();
+
+    useChatStore.setState({ topicDataMap: { [key]: page([gateway(120)]) } });
+    await sweep();
+    expect(recover).toHaveBeenCalledExactlyOnceWith('gateway-120');
+  });
+
+  it('respects scheduled starts, callback reservations and the legacy placeholder window', async () => {
+    const now = new Date().toISOString();
+    const callback = (reservedAt: string) => ({
+      ...row(reservedAt, 125),
+      metadata: { taskCallbackReservation: { messageId: 'callback', reservedAt } },
+    });
+    const expired = new Date(Date.now() - 5 * 60_000).toISOString();
+    const recover = vi.spyOn(topicService, 'recoverStaleRun').mockResolvedValue(null);
+    useChatStore.setState({
+      topicDataMap: {
+        [key]: page([
+          {
+            ...row('scheduled', 125),
+            metadata: {
+              scheduledRun: {
+                createdAt: now,
+                kind: 'delayed_start',
+                runAt: now,
+                updatedAt: now,
+                userMessageId: 'turn',
+              },
+            },
+          },
+          callback(now),
+          callback(expired),
+          row('too-soon', 9),
+          row('legacy', 10),
+        ]),
+      },
+    });
+    await sweep();
+    expect(recover.mock.calls.flat().sort()).toEqual([expired, 'legacy'].sort());
+  });
+
+  it('requires both the client heartbeat and topic update to have expired', async () => {
+    const client = (id: string, age: number, heartbeatAt: string) => ({
+      ...row(id, age),
+      metadata: { clientRun: { heartbeatAt, id } },
+    });
+    const stale = new Date(Date.now() - 5 * 60_000).toISOString();
+    const recover = vi.spyOn(topicService, 'recoverStaleRun').mockResolvedValue(null);
+    useChatStore.setState({
+      topicDataMap: {
+        [key]: page([
+          client('new', 4, stale),
+          client('invalid', 60, 'invalid'),
+          client('live', 60, new Date().toISOString()),
+          client('expired', 5, stale),
+        ]),
+      },
+    });
+    await sweep();
+    expect(recover).toHaveBeenCalledExactlyOnceWith('expired');
+  });
+
+  it.each([4, 56])('remembers a newer heartbeat over a %i-minute-old cached copy', async (age) => {
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    const topic = row('other-tab-' + age);
+    const lease = (heartbeatAt: string) => ({
+      ...topic,
+      metadata: { clientRun: { heartbeatAt, id: 'same-run' } },
+    });
+    const recover = vi.spyOn(topicService, 'recoverStaleRun').mockResolvedValue(null);
+    useChatStore.setState({
+      topicDataMap: { [key]: page([lease(new Date(now - age * 60_000).toISOString())]) },
+    });
+    vi.mocked(topicService.queryTopics).mockResolvedValue([lease(new Date(now).toISOString())]);
+    await get().cleanupStaleRunningTopics();
+    clock.mockReturnValue(now + 2 * 60_000);
+    await sweep();
+    expect(recover).not.toHaveBeenCalled();
+    clock.mockReturnValue(now + 5 * 60_000);
+    await sweep();
+    expect(recover).toHaveBeenCalledExactlyOnceWith(topic.id);
+  });
+
+  it('backs off after a null result until the topic changes or the cooldown expires', async () => {
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    const topic = row('cooldown');
+    const recover = vi.spyOn(topicService, 'recoverStaleRun').mockResolvedValue(null);
+    useChatStore.setState({ topicDataMap: { [key]: page([topic]) } });
+    await sweep();
+    clock.mockReturnValue(now + 2 * 60_000);
+    await sweep();
+    expect(recover).toHaveBeenCalledTimes(1);
+
+    useChatStore.setState({ topicDataMap: { [key]: page([row(topic.id)]) } });
+    await sweep();
+    expect(recover).toHaveBeenCalledTimes(2);
+    clock.mockReturnValue(now + 12 * 60_000);
+    await sweep();
+    expect(recover).toHaveBeenCalledTimes(3);
+  });
+
   it('keeps a pending run if a check fails, then mirrors a remote unread result on retry', async () => {
     const topic = row('remote');
     useChatStore.setState({ topicDataMap: { [key]: page([topic]) } });
