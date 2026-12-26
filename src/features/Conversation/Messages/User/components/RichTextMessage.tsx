@@ -18,14 +18,10 @@ import { richTextMentionRenderers } from './richTextMentionRenderers';
 
 interface RichTextMessageProps {
   editorState: unknown;
-  variant?: 'chat' | 'default';
 }
 
 const LINE_HEIGHT = 1.6;
 const style: CSSProperties = { '--common-line-height': LINE_HEIGHT } as CSSProperties;
-// The document layout would size by width (14px in a side panel); comments keep 16px,
-// as their plain Markdown fallback does.
-const documentStyle: CSSProperties = { ...style, fontSize: 16 };
 const EXTRA_NODES = [
   ActionTagNode,
   ReferTopicNode,
@@ -37,7 +33,7 @@ const EXTRA_NODES = [
 const PREVIEW_OPTIONS = { onDownload: downloadPreviewImage };
 const RENDERERS = { ...richTextImageRenderers, ...richTextMentionRenderers };
 
-const RichTextMessage = memo<RichTextMessageProps>(({ editorState, variant = 'chat' }) => {
+const RichTextMessage = memo<RichTextMessageProps>(({ editorState }) => {
   const value = useMemo(() => {
     if (!editorState || typeof editorState !== 'object') return null;
     if (Object.keys(editorState as Record<string, unknown>).length === 0) return null;
@@ -52,9 +48,9 @@ const RichTextMessage = memo<RichTextMessageProps>(({ editorState, variant = 'ch
         className={mentionPlainClassName}
         extraNodes={EXTRA_NODES}
         overrides={RENDERERS}
-        style={variant === 'default' ? documentStyle : style}
+        style={style}
         value={value}
-        variant={variant}
+        variant={'chat'}
       />
     </PreviewGroup>
   );

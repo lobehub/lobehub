@@ -70,6 +70,8 @@ type ConflictRetry =
   | {
       base?: { metadata?: unknown; title?: string | null };
       kind: 'metadata';
+      /** The request renames the page; one without a title cannot overwrite a rename. */
+      sendsTitle: boolean;
     };
 
 type Setter = StoreSetter<DocumentStore>;
@@ -929,6 +931,7 @@ export class EditorActionImpl {
               ? { metadata: cachedMeta.metadata, title: cachedMeta.title }
               : undefined,
             kind: 'metadata',
+            sendsTitle: metadata?.title !== undefined,
           };
       }
 
@@ -1114,10 +1117,10 @@ export class EditorActionImpl {
       // from (`savedMetadata` replaces the whole object). Without a cached
       // base there is nothing to compare, so a collaborator's change cannot be
       // ruled out: keep the conflict.
-      const { base } = retry;
+      const { base, sendsTitle } = retry;
       const metaUnchanged =
         !!base &&
-        (latest.title ?? null) === (base.title ?? null) &&
+        (!sendsTitle || (latest.title ?? null) === (base.title ?? null)) &&
         isEqual(latest.metadata ?? null, base.metadata ?? null);
       if (!metaUnchanged) throw error;
       return await requestSave(latest.updatedAt);

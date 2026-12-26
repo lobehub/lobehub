@@ -1,9 +1,7 @@
-import { IYjsService, ReactYjsPlugin } from '@lobehub/editor';
 import { Editor } from '@lobehub/editor/react';
 import { confirmModal } from '@lobehub/ui';
 import { useCallback, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import * as Y from 'yjs';
 
 import { analyticsClient } from '@/libs/analytics/client';
 import { getGatewayMux } from '@/store/chat/slices/agentRun/actions/transports/gateway/muxRegistry';
@@ -15,15 +13,18 @@ import { useUserStore } from '@/store/user';
 import { labPreferSelectors, userProfileSelectors } from '@/store/user/selectors';
 
 import { usePageEditorStore, useStoreApi } from '../store';
+import { getLoroCollab } from './loroCollab';
+import { loroServiceOf } from './loroService';
+import { keepOfflineEdits, restoreOfflineEdits, takeOfflineEdits } from './offlineEdits';
 import { getPresenceColor, type PresenceAwarenessData } from './presence';
-import { PageCollabProvider } from './provider';
+import { PAGE_ROOM_UNREADABLE_CODE, PageCollabProvider } from './provider';
+import { markRoomUnreadable, noteRoomReset, useRoomUnreadable } from './roomFallback';
+import { applyRoomStatus } from './roomStatus';
 import { usePresenceColor } from './usePresenceColor';
 import { useTabAway } from './useTabAway';
 import { whenBodyFilled } from './whenBodyFilled';
 
 const PAGE_META_KEY = 'meta';
-
-const offlineSnapshots = new Map<string, unknown>();
 
 // The page list reads the DB row, which the room projects ~2s after a change.
 // ponytail: fixed delay, push the projected title over resource events if it lags.
@@ -64,7 +65,10 @@ export const usePageCollabEligible = (documentId: string | undefined) => {
     const document = documentId ? s.documentDetailMap[documentId]?.document : undefined;
     return !!document && !document.workspaceId;
   });
-  return usePageCollabEnabled() && !!documentId && !isSkillMarkdown && !isPersonalPage;
+  const unreadable = useRoomUnreadable(documentId);
+  return (
+    usePageCollabEnabled() && !!documentId && !isSkillMarkdown && !isPersonalPage && !unreadable
+  );
 };
 
 export const usePageCollab = (documentId: string | undefined, onReset?: () => void) => {
@@ -81,9 +85,13 @@ export const usePageCollab = (documentId: string | undefined, onReset?: () => vo
   const collabStatus = usePageEditorStore((s) => s.collab?.status);
 
   const session = useMemo(() => {
-    if (!enabled || !gatewayUrl) return undefined;
+    // The page editor waits for Loro before it mounts (`useLoroCollab`); without it
+    // the page stays on its stored body.
+    const loro = getLoroCollab();
+    if (!enabled || !gatewayUrl || !loro) return undefined;
 
-    const doc = new Y.Doc();
+    const doc = new loro.LoroDoc();
+    const awareness = new loro.LoroAwareness(doc.peerIdStr);
     let stopBodyWait: (() => void) | undefined;
     const setCollab = (
       next: Partial<NonNullable<ReturnType<typeof storeApi.getState>['collab']>>,
@@ -92,61 +100,61 @@ export const usePageCollab = (documentId: string | undefined, onReset?: () => vo
         collab: { access: 'edit', pending: 0, status: 'connecting', ...state.collab, ...next },
       }));
 
-    const provider = new PageCollabProvider(documentId!, doc, getGatewayMux({ gatewayUrl }), {
-      onAccess: (access) => setCollab({ access }),
-      onBlocked: (blocked) => setCollab({ blocked }),
-      onCapacity: (capacity) => setCollab({ capacity }),
-      onBootstrap: () => {
-        const editor = storeApi.getState().editor;
-        if (editor) void useDocumentStore.getState().onEditorInit(editor, documentId!);
+    const provider = new PageCollabProvider(
+      documentId!,
+      doc,
+      awareness,
+      getGatewayMux({ gatewayUrl }),
+      {
+        onAccess: (access) => setCollab({ access }),
+        onBlocked: (blocked) => setCollab({ blocked }),
+        onCapacity: (capacity) => setCollab({ capacity }),
+        // Like a refused autosave: the banner and save status say it, without a toast.
+        onCharLimitExceeded: (refusal) =>
+          useDocumentStore.getState().setCharLimitRefusal(documentId!, refusal),
+        onCharLimitCleared: () => useDocumentStore.getState().clearCharLimitRefusal(documentId!),
+        onLocalEdit: () => {
+          if (!storeApi.getState().collab?.edited) setCollab({ edited: true });
+        },
+        onPendingChange: (pending) => setCollab({ pending }),
+        onReset: () => {
+          keepOfflineEdits(documentId!, storeApi.getState().editor, provider.pendingCount);
+          // A room that keeps sending the page back to the start would remount it forever.
+          if (noteRoomReset(documentId!)) onReset?.();
+        },
+        onFailure: ({ code, elapsedMs }) => {
+          void analyticsClient.track({
+            name: 'page_collab_sync_failed',
+            properties: { code, elapsed_ms: elapsedMs },
+          });
+          // Rejoining cannot help: the page reopens on its stored body.
+          if (code === PAGE_ROOM_UNREADABLE_CODE) markRoomUnreadable(documentId!);
+        },
+        onStatus: (status) =>
+          applyRoomStatus(status, {
+            getCollab: () => storeApi.getState().collab,
+            setCollab,
+            waitForBody: () => {
+              stopBodyWait ??= whenBodyFilled(
+                storeApi.getState().editor?.getLexicalEditor(),
+                BODY_FILL_TIMEOUT_MS,
+                () => setCollab({ bodyReady: true }),
+              );
+            },
+          }),
       },
-      // Like a refused autosave: the banner and save status say it, without a toast.
-      onCharLimitExceeded: (refusal) =>
-        useDocumentStore.getState().setCharLimitRefusal(documentId!, refusal),
-      onCharLimitCleared: () => useDocumentStore.getState().clearCharLimitRefusal(documentId!),
-      onLocalEdit: () => {
-        if (!storeApi.getState().collab?.edited) setCollab({ edited: true });
-      },
-      onPendingChange: (pending) => setCollab({ pending }),
-      onReset: (reason) => {
-        const editor = storeApi.getState().editor;
-        // After a lost bootstrap race the pending edits are the duplicate copy itself.
-        if (reason === 'epoch' && provider.pendingCount > 0 && editor) {
-          offlineSnapshots.set(documentId!, editor.getDocument('json'));
-        }
-        onReset?.();
-      },
-      onFailure: ({ code, elapsedMs }) => {
-        void analyticsClient.track({
-          name: 'page_collab_sync_failed',
-          properties: { code, elapsed_ms: elapsedMs },
-        });
-      },
-      // Until the first sync the page reads "connecting"; a drop only shows
-      // once the page was live, while a failure always does.
-      onStatus: (status) => {
-        const current = storeApi.getState().collab?.status;
-        if (
-          status === 'synced' ||
-          status === 'error' ||
-          current === 'synced' ||
-          current === 'error'
-        ) {
-          setCollab({ status });
-        }
-        if (status === 'synced' && !stopBodyWait) {
-          stopBodyWait = whenBodyFilled(
-            storeApi.getState().editor?.getLexicalEditor(),
-            BODY_FILL_TIMEOUT_MS,
-            () => setCollab({ bodyReady: true }),
-          );
-        }
-      },
-    });
+    );
     // The previous page's session state is still in the store at this point.
     setCollab({ bodyReady: false, retry: () => provider.retry(), status: 'connecting' });
 
-    return { doc, joinedAt: Date.now(), provider, stopBodyWait: () => stopBodyWait?.() };
+    return {
+      awareness,
+      doc,
+      joinedAt: Date.now(),
+      plugin: loro.ReactLoroPlugin,
+      provider,
+      stopBodyWait: () => stopBodyWait?.(),
+    };
   }, [enabled, gatewayUrl, documentId, storeApi, onReset]);
 
   useEffect(() => {
@@ -174,8 +182,8 @@ export const usePageCollab = (documentId: string | undefined, onReset?: () => vo
     const meta = session.doc.getMap(PAGE_META_KEY);
     let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
-    const onRemoteMeta = (event: Y.YMapEvent<unknown>) => {
-      if (event.transaction.local) return;
+    const unobserve = meta.subscribe((event) => {
+      if (event.by === 'local') return;
       const title = meta.get('title');
       if (typeof title !== 'string') return;
       const { emoji, syncMeta } = storeApi.getState();
@@ -185,36 +193,34 @@ export const usePageCollab = (documentId: string | undefined, onReset?: () => vo
         () => void pageActions.refreshDocuments(),
         PAGE_LIST_REFRESH_DELAY_MS,
       );
-    };
-    meta.observe(onRemoteMeta);
+    });
 
+    // The commit is what the binding sends to the room.
     const unsubscribe = storeApi.subscribe((state, prev) => {
       if (state.title === prev.title || !state.isMetaDirty || state.title === undefined) return;
-      if (meta.get('title') !== state.title) meta.set('title', state.title);
+      if (meta.get('title') === state.title) return;
+      meta.set('title', state.title);
+      session.doc.commit();
     });
 
     return () => {
       clearTimeout(refreshTimer);
-      meta.unobserve(onRemoteMeta);
+      unobserve();
       unsubscribe();
     };
   }, [session, storeApi]);
 
   useEffect(() => {
     if (!session || !documentId || collabStatus !== 'synced') return;
-    const snapshot = offlineSnapshots.get(documentId);
+    const snapshot = takeOfflineEdits(documentId);
     if (!snapshot) return;
 
-    offlineSnapshots.delete(documentId);
     confirmModal({
       cancelText: t('pageEditor.collab.offlineRestore.discard'),
       content: t('pageEditor.collab.offlineRestore.content'),
       okText: t('pageEditor.collab.offlineRestore.restore'),
       onOk: () => {
-        storeApi
-          .getState()
-          .editor?.requireService(IYjsService)
-          ?.applyExternalEditorData(snapshot as Record<string, unknown>);
+        restoreOfflineEdits(storeApi.getState().editor, snapshot);
       },
       title: t('pageEditor.collab.offlineRestore.title'),
     });
@@ -231,21 +237,21 @@ export const usePageCollab = (documentId: string | undefined, onReset?: () => vo
   );
   const cursorColor = userId ? getPresenceColor(userId) : undefined;
 
-  // Not a plugin prop: a new prop object remounts the Yjs plugin mid-session.
+  // Not a plugin prop: a new prop object remounts the Loro plugin mid-session.
   useEffect(() => {
-    const awareness = session?.provider.awareness;
+    const awareness = session?.awareness;
     const local = awareness?.getLocalState();
     if (!awareness || !local) return;
     awareness.setLocalState({ ...local, awarenessData: { ...awarenessData, away } });
   }, [session, away, awarenessData]);
 
   const getCursors = useCallback(
-    () => storeApi.getState().editor?.requireService(IYjsService)?.getState()?.binding.cursors,
+    () => loroServiceOf(storeApi.getState().editor)?.getState()?.cursors,
     [storeApi],
   );
   usePresenceColor({
-    awareness: session?.provider.awareness,
-    clientId: session?.doc.clientID,
+    awareness: session?.awareness,
+    clientId: session?.doc.peerIdStr,
     getCursors,
     joinedAt: session?.joinedAt,
     userId,
@@ -253,17 +259,16 @@ export const usePageCollab = (documentId: string | undefined, onReset?: () => vo
 
   return useMemo(() => {
     if (!session) return undefined;
-    return Editor.withProps(ReactYjsPlugin, {
-      awarenessData,
+    return Editor.withProps(session.plugin, {
+      awareness: session.awareness,
+      awarenessData: { ...awarenessData },
       cursorColor,
+      doc: session.doc,
       id: 'page',
-      providerFactory: (id: string, docMap: Map<string, Y.Doc>) => {
-        docMap.set(id, session.doc);
-        return session.provider as any;
-      },
-      shouldBootstrap: true,
+      providerFactory: () => session.provider,
+      // The server seeds every Loro room from the stored page.
+      shouldBootstrap: false,
       username,
-      yjsDoc: session.doc,
     });
   }, [session, username, awarenessData, cursorColor]);
 };

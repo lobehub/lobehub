@@ -10,12 +10,15 @@ import type { ComposerTarget } from '@/features/Conversation/types';
 import { EditorCanvas as SharedEditorCanvas } from '@/features/EditorCanvas';
 
 import { usePageCollab } from '../collab/usePageCollab';
+import { usePageScrollContainer } from '../pageScrollContainer';
 import { usePageEditorStore } from '../store';
+import { selectors } from '../store/selectors';
 import { usePageEditable } from '../usePageEditable';
 import RoomBodyPreview from './RoomBodyPreview';
 import { useAddCommentItem } from './useAddCommentItem';
 import { useAskCopilotItem } from './useAskCopilotItem';
 import { useDocumentMentionOption } from './useDocumentMentionOption';
+import { usePageVirtualization } from './usePageVirtualization';
 import { useSlashItems } from './useSlashItems';
 
 interface EditorCanvasProps {
@@ -32,8 +35,13 @@ const EditorCanvas = memo<EditorCanvasProps>(({ askCopilotTarget, placeholder, s
   const documentId = usePageEditorStore((s) => s.documentId);
   const onCollabReset = usePageEditorStore((s) => s.onCollabReset);
   const collabPlugin = usePageCollab(documentId, onCollabReset);
-  const collabBodyShown = usePageEditorStore(
-    (s) => !!s.collab?.bodyReady || s.collab?.status === 'error',
+  const collabBodyShown = usePageEditorStore(selectors.roomBodyShown);
+
+  const scrollContainer = usePageScrollContainer();
+  const virtualizedBody = usePageVirtualization(documentId);
+  const virtualized = useMemo(
+    () => (virtualizedBody ? { scrollContainer } : undefined),
+    [scrollContainer, virtualizedBody],
   );
 
   const slashItems = useSlashItems();
@@ -91,6 +99,7 @@ const EditorCanvas = memo<EditorCanvasProps>(({ askCopilotTarget, placeholder, s
       slashItems={slashItems}
       style={style}
       toolbarExtraItems={editable ? toolbarExtraItems : undefined}
+      virtualized={virtualized}
       unsavedChangesGuard={{
         enabled: true,
         message: t('form.unsavedWarning', { ns: 'ui' }),

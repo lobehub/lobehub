@@ -9,6 +9,8 @@ export const honoNativeExternals = [
   'effect',
   'ffmpeg-static',
   'kerberos',
+  // Reads its WebAssembly from beside its own files (`loro_wasm_bg.wasm`), which a bundle loses.
+  'loro-crdt',
   'pg-native',
   'sharp',
   'sury',

@@ -41,6 +41,8 @@ const EditingIndicator = memo(() => {
   const holder = useAuthorInfo(lockHolderId ?? undefined);
   const collabStatus = usePageEditorStore((s) => s.collab?.status);
   const retryCollab = usePageEditorStore((s) => s.collab?.retry);
+  // A page the room refused never syncs; its banner says why.
+  const collabBlocked = usePageEditorStore((s) => !!s.collab?.blocked);
   const isAgentEditing = useDocumentStore((s) =>
     documentId ? editorSelectors.isAgentEditing(documentId)(s) : false,
   );
@@ -78,7 +80,7 @@ const EditingIndicator = memo(() => {
     );
   }
 
-  if (collabStatus === 'connecting' || collabStatus === 'offline') {
+  if ((collabStatus === 'connecting' && !collabBlocked) || collabStatus === 'offline') {
     const offline = collabStatus === 'offline';
     return (
       <Flexbox

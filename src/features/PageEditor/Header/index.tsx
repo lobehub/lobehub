@@ -53,6 +53,9 @@ const Header = memo(() => {
     s.onBack,
   ]);
   const rightPanelMode = usePageEditorStore(selectors.rightPanelMode);
+  // The room's own status (EditingIndicator) says the page is offline or connecting;
+  // "Latest version loaded" beside it would say the opposite.
+  const roomNotSynced = usePageEditorStore(selectors.roomNotSynced);
   const isHtmlPage = useIsHtmlPage(documentId);
   const { allowed: hasEditPermission } = usePermission('edit_own_content');
   const { expand: showPageAgentPanel, toggle: togglePageAgentPanel } = usePageAgentPanelControl();
@@ -113,6 +116,7 @@ const Header = memo(() => {
             // A phone header has room for the title and the actions, not the
             // save status.
             !mobile &&
+            !roomNotSynced &&
             documentId && <AutoSaveHint documentId={documentId} style={{ marginLeft: 6 }} />
           )}
         </>

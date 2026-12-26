@@ -5,7 +5,6 @@ import {
 } from '@lobechat/editor-runtime';
 import type { HeadlessEditor, HeadlessLiteXMLOperation } from '@lobehub/editor/headless';
 import { TRPCError } from '@trpc/server';
-import * as Y from 'yjs';
 
 import type { LobeChatDatabase } from '@/database/type';
 import { isValidEditorData } from '@/libs/editor/isValidEditorData';
@@ -153,12 +152,7 @@ const assertRoomAtVersion = async (
   // Without Redis nobody can tell what the room holds beyond the stored page.
   const written = await redisService.pageCollab.lastPersistedRoomState(documentId);
   if (written !== undefined) {
-    const read = Y.decodeStateVector(session.stateVector);
-    const recorded = written && Y.decodeStateVector(written);
-    const roomIsStored =
-      !!recorded &&
-      recorded.size === read.size &&
-      [...read].every(([client, clock]) => recorded.get(client) === clock);
+    const roomIsStored = !!written && (await session.readAtVersion(written));
     if (!roomIsStored) {
       // Edits typed in the room that the stored page does not show yet (or a room
       // nobody recorded). Storing them gives the caller a version to read them at.

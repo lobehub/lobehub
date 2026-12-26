@@ -6,6 +6,8 @@ import { useDocumentStore } from '@/store/document';
 import { useDocumentLock } from './useDocumentLock';
 
 const editLockCalls = vi.hoisted(() => ({ value: [] as any[] }));
+// The lease's health as the shared lock hook reports it (a failing heartbeat: 'lost').
+const editLockHealth = vi.hoisted(() => ({ value: 'healthy' as string }));
 
 const mockPageState: {
   current: Record<string, unknown>;
@@ -32,7 +34,7 @@ vi.mock('@/features/EditLock', () => ({
     editLockCalls.value.push(options);
     return {
       expiresAt: null,
-      health: 'healthy',
+      health: editLockHealth.value,
       holderId: null,
       lockedByOther: false,
       ownerId: undefined,
@@ -135,6 +137,7 @@ describe('useDocumentLock — lockOwnerId publication into the document store', 
 describe('useDocumentLock — inside a collaboration room', () => {
   beforeEach(() => {
     editLockCalls.value = [];
+    editLockHealth.value = 'healthy';
     mockPageState.current = {
       collab: { access: 'edit', pending: 0, status: 'synced' },
       documentId: 'doc-1',
@@ -157,6 +160,24 @@ describe('useDocumentLock — inside a collaboration room', () => {
     expect(options.enabled).toBe(true);
     expect(options.isDirty).toBe(true);
     expect(options.ownerId).toMatch(/^room:doc-1:/);
+  });
+
+  it('never reports the lease lost: the room says the page is offline, not the lock', () => {
+    mockPageState.current.collab = { access: 'edit', edited: true, pending: 0, status: 'offline' };
+    editLockHealth.value = 'lost';
+
+    renderHook(() => useDocumentLock());
+
+    expect(mockPageState.current.setLockHealth).toHaveBeenLastCalledWith('healthy');
+  });
+
+  it('reports a lost lease on a page outside a room', () => {
+    mockPageState.current.collab = undefined;
+    editLockHealth.value = 'lost';
+
+    renderHook(() => useDocumentLock());
+
+    expect(mockPageState.current.setLockHealth).toHaveBeenLastCalledWith('lost');
   });
 
   it('only watches the lock while this member has not edited', () => {

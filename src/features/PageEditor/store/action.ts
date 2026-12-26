@@ -163,6 +163,7 @@ export const store: (initState?: Partial<State>) => StateCreator<Store> =
 
       performMetaSave: async () => {
         const {
+          collab,
           documentId,
           title,
           emoji,
@@ -182,15 +183,16 @@ export const store: (initState?: Partial<State>) => StateCreator<Store> =
         set({ metaSaveStatus: 'saving' });
 
         try {
-          // Trigger save via DocumentStore with metadata
-          await useDocumentStore.getState().performSave(
-            documentId,
-            {
-              emoji,
-              title,
-            },
-            { metadataOnly: true, saveSource: 'autosave' },
-          );
+          // A page in a room keeps its title in the room, which stores it with the
+          // body. Saving it here as well races the room's own write of it: the row
+          // moved, and the conflict reads as a failed save of a title already stored.
+          let metadata: { emoji?: string; title?: string } | undefined = { emoji, title };
+          if (collab) metadata = emoji === lastSavedEmoji ? undefined : { emoji };
+          if (metadata) {
+            await useDocumentStore
+              .getState()
+              .performSave(documentId, metadata, { metadataOnly: true, saveSource: 'autosave' });
+          }
 
           // Notify parent after successful save. The callbacks were captured
           // with the request, so they still address the document that was saved.

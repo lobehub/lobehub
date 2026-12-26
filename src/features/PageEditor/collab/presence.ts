@@ -1,4 +1,14 @@
-import type { YjsAwarenessUser } from '@lobehub/editor';
+/** A peer's presence key: the Loro doc's peer id. */
+export type PresenceClientId = number | string;
+
+/** One peer's presence, as the Loro plugin reports it. */
+export interface PresenceAwarenessUser {
+  clientId: PresenceClientId;
+  state: { awarenessData?: unknown; color: string; name: string; [key: string]: unknown };
+}
+
+const compareClientIds = (a: PresenceClientId, b: PresenceClientId) =>
+  typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b));
 
 // Violet stays out: it is the Page Agent's color in the presence stack.
 export const PRESENCE_COLORS = [
@@ -22,7 +32,7 @@ export interface PresenceAwarenessData {
 export interface PresencePeer {
   avatar?: string;
   away: boolean;
-  clientId: number;
+  clientId: PresenceClientId;
   color: string;
   name: string;
   userId: string;
@@ -51,8 +61,8 @@ export const samePresencePeers = (a: PresencePeer[], b: PresencePeer[]) =>
   );
 
 export const toPresencePeers = (
-  users: YjsAwarenessUser[],
-  self: { clientId: number; userId?: string },
+  users: PresenceAwarenessUser[],
+  self: { clientId: PresenceClientId; userId?: string },
 ): PresencePeer[] => {
   const byUser = new Map<string, PresencePeer>();
 
@@ -74,20 +84,23 @@ export const toPresencePeers = (
   }
 
   return [...byUser.values()].sort(
-    (a, b) => Number(a.away) - Number(b.away) || a.clientId - b.clientId,
+    (a, b) => Number(a.away) - Number(b.away) || compareClientIds(a.clientId, b.clientId),
   );
 };
 
 // Only an earlier joiner can push this client off a color, so colors never flip when
 // someone joins later or leaves. Clients predating joinedAt count as earliest.
 export const resolvePresenceColor = (
-  users: YjsAwarenessUser[],
-  self: { clientId: number; color: string; joinedAt: number; userId: string },
+  users: PresenceAwarenessUser[],
+  self: { clientId: PresenceClientId; color: string; joinedAt: number; userId: string },
 ) => {
   const earlier = users.filter(({ clientId, state }) => {
     if (!state || clientId === self.clientId) return false;
     const joinedAt = (state.awarenessData as PresenceAwarenessData | undefined)?.joinedAt ?? 0;
-    return joinedAt < self.joinedAt || (joinedAt === self.joinedAt && clientId < self.clientId);
+    return (
+      joinedAt < self.joinedAt ||
+      (joinedAt === self.joinedAt && compareClientIds(clientId, self.clientId) < 0)
+    );
   });
 
   const ownTab = earlier.find(
@@ -116,8 +129,9 @@ interface RemoteCursor {
 // Lexical paints a remote cursor once with the color it first saw and never repaints it;
 // dropping the cursor makes the next sync redraw it in the owner's current color.
 export const dropRecoloredCursors = (
-  cursors: Map<number, RemoteCursor>,
-  states: Map<number, { color?: unknown }>,
+  // Keyed by the Loro peer id; `any` so the plugin's `Map<string, LoroCursor>` passes.
+  cursors: Map<any, RemoteCursor>,
+  states: Map<PresenceClientId, { color?: unknown }>,
 ) => {
   for (const [clientId, cursor] of cursors) {
     const color = states.get(clientId)?.color;

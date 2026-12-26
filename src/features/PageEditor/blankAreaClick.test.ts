@@ -1,7 +1,7 @@
 /**
  * @vitest-environment happy-dom
  */
-import type { IEditor } from '@lobehub/editor';
+import { type BlockLocator, type IEditor, registerBlockLocator } from '@lobehub/editor';
 import {
   $createParagraphNode,
   $createTextNode,
@@ -12,7 +12,7 @@ import {
   DecoratorNode,
   type LexicalEditor,
 } from 'lexical';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   focusEditorAtBlankPoint,
@@ -294,5 +294,49 @@ describe('focusEditorAtBlankPoint', () => {
     await settle();
 
     expect(readState(editor).lines).toEqual(['first']);
+  });
+});
+
+// A virtualized body has no document root: only its islands hold DOM, one per row
+// near the viewport, so a press beside the rows is handed to its block locator.
+describe('focusEditorAtBlankPoint on a virtualized body', () => {
+  const setupVirtual = () => {
+    const editor = createEditor({
+      onError: (error) => {
+        throw error;
+      },
+    });
+    const container = document.createElement('div');
+    container.getBoundingClientRect = () =>
+      ({ bottom: 300, left: 0, right: 600, top: 100, width: 600 }) as DOMRect;
+    document.body.append(container);
+    const focusAt = vi.fn(() => true);
+    const locator = { container, focusAt, virtual: true } as unknown as BlockLocator;
+    cleanups.push(registerBlockLocator(editor, locator));
+    return { editor, focusAt };
+  };
+
+  it('puts the caret in the row beside the press', () => {
+    const { editor, focusAt } = setupVirtual();
+
+    focusEditorAtBlankPoint(asKernel(editor), { clientX: 20, clientY: 180 });
+
+    expect(focusAt).toHaveBeenCalledWith(20, 180);
+  });
+
+  it('puts the caret in the last row for a press below the body', () => {
+    const { editor, focusAt } = setupVirtual();
+
+    focusEditorAtBlankPoint(asKernel(editor), { clientX: 20, clientY: 420 });
+
+    expect(focusAt).toHaveBeenCalledWith(20, 299);
+  });
+
+  it('leaves a press above the body alone', () => {
+    const { editor, focusAt } = setupVirtual();
+
+    focusEditorAtBlankPoint(asKernel(editor), { clientX: 20, clientY: 50 });
+
+    expect(focusAt).not.toHaveBeenCalled();
   });
 });

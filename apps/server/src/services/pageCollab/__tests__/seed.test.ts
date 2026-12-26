@@ -1,9 +1,11 @@
 // @vitest-environment node
 import { createHeadlessEditor } from '@lobehub/editor/headless';
+import { LoroDoc } from 'loro-crdt';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
 import { projectPageState } from '../fork';
+import { projectLoroPageState } from '../loroFork';
 import { buildPageSeed, getPageRoomStatus } from '../seed';
 
 const rows = vi.hoisted(() => new Map<string, any>());
@@ -18,6 +20,17 @@ vi.mock('@/server/services/resourcePermission', () => ({
 vi.mock('@/server/services/document', () => ({
   DocumentService: class {
     getDocumentById = async (id: string) => rows.get(id);
+  },
+}));
+
+vi.mock('@/database/models/document', () => ({
+  DocumentModel: class {
+    findById = async (id: string) => rows.get(id);
+    setCollabCrdt = async (id: string, crdt: string) => {
+      const row = rows.get(id);
+      rows.set(id, { ...row, metadata: { ...row.metadata, collabCrdt: crdt } });
+      return true;
+    };
   },
 }));
 
@@ -84,6 +97,41 @@ describe('buildPageSeed', () => {
 
   it('reports a missing page', async () => {
     expect(await buildPageSeed({} as any, 'doc_404')).toEqual({ status: 'not_found' });
+  });
+});
+
+describe('buildPageSeed for a Loro room', () => {
+  beforeEach(() => rows.clear());
+
+  it('moves the page to Loro and seeds the Loro room from the stored body and title', async () => {
+    rows.set('doc_1', page({ editorData: editorDataOf('# Plan\n\nfirst paragraph\n') }));
+
+    const seed = await buildPageSeed({} as any, 'doc_1', 'loro');
+
+    expect(seed.status).toBe('ok');
+    if (seed.status !== 'ok') return;
+    expect(rows.get('doc_1').metadata).toEqual({ collabCrdt: 'loro' });
+    const room = LoroDoc.fromSnapshot(seed.update);
+    expect(room.getTree('lexical').roots()).toHaveLength(1);
+    // A full snapshot stores the text twice (state and history); the room's cap counts bytes.
+    expect(room.isShallow()).toBe(true);
+    const projected = await projectLoroPageState(seed.update);
+    expect(projected.markdown).toBe('# Plan\n\nfirst paragraph\n');
+    expect(projected.title).toBe('Plan');
+  });
+
+  it('refuses a Yjs room for a page that moved to Loro', async () => {
+    rows.set('doc_1', page({ content: 'body\n', metadata: { collabCrdt: 'loro' } }));
+
+    expect(await buildPageSeed({} as any, 'doc_1', 'yjs')).toEqual({ status: 'not_allowed' });
+    expect(await buildPageSeed({} as any, 'doc_1')).toEqual({ status: 'not_allowed' });
+  });
+
+  it('refuses a personal page', async () => {
+    rows.set('doc_1', page({ workspaceId: null }));
+
+    expect(await buildPageSeed({} as any, 'doc_1', 'loro')).toEqual({ status: 'not_allowed' });
+    expect(rows.get('doc_1').metadata).toBeUndefined();
   });
 });
 
