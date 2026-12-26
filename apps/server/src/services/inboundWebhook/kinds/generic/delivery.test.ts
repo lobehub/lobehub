@@ -64,6 +64,8 @@ describe('pickHeaders', () => {
           'x-forwarded-for': '1.2.3.4',
           'x-github-event': 'push',
           'x-hub-signature-256': 'sha256=abc',
+          'x-lobehub-proxy': 'edge-1',
+          'x-lobehub-region': 'region-a',
           'x-real-ip': '1.2.3.4',
           'x-thread-key': 'ticket-1',
           'x-vercel-id': 'iad1',
