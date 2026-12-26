@@ -1,5 +1,5 @@
 import { createStaticStyles, cx, Flexbox, Text } from '@lobehub/ui';
-import { memo } from 'react';
+import { memo, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useUserStore } from '@/store/user';
@@ -7,7 +7,7 @@ import { authSelectors, userProfileSelectors } from '@/store/user/slices/auth/se
 import { densityVars } from '@/styles/densityVars';
 
 import AgentSelect from './AgentSelect';
-import { getGreetingKey } from './greeting';
+import { getGreetingSnapshot, subscribeGreetingSnapshot } from './greeting';
 
 const styles = createStaticStyles(({ css }) => ({
   root: css`
@@ -52,7 +52,11 @@ const HomeHeader = memo<HomeHeaderProps>(({ centered }) => {
   const displayName = useUserStore(userProfileSelectors.displayUserName);
   const isLogin = useUserStore(authSelectors.isLogin);
 
-  const greetingKey = getGreetingKey(new Date().getHours());
+  const greetingKey = useSyncExternalStore(
+    subscribeGreetingSnapshot,
+    getGreetingSnapshot,
+    getGreetingSnapshot,
+  );
   const greeting = isLogin
     ? t(`dashboard.greeting.${greetingKey}`, { name: displayName })
     : t(`dashboard.greeting.${greetingKey}Guest`);
