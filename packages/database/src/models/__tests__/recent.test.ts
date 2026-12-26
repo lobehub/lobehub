@@ -741,6 +741,44 @@ describe('RecentModel', () => {
         expect(result[1].lastAssistantMessage).toBe('Last assistant answer');
       });
 
+      it('previews the newest assistant reply with text of each topic', async () => {
+        await serverDB.insert(agents).values({ id: 'agent-inbox', userId, slug: 'inbox' });
+        const ids = ['topic-newest-a', 'topic-newest-b'];
+        await serverDB.insert(topics).values(
+          ids.map((id, index) => ({
+            agentId: 'agent-inbox',
+            id,
+            status: 'active' as const,
+            updatedAt: minutesAgo(index + 1),
+            userId,
+          })),
+        );
+        await serverDB.insert(messages).values(
+          ids.flatMap((topicId) =>
+            [
+              { content: 'newest', minutes: 3, role: 'assistant' },
+              { content: 'oldest', minutes: 5, role: 'assistant' },
+              { content: '', minutes: 2, role: 'assistant' },
+              { content: 'question', minutes: 1, role: 'user' },
+            ].map(({ content, minutes, role }) => ({
+              content: content && `${content} of ${topicId}`,
+              createdAt: minutesAgo(minutes),
+              id: `${topicId}-${minutes}`,
+              role,
+              topicId,
+              userId,
+            })),
+          ),
+        );
+
+        const result = await recentModel.queryRecent(2, ['topic'], true);
+
+        expect(result.map((row) => row.lastAssistantMessage)).toEqual([
+          'newest of topic-newest-a',
+          'newest of topic-newest-b',
+        ]);
+      });
+
       it('strips markdown syntax from topic previews', async () => {
         await serverDB.insert(agents).values({ id: 'agent-inbox', userId, slug: 'inbox' });
         await serverDB.insert(topics).values({

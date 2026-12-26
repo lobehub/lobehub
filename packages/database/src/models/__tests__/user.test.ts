@@ -93,6 +93,79 @@ describe('UserModel', () => {
       expect(result.userCreatedAt).toBeInstanceOf(Date);
     });
 
+    /**
+     * ROOT CAUSE: the newest message was found by reading every message the user ever wrote, on
+     * each home page load. Heavy accounts waited seconds for it.
+     */
+    it('finds a recent message through the newest topics without reading every message', async () => {
+      const writtenAt = new Date(Date.now() - 60 * 60_000);
+      await serverDB.insert(topics).values({ id: 'activity-topic', userId });
+      await serverDB.insert(messages).values([
+        {
+          content: 'earlier',
+          createdAt: new Date(writtenAt.getTime() - 60_000),
+          id: 'activity-topic-earlier',
+          role: 'user',
+          topicId: 'activity-topic',
+          userId,
+        },
+        {
+          content: 'latest',
+          createdAt: writtenAt,
+          id: 'activity-topic-latest',
+          role: 'user',
+          topicId: 'activity-topic',
+          userId,
+        },
+      ]);
+      const queries = vi.spyOn(serverDB, 'select');
+
+      const result = await userModel.getUserActivitySummary();
+
+      expect(result.lastUserMessageAt).toEqual(writtenAt);
+      expect(result.userCreatedAt).toBeInstanceOf(Date);
+      // Only the lookup through topics ran: its two subqueries and the query around them.
+      expect(queries).toHaveBeenCalledTimes(3);
+      queries.mockRestore();
+    });
+
+    it('reads every message when the newest topics hold no recent one', async () => {
+      const lastAt = new Date(Date.now() - 45 * 24 * 60 * 60_000);
+      await serverDB.insert(topics).values({ id: 'activity-topic', userId });
+      await serverDB.insert(messages).values({
+        content: 'long ago',
+        createdAt: lastAt,
+        id: 'activity-long-ago',
+        role: 'user',
+        topicId: 'activity-topic',
+        userId,
+      });
+
+      await expect(userModel.getUserActivitySummary()).resolves.toMatchObject({
+        lastUserMessageAt: lastAt,
+      });
+    });
+
+    it('does not take a recent message beneath a trashed topic for activity', async () => {
+      await serverDB.insert(topics).values({
+        deletedAt: new Date(),
+        id: 'activity-trashed-topic',
+        isDeleted: true,
+        userId,
+      });
+      await serverDB.insert(messages).values({
+        content: 'hidden',
+        createdAt: new Date(),
+        id: 'activity-hidden-recent',
+        role: 'user',
+        topicId: 'activity-trashed-topic',
+        userId,
+      });
+
+      const result = await userModel.getUserActivitySummary();
+      expect(result.lastUserMessageAt).toBeNull();
+    });
+
     it('ignores newer messages beneath a trashed topic', async () => {
       const visibleMessageAt = new Date('2026-03-01T00:00:00.000Z');
       await serverDB.insert(topics).values({

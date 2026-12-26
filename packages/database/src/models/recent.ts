@@ -302,26 +302,32 @@ export class RecentModel {
   private queryLastAssistantPreviews = async (topicIds: string[]): Promise<Map<string, string>> => {
     if (topicIds.length === 0) return new Map();
 
-    const rows = await this.db
-      .selectDistinctOn([messages.topicId], {
-        topicId: messages.topicId,
-        value: sql<string>`left(${messages.content}, ${LAST_MESSAGE_PREVIEW_LENGTH + 1})`,
+    // One walk down `(topic_id, created_at)` per topic that stops at the newest reply. A DISTINCT ON
+    // over all of them reads and sorts every reply the topics ever got.
+    const newest = this.db
+      .select({
+        value: sql<string>`left(${messages.content}, ${LAST_MESSAGE_PREVIEW_LENGTH + 1})`.as(
+          'value',
+        ),
       })
       .from(messages)
       .where(
         and(
-          inArray(messages.topicId, topicIds),
+          eq(messages.topicId, topics.id),
           eq(messages.role, 'assistant'),
           buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, messages),
           ne(messages.content, ''),
         ),
       )
-      .orderBy(messages.topicId, desc(messages.createdAt));
+      .orderBy(desc(messages.createdAt))
+      .limit(1)
+      .as('newest_reply');
+    const rows = await this.db
+      .select({ topicId: topics.id, value: newest.value })
+      .from(topics)
+      .innerJoinLateral(newest, sql`true`)
+      .where(inArray(topics.id, topicIds));
 
-    return new Map(
-      rows
-        .filter((row) => row.topicId !== null)
-        .map((row) => [row.topicId!, toPlainTextPreview(row.value)]),
-    );
+    return new Map(rows.map((row) => [row.topicId, toPlainTextPreview(row.value)]));
   };
 }
