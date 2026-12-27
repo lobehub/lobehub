@@ -111,6 +111,7 @@ import { useUserMemoryStore } from '@/store/userMemory';
 import { toTitleText } from '@/utils/markdownToTxt';
 import { aggregateSubagentMetrics } from '@/utils/subagentMetrics';
 
+import { resolveBuilderTarget } from '../../dispatch/builderTarget';
 import { materializeLocalSystemToolSnapshots } from '../../transports/client/localSystemToolSnapshots';
 import type { CommandSendOverrides } from '../commandBus';
 import {
@@ -130,6 +131,7 @@ import { mergePartialPersistedMessages, resolveSendResponseMessages } from '../p
 import { resolveExistingTopicForRun } from '../resolveExistingTopic';
 import { resolveAssistantRunModel } from './assistantRunModel';
 import { type ContextCompressionOptions, executeContextCompression } from './compression';
+import { mergeTopicMetadata } from './mergeTopicMetadata';
 import { getOptimisticMessageMedia } from './optimisticMessageMedia';
 import { buildPersistedSelectionContent } from './persistedSelectionContent';
 import { findRunningBlockingOp } from './queueBlockingOp';
@@ -1094,14 +1096,12 @@ export class ConversationLifecycleActionImpl {
         : undefined;
     const sandboxInstanceMetadata = toSandboxTopicMetadata(pendingSandboxSelection);
     /** First-send persistence bypasses turnSetup, so both runtime paths must carry the effort snapshot. */
-    const optimisticTopicMetadata =
-      newTopicReasoningSnapshot || sandboxInstanceMetadata
-        ? {
-            ...workingDirectoryMetadata,
-            ...sandboxInstanceMetadata,
-            ...newTopicReasoningSnapshot,
-          }
-        : workingDirectoryMetadata;
+    const optimisticTopicMetadata = mergeTopicMetadata(
+      workingDirectoryMetadata,
+      sandboxInstanceMetadata,
+      newTopicReasoningSnapshot,
+      resolveBuilderTarget(operationContext, this.#get()),
+    );
 
     // Keep the resolved cwd/repos metadata on the optimistic row for rollback.
     const optimisticTopic: OptimisticTopicPlaceholder | undefined = mintedTopicId

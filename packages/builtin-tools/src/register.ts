@@ -361,7 +361,7 @@ export const registerBuiltinToolSurfaces = (): void => {
     ...businessBuiltinInspectors,
     [AuvIdentifier]: AuvInspectors as Record<string, BuiltinInspector>,
     // Read-only alias for messages recorded by the original private desktop PR.
-    // New manifests and execution routes only advertise lobe-computer-use.
+    // New manifests and execution routes only advertise builtin-computer-use.
     'lobe-auv': AuvInspectors as Record<string, BuiltinInspector>,
     [AgentBuilderManifest.identifier]: AgentBuilderInspectors as Record<string, BuiltinInspector>,
     [AgentDocumentsManifest.identifier]: {

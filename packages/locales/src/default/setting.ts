@@ -3033,6 +3033,10 @@ When I am ___, I need ___
   'systemAgent.inputCompletion.modelDesc':
     'Suggests text while you type. When enabled, this model generates the suggestions.',
   'systemAgent.inputCompletion.title': 'Input suggestions',
+  'systemAgent.nextMessageSuggestion.label': 'Model',
+  'systemAgent.nextMessageSuggestion.modelDesc':
+    'When a reply finishes, suggests your next message in the empty input. Press Tab to fill it in. Each reply uses this model once more.',
+  'systemAgent.nextMessageSuggestion.title': 'Next message suggestion',
   'systemAgent.userMemoryEmbedding.label': 'Model',
   'systemAgent.userMemoryEmbedding.modelDesc':
     'Model used to embed memory content for retrieval. The context limit caps each embedding input.',
@@ -5483,8 +5487,8 @@ When I am ___, I need ___
   'tools.builtins.find-skills.description':
     'Helps users discover and install agent skills when they ask "how do I do X", "find a skill for X", or want to extend capabilities',
   'tools.builtins.find-skills.title': 'Find skills',
-  'tools.builtins.lobe-computer-use.title': 'Computer use',
-  'tools.builtins.lobe-computer-use.description':
+  'tools.builtins.builtin-computer-use.title': 'Computer use',
+  'tools.builtins.builtin-computer-use.description':
     'Use desktop applications, interact with controls, and capture the screen.',
   'tools.builtins.lobe-agent-browser.description':
     'Browser automation CLI for AI agents. Use when tasks involve website or Electron interaction such as navigation, form filling, clicking, screenshot capture, scraping data, login flows, and end-to-end app testing.',

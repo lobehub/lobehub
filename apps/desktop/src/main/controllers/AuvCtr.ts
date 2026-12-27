@@ -84,7 +84,7 @@ export default class AuvCtr extends ControllerModule {
    *     -> {@link AuvCtr.runCommand}
    *
    * Upstream:
-   * - `lobe-computer-use/runCommand` client executor
+   * - `builtin-computer-use/runCommand` client executor
    *
    * Downstream:
    * - {@link AuvService.runCommand}

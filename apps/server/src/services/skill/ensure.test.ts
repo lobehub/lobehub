@@ -13,6 +13,9 @@ import { SkillImportError } from './errors';
 vi.mock('@lobechat/builtin-skills/manifests', () => ({
   builtinSkillManifests: [{ identifier: 'builtin-skill' }],
 }));
+vi.mock('@/server/services/businessConnectorSkills', () => ({
+  loadBusinessConnectorSkills: vi.fn(async () => [{ identifier: 'business-skill' }]),
+}));
 vi.mock('@lobechat/builtin-tools/identifiers', () => ({
   builtinToolIdentifiers: ['builtin-tool', 'builtin-calculator'],
 }));
@@ -56,6 +59,15 @@ describe('ensureMarketSkills', () => {
     expect(deps.skillModel.findByIdentifier).not.toHaveBeenCalled();
     expect(deps.marketService.getSkillDetail).not.toHaveBeenCalled();
     expect(deps.skillImporter.importFromUrl).not.toHaveBeenCalled();
+  });
+
+  // Regression: `notSkill` made the client delete an agent's "off" entry for one of these.
+  it('skips a skill the deployment provides', async () => {
+    deps.marketService.getSkillDetail.mockRejectedValue(new MarketAPIError(404, 'Not found'));
+    expect(await ensureMarketSkills(['business-skill', 'gone'], deps)).toEqual([
+      { identifier: 'business-skill', status: 'skipped' },
+      { identifier: 'gone', status: 'notSkill' },
+    ]);
   });
 
   it('skips a renamed builtin sent under its old id', async () => {

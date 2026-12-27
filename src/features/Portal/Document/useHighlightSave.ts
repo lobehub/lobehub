@@ -14,6 +14,7 @@ import {
   getCharLimitRefusal,
   notifyCharLimitRefused,
 } from '@/store/document/slices/editor/charLimit';
+import { type SaveStatus } from '@/types/saveState';
 
 const isConflictError = (error: unknown) =>
   (error as { data?: { code?: string } })?.data?.code === 'CONFLICT';
@@ -26,6 +27,17 @@ const setCharLimitError = (id: string, charLimitError: DocumentCharLimitRefusal 
   const { documents, internal_dispatchDocument } = useDocumentStore.getState();
   if (!documents[id] || documents[id].charLimitError === charLimitError) return;
   internal_dispatchDocument({ id, type: 'updateDocument', value: { charLimitError } });
+};
+
+/** Reports a save on the document's store entry, which the page header's hint reads. */
+const setSaveStatus = (id: string, saveStatus: SaveStatus, lastUpdatedTime?: Date) => {
+  const { documents, internal_dispatchDocument } = useDocumentStore.getState();
+  if (!documents[id]) return;
+  internal_dispatchDocument({
+    id,
+    type: 'updateDocument',
+    value: { saveStatus, ...(lastUpdatedTime ? { lastUpdatedTime } : {}) },
+  });
 };
 
 /**
@@ -78,6 +90,8 @@ const takeRefusedDraft = (documentId: string, updatedAt?: Date) => {
 export interface UseHighlightSaveParams {
   content: string;
   documentId: string;
+  /** This edit session's lock id: the server refuses a save while another session holds the lock. */
+  lockOwnerId?: string;
   /**
    * Called when a write starts; returns the commit for its confirmed result.
    * The caller captures what the write belongs to (e.g. the active identity)
@@ -96,6 +110,7 @@ export interface UseHighlightSaveResult {
 export const useHighlightSave = ({
   content,
   documentId,
+  lockOwnerId,
   onSaveStart,
   updatedAt,
 }: UseHighlightSaveParams): UseHighlightSaveResult => {
@@ -106,6 +121,7 @@ export const useHighlightSave = ({
 
   const bufferRef = useRef(buffer);
   const documentIdRef = useRef(documentId);
+  const lockOwnerIdRef = useRef(lockOwnerId);
   const onSaveStartRef = useRef(onSaveStart);
   const expectedUpdatedAtRef = useRef(updatedAt);
   const baseContentRef = useRef(content);
@@ -113,6 +129,7 @@ export const useHighlightSave = ({
   const tRef = useRef(t);
   bufferRef.current = buffer;
   documentIdRef.current = documentId;
+  lockOwnerIdRef.current = lockOwnerId;
   onSaveStartRef.current = onSaveStart;
   tRef.current = t;
 
@@ -129,6 +146,7 @@ export const useHighlightSave = ({
     const toWrite = bufferRef.current;
     if (toWrite === undefined) return;
     const expectedUpdatedAt = expectedUpdatedAtRef.current;
+    setSaveStatus(documentIdRef.current, 'saving');
     try {
       const commitSaved = onSaveStartRef.current();
       const result = await documentService.updateDocument({
@@ -136,7 +154,9 @@ export const useHighlightSave = ({
         id: documentIdRef.current,
         saveSource: source,
         ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}),
+        ...(lockOwnerIdRef.current ? { lockOwnerId: lockOwnerIdRef.current } : {}),
       });
+      setSaveStatus(documentIdRef.current, 'saved', new Date(result?.updatedAt ?? Date.now()));
       if (result?.updatedAt) {
         const savedAt = new Date(result.updatedAt);
         if (expectedUpdatedAtRef.current && savedAt < expectedUpdatedAtRef.current) return;
@@ -151,6 +171,7 @@ export const useHighlightSave = ({
         setBuffer(undefined);
       }
     } catch (error) {
+      setSaveStatus(documentIdRef.current, isConflictError(error) ? 'idle' : 'failed');
       if (isConflictError(error)) {
         // A newer remote row already reconciled this request's base.
         if (expectedUpdatedAtRef.current?.getTime() !== expectedUpdatedAt?.getTime()) return;

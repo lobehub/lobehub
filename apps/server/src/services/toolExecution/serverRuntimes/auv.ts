@@ -1,5 +1,11 @@
-import { AuvApiName, AuvIdentifier } from '@lobechat/builtin-tool-auv';
+import {
+  AUV_HELP_ARGV,
+  AuvApiName,
+  AuvIdentifier,
+  withAuvCommandHint,
+} from '@lobechat/builtin-tool-auv';
 import { BRANDING_NAME } from '@lobechat/business-const';
+import { COMPUTER_USE_IDENTIFIER } from '@lobechat/device-control/computer-use';
 import type { DeviceClient } from '@lobechat/types';
 
 import { deviceGateway } from '@/server/services/deviceGateway';
@@ -67,11 +73,11 @@ export const auvRuntime: ServerRuntimeRegistration = {
        * Triggering workflow:
        *
        * `BuiltinToolsExecutor.execute`
-       *   -> `lobe-computer-use/runCommand`
+       *   -> `builtin-computer-use/runCommand`
        *     -> {@link deviceGateway.executeToolCall}
        *
        * Upstream:
-       * - Server-side builtin tool execution for `lobe-computer-use/runCommand`
+       * - Server-side builtin tool execution for `builtin-computer-use/runCommand`
        *
        * Downstream:
        * - {@link deviceGateway.readDeviceSystemInfo}, per client kind
@@ -80,7 +86,7 @@ export const auvRuntime: ServerRuntimeRegistration = {
        */
       runCommand: async (args: unknown) => {
         const workspaceId = await getDeviceWorkspaceId();
-        const dispatch = async (clientKinds: DeviceClient[]) =>
+        const send = async (clientKinds: DeviceClient[], params: unknown) =>
           withoutDeviceReplay(
             await executeAuthorizedDeviceToolCall(
               context.serverDB,
@@ -94,11 +100,16 @@ export const auvRuntime: ServerRuntimeRegistration = {
               },
               {
                 apiName: AuvApiName.runCommand,
-                arguments: JSON.stringify(args ?? {}),
-                identifier: AuvIdentifier,
+                arguments: JSON.stringify(params ?? {}),
+                identifier: COMPUTER_USE_IDENTIFIER,
               },
               context.executionTimeoutMs,
             ),
+          );
+        // The hint is added here, not on the device, so installed clients get it too.
+        const dispatch = async (clientKinds: DeviceClient[]) =>
+          withAuvCommandHint(await send(clientKinds, args), () =>
+            send(clientKinds, { argv: AUV_HELP_ARGV }),
           );
         // Ask each client separately: one device can hold the desktop app and
         // `lh connect` at once, and only a client that lists the capability can
@@ -113,11 +124,11 @@ export const auvRuntime: ServerRuntimeRegistration = {
 
         // The desktop app comes first: it owns its daemon and the OS permissions.
         const desktop = await readFrom('desktop');
-        if (desktop.ok && desktop.systemInfo.supportedTools?.includes(AuvIdentifier)) {
+        if (desktop.ok && desktop.systemInfo.supportedTools?.includes(COMPUTER_USE_IDENTIFIER)) {
           return dispatch(['desktop']);
         }
         const cli = await readFrom('cli');
-        if (cli.ok && cli.systemInfo.supportedTools?.includes(AuvIdentifier)) {
+        if (cli.ok && cli.systemInfo.supportedTools?.includes(COMPUTER_USE_IDENTIFIER)) {
           return dispatch(['cli']);
         }
 

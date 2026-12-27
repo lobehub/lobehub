@@ -1,5 +1,5 @@
 import type { QuotaLimitReading } from '@lobechat/heterogeneous-agents/quota';
-import type { QuotaDeviceAccount } from '@lobechat/types';
+import type { CodexHostedLoginStatus, QuotaDeviceAccount } from '@lobechat/types';
 
 import { defineReplica } from '@/libs/replica';
 import type { agentQuotaService } from '@/services/agentQuota';
@@ -84,6 +84,21 @@ export const quotaDeviceAccountResource = defineReplica<string, QuotaDeviceAccou
   name: 'agentQuotaDeviceAccount',
   persist: { maxEntries: 50 },
   storage: 'indexedDB',
+  version: 1,
+});
+
+/** Replica key of the Codex login on no device in particular. */
+export const CODEX_LOGIN_KEY = 'account';
+
+/**
+ * The Codex login LobeHub keeps for the person (`CODEX_LOGIN_KEY`), or which login their run of an
+ * agent uses on one device (`quotaDeviceAccountKey`). The device answers live, so a stored copy
+ * would flash a notice that no longer holds: it stays in memory.
+ */
+export const codexLoginResource = defineReplica<string, CodexHostedLoginStatus>({
+  key: (key) => key,
+  name: 'agentQuotaCodexLogin',
+  storage: 'memory',
   version: 1,
 });
 

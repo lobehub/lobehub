@@ -60,6 +60,8 @@ export enum RequestTrigger {
   MultimodalAnalysis = 'multimodal_analysis',
   /** Text-to-music generation from a music generation topic. */
   Music = 'music',
+  /** The user's predicted next message, shown in the empty input after a reply. */
+  NextMessageSuggestion = 'next_message_suggestion',
   Notify = 'notify',
   Onboarding = 'onboarding',
   Openapi = 'openapi',
@@ -553,6 +555,13 @@ export const HETERO_BRAIN_EXEC_RUNTIME = 'hetero-brain-exec-v1';
  * older client ignores the ticket there, so an agent on it is told a key card would not help.
  */
 export const OWN_RUN_CREDENTIALS_RUNTIME = 'own-run-credentials-v1';
+
+/**
+ * Device capability of a client whose `lh hetero exec --codex-app-server` signs Codex in with the
+ * access token sent with the run (`AgentRunChatGPTTokensSecret`). An older client rejects a secret
+ * type it does not know, so a hosted ChatGPT login only goes to a connection that advertises it.
+ */
+export const CODEX_HOSTED_LOGIN_RUNTIME = 'codex-hosted-login-v1';
 
 export type HeteroBuiltinTools = 'default' | 'none';
 

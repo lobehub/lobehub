@@ -198,7 +198,10 @@ export const aiChatRouter = router({
       }
 
       const runtimeTRPCError = createRuntimeTRPCError(error, {
-        silentHandlerLog: input.tracing?.scenario === TRACING_SCENARIOS.InputCompletion,
+        // Unasked-for background guesses: a failure is not worth a log line per reply.
+        silentHandlerLog:
+          input.tracing?.scenario === TRACING_SCENARIOS.InputCompletion ||
+          input.tracing?.scenario === TRACING_SCENARIOS.NextMessageSuggestion,
       });
       if (runtimeTRPCError) throw runtimeTRPCError;
 

@@ -25,6 +25,7 @@ import { merge } from '@/utils/merge';
 import type { AgentItem } from '../../schemas';
 import { agents, sessionGroups } from '../../schemas';
 import type { LobeChatDatabase, Transaction } from '../../type';
+import { stampPrivateBuilderTopics } from '../../utils/builderTopicVisibility';
 import { sanitizeAgentApiConfig } from '../../utils/sanitizeAgentApiConfig';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { RESERVED_AGENT_SLUGS } from './constants';
@@ -280,21 +281,27 @@ export const setVisibility = async (
   const clearGroup = groupVisibility != null && groupVisibility !== visibility;
 
   const pinConfig = visibility === 'public' && current;
-  const [updated] = await ctx.db
-    .update(agents)
-    .set({
-      updatedAt: new Date(),
-      visibility,
-      ...(clearGroup ? { sessionGroupId: null } : {}),
-    })
-    .where(
-      and(
-        eq(agents.id, agentId),
-        ctx.ownership(),
-        pinConfig ? sameAgencyConfig(current.agencyConfig) : undefined,
-      ),
-    )
-    .returning();
+  const updated = await ctx.db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(agents)
+      .set({
+        updatedAt: new Date(),
+        visibility,
+        ...(clearGroup ? { sessionGroupId: null } : {}),
+      })
+      .where(
+        and(
+          eq(agents.id, agentId),
+          ctx.ownership(),
+          pinConfig ? sameAgencyConfig(current.agencyConfig) : undefined,
+        ),
+      )
+      .returning();
+    // Its builder conversations sit under the shared builder agent and would stay readable.
+    if (row?.workspaceId && visibility === 'private')
+      await stampPrivateBuilderTopics(tx, { workspaceId: row.workspaceId });
+    return row;
+  });
   if (!updated && pinConfig) throw agentPublishedConcurrentlyError();
   return updated ?? null;
 };

@@ -51,6 +51,7 @@ import IdleCacheNotice from './IdleCacheNotice';
 import InputCompletionErrorAlert from './InputCompletionErrorAlert';
 import LinkedGoalTray from './LinkedGoalTray';
 import LoopControls from './LoopControls';
+import { registerConversationInput } from './mountedInputs';
 import OpStatusTray from './OpStatusTray';
 import { isOpStatusVisible } from './OpStatusTray/visibility';
 import QueueTray from './QueueTray';
@@ -256,6 +257,7 @@ const ChatInput = memo<ChatInputProps>(
     );
     const updateInputMessage = useConversationStore((s) => s.updateInputMessage);
     const setEditor = useConversationStore((s) => s.setEditor);
+    const unregisterInputRef = useRef<() => void>(undefined);
     const setChatInputOverlayHeight = useConversationStore((s) => s.setChatInputOverlayHeight);
 
     // Observe the floating overlay's height (TodoProgress + QueueTray) and
@@ -553,6 +555,8 @@ const ChatInput = memo<ChatInputProps>(
         slashPlacement="top"
         topicId={topicId}
         chatInputEditorRef={(instance) => {
+          unregisterInputRef.current?.();
+          unregisterInputRef.current = instance ? registerConversationInput(instance) : undefined;
           if (instance) {
             setEditor(instance);
             onEditorReady?.(instance);

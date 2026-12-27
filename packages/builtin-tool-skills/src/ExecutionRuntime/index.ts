@@ -717,6 +717,7 @@ export class SkillsExecutionRuntime {
       return {
         content,
         state: {
+          ...(builtinSkill.contentPrivate && { contentPrivate: true }),
           description: builtinSkill.description,
           hasResources,
           identifier: builtinSkill.identifier,

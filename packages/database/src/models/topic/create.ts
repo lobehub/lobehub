@@ -4,6 +4,7 @@ import { and, eq, sql } from 'drizzle-orm';
 
 import { agents, topics } from '../../schemas';
 import { bindsToGo } from '../../utils/agentEngine';
+import { resolveBuilderTopicVisibility } from '../../utils/builderTopicVisibility';
 import { withoutBranch } from '../../utils/loopBranch';
 import { joinTopicAgentsToProjects } from '../../utils/projectTopicAgents';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../../utils/workspace';
@@ -56,6 +57,8 @@ export const create = async (
   const metadata =
     params.metadata &&
     withOwnedWorktreeClaim(withCurrentReasoningPin(withoutBranch(params.metadata), params));
+  const visibility = await resolveBuilderTopicVisibility(ctx.db, params.metadata, ctx.workspaceId);
+
   const insertData = buildWorkspacePayload(
     { userId: ctx.userId, workspaceId: ctx.workspaceId },
     {
@@ -65,6 +68,7 @@ export const create = async (
       groupId: params.groupId || null,
       id,
       sessionId: params.sessionId || null,
+      ...(visibility && { visibility }),
     },
   );
 

@@ -411,6 +411,46 @@ const geminiRelayCredential = (
     },
   }) as AgentRunCredential;
 
+describe('resolveRunCredentialSpawnEnv (hosted ChatGPT login for Codex)', () => {
+  const hosted = (secret: Record<string, unknown> = {}) =>
+    ({
+      provider: 'codex',
+      secret: {
+        accountId: 'chatgpt-1',
+        expiresAt: '2026-06-10T00:00:00.000Z',
+        planType: 'pro',
+        token: 'hosted-access-token',
+        type: 'chatgpt-auth-tokens',
+        ...secret,
+      },
+    }) as AgentRunCredential;
+
+  it("keeps the device's own CODEX_HOME and writes nothing to disk", async () => {
+    const result = await resolveRunCredentialSpawnEnv('codex', hosted(), options());
+    expect(result).toEqual({
+      env: {
+        LOBEHUB_CODEX_HOSTED_LOGIN: JSON.stringify({
+          accessToken: 'hosted-access-token',
+          chatgptAccountId: 'chatgpt-1',
+          chatgptPlanType: 'pro',
+        }),
+      },
+      kind: 'spawn',
+      unsetEnv: ['CODEX_API_KEY', 'OPENAI_API_KEY'],
+    });
+    expect(await readTree(tempDir)).not.toContain('hosted-access-token');
+  });
+
+  it.each([
+    ['without an account', { accountId: '' }],
+    ['past its end', { expiresAt: '2026-05-01T00:00:00.000Z' }],
+  ])('refuses a login %s', async (_name, secret) => {
+    const result = await resolveRunCredentialSpawnEnv('codex', hosted(secret), options());
+    expect(result.kind).toBe('reject');
+    expect(JSON.stringify(result)).not.toContain('hosted-access-token');
+  });
+});
+
 describe('resolveRunCredentialSpawnEnv (gemini-relay for Antigravity)', () => {
   const relayGeminiDir = () => path.join(rootDir, 'antigravity', 'relay-gemini');
 

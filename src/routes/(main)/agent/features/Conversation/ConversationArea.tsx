@@ -22,6 +22,7 @@ import { useMessageDeepLink } from '@/features/Conversation/ChatList/hooks/useMe
 import ComposerDraftReceiver from '@/features/Conversation/ComposerDraftReceiver';
 import { useChatFollowUp } from '@/features/Conversation/hooks/useChatFollowUp';
 import { useConversationManagedDeviceKeepAlive } from '@/features/Conversation/hooks/useConversationManagedDevice';
+import { useNextMessageSuggestion } from '@/features/Conversation/hooks/useNextMessageSuggestion';
 import { useTopicDetailSendGuard } from '@/features/Conversation/hooks/useTopicDetailSendGuard';
 import {
   ForwardMessageDispatcher,
@@ -203,6 +204,12 @@ const Conversation = memo(() => {
     { agentId: context.agentId },
     context.topicId,
   );
+  const nextMessageSuggestionHooks = useNextMessageSuggestion({
+    agentId: context.agentId,
+    conversationKey: chatKey,
+    enabled: !isSubagentThread && !guestRun && !topicPending,
+    topicId: context.topicId ?? undefined,
+  });
   const { reportActivity } = useConversationManagedDeviceKeepAlive({
     agentId: context.agentId,
     topicId: context.topicId,
@@ -215,8 +222,15 @@ const Conversation = memo(() => {
         topicDetailSendGuard,
         businessAnalyticsHooks,
         chatFollowUpHooks,
+        nextMessageSuggestionHooks,
       ),
-    [slugRouteSendGuard, topicDetailSendGuard, businessAnalyticsHooks, chatFollowUpHooks],
+    [
+      slugRouteSendGuard,
+      topicDetailSendGuard,
+      businessAnalyticsHooks,
+      chatFollowUpHooks,
+      nextMessageSuggestionHooks,
+    ],
   );
 
   return (

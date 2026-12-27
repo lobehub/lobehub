@@ -19,6 +19,7 @@ export * from './goalManager';
 export * from './inputCompletion';
 export * from './judgeBriefEmit';
 export * from './langDetect';
+export * from './nextMessageSuggestion';
 export * from './onboardingTaskRecommendation';
 export * from './pickEmoji';
 export * from './rewriteGenerationPrompt';

@@ -8,12 +8,17 @@ import {
 import type { SystemAgentItem, UserSystemAgentConfig } from '@lobechat/types';
 import { AgentRuntimeErrorType, RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 
 import { hasBudgetForModelCall } from '@/business/server/modelBudget';
 import { analyzeTopic, isTopicAnalysisEnabled } from '@/business/server/topicAnalysis';
 import { TopicAnalysisModel } from '@/database/models/topicAnalysis';
-import { topicSummaryEligibleMessage, TopicSummaryModel } from '@/database/models/topicSummary';
+import {
+  messageUpdatedAtIso,
+  newestMessageFirst,
+  topicSummaryEligibleMessage,
+  TopicSummaryModel,
+} from '@/database/models/topicSummary';
 import { UserModel } from '@/database/models/user';
 import { messages, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
@@ -51,7 +56,7 @@ export interface TopicAnalysisOutcome {
 interface TopicContext {
   config: Partial<SystemAgentItem> | undefined;
   historySummary: string | null;
-  latest: { id: string; updatedAt: Date };
+  latest: { id: string; updatedAt: string };
   transcript: string;
 }
 
@@ -204,7 +209,11 @@ export class TopicAutoSummaryService {
       topicId,
     });
 
-    return updated ? { summarized: true } : { reason: 'stale', summarized: false };
+    if (updated) return { summarized: true };
+    // The call is paid for but its result is dropped, so say so: a topic that shows up here run after
+    // run points at a broken fence, not at a busy conversation.
+    this.logStale('summarize', topicId, latest);
+    return { reason: 'stale', summarized: false };
   };
 
   /**
@@ -261,7 +270,9 @@ export class TopicAutoSummaryService {
       topicId,
       usage: await analysisModel.snapshotTopicUsage(topicId),
     });
-    return saved ? { analyzed: true } : { analyzed: false, reason: 'stale' };
+    if (saved) return { analyzed: true };
+    this.logStale('analyze', topicId, latest);
+    return { analyzed: false, reason: 'stale' };
   };
 
   private loadConfig = async (): Promise<Partial<SystemAgentItem> | undefined> => {
@@ -289,6 +300,18 @@ export class TopicAutoSummaryService {
     userId: this.userId,
     workspaceId: this.workspaceId,
   });
+
+  private logStale = (stage: FailureStage, topicId: string, latest: TopicContext['latest']) => {
+    const line = JSON.stringify({
+      event: `topic_auto_summary.${stage}_stale`,
+      lastMessageId: latest.id,
+      lastMessageUpdatedAt: latest.updatedAt,
+      topicId,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    });
+    console.warn(`[topic-auto-summary] ${line}`);
+  };
 
   /** Advance the watermark past a snapshot the model cannot summarize. */
   private markFailed = (topicId: string, latest: TopicContext['latest'], reason: string) =>
@@ -343,11 +366,11 @@ export class TopicAutoSummaryService {
         content: messages.content,
         id: messages.id,
         role: messages.role,
-        updatedAt: messages.updatedAt,
+        updatedAt: messageUpdatedAtIso,
       })
       .from(messages)
       .where(and(ownership, eq(messages.topicId, topicId), topicSummaryEligibleMessage))
-      .orderBy(desc(messages.updatedAt))
+      .orderBy(...newestMessageFirst)
       .limit(MAX_MESSAGES);
 
     const latest = recent[0];
