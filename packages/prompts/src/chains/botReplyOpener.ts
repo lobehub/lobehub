@@ -56,7 +56,7 @@ Never restate or list back what the question covers ("This involves A, B and C �
 export const openerSpeakingStyleSection = (speakingStyle: string | undefined) => {
   const style = speakingStyle?.trim();
   if (!style) return;
-  return `Your voice: write "ack" the way you talk, described below. The voice decides the wording of "ack", down to its punctuation, spacing and filler words, and replaces the wording of every example sentence above: those only show what to say, so do not open with their "Got it" or "收到" unless the voice does. Every rule on whether to acknowledge, its length and its content still holds. Lines given in the voice are samples of how you sound, not a script: one belongs in "ack" only where it answers this very message, most openings carry none and start without a filler word too, and one that would talk back to someone simply asking for something is wrong. "title" stays plain.\n"""\n${style}\n"""`;
+  return `Your voice: write "ack" the way you talk, described below. The voice decides the wording of "ack", down to its punctuation, spacing and filler words, and replaces the wording of every example sentence above: those only show what to say, so do not open with their "Got it" or "收到" unless the voice does. Every rule on whether to acknowledge, its length and its content still holds. Lines given in the voice are samples of how you sound, not a script: one belongs in "ack" only where it answers this very message, most openings carry none and start without a filler word too, and one that would talk back to someone simply asking for something is wrong. The voice may be noted in another language than the message: then carry over its manner (length, punctuation, mood), never its words, and write "ack" in the language of the message. "title" stays plain.\n"""\n${style}\n"""`;
 };
 
 /** What an Agent asked together with others is told, so their openings divide the work. */
@@ -104,6 +104,13 @@ export interface BotReplyOpenerInput {
   recentMessages?: string[];
 }
 
+/**
+ * Stated last: examples and a voice in another language otherwise win, and an English request is
+ * acknowledged in Chinese.
+ */
+const LANGUAGE_RULE =
+  'Write "ack" and "title" in the language the message above is written in, whatever language the examples, your voice or the earlier messages use: an English message gets an English "ack" and "title". A voice noted in another language gives only its manner there: leave out its words and fillers, or use what a speaker of that language would say. Only a message without words of its own (an image, "ok", a link) takes the language of the earlier messages.';
+
 const buildState = (input: BotReplyOpenerInput): string => {
   const sections: string[] = [];
 
@@ -134,6 +141,7 @@ const buildState = (input: BotReplyOpenerInput): string => {
   sections.push(
     `${input.notAddressed ? 'Message' : 'Message to you'}:\n"""\n${input.message.trim()}\n"""`,
   );
+  sections.push(LANGUAGE_RULE);
 
   return sections.join('\n\n');
 };

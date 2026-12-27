@@ -150,6 +150,18 @@ describe('application generation chains', () => {
     expect(state).toContain('do not open with their "Got it" or "收到"');
   });
 
+  it('ends with the language of the message, after a voice noted in another one', () => {
+    const state = chainBotReplyOpener({
+      agent: { name: '苏芒', speakingStyle: '不写句号' },
+      canOpenThread: true,
+      message: 'Check whether this paper has a repo',
+    }).messages[1].content as string;
+
+    expect(state.split('\n\n').at(-1)).toMatch(
+      /^Write "ack" and "title" in the language the message above is written in/,
+    );
+  });
+
   it('tells the bot reply opener when a thread is not available', () => {
     const { messages } = chainBotReplyOpener({ canOpenThread: false, message: 'hi' });
 
