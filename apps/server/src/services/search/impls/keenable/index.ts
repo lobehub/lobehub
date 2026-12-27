@@ -133,18 +133,16 @@ export class KeenableImpl implements SearchServiceImpl {
 
       log('Parsed Keenable response: %o', keenableResponse);
 
-      const mappedResults = (keenableResponse.results || []).map(
-        (result): UniformSearchResult => ({
-          category: 'general',
-          content: resultContent(result),
-          engines: ['keenable'],
-          parsedUrl: result.url ? new URL(result.url).hostname : '',
-          publishedDate: result.published_at || undefined,
-          score: 1,
-          title: result.title || '',
-          url: result.url,
-        }),
-      );
+      const mappedResults = (keenableResponse.results || []).map((result): UniformSearchResult => ({
+        category: 'general',
+        content: resultContent(result),
+        engines: ['keenable'],
+        parsedUrl: result.url ? new URL(result.url).hostname : '',
+        publishedDate: result.published_at || undefined,
+        score: 1,
+        title: result.title || '',
+        url: result.url,
+      }));
 
       log('Mapped %d results to SearchResult format', mappedResults.length);
 
