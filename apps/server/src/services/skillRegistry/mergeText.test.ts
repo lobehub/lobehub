@@ -51,6 +51,12 @@ describe('mergeText', () => {
     ).toBeUndefined();
   });
 
+  it('tells a deleted line from one replaced by a blank line', () => {
+    expect(mergeText('a\nb\nc', 'a\nc', 'a\n\nc')).toBeUndefined();
+    expect(mergeText('a\nb\nc', 'a\n\nc', 'a\nc')).toBeUndefined();
+    expect(mergeText('a\nb\nc\nd', 'a\nc\nd!', 'a\nc\nd')).toBe('a\nc\nd!');
+  });
+
   it('loses no line on random edits to separate parts', () => {
     let seed = 7;
     const random = (max: number) => {

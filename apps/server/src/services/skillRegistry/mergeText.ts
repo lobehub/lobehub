@@ -32,7 +32,10 @@ const diffHunks = (base: string[], next: string[]): Hunk[] => {
 
 const isInsertion = (hunk: Hunk) => hunk.start === hunk.end;
 const isSameHunk = (a: Hunk, b: Hunk) =>
-  a.start === b.start && a.end === b.end && a.lines.join('\n') === b.lines.join('\n');
+  a.start === b.start &&
+  a.end === b.end &&
+  a.lines.length === b.lines.length &&
+  a.lines.every((line, index) => line === b.lines[index]);
 
 /**
  * Applies the change from `base` to `mine` on top of `latest`, which was

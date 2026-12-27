@@ -506,36 +506,46 @@ export class SkillRegistryService {
     const base = await this.model.findVersion(latest.id, baseVersion);
     if (!base) return { conflict: { what: `version ${baseVersion} is not available, and it` } };
 
-    const version = latest.latestVersion ?? 0;
-    if (
-      params.description !== undefined &&
-      (base.manifest?.description ?? '') !== (latest.description ?? '')
-    )
-      return {
-        conflict: {
-          latest: { content: latest.description ?? '', path: 'description', version },
-          what: 'the description',
-        },
-      };
-
-    let { body } = params;
-    const latestBody = latest.content ?? '';
-    if (body !== undefined && (base.content ?? '') !== latestBody) {
-      body = mergeText(base.content ?? '', body, latestBody, { keepBothInsertions: true });
-      if (body === undefined)
-        return {
-          conflict: {
-            latest: { content: latestBody, path: 'SKILL.md', version },
-            what: 'SKILL.md',
-          },
-        };
-    }
-
     const isUnchanged = (path: string) =>
       base.resources?.[path]?.fileHash === latest.resources?.[path]?.fileHash;
+    const latestBody = latest.content ?? '';
+    const descriptionChanged =
+      params.description !== undefined &&
+      (base.manifest?.description ?? '') !== (latest.description ?? '');
+    const bodyChanged = params.body !== undefined && (base.content ?? '') !== latestBody;
+
+    // A retry on the latest version is not checked against `baseVersion` again.
+    // So the text goes along only when it is all this update has to be redone
+    // on; with more parts changed, the caller has to read the whole skill.
+    const paths = [
+      ...(params.files?.remove ?? []),
+      ...(params.files?.upsert ?? []).map((file) => file.path),
+    ];
+    const changedParts =
+      Number(descriptionChanged) +
+      Number(bodyChanged) +
+      paths.filter((path) => !isUnchanged(path)).length;
+    const conflictOn = (path: string, what: string, content?: string) => ({
+      conflict: {
+        ...(content !== undefined &&
+          changedParts === 1 && {
+            latest: { content, path, version: latest.latestVersion ?? 0 },
+          }),
+        what,
+      },
+    });
+
+    if (descriptionChanged)
+      return conflictOn('description', 'the description', latest.description ?? '');
+
+    let { body } = params;
+    if (body !== undefined && bodyChanged) {
+      body = mergeText(base.content ?? '', body, latestBody, { keepBothInsertions: true });
+      if (body === undefined) return conflictOn('SKILL.md', 'SKILL.md', latestBody);
+    }
 
     for (const path of params.files?.remove ?? [])
-      if (!isUnchanged(path)) return { conflict: { what: `"${path}"` } };
+      if (!isUnchanged(path)) return conflictOn(path, `"${path}"`);
 
     const upserts: SkillFileInput[] = [];
     for (const file of params.files?.upsert ?? []) {
@@ -554,13 +564,7 @@ export class SkillRegistryService {
           : mergeText(before, file.content, now, {
               keepBothInsertions: isProse(file.path),
             });
-      if (content === undefined)
-        return {
-          conflict: {
-            ...(now !== undefined && { latest: { content: now, path: file.path, version } }),
-            what: `"${file.path}"`,
-          },
-        };
+      if (content === undefined) return conflictOn(file.path, `"${file.path}"`, now);
       upserts.push({ content, path: file.path });
     }
 

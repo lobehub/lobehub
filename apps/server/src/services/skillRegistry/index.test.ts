@@ -287,6 +287,24 @@ describe('SkillRegistryService', () => {
     });
   });
 
+  it('gives no text to redo on when more parts of the update changed', async () => {
+    const skill = await createBom();
+    const edit = (who: string) =>
+      service().updateAgentSkill({
+        agentId,
+        baseVersion: 1,
+        body: `rewritten by ${who}`,
+        files: { upsert: [{ content: `print("${who}")`, path: 'scripts/dedupe.py' }] },
+        target: { id: skill.id },
+      });
+    await edit('theirs');
+
+    // With the body alone, a retry would overwrite the script unchecked.
+    const error = await edit('mine').catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'STALE' });
+    expect((error as { latest?: unknown }).latest).toBeUndefined();
+  });
+
   it('does not join two additions to one place in a script', async () => {
     const skill = await createBom();
     const append = (line: string) =>
