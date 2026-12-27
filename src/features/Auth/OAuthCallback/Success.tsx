@@ -6,6 +6,10 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
 import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
+import {
+  LOBEHUB_SKILL_ACCOUNT_SUCCESS_MESSAGE,
+  LOBEHUB_SKILL_AUTH_SUCCESS_MESSAGE,
+} from '@/const/skillConnection';
 
 import { resultStyles } from '../resultStyles';
 
@@ -23,7 +27,10 @@ const SuccessPage = memo(() => {
       window.opener.postMessage(
         {
           provider,
-          type: 'LOBEHUB_SKILL_AUTH_SUCCESS',
+          type:
+            searchParams.get('flow') === 'account'
+              ? LOBEHUB_SKILL_ACCOUNT_SUCCESS_MESSAGE
+              : LOBEHUB_SKILL_AUTH_SUCCESS_MESSAGE,
         },
         window.location.origin,
       );
