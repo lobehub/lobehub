@@ -203,6 +203,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     case "connection_lost": String(localized: "The connection was lost.")
     case "peer_closed": String(localized: "The other Mac ended the session.")
     case "peer_local_network_denied": String(localized: "macOS keeps LobeHub off the local network on the other Mac.")
+    case "local_network_denied": String(localized: "macOS keeps LobeHub off the local network on this Mac. Allow it in System Settings › Privacy & Security › Local Network.")
     default: String(localized: "The session ended.")
     }
   }

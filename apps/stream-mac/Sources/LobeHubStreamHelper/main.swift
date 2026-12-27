@@ -46,8 +46,12 @@ gateway.onDisconnected = {
   viewers.endAll(reason: "signed_out")
 }
 sessions.onLocalNetworkDenied = { box.runtime?.reportLocalNetworkDenied() }
+viewers.onLocalNetworkDenied = { box.runtime?.reportLocalNetworkDenied() }
 // Warnings and up: libjuice reports a send macOS refused (Local Network privacy) only there.
-PublisherSession.log(level: 3, onLine: { sessions.libraryLogged($0) })
+PublisherSession.log(level: 3, onLine: {
+  sessions.libraryLogged($0)
+  viewers.libraryLogged($0)
+})
 
 let runtime = HelperRuntime(
   socketPath: socket, helperVersion: version, gateway: gateway, sessions: sessions,

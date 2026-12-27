@@ -25,10 +25,14 @@ public final class HelperViewers: @unchecked Sendable {
     var connectTimer: DispatchWorkItem?
     var disconnectTimer: DispatchWorkItem?
     var relays: TurnRelays?
+    var localNetworkTimer: DispatchWorkItem?
     init(id: String, peer: String, relayOnly: Bool) { self.id = id; self.peer = peer; self.relayOnly = relayOnly }
   }
 
   public var log: (@Sendable (String) -> Void)?
+  /// macOS refused this helper's traffic on the local network while a session could only connect
+  /// there: LobeHub guides the person here to Local Network in System Settings.
+  public var onLocalNetworkDenied: (@Sendable () -> Void)?
   /// Keeps ICE on one local address (tests use 127.0.0.1); nil uses every interface.
   public var bindAddress: String?
 
@@ -44,6 +48,13 @@ public final class HelperViewers: @unchecked Sendable {
 
   public init(send: @escaping @Sendable (StreamSignal) -> Void, timing: Timing = .standard) {
     self.send = send; self.timing = timing
+  }
+
+  /// A line libjuice logged. Local Network privacy refuses LAN sends with EHOSTUNREACH (65); ICE
+  /// would keep checking until the connect timeout and then only say it could not connect.
+  public func libraryLogged(_ line: String) {
+    guard line.contains("Send failed, errno=65") else { return }
+    queue.async { self.localNetworkRefused() }
   }
 
   /// Whether `sessionId` is one of this helper's viewing sessions (else it is a publishing one).
@@ -238,11 +249,28 @@ public final class HelperViewers: @unchecked Sendable {
     if session.links.isEmpty { finish(session, reason: "viewer_closed", notifyPeer: true) }
   }
 
+  private func localNetworkRefused() {
+    for session in sessions.values where session.viewer != nil && session.connectTimer != nil && session.localNetworkTimer == nil {
+      // A relay can still get through where the local network cannot.
+      if session.relays?.servers.contains(where: { $0.kind != .stun }) == true { continue }
+      log?("stream viewer \(session.id): macOS refused local network traffic")
+      let id = session.id
+      let work = DispatchWorkItem { [weak self] in
+        guard let self, let current = sessions[id], current.connectTimer != nil else { return }
+        finish(current, reason: "local_network_denied", notifyPeer: true)
+        onLocalNetworkDenied?()
+      }
+      session.localNetworkTimer = work
+      queue.asyncAfter(deadline: .now() + timing.localNetworkGrace, execute: work)
+    }
+  }
+
   private func finish(_ session: Session, reason: String, notifyPeer: Bool) {
     guard sessions.removeValue(forKey: session.id) != nil else { return }
     idsLock.withLock { _ = ids.remove(session.id) }
     session.connectTimer?.cancel()
     session.disconnectTimer?.cancel()
+    session.localNetworkTimer?.cancel()
     session.relays?.close()
     if notifyPeer { send(StreamSignal(kind: "close", sessionId: session.id, targetDeviceId: session.peer)) }
     log?("stream viewer \(session.id) ended: \(reason)")

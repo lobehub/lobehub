@@ -187,3 +187,37 @@ private func negotiate(relayOnly: Bool) async throws -> (connected: Bool, sent: 
   #expect(!relayed.connected) // no TURN here, so they cannot meet at all
   #expect(relayed.sent.isEmpty)
 }
+
+@Test func aViewerBlockedFromTheLocalNetworkSaysSoInsteadOfWaitingForTheTimeout() async throws {
+  final class Box: @unchecked Sendable { let lock = NSLock(); var opened: [String] = []; var kinds: [String] = []; var denied = 0 }
+  let box = Box()
+  let viewers = HelperViewers(send: { signal in box.lock.withLock { box.kinds.append(signal.kind); if signal.kind == "open" { box.opened.append(signal.sessionId) } } },
+                              timing: .init(connectTimeout: 30, disconnectGrace: 10, localNetworkGrace: 0.2))
+  viewers.onLocalNetworkDenied = { box.lock.withLock { box.denied += 1 } }
+  defer { viewers.endAll(reason: "test") }
+  let path = NSTemporaryDirectory() + "lh-v-\(UUID().uuidString.prefix(6)).sock"
+  let server = try FrameServer(path: path, queue: viewers.queue, admit: { _ in true }) { viewers.attach($0) }
+  defer { server.close() }
+  func open(_ device: String, ice: [[String: Any]]) async throws -> (FrameSocket, Received) {
+    let app = try #require(FrameSocket.connect(path: path, queue: DispatchQueue(label: "ln-\(device)")))
+    let received = Received()
+    app.onFrame = { received.add($0) }
+    app.start()
+    app.send(ViewerLinkMessage(type: "open", deviceId: device).frame())
+    try await eventually { box.lock.withLock { box.opened.count } == (device == "air" ? 1 : 2) }
+    let id = box.lock.withLock { box.opened.last! }
+    let object: [String: Any] = ["kind": "ice_servers", "sessionId": id, "fromDeviceId": device, "iceServers": ice]
+    viewers.handle(try JSONDecoder().decode(StreamSignalDelivery.self, from: JSONSerialization.data(withJSONObject: object)))
+    try await eventually { received.messages.contains { $0.state == "connecting" } }
+    return (app, received)
+  }
+  let (directApp, direct) = try await open("air", ice: [])
+  // With a TURN relay the session can still get through: it keeps trying.
+  let (relayedApp, relayed) = try await open("mini", ice: [["urls": ["turn:127.0.0.1:3478"], "username": "u", "credential": "c"]])
+  defer { directApp.close(); relayedApp.close() }
+  viewers.libraryLogged("rtc::impl::IceTransport::LogCallback@391: juice: Send failed, errno=65")
+  try await eventually(3) { direct.messages.contains { $0.state == "ended" && $0.reason == "local_network_denied" } }
+  #expect(box.lock.withLock { box.kinds.contains("close") && box.denied == 1 })
+  try await Task.sleep(for: .milliseconds(400))
+  #expect(!relayed.messages.contains { $0.state == "ended" })
+}
