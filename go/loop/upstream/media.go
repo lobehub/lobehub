@@ -139,7 +139,7 @@ func (m *media) picture(ctx context.Context, address string, need provider.Need)
 		return m.asSent(ctx, address, kept)
 	}
 	asset, err := m.loads.do(ctx, keyOf(address, need), func(ctx context.Context) (provider.Asset, error) {
-		source, err := m.download(ctx, address, need)
+		source, err := m.load(ctx, address, need)
 		if err != nil {
 			return provider.Asset{}, err
 		}
@@ -206,7 +206,7 @@ func (m *media) file(ctx context.Context, address string, need provider.Need) pr
 		return provider.Asset{Source: kept}
 	}
 	asset, err := m.loads.do(ctx, keyOf(address, need), func(ctx context.Context) (provider.Asset, error) {
-		source, err := m.download(ctx, address, need)
+		source, err := m.load(ctx, address, need)
 		if err != nil {
 			return provider.Asset{}, err
 		}
@@ -215,6 +215,16 @@ func (m *media) file(ctx context.Context, address string, need provider.Need) pr
 	})
 	asset.Err = err
 	return asset
+}
+
+// load downloads a file. The request can go out without it, with a note to the
+// model in its place, so that only the log says why.
+func (m *media) load(ctx context.Context, address string, need provider.Need) (*provider.Media, error) {
+	source, err := m.download(ctx, address, need)
+	if err != nil && ctx.Err() == nil {
+		m.warn("a file was not loaded", "from", originOf(address), "error", err)
+	}
+	return source, err
 }
 
 // errTooSlow has the words of node-fetch for a download that ran out of time.
@@ -295,9 +305,12 @@ func fetchFailed(address string, err error) error {
 	if host, blocked := blockedHost(err); blocked {
 		return fmt.Errorf("SSRF blocked: %s is not allowed. See: %s", host, "https://lobehub.com/docs/self-hosting/environment-variables/basic#ssrf-allow-private-ip-address")
 	}
-	origin := "the file"
-	if u, broken := url.Parse(address); broken == nil {
-		origin = u.Scheme + "://" + u.Host
+	return fmt.Errorf("Fetch failed: request to %s failed, reason: %w", originOf(address), err)
+}
+
+func originOf(address string) string {
+	if u, err := url.Parse(address); err == nil {
+		return u.Scheme + "://" + u.Host
 	}
-	return fmt.Errorf("Fetch failed: request to %s failed, reason: %w", origin, err)
+	return "the file"
 }

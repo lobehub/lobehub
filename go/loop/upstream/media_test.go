@@ -223,6 +223,39 @@ func TestTheLogSaysWhyAPictureIsKept(t *testing.T) {
 	}
 }
 
+// The request goes out without the file, so that only the log tells of it. A
+// link can have a signature that opens the file.
+func TestTheLogSaysWhyAFileIsMissing(t *testing.T) {
+	for want, answer := range map[string]http.HandlerFunc{
+		"HTTP 403":  func(out http.ResponseWriter, _ *http.Request) { out.WriteHeader(403) },
+		"too large": func(out http.ResponseWriter, _ *http.Request) { out.Header().Set("Content-Length", "104857601") },
+	} {
+		u, _, _ := library(t, answer)
+		var said []string
+		u.media.warn = func(message string, args ...any) {
+			said = append(said, fmt.Sprintln(append([]any{message}, args...)...))
+		}
+		for _, use := range []provider.Use{provider.Picture, provider.Content} {
+			said = nil
+			need := provider.Need{Use: use, Limit: provider.DownloadLimit}
+			if use == provider.Picture {
+				u.media.picture(t.Context(), "https://files/a?signature=1", need)
+			} else {
+				u.media.file(t.Context(), "https://files/a?signature=1", need)
+			}
+			if len(said) != 1 || !strings.Contains(said[0], want) || !strings.Contains(said[0], "https://files") || strings.Contains(said[0], "signature") {
+				t.Errorf("%s: %q", want, said)
+			}
+		}
+	}
+	// Nobody needs to know of a file that was no longer wanted.
+	u, _, _ := library(t, func(http.ResponseWriter, *http.Request) {})
+	u.media.warn = func(message string, args ...any) { t.Error(message, args) }
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	u.media.file(stopped, "https://files/a", provider.Need{Limit: 100})
+}
+
 func TestLargeOriginalsAreNotKept(t *testing.T) {
 	large := append(drawn(t, 2400, 1200), make([]byte, 1<<20)...)
 	u, _, shelf := library(t, func(out http.ResponseWriter, r *http.Request) {
