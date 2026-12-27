@@ -35,6 +35,11 @@ const TOOLBAR_ON_PAPER = {
   '--lobe-color-text-secondary': '#4d5a5c',
   '--lobe-color-text-tertiary': '#4d5a5c',
 } as CSSProperties;
+/** The bar lies over the name and lets clicks through to it, except on its own buttons. */
+const TOOLBAR_SLOTS = {
+  left: { pointerEvents: 'auto' },
+  right: { pointerEvents: 'auto' },
+} satisfies Record<string, CSSProperties>;
 
 const styles = stylex.create({
   actions: {
@@ -211,6 +216,7 @@ const AgentCharacterCard = memo(() => {
         toolbar={
           <NavHeader
             style={sheet ? TOOLBAR_ON_PAPER : undefined}
+            styles={TOOLBAR_SLOTS}
             right={
               sheet ? (
                 <ActionIcon

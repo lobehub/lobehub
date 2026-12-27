@@ -21,7 +21,7 @@ const SERIF = "'Songti SC', 'Noto Serif CJK SC', 'Noto Serif SC', Georgia, serif
 const styles = stylex.create({
   card: { containerType: 'inline-size', color: paper.ink },
   // The browser's own controls (caret, selection) follow the paper, not the app theme.
-  cardPrinted: { colorScheme: 'light' },
+  cardPrinted: { position: 'relative', colorScheme: 'light' },
   catchphrase: {
     flexGrow: '1',
     flexShrink: '1',
@@ -75,6 +75,14 @@ const styles = stylex.create({
     marginInline: 'auto',
     paddingInline: { default: '40px', [NARROW]: '20px' },
   },
+  // Its buttons sit in the margins beside the name; a narrow sheet has no room there.
+  toolbarPrinted: {
+    position: { default: 'absolute', [NARROW]: 'static' },
+    zIndex: 1,
+    insetBlockStart: 0,
+    insetInline: 0,
+    pointerEvents: 'none',
+  },
 });
 
 interface PosterProps {
@@ -116,7 +124,7 @@ export const Poster = memo<PosterProps>(
           isPrinted && { backgroundColor: paperColor },
         )}
       >
-        {toolbar}
+        {isPrinted ? <div {...stylex.props(styles.toolbarPrinted)}>{toolbar}</div> : toolbar}
         <WideScreenContainer fullWidth={isPrinted}>
           <div {...stylex.props(styles.header, isPrinted && styles.textPrinted)}>
             <h1 {...stylex.props(styles.name)}>{agentDisplayName(meta)}</h1>
