@@ -398,6 +398,7 @@ describe('generateAgentCharacterCard', () => {
     gender: 'unknown',
     mbti: 'ENTP',
     notes: [{ description: 'Full of labels.', title: 'Notebook' }],
+    traits: ['Contrarian'],
     zodiac: 'gemini',
   };
   const request = {
@@ -444,6 +445,7 @@ describe('generateAgentCharacterCard', () => {
       characterNotes: written.notes,
       characterSheet: 'https://example.com/sheet.webp',
       mbti: 'INTJ',
+      personaTraits: written.traits,
       zodiac: 'gemini',
     });
     expect(useAgentStore.getState().agentArtworkGenerationMap).toEqual({});
@@ -468,6 +470,7 @@ describe('generateAgentCharacterCard', () => {
             catchphrase: 'Mine',
             characterNotes: [{ description: 'Red.', title: 'Scarf' }],
             mbti: 'INTJ',
+            personaTraits: ['Stubborn'],
             zodiac: 'leo',
           },
         },

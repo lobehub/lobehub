@@ -420,7 +420,11 @@ describe('AiAgentService.execAgent - queued follow-up steer mark', () => {
       steer: true,
     });
 
-    expect(userMessageCall()![0].metadata).toMatchObject({ steer: true });
+    expect(userMessageCall()![0].metadata).toMatchObject({
+      steer: true,
+      // It starts its own turn, so no running operation may take it in.
+      steerOperationId: null,
+    });
   });
 
   it('leaves an ordinary user turn unmarked', async () => {

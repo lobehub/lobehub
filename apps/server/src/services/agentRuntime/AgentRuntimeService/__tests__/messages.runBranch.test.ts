@@ -1,14 +1,13 @@
 /**
  * @vitest-environment node
  */
-import type { AgentState } from '@lobechat/agent-runtime';
+import { type AgentState, getRunIdentity } from '@lobechat/agent-runtime';
 import type { UIChatMessage } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LobeChatDatabase } from '@/database/type';
 import { ServerCompressionTransport } from '@/server/modules/AgentRuntime/adapters/ServerCompressionTransport';
 import { ServerMessageTransport } from '@/server/modules/AgentRuntime/adapters/ServerMessageTransport';
-import { findRunRowIds, getRunIdentity } from '@/server/modules/AgentRuntime/runHistory';
 
 import {
   type MessagesDeps,
@@ -209,25 +208,5 @@ describe('reads that become the history of a run', () => {
       createState(),
     );
     expect(answer).toMatchObject({ id: 'new-2' });
-  });
-});
-
-describe('findRunRowIds', () => {
-  const run = { assistantMessageId: 'placeholder', operationId: 'op' };
-
-  it('knows the placeholder the run started with before it is claimed', () => {
-    expect(findRunRowIds([row('placeholder', 'assistant', null, 1)], run)).toEqual(['placeholder']);
-  });
-
-  it('counts the messages that joined the run, wherever they are stored', () => {
-    const rows = [
-      row('placeholder', 'assistant', null, 1),
-      row('other', 'assistant', null, 2, { metadata: { operationId: 'op-2' } }),
-      row('joined', 'user', 'other', 3, { metadata: { steer: true, steerOperationId: 'op' } }),
-      row('joined-before-the-stamp', 'user', 'placeholder', 4, { metadata: { steer: true } }),
-      row('foreign', 'user', 'other', 5, { metadata: { steer: true, steerOperationId: 'op-2' } }),
-      row('next-turn', 'user', 'placeholder', 6),
-    ];
-    expect(findRunRowIds(rows, run)).toEqual(['placeholder', 'joined', 'joined-before-the-stamp']);
   });
 });

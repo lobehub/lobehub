@@ -19,11 +19,14 @@ import { aiChatService } from '@/services/aiChat';
 import { getUserStoreState } from '@/store/user';
 import { systemAgentSelectors } from '@/store/user/selectors';
 
+import { addPersonaTraits } from './personaTraits';
+
 /** Gender is left to the user: the model often cannot tell, so its absence is not incomplete. */
 export const isCharacterTextIncomplete = (profile?: AgentProfile): boolean =>
   !profile?.catchphrase ||
   !profile.characterNotes?.some((note) => note.title && note.description) ||
   !profile.mbti ||
+  !profile.personaTraits?.length ||
   !profile.zodiac;
 
 const oneOf = <T extends string>(values: readonly T[], value: unknown): T | undefined =>
@@ -39,6 +42,10 @@ export const toCharacterCardText = (
     .map((note) => ({ description: note.description.trim(), title: note.title.trim() }));
   // The card draws its own quotation marks.
   const catchphrase = result?.catchphrase?.trim().replaceAll(/^["“”「『]+|["“”」』]+$/g, '');
+  const traits = addPersonaTraits(
+    [],
+    (Array.isArray(result?.traits) ? result.traits : []).filter((item) => typeof item === 'string'),
+  );
   if (!catchphrase || notes.length === 0) throw new Error('The character card came back empty');
 
   return {
@@ -46,6 +53,7 @@ export const toCharacterCardText = (
     characterNotes: notes,
     gender: oneOf(AGENT_GENDERS, result?.gender),
     mbti: oneOf(MBTI_TYPES, result?.mbti),
+    personaTraits: traits.length > 0 ? traits : undefined,
     zodiac: oneOf(ZODIAC_SIGNS, result?.zodiac),
   };
 };

@@ -15,6 +15,7 @@ describe('toCharacterCardText', () => {
         gender: 'unknown',
         mbti: 'ENTP',
         notes: [...notes, { description: ' ', title: 'Empty' }, ...notes, ...notes],
+        traits: ['毒舌', ' ', '毒舌', '话痨'],
         zodiac: 'ophiuchus',
       }),
     ).toEqual({
@@ -22,6 +23,7 @@ describe('toCharacterCardText', () => {
       characterNotes: [...notes, ...notes],
       gender: undefined,
       mbti: 'ENTP',
+      personaTraits: ['毒舌', '话痨'],
       zodiac: undefined,
     });
   });
@@ -38,15 +40,19 @@ describe('isCharacterTextIncomplete', () => {
   const complete = {
     catchphrase: 'Hi',
     characterNotes: notes,
-    mbti: 'ENTP',
-    zodiac: 'gemini',
-  } as const;
+    mbti: 'ENTP' as const,
+    personaTraits: ['毒舌'],
+    zodiac: 'gemini' as const,
+  };
 
   it('does not ask for a gender, which the model often cannot tell', () => {
     expect(isCharacterTextIncomplete({ ...complete })).toBe(false);
   });
 
-  it.each(['catchphrase', 'characterNotes', 'mbti', 'zodiac'] as const)('needs %s', (key) => {
-    expect(isCharacterTextIncomplete({ ...complete, [key]: undefined })).toBe(true);
-  });
+  it.each(['catchphrase', 'characterNotes', 'mbti', 'personaTraits', 'zodiac'] as const)(
+    'needs %s',
+    (key) => {
+      expect(isCharacterTextIncomplete({ ...complete, [key]: undefined })).toBe(true);
+    },
+  );
 });

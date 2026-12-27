@@ -42,6 +42,7 @@ export const PUBLIC_AGENT_FIELDS = [
   'description',
   'id',
   'model',
+  'name',
   'params',
   'provider',
   'slug',
