@@ -24,7 +24,7 @@ const CHATGPT_SECURITY_URL = 'https://chatgpt.com/#settings/Security';
 const styles = stylex.create({
   code: {
     display: 'flex',
-    flex: '1',
+    gap: '8px',
     alignItems: 'center',
     justifyContent: 'center',
     paddingBlock: '16px',
@@ -78,12 +78,16 @@ const Content = () => {
   return (
     <Flexbox gap={16}>
       <Text type={'secondary'}>{t('codexLogin.modal.desc')}</Text>
-      <Flexbox horizontal align={'center'} gap={12}>
-        <div {...stylex.props(styles.code)}>
-          {state.step === 'code' ? state.userCode : <Spin size={'small'} />}
-        </div>
-        {state.step === 'code' && <CopyButton content={state.userCode} />}
-      </Flexbox>
+      <div {...stylex.props(styles.code)}>
+        {state.step === 'code' ? (
+          <>
+            {state.userCode}
+            <CopyButton content={state.userCode} />
+          </>
+        ) : (
+          <Spin size={'small'} />
+        )}
+      </div>
       <Button
         block
         disabled={state.step !== 'code'}
