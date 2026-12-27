@@ -248,7 +248,7 @@ export const skillAuthoringApis: LobeChatPluginApi[] = [
         ...targetProperties,
         baseVersion: {
           description:
-            'The version your change is based on (from getSkill). The update is refused if a newer version exists.',
+            'The version your change is based on (from getSkill). If another run published a newer version, your change is merged onto it; only edits to the same lines are refused, with the latest text to redo them on.',
           type: 'integer',
         },
         body: {

@@ -184,6 +184,30 @@ describe('SkillAuthoringRuntime', () => {
   });
 
   describe('registry errors', () => {
+    it('hands a stale update the latest text instead of sending it to read again', async () => {
+      const latest = { content: '# Log\n- theirs', path: 'learnings/LOG.md', version: 7 };
+      const update = (value: object) =>
+        new SkillAuthoringRuntime(
+          createService({
+            updateSkill: vi.fn(async () => {
+              throw Object.assign(registryError('STALE', 'The skill changed.'), { latest: value });
+            }),
+          }),
+        ).updateSkill({ body: 'b', name: 'x', note: 'why', summary: 'what changes' }, context);
+
+      const result = await update(latest);
+      expect(result.error).toEqual({ message: 'The skill changed.', type: 'STALE' });
+      expect(result.content).toContain('with baseVersion 7');
+      expect(result.content).toContain(
+        '<latest path="learnings/LOG.md" version="7">\n# Log\n- theirs\n</latest>',
+      );
+      expect(result.content).not.toContain('Call getSkill again');
+
+      // Too long to repeat: back to reading the skill.
+      const long = await update({ ...latest, content: 'x'.repeat(30_001) });
+      expect(long.content).toContain('Call getSkill again');
+    });
+
     it.each<[AgentSkillErrorCode, string, string]>([
       ['AGENT_NOT_FOUND', 'Agent not found: agent-1', 'agent of this conversation'],
       [
