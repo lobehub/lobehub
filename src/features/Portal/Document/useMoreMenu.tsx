@@ -99,7 +99,7 @@ export const useDocumentMoreMenu = (): PortalMoreMenuConfig | undefined => {
           ]
         : []),
     ],
-    // Documents open for reading; editing is asked for here.
+    // The header's edit button in words.
     leadItems: bodyEditable
       ? [
           {

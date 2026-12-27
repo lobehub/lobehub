@@ -1,7 +1,7 @@
 'use client';
 
 import { ActionIcon, Flexbox } from '@lobehub/ui';
-import { CheckIcon, Maximize2Icon } from 'lucide-react';
+import { CheckIcon, Maximize2Icon, SquarePenIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -47,19 +47,23 @@ const OpenAsPageAction = memo(() => {
   );
 });
 
-/** Back to reading; shown only while the document is being edited. */
-const FinishEditingAction = memo(() => {
+/** One place for both ways: the pencil starts editing and turns into the check that saves. */
+const EditingAction = memo(() => {
   const headerActionSize = useHeaderActionSize(true);
-  const { t } = useTranslation('chat');
-  const { finishEditing } = useDocumentEditing();
+  const { t } = useTranslation(['chat', 'common']);
+  const { editing, finishEditing, startEditing } = useDocumentEditing();
 
   return (
     <ActionIcon
-      active
-      icon={CheckIcon}
+      active={editing}
+      icon={editing ? CheckIcon : SquarePenIcon}
       size={headerActionSize}
-      title={t('agentDocument.portal.finishEditing')}
-      onClick={finishEditing}
+      title={
+        editing
+          ? t('agentDocument.portal.finishEditing', { ns: 'chat' })
+          : t('edit', { ns: 'common' })
+      }
+      onClick={editing ? finishEditing : startEditing}
     />
   );
 });
@@ -71,7 +75,7 @@ const PortalHeader = () => {
   // and that agent's index is not this document's home.
   const agentDocumentId = useResolvedAgentDocumentId();
   const navigate = useWorkspaceAwareNavigate();
-  const { isLoading, metaLocked } = usePortalDocumentTitleState();
+  const { bodyEditable, isLoading, metaLocked } = usePortalDocumentTitleState();
   const { editing } = useDocumentEditing();
   const documentId = useResolvedDocumentId();
   const isDirty = useDocumentStore((s) => !!documentId && editorSelectors.isDirty(documentId)(s));
@@ -88,7 +92,7 @@ const PortalHeader = () => {
         <Flexbox horizontal align={'center'} gap={4}>
           {/* Reading saves nothing; after editing it stays until the last change is in. */}
           {!isLoading && !metaLocked && (editing || isDirty) && <AutoSaveHint />}
-          {editing && <FinishEditingAction />}
+          {!isLoading && bodyEditable && <EditingAction />}
           <OpenAsPageAction />
         </Flexbox>
       }
