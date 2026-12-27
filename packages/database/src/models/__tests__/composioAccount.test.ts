@@ -309,4 +309,35 @@ describe('readers and writers that know one account', () => {
     expect(await accounts.deleteWithOnlyAccount(id, 'ca_first')).toBe(true);
     expect((await stored(id)).row).toBeNull();
   });
+
+  it('drops the projection with the connector, unless another one runs the account', async () => {
+    const { id } = await create();
+    await accounts.deleteWithOnlyAccount(id, 'ca_first', { keepProjection: true });
+    expect(await projectedAccount()).toBe('ca_first');
+
+    await plugins.delete('gmail');
+    const again = await create();
+    await accounts.deleteWithOnlyAccount(again.id, 'ca_first');
+    expect(await projectedAccount()).toBeUndefined();
+  });
+
+  it.each([['ca_second'], [undefined]])(
+    'refuse to replace an account removed meanwhile, whatever is left (%s)',
+    async (other) => {
+      const { id } = await create();
+      await add(id, 'ca_second');
+      await add(id, 'ca_third');
+      await accounts.remove(id, 'ca_first');
+      if (!other) await accounts.remove(id, 'ca_second');
+      const before = (await stored(id)).accounts;
+
+      await expect(
+        connectors.update(id, {
+          metadata: { composio: { ...composio, connectedAccountId: 'ca_new', status: 'PENDING' } },
+          replacesComposioAccountId: 'ca_first',
+        }),
+      ).rejects.toThrow(ConnectorLinkNotFoundError);
+      expect((await stored(id)).accounts).toEqual(before);
+    },
+  );
 });

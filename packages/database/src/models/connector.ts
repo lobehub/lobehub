@@ -34,7 +34,11 @@ import {
   queryBaseHolders,
   sameBaseVisibility,
 } from './connectorIdentifierClaim';
-import { ConnectorLinkModel, isConnectorOAuthAccounts } from './connectorLink';
+import {
+  ConnectorLinkModel,
+  ConnectorLinkNotFoundError,
+  isConnectorOAuthAccounts,
+} from './connectorLink';
 import { deleteIfMetadataContains, updateMetadataIfContains } from './connectorMetadataGuard';
 import { countPrivateConnectorBindings } from './connectorPrivateBindings';
 import {
@@ -129,7 +133,10 @@ type CreateConnectorParams = Omit<NewUserConnector, 'userId' | 'id' | 'createdAt
 type UpdateConnectorParams = Partial<
   Omit<NewUserConnector, 'userId' | 'id' | 'createdAt' | 'updatedAt'>
 > & {
-  /** With `metadata.composio`: the stored account the written one takes the place of. */
+  /**
+   * With `metadata.composio`: the stored account the write means. Throws
+   * {@link ConnectorLinkNotFoundError} once that one was removed.
+   */
   replacesComposioAccountId?: string;
 };
 
@@ -1086,6 +1093,7 @@ export class ConnectorModel {
           normalized.metadata.composio,
           replacesComposioAccountId,
         );
+        if (!composio) throw new ConnectorLinkNotFoundError('Composio account was removed');
         normalized.metadata = { ...normalized.metadata, composio };
         // The writer reports the state of its one account, not of the others
         if (composio.accounts?.length)

@@ -7,6 +7,7 @@ import {
   resolveConnectorLinkParam,
 } from '@lobechat/mecha';
 import type { CustomPluginParams, ResolvedConnectorRef } from '@lobechat/types';
+import { isRecord } from '@lobechat/utils/object';
 import debug from 'debug';
 
 import {
@@ -35,6 +36,25 @@ import { type ToolExecutionResult } from '@/server/services/toolExecution/types'
 import { selectLegacyComposioMirrors, VALID_COMPOSIO_IDENTIFIERS } from './legacyMirrors';
 
 const log = debug('lobe-server:composio-service');
+
+/**
+ * Refuse a call that names an account through a selector this connection does
+ * not have (`known` are the names it does): it was picked on a connector that
+ * is gone since, so the account that would run here is another one.
+ */
+const refuseStaleSelection = (args: Record<string, unknown>, known: string[] = []) => {
+  const isStale = Object.entries(args).some(
+    ([name, value]) =>
+      isConnectorLinkParam(name) &&
+      !known.includes(name) &&
+      typeof value === 'string' &&
+      value.startsWith('lnk_'),
+  );
+  if (isStale)
+    throw new ConnectorLinkSelectionError(
+      'The selected account no longer exists. Ask the user which account to use.',
+    );
+};
 
 export interface ComposioToolExecuteParams {
   /**
@@ -169,7 +189,7 @@ export class ComposioService {
       const account = await this.resolveComposioAccount(
         identifier,
         { agentId, topicId },
-        { args, isShareVisitor },
+        { args, isShareVisitor, toolSlug },
       );
       if (!account) {
         return {
@@ -301,7 +321,7 @@ export class ComposioService {
   async resolveComposioAccount(
     identifier: string,
     target: ConnectorRunTarget,
-    call: { args?: Record<string, unknown>; isShareVisitor?: boolean } = {},
+    call: { args?: Record<string, unknown>; isShareVisitor?: boolean; toolSlug?: string } = {},
   ): Promise<ResolvedComposioCall | undefined> {
     const args = call.args ?? {};
     if (this.connectorModel) {
@@ -318,6 +338,13 @@ export class ComposioService {
         if (accounts.length > 1 || Object.keys(args).some(isConnectorLinkParam)) {
           const tools = await this.connectorToolModel!.queryByConnector(connector.id);
           const param = resolveConnectorLinkParam(tools.map((tool) => tool.inputSchema));
+          const schema: unknown = tools.find(
+            (tool) => tool.toolName === call.toolSlug,
+          )?.inputSchema;
+          const properties =
+            isRecord(schema) && isRecord(schema.properties) ? schema.properties : {};
+          const declared = Object.keys(properties);
+          refuseStaleSelection(args, [param, ...declared]);
           if (accounts.length > 1 || Object.hasOwn(args, param))
             return { ...this.selectAccount(accounts, args, param, call), connector: ref };
         }
@@ -339,16 +366,7 @@ export class ComposioService {
       this.connectorModel,
     );
     if (!mirror) return undefined;
-    // An account picked on a connector that is gone: this connection is another one's
-    if (
-      Object.entries(args).some(
-        ([name, value]) =>
-          isConnectorLinkParam(name) && typeof value === 'string' && value.startsWith('lnk_'),
-      )
-    )
-      throw new ConnectorLinkSelectionError(
-        'The selected account no longer exists. Ask the user which account to use.',
-      );
+    refuseStaleSelection(args);
     return { args, connectedAccountId: mirror.connectedAccountId, ownerUserId: mirror.ownerUserId };
   }
 

@@ -118,19 +118,27 @@ export const writeComposioAccounts = (
  * stored on `row`: it updates the account it names, or takes the place of the
  * one it replaces, and keeps every other account with its id and name.
  *
- * `replaces` is the account the new one stands in for, when the writer knows.
- * Otherwise that is a sign-in never finished, else the first account.
+ * `replaces` is the account the writer read and means, when it knows. Once that
+ * one was removed, nothing is written (undefined): the account stored in its
+ * place is another one. Without it, a sign-in never finished is replaced, else
+ * the first account.
  */
 export const mergeComposioConnection = (
   row: Pick<ComposioRow, 'createdAt' | 'id' | 'metadata'>,
   next: ComposioConnectorMetadata,
   replaces?: string,
-): ComposioConnectorMetadata => {
+): ComposioConnectorMetadata | undefined => {
   const stored = row.metadata?.composio;
   if (!stored) return next;
   // Only a stored block names the account's own id: this one is a copy read
   // from the row earlier, and what the row holds now is newer.
   if (next.linkId) return stored;
+  if (
+    replaces &&
+    !holdsComposioAccount(stored, replaces) &&
+    !holdsComposioAccount(stored, next.connectedAccountId)
+  )
+    return undefined;
 
   if (!stored.accounts?.length) {
     const { createdAt, linkId, name } = stored;

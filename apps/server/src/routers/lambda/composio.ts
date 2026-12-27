@@ -11,6 +11,7 @@ import {
 } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { AgentModel } from '@/database/models/agent';
 import { ConnectorModel } from '@/database/models/connector';
+import { ConnectorLinkNotFoundError } from '@/database/models/connectorLink';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
 import { PluginModel } from '@/database/models/plugin';
 import {
@@ -161,6 +162,12 @@ const assertSupportedComposioApp = (identifier: string, appSlug: string): void =
   });
 };
 
+/** An account removed while a write naming it was under way is not brought back. */
+const toComposioWriteError = (error: unknown) =>
+  error instanceof ConnectorLinkNotFoundError
+    ? new TRPCError({ code: 'NOT_FOUND', message: 'This account was removed' })
+    : error;
+
 /**
  * Dual-write helper: mirror a Composio connection into `user_connectors`
  * (+ `user_connector_tools`) so the runtime can resolve it without touching the
@@ -226,9 +233,13 @@ async function upsertComposioConnector(
   };
   let connectorId: string;
   if (existing) {
+    const meant = params.replacesConnectedAccountId ?? params.composio.connectedAccountId;
     await connectorModel.update(existing.id, {
       ...fields,
-      replacesComposioAccountId: params.replacesConnectedAccountId,
+      // One the row did not hold when it was read is a legacy connection's
+      replacesComposioAccountId: holdsComposioAccount(existing.metadata?.composio, meant)
+        ? meant
+        : undefined,
     });
     connectorId = existing.id;
   } else {
@@ -385,6 +396,36 @@ export const composioRouter = router({
         type: 'default',
       };
 
+      // Dual-write: mirror the (pending) connection into user_connectors so the
+      // runtime can resolve it off metadata once it goes ACTIVE. Tools sync on
+      // updateComposioPlugin; seed them here too when already fetched.
+      const stored = upsertComposioConnector(ctx.connectorModel, ctx.connectorToolModel, {
+        agentId,
+        composio: {
+          appSlug,
+          authConfigId,
+          connectedAccountId: connReq.id,
+          linkedByUserId: userId,
+          redirectUrl: connReq.redirectUrl,
+          status: 'PENDING',
+        },
+        existing,
+        identifier,
+        label,
+        replacesConnectedAccountId,
+        tools: manifest.api.map((a) => ({
+          description: a.description,
+          inputSchema: a.parameters as Record<string, unknown>,
+          name: a.name,
+        })),
+      });
+      await stored.catch(async (error) => {
+        // The account it replaces was removed meanwhile: nothing holds the new one
+        if (error instanceof ConnectorLinkNotFoundError)
+          await deleteRemoteComposioAccounts([connReq.id]);
+        throw toComposioWriteError(error);
+      });
+
       // Legacy plugin-table projection is personal-only (no agent_id column), so
       // skip it for agent connections — the runtime resolves those off the
       // agent-scoped connector row's metadata instead.
@@ -417,30 +458,6 @@ export const composioRouter = router({
         });
       }
 
-      // Dual-write: mirror the (pending) connection into user_connectors so the
-      // runtime can resolve it off metadata once it goes ACTIVE. Tools sync on
-      // updateComposioPlugin; seed them here too when already fetched.
-      await upsertComposioConnector(ctx.connectorModel, ctx.connectorToolModel, {
-        agentId,
-        composio: {
-          appSlug,
-          authConfigId,
-          connectedAccountId: connReq.id,
-          linkedByUserId: userId,
-          redirectUrl: connReq.redirectUrl,
-          status: 'PENDING',
-        },
-        existing,
-        identifier,
-        label,
-        replacesConnectedAccountId,
-        tools: manifest.api.map((a) => ({
-          description: a.description,
-          inputSchema: a.parameters as Record<string, unknown>,
-          name: a.name,
-        })),
-      });
-
       return {
         authConfigId,
         connectedAccountId: connReq.id,
@@ -470,9 +487,15 @@ export const composioRouter = router({
       if (
         existing &&
         !input.allAccounts &&
-        // Else it is a legacy connection, which only the plugin projection holds
-        holdsComposioAccount(existing.metadata?.composio, input.connectedAccountId)
+        !input.agentId &&
+        !holdsComposioAccount(existing.metadata?.composio, input.connectedAccountId)
       ) {
+        // A legacy connection beside the connector: only its projection holds it
+        await deleteRemoteComposioAccounts([input.connectedAccountId]);
+        await ctx.pluginModel.deleteComposioMirrors(input.identifier, input.connectedAccountId);
+        return { success: true };
+      }
+      if (existing && !input.allAccounts) {
         await removeComposioAccount(
           ctx,
           { ...existing, identifier: input.identifier },
@@ -662,25 +685,6 @@ export const composioRouter = router({
         },
       };
 
-      // Personal-only plugin projection: skip for agent connections (see
-      // createConnection). The agent row's metadata is the runtime source.
-      // Updating by identifier rewrites every member's projection row of the
-      // app; a private connection is the caller's alone, so it refreshes only
-      // the caller's own row and leaves a teammate's legacy connection intact.
-      if (!agentId) {
-        if (existingPlugin && existing?.visibility !== 'private') {
-          await ctx.pluginModel.update(identifier, { customParams, manifest });
-        } else {
-          await ctx.pluginModel.create({
-            customParams,
-            identifier,
-            manifest,
-            source: 'composio',
-            type: 'plugin',
-          });
-        }
-      }
-
       // Dual-write: project the active connection + tool list into the connector
       // tables so the runtime resolves this Composio server without the plugin
       // table. `tools` already carries the full manifest from the client.
@@ -699,7 +703,28 @@ export const composioRouter = router({
         label,
         replaceTools: true,
         tools,
+      }).catch((error) => {
+        throw toComposioWriteError(error);
       });
+
+      // Personal-only plugin projection: skip for agent connections (see
+      // createConnection). The agent row's metadata is the runtime source.
+      // Updating by identifier rewrites every member's projection row of the
+      // app; a private connection is the caller's alone, so it refreshes only
+      // the caller's own row and leaves a teammate's legacy connection intact.
+      if (!agentId) {
+        if (existingPlugin && existing?.visibility !== 'private') {
+          await ctx.pluginModel.update(identifier, { customParams, manifest });
+        } else {
+          await ctx.pluginModel.create({
+            customParams,
+            identifier,
+            manifest,
+            source: 'composio',
+            type: 'plugin',
+          });
+        }
+      }
 
       return { savedCount: tools.length };
     }),

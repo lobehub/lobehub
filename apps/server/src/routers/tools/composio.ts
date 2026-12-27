@@ -105,7 +105,7 @@ export const composioToolsRouter = router({
         .resolveComposioAccount(
           input.identifier,
           { agentId: input.agentId, topicId: input.topicId },
-          { args: input.toolArgs },
+          { args: input.toolArgs, toolSlug: input.toolSlug },
         )
         .catch((error) => {
           if (error instanceof ConnectorLinkSelectionError)

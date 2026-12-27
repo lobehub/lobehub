@@ -136,7 +136,7 @@ describe("the conversation's server-listed connector rows", () => {
     ];
     const required = () =>
       (
-        createToolsEngine()
+        createToolsEngine({ agentId: 'agt', topicId: 'tpc' })
           .generateToolsDetailed({ model: 'gpt-4', provider: 'openai', toolIds: ['gmail'] })
           .tools?.find((item) => item.function.name.startsWith('gmail'))?.function.parameters as any
       )?.required;
@@ -150,6 +150,16 @@ describe("the conversation's server-listed connector rows", () => {
       ]),
     ];
     expect(required()).toEqual(['to', 'link_id']);
+
+    // Two rows of the app: the server runs the one it lists first
+    const [several] = mockConnectors;
+    mockRunConnectors = [
+      { ...several, id: 'z-personal', workspaceId: null },
+      { ...gmail([{ id: 'lnk_3', name: 'Team' }]), id: 'a-shared' },
+    ];
+    expect(required()).toEqual(['to', 'link_id']);
+    mockRunConnectors.reverse();
+    expect(required()).toEqual(['to']);
     mockComposioServers = [];
   });
 });

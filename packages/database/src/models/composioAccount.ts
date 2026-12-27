@@ -124,7 +124,6 @@ export class ComposioAccountModel {
     }: ComposioConnectorMetadata,
   ) => {
     if (previousAccountIds.length === 0) return;
-    const workspaceId = normalizeWorkspaceId(this.workspaceId);
     const composio = JSON.stringify({
       appSlug,
       authConfigId,
@@ -138,21 +137,25 @@ export class ComposioAccountModel {
         customParams: sql`jsonb_set(${userInstalledPlugins.customParams}, '{composio}', ${composio}::jsonb)`,
         updatedAt: new Date(),
       })
-      .where(
-        and(
-          eq(userInstalledPlugins.identifier, identifier),
-          workspaceId
-            ? eq(userInstalledPlugins.workspaceId, workspaceId)
-            : and(
-                eq(userInstalledPlugins.userId, this.userId),
-                isNull(userInstalledPlugins.workspaceId),
-              ),
-          inArray(
-            sql`${userInstalledPlugins.customParams} -> 'composio' ->> 'connectedAccountId'`,
-            previousAccountIds,
+      .where(this.projectionOf(identifier, previousAccountIds));
+  };
+
+  /** The legacy plugin rows that show one of these accounts of an app. */
+  private projectionOf = (identifier: string, accountIds: string[]) => {
+    const workspaceId = normalizeWorkspaceId(this.workspaceId);
+    return and(
+      eq(userInstalledPlugins.identifier, identifier),
+      workspaceId
+        ? eq(userInstalledPlugins.workspaceId, workspaceId)
+        : and(
+            eq(userInstalledPlugins.userId, this.userId),
+            isNull(userInstalledPlugins.workspaceId),
           ),
-        ),
-      );
+      inArray(
+        sql`${userInstalledPlugins.customParams} -> 'composio' ->> 'connectedAccountId'`,
+        accountIds,
+      ),
+    );
   };
 
   /**
@@ -251,8 +254,16 @@ export class ComposioAccountModel {
   /**
    * Delete the connector together with its only account. False when it holds
    * another one by now (one connected meanwhile): nothing is deleted then.
+   *
+   * The account's projection goes in the same transaction, unless another row
+   * runs the account (`keepProjection`): one left without its connector reads
+   * as a legacy connection, which the whole workspace may run.
    */
-  deleteWithOnlyAccount = (connectorId: string, connectedAccountId: string): Promise<boolean> =>
+  deleteWithOnlyAccount = (
+    connectorId: string,
+    connectedAccountId: string,
+    { keepProjection = false }: { keepProjection?: boolean } = {},
+  ): Promise<boolean> =>
     this.db.transaction(async (tx) => {
       const [row] = await tx
         .select()
@@ -266,6 +277,10 @@ export class ComposioAccountModel {
         )
       )
         return false;
+      if (!row.agentId && !keepProjection)
+        await tx
+          .delete(userInstalledPlugins)
+          .where(this.projectionOf(row.identifier, [connectedAccountId]));
       await tx.delete(userConnectors).where(eq(userConnectors.id, row.id));
       return true;
     });

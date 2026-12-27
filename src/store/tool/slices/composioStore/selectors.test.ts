@@ -134,4 +134,23 @@ describe('composioStoreSelectors', () => {
       expect(composioStoreSelectors.composioAsLobeTools(state)).toEqual([]);
     });
   });
+
+  it('counts the accounts disconnecting removes on the connector that runs them', () => {
+    const connector = (id: string, connectedAccountId: string, count: number) => ({
+      id,
+      identifier: 'gmail',
+      links: Array.from({ length: count }, (_, i) => ({ id: `${id}-${i}` })),
+      metadata: { composio: { connectedAccountId } },
+    });
+    const total = (status: ComposioServerStatus) =>
+      composioStoreSelectors.getDisconnectTotal('gmail')({
+        ...initialState,
+        composioServers: [makeServer({ status })],
+        // A teammate's shared connection of the same app comes first
+        connectors: [connector('shared', 'ca_team', 1), connector('own', 'ca_test', 3)],
+      } as never);
+    expect(total(ComposioServerStatus.ACTIVE)).toBe(3);
+    // Only the broken account goes then, so nothing is announced
+    expect(total(ComposioServerStatus.ERROR)).toBe(1);
+  });
 });

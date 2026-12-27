@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 
 import { useToolStore } from '@/store/tool';
-import { connectorSelectors } from '@/store/tool/slices/connector';
+import { composioStoreSelectors } from '@/store/tool/selectors';
 
 /**
  * Extra confirm text for disconnecting an app that has several accounts: a row
@@ -9,8 +9,6 @@ import { connectorSelectors } from '@/store/tool/slices/connector';
  */
 export const useDisconnectAccountsNote = (identifier: string): string | undefined => {
   const { t } = useTranslation('setting');
-  const total = useToolStore(
-    (s) => connectorSelectors.connectorByIdentifier(identifier)(s)?.links?.length ?? 0,
-  );
+  const total = useToolStore(composioStoreSelectors.getDisconnectTotal(identifier));
   return total > 1 ? t('tools.lobehubSkill.disconnectConfirm.allAccounts', { total }) : undefined;
 };

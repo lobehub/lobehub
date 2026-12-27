@@ -50,7 +50,9 @@ export const deleteConnectorEntirely = async (
     onlyAccountId &&
     !(await ctx.connectorModel
       .getComposioAccountModel()
-      .deleteWithOnlyAccount(target.id, onlyAccountId))
+      .deleteWithOnlyAccount(target.id, onlyAccountId, {
+        keepProjection: !accountIds.includes(onlyAccountId),
+      }))
   )
     return false;
   await deleteRemoteComposioAccounts(accountIds);

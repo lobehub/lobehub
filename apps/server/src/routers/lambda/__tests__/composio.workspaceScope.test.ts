@@ -401,8 +401,11 @@ describe('composioRouter — workspace scoping (workspace-agent connector bug)',
       });
 
       expect(pluginModelMock.queryComposioMirrors).toHaveBeenCalledWith(['gmail']);
-      expect(composioClientMocks.deleteAccount).toHaveBeenCalledWith('acc-legacy');
-      expect(connectorModelMock.delete).toHaveBeenCalledWith('conn-shared');
+      // Only the connection it names goes: the shared connector holds other
+      // accounts, which stay authorized
+      expect(composioClientMocks.deleteAccount.mock.calls).toEqual([['acc-legacy']]);
+      expect(pluginModelMock.deleteComposioMirrors).toHaveBeenCalledWith('gmail', 'acc-legacy');
+      expect(connectorModelMock.delete).not.toHaveBeenCalled();
     });
 
     it('never treats an agent connection as a legacy one', async () => {

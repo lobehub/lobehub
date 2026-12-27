@@ -10,7 +10,7 @@ import {
   upsertPluginMode,
 } from '@lobechat/types';
 import type { ItemType } from '@lobehub/ui';
-import { Avatar, confirmModal, Icon, Popover, Tag, Tooltip } from '@lobehub/ui';
+import { Avatar, Icon, Popover, Tag, Tooltip } from '@lobehub/ui';
 import { McpIcon, SkillsIcon } from '@lobehub/ui/icons';
 import * as stylex from '@stylexjs/stylex';
 import isEqual from 'fast-deep-equal';
@@ -63,6 +63,7 @@ import { useAgentMenuConnectors, useUnpinDeletedConnector } from './agentMenuCon
 import { isCapabilityTool, resolveCapabilityConfigPatch } from './capabilityTools';
 import ComposioServerItem from './ComposioServerItem';
 import ComposioSkillIcon from './ComposioSkillIcon';
+import { confirmDeleteSkill, type SkillDeleteConfig } from './confirmDeleteSkill';
 import { DETAIL_ICON_SIZE, SKILL_ICON_SIZE } from './constants';
 import { resolveImplicitMode } from './librarySkillPolicy';
 import LobehubSkillIcon from './LobehubSkillIcon';
@@ -89,11 +90,6 @@ type SkillPolicyMode = 'auto' | 'disabled';
 // would be overridden by the runtime — so its search row keeps Pinned/Auto only.
 const CAPABILITY_MODES: SkillPolicyMode[] = ['auto', 'disabled'];
 const CAPABILITY_MODES_WITHOUT_DISABLE: SkillPolicyMode[] = ['auto'];
-
-interface SkillDeleteConfig {
-  displayName: string;
-  onDelete: () => Promise<void> | void;
-}
 
 interface SkillConfigureConfig {
   onConfigure: () => void;
@@ -350,18 +346,7 @@ export const useControls = ({
                 event.stopPropagation();
                 if (!canEdit) return;
                 setPolicyOpenId(null);
-                confirmModal({
-                  content: t('tools.builtins.uninstallConfirm.desc', {
-                    name: deleteConfig.displayName,
-                  }),
-                  okButtonProps: { danger: true },
-                  onOk: async () => {
-                    await deleteConfig.onDelete();
-                  },
-                  title: t('tools.builtins.uninstallConfirm.title', {
-                    name: deleteConfig.displayName,
-                  }),
-                });
+                confirmDeleteSkill(deleteConfig, t);
               }}
             >
               <span {...stylex.props(styles.policyItemIcon)}>
@@ -675,6 +660,10 @@ export const useControls = ({
                 badge: <Icon icon={McpIcon} size={ICON_SIZE.xs} />,
                 deleteConfig: {
                   displayName: type.label,
+                  getAccountTotal: () =>
+                    composioStoreSelectors.getDisconnectTotal(server.identifier)(
+                      useToolStore.getState(),
+                    ),
                   onDelete: () => removeComposioServer(server.identifier),
                 },
                 extraTag: type.author === 'LobeHub' ? officialTag : undefined,

@@ -174,11 +174,9 @@ export const createToolsEngine = (config: ToolsEngineConfig = {}): ToolsEngine =
   );
 
   // The accounts offered are those of the row the server runs the call on: the
-  // agent's own one first, then what it listed for this conversation
-  const accountRows = [
-    ...agentOwned,
-    ...(listed ? pickRunConnectors(listed, { agentId, includePrivate: true }) : runConnectors),
-  ];
+  // agent's own one first, then the first it listed for this conversation (it
+  // lists the rows of an app in that order)
+  const accountRows = [...agentOwned, ...(listed ?? runConnectors)];
 
   // Per-connector tool permissions, keyed by connector identifier: community-
   // MCP plugins execute outside the connector path, so the user's

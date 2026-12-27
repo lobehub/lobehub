@@ -1,3 +1,5 @@
+import type { ConnectorMetadata } from '@lobechat/types';
+
 import { cacheScope } from '@/libs/replica';
 import { errorInScope } from '@/utils/connectorActionError';
 
@@ -35,6 +37,24 @@ export const composioStoreSelectors = {
     s.composioServers?.find((server) => server.identifier === identifier),
 
   getServers: (s: ToolStore): ComposioServer[] => s.composioServers || [],
+
+  /**
+   * How many accounts disconnecting an app removes: all of its connector's
+   * when it works, else just the one it stands for (`removeComposioConnection`).
+   */
+  getDisconnectTotal:
+    (identifier: string) =>
+    (s: ToolStore): number => {
+      const server = composioStoreSelectors.getServerByIdentifier(identifier)(s);
+      if (server?.status !== ComposioServerStatus.ACTIVE) return 1;
+      // A private and a shared connection of one app are separate connectors
+      const connector = s.connectors.find(
+        (c) =>
+          (c.metadata as ConnectorMetadata | null)?.composio?.connectedAccountId ===
+          server.connectedAccountId,
+      );
+      return connector?.links?.length ?? 1;
+    },
 
   isComposioServer:
     (identifier: string) =>

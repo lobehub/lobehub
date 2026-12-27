@@ -633,6 +633,23 @@ describe('ComposioService with several accounts', () => {
     expect(mocks.toolsExecute).not.toHaveBeenCalled();
   });
 
+  it('refuses a selection whose parameter this connector does not have, but not a tool argument', async () => {
+    // Picked on a connector whose tools took `link_id` themselves
+    mocks.connectorQueryByIdentifiers.mockResolvedValue([activeConnectorRow()]);
+    const stale = await execute({ connector_link_id: 'lnk_agent', to: 'a@b.c' });
+    expect(stale.content).toContain('no longer exists');
+    expect(mocks.toolsExecute).not.toHaveBeenCalled();
+
+    mocks.connectorToolQuery.mockResolvedValue([
+      { ...tool, inputSchema: { properties: { link_id: { type: 'string' } }, type: 'object' } },
+    ]);
+    await execute({ link_id: 'lnk_of_the_app' });
+    expect(mocks.toolsExecute).toHaveBeenCalledWith(
+      'GMAIL_SEND',
+      expect.objectContaining({ arguments: { link_id: 'lnk_of_the_app' } }),
+    );
+  });
+
   it('does not run a selection made on a connector that is gone on a legacy connection', async () => {
     mocks.connectorQueryByIdentifiers.mockResolvedValue([]);
     mockPlugins([pluginRow('gmail', { linkedByUserId: 'creator' })]);
