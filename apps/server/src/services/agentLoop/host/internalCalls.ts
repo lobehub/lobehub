@@ -274,6 +274,7 @@ export async function runInternalCall({ db, operation, request, run, step }: Int
         getContentWorkspaceId: () => contentWorkspace(db, operation),
         serverDB: db,
         userId,
+        visitor: run.principal?.actor?.shareVisitor,
       });
       return { content: content ?? '', state, success: true };
     }

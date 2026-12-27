@@ -159,6 +159,17 @@ describe('bindGatewayClientHandlers tool_call_request routing', () => {
       });
     }
     expect(executeToolCall).not.toHaveBeenCalled();
+
+    // An MCP server of the owner is no way around it either.
+    await handlers.tool_call_request(
+      toolCallRequest({
+        apiName: 'runVisitorFencedTool',
+        arguments: envelope,
+        identifier: 'lobe-device-mcp',
+      }),
+    );
+    expect(visitorFences.executeTool).toHaveBeenLastCalledWith(envelope, undefined);
+    expect(runDeviceMcp).not.toHaveBeenCalled();
   });
 
   it('keeps the work queue busy between the tool calls of a conversation', async () => {

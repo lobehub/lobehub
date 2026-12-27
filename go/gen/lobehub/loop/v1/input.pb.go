@@ -165,10 +165,13 @@ func (x *TurnScope) GetVisitor() *Visitor {
 }
 
 type Visitor struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
-	ShareId       string                 `protobuf:"bytes,2,opt,name=share_id,json=shareId,proto3" json:"share_id,omitempty"`
-	CanUseDevice  bool                   `protobuf:"varint,3,opt,name=can_use_device,json=canUseDevice,proto3" json:"can_use_device,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	UserId  string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	ShareId string                 `protobuf:"bytes,2,opt,name=share_id,json=shareId,proto3" json:"share_id,omitempty"`
+	// Whether the run may use the computers of the owner. False also for a
+	// visitor behind a fence on a cloud machine, which `deviceRun.visitorFence` of
+	// the materials says: a worker that does not know it then runs nothing.
+	CanUseDevice  bool `protobuf:"varint,3,opt,name=can_use_device,json=canUseDevice,proto3" json:"can_use_device,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }

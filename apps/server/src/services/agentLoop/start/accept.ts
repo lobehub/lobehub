@@ -67,6 +67,7 @@ import { type AcceptedTurn, acceptedTurn, launch } from './launch';
 import { lockTopic, requireFreeThread } from './occupancy';
 import { callerHooks } from './request';
 import { requireServerProvider } from './serverProvider';
+import { mayUseOwnComputers } from './shareVisitor';
 
 export interface AcceptInput {
   agent: RunAgent;
@@ -595,7 +596,7 @@ const write = async (
     const loop: AcceptedTurn = {
       agentShare: shareGate && {
         agentId: shareGate.agentId,
-        canUseDevice: shareGate.canUseDevice === true,
+        canUseDevice: mayUseOwnComputers(shareGate),
         shareId: shareGate.shareId,
         visitorUserId: shareGate.visitorUserId,
       },

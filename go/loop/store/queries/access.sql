@@ -67,7 +67,7 @@ LEFT JOIN chat_groups g ON used.type = 'agentGroup' AND g.id = used.id AND g.is_
 
 -- name: ReadDevice :one
 -- Who enrolled a device that a user can see. Their own comes first.
-SELECT user_id, workspace_id FROM devices
+SELECT user_id, workspace_id, identity_source FROM devices
 WHERE device_id = @device_id
   AND (user_id = @user_id AND workspace_id IS NULL
     OR workspace_id = sqlc.narg(workspace_id) AND (visibility <> 'private' OR user_id = @user_id))

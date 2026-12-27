@@ -153,7 +153,7 @@ func (q *Queries) ReadConnectors(ctx context.Context, arg ReadConnectorsParams) 
 }
 
 const readDevice = `-- name: ReadDevice :one
-SELECT user_id, workspace_id FROM devices
+SELECT user_id, workspace_id, identity_source FROM devices
 WHERE device_id = $1
   AND (user_id = $2 AND workspace_id IS NULL
     OR workspace_id = $3 AND (visibility <> 'private' OR user_id = $2))
@@ -168,15 +168,16 @@ type ReadDeviceParams struct {
 }
 
 type ReadDeviceRow struct {
-	UserID      string
-	WorkspaceID *string
+	UserID         string
+	WorkspaceID    *string
+	IdentitySource string
 }
 
 // Who enrolled a device that a user can see. Their own comes first.
 func (q *Queries) ReadDevice(ctx context.Context, arg ReadDeviceParams) (ReadDeviceRow, error) {
 	row := q.db.QueryRow(ctx, readDevice, arg.DeviceID, arg.UserID, arg.WorkspaceID)
 	var i ReadDeviceRow
-	err := row.Scan(&i.UserID, &i.WorkspaceID)
+	err := row.Scan(&i.UserID, &i.WorkspaceID, &i.IdentitySource)
 	return i, err
 }
 

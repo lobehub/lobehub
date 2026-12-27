@@ -60,8 +60,14 @@ beforeEach(async () => {
 afterEach(() => vi.clearAllMocks());
 afterAll(() => clean(db));
 
-const internal = (apiName: string, args: object, visitor?: { shareId: string; userId: string }) => {
+const internal = (
+  apiName: string,
+  args: object,
+  visitor?: { shareId: string; userId: string },
+  grants: object = {},
+) => {
   const shareVisitor = visitor && {
+    ...grants,
     agentId: ids.agent,
     shareId: visitor.shareId,
     visitorUserId: visitor.userId,
@@ -199,6 +205,37 @@ it('uploads an image a device could only name, as the previous engine does', asy
 
   await executeResult(host, message);
   expect(mocks.upload).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  ['behind the fence', { visitorFence: { deviceId: 'laptop', sharedPaths: ['/data'] } }, 1],
+  ['on another device', { visitorFence: { deviceId: 'cloud', sharedPaths: [] } }, 0],
+  // No such device is known, so it is not one the owner opened.
+  ['without a fence', { canUseDevice: true }, 0],
+])('reads an image for a visitor as the previous engine does: %s', async (_, grants, reads) => {
+  mocks.device.mockResolvedValue(answer);
+  const visitor = { agentId: ids.agent, shareId: 'share', visitorUserId: 'visitor', ...grants };
+  const uploadedBefore = await previously(
+    'readFile',
+    { path: 'a.png' },
+    { agentShareVisitor: visitor, workingDirectory: '/work' },
+  );
+  const message = await internal(
+    'upload_device_image',
+    { cwd: '/work', deviceId: 'laptop', path: 'a.png', result: answer },
+    { shareId: 'share', userId: 'visitor' },
+    grants,
+  );
+  const reply = await executeResult(new ToolHost(services(db)), message);
+  expect(mocks.read).toHaveBeenCalledTimes(2 * reads);
+  if (!reads) return expect(reply.content).toBe(unseen);
+  expect(reply.content).toBe(uploadedBefore.content);
+  expect(mocks.read.mock.calls[1]).toEqual(mocks.read.mock.calls[0]);
+  expect(mocks.read.mock.calls[1][0].fence).toEqual({
+    agentId: ids.agent,
+    sharedPaths: ['/data'],
+    visitorUserId: 'visitor',
+  });
 });
 
 it('leaves what the device said when the image cannot be read', async () => {

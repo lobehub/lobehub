@@ -14,6 +14,13 @@ process.env.DEVICE_GATEWAY_SERVICE_TOKEN = 'service';
 const { chance, int, load, maybe, pick, record, rounds, some } = createRequire(import.meta.url)('./rules/kit.cts');
 
 const server = 'apps/server/src/services';
+// What visitors may use is up to the deployment. This is what Cloud says of devices.
+const gate = load('packages/business-server/src/agent-share/gate.ts');
+const gateModule = Object.values(createRequire(import.meta.url).cache).find((one) => one!.exports === gate)!;
+gateModule.exports = {
+  ...gate,
+  isShareBlockedBuiltinDispatch: ({ canUseDevice, visitorFence }: any, identifier: string) => !canUseDevice || (!!visitorFence && identifier !== 'lobe-local-system'),
+};
 const { ToolExecutionService } = load(`${server}/toolExecution/index.ts`);
 const { BuiltinToolsExecutor } = load(`${server}/toolExecution/builtin.ts`);
 const { detectUnboundedSearch, buildUnboundedSearchResult } = load(`${server}/toolExecution/serverRuntimes/unboundedSearch.ts`);
@@ -29,8 +36,11 @@ const { BrowserManifest } = load('packages/builtin-tool-browser/src/index.ts');
 const { AuvManifest } = load('packages/builtin-tool-auv/src/index.ts');
 
 const MANIFESTS: any[] = [LocalSystemManifest, BrowserManifest, AuvManifest];
-/** A database that only holds the device of the workspace, which is still shared. */
-const serverDB = { query: { devices: { findFirst: async () => ({}) } } };
+/** A database that only holds the device of the run. */
+const databaseOf = (managed: boolean) => ({
+  select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ workspaceId: null }] }) }) }),
+  query: { devices: { findFirst: async () => ({ identitySource: managed ? 'managed-cloud-device' : 'machine-id' }) } },
+});
 
 let sent: any;
 let reply: { body?: unknown; status?: number };
@@ -157,15 +167,19 @@ const call = async (input: any) => {
   const payload = { apiName: input.api, arguments: input.arguments, id: 'tc1', identifier: input.identifier, type: input.identifier.startsWith('lobe-') ? 'builtin' : 'mcp' };
   const builtins = new BuiltinToolsExecutor(undefined, 'u1');
   // With a database the whole service would want a whole conversation in it.
-  const shared = input.scope.workspaceId && input.shared && input.device.id;
-  const executor = shared ? { execute: (tool: any, context: any) => builtins.execute(tool, { ...context, serverDB }) } : builtins;
+  const shared = (input.scope.workspaceId || input.scope.visitor) && input.shared && input.device.id;
+  const executor = shared ? { execute: (tool: any, context: any) => builtins.execute(tool, { ...context, serverDB: databaseOf(!!input.managed) }) } : builtins;
   const service = new ToolExecutionService({ builtinToolsExecutor: executor, mcpService: undefined });
   const result = await service.executeTool(payload, contextOf(input, {}));
   const { content, error, state, success } = result;
   return { result: { content, error, state, success }, sent: sent && { apiName: sent.apiName, arguments: JSON.parse(sent.arguments.trim() || 'null'), identifier: sent.identifier } };
 };
 
-const scopeOf = () => ({ agentId: 'a1', topicId: 't1', ...(chance(0.3) ? { workspaceId: 'w1' } : {}), ...(chance(0.12) ? { visitor: { canUseDevice: chance(0.5) } } : {}) });
+const visitorOf = () => ({
+  agentId: 'a1', canUseDevice: chance(0.75), visitorUserId: 'v1',
+  ...(chance(0.6) ? { visitorFence: { deviceId: pick(['d1', 'd1', 'd1', 'd2']), sharedPaths: some(2, () => pick(['/data', '/srv/my files'])) } } : {}),
+});
+const scopeOf = () => ({ agentId: 'a1', topicId: 't1', ...(chance(0.3) ? { workspaceId: 'w1' } : {}), ...(chance(0.25) ? { visitor: visitorOf() } : {}) });
 const deviceOf = () => ({
   ...(chance(0.95) ? { id: 'd1' } : {}), workingDirectory: pick(DIRECTORIES), knownToolIds: pick([[], ['lobe-remote-device']]),
   sandbox: pick([true, false, null]), sandboxNetwork: chance(0.5), ...known(), ...(chance(0.3) ? { scope: 'personal' } : {}),
@@ -187,8 +201,15 @@ const mcp = { api: [{ name: 'run', parameters: { required: ['x'], type: 'object'
       reply: chance(0.06) && manifest !== mcp ? { status: 503, body: { content: '桌面设备不在线', error: 'DEVICE_OFFLINE', success: false } } : { body: answer(api) },
       scope: manifest === mcp && scope.workspaceId ? { agentId: 'a1', topicId: 't1' } : scope, shared: chance(0.8), step: stepOf(),
     };
-    // The type of an MCP error is text. Another one makes the old engine throw.
-    if (manifest === mcp && typeof (input.reply.body as any).error !== 'string') delete (input.reply.body as any).error;
+    if ('visitor' in input.scope) {
+      Object.assign(input, { managed: chance(0.5) });
+      // A client from before the fence.
+      if (chance(0.1)) input.reply = { body: { content: '', error: 'Unknown tool API: runVisitorFencedTool', success: false } };
+    }
+    // The type of an MCP error is text, as is one from behind the fence. Another one makes the old engine throw.
+    if ((manifest === mcp || (scope as any).visitor?.visitorFence) && typeof (input.reply.body as any).error !== 'string') delete (input.reply.body as any).error;
+    // The state of an MCP call is its result.
+    if (manifest === mcp && typeof (input.reply.body as any).state !== 'object') delete (input.reply.body as any).state;
     // With a database an offline device is waited for.
     if (input.reply.status) input.shared = false;
     await record('call', input, call);

@@ -16,6 +16,7 @@ import type { CollectedRun } from './collect';
 import { messagesBefore } from './conversation';
 import type { buildPolicy } from './policy';
 import { restrictedInstructions } from './policy';
+import { visitorFenceOf } from './shareVisitor';
 
 export type ContextInput = NonNullable<ServerCallLlmContextBuildResult['contextEngineInput']>;
 
@@ -174,6 +175,7 @@ function hiddenAttachments(state: AgentState, { knowledge }: ContextInput) {
 export function deviceRun(state: AgentState, { hosted }: { hosted: boolean }) {
   const agency = state.world?.agent?.agencyConfig;
   const execution = state.plan?.execution;
+  const visitorFence = visitorFenceOf(state.principal?.actor?.shareVisitor);
   return {
     // What the devices of the conversation are compared with later.
     binding: state.binding?.executionBinding ?? null,
@@ -188,6 +190,8 @@ export function deviceRun(state: AgentState, { hosted }: { hosted: boolean }) {
     sandboxNetwork: agency?.localSandboxNetwork === true,
     scope: state.principal?.actor?.deviceScope,
     skillNames: (state.plan?.skills?.skills ?? []).map(({ name }) => name),
+    // A visitor on a cloud machine: every call the engine sends there goes behind this.
+    ...(visitorFence && { visitorFence }),
   };
 }
 

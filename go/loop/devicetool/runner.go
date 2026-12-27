@@ -50,7 +50,7 @@ type Enrollment = store.Enrollment
 
 // Access knows what a run may use now. A store.Store is one.
 type Access interface {
-	Device(ctx context.Context, scope *loopv1.TurnScope, id string) (Enrollment, bool, error)
+	Device(ctx context.Context, scope *loopv1.TurnScope, id string) (store.Device, bool, error)
 	Changed(ctx context.Context, scope *loopv1.TurnScope, identifier, device string, began *js.Object) (bool, error)
 	Disabled(ctx context.Context, scope *loopv1.TurnScope, identifier, api string) (bool, error)
 }
@@ -78,7 +78,8 @@ type Config struct {
 	Routes  Routes
 	// MCPKey signs the calls of MCP servers on a device. The host runs them
 	// when it is empty. Leave it empty until Changed and Disabled know the
-	// names of such servers.
+	// names of such servers, and until the model gets structured results as
+	// `toMcpModelContent` gives them.
 	MCPKey []byte
 }
 
@@ -285,18 +286,25 @@ func (c *call) permitted(ctx context.Context) (owner Enrollment, instead *js.Obj
 	if result := c.answer(c.request.GetArgumentsJson()); result != nil {
 		return owner, result, nil
 	}
-	owner, ok, err := c.Access.Device(ctx, c.scope, c.id)
+	device, ok, err := c.Access.Device(ctx, c.scope, c.id)
 	if err != nil {
 		return owner, nil, unavailable("look up the device", err)
-	}
-	if ok {
-		return owner, nil, nil
 	}
 	workspace := c.scope.GetWorkspaceId()
 	if c.device.Get("scope") == "personal" {
 		workspace = ""
 	}
-	result := gone(c.id, workspace)
+	var result *js.Object
+	switch open := c.opens(device, ok); {
+	case ok && open:
+		return device.Owner, nil, nil
+	case open || !ok && workspace != "":
+		result = gone(c.id, workspace)
+	case c.mcp():
+		result = mcpNotShared(c.identifier)
+	default:
+		result = notOpen()
+	}
 	if !c.mcp() {
 		result = withoutReplay(result)
 	}
@@ -494,6 +502,7 @@ func (c *call) finished(ctx context.Context, answer *js.Object, owner Enrollment
 	case c.identifier == browser && c.api == "screenshot":
 		answer = c.storeScreenshot(ctx, answer)
 	case c.identifier == localSystem:
+		answer = c.outdated(answer)
 		answer = c.knownFiles().collect(answer, c.id, c.scans())
 		if c.api == "readFile" {
 			answer = c.uploadImage(ctx, answer, owner)

@@ -73,26 +73,30 @@ func enough(level string) bool { return level == "use" || level == "edit" }
 // was added to it.
 type Enrollment struct{ UserID, WorkspaceID string }
 
-// Device finds the device a turn works on. It is false when the turn may not
-// use it any more.
-func (s *Store) Device(ctx context.Context, scope *loopv1.TurnScope, id string) (Enrollment, bool, error) {
-	if visitor := scope.GetVisitor(); visitor != nil && !visitor.GetCanUseDevice() {
-		return Enrollment{}, false, nil
-	}
+// Device is what a call needs to know of a device.
+type Device struct {
+	Owner Enrollment
+	// Managed is set for a cloud machine that LobeHub runs for its owner.
+	Managed bool
+}
+
+// Device finds the device a turn works on. It is false when its owner may not
+// use it any more. What a visitor may do there is not known here.
+func (s *Store) Device(ctx context.Context, scope *loopv1.TurnScope, id string) (Device, bool, error) {
 	row, err := db.New(s.pool).ReadDevice(ctx, db.ReadDeviceParams{
 		DeviceID: id, UserID: scope.GetUserId(), WorkspaceID: given(scope.GetWorkspaceId()),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Enrollment{}, false, nil
+		return Device{}, false, nil
 	}
 	if err != nil {
-		return Enrollment{}, false, err
+		return Device{}, false, err
 	}
-	owner := Enrollment{UserID: row.UserID}
+	device := Device{Owner: Enrollment{UserID: row.UserID}, Managed: row.IdentitySource == "managed-cloud-device"}
 	if row.WorkspaceID != nil {
-		owner.WorkspaceID = *row.WorkspaceID
+		device.Owner.WorkspaceID = *row.WorkspaceID
 	}
-	return owner, true, nil
+	return device, true, nil
 }
 
 func given(value string) *string {

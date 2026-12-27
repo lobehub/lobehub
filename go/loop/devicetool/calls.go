@@ -108,11 +108,10 @@ func (f *facts) answer(arguments string) *js.Object {
 	if wrong := badArguments(arguments); wrong != nil {
 		return wrong
 	}
-	visitor := f.scope.GetVisitor()
-	switch shared := visitor != nil && !visitor.GetCanUseDevice(); {
-	case shared && f.mcp():
+	switch barred := f.barred(); {
+	case barred && f.mcp():
 		return mcpNotShared(f.identifier)
-	case shared:
+	case barred:
 		return notShared(f.identifier, f.api)
 	case f.id == "" && f.identifier == computerUse:
 		return failure("Error", "activeDeviceId is required for AUV device proxy execution")
@@ -188,7 +187,9 @@ func (f *facts) localArguments(as signIn) (args *js.Object, scans bool) {
 		}
 	}
 	known := f.knownFiles()
-	if !known.isNew(f.api, args, f.directory) {
+	// Behind a fence the files are the visitor's own or what the owner shares,
+	// and neither is the project of the run.
+	if f.fence() != nil || !known.isNew(f.api, args, f.directory) {
 		return args, false
 	}
 	return args.Set(scanKey, js.Obj("knownDirs", values(known.directories))), true
@@ -209,6 +210,14 @@ type deviceCall struct {
 }
 
 func (c *call) deviceCall(ctx context.Context) deviceCall {
+	what := c.plainCall(ctx)
+	if c.fence() != nil {
+		return c.behind(what)
+	}
+	return what
+}
+
+func (c *call) plainCall(ctx context.Context) deviceCall {
 	switch {
 	case c.identifier == browser:
 		args := spread(c.args).Set("__agentId", c.scope.GetAgentId()).Set("__topicId", c.scope.GetTopicId())

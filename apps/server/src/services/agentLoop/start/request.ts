@@ -31,6 +31,7 @@ import { buildMaterials } from './materials';
 import { buildPolicy, mentionedIds } from './policy';
 import { liveFacts } from './refresh';
 import { buildModelRoute, type RouteOwner, type RouteTarget } from './route';
+import { mayUseOwnComputers } from './shareVisitor';
 
 /** Hooks for what the engine does itself: a child's result for its parent, and its thread. */
 const childHooks = new Set([
@@ -110,7 +111,7 @@ export function scopeOf({ origin, principal }: AgentState, place: TurnPlace) {
     trigger: origin.trigger ?? '',
     userId: origin.userId,
     visitor: visitor && {
-      canUseDevice: visitor.canUseDevice === true,
+      canUseDevice: mayUseOwnComputers(visitor),
       shareId: visitor.shareId,
       userId: visitor.visitorUserId,
     },

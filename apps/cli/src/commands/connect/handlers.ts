@@ -251,7 +251,8 @@ export function bindGatewayClientHandlers(
     // What the call is, for the log and the completion watch; `fenced` decides where it runs.
     const request = fenced?.request ?? received;
     const { operationId, requestId, timeout, toolCall } = request;
-    if (toolCall.identifier === 'lobe-device-mcp') {
+    // An MCP server runs on the machine itself, so no fenced call goes this way.
+    if (!fenced && toolCall.identifier === 'lobe-device-mcp') {
       try {
         await runMcpByTicket(request);
       } catch {

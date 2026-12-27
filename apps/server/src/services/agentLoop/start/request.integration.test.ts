@@ -296,6 +296,54 @@ describe('what the engine gets', () => {
     });
   });
 
+  it('keeps a visitor on a cloud machine behind their fence', async () => {
+    vi.spyOn(deviceGateway, 'isConfigured', 'get').mockReturnValue(true);
+    onlineDevices.push({ deviceId: 'cloud-1', managed: true, online: true });
+    await db
+      .update(topics)
+      .set({ senderId: userId, trigger: RequestTrigger.AgentShare })
+      .where(eq(topics.id, topicId));
+    const visitorFence = { deviceId: 'cloud-1', sharedPaths: ['/data'] };
+    const params = {
+      shareGate: {
+        agentId,
+        canUseDevice: true,
+        shareConfig: { allowReadMemory: false, toolGrants: [] },
+        shareId: 'share',
+        visitorFence,
+        visitorUserId: userId,
+      } as never,
+      trigger: RequestTrigger.AgentShare,
+    };
+    const { materials, operation, request } = await begin(
+      params,
+      { enableAgentMode: true },
+      { agencyConfig: { boundDeviceId: 'cloud-1', executionTarget: 'device' } },
+      params,
+    );
+    expect(request.toolset!.device).toMatchObject({ id: 'cloud-1' });
+    expect(materials.deviceRun.visitorFence).toEqual({
+      ...visitorFence,
+      agentId,
+      visitorUserId: userId,
+    });
+    // For an engine that does not know the fence it is a visitor without a device.
+    expect(request.scope!.visitor).toMatchObject({ canUseDevice: false });
+    expect((operation.metadata!.loop as AcceptedTurn).agentShare).toMatchObject({
+      canUseDevice: false,
+    });
+    // What runs on this server asks the same rule.
+    const { run } = await openToolRuntime(
+      deployment,
+      operation.id,
+      JSON.stringify({
+        run: materials.toolRun,
+        step: { mode: 'single', model: 'gpt-5.4', provider: 'openai' },
+      }),
+    );
+    expect(run.principal?.actor?.shareVisitor).toMatchObject({ canUseDevice: true, visitorFence });
+  });
+
   it('sends every call through this server while a hook watches it', async () => {
     const { materials } = await begin({
       hooks: [{ handler: async () => {}, id: 'watch', type: 'afterToolCall' }],

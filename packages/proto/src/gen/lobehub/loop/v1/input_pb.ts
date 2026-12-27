@@ -110,6 +110,10 @@ export type Visitor = Message<"lobehub.loop.v1.Visitor"> & {
   shareId: string;
 
   /**
+   * Whether the run may use the computers of the owner. False also for a
+   * visitor behind a fence on a cloud machine, which `deviceRun.visitorFence` of
+   * the materials says: a worker that does not know it then runs nothing.
+   *
    * @generated from field: bool can_use_device = 3;
    */
   canUseDevice: boolean;

@@ -48,9 +48,12 @@ func TestAccessMatchesLobeHub(t *testing.T) {
 		if c.Allowed {
 			passed++
 		}
-		owner, found, err := s.Device(t.Context(), scope, c.Device)
+		device, found, err := s.Device(t.Context(), scope, c.Device)
 		check(t, err)
-		if found != (c.Enrolled != nil) || found && !slices.Equal(c.Enrolled, []string{owner.UserID, owner.WorkspaceID}) {
+		owner := device.Owner
+		if visitor := scope.GetVisitor(); visitor != nil && !visitor.GetCanUseDevice() {
+			// What a visitor may do on a device is up to its caller.
+		} else if found != (c.Enrolled != nil) || found && !slices.Equal(c.Enrolled, []string{owner.UserID, owner.WorkspaceID}) {
 			t.Errorf("case %d: device is %v, got %v %v", n, c.Enrolled, owner, found)
 		}
 		if t.Failed() {
@@ -155,14 +158,14 @@ func dump(value any) string {
 	return string(text)
 }
 
-func TestAVisitorNeedsTheDeviceGrant(t *testing.T) {
+func TestACloudMachineIsToldFromAComputer(t *testing.T) {
 	s := open(t)
 	s.exec(t, `INSERT INTO users (id) VALUES ('me')`)
-	s.exec(t, `INSERT INTO devices (user_id, device_id, identity_source) VALUES ('me', 'd', 'machine-id')`)
-	for _, may := range []bool{true, false} {
-		scope := &loopv1.TurnScope{UserId: "me", Visitor: &loopv1.Visitor{UserId: "visitor", CanUseDevice: may}}
-		if _, found, err := s.Device(t.Context(), scope, "d"); err != nil || found != may {
-			t.Fatalf("found = %v, %v, want %v", found, err, may)
+	s.exec(t, `INSERT INTO devices (user_id, device_id, identity_source) VALUES ('me', 'mine', 'machine-id'), ('me', 'cloud', 'managed-cloud-device')`)
+	for id, managed := range map[string]bool{"mine": false, "cloud": true} {
+		device, found, err := s.Device(t.Context(), &loopv1.TurnScope{UserId: "me"}, id)
+		if err != nil || !found || device.Managed != managed {
+			t.Errorf("%s: %+v, %v, %v", id, device, found, err)
 		}
 	}
 }

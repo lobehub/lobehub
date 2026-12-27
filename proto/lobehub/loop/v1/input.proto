@@ -26,6 +26,9 @@ message TurnScope {
 message Visitor {
   string user_id = 1;
   string share_id = 2;
+  // Whether the run may use the computers of the owner. False also for a
+  // visitor behind a fence on a cloud machine, which `deviceRun.visitorFence` of
+  // the materials says: a worker that does not know it then runs nothing.
   bool can_use_device = 3;
 }
 

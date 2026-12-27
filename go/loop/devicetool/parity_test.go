@@ -12,6 +12,7 @@ import (
 	"github.com/lobehub/lobehub/go/agent/device"
 	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/loop/store"
 )
 
 // recordedAt is the clock of the recorder.
@@ -43,14 +44,14 @@ func (g *canned) Cancel(ctx context.Context, request device.Request) (device.Res
 
 // access is what a run may use.
 type access struct {
-	owner              Enrollment
-	gone, changed, off bool
+	owner                       Enrollment
+	gone, managed, changed, off bool
 	// err keeps the tools of a user unknown.
 	err error
 }
 
-func (a access) Device(context.Context, *loopv1.TurnScope, string) (Enrollment, bool, error) {
-	return a.owner, !a.gone, nil
+func (a access) Device(context.Context, *loopv1.TurnScope, string) (store.Device, bool, error) {
+	return store.Device{Owner: a.owner, Managed: a.managed}, !a.gone, nil
 }
 
 func (a access) Changed(context.Context, *loopv1.TurnScope, string, string, *js.Object) (bool, error) {
@@ -82,7 +83,8 @@ func scopeOf(from *js.Object) *loopv1.TurnScope {
 		scope.WorkspaceId = &workspace
 	}
 	if visitor := js.AsObject(from.Get("visitor")); visitor != nil {
-		scope.Visitor = &loopv1.Visitor{UserId: "v1", ShareId: "s1", CanUseDevice: visitor.Get("canUseDevice") == true}
+		// Like the host, which only says that the owner's own computers are open.
+		scope.Visitor = &loopv1.Visitor{UserId: "v1", ShareId: "s1", CanUseDevice: visitor.Get("canUseDevice") == true && !visitor.Has("visitorFence")}
 	}
 	return scope
 }
@@ -113,11 +115,19 @@ func runCall(t *testing.T, in *js.Object) any {
 	if js.AsObject(in.Get("device")).Get("scope") != "personal" {
 		owner.WorkspaceID = scope.GetWorkspaceId()
 	}
+	facts, visitor := js.AsObject(in.Get("device")), js.AsObject(js.AsObject(in.Get("scope")).Get("visitor"))
+	if fence := js.AsObject(visitor.Get("visitorFence")); fence != nil && visitor.Get("canUseDevice") == true {
+		facts = facts.With("visitorFence", fence.With("agentId", visitor.Get("agentId"), "visitorUserId", visitor.Get("visitorUserId")))
+	}
+	// The recorder has no database for MCP servers, nor when the device is away.
+	// Then it finds no device. Behind the fence it only looks in a workspace.
+	unfenced := visitor != nil && !visitor.Has("visitorFence")
+	lost := in.Get("shared") == false && (owner.WorkspaceID != "" || unfenced) || unfenced && in.Get("identifier") == "tools"
 	host := new(passed)
 	r := New(Config{
-		Gateway: gateway, Access: access{owner: owner, gone: owner.WorkspaceID != "" && in.Get("shared") == false}, Host: host, Routes: free{}, MCPKey: []byte("key"),
+		Gateway: gateway, Access: access{owner: owner, gone: lost, managed: in.Get("managed") == true}, Host: host, Routes: free{}, MCPKey: []byte("key"),
 	})
-	runtime := js.Obj("device", js.AsObject(in.Get("device")).With("timeoutMs", 60_000.0, "binding", js.Obj(), "sandbox", js.Coalesce(js.AsObject(in.Get("device")).Get("sandbox"), nil), "resultMaxLength", 1e9), "step", in.Get("step"))
+	runtime := js.Obj("device", facts.With("timeoutMs", 60_000.0, "binding", js.Obj(), "sandbox", js.Coalesce(js.AsObject(in.Get("device")).Get("sandbox"), nil), "resultMaxLength", 1e9), "step", in.Get("step"))
 	source := "builtin"
 	if in.Get("identifier") == "tools" {
 		source = "mcp"
