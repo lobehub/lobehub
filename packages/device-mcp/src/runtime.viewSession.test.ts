@@ -18,6 +18,7 @@ vi.mock('./client', () => ({
         getToolUiMeta: vi.fn(async () => undefined),
         getToolUiResourceUri: vi.fn(async () => 'ui://app/view'),
         initialize: vi.fn(),
+        isClosed: () => false,
         isToolCallableByApp: vi.fn(async () => true),
         isToolHiddenFromModel: vi.fn(async () => false),
         listResources: vi.fn(async () => []),

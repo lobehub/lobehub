@@ -33,6 +33,7 @@ const stdioParams = { args: ['--stdio'], command: 'weather-mcp', name: 'weather'
 const makeClient = (overrides: Record<string, unknown> = {}) => ({
   callTool: vi.fn().mockResolvedValue({ content: [{ text: 'sunny', type: 'text' }] }),
   disconnect: vi.fn().mockResolvedValue(undefined),
+  isClosed: vi.fn().mockReturnValue(false),
   getProtocolEra: vi.fn().mockReturnValue('legacy'),
   getToolUiMeta: vi.fn().mockResolvedValue(undefined),
   getToolUiResourceUri: vi.fn().mockResolvedValue('ui://weather/view'),

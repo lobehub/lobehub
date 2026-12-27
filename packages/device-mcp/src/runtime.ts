@@ -212,6 +212,29 @@ export class DeviceMcpRuntime {
   }
 
   /**
+   * The pooled session under `key`, unless it has closed since its last use (a
+   * stdio process can exit at any time): that one is dropped, so the caller
+   * starts a new one instead of failing on it. Synchronous, so concurrent
+   * callers still share one replacement.
+   */
+  private takePooled(params: MCPClientParams, key: string): MCPClient | undefined {
+    const client = this.pool.get(key);
+    if (!client?.isClosed()) return client;
+
+    this.logger.warn('Pooled MCP session has closed, starting a new one:', { name: params.name });
+    void this.evictClient(params, client);
+    return undefined;
+  }
+
+  /**
+   * Whether `client` can no longer serve calls. Says nothing about whether the
+   * failed call reached the server, so it never authorizes a replay.
+   */
+  private isDeadSession(client: MCPClient | undefined, error: unknown): boolean {
+    return isDeadTransportError(error) || !!client?.isClosed();
+  }
+
+  /**
    * The session an MCP App view's reads and calls run on: the one its tool
    * ran on, so the view sees the state that call established. An agent run's
    * call carries an interaction host and runs on the session that announces
@@ -220,7 +243,7 @@ export class DeviceMcpRuntime {
    */
   private async acquireViewClient(params: MCPClientParams): Promise<MCPClient> {
     const interactiveKey = this.poolKey(params, { elicitationEnabled: true, mcpApps: true });
-    const interactive = this.pool.get(interactiveKey);
+    const interactive = this.takePooled(params, interactiveKey);
     if (!interactive) return this.acquireClient(params, { mcpApps: true });
 
     this.lastUsedAt.set(interactiveKey, Date.now());
@@ -243,7 +266,7 @@ export class DeviceMcpRuntime {
     this.lastUsedAt.set(key, Date.now());
     void this.reapIdleClients().catch(() => {});
 
-    const cached = this.pool.get(key);
+    const cached = this.takePooled(params, key);
     if (cached) return cached;
 
     // Single-flight per key: concurrent manifest discovery + tool call on the
@@ -387,15 +410,15 @@ export class DeviceMcpRuntime {
         });
         return withListingUiMeta(result, uri, listed, true);
       });
-    const isSessionFailure = (error: unknown) =>
-      isStaleSessionError(error) || isDeadTransportError(error);
+    const isSessionFailure = (client: MCPClient, error: unknown) =>
+      isStaleSessionError(error) || this.isDeadSession(client, error);
 
     // Views are read only while MCP Apps are on, on a session that announces them
     const client = await this.acquireViewClient(params);
     try {
       return await read(client);
     } catch (error) {
-      if (!isSessionFailure(error)) throw error;
+      if (!isSessionFailure(client, error)) throw error;
 
       this.logger.warn(
         'MCP App resource read failed on pooled session, retrying with a fresh one:',
@@ -408,7 +431,7 @@ export class DeviceMcpRuntime {
       try {
         return await read(retryClient);
       } catch (retryError) {
-        if (isSessionFailure(retryError)) await this.evictClient(params, retryClient);
+        if (isSessionFailure(retryClient, retryError)) await this.evictClient(params, retryClient);
         throw retryError;
       }
     }
@@ -421,7 +444,10 @@ export class DeviceMcpRuntime {
     } catch (error) {
       // A broken session is the call's own failure: let runTool evict and
       // recover it, or every later view call would reuse the dead session
-      if (isStaleSessionError(error, client.getProtocolEra()) || isDeadTransportError(error)) {
+      if (
+        isStaleSessionError(error, client.getProtocolEra()) ||
+        this.isDeadSession(client, error)
+      ) {
         throw error;
       }
       this.logger.warn('Failed to resolve MCP App visibility for tool:', { error, toolName });
@@ -438,7 +464,10 @@ export class DeviceMcpRuntime {
       return await client.isToolHiddenFromModel(toolName);
     } catch (error) {
       // A broken session is the call's own failure, recovered by runTool
-      if (isStaleSessionError(error, client.getProtocolEra()) || isDeadTransportError(error)) {
+      if (
+        isStaleSessionError(error, client.getProtocolEra()) ||
+        this.isDeadSession(client, error)
+      ) {
         throw error;
       }
       this.logger.warn('Failed to resolve MCP App visibility for tool:', { error, toolName });
@@ -606,7 +635,7 @@ export class DeviceMcpRuntime {
           // could apply its side effect twice. Without eviction the dead
           // client stays pooled and every later same-key acquisition
           // returns the same unusable session until restart.
-          if (isDeadTransportError(firstError)) {
+          if (this.isDeadSession(failedClient, firstError)) {
             this.logger.warn('MCP tool call failed on a dead transport, evicting pooled session:', {
               message: (firstError as Error).message,
               toolName,
@@ -638,7 +667,7 @@ export class DeviceMcpRuntime {
           // replacement stays pooled.
           if (
             isStaleSessionError(retryError, retryClient.getProtocolEra()) ||
-            isDeadTransportError(retryError)
+            this.isDeadSession(retryClient, retryError)
           ) {
             await this.evictClient(params, retryClient);
           }

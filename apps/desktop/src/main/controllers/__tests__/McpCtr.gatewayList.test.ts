@@ -37,6 +37,7 @@ const tools = [
 
 const makeClient = () => ({
   disconnect: vi.fn().mockResolvedValue(undefined),
+  isClosed: vi.fn().mockReturnValue(false),
   initialize: vi.fn().mockResolvedValue(undefined),
   listTools: vi.fn().mockResolvedValue(tools),
 });

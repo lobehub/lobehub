@@ -39,6 +39,7 @@ const appOnlyToolNames = ['load_page'];
 
 const makeClient = () => ({
   disconnect: vi.fn().mockResolvedValue(undefined),
+  isClosed: vi.fn().mockReturnValue(false),
   initialize: vi.fn().mockResolvedValue(undefined),
   listManifests: vi.fn().mockResolvedValue({ tools }),
   listTools: vi.fn().mockResolvedValue(tools),
