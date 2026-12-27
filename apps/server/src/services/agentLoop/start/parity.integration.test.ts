@@ -18,6 +18,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   agentOperations,
   agents,
+  aiModels,
   aiProviders,
   messagePlugins,
   messages,
@@ -30,7 +31,7 @@ import type * as SandboxContext from '@/server/modules/Mecha/ContextEngineering/
 import { AiAgentService } from '@/server/services/aiAgent';
 
 import type * as Look from './look';
-import { basics, now, type Place, type Scenario, scenarios } from './scenarios.testHelper';
+import { answer, basics, now, type Place, type Scenario, scenarios } from './scenarios.testHelper';
 import { openVendor } from './vendor.testHelper';
 import { openWorker } from './worker.testHelper';
 
@@ -82,6 +83,7 @@ const serving = {
   options: { baseURL: `http://localhost:${vendorPort}` } as {
     baseURL: string;
     defaultHeaders?: Record<string, string>;
+    modelIdMapping?: Record<string, string>;
   },
 };
 vi.mock('@/business/server/agent-share/runtime', async () =>
@@ -426,6 +428,75 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
       });
     },
   );
+
+  // A pick and a custom model may be from when "off" was still "no_think".
+  describe('the effort of a Hy model', { timeout: 120_000 }, () => {
+    const saved = { default: 'high', levels: ['no_think', 'low', 'high'] };
+    const thinking = { controlsThinking: true, default: 'no_think', levels: ['no_think', 'high'] };
+    const picked =
+      ([provider, model]: Route, reasoningEffort?: string, own?: object) =>
+      ({ db, topicId, userId }: Place): Scenario => ({
+        prepare: async () => {
+          if (own)
+            await db.insert(aiModels).values({
+              enabled: true,
+              id: model,
+              providerId: provider,
+              settings: { reasoningEffort: own } as never,
+              source: 'custom',
+              type: 'chat',
+              userId,
+            });
+          const [topic] = await db.select().from(topics).where(eq(topics.id, topicId));
+          const metadata = { ...topic.metadata, reasoningConfig: { reasoningEffort } };
+          await db
+            .update(topics)
+            // A pick holds for the model it was made with.
+            .set({ metadata: metadata as never, model, provider })
+            .where(eq(topics.id, topicId));
+        },
+        replies: [answer],
+      });
+    const efforts = [
+      ['no_think', 'no_think'],
+      ['none', 'no_think'],
+      [undefined, 'high'],
+      ['high', 'high'],
+    ] as const;
+    const sent = (requests: { body: string }[]) => JSON.parse(requests[0].body).reasoning_effort;
+
+    it.each(efforts)('picked %s on a card', async (pick, wire) => {
+      const route = ['hunyuan', 'hy3'] as const;
+      // This card has a default of its own.
+      expect(sent(await compare(route, picked(route, pick)))).toBe(pick ? wire : 'low');
+    });
+    it.each(efforts)('picked %s on a model saved before', async (pick, wire) => {
+      for (const route of [
+        ['hunyuan', 'hy4-flash'],
+        ['openai', 'hy4-flash'],
+      ] as const)
+        expect(sent(await compare(route, picked(route, pick, saved)))).toBe(wire);
+      const other = ['openai', 'tencent/hy3'] as const;
+      const usual = wire === 'no_think' ? 'none' : wire;
+      expect(sent(await compare(other, picked(other, pick, saved)))).toBe(usual);
+    });
+    it.each(efforts)('picked %s where it also turns thinking off', async (pick) => {
+      const route = ['openai', 'hy4-flash'] as const;
+      const effort = sent(await compare(route, picked(route, pick, thinking)));
+      expect(effort).toBe(pick === 'high' ? 'high' : undefined);
+    });
+    it('goes by the ID that a channel sends', async () => {
+      const { apiType, options } = serving;
+      const route = ['lobehub', 'my-model'] as const;
+      try {
+        serving.apiType = 'openai';
+        serving.options = { ...options, modelIdMapping: { 'my-model': 'hy3' } };
+        expect(sent(await compare(route, picked(route, 'none', saved)))).toBe('no_think');
+      } finally {
+        Object.assign(serving, { apiType, options });
+      }
+    });
+  });
 
   // Only with a header and a switch, which production has, does a request declare
   // tools where the model activated them.

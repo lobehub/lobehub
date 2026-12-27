@@ -74,7 +74,7 @@ const calculate = (id: string): Reply => ({
   ...call(id, 'builtin-calculator____calculate', { expression: '6 * 7' }),
   text: 'Let me calculate.',
 });
-const answer = { text: 'It is 42.' };
+export const answer = { text: 'It is 42.' };
 /** A tool is offered once the model activated it. */
 const calculation = [activate('call_0', 'builtin-calculator'), calculate('call_1'), answer];
 const agentMode = { chatConfig: { enableAgentMode: true } };
