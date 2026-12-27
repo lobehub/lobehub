@@ -1,4 +1,4 @@
-import { TRACING_SCENARIOS } from '@lobechat/const';
+import { getTopicAutoSummaryPick, TRACING_SCENARIOS } from '@lobechat/const';
 import type { TracingOptions } from '@lobechat/llm-generation-tracing';
 import {
   chainTopicAutoSummary,
@@ -99,7 +99,7 @@ export class TopicAutoSummaryService {
     const { config, historySummary, latest, transcript } = loaded.context;
 
     const { model, provider } = await resolveSystemAgentModelConfig({
-      taskConfig: config,
+      taskConfig: getTopicAutoSummaryPick(config),
       taskKey: 'topicAutoSummary',
     });
     const failureContext = this.failureContext('summarize', topicId, model, provider);
@@ -188,7 +188,7 @@ export class TopicAutoSummaryService {
     const { config, historySummary, latest, transcript } = loaded.context;
 
     const { model, provider } = await resolveSystemAgentModelConfig({
-      taskConfig: config,
+      taskConfig: getTopicAutoSummaryPick(config),
       taskKey: 'topicAutoSummary',
     });
     let result: Awaited<ReturnType<typeof analyzeTopic>>;

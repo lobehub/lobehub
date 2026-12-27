@@ -122,6 +122,21 @@ describe('TopicAutoSummaryService', () => {
     expect(mocks.generateObject).toHaveBeenCalled();
   });
 
+  it('ignores a main-tier model stored before the user turned the summary on', async () => {
+    const stored = { model: 'costly-main', provider: 'acme' };
+    const modelOf = () => mocks.resolveSystemAgentModelConfig.mock.lastCall?.[0].taskConfig;
+
+    mocks.getUserSettings.mockResolvedValue({ systemAgent: { topicAutoSummary: stored } });
+    await new TopicAutoSummaryService(createDb(), 'user-1').summarize('topic-1');
+    expect(modelOf()).toEqual({});
+
+    mocks.getUserSettings.mockResolvedValue({
+      systemAgent: { topicAutoSummary: { ...stored, enabled: true } },
+    });
+    await new TopicAutoSummaryService(createDb(), 'user-1').summarize('topic-1');
+    expect(modelOf()).toEqual(stored);
+  });
+
   it('skips a user who explicitly opted out', async () => {
     mocks.getUserSettings.mockResolvedValue({
       systemAgent: { topicAutoSummary: { enabled: false } },

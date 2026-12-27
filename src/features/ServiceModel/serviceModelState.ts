@@ -1,4 +1,4 @@
-import { SERVICE_MODEL_TIER_SLOTS } from '@lobechat/const';
+import { getTopicAutoSummaryPick, SERVICE_MODEL_TIER_SLOTS } from '@lobechat/const';
 import type { PartialDeep } from 'type-fest';
 
 import type {
@@ -93,7 +93,9 @@ export const resolveSlotState = (
   if (ENABLED_FLAG_SLOTS.has(slot) && (storedItem?.enabled ?? defaults[slot].enabled) === false)
     return { kind: 'off', tier };
 
-  const pinned = toRef(storedItem);
+  const pinned = toRef(
+    slot === 'topicAutoSummary' ? getTopicAutoSummaryPick(storedItem) : storedItem,
+  );
   const tierItem = tier ? getTierItem(stored, tier) : undefined;
 
   if (isFollowing(pinned, tierItem))

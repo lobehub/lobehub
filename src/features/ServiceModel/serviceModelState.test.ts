@@ -188,6 +188,32 @@ describe('canDisableSlot', () => {
   });
 });
 
+describe('topic auto summary', () => {
+  const recommended = {
+    kind: 'follow',
+    tier: undefined,
+    value: { model: defaults.topicAutoSummary.model, provider: defaults.topicAutoSummary.provider },
+  };
+
+  it('stays on the system recommendation whatever the tiers are', () => {
+    const next = applyTierChoice(applyTierChoice({}, 'main', OTHER), 'flash', FLASH);
+
+    expect(next.topicAutoSummary).toBeUndefined();
+    expect(resolveSlotState(next, defaults, 'topicAutoSummary')).toEqual(recommended);
+  });
+
+  it('reads a model the main tier once wrote as following, and a picked one as custom', () => {
+    const stored: StoredSystemAgent = { tiers: { main: OTHER }, topicAutoSummary: OTHER };
+    expect(resolveSlotState(stored, defaults, 'topicAutoSummary')).toEqual(recommended);
+
+    const picked = applySlotChoice(stored, 'topicAutoSummary', { kind: 'custom', value: OTHER });
+    expect(resolveSlotState(picked, defaults, 'topicAutoSummary')).toEqual({
+      kind: 'custom',
+      value: OTHER,
+    });
+  });
+});
+
 describe('file embedding', () => {
   const EMBED = { model: 'embed-a', provider: 'acme' };
 

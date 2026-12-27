@@ -187,7 +187,8 @@ export class TopicSummaryModel {
         description: input.description,
         historySummary: input.summary,
         metadata: mergeAutoSummaryMetadata(marker),
-        updatedAt: new Date(),
+        // Background bookkeeping must not move the conversation to the top of the user's list.
+        updatedAt: sql`${topics.updatedAt}`,
       })
       .where(
         and(
@@ -232,6 +233,7 @@ export class TopicSummaryModel {
       .set({
         // Merge into the existing marker: `summarizedAt` from an earlier summary survives.
         metadata: sql`jsonb_set(COALESCE(${topics.metadata}, '{}'::jsonb), '{autoSummary}', COALESCE(${topics.metadata}->'autoSummary', '{}'::jsonb) || ${JSON.stringify(failure)}::jsonb)`,
+        updatedAt: sql`${topics.updatedAt}`,
       })
       .where(
         and(

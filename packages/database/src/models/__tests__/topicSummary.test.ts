@@ -557,6 +557,27 @@ describe('TopicSummaryModel', () => {
       expect(after.metadata?.autoSummary?.failedAt).toEqual(expect.any(String));
     });
 
+    it('leaves the topic updatedAt alone, for a failure and for a summary', async () => {
+      const updatedAt = new Date('2026-07-31T10:00:00Z');
+      const readUpdatedAt = async () => {
+        const [row] = await db
+          .select({ updatedAt: topics.updatedAt })
+          .from(topics)
+          .where(eq(topics.id, 'rejected'));
+        return row.updatedAt;
+      };
+      await db.update(topics).set({ updatedAt }).where(eq(topics.id, 'rejected'));
+      const snapshot = { lastMessageId: 'm-1', lastMessageUpdatedAt: at, topicId: 'rejected' };
+
+      expect(await model.markSummaryFailed({ ...snapshot, reason: 'ModelNotFound' })).toBe(true);
+      expect(await readUpdatedAt()).toEqual(updatedAt);
+
+      expect(
+        await model.updateSummaryIfCurrent({ ...snapshot, description: 'd', summary: 's' }),
+      ).toBe(true);
+      expect(await readUpdatedAt()).toEqual(updatedAt);
+    });
+
     it('clears the failure once a summary is written', async () => {
       await model.markSummaryFailed({
         lastMessageId: 'm-1',
