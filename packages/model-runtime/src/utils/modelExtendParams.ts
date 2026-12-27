@@ -61,6 +61,8 @@ export const resolveEffectiveReasoningChatConfig = (
  * Extended parameters for model runtime
  */
 export interface ModelExtendParams {
+  /** Let Claude drop replayed thinking that fails its prefix check. */
+  dropMismatchedThinking?: boolean;
   enabledContextCaching?: boolean;
   imageAspectRatio?: string;
   imageResolution?: string;

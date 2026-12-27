@@ -113,6 +113,7 @@ export interface ChatStreamPayload {
    * Provider deployment name
    */
   deploymentName?: string;
+  dropMismatchedThinking?: boolean;
   /**
    * Whether search is enabled
    */

@@ -57,6 +57,7 @@ export class LobeAzureAI implements LobeRuntimeAI {
       temperature,
       top_p,
       apiMode: _,
+      dropMismatchedThinking: _dmt,
       preserveThinking: _pt,
       ...params
     } = payload;

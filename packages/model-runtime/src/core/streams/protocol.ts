@@ -32,6 +32,8 @@ export type ChatPayloadForTransformStream = {
  */
 export interface StreamContext {
   chunkIndex?: number;
+  /** Thinking blocks a Claude reply has opened so far, redacted ones included. */
+  claudeThinkingBlocks?: number;
   id: string;
   /** Options used to price `usage.cost`, forwarded so hooks can reprice the same usage. */
   pricingOptions?: ComputeChatCostOptions;

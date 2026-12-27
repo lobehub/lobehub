@@ -1,7 +1,7 @@
 import { UpdateAiModelSchema } from 'model-bank';
 import { describe, expect, it } from 'vitest';
 
-import { pickModelConfigFormValues, pickPreserveThinkingChange } from '../utils';
+import { pickModelConfigFormValues, pickThinkingHistoryChanges } from '../utils';
 
 // Shape of a merged model list item used as the form's initial values: a custom model row
 // whose `config` column is NULL, plus builtin-only settings.
@@ -133,23 +133,31 @@ describe('pickModelConfigFormValues', () => {
   });
 });
 
-describe('pickPreserveThinkingChange', () => {
+describe('pickThinkingHistoryChanges', () => {
   const target = { model: 'my-model', provider: 'my-relay' };
   const thinking = { abilities: { reasoning: true }, type: 'chat' };
 
   it.each([true, false])('returns a changed value of %s', (preserveThinking) => {
-    expect(pickPreserveThinkingChange({ ...thinking, preserveThinking }, target)).toBe(
+    expect(pickThinkingHistoryChanges({ ...thinking, preserveThinking }, target)).toEqual({
       preserveThinking,
-    );
+    });
+  });
+
+  it('returns the choice on mismatched thinking only for Claude models that check it', () => {
+    const values = { ...thinking, dropMismatchedThinking: false };
+    expect(pickThinkingHistoryChanges(values, { ...target, model: 'claude-opus-5-6' })).toEqual({
+      dropMismatchedThinking: false,
+    });
+    expect(pickThinkingHistoryChanges(values, target)).toBeUndefined();
   });
 
   it('returns nothing when the choice was not touched', () => {
-    expect(pickPreserveThinkingChange(thinking, target)).toBeUndefined();
+    expect(pickThinkingHistoryChanges(thinking, target)).toBeUndefined();
   });
 
   it('returns nothing once the model was edited to have no thinking', () => {
     const values = { ...thinking, abilities: { reasoning: false }, preserveThinking: true };
-    expect(pickPreserveThinkingChange(values, target)).toBeUndefined();
+    expect(pickThinkingHistoryChanges(values, target)).toBeUndefined();
   });
 
   it('stays out of the shared model row', () => {
