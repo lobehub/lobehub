@@ -3387,6 +3387,8 @@
   "tools.builtins.uninstallConfirm.desc": "Are you sure you want to uninstall {{name}}? This connector will be removed from the current agent.",
   "tools.builtins.uninstallConfirm.title": "Uninstall {{name}}",
   "tools.builtins.uninstalled": "Uninstalled",
+  "tools.builtins.weixin-use.description": "Use WeChat on your computer: find a chat, read it, and send or reply to messages. You confirm every message before it is sent.",
+  "tools.builtins.weixin-use.title": "WeChat",
   "tools.cliConnectors.feishu.description": "Read and edit Feishu Base, Docs, Sheets and Wiki as you, through lark-cli in the cloud sandbox",
   "tools.cliConnectors.feishu.title": "Feishu",
   "tools.composio.addServer": "Add server",

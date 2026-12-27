@@ -3374,6 +3374,8 @@
   "tools.builtins.uninstallConfirm.desc": "确定要卸载 {{name}} 吗？此连接器将从当前助手中移除。",
   "tools.builtins.uninstallConfirm.title": "卸载 {{name}}",
   "tools.builtins.uninstalled": "已卸载",
+  "tools.builtins.weixin-use.description": "操作你电脑上的微信：查找联系人和群聊、查看聊天内容、发送或回复消息。每条消息发出前都会先请你确认。",
+  "tools.builtins.weixin-use.title": "微信",
   "tools.cliConnectors.feishu.description": "在云端沙箱里通过 lark-cli，以你的身份读写飞书多维表格、文档、电子表格和知识库",
   "tools.cliConnectors.feishu.title": "飞书",
   "tools.composio.addServer": "添加服务器",
