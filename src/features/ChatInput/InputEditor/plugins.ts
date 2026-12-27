@@ -17,6 +17,7 @@ import { registerEmptyInputSelection } from './emptyInputSelection';
 import { ReactImageRefTagPlugin } from './ImageRefTag';
 import { ReactInputSlotPlugin } from './InputSlot/ReactInputSlotPlugin';
 import { ReactLocalFileTagPlugin } from './LocalFileTag';
+import { ReactLineFeedPlugin } from './ReactLineFeedPlugin';
 import { ReactReferArtboardPlugin } from './ReferArtboard';
 import { ReactReferDocumentPlugin } from './ReferDocument';
 import { ReactReferTopicPlugin } from './ReferTopic';
@@ -70,6 +71,8 @@ export const createChatInputRichPlugins = ({
   ReactVirtualBlockPlugin,
   ...(mathPlugin ? [mathPlugin] : []),
   ...CHAT_INPUT_EMBED_PLUGINS,
+  // Slots mark a message editor, the only kind that may rewrite what it loads.
+  Editor.withProps(ReactLineFeedPlugin, { mendLoadedDocument: inputSlots }),
   ...(inputSlots ? [ReactInputSlotPlugin] : []),
   ...(IS_APPLE && IS_CHROME ? [EmptyInputSelectionPlugin] : []),
 ];
