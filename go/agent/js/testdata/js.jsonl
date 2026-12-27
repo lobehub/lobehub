@@ -660,3 +660,14 @@
 {"kind":"partial","input":"\nnull-","output":"null"}
 {"kind":"digest","input":"é\"\n","output":["b40dbe2c44abaa9e834abd401758f05dab9a9da3c588b7755eefd4b9b5ae6232","\"é\\\"\\n\""]}
 {"kind":"regexp","input":["{2}{1,}]{,2}|\\u0041ǆ\\b","ςAǆǆ\u0000σ","ςAǆǆ\u0000σ"],"output":{"estimate":false}}
+{"kind":"regexp","input":["\\bmodel (['\"\\x60])[^'\"\\x60\\n]{1,120}\\1 not found\\b","Model \"a b\" not found, model 'x' not found, model `y' not found","Model \"a b\" not found, model 'x' not found, model `y' not found"],"output":{"estimate":false,"flags":"i","matches":[[0,"Model \"a b\" not found","\""],[23,"model 'x' not found","'"]]}}
+{"kind":"regexp","input":["(a+)b\\1","aabaa aab aabaaa","aabaa aab aabaaa"],"output":{"estimate":false,"flags":"","matches":[[0,"aabaa","aa"],[10,"aabaa","aa"]]}}
+{"kind":"regexp","input":["(a+)b\\1","aAbAa","aAbAa"],"output":{"estimate":false,"flags":"i","matches":[[0,"aAbAa","aA"]]}}
+{"kind":"regexp","input":["(a)?\\1b","aab ab b","aab ab b"],"output":{"estimate":false,"flags":"","matches":[[0,"aab","a"],[5,"b",""],[7,"b",""]]}}
+{"kind":"regexp","input":["(a\\1)","aa","aa"],"output":{"estimate":false,"flags":"","matches":[[0,"a","a"],[1,"a","a"]]}}
+{"kind":"regexp","input":["(?:(x)|(y))+\\1\\2","xyy xyxx","xyy xyxx"],"output":{"estimate":false,"flags":"","matches":[[0,"xyy","","y"],[4,"xyxx","x",""]]}}
+{"kind":"regexp","input":["(\\w)(?<=\\1\\1)c","aac abc bbc","aac abc bbc"],"output":{"estimate":false,"flags":"","matches":[[1,"ac","a"],[9,"bc","b"]]}}
+{"kind":"regexp","input":["(?<=\\b\\w(é))\\1{2}","aéÉé","aéÉé"],"output":{"estimate":false,"flags":"i","matches":[[2,"Éé","é"]]}}
+{"kind":"regexp","input":["(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\\10","abcdefghijj","abcdefghijj"],"output":{"estimate":false,"flags":"","matches":[[0,"abcdefghijj","a","b","c","d","e","f","g","h","i","j"]]}}
+{"kind":"regexp","input":["(.)(?!\\1)","aabbc","aabbc"],"output":{"estimate":false,"flags":"","matches":[[1,"a","a"],[3,"b","b"],[4,"c","c"]]}}
+{"kind":"regexp","input":["(😀|a)\\1","😀😀a","😀😀a"],"output":{"estimate":false,"flags":"","matches":[[0,"😀😀","😀"]]}}

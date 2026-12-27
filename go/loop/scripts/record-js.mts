@@ -98,7 +98,7 @@ for (let i = 0; i < Number(count); i++) {
     // The estimate of the load rules keeps the patterns that explode out.
     const estimate = testLoadRuleRegexp(source, against || 'a');
     const flags = random() < 0.5 ? 'i' : '';
-    // The Go matcher leaves back-references out, as the load rules do.
+    // The Go matcher only knows a back-reference that follows its group, and the load rules none.
     if (/(?<!\\)(?:\\\\)*\\[1-9]/.test(source)) throw new Error('unsupported');
     const matches = [...against.matchAll(new RegExp(source, `g${flags}`))].map((m) => [m.index, ...m.map((group) => group ?? '')]);
     result = { estimate, flags, matches };
@@ -107,3 +107,11 @@ for (let i = 0; i < Number(count); i++) {
   }
   emit('regexp', [source, against || 'a', against], result);
 }
+const REFERENCES: [string, string, string][] = [
+  [String.raw`\bmodel (['"\x60])[^'"\x60\n]{1,120}\1 not found\b`, 'i', 'Model "a b" not found, model \'x\' not found, model `y\' not found'],
+  [String.raw`(a+)b\1`, '', 'aabaa aab aabaaa'], [String.raw`(a+)b\1`, 'i', 'aAbAa'], [String.raw`(a)?\1b`, '', 'aab ab b'], [String.raw`(a\1)`, '', 'aa'],
+  [String.raw`(?:(x)|(y))+\1\2`, '', 'xyy xyxx'], [String.raw`(\w)(?<=\1\1)c`, '', 'aac abc bbc'], [String.raw`(?<=\b\w(é))\1{2}`, 'i', 'aéÉé'],
+  [String.raw`(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\10`, '', 'abcdefghijj'], [String.raw`(.)(?!\1)`, '', 'aabbc'], [String.raw`(😀|a)\1`, '', '😀😀a'],
+];
+for (const [source, flags, against] of REFERENCES)
+  emit('regexp', [source, against, against], { estimate: testLoadRuleRegexp(source, against), flags, matches: [...against.matchAll(new RegExp(source, `g${flags}`))].map((m) => [m.index, ...m.map((group) => group ?? '')]) });

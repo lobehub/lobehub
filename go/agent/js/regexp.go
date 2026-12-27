@@ -9,7 +9,7 @@ import (
 
 // Regexp is a JavaScript regular expression without the u flag. It works on
 // UTF-16 code units and backtracks like the original, so it needs a bounded
-// pattern. Back-references are not supported.
+// pattern. A back-reference has to follow the group it names by number.
 type Regexp struct {
 	groups int
 	match  matcher
@@ -235,6 +235,17 @@ func (p *patternParser) term() (matcher, error) {
 			return nil, err
 		}
 		single = set
+	case c == '\\' && p.at+1 < len(p.src) && p.src[p.at+1] >= '1' && p.src[p.at+1] <= '9':
+		p.at++
+		index := 0
+		for p.at < len(p.src) && isDigitUnit(p.src[p.at]) && index <= p.groups {
+			index = index*10 + int(p.src[p.at]-'0')
+			p.at++
+		}
+		if index > p.groups {
+			return nil, errRegexp
+		}
+		atom = p.backReference(index)
 	case c == '\\':
 		p.at++
 		set, unit, err := p.escape(false)
@@ -289,6 +300,34 @@ func (p *patternParser) term() (matcher, error) {
 		return repeatUnit(single, low, high, lazy, backward), nil
 	}
 	return repeat(atom, low, high, lazy, 2*(firstGroup+1), 2*(p.groups+1)), nil
+}
+
+// backReference matches what the group holds, and nothing while it holds nothing.
+func (p *patternParser) backReference(index int) matcher {
+	ignoreCase, backward := p.flags.ignoreCase, p.backward
+	return func(m *machine, at int, then next) bool {
+		start, end := m.captures[2*index], m.captures[2*index+1]
+		if start < 0 {
+			return then(at)
+		}
+		from, to := at, at+end-start
+		if backward {
+			from, to = at-(end-start), at
+		}
+		if from < 0 || to > len(m.input) {
+			return false
+		}
+		for i := range end - start {
+			a, b := m.input[start+i], m.input[from+i]
+			if a != b && !(ignoreCase && canonical(a) == canonical(b)) {
+				return false
+			}
+		}
+		if backward {
+			return then(from)
+		}
+		return then(to)
+	}
 }
 
 func (m *machine) boundary(at int) bool {
@@ -615,9 +654,6 @@ func (p *patternParser) escape(inClass bool) (unitSet, uint16, error) {
 		}
 	case 'k':
 		p.reference = true
-	}
-	if c >= '1' && c <= '9' && !inClass {
-		return nil, 0, errRegexp
 	}
 	if c >= '0' && c <= '7' {
 		value := c - '0'
