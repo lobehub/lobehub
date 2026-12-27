@@ -17,6 +17,7 @@ const OpenCodeZen: ModelProviderCard = {
     },
     sdkType: 'openai',
     showModelFetcher: true,
+    supportImageUrl: true,
   },
   url: 'https://opencode.ai/zen',
 };

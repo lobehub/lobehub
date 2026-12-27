@@ -22,6 +22,7 @@ const Minimax: ModelProviderCard = {
     },
     sdkType: 'openai',
     showModelFetcher: false,
+    supportImageUrl: true,
   },
   url: 'https://www.minimaxi.com',
 };

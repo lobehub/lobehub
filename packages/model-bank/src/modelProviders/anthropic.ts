@@ -20,6 +20,7 @@ const Anthropic: ModelProviderCard = {
     responseAnimation: 'smooth',
     sdkType: 'anthropic',
     showModelFetcher: true,
+    supportImageUrl: true,
   },
   url: 'https://anthropic.com',
 };

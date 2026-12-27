@@ -8,6 +8,12 @@ export const isResponsesApiSupportedSdkType = (sdkType?: AiProviderSDKType) => {
   return RESPONSE_API_SUPPORTED_SDK_TYPES.has(sdkType);
 };
 
+const IMAGE_URL_SUPPORTED_SDK_TYPES = new Set<AiProviderSDKType>(['anthropic', 'router']);
+
+/** Custom providers that send Claude-format requests, so images may go out as URLs. */
+export const isImageUrlSupportedSdkType = (sdkType?: AiProviderSDKType) =>
+  !!sdkType && IMAGE_URL_SUPPORTED_SDK_TYPES.has(sdkType);
+
 interface NormalizeProviderSettingsParams {
   nextSettings?: AiProviderSettings;
   previousSettings?: AiProviderSettings;

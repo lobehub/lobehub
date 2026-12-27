@@ -2,9 +2,11 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { ToolActivationPlan } from '@lobechat/types';
 import OpenAI from 'openai';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { clearInlineImageCache } from '../../core/contextBuilders/inlineImageBudget';
 import type { ChatCompletionTool, ChatStreamPayload, OpenAIChatMessage } from '../../types';
+import * as imageToBase64 from '../../utils/imageToBase64';
 import { LobeHubAI } from './index';
 
 // The hosted router config lives outside this repository; each test supplies one channel.
@@ -196,5 +198,41 @@ describe('LobeHub tool activation anchoring', () => {
     expect(requests).toHaveLength(2);
     expectStablePrefix(requests);
     expect(toolNames(requests[1])).toEqual([activator.function.name]);
+  });
+});
+
+describe('LobeHub image transport', () => {
+  const url = 'https://files.example.com/a.png';
+  const sentImage = async (options: Record<string, unknown> = {}) => {
+    channel.current = {
+      apiKey: 'test',
+      apiType: 'anthropic',
+      baseURL: 'https://relay.example.com',
+      ...options,
+    };
+    const create = vi
+      .spyOn(Anthropic.Messages.prototype, 'create')
+      .mockImplementation((async () => closedStream()) as never);
+    await new LobeHubAI({ apiKey: 'test' }).chat({
+      messages: [{ content: [{ image_url: { url }, type: 'image_url' }], role: 'user' }],
+      model: 'claude-sonnet-5-5',
+    });
+    return (create.mock.calls[0][0].messages[0].content as any[])[0].source;
+  };
+
+  beforeEach(() => {
+    clearInlineImageCache();
+    vi.spyOn(imageToBase64, 'imageUrlToBase64').mockResolvedValue({
+      base64: 'QUJD',
+      mimeType: 'image/png',
+    });
+  });
+
+  it('sends images inline unless the channel opts into URLs', async () => {
+    expect(await sentImage()).toEqual({ data: 'QUJD', media_type: 'image/png', type: 'base64' });
+  });
+
+  it('sends URLs on a channel that opts in', async () => {
+    expect(await sentImage({ sendImagesAsBase64: false })).toEqual({ type: 'url', url });
   });
 });

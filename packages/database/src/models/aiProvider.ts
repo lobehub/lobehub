@@ -168,7 +168,8 @@ export class AiProviderModel {
 
     const commonFields = {
       checkModel: value.checkModel,
-      config: value.config,
+      // Merged like the vault: a form or CLI call sends only the switches it knows.
+      config: value.config && { ...existing?.config, ...value.config },
       fetchOnClient: value.fetchOnClient,
       keyVaults,
     };

@@ -214,6 +214,8 @@
   "providerModels.config.oauth.title": "OAuth 授权",
   "providerModels.config.responsesApi.desc": "采用 OpenAI 新一代请求格式规范，解锁思维链等进阶特性 (仅 OpenAI 模型支持)",
   "providerModels.config.responsesApi.title": "使用 Responses API 规范",
+  "providerModels.config.sendImagesAsBase64.desc": "服务无法访问图片链接时请开启，对使用 Claude 请求格式的模型生效",
+  "providerModels.config.sendImagesAsBase64.title": "图片使用 Base64 发送",
   "providerModels.config.waitingForMore": "更多模型正在 <1>计划接入</1> 中，敬请期待",
   "providerModels.createNew.title": "创建自定义 AI 模型",
   "providerModels.item.config": "配置模型",

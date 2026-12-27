@@ -431,6 +431,7 @@ const fetchMiniMaxModelsWithOpenAI = ({ options }: { options?: MiniMaxOpenAIRunt
 export const anthropicParams = createAnthropicCompatibleParams({
   baseURL: DEFAULT_MINIMAX_ANTHROPIC_BASE_URL,
   chatCompletion: {
+    acceptsImageUrls: true,
     handlePayload: buildMiniMaxAnthropicPayload,
   },
   customClient: {},

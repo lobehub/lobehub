@@ -5,7 +5,7 @@ import { DownloadCache } from '../../utils/referenceImageCache';
 /**
  * Request-size budget for images that a context builder inlines as base64.
  *
- * Anthropic-format providers cannot take image URLs, so every image in the
+ * Some Anthropic-format providers cannot take image URLs, so every image in the
  * conversation is downloaded and re-sent as base64 on every request. A topic
  * that accumulates large images (screenshots, desktop `readFile` results)
  * eventually exceeds the provider's request body limit and every later send
@@ -58,6 +58,10 @@ export type InlineImageNormalizer = (
 export interface InlineImageOptions extends InlineImageBudgetOptions {
   /** Gives up on an image whose download takes longer. */
   downloadTimeoutMs?: number;
+  /** Images to send as they are: neither downloaded nor counted against the byte budget. */
+  keepUrl?: (url: string) => boolean;
+  /** Most images in one request; the oldest above it become text. Unlimited when unset. */
+  maxImages?: number;
   /** Replaces an image that cannot be downloaded with text instead of failing the request. */
   omitUnavailable?: boolean;
 }
@@ -288,12 +292,29 @@ export const inlineImagesWithinBudget = async (
 
   if (refs.length === 0) return messages;
 
+  // Planned before any download, so an image that is not sent is not fetched either.
+  const { keepUrl, maxImages } = options;
+  const overCount = maxImages
+    ? planImageOmissions(
+        refs.map(({ messageIndex }, index) => ({
+          bytes: 1,
+          messageIndex,
+          userAnchorIndex: anchors[index],
+        })),
+        { lowWatermark: options.lowWatermark, maxTotalBase64Bytes: maxImages },
+        userMessageIndices,
+      )
+    : new Set<number>();
+
   const unavailable = new Set<number>();
   const images = await Promise.all(
     refs.map(async ({ messageIndex, partIndex }, index) => {
+      if (overCount.has(index)) return;
       const part = (messages[messageIndex].content as UserMessageContentPart[])[partIndex];
+      const { url } = (part as { image_url: { url: string } }).image_url;
+      if (keepUrl?.(url)) return;
       try {
-        return await resolveImage((part as { image_url: { url: string } }).image_url.url, options);
+        return await resolveImage(url, options);
       } catch (error) {
         if (!options.omitUnavailable) throw error;
         unavailable.add(index);
@@ -319,7 +340,8 @@ export const inlineImagesWithinBudget = async (
     let part: UserMessageContentPart | undefined;
     if (unavailable.has(index)) part = { text: UNAVAILABLE_IMAGE_PLACEHOLDER, type: 'text' };
     else if (oversized.has(index)) part = { text: OVERSIZED_IMAGE_PLACEHOLDER, type: 'text' };
-    else if (omitted.has(index)) part = { text: OMITTED_IMAGE_PLACEHOLDER, type: 'text' };
+    else if (overCount.has(index) || omitted.has(index))
+      part = { text: OMITTED_IMAGE_PLACEHOLDER, type: 'text' };
     else if (image) {
       part = {
         image_url: { url: `data:${image.mimeType};base64,${image.base64}` },

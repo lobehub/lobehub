@@ -22,6 +22,7 @@ const LobeBase: ModelProviderCard = {
     },
     sdkType: 'router',
     showModelFetcher: true,
+    supportImageUrl: true,
     supportResponsesApi: true,
   },
   url: 'https://lobebase.com/?utm_source=lobehub&utm_medium=provider',

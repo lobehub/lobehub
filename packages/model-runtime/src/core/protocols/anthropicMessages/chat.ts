@@ -24,6 +24,7 @@ import {
   recordAnthropicNonStreamingResponse,
   recordAnthropicResponseMetadata,
 } from './diagnostics';
+import { resolveImageTransport } from './imageTransport';
 import { prepareAnthropicToolChanges } from './inlineToolChanges';
 import { transformMessageToStream } from './nonStreamToStream';
 import { AnthropicStream, type AnthropicStreamOptions } from './stream';
@@ -33,7 +34,7 @@ import { withAcceptedToolUseIds } from './toolUseId';
 export const chatViaMessages = async (
   runtime: AnthropicCompatibleRuntimeContext,
   factory: AnthropicCompatibleFactoryOptions,
-  payload: ChatStreamPayload,
+  input: ChatStreamPayload,
   options?: ChatMethodOptions,
 ): Promise<Response> => {
   const handlePayload = factory.chatCompletion?.handlePayload;
@@ -43,6 +44,11 @@ export const chatViaMessages = async (
 
   const log = debug(`${runtime.logPrefix}:chat`);
   const inputStartAt = Date.now();
+  // Resolved here for every provider's payload builder, never taken from the caller.
+  const payload: ChatStreamPayload = {
+    ...input,
+    imageTransport: resolveImageTransport(factory, runtime._options),
+  };
 
   log('chat called with model: %s, stream: %s', payload.model, payload.stream ?? true);
 
@@ -56,7 +62,7 @@ export const chatViaMessages = async (
       }))
       ? await anchorToolsInToolResults(payload, options.toolActivationPlan)
       : payload;
-  const build = (input: ChatStreamPayload) => handlePayload(input, runtime._options);
+  const build = (next: ChatStreamPayload) => handlePayload(next, runtime._options);
   const { model: requestModel } = runtime.withMappedRequestModel(
     { model: payload.model },
     payload.model,

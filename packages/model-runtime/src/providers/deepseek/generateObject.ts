@@ -69,6 +69,7 @@ export const createDeepSeekAnthropicGenerateObject = async (
   } as Anthropic;
 
   return createAnthropicGenerateObject(sanitizedClient, payload, options, pricing, {
+    imageTransport: config?.imageTransport,
     requestModel: config?.requestModel,
     autoToolChoice: thinkingActive || !!payload.tools,
     requestParams,

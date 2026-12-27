@@ -308,6 +308,18 @@ describe('AiProviderModel', () => {
       expect(updated?.fetchOnClient).toBeTruthy();
     });
 
+    it('keeps config switches the update does not mention', async () => {
+      const readConfig = async () =>
+        (await aiProviderModel.getAiProviderById('newapi'))?.config ?? undefined;
+
+      await aiProviderModel.updateConfig('newapi', { config: { sendImagesAsBase64: true } });
+      await aiProviderModel.updateConfig('newapi', { config: { enableResponseApi: false } });
+      expect(await readConfig()).toEqual({ enableResponseApi: false, sendImagesAsBase64: true });
+
+      await aiProviderModel.updateConfig('newapi', { fetchOnClient: true });
+      expect(await readConfig()).toEqual({ enableResponseApi: false, sendImagesAsBase64: true });
+    });
+
     it('should update provider config without encryption', async () => {
       const providerId = 'aihubmix';
       await serverDB.insert(aiProviders).values({

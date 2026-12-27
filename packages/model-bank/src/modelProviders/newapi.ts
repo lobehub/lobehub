@@ -13,6 +13,7 @@ const NewAPI: ModelProviderCard = {
     },
     sdkType: 'router',
     showModelFetcher: true,
+    supportImageUrl: true,
     supportResponsesApi: true,
   },
   url: 'https://github.com/Calcium-Ion/new-api',

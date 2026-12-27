@@ -13,6 +13,7 @@ import type {
   ChatStreamPayload,
   GenerateObjectOptions,
   GenerateObjectPayload,
+  OpenAIChatMessage,
 } from '../../types';
 import type { ILobeAgentRuntimeErrorType } from '../../types/error';
 import { AgentRuntimeErrorType } from '../../types/error';
@@ -25,12 +26,17 @@ import { MODEL_LIST_CONFIGS, processModelList } from '../../utils/modelParse';
 import { RemoteBinaryTooLargeError } from '../../utils/readBlobWithLimit';
 import { ContextExceededPreFlightError } from '../../utils/resolveSafeMaxTokens';
 import type { LobeRuntimeAI } from '../BaseAI';
+import { inlineRejectedImages } from '../contextBuilders/inlineRejectedImages';
 import { chatViaMessages } from '../protocols/anthropicMessages/chat';
 import { handleAnthropicError } from '../protocols/anthropicMessages/errors';
 import {
   type AnthropicGenerateObjectConfig,
   createAnthropicGenerateObject,
 } from '../protocols/anthropicMessages/generateObject';
+import {
+  isAnthropicImageUrlRejection,
+  resolveImageTransport,
+} from '../protocols/anthropicMessages/imageTransport';
 import {
   buildDefaultAnthropicPayload,
   resolveDefaultAnthropicPricingOptions,
@@ -96,6 +102,11 @@ export interface AnthropicCompatibleFactoryOptions<T extends Record<string, any>
       payload: ChatStreamPayload,
       anthropicPayload: Anthropic.MessageCreateParams,
     ) => Promise<ComputeChatCostOptions | undefined> | ComputeChatCostOptions | undefined;
+    /**
+     * Whether the upstream downloads image URLs itself, so images go out as URLs unless the
+     * `sendImagesAsBase64` option asks for base64. Leave unset for upstreams that take base64 only.
+     */
+    acceptsImageUrls?: boolean;
     handleError?: (
       error: any,
       options: ConstructorOptions<T>,
@@ -442,9 +453,35 @@ export const createAnthropicCompatibleRuntime = <T extends Record<string, any> =
       };
     }
 
+    /** Sends once more with inline images when the upstream refuses the image URLs. */
+    private async withInlineImageRetry<
+      TPayload extends ChatStreamPayload | GenerateObjectPayload,
+      TResult,
+    >(
+      payload: TPayload,
+      signal: AbortSignal | null | undefined,
+      send: (payload: TPayload) => Promise<TResult>,
+    ): Promise<TResult> {
+      try {
+        return await send(payload);
+      } catch (error) {
+        if (signal?.aborted || resolveImageTransport(factory, this._options) === 'base64')
+          throw error;
+        const messages = await inlineRejectedImages(
+          error,
+          payload.messages as OpenAIChatMessage[],
+          isAnthropicImageUrlRejection,
+        );
+        if (!messages || signal?.aborted) throw error;
+        return await send({ ...payload, messages });
+      }
+    }
+
     async chat(payload: ChatStreamPayload, options?: ChatMethodOptions) {
       try {
-        return await chatViaMessages(this.context, factory, payload, options);
+        return await this.withInlineImageRetry(payload, options?.signal, (input) =>
+          chatViaMessages(this.context, factory, input, options),
+        );
       } catch (error) {
         throw this.handleError(error);
       }
@@ -457,9 +494,12 @@ export const createAnthropicCompatibleRuntime = <T extends Record<string, any> =
 
       try {
         const pricing = await getModelPricing(payload.model, this.id, options?.pricingContext);
-        return await generateObject(this.client, payload, options, pricing, {
-          requestModel: resolveMappedModelId(payload.model, this.modelIdMappingOptions),
-        });
+        return await this.withInlineImageRetry(payload, options?.signal, (input) =>
+          generateObject(this.client, input, options, pricing, {
+            imageTransport: resolveImageTransport(factory, this._options),
+            requestModel: resolveMappedModelId(payload.model, this.modelIdMappingOptions),
+          }),
+        );
       } catch (error) {
         throw this.handleError(error);
       }

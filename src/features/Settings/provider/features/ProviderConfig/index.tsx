@@ -53,7 +53,7 @@ import {
 import { AiProviderSourceEnum } from '@/types/aiProvider';
 
 import { KeyVaultsConfigKey, LLMProviderApiTokenKey, LLMProviderBaseUrlKey } from '../../const';
-import { isResponsesApiSupportedSdkType } from '../providerSettings';
+import { isImageUrlSupportedSdkType, isResponsesApiSupportedSdkType } from '../providerSettings';
 import Checker, { CheckerError, type CheckErrorRender } from './Checker';
 import EnableSwitch from './EnableSwitch';
 import OAuthDeviceFlowAuth from './OAuthDeviceFlowAuth';
@@ -129,6 +129,7 @@ const ProviderConfig = memo<ProviderConfigProps>(
       defaultShowBrowserRequest,
       disableBrowserRequest,
       showChecker = true,
+      supportImageUrl,
       supportResponsesApi,
     } = settings || {};
     const { t } = useTranslation('modelProvider');
@@ -380,6 +381,9 @@ const ProviderConfig = memo<ProviderConfigProps>(
     const showResponsesApiSwitch =
       !!supportResponsesApi || (isCustom && isResponsesApiSupportedSdkType(settings?.sdkType));
 
+    const showImageBase64Switch =
+      !!supportImageUrl || (isCustom && isImageUrlSupportedSdkType(settings?.sdkType));
+
     const configItems = [
       ...apiKeyItem,
       endpointItem,
@@ -394,6 +398,19 @@ const ProviderConfig = memo<ProviderConfigProps>(
             label: t('providerModels.config.responsesApi.title'),
             minWidth: undefined,
             name: 'config.enableResponseApi',
+          }
+        : undefined,
+      showImageBase64Switch
+        ? {
+            children: isLoading ? (
+              <SkeletonSwitch />
+            ) : (
+              <Switch disabled={!canManageProvider} loading={configUpdating} />
+            ),
+            desc: t('providerModels.config.sendImagesAsBase64.desc'),
+            label: t('providerModels.config.sendImagesAsBase64.title'),
+            minWidth: undefined,
+            name: 'config.sendImagesAsBase64',
           }
         : undefined,
       clientFetchItem,

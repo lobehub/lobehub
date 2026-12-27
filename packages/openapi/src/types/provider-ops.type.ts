@@ -103,6 +103,12 @@ export const UpdateProviderConfigRequestSchema = z.object({
         .describe(
           'OpenAI-compatible providers: call the Responses API instead of Chat Completions.',
         ),
+      sendImagesAsBase64: z
+        .boolean()
+        .optional()
+        .describe(
+          'Claude-format requests: send images inline as base64 instead of as URLs the provider downloads.',
+        ),
     })
     .strict()
     .optional(),
@@ -125,7 +131,12 @@ export const UPDATE_PROVIDER_CONFIG_REQUEST_EXAMPLE = example(UpdateProviderConf
 export const ProviderConfigResultSchema = z
   .object({
     checkModel: z.string().nullable(),
-    config: z.object({ enableResponseApi: z.boolean().optional() }).strict(),
+    config: z
+      .object({
+        enableResponseApi: z.boolean().optional(),
+        sendImagesAsBase64: z.boolean().optional(),
+      })
+      .strict(),
     fetchOnClient: z.boolean().nullable(),
     /** Whether any credential is stored; the values themselves are never returned. */
     hasKeyVaults: z.boolean(),

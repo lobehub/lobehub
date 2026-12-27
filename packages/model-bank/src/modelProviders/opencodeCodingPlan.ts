@@ -18,6 +18,7 @@ const OpenCodeCodingPlan: ModelProviderCard = {
     },
     sdkType: 'openai',
     showModelFetcher: true,
+    supportImageUrl: true,
   },
   url: 'https://opencode.ai/go',
 };

@@ -88,6 +88,8 @@ LobeHub supports multimodal AI sessions, including the ability to upload unstruc
 - Default: undefined
 - Example: `1`
 
+This also applies to providers that use the Claude request format. To turn it on for one provider only, use **Send images as Base64** in that provider's settings.
+
 When set to `1`, LobeHub will convert images to base64 encoding before uploading them to the LLM model. When encountering the following error, please consider configuring this environment variable to `1`:
 
 ```log
