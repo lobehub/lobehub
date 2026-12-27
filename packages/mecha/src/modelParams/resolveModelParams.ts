@@ -114,11 +114,13 @@ export const resolveModelExtendParamList = async (
   // A non-empty user abilities object replaces the card's abilities.
   const abilities = isNonEmptyRecord(userModelRow?.abilities)
     ? userModelRow.abilities
-    : (modelCard ?? canonicalModelCard)?.abilities;
+    : modelCard?.abilities;
 
   return {
+    // Only the provider's own facts count: params and abilities of another provider's
+    // card say nothing about this upstream, and the settings show no switch for them.
     canConfigurePreserveThinking: isPreserveThinkingConfigurable({
-      extendParams: modelExtendParams,
+      extendParams: userModelRow?.extendParams ?? modelCard?.extendParams,
       model,
       provider,
       reasoning: abilities?.reasoning === true,

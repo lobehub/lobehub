@@ -435,6 +435,16 @@ describe('resolveModelParams', () => {
         expect(turnedOff.shouldReplayAssistantReasoning).toBe(false);
       });
 
+      it('is ignored when only another provider lists the model', async () => {
+        const facts = await resolveModelParams(
+          request({ provider: 'aggregator' }),
+          saved(true, {
+            listModelCards: () => [{ ...replayCard, abilities: { reasoning: true } }],
+          }),
+        );
+        expect(facts.shouldReplayAssistantReasoning).toBe(false);
+      });
+
       it('applies to a custom model known only from the user row, frozen or live', async () => {
         const custom = { model: 'my-model', provider: 'my-relay' };
         const source = saved(true, {
