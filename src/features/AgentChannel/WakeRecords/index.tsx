@@ -14,6 +14,7 @@ import { mutate as mutateGlobal } from '@/libs/swr';
 import { botWakeKeys } from '@/libs/swr/keys';
 
 import { RecordTable } from './RecordTable';
+import type { WakeRecordsSource } from './source';
 import { Summary } from './Summary';
 import { useRefreshOnReturn } from './useRefreshOnReturn';
 import {
@@ -30,7 +31,11 @@ const WINDOW_DAYS = 30;
 const OUTCOMES = ['wake', 'skip', 'defer'] as const;
 const ALL = 'all';
 
-const NO_FILTERS: WakeRecordFilters = { followupOnly: false, unmarkedOnly: false };
+const NO_FILTERS: WakeRecordFilters = {
+  flaggedOnly: false,
+  followupOnly: false,
+  unmarkedOnly: false,
+};
 
 const styles = stylex.create({
   list: {
@@ -56,23 +61,23 @@ const ListSkeleton = () => (
 interface WakeRecordsProps {
   /** The tab is showing. The panel stays mounted while hidden; showing it again refetches. */
   active?: boolean;
-  /** `agent_bot_providers.id` of a saved bot. */
-  botId: string;
   /** The caller cannot write (a viewer, or a plan gate): marks are read-only. */
   disabled?: boolean;
+  /** Whose records these are. Keep the object stable, and remount for another one. */
+  source: WakeRecordsSource;
 }
 
 /**
  * Every message the bot judged lately, what it did and why, and a one-click mark of whether that
  * was right. Read-only history: nothing here takes part in the settings form or its Save.
  */
-export const WakeRecords = ({ active = true, botId, disabled }: WakeRecordsProps) => {
+export const WakeRecords = ({ active = true, disabled, source }: WakeRecordsProps) => {
   const { t: _t } = useTranslation('agent');
   const t = _t as (key: string, options?: Record<string, unknown>) => string;
   const [filters, setFiltersState] = useState<WakeRecordFilters>(NO_FILTERS);
   const [page, setPage] = useState(1);
   const { data, error, isLoading, isValidating, markDecision, mutate } = useWakeDecisions(
-    botId,
+    source,
     filters,
     page,
   );
@@ -87,20 +92,21 @@ export const WakeRecords = ({ active = true, botId, disabled }: WakeRecordsProps
   // and the summary on coming back, and on demand.
   const refresh = useCallback(() => {
     void mutate();
-    void mutateGlobal(botWakeKeys.summary(botId));
-  }, [botId, mutate]);
+    void mutateGlobal(botWakeKeys.summary(source.id));
+  }, [source.id, mutate]);
   useRefreshOnReturn(active, refresh);
 
   const items = data?.items ?? [];
   const total = data?.total ?? 0;
-  const filtered = filters.outcome || filters.followupOnly || filters.unmarkedOnly;
+  const filtered =
+    filters.outcome || filters.followupOnly || filters.unmarkedOnly || filters.flaggedOnly;
 
   return (
     <Flexbox gap={16}>
       <Text fontSize={12} type={'secondary'}>
-        {t('channel.records.intro', { days: WINDOW_DAYS })}
+        {source.copy?.intro ?? t('channel.records.intro', { days: WINDOW_DAYS })}
       </Text>
-      <Summary botId={botId} />
+      <Summary source={source} />
       <Flexbox horizontal align={'center'} gap={16} wrap={'wrap'}>
         <Segmented
           size={'small'}
@@ -135,6 +141,16 @@ export const WakeRecords = ({ active = true, botId, disabled }: WakeRecordsProps
           />
           <Text>{t('channel.records.filter.unmarkedOnly')}</Text>
         </Flexbox>
+        {source.flagged && (
+          <Flexbox horizontal align={'center'} gap={8}>
+            <Switch
+              checked={filters.flaggedOnly}
+              size={'small'}
+              onChange={(checked) => setFilters((prev) => ({ ...prev, flaggedOnly: checked }))}
+            />
+            <Text>{source.flagged.label}</Text>
+          </Flexbox>
+        )}
         <ActionIcon
           aria-label={t('channel.records.refresh')}
           icon={RotateCw}
@@ -165,7 +181,7 @@ export const WakeRecords = ({ active = true, botId, disabled }: WakeRecordsProps
             />
           ) : (
             <Empty
-              description={t('channel.records.empty.desc')}
+              description={source.copy?.empty ?? t('channel.records.empty.desc')}
               icon={History}
               title={t('channel.records.empty.title')}
             />
@@ -179,8 +195,6 @@ export const WakeRecords = ({ active = true, botId, disabled }: WakeRecordsProps
         <RecordTable
           disabled={disabled}
           items={items}
-          // The previous page, while the one asked for loads.
-          loading={isLoading}
           pagination={{
             current: page,
             onChange: setPage,
@@ -188,6 +202,9 @@ export const WakeRecords = ({ active = true, botId, disabled }: WakeRecordsProps
             total,
           }}
           onMark={markDecision}
+          messageLink={source.messageLink}
+          // The previous page, while the one asked for loads.
+          loading={isLoading}
         />
       </AsyncBoundary>
     </Flexbox>

@@ -5,11 +5,14 @@ import { ActionIcon, Flexbox, Table, type TableColumn, Text, Tooltip } from '@lo
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import dayjs from 'dayjs';
-import { ExternalLink } from 'lucide-react';
+import { ArrowUpRight, ExternalLink } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+
+import Link from '@/libs/router/Link';
 
 import { MarkButtons } from './MarkButtons';
 import { platformMessageUrl } from './messageLink';
+import type { WakeRecordsSource } from './source';
 
 const HOVER = '@media (hover: hover)';
 
@@ -53,6 +56,7 @@ interface RecordTableProps {
   disabled?: boolean;
   items: BotWakeDecisionItem[];
   loading?: boolean;
+  messageLink?: WakeRecordsSource['messageLink'];
   onMark: (decisionId: string, label: BotWakeUserLabel | null) => Promise<void>;
   pagination: {
     current: number;
@@ -63,10 +67,16 @@ interface RecordTableProps {
 }
 
 /**
- * One row per judged message: when, what it said (with a link to it on the platform, shown on
- * hover), what the bot did, the model score behind it, why, and the owner's ✓ / ✗ mark.
+ * One row per judged message: when, what it said (with a link to it, shown on hover), what the bot did, the model score behind it, why, and the owner's ✓ / ✗ mark.
  */
-export const RecordTable = ({ disabled, items, loading, onMark, pagination }: RecordTableProps) => {
+export const RecordTable = ({
+  disabled,
+  items,
+  loading,
+  messageLink,
+  onMark,
+  pagination,
+}: RecordTableProps) => {
   const { t: _t } = useTranslation('agent');
   const t = _t as (key: string, options?: Record<string, unknown>) => string;
   // The pipeline's vocabulary grows; a reason this build has no copy for shows as recorded.
@@ -93,7 +103,8 @@ export const RecordTable = ({ disabled, items, loading, onMark, pagination }: Re
     {
       key: 'message',
       render: (_, item) => {
-        const url = platformMessageUrl(item.address);
+        const appUrl = messageLink?.url(item);
+        const url = messageLink ? undefined : platformMessageUrl(item.address);
         return (
           <Flexbox horizontal align={'center'} gap={4}>
             {item.text ? (
@@ -109,6 +120,11 @@ export const RecordTable = ({ disabled, items, loading, onMark, pagination }: Re
                   {t('channel.records.purged')}
                 </Text>
               </Tooltip>
+            )}
+            {messageLink && appUrl && (
+              <Link aria-label={messageLink.label} to={appUrl} {...stylex.props(styles.link)}>
+                <ActionIcon icon={ArrowUpRight} size={'small'} title={messageLink.label} />
+              </Link>
             )}
             {url && (
               <a
@@ -182,6 +198,11 @@ export const RecordTable = ({ disabled, items, loading, onMark, pagination }: Re
           <Text fontSize={12}>
             {item.finalReason ? translate('reason', item.finalReason) : '--'}
           </Text>
+          {item.trialDeny && (
+            <Text fontSize={12} type={'secondary'}>
+              {t('channel.records.trialDeny', { reason: translate('reason', item.trialDeny) })}
+            </Text>
+          )}
           {item.agentLabel && (
             <Text fontSize={12} type={'secondary'}>
               {item.agentLabel.reason
