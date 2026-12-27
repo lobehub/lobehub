@@ -7,10 +7,10 @@ import { useNextMessageSuggestionStore } from '@/store/nextMessageSuggestion';
 import { useNextMessageGhost } from './useNextMessageGhost';
 
 const KEY = 'main_agt_tpc';
-const env = vi.hoisted(() => ({ lastUserId: 'u1' }));
+const env = vi.hoisted(() => ({ available: true, lastUserId: 'u1', switchedOn: true }));
 
 vi.mock('@/services/aiChat', () => ({
-  aiChatService: { recordTracingFeedback: vi.fn(async () => {}) },
+  aiChatService: { generateJSON: vi.fn(), recordTracingFeedback: vi.fn(async () => {}) },
 }));
 vi.mock('@/store/chat', () => ({
   useChatStore: (selector: any) =>
@@ -22,6 +22,13 @@ vi.mock('@/store/chat', () => ({
         ],
       },
     }),
+}));
+vi.mock('@/hooks/useNextMessageSuggestionAvailable', () => ({
+  useNextMessageSuggestionAvailable: () => env.available,
+}));
+vi.mock('@/store/user', () => ({ useUserStore: (selector: any) => selector({}) }));
+vi.mock('@/store/user/selectors', () => ({
+  systemAgentSelectors: { nextMessageSuggestion: () => ({ enabled: env.switchedOn }) },
 }));
 vi.mock('../store', () => ({
   useChatInputStore: (selector: any) => selector({ draftKey: KEY }),
@@ -51,7 +58,9 @@ const lastFeedback = () => vi.mocked(aiChatService.recordTracingFeedback).mock.l
 describe('useNextMessageGhost', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    env.available = true;
     env.lastUserId = 'u1';
+    env.switchedOn = true;
     useNextMessageSuggestionStore.setState({
       suggestions: { [KEY]: { text: 'Open the PR', tracingId: 'trace-1', turnId: 'u1' } },
     });
@@ -109,6 +118,81 @@ describe('useNextMessageGhost', () => {
     const view = setup();
     act(() => view.result.current.handleCompositionStart());
     expect(view.result.current.text).toBeUndefined();
+  });
+
+  it('takes a ready suggestion away once suggestions are turned off', () => {
+    env.switchedOn = false;
+    const view = setup();
+
+    expect(view.result.current.text).toBeUndefined();
+    expect(press(view, key('Tab'))).toBe(false);
+    expect(useNextMessageSuggestionStore.getState().suggestions).toEqual({});
+
+    env.switchedOn = true;
+    view.rerender({ isEmpty: true });
+    expect(view.result.current.text).toBeUndefined();
+  });
+
+  describe('while the prediction is still on its way', () => {
+    const startPending = () => {
+      useNextMessageSuggestionStore.setState({ suggestions: {} });
+      let finish!: () => void;
+      vi.mocked(aiChatService.generateJSON).mockReturnValue(
+        new Promise((resolve) => {
+          finish = () => resolve({ data: { message: 'Open the PR' } } as any);
+        }),
+      );
+      const done = useNextMessageSuggestionStore.getState().request(KEY, {
+        messages: [
+          { content: 'fix it', role: 'user' },
+          { content: 'Fixed', role: 'assistant' },
+        ],
+        model: 'flash',
+        provider: 'lobehub',
+        topicId: 'tpc',
+        turnId: 'u1',
+      });
+      return async () => {
+        await act(async () => {
+          finish();
+          await done;
+        });
+      };
+    };
+
+    it('shows it when the user did nothing', async () => {
+      const view = setup();
+      await startPending()();
+      expect(view.result.current.text).toBe('Open the PR');
+    });
+
+    it('never shows it after a letter typed and deleted again', async () => {
+      const view = setup();
+      const arrive = startPending();
+      press(view, key('A', { shiftKey: true }));
+      await arrive();
+      expect(view.result.current.text).toBeUndefined();
+    });
+
+    it('never shows it after a paste that was cleared again', async () => {
+      const view = setup();
+      const arrive = startPending();
+      view.rerender({ isEmpty: false });
+      view.rerender({ isEmpty: true });
+      await arrive();
+      expect(view.result.current.text).toBeUndefined();
+    });
+
+    it('never shows it after suggestions are turned off', async () => {
+      const view = setup();
+      const arrive = startPending();
+      env.switchedOn = false;
+      view.rerender({ isEmpty: true });
+      env.switchedOn = true;
+      view.rerender({ isEmpty: true });
+      await arrive();
+      expect(view.result.current.text).toBeUndefined();
+    });
   });
 
   it('never shows over a draft and does not count as seen', () => {

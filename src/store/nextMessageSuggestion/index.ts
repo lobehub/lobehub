@@ -21,10 +21,11 @@ const TIMEOUT_MS = 20_000;
 /**
  * Why a suggestion went away unused:
  * - `esc`: the user closed it, the only explicit "no"
+ * - `off`: the user turned suggestions off
  * - `sent`: another message went out, or the reply was redone
  * - `typing`: the user started their own message
  */
-export type NextMessageDismissReason = 'esc' | 'sent' | 'typing';
+export type NextMessageDismissReason = 'esc' | 'off' | 'sent' | 'typing';
 
 export interface NextMessageSuggestion {
   /** When it was first on screen; unset suggestions report no feedback. */
@@ -52,6 +53,7 @@ interface NextMessageSuggestionState {
 interface NextMessageSuggestionAction {
   /** The user took the suggestion. Returns its text for the caller to fill in. */
   accept: (conversationKey: string) => string | undefined;
+  /** Take the suggestion away, or stop the one still being predicted. */
   dismiss: (conversationKey: string, reason: NextMessageDismissReason) => void;
   markShown: (conversationKey: string) => void;
   /** Predict the next message once. Resolves silently when there is none or the call fails. */

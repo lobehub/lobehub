@@ -79,6 +79,8 @@ export interface ConversationHooks {
    * `reason: 'stopped'`. Consumers tracking stop events should pick one and
    * avoid double-counting.
    *
+   * Merged handlers run at the same time, so none waits for another's request.
+   *
    * Registration order: consumers should be registered LAST in any hook-merge
    * chain — the settlement handler may clear caches that depend on prior
    * validators short-circuiting (e.g. a `false`-returning `onBeforeSendMessage`

@@ -6,6 +6,12 @@ const BLOCKING_HOOK_KEYS = new Set([
   'onBeforeSendMessage',
 ]);
 
+/**
+ * Hooks whose handlers do independent work, often a model call of seconds each.
+ * They start in order but do not wait for one another.
+ */
+const CONCURRENT_HOOK_KEYS = new Set(['onAssistantTurnSettled']);
+
 const collectHookNames = (hooks: ConversationHooks[]): Set<string> => {
   const names = new Set<string>();
   for (const h of hooks) {
@@ -36,6 +42,10 @@ export const mergeConversationHooks = (
           if (result === false) return false;
         }
         return undefined;
+      };
+    } else if (CONCURRENT_HOOK_KEYS.has(name)) {
+      merged[name] = async (...args: unknown[]) => {
+        await Promise.all(defined.map((h) => h[name]?.(...args)));
       };
     } else {
       merged[name] = async (...args: unknown[]) => {
