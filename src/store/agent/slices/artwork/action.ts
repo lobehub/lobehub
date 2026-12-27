@@ -180,11 +180,13 @@ export class AgentArtworkActionImpl {
     this.#runGeneration(id, 'sheet', async (job) => {
       const { signal } = job.controller;
       const readAgent = () => {
-        const { description, name, profile, systemRole, title } = this.#get().agentMap[id] ?? {};
+        const { chatConfig, description, name, profile, systemRole, title } =
+          this.#get().agentMap[id] ?? {};
         return {
           description,
           name,
           profile: (profile ?? undefined) as AgentProfile | undefined,
+          speakingStyle: chatConfig?.speakingStyle,
           systemRole,
           title,
         };
