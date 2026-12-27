@@ -7,6 +7,8 @@ import {
   createSignatureScope,
   serializeScopedSignature,
 } from '../utils/signatureScope';
+import { LobeAzureAI } from './azureai';
+import { LobeCloudflareAI } from './cloudflare';
 import { LobeMinimaxOpenAI } from './minimax';
 import { LobeMinimaxCodingPlanAI } from './minimaxCodingPlan';
 import { LobeOpenAI } from './openai';
@@ -143,6 +145,49 @@ describe('thinking models replay earlier reasoning', () => {
         providerId === 'zhipu' && supportsClearThinkingParam(model) ? false : undefined,
       );
       expect(chat).not.toHaveProperty('preserveThinking');
+    });
+  });
+
+  describe.each([
+    ['unsigned', { content: 'secret thought' }, 'calling'],
+    [
+      'signed',
+      { content: 'secret thought', signature: 'sig' },
+      [
+        { signature: 'sig', thinking: 'secret thought', type: 'thinking' },
+        { text: 'calling', type: 'text' },
+      ],
+    ],
+  ])('upstreams without a reasoning field get none of it (%s)', (_, reasoning, content) => {
+    const payload = toolStepPayload('some-model', reasoning, true);
+    payload.messages[1].content = content;
+
+    const expectClean = (body: any) => {
+      expect(JSON.stringify(body)).toContain('calling');
+      expect(JSON.stringify(body)).not.toMatch(/secret thought|preserveThinking|"reasoning"/);
+    };
+
+    it('cloudflare', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(new Response(''));
+      vi.stubGlobal('fetch', fetchMock);
+      try {
+        await new LobeCloudflareAI({ apiKey: API_KEY, baseURLOrAccountID: 'account' }).chat(
+          payload,
+        );
+      } finally {
+        vi.unstubAllGlobals();
+      }
+      expectClean(JSON.parse(fetchMock.mock.calls[0][1].body));
+    });
+
+    it('azureai', async () => {
+      const runtime = new LobeAzureAI({ apiKey: API_KEY, baseURL: 'https://test.azure.com' });
+      const post = vi.fn(() => {
+        throw new Error('stop here');
+      });
+      vi.spyOn(runtime.client, 'path').mockReturnValue({ post } as any);
+      await runtime.chat(payload).catch(() => undefined);
+      expectClean((post.mock.calls as any)[0][0].body);
     });
   });
 

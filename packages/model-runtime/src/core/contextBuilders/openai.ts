@@ -123,6 +123,18 @@ export const filterOutgoingContentParts = (msg: any, parts: OpenAICompatibleCont
   return msg.tool_calls?.length ? null : '';
 };
 
+/**
+ * Removes earlier reasoning from the messages, for an upstream whose request has
+ * no field for it: `reasoning` and `thinking` parts are LobeHub's own shapes.
+ */
+export const dropMessageReasoning = (messages: OpenAIChatMessage[]): OpenAIChatMessage[] =>
+  messages.map(({ reasoning: _, ...message }) =>
+    Array.isArray(message.content) &&
+    message.content.some((part) => isInternalThinkingContentPart(part))
+      ? { ...message, content: filterOutgoingContentParts(message, message.content) as any }
+      : message,
+  );
+
 export const convertMessageContent = async (
   content: ConvertibleMessageContentPart,
   options?: ConvertMessageContentOptions,

@@ -49,6 +49,7 @@ describe('isPreserveThinkingConfigurable', () => {
     ['anthropic', 'claude-opus-5-6'],
     ['bedrock', 'global.anthropic.claude-opus-5-6'],
     ['openrouter', 'anthropic/claude-opus-5.6'],
+    ['my-relay', 'aws-claude-opus-5'],
   ])('does not offer it on Claude yet (%s / %s)', (provider, model) => {
     expect(configurable(provider, model)).toBe(false);
   });
