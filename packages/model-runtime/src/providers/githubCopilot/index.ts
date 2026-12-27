@@ -305,6 +305,7 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
           reasoning,
           max_tokens,
           verbosity,
+          dropMismatchedThinking: _dmt,
           preserveThinking: _pt,
           frequency_penalty: _frequencyPenalty,
           presence_penalty: _presencePenalty,
@@ -397,7 +398,12 @@ export class LobeGithubCopilotAI implements LobeRuntimeAI {
         );
       }
 
-      const { apiMode: _, preserveThinking: _pt, ...cleanedRest } = rest as any;
+      const {
+        apiMode: _,
+        dropMismatchedThinking: _dmt,
+        preserveThinking: _pt,
+        ...cleanedRest
+      } = rest as any;
       const thoughtSignatureScope = await this.getSignatureScope(
         model,
         'thought_signature',

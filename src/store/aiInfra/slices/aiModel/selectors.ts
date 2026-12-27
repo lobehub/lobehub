@@ -229,6 +229,11 @@ const isModelPreserveThinkingEnabled =
   (id: string, provider: string) => (s: AIProviderStoreState) =>
     !!modelReasoningConfig(id, provider)(s)?.preserveThinking;
 
+/** On until the user turns it off, like the server applies it. */
+const isModelDropMismatchedThinkingEnabled =
+  (id: string, provider: string) => (s: AIProviderStoreState) =>
+    modelReasoningConfig(id, provider)(s)?.dropMismatchedThinking !== false;
+
 /**
  * Whether the replica holds a saved config for this model (the key is kept
  * even when nothing is saved) — confirmed by the server, or restored from the
@@ -313,6 +318,7 @@ export const aiModelSelectors = {
   isModelHasReasoningMode,
   isModelPreserveThinkingEnabled,
   isModelLoading,
+  isModelDropMismatchedThinkingEnabled,
   isModelReasoningConfigLoaded,
   isModelReasoningConfigUpdating,
   isModelSupportAudio,

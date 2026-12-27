@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { isPreserveThinkingAlwaysOn, isPreserveThinkingConfigurable } from './preserveThinking';
+import {
+  isDropMismatchedThinkingConfigurable,
+  isPreserveThinkingAlwaysOn,
+  isPreserveThinkingConfigurable,
+} from './preserveThinking';
 
 const configurable = (
   provider: string,
@@ -47,10 +51,38 @@ describe('isPreserveThinkingConfigurable', () => {
 
   it.each([
     ['anthropic', 'claude-opus-5-6'],
+    ['anthropic', 'claude-sonnet-4-5'],
     ['bedrock', 'global.anthropic.claude-opus-5-6'],
-    ['openrouter', 'anthropic/claude-opus-5.6'],
     ['my-relay', 'aws-claude-opus-5'],
-  ])('does not offer it on Claude yet (%s / %s)', (provider, model) => {
-    expect(configurable(provider, model)).toBe(false);
+  ])('offers the choice on Claude (%s / %s)', (provider, model) => {
+    expect(configurable(provider, model)).toBe(true);
+  });
+});
+
+describe('isDropMismatchedThinkingConfigurable', () => {
+  const canDrop = (provider: string, model: string, reasoning = true) =>
+    isDropMismatchedThinkingConfigurable({ model, provider, reasoning });
+
+  it.each([
+    'claude-opus-5-6',
+    'claude-sonnet-5-5',
+    'claude-haiku-5-5-20260901',
+    'claude-fable-5-1',
+    'claude-mythos-5-2',
+    'global.anthropic.claude-opus-5-6',
+    'anthropic/claude-opus-5.6',
+    'aws-claude-opus-5-5',
+  ])('is offered on %s', (model) => {
+    expect(canDrop('my-relay', model)).toBe(true);
+    expect(canDrop('my-relay', model, false)).toBe(false);
+  });
+
+  it.each(['claude-opus-5', 'claude-sonnet-4-5', 'claude-fable-5', 'gpt-6.3-astra', 'glm-5.5'])(
+    'is not offered on %s',
+    (model) => expect(canDrop('my-relay', model)).toBe(false),
+  );
+
+  it('follows the card on the branding provider', () => {
+    expect(canDrop('lobehub', 'claude-opus-5-6')).toBe(false);
   });
 });

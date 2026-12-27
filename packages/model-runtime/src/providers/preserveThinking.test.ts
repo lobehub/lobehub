@@ -161,10 +161,13 @@ describe('thinking models replay earlier reasoning', () => {
   ])('upstreams without a reasoning field get none of it (%s)', (_, reasoning, content) => {
     const payload = toolStepPayload('some-model', reasoning, true);
     payload.messages[1].content = content;
+    payload.dropMismatchedThinking = true;
 
     const expectClean = (body: any) => {
       expect(JSON.stringify(body)).toContain('calling');
-      expect(JSON.stringify(body)).not.toMatch(/secret thought|preserveThinking|"reasoning"/);
+      expect(JSON.stringify(body)).not.toMatch(
+        /secret thought|preserveThinking|dropMismatchedThinking|"reasoning"/,
+      );
     };
 
     it('cloudflare', async () => {

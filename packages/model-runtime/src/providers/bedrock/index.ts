@@ -22,6 +22,10 @@ import {
 import { resolveCacheTTL } from '../../core/protocols/anthropicMessages/resolveCacheTTL';
 import { resolveMaxTokens } from '../../core/protocols/anthropicMessages/resolveMaxTokens';
 import { resolveClaudeThinkingConfig } from '../../core/protocols/anthropicMessages/resolveThinkingConfig';
+import {
+  resolveDropMismatchedThinking,
+  THINKING_BINDING_BETA,
+} from '../../core/protocols/anthropicMessages/thinkingBinding';
 import { withAcceptedToolUseIds } from '../../core/protocols/anthropicMessages/toolUseId';
 import {
   finalizeProviderResponse,
@@ -392,9 +396,21 @@ export class LobeBedrockAI implements LobeRuntimeAI {
       anthropicPayload = withLongStepCacheTTL(anthropicPayload);
     }
 
+    // Bedrock takes betas in the body, not as a header.
+    const droppingThinking = payload.dropMismatchedThinking
+      ? resolveDropMismatchedThinking(resolvedThinking)
+      : undefined;
+    const requestBody = droppingThinking
+      ? {
+          ...anthropicPayload,
+          anthropic_beta: [THINKING_BINDING_BETA],
+          thinking: droppingThinking,
+        }
+      : anthropicPayload;
+
     const command = new InvokeModelWithResponseStreamCommand({
       accept: 'application/json',
-      body: JSON.stringify(anthropicPayload),
+      body: JSON.stringify(requestBody),
       contentType: 'application/json',
       modelId: this.resolveModelId(model),
     });
@@ -402,7 +418,7 @@ export class LobeBedrockAI implements LobeRuntimeAI {
       apiMode: 'bedrock_claude_messages',
       diagnostics: options?.diagnostics,
       endpoint: `bedrock:${this.region}`,
-      payload: anthropicPayload,
+      payload: requestBody,
       sentAt: Date.now(),
     });
 

@@ -370,3 +370,20 @@ export const shouldDropUnsupportedClaudeAssistantPrefill = (model: string): bool
 
   return parsed.majorVersion === 4 && hasMinorVersionAtLeast(parsed, 6);
 };
+
+/**
+ * Models that check whether a replayed thinking block still matches the
+ * conversation before it: Opus, Sonnet and Haiku 5.5+, Fable and Mythos 5.1+.
+ * Relays prefix the id freely (`aws-claude-…`), so it is read from `claude-` on.
+ * @see https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks
+ */
+export const isPrefixCheckedClaudeModel = (model: string): boolean => {
+  const start = model.toLowerCase().indexOf('claude-');
+  const parsed = start < 0 ? undefined : parseClaudeModelId(model.slice(start));
+  if (!parsed) return false;
+
+  const since = isClaudeFamily(parsed, ['fable', 'mythos']) ? 1 : 5;
+  return (
+    parsed.majorVersion > 5 || (parsed.majorVersion === 5 && (parsed.minorVersion ?? 0) >= since)
+  );
+};

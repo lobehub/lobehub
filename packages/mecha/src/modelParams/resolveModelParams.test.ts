@@ -368,6 +368,33 @@ describe('resolveModelParams', () => {
         expect(facts.resolvedExtendParams?.preserveThinking).toBe(value);
       });
 
+      it.each([
+        { drop: undefined, expected: true, model: 'claude-opus-5-6', preserve: true },
+        { drop: false, expected: undefined, model: 'claude-opus-5-6', preserve: true },
+        { drop: true, expected: undefined, model: 'claude-opus-5-6', preserve: false },
+        { drop: undefined, expected: undefined, model: 'claude-sonnet-4-5', preserve: true },
+      ])(
+        'resolves dropMismatchedThinking $drop on $model with replay $preserve',
+        async ({ drop, expected, model, preserve }) => {
+          const source = saved(undefined, {
+            getModelReasoningConfig: async () => ({
+              dropMismatchedThinking: drop,
+              preserveThinking: preserve,
+            }),
+            listModelCards: () => [
+              { abilities: { reasoning: true }, id: model, providerId: 'anthropic' },
+            ],
+          });
+          const run = request({ model, provider: 'anthropic' });
+          const live = await resolveModelParams(run, source);
+          expect(live.resolvedExtendParams?.dropMismatchedThinking).toBe(expected);
+
+          const facts = await readFrozenModelFacts(run, source);
+          const frozen = await resolveModelParams(run, createFrozenModelParamsProviders(facts));
+          expect(frozen.resolvedExtendParams?.dropMismatchedThinking).toBe(expected);
+        },
+      );
+
       it('ignores a value left over in the agent config', async () => {
         // The agent field no longer exists, but stored configs may still carry it.
         const chatConfig = { preserveThinking: true } as LobeAgentChatConfig;
