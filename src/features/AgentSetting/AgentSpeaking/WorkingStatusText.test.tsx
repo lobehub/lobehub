@@ -23,6 +23,8 @@ vi.mock('@/store/agent', () => ({
     selector({ updateAgentChatConfigById: state.updateChatConfig }),
 }));
 
+vi.mock('./WorkingStatusPreview', () => ({ default: () => null }));
+
 describe('WorkingStatusText', () => {
   beforeEach(() => {
     state.disabled = false;
