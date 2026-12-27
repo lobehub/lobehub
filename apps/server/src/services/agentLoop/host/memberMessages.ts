@@ -1,8 +1,7 @@
-import type { AgentState } from '@lobechat/agent-runtime';
+import { type AgentState, getRunIdentity } from '@lobechat/agent-runtime';
 import type { UIChatMessage } from '@lobechat/types';
 
 import {
-  getRunIdentity,
   readRunHistory,
   type ReadRunHistoryOptions,
 } from '@/server/modules/AgentRuntime/runHistory';

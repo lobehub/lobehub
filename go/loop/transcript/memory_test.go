@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"iter"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/lobehub/lobehub/go/agent/js"
@@ -116,7 +117,7 @@ func TestMemoryOfAConversation(t *testing.T) {
 	// stored in another order.
 	m.Put(js.Obj("id", "t2", "role", "tool"))
 	rows = append(rows[:3], parsed(t, `[{"id":"t2","role":"tool"},{"id":"t1","role":"tool"},{"id":"u","role":"user","metadata":{"steer":true,"steerOperationId":"op"}}]`)...)
-	if got := shapes(m.Merge(rows, "op").Added); got != "assistant:a1 tool:t1 tool:t2 user:u " {
+	if got := shapes(m.Merge(rows, Run{ID: "op"}).Added); got != "assistant:a1 tool:t1 tool:t2 user:u " {
 		t.Fatal(got)
 	}
 	if got := shapes(after.Without("t1").Messages()); got != "compressedGroup:g user:- assistant:a1 " {
@@ -137,10 +138,19 @@ func TestMemoryIsWhatLobeHubMakesOfIt(t *testing.T) {
 		var got any
 		switch name {
 		case "merge":
-			got = m.Merge(list(args[1]), js.AsString(args[2])).Messages()
+			got = m.Merge(list(args[1]), Run{ID: js.AsString(args[2]), Answer: js.AsString(args[3])}).Messages()
 		case "compress":
-			ids := []any{}
-			for _, message := range m.Compress(js.Obj("id", "summary"), list(args[1]), list(args[2]), Rows(list(args[0]))).Messages() {
+			ids, rows := []any{}, Rows(list(args[0]))
+			if theirs := list(args[3]); m.Shares(theirs) {
+				covers := []any{}
+				for _, row := range rows {
+					if slices.Contains(theirs, Member(row)) {
+						covers = append(covers, id(row))
+					}
+				}
+				m = m.Compress(js.Obj("id", "other"), covers, covers, rows)
+			}
+			for _, message := range m.Compress(js.Obj("id", "summary"), list(args[1]), list(args[2]), rows).Messages() {
 				ids = append(ids, js.Coalesce(id(message), nil))
 			}
 			got = ids

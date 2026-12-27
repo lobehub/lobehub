@@ -1,6 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
-import type { AgentState } from '@lobechat/agent-runtime';
+import { type AgentState, getRunIdentity } from '@lobechat/agent-runtime';
 import { type TurnScope, TurnScopeSchema } from '@lobechat/proto/loop/input';
 import {
   type SignalRequest,
@@ -21,7 +21,7 @@ import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
 import { agentOperations, messageGroups, messagePlugins, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
-import { getRunIdentity, readRunHistory } from '@/server/modules/AgentRuntime/runHistory';
+import { readRunHistory } from '@/server/modules/AgentRuntime/runHistory';
 import {
   completeGroupActionMember,
   fillGroupTool,

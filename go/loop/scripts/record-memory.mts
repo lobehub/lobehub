@@ -33,7 +33,7 @@ let serial = 0;
 const id = (prefix: string) => `${prefix}${++serial}`;
 
 /** An answer with its results: as the run holds them, and as they are stored. */
-const step = (own: boolean, calls: string[]) => {
+const step = (own: boolean, calls: string[], first = false) => {
   const answer = id('a');
   const made = calls.map((call) => ({ id: call }));
   const results = calls.map((call) => ({
@@ -53,7 +53,16 @@ const step = (own: boolean, calls: string[]) => {
       ...results.filter(() => chance(0.6)).map((result) => ({ ...result, parentId: undefined })),
     ] as Any[],
     rows: [
-      { id: answer, role: 'assistant', stored: true, ...(calls.length > 0 && { tools: made }) },
+      {
+        id: answer,
+        role: 'assistant',
+        stored: true,
+        ...(calls.length > 0 && { tools: made }),
+        // The answer a run starts with does not name it before the run is claimed.
+        ...(!(first && chance(0.5)) && {
+          metadata: { operationId: own ? 'run' : 'another' },
+        }),
+      },
       ...results.map((result) => ({ ...result, stored: true })),
     ] as Any[],
     own,
@@ -77,17 +86,33 @@ const conversation = () => {
   const rows: Any[] = history
     .flatMap((row) => [...(chance(0.1) ? step(false, calls()).rows : []), row])
     .filter(() => chance(0.95));
+  // Members start side by side: the empty answer of another one is in the history.
+  const beside: string[] = [];
+  if (chance(0.3)) {
+    const { held: seen, rows: stored } = step(false, []);
+    held.push(...seen);
+    rows.push(...stored);
+    beside.push(seen[0].id);
+  }
   if (chance(0.95)) held.push({ content: 'the prompt', role: 'user' });
+  let placeholder: string | undefined;
   if (chance(0.05)) held.push({ content: 'an answer without a row', role: 'assistant' });
+  const own = () => {
+    const made = step(true, calls(), !placeholder);
+    placeholder ??= made.held[0].id as string;
+    return made;
+  };
   for (let left = int(5); left > 0; left--) {
     const next = pick([
-      () => step(true, calls()),
-      () => step(true, calls()),
+      own,
+      own,
       () => {
         const [metadata, joined] = pick<[Any, boolean]>([
           [{ steer: true, steerOperationId: 'run' }, true],
           [{ steer: true, steerOperationId: 'run' }, true],
           [{ steer: true, steerOperationId: 'another' }, false],
+          // "Send now" starts a turn of its own.
+          [{ steer: true, steerOperationId: null }, false],
           [{ steer: true }, true],
           [{ steer: true }, false],
           [{ steerOperationId: 'run' }, false],
@@ -121,21 +146,34 @@ const conversation = () => {
     rows.push(...next.rows);
   }
   if (chance(0.2) && rows.length > 1) rows.push(...rows.splice(int(rows.length), 1));
-  return { held, rows };
+  return { beside, held, placeholder: placeholder ?? 'none', rows };
 };
 
 const write = (helper: string, args: Any[], out: unknown) =>
   console.log(JSON.stringify({ args, helper, out }));
 
 for (let n = 0; n < count; n++) {
-  const { held, rows } = conversation();
+  const { beside, held, placeholder, rows } = conversation();
   write(
     'merge',
-    [held, rows, 'run'],
-    mergePersistedMessages(structuredClone(held), structuredClone(rows), 'run'),
+    [held, rows, 'run', placeholder],
+    mergePersistedMessages(structuredClone(held), structuredClone(rows), {
+      assistantMessageId: placeholder,
+      operationId: 'run',
+    }),
   );
 
-  const stored = held.filter((message) => message.id);
+  // Another run may have put the shared history, or only its own steps, into a summary.
+  const prompt = held.findIndex((message) => message.role === 'user' && !message.id);
+  const shared = held.slice(0, Math.max(prompt, 0)).filter(({ id }) => !beside.includes(id));
+  const theirs = [
+    ...(chance(0.3) ? shared.slice(0, int(shared.length + 1)) : []),
+    ...held.filter(({ id }) => beside.includes(id) && chance(0.6)),
+  ];
+  const memberOf = (message: Any) =>
+    message.role === 'compressedGroup' ? message.lastMessageId : message.id;
+
+  const stored = held.filter((message) => message.id && !theirs.includes(message));
   const end = int(stored.length + 1);
   const covered = stored.slice(0, end).filter(() => chance(0.9));
   const taken = covered
@@ -146,15 +184,21 @@ for (let n = 0; n < count; n++) {
     .map((message) => message.id);
   if (chance(0.1)) taken.push(id('gone'));
   const remaining = stored.filter((message) => ![...taken, ...sources].includes(message.id));
-  const summary = { id: 'summary', role: 'compressedGroup' };
+  const summaries = ['summary', ...(theirs.length > 0 ? ['other'] : [])].map((group) => ({
+    id: group,
+    role: 'compressedGroup',
+  }));
   write(
     'compress',
-    [held, taken, sources],
+    [held, taken, sources, theirs.map(memberOf)],
     applyCompressionToMessages(
       held,
-      [summary, ...remaining] as Any,
+      [...summaries, ...remaining] as Any,
       { messageGroupId: 'summary', messageIds: taken, sourceGroupIds: sources },
-      new Map(taken.map((member) => [member, 'summary'])),
+      new Map([
+        ...covered.map((message) => [memberOf(message), 'summary'] as const),
+        ...theirs.map((message) => [memberOf(message), 'other'] as const),
+      ]),
     ).map((message: Any) => message.id ?? null),
   );
 }

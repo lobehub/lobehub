@@ -106,6 +106,7 @@ func TestWhatIsSentToOthersStaysOut(t *testing.T) {
 	for kind, other := range map[string]string{
 		"a question":                 `{"id":"x","role":"user","content":"not for you","parentId":"q"}`,
 		"a message to another run":   `{"id":"x","role":"user","content":"not for you","parentId":"a1","metadata":{"steer":true,"steerOperationId":"op2"}}`,
+		"one that was sent now":      `{"id":"x","role":"user","content":"not for you","parentId":"a1","metadata":{"steer":true,"steerOperationId":null}}`,
 		"an older one, below others": `{"id":"x","role":"user","content":"not for you","parentId":"m1","metadata":{"steer":true}}`,
 	} {
 		for source, play := range map[string]func(w *world){
@@ -186,6 +187,20 @@ func TestAHistoryThatAnotherMemberSummarized(t *testing.T) {
 				t.Fatal(last)
 			}
 		})
+	}
+}
+
+// The history can hold the empty answer another member started with. The summary
+// of its own steps covers that, but says nothing this member has read.
+func TestAMemberThatSummarizedItsOwnSteps(t *testing.T) {
+	last := survives(t, func(w *world) *loopv1.StartRequest {
+		r := instructed(w.long(byHistory(says("done"))))
+		w.exec(`INSERT INTO message_groups (id, topic_id, user_id, type, content) VALUES ('g0', 'tpc', 'u', 'compression', 'they met')`)
+		w.exec(`UPDATE messages SET message_group_id = 'g0' WHERE id = 'h01'`)
+		return r
+	}, func(*world) {}, "done", "done")
+	if strings.Contains(last, "they met") || !strings.Contains(last, "they talked") || !strings.Contains(last, "assistant: 1 words") {
+		t.Fatal(last)
 	}
 }
 

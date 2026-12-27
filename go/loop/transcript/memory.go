@@ -81,7 +81,7 @@ func (m *Memory) Find(messageID string) *js.Object {
 // results of the calls of the turn as they are stored, and the messages that
 // joined it. Everything else stays as it is, and what others wrote, or wrote to
 // others, is left out.
-func (m *Memory) Merge(rows []any, turnID string) *Memory {
+func (m *Memory) Merge(rows []any, run Run) *Memory {
 	messages := m.Messages()
 	prompt := lastPrompt(messages)
 	known, own := map[any]bool{}, map[any]bool{}
@@ -105,6 +105,7 @@ func (m *Memory) Merge(rows []any, turnID string) *Memory {
 			since = i + 1
 		}
 	}
+	joined := run.joined(rows)
 	at := prompt // The newest message of the turn seen so far. A new one follows it.
 	for _, row := range rows[since:] {
 		role := obj(row).Get("role")
@@ -114,7 +115,7 @@ func (m *Memory) Merge(rows []any, turnID string) *Memory {
 				messages[place] = row
 			}
 			at = max(at, place)
-		} else if role == "user" && joinedTurn(obj(row), turnID, own) || role == "tool" && calls[[2]any{obj(row).Get("parentId"), obj(row).Get("tool_call_id")}] {
+		} else if joined[id(row)] || role == "tool" && calls[[2]any{obj(row).Get("parentId"), obj(row).Get("tool_call_id")}] {
 			at++
 			messages = slices.Insert(messages, at, row)
 		}
@@ -122,17 +123,36 @@ func (m *Memory) Merge(rows []any, turnID string) *Memory {
 	return m.with(messages)
 }
 
-// joinedTurn reports whether a message of a user joined this turn. Older rows
-// do not name the turn, so they have to follow a message of it.
-func joinedTurn(message *js.Object, turnID string, own map[any]bool) bool {
-	metadata := obj(message.Get("metadata"))
-	if metadata.Get("steer") != true {
-		return false
+// Run tells the rows of a turn apart from the rest of the conversation.
+type Run struct {
+	ID string
+	// Answer is the row the turn started with. It does not name the turn before
+	// a worker claimed it.
+	Answer string
+}
+
+// joined is the part of findRunRowIds about messages of a user: the ones that
+// joined this turn. Only one from before they named the turn is known by its
+// place. One that names another turn, or null because it started its own, can
+// still be stored below an answer of this one.
+func (r Run) joined(rows []any) map[any]bool {
+	answers, out := map[any]bool{}, map[any]bool{}
+	for _, row := range rows {
+		if obj(row).Get("role") == "assistant" && (r.ID != "" && obj(obj(row).Get("metadata")).Get("operationId") == r.ID || id(row) == r.Answer) {
+			answers[id(row)] = true
+		}
 	}
-	if of := metadata.Get("steerOperationId"); js.Truthy(of) {
-		return of == turnID
+	for _, row := range rows {
+		metadata := obj(obj(row).Get("metadata"))
+		if obj(row).Get("role") != "user" || !js.Truthy(metadata.Get("steer")) {
+			continue
+		}
+		of := metadata.Get("steerOperationId")
+		if js.IsUndefined(of) && answers[obj(row).Get("parentId")] || r.ID != "" && of == r.ID {
+			out[id(row)] = true
+		}
 	}
-	return own[message.Get("parentId")]
+	return out
 }
 
 // Without is the memory without messages that were added.
@@ -157,6 +177,26 @@ func (m *Memory) Compress(group *js.Object, taken, sources, rows []any) *Memory 
 	return m.with(replaced(m.Messages(), summary, func(message any) bool {
 		return slices.Contains(taken, id(message)) || slices.Contains(sources, id(message))
 	}))
+}
+
+// Member is the message by which a summary is known to cover this one: itself,
+// or the last one of an older summary.
+func Member(message any) any {
+	if obj(message).Get("role") == "compressedGroup" {
+		return obj(message).Get("lastMessageId")
+	}
+	return id(message)
+}
+
+// Shares reports whether a summary of these messages, which another turn wrote,
+// is about the history this one has too. That always has a message of a user, or
+// the summary that replaced it. Of the steps of the other turn, the memory can
+// hold the empty answer it started with. The work in it was never part of this.
+func (m *Memory) Shares(members []any) bool {
+	return slices.ContainsFunc(m.Messages(), func(message any) bool {
+		role := obj(message).Get("role")
+		return (role == "user" || role == "compressedGroup") && !unstored(message) && slices.Contains(members, Member(message))
+	})
 }
 
 // replaced has a summary in the place of the first message it covers, or in

@@ -282,7 +282,9 @@ func (t *turn) finishSummary(ctx context.Context, s *summary, way rules.Attempt,
 	if t.memory != nil {
 		next := t.memory
 		for _, other := range others {
-			next = next.Compress(other.group, other.covers, other.covers, t.rows())
+			if t.memory.Shares(other.members) {
+				next = next.Compress(other.group, other.covers, other.covers, t.rows())
+			}
 			base = transcript.Transcript{Base: base.Compress(other.group, other.covers, other.covers)}
 		}
 		t.keepMemory(next.Compress(group, s.Rows, s.Groups, t.rows()))
@@ -304,8 +306,8 @@ func (t *turn) groupOf(id, summary string, metadata any) object {
 // foreign is a summary that another turn wrote, with the messages and older
 // summaries of this conversation it covers.
 type foreign struct {
-	group  object
-	covers []any
+	group           object
+	members, covers []any
 }
 
 // unsummarized are the rows that no other turn has put into a summary, and the
@@ -320,10 +322,7 @@ func (t *turn) unsummarized(ctx context.Context) (rows []any, others []foreign, 
 	// An older summary gave its messages to the one that replaced it.
 	stands, ids := map[string]any{}, []string{}
 	for _, row := range slices.Concat(t.messages(), rows) {
-		id, member := obj(row).Get("id"), str(obj(row).Get("id"))
-		if obj(row).Get("role") == "compressedGroup" {
-			member = str(obj(row).Get("lastMessageId"))
-		}
+		id, member := obj(row).Get("id"), str(transcript.Member(row))
 		if member != "" && stands[member] == nil {
 			stands[member], ids = id, append(ids, member)
 		}
@@ -346,6 +345,7 @@ func (t *turn) unsummarized(ctx context.Context) (rows []any, others []foreign, 
 		}
 		other := foreign{group: t.groupOf(one.ID, one.Content, metadata)}
 		for _, member := range one.MessageIDs {
+			other.members = append(other.members, member)
 			if id := stands[member]; id != one.ID {
 				other.covers = append(other.covers, id)
 			}
