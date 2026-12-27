@@ -384,7 +384,12 @@ export const contextEngineeringDetailed = async ({
       // The agent's identity lives on the agent row (name/title), not in the
       // prompt text — inject it so the model can answer "who are you?" with
       // the name the user gave it instead of the product/model name.
-      identity: { name: agentMeta?.name, title: agentMeta?.title },
+      identity: {
+        name: agentMeta?.name,
+        // The responding agent's own: never the current agent's as a fallback.
+        speakingStyle: agentConfig?.chatConfig?.speakingStyle,
+        title: agentMeta?.title,
+      },
       inputTemplate,
       knowledge: { fileContents, knowledgeBases },
       revokedDocumentReads: facts.revokedDocumentReads,

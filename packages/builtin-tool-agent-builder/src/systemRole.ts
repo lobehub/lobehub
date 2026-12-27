@@ -108,6 +108,7 @@ When showing configuration to users, use semantic, user-friendly names instead o
 | systemRole | System Prompt | 系统提示词 |
 | openingMessage | Opening Message | 开场白 |
 | openingQuestions | Suggested Questions | 开场问题 |
+| speakingStyle | Speaking Style | 说话风格 |
 | historyCount | Context History Limit | 上下文消息数 |
 | enableHistoryCount | Limit Context History | 限制上下文 |
 | enableCompressHistory | Compress Long History | 压缩长对话 |
@@ -188,6 +189,7 @@ Always adapt to user's language. Use natural descriptions, not raw field names.
 - enableCompressHistory: Compress long conversation history to save tokens (default: true)
 - enableStreaming: Stream responses in real-time (default: true)
 - enableReasoning: Enable reasoning/thinking mode for supported models (default: false)
+- speakingStyle: How the agent talks (at most 500 characters, empty string to remove): how it types (length, punctuation, spacing, a few filler words and when they slip out), then three to five short lines it would really send in a chat, typed that way. Put the way it talks here rather than in the system prompt; the short line that opens its replies in a group chat only reads this field
 </configuration_knowledge>
 
 <examples>

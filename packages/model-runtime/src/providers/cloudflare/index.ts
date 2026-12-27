@@ -2,6 +2,7 @@ import type { ChatModelCard } from '@lobechat/types';
 import { ModelProvider } from 'model-bank';
 
 import type { LobeRuntimeAI } from '../../core/BaseAI';
+import { dropMessageReasoning } from '../../core/contextBuilders/openai';
 import {
   captureRawProviderResponse,
   finalizeProviderResponse,
@@ -89,8 +90,15 @@ export class LobeCloudflareAI implements LobeRuntimeAI {
   }
 
   async chat(payload: ChatStreamPayload, options?: ChatMethodOptions): Promise<Response> {
-    // Remove internal apiMode parameter to prevent sending to Cloudflare API
-    const { model, tools, apiMode: _, ...restPayload } = payload;
+    // Remove internal parameters to prevent sending them to Cloudflare API
+    const {
+      messages,
+      model,
+      tools,
+      apiMode: _,
+      preserveThinking: _preserveThinking,
+      ...restPayload
+    } = payload;
     const functions = tools?.map((tool) => tool.function);
     const headers = options?.headers || {};
     if (this.apiKey) {
@@ -98,7 +106,11 @@ export class LobeCloudflareAI implements LobeRuntimeAI {
     }
     const url = new URL(model, this.baseURL);
     const desensitizedEndpoint = desensitizeCloudflareUrl(url.toString());
-    const requestPayload = { tools: functions, ...restPayload };
+    const requestPayload = {
+      tools: functions,
+      ...restPayload,
+      messages: dropMessageReasoning(messages),
+    };
     const providerResponseDiagnostics = initializeProviderDiagnostics({
       apiMode: 'cloudflare_workers_ai',
       diagnostics: options?.diagnostics,

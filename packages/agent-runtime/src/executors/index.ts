@@ -9,3 +9,4 @@ export * from './registry';
 export * from './resolveTools';
 export * from './subAgent';
 export * from './tool';
+export { toolResultMetadata } from './toolPersistence';

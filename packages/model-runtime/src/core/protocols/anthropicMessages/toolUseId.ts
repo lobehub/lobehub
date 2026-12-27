@@ -1,3 +1,4 @@
+import { isClaudeModel } from '../../../providers/anthropic/modelId';
 import type { OpenAIChatMessage } from '../../../types';
 
 /**
@@ -18,7 +19,6 @@ export const toAnthropicToolUseId = (id: string) =>
  * endpoint it gets its IDs back unchanged. `k2p5` is Kimi Coding Plan's alias.
  */
 const isKimiModel = (model: string) => /kimi|moonshot|^k\d+p\d+$/i.test(model);
-const isClaudeModel = (model: string) => /claude/i.test(model);
 
 /**
  * The messages with tool call IDs the model accepts, on the calls and on the

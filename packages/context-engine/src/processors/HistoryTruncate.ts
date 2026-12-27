@@ -24,6 +24,7 @@ export interface HistoryTruncateConfig {
  */
 interface MinimalMessage {
   agentId?: string | 'supervisor';
+  /** Absent only on a message that was never stored: the prompt that drives a run. */
   id: string;
   metadata?: {
     agentCouncil?: boolean;
@@ -33,6 +34,8 @@ interface MinimalMessage {
   parentId?: string;
   role: string;
   tool_call_id?: string;
+  /** Provider-shaped calls: how a run holds an answer it has not read back from the database. */
+  tool_calls?: Array<{ id: string; [key: string]: any }>;
   tools?: Array<{ id: string; [key: string]: any }>;
 }
 
@@ -211,9 +214,134 @@ const collectGroupIds = (
 };
 
 /**
+ * Group a list as it is read back from the database
+ */
+const groupMessages = (
+  messages: MinimalMessage[],
+  messageMap: Map<string, MinimalMessage>,
+  childrenMap: Map<string, string[]>,
+): Set<string>[] => {
+  const groups: Set<string>[] = [];
+  const processed = new Set<string>();
+
+  for (const msg of messages) {
+    if (processed.has(msg.id)) continue;
+
+    const group = isGroupStart(msg, messageMap, childrenMap)
+      ? collectGroupIds(msg.id, messageMap, childrenMap)
+      : new Set([msg.id]);
+    groups.push(group);
+    group.forEach((id) => processed.add(id));
+  }
+
+  return groups;
+};
+
+/** A user message without an id was never stored: it is the prompt that drives the run. */
+const isUnstoredPrompt = (msg: MinimalMessage): boolean => msg.role === 'user' && !msg.id;
+
+/**
+ * An assistant turn that is still open while walking the list: its latest answer
+ * called tools, so the results and the next answer belong to the same turn.
+ */
+interface OpenTurn {
+  agentId?: string;
+  callIds: Set<string>;
+  group: Set<string>;
+}
+
+const getCallIds = (msg: MinimalMessage): string[] => {
+  const calls = msg.tools?.length ? msg.tools : (msg.tool_calls ?? []);
+  return calls.map((call) => call.id);
+};
+
+/** A run's own answers carry no agentId, so a missing one matches. */
+const isSameAgent = (a?: string, b?: string): boolean => !a || !b || a === b;
+
+/**
+ * Group the list of a run whose prompt was never stored.
+ *
+ * Other runs read their list back folded, one `assistantGroup` node per turn.
+ * This one is held as separate messages from start to end, so its turns are put
+ * together here: an answer that calls tools, the results, and the answers that
+ * follow, up to the first answer without calls or the next other message.
+ */
+const groupRunMessages = (
+  messages: MinimalMessage[],
+  messageMap: Map<string, MinimalMessage>,
+  childrenMap: Map<string, string[]>,
+): Set<string>[] => {
+  const groups: Set<string>[] = [];
+  const groupOf = new Map<string, Set<string>>();
+  let turn: OpenTurn | undefined;
+
+  const add = (group: Set<string>, id: string) => {
+    group.add(id);
+    groupOf.set(id, group);
+  };
+  const addGroup = (ids: Iterable<string>): Set<string> => {
+    const group = new Set<string>();
+    groups.push(group);
+    for (const id of ids) add(group, id);
+    return group;
+  };
+
+  for (const msg of messages) {
+    if (groupOf.has(msg.id)) {
+      turn = undefined;
+      continue;
+    }
+
+    if (msg.role === 'assistant' && !msg.metadata?.compare) {
+      const openTurn: OpenTurn | undefined =
+        turn && isSameAgent(turn.agentId, msg.agentId) ? turn : undefined;
+      const group = openTurn?.group ?? addGroup([]);
+      add(group, msg.id);
+
+      const callIds = getCallIds(msg);
+      turn =
+        callIds.length > 0
+          ? {
+              agentId: openTurn?.agentId ?? msg.agentId,
+              callIds: new Set([...(openTurn?.callIds ?? []), ...callIds]),
+              group,
+            }
+          : undefined;
+      continue;
+    }
+
+    if (msg.role === 'tool' && !msg.metadata?.agentCouncil) {
+      if (turn && msg.tool_call_id && turn.callIds.has(msg.tool_call_id)) {
+        add(turn.group, msg.id);
+        continue;
+      }
+      // Bookkeeping rows a group tool writes under its own result.
+      const parent = msg.parentId ? messageMap.get(msg.parentId) : undefined;
+      const parentGroup = parent?.role === 'tool' ? groupOf.get(parent.id) : undefined;
+      if (parentGroup) {
+        add(parentGroup, msg.id);
+        continue;
+      }
+    }
+
+    addGroup(
+      isGroupStart(msg, messageMap, childrenMap)
+        ? collectGroupIds(msg.id, messageMap, childrenMap)
+        : [msg.id],
+    );
+    turn = undefined;
+  }
+
+  return groups;
+};
+
+/**
  * Slice messages based on history count configuration
  * Uses group-aware counting: messages grouped together in the frontend
  * (AssistantGroup, AgentCouncil, Compare, Tasks) are counted as a single unit
+ *
+ * A prompt that was never stored cannot be read back, so it is always kept. It
+ * takes a slot like any user message, but only when the limit reaches it.
  *
  * @param messages Original messages array
  * @param options Configuration options for slicing
@@ -235,36 +363,17 @@ export const getSlicedMessages = (
   // Build message relationship maps
   const { messageMap, childrenMap } = buildMessageMaps(messages as MinimalMessage[]);
 
+  const unstoredPrompt = (messages as MinimalMessage[]).find(isUnstoredPrompt);
+
   // Step 1: Identify all groups by walking forward
   // Build messageId → groupIndex mapping
   const messageToGroup = new Map<string, number>();
-  const groups: Set<string>[] = [];
-  const processed = new Set<string>();
-  let groupIndex = 0;
-
-  // Walk forward to identify all groups
-  for (const msg of messages as MinimalMessage[]) {
-    if (processed.has(msg.id)) continue;
-
-    // Check if this message starts a group
-    if (isGroupStart(msg, messageMap, childrenMap)) {
-      const groupIds = collectGroupIds(msg.id, messageMap, childrenMap);
-      groups.push(groupIds);
-      // Map each message in the group to this group index
-      groupIds.forEach((id) => {
-        messageToGroup.set(id, groupIndex);
-        processed.add(id);
-      });
-      groupIndex++;
-    } else {
-      // Single message (not part of a group)
-      const singleGroup = new Set([msg.id]);
-      groups.push(singleGroup);
-      messageToGroup.set(msg.id, groupIndex);
-      processed.add(msg.id);
-      groupIndex++;
-    }
-  }
+  const groups: Set<string>[] = unstoredPrompt
+    ? groupRunMessages(messages, messageMap, childrenMap)
+    : groupMessages(messages, messageMap, childrenMap);
+  groups.forEach((group, groupIndex) => {
+    group.forEach((id) => messageToGroup.set(id, groupIndex));
+  });
 
   // Step 2: Walk backwards through messages to select last N groups
   const selectedGroupIndices = new Set<number>();
@@ -279,6 +388,9 @@ export const getSlicedMessages = (
       selectedGroupIndices.add(groupIdx);
     }
   }
+
+  const promptGroupIdx = unstoredPrompt && messageToGroup.get(unstoredPrompt.id);
+  if (promptGroupIdx !== undefined) selectedGroupIndices.add(promptGroupIdx);
 
   // Step 3: Collect all message IDs from selected groups
   const selectedIds = new Set<string>();

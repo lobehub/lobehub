@@ -4,7 +4,8 @@
   "description": "Host-agnostic Mecha layer: resolving an agent's effective run configuration and the context it runs on",
   "exports": {
     ".": "./src/index.ts",
-    "./builtinSkillGate": "./src/toolSet/builtinSkillGate.ts"
+    "./builtinSkillGate": "./src/toolSet/builtinSkillGate.ts",
+    "./preserveThinking": "./src/modelParams/preserveThinking.ts"
   },
   "main": "src/index.ts",
   "scripts": {

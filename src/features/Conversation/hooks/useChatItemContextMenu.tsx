@@ -47,6 +47,8 @@ type MenuItem = ActionMenuItem | { type: 'divider' };
 type ContextMenuEvent = ActionIconGroupEvent & { selectedText?: string };
 
 interface UseChatItemContextMenuProps {
+  /** The conversation is read-only here: the menu keeps Copy alone. */
+  disableEditing?: boolean;
   editing?: boolean;
   id: string;
   inPortalThread: boolean;
@@ -54,6 +56,7 @@ interface UseChatItemContextMenuProps {
 }
 
 export const useChatItemContextMenu = ({
+  disableEditing,
   editing,
   id,
   inPortalThread,
@@ -65,8 +68,8 @@ export const useChatItemContextMenu = ({
   // Mutating menu entries need the workspace-role capability AND use-level
   // General access on this conversation's agent/group (view-only = read-only).
   const { canUseResource } = useConversationResourceAccess();
-  const canCreate = canCreateContent && canUseResource;
-  const canEdit = canEditContent && canUseResource;
+  const canCreate = canCreateContent && canUseResource && !disableEditing;
+  const canEdit = canEditContent && canUseResource && !disableEditing;
 
   const selectedTextRef = useRef<string | undefined>(undefined);
 

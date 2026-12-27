@@ -15,11 +15,13 @@ import type {
   DeviceProjectDirectoryListResult,
   DeviceProjectFileIndexResult,
   DeviceProjectFileSearchResult,
+  VisitorFence,
 } from '@lobechat/types';
 import debug from 'debug';
 
 import { assertPathsWithinWorkspace } from './paths';
 import type { DeviceClientGetter } from './types';
+import { fenceDeviceRpc } from './visitorFence';
 import { type DeviceWorktree, invokeWorkspaceFileRpc } from './workspaceFileRpc';
 
 const log = debug('lobe-server:device-gateway');
@@ -309,6 +311,8 @@ export async function readExternalAssetForPublish(
   getClient: DeviceClientGetter,
   params: {
     deviceId: string;
+    /** Set for a share visitor: the file is read behind their fence. */
+    fence?: VisitorFence;
     /** Refused on the device before it reads, by clients that know the field. */
     maxBytes?: number;
     path: string;
@@ -321,6 +325,7 @@ export async function readExternalAssetForPublish(
   const {
     userId,
     deviceId,
+    fence,
     maxBytes,
     path,
     workingDirectory,
@@ -333,10 +338,13 @@ export async function readExternalAssetForPublish(
   try {
     const result = await client.invokeRpc<DeviceExternalAssetForPublishResult>(
       { deviceId, timeout, userId, workspaceId },
-      {
-        method: 'readExternalAssetForPublish',
-        params: { ...(maxBytes !== undefined && { maxBytes }), path, workingDirectory },
-      },
+      fenceDeviceRpc(
+        {
+          method: 'readExternalAssetForPublish',
+          params: { ...(maxBytes !== undefined && { maxBytes }), path, workingDirectory },
+        },
+        fence,
+      ),
     );
     if (!result.success || !result.data) {
       return { error: result.error || 'Failed to read external publish asset', success: false };

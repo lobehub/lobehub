@@ -6,7 +6,7 @@ import { Bot, Lock, MessageSquareText, Users, Wrench } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import Avatar from '@/components/Avatar';
+import AgentAvatar from '@/components/AgentAvatar';
 import type { SidebarAgentItem } from '@/database/repositories/home';
 import { usePermission } from '@/hooks/usePermission';
 import { agentOwnedSkillActions } from '@/store/agentOwnedSkill';
@@ -184,7 +184,8 @@ export const useMentionCategories = (): MentionSource => {
 
       return {
         icon: (
-          <Avatar
+          <AgentAvatar
+            agentId={agent.id}
             avatar={typeof agent.avatar === 'string' ? agent.avatar : undefined}
             background={agent.backgroundColor ?? undefined}
             size={24}

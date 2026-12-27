@@ -6,12 +6,12 @@ import {
   FileUserIcon,
   GitBranchIcon,
   GraduationCapIcon,
+  IdCardIcon,
   InboxIcon,
   KeyRoundIcon,
   LibraryBigIcon,
   MailIcon,
   MessageSquare,
-  MessageSquareHeartIcon,
   MessagesSquareIcon,
   MonitorSmartphoneIcon,
   PackageCheckIcon,
@@ -45,9 +45,9 @@ const TopicsDynamicMeta = lazy(() =>
     default: module.TopicsDynamicMeta,
   })),
 );
-const OpeningDynamicMeta = lazy(() =>
+const CharacterDynamicMeta = lazy(() =>
   import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
-    default: module.OpeningDynamicMeta,
+    default: module.CharacterDynamicMeta,
   })),
 );
 const GraphDynamicMeta = lazy(() =>
@@ -307,11 +307,11 @@ export const agentSelfLearningRouteMeta = routeMeta({
   titleKey: 'navigation.selfLearning',
 });
 
-export const agentOpeningRouteMeta = routeMeta({
-  DynamicMeta: OpeningDynamicMeta,
-  icon: MessageSquareHeartIcon,
+export const agentCharacterRouteMeta = routeMeta({
+  DynamicMeta: CharacterDynamicMeta,
+  icon: IdCardIcon,
   Skeleton: createSurfaceSkeleton('form'),
-  titleKey: 'navigation.opening',
+  titleKey: 'navigation.character',
 });
 
 export const agentGraphRouteMeta = routeMeta({

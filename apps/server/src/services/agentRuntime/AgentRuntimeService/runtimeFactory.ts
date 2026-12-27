@@ -3,6 +3,7 @@ import {
   AgentRuntime,
   findInMessages,
   GeneralChatAgent,
+  getRunIdentity,
   resolveRunRootAgentId,
 } from '@lobechat/agent-runtime';
 import { LocalSystemIdentifier } from '@lobechat/builtin-tool-local-system';
@@ -216,6 +217,29 @@ export async function getLlmExecutor(
 }
 
 /**
+ * The run's context window: the one the user set on their own model row (custom
+ * models exist only there), then the model card's. Undefined when neither names
+ * one, which leaves the default to the token counter.
+ */
+const resolveContextWindowTokens = async (
+  config: AgentState['modelRuntimeConfig'],
+): Promise<number | undefined> => {
+  if (!config?.model || !config.provider) return undefined;
+
+  const facts = config.modelFacts;
+  if (facts?.model === config.model && facts.provider === config.provider) {
+    const userWindow = facts.userModelRow?.contextWindowTokens;
+    if (userWindow && userWindow > 0) return userWindow;
+  }
+
+  return getModelPropertyWithFallback<number | undefined>(
+    config.model,
+    'contextWindowTokens',
+    config.provider,
+  );
+};
+
+/**
  * Create Agent Runtime instance
  */
 export async function createAgentRuntime(
@@ -249,14 +273,7 @@ export async function createAgentRuntime(
 ) {
   const state = agentState as AgentState | undefined;
   const modelRuntimeConfig = state?.modelRuntimeConfig;
-  const contextWindowTokens =
-    modelRuntimeConfig?.model && modelRuntimeConfig?.provider
-      ? await getModelPropertyWithFallback<number | undefined>(
-          modelRuntimeConfig.model,
-          'contextWindowTokens',
-          modelRuntimeConfig.provider,
-        )
-      : undefined;
+  const contextWindowTokens = await resolveContextWindowTokens(modelRuntimeConfig);
 
   const world = state?.world;
   const origin = state?.origin;
@@ -343,6 +360,7 @@ export async function createAgentRuntime(
     messageModel: deps.messageModel,
     modelRuntimeConfig,
     operationId,
+    run: state && getRunIdentity(state),
     scheduleShellExpiry: deps.queueService
       ? async ({ delayMs, operationId: expiryOperationId, toolCallId, toolMessageId }) => {
           await deps.queueService!.scheduleMessage({

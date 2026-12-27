@@ -157,6 +157,36 @@ describe('compressContext executor', () => {
     expect(result.nextContext?.payload).toMatchObject({ parentMessageId: 'visible-answer' });
   });
 
+  it('keeps a prompt that is not stored between the summary and the kept steps', async () => {
+    const prompt = { content: 'do the task', role: 'user' };
+    const history = [
+      { content: 'x '.repeat(200), id: 'q1', role: 'user' },
+      { content: 'x '.repeat(200), id: 'a1', role: 'assistant' },
+    ];
+    const step = { content: '', id: 's1', role: 'assistant', tool_calls: [{ id: 'c1' }] };
+    const toolResult = { content: 'ok', id: 't1', role: 'tool', tool_call_id: 'c1' };
+    const steer = { content: 'also this', id: 'steer', role: 'user' };
+    const rows = [{ ...step, tool_calls: undefined, tools: [{ id: 'c1' }] }, toolResult, steer];
+    messagesQuery.mockResolvedValue([...history, ...rows]);
+    compressionFinalizeGroup.mockResolvedValue({
+      messages: [{ content: 'summary', id: 'group-123', role: 'compressedGroup' }, ...rows],
+    });
+    const state = createState({ messages: [...history, prompt, step, toolResult, steer] });
+    const instruction = createInstruction(state.messages);
+    instruction.payload.keepRecentTokens = 100;
+
+    const result = await compressContext(host)(instruction, state);
+
+    expect(compressionCreateGroup.mock.calls[0][0].messageIds).toEqual(['q1', 'a1']);
+    expect(result.newState.messages).toEqual([
+      { content: 'summary', id: 'group-123', role: 'compressedGroup' },
+      prompt,
+      step,
+      toolResult,
+      steer,
+    ]);
+  });
+
   it('leaves inherited parent-thread history intact while compacting a child thread', async () => {
     const history = [
       { id: 'ancestor', role: 'user', content: 'main conversation', threadId: null },
@@ -209,6 +239,36 @@ describe('compressContext executor', () => {
     expect(compressionRollbackGroup).toHaveBeenCalledWith(
       expect.objectContaining({ messageGroupId: 'group-123' }),
     );
+  });
+
+  it.each([
+    ['completed', 'summary', 'compression_complete'],
+    ['failed', '', 'compression_error'],
+  ])('records how long a %s compression held the run', async (_label, content, type) => {
+    vi.useFakeTimers({ now: 0 });
+    try {
+      const history = [{ content: 'keep me', id: 'history', role: 'user' }];
+      messagesQuery.mockResolvedValue(history);
+      compressionCreateGroup.mockResolvedValue({
+        messageGroupId: 'group-123',
+        messagesToSummarize: history,
+      });
+      llmStream.mockImplementation(async () => {
+        vi.setSystemTime(88_000);
+        return { content };
+      });
+      const state = createState({
+        messages: history,
+        usage: { ...createUsage(), compression: { count: 1, totalTimeMs: 2000 } },
+      });
+
+      const result = await compressContext(host)(createInstruction(state.messages), state);
+
+      expect(result.events).toEqual([expect.objectContaining({ durationMs: 88_000, type })]);
+      expect(result.newState.usage.compression).toEqual({ count: 2, totalTimeMs: 90_000 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('compresses db messages and preserves a trailing user follow-up outside the group', async () => {
@@ -311,6 +371,7 @@ describe('compressContext executor', () => {
     expect((result.nextContext?.payload as any).compressedMessages).toBeUndefined();
     expect((result.nextContext?.payload as any).parentMessageId).toBeUndefined();
     expect(result.events).toContainEqual({
+      durationMs: expect.any(Number),
       groupId: 'group-123',
       model: 'gpt-4',
       parentMessageId: undefined,

@@ -33,6 +33,7 @@ import { MessageWriteMutations } from './write';
 export class MessageModel {
   findById: MessageLookupQueries['findById'];
   findReasoningByIds: MessageLookupQueries['findReasoningByIds'];
+  findReadableGuestRunMessageIds: MessageLookupQueries['findReadableGuestRunMessageIds'];
   findShareVisitorMessageIds: MessageLookupQueries['findShareVisitorMessageIds'];
   findByClientId: MessageLookupQueries['findByClientId'];
   findLatestAssistantMessageByThread: MessageLookupQueries['findLatestAssistantMessageByThread'];
@@ -161,6 +162,7 @@ export class MessageModel {
 
     this.findById = lookups.findById;
     this.findReasoningByIds = lookups.findReasoningByIds;
+    this.findReadableGuestRunMessageIds = lookups.findReadableGuestRunMessageIds;
     this.findShareVisitorMessageIds = lookups.findShareVisitorMessageIds;
     this.findByClientId = lookups.findByClientId;
     this.findLatestAssistantMessageByThread = lookups.findLatestAssistantMessageByThread;

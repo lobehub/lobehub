@@ -15,7 +15,7 @@ const MAX_EVENT_ID = 200;
 const SENSITIVE_HEADER =
   /auth|token|signature|secret|key|cookie|forwarded|session|csrf|(^|-)ip(-|$)/i;
 const INFRA_HEADER =
-  /^x-(vercel|amz|middleware|nextjs|real|cloud|cf|envoy|b3|datadog|request-start)/i;
+  /^x-(vercel|amz|middleware|nextjs|real|cloud|cf|envoy|b3|datadog|request-start|lobehub-)/i;
 export const pickHeaders = (headers: Headers): Record<string, string> => {
   const picked: Record<string, string> = {};
   for (const [name, value] of headers) {

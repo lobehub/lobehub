@@ -938,7 +938,7 @@ export const createGatewayEventHandler = (
 
           await Promise.all([
             maybeRefresh,
-            dispatchOnAfterCall(data, context.topicId ?? undefined).catch(console.error),
+            dispatchOnAfterCall(data, context).catch(console.error),
           ]);
           // Message-backed summaries refresh with the normal tool payload. Lazy
           // Work views settle once at runtime-end when a mutating tool was seen.

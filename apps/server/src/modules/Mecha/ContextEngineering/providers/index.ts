@@ -110,7 +110,11 @@ export const createServerContextFactProviders = ({
   const readRunTopic = () => {
     if (!runTopicPromise) {
       runTopicPromise = runTopicId
-        ? new TopicModel(db, userId, ctx.workspaceId).findById(runTopicId)
+        ? // Authorized when the run started, and tagged with its asker when the run answers someone
+          // else as the agent's owner.
+          new TopicModel(db, userId, ctx.workspaceId, undefined, {
+            includeShareVisitor: true,
+          }).findById(runTopicId)
         : Promise.resolve(undefined);
     }
     return runTopicPromise;
@@ -218,6 +222,7 @@ export const createServerContextFactProviders = ({
         historySummary: topic.historySummary,
         id: topic.id,
         senderId: topic.senderId,
+        summarizedAt: topic.metadata?.autoSummary?.summarizedAt,
         title: topic.title,
       };
     },
@@ -548,6 +553,7 @@ export const createServerContextFactProviders = ({
       );
       return messages.map((message) => ({
         content: typeof message.content === 'string' ? message.content : '',
+        createdAt: message.createdAt,
         role: message.role,
       }));
     },

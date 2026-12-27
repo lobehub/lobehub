@@ -10,6 +10,7 @@ packages:
   - '../../packages/eval-rubric'
   - '../../packages/electron-server-ipc'
   - '../../packages/electron-client-ipc'
+  - '../../packages/electron-mac-keychain'
   - '../../packages/electron-mac-notifications'
   - '../../packages/electron-mac-stream'
   - '../../packages/electron-mac-permission-guide'

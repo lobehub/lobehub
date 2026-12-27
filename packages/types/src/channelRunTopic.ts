@@ -19,8 +19,8 @@ export interface ChannelRunTopic {
   createdAt: Date;
   /**
    * The run executed as the Agent's owner for someone who may not use the Agent themselves (a
-   * shared Agent's requester). It is that person's conversation: the owner sees it listed, but
-   * cannot open or continue it.
+   * shared Agent's requester). It is that person's conversation: the owner opens and reads it, but
+   * cannot write to it.
    */
   forGuest?: boolean;
   id: string;

@@ -37,8 +37,10 @@ export type ChatCompletionCreateParamsWithPromptCacheKey = Omit<
   OpenAI.ChatCompletionCreateParamsNonStreaming,
   'reasoning_effort'
 > &
-  Pick<OpenAIExtraParams, 'prompt_cache_key'> &
-  Pick<GenerateObjectPayload, 'reasoning_effort'>;
+  Pick<OpenAIExtraParams, 'prompt_cache_key'> & {
+    /** `no_think` is how Hy models spell `none` (`toWireReasoningEffort`). */
+    reasoning_effort?: GenerateObjectPayload['reasoning_effort'] | 'no_think';
+  };
 export type ResponseCreateParamsWithPromptCacheKey = (
   OpenAI.Responses.ResponseCreateParamsStreaming | OpenAI.Responses.ResponseCreateParams
 ) &

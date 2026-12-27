@@ -115,6 +115,17 @@ export class SkillAuthoringRuntime {
     return context?.agentId || undefined;
   }
 
+  /** Both texts of a version are asked for at once, so a write is repeated at most once. */
+  private missingVersionText(args: { note?: string; summary?: string }) {
+    const missing = [
+      !isFilled(args.summary) &&
+        'summary: one plain sentence for the user on what the skill does differently (the version history shows it)',
+      !isFilled(args.note) &&
+        'note: one line on why this version exists, for the run that changes the skill next',
+    ].filter(Boolean);
+    return missing.length > 0 ? this.invalidResult(`Pass ${missing.join('; ')}.`) : undefined;
+  }
+
   private origin(agentId: string, context?: SkillAuthoringContext): SkillVersionOrigin {
     return {
       agentId,
@@ -223,7 +234,10 @@ export class SkillAuthoringRuntime {
       if (skill.versions.length > 0)
         lines.push(
           '<versions>',
-          ...skill.versions.map((item) => `v${item.version}${item.note ? `: ${item.note}` : ''}`),
+          ...skill.versions.map(
+            (item) =>
+              `v${item.version}${item.note || item.summary ? `: ${item.note || item.summary}` : ''}`,
+          ),
           '</versions>',
         );
       lines.push('</skill>', `To change it, call updateSkill with baseVersion ${skill.version}.`);
@@ -249,20 +263,19 @@ export class SkillAuthoringRuntime {
         `Pass ${missing.join(', ')}: createSkill needs name, description and body (the SKILL.md instructions) in the same call.`,
       );
 
-    const note = isFilled(args.note) ? args.note.trim() : undefined;
-    if (!note)
-      return this.invalidResult(
-        'Pass note: one line on why this version exists (required; it is what the version history shows).',
-      );
+    const missingText = this.missingVersionText(args);
+    if (missingText) return missingText;
 
     try {
       const skill = await this.service.createSkill({
         ...args,
         agentId,
-        note,
+        note: args.note.trim(),
         origin: this.origin(agentId, context),
+        summary: args.summary?.trim(),
       });
       const state: AgentSkillWriteState = {
+        agentId,
         files: skill.files,
         id: skill.id,
         name: skill.name,
@@ -289,20 +302,19 @@ export class SkillAuthoringRuntime {
     if (!this.hasTarget(args ?? {}))
       return this.invalidResult('Pass the name or id of the skill to update.');
 
-    const note = isFilled(args.note) ? args.note.trim() : undefined;
-    if (!note)
-      return this.invalidResult(
-        'Pass note: one line on why this version exists (required; it is what the version history shows).',
-      );
+    const missingText = this.missingVersionText(args);
+    if (missingText) return missingText;
 
     try {
       const skill = await this.service.updateSkill({
         ...args,
         agentId,
-        note,
+        note: args.note.trim(),
         origin: this.origin(agentId, context),
+        summary: args.summary?.trim(),
       });
       const state: AgentSkillWriteState = {
+        agentId,
         files: skill.files,
         id: skill.id,
         name: skill.name,

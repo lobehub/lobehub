@@ -24,6 +24,8 @@ export type FileTransferFailure =
   | 'folder'
   | 'not_allowed'
   | 'outdated'
+  /** Bigger than the plan lets the relay carry; `message` is that limit in bytes. */
+  | 'too_large_for_relay'
   | 'unreadable'
   | 'write_failed';
 

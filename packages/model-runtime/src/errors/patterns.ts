@@ -186,6 +186,71 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
   },
   {
     code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('prepayment credits are depleted', { caseInsensitive: true }),
+    note: 'Google AI Studio prepaid project credits exhausted',
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('requires billing to be enabled', { caseInsensitive: true }),
+    note: 'Google AI Studio project has no billing account',
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('billing is not enabled', { caseInsensitive: true }),
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('monthly spending cap', { caseInsensitive: true }),
+    note: 'Google AI Studio project spend cap',
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('monthly spending limit', { caseInsensitive: true }),
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('monthly usage limit', { caseInsensitive: true }),
+    note: 'Ollama Cloud monthly usage cap',
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('credit balance is running low', { caseInsensitive: true }),
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('usage credits', { caseInsensitive: true }),
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('token quota exceeded', { caseInsensitive: true }),
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: {
+      kind: 'regex',
+      value:
+        /^(?!.*(?:per[ -]?minute|\bTPM\b|\b(?:context|input|max|maximum|output)\b)).*token limit reached/is,
+    },
+    note: 'account token allowance; per-minute, context and output caps are not billing failures',
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('usage limit has been reached', { caseInsensitive: true }),
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('daily usage limit exceeded', { caseInsensitive: true }),
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('Subscription weekly limit is exhausted', { caseInsensitive: true }),
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
+    match: sub('您的Pro 模型配额已用尽'),
+  },
+  {
+    code: AgentRuntimeErrorType.InsufficientQuota,
     match: sub('exceeded your current quota', { caseInsensitive: true }),
   },
   {
@@ -699,6 +764,16 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
       caseInsensitive: true,
     }),
     note: 'OpenAI-compatible remote media fetch timed out before inference.',
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadTimeout,
+    match: sub('Failed to download image from http', { caseInsensitive: true }),
+    note: 'DeepSeek: ".messages[N].content[M]: Failed to download image from <url>".',
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadTimeout,
+    match: { kind: 'regex', value: /HTTPS URL\b.*\bdata:image\b/i },
+    note: 'Relays that refuse the image URL and ask for a safe HTTPS URL or a small data:image payload.',
   },
 
   // ─────────────────────────────────────────────────────────────────────────

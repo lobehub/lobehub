@@ -117,7 +117,7 @@ exports[`settingsSelectors > currentSystemAgent > should merge DEFAULT_SYSTEM_AG
     "provider": "lobebase",
   },
   "topicAutoSummary": {
-    "enabled": false,
+    "enabled": true,
     "model": "deepseek-flash",
     "provider": "lobebase",
   },

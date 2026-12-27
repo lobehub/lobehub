@@ -1,4 +1,5 @@
 import type { AgentShareToolGrant } from './agent/share';
+import type { VisitorFenceGrant } from './visitorFence';
 
 /** Request-scoped pricing inputs resolved before model execution. */
 export interface ModelPricingContext {
@@ -164,6 +165,13 @@ export interface AgentShareVisitorContext {
    * already enforces.
    */
   toolGrants?: AgentShareToolGrant[];
+  /**
+   * Set when {@link canUseDevice} means a managed cloud device: the visitor
+   * works there behind a fence of their own, in their own directory. Without it
+   * a visitor's run is refused on a managed device, so a grant given for the
+   * owner's own computer never opens a cloud machine.
+   */
+  visitorFence?: VisitorFenceGrant;
   /** Server-resolved scope for visitor-funded work. Absence keeps creator funding. */
   visitorScope?: { provider: string; workspaceId: string | null };
   /** The visitor's user id, under which the run's spend is attributed. */

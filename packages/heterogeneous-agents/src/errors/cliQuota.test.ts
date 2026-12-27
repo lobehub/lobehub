@@ -30,6 +30,9 @@ describe('classifyCliQuotaMessage', () => {
     expect(
       classifyCliQuotaMessage("You've hit your session limit · resets 6:30pm (Asia/Shanghai)"),
     ).toEqual({ kind: 'usage_limit', rateLimitType: 'five_hour' });
+    expect(
+      classifyCliQuotaMessage("You've hit your 5-hour limit · resets 2026-12-26T20:00:00Z"),
+    ).toEqual({ kind: 'usage_limit', rateLimitType: 'five_hour' });
     expect(classifyCliQuotaMessage("You've hit your weekly limit · resets Jul 3 at 1pm")).toEqual({
       kind: 'usage_limit',
       rateLimitType: 'seven_day',

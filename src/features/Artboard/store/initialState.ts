@@ -19,6 +19,8 @@ export interface ArtboardState {
   outlineOpen: boolean;
   pageByBoard: Record<string, string>;
   pageId: string | null;
+  /** A board a link asked for, waiting until its artboard is open and loaded. */
+  requested: { artboardId: string; boardId: string } | null;
   selected: string | null;
   tool: BoardTool;
   verifyOpen: boolean;
@@ -38,6 +40,7 @@ export const initialState: ArtboardState = {
   outlineOpen: false,
   pageByBoard: {},
   pageId: null,
+  requested: null,
   selected: null,
   tool: 'select',
   verifyOpen: true,

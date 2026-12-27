@@ -1,9 +1,12 @@
 import { BUILTIN_AGENT_SLUGS } from '@lobechat/builtin-agents';
 import { INBOX_SESSION_ID, isHeterogeneousAgentModelId } from '@lobechat/const';
 import {
+  type AgentPluginEntry,
   applyHeteroEnvRemovals,
   applyWorkingDirByDevicePatch,
+  getLibrarySkillMode,
   isPlatformAgentSlug,
+  parsePluginEntry,
 } from '@lobechat/types';
 import { toRecord } from '@lobechat/utils/object';
 import { TRPCError } from '@trpc/server';
@@ -26,6 +29,7 @@ import { sanitizeAgentApiConfig } from '../../utils/sanitizeAgentApiConfig';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { RESERVED_AGENT_SLUGS } from './constants';
 import { type AgentModelContext } from './context';
+import { findSkillsMovedToAgent } from './plugins';
 
 /**
  * Fields the Agent Builder's own row (`slug = BUILTIN_AGENT_SLUGS.agentBuilder`) must never
@@ -492,18 +496,37 @@ export const updateConfig = async (
   if (!Object.values(updateData).some((value) => value !== undefined)) return;
 
   const where = and(eq(agents.id, agentId), ctx.ownership());
-  const written = pinPrivate
-    ? await ctx.db.transaction(async (tx) => {
-        const [locked] = await tx
-          .select({ visibility: agents.visibility })
-          .from(agents)
-          .where(where)
-          .for('update');
-        if (!locked) return;
-        if (locked.visibility !== 'private') throw agentPublishedConcurrentlyError();
-        return writeAgent(tx, where, updateData);
-      })
-    : await writeAgent(ctx.db, where, updateData);
+  // What this write turns on. A client that loaded the agent earlier may name a
+  // skill that has since become another agent's own; that entry is left out.
+  const stored = (agent.plugins ?? undefined) as AgentPluginEntry[] | undefined;
+  const plugins = (updateData.plugins ?? []) as AgentPluginEntry[];
+  const turnedOn = plugins
+    .map((entry) => parsePluginEntry(entry).identifier)
+    .filter(
+      (identifier) =>
+        getLibrarySkillMode(plugins, identifier) !== 'disabled' &&
+        getLibrarySkillMode(stored, identifier) === 'disabled',
+    );
+  const written =
+    pinPrivate || turnedOn.length > 0
+      ? await ctx.db.transaction(async (tx) => {
+          // Before the agent row, in the order the move takes the same locks.
+          const moved = await findSkillsMovedToAgent(ctx, tx, turnedOn);
+          if (moved.length > 0)
+            updateData.plugins = plugins.filter(
+              (entry) => !moved.includes(parsePluginEntry(entry).identifier),
+            ) as typeof updateData.plugins;
+          if (!pinPrivate) return writeAgent(tx, where, updateData);
+          const [locked] = await tx
+            .select({ visibility: agents.visibility })
+            .from(agents)
+            .where(where)
+            .for('update');
+          if (!locked) return;
+          if (locked.visibility !== 'private') throw agentPublishedConcurrentlyError();
+          return writeAgent(tx, where, updateData);
+        })
+      : await writeAgent(ctx.db, where, updateData);
   if (!written) return;
 
   await notifyRename(ctx.db, agentId, written.previous, updateData);

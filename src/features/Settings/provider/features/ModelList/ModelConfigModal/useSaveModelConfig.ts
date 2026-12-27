@@ -44,7 +44,7 @@ export const useSaveModelConfig = (
           await updateAiModelsConfig(id, provider, data);
       }
 
-      const preserveThinking = pickPreserveThinkingChange(values);
+      const preserveThinking = pickPreserveThinkingChange(values, { model: id, provider });
       // The modal shows the failure itself, so the store must not toast it as well.
       if (preserveThinking !== undefined)
         await updateModelReasoningConfig(id, provider, { preserveThinking }, { silent: true });

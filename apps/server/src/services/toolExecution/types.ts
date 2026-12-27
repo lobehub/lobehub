@@ -279,6 +279,11 @@ export interface ToolExecutionContext {
    */
   agentVisibility?: 'private' | 'public' | null;
   /**
+   * A private agent runs as its owner for a colleague who asked it in a Channel. Shell commands
+   * then get none of the owner's sign-ins (`lh`, `lark-cli`), which reach their whole account.
+   */
+  answersSomeoneElse?: boolean;
+  /**
    * The assistant message that carries this tool call (the runtime's
    * `payload.parentMessageId`). Distinct from `messageId`, which is the source
    * *user* message. Tools that need to anchor back to the exact tool-call turn
@@ -518,6 +523,13 @@ export interface ToolExecutionResult {
    * tool_result. Mirrors the client-tool pause path.
    */
   deferred?: boolean;
+  /**
+   * Wall time the tool took on the DEVICE, by the device's own clock, when the
+   * call was dispatched to one. Paired with the server-observed
+   * `executionTime`, the difference is pure dispatch overhead — the number that
+   * decides whether moving the agent loop onto the device is worth it.
+   */
+  deviceExecutionTime?: number;
   error?: any;
   /** Structured unavailable-device context preserved through the runtime error envelope. */
   errorData?: DeviceUnavailableErrorData;
@@ -546,13 +558,6 @@ export interface ToolExecutionResult {
 }
 
 export interface ToolExecutionResultResponse extends ToolExecutionResult {
-  /**
-   * Wall time the tool took on the DEVICE, by the device's own clock, when the
-   * call was dispatched to one. Paired with the server-observed
-   * `executionTime`, the difference is pure dispatch overhead — the number that
-   * decides whether moving the agent loop onto the device is worth it.
-   */
-  deviceExecutionTime?: number;
   executionTime: number;
 }
 

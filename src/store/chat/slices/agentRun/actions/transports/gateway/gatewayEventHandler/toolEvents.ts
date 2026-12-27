@@ -3,7 +3,7 @@ import type {
   ToolStartData,
   ToolStateChunkData,
 } from '@lobechat/agent-gateway-client';
-import type { BuiltinToolResult } from '@lobechat/types';
+import type { BuiltinToolResult, ConversationContext } from '@lobechat/types';
 import { isRecord, pickNonEmptyString } from '@lobechat/utils/object';
 
 // Lazy-loaded to break the import cycle:
@@ -148,7 +148,7 @@ export const unwrapToolPayload = (raw: unknown): ChatToolPayloadLike | undefined
  */
 export const dispatchOnAfterCall = async (
   data: ToolEndData | undefined,
-  topicId?: string,
+  { agentId, topicId }: Pick<ConversationContext, 'agentId' | 'topicId'>,
 ): Promise<void> => {
   const identity = readToolPayload(unwrapToolPayload(data?.payload));
   if (!identity) return;
@@ -161,11 +161,11 @@ export const dispatchOnAfterCall = async (
 
   await executor.onAfterCall({
     ...identity,
-    // Gateway/hetero tool_end events carry the terminal outcome beside
-    // `result`, while client-tool results already include `result.success`.
-    // Normalize both shapes so hook-only heterogeneous executors do not treat
-    // a successful shell command as failed and skip git/worktree side effects.
+    agentId,
+    // Gateway/hetero tool_end events carry the outcome beside `result`; client-tool
+    // results include `result.success`. Normalize both, so hook-only heterogeneous
+    // executors do not take a successful shell command as failed and skip its effects.
     result: { ...result, success: result.success ?? data?.isSuccess },
-    topicId,
+    topicId: topicId ?? undefined,
   });
 };

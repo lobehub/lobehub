@@ -1,4 +1,8 @@
-import { type AgentState, type SandboxContextSnapshot } from '@lobechat/agent-runtime';
+import {
+  type AgentState,
+  type RunIdentity,
+  type SandboxContextSnapshot,
+} from '@lobechat/agent-runtime';
 import type { SkillIndexSnapshot } from '@lobechat/context-engine';
 import type { AgentDocumentIndexSnapshot } from '@lobechat/context-engine/agent-document';
 import {
@@ -116,6 +120,8 @@ export interface RuntimeExecutorContext {
     >,
   ) => Promise<boolean>;
   operationId: string;
+  /** Which rows of the topic this run wrote, so it reads its own branch back. */
+  run?: RunIdentity;
   /**
    * Register the one-shot deadline for a parked shell command.
    *

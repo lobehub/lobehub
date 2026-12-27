@@ -5,6 +5,7 @@ import {
   selectEnableExpertise,
   selectExpertise,
 } from '@lobechat/agent-runtime';
+import { ChannelIdentifier } from '@lobechat/const';
 import {
   cacheEconomicsForProvider,
   contextReplayMessageIds,
@@ -47,6 +48,7 @@ import type { PhaseTimer } from '@/server/utils/phaseTimer';
 
 import type { RuntimePromptContext } from '../context';
 import { attachedFiles, listHiddenAttachments } from './attachedFiles';
+import { channelProgressReminder } from './channelProgressReminder';
 import {
   resolveServerCallLlmContextHints,
   type ServerCallLlmContextHints,
@@ -126,8 +128,11 @@ const resolveAdditionalContexts = async (
 
 const withTail = (
   contexts: Awaited<ReturnType<typeof resolveAdditionalContexts>>,
-  tail: RuntimeAdditionalContextFragment | undefined,
-) => (tail ? [...(contexts ?? []), tail] : contexts);
+  ...tail: (RuntimeAdditionalContextFragment | undefined)[]
+) => {
+  const present = tail.filter((fragment) => fragment !== undefined);
+  return present.length > 0 ? [...(contexts ?? []), ...present] : contexts;
+};
 
 export const buildServerCallLlmContext = async ({
   contextReplay,
@@ -286,7 +291,7 @@ export const buildServerCallLlmContext = async ({
         workspaceId: ctx.workspaceId,
         agentId: agentId!,
         topicId,
-        includeShareVisitor: !!ctx.agentShareVisitor,
+        includeShareVisitor: true,
         isolatedVisitorUserId,
         ...(runTopicLoader && { topic: runTopicLoader }),
       })));
@@ -351,11 +356,22 @@ export const buildServerCallLlmContext = async ({
     additionalContexts: withTail(
       await resolveAdditionalContexts(operationId, state, llmPayload),
       sandboxOutcome.tail,
+      state.origin?.trigger === 'channel' && !state.origin.lineage?.isSubAgent && !state.forceFinish
+        ? channelProgressReminder({
+            manifest: resolved.promptManifestMap[ChannelIdentifier],
+            messages: messagesForContext,
+            startedAt: state.createdAt,
+          })
+        : undefined,
     ),
     attachmentPreviewFileIds: llmPayload.attachmentPreviewFileIds,
     // Identity lives on the agent row, not in the prompt text — inject it so
     // the model introduces itself by the user-given name.
-    agentIdentity: { name: agentConfig.name ?? undefined, title: agentConfig.title ?? undefined },
+    agentIdentity: {
+      name: agentConfig.name ?? undefined,
+      speakingStyle: agentConfig.chatConfig?.speakingStyle,
+      title: agentConfig.title ?? undefined,
+    },
     ...factsInput(facts, state),
     agentGroup: state.world?.group,
     userTimezone: state.world?.userTimezone,

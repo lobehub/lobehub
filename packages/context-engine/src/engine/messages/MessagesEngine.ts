@@ -386,10 +386,11 @@ export class MessagesEngine {
       new ProjectInstructionsInjector({ instructions: projectInstructions }),
       // Agent identity (name/title) — lets the model answer "who are you?"
       // with the user-given name. Group chat establishes identity through
-      // GroupContextInjector instead, so it is suppressed there.
+      // GroupContextInjector instead, so only the speaking style is kept there.
       new AgentIdentityInjector({
-        enabled: !isGroupContextEnabled,
-        identity: agentIdentity,
+        identity: isGroupContextEnabled
+          ? { speakingStyle: agentIdentity?.speakingStyle }
+          : agentIdentity,
       }),
       // The agent's own accounts + inbox, as first-class state. Injected right
       // after the person's identity because it refines "who am I" with "and I

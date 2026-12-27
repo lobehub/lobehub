@@ -35,7 +35,7 @@ interface BoardNodeProps {
 
 const BoardNode = ({ board: item, k, live }: BoardNodeProps) => {
   const board = useBoard();
-  const { journey, onPick } = useBoardCapabilities();
+  const { journey, onBoardContextMenu, onPick } = useBoardCapabilities();
   const s = useArtboardStore((st) => ({
     compare: st.compare,
     flash: st.flash.includes(item.id),
@@ -68,6 +68,7 @@ const BoardNode = ({ board: item, k, live }: BoardNodeProps) => {
         top: rect.y,
         width: rect.w,
       })}
+      onContextMenu={onBoardContextMenu && ((e) => onBoardContextMenu(e, item))}
       onClick={(e) => {
         e.stopPropagation();
         artboardActions.select(item.id);

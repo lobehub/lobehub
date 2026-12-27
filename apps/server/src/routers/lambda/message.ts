@@ -41,6 +41,7 @@ import {
   assertCanViewTopicTargets,
 } from './_helpers/conversationResourceGuard';
 import { getMessagesPageSizeSchema } from './_helpers/getMessagesPageSize';
+import { guestRunMessageModel, guestRunMessages } from './_helpers/guestRunReader';
 import { assertLegacyMessageTargets } from './_helpers/legacyTurnGuard';
 import {
   assertCanViewMessageFilters,
@@ -55,6 +56,11 @@ import {
 } from './_helpers/shareVisitorTargetGuard';
 import { readTopicPreviews, topicPreviewsInputSchema } from './_helpers/topicPreviews';
 import { basicContextSchema } from './_schema/context';
+import {
+  clientMetadataSchema,
+  heterogeneousToolStateSnapshotSchema,
+  messageBatchOperationSchema,
+} from './_schema/messageMutation';
 
 const { logTiming, runTimedStage } = createTimingHelpers('lobe-server:chat:lobehub:timing');
 
@@ -112,34 +118,6 @@ const messageAnalyticsSchema = z.object({
   startDate: z.string().optional(),
   topicId: z.string().optional(),
 });
-
-const heterogeneousToolStateSnapshotSchema = z.object({
-  operationId: z.string().min(1),
-  snapshotSeq: z.number().int().positive(),
-});
-
-const messageBatchOperationSchema = z.discriminatedUnion('type', [
-  z.object({
-    message: CreateNewMessageParamsSchema,
-    type: z.literal('createMessage'),
-  }),
-  z.object({
-    id: z.string(),
-    type: z.literal('updateMessage'),
-    value: UpdateMessageParamsSchema,
-  }),
-  z.object({
-    id: z.string(),
-    type: z.literal('updateToolMessage'),
-    value: z.object({
-      content: z.string().optional(),
-      heterogeneousToolState: heterogeneousToolStateSnapshotSchema.optional(),
-      metadata: z.object({}).passthrough().optional(),
-      pluginError: z.any().optional(),
-      pluginState: z.record(z.string(), z.any()).optional(),
-    }),
-  }),
-]);
 
 export const messageRouter = router({
   assertToolDispatch: messageProcedure
@@ -473,7 +451,15 @@ export const messageRouter = router({
     .query(async ({ input, ctx }) => {
       await assertCanViewMessageTargets(guardCtx(ctx), input.messageIds);
 
-      return ctx.messageService.getToolResultPayloads(input.messageIds);
+      const payloads = await ctx.messageService.getToolResultPayloads(input.messageIds);
+      const missing = input.messageIds.filter((id) => !payloads[id]);
+      const guest = missing.length > 0 ? await guestRunMessages(ctx, missing) : undefined;
+      if (!guest) return payloads;
+
+      return {
+        ...payloads,
+        ...(await guest.messageService.getToolResultPayloads(guest.messageIds)),
+      };
     }),
 
   /**
@@ -486,7 +472,12 @@ export const messageRouter = router({
     .query(async ({ input, ctx }) => {
       await assertCanViewMessageTargets(guardCtx(ctx), input.messageIds);
 
-      return ctx.messageModel.findReasoningByIds(input.messageIds);
+      const reasonings = await ctx.messageModel.findReasoningByIds(input.messageIds);
+      const missing = input.messageIds.filter((id) => !reasonings[id]);
+      const guest = missing.length > 0 ? await guestRunMessages(ctx, missing) : undefined;
+      if (!guest) return reasonings;
+
+      return { ...reasonings, ...(await guest.messageModel.findReasoningByIds(guest.messageIds)) };
     }),
 
   /**
@@ -546,7 +537,11 @@ export const messageRouter = router({
       // same guard `getMessages` applies before returning the list.
       await assertCanViewMessageTargets(guardCtx(ctx), [input.messageId]);
 
-      return ctx.messageService.getToolResultPayload(input.messageId);
+      const payload = await ctx.messageService.getToolResultPayload(input.messageId);
+      if (payload) return payload;
+
+      const guest = await guestRunMessages(ctx, [input.messageId]);
+      return guest?.messageService.getToolResultPayload(input.messageId);
     }),
 
   getHeatmaps: messageProcedure.query(async ({ ctx }) => {
@@ -661,18 +656,28 @@ export const messageRouter = router({
         wsId,
       );
       await assertCanUseConversationTargets(guardCtx({ ...ctx, userId: ctx.userId }), [resolved]);
-      const messages = await messageModel.query(
-        {
-          ...queryParams,
-          ...resolved,
-          omitOversizedToolContent: projectToolPayloads,
-          omitReasoningContent,
-          viewModelPluginState: projectToolPayloads,
-        },
-        {
-          postProcessUrl: (path, file) => fileService.getFileAccessUrl({ id: file.id, url: path }),
-        },
-      );
+      const read = (model: MessageModel) =>
+        model.query(
+          {
+            ...queryParams,
+            ...resolved,
+            omitOversizedToolContent: projectToolPayloads,
+            omitReasoningContent,
+            viewModelPluginState: projectToolPayloads,
+          },
+          {
+            postProcessUrl: (path, file) =>
+              fileService.getFileAccessUrl({ id: file.id, url: path }),
+          },
+        );
+      let messages = await read(messageModel);
+      if (messages.length === 0 && queryParams.topicId) {
+        const guestModel = await guestRunMessageModel(
+          { ...ctx, userId: ctx.userId },
+          queryParams.topicId,
+        );
+        if (guestModel) messages = await read(guestModel);
+      }
 
       // Only the caller knows whether this list is going to be rendered or fed
       // to a model: a run that executes in the browser assembles its context
@@ -706,10 +711,16 @@ export const messageRouter = router({
     .query(async ({ ctx, input }) => {
       await assertCanUseTopicTargets(guardCtx(ctx), [input.topicId]);
 
-      const page = await ctx.messageModel.queryCompressedGroupMembers(input, {
-        postProcessUrl: (path, file) =>
-          ctx.fileService.getFileAccessUrl({ id: file.id, url: path }),
-      });
+      const read = (model: MessageModel) =>
+        model.queryCompressedGroupMembers(input, {
+          postProcessUrl: (path, file) =>
+            ctx.fileService.getFileAccessUrl({ id: file.id, url: path }),
+        });
+      let page = await read(ctx.messageModel);
+      if (page.messages.length === 0) {
+        const guestModel = await guestRunMessageModel(ctx, input.topicId);
+        if (guestModel) page = await read(guestModel);
+      }
 
       return { ...page, messages: page.messages.map(omitToolWorkRegistration) };
     }),
@@ -1144,7 +1155,7 @@ export const messageRouter = router({
           value: z.object({
             content: z.string().optional(),
             heterogeneousToolState: heterogeneousToolStateSnapshotSchema.optional(),
-            metadata: z.object({}).passthrough().optional(),
+            metadata: clientMetadataSchema.optional(),
             pluginError: z.any().optional(),
             pluginState: z.object({}).passthrough().optional(),
           }),

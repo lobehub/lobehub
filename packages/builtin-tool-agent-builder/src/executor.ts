@@ -12,6 +12,7 @@ import { pickNonEmptyString, toRecord } from '@lobechat/utils/object';
 import { agentService } from '@/services/agent';
 import { discoverService } from '@/services/discover';
 import { getAgentStoreState } from '@/store/agent';
+import { getHomeStoreState } from '@/store/home';
 
 import { normalizeUpdateConfigParams } from './normalizeUpdateConfigParams';
 import type {
@@ -120,7 +121,11 @@ class AgentBuilderExecutor extends BaseExecutor<typeof AgentBuilderApiName> {
     // navigation state. In particular, do not replay updatePrompt through the
     // streaming store: its finalizer persists again and can write to another
     // agent if the user navigates while the tool call is in flight.
-    await getAgentStoreState().internal_refreshAgentConfig(agentId);
+    await Promise.all([
+      getAgentStoreState().internal_refreshAgentConfig(agentId),
+      // It can rename the agent, which the agent lists hold a separate copy of.
+      apiName === AgentBuilderApiName.updateAgentConfig && getHomeStoreState().refreshAgentList(),
+    ]);
   };
 }
 
