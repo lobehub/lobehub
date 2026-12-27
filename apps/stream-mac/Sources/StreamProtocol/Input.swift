@@ -101,6 +101,11 @@ public struct StatsReport: Codable, Equatable, Sendable, Validated {
   public var receivedPackets: Int
   public var t: String
 
+  public init(delayGradientMs: Double, intervalMs: Double, lost: Int, receivedBytes: Int, receivedPackets: Int) {
+    self.delayGradientMs = delayGradientMs; self.intervalMs = intervalMs; self.lost = lost
+    self.receivedBytes = receivedBytes; self.receivedPackets = receivedPackets; t = "rx"
+  }
+
   var isValid: Bool {
     t == "rx" && delayGradientMs.isFinite && intervalMs > 0 && lost >= 0 && receivedBytes >= 0
       && receivedPackets >= 0
