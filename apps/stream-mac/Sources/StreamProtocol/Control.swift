@@ -67,8 +67,12 @@ public enum ControlMessage: Equatable, Sendable {
   }
   public struct WindowTitle: Codable, Equatable, Sendable { public var window: WindowEntry
     public init(window: WindowEntry) { self.window = window } }
-  public struct Windows: Codable, Equatable, Sendable { public var windows: [WindowEntry]
-    public init(windows: [WindowEntry]) { self.windows = windows } }
+  public struct Windows: Codable, Equatable, Sendable {
+    public var windows: [WindowEntry]
+    /// The main display's frame (global points), to place the windows' frames on its picture.
+    public var display: WindowFrame?
+    public init(windows: [WindowEntry], display: WindowFrame? = nil) { self.windows = windows; self.display = display }
+  }
   public struct EncoderReport: Codable, Equatable, Sendable {
     public var bitrate: Int
     public var link: StreamLink?

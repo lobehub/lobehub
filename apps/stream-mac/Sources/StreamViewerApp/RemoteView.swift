@@ -20,6 +20,14 @@ public final class RemoteView: NSView {
   }
   public var localDragBand: CGFloat = 0
   private var pendingDown: NSEvent?
+  /// ⌥⌘ held alone: the outline mode (whole screen) or Put Back (a fusion window).
+  public var onChord: (() -> Void)?
+  private lazy var chord: ChordGate = {
+    let gate = ChordGate()
+    gate.onForward = { [weak self] code, phase in self?.emit(.key(.init(code: code, phase: phase))) }
+    gate.onChord = { [weak self] in self?.onChord?() }
+    return gate
+  }()
 
   private let display = AVSampleBufferDisplayLayer()
   private let builder = SampleBuilder()
@@ -96,6 +104,7 @@ public final class RemoteView: NSView {
 
   private func press(_ event: NSEvent, _ phase: PressPhase) {
     guard let p = point(event) else { return }
+    if phase == .down { chord.pointerPressed() }
     emit(.mouse(.init(button: button(event), phase: phase, x: p.x, y: p.y)))
   }
 
@@ -143,6 +152,7 @@ public final class RemoteView: NSView {
     guard let p = point(event) else { return }
     // Pixels when the device has them (trackpad), lines otherwise, the way a browser reports deltas.
     let scale: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 16
+    chord.pointerPressed()
     emit(.wheel(.init(dx: -event.scrollingDeltaX * scale, dy: -event.scrollingDeltaY * scale, x: p.x, y: p.y)))
   }
 
@@ -166,7 +176,7 @@ public final class RemoteView: NSView {
   private func key(_ event: NSEvent, _ phase: PressPhase) {
     if event.isARepeat, phase == .down { return }
     guard let code = InputMapper.code(forKeyCode: event.keyCode) else { return }
-    emit(.key(.init(code: code, phase: phase)))
+    chord.key(code, phase)
   }
 
   /// A key up AppKit does not deliver while ⌘ is held; the window's event monitor hands it over.

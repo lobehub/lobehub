@@ -46,12 +46,14 @@ public struct WindowEntry: Codable, Equatable, Sendable, Validated {
   public var app: String
   /// The app's bundle id, which names its proxy app; absent from publishers that predate it.
   public var bundleId: String?
+  /// Where it is (global points, y down), for the outline mode; absent from older publishers.
+  public var frame: WindowFrame?
   public var id: Int
   public var title: String
-  public init(app: String, id: Int, title: String, bundleId: String? = nil) {
-    self.app = app; self.id = id; self.title = title; self.bundleId = bundleId
+  public init(app: String, id: Int, title: String, bundleId: String? = nil, frame: WindowFrame? = nil) {
+    self.app = app; self.id = id; self.title = title; self.bundleId = bundleId; self.frame = frame
   }
-  var isValid: Bool { app.within(200) && id > 0 && title.within(500) && (bundleId?.within(255) ?? true) }
+  var isValid: Bool { app.within(200) && id > 0 && title.within(500) && (bundleId?.within(255) ?? true) && (frame?.isValid ?? true) }
 }
 
 public struct SimulatorEntry: Codable, Equatable, Sendable {

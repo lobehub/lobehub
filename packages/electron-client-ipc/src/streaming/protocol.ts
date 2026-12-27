@@ -37,15 +37,6 @@ const androidEntry = z.object({
 });
 export type StreamAndroidEntry = z.infer<typeof androidEntry>;
 
-const windowEntry = z.object({
-  app: z.string().max(200),
-  /** The app's bundle id, which names its proxy app on a native viewer; absent from older publishers. */
-  bundleId: z.string().max(255).optional(),
-  id: z.number().int().positive(),
-  title: z.string().max(500),
-});
-export type StreamWindowEntry = z.infer<typeof windowEntry>;
-
 const points = z.number().finite().min(0).max(8192);
 
 // Multi-window streaming: a viewer that says `windows: true` in hello may stream several windows at
@@ -62,6 +53,17 @@ const windowFrame = z.object({
   y: screenPoints,
 });
 export type StreamWindowFrame = z.infer<typeof windowFrame>;
+
+const windowEntry = z.object({
+  app: z.string().max(200),
+  /** The app's bundle id, which names its proxy app on a native viewer; absent from older publishers. */
+  bundleId: z.string().max(255).optional(),
+  /** Where it is, for the outline mode; absent from older publishers. */
+  frame: windowFrame.optional(),
+  id: z.number().int().positive(),
+  title: z.string().max(500),
+});
+export type StreamWindowEntry = z.infer<typeof windowEntry>;
 
 const windowingSchemas = [
   // viewer → publisher: stream this window too (answered with `window-stream`), stop streaming it,
@@ -234,7 +236,12 @@ const controlSchema = z.discriminatedUnion('type', [
   }),
   z.object({ body: deviceBodySchema, type: z.literal('device-body'), udid: z.string().min(1) }),
   z.object({ type: z.literal('window-title'), window: windowEntry }),
-  z.object({ type: z.literal('windows'), windows: z.array(windowEntry).max(500) }),
+  z.object({
+    /** The main display's frame, for placing the windows' frames on its picture. */
+    display: windowFrame.optional(),
+    type: z.literal('windows'),
+    windows: z.array(windowEntry).max(500),
+  }),
   z.object({
     bitrate: z.number().int().positive(),
     link: streamLinkSchema.optional(),

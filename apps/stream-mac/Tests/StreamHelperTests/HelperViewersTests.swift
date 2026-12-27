@@ -377,6 +377,13 @@ private func windowFrames(_ received: Received, _ windowId: UInt32) -> [ViewerLi
   try await eventually(5) { lists(rb) == 1 }
   try await Task.sleep(for: .milliseconds(300))
   #expect(lists(ra) == 0)
+  // With where each window is and the display they are on, for the outline mode.
+  let list = rb.messages.compactMap { message -> ControlMessage.Windows? in
+    guard message.type == "control", let data = message.message?.data, case let .windows(list)? = StreamProtocol.parseControl(data) else { return nil }
+    return list
+  }.first
+  #expect(list?.display != nil)
+  #expect(list?.windows.first { $0.id == Int(w1) }?.frame != nil)
 
   b.send(ViewerLinkMessage(type: "pop-out", windowId: Int(w1), bundleId: "com.apple.finder", appName: "Finder", name: "Air").frame())
   try await eventually(5) { !popOuts.all.isEmpty }

@@ -445,9 +445,12 @@ public final class DesktopPublisher: @unchecked Sendable {
     }
     do {
       let windows = try LHWindows.list()
+      let display = ScreenCapture.mainDisplayFrame
       session.sendControl(.windows(.init(windows: windows.map {
-        Self.entry(app: $0.app, id: Int($0.windowId), title: $0.title, bundleId: $0.bundleId)
-      })))
+        var entry = Self.entry(app: $0.app, id: Int($0.windowId), title: $0.title, bundleId: $0.bundleId)
+        entry.frame = WindowFrame(x: $0.frame.minX, y: $0.frame.minY, width: $0.frame.width, height: $0.frame.height)
+        return entry
+      }, display: WindowFrame(x: display.minX, y: display.minY, width: display.width, height: display.height))))
     } catch {
       session.sendControl(.windows(.init(windows: [])))
       sendError("windows_unavailable", error.localizedDescription)

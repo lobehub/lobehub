@@ -30,6 +30,24 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
   public var onCloseRemote: (() -> Void)?
   /// ⌘Q: quit the remote app.
   public var onQuit: (() -> Void)?
+  /// ⌥⌘ then Put Back: the window goes back to the other Mac's screen and this one closes.
+  public var onPutBack: (() -> Void)?
+  private lazy var putBack: NSButton = {
+    let button = NSButton(title: String(localized: "Put Back"), target: self, action: #selector(putBackPressed))
+    button.bezelStyle = .rounded
+    button.controlSize = .large
+    button.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(button)
+    button.centerXAnchor.constraint(equalTo: view.centerXAnchor).isActive = true
+    button.centerYAnchor.constraint(equalTo: view.centerYAnchor).isActive = true
+    button.isHidden = true
+    return button
+  }()
+
+  @objc private func putBackPressed() {
+    putBack.isHidden = true
+    onPutBack?()
+  }
   public var onNeedKeyframe: (() -> Void)?
   /// The remote window's last frame (global points, top left), to follow its moves.
   private(set) var remoteFrame: WindowFrame?
@@ -63,6 +81,10 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
     window.minSize = NSSize(width: 160, height: 80)
     view.onInput = { [weak self] in self?.onInput?($0) }
     view.onNeedKeyframe = { [weak self] in self?.onNeedKeyframe?() }
+    view.onChord = { [weak self] in
+      guard let self, self.parent == nil else { return }
+      self.putBack.isHidden.toggle()
+    }
     panel.onCommandKey = { [weak self] key in
       switch key {
       case "w": self?.onCloseRemote?()

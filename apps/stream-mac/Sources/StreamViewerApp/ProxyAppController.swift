@@ -135,6 +135,12 @@ public final class ProxyAppController: NSObject {
     }
     window.onNeedKeyframe = { [link] in link.requestKeyframe(windowId: windowId) }
     window.onQuit = { NSApp.terminate(nil) }
+    window.onPutBack = { [weak self] in
+      guard let self else { return }
+      self.closedHere.insert(windowId)
+      self.send(.closeWindow(.init(windowId: windowId)))
+      self.fusion.removeValue(forKey: windowId)?.close()
+    }
     fusion[windowId] = window
     send(.openWindow(.init(windowId: windowId)))
   }

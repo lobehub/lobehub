@@ -22,6 +22,9 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   private var keyUpMonitor: Any?
   private var unlockShown = false
   private var selectedOnce = false
+  private let outline = OutlineOverlay()
+  private var outlineAsked = false
+  private var showing: StreamSource = .display
   public private(set) var state = "opening"
   public var onEnded: ((String?) -> Void)?
 
@@ -52,6 +55,21 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     view.onInput = { [session] in session.input($0) }
     view.onNeedKeyframe = { [link] in link.requestKeyframe() }
     view.onDropFiles = { [session] urls, point in session.drop(urls, x: point.x, y: point.y) }
+    outline.isHidden = true
+    outline.frame = view.bounds
+    outline.autoresizingMask = [.width, .height]
+    view.addSubview(outline)
+    outline.onDismiss = { [weak self] in self.map { $0.window.makeFirstResponder($0.view) } }
+    outline.onPopOut = { [weak self] entry in
+      guard let self, let bundleId = entry.bundleId else { return }
+      self.link.popOut(windowId: entry.id, bundleId: bundleId, appName: entry.app, macName: self.window.title)
+    }
+    view.onChord = { [weak self] in
+      // The outlines are of the whole screen's windows.
+      guard let self, case .display = self.showing else { return }
+      self.outlineAsked = true
+      self.send(["type": "list-windows"])
+    }
     wire()
   }
 
@@ -125,7 +143,14 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
         window.contentAspectRatio = NSSize(width: selected.width, height: selected.height)
       }
       controls.show(selected: selected.source)
-    case let .windows(list): controls.show(windows: list.windows)
+      showing = selected.source
+    case let .windows(list):
+      controls.show(windows: list.windows)
+      if outlineAsked, let display = list.display {
+        outlineAsked = false
+        let mapper = InputMapper(picture: view.picture, view: view.bounds.size)
+        outline.show(list.windows, display: display, picture: mapper.pictureRect)
+      }
     case let .windowTitle(title): window.subtitle = title.window.title.isEmpty ? title.window.app : title.window.title
     case let .consent(consent):
       if consent.state == .pending { setStatus(String(localized: "Waiting for the person at the other Mac to allow it…")) }
