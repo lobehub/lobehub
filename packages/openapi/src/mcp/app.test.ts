@@ -587,6 +587,37 @@ describe('/mcp tools', () => {
     expect(errorText(refused)).toMatch(/^40[34]/);
   });
 
+  // Regression: the search matched on ownership alone, which both kinds of topic pass.
+  it('leaves share visitor and Channel run messages out of the search', async () => {
+    await serverDB.insert(topics).values([
+      { id: 'tpc_visitor', senderId: 'visitor', userId: OWNER },
+      { id: 'tpc_channel', trigger: 'channel', userId: OWNER },
+    ]);
+    const message = (content: string, topic: string | null, minute: number) => ({
+      content,
+      createdAt: new Date(Date.UTC(2026, 0, 2, 0, minute)),
+      role: 'user' as const,
+      topicId: topic,
+      userId: OWNER,
+    });
+    await serverDB
+      .insert(messages)
+      .values([
+        message('Roadmap note without a topic', null, 0),
+        message('Roadmap question from a visitor', 'tpc_visitor', 1),
+        message('Roadmap request from a Channel', 'tpc_channel', 2),
+      ]);
+    const client = await connect(KEYS.chatOnly);
+    const search = async (limit?: number) => {
+      const hits = await callJson(client, 'search_messages', { keyword: 'roadmap', limit });
+      return hits.data.messages.map((hit: any) => hit.content);
+    };
+
+    expect(await search()).toEqual(['Roadmap note without a topic', 'Plan the roadmap for Q3']);
+    // The newer hidden messages must not use up the limit.
+    expect(await search(1)).toEqual(['Roadmap note without a topic']);
+  });
+
   it('narrows topics to an agent and to a status, and says which are pinned', async () => {
     const topic = (id: string, values: Partial<typeof topics.$inferInsert> = {}) => ({
       agentId,
