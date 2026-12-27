@@ -46,6 +46,10 @@ export interface UpdateRulePatch {
   title?: string;
 }
 
+/** The rule an archived one lives on in: what it was merged into, or its copy in another group. */
+const successorId = (rejectedReason?: string | null) =>
+  /^(?:merged-into|moved-to):(.+)$/.exec(rejectedReason ?? '')?.[1];
+
 /**
  * Cross-table write flows for the reviewer's rules. A versioned edit and a merge each write the
  * lesson row and its edit history together, so they run as one transaction here and compose the
@@ -207,9 +211,15 @@ export class ExpertiseRuleRepository {
    * Folds one rule into another: the counts move to the target, the target gets a `generalize`
    * revision naming what it absorbed and a lineage pointer to read the source's evidence, and the
    * source is retired with a pointer back. Nothing is deleted — the archived source still opens
-   * and still says where it went.
+   * and still says where it went, and {@link restoreRule} takes the two apart again.
+   *
+   * `changedBy: 'system'` is the nightly upkeep: the target's history then says the system did it.
    */
-  mergeRules = async (fromId: string, intoId: string) => {
+  mergeRules = async (
+    fromId: string,
+    intoId: string,
+    { changedBy = 'user' }: { changedBy?: 'system' | 'user' } = {},
+  ) => {
     if (fromId === intoId) return null;
     return this.inTransaction(async (model) => {
       // Both rows are read under a lock, in a fixed order so two merges of the same pair cannot
@@ -228,8 +238,8 @@ export class ExpertiseRuleRepository {
       const revision = into.currentRevision + 1;
       // The evidence stays where it is; `generalizedFromIds` is how the target reads it.
       await model.insertLessonRevision({
-        changedBy: 'user',
-        changedByUserId: this.userId,
+        changedBy,
+        changedByUserId: changedBy === 'user' ? this.userId : null,
         feedback: from.title,
         kind: 'generalize',
         lessonId: intoId,
@@ -258,4 +268,77 @@ export class ExpertiseRuleRepository {
       return { fromId, intoId, revision };
     });
   };
+
+  /**
+   * Puts an archived rule back into practice.
+   *
+   * One that a merge folded away is taken out of its target first: the target stops reading its
+   * evidence and gives back the counts it absorbed, so the same history is not counted twice. The
+   * target may itself have been merged or moved since; every rule along that path carries the
+   * counts, so every one gives them back.
+   *
+   * The restored rule gets a `restored` revision by the user. That is what tells the nightly upkeep a person
+   * decided to keep it, so it is not archived or folded away again the next night.
+   */
+  restoreRule = async (lessonId: string) =>
+    this.inTransaction(async (model) => {
+      const archived = await model.findLesson(lessonId);
+      if (archived?.status !== 'retired') return null;
+
+      const heirs: { id: string; rejectedReason: string | null }[] = [];
+      let next = successorId(archived.rejectedReason);
+      // Bounded like the lineage reader; the visited check stops a malformed cycle.
+      while (next && next !== lessonId && heirs.length < 16) {
+        const id: string = next;
+        if (heirs.some((heir) => heir.id === id)) break;
+        const heir = await model.findLesson(id);
+        // The target was deleted with its group: nothing left to take this rule out of.
+        if (!heir) break;
+        heirs.push({ id, rejectedReason: heir.rejectedReason });
+        next = successorId(heir.rejectedReason);
+      }
+
+      // Locked in the same fixed order a merge uses, then checked against what was just read: a
+      // merge or move committed in between makes the path stale.
+      const locked = new Map<string, Awaited<ReturnType<ExpertiseModel['lockLesson']>>>();
+      for (const id of [lessonId, ...heirs.map((heir) => heir.id)].sort())
+        locked.set(id, await model.lockLesson(id));
+      const lesson = locked.get(lessonId);
+      if (lesson?.status !== 'retired') return null;
+      const pathMoved = [archived, ...heirs].some(
+        ({ id, rejectedReason }) => locked.get(id)?.rejectedReason !== rejectedReason,
+      );
+      if (pathMoved) return null;
+
+      for (const { id } of heirs) {
+        const heir = locked.get(id)!;
+        await model.updateLessonFields(id, {
+          exampleCount: Math.max(0, heir.exampleCount - lesson.exampleCount),
+          falsePositiveCount: Math.max(0, heir.falsePositiveCount - lesson.falsePositiveCount),
+          generalizedFromIds: (heir.generalizedFromIds ?? []).filter((from) => from !== lessonId),
+          hitCount: Math.max(0, heir.hitCount - lesson.hitCount),
+        });
+      }
+      for (const { id } of heirs)
+        await model.updateLessonFields(id, { hitRunCount: await model.countLineageRuns(id) });
+
+      const revision = lesson.currentRevision + 1;
+      await model.insertLessonRevision({
+        changedBy: 'user',
+        changedByUserId: this.userId,
+        feedback: null,
+        kind: 'restored',
+        lessonId,
+        prevTitle: null,
+        revision,
+        sections: lesson.sections,
+      });
+      await model.updateLessonFields(lessonId, {
+        currentRevision: revision,
+        rejectedReason: null,
+        retiredAt: null,
+        status: 'active',
+      });
+      return { id: lessonId };
+    });
 }

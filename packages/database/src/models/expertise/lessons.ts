@@ -1,11 +1,17 @@
 import {
+  EXPERTISE_RETIRED_UNUSED,
   EXPERTISE_RULE_DIRECTIONS,
   type ExpertiseLessonSection,
   type ExpertiseRuleDirection,
 } from '@lobechat/types';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, not, sql } from 'drizzle-orm';
 
-import { expertiseDomains, expertiseLessonRevisions, expertiseLessons } from '../../schemas';
+import {
+  expertiseDomains,
+  expertiseLessonRevisions,
+  expertiseLessons,
+  expertiseRuns,
+} from '../../schemas';
 import { domainScopeWhere, type ExpertiseContext } from './context';
 
 export const findLesson = async (ctx: ExpertiseContext, lessonId: string) => {
@@ -129,21 +135,6 @@ export const listLessonRevisions = async (ctx: ExpertiseContext, lessonId: strin
   }));
 };
 
-/** Brings a retired standard back into practice. */
-export const restoreLesson = async (ctx: ExpertiseContext, lessonId: string) => {
-  const lesson = await ctx.model.findLesson(lessonId);
-  if (!lesson) return null;
-  // A rule archived by a merge already lives on inside its target: its counts were added there
-  // and its evidence is read through the target's lineage. Bringing it back would count the
-  // same history twice, so it stays archived.
-  if (lesson.rejectedReason?.startsWith('merged-into:')) return null;
-  await ctx.db
-    .update(expertiseLessons)
-    .set({ retiredAt: null, status: 'active', updatedAt: new Date() })
-    .where(eq(expertiseLessons.id, lessonId));
-  return { id: lessonId };
-};
-
 /**
  * The same row `findLesson` returns, read under a row lock for the rest of the caller's
  * transaction. Anything computed from it — the next revision number, a section patch, merged
@@ -207,4 +198,89 @@ export const retireLesson = async (ctx: ExpertiseContext, lessonId: string) => {
     .set({ retiredAt: new Date(), status: 'retired', updatedAt: new Date() })
     .where(eq(expertiseLessons.id, lessonId));
   return { id: lessonId };
+};
+
+/**
+ * A lesson the user has had a hand in: they wrote it, edited it, or brought it back from the
+ * archive (each leaves a `user` revision). Automatic upkeep never archives one or folds it away.
+ *
+ * Older ingestion runs stamped the acting user on distilled lessons too, so a lesson that traces
+ * back to a run was not written by hand, whoever created the row.
+ */
+const isUserKept = () => sql<boolean>`(
+  (${expertiseLessons.createdByUserId} is not null and ${expertiseLessons.originRunId} is null)
+  or exists (
+    select 1 from ${expertiseLessonRevisions}
+    where ${expertiseLessonRevisions.lessonId} = ${expertiseLessons.id}
+      and ${expertiseLessonRevisions.changedBy} = 'user'
+  )
+)`;
+
+/** A rule that holds deliveries, or that a machine-run criterion was compiled from. */
+const isEnforced = () =>
+  sql<boolean>`(coalesce(${expertiseLessons.enforcement}, 'remind') = 'block' or ${expertiseLessons.compiledCriterionId} is not null)`;
+
+/** The active lessons of one domain that automatic upkeep must leave in force. */
+export const listProtectedLessonIds = async (ctx: ExpertiseContext, domainId: string) => {
+  const rows = await ctx.db
+    .select({ id: expertiseLessons.id })
+    .from(expertiseLessons)
+    .innerJoin(expertiseDomains, eq(expertiseDomains.id, expertiseLessons.domainId))
+    .where(
+      and(
+        eq(expertiseLessons.domainId, domainId),
+        eq(expertiseLessons.status, 'active'),
+        sql`(${isUserKept()} or ${isEnforced()})`,
+        domainScopeWhere(ctx),
+      ),
+    );
+  return rows.map((row) => row.id);
+};
+
+/**
+ * Archives the lessons of one domain that practice has stopped using.
+ *
+ * Age alone is not enough: an agent nobody talked to for three months has not outgrown anything.
+ * A lesson goes only when it has not come up since `unusedSince` AND the domain was practiced at
+ * least `minRuns` times after it last did. Materials the reviewer distilled are not practice.
+ * Archived, not deleted: the row, its evidence and its code stay, and it can be brought back.
+ */
+export const retireUnusedLessons = async (
+  ctx: ExpertiseContext,
+  domainId: string,
+  options: { minRuns: number; unusedSince: Date },
+) => {
+  const lastUsedAt = sql`greatest(${expertiseLessons.createdAt}, coalesce(${expertiseLessons.lastHitAt}, ${expertiseLessons.createdAt}))`;
+  const now = new Date();
+  return ctx.db
+    .update(expertiseLessons)
+    .set({
+      rejectedReason: EXPERTISE_RETIRED_UNUSED,
+      retiredAt: now,
+      status: 'retired',
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(expertiseLessons.domainId, domainId),
+        inArray(
+          expertiseLessons.domainId,
+          ctx.db
+            .select({ id: expertiseDomains.id })
+            .from(expertiseDomains)
+            .where(domainScopeWhere(ctx)),
+        ),
+        eq(expertiseLessons.status, 'active'),
+        sql`${lastUsedAt} < ${options.unusedSince.toISOString()}::timestamptz`,
+        not(isUserKept()),
+        not(isEnforced()),
+        sql`(
+          select count(*) from ${expertiseRuns}
+          where ${expertiseRuns.domainId} = ${expertiseLessons.domainId}
+            and ${expertiseRuns.startedAt} > ${lastUsedAt}
+            and coalesce(${expertiseRuns.reflectionKey}, '') not like 'material:%'
+        ) >= ${options.minRuns}`,
+      ),
+    )
+    .returning({ code: expertiseLessons.code, id: expertiseLessons.id });
 };

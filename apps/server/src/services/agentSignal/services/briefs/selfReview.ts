@@ -165,6 +165,10 @@ export class AgentSignalSelfReviewBriefService {
    * - The resolved or still-pending brief row
    */
   async resolve(brief: BriefItem, options?: BriefResolveOptions): Promise<BriefItem | null> {
+    // A card still open when its proposal expired: answering it now would record an approval that
+    // applied nothing.
+    if (brief.resolvedAt && brief.resolvedAction === 'expired') return brief;
+
     const proposalResult = await this.resolveSelfReviewProposalIfPending(brief, options?.action);
 
     if (proposalResult) {

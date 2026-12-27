@@ -45,6 +45,7 @@ const createDependencies = (service: NightlyReviewScheduleService) => {
     .mockResolvedValue({ workflowRunId: 'paginate-run' });
   const dependencies: NightlyReviewWorkflowDependencies = {
     createScheduleService: () => service,
+    expireOverdueProposals: vi.fn().mockResolvedValue(0),
     getDb: async () => ({}) as unknown as LobeChatDatabase,
     triggerExecuteUser,
     triggerPaginateUsers,
@@ -102,6 +103,35 @@ describe('nightly review layered workflows', () => {
       targetLimit: 20,
       whitelist: undefined,
     });
+  });
+
+  it('closes expired proposals once per tick, after the next page is on its way', async () => {
+    const service = createService();
+    vi.mocked(service.listEligibleUsersPage).mockResolvedValue({
+      nextCursor: { createdAt: new Date('2026-01-01T00:00:00.000Z'), id: 'user-1' },
+      users: [{ createdAt: new Date('2026-01-01T00:00:00.000Z'), id: 'user-1' }],
+    });
+    const { dependencies, triggerPaginateUsers } = createDependencies(service);
+    const expire = vi.mocked(dependencies.expireOverdueProposals!);
+    const base = { pageSize: 50, requestedAt: '2026-05-03T18:30:00.000Z', targetLimit: 20 };
+    const run = (payload: Partial<PaginateNightlyReviewUsersPayload>) =>
+      paginateNightlyReviewUsers(
+        createContext<PaginateNightlyReviewUsersPayload>({ ...base, ...payload }),
+        dependencies,
+      );
+
+    await run({});
+    expect(expire).toHaveBeenCalledOnce();
+    // A sweep that fails must not keep the remaining users from their review.
+    expect(expire.mock.invocationCallOrder[0]).toBeGreaterThan(
+      triggerPaginateUsers.mock.invocationCallOrder.at(-1)!,
+    );
+
+    // Later pages, the other job on the same scan, and a manual run for a few users.
+    await run({ cursor: { createdAt: '2026-01-01T00:00:00.000Z', id: 'user-1' } });
+    await run({ job: 'bot-retro' });
+    await run({ whitelist: ['user-1'] });
+    expect(expire).toHaveBeenCalledOnce();
   });
 
   it('carries the bot-retro job through the page scan and every child trigger', async () => {

@@ -9,6 +9,7 @@ const getClient = () => getRedisServiceClient('agentSignal');
 
 const DAILY_COUNT_TTL_SECONDS = 2 * 24 * 60 * 60;
 const DECLARATION_SLOTS_TTL_SECONDS = 24 * 60 * 60;
+const LESSON_MERGE_PASS_TTL_SECONDS = 90 * 24 * 60 * 60;
 const MANUAL_TRIGGER_WINDOW_SECONDS = 60 * 60;
 const NIGHTLY_TOPICS_TTL_SECONDS = 3 * 24 * 60 * 60;
 
@@ -74,6 +75,28 @@ export const agentSignal = {
     if (!redis) return;
 
     await redis.decr(RedisKeys.agentSignal.declarationSlots(scopeKey));
+  },
+
+  /**
+   * When a domain's lessons were last checked for duplicates: `null` when never (or long ago),
+   * `undefined` when Redis is unavailable.
+   */
+  async getLessonMergePass(domainId: string): Promise<Date | null | undefined> {
+    const redis = await getClient();
+    if (!redis) return;
+
+    const value = await redis.get(RedisKeys.agentSignal.lessonMergePass(domainId));
+    return value ? new Date(value) : null;
+  },
+
+  /** Records a finished duplicate check. Losing the key only costs one more check. */
+  async setLessonMergePass(domainId: string, at: Date) {
+    const redis = await getClient();
+    if (!redis) return;
+
+    await redis.set(RedisKeys.agentSignal.lessonMergePass(domainId), at.toISOString(), {
+      ex: LESSON_MERGE_PASS_TTL_SECONDS,
+    });
   },
 
   /**

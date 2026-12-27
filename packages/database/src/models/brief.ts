@@ -1,5 +1,17 @@
 import { HOME_FEED_EXCLUDED_BRIEF_TYPES, NEWS_BRIEF_TYPES } from '@lobechat/types';
-import { and, desc, eq, gte, inArray, isNull, lt, notInArray, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  not,
+  notInArray,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 
 import { agents } from '../schemas/agent';
 import type { BriefItem, NewBrief } from '../schemas/task';
@@ -22,6 +34,29 @@ export interface UnresolvedBriefRow {
   taskStatus: string | null;
 }
 
+/** Trigger of the briefs the Agent Signal nightly review writes; the only ones that expire. */
+const NIGHTLY_REVIEW_TRIGGER = 'agent-signal:nightly-review';
+const PROPOSAL_PATH = '{agentSignal,nightlySelfReview,selfReviewProposal}';
+/** Proposals being applied, or already applied, are not left over however old they are. */
+const PROPOSAL_STATUSES_KEPT = ['accepted', 'applying', 'applied'];
+
+/**
+ * A nightly self-review proposal whose own `expiresAt` has passed. The reviewer stops refreshing
+ * it at that point and writes a new one when the finding still holds, so nothing is waiting on it.
+ *
+ * `expiresAt` is always written by `toISOString()`, so it compares as text without a cast that a
+ * malformed row could fail. False, never NULL, for every other brief.
+ */
+const isOverdueProposal = (now: Date): SQL<boolean> => {
+  const proposal = sql`${briefs.metadata} #> ${sql.raw(`'${PROPOSAL_PATH}'`)}`;
+  return sql<boolean>`coalesce(
+    ${briefs.trigger} = ${NIGHTLY_REVIEW_TRIGGER}
+    and (${proposal} ->> 'expiresAt') <= ${now.toISOString()}
+    and ${notInArray(sql`coalesce(${proposal} ->> 'status', 'pending')`, PROPOSAL_STATUSES_KEPT)},
+    false
+  )`;
+};
+
 export class BriefModel {
   private readonly userId: string;
   private readonly db: LobeChatDatabase;
@@ -32,6 +67,41 @@ export class BriefModel {
     this.userId = userId;
     this.workspaceId = workspaceId;
   }
+
+  /**
+   * Closes nightly self-review proposals that expired without an answer, for every user.
+   *
+   * Static on purpose: this is the hourly nightly-review job's housekeeping, not a user's read,
+   * so it is not scoped by an owner. Bounded per call; the next tick takes the rest.
+   */
+  static expireOverdueProposals = async (
+    db: LobeChatDatabase,
+    { limit = 1000, now = new Date() }: { limit?: number; now?: Date } = {},
+  ): Promise<number> => {
+    const overdue = db
+      .select({ id: briefs.id })
+      .from(briefs)
+      .where(and(isNull(briefs.resolvedAt), isOverdueProposal(now)))
+      .limit(limit);
+    const statusPath = `${PROPOSAL_PATH.slice(0, -1)},status}`;
+
+    const rows = await db
+      .update(briefs)
+      .set({
+        metadata: sql`case
+          when coalesce(${briefs.metadata} #>> ${sql.raw(`'${statusPath}'`)}, 'pending') = 'pending'
+          then jsonb_set(${briefs.metadata}, ${sql.raw(`'${statusPath}'`)}, '"expired"')
+          else ${briefs.metadata}
+        end`,
+        resolvedAction: 'expired',
+        resolvedAt: now,
+      })
+      // Re-checked on the row itself: an answer that landed after the select wins.
+      .where(and(inArray(briefs.id, overdue), isNull(briefs.resolvedAt)))
+      .returning({ id: briefs.id });
+
+    return rows.length;
+  };
 
   // Briefs are per-user notifications (owner-only `readAt` / `resolvedAction` /
   // `resolvedAt`), not workspace-shared content. The standard `buildWorkspaceWhere`
@@ -110,6 +180,8 @@ export class BriefModel {
         and(
           this.ownership(),
           isNull(briefs.resolvedAt),
+          // Hidden the moment it expires; `expireOverdueProposals` closes the row later.
+          not(isOverdueProposal(new Date())),
           notInArray(briefs.type, HOME_FEED_EXCLUDED_BRIEF_TYPES),
           // Briefs hide with their task while it sits in the recycle bin
           // (a brief without a task joins NULL, which passes).

@@ -12,6 +12,7 @@ const createClient = () => ({
   decr: vi.fn().mockResolvedValue(0),
   eval: vi.fn().mockResolvedValue(['t1']),
   expire: vi.fn().mockResolvedValue(1),
+  get: vi.fn().mockResolvedValue(null),
   incr: vi.fn().mockResolvedValue(1),
   set: vi.fn().mockResolvedValue('OK'),
 });
@@ -84,6 +85,24 @@ describe('redisService.agentSignal', () => {
       't1',
       't2',
     );
+  });
+
+  it("remembers when a domain's lessons were last checked for duplicates", async () => {
+    const at = new Date('2026-10-11T03:00:00.000Z');
+    await expect(redisService.agentSignal.getLessonMergePass('d1')).resolves.toBeNull();
+
+    await redisService.agentSignal.setLessonMergePass('d1', at);
+    expect(client.current!.set).toHaveBeenCalledWith('lesson_merge_pass:v1:d1', at.toISOString(), {
+      ex: 90 * 24 * 60 * 60,
+    });
+
+    client.current!.get.mockResolvedValue(at.toISOString());
+    await expect(redisService.agentSignal.getLessonMergePass('d1')).resolves.toEqual(at);
+
+    // Unlike "never", which would start a check nothing could then record.
+    client.current = null;
+    await expect(redisService.agentSignal.getLessonMergePass('d1')).resolves.toBeUndefined();
+    await redisService.agentSignal.setLessonMergePass('d1', at);
   });
 
   it('answers undefined for every count when Redis is unavailable', async () => {

@@ -1,15 +1,52 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  chainExpertiseDeduplication,
   chainExpertiseDomainDraft,
   chainExpertiseRejectionIngestion,
   chainExpertiseTopicIngestion,
+  EXPERTISE_DEDUPLICATION_JSON_SCHEMA,
+  EXPERTISE_DEDUPLICATION_PROMPT_VERSION,
   EXPERTISE_DOMAIN_DRAFT_JSON_SCHEMA,
   EXPERTISE_DOMAIN_DRAFT_PROMPT_VERSION,
   EXPERTISE_REJECTION_INGESTION_JSON_SCHEMA,
   EXPERTISE_TOPIC_INGESTION_JSON_SCHEMA,
   EXPERTISE_TOPIC_INGESTION_PROMPT_VERSION,
 } from './expertise';
+
+describe('chainExpertiseDeduplication', () => {
+  it('lists each lesson on its own line and leaves out a missing why', () => {
+    const { messages } = chainExpertiseDeduplication({
+      domainTitle: 'Delivery',
+      lessons: [
+        { code: 'P-01', title: 'State what is unverified', why: 'A partial pass misleads' },
+        { code: 'P-02', title: 'Say where the work stopped', why: null },
+      ],
+    });
+
+    expect(EXPERTISE_DEDUPLICATION_PROMPT_VERSION).toBe('v1');
+    expect(messages[1].content).toBe(
+      [
+        'DOMAIN',
+        'Delivery',
+        '',
+        'LESSONS',
+        '{"code":"P-01","title":"State what is unverified","why":"A partial pass misleads"}',
+        '{"code":"P-02","title":"Say where the work stopped"}',
+      ].join('\n'),
+    );
+  });
+
+  it('has every duplicate judged on its own before it may be folded away', () => {
+    const group = EXPERTISE_DEDUPLICATION_JSON_SCHEMA.schema.properties.groups.items;
+    // The model writes fields in this order, so the instruction comes before the verdict.
+    expect(group.properties.duplicates.items.required).toEqual([
+      'code',
+      'instruction',
+      'nothingLost',
+    ]);
+  });
+});
 
 describe('chainExpertiseDomainDraft', () => {
   it('keeps the prompt contract, schema, and version together', () => {

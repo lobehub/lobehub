@@ -2,6 +2,7 @@ import type { WorkflowContext } from '@upstash/workflow';
 import { chunk } from 'es-toolkit/compat';
 
 import { canRunNightlyReview } from '@/business/server/nightlyReview';
+import { BriefModel } from '@/database/models/brief';
 import { getServerDB } from '@/database/server';
 import {
   createServerNightlyReviewScheduleService,
@@ -38,6 +39,8 @@ export interface NightlyReviewWorkflowDependencies {
   };
   /** Creates the database-backed scheduler service used inside durable steps. */
   createScheduleService?: typeof createServerNightlyReviewScheduleService;
+  /** Closes the nightly proposals that expired without an answer. */
+  expireOverdueProposals?: typeof BriefModel.expireOverdueProposals;
   /** Resolves the main database connection used by scheduler steps. */
   getDb?: typeof getServerDB;
   /** Triggers the single-user execution layer. */
@@ -188,6 +191,14 @@ export const paginateNightlyReviewUsers = async (
         targetLimit,
         whitelist: payload.whitelist,
       }),
+    );
+  }
+
+  // Once per hourly tick, for every user: a proposal's owner may never be active again, so the
+  // per-user review cannot be what closes it. Last, so a failure here never holds up a review.
+  if (job === 'self-review' && !cursor && !payload.whitelist) {
+    await runStep(context, `${stepPrefix}:expire-overdue-proposals`, async () =>
+      (dependencies.expireOverdueProposals ?? BriefModel.expireOverdueProposals)(await getDb()),
     );
   }
 

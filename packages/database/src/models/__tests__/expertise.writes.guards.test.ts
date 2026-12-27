@@ -477,13 +477,12 @@ describe('ExpertiseModel rule moves', () => {
 });
 
 describe('ExpertiseModel lesson writes', () => {
-  it('refuses to teach, revise, restore or retire outside the caller scope', async () => {
+  it('refuses to teach, revise or retire outside the caller scope', async () => {
     await seedDomain(foreignDomainId, { userId: otherUserId });
     const foreign = await seedLesson('P-01', { domainId: foreignDomainId });
 
     expect(await model().teachLesson({ domainId: foreignDomainId, text: 'x' })).toBeNull();
     expect(await model().reviseLesson(foreign.id, 'x')).toBeNull();
-    expect(await model().restoreLesson(foreign.id)).toBeNull();
     expect(await model().retireLesson(foreign.id)).toBeNull();
     expect(await model().lockLesson(foreign.id)).toBeUndefined();
     expect(await model().findLesson(foreign.id)).toBeUndefined();
@@ -552,20 +551,6 @@ describe('ExpertiseModel lesson writes', () => {
       ['agent', false],
       ['user', false],
     ]);
-  });
-
-  it('restores a retired rule, but not one a merge folded in', async () => {
-    await seedDomain(domainId);
-    const retired = await seedLesson('P-01', { retiredAt: new Date(), status: 'retired' });
-    const merged = await seedLesson('P-02', {
-      rejectedReason: 'merged-into:someone',
-      status: 'rejected',
-    });
-
-    expect(await model().restoreLesson(merged.id)).toBeNull();
-    expect(await model().restoreLesson(retired.id)).toEqual({ id: retired.id });
-    expect(await readLesson(retired.id)).toMatchObject({ retiredAt: null, status: 'active' });
-    expect((await readLesson(merged.id)).status).not.toBe('active');
   });
 
   it('retires a rule and keeps its row', async () => {

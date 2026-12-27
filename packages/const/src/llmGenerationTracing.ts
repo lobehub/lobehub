@@ -26,6 +26,7 @@ export const TRACING_SCENARIOS = {
   ChannelRouting: 'channel_routing',
   DocumentToSkillMeta: 'document_to_skill_meta',
   ExpertiseConsolidation: 'expertise_consolidation',
+  ExpertiseDeduplication: 'expertise_deduplication',
   ExpertiseDomainDraft: 'expertise_domain_draft',
   ExpertiseRejectionIngestion: 'expertise_rejection_ingestion',
   ExpertiseRuleDirection: 'expertise_rule_direction',

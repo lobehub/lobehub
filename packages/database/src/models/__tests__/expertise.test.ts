@@ -1088,13 +1088,11 @@ describe('ExpertiseModel', () => {
     });
   });
 
-  it('refuses to fold into, or restore, a rule a merge already accounted for', async () => {
+  it('refuses to fold a rule into one a merge already archived', async () => {
     const { first, second } = await seedRuleGroup();
     const model = new ExpertiseModel(serverDB, userId);
     await new ExpertiseRuleRepository(serverDB, userId).mergeRules(second, first);
 
-    // The source now lives inside the target; restoring it would count its history twice.
-    expect(await model.restoreLesson(second)).toBeNull();
     expect(await model.findLesson(second)).toMatchObject({ status: 'retired' });
 
     // An archived rule is not a merge target: nothing would be left in force.
