@@ -337,6 +337,62 @@ describe('file document replica', () => {
   });
 
   describe('writes', () => {
+    it.each([null, 'folder-1'])(
+      'duplicates a library page beside its source under %s',
+      async (parentId) => {
+        vi.mocked(documentService.getDocumentById)
+          .mockResolvedValueOnce(serverRow({ knowledgeBaseId: 'kb-1', parentId }))
+          .mockResolvedValueOnce(
+            serverRow({
+              fileType: CUSTOM_FOLDER_FILE_TYPE,
+              id: 'folder-1',
+              knowledgeBaseId: 'kb-1',
+            }),
+          );
+        vi.mocked(documentService.createDocument).mockResolvedValue(
+          serverRow({ id: 'doc-2', parentId, title: 'Old title (Copy)' }),
+        );
+        useFileStore.setState({ queryParams: { libraryId: 'kb-1', parentId } });
+
+        await useFileStore.getState().duplicateDocument('doc-1', 'kb-1');
+
+        expect(documentService.createDocument).toHaveBeenCalledWith(
+          expect.objectContaining({ knowledgeBaseId: 'kb-1', parentId: parentId ?? undefined }),
+        );
+        expect(useFileStore.getState().resourceList).toMatchObject([
+          { id: 'doc-2', knowledgeBaseId: 'kb-1', parentId },
+        ]);
+        expect(useFileStore.getState().documentMap['doc-2']?.document?.content).toBe('Body');
+      },
+    );
+
+    it.each([
+      ['kb-1', 'folder-1'],
+      ['kb-2', undefined],
+    ])(
+      'only keeps a linked page’s folder when it belongs to the open library %s',
+      async (libraryId, parentId) => {
+        vi.mocked(documentService.getDocumentById)
+          .mockResolvedValueOnce(serverRow({ knowledgeBaseId: 'kb-2', parentId: 'folder-1' }))
+          .mockResolvedValueOnce(
+            serverRow({
+              fileType: CUSTOM_FOLDER_FILE_TYPE,
+              id: 'folder-1',
+              knowledgeBaseId: 'kb-1',
+            }),
+          );
+        vi.mocked(documentService.createDocument).mockResolvedValue(serverRow({ id: 'doc-2' }));
+        useFileStore.setState({ queryParams: { libraryId: 'other-library', parentId: null } });
+
+        await useFileStore.getState().duplicateDocument('doc-1', libraryId);
+
+        expect(documentService.createDocument).toHaveBeenCalledWith(
+          expect.objectContaining({ knowledgeBaseId: libraryId, parentId }),
+        );
+        expect(useFileStore.getState().resourceList).toEqual([]);
+      },
+    );
+
     it('keeps the created folder in the replica and in the current resource list', async () => {
       vi.mocked(documentService.createDocument).mockResolvedValue(
         serverRow({

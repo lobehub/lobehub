@@ -368,7 +368,10 @@ export class DocumentActionImpl {
     return folder.id;
   };
 
-  duplicateDocument = async (documentId: string): Promise<{ [key: string]: any; id: string }> => {
+  duplicateDocument = async (
+    documentId: string,
+    knowledgeBaseId?: string,
+  ): Promise<{ [key: string]: any; id: string }> => {
     // Fetch the source page
     const sourcePage = await documentService.getDocumentById(documentId);
 
@@ -376,7 +379,19 @@ export class DocumentActionImpl {
       throw new Error(`Page with ID ${documentId} not found`);
     }
 
-    // Create a new page with copied properties
+    // Linking a page to another library changes its library ID but leaves
+    // the original folder in place. Only reuse a folder in the open library.
+    let parentId: string | undefined;
+    if (knowledgeBaseId && sourcePage.parentId) {
+      const parent = await documentService.getDocumentById(sourcePage.parentId);
+      if (
+        parent?.knowledgeBaseId === knowledgeBaseId &&
+        parent.fileType === CUSTOM_FOLDER_FILE_TYPE
+      ) {
+        parentId = parent.id;
+      }
+    }
+
     const newPage = await documentService.createDocument({
       content: sourcePage.content || '',
       editorData: sourcePage.editorData
@@ -385,17 +400,25 @@ export class DocumentActionImpl {
           : JSON.stringify(sourcePage.editorData)
         : '{}',
       fileType: sourcePage.fileType,
+      knowledgeBaseId,
       metadata: {
         ...sourcePage.metadata,
         createdAt: Date.now(),
         duplicatedFrom: documentId,
       },
+      parentId,
       title: `${sourcePage.title} (Copy)`,
     });
 
     // Make the copy openable immediately: the replica entry is what
     // `getDocumentById` resolves, so the editor does not wait on a refetch.
     this.#documents.replace(newPage.id, { document: this.#toLobeDocument(newPage) });
+
+    if (knowledgeBaseId) {
+      this.#syncResourceItem(
+        this.#createResourceItem(this.#toResourceSnapshot(newPage, knowledgeBaseId)),
+      );
+    }
 
     return newPage;
   };

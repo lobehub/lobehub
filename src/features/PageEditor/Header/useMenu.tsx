@@ -1,6 +1,7 @@
 import { isDesktop } from '@lobechat/const';
 import type { DropdownItem } from '@lobehub/ui';
 import { confirmModal, cssVar, Icon, toast, useResponsive } from '@lobehub/ui';
+import { useUnmountedRef } from 'ahooks';
 import {
   Clock3Icon,
   CopyPlus,
@@ -18,6 +19,7 @@ import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspace
 import { useAuthorInfo } from '@/business/client/hooks/useAuthorInfo';
 import { useDocumentTransferMenuItem } from '@/business/client/hooks/useDocumentTransferMenuItem';
 import { useFavoriteMenuItem } from '@/features/Favorites';
+import { libraryItemPath } from '@/features/ResourceManager/utils/resourcePath';
 import { useResourcePermission } from '@/features/ResourcePermission/useResourcePermission';
 import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -51,6 +53,7 @@ export const useMenu = (options: UseMenuOptions = {}): { menuItems: any[] } => {
   const { i18n, t } = useTranslation(['file', 'common', 'chat', 'setting']);
 
   const storeApi = useStoreApi();
+  const unmounted = useUnmountedRef();
   const { lg = true } = useResponsive();
   const dateLocale = i18n.resolvedLanguage || i18n.language;
 
@@ -149,15 +152,34 @@ export const useMenu = (options: UseMenuOptions = {}): { menuItems: any[] } => {
     if (!canCreatePage) return;
     if (!documentId) return;
     try {
-      await duplicateDocument(documentId);
-      toast.success(t('pageEditor.duplicateSuccess'));
+      const copy = await duplicateDocument(documentId, openedFromLibraryId);
+      toast.success(t('pageEditor.copyCreated'));
+      // Don't pull the user back into a page they left during the request.
+      const current = storeApi.getState();
+      if (
+        openedFromLibraryId &&
+        !unmounted.current &&
+        current.documentId === documentId &&
+        current.knowledgeBaseId === openedFromLibraryId
+      ) {
+        wsNavigate(libraryItemPath(openedFromLibraryId, copy.id));
+      }
     } catch (error) {
       console.error('Failed to duplicate page:', error);
       if (!isDocumentCountLimitError(error)) {
         toast.error(t('pageEditor.duplicateError'));
       }
     }
-  }, [canCreatePage, documentId, duplicateDocument, t]);
+  }, [
+    canCreatePage,
+    documentId,
+    duplicateDocument,
+    openedFromLibraryId,
+    storeApi,
+    t,
+    unmounted,
+    wsNavigate,
+  ]);
 
   const handlePublish = useCallback(() => {
     if (!canPublish || !documentId) return;

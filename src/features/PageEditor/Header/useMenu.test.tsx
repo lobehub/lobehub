@@ -17,9 +17,13 @@ const resourcePermissionMock = vi.hoisted(() => ({
 }));
 const wsNavigateMock = vi.hoisted(() => vi.fn());
 const favoriteMenuItemMock = vi.hoisted(() => vi.fn(() => null));
-const pageEditorState = vi.hoisted(() => ({ title: undefined as string | undefined }));
+const pageEditorState = vi.hoisted(() => ({
+  knowledgeBaseId: undefined as string | undefined,
+  title: undefined as string | undefined,
+}));
 const documentStoreMock = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
 const menuActionMocks = vi.hoisted(() => ({
+  duplicateDocument: vi.fn(),
   handleCopyLink: vi.fn(),
   handleDelete: vi.fn(),
   setRightPanelMode: vi.fn(),
@@ -45,6 +49,7 @@ vi.mock('@lobechat/const', () => ({
 vi.mock('@lobehub/ui', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   confirmModal: vi.fn(),
+  toast: { error: vi.fn(), success: vi.fn() },
 }));
 
 vi.mock('antd', async (importOriginal) => ({
@@ -139,7 +144,7 @@ vi.mock('@/store/document/slices/editor', () => ({
 
 vi.mock('@/store/file', () => ({
   useFileStore: (selector: (state: Record<string, unknown>) => unknown) =>
-    selector({ duplicateDocument: vi.fn() }),
+    selector({ duplicateDocument: menuActionMocks.duplicateDocument }),
 }));
 
 vi.mock('@/store/global', () => ({
@@ -161,11 +166,14 @@ vi.mock('../store', () => ({
   usePageEditorStore: (selector: (state: Record<string, unknown>) => unknown) =>
     selector({
       documentId: 'doc-1',
+      knowledgeBaseId: pageEditorState.knowledgeBaseId,
       setRightPanelMode: menuActionMocks.setRightPanelMode,
       title: pageEditorState.title,
     }),
   useStoreApi: () => ({
     getState: () => ({
+      documentId: 'doc-1',
+      knowledgeBaseId: pageEditorState.knowledgeBaseId,
       editor: {
         getDocument: () => '# Hello',
       },
@@ -186,8 +194,32 @@ describe('PageEditor header menu', () => {
     resourcePermissionMock.canManage = false;
     resourcePermissionMock.workspaceId = undefined;
     documentStoreMock.state = { documentDetailMap: {} };
+    pageEditorState.knowledgeBaseId = undefined;
     pageEditorState.title = undefined;
     vi.clearAllMocks();
+  });
+
+  it('opens the new copy inside the library the page was opened from', async () => {
+    pageEditorState.knowledgeBaseId = 'kb-1';
+    menuActionMocks.duplicateDocument.mockResolvedValue({ id: 'docs_copy' });
+    const { result } = renderHook(() => useMenu());
+
+    await getMenuItem(result.current.menuItems, 'duplicate').onClick();
+
+    expect(menuActionMocks.duplicateDocument).toHaveBeenCalledWith('doc-1', 'kb-1');
+    expect(wsNavigateMock).toHaveBeenCalledWith('/resource/library/kb-1/docs/docs_copy');
+  });
+
+  it('does not navigate after leaving the editor during duplication', async () => {
+    pageEditorState.knowledgeBaseId = 'kb-1';
+    menuActionMocks.duplicateDocument.mockResolvedValue({ id: 'docs_copy' });
+    const { result, unmount } = renderHook(() => useMenu());
+
+    const pending = getMenuItem(result.current.menuItems, 'duplicate').onClick();
+    unmount();
+    await pending;
+
+    expect(wsNavigateMock).not.toHaveBeenCalled();
   });
 
   it('lets a loaded untitled page be favorited, but waits while the title is loading', () => {
