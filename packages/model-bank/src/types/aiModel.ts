@@ -438,7 +438,10 @@ export interface AiModelChatConfig extends AiModelReasoningConfig {
    * request. On when unset; no effect while historical reasoning is not replayed.
    */
   dropMismatchedThinking?: boolean;
-  /** Replay historical reasoning. Set per model: agents and topics have no say. */
+  /**
+   * Replay historical reasoning. Set per model: agents and topics have no say.
+   * Unset means the default, see `resolvePreserveThinkingSetting` in `@lobechat/mecha`.
+   */
   preserveThinking?: boolean;
 }
 
