@@ -67,8 +67,20 @@ type run struct {
 	Success bool    `json:"success,omitempty"`
 	// Refused is set when a policy or a person kept the call or its result
 	// back, which says nothing about the call. Error is what else went wrong.
-	Refused bool   `json:"refused,omitempty"`
-	Error   string `json:"error,omitempty"`
+	Refused bool      `json:"refused,omitempty"`
+	Error   errorText `json:"error,omitempty"`
+}
+
+// errorText is the start of an error. It can end in the middle of a character,
+// which the encoder of Go would replace.
+type errorText string
+
+func (e errorText) MarshalJSON() ([]byte, error) { return js.Stringify(string(e)), nil }
+
+func (e *errorText) UnmarshalJSON(data []byte) error {
+	value, err := js.Parse(string(data))
+	*e = errorText(js.AsString(value))
+	return err
 }
 
 const (
@@ -606,7 +618,7 @@ func (t *turn) settle(ctx context.Context, s *step, at int, from *loopv1.ToolRes
 	r.Refused, r.Error = blocked || rules.IsBlocked(result), ""
 	if countsAsRun(r) {
 		if !js.Truthy(result.Get("success")) {
-			r.Error = rules.ErrorOf(result)
+			r.Error = errorText(rules.ErrorOf(result))
 		}
 		result = rules.NoteFailure(t.Guard, call, result)
 	}
@@ -950,7 +962,7 @@ func (t *turn) finishCalls(s *step) {
 			t.countTool(call, r.Millis, r.Success, r.Cost)
 		}
 		if countsAsRun(r) {
-			outcomes = append(outcomes, rules.ToolOutcome{Call: call, Success: r.Success, Error: r.Error})
+			outcomes = append(outcomes, rules.ToolOutcome{Call: call, Success: r.Success, Error: string(r.Error)})
 		}
 		result := js.Obj("success", r.Success, "state", t.rowOf(r.Row).Get("pluginState"))
 		done = append(done, rules.ToolDone{Call: call, Result: result})

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
 	"github.com/lobehub/lobehub/go/loop/provider"
+	"github.com/lobehub/lobehub/go/loop/rules"
 )
 
 // failureLimit is how often a tool may fail in the same way before the turn ends.
@@ -209,4 +211,17 @@ func TestFailuresOfAChildAreNotCounted(t *testing.T) {
 	w.engine()
 	w.finished("done", "done")
 	w.equal(w.told(), []int{0, 0, 0, 0})
+}
+
+// The start of an error can end in the middle of a character.
+func TestAnErrorKeepsHalfACharacter(t *testing.T) {
+	cut := rules.ErrorOf(js.Obj("error", js.Obj("message", strings.Repeat("x", 199)+"😀 and more")))
+	saved, err := json.Marshal(run{Error: errorText(cut)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var read run
+	if err := json.Unmarshal(saved, &read); err != nil || string(read.Error) != cut {
+		t.Fatalf("%q, want %q (%v)", read.Error, cut, err)
+	}
 }
