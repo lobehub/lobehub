@@ -611,6 +611,27 @@ export class Cases {
     ];
   };
 
+  /** A Channel run some minutes after it started, with what it posted since. */
+  silence = (): Any => {
+    const start = Date.UTC(2026, 11, 27, 10);
+    const at = (minutes: number): Any => this.pick([start + minutes * 60_000, new Date(start + minutes * 60_000).toISOString()]);
+    const within = () => this.int(24) + this.pick([0, 0, 0.5, -0.0001]);
+    const post = () => ({
+      apiName: this.pick(['postMessage', 'postMessage', 'postMessage', 'askUser']),
+      arguments: this.pick(['{"content":"a","progress":"update"}', '{"content":"a","progress":"update"}', '{"progress":"start"}', '{"content":"a"}', '{"progress":""}', 'null', '{"progress"', undefined]),
+      identifier: this.pick(['lobe-channel', 'lobe-channel', 'lobe-channel', 'files']),
+    });
+    const row = () => ({ role: 'tool', plugin: this.pick([post(), post(), post(), null]), ...this.opt(0.9, { createdAt: () => at(within()) }) });
+    const group = () => ({ role: 'assistantGroup', children: this.some(2, () => ({ ...this.opt(0.8, { createdAt: () => at(within()) }), tools: this.some(2, () => ({ ...post(), result: this.pick([null, {}, { createdAt: at(within()) }, { createdAt: at(within()) }]) })) })) });
+    const properties = this.pick([{ progress: { type: 'string' } }, { progress: { type: 'string' } }, { progress: { type: 'string' } }, { content: {} }]);
+    return {
+      manifest: this.pick([...Array(8).fill({ api: [{ name: 'askUser' }, { name: 'postMessage', parameters: { properties } }] }), { api: [] }, { api: [{ name: 'postMessage', parameters: {} }] }, null]) ?? undefined,
+      messages: this.some(3, () => this.pick([row, row, group, () => ({ role: 'user', content: 'go on' })])()),
+      now: start + within() * 60_000,
+      startedAt: this.pick([...Array(10).fill(new Date(start).toISOString()), undefined, 'soon']),
+    };
+  };
+
   /** The optional parts of the input, each made anew when a step changes it. */
   parts = (): Record<string, () => unknown> => ({
     additionalContexts: () => this.some(4, this.fragment),

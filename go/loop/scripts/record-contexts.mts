@@ -50,6 +50,7 @@ const { combineDocuments } = load('packages/context-engine/src/providers/AgentDo
 const { formatAgentDocumentChanges } = load('packages/context-engine/src/providers/AgentDocumentInjector/indexSnapshot.ts');
 const { normalizeBuiltinToolIdentifier, renamedBuiltinTools } = load('packages/types/src/index.ts');
 const { createToolActivationResolver } = load('apps/server/src/modules/AgentRuntime/adapters/serverToolActivationContext.ts');
+const { channelProgressReminder } = load('apps/server/src/modules/AgentRuntime/adapters/channelProgressReminder.ts');
 const { createFrozenModelParamsProviders, resolveModelParams } = load('packages/mecha/src/modelParams/index.ts');
 // Not exported, so it is taken from the source.
 const builder = readFileSync(`${root}/apps/server/src/modules/AgentRuntime/adapters/serverCallLlmContextBuilder.ts`, 'utf8');
@@ -82,6 +83,8 @@ const helpers = async (cases: Cases, messages: Any[], snapshots: Any) => {
       const list = messages.slice(-cases.pick([8, 14, 30]));
       await helper('slice', [list.map(({ children, content, metadata, ...rest }: Any) => ({ ...rest, ...(metadata && { metadata: { compare: metadata.compare, agentCouncil: metadata.agentCouncil } }) })), true, historyCount], (list, enableHistoryCount, historyCount) => getSlicedMessages(list, { enableHistoryCount, historyCount }));
     }
+  for (let i = 0; i < 6; i++)
+    await helper('progressReminder', [cases.silence()], channelProgressReminder);
   for (let i = 0; i < 6; i++)
     await helper('skillRoutes', [`${cases.some(5, cases.address, 1).join(' ')} ${cases.pick(['', '', 'install'])}`], (given) => extractSkillImportRoutes(given).map((route: Any) => [route.method, route.url, route.identifier ?? route.type ?? '']));
   for (let i = 0; i < 5; i++) {

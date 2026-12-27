@@ -240,6 +240,18 @@ describe('what the engine gets', () => {
     expect(materials.deviceRun).not.toHaveProperty('hosted');
   });
 
+  it.each([
+    ['a run in a Channel', {}, true],
+    ['a sub-agent of it', { appContext: { isSubAgent: true, topicId } }, false],
+    ['another run', { trigger: RequestTrigger.Chat }, false],
+  ])('says when it started, for the engine to count its silence: %s', async (_, params, told) => {
+    const before = Date.now();
+    const { materials } = await begin({ trigger: 'channel', ...params });
+    const { channelRun } = materials;
+    if (!told) return expect(channelRun).toBeUndefined();
+    expect(new Date(channelRun!.startedAt).getTime()).toBeGreaterThanOrEqual(before);
+  });
+
   it('tells the model what the user selected, not what serves it', async () => {
     vi.mocked(resolveExecutionModelId).mockResolvedValue('gpt-4o');
     const { materials } = await begin({}, {}, { model: 'gpt-5', provider: BRANDING_PROVIDER });

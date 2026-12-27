@@ -209,6 +209,9 @@ export function buildMaterials(options: MaterialsInput) {
   return {
     // Tools the conversation activated before this turn.
     activatedStepTools: state.activatedStepTools?.map(({ manifest: _manifest, ...tool }) => tool),
+    // The engine reminds such a run to post updates.
+    ...(state.origin?.trigger === 'channel' &&
+      !state.origin.lineage?.isSubAgent && { channelRun: { startedAt: state.createdAt } }),
     deferredManifests:
       deferred &&
       Object.fromEntries(

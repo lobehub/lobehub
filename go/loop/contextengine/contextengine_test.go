@@ -270,6 +270,12 @@ func TestHelpersMatchLobeHub(t *testing.T) {
 		case "injectTodos":
 			step, _ := number(args[1])
 			got = InjectTodos(list(args[0]), int(step))
+		case "progressReminder":
+			given := obj(args[0])
+			now, _ := number(given.Get("now"))
+			if reminder := ProgressReminder(obj(given.Get("manifest")), list(given.Get("messages")), now, given.Get("startedAt")); reminder != nil {
+				got = reminder
+			}
 		case "messageIds":
 			got = strs(ReplayMessageIDs(list(args[0])))
 		case "withReplays":

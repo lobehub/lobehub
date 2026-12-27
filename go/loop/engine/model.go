@@ -164,6 +164,7 @@ func (t *turn) assemble(ctx context.Context, messages []any, summary, looked boo
 		input.Set("planTodo", todo.With("injectTodos", contextengine.InjectTodos(shown, t.Step-1)))
 	}
 	t.withSandbox(input, offer)
+	reminded := t.withReminder(input, offer, messages)
 	withoutHidden(input)
 	env := contextengine.Env{
 		Now: t.Now(), LiteralMark: t.Mark, ToolNameMaxLength: t.Names.MaxLength,
@@ -215,8 +216,9 @@ func (t *turn) assemble(ctx context.Context, messages []any, summary, looked boo
 			return nil, nil, err
 		}
 	}
-	if t.sentByHost(summary) && !t.withdrawn {
-		// It would still hold what was withdrawn since.
+	if t.sentByHost(summary) && !t.withdrawn && !reminded {
+		// It would still hold what was withdrawn since, and lack the reminder of
+		// a turn that waited to start.
 		first, err := js.Parse(plan.start.GetContext().GetFirstMessagesJson())
 		if err != nil {
 			return nil, nil, unreadable(err)

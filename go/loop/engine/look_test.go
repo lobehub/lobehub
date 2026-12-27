@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -241,5 +242,45 @@ func TestAFileHiddenFromTheConversationIsNotSent(t *testing.T) {
 	for i, want := range [][2]bool{{false, false}, {false, true}, {true, true}} {
 		asked := w.whole(i)
 		w.equal([2]bool{strings.Contains(asked, "Secret one"), strings.Contains(asked, "Secret two")}, want)
+	}
+}
+
+// A model sees no clock, so a run in a Channel is told when the person has
+// waited for a while.
+func TestARunInAChannelIsRemindedToPost(t *testing.T) {
+	const reminder = "heard nothing from you for over 5 minutes"
+	for name, one := range map[string]struct {
+		materials string
+		call      string
+		want      []bool
+	}{
+		"silent":           {`{"channelRun":{"startedAt":"%s"},`, `{"content":"hi"}`, []bool{true, true}},
+		"posted an update": {`{"channelRun":{"startedAt":"%s"},`, `{"content":"hi","progress":"update"}`, []bool{true, false}},
+		"not in a Channel": {`{"at":"%s",`, `{"content":"hi"}`, []bool{false, false}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+				c, err := says("", `post `+one.call)(ctx, r)
+				obj(obj(c.ToolCalls[0]).Get("function")).Set("name", "lobe-channel____postMessage____builtin")
+				return c, err
+			}, says("done")}
+			r := w.request()
+			r.Toolset.Tools = append(r.Toolset.Tools, &loopv1.Tool{Identifier: channelTool, Source: "builtin", Executor: "server",
+				ManifestJson: `{"identifier":"lobe-channel","meta":{},"type":"builtin","api":[{"name":"postMessage","description":"Posts","parameters":{"type":"object","properties":{"content":{"type":"string"},"progress":{"type":"string"}}}}]}`})
+			r.Toolset.EnabledIds = append(r.Toolset.EnabledIds, channelTool)
+			r.Toolset.DefinitionsJson = strings.Replace(r.Toolset.DefinitionsJson, "[", `[{"type":"function","function":{"name":"lobe-channel____postMessage____builtin","description":"Posts","parameters":{"type":"object","properties":{"content":{"type":"string"},"progress":{"type":"string"}}}}},`, 1)
+			r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, "{", fmt.Sprintf(one.materials, isoTime(time.Now().Add(-6*time.Minute))), 1)
+			w.start(r)
+			w.engine()
+			w.finished("done", "done")
+			for i, want := range one.want {
+				// What an earlier request said stays, and is taken back at the end.
+				asked := w.whole(i)
+				if got := strings.Contains(asked, reminder) && !strings.Contains(asked, `source=\"RuntimeAdditionalContextProvider\" cleared=\"true\"`); got != want {
+					t.Errorf("request %d is reminded: %t, want %t: %s", i, got, want, asked)
+				}
+			}
+		})
 	}
 }

@@ -15,7 +15,8 @@ import (
 const (
 	cloudSandbox = "lobe-cloud-sandbox"
 	// skillsTool runs its commands in the sandbox when the run has no device.
-	skillsTool = "builtin-skills"
+	skillsTool  = "builtin-skills"
+	channelTool = "lobe-channel"
 )
 
 // describesSandbox reports whether the request tells the model of the sandbox.
@@ -219,12 +220,32 @@ func (t *turn) withSandbox(input object, offer *rules.ToolOffer) {
 			input.Set("sandboxChanges", changes)
 		}
 		if tail := obj(found.Get("tail")); tail != nil {
-			// Behind the contexts of the run.
-			input.Set("additionalContexts", append(slices.Clone(list(input.Get("additionalContexts"))), tail))
+			atTheEnd(input, tail)
 		}
 	}
 	variables.Set("sandbox_enabled", js.ToString(slices.Contains(offer.Enabled, any(cloudSandbox))))
 	input.Set("additionalVariables", variables)
+}
+
+// withReminder tells a run in a Channel to let the person hear from it. The
+// host says when such a run started.
+func (t *turn) withReminder(input object, offer *rules.ToolOffer, messages []any) bool {
+	run := obj(t.plan.materials.Get("channelRun"))
+	if run == nil || t.Forced != "" {
+		return false
+	}
+	manifest := obj(offer.Prompt.Get(channelTool))
+	reminder := contextengine.ProgressReminder(manifest, messages, float64(t.millis()), run.Get("startedAt"))
+	if reminder == nil {
+		return false
+	}
+	atTheEnd(input, reminder)
+	return true
+}
+
+// atTheEnd adds a context behind those of the run.
+func atTheEnd(input, added object) {
+	input.Set("additionalContexts", append(slices.Clone(list(input.Get("additionalContexts"))), added))
 }
 
 // withoutHidden leaves out the files of the agent that this conversation may
