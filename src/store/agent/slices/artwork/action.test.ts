@@ -449,6 +449,17 @@ describe('generateAgentCharacterCard', () => {
     expect(useAgentStore.getState().agentArtworkGenerationMap).toEqual({});
   });
 
+  it('writes the text from how the agent talks', async () => {
+    useAgentStore.setState({
+      agentMap: { 'agent-a': { chatConfig: { speakingStyle: '诶 你先别信' }, name: 'Coco' } },
+    } as never);
+
+    await useAgentStore.getState().generateAgentCharacterCard(request);
+
+    const [{ messages }] = vi.mocked(aiChatService.generateJSON).mock.calls[0];
+    expect(JSON.stringify(messages)).toContain('诶 你先别信');
+  });
+
   it('only redraws when the text is complete', async () => {
     useAgentStore.setState({
       agentMap: {

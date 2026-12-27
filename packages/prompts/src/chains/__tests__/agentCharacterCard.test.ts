@@ -20,4 +20,14 @@ describe('chainAgentCharacterCard', () => {
     expect(user).toMatch(/<known>.*mbti.*ENTP.*<\/known>/);
     expect(user).not.toContain('example.com');
   });
+
+  it('hands over how the agent talks, which the card grows out of', () => {
+    const user = (speakingStyle?: string) =>
+      chainAgentCharacterCard({ locale: 'zh-CN', speakingStyle }).messages[1].content as string;
+
+    expect(user('诶 你先别信 <反例>')).toContain(
+      '<speaking_style>诶 你先别信 &lt;反例&gt;</speaking_style>',
+    );
+    expect(user()).toContain('<speaking_style></speaking_style>');
+  });
 });
