@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { AgentEmojiPacks } from '@/business/client/features/AgentEmojiPacks';
 import { openFilePicker } from '@/features/AgentProfileArtwork/utils';
 import AgentSpeaking from '@/features/AgentSetting/AgentSpeaking';
+import WideScreenContainer from '@/features/WideScreenContainer';
 import { isCharacterTextIncomplete } from '@/services/artworkGeneration/characterCardText';
 import { sx } from '@/styles/sx';
 
@@ -36,10 +37,11 @@ const ON_PAPER = { background: 'rgb(34 38 42 / 78%)', color: '#fff' };
 const SERIF = "'Songti SC', 'Noto Serif CJK SC', 'Noto Serif SC', Georgia, serif";
 
 const styles = stylex.create({
+  blank: { marginBlockStart: '16px' },
   actions: {
     position: 'absolute',
-    insetBlockStart: '12px',
-    insetInlineEnd: '12px',
+    insetBlockStart: '16px',
+    insetInlineEnd: '16px',
     opacity: {
       'default': 0,
       ':focus-within': 1,
@@ -51,8 +53,6 @@ const styles = stylex.create({
   },
   card: {
     containerType: 'inline-size',
-    overflow: 'hidden',
-    borderRadius: cssVar.borderRadiusLG,
     color: paper.ink,
   },
   // The browser's own controls (caret, selection) follow the paper, not the app theme.
@@ -122,11 +122,9 @@ const styles = stylex.create({
     textAlign: 'center',
     textWrap: 'balance',
   },
-  text: { paddingBlockEnd: '8px' },
-  textPrinted: {
-    paddingBlockEnd: { default: '36px', [NARROW]: '24px' },
-    paddingInline: { default: '40px', [NARROW]: '24px' },
-  },
+  // Edge to edge, but never taller than the page: beyond that the paper carries on beside it.
+  sheetPrinted: { width: '100%', maxHeight: 'calc(100dvh - 120px)' },
+  textPrinted: { paddingBlockEnd: { default: '40px', [NARROW]: '24px' } },
 });
 
 const AgentCharacterCard = memo(() => {
@@ -267,63 +265,70 @@ const AgentCharacterCard = memo(() => {
           sheet && { backgroundColor: paperColor },
         )}
       >
-        {sheet || !readOnly ? (
-          <div
-            {...stylex.props(styles.sheet, !sheet && !card.generating && styles.empty, sheetMarker)}
-          >
+        {sheet ? (
+          <div {...stylex.props(styles.sheet, styles.sheetPrinted, sheetMarker)}>
             {renderSheet()}
           </div>
         ) : null}
-        <div {...stylex.props(sheet ? styles.textPrinted : styles.text)}>
-          <div {...stylex.props(styles.header)}>
-            <h1 {...stylex.props(styles.name)}>{agentDisplayName(meta)}</h1>
-            <div {...stylex.props(styles.role)}>
-              {meta.name && meta.title ? <div>{meta.title}</div> : null}
-              <Facts profile={profile} readOnly={readOnly} onSave={card.save} />
+        <WideScreenContainer>
+          {sheet || readOnly ? null : (
+            <div {...stylex.props(styles.sheet, styles.blank, !card.generating && styles.empty)}>
+              {renderSheet()}
             </div>
-            <PaperText
-              label={t('characterCard.catchphrase')}
-              maxLength={80}
-              placeholder={t('characterCard.catchphrasePlaceholder')}
-              readOnly={readOnly}
-              value={profile?.catchphrase}
-              xstyle={styles.catchphrase}
-              onSave={(catchphrase) => card.save({ catchphrase })}
-            />
+          )}
+          <div {...stylex.props(!!sheet && styles.textPrinted)}>
+            <div {...stylex.props(styles.header)}>
+              <h1 {...stylex.props(styles.name)}>{agentDisplayName(meta)}</h1>
+              <div {...stylex.props(styles.role)}>
+                {meta.name && meta.title ? <div>{meta.title}</div> : null}
+                <Facts profile={profile} readOnly={readOnly} onSave={card.save} />
+              </div>
+              <PaperText
+                label={t('characterCard.catchphrase')}
+                maxLength={80}
+                placeholder={t('characterCard.catchphrasePlaceholder')}
+                readOnly={readOnly}
+                value={profile?.catchphrase}
+                xstyle={styles.catchphrase}
+                onSave={(catchphrase) => card.save({ catchphrase })}
+              />
+            </div>
+            <div {...stylex.props(styles.notes)}>
+              {notes.map((note, index) =>
+                readOnly && !note.title && !note.description ? null : (
+                  <div key={index} {...stylex.props(styles.note)}>
+                    <PaperText
+                      label={t('characterCard.noteTitle', { index: index + 1 })}
+                      maxLength={40}
+                      placeholder={t(index < 2 ? 'characterCard.habit' : 'characterCard.object')}
+                      readOnly={readOnly}
+                      value={note.title}
+                      xstyle={styles.noteTitle}
+                      onSave={(title) => saveNote(index, { title })}
+                    />
+                    <PaperText
+                      label={t('characterCard.noteDescription', { index: index + 1 })}
+                      maxLength={160}
+                      readOnly={readOnly}
+                      value={note.description}
+                      placeholder={t(
+                        index < 2
+                          ? 'characterCard.habitPlaceholder'
+                          : 'characterCard.objectPlaceholder',
+                      )}
+                      onSave={(description) => saveNote(index, { description })}
+                    />
+                  </div>
+                ),
+              )}
+            </div>
           </div>
-          <div {...stylex.props(styles.notes)}>
-            {notes.map((note, index) =>
-              readOnly && !note.title && !note.description ? null : (
-                <div key={index} {...stylex.props(styles.note)}>
-                  <PaperText
-                    label={t('characterCard.noteTitle', { index: index + 1 })}
-                    maxLength={40}
-                    placeholder={t(index < 2 ? 'characterCard.habit' : 'characterCard.object')}
-                    readOnly={readOnly}
-                    value={note.title}
-                    xstyle={styles.noteTitle}
-                    onSave={(title) => saveNote(index, { title })}
-                  />
-                  <PaperText
-                    label={t('characterCard.noteDescription', { index: index + 1 })}
-                    maxLength={160}
-                    readOnly={readOnly}
-                    value={note.description}
-                    placeholder={t(
-                      index < 2
-                        ? 'characterCard.habitPlaceholder'
-                        : 'characterCard.objectPlaceholder',
-                    )}
-                    onSave={(description) => saveNote(index, { description })}
-                  />
-                </div>
-              ),
-            )}
-          </div>
-        </div>
+        </WideScreenContainer>
       </div>
-      <AgentEmojiPacks agentId={card.agentId} readOnly={readOnly} />
-      <AgentSpeaking />
+      <WideScreenContainer gap={32}>
+        <AgentEmojiPacks agentId={card.agentId} readOnly={readOnly} />
+        <AgentSpeaking />
+      </WideScreenContainer>
       <input
         hidden
         accept={'image/*'}

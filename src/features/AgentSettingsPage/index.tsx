@@ -33,18 +33,22 @@ const SettingsProvider = ({ children }: { children: ReactNode }) => {
 };
 
 interface AgentSettingsPageProps {
+  /** The body spans the page edge to edge and lays out its own columns. */
+  bleed?: boolean;
   children: ReactNode;
   title: string;
 }
 
 /** Shell for a profile-group page whose body edits the agent through the settings store. */
-const AgentSettingsPage = ({ children, title }: AgentSettingsPageProps) => {
+const AgentSettingsPage = ({ bleed, children, title }: AgentSettingsPageProps) => {
   const activeAgentId = useAgentStore((s) => s.activeAgentId);
   // Data-presence loading stays true on failure, so read the recorded fetch
   // error too; otherwise a failed config load would show an empty form.
   const isAgentConfigLoading = useAgentStore(agentSelectors.isAgentConfigLoading);
   const configError = useAgentStore(agentSelectors.currentAgentConfigError);
   const retryAgentConfigFetch = useAgentStore((s) => s.retryAgentConfigFetch);
+
+  const skeleton = <SurfaceSkeleton header={false} variant={'form'} />;
 
   return (
     <Flexbox height={'100%'} width={'100%'}>
@@ -53,14 +57,14 @@ const AgentSettingsPage = ({ children, title }: AgentSettingsPageProps) => {
         styles={{ left: { paddingInlineStart: 24 } }}
       />
       <Flexbox flex={1} style={{ overflowY: 'auto', position: 'relative' }} width={'100%'}>
-        <WideScreenContainer>
-          <Flexbox paddingBlock={16}>
+        <WideScreenContainer fullWidth={bleed}>
+          <Flexbox paddingBlock={bleed ? '0 16px' : 16}>
             <AsyncBoundary
               data={isAgentConfigLoading ? undefined : true}
               error={configError}
               errorVariant={'page'}
               isLoading={isAgentConfigLoading && !configError}
-              loading={<SurfaceSkeleton header={false} variant={'form'} />}
+              loading={bleed ? <WideScreenContainer>{skeleton}</WideScreenContainer> : skeleton}
               onRetry={() => retryAgentConfigFetch()}
             >
               <SettingsProvider>{children}</SettingsProvider>

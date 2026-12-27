@@ -17,7 +17,7 @@ const AgentCharacterPage = () => {
       resourceId={aid}
       resourceType="agent"
     >
-      <AgentSettingsPage title={t('agentTab.character')}>
+      <AgentSettingsPage bleed title={t('agentTab.character')}>
         <AgentCharacterCard />
       </AgentSettingsPage>
     </ResourceConfigAccessGate>
