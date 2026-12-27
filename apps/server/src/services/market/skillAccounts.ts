@@ -3,14 +3,14 @@ import {
   injectConnectorLinkParam,
   isConnectorLinkParam,
   resolveConnectorLinkParam,
-} from '@lobechat/mecha';
+} from '@lobechat/mecha/connectorLinks';
 import type { LobehubSkillAccount } from '@lobechat/types';
 import type { AuthorizeResponse, MarketSDK, OAuthConnection } from '@lobehub/market-sdk';
 
 import {
   ConnectorLinkSelectionError,
   selectConnectorLink,
-} from '@/server/services/connector/links';
+} from '@/server/services/connector/linkSelection';
 
 /**
  * Several accounts of one provider on Market.

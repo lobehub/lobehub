@@ -5,6 +5,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./builtinSkillGate": "./src/toolSet/builtinSkillGate.ts",
+    "./connectorLinks": "./src/toolSet/connectorLinks.ts",
     "./preserveThinking": "./src/modelParams/preserveThinking.ts"
   },
   "main": "src/index.ts",

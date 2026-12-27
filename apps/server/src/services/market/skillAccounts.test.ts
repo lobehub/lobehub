@@ -1,7 +1,7 @@
 import type { MarketSDK } from '@lobehub/market-sdk';
 import { describe, expect, it, vi } from 'vitest';
 
-import { ConnectorLinkSelectionError } from '@/server/services/connector/links';
+import { ConnectorLinkSelectionError } from '@/server/services/connector/linkSelection';
 
 import {
   accountSelectionFailure,
@@ -95,7 +95,9 @@ describe('callSkillTool', () => {
       tool: 'run',
       topicId: 't',
     });
-    expect(request).toHaveBeenCalledWith('/connect/connections?all=true', { signal: expect.any(AbortSignal) });
+    expect(request).toHaveBeenCalledWith('/connect/connections?all=true', {
+      signal: expect.any(AbortSignal),
+    });
     expect(callTool).toHaveBeenCalledWith('github', {
       args: { q: 1 },
       connectionId: 12,
