@@ -47,6 +47,7 @@ import { registerDeviceRunWorkingDirectory } from '../deviceRunWorkingDirectory'
 import { traceHeteroStage } from '../sendTracing';
 import { checkCallerToolsSupport, checkDenyToolPermissionsSupport } from '../shareHeteroGate';
 import { forDeviceRuntime } from './codexCollaboration';
+import { prepareCodexHostedLogin } from './codexHostedLogin';
 import { recordHeteroDeviceRoute } from './deviceRoute';
 import type { PreparedHeteroRun } from './prepare';
 import { resolveTopicRunAccount } from './runAccount';
@@ -321,11 +322,18 @@ export const dispatchToCliDevice = async (
       { error: detail, message: detail },
     );
   }
-  const nativeCodex = codexRuntime.kind === 'native' ? codexRuntime : undefined;
-  const collaborationMode = forDeviceRuntime(heteroParams.collaborationMode, {
-    native: !!nativeCodex,
-    supportsCollaborationMode: !!nativeCodex?.supportsCollaborationMode,
-  });
+  const hostedCodexLogin = await traceHeteroStage('device codex_hosted_login', () =>
+    prepareCodexHostedLogin(deps, {
+      device: boundDevice,
+      heteroType,
+      heterogeneousProvider,
+      readSystemInfo: (clientKinds) =>
+        deviceGateway.readDeviceSystemInfo(deps.userId, dispatchDeviceId, cliDeviceWorkspaceId, {
+          clientKinds,
+        }),
+      resume: Boolean(resumeSessionId),
+    }),
+  );
 
   // A turn the server starts on its own (a delegated task reporting back)
   // never passed the composer's restore step: bring back the worktree a
@@ -487,7 +495,7 @@ export const dispatchToCliDevice = async (
   // with its own identity (a managed cloud computer) or its owner's login (a computer the requester
   // connected themselves), so any other device gets nothing.
   let planPurchaseId: string | undefined;
-  const [runCredential, credentialTicket] = authorizationError
+  const [planCredential, credentialTicket] = authorizationError
     ? []
     : await Promise.all([
         traceHeteroStage('device run_credential', async () => {
@@ -527,6 +535,35 @@ export const dispatchToCliDevice = async (
         ),
       ]);
 
+  // The person's own hosted login, only when no plan pays for this run.
+  const useHostedLogin = !authorizationError && !planCredential && !!hostedCodexLogin;
+  const hosted = useHostedLogin
+    ? await traceHeteroStage('device codex_hosted_login_issue', hostedCodexLogin.issue)
+    : undefined;
+  if (hosted && 'error' in hosted) {
+    return failHeteroDispatch(
+      deps,
+      run,
+      { detail: hosted.error, message: hosted.error },
+      { error: hosted.error, message: hosted.error },
+    );
+  }
+  const runCredential = planCredential ?? hosted?.credential;
+
+  const nativeCodex = useHostedLogin
+    ? {
+        args: ['--codex-app-server'],
+        clientKinds: hostedCodexLogin.clientKinds,
+        supportsCollaborationMode: hostedCodexLogin.supportsCollaborationMode,
+      }
+    : codexRuntime.kind === 'native'
+      ? codexRuntime
+      : undefined;
+  const collaborationMode = forDeviceRuntime(heteroParams.collaborationMode, {
+    native: !!nativeCodex,
+    supportsCollaborationMode: !!nativeCodex?.supportsCollaborationMode,
+  });
+
   // Anything that touches the run after this instant proves it started.
   const dispatchedAt = new Date();
   // Written alongside the gateway hop, not after it: an Auto run's device reports the account it
@@ -543,8 +580,9 @@ export const dispatchToCliDevice = async (
             plan: await describePlanAccount(
               { userId: deps.userId, workspaceId: dispatchWorkspaceId },
               planPurchaseId,
-              Boolean(runCredential),
+              Boolean(planCredential),
             ),
+            ...(useHostedLogin && { hostedAccountId: hostedCodexLogin.accountId }),
             scheduledAt: dispatchedAt,
           }),
         ))();

@@ -42,6 +42,7 @@ describe('probeNativeRuntimes', () => {
     await expect(probeNativeRuntimes()).resolves.toEqual([
       'codex-app-server-v1',
       'codex-collaboration-mode-v1',
+      'codex-hosted-login-v1',
       'codex-account-routing-v1',
       'deny-tool-permissions-v1',
       'hetero-brain-exec-v1',

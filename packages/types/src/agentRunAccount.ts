@@ -1,6 +1,7 @@
 export const RUN_ACCOUNT_METADATA_KEY = 'runAccount';
 
-export type RunAccountSource = 'auto' | 'device-choice' | 'device-login' | 'plan' | 'sandbox';
+export type RunAccountSource =
+  'auto' | 'device-choice' | 'device-login' | 'hosted-login' | 'plan' | 'sandbox';
 
 export type RunAccountSkipReason =
   | 'disabled'

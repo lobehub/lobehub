@@ -35,6 +35,7 @@ export * from './channelRun';
 export * from './channelRunTopic';
 export * from './channelVoice';
 export * from './chunk';
+export * from './codexHostedLogin';
 export * from './contact';
 export * from './conversation';
 export * from './creds';

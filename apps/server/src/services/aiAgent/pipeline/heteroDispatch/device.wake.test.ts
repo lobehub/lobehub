@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   mutateWorkspaceDeviceWorkingDirs: vi.fn(),
   isRunningOnTopic: vi.fn(),
   mergeMetadata: vi.fn(),
+  prepareCodexHostedLogin: vi.fn(),
   readDeviceSystemInfo: vi.fn(),
   resolveDeviceAgentRunAccountDefault: vi.fn(),
   resolveDeviceAgentRunCredential: vi.fn(),
@@ -94,6 +95,10 @@ vi.mock('@/server/services/agentQuota', () => ({
 
 vi.mock('../codexDeviceRuntime', () => ({
   selectCodexDeviceDispatch: mocks.selectCodexDeviceDispatch,
+}));
+
+vi.mock('./codexHostedLogin', () => ({
+  prepareCodexHostedLogin: mocks.prepareCodexHostedLogin,
 }));
 
 vi.mock('../finalizeHeteroDispatchError', () => ({
@@ -526,5 +531,66 @@ describe('run credential', () => {
       expect(mocks.dispatchAgentRun).not.toHaveBeenCalled();
       expect(mocks.mutateWorkspaceDeviceWorkingDirs).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('hosted Codex login', () => {
+  const credential = { provider: 'codex', secret: { token: 'tok', type: 'chatgpt-auth-tokens' } };
+  const issue = vi.fn();
+
+  beforeEach(() => {
+    issue.mockReset().mockResolvedValue({ credential });
+    mocks.prepareCodexHostedLogin.mockResolvedValue({
+      accountId: 'acc-1',
+      clientKinds: ['cli'],
+      issue,
+      supportsCollaborationMode: false,
+    });
+  });
+
+  it('sends the login with the run, natively, whatever the Labs preference', async () => {
+    const { deps } = createDeps();
+    await dispatch(deps, { agentType: 'codex' });
+    await runScheduledWork();
+
+    expect(mocks.dispatchAgentRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        args: expect.arrayContaining(['--codex-app-server']),
+        clientKinds: ['cli'],
+        runCredential: credential,
+      }),
+    );
+    expect(mocks.mergeMetadata).toHaveBeenCalledWith('op-1', {
+      [RUN_ACCOUNT_METADATA_KEY]: expect.objectContaining({
+        accountId: 'acc-1',
+        source: 'hosted-login',
+      }),
+    });
+  });
+
+  it('leaves a run a plan pays for exactly as it was', async () => {
+    const planCredential = { provider: 'codex', secret: { type: 'openai-relay' } };
+    mocks.resolveDeviceAgentRunCredential.mockResolvedValue(planCredential);
+    const { deps } = createDeps();
+    await dispatch(deps, { agentType: 'codex' });
+    await runScheduledWork();
+
+    expect(issue).not.toHaveBeenCalled();
+    const [request] = mocks.dispatchAgentRun.mock.calls[0];
+    expect(request.runCredential).toBe(planCredential);
+    expect(request.args ?? []).not.toContain('--codex-app-server');
+  });
+
+  it('fails the run with the reason instead of falling back to another login', async () => {
+    issue.mockResolvedValue({ error: 'Your Codex login has expired.' });
+    const { deps } = createDeps();
+    await dispatch(deps, { agentType: 'codex' });
+    await runScheduledWork();
+
+    expect(mocks.dispatchAgentRun).not.toHaveBeenCalled();
+    expect(mocks.finalizeHeteroDispatchError).toHaveBeenCalledWith(
+      deps,
+      expect.objectContaining({ message: 'Your Codex login has expired.' }),
+    );
   });
 });

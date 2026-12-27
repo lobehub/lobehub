@@ -13,6 +13,7 @@ import { buildCodexLobeHubContextArgs, createCodexJwtFile } from '../shellEnv';
 import { CodexAppServerClient, type CodexAppServerClientOptions } from './CodexAppServerClient';
 import { CodexThreadSession } from './CodexThreadSession';
 import { pickCodexRunProvenance } from './environment';
+import type { CodexHostedLogin } from './hostedLogin';
 import {
   buildCodexAppServerInput,
   buildCodexAppServerThreadParams,
@@ -37,6 +38,8 @@ export interface CodexAgentHandleOptions {
   cwd: string;
   /** Environment inherited by the native process. */
   env: NodeJS.ProcessEnv;
+  /** ChatGPT login sent with this run; Codex signs in with it instead of the device's own. */
+  hostedLogin?: CodexHostedLogin;
   /** Each detached app-server process group, started and exited. */
   onProcessGroupChange?: CodexAppServerClientOptions['onProcessGroupChange'];
   /** Raw native protocol trace callback. */
@@ -93,6 +96,7 @@ export const createCodexAgentHandle = async (
     commandPath: options.commandPath,
     cwd: options.cwd,
     env: options.env,
+    hostedLogin: options.hostedLogin,
     onProcessGroupChange: options.onProcessGroupChange,
   });
   const stopStderr = client.onStderr((chunk) => {

@@ -34,6 +34,7 @@ const createProcess = (
     exitAfterResume?: boolean;
     exitOnResume?: boolean;
     rejectInitializeCode?: number;
+    rejectLogin?: boolean;
     throwOnMethod?: string;
   } = {},
 ) => {
@@ -76,6 +77,13 @@ const createProcess = (
             stdout.write(response.slice(0, 9));
             stdout.write(response.slice(9));
           }
+        }
+        if (message.method === 'account/login/start') {
+          send(
+            options.rejectLogin
+              ? { error: { code: -32_000, message: 'token expired' }, id: message.id }
+              : { id: message.id, result: { type: 'chatgptAuthTokens' } },
+          );
         }
         if (message.method === 'thread/start') {
           send({ id: message.id, result: { thread: { id: 'thread-1' } } });
@@ -151,6 +159,56 @@ describe('CodexAppServerClient', () => {
 
     releaseSecond();
     client.close();
+  });
+
+  it('signs every process in with the hosted login, which never reaches its env', async () => {
+    const first = createProcess();
+    const replacement = createProcess();
+    spawnMock.mockReturnValueOnce(first.child).mockReturnValueOnce(replacement.child);
+    const hostedLogin = { accessToken: 'hosted-token', chatgptAccountId: 'chatgpt-1' };
+    const client = new CodexAppServerClient({
+      clientVersion: 'test',
+      commandPath: 'codex',
+      cwd: '/workspace',
+      env: { ...process.env, LOBEHUB_CODEX_HOSTED_LOGIN: JSON.stringify(hostedLogin) },
+      hostedLogin,
+    });
+
+    try {
+      await client.connect();
+      first.child.emit('exit', 1, null);
+      await client.connect();
+
+      for (const { messages } of [first, replacement]) {
+        expect(messages.map((message) => message.method)).toEqual([
+          'initialize',
+          'initialized',
+          'account/login/start',
+        ]);
+        expect(messages[2].params).toEqual({ ...hostedLogin, type: 'chatgptAuthTokens' });
+      }
+      expect(JSON.stringify(spawnMock.mock.calls)).not.toContain('hosted-token');
+    } finally {
+      client.close();
+    }
+  });
+
+  it('does not start on another login when the hosted one is refused', async () => {
+    const proc = createProcess({ rejectLogin: true });
+    spawnMock.mockReturnValue(proc.child);
+    const client = new CodexAppServerClient({
+      clientVersion: 'test',
+      commandPath: 'codex',
+      cwd: '/workspace',
+      env: process.env,
+      hostedLogin: { accessToken: 'hosted-token', chatgptAccountId: 'chatgpt-1' },
+    });
+
+    try {
+      await expect(client.connect()).rejects.toThrow('token expired');
+    } finally {
+      client.close();
+    }
   });
 
   it('spawns the shared process without run provenance but keeps credentials', async () => {

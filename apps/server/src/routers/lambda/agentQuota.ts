@@ -13,6 +13,7 @@ import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { AccountNotSignedInOnDeviceError, AgentQuotaService } from '@/server/services/agentQuota';
 import { resolveDeviceRowId } from '@/server/services/agentQuota/resolveDeviceRowId';
+import { CodexHostedLoginService } from '@/server/services/codexHostedLogin';
 import { deviceGateway } from '@/server/services/deviceGateway';
 
 import { assertWorkspaceRowManageable } from './_helpers/assertWorkspaceRowManageable';
@@ -276,6 +277,11 @@ export const agentQuotaRouter = router({
       if (!account) throw new TRPCError({ code: 'NOT_FOUND', message: 'Account not found' });
       // A shared account is someone's subscription: only they or a workspace admin remove it.
       assertWorkspaceRowManageable(ctx, account.userId, 'account', { allowAdmin: true });
+      // Deleting the row alone would leave the login LobeHub keeps on it valid at OpenAI.
+      if (!account.workspaceId && account.provider === 'codex') {
+        const hostedLogin = new CodexHostedLoginService(ctx.serverDB, ctx.userId);
+        if ((await hostedLogin.getAccount())?.id === account.id) await hostedLogin.signOut();
+      }
       return ctx.accountModel.delete(input.id);
     }),
 

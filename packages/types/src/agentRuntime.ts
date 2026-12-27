@@ -554,6 +554,13 @@ export const HETERO_BRAIN_EXEC_RUNTIME = 'hetero-brain-exec-v1';
  */
 export const OWN_RUN_CREDENTIALS_RUNTIME = 'own-run-credentials-v1';
 
+/**
+ * Device capability of a client whose `lh hetero exec --codex-app-server` signs Codex in with the
+ * access token sent with the run (`AgentRunChatGPTTokensSecret`). An older client rejects a secret
+ * type it does not know, so a hosted ChatGPT login only goes to a connection that advertises it.
+ */
+export const CODEX_HOSTED_LOGIN_RUNTIME = 'codex-hosted-login-v1';
+
 export type HeteroBuiltinTools = 'default' | 'none';
 
 /**

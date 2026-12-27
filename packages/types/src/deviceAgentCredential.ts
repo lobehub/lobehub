@@ -54,6 +54,24 @@ export interface AgentRunAnthropicRelaySecret {
   type: 'anthropic-relay';
 }
 
+/**
+ * The ChatGPT login LobeHub keeps for the person a Codex run belongs to, as
+ * that run gets it: an access token without the refresh token, so nothing on
+ * the device can renew the login or outlive it. Codex takes it over its
+ * app-server protocol (`chatgptAuthTokens`), so only a client advertising
+ * `CODEX_HOSTED_LOGIN_RUNTIME` may receive one.
+ */
+export interface AgentRunChatGPTTokensSecret {
+  /** `chatgpt_account_id` the token was issued for. */
+  accountId: string;
+  /** ISO date; once it passes the device refuses the run. */
+  expiresAt: string;
+  /** e.g. `plus` / `pro`; Codex reads it from the token when omitted. */
+  planType?: string;
+  token: string;
+  type: 'chatgpt-auth-tokens';
+}
+
 export type AgentRunCredentialSecret = AgentRunAnthropicRelaySecret | AgentRunClaudeOAuthSecret;
 
 /**
@@ -98,7 +116,7 @@ export interface AgentRunGeminiRelaySecret {
  */
 export type AgentRunCredential =
   | { provider: 'claude-code'; secret: AgentRunCredentialSecret }
-  | { provider: 'codex'; secret: AgentRunOpenAIRelaySecret }
+  | { provider: 'codex'; secret: AgentRunChatGPTTokensSecret | AgentRunOpenAIRelaySecret }
   | { provider: 'antigravity'; secret: AgentRunGeminiRelaySecret };
 
 export interface InstallAgentCredentialParams {

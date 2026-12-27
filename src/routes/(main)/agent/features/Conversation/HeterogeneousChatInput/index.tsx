@@ -1,7 +1,7 @@
 'use client';
 
 import { HETEROGENEOUS_TYPE_LABELS } from '@lobechat/heterogeneous-agents';
-import { isHeteroSelectorAvailable } from '@lobechat/types';
+import { isHeteroSelectorAvailable, isManagedCloudDevice } from '@lobechat/types';
 import { type ChatInputActionsProps } from '@lobehub/editor/react';
 import { Alert, Button, Flexbox } from '@lobehub/ui';
 import { memo, type ReactNode, useMemo, useState } from 'react';
@@ -14,6 +14,7 @@ import { DevicePickerOpenContext } from '@/features/ChatInput/ControlBar/deviceP
 import HeteroControlBar from '@/features/ChatInput/ControlBar/HeteroControlBar';
 import HeteroModel from '@/features/ChatInput/ControlBar/HeteroModel';
 import { stagedProjectDirectoryIdSelector } from '@/features/ChatInput/ControlBar/useProjectTopicDirectory';
+import { openCodexSignInModal } from '@/features/CodexHostedLogin/CodexSignInModal';
 import { ChatInput } from '@/features/Conversation';
 import { contextSelectors, useConversationStore } from '@/features/Conversation/store';
 import { useProviderBindingValidation } from '@/features/HeterogeneousAgent/hooks/useProviderBinding';
@@ -23,7 +24,9 @@ import { resolveExecutionTarget } from '@/helpers/executionTarget';
 import { resolveProviderBindingGuard } from '@/helpers/providerBinding';
 import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useRemoteAgentDeviceGuard } from '@/hooks/useRemoteAgentDeviceGuard';
+import { agentQuotaSelectors, useAgentQuotaStore } from '@/store/agentQuota';
 import { useChatStore } from '@/store/chat';
+import { deviceSelectors, useDeviceStore } from '@/store/device';
 import { useProjectDirectoryStore } from '@/store/projectWorkingDirectory';
 
 import ApiModeModelBar from './ApiModeModelBar';
@@ -314,6 +317,51 @@ const HeterogeneousChatInput = memo(() => {
     );
   };
 
+  // Codex on a cloud machine runs on the login LobeHub keeps for this member. The notice never
+  // blocks sending: the answer comes from the device, and a login made there by hand is reported late.
+  const boundDeviceId = agencyConfig?.boundDeviceId;
+  const boundDevice = useDeviceStore(deviceSelectors.getDeviceById(boundDeviceId));
+  const codexLoginDeviceId =
+    providerType === 'codex' &&
+    !isApiAuth &&
+    isDeviceExecution &&
+    !isPreferenceLoading &&
+    !deviceBlocked &&
+    !deviceWaking &&
+    !deviceWakeStalled &&
+    boundDevice &&
+    isManagedCloudDevice(boundDevice)
+      ? boundDeviceId
+      : undefined;
+  const useFetchCodexDeviceLogin = useAgentQuotaStore((s) => s.useFetchCodexDeviceLogin);
+  useFetchCodexDeviceLogin(agentId, codexLoginDeviceId);
+  const codexLogin = useAgentQuotaStore(
+    agentQuotaSelectors.codexDeviceLogin(agentId, codexLoginDeviceId),
+  );
+  const codexNotice =
+    codexLogin?.device === 'signed-out'
+      ? codexLogin.account?.expired
+        ? 'expired'
+        : 'signedOut'
+      : codexLogin?.device === 'update-required'
+        ? 'updateRequired'
+        : undefined;
+
+  const renderCodexLoginNotice = () =>
+    codexNotice && (
+      <GuardBanner
+        hint={t(`codexLogin.notice.${codexNotice}.desc`)}
+        title={t(`codexLogin.notice.${codexNotice}.title`)}
+        action={
+          codexNotice !== 'updateRequired' && (
+            <Button size={'small'} variant={'primary'} onClick={openCodexSignInModal}>
+              {t(codexNotice === 'expired' ? 'codexLogin.signInAgain' : 'codexLogin.signIn')}
+            </Button>
+          )
+        }
+      />
+    );
+
   const renderCloudConfigGuard = () => {
     // Until the override loads, `isDeviceExecution` may be a false negative —
     // don't flash the cloud-config prompt for what turns out to be a device run.
@@ -419,6 +467,7 @@ const HeterogeneousChatInput = memo(() => {
     deviceSelectionRequired ||
     deviceBlocked ||
     deviceWakeStalled ||
+    !!codexNotice ||
     (!isConfigured && !isDeviceExecution);
 
   // The guards go through `notices` rather than as siblings above `ChatInput`:
@@ -432,6 +481,7 @@ const HeterogeneousChatInput = memo(() => {
       {renderCloudConfigGuard()}
       {renderDeviceGuard()}
       {renderDeviceWakeGuard()}
+      {renderCodexLoginNotice()}
     </>
   ) : undefined;
 

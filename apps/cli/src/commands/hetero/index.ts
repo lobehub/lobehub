@@ -9,6 +9,10 @@ import {
   type LocalHeterogeneousAgentType,
   usesHeterogeneousSessionInitialModel,
 } from '@lobechat/heterogeneous-agents';
+import {
+  type CodexHostedLogin,
+  takeCodexHostedLogin,
+} from '@lobechat/heterogeneous-agents/codexHostedLogin';
 import { HETERO_EXEC_INHERIT_PROCESS_GROUP_ENV } from '@lobechat/heterogeneous-agents/protocol';
 import { resolveHeteroSpawnCommand } from '@lobechat/heterogeneous-agents/resolveCliCommand';
 import {
@@ -133,7 +137,12 @@ const spawnAgentOrRuntime = (
   spawnOpts: Parameters<typeof spawnAgent>[0],
   onRawStdout?: (chunk: Buffer) => void,
   onStartupControl?: (control: PiRpcStartupControl) => void,
-  nativeCodex?: false | { onProcessGroupChange: (pgid: number, running: boolean) => void },
+  nativeCodex?:
+    | false
+    | {
+        hostedLogin?: CodexHostedLogin;
+        onProcessGroupChange: (pgid: number, running: boolean) => void;
+      },
 ): Promise<Awaited<ReturnType<typeof spawnAgent>>> => {
   if (nativeCodex)
     return createCodexAgentHandle({
@@ -144,6 +153,7 @@ const spawnAgentOrRuntime = (
       commandPath: spawnOpts.command!,
       cwd: spawnOpts.cwd ?? process.cwd(),
       env: { ...process.env, ...spawnOpts.env },
+      hostedLogin: nativeCodex.hostedLogin,
       onProcessGroupChange: nativeCodex.onProcessGroupChange,
       onRawStdout,
       onStartupControl,
@@ -203,6 +213,11 @@ const exec = async (options: ExecOptions): Promise<void> => {
 
   if (options.codexAppServer && options.type !== 'codex') {
     throw new Error('Native Codex options require --type codex');
+  }
+  // Read before anything spawns, so no child process inherits the login.
+  const hostedLogin = takeCodexHostedLogin(process.env);
+  if (hostedLogin && !options.codexAppServer) {
+    throw new Error('The hosted Codex login requires --codex-app-server');
   }
   let resolved: ResolvedPrompt;
   try {
@@ -682,7 +697,10 @@ const exec = async (options: ExecOptions): Promise<void> => {
           // when the process group already delivered the signal itself.
           if (cancellationSignal) cancelStartup(control, cancellationSignal);
         },
-        options.codexAppServer && { onProcessGroupChange: credentialRun.setProcessGroup },
+        options.codexAppServer && {
+          hostedLogin,
+          onProcessGroupChange: credentialRun.setProcessGroup,
+        },
       );
       if (cancellationSignal && !startupControl) {
         // Same split as `applyCancellation`: when the wrapper does not own

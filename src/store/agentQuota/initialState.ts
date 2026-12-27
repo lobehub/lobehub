@@ -1,4 +1,5 @@
 import type { ClaudeCodeLocalAccount } from '@lobechat/electron-client-ipc';
+import type { CodexHostedLoginStatus } from '@lobechat/types';
 
 import { createReplicaState, type ReplicaState } from '@/libs/replica';
 
@@ -19,6 +20,10 @@ export interface State {
   claudeLocalAccounts?: ClaudeCodeLocalAccount[];
   /** A browser sign-in started from the account manager is in progress. */
   claudeLoginPending: boolean;
+  /** Replica view of the Codex login, see `codexLoginResource`. */
+  codexLoginMap: Record<string, CodexHostedLoginStatus>;
+  /** Replica bookkeeping of `codexLoginMap`. */
+  codexLoginReplica: ReplicaState<CodexHostedLoginStatus>;
   /** Replica view of the quota account list (one entry, `QUOTA_ACCOUNTS_KEY`). */
   quotaAccountsMap: Record<string, QuotaAccount[]>;
   /** Replica bookkeeping of `quotaAccountsMap`. */
@@ -60,6 +65,8 @@ export interface State {
 export const initialState: State = {
   claudeLocalAccounts: undefined,
   claudeLoginPending: false,
+  codexLoginMap: {},
+  codexLoginReplica: createReplicaState(),
   quotaAccountsMap: {},
   quotaAccountsReplica: createReplicaState(),
   quotaBindingsMap: {},
