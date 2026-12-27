@@ -61,7 +61,6 @@ export default {
   'devices.titleBarIndicator.desc':
     "Show this computer's connection status and on/off switch in the top-right corner. It always appears while the connection is failing.",
   'devices.titleBarIndicator.title': 'Show device gateway in title bar',
-  'marketSubmission.entry': 'Publish',
   'marketSubmission.title': 'Publish to Market',
   'marketSubmission.submit': 'Publish',
   'marketSubmission.confirm':
@@ -1716,6 +1715,7 @@ export default {
   'settingAgent.export.dialogTitle': 'Export agent profile',
   'settingAgent.export.enabledPlugins': 'Enabled tools',
   'settingAgent.export.error': 'Failed to export the agent profile',
+  'settingAgent.export.markdown': 'Export as Markdown',
   'settingAgent.export.metadata': 'Metadata',
   'settingAgent.export.model': 'Model',
   'settingAgent.export.provider': 'Provider',
