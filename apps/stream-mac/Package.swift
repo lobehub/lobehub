@@ -48,6 +48,8 @@ let libraries: [Target] = [
 let executables: [Target] = [
   .executableTarget(name: "LobeHubRemote", dependencies: ["StreamViewerApp"], swiftSettings: [.swiftLanguageMode(.v5)]),
   .executableTarget(name: "LobeHubStreamHelper", dependencies: ["StreamHelper"]),
+  // Windows the multi-window tests capture, so they never stream the person's own windows.
+  .executableTarget(name: "LobeHubTestWindows", swiftSettings: [.swiftLanguageMode(.v5)]),
   .executableTarget(
     name: "LobeHubStreamLoopback",
     dependencies: ["StreamPublisher", "StreamProtocol", "StreamViewer", "StreamHelper", "StreamLink", "StreamGateway"],
@@ -60,7 +62,7 @@ let executables: [Target] = [
 let tests: [Target] = [
   .testTarget(name: "StreamProtocolTests", dependencies: ["StreamProtocol"]),
   .testTarget(name: "StreamGatewayTests", dependencies: ["StreamGateway"]),
-  .testTarget(name: "StreamHelperTests", dependencies: ["StreamHelper", "StreamGateway", "StreamPublisher"]),
+  .testTarget(name: "StreamHelperTests", dependencies: ["StreamHelper", "StreamGateway", "StreamPublisher", "LobeHubTestWindows"]),
   .testTarget(name: "StreamPublisherTests", dependencies: ["StreamPublisher"]),
   .testTarget(name: "StreamViewerTests", dependencies: ["StreamViewer", "StreamPublisher", "StreamProtocol"]),
   .testTarget(name: "StreamLinkTests", dependencies: ["StreamLink"]),

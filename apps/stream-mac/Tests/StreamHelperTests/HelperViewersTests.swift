@@ -221,3 +221,85 @@ private func negotiate(relayOnly: Bool) async throws -> (connected: Bool, sent: 
   try await Task.sleep(for: .milliseconds(400))
   #expect(!relayed.messages.contains { $0.state == "ended" })
 }
+
+/// Windows of our own to stream (LobeHubTestWindows), never the person's.
+private final class TestWindows: @unchecked Sendable {
+  let process = Process()
+  private let input = Pipe()
+  private(set) var ids: [Int] = []
+
+  init(count: Int) throws {
+    let binary = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+      .appendingPathComponent(".build/debug/LobeHubTestWindows")
+    process.executableURL = binary
+    process.arguments = ["--count", "\(count)"]
+    let output = Pipe()
+    process.standardOutput = output
+    process.standardInput = input
+    try process.run()
+    let line = output.fileHandleForReading.availableData
+    let object = try JSONSerialization.jsonObject(with: line) as? [String: Any]
+    ids = ((object?["windows"] as? [[String: Any]]) ?? []).compactMap { $0["id"] as? Int }
+  }
+
+  func close(_ id: Int) { input.fileHandleForWriting.write(Data("close \(id)\n".utf8)) }
+  func stop() { process.terminate() }
+}
+
+private func windowFrames(_ received: Received, _ windowId: UInt32) -> [ViewerLinkVideo] {
+  received.all.compactMap { if case let .windowVideo(id, video) = $0, id == windowId { video } else { nil } }
+}
+
+@Test func twoAppsEachOpenAWindowAndGetOnlyItsFrames() async throws {
+  let windows = try TestWindows(count: 2)
+  defer { windows.stop() }
+  try #require(windows.ids.count == 2)
+  let (w1, w2) = (UInt32(windows.ids[0]), UInt32(windows.ids[1]))
+  let relay = FakeRelay()
+  let viewers = HelperViewers(send: { relay.fromViewer($0) })
+  viewers.bindAddress = "127.0.0.1"
+  let sessions = HelperSessions(send: { relay.fromPublisher($0) }, makeOptions: {
+    DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
+  })
+  sessions.bindAddress = "127.0.0.1"
+  sessions.requestConsent = { _, _, _ in ConsentResult(granted: true, credential: nil) }
+  relay.viewers = viewers
+  relay.sessions = sessions
+  defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }
+  let path = NSTemporaryDirectory() + "lh-v-\(UUID().uuidString.prefix(6)).sock"
+  let server = try FrameServer(path: path, queue: viewers.queue, admit: { _ in true }) { viewers.attach($0) }
+  defer { server.close() }
+  func connect(_ label: String) throws -> (FrameSocket, Received) {
+    let app = try #require(FrameSocket.connect(path: path, queue: DispatchQueue(label: label)))
+    let received = Received()
+    app.onFrame = { received.add($0) }
+    app.start()
+    return (app, received)
+  }
+  func control(_ json: String) -> ViewerLinkFrame { ViewerLinkMessage(type: "control", message: JSONObject(Data(json.utf8))).frame() }
+  let (a, ra) = try connect("proxy-a")
+  let (b, rb) = try connect("proxy-b")
+  defer { a.close(); b.close() }
+
+  a.send(ViewerLinkMessage(type: "open", deviceId: "air", main: false).frame())
+  try await eventually(15) { ra.messages.contains { $0.type == "control-open" } }
+  a.send(control(#"{"type":"hello","protocol":1,"viewerName":"Studio","decoders":{"h264":true,"hevc":true},"windows":true}"#))
+  a.send(control(#"{"type":"open-window","windowId":\#(w1)}"#))
+  try await eventually(15) { windowFrames(ra, w1).contains { $0.key } }
+
+  b.send(ViewerLinkMessage(type: "open", deviceId: "air", main: false).frame())
+  try await eventually(10) { rb.messages.contains { $0.type == "control-open" } }
+  b.send(control(#"{"type":"open-window","windowId":\#(w2)}"#))
+  try await eventually(15) { windowFrames(rb, w2).contains { $0.key } }
+
+  #expect(windowFrames(ra, w2).isEmpty)
+  #expect(windowFrames(rb, w1).isEmpty)
+  // Neither app shows the selected source, and none was selected.
+  #expect(!ra.all.contains { if case .video = $0 { true } else { false } })
+
+  // The window closes on the streamed Mac: the app showing it hears so.
+  windows.close(Int(w1))
+  try await eventually(5) {
+    ra.messages.contains { $0.type == "control" && String(decoding: $0.message!.data, as: UTF8.self).contains("window-closed") }
+  }
+}

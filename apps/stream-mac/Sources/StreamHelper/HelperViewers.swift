@@ -26,6 +26,12 @@ public final class HelperViewers: @unchecked Sendable {
     var disconnectTimer: DispatchWorkItem?
     var relays: TurnRelays?
     var localNetworkTimer: DispatchWorkItem?
+    /// Links that show the selected source; a proxy app showing windows only is not one.
+    var mainLinks: Set<ObjectIdentifier> = []
+    /// Which links opened each window, by window id; the publisher streams it while any does.
+    var windowLinks: [UInt32: Set<ObjectIdentifier>] = [:]
+    /// Which window each window stream's SSRC carries (window-stream).
+    var ssrcWindow: [UInt32: UInt32] = [:]
     init(id: String, peer: String, relayOnly: Bool) { self.id = id; self.peer = peer; self.relayOnly = relayOnly }
   }
 
@@ -87,13 +93,16 @@ public final class HelperViewers: @unchecked Sendable {
     case let .message(data):
       guard let message = try? JSONDecoder().decode(ViewerLinkMessage.self, from: data) else { return }
       if message.type == "open", let deviceId = message.deviceId {
-        open(deviceId, relayOnly: message.relayOnly ?? false, link: link)
+        open(deviceId, relayOnly: message.relayOnly ?? false, main: message.main ?? true, link: link)
         return
       }
       guard let session = linkSession[key].flatMap({ sessions[$0] }), let viewer = session.viewer else { return }
       switch message.type {
       case "control":
-        if let data = message.message?.data, let control = StreamProtocol.parseControl(data) { viewer.sendControl(control) }
+        if let data = message.message?.data, let control = StreamProtocol.parseControl(data) {
+          if routeWindow(control, from: key, in: session, viewer: viewer) { return }
+          viewer.sendControl(control)
+        }
       case "input":
         if let data = message.message?.data, let input = try? JSONDecoder().decode(InputMessage.self, from: data) { viewer.sendInput(input) }
       case "keyframe": viewer.requestKeyframe()
@@ -104,22 +113,48 @@ public final class HelperViewers: @unchecked Sendable {
       linkSession[key].flatMap { sessions[$0] }?.viewer?.sendClipboard(data, binary: binary)
     case let .files(binary, data):
       linkSession[key].flatMap { sessions[$0] }?.viewer?.sendFiles(data, binary: binary)
-    case .video, .audio: break
+    case .video, .audio, .windowVideo: break
     }
   }
 
-  private func open(_ deviceId: String, relayOnly: Bool, link: FrameSocket) {
+  /// Opening and closing windows is per link: the publisher streams a window while any link has it
+  /// open, and a link joining a window already streamed gets a keyframe instead. True when handled.
+  private func routeWindow(_ control: ControlMessage, from key: ObjectIdentifier, in session: Session, viewer: ViewerSession) -> Bool {
+    switch control {
+    case let .openWindow(ref):
+      let windowId = UInt32(ref.windowId)
+      let already = !(session.windowLinks[windowId]?.isEmpty ?? true)
+      session.windowLinks[windowId, default: []].insert(key)
+      if already {
+        if let ssrc = session.ssrcWindow.first(where: { $0.value == windowId })?.key { viewer.requestKeyframe(ssrc: ssrc) }
+        return true
+      }
+      return false
+    case let .closeWindow(ref):
+      let windowId = UInt32(ref.windowId)
+      session.windowLinks[windowId]?.remove(key)
+      if session.windowLinks[windowId]?.isEmpty == false { return true }
+      session.windowLinks[windowId] = nil
+      return false
+    default: return false
+    }
+  }
+
+  private func open(_ deviceId: String, relayOnly: Bool, main: Bool, link: FrameSocket) {
     let key = ObjectIdentifier(link)
     if let existing = sessions.values.first(where: { $0.peer == deviceId }) {
       existing.links[key] = link
+      if main { existing.mainLinks.insert(key) }
       linkSession[key] = existing.id
       link.send(ViewerLinkMessage(type: "state", state: existing.state).frame())
       // A viewer app joining a running session needs a keyframe to start decoding.
-      existing.viewer?.requestKeyframe()
+      if main { existing.viewer?.requestKeyframe() }
+      if existing.viewer?.controlOpen == true { link.send(ViewerLinkMessage(type: "control-open").frame()) }
       return
     }
     let session = Session(id: UUID().uuidString.lowercased(), peer: deviceId, relayOnly: relayOnly)
     session.links[key] = link
+    if main { session.mainLinks.insert(key) }
     linkSession[key] = session.id
     sessions[session.id] = session
     idsLock.withLock { _ = ids.insert(session.id) }
@@ -177,12 +212,20 @@ public final class HelperViewers: @unchecked Sendable {
     viewer.onAccessUnit = { [weak self] received in
       let video = ViewerLinkVideo(codec: received.codec == .h264 ? .h264 : .h265, key: received.unit.key,
                                   timestamp: received.unit.timestamp, nalUnits: received.unit.nalUnits)
-      self?.queue.async { self?.forward(id, .video(video)) }
+      self?.queue.async { self?.forwardMain(id, .video(video)) }
     }
     viewer.onAudio = { [weak self] data, timestamp in self?.queue.async { self?.forward(id, .audio(timestamp: timestamp, packet: data)) } }
     viewer.onControl = { [weak self] control in
       let frame = ViewerLinkMessage(type: "control", message: JSONObject(StreamProtocol.encode(control))).frame()
-      self?.queue.async { self?.forward(id, frame) }
+      self?.queue.async {
+        self?.windowControl(id, control)
+        self?.forward(id, frame)
+      }
+    }
+    viewer.onStreamUnit = { [weak self] ssrc, received in
+      let video = ViewerLinkVideo(codec: received.codec == .h264 ? .h264 : .h265, key: received.unit.key,
+                                  timestamp: received.unit.timestamp, nalUnits: received.unit.nalUnits)
+      self?.queue.async { self?.forwardWindow(id, ssrc: ssrc, video) }
     }
     viewer.onControlOpen = { [weak self] in self?.queue.async { self?.forward(id, ViewerLinkMessage(type: "control-open").frame()) } }
     viewer.onClipboard = { [weak self] data, binary in self?.queue.async { self?.forward(id, .clipboard(binary: binary, data: data)) } }
@@ -231,6 +274,35 @@ public final class HelperViewers: @unchecked Sendable {
     }
   }
 
+  /// window-stream maps an SSRC to its window (frames before it were dropped: ask for a keyframe);
+  /// window-closed ends it.
+  private func windowControl(_ id: String, _ control: ControlMessage) {
+    guard let session = sessions[id] else { return }
+    switch control {
+    case let .windowStream(stream):
+      let ssrc = UInt32(stream.ssrc)
+      if session.ssrcWindow[ssrc] != UInt32(stream.windowId) {
+        session.ssrcWindow[ssrc] = UInt32(stream.windowId)
+        session.viewer?.requestKeyframe(ssrc: ssrc)
+      }
+    case let .windowClosed(ref):
+      session.ssrcWindow = session.ssrcWindow.filter { $0.value != UInt32(ref.windowId) }
+      session.windowLinks[UInt32(ref.windowId)] = nil
+    default: break
+    }
+  }
+
+  private func forwardMain(_ id: String, _ frame: ViewerLinkFrame) {
+    guard let session = sessions[id] else { return }
+    for (key, link) in session.links where session.mainLinks.contains(key) { link.send(frame) }
+  }
+
+  private func forwardWindow(_ id: String, ssrc: UInt32, _ video: ViewerLinkVideo) {
+    guard let session = sessions[id], let windowId = session.ssrcWindow[ssrc], let keys = session.windowLinks[windowId] else { return }
+    let frame = ViewerLinkFrame.windowVideo(windowId: windowId, video: video)
+    for key in keys { session.links[key]?.send(frame) }
+  }
+
   private func forward(_ id: String, _ frame: ViewerLinkFrame) {
     guard let session = sessions[id] else { return }
     for link in session.links.values { link.send(frame) }
@@ -246,7 +318,17 @@ public final class HelperViewers: @unchecked Sendable {
     links[key] = nil
     guard let id = linkSession.removeValue(forKey: key), let session = sessions[id] else { return }
     session.links[key] = nil
-    if session.links.isEmpty { finish(session, reason: "viewer_closed", notifyPeer: true) }
+    session.mainLinks.remove(key)
+    if session.links.isEmpty {
+      finish(session, reason: "viewer_closed", notifyPeer: true)
+      return
+    }
+    // Windows only this link had open stop streaming.
+    for (windowId, keys) in session.windowLinks where keys.contains(key) {
+      let rest = keys.subtracting([key])
+      session.windowLinks[windowId] = rest.isEmpty ? nil : rest
+      if rest.isEmpty { session.viewer?.sendControl(.closeWindow(.init(windowId: Int(windowId)))) }
+    }
   }
 
   private func localNetworkRefused() {

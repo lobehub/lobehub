@@ -5,9 +5,11 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -18,6 +20,10 @@ constexpr int kPayloadH264 = 96;
 constexpr int kPayloadH265 = 98;
 constexpr int kPayloadOpus = 111;
 constexpr uint32_t kSsrcs[2] = {0x4c4f4201, 0x4c4f4202};
+// Window streams (lsp_add_stream) use SSRCs from a pool declared in the offer: a receiver with an
+// audio and a video track drops RTP of an SSRC it was never told about.
+constexpr uint32_t kWindowSsrcBase = LSP_WINDOW_SSRC_BASE;
+constexpr uint32_t kWindowSlots = LSP_WINDOW_SLOTS;
 constexpr uint32_t kAudioSsrc = 0x4c4f4203;
 constexpr size_t kMaxFragment = 1200;
 constexpr unsigned kNackHistoryPackets = 4096;
@@ -48,18 +54,145 @@ const char *stateName(rtc::PeerConnection::State state) {
   return "new";
 }
 
-/** Scans a (compound) RTCP packet for a keyframe request: PLI or FIR (rtp/rtcp.ts parseFeedback). */
-bool requestsKeyframe(const rtc::binary &message) {
-  const auto *bytes = reinterpret_cast<const uint8_t *>(message.data());
-  size_t size = message.size();
+uint32_t readU32(const uint8_t *bytes) {
+  return uint32_t(bytes[0]) << 24 | uint32_t(bytes[1]) << 16 | uint32_t(bytes[2]) << 8 | bytes[3];
+}
+
+/** Calls `each` with every packet of a compound RTCP message: its bytes and length. */
+template <typename F> void forEachRtcp(const uint8_t *bytes, size_t size, F &&each) {
   for (size_t offset = 0; offset + 4 <= size;) {
     size_t length = ((size_t(bytes[offset + 2]) << 8 | bytes[offset + 3]) + 1) * 4;
     if (bytes[offset] >> 6 != 2 || offset + length > size) break;
-    uint8_t fmt = bytes[offset] & 0x1f;
-    if (bytes[offset + 1] == 206 && (fmt == 1 || fmt == 4)) return true;
+    each(bytes + offset, length);
     offset += length;
   }
-  return false;
+}
+
+/**
+ * The SSRCs a (compound) RTCP packet asks a keyframe of: PLI names it as the media source, FIR in its
+ * FCI (rtp/rtcp.ts parseFeedback). 0 for a request that names none.
+ */
+std::vector<uint32_t> keyframeRequests(const rtc::binary &message) {
+  std::vector<uint32_t> ssrcs;
+  forEachRtcp(reinterpret_cast<const uint8_t *>(message.data()), message.size(), [&](const uint8_t *packet, size_t length) {
+    uint8_t fmt = packet[0] & 0x1f;
+    if (packet[1] != 206 || length < 12) return;
+    if (fmt == 1) ssrcs.push_back(readU32(packet + 8));
+    else if (fmt == 4) ssrcs.push_back(length >= 16 ? readU32(packet + 12) : 0);
+  });
+  return ssrcs;
+}
+
+/** The feedback packets (NACK, PLI, FIR) of a compound RTCP message that are about `ssrc`. */
+std::vector<std::byte> feedbackFor(const rtc::Message &message, uint32_t ssrc) {
+  std::vector<std::byte> out;
+  forEachRtcp(reinterpret_cast<const uint8_t *>(message.data()), message.size(), [&](const uint8_t *packet, size_t length) {
+    if ((packet[1] != 205 && packet[1] != 206) || length < 12 || readU32(packet + 8) != ssrc) return;
+    auto *begin = reinterpret_cast<const std::byte *>(packet);
+    out.insert(out.end(), begin, begin + length);
+  });
+  return out;
+}
+
+/** A NACK responder that counts the packets it sent again. */
+class CountingNackResponder final : public rtc::MediaHandler {
+public:
+  std::atomic<uint64_t> resent{0};
+  void outgoing(rtc::message_vector &messages, const rtc::message_callback &send) override { inner->outgoing(messages, send); }
+  void incoming(rtc::message_vector &messages, const rtc::message_callback &send) override {
+    inner->incoming(messages, [this, &send](rtc::message_ptr packet) {
+      resent++;
+      send(std::move(packet));
+    });
+  }
+
+private:
+  std::shared_ptr<rtc::RtcpNackResponder> inner = std::make_shared<rtc::RtcpNackResponder>(kNackHistoryPackets);
+};
+
+/**
+ * The video track's media handler: what the publisher sends goes through the chain of the stream it
+ * is sent on (packetizer, sender reports, NACK storage), the viewer's feedback to the chain of the
+ * SSRC it names, so a NACK for one window is never answered with another window's packet. Pacing
+ * follows, shared by every stream.
+ */
+class StreamRouter final : public rtc::MediaHandler {
+public:
+  struct Chain {
+    std::shared_ptr<rtc::MediaHandler> head;
+    std::shared_ptr<rtc::RtpPacketizationConfig> config;
+    std::shared_ptr<CountingNackResponder> nack;
+  };
+
+  /** The SSRC the next Track::send belongs to; set under the publisher's lock right before it. */
+  uint32_t target = 0;
+
+  void set(uint32_t ssrc, Chain chain) {
+    std::lock_guard lock(mutex);
+    chains[ssrc] = std::move(chain);
+  }
+  void remove(uint32_t ssrc) {
+    std::lock_guard lock(mutex);
+    chains.erase(ssrc);
+  }
+  uint64_t resent(uint32_t ssrc) {
+    std::lock_guard lock(mutex);
+    auto found = chains.find(ssrc);
+    return found == chains.end() ? 0 : found->second.nack->resent.load();
+  }
+  std::shared_ptr<rtc::RtpPacketizationConfig> config(uint32_t ssrc) {
+    std::lock_guard lock(mutex);
+    auto found = chains.find(ssrc);
+    return found == chains.end() ? nullptr : found->second.config;
+  }
+
+  void outgoing(rtc::message_vector &messages, const rtc::message_callback &send) override {
+    std::shared_ptr<rtc::MediaHandler> head;
+    {
+      std::lock_guard lock(mutex);
+      auto found = chains.find(target);
+      if (found != chains.end()) head = found->second.head;
+    }
+    if (!head) {
+      messages.clear();
+      return;
+    }
+    head->outgoingChain(messages, send);
+  }
+
+  void incoming(rtc::message_vector &messages, const rtc::message_callback &send) override {
+    std::map<uint32_t, Chain> current;
+    {
+      std::lock_guard lock(mutex);
+      current = chains;
+    }
+    for (const auto &message : messages) {
+      if (message->type != rtc::Message::Control) continue;
+      for (auto &[ssrc, chain] : current) {
+        auto feedback = feedbackFor(*message, ssrc);
+        if (feedback.empty()) continue;
+        rtc::message_vector one{rtc::make_message(feedback.begin(), feedback.end(), rtc::Message::Control)};
+        chain.head->incomingChain(one, send);
+      }
+    }
+  }
+
+private:
+  std::mutex mutex;
+  std::map<uint32_t, Chain> chains;
+};
+
+StreamRouter::Chain makeVideoChain(std::shared_ptr<rtc::RtpPacketizationConfig> config, int codec) {
+  auto nack = std::make_shared<CountingNackResponder>();
+  std::shared_ptr<rtc::MediaHandler> packetizer;
+  if (codec == LSP_CODEC_H264) {
+    packetizer = std::make_shared<rtc::H264RtpPacketizer>(rtc::NalUnit::Separator::Length, config, kMaxFragment);
+  } else {
+    packetizer = std::make_shared<rtc::H265RtpPacketizer>(rtc::NalUnit::Separator::Length, config, kMaxFragment);
+  }
+  packetizer->addToChain(std::make_shared<rtc::RtcpSrReporter>(config));
+  packetizer->addToChain(nack);
+  return {packetizer, config, nack};
 }
 
 uint32_t rtpClock(int64_t captureUs, double ratePerUs) {
@@ -85,40 +218,40 @@ struct lsp_publisher {
   std::shared_ptr<rtc::Track> audio;
   std::shared_ptr<rtc::RtpPacketizationConfig> audioConfig;
   std::shared_ptr<rtc::DataChannel> channels[LSP_CHANNEL_COUNT];
-  // One config per codec, kept for the session: a fresh config would restart its SSRC's sequence
-  // numbers, which the viewer's SRTP replay check takes for old packets and drops.
-  std::shared_ptr<rtc::RtpPacketizationConfig> configs[2];
-  std::shared_ptr<rtc::MediaHandler> packetizers[2];
-  std::shared_ptr<rtc::RtpPacketizationConfig> current;
-  int codec = -1;
+  // One chain per codec of the main stream, kept for the session: a fresh config would restart its
+  // SSRC's sequence numbers, which the viewer's SRTP replay check takes for old packets and drops.
+  std::shared_ptr<StreamRouter> router = std::make_shared<StreamRouter>();
+  int codec = LSP_CODEC_H264;
+  /** Window streams by SSRC, with the codec each was added in. */
+  std::map<uint32_t, int> streams;
+  /** Every window SSRC's config once used, kept so a reused SSRC goes on counting its sequence. */
+  std::map<uint32_t, std::shared_ptr<rtc::RtpPacketizationConfig>> windowConfigs;
   // Spreads a large IDR over a few milliseconds instead of one burst a congested hop would drop.
   double pacingBitsPerSecond = 60'000'000;
   std::mutex mutex;
   /** Cleared by lsp_close: callbacks check it, so none reaches a "user" being torn down. */
   std::atomic<bool> live{true};
 
-  void attachPacketizer(int next) {
-    if (!configs[next]) {
-      configs[next] = std::make_shared<rtc::RtpPacketizationConfig>(
-          kSsrcs[next], kCname, next == LSP_CODEC_H264 ? kPayloadH264 : kPayloadH265, 90'000);
+  void attachRouter() {
+    for (int index = 0; index < 2; index++) {
+      auto config = std::make_shared<rtc::RtpPacketizationConfig>(
+          kSsrcs[index], kCname, index == LSP_CODEC_H264 ? kPayloadH264 : kPayloadH265, 90'000);
+      router->set(kSsrcs[index], makeVideoChain(config, index));
     }
-    if (!packetizers[next]) {
-      std::shared_ptr<rtc::MediaHandler> packetizer;
-      if (next == LSP_CODEC_H264) {
-        packetizer = std::make_shared<rtc::H264RtpPacketizer>(rtc::NalUnit::Separator::Length,
-                                                              configs[next], kMaxFragment);
-      } else {
-        packetizer = std::make_shared<rtc::H265RtpPacketizer>(rtc::NalUnit::Separator::Length,
-                                                              configs[next], kMaxFragment);
-      }
-      packetizer->addToChain(std::make_shared<rtc::RtcpSrReporter>(configs[next]));
-      packetizer->addToChain(std::make_shared<rtc::RtcpNackResponder>(kNackHistoryPackets));
-      packetizer->addToChain(std::make_shared<rtc::PacingHandler>(pacingBitsPerSecond, kPacingInterval));
-      packetizers[next] = packetizer;
-    }
-    video->setMediaHandler(packetizers[next]);
-    current = configs[next];
-    codec = next;
+    router->setNext(std::make_shared<rtc::PacingHandler>(pacingBitsPerSecond, kPacingInterval));
+    video->setMediaHandler(router);
+  }
+
+  /** Hands one access unit to the chain of `ssrc`; the caller holds `mutex`. */
+  bool sendOn(uint32_t ssrc, const uint8_t *data, size_t size, int64_t captureUs) {
+    auto config = router->config(ssrc);
+    if (!config) return false;
+    // The track's own result is not used: with pacing it reports false for every frame it queues.
+    return guarded([&] {
+             config->timestamp = rtpClock(captureUs, 0.09);
+             router->target = ssrc;
+             video->send(reinterpret_cast<const std::byte *>(data), size);
+           }) == 0;
   }
 };
 
@@ -172,14 +305,21 @@ lsp_publisher *lsp_create(const lsp_ice_server *servers, int count, const char *
     video.addH265Codec(kPayloadH265);
     video.addSSRC(kSsrcs[LSP_CODEC_H264], kCname);
     video.addSSRC(kSsrcs[LSP_CODEC_H265], kCname);
+    for (uint32_t slot = 0; slot < kWindowSlots; slot++) video.addSSRC(kWindowSsrcBase + slot, kCname);
     publisher->video = pc->addTrack(video);
     publisher->video->onMessage(
         [publisher](rtc::binary message) {
-          if (publisher->live && requestsKeyframe(message) && publisher->callbacks.on_keyframe_request)
-            publisher->callbacks.on_keyframe_request(publisher->callbacks.user);
+          if (!publisher->live) return;
+          for (uint32_t ssrc : keyframeRequests(message)) {
+            bool window = ssrc != kSsrcs[0] && ssrc != kSsrcs[1] && ssrc != 0;
+            if (window && publisher->callbacks.on_stream_keyframe_request)
+              publisher->callbacks.on_stream_keyframe_request(publisher->callbacks.user, ssrc);
+            else if (!window && publisher->callbacks.on_keyframe_request)
+              publisher->callbacks.on_keyframe_request(publisher->callbacks.user);
+          }
         },
         nullptr);
-    publisher->attachPacketizer(LSP_CODEC_H264);
+    publisher->attachRouter();
 
     // Audio needs no feedback: a lost 20 ms packet is concealed, never retransmitted.
     rtc::Description::Audio audio(kAudioMid, rtc::Description::Direction::SendOnly);
@@ -240,27 +380,47 @@ int lsp_add_remote_candidate(lsp_publisher *publisher, const char *candidate, co
 
 void lsp_use_codec(lsp_publisher *publisher, lsp_codec codec) {
   std::lock_guard lock(publisher->mutex);
-  if (publisher->codec == codec) return;
-  guarded([&] { publisher->attachPacketizer(codec); });
+  publisher->codec = codec;
 }
 
 void lsp_set_pacing(lsp_publisher *publisher, double bitsPerSecond) {
   std::lock_guard lock(publisher->mutex);
   if (bitsPerSecond == publisher->pacingBitsPerSecond) return;
   publisher->pacingBitsPerSecond = bitsPerSecond;
-  publisher->packetizers[0].reset();
-  publisher->packetizers[1].reset();
-  if (publisher->codec >= 0) guarded([&] { publisher->attachPacketizer(publisher->codec); });
+  guarded([&] { publisher->router->setNext(std::make_shared<rtc::PacingHandler>(bitsPerSecond, kPacingInterval)); });
 }
 
 bool lsp_send_video(lsp_publisher *publisher, lsp_codec codec, const uint8_t *data, size_t size, int64_t captureUs) {
   std::lock_guard lock(publisher->mutex);
   if (!publisher->live || publisher->codec != codec || !publisher->video->isOpen()) return false;
-  // The track's own result is not used: with pacing it reports false for every frame it queues.
+  return publisher->sendOn(kSsrcs[codec], data, size, captureUs);
+}
+
+bool lsp_add_stream(lsp_publisher *publisher, uint32_t ssrc, lsp_codec codec) {
+  std::lock_guard lock(publisher->mutex);
+  if (ssrc < kWindowSsrcBase || ssrc >= kWindowSsrcBase + kWindowSlots || publisher->streams.count(ssrc)) return false;
   return guarded([&] {
-           publisher->current->timestamp = rtpClock(captureUs, 0.09);
-           publisher->video->send(reinterpret_cast<const std::byte *>(data), size);
+           uint8_t payloadType = codec == LSP_CODEC_H264 ? kPayloadH264 : kPayloadH265;
+           auto &config = publisher->windowConfigs[ssrc];
+           if (!config) config = std::make_shared<rtc::RtpPacketizationConfig>(ssrc, kCname, payloadType, 90'000);
+           config->payloadType = payloadType;
+           publisher->router->set(ssrc, makeVideoChain(config, codec));
+           publisher->streams[ssrc] = codec;
          }) == 0;
+}
+
+uint64_t lsp_resent_packets(lsp_publisher *publisher, uint32_t ssrc) { return publisher->router->resent(ssrc); }
+
+void lsp_remove_stream(lsp_publisher *publisher, uint32_t ssrc) {
+  std::lock_guard lock(publisher->mutex);
+  if (!publisher->streams.erase(ssrc)) return;
+  publisher->router->remove(ssrc);
+}
+
+bool lsp_send_stream(lsp_publisher *publisher, uint32_t ssrc, const uint8_t *data, size_t size, int64_t captureUs) {
+  std::lock_guard lock(publisher->mutex);
+  if (!publisher->live || !publisher->streams.count(ssrc) || !publisher->video->isOpen()) return false;
+  return publisher->sendOn(ssrc, data, size, captureUs);
 }
 
 bool lsp_send_audio(lsp_publisher *publisher, const uint8_t *data, size_t size, int64_t captureUs) {

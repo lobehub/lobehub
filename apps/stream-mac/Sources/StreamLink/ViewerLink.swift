@@ -11,6 +11,8 @@ public enum ViewerLinkFrame: Equatable, Sendable {
   case audio(timestamp: UInt32, packet: Data)
   case clipboard(binary: Bool, data: Data)
   case files(binary: Bool, data: Data)
+  /// An access unit of one streamed window (protocol `window-stream`), by its window id.
+  case windowVideo(windowId: UInt32, video: ViewerLinkVideo)
 
   public static let maxLength = 64 * 1024 * 1024
 
@@ -23,6 +25,7 @@ public enum ViewerLinkFrame: Equatable, Sendable {
     case let .audio(timestamp, packet): kind = 3; body.append(u32: timestamp); body.append(packet)
     case let .clipboard(binary, data): kind = 4; body.append(binary ? 1 : 0); body.append(data)
     case let .files(binary, data): kind = 5; body.append(binary ? 1 : 0); body.append(data)
+    case let .windowVideo(windowId, video): kind = 6; body.append(u32: windowId); body.append(video.encoded())
     }
     var out = Data(capacity: body.count + 5)
     out.append(u32: UInt32(body.count + 1))
@@ -52,6 +55,9 @@ public enum ViewerLinkFrame: Equatable, Sendable {
       guard let flag = body.first else { throw ViewerLinkError.badFrame }
       let data = Data(body.dropFirst())
       return kind == 4 ? .clipboard(binary: flag == 1, data: data) : .files(binary: flag == 1, data: data)
+    case 6:
+      guard body.count >= 4 else { throw ViewerLinkError.badFrame }
+      return .windowVideo(windowId: body.u32(at: body.startIndex), video: try ViewerLinkVideo(Data(body.dropFirst(4))))
     default: throw ViewerLinkError.badFrame
     }
   }
@@ -107,6 +113,9 @@ public struct ViewerLinkMessage: Codable, Equatable, Sendable {
   public var deviceId: String?
   /// open: connect through TURN only.
   public var relayOnly: Bool?
+  /// open: false for an app that shows windows only (a proxy app), which gets no frames of the
+  /// selected source; absent means true.
+  public var main: Bool?
   /// state: opening, connecting, connected, ended.
   public var state: String?
   /// state ended: why.
@@ -116,10 +125,10 @@ public struct ViewerLinkMessage: Codable, Equatable, Sendable {
   /// control and input: the wire message, as JSON.
   public var message: JSONObject?
 
-  public init(type: String, deviceId: String? = nil, relayOnly: Bool? = nil, state: String? = nil, reason: String? = nil,
-              link: String? = nil, message: JSONObject? = nil) {
-    self.type = type; self.deviceId = deviceId; self.relayOnly = relayOnly; self.state = state; self.reason = reason
-    self.link = link; self.message = message
+  public init(type: String, deviceId: String? = nil, relayOnly: Bool? = nil, main: Bool? = nil, state: String? = nil,
+              reason: String? = nil, link: String? = nil, message: JSONObject? = nil) {
+    self.type = type; self.deviceId = deviceId; self.relayOnly = relayOnly; self.main = main; self.state = state
+    self.reason = reason; self.link = link; self.message = message
   }
 
   public func frame() -> ViewerLinkFrame { .message((try? JSONEncoder().encode(self)) ?? Data("{}".utf8)) }

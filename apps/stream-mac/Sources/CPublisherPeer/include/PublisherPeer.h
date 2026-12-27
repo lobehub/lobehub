@@ -47,8 +47,10 @@ typedef struct {
   void (*on_state)(void *user, const char *state);
   void (*on_channel_open)(void *user, lsp_channel channel);
   void (*on_channel_message)(void *user, lsp_channel channel, const uint8_t *data, size_t size, bool binary);
-  /** The viewer sent a PLI or FIR. */
+  /** The viewer sent a PLI or FIR for the main stream. */
   void (*on_keyframe_request)(void *user);
+  /** The viewer sent a PLI or FIR for a window stream added with lsp_add_stream. */
+  void (*on_stream_keyframe_request)(void *user, uint32_t ssrc);
 } lsp_callbacks;
 
 /** "bind_address" may be NULL (every interface) or one local address, such as 127.0.0.1. */
@@ -67,6 +69,21 @@ void lsp_set_pacing(lsp_publisher *publisher, double bits_per_second);
  * still draining after a switch), which the other codec's packetizer would mangle.
  */
 bool lsp_send_video(lsp_publisher *publisher, lsp_codec codec, const uint8_t *data, size_t size, int64_t capture_us);
+/** The SSRCs window streams may use: LSP_WINDOW_SLOTS of them from LSP_WINDOW_SSRC_BASE. */
+#define LSP_WINDOW_SSRC_BASE 0x4c4f4300u
+#define LSP_WINDOW_SLOTS 16u
+
+/**
+ * A window stream on the video track with its own SSRC and codec, its own packetizer, sender reports
+ * and NACK storage; the viewer learns which window it carries from a control message. False when the
+ * SSRC is taken or outside the window pool.
+ */
+bool lsp_add_stream(lsp_publisher *publisher, uint32_t ssrc, lsp_codec codec);
+void lsp_remove_stream(lsp_publisher *publisher, uint32_t ssrc);
+/** How many packets of `ssrc` (a main or a window stream) were sent again for a NACK. */
+uint64_t lsp_resent_packets(lsp_publisher *publisher, uint32_t ssrc);
+/** One AVCC access unit on a window stream, as lsp_send_video. */
+bool lsp_send_stream(lsp_publisher *publisher, uint32_t ssrc, const uint8_t *data, size_t size, int64_t capture_us);
 /** One 20 ms Opus packet. */
 bool lsp_send_audio(lsp_publisher *publisher, const uint8_t *data, size_t size, int64_t capture_us);
 bool lsp_send(lsp_publisher *publisher, lsp_channel channel, const uint8_t *data, size_t size, bool binary);

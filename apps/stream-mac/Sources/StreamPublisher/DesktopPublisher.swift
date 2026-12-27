@@ -88,6 +88,10 @@ public final class DesktopPublisher: @unchecked Sendable {
   private let clipboardQueue = DispatchQueue(label: "lobehub.stream.clipboard")
   private var clipboard: ClipboardServer!
   private var files: FileReceiver!
+  /// Windows streamed beside the selected source, for a viewer that said `windows: true`.
+  private var windowStreams: WindowStreams!
+  /// Input for windows streamed on their own, when no window or desktop is selected.
+  private var windowInput: PointerKeyboard?
 
   public init(session: PublisherSession, options: DesktopPublisherOptions) {
     self.session = session
@@ -96,6 +100,9 @@ public final class DesktopPublisher: @unchecked Sendable {
     session.onInput = { [weak self] message in self?.queue.async { self?.applyInput(message) } }
     session.onStats = { [weak self] report in self?.queue.async { self?.onStats(report) } }
     session.onKeyframeRequest = { [weak self] in self?.queue.async { self?.active?.capture.requestKeyframe() } }
+    windowStreams = WindowStreams(session: session, queue: queue)
+    windowStreams.onMainShare = { [weak self] bitrate in self?.active?.capture.setBitrate(bitrate) }
+    session.onStreamKeyframeRequest = { [weak self] ssrc in self?.queue.async { self?.windowStreams.requestKeyframe(ssrc: ssrc) } }
 
     let access = access
     let send: (ClipboardWire) -> Void = { [session] wire in session.sendClipboard(wire.data, binary: wire.binary) }
@@ -132,6 +139,9 @@ public final class DesktopPublisher: @unchecked Sendable {
       closed = true
       generation += 1
       closeActive()
+      windowStreams.closeAll()
+      windowInput?.close()
+      windowInput = nil
       screenLock.close()
     }
     clipboardQueue.sync { clipboard.close() }
@@ -147,7 +157,9 @@ public final class DesktopPublisher: @unchecked Sendable {
       hello = next
       options.onPublishing?(next.viewerName, nil)
       // Simulators and phones stream from the LobeHub app; this publisher has the desktop only.
-      session.sendControl(.sources(.init(display: .init(available: true), simulators: [])))
+      var sources = ControlMessage.Sources(display: .init(available: true), simulators: [])
+      sources.windows = true
+      session.sendControl(.sources(sources))
     case let .select(selection): select(selection.source)
     case .listWindows: sendWindows()
     case let .quality(next): setQuality(next)
@@ -156,7 +168,38 @@ public final class DesktopPublisher: @unchecked Sendable {
       applyAudio()
     case let .unlock(request): unlockScreen(request.password)
     case let .dropHover(point): session.sendControl(.dropTarget(dropTarget(x: point.x, y: point.y)))
+    case let .openWindow(ref): openWindow(UInt32(ref.windowId))
+    case let .closeWindow(ref): windowStreams.close(UInt32(ref.windowId), notify: false)
+    case let .focusWindow(ref):
+      guard desktopAllowed, windowStreams.frame(of: UInt32(ref.windowId)) != nil else { return }
+      _ = LHWindows.focusWindow(UInt32(ref.windowId))
+      windowStreams.focus(UInt32(ref.windowId))
     default: break
+    }
+  }
+
+  /// Streams one more window on its own SSRC, after the same consent as selecting a source.
+  private func openWindow(_ windowId: UInt32) {
+    guard hello?.windows == true else { return }
+    withConsent { [self] in
+      guard ScreenCapture.hasScreenRecordingAccess || LHDisplay.requestScreenRecordingAccess() else {
+        options.onPermissionNeeded?("screen")
+        sendError("screen_recording_denied", "LobeHub is not allowed to record the screen of the streamed Mac. Allow it under Privacy & Security → Screen Recording there.")
+        return
+      }
+      link = session.link
+      let viewport = CaptureSize.viewport(link: link, viewport: hello?.viewport.map { .init(width: $0.width, height: $0.height) },
+                                          scale: quality.scale)
+      do {
+        if windowStreams.isEmpty && active == nil { windowStreams.setTotal(aimd.current) }
+        try windowStreams.open(windowId, options: .init(codec: hello?.decoders.hevc == true ? .h265 : .h264,
+                                                        scale: quality.scale, viewport: viewport))
+        if windowInput == nil { windowInput = options.openInput(true) }
+      } catch WindowStreams.Failure.tooMany {
+        sendError("too_many_windows", "Close a window from this Mac first: \(WindowStreams.slots) stream at once.")
+      } catch {
+        sendError("source_unavailable", "The window is no longer open on the streamed Mac.")
+      }
     }
   }
 
@@ -167,8 +210,14 @@ public final class DesktopPublisher: @unchecked Sendable {
       sendError("source_unavailable", "This Mac streams its desktop and windows here; choose one of those.")
       return
     }
+    withConsent(generation: current) { [self] in openSelected(source) }
+  }
+
+  /// Runs `then` once the person at this Mac allowed the viewer (asking them the first time); a newer
+  /// selection made meanwhile (`generation`) cancels it.
+  private func withConsent(generation current: Int? = nil, then: @escaping @Sendable () -> Void) {
     if desktopAllowed {
-      openSelected(source)
+      then()
       return
     }
     session.sendControl(.consent(.init(state: .pending)))
@@ -184,9 +233,9 @@ public final class DesktopPublisher: @unchecked Sendable {
         self.desktopAllowed = answer.granted
         self.access.update(desktopAllowed: answer.granted, active: self.active.map { ($0.source, $0.input != nil) }, link: self.link)
         // A newer selection superseded this one while the person at the Mac decided.
-        guard current == self.generation else { return }
+        guard current.map({ $0 == self.generation }) ?? true else { return }
         if answer.granted {
-          self.openSelected(source)
+          then()
         } else {
           self.sendError("consent_denied", "The person at the streamed Mac did not allow this.")
         }
@@ -388,15 +437,24 @@ public final class DesktopPublisher: @unchecked Sendable {
   }
 
   private func onStats(_ report: StatsReport) {
-    guard let current = active else { return }
+    guard active != nil || !windowStreams.isEmpty else { return }
     let now = DispatchTime.now().uptimeNanoseconds.ms
-    current.capture.setBitrate(aimd.update(CongestionSignal(report), nowMs: now))
+    let bitrate = aimd.update(CongestionSignal(report), nowMs: now)
+    // With windows streamed beside it, the budget is shared by focus.
+    if windowStreams.isEmpty { active?.capture.setBitrate(bitrate) } else { windowStreams.setTotal(bitrate) }
     guard now - lastEncoderReportMs >= Self.encoderReportMs else { return }
     lastEncoderReportMs = now
     session.sendControl(.encoder(.init(bitrate: aimd.current, link: link)))
   }
 
   private func applyInput(_ message: InputMessage) {
+    if let windowId = message.windowId.map(UInt32.init) {
+      guard desktopAllowed, let input = windowInput ?? active?.input, windowStreams.frame(of: windowId) != nil else { return }
+      InputBridge.apply(message, to: input, map: { [windowStreams] x, y in
+        windowStreams?.frame(of: windowId).map { InputBridge.windowPoint($0, x, y) }
+      }, onPress: { _ = LHWindows.focusWindow(windowId) })
+      return
+    }
     guard let current = active, let input = current.input else { return }
     switch current.source {
     case let .window(windowId):

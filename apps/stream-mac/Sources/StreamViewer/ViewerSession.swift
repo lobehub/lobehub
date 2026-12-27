@@ -23,6 +23,8 @@ public final class ViewerSession: @unchecked Sendable {
   public var onLocalCandidate: (@Sendable (_ candidate: String, _ mid: String) -> Void)?
   public var onState: (@Sendable (String) -> Void)?
   public var onAccessUnit: (@Sendable (ReceivedUnit) -> Void)?
+  /// An access unit of a window stream (an SSRC other than the main ones), by SSRC.
+  public var onStreamUnit: (@Sendable (UInt32, ReceivedUnit) -> Void)?
   /// Opus packets in sending order; late and duplicate ones already dropped.
   public var onAudio: (@Sendable (_ data: Data, _ timestamp: UInt32) -> Void)?
   public var onControl: (@Sendable (ControlMessage) -> Void)?
@@ -40,7 +42,9 @@ public final class ViewerSession: @unchecked Sendable {
   private final class Box { weak var session: ViewerSession? }
 
   private struct VideoStream { var assembler: FrameAssembler; var codec: RtpVideoCodec; var nack: NackTracker; var ssrc: UInt32 }
-  private var streams: [UInt8: VideoStream] = [:]
+  /// The main stream by payload type (its codec switches keep their SSRC), window streams by SSRC.
+  private var streams: [UInt64: VideoStream] = [:]
+  private var keyframeRequestMs: [UInt32: Double] = [:]
   private let stats = ReceiveStats()
   private var lastVideoSsrc: UInt32?
   private var audioSequence = Unwrapper(bits: 16)
@@ -156,6 +160,13 @@ public final class ViewerSession: @unchecked Sendable {
     queue.async { self.requestKeyframe(nowMs: Self.nowMs()) }
   }
 
+  /// Asks for a keyframe of one window stream, at most every 250 ms.
+  public func requestKeyframe(ssrc: UInt32) {
+    queue.async { self.requestStreamKeyframe(ssrc, nowMs: Self.nowMs()) }
+  }
+
+  static func isMain(_ ssrc: UInt32) -> Bool { ssrc == videoSsrcs.h264 || ssrc == videoSsrcs.h265 }
+
   public func close() {
     let viewer = lock.withLock { () -> OpaquePointer? in
       guard !closed else { return nil }
@@ -183,15 +194,26 @@ public final class ViewerSession: @unchecked Sendable {
     }
   }
 
+  /// Every video RTP packet as it arrives (tests).
+  var onVideoPacket: ((RtpPacket) -> Void)?
+
+  /// Sends a NACK for `sequences` of `ssrc` (tests).
+  func sendNack(ssrc: UInt32, sequences: [UInt16]) {
+    queue.async { self.sendRtcp(Rtcp.genericNack(sender: Self.viewerSsrc, media: ssrc, sequences: sequences)) }
+  }
+
   private func onVideoRtp(_ data: Data) {
     guard !Rtcp.isRtcp(data), let packet = RtpPacket(data), let codec = Self.payloadTypes[packet.payloadType] else { return }
+    onVideoPacket?(packet)
     let now = Self.nowMs()
-    var stream = streams[packet.payloadType]
+    let main = Self.isMain(packet.ssrc)
+    let key = main ? UInt64(packet.payloadType) : 1 << 32 | UInt64(packet.ssrc)
+    var stream = streams[key]
     if stream == nil || stream!.ssrc != packet.ssrc {
       stream = VideoStream(assembler: FrameAssembler(codec: codec), codec: codec, nack: NackTracker(), ssrc: packet.ssrc)
-      streams[packet.payloadType] = stream
+      streams[key] = stream
     }
-    lastVideoSsrc = packet.ssrc
+    if main { lastVideoSsrc = packet.ssrc }
     stats.onPacket(bytes: data.count)
     stream!.nack.onPacket(packet.sequence)
     deliver(stream!, stream!.assembler.push(packet, nowMs: now), now)
@@ -207,11 +229,21 @@ public final class ViewerSession: @unchecked Sendable {
   }
 
   private func deliver(_ stream: VideoStream, _ units: [AccessUnit], _ now: Double) {
+    let main = Self.isMain(stream.ssrc)
     for unit in units {
       stats.onFrame(rtpTimestamp: unit.timestamp, arrivalMs: now)
-      onAccessUnit?(ReceivedUnit(unit: unit, codec: stream.codec, receivedMs: now))
+      let received = ReceivedUnit(unit: unit, codec: stream.codec, receivedMs: now)
+      if main { onAccessUnit?(received) } else { onStreamUnit?(stream.ssrc, received) }
     }
-    if stream.assembler.needKeyframe { requestKeyframe(nowMs: now) }
+    if stream.assembler.needKeyframe {
+      if main { requestKeyframe(nowMs: now) } else { requestStreamKeyframe(stream.ssrc, nowMs: now) }
+    }
+  }
+
+  private func requestStreamKeyframe(_ ssrc: UInt32, nowMs: Double) {
+    guard withViewer({ lsv_video_open($0) }) == true, nowMs - (keyframeRequestMs[ssrc] ?? -.infinity) >= 250 else { return }
+    keyframeRequestMs[ssrc] = nowMs
+    sendRtcp(Rtcp.pli(sender: Self.viewerSsrc, media: ssrc))
   }
 
   private func requestKeyframe(nowMs: Double) {

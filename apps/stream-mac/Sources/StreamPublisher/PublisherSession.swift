@@ -29,6 +29,8 @@ public final class PublisherSession: @unchecked Sendable {
   public var onInput: (@Sendable (InputMessage) -> Void)?
   public var onStats: (@Sendable (StatsReport) -> Void)?
   public var onKeyframeRequest: (@Sendable () -> Void)?
+  /// The viewer asked a keyframe of a window stream (addStream).
+  public var onStreamKeyframeRequest: (@Sendable (UInt32) -> Void)?
   public var onClipboard: (@Sendable (Data, _ binary: Bool) -> Void)?
   public var onFiles: (@Sendable (Data, _ binary: Bool) -> Void)?
 
@@ -75,6 +77,7 @@ public final class PublisherSession: @unchecked Sendable {
       PublisherSession.session(user)?.received(channel, bytes, binary: binary)
     }
     callbacks.on_keyframe_request = { user in PublisherSession.session(user)?.onKeyframeRequest?() }
+    callbacks.on_stream_keyframe_request = { user, ssrc in PublisherSession.session(user)?.onStreamKeyframeRequest?(ssrc) }
     // Every stored property is set, so deinit runs on this failure too and releases the box.
     guard let created = servers.withUnsafeBufferPointer({ lsp_create($0.baseAddress, Int32($0.count), bindAddress, callbacks) }) else {
       return nil
@@ -145,6 +148,35 @@ public final class PublisherSession: @unchecked Sendable {
     }
     payload.append(accessUnit)
     return withPeer { peer in payload.withUnsafeBytes { lsp_send_video(peer, codec == .h264 ? LSP_CODEC_H264 : LSP_CODEC_H265, $0.bindMemory(to: UInt8.self).baseAddress, $0.count, captureUs) } } ?? false
+  }
+
+  /// A window stream on the video track: its own SSRC, codec, packetizer and NACK history. False when
+  /// the SSRC is taken.
+  @discardableResult
+  public func addStream(ssrc: UInt32, codec: VideoCodec) -> Bool {
+    withPeer { lsp_add_stream($0, ssrc, codec == .h264 ? LSP_CODEC_H264 : LSP_CODEC_H265) } ?? false
+  }
+
+  public func removeStream(ssrc: UInt32) { withPeer { lsp_remove_stream($0, ssrc) } }
+
+  /// Packets of `ssrc` sent again for a NACK.
+  public func resentPackets(ssrc: UInt32) -> UInt64 { withPeer { lsp_resent_packets($0, ssrc) } ?? 0 }
+
+  /// One AVCC access unit on a window stream, as sendVideo.
+  @discardableResult
+  public func sendStream(ssrc: UInt32, _ accessUnit: Data, paramSets: [Data] = [], captureUs: Int64) -> Bool {
+    let payload = Self.avcc(accessUnit, paramSets: paramSets)
+    return withPeer { peer in payload.withUnsafeBytes { lsp_send_stream(peer, ssrc, $0.bindMemory(to: UInt8.self).baseAddress, $0.count, captureUs) } } ?? false
+  }
+
+  static func avcc(_ accessUnit: Data, paramSets: [Data]) -> Data {
+    var payload = Data(capacity: accessUnit.count + paramSets.reduce(0) { $0 + $1.count + 4 })
+    for set in paramSets {
+      withUnsafeBytes(of: UInt32(set.count).bigEndian) { payload.append(contentsOf: $0) }
+      payload.append(set)
+    }
+    payload.append(accessUnit)
+    return payload
   }
 
   @discardableResult

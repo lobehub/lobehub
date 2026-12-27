@@ -162,6 +162,17 @@ extension InputMessage {
     }
   }
 
+  /// The streamed window the input is aimed at; nil: the selected source.
+  public var windowId: Int? {
+    switch self {
+    case let .mouse(p): p.windowId
+    case let .mouseMove(p): p.windowId
+    case let .wheel(p): p.windowId
+    case let .key(p): p.windowId
+    case .touch, .button: nil
+    }
+  }
+
   /// The wire discriminator (`t`).
   public var kind: String {
     switch self {

@@ -68,3 +68,10 @@ import Testing
   client.close()
   _ = serverSide
 }
+
+@Test func aWindowsAccessUnitKeepsItsWindowId() throws {
+  let video = ViewerLinkVideo(codec: .h265, key: true, timestamp: 90_000, nalUnits: [Data([0x40, 1]), Data([0x26, 2, 3])])
+  var buffer = ViewerLinkFrame.windowVideo(windowId: 4_000_000_001, video: video).encoded()
+  #expect(try ViewerLinkFrame.take(from: &buffer) == .windowVideo(windowId: 4_000_000_001, video: video))
+  #expect(buffer.isEmpty)
+}

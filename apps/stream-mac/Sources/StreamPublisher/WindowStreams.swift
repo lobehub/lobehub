@@ -1,0 +1,198 @@
+import CoreGraphics
+import Foundation
+import MacMediaFacade
+import StreamProtocol
+
+/// The windows a viewer that said `windows: true` streams beside the selected source (protocol
+/// Windowing): each its own capture, hardware encoder and SSRC on the one video track. One AIMD
+/// budget is shared by focus: the window in front gets the most, the rest a fraction (a window that
+/// does not change sends no frames at all). Everything runs on the publisher's queue.
+final class WindowStreams: @unchecked Sendable {
+  static let firstSsrc: UInt32 = 0x4c4f_4300
+  /// The offer declares this many window SSRCs (PublisherPeer.h), so as many windows stream at once.
+  static let slots: UInt32 = 16
+  /// How a background window's share compares with the focused one's.
+  static let backgroundWeight = 0.3
+  /// How often a streamed window's frame is looked at: moves are reported, a new size reopens it.
+  static let watchInterval: DispatchTimeInterval = .milliseconds(50)
+
+  struct Options {
+    var codec: VideoCodec
+    var scale: Int?
+    var viewport: CaptureSize.Size?
+  }
+
+  private final class Stream {
+    let windowId: UInt32
+    let ssrc: UInt32
+    var capture: ScreenCapture
+    var frame: CGRect
+    init(windowId: UInt32, ssrc: UInt32, capture: ScreenCapture, frame: CGRect) {
+      self.windowId = windowId; self.ssrc = ssrc; self.capture = capture; self.frame = frame
+    }
+  }
+
+  /// Tells the viewer which SSRC carries a window, again whenever its picture changes size.
+  private final class Announcer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var size: (Int, Int)?
+    func changed(_ width: Int, _ height: Int) -> Bool {
+      lock.withLock {
+        guard size?.0 != width || size?.1 != height else { return false }
+        size = (width, height)
+        return true
+      }
+    }
+  }
+
+  private let session: PublisherSession
+  private let queue: DispatchQueue
+  private var streams: [UInt32: Stream] = [:]
+  private var nextSsrc = WindowStreams.firstSsrc
+  private var focused: UInt32?
+  private var total = 4_000_000
+  private var timer: DispatchSourceTimer?
+  /// The main source's share of the budget, which the publisher applies to its own capture.
+  var onMainShare: ((Int) -> Void)?
+
+  init(session: PublisherSession, queue: DispatchQueue) {
+    self.session = session
+    self.queue = queue
+  }
+
+  var isEmpty: Bool { streams.isEmpty }
+  var windowIds: [UInt32] { Array(streams.keys) }
+
+  /// Starts streaming `windowId`; the viewer learns its SSRC from `window-stream` with the first frame.
+  func open(_ windowId: UInt32, options: Options) throws {
+    guard streams[windowId] == nil else { return }
+    var frame = CGRect.zero
+    guard LHWindows.frameOfWindow(windowId, frame: &frame, title: nil) else { throw Failure.gone }
+    guard let ssrc = takeSsrc() else { throw Failure.tooMany }
+    guard session.addStream(ssrc: ssrc, codec: options.codec) else { throw Failure.ssrc }
+    do {
+      let capture = try makeCapture(windowId, ssrc: ssrc, frame: frame, options: options, bitrate: share(of: windowId, adding: true))
+      streams[windowId] = Stream(windowId: windowId, ssrc: ssrc, capture: capture, frame: frame)
+    } catch {
+      session.removeStream(ssrc: ssrc)
+      throw error
+    }
+    rebalance()
+    startWatching()
+  }
+
+  /// Stops streaming it; `notify` tells the viewer it is gone (the window closed on this Mac).
+  func close(_ windowId: UInt32, notify: Bool) {
+    guard let stream = streams.removeValue(forKey: windowId) else { return }
+    stream.capture.close()
+    session.removeStream(ssrc: stream.ssrc)
+    if focused == windowId { focused = nil }
+    if notify { session.sendControl(.windowClosed(.init(windowId: Int(windowId)))) }
+    if streams.isEmpty { timer?.cancel(); timer = nil }
+    rebalance()
+  }
+
+  func closeAll() {
+    for windowId in Array(streams.keys) { close(windowId, notify: false) }
+  }
+
+  /// The viewer brought this window to the front: it gets the largest share.
+  func focus(_ windowId: UInt32?) {
+    focused = windowId.flatMap { streams[$0] == nil ? nil : $0 }
+    rebalance()
+  }
+
+  /// The session's budget changed (AIMD).
+  func setTotal(_ bitsPerSecond: Int) {
+    total = bitsPerSecond
+    rebalance()
+  }
+
+  func requestKeyframe(ssrc: UInt32) {
+    streams.values.first { $0.ssrc == ssrc }?.capture.requestKeyframe()
+  }
+
+  /// The window's frame in global points, for input aimed at it.
+  func frame(of windowId: UInt32) -> CGRect? { streams[windowId]?.frame }
+
+  /// Bits per second for each stream and for the main source: focus decides.
+  static func allocate(total: Int, windows: [UInt32], focused: UInt32?) -> (main: Int, windows: [UInt32: Int]) {
+    let mainWeight = focused == nil ? 1.0 : backgroundWeight
+    let weights = Dictionary(uniqueKeysWithValues: windows.map { ($0, $0 == focused ? 1.0 : backgroundWeight) })
+    let sum = mainWeight + weights.values.reduce(0, +)
+    let unit = Double(total) / sum
+    return (Int(unit * mainWeight), weights.mapValues { Int(unit * $0) })
+  }
+
+  // MARK: -
+
+  enum Failure: Error { case gone, ssrc, tooMany }
+
+  /// The next free SSRC of the pool, in turn, so a closed window's is reused last.
+  private func takeSsrc() -> UInt32? {
+    let used = Set(streams.values.map(\.ssrc))
+    for step in 0..<Self.slots {
+      let ssrc = Self.firstSsrc + (nextSsrc - Self.firstSsrc + step) % Self.slots
+      if !used.contains(ssrc) {
+        nextSsrc = Self.firstSsrc + (ssrc - Self.firstSsrc + 1) % Self.slots
+        return ssrc
+      }
+    }
+    return nil
+  }
+
+  private func share(of windowId: UInt32, adding: Bool) -> Int {
+    let ids = adding ? windowIds + [windowId] : windowIds
+    return Self.allocate(total: total, windows: ids, focused: focused).windows[windowId] ?? total / 4
+  }
+
+  private func rebalance() {
+    let shares = Self.allocate(total: total, windows: windowIds, focused: focused)
+    for (windowId, bitrate) in shares.windows { streams[windowId]?.capture.setBitrate(bitrate) }
+    onMainShare?(shares.main)
+  }
+
+  private func makeCapture(_ windowId: UInt32, ssrc: UInt32, frame: CGRect, options: Options, bitrate: Int) throws -> ScreenCapture {
+    let displayFrame = ScreenCapture.mainDisplayFrame
+    let size = CaptureSize.fitWindow(frame: frame, displayPixelWidth: Int(ScreenCapture.mainDisplayPixels.width),
+                                     displayWidth: displayFrame.width, scale: options.scale, viewport: options.viewport, maxShortSide: nil)
+    let announcer = Announcer()
+    let codec = options.codec
+    return try ScreenCapture(
+      target: .window(windowId), width: size.width, height: size.height, codec: codec, bitrate: bitrate,
+      onFrame: { [session] encoded in
+        if announcer.changed(encoded.width, encoded.height) {
+          session.sendControl(.windowStream(.init(windowId: Int(windowId), ssrc: ssrc, codec: codec == .h264 ? .h264 : .hevc,
+                                                  width: encoded.width, height: encoded.height)))
+        }
+        session.sendStream(ssrc: ssrc, encoded.data, paramSets: encoded.key ? encoded.paramSets : [], captureUs: encoded.captureUs)
+      },
+      onStopped: { [weak self] _ in self?.queue.async { self?.close(windowId, notify: true) } },
+      onAudio: nil)
+  }
+
+  private func startWatching() {
+    guard timer == nil else { return }
+    let timer = DispatchSource.makeTimerSource(queue: queue)
+    timer.schedule(deadline: .now() + Self.watchInterval, repeating: Self.watchInterval)
+    timer.setEventHandler { [weak self] in self?.watch() }
+    self.timer = timer
+    timer.resume()
+  }
+
+  private func watch() {
+    for stream in Array(streams.values) {
+      var frame = CGRect.zero
+      guard LHWindows.frameOfWindow(stream.windowId, frame: &frame, title: nil) else {
+        close(stream.windowId, notify: true)
+        continue
+      }
+      guard frame != stream.frame else { continue }
+      let resized = frame.size != stream.frame.size
+      stream.frame = frame
+      session.sendControl(.windowFrame(.init(windowId: Int(stream.windowId),
+                                             frame: .init(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height))))
+      if resized { stream.capture.requestKeyframe() }
+    }
+  }
+}

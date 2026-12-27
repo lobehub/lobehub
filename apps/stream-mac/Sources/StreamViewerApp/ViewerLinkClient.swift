@@ -9,6 +9,8 @@ public final class ViewerLinkClient: @unchecked Sendable {
   public var onControlOpen: (() -> Void)?
   public var onControl: ((ControlMessage) -> Void)?
   public var onVideo: ((ViewerLinkVideo) -> Void)?
+  /// An access unit of one window this app opened (open-window).
+  public var onWindowVideo: ((UInt32, ViewerLinkVideo) -> Void)?
   public var onAudio: ((_ timestamp: UInt32, _ packet: Data) -> Void)?
   public var onClipboard: ((Data, _ binary: Bool) -> Void)?
   public var onFiles: ((Data, _ binary: Bool) -> Void)?
@@ -27,8 +29,9 @@ public final class ViewerLinkClient: @unchecked Sendable {
     socket.start()
   }
 
-  public func open(deviceId: String, relayOnly: Bool = false) {
-    socket.send(ViewerLinkMessage(type: "open", deviceId: deviceId, relayOnly: relayOnly ? true : nil).frame())
+  /// `main` false: this app shows windows only and gets no frames of the selected source.
+  public func open(deviceId: String, relayOnly: Bool = false, main: Bool = true) {
+    socket.send(ViewerLinkMessage(type: "open", deviceId: deviceId, relayOnly: relayOnly ? true : nil, main: main ? nil : false).frame())
   }
 
   public func send(_ control: ControlMessage) {
@@ -60,6 +63,7 @@ public final class ViewerLinkClient: @unchecked Sendable {
     case let .audio(timestamp, packet): onAudio?(timestamp, packet)
     case let .clipboard(binary, data): onClipboard?(data, binary)
     case let .files(binary, data): onFiles?(data, binary)
+    case let .windowVideo(windowId, video): onWindowVideo?(windowId, video)
     }
   }
 }
