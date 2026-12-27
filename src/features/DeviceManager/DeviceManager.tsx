@@ -34,6 +34,7 @@ import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import ManagedDeviceCreateEntry from '@/business/client/features/ManagedDeviceCreateEntry';
+import ManagedDeviceMemberUsage from '@/business/client/features/ManagedDeviceMemberUsage';
 import ManagedDeviceUsageSummary from '@/business/client/features/ManagedDeviceUsageSummary';
 import { useManagedDeviceFeatured } from '@/business/client/hooks/useManagedDeviceFeatured';
 import {
@@ -344,8 +345,8 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   // Computed over the whole list, so a filter never changes what a card shows.
   const idFragments = useMemo(() => duplicateNameIdFragments(devices), [devices]);
   const showSearch = devices.length >= 4 || isSearching;
-  // A device connected from here starts private; its card menu publishes it.
-  const createVisibility: DeviceVisibility | undefined = isWorkspace ? 'private' : undefined;
+  // Workspace managed cloud devices are always shared (`public`).
+  const createVisibility: DeviceVisibility | undefined = isWorkspace ? 'public' : undefined;
   // A persisted copy with no row for this scope is not proof the pool is
   // empty: wait for the server (or its error) before showing onboarding.
   const boundary = getDeviceListBoundary(deviceList, devices.length === 0);
@@ -770,6 +771,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
                 </Flexbox>
               )}
               <ManagedDeviceUsageSummary refreshKey={usageRefreshKey} scope={scope} />
+              <ManagedDeviceMemberUsage refreshKey={usageRefreshKey} scope={scope} />
               <DeviceGrid>
                 {managedDevices.map(renderDevice)}
                 {companionCard}
