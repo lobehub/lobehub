@@ -4,7 +4,7 @@ import { supportsFunctionCall } from './supportsFunctionCall';
 
 describe('supportsFunctionCall', () => {
   it('follows a declared ability', () => {
-    expect(supportsFunctionCall('m', { functionCall: true, imageOutput: true })).toBe(true);
+    expect(supportsFunctionCall('m', { functionCall: true })).toBe(true);
     expect(supportsFunctionCall('m', { functionCall: false })).toBe(false);
   });
 
@@ -14,9 +14,19 @@ describe('supportsFunctionCall', () => {
     expect(supportsFunctionCall('gemini-4-neon')).toBe(true);
   });
 
-  it('offers no tools to image-output models, with or without a card', () => {
-    expect(supportsFunctionCall('gemini-nano-banana-2.1', { imageOutput: true })).toBe(false);
-    expect(supportsFunctionCall('gemini-3-pro-image')).toBe(false);
-    expect(supportsFunctionCall('gemini-3.1-flash-image-preview')).toBe(false);
+  it('keeps tools for other models that can also output images', () => {
+    const imageOutputOnly = { functionCall: undefined, imageOutput: true };
+    expect(supportsFunctionCall('my-drawing-agent', imageOutputOnly)).toBe(true);
+  });
+
+  it.each([
+    'gemini-2.5-flash-image',
+    'gemini-3-pro-image',
+    'gemini-3.1-flash-image-preview',
+    'gemini-nano-banana-2.1',
+    'google/gemini-nano-banana-3',
+  ])('offers no tools to %s, whatever its metadata says', (model) => {
+    expect(supportsFunctionCall(model)).toBe(false);
+    expect(supportsFunctionCall(model, { functionCall: true })).toBe(false);
   });
 });

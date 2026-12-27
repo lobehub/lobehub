@@ -432,7 +432,7 @@ export const resolveModelParams = async (
     capabilities: {
       isCanUseAudio: (m, p) => findMediaCapabilities(m, p)?.audio ?? false,
       // Unknown metadata means "assume function calling": a missing card is a
-      // timing or custom-model gap, not a capability statement. Image models are the exception.
+      // timing or custom-model gap, not a capability statement. Gemini image models are the exception.
       isCanUseFC: (m, p) => supportsFunctionCall(m, findCard(m, p)?.abilities),
       isCanUseVideo: (m, p) => findMediaCapabilities(m, p)?.video ?? false,
       isCanUseVision: (m, p) => findMediaCapabilities(m, p)?.vision ?? false,
