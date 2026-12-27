@@ -307,6 +307,7 @@ export class SkillRegistryService {
     name: string;
     note?: string;
     origin?: SkillVersionOrigin;
+    summary?: string;
   }): Promise<RegistrySkill> => {
     const { visibility } = await this.resolveAgent(params.agentId, 'write');
     let name: string;
@@ -347,6 +348,7 @@ export class SkillRegistryService {
         name,
         note: params.note,
         origin: params.origin,
+        summary: params.summary,
         visibility,
       });
     } catch (error) {
@@ -374,6 +376,7 @@ export class SkillRegistryService {
     files?: SkillFileEdits;
     note?: string;
     origin?: SkillVersionOrigin;
+    summary?: string;
     target: { id?: string; name?: string };
   }): Promise<RegistrySkill> => {
     await this.resolveAgent(params.agentId, 'write');
@@ -441,6 +444,7 @@ export class SkillRegistryService {
         droppedZips,
         note: params.note,
         origin: params.origin,
+        summary: params.summary,
       });
       if (result !== 'stale') {
         if (!result) throw new SkillRegistryError('NOT_FOUND', `Skill not found: ${target.id}`);

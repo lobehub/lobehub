@@ -255,7 +255,10 @@ export type GetSkillArgs = AgentSkillTarget;
 
 export interface AgentSkillVersionItem {
   createdAt?: string;
+  /** Why the version exists, for the run that changes the skill next. */
   note?: string | null;
+  /** What changed for the user. */
+  summary?: string | null;
   version: number;
 }
 
@@ -278,8 +281,10 @@ export interface CreateSkillArgs {
   files?: AgentSkillFile[];
   /** Lowercase, digits and hyphens, e.g. `weekly-report`. */
   name: string;
-  /** Required: one line on why this version exists, shown in the version history. */
+  /** Required: one line on why this version exists, for the run that changes the skill next. */
   note: string;
+  /** What the skill does for the user, in plain words; the version history shows it. Required of the model; released clients send none. */
+  summary?: string;
 }
 
 /** What a write leaves behind: the skill and the version just published. */
@@ -327,11 +332,13 @@ export interface UpdateSkillArgs extends AgentSkillTarget {
     upsert?: AgentSkillFile[];
   };
   /**
-   * Required: one line on why this version exists, shown in the version
-   * history. Writes inside one operation revise that operation's version, so
+   * Required: one line on why this version exists, for the run that changes
+   * the skill next. Writes inside one operation revise that operation's version, so
    * the note says what this write adds to it.
    */
   note: string;
+  /** What changes for the user, in plain words; the version history shows it. Required of the model; released clients send none. */
+  summary?: string;
 }
 
 export type UpdateSkillState = AgentSkillWriteState;

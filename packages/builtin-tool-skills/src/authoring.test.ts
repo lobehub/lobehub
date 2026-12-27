@@ -92,7 +92,7 @@ describe('skill authoring APIs', () => {
 
   it('require the full package on create', () => {
     const create = SkillsManifest.api.find((api) => api.name === SkillsApiName.createSkill);
-    expect(create?.parameters.required).toEqual(['name', 'description', 'body', 'note']);
+    expect(create?.parameters.required).toEqual(['name', 'description', 'body', 'summary', 'note']);
     expect(Object.keys(create?.parameters.properties ?? {})).toContain('files');
   });
 
@@ -136,6 +136,7 @@ describe('SkillsExecutionRuntime authoring', () => {
       description: 'd',
       name: 'weekly-report',
       note: 'first version',
+      summary: 'what changes for you',
     } as never);
 
     expect(result.success).toBe(true);
@@ -167,6 +168,7 @@ describe('SkillsExecutionRuntime authoring', () => {
       description: 'd',
       name: 'weekly-report',
       note: 'first version',
+      summary: 'what changes for you',
     });
 
     expect(result.content).toContain('https://app.lobehub.com/skills/skl_1');
@@ -205,7 +207,13 @@ describe('SkillsExecutor authoring', () => {
     const executor = new SkillsExecutor(runtime);
 
     const result = await executor.createSkill(
-      { body: 'b', description: 'd', name: 'weekly-report', note: 'first version' },
+      {
+        body: 'b',
+        description: 'd',
+        name: 'weekly-report',
+        note: 'first version',
+        summary: 'what changes for you',
+      },
       {} as never,
     );
 
