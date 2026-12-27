@@ -64,6 +64,10 @@ export interface CreateAgentParams {
    */
   model?: string;
   /**
+   * What people call the agent; `title` is its role
+   */
+  name?: string;
+  /**
    * Opening message for new conversations
    */
   openingMessage?: string;
@@ -88,7 +92,7 @@ export interface CreateAgentParams {
    */
   tags?: string[];
   /**
-   * Agent display name/title
+   * The agent's role; `name` is what people call it
    */
   title: string;
 }
@@ -338,6 +342,7 @@ export interface GetAgentDetailState {
     avatar?: string;
     backgroundColor?: string;
     description?: string;
+    name?: string;
     tags?: string[];
     title?: string;
   };

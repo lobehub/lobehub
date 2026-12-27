@@ -205,7 +205,8 @@ export function registerAgentCommand(program: Command) {
   agent
     .command('create')
     .description('Create a new agent')
-    .option('-t, --title <title>', 'Agent title')
+    .option('-n, --name <name>', 'Agent name: what people call it, e.g. "Alice"')
+    .option('-t, --title <title>', 'Agent title: its role, e.g. "Growth Analyst"')
     .option('-d, --description <desc>', 'Agent description')
     .option('-m, --model <model>', 'Model ID')
     .option('-p, --provider <provider>', 'Provider ID')
@@ -229,6 +230,7 @@ export function registerAgentCommand(program: Command) {
         group?: string;
         json?: string | boolean;
         model?: string;
+        name?: string;
         provider?: string;
         systemRole?: string;
         tag?: string[];
@@ -239,6 +241,7 @@ export function registerAgentCommand(program: Command) {
         const buildUrl = await resolveAppUrlBuilder(client);
 
         const config: Record<string, any> = {};
+        if (options.name) config.name = options.name;
         if (options.title) config.title = options.title;
         if (options.description) config.description = options.description;
         if (options.model) config.model = options.model;
@@ -276,6 +279,7 @@ export function registerAgentCommand(program: Command) {
             {
               id: agentId,
               ...(r.sessionId ? { sessionId: r.sessionId } : {}),
+              name: created?.name ?? options.name ?? null,
               title: created?.title ?? options.title ?? null,
               url,
               visibility: created?.visibility ?? null,
@@ -300,7 +304,8 @@ export function registerAgentCommand(program: Command) {
     .alias('update')
     .description('Update agent configuration')
     .option('--slug <slug>', 'Agent slug (e.g. inbox)')
-    .option('-t, --title <title>', 'New title')
+    .option('-n, --name <name>', 'New name: what people call the agent, e.g. "Alice"')
+    .option('-t, --title <title>', 'New title: its role, e.g. "Growth Analyst"')
     .option('-d, --description <desc>', 'New description')
     .option('-m, --model <model>', 'New model ID')
     .option('-p, --provider <provider>', 'New provider ID')
@@ -333,6 +338,7 @@ export function registerAgentCommand(program: Command) {
           graphFile?: string;
           json?: string | boolean;
           model?: string;
+          name?: string;
           provider?: string;
           slug?: string;
           speakingStyle?: string;
@@ -354,6 +360,7 @@ export function registerAgentCommand(program: Command) {
           }
         }
 
+        if (options.name) value.name = options.name;
         if (options.title) value.title = options.title;
         if (options.description) value.description = options.description;
         if (options.model) value.model = options.model;
@@ -409,7 +416,7 @@ export function registerAgentCommand(program: Command) {
 
         if (Object.keys(value).length === 0) {
           log.error(
-            'No changes specified. Use --title, --description, --model, --provider, --system-role, --graph-file, --enable-graph, --disable-graph, --agency-config-file, or --config-file.',
+            'No changes specified. Use --name, --title, --description, --model, --provider, --system-role, --graph-file, --enable-graph, --disable-graph, --agency-config-file, or --config-file.',
           );
           process.exit(1);
           return;

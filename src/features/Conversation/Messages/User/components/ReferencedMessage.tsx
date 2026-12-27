@@ -4,6 +4,7 @@ import * as stylex from '@stylexjs/stylex';
 import { Reply } from 'lucide-react';
 import { memo } from 'react';
 
+import { CustomEmojiText } from '@/features/CustomEmoji';
 import type { ReferencedMessage as ReferencedMessageData } from '@/store/chat/utils/parseReferencedMessage';
 
 const styles = stylex.create({
@@ -47,7 +48,11 @@ const ReferencedMessage = memo<{ reference: ReferencedMessageData }>(({ referenc
       <Reply size="1em" />
       <span>{reference.sender}</span>
     </Flexbox>
-    {reference.text && <div {...stylex.props(styles.text)}>{reference.text}</div>}
+    {reference.text && (
+      <div {...stylex.props(styles.text)}>
+        <CustomEmojiText>{reference.text}</CustomEmojiText>
+      </div>
+    )}
     {reference.selectedQuote && (
       <div {...stylex.props(styles.quote)}>“{reference.selectedQuote}”</div>
     )}
