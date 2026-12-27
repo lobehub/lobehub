@@ -149,7 +149,7 @@ describe('InternalEditor', () => {
         await moment();
       });
 
-      expect(container.firstElementChild).toHaveStyle({ overflow: 'hidden' });
+      expect(container.firstElementChild).toHaveStyle({ overflow: 'clip' });
 
       rerender(<MinimalTestWrapper allowContentBleed />);
 
