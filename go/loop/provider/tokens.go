@@ -197,9 +197,11 @@ func inputTokens(messages []any, tools any) int {
 	return total
 }
 
+const contextTooLong = "ExceededContextWindow"
+
 func contextExceeded(model string, tokens int, window float64) error {
 	return &RefusedError{
-		Type:    "ExceededContextWindow",
+		Type:    contextTooLong,
 		Message: fmt.Sprintf("about %d prompt tokens do not fit the %.0f token window of %s", tokens, window, model),
 	}
 }

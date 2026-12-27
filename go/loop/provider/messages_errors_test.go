@@ -2,6 +2,7 @@ package provider
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/lobehub/lobehub/go/agent/js"
@@ -25,5 +26,19 @@ func TestUnreadableFilesOfMessagesRequests(t *testing.T) {
 		if !errors.As(err, &refused) || refused.Type != "ProviderBizError" {
 			t.Errorf("%s of %s: %v", c.kind, c.model, err)
 		}
+	}
+}
+
+// Another channel does not help a prompt that is too long, so the error keeps
+// the name by which that is known.
+func TestALongPromptOfAMessagesRequest(t *testing.T) {
+	_, err := Convert(&Call{
+		Version: "1", Env: func(string) (*string, bool) { return nil, true },
+		Route:   Route{Provider: "deepseek", APIType: "deepseek", APIKey: "k", Options: js.Obj("sdkType", "anthropic")},
+		Payload: js.Obj("max_tokens", 100.0, "messages", []any{js.Obj("content", strings.Repeat("word ", 1_500_000), "role", "user")}, "model", "deepseek-v4-flash"),
+	})
+	var refused *RefusedError
+	if !errors.As(err, &refused) || refused.Type != "ExceededContextWindow" {
+		t.Errorf("%.300v", err)
 	}
 }
