@@ -2,7 +2,7 @@
 import type { LobeDefaultAiModelListItem } from 'model-bank';
 import { describe, expect, it, vi } from 'vitest';
 
-import { createServerModelParamsProviders } from './providers';
+import { createServerModelParamsProviders, toUserModelRowFacts } from './providers';
 
 vi.mock('@/database/models/aiModel', () => ({ AiModelModel: class {} }));
 vi.mock('@/database/models/topic', () => ({ TopicModel: class {} }));
@@ -40,5 +40,11 @@ describe('createServerModelParamsProviders', () => {
       }),
       expect.objectContaining({ id: 'text-embedding-3-small', maxOutput: undefined }),
     ]);
+  });
+});
+
+describe('toUserModelRowFacts', () => {
+  it("keeps the window the user set, which a custom model's card cannot supply", () => {
+    expect(toUserModelRowFacts({ contextWindowTokens: 200_000 }).contextWindowTokens).toBe(200_000);
   });
 });

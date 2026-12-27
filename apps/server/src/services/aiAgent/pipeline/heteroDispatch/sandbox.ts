@@ -5,6 +5,7 @@ import { AgentOperationModel } from '@/database/models/agentOperation';
 import { CLAUDE_CODE_TOKEN_CRED_KEY } from '@/helpers/claudeCodeTokenCred';
 import { signUserJWT } from '@/libs/trpc/utils/internalJwt';
 import { spawnHeteroSandbox } from '@/server/services/heterogeneousAgent/sandboxRunner';
+import { HeteroSandboxSpawnError } from '@/server/services/heterogeneousAgent/sandboxSpawnError';
 
 import {
   getHeterogeneousAgentTitle,
@@ -111,6 +112,19 @@ const readMissingCredential = (heteroType: string, detail: string): string | und
   return name && SANDBOX_AGENT_CREDENTIALS[heteroType]?.includes(name) ? name : undefined;
 };
 
+/** Codes are identifiers; anything else is free-form text, which stays on the message row. */
+const ERROR_CODE = /^[\w.:-]{1,64}$/;
+
+/** Why the sandbox service refused the spawn, in fields safe to keep on the operation's error. */
+const readSpawnFailure = (err: unknown): { errorCode?: string; httpStatus?: number } => {
+  if (!(err instanceof HeteroSandboxSpawnError)) return {};
+  const { code, status } = err;
+  return {
+    ...(code && ERROR_CODE.test(code) && { errorCode: code }),
+    ...(status && { httpStatus: status }),
+  };
+};
+
 /**
  * Spawn a local CLI hetero agent in the cloud sandbox. The spawn is
  * fire-and-forget; its failure is settled in the background unless the run
@@ -209,6 +223,10 @@ export const spawnInCloudSandbox = async (
     // ran — see `hasHeteroRunStarted`.
     if (await hasHeteroRunStarted(deps, { operationId, topicId })) return;
 
+    const reason = readSpawnFailure(err);
+    // Always logged, without the free-form text: `log` is silent in production.
+    console.error('[hetero:sandbox-spawn]', { agentType: heteroType, operationId, ...reason });
+
     const detail = err instanceof Error ? err.message : String(err);
     const missingCredential = readMissingCredential(heteroType, detail);
     await finalizeHeteroDispatchError(deps, {
@@ -218,6 +236,7 @@ export const spawnInCloudSandbox = async (
       dispatch: {
         agentType: heteroType,
         ...(deviceAccessDenied && { deviceAccessDenied }),
+        ...reason,
         ...(missingCredential && { missingCredential }),
         stage: 'sandbox_spawn',
       },
