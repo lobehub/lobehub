@@ -93,6 +93,7 @@ export const toolScopes = (tool: McpToolDefinition): string[] => {
 
 const AGENT_SUMMARY_FIELDS = [
   'id',
+  'name',
   'title',
   'description',
   'avatar',
@@ -222,7 +223,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   defineTool({
     annotations: READ_ONLY,
     description:
-      'List the agents you can run in LobeHub, newest first. Filter by a keyword in the title. Use an `id` from here with `run_agent`.',
+      'List the agents you can run in LobeHub, newest first. `name` is what an agent is called, `title` its role; an agent without a `name` goes by its `title`. Filter by a keyword in either. Use an `id` from here with `run_agent`.',
     inputSchema: z.object({ keyword, limit: limit(100, 20) }),
     name: 'list_agents',
     permissions: [AGENT_READ],

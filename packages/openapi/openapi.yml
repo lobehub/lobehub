@@ -448,6 +448,10 @@ components:
           type:
             - string
             - "null"
+        name:
+          type:
+            - string
+            - "null"
         params:
           anyOf:
             - type: object
@@ -488,6 +492,7 @@ components:
         - description
         - id
         - model
+        - name
         - params
         - personal
         - plugins
@@ -546,6 +551,10 @@ components:
           type:
             - string
             - "null"
+        name:
+          type:
+            - string
+            - "null"
         params:
           anyOf:
             - type: object
@@ -594,6 +603,7 @@ components:
         - description
         - id
         - model
+        - name
         - params
         - personal
         - plugins
