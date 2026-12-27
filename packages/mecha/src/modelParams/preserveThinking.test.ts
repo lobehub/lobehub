@@ -89,15 +89,15 @@ describe('isDropMismatchedThinkingConfigurable', () => {
 });
 
 describe('resolvePreserveThinkingSetting', () => {
+  // One rule for every model, Claude included.
   it.each([
-    ['openai', 'gpt-6.3-astra', true],
-    ['my-relay', 'my-thinking-model', true],
-    ['lobehub', 'gpt-6.3-astra', undefined],
-    ['anthropic', 'claude-opus-5-6', undefined],
-    ['my-relay', 'aws-claude-opus-5', undefined],
-  ])('resolves an unset choice on %s / %s to %s', (provider, model, expected) => {
-    expect(resolvePreserveThinkingSetting(undefined, { model, provider })).toBe(expected);
-    expect(resolvePreserveThinkingSetting(true, { model, provider })).toBe(true);
-    expect(resolvePreserveThinkingSetting(false, { model, provider })).toBe(false);
+    ['openai', true],
+    ['anthropic', true],
+    ['my-relay', true],
+    ['lobehub', undefined],
+  ])('resolves an unset choice on %s to %s', (provider, expected) => {
+    expect(resolvePreserveThinkingSetting(undefined, provider)).toBe(expected);
+    expect(resolvePreserveThinkingSetting(true, provider)).toBe(true);
+    expect(resolvePreserveThinkingSetting(false, provider)).toBe(false);
   });
 });
