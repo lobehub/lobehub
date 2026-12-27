@@ -16,11 +16,11 @@ You can send tasks from a supported web, desktop, or mobile interface. Available
 
 ## Choose an Execution Location
 
-| Option | Where work runs | What to check |
-| --- | --- | --- |
-| This device | The computer connected through the desktop app | Device status, project path, CLI installation, and permissions |
-| Cloud sandbox | A server-side sandbox environment | Available tools, project files, runtimes, and export support |
-| Remote device | Another connected computer | Connection status, project path, CLI installation, and permissions on that computer |
+| Option        | Where work runs                                | What to check                                                                       |
+| ------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------- |
+| This device   | The computer connected through the desktop app | Device status, project path, CLI installation, and permissions                      |
+| Cloud sandbox | A server-side sandbox environment              | Available tools, project files, runtimes, and export support                        |
+| Remote device | Another connected computer                     | Connection status, project path, CLI installation, and permissions on that computer |
 
 Available options depend on the agent and tool. Prepare project files and CLI sign-in separately on the selected device or cloud environment.
 
@@ -65,6 +65,18 @@ To connect a browser tab:
 No desktop app is required for this pairing method. Pairing alone does not grant native shell execution or unrestricted file access.
 
 Keep the tab open during use. After an interruption, check the device and task status before you send more work.
+
+## Sign In to Codex on Cloud Machines
+
+To run Codex on cloud machines, sign in once:
+
+1. Open a Codex agent and select a cloud machine.
+2. Select **Sign in to Codex** above the chat input.
+3. Open the OpenAI page, sign in to ChatGPT, and enter the code.
+
+Codex then uses this login on every cloud machine you run it on, so you can switch machines without signing in again. LobeHub keeps the login encrypted, and other workspace members cannot use it. On a cloud machine you share, people who can operate it may be able to read a temporary access token, valid for up to 10 days.
+
+To check the account or sign out, open **Settings → Subscription accounts**.
 
 ## Connection Problems and Device Changes
 
