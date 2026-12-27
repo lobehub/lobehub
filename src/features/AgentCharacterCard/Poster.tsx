@@ -13,6 +13,7 @@ import { sheetSize } from './layout.stylex';
 import { paper } from './paper.stylex';
 import { PaperText } from './PaperText';
 import { printed } from './printed';
+import { Traits } from './Traits';
 
 const NARROW = '@container (max-width: 640px)';
 
@@ -131,6 +132,7 @@ export const Poster = memo<PosterProps>(
             <div {...stylex.props(styles.role)}>
               {meta.name && meta.title ? <div>{meta.title}</div> : null}
               <Facts profile={profile} readOnly={readOnly} onSave={onSave} />
+              <Traits profile={profile} readOnly={readOnly} onSave={onSave} />
             </div>
             <PaperText
               label={t('characterCard.catchphrase')}
