@@ -22,7 +22,7 @@ public enum PeerCheck: Equatable, Sendable {
   }
 
   /// Whether the process at the other end of the connected unix socket `fd` passes.
-  func allows(socket fd: Int32) -> Bool {
+  public func allows(socket fd: Int32) -> Bool {
     guard case let .team(team) = self else { return true }
     var token = audit_token_t()
     var length = socklen_t(MemoryLayout<audit_token_t>.size)

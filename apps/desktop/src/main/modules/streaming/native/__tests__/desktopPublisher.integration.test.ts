@@ -1,8 +1,10 @@
+import { execFileSync } from 'node:child_process';
+
 import type { ControlMessage } from '@lobechat/electron-client-ipc/streaming';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { type ReceivedAccessUnit, ViewerSession } from '../../transport/viewerSession';
-import { loopbackAvailable, startLoopback, until } from './swiftLoopback';
+import { loopbackAvailable, startLoopback, takeCaptureLock, until } from './swiftLoopback';
 
 // The Swift DesktopPublisher (apps/stream-mac) on this Mac's real screen, driven by the Electron
 // viewer's transport as a viewer window would: hello, sources, select, consent, selected, frames,
@@ -49,6 +51,17 @@ const connect = async (env: Record<string, string> = {}) => {
   return { audio, control, of, screenRecording: ready.screenRecording === true, units, viewer };
 };
 
+const screenLocked = () =>
+  /"CGSSessionScreenIsLocked"=Yes/.test(
+    execFileSync('/usr/sbin/ioreg', ['-n', 'Root', '-d1'], { encoding: 'utf8' }),
+  );
+
+let releaseCapture: (() => void) | undefined;
+beforeAll(async () => {
+  releaseCapture = await takeCaptureLock();
+}, 130_000);
+afterAll(() => releaseCapture?.());
+
 describe.skipIf(!loopbackAvailable)('Swift desktop publisher ↔ Electron viewer', () => {
   it('lists, asks, and streams the desktop and then one window, with input and quality', async (ctx) => {
     const { audio, of, screenRecording, units, viewer } = await connect();
@@ -84,7 +97,8 @@ describe.skipIf(!loopbackAvailable)('Swift desktop publisher ↔ Electron viewer
     await until(() => of('audio').some((message) => message.enabled));
     await until(() => audio.packets > 5, 5000);
     await until(() => of('screen-lock').length > 0);
-    expect(of('screen-lock')[0].locked).toBe(false);
+    // What this Mac's screen really is: an unattended run may find it locked.
+    expect(of('screen-lock')[0].locked).toBe(screenLocked());
     await until(() => of('cursor').length > 0);
     const cursor = of('cursor')[0];
     expect(cursor.sourceWidth).toBeGreaterThan(0);

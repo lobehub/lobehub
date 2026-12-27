@@ -1,0 +1,174 @@
+import Foundation
+
+/// The local link between the helper, which holds the connection to a remote Mac, and a viewer app
+/// showing it (design "代理 app"): a unix socket carrying length-prefixed frames,
+/// `[u32 big-endian length][u8 kind][body]`, length counting kind and body.
+public enum ViewerLinkFrame: Equatable, Sendable {
+  /// A JSON object (`ViewerLinkMessage`).
+  case message(Data)
+  case video(ViewerLinkVideo)
+  /// One Opus packet and its RTP timestamp.
+  case audio(timestamp: UInt32, packet: Data)
+  case clipboard(binary: Bool, data: Data)
+  case files(binary: Bool, data: Data)
+
+  public static let maxLength = 64 * 1024 * 1024
+
+  public func encoded() -> Data {
+    var body = Data()
+    let kind: UInt8
+    switch self {
+    case let .message(json): kind = 1; body = json
+    case let .video(video): kind = 2; body = video.encoded()
+    case let .audio(timestamp, packet): kind = 3; body.append(u32: timestamp); body.append(packet)
+    case let .clipboard(binary, data): kind = 4; body.append(binary ? 1 : 0); body.append(data)
+    case let .files(binary, data): kind = 5; body.append(binary ? 1 : 0); body.append(data)
+    }
+    var out = Data(capacity: body.count + 5)
+    out.append(u32: UInt32(body.count + 1))
+    out.append(kind)
+    out.append(body)
+    return out
+  }
+
+  /// One frame from the head of `buffer`, removing it; nil until a whole frame is there. Throws on a
+  /// frame that is malformed or longer than `maxLength`.
+  public static func take(from buffer: inout Data) throws -> ViewerLinkFrame? {
+    guard buffer.count >= 4 else { return nil }
+    let start = buffer.startIndex
+    let length = Int(buffer.u32(at: start))
+    guard length >= 1, length <= maxLength else { throw ViewerLinkError.badFrame }
+    guard buffer.count >= 4 + length else { return nil }
+    let kind = buffer[start + 4]
+    let body = Data(buffer[(start + 5)..<(start + 4 + length)])
+    buffer.removeSubrange(start..<(start + 4 + length))
+    switch kind {
+    case 1: return .message(body)
+    case 2: return .video(try ViewerLinkVideo(body))
+    case 3:
+      guard body.count >= 4 else { throw ViewerLinkError.badFrame }
+      return .audio(timestamp: body.u32(at: body.startIndex), packet: Data(body.dropFirst(4)))
+    case 4, 5:
+      guard let flag = body.first else { throw ViewerLinkError.badFrame }
+      let data = Data(body.dropFirst())
+      return kind == 4 ? .clipboard(binary: flag == 1, data: data) : .files(binary: flag == 1, data: data)
+    default: throw ViewerLinkError.badFrame
+    }
+  }
+}
+
+public enum ViewerLinkError: Error { case badFrame }
+
+/// One received access unit as the helper forwards it: the NAL units without start codes, parameter
+/// sets included in stream order.
+public struct ViewerLinkVideo: Equatable, Sendable {
+  public enum Codec: UInt8, Sendable { case h264 = 0, h265 = 1 }
+  public var codec: Codec
+  public var key: Bool
+  public var timestamp: UInt32
+  public var nalUnits: [Data]
+
+  public init(codec: Codec, key: Bool, timestamp: UInt32, nalUnits: [Data]) {
+    self.codec = codec; self.key = key; self.timestamp = timestamp; self.nalUnits = nalUnits
+  }
+
+  func encoded() -> Data {
+    var out = Data([codec.rawValue, key ? 1 : 0])
+    out.append(u32: timestamp)
+    for nal in nalUnits { out.append(u32: UInt32(nal.count)); out.append(nal) }
+    return out
+  }
+
+  init(_ body: Data) throws {
+    let b = [UInt8](body)
+    guard b.count >= 6, let codec = Codec(rawValue: b[0]) else { throw ViewerLinkError.badFrame }
+    self.codec = codec
+    key = b[1] == 1
+    timestamp = UInt32(b[2]) << 24 | UInt32(b[3]) << 16 | UInt32(b[4]) << 8 | UInt32(b[5])
+    var nals: [Data] = []
+    var offset = 6
+    while offset < b.count {
+      guard offset + 4 <= b.count else { throw ViewerLinkError.badFrame }
+      let size = Int(UInt32(b[offset]) << 24 | UInt32(b[offset + 1]) << 16 | UInt32(b[offset + 2]) << 8 | UInt32(b[offset + 3]))
+      offset += 4
+      guard size > 0, offset + size <= b.count else { throw ViewerLinkError.badFrame }
+      nals.append(Data(b[offset..<(offset + size)]))
+      offset += size
+    }
+    nalUnits = nals
+  }
+}
+
+/// The JSON frames. App → helper: `open`, `control`, `input`, `keyframe`. Helper → app: `state`,
+/// `control`, `link`.
+public struct ViewerLinkMessage: Codable, Equatable, Sendable {
+  public var type: String
+  /// open: the remote Mac.
+  public var deviceId: String?
+  /// open: connect through TURN only.
+  public var relayOnly: Bool?
+  /// state: opening, connecting, connected, ended.
+  public var state: String?
+  /// state ended: why.
+  public var reason: String?
+  /// link: lan, direct or relay.
+  public var link: String?
+  /// control and input: the wire message, as JSON.
+  public var message: JSONObject?
+
+  public init(type: String, deviceId: String? = nil, relayOnly: Bool? = nil, state: String? = nil, reason: String? = nil,
+              link: String? = nil, message: JSONObject? = nil) {
+    self.type = type; self.deviceId = deviceId; self.relayOnly = relayOnly; self.state = state; self.reason = reason
+    self.link = link; self.message = message
+  }
+
+  public func frame() -> ViewerLinkFrame { .message((try? JSONEncoder().encode(self)) ?? Data("{}".utf8)) }
+}
+
+/// A JSON object carried verbatim (a control or input message), re-encoded with its own keys.
+public struct JSONObject: Codable, Equatable, Sendable {
+  public let data: Data
+  public init(_ data: Data) { self.data = data }
+  public init(from decoder: Decoder) throws {
+    let value = try decoder.singleValueContainer().decode(AnyJSON.self)
+    data = (try? JSONSerialization.data(withJSONObject: value.value, options: [.fragmentsAllowed])) ?? Data("{}".utf8)
+  }
+  public func encode(to encoder: Encoder) throws {
+    let object = (try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])) ?? [String: Any]()
+    var c = encoder.singleValueContainer()
+    try c.encode(AnyJSON(object))
+  }
+}
+
+private struct AnyJSON: Codable {
+  let value: Any
+  init(_ value: Any) { self.value = value }
+  init(from decoder: Decoder) throws {
+    let c = try decoder.singleValueContainer()
+    if c.decodeNil() { value = NSNull() }
+    else if let b = try? c.decode(Bool.self) { value = b }
+    else if let n = try? c.decode(Double.self) { value = n }
+    else if let s = try? c.decode(String.self) { value = s }
+    else if let a = try? c.decode([AnyJSON].self) { value = a.map(\.value) }
+    else { value = try c.decode([String: AnyJSON].self).mapValues(\.value) }
+  }
+  func encode(to encoder: Encoder) throws {
+    var c = encoder.singleValueContainer()
+    switch value {
+    case is NSNull: try c.encodeNil()
+    case let n as NSNumber where CFGetTypeID(n) == CFBooleanGetTypeID(): try c.encode(n.boolValue)
+    case let n as NSNumber: try c.encode(n.doubleValue)
+    case let s as String: try c.encode(s)
+    case let a as [Any]: try c.encode(a.map(AnyJSON.init))
+    case let o as [String: Any]: try c.encode(o.mapValues(AnyJSON.init))
+    default: try c.encodeNil()
+    }
+  }
+}
+
+extension Data {
+  mutating func append(u32 value: UInt32) { append(contentsOf: [UInt8(value >> 24), UInt8((value >> 16) & 0xff), UInt8((value >> 8) & 0xff), UInt8(value & 0xff)]) }
+  func u32(at index: Index) -> UInt32 {
+    UInt32(self[index]) << 24 | UInt32(self[index + 1]) << 16 | UInt32(self[index + 2]) << 8 | UInt32(self[index + 3])
+  }
+}

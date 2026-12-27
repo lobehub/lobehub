@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { appendFileSync, existsSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -15,6 +15,32 @@ export const loopbackBinary =
   path.resolve(__dirname, '../../../../../../..', 'stream-mac/.build/debug/LobeHubStreamLoopback');
 
 export const loopbackAvailable = process.platform === 'darwin' && existsSync(loopbackBinary);
+
+/**
+ * Screen capture from two processes started by the same app at once fails on macOS: the capture
+ * service interrupts the first stream and times the second out. Tests that capture take this lock
+ * so a whole-directory run does not set them against each other.
+ */
+const CAPTURE_LOCK = '/tmp/lobehub-stream-capture-test.lock';
+export const takeCaptureLock = async (ms = 120_000) => {
+  const started = Date.now();
+  for (;;) {
+    try {
+      mkdirSync(CAPTURE_LOCK);
+      return () => rmSync(CAPTURE_LOCK, { force: true, recursive: true });
+    } catch {
+      // A lock left by a crashed run goes stale after two minutes.
+      try {
+        if (Date.now() - statSync(CAPTURE_LOCK).mtimeMs > 120_000)
+          rmSync(CAPTURE_LOCK, { force: true, recursive: true });
+      } catch {
+        // released meanwhile
+      }
+      if (Date.now() - started > ms) throw new Error('capture lock timed out');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+};
 
 export type ToolEvent = { type: string } & Record<string, unknown>;
 

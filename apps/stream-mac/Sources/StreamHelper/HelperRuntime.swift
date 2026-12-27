@@ -37,6 +37,8 @@ public final class HelperRuntime: @unchecked Sendable {
   private let grace: TimeInterval
   private let exit: @Sendable (Int32) -> Void
   private let peers: PeerCheck
+  /// Ends this helper's viewing sessions too when it stops for good.
+  private let ending: @Sendable (String) -> Void
 
   private var server: LineServer?
   private var app: LineLink?
@@ -53,13 +55,15 @@ public final class HelperRuntime: @unchecked Sendable {
   private var graceTimer: DispatchWorkItem?
 
   public init(socketPath: String, helperVersion: String, gateway: GatewayConnector, sessions: SessionHost,
-              graceAfterAppLeaves: TimeInterval = 120, peers: PeerCheck = .anyone, exit: @escaping @Sendable (Int32) -> Void) {
+              graceAfterAppLeaves: TimeInterval = 120, peers: PeerCheck = .anyone,
+              ending: @escaping @Sendable (String) -> Void = { _ in }, exit: @escaping @Sendable (Int32) -> Void) {
     self.socketPath = socketPath
     self.helperVersion = helperVersion
     self.gateway = gateway
     self.sessions = sessions
     self.grace = graceAfterAppLeaves
     self.peers = peers
+    self.ending = ending
     self.exit = exit
     gateway.onReady = { [weak self] ready in self?.queue.async { self?.gatewayReady(ready) } }
     sessions.onChange = { [weak self] in self?.queue.async { self?.sessionsChanged() } }
@@ -154,6 +158,7 @@ public final class HelperRuntime: @unchecked Sendable {
     case .keep: break // The app is restarting; the grace period covers its absence.
     case .stop:
       sessions.endAll(reason: "app_quit")
+      ending("app_quit")
       finish()
     case .retire: retire()
     }
@@ -196,6 +201,7 @@ public final class HelperRuntime: @unchecked Sendable {
     let work = DispatchWorkItem { [weak self] in
       guard let self, self.app == nil else { return }
       self.sessions.endAll(reason: "app_gone")
+      self.ending("app_gone")
       self.finish()
     }
     graceTimer = work

@@ -1,6 +1,7 @@
 import Foundation
 import StreamGateway
 import StreamHelper
+import StreamLink
 import StreamPublisher
 
 // LobeHub's native streaming helper. Started by the app (detached) with the socket it listens on and
@@ -32,8 +33,17 @@ let sessions = HelperSessions(send: { signal in gateway.gateway?.sendStreamSigna
 sessions.log = { log($0) }
 // LOBEHUB_BIND_ADDRESS=127.0.0.1 keeps ICE on loopback (tests on a Mac with the Application Firewall on).
 sessions.bindAddress = ProcessInfo.processInfo.environment["LOBEHUB_BIND_ADDRESS"]
-gateway.onStreamSignal = { sessions.handle($0) }
-gateway.onDisconnected = { sessions.endAll(reason: "signed_out") }
+// Viewing: viewer apps attach on viewer.sock beside the app's socket and open other Macs through it.
+let viewers = HelperViewers(send: { signal in gateway.gateway?.sendStreamSignal(signal) })
+viewers.log = { log($0) }
+viewers.bindAddress = sessions.bindAddress
+gateway.onStreamSignal = { delivery in
+  if viewers.owns(delivery.sessionId) { viewers.handle(delivery) } else { sessions.handle(delivery) }
+}
+gateway.onDisconnected = {
+  sessions.endAll(reason: "signed_out")
+  viewers.endAll(reason: "signed_out")
+}
 sessions.onLocalNetworkDenied = { box.runtime?.reportLocalNetworkDenied() }
 // Warnings and up: libjuice reports a send macOS refused (Local Network privacy) only there.
 PublisherSession.log(level: 3, onLine: { sessions.libraryLogged($0) })
@@ -42,14 +52,19 @@ let runtime = HelperRuntime(
   socketPath: socket, helperVersion: version, gateway: gateway, sessions: sessions,
   graceAfterAppLeaves: argument("--grace").flatMap(TimeInterval.init) ?? 120,
   peers: PeerCheck.forThisProcess(),
+  ending: { viewers.endAll(reason: $0) },
   exit: { code in exit(code) })
 box.runtime = runtime
 sessions.requestConsent = { viewerDeviceId, viewerName, credential in
   await runtime.requestConsent(viewerDeviceId: viewerDeviceId, viewerName: viewerName, credential: credential)
 }
 
+let viewerSocket = (socket as NSString).deletingLastPathComponent + "/viewer.sock"
+let viewerServer: FrameServer
 do {
   try runtime.start()
+  let peers = PeerCheck.forThisProcess()
+  viewerServer = try FrameServer(path: viewerSocket, queue: viewers.queue, admit: { peers.allows(socket: $0) }) { viewers.attach($0) }
 } catch HelperError.alreadyRunning {
   exit(0)
 } catch {

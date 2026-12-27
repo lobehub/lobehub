@@ -5,7 +5,7 @@ import path from 'node:path';
 
 import { GatewayClient, type StreamSignalDeliveryMessage } from '@lobechat/device-gateway-client';
 import type { ControlMessage } from '@lobechat/electron-client-ipc/streaming';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import type { PublishingSessionInfo } from '../../consent/publishingPresence';
 import { fromStreamSignal, toStreamSignal } from '../../sessions/signalPayload';
@@ -15,7 +15,7 @@ import { connectJson } from '../jsonSocket';
 import type { AppToHelper, HelperToApp } from '../protocol';
 import { spawnNativeHelper } from '../spawnHelper';
 import { NativeHelperSupervisor } from '../supervisor';
-import { until } from './swiftLoopback';
+import { takeCaptureLock, until } from './swiftLoopback';
 
 // The whole native path on one Mac: the real helper binary, started by the app's supervisor and
 // signed in through it, publishes over its own Device Gateway connection; a second device of the
@@ -37,6 +37,12 @@ afterEach(() => {
   cleanup = [];
 });
 
+let releaseCapture: (() => void) | undefined;
+beforeAll(async () => {
+  releaseCapture = await takeCaptureLock();
+}, 130_000);
+afterAll(() => releaseCapture?.());
+
 describe.skipIf(process.platform !== 'darwin' || !existsSync(binary) || !gatewayUrl || !token)(
   'native helper through Device Gateway',
   () => {
@@ -48,6 +54,10 @@ describe.skipIf(process.platform !== 'darwin' || !existsSync(binary) || !gateway
       process.env.LOBEHUB_BIND_ADDRESS = '127.0.0.1';
       cleanup.push(() => delete process.env.LOBEHUB_BIND_ADDRESS);
 
+      // Device ids of their own: other gateway tests of this account may run beside this one.
+      const run = Math.random().toString(36).slice(2, 8);
+      const studioId = `studio-${run}`;
+      const airId = `air-${run}`;
       let helperPid: number | undefined;
       const asked: Array<[string, string, string | undefined]> = [];
       const publishing: PublishingSessionInfo[][] = [];
@@ -80,7 +90,7 @@ describe.skipIf(process.platform !== 'darwin' || !existsSync(binary) || !gateway
         }
       });
       supervisor.setGateway({
-        deviceId: 'studio',
+        deviceId: studioId,
         gatewayUrl: gatewayUrl!,
         serverUrl: 'https://app.example',
         token: token!,
@@ -93,7 +103,7 @@ describe.skipIf(process.platform !== 'darwin' || !existsSync(binary) || !gateway
       const air = new GatewayClient({
         autoReconnect: false,
         channel: 'desktop',
-        deviceId: 'air',
+        deviceId: airId,
         gatewayUrl: gatewayUrl!,
         token: token!,
         tunnel: false,
@@ -106,7 +116,7 @@ describe.skipIf(process.platform !== 'darwin' || !existsSync(binary) || !gateway
       await until(() => air.connectionStatus === 'connected', 10_000);
 
       const sessionId = randomUUID();
-      air.sendStreamSignal({ kind: 'open', sessionId, targetDeviceId: 'studio' });
+      air.sendStreamSignal({ kind: 'open', sessionId, targetDeviceId: studioId });
       await until(() =>
         signals.some(
           (message) => message.kind === 'ice_servers' && message.sessionId === sessionId,
@@ -147,7 +157,7 @@ describe.skipIf(process.platform !== 'darwin' || !existsSync(binary) || !gateway
             air.sendStreamSignal({
               ...toStreamSignal(message),
               sessionId,
-              targetDeviceId: 'studio',
+              targetDeviceId: studioId,
             }),
         },
       });
@@ -164,7 +174,7 @@ describe.skipIf(process.platform !== 'darwin' || !existsSync(binary) || !gateway
       viewer.sendControl({ source: { kind: 'display' }, type: 'select' });
       await until(() => units.some((unit) => unit.key), 15_000);
       // The app was asked, about the device the gateway says opened the session.
-      expect(asked).toEqual([['air', 'Interop', undefined]]);
+      expect(asked).toEqual([[airId, 'Interop', undefined]]);
       // And its streaming indicator shows who watches what.
       await until(
         () => publishing.at(-1)?.some((session) => session.source?.kind === 'display') === true,

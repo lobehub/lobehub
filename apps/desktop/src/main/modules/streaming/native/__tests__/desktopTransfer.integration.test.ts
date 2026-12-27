@@ -3,12 +3,12 @@ import os from 'node:os';
 import path from 'node:path';
 
 import type { ControlMessage, FileTransferUpdate } from '@lobechat/electron-client-ipc/streaming';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { ClipboardClient } from '../../clipboard/endpoints';
 import { FileSender } from '../../files/sender';
 import { ViewerSession } from '../../transport/viewerSession';
-import { loopbackAvailable, startLoopback, until } from './swiftLoopback';
+import { loopbackAvailable, startLoopback, takeCaptureLock, until } from './swiftLoopback';
 
 // The Swift publisher's clipboard and files channels against the Electron viewer's own clients. The
 // tool keeps to a private pasteboard, a temporary Downloads and a recorded drop.
@@ -26,6 +26,12 @@ const text = (value: string) => ({
   bytes: new TextEncoder().encode(value),
   mime: 'text/plain' as const,
 });
+
+let releaseCapture: (() => void) | undefined;
+beforeAll(async () => {
+  releaseCapture = await takeCaptureLock();
+}, 130_000);
+afterAll(() => releaseCapture?.());
 
 describe.skipIf(!loopbackAvailable)('Swift publisher clipboard and files ↔ Electron viewer', () => {
   it('passes the clipboard both ways, syncs copies, saves dropped files and places them', async (ctx) => {
