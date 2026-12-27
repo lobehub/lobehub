@@ -35,9 +35,11 @@ enum WindowControl {
     for app in NSRunningApplication.runningApplications(withBundleIdentifier: bundleId) { app.terminate() }
   }
 
-  /// The app's icon as a 256-point PNG, base64, for its proxy app on the viewer's Mac.
+  /// The app's icon as a 256-point PNG, base64, for its proxy app on the viewer's Mac. A running
+  /// copy's bundle comes first: Launch Services may not know an app run from elsewhere.
   static func icon(bundleId: String) -> String? {
-    guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) else { return nil }
+    let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first?.bundleURL
+    guard let url = running ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) else { return nil }
     let icon = NSWorkspace.shared.icon(forFile: url.path)
     let side = 256
     guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8, samplesPerPixel: 4,

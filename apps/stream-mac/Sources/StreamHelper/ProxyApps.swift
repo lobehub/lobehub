@@ -151,7 +151,8 @@ public final class ProxyApps: @unchecked Sendable {
     let plist = app.appendingPathComponent("Contents/Info.plist")
     guard var info = NSDictionary(contentsOf: plist) as? [String: Any] else { throw Failure.template("The viewer template has no Info.plist.") }
     info["CFBundleIdentifier"] = Self.bundleIdentifier(spec)
-    info["CFBundleName"] = String(spec.displayName.prefix(15))
+    // The menu bar shows this one; the old 15-character advice would cut "Xcode — Mac Studio".
+    info["CFBundleName"] = spec.displayName
     info["CFBundleDisplayName"] = spec.displayName
     info["LHRemoteDeviceId"] = spec.deviceId
     info["LHRemoteName"] = spec.macName

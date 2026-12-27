@@ -1,7 +1,7 @@
 import AppKit
 
 // Test windows for the multi-window streaming tests: opens --count windows (default 2) titled
-// "Test Window 1"…, each repainting a moving bar 30 times a second so a capture always has frames,
+// "<--title, default Test Window> 1"… in --hue (0..1, default spread), each repainting a moving bar 30 times a second so a capture always has frames,
 // then prints {"windows":[{"id":<CGWindowID>,"title":…,"pid":…}]} on stdout. Lines on stdin:
 // "close <id>" closes one; EOF quits.
 
@@ -20,6 +20,8 @@ final class Painter: NSView {
 }
 
 let count = CommandLine.arguments.firstIndex(of: "--count").flatMap { Int(CommandLine.arguments[$0 + 1]) } ?? 2
+let fixedHue = CommandLine.arguments.firstIndex(of: "--hue").flatMap { Double(CommandLine.arguments[$0 + 1]) }
+let titlePrefix = CommandLine.arguments.firstIndex(of: "--title").map { CommandLine.arguments[$0 + 1] } ?? "Test Window"
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 var windows: [NSWindow] = []
@@ -27,8 +29,8 @@ var painters: [Painter] = []
 for index in 0..<count {
   let window = NSWindow(contentRect: NSRect(x: 80 + index * 60, y: 120 + index * 60, width: 480, height: 300),
                         styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-  window.title = "Test Window \(index + 1)"
-  let painter = Painter(frame: window.contentLayoutRect, hue: CGFloat(index) / CGFloat(max(count, 1)))
+  window.title = "\(titlePrefix) \(index + 1)"
+  let painter = Painter(frame: window.contentLayoutRect, hue: CGFloat(fixedHue ?? Double(index) / Double(max(count, 1))))
   window.contentView = painter
   window.isReleasedWhenClosed = false
   window.orderFrontRegardless()
@@ -45,7 +47,10 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
     FileHandle.standardOutput.write(Data([0x0A]))
   }
 }
-Thread.detachNewThread {
+// Only a pipe is watched: opened as an app, stdin is /dev/null and would end it at once.
+var stdinStat = stat()
+let stdinIsPipe = fstat(0, &stdinStat) == 0 && (stdinStat.st_mode & S_IFMT) == S_IFIFO
+if stdinIsPipe { Thread.detachNewThread {
   while let line = readLine() {
     let parts = line.split(separator: " ")
     if parts.first == "close", parts.count == 2, let id = Int(parts[1]) {
@@ -53,5 +58,5 @@ Thread.detachNewThread {
     }
   }
   exit(0)
-}
+} }
 app.run()

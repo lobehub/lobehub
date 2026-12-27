@@ -58,6 +58,28 @@ func aStreamedWindowIsResizedAndClosedThroughAccessibility() async throws {
   try await eventually { frame(id) == nil }
 }
 
+@Test func aRunningAppLaunchServicesDoesNotKnowStillHasAnIcon() async throws {
+  // A bundle of our own test windows under a fresh id, started from a temporary folder.
+  let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lh-icon-\(UUID().uuidString.prefix(6))")
+  let app = dir.appendingPathComponent("Icon Probe.app")
+  let id = "com.lobehub.test.icon-probe-\(UUID().uuidString.prefix(6).lowercased())"
+  try FileManager.default.createDirectory(at: app.appendingPathComponent("Contents/MacOS"), withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: dir) }
+  try FileManager.default.copyItem(at: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent().appendingPathComponent(".build/debug/LobeHubTestWindows"), to: app.appendingPathComponent("Contents/MacOS/Icon Probe"))
+  (["CFBundleExecutable": "Icon Probe", "CFBundleIdentifier": id, "CFBundlePackageType": "APPL"] as NSDictionary)
+    .write(to: app.appendingPathComponent("Contents/Info.plist"), atomically: true)
+  let process = Process()
+  process.executableURL = app.appendingPathComponent("Contents/MacOS/Icon Probe")
+  process.arguments = ["--count", "1"]
+  process.standardInput = Pipe()
+  process.standardOutput = Pipe()
+  try process.run()
+  defer { process.terminate() }
+  try await eventually { !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty }
+  #expect(WindowControl.icon(bundleId: id) != nil)
+}
+
 @Test func anAppsIconComesAsASmallPng() throws {
   let png = try #require(WindowControl.icon(bundleId: "com.apple.finder"))
   let data = try #require(Data(base64Encoded: png))

@@ -9,6 +9,7 @@ import StreamPublisher
 //   --desktop   runs the real DesktopPublisher on this Mac's screen, with input recorded instead of
 //               injected (desktopPublisher.integration.test.ts)
 //   --app-standin <helper.sock>   speaks for the app on a packaged helper's socket (AppStandinMode.swift)
+//   --pop-out <viewer.sock> …      pops windows out into their proxy apps (PopOutMode.swift)
 
 let output = NSLock()
 func emit(_ object: [String: Any]) {
@@ -27,6 +28,7 @@ if let index = CommandLine.arguments.firstIndex(of: "--app-standin"), index + 1 
   runAppStandin(CommandLine.arguments[index + 1])
 }
 if CommandLine.arguments.contains("--probe-capture") { runCaptureProbe() }
+if let index = CommandLine.arguments.firstIndex(of: "--pop-out") { runPopOut(Array(CommandLine.arguments[(index + 1)...])) }
 if let index = CommandLine.arguments.firstIndex(of: "--local-pair"), index + 1 < CommandLine.arguments.count {
   runLocalPair(CommandLine.arguments[index + 1])
 }
