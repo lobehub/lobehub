@@ -5,7 +5,7 @@ import {
   computeMatchedPreviewScrollTop,
   getMergedTopicItemValue,
   lookupPreviewTarget,
-  reconcilePreviewTarget,
+  reconcilePreviewSelection,
   resolvePreviewSelectionValue,
 } from './topicPreviewTarget';
 
@@ -31,38 +31,64 @@ describe('getMergedTopicItemValue', () => {
   });
 });
 
-describe('reconcilePreviewTarget', () => {
-  it('picks firstTarget when nothing is currently selected', () => {
-    const map = new Map([
-      ['a', targetA],
-      ['b', targetB],
-    ]);
-    expect(reconcilePreviewTarget(undefined, map, targetA)).toBe(targetA);
+describe('reconcilePreviewSelection', () => {
+  const map = new Map([
+    ['a', targetA],
+    ['b', targetB],
+  ]);
+
+  it('picks firstKey and firstTarget when initial selection is empty', () => {
+    expect(
+      reconcilePreviewSelection({ previewTarget: undefined, value: '' }, map, 'a', targetA),
+    ).toEqual({
+      previewTarget: targetA,
+      value: 'a',
+    });
   });
 
-  it('preserves the current object reference when topicId, aroundMessageId, query, and title are unchanged', () => {
+  it('preserves the state reference when value and preview target fields are unchanged', () => {
     const clone: TopicPreviewTarget = { ...targetA };
-    const map = new Map([['a', clone]]);
-    expect(reconcilePreviewTarget(targetA, map, clone)).toBe(targetA);
+    const current = { previewTarget: targetA, value: 'a' };
+    expect(reconcilePreviewSelection(current, new Map([['a', clone]]), 'a', clone)).toBe(current);
   });
 
-  it('updates the target when highlightQuery or title changes for the same topic entry', () => {
-    const refined: TopicPreviewTarget = { ...targetA, highlightQuery: 'alpha beta' };
-    const map = new Map([['a', refined]]);
-    expect(reconcilePreviewTarget(targetA, map, refined)).toBe(refined);
-
-    const renamed: TopicPreviewTarget = { ...targetA, title: 'Renamed topic' };
-    const renamedMap = new Map([['a', renamed]]);
-    expect(reconcilePreviewTarget(targetA, renamedMap, renamed)).toBe(renamed);
+  it('keeps value and previewTarget locked together after query refinement resets to the first result', () => {
+    const refinedA: TopicPreviewTarget = { ...targetA, highlightQuery: 'revi' };
+    const refinedB: TopicPreviewTarget = { ...targetB, highlightQuery: 'revi' };
+    const refinedMap = new Map([
+      ['a', refinedA],
+      ['b', refinedB],
+    ]);
+    expect(
+      reconcilePreviewSelection({ previewTarget: targetB, value: 'a' }, refinedMap, 'a', refinedA),
+    ).toEqual({
+      previewTarget: refinedA,
+      value: 'a',
+    });
   });
 
-  it('falls back to firstTarget when the current entry disappears', () => {
-    const map = new Map([['b', targetB]]);
-    expect(reconcilePreviewTarget(targetA, map, targetB)).toBe(targetB);
+  it('falls back both value and previewTarget atomically when the selected item disappears', () => {
+    const nextMap = new Map([['b', targetB]]);
+    expect(
+      reconcilePreviewSelection({ previewTarget: targetA, value: 'a' }, nextMap, 'b', targetB),
+    ).toEqual({
+      previewTarget: targetB,
+      value: 'b',
+    });
   });
 
-  it('clears to undefined when the map is empty', () => {
-    expect(reconcilePreviewTarget(targetA, new Map(), undefined)).toBeUndefined();
+  it('clears previewTarget to undefined when the map is empty', () => {
+    expect(
+      reconcilePreviewSelection(
+        { previewTarget: targetA, value: 'a' },
+        new Map(),
+        undefined,
+        undefined,
+      ),
+    ).toEqual({
+      previewTarget: undefined,
+      value: 'a',
+    });
   });
 });
 

@@ -27,9 +27,9 @@ import type { TopicPreviewTarget } from './types';
 import { useCommandMenu } from './useCommandMenu';
 import { cycleTypeFilter, scoreCommandItem } from './utils/searchFilters';
 import {
+  type CommandSelectionState,
   lookupPreviewTarget,
-  reconcilePreviewTarget,
-  resolvePreviewSelectionValue,
+  reconcilePreviewSelection,
 } from './utils/topicPreviewTarget';
 
 const CLOSE_ANIMATION_DURATION = 150;
@@ -131,9 +131,11 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const previewMapRef = useRef<Map<string, TopicPreviewTarget> | null>(null);
-  // Keep cmdk strictly controlled (string, never undefined) so arrow keys always fire onValueChange
-  const [value, setValue] = useState('');
-  const [previewTarget, setPreviewTarget] = useState<TopicPreviewTarget | undefined>();
+  // Keep cmdk selection value and preview target atomic so Enter and the preview pane never diverge
+  const [selection, setSelection] = useState<CommandSelectionState>({
+    previewTarget: undefined,
+    value: '',
+  });
 
   const handlePreviewItemMapChange = useCallback(
     (
@@ -143,10 +145,23 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
     ) => {
       if (!isTopicPreviewMode) return;
       previewMapRef.current = map;
-      setPreviewTarget((current) => reconcilePreviewTarget(current, map, firstTarget));
-      if (firstKey) {
-        setValue((current) => resolvePreviewSelectionValue(current, map, firstKey));
-      }
+      setSelection((current) => reconcilePreviewSelection(current, map, firstKey, firstTarget));
+    },
+    [isTopicPreviewMode],
+  );
+
+  const handleHoverValue = useCallback((nextValue: string) => {
+    setSelection((current) =>
+      current.value === nextValue ? current : { ...current, value: nextValue },
+    );
+  }, []);
+
+  const handlePreviewTargetChange = useCallback(
+    (nextTarget: TopicPreviewTarget | undefined) => {
+      if (!isTopicPreviewMode) return;
+      setSelection((current) =>
+        current.previewTarget === nextTarget ? current : { ...current, previewTarget: nextTarget },
+      );
     },
     [isTopicPreviewMode],
   );
@@ -154,7 +169,9 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
   useEffect(() => {
     if (!isTopicPreviewMode || !hasSearch) {
       previewMapRef.current = null;
-      setPreviewTarget(undefined);
+      setSelection((current) =>
+        current.previewTarget === undefined ? current : { ...current, previewTarget: undefined },
+      );
     }
   }, [hasSearch, isTopicPreviewMode]);
 
@@ -195,10 +212,12 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
     if (listRef.current) {
       listRef.current.scrollTop = 0;
     }
-    const firstEnabled = listRef.current
-      ?.querySelector('[cmdk-item]:not([aria-disabled="true"])')
-      ?.getAttribute('data-value');
-    setValue(firstEnabled ?? '');
+    const firstEnabled =
+      listRef.current
+        ?.querySelector('[cmdk-item]:not([aria-disabled="true"])')
+        ?.getAttribute('data-value') ?? '';
+    const mapped = lookupPreviewTarget(previewMapRef.current, firstEnabled);
+    setSelection({ previewTarget: mapped, value: firstEnabled });
   }, [search, page, selectedAgent, typeFilter, timeRangePreset, sortMode, activeAgentId]);
 
   // Clear search input when entering a submenu page
@@ -229,7 +248,7 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
           data-wide={showTopicPreviewPane || undefined}
           filter={commandFilter}
           shouldFilter={!selectedAgent && !isMentionMode}
-          value={value}
+          value={selection.value}
           onKeyDown={(e) => {
             // Portaled FilterBar dropdowns bubble React key events here; let menus
             // consume Escape/Tab/arrows without closing the palette or cycling chips.
@@ -274,9 +293,11 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
             }
           }}
           onValueChange={(next) => {
-            setValue(next);
             const mapped = lookupPreviewTarget(previewMapRef.current, next);
-            if (mapped) setPreviewTarget(mapped);
+            setSelection((current) => ({
+              previewTarget: mapped ?? current.previewTarget,
+              value: next,
+            }));
           }}
         >
           <CommandInput
@@ -340,9 +361,9 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
                   typeFilter={typeFilter}
                   onClearFilters={handleClearFilters}
                   onClose={onClose}
-                  onHoverValue={setValue}
+                  onHoverValue={handleHoverValue}
                   onPreviewItemMapChange={handlePreviewItemMapChange}
-                  onPreviewTargetChange={setPreviewTarget}
+                  onPreviewTargetChange={handlePreviewTargetChange}
                   onResultClick={searchAnalytics.trackResultClick}
                   onRetry={handleRetrySearch}
                   onSearchAllScope={handleSearchAllScope}
@@ -374,7 +395,7 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
             </Command.List>
 
             {showTopicPreviewPane && (
-              <TopicPreviewPane target={hasSearch ? previewTarget : undefined} />
+              <TopicPreviewPane target={hasSearch ? selection.previewTarget : undefined} />
             )}
           </div>
 

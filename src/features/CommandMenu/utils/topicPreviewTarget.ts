@@ -9,27 +9,23 @@ export const getMergedTopicItemValue = (
   item: Pick<MergedTopicSearchResult, 'id' | 'title'>,
 ): string => `search-result topic ${item.id} ${item.title}`.trim();
 
-/**
- * Keeps the currently previewed topic selected across result refreshes when the
- * same `(topicId, aroundMessageId)` entry is still present (updating only when
- * `highlightQuery` or `title` changed); otherwise falls back to `firstTarget`.
- */
-export const reconcilePreviewTarget = (
-  current: TopicPreviewTarget | undefined,
-  map: Map<string, TopicPreviewTarget>,
-  firstTarget: TopicPreviewTarget | undefined,
-): TopicPreviewTarget | undefined => {
-  if (!current) return firstTarget;
+export interface CommandSelectionState {
+  previewTarget: TopicPreviewTarget | undefined;
+  value: string;
+}
 
-  for (const target of map.values()) {
-    if (target.topicId === current.topicId && target.aroundMessageId === current.aroundMessageId) {
-      return target.highlightQuery === current.highlightQuery && target.title === current.title
-        ? current
-        : target;
-    }
-  }
-
-  return firstTarget;
+const isSamePreviewTarget = (
+  a: TopicPreviewTarget | undefined,
+  b: TopicPreviewTarget | undefined,
+): boolean => {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.topicId === b.topicId &&
+    a.aroundMessageId === b.aroundMessageId &&
+    a.highlightQuery === b.highlightQuery &&
+    a.title === b.title
+  );
 };
 
 /**
@@ -64,6 +60,30 @@ export const lookupPreviewTarget = (
   }
 
   return undefined;
+};
+
+/**
+ * Reconciles the controlled cmdk selection value and preview target atomically
+ * against the latest previewable result map so Enter and the preview pane
+ * always refer to the same topic.
+ */
+export const reconcilePreviewSelection = (
+  current: CommandSelectionState,
+  map: ReadonlyMap<string, TopicPreviewTarget>,
+  firstKey: string | undefined,
+  firstTarget: TopicPreviewTarget | undefined,
+): CommandSelectionState => {
+  const nextValue = resolvePreviewSelectionValue(current.value, map, firstKey);
+  const rawTarget = lookupPreviewTarget(map, nextValue) ?? firstTarget;
+  const nextTarget = isSamePreviewTarget(current.previewTarget, rawTarget)
+    ? current.previewTarget
+    : rawTarget;
+
+  if (nextValue === current.value && nextTarget === current.previewTarget) {
+    return current;
+  }
+
+  return { previewTarget: nextTarget, value: nextValue };
 };
 
 /**
