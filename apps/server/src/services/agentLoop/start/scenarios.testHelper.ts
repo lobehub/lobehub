@@ -833,6 +833,18 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
       trigger: RequestTrigger.Task,
     },
   }),
+  // Only the numbers in the error differ. The run ends with the call after the 20th.
+  'a tool that keeps failing the same way': () => ({
+    agent: agentMode,
+    replies: [
+      activate('call_0', 'builtin-calculator'),
+      ...Array.from({ length: 21 }, (_, index) =>
+        call(`call_${index + 1}`, 'builtin-calculator____calculate', {
+          expression: `${index} * (`,
+        }),
+      ),
+    ],
+  }),
   'a tool activated in an earlier turn, which had another name then': (place) => ({
     agent: agentMode,
     prepare: () => activatedBefore(place),

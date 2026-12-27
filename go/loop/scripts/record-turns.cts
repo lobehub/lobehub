@@ -199,6 +199,23 @@ const scenarios: Record<string, () => Omit<Talk, 'model' | 'name'>> = {
   ] }),
   arguments: () => ({ turns: [{ steps: broken.slice(0, 6).map((args) => says('', call(read, args))) }, { steps: broken.slice(6).map((args) => says('', call(write, args))) }, {}] }),
   repeats: () => ({ turns: [{ reply: ({ n }: Any) => (n < 24 ? says('', call(read, '{"path":"a.txt"}')) : undefined), tools: { read: { content: 'the same' } } }, {}] }),
+  // The error only differs in its numbers, and the arguments differ each time.
+  stuck: () => {
+    let version = 0;
+    const changed = () => ({ content: '', error: { message: `The file changed\n since version ${version += 7}` }, success: false });
+    return { tools: ['files', 'dice'], turns: [
+      { steps: [says('', call(write)), says('', call(write), call(write)), says('', call(write)), says('', call(write), call('dice____roll')), ...Array.from({ length: 4 }, (_, i) => says('', call(write, { path: `${i}.txt`, text: 'x' })))], tools: { write: changed } },
+      { reply: ({ n }: Any) => (n < 24 ? says('', call(write, { path: `${n}.txt`, text: 'x' })) : undefined), tools: { write: changed } }, {},
+    ] };
+  },
+  // A result counts as known when only the last digits of a measure changed, or when an earlier one was the same.
+  polling: () => {
+    let looks = 0;
+    return { turns: [{
+      reply: ({ n }: Any) => (n < 24 ? says('', call(read, { command: 'load', description: `Look ${n}`, path: 'load' })) : undefined),
+      tools: { read: () => ({ content: `load 3.0${(looks += 1) % 4}7 on host ${looks % 3}` }) },
+    }, {}] };
+  },
   burst: () => ({ turns: [{ steps: [says('', ...Array.from({ length: 55 }, (_, i) => call(read, { path: `${i}.txt` })))], tools: { steady: true } }, {}] }),
   budget: () => ({ tools: ['mail'], turns: [{ steps: Array.from({ length: 6 }, (_, i) => says('', call('mail____find____builtin', { query: `${i}` }))), tools: { steady: true } }, {}] }),
   todos: () => ({ tools: ['files', 'lobe-agent'], turns: [
