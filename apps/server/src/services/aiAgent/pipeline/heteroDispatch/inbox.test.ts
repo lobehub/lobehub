@@ -45,6 +45,7 @@ const run = {
 const params = {
   channel: true,
   heteroType: 'external',
+  marker: { assistantMessageId: 'asst_1', operationId: 'op_1' },
   persistOperationMetadata: async () => {},
   prompt: 'hello',
 };
@@ -65,7 +66,13 @@ describe('queueToExternalInbox', () => {
     });
     const [{ queuedAt }] = mocks.notifyInboxReady.mock.calls[0];
     expect(mocks.mergeMetadata).toHaveBeenCalledWith('op_1', {
-      externalInbox: { channel: true, prompt: 'hello', queuedAt, state: 'pending' },
+      externalInbox: {
+        channel: true,
+        marker: params.marker,
+        prompt: 'hello',
+        queuedAt,
+        state: 'pending',
+      },
     });
   });
 

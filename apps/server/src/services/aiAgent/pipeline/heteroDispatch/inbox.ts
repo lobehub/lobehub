@@ -30,13 +30,20 @@ export const queueToExternalInbox = async (
     /** The run answers a Channel message. */
     channel?: boolean;
     heteroType: string;
+    marker: ExternalInboxEntry['marker'];
     persistOperationMetadata: () => Promise<void>;
     prompt: string;
     topicStartOwnerOperationId?: string;
   },
 ): Promise<ExecAgentResult | undefined> => {
-  const { channel, heteroType, persistOperationMetadata, prompt, topicStartOwnerOperationId } =
-    params;
+  const {
+    channel,
+    heteroType,
+    marker,
+    persistOperationMetadata,
+    prompt,
+    topicStartOwnerOperationId,
+  } = params;
   const { agentId, assistantMessageId, operationId, topicId } = run;
 
   await persistOperationMetadata();
@@ -53,6 +60,7 @@ export const queueToExternalInbox = async (
 
   const entry: ExternalInboxEntry = {
     channel: !!channel,
+    marker,
     prompt,
     queuedAt: new Date().toISOString(),
     state: 'pending',

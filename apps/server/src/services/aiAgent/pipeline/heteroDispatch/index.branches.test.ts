@@ -533,6 +533,11 @@ describe('dispatchHeteroAgent — hosted external agents', () => {
     expect(mocks.mergeOperationMetadata).toHaveBeenCalledWith(result.operationId, {
       externalInbox: {
         channel: false,
+        // What the reply needs to land, whatever happens to the topic marker meanwhile.
+        marker: expect.objectContaining({
+          assistantMessageId: 'asst-1',
+          operationId: result.operationId,
+        }),
         prompt: 'hello',
         queuedAt: expect.any(String),
         state: 'pending',

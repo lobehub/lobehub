@@ -413,6 +413,7 @@ const dispatchHeteroAgentImpl = async (
       queueToExternalInbox(deps, run, {
         channel: ctx.trigger === 'channel' && input.reservedOperationId === run.operationId,
         heteroType,
+        marker: childOperation,
         persistOperationMetadata: async () => {
           await persistOperationMetadata();
         },
