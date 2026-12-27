@@ -494,7 +494,7 @@ export default {
     'Use letters, digits or underscores, and a name no other sticker has.',
   'characterCard.emojis.title': 'Stickers',
   'characterCard.emptyHint':
-    'One sheet with every angle, its expressions and the things it carries, drawn from its current avatar. How it talks and opens a conversation is filled in too, where that is still empty.',
+    'One sheet with every angle, its expressions and the things it carries, drawn from its current avatar. How it talks, how it opens a conversation and its cover are filled in too, where they are still empty.',
   'characterCard.emptyUploadHint':
     'Upload a character sheet: every angle, its expressions and the things it carries.',
   'characterCard.gender.female': 'Female',
