@@ -1,6 +1,8 @@
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
 
+// oxlint-disable-next-line stylex-migration/no-emotion-styles -- react-pdf text layer spans have no className slot
+import { createStaticStyles } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import {
   memo,
@@ -14,8 +16,18 @@ import {
 import { VList, type VListHandle } from 'virtua';
 
 import { Document, type DocumentProps, Page, pdfjs } from '@/libs/pdfjs';
+import { sx } from '@/styles/sx';
 
 import { styles } from './style';
+
+const fallback = createStaticStyles(({ css }) => ({
+  container: css`
+    /* Only the canvas should paint glyphs, even when text is selected. */
+    .textLayer ::selection {
+      color: transparent;
+    }
+  `,
+}));
 
 const options = {
   cMapUrl: `https://registry.npmmirror.com/pdfjs-dist/${pdfjs.version}/files/cmaps/`,
@@ -89,7 +101,7 @@ const PdfDocument = memo<PdfDocumentProps>(({ file, loading, renderOverlay }) =>
   const estimatedHeight = Math.round(width * Math.SQRT2);
 
   return (
-    <div className={stylex.props(styles.container).className} ref={container}>
+    <div {...sx(styles.container, fallback.container)} ref={container}>
       <Document
         className={stylex.props(styles.document).className}
         file={file}
