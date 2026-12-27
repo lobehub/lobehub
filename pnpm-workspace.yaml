@@ -72,14 +72,24 @@ allowBuilds:
   unrs-resolver: false
   workerd: true
 
+# One version of the editor and its Lexical for every workspace package: they
+# write `catalog:` and resolve here. @lobehub/editor depends on an exact Lexical,
+# so move these entries together. bun reads the top-level `catalog` in
+# package.json instead; keep the two the same. A workspace that includes this
+# repository resolves `catalog:` from its own catalog instead.
+catalog:
+  '@lexical/list': 0.54.0
+  '@lexical/rich-text': 0.54.0
+  '@lexical/table': 0.54.0
+  '@lexical/utils': 0.54.0
+  '@lobehub/editor': 7.5.2
+  lexical: 0.54.0
+
 overrides:
   # The matching tools/list pagination patch rejects an unterminated catalog before it can be persisted.
   '@modelcontextprotocol/client@~2.4.0': 2.4.0
   '@lobehub/ui': ^6.29.2
   '@lobehub/icons': ^6.0.0
-  # Exact: an editor release can move its lexical version, and the root pins
-  # lexical; lift both together.
-  '@lobehub/editor': 7.5.2
   '@lobehub/charts': ^6.3.1
   '@lobehub/fluent-emoji': ^5.0.0
   # Stay on the latest 1.9.x: @opentelemetry/*@2.x peers reject 1.10.0, and mixing both splits drizzle-orm into duplicate peer variants.
@@ -92,7 +102,6 @@ overrides:
   baseline-browser-mapping: 2.10.31
   drizzle-orm: ^0.45.2
   fast-xml-parser: 5.4.2
-  lexical: 0.54.0
   # 2.2 serializes attention by trial and re-render, which takes minutes on a long
   # paragraph. The CJK extension is written against the 2.2 attention API and keeps it.
   mdast-util-to-markdown: 2.1.2

@@ -181,6 +181,9 @@ jobs:
       - name: Verify standalone workspace manifests
         run: node --test .github/scripts/standalone-workspaces.test.mjs
 
+      - name: Verify the pnpm and bun dependency catalogs match
+        run: node --test .github/scripts/dependency-catalog.test.mjs
+
       - name: Verify PR branch metadata handling in workflows
         run: node --test .github/scripts/workflow-pr-metadata.test.mjs
 
