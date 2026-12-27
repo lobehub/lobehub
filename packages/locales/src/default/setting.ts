@@ -488,10 +488,10 @@ export default {
     'No stickers yet. Add a few images, or ask it to make a set in a conversation.',
   'characterCard.emojis.loadFailed': 'Stickers could not be loaded.',
   'characterCard.emojis.name': 'Sticker name',
-  'characterCard.emojis.remove': 'Remove {{name}}',
+  'characterCard.emojis.remove': 'Delete {{name}}',
   'characterCard.emojis.removeConfirm':
     'It can no longer send this sticker. Messages that already use it keep showing it.',
-  'characterCard.emojis.removeFailed': 'Could not remove the sticker. Try again.',
+  'characterCard.emojis.removeFailed': 'Could not delete the sticker. Try again.',
   'characterCard.emojis.renameFailed':
     'Use letters, digits or underscores, and a name no other sticker has.',
   'characterCard.emojis.retry': 'Try again',
