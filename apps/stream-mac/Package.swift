@@ -11,6 +11,7 @@ let package = Package(
   products: [
     .library(name: "StreamProtocol", targets: ["StreamProtocol"]),
     .library(name: "StreamTransport", targets: ["StreamTransport"]),
+    .library(name: "StreamGateway", targets: ["StreamGateway"]),
   ],
   targets: [
     .target(name: "StreamProtocol"),
@@ -23,7 +24,9 @@ let package = Package(
         .unsafeFlags(["-L" + vendor + "/lib", "-Xlinker", "-rpath", "-Xlinker", vendor + "/lib"]),
       ]
     ),
+    .target(name: "StreamGateway"),
     .testTarget(name: "StreamProtocolTests", dependencies: ["StreamProtocol"]),
+    .testTarget(name: "StreamGatewayTests", dependencies: ["StreamGateway"]),
     .testTarget(
       name: "StreamTransportTests",
       dependencies: ["StreamTransport", "StreamProtocol"],
