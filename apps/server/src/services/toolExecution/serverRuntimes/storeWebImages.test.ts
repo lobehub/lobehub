@@ -61,26 +61,31 @@ describe('sniffImageMediaType', () => {
 });
 
 describe('webImageKey', () => {
-  it('uses image content instead of the source URL', () => {
-    const now = new Date('2026-12-26T08:00:00Z');
-    const bufferA = Buffer.concat([PNG_MAGIC, Buffer.from('A')]);
-    const bufferB = Buffer.concat([PNG_MAGIC, Buffer.from('B')]);
-    const key = webImageKey(bufferA, 'image/png', now);
+  it('creates a unique key scoped to the uploading user', () => {
+    const keyA = webImageKey('user_1', 'image/png');
+    const keyB = webImageKey('user_1', 'image/png');
+    const otherUserKey = webImageKey('user_2', 'image/png');
 
-    expect(key).toMatch(/^files\/2026-12-26\/web-image-[\da-f]{16}\.png$/);
-    expect(webImageKey(bufferA, 'image/png', now)).toBe(key);
-    expect(webImageKey(bufferB, 'image/png', now)).not.toBe(key);
+    expect(keyA).toMatch(/^files\/user_1\/[\da-f-]{36}\/web-image\.png$/);
+    expect(keyA).not.toBe(keyB);
+    expect(otherUserKey).toMatch(/^files\/user_2\/[\da-f-]{36}\/web-image\.png$/);
   });
 });
 
 describe('createWebImageResolver', () => {
   beforeEach(() => {
     businessFileUploadCheck.mockResolvedValue(undefined);
-    uploadFromBuffer.mockResolvedValue({
-      fileId: 'file_1',
-      key: 'files/key',
-      url: 'https://app/f/file_1',
-    });
+    uploadFromBuffer.mockImplementation(
+      async (
+        _buffer: Buffer,
+        _mediaType: string,
+        pathname: string,
+        beforeRecord?: (transaction?: undefined) => Promise<void>,
+      ) => {
+        await beforeRecord?.(undefined);
+        return { fileId: 'file_1', key: pathname, url: 'https://app/f/file_1' };
+      },
+    );
   });
 
   afterEach(() => {
@@ -105,7 +110,7 @@ describe('createWebImageResolver', () => {
     );
   });
 
-  it('uploads with a content-addressed key and quota check when a database user exists', async () => {
+  it('uploads with a unique key and quota check when a database user exists', async () => {
     fetchMock.mockResolvedValue(imageResponse(jpeg, 'image/jpeg'));
     const resolve = createWebImageResolver({ serverDB: {} as any, userId: 'user_1' });
 
@@ -119,7 +124,7 @@ describe('createWebImageResolver', () => {
     });
     const [, mediaType, key, beforeRecord, options] = uploadFromBuffer.mock.calls[0];
     expect(mediaType).toBe('image/jpeg');
-    expect(key).toMatch(/^files\/\d{4}-\d{2}-\d{2}\/web-image-[\da-f]{16}\.jpg$/);
+    expect(key).toMatch(/^files\/user_1\/[\da-f-]{36}\/web-image\.jpg$/);
     expect(key).not.toContain('token');
     expect(beforeRecord).toEqual(expect.any(Function));
     expect(options).toEqual({
@@ -134,6 +139,56 @@ describe('createWebImageResolver', () => {
       url: key,
       userId: 'user_1',
       workspaceId: 'ws_1',
+    });
+  });
+
+  it('rolls back only the failed upload when the same bytes are uploaded twice', async () => {
+    fetchMock.mockImplementation(async () => imageResponse(png, 'image/png'));
+    const storedObjects = new Map<string, Buffer>();
+    let uploadCount = 0;
+    uploadFromBuffer.mockImplementation(
+      async (
+        buffer: Buffer,
+        _mediaType: string,
+        pathname: string,
+        beforeRecord?: (transaction?: undefined) => Promise<void>,
+      ) => {
+        uploadCount += 1;
+        const currentUpload = uploadCount;
+        storedObjects.set(pathname, buffer);
+        try {
+          await beforeRecord?.(undefined);
+          if (currentUpload === 2) throw new Error('record write failed');
+        } catch (error) {
+          storedObjects.delete(pathname);
+          throw error;
+        }
+        return {
+          fileId: `file_${currentUpload}`,
+          key: pathname,
+          url: `https://app/f/file_${currentUpload}`,
+        };
+      },
+    );
+    const resolve = createWebImageResolver({ serverDB: {} as any, userId: 'user_1' });
+
+    const results = await resolve([
+      'https://images.example.com/same.png',
+      'https://images.example.com/same.png',
+    ]);
+
+    const [firstKey, secondKey] = uploadFromBuffer.mock.calls.map((call) => call[2]);
+    expect(firstKey).not.toBe(secondKey);
+    expect(storedObjects.has(firstKey)).toBe(true);
+    expect(storedObjects.has(secondKey)).toBe(false);
+    expect(businessFileUploadCheck).toHaveBeenCalledTimes(2);
+    expect(results[0]).toMatchObject({
+      fileId: 'file_1',
+      url: 'https://app/f/file_1',
+    });
+    expect(results[1]).toEqual({
+      error: 'record write failed',
+      sourceUrl: 'https://images.example.com/same.png',
     });
   });
 
@@ -154,7 +209,7 @@ describe('createWebImageResolver', () => {
       error: 'quota exceeded',
       sourceUrl: 'https://images.example.com/b.webp',
     });
-    expect(uploadFromBuffer).toHaveBeenCalledTimes(1);
+    expect(uploadFromBuffer).toHaveBeenCalledTimes(2);
   });
 
   it('rejects unsupported formats and oversized images', async () => {

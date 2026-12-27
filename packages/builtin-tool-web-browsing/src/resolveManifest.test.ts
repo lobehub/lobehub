@@ -35,7 +35,11 @@ describe('resolveWebBrowsingManifest', () => {
       'Present them visually with a suitable image-presentation option (prefer inline a2ui ImageGrid when <inline_visuals> is in context, or another suitable visual tool, falling back to Markdown ![](imgSrc) with imgSrc verbatim and url credited)',
     );
     expect(search.description).not.toContain('renderUI');
-    expect(search.description).toContain('~7 days');
+    expect(search.description).toContain('DeepSeek cached links expire in about 7 days');
+    expect(search.description).toContain('direct links to origin hosts');
+    expect(search.description).toContain('if an image fails to load, search again');
+    expect(search.description).not.toContain('score');
+    expect(search.description).not.toContain('authority');
     expect(search.description).toContain('imageAlt');
     expect(search.description).toContain('fetchSingleImage');
     expect(search.description).toContain('fetchMultiImage');

@@ -125,7 +125,7 @@ export const searchRouter = router({
         searchTimeRange: z.string().optional(),
       }),
     )
-    .query(async ({ ctx, input }) => {
+    .mutation(async ({ ctx, input }) => {
       const searchService = await createUserSearchService(ctx.userId);
       return await searchService.webSearch({ ...input, query: input.query ?? '' });
     }),

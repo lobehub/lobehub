@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 
 import type {
   FetchImageResultItem,
@@ -49,19 +49,13 @@ export const sniffImageMediaType = (buffer: Buffer): SupportedImageMediaType | u
 };
 
 /**
- * Content-addressed object key. Hashing the image bytes instead of the source
- * URL keeps query-distinguished thumbnails from overwriting each other and
- * never leaks URL tokens into storage keys.
+ * Unique per-upload object key. Two uploads of the same bytes must never share
+ * a pathname: if the second DB transaction fails, FileService rolls back by
+ * deleting its uploaded object, which must not remove the first file's object.
+ * Scoping by user also keeps objects isolated across users.
  */
-export const webImageKey = (
-  buffer: Buffer,
-  mediaType: SupportedImageMediaType,
-  now = new Date(),
-): string => {
-  const hash = createHash('sha256').update(buffer).digest('hex').slice(0, 16);
-  const date = now.toISOString().slice(0, 10);
-
-  return `files/${date}/web-image-${hash}.${MEDIA_TYPE_EXT[mediaType]}`;
+export const webImageKey = (userId: string, mediaType: SupportedImageMediaType): string => {
+  return `files/${userId}/${randomUUID()}/web-image.${MEDIA_TYPE_EXT[mediaType]}`;
 };
 
 const downloadImage = async (
@@ -111,23 +105,23 @@ export const createWebImageResolver = (context: WebImageStoreContext): ResolveIm
         const { buffer, mediaType } = await downloadImage(sourceUrl);
 
         if (context.serverDB && context.userId) {
+          const userId = context.userId;
           const workspaceId = await resolveContentWorkspaceId({
             agentId: context.agentId,
             serverDB: context.serverDB,
             workspaceId: context.workspaceId,
           });
-          const fileService = new FileService(context.serverDB, context.userId, workspaceId);
-          const pathname = webImageKey(buffer, mediaType);
+          const fileService = new FileService(context.serverDB, userId, workspaceId);
+          const pathname = webImageKey(userId, mediaType);
           const quotaCheck = (transaction?: Transaction) =>
             businessFileUploadCheck({
               actualSize: buffer.length,
               inputSize: buffer.length,
               transaction,
               url: pathname,
-              userId: context.userId!,
+              userId,
               workspaceId,
             });
-          await quotaCheck();
           const { fileId, url } = await fileService.uploadFromBuffer(
             buffer,
             mediaType,

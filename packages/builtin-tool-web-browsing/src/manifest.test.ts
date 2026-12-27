@@ -72,6 +72,9 @@ it('guides models to present and inspect image candidates', () => {
   expect(WebBrowsingManifest.systemRole).not.toContain('renderUI');
   expect(WebBrowsingManifest.systemRole).toContain('fetchSingleImage');
   expect(WebBrowsingManifest.systemRole).toContain('fetchMultiImage');
+  expect(WebBrowsingManifest.systemRole).toContain('temporary cached links');
+  expect(WebBrowsingManifest.systemRole).toContain('origin hosts');
+  expect(WebBrowsingManifest.systemRole).toContain('search again if an image fails to load');
   expect(WebBrowsingManifest.systemRole).toContain(
     'Do not pass an image direct link to `crawlSinglePage` or `crawlMultiPages`',
   );

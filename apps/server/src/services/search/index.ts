@@ -110,12 +110,6 @@ const buildSearchParams = ({
 const stripBase64DataUri = (base64: string): string =>
   base64.replace(/^data:image\/[^;]+;base64,/i, '');
 
-const getSearchImplIds = (impl: SearchServiceImpl): string[] => {
-  const className = impl.constructor.name;
-  const normalized = className.replace(/Impl$/, '').toLowerCase();
-  return [...new Set([className.toLowerCase(), normalized])];
-};
-
 const getMemorySnapshot = () => {
   if (typeof process === 'undefined' || typeof process.memoryUsage !== 'function') {
     return 'non-node';
@@ -378,20 +372,16 @@ export class SearchService {
     }
 
     if (imageSearchMode) {
-      const requestedEngines = new Set(
-        (searchEngines ?? []).map((engine) => engine.trim().toLowerCase()).filter(Boolean),
+      const candidates = this.searchImpList.filter((impl) =>
+        impl.imageSearchModes?.includes(imageSearchMode),
       );
-      const candidates = this.searchImpList.filter((impl) => {
-        if (!impl.imageSearchModes?.includes(imageSearchMode)) return false;
-        if (requestedEngines.size === 0) return true;
-        return getSearchImplIds(impl).some((id) => requestedEngines.has(id));
-      });
 
       if (candidates.length === 0) {
+        const providerExamples =
+          imageSearchMode === 'image_to_image' ? 'deepseek' : 'deepseek or searxng';
         return {
           costTime: 0,
-          errorDetail:
-            'ImageSearchNotSupported: no enabled search provider supports this image search mode (enable a provider with image search support in SEARCH_PROVIDERS, such as deepseek)',
+          errorDetail: `ImageSearchNotSupported: no enabled search provider supports this image search mode (enable a provider with image search support in SEARCH_PROVIDERS, such as ${providerExamples})`,
           query: queryText,
           resultNumbers: 0,
           results: [],

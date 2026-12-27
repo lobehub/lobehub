@@ -16,7 +16,7 @@ class SearchService {
   }
 
   async webSearch(params: SearchQuery, options?: { signal?: AbortSignal }) {
-    return toolsClient.search.webSearch.query(params, { signal: options?.signal });
+    return toolsClient.search.webSearch.mutate(params, { signal: options?.signal });
   }
 
   /**

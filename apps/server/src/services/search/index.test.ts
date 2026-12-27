@@ -536,7 +536,7 @@ describe('SearchService', () => {
       expect(service.getSupportedImageSearchModes()).toEqual(['text_to_image', 'image_to_image']);
     });
 
-    it('filters by mode and by the searchEngines intersection', async () => {
+    it('filters by image mode without treating searchEngines as provider ids', async () => {
       const visual = new VisualIndexImpl();
       const archive = new ArchiveVisualImpl();
       visual.query.mockResolvedValue(imageSuccess());
@@ -548,14 +548,37 @@ describe('SearchService', () => {
       const service = new SearchService();
 
       const result = await service.webSearch({
-        query: '',
-        searchEngines: ['archivevisual'],
-        image: { url: 'https://example.com/ref.png' },
+        query: 'red fox wallpaper',
+        searchCategories: ['images'],
+        searchEngines: ['google', 'bing'],
       });
 
       expect(result.results[0].imgSrc).toBe('https://cdn.example.com/a.png');
-      expect(visual.query).not.toHaveBeenCalled();
-      expect(archive.query).toHaveBeenCalledOnce();
+      expect(visual.query).toHaveBeenCalledExactlyOnceWith('red fox wallpaper', {
+        searchCategories: ['images'],
+        searchEngines: ['google', 'bing'],
+      });
+      expect(archive.query).not.toHaveBeenCalled();
+    });
+
+    it('keeps image_to_image providers when searchEngines contains a web engine name', async () => {
+      const archive = new ArchiveVisualImpl();
+      archive.query.mockResolvedValue(imageSuccess());
+      vi.mocked(createSearchServiceImpl).mockReturnValueOnce(archive as any);
+      vi.mocked(toolsEnv).SEARCH_PROVIDERS = 'archivevisual';
+      const service = new SearchService();
+
+      const result = await service.webSearch({
+        image: { url: 'https://example.com/ref.png' },
+        query: '',
+        searchEngines: ['bing'],
+      });
+
+      expect(result.errorDetail).toBeUndefined();
+      expect(archive.query).toHaveBeenCalledExactlyOnceWith('', {
+        image: { url: 'https://example.com/ref.png' },
+        searchEngines: ['bing'],
+      });
     });
 
     it('returns ImageSearchNotSupported without calling web-only providers', async () => {
@@ -571,7 +594,7 @@ describe('SearchService', () => {
       });
 
       expect(result.errorDetail).toBe(
-        'ImageSearchNotSupported: no enabled search provider supports this image search mode (enable a provider with image search support in SEARCH_PROVIDERS, such as deepseek)',
+        'ImageSearchNotSupported: no enabled search provider supports this image search mode (enable a provider with image search support in SEARCH_PROVIDERS, such as deepseek or searxng)',
       );
       expect(webOnly.query).not.toHaveBeenCalled();
     });
@@ -589,6 +612,7 @@ describe('SearchService', () => {
       });
 
       expect(result.errorDetail).toContain('ImageSearchNotSupported');
+      expect(result.errorDetail).toContain('such as deepseek)');
       expect(imageUrlToBase64).not.toHaveBeenCalled();
       expect(webOnly.query).not.toHaveBeenCalled();
     });

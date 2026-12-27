@@ -208,6 +208,11 @@ describe('WebBrowsingExecutionRuntime', () => {
       expect(result.content).toContain('![](imgSrc)');
       expect(result.content).not.toContain('renderUI');
       expect(result.content).toContain('do not modify URL parameters');
+      expect(result.content).toContain('DeepSeek cached links expire in about 7 days');
+      expect(result.content).toContain('direct links to origin hosts');
+      expect(result.content).toContain('if an image fails to load, run the image search again');
+      expect(result.content).not.toContain('score');
+      expect(result.content).not.toContain('authority');
       expect(result.content).toContain('image.url');
       expect(result.content).toContain('fetchSingleImage');
       expect(result.content).toContain('fetchMultiImage');

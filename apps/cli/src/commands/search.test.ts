@@ -7,7 +7,7 @@ import { registerSearchCommand } from './search';
 const { mockTrpcClient, mockToolsTrpcClient } = vi.hoisted(() => ({
   mockToolsTrpcClient: {
     search: {
-      webSearch: { query: vi.fn() },
+      webSearch: { mutate: vi.fn() },
     },
   },
   mockTrpcClient: {
@@ -38,7 +38,7 @@ describe('search command', () => {
     mockGetTrpcClient.mockResolvedValue(mockTrpcClient);
     mockGetToolsTrpcClient.mockResolvedValue(mockToolsTrpcClient);
     mockTrpcClient.search.query.query.mockReset();
-    mockToolsTrpcClient.search.webSearch.query.mockReset();
+    mockToolsTrpcClient.search.webSearch.mutate.mockReset();
     vi.mocked(log.error).mockClear();
   });
 
@@ -165,7 +165,7 @@ describe('search command', () => {
   });
 
   it('should surface web search provider failures for non-JSON output', async () => {
-    mockToolsTrpcClient.search.webSearch.query.mockResolvedValue({
+    mockToolsTrpcClient.search.webSearch.mutate.mockResolvedValue({
       costTime: 0,
       errorDetail: 'All search providers failed',
       query: 'broken',
@@ -189,7 +189,7 @@ describe('search command', () => {
       resultNumbers: 0,
       results: [],
     };
-    mockToolsTrpcClient.search.webSearch.query.mockResolvedValue(failure);
+    mockToolsTrpcClient.search.webSearch.mutate.mockResolvedValue(failure);
 
     const program = createProgram();
     await program.parseAsync(['node', 'test', 'search', '-w', '-q', 'broken', '--json']);
