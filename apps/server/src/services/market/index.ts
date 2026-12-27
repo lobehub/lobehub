@@ -28,6 +28,17 @@ import {
   type SkillToolsClient,
 } from './listSkillToolsWithLiveFallback';
 import { createMarketSDK, resolveMarketSDKBaseUrl } from './sdk';
+import {
+  accountSelectionFailure,
+  callSkillTool,
+  listEveryConnection,
+  pickDefaultConnections,
+  toSkillAccounts,
+  withSkillAccounts,
+} from './skillAccounts';
+import type { LobehubSkillExecuteParams, LobehubSkillExecuteResult } from './types';
+
+export type { LobehubSkillExecuteParams, LobehubSkillExecuteResult } from './types';
 
 const log = debug('lobe-server:market-service');
 
@@ -66,22 +77,6 @@ export function extractAccessToken(req: RouteRequest): string | undefined {
     return authHeader.slice(7);
   }
   return undefined;
-}
-
-export interface LobehubSkillExecuteParams {
-  args: Record<string, any>;
-  context?: {
-    topicId?: string;
-  };
-  provider: string;
-  timeoutMs?: number;
-  toolName: string;
-}
-
-export interface LobehubSkillExecuteResult {
-  content: string;
-  error?: { code: string; message?: string };
-  success: boolean;
 }
 
 /** A query or header parameter forwarded through the Market OAuth proxy. */
@@ -888,16 +883,14 @@ export class MarketService {
         }, timeoutMs);
       });
       const response = await Promise.race([
-        this.market.skills.callTool(
-          provider,
-          {
-            args,
-            // @ts-ignore
-            topicId: context?.topicId,
-            tool: toolName,
-          },
-          { signal: abortController.signal },
-        ),
+        callSkillTool(this.market, provider, {
+          args,
+          isShareVisitor: context?.isShareVisitor,
+          manifest: params.manifest,
+          signal: abortController.signal,
+          tool: toolName,
+          topicId: context?.topicId,
+        }),
         timeoutPromise,
       ]);
 
@@ -934,6 +927,8 @@ export class MarketService {
       };
     } catch (error) {
       const err = error as Error;
+      const refusal = accountSelectionFailure(error);
+      if (refusal) return refusal;
       console.error('MarketService.executeLobehubSkill error %s/%s: %O', provider, toolName, err);
 
       if (err.name === 'TimeoutError') {
@@ -1003,24 +998,26 @@ export class MarketService {
    * provider whose tools could not be listed (with its `providerId`), or the
    * connection lookup itself (without one). Lets callers tell degraded
    * discovery apart from a user with no connected skills.
+   * @param options.isShareVisitor - Leave the names of the owner's accounts out.
    * @param options.providerIds - Only build manifests for these providers. The
    * tool list of any other connection is never requested.
    * @returns Array of tool manifests for connected skills
    */
   async getLobehubSkillManifests(options?: {
+    isShareVisitor?: boolean;
     onError?: (error: unknown, providerId?: string) => void;
     providerIds?: string[];
   }): Promise<LobeToolManifest[]> {
     try {
       // 1. Get user's connected skills
-      const { connections: allConnections } = await this.market.connect.listConnections({
+      const allConnections = await listEveryConnection(this.market.connect, {
         signal: AbortSignal.timeout(LOBEHUB_SKILL_DISCOVERY_TIMEOUT_MS),
       });
       const providerIds = options?.providerIds && new Set(options.providerIds);
-      const connections = providerIds
-        ? allConnections?.filter((connection) => providerIds.has((connection as any).providerId))
-        : allConnections;
-      if (!connections || connections.length === 0) {
+      const connections = pickDefaultConnections(allConnections).filter(
+        (connection) => !providerIds || providerIds.has(connection.providerId),
+      );
+      if (connections.length === 0) {
         log('getLobehubSkillManifests: no connected skills found');
         return [];
       }
@@ -1034,13 +1031,12 @@ export class MarketService {
         connections,
         async (connection): Promise<LobeToolManifest | undefined> => {
           // Connection returns providerId (e.g., 'twitter', 'linear'), not numeric id
-          const providerId = (connection as any).providerId;
+          const { icon, providerId } = connection;
           try {
             if (!providerId) {
               log('getLobehubSkillManifests: connection missing providerId: %O', connection);
               return;
             }
-            const icon = (connection as any).icon;
             const providerLabel = LOBEHUB_SKILL_PROVIDER_LABELS[providerId] || providerId;
 
             const { tools, instruction } = await this.listSkillToolsForConnection(
@@ -1071,7 +1067,11 @@ export class MarketService {
               providerId,
               tools.length,
             );
-            return manifest;
+            return withSkillAccounts(
+              manifest,
+              toSkillAccounts(allConnections, providerId),
+              options,
+            );
           } catch (error) {
             log('getLobehubSkillManifests: failed to fetch tools for connection: %O', error);
             options?.onError?.(error, providerId);

@@ -16,6 +16,7 @@ import { isShareBlockedBuiltinDispatch } from '@/business/server/agent-share/gat
 import { UserModel } from '@/database/models/user';
 import { ComposioService } from '@/server/services/composio';
 import { MarketService } from '@/server/services/market';
+import { omitAccountArg } from '@/server/services/market/skillAccounts';
 
 import { getServerRuntime, hasServerRuntime } from './serverRuntimes';
 import { type IToolExecutor, type ToolExecutionContext, type ToolExecutionResult } from './types';
@@ -244,9 +245,8 @@ export class BuiltinToolsExecutor implements IToolExecutor {
       const callSkill = (marketService: MarketService) =>
         marketService.executeLobehubSkill({
           args,
-          context: {
-            topicId: context.topicId,
-          },
+          context: { isShareVisitor: !!context.agentShareVisitor, topicId: context.topicId },
+          manifest: context.toolManifestMap?.[identifier],
           provider: identifier,
           timeoutMs: context.executionTimeoutMs,
           toolName: apiName,
@@ -270,7 +270,7 @@ export class BuiltinToolsExecutor implements IToolExecutor {
         return {
           ...result,
           workRegistration: {
-            args,
+            args: omitAccountArg(args),
             data: safeParseJSON(result.content) ?? result.content,
             provider: identifier,
             toolName: apiName,

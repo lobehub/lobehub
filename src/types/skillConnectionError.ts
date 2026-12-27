@@ -14,6 +14,25 @@ export const SkillConnectionErrorCode = {
 export type SkillConnectionErrorCode =
   (typeof SkillConnectionErrorCode)[keyof typeof SkillConnectionErrorCode];
 
+/** Why Market refused to add an account of a provider, or to sign in to one again. */
+export const SkillAccountErrorCode = {
+  /** The workspace uses a member's connection, which one of its own would replace. */
+  Borrowed: 'CONNECTION_BORROWED',
+  NotFound: 'CONNECTION_NOT_FOUND',
+  /** The provider, or this Market release, keeps one account. */
+  NotSupported: 'MULTIPLE_CONNECTIONS_NOT_SUPPORTED',
+} as const;
+
+export type SkillAccountErrorCode =
+  (typeof SkillAccountErrorCode)[keyof typeof SkillAccountErrorCode];
+
+/** Why an account could not be added or signed in to, when Market said so. */
+export const getSkillAccountErrorCode = (error: unknown): SkillAccountErrorCode | undefined => {
+  const code = (error as { data?: { errorData?: { code?: unknown } } } | null)?.data?.errorData
+    ?.code;
+  return Object.values(SkillAccountErrorCode).find((item) => item === code);
+};
+
 /** Whether a tRPC client error carries a provider-connection discriminator. */
 export const isSkillConnectionError = (error: unknown): boolean => {
   const data = (error as { data?: { code?: unknown; errorData?: { code?: unknown } } } | null)

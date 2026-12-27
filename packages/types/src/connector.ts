@@ -252,3 +252,11 @@ export interface ResolvedConnectorRef {
   userId: string;
   workspaceId: string | null;
 }
+
+/** One connected account of a LobeHub built-in app (GitHub, Linear, …). */
+export interface LobehubSkillAccount {
+  id: string;
+  /** The sign-in that last wrote it, to tell which account a finished one connected. */
+  lastAuthorizationId?: string;
+  name: string;
+}

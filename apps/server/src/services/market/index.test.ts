@@ -36,6 +36,7 @@ vi.mock('@lobehub/market-sdk', () => {
         getHealth: vi.fn(),
         getStatus: vi.fn(),
         listConnections: vi.fn(),
+        request: vi.fn().mockResolvedValue({ connections: [] }),
         revoke: vi.fn(),
       },
       feedback: {
@@ -598,9 +599,7 @@ describe('MarketService', () => {
   describe('getLobehubSkillManifests', () => {
     it('should return empty array when no connections', async () => {
       const service = new MarketService();
-      (service as any).market.connect.listConnections = vi
-        .fn()
-        .mockResolvedValue({ connections: [] });
+      (service as any).market.connect.request = vi.fn().mockResolvedValue({ connections: [] });
 
       const result = await service.getLobehubSkillManifests();
       expect(result).toEqual([]);
@@ -608,9 +607,7 @@ describe('MarketService', () => {
 
     it('should return empty array when connections is null/undefined', async () => {
       const service = new MarketService();
-      (service as any).market.connect.listConnections = vi
-        .fn()
-        .mockResolvedValue({ connections: null });
+      (service as any).market.connect.request = vi.fn().mockResolvedValue({ connections: null });
 
       const result = await service.getLobehubSkillManifests();
       expect(result).toEqual([]);
@@ -618,7 +615,7 @@ describe('MarketService', () => {
 
     it('should build manifests for each connected skill', async () => {
       const service = new MarketService();
-      (service as any).market.connect.listConnections = vi.fn().mockResolvedValue({
+      (service as any).market.connect.request = vi.fn().mockResolvedValue({
         connections: [
           { icon: '🐦', providerId: 'twitter', providerName: 'Twitter' },
           { icon: '📋', providerId: 'linear', providerName: 'Linear' },
@@ -673,7 +670,7 @@ describe('MarketService', () => {
 
     it('should skip connections without providerId', async () => {
       const service = new MarketService();
-      (service as any).market.connect.listConnections = vi.fn().mockResolvedValue({
+      (service as any).market.connect.request = vi.fn().mockResolvedValue({
         connections: [
           { icon: '🔗' }, // no providerId
           { icon: '📋', providerId: 'linear', providerName: 'Linear' },
@@ -690,7 +687,7 @@ describe('MarketService', () => {
 
     it('lists tools only for the requested providers', async () => {
       const service = new MarketService();
-      (service as any).market.connect.listConnections = vi.fn().mockResolvedValue({
+      (service as any).market.connect.request = vi.fn().mockResolvedValue({
         connections: [
           { icon: '🐦', providerId: 'twitter', providerName: 'Twitter' },
           { icon: '📋', providerId: 'linear', providerName: 'Linear' },
@@ -710,7 +707,7 @@ describe('MarketService', () => {
 
     it('should use the static Notion provider label for manifests', async () => {
       const service = new MarketService();
-      (service as any).market.connect.listConnections = vi.fn().mockResolvedValue({
+      (service as any).market.connect.request = vi.fn().mockResolvedValue({
         connections: [
           { icon: 'notion-icon', providerId: 'notion', providerName: 'User Workspace' },
         ],
@@ -729,7 +726,7 @@ describe('MarketService', () => {
 
     it('should build PostHog manifests from live tool discovery', async () => {
       const service = new MarketService();
-      (service as any).market.connect.listConnections = vi.fn().mockResolvedValue({
+      (service as any).market.connect.request = vi.fn().mockResolvedValue({
         connections: [{ icon: 'posthog-icon', providerId: 'posthog', providerName: 'Workspace' }],
       });
       (service as any).market.skills.listLiveTools = vi.fn().mockResolvedValue({
@@ -770,7 +767,7 @@ describe('MarketService', () => {
 
     it('should skip connections where listTools returns empty', async () => {
       const service = new MarketService();
-      (service as any).market.connect.listConnections = vi.fn().mockResolvedValue({
+      (service as any).market.connect.request = vi.fn().mockResolvedValue({
         connections: [{ icon: '🔗', providerId: 'emptyProvider', providerName: 'Empty' }],
       });
       (service as any).market.skills.listTools = vi.fn().mockResolvedValue({ tools: [] });
@@ -781,7 +778,7 @@ describe('MarketService', () => {
 
     it('should use default avatar when icon is not provided', async () => {
       const service = new MarketService();
-      (service as any).market.connect.listConnections = vi.fn().mockResolvedValue({
+      (service as any).market.connect.request = vi.fn().mockResolvedValue({
         connections: [{ providerId: 'noIcon', providerName: 'No Icon' }],
       });
       (service as any).market.skills.listTools = vi.fn().mockResolvedValue({
@@ -794,7 +791,7 @@ describe('MarketService', () => {
 
     it('should return empty array when listConnections throws', async () => {
       const service = new MarketService();
-      (service as any).market.connect.listConnections = vi
+      (service as any).market.connect.request = vi
         .fn()
         .mockRejectedValue(new Error('Network error'));
 
@@ -808,14 +805,17 @@ describe('MarketService', () => {
       const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(signal);
       const timeoutError = new Error('The operation was aborted due to timeout');
       timeoutError.name = 'TimeoutError';
-      (service as any).market.connect.listConnections = vi.fn().mockRejectedValue(timeoutError);
+      (service as any).market.connect.request = vi.fn().mockRejectedValue(timeoutError);
 
       try {
         const manifests = await service.getLobehubSkillManifests();
 
         expect(manifests).toEqual([]);
         expect(timeoutSpy).toHaveBeenCalledWith(LOBEHUB_SKILL_DISCOVERY_TIMEOUT_MS);
-        expect((service as any).market.connect.listConnections).toHaveBeenCalledWith({ signal });
+        expect((service as any).market.connect.request).toHaveBeenCalledWith(
+          '/connect/connections?all=true',
+          { signal },
+        );
       } finally {
         timeoutSpy.mockRestore();
       }
@@ -823,7 +823,7 @@ describe('MarketService', () => {
 
     it('should continue building other manifests when one connection fails', async () => {
       const service = new MarketService();
-      (service as any).market.connect.listConnections = vi.fn().mockResolvedValue({
+      (service as any).market.connect.request = vi.fn().mockResolvedValue({
         connections: [
           { providerId: 'failing', providerName: 'Failing' },
           { providerId: 'working', providerName: 'Working' },
@@ -843,7 +843,7 @@ describe('MarketService', () => {
 
     it('should fetch provider tools concurrently and keep connection order', async () => {
       const service = new MarketService();
-      (service as any).market.connect.listConnections = vi.fn().mockResolvedValue({
+      (service as any).market.connect.request = vi.fn().mockResolvedValue({
         connections: [
           { providerId: 'linear', providerName: 'Linear' },
           { providerId: 'github', providerName: 'GitHub' },
@@ -874,7 +874,7 @@ describe('MarketService', () => {
     it('should cap how many provider tool lists are fetched at once', async () => {
       const service = new MarketService();
       const connectionCount = LOBEHUB_SKILL_DISCOVERY_CONCURRENCY + 3;
-      (service as any).market.connect.listConnections = vi.fn().mockResolvedValue({
+      (service as any).market.connect.request = vi.fn().mockResolvedValue({
         connections: Array.from({ length: connectionCount }, (_, index) => ({
           providerId: `provider-${index}`,
         })),
@@ -900,7 +900,7 @@ describe('MarketService', () => {
       const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
       const timeoutError = new Error('The operation was aborted due to timeout');
       timeoutError.name = 'TimeoutError';
-      (service as any).market.connect.listConnections = vi.fn().mockResolvedValue({
+      (service as any).market.connect.request = vi.fn().mockResolvedValue({
         connections: [{ providerId: 'posthog', providerName: 'Workspace' }],
       });
       (service as any).market.skills.listLiveTools = vi.fn().mockRejectedValue(timeoutError);
@@ -930,7 +930,7 @@ describe('MarketService', () => {
       const service = new MarketService();
       const onError = vi.fn();
       const providerError = new Error('Failed');
-      (service as any).market.connect.listConnections = vi.fn().mockResolvedValue({
+      (service as any).market.connect.request = vi.fn().mockResolvedValue({
         connections: [{ providerId: 'failing' }, { providerId: 'working' }],
       });
       (service as any).market.skills.listTools = vi
@@ -952,7 +952,7 @@ describe('MarketService', () => {
       const service = new MarketService();
       const onError = vi.fn();
       const lookupError = new Error('The operation was aborted due to timeout');
-      (service as any).market.connect.listConnections = vi.fn().mockRejectedValue(lookupError);
+      (service as any).market.connect.request = vi.fn().mockRejectedValue(lookupError);
 
       const manifests = await service.getLobehubSkillManifests({ onError });
 

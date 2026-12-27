@@ -27,6 +27,11 @@ export interface LobeChatPluginApi {
 }
 
 export interface LobeToolManifest {
+  /**
+   * The argument that selects one of several accounts of a LobeHub built-in app.
+   * Absent when there is nothing to choose from.
+   */
+  accountParam?: string;
   api: LobeChatPluginApi[];
   /** A connector row's tool set: its row and the base identifier it serves. */
   connector?: { id: string; identifier: string };

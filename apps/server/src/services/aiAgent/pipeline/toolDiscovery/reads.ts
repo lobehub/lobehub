@@ -408,6 +408,7 @@ const readLobehubSkillManifests = async (
       // looks exactly like a user with no connected skills.
       let failureCount = 0;
       const manifests = await marketService.getLobehubSkillManifests({
+        isShareVisitor: !!ctx.shareGate,
         onError: () => {
           failureCount += 1;
         },

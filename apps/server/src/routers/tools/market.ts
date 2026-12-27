@@ -28,6 +28,16 @@ import { FileService } from '@/server/services/file';
 import { MarketService } from '@/server/services/market';
 import { listSkillToolsWithLiveFallback } from '@/server/services/market/listSkillToolsWithLiveFallback';
 import {
+  accountSelectionFailure,
+  authorizeSkillAccount,
+  callSkillTool,
+  pickDefaultConnections,
+  revokeSkillAccount,
+  supportsSeveralAccounts,
+  toConnectionId,
+  toSkillAccounts,
+} from '@/server/services/market/skillAccounts';
+import {
   contentBlocksToString,
   processContentBlocks,
   toMcpResultState,
@@ -42,7 +52,7 @@ import {
 } from '@/server/services/sandbox/ephemeralFiles';
 import { isSandboxAuthError } from '@/server/services/sandbox/errors';
 import { preprocessLhCommand } from '@/server/services/toolExecution/preprocessLhCommand';
-import { SkillConnectionErrorCode } from '@/types/skillConnectionError';
+import { SkillAccountErrorCode, SkillConnectionErrorCode } from '@/types/skillConnectionError';
 
 import { throwSandboxExecutionBlocked } from '../lambda/_helpers/sandboxExecutionBlocked';
 import { scheduleToolCallReport } from './_helpers';
@@ -133,6 +143,47 @@ const lobehubSkillWriteProcedure = lobehubSkillAuthProcedure.use(
 const lobehubSkillManageProcedure = lobehubSkillAuthProcedure.use(
   requireWorkspaceRoleWhenScoped('admin'),
 );
+
+/**
+ * A workspace's connection lives on its Market organization. Market refuses when
+ * that account (or the caller's membership) is not mirrored yet; mirror it and
+ * retry once. Only on refusal, so the common path stays one request and the
+ * OAuth popup opens promptly.
+ */
+const withMirroredWorkspace = async <T>(
+  { userId, workspaceId }: { userId: string; workspaceId?: string | null },
+  authorize: () => Promise<T>,
+): Promise<T> => {
+  try {
+    return await authorize();
+  } catch (error) {
+    const refused = error instanceof MarketAPIError && error.status === 403;
+    if (!refused || !workspaceId || !(await ensureWorkspaceConnectScope({ userId, workspaceId })))
+      throw error;
+    return authorize();
+  }
+};
+
+/** The Market connection an account of the client names. */
+const parseSkillAccountId = (accountId: string): number => {
+  const connectionId = toConnectionId(accountId);
+  if (connectionId === undefined)
+    throw new TRPCError({ code: 'BAD_REQUEST', message: 'Unknown account' });
+  return connectionId;
+};
+
+const throwSkillAccountError = (error: unknown): never => {
+  if (error instanceof TRPCError) throw error;
+  const code =
+    error instanceof MarketAPIError
+      ? Object.values(SkillAccountErrorCode).find((item) => error.isErrorCode(item))
+      : undefined;
+  throw new TRPCError({
+    cause: code ? { data: { code } } : error,
+    code: code ? 'PRECONDITION_FAILED' : 'INTERNAL_SERVER_ERROR',
+    message: (error as Error).message,
+  });
+};
 
 // ============================== Schema Definitions ==============================
 
@@ -552,6 +603,47 @@ export const marketRouter = router({
 
   // ============================== LobeHub Skill ==============================
   /**
+   * Start signing in to one more account of a provider, or to a connected one
+   * again. The connection it writes carries `authorizationId`.
+   *
+   * A Market from before several accounts would drop what it does not know and
+   * replace the only connection, so it is asked first and the call is refused.
+   */
+  connectAuthorizeAccount: lobehubSkillManageProcedure
+    .input(
+      z.object({
+        /** The account to sign in to again; none adds one. */
+        accountId: z.string().optional(),
+        provider: z.string(),
+        redirectUri: z.string().optional(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      const { accountId, provider, redirectUri } = input;
+      const connectionId = accountId === undefined ? undefined : parseSkillAccountId(accountId);
+
+      try {
+        if (!(await supportsSeveralAccounts(ctx.marketSDK.connect, provider)))
+          throw new TRPCError({
+            cause: { data: { code: SkillAccountErrorCode.NotSupported } },
+            code: 'PRECONDITION_FAILED',
+            message: `Market keeps one account of ${provider}`,
+          });
+
+        const response = await withMirroredWorkspace(ctx, () =>
+          authorizeSkillAccount(ctx.marketSDK.connect, provider, { connectionId, redirectUri }),
+        );
+        return {
+          authorizationId: response.authorization_id,
+          authorizeUrl: response.authorize_url,
+        };
+      } catch (error) {
+        log('connectAuthorizeAccount error: %O', error);
+        return throwSkillAccountError(error);
+      }
+    }),
+
+  /**
    * Call a LobeHub Skill tool
    */
   connectCallTool: lobehubSkillWriteProcedure
@@ -598,10 +690,9 @@ export const marketRouter = router({
       }
 
       try {
-        const response = await ctx.marketSDK.skills.callTool(provider, {
-          args: args || {},
+        const response = await callSkillTool(ctx.marketSDK, provider, {
+          args,
           tool: toolName,
-          // @ts-ignore
           topicId,
         });
 
@@ -613,6 +704,9 @@ export const marketRouter = router({
           success: response.success,
         };
       } catch (error) {
+        const refusal = accountSelectionFailure(error);
+        if (refusal) return { data: refusal.content, error: refusal.error, success: false };
+
         const errorMessage = (error as Error).message;
         log('connectCallTool error: %s', errorMessage);
 
@@ -679,32 +773,12 @@ export const marketRouter = router({
       log('connectGetAuthorizeUrl: provider=%s', input.provider);
 
       try {
-        const authorize = () =>
+        const response = await withMirroredWorkspace(ctx, () =>
           ctx.marketSDK.connect.authorize(input.provider, {
             redirect_uri: input.redirectUri,
             scopes: input.scopes,
-          });
-
-        let response;
-        try {
-          response = await authorize();
-        } catch (error) {
-          // A workspace's connection lives on its Market organization. Market
-          // refuses when that account (or the caller's membership) is not
-          // mirrored yet; mirror it and retry once. Only on refusal, so the
-          // common path stays one request and the OAuth popup opens promptly.
-          const refused = error instanceof MarketAPIError && error.status === 403;
-          if (
-            !refused ||
-            !ctx.workspaceId ||
-            !(await ensureWorkspaceConnectScope({
-              userId: ctx.userId,
-              workspaceId: ctx.workspaceId,
-            }))
-          )
-            throw error;
-          response = await authorize();
-        }
+          }),
+        );
 
         return {
           authorizeUrl: response.authorize_url,
@@ -746,18 +820,20 @@ export const marketRouter = router({
     }),
 
   /**
-   * List all user connections
+   * List the user's connections, one per provider with all of its accounts
    */
   connectListConnections: lobehubSkillBaseProcedure.query(async ({ ctx }) => {
     log('connectListConnections');
 
     try {
-      const response = await listOptionalMarketConnectionsWithTimeout(ctx.marketSDK.connect);
-      // Debug logging
-      log('connectListConnections raw response: %O', response);
-      log('connectListConnections connections: %O', response.connections);
+      const connections = await listOptionalMarketConnectionsWithTimeout(ctx.marketSDK.connect);
+      log('connectListConnections connections: %O', connections);
+      // One entry per provider, as clients key them; the others are its `accounts`
       return {
-        connections: response.connections || [],
+        connections: pickDefaultConnections(connections).map((connection) => ({
+          ...connection,
+          accounts: toSkillAccounts(connections, connection.providerId),
+        })),
       };
     } catch (error) {
       log('connectListConnections error: %O', error);
@@ -854,7 +930,7 @@ export const marketRouter = router({
     }),
 
   /**
-   * Revoke connection for a provider
+   * Disconnect a provider: every account of it
    */
   connectRevoke: lobehubSkillManageProcedure
     .input(z.object({ provider: z.string() }))
@@ -870,6 +946,39 @@ export const marketRouter = router({
           code: 'INTERNAL_SERVER_ERROR',
           message: `Failed to revoke connection: ${(error as Error).message}`,
         });
+      }
+    }),
+
+  /**
+   * Disconnect one account of a provider and keep the others
+   */
+  connectRevokeAccount: lobehubSkillManageProcedure
+    .input(z.object({ accountId: z.string(), provider: z.string() }))
+    .mutation(async ({ input, ctx }) => {
+      const connectionId = parseSkillAccountId(input.accountId);
+      try {
+        await revokeSkillAccount(ctx.marketSDK.connect, input.provider, connectionId);
+      } catch (error) {
+        // Gone already, which is what was asked for
+        if (error instanceof MarketAPIError && error.isErrorCode('CONNECTION_NOT_FOUND'))
+          return { success: true };
+        log('connectRevokeAccount error: %O', error);
+        return throwSkillAccountError(error);
+      }
+      return { success: true };
+    }),
+
+  /**
+   * Whether this Market lets the space connect several accounts of a provider
+   */
+  connectSupportsAccounts: lobehubSkillAuthProcedure
+    .input(z.object({ provider: z.string() }))
+    .query(async ({ input, ctx }) => {
+      try {
+        return await supportsSeveralAccounts(ctx.marketSDK.connect, input.provider);
+      } catch (error) {
+        log('connectSupportsAccounts error: %O', error);
+        return throwSkillAccountError(error);
       }
     }),
 
