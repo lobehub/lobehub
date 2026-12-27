@@ -14,6 +14,7 @@ import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
 import { useGlobalStore } from '@/store/global';
 import { globalGeneralSelectors } from '@/store/global/selectors';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 /**
  * Who the agent is, read-only: name, role, handle and description. Editing opens the
@@ -72,6 +73,7 @@ const ProfileEditor = memo(() => {
   );
   const storedAvatar = useAgentStore(agentSelectors.getAgentStoredAvatarById(agentId));
   const updateMetaById = useAgentStore((s) => s.updateAgentMetaById);
+  const mobile = isMobileSurface();
 
   return (
     <Flexbox
@@ -83,7 +85,9 @@ const ProfileEditor = memo(() => {
         e.stopPropagation();
       }}
     >
-      <Flexbox style={{ marginInline: -16, width: 'calc(100% + 32px)' }}>
+      {/* The cover spans the padding of the page by itself: on a phone more than that would push
+          its buttons off the screen. */}
+      <Flexbox style={mobile ? undefined : { marginInline: -16, width: 'calc(100% + 32px)' }}>
         <AgentProfileArtwork
           agentId={agentId}
           avatar={meta.avatar}
@@ -91,6 +95,7 @@ const ProfileEditor = memo(() => {
           canEdit={canEdit}
           characterStyle={resolveArtworkStyle(artworkStyle)}
           description={meta.description}
+          inset={mobile ? '8px' : undefined}
           key={agentId}
           locale={locale}
           name={meta.name}

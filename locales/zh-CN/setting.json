@@ -473,6 +473,8 @@
   "characterCard.share.copy": "复制图片",
   "characterCard.share.download": "下载图片",
   "characterCard.share.failed": "图片没有生成出来",
+  "characterCard.share.send": "分享图片",
+  "characterCard.share.sendFailed": "没能打开分享，可以先下载图片。",
   "characterCard.share.title": "分享角色卡",
   "characterCard.sheetAlt": "{{name}} 的设定集",
   "characterCard.sizeExceeded": "图片不能超过 10 MB",

@@ -8,6 +8,7 @@ import TopicCommentButton from '@/features/TopicComment/TopicCommentButton';
 import { useQueryRoute } from '@/hooks/useQueryRoute';
 import ShareButton from '@/routes/(main)/agent/features/Conversation/Header/ShareButton';
 
+import CharacterCardLink from './CharacterCardLink';
 import ChatHeaderTitle from './ChatHeaderTitle';
 
 const MobileHeader = memo(() => {
@@ -18,6 +19,7 @@ const MobileHeader = memo(() => {
     <ChatHeader
       showBackButton
       center={<ChatHeaderTitle />}
+      left={<CharacterCardLink />}
       style={{ width: '100%' }}
       right={
         <Flexbox horizontal align={'center'} gap={4}>
