@@ -71,6 +71,7 @@ vi.mock('@lobehub/market-sdk', async (importOriginal) => {
   const actual = await importOriginal<typeof MarketSDKModule>();
 
   class FakeMarketSDK {
+    connect = { request: async () => ({ connections: [] }) };
     skills: { callTool: () => Promise<unknown> };
 
     constructor(opts: { trustedClientToken?: string }) {
