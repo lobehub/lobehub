@@ -3,7 +3,7 @@ import { TRPCError } from '@trpc/server';
 import type { ConnectorModel } from '@/database/models/connector';
 import type { PluginModel } from '@/database/models/plugin';
 import type { ConnectorMetadata } from '@/database/schemas';
-import { readComposioAccounts } from '@/database/utils/composioAccounts';
+import { listComposioAccountIds } from '@/database/utils/composioAccounts';
 
 import { assertConnectorMaintainable } from './connectorManagePolicy';
 
@@ -91,7 +91,7 @@ export const listExclusiveComposioAccountIds = async (
   target: { id: string; metadata?: ConnectorMetadata | null } | null,
 ): Promise<string[]> => {
   const ids: string[] = [];
-  for (const { connectedAccountId } of readComposioAccounts(target?.metadata?.composio)) {
+  for (const connectedAccountId of listComposioAccountIds(target?.metadata?.composio)) {
     if (!(await findComposioAccountConflict(ctx, target, connectedAccountId)))
       ids.push(connectedAccountId);
   }

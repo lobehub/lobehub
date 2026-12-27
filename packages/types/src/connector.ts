@@ -13,7 +13,8 @@ export interface ComposioConnectorMetadata {
   /**
    * Further accounts of the same app. The fields of this block hold the first
    * account, which readers older than several accounts know alone. While any
-   * account is `ACTIVE`, the one in these fields is.
+   * account is `ACTIVE`, the one in these fields is. A writer that knows one
+   * account can leave a `PENDING` one here, its sign-in not finished yet.
    */
   accounts?: ComposioAccountRecord[];
   appSlug: string;

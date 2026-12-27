@@ -633,6 +633,14 @@ describe('ComposioService with several accounts', () => {
     expect(mocks.toolsExecute).not.toHaveBeenCalled();
   });
 
+  it('does not run a selection made on a connector that is gone on a legacy connection', async () => {
+    mocks.connectorQueryByIdentifiers.mockResolvedValue([]);
+    mockPlugins([pluginRow('gmail', { linkedByUserId: 'creator' })]);
+    const result = await execute({ link_id: 'lnk_work', to: 'a@b.c' });
+    expect(result.content).toContain('no longer exists');
+    expect(mocks.toolsExecute).not.toHaveBeenCalled();
+  });
+
   it('marks only the account Composio no longer knows, and names it to the model', async () => {
     mocks.toolsExecute.mockRejectedValue(
       Object.assign(new Error('gone'), { code: 'CONNECTED_ACCOUNT_NOT_FOUND' }),

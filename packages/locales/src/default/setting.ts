@@ -5680,6 +5680,9 @@ When I am ___, I need ___
 
   'tools.lobehubSkill.disconnect': 'Disconnect',
 
+  'tools.lobehubSkill.disconnectConfirm.allAccounts':
+    'All {{total}} connected accounts will be disconnected.',
+
   'tools.lobehubSkill.disconnectConfirm.desc':
     "You can still continue previous chats that reference {{name}} content. However, the assistant won't be able to access new content or perform new tasks.",
 

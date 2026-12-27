@@ -3459,6 +3459,7 @@
   "tools.lobehubSkill.connect": "连接",
   "tools.lobehubSkill.connected": "已连接",
   "tools.lobehubSkill.disconnect": "断开连接",
+  "tools.lobehubSkill.disconnectConfirm.allAccounts": "已连接的 {{total}} 个账号都会断开。",
   "tools.lobehubSkill.disconnectConfirm.desc": "您仍然可以继续之前引用 {{name}} 内容的对话。但助手将无法访问新内容或执行新任务。",
   "tools.lobehubSkill.disconnectConfirm.sharedWorkspaces": "以下 Workspace 也在沿用这份授权，断开后将无法使用 {{provider}}：{{workspaces}}。",
   "tools.lobehubSkill.disconnectConfirm.title": "断开 {{name}} 的连接？",

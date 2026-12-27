@@ -19,6 +19,7 @@ import {
   ConnectorSourceType,
   ConnectorStatus,
 } from '@/database/schemas';
+import { holdsComposioAccount } from '@/database/utils/composioAccounts';
 import { getComposioClient } from '@/libs/composio';
 import { listComposioToolkitTools } from '@/libs/composio/toolkitTools';
 import { inferCrudType } from '@/libs/mcp/utils';
@@ -36,6 +37,7 @@ import {
   removeComposioProjection,
 } from './_helpers/composioProjection';
 import { assertConnectorMaintainable } from './_helpers/connectorManagePolicy';
+import { removeComposioAccount } from './_helpers/deleteConnector';
 
 const composioDbProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
@@ -192,6 +194,8 @@ async function upsertComposioConnector(
      * be incomplete or empty before authorization.
      */
     replaceTools?: boolean;
+    /** The account of `existing` this one takes the place of. */
+    replacesConnectedAccountId?: string;
     tools?: ComposioToolInput[];
   },
 ): Promise<void> {
@@ -222,7 +226,10 @@ async function upsertComposioConnector(
   };
   let connectorId: string;
   if (existing) {
-    await connectorModel.update(existing.id, fields);
+    await connectorModel.update(existing.id, {
+      ...fields,
+      replacesComposioAccountId: params.replacesConnectedAccountId,
+    });
     connectorId = existing.id;
   } else {
     const newRow = { ...fields, identifier: params.identifier, isEnabled: true };
@@ -426,6 +433,7 @@ export const composioRouter = router({
         existing,
         identifier,
         label,
+        replacesConnectedAccountId,
         tools: manifest.api.map((a) => ({
           description: a.description,
           inputSchema: a.parameters as Record<string, unknown>,
@@ -459,14 +467,18 @@ export const composioRouter = router({
       // can't grief another member's Composio connection. The row holding this
       // account is the one removed below.
       const existing = await resolveComposioWriteTarget(ctx, input);
-      if (existing && !input.allAccounts) {
-        const removed = await ctx.connectorModel
-          .getComposioAccountModel()
-          .remove(existing.id, input.connectedAccountId);
-        if (removed === 'removed') {
-          await deleteRemoteComposioAccounts([input.connectedAccountId]);
-          return { success: true };
-        }
+      if (
+        existing &&
+        !input.allAccounts &&
+        // Else it is a legacy connection, which only the plugin projection holds
+        holdsComposioAccount(existing.metadata?.composio, input.connectedAccountId)
+      ) {
+        await removeComposioAccount(
+          ctx,
+          { ...existing, identifier: input.identifier },
+          input.connectedAccountId,
+        );
+        return { success: true };
       }
       await deleteRemoteComposioAccounts([
         input.connectedAccountId,

@@ -260,6 +260,26 @@ describe('composio connections replica', () => {
     });
   });
 
+  it('removes only an unfinished sign-in, and shows the app again if another account keeps it', async () => {
+    mocks.getComposioPlugins.mockResolvedValue([composioPlugin('gmail', { status: 'PENDING' })]);
+    renderHook(() => useToolStore((s) => s.useFetchUserComposioConnections)(true), { wrapper });
+    await waitFor(() => expect(useToolStore.getState().composioServers).toHaveLength(1));
+    mocks.getComposioPlugins.mockResolvedValue([composioPlugin('gmail')]);
+
+    await act(async () => {
+      await useToolStore.getState().removeComposioConnection('gmail');
+    });
+
+    expect(mocks.deleteConnection).toHaveBeenCalledWith(
+      expect.objectContaining({ allAccounts: false }),
+    );
+    await waitFor(() =>
+      expect(useToolStore.getState().composioServers).toMatchObject([
+        { identifier: 'gmail', status: 'active' },
+      ]),
+    );
+  });
+
   it('surfaces the error when the status refresh fails', async () => {
     // The failed refresh logs the cause; keep the test output clean.
     vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -774,6 +794,7 @@ describe('composio connections replica', () => {
     });
     expect(connectionIds()).toEqual([]);
 
+    mocks.getComposioPlugins.mockResolvedValue([]);
     await act(async () => {
       resolveDelete({ success: true });
       await removal;

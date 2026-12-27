@@ -23,7 +23,7 @@ import {
   buildWorkspaceWhere,
   normalizeWorkspaceId,
 } from '../utils/workspace';
-import { ComposioAccountModel } from './composioAccount';
+import { ComposioAccountModel, toComposioConnectorStatus } from './composioAccount';
 import { EvalConnectorUpdateError, normalizeEvalConnectorPatch } from './connectorEval';
 import {
   type BaseIdentifierScope,
@@ -128,7 +128,10 @@ type CreateConnectorParams = Omit<NewUserConnector, 'userId' | 'id' | 'createdAt
 
 type UpdateConnectorParams = Partial<
   Omit<NewUserConnector, 'userId' | 'id' | 'createdAt' | 'updatedAt'>
->;
+> & {
+  /** With `metadata.composio`: the stored account the written one takes the place of. */
+  replacesComposioAccountId?: string;
+};
 
 export class ConnectorModel {
   private userId: string;
@@ -923,6 +926,7 @@ export class ConnectorModel {
       .select({
         agentId: userConnectors.agentId,
         createdAt: userConnectors.createdAt,
+        id: userConnectors.id,
         identifier: userConnectors.identifier,
         metadata: userConnectors.metadata,
         userId: userConnectors.userId,
@@ -1022,7 +1026,7 @@ export class ConnectorModel {
    */
   update = async (
     id: string,
-    patch: UpdateConnectorParams,
+    { replacesComposioAccountId, ...patch }: UpdateConnectorParams,
     gateKeeper: GateKeeper | undefined = this.gateKeeper,
   ): Promise<boolean> =>
     this.db.transaction(async (tx) => {
@@ -1077,13 +1081,15 @@ export class ConnectorModel {
       if (normalized.metadata?.composio) {
         // The other accounts are only ever changed by `ComposioAccountModel`: a
         // writer that read the row before one was added must not drop it.
-        normalized.metadata = {
-          ...normalized.metadata,
-          composio: mergeComposioConnection(
-            current.metadata?.composio,
-            normalized.metadata.composio,
-          ),
-        };
+        const composio = mergeComposioConnection(
+          current,
+          normalized.metadata.composio,
+          replacesComposioAccountId,
+        );
+        normalized.metadata = { ...normalized.metadata, composio };
+        // The writer reports the state of its one account, not of the others
+        if (composio.accounts?.length)
+          normalized.status = toComposioConnectorStatus([composio, ...composio.accounts]);
       }
       await tx
         .update(userConnectors)

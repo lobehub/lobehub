@@ -2,9 +2,10 @@ import type { ConnectorLinkProfile } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
 import { ConnectorModel, type DecryptedConnector } from '@/database/models/connector';
-import type {
-  ConnectorLinkAuthorizationResult,
-  ConnectorLinkTarget,
+import {
+  type ConnectorLinkAuthorizationResult,
+  ConnectorLinkNotFoundError,
+  type ConnectorLinkTarget,
 } from '@/database/models/connectorLink';
 import type { LobeChatDatabase } from '@/database/type';
 import { getComposioClient } from '@/libs/composio';
@@ -152,7 +153,7 @@ export const finishComposioAccountFlow = async (
   )
     return abandon('account_not_found');
 
-  const { replacedAccountId, ...result } = await connectorModel
+  const applied = await connectorModel
     .getComposioAccountModel()
     .applyAuthorization(connector.id, {
       authConfigId: flow.authConfigId,
@@ -160,7 +161,14 @@ export const finishComposioAccountFlow = async (
       connectedAccountId: flow.connectedAccountId,
       profile: readProfile(account),
       target: flow.linkTarget,
+    })
+    .catch((error) => {
+      if (error instanceof ConnectorLinkNotFoundError) return undefined;
+      throw error;
     });
+  // The connector or the account was removed since the checks above
+  if (!applied) return abandon('account_not_found');
+  const { replacedAccountId, ...result } = applied;
   if (
     replacedAccountId &&
     (await connectorModel.queryComposioAccountHolders(replacedAccountId)).length === 0

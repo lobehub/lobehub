@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useFeishuCliConnection } from '@/features/Connectors/FeishuCliConnect';
 import { RowMoreMenu } from '@/features/Settings/skill/features/RowActions';
+import { useDisconnectAccountsNote } from '@/features/Settings/skill/features/useDisconnectAccountsNote';
 import { useLobehubSkillScope } from '@/features/Settings/skill/features/useLobehubSkillScope';
 import { useSkillConnect } from '@/features/SkillStore/SkillList/LobeHub/useSkillConnect';
 import { usePermission } from '@/hooks/usePermission';
@@ -28,6 +29,7 @@ const ToolMenu = memo<{
     app.name,
   );
   const canEdit = canEditContent && (app.tool.type !== 'lobehub' || scope.canManage);
+  const accountsNote = useDisconnectAccountsNote(app.id);
   const { handleDisconnect } = useSkillConnect({
     identifier: app.id,
     serverName: app.name,
@@ -49,6 +51,7 @@ const ToolMenu = memo<{
               cancelText: t('cancel', { ns: 'common' }),
               content: [
                 scope.disconnectNote,
+                accountsNote,
                 t('tools.lobehubSkill.disconnectConfirm.desc', { name: app.name }),
               ]
                 .filter(Boolean)

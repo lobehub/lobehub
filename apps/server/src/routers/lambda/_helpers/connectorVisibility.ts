@@ -3,7 +3,6 @@ import { TRPCError } from '@trpc/server';
 
 import type { AgentModel } from '@/database/models/agent';
 import type { ConnectorModel } from '@/database/models/connector';
-import { readComposioAccounts } from '@/database/utils/composioAccounts';
 
 import { canManageWorkspaceConnectors } from './connectorManagePolicy';
 
@@ -91,9 +90,11 @@ export const resolveVisibilityChange = async (
       message: 'Only the member who added this connector can change who it is shared with',
     });
   }
+  const composio = target.metadata?.composio;
   if (
     requested === 'private' &&
-    readComposioAccounts(target.metadata?.composio).some(
+    composio &&
+    [composio, ...(composio.accounts ?? [])].some(
       (account) => (account.linkedByUserId ?? target.userId) !== ctx.userId,
     )
   ) {

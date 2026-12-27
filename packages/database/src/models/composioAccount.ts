@@ -29,20 +29,24 @@ export interface ComposioAccountAuthorization {
 }
 
 /** The row status an account list stands for: working while any account is. */
-const toConnectorStatus = (accounts: ComposioAccountRecord[]) => {
+export const toComposioConnectorStatus = (accounts: { status: string }[]) => {
   if (accounts.some((account) => account.status === 'ACTIVE')) return ConnectorStatus.connected;
   return accounts.some((account) => account.status === 'FAILED')
     ? ConnectorStatus.error
     : ConnectorStatus.disconnected;
 };
 
+/** What the projection shows of an account list. */
+const stateOf = (accounts: ComposioAccountRecord[]) =>
+  JSON.stringify(accounts.map(({ connectedAccountId, status }) => [connectedAccountId, status]));
+
 /**
  * The accounts of Composio connectors, kept in the row's `metadata.composio`.
  *
  * Every change locks the connector row, re-reads its accounts and writes them
  * back in one transaction, so two accounts connected at once both stay. The
- * same transaction moves the legacy plugin projection along when the
- * connection's first account changes: clients list the app from it.
+ * same transaction moves the legacy plugin projection along when they change:
+ * clients list the app from it.
  */
 export class ComposioAccountModel {
   constructor(
@@ -50,6 +54,12 @@ export class ComposioAccountModel {
     private userId: string,
     private workspaceId?: string,
   ) {}
+
+  private inReach = (tx: Transaction, connectorId: string) =>
+    and(
+      eq(userConnectors.id, connectorId),
+      connectorAccessScope(tx, { userId: this.userId, workspaceId: this.workspaceId }),
+    );
 
   /**
    * `change` returns the accounts to store, or none to leave the row as it is.
@@ -67,17 +77,12 @@ export class ComposioAccountModel {
       const [row] = await tx
         .select()
         .from(userConnectors)
-        .where(
-          and(
-            eq(userConnectors.id, connectorId),
-            connectorAccessScope(tx, { userId: this.userId, workspaceId: this.workspaceId }),
-          ),
-        )
+        .where(this.inReach(tx, connectorId))
         .for('update');
       const composio = row?.metadata?.composio;
       if (!row || !composio) throw new ConnectorLinkNotFoundError('Composio connection not found');
 
-      const before = readComposioAccounts(composio, row.createdAt.getTime());
+      const before = readComposioAccounts(row);
       const { accounts, result } = change(before);
       if (!accounts) return result;
       if (accounts.length === 0)
@@ -88,15 +93,14 @@ export class ComposioAccountModel {
         .update(userConnectors)
         .set({
           metadata: { ...row.metadata, composio: next },
-          status: toConnectorStatus(accounts),
+          status: toComposioConnectorStatus(accounts),
           updatedAt: new Date(),
         })
         .where(eq(userConnectors.id, row.id));
 
-      if (
-        !row.agentId &&
-        (next.connectedAccountId !== composio.connectedAccountId || next.status !== composio.status)
-      )
+      // A projection may also show an account that is not the first: a sign-in
+      // started by a write that knows one account per connection.
+      if (!row.agentId && stateOf(accounts) !== stateOf(before))
         await this.moveProjection(
           tx,
           row.identifier,
@@ -229,7 +233,7 @@ export class ComposioAccountModel {
 
   /**
    * Remove one of several accounts. `last` when it is the only one: nothing is
-   * changed then, as the connection goes with it.
+   * changed then, as the connection goes with it ({@link deleteWithOnlyAccount}).
    */
   remove = (
     connectorId: string,
@@ -242,6 +246,28 @@ export class ComposioAccountModel {
       if (remaining.length === accounts.length) return { result: 'missing' };
       if (remaining.length === 0) return { result: 'last' };
       return { accounts: remaining, result: 'removed' };
+    });
+
+  /**
+   * Delete the connector together with its only account. False when it holds
+   * another one by now (one connected meanwhile): nothing is deleted then.
+   */
+  deleteWithOnlyAccount = (connectorId: string, connectedAccountId: string): Promise<boolean> =>
+    this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(userConnectors)
+        .where(this.inReach(tx, connectorId))
+        .for('update');
+      if (!row) return true;
+      if (
+        readComposioAccounts(row).some(
+          (account) => account.connectedAccountId !== connectedAccountId,
+        )
+      )
+        return false;
+      await tx.delete(userConnectors).where(eq(userConnectors.id, row.id));
+      return true;
     });
 
   /** Mark one account as gone at Composio; the others keep the connection working. */

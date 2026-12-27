@@ -3,10 +3,12 @@ import type { SQL, SQLWrapper } from 'drizzle-orm';
 import { sql } from 'drizzle-orm';
 
 /**
- * Id of the account of a connection made before connectors held several. Ids
- * are unique within a connector only, so every such connector can use it.
+ * Id of the account of a connection made before connectors held several. It
+ * carries the connector's id: a conversation's selection must not fit another
+ * connector of the same app, which can take the place of the one it was made
+ * on between two calls (an agent's own connection removed, say).
  */
-export const DEFAULT_COMPOSIO_LINK_ID = 'lnk_default';
+export const defaultComposioLinkId = (connectorId: string): string => `lnk_${connectorId}`;
 const DEFAULT_COMPOSIO_ACCOUNT_NAME = 'Default';
 
 /** One account of a Composio connector, whichever field of the row stores it. */
@@ -17,38 +19,48 @@ export interface ComposioAccount extends ComposioAccountRecord {
 
 interface ComposioRow {
   createdAt: Date;
+  id: string;
   metadata?: { composio?: ComposioConnectorMetadata } | null;
   userId: string;
 }
 
 const firstAccount = (
   composio: ComposioConnectorMetadata,
-  createdAt: number,
+  row: Pick<ComposioRow, 'createdAt' | 'id'>,
 ): ComposioAccountRecord => ({
   authConfigId: composio.authConfigId,
   connectedAccountId: composio.connectedAccountId,
-  createdAt: composio.createdAt ?? createdAt,
+  createdAt: composio.createdAt ?? row.createdAt.getTime(),
   linkedByUserId: composio.linkedByUserId,
-  linkId: composio.linkId ?? DEFAULT_COMPOSIO_LINK_ID,
+  linkId: composio.linkId ?? defaultComposioLinkId(row.id),
   name: composio.name ?? DEFAULT_COMPOSIO_ACCOUNT_NAME,
   status: composio.status,
 });
 
-/** The accounts a Composio block holds, the one older readers know first. */
+/** The accounts of a connector row, the one older readers know first. */
 export const readComposioAccounts = (
-  composio: ComposioConnectorMetadata | null | undefined,
-  createdAt = 0,
+  row: Pick<ComposioRow, 'createdAt' | 'id' | 'metadata'>,
 ): ComposioAccountRecord[] => {
+  const composio = row.metadata?.composio;
   if (!composio) return [];
   return [
-    ...(composio.connectedAccountId ? [firstAccount(composio, createdAt)] : []),
+    ...(composio.connectedAccountId ? [firstAccount(composio, row)] : []),
     ...(composio.accounts ?? []),
   ];
 };
 
+/** The ids at Composio of the accounts a block holds. */
+export const listComposioAccountIds = (
+  composio: ComposioConnectorMetadata | null | undefined,
+): string[] =>
+  [
+    composio?.connectedAccountId,
+    ...(composio?.accounts ?? []).map((a) => a.connectedAccountId),
+  ].filter((id): id is string => !!id);
+
 /** The accounts of a connector row, with the Composio entity each runs as. */
 export const listComposioAccounts = (row: ComposioRow): ComposioAccount[] =>
-  readComposioAccounts(row.metadata?.composio, row.createdAt.getTime()).map((account) => ({
+  readComposioAccounts(row).map((account) => ({
     ...account,
     // Rows written before the linker was recorded ran as their creator
     ownerUserId: account.linkedByUserId ?? row.userId,
@@ -67,10 +79,7 @@ export const listSelectableComposioAccounts = (row: ComposioRow): ComposioAccoun
 export const holdsComposioAccount = (
   composio: ComposioConnectorMetadata | null | undefined,
   connectedAccountId: string,
-): boolean =>
-  readComposioAccounts(composio).some(
-    (account) => account.connectedAccountId === connectedAccountId,
-  );
+): boolean => listComposioAccountIds(composio).includes(connectedAccountId);
 
 /** {@link holdsComposioAccount} in SQL, for a `user_connectors.metadata` column. */
 export const holdsComposioAccountSQL = (
@@ -106,39 +115,47 @@ export const writeComposioAccounts = (
 
 /**
  * What a write of one connection (`next`, which knows a single account) leaves
- * stored: it updates the account it names, or replaces the first one, and
- * keeps every other account with its id and name.
+ * stored on `row`: it updates the account it names, or takes the place of the
+ * one it replaces, and keeps every other account with its id and name.
+ *
+ * `replaces` is the account the new one stands in for, when the writer knows.
+ * Otherwise that is a sign-in never finished, else the first account.
  */
 export const mergeComposioConnection = (
-  stored: ComposioConnectorMetadata | null | undefined,
+  row: Pick<ComposioRow, 'createdAt' | 'id' | 'metadata'>,
   next: ComposioConnectorMetadata,
+  replaces?: string,
 ): ComposioConnectorMetadata => {
+  const stored = row.metadata?.composio;
   if (!stored) return next;
   // Only a stored block names the account's own id: this one is a copy read
   // from the row earlier, and what the row holds now is newer.
   if (next.linkId) return stored;
 
-  const target = stored.accounts?.find(
-    (account) => account.connectedAccountId === next.connectedAccountId,
-  );
-  if (target) {
-    const { authConfigId, linkedByUserId, status } = next;
-    return writeComposioAccounts(
-      stored,
-      readComposioAccounts(stored).map((account) =>
-        account.linkId === target.linkId
-          ? { ...account, authConfigId, linkedByUserId, status }
-          : account,
-      ),
-    );
+  if (!stored.accounts?.length) {
+    const { createdAt, linkId, name } = stored;
+    return {
+      ...next,
+      ...(createdAt === undefined ? {} : { createdAt }),
+      ...(linkId === undefined ? {} : { linkId }),
+      ...(name === undefined ? {} : { name }),
+    };
   }
 
-  const { accounts, createdAt, linkId, name } = stored;
-  return {
-    ...next,
-    ...(createdAt === undefined ? {} : { createdAt }),
-    ...(linkId === undefined ? {} : { linkId }),
-    ...(name === undefined ? {} : { name }),
-    ...(accounts?.length ? { accounts } : {}),
-  };
+  const accounts = readComposioAccounts(row);
+  const target =
+    accounts.find((account) => account.connectedAccountId === next.connectedAccountId) ??
+    accounts.find((account) => account.connectedAccountId === replaces) ??
+    accounts.find((account) => account.status === 'PENDING') ??
+    accounts[0];
+  const { authConfigId, connectedAccountId, linkedByUserId, redirectUrl, status } = next;
+  return writeComposioAccounts(
+    // The link to finish signing in is the written account's, if it comes first
+    { ...stored, connectedAccountId, redirectUrl },
+    accounts.map((account) =>
+      account === target
+        ? { ...account, authConfigId, connectedAccountId, linkedByUserId, status }
+        : account,
+    ),
+  );
 };

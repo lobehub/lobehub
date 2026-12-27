@@ -13,7 +13,6 @@ import {
   listSelectableComposioAccounts,
 } from '@/database/utils/composioAccounts';
 import {
-  deleteRemoteComposioAccounts,
   finishComposioAccountFlow,
   startComposioAccountFlow,
 } from '@/server/services/composio/accounts';
@@ -34,9 +33,8 @@ import {
 import { redisService } from '@/server/services/redis';
 import { sanitizeReturnTo } from '@/server/services/scm/scope';
 
-import { findComposioAccountConflict } from '../_helpers/composioAccountBinding';
 import { assertConnectorMaintainable } from '../_helpers/connectorManagePolicy';
-import { deleteConnectorEntirely } from '../_helpers/deleteConnector';
+import { removeComposioAccount } from '../_helpers/deleteConnector';
 import { connectorProcedure, connectorWriteProcedure } from './procedures';
 
 /** The connector holding account `linkId`; NOT_FOUND when either is out of reach. */
@@ -280,18 +278,6 @@ export const connectorAccountProcedures = {
       }
 
       const account = listComposioAccounts(connector).find((item) => item.linkId === input.linkId);
-      if (!account) return;
-      const conflict = await findComposioAccountConflict(
-        ctx,
-        connector,
-        account.connectedAccountId,
-      );
-      const removed = await ctx.connectorModel
-        .getComposioAccountModel()
-        .remove(connector.id, account.connectedAccountId);
-      // An app without an account is not connected: the connection goes whole
-      if (removed === 'last') await deleteConnectorEntirely(ctx, connector);
-      else if (removed === 'removed' && !conflict)
-        await deleteRemoteComposioAccounts([account.connectedAccountId]);
+      if (account) await removeComposioAccount(ctx, connector, account.connectedAccountId);
     }),
 };

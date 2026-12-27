@@ -3,9 +3,11 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { ConnectorModel } from '@/database/models/connector';
+import { PluginModel } from '@/database/models/plugin';
 import { users } from '@/database/schemas';
 import type { ComposioAccountFlow } from '@/server/services/redis/connectorOAuth';
 
+import { removeComposioAccount } from '../_helpers/deleteConnector';
 import { composioRouter } from '../composio';
 import { connectorRouter } from '../connector';
 
@@ -52,6 +54,12 @@ const db = await getTestDB();
 const model = new ConnectorModel(db, 'owner');
 const ctx = { serverDB: db, userId: 'owner' } as never;
 const caller = connectorRouter.createCaller(ctx);
+const helperCtx = {
+  connectorModel: model,
+  pluginModel: new PluginModel(db, 'owner'),
+  serverDB: db,
+  userId: 'owner',
+};
 const composioCaller = composioRouter.createCaller(ctx);
 
 const create = () =>
@@ -101,7 +109,7 @@ describe('accounts of a Composio connector', () => {
     const row = (await caller.list()).find((c) => c.id === id);
     expect(row).toMatchObject({
       authKind: 'oauth2',
-      links: [{ authorizedByName: 'Owner', id: 'lnk_default', name: 'Default' }],
+      links: [{ authorizedByName: 'Owner', id: `lnk_${id}`, name: 'Default' }],
     });
   });
 
@@ -154,10 +162,10 @@ describe('accounts of a Composio connector', () => {
     composio.link.mockResolvedValue({ id: 'ca_new', redirectUrl: 'https://composio.example' });
     const { flowId } = await caller.startOAuth({
       id,
-      link: { linkId: 'lnk_default', mode: 'reauthorize' },
+      link: { linkId: `lnk_${id}`, mode: 'reauthorize' },
     });
     expect(await caller.oauthResult({ flowId: flowId! })).toEqual({
-      linkId: 'lnk_default',
+      linkId: `lnk_${id}`,
       outcome: 'reauthorized',
     });
     expect(composio.delete.mock.calls).toEqual([['ca_1']]);
@@ -180,7 +188,7 @@ describe('accounts of a Composio connector', () => {
     const { id } = await create();
     const { linkId } = await connect(id, 'ca_2', 'Work');
 
-    await caller.deleteLink({ id, linkId: 'lnk_default' });
+    await caller.deleteLink({ id, linkId: `lnk_${id}` });
     expect(composio.delete.mock.calls).toEqual([['ca_1']]);
     expect(await accountsOf(id)).toEqual([['Work', 'connected']]);
 
@@ -215,5 +223,40 @@ describe('accounts of a Composio connector', () => {
     });
     expect(composio.delete.mock.calls.flat()).toEqual(['ca_1', 'ca_2', 'ca_3']);
     expect(await model.findById(id)).toBeNull();
+  });
+
+  it('keeps the other account when one is removed twice at once', async () => {
+    const { id } = await create();
+    await connect(id, 'ca_2', 'Work');
+    // Both requests read the row before either removed the account
+    const row = (await model.findById(id))!;
+    await removeComposioAccount(helperCtx, row, 'ca_1');
+    await removeComposioAccount(helperCtx, row, 'ca_1');
+
+    expect(composio.delete.mock.calls).toEqual([['ca_1']]);
+    expect(await accountsOf(id)).toEqual([['Work', 'connected']]);
+
+    // Nor does it fail when the whole connector went meanwhile
+    await model.delete(id);
+    await removeComposioAccount(helperCtx, row, 'ca_2');
+  });
+
+  it('keeps an account connected while the last one was being removed', async () => {
+    const { id } = await create();
+    const accounts = model.getComposioAccountModel();
+    const { deleteWithOnlyAccount } = accounts;
+    accounts.deleteWithOnlyAccount = async (...args) => {
+      await connect(id, 'ca_2', 'Work');
+      return deleteWithOnlyAccount(...args);
+    };
+    const racing = Object.create(model, { getComposioAccountModel: { value: () => accounts } });
+    await removeComposioAccount(
+      { ...helperCtx, connectorModel: racing },
+      (await model.findById(id))!,
+      'ca_1',
+    );
+
+    expect(composio.delete.mock.calls).toEqual([['ca_1']]);
+    expect(await accountsOf(id)).toEqual([['Work', 'connected']]);
   });
 });

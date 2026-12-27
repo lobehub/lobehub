@@ -3,6 +3,7 @@ import { Avatar, confirmModal, Flexbox, Tag } from '@lobehub/ui';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useDisconnectAccountsNote } from '@/features/Settings/skill/features/useDisconnectAccountsNote';
 import { useToolStore } from '@/store/tool';
 import { type ComposioServer } from '@/store/tool/slices/composioStore';
 
@@ -16,13 +17,17 @@ const ComposioAuthItem = memo<ComposioAuthItemProps>(({ server }) => {
 
   const removeComposioConnection = useToolStore((s) => s.removeComposioConnection);
 
+  const accountsNote = useDisconnectAccountsNote(server.identifier);
+
   // Get server type configuration (icons, etc.)
   const serverType = COMPOSIO_APP_TYPES.find((item) => item.identifier === server.identifier);
 
   // Handle deauthorization
   const handleRevoke = useCallback(() => {
     confirmModal({
-      content: t('profile.authorizations.revoke.description'),
+      content: [accountsNote, t('profile.authorizations.revoke.description')]
+        .filter(Boolean)
+        .join(' '),
       okButtonProps: { danger: true },
       onOk: async () => {
         setIsRevoking(true);
@@ -36,7 +41,14 @@ const ComposioAuthItem = memo<ComposioAuthItemProps>(({ server }) => {
         name: serverType?.label || server.label,
       }),
     });
-  }, [removeComposioConnection, server.identifier, server.label, serverType?.label, t]);
+  }, [
+    accountsNote,
+    removeComposioConnection,
+    server.identifier,
+    server.label,
+    serverType?.label,
+    t,
+  ]);
 
   // Render icon
   const renderIcon = () => {

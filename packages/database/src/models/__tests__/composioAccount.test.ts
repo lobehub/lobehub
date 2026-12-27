@@ -48,7 +48,7 @@ const add = (id: string, connectedAccountId: string, name?: string) =>
   });
 const stored = async (id: string) => {
   const row = await connectors.findById(id);
-  return { accounts: readComposioAccounts(row?.metadata?.composio), row };
+  return { accounts: row ? readComposioAccounts(row) : [], row };
 };
 const projectedAccount = async () =>
   (await plugins.findById('gmail'))?.customParams?.composio?.connectedAccountId;
@@ -221,5 +221,92 @@ describe('readers and writers that know one account', () => {
         { connectedAccountId: 'ca_second', identifier: 'gmail', ownerUserId: 'alice' },
       ]),
     ).toEqual([]);
+  });
+
+  it('gives the first accounts of two connectors different ids', async () => {
+    const gmail = await create();
+    const other = await connectors.create({
+      identifier: 'slack',
+      metadata: { composio },
+      name: 'Slack',
+      sourceType: 'marketplace',
+      status: 'connected',
+    });
+    const [a, b] = [await stored(gmail.id), await stored(other.id)];
+    expect(a.accounts[0].linkId).not.toBe(b.accounts[0].linkId);
+  });
+
+  describe('beside a write that knows one account per connection', () => {
+    const write = (id: string, next: Partial<typeof composio>, replaces?: string) =>
+      connectors.update(id, {
+        metadata: { composio: { ...composio, ...next } },
+        replacesComposioAccountId: replaces,
+        status: next.status === 'FAILED' ? 'error' : 'disconnected',
+      });
+    const summary = async (id: string) => {
+      const { accounts: all, row } = await stored(id);
+      return {
+        accounts: all.map((account) => [account.connectedAccountId, account.status]),
+        status: row?.status,
+      };
+    };
+
+    it('keeps the app connected through its working account when the first one fails', async () => {
+      const { id } = await create();
+      await add(id, 'ca_second');
+      await write(id, { status: 'FAILED' });
+      expect(await summary(id)).toEqual({
+        accounts: [
+          ['ca_second', 'ACTIVE'],
+          ['ca_first', 'FAILED'],
+        ],
+        status: 'connected',
+      });
+    });
+
+    it('replaces only the account it names, and later the sign-in it started', async () => {
+      const { id } = await create();
+      const { linkId } = await add(id, 'ca_second');
+      const [first] = (await stored(id)).accounts;
+
+      await write(id, { connectedAccountId: 'ca_new', status: 'PENDING' }, 'ca_first');
+      expect(await summary(id)).toEqual({
+        accounts: [
+          ['ca_second', 'ACTIVE'],
+          ['ca_new', 'PENDING'],
+        ],
+        status: 'connected',
+      });
+
+      // Trying again without finishing must not cost the working account
+      await write(id, { connectedAccountId: 'ca_again', status: 'PENDING' });
+      await write(id, { connectedAccountId: 'ca_again', status: 'ACTIVE' });
+      expect(await summary(id)).toEqual({
+        accounts: [
+          ['ca_second', 'ACTIVE'],
+          ['ca_again', 'ACTIVE'],
+        ],
+        status: 'connected',
+      });
+      expect((await stored(id)).accounts.map((account) => account.linkId)).toEqual([
+        linkId,
+        first.linkId,
+      ]);
+    });
+  });
+
+  it('deletes the connector with its only account, not once another was connected', async () => {
+    const { id } = await create();
+    await add(id, 'ca_second');
+    expect(await accounts.deleteWithOnlyAccount(id, 'ca_first')).toBe(false);
+    expect((await stored(id)).accounts).toHaveLength(2);
+
+    await accounts.remove(id, 'ca_second');
+    expect(await new ComposioAccountModel(db, 'bob').deleteWithOnlyAccount(id, 'ca_first')).toBe(
+      true,
+    );
+    expect((await stored(id)).accounts).toHaveLength(1);
+    expect(await accounts.deleteWithOnlyAccount(id, 'ca_first')).toBe(true);
+    expect((await stored(id)).row).toBeNull();
   });
 });

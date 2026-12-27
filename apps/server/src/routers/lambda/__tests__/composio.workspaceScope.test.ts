@@ -27,6 +27,7 @@ vi.mock('@/database/models/workspace', () => ({
   }),
 }));
 // A pre-configured auth config short-circuits the discovery branch.
+vi.mock('@/server/services/inboundWebhook/lifecycle', () => ({ removeByConnector: vi.fn() }));
 vi.mock('@/config/composio', () => ({ getServerComposioAuthConfigId: () => 'auth-cfg-1' }));
 vi.mock('@/libs/composio', () => ({
   getComposioClient: () => ({
@@ -74,7 +75,13 @@ describe('composioRouter — workspace scoping (workspace-agent connector bug)',
       findScopedByIdentifier: vi.fn().mockResolvedValue(null),
       delete: vi.fn().mockResolvedValue(undefined),
       // Every row here holds one account, so removing it removes the connection.
-      getComposioAccountModel: () => ({ remove: async () => 'last' }),
+      getComposioAccountModel: () => ({
+        deleteWithOnlyAccount: async (id: string) => {
+          await connectorModelMock.delete(id);
+          return true;
+        },
+        remove: async () => 'last',
+      }),
       // By default the account a write names is held by the row the write
       // resolves (the implementation is read without recording a lookup call).
       queryComposioAccountHolders: vi.fn(async () => {

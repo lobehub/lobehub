@@ -318,7 +318,7 @@ export class ComposioService {
         if (accounts.length > 1 || Object.keys(args).some(isConnectorLinkParam)) {
           const tools = await this.connectorToolModel!.queryByConnector(connector.id);
           const param = resolveConnectorLinkParam(tools.map((tool) => tool.inputSchema));
-          if (accounts.length > 1 || (accounts.length > 0 && Object.hasOwn(args, param)))
+          if (accounts.length > 1 || Object.hasOwn(args, param))
             return { ...this.selectAccount(accounts, args, param, call), connector: ref };
         }
 
@@ -339,6 +339,16 @@ export class ComposioService {
       this.connectorModel,
     );
     if (!mirror) return undefined;
+    // An account picked on a connector that is gone: this connection is another one's
+    if (
+      Object.entries(args).some(
+        ([name, value]) =>
+          isConnectorLinkParam(name) && typeof value === 'string' && value.startsWith('lnk_'),
+      )
+    )
+      throw new ConnectorLinkSelectionError(
+        'The selected account no longer exists. Ask the user which account to use.',
+      );
     return { args, connectedAccountId: mirror.connectedAccountId, ownerUserId: mirror.ownerUserId };
   }
 

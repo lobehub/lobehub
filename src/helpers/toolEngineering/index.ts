@@ -60,6 +60,7 @@ import { settingsSelectors } from '@/store/user/selectors';
 import { getSearchConfig } from '../getSearchConfig';
 import { isCanUseFC } from '../isCanUseFC';
 import { buildClientConnectorManifests } from './buildClientConnectorManifests';
+import { withAccountChoices } from './connectorAccountChoices';
 import {
   type AgentConnectorActivation,
   applyAgentConnectorActivation,
@@ -172,6 +173,13 @@ export const createToolsEngine = (config: ToolsEngineConfig = {}): ToolsEngine =
     { agentId, includePrivate: includePrivateConnectors, listed },
   );
 
+  // The accounts offered are those of the row the server runs the call on: the
+  // agent's own one first, then what it listed for this conversation
+  const accountRows = [
+    ...agentOwned,
+    ...(listed ? pickRunConnectors(listed, { agentId, includePrivate: true }) : runConnectors),
+  ];
+
   // Per-connector tool permissions, keyed by connector identifier: community-
   // MCP plugins execute outside the connector path, so the user's
   // needs_approval / disabled settings are patched onto their manifests.
@@ -191,7 +199,12 @@ export const createToolsEngine = (config: ToolsEngineConfig = {}): ToolsEngine =
       composio: composioStoreSelectors
         .composioAsLobeTools(toolStoreState)
         .filter((tool) => !composioOutsideRun.has(tool.identifier))
-        .map((tool) => tool.manifest as LobeToolManifest),
+        .map((tool) =>
+          withAccountChoices(
+            tool.manifest as LobeToolManifest,
+            accountRows.find((c) => c.identifier === tool.identifier)?.links,
+          ),
+        ),
       connectors: buildClientConnectorManifests(connectorToolSets) as LobeToolManifest[],
       installedPlugins: pluginSelectors.installedPluginManifestList(
         toolStoreState,

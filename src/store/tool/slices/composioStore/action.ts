@@ -480,10 +480,19 @@ export class ComposioStoreActionImpl {
     if (server) {
       try {
         await lambdaClient.composio.deleteConnection.mutate({
-          allAccounts: true,
+          // Disconnecting a working app is confirmed for all its accounts. A
+          // sign-in that never finished, or a broken account, goes alone.
+          allAccounts: server.status === ComposioServerStatus.ACTIVE,
           connectedAccountId: server.connectedAccountId,
           identifier,
         });
+        if (server.status !== ComposioServerStatus.ACTIVE && cacheScope.get() === scope) {
+          // Another account may have kept the app connected: show it again
+          this.#localIntent().removed.delete(identifier);
+          void this.refreshComposioConnections().catch((error) =>
+            console.error('[Composio] Failed to refresh connections:', error),
+          );
+        }
       } catch (error) {
         console.error('[Composio] Failed to delete connection:', error);
         // The server already tolerates a missing remote account, so a rejected
