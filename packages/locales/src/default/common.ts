@@ -90,6 +90,7 @@ export default {
   'cmdk.context.settings': 'Settings',
   'cmdk.discover': 'Discover',
   'cmdk.filter.all': 'All',
+  'cmdk.filter.currentBadge': 'Current',
   'cmdk.filter.more': 'More',
   'cmdk.filter.scopeAgent': 'This agent',
   'cmdk.filter.scopeAll': 'All scope',
@@ -191,6 +192,8 @@ export default {
   'cmdk.preview.latestMessages': 'Latest messages',
   'cmdk.preview.matchedMessages': 'Matched messages',
   'cmdk.preview.noMessages': 'No messages in this topic yet',
+  'cmdk.preview.searchEmptyHint': 'Type a keyword to preview matching topics',
+  'cmdk.preview.unavailable': 'This topic is unavailable or has been deleted',
 
   'cmdk.resource': 'Library',
 
@@ -247,6 +250,8 @@ export default {
   'cmdk.search.topics': 'Topics',
   'cmdk.search.clearFilters': 'Clear filters',
   'cmdk.search.emptyHint': 'Search messages, topics, docs, tasks, and more. Type > for commands.',
+  'cmdk.search.emptyHintInAgent':
+    "Search this agent's topics, messages, tasks, or goals. Type > for commands.",
   'cmdk.search.error': 'Search failed. Try again.',
   'cmdk.search.noMatchesInFilter': 'No matches with the current filters.',
   'cmdk.search.recentTopics': 'Recent topics',

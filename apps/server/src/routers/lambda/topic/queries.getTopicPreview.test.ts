@@ -189,4 +189,26 @@ describe('topic.getTopicPreview', () => {
       `msg-c-6-${ownerId}`,
     ]);
   });
+
+  it('forwards highlightQuery so long matched messages retain the keyword window', async () => {
+    const longContent = `${'x'.repeat(2100)}needle-token${'y'.repeat(1200)}`;
+    const targetId = `msg-hl-${ownerId}`;
+    const topic = await seedTopicWithMessages({}, [
+      { content: longContent, id: targetId, role: 'assistant', seconds: 1 },
+    ]);
+    const owner = topicRouter.createCaller({ userId: ownerId, workspaceId } as any);
+
+    const result = await owner.getTopicPreview({
+      aroundMessageId: targetId,
+      highlightQuery: 'needle-token',
+      limit: 5,
+      topicId: topic.id,
+    });
+
+    expect(result).not.toBeNull();
+    expect(result!.matchedMessageId).toBe(targetId);
+    expect(result!.items[0].content.startsWith('…')).toBe(true);
+    expect(result!.items[0].content.endsWith('…')).toBe(true);
+    expect(result!.items[0].content).toContain('needle-token');
+  });
 });

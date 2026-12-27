@@ -154,6 +154,16 @@ export const selectCommandSearchView = <TResult>({
 };
 
 /**
+ * Returns whether the user entered an actual filter term. A bare `>` only
+ * switches into command mode and should keep unpinned settings items collapsed.
+ */
+export const hasActiveCommandQuery = (search: string): boolean => {
+  const trimmed = search.trimStart();
+  if (trimmed.startsWith('>')) return trimmed.slice(1).trim().length > 0;
+  return trimmed.length > 0;
+};
+
+/**
  * Scores CommandMenu items in search mode and explicit `>` command mode.
  * Content results keep a constant score above commands so server ordering
  * (recency or relevance) stays intact and built-in commands never bury hits.

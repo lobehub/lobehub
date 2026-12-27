@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   cycleTypeFilter,
+  hasActiveCommandQuery,
   resolveTimeRange,
   resolveTypeFilterForScope,
   scoreCommandItem,
@@ -141,6 +142,18 @@ describe('selectCommandSearchView', () => {
       results: [],
       searchError: err,
     });
+  });
+});
+
+describe('hasActiveCommandQuery', () => {
+  it('ignores whitespace and bare > command prefix while recognizing real queries', () => {
+    expect(hasActiveCommandQuery('')).toBe(false);
+    expect(hasActiveCommandQuery('   ')).toBe(false);
+    expect(hasActiveCommandQuery('>')).toBe(false);
+    expect(hasActiveCommandQuery('>   ')).toBe(false);
+    expect(hasActiveCommandQuery('> 账号')).toBe(true);
+    expect(hasActiveCommandQuery('>account')).toBe(true);
+    expect(hasActiveCommandQuery('hello')).toBe(true);
   });
 });
 

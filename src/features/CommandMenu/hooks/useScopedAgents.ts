@@ -12,6 +12,7 @@ export interface ScopedAgentOption {
   avatar?: string;
   backgroundColor?: string;
   id: string;
+  isCurrent?: boolean;
   name: string;
 }
 
@@ -81,7 +82,7 @@ export const buildScopedAgentOptions = ({
     if (!id) return;
     const entry = byId.get(id);
     if (!entry) return;
-    ordered.push(entry);
+    ordered.push(id === detectedAgentId ? { ...entry, isCurrent: true } : entry);
     byId.delete(id);
   };
 

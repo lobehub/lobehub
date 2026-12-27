@@ -68,13 +68,11 @@ interface SearchResultsProps {
   isRefreshing: boolean;
   onClearFilters: () => void;
   onClose: () => void;
-  onHoverValue?: (value: string) => void;
   onPreviewItemMapChange?: (
     map: Map<string, TopicPreviewTarget | undefined>,
     firstTarget: TopicPreviewTarget | undefined,
     firstKey: string | undefined,
   ) => void;
-  onPreviewTargetChange?: (target: TopicPreviewTarget | undefined) => void;
   onResultClick: (input: CommandMenuResultClick) => void;
   onRetry: () => void;
   onSearchAllScope: () => void;
@@ -103,9 +101,7 @@ const SearchResults = memo<SearchResultsProps>(
     isRefreshing,
     onClearFilters,
     onClose,
-    onHoverValue,
     onPreviewItemMapChange,
-    onPreviewTargetChange,
     onResultClick,
     onRetry,
     onSearchAllScope,
@@ -602,7 +598,9 @@ const SearchResults = memo<SearchResultsProps>(
             agentAvatar: item.agent?.avatar,
             agentBackground: item.agent?.backgroundColor,
             agentId: item.agentId,
-            agentName: item.agent ? agentDisplayName(item.agent, defaultName) : undefined,
+            agentName: item.agent
+              ? agentDisplayName(item.agent, defaultName)
+              : item.matchedMessage?.description || undefined,
             aroundMessageId: item.matchedMessage?.id,
             highlightQuery: searchQuery,
             title: item.title,
@@ -629,7 +627,7 @@ const SearchResults = memo<SearchResultsProps>(
           } else if (result.type === 'message' && result.topicId) {
             register(itemValue, {
               agentId: result.agentId,
-              agentName: result.role === 'assistant' ? result.description || undefined : undefined,
+              agentName: result.description || undefined,
               aroundMessageId: result.id,
               highlightQuery: searchQuery,
               title: result.topicTitle || untitledTopic,
@@ -760,8 +758,6 @@ const SearchResults = memo<SearchResultsProps>(
       );
 
       const itemValue = getItemValue(result);
-      const hasPreviewEntry = previewData.map.has(itemValue);
-      const previewTarget = previewData.map.get(itemValue);
 
       return (
         <CommandItem
@@ -775,14 +771,6 @@ const SearchResults = memo<SearchResultsProps>(
           value={itemValue}
           variant="detailed"
           onSelect={() => handleNavigate(result, visibleResultPositions.get(result) ?? 1)}
-          onMouseEnter={
-            hasPreviewEntry
-              ? () => {
-                  onHoverValue?.(itemValue);
-                  onPreviewTargetChange?.(previewTarget);
-                }
-              : undefined
-          }
         />
       );
     };
@@ -851,10 +839,6 @@ const SearchResults = memo<SearchResultsProps>(
                       {result.title}
                     </>
                   }
-                  onMouseEnter={() => {
-                    onHoverValue?.(itemValue);
-                    onPreviewTargetChange?.(undefined);
-                  }}
                   onSelect={() => {
                     onResultClick({ position: index + 1, resultType: 'imageTopic' });
                     navigate(`/image?topic=${result.id}`);
@@ -894,10 +878,6 @@ const SearchResults = memo<SearchResultsProps>(
                       {result.title}
                     </>
                   }
-                  onMouseEnter={() => {
-                    onHoverValue?.(itemValue);
-                    onPreviewTargetChange?.(undefined);
-                  }}
                   onSelect={() => {
                     onResultClick({
                       position: localImageTopicResults.length + index + 1,
@@ -917,7 +897,6 @@ const SearchResults = memo<SearchResultsProps>(
           <Command.Group forceMount key="topic">
             {mergedTopicResults.map((item, index) => {
               const itemValue = getMergedTopicItemValue(item);
-              const previewTarget = previewData.map.get(itemValue);
               return (
                 <CommandItem
                   forceMount
@@ -940,14 +919,6 @@ const SearchResults = memo<SearchResultsProps>(
                     item.matchedMessage?.createdAt ?? item.updatedAt,
                   )}
                   onSelect={() => handleNavigateMergedTopic(item, localResultCount + index + 1)}
-                  onMouseEnter={
-                    previewTarget
-                      ? () => {
-                          onHoverValue?.(itemValue);
-                          onPreviewTargetChange?.(previewTarget);
-                        }
-                      : undefined
-                  }
                 />
               );
             })}

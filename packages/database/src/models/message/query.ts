@@ -43,9 +43,39 @@ const DEFAULT_TOPIC_PREVIEW_LIMIT = 15;
 const MAX_TOPIC_PREVIEW_LIMIT = 30;
 const TOPIC_PREVIEW_CONTENT_MAX_CHARS = 1500;
 
-const truncatePreviewContent = (content: string | null): string => {
+const truncatePreviewContent = (content: string | null, highlightQuery?: string): string => {
   const text = content ?? '';
   if (text.length <= TOPIC_PREVIEW_CONTENT_MAX_CHARS) return text;
+
+  const trimmedQuery = highlightQuery?.trim();
+  if (trimmedQuery) {
+    const lowerText = text.toLowerCase();
+    const lowerQuery = trimmedQuery.toLowerCase();
+    let matchIndex = lowerText.indexOf(lowerQuery);
+    let matchLength = lowerQuery.length;
+
+    if (matchIndex === -1) {
+      const tokens = trimmedQuery.split(/\s+/).filter(Boolean);
+      for (const token of tokens) {
+        const idx = lowerText.indexOf(token.toLowerCase());
+        if (idx !== -1 && (matchIndex === -1 || idx < matchIndex)) {
+          matchIndex = idx;
+          matchLength = token.length;
+        }
+      }
+    }
+
+    if (matchIndex !== -1 && matchIndex + matchLength > TOPIC_PREVIEW_CONTENT_MAX_CHARS - 80) {
+      const lead = Math.floor(TOPIC_PREVIEW_CONTENT_MAX_CHARS / 3);
+      const start = Math.max(
+        0,
+        Math.min(matchIndex - lead, text.length - TOPIC_PREVIEW_CONTENT_MAX_CHARS),
+      );
+      const end = Math.min(text.length, start + TOPIC_PREVIEW_CONTENT_MAX_CHARS);
+      return `${start > 0 ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`;
+    }
+  }
+
   return `${text.slice(0, TOPIC_PREVIEW_CONTENT_MAX_CHARS)}…`;
 };
 
@@ -451,10 +481,12 @@ export class MessageConversationQueries extends MessageScope {
    */
   queryTopicPreviewMessages = async ({
     aroundMessageId,
+    highlightQuery,
     limit = DEFAULT_TOPIC_PREVIEW_LIMIT,
     topicId,
   }: {
     aroundMessageId?: string;
+    highlightQuery?: string;
     limit?: number;
     topicId: string;
   }): Promise<TopicPreviewResult> => {
@@ -482,7 +514,10 @@ export class MessageConversationQueries extends MessageScope {
       role: string;
     }) => ({
       agentId: row.agentId,
-      content: truncatePreviewContent(row.content),
+      content: truncatePreviewContent(
+        row.content,
+        aroundMessageId && row.id === aroundMessageId ? highlightQuery : undefined,
+      ),
       createdAt: row.createdAt,
       id: row.id,
       role: row.role,

@@ -31,6 +31,7 @@ describe('buildScopedAgentOptions', () => {
     });
 
     expect(options.map((item) => item.id)).toEqual(['agt_detected', 'agt_inbox', 'agt_a', 'agt_b']);
+    expect(options[0].isCurrent).toBe(true);
     expect(options[1]).toEqual({
       avatar: 'inbox.png',
       id: 'agt_inbox',
@@ -92,6 +93,7 @@ describe('buildScopedAgentOptions', () => {
         avatar: 'detected.png',
         backgroundColor: '#bbb',
         id: 'agt_detected',
+        isCurrent: true,
         name: 'Detected Meta',
       },
       { avatar: undefined, backgroundColor: undefined, id: 'agt_other', name: 'Other' },

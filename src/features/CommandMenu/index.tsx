@@ -130,6 +130,8 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
   const dialogContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const isClosingRef = useRef(isClosing);
+  isClosingRef.current = isClosing;
   const previewMapRef = useRef<Map<string, TopicPreviewTarget | undefined> | null>(null);
   // Keep cmdk selection value and preview target atomic so Enter and the preview pane never diverge
   const [selection, setSelection] = useState<CommandSelectionState>({
@@ -146,26 +148,6 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
       if (!isTopicPreviewMode) return;
       previewMapRef.current = map;
       setSelection((current) => reconcilePreviewSelection(current, map, firstKey, firstTarget));
-    },
-    [isTopicPreviewMode],
-  );
-
-  const handleHoverValue = useCallback(
-    (nextValue: string) => {
-      if (!isTopicPreviewMode) return;
-      setSelection((current) =>
-        current.value === nextValue ? current : { ...current, value: nextValue },
-      );
-    },
-    [isTopicPreviewMode],
-  );
-
-  const handlePreviewTargetChange = useCallback(
-    (nextTarget: TopicPreviewTarget | undefined) => {
-      if (!isTopicPreviewMode) return;
-      setSelection((current) =>
-        current.previewTarget === nextTarget ? current : { ...current, previewTarget: nextTarget },
-      );
     },
     [isTopicPreviewMode],
   );
@@ -192,8 +174,17 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
   }, []);
 
   const restoreInputFocus = useCallback(() => {
-    requestAnimationFrame(() => inputRef.current?.focus());
+    requestAnimationFrame(() => {
+      if (isClosingRef.current) return;
+      if (dialogContainerRef.current?.querySelector('[role="menu"]')) return;
+      inputRef.current?.focus();
+    });
   }, []);
+
+  const getDropdownFinalFocus = useCallback(
+    () => (isClosingRef.current ? false : (inputRef.current ?? false)),
+    [],
+  );
 
   const handleClearFilters = useCallback(() => {
     searchAnalytics.trackFilterChange();
@@ -242,6 +233,17 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
       ),
     [isCommandPrefix],
   );
+
+  const isSearchEmptyOrError =
+    hasSearch &&
+    !isCommandPrefix &&
+    (Boolean(searchError) || (hasVisibleResultCount && (visibleSearchResults?.count ?? 0) === 0));
+  const previewEmptyMode = !hasSearch
+    ? 'search-empty'
+    : isSearchEmptyOrError
+      ? 'no-results'
+      : 'select-topic';
+  const hasActionableItems = !showEmptySearchHint && !isSearchEmptyOrError;
 
   return (
     <div className={styles.overlay} data-closing={isClosing} onClick={onClose}>
@@ -314,6 +316,7 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
 
           {showFilterBar && (
             <FilterBar
+              finalFocusTarget={getDropdownFinalFocus}
               portalContainer={dialogContainerRef}
               onFilterChange={searchAnalytics.trackFilterChange}
               onRestoreFocus={restoreInputFocus}
@@ -366,9 +369,7 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
                   typeFilter={typeFilter}
                   onClearFilters={handleClearFilters}
                   onClose={onClose}
-                  onHoverValue={handleHoverValue}
                   onPreviewItemMapChange={handlePreviewItemMapChange}
-                  onPreviewTargetChange={handlePreviewTargetChange}
                   onResultClick={searchAnalytics.trackResultClick}
                   onRetry={handleRetrySearch}
                   onSearchAllScope={handleSearchAllScope}
@@ -380,16 +381,8 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
 
               {/* Empty search view: concise prompt only, no recent-topics list */}
               {showEmptySearchHint && (
-                <div
-                  style={{
-                    fontSize: 13,
-                    opacity: 0.6,
-                    paddingBlock: 36,
-                    paddingInline: 24,
-                    textAlign: 'center',
-                  }}
-                >
-                  {t('cmdk.search.emptyHint')}
+                <div className={styles.emptyHint}>
+                  {activeAgentId ? t('cmdk.search.emptyHintInAgent') : t('cmdk.search.emptyHint')}
                 </div>
               )}
 
@@ -400,11 +393,15 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
             </Command.List>
 
             {showTopicPreviewPane && (
-              <TopicPreviewPane target={hasSearch ? selection.previewTarget : undefined} />
+              <TopicPreviewPane
+                emptyMode={previewEmptyMode}
+                isRefreshing={isSearchRefreshing}
+                target={hasSearch ? selection.previewTarget : undefined}
+              />
             )}
           </div>
 
-          <CommandFooter />
+          <CommandFooter hasActionableItems={hasActionableItems} />
         </Command>
       </div>
     </div>

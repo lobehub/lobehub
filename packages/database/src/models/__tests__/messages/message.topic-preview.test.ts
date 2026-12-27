@@ -252,4 +252,48 @@ describe('MessageModel.queryTopicPreviewMessages', () => {
     expect(result.total).toBe(1);
     expect(result.items.map((item) => item.id)).toEqual(['tp-task-reply']);
   });
+
+  it('centers truncation around highlightQuery for the matched long message while head-truncating neighbors', async () => {
+    const topicId = 'topic-preview-highlight-window';
+    const base = new Date('2026-12-06T00:00:00.000Z').getTime();
+    const matchedContent = `${'a'.repeat(2100)}target-keyword${'b'.repeat(1200)}`;
+    const neighborContent = `${'c'.repeat(2100)}target-keyword${'d'.repeat(200)}`;
+    await serverDB.insert(topics).values({ id: topicId, title: 'Long match', userId });
+    await serverDB.insert(messages).values([
+      {
+        content: neighborContent,
+        createdAt: new Date(base + 1000),
+        id: 'tp-long-neighbor',
+        role: 'user',
+        topicId,
+        userId,
+      },
+      {
+        content: matchedContent,
+        createdAt: new Date(base + 2000),
+        id: 'tp-long-matched',
+        role: 'assistant',
+        topicId,
+        userId,
+      },
+    ]);
+
+    const model = new MessageModel(serverDB, userId);
+    const result = await model.queryTopicPreviewMessages({
+      aroundMessageId: 'tp-long-matched',
+      highlightQuery: 'target-keyword',
+      limit: 5,
+      topicId,
+    });
+
+    const neighbor = result.items.find((item) => item.id === 'tp-long-neighbor');
+    const matched = result.items.find((item) => item.id === 'tp-long-matched');
+    expect(neighbor?.content).toHaveLength(1501);
+    expect(neighbor?.content.includes('target-keyword')).toBe(false);
+    expect(neighbor?.content.startsWith('…')).toBe(false);
+    expect(matched?.content.startsWith('…')).toBe(true);
+    expect(matched?.content.endsWith('…')).toBe(true);
+    expect(matched?.content.length).toBeLessThanOrEqual(1502);
+    expect(matched?.content).toContain('target-keyword');
+  });
 });

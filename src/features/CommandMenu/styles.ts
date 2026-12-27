@@ -147,6 +147,12 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
       }
     }
 
+    &[data-wide='true'] [cmdk-list-sizer] {
+      display: flex;
+      flex-direction: column;
+      min-height: 100%;
+    }
+
     [cmdk-input] {
       flex: 1;
 
@@ -201,10 +207,6 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
       &[aria-selected='true'] {
         background: ${cssVar.colorBgTextHover};
       }
-
-      &:hover {
-        background: ${cssVar.colorBgTextHover};
-      }
     }
 
     [cmdk-group-heading] {
@@ -235,6 +237,18 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
     padding-block: 6px;
     padding-inline: ${densityVars.sectionGap};
   `,
+  emptyHint: css`
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+
+    padding: 24px;
+
+    font-size: ${densityVars.fontSize};
+    color: ${cssVar.colorTextTertiary};
+    text-align: center;
+  `,
   icon: css`
     flex-shrink: 0;
     width: ${densityVars.iconSize};
@@ -257,6 +271,9 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
     align-items: center;
 
     min-width: 0;
+  `,
+  itemContentTop: css`
+    align-items: flex-start;
   `,
   itemDescription: css`
     overflow: hidden;
@@ -297,6 +314,9 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
 
     color: ${cssVar.colorTextSecondary};
   `,
+  itemIconTop: css`
+    margin-block-start: 2px;
+  `,
   itemLabel: css`
     font-size: ${densityVars.fontSize};
     font-weight: 500;
@@ -317,6 +337,9 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
     font-variant-numeric: tabular-nums;
     color: ${cssVar.colorTextTertiary};
     text-transform: capitalize;
+  `,
+  itemTypeTop: css`
+    margin-block-start: 2px;
   `,
   kbd: css`
     display: flex;

@@ -26,6 +26,7 @@ const CommandInput = memo<CommandInputProps>(
     const {
       activeAgentId,
       detectedAgentId,
+      onClose,
       pages,
       search,
       setSearch,
@@ -94,7 +95,14 @@ const CommandInput = memo<CommandInputProps>(
           }}
         />
 
-        <Tag style={{ flexShrink: 0 }}>{t('cmdk.keyboard.ESC')}</Tag>
+        <Tag
+          role="button"
+          style={{ cursor: 'pointer', flexShrink: 0 }}
+          onClick={onClose}
+          onMouseDown={(event) => event.preventDefault()}
+        >
+          {t('cmdk.keyboard.ESC')}
+        </Tag>
       </div>
     );
   },

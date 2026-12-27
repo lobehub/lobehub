@@ -6,6 +6,7 @@ import { TopicReferenceService } from '@/server/services/topicReference';
 
 export const topicPreviewInput = z.object({
   aroundMessageId: z.string().optional(),
+  highlightQuery: z.string().max(200).optional(),
   limit: z.number().int().min(1).max(30).default(15),
   topicId: z.string(),
 });
@@ -35,6 +36,7 @@ export const readTopicPreview = async (
     topic.workspaceId ?? undefined,
   ).queryTopicPreviewMessages({
     aroundMessageId: input.aroundMessageId,
+    highlightQuery: input.highlightQuery,
     limit: input.limit,
     topicId: input.topicId,
   });
