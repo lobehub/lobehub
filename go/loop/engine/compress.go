@@ -60,6 +60,10 @@ func (t *turn) compress(ctx context.Context) error {
 		}
 	}
 	s := t.Summary
+	if s.Began == 0 {
+		// An older version of the engine did not write it down.
+		s.Began = began
+	}
 	cause := errors.New("some of the history may not be read any more")
 	attempts := rules.SummaryAttempts(*t.Compress, t.model(), t.summarizer(), obj(t.plan.materials.Get("payload")).Get("toolChoice"))
 	for s.Tried < len(attempts) {
@@ -88,7 +92,7 @@ func (t *turn) compress(ctx context.Context) error {
 			return err
 		}
 	}
-	t.happened(modelStep, js.Obj("durationMs", t.countCompression(s), "error", errorOf(cause), "type", "compression_error"))
+	t.compressionFailed(s, cause)
 	t.write(write{Ungroup: s.ID})
 	return t.compressed(ctx, t.Parent)
 }
@@ -199,6 +203,7 @@ func (t *turn) openSummary(ctx context.Context, plan *rules.SummaryPlan, began i
 		if errors.Is(err, store.ErrGone) {
 			// Somebody deleted one of the messages. The rest can still be sent.
 			t.Summary, t.writes = nil, nil
+			t.compressionFailed(s, &failure{thrown("Error", "Compression selection is unavailable or already grouped")})
 			return false, nil
 		}
 		return false, err
@@ -300,6 +305,10 @@ func (t *turn) finishSummary(ctx context.Context, s *summary, way rules.Attempt,
 	t.change.Progress = true
 	t.show("compression_complete", js.Obj("messageGroupId", s.ID, "model", way.Model.ID, "provider", way.Model.Provider, "strategy", way.Strategy))
 	return t.compressed(ctx, orElse(s.Parent, t.Parent))
+}
+
+func (t *turn) compressionFailed(s *summary, cause error) {
+	t.happened(modelStep, js.Obj("durationMs", t.countCompression(s), "error", errorOf(cause), "type", "compression_error"))
 }
 
 // countCompression counts a compression that ended, and returns the milliseconds it took.

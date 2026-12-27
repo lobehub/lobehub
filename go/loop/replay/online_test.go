@@ -91,7 +91,7 @@ func (o *online) Call(_ context.Context, r *engine.Request, _ func(provider.Even
 }
 
 func (o *online) ExecuteTool(_ context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
-	if r.GetIdentifier() == engine.InternalTool {
+	if r.GetInternal() {
 		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: &loopv1.ToolResult{Success: true, StateJson: `{"revoked":[]}`}}})
 	}
 	switch r.GetApiName() {

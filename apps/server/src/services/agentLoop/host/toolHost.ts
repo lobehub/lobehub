@@ -20,7 +20,7 @@ import {
 import { renewCredentialGrants } from './credentialGrants';
 import { withDeviceQuestions } from './deviceQuestion';
 import { handAnswer, keepReply, pollMs, readReply, ToolExecution, wait } from './execution';
-import { answerUnkept, INTERNAL_IDENTIFIER, isUnkept, runInternalCall } from './internalCalls';
+import { answerUnkept, isUnkept, runInternalCall } from './internalCalls';
 import { returnResult } from './lateResult';
 import { type HostOperation, isEnded, loadOperation } from './operation';
 import {
@@ -362,7 +362,7 @@ export class ToolHost {
     const { dispatchId, turnId } = request;
     const { signal } = execution;
 
-    if (request.identifier === INTERNAL_IDENTIFIER)
+    if (request.internal)
       return resultEvent(dispatchId, startedAt, {
         attempts: 1,
         result: await runInternalCall({ db, operation, request, run, step }),

@@ -168,7 +168,7 @@ it('takes a message of an image, and tells refusals apart', async () => {
         apiName: 'archive_tool_result',
         argumentsJson: JSON.stringify({ apiName: 'a', content, identifier: 'b' }),
         dispatchId: 'archived',
-        identifier: 'lobehub-internal',
+        internal: true,
       }),
     ),
   );

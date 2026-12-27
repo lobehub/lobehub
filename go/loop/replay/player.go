@@ -478,7 +478,7 @@ func (p *player) ExecuteTool(ctx context.Context, request *loopv1.ExecuteToolReq
 	done := func(result *loopv1.ToolResult) error {
 		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: result}})
 	}
-	if request.GetIdentifier() == engine.InternalTool {
+	if request.GetInternal() {
 		state, err := p.internal(request)
 		if err != nil {
 			return err

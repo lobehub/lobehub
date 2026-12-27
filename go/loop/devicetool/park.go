@@ -83,6 +83,7 @@ func (c *call) goOn(ctx context.Context, p *parked, receive func(*loopv1.Execute
 	if err == nil && result.Status == "completed" {
 		body, _ := js.Parse(string(result.Result))
 		answer = js.AsObject(body)
+		c.took = answer.Get("executionTimeMs")
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()

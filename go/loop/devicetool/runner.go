@@ -577,7 +577,7 @@ func (c *call) onHost(ctx context.Context, api string, args *js.Object) (result 
 	defer cancel()
 	request := proto.CloneOf(c.request)
 	request.DispatchId += "/" + api
-	request.Identifier, request.ApiName, request.ArgumentsJson = engine.InternalTool, api, string(js.Stringify(args))
+	request.Internal, request.Identifier, request.ApiName, request.ArgumentsJson = true, engine.InternalTool, api, string(js.Stringify(args))
 	request.ManifestJson, request.Source, request.AnswerJson, request.Continuation = "", "builtin", "", nil
 	request.DeadlineMs = time.Now().Add(hostTime).UnixMilli()
 	receive := func(event *loopv1.ExecuteToolEvent) error {

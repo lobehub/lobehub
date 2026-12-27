@@ -27,7 +27,10 @@ export const loopModelGateway: Handler = async (c) => {
     import('@lobechat/proto/loop/input'),
   ]);
   return Response.json(
-    { route: toJson(ModelRouteSchema, create(ModelRouteSchema, answer.route)) },
+    {
+      ...(answer.inlineImages && { inlineImages: true }),
+      route: toJson(ModelRouteSchema, create(ModelRouteSchema, answer.route)),
+    },
     { headers: { 'Loop-Gateway': 'route' }, status: 409 },
   );
 };

@@ -863,7 +863,7 @@ func TestLongResult(t *testing.T) {
 				t.Fatal(w.hosted)
 			}
 			asked := w.hosted[0]
-			if asked.GetIdentifier() != "lobehub-internal" || asked.GetApiName() != "archive_tool_result" || asked.GetDispatchId() == "call-1" || asked.GetToolCallId() != "toolu_1" ||
+			if !asked.GetInternal() || asked.GetApiName() != "archive_tool_result" || asked.GetDispatchId() == "call-1" || asked.GetToolCallId() != "toolu_1" ||
 				field(asked.GetArgumentsJson(), "content") != long || field(asked.GetArgumentsJson(), "apiName") != "readFile" || field(asked.GetArgumentsJson(), "identifier") != localSystem {
 				t.Error(asked)
 			}
@@ -911,7 +911,7 @@ func TestLongCommand(t *testing.T) {
 	next.Continuation = still.GetContinuation()
 	got := w.run(next)
 	expect(t, got, "built", true, "")
-	if state := got.result().GetStateJson(); field(state, "status") != "completed" || field(state, "backgroundTask", "status") != "completed" || field(got.result().GetMetadataJson(), "executionTime") != 4200.0 {
+	if state := got.result().GetStateJson(); field(state, "status") != "completed" || field(state, "backgroundTask", "status") != "completed" || field(got.result().GetMetadataJson(), "executionTime") != 4200.0 || field(got.result().GetMetadataJson(), "deviceExecutionTime") != 4200.0 {
 		t.Error(state, got.result().GetMetadataJson())
 	}
 	w.sent(1)

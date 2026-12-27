@@ -2,13 +2,13 @@ import { randomUUID } from 'node:crypto';
 
 import { getCompressionThresholdFor } from '@lobechat/agent-runtime';
 import { DEFAULT_DRIFT_MULTIPLIER } from '@lobechat/context-engine';
-import { getModelPropertyWithFallback } from '@lobechat/model-runtime';
 import type { ContextEstimate, EstimateContextRequest } from '@lobechat/proto/loop/turn';
 import type { LoopContext, LoopContextLlmCall, LoopContextSummary } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
+import { AiModelModel } from '@/database/models/aiModel';
 import { agentOperations, agents, messages, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { branchHead } from '@/database/utils/loopBranch';
@@ -18,6 +18,7 @@ import {
   type LoopDeployment,
   requireLoopDeployment,
 } from '@/server/modules/AgentLoop/configuration';
+import { toUserModelRowFacts } from '@/server/modules/Mecha/ModelParams/providers';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { assertCanUseAgentRunConversation } from '@/server/routers/lambda/aiAgent/guards';
 import { resolveContextWindowTokens } from '@/server/services/agentRuntime/AgentRuntimeService/contextWindow';
@@ -314,21 +315,18 @@ async function storedRequests(
 }
 
 /** The last request as its provider counted it. */
-async function measured({
-  llmCallId,
-  input,
-  model,
-  provider,
-  sentAtMs,
-  ...usage
-}: LoopContextLlmCall): Promise<LoopContext | undefined> {
+async function measured(
+  db: LobeChatDatabase,
+  { userId, workspaceId }: HostOperation,
+  { llmCallId, input, model, provider, sentAtMs, ...usage }: LoopContextLlmCall,
+): Promise<LoopContext | undefined> {
   if (input === undefined) return;
-  const window =
-    (await getModelPropertyWithFallback<number | undefined>(
-      model,
-      'contextWindowTokens',
-      provider,
-    )) ?? 0;
+  const row = await new AiModelModel(db, userId, workspaceId ?? undefined).findByIdAndProvider(
+    model,
+    provider,
+  );
+  const modelFacts = { cards: [], model, provider, userModelRow: row && toUserModelRowFacts(row) };
+  const window = (await resolveContextWindowTokens({ model, modelFacts, provider })) ?? 0;
   return {
     llmCallId,
     estimated: false,
@@ -379,7 +377,7 @@ export async function contextSummary(
     ...requests,
     generation: live?.generation ?? accepted?.generation ?? 0,
     historyRev: live?.historyRev ?? accepted?.historyRev ?? 0,
-    last: last && (await measured(last)),
+    last: last && (await measured(db, operation, last)),
     operationId: turnId,
     preview,
     turnId,

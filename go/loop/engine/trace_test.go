@@ -274,6 +274,25 @@ func TestTheTraceOfACompression(t *testing.T) {
 }
 
 // A summary has one error for every reply without text.
+// Somebody deletes a message that the summary was going to cover.
+func TestTheTraceOfASummaryWithoutItsMessages(t *testing.T) {
+	w := newWorld(t)
+	trace := w.record()
+	w.look = func(u Update) {
+		if u.Kind == "claimed" {
+			w.exec(`DELETE FROM messages WHERE id = 'h03'`)
+		}
+	}
+	w.start(w.long(says("done")))
+	w.engine()
+	w.finished("done", "done")
+	w.is(`0`, `SELECT count(*) FROM message_groups`)
+	event := at(trace(), "steps", 1, "events", 0)
+	w.equal(at(event, "type"), "compression_error")
+	w.equal(at(event, "error", "message"), "Compression selection is unavailable or already grouped")
+	w.is(`1`, `SELECT usage -> 'compression' -> 'count' FROM agent_operations WHERE id = 'op'`)
+}
+
 func TestTheTraceOfAnEmptySummary(t *testing.T) {
 	thought := provider.Completion{Thinking: "hm"}
 	salvaged := provider.Completion{Content: "hm", AnswerFromThinking: true}

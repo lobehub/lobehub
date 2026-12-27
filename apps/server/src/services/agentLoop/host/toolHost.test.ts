@@ -49,7 +49,6 @@ import {
   services,
   toolRow,
 } from './host.testHelper';
-import { INTERNAL_IDENTIFIER } from './internalCalls';
 import { childAnchorId, childTurnId, type HostOperation } from './operation';
 import { materialsAfterChild } from './refresh';
 import { toolRunFacts } from './runtime';
@@ -983,7 +982,7 @@ describe('calls Go makes for itself', () => {
     request(toolRunFacts({ operationToolSet: { enabledToolIds: enabled } as never }), {
       apiName,
       argumentsJson: JSON.stringify(args),
-      identifier: INTERNAL_IDENTIFIER,
+      internal: true,
     });
 
   it('archives a long device result where the model can read it', async () => {
@@ -1026,7 +1025,7 @@ describe('calls Go makes for itself', () => {
       {
         apiName: 'check_context_sources',
         argumentsJson: JSON.stringify({ ids: ['doc', 'file'] }),
-        identifier: INTERNAL_IDENTIFIER,
+        internal: true,
         scope: { ...scope, visitor: { shareId: 'share', userId: 'visitor' } },
       },
     );
@@ -1146,8 +1145,18 @@ describe('calls Go makes for itself', () => {
   it('does not give them to the model', async () => {
     const tool = mockTool(() => ok);
     const host = new ToolHost(services(db));
-    await executeResult(host, await request(undefined, { apiName: 'archive_tool_result' }));
-    expect(tool).toHaveBeenCalledTimes(1);
-    expect(call.identifier).not.toBe(INTERNAL_IDENTIFIER);
+    // A connector may have any name, and tools of any name.
+    for (const apiName of ['archive_tool_result', 'sign_device_run'])
+      expect(
+        await executeResult(
+          host,
+          await request(undefined, {
+            apiName,
+            dispatchId: apiName,
+            identifier: 'lobehub-internal',
+          }),
+        ),
+      ).toMatchObject({ content: 'done' });
+    expect(tool).toHaveBeenCalledTimes(2);
   });
 });

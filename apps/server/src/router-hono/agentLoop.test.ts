@@ -100,5 +100,9 @@ describe('the model gateway endpoint', () => {
     const body = await response.json();
     expect(Object.keys(body)).toEqual(['route']);
     expect(fromJson(ModelRouteSchema, body.route)).toMatchObject(route);
+
+    // The same channel asks for the images themselves.
+    forward.mockResolvedValue({ inlineImages: true, route });
+    expect(await (await post(`Bearer ${token}`)).json()).toEqual({ ...body, inlineImages: true });
   });
 });

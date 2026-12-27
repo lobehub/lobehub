@@ -169,7 +169,7 @@ func (w *world) Call(ctx context.Context, r *Request, receive func(provider.Even
 }
 
 func (w *world) ExecuteTool(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
-	if r.GetIdentifier() == InternalTool {
+	if r.GetInternal() {
 		return w.internal(r, receive)
 	}
 	w.mu.Lock()

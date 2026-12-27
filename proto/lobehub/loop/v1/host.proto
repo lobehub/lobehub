@@ -40,6 +40,9 @@ message ExecuteToolRequest {
   bytes continuation = 15;
   string answer_json = 16;
   uint64 epoch = 17;
+  // The engine asks for itself. A call of a model never has it, whatever the
+  // connector that offers the tool is called.
+  bool internal = 18;
 }
 
 message ExecuteToolEvent {

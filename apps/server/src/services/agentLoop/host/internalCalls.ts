@@ -24,9 +24,6 @@ import type { ContextLook, LookAgain, MergeMaterials } from './refresh';
 import type { ToolRunFacts, ToolStepFacts } from './runtime';
 import { SealError } from './seal';
 
-/** `ExecuteToolRequest.identifier` of calls Go makes for itself. */
-export const INTERNAL_IDENTIFIER = 'lobehub-internal';
-
 const ANCHOR_USER_MESSAGE = 'anchor_user_message';
 const CHECK_SOURCES = 'check_context_sources';
 const LOOK_AGAIN = 'look_again';
@@ -37,8 +34,8 @@ const SIGN_DEVICE_RUN = 'sign_device_run';
  * Answered anew each time, and never kept: one answer is a secret, and the others
  * are about the state of this very moment.
  */
-export const isUnkept = ({ apiName, identifier }: { apiName: string; identifier: string }) =>
-  identifier === INTERNAL_IDENTIFIER &&
+export const isUnkept = ({ apiName, internal }: { apiName: string; internal: boolean }) =>
+  internal &&
   [ANCHOR_USER_MESSAGE, CHECK_SOURCES, LOOK_AGAIN, REFRESH_MATERIALS, SIGN_DEVICE_RUN].includes(
     apiName,
   );

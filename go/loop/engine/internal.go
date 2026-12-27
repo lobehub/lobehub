@@ -16,8 +16,8 @@ import (
 	"github.com/lobehub/lobehub/go/loop/provider"
 )
 
-// InternalTool is the name under which the host does things for the engine
-// itself. Models cannot call it.
+// InternalTool names the calls in which the host does things for the engine
+// itself. A connector can have that name too: only Internal tells them apart.
 const InternalTool = "lobehub-internal"
 
 const imageTime = 2 * time.Minute
@@ -30,7 +30,7 @@ func (t *turn) askHost(ctx context.Context, api string, arguments object, limit 
 	}
 	o := t.send(ctx, t.Host, &loopv1.ExecuteToolRequest{
 		DispatchId: t.NewID(), TurnId: t.id, Scope: t.plan.start.GetScope(), StepIndex: uint32(max(0, t.Step-1)),
-		AssistantMessageId: t.Answer, Identifier: InternalTool, ApiName: api, ArgumentsJson: string(js.Stringify(arguments)),
+		AssistantMessageId: t.Answer, Identifier: InternalTool, Internal: true, ApiName: api, ArgumentsJson: string(js.Stringify(arguments)),
 		DeadlineMs: t.millis() + limit.Milliseconds(), Epoch: t.claim.Epoch,
 		RuntimeJson: string(js.Stringify(js.Obj(
 			"run", js.Coalesce(t.plan.materials.Get("toolRun"), js.Undefined),

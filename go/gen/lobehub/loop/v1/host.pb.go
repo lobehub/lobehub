@@ -40,9 +40,12 @@ type ExecuteToolRequest struct {
 	// Run facts tools read, such as the activated skills and working directory.
 	RuntimeJson string `protobuf:"bytes,14,opt,name=runtime_json,json=runtimeJson,proto3" json:"runtime_json,omitempty"`
 	// Continues a deferred call with what the host returned for it.
-	Continuation  []byte `protobuf:"bytes,15,opt,name=continuation,proto3" json:"continuation,omitempty"`
-	AnswerJson    string `protobuf:"bytes,16,opt,name=answer_json,json=answerJson,proto3" json:"answer_json,omitempty"`
-	Epoch         uint64 `protobuf:"varint,17,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	Continuation []byte `protobuf:"bytes,15,opt,name=continuation,proto3" json:"continuation,omitempty"`
+	AnswerJson   string `protobuf:"bytes,16,opt,name=answer_json,json=answerJson,proto3" json:"answer_json,omitempty"`
+	Epoch        uint64 `protobuf:"varint,17,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	// The engine asks for itself. A call of a model never has it, whatever the
+	// connector that offers the tool is called.
+	Internal      bool `protobuf:"varint,18,opt,name=internal,proto3" json:"internal,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -194,6 +197,13 @@ func (x *ExecuteToolRequest) GetEpoch() uint64 {
 		return x.Epoch
 	}
 	return 0
+}
+
+func (x *ExecuteToolRequest) GetInternal() bool {
+	if x != nil {
+		return x.Internal
+	}
+	return false
 }
 
 type ExecuteToolEvent struct {
@@ -1108,7 +1118,7 @@ var File_lobehub_loop_v1_host_proto protoreflect.FileDescriptor
 
 const file_lobehub_loop_v1_host_proto_rawDesc = "" +
 	"\n" +
-	"\x1alobehub/loop/v1/host.proto\x12\x0flobehub.loop.v1\x1a\x1blobehub/loop/v1/input.proto\x1a\x1clobehub/loop/v1/signal.proto\"\xd9\x04\n" +
+	"\x1alobehub/loop/v1/host.proto\x12\x0flobehub.loop.v1\x1a\x1blobehub/loop/v1/input.proto\x1a\x1clobehub/loop/v1/signal.proto\"\xf5\x04\n" +
 	"\x12ExecuteToolRequest\x12\x1f\n" +
 	"\vdispatch_id\x18\x01 \x01(\tR\n" +
 	"dispatchId\x12\x17\n" +
@@ -1134,7 +1144,8 @@ const file_lobehub_loop_v1_host_proto_rawDesc = "" +
 	"\fcontinuation\x18\x0f \x01(\fR\fcontinuation\x12\x1f\n" +
 	"\vanswer_json\x18\x10 \x01(\tR\n" +
 	"answerJson\x12\x14\n" +
-	"\x05epoch\x18\x11 \x01(\x04R\x05epoch\"\xfc\x01\n" +
+	"\x05epoch\x18\x11 \x01(\x04R\x05epoch\x12\x1a\n" +
+	"\binternal\x18\x12 \x01(\bR\binternal\"\xfc\x01\n" +
 	"\x10ExecuteToolEvent\x127\n" +
 	"\baccepted\x18\x01 \x01(\v2\x19.lobehub.loop.v1.AcceptedH\x00R\baccepted\x127\n" +
 	"\bprogress\x18\x02 \x01(\v2\x19.lobehub.loop.v1.ProgressH\x00R\bprogress\x125\n" +

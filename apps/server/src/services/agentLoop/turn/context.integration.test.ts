@@ -14,7 +14,15 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
-import { agentOperations, agents, aiProviders, messages, topics, users } from '@/database/schemas';
+import {
+  agentOperations,
+  agents,
+  aiModels,
+  aiProviders,
+  messages,
+  topics,
+  users,
+} from '@/database/schemas';
 import { resolveProviderRelay } from '@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { AiAgentService } from '@/server/services/aiAgent';
@@ -378,10 +386,16 @@ describe('the size of the next request', () => {
       } as never)
       .where(eq(messages.role, 'assistant'));
     await finish(operationId);
+    await db.insert(aiModels).values({
+      contextWindowTokens: 50_000,
+      id: first.model,
+      providerId: first.provider,
+      userId,
+    });
     const summary = await contextSummary(go, caller, operationId, deployment);
     expect(summary).toMatchObject({
       llmCalls: [{ cached: 5, input: 900, iterationNo: 1, output: 30, total: 930 }],
-      last: { estimated: false, input: 900, model: 'gpt-4o' },
+      last: { estimated: false, input: 900, model: 'gpt-4o', remaining: 49_100, window: 50_000 },
       moreLlmCalls: false,
       operationId,
       preview: { input: 1000 },

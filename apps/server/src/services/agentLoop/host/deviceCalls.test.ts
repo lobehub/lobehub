@@ -17,7 +17,6 @@ import {
   seed,
   services,
 } from './host.testHelper';
-import { INTERNAL_IDENTIFIER } from './internalCalls';
 import { toolRunFacts } from './runtime';
 import { ToolHost } from './toolHost';
 
@@ -76,7 +75,7 @@ const internal = (
     apiName,
     argumentsJson: JSON.stringify(args),
     dispatchId: `dispatch/${apiName}`,
-    identifier: INTERNAL_IDENTIFIER,
+    internal: true,
     scope: { ...scope, visitor },
   });
 };
