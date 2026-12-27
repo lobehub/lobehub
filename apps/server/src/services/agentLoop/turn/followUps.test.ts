@@ -158,6 +158,8 @@ describe.skipIf(!process.env.STEER_QUEUE_REAL_REDIS_URL)('messages behind a Go t
     expect(JSON.parse(signal.metadataJson)).toEqual({
       loopLink: { queuedEntryIds: ['text-1'] },
       steer: true,
+      // Go names the run once it takes the message in.
+      steerOperationId: null,
       trigger: 'chat',
     });
   });

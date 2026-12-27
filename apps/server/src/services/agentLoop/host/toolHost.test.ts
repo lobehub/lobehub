@@ -1088,7 +1088,7 @@ describe('calls Go makes for itself', () => {
     await db.insert(messages).values([
       row('question', 'user', 1, {
         metadata: { activeBranchIndex: 0 },
-        parentId: ids.assistantMessage,
+        parentId: ids.assistant,
       }),
       row('shown', 'assistant', 2, { parentId: 'question' }),
       row('hidden', 'assistant', 3, { parentId: 'question' }),
