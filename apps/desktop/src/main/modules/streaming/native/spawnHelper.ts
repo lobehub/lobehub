@@ -17,6 +17,40 @@ export const nativeHelperPath = (resourcesPath: string, env: NodeJS.ProcessEnv =
     'LobeHub Stream',
   );
 
+/** Overrides where the native viewer app is, for development builds. */
+export const NATIVE_VIEWER_PATH_ENV = 'LOBEHUB_REMOTE_APP';
+
+/** The native viewer bundled with the app: LobeHub.app/Contents/Helpers/LobeHub Remote.app. */
+export const nativeViewerAppPath = (resourcesPath: string, env: NodeJS.ProcessEnv = process.env) =>
+  env[NATIVE_VIEWER_PATH_ENV] || path.join(resourcesPath, '..', 'Helpers', 'LobeHub Remote.app');
+
+/** `open` arguments for a new instance of the native viewer showing one remote Mac. */
+export const nativeViewerOpenArgs = (options: {
+  app: string;
+  deviceId: string;
+  name: string;
+  relayOnly?: boolean;
+  socket: string;
+}) => [
+  '-n',
+  options.app,
+  '--args',
+  '--device',
+  options.deviceId,
+  '--socket',
+  options.socket,
+  '--name',
+  options.name,
+  ...(options.relayOnly ? ['--relay-only'] : []),
+];
+
+/** Opens the native viewer through LaunchServices, so it is its own app in the Dock and ⌘Tab. */
+export const openNativeViewer = (args: string[], log: (message: string) => void) => {
+  const child = spawn('open', args, { detached: true, stdio: 'ignore' });
+  child.on('error', (error) => log(`native viewer failed to open: ${error.message}`));
+  child.unref();
+};
+
 /**
  * Starts the native streaming helper detached into its own process group, so it outlives an app
  * restart (an update, a relaunch). It listens on `socket` and exits on its own when the app says

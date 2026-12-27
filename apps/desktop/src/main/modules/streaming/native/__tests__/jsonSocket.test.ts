@@ -11,6 +11,7 @@ import {
   type JsonLink,
   listenJson,
   MAX_LINE_BYTES,
+  viewerSocketPath,
 } from '../jsonSocket';
 
 let dir: string;
@@ -112,5 +113,19 @@ describe('helperSocketPath', () => {
     expect(result.startsWith(os.tmpdir())).toBe(true);
     expect(result).toBe(helperSocketPath(long));
     expect(Buffer.byteLength(result)).toBeLessThan(104);
+  });
+
+  it('keeps viewer.sock of two apps apart when both moved to the temp dir', () => {
+    const one = viewerSocketPath(`/tmp/${'a'.repeat(120)}`);
+    const other = viewerSocketPath(`/tmp/${'b'.repeat(120)}`);
+    expect(one).not.toBe(other);
+    expect(path.basename(one)).toBe('viewer.sock');
+    expect(Buffer.byteLength(one)).toBeLessThan(104);
+  });
+
+  it('puts viewer.sock beside helper.sock, where the helper listens for viewer apps', () => {
+    expect(viewerSocketPath('/Users/me/Library/Application Support/LobeHub')).toBe(
+      '/Users/me/Library/Application Support/LobeHub/stream-helper/viewer.sock',
+    );
   });
 });

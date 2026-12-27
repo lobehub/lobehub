@@ -26,6 +26,11 @@ import { notarizeMacApp } from './scripts/notarizeMacApp.mjs';
 import { packBuiltinCore } from './scripts/packBuiltinCore.mjs';
 import { toSparkleBuildVersion } from './scripts/sparkleBuildVersion.mjs';
 import { resolveSparklePackaging } from './scripts/sparklePackaging.mjs';
+import {
+  buildStreamMacApps,
+  embedStreamMacApps,
+  streamMacBundleEnabled,
+} from './scripts/streamMacApps.mjs';
 import { verifyFontListSignature } from './scripts/verifyFontListSigning.mjs';
 
 dotenv.config();
@@ -205,6 +210,9 @@ const getIconFileName = () => {
  * @type {import('electron-builder').Configuration}
  * @see https://www.electron.build/configuration
  */
+/** Where the native streaming apps are built before they are copied into the app. */
+const streamMacBuiltDir = path.join(__dirname, 'node_modules', '.cache', 'lobehub-stream-mac');
+
 const config = {
   /**
    * BeforePack hook to resolve pnpm symlinks for native modules.
@@ -223,6 +231,16 @@ const config = {
 
     await copyNativeModulesToSource();
     await copyExternalRuntimeModulesToSource();
+
+    if (streamMacBundleEnabled() && ['darwin', 'mas'].includes(context.electronPlatformName)) {
+      console.info('📺 Building the native streaming apps...');
+      buildStreamMacApps({
+        appId,
+        outDir: streamMacBuiltDir,
+        repoRoot: path.resolve(__dirname, '../..'),
+        version: packageJSON.version,
+      });
+    }
 
     // Keep the AUV daemon version locked to @auv-js/sdk. The CLI package
     // resolves the platform-specific executable without running postinstall,
@@ -297,6 +315,12 @@ const config = {
       // Unsigned builds are not re-signed later, and the edit broke Electron's linker signature.
       if (!hasAppleCertificate) {
         execSync(`codesign --force --sign - "${path.join(appPath, file)}"`, { stdio: 'inherit' });
+      }
+    }
+
+    if (streamMacBundleEnabled() && context.electronPlatformName === 'darwin') {
+      for (const placed of await embedStreamMacApps({ appPath, builtDir: streamMacBuiltDir })) {
+        console.info(`📺 ${path.relative(appPath, placed)}`);
       }
     }
 

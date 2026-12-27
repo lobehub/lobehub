@@ -1,10 +1,10 @@
 import type { DesktopConsentResult } from '../consent/desktopConsent';
 import type { PublishingSessionInfo } from '../consent/publishingPresence';
 import type { UnattendedViewer } from '../consent/unattendedViewers';
-import { connectJson, helperSocketPath } from './jsonSocket';
+import { connectJson, helperSocketPath, viewerSocketPath } from './jsonSocket';
 import type { AppToHelper, HelperToApp } from './protocol';
 import { followSignIn, type SignInSource } from './signInFollower';
-import { nativeHelperPath } from './spawnHelper';
+import { nativeHelperPath, nativeViewerAppPath, nativeViewerOpenArgs } from './spawnHelper';
 import { NativeHelperSupervisor } from './supervisor';
 
 /** Development switch until the helper ships inside LobeHub.app: LOBEHUB_NATIVE_STREAM=1. */
@@ -32,6 +32,8 @@ export interface NativeStreamingDeps {
   onLocalNetworkDenied: () => void;
   onPermissionNeeded: (permission: 'accessibility' | 'screen') => void;
   onPublishing: (sessions: PublishingSessionInfo[]) => void;
+  /** Runs `open` with these arguments. */
+  openApp: (args: string[]) => void;
   resourcesPath: string;
   spawn: (binary: string, options: { socket: string; version: string }) => void;
   userDataDir: string;
@@ -68,6 +70,19 @@ export const createNativeStreaming = (deps: NativeStreamingDeps) => {
         connectionStatus,
         setGateway: (config) => supervisor.setGateway(config),
       }),
+    /** Shows another Mac in the native viewer, which opens it through the helper. */
+    openViewer: (params: { deviceId: string; deviceName?: string; relayOnly?: boolean }) => {
+      deps.openApp(
+        nativeViewerOpenArgs({
+          app: nativeViewerAppPath(deps.resourcesPath, deps.env),
+          deviceId: params.deviceId,
+          name: params.deviceName ?? params.deviceId,
+          relayOnly: params.relayOnly,
+          socket: viewerSocketPath(deps.userDataDir),
+        }),
+      );
+      return { sessionId: `native:${params.deviceId}` };
+    },
     supervisor,
     /** The unattended viewers changed (one allowed or revoked): the helper decides alone without the app. */
     viewersChanged: () => supervisor.setViewers(deps.viewers()),

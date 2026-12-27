@@ -31,16 +31,20 @@ describe('createNativeStreaming', () => {
     const viewers = { air: { grantedAt: 1, hash: 'h', name: 'Air' } };
     const deps = {
       appVersion: '2.4.0',
-      authorize: vi.fn(async () => ({ credential: 'c', granted: true })),
+      authorize: vi.fn(async (_viewer: string, _name: string, _credential?: string) => ({
+        credential: 'c',
+        granted: true,
+      })),
       env: { LOBEHUB_STREAM_HELPER: '/dev/helper' },
       log: vi.fn(),
       onLocalNetworkDenied: vi.fn(),
       onPermissionNeeded: vi.fn(),
       onPublishing: vi.fn(),
+      openApp: vi.fn(),
       resourcesPath: '/Applications/LobeHub.app/Contents/Resources',
       spawn: vi.fn(),
       userDataDir: '/tmp/ud',
-      viewers: vi.fn(() => viewers),
+      viewers: vi.fn((): Record<string, (typeof viewers)['air']> => viewers),
     };
     return { deps, native: createNativeStreaming(deps) };
   };
@@ -53,6 +57,25 @@ describe('createNativeStreaming', () => {
       socket: '/tmp/ud/stream-helper/helper.sock',
       version: '2.4.0',
     });
+  });
+
+  it('opens another Mac in a new native viewer attached to the helper', () => {
+    const { deps, native } = make();
+    expect(native.openViewer({ deviceId: 'air', deviceName: 'Air', relayOnly: true })).toEqual({
+      sessionId: 'native:air',
+    });
+    expect(deps.openApp).toHaveBeenCalledWith([
+      '-n',
+      '/Applications/LobeHub.app/Contents/Helpers/LobeHub Remote.app',
+      '--args',
+      '--device',
+      'air',
+      '--socket',
+      '/tmp/ud/stream-helper/viewer.sock',
+      '--name',
+      'Air',
+      '--relay-only',
+    ]);
   });
 
   it('refreshes the unattended viewers after each consent, which may have issued one', async () => {

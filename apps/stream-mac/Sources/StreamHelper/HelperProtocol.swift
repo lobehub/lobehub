@@ -15,6 +15,9 @@ public struct HelperGatewayConfig: Codable, Equatable, Sendable {
   public var serverUrl: String
   public var token: String
   public var userId: String
+  public init(deviceId: String, gatewayUrl: String, serverUrl: String, token: String, userId: String) {
+    self.deviceId = deviceId; self.gatewayUrl = gatewayUrl; self.serverUrl = serverUrl; self.token = token; self.userId = userId
+  }
 }
 
 public struct UnattendedViewer: Codable, Equatable, Sendable {

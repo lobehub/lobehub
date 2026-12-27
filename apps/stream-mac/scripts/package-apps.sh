@@ -1,0 +1,66 @@
+#!/bin/bash
+# Builds the two apps LobeHub.app carries in Contents/Helpers:
+#   LobeHub Stream.app  the streaming helper, started by LobeHub and outliving an update or relaunch
+#   LobeHub Remote.app  the viewer, and the template every per-Mac viewer app is generated from
+# Usage: package-apps.sh <out dir> [--config debug|release] [--version X.Y.Z] [--bundle-prefix id]
+#                        [--sign <identity>]
+# Without --sign both are signed ad hoc; electron-builder signs them again with the app's identity.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+OUT="${1:?out dir}"; shift
+CONFIG=release; VERSION=1.0.0; PREFIX=com.lobehub.lobehub-desktop; IDENTITY=-
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --config) CONFIG="$2"; shift 2 ;;
+    --version) VERSION="$2"; shift 2 ;;
+    --bundle-prefix) PREFIX="$2"; shift 2 ;;
+    --sign) IDENTITY="$2"; shift 2 ;;
+    *) echo "unknown option $1" >&2; exit 2 ;;
+  esac
+done
+mkdir -p "$OUT"
+OUT="$(cd "$OUT" && pwd)"
+
+bash "$ROOT/scripts/build-libdatachannel.sh" >/dev/null
+swift build --package-path "$ROOT" -c "$CONFIG" --product LobeHubStreamHelper >/dev/null
+swift build --package-path "$ROOT" -c "$CONFIG" --product LobeHubRemote >/dev/null
+BIN="$(swift build --package-path "$ROOT" -c "$CONFIG" --show-bin-path)"
+
+# bundle <app name> <executable> <built product> <bundle id> <extra plist keys>
+bundle() {
+  local app="$OUT/$1.app"
+  rm -rf "$app"
+  mkdir -p "$app/Contents/MacOS"
+  cp "$BIN/$3" "$app/Contents/MacOS/$2"
+  cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key><string>$2</string>
+  <key>CFBundleIdentifier</key><string>$4</string>
+  <key>CFBundleName</key><string>$1</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>LSMinimumSystemVersion</key><string>14.2</string>
+  <key>NSHighResolutionCapable</key><true/>
+$5
+</dict>
+</plist>
+PLIST
+  if [ "$IDENTITY" = "-" ]; then
+    codesign --force --sign - "$app" >/dev/null 2>&1
+  else
+    codesign --force --options runtime --timestamp --sign "$IDENTITY" "$app" >/dev/null
+  fi
+  echo "$app"
+}
+
+bundle "LobeHub Stream" "LobeHub Stream" LobeHubStreamHelper "$PREFIX.stream-helper" \
+'  <key>LSUIElement</key><true/>
+  <key>NSLocalNetworkUsageDescription</key><string>LobeHub streams this Mac to your other Macs on the same network.</string>
+  <key>NSAudioCaptureUsageDescription</key><string>LobeHub sends the sound of this Mac to the Mac viewing it.</string>'
+bundle "LobeHub Remote" LobeHubRemote LobeHubRemote "$PREFIX.remote" \
+'  <key>NSLocalNetworkUsageDescription</key><string>LobeHub shows your other Macs on the same network.</string>
+  <key>LHTemplateVersion</key><string>1</string>'

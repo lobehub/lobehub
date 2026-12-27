@@ -4,9 +4,10 @@ import { openLoopbackViewer } from '@/modules/streaming/host/loopbackViewer';
 import {
   createNativeStreaming,
   nativeStreamEnabled,
+  type NativeStreaming,
 } from '@/modules/streaming/native/nativeStreaming';
 import { isAppRestarting } from '@/modules/streaming/native/quitIntent';
-import { spawnNativeHelper } from '@/modules/streaming/native/spawnHelper';
+import { openNativeViewer, spawnNativeHelper } from '@/modules/streaming/native/spawnHelper';
 import { StreamingRuntime } from '@/modules/streaming/sessions';
 import { openLocalNetworkSettings } from '@/modules/streaming/sessions/localNetworkRecovery';
 import { fitViewerWindow } from '@/modules/streaming/sessions/viewerWindow';
@@ -25,6 +26,7 @@ export default class StreamingCtr extends ControllerModule {
   static override readonly groupName = 'streaming';
 
   private runtime?: StreamingRuntime;
+  private native?: NativeStreaming;
 
   private get streaming() {
     this.runtime ??= new StreamingRuntime(this.app);
@@ -62,12 +64,14 @@ export default class StreamingCtr extends ControllerModule {
       onLocalNetworkDenied: () => this.streaming.notifyLocalNetworkDenied(),
       onPermissionNeeded: (permission) => void this.streaming.guidePermission(permission),
       onPublishing: (sessions) => this.streaming.setNativePublishing(sessions),
+      openApp: (args) => openNativeViewer(args, (message) => logger.warn(message)),
       resourcesPath: process.resourcesPath,
       spawn: (binary, options) =>
         spawnNativeHelper(binary, options, (message) => logger.warn(message)),
       userDataDir: app.getPath('userData'),
       viewers: () => this.app.storeManager.get('streamingUnattendedViewers', {}),
     });
+    this.native = native;
     this.streaming.attachNative(native);
     native.supervisor.start();
     app.on('before-quit', () => native.supervisor.prepareQuit(isAppRestarting()));
@@ -85,6 +89,8 @@ export default class StreamingCtr extends ControllerModule {
     relayOnly?: boolean;
     udid?: string;
   }): Promise<{ sessionId: string }> {
+    // Another Mac's desktop opens in the native viewer; Simulators stay in the Electron window.
+    if (this.native && !params.udid) return this.native.openViewer(params);
     return this.streaming.openViewer(params);
   }
 

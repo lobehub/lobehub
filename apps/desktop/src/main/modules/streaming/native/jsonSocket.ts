@@ -72,8 +72,13 @@ export const helperSocketPath = (userDataDir: string) => {
   const inside = path.join(userDataDir, 'stream-helper', 'helper.sock');
   if (Buffer.byteLength(inside) <= MAX_SOCKET_PATH) return inside;
   const hash = createHash('sha256').update(userDataDir).digest('hex').slice(0, 16);
-  return path.join(os.tmpdir(), `lobehub-stream-helper-${hash}.sock`);
+  // A folder of its own: viewer.sock goes beside it, and the temp dir is shared by every app.
+  return path.join(os.tmpdir(), `lobehub-stream-${hash}`, 'helper.sock');
 };
+
+/** Where viewer apps attach: the helper listens on viewer.sock beside helper.sock. */
+export const viewerSocketPath = (userDataDir: string) =>
+  path.join(path.dirname(helperSocketPath(userDataDir)), 'viewer.sock');
 
 /** Resolves with a link to whoever listens on `socketPath`, or undefined when nobody does. */
 export const connectJson = <In, Out>(
