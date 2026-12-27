@@ -311,7 +311,7 @@ func agentBuilder(c object) string {
 		}
 		settings("params", obj(config.Get("params")))
 		chat, shown := obj(config.Get("chatConfig")), js.Obj()
-		for _, key := range []string{"enableCompressHistory", "enableHistoryCount", "enableReasoning", "enableStreaming", "historyCount"} {
+		for _, key := range []string{"enableCompressHistory", "enableHistoryCount", "enableReasoning", "enableStreaming", "historyCount", "speakingStyle"} {
 			shown.Set(key, chat.Get(key))
 		}
 		settings("chatConfig", shown)

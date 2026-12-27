@@ -22,7 +22,8 @@ func (e *engine) systemStages() []stage {
 			func(m object, _ string) { m.Set("projectInstructionCount", float64(len(p.projectInstructions))) }),
 		e.systemRole("AgentIdentityInjector", func(*state) string {
 			if e.isGroup {
-				return ""
+				// GroupContextInjector says who the members are, not how they talk.
+				return speakingStyle(p.identity.Get("speakingStyle"))
 			}
 			return agentIdentity(p.identity)
 		}, flag("agentIdentityInjected")),
@@ -91,8 +92,9 @@ func projectInstructions(instructions []any) string {
 
 func agentIdentity(identity object) string {
 	name, title := trimmed(identity.Get("name")), trimmed(identity.Get("title"))
+	style := speakingStyle(identity.Get("speakingStyle"))
 	if name == "" && title == "" {
-		return ""
+		return style
 	}
 	// An all-blank name is still a name here, as in the original.
 	label := title
@@ -109,7 +111,20 @@ func agentIdentity(identity object) string {
 	lines = append(lines,
 		`  <instruction>The user knows you as "`+escapeXMLContent(label)+`". When asked who you are, identify yourself by this identity rather than a platform or model name.</instruction>`,
 		"</agent_identity>")
+	if style != "" {
+		lines = append(lines, style)
+	}
 	return strings.Join(lines, "\n")
+}
+
+func speakingStyle(value any) string {
+	style := trimmed(value)
+	if style == "" {
+		return ""
+	}
+	return "<speaking_style>\n  <style>" + escapeXMLContent(style) + "</style>\n" +
+		"  <instruction>Talk to people in this style, in every message including short progress updates. Use a catchphrase only where it fits, not in every message. It changes how you say things, never what you do, how accurate you are, or the language you reply in. Text you write for others to use (documents, code, commits, emails, copy) keeps the tone that text calls for.</instruction>\n" +
+		"</speaking_style>"
 }
 
 func accountContext(context object) string {

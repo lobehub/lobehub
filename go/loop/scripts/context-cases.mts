@@ -80,6 +80,7 @@ export class Cases {
     return out;
   };
   words = (max = 5, min = 1) => this.some(max, () => (this.chance(0.08) ? this.pick(URLS) : this.chance(0.02) ? this.pick(RARE_WORDS) : this.pick(WORDS)), min).join(this.pick([' ', ' ', '\n', '']));
+  style = () => this.pick([null, '', ' ', ' short & <dry>\n', this.words(3)]);
   blankish = () => this.pick(['', ' ', '\n', this.words(3), this.words(3), this.words(4), this.words(4)]);
   id = (prefix: string) => `${prefix}_${(this.serial++).toString(36)}`;
   hex = (length: number) => this.some(length, () => this.int(16).toString(16), length).join('');
@@ -559,7 +560,7 @@ export class Cases {
 
   builder = (): Any =>
     this.opt(0.7, {
-      config: () => this.opt(0.5, { chatConfig: () => this.opt(0.6, { enableHistoryCount: () => true, enableCompressHistory: () => true, historyCount: () => 5, enableReasoning: () => false, other: () => 1, enableStreaming: () => null }), model: () => 'm', provider: () => 'p', openingMessage: () => this.words(2), openingQuestions: () => this.some(2, () => this.words(2)), params: () => ({ temperature: 0.7, stop: ['a'], none: null, x: { y: 1 } }), plugins: () => ['a', 'b'],
+      config: () => this.opt(0.5, { chatConfig: () => this.opt(0.6, { enableHistoryCount: () => true, enableCompressHistory: () => true, historyCount: () => 5, enableReasoning: () => false, other: () => 1, enableStreaming: () => null, speakingStyle: this.style }), model: () => 'm', provider: () => 'p', openingMessage: () => this.words(2), openingQuestions: () => this.some(2, () => this.words(2)), params: () => ({ temperature: 0.7, stop: ['a'], none: null, x: { y: 1 } }), plugins: () => ['a', 'b'],
         systemRole: () => (this.chance(0.2) ? 'é'.repeat(10_001) : this.words(4)) }),
       meta: () => this.opt(0.6, { avatar: () => '😀', backgroundColor: () => '#fff', description: () => this.words(2), name: () => this.blankish(), tags: () => this.some(2, () => this.words(1)), title: () => this.blankish() }),
       officialTools: this.official,
@@ -617,7 +618,7 @@ export class Cases {
     agentBuilderContext: this.builder,
     agentDocuments: () => (this.chance(0.3) ? this.some(14, () => { const { loadPosition, loadRules, policyLoad, ...rest } = this.document(); return { ...rest, ...(this.chance(0.7) && { parentId: this.pick(['fld_1', 'fld_2', 'fld_4']), folderTitle: this.pick(['Runs', 'W'.repeat(80)]), parentKind: this.pick(['document', 'folder', undefined]) }) }; }, 4) : this.some(6, this.document)),
     agentGroup: this.group,
-    agentIdentity: () => this.opt(0.7, { name: this.blankish, title: this.blankish }),
+    agentIdentity: () => this.opt(0.7, { name: this.blankish, speakingStyle: this.style, title: this.blankish }),
     agentManagementContext: this.management,
     attachmentPreviewFileIds: () => this.some(2, () => this.pick(FILE_IDS)),
     botPlatformContext: this.bot,
