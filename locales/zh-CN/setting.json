@@ -453,7 +453,6 @@
   "characterCard.emojis.removeConfirm": "以后它不会再发这个表情，已经发出去的消息照常显示",
   "characterCard.emojis.removeFailed": "没有删除成功，再试一次",
   "characterCard.emojis.renameFailed": "名字只能用文字、数字和下划线，并且不能和别的表情重名",
-  "characterCard.emojis.retry": "重试",
   "characterCard.emojis.title": "表情包",
   "characterCard.emptyHint": "照着现在的头像画一张设定集：三个角度、几种表情、随身的东西。",
   "characterCard.emptyUploadHint": "上传一张设定集：三个角度、几种表情、随身的东西。",

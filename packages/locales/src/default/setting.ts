@@ -494,7 +494,6 @@ export default {
   'characterCard.emojis.removeFailed': 'Could not delete the sticker. Try again.',
   'characterCard.emojis.renameFailed':
     'Use letters, digits or underscores, and a name no other sticker has.',
-  'characterCard.emojis.retry': 'Try again',
   'characterCard.emojis.title': 'Stickers',
   'characterCard.emptyHint':
     'One sheet with every angle, its expressions and the things it carries, drawn from its current avatar.',
