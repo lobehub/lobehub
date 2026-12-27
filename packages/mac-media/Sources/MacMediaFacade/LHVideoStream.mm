@@ -1,0 +1,154 @@
+#import "LHVideoStream.h"
+
+#include <memory>
+
+#import "DisplaySource.h"
+#import "VideoEncoder.h"
+#import "WindowList.h"
+
+using namespace lobestream;
+
+static NSError *MakeError(const std::string &message) {
+  return [NSError errorWithDomain:@"LobeHubMacMedia"
+                             code:1
+                         userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithUTF8String:message.c_str()]}];
+}
+
+static NSData *ToData(const std::vector<uint8_t> &bytes) { return [NSData dataWithBytes:bytes.data() length:bytes.size()]; }
+
+@interface LHEncodedFrame ()
+- (instancetype)initWithFrame:(EncodedFrame &&)frame;
+@end
+
+@implementation LHEncodedFrame
+- (instancetype)initWithFrame:(EncodedFrame &&)frame {
+  if ((self = [super init])) {
+    _data = ToData(frame.data);
+    NSMutableArray<NSData *> *sets = [NSMutableArray arrayWithCapacity:frame.paramSets.size()];
+    for (const auto &set : frame.paramSets) [sets addObject:ToData(set)];
+    _paramSets = sets;
+    _key = frame.key;
+    _captureUs = frame.captureUs;
+    _encodedUs = frame.encodedUs;
+    _width = frame.width;
+    _height = frame.height;
+  }
+  return self;
+}
+@end
+
+@implementation LHVideoStream {
+  std::unique_ptr<DisplaySource> _source;
+  std::unique_ptr<VideoEncoder> _encoder;
+  BOOL _closed;
+}
+
+- (nullable instancetype)initWithWidth:(NSInteger)width
+                                height:(NSInteger)height
+                              windowId:(uint32_t)windowId
+                                 codec:(LHVideoCodec)codec
+                               bitrate:(NSInteger)bitrate
+                               onFrame:(void (^)(LHEncodedFrame *))onFrame
+                               onEvent:(void (^)(NSDictionary<NSString *, id> *))onEvent
+                                 error:(NSError **)error {
+  if (!(self = [super init])) return nil;
+  if (width < 2 || height < 2) {
+    if (error) *error = MakeError("a stream needs a width and height of at least 2");
+    return nil;
+  }
+  EncoderConfig config;
+  config.codec = codec == LHVideoCodecHEVC ? Codec::HEVC : Codec::H264;
+  config.bitrate = (int)bitrate;
+  void (^frameHandler)(LHEncodedFrame *) = [onFrame copy];
+  void (^eventHandler)(NSDictionary *) = [onEvent copy];
+  _encoder = std::make_unique<VideoEncoder>(config, [frameHandler](EncodedFrame &&frame) {
+    frameHandler([[LHEncodedFrame alloc] initWithFrame:std::move(frame)]);
+  });
+  _source = std::make_unique<DisplaySource>((int)width, (int)height, windowId);
+  VideoEncoder *encoder = _encoder.get();
+  std::string message;
+  bool started = _source->Start(
+      [encoder](CVPixelBufferRef pixels, double captureUs) { encoder->Encode(pixels, captureUs); },
+      [eventHandler](NSDictionary *event) { eventHandler(event); }, &message);
+  if (!started) {
+    [self close];
+    if (error) *error = MakeError(message);
+    return nil;
+  }
+  return self;
+}
+
+- (void)dealloc { [self close]; }
+
+- (void)requestKeyframe {
+  if (_closed) return;
+  _encoder->RequestKeyframe();
+  _source->Refresh();
+}
+
+- (void)setBitrate:(NSInteger)bitsPerSecond {
+  if (!_closed) _encoder->SetBitrate((int)bitsPerSecond);
+}
+
+- (NSInteger)encoderDropped { return _encoder ? _encoder->droppedFrames() : 0; }
+
+- (void)close {
+  if (_closed) return;
+  _closed = YES;
+  if (_source) _source->Stop();    // no more Encode() calls after this
+  if (_encoder) _encoder->Close();  // flushes; no more frames after this
+}
+@end
+
+@implementation LHDisplay
++ (CGRect)mainFrame {
+  DisplayInfo info = MainDisplayInfo();
+  return CGRectMake(info.x, info.y, info.width, info.height);
+}
++ (CGSize)mainPixels {
+  DisplayInfo info = MainDisplayInfo();
+  return CGSizeMake(info.pixelWidth, info.pixelHeight);
+}
++ (BOOL)hasScreenRecordingAccess { return HasScreenRecordingAccess(); }
++ (BOOL)requestScreenRecordingAccess { return RequestScreenRecordingAccess(); }
+@end
+
+@interface LHWindowInfo ()
+- (instancetype)initWithInfo:(const WindowInfo &)info;
+@end
+
+@implementation LHWindowInfo
+- (instancetype)initWithInfo:(const WindowInfo &)info {
+  if ((self = [super init])) {
+    _windowId = info.id;
+    _pid = info.pid;
+    _app = [NSString stringWithUTF8String:info.app.c_str()] ?: @"";
+    _bundleId = [NSString stringWithUTF8String:info.bundleId.c_str()] ?: @"";
+    _title = [NSString stringWithUTF8String:info.title.c_str()] ?: @"";
+    _frame = info.frame;
+  }
+  return self;
+}
+@end
+
+@implementation LHWindows
++ (NSArray<LHWindowInfo *> *)listWithError:(NSError **)error {
+  std::string message;
+  std::vector<WindowInfo> windows = ListWindows(&message);
+  if (!message.empty() && error) *error = MakeError(message);
+  NSMutableArray<LHWindowInfo *> *out = [NSMutableArray arrayWithCapacity:windows.size()];
+  for (const auto &window : windows) [out addObject:[[LHWindowInfo alloc] initWithInfo:window]];
+  return out;
+}
+
++ (BOOL)frameOfWindow:(uint32_t)windowId frame:(CGRect *)frame title:(NSString **)title {
+  std::optional<std::string> found;
+  CGRect rect = CGRectZero;
+  if (!WindowFrame(windowId, &rect, &found)) return NO;
+  if (frame) *frame = rect;
+  if (title) *title = found ? [NSString stringWithUTF8String:found->c_str()] : nil;
+  return YES;
+}
+
++ (BOOL)focusWindow:(uint32_t)windowId { return FocusWindow(windowId); }
+@end

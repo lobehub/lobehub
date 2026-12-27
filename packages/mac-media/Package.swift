@@ -9,7 +9,10 @@ let folders = ["capture", "clipboard", "encode", "input", "lock", "simulator"]
 let package = Package(
   name: "MacMedia",
   platforms: [.macOS("14.2")],
-  products: [.library(name: "MacMedia", targets: ["MacMedia"])],
+  products: [
+    .library(name: "MacMedia", targets: ["MacMedia"]),
+    .library(name: "MacMediaFacade", targets: ["MacMediaFacade"]),
+  ],
   targets: [
     .target(
       name: "MacMedia",
@@ -19,6 +22,12 @@ let package = Package(
         "AppKit", "ApplicationServices", "AudioToolbox", "CoreAudio", "CoreGraphics", "CoreMedia",
         "CoreVideo", "Foundation", "IOKit", "IOSurface", "ScreenCaptureKit", "VideoToolbox",
       ].map { .linkedFramework($0) }
+    ),
+    // Objective-C only in its public header, so Swift imports it without C++ interop.
+    .target(
+      name: "MacMediaFacade",
+      dependencies: ["MacMedia"],
+      cxxSettings: folders.map { .headerSearchPath("../MacMedia/" + $0) } + [.unsafeFlags(["-fobjc-arc"])]
     ),
   ],
   cxxLanguageStandard: .cxx17
