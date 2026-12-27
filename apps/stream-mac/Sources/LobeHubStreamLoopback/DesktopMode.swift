@@ -3,7 +3,7 @@ import StreamProtocol
 import StreamPublisher
 
 /// Reports input instead of moving this Mac's pointer: the test runs on someone's desktop.
-private final class RecordingInput: PointerKeyboard, @unchecked Sendable {
+final class RecordingInput: PointerKeyboard, @unchecked Sendable {
   let global: Bool
   init(global: Bool) { self.global = global }
   func move(x: Double, y: Double) { report("move", x, y) }

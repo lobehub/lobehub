@@ -23,6 +23,9 @@ if let level = environment["LOBEHUB_RTC_LOG"].flatMap(Int32.init) { PublisherSes
 
 if CommandLine.arguments.contains("--viewer") { runViewer() }
 if CommandLine.arguments.contains("--probe-capture") { runCaptureProbe() }
+if let index = CommandLine.arguments.firstIndex(of: "--local-pair"), index + 1 < CommandLine.arguments.count {
+  runLocalPair(CommandLine.arguments[index + 1])
+}
 
 // LOBEHUB_BIND_ADDRESS=127.0.0.1 keeps ICE on loopback, which the Application Firewall leaves alone.
 guard let session = PublisherSession(iceServers: [], bindAddress: environment["LOBEHUB_BIND_ADDRESS"]) else {

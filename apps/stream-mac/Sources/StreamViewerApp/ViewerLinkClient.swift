@@ -1,0 +1,65 @@
+import Foundation
+import StreamLink
+import StreamProtocol
+
+/// A viewer app's side of the helper's viewer link: opens one remote Mac and turns the frames into
+/// typed callbacks on `queue`.
+public final class ViewerLinkClient: @unchecked Sendable {
+  public var onState: ((_ state: String, _ reason: String?) -> Void)?
+  public var onControlOpen: (() -> Void)?
+  public var onControl: ((ControlMessage) -> Void)?
+  public var onVideo: ((ViewerLinkVideo) -> Void)?
+  public var onAudio: ((_ timestamp: UInt32, _ packet: Data) -> Void)?
+  public var onClipboard: ((Data, _ binary: Bool) -> Void)?
+  public var onFiles: ((Data, _ binary: Bool) -> Void)?
+  public var onLink: ((String) -> Void)?
+  public var onClose: (() -> Void)?
+
+  public let queue: DispatchQueue
+  private let socket: FrameSocket
+
+  public init?(socketPath: String, queue: DispatchQueue = DispatchQueue(label: "lobehub.remote.link")) {
+    guard let socket = FrameSocket.connect(path: socketPath, queue: queue) else { return nil }
+    self.queue = queue
+    self.socket = socket
+    socket.onFrame = { [weak self] frame in self?.received(frame) }
+    socket.onClose = { [weak self] in self?.onClose?() }
+    socket.start()
+  }
+
+  public func open(deviceId: String, relayOnly: Bool = false) {
+    socket.send(ViewerLinkMessage(type: "open", deviceId: deviceId, relayOnly: relayOnly ? true : nil).frame())
+  }
+
+  public func send(_ control: ControlMessage) {
+    socket.send(ViewerLinkMessage(type: "control", message: JSONObject(StreamProtocol.encode(control))).frame())
+  }
+
+  public func send(_ input: InputMessage) {
+    guard let data = try? JSONEncoder().encode(input) else { return }
+    socket.send(ViewerLinkMessage(type: "input", message: JSONObject(data)).frame())
+  }
+
+  public func requestKeyframe() { socket.send(ViewerLinkMessage(type: "keyframe").frame()) }
+  public func sendClipboard(_ data: Data, binary: Bool) { socket.send(.clipboard(binary: binary, data: data)) }
+  public func sendFiles(_ data: Data, binary: Bool) { socket.send(.files(binary: binary, data: data)) }
+  public func close() { socket.close() }
+
+  private func received(_ frame: ViewerLinkFrame) {
+    switch frame {
+    case let .message(data):
+      guard let message = try? JSONDecoder().decode(ViewerLinkMessage.self, from: data) else { return }
+      switch message.type {
+      case "state": onState?(message.state ?? "", message.reason)
+      case "control-open": onControlOpen?()
+      case "link": if let link = message.link { onLink?(link) }
+      case "control": if let data = message.message?.data, let control = StreamProtocol.parseControl(data) { onControl?(control) }
+      default: break
+      }
+    case let .video(video): onVideo?(video)
+    case let .audio(timestamp, packet): onAudio?(timestamp, packet)
+    case let .clipboard(binary, data): onClipboard?(data, binary)
+    case let .files(binary, data): onFiles?(data, binary)
+    }
+  }
+}

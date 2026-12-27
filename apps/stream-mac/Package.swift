@@ -2,12 +2,15 @@
 import PackageDescription
 
 /// libdatachannel is built into vendor/ by scripts/build-libdatachannel.sh (pinned to the version the
-/// legacy Electron path uses).
+/// legacy Electron path uses), statically with its dependencies and OpenSSL, so what links it runs on
+/// any Mac.
 let vendor = Context.packageDirectory + "/vendor/libdatachannel"
 
 let rtcHeaders: [SwiftSetting] = [.unsafeFlags(["-Xcc", "-I" + vendor + "/include"])]
 let rtcLibrary: [LinkerSetting] = [
-  .unsafeFlags(["-L" + vendor + "/lib", "-Xlinker", "-rpath", "-Xlinker", vendor + "/lib"]),
+  .unsafeFlags(["-L" + vendor + "/lib"]),
+  .linkedLibrary("juice"), .linkedLibrary("srtp2"), .linkedLibrary("usrsctp"),
+  .linkedLibrary("ssl"), .linkedLibrary("crypto"), .linkedLibrary("c++"),
 ]
 
 let libraries: [Target] = [
@@ -23,6 +26,10 @@ let libraries: [Target] = [
   .target(name: "StreamHelper", dependencies: ["StreamGateway", "StreamPublisher", "StreamProtocol", "StreamViewer", "StreamLink"]),
   .target(name: "StreamViewer", dependencies: ["StreamProtocol", "StreamPublisher", "CPublisherPeer"]),
   .target(name: "StreamLink"),
+  // AppKit glue driven from the main thread and a link queue; strict concurrency adds annotations only.
+  .target(name: "StreamViewerApp", dependencies: ["StreamLink", "StreamProtocol", "StreamPublisher"],
+          swiftSettings: [.swiftLanguageMode(.v5)],
+          linkerSettings: ["CoreMedia", "VideoToolbox", "AVFoundation", "AppKit"].map { .linkedFramework($0) }),
   // The publisher's PeerConnection on libdatachannel's C++ API: the C API has no pacing handler and
   // cannot keep one RTP config per codec on a track.
   .target(
@@ -39,10 +46,11 @@ let libraries: [Target] = [
 ]
 
 let executables: [Target] = [
+  .executableTarget(name: "LobeHubRemote", dependencies: ["StreamViewerApp"], swiftSettings: [.swiftLanguageMode(.v5)]),
   .executableTarget(name: "LobeHubStreamHelper", dependencies: ["StreamHelper"]),
   .executableTarget(
     name: "LobeHubStreamLoopback",
-    dependencies: ["StreamPublisher", "StreamProtocol", "StreamViewer"],
+    dependencies: ["StreamPublisher", "StreamProtocol", "StreamViewer", "StreamHelper", "StreamLink", "StreamGateway"],
     // A test tool driven from one stdin thread and one frame timer; strict concurrency adds nothing.
     swiftSettings: [.swiftLanguageMode(.v5)],
     linkerSettings: ["CoreMedia", "CoreVideo", "VideoToolbox"].map { .linkedFramework($0) }
@@ -56,6 +64,7 @@ let tests: [Target] = [
   .testTarget(name: "StreamPublisherTests", dependencies: ["StreamPublisher"]),
   .testTarget(name: "StreamViewerTests", dependencies: ["StreamViewer", "StreamPublisher", "StreamProtocol"]),
   .testTarget(name: "StreamLinkTests", dependencies: ["StreamLink"]),
+  .testTarget(name: "StreamViewerAppTests", dependencies: ["StreamViewerApp", "StreamLink", "StreamPublisher"]),
   .testTarget(
     name: "StreamTransportTests",
     dependencies: ["StreamTransport", "StreamProtocol"],
