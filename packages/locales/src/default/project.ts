@@ -219,8 +219,6 @@ export default {
     'Enter a GitHub repository URL, such as https://github.com/owner/repo.',
   'createFromGithub.urlLabel': 'Or paste a repository URL',
   'createFromGithub.urlPlaceholder': 'https://github.com/owner/repo',
-  'disabled.action': 'Enable in Labs',
-  'disabled.title': 'Project workspaces are an alpha experiment',
   'delete.confirm.continue': 'Delete project',
   'delete.confirm.kept.files': "Files in the project's device folders",
   'delete.confirm.kept.work': 'Tasks, goals, topics and channels',
