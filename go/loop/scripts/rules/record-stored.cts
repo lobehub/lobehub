@@ -1,6 +1,7 @@
 /** The forms an error is kept in: the run's, the message's and a thread's. */
 const { chance, int, load, loadInternals, maybe, pick, record, rounds } = require('./kit.cts');
 
+const { CLI_FAILURE_TEXT } = loadInternals('packages/heterogeneous-agents/src/errors/cliFailureText.ts', ['CLI_FAILURE_TEXT']);
 const { CODE_ALIASES, ERROR_CODE_SPECS } = loadInternals('packages/model-runtime/src/errors/specs.ts', ['CODE_ALIASES', 'ERROR_CODE_SPECS']);
 const { getErrorMessage } = loadInternals('packages/agent-runtime/src/executors/compressContext.ts', ['getErrorMessage']);
 const { ERROR_PATTERNS } = load('packages/model-runtime/src/errors/patterns.ts');
@@ -74,7 +75,17 @@ const PLAIN = ['boom', '', ' ', '\n', 'error', 'Error', 'Budget exceeded', 'This
 const QUOTAS = [
   "You've hit your limit", 'you have hit your limit', "youve hit your limit · resets 6:30pm (Asia/Shanghai)", "You've hit your session limit · resets 6:30pm", "You've hit your weekly limit · resets Jul 3 at 1pm", "You've reached your weekly (7-day) usage limit. Your quota will reset when the current 7-day window ends", "You've reached your Pro limit", "You've reached your Pro limit. It renews tomorrow", `You've reached your ${'x'.repeat(41)} limit`, 'Run /usage-credits to continue', 'Run /usage-credits or wait until it resets', 'Individual quota reached. Resets in 28m39s.', 'third-party quota reached', 'Usage limit reached', '5-hour limit reached', 'five hour limit reached', 'seven-day limit reached',
   'API Error: Request rejected (429) · [1234][已达到 5 小时使用上限，2026-06-19 22:00:00 后可继续使用。]', '已达到每周使用上限', '已达到 7 天使用上限，额度将于明天重置', '达到使用上限。请等待额度刷新', "You've reached your limit 额度。重置", 'Server is temporarily limiting requests (not your usage limit) · Rate limited', 'not your usage limit: limit reached', 'rate limited', '429 Too Many Requests', "You've hit your\nlimit", "You've reached your a\u2028limit", 'delimit reached', 'please login', 'Not logged in · Please run /login', '401 authentication_error', 'spawn claude ENOENT',
+  ...['2026-12-21T07:23:20Z', 'at 2026-12-21t07:23:20.9z', '2026-12-21T07:23+0800', '2026-12-21T24:00:00+08:00', '2026-02-30T07:23:20Z', '2026-02-32T07:23:20Z', '2026-12-21T07:23:20+08:60', '1970-01-01T00:00:00Z', '2026-12-21 07:23:20'].map((at) => `Usage limit reached. It resets ${at}`),
+  "You've hit your weekly limit. Reset 2026-12-21T07:23:20Z", 'Run /usage-credits. Resets 2026-12-21T07:23:20Z',
 ];
+/** What a CLI says of a failure, one text for each expression, and texts that nearly fit. */
+const FAILURES = [
+  'No API key for provider route x', 'ACP request failed (authenticate): x', 'Not logged in', 'knot logged in', 'Missing environment variable: `OPENAI_API_KEY`', 'missing environment variable: TOKENS',
+  "There's an issue with the selected model (x)", 'x is not supported when using Codex with a ChatGPT account', 'session is not resumable: 1', '--resume requires a valid session ID',
+  'Error: spawn codex ENOENT', 'spawn ENOENT', 'SPAWN codex ENOENT', 'ACP request timed out: session/new', 'getaddrinfo ENOTFOUND x', 'fetch failed', 'x\nTypeError: fetch failed\ny', 'x fetch failed', 'Connection error, send a message to continue retrying',
+  'stream disconnected before completion: empty response', 'connect ECONNREFUSED 1', 'RPC produced no events for 5ms', 'exceeded retry limit, last status: 429 Too Many Requests', 'exceeded retry limit, last status: 4290', 'codex exited unexpectedly (code 1)', 'codex exited unexpectedly (code 1): not logged in',
+];
+for (const { kind, patterns } of CLI_FAILURE_TEXT) for (const re of patterns) if (!FAILURES.some((text) => re.test(text))) throw new Error(`no text fits ${re} of ${kind}`);
 const MESSAGES = [...PLAIN, ...TEXTS.filter((_, i) => i % 9 === 0), ...QUOTAS.slice(0, 6)];
 const QUOTA_CODES = ['insufficient_quota', 'insufficient_user_quota'];
 const CODES = [...QUOTA_CODES, 'rate_limit_exceeded', 'RateLimitExceeded', 'PipelineError', 'auth_required', 'ENOENT', '', 429, null];
@@ -97,8 +108,8 @@ const shell = () => {
 };
 const agent = () => {
   const body = {
-    agentType: pick([...LOCAL_HETEROGENEOUS_AGENT_TYPES, 'claude-code', 'codex', 'claude-code', 'codex', 'hermes', 'unknown', 5]),
-    ...maybe({ code: () => pick(['auth_required', 'cli_not_found', 'overloaded', 'rate_limit', 'working_directory_not_found', 'other', 5, null, ...Object.keys(HETERO_ERROR_SPECS)]), details: () => pick([{ kind: pick([...Object.keys(HETERO_ERROR_SPECS), 'other', 5]), extra: 1 }, { extra: 1 }, 'text']), message: () => pick([...QUOTAS, 5]), stderr: () => pick(QUOTAS), error: () => pick([...QUOTAS, { message: pick(QUOTAS) }]), rateLimitInfo: () => pick([{ resetsAt: 1_800_000_000, status: 'rejected' }, null]), clearEchoedContent: () => false }, 0.35),
+    agentType: pick([...LOCAL_HETEROGENEOUS_AGENT_TYPES, 'claude-code', 'codex', 'claude-code', 'codex', 'deepseek-harness', 'hermes', 'unknown', 5]),
+    ...maybe({ code: () => pick(['auth_required', 'cli_not_found', 'overloaded', 'rate_limit', 'working_directory_not_found', 'other', 5, null, ...Object.keys(HETERO_ERROR_SPECS)]), details: () => pick([{ kind: pick([...Object.keys(HETERO_ERROR_SPECS), 'other', 5]), extra: 1 }, { extra: 1 }, 'text']), message: () => pick([...QUOTAS, 5]), stderr: () => pick([...QUOTAS, ...FAILURES]), error: () => pick([...QUOTAS, { message: pick(QUOTAS) }]), rateLimitInfo: () => pick([{ resetsAt: 1_800_000_000, status: 'rejected' }, null]), clearEchoedContent: () => false }, 0.35),
   };
   return pick([() => body, () => ({ body, type: pick(['AgentRuntimeError', 'HeteroAgentRuntimeError']), message: pick(QUOTAS) }), () => ({ message: pick(QUOTAS), body, type: pick(['ProviderBizError', 'Nothing', 403]) }), () => ({ _responseBody: body, errorType: 'AgentRuntimeError' }), () => ({ exception: { message: pick(QUOTAS), name: 'Error', _responseBody: body } })])();
 };
@@ -114,6 +125,14 @@ const exception = () => {
     await store({ message, type });
     if (type === 'ProviderBizError') await store({ message: message.toUpperCase(), type });
   }
+  // One text that fits each expression, or nearly does.
+  for (const message of [
+    'insufficient credits', 'x INSUFFICIENT CREDITS.', 'insufficient creditsx', 'Headers: "Bearer a\nb" is an invalid header value', 'Forebearer b is an invalid header value', '仅支持官方 Codex 客户端', '仅支持。客户端', `仅支持${'x'.repeat(40)}客户端`, `仅支持${'x'.repeat(41)}客户端`,
+    '当前分组 vip 下不支持模型 x', '当前分组\n不支持模型', 'The Model x is banned', 'model a.b is banned', "model 'gpt-9' not found", 'Model `gpt-9` not found', `model "gpt-9' not found`, 'model "a\nb" not found', `model "${'x'.repeat(121)}" not found`,
+    '404 The model x has been deprecated', '410 gone: no longer\navailable', '410 no longer available', '404 This endpoint is retired', '400 The parameter is deprecated', '4041 deprecated', 'Unsupported model x', 'unsupported model parameter', 'unsupported model  Settings', 'unsupported model settled',
+    '404 status code (no body)', '410 status code (no body)', 'The service x is temporarily unavailable', 'model a.b is temporarily unavailable', '424 Failed Dependency', '4244 failed dependency', 'Jailbreak attempt detected', '<html><title>404 Not Found</title>\n<center>nginx</center>', '<title>404 Not Found</title> openresty',
+    'Failed to download file: HTTP 403', 'failed to download files', 'send a safe HTTPS URL or a small data:image payload', 'HTTPS URL\ndata:image', 'Fetch failed: The operation was aborted.',
+  ]) for (const type of REFINABLE) for (const vendor of ['openai', 'nvidia']) await store({ error: { message }, errorType: type, provider: vendor });
   // A capital with a dot becomes two characters, so none of these fits.
   for (const { match } of ERROR_PATTERNS) if (match.caseInsensitive && match.value.includes('i')) await store({ message: match.value.replace('i', 'İ'), type: 'ProviderBizError' });
   for (const { errorType, match, provider } of ERROR_PATTERNS) for (const vendor of [provider ?? []].flat()) await store({ error: { message: match.value }, errorType: errorType ?? 'ProviderBizError', provider: vendor });
@@ -131,6 +150,14 @@ const exception = () => {
   // A failure of a CLI agent that nothing classifies.
   for (const type of ['HeteroAgentRuntimeError', 'AgentRuntimeError', 'ModelNotFound', 'Nothing', 500]) for (const agentType of [undefined, 'codex', 'hermes', 5]) for (const code of [undefined, 'other', 'ENOENT'])
     for (const more of [{}, { errorRef: 'E1', isFallback: false, numericId: 1 }]) await all({ ...more, body: { agentType, code, stderr: 'killed' }, message: 'boom', type });
+
+  // Failures of a CLI that only its words tell.
+  for (const agentType of [...LOCAL_HETEROGENEOUS_AGENT_TYPES, 'deepseek-harness', 'hermes', undefined]) for (const message of [...FAILURES, ...QUOTAS]) {
+    if (!['claude-code', 'codex', 'deepseek-harness', 'hermes'].includes(agentType) && !['Not logged in', 'Error: spawn codex ENOENT'].includes(message)) continue;
+    await both({ body: { agentType }, message, type: 'AgentRuntimeError' });
+    await both({ body: { agentType, command: '/bin/x', message: 'mine', stderr: message }, message: 'boom', type: 'HeteroAgentRuntimeError' });
+    await both({ agentType, message });
+  }
 
   // Whose account ran out: the platform's own, or one the user connected.
   const spent = ERROR_PATTERNS.flatMap(({ code, match }: any) => (code === 'InsufficientQuota' && match.kind === 'substring' ? [match.value] : []));

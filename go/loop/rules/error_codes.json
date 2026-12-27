@@ -514,6 +514,16 @@
       "retryable": false,
       "severity": "warning"
     },
+    "UnsupportedClient": {
+      "attribution": "user",
+      "category": "auth",
+      "countAsFailure": false,
+      "httpStatus": 403,
+      "isFallback": false,
+      "numericId": 1011,
+      "retryable": false,
+      "severity": "warning"
+    },
     "InsufficientQuota": {
       "attribution": "user",
       "category": "quota",
@@ -681,7 +691,7 @@
       "httpStatus": 500,
       "isFallback": false,
       "numericId": 6002,
-      "retryable": false,
+      "retryable": true,
       "severity": "warning"
     },
     "ClientLlmExecutorLost": {
@@ -712,6 +722,16 @@
       "isFallback": false,
       "numericId": 6005,
       "retryable": true,
+      "severity": "warning"
+    },
+    "RemoteMediaDownloadFailed": {
+      "attribution": "system",
+      "category": "network",
+      "countAsFailure": false,
+      "httpStatus": 500,
+      "isFallback": false,
+      "numericId": 6010,
+      "retryable": false,
       "severity": "warning"
     },
     "StreamChunkError": {

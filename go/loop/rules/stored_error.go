@@ -3,6 +3,7 @@ package rules
 import (
 	"cmp"
 	_ "embed"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -27,12 +28,23 @@ type quotaWindow struct {
 	text *js.Regexp
 }
 
+// cliFailure is a kind of failure the words of a CLI tell on their own.
+type cliFailure struct {
+	kind string
+	text []*js.Regexp
+}
+
 type storedErrorTables struct {
-	agents []any
+	agents   []any
+	failures []cliFailure
+	// help is what the card of a failure offers, by kind and agent.
+	help *js.Object
 	// kinds are the ways the CLI of an agent fails, guides the codes that name one.
 	kinds, guides                          *js.Object
 	credit, remedy, reset, throttle, spent []*js.Regexp
 	windows                                []quotaWindow
+	// resetAt finds the time a gateway says the quota is back.
+	resetAt *js.Regexp
 	// planGate finds a model the plan lacks, refs name the reasons of a refusal.
 	planGate *js.Regexp
 	refs     *js.Object
@@ -46,18 +58,22 @@ var loadStoredErrors = sync.OnceValue(func() storedErrorTables {
 	pattern := func(row any) *js.Regexp {
 		return js.MustRegexp(js.AsString(get(row, "source")), js.Truthy(get(row, "ignoreCase")))
 	}
-	patterns := func(name string) (all []*js.Regexp) {
-		for _, row := range array(get(table, "quota", name)) {
+	compile := func(rows any) (all []*js.Regexp) {
+		for _, row := range array(rows) {
 			all = append(all, pattern(row))
 		}
 		return all
 	}
+	patterns := func(name string) []*js.Regexp { return compile(get(table, "quota", name)) }
 	t := storedErrorTables{
-		agents: array(get(table, "agents")),
-		kinds:  js.AsObject(get(table, "kinds")), guides: js.AsObject(get(table, "guides")),
+		agents: array(get(table, "agents")), help: js.AsObject(get(table, "help")),
+		kinds: js.AsObject(get(table, "kinds")), guides: js.AsObject(get(table, "guides")),
 		credit: patterns("credit"), remedy: patterns("remedy"), reset: patterns("reset"),
-		throttle: patterns("throttle"), spent: patterns("user"),
+		throttle: patterns("throttle"), spent: patterns("user"), resetAt: pattern(get(table, "quota", "resetAt")),
 		planGate: pattern(get(table, "refusals", "planGate")), refs: js.AsObject(get(table, "refusals", "refs")),
+	}
+	for _, row := range array(get(table, "failures")) {
+		t.failures = append(t.failures, cliFailure{js.AsString(get(row, "kind")), compile(get(row, "patterns"))})
 	}
 	for _, row := range array(get(table, "quota", "windows")) {
 		t.windows = append(t.windows, quotaWindow{js.AsString(get(row, "name")), pattern(row)})
@@ -312,20 +328,29 @@ func withAgentFailure(e *js.Object) *js.Object {
 // failure classifies the failure and completes the body the chat explains it
 // with. It returns nil when nothing tells the kind.
 func (t storedErrorTables) failure(e, body *js.Object) (*js.Object, *js.Object) {
-	details, window := js.AsObject(body.Get("details")).Clone(), ""
+	details, limit := js.AsObject(body.Get("details")).Clone(), js.Obj()
+	var help *js.Object
 	kind := js.AsString(details.Get("kind"))
 	if !t.kinds.Has(kind) {
 		kind = js.AsString(body.Get("code"))
 	}
 	if !t.kinds.Has(kind) {
-		var said []string
+		var parts []string
 		for _, part := range []any{e.Get("message"), body.Get("message"), body.Get("error"), body.Get("stderr")} {
 			if text, ok := part.(string); ok {
-				said = append(said, text)
+				parts = append(parts, text)
 			}
 		}
-		if kind, window = t.quota(strings.Join(said, "\n")); kind == "" {
+		said := strings.Join(parts, "\n")
+		if kind, limit = t.quota(said); kind == "" {
 			kind = js.AsString(t.guides.Get(js.AsString(body.Get("code"))))
+		}
+		if kind == "" {
+			kind = t.told(said)
+			help = js.AsObject(get(t.help, kind, js.AsString(body.Get("agentType"))))
+			if help != nil && said != "" {
+				help = help.With("stderr", said)
+			}
 		}
 	}
 	known := js.AsObject(t.kinds.Get(kind))
@@ -336,14 +361,25 @@ func (t storedErrorTables) failure(e, body *js.Object) (*js.Object, *js.Object) 
 	if _, ok := message.(string); !ok {
 		message = e.Get("message")
 	}
-	body = body.With("code", coalesce(guide, body.Get("code"), kind), "details", details.Set("kind", kind), "message", message)
+	body = help.Clone().Assign(body).Assign(js.Obj("code", coalesce(guide, body.Get("code"), kind),
+		"details", details.Set("kind", kind), "message", coalesce(help.Get("message"), message)))
 	if guide == "rate_limit" {
 		body.Set("clearEchoedContent", true)
 	}
-	if window != "" && js.AsObject(body.Get("rateLimitInfo")) == nil {
-		body.Set("rateLimitInfo", js.Obj("rateLimitType", window, "status", "rejected"))
+	if limit.Len() > 0 && js.AsObject(body.Get("rateLimitInfo")) == nil {
+		body.Set("rateLimitInfo", limit.Set("status", "rejected"))
 	}
 	return body, known
+}
+
+// told reads the words of a CLI that name the cause of a failure.
+func (t storedErrorTables) told(text string) string {
+	for _, f := range t.failures {
+		if matchesAny(f.text, text) {
+			return f.kind
+		}
+	}
+	return ""
 }
 
 func matchesAny(patterns []*js.Regexp, text string) bool {
@@ -351,21 +387,26 @@ func matchesAny(patterns []*js.Regexp, text string) bool {
 }
 
 // quota reads the words of a CLI whose user has used up a plan: the kind of the
-// failure, and the time window if the text names it.
-func (t storedErrorTables) quota(text string) (kind, window string) {
+// failure, and what the text tells about the limit.
+func (t storedErrorTables) quota(text string) (kind string, limit *js.Object) {
+	limit = js.Obj()
 	if matchesAny(t.throttle, text) || !matchesAny(t.spent, text) {
-		return "", ""
+		return "", limit
 	}
 	kind = "usage_limit"
 	if matchesAny(t.remedy, text) || matchesAny(t.credit, text) && !matchesAny(t.reset, text) {
 		kind = "credit_limit"
 	}
-	for _, w := range t.windows {
-		if w.text.Test(text) {
-			return kind, w.name
+	if i := slices.IndexFunc(t.windows, func(w quotaWindow) bool { return w.text.Test(text) }); i >= 0 {
+		limit.Set("rateLimitType", t.windows[i].name)
+	}
+	// Credits do not come back with time.
+	if found := t.resetAt.Find(text); kind == "usage_limit" && found != nil {
+		if at := math.Floor(js.ParseDate(found.Groups[1]) / 1000); !math.IsNaN(at) && at != 0 {
+			limit.Set("resetsAt", at)
 		}
 	}
-	return kind, ""
+	return kind, limit
 }
 
 // shownMessage is the message the chat shows for an error, or Undefined. It

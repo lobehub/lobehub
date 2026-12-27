@@ -14,7 +14,117 @@
     "opencode",
     "pi",
     "qoder",
-    "trae"
+    "trae",
+    "deepseek-harness"
+  ],
+  "failures": [
+    {
+      "kind": "auth_required",
+      "patterns": [
+        {
+          "ignoreCase": true,
+          "source": "no API key for provider route"
+        },
+        {
+          "ignoreCase": true,
+          "source": "ACP request failed \\(authenticate\\)"
+        },
+        {
+          "ignoreCase": true,
+          "source": "\\bnot logged in\\b"
+        },
+        {
+          "ignoreCase": true,
+          "source": "missing environment variable:\\W*\\w*(?:KEY|TOKEN)\\b"
+        }
+      ]
+    },
+    {
+      "kind": "model_unavailable",
+      "patterns": [
+        {
+          "ignoreCase": true,
+          "source": "issue with the selected model"
+        },
+        {
+          "ignoreCase": true,
+          "source": "is not supported when using Codex with a ChatGPT account"
+        }
+      ]
+    },
+    {
+      "kind": "resume_thread_not_found",
+      "patterns": [
+        {
+          "ignoreCase": true,
+          "source": "session is not resumable"
+        },
+        {
+          "ignoreCase": true,
+          "source": "--resume requires a valid session id"
+        }
+      ]
+    },
+    {
+      "kind": "cli_not_found",
+      "patterns": [
+        {
+          "ignoreCase": false,
+          "source": "\\bspawn \\S+ ENOENT\\b"
+        }
+      ]
+    },
+    {
+      "kind": "network_drop",
+      "patterns": [
+        {
+          "ignoreCase": true,
+          "source": "ACP request timed out: session\\/new"
+        },
+        {
+          "ignoreCase": false,
+          "source": "getaddrinfo ENOTFOUND"
+        },
+        {
+          "ignoreCase": true,
+          "source": "(?m:^(?:TypeError: )?fetch failed$)"
+        },
+        {
+          "ignoreCase": true,
+          "source": "connection error, send a message to continue retrying"
+        },
+        {
+          "ignoreCase": true,
+          "source": "stream disconnected before completion: Empty response"
+        },
+        {
+          "ignoreCase": false,
+          "source": "\\bECONNREFUSED\\b"
+        },
+        {
+          "ignoreCase": true,
+          "source": "\\bRPC produced no events for \\d+ms"
+        }
+      ]
+    },
+    {
+      "kind": "server_throttle",
+      "patterns": [
+        {
+          "ignoreCase": true,
+          "source": "exceeded retry limit, last status: 429\\b"
+        }
+      ]
+    },
+    {
+      "kind": "cli_crashed",
+      "patterns": [
+        {
+          "ignoreCase": true,
+          "source": "\\bexited unexpectedly \\(code "
+        }
+      ]
+    }
   ],
   "guides": {
     "auth_required": "auth_required",
@@ -22,6 +132,275 @@
     "overloaded": "server_overloaded",
     "rate_limit": "usage_limit",
     "working_directory_not_found": "working_directory_not_found"
+  },
+  "help": {
+    "auth_required": {
+      "antigravity": {
+        "agentType": "antigravity",
+        "code": "auth_required",
+        "command": "agy",
+        "docsUrl": "https://antigravity.google/docs/cli/install/",
+        "message": "Antigravity could not authenticate. Run `agy` and sign in, then retry."
+      },
+      "amp": {
+        "agentType": "amp",
+        "code": "auth_required",
+        "command": "amp",
+        "docsUrl": "https://ampcode.com/manual",
+        "message": "Amp could not authenticate. Run `amp login` or configure AMP_API_KEY, then retry."
+      },
+      "claude-code": {
+        "agentType": "claude-code",
+        "code": "auth_required",
+        "command": "claude",
+        "docsUrl": "https://docs.anthropic.com/en/docs/claude-code/setup",
+        "message": "Claude Code could not authenticate. Sign in again or refresh its credentials, then retry."
+      },
+      "codebuddy": {
+        "agentType": "codebuddy",
+        "code": "auth_required",
+        "command": "codebuddy",
+        "docsUrl": "https://www.codebuddy.ai/docs/cli/installation",
+        "message": "CodeBuddy could not authenticate. Run `codebuddy`, use `/login`, then retry."
+      },
+      "codex": {
+        "agentType": "codex",
+        "code": "auth_required",
+        "command": "codex",
+        "docsUrl": "https://github.com/openai/codex#installing-and-running-codex-cli",
+        "message": "Codex could not authenticate. Sign in again or refresh its credentials, then retry."
+      },
+      "copilot": {
+        "agentType": "copilot",
+        "code": "auth_required",
+        "command": "copilot",
+        "docsUrl": "https://docs.github.com/en/copilot/how-tos/copilot-cli",
+        "message": "GitHub Copilot CLI could not authenticate. Run `copilot login` in your terminal, then retry."
+      },
+      "cursor": {
+        "agentType": "cursor",
+        "code": "auth_required",
+        "command": "agent",
+        "docsUrl": "https://cursor.com/docs/cli/installation",
+        "message": "Cursor could not authenticate. Run `agent login`, then retry."
+      },
+      "droid": {
+        "agentType": "droid",
+        "code": "auth_required",
+        "command": "droid",
+        "docsUrl": "https://docs.factory.ai/cli/getting-started/quickstart",
+        "message": "Factory Droid could not authenticate. Run `droid` to sign in or configure FACTORY_API_KEY, then retry."
+      },
+      "devin": {
+        "agentType": "devin",
+        "code": "auth_required",
+        "command": "devin",
+        "docsUrl": "https://docs.devin.ai/cli/enterprise/devin-auth",
+        "message": "Devin could not authenticate. Run `devin auth login`, then retry."
+      },
+      "grok-build": {
+        "agentType": "grok-build",
+        "code": "auth_required",
+        "command": "grok",
+        "docsUrl": "https://docs.x.ai/build/overview",
+        "message": "Grok Build could not authenticate. Run `grok login`, then retry."
+      },
+      "kimi-code": {
+        "agentType": "kimi-code",
+        "code": "auth_required",
+        "command": "kimi",
+        "docsUrl": "https://moonshotai.github.io/kimi-code/en/",
+        "message": "Kimi Code could not authenticate. Run `kimi`, use `/login`, then retry."
+      },
+      "opencode": {
+        "agentType": "opencode",
+        "code": "auth_required",
+        "command": "opencode",
+        "docsUrl": "https://opencode.ai/docs",
+        "message": "OpenCode could not authenticate. Sign in again or refresh its credentials, then retry."
+      },
+      "pi": {
+        "agentType": "pi",
+        "code": "auth_required",
+        "command": "pi",
+        "docsUrl": "https://github.com/earendil-works/pi",
+        "message": "Pi could not authenticate. Run `pi`, use `/login`, then retry."
+      },
+      "qoder": {
+        "agentType": "qoder",
+        "code": "auth_required",
+        "command": "qodercli",
+        "docsUrl": "https://docs.qoder.com/cli/authentication",
+        "message": "Qoder could not authenticate. Run `qoder login` or `qodercli login`, then retry."
+      },
+      "trae": {
+        "agentType": "trae",
+        "code": "auth_required",
+        "command": "traecli",
+        "docsUrl": "https://docs.volcengine.com/docs/86677/2387326?lang=zh",
+        "message": "TRAE CLI could not authenticate. Sign in through TRAE Enterprise, then retry."
+      }
+    },
+    "cli_not_found": {
+      "antigravity": {
+        "agentType": "antigravity",
+        "code": "cli_not_found",
+        "command": "agy",
+        "docsUrl": "https://antigravity.google/docs/cli/install/",
+        "installCommands": [
+          "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+        ],
+        "message": "Antigravity CLI was not found. Install it and make sure `agy` can be executed."
+      },
+      "amp": {
+        "agentType": "amp",
+        "code": "cli_not_found",
+        "command": "amp",
+        "docsUrl": "https://ampcode.com/manual",
+        "installCommands": [
+          "curl -fsSL https://ampcode.com/install.sh | bash",
+          "brew install ampcode/tap/ampcode"
+        ],
+        "message": "Amp CLI was not found. Install it and make sure `amp` can be executed."
+      },
+      "claude-code": {
+        "agentType": "claude-code",
+        "code": "cli_not_found",
+        "command": "claude",
+        "docsUrl": "https://docs.anthropic.com/en/docs/claude-code/setup",
+        "installCommands": [
+          "curl -fsSL https://claude.ai/install.sh | bash",
+          "brew install --cask claude-code"
+        ],
+        "message": "Claude Code CLI was not found. Install it and make sure `claude` can be executed."
+      },
+      "codebuddy": {
+        "agentType": "codebuddy",
+        "code": "cli_not_found",
+        "command": "codebuddy",
+        "docsUrl": "https://www.codebuddy.ai/docs/cli/installation",
+        "installCommands": [
+          "npm install -g @tencent-ai/codebuddy-code",
+          "brew install Tencent-CodeBuddy/tap/codebuddy-code"
+        ],
+        "message": "CodeBuddy CLI was not found. Install it and make sure `codebuddy` can be executed."
+      },
+      "codex": {
+        "agentType": "codex",
+        "code": "cli_not_found",
+        "command": "codex",
+        "docsUrl": "https://github.com/openai/codex#installing-and-running-codex-cli",
+        "installCommands": [
+          "npm install -g @openai/codex",
+          "brew install --cask codex"
+        ],
+        "message": "Codex CLI was not found. Install it and make sure `codex` can be executed."
+      },
+      "copilot": {
+        "agentType": "copilot",
+        "code": "cli_not_found",
+        "command": "copilot",
+        "docsUrl": "https://docs.github.com/en/copilot/how-tos/copilot-cli",
+        "installCommands": [
+          "curl -fsSL https://gh.io/copilot-install | bash",
+          "npm install -g @github/copilot"
+        ],
+        "message": "GitHub Copilot CLI was not found. Install it and make sure `copilot` can be executed."
+      },
+      "cursor": {
+        "agentType": "cursor",
+        "code": "cli_not_found",
+        "command": "agent",
+        "docsUrl": "https://cursor.com/docs/cli/installation",
+        "installCommands": [
+          "curl https://cursor.com/install -fsS | bash"
+        ],
+        "message": "Cursor CLI was not found. Install it and make sure `agent` can be executed."
+      },
+      "droid": {
+        "agentType": "droid",
+        "code": "cli_not_found",
+        "command": "droid",
+        "docsUrl": "https://docs.factory.ai/cli/getting-started/quickstart",
+        "installCommands": [
+          "curl -fsSL https://app.factory.ai/cli | sh",
+          "irm https://app.factory.ai/cli/windows | iex"
+        ],
+        "message": "Factory Droid CLI was not found. Install it and make sure `droid` can be executed."
+      },
+      "devin": {
+        "agentType": "devin",
+        "code": "cli_not_found",
+        "command": "devin",
+        "docsUrl": "https://docs.devin.ai/cli",
+        "installCommands": [
+          "curl -fsSL https://cli.devin.ai/install.sh | bash",
+          "irm https://static.devin.ai/cli/setup.ps1 | iex"
+        ],
+        "message": "Devin CLI was not found. Install it and make sure `devin` can be executed."
+      },
+      "grok-build": {
+        "agentType": "grok-build",
+        "code": "cli_not_found",
+        "command": "grok",
+        "docsUrl": "https://docs.x.ai/build/overview",
+        "installCommands": [
+          "curl -fsSL https://x.ai/cli/install.sh | bash",
+          "irm https://x.ai/cli/install.ps1 | iex"
+        ],
+        "message": "Grok Build CLI was not found. Install it and make sure `grok` can be executed."
+      },
+      "kimi-code": {
+        "agentType": "kimi-code",
+        "code": "cli_not_found",
+        "command": "kimi",
+        "docsUrl": "https://moonshotai.github.io/kimi-code/en/",
+        "installCommands": [
+          "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash",
+          "irm https://code.kimi.com/kimi-code/install.ps1 | iex"
+        ],
+        "message": "Kimi Code CLI was not found. Install it and make sure `kimi` can be executed."
+      },
+      "opencode": {
+        "agentType": "opencode",
+        "code": "cli_not_found",
+        "command": "opencode",
+        "docsUrl": "https://opencode.ai/docs",
+        "installCommands": [
+          "curl -fsSL https://opencode.ai/install | bash"
+        ],
+        "message": "OpenCode CLI was not found. Install it and make sure `opencode` can be executed."
+      },
+      "pi": {
+        "agentType": "pi",
+        "code": "cli_not_found",
+        "command": "pi",
+        "docsUrl": "https://github.com/earendil-works/pi",
+        "installCommands": [
+          "npm install -g @earendil-works/pi-coding-agent"
+        ],
+        "message": "Pi CLI was not found. Install it and make sure `pi` can be executed."
+      },
+      "qoder": {
+        "agentType": "qoder",
+        "code": "cli_not_found",
+        "command": "qodercli",
+        "docsUrl": "https://docs.qoder.com/cli/installation",
+        "installCommands": [
+          "curl -fsSL https://qoder.com/install | bash",
+          "npm install -g @qoder-ai/qodercli"
+        ],
+        "message": "Qoder CLI was not found. Install it and make sure `qodercli` can be executed."
+      },
+      "trae": {
+        "agentType": "trae",
+        "code": "cli_not_found",
+        "command": "traecli",
+        "docsUrl": "https://docs.volcengine.com/docs/86677/2387326?lang=zh",
+        "installCommands": [],
+        "message": "TRAE CLI was not found. Install it and make sure `traecli` can be executed."
+      }
+    }
   },
   "kinds": {
     "auth_required": {
@@ -200,6 +579,18 @@
         "severity": "warning"
       }
     },
+    "cli_crashed": {
+      "spec": {
+        "attribution": "harness",
+        "category": "environment",
+        "countAsFailure": true,
+        "errorRef": "H8003",
+        "isFallback": false,
+        "numericId": 8003,
+        "retryable": false,
+        "severity": "error"
+      }
+    },
     "model_unavailable": {
       "spec": {
         "attribution": "provider",
@@ -233,6 +624,22 @@
       },
       {
         "ignoreCase": true,
+        "source": "credit balance is too low"
+      },
+      {
+        "ignoreCase": true,
+        "source": "balance cannot cover this request"
+      },
+      {
+        "ignoreCase": true,
+        "source": "insufficient balance"
+      },
+      {
+        "ignoreCase": false,
+        "source": "预扣费额度失败"
+      },
+      {
+        "ignoreCase": true,
         "source": "\\/usage-credits\\b"
       }
     ],
@@ -242,6 +649,10 @@
         "source": "\\/usage-credits\\b"
       }
     ],
+    "resetAt": {
+      "ignoreCase": true,
+      "source": "\\bresets?\\s+(?:at\\s+)?(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?(?:Z|[+-]\\d{2}:?\\d{2}))"
+    },
     "reset": [
       {
         "ignoreCase": true,
@@ -282,6 +693,22 @@
       {
         "ignoreCase": true,
         "source": "you'?ve reached your .{0,40}\\blimit\\b"
+      },
+      {
+        "ignoreCase": true,
+        "source": "credit balance is too low"
+      },
+      {
+        "ignoreCase": true,
+        "source": "balance cannot cover this request"
+      },
+      {
+        "ignoreCase": true,
+        "source": "insufficient balance"
+      },
+      {
+        "ignoreCase": false,
+        "source": "预扣费额度失败"
       },
       {
         "ignoreCase": true,

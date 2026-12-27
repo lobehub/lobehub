@@ -22,18 +22,24 @@ write('error_codes.json', {
   })),
 });
 
-const QUOTA = ['CLI_CREDIT_LIMIT_PATTERNS', 'CLI_CREDIT_REMEDY_PATTERNS', 'CLI_QUOTA_RESET_PATTERNS', 'CLI_RATE_LIMIT_TYPE_PATTERNS', 'CLI_SERVER_THROTTLE_PATTERNS', 'CLI_USER_RATE_LIMIT_PATTERNS'];
+const QUOTA = ['CLI_CREDIT_LIMIT_PATTERNS', 'CLI_CREDIT_REMEDY_PATTERNS', 'CLI_QUOTA_ISO_RESET_PATTERN', 'CLI_QUOTA_RESET_PATTERNS', 'CLI_RATE_LIMIT_TYPE_PATTERNS', 'CLI_SERVER_THROTTLE_PATTERNS', 'CLI_USER_RATE_LIMIT_PATTERNS'];
 const quota = loadInternals('packages/heterogeneous-agents/src/errors/cliQuota.ts', QUOTA);
+const { CLI_FAILURE_TEXT } = loadInternals('packages/heterogeneous-agents/src/errors/cliFailureText.ts', ['CLI_FAILURE_TEXT']);
 const { GUIDE_KINDS } = loadInternals('packages/heterogeneous-agents/src/errors/messageError.ts', ['GUIDE_KINDS']);
+const cli = load('packages/heterogeneous-agents/src/config.ts');
 const { formatHeteroErrorId, HETERO_ERROR_SPECS } = load('packages/heterogeneous-agents/src/errors/specs.ts');
 const pattern = ({ flags, source }: RegExp) => {
-  if (!/^i?$/.test(flags)) throw new Error(`agent/js has no flags ${flags}`);
-  return { ignoreCase: flags === 'i', source };
+  if (!/^i?m?$/.test(flags)) throw new Error(`agent/js has no flags ${flags}`);
+  return { ignoreCase: flags.includes('i'), source: flags.includes('m') ? `(?m:${source})` : source };
 };
 const { formatErrorRef, getErrorCodeSpec, PLAN_GATE_PATTERN } = load('packages/model-runtime/src/errors/index.ts');
 write('stored_error.json', {
-  agents: load('packages/types/src/index.ts').LOCAL_HETEROGENEOUS_AGENT_TYPES,
+  agents: [...cli.LOCAL_HETEROGENEOUS_AGENT_TYPES, ...cli.LOCAL_RUNTIME_HETEROGENEOUS_AGENT_CONFIGS.map(({ type }: any) => type)],
+  failures: CLI_FAILURE_TEXT.map(({ kind, patterns }: any) => ({ kind, patterns: patterns.map(pattern) })),
   guides: GUIDE_KINDS,
+  // What the card of a failure the text told offers: how to sign in or to install.
+  help: Object.fromEntries([['auth_required', cli.buildHeterogeneousAgentAuthRequiredError], ['cli_not_found', cli.buildHeterogeneousAgentCliNotFoundError]].map(([kind, build]: any) =>
+    [kind, Object.fromEntries(cli.LOCAL_HETEROGENEOUS_AGENT_TYPES.map((agentType: string) => [agentType, build({ agentType })]))])),
   kinds: Object.fromEntries(Object.entries(HETERO_ERROR_SPECS).map(([kind, spec]: any) => {
     const { attribution, category, countAsFailure, guideCode, isFallback = false, numericId, retryable, severity } = spec;
     return [kind, { guideCode, spec: { attribution, category, countAsFailure, errorRef: formatHeteroErrorId(kind), isFallback, numericId, retryable, severity } }];
@@ -41,6 +47,7 @@ write('stored_error.json', {
   quota: {
     credit: quota.CLI_CREDIT_LIMIT_PATTERNS.map(pattern),
     remedy: quota.CLI_CREDIT_REMEDY_PATTERNS.map(pattern),
+    resetAt: pattern(quota.CLI_QUOTA_ISO_RESET_PATTERN),
     reset: quota.CLI_QUOTA_RESET_PATTERNS.map(pattern),
     throttle: quota.CLI_SERVER_THROTTLE_PATTERNS.map(pattern),
     user: quota.CLI_USER_RATE_LIMIT_PATTERNS.map(pattern),
