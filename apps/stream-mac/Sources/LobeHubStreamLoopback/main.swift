@@ -2,9 +2,11 @@ import Foundation
 import StreamProtocol
 import StreamPublisher
 
-// Test tool for the interop test (apps/desktop .../native/__tests__/publisherInterop.integration.test.ts):
-// a Swift PublisherSession whose signaling is JSON lines on stdin/stdout. It publishes a synthetic
-// VideoToolbox picture and reports what reaches it as {"event": …} lines.
+// Test tool for the interop tests in apps/desktop .../native/__tests__: a Swift PublisherSession whose
+// signaling is JSON lines on stdin/stdout, reporting what reaches it as {"event": …} lines.
+//   (no flag)   publishes a synthetic VideoToolbox picture (publisherInterop.integration.test.ts)
+//   --desktop   runs the real DesktopPublisher on this Mac's screen, with input recorded instead of
+//               injected (desktopPublisher.integration.test.ts)
 
 let output = NSLock()
 func emit(_ object: [String: Any]) {
@@ -15,69 +17,25 @@ func emit(_ object: [String: Any]) {
   }
 }
 
-final class State: @unchecked Sendable {
-  let lock = NSLock()
-  var encoder: SyntheticEncoder?
-  var forceKeyframe = true
-  var reportedStats = false
-}
+let environment = ProcessInfo.processInfo.environment
+if let level = environment["LOBEHUB_RTC_LOG"].flatMap(Int32.init) { PublisherSession.log(level: level) }
 
-let state = State()
-if let level = ProcessInfo.processInfo.environment["LOBEHUB_RTC_LOG"].flatMap(Int32.init) { PublisherSession.log(level: level) }
 // LOBEHUB_BIND_ADDRESS=127.0.0.1 keeps ICE on loopback, which the Application Firewall leaves alone.
-guard let session = PublisherSession(iceServers: [], bindAddress: ProcessInfo.processInfo.environment["LOBEHUB_BIND_ADDRESS"]) else {
+guard let session = PublisherSession(iceServers: [], bindAddress: environment["LOBEHUB_BIND_ADDRESS"]) else {
   FileHandle.standardError.write(Data("publisher session failed: \(PublisherSession.lastError)\n".utf8))
   exit(1)
 }
-
-func makeEncoder(_ codec: VideoCodec) -> SyntheticEncoder? {
-  SyntheticEncoder(codec: codec) { frame in
-    session.sendVideo(frame.data, codec: codec, paramSets: frame.key ? frame.paramSets : [], captureUs: frame.captureUs)
-  }
-}
-
-func select(_ codec: VideoCodec) {
-  session.useCodec(codec)
-  state.lock.withLock {
-    state.encoder = makeEncoder(codec)
-    state.forceKeyframe = true
-  }
-  let encoder = state.lock.withLock { state.encoder }
-  if let encoder {
-    session.sendControl(.selected(.init(codec: codec == .h264 ? .h264 : .hevc, height: encoder.height,
-                                        source: .display, width: encoder.width)))
-  }
-}
-
 session.onLocalDescription = { sdp, type in emit(["signal": ["kind": "description", "sdp": sdp, "type": type]]) }
 session.onLocalCandidate = { candidate, mid in emit(["signal": ["candidate": candidate, "kind": "candidate", "mid": mid]]) }
 session.onState = { state in emit(["event": ["state": state, "type": "state"]]) }
-session.onKeyframeRequest = {
-  state.lock.withLock { state.forceKeyframe = true }
-  emit(["event": ["type": "keyframe-request"]])
-}
-session.onControl = { message in
-  if case let .hello(hello) = message { emit(["event": ["type": "hello", "viewerName": hello.viewerName]]) }
-}
-session.onInput = { message in emit(["event": ["s": message.sequence, "t": message.kind, "type": "input"]]) }
-session.onStats = { _ in
-  let first = state.lock.withLock { () -> Bool in defer { state.reportedStats = true }; return !state.reportedStats }
-  if first { emit(["event": ["type": "stats"]]) }
-}
 
-select(.h264)
+let onCommand: ([String: Any]) -> Void
+if CommandLine.arguments.contains("--desktop") {
+  onCommand = runDesktop(session)
+} else {
+  onCommand = runSynthetic(session)
+}
 session.start()
-
-let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "frames"))
-timer.schedule(deadline: .now(), repeating: .milliseconds(33))
-timer.setEventHandler {
-  let (encoder, key) = state.lock.withLock { () -> (SyntheticEncoder?, Bool) in
-    defer { state.forceKeyframe = false }
-    return (state.encoder, state.forceKeyframe)
-  }
-  encoder?.encode(forceKeyframe: key)
-}
-timer.resume()
 
 Thread.detachNewThread {
   while let line = readLine() {
@@ -89,9 +47,7 @@ Thread.detachNewThread {
         session.addRemoteCandidate(candidate, mid: mid)
       }
     }
-    if let command = object["command"] as? [String: Any], command["type"] as? String == "codec" {
-      select(command["codec"] as? String == "h265" ? .h265 : .h264)
-    }
+    if let command = object["command"] as? [String: Any] { onCommand(command) }
   }
   // The test hung up.
   session.close()

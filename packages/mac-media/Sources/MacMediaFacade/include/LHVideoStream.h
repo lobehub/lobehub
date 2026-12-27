@@ -74,12 +74,33 @@ typedef NS_ENUM(NSInteger, LHVideoCodec) {
 @end
 
 @interface LHWindows : NSObject
-/** Front to back; empty with an error when they cannot be listed (no Screen Recording). */
-+ (NSArray<LHWindowInfo *> *)listWithError:(NSError **)error;
+/** Front to back; nil with an error when they cannot be listed (no Screen Recording). */
++ (nullable NSArray<LHWindowInfo *> *)listWithError:(NSError **)error NS_SWIFT_NAME(list());
 /** Where the window is now; NO once it is gone. */
-+ (BOOL)frameOfWindow:(uint32_t)windowId frame:(CGRect *)frame title:(NSString *_Nullable *_Nullable)title;
++ (BOOL)frameOfWindow:(uint32_t)windowId
+                frame:(CGRect *)frame
+                title:(NSString *_Nullable *_Nullable)title NS_SWIFT_NAME(frameOfWindow(_:frame:title:));
 /** Brings the window and its app to the front. Needs Accessibility. */
-+ (BOOL)focusWindow:(uint32_t)windowId;
++ (BOOL)focusWindow:(uint32_t)windowId NS_SWIFT_NAME(focusWindow(_:));
+@end
+
+/**
+ * Mouse and keyboard into this Mac's session, as from hardware (CGEventPost). Points are 0..1 of
+ * the main display, or global points once made with global = YES. Whatever is still held is
+ * released on close. Needs Accessibility; without it the system drops the events.
+ */
+@interface LHDisplayInput : NSObject
+@property(class, nonatomic, readonly) BOOL hasAccessibilityAccess;
++ (BOOL)requestAccessibilityAccess;
+- (instancetype)initWithGlobalPoints:(BOOL)global NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
+- (void)moveToX:(double)x y:(double)y;
+/** button: 0 left, 1 right, 2 middle. */
+- (void)button:(NSInteger)button down:(BOOL)down x:(double)x y:(double)y;
+- (void)wheelDx:(double)dx dy:(double)dy x:(double)x y:(double)y;
+/** A macOS virtual key code (kVK_*). */
+- (void)key:(uint16_t)keyCode down:(BOOL)down;
+- (void)close;
 @end
 
 NS_ASSUME_NONNULL_END

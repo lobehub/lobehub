@@ -46,6 +46,7 @@ public struct WindowEntry: Codable, Equatable, Sendable, Validated {
   public var app: String
   public var id: Int
   public var title: String
+  public init(app: String, id: Int, title: String) { self.app = app; self.id = id; self.title = title }
   var isValid: Bool { app.within(200) && id > 0 && title.within(500) }
 }
 
@@ -113,6 +114,9 @@ public struct StreamQuality: Codable, Equatable, Sendable, Validated {
   public var maxShortSide: Int?
   /// Pixels per point: 1 or 2.
   public var scale: Int?
+  public init(maxBitrate: Int? = nil, maxShortSide: Int? = nil, scale: Int? = nil) {
+    self.maxBitrate = maxBitrate; self.maxShortSide = maxShortSide; self.scale = scale
+  }
   var isValid: Bool {
     (maxBitrate.map { (100_000...200_000_000).contains($0) } ?? true)
       && (maxShortSide.map { (240...4320).contains($0) } ?? true)

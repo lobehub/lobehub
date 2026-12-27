@@ -111,6 +111,14 @@ public final class PublisherSession: @unchecked Sendable {
 
   public func setPacing(bitsPerSecond: Double) { withPeer { lsp_set_pacing($0, bitsPerSecond) } }
 
+  /// The kind of path ICE settled on, once it has.
+  public var link: StreamLink? {
+    var local = [CChar](repeating: 0, count: 256)
+    var remote = [CChar](repeating: 0, count: 256)
+    let known = withPeer { lsp_selected_pair($0, &local, local.count, &remote, remote.count) == 0 } ?? false
+    return known ? LinkClass.classify(local: String(cString: local), remote: String(cString: remote)) : nil
+  }
+
   public var videoOpen: Bool { withPeer { lsp_video_open($0) } ?? false }
 
   public var controlOpen: Bool { withPeer { lsp_channel_open($0, LSP_CHANNEL_CONTROL) } ?? false }

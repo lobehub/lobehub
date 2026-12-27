@@ -2,6 +2,7 @@
 
 #include <memory>
 
+#import "DisplayInput.h"
 #import "DisplaySource.h"
 #import "VideoEncoder.h"
 #import "WindowList.h"
@@ -100,6 +101,34 @@ static NSData *ToData(const std::vector<uint8_t> &bytes) { return [NSData dataWi
 }
 @end
 
+@implementation LHDisplayInput {
+  std::unique_ptr<DisplayInput> _input;
+}
++ (BOOL)hasAccessibilityAccess { return DisplayInput::HasAccessibilityAccess(); }
++ (BOOL)requestAccessibilityAccess { return DisplayInput::RequestAccessibilityAccess(); }
+- (instancetype)initWithGlobalPoints:(BOOL)global {
+  if ((self = [super init])) {
+    _input = std::make_unique<DisplayInput>();
+    if (global) _input->UseGlobalPoints();
+  }
+  return self;
+}
+- (void)dealloc { [self close]; }
+- (void)moveToX:(double)x y:(double)y { if (_input) _input->MouseMove(x, y); }
+- (void)button:(NSInteger)button down:(BOOL)down x:(double)x y:(double)y {
+  if (!_input) return;
+  MouseButton which = button == 1 ? MouseButton::Right : button == 2 ? MouseButton::Middle : MouseButton::Left;
+  _input->MouseButtonEvent(which, down, x, y);
+}
+- (void)wheelDx:(double)dx dy:(double)dy x:(double)x y:(double)y { if (_input) _input->Wheel(dx, dy, x, y); }
+- (void)key:(uint16_t)keyCode down:(BOOL)down { if (_input) _input->Key(keyCode, down); }
+- (void)close {
+  if (!_input) return;
+  _input->Close();
+  _input.reset();
+}
+@end
+
 @implementation LHDisplay
 + (CGRect)mainFrame {
   DisplayInfo info = MainDisplayInfo();
@@ -135,7 +164,10 @@ static NSData *ToData(const std::vector<uint8_t> &bytes) { return [NSData dataWi
 + (NSArray<LHWindowInfo *> *)listWithError:(NSError **)error {
   std::string message;
   std::vector<WindowInfo> windows = ListWindows(&message);
-  if (!message.empty() && error) *error = MakeError(message);
+  if (!message.empty()) {
+    if (error) *error = MakeError(message);
+    return nil;
+  }
   NSMutableArray<LHWindowInfo *> *out = [NSMutableArray arrayWithCapacity:windows.size()];
   for (const auto &window : windows) [out addObject:[[LHWindowInfo alloc] initWithInfo:window]];
   return out;

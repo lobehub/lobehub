@@ -27,6 +27,7 @@ public enum ControlMessage: Equatable, Sendable {
     public struct Display: Codable, Equatable, Sendable {
       public var available: Bool
       public var reason: String?
+      public init(available: Bool, reason: String? = nil) { self.available = available; self.reason = reason }
     }
     public var android: [AndroidEntry]?
     public var androidUnavailableReason: String?
@@ -35,6 +36,11 @@ public enum ControlMessage: Equatable, Sendable {
     public var scale: Bool?
     public var simulators: [SimulatorEntry]
     public var simulatorsUnavailableReason: String?
+    public init(display: Display, simulators: [SimulatorEntry], simulatorsUnavailableReason: String? = nil,
+                quality: Bool? = true, scale: Bool? = true) {
+      self.display = display; self.simulators = simulators
+      self.simulatorsUnavailableReason = simulatorsUnavailableReason; self.quality = quality; self.scale = scale
+    }
   }
   public struct Selected: Codable, Equatable, Sendable {
     public enum Codec: String, Codable, Sendable { case h264, hevc }
@@ -50,22 +56,29 @@ public enum ControlMessage: Equatable, Sendable {
     public var body: DeviceBody
     public var udid: String
   }
-  public struct WindowTitle: Codable, Equatable, Sendable { public var window: WindowEntry }
-  public struct Windows: Codable, Equatable, Sendable { public var windows: [WindowEntry] }
+  public struct WindowTitle: Codable, Equatable, Sendable { public var window: WindowEntry
+    public init(window: WindowEntry) { self.window = window } }
+  public struct Windows: Codable, Equatable, Sendable { public var windows: [WindowEntry]
+    public init(windows: [WindowEntry]) { self.windows = windows } }
   public struct EncoderReport: Codable, Equatable, Sendable {
     public var bitrate: Int
     public var link: StreamLink?
+    public init(bitrate: Int, link: StreamLink?) { self.bitrate = bitrate; self.link = link }
   }
   public struct Consent: Codable, Equatable, Sendable {
     public enum State: String, Codable, Sendable { case pending, granted, denied }
     public var state: State
+    public init(state: State) { self.state = state }
   }
   public struct BootProgress: Codable, Equatable, Sendable {
     public enum State: String, Codable, Sendable { case booting, booted, failed }
     public var state: State
     public var udid: String
   }
-  public struct UnattendedCredential: Codable, Equatable, Sendable { public var credential: String }
+  public struct UnattendedCredential: Codable, Equatable, Sendable {
+    public var credential: String
+    public init(credential: String) { self.credential = credential }
+  }
   public struct ScreenLock: Codable, Equatable, Sendable { public var locked: Bool }
   public struct Cursor: Codable, Equatable, Sendable {
     public var height, hotX, hotY: Double
@@ -81,7 +94,8 @@ public enum ControlMessage: Equatable, Sendable {
     }
     public var outcome: Outcome
   }
-  public struct ErrorMessage: Codable, Equatable, Sendable { public var code, message: String }
+  public struct ErrorMessage: Codable, Equatable, Sendable { public var code, message: String
+    public init(code: String, message: String) { self.code = code; self.message = message } }
 
   case dropHover(DropHover)
   case dropTarget(DropTarget)
