@@ -127,7 +127,6 @@ const staticModelMap: ModelsMap = {
   akashchat,
   antgroup,
   anthropic,
-  api429,
   azure,
   azureai,
   baichuan,
@@ -212,6 +211,8 @@ const staticModelMap: ModelsMap = {
   zenmux,
   zeroone,
   zhipu,
+  // Keep gateway/reseller catalogs after native provider cards so fallback lookups prefer native limits and pricing.
+  api429,
 };
 
 export const LOBE_DEFAULT_MODEL_LIST = buildDefaultModelList(staticModelMap);
