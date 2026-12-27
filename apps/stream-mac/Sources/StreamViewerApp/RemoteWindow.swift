@@ -1,17 +1,26 @@
 import AppKit
+import MacMediaFacade
 import StreamLink
 import StreamProtocol
+import StreamPublisher
 
-/// One remote Mac in a window: opens it through the helper, says hello, streams its desktop, and
-/// shows the connection state over the picture until frames arrive.
+/// One remote Mac in a window: opens it through the helper, says hello, streams its desktop or one
+/// of its windows, and carries keys (system shortcuts included), clipboard, dropped files, sound and
+/// unlocking. Connection state shows over the picture until frames arrive.
 public final class RemoteWindow: NSObject, NSWindowDelegate {
   public let window: NSWindow
   public let view: RemoteView
+  public let session: RemoteSession
   private let status = NSTextField(labelWithString: "")
+  private let toast = NSTextField(labelWithString: "")
+  private let controls = RemoteControls()
+  private let keys = LHKeyCapture()
   private let link: ViewerLinkClient
   private let deviceId: String
   private let relayOnly: Bool
   private var framesShown = 0
+  private var keyUpMonitor: Any?
+  private var unlockShown = false
   public private(set) var state = "opening"
   public var onEnded: ((String?) -> Void)?
 
@@ -19,6 +28,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     self.link = link
     self.deviceId = deviceId
     self.relayOnly = relayOnly
+    session = RemoteSession(link: link)
     view = RemoteView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800))
     window = NSWindow(contentRect: view.frame, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
     super.init()
@@ -26,18 +36,21 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     window.contentView = view
     window.delegate = self
     window.contentAspectRatio = NSSize(width: 16, height: 10)
+    window.addTitlebarAccessoryViewController(controls.accessory)
     window.center()
-    status.textColor = .white
-    status.font = .systemFont(ofSize: 15, weight: .medium)
-    status.alignment = .center
-    status.translatesAutoresizingMaskIntoConstraints = false
-    view.addSubview(status)
-    NSLayoutConstraint.activate([
-      status.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-      status.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-    ])
-    view.onInput = { [link] in link.send($0) }
+    for (label, size, anchor) in [(status, 15.0, view.centerYAnchor), (toast, 13.0, view.bottomAnchor)] {
+      label.textColor = .white
+      label.font = .systemFont(ofSize: size, weight: .medium)
+      label.alignment = .center
+      label.translatesAutoresizingMaskIntoConstraints = false
+      view.addSubview(label)
+      label.centerXAnchor.constraint(equalTo: view.centerXAnchor).isActive = true
+      (label === toast ? label.bottomAnchor.constraint(equalTo: anchor, constant: -16) : label.centerYAnchor.constraint(equalTo: anchor)).isActive = true
+    }
+    toast.isHidden = true
+    view.onInput = { [session] in session.input($0) }
     view.onNeedKeyframe = { [link] in link.requestKeyframe() }
+    view.onDropFiles = { [session] urls, point in session.drop(urls, x: point.x, y: point.y) }
     wire()
   }
 
@@ -46,6 +59,13 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     window.makeFirstResponder(view)
     setStatus(String(localized: "Connecting…"))
     link.open(deviceId: deviceId, relayOnly: relayOnly)
+    // AppKit sends no key up for a key pressed with ⌘ held; without it the key would stay down there.
+    keyUpMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyUp) { [weak self] event in
+      guard let self, event.window === self.window, self.window.firstResponder === self.view,
+            event.modifierFlags.contains(.command) else { return event }
+      self.view.forwardKeyUp(event)
+      return nil
+    }
   }
 
   private func wire() {
@@ -61,33 +81,105 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       }
     }
     link.onClose = { [weak self] in DispatchQueue.main.async { self?.stateChanged("ended", "helper_gone") } }
+    controls.onSelect = { [weak self] source in self?.send(["type": "select", "source": Self.json(source)]) }
+    controls.onListWindows = { [weak self] in self?.send(["type": "list-windows"]) }
+    controls.onQuality = { [weak self] quality in self?.send(["type": "quality"].merging(Self.json(quality)) { a, _ in a }) }
+    controls.onSound = { [weak self] on in
+      self?.session.setSound(on)
+      self?.send(["type": "audio", "enabled": on])
+    }
+    session.onFileUpdate = { [weak self] update in self?.fileUpdated(update) }
+    session.onClipboardFailed = { [weak self] reason, message in self?.clipboardFailed(reason, message) }
+    session.onPasteDropped = { [weak self] in self?.showToast(String(localized: "The clipboard did not reach the other Mac in time, so nothing was pasted.")) }
+  }
+
+  private func send(_ json: [String: Any]) {
+    guard let data = try? JSONSerialization.data(withJSONObject: json), let message = StreamProtocol.parseControl(data) else { return }
+    link.send(message)
   }
 
   private func hello() {
     let size = window.contentView?.bounds.size ?? .zero
     let scale = window.backingScaleFactor
-    let json: [String: Any] = [
+    send([
       "type": "hello", "protocol": 1, "viewerName": Host.current().localizedName ?? "Mac",
       "decoders": ["h264": true, "hevc": true],
       "viewport": ["width": Int(size.width * scale), "height": Int(size.height * scale)],
-    ]
-    if let data = try? JSONSerialization.data(withJSONObject: json), let message = StreamProtocol.parseControl(data) { link.send(message) }
+    ])
   }
 
   private func control(_ message: ControlMessage) {
     switch message {
-    case .sources:
-      if let data = try? JSONSerialization.data(withJSONObject: ["type": "select", "source": ["kind": "display"]]),
-         let select = StreamProtocol.parseControl(data) { link.send(select) }
+    case .sources: send(["type": "select", "source": ["kind": "display"]])
     case let .selected(selected):
       if selected.width > 0, selected.height > 0 {
         window.contentAspectRatio = NSSize(width: selected.width, height: selected.height)
       }
+      controls.show(selected: selected.source)
+    case let .windows(list): controls.show(windows: list.windows)
+    case let .windowTitle(title): window.subtitle = title.window.title.isEmpty ? title.window.app : title.window.title
     case let .consent(consent):
       if consent.state == .pending { setStatus(String(localized: "Waiting for the person at the other Mac to allow it…")) }
       if consent.state == .denied { setStatus(String(localized: "The other Mac did not allow it.")) }
+    case let .screenLock(lock): if lock.locked { askToUnlock() }
+    case let .unlockResult(result):
+      switch result.outcome {
+      case .unlocked: showToast(String(localized: "Unlocked."))
+      case .stillLocked: askToUnlock(again: true)
+      case .notAllowed: showToast(String(localized: "That Mac does not let LobeHub unlock it."))
+      }
     case let .error(error): setStatus(error.message)
     default: break
+    }
+  }
+
+  private func askToUnlock(again: Bool = false) {
+    guard !unlockShown else { return }
+    unlockShown = true
+    let alert = NSAlert()
+    alert.messageText = again ? String(localized: "That password did not unlock it.") : String(localized: "That Mac is locked.")
+    alert.informativeText = String(localized: "Enter its login password to unlock it. LobeHub types it there and does not keep it.")
+    let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+    alert.accessoryView = field
+    alert.addButton(withTitle: String(localized: "Unlock"))
+    alert.addButton(withTitle: String(localized: "Cancel"))
+    alert.window.initialFirstResponder = field
+    alert.beginSheetModal(for: window) { [weak self] response in
+      guard let self else { return }
+      self.unlockShown = false
+      if response == .alertFirstButtonReturn, !field.stringValue.isEmpty {
+        self.send(["type": "unlock", "password": field.stringValue])
+      }
+    }
+  }
+
+  private func fileUpdated(_ update: FileTransferUpdate) {
+    switch update {
+    case let .sending(_, sent, size) where size > 0: showToast(String(localized: "Sending… \(Int(Double(sent) / Double(size) * 100))%"), hideAfter: nil)
+    case let .done(_, savedAs, placedIn):
+      if let placedIn, !placedIn.isEmpty { showToast(String(localized: "Dropped \(savedAs) into \(placedIn).")) }
+      else { showToast(String(localized: "Saved \(savedAs) to Downloads.")) }
+    case let .failed(_, reason, message): showToast(Self.describeFile(reason, message))
+    default: break
+    }
+  }
+
+  static func describeFile(_ reason: String, _ message: String?) -> String {
+    switch reason {
+    case "folder": String(localized: "Folders cannot be sent yet.")
+    case "not_allowed": String(localized: "The other Mac does not take files right now.")
+    case "downloads_denied": String(localized: "LobeHub may not write to Downloads on the other Mac.")
+    case "too_large_for_relay": String(localized: "That file is too large to send over a relayed connection.")
+    case "cancelled", "ended": String(localized: "The file was not sent.")
+    default: message.map { String(localized: "The file could not be sent: \($0)") } ?? String(localized: "The file could not be sent.")
+    }
+  }
+
+  private func clipboardFailed(_ reason: ClipboardSyncFailure, _ message: String?) {
+    switch reason {
+    case .tooLarge: showToast(String(localized: "What was copied is over 10 MB, so it stayed on its Mac."))
+    case .outdated: showToast(String(localized: "The other Mac runs an older LobeHub: copying there does not reach this Mac."))
+    case .failed: showToast(message ?? String(localized: "The clipboard could not be shared."))
     }
   }
 
@@ -97,6 +189,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     case "connecting": if framesShown == 0 { setStatus(String(localized: "Connecting…")) }
     case "ended":
       setStatus(Self.describe(reason))
+      session.close()
       onEnded?(reason)
     default: break
     }
@@ -119,7 +212,51 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     status.isHidden = text == nil
   }
 
-  public func windowDidResignKey(_ notification: Notification) { view.releaseModifiers() }
+  private var toastGeneration = 0
+  private func showToast(_ text: String, hideAfter seconds: Double? = 4) {
+    toast.stringValue = text
+    toast.isHidden = false
+    toastGeneration += 1
+    guard let seconds else { return }
+    let generation = toastGeneration
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+      if self?.toastGeneration == generation { self?.toast.isHidden = true }
+    }
+  }
 
-  public func windowWillClose(_ notification: Notification) { link.close() }
+  static func json(_ source: StreamSource) -> [String: Any] {
+    switch source {
+    case .display: ["kind": "display"]
+    case let .window(windowId): ["kind": "window", "windowId": windowId]
+    case let .simulator(udid): ["kind": "simulator", "udid": udid]
+    case let .android(serial): ["kind": "android", "serial": serial]
+    }
+  }
+
+  static func json(_ quality: StreamQuality) -> [String: Any] {
+    var out: [String: Any] = [:]
+    if let v = quality.maxBitrate { out["maxBitrate"] = v }
+    if let v = quality.maxShortSide { out["maxShortSide"] = v }
+    if let v = quality.scale { out["scale"] = v }
+    return out
+  }
+
+  public func windowDidBecomeKey(_ notification: Notification) {
+    session.setInStream(true)
+    // System shortcuts go to the other Mac while this window is in front, when macOS allows it.
+    if LHKeyCapture.hasAccess() { try? keys.start() }
+  }
+
+  public func windowDidResignKey(_ notification: Notification) {
+    keys.stop()
+    view.releaseModifiers()
+    session.setInStream(false)
+  }
+
+  public func windowWillClose(_ notification: Notification) {
+    keys.stop()
+    if let keyUpMonitor { NSEvent.removeMonitor(keyUpMonitor) }
+    session.close()
+    link.close()
+  }
 }

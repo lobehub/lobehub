@@ -151,4 +151,17 @@ typedef NS_ENUM(NSInteger, LHVideoCodec) {
 + (nullable LHWindowInfo *)windowAtPoint:(CGPoint)point NS_SWIFT_NAME(window(at:));
 @end
 
+/**
+ * Takes the keyboard from macOS while this app is frontmost, so ⌘Tab, ⌘Space and the other system
+ * shortcuts reach the focused window as ordinary key events. Needs Input Monitoring and Accessibility.
+ */
+@interface LHKeyCapture : NSObject
++ (BOOL)hasAccess;
+/** Asks for whichever permission is missing. */
++ (void)requestAccess;
+/** NO with error set when the tap cannot be created. */
+- (BOOL)startWithError:(NSError **)error;
+- (void)stop;
+@end
+
 NS_ASSUME_NONNULL_END

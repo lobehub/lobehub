@@ -9,6 +9,8 @@ public final class RemoteView: NSView {
   public var onInput: ((InputMessage) -> Void)?
   /// The picture failed to decode: a keyframe starts it again.
   public var onNeedKeyframe: (() -> Void)?
+  /// Files dropped on the picture, and where (0..1 from the top left).
+  public var onDropFiles: (([URL], CGPoint) -> Void)?
 
   private let display = AVSampleBufferDisplayLayer()
   private let builder = SampleBuilder()
@@ -22,6 +24,7 @@ public final class RemoteView: NSView {
     display.videoGravity = .resizeAspect
     display.frame = bounds
     layer?.addSublayer(display)
+    registerForDraggedTypes([.fileURL])
   }
 
   required init?(coder: NSCoder) { fatalError("not used") }
@@ -125,6 +128,30 @@ public final class RemoteView: NSView {
     if event.isARepeat, phase == .down { return }
     guard let code = InputMapper.code(forKeyCode: event.keyCode) else { return }
     onInput?(.key(.init(code: code, phase: phase)))
+  }
+
+  /// A key up AppKit does not deliver while ⌘ is held; the window's event monitor hands it over.
+  public func forwardKeyUp(_ event: NSEvent) { key(event, .up) }
+
+  // MARK: - Dropping files
+
+  public override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+    fileURLs(sender).isEmpty ? [] : .copy
+  }
+
+  public override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+    fileURLs(sender).isEmpty ? [] : .copy
+  }
+
+  public override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+    let urls = fileURLs(sender)
+    guard !urls.isEmpty, let p = mapper.normalized(convert(sender.draggingLocation, from: nil)) else { return false }
+    onDropFiles?(urls, p)
+    return true
+  }
+
+  private func fileURLs(_ sender: NSDraggingInfo) -> [URL] {
+    (sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
   }
 
   /// Lets go of every modifier held when the window loses focus, so none stays down on the remote.

@@ -1,5 +1,6 @@
 #import "LHVideoStream.h"
 
+#include "KeyCapture.h"
 #include <memory>
 
 #import "Cursor.h"
@@ -261,4 +262,43 @@ static NSData *ReadWith(bool (*reader)(const std::string &, PasteboardContent *)
   if (!WindowAtPoint(point, &info)) return nil;
   return [[LHWindowInfo alloc] initWithInfo:info];
 }
+@end
+
+
+@implementation LHKeyCapture {
+  std::unique_ptr<lobestream::KeyCapture> _capture;
+}
+
++ (BOOL)hasAccess {
+  return lobestream::KeyCapture::HasListenAccess() && lobestream::KeyCapture::HasPostAccess();
+}
+
++ (void)requestAccess {
+  lobestream::KeyCapture::RequestAccess();
+}
+
+- (BOOL)startWithError:(NSError **)error {
+  if (_capture) return YES;
+  auto capture = std::make_unique<lobestream::KeyCapture>();
+  std::string message;
+  if (!capture->Start(&message)) {
+    if (error) {
+      *error = [NSError errorWithDomain:@"LHKeyCapture" code:1
+                               userInfo:@{NSLocalizedDescriptionKey: [NSString stringWithUTF8String:message.c_str()]}];
+    }
+    return NO;
+  }
+  _capture = std::move(capture);
+  return YES;
+}
+
+- (void)stop {
+  if (_capture) _capture->Stop();
+  _capture.reset();
+}
+
+- (void)dealloc {
+  [self stop];
+}
+
 @end
