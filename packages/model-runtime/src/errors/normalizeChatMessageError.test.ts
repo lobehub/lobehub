@@ -1,5 +1,7 @@
+import OpenAI from 'openai';
 import { describe, expect, it } from 'vitest';
 
+import { mapOpenAICompatibleError } from '../core/openaiCompatible/errors';
 import { normalizeChatMessageError } from './normalizeChatMessageError';
 
 describe('normalizeChatMessageError', () => {
@@ -39,6 +41,62 @@ describe('normalizeChatMessageError', () => {
       numericId: 2001,
       type: 'InsufficientQuota',
     });
+  });
+
+  describe('limits of the platform provider', () => {
+    // The error a channel throws, with the body Cloud's error hook leaves on it.
+    const viaAdapter = (id: string, error: { code?: string; message: string }) =>
+      normalizeChatMessageError({
+        ...mapOpenAICompatibleError(
+          { baseURL: 'https://upstream.example', id, logPrefix: 'test' } as any,
+          { baseURL: 'https://upstream.example' } as any,
+          new OpenAI.APIError(429, error, error.message, new Headers()),
+        ),
+        _responseBody: { traceId: 'log_1' },
+      });
+
+    it.each([
+      { code: 'insufficient_quota', message: 'You exceeded your current quota' },
+      { message: 'Your prepayment credits are depleted.' },
+    ])('files an exhausted upstream account under us, not the user: $message', (error) => {
+      const ours = viaAdapter('lobehub', error);
+      expect(ours).toMatchObject({
+        attribution: 'harness',
+        countAsFailure: true,
+        type: 'InsufficientQuota',
+      });
+      expect(normalizeChatMessageError(ours)).toMatchObject({
+        attribution: 'harness',
+        countAsFailure: true,
+      });
+      expect(viaAdapter('openai', error)).toMatchObject({
+        attribution: 'user',
+        countAsFailure: false,
+        type: 'InsufficientQuota',
+      });
+    });
+
+    it('files an upstream rate limit under us', () => {
+      const error = { message: 'Too many requests, slow down' };
+      expect(viaAdapter('lobehub', error)).toMatchObject({
+        attribution: 'harness',
+        type: 'RateLimitExceeded',
+      });
+      expect(viaAdapter('openai', error)).toMatchObject({
+        attribution: 'provider',
+        type: 'RateLimitExceeded',
+      });
+    });
+
+    it.each(['FreePlanLimit', 'SubscriptionPlanLimit', 'InsufficientBudgetForModel'])(
+      "leaves the user's own LobeHub allowance on the user: %s",
+      (errorType) => {
+        expect(normalizeChatMessageError({ errorType, provider: 'lobehub' })).toMatchObject({
+          attribution: 'user',
+          type: errorType,
+        });
+      },
+    );
   });
 
   it('keeps an HTTP 429 rate limit without a quota code', () => {

@@ -1,4 +1,5 @@
 import { AgentRuntimeErrorType, ChatErrorType, type ChatMessageError } from '@lobechat/types';
+import { ModelProvider } from 'model-bank';
 
 import { isRecord } from '../utils/object';
 import { refineErrorCode } from './refine';
@@ -188,15 +189,32 @@ const classifyForbidden = (formatted: ChatMessageError): ChatMessageError | unde
   };
 };
 
+/**
+ * On the platform's own provider the upstream account and its limits belong to LobeHub, so an
+ * exhausted balance or a rate limit there is ours to fix. The adapters assign these types from
+ * the upstream reply without knowing whose key it was. A user's own LobeHub allowance has
+ * separate codes (`FreePlanLimit`, `SubscriptionPlanLimit`, …) and stays on the user.
+ */
+const platformLimitOverride = (
+  code: string,
+  provider: string | undefined,
+): Partial<ChatMessageError> | undefined => {
+  if (provider !== ModelProvider.LobeHub) return undefined;
+  if (code === AgentRuntimeErrorType.InsufficientQuota)
+    return { attribution: 'harness', countAsFailure: true, severity: 'error' };
+  if (code === AgentRuntimeErrorType.RateLimitExceeded) return { attribution: 'harness' };
+};
+
 const enrichWithSpec = (formatted: ChatMessageError): ChatMessageError => {
   // Generic `ProviderBizError` is re-derived from the message / HTTP status into
   // a more specific code before enrichment, so the catch-all doesn't swallow
   // rate-limits, network drops, quota, etc. Specific codes pass through.
+  const provider = extractProvider(formatted.body);
   const refined = refineErrorCode({
     errorType: String(formatted.type),
     httpStatus: extractHttpStatus(formatted.body),
     message: formatted.message,
-    provider: extractProvider(formatted.body),
+    provider,
   });
   const type = hasExplicitUpstreamQuota(formatted)
     ? AgentRuntimeErrorType.InsufficientQuota
@@ -222,6 +240,7 @@ const enrichWithSpec = (formatted: ChatMessageError): ChatMessageError => {
     numericId: spec.numericId,
     retryable: spec.retryable,
     severity: spec.severity,
+    ...platformLimitOverride(spec.code, provider),
     type,
   };
 };
