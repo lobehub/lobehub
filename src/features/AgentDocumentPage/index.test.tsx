@@ -34,6 +34,22 @@ vi.mock('@/features/PageEditor', () => ({
   },
 }));
 
+vi.mock('@/features/Portal/Document/SourceEditor', () => ({
+  default: ({ documentId }: { documentId: string }) => (
+    <div data-document-id={documentId} data-testid="source-editor" />
+  ),
+}));
+
+vi.mock('@/features/EditorCanvas/CharLimitBanner', () => ({ default: () => null }));
+
+const chatState = vi.hoisted(() => ({
+  current: { activeAgentId: undefined, activeTopicId: undefined } as Record<string, unknown>,
+}));
+
+vi.mock('@/store/chat', () => ({
+  useChatStore: (selector: (s: unknown) => unknown) => selector(chatState.current),
+}));
+
 vi.mock('@/features/RightPanel', () => ({
   default: ({ children, expand }: { children?: ReactNode; expand?: boolean }) => (
     <aside data-expand={String(expand)} data-testid="right-panel">
@@ -161,6 +177,32 @@ describe('AgentDocumentPage', () => {
   afterEach(() => {
     headerProps.current = undefined;
     panelProps.current = undefined;
+  });
+
+  it('opens a source file as code, never in the rich editor that rewrites it', () => {
+    agentDocumentItemState.current.item = {
+      fileType: 'agent/document',
+      filename: 'settings.yaml',
+      id: 'agent-document-1',
+    };
+
+    render(<AgentDocumentPage documentId="docs_yaml" />);
+
+    expect(screen.getByTestId('source-editor').dataset.documentId).toBe('docs_yaml');
+    expect(screen.queryByTestId('page-editor')).toBeNull();
+    expect(headerProps.current).toMatchObject({ sourceFile: true });
+  });
+
+  it.each([
+    ['the conversation it was opened from', 'agent-from-url', '/agent/agent-from-url/topic-1'],
+    ['the agent when another one is active', 'other-agent', '/agent/agent-from-url'],
+  ])('goes back to %s', (_, activeAgentId, path) => {
+    chatState.current = { activeAgentId, activeTopicId: 'topic-1' };
+
+    render(<AgentDocumentPage documentId="docs_abc" />);
+    (headerProps.current!.onBack as () => void)();
+
+    expect(navigateMock).toHaveBeenCalledWith(path);
   });
 
   it('renders the PageEditor wired to the supplied documentId', () => {

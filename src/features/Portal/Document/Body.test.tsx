@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DocumentBody from './Body';
@@ -72,13 +72,6 @@ vi.mock('@/services/document', () => ({
     getDocumentById: vi.fn(),
     updateDocument: mockUpdateDocument,
   },
-}));
-
-/** The save cases below edit the document; it opens for reading. */
-const mockEditing = vi.hoisted(() => ({ current: true }));
-
-vi.mock('./editingContext', () => ({
-  useDocumentEditing: () => ({ editing: mockEditing.current }),
 }));
 
 vi.mock('./Annotation/AnnotationBar', () => ({
@@ -186,7 +179,6 @@ vi.mock('@/store/document', () => ({
 
 describe('DocumentBody', () => {
   afterEach(() => {
-    mockEditing.current = true;
     mockDocumentError.current = undefined;
     mockDocumentHydrated.current = true;
   });
@@ -228,21 +220,15 @@ describe('DocumentBody', () => {
     vi.useRealTimers();
   });
 
-  it('takes annotations on a page only while it is read', () => {
+  it('takes annotations on a page', () => {
     mockDocumentMeta.current = { content: '# hi', filename: 'note.md' };
-    mockEditing.current = false;
-    const { rerender } = render(<DocumentBody key="read" />);
+    render(<DocumentBody />);
+
     expect(screen.getByTestId('annotation-layer')).toBeDefined();
     expect(screen.getByTestId('annotation-bar')).toBeDefined();
-
-    mockEditing.current = true;
-    rerender(<DocumentBody key="edit" />);
-    expect(screen.queryByTestId('annotation-layer')).toBeNull();
-    expect(screen.queryByTestId('annotation-bar')).toBeNull();
   });
 
   it('reads annotations from the editor that shows the page', () => {
-    mockEditing.current = false;
     mockDocumentMeta.current = { content: '# Title', filename: 'doc.md' };
     render(<DocumentBody />);
 
@@ -252,7 +238,6 @@ describe('DocumentBody', () => {
 
   it('opens a source file read-only', () => {
     mockDocumentMeta.current = { content: '{}', filename: 'config.json' };
-    mockEditing.current = false;
     render(<DocumentBody />);
 
     expect(screen.getByTestId('highlight-editor')).toHaveAttribute('readonly');
@@ -333,86 +318,5 @@ describe('DocumentBody', () => {
 
     expect(screen.getByTestId('editor-canvas')).toBeDefined();
     expect(screen.queryByTestId('highlight-editor')).toBeNull();
-  });
-
-  it('autosaves highlight editor edits after the debounce window', async () => {
-    mockDocumentMeta.current = { content: 'before', filename: 'config.json' };
-
-    render(<DocumentBody />);
-    const editor = screen.getByTestId('highlight-editor');
-
-    fireEvent.change(editor, { target: { value: 'after' } });
-    expect(mockUpdateDocument).not.toHaveBeenCalled();
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(5000);
-    });
-
-    expect(mockUpdateDocument).toHaveBeenCalledWith({
-      content: 'after',
-      id: 'document-1',
-      saveSource: 'autosave',
-    });
-  });
-
-  it('flushes pending highlight edits when the editor unmounts', async () => {
-    mockDocumentMeta.current = { content: 'before', filename: 'config.json' };
-
-    const { unmount } = render(<DocumentBody />);
-    const editor = screen.getByTestId('highlight-editor');
-
-    fireEvent.change(editor, { target: { value: 'after' } });
-    expect(mockUpdateDocument).not.toHaveBeenCalled();
-
-    await act(async () => {
-      unmount();
-    });
-
-    expect(mockUpdateDocument).toHaveBeenCalledWith({
-      content: 'after',
-      id: 'document-1',
-      saveSource: 'autosave',
-    });
-  });
-
-  it('does not save on unmount when the highlight buffer is clean', async () => {
-    mockDocumentMeta.current = { content: 'before', filename: 'config.json' };
-
-    const { unmount } = render(<DocumentBody />);
-
-    await act(async () => {
-      unmount();
-    });
-
-    expect(mockUpdateDocument).not.toHaveBeenCalled();
-  });
-
-  it('mirrors the live highlight buffer into the document store for export', () => {
-    mockDocumentMeta.current = { content: 'before', filename: 'config.json' };
-
-    render(<DocumentBody />);
-    const editor = screen.getByTestId('highlight-editor');
-
-    // Initial mount mirrors the persisted content into the store record
-    // (the mock record already exists, so this is an update).
-    expect(mockDocumentState.current.internal_dispatchDocument).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: 'document-1',
-        type: 'updateDocument',
-        value: { content: 'before' },
-      }),
-    );
-
-    fireEvent.change(editor, { target: { value: 'after' } });
-
-    // The typed buffer becomes the store content immediately, so a concurrent
-    // Export downloads the text on screen instead of the last saved copy.
-    expect(mockDocumentState.current.internal_dispatchDocument).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: 'document-1',
-        type: 'updateDocument',
-        value: { content: 'after' },
-      }),
-    );
   });
 });

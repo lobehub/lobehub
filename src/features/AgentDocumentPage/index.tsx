@@ -8,10 +8,12 @@ import { useParams } from 'react-router';
 import AsyncError from '@/components/AsyncError';
 import { RouteLoading } from '@/components/Skeleton/RouteSegment';
 import { type ComposerTarget, createComposerTarget } from '@/features/Conversation/types';
+import CharLimitBanner from '@/features/EditorCanvas/CharLimitBanner';
 import { FileDocumentPreview } from '@/features/FileViewer/FileDocumentPreview';
 import FloatingChatPanel from '@/features/FloatingChatPanel';
 import { useDocumentChatTopic } from '@/features/FloatingChatPanel/useDocumentChatTopic';
 import { PageEditor } from '@/features/PageEditor';
+import SourceEditor from '@/features/Portal/Document/SourceEditor';
 import RightPanel from '@/features/RightPanel';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
@@ -19,6 +21,7 @@ import { getDocumentRenderMode } from '@/utils/documentRenderMode';
 
 import Header from './Header';
 import { buildAgentDocumentsPath } from './navigation';
+import { useAgentChatPath } from './useAgentChatPath';
 import { useAgentDocumentItem } from './useAgentDocumentItem';
 
 interface AgentDocumentPageProps {
@@ -82,9 +85,10 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
   const collapseTopicPanel = useCallback(() => setTopicPanelExpand(false), []);
   const hasTopicPanel = !!chatAgentId && !!docChatTopicId;
 
+  const chatPath = useAgentChatPath(agentId);
   const backToChat = useCallback(
-    () => navigate(agentId ? `/agent/${agentId}` : '/agent'),
-    [agentId, navigate],
+    () => navigate(agentId ? chatPath : '/agent'),
+    [agentId, chatPath, navigate],
   );
 
   // Deleting the open document lands on the docs index (empty-state guidance +
@@ -110,7 +114,9 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
     ? skillBundle.title || skillBundle.filename || item?.title || item?.filename
     : item?.title || item?.filename;
 
-  const isFile = !!item && getDocumentRenderMode(item).mode === 'file';
+  const renderMode = item && getDocumentRenderMode(item).mode;
+  const isFile = renderMode === 'file';
+  const isSource = renderMode === 'highlight';
 
   const header = useMemo(
     () => (
@@ -120,6 +126,7 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
         documentId={documentId}
         fileBacked={isFile}
         itemError={itemError}
+        sourceFile={isSource}
         title={title}
         topicPanelExpand={hasTopicPanel ? topicPanelExpand : undefined}
         updatedAt={item?.updatedAt}
@@ -137,6 +144,7 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
       item?.updatedAt,
       itemError,
       isFile,
+      isSource,
       title,
       hasTopicPanel,
       topicPanelExpand,
@@ -166,6 +174,16 @@ const AgentDocumentPage = memo<AgentDocumentPageProps>(({ documentId }) => {
           <EditorProvider>
             {header}
             <FileDocumentPreview fileId={item?.fileId} />
+          </EditorProvider>
+        ) : isSource ? (
+          <EditorProvider>
+            {header}
+            <Flexbox paddingInline={16}>
+              <CharLimitBanner documentId={documentId} />
+            </Flexbox>
+            <Flexbox flex={1} style={{ minHeight: 0 }}>
+              <SourceEditor documentId={documentId} key={documentId} />
+            </Flexbox>
           </EditorProvider>
         ) : (
           <PageEditor

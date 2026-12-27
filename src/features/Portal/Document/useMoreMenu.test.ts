@@ -6,15 +6,11 @@ import { useDocumentMoreMenu } from './useMoreMenu';
 const mocks = vi.hoisted(() => ({
   agentDocumentId: 'adoc_1' as string | undefined,
   agentId: 'agt_1',
-  bodyEditable: true,
   clearPortalStack: vi.fn(),
   closeDocument: vi.fn(),
   confirmModal: vi.fn(),
   documentId: 'doc_1' as string | undefined,
-  editing: false,
   exportHtml: undefined as (() => Promise<void>) | undefined,
-  finishEditing: vi.fn(),
-  startEditing: vi.fn(),
   exportMarkdown: vi.fn() as (() => Promise<void>) | undefined,
   isLoading: false,
   metaLocked: false,
@@ -56,17 +52,8 @@ vi.mock('./useHtmlExport', () => ({
   useHtmlExport: () => mocks.exportHtml,
 }));
 
-vi.mock('./editingContext', () => ({
-  useDocumentEditing: () => ({
-    editing: mocks.editing,
-    finishEditing: mocks.finishEditing,
-    startEditing: mocks.startEditing,
-  }),
-}));
-
 vi.mock('./titleContext', () => ({
   usePortalDocumentTitleState: () => ({
-    bodyEditable: mocks.bodyEditable,
     isLoading: mocks.isLoading,
     metaLocked: mocks.metaLocked,
     savedTitle: 'Spring Trail Collection — Launch Brief',
@@ -94,9 +81,7 @@ describe('useDocumentMoreMenu', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.agentDocumentId = 'adoc_1';
-    mocks.bodyEditable = true;
     mocks.documentId = 'doc_1';
-    mocks.editing = false;
     mocks.exportHtml = undefined;
     mocks.exportMarkdown = vi.fn();
     mocks.path = '/agent/agt_1/docs/doc_1';
@@ -115,27 +100,6 @@ describe('useDocumentMoreMenu', () => {
     expect(result.current?.rename).toBeTypeOf('function');
     expect(result.current?.refresh).toBeTypeOf('function');
     expect(result.current?.delete).toBeTypeOf('function');
-  });
-
-  it('offers editing first, and the way back to reading while editing', () => {
-    const { rerender, result } = renderHook(() => useDocumentMoreMenu());
-    const item = () => result.current?.leadItems?.[0] as { label: string; onClick: () => void };
-
-    item().onClick();
-    expect(mocks.startEditing).toHaveBeenCalledOnce();
-
-    mocks.editing = true;
-    rerender();
-    expect(item().label).toBe('agentDocument.portal.finishEditing');
-    item().onClick();
-    expect(mocks.finishEditing).toHaveBeenCalledOnce();
-  });
-
-  it('offers no editing for a document that is only previewed', () => {
-    mocks.bodyEditable = false;
-    const { result } = renderHook(() => useDocumentMoreMenu());
-
-    expect(result.current?.leadItems).toBeUndefined();
   });
 
   it('renames through a dialog seeded with the saved title', async () => {

@@ -371,7 +371,6 @@ export default {
   'agentDocument.portal.viewAll': 'View all documents',
   'agentDocument.portal.titlePlaceholder': 'Untitled document',
   'agentDocument.portal.export': 'Export',
-  'agentDocument.portal.finishEditing': 'Finish editing',
   'agentNotFound.desc':
     "It may have been deleted, or it's another member's private agent. Ask its creator to publish it to the workspace.",
   'pendingUpload.cancel': 'Cancel',

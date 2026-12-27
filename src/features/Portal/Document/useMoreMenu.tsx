@@ -1,5 +1,5 @@
 import { confirmModal, Icon, toast } from '@lobehub/ui';
-import { CheckIcon, DownloadIcon, Maximize2Icon, SquarePenIcon } from 'lucide-react';
+import { DownloadIcon, Maximize2Icon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { openRenameModal } from '@/components/RenameModal';
@@ -8,7 +8,6 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { agentDocumentService } from '@/services/agentDocument';
 import { useChatStore } from '@/store/chat';
 
-import { useDocumentEditing } from './editingContext';
 import { usePortalDocumentTitleState } from './titleContext';
 import { useHtmlExport } from './useHtmlExport';
 import { useMarkdownExport } from './useMarkdownExport';
@@ -16,9 +15,7 @@ import { TITLE_MAX_LENGTH, usePortalDocumentHeaderActions } from './usePortalDoc
 
 export const useDocumentMoreMenu = (): PortalMoreMenuConfig | undefined => {
   const { t } = useTranslation(['chat', 'common']);
-  const { bodyEditable, isLoading, metaLocked, savedTitle, saveTitle } =
-    usePortalDocumentTitleState();
-  const { editing, finishEditing, startEditing } = useDocumentEditing();
+  const { isLoading, metaLocked, savedTitle, saveTitle } = usePortalDocumentTitleState();
   const { agentDocumentId, agentId, documentId, path, refresh, url } =
     usePortalDocumentHeaderActions();
   const closeDocument = useChatStore((s) => s.closeDocument);
@@ -99,19 +96,6 @@ export const useDocumentMoreMenu = (): PortalMoreMenuConfig | undefined => {
           ]
         : []),
     ],
-    // The header's edit button in words.
-    leadItems: bodyEditable
-      ? [
-          {
-            icon: <Icon icon={editing ? CheckIcon : SquarePenIcon} />,
-            key: 'edit',
-            label: editing
-              ? t('agentDocument.portal.finishEditing', { ns: 'chat' })
-              : t('edit', { ns: 'common' }),
-            onClick: editing ? finishEditing : startEditing,
-          },
-        ]
-      : undefined,
     refresh,
     // A dialog, like every other portal's rename — flipping the header title
     // into an input from a menu reads as a stray focused text field.

@@ -10,7 +10,6 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
-import CodeEditorPane from '@/components/CodeEditorPane';
 import { HtmlDocumentFrame } from '@/components/HtmlPreview';
 import Loading from '@/components/Loading/CircleLoading';
 import CharLimitBanner from '@/features/EditorCanvas/CharLimitBanner';
@@ -29,11 +28,10 @@ import {
 import AnnotationBar from './Annotation/AnnotationBar';
 import AnnotationLayer from './Annotation/AnnotationLayer';
 import { useDocumentViewFullPage, useResolvedDocumentId } from './documentViewContext';
-import { useDocumentEditing } from './editingContext';
 import EditorCanvas from './EditorCanvas';
 import SkillFrontmatterCard from './SkillFrontmatterCard';
+import SourceEditor from './SourceEditor';
 import TodoList from './TodoList';
-import { useHighlightSave } from './useHighlightSave';
 
 const styles = stylex.create({
   // Annotation notes are placed against the text and scroll with it.
@@ -57,185 +55,128 @@ const styles = stylex.create({
 interface SkillFrontmatterBlockProps {
   documentId: string;
   frontmatter: string;
-  readOnly: boolean;
 }
 
-const SkillFrontmatterBlock = memo<SkillFrontmatterBlockProps>(
-  ({ documentId, frontmatter, readOnly }) => {
-    const { t } = useTranslation('editor');
-    const currentName = useMemo(
-      () => parseSkillMarkdownFrontmatterFields(frontmatter).name,
-      [frontmatter],
-    );
-    const [draft, setDraft] = useState(frontmatter);
-    const [error, setError] = useState<string>();
-    const [editing, setEditing] = useState(false);
-    const [saving, setSaving] = useState(false);
+const SkillFrontmatterBlock = memo<SkillFrontmatterBlockProps>(({ documentId, frontmatter }) => {
+  const { t } = useTranslation('editor');
+  const currentName = useMemo(
+    () => parseSkillMarkdownFrontmatterFields(frontmatter).name,
+    [frontmatter],
+  );
+  const [draft, setDraft] = useState(frontmatter);
+  const [error, setError] = useState<string>();
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
 
-    const [performSave, updateSkillFrontmatter] = useDocumentStore((s) => [
-      s.performSave,
-      s.updateSkillFrontmatter,
-    ]);
+  const [performSave, updateSkillFrontmatter] = useDocumentStore((s) => [
+    s.performSave,
+    s.updateSkillFrontmatter,
+  ]);
 
-    useEffect(() => {
-      if (editing) return;
-      setDraft(frontmatter);
-    }, [editing, frontmatter]);
+  useEffect(() => {
+    if (editing) return;
+    setDraft(frontmatter);
+  }, [editing, frontmatter]);
 
-    const handleEdit = useCallback(() => {
-      setDraft(frontmatter);
-      setError(undefined);
-      setEditing(true);
-    }, [frontmatter]);
+  const handleEdit = useCallback(() => {
+    setDraft(frontmatter);
+    setError(undefined);
+    setEditing(true);
+  }, [frontmatter]);
 
-    const handleCancel = useCallback(() => {
-      setDraft(frontmatter);
-      setError(undefined);
-      setEditing(false);
-    }, [frontmatter]);
+  const handleCancel = useCallback(() => {
+    setDraft(frontmatter);
+    setError(undefined);
+    setEditing(false);
+  }, [frontmatter]);
 
-    const handleSave = useCallback(async () => {
-      const nextError = getSkillMarkdownMetadataError(draft, { expectedName: currentName });
-      if (nextError) {
-        const message =
-          nextError.type === 'nameLocked'
-            ? t(`skillFrontmatter.invalid.${nextError.type}`, { name: nextError.expectedName })
-            : t(`skillFrontmatter.invalid.${nextError.type}`);
-        setError(message);
+  const handleSave = useCallback(async () => {
+    const nextError = getSkillMarkdownMetadataError(draft, { expectedName: currentName });
+    if (nextError) {
+      const message =
+        nextError.type === 'nameLocked'
+          ? t(`skillFrontmatter.invalid.${nextError.type}`, { name: nextError.expectedName })
+          : t(`skillFrontmatter.invalid.${nextError.type}`);
+      setError(message);
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const updated = updateSkillFrontmatter(documentId, draft);
+      if (!updated) {
+        setError(t('skillFrontmatter.saveFailed'));
         return;
       }
 
-      setSaving(true);
-      try {
-        const updated = updateSkillFrontmatter(documentId, draft);
-        if (!updated) {
-          setError(t('skillFrontmatter.saveFailed'));
-          return;
-        }
-
-        await performSave(documentId, undefined, { saveSource: 'manual' });
-        const latestDocument = useDocumentStore.getState().documents[documentId];
-        if (latestDocument?.isDirty) {
-          // A length refusal already has its toast and banner; a second, vaguer
-          // "save failed" line would only repeat it.
-          setError(latestDocument.charLimitError ? undefined : t('skillFrontmatter.saveFailed'));
-          return;
-        }
-
-        setEditing(false);
-        setError(undefined);
-      } finally {
-        setSaving(false);
+      await performSave(documentId, undefined, { saveSource: 'manual' });
+      const latestDocument = useDocumentStore.getState().documents[documentId];
+      if (latestDocument?.isDirty) {
+        // A length refusal already has its toast and banner; a second, vaguer
+        // "save failed" line would only repeat it.
+        setError(latestDocument.charLimitError ? undefined : t('skillFrontmatter.saveFailed'));
+        return;
       }
-    }, [currentName, documentId, draft, performSave, t, updateSkillFrontmatter]);
 
-    return (
-      <SkillFrontmatterCard
-        frontmatter={frontmatter}
-        extra={
-          editing ? (
-            <Flexbox horizontal gap={8}>
-              <Button icon={XIcon} size="small" onClick={handleCancel}>
-                {t('cancel')}
-              </Button>
-              <Button
-                icon={CheckIcon}
-                loading={saving}
-                size="small"
-                variant="primary"
-                onClick={handleSave}
-              >
-                {t('confirm')}
-              </Button>
-            </Flexbox>
-          ) : readOnly ? undefined : (
-            <ActionIcon
-              icon={PencilIcon}
+      setEditing(false);
+      setError(undefined);
+    } finally {
+      setSaving(false);
+    }
+  }, [currentName, documentId, draft, performSave, t, updateSkillFrontmatter]);
+
+  return (
+    <SkillFrontmatterCard
+      frontmatter={frontmatter}
+      extra={
+        editing ? (
+          <Flexbox horizontal gap={8}>
+            <Button icon={XIcon} size="small" onClick={handleCancel}>
+              {t('cancel')}
+            </Button>
+            <Button
+              icon={CheckIcon}
+              loading={saving}
               size="small"
-              title={t('skillFrontmatter.edit')}
-              onClick={handleEdit}
-            />
-          )
-        }
-      >
-        {editing && (
-          <Flexbox gap={8} padding={12}>
-            {/* Raw YAML is only exposed in edit mode so users can keep advanced frontmatter syntax. */}
-            <TextArea
-              autoSize={{ maxRows: 12, minRows: 4 }}
-              className={stylex.props(styles.textArea).className}
-              value={draft}
-              variant="borderless"
-              onChange={(event: ChangeEvent<HTMLTextAreaElement>) => {
-                setDraft(event.target.value);
-                setError(undefined);
-              }}
-            />
-            {error && <Text type="danger">{error}</Text>}
+              variant="primary"
+              onClick={handleSave}
+            >
+              {t('confirm')}
+            </Button>
           </Flexbox>
-        )}
-      </SkillFrontmatterCard>
-    );
-  },
-);
-
-interface HighlightEditorProps {
-  content: string;
-  documentId: string;
-  filename: string;
-  onSaveStart: () => (newContent: string, updatedAt?: string) => void;
-  readOnly: boolean;
-  updatedAt?: Date;
-}
-
-const HighlightEditor = memo<HighlightEditorProps>(
-  ({ content, documentId, filename, onSaveStart, readOnly, updatedAt }) => {
-    const { editingValue, handleChange, handleSave } = useHighlightSave({
-      content,
-      documentId,
-      onSaveStart,
-      updatedAt,
-    });
-
-    // Mirror the live buffer into the document store so consumers outside this
-    // component (the portal footer's Export) read the text currently on screen,
-    // not the last persisted SWR copy. `addDocument` upserts: the highlight
-    // editor path never goes through `useFetchDocument`, so the record may not
-    // exist yet. `lastSavedContent` stays at the persisted value so this mirror
-    // never marks the document dirty or triggers a save on its own.
-    const dispatchDocument = useDocumentStore((s) => s.internal_dispatchDocument);
-    const docExists = useDocumentStore((s) => !!s.documents[documentId]);
-    useEffect(() => {
-      dispatchDocument(
-        docExists
-          ? { id: documentId, type: 'updateDocument', value: { content: editingValue } }
-          : {
-              id: documentId,
-              type: 'addDocument',
-              value: { content: editingValue, lastSavedContent: content, sourceType: 'notebook' },
-            },
-      );
-    }, [content, dispatchDocument, docExists, documentId, editingValue]);
-
-    return (
-      <CodeEditorPane
-        showStatusBar
-        filePath={filename}
-        readOnly={readOnly}
-        value={editingValue}
-        onChange={handleChange}
-        onSave={readOnly ? undefined : handleSave}
-      />
-    );
-  },
-);
-
-HighlightEditor.displayName = 'HighlightEditor';
+        ) : (
+          <ActionIcon
+            icon={PencilIcon}
+            size="small"
+            title={t('skillFrontmatter.edit')}
+            onClick={handleEdit}
+          />
+        )
+      }
+    >
+      {editing && (
+        <Flexbox gap={8} padding={12}>
+          {/* Raw YAML is only exposed in edit mode so users can keep advanced frontmatter syntax. */}
+          <TextArea
+            autoSize={{ maxRows: 12, minRows: 4 }}
+            className={stylex.props(styles.textArea).className}
+            value={draft}
+            variant="borderless"
+            onChange={(event: ChangeEvent<HTMLTextAreaElement>) => {
+              setDraft(event.target.value);
+              setError(undefined);
+            }}
+          />
+          {error && <Text type="danger">{error}</Text>}
+        </Flexbox>
+      )}
+    </SkillFrontmatterCard>
+  );
+});
 
 const DocumentBody = memo(() => {
   const documentId = useResolvedDocumentId();
   const fullPage = useDocumentViewFullPage();
-  const { editing } = useDocumentEditing();
   // One instance for the body and the annotation layer: each `useEditor` call creates its own.
   const editor = useEditor();
   const [skillFrontmatter, contentFormat] = useDocumentStore((s) =>
@@ -248,7 +189,6 @@ const DocumentBody = memo(() => {
   const [tocVisible, setTocVisible] = useState(false);
 
   const useFetchDocumentDetail = useDocumentStore((s) => s.useFetchDocumentDetail);
-  const beginDocumentDetailPatch = useDocumentStore((s) => s.beginDocumentDetailPatch);
   const {
     data: documentMeta,
     error: documentError,
@@ -260,23 +200,10 @@ const DocumentBody = memo(() => {
     ? getDocumentRenderMode(documentMeta)
     : { mode: 'editor' as const };
 
-  // Captured when the save starts, so a save that settles after an account /
-  // workspace switch never lands in the new identity's replica.
-  const handleHighlightSaveStart = useCallback(() => {
-    if (!documentId) return () => {};
-    const commit = beginDocumentDetailPatch(documentId);
-    return (saved: string, updatedAt?: string) =>
-      commit({ content: saved, ...(updatedAt ? { updatedAt: new Date(updatedAt) } : {}) });
-  }, [documentId, beginDocumentDetailPatch]);
-
   const editorContent = (
     <>
       {renderMode.mode !== 'file' && documentId && isSkillMarkdown && (
-        <SkillFrontmatterBlock
-          documentId={documentId}
-          frontmatter={skillFrontmatter}
-          readOnly={!editing}
-        />
+        <SkillFrontmatterBlock documentId={documentId} frontmatter={skillFrontmatter} />
       )}
       {renderMode.mode === 'file' ? (
         <FileDocumentPreview fileId={documentMeta?.fileId} />
@@ -286,15 +213,7 @@ const DocumentBody = memo(() => {
           title={documentMeta?.title ?? undefined}
         />
       ) : renderMode.mode === 'highlight' && documentId ? (
-        <HighlightEditor
-          content={documentMeta?.content ?? ''}
-          documentId={documentId}
-          filename={documentMeta?.filename ?? ''}
-          key={documentId}
-          readOnly={!editing}
-          updatedAt={documentMeta?.updatedAt}
-          onSaveStart={handleHighlightSaveStart}
-        />
+        <SourceEditor readOnly documentId={documentId} key={documentId} />
       ) : (
         <EditorCanvas editor={editor} />
       )}
@@ -317,7 +236,7 @@ const DocumentBody = memo(() => {
     );
   if (!documentMeta) return <FileNotFound />;
 
-  const annotating = renderMode.mode === 'editor' && !editing && documentId;
+  const annotating = renderMode.mode === 'editor' && documentId;
 
   return (
     <Flexbox flex={1} height={'100%'} style={{ overflow: 'hidden', position: 'relative' }}>

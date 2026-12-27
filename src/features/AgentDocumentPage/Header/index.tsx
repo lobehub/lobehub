@@ -27,6 +27,8 @@ interface HeaderProps {
   onBack: () => void;
   onDeleted: () => void;
   onToggleTopicPanel?: () => void;
+  /** Edited as code: it is always full width and has no Markdown to export. */
+  sourceFile?: boolean;
   title?: string;
   /** Topic panel visibility; omit while the page has no topic panel. */
   topicPanelExpand?: boolean;
@@ -45,6 +47,7 @@ const Header = memo<HeaderProps>(
     title,
     topicPanelExpand,
     onToggleTopicPanel,
+    sourceFile,
     updatedAt,
   }) => {
     const { t } = useTranslation(['file', 'chat']);
@@ -59,7 +62,7 @@ const Header = memo<HeaderProps>(
       agentId,
       documentId,
       onDeleted,
-      fileBacked,
+      fileBacked: fileBacked || sourceFile,
       title,
       updatedAt,
     });

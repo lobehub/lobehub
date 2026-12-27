@@ -28,6 +28,7 @@ export const TITLE_MAX_LENGTH = 100;
 export const usePortalDocumentTitle = () => {
   const { t } = useTranslation(['chat', 'common']);
   const documentId = useResolvedDocumentId();
+  const agentDocumentId = useResolvedAgentDocumentId();
   const agentId = useAgentStore((s) => s.activeAgentId);
 
   const useFetchDocumentDetail = useDocumentStore((s) => s.useFetchDocumentDetail);
@@ -43,8 +44,9 @@ export const usePortalDocumentTitle = () => {
   // editor's `metaReadOnly` gate (#19760).
   const renderMode = document && getDocumentRenderMode(document).mode;
   const isReadonly = !!renderMode && renderMode !== 'editor';
-  // An original upload and an HTML page are only ever previewed here.
-  const bodyEditable = renderMode === 'editor' || renderMode === 'highlight';
+  // An original upload and an HTML page are only ever previewed. A source file is edited as code
+  // on its agent's document page only; the page other documents open on is the rich editor.
+  const bodyEditable = renderMode === 'editor' || (renderMode === 'highlight' && !!agentDocumentId);
   // A managed skill's `SKILL.md` index carries its identity in the filename —
   // a portal rename would push the new title into both `title` and `filename`
   // and desync the bundle. The full-page editor locks meta for the same reason

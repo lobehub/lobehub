@@ -14,6 +14,7 @@ import {
   getCharLimitRefusal,
   notifyCharLimitRefused,
 } from '@/store/document/slices/editor/charLimit';
+import { type SaveStatus } from '@/types/saveState';
 
 const isConflictError = (error: unknown) =>
   (error as { data?: { code?: string } })?.data?.code === 'CONFLICT';
@@ -26,6 +27,17 @@ const setCharLimitError = (id: string, charLimitError: DocumentCharLimitRefusal 
   const { documents, internal_dispatchDocument } = useDocumentStore.getState();
   if (!documents[id] || documents[id].charLimitError === charLimitError) return;
   internal_dispatchDocument({ id, type: 'updateDocument', value: { charLimitError } });
+};
+
+/** Reports a save on the document's store entry, which the page header's hint reads. */
+const setSaveStatus = (id: string, saveStatus: SaveStatus, lastUpdatedTime?: Date) => {
+  const { documents, internal_dispatchDocument } = useDocumentStore.getState();
+  if (!documents[id]) return;
+  internal_dispatchDocument({
+    id,
+    type: 'updateDocument',
+    value: { saveStatus, ...(lastUpdatedTime ? { lastUpdatedTime } : {}) },
+  });
 };
 
 /**
@@ -129,6 +141,7 @@ export const useHighlightSave = ({
     const toWrite = bufferRef.current;
     if (toWrite === undefined) return;
     const expectedUpdatedAt = expectedUpdatedAtRef.current;
+    setSaveStatus(documentIdRef.current, 'saving');
     try {
       const commitSaved = onSaveStartRef.current();
       const result = await documentService.updateDocument({
@@ -137,6 +150,7 @@ export const useHighlightSave = ({
         saveSource: source,
         ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}),
       });
+      setSaveStatus(documentIdRef.current, 'saved', new Date(result?.updatedAt ?? Date.now()));
       if (result?.updatedAt) {
         const savedAt = new Date(result.updatedAt);
         if (expectedUpdatedAtRef.current && savedAt < expectedUpdatedAtRef.current) return;
@@ -151,6 +165,7 @@ export const useHighlightSave = ({
         setBuffer(undefined);
       }
     } catch (error) {
+      setSaveStatus(documentIdRef.current, isConflictError(error) ? 'idle' : 'failed');
       if (isConflictError(error)) {
         // A newer remote row already reconciled this request's base.
         if (expectedUpdatedAtRef.current?.getTime() !== expectedUpdatedAt?.getTime()) return;

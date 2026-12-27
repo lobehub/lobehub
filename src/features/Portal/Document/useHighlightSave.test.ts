@@ -332,6 +332,31 @@ describe('useHighlightSave', () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
+  it('reports each save on the document entry, a failed one included', async () => {
+    act(() =>
+      useDocumentStore.getState().internal_dispatchDocument({
+        id: 'doc-1',
+        type: 'addDocument',
+        value: { content: 'before', lastSavedContent: 'before', sourceType: 'notebook' },
+      }),
+    );
+    const status = () => useDocumentStore.getState().documents['doc-1'].saveStatus;
+    const { result } = renderHook(() =>
+      useHighlightSave({ content: 'before', documentId: 'doc-1', onSaveStart: () => vi.fn() }),
+    );
+
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    mockUpdateDocument.mockRejectedValueOnce(new Error('offline'));
+    act(() => result.current.handleChange('after'));
+    await act(() => result.current.handleSave());
+    expect(status()).toBe('failed');
+
+    mockUpdateDocument.mockResolvedValueOnce({ updatedAt: '2024-01-02T00:00:00.000Z' });
+    await act(() => result.current.handleSave());
+    expect(status()).toBe('saved');
+    act(() => useDocumentStore.getState().closeDocument('doc-1'));
+  });
+
   describe('plan character limit', () => {
     const limitError = () =>
       Object.assign(new Error('Over the limit'), {
