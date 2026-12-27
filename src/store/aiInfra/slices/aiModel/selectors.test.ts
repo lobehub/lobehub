@@ -395,6 +395,20 @@ describe('aiModelSelectors', () => {
       expect(aiModelSelectors.isModelHasNonReasoningExtendParams('m', 'p')(mixed)).toBe(true);
     });
 
+    it('shows preserveThinking on until the user turns it off, except on the official provider', () => {
+      const enabled = (provider: string, saved?: object) =>
+        aiModelSelectors.isModelPreserveThinkingEnabled(
+          'm',
+          provider,
+        )({ modelReasoningConfigMap: saved ? { [`${provider}/m`]: saved } : {} } as any);
+
+      expect(enabled('p')).toBe(true);
+      expect(enabled('p', {})).toBe(true);
+      expect(enabled('p', { preserveThinking: false })).toBe(false);
+      expect(enabled('lobehub')).toBe(false);
+      expect(enabled('lobehub', { preserveThinking: true })).toBe(true);
+    });
+
     it('pins only the reasoning picks onto a new topic', () => {
       const state = withModel(['preserveThinking'], {
         preserveThinking: true,

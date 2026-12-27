@@ -418,7 +418,7 @@ describe('resolveServerCallLlmContextHints - model-instance reasoning config', (
     { preserveThinking: undefined, provider: 'meta', replay: true },
     { preserveThinking: false, provider: 'meta', replay: true },
     { preserveThinking: true, provider: 'meta', replay: true },
-    { preserveThinking: undefined, provider: 'openai', replay: false },
+    { preserveThinking: undefined, provider: 'openai', replay: true },
     { preserveThinking: false, provider: 'openai', replay: false },
     { preserveThinking: true, provider: 'openai', replay: true },
   ])(

@@ -51,3 +51,15 @@ export const isPreserveThinkingConfigurable = ({
   // before it, which the Anthropic runtime does not handle yet.
   return !!reasoning && !isClaudeModel(model);
 };
+
+/**
+ * Whether a model with this choice replays earlier reasoning: what the user
+ * saved, else on. The branding provider has no default, since its deployment
+ * decides how each model is served; `undefined` sends nothing. Claude is not on
+ * by default either: it can refuse a history whose thinking no longer matches.
+ */
+export const resolvePreserveThinkingSetting = (
+  saved: boolean | undefined,
+  { model, provider }: { model: string; provider: string },
+): boolean | undefined =>
+  saved ?? (provider === BRANDING_PROVIDER || isClaudeModel(model) ? undefined : true);

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { isPreserveThinkingAlwaysOn, isPreserveThinkingConfigurable } from './preserveThinking';
+import {
+  isPreserveThinkingAlwaysOn,
+  isPreserveThinkingConfigurable,
+  resolvePreserveThinkingSetting,
+} from './preserveThinking';
 
 const configurable = (
   provider: string,
@@ -52,5 +56,19 @@ describe('isPreserveThinkingConfigurable', () => {
     ['my-relay', 'aws-claude-opus-5'],
   ])('does not offer it on Claude yet (%s / %s)', (provider, model) => {
     expect(configurable(provider, model)).toBe(false);
+  });
+});
+
+describe('resolvePreserveThinkingSetting', () => {
+  it.each([
+    ['openai', 'gpt-6.3-astra', true],
+    ['my-relay', 'my-thinking-model', true],
+    ['lobehub', 'gpt-6.3-astra', undefined],
+    ['anthropic', 'claude-opus-5-6', undefined],
+    ['my-relay', 'aws-claude-opus-5', undefined],
+  ])('resolves an unset choice on %s / %s to %s', (provider, model, expected) => {
+    expect(resolvePreserveThinkingSetting(undefined, { model, provider })).toBe(expected);
+    expect(resolvePreserveThinkingSetting(true, { model, provider })).toBe(true);
+    expect(resolvePreserveThinkingSetting(false, { model, provider })).toBe(false);
   });
 });

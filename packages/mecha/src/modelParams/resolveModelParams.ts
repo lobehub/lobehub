@@ -19,7 +19,11 @@ import {
 } from 'model-bank';
 import { ModelProvider } from 'model-bank/modelProvider';
 
-import { isPreserveThinkingAlwaysOn, isPreserveThinkingConfigurable } from './preserveThinking';
+import {
+  isPreserveThinkingAlwaysOn,
+  isPreserveThinkingConfigurable,
+  resolvePreserveThinkingSetting,
+} from './preserveThinking';
 import type {
   FrozenModelFacts,
   MediaCapabilities,
@@ -345,7 +349,7 @@ export const resolveModelParams = async (
   const { preserveThinkingOverride } = request.agent;
   const preserveThinkingConfigured =
     preserveThinkingOverride === undefined
-      ? modelChatConfig?.preserveThinking
+      ? resolvePreserveThinkingSetting(modelChatConfig?.preserveThinking, { model, provider })
       : (preserveThinkingOverride ?? undefined);
   // A model with an effort control always resolves, so its card default is sent
   // even when nothing else is configured.
