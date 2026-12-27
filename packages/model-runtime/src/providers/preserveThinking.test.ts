@@ -2,6 +2,7 @@
 import { LOBE_DEFAULT_MODEL_LIST } from 'model-bank';
 import { describe, expect, it, vi } from 'vitest';
 
+import { processMultiProviderModelList } from '../utils/modelParse';
 import {
   createSignatureChannelId,
   createSignatureScope,
@@ -143,4 +144,18 @@ describe('models that declare preserveThinking replay earlier reasoning', () => 
       expect(chat).not.toHaveProperty('preserveThinking');
     });
   });
+
+  it.each(['MiniMax-M4', 'mimo-v2.6-pro', 'qwen4-max'])(
+    'offers %s on LobeBase but not on gateways whose route drops the reasoning',
+    async (id) => {
+      const declares = async (provider: 'aihubmix' | 'lobebase' | 'newapi') => {
+        const [model] = await processMultiProviderModelList([{ id }], provider);
+        return !!model.settings?.extendParams?.includes('preserveThinking');
+      };
+
+      expect(await declares('lobebase')).toBe(true);
+      expect(await declares('newapi')).toBe(false);
+      expect(await declares('aihubmix')).toBe(false);
+    },
+  );
 });
