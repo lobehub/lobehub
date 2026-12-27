@@ -19,8 +19,8 @@ import {
 } from '@/server/modules/AgentRuntime/adapters/serverCallLlmTooling';
 import type { RuntimePromptContext } from '@/server/modules/AgentRuntime/context';
 import { createServerModelParamsProviders } from '@/server/modules/Mecha/ModelParams/providers';
-import { bindActivatedDevice } from '@/server/services/agentRuntime/AgentRuntimeService/executeStep/deviceBinding';
 import { resolveContextWindowTokens } from '@/server/services/agentRuntime/AgentRuntimeService/contextWindow';
+import { bindActivatedDevice } from '@/server/services/agentRuntime/AgentRuntimeService/executeStep/deviceBinding';
 import {
   applyOperationInitSlots,
   buildPreInitState,
