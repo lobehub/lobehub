@@ -16,6 +16,12 @@ const PAGE_NAME = /^[a-z]+(?:-[a-z]+)*$/;
 const DETAIL_LISTS: Record<string, string> = { goal: 'goals', task: 'tasks' };
 
 /**
+ * Query parameters holding a record id: a conversation, or a visitor's on the share page. Told
+ * apart by name, since the value of any other parameter can be free text such as a search.
+ */
+const RECORD_PARAMS = ['channel', 'conversation', 'portalThread', 'thread', 'topic'];
+
+/**
  * The same page on another agent: only the agent id in the URL changes, so
  * `/agent/A/character` leads to `/agent/B/character`.
  *
@@ -36,8 +42,8 @@ export const resolvePreservedAgentUrl = (
 
   const [first, ...rest] = page;
   const path = [AGENT_CHAT_URL(agentId, false), DETAIL_LISTS[first] ?? first, ...rest].join('/');
-  const keepSearch =
-    idIndex === -1 && [...new URLSearchParams(search).values()].every((v) => PAGE_NAME.test(v));
+  const params = new URLSearchParams(search);
+  const keepSearch = idIndex === -1 && !RECORD_PARAMS.some((name) => params.has(name));
 
   return keepSearch ? `${path}${search}` : path;
 };

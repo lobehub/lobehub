@@ -47,6 +47,9 @@ describe('resolvePreservedAgentUrl', () => {
     expect(resolve('/agent/agt_a/tasks', '?collection=scheduled')).toBe(
       '/agent/agt_b/tasks?collection=scheduled',
     );
+    expect(resolve('/agent/agt_a/knowledge/documents', '?q=Project+Notes')).toBe(
+      '/agent/agt_b/knowledge/documents?q=Project+Notes',
+    );
     expect(resolve('/agent/agt_a/share', '?tab=visitor&conversation=tpc_1')).toBe(
       '/agent/agt_b/share',
     );
