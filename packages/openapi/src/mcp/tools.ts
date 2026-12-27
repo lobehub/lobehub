@@ -348,7 +348,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   defineTool({
     annotations: READ_ONLY,
     description:
-      'Search message text across every conversation you can read — in a workspace, that includes other members’ conversations. Each hit names its `topicId`; read the whole conversation with `get_topic`.',
+      'Search message text across every conversation you can read — in a workspace, that includes other members’ conversations. Conversations with visitors of a shared agent and an agent’s runs in a Channel are left out. Each hit names its `topicId`; read the whole conversation with `get_topic`.',
     inputSchema: z.object({
       keyword: z.string().trim().min(1).max(100),
       limit: limit(100, 20),
