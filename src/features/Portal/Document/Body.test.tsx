@@ -27,14 +27,17 @@ vi.mock('@/components/CodeEditorPane', () => ({
   default: ({
     onChange,
     onSave,
+    readOnly,
     value,
   }: {
     onChange?: (next: string) => void;
     onSave?: () => void;
+    readOnly?: boolean;
     value: string;
   }) => (
     <textarea
       data-testid="highlight-editor"
+      readOnly={readOnly}
       value={value}
       onChange={(event) => onChange?.(event.target.value)}
       onKeyDown={(event) => {
@@ -71,8 +74,31 @@ vi.mock('@/services/document', () => ({
   },
 }));
 
+/** The save cases below edit the document; it opens for reading. */
+const mockEditing = vi.hoisted(() => ({ current: true }));
+
+vi.mock('./editingContext', () => ({
+  useDocumentEditing: () => ({ editing: mockEditing.current }),
+}));
+
+vi.mock('./Annotation/AnnotationBar', () => ({
+  default: () => <div data-testid="annotation-bar" />,
+}));
+
+const mockEditors = vi.hoisted(() => ({ body: undefined as unknown, layer: undefined as unknown }));
+
+vi.mock('./Annotation/AnnotationLayer', () => ({
+  default: ({ editor }: { editor: unknown }) => {
+    mockEditors.layer = editor;
+    return <div data-testid="annotation-layer" />;
+  },
+}));
+
 vi.mock('./EditorCanvas', () => ({
-  default: () => <div data-testid="editor-canvas" />,
+  default: ({ editor }: { editor: unknown }) => {
+    mockEditors.body = editor;
+    return <div data-testid="editor-canvas" />;
+  },
 }));
 
 vi.mock('@/features/EditorCanvas/CharLimitBanner', () => ({
@@ -160,6 +186,7 @@ vi.mock('@/store/document', () => ({
 
 describe('DocumentBody', () => {
   afterEach(() => {
+    mockEditing.current = true;
     mockDocumentError.current = undefined;
     mockDocumentHydrated.current = true;
   });
@@ -199,6 +226,36 @@ describe('DocumentBody', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('takes annotations on a page only while it is read', () => {
+    mockDocumentMeta.current = { content: '# hi', filename: 'note.md' };
+    mockEditing.current = false;
+    const { rerender } = render(<DocumentBody key="read" />);
+    expect(screen.getByTestId('annotation-layer')).toBeDefined();
+    expect(screen.getByTestId('annotation-bar')).toBeDefined();
+
+    mockEditing.current = true;
+    rerender(<DocumentBody key="edit" />);
+    expect(screen.queryByTestId('annotation-layer')).toBeNull();
+    expect(screen.queryByTestId('annotation-bar')).toBeNull();
+  });
+
+  it('reads annotations from the editor that shows the page', () => {
+    mockEditing.current = false;
+    mockDocumentMeta.current = { content: '# Title', filename: 'doc.md' };
+    render(<DocumentBody />);
+
+    expect(mockEditors.body).toBeTruthy();
+    expect(mockEditors.layer).toBe(mockEditors.body);
+  });
+
+  it('opens a source file read-only', () => {
+    mockDocumentMeta.current = { content: '{}', filename: 'config.json' };
+    mockEditing.current = false;
+    render(<DocumentBody />);
+
+    expect(screen.getByTestId('highlight-editor')).toHaveAttribute('readonly');
   });
 
   it('keeps the cached document on screen when the background refresh fails', () => {

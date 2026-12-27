@@ -347,6 +347,20 @@ export default {
     "Hi, I’m **{{name}}**. One sentence is enough—you're in control.",
   'agentDefaultMessageWithoutEdit':
     "Hi, I’m **{{name}}**. One sentence is enough—you're in control.",
+  'agentDocument.annotation.action': 'Annotate',
+  'agentDocument.annotation.added': 'Added to the input. The agent sees it once you send.',
+  'agentDocument.annotation.addToInput': 'Add to input',
+  'agentDocument.annotation.delete': 'Delete annotation',
+  'agentDocument.annotation.message.header_one':
+    'Take a look at my {{count}} annotation on {{document}}:',
+  'agentDocument.annotation.message.header_other':
+    'Take a look at my {{count}} annotations on {{document}}:',
+  'agentDocument.annotation.message.item': '{{index}}. “{{quote}}”: {{note}}',
+  'agentDocument.annotation.noInput': 'Open the conversation to add this to a message',
+  'agentDocument.annotation.pending_one': '{{count}} annotation to send',
+  'agentDocument.annotation.pending_other': '{{count}} annotations to send',
+  'agentDocument.annotation.pendingHint': 'Only you can see these until you send them',
+  'agentDocument.annotation.placeholder': 'Add a note… (Enter to save)',
   'agentDocument.backToChat': 'Back to chat',
   'agentDocument.backToAgent': 'Back to {{name}}',
   'agentDocument.emptyDescription':
@@ -357,6 +371,7 @@ export default {
   'agentDocument.portal.viewAll': 'View all documents',
   'agentDocument.portal.titlePlaceholder': 'Untitled document',
   'agentDocument.portal.export': 'Export',
+  'agentDocument.portal.finishEditing': 'Finish editing',
   'agentNotFound.desc':
     "It may have been deleted, or it's another member's private agent. Ask its creator to publish it to the workspace.",
   'pendingUpload.cancel': 'Cancel',

@@ -1,7 +1,7 @@
 'use client';
 
 import { ActionIcon, Flexbox } from '@lobehub/ui';
-import { Maximize2Icon } from 'lucide-react';
+import { CheckIcon, Maximize2Icon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -10,10 +10,13 @@ import PortalChromeHeader from '@/features/Portal/components/Header';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useAgentStore } from '@/store/agent';
 import { useChatStore } from '@/store/chat';
+import { useDocumentStore } from '@/store/document';
+import { editorSelectors } from '@/store/document/slices/editor';
 import { useHeaderActionSize } from '@/styles/density';
 
 import AutoSaveHint from './AutoSaveHint';
-import { useResolvedAgentDocumentId } from './documentViewContext';
+import { useResolvedAgentDocumentId, useResolvedDocumentId } from './documentViewContext';
+import { useDocumentEditing } from './editingContext';
 import DocumentTitle from './Header';
 import { usePortalDocumentTitleState } from './titleContext';
 import { usePortalDocumentHeaderActions } from './usePortalDocumentHeader';
@@ -44,6 +47,23 @@ const OpenAsPageAction = memo(() => {
   );
 });
 
+/** Back to reading; shown only while the document is being edited. */
+const FinishEditingAction = memo(() => {
+  const headerActionSize = useHeaderActionSize(true);
+  const { t } = useTranslation('chat');
+  const { finishEditing } = useDocumentEditing();
+
+  return (
+    <ActionIcon
+      active
+      icon={CheckIcon}
+      size={headerActionSize}
+      title={t('agentDocument.portal.finishEditing')}
+      onClick={finishEditing}
+    />
+  );
+});
+
 const PortalHeader = () => {
   const agentId = useAgentStore((s) => s.activeAgentId);
   // Discriminate on the resolved agent-documents binding, not `agentId` alone:
@@ -52,6 +72,9 @@ const PortalHeader = () => {
   const agentDocumentId = useResolvedAgentDocumentId();
   const navigate = useWorkspaceAwareNavigate();
   const { isLoading, metaLocked } = usePortalDocumentTitleState();
+  const { editing } = useDocumentEditing();
+  const documentId = useResolvedDocumentId();
+  const isDirty = useDocumentStore((s) => !!documentId && editorSelectors.isDirty(documentId)(s));
 
   // Agent documents have a documents index to land on; plain notebook
   // documents keep a non-navigating crumb label.
@@ -63,7 +86,9 @@ const PortalHeader = () => {
       title={<DocumentTitle onOpenDocumentsIndex={openDocumentsIndex} />}
       rightExtra={
         <Flexbox horizontal align={'center'} gap={4}>
-          {!isLoading && !metaLocked && <AutoSaveHint />}
+          {/* Reading saves nothing; after editing it stays until the last change is in. */}
+          {!isLoading && !metaLocked && (editing || isDirty) && <AutoSaveHint />}
+          {editing && <FinishEditingAction />}
           <OpenAsPageAction />
         </Flexbox>
       }

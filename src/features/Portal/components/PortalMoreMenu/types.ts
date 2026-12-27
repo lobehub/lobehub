@@ -22,6 +22,8 @@ export interface PortalMoreMenuConfig {
   delete?: () => void;
   /** Portal-specific actions, rendered as their own group before delete. */
   extraItems?: DropdownItem[];
+  /** The portal's main action, rendered as the first group above everything else. */
+  leadItems?: DropdownItem[];
   /**
    * Runs after the link is copied. Returning `true` means it showed its own
    * confirmation (e.g. "only you can open this"), so the plain one is skipped.

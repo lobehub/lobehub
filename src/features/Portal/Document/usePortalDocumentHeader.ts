@@ -41,7 +41,10 @@ export const usePortalDocumentTitle = () => {
   // Anything the portal renders without the rich editor (highlight view,
   // file preview) must not be renameable here — matching the full-page
   // editor's `metaReadOnly` gate (#19760).
-  const isReadonly = !!document && getDocumentRenderMode(document).mode !== 'editor';
+  const renderMode = document && getDocumentRenderMode(document).mode;
+  const isReadonly = !!renderMode && renderMode !== 'editor';
+  // An original upload and an HTML page are only ever previewed here.
+  const bodyEditable = renderMode === 'editor' || renderMode === 'highlight';
   // A managed skill's `SKILL.md` index carries its identity in the filename —
   // a portal rename would push the new title into both `title` and `filename`
   // and desync the bundle. The full-page editor locks meta for the same reason
@@ -96,6 +99,7 @@ export const usePortalDocumentTitle = () => {
   );
 
   return {
+    bodyEditable,
     isLoading,
     metaLocked,
     savedTitle,

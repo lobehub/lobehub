@@ -23,6 +23,17 @@ describe('buildPortalMoreMenuItems', () => {
     expect(build({})).toEqual([]);
   });
 
+  it('puts lead items first, as their own group', () => {
+    const items = build({
+      copyId: 'id_1',
+      extraItems: [{ key: 'extra', label: 'Extra' }],
+      leadItems: [{ key: 'edit', label: 'Edit' }],
+      rename: vi.fn(),
+    });
+
+    expect(keysOf(items)).toEqual(['edit', '|', 'rename', '|', 'copyId', '|', 'extra']);
+  });
+
   it('orders every capability in the shared fixed order with group dividers', () => {
     const items = build({
       copyId: 'id_1',

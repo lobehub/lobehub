@@ -5,6 +5,7 @@ import { type PropsWithChildren } from 'react';
 import { memo } from 'react';
 
 import { useResolvedDocumentId } from './documentViewContext';
+import { DocumentEditingProvider } from './editingContext';
 import { PortalDocumentTitleProvider } from './titleContext';
 
 const Wrapper = memo<PropsWithChildren>(({ children }) => {
@@ -14,7 +15,9 @@ const Wrapper = memo<PropsWithChildren>(({ children }) => {
 
   return (
     <EditorProvider>
-      <PortalDocumentTitleProvider>{children}</PortalDocumentTitleProvider>
+      <PortalDocumentTitleProvider>
+        <DocumentEditingProvider>{children}</DocumentEditingProvider>
+      </PortalDocumentTitleProvider>
     </EditorProvider>
   );
 });

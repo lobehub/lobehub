@@ -37,7 +37,7 @@ interface BuildOptions {
  * Maps declared capabilities to menu items in the one fixed order every
  * portal shares:
  *
- *   rename | copy (submenu when 2+ copy items on desktop) / copy link, copy id, copy path, open in page, refresh | extra items | delete
+ *   lead items | rename | copy (submenu when 2+ copy items on desktop) / copy link, copy id, copy path, open in page, refresh | extra items | delete
  *
  * Groups with nothing declared vanish together with their divider.
  */
@@ -120,7 +120,9 @@ export const buildPortalMoreMenuItems = (
       onClick: config.delete,
     });
 
-  const groups = [edit, share, config.extraItems ?? [], danger].filter((group) => group.length);
+  const groups = [config.leadItems ?? [], edit, share, config.extraItems ?? [], danger].filter(
+    (group) => group.length,
+  );
 
   return groups.flatMap((group, index) =>
     index === 0 ? group : [{ key: `divider-${index}`, type: 'divider' } as DropdownItem, ...group],
