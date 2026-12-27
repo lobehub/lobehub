@@ -198,15 +198,22 @@ describe('connector account store actions', () => {
     );
     expect(popup.close).toHaveBeenCalled();
   });
-  it('limits multiple accounts to custom HTTP OAuth connectors', () => {
+  it.each([
+    ['custom', 'http', true],
+    ['marketplace', 'http', true],
+    ['builtin', 'http', false],
+    ['marketplace', 'cloud', false],
+  ])('allows multiple accounts on a %s %s OAuth connector: %s', (sourceType, type, allowed) => {
     expect(
       supportsMultipleConnectorAccounts({
         metadata: null,
         authKind: 'oauth2',
-        sourceType: 'custom',
-        mcpConnectionType: 'http',
+        sourceType,
+        mcpConnectionType: type as 'http',
       }),
-    ).toBe(true);
+    ).toBe(allowed);
+  });
+  it('limits multiple accounts to OAuth connectors', () => {
     expect(
       supportsMultipleConnectorAccounts({
         metadata: null,

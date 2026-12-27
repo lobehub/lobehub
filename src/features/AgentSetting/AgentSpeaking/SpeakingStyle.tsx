@@ -28,12 +28,7 @@ const SpeakingStyle = memo(() => {
         onChange={(event) => setDraft(event.target.value)}
       />
       {agentId && !disabled && (
-        <SpeakingLines
-          agentId={agentId}
-          key={agentId}
-          style={draft}
-          onApply={(style) => void save(style)}
-        />
+        <SpeakingLines agentId={agentId} key={agentId} style={draft} onApply={save} />
       )}
     </Flexbox>
   );

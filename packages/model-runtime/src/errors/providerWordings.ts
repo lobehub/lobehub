@@ -30,8 +30,21 @@ export const PROVIDER_WORDING_PATTERNS: ErrorPattern[] = [
     'Free access needs',
     'Free benefits are not available',
     'Telegram verification required',
+    'usage limit set on your key',
+    'reached its spending limit',
+    'requires an eligible paid billing account',
+    'requires the Max or Ultra plan',
+    '余额已用完',
+    'Free tier limit reached',
+    'API Key usage limits',
+    'no active step plan subscription',
+    'Key limit exceeded',
+    /\binsufficient credits\b/i,
   ]),
-  ...wordings(AgentRuntimeErrorType.RateLimitExceeded, ['Upstream rate limit exceeded']),
+  ...wordings(AgentRuntimeErrorType.RateLimitExceeded, [
+    'Upstream rate limit exceeded',
+    'exceeded token rate limit',
+  ]),
   ...wordings(AgentRuntimeErrorType.InvalidProviderAPIKey, [
     'API key not valid',
     'missing or invalid bearer token',
@@ -40,15 +53,25 @@ export const PROVIDER_WORDING_PATTERNS: ErrorPattern[] = [
     /\bBearer\b.*is an invalid header value/is,
   ]),
   ...wordings(AgentRuntimeErrorType.PermissionDenied, [
-    // Relays that only serve official coding clients.
-    '仅支持最新官方交互式编程客户端',
-    '客户端存在异常',
-    'client_not_allowed',
     'Invite more friends to unlock this model',
     'API Key 不允许使用该模型',
     'require beta access',
+    'Request denied (ET-4105)',
+    '所属分组已删除',
+    'Upstream access forbidden',
   ]),
-  ...wordings(AgentRuntimeErrorType.LocationNotSupportError, ['unavailable in your region']),
+  // Relays that only serve certain client apps, mostly the official coding CLIs.
+  ...wordings(AgentRuntimeErrorType.UnsupportedClient, [
+    /仅支持[^\n。，]{0,40}客户端/,
+    '客户端存在异常',
+    'client_not_allowed',
+    'Only Codex clients can use this group',
+    'does not allow the current client',
+  ]),
+  ...wordings(AgentRuntimeErrorType.LocationNotSupportError, [
+    'unavailable in your region',
+    'not available in your country',
+  ]),
   ...wordings(AgentRuntimeErrorType.NoAvailableChannel, [
     'not configured for any group',
     /当前分组.*不支持模型/,
@@ -59,10 +82,23 @@ export const PROVIDER_WORDING_PATTERNS: ErrorPattern[] = [
     'not supported on /v1/responses',
     'does not support chat completions',
     'is not available for this endpoint',
+    'cannot be used with the chat/completions endpoint',
+    'does not support assistant message prefill',
+  ]),
+  ...wordings(AgentRuntimeErrorType.ExceededContextWindow, [
+    'Please reduce the length of the messages or completion',
   ]),
   ...wordings(AgentRuntimeErrorType.ModelNotFound, [
     '模型不存在',
     '该模型已下架',
+    '当前服务暂不支持该模型',
+    'is not available for your group',
+    'has not activated the model',
+    "isn't included in OpenCode Go",
+    'requested model is not recognized',
+    'not registered or enabled in catalog',
+    /\bmodel\b[^\n.]{0,80}\bis banned\b/i,
+    /\bmodel (['"`])[^'"`\n]{1,120}\1 not found\b/i,
     'unknown provider for model',
     'no longer available on OpenRouter',
     // The status keeps a 400 about a deprecated parameter out; the lookahead, a retired address.
@@ -86,6 +122,18 @@ export const PROVIDER_WORDING_PATTERNS: ErrorPattern[] = [
     'maintenance_mode',
     'paused until further notice',
     '暂停供应',
+    /^424\b.*\bfailed dependency\b/i,
+    'upstream model is overloaded',
+    'group upstream load is saturated',
+    'Model unavailable',
+    '当前渠道暂时不可用',
+  ]),
+  ...wordings(AgentRuntimeErrorType.ProviderNetworkError, [
+    'Failed to connect to upstream',
+    'Upstream HTTP/2 stream failed',
+  ]),
+  ...wordings(AgentRuntimeErrorType.UpstreamMalformedResponse, [
+    'returned an invalid stream response',
   ]),
   ...wordings(AgentRuntimeErrorType.ProviderStreamInterrupted, [
     'stream was interrupted by a temporary service issue',
@@ -103,9 +151,28 @@ export const PROVIDER_WORDING_PATTERNS: ErrorPattern[] = [
     'provider declined this request (cybersecurity policy)',
     'repeated moderation flags',
     "I'm sorry, I can't help with that request",
+    'input text may contain sensitive information',
+    /\bjailbreak attempt detected\b/i,
+    'blocked by the content safety policy',
+    'flagged for possible cybersecurity risk',
+    'after an upstream policy refusal',
   ]),
   ...wordings(AgentRuntimeErrorType.InvalidRequestFormat, ['does not represent a valid image']),
   ...wordings(AgentRuntimeErrorType.UpstreamGatewayError, [
     'The request body was not received in time',
+    // The proxy's own page, so the request never reached the provider's API.
+    /<title>404 Not Found<\/title>.*\bnginx\b/is,
+    '/_guard/html.js',
+  ]),
+  // Sending the media inline is what helps, see `inlineRejectedImages`.
+  ...wordings(AgentRuntimeErrorType.RemoteMediaDownloadFailed, [
+    'HTTP error while fetching media',
+    'Images must use an inline base64',
+    'Не удалось получить изображение по ссылке',
+    'image download failed',
+  ]),
+  // The watchdog's text before it wrote a code of its own.
+  ...wordings(AgentRuntimeErrorType.OperationInactivityTimeout, [
+    'Operation abandoned: inactivity_watchdog',
   ]),
 ];

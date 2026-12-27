@@ -1104,11 +1104,6 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
   { code: AgentRuntimeErrorType.PermissionDenied, match: sub('该令牌无权访问模型') },
   { code: AgentRuntimeErrorType.PermissionDenied, match: sub('您的 IP 不在令牌允许访问的列表中') },
   { code: AgentRuntimeErrorType.PermissionDenied, match: sub('User has been banned') },
-  {
-    code: AgentRuntimeErrorType.PermissionDenied,
-    match: sub('Only Codex clients can use this group'),
-    note: 'proxy restricts the group to Codex clients',
-  },
   { code: AgentRuntimeErrorType.PermissionDenied, match: sub('not available for trial users') },
   { code: AgentRuntimeErrorType.PermissionDenied, match: sub('403 Forbidden') },
   { code: AgentRuntimeErrorType.PermissionDenied, match: sub('403 | Forbidden') },
@@ -1120,7 +1115,6 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
     code: AgentRuntimeErrorType.PermissionDenied,
     match: sub('Access denied due to Virtual Network'),
   },
-  { code: AgentRuntimeErrorType.PermissionDenied, match: sub('does not allow the current client') },
 
   // Harvested from the 2026-09 production residue.
   {

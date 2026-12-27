@@ -64,7 +64,8 @@ const market = vi.hoisted(() => ({
   minted: [] as number[],
   /** Tokens Market rejects regardless of age (e.g. clock skew between hosts). */
   rejectAll: false,
-  rejectOnce: new Set<string>(),
+  /** Market rejects the next token it sees. */
+  rejectNext: false,
 }));
 
 vi.mock('@lobehub/market-sdk', async (importOriginal) => {
@@ -73,14 +74,15 @@ vi.mock('@lobehub/market-sdk', async (importOriginal) => {
   class FakeMarketSDK {
     skills: { callTool: () => Promise<unknown> };
 
-    constructor(opts: { trustedClientToken?: string }) {
-      const token = opts.trustedClientToken!;
-      market.minted.push(marketValidate(token).payload.timestamp);
+    constructor(opts: { trustedClientToken: () => Promise<string> }) {
       this.skills = {
         callTool: async () => {
+          const token = await opts.trustedClientToken();
+          market.minted.push(marketValidate(token).payload.timestamp);
           const { expired } = marketValidate(token);
           market.calls.push({ expired, token });
-          const rejectedOnce = market.rejectOnce.delete(token);
+          const rejectedOnce = market.rejectNext;
+          market.rejectNext = false;
           if (market.rejectAll || rejectedOnce || expired) {
             throw new actual.MarketAPIError(401, 'Unauthorized', {
               error: 'invalid_trust_token',
@@ -112,7 +114,7 @@ describe('LobeHub Skill trust token lifetime vs executor lifetime', () => {
     market.calls.length = 0;
     market.minted.length = 0;
     market.rejectAll = false;
-    market.rejectOnce.clear();
+    market.rejectNext = false;
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-09-21T14:50:58Z'));
   });
@@ -140,7 +142,7 @@ describe('LobeHub Skill trust token lifetime vs executor lifetime', () => {
   it('re-mints the token and retries once when Market rejects it as invalid_trust_token', async () => {
     const executor = new BuiltinToolsExecutor({} as any, 'user_repro');
     await executor.execute(githubRunCommand, context);
-    market.rejectOnce.add(market.calls[0].token);
+    market.rejectNext = true;
 
     const result = await executor.execute(githubRunCommand, context);
 

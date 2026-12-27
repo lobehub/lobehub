@@ -343,7 +343,7 @@ describe('matchErrorPattern — refines the UpstreamHttpError fallback bucket', 
     ['1m 上下文已经全量可用，请启用 1m 上下文后重试', AgentRuntimeErrorType.ExceededContextWindow],
     ["Model 'glm-5.2:cloud' is not allowed on this server.", AgentRuntimeErrorType.ModelNotFound],
     ['User has been banned (request id: 2026...)', AgentRuntimeErrorType.PermissionDenied],
-    ['Only Codex clients can use this group', AgentRuntimeErrorType.PermissionDenied],
+    ['Only Codex clients can use this group', AgentRuntimeErrorType.UnsupportedClient],
     [
       "messages.content.type 参数非法，取值范围 ['text']",
       AgentRuntimeErrorType.InvalidRequestFormat,
@@ -373,7 +373,7 @@ describe('matchErrorPattern — second residue convergence round', () => {
     ],
     [
       'This channel does not allow the current client (detected: r9)',
-      AgentRuntimeErrorType.PermissionDenied,
+      AgentRuntimeErrorType.UnsupportedClient,
     ],
     [
       "However, the model's context length is 200000 tokens.",
@@ -913,11 +913,11 @@ describe('matchErrorPattern — 2026-12 production residue', () => {
     ['401 missing or invalid bearer token', AgentRuntimeErrorType.InvalidProviderAPIKey],
     [
       '403 本站 OpenAI 模型仅支持最新官方交互式编程客户端使用，请升级客户端至最新版本后重试',
-      AgentRuntimeErrorType.PermissionDenied,
+      AgentRuntimeErrorType.UnsupportedClient,
     ],
     [
       '400 我们检测到您的客户端存在异常，请使用标准 Claude Code 客户端请求',
-      AgentRuntimeErrorType.PermissionDenied,
+      AgentRuntimeErrorType.UnsupportedClient,
     ],
     ['403 Invite more friends to unlock this model.', AgentRuntimeErrorType.PermissionDenied],
     ['This model is unavailable in your region', AgentRuntimeErrorType.LocationNotSupportError],
@@ -950,6 +950,71 @@ describe('matchErrorPattern — 2026-12 production residue', () => {
       AgentRuntimeErrorType.InvalidRequestFormat,
     ],
     ['400 The request body was not received in time.', AgentRuntimeErrorType.UpstreamGatewayError],
+    ['403 本站仅支持编程客户端使用', AgentRuntimeErrorType.UnsupportedClient],
+    ['403 本站 Claude 模型仅支持最新 Claude Code 客户端', AgentRuntimeErrorType.UnsupportedClient],
+    [
+      '429 Due to the usage limit set on your key, the current limit has been exhausted',
+      AgentRuntimeErrorType.InsufficientQuota,
+    ],
+    ['403 This API key has reached its spending limit.', AgentRuntimeErrorType.InsufficientQuota],
+    [
+      'Access requires an eligible paid billing account in a supported region',
+      AgentRuntimeErrorType.InsufficientQuota,
+    ],
+    ['Astra 余额已用完', AgentRuntimeErrorType.InsufficientQuota],
+    ['403 Key limit exceeded (total limit)', AgentRuntimeErrorType.InsufficientQuota],
+    ['402 You have insufficient credits', AgentRuntimeErrorType.InsufficientQuota],
+    [
+      '400 invalid media input: HTTP error while fetching media',
+      AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    ],
+    [
+      '400 Images must use an inline base64 data:image URI',
+      AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    ],
+    ['400 image download failed', AgentRuntimeErrorType.RemoteMediaDownloadFailed],
+    ['Operation abandoned: inactivity_watchdog', AgentRuntimeErrorType.OperationInactivityTimeout],
+    ['400 当前服务暂不支持该模型，请选择其他模型', AgentRuntimeErrorType.ModelNotFound],
+    ['403 Model example-1 is not available for your group', AgentRuntimeErrorType.ModelNotFound],
+    ['404 Your account has not activated the model example-1', AgentRuntimeErrorType.ModelNotFound],
+    ["404 Model 'example-1' not found", AgentRuntimeErrorType.ModelNotFound],
+    ['403 The model example-1 is banned', AgentRuntimeErrorType.ModelNotFound],
+    ['424 "failed dependency"', AgentRuntimeErrorType.ProviderServiceUnavailable],
+    ['The upstream model is overloaded', AgentRuntimeErrorType.ProviderServiceUnavailable],
+    [
+      '400 Current group upstream load is saturated',
+      AgentRuntimeErrorType.ProviderServiceUnavailable,
+    ],
+    [
+      '400 The request failed because the input text may contain sensitive information.',
+      AgentRuntimeErrorType.ProviderContentPolicyViolation,
+    ],
+    ['403 Jailbreak attempt detected', AgentRuntimeErrorType.ProviderContentPolicyViolation],
+    [
+      '404 <html><head><title>404 Not Found</title></head><body><center>nginx</center></body></html>',
+      AgentRuntimeErrorType.UpstreamGatewayError,
+    ],
+    [
+      'Failed to connect to upstream, please try again later',
+      AgentRuntimeErrorType.ProviderNetworkError,
+    ],
+    ['400 exceeded token rate limit', AgentRuntimeErrorType.RateLimitExceeded],
+    [
+      '400 example-1 is a decisions model and cannot be used with the chat/completions endpoint',
+      AgentRuntimeErrorType.CapabilityNotSupported,
+    ],
+    [
+      '400 Please reduce the length of the messages or completion.',
+      AgentRuntimeErrorType.ExceededContextWindow,
+    ],
+    [
+      'The provider returned an invalid stream response',
+      AgentRuntimeErrorType.UpstreamMalformedResponse,
+    ],
+    [
+      '403 This model is not available in your country',
+      AgentRuntimeErrorType.LocationNotSupportError,
+    ],
   ];
 
   it.each(cases)('classifies %j', (message, expected) => {
@@ -989,6 +1054,10 @@ describe('matchErrorPattern — 2026-12 production residue', () => {
     '400 Unsupported or invalid Responses field',
     '400 The request parameter messages is invalid',
     '404 The /v1/completions endpoint has been deprecated, use /v1/chat/completions',
+    '404 "Not Found"',
+    '403 The user is banned',
+    // Not known yet whether the user's image or our own conversion is at fault.
+    '400 "Supplied image did not pass validation checks."',
   ])('keeps %j in the fallback', (message) => {
     expect(refineErrorCode({ errorType: AgentRuntimeErrorType.ProviderBizError, message })).toBe(
       AgentRuntimeErrorType.UpstreamHttpError,

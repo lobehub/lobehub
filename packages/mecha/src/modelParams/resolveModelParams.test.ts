@@ -409,6 +409,7 @@ describe('resolveModelParams', () => {
 
       it.each([
         { drop: undefined, expected: true, model: 'claude-opus-5-6', preserve: true },
+        { drop: undefined, expected: true, model: 'claude-opus-5-6', preserve: undefined },
         { drop: false, expected: undefined, model: 'claude-opus-5-6', preserve: true },
         { drop: true, expected: undefined, model: 'claude-opus-5-6', preserve: false },
         { drop: undefined, expected: undefined, model: 'claude-sonnet-4-5', preserve: true },

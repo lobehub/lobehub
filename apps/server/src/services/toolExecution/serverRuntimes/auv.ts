@@ -1,4 +1,9 @@
-import { AuvApiName, AuvIdentifier } from '@lobechat/builtin-tool-auv';
+import {
+  AUV_HELP_ARGV,
+  AuvApiName,
+  AuvIdentifier,
+  withAuvCommandHint,
+} from '@lobechat/builtin-tool-auv';
 import { BRANDING_NAME } from '@lobechat/business-const';
 import type { DeviceClient } from '@lobechat/types';
 
@@ -80,7 +85,7 @@ export const auvRuntime: ServerRuntimeRegistration = {
        */
       runCommand: async (args: unknown) => {
         const workspaceId = await getDeviceWorkspaceId();
-        const dispatch = async (clientKinds: DeviceClient[]) =>
+        const send = async (clientKinds: DeviceClient[], params: unknown) =>
           withoutDeviceReplay(
             await executeAuthorizedDeviceToolCall(
               context.serverDB,
@@ -94,11 +99,16 @@ export const auvRuntime: ServerRuntimeRegistration = {
               },
               {
                 apiName: AuvApiName.runCommand,
-                arguments: JSON.stringify(args ?? {}),
+                arguments: JSON.stringify(params ?? {}),
                 identifier: AuvIdentifier,
               },
               context.executionTimeoutMs,
             ),
+          );
+        // The hint is added here, not on the device, so installed clients get it too.
+        const dispatch = async (clientKinds: DeviceClient[]) =>
+          withAuvCommandHint(await send(clientKinds, args), () =>
+            send(clientKinds, { argv: AUV_HELP_ARGV }),
           );
         // Ask each client separately: one device can hold the desktop app and
         // `lh connect` at once, and only a client that lists the capability can

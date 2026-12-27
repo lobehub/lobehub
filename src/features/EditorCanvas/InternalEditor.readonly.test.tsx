@@ -141,7 +141,7 @@ describe('InternalEditor readonly state', () => {
 
     expect(container.firstElementChild).toHaveStyle({
       maxWidth: '100%',
-      overflow: 'hidden',
+      overflow: 'clip',
       width: '100%',
     });
   });

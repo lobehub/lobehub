@@ -134,10 +134,15 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
 
   if (!tool) return null;
 
-  const isToolDetailExpand = forceShowStreamingRender || showToolRender || showDebug;
+  // The user may not open a private skill; the title already says which one was activated.
+  const isPrivateSkill =
+    result?.state?.contentPrivate === true ||
+    result?.state?.activatedSkills?.some((skill: any) => skill?.contentPrivate);
+  const isToolDetailExpand =
+    !isPrivateSkill && (forceShowStreamingRender || showToolRender || showDebug);
   // Once the call is done, its result has its own way into the panel.
   const canWatch = isAssistantMessageBusy && !hasFinishedResult && !!resolveLiveView(tool);
-  const mountActions = !disableEditing && (actionsArmed || isToolDetailExpand);
+  const mountActions = !disableEditing && !isPrivateSkill && (actionsArmed || isToolDetailExpand);
 
   const detail = (
     <SafeBoundary alertTitle={`${identifier} / ${apiName}`} variant="alert">
@@ -194,7 +199,7 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
   return (
     <div {...armProps}>
       <Accordion
-        hideIndicator={isAlwaysExpand}
+        hideIndicator={isAlwaysExpand || isPrivateSkill}
         indicatorPlacement="inline"
         styles={STEP_TRIGGER_STYLES[density]}
         value={isToolDetailExpand ? [id] : []}

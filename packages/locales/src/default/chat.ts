@@ -347,6 +347,21 @@ export default {
     "Hi, I’m **{{name}}**. One sentence is enough—you're in control.",
   'agentDefaultMessageWithoutEdit':
     "Hi, I’m **{{name}}**. One sentence is enough—you're in control.",
+  'agentDocument.comment.addFailed': 'Failed to add. Try again.',
+  'agentDocument.comment.addToChat': 'Add to chat',
+  'agentDocument.comment.added': 'Added to the input. The agent sees it once you send.',
+  'agentDocument.comment.handoffHint': 'Add to chat and send for the agent to see',
+  'agentDocument.comment.handoff_one': '{{count}} comment not given to the agent',
+  'agentDocument.comment.handoff_other': '{{count}} comments not given to the agent',
+  'agentDocument.comment.message.header_one': 'Take a look at this comment on {{document}}:',
+  'agentDocument.comment.message.header_other':
+    'Take a look at these {{count}} comments on {{document}}:',
+  'agentDocument.comment.message.onPage': '{{index}}. {{text}}',
+  'agentDocument.comment.message.onRun': '{{index}}. “{{quote}}”: {{text}}',
+  'agentDocument.comment.message.said': '{{name}}: {{text}}',
+  'agentDocument.comment.noInput': 'Open the conversation to add this to a message',
+  'agentDocument.comment.pagePlaceholder': 'Comment on the whole document…',
+  'agentDocument.comment.skipHandoff': 'Don’t give to the agent',
   'agentDocument.backToChat': 'Back to chat',
   'agentDocument.backToAgent': 'Back to {{name}}',
   'agentDocument.emptyDescription':

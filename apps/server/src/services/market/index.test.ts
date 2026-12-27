@@ -148,16 +148,21 @@ describe('MarketService', () => {
       );
     });
 
-    it('should generate trustedClientToken from userInfo when no trustedClientToken', () => {
+    // The token expires within minutes, and a service may live longer than that.
+    it('should make a trusted client token from userInfo for each request', async () => {
       const userInfo = { userId: 'user-1' } as any;
-      (generateTrustedClientToken as any).mockReturnValue('generated-token');
+      vi.mocked(generateTrustedClientToken)
+        .mockResolvedValueOnce('token-1')
+        .mockResolvedValueOnce('token-2');
 
       new MarketService({ userInfo });
 
+      expect(generateTrustedClientToken).not.toHaveBeenCalled();
+      const { trustedClientToken } = vi.mocked(MarketSDK).mock.calls[0][0]!;
+      if (typeof trustedClientToken !== 'function') throw new Error('expected a function');
+      expect(await trustedClientToken()).toBe('token-1');
+      expect(await trustedClientToken()).toBe('token-2');
       expect(generateTrustedClientToken).toHaveBeenCalledWith(userInfo);
-      expect(MarketSDK).toHaveBeenCalledWith(
-        expect.objectContaining({ trustedClientToken: 'generated-token' }),
-      );
     });
 
     it('should prefer trustedClientToken over generating from userInfo', () => {
@@ -185,11 +190,10 @@ describe('MarketService', () => {
   });
 
   describe('createFromRequest', () => {
-    it('should extract access token from request and get session trusted token', async () => {
+    it('should use the access token of the request and tokens for the session user', async () => {
       const req = {
         headers: { get: vi.fn().mockReturnValue('Bearer session-token') },
       } as any;
-      (getTrustedClientTokenForSession as any).mockResolvedValue('session-trusted-token');
 
       const service = await MarketService.createFromRequest(req);
 
@@ -197,7 +201,7 @@ describe('MarketService', () => {
       expect(MarketSDK).toHaveBeenCalledWith(
         expect.objectContaining({
           accessToken: 'session-token',
-          trustedClientToken: 'session-trusted-token',
+          trustedClientToken: getTrustedClientTokenForSession,
         }),
       );
     });
@@ -223,7 +227,7 @@ describe('MarketService', () => {
         }),
       );
       vi.stubGlobal('fetch', fetchMock);
-      vi.mocked(generateTrustedClientToken).mockReturnValue('trusted-user-token');
+      vi.mocked(generateTrustedClientToken).mockResolvedValue('trusted-user-token');
 
       try {
         const service = new MarketService({ userInfo: { userId: 'user-1' } });
@@ -258,6 +262,26 @@ describe('MarketService', () => {
           },
           method: 'POST',
         });
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('sends nothing when there is no token for the user right now', async () => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+      const unavailable = new Error('unavailable');
+      vi.mocked(generateTrustedClientToken).mockRejectedValue(unavailable);
+
+      try {
+        const service = new MarketService({ accessToken: 'mine', userInfo: { userId: 'user-1' } });
+        await expect(
+          service.proxyOAuthRequest({ endpoint: '/user', method: 'GET', provider: 'github' }),
+        ).rejects.toBe(unavailable);
+        await expect(
+          service.getSandboxStorageClient().listEnvironmentSessions({ name: 'dev' }),
+        ).rejects.toBe(unavailable);
+        expect(fetchMock).not.toHaveBeenCalled();
       } finally {
         vi.unstubAllGlobals();
       }

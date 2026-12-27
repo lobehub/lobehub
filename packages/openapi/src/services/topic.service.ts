@@ -17,6 +17,7 @@ import {
 } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
 import { resolveContext } from '@/server/routers/lambda/_helpers/resolveContext';
 import { assertCreatorTopicTargets } from '@/server/routers/lambda/_helpers/shareVisitorTargetGuard';
+import { redactTopicMetadata } from '@/server/routers/lambda/_helpers/topicMetadataAccess';
 import { TrashService } from '@/server/services/trash';
 
 import { BaseService } from '../common/base.service';
@@ -183,15 +184,19 @@ export class TopicService extends BaseService {
         result.map((item) => topicViewRef(item.topic)),
       );
 
+      const rows = result.filter((item) => visible(topicViewRef(item.topic)));
+      const readable = await redactTopicMetadata(
+        this.guardCtx,
+        rows.map((item) => item.topic),
+      );
+
       return {
-        topics: result
-          .filter((item) => visible(topicViewRef(item.topic)))
-          .map((item) => ({
-            ...projectPublicTopic(item.topic),
-            messageCount: item.messageCount,
-            status: item.status,
-            user: projectPublicUser(item.user),
-          })),
+        topics: rows.map((item, index) => ({
+          ...projectPublicTopic(readable[index]),
+          messageCount: item.messageCount,
+          status: item.status,
+          user: projectPublicUser(item.user),
+        })),
         total: countResult.count,
       };
     } catch (error) {
@@ -264,8 +269,10 @@ export class TopicService extends BaseService {
         throw this.createAuthorizationError('没有权限访问该话题');
       }
 
+      const [topic] = await redactTopicMetadata(this.guardCtx, [result.topic]);
+
       return {
-        ...projectPublicTopic(result.topic),
+        ...projectPublicTopic(topic),
         messageCount: result.messageCount,
         status: result.status,
         user: projectPublicUser(result.user),

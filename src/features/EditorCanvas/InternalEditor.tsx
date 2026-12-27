@@ -198,7 +198,8 @@ const InternalEditor = memo<InternalEditorProps>(
         maxWidth: '100%',
         minWidth: 0,
         opacity: disabled ? 0.65 : undefined,
-        overflow: allowContentBleed ? 'visible' : 'hidden',
+        // `clip`, not `hidden`: selecting text near the edge scrolls a hidden box sideways.
+        overflow: allowContentBleed ? 'visible' : 'clip',
         pointerEvents: disabled ? 'none' : undefined,
         width: '100%',
       }),
