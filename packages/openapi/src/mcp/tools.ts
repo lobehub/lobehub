@@ -1,5 +1,5 @@
 import type { ChatTopicStatus } from '@lobechat/types';
-import { chatTopicStatusSchema } from '@lobechat/types';
+import { chatTopicStatusSchema, isRetiredTopicStatus, TOPIC_STATUSES } from '@lobechat/types';
 import type { ToolAnnotations } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
@@ -184,10 +184,16 @@ export const getAgent = async (ctx: McpCallContext, agentId: string) => {
   return agent;
 };
 
+/**
+ * The statuses listed when none is asked for: every one the app does not label
+ * "Archived". Its sidebar hides archived topics by default too, pinned or not.
+ */
+const UNARCHIVED_TOPIC_STATUSES = TOPIC_STATUSES.filter((status) => !isRetiredTopicStatus(status));
+
 export const searchTopics = async (
   ctx: McpCallContext,
   {
-    statuses,
+    statuses = UNARCHIVED_TOPIC_STATUSES,
     ...query
   }: { agentId?: string; keyword?: string; limit: number; statuses?: ChatTopicStatus[] },
 ) => {
@@ -317,7 +323,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   defineTool({
     annotations: READ_ONLY,
     description:
-      'Find conversations (topics), pinned ones (`favorite`) first, then newest. Filter by a keyword in the title, by agent (`agentId`) or by status (`statuses`); without a filter it lists them all. Read one with `get_topic`.',
+      'Find conversations (topics), pinned ones (`favorite`) first, then newest. Filter by a keyword in the title, by agent (`agentId`) or by status (`statuses`). Archived topics are left out, of `total` too, unless `statuses` names `completed` and `archived`. Read one with `get_topic`.',
     inputSchema: z.object({
       agentId: z.string().min(1).optional(),
       keyword,
@@ -327,7 +333,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         .min(1)
         .optional()
         .describe(
-          'Only topics in one of these statuses. `running`: an agent is working in it; `waitingForHuman`: it waits for an answer or approval; `scheduled`: it continues by itself later; `failed`: its last run failed; `unread`: it finished and nobody has opened it yet; `active`: idle; `completed` and `archived`: put away by the user.',
+          'Only topics in one of these statuses; every status but `completed` and `archived` when omitted. `running`: an agent is working in it; `waitingForHuman`: it waits for an answer or approval; `scheduled`: it continues by itself later; `failed`: its last run failed; `unread`: it finished and nobody has opened it yet; `active`: idle; `completed` and `archived`: archived, pass both to list what was put away.',
         ),
     }),
     name: 'search_topics',
