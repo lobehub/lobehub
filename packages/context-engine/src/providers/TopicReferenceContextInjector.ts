@@ -16,7 +16,7 @@ const log = debug('context-engine:provider:TopicReferenceContextInjector');
  * Topic reference item
  */
 export interface TopicReferenceItem {
-  /** Recent messages as fallback when no summary available */
+  /** Recent messages: the fallback without a summary, or what came after the summary */
   recentMessages?: Array<{ content: string; role: string }>;
   /** The topic's history summary (undefined if no summary available) */
   summary?: string;
@@ -62,6 +62,13 @@ function formatTopicReferences(items: TopicReferenceItem[]): string | null {
     lines.push(`<topic id="${item.topicId}"${title} type="${type}">`);
     if (item.summary) {
       lines.push(item.summary);
+      if (item.recentMessages?.length)
+        lines.push(
+          '',
+          'Latest messages, sent after this summary was written:',
+          '',
+          formatRecentMessages(item.recentMessages),
+        );
     } else {
       lines.push(formatRecentMessages(item.recentMessages!));
     }
