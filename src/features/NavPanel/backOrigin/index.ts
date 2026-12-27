@@ -130,8 +130,10 @@ export const recordBackLocation = (
  */
 export const createBackOriginRecorder = () => {
   let lastOwner: string | null = null;
+  // A push after Back can reuse an index, but gets a new router key.
+  const visits = new Map<number, { key: string; trail: readonly BackEntry[] }>();
 
-  return (owner: string, location: string, historyIndex?: number): void => {
+  return (owner: string, location: string, historyIndex?: number, key?: string): void => {
     const sourceOwner = lastOwner;
     lastOwner = owner;
 
@@ -140,7 +142,32 @@ export const createBackOriginRecorder = () => {
       setStack(owner, source);
       return;
     }
-    recordBackLocation(owner, location, historyIndex);
+    if (owner !== MAIN_OWNER || historyIndex === undefined || key === undefined) {
+      recordBackLocation(owner, location, historyIndex);
+      return;
+    }
+
+    const visit = visits.get(historyIndex);
+    if (visit?.key === key && visit.trail.at(-1)?.location === location) {
+      // An earlier entry may have been replaced (e.g. switching topics)
+      // while this visit was still reachable via browser Forward.
+      const trail = visit.trail.map((entry) => {
+        const index = entry.historyIndex;
+        if (index === undefined || index >= historyIndex) return entry;
+        const current = visits.get(index)?.trail.at(-1);
+        if (!current || current.location === entry.location) return entry;
+        return resolveBackScope(current.location) === resolveBackScope(entry.location)
+          ? current
+          : { location: entry.location };
+      });
+      setStack(owner, trail);
+    } else {
+      recordBackLocation(owner, location, historyIndex);
+    }
+
+    visits.delete(historyIndex);
+    visits.set(historyIndex, { key, trail: stacks[owner] });
+    if (visits.size > MAX_STACK) visits.delete(visits.keys().next().value!);
   };
 };
 

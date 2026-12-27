@@ -159,6 +159,40 @@ describe('createBackOriginRecorder', () => {
 });
 
 describe('history walk-back', () => {
+  it('restores the original page when browser Back revisits an agent', () => {
+    const record = createBackOriginRecorder();
+    record('main', '/tasks', 0, 'tasks');
+    record('main', '/agent/agt_1', 1, 'agent');
+    record('main', '/settings', 2, 'settings');
+    record('main', '/agent/agt_1', 1, 'agent');
+
+    expect(getBackOrigin('main', '/agent/agt_1')).toBe('/tasks');
+  });
+
+  it('does not reuse the origin when a new visit has the same URL and index', () => {
+    const record = createBackOriginRecorder();
+    record('main', '/tasks', 0, 'tasks');
+    record('main', '/agent/agt_1', 1, 'first');
+    record('main', '/tasks', 0, 'tasks');
+    record('main', '/projects', 0, 'projects');
+    record('main', '/agent/agt_1', 1, 'second');
+
+    expect(getBackOrigin('main', '/agent/agt_1')).toBe('/projects');
+  });
+
+  it('uses the replaced topic when going forward to a nested group', () => {
+    const record = createBackOriginRecorder();
+    record('main', '/tasks', 0, 'tasks');
+    record('main', '/agent/agt_1/tpc_1', 1, 'first');
+    record('main', '/group/grp_1', 2, 'group');
+    record('main', '/agent/agt_1/tpc_1', 1, 'first');
+    record('main', '/agent/agt_1/tpc_2', 1, 'replacement');
+    record('main', '/group/grp_1', 2, 'group');
+
+    expect(getBackOrigin('main', '/group/grp_1')).toBe('/agent/agt_1/tpc_2');
+    expect(getBackOrigin('main', '/agent/agt_1')).toBe('/tasks');
+  });
+
   it('steps back over the entries opened inside the agent', () => {
     recordBackLocation('main', '/tasks', 3);
     recordBackLocation('main', '/agent/agt_1', 4);
