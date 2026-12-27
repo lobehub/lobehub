@@ -110,7 +110,11 @@ export const createServerContextFactProviders = ({
   const readRunTopic = () => {
     if (!runTopicPromise) {
       runTopicPromise = runTopicId
-        ? new TopicModel(db, userId, ctx.workspaceId).findById(runTopicId)
+        ? // Authorized when the run started, and tagged with its asker when the run answers someone
+          // else as the agent's owner.
+          new TopicModel(db, userId, ctx.workspaceId, undefined, {
+            includeShareVisitor: true,
+          }).findById(runTopicId)
         : Promise.resolve(undefined);
     }
     return runTopicPromise;

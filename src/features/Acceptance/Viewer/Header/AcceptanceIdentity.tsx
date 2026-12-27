@@ -6,6 +6,7 @@ import * as stylex from '@stylexjs/stylex';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import AgentAvatar from '@/components/AgentAvatar';
 import Avatar from '@/components/Avatar';
 
 import { useAcceptanceScope } from '../AcceptanceScope';
@@ -117,13 +118,11 @@ const AcceptanceIdentity = ({ focusSlot, statusSlot, topicSlot }: AcceptanceIden
         )}
         {originAgent && (
           <Flexbox horizontal align={'center'} gap={6} style={{ cursor: 'default' }}>
-            {/* Beside the author's face, an agent with no picture used to draw
-                the library's "UN" placeholder — two avatars in one bar, one of
-                them claiming a name nobody has. Fall back to its own initial,
-                the way the author's does. */}
-            <Avatar
-              avatar={originAgent.avatar || agentName.slice(0, 1)}
+            <AgentAvatar
+              agentId={originAgent.id}
+              avatar={originAgent.avatar}
               background={originAgent.backgroundColor ?? undefined}
+              name={agentName}
               size={18}
             />
             {agentName}

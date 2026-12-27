@@ -1097,6 +1097,8 @@ export interface IBuiltinToolExecutor {
  * so additions stay non-breaking.
  */
 export interface ToolHookContext {
+  /** The agent the run belongs to, which may not be the active one by now. */
+  agentId?: string;
   /** API name being invoked (e.g. `'deleteTask'`). */
   apiName: string;
   /** Tool identifier (e.g. `'lobe-task'`). */
@@ -1113,11 +1115,8 @@ export interface ToolHookContext {
    */
   toolCallId?: string;
   /**
-   * Topic id of the run this tool call belongs to (the bound operation's topic),
-   * threaded from the event handler's conversation context. Prefer this over the
-   * globally-active topic so a hook's side effects land on the run's own topic
-   * even if the user has navigated away mid-run. Undefined when the run has no
-   * topic yet.
+   * Topic of the run this tool call belongs to, undefined when it has none yet. Prefer it
+   * over the active topic, which changes when the user navigates away mid-run.
    */
   topicId?: string;
 }

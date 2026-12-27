@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { isMacOS } from '@/utils/platform';
 
 import { floatStyles } from './floatStyles';
+import { toolbarStyles } from './toolbarStyles';
 import { formatZoom, type ZoomCommand, zoomCommandFromKey, zoomFactor } from './zoomCommands';
 
 const MOD = isMacOS() ? '⌘' : 'Ctrl';
@@ -20,17 +21,6 @@ const HINTS: Record<ZoomCommand, string> = {
 };
 
 const styles = stylex.create({
-  bar: {
-    insetBlockEnd: 'calc(12px + env(safe-area-inset-bottom, 0px))',
-    insetInlineStart: '50%',
-    transform: 'translateX(-50%)',
-    // Above the comment pins (7, drawn before it), below an open comment card (8).
-    zIndex: 7,
-  },
-  // The bar's own fill hides the default, fainter line on a dark theme.
-  divider: {
-    backgroundColor: cssVar.colorBorder,
-  },
   hint: {
     color: cssVar.colorTextTertiary,
     fontFamily: cssVar.fontFamilyCode,
@@ -92,12 +82,12 @@ const Toolbar = ({ children, k, onFit, onZoom }: ToolbarProps) => {
     <div
       ref={ref}
       role={'toolbar'}
-      {...stylex.props(floatStyles.float, floatStyles.bar, styles.bar)}
+      {...stylex.props(floatStyles.float, floatStyles.bar, toolbarStyles.bar)}
     >
       {children && (
         <>
           {children}
-          <span {...stylex.props(floatStyles.divider, styles.divider)} />
+          <span {...stylex.props(floatStyles.divider, toolbarStyles.divider)} />
         </>
       )}
       <DropdownMenu items={items} placement={'top'}>

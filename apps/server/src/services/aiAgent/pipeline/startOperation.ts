@@ -313,6 +313,7 @@ export const startOperation = async (
             // resolves a model-supplied skill NAME, so a name the pool never
             // offered still reaches the runtime.
             skillGrants: shareGate.shareConfig.skillGrants,
+            visitorFence: shareGate.visitorFence,
             visitorScope: shareGate.visitorScope,
             visitorUserId: shareGate.visitorUserId,
           }

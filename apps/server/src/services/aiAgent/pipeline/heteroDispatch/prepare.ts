@@ -17,6 +17,7 @@ import {
   formatContextSelections,
   formatPageSelections,
   formatSentAtTag,
+  speakingStylePrompt,
 } from '@lobechat/prompts';
 import {
   applyTopicModelToHeterogeneousProvider,
@@ -538,6 +539,7 @@ export const prepareHeteroRun = async (
         : buildHeterogeneousSystemPrompt(heteroType, {
             builtinTools: callerToolPlan.builtinTools,
             credentialRequests: capabilities.includes('vault:request'),
+            speakingStyle: speakingStylePrompt(agentConfig.chatConfig?.speakingStyle),
             systemRole: agentConfig.systemRole,
           }),
       callerToolPlan.systemPromptContext,

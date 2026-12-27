@@ -84,6 +84,7 @@ const PUBLIC_METHODS = [
   'getBuiltinAgent',
   'getDeleteImpact',
   'getGroupMembershipImpact',
+  'getRunAgentAccess',
   'getSlugAndModelById',
   'getTopicShareSubject',
   'hasTrashedOwner',

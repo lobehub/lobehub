@@ -30,7 +30,7 @@ const hunyuanChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-11-16',
     settings: {
-      reasoningEffort: { default: 'high', levels: ['no_think', 'high'] },
+      reasoningEffort: { default: 'high', levels: ['none', 'high'] },
     },
     type: 'chat',
   },
@@ -74,7 +74,7 @@ const hunyuanChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-07-06',
     settings: {
-      reasoningEffort: { levels: ['no_think', 'low', 'high'] },
+      reasoningEffort: { levels: ['none', 'low', 'high'] },
     },
     type: 'chat',
   },
@@ -139,7 +139,7 @@ const hunyuanChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-04-23',
     settings: {
-      reasoningEffort: { levels: ['no_think', 'low', 'high'] },
+      reasoningEffort: { levels: ['none', 'low', 'high'] },
     },
     type: 'chat',
   },

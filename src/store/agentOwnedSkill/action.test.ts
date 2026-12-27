@@ -1,9 +1,13 @@
 /**
  * @vitest-environment happy-dom
  */
-import { act } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import type { PropsWithChildren } from 'react';
+import { createElement, Fragment, useEffect } from 'react';
+import { useSWRConfig } from 'swr';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { setScopedMutate } from '@/libs/swr/mutate';
 import { agentSkillService } from '@/services/skill';
 
 import { agentOwnedSkillActions } from './action';
@@ -17,6 +21,12 @@ vi.mock('@/store/tool', () => ({
   getToolStoreState: () => ({ refreshAgentSkills }),
 }));
 
+const refreshAgentConfig = vi.hoisted(() => vi.fn());
+
+vi.mock('@/store/agent', () => ({
+  getAgentStoreState: () => ({ internal_refreshAgentConfig: refreshAgentConfig }),
+}));
+
 const AGENT_ID = 'agent-1';
 const skill = {
   description: 'Builds the weekly report',
@@ -28,10 +38,20 @@ const skill = {
   updatedAt: new Date(),
 };
 
+const MutateBridge = () => {
+  const { mutate } = useSWRConfig();
+  useEffect(() => setScopedMutate(mutate), [mutate]);
+  return null;
+};
+
+const wrapper = ({ children }: PropsWithChildren) =>
+  createElement(Fragment, null, createElement(MutateBridge), children);
+
 beforeEach(() => {
   vi.restoreAllMocks();
   refreshAgentSkills.mockReset();
   refreshAgentSkills.mockResolvedValue(undefined);
+  refreshAgentConfig.mockReset();
   useAgentOwnedSkillStore.setState(initialState, true);
 });
 
@@ -78,6 +98,34 @@ describe('agentOwnedSkillActions.promoteSkill', () => {
   });
 });
 
+describe('agentOwnedSkillActions.moveSkillToAgent', () => {
+  const params = { agentId: AGENT_ID, skillId: skill.id };
+
+  it('shows the skill on the agent and re-reads the library and the agent config', async () => {
+    const move = vi
+      .spyOn(agentSkillService, 'moveToAgentOwned')
+      .mockResolvedValue({ id: skill.id, identifier: skill.identifier, name: skill.name });
+    vi.spyOn(agentSkillService, 'listAgentOwned').mockResolvedValue([skill] as never);
+
+    await act(() => agentOwnedSkillActions.moveSkillToAgent(params));
+
+    expect(move).toHaveBeenCalledWith({ agentId: AGENT_ID, id: skill.id });
+    expect(refreshAgentSkills).toHaveBeenCalled();
+    expect(refreshAgentConfig).toHaveBeenCalledWith(AGENT_ID);
+    expect(
+      agentOwnedSkillSelectors.getSkillList(AGENT_ID)(useAgentOwnedSkillStore.getState()),
+    ).toEqual([skill]);
+  });
+
+  it('rethrows a refusal and refreshes nothing', async () => {
+    vi.spyOn(agentSkillService, 'moveToAgentOwned').mockRejectedValue(new Error('in use'));
+
+    await expect(agentOwnedSkillActions.moveSkillToAgent(params)).rejects.toThrow('in use');
+    expect(refreshAgentSkills).not.toHaveBeenCalled();
+    expect(refreshAgentConfig).not.toHaveBeenCalled();
+  });
+});
+
 describe('agentOwnedSkillActions.syncSkillChange', () => {
   it('fetches the agent list fresh after a change made elsewhere', async () => {
     const list = vi.spyOn(agentSkillService, 'listAgentOwned').mockResolvedValue([skill] as never);
@@ -88,6 +136,23 @@ describe('agentOwnedSkillActions.syncSkillChange', () => {
     expect(
       agentOwnedSkillSelectors.getSkillList(AGENT_ID)(useAgentOwnedSkillStore.getState()),
     ).toEqual([skill]);
+  });
+
+  it.each([skill.id, undefined])('re-reads the detail on screen (skill id: %s)', async (id) => {
+    const detail = vi.spyOn(agentSkillService, 'getAgentOwned');
+    detail.mockResolvedValue({ ...skill, skillMd: 'v1' } as never);
+    vi.spyOn(agentSkillService, 'listAgentOwned').mockResolvedValue([skill] as never);
+    const params = { agentId: AGENT_ID, skillId: skill.id };
+    const readSkillMd = () =>
+      agentOwnedSkillSelectors.getSkillDetail(params)(useAgentOwnedSkillStore.getState())?.skillMd;
+
+    renderHook(() => agentOwnedSkillActions.useFetchSkillDetail(params), { wrapper });
+    await waitFor(() => expect(readSkillMd()).toBe('v1'));
+
+    detail.mockResolvedValue({ ...skill, skillMd: 'v2' } as never);
+    await act(() => agentOwnedSkillActions.syncSkillChange(AGENT_ID, id));
+
+    await waitFor(() => expect(readSkillMd()).toBe('v2'));
   });
 });
 

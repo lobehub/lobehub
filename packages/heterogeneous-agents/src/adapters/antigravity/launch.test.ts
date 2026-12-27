@@ -50,4 +50,36 @@ describe('buildAntigravityAcpLaunch', () => {
   it('rejects a selector flag without a value', () => {
     expect(() => buildAntigravityAcpLaunch(['--model'])).toThrow('needs a value');
   });
+
+  it('appends --gemini-dir when a relay geminiDir option is active', () => {
+    expect(
+      buildAntigravityAcpLaunch(['--model', 'gemini-4-neon-xhigh', '--add-dir', '/repo/shared'], {
+        geminiDir: '/store/antigravity/relay-gemini',
+      }),
+    ).toEqual({
+      args: [
+        'acp',
+        '--dangerously-skip-permissions',
+        '--gemini-dir',
+        '/store/antigravity/relay-gemini',
+        '--add-dir',
+        '/repo/shared',
+      ],
+      model: 'gemini-4-neon-xhigh',
+    });
+  });
+
+  it.each([
+    ['--gemini-dir', '/custom'],
+    ['--gemini-dir=/custom'],
+    ['--gemini_dir', '/custom'],
+    ['--gemini_dir=/custom'],
+    ['--app-data-dir', 'custom'],
+    ['--app_data_dir=custom'],
+    ['--cli_dir_name=custom'],
+  ])('rejects user %s when a relay geminiDir is active', (...extraArgs) => {
+    expect(() =>
+      buildAntigravityAcpLaunch(extraArgs, { geminiDir: '/store/antigravity/relay-gemini' }),
+    ).toThrow('managed credential');
+  });
 });

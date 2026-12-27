@@ -59,6 +59,7 @@ export default {
   'navigation.noPages': 'No pages yet',
   'navigation.onboarding': 'Onboarding',
   'navigation.opening': 'Opening settings',
+  'navigation.speaking': 'Speaking style',
   'navigation.page': 'Page',
   'navigation.pages': 'Pages',
   'navigation.permission': 'Permissions',

@@ -6,11 +6,7 @@ import AgentAvatar from '@/components/AgentAvatar';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
 
-interface AgentIdentity {
-  avatar?: string | null;
-  backgroundColor?: string | null;
-  title?: string | null;
-}
+import { type AgentIdentity, resolveAgentIdentity } from './agentIdentity';
 
 /**
  * The agent a call acts on, as the row's subject: avatar and name. An agent we
@@ -23,11 +19,11 @@ export const useAgentSubject = (
   const stored = useAgentStore((s) =>
     agentId ? agentSelectors.getAgentMetaById(agentId)(s) : undefined,
   );
-  const identity: AgentIdentity | undefined = known?.title ? known : stored;
-  if (!identity?.title) return {};
+  const identity = resolveAgentIdentity(known, stored);
+  if (!identity) return {};
 
   return {
-    subject: identity.title,
+    subject: identity.label,
     subjectIcon: (
       <AgentAvatar
         agentId={agentId}
@@ -35,7 +31,7 @@ export const useAgentSubject = (
         background={identity.backgroundColor ?? undefined}
         shape={'square'}
         size={16}
-        title={identity.title}
+        title={identity.label}
       />
     ),
   };

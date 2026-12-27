@@ -57,6 +57,7 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
   const agentGraphSupported = useAgentGraphSupported();
   const graphSupported = agentGraphSupported && !isMobileSurface();
   const openingSupported = !isMobileSurface();
+  const speakingSupported = !isMobileSurface();
   const permissionSupported = hasActiveWorkspace && !isMobileSurface();
   const deliveriesSupported = useAgentDeliveriesSupported(agentId) && !isMobileSurface();
 
@@ -97,6 +98,7 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
           'self-evolving': t('title', { ns: 'selfLearning' }),
           'share': t('share', { ns: 'common' }),
           'skills': t('tab.skills'),
+          'speaking': t('settingAgent.speakingStyle.label', { ns: 'setting' }),
           'statistics': t('usageStats.title', { ns: 'spend' }),
           'tools': t('tab.tools'),
           'webhook': t('tab.webhook'),
@@ -106,6 +108,7 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
         permissionSupported,
         selfLearningSupported,
         shareSupported: shareVisible === true && canManageShare,
+        speakingSupported,
         heterogeneous: isHeterogeneous,
         webhookSupported,
       }),
@@ -123,6 +126,7 @@ export const useAgentProfileTabOptions = (active: AgentProfileTab, agentId: stri
       permissionSupported,
       selfLearningSupported,
       shareVisible,
+      speakingSupported,
       t,
       webhookSupported,
     ],

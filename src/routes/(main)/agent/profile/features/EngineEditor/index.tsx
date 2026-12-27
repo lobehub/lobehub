@@ -15,6 +15,7 @@ import React, { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AGENT_SHARE_ALLOWED_PROVIDERS } from '@/business/agent-share';
+import HeteroEngineCodingPlan from '@/business/client/heteroQuota/HeteroEngineCodingPlan';
 import { useAgentShareSupported } from '@/business/client/useAgentShareSupported';
 import { ModelIcon } from '@/components/LobeIcons';
 import { ICON_SIZE } from '@/const/iconSize';
@@ -293,6 +294,13 @@ const EngineEditor = memo(() => {
           ? heteroDefaultsForm
           : null
         : modelForm}
+      {isHeterogeneous && heterogeneousProvider && (
+        <HeteroEngineCodingPlan
+          agentId={agentId}
+          canEdit={canEdit}
+          providerType={heterogeneousProvider.type}
+        />
+      )}
     </Flexbox>
   );
 });

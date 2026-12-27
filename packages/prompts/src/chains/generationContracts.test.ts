@@ -104,7 +104,7 @@ describe('application generation chains', () => {
       recentMessages: ['alice: deploy failed again'],
     });
 
-    expect(BOT_REPLY_OPENER_PROMPT_VERSION).toBe('v5');
+    expect(BOT_REPLY_OPENER_PROMPT_VERSION).toBe('v6');
     expect(BOT_REPLY_OPENER_JSON_SCHEMA.name).toBe('bot_reply_opener');
     expect(BOT_REPLY_OPENER_JSON_SCHEMA.schema.required).toEqual([
       'acknowledge',
@@ -123,6 +123,19 @@ describe('application generation chains', () => {
     expect(messages[1].content).toContain('may move the conversation into a new thread');
     expect(messages[1].content).toContain('alice: deploy failed again');
     expect(messages[1].content).toContain('Nasa 帮我查下昨天部署失败的原因');
+  });
+
+  it('opens a bot reply in the voice of the agent, and only when it has one', () => {
+    const state = (speakingStyle?: string) =>
+      chainBotReplyOpener({
+        agent: { name: '苏芒', speakingStyle },
+        canOpenThread: true,
+        message: 'hi',
+      }).messages[1].content;
+
+    expect(state('嘴硬心软')).toContain('嘴硬心软');
+    expect(state('  ')).not.toContain('Your voice');
+    expect(state()).not.toContain('Your voice');
   });
 
   it('tells the bot reply opener when a thread is not available', () => {

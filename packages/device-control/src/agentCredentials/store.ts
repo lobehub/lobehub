@@ -713,5 +713,22 @@ export const prepareCodexRelayHome = async (rootDir: string, baseUrl: string): P
   return home;
 };
 
+/**
+ * Create (owner-only) and return the `--gemini-dir` that Antigravity runs on a
+ * relay credential use. Kept under `<rootDir>/antigravity/relay-gemini` with
+ * its own `antigravity-cli/settings.json` pinning `modelProvider: "gemini"`;
+ * holds no secret (the run token stays in the child's env only).
+ */
+export const prepareAntigravityRelayGeminiDir = async (rootDir: string): Promise<string> => {
+  const dir = path.join(rootDir, 'antigravity');
+  const geminiDir = path.join(dir, 'relay-gemini');
+  const appDataDir = path.join(geminiDir, 'antigravity-cli');
+  await ensurePrivateDir(rootDir);
+  await ensurePrivateDir(dir);
+  await ensurePrivateDir(geminiDir);
+  await ensurePrivateDir(appDataDir);
+  return geminiDir;
+};
+
 export const isAgentCredentialExpired = (expiresAt: string, now: number) =>
   Date.parse(expiresAt) <= now;

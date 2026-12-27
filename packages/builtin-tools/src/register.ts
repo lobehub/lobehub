@@ -24,7 +24,11 @@ import {
   AgentManagementRenders,
   AgentManagementStreamings,
 } from '@lobechat/builtin-tool-agent-management/client';
-import { ArtboardInspectors, ArtboardManifest } from '@lobechat/builtin-tool-artboard/client';
+import {
+  ArtboardInspectors,
+  ArtboardManifest,
+  ArtboardRenders,
+} from '@lobechat/builtin-tool-artboard/client';
 import { AuvIdentifier, AuvInspectors } from '@lobechat/builtin-tool-auv/client';
 import {
   BrowserInspectors,
@@ -318,6 +322,7 @@ export const registerBuiltinToolSurfaces = (): void => {
     [VideoGenerationManifest.identifier]: VideoGenerationRenders as Record<string, BuiltinRender>,
     [KnowledgeBaseManifest.identifier]: KnowledgeBaseRenders as Record<string, BuiltinRender>,
     [LobeAgentManifest.identifier]: LobeAgentRenders as Record<string, BuiltinRender>,
+    [ArtboardManifest.identifier]: ArtboardRenders,
     [BrowserManifest.identifier]: BrowserRenders as Record<string, BuiltinRender>,
     [LocalSystemManifest.identifier]: LocalSystemRenders as Record<string, BuiltinRender>,
     [McpEventsIdentifier]: McpEventsRenders,

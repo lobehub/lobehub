@@ -647,11 +647,11 @@ describe('localSystemRuntime', () => {
       expect(parseArgs().env).toMatchObject(RUN_SIGN_IN);
     });
 
-    it("never signs a share visitor's command in as the creator", async () => {
-      const proxy = buildProxy({
-        agentShareVisitor: { visitorUserId: 'visitor-1' } as any,
-        operationId: 'op-1',
-      });
+    it.each([
+      ['a share visitor', { agentShareVisitor: { visitorUserId: 'visitor-1' } as any }],
+      ['someone else asking a private agent', { answersSomeoneElse: true }],
+    ])('never signs a command from %s in as the owner', async (_, context) => {
+      const proxy = buildProxy({ ...context, operationId: 'op-1' });
       await proxy[LocalSystemApiName.runCommand]({ command: 'lh gen text hi' });
 
       expect(mockSignHeteroOperationJWT).not.toHaveBeenCalled();

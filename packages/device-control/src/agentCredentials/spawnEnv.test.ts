@@ -3,10 +3,15 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/
 import os from 'node:os';
 import path from 'node:path';
 
+import { ANTIGRAVITY_RELAY_GEMINI_DIR_ENV } from '@lobechat/heterogeneous-agents/protocol';
 import type { AgentRunCredential } from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { resolveAgentCredentialSpawnEnv, resolveRunCredentialSpawnEnv } from './spawnEnv';
+import {
+  ANTIGRAVITY_CREDENTIAL_OVERRIDDEN_ENV,
+  resolveAgentCredentialSpawnEnv,
+  resolveRunCredentialSpawnEnv,
+} from './spawnEnv';
 import { installAgentCredential } from './store';
 
 const INSTALLED_TOKEN = 'sk-ant-oat01-installed-token-value';
@@ -386,5 +391,108 @@ describe('resolveRunCredentialSpawnEnv (openai-relay for Codex)', () => {
       expect(JSON.stringify(result)).not.toContain(CODEX_RELAY_TOKEN);
       expect(JSON.stringify(result)).toContain('Codex');
     }
+  });
+});
+
+const GEMINI_RELAY_TOKEN = 'lbk_gemini-relay-run-token';
+const GEMINI_RELAY_BASE_URL = 'https://relay.example.com/coding';
+
+const geminiRelayCredential = (
+  overrides: Partial<Record<'baseUrl' | 'expiresAt' | 'token' | 'type', string>> = {},
+): AgentRunCredential =>
+  ({
+    provider: 'antigravity',
+    secret: {
+      baseUrl: GEMINI_RELAY_BASE_URL,
+      expiresAt: '2026-06-01T04:00:00.000Z',
+      token: GEMINI_RELAY_TOKEN,
+      type: 'gemini-relay',
+      ...overrides,
+    },
+  }) as AgentRunCredential;
+
+describe('resolveRunCredentialSpawnEnv (gemini-relay for Antigravity)', () => {
+  const relayGeminiDir = () => path.join(rootDir, 'antigravity', 'relay-gemini');
+
+  it('points Antigravity at the Gemini relay with an isolated --gemini-dir and token only in env', async () => {
+    const result = await resolveRunCredentialSpawnEnv(
+      'antigravity',
+      geminiRelayCredential(),
+      options(),
+    );
+
+    expect(result).toEqual({
+      env: {
+        [ANTIGRAVITY_RELAY_GEMINI_DIR_ENV]: relayGeminiDir(),
+        GEMINI_API_KEY: GEMINI_RELAY_TOKEN,
+        GOOGLE_GEMINI_BASE_URL: GEMINI_RELAY_BASE_URL,
+      },
+      kind: 'spawn',
+      unsetEnv: ['AGY_ADC_AUTH', 'AGY_CLI_FORCE_FILE_TOKEN_STORAGE', 'GOOGLE_API_KEY'],
+    });
+    const settings = JSON.parse(
+      await readFile(path.join(relayGeminiDir(), 'antigravity-cli', 'settings.json'), 'utf8'),
+    );
+    expect(settings).toEqual({ modelProvider: 'gemini' });
+    expect(await readTree(rootDir)).not.toContain(GEMINI_RELAY_TOKEN);
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'keeps relay gemini dir and settings owner-only',
+    async () => {
+      await resolveRunCredentialSpawnEnv('antigravity', geminiRelayCredential(), options());
+
+      expect((await stat(relayGeminiDir())).mode & 0o777).toBe(0o700);
+      expect(
+        (await stat(path.join(relayGeminiDir(), 'antigravity-cli', 'settings.json'))).mode & 0o777,
+      ).toBe(0o600);
+    },
+  );
+
+  it('allows plain HTTP only to loopback', async () => {
+    const local = await resolveRunCredentialSpawnEnv(
+      'antigravity',
+      geminiRelayCredential({ baseUrl: 'http://127.0.0.1:4321/coding' }),
+      options(),
+    );
+    expect(local.kind === 'spawn' && local.env.GOOGLE_GEMINI_BASE_URL).toBe(
+      'http://127.0.0.1:4321/coding',
+    );
+  });
+
+  it('is ignored for other agent types, and other credentials are ignored for Antigravity', async () => {
+    expect(
+      await resolveRunCredentialSpawnEnv('claude-code', geminiRelayCredential(), options()),
+    ).toEqual({ kind: 'none' });
+    expect(
+      await resolveRunCredentialSpawnEnv('antigravity', codexRelayCredential(), options()),
+    ).toEqual({ kind: 'none' });
+    expect(await resolveRunCredentialSpawnEnv('antigravity', undefined, options())).toEqual({
+      kind: 'none',
+    });
+  });
+
+  it('rejects a malformed or expired gemini-relay credential without naming the token', async () => {
+    for (const credential of [
+      geminiRelayCredential({ type: 'anthropic-relay' }),
+      geminiRelayCredential({ baseUrl: 'http://relay.example.com/coding' }),
+      geminiRelayCredential({ baseUrl: 'https://user:pass@relay.example.com/coding' }),
+      geminiRelayCredential({ baseUrl: 'https://relay.example.com/coding?key=x' }),
+      geminiRelayCredential({ token: '   ' }),
+      geminiRelayCredential({ expiresAt: '2026-05-01T00:00:00.000Z' }),
+    ]) {
+      const result = await resolveRunCredentialSpawnEnv('antigravity', credential, options());
+      expect(result.kind).toBe('reject');
+      expect(JSON.stringify(result)).not.toContain(GEMINI_RELAY_TOKEN);
+      expect(JSON.stringify(result)).toContain('Antigravity');
+    }
+  });
+
+  it('exports the installed OAuth Antigravity overridden env list', () => {
+    expect([...ANTIGRAVITY_CREDENTIAL_OVERRIDDEN_ENV]).toEqual([
+      'AGY_ADC_AUTH',
+      'GEMINI_API_KEY',
+      'GOOGLE_GEMINI_BASE_URL',
+    ]);
   });
 });

@@ -16,6 +16,7 @@ import type {
 import { watchConnectionLoss } from '@lobechat/device-gateway-client';
 import type { RuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimeProbeCache';
 import { executeDeviceOperation } from '@lobechat/local-file-shell/shell';
+import { VISITOR_FENCE_TOOL_API, type VisitorFencedToolArguments } from '@lobechat/types';
 
 import { cliFetch } from '../../api/fetch';
 import type { resolveToken } from '../../auth/resolveToken';
@@ -27,6 +28,7 @@ import { spawnHeteroAgentRun } from '../../device/agentRun';
 import { handleExecSessionOpen } from '../../device/execRelay';
 import { executeDeviceMcpCall } from '../../device/mcp';
 import { collectSystemInfo } from '../../device/systemInfo';
+import { visitorFences } from '../../device/visitorFence';
 import { executeToolCall } from '../../tools';
 import { executeBrowserCall, type resolveBrowserDevice } from '../../tools/browser';
 import { executeComputerUseCall, type resolveComputerUseDevice } from '../../tools/computerUse';
@@ -142,6 +144,37 @@ const checkBrainOnlyAgentRun = (
  */
 const TOOL_SESSION_IDLE_MS = 30 * 60 * 1000;
 
+/**
+ * A share visitor's call: the plain call it carries, and the only way to run it.
+ * An envelope that cannot be read is still a fenced call, and fails as one.
+ */
+const readFencedToolCall = (request: ToolCallRequestMessage) => {
+  const { toolCall } = request;
+  if (toolCall.apiName !== VISITOR_FENCE_TOOL_API) return;
+  let envelope: Partial<VisitorFencedToolArguments> = {};
+  try {
+    envelope = JSON.parse(toolCall.arguments);
+  } catch {
+    // Left empty: the fence refuses a call that names no visitor.
+  }
+  const { fence } = envelope;
+  return {
+    execute: (apiName: string, argumentsJson: string, timeout?: number) =>
+      visitorFences.executeTool(
+        JSON.stringify({ apiName, arguments: argumentsJson, fence }),
+        timeout,
+      ),
+    request: {
+      ...request,
+      toolCall: {
+        ...toolCall,
+        apiName: envelope.apiName ?? toolCall.apiName,
+        arguments: envelope.arguments ?? '{}',
+      },
+    },
+  };
+};
+
 const EXTERNAL_ONLY_REFUSAL =
   'This device is connected for external agents only (lh connect external); it does not run other remote operations.';
 
@@ -178,9 +211,12 @@ export function bindGatewayClientHandlers(
   });
 
   // Handle tool call requests
-  client.on('tool_call_request', async (request: ToolCallRequestMessage) => {
+  client.on('tool_call_request', async (received: ToolCallRequestMessage) => {
     recordRequest();
     const endActivity = activity?.begin();
+    const fenced = readFencedToolCall(received);
+    // What the call is, for the log and the completion watch; `fenced` decides where it runs.
+    const request = fenced?.request ?? received;
     const { operationId, requestId, timeout, toolCall } = request;
     if (isDaemonChild) {
       appendLog(
@@ -218,6 +254,7 @@ export function bindGatewayClientHandlers(
           success: false,
         };
       }
+      if (fenced) return fenced.execute(toolCall.apiName, toolCall.arguments, timeout);
       // Route on the explicit discriminator, never on the apiName alone: a
       // call of a kind this client does not run (e.g. an MCP server's
       // `runCommand`) must fail instead of reaching a same-named local tool.
@@ -288,6 +325,7 @@ export function bindGatewayClientHandlers(
         success: result.success,
       },
       {
+        executeTool: fenced?.execute,
         getReporter: () => client,
         getToolAuth,
         hold: () => work.hold('completion report'),

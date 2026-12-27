@@ -13,8 +13,6 @@ import PublishedTime from '@/components/PublishedTime';
 import DelayedFallback from '@/components/Skeleton/Delayed';
 import { openPromoteAgentOwnedSkillModal } from '@/features/AgentOwnedSkillModal/loader';
 import { usePermission } from '@/hooks/usePermission';
-import { useToolStore } from '@/store/tool';
-import { agentSkillsSelectors } from '@/store/tool/selectors';
 
 import AgentIcons from './AgentIcons';
 import OwnSkillPanel from './OwnSkillPanel';
@@ -27,7 +25,12 @@ import SkillPanel from './SkillPanel';
 import { SkillGrid, SkillTile } from './SkillTile';
 import StatusLabel from './StatusLabel';
 import Toolbar, { useSkillLayout } from './Toolbar';
-import { type Assistant, type OwnSkill, useAssistants, useSwitchAssistant } from './useAssistants';
+import {
+  type Assistant,
+  type OwnSkill,
+  refreshAssistantModes,
+  useAssistants,
+} from './useAssistants';
 import { usePanel } from './usePanel';
 import { canSwitchAgents, useSkillCenter } from './useSkillCenter';
 
@@ -87,7 +90,6 @@ const AgentSkillsView = ({
   const { t } = useTranslation(['setting', 'chat']);
   const { cards, error, loading, retry } = useSkillCenter();
   const assistants = useAssistants();
-  const switchAssistant = useSwitchAssistant();
   const inWorkspace = !!useActiveWorkspaceId();
   const { allowed } = usePermission('edit_own_content');
   const [keyword, setKeyword] = useState('');
@@ -129,11 +131,8 @@ const AgentSkillsView = ({
       name: skill.title || skill.name,
       onPromoted: () => {
         panel.close();
-        // It keeps working for the assistant that wrote it, now as a skill of the library.
-        const promoted = agentSkillsSelectors
-          .getAgentSkills(useToolStore.getState())
-          .find(({ id: skillId }) => skillId === skill.id);
-        if (promoted) void switchAssistant(promoted.identifier, skill.agentId, true);
+        // It stays on for the assistant, now as a skill of the library.
+        void refreshAssistantModes();
       },
       skillId: skill.id,
     });
@@ -277,6 +276,7 @@ const AgentSkillsView = ({
           assistants={assistants}
           card={openCard}
           key={panel.current}
+          viewedFrom={assistant}
           onClose={panel.close}
         />
       );

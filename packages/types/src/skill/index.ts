@@ -96,10 +96,14 @@ export const SKILL_BINDING_VERSION_POLICY = ['latest', 'pinned'] as const;
 export type SkillBindingVersionPolicy = (typeof SKILL_BINDING_VERSION_POLICY)[number];
 
 /**
- * The upstream a skill was forked from, at the exact version it was copied
- * from — the base of a later three-way merge with newer upstream versions.
+ * Where a skill came from. For a fork: the upstream at the exact version it was
+ * copied from — the base of a later three-way merge with newer upstream
+ * versions. For a library skill moved into one agent (`library`): the identifier
+ * it had there, which it takes back when it returns, and the source it already
+ * carried.
  */
 export type SkillForkSource =
+  | { identifier: string; kind: 'library'; previous?: SkillForkSource }
   | { kind: 'skill'; skillId: string; version: number }
   | { identifier: string; kind: 'market'; version: string }
   | { commit: string; kind: 'github'; owner: string; path: string; repo: string };

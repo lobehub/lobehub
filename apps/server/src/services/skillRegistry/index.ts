@@ -9,8 +9,10 @@ import pMap from 'p-map';
 
 import {
   AgentSkillRegistryModel,
+  type MovableSkill,
   type OwnedSkillWithAgent,
   type RegistrySkill,
+  type SkillMoveBlocker,
   type SkillPackage,
   type SkillVersionSummary,
 } from '@/database/models/agentSkillRegistry';
@@ -53,13 +55,19 @@ export interface RegistrySkillDetail extends RegistrySkill {
 
 export class SkillRegistryError extends Error {
   constructor(
-    public code: 'AGENT_NOT_FOUND' | 'FORBIDDEN' | 'INVALID' | 'NAME_TAKEN' | 'NOT_FOUND' | 'STALE',
+    public code:
+      'AGENT_NOT_FOUND' | 'FORBIDDEN' | 'INVALID' | 'IN_USE' | 'NAME_TAKEN' | 'NOT_FOUND' | 'STALE',
     message: string,
   ) {
     super(message);
     this.name = 'SkillRegistryError';
   }
 }
+
+const isUniqueViolation = (error: unknown) => {
+  const { cause, code } = (error ?? {}) as { cause?: { code?: string }; code?: string };
+  return code === '23505' || cause?.code === '23505';
+};
 
 const isSafeRelativePath = (path: string) =>
   !!path &&
@@ -343,10 +351,7 @@ export class SkillRegistryService {
       });
     } catch (error) {
       // A concurrent create of the same name loses on the unique index.
-      if (
-        (error as { code?: string; cause?: { code?: string } })?.code === '23505' ||
-        (error as { cause?: { code?: string } })?.cause?.code === '23505'
-      )
+      if (isUniqueViolation(error))
         throw new SkillRegistryError(
           'NAME_TAKEN',
           `This agent already has a skill named "${name}"; update it instead, or pick another name.`,
@@ -544,7 +549,71 @@ export class SkillRegistryService {
     return row;
   };
 
-  /** Moves an agent's own skill into the library; the agent keeps it through a binding. */
+  /**
+   * What stands in the way of making a library skill this agent's own, for the
+   * dialog that offers it; undefined when nothing does. Takes edit access to the
+   * agent, like the move. The caller checks the right to manage the skill.
+   */
+  checkMoveToAgent = async (
+    agentId: string,
+    skill: MovableSkill,
+  ): Promise<SkillMoveBlocker | undefined> => {
+    const { visibility } = await this.resolveAgent(agentId, 'write');
+    return this.model.checkMoveToAgent(agentId, skill, visibility);
+  };
+
+  /**
+   * Makes a library skill one agent's own, the reverse of
+   * {@link promoteAgentSkill}: the same row, files and history, no longer in the
+   * library. Refused (`IN_USE`) while another agent, or the
+   * visitors of its share, use the skill. The caller
+   * checks the right to manage the skill.
+   */
+  moveSkillToAgent = async (agentId: string, skillId: string): Promise<RegistrySkill> => {
+    const { visibility } = await this.resolveAgent(agentId, 'write');
+    const nameTaken = () =>
+      new SkillRegistryError(
+        'NAME_TAKEN',
+        'This agent already has a skill of its own with this name; rename one of them first.',
+      );
+
+    let result: Awaited<ReturnType<AgentSkillRegistryModel['moveToAgent']>>;
+    try {
+      result = await this.model.moveToAgent({
+        agentId,
+        identifier: buildAgentSkillIdentifier,
+        skillId,
+        visibility,
+      });
+    } catch (error) {
+      // The agent got a skill of this name after the check.
+      if (isUniqueViolation(error)) throw nameTaken();
+      throw error;
+    }
+    if (!result) throw new SkillRegistryError('NOT_FOUND', `Skill not found: ${skillId}`);
+    if ('skill' in result) return result.skill;
+
+    switch (result.blocker.kind) {
+      case 'name-taken': {
+        throw nameTaken();
+      }
+      case 'other-member': {
+        throw new SkillRegistryError(
+          'FORBIDDEN',
+          'Another member added this skill, so a private agent cannot take it.',
+        );
+      }
+      case 'in-use': {
+        const { agents: users, hidden } = result.blocker;
+        throw new SkillRegistryError(
+          'IN_USE',
+          `${users.length + hidden} other agent(s), or the visitors of their share, use this skill; turn it off for them first.`,
+        );
+      }
+    }
+  };
+
+  /** Moves an agent's own skill into the library; the agent keeps it turned on. */
   promoteAgentSkill = async (
     agentId: string,
     skillId: string,
@@ -556,9 +625,7 @@ export class SkillRegistryService {
       row = await this.model.promoteToLibrary(agentId, skillId, visibility);
     } catch (error) {
       // The library already has a skill of this name (unique per owner / workspace).
-      const code =
-        (error as { code?: string }).code ?? (error as { cause?: { code?: string } }).cause?.code;
-      if (code === '23505')
+      if (isUniqueViolation(error))
         throw new SkillRegistryError(
           'NAME_TAKEN',
           'The skill library already has a skill with this name; rename one of them first.',
