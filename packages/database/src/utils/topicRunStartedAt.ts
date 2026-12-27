@@ -1,4 +1,4 @@
-import type { AgentOperationStatus } from '@lobechat/types';
+import type { AgentOperationStatus, ChatTopicStatus } from '@lobechat/types';
 import { and, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 
 import {
@@ -66,6 +66,19 @@ export const topicLiveMarkerRunStartedAt = (db: LobeChatDatabase) => {
     THEN COALESCE((${markerStartedAt}), ${orphanMarkerStartedAt})
   END`;
 };
+
+/**
+ * The status the topic lists show for a topic: `running` while the server drives
+ * a run on a topic still persisted as `active`, else the persisted status, with
+ * a missing one read as `active`. SQL twin of `isTopicRunningOnServer` in
+ * `@lobechat/utils`. The marker is compared, never tested for NULL, so the
+ * expression is safe in a WHERE too.
+ */
+export const topicLiveStatus = (db: LobeChatDatabase) =>
+  sql<ChatTopicStatus>`CASE
+    WHEN (${topicLiveMarkerRunStartedAt(db)}) > '-infinity'::timestamptz THEN 'running'
+    ELSE COALESCE(${topics.status}, 'active')
+  END`;
 
 /**
  * When the topic's current run started, so a list can show a live elapsed
