@@ -659,6 +659,26 @@ describe('syncConnectorToolsById', () => {
       ]);
     });
 
+    it('finishes an install when another account needs to reconnect, dropping no tool', async () => {
+      const dead = account('lnk_b', 'b');
+      Object.assign(dead.credentials, { refreshState: { status: 'reconnect_required' } });
+      vi.mocked(mcpService.listRawTools).mockResolvedValue([
+        { description: '', inputSchema: { type: 'object' }, name: 'search' },
+      ]);
+      const { connectorModel, connectorToolModel, ctx } = setup([account('lnk_a', 'a'), dead]);
+
+      await expect(
+        syncConnectorToolsById('c1', ctx, { pruneMissingAutoTools: true }),
+      ).resolves.toEqual({ toolCount: 1 });
+
+      // The dead account may still have tools of its own: they are not known to be gone.
+      expect(connectorToolModel.replaceCatalog).not.toHaveBeenCalled();
+      expect(connectorToolModel.upsertMany).toHaveBeenCalledWith('c1', [
+        expect.objectContaining({ toolName: 'search' }),
+      ]);
+      expect(connectorModel.updateStatus).toHaveBeenCalledExactlyOnceWith('c1', 'connected');
+    });
+
     it('marks only the failing account when the connector has others', async () => {
       vi.mocked(mcpService.listRawTools).mockRejectedValue(new Error('unauthorized'));
       const { connectorLinkModel, connectorModel, connectorToolModel, ctx } = setup([

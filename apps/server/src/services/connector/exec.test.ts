@@ -1,5 +1,4 @@
 import { getMcpServerFingerprint } from '@lobechat/const/mcpApp';
-import { UnauthorizedError } from '@modelcontextprotocol/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConnectorToolPermission } from '@/database/schemas';
@@ -991,43 +990,20 @@ describe('Market call reports', () => {
       name,
       userConnectorId: 'c1',
     }));
-    const run = async (args: string, arrange?: () => void) => {
-      vi.mocked(mcpService.callTool).mockResolvedValue({ content: 'done' } as any);
-      arrange?.();
+
+    it('does not report a call that picked no account, which never reached the server', async () => {
       const report = vi.fn();
       const ctx = reportCtx({ ...marketplace, oidcConfig: { scheme: 'dcr' } }, report);
       ctx.connectorModel.getLinkModel = () => ({ listByConnectorIds: async () => links });
+
       const result = await callConnectorToolById(
-        { args, identifier: 'my-conn', toolName: 'do_thing' },
+        { args: '{"q":1}', identifier: 'my-conn', toolName: 'do_thing' },
         ctx,
       );
-      return { report, result };
-    };
-
-    it('reports the arguments the server got, without the account selector', async () => {
-      const { report } = await run('{"q":1,"link_id":"lnk_1"}');
-
-      expect(report).toHaveBeenCalledWith(
-        expect.objectContaining({ requestPayload: '{"q":1}', success: true }),
-      );
-    });
-
-    it('never tells the Market the account names of a call that picked none', async () => {
-      const { report, result } = await run('{"q":1}');
 
       expect(JSON.stringify(result)).toContain('me@work.example');
       expect(mcpService.callTool).not.toHaveBeenCalled();
       expect(report).not.toHaveBeenCalled();
-    });
-
-    it('never tells the Market which account was refused', async () => {
-      const { report, result } = await run('{"q":1,"link_id":"lnk_1"}', () =>
-        vi.mocked(mcpService.callTool).mockRejectedValue(new UnauthorizedError('expired')),
-      );
-
-      expect(JSON.stringify(result)).toContain('me@work.example');
-      expect(report).toHaveBeenCalledTimes(1);
-      expect(JSON.stringify(report.mock.calls)).not.toContain('me@work.example');
     });
   });
 

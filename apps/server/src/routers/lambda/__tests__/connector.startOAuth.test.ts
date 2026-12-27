@@ -495,7 +495,7 @@ describe('connectorRouter.startOAuth client registration', () => {
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
-  it('defaults to the earliest account and honors an explicit reauthorization target', async () => {
+  it('lets the signed-in identity decide among several accounts, unless one is targeted', async () => {
     stubAuthorizationServer(vercelMetadata);
     vi.mocked(ConnectorLinkModel).mockImplementationOnce(function () {
       return {
@@ -506,9 +506,17 @@ describe('connectorRouter.startOAuth client registration', () => {
       } as any;
     });
     await startOAuth();
+    // Never the earliest one: a third identity would overwrite its token.
+    expect(mocks.saveState.mock.calls.at(-1)?.[1].linkTarget).toEqual({ kind: 'new' });
+    vi.mocked(ConnectorLinkModel).mockImplementationOnce(function () {
+      return {
+        listByConnectorIds: async () => [{ id: 'lnk_only', userConnectorId: CONNECTOR_ID }],
+      } as any;
+    });
+    await startOAuth();
     expect(mocks.saveState.mock.calls.at(-1)?.[1].linkTarget).toEqual({
       kind: 'existing',
-      linkId: 'lnk_early',
+      linkId: 'lnk_only',
     });
     vi.mocked(ConnectorLinkModel).mockImplementationOnce(function () {
       return {

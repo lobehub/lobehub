@@ -253,6 +253,11 @@ export interface ConnectorToolListOptions {
   linkId?: string;
   /** Fetch fresh, complete listings for all linked accounts before publishing the connector catalog. */
   refreshCatalog?: boolean;
+  /**
+   * With `refreshCatalog`, leave out an account other than the primary one that
+   * fails to list instead of failing, and report the listing as `partial`.
+   */
+  skipFailingAccounts?: boolean;
 }
 
 /** The OAuth account a listing ran as, which a sync marks with the outcome. */
@@ -269,6 +274,8 @@ export interface ConnectorToolListing extends ConnectorToolListingAccount {
    * connector listed through a device never offers them: webhooks need a server the cloud reaches.
    */
   events?: { supported: boolean };
+  /** An account was left out (`skipFailingAccounts`): tools missing here may still exist. */
+  partial?: boolean;
   syncInputs: SyncToolInput[];
 }
 
@@ -350,14 +357,20 @@ export const listConnectorToolSyncInputs = async (
     }
   };
   let rawTools = await listAccount(account);
+  let partial = false;
   if (options.refreshCatalog && account.accountCount > 1) {
     // Process the primary account first: its schema wins when two accounts list the same name.
     const byName = new Map(rawTools.map((tool) => [tool.name, tool]));
     for (const id of account.linkIds) {
       if (id === link?.id) continue;
-      const other = await resolveConnectorAccount(connector, ctx, id);
-      for (const tool of await listAccount(other)) {
-        if (!byName.has(tool.name)) byName.set(tool.name, tool);
+      try {
+        const other = await resolveConnectorAccount(connector, ctx, id);
+        for (const tool of await listAccount(other)) {
+          if (!byName.has(tool.name)) byName.set(tool.name, tool);
+        }
+      } catch (error) {
+        if (!options.skipFailingAccounts) throw error;
+        partial = true;
       }
     }
     rawTools = [...byName.values()];
@@ -413,7 +426,7 @@ export const listConnectorToolSyncInputs = async (
     };
   });
 
-  return { events, link, linkCount: account.accountCount, syncInputs };
+  return { events, link, linkCount: account.accountCount, partial, syncInputs };
 };
 
 /**
@@ -437,18 +450,25 @@ export const syncConnectorToolsById = async (
   const { pruneMissingAutoTools, ...listOptions } = options;
   // A callback scoped to one OAuth account may only merge what that account listed.
   const replaceCatalog = !options.linkId && (options.refreshCatalog || pruneMissingAutoTools);
-  const { events, link, syncInputs } = await listConnectorToolSyncInputs(connectorId, ctx, {
-    ...listOptions,
-    refreshCatalog: replaceCatalog,
-    onListError: async (account) => {
-      // A background attempt must leave the previously usable connector and accounts intact.
-      if (options.refreshCatalog) return;
-      if (account.link)
-        await getConnectorLinkModel(ctx).updateStatus(connectorId, account.link.id, 'error');
-      if (account.linkCount < 2)
-        await ctx.connectorModel.updateStatus(connectorId, ConnectorStatus.error);
+  const { events, link, partial, syncInputs } = await listConnectorToolSyncInputs(
+    connectorId,
+    ctx,
+    {
+      ...listOptions,
+      refreshCatalog: replaceCatalog,
+      // An install must not fail for good because another account needs to reconnect.
+      // A background refresh waits for all of them, to publish nothing half known.
+      skipFailingAccounts: !options.refreshCatalog,
+      onListError: async (account) => {
+        // A background attempt must leave the previously usable connector and accounts intact.
+        if (options.refreshCatalog) return;
+        if (account.link)
+          await getConnectorLinkModel(ctx).updateStatus(connectorId, account.link.id, 'error');
+        if (account.linkCount < 2)
+          await ctx.connectorModel.updateStatus(connectorId, ConnectorStatus.error);
+      },
     },
-  });
+  );
   if (events) {
     const current = await ctx.connectorModel.findById(connectorId);
     if (current)
@@ -457,7 +477,7 @@ export const syncConnectorToolsById = async (
       });
   }
   const result = await writeConnectorToolSyncInputs(connectorId, syncInputs, ctx, {
-    pruneMissingAutoTools: replaceCatalog,
+    pruneMissingAutoTools: replaceCatalog && !partial,
   });
   if (link) await getConnectorLinkModel(ctx).updateStatus(connectorId, link.id, 'connected');
   return result;
