@@ -765,6 +765,16 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
     }),
     note: 'OpenAI-compatible remote media fetch timed out before inference.',
   },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadTimeout,
+    match: sub('Failed to download image from http', { caseInsensitive: true }),
+    note: 'DeepSeek: ".messages[N].content[M]: Failed to download image from <url>".',
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadTimeout,
+    match: { kind: 'regex', value: /HTTPS URL\b.*\bdata:image\b/i },
+    note: 'Relays that refuse the image URL and ask for a safe HTTPS URL or a small data:image payload.',
+  },
 
   // ─────────────────────────────────────────────────────────────────────────
   // ProviderNetworkError — connection / timeout
