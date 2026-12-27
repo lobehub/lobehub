@@ -213,15 +213,14 @@ export const WORKING_STATUS_VALUE_MAX_LENGTH =
  * The texts in a `workingStatusText`, separated by `|` or the full-width `｜` a Chinese keyboard
  * types. A slash separates nothing: it belongs to texts such as "A/B 测试中".
  */
-export const splitWorkingStatusTexts = (value?: string | null): string[] => [
-  ...new Set(
-    (value ?? '')
-      .split(/[|｜]/)
-      .map((text) => [...text.trim()].slice(0, WORKING_STATUS_TEXT_MAX_LENGTH).join('').trim())
-      .filter(Boolean)
-      .slice(0, WORKING_STATUS_TEXTS_MAX),
-  ),
-];
+export const splitWorkingStatusTexts = (value?: string | null): string[] => {
+  const texts = (value ?? '')
+    .split(/[|｜]/)
+    .map((text) => [...text.trim()].slice(0, WORKING_STATUS_TEXT_MAX_LENGTH).join('').trim())
+    .filter(Boolean);
+
+  return [...new Set(texts)].slice(0, WORKING_STATUS_TEXTS_MAX);
+};
 
 /** Longest `speakingStyle` an agent may set; every reply and every opening line carries it. */
 export const SPEAKING_STYLE_MAX_LENGTH = 500;

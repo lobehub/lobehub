@@ -13,6 +13,13 @@ describe('splitWorkingStatusTexts', () => {
     expect(splitWorkingStatusTexts('写稿中')).toEqual(['写稿中']);
   });
 
+  it('does not count repeats toward the most texts', () => {
+    expect(splitWorkingStatusTexts(`${'写稿中|'.repeat(WORKING_STATUS_TEXTS_MAX)}翻资料`)).toEqual([
+      '写稿中',
+      '翻资料',
+    ]);
+  });
+
   it('keeps a slash inside its text', () => {
     expect(splitWorkingStatusTexts('A/B 测试中')).toEqual(['A/B 测试中']);
   });
