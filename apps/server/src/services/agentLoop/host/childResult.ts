@@ -10,7 +10,7 @@ import {
   type ToolResult,
   ToolResultSchema,
 } from '@lobechat/proto/loop/signal';
-import type { GroupMemberAnchorMetadata, UIChatMessage } from '@lobechat/types';
+import type { GroupMemberAnchorMetadata } from '@lobechat/types';
 import { and, eq, sql } from 'drizzle-orm';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
@@ -42,7 +42,7 @@ import type {
   SubAgentBridgeParams,
 } from '@/server/services/agentRuntime/types';
 
-import { memberMessages } from './memberMessages';
+import { type Heard, heardFromGroup, memberMessages } from './memberMessages';
 import { type HostOperation, isEnded } from './operation';
 import { materialsAfterChild, type RefreshServices } from './refresh';
 import type { ToolReplyMetadata } from './reply';
@@ -164,9 +164,12 @@ function resultOf(
   dispatchId: string,
   startedAtMs: number,
   value: BackfillValue,
-  said: UIChatMessage[] = [],
+  { messages: said, wholeAt }: Heard = { messages: [] },
 ): ToolResult {
-  const metadata: ToolReplyMetadata = { mergeState: !value.replacePluginState || undefined };
+  const metadata: ToolReplyMetadata = {
+    mergeState: !value.replacePluginState || undefined,
+    wholeConversationAt: wholeAt,
+  };
   return create(ToolResultSchema, {
     content: value.content ?? '',
     dispatchId,
@@ -189,7 +192,7 @@ async function hand(
   startedAtMs: number,
   { filled, model }: Bridge,
   /** What the child wrote where the parent reads it. */
-  said?: UIChatMessage[],
+  said?: Heard,
 ): Promise<BackfillValue | undefined> {
   const { db, signal } = services;
   const row = filled();
@@ -246,6 +249,11 @@ interface EndedChild {
   startedAtMs: number;
 }
 
+const loadTree =
+  ({ model }: Bridge, { threadId, topicId }: HostOperation) =>
+  () =>
+    model.queryTopicMessageTree({ threadId, topicId: topicId! });
+
 async function reportMember(
   services: ChildResultServices,
   parent: HostOperation,
@@ -265,11 +273,7 @@ async function reportMember(
         target.deps.queryMessagesFromDB,
         operationState(parent, scope),
         member,
-        () =>
-          target.model.queryTopicMessageTree({
-            threadId: parent.threadId,
-            topicId: parent.topicId!,
-          }),
+        loadTree(target, parent),
       )
     : undefined;
   const taken = await hand(services, parent, signalId, dispatchId, startedAtMs, target, said);
@@ -439,6 +443,17 @@ async function finishGroup(services: ChildResultServices, dispatchId: string, sc
     members,
     parentOperationId: parent.id,
   });
-  const startedAtMs = Date.now();
-  await hand(services, parent, `tool_result:group:${dispatchId}`, dispatchId, startedAtMs, target);
+  const { toolMessageId } = group;
+  const { deps, model } = target;
+  // Only a summary of one of the members takes the row out of the conversation.
+  const said = (await model.findById(toolMessageId))?.messageGroupId
+    ? await heardFromGroup(
+        deps.queryMessagesFromDB,
+        operationState(parent, scope),
+        toolMessageId,
+        loadTree(target, parent),
+      )
+    : undefined;
+  const signalId = `tool_result:group:${dispatchId}`;
+  await hand(services, parent, signalId, dispatchId, Date.now(), target, said);
 }

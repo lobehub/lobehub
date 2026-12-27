@@ -638,8 +638,14 @@ func (t *turn) settle(ctx context.Context, s *step, at int, from *loopv1.ToolRes
 	if err != nil {
 		return fmt.Errorf("messages of a tool: %w", err)
 	}
-	for _, message := range list(others) {
-		t.put(transcript.Join(obj(message)))
+	if at, whole := more.Get("wholeConversationAt").(float64); whole {
+		if at >= s.RereadAt {
+			s.Reread, s.RereadAt = list(others), at
+		}
+	} else {
+		for _, message := range list(others) {
+			t.put(transcript.Join(obj(message)))
+		}
 	}
 	if patch, err := parseObject(from.GetMaterialsPatchJson(), "materials patch"); err != nil {
 		return err
@@ -938,6 +944,9 @@ func (t *turn) finishCalls(s *step) {
 			t.Round.Halt = true
 		}
 	}
+	if len(s.Reread) > 0 {
+		t.rebase(s.Reread)
+	}
 	if len(s.Runs) > 1 || slices.ContainsFunc(s.Runs, outside) {
 		ids := make([]string, len(s.Runs))
 		for i, r := range s.Runs {
@@ -948,6 +957,16 @@ func (t *turn) finishCalls(s *step) {
 	t.Round.Next = t.Round.Answer
 	if len(s.Runs) == 1 && !s.Together {
 		t.Round.Next = s.Runs[0].Row
+	}
+	for _, r := range s.Runs {
+		// It goes on where it waited, below what the members of a group said.
+		if outside(r) {
+			t.Round.Next = r.Row
+		}
+	}
+	if len(s.Reread) > 0 {
+		// The calls are in the summary.
+		t.Round.Next, s.Reread = str(obj(s.Reread[len(s.Reread)-1]).Get("id")), nil
 	}
 	t.resumed()
 }

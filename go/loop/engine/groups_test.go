@@ -49,6 +49,68 @@ func TestAMemberSpeaks(t *testing.T) {
 	w.is(`0`, `SELECT count(*) FROM messages WHERE id = 'm1'`) // The host stored it.
 }
 
+// The turn goes on below the call it waited for, also when others ran beside it:
+// what a member of the group said hangs there too, and the page follows that row.
+func TestTheAnswerFollowsTheCallThatWaited(t *testing.T) {
+	w := newWorld(t)
+	w.replies = []reply{says("", `read {}`, `write {"n":1}`, `write {"n":2}`, `read {}`), says("done")}
+	w.tools["read"] = gives("x")
+	w.tools["write"] = func(_ context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Deferred{Deferred: &loopv1.Deferred{Reason: "child", ChildTurnId: "op" + r.GetDispatchId()}}})
+	}
+	w.start(w.request())
+	w.engine()
+	event(w, (*loopv1.TurnEvent).GetParked)
+	for _, id := range []string{"a1/2", "a1/1"} {
+		w.signal("r"+id, &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_ToolResult{ToolResult: &loopv1.ToolResult{DispatchId: id, Content: "result of " + id, Success: true}}})
+	}
+	w.finished("done", "done")
+	w.is(`"result of a1/2"`, `SELECT p.content FROM messages m JOIN messages p ON p.id = m.parent_id WHERE m.content = 'done'`)
+}
+
+// A member put what its supervisor did so far into a summary. The supervisor goes
+// on with the conversation as it is then, once nothing waits any more.
+func TestAMemberSummarizesTheConversation(t *testing.T) {
+	for _, calls := range [][]string{{"a1/0", "a1/1"}, {"a1/1", "a1/0"}} {
+		t.Run(calls[1]+" ends last", func(t *testing.T) { aMemberSummarizes(t, calls[0], calls[1]) })
+	}
+}
+
+func aMemberSummarizes(t *testing.T, first, last string) {
+	w := newWorld(t)
+	w.replies = []reply{says("", `write {"n":1}`, `write {"n":2}`), says("", `read {}`), says("done")}
+	w.tools["read"] = gives("x")
+	w.tools["write"] = func(_ context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Deferred{Deferred: &loopv1.Deferred{Reason: "child", ChildTurnId: "op" + r.GetDispatchId()}}})
+	}
+	w.start(w.request())
+	w.engine()
+	event(w, (*loopv1.TurnEvent).GetParked)
+	w.exec(`INSERT INTO messages (id, role, content, user_id, topic_id) VALUES ('m1', 'assistant', 'm1 says', 'u', 'tpc'), ('m2', 'assistant', 'm2 says', 'u', 'tpc')`)
+	said := func(dispatch, metadata string, more ...string) {
+		messages := `{"id":"g1","role":"compressedGroup","content":"They met."}`
+		for _, id := range more {
+			messages += `,{"id":"` + id + `","role":"assistant","content":"` + id + ` says","agentId":"helper","metadata":{"orchestrationRole":"member"}}`
+		}
+		w.signal("r"+dispatch, &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_ToolResult{ToolResult: &loopv1.ToolResult{
+			DispatchId: dispatch, Content: "spoke", Success: true, MessagesJson: "[" + messages + "]", MetadataJson: metadata,
+		}}})
+	}
+	// Results that arrive together are settled in the order of the calls.
+	said(first, `{"mergeState":true,"wholeConversationAt":1}`, "m1")
+	said(last, `{"mergeState":true,"wholeConversationAt":2}`, "m1", "m2")
+	w.finished("done", "done")
+	summary := strings.Split(w.sent(1), "\nassistant: m1 says")[0]
+	w.equal(strings.Contains(summary, "They met."), true)
+	w.equal(strings.Contains(summary, "user: hi"), false)
+	w.equal(w.sent(1), summary+"\nassistant: m1 says\nassistant: m2 says")
+	w.equal(w.sent(2), w.sent(1)+"\nassistant:  +1\ntool: x")
+	// Both calls keep what the engine knows about them.
+	w.is(`["a1/0","a1/1"]`, `SELECT jsonb_agg(metadata #>> '{loopAction,actionId}' ORDER BY metadata #>> '{loopAction,actionId}') FROM messages WHERE content = 'spoke'`)
+	// The next answer follows the newest message that is still read.
+	w.is(`"m2"`, `SELECT parent_id FROM messages WHERE id = (SELECT parent_id FROM messages WHERE content = 'x')`)
+}
+
 func TestMembersOfAGroup(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{says("", `write {}`), says("done")}

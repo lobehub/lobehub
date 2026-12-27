@@ -60,6 +60,11 @@ type step struct {
 	Todos object `json:"todos,omitempty"`
 	// Patches are the changes of materials that results brought, in order.
 	Patches js.Array `json:"patches,omitempty"`
+	// Reread is the conversation once a member of the group has put what the
+	// turn did so far into a summary, and RereadAt when it was read. Every
+	// member brings one. The turn goes on with the newest.
+	Reread   js.Array `json:"reread,omitempty"`
+	RereadAt float64  `json:"rereadAt,omitempty"`
 	// Cards are the calls that wait for a person.
 	Cards []*card `json:"cards,omitempty"`
 	// Approved marks calls that a person allowed, and Together that they

@@ -18,6 +18,11 @@ export interface ToolReplyMetadata {
   mergeState?: boolean;
   metadata?: Record<string, unknown>;
   resultBlocked?: boolean;
+  /**
+   * When the conversation was read, if `messages_json` is all of it and not only
+   * what others added. Of several the newest counts.
+   */
+  wholeConversationAt?: number;
   workRegistration?: unknown;
 }
 
