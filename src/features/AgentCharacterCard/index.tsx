@@ -1,6 +1,5 @@
 'use client';
 
-import { CHARACTER_SHEET_PAPER_COLOR } from '@lobechat/prompts';
 import { agentDisplayName } from '@lobechat/types';
 import { ActionIcon, Button, DropdownMenu, Flexbox, Image, Spin } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
@@ -16,7 +15,6 @@ import AgentOpening from '@/features/AgentSetting/AgentOpening';
 import AgentSpeaking from '@/features/AgentSetting/AgentSpeaking';
 import NavHeader from '@/features/NavHeader';
 import WideScreenContainer from '@/features/WideScreenContainer';
-import { isCharacterTextIncomplete } from '@/services/artworkGeneration/characterCardText';
 import { useHeaderActionSize } from '@/styles/density';
 
 import { sheetSize } from './layout.stylex';
@@ -24,7 +22,7 @@ import { sheetMarker } from './markers.stylex';
 import { paper } from './paper.stylex';
 import { Poster } from './Poster';
 import { openCharacterCardShare } from './Share';
-import { SHEET_IMAGE_STYLE, useSheetPaperColor } from './sheetPaper';
+import { DEFAULT_PAPER_COLOR, SHEET_IMAGE_STYLE, useSheetPaperColor } from './sheetPaper';
 import { useCharacterCard } from './useCharacterCard';
 
 /** Buttons over the picture take the ink of the card: the app's own vanish on it in dark mode. */
@@ -90,7 +88,7 @@ const AgentCharacterCard = memo(() => {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const sheet = card.generating ? undefined : profile?.characterSheet;
-  const paperColor = useSheetPaperColor(sheet) ?? CHARACTER_SHEET_PAPER_COLOR;
+  const paperColor = useSheetPaperColor(sheet) ?? DEFAULT_PAPER_COLOR;
 
   const renderGenerate = (label: string, style?: typeof ON_PAPER) =>
     card.canGenerate ? (
@@ -124,11 +122,7 @@ const AgentCharacterCard = memo(() => {
         <Flexbox align={'center'} gap={12}>
           <Spin size="large" variant="network" />
           <div {...stylex.props(styles.sheetHint)}>
-            {t(
-              isCharacterTextIncomplete(profile)
-                ? 'characterCard.writing'
-                : 'characterCard.drawing',
-            )}
+            {t(card.writing ? 'characterCard.writing' : 'characterCard.drawing')}
           </div>
           <Button variant={'secondary'} onClick={card.cancel}>
             {t('settingAgent.artwork.cancel')}
