@@ -85,6 +85,12 @@ export interface DeviceMessageApiResult {
  * @param T Successful RPC payload type.
  */
 export interface DeviceRpcResult<T = unknown> {
+  /**
+   * The connection that answered. Pass its `connectionId` to a later call that
+   * only the same client can serve. Absent when the call never reached a client
+   * or the gateway predates the field.
+   */
+  client?: { channel?: string; connectionId: string };
   data?: T;
   error?: string;
   /** Structured availability context for callers that can choose whether to retry. */
@@ -457,11 +463,17 @@ export class GatewayHttpClient {
    * `clientKinds`, when given, replaces the per-method answer of
    * `resolveClientKinds` — e.g. to keep a terminal session's calls on the
    * client that created it.
+   *
+   * `connectionId`, taken from an earlier result's `client`, sends the call to
+   * that connection only, for state one client holds in memory. When it is not
+   * connected the gateway answers `CONNECTION_OFFLINE` instead of trying another
+   * client of the device; a gateway that predates the field ignores it.
    */
   async invokeRpc<T = unknown>(
     params: {
       channel?: string;
       clientKinds?: DeviceClient[];
+      connectionId?: string;
       deviceId?: string;
       timeout?: number;
       userId: string;
@@ -480,6 +492,7 @@ export class GatewayHttpClient {
         clientKinds: params.clientKinds?.length
           ? params.clientKinds
           : this.clientKindsFor({ kind: 'rpc', method: rpc.method }),
+        connectionId: params.connectionId,
         deviceId: params.deviceId,
         method: rpc.method,
         params: rpc.params,
@@ -501,7 +514,12 @@ export class GatewayHttpClient {
     }
 
     const data = await res.json();
-    return { data: data.data, error: data.error, success: data.success ?? false };
+    return {
+      ...(typeof data.client?.connectionId === 'string' && { client: data.client }),
+      data: data.data,
+      error: data.error,
+      success: data.success ?? false,
+    };
   }
 
   /**
