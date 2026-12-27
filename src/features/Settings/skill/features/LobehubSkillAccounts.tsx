@@ -16,6 +16,7 @@ import { useToolStore } from '@/store/tool';
 import { lobehubSkillStoreSelectors } from '@/store/tool/selectors';
 import { densityTokens } from '@/styles/density.stylex';
 
+import { getManageableAccounts, shouldListAccounts } from './lobehubSkillAccountsModel';
 import { useLobehubSkillScope } from './useLobehubSkillScope';
 
 const styles = stylex.create({
@@ -53,8 +54,7 @@ const LobehubSkillAccounts = ({ canEdit, identifier, label }: LobehubSkillAccoun
   const useSupportsAccounts = useToolStore((s) => s.useFetchLobehubSkillSupportsAccounts);
   const scope = useLobehubSkillScope(server, label);
 
-  // A borrowed connection is its owner's to manage, from their personal space
-  const accounts = server?.isConnected && !server.reference ? server.accounts : undefined;
+  const accounts = getManageableAccounts(server);
   const canAdd = useSupportsAccounts(identifier, !!accounts);
 
   const { busy, connect, failure, reauthorize, remove } = useAccountFlows({
@@ -68,7 +68,7 @@ const LobehubSkillAccounts = ({ canEdit, identifier, label }: LobehubSkillAccoun
     remove: (accountId) => removeAccount(identifier, accountId),
   });
 
-  if (!accounts?.length || (!canAdd && accounts.length < 2)) return null;
+  if (!shouldListAccounts(accounts, canAdd)) return null;
 
   const canManage = canEdit && scope.canManage;
   const disabledReason = canManage ? undefined : scope.manageReason;
