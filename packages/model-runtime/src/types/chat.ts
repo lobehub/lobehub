@@ -137,6 +137,11 @@ export interface ChatStreamPayload {
    * @title Image resolution for image generation (e.g., '512', '1K', '2K', '4K', '8K')
    */
   imageResolution?: '512' | '1K' | '2K' | '4K' | '8K';
+  /**
+   * How the Anthropic Messages builders send images. Set by the runtime from its provider
+   * default and options; a value from the caller is overwritten.
+   */
+  imageTransport?: 'base64' | 'url';
   logprobs?: boolean;
   /**
    * @title Maximum length of generated text

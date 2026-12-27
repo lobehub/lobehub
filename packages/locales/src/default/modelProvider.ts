@@ -243,6 +243,9 @@ export default {
   'providerModels.config.responsesApi.desc':
     "Uses OpenAI's next-generation request format specification to unlock advanced features like chain-of-thought (supported by OpenAI models only)",
   'providerModels.config.responsesApi.title': 'Use Responses API specification',
+  'providerModels.config.sendImagesAsBase64.desc':
+    "Turn this on if the service can't open image links. Applies to models that use the Claude request format",
+  'providerModels.config.sendImagesAsBase64.title': 'Send images as Base64',
   'providerModels.config.waitingForMore':
     'More models are currently <1>planned for integration</1>, please stay tuned',
   'providerModels.createNew.title': 'Create custom AI model',

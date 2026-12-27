@@ -36,6 +36,7 @@ import {
   type SignatureScopeKind,
 } from '../../utils/signatureScope';
 import type { LobeRuntimeAI } from '../BaseAI';
+import { inlineRejectedImages } from '../contextBuilders/inlineRejectedImages';
 import { normalizeToolsParameters } from '../contextBuilders/normalizeToolSchema';
 import { chatViaChatCompletions } from '../protocols/openaiChatCompletions/chat';
 import { chatViaResponses } from '../protocols/openaiResponses/chat';
@@ -60,7 +61,6 @@ import type {
   ResponseCreateParamsWithPromptCacheKey,
 } from './factoryOptions';
 import { generateObject as runGenerateObject } from './generateObject';
-import { inlineRejectedImages } from './inlineRejectedImages';
 import { listOpenAICompatibleModels } from './models';
 import { createOpenAICompatibleSpeech } from './textToSpeech';
 

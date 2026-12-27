@@ -14,6 +14,7 @@ const AiHubMix: ModelProviderCard = {
     },
     sdkType: 'router',
     showModelFetcher: true,
+    supportImageUrl: true,
     supportResponsesApi: true,
   },
   url: 'https://aihubmix.com?utm_source=lobehub',

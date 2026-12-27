@@ -104,10 +104,14 @@ export const createPayloadWithKeyVaults = (provider: string) => {
     aiProviderSelectors.providerKeyVaults(provider)(useAiInfraStore.getState()) || {};
 
   const runtimeProvider = resolveRuntimeProvider(provider);
+  const sendImagesAsBase64 = aiProviderSelectors.providerConfigById(provider)(
+    useAiInfraStore.getState(),
+  )?.config?.sendImagesAsBase64;
 
   return {
     ...getProviderAuthPayload(runtimeProvider, keyVaults as any),
     runtimeProvider,
+    ...(typeof sendImagesAsBase64 === 'boolean' && { sendImagesAsBase64 }),
   };
 };
 

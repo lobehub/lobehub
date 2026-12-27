@@ -3023,6 +3023,7 @@ export type ProviderConfigResult = {
     checkModel: string | null;
     config: {
         enableResponseApi?: boolean;
+        sendImagesAsBase64?: boolean;
     };
     fetchOnClient: boolean | null;
     hasKeyVaults: boolean;
@@ -24082,6 +24083,10 @@ export type PatchApiV1ProvidersByIdConfigData = {
              * OpenAI-compatible providers: call the Responses API instead of Chat Completions.
              */
             enableResponseApi?: boolean;
+            /**
+             * Claude-format requests: send images inline as base64 instead of as URLs the provider downloads.
+             */
+            sendImagesAsBase64?: boolean;
         };
         fetchOnClient?: boolean | null;
         /**

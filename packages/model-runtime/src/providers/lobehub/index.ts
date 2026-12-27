@@ -15,17 +15,26 @@ const withToolResultAnchoring = (option: RouterOptionItem): RouterOptionItem => 
   ...option,
 });
 
+// Whether an upstream behind a channel downloads image URLs is only known per channel, so
+// images go inline until a channel sets `sendImagesAsBase64: false`.
+const withInlineImages = (option: RouterOptionItem): RouterOptionItem => ({
+  sendImagesAsBase64: true,
+  ...option,
+});
+
 export const LobeHubAI = createRouterRuntime({
   ...runtimeOptions,
   routers: async (options, context) => {
     const instances = typeof routers === 'function' ? await routers(options, context) : routers;
-    if (!isDeepSeekV4FamilyModel(context.model)) return instances;
+    const withDefaults = isDeepSeekV4FamilyModel(context.model)
+      ? (option: RouterOptionItem) => withToolResultAnchoring(withInlineImages(option))
+      : withInlineImages;
 
     return instances.map((router) => ({
       ...router,
       options: Array.isArray(router.options)
-        ? router.options.map(withToolResultAnchoring)
-        : withToolResultAnchoring(router.options),
+        ? router.options.map(withDefaults)
+        : withDefaults(router.options),
     }));
   },
 });

@@ -16,6 +16,7 @@ const DeepSeek: ModelProviderCard = {
     },
     sdkType: 'openai',
     showModelFetcher: true,
+    supportImageUrl: true,
   },
   url: 'https://deepseek.com',
 };

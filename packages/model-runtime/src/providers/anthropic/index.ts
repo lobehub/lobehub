@@ -28,6 +28,7 @@ const buildAnthropicPayload = async (
 
 export const params = createAnthropicCompatibleParams({
   chatCompletion: {
+    acceptsImageUrls: true,
     getPricingOptions: resolveAnthropicPricingOptions,
     handlePayload: buildAnthropicPayload,
   },

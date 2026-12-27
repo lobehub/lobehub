@@ -161,12 +161,17 @@ export class ProviderOpsService extends BaseService {
         .filter(([, value]) => value !== undefined && value !== null && value !== '')
         .map(([field]) => field)
         .sort();
-      const enableResponseApi = (detail?.config as { enableResponseApi?: unknown } | undefined)
-        ?.enableResponseApi;
+      const { enableResponseApi, sendImagesAsBase64 } = (detail?.config ?? {}) as Record<
+        string,
+        unknown
+      >;
 
       return {
         checkModel: detail?.checkModel ?? null,
-        config: typeof enableResponseApi === 'boolean' ? { enableResponseApi } : {},
+        config: {
+          ...(typeof enableResponseApi === 'boolean' && { enableResponseApi }),
+          ...(typeof sendImagesAsBase64 === 'boolean' && { sendImagesAsBase64 }),
+        },
         fetchOnClient: detail?.fetchOnClient ?? null,
         hasKeyVaults: keyVaultFields.length > 0,
         id,

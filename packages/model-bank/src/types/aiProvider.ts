@@ -222,6 +222,11 @@ export interface AiProviderSettings {
   showChecker?: boolean;
   showDeployName?: boolean;
   showModelFetcher?: boolean;
+  /**
+   * The provider serves Claude-format requests whose upstream downloads image URLs itself, so
+   * the settings page offers `config.sendImagesAsBase64` to turn that off.
+   */
+  supportImageUrl?: boolean;
   supportResponsesApi?: boolean;
 }
 
@@ -270,11 +275,14 @@ export const AiProviderSettingsSchema = z.object({
   showChecker: z.boolean().optional(),
   showDeployName: z.boolean().optional(),
   showModelFetcher: z.boolean().optional(),
+  supportImageUrl: z.boolean().optional(),
   supportResponsesApi: z.boolean().optional(),
 });
 
 export interface AiProviderConfig {
   enableResponseApi?: boolean;
+  /** Claude-format requests: send images inline instead of as URLs. Off when unset. */
+  sendImagesAsBase64?: boolean;
 }
 
 export const AiProviderBaseURLSchema = z.url({ protocol: /^https?$/ });
@@ -408,6 +416,7 @@ export const UpdateAiProviderConfigSchema = z.object({
   config: z
     .object({
       enableResponseApi: z.boolean().optional(),
+      sendImagesAsBase64: z.boolean().optional(),
     })
     .optional(),
   fetchOnClient: z.boolean().nullish(),

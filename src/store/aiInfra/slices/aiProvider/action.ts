@@ -1,7 +1,7 @@
 import { getModelPropertyWithFallback } from '@lobechat/model-runtime/getModelPropertyWithFallback';
 import { resolveImageSinglePrice } from '@lobechat/model-runtime/resolveImageSinglePrice';
 import { resolveVideoSinglePrice } from '@lobechat/model-runtime/resolveVideoSinglePrice';
-import { uniqBy } from 'es-toolkit/compat';
+import { isUndefined, omitBy, uniqBy } from 'es-toolkit/compat';
 import type {
   AiFullModelCard,
   BuiltinModelIdentifier,
@@ -869,12 +869,10 @@ export class AiProviderActionImpl {
             detailUpdates.fetchOnClient = fetchOnClientValue;
           }
 
-          // Update config.enableResponseApi if changed
-          if (value.config?.enableResponseApi !== undefined && currentRuntimeConfig?.config) {
-            updates.config = {
-              ...currentRuntimeConfig.config,
-              enableResponseApi: value.config.enableResponseApi,
-            };
+          // Update the config switches that were sent
+          const configUpdates = omitBy(value.config, isUndefined);
+          if (Object.keys(configUpdates).length > 0 && currentRuntimeConfig?.config) {
+            updates.config = { ...currentRuntimeConfig.config, ...configUpdates };
           }
 
           return {

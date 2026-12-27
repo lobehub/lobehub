@@ -8,6 +8,7 @@ import type { GenerateObjectOptions, GenerateObjectPayload } from '../../../type
 import { systemPromptText as joinSystemPrompts } from '../../../utils/systemPromptText';
 import { buildAnthropicInitialUsage } from '../../usageConverters/anthropic';
 import { withUsageCost } from '../../usageConverters/utils/withUsageCost';
+import type { AnthropicImageTransport } from './imageTransport';
 import { buildAnthropicMessages, buildAnthropicTools } from './messages';
 import { withAcceptedToolUseIds } from './toolUseId';
 
@@ -21,6 +22,8 @@ export interface AnthropicGenerateObjectConfig {
    * models that reject forced tool use, this does not add `strict` to the tool.
    */
   autoToolChoice?: boolean;
+  /** How images travel; base64 unless the runtime says the upstream takes URLs. */
+  imageTransport?: AnthropicImageTransport;
   maxTokens?: number;
   requestModel?: string;
   requestParams?: Pick<Anthropic.MessageCreateParamsNonStreaming, 'output_config' | 'thinking'>;
@@ -61,6 +64,7 @@ export const buildAnthropicGenerateObjectRequest = async (
     config?.requestModel ?? model,
     await buildAnthropicMessages(
       withAcceptedToolUseIds(user_messages, model, config?.requestModel ?? model),
+      { imageTransport: config?.imageTransport },
     ),
   );
 

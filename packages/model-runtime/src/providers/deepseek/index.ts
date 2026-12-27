@@ -60,6 +60,7 @@ export const anthropicParams = createAnthropicCompatibleParams({
   baseURL: DEFAULT_DEEPSEEK_ANTHROPIC_BASE_URL,
   chatCompletion: {
     anchorToolsInToolResults: anchorDeepSeekToolsInToolResults,
+    acceptsImageUrls: true,
     handlePayload: buildDeepSeekAnthropicPayload,
   },
   customClient: {},

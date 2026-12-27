@@ -14,6 +14,7 @@ const ZenMux: ModelProviderCard = {
     },
     sdkType: 'router',
     showModelFetcher: true,
+    supportImageUrl: true,
   },
   url: 'https://zenmux.ai',
 };

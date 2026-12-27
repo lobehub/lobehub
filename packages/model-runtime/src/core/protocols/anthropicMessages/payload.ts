@@ -40,6 +40,7 @@ export const buildDefaultAnthropicPayload = async (
     effort,
     enabledContextCaching = true,
     enabledSearch,
+    imageTransport,
   } = payload;
 
   const { anthropic: anthropicModels } = await import('model-bank');
@@ -89,7 +90,7 @@ export const buildDefaultAnthropicPayload = async (
 
   const postMessages = stripUnsupportedClaudeAssistantPrefill(
     model,
-    await buildAnthropicMessages(userMessages, { enabledContextCaching }),
+    await buildAnthropicMessages(userMessages, { enabledContextCaching, imageTransport }),
   );
 
   let postTools = buildAnthropicTools(tools, { enabledContextCaching }) as

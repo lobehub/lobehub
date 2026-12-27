@@ -10,6 +10,7 @@ import {
   type InlineImageBudgetOptions,
   inlineImagesWithinBudget,
 } from '../../contextBuilders/inlineImageBudget';
+import { type AnthropicImageTransport, isSendableImageUrl, MAX_URL_IMAGES } from './imageTransport';
 
 const ANTHROPIC_SUPPORTED_IMAGE_TYPES = new Set([
   'image/jpeg',
@@ -47,6 +48,7 @@ const hasVisibleText = (text: string | null | undefined): text is string => !!te
 
 export const buildAnthropicBlock = async (
   content: UserMessageContentPart,
+  imageTransport: AnthropicImageTransport = 'base64',
 ): Promise<
   Anthropic.ContentBlock | Anthropic.ImageBlockParam | AnthropicVideoBlockParam | undefined
 > => {
@@ -79,6 +81,10 @@ export const buildAnthropicBlock = async (
           },
           type: 'image',
         };
+      }
+
+      if (type === 'url' && imageTransport === 'url') {
+        return { source: { type: 'url', url: content.image_url.url }, type: 'image' };
       }
 
       if (type === 'url') {
@@ -142,9 +148,14 @@ export const buildAnthropicBlock = async (
   }
 };
 
-const buildArrayContent = async (content: UserMessageContentPart[]) => {
+const buildArrayContent = async (
+  content: UserMessageContentPart[],
+  imageTransport?: AnthropicImageTransport,
+) => {
   let messageContent = (await Promise.all(
-    (content as UserMessageContentPart[]).map(async (c) => await buildAnthropicBlock(c)),
+    (content as UserMessageContentPart[]).map(
+      async (c) => await buildAnthropicBlock(c, imageTransport),
+    ),
   )) as Anthropic.Messages.ContentBlockParam[];
 
   messageContent = messageContent.filter(Boolean);
@@ -159,11 +170,12 @@ const buildArrayContent = async (content: UserMessageContentPart[]) => {
  */
 const buildAnthropicToolResultBlock = async (
   message: Pick<OpenAIChatMessage, 'content' | 'tool_call_id'>,
+  imageTransport?: AnthropicImageTransport,
 ): Promise<Anthropic.ToolResultBlockParam | undefined> => {
   if (!message.tool_call_id) return undefined;
 
   const toolResultContent = Array.isArray(message.content)
-    ? await buildArrayContent(message.content)
+    ? await buildArrayContent(message.content, imageTransport)
     : hasVisibleText(message.content)
       ? [{ text: message.content, type: 'text' as const }]
       : [];
@@ -181,6 +193,7 @@ const buildAnthropicToolResultBlock = async (
 
 export const buildAnthropicMessage = async (
   message: OpenAIChatMessage,
+  imageTransport?: AnthropicImageTransport,
 ): Promise<Anthropic.Messages.MessageParam | undefined> => {
   const content = message.content as string | UserMessageContentPart[];
 
@@ -193,7 +206,7 @@ export const buildAnthropicMessage = async (
       // Filter out empty user messages to prevent Anthropic API validation errors.
       // Empty messages can appear after context truncation or user edits.
       if (Array.isArray(content)) {
-        const messageContent = await buildArrayContent(content);
+        const messageContent = await buildArrayContent(content, imageTransport);
         if (messageContent.length === 0) return undefined;
 
         return {
@@ -236,7 +249,7 @@ export const buildAnthropicMessage = async (
               ? content
               : []; // null/undefined/empty string -> empty array (will be filtered)
 
-        const messageContent = await buildArrayContent(rawContent);
+        const messageContent = await buildArrayContent(rawContent, imageTransport);
 
         return {
           content: [
@@ -316,7 +329,7 @@ export const buildAnthropicMessage = async (
       // or it's a plain assistant message
       // Handle array content (e.g., content with thinking blocks)
       if (Array.isArray(content)) {
-        const messageContent = await buildArrayContent(content);
+        const messageContent = await buildArrayContent(content, imageTransport);
         if (messageContent.length === 0) return undefined;
         return { content: messageContent, role: 'assistant' };
       }
@@ -339,10 +352,16 @@ export const buildAnthropicMessages = async (
     enabledContextCaching?: boolean;
     /** Overrides for the inline image budget, e.g. a provider's lower body limit. */
     imageBudget?: Partial<InlineImageBudgetOptions>;
+    /** `url` only for upstreams that download image URLs themselves. */
+    imageTransport?: AnthropicImageTransport;
   } = {},
 ): Promise<Anthropic.Messages.MessageParam[]> => {
-  // Every image is inlined as base64, so keep the request under the body limit first.
-  const oaiMessages = await inlineImagesWithinBudget(inputMessages, options.imageBudget);
+  const { imageTransport = 'base64' } = options;
+  // Inlined images must keep the request under the body limit; URLs only have a count limit.
+  const oaiMessages = await inlineImagesWithinBudget(inputMessages, {
+    ...options.imageBudget,
+    ...(imageTransport === 'url' && { keepUrl: isSendableImageUrl, maxImages: MAX_URL_IMAGES }),
+  });
   const messages: Anthropic.Messages.MessageParam[] = [];
 
   // === Two-pass strategy to guarantee tool_use / tool_result pairing ===
@@ -381,7 +400,7 @@ export const buildAnthropicMessages = async (
     )
       continue;
 
-    const toolResultBlock = await buildAnthropicToolResultBlock(message);
+    const toolResultBlock = await buildAnthropicToolResultBlock(message, imageTransport);
     if (toolResultBlock) {
       toolResultsByCallId.set(message.tool_call_id, toolResultBlock);
     }
@@ -395,10 +414,10 @@ export const buildAnthropicMessages = async (
         (toolCall) => !!toolCall.id && toolResultsByCallId.has(toolCall.id),
       );
 
-      const anthropicMessage = await buildAnthropicMessage({
-        ...message,
-        tool_calls: pairedToolCalls?.length ? pairedToolCalls : undefined,
-      });
+      const anthropicMessage = await buildAnthropicMessage(
+        { ...message, tool_calls: pairedToolCalls?.length ? pairedToolCalls : undefined },
+        imageTransport,
+      );
 
       if (anthropicMessage) {
         messages.push(anthropicMessage);
@@ -436,7 +455,7 @@ export const buildAnthropicMessages = async (
       continue;
     }
 
-    const anthropicMessage = await buildAnthropicMessage(message);
+    const anthropicMessage = await buildAnthropicMessage(message, imageTransport);
     if (anthropicMessage) {
       messages.push(anthropicMessage);
     }

@@ -594,9 +594,11 @@ export const initModelRuntimeFromDB = async (
 
   let sdkType: string | undefined;
   let keyVaults: ProviderKeyVaults;
+  let sendImagesAsBase64: boolean | undefined;
 
   if (readProviderConfig) {
     const providerConfig = await readProviderConfig();
+    sendImagesAsBase64 = providerConfig?.config?.sendImagesAsBase64;
     sdkType = providerConfig?.settings?.sdkType;
     keyVaults = providerConfig?.keyVaults
       ? ((await KeyVaultsGateKeeper.getUserKeyVaults(providerConfig.keyVaults, userId).catch(
@@ -609,6 +611,7 @@ export const initModelRuntimeFromDB = async (
       provider,
       KeyVaultsGateKeeper.getUserKeyVaults,
     );
+    sendImagesAsBase64 = providerConfig?.config?.sendImagesAsBase64;
     sdkType = providerConfig?.settings?.sdkType;
     keyVaults = (providerConfig?.keyVaults || {}) as ProviderKeyVaults;
   }
@@ -650,7 +653,17 @@ export const initModelRuntimeFromDB = async (
   const hooks = mergeModelRuntimeHooks(businessHooks, tracingHooks);
 
   // 6. Initialize ModelRuntime with the payload and hooks
-  return initModelRuntimeWithUserPayload(provider, payload, { userId, workspaceId }, hooks);
+  return initModelRuntimeWithUserPayload(
+    provider,
+    payload,
+    {
+      userId,
+      workspaceId,
+      // Left out when unset, so the runtime's own default for the provider applies.
+      ...(typeof sendImagesAsBase64 === 'boolean' && { sendImagesAsBase64 }),
+    },
+    hooks,
+  );
 };
 
 /**
