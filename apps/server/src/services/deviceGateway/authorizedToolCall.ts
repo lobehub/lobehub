@@ -3,7 +3,10 @@ import type {
   DeviceToolCallResult,
   GatewayToolCallCompletion,
 } from '@lobechat/device-gateway-client';
-import type { DeviceClient } from '@lobechat/types';
+import { type DeviceClient, isManagedCloudDevice } from '@lobechat/types';
+
+import { managedDeviceProvider } from '@/business/server/managedDevice';
+import { DeviceModel } from '@/database/models/device';
 
 import { resolveDeviceDispatchAuthorizationFailure } from './dispatchAuthorization';
 import { deviceGateway } from './index';
@@ -71,12 +74,63 @@ export const executeAuthorizedDeviceToolCall = async (
   const { visitor, ...target } = params;
   const route = await resolveVisitorDeviceRoute(serverDB, target, visitor);
   if (route.kind === 'refused') return refusedForVisitor(route.message);
-  if (route.kind === 'plain') return deviceGateway.executeToolCall(target, toolCall, timeout);
 
-  const fenced = fenceToolCall(route.fence, toolCall);
-  if (!fenced) return refusedForVisitor(VISITOR_DEVICE_REFUSED);
-  const result = await deviceGateway.executeToolCall(target, fenced, timeout);
-  return result.error?.includes('Unknown tool API')
-    ? refusedForVisitor(VISITOR_FENCE_OUTDATED)
-    : result;
+  let managedWorkspaceDevice = false;
+  if (
+    !visitor &&
+    target.workspaceId &&
+    serverDB &&
+    (managedDeviceProvider.assertMemberAccess || managedDeviceProvider.recordMemberActivity)
+  ) {
+    const row = await new DeviceModel(
+      serverDB,
+      target.userId,
+      target.workspaceId,
+    ).findWorkspaceDeviceById(target.deviceId);
+    managedWorkspaceDevice = !!row && isManagedCloudDevice(row);
+
+    if (managedWorkspaceDevice && managedDeviceProvider.assertMemberAccess) {
+      try {
+        await managedDeviceProvider.assertMemberAccess(
+          { userId: target.userId, workspaceId: target.workspaceId },
+          target.deviceId,
+        );
+      } catch (error) {
+        return {
+          content: error instanceof Error ? error.message : 'Cloud device access denied.',
+          error: 'MANAGED_DEVICE_ACCESS_DENIED',
+          success: false,
+        };
+      }
+    }
+  }
+
+  const startedAt = Date.now();
+  try {
+    if (route.kind === 'plain')
+      return await deviceGateway.executeToolCall(target, toolCall, timeout);
+
+    const fenced = fenceToolCall(route.fence, toolCall);
+    if (!fenced) return refusedForVisitor(VISITOR_DEVICE_REFUSED);
+    const result = await deviceGateway.executeToolCall(target, fenced, timeout);
+    return result.error?.includes('Unknown tool API')
+      ? refusedForVisitor(VISITOR_FENCE_OUTDATED)
+      : result;
+  } finally {
+    if (
+      managedWorkspaceDevice &&
+      target.workspaceId &&
+      managedDeviceProvider.recordMemberActivity
+    ) {
+      void managedDeviceProvider
+        .recordMemberActivity({
+          activityType: 'tool_call',
+          deviceId: target.deviceId,
+          durationMs: Math.max(0, Date.now() - startedAt),
+          userId: target.userId,
+          workspaceId: target.workspaceId,
+        })
+        .catch(() => {});
+    }
+  }
 };

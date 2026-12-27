@@ -374,6 +374,12 @@ export const workspaceRouter = router({
         });
       }
       if (input.visibility === 'private') {
+        if (isManagedCloudDevice(row)) {
+          throw new TRPCError({
+            code: 'PRECONDITION_FAILED',
+            message: 'Managed cloud devices in a workspace are shared and cannot be made private.',
+          });
+        }
         await assertDeviceNotBoundToFixedAgent(model, input.deviceId);
       }
       if (isManagedCloudDevice(row)) {

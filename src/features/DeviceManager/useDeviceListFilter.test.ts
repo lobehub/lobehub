@@ -230,4 +230,65 @@ describe('resolveDeviceTabs', () => {
       hasTabs: true,
     });
   });
+
+  it('appends the dedicated usage tab when enabled across workspace and personal pools', () => {
+    expect(
+      resolveDeviceTabs({
+        managedCount: 2,
+        ownCount: 1,
+        privateCount: 1,
+        scope: 'workspace',
+        showUsageTab: true,
+      }),
+    ).toEqual({
+      activeTab: 'cloud',
+      availableTabs: ['cloud', 'own', 'private', 'usage'],
+      hasTabs: true,
+    });
+
+    expect(
+      resolveDeviceTabs({
+        managedCount: 2,
+        ownCount: 0,
+        pickedTab: 'usage',
+        privateCount: 0,
+        scope: 'workspace',
+        showUsageTab: true,
+      }),
+    ).toEqual({
+      activeTab: 'usage',
+      availableTabs: ['cloud', 'usage'],
+      hasTabs: true,
+    });
+
+    expect(
+      resolveDeviceTabs({
+        managedCount: 0,
+        ownCount: 0,
+        pickedTab: 'usage',
+        privateCount: 0,
+        scope: 'workspace',
+        showUsageTab: true,
+      }),
+    ).toEqual({
+      activeTab: 'usage',
+      availableTabs: ['cloud', 'usage'],
+      hasTabs: true,
+    });
+
+    expect(
+      resolveDeviceTabs({
+        managedCount: 1,
+        ownCount: 0,
+        pickedTab: 'usage',
+        privateCount: 0,
+        scope: 'personal',
+        showUsageTab: true,
+      }),
+    ).toEqual({
+      activeTab: 'usage',
+      availableTabs: ['cloud', 'usage'],
+      hasTabs: true,
+    });
+  });
 });

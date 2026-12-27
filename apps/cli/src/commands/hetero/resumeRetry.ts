@@ -23,6 +23,8 @@ const MISSING_SESSION_PATTERNS = [
   // Codex reports a missing saved thread (exec and app-server alike) as
   // "thread/resume failed: no rollout found for thread id <id>".
   /no rollout found/i,
+  // Claude Code refuses an id that is not one of its own before it looks for the session.
+  /--resume requires a valid session id/i,
 ] as const;
 
 const CONTEXT_OVERFLOW_PATTERNS = [
