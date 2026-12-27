@@ -34,6 +34,9 @@ public final class HelperViewers: @unchecked Sendable {
     var ssrcWindow: [UInt32: UInt32] = [:]
     /// Links waiting for a window list (list-windows, launch-app), in order: each list goes to the next.
     var windowsAskers: [ObjectIdentifier] = []
+    /// The app each proxy link stands for (open's bundleId), and which audio SSRC is which app's.
+    var linkBundles: [ObjectIdentifier: String] = [:]
+    var audioBundles: [UInt32: String] = [:]
     init(id: String, peer: String, relayOnly: Bool) { self.id = id; self.peer = peer; self.relayOnly = relayOnly }
   }
 
@@ -113,6 +116,7 @@ public final class HelperViewers: @unchecked Sendable {
       guard let message = try? JSONDecoder().decode(ViewerLinkMessage.self, from: data) else { return }
       if message.type == "open", let deviceId = message.deviceId {
         open(deviceId, relayOnly: message.relayOnly ?? false, main: message.main ?? true, link: link)
+        if let bundleId = message.bundleId, let session = linkSession[key].flatMap({ sessions[$0] }) { session.linkBundles[key] = bundleId }
         return
       }
       guard let session = linkSession[key].flatMap({ sessions[$0] }), let viewer = session.viewer else { return }
@@ -245,7 +249,14 @@ public final class HelperViewers: @unchecked Sendable {
                                   timestamp: received.unit.timestamp, nalUnits: received.unit.nalUnits)
       self?.queue.async { self?.forwardMain(id, .video(video)) }
     }
-    viewer.onAudio = { [weak self] data, timestamp in self?.queue.async { self?.forward(id, .audio(timestamp: timestamp, packet: data)) } }
+    // The selected source's sound goes to the apps showing it; an app's sound to that app's proxy.
+    viewer.onAudio = { [weak self] data, timestamp in self?.queue.async { self?.forwardMain(id, .audio(timestamp: timestamp, packet: data)) } }
+    viewer.onAppAudio = { [weak self] ssrc, data, timestamp in
+      self?.queue.async {
+        guard let self, let session = self.sessions[id], let bundle = session.audioBundles[ssrc] else { return }
+        for (key, link) in session.links where session.linkBundles[key] == bundle { link.send(.audio(timestamp: timestamp, packet: data)) }
+      }
+    }
     viewer.onControl = { [weak self] control in
       let frame = ViewerLinkMessage(type: "control", message: JSONObject(StreamProtocol.encode(control))).frame()
       self?.queue.async {
@@ -328,6 +339,7 @@ public final class HelperViewers: @unchecked Sendable {
     case let .windowClosed(ref):
       session.ssrcWindow = session.ssrcWindow.filter { $0.value != UInt32(ref.windowId) }
       session.windowLinks[UInt32(ref.windowId)] = nil
+    case let .appAudio(audio): session.audioBundles[UInt32(audio.ssrc)] = audio.bundleId
     case let .appIconData(icon):
       let png = Data(base64Encoded: icon.png)
       for finish in iconWaits.removeValue(forKey: icon.bundleId) ?? [] {
@@ -384,6 +396,7 @@ public final class HelperViewers: @unchecked Sendable {
     guard let id = linkSession.removeValue(forKey: key), let session = sessions[id] else { return }
     session.links[key] = nil
     session.mainLinks.remove(key)
+    session.linkBundles[key] = nil
     if session.links.isEmpty {
       finish(session, reason: "viewer_closed", notifyPeer: true)
       return

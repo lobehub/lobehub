@@ -27,6 +27,9 @@ public final class ViewerSession: @unchecked Sendable {
   public var onStreamUnit: (@Sendable (UInt32, ReceivedUnit) -> Void)?
   /// Opus packets in sending order; late and duplicate ones already dropped.
   public var onAudio: (@Sendable (_ data: Data, _ timestamp: UInt32) -> Void)?
+  /// One app's sound (an SSRC from the app pool, named by app-audio).
+  public var onAppAudio: (@Sendable (_ ssrc: UInt32, _ data: Data, _ timestamp: UInt32) -> Void)?
+  static let mainAudioSsrc: UInt32 = 0x4c4f_4203
   public var onControl: (@Sendable (ControlMessage) -> Void)?
   /// The control channel opened: the first moment a hello can reach the publisher.
   public var onControlOpen: (@Sendable () -> Void)?
@@ -47,8 +50,8 @@ public final class ViewerSession: @unchecked Sendable {
   private var keyframeRequestMs: [UInt32: Double] = [:]
   private let stats = ReceiveStats()
   private var lastVideoSsrc: UInt32?
-  private var audioSequence = Unwrapper(bits: 16)
-  private var lastAudioSequence = Int64.min
+  /// Per audio SSRC: the main sound and each app's keep their own order.
+  private var audioOrder: [UInt32: (Unwrapper, Int64)] = [:]
   private var lastKeyframeRequestMs = -Double.infinity
   private var inputSequence = 0
   private var closed = false
@@ -221,11 +224,17 @@ public final class ViewerSession: @unchecked Sendable {
 
   private func onAudioRtp(_ data: Data) {
     guard !Rtcp.isRtcp(data), let packet = RtpPacket(data), packet.payloadType == Self.opusPayloadType else { return }
-    let sequence = audioSequence.unwrap(Int64(packet.sequence))
+    var (unwrapper, last) = audioOrder[packet.ssrc] ?? (Unwrapper(bits: 16), Int64.min)
+    let sequence = unwrapper.unwrap(Int64(packet.sequence))
+    audioOrder[packet.ssrc] = (unwrapper, max(last, sequence))
     // A late packet would play after the audio that followed it; dropping it costs 20 ms.
-    guard sequence > lastAudioSequence else { return }
-    lastAudioSequence = sequence
-    onAudio?(packet.payload, packet.timestamp)
+    guard sequence > last else { return }
+    last = sequence
+    if packet.ssrc == Self.mainAudioSsrc {
+      onAudio?(packet.payload, packet.timestamp)
+    } else {
+      onAppAudio?(packet.ssrc, packet.payload, packet.timestamp)
+    }
   }
 
   private func deliver(_ stream: VideoStream, _ units: [AccessUnit], _ now: Double) {

@@ -158,6 +158,7 @@ public enum ControlMessage: Equatable, Sendable {
   case windowFrame(WindowFrameChanged)
   case windowPlacement(WindowPlacement)
   case peerActivity(PeerActivity)
+  case appAudio(AppAudio)
 }
 
 extension ControlMessage: Codable {
@@ -204,6 +205,7 @@ extension ControlMessage: Codable {
     case "window-frame": self = .windowFrame(try .init(from: decoder))
     case "window-placement": self = .windowPlacement(try .init(from: decoder))
     case "peer-activity": self = .peerActivity(try .init(from: decoder))
+    case "app-audio": self = .appAudio(try .init(from: decoder))
     default:
       throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "unknown control type \(type)"))
     }
@@ -251,6 +253,7 @@ extension ControlMessage: Codable {
     case .windowFrame: "window-frame"
     case .windowPlacement: "window-placement"
     case .peerActivity: "peer-activity"
+    case .appAudio: "app-audio"
     }
   }
 
@@ -289,6 +292,7 @@ extension ControlMessage: Codable {
     case let .windowFrame(p): p
     case let .windowPlacement(p): p
     case let .peerActivity(p): p
+    case let .appAudio(p): p
     }
   }
 

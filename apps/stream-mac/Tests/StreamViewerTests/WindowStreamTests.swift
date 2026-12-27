@@ -68,6 +68,24 @@ private let window1: UInt32 = 0x4c4f_4300, window2: UInt32 = 0x4c4f_4301
   #expect(!publisher.sendStream(ssrc: window1, avcc([idr]), captureUs: 2_000))
 }
 
+@Test func anAppsSoundArrivesApartFromTheMainSound() async throws {
+  let (publisher, viewer) = try await connected()
+  defer { viewer.close(); publisher.close() }
+  let main = Box<Data>(), apps = Box<(UInt32, Data)>()
+  viewer.onAudio = { data, _ in main.add(data) }
+  viewer.onAppAudio = { ssrc, data, _ in apps.add((ssrc, data)) }
+  #expect(publisher.addAudioStream(ssrc: 0x4c4f_4400))
+  #expect(!publisher.addAudioStream(ssrc: 0x4c4f_4400)) // taken
+  #expect(!publisher.addAudioStream(ssrc: 0x4c4f_4203)) // not an app's
+  for i in 0..<5 {
+    #expect(publisher.sendAudioStream(ssrc: 0x4c4f_4400, Data([0xA0, UInt8(i)]), captureUs: Int64(i) * 20_000))
+    #expect(publisher.sendAudio(Data([0xB0, UInt8(i)]), captureUs: Int64(i) * 20_000))
+  }
+  try await waitFor { apps.all.count >= 5 && main.all.count >= 5 }
+  #expect(apps.all.allSatisfy { $0.0 == 0x4c4f_4400 && $0.1.first == 0xA0 })
+  #expect(main.all.allSatisfy { $0.first == 0xB0 })
+}
+
 @Test func aKeyframeRequestForAWindowReachesThatWindowOnly() async throws {
   let (publisher, viewer) = try await connected()
   defer { viewer.close(); publisher.close() }

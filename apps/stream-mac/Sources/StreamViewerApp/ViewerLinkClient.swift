@@ -40,8 +40,10 @@ public final class ViewerLinkClient: @unchecked Sendable {
   }
 
   /// `main` false: this app shows windows only and gets no frames of the selected source.
-  public func open(deviceId: String, relayOnly: Bool = false, main: Bool = true) {
-    socket.send(ViewerLinkMessage(type: "open", deviceId: deviceId, relayOnly: relayOnly ? true : nil, main: main ? nil : false).frame())
+  /// `bundleId`: the remote app this proxy stands for; it gets that app's sound.
+  public func open(deviceId: String, relayOnly: Bool = false, main: Bool = true, bundleId: String? = nil) {
+    socket.send(ViewerLinkMessage(type: "open", deviceId: deviceId, relayOnly: relayOnly ? true : nil, main: main ? nil : false,
+                                  bundleId: bundleId).frame())
   }
 
   public func send(_ control: ControlMessage) {

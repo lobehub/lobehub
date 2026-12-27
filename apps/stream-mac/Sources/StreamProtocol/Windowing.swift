@@ -83,6 +83,13 @@ extension ControlMessage {
     public var active: Bool
     public init(active: Bool) { self.active = active }
   }
+  /// publisher → viewer: this audio SSRC carries that app's sound (its windows are streamed); its
+  /// proxy app plays it.
+  public struct AppAudio: Codable, Equatable, Sendable {
+    public var bundleId: String
+    public var ssrc: Int
+    public init(bundleId: String, ssrc: Int) { self.bundleId = bundleId; self.ssrc = ssrc }
+  }
   /// publisher → viewer: a streamed window moved or changed size.
   public struct WindowFrameChanged: Codable, Equatable, Sendable {
     public var frame: WindowFrame
@@ -108,6 +115,7 @@ extension ControlMessage {
     case let .windowOpened(p): return p.window.isValid && p.frame.isValid && (p.parentId.map(windowId) ?? true)
     case let .windowFrame(p): return windowId(p.windowId) && p.frame.isValid
     case .windowPlacement, .peerActivity: return true
+    case let .appAudio(p): return bundleId(p.bundleId) && (0...Int(UInt32.max)).contains(p.ssrc)
     default: return nil
     }
   }

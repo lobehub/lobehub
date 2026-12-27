@@ -72,6 +72,9 @@ bool lsp_send_video(lsp_publisher *publisher, lsp_codec codec, const uint8_t *da
 /** The SSRCs window streams may use: LSP_WINDOW_SLOTS of them from LSP_WINDOW_SSRC_BASE. */
 #define LSP_WINDOW_SSRC_BASE 0x4c4f4300u
 #define LSP_WINDOW_SLOTS 16u
+/** The SSRCs apps' sounds may use (lsp_add_audio_stream), on the audio track. */
+#define LSP_APP_AUDIO_SSRC_BASE 0x4c4f4400u
+#define LSP_APP_AUDIO_SLOTS 16u
 
 /**
  * A window stream on the video track with its own SSRC and codec, its own packetizer, sender reports
@@ -84,6 +87,11 @@ void lsp_remove_stream(lsp_publisher *publisher, uint32_t ssrc);
 uint64_t lsp_resent_packets(lsp_publisher *publisher, uint32_t ssrc);
 /** One AVCC access unit on a window stream, as lsp_send_video. */
 bool lsp_send_stream(lsp_publisher *publisher, uint32_t ssrc, const uint8_t *data, size_t size, int64_t capture_us);
+/** One app's sound on the audio track, under its own SSRC from the app pool; false when taken. */
+bool lsp_add_audio_stream(lsp_publisher *publisher, uint32_t ssrc);
+void lsp_remove_audio_stream(lsp_publisher *publisher, uint32_t ssrc);
+/** One 20 ms Opus packet of an app's sound. */
+bool lsp_send_audio_stream(lsp_publisher *publisher, uint32_t ssrc, const uint8_t *data, size_t size, int64_t capture_us);
 /** One 20 ms Opus packet. */
 bool lsp_send_audio(lsp_publisher *publisher, const uint8_t *data, size_t size, int64_t capture_us);
 bool lsp_send(lsp_publisher *publisher, lsp_channel channel, const uint8_t *data, size_t size, bool binary);

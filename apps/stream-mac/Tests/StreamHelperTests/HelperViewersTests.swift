@@ -232,10 +232,10 @@ private final class TestWindows: @unchecked Sendable {
   private let lock = NSLock()
   private var opened: [Int] = []
 
-  init(count: Int) throws {
+  init(count: Int, executable: URL? = nil) throws {
     let binary = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
       .appendingPathComponent(".build/debug/LobeHubTestWindows")
-    process.executableURL = binary
+    process.executableURL = executable ?? binary
     process.arguments = ["--count", "\(count)"]
     let output = Pipe()
     process.standardOutput = output
@@ -504,4 +504,72 @@ private final class SomeoneHere: @unchecked Sendable {
   try await eventually(10) {
     received.messages.contains { $0.type == "control" && String(decoding: $0.message!.data, as: UTF8.self).contains(#""type":"window-closed""#) }
   }
+}
+
+/// The test windows as an app of its own bundle id, started from a temporary folder.
+private final class BundledTestWindows: @unchecked Sendable {
+  let bundleId = "com.lobehub.test.sound-\(UUID().uuidString.prefix(6).lowercased())"
+  let windows: TestWindows
+  private let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lh-app-\(UUID().uuidString.prefix(6))")
+
+  init() throws {
+    let app = dir.appendingPathComponent("Sound Probe.app")
+    try FileManager.default.createDirectory(at: app.appendingPathComponent("Contents/MacOS"), withIntermediateDirectories: true)
+    let binary = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+      .appendingPathComponent(".build/debug/LobeHubTestWindows")
+    try FileManager.default.copyItem(at: binary, to: app.appendingPathComponent("Contents/MacOS/Sound Probe"))
+    (["CFBundleExecutable": "Sound Probe", "CFBundleIdentifier": bundleId, "CFBundlePackageType": "APPL"] as NSDictionary)
+      .write(to: app.appendingPathComponent("Contents/Info.plist"), atomically: true)
+    windows = try TestWindows(count: 1, executable: app.appendingPathComponent("Contents/MacOS/Sound Probe"))
+  }
+
+  func stop() {
+    windows.stop()
+    try? FileManager.default.removeItem(at: dir)
+  }
+}
+
+@Test func anAppsSoundGoesToThatAppsProxyOnly() async throws {
+  let probe = try BundledTestWindows()
+  defer { probe.stop() }
+  let w1 = UInt32(try #require(probe.windows.ids.first))
+  let relay = FakeRelay()
+  let viewers = HelperViewers(send: { relay.fromViewer($0) })
+  viewers.bindAddress = "127.0.0.1"
+  let sessions = HelperSessions(send: { relay.fromPublisher($0) }, makeOptions: {
+    DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
+  })
+  sessions.bindAddress = "127.0.0.1"
+  sessions.requestConsent = { _, _, _ in ConsentResult(granted: true, credential: nil) }
+  relay.viewers = viewers
+  relay.sessions = sessions
+  defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }
+  let path = NSTemporaryDirectory() + "lh-v-\(UUID().uuidString.prefix(6)).sock"
+  let server = try FrameServer(path: path, queue: viewers.queue, admit: { _ in true }) { viewers.attach($0) }
+  defer { server.close() }
+  func connect(_ label: String, bundle: String) throws -> (FrameSocket, Received) {
+    let app = try #require(FrameSocket.connect(path: path, queue: DispatchQueue(label: label)))
+    let received = Received()
+    app.onFrame = { received.add($0) }
+    app.start()
+    app.send(ViewerLinkMessage(type: "open", deviceId: "air", main: false, bundleId: bundle).frame())
+    return (app, received)
+  }
+  func audio(_ received: Received) -> Int { received.all.filter { if case .audio = $0 { true } else { false } }.count }
+  let (a, ra) = try connect("probe-proxy", bundle: probe.bundleId)
+  defer { a.close() }
+  try await eventually(15) { ra.messages.contains { $0.type == "control-open" } }
+  let (b, rb) = try connect("other-proxy", bundle: "com.lobehub.test.other")
+  defer { b.close() }
+  try await eventually(10) { rb.messages.contains { $0.type == "control-open" } }
+  a.send(ViewerLinkMessage(type: "control", message: JSONObject(Data(#"{"type":"hello","protocol":1,"viewerName":"Studio","decoders":{"h264":true,"hevc":true},"windows":true}"#.utf8))).frame())
+  a.send(ViewerLinkMessage(type: "control", message: JSONObject(Data(#"{"type":"open-window","windowId":\#(w1)}"#.utf8))).frame())
+  try await eventually(15) { windowFrames(ra, w1).contains { $0.key } }
+  // The window's app gets an audio SSRC of its own, named for it.
+  try await eventually(5) {
+    ra.messages.contains { $0.type == "control" && String(decoding: $0.message!.data, as: UTF8.self).contains(#""type":"app-audio""#) }
+  }
+  // Its sound (silence, from a silent app) reaches its proxy and not the other app's.
+  try await eventually(10) { audio(ra) > 5 }
+  #expect(audio(rb) == 0)
 }

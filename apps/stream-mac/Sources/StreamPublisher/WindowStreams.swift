@@ -27,6 +27,9 @@ final class WindowStreams: @unchecked Sendable {
     let windowId: UInt32
     let ssrc: UInt32
     let options: Options
+    /// The app it belongs to; the window that carries that app's sound has `audioSsrc`.
+    var bundleId: String?
+    var audioSsrc: UInt32?
     /// Which capture is current: a replaced one that reports stopping is not the window closing.
     var generation = 0
     var capture: ScreenCapture
@@ -64,6 +67,8 @@ final class WindowStreams: @unchecked Sendable {
   /// The streamed windows' titles changed (one opened or closed).
   var onWindowsChanged: (([String]) -> Void)?
   private var titles: [UInt32: String] = [:]
+  static let firstAudioSsrc: UInt32 = 0x4c4f_4400
+  static let audioSlots: UInt32 = 16
 
   private let placement: WindowPlacement
   private var sentPlacement: WindowPlacement.Mode?
@@ -102,10 +107,19 @@ final class WindowStreams: @unchecked Sendable {
       forget(windowId)
       throw Failure.ssrc
     }
+    // The app's sound comes with its first streamed window.
+    let bundleId = owner > 0 ? NSRunningApplication(processIdentifier: owner)?.bundleIdentifier : nil
+    let audioSsrc = bundleId.flatMap { bundle in streams.values.contains { $0.bundleId == bundle } ? nil : takeAudioSsrc() }
     do {
-      let capture = try makeCapture(windowId, ssrc: ssrc, frame: frame, options: options, bitrate: share(of: windowId, adding: true))
-      streams[windowId] = Stream(windowId: windowId, ssrc: ssrc, options: options, capture: capture, frame: frame)
+      let capture = try makeCapture(windowId, ssrc: ssrc, frame: frame, options: options, bitrate: share(of: windowId, adding: true),
+                                    audioSsrc: audioSsrc)
+      let stream = Stream(windowId: windowId, ssrc: ssrc, options: options, capture: capture, frame: frame)
+      stream.bundleId = bundleId
+      stream.audioSsrc = audioSsrc
+      streams[windowId] = stream
+      if let audioSsrc, let bundleId { session.sendControl(.appAudio(.init(bundleId: bundleId, ssrc: Int(audioSsrc)))) }
     } catch {
+      if let audioSsrc { session.removeAudioStream(ssrc: audioSsrc) }
       session.removeStream(ssrc: ssrc)
       forget(windowId)
       throw error
@@ -132,6 +146,15 @@ final class WindowStreams: @unchecked Sendable {
     stream.capture.close()
     session.removeStream(ssrc: stream.ssrc)
     placement.release(windowId)
+    if let audioSsrc = stream.audioSsrc {
+      // Another window of the app carries its sound on; with none left the sound stops.
+      if let heir = streams.values.first(where: { $0.bundleId == stream.bundleId }) {
+        heir.audioSsrc = audioSsrc
+        reopen(heir)
+      } else {
+        session.removeAudioStream(ssrc: audioSsrc)
+      }
+    }
     if focused == windowId { focused = nil }
     forget(windowId)
     if titles.removeValue(forKey: windowId) != nil { onWindowsChanged?(titles.keys.sorted().compactMap { titles[$0] }) }
@@ -220,13 +243,26 @@ final class WindowStreams: @unchecked Sendable {
     onMainShare?(shares.main)
   }
 
+  private func takeAudioSsrc() -> UInt32? {
+    let used = Set(streams.values.compactMap(\.audioSsrc))
+    for slot in 0..<Self.audioSlots where !used.contains(Self.firstAudioSsrc + slot) {
+      let ssrc = Self.firstAudioSsrc + slot
+      if session.addAudioStream(ssrc: ssrc) { return ssrc }
+    }
+    return nil
+  }
+
   private func makeCapture(_ windowId: UInt32, ssrc: UInt32, frame: CGRect, options: Options, bitrate: Int,
-                           generation: Int = 0) throws -> ScreenCapture {
+                           generation: Int = 0, audioSsrc: UInt32? = nil) throws -> ScreenCapture {
     let displayFrame = ScreenCapture.mainDisplayFrame
     let size = CaptureSize.fitWindow(frame: frame, displayPixelWidth: Int(ScreenCapture.mainDisplayPixels.width),
                                      displayWidth: displayFrame.width, scale: options.scale, viewport: options.viewport, maxShortSide: nil)
     let announcer = Announcer()
     let codec = options.codec
+    var onAudio: (@Sendable (Data, Int64) -> Void)?
+    if let audioSsrc {
+      onAudio = { [session] packet, captureUs in _ = session.sendAudioStream(ssrc: audioSsrc, packet, captureUs: captureUs) }
+    }
     return try ScreenCapture(
       target: .window(windowId), width: size.width, height: size.height, codec: codec, bitrate: bitrate,
       onFrame: { [session] encoded in
@@ -242,13 +278,13 @@ final class WindowStreams: @unchecked Sendable {
           self.close(windowId, notify: true)
         }
       },
-      onAudio: nil)
+      onAudio: onAudio)
   }
 
   private func reopen(_ stream: Stream) {
     let bitrate = Self.allocate(total: total, windows: windowIds, focused: focused).windows[stream.windowId] ?? total / 4
     guard let capture = try? makeCapture(stream.windowId, ssrc: stream.ssrc, frame: stream.frame, options: stream.options,
-                                         bitrate: bitrate, generation: stream.generation + 1)
+                                         bitrate: bitrate, generation: stream.generation + 1, audioSsrc: stream.audioSsrc)
     else { return }
     let old = stream.capture
     stream.generation += 1

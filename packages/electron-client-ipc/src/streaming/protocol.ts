@@ -105,6 +105,12 @@ const windowingSchemas = [
    * where they were (no virtual display), so hover and scroll may reach a window in front.
    */
   z.object({ mode: z.enum(['virtual', 'in-place']), type: z.literal('window-placement') }),
+  /** This audio SSRC carries that app's sound (its windows are streamed); its proxy app plays it. */
+  z.object({
+    bundleId,
+    ssrc: z.number().int().min(0).max(0xff_ff_ff_ff),
+    type: z.literal('app-audio'),
+  }),
   /** Someone is using the streamed Mac: its windows are not raised for the viewer meanwhile. */
   z.object({ active: z.boolean(), type: z.literal('peer-activity') }),
 ] as const;

@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -24,6 +25,9 @@ constexpr uint32_t kSsrcs[2] = {0x4c4f4201, 0x4c4f4202};
 // audio and a video track drops RTP of an SSRC it was never told about.
 constexpr uint32_t kWindowSsrcBase = LSP_WINDOW_SSRC_BASE;
 constexpr uint32_t kWindowSlots = LSP_WINDOW_SLOTS;
+// One app's sound each (lsp_add_audio_stream), from a pool declared in the offer like the windows'.
+constexpr uint32_t kAppAudioSsrcBase = LSP_APP_AUDIO_SSRC_BASE;
+constexpr uint32_t kAppAudioSlots = LSP_APP_AUDIO_SLOTS;
 constexpr uint32_t kAudioSsrc = 0x4c4f4203;
 constexpr size_t kMaxFragment = 1200;
 constexpr unsigned kNackHistoryPackets = 4096;
@@ -182,6 +186,14 @@ private:
   std::map<uint32_t, Chain> chains;
 };
 
+StreamRouter::Chain makeAudioChain(std::shared_ptr<rtc::RtpPacketizationConfig> config) {
+  auto packetizer = std::make_shared<rtc::RtpPacketizer>(config);
+  packetizer->addToChain(std::make_shared<rtc::RtcpSrReporter>(config));
+  // Audio needs no NACK history: a lost 20 ms packet is concealed, never retransmitted.
+  auto nack = std::make_shared<CountingNackResponder>();
+  return {packetizer, config, nack};
+}
+
 StreamRouter::Chain makeVideoChain(std::shared_ptr<rtc::RtpPacketizationConfig> config, int codec) {
   auto nack = std::make_shared<CountingNackResponder>();
   std::shared_ptr<rtc::MediaHandler> packetizer;
@@ -217,6 +229,10 @@ struct lsp_publisher {
   std::shared_ptr<rtc::Track> video;
   std::shared_ptr<rtc::Track> audio;
   std::shared_ptr<rtc::RtpPacketizationConfig> audioConfig;
+  /** The audio track's handler: the main sound's chain and one per app's sound, by SSRC. */
+  std::shared_ptr<StreamRouter> audioRouter = std::make_shared<StreamRouter>();
+  std::map<uint32_t, std::shared_ptr<rtc::RtpPacketizationConfig>> appAudioConfigs;
+  std::set<uint32_t> appAudio;
   std::shared_ptr<rtc::DataChannel> channels[LSP_CHANNEL_COUNT];
   // One chain per codec of the main stream, kept for the session: a fresh config would restart its
   // SSRC's sequence numbers, which the viewer's SRTP replay check takes for old packets and drops.
@@ -325,12 +341,12 @@ lsp_publisher *lsp_create(const lsp_ice_server *servers, int count, const char *
     rtc::Description::Audio audio(kAudioMid, rtc::Description::Direction::SendOnly);
     audio.addOpusCodec(kPayloadOpus);
     audio.addSSRC(kAudioSsrc, kCname);
+    for (uint32_t slot = 0; slot < kAppAudioSlots; slot++) audio.addSSRC(kAppAudioSsrcBase + slot, kCname);
     publisher->audio = pc->addTrack(audio);
     publisher->audioConfig =
         std::make_shared<rtc::RtpPacketizationConfig>(kAudioSsrc, kCname, kPayloadOpus, 48'000);
-    auto audioPacketizer = std::make_shared<rtc::RtpPacketizer>(publisher->audioConfig);
-    audioPacketizer->addToChain(std::make_shared<rtc::RtcpSrReporter>(publisher->audioConfig));
-    publisher->audio->setMediaHandler(audioPacketizer);
+    publisher->audioRouter->set(kAudioSsrc, makeAudioChain(publisher->audioConfig));
+    publisher->audio->setMediaHandler(publisher->audioRouter);
 
     for (int index = 0; index < LSP_CHANNEL_COUNT; index++) {
       rtc::DataChannelInit init;
@@ -409,6 +425,35 @@ bool lsp_add_stream(lsp_publisher *publisher, uint32_t ssrc, lsp_codec codec) {
          }) == 0;
 }
 
+bool lsp_add_audio_stream(lsp_publisher *publisher, uint32_t ssrc) {
+  std::lock_guard lock(publisher->mutex);
+  if (ssrc < kAppAudioSsrcBase || ssrc >= kAppAudioSsrcBase + kAppAudioSlots || publisher->appAudio.count(ssrc)) return false;
+  return guarded([&] {
+           auto &config = publisher->appAudioConfigs[ssrc];
+           if (!config) config = std::make_shared<rtc::RtpPacketizationConfig>(ssrc, kCname, kPayloadOpus, 48'000);
+           publisher->audioRouter->set(ssrc, makeAudioChain(config));
+           publisher->appAudio.insert(ssrc);
+         }) == 0;
+}
+
+void lsp_remove_audio_stream(lsp_publisher *publisher, uint32_t ssrc) {
+  std::lock_guard lock(publisher->mutex);
+  if (!publisher->appAudio.erase(ssrc)) return;
+  publisher->audioRouter->remove(ssrc);
+}
+
+bool lsp_send_audio_stream(lsp_publisher *publisher, uint32_t ssrc, const uint8_t *data, size_t size, int64_t captureUs) {
+  std::lock_guard lock(publisher->mutex);
+  if (!publisher->live || !publisher->appAudio.count(ssrc) || !publisher->audio->isOpen()) return false;
+  auto config = publisher->audioRouter->config(ssrc);
+  if (!config) return false;
+  return guarded([&] {
+           config->timestamp = rtpClock(captureUs, 0.048);
+           publisher->audioRouter->target = ssrc;
+           publisher->audio->send(reinterpret_cast<const std::byte *>(data), size);
+         }) == 0;
+}
+
 uint64_t lsp_resent_packets(lsp_publisher *publisher, uint32_t ssrc) { return publisher->router->resent(ssrc); }
 
 void lsp_remove_stream(lsp_publisher *publisher, uint32_t ssrc) {
@@ -428,6 +473,7 @@ bool lsp_send_audio(lsp_publisher *publisher, const uint8_t *data, size_t size, 
   if (!publisher->live || !publisher->audio->isOpen()) return false;
   return guarded([&] {
            publisher->audioConfig->timestamp = rtpClock(captureUs, 0.048);
+           publisher->audioRouter->target = kAudioSsrc;
            publisher->audio->send(reinterpret_cast<const std::byte *>(data), size);
          }) == 0;
 }

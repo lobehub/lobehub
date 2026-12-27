@@ -37,7 +37,6 @@ public final class ProxyAppController: NSObject {
     asked = Set(windows)
     session = RemoteSession(link: link)
     super.init()
-    session.setSound(false)
     link.onControlOpen = { [weak self] in DispatchQueue.main.async { self?.connected() } }
     link.onControl = { [weak self] control in DispatchQueue.main.async { self?.control(control) } }
     link.onWindowVideo = { [weak self] windowId, unit in DispatchQueue.main.async { self?.fusion[Int(windowId)]?.show(unit) } }
@@ -48,7 +47,8 @@ public final class ProxyAppController: NSObject {
     link.onClose = { [weak self] in DispatchQueue.main.async { self?.ended("helper_gone") } }
   }
 
-  public func start() { link.open(deviceId: deviceId, relayOnly: relayOnly, main: false) }
+  /// Opens the session as this app: its windows' frames and the app's own sound, nothing else.
+  public func start() { link.open(deviceId: deviceId, relayOnly: relayOnly, main: false, bundleId: bundleId) }
 
   /// Another window of this app was popped out while it runs.
   public func take(windowId: Int) {

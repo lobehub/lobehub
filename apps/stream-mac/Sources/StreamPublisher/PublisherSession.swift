@@ -159,6 +159,17 @@ public final class PublisherSession: @unchecked Sendable {
 
   public func removeStream(ssrc: UInt32) { withPeer { lsp_remove_stream($0, ssrc) } }
 
+  /// One app's sound on the audio track, under its own SSRC (0x4c4f4400…, 16 of them).
+  @discardableResult
+  public func addAudioStream(ssrc: UInt32) -> Bool { withPeer { lsp_add_audio_stream($0, ssrc) } ?? false }
+
+  public func removeAudioStream(ssrc: UInt32) { withPeer { lsp_remove_audio_stream($0, ssrc) } }
+
+  @discardableResult
+  public func sendAudioStream(ssrc: UInt32, _ packet: Data, captureUs: Int64) -> Bool {
+    withPeer { peer in packet.withUnsafeBytes { lsp_send_audio_stream(peer, ssrc, $0.bindMemory(to: UInt8.self).baseAddress, $0.count, captureUs) } } ?? false
+  }
+
   /// Packets of `ssrc` sent again for a NACK.
   public func resentPackets(ssrc: UInt32) -> UInt64 { withPeer { lsp_resent_packets($0, ssrc) } ?? 0 }
 
