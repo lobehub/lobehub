@@ -1,18 +1,30 @@
 'use client';
 
-import { useEditor } from '@lobehub/editor/react';
+import type { IEditor } from '@lobehub/editor';
 import { memo } from 'react';
 
 import { EditorCanvas as SharedEditorCanvas } from '@/features/EditorCanvas';
+import { useDocumentComments } from '@/features/PageEditor/DocumentComments/context';
+import { useAddCommentItem } from '@/features/PageEditor/EditorCanvas/useAddCommentItem';
 
 import { useResolvedDocumentId } from './documentViewContext';
 
-const EditorCanvas = memo(() => {
-  const editor = useEditor();
-
+const EditorCanvas = memo<{ editor: IEditor }>(({ editor }) => {
   const documentId = useResolvedDocumentId();
+  const commentable = !!useDocumentComments();
+  const commentItem = useAddCommentItem(editor, commentable ? documentId : undefined);
 
-  return <SharedEditorCanvas documentId={documentId} editor={editor} sourceType="notebook" />;
+  return (
+    // The panel is for reading; the full page edits.
+    <SharedEditorCanvas
+      suspendSave
+      documentId={documentId}
+      editable={false}
+      editor={editor}
+      readonlySelectionItems={commentItem}
+      sourceType="notebook"
+    />
+  );
 });
 
 export default EditorCanvas;

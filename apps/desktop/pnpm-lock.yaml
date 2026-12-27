@@ -823,8 +823,8 @@ importers:
         specifier: ^1.11.0
         version: 1.11.0(@lobehub/charts@6.3.1(@lobehub/ui@6.0.4)(@types/react@19.3.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(@lobehub/ui@6.0.4)(lucide-react@1.80.0(@types/react@19.3.0)(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@lobehub/market-sdk':
-        specifier: 0.53.1
-        version: 0.53.1(supports-color@9.4.0)(zod@4.6.5)
+        specifier: 0.56.0
+        version: 0.56.0(supports-color@9.4.0)(zod@4.6.5)
       '@lobehub/market-types':
         specifier: ^1.24.0
         version: 1.25.0
@@ -2499,16 +2499,16 @@ packages:
       react: 19.2.7
       react-dom: 19.2.7
 
-  '@lobehub/market-sdk@0.53.1':
-    resolution: {integrity: sha512-C8XVnSwYgTYlRRZuJSHY4bFfIhKG7iE+7TjuUDhk9NSiFyyumPjJFc9d2aZVOKQ2i48apQc2Ydlr04VQUitdOQ==}
+  '@lobehub/market-sdk@0.56.0':
+    resolution: {integrity: sha512-JqEvWTFu0fpdYjbDztZD7ANrVMSAw34kjUFl8P5fTEMgiEtfm5DWcR0mVyRr6bAQzfCaFzf+jkqFDbJ9wnTEgQ==}
     peerDependencies:
       zod: ^3.24.4
 
   '@lobehub/market-types@1.25.0':
     resolution: {integrity: sha512-ir4RSLjr4G6fOYsLBIh/lkkvy2poOurJnZvZ+FMKphvSfUV5JXfjEQypSQodggOJVMPDnCK+dB/3tWZrdBQKUA==}
 
-  '@lobehub/market-types@1.26.1':
-    resolution: {integrity: sha512-I75SeTW+vCJHMstivnE6y0cFtm4+6y14Ww1HoMuYONwv3kzWOSxDjXHOn4FiHkbFIEujEzBV7PErYfPAFIoH4w==}
+  '@lobehub/market-types@1.28.0':
+    resolution: {integrity: sha512-z5dy26lDc01wv4ajXgmg8tBjvKnBMLqd7AJCVRx5rUs54U7OO2N89W+eCFfZVAEW36baYXxFgj0ScobKhdlwFQ==}
 
   '@lobehub/streamdown@1.4.0':
     resolution: {integrity: sha512-kkqq2nqwcqz+rV/eUPQ7vY1TQWHWZE3kQt1MsSLtNFLNXMoKYPiF+cdahP97uunWKtf2dB48q/nkSWaZzEKRSw==}
@@ -10332,9 +10332,9 @@ snapshots:
       react: 19.2.7
       react-dom: 19.2.7(react@19.2.7)
 
-  '@lobehub/market-sdk@0.53.1(supports-color@9.4.0)(zod@4.6.5)':
+  '@lobehub/market-sdk@0.56.0(supports-color@9.4.0)(zod@4.6.5)':
     dependencies:
-      '@lobehub/market-types': 1.26.1
+      '@lobehub/market-types': 1.28.0
       '@opentelemetry/api': 1.9.1
       debug: 4.4.3(supports-color@9.4.0)
       jose: 6.2.12
@@ -10347,7 +10347,7 @@ snapshots:
     dependencies:
       zod: 3.25.76
 
-  '@lobehub/market-types@1.26.1':
+  '@lobehub/market-types@1.28.0':
     dependencies:
       zod: 3.25.76
 
