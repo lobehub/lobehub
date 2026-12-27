@@ -520,4 +520,35 @@ describe('generateAgentCharacterCard', () => {
       status: 'error',
     });
   });
+
+  it.each([
+    [['1:1', '4:3', '16:9'], '4:3'],
+    [['16:9', '9:16', '1:1'], '16:9'],
+    [['1:1', '9:16'], '1:1'],
+  ])('asks for a sheet ratio the model supports: %j gives %s', async (ratios, expected) => {
+    vi.mocked(getAiInfraStoreState).mockReturnValue({
+      enabledImageModelList: [
+        {
+          children: [
+            {
+              abilities: {},
+              id: 'some-image-model',
+              parameters: {
+                aspectRatio: { default: '1:1', enum: ratios },
+                prompt: { default: '' },
+              },
+            },
+          ],
+          id: 'qwen',
+          name: 'Qwen',
+          source: 'builtin',
+        },
+      ],
+    } as unknown as ReturnType<typeof getAiInfraStoreState>);
+
+    await useAgentStore.getState().generateAgentCharacterCard(request);
+
+    const [{ params }] = vi.mocked(imageService.createImage).mock.calls[0];
+    expect(params).toMatchObject({ aspectRatio: expected });
+  });
 });

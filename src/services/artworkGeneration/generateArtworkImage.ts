@@ -131,7 +131,11 @@ export const generateArtworkImage = async ({
     model.parameters && 'aspectRatio' in model.parameters
       ? model.parameters.aspectRatio?.enum
       : undefined;
-  const sheetRatio = supportedRatios && !supportedRatios.includes('3:2') ? '4:3' : '3:2';
+  // Landscape, closest to the sheet's own 3:2 first; a model without any keeps its default.
+  const sheetRatio = supportedRatios
+    ? (['3:2', '4:3', '16:9'].find((ratio) => supportedRatios.includes(ratio)) ??
+      model.parameters?.aspectRatio?.default)
+    : '3:2';
   const aspectRatio =
     kind === 'background'
       ? '16:9'
@@ -141,7 +145,9 @@ export const generateArtworkImage = async ({
           ? '3:4'
           : '1:1';
   const params = {
-    ...(model.parameters && 'aspectRatio' in model.parameters ? { aspectRatio } : {}),
+    ...(aspectRatio && model.parameters && 'aspectRatio' in model.parameters
+      ? { aspectRatio }
+      : {}),
     ...(imageUrls ? { imageUrls } : {}),
     ...(size ? { size } : {}),
     prompt: buildPrompt({
