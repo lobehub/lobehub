@@ -172,8 +172,8 @@ const ownerOf = (db: LobeChatDatabase, { origin }: AgentState): RouteOwner => ({
 });
 
 export const mainModel = ({ built, state }: CollectedRun): RouteTarget => {
-  const { model, provider } = state.modelRuntimeConfig!;
-  return { executionModel: built.executionModel ?? model, model, provider };
+  const { model, modelFacts, provider } = state.modelRuntimeConfig!;
+  return { executionModel: built.executionModel ?? model, model, modelFacts, provider };
 };
 
 /** What decides who pays for a request, the same for every model of the run. */

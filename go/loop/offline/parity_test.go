@@ -3,6 +3,8 @@ package offline
 import (
 	"bufio"
 	"errors"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -87,6 +89,19 @@ func compare(t *testing.T, line, wantLine string) string {
 	}
 	record := js.AsObject(value)
 	got, err := provider.Convert(&in.Request)
+	if refusal := refusalOf(line); refusal != "" && err == nil {
+		// The request the TypeScript runtime sent last.
+		answer := &http.Response{StatusCode: 400, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(refusal))}
+		_, failed := got.Read(t.Context(), answer, provider.ReadOptions{}, func(provider.Event) error { return nil })
+		var failure *provider.Failure
+		if !errors.As(failed, &failure) || failure.ImagesRefused != (record.Get("resent") == true) {
+			return "the refusal is read as " + describe(failed)
+		}
+		if failure.ImagesRefused {
+			in.Request.InlineImages = true
+			got, err = provider.Convert(&in.Request)
+		}
+	}
 	if record.Has("refused") {
 		refused := js.AsString(record.Get("refused"))
 		var refusal *provider.RefusedError
@@ -122,6 +137,15 @@ func compare(t *testing.T, line, wantLine string) string {
 		}
 		from := max(0, at-120)
 		return "body differs at " + body[from:at] + "\n   go: " + clip(string(got.Body[at:])) + "\n want: " + clip(body[at:])
+	}
+	return ""
+}
+
+// refusalOf is what the upstream answered to the first request of a call.
+func refusalOf(line string) string {
+	value, _ := js.Parse(line)
+	if refusal := js.AsObject(value).Get("refusal"); js.Truthy(refusal) {
+		return string(js.Stringify(js.Obj("error", js.Obj("message", refusal, "type", "invalid_request_error"))))
 	}
 	return ""
 }

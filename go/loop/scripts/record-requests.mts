@@ -55,6 +55,9 @@ registerHooks({
 });
 
 let captured: any;
+// What the upstream says to the first request of the call, and whether another came.
+let refusal: string | undefined;
+let resent = false;
 let modelsDev: any;
 globalThis.fetch = (async (target: any, init: any) => {
   if (String(target).startsWith('https://models.dev/')) {
@@ -70,6 +73,10 @@ globalThis.fetch = (async (target: any, init: any) => {
     headers[name] = value;
   });
   const body = init?.body ?? (request ? await request.text() : undefined);
+  if (refusal && captured && !resent) {
+    resent = true;
+    captured = undefined;
+  }
   captured ??= {
     body: typeof body === 'string' ? body : Buffer.from(body ?? '').toString('utf8'),
     headers,
@@ -77,7 +84,7 @@ globalThis.fetch = (async (target: any, init: any) => {
     // As fetch sends it, for example without a port the scheme implies.
     url: new Request(String(request?.url ?? target)).url,
   };
-  return new Response('{"error":{"message":"recorded","type":"invalid_request_error"}}', {
+  return new Response(JSON.stringify({ error: { message: refusal ?? 'recorded', type: 'invalid_request_error' } }), {
     headers: { 'content-type': 'application/json' },
     status: 400,
   });
@@ -152,6 +159,8 @@ for (const line of lines) {
   assets = call.assets ?? {};
   useEnv(call.env);
   captured = undefined;
+  refusal = call.refusal;
+  resent = false;
   let error: any;
   try {
     const { apiType, channelId, foreignKey, noKey, options: channel, provider, routerId } = call.route;
@@ -190,7 +199,7 @@ for (const line of lines) {
     JSON.stringify({
       name: call.name,
       ...(captured
-        ? { request: captured }
+        ? { request: captured, ...(resent && { resent }) }
         : { refused: error?.errorType ?? String(error instanceof Error ? error.name : '') }),
     }) + '\n',
   );

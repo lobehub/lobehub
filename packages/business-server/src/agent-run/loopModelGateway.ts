@@ -2,6 +2,11 @@ import type { BilledRoute } from './loopModelRoute';
 
 /** The request body has to be built again for this route. Nothing was charged. */
 export interface LoopRouteMoved {
+  /**
+   * The vendor could not download an image of the request, so the same channel gets it once more
+   * with the images in the body. The route of any later answer takes URLs again.
+   */
+  inlineImages?: true;
   route: BilledRoute;
 }
 

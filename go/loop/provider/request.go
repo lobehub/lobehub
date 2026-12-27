@@ -32,6 +32,10 @@ type Call struct {
 	ModelsDev *js.Object
 	// Version is LobeHub's own version, part of the user-agent.
 	Version string
+	// InlineImages puts the images into the request of an OpenAI-compatible
+	// vendor, which gets their addresses otherwise. It is for the second try after
+	// a Failure with ImagesRefused.
+	InlineImages bool
 }
 
 // Options are the call options that reach the request.

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { create } from '@bufbuild/protobuf';
 import { BRANDING_PROVIDER } from '@lobechat/business-const';
+import type { FrozenModelFacts } from '@lobechat/mecha';
 import { getModelPropertyWithFallback } from '@lobechat/model-runtime';
 import { providerRuntimeMap } from '@lobechat/model-runtime/runtimeMap';
 import { type ModelRoute, ModelRouteSchema } from '@lobechat/proto/loop/input';
@@ -22,6 +23,7 @@ import {
   describeProviderConnection,
   resolveRuntimeProvider,
 } from '@/server/modules/ModelRuntime';
+import { resolveContextWindowTokens } from '@/server/services/agentRuntime/AgentRuntimeService/contextWindow';
 
 export interface RouteOwner {
   db: LobeChatDatabase;
@@ -33,6 +35,8 @@ export interface RouteTarget {
   /** What an alias or Auto stands for, when the context was already built for it. */
   executionModel?: string;
   model: string;
+  /** What the run knows of the model it was started with, the user's own window included. */
+  modelFacts?: FrozenModelFacts;
   provider: string;
 }
 
@@ -61,9 +65,9 @@ export const apiTypeOf = (provider: string, sdkType?: string) => {
 };
 
 /** What compression and its price comparison read of a model card. */
-export const modelCard = async ({ model, provider }: RouteTarget) => {
+export const modelCard = async ({ model, modelFacts, provider }: RouteTarget) => {
   const [contextWindowTokens, pricing] = await Promise.all([
-    getModelPropertyWithFallback<number | undefined>(model, 'contextWindowTokens', provider),
+    resolveContextWindowTokens({ model, modelFacts, provider }),
     getModelPropertyWithFallback<Pricing | undefined>(model, 'pricing', provider),
   ]);
   return { contextWindowTokens, pricing };

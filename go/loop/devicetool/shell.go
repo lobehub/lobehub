@@ -144,5 +144,14 @@ func endShell(card, answer *js.Object, now float64) *js.Object {
 		message := js.AsObject(failure).Get("message")
 		settled.Set("backgroundTask", settleTask(task, state.Clone().Set("error", message), now))
 	}
-	return js.Obj("content", content, "error", failure, "executionTime", answer.Get("executionTimeMs"), "state", settled, "success", !failed)
+	// The run waited since the call was sent. A device knows of less, but a row
+	// may not tell when the wait began.
+	parked := now - js.ParseDate(js.AsString(shell.Get("startedAt")))
+	if math.IsNaN(parked) {
+		parked = 0
+	}
+	before, _ := shell.Get("waitedMs").(float64)
+	own, _ := answer.Get("executionTimeMs").(float64)
+	waited := max(max(0, parked)+before, own)
+	return js.Obj("content", content, "error", failure, "executionTime", waited, "state", settled, "success", !failed)
 }

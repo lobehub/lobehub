@@ -174,7 +174,11 @@ func TestWorker(t *testing.T) {
 			done := w.start(t.Context(), call)
 			fresh, f := l.raw(t)
 			l.answer(f.RequestID, `{"content":"text","success":true,"executionTimeMs":7}`)
-			expect(t, <-done, "text", true, "")
+			reply := <-done
+			expect(t, reply, "text", true, "")
+			if own := field(reply.result().GetMetadataJson(), "deviceExecutionTime"); own != 7.0 {
+				t.Errorf("%s: the device took %v", c.id, own)
+			}
 
 			var old map[string]any
 			if c.legacy == "" {

@@ -20,11 +20,11 @@ const patterns = ERROR_PATTERNS.map(({ code, errorType, match, provider }: any) 
     row.text = match.value;
     if (match.caseInsensitive) row.anyCase = true;
   } else {
-    // Go's regexp reads these the same way; anything else needs a second look.
-    if (!/^[\w `.+?:()]*$/.test(match.value.source) || !/^i?$/.test(match.value.flags))
+    // agent/js reads these the same way; anything else needs a second look.
+    if (!/^[\w `.+*?:()[\]|!^\\-]*$/.test(match.value.source) || !/^[is]*$/.test(match.value.flags))
       throw new Error(`check that Go reads ${match.value} the same way`);
-    row.regex = match.value.source;
-    if (match.value.flags) row.anyCase = true;
+    row.regex = match.value.dotAll ? `(?s:${match.value.source})` : match.value.source;
+    if (match.value.ignoreCase) row.anyCase = true;
   }
   return row;
 });

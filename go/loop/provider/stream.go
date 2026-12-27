@@ -52,6 +52,8 @@ type reading struct {
 	nested func(any) any
 	// bareErrors wraps a JSON error that came without one.
 	bareErrors bool
+	// imageLinks says that the upstream has to download images of the request.
+	imageLinks bool
 	// open reads the response. Once it calls accept, errors end a stream
 	// instead of refusing the call.
 	open func(s *modelStream, accept func())

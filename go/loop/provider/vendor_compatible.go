@@ -52,6 +52,48 @@ func parseGLM(model string) (major, minor int) {
 	return major, minor
 }
 
+var (
+	thinkingGLM = regexp.MustCompile(`^glm-(\d+)(?:[.p](\d+))?(v)?`)
+	namedQwen   = regexp.MustCompile(`^(qwen|kimi-k)(\d+)(?:\.(\d+))?`)
+	otherQwen   = regexp.MustCompile(`^(?:deepseek|glm|minimax|qvq|qwq|qwen-)`)
+)
+
+// lastName is the model without the path in front of it.
+func lastName(model string) string {
+	id := js.ToLower(js.Trim(model))
+	return id[strings.LastIndex(id, "/")+1:]
+}
+
+func atLeast(major, minor string, since, sinceMinor int) bool {
+	a, _ := strconv.Atoi(major)
+	b, _ := strconv.Atoi(minor)
+	return a > since || a == since && b >= sinceMinor
+}
+
+// takesClearThinking is supportsClearThinkingParam. A name without a version is
+// an alias, so the user's choice counts.
+func takesClearThinking(model string) bool {
+	id := lastName(model)
+	if strings.HasPrefix(id, "glm-z") {
+		return false
+	}
+	version := thinkingGLM.FindStringSubmatch(id)
+	return version == nil || version[3] == "" && atLeast(version[1], version[2], 4, 7)
+}
+
+// takesPreserveThinking is supportsPreserveThinkingParam.
+func takesPreserveThinking(model string) bool {
+	id := lastName(model)
+	if version := namedQwen.FindStringSubmatch(id); version != nil {
+		since := 2
+		if version[1] == "qwen" {
+			since = 3
+		}
+		return atLeast(version[2], version[3], since, 6)
+	}
+	return !otherQwen.MatchString(id)
+}
+
 func reasoningHistory(payload *js.Object) []any {
 	messages, _ := js.AsArray(payload.Get("messages"))
 	return mapObjects(messages, func(message *js.Object) *js.Object {
@@ -69,7 +111,8 @@ func zhipuPayload(c *conversion, payload *js.Object) (*js.Object, error) {
 	if given := payload.Get("thinking"); js.Truthy(given) {
 		thinking = js.Obj("type", js.AsObject(given).Get("type"))
 	}
-	if keep, ok := preserve.(bool); ok {
+	keep, chosen := preserve.(bool)
+	if chosen = chosen && takesClearThinking(model); chosen {
 		thinking = thinking.Clone().Set("clear_thinking", !keep)
 	}
 	if major > 5 || major == 5 && minor >= 3 {
@@ -121,7 +164,7 @@ func zhipuPayload(c *conversion, payload *js.Object) (*js.Object, error) {
 	if js.Truthy(effort) && !(fireworks && disabled) {
 		body.Set("reasoning_effort", effort)
 	}
-	if fireworks && js.Truthy(preserve) {
+	if fireworks && chosen && keep {
 		body.Set("reasoning_history", "preserved")
 	}
 	sent, toolStream := js.Undefined, js.Undefined
@@ -195,7 +238,7 @@ func qwenPayload(c *conversion, payload *js.Object) (*js.Object, error) {
 	default:
 		setEffort(true)
 	}
-	if preserve, ok := payload.Get("preserveThinking").(bool); ok {
+	if preserve, ok := payload.Get("preserveThinking").(bool); ok && takesPreserveThinking(model) {
 		body.Set("preserve_thinking", preserve)
 	}
 	penalty := js.Undefined

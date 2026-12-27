@@ -98,6 +98,9 @@ type call struct {
 	facts
 	request *loopv1.ExecuteToolRequest
 	began   time.Time
+	// took is how long the device says it worked, in milliseconds, or anything
+	// else when it does not say.
+	took any
 	// until ends the attempt, and allowed is the time it had from the start.
 	until   time.Time
 	allowed float64
@@ -463,6 +466,7 @@ func (c *call) answered(result device.Result) *js.Object {
 	if err != nil || js.AsObject(body) == nil {
 		return nil
 	}
+	c.took = js.AsObject(body).Get("executionTimeMs")
 	return normalized(js.AsObject(body))
 }
 
@@ -632,6 +636,9 @@ func (c *call) event(result, metadata *js.Object) *loopv1.ExecuteToolEvent {
 		return ""
 	}
 	took := js.Coalesce(result.Get("executionTime"), float64(now.Sub(c.began).Milliseconds()))
+	if own, ok := c.took.(float64); ok {
+		metadata.Set("deviceExecutionTime", own)
+	}
 	return &loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: &loopv1.ToolResult{
 		DispatchId: c.dispatch, Content: js.AsString(result.Get("content")), StateJson: text("state"), ErrorJson: text("error"),
 		Success: js.Truthy(result.Get("success")), StartedAtMs: c.began.UnixMilli(), FinishedAtMs: now.UnixMilli(),

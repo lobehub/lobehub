@@ -273,7 +273,7 @@ func azureFailure(r *reading, e *ModelError) *Failure {
 			message = text
 		}
 	}
-	if refined := RefineError(kind, message, "azure", status); refined != "" {
+	if refined := RefineError(kind, message, "azure", "", status); refined != "" {
 		kind = refined
 	}
 	clean := js.AsObject(sanitized(body))

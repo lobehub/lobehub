@@ -132,6 +132,20 @@ const exception = () => {
   for (const type of ['HeteroAgentRuntimeError', 'AgentRuntimeError', 'ModelNotFound', 'Nothing', 500]) for (const agentType of [undefined, 'codex', 'hermes', 5]) for (const code of [undefined, 'other', 'ENOENT'])
     for (const more of [{}, { errorRef: 'E1', isFallback: false, numericId: 1 }]) await all({ ...more, body: { agentType, code, stderr: 'killed' }, message: 'boom', type });
 
+  // Whose account ran out: the platform's own, or one the user connected.
+  const spent = ERROR_PATTERNS.flatMap(({ code, match }: any) => (code === 'InsufficientQuota' && match.kind === 'substring' ? [match.value] : []));
+  const limits = ['boom', '429 slow down', 'Rate limit reached for x', 'Token limit reached', 'Slow down.\nTPM token limit reached', 'Slow down.\nToken limit reached.\nBye', 'max output\ntoken limit reached', 'Model not found', ...spent];
+  for (const type of [...REFINABLE, 500, 'RateLimitExceeded', 'QuotaLimitReached', 'InsufficientQuota', 'ModelNotFound']) for (const message of limits)
+    for (const provider of [undefined, 'lobehub', 'azure']) for (const configuredProvider of [undefined, 'lobehub', 'openai']) {
+      if (spent.indexOf(message) > 3 && (provider === 'lobehub' || configuredProvider === 'openai')) continue;
+      const error = pick([{ body: { provider }, message, type }, { errorType: type, message, provider }]);
+      await record('stored', { configuredProvider, error }, (input: any) => formatErrorForState(input.error, { configuredProvider: input.configuredProvider }));
+      // Whoever stores it again does not know the provider of the run.
+      await both(JSON.parse(JSON.stringify(formatErrorForState(error, { configuredProvider }))));
+    }
+  for (const body of [undefined, null, 'text', [1], { configuredProvider: 'lobehub' }, { configuredProvider: 5, provider: 'lobehub' }, { code: 'insufficient_quota' }]) for (const type of ['RateLimitExceeded', 'InsufficientQuota', 'ProviderBizError']) for (const configuredProvider of [undefined, 'lobehub', 'openai'])
+    await record('stored', { configuredProvider, error: { body, message: 'usage limit has been reached', type } }, (input: any) => formatErrorForState(input.error, { configuredProvider: input.configuredProvider }));
+
   // Where the message, the budget and the provider are found.
   for (let depth = 1; depth <= 8; depth++) for (const key of ['error', 'body', '_responseBody']) {
     let error: any = { message: 'deep' };

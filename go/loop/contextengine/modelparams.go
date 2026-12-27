@@ -56,16 +56,18 @@ func ModelParams(request, facts *js.Object) *js.Object {
 		return js.Undefined
 	}
 
-	declaresReplay := slices.Contains(supported, any("preserveThinking"))
+	offered := choosesReplay(model, vendor, row, card)
 	var saved object
-	if declaresReplay || effort != nil || slices.Contains(supported, any("reasoningMode")) {
+	if offered || effort != nil || slices.Contains(supported, any("reasoningMode")) {
 		saved = obj(facts.Get("reasoningConfig"))
 	}
 	keep := agent.Get("preserveThinkingOverride")
 	if js.IsUndefined(keep) {
 		keep = saved.Get("preserveThinking")
 	}
-	keeps, isChoice := keep.(bool)
+	if !offered || js.Nullish(keep) {
+		keep = js.Undefined
+	}
 
 	var effective object
 	if chatConfig != nil || saved != nil || override != nil || effort != nil {
@@ -82,17 +84,15 @@ func ModelParams(request, facts *js.Object) *js.Object {
 		}
 	}
 
-	forced := vendor == "meta" || (vendor == "moonshot" || vendor == "lobehub") && provider.KimiReplaysReasoning(model)
+	forced := alwaysReplays(model, vendor)
 	if provider.IsDeepSeekV4(model) {
 		forced = forced || effort == nil || !js.Truthy(effort.Get("controlsThinking")) || effortLevel(effort, effective.Get("reasoningEffort")) != "none"
 	} else if strings.Contains(js.ToLower(model), "deepseek-reasoner") {
 		forced = true
 	}
-	var payloadKeep any = js.Undefined
+	payloadKeep := keep
 	if forced {
 		payloadKeep = true
-	} else if declaresReplay && isChoice {
-		payloadKeep = keeps
 	}
 
 	var extended any = js.Undefined
@@ -126,9 +126,39 @@ func ModelParams(request, facts *js.Object) *js.Object {
 		"modelKnowledgeCutoff", named("knowledgeCutoff"),
 		"preserveThinkingForPayload", payloadKeep,
 		"resolvedExtendParams", extended,
-		"shouldReplayAssistantReasoning", forced || declaresReplay && keeps,
+		"shouldReplayAssistantReasoning", payloadKeep == true,
 		"stream", chatConfig.Get("enableStreaming") != false,
 	)
+}
+
+// alwaysReplays reports a model that rejects a history without its earlier
+// reasoning, which it gets whatever the user chose. Of DeepSeek that depends on
+// more than the model.
+func alwaysReplays(model string, vendor any) bool {
+	return vendor == "meta" || (vendor == "moonshot" || vendor == "lobehub") && provider.KimiReplaysReasoning(model)
+}
+
+// choosesReplay is isPreserveThinkingConfigurable: whether the user may choose
+// that the model gets its earlier reasoning. The card of another provider says
+// nothing about that.
+func choosesReplay(model string, vendor any, row, card object) bool {
+	name := js.ToLower(model)
+	if alwaysReplays(model, vendor) || provider.IsDeepSeekV4(model) || strings.Contains(name, "deepseek-reasoner") {
+		return false
+	}
+	params := row.Get("extendParams")
+	if js.Nullish(params) {
+		params = card.Get("extendParams")
+	}
+	if slices.Contains(list(params), any("preserveThinking")) {
+		return true
+	}
+	abilities := obj(row.Get("abilities"))
+	if abilities.Len() == 0 {
+		abilities = obj(card.Get("abilities"))
+	}
+	// Claude checks that its thinking still fits the history before it.
+	return vendor != "lobehub" && abilities.Get("reasoning") == true && !strings.Contains(name, "claude")
 }
 
 func modelCapabilities(request, row, card, canonical object) object {
@@ -247,7 +277,8 @@ func extendParams(model string, chat object, supported, resolutions []any, keep 
 	if has("disableContextCaching") && js.Truthy(chat.Get("disableContextCaching")) {
 		out.Set("enabledContextCaching", false)
 	}
-	if choice, ok := keep.(bool); ok && has("preserveThinking") {
+	// Whether the choice counts for the model was decided before.
+	if choice, ok := keep.(bool); ok {
 		out.Set("preserveThinking", choice)
 	}
 	if verbosity := chat.Get("textVerbosity"); has("textVerbosity") && js.Truthy(verbosity) {

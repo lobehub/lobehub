@@ -77,6 +77,7 @@ func lonely(t *testing.T, env map[string]string, answers http.HandlerFunc) (*Ups
 	u := newUpstream(t, Config{}, env)
 	w := &world{answers: answers}
 	u.web.open, u.web.azure, u.web.user, u.web.userAzure = w, w, w, w
+	u.web.media, u.web.mediaHead = w, w
 	waits := &[]time.Duration{}
 	u.sleep = func(ctx context.Context, wait time.Duration) error {
 		*waits = append(*waits, wait)
@@ -252,6 +253,91 @@ func TestNextChannel(t *testing.T) {
 				failureOf(t, err)
 			} else if completion == nil || completion.Content != test.answer || (test.name == "begun") != (err != nil) {
 				t.Errorf("%v %+v", err, completion)
+			}
+		})
+	}
+}
+
+const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+
+// pictured asks about an image that the vendors have to download.
+func pictured(routes ...*loopv1.ModelRoute) *engine.Request {
+	request := ask(routes[0], routes[1:]...)
+	request.Payload.Set("messages", []any{js.Obj("role", "user", "content", []any{
+		js.Obj("type", "text", "text", "look"), js.Obj("type", "image_url", "image_url", js.Obj("url", "https://files/a.png")),
+	})})
+	return request
+}
+
+func sendsPicture(out http.ResponseWriter) {
+	data, _ := base64.StdEncoding.DecodeString(pixel)
+	out.Header().Set("Content-Type", "image/png")
+	_, _ = out.Write(data)
+}
+
+// asked tells who got a request, and whether the image was in the body.
+func (w *world) asked() string {
+	var out []string
+	for _, s := range w.said {
+		switch {
+		case s.host == "files":
+		case strings.Contains(s.body, "data:image/png;base64,"+pixel):
+			out = append(out, s.host+" inline")
+		case strings.Contains(s.body, "https://files/a.png"):
+			out = append(out, s.host+" url")
+		default:
+			out = append(out, s.host+" none")
+		}
+	}
+	return strings.Join(out, ", ")
+}
+
+// A channel that cannot download an image gets it in the body, once. The next
+// one can reach other places, so it starts with the address again.
+func TestImagesTheVendorCannotDownload(t *testing.T) {
+	const refused = "Failed to download image from https://files/a.png"
+	for name, test := range map[string]struct {
+		image         func(http.ResponseWriter)
+		one           func(out http.ResponseWriter, body string)
+		asked, answer string
+	}{
+		"inline": {sendsPicture, func(out http.ResponseWriter, body string) {
+			if strings.Contains(body, "base64") {
+				greet(out)
+			} else {
+				refuse(out, 400, refused)
+			}
+		}, "one url, one inline", "hello"},
+		"nobody can": {func(out http.ResponseWriter) { out.WriteHeader(404) }, func(out http.ResponseWriter, body string) {
+			if strings.Contains(body, "https://files/a.png") {
+				refuse(out, 400, refused)
+			} else {
+				greet(out)
+			}
+		}, "one url, one none", "hello"},
+		"refused twice": {sendsPicture, func(out http.ResponseWriter, _ string) { refuse(out, 400, refused) }, "one url, one inline, two url", "hello"},
+		"another fault": {sendsPicture, func(out http.ResponseWriter, _ string) { refuse(out, 401, "bad key") }, "one url, two url", "hello"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			u, w, _ := lonely(t, nil, nil)
+			w.answers = func(out http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				switch r.URL.Host {
+				case "files":
+					test.image(out)
+				case "one":
+					test.one(out, string(body))
+				default:
+					greet(out)
+				}
+			}
+			key := js.Obj("apiKey", "k")
+			completion, err := u.Call(t.Context(), pictured(u.route("openai", `{"baseURL":"https://one/v1"}`, key), u.route("openai", `{"baseURL":"https://two/v1"}`, key)), none)
+			if err != nil || completion.Content != test.answer {
+				t.Fatal(completion, err)
+			}
+			if got := w.asked(); got != test.asked {
+				t.Errorf("asked %s", got)
 			}
 		})
 	}

@@ -284,22 +284,7 @@ func cerebrasPayload(_ *conversion, payload *js.Object) (*js.Object, error) {
 		}
 		body.Set("reasoning_effort", mapped).Set("reasoning_format", format)
 	}
-	history, _ := js.AsArray(payload.Get("messages"))
-	messages := mapObjects(history, func(message *js.Object) *js.Object {
-		reasoning := message.Get("reasoning_content")
-		if message.Get("role") != "assistant" || !js.Truthy(reasoning) {
-			return message
-		}
-		rest := message.Without("reasoning_content")
-		text, answer := js.ToString(reasoning), js.AsString(rest.Get("content"))
-		if glm {
-			rest.Set("content", "<think>"+text+"</think>"+answer)
-		} else if strings.Contains(model, "gpt-oss") {
-			rest.Set("content", text+answer)
-		}
-		return rest
-	})
-	return body.Set("messages", messages).Set("model", payload.Get("model")), nil
+	return body.Set("messages", withReasoningField(payload)).Set("model", payload.Get("model")), nil
 }
 
 func coherePayload(_ *conversion, payload *js.Object) (*js.Object, error) {
@@ -360,7 +345,7 @@ func groqPayload(_ *conversion, payload *js.Object) (*js.Object, error) {
 	if js.Nullish(temperature) {
 		temperature = js.Undefined
 	}
-	return body.Set("stream", defaultStream(payload)).Set("temperature", positive(temperature)), nil
+	return body.Set("messages", withReasoningField(payload)).Set("stream", defaultStream(payload)).Set("temperature", positive(temperature)), nil
 }
 
 func hunyuanPayload(c *conversion, payload *js.Object) (*js.Object, error) {
@@ -424,7 +409,7 @@ func mistralPayload(_ *conversion, payload *js.Object) (*js.Object, error) {
 	if limit := payload.Get("max_tokens"); !js.Nullish(limit) {
 		body.Set("max_tokens", limit)
 	}
-	body.Set("messages", payload.Get("messages")).Set("model", payload.Get("model"))
+	body.Set("messages", mistralMessages(payload)).Set("model", payload.Get("model"))
 	effort := payload.Get("reasoning_effort")
 	if !js.Truthy(effort) {
 		switch thinkingFlag(payload) {
@@ -442,6 +427,28 @@ func mistralPayload(_ *conversion, payload *js.Object) (*js.Object, error) {
 		body.Set("tools", tools)
 	}
 	return body, nil
+}
+
+// mistralMessages puts earlier reasoning in a part of its own before the text.
+func mistralMessages(payload *js.Object) []any {
+	history, _ := js.AsArray(payload.Get("messages"))
+	return mapObjects(history, func(message *js.Object) *js.Object {
+		text := reasoningText(message)
+		if !js.Truthy(text) {
+			return message
+		}
+		rest := message.Without("reasoning", "reasoning_content")
+		content := rest.Get("content")
+		if parts, ok := js.AsArray(content); ok {
+			content = outgoingParts(rest, parts)
+		}
+		said, isList := js.AsArray(content)
+		if !isList && js.Truthy(content) {
+			said = []any{js.Obj("text", content, "type", "text")}
+		}
+		thought := js.Obj("thinking", []any{js.Obj("text", text, "type", "text")}, "type", "thinking")
+		return rest.Set("content", append([]any{thought}, said...))
+	})
 }
 
 func nvidiaPayload(_ *conversion, payload *js.Object) (*js.Object, error) {

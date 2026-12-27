@@ -262,9 +262,9 @@ func errorOf(err error) any {
 	var refused *provider.RefusedError
 	switch {
 	case errors.As(err, &known):
-		return rules.StoredError(known.value)
+		return rules.StoredError(known.value, "")
 	case errors.As(err, &upstream):
-		return rules.StoredError(failureValue(upstream, false))
+		return rules.StoredError(failureValue(upstream, false), "")
 	case errors.As(err, &refused):
 		return js.Obj("type", refused.Type, "message", refused.Message)
 	}
@@ -359,15 +359,16 @@ func cacheOf(c *rules.Compression) object {
 }
 
 // summed records a summary, before it takes the place of the older messages.
-func (t *turn) summed(s *summary, way rules.Attempt, usage object) {
+func (t *turn) summed(s *summary, way rules.Attempt, usage object, took float64) {
 	if t.record == nil {
 		return
 	}
-	event := js.Obj("cache", cacheOf(t.Compress), "groupId", s.ID, "model", way.Model.ID, "parentMessageId", s.Parent,
-		"provider", way.Model.Provider, "strategy", way.Strategy, "type", "compression_complete")
+	event := js.Obj("cache", cacheOf(t.Compress), "durationMs", took)
 	if len(s.Failed) > 0 {
 		event.Set("fallbackFrom", s.Failed)
 	}
+	event.Assign(js.Obj("groupId", s.ID, "model", way.Model.ID, "parentMessageId", s.Parent,
+		"provider", way.Model.Provider, "strategy", way.Strategy, "type", "compression_complete"))
 	if usage != nil {
 		event.Set("usage", usage)
 	}

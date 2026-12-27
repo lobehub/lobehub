@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"cmp"
 	_ "embed"
 	"slices"
 	"strings"
@@ -66,9 +67,10 @@ var loadStoredErrors = sync.OnceValue(func() storedErrorTables {
 
 // StoredError is the form an error is kept in: `type`, `message` and `body`,
 // with what LobeHub knows about the type. The error is text, an object, an
-// Exception or anything else. A stored error may be stored again.
-func StoredError(err any) *js.Object {
-	return withAgentFailure(withSpec(normalizeError(err)))
+// Exception or anything else. A stored error may be stored again. Configured is
+// the provider of the run, which the error itself may not name, or "".
+func StoredError(err any, configured string) *js.Object {
+	return withAgentFailure(withSpec(normalizeError(err), configured))
 }
 
 // isErrorType reports a value that can name an error: old types are numbers.
@@ -216,27 +218,48 @@ var vagueQuotaTypes = []string{"ProviderBizError", "UpstreamHttpError", "RateLim
 
 // withSpec replaces a general type by what the message or the status tells, and
 // adds the facts about the type.
-func withSpec(e *js.Object) *js.Object {
+func withSpec(e *js.Object, configured string) *js.Object {
 	kind, message, body := js.String(e.Get("type")), js.AsString(e.Get("message")), e.Get("body")
-	refined := provider.RefineError(kind, message, js.AsString(get(body, "provider")), upstreamStatus(body))
+	if configured == "" {
+		configured = js.AsString(get(body, "configuredProvider"))
+	}
+	refined := provider.RefineError(kind, message, js.AsString(get(body, "provider")), configured, upstreamStatus(body))
 	if slices.Contains(vagueQuotaTypes, js.AsString(e.Get("type"))) && provider.QuotaCode(body) != "" {
 		refined = "InsufficientQuota"
 	}
 	if refined != "" {
 		kind = refined
 	}
-	if _, spec := loadErrorCodes().spec(kind); spec != nil {
+	if code, spec := loadErrorCodes().spec(kind); spec != nil {
 		known := e.Without("errorRef")
 		// The reference of the type the error had would name another failure.
 		if ref := e.Get("errorRef"); js.Truthy(ref) && kind == e.Get("type") {
 			known.Set("errorRef", ref)
 		}
-		return known.Assign(spec).Set("type", kind)
+		return known.Assign(spec).Assign(platformLimit(code, body, configured)).Set("type", kind)
 	}
 	if kind == "403" {
 		return withRefusal(e)
 	}
 	return e
+}
+
+// platformLimit is what differs when an account of LobeHub ran into a limit: the
+// user cannot fix it, so the provider is to blame. The body keeps the provider
+// of the run for whoever stores the error again without it.
+func platformLimit(code string, body any, configured string) *js.Object {
+	named := js.AsString(get(body, "provider"))
+	if cmp.Or(configured, named) != "lobehub" || code != "InsufficientQuota" && code != "RateLimitExceeded" {
+		return nil
+	}
+	fields := js.Obj()
+	if named != "lobehub" {
+		fields.Set("body", js.AsObject(body).Clone().Set("configuredProvider", configured))
+	}
+	if code == "InsufficientQuota" {
+		fields.Set("attribution", "provider").Set("countAsFailure", true).Set("severity", "error")
+	}
+	return fields
 }
 
 func upstreamStatus(body any) any {
@@ -363,7 +386,7 @@ func shownMessage(err any) any {
 // MessageError is the error the assistant message of a failed run gets. The
 // error is the one of the run, stored or not.
 func MessageError(err any) *js.Object {
-	stored := StoredError(err)
+	stored := StoredError(err, "")
 	message := or(shownMessage(stored), shownMessage(err), errorString(err))
 	return stored.With("body", coalesce(stored.Get("body"), js.Obj("message", message)), "message", message)
 }

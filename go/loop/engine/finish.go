@@ -54,7 +54,7 @@ func (t *turn) fail(value any) {
 	if t.claim.Phase == ledger.Sealed {
 		return
 	}
-	stored := rules.StoredError(value)
+	stored := rules.StoredError(value, t.model().Provider)
 	t.withdraw()
 	t.mark(rules.MessageError(stored), nil)
 	t.show("error", js.Obj("error", rules.ErrorText(stored), "errorType", js.String(stored.Get("type"))))

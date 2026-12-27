@@ -39,11 +39,13 @@ func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit fun
 	if !moved {
 		route = asked
 	}
-	for range moves {
+	inline := false
+	for left := moves; left > 0; {
 		ch, err := u.prepare(ctx, request, route)
 		if err != nil {
 			return nil, err
 		}
+		ch.call.InlineImages = inline
 		converted, err := u.convert(ctx, request, ch)
 		if err != nil {
 			return nil, err
@@ -76,10 +78,19 @@ func (u *Upstream) billed(ctx context.Context, request *engine.Request, emit fun
 		if kind != "route" {
 			return nil, refusal(said, answer.StatusCode)
 		}
-		route = &loopv1.ModelRoute{}
+		again := said.Get("inlineImages") == true
+		if again && inline {
+			return nil, misfit("the model gateway asked twice for the images of one request")
+		}
+		route, inline = &loopv1.ModelRoute{}, again
 		if err := protojson.Unmarshal(js.Stringify(said.Get("route")), route); err != nil || said.Get("route") == nil {
 			return nil, misfit("the model gateway answered with a route this version does not know")
 		}
+		if inline {
+			// Only this call has an image that the vendor cannot download.
+			continue
+		}
+		left--
 		u.moved.put(key, route, 1)
 	}
 	return nil, misfit("the model gateway named another route %d times", moves)

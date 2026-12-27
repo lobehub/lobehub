@@ -24,7 +24,7 @@ func (c *conversion) azureAI(payload *js.Object) (*Request, error) {
 	if !strings.Contains(model, "o1") {
 		stream = defaultStream(payload)
 	}
-	messages, _ := js.AsArray(payload.Get("messages"))
+	messages := withoutReasoning(payload)
 	if strings.Contains(model, "o1") || strings.Contains(model, "o3") {
 		role := "developer"
 		if matchesAny(model, noDeveloperRoleModels) {

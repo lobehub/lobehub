@@ -11,7 +11,7 @@ import (
 type Model struct{ Provider, ID string }
 
 const (
-	defaultWindow = 128_000
+	defaultWindow = 1_000_000
 	keepRecent    = 8000
 
 	// An expired prompt cache alone compresses a history this long, after a
@@ -39,10 +39,10 @@ func hasSummary(messages []any) bool {
 
 // CompressionThreshold is the number of tokens a request may have before its
 // history is compressed: half of the window, or more when it already starts
-// with a summary. Window is nil when the model's is not known.
+// with a summary. Window is nil, or not above 0, when the model's is not known.
 func CompressionThreshold(window any, messages []any) float64 {
 	size, known := window.(float64)
-	if !known {
+	if !known || !(size > 0) {
 		size = defaultWindow
 	}
 	if hasSummary(messages) {

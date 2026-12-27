@@ -257,8 +257,9 @@ func TestParity(t *testing.T) {
 			if id == "" {
 				return nil
 			}
-			card := f.waiting(id, state, recordedAt)
-			ended := endShell(card, js.AsObject(in.Get("ended")), recordedAt)
+			before, _ := in.Get("waited").(float64)
+			card := f.waiting(id, state, before, recordedAt)
+			ended := endShell(card, js.AsObject(in.Get("ended")), recordedAt+js.ToNumber(in.Get("later")))
 			return js.Obj("card", card, "ended", js.Obj("content", ended.Get("content"), "error", ended.Get("error"), "executionTime", ended.Get("executionTime"), "state", ended.Get("state"), "success", ended.Get("success")))
 		},
 	}

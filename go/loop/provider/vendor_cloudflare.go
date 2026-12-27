@@ -35,7 +35,7 @@ func (c *conversion) cloudflare(payload *js.Object) (*Request, error) {
 	if list, ok := js.AsArray(payload.Get("tools")); ok {
 		tools = mapped(list, func(tool any) any { return get(tool, "function") })
 	}
-	body := js.Obj("tools", tools).Assign(payload.Without("model", "tools", "apiMode"))
+	body := js.Obj("tools", tools).Assign(payload.Without("messages", "model", "tools", "apiMode", "preserveThinking")).Set("messages", withoutReasoning(payload))
 	var headers headerSet
 	headers.set("content-type", "application/json")
 	if c.Route.APIKey != "" {

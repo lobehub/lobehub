@@ -23,6 +23,8 @@ type summary struct {
 	Groups   js.Array `json:"groups,omitempty"`
 	Parent   string   `json:"parent"`
 	Metadata object   `json:"metadata,omitempty"`
+	// Began is when it started to hold the turn, wherever it goes on.
+	Began int64 `json:"began"`
 	// Tried counts the ways that failed.
 	Tried int `json:"tried,omitempty"`
 	// Failed are the strategies of these.
@@ -34,7 +36,7 @@ type summary struct {
 func (t *turn) compress(ctx context.Context) error {
 	t.begin()
 	t.openStep(modelStep)
-	messages := t.messages()
+	began, messages := t.millis(), t.messages()
 	keep := rules.KeepRecentTokens(rules.CompressionThreshold(t.window(), messages))
 	rows, _, err := t.unsummarized(ctx)
 	if err != nil {
@@ -48,7 +50,7 @@ func (t *turn) compress(ctx context.Context) error {
 		return t.compressed(ctx, t.Parent)
 	}
 	if t.Summary == nil {
-		opened, err := t.openSummary(ctx, plan)
+		opened, err := t.openSummary(ctx, plan, began)
 		if err != nil {
 			return err
 		}
@@ -86,7 +88,7 @@ func (t *turn) compress(ctx context.Context) error {
 			return err
 		}
 	}
-	t.happened(modelStep, js.Obj("error", errorOf(cause), "type", "compression_error"))
+	t.happened(modelStep, js.Obj("durationMs", t.countCompression(s), "error", errorOf(cause), "type", "compression_error"))
 	t.write(write{Ungroup: s.ID})
 	return t.compressed(ctx, t.Parent)
 }
@@ -159,9 +161,9 @@ func (t *turn) summarized(s *summary) []any {
 	return out
 }
 
-func (t *turn) openSummary(ctx context.Context, plan *rules.SummaryPlan) (bool, error) {
+func (t *turn) openSummary(ctx context.Context, plan *rules.SummaryPlan, began int64) (bool, error) {
 	sum := sha256.Sum256(js.Stringify([]any{t.id, "summary", float64(t.Steps)}))
-	s := &summary{ID: t.rowID(Row{Role: "compressedGroup", ID: "mg_" + hex.EncodeToString(sum[:])[:18]}), Rows: plan.MessageIDs, Groups: plan.SourceGroupIDs, Parent: str(plan.ParentID)}
+	s := &summary{ID: t.rowID(Row{Role: "compressedGroup", ID: "mg_" + hex.EncodeToString(sum[:])[:18]}), Rows: plan.MessageIDs, Groups: plan.SourceGroupIDs, Parent: str(plan.ParentID), Began: began}
 	covered := t.summarized(s)
 	if denied, err := t.readsRevoked(ctx, covered); err != nil || denied {
 		return false, err
@@ -272,12 +274,13 @@ func (t *turn) finishSummary(ctx context.Context, s *summary, way rules.Attempt,
 		t.Usage, t.Cost = next.Usage, next.Cost
 		t.countProgress()
 	}
+	took := t.countCompression(s)
 	_, others, err := t.unsummarized(ctx)
 	if err != nil {
 		return err
 	}
 	group := t.groupOf(s.ID, completion.Content, objectOrNil(s.Metadata))
-	t.summed(s, way, completion.Usage)
+	t.summed(s, way, completion.Usage, took)
 	base := t.talk
 	if t.memory != nil {
 		next := t.memory
@@ -297,6 +300,13 @@ func (t *turn) finishSummary(ctx context.Context, s *summary, way rules.Attempt,
 	t.change.Progress = true
 	t.show("compression_complete", js.Obj("messageGroupId", s.ID, "model", way.Model.ID, "provider", way.Model.Provider, "strategy", way.Strategy))
 	return t.compressed(ctx, orElse(s.Parent, t.Parent))
+}
+
+// countCompression counts a compression that ended, and returns the milliseconds it took.
+func (t *turn) countCompression(s *summary) float64 {
+	took := float64(t.millis() - s.Began)
+	t.Usage = rules.Usage{Usage: t.Usage, Cost: t.Cost}.AddCompression(took).Usage
+	return took
 }
 
 func (t *turn) groupOf(id, summary string, metadata any) object {

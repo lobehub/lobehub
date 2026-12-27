@@ -132,6 +132,16 @@ func (c *conversion) openAI(runtime openAIRuntime, payload, plan *js.Object) (*R
 		return nil, err
 	}
 	payload = payload.Without("responseMode")
+	if c.InlineImages {
+		budget := defaultImageBudget
+		budget.omitUnavailable = true
+		history, _ := js.AsArray(payload.Get("messages"))
+		messages, err := c.inlineImages(history, budget)
+		if err != nil {
+			return nil, err
+		}
+		payload.Set("messages", messages)
+	}
 	if tools, ok := js.AsArray(payload.Get("tools")); ok {
 		payload.Set("tools", normalizeTools(tools))
 	}
@@ -221,6 +231,8 @@ func (c *conversion) openAIReading(runtime openAIRuntime, base string) *reading 
 		r.nested = onlyError
 	}
 	r.bareErrors = runtime.bareErrors
+	// A client of the vendor's own reports what went wrong too late to try again.
+	r.imageLinks = runtime.custom == nil && !c.InlineImages && hasRemoteImage(c.Payload)
 	if base != runtime.baseURL {
 		r.endpoint = desensitizeURL(base)
 	}
@@ -376,10 +388,16 @@ func (c *conversion) completionMessages(runtime openAIRuntime, model, upstream s
 			})
 		}
 		copyDefined("tool_calls", calls)
-		for _, key := range []string{"tool_call_id", "function_call", "reasoning_content", "reasoning_details"} {
-			copyDefined(key, message.Get(key))
+		copyDefined("tool_call_id", message.Get("tool_call_id"))
+		copyDefined("function_call", message.Get("function_call"))
+		// Text is the field a vendor's own code set. LobeHub keeps an object.
+		_, isField := message.Get("reasoning").(string)
+		if isField = isField && message.Get("role") == "assistant"; isField {
+			out.Set("reasoning", message.Get("reasoning"))
 		}
-		if message.Get("role") == "assistant" && replaysReasoning && js.IsUndefined(out.Get("reasoning_content")) {
+		copyDefined("reasoning_content", message.Get("reasoning_content"))
+		copyDefined("reasoning_details", message.Get("reasoning_details"))
+		if message.Get("role") == "assistant" && !isField && replaysReasoning && js.IsUndefined(out.Get("reasoning_content")) {
 			if text, ok := js.AsObject(message.Get("reasoning")).Get("content").(string); ok {
 				out.Set("reasoning_content", text)
 			} else if strings.Contains(name, "deepseek-reasoner") || isDeepSeekV4(model) {
@@ -398,7 +416,7 @@ func outgoingParts(message *js.Object, parts []any) any {
 	kept := []any{}
 	for _, item := range parts {
 		part := js.AsObject(item)
-		if part.Get("type") == "thinking" || assistant && part.Get("type") == "text" && !js.Truthy(part.Get("text")) {
+		if isThinking(item) || assistant && part.Get("type") == "text" && !js.Truthy(part.Get("text")) {
 			continue
 		}
 		kept = append(kept, item)
@@ -410,6 +428,48 @@ func outgoingParts(message *js.Object, parts []any) any {
 		return nil
 	}
 	return ""
+}
+
+// isThinking finds a part with reasoning in LobeHub's own form. Mistral's form
+// has a list in it.
+func isThinking(item any) bool {
+	part := js.AsObject(item)
+	_, isList := js.AsArray(part.Get("thinking"))
+	return part.Get("type") == "thinking" && !isList
+}
+
+// reasoningText is what an assistant message kept of its reasoning, in either
+// of LobeHub's forms, or Undefined.
+func reasoningText(message *js.Object) any {
+	if message.Get("role") != "assistant" {
+		return js.Undefined
+	}
+	return js.Or(message.Get("reasoning_content"), js.Or(js.AsObject(message.Get("reasoning")).Get("content"), js.Undefined))
+}
+
+// withReasoningField gives earlier reasoning back as `reasoning`, for a vendor
+// that has this field and no `reasoning_content`.
+func withReasoningField(payload *js.Object) []any {
+	history, _ := js.AsArray(payload.Get("messages"))
+	return mapObjects(history, func(message *js.Object) *js.Object {
+		rest := message.Without("reasoning", "reasoning_content")
+		if text := reasoningText(message); js.Truthy(text) {
+			rest.Set("reasoning", text)
+		}
+		return rest
+	})
+}
+
+// withoutReasoning drops earlier reasoning, for a vendor without a field for it.
+func withoutReasoning(payload *js.Object) []any {
+	history, _ := js.AsArray(payload.Get("messages"))
+	return mapObjects(history, func(message *js.Object) *js.Object {
+		rest := message.Without("reasoning")
+		if parts, ok := js.AsArray(message.Get("content")); ok && slices.ContainsFunc(parts, isThinking) {
+			rest.Set("content", outgoingParts(message, parts))
+		}
+		return rest
+	})
 }
 
 const attachedMedia = "[Image output attached below]"

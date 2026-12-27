@@ -40,6 +40,8 @@ const opened = async (route: Awaited<ReturnType<typeof buildModelRoute>>) => {
   const vault = await KeyVaultsGateKeeper.initWithEnvKey();
   return JSON.parse((await vault.decrypt(Buffer.from(sealed).toString())).plaintext);
 };
+const factsOf = (model: string, contextWindowTokens: number, provider = 'custom') =>
+  ({ cards: [], model, provider, userModelRow: { contextWindowTokens } }) as never;
 const routeTo = (provider: string, model = 'gpt-4o', owner = {}) =>
   buildModelRoute({ db, userId, ...owner }, { model, provider }, metadata);
 
@@ -87,6 +89,20 @@ describe('a model the deployment pays for', () => {
     );
     expect(serving.contextWindowTokens).not.toBe(selected.contextWindowTokens);
     expect(JSON.parse(cardJson)).toEqual(selected);
+  });
+
+  it('is compressed by the window the user set, of the model it was set for', async () => {
+    const target = { model: 'm', modelFacts: factsOf('m', 5000), provider: 'custom' };
+    expect((await modelCard(target)).contextWindowTokens).toBe(5000);
+    // A summary may be written by another model.
+    expect((await modelCard({ ...target, model: 'n' })).contextWindowTokens).toBeUndefined();
+    // Rows store 0 for a window that is not set.
+    const unset = {
+      model: 'gpt-4o',
+      modelFacts: factsOf('gpt-4o', 0, 'openai'),
+      provider: 'openai',
+    };
+    expect((await modelCard(unset)).contextWindowTokens).toBeGreaterThan(0);
   });
 
   it('is looked up when nothing was built for it yet, as for summaries', async () => {

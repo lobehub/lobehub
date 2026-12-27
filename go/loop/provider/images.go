@@ -10,6 +10,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -103,6 +104,9 @@ type Assets interface {
 type imageBudget struct {
 	lowWatermark    float64
 	maxImage, total int
+	// omitUnavailable puts a note in the place of an image that cannot be
+	// downloaded. Without it such an image ends the call.
+	omitUnavailable bool
 }
 
 const megabyte = 1024 * 1024
@@ -112,7 +116,23 @@ var defaultImageBudget = imageBudget{lowWatermark: 0.6, maxImage: MaxImageBase64
 const (
 	omittedImage   = "[Image omitted: an earlier image was removed to keep the request within the size limit]"
 	oversizedImage = "[Image omitted: the image is too large to send to the model]"
+	// unavailableImage is UNAVAILABLE_IMAGE_PLACEHOLDER.
+	unavailableImage = "[Image omitted: the image could not be downloaded]"
 )
+
+var webAddress = regexp.MustCompile(`(?i)^https?:`)
+
+// hasRemoteImage finds an image that the upstream would have to download.
+func hasRemoteImage(payload *js.Object) bool {
+	messages, _ := js.AsArray(payload.Get("messages"))
+	return slices.ContainsFunc(messages, func(message any) bool {
+		parts, _ := js.AsArray(js.AsObject(message).Get("content"))
+		return slices.ContainsFunc(parts, func(item any) bool {
+			part := js.AsObject(item)
+			return part.Get("type") == "image_url" && webAddress.MatchString(js.AsString(js.AsObject(part.Get("image_url")).Get("url")))
+		})
+	})
+}
 
 type inlineImage struct{ mime, data string }
 
@@ -193,7 +213,7 @@ func undownloaded(err error, limit int, kind string) error {
 		return tooLarge(limit)
 	}
 	message := err.Error()
-	if refined := RefineError(kind, message, "", js.Undefined); refined != "" {
+	if refined := RefineError(kind, message, "", "", js.Undefined); refined != "" {
 		kind = refined
 	}
 	return &RefusedError{Type: kind, Message: message}
@@ -240,12 +260,16 @@ func (c *conversion) inlineImages(messages []any, budget imageBudget) ([]any, er
 
 	images := make([]*inlineImage, len(refs))
 	slots := make([]imageSlot, len(refs))
+	unavailable := map[int]bool{}
 	for i, ref := range refs {
 		parts, _ := js.AsArray(js.AsObject(messages[ref.message]).Get("content"))
 		uri := js.AsString(js.AsObject(js.AsObject(parts[ref.part]).Get("image_url")).Get("url"))
 		var err error
 		if images[i], err = c.resolveImage(uri); err != nil {
-			return nil, err
+			if !budget.omitUnavailable {
+				return nil, err
+			}
+			unavailable[i] = true
 		}
 		slots[i] = imageSlot{message: ref.message, anchor: ref.anchor}
 		if images[i] != nil && len(images[i].data) <= budget.maxImage {
@@ -257,11 +281,13 @@ func (c *conversion) inlineImages(messages []any, budget imageBudget) ([]any, er
 	out := slices.Clone(messages)
 	for i, ref := range refs {
 		img := images[i]
-		if img == nil && !omitted[i] {
+		if img == nil && !omitted[i] && !unavailable[i] {
 			continue
 		}
 		part := textBlock(omittedImage)
-		if img != nil && len(img.data) > budget.maxImage {
+		if unavailable[i] {
+			part = textBlock(unavailableImage)
+		} else if img != nil && len(img.data) > budget.maxImage {
 			part = textBlock(oversizedImage)
 		} else if !omitted[i] {
 			part = js.Obj("image_url", js.Obj("url", "data:"+img.mime+";base64,"+img.data), "type", "image_url")

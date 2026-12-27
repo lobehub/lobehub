@@ -6,7 +6,6 @@ import {
 } from '@lobechat/agent-runtime';
 import { planAttachmentPreviews } from '@lobechat/context-engine';
 import type { FrozenModelFacts } from '@lobechat/mecha';
-import { getModelPropertyWithFallback } from '@lobechat/model-runtime';
 import type { UIChatMessage } from '@lobechat/types';
 
 import { loadModels } from '@/business/client/model-bank/loadModels';
@@ -21,6 +20,7 @@ import {
 import type { RuntimePromptContext } from '@/server/modules/AgentRuntime/context';
 import { createServerModelParamsProviders } from '@/server/modules/Mecha/ModelParams/providers';
 import { bindActivatedDevice } from '@/server/services/agentRuntime/AgentRuntimeService/executeStep/deviceBinding';
+import { resolveContextWindowTokens } from '@/server/services/agentRuntime/AgentRuntimeService/contextWindow';
 import {
   applyOperationInitSlots,
   buildPreInitState,
@@ -164,15 +164,7 @@ export async function buildRunState(
 
 /** Older attachments the first request shows as previews, so that it fits. */
 const attachmentPreviews = async (state: AgentState, tools: ServerCallLlmTooling['tools']) => {
-  const { model, provider } = state.modelRuntimeConfig ?? {};
-  const window =
-    model && provider
-      ? await getModelPropertyWithFallback<number | undefined>(
-          model,
-          'contextWindowTokens',
-          provider,
-        )
-      : undefined;
+  const window = await resolveContextWindowTokens(state.modelRuntimeConfig);
   const threshold = getCompressionThresholdFor(
     {
       enabled: state.world?.agent?.chatConfig?.enableContextCompression ?? true,

@@ -166,5 +166,6 @@ func (r *reading) refused(thrown *ModelError) (failure *Failure) {
 		failure = &Failure{Name: second.Name, Message: second.Message, Detail: js.Obj()}
 	}
 	failure.Status = thrown.status
+	failure.ImagesRefused = r.imageLinks && classify(thrown.Message) == "RemoteMediaDownloadTimeout"
 	return failure
 }

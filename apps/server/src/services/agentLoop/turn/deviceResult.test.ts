@@ -110,7 +110,14 @@ async function previously(result: DeferredShellResult) {
     { operationId: turnId, result },
   );
   const { content, error, state } = await toolRow(db);
-  return { content, error, state: { ...(state as object), finishedAt: expect.any(String) } };
+  const [{ metadata }] = await db
+    .select({ metadata: messages.metadata })
+    .from(messages)
+    .where(eq(messages.id, ids.tool));
+  return {
+    row: { content, error, state: { ...(state as object), finishedAt: expect.any(String) } },
+    took: (metadata as { toolExecutionTimeMs?: number }).toolExecutionTimeMs,
+  };
 }
 
 const sent = (fake: ReturnType<typeof fakeTurn>) =>
@@ -140,7 +147,7 @@ describe('a command a device kept running', () => {
   ])('ends with the result of the previous engine: %s', async (_name, result, maxLength) => {
     vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] });
     await park({ maxLength });
-    const expected = await previously(result);
+    const { row: expected, took } = await previously(result);
     await park({ maxLength });
     const fake = fakeTurn(db);
     expect(await completeShell(fake, turnId, result)).toEqual({ handled: true, resumed: true });
@@ -151,6 +158,12 @@ describe('a command a device kept running', () => {
       success: (expected.state as any).status === 'completed',
     });
     expect(storedByGo(signal)).toMatchObject(expected);
+    // The whole wait of the run, which the device knows only a part of.
+    expect(took).toBeGreaterThan(1000);
+    expect(JSON.parse(signal.metadataJson)).toEqual({
+      deviceExecutionTime: result.executionTimeMs,
+      executionTime: took,
+    });
     // Go writes the row.
     expect((await toolRow(db)).content).toBe('');
   });
@@ -169,7 +182,7 @@ describe('a command a device kept running', () => {
       reason: 'secret',
       status: 'blocked',
     } as never);
-    const expected = await previously(done);
+    const { row: expected } = await previously(done);
     await park();
     const fake = fakeTurn(db);
     await completeShell(fake, turnId, done);

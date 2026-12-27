@@ -20,6 +20,7 @@ import {
 } from '@/server/modules/AgentLoop/configuration';
 import { assertCanUseWorkspaceAgent } from '@/server/routers/lambda/_helpers/workspaceAgentGuard';
 import { assertCanUseAgentRunConversation } from '@/server/routers/lambda/aiAgent/guards';
+import { resolveContextWindowTokens } from '@/server/services/agentRuntime/AgentRuntimeService/contextWindow';
 import { resolveRunAgent } from '@/server/services/aiAgent/pipeline/runInit';
 import { createRunFacts } from '@/server/services/aiAgent/runFacts';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
@@ -256,11 +257,7 @@ export async function previewContext(
   const found = await estimate(services, request);
   // A turn that runs has not stored all it added to the conversation.
   if (branch?.activeTurnId) found.unknown.push('uncommitted_tail');
-  const window = await getModelPropertyWithFallback<number | undefined>(
-    query.model,
-    'contextWindowTokens',
-    query.provider,
-  );
+  const window = await resolveContextWindowTokens(state.modelRuntimeConfig);
   const enabled = state.world?.agent?.chatConfig?.enableContextCompression ?? true;
   const threshold = getCompressionThresholdFor(
     { enabled, maxWindowToken: window ?? undefined },

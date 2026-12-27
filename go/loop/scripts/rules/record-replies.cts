@@ -150,6 +150,7 @@ const simulate = async (turns: number, settings: { calls: () => any[]; news: num
       return update;
     });
     await record('toolUsage', { usage, cost, toolName: pick(['web/search', 'files/read']), executionTime: pick(NUMBERS), success: chance(0.5), toolCost: pick([0, 0.25, 0.1]) }, (input: any) => UsageCounter.accumulateTool(input));
+    await record('compressionUsage', { usage, durationMs: pick([0, 5, 1200.5]) }, (input: any) => UsageCounter.accumulateCompression(UsageCounter.accumulateCompression(input.usage, input.durationMs), 7));
     const result = { content: 'x', success: chance(0.5), ...maybe({ executionTime: () => pick([0, 12, null]), stop: () => pick([true, false]), workRegistration: () => ({ type: 'skill' }), state: () => maybe({ type: () => 'blocked', phase: () => pick(['afterToolCall', 'beforeToolCall']) }, 0.8) }) };
     await record('resultMetadata', result, (input: any) => ({ blocked: isBlockedBeforeExecution(input) === true, metadata: toolResultMetadata(input) }));
   }

@@ -10,7 +10,9 @@ const { gzipSync } = require('node:zlib');
 const root = path.resolve(__dirname, '../../../..');
 const [seed, count] = process.argv.slice(2);
 const rounds = Number(count);
-const NOW = Date.parse('2026-03-04T05:06:07.089Z');
+let NOW = Date.parse('2026-03-04T05:06:07.089Z');
+/** Lets time pass, or go back when negative. */
+const pass = (milliseconds: number) => void (NOW += milliseconds);
 
 const RealDate = Date;
 globalThis.Date = class extends RealDate {
@@ -96,4 +98,4 @@ const record = async (kind: string, input: unknown, run: (input: any) => unknown
 /** What JSON can hold in the place of a missing value. */
 const FALSY = ['', 0, false];
 
-module.exports = { FALSY, NOW, chance, int, load, loadInternals, maybe, pick, random, record, rounds, some };
+module.exports = { FALSY, NOW, chance, int, load, loadInternals, maybe, pass, pick, random, record, rounds, some };

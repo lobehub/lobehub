@@ -231,6 +231,9 @@ func TestTheTraceOfACompression(t *testing.T) {
 			w := newWorld(t)
 			trace := w.record()
 			w.start(w.long(func(ctx context.Context, r *Request) (*provider.Completion, error) {
+				if r.Summary {
+					time.Sleep(20 * time.Millisecond)
+				}
 				if r.Summary && fails {
 					return nil, &provider.Failure{Type: "ProviderBizError", Message: "no", Detail: js.Obj("errorType", "ProviderBizError")}
 				}
@@ -262,6 +265,10 @@ func TestTheTraceOfACompression(t *testing.T) {
 			if !fails {
 				w.equal(at(got, "steps", 1, "events", 0, "model"), "small")
 			}
+			// Every way to write it counts, whether one worked or not.
+			took, _ := at(got, "steps", 1, "events", 0, "durationMs").(float64)
+			w.equal(took >= 20, true)
+			w.is(fmt.Sprintf(`{"count": 1, "totalTimeMs": %v}`, took), `SELECT usage -> 'compression' FROM agent_operations WHERE id = 'op'`)
 		})
 	}
 }

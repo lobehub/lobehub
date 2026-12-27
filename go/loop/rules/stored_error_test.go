@@ -8,7 +8,9 @@ import (
 
 func TestStoredErrors(t *testing.T) {
 	compare(t, "stored", map[string]answer{
-		"stored":  func(in *js.Object) (any, error) { return StoredError(revive(in.Get("error"))), nil },
+		"stored": func(in *js.Object) (any, error) {
+			return StoredError(revive(in.Get("error")), js.AsString(in.Get("configuredProvider"))), nil
+		},
 		"message": func(in *js.Object) (any, error) { return MessageError(revive(in.Get("error"))), nil },
 		"text":    func(in *js.Object) (any, error) { return ErrorText(revive(in.Get("error"))), nil },
 		"thread": func(in *js.Object) (any, error) {

@@ -139,8 +139,15 @@ func (u *Upstream) chat(ctx context.Context, request *engine.Request, ch *channe
 		}
 		completion, err := u.exchange(ctx, request, ch, converted, emit)
 		var failure *provider.Failure
-		if ch.copilot == nil || completion != nil || !errors.As(err, &failure) {
+		if completion != nil || !errors.As(err, &failure) {
 			return completion, err
+		}
+		if failure.ImagesRefused {
+			ch.call.InlineImages = true
+			continue
+		}
+		if ch.copilot == nil {
+			return nil, err
 		}
 		again, wait, renew := refusals.Next(failure.Status, ch.copilot.GitHubToken != "")
 		if !again {

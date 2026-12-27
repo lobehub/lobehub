@@ -73,13 +73,13 @@ async function handOver(
   { db, signal }: Services,
   operation: HostOperation,
   toolMessageId: string,
-  { content, error, executionTime, state, success }: ToolRunResult,
+  { content, deviceExecutionTime, error, executionTime, state, success }: ToolRunResult,
   { claim, leftToDevice }: { claim?: ClientClaim; leftToDevice?: boolean },
 ): Promise<boolean> {
   const card = await findCard(db, operation, toolMessageId);
   if (!card?.dispatchId) return false;
   const { dispatchId } = card;
-  const metadata: ToolReplyMetadata = { deviceExecutionTime: executionTime, executionTime };
+  const metadata: ToolReplyMetadata = { deviceExecutionTime, executionTime };
   const result: ToolResult = create(ToolResultSchema, {
     content: content ?? '',
     dispatchId,
@@ -154,15 +154,16 @@ export async function completeShell(
   const messageModel: AsyncShellResultDeps['messageModel'] = {
     findMessagePlugin: model.findMessagePlugin,
     findMessagePluginByToolCallId: model.findMessagePluginByToolCallId,
-    updateToolMessage: async (id, { content, pluginError, pluginState }) => {
+    updateToolMessage: async (id, { content, metadata, pluginError, pluginState }) => {
       const taken = await handOver(
         services,
         operation,
         id,
         {
           content: content ?? '',
+          deviceExecutionTime: result.executionTimeMs,
           error: pluginError ?? undefined,
-          executionTime: result.executionTimeMs,
+          executionTime: metadata?.toolExecutionTimeMs,
           state: pluginState,
           success,
         },
@@ -270,5 +271,11 @@ export async function takeResult(
           workspaceId,
         })
       : { content: result.content };
-  return handOver(services, operation, row.id, { ...result, content: shown.content }, { claim });
+  return handOver(
+    services,
+    operation,
+    row.id,
+    { ...result, content: shown.content, deviceExecutionTime: executionTimeMs },
+    { claim },
+  );
 }

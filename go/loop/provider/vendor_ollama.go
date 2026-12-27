@@ -96,8 +96,13 @@ func ollamaHost(host string) (base, secure string, err error) {
 
 func (c *conversion) ollamaMessage(message *js.Object) (*js.Object, error) {
 	content := message.Get("content")
+	thinking := reasoningText(message)
 	if text, ok := content.(string); ok {
-		return js.Obj("content", text, "role", message.Get("role")), nil
+		out := js.Obj("content", text, "role", message.Get("role"))
+		if js.Truthy(thinking) {
+			out.Set("thinking", thinking)
+		}
+		return out, nil
 	}
 	parts, ok := js.AsArray(content)
 	if !ok {
@@ -122,6 +127,9 @@ func (c *conversion) ollamaMessage(message *js.Object) (*js.Object, error) {
 		}
 	}
 	out := js.Obj("content", text, "role", message.Get("role"))
+	if js.Truthy(thinking) {
+		out.Set("thinking", thinking)
+	}
 	if len(images) > 0 {
 		out.Set("images", images)
 	}

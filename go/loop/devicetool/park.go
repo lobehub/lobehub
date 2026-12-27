@@ -23,8 +23,9 @@ type parked struct {
 	Wait  time.Duration `json:"wait"`
 }
 
-// waiting is the card of a command that the run waits for.
-func (f *facts) waiting(shell string, state *js.Object, now float64) *js.Object {
+// waiting is the card of a command that the run waits for, after the call itself
+// took this many milliseconds.
+func (f *facts) waiting(shell string, state *js.Object, waited, now float64) *js.Object {
 	limit := any(js.Undefined)
 	if most := f.device.Get("resultMaxLength"); js.Truthy(most) {
 		limit = most
@@ -34,7 +35,7 @@ func (f *facts) waiting(shell string, state *js.Object, now float64) *js.Object 
 			"agentId", f.scope.GetAgentId(), "canReadArchive", slices.Contains(texts(f.device.Get("enabledToolIds")), documents),
 			"maxLength", limit, "topicId", f.scope.GetTopicId(), "workspaceId", present(f.scope.GetWorkspaceId()),
 		),
-		"commandId", shell, "operationId", f.turn, "startedAt", js.ISOString(now), "timeoutMs", float64(shellTime),
+		"commandId", shell, "operationId", f.turn, "startedAt", js.ISOString(now), "timeoutMs", float64(shellTime), "waitedMs", waited,
 	))
 	if task := state.Get("backgroundTask"); js.Truthy(task) {
 		card.Set("backgroundTask", task)
@@ -45,7 +46,7 @@ func (f *facts) waiting(shell string, state *js.Object, now float64) *js.Object 
 // park lets the run wait for the end of a command without holding the line.
 func (c *call) park(shell string, state *js.Object, owner Enrollment) *loopv1.ExecuteToolEvent {
 	now := time.Now()
-	p := &parked{Owner: owner, Card: c.waiting(shell, state, millis(now)), Began: now.UnixMilli(), Wait: time.Second}
+	p := &parked{Owner: owner, Card: c.waiting(shell, state, float64(now.Sub(c.began).Milliseconds()), millis(now)), Began: now.UnixMilli(), Wait: time.Second}
 	event := p.event(now)
 	event.GetDeferred().RequestJson = string(js.Stringify(js.Obj("state", p.Card)))
 	return event

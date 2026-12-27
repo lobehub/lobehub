@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"cmp"
 	_ "embed"
 	"errors"
 	"net/url"
@@ -26,6 +27,9 @@ type Failure struct {
 	Detail *js.Object
 	// Status is the upstream's HTTP status when it refused the request.
 	Status int
+	// ImagesRefused says that the upstream could not download an image of the
+	// request. The same channel gets it once more, with Call.InlineImages.
+	ImagesRefused bool
 }
 
 func (f *Failure) Error() string {
@@ -123,15 +127,23 @@ func classify(message string) string { return matchError("", message, "") }
 
 var leadingStatus = regexp.MustCompile(`^` + jsSpace + `*([45]\d{2})\b`)
 
-// RefineError is refineErrorCode, "" when the assigned type stays. The status is
-// Undefined when the upstream gave none.
-func RefineError(errorType, message, provider string, status any) string {
+// RefineError is refineErrorCode, "" when the assigned type stays. The provider
+// is the one the error names, configured the one of the run, "" when it is not
+// known. The status is Undefined when the upstream gave none.
+func RefineError(errorType, message, provider, configured string, status any) string {
+	limit := false
 	switch errorType {
 	case "AgentRuntimeError", "HeteroAgentRuntimeError", "ProviderBizError", "UpstreamHttpError", "500":
+	case "RateLimitExceeded", "QuotaLimitReached":
+		limit = true
 	default:
 		return ""
 	}
 	code := matchError(errorType, message, provider)
+	if limit && (code != "InsufficientQuota" || cmp.Or(configured, provider) == "lobehub") {
+		// The exhausted account behind LobeHub's own provider is not the user's.
+		return ""
+	}
 	// The general type says less than the one of a CLI agent.
 	lessExact := errorType == "HeteroAgentRuntimeError" && code == "AgentRuntimeError"
 	if code != "" && code != errorType && !lessExact {
@@ -409,7 +421,7 @@ func (r *reading) openAIFailure(e *ModelError) *Failure {
 	if assumed == "" {
 		assumed = r.bizError()
 	}
-	if refined := RefineError(assumed, text, r.provider, js.Undefined); refined != "" {
+	if refined := RefineError(assumed, text, r.provider, "", js.Undefined); refined != "" {
 		assumed = refined
 	}
 	return fail(assumed, result, e.Message)

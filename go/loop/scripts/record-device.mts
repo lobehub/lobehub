@@ -11,7 +11,7 @@ import { createRequire } from 'node:module';
 // The gateway only has to exist. Nothing is sent to it.
 process.env.DEVICE_GATEWAY_URL = 'http://device-gateway.test';
 process.env.DEVICE_GATEWAY_SERVICE_TOKEN = 'service';
-const { chance, int, load, maybe, pick, record, rounds, some } = createRequire(import.meta.url)('./rules/kit.cts');
+const { chance, int, load, maybe, pass, pick, record, rounds, some } = createRequire(import.meta.url)('./rules/kit.cts');
 
 const server = 'apps/server/src/services';
 // What visitors may use is up to the deployment. This is what Cloud says of devices.
@@ -232,7 +232,7 @@ const mcp = { api: [{ name: 'run', parameters: { required: ['x'], type: 'object'
     const shell = { ...shellState(), ...(chance(0.8) ? { commandId: 'sh_1', completionWatch: true, running: true } : {}) };
     const late = { ...answer('runCommand'), ...maybe({ executionTimeMs: () => 1234 }), content: pick(['done', '', '  ', null, undefined]), state: pick([undefined, shellState(), { exitCode: 0 }, { exitCode: 3, stdout: 'x' }]) };
     await record('shell', {
-      device: { ...maybe({ enabledToolIds: () => pick([['lobe-agent-documents'], ['x']]), resultMaxLength: () => 500 }) }, scope: scopeOf(), ended: chance(0.85) ? late : null,
+      device: { ...maybe({ enabledToolIds: () => pick([['lobe-agent-documents'], ['x']]), resultMaxLength: () => 500 }) }, scope: scopeOf(), ended: chance(0.85) ? late : null, later: pick([0, 0, 900, 61_000]), waited: pick([undefined, 0, 850]),
       state: { ...shell, ...maybe({ backgroundTask: () => ({ description: 'x', host: { kind: 'device' }, startedAt: 1, status: pick(['running', 'running', 'stopped']), taskId: 'sh_1' }) }) },
     }, async (one: any) => {
       let card: any;
@@ -241,13 +241,14 @@ const mcp = { api: [{ name: 'run', parameters: { required: ['x'], type: 'object'
       const parked = await parkAsyncShell(
         { messageModel: { create: async (row: any) => ((card = row.pluginState), { id: 'row' }) }, operationId: 'op1', streamManager: {}, topicId } as any,
         { parentMessageId: 'm', resultLimit: { canReadArchive: (one.device.enabledToolIds ?? []).includes('lobe-agent-documents'), maxLength: one.device.resultMaxLength }, state: { origin: { agentId, workspaceId } } as any, toolCall: { apiName: 'runCommand', id: 'tc1', identifier: 'lobe-local-system' } as any },
-        { state: one.state },
+        { executionTime: one.waited, state: one.state },
       );
       if (!parked) return null;
       card = JSON.parse(JSON.stringify(card));
       const error = one.ended?.error;
       // The route gives the error this form before it hands the result over.
       const payload = error === undefined || error === null ? undefined : typeof error === 'string' ? { message: error, type: 'device_error' } : typeof error.message === 'string' ? error : { message: String(error), type: 'device_error' };
+      pass(one.later);
       await completeDeferredShell({
         controlCompletedToolResult: async ({ result }: any) => ((ended = result), { blocked: false, cancelled: false, result }),
         findParkedToolMessageId: async () => 'row',
@@ -257,6 +258,7 @@ const mcp = { api: [{ name: 'run', parameters: { required: ['x'], type: 'object'
         operationId: 'op1', reason: one.ended ? 'device_result' : 'timeout',
         result: one.ended ? { content: one.ended.content ?? null, error: payload, executionTimeMs: one.ended.executionTimeMs, state: one.ended.state, success: one.ended.success, toolCallId: 'tc1' } : { content: null, success: false, toolCallId: 'tc1' },
       });
+      pass(-one.later);
       return { card, ended };
     });
   }

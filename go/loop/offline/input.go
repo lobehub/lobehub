@@ -210,6 +210,9 @@ func (a *assets) load(key string) (provider.Asset, bool) {
 	if record == nil {
 		return provider.Asset{}, false
 	}
+	if js.Truthy(record.Get("gone")) {
+		return provider.Asset{Err: errors.New("the file is gone")}, true
+	}
 	asset := provider.Asset{Source: a.media(record.Get("source")), Sent: a.media(record.Get("sent"))}
 	if record.Has("head") {
 		head := js.AsObject(record.Get("head"))

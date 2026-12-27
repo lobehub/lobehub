@@ -34,10 +34,11 @@ export async function shellExpired(
       id: toolMessageId,
       state,
     })) as unknown as MessageModel['findMessagePlugin'],
-    updateToolMessage: (async (_id, { content, pluginError, pluginState }) => {
+    updateToolMessage: (async (_id, { content, metadata, pluginError, pluginState }) => {
       result = {
         content: content ?? '',
         error: pluginError ?? undefined,
+        executionTime: metadata?.toolExecutionTimeMs,
         state: pluginState,
         success: false,
       };

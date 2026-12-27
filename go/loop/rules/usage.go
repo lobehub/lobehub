@@ -89,6 +89,15 @@ func (u Usage) AddModelCall(provider, model string, usage *js.Object, attempts i
 	return next
 }
 
+// AddCompression counts one summary of older messages, failed or not, and the
+// time it held the run.
+func (u Usage) AddCompression(milliseconds float64) Usage {
+	next := u.clone()
+	before := js.AsObject(next.Usage.Get("compression"))
+	next.Usage.Set("compression", js.Obj("count", number(before.Get("count"))+1, "totalTimeMs", number(before.Get("totalTimeMs"))+milliseconds))
+	return next
+}
+
 // AddToolCall counts one tool call. The name is `identifier/apiName`; now is an
 // ISO time.
 func (u Usage) AddToolCall(name string, milliseconds float64, success bool, cost float64, now string) Usage {

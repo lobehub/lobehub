@@ -560,11 +560,92 @@ const vendorSet = (vendor: string): CallSet => {
     )) : []),
   };
 };
+/** One call of a set that tries every combination instead of drawing some. */
+let listed = 0;
+const list = ({ payload, options = {}, route, assets = {}, env = MODULE_ENV, ...more }: Record<string, unknown>) =>
+  process.stdout.write(JSON.stringify({ v: 1, name: `${api}-${listed}`, op: 'op_synthetic', seq: listed++, step: 0, call: 1, kind: 'turn', payload, options, route, assets, env, ...more }) + '\n');
+
+/** What of its earlier reasoning a model gets back, by the user's choice. */
+if (api === 'thinking') {
+  const turn = (message: Record<string, unknown>) => [{ content: 'Hi', role: 'user' }, { role: 'assistant', ...message }];
+  const history = [
+    { content: 'Hi', reasoning: { content: 'not a reply' }, role: 'user' },
+    { content: '', reasoning: { content: 'I look first' }, role: 'assistant', tool_calls: [{ function: { arguments: '{}', name: 'weather' }, id: 'call_1', type: 'function' }] },
+    { content: 'Sunny', name: 'weather', role: 'tool', tool_call_id: 'call_1' },
+    { content: 'Sun', reasoning: { content: 'inner' }, reasoning_content: 'as it came', role: 'assistant' },
+    ...turn({ content: [{ signature: 'sig', thinking: 'signed', type: 'thinking' }, { text: 'Text', type: 'text' }], reasoning: { content: 'signed', signature: 'sig' } }),
+    ...turn({ content: [{ signature: 'sig', thinking: 'alone', type: 'thinking' }] }),
+    ...turn({ content: [{ signature: 'sig', thinking: 'alone', type: 'thinking' }], reasoning: { content: 'alone' } }),
+    ...turn({ content: null, reasoning: { signature: 'sig' } }),
+    ...turn({ content: 'Empty', reasoning: { content: '' }, reasoning_content: '' }),
+    ...turn({ content: 'As text', reasoning: 'text' }),
+    ...turn({ content: 'None' }),
+    { content: 'Go on', role: 'user' },
+  ];
+  const QWEN = ['qwen4-max', 'qwen3.6-plus', 'qwen3.10-max', 'kimi-k2.6', 'kimi-k3', 'my-deployment', ' x/Qwen3.7 ', 'qwen3.5-plus', 'qwen3-max', 'qwen-plus', 'qwq-plus', 'qvq-max', 'kimi-k2.5', 'deepseek-v4-pro', 'glm-5.2', 'MiniMax-M2.5'];
+  const GLM = ['glm-5.4', 'glm-5-turbo', 'GLM-4.7-flashx', 'accounts/fireworks/models/glm-5p2', 'my-deployment', 'glm-4.6', 'glm-4.5-air', 'glm-4.6v', 'glm-5v-turbo', 'glm-z1-air', 'glm-6'];
+  const relay = 'https://relay.test/v1';
+  for (const [apiType, models, options] of [
+    ['cerebras', ['zai-glm-4.7', 'gpt-oss-120b', 'gemma-4-31b-it'], {}], ['groq', ['qwen/qwen3.6-27b', 'openai/gpt-oss-120b', 'moonshotai/kimi-k2'], {}],
+    ['mistral', ['mistral-medium-3.5', 'magistral-small', 'my-glm'], {}], ['ollama', ['gpt-oss:20b'], { baseURL: 'http://localhost:11434' }],
+    ['azure', ['DeepSeek-V3', 'o4-mini'], { baseURL: 'https://r.test/models' }], ['cloudflare', ['@cf/openai/gpt-oss-20b'], { baseURLOrAccountID: '0123456789abcdef0123456789abcdef' }],
+    ['qwen', QWEN, { baseURL: relay }], ['bailiancodingplan', QWEN.slice(0, 9), {}],
+    ['zhipu', GLM, { baseURL: relay }], ['zhipu', GLM, { baseURL: 'https://api.fireworks.ai/inference/v1' }], ['glmcodingplan', GLM.slice(0, 7), {}],
+    ['openai', ['gpt-4o', 'kimi-k3', 'glm-5.4'], { baseURL: relay }], ['minimax', ['MiniMax-M3'], { baseURL: relay }], ['xiaomimimo', ['mimo-v2.5-pro'], {}],
+  ] as [string, string[], any][])
+    for (const model of models)
+      for (const preserveThinking of [undefined, true, false])
+        for (const thinking of [undefined, { type: 'enabled' }, { type: 'disabled' }])
+          list({ payload: { messages: history, model, preserveThinking, thinking }, route: { apiType, options, provider: apiType }, env: Object.fromEntries([...VENDOR_ENV.map((name) => [name, null]), ...Object.entries(MODULE_ENV)]) });
+  process.exit(0);
+}
+
+/** The request after the upstream could not load the images of the first one. */
+if (api === 'resends') {
+  const [png, webp, large, none] = ['fcf53cae', 'f596f1b0', '657661af', 'e3b0c442'].map((start) => manifest.find(({ blob }) => blob.startsWith(start))!);
+  const at = (name: string) => `https://files.test/${name}`;
+  const assets = {
+    [at('a.png')]: { source: { blob: png.blob, mimeType: 'image/png' } },
+    [at('b')]: { source: { blob: webp.blob, mimeType: '' } },
+    [at('large.png')]: { sent: large.sent, source: { blob: large.blob, mimeType: 'image/png' } },
+    [at('empty.png')]: { source: { blob: none.blob, mimeType: 'image/png' } },
+    [at('gone.png')]: { gone: true }, 'https://': { gone: true },
+  };
+  const picture = (url: string, more = {}) => ({ image_url: { url, ...more }, type: 'image_url' });
+  const embedded = `data:image/png;base64,${readFileSync(path.join(blobs, png.blob)).toString('base64')}`;
+  const history = [
+    { content: [{ text: 'Look', type: 'text' }, picture(at('a.png'), { detail: 'high' }), picture(at('gone.png')), picture(embedded)], role: 'user' },
+    { content: '', role: 'assistant', tool_calls: [{ function: { arguments: '{}', name: 'draw' }, id: 'call_1', type: 'function' }] },
+    { content: [{ text: 'Drawn', type: 'text' }, picture(at('b'))], name: 'draw', role: 'tool', tool_call_id: 'call_1' },
+    { content: [picture(at('a.png'))], name: 'draw', role: 'tool', tool_call_id: 'orphan' },
+    { content: [picture(at('large.png')), picture(at('empty.png')), picture('https://'), picture('blob:https://files.test/1')], role: 'user' },
+  ];
+  const stories = [history, history.slice(1, 3), [{ content: [picture(embedded)], role: 'user' }], [{ content: at('a.png'), role: 'user' }], [{ content: [picture('HTTPS://files.test/none.png')], role: 'user' }]];
+  const refusals = [
+    `.messages[0].content[1]: Failed to download image from ${at('a.png')}`, 'Unable to download content from the provided URL before the timeout. Try again.',
+    'Refused: send a safe HTTPS URL or a small data:image payload', 'Send a safe HTTPS URL\nor a small data:image payload', 'Invalid image data',
+  ];
+  const relay = 'https://relay.test/v1';
+  for (const [apiType, provider, model, options, more] of [
+    ['openai', 'lobehub', 'gpt-4o', { baseURL: relay }, {}], ['openai', 'openai', 'gpt-5.5', { baseURL: relay }, { apiMode: 'responses' }], ['azureopenai', 'lobehub', 'gpt-4o', { baseURL: 'https://r.openai.azure.com' }, {}],
+    ['deepseek', 'lobehub', 'deepseek-v4-pro', { baseURL: relay }, {}], ['deepseek', 'deepseek', 'deepseek-v4-pro', { baseURL: relay, sdkType: 'anthropic' }, {}], ['chatgpt', 'chatgpt', 'gpt-5.5', {}, {}],
+    ['zhipu', 'zhipu', 'glm-5v-turbo', { baseURL: relay }, {}], ['newapi', 'newapi', 'gpt-4o', { baseURL: relay }, {}], ['groq', 'groq', 'openai/gpt-oss-120b', {}, {}],
+  ] as [string, string, string, any, any][])
+    for (const messages of stories)
+      for (const refusal of refusals)
+        for (const inlined of apiType === 'openai' ? [null, '1'] : [null])
+          // Some channels load the images themselves, and a file that is not there ends that call.
+          if (!inlined || messages !== history)
+            list({
+              assets: { ...assets, 'HTTPS://files.test/none.png': { gone: true } }, options: { sessionId: '00000000-0000-4000-8000-000000000000' }, payload: { messages, model, ...more }, refusal, route: { apiType, options, provider },
+              env: { ...Object.fromEntries(VENDOR_ENV.map((name) => [name, null])), ...MODULE_ENV, LLM_VISION_IMAGE_USE_BASE64: inlined },
+            });
+  process.exit(0);
+}
 /** How a request says that a model must not think, by the model that gets it. */
 if (api === 'efforts') {
   const mapped = { 'gpt-5.5': 'hy3', 'hy3': 'ep-1', 'hy4-flash': 'tencent/hy3', 'my-model': 'HY4-flash' };
   const models = ['hy3', 'hy4-flash', 'Hy3-preview', 'tencent/hy3', 'hy-3', 'deepseek-v4-pro', 'gpt-5.5', 'my-model'];
-  let index = 0;
   for (const [apiType, provider] of [['openai', 'lobehub'], ['hunyuan', 'hunyuan'], ['openrouter', 'openrouter'], ['newapi', 'newapi']])
     for (const model of models)
       for (const modelIdMapping of [undefined, mapped])
@@ -572,7 +653,7 @@ if (api === 'efforts') {
           for (const reasoning_effort of ['none', 'high', undefined]) {
             const payload = { apiMode, messages: [{ content: 'Hello', role: 'user' }], model, reasoning_effort };
             const route = { apiType, options: { baseURL: 'https://relay.test/v1', modelIdMapping }, provider };
-            process.stdout.write(JSON.stringify({ v: 1, name: `efforts-${index}`, op: 'op_synthetic', seq: index++, step: 0, call: 1, kind: 'turn', payload, options: {}, route, assets: {}, env: MODULE_ENV }) + '\n');
+            list({ payload, route });
           }
   process.exit(0);
 }

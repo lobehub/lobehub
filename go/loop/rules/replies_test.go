@@ -89,6 +89,9 @@ func TestReplies(t *testing.T) {
 			used := usageOf(in).AddToolCall(js.AsString(in.Get("toolName")), number(in.Get("executionTime")), in.Get("success") == true, number(in.Get("toolCost")), testNow)
 			return js.Obj("cost", orUndefined(used.Cost), "usage", used.Usage), nil
 		},
+		"compressionUsage": func(in *js.Object) (any, error) {
+			return usageOf(in).AddCompression(number(in.Get("durationMs"))).AddCompression(7).Usage, nil
+		},
 		"resultMetadata": func(in *js.Object) (any, error) {
 			return js.Obj("blocked", IsBlocked(in), "metadata", ResultMetadata(in)), nil
 		},

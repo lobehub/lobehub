@@ -122,6 +122,72 @@ func TestGatewayMovesTheRoute(t *testing.T) {
 	}
 }
 
+// The gateway asks for the images of a request whose vendor cannot download
+// them. That is no other route, so nothing is remembered.
+func TestGatewayAsksForTheImages(t *testing.T) {
+	first, _ := protojson.Marshal(paid("openai", "m", "v1"))
+	second, _ := protojson.Marshal(paid("openai", "m2", "v2"))
+	turnAround := func(out http.ResponseWriter, body string) {
+		out.Header().Set("Loop-Gateway", "route")
+		out.WriteHeader(409)
+		_, _ = io.WriteString(out, body)
+	}
+	images := fmt.Sprintf(`{"route":%s,"inlineImages":true}`, first)
+	for name, test := range map[string]struct {
+		answers func(out http.ResponseWriter, revision string, inline bool)
+		calls   int
+		asked   string
+		fails   bool
+	}{
+		"it works": {func(out http.ResponseWriter, _ string, inline bool) {
+			if inline {
+				greet(out)
+			} else {
+				turnAround(out, images)
+			}
+		}, 2, "host:3210 url, host:3210 inline, host:3210 url, host:3210 inline", false},
+		"the next channel": {func(out http.ResponseWriter, revision string, inline bool) {
+			switch {
+			case revision == "v2":
+				greet(out)
+			case inline:
+				turnAround(out, fmt.Sprintf(`{"route":%s}`, second))
+			default:
+				turnAround(out, images)
+			}
+		}, 1, "host:3210 url, host:3210 inline, host:3210 url", false},
+		"never enough": {func(out http.ResponseWriter, _ string, _ bool) { turnAround(out, images) }, 1, "host:3210 url, host:3210 inline", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			u, w := gated(t, nil)
+			w.answers = func(out http.ResponseWriter, r *http.Request) {
+				if r.URL.Host == "files" {
+					sendsPicture(out)
+					return
+				}
+				body, _ := io.ReadAll(r.Body)
+				test.answers(out, r.Header.Get("Loop-Route-Revision"), strings.Contains(string(body), "base64"))
+			}
+			for range test.calls {
+				completion, err := u.Call(t.Context(), pictured(paid("openai", "m", "v1")), none)
+				if test.fails {
+					refusalOf(t, err)
+				} else if err != nil || completion.Content != "hello" {
+					t.Fatal(completion, err)
+				}
+			}
+			if got := w.asked(); got != test.asked {
+				t.Errorf("asked %s", got)
+			}
+			for _, s := range w.said {
+				if s.host != "files" && s.header.Get("Loop-Llm-Call-Id") != "call_1" {
+					t.Error(s.header)
+				}
+			}
+		})
+	}
+}
+
 func TestGatewayAnswers(t *testing.T) {
 	for _, test := range []struct {
 		name, header, body string
