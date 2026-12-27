@@ -21,6 +21,7 @@ import {
 import { ModelProvider } from 'model-bank/modelProvider';
 
 import {
+  isDropMismatchedThinkingConfigurable,
   isPreserveThinkingAlwaysOn,
   isPreserveThinkingConfigurable,
   resolvePreserveThinkingSetting,
@@ -121,15 +122,18 @@ export const resolveModelExtendParamList = async (
     ? userModelRow.abilities
     : modelCard?.abilities;
 
+  // Only the provider's own facts count: params and abilities of another provider's
+  // card say nothing about this upstream, and the settings show no switch for them.
+  const thinkingFacts = {
+    extendParams: userModelRow?.extendParams ?? modelCard?.extendParams,
+    model,
+    provider,
+    reasoning: abilities?.reasoning === true,
+  };
+
   return {
-    // Only the provider's own facts count: params and abilities of another provider's
-    // card say nothing about this upstream, and the settings show no switch for them.
-    canConfigurePreserveThinking: isPreserveThinkingConfigurable({
-      extendParams: userModelRow?.extendParams ?? modelCard?.extendParams,
-      model,
-      provider,
-      reasoning: abilities?.reasoning === true,
-    }),
+    canConfigureDropMismatchedThinking: isDropMismatchedThinkingConfigurable(thinkingFacts),
+    canConfigurePreserveThinking: isPreserveThinkingConfigurable(thinkingFacts),
     canonicalModelCard,
     modelCard,
     modelExtendParams,
@@ -171,8 +175,8 @@ const resolveTopicReasoningPin = async (
  * `modelOverride` or a stale snapshot must not leak another model's effort)
  * and, in a group topic, when it belongs to the agent that is answering.
  *
- * `preserveThinking` is never pinned: it always comes from the user-level
- * config, so a change reaches topics that already exist.
+ * `preserveThinking` and `dropMismatchedThinking` are never pinned: they always
+ * come from the user-level config, so a change reaches topics that already exist.
  */
 const resolveModelChatConfig = async (
   request: ModelParamsRequest,
@@ -196,9 +200,11 @@ const resolveModelChatConfig = async (
     : undefined;
   if (!pin) return userConfig;
 
-  const preserveThinking = canConfigurePreserveThinking ? userConfig?.preserveThinking : undefined;
+  const { dropMismatchedThinking, preserveThinking } =
+    (canConfigurePreserveThinking && userConfig) || {};
   return {
     ...pickReasoningConfig(pin),
+    ...(dropMismatchedThinking === undefined ? {} : { dropMismatchedThinking }),
     ...(preserveThinking === undefined ? {} : { preserveThinking }),
   };
 };
@@ -320,6 +326,7 @@ export const resolveModelParams = async (
   const chatConfig: LobeAgentChatConfig | undefined = request.agent.chatConfig ?? undefined;
   const extendParamList = await resolveModelExtendParamList(request, providers);
   const {
+    canConfigureDropMismatchedThinking,
     canConfigurePreserveThinking,
     canonicalModelCard,
     modelCard,
@@ -384,6 +391,11 @@ export const resolveModelParams = async (
       ? true
       : chosenPreserveThinking;
   const shouldReplayAssistantReasoning = preserveThinkingForPayload === true;
+  // Only replayed thinking can mismatch; on until the user turns it off.
+  const dropMismatchedThinking =
+    canConfigureDropMismatchedThinking &&
+    shouldReplayAssistantReasoning &&
+    modelChatConfig?.dropMismatchedThinking !== false;
 
   const resolvedModelExtendParams = effectiveChatConfig
     ? applyModelExtendParams({
@@ -399,8 +411,12 @@ export const resolveModelParams = async (
   const enabledSearch =
     searchDecision?.enabledSearch && searchDecision.useModelSearch ? true : undefined;
   const resolvedExtendParams =
-    resolvedModelExtendParams || enabledSearch
-      ? { ...resolvedModelExtendParams, ...(enabledSearch && { enabledSearch }) }
+    resolvedModelExtendParams || enabledSearch || dropMismatchedThinking
+      ? {
+          ...resolvedModelExtendParams,
+          ...(dropMismatchedThinking && { dropMismatchedThinking }),
+          ...(enabledSearch && { enabledSearch }),
+        }
       : undefined;
 
   const cards = providers.listModelCards();

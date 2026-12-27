@@ -17,6 +17,7 @@ import {
   anchorToolsInToolResults,
   readChannelToolResultAnchoring,
 } from '../../toolResultAnchoring';
+import { withAnthropicBeta } from './betaHeaders';
 import {
   initializeAnthropicDiagnostics,
   observeAnthropicStream,
@@ -26,6 +27,7 @@ import {
 import { prepareAnthropicToolChanges } from './inlineToolChanges';
 import { transformMessageToStream } from './nonStreamToStream';
 import { AnthropicStream, type AnthropicStreamOptions } from './stream';
+import { resolveDropMismatchedThinking, THINKING_BINDING_BETA } from './thinkingBinding';
 import { withAcceptedToolUseIds } from './toolUseId';
 
 export const chatViaMessages = async (
@@ -59,7 +61,7 @@ export const chatViaMessages = async (
     { model: payload.model },
     payload.model,
   );
-  const { body: postPayload, headers } = await prepareAnthropicToolChanges(
+  const { body: postPayload, headers: toolChangeHeaders } = await prepareAnthropicToolChanges(
     runtime,
     {
       ...anchored,
@@ -92,6 +94,16 @@ export const chatViaMessages = async (
     isAlwaysThinkingClaudeModel(requestPayload.model)
   ) {
     delete (requestPayload as { thinking?: unknown }).thinking;
+  }
+
+  // After every guard that rewrites `thinking`, so the field and its beta always go together.
+  let headers = toolChangeHeaders;
+  const droppingThinking = payload.dropMismatchedThinking
+    ? resolveDropMismatchedThinking(requestPayload.thinking)
+    : undefined;
+  if (droppingThinking) {
+    (requestPayload as { thinking?: unknown }).thinking = droppingThinking;
+    headers = withAnthropicBeta(THINKING_BINDING_BETA, headers, runtime._options.defaultHeaders);
   }
 
   const shouldDebugChatCompletion = factory.debug?.chatCompletion?.() ?? false;
