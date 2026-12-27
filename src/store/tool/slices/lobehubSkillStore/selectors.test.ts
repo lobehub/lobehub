@@ -34,8 +34,8 @@ describe('lobehubSkillStoreSelectors', () => {
             tools: [{ inputSchema: { properties: {}, type: 'object' }, name: 'run' }],
           },
         ],
-      }) as unknown as ToolStoreState;
-    const required = (s: ToolStoreState) =>
+      }) as unknown as ToolStore;
+    const required = (s: ToolStore) =>
       lobehubSkillStoreSelectors.lobehubSkillAsLobeTools(s)[0].manifest.api[0].parameters.required;
     expect(required(state('a'))).toBeUndefined();
     expect(required(state('a', 'b'))).toEqual(['link_id']);
