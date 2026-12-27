@@ -16,6 +16,7 @@ import {
   wsCompatProcedure,
 } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { AgentModel } from '@/database/models/agent';
+import type { DecryptedConnector } from '@/database/models/connector';
 import {
   EvalConnectorUpdateError,
   withoutEvalConnectorMarker,
@@ -76,6 +77,7 @@ import {
 } from '../_helpers/connectorManagePolicy';
 import { resolveDefaultPermission } from '../_helpers/connectorToolPermission';
 import { resolveVisibilityChange, resolveWriteVisibility } from '../_helpers/connectorVisibility';
+import { resolveReAddedOAuthClient } from '../_helpers/reAddedOAuthClient';
 import { upsertConnectorEntry } from '../_helpers/upsertConnectorEntry';
 import { connectorAccountProcedures } from './accounts';
 import { connectorAgentScopeRouter } from './agentScope';
@@ -493,13 +495,12 @@ const connectorCoreRouter = router({
     // not be fetched yet), and rollback-on-sync-failure must never delete a
     // connector the user already had.
     // Nothing when the row is gone by its update (see the retry below).
-    const reAdd = async (existing: {
-      agentId: string | null;
-      id: string;
-      metadata?: Record<string, unknown> | null;
-      userId: string;
-      visibility: ConnectorVisibility;
-    }) => {
+    const reAdd = async (
+      existing: Pick<
+        DecryptedConnector,
+        'agentId' | 'id' | 'mcpServerUrl' | 'metadata' | 'oidcConfig' | 'userId' | 'visibility'
+      >,
+    ) => {
       await assertWritable(existing);
       // The row keeps its server-owned metadata (its Composio account, its
       // mount): the client never authors it, and dropping the account here
@@ -507,8 +508,17 @@ const connectorCoreRouter = router({
       // publishes a private connection to the workspace again.
       const metadata =
         withServerOwnedMetadata(row.metadata ?? {}, existing.metadata) ?? row.metadata;
+      // Signing in again to the same server refreshes one account; the
+      // connector's other accounts, and the client that issued their tokens, stay.
+      // The status still resets: a marketplace row must not run its old tools
+      // until the install syncs the new ones (`isMarketplaceInstallRunnable`).
+      const oidcConfig = resolveReAddedOAuthClient(existing, row);
+      const keepsAccounts =
+        !!oidcConfig && (await ctx.connectorLinkModel.listByConnectorIds([existing.id])).length > 0;
+      const { credentials, ...rest } = row;
       const updated = await ctx.connectorModel.update(existing.id, {
-        ...row,
+        ...rest,
+        ...(keepsAccounts ? { oidcConfig } : { credentials }),
         metadata: metadata && Object.keys(metadata).length > 0 ? metadata : null,
       });
       return updated ? { id: existing.id, isNew: false } : undefined;
