@@ -2,7 +2,7 @@
 
 import { CHARACTER_SHEET_PAPER_COLOR } from '@lobechat/prompts';
 import { agentDisplayName } from '@lobechat/types';
-import { Button, DropdownMenu, Flexbox, Image, Spin } from '@lobehub/ui';
+import { ActionIcon, Button, DropdownMenu, Flexbox, Image, Spin } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { MoreHorizontal, Share2Icon, Trash2, UploadIcon, WandSparkles } from 'lucide-react';
@@ -16,6 +16,7 @@ import AgentSpeaking from '@/features/AgentSetting/AgentSpeaking';
 import NavHeader from '@/features/NavHeader';
 import WideScreenContainer from '@/features/WideScreenContainer';
 import { isCharacterTextIncomplete } from '@/services/artworkGeneration/characterCardText';
+import { useHeaderActionSize } from '@/styles/density';
 
 import { sheetSize } from './layout.stylex';
 import { sheetMarker } from './markers.stylex';
@@ -29,11 +30,11 @@ import { useCharacterCard } from './useCharacterCard';
 const ON_PAPER = { background: 'rgb(34 38 42 / 78%)', color: '#fff' };
 /** Same for the icons of the header, which read their colours from the theme. */
 const TOOLBAR_ON_PAPER = {
+  '--lobe-color-fill-secondary': 'rgb(34 38 42 / 8%)',
   '--lobe-color-text': '#22262a',
   '--lobe-color-text-secondary': '#4d5a5c',
   '--lobe-color-text-tertiary': '#4d5a5c',
 } as CSSProperties;
-const SHARE_ON_PAPER = { background: 'rgb(34 38 42 / 8%)', color: '#22262a' };
 
 const styles = stylex.create({
   actions: {
@@ -79,6 +80,7 @@ const AgentCharacterCard = memo(() => {
   const { t } = useTranslation(['setting', 'common']);
   const card = useCharacterCard();
   const { meta, profile, readOnly } = card;
+  const actionSize = useHeaderActionSize(true);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const sheet = card.generating ? undefined : profile?.characterSheet;
@@ -211,15 +213,13 @@ const AgentCharacterCard = memo(() => {
             style={sheet ? TOOLBAR_ON_PAPER : undefined}
             right={
               sheet ? (
-                <Button
+                <ActionIcon
+                  aria-label={t('characterCard.share.title')}
                   icon={Share2Icon}
-                  size={'small'}
-                  style={SHARE_ON_PAPER}
-                  variant={'secondary'}
+                  size={actionSize}
+                  title={t('characterCard.share.title')}
                   onClick={() => openCharacterCardShare({ meta, paperColor, profile, sheet })}
-                >
-                  {t('share', { ns: 'common' })}
-                </Button>
+                />
               ) : undefined
             }
           />
