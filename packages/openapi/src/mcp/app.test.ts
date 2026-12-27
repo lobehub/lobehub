@@ -107,6 +107,7 @@ vi.mock('@/server/services/document', () => ({
 
 const { getTestDB } = await import('@/database/core/getTestDB');
 const {
+  agentOperations,
   agents,
   apiKeys,
   files,
@@ -584,6 +585,64 @@ describe('/mcp tools', () => {
     const refused = await callJson(client, 'get_topic', { topicId: strangerTopicId });
     expect(refused.isError).toBe(true);
     expect(errorText(refused)).toMatch(/^40[34]/);
+  });
+
+  it('narrows topics to an agent and to a status, and says which are pinned', async () => {
+    const topic = (id: string, values: Partial<typeof topics.$inferInsert> = {}) => ({
+      agentId,
+      id,
+      title: id,
+      userId: OWNER,
+      ...values,
+    });
+    await serverDB.insert(topics).values([
+      topic('tpc_running', { favorite: true, status: 'running' }),
+      // A run the server started: the persisted status stays `active`.
+      topic('tpc_server_run', {
+        metadata: { runningOperation: { assistantMessageId: 'msg', operationId: 'op_live' } },
+        status: 'active',
+      }),
+      topic('tpc_waiting', { status: 'waitingForHuman' }),
+      topic('tpc_no_status'),
+    ]);
+    await serverDB.insert(agentOperations).values({
+      id: 'op_live',
+      startedAt: new Date(),
+      status: 'running',
+      topicId: 'tpc_server_run',
+      userId: OWNER,
+    });
+    const client = await connect(KEYS.chatOnly);
+    const search = async (args: Record<string, unknown>) => {
+      const { data } = await callJson(client, 'search_topics', { agentId, ...args });
+      return { ids: data.topics.map(({ id }: any) => id).sort(), ...data };
+    };
+
+    const all = await search({});
+    expect(all.total).toBe(4);
+    expect(all.topics[0]).toMatchObject({ favorite: true, id: 'tpc_running', status: 'running' });
+    expect(Object.fromEntries(all.topics.map(({ id, status }: any) => [id, status]))).toEqual({
+      tpc_no_status: 'active',
+      tpc_running: 'running',
+      tpc_server_run: 'running',
+      tpc_waiting: 'waitingForHuman',
+    });
+
+    const running = await search({ statuses: ['running'] });
+    expect(running).toMatchObject({ ids: ['tpc_running', 'tpc_server_run'], total: 2 });
+    const idle = await search({ statuses: ['active'] });
+    expect(idle).toMatchObject({ ids: ['tpc_no_status'], total: 1 });
+    const several = await search({ statuses: ['running', 'waitingForHuman'] });
+    expect(several.total).toBe(3);
+
+    const read = await callJson(client, 'get_topic', { topicId: 'tpc_server_run' });
+    expect(read.data.topic).toMatchObject({ favorite: false, status: 'running' });
+
+    const unknown = await client.callTool({
+      arguments: { statuses: ['paused'] },
+      name: 'search_topics',
+    });
+    expect(unknown.isError).toBe(true);
   });
 
   it('rejects invalid arguments', async () => {
