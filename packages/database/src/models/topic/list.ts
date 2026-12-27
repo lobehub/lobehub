@@ -240,6 +240,7 @@ export const query = async (
     const childWhere = and(
       ctx.ownership(),
       ctx.notShareVisitor(),
+      ctx.visibleParents(),
       notChannelTopic(),
       childOfCondition(openedByTopicId),
       agentId ? eq(topics.agentId, agentId) : undefined,
@@ -310,6 +311,7 @@ export const query = async (
     const whereCondition = and(
       ctx.ownership(),
       ctx.notShareVisitor(),
+      ctx.visibleParents(),
       notChannelTopic(),
       eq(topics.groupId, groupId),
       includeTriggerCondition,
@@ -396,7 +398,12 @@ export const query = async (
         : undefined,
     );
 
-    const ownTopics = and(ctx.ownership(), ctx.notShareVisitor(), notChannelTopic());
+    const ownTopics = and(
+      ctx.ownership(),
+      ctx.notShareVisitor(),
+      ctx.visibleParents(),
+      notChannelTopic(),
+    );
     const agentWhere = and(
       includeChannelTopics ? or(ownTopics, readableChannelTopic(ctx)) : ownTopics,
       agentCondition,
@@ -478,6 +485,7 @@ export const query = async (
   const whereCondition = and(
     ctx.ownership(),
     ctx.notShareVisitor(),
+    ctx.visibleParents(),
     notChannelTopic(),
     ctx.matchContainer(containerId),
     includeTriggerCondition,
@@ -602,6 +610,9 @@ export const queryTopics = async (
   const where = and(
     ctx.ownership(),
     ctx.notShareVisitor(),
+    // Also covers what the parent check below cannot see: a virtual member of a private group,
+    // and a legacy topic linked to its agent only through a session.
+    ctx.visibleParents(),
     notChannelTopic(),
     visibleParentWhere,
     statuses && statuses.length > 0

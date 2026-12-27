@@ -82,36 +82,30 @@ interface Viewer {
 }
 
 /**
- * The column an agent check reads the agent id from. It is an identifier spliced into `sql.raw`,
- * not a value that could be bound, so only these fixed references are accepted.
+ * The ids of other members' private agents of this workspace. Unlike the guard, which skips a
+ * trashed parent, a trashed private parent still hides its topics: hiding more never fails the
+ * list, and trashing must not expose a private conversation. The inner tables of these helpers
+ * are aliased so the outer query's own `agents` / `chat_groups` joins cannot capture their
+ * columns, for the same reason as {@link hasLiveParentTopic}.
  */
-type AgentIdColumn = '"agents"."id"' | '"ses_link"."agent_id"' | '"topics"."agent_id"';
+const othersPrivateAgentIds = (viewer: Viewer) =>
+  sql`SELECT "pa_agent"."id" FROM "agents" "pa_agent" WHERE "pa_agent"."workspace_id" = ${viewer.workspaceId} AND "pa_agent"."visibility" = 'private' AND "pa_agent"."user_id" <> ${viewer.userId}`;
+
+/** The ids of other members' private groups of this workspace. */
+const othersPrivateGroupIds = (viewer: Viewer) =>
+  sql`SELECT "pg_group"."id" FROM "chat_groups" "pg_group" WHERE "pg_group"."workspace_id" = ${viewer.workspaceId} AND "pg_group"."visibility" = 'private' AND "pg_group"."user_id" <> ${viewer.userId}`;
 
 /**
- * Someone else's private agent `agentId` in this workspace. Unlike
- * the guard, which skips a trashed parent, a trashed private parent still hides its topics:
- * hiding more never fails the list, and trashing must not expose a private conversation. The
- * inner tables of these helpers are aliased so the outer query's own `agents` / `chat_groups`
- * joins cannot capture their columns, for the same reason as {@link hasLiveParentTopic}.
- */
-const othersPrivateAgent = (agentId: AgentIdColumn, viewer: Viewer) =>
-  sql`EXISTS (SELECT 1 FROM ${sql.raw(`"agents" "pa_agent" WHERE "pa_agent"."id" = ${agentId} AND "pa_agent"."workspace_id"`)} = ${viewer.workspaceId} AND ${sql.raw(`"pa_agent"."visibility" = 'private' AND "pa_agent"."user_id"`)} <> ${viewer.userId})`;
-
-/** Someone else's private group that owns the topic directly. */
-const othersPrivateGroup = (viewer: Viewer) =>
-  sql`EXISTS (SELECT 1 FROM ${sql.raw(`"chat_groups" "pg_group" WHERE "pg_group"."id" = "topics"."group_id" AND "pg_group"."workspace_id"`)} = ${viewer.workspaceId} AND ${sql.raw(`"pg_group"."visibility" = 'private' AND "pg_group"."user_id"`)} <> ${viewer.userId})`;
-
-/**
- * Someone else's private group that `agentId` belongs to as a live virtual (group-owned) member,
- * as `getWorkspaceAgentParentGroupIds` reads it for the guard. A group made private keeps its
+ * The live virtual (group-owned) members of other members' private groups, as
+ * `getWorkspaceAgentParentGroupIds` reads them for the guard. A group made private keeps its
  * virtual members public and their topics carry no `group_id`, yet the guard still follows them.
  */
-const othersPrivateVirtualParentGroup = (agentId: AgentIdColumn, viewer: Viewer) =>
-  sql`EXISTS (SELECT 1 FROM ${sql.raw(`"chat_groups_agents" "vpg_link" JOIN "agents" "vpg_agent" ON "vpg_agent"."id" = "vpg_link"."agent_id" JOIN "chat_groups" "vpg_group" ON "vpg_group"."id" = "vpg_link"."chat_group_id" WHERE "vpg_link"."agent_id" = ${agentId} AND "vpg_link"."workspace_id"`)} = ${viewer.workspaceId} AND ${sql.raw('"vpg_agent"."virtual" = true AND "vpg_agent"."is_deleted" IS NOT TRUE AND "vpg_group"."workspace_id"')} = ${viewer.workspaceId} AND ${sql.raw(`"vpg_group"."visibility" = 'private' AND "vpg_group"."user_id"`)} <> ${viewer.userId})`;
+const othersPrivateGroupVirtualAgentIds = (viewer: Viewer) =>
+  sql`SELECT "vpg_link"."agent_id" FROM "chat_groups_agents" "vpg_link" JOIN "agents" "vpg_agent" ON "vpg_agent"."id" = "vpg_link"."agent_id" JOIN "chat_groups" "vpg_group" ON "vpg_group"."id" = "vpg_link"."chat_group_id" WHERE "vpg_link"."workspace_id" = ${viewer.workspaceId} AND "vpg_agent"."virtual" = true AND "vpg_agent"."is_deleted" IS NOT TRUE AND "vpg_group"."workspace_id" = ${viewer.workspaceId} AND "vpg_group"."visibility" = 'private' AND "vpg_group"."user_id" <> ${viewer.userId}`;
 
-/** An agent the guard checks for the topic that the viewer cannot see: itself or its group. */
-const hidesTopic = (agentId: AgentIdColumn, viewer: Viewer) =>
-  sql`(${othersPrivateAgent(agentId, viewer)} OR ${othersPrivateVirtualParentGroup(agentId, viewer)})`;
+/** The agents the guard refuses the viewer: private themselves, or through their group. */
+const hiddenAgentIds = (viewer: Viewer) =>
+  sql`${othersPrivateAgentIds(viewer)} UNION ALL ${othersPrivateGroupVirtualAgentIds(viewer)}`;
 
 /**
  * Keep a workspace agent row (an unaliased `agents` in the outer query) unless it is a live
@@ -122,7 +116,7 @@ const hidesTopic = (agentId: AgentIdColumn, viewer: Viewer) =>
 export const agentParentsVisibleTo = (scope: { userId: string; workspaceId?: string | null }) => {
   const workspaceId = normalizeWorkspaceId(scope.workspaceId);
   if (!workspaceId) return undefined;
-  return sql`NOT ${othersPrivateVirtualParentGroup('"agents"."id"', { userId: scope.userId, workspaceId })}`;
+  return sql`"agents"."id" NOT IN (${othersPrivateGroupVirtualAgentIds({ userId: scope.userId, workspaceId })})`;
 };
 
 /**
@@ -136,11 +130,17 @@ export const agentParentsVisibleTo = (scope: { userId: string; workspaceId?: str
  * a virtual member of. A legacy topic with neither agent nor group resolves its agents through
  * `agents_to_sessions`, as the guard does. The guard's role checks stay with the guard. Personal
  * scope has no visibility, so it returns `undefined` there.
+ *
+ * The hidden ids are sets that do not depend on the topic row, so Postgres reads each once and
+ * probes it per topic. An `EXISTS` correlated to the row costs a list of a whole workspace about
+ * a second at 30,000 topics.
  */
 export const topicParentsVisibleTo = (scope: { userId: string; workspaceId?: string | null }) => {
   const workspaceId = normalizeWorkspaceId(scope.workspaceId);
   if (!workspaceId) return undefined;
   const viewer = { userId: scope.userId, workspaceId };
-  const sessionAgentHides = sql`EXISTS (SELECT 1 FROM ${sql.raw('"agents_to_sessions" "ses_link" WHERE "topics"."agent_id" IS NULL AND "topics"."group_id" IS NULL AND "ses_link"."session_id" = "topics"."session_id"')} AND ${hidesTopic('"ses_link"."agent_id"', viewer)})`;
-  return sql`(${sql.raw('"topics"."visibility"')} IS NOT NULL OR (NOT ${othersPrivateGroup(viewer)} AND NOT ${hidesTopic('"topics"."agent_id"', viewer)} AND NOT ${sessionAgentHides}))`;
+  const groupVisible = sql`("topics"."group_id" IS NULL OR "topics"."group_id" NOT IN (${othersPrivateGroupIds(viewer)}))`;
+  const agentVisible = sql`("topics"."agent_id" IS NULL OR "topics"."agent_id" NOT IN (${hiddenAgentIds(viewer)}))`;
+  const sessionAgentsVisible = sql`("topics"."agent_id" IS NOT NULL OR "topics"."group_id" IS NOT NULL OR "topics"."session_id" IS NULL OR "topics"."session_id" NOT IN (SELECT "ses_link"."session_id" FROM "agents_to_sessions" "ses_link" WHERE "ses_link"."agent_id" IN (${hiddenAgentIds(viewer)})))`;
+  return sql`("topics"."visibility" IS NOT NULL OR (${groupVisible} AND ${agentVisible} AND ${sessionAgentsVisible}))`;
 };

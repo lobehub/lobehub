@@ -4,6 +4,7 @@ import { createTimingHelpers } from '@lobechat/utils';
 import { MessageModel } from '@/database/models/message';
 import { TopicModel } from '@/database/models/topic';
 import type { WorkTypeOptIn } from '@/database/models/work/registry';
+import { redactTopicMetadata } from '@/server/routers/lambda/_helpers/topicMetadataAccess';
 import { FileService } from '@/server/services/file';
 import { withChannelRuns } from '@/server/services/topicChannelRun';
 
@@ -87,6 +88,11 @@ export class AiChatService {
             timingContext,
             'lambda.aiChat.messagesAndTopics.topicModel.query',
             async () => {
+              const viewer = {
+                db: this.serverDB,
+                userId: this.userId,
+                workspaceId: this.workspaceId,
+              };
               const page = await this.topicModel.query({
                 agentId: params.agentId,
                 groupId: params.groupId,
@@ -96,11 +102,7 @@ export class AiChatService {
               });
               return {
                 ...page,
-                items: await withChannelRuns(page.items, {
-                  db: this.serverDB,
-                  userId: this.userId,
-                  workspaceId: this.workspaceId,
-                }),
+                items: await withChannelRuns(await redactTopicMetadata(viewer, page.items), viewer),
               };
             },
             { hasAgentId: !!params.agentId, hasGroupId: !!params.groupId },
