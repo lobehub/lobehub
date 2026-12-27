@@ -9,6 +9,8 @@ import { HTTPException } from 'hono/http-exception';
 
 import type { HeteroOperationJwtClaims } from '@/libs/trpc/utils/internalJwt';
 
+import { ModelGatewayController } from '../controllers/model-gateway.controller';
+import { requireAuth } from '../middleware/auth';
 import { requireHeteroModelInvocation } from '../middleware/hetero-operation-auth';
 import {
   describeRelayFailure,
@@ -17,8 +19,27 @@ import {
   normalizeResponsesRequest,
   SERVER_DEFAULT_MODEL_ALIAS,
 } from '../services/heterogeneous-direct.service';
+import { chatCompletionDoc, openAIModelDoc, openAIModelListDoc } from './model-gateway.docs';
+import { requireGatewayInvoke, requireGatewayList } from './model-gateway.middleware';
 
+/**
+ * OpenAI-compatible base URL: `/api/v1/openai/v1`. `chat/completions` and
+ * `models` take a LobeHub API key (or OAuth token) and reach the caller's own
+ * enabled chat models as `<provider>/<model>`. `responses` is the
+ * heterogeneous-agent relay, which only accepts an operation token.
+ */
 const app = new Hono();
+
+app.get('/v1/models', openAIModelListDoc, requireAuth, requireGatewayList, (c) =>
+  new ModelGatewayController().listOpenAIModels(c),
+);
+// Model ids contain `/` (`<provider>/<model>`), so the id is the rest of the path.
+app.get('/v1/models/:id{.+}', openAIModelDoc, requireAuth, requireGatewayList, (c) =>
+  new ModelGatewayController().getOpenAIModel(c),
+);
+app.post('/v1/chat/completions', chatCompletionDoc, requireAuth, requireGatewayInvoke, (c) =>
+  new ModelGatewayController().chatCompletions(c),
+);
 
 app.post('/v1/responses', requireHeteroModelInvocation('openai-responses'), async (c) => {
   const request = await c.req.json().catch(() => null);

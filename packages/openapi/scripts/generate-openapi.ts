@@ -28,16 +28,16 @@ const SPEC_PATH = path.join(PKG_ROOT, 'openapi.yml');
 const HTTP_METHODS = new Set(['DELETE', 'GET', 'PATCH', 'POST', 'PUT']);
 
 // Real endpoints deliberately kept out of the API surface described by the
-// spec: the documentation routes themselves, plus the heterogeneous-agent
-// relays. The relays speak the Anthropic/OpenAI wire formats and are gated by
+// spec: the documentation routes themselves, plus the OpenAI Responses relay
+// for heterogeneous agents. It speaks OpenAI's wire format and is gated by
 // `requireHeteroModelInvocation` (operation JWT), so no API key holder can
-// call them and their schemas belong to the upstream vendors, not LobeHub.
+// call it. (`POST /anthropic/v1/messages` serves API keys as well, so it is
+// documented as the Anthropic-compatible endpoint.)
 const SPEC_EXEMPT = new Set([
   'GET /api/v1/docs',
   'GET /api/v1/openapi.json',
   'GET /api/v1/llms.txt',
   'GET /api/v1/llms-full.txt',
-  'POST /api/v1/anthropic/v1/messages',
   'POST /api/v1/openai/v1/responses',
 ]);
 
@@ -50,7 +50,8 @@ const spec = await buildSpecDocument(honoApp);
 const paths = (spec.paths ?? {}) as Record<string, Record<string, unknown>>;
 
 // ---------- Parity check: every registered route must be in the spec ----------
-const normalize = (routePath: string) => routePath.replaceAll(/:([^/]+)/g, '{$1}');
+// `:id{.+}` (a regex-constrained param) is documented as `{id}`.
+const normalize = (routePath: string) => routePath.replaceAll(/:([^/{]+)(?:\{[^/]*\})?/g, '{$1}');
 
 const registered = new Set(
   honoApp.routes

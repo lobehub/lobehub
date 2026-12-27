@@ -4,12 +4,14 @@ import {
   isServerDefaultHeterogeneousModel,
 } from '@lobechat/types';
 import { isRecord } from '@lobechat/utils/object';
-import type { Context } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 
 import type { HeteroOperationJwtClaims } from '@/libs/trpc/utils/internalJwt';
 
+import { ModelGatewayController } from '../controllers/model-gateway.controller';
+import { requireAuth } from '../middleware/auth';
 import { requireHeteroModelInvocation } from '../middleware/hetero-operation-auth';
 import {
   describeRelayFailure,
@@ -18,10 +20,23 @@ import {
   normalizeAnthropicRequest,
   SERVER_DEFAULT_MODEL_ALIAS,
 } from '../services/heterogeneous-direct.service';
+import {
+  anthropicMessageDoc,
+  anthropicModelDoc,
+  anthropicModelListDoc,
+} from './model-gateway.docs';
+import { requireGatewayInvoke, requireGatewayList } from './model-gateway.middleware';
 
+/**
+ * Anthropic-compatible base URL: `/api/v1/anthropic`. `/v1/messages` serves
+ * two callers: a LobeHub API key or OAuth token reaches the caller's own
+ * enabled chat models (`<provider>/<model>`); anything else is the
+ * heterogeneous-agent relay's operation token.
+ */
 const app = new Hono();
 
-app.post('/v1/messages', requireHeteroModelInvocation('anthropic-messages'), async (c) => {
+/** The relay for server-default heterogeneous agents (Claude Code / Kimi Code runs). */
+const relayMessages = async (c: Context) => {
   const request = await c.req.json().catch(() => null);
   if (!isRecord(request)) throw new HTTPException(400, { message: 'Invalid JSON request' });
   const context = c as Context;
@@ -73,6 +88,44 @@ app.post('/v1/messages', requireHeteroModelInvocation('anthropic-messages'), asy
   return new Response(encodeAnthropicStream(body, requestModel), {
     headers: { 'Cache-Control': 'no-cache', 'Content-Type': 'text/event-stream' },
   });
-});
+};
+
+/** Run a middleware chain and its handler inside one route, as Hono would. */
+const runChain = async (
+  c: Context,
+  middleware: MiddlewareHandler[],
+  handler: (c: Context) => Promise<Response>,
+) => {
+  let response: Response | undefined;
+  const step = async (index: number): Promise<void> => {
+    if (index === middleware.length) {
+      response = await handler(c);
+      return;
+    }
+    const early = await middleware[index](c, () => step(index + 1));
+    if (early instanceof Response) response = early;
+  };
+  await step(0);
+  return response ?? c.res;
+};
+
+const relayChain = [requireHeteroModelInvocation('anthropic-messages')];
+const gatewayChain = [requireAuth, requireGatewayInvoke];
+
+app.post('/v1/messages', anthropicMessageDoc, (c) =>
+  // `userAuthMiddleware` only identifies LobeHub API keys and OAuth tokens;
+  // operation tokens never authenticate there and stay with the relay.
+  (c as Context).get('userId')
+    ? runChain(c, gatewayChain, (ctx) => new ModelGatewayController().anthropicMessages(ctx))
+    : runChain(c, relayChain, relayMessages),
+);
+
+app.get('/v1/models', anthropicModelListDoc, requireAuth, requireGatewayList, (c) =>
+  new ModelGatewayController().listAnthropicModels(c),
+);
+// Model ids contain `/` (`<provider>/<model>`), so the id is the rest of the path.
+app.get('/v1/models/:id{.+}', anthropicModelDoc, requireAuth, requireGatewayList, (c) =>
+  new ModelGatewayController().getAnthropicModel(c),
+);
 
 export default app;
