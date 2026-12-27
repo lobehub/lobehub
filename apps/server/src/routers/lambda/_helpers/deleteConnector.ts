@@ -5,7 +5,7 @@ import type { ConnectorModel, DecryptedConnector } from '@/database/models/conne
 import { ConnectorLinkNotFoundError } from '@/database/models/connectorLink';
 import type { PluginModel } from '@/database/models/plugin';
 import type { LobeChatDatabase } from '@/database/type';
-import { listComposioAccountIds } from '@/database/utils/composioAccounts';
+import { listComposioAccountIds, listComposioAccounts } from '@/database/utils/composioAccounts';
 import { deleteRemoteComposioAccounts } from '@/server/services/composio/accounts';
 import { removeByConnector } from '@/server/services/inboundWebhook/lifecycle';
 
@@ -140,5 +140,24 @@ export const removeComposioAccount = async (
     }
     // Another account connected in between keeps the connector: remove just this one
     if (await deleteConnectorEntirely(ctx, target, connectedAccountId)) return;
+  }
+};
+
+/**
+ * {@link removeComposioAccount} for the account the user sees as `linkId`.
+ * Signing it in again meanwhile gives it another Composio account and keeps its
+ * link: remove whichever it has until the link is gone.
+ */
+export const removeComposioLink = async (
+  ctx: DeleteConnectorCtx,
+  connectorId: string,
+  linkId: string,
+): Promise<void> => {
+  for (;;) {
+    const connector = await ctx.connectorModel.findById(connectorId);
+    const account =
+      connector && listComposioAccounts(connector).find((item) => item.linkId === linkId);
+    if (!connector || !account) return;
+    await removeComposioAccount(ctx, connector, account.connectedAccountId);
   }
 };
