@@ -11,7 +11,7 @@ const FailedPage = () => {
   const { t } = useTranslation('oauth');
   const [searchParams] = useSearchParams();
 
-  const reason = searchParams.get('reason');
+  const reason = searchParams.get('reason') ?? searchParams.get('error');
   const errorMessage = searchParams.get('errorMessage');
 
   return (

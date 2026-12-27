@@ -1,4 +1,7 @@
-import { LOBEHUB_SKILL_ACCOUNT_SUCCESS_MESSAGE } from '@/const/skillConnection';
+import {
+  LOBEHUB_SKILL_ACCOUNT_FAILURE_MESSAGE,
+  LOBEHUB_SKILL_ACCOUNT_SUCCESS_MESSAGE,
+} from '@/const/skillConnection';
 
 import { ConnectorOAuthError } from './connectorOAuth';
 
@@ -34,10 +37,12 @@ export const waitForSkillAccount = async <T>(
   // The desktop shell hands it to the system browser
   else window.open(authorizeUrl, '_blank');
 
+  let failed = false;
   let wake: (() => void) | undefined;
   const onMessage = (event: MessageEvent) => {
     if (event.origin !== window.location.origin || event.source !== popup) return;
-    if (event.data?.type === LOBEHUB_SKILL_ACCOUNT_SUCCESS_MESSAGE) wake?.();
+    failed ||= event.data?.type === LOBEHUB_SKILL_ACCOUNT_FAILURE_MESSAGE;
+    if (failed || event.data?.type === LOBEHUB_SKILL_ACCOUNT_SUCCESS_MESSAGE) wake?.();
   };
   window.addEventListener('message', onMessage);
 
@@ -50,6 +55,7 @@ export const waitForSkillAccount = async <T>(
         wake = resolve;
         setTimeout(resolve, POLL_INTERVAL_MS);
       });
+      if (failed) throw new ConnectorOAuthError('failed');
       const found = await check();
       if (found !== undefined) return found;
 
@@ -57,7 +63,9 @@ export const waitForSkillAccount = async <T>(
       if (now - startedAt > TIMEOUT_MS) throw new ConnectorOAuthError('timeout');
       if ((popup && !popup.closed) || !document.hasFocus()) backSince = undefined;
       else if (backSince === undefined) backSince = now;
-      else if (now - backSince >= grace) throw new ConnectorOAuthError('dismissed');
+      else if (now - backSince >= grace)
+        // Whoever closed the window knows; the system browser tells nothing
+        throw new ConnectorOAuthError(popup ? 'dismissed' : 'failed');
     }
   } finally {
     window.removeEventListener('message', onMessage);

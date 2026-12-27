@@ -95,7 +95,7 @@ describe('callSkillTool', () => {
       tool: 'run',
       topicId: 't',
     });
-    expect(request).toHaveBeenCalledWith('/connect/connections?all=true', { signal: undefined });
+    expect(request).toHaveBeenCalledWith('/connect/connections?all=true', { signal: expect.any(AbortSignal) });
     expect(callTool).toHaveBeenCalledWith('github', {
       args: { q: 1 },
       connectionId: 12,
@@ -144,6 +144,7 @@ describe('callSkillTool', () => {
 
   it('needs no lookup when the tools offered no choice', async () => {
     const { callTool, request, sdk } = market();
+    await callSkillTool(sdk, 'github', { args: { q: 1 }, offeredAccounts: false, tool: 'run' });
     await callSkillTool(sdk, 'github', { args: { q: 1 }, manifest: {}, tool: 'run' });
     expect(request).not.toHaveBeenCalled();
     expect(callTool).toHaveBeenCalledWith('github', {

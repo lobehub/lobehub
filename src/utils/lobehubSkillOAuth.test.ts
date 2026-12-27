@@ -86,6 +86,30 @@ describe('waitForSkillAccount', () => {
     expect(result.error.reason).toBe('timeout');
   });
 
+  it('reports a sign-in the provider or Market refused', async () => {
+    const popup = openPopup();
+    const check = vi.fn();
+    const result = settled(waitForSkillAccount(popup, 'https://market', check));
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: { type: 'LOBEHUB_SKILL_ACCOUNT_AUTH_FAILURE' },
+        origin: window.location.origin,
+        source: popup,
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(result.error.reason).toBe('failed');
+    expect(check).not.toHaveBeenCalled();
+  });
+
+  it('says so when nothing came of the system browser', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    hasFocus.mockReturnValue(true);
+    const result = settled(waitForSkillAccount(undefined, 'https://market', async () => undefined));
+    await vi.advanceTimersByTimeAsync(34_000);
+    expect(result.error.reason).toBe('failed');
+  });
+
   it('reports a blocked window', async () => {
     await expect(waitForSkillAccount(null, 'x', async () => 1)).rejects.toMatchObject({
       reason: 'blocked',

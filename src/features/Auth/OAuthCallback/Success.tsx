@@ -7,33 +7,44 @@ import { useSearchParams } from 'react-router';
 
 import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import {
+  LOBEHUB_SKILL_ACCOUNT_FAILURE_MESSAGE,
   LOBEHUB_SKILL_ACCOUNT_SUCCESS_MESSAGE,
   LOBEHUB_SKILL_AUTH_SUCCESS_MESSAGE,
 } from '@/const/skillConnection';
 
 import { resultStyles } from '../resultStyles';
+import FailedPage from './Error';
 
 const SuccessPage = memo(() => {
   const { t } = useTranslation('oauth');
   const [searchParams] = useSearchParams();
   const [countdown, setCountdown] = useState(3);
+  // Market returns here either way, and says how it went
+  const failed = searchParams.get('oauth') === 'error';
 
   useEffect(() => {
     // Check if this is a LobeHub Skill OAuth callback
     const provider = searchParams.get('provider');
 
     if (provider && window.opener) {
-      // Notify parent window about successful OAuth
+      const accountMessage = failed
+        ? LOBEHUB_SKILL_ACCOUNT_FAILURE_MESSAGE
+        : LOBEHUB_SKILL_ACCOUNT_SUCCESS_MESSAGE;
+      // Notify parent window that the OAuth ended; a first connection reads the
+      // provider's status then, whichever way it went
       window.opener.postMessage(
         {
           provider,
           type:
             searchParams.get('flow') === 'account'
-              ? LOBEHUB_SKILL_ACCOUNT_SUCCESS_MESSAGE
+              ? accountMessage
               : LOBEHUB_SKILL_AUTH_SUCCESS_MESSAGE,
         },
         window.location.origin,
       );
+
+      // Leave the reason on screen
+      if (failed) return;
 
       // Start countdown and close window after 3 seconds
       let timeLeft = 3;
@@ -51,7 +62,9 @@ const SuccessPage = memo(() => {
 
       return () => clearInterval(countdownTimer);
     }
-  }, [searchParams]);
+  }, [failed, searchParams]);
+
+  if (failed) return <FailedPage />;
 
   const provider = searchParams.get('provider');
 

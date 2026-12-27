@@ -141,6 +141,7 @@ export class LobehubSkillStoreActionImpl {
   ): Promise<CallLobehubSkillToolResult> => {
     const { agentId, provider, toolName, args, topicId } = params;
     const toolId = `${provider}:${toolName}`;
+    const accounts = this.#accountsOf(provider);
 
     this.#set(
       produce((draft: LobehubSkillStoreState) => {
@@ -154,6 +155,7 @@ export class LobehubSkillStoreActionImpl {
       const response = await toolsClient.market.connectCallTool.mutate({
         agentId,
         args,
+        offeredAccounts: accounts && accounts.length > 1,
         provider,
         toolName,
         topicId,
@@ -290,9 +292,7 @@ export class LobehubSkillStoreActionImpl {
     { accountId, popup }: { accountId?: string; popup: Window | null | undefined },
   ): Promise<ConnectorAccountFlowResult> => {
     const scope = cacheScope.get();
-    const accountsOf = () =>
-      this.#get().lobehubSkillServers?.find((server) => server.identifier === provider)?.accounts;
-    const before = new Set(accountsOf()?.map((account) => account.id));
+    const before = new Set(this.#accountsOf(provider)?.map((account) => account.id));
 
     try {
       const { authorizationId, authorizeUrl } =
@@ -323,15 +323,17 @@ export class LobehubSkillStoreActionImpl {
     await toolsClient.market.connectRevokeAccount.mutate({ accountId, provider });
     if (cacheScope.get() !== scope) return;
 
-    let isLast = false;
-    this.#server.update(provider, (server) => {
-      const accounts = server.accounts?.filter((account) => account.id !== accountId);
-      isLast = accounts?.length === 0;
-      return { ...server, accounts };
-    });
-    if (isLast) this.#dropServer(provider);
-    // The next one took over what the row shows of the default account
-    else await this.#refreshAccounts(provider).catch(() => {});
+    this.#server.update(provider, (server) => ({
+      ...server,
+      accounts: server.accounts?.filter((account) => account.id !== accountId),
+    }));
+    // Another tab or admin may have connected one this list never had, and the
+    // next account takes over what the row shows of the default one
+    const isLast = await this.#refreshAccounts(provider).then(
+      (accounts) => !accounts,
+      () => !this.#accountsOf(provider)?.length,
+    );
+    if (isLast && cacheScope.get() === scope) this.#dropServer(provider);
   };
 
   getLobehubSkillAuthorizeUrl = async (
@@ -520,6 +522,9 @@ export class LobehubSkillStoreActionImpl {
     intent.removed.add(provider);
     this.#server.remove(provider);
   };
+
+  #accountsOf = (provider: string): LobehubSkillAccount[] | undefined =>
+    this.#get().lobehubSkillServers?.find((server) => server.identifier === provider)?.accounts;
 
   /** Read a connected provider's accounts into its row; undefined when it has none. */
   #refreshAccounts = async (provider: string): Promise<LobehubSkillAccount[] | undefined> => {

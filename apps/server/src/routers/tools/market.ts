@@ -652,6 +652,8 @@ export const marketRouter = router({
         /** The agent the call runs for, so its own connector rows are the ones checked */
         agentId: z.string().optional(),
         args: z.record(z.string(), z.any()).optional(),
+        /** Whether the tools of this call offered several accounts; absent when not known. */
+        offeredAccounts: z.boolean().optional(),
         provider: z.string(),
         toolName: z.string(),
         topicId: z.string().optional(),
@@ -692,6 +694,7 @@ export const marketRouter = router({
       try {
         const response = await callSkillTool(ctx.marketSDK, provider, {
           args,
+          offeredAccounts: input.offeredAccounts,
           tool: toolName,
           topicId,
         });

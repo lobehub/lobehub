@@ -166,7 +166,13 @@ describe('lobehubSkillStore actions', () => {
       });
       expect(server()?.accounts?.map((item) => item.id)).toEqual(['b']);
 
+      // Another tab connected one more meanwhile
+      listed(account('c'));
       await act(() => useToolStore.getState().removeLobehubSkillAccount('linear', 'b'));
+      expect(server()?.accounts?.map((item) => item.id)).toEqual(['c']);
+
+      listed();
+      await act(() => useToolStore.getState().removeLobehubSkillAccount('linear', 'c'));
       expect(server()).toBeUndefined();
       expect(toolsClient.market.connectRevoke.mutate).not.toHaveBeenCalled();
     });

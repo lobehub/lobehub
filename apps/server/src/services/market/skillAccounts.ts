@@ -132,6 +132,9 @@ export const omitAccountArg = (args: Record<string, any>): Record<string, any> =
   return rest;
 };
 
+/** As long as the other reads of the connection list may take. */
+const LOOKUP_TIMEOUT_MS = 10_000;
+
 export interface SkillAccountCall {
   args: Record<string, any>;
   /** The connection to run on; none for the provider's only one. */
@@ -153,16 +156,23 @@ export const resolveSkillAccountCall = async (
     isShareVisitor?: boolean;
     /** The tools the call was made from, when known. */
     manifest?: { accountParam?: string };
+    /** The same without a manifest: whether those tools offered a choice, when known. */
+    offeredAccounts?: boolean;
     provider: string;
     signal?: AbortSignal;
   },
 ): Promise<SkillAccountCall> => {
-  const { args = {}, isShareVisitor, manifest, provider, signal } = params;
+  const { args = {}, isShareVisitor, manifest, offeredAccounts, provider, signal } = params;
   // Named without being offered: picked when the provider still had several
   const param = findAccountArg(args) ?? manifest?.accountParam;
-  if (manifest && !param) return { args };
+  if ((manifest || offeredAccounts === false) && !param) return { args };
 
-  const accounts = toSkillAccounts(await listEveryConnection(connect, { signal }), provider);
+  const accounts = toSkillAccounts(
+    await listEveryConnection(connect, {
+      signal: signal ?? AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
+    }),
+    provider,
+  );
   // Nothing to choose from: Market answers that the provider is not connected
   if (accounts.length === 0 && !param) return { args };
   if (accounts.length === 1 && !(param && Object.hasOwn(args, param))) return { args };
