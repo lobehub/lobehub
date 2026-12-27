@@ -217,7 +217,11 @@ export async function openPlayers(
     };
   };
 
-  const compare = async (scenario: () => Scenario) => {
+  /** `known` takes from the requests of the previous engine what only it sends. */
+  const compare = async (
+    scenario: () => Scenario,
+    known = (body: string, _speaker?: string) => body,
+  ) => {
     const expected = await play(scenario(), 'legacy');
     worker.log.length = 0;
     const actual = await play(scenario(), 'go-v1').catch((error) => {
@@ -231,7 +235,12 @@ export async function openPlayers(
         ),
         JSON.stringify({ actual, expected, log: worker.log.join('') }, null, 1),
       );
-    expect(actual.requests).toEqual(expected.requests);
+    expect(actual.requests).toEqual(
+      expected.requests.map((request) => ({
+        ...request,
+        body: known(request.body, (request as { speaker?: string }).speaker),
+      })),
+    );
     expect(actual.stored).toEqual(expected.stored);
     return expected;
   };

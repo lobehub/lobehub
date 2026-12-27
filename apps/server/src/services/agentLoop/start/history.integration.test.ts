@@ -220,7 +220,11 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
     window?: number;
   }
   /** Compares both engines, and checks how often each one was asked. */
-  const compare = async (scenario: () => Play, asked: Partial<Record<string, number>>) => {
+  const compare = async (
+    scenario: () => Play,
+    asked: Partial<Record<string, number>>,
+    known?: Parameters<Players['compare']>[1],
+  ) => {
     const { requests } = await players.compare(() => {
       const { agent, during = {}, script, toolResults = {}, window, ...rest } = scenario();
       // The first member answers once the other one is there as well.
@@ -249,7 +253,7 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
         speakerOf,
         ...rest,
       };
-    });
+    }, known);
     const counts: Record<string, number> = {};
     for (const { body } of requests) counts[speakerOf(body)] = (counts[speakerOf(body)] ?? 0) + 1;
     expect(counts).toEqual(asked);
@@ -282,6 +286,36 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
       userInterventionConfig: { approvalMode: 'manual' },
     });
   };
+
+  /** Somebody writes below this answer, and not to the run that is asked. */
+  const toOthers = async (below: string, metadata: object, inGroup = false) => {
+    const parent = (await rowsOf(db)).find(({ content }) => content === below)!;
+    await new MessageModel(db, userId).create({
+      content: 'NOT FOR YOU',
+      metadata,
+      parentId: parent.id,
+      role: 'user',
+      topicId,
+      ...(inGroup ? { groupId } : { agentId }),
+    } as never);
+  };
+
+  /**
+   * The previous engine starts another run after a decision, which reads whatever
+   * the conversation says by then. In Go the turn goes on with what it has.
+   */
+  const heardAfterApproval = (body: string, speaker?: string) => {
+    if (speaker !== 'ALPHA') return body;
+    const { messages, ...rest } = JSON.parse(body);
+    return JSON.stringify({
+      messages: messages.filter(({ content }: { content: unknown }) => content !== 'NOT FOR YOU'),
+      ...rest,
+    });
+  };
+  const heardBy = (requests: { body: string }[], speaker: string) =>
+    requests
+      .filter(({ body }) => speakerOf(body) === speaker)
+      .map(({ body }) => body.includes('NOT FOR YOU'));
 
   const inGroup = {
     act: () => until(async () => (await said('supervisor done')) && all('done')),
@@ -454,6 +488,46 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
       const [, continued] = requests.filter(({ body }) => speakerOf(body) === 'BETA');
       for (const text of ['alpha one', 'alpha two', 'alpha done'])
         expect(continued.body).toContain(text);
+    });
+
+    it.each([
+      ['a question of somebody else', 'question', {}, false],
+      ['a question of somebody else below its answer', 'alpha one', {}, true],
+      [
+        'a message to another run',
+        'alpha one',
+        { steer: true, steerOperationId: 'op_another' },
+        true,
+      ],
+    ])('go on after an approval past %s', async (_, below, metadata, heard) => {
+      const requests = await compare(
+        () => ({
+          ...inGroup,
+          act: async (stage) => {
+            await until(async () => (await stage.waitingCalls()).length === 1);
+            await until(() => hasResult('s2'));
+            await until(() => all('waiting_for_async_tool', 'waiting_for_human', 'done'));
+            await stage.note();
+            await toOthers(below, metadata, true);
+            await approve(stage, 'a1', true);
+            await inGroup.act();
+          },
+          script: {
+            ALPHA: [
+              { calls: [guarded('a1')], text: 'alpha one' },
+              { calls: [search('a2'), search('a2b')], text: 'alpha two' },
+              { text: 'alpha done' },
+            ],
+            BETA: [{ text: 'beta done' }],
+            SUPERVISOR: [...bothSpeak],
+          },
+          send: { ...inGroup.send, userInterventionConfig: { approvalMode: 'manual' } },
+        }),
+        { ALPHA: 3, BETA: 1, SUPERVISOR: 2 },
+        heardAfterApproval,
+      );
+      // Of the previous engine. Go never brings it to the member.
+      expect(heardBy(requests, 'ALPHA')).toEqual([false, heard, heard]);
     });
 
     it.each([
@@ -664,18 +738,6 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
       expect(requests[2].body).toContain(prompt);
     });
 
-    /** Somebody writes below this answer while a tool runs, and not to the run that is asked. */
-    const toOthers = async (below: string, metadata: object, inGroup = false) => {
-      const parent = (await rowsOf(db)).find(({ content }) => content === below)!;
-      await new MessageModel(db, userId).create({
-        content: 'NOT FOR YOU',
-        metadata,
-        parentId: parent.id,
-        role: 'user',
-        topicId,
-        ...(inGroup ? { groupId } : { agentId }),
-      } as never);
-    };
     it.each([
       ['a question of somebody else', {}],
       ['a message to another run', { steer: true, steerOperationId: 'op_another' }],
@@ -704,6 +766,27 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
       );
       for (const { body } of requests) expect(body).not.toContain('NOT FOR YOU');
       expect(requests[2].body).toContain('STEER be brief');
+    });
+
+    it.each([
+      ['a question of somebody else', {}],
+      ['a message to another run', { steer: true, steerOperationId: 'op_another' }],
+    ])('does not bring %s with an approval', async (_, metadata) => {
+      const requests = await compare(
+        () => ({
+          ...unstored,
+          act: async (stage) => {
+            await stage.until('waiting_for_human');
+            await toOthers('S2', metadata);
+            await approve(stage, '2');
+          },
+          script: { ALPHA: [steps[0], { calls: [guarded('2')], text: 'S2' }, steps[2]] },
+          send: { ...unstored.send, userInterventionConfig: { approvalMode: 'manual' } },
+        }),
+        { ALPHA: 3 },
+        heardAfterApproval,
+      );
+      expect(heardBy(requests, 'ALPHA')).toEqual([false, false, true]);
     });
 
     it('is not joined by what the user tells a member of the group', async () => {
