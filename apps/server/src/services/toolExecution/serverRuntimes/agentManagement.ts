@@ -14,8 +14,9 @@ import {
 import { buildBackgroundSubAgentReceipt } from '@lobechat/builtin-tool-lobe-agent';
 import { isOnDemandBuiltinTool } from '@lobechat/builtin-tools';
 import { isHeterogeneousAgentModelId } from '@lobechat/const';
-import { searchAgentsResultsPrompt } from '@lobechat/prompts';
+import { agentIdentityLines, searchAgentsResultsPrompt } from '@lobechat/prompts';
 import {
+  agentDisplayName,
   type HeterogeneousProviderConfig,
   parsePluginEntry,
   setBuiltinPluginMode,
@@ -253,6 +254,7 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
             avatar: params.avatar,
             description: params.description,
             model: params.model,
+            name: params.name,
             openingMessage: params.openingMessage,
             openingQuestions: parseArrayParam(params.openingQuestions),
             plugins: parseArrayParam(params.plugins),
@@ -263,7 +265,7 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
           });
 
           return {
-            content: `Successfully created agent "${params.title}" with ID: ${agent.id}`,
+            content: `Successfully created agent "${agentDisplayName(params)}" with ID: ${agent.id}`,
             state: { agentId: agent.id, success: true },
             success: true,
           };
@@ -359,13 +361,14 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
               avatar: agent.avatar,
               backgroundColor: agent.backgroundColor,
               description: agent.description,
+              name: agent.name ?? undefined,
               tags: agent.tags,
               title: agent.title,
             },
           };
 
           const parts: string[] = [];
-          if (detail.meta.title) parts.push(`**${detail.meta.title}**`);
+          parts.push(...agentIdentityLines(detail.meta));
           if (detail.meta.description) parts.push(detail.meta.description);
           if (detail.config.model)
             parts.push(`Model: ${detail.config.provider || ''}/${detail.config.model}`);
@@ -449,6 +452,7 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
             heteroType?: HeterogeneousProviderConfig['type'];
             id: string;
             isMarket?: boolean;
+            name?: string | null;
             title?: string | null;
           }> = [];
 
@@ -506,6 +510,7 @@ export const agentManagementRuntime: ServerRuntimeRegistration = {
               heteroType: a.heteroType,
               id: a.id,
               isMarket: a.isMarket,
+              name: a.name ?? undefined,
               title: a.title ?? undefined,
             })),
             hasMore,

@@ -1,7 +1,11 @@
 'use client';
 
 import { ToolResult } from '@lobechat/shared-tool-ui/tool-result';
-import type { BuiltinRenderProps } from '@lobechat/types';
+import {
+  agentDisplayName,
+  agentSecondaryDisplayName,
+  type BuiltinRenderProps,
+} from '@lobechat/types';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -27,10 +31,11 @@ export const GetAgentDetailRender = memo<
         model={config?.model}
         plugins={config?.plugins}
         provider={config?.provider}
+        role={agentSecondaryDisplayName(meta)}
         speakingStyle={config?.speakingStyle}
         systemRole={config?.systemRole}
         tags={meta?.tags}
-        title={meta && (meta.title || t('toolResult.agent.untitled'))}
+        title={meta && agentDisplayName(meta, t('toolResult.agent.untitled'))}
       />
     </ToolResult>
   );

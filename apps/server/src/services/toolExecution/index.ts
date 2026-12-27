@@ -39,6 +39,10 @@ import {
   resolveMcpDeviceFeatures,
 } from '@/server/services/deviceGateway/deviceChannels';
 import { resolveDeviceDispatchAuthorizationFailure } from '@/server/services/deviceGateway/dispatchAuthorization';
+import {
+  resolveVisitorDeviceRoute,
+  visitorMayReachDeviceMcp,
+} from '@/server/services/deviceGateway/visitorRoute';
 import { relayDeviceViewState } from '@/server/services/mcp/deviceView';
 import { isMcpAppsEnabled } from '@/server/services/mcp/featureGate';
 
@@ -184,6 +188,11 @@ const getThrownErrorText = (error: unknown): string => {
  */
 const toRunToolState = (result: any) =>
   Array.isArray(result?.state?.images) ? { ...result, images: result.state.images } : result;
+
+const deviceMcpBlockedForVisitor = (identifier: string): ToolExecutionResult => {
+  const message = `MCP server '${identifier}' runs on the agent owner's own machine and is not available in shared conversations.`;
+  return { content: message, error: { code: 'SHARE_GATE_BLOCKED', message }, success: false };
+};
 
 export class ToolExecutionService {
   private builtinToolsExecutor: BuiltinToolsExecutor;
@@ -424,14 +433,13 @@ export class ToolExecutionService {
     // The tool-set gate already drops these manifests
     // (`applyShareGateToToolSet`); this is the unbypassable dispatch-site
     // check, mirroring `isShareBlockedBuiltinDispatch`.
-    if (context.agentShareVisitor && !context.agentShareVisitor.canUseDevice && isDeviceOnlyMcp) {
+    if (
+      context.agentShareVisitor &&
+      !visitorMayReachDeviceMcp(context.agentShareVisitor) &&
+      isDeviceOnlyMcp
+    ) {
       log('Share gate blocked device-only MCP dispatch: %s:%s', identifier, apiName);
-      const message = `MCP server '${identifier}' runs on the agent owner's own machine and is not available in shared conversations.`;
-      return {
-        content: message,
-        error: { code: 'SHARE_GATE_BLOCKED', message },
-        success: false,
-      };
+      return deviceMcpBlockedForVisitor(identifier);
     }
 
     const elicitationService =
@@ -516,16 +524,10 @@ export class ToolExecutionService {
           const currentEndpoint = buildConnectorMcpParams({ ...connector, credentials: null });
           if (
             context.agentShareVisitor &&
-            !context.agentShareVisitor.canUseDevice &&
+            !visitorMayReachDeviceMcp(context.agentShareVisitor) &&
             isDeviceOnlyMcpEndpoint(currentEndpoint)
-          ) {
-            const message = `MCP server '${identifier}' runs on the agent owner's own machine and is not available in shared conversations.`;
-            return {
-              content: message,
-              error: { code: 'SHARE_GATE_BLOCKED', message },
-              success: false,
-            };
-          }
+          )
+            return deviceMcpBlockedForVisitor(identifier);
           const resolved = await resolveLinkedCall(
             {
               connector,
@@ -866,6 +868,16 @@ export class ToolExecutionService {
     relayConnector?: { workspaceId?: string },
   ): Promise<ToolExecutionResult> {
     const { identifier, apiName, arguments: args } = payload;
+
+    // A visitor reaches such a server only on the owner's own computer; see `visitorMayReachDeviceMcp`.
+    if (context.agentShareVisitor) {
+      const route = await resolveVisitorDeviceRoute(
+        context.serverDB,
+        { deviceId: target.deviceId, userId: context.userId!, workspaceId: target.workspaceId },
+        context.agentShareVisitor,
+      );
+      if (route.kind !== 'plain') return deviceMcpBlockedForVisitor(identifier);
+    }
 
     const authorizationError = await resolveDeviceDispatchAuthorizationFailure(
       context.serverDB,

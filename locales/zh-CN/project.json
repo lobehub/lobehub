@@ -116,6 +116,7 @@
   "artboard.header.verify": "验收",
   "artboard.header.verifyLocked": "定稿后可用",
   "artboard.header.verifyPanel": "验收面板",
+  "artboard.loading": "正在打开画板…",
   "artboard.menu.copyId": "复制画面 ID",
   "artboard.menu.copyLink": "复制链接",
   "artboard.menu.copyPrompt": "复制 Prompt",

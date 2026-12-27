@@ -279,6 +279,18 @@ describe('agent command', () => {
   });
 
   describe('edit', () => {
+    it('should rename an agent without touching its title', async () => {
+      mockTrpcClient.agent.updateAgentConfig.mutate.mockResolvedValue({});
+
+      const program = createProgram();
+      await program.parseAsync(['node', 'test', 'agent', 'edit', 'a1', '--name', '阿灿']);
+
+      expect(mockTrpcClient.agent.updateAgentConfig.mutate).toHaveBeenCalledWith({
+        agentId: 'a1',
+        value: { name: '阿灿' },
+      });
+    });
+
     it('should update agent config', async () => {
       mockTrpcClient.agent.updateAgentConfig.mutate.mockResolvedValue({});
 

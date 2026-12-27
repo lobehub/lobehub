@@ -4,6 +4,10 @@ import { basename, dirname, isAbsolute } from 'pathe';
 
 import type { LobeChatDatabase } from '@/database/type';
 import { deviceGateway } from '@/server/services/deviceGateway';
+import {
+  type DeviceVisitor,
+  resolveVisitorDeviceRoute,
+} from '@/server/services/deviceGateway/visitorRoute';
 
 import { storeToolResultImage } from '../storeToolResultImage';
 
@@ -29,6 +33,8 @@ interface DeviceImageReadContext {
   getContentWorkspaceId: () => Promise<string | undefined>;
   serverDB?: LobeChatDatabase;
   userId: string;
+  /** The share visitor the read was for: the file is read again under the same rule. */
+  visitor?: DeviceVisitor;
 }
 
 /**
@@ -53,6 +59,7 @@ export const uploadDeviceImageRead = async <T extends DeviceReadResult>(
     getContentWorkspaceId,
     serverDB,
     userId,
+    visitor,
   }: DeviceImageReadContext,
 ): Promise<T> => {
   const path = typeof args?.path === 'string' ? args.path : undefined;
@@ -75,8 +82,15 @@ export const uploadDeviceImageRead = async <T extends DeviceReadResult>(
     cwd ?? (isAbsolute(path) ? dirname(path) : /^~(?:[/\\]|$)/.test(path) ? '~' : '.');
 
   try {
+    const route = await resolveVisitorDeviceRoute(
+      serverDB,
+      { deviceId, userId, workspaceId: deviceWorkspaceId },
+      visitor,
+    );
+    if (route.kind === 'refused') return result;
     const read = await deviceGateway.readExternalAssetForPublish({
       deviceId,
+      fence: route.kind === 'fenced' ? route.fence : undefined,
       maxBytes: MAX_IMAGE_READ_BYTES,
       path,
       userId,

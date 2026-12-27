@@ -112,6 +112,7 @@ export * from './user';
 export * from './userMemory';
 export * from './userSkill';
 export * from './verify';
+export * from './visitorFence';
 export * from './widget';
 export * from './work';
 export * from './workspaceMember';
