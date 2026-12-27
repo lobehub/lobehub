@@ -569,6 +569,8 @@ export default {
     'Letters, numbers, dot, underscore and dash. A released address can be reopened with the same prefix for 30 days.',
   'identity.provision': 'Open',
   'identity.provision.failed': 'Could not open the address: {{reason}}',
+  'identity.provision.limitReached':
+    'You already have the maximum number of mailboxes. Release one you no longer use, then try again.',
   'identity.provision.success': 'Opened {{identifier}}',
   'identity.release': 'Release',
   'identity.release.confirm': 'Release',
@@ -1691,9 +1693,21 @@ export default {
   'settingAgent.artwork.avatar.image': 'AI avatar',
   'settingAgent.artwork.background.empty': 'Add a background to give this agent a visual identity',
   'settingAgent.artwork.background.emptyHint': 'Add a cover image',
+  'settingAgent.artwork.background.followAvatar': 'Same as the avatar',
+  'settingAgent.artwork.background.followCard': 'Same as the card',
   'settingAgent.artwork.background.generate': 'Generate background',
+  'settingAgent.artwork.background.generateHint': 'Takes about a minute.',
   'settingAgent.artwork.background.generating': 'Creating a matching background…',
+  'settingAgent.artwork.background.keep': 'Keep the current one',
+  'settingAgent.artwork.background.later': 'Not now',
+  'settingAgent.artwork.background.place': 'What to paint',
+  'settingAgent.artwork.background.placePlaceholder': 'Leave empty to follow its character',
+  'settingAgent.artwork.background.regenerate': 'Generate again',
+  'settingAgent.artwork.background.regenerateHint':
+    'Takes about a minute. The current background is kept until the new one is ready.',
   'settingAgent.artwork.background.remove': 'Remove background',
+  'settingAgent.artwork.background.replaced': 'The background has been replaced',
+  'settingAgent.artwork.background.restore': 'Bring back the old one',
   'settingAgent.artwork.background.upload': 'Upload background',
   'settingAgent.artwork.cancel': 'Cancel generation',
   'settingAgent.artwork.generateFailed': 'Could not generate the image. Try again.',
@@ -5484,8 +5498,8 @@ When I am ___, I need ___
   'tools.builtins.find-skills.description':
     'Helps users discover and install agent skills when they ask "how do I do X", "find a skill for X", or want to extend capabilities',
   'tools.builtins.find-skills.title': 'Find skills',
-  'tools.builtins.lobe-computer-use.title': 'Computer use',
-  'tools.builtins.lobe-computer-use.description':
+  'tools.builtins.builtin-computer-use.title': 'Computer use',
+  'tools.builtins.builtin-computer-use.description':
     'Use desktop applications, interact with controls, and capture the screen.',
   'tools.builtins.lobe-agent-browser.description':
     'Browser automation CLI for AI agents. Use when tasks involve website or Electron interaction such as navigation, form filling, clicking, screenshot capture, scraping data, login flows, and end-to-end app testing.',

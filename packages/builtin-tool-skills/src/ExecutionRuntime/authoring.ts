@@ -68,6 +68,38 @@ const ERROR_HINTS: Record<AgentSkillErrorCode, string> = {
     'Call getSkill again, reapply your change on the latest body and files, and retry updateSkill with the new version as baseVersion.',
 };
 
+/** Longest current text a stale update answers with; past it the model reads the skill again. */
+const MAX_LATEST_CHARS = 30_000;
+
+interface LatestText {
+  content: string;
+  path: string;
+  version: number;
+}
+
+/**
+ * The text a refused update clashed with, as the registry reports it on a
+ * `STALE` error. Answering with it saves the extra read, during which another
+ * run could publish once more and refuse the retry as well.
+ */
+const resolveLatestText = (error: unknown): LatestText | undefined => {
+  const latest = (error as { latest?: Partial<LatestText> } | undefined)?.latest;
+  return typeof latest?.content === 'string' &&
+    typeof latest.path === 'string' &&
+    typeof latest.version === 'number' &&
+    latest.content.length <= MAX_LATEST_CHARS
+    ? (latest as LatestText)
+    : undefined;
+};
+
+const describeStaleUpdate = ({ content, path, version }: LatestText) =>
+  [
+    `Below is ${path} as version ${version} has it. Redo your change on this text and call updateSkill again right away with baseVersion ${version}; there is no need to call getSkill.`,
+    `<latest path="${escapeAttr(path)}" version="${version}">`,
+    content,
+    '</latest>',
+  ].join('\n');
+
 const resolveErrorCode = (error: unknown): AgentSkillErrorCode | undefined => {
   const code = (error as { code?: unknown } | undefined)?.code;
   return typeof code === 'string' && (AGENT_SKILL_ERROR_CODES as readonly string[]).includes(code)
@@ -168,8 +200,10 @@ export class SkillAuthoringRuntime {
   private errorResult(error: unknown): BuiltinServerRuntimeOutput {
     const code = resolveErrorCode(error);
     const message = error instanceof Error ? error.message : String(error);
+    const latest = code === 'STALE' ? resolveLatestText(error) : undefined;
+    const hint = latest ? describeStaleUpdate(latest) : code && ERROR_HINTS[code];
     return {
-      content: code ? `${message} ${ERROR_HINTS[code]}` : message,
+      content: hint ? `${message} ${hint}` : message,
       error: { message, type: code ?? 'SkillRegistryError' },
       success: false,
     };

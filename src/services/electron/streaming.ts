@@ -54,6 +54,14 @@ class ElectronStreamingService {
     return this.ipc.streaming.openLocalNetworkSettings();
   }
 
+  /**
+   * Guides to the permission this Mac needs to send ⌘Tab and ⌘Space to the stream; `restart` when
+   * both are allowed and LobeHub has to restart for them to count.
+   */
+  openSystemKeysSettings(): Promise<'guided' | 'restart'> {
+    return this.ipc.streaming.openSystemKeysSettings();
+  }
+
   /** Viewer devices allowed to stream this Mac's desktop without asking, newest first. */
   listUnattendedViewers(): Promise<UnattendedViewer[]> {
     return this.ipc.streaming.listUnattendedViewers();

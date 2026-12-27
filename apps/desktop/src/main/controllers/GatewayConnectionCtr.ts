@@ -542,7 +542,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
    * Triggering workflow:
    *
    * {@link GatewayConnectionCtr.executeToolCall}
-   *   -> `lobe-computer-use/runCommand`
+   *   -> `builtin-computer-use/runCommand`
    *     -> {@link GatewayConnectionCtr.executeAuvToolCall}
    *
    * Upstream:

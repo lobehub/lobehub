@@ -43,8 +43,6 @@ import {
   useReviewPatches,
 } from '@/store/device';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
 import { useDensity } from '@/styles/density';
 import { sidebarRow } from '@/styles/density.stylex';
 
@@ -141,7 +139,6 @@ const Overview = memo<OverviewProps>(
     const agentLibraryEnabled = useServerConfigStore(
       serverConfigSelectors.enableAgentKnowledgeSpace,
     );
-    const tunnelsEnabled = useUserStore(labPreferSelectors.enableDeviceTunnel);
     const localDeviceIds = useLocalMachineDeviceIds();
     const isThisDevice = isDesktop && (!deviceId || localDeviceIds.includes(deviceId));
     const otherDeviceId = isThisDevice ? undefined : deviceId;
@@ -463,15 +460,14 @@ const Overview = memo<OverviewProps>(
       </>
     );
 
-    const portSwitcher =
-      tunnelsEnabled && otherDeviceId ? (
-        <PortSwitcher
-          active={active}
-          deviceId={otherDeviceId}
-          topicId={topicId ?? undefined}
-          workingDirectory={workingDirectory}
-        />
-      ) : null;
+    const portSwitcher = otherDeviceId ? (
+      <PortSwitcher
+        active={active}
+        deviceId={otherDeviceId}
+        topicId={topicId ?? undefined}
+        workingDirectory={workingDirectory}
+      />
+    ) : null;
 
     const workspaceSection = repoType ? (
       isGitLoading ? (

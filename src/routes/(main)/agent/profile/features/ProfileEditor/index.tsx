@@ -7,7 +7,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { createAgentIdentityModal } from '@/features/AgentIdentityModal';
-import { AgentProfileArtwork } from '@/features/AgentProfileArtwork';
+import { AgentProfileArtwork, resolveArtworkStyle } from '@/features/AgentProfileArtwork';
 import AgentProfileStats from '@/features/AgentProfileStats';
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
@@ -67,6 +67,9 @@ const ProfileEditor = memo(() => {
   const meta = useAgentStore(agentSelectors.getAgentMetaById(agentId), isEqual);
   const config = useAgentStore(agentSelectors.getAgentConfigById(agentId), isEqual);
   /** Keeps the render-only fallback avatar out of generation references. */
+  const artworkStyle = useAgentStore(
+    (s) => agentSelectors.getAgentProfileById(agentId)(s)?.artworkStyle,
+  );
   const storedAvatar = useAgentStore(agentSelectors.getAgentStoredAvatarById(agentId));
   const updateMetaById = useAgentStore((s) => s.updateAgentMetaById);
 
@@ -86,7 +89,9 @@ const ProfileEditor = memo(() => {
           avatar={meta.avatar}
           background={meta.backgroundColor}
           canEdit={canEdit}
+          characterStyle={resolveArtworkStyle(artworkStyle)}
           description={meta.description}
+          key={agentId}
           locale={locale}
           name={meta.name}
           storedAvatar={storedAvatar}

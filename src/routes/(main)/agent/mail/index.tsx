@@ -16,7 +16,7 @@ const AgentMailPage = () => {
       resourceId={aid}
       resourceType="agent"
     >
-      {aid && <AgentMail agentId={aid} disabled={!canEdit} />}
+      {aid && <AgentMail agentId={aid} disabled={!canEdit} key={aid} />}
     </ResourceConfigAccessGate>
   );
 };

@@ -11,6 +11,7 @@ import { getShellInfo } from '@lobechat/local-file-shell';
 import {
   CODEX_ACCOUNT_ROUTING_RUNTIME,
   CODEX_COLLABORATION_MODE_RUNTIME,
+  CODEX_HOSTED_LOGIN_RUNTIME,
   DENY_TOOL_PERMISSIONS_RUNTIME,
   HETERO_BRAIN_EXEC_RUNTIME,
   HETERO_CALLER_TOOLS_RUNTIME,
@@ -85,6 +86,7 @@ async function supportsNativeCodex(): Promise<boolean> {
 /**
  * Native agent runtimes the resolved binaries support; one handshake per call.
  * `codex-collaboration-mode-v1` says this `lh` also takes the Codex Plan switch.
+ * `codex-hosted-login-v1` says it signs Codex in with a login sent with the run.
  * `codex-account-routing-v1` does not depend on the binary: this `lh` checks a
  * Codex run's routed account against its login, so an account pool may use it.
  * `deny-tool-permissions-v1` does not either: this `lh` honors a run's
@@ -104,7 +106,9 @@ export async function probeNativeRuntimes(): Promise<string[]> {
     visitorFences.isSupported(),
   ]);
   return [
-    ...(codex ? ['codex-app-server-v1', CODEX_COLLABORATION_MODE_RUNTIME] : []),
+    ...(codex
+      ? ['codex-app-server-v1', CODEX_COLLABORATION_MODE_RUNTIME, CODEX_HOSTED_LOGIN_RUNTIME]
+      : []),
     ...always,
     ...(visitorFence ? [VISITOR_FENCE_RUNTIME] : []),
   ];

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 
 import type { DeviceCapabilities, GatewayClient } from '@lobechat/device-gateway-client';
+import type { GuidedPermission, MainBroadcastParams } from '@lobechat/electron-client-ipc';
 import {
   app,
   BrowserWindow,
@@ -16,6 +17,7 @@ import {
 } from 'electron';
 
 import type { App } from '@/core/App';
+import { getSettingsPaneUrl } from '@/modules/permissionGuide/settingsPanes';
 import { createLogger } from '@/utils/logger';
 import { relaunchApp } from '@/utils/relaunchApp';
 
@@ -32,6 +34,7 @@ import { createLocalNetworkNotice } from './localNetworkRecovery';
 import { LocalSessions } from './localSessions';
 import { PortalViewers } from './portalViewers';
 import { StreamingSessionManager } from './sessionManager';
+import { createSystemKeys, missingSystemKeysPermission, systemKeysSupported } from './systemKeys';
 import { createViewerKeyboard, type ViewerKeyboard } from './viewerKeyboard';
 import { openViewerWindow } from './viewerWindow';
 
@@ -242,9 +245,14 @@ export class StreamingRuntime {
         }
       },
       getMenu: () => Menu.getApplicationMenu(),
+      onSystemKeys: (windowId, taken) => {
+        const state: MainBroadcastParams<'streamSystemKeysChanged'> = { taken };
+        BrowserWindow.fromId(windowId)?.webContents.send('streamSystemKeysChanged', state);
+      },
       resumeShortcuts: () => app.shortcutManager.resume(),
       setMenu: (menu) => Menu.setApplicationMenu(menu),
       suspendShortcuts: () => app.shortcutManager.suspend(),
+      takeSystemKeys: systemKeysSupported() ? createSystemKeys(logger) : undefined,
     });
 
     const localSessions = new LocalSessions({ createHost: forkStreamHost });
@@ -265,12 +273,20 @@ export class StreamingRuntime {
    * guide over System Settings (on macOS 27.3 control lives in System & App Protection Override,
    * where the app has to be added by hand); where that cannot run, opens the pane alone.
    */
-  private async guidePermission(permission: 'accessibility' | 'screen') {
+  private async guidePermission(permission: GuidedPermission) {
     if (await this.app.permissionGuide.open(permission)) return;
-    const pane = permission === 'screen' ? 'ScreenCapture' : 'Accessibility';
-    await shell.openExternal(
-      `x-apple.systempreferences:com.apple.preference.security?Privacy_${pane}`,
-    );
+    await shell.openExternal(getSettingsPaneUrl(permission));
+  }
+
+  /**
+   * Guides this Mac's user to what a viewer window needs to take ⌘Tab and ⌘Space; `restart` when
+   * both are allowed already and only a new process picks them up.
+   */
+  async guideSystemKeysPermission(): Promise<'guided' | 'restart'> {
+    const missing = systemKeysSupported() ? missingSystemKeysPermission() : undefined;
+    if (!missing) return 'restart';
+    await this.guidePermission(missing);
+    return 'guided';
   }
 
   serve(client: GatewayClient) {
