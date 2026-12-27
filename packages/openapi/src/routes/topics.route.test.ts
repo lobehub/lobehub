@@ -6,6 +6,7 @@ import { getTestDB } from '@/database/core/getTestDB';
 import {
   agents,
   agentsToSessions,
+  chatGroups,
   messages,
   sessions,
   threads,
@@ -200,6 +201,58 @@ describe('GET / filtered by agent', () => {
 
   it('answers an empty list for an agent the caller does not have', async () => {
     expect(await listOf('agt_topic_route_missing')).toEqual({ ids: [], total: 0 });
+  });
+});
+
+describe('GET / without an agent filter', () => {
+  const GROUP = 'cg_topic_route';
+
+  const listOf = async (query = '') => {
+    const list = await json(await request(`/${query}`));
+    return { ids: list.topics.map(({ id }: { id: string }) => id).sort(), total: list.total };
+  };
+
+  beforeEach(async () => {
+    await db.insert(chatGroups).values({ id: GROUP, userId: USER });
+    // `TOPIC`, from the outer setup, has no trigger.
+    await db.insert(topics).values([
+      { id: 'tpc_chat', trigger: 'chat', userId: USER },
+      { id: 'tpc_cron', trigger: 'cron', userId: USER },
+      { id: 'tpc_visitor', senderId: 'visitor', userId: USER },
+      { id: 'tpc_visitor_chat', senderId: 'visitor', trigger: 'chat', userId: USER },
+      { id: 'tpc_channel', trigger: 'channel', userId: USER },
+      { groupId: GROUP, id: 'tpc_group', userId: USER },
+      { groupId: GROUP, id: 'tpc_group_visitor', senderId: 'visitor', userId: USER },
+      { groupId: GROUP, id: 'tpc_group_channel', trigger: 'channel', userId: USER },
+    ]);
+  });
+
+  // Regression: only the agent filter left these out.
+  it('leaves out share visitor and Channel run topics, as the app lists do', async () => {
+    expect(await listOf()).toEqual({
+      ids: ['tpc_chat', 'tpc_cron', 'tpc_group', TOPIC].sort(),
+      total: 4,
+    });
+    expect(await listOf(`?groupId=${GROUP}`)).toEqual({ ids: ['tpc_group'], total: 1 });
+    expect(await listOf('?isInbox=true')).toEqual({
+      ids: ['tpc_chat', 'tpc_cron', TOPIC].sort(),
+      total: 3,
+    });
+  });
+
+  // Regression: `NOT IN` is never true for NULL, so topics without a trigger went too.
+  it('keeps topics without a trigger under excludeTriggers', async () => {
+    expect(await listOf('?excludeTriggers=cron&excludeTriggers=eval')).toEqual({
+      ids: ['tpc_chat', 'tpc_group', TOPIC].sort(),
+      total: 3,
+    });
+  });
+
+  it('answers only the named triggers under includeTriggers, never a Channel run', async () => {
+    expect(await listOf('?includeTriggers=chat&includeTriggers=channel')).toEqual({
+      ids: ['tpc_chat'],
+      total: 1,
+    });
   });
 });
 

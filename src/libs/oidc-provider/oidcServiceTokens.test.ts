@@ -488,6 +488,13 @@ describe('a service that only signs internal tokens', () => {
     });
   });
 
+  it('takes them on a server without a key of its own', async () => {
+    Object.assign(authEnv, { JWKS_KEY: undefined });
+    const { signInternalJWT, validateInternalJWT } = await load();
+
+    expect(await validateInternalJWT(await signInternalJWT())).toBe(true);
+  });
+
   it('is waited for at the start, and told which tokens are in use', async () => {
     const { waitForVerificationKeys } = await import('./tokenKeys');
     await waitForVerificationKeys();
