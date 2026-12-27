@@ -1,43 +1,41 @@
 'use client';
 
 import { CHARACTER_SHEET_PAPER_COLOR } from '@lobechat/prompts';
-import type { AgentCharacterNote } from '@lobechat/types';
-import { AGENT_CHARACTER_NOTE_COUNT, agentDisplayName } from '@lobechat/types';
+import { agentDisplayName } from '@lobechat/types';
 import { Button, DropdownMenu, Flexbox, Image, Spin } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { MoreHorizontal, Trash2, UploadIcon, WandSparkles } from 'lucide-react';
+import { MoreHorizontal, Share2Icon, Trash2, UploadIcon, WandSparkles } from 'lucide-react';
+import type { CSSProperties } from 'react';
 import { memo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AgentEmojiPacks } from '@/business/client/features/AgentEmojiPacks';
 import { openFilePicker } from '@/features/AgentProfileArtwork/utils';
 import AgentSpeaking from '@/features/AgentSetting/AgentSpeaking';
+import NavHeader from '@/features/NavHeader';
 import WideScreenContainer from '@/features/WideScreenContainer';
 import { isCharacterTextIncomplete } from '@/services/artworkGeneration/characterCardText';
-import { sx } from '@/styles/sx';
 
-import { Facts } from './Facts';
+import { sheetSize } from './layout.stylex';
 import { sheetMarker } from './markers.stylex';
 import { paper } from './paper.stylex';
-import { PaperText } from './PaperText';
-import { printed } from './printed';
-import { useSheetPaperColor } from './sheetPaper';
+import { Poster } from './Poster';
+import { openCharacterCardShare } from './Share';
+import { SHEET_IMAGE_STYLE, useSheetPaperColor } from './sheetPaper';
 import { useCharacterCard } from './useCharacterCard';
-
-const NARROW = '@container (max-width: 640px)';
-
-/** Dissolves the picture's border into the paper, for the rest of the colour difference. */
-const EDGE_FADE =
-  'linear-gradient(to right, transparent, #000 1.2%, #000 98.8%, transparent), linear-gradient(to bottom, transparent, #000 1.2%, #000 98.8%, transparent)';
 
 /** Buttons over the picture take the ink of the card: the app's own vanish on it in dark mode. */
 const ON_PAPER = { background: 'rgb(34 38 42 / 78%)', color: '#fff' };
-
-const SERIF = "'Songti SC', 'Noto Serif CJK SC', 'Noto Serif SC', Georgia, serif";
+/** Same for the icons of the header, which read their colours from the theme. */
+const TOOLBAR_ON_PAPER = {
+  '--lobe-color-text': '#22262a',
+  '--lobe-color-text-secondary': '#4d5a5c',
+  '--lobe-color-text-tertiary': '#4d5a5c',
+} as CSSProperties;
+const SHARE_ON_PAPER = { background: 'rgb(34 38 42 / 8%)', color: '#22262a' };
 
 const styles = stylex.create({
-  blank: { marginBlockStart: '16px' },
   actions: {
     position: 'absolute',
     insetBlockStart: '16px',
@@ -51,22 +49,6 @@ const styles = stylex.create({
     transitionDuration: cssVar.motionDurationMid,
     transitionProperty: 'opacity',
   },
-  card: {
-    containerType: 'inline-size',
-    color: paper.ink,
-  },
-  // The browser's own controls (caret, selection) follow the paper, not the app theme.
-  cardPrinted: { colorScheme: 'light' },
-  catchphrase: {
-    flexGrow: '1',
-    flexShrink: '1',
-    flexBasis: '240px',
-    fontFamily: SERIF,
-    fontSize: '20px',
-    lineHeight: 1.5,
-    color: paper.accent,
-    textAlign: { default: 'end', [NARROW]: 'start' },
-  },
   empty: {
     aspectRatio: 'auto',
     minHeight: '240px',
@@ -75,40 +57,6 @@ const styles = stylex.create({
     borderStyle: 'dashed',
     borderWidth: '1px',
   },
-  header: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    rowGap: '12px',
-    columnGap: '22px',
-    alignItems: 'flex-end',
-    paddingBlockEnd: '24px',
-    paddingBlockStart: '20px',
-  },
-  name: {
-    margin: 0,
-    fontFamily: SERIF,
-    fontSize: { default: '44px', [NARROW]: '32px' },
-    fontWeight: 700,
-    lineHeight: 1.1,
-    letterSpacing: '0.06em',
-    overflowWrap: 'anywhere',
-  },
-  note: {
-    minWidth: 0,
-    paddingBlockStart: '10px',
-    borderBlockStartColor: paper.line,
-    borderBlockStartStyle: 'solid',
-    borderBlockStartWidth: '2px',
-    fontSize: '14px',
-    lineHeight: 1.65,
-  },
-  notes: {
-    display: 'grid',
-    gridTemplateColumns: { default: 'repeat(4, minmax(0, 1fr))', [NARROW]: '1fr 1fr' },
-    gap: '24px',
-  },
-  noteTitle: { fontWeight: 600, color: paper.heading },
-  role: { fontSize: '15px', lineHeight: 1.6, color: paper.secondary },
   sheet: {
     position: 'relative',
     display: 'flex',
@@ -123,30 +71,18 @@ const styles = stylex.create({
     textWrap: 'balance',
   },
   // Edge to edge, but never taller than the page: beyond that the paper carries on beside it.
-  sheetPrinted: { width: '100%', maxHeight: 'calc(100dvh - 120px)' },
-  textPrinted: { paddingBlockEnd: { default: '40px', [NARROW]: '24px' } },
+  // Bound by its width: a bound on the height would let the picture overflow onto the name.
+  sheetPrinted: { width: '100%', maxWidth: sheetSize.maxWidth, marginInline: 'auto' },
 });
 
 const AgentCharacterCard = memo(() => {
-  const { t } = useTranslation('setting');
+  const { t } = useTranslation(['setting', 'common']);
   const card = useCharacterCard();
   const { meta, profile, readOnly } = card;
   const inputRef = useRef<HTMLInputElement>(null);
 
   const sheet = card.generating ? undefined : profile?.characterSheet;
   const paperColor = useSheetPaperColor(sheet) ?? CHARACTER_SHEET_PAPER_COLOR;
-  const notes = Array.from(
-    { length: AGENT_CHARACTER_NOTE_COUNT },
-    (_, index): AgentCharacterNote =>
-      profile?.characterNotes?.[index] ?? { description: '', title: '' },
-  );
-  const saveNote = (index: number, patch: Partial<AgentCharacterNote>) => {
-    const next = notes.map((note, i) => (i === index ? { ...note, ...patch } : note));
-    // Only the tail goes: dropping an empty one in the middle would move the notes after it.
-    const last = next.findLastIndex((note) => note.title || note.description);
-
-    return card.save({ characterNotes: last < 0 ? undefined : next.slice(0, last + 1) });
-  };
 
   const renderGenerate = (label: string, style?: typeof ON_PAPER) =>
     card.canGenerate ? (
@@ -200,13 +136,7 @@ const AgentCharacterCard = memo(() => {
             src={sheet}
             variant={'borderless'}
             styles={{
-              image: {
-                height: '100%',
-                maskComposite: 'intersect',
-                maskImage: EDGE_FADE,
-                objectFit: 'contain',
-                width: '100%',
-              },
+              image: SHEET_IMAGE_STYLE,
               wrapper: { background: 'transparent', height: '100%', width: '100%' },
             }}
           />
@@ -255,76 +185,47 @@ const AgentCharacterCard = memo(() => {
     );
   };
 
-  return (
-    <Flexbox gap={32}>
+  const picture =
+    sheet || !readOnly ? (
       <div
-        {...sx(
-          styles.card,
-          sheet && printed,
-          sheet && styles.cardPrinted,
-          sheet && { backgroundColor: paperColor },
+        {...stylex.props(
+          styles.sheet,
+          sheet ? styles.sheetPrinted : !card.generating && styles.empty,
+          sheetMarker,
         )}
       >
-        {sheet ? (
-          <div {...stylex.props(styles.sheet, styles.sheetPrinted, sheetMarker)}>
-            {renderSheet()}
-          </div>
-        ) : null}
-        <WideScreenContainer>
-          {sheet || readOnly ? null : (
-            <div {...stylex.props(styles.sheet, styles.blank, !card.generating && styles.empty)}>
-              {renderSheet()}
-            </div>
-          )}
-          <div {...stylex.props(!!sheet && styles.textPrinted)}>
-            <div {...stylex.props(styles.header)}>
-              <h1 {...stylex.props(styles.name)}>{agentDisplayName(meta)}</h1>
-              <div {...stylex.props(styles.role)}>
-                {meta.name && meta.title ? <div>{meta.title}</div> : null}
-                <Facts profile={profile} readOnly={readOnly} onSave={card.save} />
-              </div>
-              <PaperText
-                label={t('characterCard.catchphrase')}
-                maxLength={80}
-                placeholder={t('characterCard.catchphrasePlaceholder')}
-                readOnly={readOnly}
-                value={profile?.catchphrase}
-                xstyle={styles.catchphrase}
-                onSave={(catchphrase) => card.save({ catchphrase })}
-              />
-            </div>
-            <div {...stylex.props(styles.notes)}>
-              {notes.map((note, index) =>
-                readOnly && !note.title && !note.description ? null : (
-                  <div key={index} {...stylex.props(styles.note)}>
-                    <PaperText
-                      label={t('characterCard.noteTitle', { index: index + 1 })}
-                      maxLength={40}
-                      placeholder={t(index < 2 ? 'characterCard.habit' : 'characterCard.object')}
-                      readOnly={readOnly}
-                      value={note.title}
-                      xstyle={styles.noteTitle}
-                      onSave={(title) => saveNote(index, { title })}
-                    />
-                    <PaperText
-                      label={t('characterCard.noteDescription', { index: index + 1 })}
-                      maxLength={160}
-                      readOnly={readOnly}
-                      value={note.description}
-                      placeholder={t(
-                        index < 2
-                          ? 'characterCard.habitPlaceholder'
-                          : 'characterCard.objectPlaceholder',
-                      )}
-                      onSave={(description) => saveNote(index, { description })}
-                    />
-                  </div>
-                ),
-              )}
-            </div>
-          </div>
-        </WideScreenContainer>
+        {renderSheet()}
       </div>
+    ) : null;
+
+  return (
+    <Flexbox gap={32}>
+      <Poster
+        meta={meta}
+        paperColor={sheet && paperColor}
+        picture={picture}
+        profile={profile}
+        readOnly={readOnly}
+        toolbar={
+          <NavHeader
+            style={sheet ? TOOLBAR_ON_PAPER : undefined}
+            right={
+              sheet ? (
+                <Button
+                  icon={Share2Icon}
+                  size={'small'}
+                  style={SHARE_ON_PAPER}
+                  variant={'secondary'}
+                  onClick={() => openCharacterCardShare({ meta, paperColor, profile, sheet })}
+                >
+                  {t('share', { ns: 'common' })}
+                </Button>
+              ) : undefined
+            }
+          />
+        }
+        onSave={card.save}
+      />
       <WideScreenContainer gap={32}>
         <AgentEmojiPacks agentId={card.agentId} readOnly={readOnly} />
         <AgentSpeaking />

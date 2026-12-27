@@ -33,7 +33,7 @@ const SettingsProvider = ({ children }: { children: ReactNode }) => {
 };
 
 interface AgentSettingsPageProps {
-  /** The body spans the page edge to edge and lays out its own columns. */
+  /** The body spans the page edge to edge, with its own header and columns. */
   bleed?: boolean;
   children: ReactNode;
   title: string;
@@ -48,14 +48,19 @@ const AgentSettingsPage = ({ bleed, children, title }: AgentSettingsPageProps) =
   const configError = useAgentStore(agentSelectors.currentAgentConfigError);
   const retryAgentConfigFetch = useAgentStore((s) => s.retryAgentConfigFetch);
 
+  const breadcrumb = activeAgentId ? (
+    <AgentBreadcrumb agentId={activeAgentId} title={title} />
+  ) : null;
   const skeleton = <SurfaceSkeleton header={false} variant={'form'} />;
 
   return (
     <Flexbox height={'100%'} width={'100%'}>
-      <NavHeader
-        left={activeAgentId ? <AgentBreadcrumb agentId={activeAgentId} title={title} /> : null}
-        styles={{ left: { paddingInlineStart: 24 } }}
-      />
+      {bleed && !isAgentConfigLoading ? null : (
+        <NavHeader
+          left={bleed ? undefined : breadcrumb}
+          styles={{ left: { paddingInlineStart: 24 } }}
+        />
+      )}
       <Flexbox flex={1} style={{ overflowY: 'auto', position: 'relative' }} width={'100%'}>
         <WideScreenContainer fullWidth={bleed}>
           <Flexbox paddingBlock={bleed ? '0 16px' : 16}>

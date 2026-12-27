@@ -1,4 +1,16 @@
-import { useEffect, useState } from 'react';
+import { type CSSProperties, useEffect, useState } from 'react';
+
+/** Dissolves the picture's border into the paper, for the rest of the colour difference. */
+const EDGE_FADE =
+  'linear-gradient(to right, transparent, #000 1.2%, #000 98.8%, transparent), linear-gradient(to bottom, transparent, #000 1.2%, #000 98.8%, transparent)';
+
+export const SHEET_IMAGE_STYLE: CSSProperties = {
+  height: '100%',
+  maskComposite: 'intersect',
+  maskImage: EDGE_FADE,
+  objectFit: 'contain',
+  width: '100%',
+};
 
 type Rgba = ArrayLike<number>;
 
