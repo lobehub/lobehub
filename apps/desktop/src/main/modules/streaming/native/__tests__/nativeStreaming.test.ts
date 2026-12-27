@@ -1,0 +1,87 @@
+import { EventEmitter } from 'node:events';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { createNativeStreaming, mergePublishing, nativeStreamEnabled } from '../nativeStreaming';
+
+describe('nativeStreamEnabled', () => {
+  it('is on only on macOS with the switch set', () => {
+    expect(nativeStreamEnabled({ LOBEHUB_NATIVE_STREAM: '1' }, 'darwin')).toBe(true);
+    expect(nativeStreamEnabled({}, 'darwin')).toBe(false);
+    expect(nativeStreamEnabled({ LOBEHUB_NATIVE_STREAM: '1' }, 'win32')).toBe(false);
+  });
+});
+
+describe('mergePublishing', () => {
+  it('shows both publishers in one indicator, oldest first', () => {
+    expect(
+      mergePublishing(
+        [{ id: 'e', startedAt: 2, viewerName: 'iPad' }],
+        [{ id: 'n', startedAt: 1, viewerName: 'Air' }],
+      ).map((session) => session.id),
+    ).toEqual(['n', 'e']);
+  });
+});
+
+describe('createNativeStreaming', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const make = () => {
+    const viewers = { air: { grantedAt: 1, hash: 'h', name: 'Air' } };
+    const deps = {
+      appVersion: '2.4.0',
+      authorize: vi.fn(async () => ({ credential: 'c', granted: true })),
+      env: { LOBEHUB_STREAM_HELPER: '/dev/helper' },
+      log: vi.fn(),
+      onLocalNetworkDenied: vi.fn(),
+      onPublishing: vi.fn(),
+      resourcesPath: '/Applications/LobeHub.app/Contents/Resources',
+      spawn: vi.fn(),
+      userDataDir: '/tmp/ud',
+      viewers: vi.fn(() => viewers),
+    };
+    return { deps, native: createNativeStreaming(deps) };
+  };
+
+  it('starts the helper from its override path with the app version', async () => {
+    const { deps, native } = make();
+    native.supervisor.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(deps.spawn).toHaveBeenCalledWith('/dev/helper', {
+      socket: '/tmp/ud/stream-helper/helper.sock',
+      version: '2.4.0',
+    });
+  });
+
+  it('refreshes the unattended viewers after each consent, which may have issued one', async () => {
+    const { deps, native } = make();
+    const setViewers = vi.spyOn(native.supervisor, 'setViewers');
+    const authorize = (
+      native.supervisor as unknown as { deps: { authorize: typeof deps.authorize } }
+    ).deps.authorize;
+    await expect(authorize('air', 'Air', undefined)).resolves.toEqual({
+      credential: 'c',
+      granted: true,
+    });
+    expect(deps.authorize).toHaveBeenCalledWith('air', 'Air', undefined);
+    expect(setViewers).toHaveBeenLastCalledWith({ air: { grantedAt: 1, hash: 'h', name: 'Air' } });
+  });
+
+  it('follows the personal connection sign-in', () => {
+    const { native } = make();
+    const setGateway = vi.spyOn(native.supervisor, 'setGateway');
+    const client = Object.assign(new EventEmitter(), {
+      credentials: { gatewayUrl: 'wss://gw', serverUrl: 'https://app', token: 't', userId: 'u' },
+      currentDeviceId: 'mac',
+    });
+    native.follow(client as never, () => 'connected');
+    expect(setGateway).toHaveBeenCalledWith({
+      deviceId: 'mac',
+      gatewayUrl: 'wss://gw',
+      serverUrl: 'https://app',
+      token: 't',
+      userId: 'u',
+    });
+  });
+});

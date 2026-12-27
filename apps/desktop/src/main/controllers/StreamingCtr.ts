@@ -1,15 +1,25 @@
 import { app } from 'electron';
 
 import { openLoopbackViewer } from '@/modules/streaming/host/loopbackViewer';
+import {
+  createNativeStreaming,
+  nativeStreamEnabled,
+} from '@/modules/streaming/native/nativeStreaming';
+import { isAppRestarting } from '@/modules/streaming/native/quitIntent';
+import { spawnNativeHelper } from '@/modules/streaming/native/spawnHelper';
 import { StreamingRuntime } from '@/modules/streaming/sessions';
 import { openLocalNetworkSettings } from '@/modules/streaming/sessions/localNetworkRecovery';
 import { fitViewerWindow } from '@/modules/streaming/sessions/viewerWindow';
 import { readFoldableModel } from '@/modules/streaming/sources/foldableModel';
+import GatewayConnectionService from '@/services/gatewayConnectionSrv';
 import { setStreamingServer } from '@/services/gatewayDeviceSessions';
 import { getIpcContext } from '@/utils/ipc';
+import { createLogger } from '@/utils/logger';
 import { relaunchApp } from '@/utils/relaunchApp';
 
 import { ControllerModule, IpcMethod } from './index';
+
+const logger = createLogger('controllers:streaming');
 
 export default class StreamingCtr extends ControllerModule {
   static override readonly groupName = 'streaming';
@@ -26,12 +36,40 @@ export default class StreamingCtr extends ControllerModule {
    * viewer at startup, `LOBE_STREAM_PROBE=1` makes it tap repeatedly and log touch→picture latency.
    */
   afterAppReady() {
+    if (nativeStreamEnabled()) this.startNativeHelper();
     // Before GatewayConnectionCtr connects (afterFirstFrame), so the first auth declares streaming.
-    setStreamingServer((client) => this.streaming.serve(client));
+    setStreamingServer((client) =>
+      this.streaming.serve(client, () =>
+        this.app.getService(GatewayConnectionService)?.getStatus(),
+      ),
+    );
 
     const udid = process.env.LOBE_STREAM_LOOPBACK_UDID;
     if (app.isPackaged || !udid) return;
     void this.openLoopbackViewer({ probe: process.env.LOBE_STREAM_PROBE === '1', udid });
+  }
+
+  /**
+   * The native streaming helper (apps/stream-mac) beside the app: it publishes this Mac's desktop
+   * over its own gateway connection, keeps its sessions across an update or relaunch, and stops
+   * with the app when the user quits.
+   */
+  private startNativeHelper() {
+    const native = createNativeStreaming({
+      appVersion: app.getVersion(),
+      authorize: this.streaming.authorizeDesktop,
+      log: (message) => logger.info(message),
+      onLocalNetworkDenied: () => logger.warn('native streaming helper: local network denied'),
+      onPublishing: (sessions) => this.streaming.setNativePublishing(sessions),
+      resourcesPath: process.resourcesPath,
+      spawn: (binary, options) =>
+        spawnNativeHelper(binary, options, (message) => logger.warn(message)),
+      userDataDir: app.getPath('userData'),
+      viewers: () => this.app.storeManager.get('streamingUnattendedViewers', {}),
+    });
+    this.streaming.attachNative(native);
+    native.supervisor.start();
+    app.on('before-quit', () => native.supervisor.prepareQuit(isAppRestarting()));
   }
 
   /**

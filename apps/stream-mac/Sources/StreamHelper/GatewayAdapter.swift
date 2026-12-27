@@ -6,6 +6,8 @@ import StreamGateway
 public final class GatewayAdapter: GatewayConnector, @unchecked Sendable {
   public var onReady: (@Sendable (Bool) -> Void)?
   public var onStreamSignal: (@Sendable (StreamSignalDelivery) -> Void)?
+  /// Signed out, or switched to another account or device: the sessions of the old one end.
+  public var onDisconnected: (@Sendable () -> Void)?
   private let lock = NSLock()
   private var client: GatewayClient?
   private let connectionId: String
@@ -38,6 +40,7 @@ public final class GatewayAdapter: GatewayConnector, @unchecked Sendable {
     let previous = lock.withLock { () -> GatewayClient? in defer { client = nil }; return client }
     previous?.disconnect()
     onReady?(false)
+    if previous != nil { onDisconnected?() }
   }
 }
 
@@ -58,11 +61,3 @@ public enum HelperFiles {
   }
 }
 
-/// No sessions yet: publishing arrives with the native publisher.
-public final class NoSessions: SessionHost, @unchecked Sendable {
-  public init() {}
-  public var onChange: (@Sendable () -> Void)?
-  public var publishing: [PublishingSession] { [] }
-  public func end(sessionId: String) {}
-  public func endAll(reason: String) {}
-}

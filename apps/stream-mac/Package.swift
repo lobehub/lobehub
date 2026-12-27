@@ -20,7 +20,7 @@ let libraries: [Target] = [
     linkerSettings: rtcLibrary
   ),
   .target(name: "StreamGateway"),
-  .target(name: "StreamHelper", dependencies: ["StreamGateway"]),
+  .target(name: "StreamHelper", dependencies: ["StreamGateway", "StreamPublisher", "StreamProtocol"]),
   // The publisher's PeerConnection on libdatachannel's C++ API: the C API has no pacing handler and
   // cannot keep one RTP config per codec on a track.
   .target(
@@ -50,7 +50,7 @@ let executables: [Target] = [
 let tests: [Target] = [
   .testTarget(name: "StreamProtocolTests", dependencies: ["StreamProtocol"]),
   .testTarget(name: "StreamGatewayTests", dependencies: ["StreamGateway"]),
-  .testTarget(name: "StreamHelperTests", dependencies: ["StreamHelper"]),
+  .testTarget(name: "StreamHelperTests", dependencies: ["StreamHelper", "StreamGateway", "StreamPublisher"]),
   .testTarget(name: "StreamPublisherTests", dependencies: ["StreamPublisher"]),
   .testTarget(
     name: "StreamTransportTests",

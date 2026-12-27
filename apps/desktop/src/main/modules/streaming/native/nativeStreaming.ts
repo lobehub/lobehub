@@ -1,0 +1,73 @@
+import type { DesktopConsentResult } from '../consent/desktopConsent';
+import type { PublishingSessionInfo } from '../consent/publishingPresence';
+import type { UnattendedViewer } from '../consent/unattendedViewers';
+import { connectJson, helperSocketPath } from './jsonSocket';
+import type { AppToHelper, HelperToApp } from './protocol';
+import { followSignIn, type SignInSource } from './signInFollower';
+import { nativeHelperPath } from './spawnHelper';
+import { NativeHelperSupervisor } from './supervisor';
+
+/** Development switch until the helper ships inside LobeHub.app: LOBEHUB_NATIVE_STREAM=1. */
+export const nativeStreamEnabled = (
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+) => platform === 'darwin' && env.LOBEHUB_NATIVE_STREAM === '1';
+
+/** The streaming indicator shows the Electron and the native publisher's viewers together. */
+export const mergePublishing = (
+  electron: PublishingSessionInfo[],
+  native: PublishingSessionInfo[],
+) => [...electron, ...native].sort((a, b) => a.startedAt - b.startedAt);
+
+export interface NativeStreamingDeps {
+  appVersion: string;
+  /** The app's desktop consent: the dialog, or a known unattended viewer. */
+  authorize: (
+    viewerDeviceId: string,
+    viewerName: string,
+    credential: string | undefined,
+  ) => Promise<DesktopConsentResult>;
+  env?: NodeJS.ProcessEnv;
+  log: (message: string) => void;
+  onLocalNetworkDenied: () => void;
+  onPublishing: (sessions: PublishingSessionInfo[]) => void;
+  resourcesPath: string;
+  spawn: (binary: string, options: { socket: string; version: string }) => void;
+  userDataDir: string;
+  /** The unattended viewers allowed on this Mac (hashes only). */
+  viewers: () => Record<string, UnattendedViewer>;
+}
+
+/**
+ * The app's side of the native streaming helper: the supervisor that finds or starts it, fed with
+ * the app's consent and unattended viewers, and following the personal connection's sign-in.
+ */
+export const createNativeStreaming = (deps: NativeStreamingDeps) => {
+  const socket = helperSocketPath(deps.userDataDir);
+  const binary = nativeHelperPath(deps.resourcesPath, deps.env);
+  const supervisor: NativeHelperSupervisor = new NativeHelperSupervisor({
+    appVersion: deps.appVersion,
+    authorize: async (viewerDeviceId, viewerName, credential) => {
+      const result = await deps.authorize(viewerDeviceId, viewerName, credential);
+      // Allowing from now on issued a credential: the helper must know it when the app is away.
+      supervisor.setViewers(deps.viewers());
+      return result;
+    },
+    connect: () => connectJson<HelperToApp, AppToHelper>(socket),
+    log: deps.log,
+    onLocalNetworkDenied: deps.onLocalNetworkDenied,
+    onPublishing: deps.onPublishing,
+    spawn: () => deps.spawn(binary, { socket, version: deps.appVersion }),
+  });
+  supervisor.setViewers(deps.viewers());
+  return {
+    follow: (client: SignInSource, connectionStatus: () => string | undefined) =>
+      followSignIn(client, {
+        connectionStatus,
+        setGateway: (config) => supervisor.setGateway(config),
+      }),
+    supervisor,
+  };
+};
+
+export type NativeStreaming = ReturnType<typeof createNativeStreaming>;
