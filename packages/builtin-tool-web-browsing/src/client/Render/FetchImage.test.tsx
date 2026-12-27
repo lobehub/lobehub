@@ -42,4 +42,23 @@ describe('FetchImage render', () => {
 
     expect(container.firstChild).toBeNull();
   });
+
+  it('treats a malformed pluginState images value as no images', () => {
+    renderFetchImage({
+      content: 'Viewed 0 image(s):\n[1] https://example.com/a.png -> failed: HTTP 404',
+      pluginState: { images: 'not-an-array' },
+    });
+
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.getByText(/HTTP 404/)).toBeTruthy();
+  });
+
+  it('shows failure text when pluginState carries an empty image list', () => {
+    renderFetchImage({
+      content: 'Viewed 0 image(s):\n[1] https://example.com/a.png -> failed: HTTP 404',
+      pluginState: { images: [] },
+    });
+
+    expect(screen.getByText(/HTTP 404/)).toBeTruthy();
+  });
 });

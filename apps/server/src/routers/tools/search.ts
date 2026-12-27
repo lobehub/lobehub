@@ -32,18 +32,59 @@ const requireModelInvokeForRestrictedKeys = trpc.middleware(async ({ ctx, next }
 
 const searchProcedure = authedProcedure.use(requireModelInvokeForRestrictedKeys);
 
-const searchImageRegionSchema = z.object({
-  x_max: z.number().min(0).max(1).optional(),
-  x_min: z.number().min(0).max(1).optional(),
-  y_max: z.number().min(0).max(1).optional(),
-  y_min: z.number().min(0).max(1).optional(),
-});
+export const SEARCH_IMAGE_BASE64_MAX_LENGTH = 16 * 1024 * 1024;
 
-const searchImageSchema = z.object({
-  base64: z.string().optional(),
-  region: searchImageRegionSchema.optional(),
-  url: z.string().optional(),
-});
+const searchImageRegionSchema = z
+  .object({
+    x_max: z.number().min(0).max(1).optional(),
+    x_min: z.number().min(0).max(1).optional(),
+    y_max: z.number().min(0).max(1).optional(),
+    y_min: z.number().min(0).max(1).optional(),
+  })
+  .refine(
+    (region) => {
+      const xMin = region.x_min ?? 0;
+      const xMax = region.x_max ?? 1;
+      const yMin = region.y_min ?? 0;
+      const yMax = region.y_max ?? 1;
+      return xMax > xMin && yMax > yMin;
+    },
+    { message: 'image.region requires x_max > x_min and y_max > y_min' },
+  );
+
+const searchImageUrlSchema = z
+  .string()
+  .url()
+  .refine((value) => /^https?:\/\//i.test(value), {
+    message: 'image.url must use http or https',
+  })
+  .refine(
+    (value) => {
+      try {
+        const parsed = new URL(value);
+        return !parsed.username && !parsed.password;
+      } catch {
+        return false;
+      }
+    },
+    { message: 'image.url must not contain credentials' },
+  );
+
+const searchImageSchema = z
+  .object({
+    base64: z
+      .string()
+      .max(SEARCH_IMAGE_BASE64_MAX_LENGTH, {
+        message: 'image.base64 exceeds the 16 MB limit',
+      })
+      .regex(/^[A-Za-z0-9+/=\s]*$/, { message: 'image.base64 must be valid base64' })
+      .optional(),
+    region: searchImageRegionSchema.optional(),
+    url: searchImageUrlSchema.optional(),
+  })
+  .refine((image) => Boolean(image.url || image.base64?.trim()), {
+    message: 'image requires either url or base64',
+  });
 
 const webSearchInputSchema = z.object({
   query: z.string(),

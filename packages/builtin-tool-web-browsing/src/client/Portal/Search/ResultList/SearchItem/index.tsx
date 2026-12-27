@@ -5,7 +5,7 @@ import { Flexbox, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import type { MouseEvent } from 'react';
-import { memo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 
 import WebFavicon from '@/components/WebFavicon';
 import { useGlobalStore } from '@/store/global';
@@ -54,17 +54,33 @@ interface SearchResultProps extends UniformSearchResult {
   highlight?: boolean;
 }
 
-const ImageThumbnail = memo<{ src: string; title: string; url: string }>(({ src, title, url }) => {
-  const [failedSrc, setFailedSrc] = useState<string>();
+const getImageSources = (thumbnail?: string, imgSrc?: string) => {
+  const sources: string[] = [];
+  if (thumbnail) sources.push(thumbnail);
+  if (imgSrc && imgSrc !== thumbnail) sources.push(imgSrc);
+  return sources;
+};
 
-  if (failedSrc === src) return <WebFavicon title={title} url={url} />;
+const ImageThumbnail = memo<{
+  imgSrc?: string;
+  thumbnail?: string;
+  title: string;
+  url: string;
+}>(({ imgSrc, thumbnail, title, url }) => {
+  const sources = useMemo(() => getImageSources(thumbnail, imgSrc), [thumbnail, imgSrc]);
+  const [failedSources, setFailedSources] = useState<string[]>([]);
+  const currentSrc = sources.find((src) => !failedSources.includes(src));
+
+  if (!currentSrc) return <WebFavicon title={title} url={url} />;
 
   return (
     <img
       alt={title}
       className={stylex.props(styles.thumbnail).className}
-      src={src}
-      onError={() => setFailedSrc(src)}
+      src={currentSrc}
+      onError={() => {
+        setFailedSources((prev) => (prev.includes(currentSrc) ? prev : [...prev, currentSrc]));
+      }}
     />
   );
 });
@@ -72,8 +88,7 @@ const ImageThumbnail = memo<{ src: string; title: string; url: string }>(({ src,
 const SearchItem = memo<SearchResultProps>((props) => {
   const { content, url, score, engines, title, category, thumbnail, imgSrc } = props;
   const openInBrowserTab = useGlobalStore((s) => s.openInBrowserTab);
-  const imageSrc = thumbnail || imgSrc;
-  const showThumbnail = category === 'images' && Boolean(imageSrc);
+  const showThumbnail = category === 'images' && Boolean(thumbnail || imgSrc);
 
   // Only claim the click when this onClick will actually handle it. Otherwise the
   // anchor's default behavior — and the desktop preload's external-link branch —
@@ -103,7 +118,7 @@ const SearchItem = memo<SearchResultProps>((props) => {
           <Flexbox horizontal align={'center'} distribution={'space-between'}>
             <Flexbox horizontal align={'center'} gap={8}>
               {showThumbnail ? (
-                <ImageThumbnail src={imageSrc!} title={title} url={url} />
+                <ImageThumbnail imgSrc={imgSrc} thumbnail={thumbnail} title={title} url={url} />
               ) : (
                 <WebFavicon title={title} url={url} />
               )}

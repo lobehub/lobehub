@@ -16,10 +16,14 @@ export const FetchImageInspector = memo<BuiltinInspectorProps<FetchImageArgs>>(
   ({ apiName, args, partialArgs, isArgumentsStreaming }) => {
     const { t } = useTranslation('plugin');
     const isMulti = apiName === WebBrowsingApiName.fetchMultiImage;
-    const url = args?.url || partialArgs?.url;
-    const urls = args?.urls || partialArgs?.urls;
+    const rawUrl = args?.url || partialArgs?.url;
+    const rawUrls = args?.urls || partialArgs?.urls;
+    const url = typeof rawUrl === 'string' ? rawUrl : undefined;
+    const urls = Array.isArray(rawUrls)
+      ? rawUrls.filter((item): item is string => typeof item === 'string')
+      : undefined;
     const subject = isMulti
-      ? urls?.length
+      ? urls && urls.length > 0
         ? `${urls.length} images`
         : undefined
       : url?.replace(/^https?:\/\//i, '');

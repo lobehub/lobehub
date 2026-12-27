@@ -27,6 +27,10 @@ import {
 
 export { CRAWL_SAVE_MAX_CHARS } from '../const';
 export type { FetchImageResultItem, FetchImageState, ResolveImages } from './fetchImages';
+export {
+  FETCH_IMAGES_BATCH_MAX_BASE64_BYTES,
+  FETCH_IMAGES_BATCH_SKIPPED_ERROR,
+} from './fetchImages';
 
 const MAX_LOGGED_ERROR_LENGTH = 500;
 
@@ -259,6 +263,18 @@ export class WebBrowsingExecutionRuntime {
       return invalidArgumentsOutput(
         `Invalid "searchTimeRange": ${JSON.stringify(args.searchTimeRange)}. Allowed values are: anytime, day, week, month, year.`,
       );
+    }
+
+    for (const [name, value] of [
+      ['searchCategories', args.searchCategories],
+      ['searchEngines', args.searchEngines],
+    ] as const) {
+      if (
+        value !== undefined &&
+        (!Array.isArray(value) || !value.every((item) => typeof item === 'string'))
+      ) {
+        return invalidArgumentsOutput(`Invalid "${name}": expected an array of strings.`);
+      }
     }
 
     const hasImageInput = args.image !== undefined;

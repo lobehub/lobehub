@@ -22,7 +22,12 @@ interface FetchImageState {
 const FetchImage = memo<BuiltinRenderProps<FetchImageArgs, FetchImageState>>(
   ({ content, pluginState }) => {
     const images = useMemo(
-      () => pluginState?.images?.filter((image) => !!image.url) ?? [],
+      () =>
+        Array.isArray(pluginState?.images)
+          ? pluginState.images.filter(
+              (image) => typeof image?.url === 'string' && image.url.length > 0,
+            )
+          : [],
       [pluginState?.images],
     );
 

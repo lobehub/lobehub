@@ -40,7 +40,12 @@ export const SEARCH_SEARXNG_NOT_CONFIG = 'SearXNG is not configured';
 
 export interface SearchContent {
   content?: string;
+  /** Alt text describing the image itself. */
+  imageAlt?: string;
+  /** Legacy snake_case image URL kept for SearXNG consumers. */
   img_src?: string;
+  /** Display image URL. */
+  imgSrc?: string;
   publishedDate?: string | null;
   thumbnail?: string | null;
   title: string;

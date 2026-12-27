@@ -34,15 +34,18 @@ const Search = memo<BuiltinRenderProps<SearchQuery, UniformSearchResponse>>(
     const results = pluginState?.results || [];
     const answered = uniq(results.flatMap((result) => result.engines));
     const engines = answered.length > 0 ? answered : args?.searchEngines || [];
+    const canEditQuery = !args?.image;
 
     return (
       <ToolResult>
-        {editing ? (
+        {canEditQuery && editing ? (
           <ToolResultSection maxHeight={false}>
             <Flexbox gap={8}>
               <SearchBar
+                defaultCategories={args?.searchCategories}
                 defaultEngines={engines}
-                defaultQuery={args?.query}
+                defaultQuery={args?.query ?? ''}
+                defaultTimeRange={args?.searchTimeRange}
                 filterVariant={'borderless'}
                 messageId={messageId}
                 searchAddon={
@@ -62,12 +65,14 @@ const Search = memo<BuiltinRenderProps<SearchQuery, UniformSearchResponse>>(
               <EngineAvatarGroup engines={engines} />
               <TooltipGroup>
                 <Flexbox horizontal gap={2}>
-                  <ActionIcon
-                    icon={PencilLine}
-                    size={'small'}
-                    title={t('search.editQuery')}
-                    onClick={() => setEditing(true)}
-                  />
+                  {canEditQuery && (
+                    <ActionIcon
+                      icon={PencilLine}
+                      size={'small'}
+                      title={t('search.editQuery')}
+                      onClick={() => setEditing(true)}
+                    />
+                  )}
                   {results.length > 0 && (
                     <ActionIcon
                       icon={PanelRightOpen}

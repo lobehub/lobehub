@@ -340,6 +340,19 @@ describe('requiredApiKeyScopeForTrpc', () => {
     });
   });
 
+  it('requires file:write when persisting web-browsing images', () => {
+    const path = 'webBrowsing.storeRemoteImages';
+
+    expect(requiredApiKeyScopeForTrpc(path, 'mutation')).toEqual({
+      scopes: ['model:invoke', 'file:write'],
+    });
+    expect(hasApiKeyScope(['model:invoke'], 'file:write')).toBe(false);
+    expect(hasApiKeyScope(['*'], 'file:write')).toBe(true);
+    expect(reaches(['model:invoke'], path, 'mutation')).toBe(false);
+    expect(reaches(['model:invoke', 'file:write'], path, 'mutation')).toBe(true);
+    expect(reaches(['*'], path, 'mutation')).toBe(true);
+  });
+
   it('enforces chat and model permissions on worktree turns that start a run', () => {
     for (const path of ['aiAgent.submitWorktreeTurn', 'aiAgent.retryWorktreeTurn']) {
       expect(requiredApiKeyScopeForTrpc(path, 'mutation')).toEqual({

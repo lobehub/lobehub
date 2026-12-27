@@ -2,7 +2,7 @@
  * @vitest-environment happy-dom
  */
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import Search from './index';
 
@@ -34,6 +34,17 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key.split('.').at(-1) || key }),
 }));
 
+const searchBarMock = vi.hoisted(() => ({
+  props: undefined as Record<string, unknown> | undefined,
+}));
+
+vi.mock('../../components/SearchBar', () => ({
+  default: (props: Record<string, unknown>) => {
+    searchBarMock.props = props;
+    return <div data-testid={'search-bar'} />;
+  },
+}));
+
 const renderResults = (results: any[]) =>
   render(
     <Search
@@ -45,6 +56,10 @@ const renderResults = (results: any[]) =>
   );
 
 describe('Search render', () => {
+  beforeEach(() => {
+    searchBarMock.props = undefined;
+  });
+
   afterEach(() => cleanup());
 
   it('shows a thumbnail and retries imgSrc before showing a placeholder', () => {
@@ -158,5 +173,44 @@ describe('Search render', () => {
     expect(screen.getByText('Minimal turntable on a wooden table')).toBeTruthy();
     expect(screen.queryByText('Exclusive only')).toBeNull();
     expect(screen.getByAltText('Minimal turntable on a wooden table')).toBeTruthy();
+  });
+
+  it('passes saved filters into the edit bar', () => {
+    const { container } = render(
+      <Search
+        content={''}
+        messageId={'message-1'}
+        pluginState={{ costTime: 1, query: 'red fox', resultNumbers: 0, results: [] }}
+        args={{
+          query: 'red fox',
+          searchCategories: ['images'],
+          searchEngines: ['google'],
+          searchTimeRange: 'week',
+        }}
+      />,
+    );
+
+    fireEvent.click(container.querySelector('button')!);
+
+    expect(searchBarMock.props).toMatchObject({
+      defaultCategories: ['images'],
+      defaultEngines: ['google'],
+      defaultQuery: 'red fox',
+      defaultTimeRange: 'week',
+    });
+  });
+
+  it('hides the text-only edit entry for image-to-image searches', () => {
+    const { container } = render(
+      <Search
+        args={{ image: { url: 'https://example.com/ref.png' }, query: '' }}
+        content={''}
+        messageId={'message-1'}
+        pluginState={{ costTime: 1, query: '', resultNumbers: 0, results: [] }}
+      />,
+    );
+
+    expect(container.querySelector('button')).toBeNull();
+    expect(screen.queryByTestId('search-bar')).toBeNull();
   });
 });

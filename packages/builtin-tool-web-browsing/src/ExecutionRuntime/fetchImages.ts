@@ -3,9 +3,9 @@ import type { BuiltinServerRuntimeOutput } from '@lobechat/types';
 import { CRAWL_MAX_URLS } from '../const';
 
 export const FETCH_IMAGES_BATCH_MAX_BASE64_BYTES = 16 * 1024 * 1024;
+export const FETCH_IMAGES_BATCH_SKIPPED_ERROR = 'skipped: batch size budget exceeded (16 MB total)';
 
 const MAX_WEB_IMAGE_BASE64_BYTES = Math.ceil((5 * 1024 * 1024) / 3) * 4;
-const DATA_URL_BASE64_PREFIX = /^data:[^,]*;base64,/i;
 
 export interface FetchImageResultItem {
   /** Base64 payload length in bytes, used for batch size budgeting. */
@@ -109,14 +109,7 @@ const failureOutput = (content: string): BuiltinServerRuntimeOutput => ({
   success: false,
 });
 
-const getDataUrlBase64Bytes = (url: string): number | undefined => {
-  const match = DATA_URL_BASE64_PREFIX.exec(url);
-  return match ? url.length - match[0].length : undefined;
-};
-
-const estimateImageBase64Bytes = (item: FetchImageResultItem, url: string): number => {
-  const dataUrlBytes = getDataUrlBase64Bytes(url);
-  if (dataUrlBytes !== undefined) return dataUrlBytes;
+const estimateImageBase64Bytes = (item: FetchImageResultItem): number => {
   if (typeof item.bytes === 'number' && Number.isFinite(item.bytes) && item.bytes >= 0) {
     return item.bytes;
   }
@@ -187,9 +180,15 @@ export const executeFetchImages = async (params: {
     if (!resolvedItem.url || !resolvedItem.mediaType) {
       return { error: 'image data is unavailable', url: item.url };
     }
+    if (!/^https?:\/\//i.test(resolvedItem.url)) {
+      return {
+        error: 'images must be stored and attached by http(s) URL, not inline data',
+        url: item.url,
+      };
+    }
 
     return {
-      base64Bytes: estimateImageBase64Bytes(resolvedItem, resolvedItem.url),
+      base64Bytes: estimateImageBase64Bytes(resolvedItem),
       image: {
         ...(resolvedItem.fileId ? { fileId: resolvedItem.fileId } : {}),
         mediaType: resolvedItem.mediaType,
@@ -205,12 +204,16 @@ export const executeFetchImages = async (params: {
   let skippedCount = 0;
   const lines = entries.map((entry, index) => {
     if (!entry.image) {
+      if (entry.error?.startsWith('skipped:')) {
+        skippedCount += 1;
+        return `[${index + 1}] ${entry.url} -> ${entry.error}`;
+      }
       return `[${index + 1}] ${entry.url} -> failed: ${entry.error}`;
     }
 
     if (attachedBase64Bytes + entry.base64Bytes > FETCH_IMAGES_BATCH_MAX_BASE64_BYTES) {
       skippedCount += 1;
-      return `[${index + 1}] ${entry.url} -> skipped: batch size budget exceeded (16 MB total); try fetching fewer or smaller images`;
+      return `[${index + 1}] ${entry.url} -> ${FETCH_IMAGES_BATCH_SKIPPED_ERROR}; try fetching fewer or smaller images`;
     }
 
     attachedBase64Bytes += entry.base64Bytes;

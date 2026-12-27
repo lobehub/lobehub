@@ -1,8 +1,8 @@
 import type { SearchQuery, UniformSearchResponse } from '@lobechat/types';
-import { Flexbox } from '@lobehub/ui';
-import { Skeleton } from '@lobehub/ui';
+import { Flexbox, Skeleton, Text } from '@lobehub/ui';
 import { uniq } from 'es-toolkit/compat';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { useChatStore } from '@/store/chat';
 import { chatToolSelectors } from '@/store/chat/selectors';
@@ -17,20 +17,36 @@ interface InspectorUIProps {
 }
 
 const Inspector = memo<InspectorUIProps>(({ query: args, messageId, response }) => {
+  const { t } = useTranslation('plugin');
   const engines = uniq((response.results || []).flatMap((result) => result.engines));
   const defaultEngines = engines.length > 0 ? engines : args?.searchEngines || [];
   const loading = useChatStore(chatToolSelectors.isSearXNGSearching(messageId));
+  const isImageToImage = Boolean(args?.image);
+  const query = args?.query ?? '';
+  const searchBar = (
+    <SearchBar
+      aiSummary={false}
+      defaultCategories={args?.searchCategories}
+      defaultEngines={defaultEngines}
+      defaultQuery={query}
+      defaultTimeRange={args?.searchTimeRange}
+      messageId={messageId}
+      tooltip={false}
+    />
+  );
+  const header = isImageToImage ? (
+    <Flexbox horizontal align={'center'} gap={8} height={32}>
+      <Text strong>{t('builtins.lobe-web-browsing.search.imageToImage')}</Text>
+      {query && <Text type={'secondary'}>{query}</Text>}
+    </Flexbox>
+  ) : (
+    searchBar
+  );
 
   if (loading) {
     return (
       <Flexbox gap={12} height={'100%'}>
-        <SearchBar
-          aiSummary={false}
-          defaultEngines={defaultEngines}
-          defaultQuery={args.query}
-          messageId={messageId}
-          tooltip={false}
-        />
+        {header}
 
         <Flexbox gap={16} paddingBlock={16} paddingInline={12}>
           {[1, 2, 3, 4, 6].map((id) => (
@@ -43,13 +59,7 @@ const Inspector = memo<InspectorUIProps>(({ query: args, messageId, response }) 
 
   return (
     <Flexbox gap={12} height={'100%'}>
-      <SearchBar
-        aiSummary={false}
-        defaultEngines={defaultEngines}
-        defaultQuery={args.query}
-        messageId={messageId}
-        tooltip={false}
-      />
+      {header}
       <Flexbox height={'100%'} width={'100%'}>
         <ResultList dataSources={response.results} />
       </Flexbox>

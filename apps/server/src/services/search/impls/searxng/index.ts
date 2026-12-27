@@ -1,4 +1,8 @@
-import { type SearchParams, type UniformSearchResponse } from '@lobechat/types';
+import {
+  type ImageSearchMode,
+  type SearchParams,
+  type UniformSearchResponse,
+} from '@lobechat/types';
 import { SEARCH_SEARXNG_NOT_CONFIG } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
@@ -23,7 +27,9 @@ const parseHostname = (url: string, parsedUrl?: string[]): string => {
  * SearXNG implementation of the search service
  */
 export class SearXNGImpl implements SearchServiceImpl {
-  readonly imageSearchModes = ['text_to_image'] as const;
+  get imageSearchModes(): readonly ImageSearchMode[] {
+    return toolsEnv.SEARXNG_URL ? ['text_to_image'] : [];
+  }
 
   async query(query: string, params?: SearchParams): Promise<UniformSearchResponse> {
     if (!toolsEnv.SEARXNG_URL) {

@@ -6,7 +6,7 @@ import { runCommandProjector } from './projectors/localSystem';
 import { readFileProjector } from './projectors/readFile';
 import { searchKnowledgeBaseProjector, webSearchProjector } from './projectors/searchResults';
 import { searchUserMemoryProjector } from './projectors/userMemory';
-import { crawlProjector } from './projectors/webBrowsing';
+import { crawlProjector, fetchImageProjector } from './projectors/webBrowsing';
 import type { ToolProjector } from './types';
 
 /**
@@ -62,6 +62,8 @@ const toolProjectors: Record<string, Record<string, ToolProjector>> = {
   'lobe-web-browsing': {
     crawlMultiPages: crawlProjector,
     crawlSinglePage: crawlProjector,
+    fetchMultiImage: fetchImageProjector,
+    fetchSingleImage: fetchImageProjector,
     search: webSearchProjector,
   },
   'opencode': {

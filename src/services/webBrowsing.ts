@@ -10,20 +10,33 @@ interface UpsertCrawledDocumentParams {
   url: string;
 }
 
-export interface ReadRemoteImageResult {
-  base64?: string;
+export interface StoreRemoteImageResult {
+  bytes?: number;
   error?: string;
-  mimeType?: string;
+  fileId?: string;
+  mediaType?: string;
+  sourceUrl: string;
   url: string;
 }
+
+export type StoreRemoteImageInput =
+  | {
+      url: string;
+    }
+  | {
+      dataUrl: string;
+      sourceUrl: string;
+    };
 
 class WebBrowsingService {
   upsertCrawledDocument = async (params: UpsertCrawledDocumentParams) => {
     return lambdaClient.webBrowsing.upsertCrawledDocument.mutate(params);
   };
 
-  readRemoteImages = async (urls: string[]): Promise<{ results: ReadRemoteImageResult[] }> => {
-    return lambdaClient.webBrowsing.readRemoteImages.mutate({ urls });
+  storeRemoteImages = async (
+    items: StoreRemoteImageInput[],
+  ): Promise<{ results: StoreRemoteImageResult[] }> => {
+    return lambdaClient.webBrowsing.storeRemoteImages.mutate({ items });
   };
 }
 

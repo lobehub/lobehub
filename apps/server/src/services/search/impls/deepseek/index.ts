@@ -52,6 +52,16 @@ const getImageSearchMode = (params: SearchParams): ImageSearchMode | undefined =
   if (params.searchCategories?.includes('images')) return 'text_to_image';
 };
 
+const parseHostname = (url?: string): string => {
+  if (!url) return '';
+
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return '';
+  }
+};
+
 /**
  * DeepSeek implementation of the search service
  * @see https://api-docs.deepseek.com/zh-cn/guides/search
@@ -69,7 +79,9 @@ export class DeepSeekImpl implements SearchServiceImpl {
     return 'https://api.deepseek.com';
   }
 
-  readonly imageSearchModes = ['text_to_image', 'image_to_image'] as const;
+  get imageSearchModes(): readonly ImageSearchMode[] {
+    return this.apiKey ? ['text_to_image', 'image_to_image'] : [];
+  }
 
   async query(query: string, params: SearchParams = {}): Promise<UniformSearchResponse> {
     const imageSearchMode = getImageSearchMode(params);
@@ -192,7 +204,7 @@ export class DeepSeekImpl implements SearchServiceImpl {
           // `summary` is the longer excerpt DeepSeek prepares for model reading
           content: result.summary || result.snippet || '',
           engines: ['deepseek'],
-          parsedUrl: result.url ? new URL(result.url).hostname : '',
+          parsedUrl: parseHostname(result.url),
           publishedDate: result.date || undefined,
           score: result.rerank_score || 0,
           title: result.title || '',

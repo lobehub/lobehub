@@ -63,4 +63,29 @@ describe('FetchImageInspector', () => {
     expect(container.textContent).toBe('builtins.lobe-web-browsing.apiName.fetchSingleImage');
     expect(title.className).toContain(shinyTextStyles.shinyText);
   });
+
+  it('ignores malformed url and urls arguments instead of throwing', () => {
+    const malformedUrl = renderInspector({ args: { url: 123 } });
+    expect(malformedUrl.container.textContent).toBe(
+      'builtins.lobe-web-browsing.apiName.fetchSingleImage',
+    );
+    cleanup();
+
+    const malformedUrls = renderInspector({
+      apiName: WebBrowsingApiName.fetchMultiImage,
+      args: { urls: 'not-an-array' },
+    });
+    expect(malformedUrls.container.textContent).toBe(
+      'builtins.lobe-web-browsing.apiName.fetchMultiImage',
+    );
+    cleanup();
+
+    const mixedUrls = renderInspector({
+      apiName: WebBrowsingApiName.fetchMultiImage,
+      args: { urls: ['https://example.com/1.png', 42, null] },
+    });
+    expect(mixedUrls.container.textContent).toBe(
+      'builtins.lobe-web-browsing.apiName.fetchMultiImage1 images',
+    );
+  });
 });

@@ -45,7 +45,7 @@ describe('resolveWebBrowsingManifest', () => {
     expect(search.description).toContain('fetchMultiImage');
     expect(search.parameters.properties.image).toBeDefined();
     expect(search.parameters.properties.searchCategories.items.enum).toContain('images');
-    expect(search.parameters.required).toEqual(['query']);
+    expect(search.parameters.required).toBeUndefined();
   });
 
   it('removes image-to-image input but keeps text-to-image when only text_to_image is supported', () => {
@@ -61,24 +61,33 @@ describe('resolveWebBrowsingManifest', () => {
   });
 
   it('keeps image-to-image input but removes the images category when only image_to_image is supported', () => {
-    const search = getSearchApi(
-      resolveWebBrowsingManifest({ searchImageModes: ['image_to_image'] })!,
-    );
+    const resolved = resolveWebBrowsingManifest({ searchImageModes: ['image_to_image'] })!;
+    const search = getSearchApi(resolved);
 
     expect(search.description).toContain('Text-to-image search is not supported');
     expect(search.description).toContain('![](imgSrc)');
     expect(search.parameters.properties.image).toBeDefined();
     expect(search.parameters.properties.searchCategories.items.enum).not.toContain('images');
-    expect(search.parameters.required).toEqual(['query']);
+    expect(search.parameters.required).toBeUndefined();
+    expect(resolved.systemRole).toEqual(WebBrowsingManifest.systemRole);
   });
 
   it('removes all image-search inputs when no provider supports them', () => {
-    const search = getSearchApi(resolveWebBrowsingManifest({ searchImageModes: [] })!);
+    const resolved = resolveWebBrowsingManifest({ searchImageModes: [] })!;
+    const search = getSearchApi(resolved);
 
     expect(search.description).toContain('Image search is not enabled');
+    expect(search.description).not.toContain('![](imgSrc)');
+    expect(search.description).not.toContain('fetchSingleImage');
     expect(search.parameters.properties.image).toBeUndefined();
     expect(search.parameters.properties.searchCategories.items.enum).not.toContain('images');
     expect(search.parameters.required).toEqual(['query']);
+    expect(resolved.systemRole).not.toContain('image.ref');
+    expect(resolved.systemRole).not.toContain('imgSrc');
+    expect(resolved.systemRole).not.toContain('fetchSingleImage');
+    expect(resolved.systemRole).not.toContain('Image-search availability');
+    expect(resolved.systemRole).toContain('Default to plain queries');
+    expect(resolved.systemRole).toContain('Cite sources');
   });
 
   it('explains capability-dependent retry guidance in the unknown branch', () => {

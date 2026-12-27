@@ -785,6 +785,8 @@ export const TRPC_PROCEDURE_EXTRA_SCOPES: Record<string, ApiKeyScope[]> = {
   'userMemory.requestMemoryFromChatTopic': ['model:invoke'],
   // persists crawled pages as `documents` rows — a knowledge write
   'webBrowsing.upsertCrawledDocument': ['knowledge:write'],
+  // persists remote images into files/S3 — a file write
+  'webBrowsing.storeRemoteImages': ['file:write'],
 };
 
 /**

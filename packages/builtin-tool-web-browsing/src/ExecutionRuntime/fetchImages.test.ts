@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { FETCH_IMAGES_BATCH_MAX_BASE64_BYTES } from './fetchImages';
+import { FETCH_IMAGES_BATCH_SKIPPED_ERROR } from './fetchImages';
 import { WebBrowsingExecutionRuntime } from './index';
 
 describe('fetchSingleImage & fetchMultiImage', () => {
@@ -163,7 +163,7 @@ describe('fetchSingleImage & fetchMultiImage', () => {
     expect(failed.content).toContain('Viewed 0 image(s):');
   });
 
-  it('accepts inline fallback images without a fileId', async () => {
+  it('rejects inline data URLs instead of persisting base64 in state.images', async () => {
     const resolveImages = vi.fn(async (urls: string[]) => [
       {
         mediaType: 'image/png',
@@ -175,55 +175,38 @@ describe('fetchSingleImage & fetchMultiImage', () => {
 
     const result = await runtime.fetchSingleImage({ url: 'https://example.com/a.png' });
 
-    expect(result.success).toBe(true);
-    expect(result.content).toContain(
-      '[1] https://example.com/a.png -> attached as attached image #1 (image/png)',
-    );
-    expect(result.state).toEqual({
-      images: [{ mediaType: 'image/png', url: 'data:image/png;base64,AAA' }],
-    });
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('images must be stored and attached by http(s) URL');
+    expect(result.state).toBeUndefined();
   });
 
-  it('caps an inline data URL batch at 16 MiB of base64 and keeps attached numbering contiguous', async () => {
-    const imageBase64Bytes = 3 * 1024 * 1024;
-    const dataUrl = `data:image/png;base64,${'A'.repeat(imageBase64Bytes)}`;
+  it('renders server-reported batch budget skips without attaching them', async () => {
     const resolveImages = vi.fn(async (urls: string[]) =>
-      urls.map((sourceUrl) => ({
-        mediaType: 'image/png',
-        sourceUrl,
-        url: dataUrl,
-      })),
+      urls.map((sourceUrl, index) =>
+        index === 1
+          ? { error: FETCH_IMAGES_BATCH_SKIPPED_ERROR, sourceUrl, url: sourceUrl }
+          : {
+              bytes: 1024,
+              fileId: `file_${index}`,
+              mediaType: 'image/png',
+              sourceUrl,
+              url: `https://app/f/${index}`,
+            },
+      ),
     );
     const runtime = new WebBrowsingExecutionRuntime({ resolveImages, searchService });
-    const urls = Array.from({ length: 12 }, (_, index) => `https://example.com/${index}.png`);
+    const urls = ['https://example.com/0.png', 'https://example.com/1.png'];
 
     const result = await runtime.fetchMultiImage({ urls });
 
-    const images = result.state.images as Array<{ url: string }>;
-    const totalBase64Bytes = images.reduce(
-      (sum, image) => sum + (image.url.split(';base64,')[1]?.length ?? 0),
-      0,
-    );
-
-    expect(images).toHaveLength(5);
-    expect(totalBase64Bytes).toBe(5 * imageBase64Bytes);
-    expect(totalBase64Bytes).toBeLessThanOrEqual(FETCH_IMAGES_BATCH_MAX_BASE64_BYTES);
-    expect(result.content).toContain('Viewed 5 image(s):');
+    expect(result.success).toBe(true);
+    expect(result.state).toEqual({
+      images: [{ fileId: 'file_0', mediaType: 'image/png', url: 'https://app/f/0' }],
+    });
     expect(result.content).toContain(
-      '[1] https://example.com/0.png -> attached as attached image #1 (image/png)',
+      `[2] https://example.com/1.png -> ${FETCH_IMAGES_BATCH_SKIPPED_ERROR}`,
     );
-    expect(result.content).toContain(
-      '[5] https://example.com/4.png -> attached as attached image #5 (image/png)',
-    );
-    for (let index = 6; index <= 12; index++) {
-      expect(result.content).toContain(
-        `[${index}] https://example.com/${index - 1}.png -> skipped: batch size budget exceeded (16 MB total); try fetching fewer or smaller images`,
-      );
-    }
-    expect(result.content).not.toContain('attached image #6');
-    expect(result.content).toContain(
-      'Some images were skipped to stay within the batch payload limit',
-    );
+    expect(result.content).toContain('Some images were skipped');
   });
 
   it('accounts for stored remote image byte sizes when budgeting a batch', async () => {

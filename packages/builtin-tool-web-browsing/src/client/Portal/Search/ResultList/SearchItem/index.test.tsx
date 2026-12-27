@@ -22,7 +22,7 @@ vi.mock('@/components/WebFavicon', () => ({
 describe('SearchItem', () => {
   afterEach(() => cleanup());
 
-  it('shows a thumbnail for image results and falls back to the favicon on error', () => {
+  it('shows a thumbnail for image results and retries imgSrc before the favicon', () => {
     const { container } = render(
       <SearchItem
         category={'images'}
@@ -43,9 +43,34 @@ describe('SearchItem', () => {
 
     fireEvent.error(image);
 
+    const retried = container.querySelector('img[alt="Red fox"]')!;
+    expect(retried.getAttribute('src')).toBe('https://search-image.deepseeksvc.com/fox.png');
+
+    fireEvent.error(retried);
+
     expect(container.querySelector('img[alt="Red fox"]')).toBeNull();
     expect(screen.getByTestId('favicon')).toBeTruthy();
     expect(screen.getByText('Red fox')).toBeTruthy();
+  });
+
+  it('falls back to the favicon when only a thumbnail is available and it fails', () => {
+    const { container } = render(
+      <SearchItem
+        category={'images'}
+        content={'A red fox'}
+        engines={['deepseek']}
+        parsedUrl={'example.com'}
+        score={2}
+        thumbnail={'https://search-image.deepseeksvc.com/fox-thumb.png'}
+        title={'Red fox'}
+        url={'https://example.com/fox'}
+      />,
+    );
+
+    fireEvent.error(container.querySelector('img[alt="Red fox"]')!);
+
+    expect(container.querySelector('img[alt="Red fox"]')).toBeNull();
+    expect(screen.getByTestId('favicon')).toBeTruthy();
   });
 
   it('does not render a thumbnail for ordinary web results', () => {

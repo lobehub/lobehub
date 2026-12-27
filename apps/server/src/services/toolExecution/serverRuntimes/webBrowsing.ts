@@ -1,5 +1,6 @@
 import {
   buildImageRefCandidates,
+  IMAGE_TO_IMAGE_MAX_BYTES,
   matchImageRef,
   resolveCurrentUserMessageId,
   WebBrowsingApiName,
@@ -21,7 +22,7 @@ import { SearchService } from '@/server/services/search';
 import { getUserChannelPreferences } from '@/server/services/search/userChannels';
 import { WebBrowsingDocumentService } from '@/server/services/webBrowsing';
 
-import { createWebImageResolver } from './storeWebImages';
+import { createWebImageResolver, sniffImageMediaType } from './storeWebImages';
 import { type ServerRuntimeRegistration } from './types';
 
 export const webBrowsingRuntime: ServerRuntimeRegistration = {
@@ -84,31 +85,51 @@ export const webBrowsingRuntime: ServerRuntimeRegistration = {
       }
 
       const fileId = candidate.item.id;
-      const fileModel = new FileModel(serverDB, userId, workspaceId);
-      const file = fileId
-        ? await fileModel.findById(fileId, { accessScope: ordinaryFileAccessScope })
-        : undefined;
       const fileService = new FileService(serverDB, userId, workspaceId);
-      const url =
-        file || candidate.item.url
-          ? await fileService.getFileAccessUrl(file ?? { id: fileId, url: candidate.item.url })
-          : undefined;
 
-      if (!url) {
+      if (fileId) {
+        const fileModel = new FileModel(serverDB, userId, workspaceId);
+        const file = await fileModel.findById(fileId, {
+          accessScope: ordinaryFileAccessScope,
+        });
+        if (!file) {
+          throw new Error(`Image ref "${ref}" is not accessible in this scope.`);
+        }
+
+        const bytes = await fileService.getFileByteArray(file.url, {
+          maxBytes: IMAGE_TO_IMAGE_MAX_BYTES,
+        });
+        const buffer = Buffer.from(bytes);
+        if (!sniffImageMediaType(buffer)) {
+          throw new Error(`Image ref "${ref}" does not point to a supported image file.`);
+        }
+
+        return { base64: buffer.toString('base64') };
+      }
+
+      const externalUrl = candidate.item.url?.trim();
+      let parsedUrl: URL | undefined;
+      if (externalUrl) {
+        try {
+          parsedUrl = new URL(externalUrl);
+        } catch {
+          parsedUrl = undefined;
+        }
+      }
+
+      if (
+        !externalUrl ||
+        !parsedUrl ||
+        (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') ||
+        parsedUrl.username ||
+        parsedUrl.password
+      ) {
         throw new Error(
-          `Image ref "${ref}" has no readable file access URL. Provide a public image.url instead.`,
+          `Image ref "${ref}" has no accessible image file. Provide a public http(s) image.url instead.`,
         );
       }
-      if (/^data:image\/[^;]+;base64,/i.test(url)) {
-        return { base64: url.replace(/^data:image\/[^;]+;base64,/i, '') };
-      }
-      if (!/^https?:\/\//i.test(url)) {
-        throw new Error(
-          `Image ref "${ref}" resolved to a non-public URL. Provide a public image.url instead.`,
-        );
-      }
 
-      return { url };
+      return { url: externalUrl };
     };
 
     return new WebBrowsingExecutionRuntime({

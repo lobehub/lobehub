@@ -29,7 +29,7 @@ export const buildSearchApiSpec = (modes?: readonly ImageSearchMode[]) => {
   const properties: Record<string, any> = {
     query: {
       description:
-        'Non-empty keywords for web search and text-to-image search; for image-to-image search, a short optional supporting description.',
+        'Non-empty keywords for web search and text-to-image search; text-to-image and web search require query, while image-to-image search can omit it.',
       type: 'string',
     },
   };
@@ -84,7 +84,7 @@ export const buildSearchApiSpec = (modes?: readonly ImageSearchMode[]) => {
     parameters: {
       additionalProperties: false,
       properties,
-      required: ['query'],
+      ...(imageToImage ? {} : { required: ['query'] }),
       type: 'object',
     },
   };

@@ -163,6 +163,8 @@ describe('registry', () => {
       'lobe-user-memory/searchUserMemory',
       'lobe-web-browsing/crawlMultiPages',
       'lobe-web-browsing/crawlSinglePage',
+      'lobe-web-browsing/fetchMultiImage',
+      'lobe-web-browsing/fetchSingleImage',
       'lobe-web-browsing/search',
       'opencode/bash',
       'pi/bash',
@@ -384,4 +386,23 @@ describe('search-result projectors', () => {
     expect(projected.pluginState).toEqual({ errorDetail: 'upstream 500', query: 'x' });
     expect(projected.content).toBe('');
   });
+});
+
+describe('web browsing image fetch projector', () => {
+  it.each(['fetchSingleImage', 'fetchMultiImage'])(
+    'keeps the failure body and plugin state for %s',
+    (apiName) => {
+      const message = toolMessage({
+        content: 'Viewed 0 image(s):\n[1] https://example.com/a.png -> failed: HTTP 404',
+        plugin: { apiName, arguments: '{}', identifier: 'lobe-web-browsing' },
+        pluginState: { images: [] },
+      } as Partial<UIChatMessage>);
+
+      const [projected] = projectToolViewModels([message], getToolProjector);
+
+      expect(projected.content).toBe(message.content);
+      expect(projected.pluginState).toEqual({ images: [] });
+      expect(projected.payloadOmitted).toBeUndefined();
+    },
+  );
 });

@@ -1,3 +1,4 @@
+import { IMAGE_TO_IMAGE_MAX_BYTES } from '@lobechat/builtin-tool-web-browsing';
 import type {
   ImageSearchMode,
   SearchImageInput,
@@ -6,19 +7,21 @@ import type {
   UniformSearchResponse,
   UserChannelPreferences,
 } from '@lobechat/types';
-import { imageUrlToBase64 } from '@lobechat/utils/imageToBase64';
 import type { Crawler, CrawlImplType, CrawlUniformResult } from '@lobechat/web-crawler';
 import debug from 'debug';
 import pMap from 'p-map';
 
 import { toolsEnv } from '@/envs/tools';
+import {
+  describeWebImageFetchError,
+  downloadImage,
+} from '@/server/services/toolExecution/serverRuntimes/storeWebImages';
 
 import { type SearchImplType, type SearchServiceImpl } from './impls';
 import { createSearchServiceImpl } from './impls';
 
 const DEFAULT_CRAWL_CONCURRENCY = 3;
 const DEFAULT_CRAWLER_RETRY = 1;
-const IMAGE_SEARCH_BASE64_MAX_BYTES = 32 * 1024 * 1024;
 const SEARCH_PROVIDERS_FAILED =
   'Web search failed because all configured providers returned errors';
 const log = debug('lobe-oom:web-browsing:search-service');
@@ -403,15 +406,16 @@ export class SearchService {
         };
       } else if (preparedImage?.url && process.env.LLM_VISION_IMAGE_USE_BASE64 === '1') {
         try {
-          const { base64 } = await imageUrlToBase64(preparedImage.url, {
-            maxBytes: IMAGE_SEARCH_BASE64_MAX_BYTES,
+          const { buffer } = await downloadImage(preparedImage.url, {
+            maxBytes: IMAGE_TO_IMAGE_MAX_BYTES,
+            op: 'searchImageBase64',
           });
           preparedImage = {
             ...(preparedImage.region ? { region: preparedImage.region } : {}),
-            base64: stripBase64DataUri(base64),
+            base64: buffer.toString('base64'),
           };
         } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
+          const message = describeWebImageFetchError(error);
           return {
             costTime: 0,
             errorDetail: `Failed to download image.url for base64 conversion: ${message}`,
@@ -439,7 +443,7 @@ export class SearchService {
         else lastEmpty = data;
       }
 
-      return lastError ?? lastEmpty!;
+      return lastEmpty ?? lastError!;
     }
 
     let lastSuccessfulEmpty: UniformSearchResponse | undefined;

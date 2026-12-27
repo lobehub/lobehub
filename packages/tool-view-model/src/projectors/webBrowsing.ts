@@ -57,3 +57,12 @@ export const crawlProjector: ToolProjector = ({ pluginState }) => {
     pluginState: { ...pluginState, results: pluginState.results.map(projectCrawlResult) },
   };
 };
+
+/**
+ * `fetchSingleImage` / `fetchMultiImage` render attached images from
+ * `pluginState.images`, and fall back to the result body when no image was
+ * attached (for example, every requested URL failed). The default no-projector
+ * projection drops the body, which would leave that failure card blank, so keep
+ * both halves intact.
+ */
+export const fetchImageProjector: ToolProjector = () => ({});

@@ -20,5 +20,5 @@ export interface WebBrowsingSearchImage {
 
 export interface WebBrowsingSearchQuery extends Omit<SearchParams, 'image'> {
   image?: WebBrowsingSearchImage;
-  query: string;
+  query?: string;
 }

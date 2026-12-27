@@ -53,6 +53,26 @@ describe('WebBrowsingExecutionRuntime', () => {
       expect(result.content).toContain('searchTimeRange');
     });
 
+    it('rejects non-string-array searchCategories and searchEngines', async () => {
+      const mockSearchService = { crawlPages: vi.fn(), webSearch: vi.fn() };
+      const runtime = new WebBrowsingExecutionRuntime({ searchService: mockSearchService });
+
+      for (const args of [
+        { query: 'river', searchCategories: 'images' },
+        { query: 'river', searchCategories: ['images', 1] },
+        { query: 'river', searchEngines: 'google' },
+        { query: 'river', searchEngines: ['google', null] },
+      ]) {
+        const result = await runtime.search(args as any);
+
+        expect(result.success).toBe(false);
+        expect(result.error).toMatchObject({ kind: 'stop', type: 'InvalidArguments' });
+        expect(result.content).toContain('expected an array of strings');
+      }
+
+      expect(mockSearchService.webSearch).not.toHaveBeenCalled();
+    });
+
     it('rejects empty query or unsupported searchTimeRange values', async () => {
       const mockSearchService = { crawlPages: vi.fn(), webSearch: vi.fn() };
       const runtime = new WebBrowsingExecutionRuntime({ searchService: mockSearchService });
@@ -65,6 +85,29 @@ describe('WebBrowsingExecutionRuntime', () => {
       expect(badRange.success).toBe(false);
       expect(badRange.error).toMatchObject({ kind: 'stop', type: 'InvalidArguments' });
       expect(mockSearchService.webSearch).not.toHaveBeenCalled();
+    });
+
+    it('allows an omitted query for image-to-image search', async () => {
+      const mockSearchService = {
+        crawlPages: vi.fn(),
+        webSearch: vi.fn().mockResolvedValue({
+          costTime: 5,
+          query: '',
+          resultNumbers: 0,
+          results: [],
+        }),
+      };
+      const runtime = new WebBrowsingExecutionRuntime({ searchService: mockSearchService });
+
+      const result = await runtime.search({
+        image: { url: 'https://example.com/ref.png' },
+      });
+
+      expect(result.success).toBe(true);
+      expect(mockSearchService.webSearch).toHaveBeenCalledWith(
+        { image: { url: 'https://example.com/ref.png' }, query: '' },
+        undefined,
+      );
     });
 
     it('should return success: false when response has errorDetail', async () => {

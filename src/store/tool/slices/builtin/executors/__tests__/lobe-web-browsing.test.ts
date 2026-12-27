@@ -29,7 +29,7 @@ vi.mock('@/services/agentDocument', () => ({
 }));
 vi.mock('@/services/webBrowsing', () => ({
   webBrowsingService: {
-    readRemoteImages: vi.fn(),
+    storeRemoteImages: vi.fn(),
     upsertCrawledDocument: vi.fn(),
   },
 }));
@@ -94,13 +94,15 @@ describe('WebBrowsingExecutor', () => {
   });
 
   describe('fetchImage', () => {
-    it('fetches a single public image through the server proxy', async () => {
-      vi.mocked(webBrowsingService.readRemoteImages).mockResolvedValue({
+    it('stores a single public image server-side and attaches only the returned file URL', async () => {
+      vi.mocked(webBrowsingService.storeRemoteImages).mockResolvedValue({
         results: [
           {
-            base64: 'iVBORw0KGgo=',
-            mimeType: 'image/png',
-            url: 'https://example.com/cat.png',
+            bytes: 4,
+            fileId: 'file_1',
+            mediaType: 'image/png',
+            sourceUrl: 'https://example.com/cat.png',
+            url: 'https://app/f/file_1',
           },
         ],
       });
@@ -112,24 +114,30 @@ describe('WebBrowsingExecutor', () => {
       );
 
       expect(result.success).toBe(true);
-      expect(webBrowsingService.readRemoteImages).toHaveBeenCalledExactlyOnceWith([
-        'https://example.com/cat.png',
+      expect(webBrowsingService.storeRemoteImages).toHaveBeenCalledExactlyOnceWith([
+        { url: 'https://example.com/cat.png' },
       ]);
       expect(mockImageUrlToBase64).not.toHaveBeenCalled();
       expect(result.state?.images).toEqual([
         {
+          fileId: 'file_1',
           mediaType: 'image/png',
-          url: 'data:image/png;base64,iVBORw0KGgo=',
+          url: 'https://app/f/file_1',
         },
       ]);
+      expect(
+        (result.state?.images as Array<{ url: string }>).every(
+          (image) => !image.url.startsWith('data:'),
+        ),
+      ).toBe(true);
     });
 
-    it('rejects unsupported formats returned by the proxy and non-http URLs', async () => {
-      vi.mocked(webBrowsingService.readRemoteImages).mockResolvedValue({
+    it('reports unsupported formats returned by the server and rejects non-http URLs', async () => {
+      vi.mocked(webBrowsingService.storeRemoteImages).mockResolvedValue({
         results: [
           {
-            base64: 'PHN2Zz48L3N2Zz4=',
-            mimeType: 'image/svg+xml',
+            error: 'unsupported image format; only JPEG, PNG, WebP, and GIF are supported',
+            sourceUrl: 'https://example.com/icon.svg',
             url: 'https://example.com/icon.svg',
           },
         ],
@@ -141,7 +149,7 @@ describe('WebBrowsingExecutor', () => {
         createContext(),
       );
       expect(unsupported.success).toBe(false);
-      expect(unsupported.content).toContain('unsupported image format (image/svg+xml)');
+      expect(unsupported.content).toContain('unsupported image format');
 
       vi.clearAllMocks();
       const nonHttp = await webBrowsing.invoke(
@@ -151,19 +159,22 @@ describe('WebBrowsingExecutor', () => {
       );
       expect(nonHttp.success).toBe(false);
       expect(nonHttp.content).toContain('only http(s) URLs are supported');
-      expect(webBrowsingService.readRemoteImages).not.toHaveBeenCalled();
+      expect(webBrowsingService.storeRemoteImages).not.toHaveBeenCalled();
     });
 
     it('keeps only successful images when viewing multiple URLs', async () => {
-      vi.mocked(webBrowsingService.readRemoteImages).mockResolvedValue({
+      vi.mocked(webBrowsingService.storeRemoteImages).mockResolvedValue({
         results: [
           {
-            base64: '/9j/4AAQ',
-            mimeType: 'image/jpeg',
-            url: 'https://example.com/ok.jpg',
+            bytes: 8,
+            fileId: 'file_ok',
+            mediaType: 'image/jpeg',
+            sourceUrl: 'https://example.com/ok.jpg',
+            url: 'https://app/f/file_ok',
           },
           {
             error: 'failed to fetch image',
+            sourceUrl: 'https://example.com/broken.jpg',
             url: 'https://example.com/broken.jpg',
           },
         ],
@@ -176,36 +187,136 @@ describe('WebBrowsingExecutor', () => {
       );
 
       expect(result.success).toBe(true);
-      expect(webBrowsingService.readRemoteImages).toHaveBeenCalledExactlyOnceWith([
-        'https://example.com/ok.jpg',
-        'https://example.com/broken.jpg',
+      expect(webBrowsingService.storeRemoteImages).toHaveBeenCalledExactlyOnceWith([
+        { url: 'https://example.com/ok.jpg' },
+        { url: 'https://example.com/broken.jpg' },
       ]);
       expect(result.content).toContain(
-        '[1] https://example.com/ok.jpg -> attached as attached image #1 (image/jpeg)',
+        '[1] https://example.com/ok.jpg -> attached as attached image #1 (image/jpeg, file file_ok)',
       );
       expect(result.content).toContain(
         '[2] https://example.com/broken.jpg -> failed: failed to fetch image',
       );
       expect(result.state?.images).toHaveLength(1);
+      expect(result.state?.images).toEqual([
+        { fileId: 'file_ok', mediaType: 'image/jpeg', url: 'https://app/f/file_ok' },
+      ]);
     });
 
-    it('keeps desktop-local images on the existing client-side fetch path', async () => {
+    it('reads a conversation attachment from the local desktop server and uploads it as a data URL', async () => {
+      const localUrl = 'http://127.0.0.1:8080/local.png';
+      chatState.dbMessagesMap[messageMapKey({ agentId: 'agent-a', topicId: 'topic-a' })] = [
+        {
+          id: 'msg_a',
+          imageList: [{ id: 'file_local', url: localUrl }],
+          role: 'user',
+        },
+      ];
+      vi.mocked(webBrowsingService.storeRemoteImages).mockResolvedValue({
+        results: [
+          {
+            bytes: 4,
+            fileId: 'file_local',
+            mediaType: 'image/png',
+            sourceUrl: localUrl,
+            url: 'https://app/f/file_local',
+          },
+        ],
+      });
       mockImageUrlToBase64.mockResolvedValue({
-        base64: 'iVBORw0KGgo=',
+        base64: 'QUJD',
         mimeType: 'image/png',
       });
 
       const result = await webBrowsing.invoke(
         WebBrowsingApiName.fetchSingleImage,
-        { url: 'http://127.0.0.1:8080/local.png' },
-        createContext(),
+        { url: localUrl },
+        createContext({ agentId: 'agent-a', messageId: 'msg_a', topicId: 'topic-a' }),
       );
 
       expect(result.success).toBe(true);
-      expect(mockImageUrlToBase64).toHaveBeenCalledWith('http://127.0.0.1:8080/local.png', {
+      expect(mockImageUrlToBase64).toHaveBeenCalledWith(localUrl, {
         maxBytes: 5 * 1024 * 1024,
       });
-      expect(webBrowsingService.readRemoteImages).not.toHaveBeenCalled();
+      expect(webBrowsingService.storeRemoteImages).toHaveBeenCalledExactlyOnceWith([
+        { dataUrl: 'data:image/png;base64,QUJD', sourceUrl: localUrl },
+      ]);
+      expect(result.state?.images).toEqual([
+        { fileId: 'file_local', mediaType: 'image/png', url: 'https://app/f/file_local' },
+      ]);
+    });
+
+    it('sends a non-attachment 127.0.0.1 URL to the server without reading it locally', async () => {
+      const localUrl = 'http://127.0.0.1:1234/other.png';
+      chatState.dbMessagesMap[messageMapKey({ agentId: 'agent-a', topicId: 'topic-a' })] = [
+        {
+          id: 'msg_a',
+          imageList: [{ id: 'file_local', url: 'http://127.0.0.1:9999/different.png' }],
+          role: 'assistant',
+        },
+      ];
+      vi.mocked(webBrowsingService.storeRemoteImages).mockResolvedValue({
+        results: [
+          {
+            error: 'image URL is blocked by SSRF protection',
+            sourceUrl: localUrl,
+            url: localUrl,
+          },
+        ],
+      });
+
+      const result = await webBrowsing.invoke(
+        WebBrowsingApiName.fetchSingleImage,
+        { url: localUrl },
+        createContext({ agentId: 'agent-a', messageId: 'msg_a', topicId: 'topic-a' }),
+      );
+
+      expect(result.success).toBe(false);
+      expect(result.content).toContain('image URL is blocked by SSRF protection');
+      expect(mockImageUrlToBase64).not.toHaveBeenCalled();
+      expect(webBrowsingService.storeRemoteImages).toHaveBeenCalledExactlyOnceWith([
+        { url: localUrl },
+      ]);
+    });
+
+    it('reads group-chat message caches without an agentId for local attachments', async () => {
+      const localUrl = 'http://127.0.0.1:8080/group.png';
+      chatState.dbMessagesMap[messageMapKey({ agentId: '', groupId: 'group-1' })] = [
+        {
+          id: 'msg_group',
+          imageList: [{ id: 'file_group', url: localUrl }],
+          role: 'user',
+        },
+      ];
+      vi.mocked(webBrowsingService.storeRemoteImages).mockResolvedValue({
+        results: [
+          {
+            bytes: 4,
+            fileId: 'file_group',
+            mediaType: 'image/png',
+            sourceUrl: localUrl,
+            url: 'https://app/f/file_group',
+          },
+        ],
+      });
+      mockImageUrlToBase64.mockResolvedValue({
+        base64: 'QUJD',
+        mimeType: 'image/png',
+      });
+
+      const result = await webBrowsing.invoke(
+        WebBrowsingApiName.fetchSingleImage,
+        { url: localUrl },
+        createContext({ groupId: 'group-1', messageId: 'msg_group' }),
+      );
+
+      expect(result.success).toBe(true);
+      expect(mockImageUrlToBase64).toHaveBeenCalledWith(localUrl, {
+        maxBytes: 5 * 1024 * 1024,
+      });
+      expect(webBrowsingService.storeRemoteImages).toHaveBeenCalledExactlyOnceWith([
+        { dataUrl: 'data:image/png;base64,QUJD', sourceUrl: localUrl },
+      ]);
     });
 
     it('returns stop when the signal is aborted', async () => {
@@ -219,7 +330,7 @@ describe('WebBrowsingExecutor', () => {
       );
 
       expect(result).toEqual({ stop: true, success: false });
-      expect(webBrowsingService.readRemoteImages).not.toHaveBeenCalled();
+      expect(webBrowsingService.storeRemoteImages).not.toHaveBeenCalled();
     });
   });
 

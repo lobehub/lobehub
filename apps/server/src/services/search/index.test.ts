@@ -1,11 +1,10 @@
-import { imageUrlToBase64 } from '@lobechat/utils/imageToBase64';
 import { Crawler } from '@lobechat/web-crawler';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { toolsEnv } from '@/envs/tools';
 
 import { createSearchServiceImpl, SearchImplType } from './impls';
-import { DEFAULT_CRAWLER_IMPLS, resolveOrderedChannels, SearchService } from './index';
+import { SearchService } from './index';
 
 const searchResultRows = () => [
   {
@@ -38,8 +37,13 @@ const crawlResult = (crawler: string, content: string) => ({
 });
 
 // Mock dependencies
+const imageMocks = vi.hoisted(() => ({
+  describeWebImageFetchError: vi.fn(),
+  downloadImage: vi.fn(),
+}));
+
 vi.mock('@lobechat/web-crawler');
-vi.mock('@lobechat/utils/imageToBase64', () => ({ imageUrlToBase64: vi.fn() }));
+vi.mock('@/server/services/toolExecution/serverRuntimes/storeWebImages', () => imageMocks);
 vi.mock('./impls');
 vi.mock('@/envs/tools', () => ({
   toolsEnv: {
@@ -63,6 +67,11 @@ describe('SearchService', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    imageMocks.downloadImage.mockReset();
+    imageMocks.describeWebImageFetchError.mockReset();
+    imageMocks.describeWebImageFetchError.mockImplementation((error: unknown) =>
+      error instanceof Error ? error.message : 'failed to fetch image',
+    );
     mockSearchImpl = createMockSearchImpl();
     vi.mocked(createSearchServiceImpl).mockReturnValue(mockSearchImpl as any);
     searchService = new SearchService();
@@ -613,7 +622,7 @@ describe('SearchService', () => {
 
       expect(result.errorDetail).toContain('ImageSearchNotSupported');
       expect(result.errorDetail).toContain('such as deepseek)');
-      expect(imageUrlToBase64).not.toHaveBeenCalled();
+      expect(imageMocks.downloadImage).not.toHaveBeenCalled();
       expect(webOnly.query).not.toHaveBeenCalled();
     });
 
@@ -645,7 +654,7 @@ describe('SearchService', () => {
         query: '',
       });
 
-      expect(imageUrlToBase64).not.toHaveBeenCalled();
+      expect(imageMocks.downloadImage).not.toHaveBeenCalled();
       expect(provider.query).toHaveBeenCalledWith('', {
         image: { base64: 'QUJD' },
       });
@@ -677,11 +686,19 @@ describe('SearchService', () => {
       expect(result.results).toHaveLength(1);
     });
 
-    it('prefers a recorded error response when every image provider fails or is empty', async () => {
+    it.each([
+      ['empty then error', true],
+      ['error then empty', false],
+    ])('prefers a successful empty response (%s)', async (_label, emptyFirst) => {
       const first = new VisualIndexImpl();
       const second = new ArchiveVisualImpl();
-      first.query.mockRejectedValue(new Error('upstream image search failed'));
-      second.query.mockResolvedValue(emptySearchResponse());
+      if (emptyFirst) {
+        first.query.mockResolvedValue(emptySearchResponse());
+        second.query.mockRejectedValue(new Error('upstream image search failed'));
+      } else {
+        first.query.mockRejectedValue(new Error('upstream image search failed'));
+        second.query.mockResolvedValue(emptySearchResponse());
+      }
       vi.mocked(createSearchServiceImpl)
         .mockReturnValueOnce(first as any)
         .mockReturnValueOnce(second as any);
@@ -693,7 +710,27 @@ describe('SearchService', () => {
         query: '',
       });
 
-      expect(result.errorDetail).toBe('upstream image search failed');
+      expect(result.errorDetail).toBeUndefined();
+      expect(result.results).toEqual([]);
+    });
+
+    it('returns the last error when every image provider fails', async () => {
+      const first = new VisualIndexImpl();
+      const second = new ArchiveVisualImpl();
+      first.query.mockRejectedValue(new Error('first failed'));
+      second.query.mockRejectedValue(new Error('second failed'));
+      vi.mocked(createSearchServiceImpl)
+        .mockReturnValueOnce(first as any)
+        .mockReturnValueOnce(second as any);
+      vi.mocked(toolsEnv).SEARCH_PROVIDERS = 'visualindex,archivevisual';
+      const service = new SearchService();
+
+      const result = await service.webSearch({
+        image: { url: 'https://example.com/ref.png' },
+        query: '',
+      });
+
+      expect(result.errorDetail).toBe('second failed');
     });
 
     it('converts image.url to base64 when LLM_VISION_IMAGE_USE_BASE64=1', async () => {
@@ -702,9 +739,9 @@ describe('SearchService', () => {
       vi.mocked(createSearchServiceImpl).mockReturnValueOnce(provider as any);
       vi.mocked(toolsEnv).SEARCH_PROVIDERS = 'visualindex';
       process.env.LLM_VISION_IMAGE_USE_BASE64 = '1';
-      vi.mocked(imageUrlToBase64).mockResolvedValue({
-        base64: 'data:image/png;base64,QUJD',
-        mimeType: 'image/png',
+      imageMocks.downloadImage.mockResolvedValue({
+        buffer: Buffer.from('QUJD', 'base64'),
+        mediaType: 'image/png',
       });
       const service = new SearchService();
 
@@ -713,8 +750,9 @@ describe('SearchService', () => {
         query: '',
       });
 
-      expect(imageUrlToBase64).toHaveBeenCalledWith('https://example.com/ref.png', {
-        maxBytes: 32 * 1024 * 1024,
+      expect(imageMocks.downloadImage).toHaveBeenCalledWith('https://example.com/ref.png', {
+        maxBytes: 10 * 1024 * 1024,
+        op: 'searchImageBase64',
       });
       expect(provider.query).toHaveBeenCalledWith('', {
         image: { base64: 'QUJD', region: { x_min: 0, y_min: 0 } },
@@ -733,7 +771,7 @@ describe('SearchService', () => {
         query: '',
       });
 
-      expect(imageUrlToBase64).not.toHaveBeenCalled();
+      expect(imageMocks.downloadImage).not.toHaveBeenCalled();
       expect(provider.query).toHaveBeenCalledWith('', {
         image: { url: 'https://example.com/ref.png' },
       });
@@ -761,7 +799,7 @@ describe('SearchService', () => {
       vi.mocked(createSearchServiceImpl).mockReturnValueOnce(provider as any);
       vi.mocked(toolsEnv).SEARCH_PROVIDERS = 'visualindex';
       process.env.LLM_VISION_IMAGE_USE_BASE64 = '1';
-      vi.mocked(imageUrlToBase64).mockRejectedValue(new Error('network blocked'));
+      imageMocks.downloadImage.mockRejectedValue(new Error('network blocked'));
       const service = new SearchService();
 
       const result = await service.webSearch({
@@ -771,6 +809,25 @@ describe('SearchService', () => {
 
       expect(result.errorDetail).toBe(
         'Failed to download image.url for base64 conversion: network blocked',
+      );
+      expect(provider.query).not.toHaveBeenCalled();
+    });
+
+    it('returns a download error instead of treating a 404 body as image base64', async () => {
+      const provider = new VisualIndexImpl();
+      vi.mocked(createSearchServiceImpl).mockReturnValueOnce(provider as any);
+      vi.mocked(toolsEnv).SEARCH_PROVIDERS = 'visualindex';
+      process.env.LLM_VISION_IMAGE_USE_BASE64 = '1';
+      imageMocks.downloadImage.mockRejectedValue(new Error('HTTP 404'));
+      const service = new SearchService();
+
+      const result = await service.webSearch({
+        image: { url: 'https://example.com/missing.png' },
+        query: '',
+      });
+
+      expect(result.errorDetail).toBe(
+        'Failed to download image.url for base64 conversion: HTTP 404',
       );
       expect(provider.query).not.toHaveBeenCalled();
     });
@@ -999,39 +1056,6 @@ describe('SearchService', () => {
     });
   });
 
-  describe('resolveOrderedChannels', () => {
-    it('should return the enabled order untouched when no user order is given', () => {
-      expect(resolveOrderedChannels(undefined, ['a', 'b', 'c'])).toEqual(['a', 'b', 'c']);
-      expect(resolveOrderedChannels([], ['a', 'b', 'c'])).toEqual(['a', 'b', 'c']);
-    });
-
-    it('should keep only enabled ids in the user order', () => {
-      expect(resolveOrderedChannels(['c', 'a'], ['a', 'b', 'c'])).toEqual(['c', 'a']);
-    });
-
-    it('should drop unknown / disabled ids from the user order', () => {
-      expect(resolveOrderedChannels(['x', 'b', 'y'], ['a', 'b', 'c'])).toEqual(['b']);
-    });
-
-    it('should fall back to the enabled order when intersection is empty', () => {
-      expect(resolveOrderedChannels(['x', 'y'], ['a', 'b', 'c'])).toEqual(['a', 'b', 'c']);
-    });
-  });
-
-  describe('DEFAULT_CRAWLER_IMPLS', () => {
-    it('should stay in sync with DEFAULT_CRAWL_IMPLS from @lobechat/web-crawler', async () => {
-      // The local copy is an intentional duplicate to avoid eagerly importing
-      // the crawler module graph; this guards against the two drifting apart.
-      // `@lobechat/web-crawler` is auto-mocked in this file (which empties its
-      // arrays), so read the real export via importActual.
-      const { DEFAULT_CRAWL_IMPLS } = await vi.importActual<{ DEFAULT_CRAWL_IMPLS: string[] }>(
-        '@lobechat/web-crawler',
-      );
-
-      expect(DEFAULT_CRAWLER_IMPLS).toEqual(DEFAULT_CRAWL_IMPLS);
-    });
-  });
-
   describe('user channel preferences - search providers', () => {
     it('should reorder providers by user preference intersected with env', () => {
       vi.mocked(toolsEnv).SEARCH_PROVIDERS = 'searxng,exa,brave';
@@ -1155,45 +1179,6 @@ describe('SearchService', () => {
 
       // Preserves current behavior: empty list, letting Crawler apply defaults.
       expect(Crawler).toHaveBeenCalledWith({ impls: [] });
-    });
-  });
-
-  describe('getAvailableChannels', () => {
-    it('should return enabled channels in env default order', () => {
-      vi.mocked(toolsEnv).SEARCH_PROVIDERS = 'searxng,exa,brave';
-      vi.mocked(toolsEnv).CRAWLER_IMPLS = 'jina,naive';
-
-      expect(SearchService.getAvailableChannels()).toEqual({
-        crawlerImpls: [{ id: 'jina' }, { id: 'naive' }],
-        searchProviders: [{ id: 'searxng' }, { id: 'exa' }, { id: 'brave' }],
-      });
-    });
-
-    it('should fall back to Crawler default impls when CRAWLER_IMPLS is empty', () => {
-      vi.mocked(toolsEnv).SEARCH_PROVIDERS = 'searxng';
-      vi.mocked(toolsEnv).CRAWLER_IMPLS = '';
-
-      expect(SearchService.getAvailableChannels()).toEqual({
-        crawlerImpls: [
-          { id: 'jina' },
-          { id: 'naive' },
-          { id: 'search1api' },
-          { id: 'browserless' },
-        ],
-        searchProviders: [{ id: 'searxng' }],
-      });
-    });
-
-    it('should fall back to the runtime default provider when SEARCH_PROVIDERS is empty', () => {
-      vi.mocked(toolsEnv).SEARCH_PROVIDERS = '';
-      vi.mocked(toolsEnv).CRAWLER_IMPLS = 'jina';
-
-      // Matches the runtime default (single SearXNG provider) so the settings
-      // page never reports "no channels available" while search still works.
-      expect(SearchService.getAvailableChannels()).toEqual({
-        crawlerImpls: [{ id: 'jina' }],
-        searchProviders: [{ id: 'searxng' }],
-      });
     });
   });
 });

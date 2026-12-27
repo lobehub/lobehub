@@ -36,6 +36,16 @@ describe('DeepSeekImpl', () => {
     expect(new DeepSeekImpl().imageSearchModes).toEqual(['text_to_image', 'image_to_image']);
   });
 
+  it('should advertise image search modes only when an API key is configured', () => {
+    delete process.env.DEEPSEEK_SEARCH_API_KEY;
+    delete process.env.DEEPSEEK_API_KEY;
+
+    expect(new DeepSeekImpl().imageSearchModes).toEqual([]);
+
+    process.env.DEEPSEEK_API_KEY = 'model-key';
+    expect(new DeepSeekImpl().imageSearchModes).toEqual(['text_to_image', 'image_to_image']);
+  });
+
   it('should call the search endpoint and map results', async () => {
     vi.mocked(fetch).mockResolvedValue(
       createMockResponse({
@@ -292,6 +302,28 @@ describe('DeepSeekImpl', () => {
         title: 'Web result',
         url: 'https://example.com/web',
       },
+    ]);
+  });
+
+  it('should not fail when a result has an invalid URL', async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      createMockResponse({
+        results: [
+          { summary: 'Invalid', title: 'Bad', url: 'not a valid url' },
+          { summary: 'Valid', title: 'Good', url: 'https://example.com/good' },
+        ],
+      }),
+    );
+
+    const result = await impl.query('web query');
+
+    expect(result.results).toEqual([
+      expect.objectContaining({ parsedUrl: '', title: 'Bad', url: 'not a valid url' }),
+      expect.objectContaining({
+        parsedUrl: 'example.com',
+        title: 'Good',
+        url: 'https://example.com/good',
+      }),
     ]);
   });
 });

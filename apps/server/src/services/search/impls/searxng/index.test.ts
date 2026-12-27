@@ -1,5 +1,7 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { toolsEnv } from '@/envs/tools';
 
 import { SearXNGClient } from './client';
 import { hetongxue } from './fixtures/searXNG';
@@ -12,8 +14,15 @@ vi.mock('@/envs/tools', () => ({
 }));
 
 describe('SearXNGImpl', () => {
-  it('advertises text-to-image search support', () => {
+  beforeEach(() => {
+    vi.mocked(toolsEnv).SEARXNG_URL = 'https://demo.com';
+  });
+
+  it('advertises text-to-image search only while a SearXNG URL is configured', () => {
     expect(new SearXNGImpl().imageSearchModes).toEqual(['text_to_image']);
+
+    vi.mocked(toolsEnv).SEARXNG_URL = undefined;
+    expect(new SearXNGImpl().imageSearchModes).toEqual([]);
   });
 
   describe('query', () => {

@@ -31,7 +31,11 @@ import { isDesktopLocalStaticServerUrl } from '@lobechat/utils/url';
 
 import { agentDocumentService } from '@/services/agentDocument';
 import { searchService } from '@/services/search';
-import { type ReadRemoteImageResult, webBrowsingService } from '@/services/webBrowsing';
+import {
+  type StoreRemoteImageInput,
+  type StoreRemoteImageResult,
+  webBrowsingService,
+} from '@/services/webBrowsing';
 import { getChatStoreState } from '@/store/chat';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
@@ -45,34 +49,42 @@ const unsupportedImageFormat = (mimeType: string) => {
 
 const toFetchImageResult = (
   sourceUrl: string,
-  result: Pick<ReadRemoteImageResult, 'base64' | 'error' | 'mimeType'>,
+  result: StoreRemoteImageResult,
 ): FetchImageResultItem => {
   if (result.error) return { error: result.error, sourceUrl };
-  if (!result.base64 || !result.mimeType) {
+  if (!result.fileId || !result.mediaType || !result.url) {
     return { error: 'image data is unavailable', sourceUrl };
   }
-  if (!ALLOWED_IMAGE_MIME_TYPES.has(result.mimeType)) {
-    return { error: unsupportedImageFormat(result.mimeType), sourceUrl };
+  if (!ALLOWED_IMAGE_MIME_TYPES.has(result.mediaType)) {
+    return { error: unsupportedImageFormat(result.mediaType), sourceUrl };
+  }
+  if (!/^https?:\/\//i.test(result.url)) {
+    return { error: 'stored image URL is not accessible', sourceUrl };
   }
 
   return {
-    mediaType: result.mimeType,
+    ...(typeof result.bytes === 'number' ? { bytes: result.bytes } : {}),
+    fileId: result.fileId,
+    mediaType: result.mediaType,
     sourceUrl,
-    url: `data:${result.mimeType};base64,${result.base64}`,
+    url: result.url,
   };
 };
 
 const describeFetchImageError = (error: unknown): string => {
   if (error instanceof RangeError) return 'image exceeds the 5 MB size limit';
   if (error instanceof Error && error.name === 'AbortError') return 'image request was aborted';
+  if (error instanceof Error && error.name === 'TimeoutError') {
+    return 'image download timed out after 15s';
+  }
   return 'failed to fetch image';
 };
 
 const getConversationMessages = (ctx: BuiltinToolContext) => {
-  if (!ctx.agentId) return undefined;
+  if (!ctx.agentId && !ctx.groupId) return undefined;
 
   const key = messageMapKey({
-    agentId: ctx.agentId,
+    agentId: ctx.agentId ?? '',
     documentId: ctx.documentId ?? undefined,
     groupId: ctx.groupId,
     scope: (ctx.scope ?? undefined) as MessageMapScope | undefined,
@@ -84,60 +96,109 @@ const getConversationMessages = (ctx: BuiltinToolContext) => {
   return getChatStoreState().dbMessagesMap[key];
 };
 
-/** Fetch images in the client runtime and inline them as data URLs for the vision model. */
+const collectConversationAttachmentUrls = (messages: unknown): Set<string> => {
+  const urls = new Set<string>();
+  if (!Array.isArray(messages)) return urls;
+
+  for (const message of messages) {
+    if (message?.role !== 'user' || !Array.isArray(message?.imageList)) continue;
+
+    for (const image of message.imageList) {
+      if (typeof image?.url === 'string' && image.url.trim()) urls.add(image.url.trim());
+    }
+  }
+
+  return urls;
+};
+
+/**
+ * Fetch images in the client runtime, persist them server-side, and attach only
+ * the returned http(s) file URLs to `state.images`.
+ */
 const createClientResolveImages =
   (ctx: BuiltinToolContext): ResolveImages =>
   async (urls) => {
+    const uniqueUrls = [...new Set(urls)];
+    const abortedResults = () =>
+      uniqueUrls.map((sourceUrl) => ({ error: 'image request was aborted', sourceUrl }));
+
     if (ctx.signal?.aborted) {
-      return urls.map((sourceUrl) => ({
-        error: 'image request was aborted',
-        sourceUrl,
-      }));
+      return abortedResults();
     }
 
-    const remoteUrls = urls.filter((url) => !isDesktopLocalStaticServerUrl(url));
-    const localUrls = urls.filter((url) => isDesktopLocalStaticServerUrl(url));
+    const attachmentUrls = collectConversationAttachmentUrls(getConversationMessages(ctx));
+    const localErrors = new Map<string, FetchImageResultItem>();
+    const inputsByUrl = new Map<string, StoreRemoteImageInput>();
 
-    const [remoteResponse, localResults] = await Promise.all([
-      remoteUrls.length > 0
-        ? webBrowsingService.readRemoteImages(remoteUrls)
-        : Promise.resolve({ results: [] as ReadRemoteImageResult[] }),
-      Promise.all(
-        localUrls.map(async (sourceUrl): Promise<FetchImageResultItem> => {
-          try {
-            const { base64, mimeType } = await imageUrlToBase64(sourceUrl, {
-              maxBytes: FETCH_IMAGE_MAX_BYTES,
+    await Promise.all(
+      uniqueUrls.map(async (sourceUrl) => {
+        if (!isDesktopLocalStaticServerUrl(sourceUrl) || !attachmentUrls.has(sourceUrl)) {
+          inputsByUrl.set(sourceUrl, { url: sourceUrl });
+          return;
+        }
+
+        try {
+          const { base64, mimeType } = await imageUrlToBase64(sourceUrl, {
+            maxBytes: FETCH_IMAGE_MAX_BYTES,
+          });
+          if (typeof mimeType !== 'string' || !ALLOWED_IMAGE_MIME_TYPES.has(mimeType)) {
+            localErrors.set(sourceUrl, {
+              error: unsupportedImageFormat(typeof mimeType === 'string' ? mimeType : 'unknown'),
+              sourceUrl,
             });
-
-            return toFetchImageResult(sourceUrl, { base64, mimeType });
-          } catch (error) {
-            return { error: describeFetchImageError(error), sourceUrl };
+            return;
           }
-        }),
-      ),
-    ]);
+
+          inputsByUrl.set(sourceUrl, {
+            dataUrl: `data:${mimeType};base64,${base64}`,
+            sourceUrl,
+          });
+        } catch (error) {
+          localErrors.set(sourceUrl, {
+            error: describeFetchImageError(error),
+            sourceUrl,
+          });
+        }
+      }),
+    );
 
     if (ctx.signal?.aborted) {
-      return urls.map((sourceUrl) => ({
-        error: 'image request was aborted',
-        sourceUrl,
-      }));
+      return abortedResults();
     }
 
-    const remoteResults = new Map(
-      remoteResponse.results.map((result) => [result.url, result] as const),
-    );
-    const localResultsByUrl = new Map(
-      localResults.map((result) => [result.sourceUrl, result] as const),
-    );
+    const orderedInputs = uniqueUrls.flatMap((sourceUrl) => {
+      const input = inputsByUrl.get(sourceUrl);
+      return input ? [input] : [];
+    });
 
-    return urls.map((sourceUrl) => {
-      const localResult = localResultsByUrl.get(sourceUrl);
-      if (localResult) return localResult;
+    const serverResults = new Map<string, StoreRemoteImageResult>();
+    if (orderedInputs.length > 0) {
+      try {
+        const response = await webBrowsingService.storeRemoteImages(orderedInputs);
+        for (const result of response.results ?? []) {
+          serverResults.set(result.sourceUrl, result);
+        }
+      } catch (error) {
+        const message =
+          error instanceof Error && error.message ? error.message : 'failed to fetch image';
+        for (const input of orderedInputs) {
+          const sourceUrl = 'url' in input ? input.url : input.sourceUrl;
+          localErrors.set(sourceUrl, { error: message, sourceUrl });
+        }
+      }
+    }
 
-      const remoteResult = remoteResults.get(sourceUrl);
-      if (!remoteResult) return { error: 'no image returned', sourceUrl };
-      return toFetchImageResult(sourceUrl, remoteResult);
+    if (ctx.signal?.aborted) {
+      return abortedResults();
+    }
+
+    return uniqueUrls.map((sourceUrl) => {
+      const localError = localErrors.get(sourceUrl);
+      if (localError) return localError;
+
+      const serverResult = serverResults.get(sourceUrl);
+      if (!serverResult) return { error: 'no image returned', sourceUrl };
+      return toFetchImageResult(sourceUrl, serverResult);
     });
   };
 
@@ -222,7 +283,12 @@ class WebBrowsingExecutor extends BaseExecutor<typeof WebBrowsingApiName> {
             );
           }
           if (isDesktopLocal) {
-            const { base64 } = await imageUrlToBase64(url);
+            const { base64, mimeType } = await imageUrlToBase64(url, {
+              maxBytes: FETCH_IMAGE_MAX_BYTES,
+            });
+            if (typeof mimeType !== 'string' || !ALLOWED_IMAGE_MIME_TYPES.has(mimeType)) {
+              throw new Error(unsupportedImageFormat(mimeType));
+            }
             return { base64 };
           }
 
