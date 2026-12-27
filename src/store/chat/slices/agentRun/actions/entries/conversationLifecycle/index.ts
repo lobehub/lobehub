@@ -113,6 +113,7 @@ import { useUserMemoryStore } from '@/store/userMemory';
 import { toTitleText } from '@/utils/markdownToTxt';
 import { aggregateSubagentMetrics } from '@/utils/subagentMetrics';
 
+import { resolveBuilderTarget } from '../../dispatch/builderTarget';
 import { materializeLocalSystemToolSnapshots } from '../../transports/client/localSystemToolSnapshots';
 import type { CommandSendOverrides } from '../commandBus';
 import {
@@ -1105,13 +1106,18 @@ export class ConversationLifecycleActionImpl {
         ? await resolvePendingSandboxSelection(operationContext.agentId)
         : undefined;
     const sandboxInstanceMetadata = toSandboxTopicMetadata(pendingSandboxSelection);
+    const builderTarget = resolveBuilderTarget(operationContext, this.#get());
     /** First-send persistence bypasses turnSetup, so both runtime paths must carry the effort snapshot. */
     const optimisticTopicMetadata =
-      newTopicReasoningSnapshot || sandboxInstanceMetadata
+      newTopicReasoningSnapshot ||
+      sandboxInstanceMetadata ||
+      builderTarget.editingAgentId ||
+      builderTarget.editingGroupId
         ? {
             ...workingDirectoryMetadata,
             ...sandboxInstanceMetadata,
             ...newTopicReasoningSnapshot,
+            ...builderTarget,
           }
         : workingDirectoryMetadata;
 
