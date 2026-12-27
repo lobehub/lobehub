@@ -298,7 +298,20 @@ describe('workspace topics the caller may not view', () => {
         userId: OTHER,
         workspaceId: WS,
       },
-      { id: SHARED, title: 'Shared', userId: OTHER, workspaceId: WS },
+      {
+        id: SHARED,
+        metadata: {
+          boundDeviceId: 'device-shared',
+          openedBy: {
+            agentId: 'agt_topic_route_private',
+            at: '2026-12-01T00:00:00Z',
+            topicId: HIDDEN,
+          },
+        },
+        title: 'Shared',
+        userId: OTHER,
+        workspaceId: WS,
+      },
     ]);
   });
 
@@ -314,6 +327,18 @@ describe('workspace topics the caller may not view', () => {
     const list = await json(await request('/', { workspaceId: WS }));
 
     expect(list.topics.map((topic: { id: string }) => topic.id)).toEqual([SHARED]);
+  });
+
+  it('never names an agent the caller cannot view in the metadata of a topic they can', async () => {
+    const metadata = {
+      boundDeviceId: 'device-shared',
+      openedBy: { at: '2026-12-01T00:00:00Z', topicId: HIDDEN },
+    };
+
+    const list = await json(await request('/', { workspaceId: WS }));
+    expect(list.topics[0].metadata).toEqual(metadata);
+    const topic = await json(await request(`/${SHARED}`, { workspaceId: WS }));
+    expect(topic.metadata).toEqual(metadata);
   });
 
   it('GET /?agentId does not count the topics of an agent the caller cannot view', async () => {

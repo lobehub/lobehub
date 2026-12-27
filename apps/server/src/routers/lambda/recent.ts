@@ -7,6 +7,8 @@ import { RecentModel } from '@/database/models/recent';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 
+import { redactTopicMetadata } from './_helpers/topicMetadataAccess';
+
 const recentProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
   return opts.next({
@@ -41,13 +43,17 @@ export const recentRouter = router({
     .query(async ({ ctx, input }): Promise<RecentItem[]> => {
       const limit = input?.limit ?? 10;
 
-      const items = await ctx.recentModel.queryRecent(
+      const recents = await ctx.recentModel.queryRecent(
         limit,
         input?.types,
         input?.withTopicPreview,
         input?.mineOnly,
         input?.sharedOnly,
         input?.excludeArchived,
+      );
+      const items = await redactTopicMetadata(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId },
+        recents,
       );
 
       return items.map((item) => {
