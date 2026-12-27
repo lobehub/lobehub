@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { FETCH_IMAGES_BATCH_MAX_BASE64_BYTES } from './fetchImages';
 import { WebBrowsingExecutionRuntime } from './index';
 
 describe('fetchSingleImage & fetchMultiImage', () => {
@@ -32,6 +33,7 @@ describe('fetchSingleImage & fetchMultiImage', () => {
   it('dedupes in order and truncates to CRAWL_MAX_URLS with a notice', async () => {
     const resolveImages = vi.fn(async (urls: string[]) =>
       urls.map((sourceUrl, index) => ({
+        bytes: 1024,
         fileId: `file_${index}`,
         mediaType: 'image/png',
         sourceUrl,
@@ -63,12 +65,14 @@ describe('fetchSingleImage & fetchMultiImage', () => {
   it('keeps valid URLs and aligns successful results with state.images by source URL', async () => {
     const resolveImages = vi.fn(async (urls: string[]) => [
       {
+        bytes: 1024,
         fileId: 'file_b',
         mediaType: 'image/jpeg',
         sourceUrl: urls[1],
         url: 'https://app/f/b',
       },
       {
+        bytes: 1024,
         fileId: 'file_a',
         mediaType: 'image/png',
         sourceUrl: urls[0],
@@ -178,6 +182,74 @@ describe('fetchSingleImage & fetchMultiImage', () => {
     expect(result.state).toEqual({
       images: [{ mediaType: 'image/png', url: 'data:image/png;base64,AAA' }],
     });
+  });
+
+  it('caps an inline data URL batch at 16 MiB of base64 and keeps attached numbering contiguous', async () => {
+    const imageBase64Bytes = 3 * 1024 * 1024;
+    const dataUrl = `data:image/png;base64,${'A'.repeat(imageBase64Bytes)}`;
+    const resolveImages = vi.fn(async (urls: string[]) =>
+      urls.map((sourceUrl) => ({
+        mediaType: 'image/png',
+        sourceUrl,
+        url: dataUrl,
+      })),
+    );
+    const runtime = new WebBrowsingExecutionRuntime({ resolveImages, searchService });
+    const urls = Array.from({ length: 12 }, (_, index) => `https://example.com/${index}.png`);
+
+    const result = await runtime.fetchMultiImage({ urls });
+
+    const images = result.state.images as Array<{ url: string }>;
+    const totalBase64Bytes = images.reduce(
+      (sum, image) => sum + (image.url.split(';base64,')[1]?.length ?? 0),
+      0,
+    );
+
+    expect(images).toHaveLength(5);
+    expect(totalBase64Bytes).toBe(5 * imageBase64Bytes);
+    expect(totalBase64Bytes).toBeLessThanOrEqual(FETCH_IMAGES_BATCH_MAX_BASE64_BYTES);
+    expect(result.content).toContain('Viewed 5 image(s):');
+    expect(result.content).toContain(
+      '[1] https://example.com/0.png -> attached as attached image #1 (image/png)',
+    );
+    expect(result.content).toContain(
+      '[5] https://example.com/4.png -> attached as attached image #5 (image/png)',
+    );
+    for (let index = 6; index <= 12; index++) {
+      expect(result.content).toContain(
+        `[${index}] https://example.com/${index - 1}.png -> skipped: batch size budget exceeded (16 MB total); try fetching fewer or smaller images`,
+      );
+    }
+    expect(result.content).not.toContain('attached image #6');
+    expect(result.content).toContain(
+      'Some images were skipped to stay within the batch payload limit',
+    );
+  });
+
+  it('accounts for stored remote image byte sizes when budgeting a batch', async () => {
+    const imageBase64Bytes = 4 * 1024 * 1024;
+    const resolveImages = vi.fn(async (urls: string[]) =>
+      urls.map((sourceUrl, index) => ({
+        bytes: imageBase64Bytes,
+        fileId: `file_${index}`,
+        mediaType: 'image/png',
+        sourceUrl,
+        url: `https://app/f/${index}`,
+      })),
+    );
+    const runtime = new WebBrowsingExecutionRuntime({ resolveImages, searchService });
+    const urls = Array.from({ length: 5 }, (_, index) => `https://example.com/${index}.png`);
+
+    const result = await runtime.fetchMultiImage({ urls });
+
+    expect(result.state.images).toHaveLength(4);
+    expect(result.content).toContain('Viewed 4 image(s):');
+    expect(result.content).toContain(
+      '[4] https://example.com/3.png -> attached as attached image #4 (image/png, file file_3)',
+    );
+    expect(result.content).toContain(
+      '[5] https://example.com/4.png -> skipped: batch size budget exceeded (16 MB total); try fetching fewer or smaller images',
+    );
   });
 
   it('handles a resolver throwing without leaking an uncaught error', async () => {

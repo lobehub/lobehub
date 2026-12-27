@@ -212,6 +212,50 @@ describe('webBrowsingRuntime', () => {
     expect(result.content).toContain('No matching images found');
   });
 
+  it('resolves image.ref through group messages when only groupId is present', async () => {
+    const ref = createMediaFileRef({ index: 0, messageId: 'msg_current', type: 'image' });
+    runtimeMocks.messageQuery.mockResolvedValue([
+      {
+        id: 'msg_current',
+        imageList: [{ id: 'file_1', url: 'storage-key' }],
+        role: 'user',
+      },
+    ]);
+    runtimeMocks.fileFindById.mockResolvedValue({
+      id: 'file_1',
+      url: 'storage-key',
+    });
+    vi.spyOn(userChannelsModule, 'getUserChannelPreferences').mockResolvedValue(undefined);
+    vi.spyOn(SearchService.prototype, 'webSearch').mockResolvedValue({
+      costTime: 1,
+      query: '',
+      resultNumbers: 0,
+      results: [],
+    });
+    runtimeMocks.getFileAccessUrl.mockResolvedValue('https://files.example.com/f/file_1');
+    const runtime = await webBrowsingRuntime.factory({
+      ...context,
+      groupId: 'grp_1',
+      messageId: 'msg_current',
+    });
+
+    const result = await runtime.search({ image: { ref }, query: '' });
+
+    expect(runtimeMocks.messageQuery).toHaveBeenCalledWith({ groupId: 'grp_1' });
+    expect(runtimeMocks.fileFindById).toHaveBeenCalledWith(
+      'file_1',
+      expect.objectContaining({ accessScope: expect.any(Object) }),
+    );
+    expect(SearchService.prototype.webSearch).toHaveBeenCalledWith(
+      {
+        image: { url: 'https://files.example.com/f/file_1' },
+        query: '',
+      },
+      undefined,
+    );
+    expect(result.success).toBe(true);
+  });
+
   it('converts a data URI file access URL into raw base64', async () => {
     const ref = createMediaFileRef({ index: 0, messageId: 'msg_current', type: 'image' });
     runtimeMocks.messageQuery.mockResolvedValue([

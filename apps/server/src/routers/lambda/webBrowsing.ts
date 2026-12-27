@@ -1,5 +1,6 @@
-import { isSSRFBlockedError } from '@lobechat/ssrf-safe-fetch';
-import { imageUrlToBase64 } from '@lobechat/utils/imageToBase64';
+import { isSSRFBlockedError, ssrfSafeFetch } from '@lobechat/ssrf-safe-fetch';
+import { resolveMimeTypeFromBytes } from '@lobechat/utils/imageMimeType';
+import { readBlobWithLimit } from '@lobechat/utils/imageToBase64';
 import pMap from 'p-map';
 import { z } from 'zod';
 
@@ -12,6 +13,7 @@ import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { WebBrowsingDocumentService } from '@/server/services/webBrowsing';
 
 const READ_REMOTE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+const READ_REMOTE_IMAGE_TIMEOUT_MS = 15_000;
 const READ_REMOTE_IMAGES_CONCURRENCY = 4;
 const READ_REMOTE_IMAGES_MAX_URLS = 12;
 const ALLOWED_IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
@@ -26,7 +28,9 @@ interface ReadRemoteImageResult {
 const describeRemoteImageError = (error: unknown): string => {
   if (error instanceof RangeError) return 'image exceeds the 5 MB size limit';
   if (isSSRFBlockedError(error)) return 'image URL is blocked by SSRF protection';
-  if (error instanceof Error && error.name === 'AbortError') return 'image request was aborted';
+  if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+    return 'image download timed out after 15s';
+  }
   return 'failed to fetch image';
 };
 
@@ -46,9 +50,20 @@ const readRemoteImage = async (url: string): Promise<ReadRemoteImageResult> => {
   }
 
   try {
-    const { base64, mimeType } = await imageUrlToBase64(url, {
-      maxBytes: READ_REMOTE_IMAGE_MAX_BYTES,
-    });
+    const response = await ssrfSafeFetch(
+      url,
+      { signal: AbortSignal.timeout(READ_REMOTE_IMAGE_TIMEOUT_MS) },
+      { maxContentLength: READ_REMOTE_IMAGE_MAX_BYTES + 1 },
+    );
+
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      return { error: 'failed to fetch image', url };
+    }
+
+    const blob = await readBlobWithLimit(response, READ_REMOTE_IMAGE_MAX_BYTES, 'readRemoteImage');
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const mimeType = await resolveMimeTypeFromBytes(blob.type, bytes);
 
     if (!ALLOWED_IMAGE_MIME_TYPES.has(mimeType)) {
       return {
@@ -57,7 +72,7 @@ const readRemoteImage = async (url: string): Promise<ReadRemoteImageResult> => {
       };
     }
 
-    return { base64, mimeType, url };
+    return { base64: Buffer.from(bytes).toString('base64'), mimeType, url };
   } catch (error) {
     return { error: describeRemoteImageError(error), url };
   }

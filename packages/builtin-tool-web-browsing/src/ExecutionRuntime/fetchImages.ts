@@ -2,7 +2,14 @@ import type { BuiltinServerRuntimeOutput } from '@lobechat/types';
 
 import { CRAWL_MAX_URLS } from '../const';
 
+export const FETCH_IMAGES_BATCH_MAX_BASE64_BYTES = 16 * 1024 * 1024;
+
+const MAX_WEB_IMAGE_BASE64_BYTES = Math.ceil((5 * 1024 * 1024) / 3) * 4;
+const DATA_URL_BASE64_PREFIX = /^data:[^,]*;base64,/i;
+
 export interface FetchImageResultItem {
+  /** Base64 payload length in bytes, used for batch size budgeting. */
+  bytes?: number;
   error?: string;
   fileId?: string;
   mediaType?: string;
@@ -102,6 +109,20 @@ const failureOutput = (content: string): BuiltinServerRuntimeOutput => ({
   success: false,
 });
 
+const getDataUrlBase64Bytes = (url: string): number | undefined => {
+  const match = DATA_URL_BASE64_PREFIX.exec(url);
+  return match ? url.length - match[0].length : undefined;
+};
+
+const estimateImageBase64Bytes = (item: FetchImageResultItem, url: string): number => {
+  const dataUrlBytes = getDataUrlBase64Bytes(url);
+  if (dataUrlBytes !== undefined) return dataUrlBytes;
+  if (typeof item.bytes === 'number' && Number.isFinite(item.bytes) && item.bytes >= 0) {
+    return item.bytes;
+  }
+  return MAX_WEB_IMAGE_BASE64_BYTES;
+};
+
 export const executeFetchImages = async (params: {
   requestedCount?: number;
   resolveImages?: ResolveImages;
@@ -168,6 +189,7 @@ export const executeFetchImages = async (params: {
     }
 
     return {
+      base64Bytes: estimateImageBase64Bytes(resolvedItem, resolvedItem.url),
       image: {
         ...(resolvedItem.fileId ? { fileId: resolvedItem.fileId } : {}),
         mediaType: resolvedItem.mediaType,
@@ -177,13 +199,22 @@ export const executeFetchImages = async (params: {
     };
   });
 
-  const images = entries.flatMap((entry) => (entry.image ? [entry.image] : []));
+  const images: FetchImageState['images'] = [];
+  let attachedBase64Bytes = 0;
   let attachedIndex = 0;
+  let skippedCount = 0;
   const lines = entries.map((entry, index) => {
     if (!entry.image) {
       return `[${index + 1}] ${entry.url} -> failed: ${entry.error}`;
     }
 
+    if (attachedBase64Bytes + entry.base64Bytes > FETCH_IMAGES_BATCH_MAX_BASE64_BYTES) {
+      skippedCount += 1;
+      return `[${index + 1}] ${entry.url} -> skipped: batch size budget exceeded (16 MB total); try fetching fewer or smaller images`;
+    }
+
+    attachedBase64Bytes += entry.base64Bytes;
+    images.push(entry.image);
     attachedIndex += 1;
     const detail = entry.image.fileId
       ? `${entry.image.mediaType}, file ${entry.image.fileId}`
@@ -195,6 +226,11 @@ export const executeFetchImages = async (params: {
     ...(header ? [header] : []),
     `Viewed ${images.length} image(s):`,
     ...lines,
+    ...(skippedCount > 0
+      ? [
+          'Some images were skipped to stay within the batch payload limit; fetch them separately if needed.',
+        ]
+      : []),
     ...(images.length > 0
       ? ['The attached images are listed in the order of the "attached image #N" markers above.']
       : []),

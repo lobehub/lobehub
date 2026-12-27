@@ -56,14 +56,15 @@ export const webBrowsingRuntime: ServerRuntimeRegistration = {
         );
       }
 
-      if (!topicId && !context.threadId) {
+      if (!topicId && !context.threadId && !context.groupId) {
         throw new Error(
-          'Unable to resolve image.ref without the current topic or thread context; provide a public image.url instead.',
+          'Unable to resolve image.ref without the current topic, thread, or group context; provide a public image.url instead.',
         );
       }
 
       const messageModel = new MessageModel(serverDB, userId, workspaceId);
       const messages = await messageModel.query({
+        ...(context.groupId ? { groupId: context.groupId } : {}),
         ...(topicId ? { topicId } : {}),
         ...(context.threadId ? { threadId: context.threadId } : {}),
       });

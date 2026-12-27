@@ -102,6 +102,7 @@ describe('createWebImageResolver', () => {
       mediaType: 'image/png',
       sourceUrl: 'https://images.example.com/a.png',
     });
+    expect(result.bytes).toBe(Math.ceil(png.length / 3) * 4);
     expect(result.url).toMatch(/^data:image\/png;base64,/);
     expect(fetchMock).toHaveBeenCalledWith(
       'https://images.example.com/a.png',
@@ -117,6 +118,7 @@ describe('createWebImageResolver', () => {
     const [result] = await resolve(['https://images.example.com/a.jpg?token=secret']);
 
     expect(result).toEqual({
+      bytes: Math.ceil(jpeg.length / 3) * 4,
       fileId: 'file_1',
       mediaType: 'image/jpeg',
       sourceUrl: 'https://images.example.com/a.jpg?token=secret',
@@ -237,6 +239,7 @@ describe('createWebImageResolver', () => {
     expect(results).toEqual([
       { error: 'HTTP 404', sourceUrl: 'https://images.example.com/missing.png' },
       {
+        bytes: Math.ceil(webp.length / 3) * 4,
         mediaType: 'image/webp',
         sourceUrl: 'https://images.example.com/ok.webp',
         url: expect.stringMatching(/^data:image\/webp;base64,/),

@@ -103,6 +103,7 @@ export const createWebImageResolver = (context: WebImageStoreContext): ResolveIm
         }
 
         const { buffer, mediaType } = await downloadImage(sourceUrl);
+        const bytes = Math.ceil(buffer.byteLength / 3) * 4;
 
         if (context.serverDB && context.userId) {
           const userId = context.userId;
@@ -134,9 +135,10 @@ export const createWebImageResolver = (context: WebImageStoreContext): ResolveIm
             },
           );
 
-          results.push({ fileId, mediaType, sourceUrl, url });
+          results.push({ bytes, fileId, mediaType, sourceUrl, url });
         } else {
           results.push({
+            bytes,
             mediaType,
             sourceUrl,
             url: `data:${mediaType};base64,${buffer.toString('base64')}`,
