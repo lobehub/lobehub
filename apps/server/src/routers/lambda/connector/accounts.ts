@@ -12,10 +12,7 @@ import {
   listComposioAccounts,
   listSelectableComposioAccounts,
 } from '@/database/utils/composioAccounts';
-import {
-  finishComposioAccountFlow,
-  startComposioAccountFlow,
-} from '@/server/services/composio/accounts';
+import { startComposioAccountFlow } from '@/server/services/composio/accounts';
 import { loadConnectorLinksMap } from '@/server/services/connector/links';
 import {
   buildAuthorizationUrl,
@@ -30,11 +27,10 @@ import {
   readConnectorOAuthCompletion,
   saveConnectorOAuthState,
 } from '@/server/services/connector/stateStore';
-import { redisService } from '@/server/services/redis';
 import { sanitizeReturnTo } from '@/server/services/scm/scope';
 
 import { assertConnectorMaintainable } from '../_helpers/connectorManagePolicy';
-import { removeComposioAccount } from '../_helpers/deleteConnector';
+import { removeComposioLink } from '../_helpers/deleteConnector';
 import { connectorProcedure, connectorWriteProcedure } from './procedures';
 
 /** The connector holding account `linkId`; NOT_FOUND when either is out of reach. */
@@ -224,20 +220,12 @@ export const connectorAccountProcedures = {
   oauthResult: connectorProcedure
     .input(z.object({ flowId: z.string() }))
     .query(async ({ input, ctx }) => {
-      const isOwnFlow = (flow: { lobeUserId: string; workspaceId?: string }) =>
-        flow.lobeUserId === ctx.userId && (flow.workspaceId ?? null) === (ctx.workspaceId ?? null);
       const result = await readConnectorOAuthCompletion(input.flowId);
-      if (!result) {
-        // A Composio sign-in whose window never came back to the callback page:
-        // Composio knows whether it finished.
-        const flow = await redisService.connectorOAuth.readComposioFlow(input.flowId);
-        if (flow && isOwnFlow(flow)) {
-          const finished = await finishComposioAccountFlow(ctx.serverDB, input.flowId, flow);
-          if (finished.status === 'finished')
-            return { linkId: finished.linkId, outcome: finished.outcome };
-        }
-      }
-      if (!result || !isOwnFlow(result))
+      if (
+        !result ||
+        result.lobeUserId !== ctx.userId ||
+        (result.workspaceId ?? null) !== (ctx.workspaceId ?? null)
+      )
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Authorization result not found' });
       return { linkId: result.linkId, outcome: result.outcome };
     }),
@@ -277,7 +265,6 @@ export const connectorAccountProcedures = {
         return;
       }
 
-      const account = listComposioAccounts(connector).find((item) => item.linkId === input.linkId);
-      if (account) await removeComposioAccount(ctx, connector, account.connectedAccountId);
+      await removeComposioLink(ctx, input.id, input.linkId);
     }),
 };

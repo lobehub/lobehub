@@ -5,9 +5,17 @@ import { getTestDB } from '@/database/core/getTestDB';
 import { ConnectorModel } from '@/database/models/connector';
 import { PluginModel } from '@/database/models/plugin';
 import { users } from '@/database/schemas';
+import {
+  abandonComposioAccountFlow,
+  finishComposioAccountFlow,
+} from '@/server/services/composio/accounts';
 import type { ComposioAccountFlow } from '@/server/services/redis/connectorOAuth';
 
-import { deleteConnectorEntirely, removeComposioAccount } from '../_helpers/deleteConnector';
+import {
+  deleteConnectorEntirely,
+  removeComposioAccount,
+  removeComposioLink,
+} from '../_helpers/deleteConnector';
 import { composioRouter } from '../composio';
 import { connectorRouter } from '../connector';
 
@@ -84,12 +92,18 @@ const accountsOf = async (id: string) =>
   (await caller.list())
     .find((c) => c.id === id)
     ?.links?.map((link) => [link.name, 'status' in link && link.status]);
+/** Finish a flow as the callback page does, then ask for its outcome. */
+const finish = async (flowId: string) => {
+  const flow = store.flows.get(flowId);
+  if (flow) await finishComposioAccountFlow(db, flowId, flow);
+  return caller.oauthResult({ flowId });
+};
 /** Connect a further account to the end. */
 const connect = async (id: string, accountId: string, displayName?: string) => {
   composio.link.mockResolvedValueOnce({ id: accountId, redirectUrl: 'https://composio.example' });
   composio.get.mockResolvedValue({ state: { val: { displayName } }, status: 'ACTIVE' });
   const { flowId } = await caller.startOAuth({ id, link: { mode: 'add' } });
-  return caller.oauthResult({ flowId: flowId! });
+  return finish(flowId!);
 };
 
 beforeEach(async () => {
@@ -145,17 +159,62 @@ describe('accounts of a Composio connector', () => {
     ]);
   });
 
-  it("does not tell or finish another user's flow", async () => {
+  it('never stores an account because Composio reports it connected', async () => {
     const { id } = await create();
     composio.link.mockResolvedValue({ id: 'ca_2', redirectUrl: 'https://composio.example' });
     composio.get.mockResolvedValue({ status: 'ACTIVE' });
     const { flowId } = await caller.startOAuth({ id, link: { mode: 'add' } });
 
+    // Whoever signed in at Composio, only the callback page knows who they are
+    await expect(caller.oauthResult({ flowId: flowId! })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    expect(await accountsOf(id)).toHaveLength(1);
+
+    const flow = store.flows.get(flowId!);
+    await abandonComposioAccountFlow(db, flowId!, flow);
+    expect(composio.delete.mock.calls).toEqual([['ca_2']]);
+    await expect(finish(flowId!)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(await accountsOf(id)).toHaveLength(1);
+  });
+
+  it("does not tell another user a flow's outcome", async () => {
+    const { id } = await create();
+    composio.link.mockResolvedValue({ id: 'ca_2', redirectUrl: 'https://composio.example' });
+    composio.get.mockResolvedValue({ status: 'ACTIVE' });
+    const { flowId } = await caller.startOAuth({ id, link: { mode: 'add' } });
+    await finish(flowId!);
+
     const other = connectorRouter.createCaller({ serverDB: db, userId: 'other' } as never);
     await expect(other.oauthResult({ flowId: flowId! })).rejects.toMatchObject({
       code: 'NOT_FOUND',
     });
-    expect(await accountsOf(id)).toHaveLength(1);
+  });
+
+  it('removes an account signed in again while it was being removed', async () => {
+    const { id } = await create();
+    await connect(id, 'ca_2', 'Work');
+    const accounts = model.getComposioAccountModel();
+    const { remove } = accounts;
+    let signedIn = false;
+    accounts.remove = async (...args) => {
+      if (!signedIn)
+        await accounts.applyAuthorization(id, {
+          authConfigId: 'ac_1',
+          authorizerId: 'owner',
+          connectedAccountId: 'ca_new',
+          target: { kind: 'existing', linkId: `lnk_${id}` },
+        });
+      signedIn = true;
+      return remove(...args);
+    };
+    const connectorModel = Object.create(model, {
+      getComposioAccountModel: { value: () => accounts },
+    });
+    await removeComposioLink({ ...helperCtx, connectorModel }, id, `lnk_${id}`);
+
+    expect(composio.delete.mock.calls).toEqual([['ca_new']]);
+    expect(await accountsOf(id)).toEqual([['Work', 'connected']]);
   });
 
   it('signs the chosen account in again and drops its old authorization', async () => {
@@ -166,7 +225,7 @@ describe('accounts of a Composio connector', () => {
       id,
       link: { linkId: `lnk_${id}`, mode: 'reauthorize' },
     });
-    expect(await caller.oauthResult({ flowId: flowId! })).toEqual({
+    expect(await finish(flowId!)).toEqual({
       linkId: `lnk_${id}`,
       outcome: 'reauthorized',
     });
@@ -181,7 +240,7 @@ describe('accounts of a Composio connector', () => {
     const { flowId } = await caller.startOAuth({ id, link: { mode: 'add' } });
     await model.delete(id);
 
-    await expect(caller.oauthResult({ flowId: flowId! })).rejects.toThrow();
+    await expect(finish(flowId!)).rejects.toThrow();
     expect(composio.delete).toHaveBeenCalledWith('ca_2');
     expect((store.flows as Map<string, ComposioAccountFlow>).size).toBe(0);
   });

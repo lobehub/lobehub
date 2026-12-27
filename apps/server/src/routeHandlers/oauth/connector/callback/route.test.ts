@@ -88,8 +88,9 @@ vi.mock('@/database/models/workspaceMember', () => ({
     return { getMember: mockGetMember };
   }),
 }));
-const composio = vi.hoisted(() => ({ finish: vi.fn(), readFlow: vi.fn() }));
+const composio = vi.hoisted(() => ({ abandon: vi.fn(), finish: vi.fn(), readFlow: vi.fn() }));
 vi.mock('@/server/services/composio/accounts', () => ({
+  abandonComposioAccountFlow: composio.abandon,
   finishComposioAccountFlow: composio.finish,
 }));
 vi.mock('@/server/services/redis', () => ({
@@ -624,11 +625,12 @@ describe('connector OAuth callback for a Composio account', () => {
 
   it.each([
     ['another account', { user: { id: 'u2' } }, 'started by another LobeHub account'],
-    ['a signed-out browser', null, 'Sign in to LobeHub in this browser'],
-  ])('stores nothing for %s', async (_, session, message) => {
+    ['a signed-out browser', null, 'this browser is not signed in to LobeHub'],
+  ])('ends the flow without storing anything for %s', async (_, session, message) => {
     mockGetSession.mockResolvedValue(session);
     expect(await visit()).toContain(message);
     expect(composio.finish).not.toHaveBeenCalled();
+    expect(composio.abandon).toHaveBeenCalledWith({}, 'xyz', flow);
   });
 
   it('waits for Composio to report the account connected', async () => {

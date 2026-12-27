@@ -147,11 +147,30 @@ export type ComposioAccountFlowResult =
   | { status: 'pending' };
 
 /**
- * Store the account of a flow once Composio reports it connected. The callback
- * page and a window that never heard from it may both call this for one flow,
- * at the same time or again: the account is stored once.
+ * End a flow without storing its account. An account signed in for a connector
+ * that is gone, no longer the user's to change, or by somebody else belongs to
+ * nothing: do not leave it authorized at Composio.
+ */
+export const abandonComposioAccountFlow = async (
+  db: LobeChatDatabase,
+  flowId: string,
+  { connectedAccountId, lobeUserId, workspaceId }: ComposioAccountFlow,
+): Promise<void> => {
+  await redisService.connectorOAuth.deleteComposioFlow(flowId);
+  const connectorModel = new ConnectorModel(db, lobeUserId, workspaceId);
+  if ((await connectorModel.queryComposioAccountHolders(connectedAccountId)).length === 0)
+    await deleteRemoteComposioAccounts([connectedAccountId]);
+};
+
+/**
+ * Store the account of a flow once Composio reports it connected. A reloaded
+ * callback page may call this for one flow at the same time or again: the
+ * account is stored once.
  *
- * The caller has verified that the signed-in user is `flow.lobeUserId`.
+ * Only the callback page calls it, having verified that the browser Composio
+ * sent back is signed in as `flow.lobeUserId`. Composio reporting the account
+ * connected is not enough: its sign-in page can be passed on to somebody else,
+ * whose account must not end up on the connector.
  */
 export const finishComposioAccountFlow = async (
   db: LobeChatDatabase,
@@ -168,12 +187,8 @@ export const finishComposioAccountFlow = async (
 
   const connectorModel = new ConnectorModel(db, flow.lobeUserId, flow.workspaceId);
   const connector = await connectorModel.findById(flow.connectorId);
-  // An account signed in for a connector that is gone, or no longer the user's
-  // to change, belongs to nothing: do not leave it authorized at Composio.
   const abandon = async (reason: string): Promise<ComposioAccountFlowResult> => {
-    await redisService.connectorOAuth.deleteComposioFlow(flowId);
-    if ((await connectorModel.queryComposioAccountHolders(flow.connectedAccountId)).length === 0)
-      await deleteRemoteComposioAccounts([flow.connectedAccountId]);
+    await abandonComposioAccountFlow(db, flowId, flow);
     return { reason, status: 'failed' };
   };
   if (!connector?.metadata?.composio) return abandon('connector_not_found');

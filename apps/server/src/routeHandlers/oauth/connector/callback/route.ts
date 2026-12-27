@@ -16,7 +16,10 @@ import {
 import { validateOIDCJWT } from '@/libs/oidc-provider/jwt';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { withNoStore } from '@/server/routeHandlers/middleware/cacheControl';
-import { finishComposioAccountFlow } from '@/server/services/composio/accounts';
+import {
+  abandonComposioAccountFlow,
+  finishComposioAccountFlow,
+} from '@/server/services/composio/accounts';
 import { resolveLinkIdentity } from '@/server/services/connector/identity';
 import {
   discoverConnectorAuthorizationServerMetadata,
@@ -41,6 +44,8 @@ const log = debug('lobe-server:connector:oauth-callback');
 
 const SIGN_IN_REQUIRED =
   'Sign in to LobeHub in this browser with the account that started the authorization, then reload this page.';
+const SIGN_IN_AND_RESTART =
+  'Nothing was connected, as this browser is not signed in to LobeHub. Sign in, then start the authorization again.';
 const STARTED_BY_ANOTHER_ACCOUNT =
   'This authorization was started by another LobeHub account. Start it again from your own account.';
 
@@ -167,10 +172,12 @@ const finishComposioFlow = async (
 ): Promise<Response> => {
   try {
     const userId = await resolveCallbackUserId(req);
-    if (!userId) return renderFailure(SIGN_IN_REQUIRED);
     if (flow.lobeUserId !== userId) {
-      log('Composio flow of user=%s finished by another account', flow.lobeUserId);
-      return renderFailure(STARTED_BY_ANOTHER_ACCOUNT);
+      // Somebody else signed in: the user who started this must not be able to
+      // finish it with their account, not even by opening this page themself
+      log('Composio flow of user=%s finished by user=%s', flow.lobeUserId, userId);
+      await abandonComposioAccountFlow(serverDB, flowId, flow);
+      return renderFailure(userId ? STARTED_BY_ANOTHER_ACCOUNT : SIGN_IN_AND_RESTART);
     }
 
     for (let attempt = 1; ; attempt++) {
