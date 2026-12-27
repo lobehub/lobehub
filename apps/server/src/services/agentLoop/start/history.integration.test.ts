@@ -551,9 +551,10 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
             await send({ appContext: { groupId, topicId }, prompt: 'And now?' });
           },
           during: {
-            // One of the two has its answer, the other one is still at work.
+            // One of the two has told its answer, the other one is still at work. What
+            // is written before it is told belongs to the answer with both engines.
             b1: async () => {
-              await until(() => said('alpha done'));
+              await until(() => hasResult('s1'));
               await toOthers(below, metadata, true);
             },
           },
