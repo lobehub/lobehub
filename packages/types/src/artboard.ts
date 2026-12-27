@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import type { AgentShareFileProvenance } from './files/upload';
+
 export const ARTBOARD_PHASES = ['discuss', 'finalized'] as const;
 export type ArtboardPhase = (typeof ARTBOARD_PHASES)[number];
 
@@ -32,7 +34,10 @@ export type ArtboardCommentAnchor =
 
 export interface ArtboardEdgeMetadata {}
 
-export interface ArtboardMetadata {}
+export interface ArtboardMetadata {
+  /** Set for a board a visitor of a shared Agent made; see `FileAccessScope`. */
+  agentShare?: AgentShareFileProvenance;
+}
 export interface ArtboardPageMetadata {}
 export interface ArtboardRoundMetadata {
   batchId?: string;
