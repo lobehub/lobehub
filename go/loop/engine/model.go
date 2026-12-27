@@ -546,7 +546,6 @@ func boxed(calls []*js.Object) (out []any) {
 	return out
 }
 
-// named are the calls of a reply as calls of real tools.
 // named are the calls of real tools that a reply makes. The model writes the
 // kind of a tool into its name. It must not turn a connector into the built-in
 // tool of the same name: the approval follows the rules of the connector.

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"golang.org/x/net/http/httpproxy"
@@ -172,8 +173,13 @@ func plain(err error) error {
 	for errors.As(err, &wrapped) {
 		err = wrapped.Err
 	}
+	if strings.HasPrefix(err.Error(), "failed to parse Location header") {
+		return errRedirect // The words of net/http have the whole address.
+	}
 	return err
 }
+
+var errRedirect = errors.New("the redirect has no valid address")
 
 // patientBody fails when nothing arrives for a while.
 type patientBody struct {

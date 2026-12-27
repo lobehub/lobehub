@@ -229,6 +229,10 @@ func TestTheLogSaysWhyAFileIsMissing(t *testing.T) {
 	for want, answer := range map[string]http.HandlerFunc{
 		"HTTP 403":  func(out http.ResponseWriter, _ *http.Request) { out.WriteHeader(403) },
 		"too large": func(out http.ResponseWriter, _ *http.Request) { out.Header().Set("Content-Length", "104857601") },
+		"redirect": func(out http.ResponseWriter, _ *http.Request) {
+			out.Header().Set("Location", "https://files/%zz?signature=2")
+			out.WriteHeader(302)
+		},
 	} {
 		u, _, _ := library(t, answer)
 		var said []string
