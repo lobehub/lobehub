@@ -34,7 +34,9 @@ public struct ConsentResult: Equatable, Sendable {
 public struct HelperIndicator: Equatable, Sendable {
   public var appPresent: Bool
   public var sessions: [PublishingSession]
-  public var visible: Bool { !appPresent && !sessions.isEmpty }
+  /// While LobeHub is away; and whenever windows are streamed on their own, which only this item
+  /// lists and takes back.
+  public var visible: Bool { !sessions.isEmpty && (!appPresent || sessions.contains { !($0.windows ?? []).isEmpty }) }
 }
 
 /// The helper's side of the link to LobeHub's main process, under the process model approved for

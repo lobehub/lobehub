@@ -37,8 +37,10 @@ public struct PublishingSession: Codable, Equatable, Sendable {
   public var source: Source?
   public var startedAt: Double
   public var viewerName: String
-  public init(id: String, source: Source?, startedAt: Double, viewerName: String) {
-    self.id = id; self.source = source; self.startedAt = startedAt; self.viewerName = viewerName
+  /// The windows it streams on their own (fusion windows), by title.
+  public var windows: [String]?
+  public init(id: String, source: Source?, startedAt: Double, viewerName: String, windows: [String]? = nil) {
+    self.id = id; self.source = source; self.startedAt = startedAt; self.viewerName = viewerName; self.windows = windows
   }
 }
 

@@ -29,7 +29,8 @@ final class HelperMenuBar: NSObject {
     header.isEnabled = false
     menu.addItem(header)
     for session in indicator.sessions {
-      let what = session.source?.name.map { " — \($0)" } ?? ""
+      let windows = session.windows ?? []
+      let what = windows.isEmpty ? (session.source?.name.map { " — \($0)" } ?? "") : " — \(windows.joined(separator: ", "))"
       let row = NSMenuItem(title: String(localized: "Disconnect \(session.viewerName)\(what)"), action: #selector(disconnectOne(_:)), keyEquivalent: "")
       row.target = self
       row.representedObject = session.id
@@ -41,6 +42,10 @@ final class HelperMenuBar: NSObject {
       all.target = self
       all.representedObject = indicator.sessions.map(\.id)
       menu.addItem(all)
+    }
+    guard indicator.sessions.contains(where: { !($0.windows ?? []).isEmpty }) else {
+      item.menu = menu
+      return
     }
     menu.addItem(.separator())
     let back = NSMenuItem(title: String(localized: "Take Back Windows"), action: #selector(takeBackWindows(_:)), keyEquivalent: "")

@@ -85,6 +85,8 @@ export const helperToAppSchema = z.discriminatedUnion('type', [
         source: sourceSchema.optional(),
         startedAt: z.number(),
         viewerName: z.string(),
+        /** The windows it streams on their own (fusion windows), by title. */
+        windows: z.array(z.string()).optional(),
       }),
     ),
     type: z.literal('publishing'),

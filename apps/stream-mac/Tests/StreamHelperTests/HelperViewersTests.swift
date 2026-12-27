@@ -392,6 +392,52 @@ private final class PopOuts: @unchecked Sendable {
   var all: [HelperViewers.PopOut] { lock.withLock { items } }
 }
 
+@Test func theViewerHearsWhenSomeoneIsUsingTheStreamedMac() async throws {
+  let relay = FakeRelay()
+  let viewers = HelperViewers(send: { relay.fromViewer($0) })
+  viewers.bindAddress = "127.0.0.1"
+  let someoneHere = SomeoneHere()
+  let sessions = HelperSessions(send: { relay.fromPublisher($0) }, makeOptions: {
+    var options = DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
+    options.localActive = { someoneHere.value }
+    return options
+  })
+  sessions.bindAddress = "127.0.0.1"
+  relay.viewers = viewers
+  relay.sessions = sessions
+  defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }
+  let path = NSTemporaryDirectory() + "lh-v-\(UUID().uuidString.prefix(6)).sock"
+  let server = try FrameServer(path: path, queue: viewers.queue, admit: { _ in true }) { viewers.attach($0) }
+  defer { server.close() }
+  let app = try #require(FrameSocket.connect(path: path, queue: DispatchQueue(label: "whole")))
+  let received = Received()
+  app.onFrame = { received.add($0) }
+  app.start()
+  defer { app.close() }
+  func activity() -> [Bool] {
+    received.messages.compactMap { message in
+      guard message.type == "control", let data = message.message?.data, case let .peerActivity(a)? = StreamProtocol.parseControl(data) else { return nil }
+      return a.active
+    }
+  }
+  app.send(ViewerLinkMessage(type: "open", deviceId: "air").frame())
+  try await eventually(15) { received.messages.contains { $0.type == "control-open" } }
+  app.send(ViewerLinkMessage(type: "control", message: JSONObject(Data(#"{"type":"hello","protocol":1,"viewerName":"Studio","decoders":{"h264":true,"hevc":true}}"#.utf8))).frame())
+  someoneHere.value = true
+  try await eventually(5) { activity() == [true] }
+  someoneHere.value = false
+  try await eventually(5) { activity() == [true, false] }
+}
+
+private final class SomeoneHere: @unchecked Sendable {
+  private let lock = NSLock()
+  private var current = false
+  var value: Bool {
+    get { lock.withLock { current } }
+    set { lock.withLock { current = newValue } }
+  }
+}
+
 @Test func newWindowsOfAStreamedAppAreAnnouncedAndItsPanelsBelongToTheirWindow() async throws {
   let windows = try TestWindows(count: 1)
   defer { windows.stop() }
@@ -442,6 +488,9 @@ private final class PopOuts: @unchecked Sendable {
 
   // Where the windows are: on a virtual display, or in place where it cannot move them (a locked screen).
   #expect(received.messages.contains { $0.type == "control" && String(decoding: $0.message!.data, as: UTF8.self).contains("window-placement") })
+
+  // The menu bar lists the window this viewer streams.
+  try await eventually(10) { sessions.publishing.first?.windows?.isEmpty == false }
 
   // The person there takes the windows back: they stop streaming here.
   sessions.takeBackWindows()

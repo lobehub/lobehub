@@ -61,6 +61,9 @@ final class WindowStreams: @unchecked Sendable {
   private var owners: [UInt32: pid_t] = [:]
   /// The main source's share of the budget, which the publisher applies to its own capture.
   var onMainShare: ((Int) -> Void)?
+  /// The streamed windows' titles changed (one opened or closed).
+  var onWindowsChanged: (([String]) -> Void)?
+  private var titles: [UInt32: String] = [:]
 
   private let placement: WindowPlacement
   private var sentPlacement: WindowPlacement.Mode?
@@ -109,6 +112,11 @@ final class WindowStreams: @unchecked Sendable {
     }
     rebalance()
     startWatching()
+    var title: NSString?
+    var ignored = CGRect.zero
+    _ = LHWindows.frameOfWindow(windowId, frame: &ignored, title: &title)
+    titles[windowId] = (title as String?).flatMap { $0.isEmpty ? nil : $0 } ?? NSRunningApplication(processIdentifier: owner)?.localizedName ?? "Window"
+    onWindowsChanged?(titles.keys.sorted().compactMap { titles[$0] })
     // The viewer places its window where this one was; moving it onto the virtual display is not news.
     session.sendControl(.windowFrame(.init(windowId: Int(windowId), frame: .init(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height))))
     if let landed = placement.adopt(windowId) { streams[windowId]?.frame = landed }
@@ -126,6 +134,7 @@ final class WindowStreams: @unchecked Sendable {
     placement.release(windowId)
     if focused == windowId { focused = nil }
     forget(windowId)
+    if titles.removeValue(forKey: windowId) != nil { onWindowsChanged?(titles.keys.sorted().compactMap { titles[$0] }) }
     if notify { session.sendControl(.windowClosed(.init(windowId: Int(windowId)))) }
     if streams.isEmpty { timer?.cancel(); timer = nil }
     rebalance()

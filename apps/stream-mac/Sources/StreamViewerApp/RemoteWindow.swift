@@ -138,6 +138,8 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
       case .notAllowed: showToast(String(localized: "That Mac does not let LobeHub unlock it."))
       }
     case let .error(error): setStatus(error.message)
+    case let .peerActivity(activity):
+      if activity.active { showToast(String(localized: "Someone is using that Mac right now.")) }
     default: break
     }
   }

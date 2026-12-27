@@ -75,8 +75,8 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
 
   public func show(_ unit: ViewerLinkVideo) { view.show(unit) }
 
-  private lazy var limitedLabel: NSTextField = {
-    let label = NSTextField(labelWithString: String(localized: "No virtual display there: pointing may reach the window in front"))
+  private lazy var noticeLabel: NSTextField = {
+    let label = NSTextField(labelWithString: "")
     label.font = .systemFont(ofSize: 11, weight: .medium)
     label.textColor = .white
     label.drawsBackground = true
@@ -88,10 +88,12 @@ public final class FusionWindow: NSObject, NSWindowDelegate {
     return label
   }()
 
-  /// The other Mac streams windows where they are (no virtual display): said on the window.
-  public func setLimited(_ limited: Bool) {
-    guard limited || view.subviews.contains(limitedLabel) else { return }
-    limitedLabel.isHidden = !limited
+  /// A line about the other Mac over the picture (someone is using it; no virtual display there);
+  /// nil hides it.
+  public func setNotice(_ text: String?) {
+    guard text != nil || view.subviews.contains(noticeLabel) else { return }
+    noticeLabel.stringValue = text ?? ""
+    noticeLabel.isHidden = text == nil
   }
 
   /// The remote window's frame: the first places and sizes this window, later ones move it by as

@@ -28,6 +28,7 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
     var publisher: DesktopPublisher?
     var viewerName: String?
     var source: PublishingSession.Source?
+    var windows: [String] = []
     var connectTimer: DispatchWorkItem?
     var disconnectTimer: DispatchWorkItem?
     var localNetworkTimer: DispatchWorkItem?
@@ -70,7 +71,10 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
   public var publishing: [PublishingSession] {
     queue.sync {
       sessions.values.compactMap { session in
-        session.viewerName.map { PublishingSession(id: session.id, source: session.source, startedAt: session.startedAt, viewerName: $0) }
+        session.viewerName.map {
+          PublishingSession(id: session.id, source: session.source, startedAt: session.startedAt, viewerName: $0,
+                            windows: session.windows.isEmpty ? nil : session.windows)
+        }
       }.sorted { $0.startedAt < $1.startedAt }
     }
   }
@@ -166,6 +170,13 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
     options.onPublishing = { [weak self] viewerName, source in
       previous?(viewerName, source)
       self?.queue.async { self?.publishingChanged(sessionId, viewerName: viewerName, source: source) }
+    }
+    options.onWindows = { [weak self] titles in
+      self?.queue.async {
+        guard let self, let session = self.sessions[sessionId] else { return }
+        session.windows = titles
+        self.onChange?()
+      }
     }
     session.publisher = DesktopPublisher(session: rtc, options: options)
 

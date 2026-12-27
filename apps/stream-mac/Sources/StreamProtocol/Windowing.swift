@@ -77,6 +77,12 @@ extension ControlMessage {
     public var mode: Mode
     public init(mode: Mode) { self.mode = mode }
   }
+  /// publisher → viewer: someone is using the streamed Mac (`active`): windows are not raised or
+  /// focused for the viewer meanwhile; its input still goes through.
+  public struct PeerActivity: Codable, Equatable, Sendable {
+    public var active: Bool
+    public init(active: Bool) { self.active = active }
+  }
   /// publisher → viewer: a streamed window moved or changed size.
   public struct WindowFrameChanged: Codable, Equatable, Sendable {
     public var frame: WindowFrame
@@ -101,7 +107,7 @@ extension ControlMessage {
       return windowId(p.windowId) && (0...Int(UInt32.max)).contains(p.ssrc) && p.width > 0 && p.height > 0
     case let .windowOpened(p): return p.window.isValid && p.frame.isValid && (p.parentId.map(windowId) ?? true)
     case let .windowFrame(p): return windowId(p.windowId) && p.frame.isValid
-    case .windowPlacement: return true
+    case .windowPlacement, .peerActivity: return true
     default: return nil
     }
   }
