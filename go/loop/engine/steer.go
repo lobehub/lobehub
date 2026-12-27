@@ -43,11 +43,15 @@ func (t *turn) join(ctx context.Context, next func()) (bool, error) {
 // adopt makes one message of the batch and saves it. When somebody withdrew a
 // part of it meanwhile, it fails with ledger.ErrWithdrawn and changes nothing.
 func (t *turn) adopt(ctx context.Context, batch []*loopv1.Steer, next func()) error {
+	parent, err := t.place(ctx)
+	if err != nil {
+		return err
+	}
 	state, talk, memory, writes, told := t.state, t.talk, t.memory, slices.Clone(t.writes), len(t.told)
 	change := t.change
 	change.Set, change.Events, change.Delete = maps.Clone(change.Set), slices.Clip(change.Events), slices.Clip(change.Delete)
 
-	message, row := t.joined(batch)
+	message, row := t.joined(batch, parent)
 	t.put(row)
 	t.reread()
 	t.write(write{Users: []store.UserMessage{message}})
@@ -57,7 +61,7 @@ func (t *turn) adopt(ctx context.Context, batch []*loopv1.Steer, next func()) er
 	t.Parent, t.Guard = message.ID, rules.ResetLimits(t.Guard)
 	cause := t.cause("user_input", js.Obj("parentMessageId", message.ID))
 	next()
-	err := t.save(ctx, false, cause)
+	err = t.save(ctx, false, cause)
 	if errors.Is(err, ledger.ErrWithdrawn) {
 		t.state, t.talk, t.memory, t.writes, t.told, t.change = state, talk, memory, writes, t.told[:told], change
 	}
@@ -139,7 +143,7 @@ func senderOf(metadata object) string {
 	return strings.Join([]string{js.AsString(agent.Get("agentId")), js.AsString(agent.Get("topicId")), js.AsString(agent.Get("threadId"))}, "|")
 }
 
-func (t *turn) joined(batch []*loopv1.Steer) (store.UserMessage, object) {
+func (t *turn) joined(batch []*loopv1.Steer, parent string) (store.UserMessage, object) {
 	batch = slices.Clone(batch)
 	slices.SortStableFunc(batch, func(a, b *loopv1.Steer) int { return int(a.GetSentAtMs() - b.GetSentAtMs()) })
 	last := batch[len(batch)-1]
@@ -156,7 +160,7 @@ func (t *turn) joined(batch []*loopv1.Steer) (store.UserMessage, object) {
 		link.Set("queuedEntryIds", queued)
 	}
 	message := store.UserMessage{
-		ID: t.rowID(Row{Role: "user", ID: messageID(ids...)}), ParentID: t.head(), Content: strings.Join(content, "\n\n"), Metadata: rawOf(metadata), CreatedAt: t.Now(),
+		ID: t.rowID(Row{Role: "user", ID: messageID(ids...)}), ParentID: parent, Content: strings.Join(content, "\n\n"), Metadata: rawOf(metadata), CreatedAt: t.Now(),
 	}
 	created := t.nowText()
 	row := js.Obj("id", message.ID, "role", "user", "content", message.Content, "parentId", message.ParentID, "createdAt", created,
@@ -171,9 +175,8 @@ func (t *turn) joined(batch []*loopv1.Steer) (store.UserMessage, object) {
 	return message, row
 }
 
-// head is what a message of the user follows: the last row of the conversation
-// that is not the result of a tool. Results belong to the answer that made the
-// calls.
+// head is the last row of the turn that a message of the user can follow, which
+// is no result of a tool. Results belong to the answer that made the calls.
 func (t *turn) head() string {
 	id := t.Parent
 	for row := t.rowOf(id); row != nil && row.Get("role") == "tool" && str(row.Get("parentId")) != ""; row = t.rowOf(id) {

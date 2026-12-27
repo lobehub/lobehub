@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"regexp"
 	"strings"
 	"sync"
@@ -66,6 +68,32 @@ func (t *turn) revoked(ctx context.Context, sources []string) (out []string, err
 	}
 	t.withdrawn = t.withdrawn || len(out) > 0
 	return out, err
+}
+
+// place is what a message of the user that joins now follows: the last one of
+// the branch the user looks at, which need not be the one of the turn. Only
+// LobeHub knows how it shows a conversation.
+func (t *turn) place(ctx context.Context) (string, error) {
+	if t.trial != nil {
+		return t.head(), nil
+	}
+	var state object
+	var refused *internalError
+	err := t.insist(ctx, func(ctx context.Context) (err error) {
+		state, err = t.askHost(ctx, "anchor_user_message", js.Obj(), 25*time.Second)
+		if errors.As(err, &refused) {
+			// Only a host from before this question answers it like a tool.
+			return nil
+		}
+		return err
+	})
+	if err != nil && !refusedForGood(err) {
+		return "", err
+	}
+	if err != nil || refused != nil {
+		t.log.Warn("the host does not say where a message belongs, it follows the turn", "error", cmp.Or(err, error(refused)))
+	}
+	return orElse(str(state.Get("parentId")), t.head()), nil
 }
 
 var dataImage = regexp.MustCompile(`^data:([^;,]*)[^,]*,`)

@@ -1075,6 +1075,36 @@ describe('calls Go makes for itself', () => {
     expect(await codeOf(host.execute(wrong, never))).toBe(Code.InvalidArgument);
   });
 
+  it('says where the user looks now', async () => {
+    const scope = { agentId: ids.agent, topicId: ids.topic, userId: ids.user };
+    const row = (id: string, role: string, second: number, more = {}) => ({
+      ...scope,
+      content: id,
+      createdAt: new Date(Date.now() + second * 1000),
+      id,
+      role,
+      ...more,
+    });
+    await db.insert(messages).values([
+      row('question', 'user', 1, {
+        metadata: { activeBranchIndex: 0 },
+        parentId: ids.assistantMessage,
+      }),
+      row('shown', 'assistant', 2, { parentId: 'question' }),
+      row('hidden', 'assistant', 3, { parentId: 'question' }),
+    ]);
+    const host = new ToolHost(services(db));
+    const ask = await internal('anchor_user_message', {});
+    const where = async () => parse((await executeResult(host, ask)).stateJson);
+    expect(await where()).toEqual({ parentId: 'shown' });
+    // The same call is never answered from before.
+    await db
+      .update(messages)
+      .set({ metadata: { activeBranchIndex: 1 } })
+      .where(eq(messages.id, 'question'));
+    expect(await where()).toEqual({ parentId: 'hidden' });
+  });
+
   it('looks again each time, and says when it never can', async () => {
     const sandbox = { snapshot: { takenAt: 'now' }, variables: { sandbox_uploaded_files: '' } };
     const lookAgain = vi

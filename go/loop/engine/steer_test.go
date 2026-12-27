@@ -2,11 +2,14 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"connectrpc.com/connect"
 
 	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
@@ -133,6 +136,50 @@ func TestAChildTakesInAllMessages(t *testing.T) {
 	w.approve("approve")
 	w.equal(left(w.finished("done", "done")), "")
 	w.equal(w.sent(3), asked+"removed\nassistant:  +1\ntool: x\nassistant: done\nuser: meanwhile")
+}
+
+// A message is stored where the user looks, which only LobeHub knows. The turn
+// goes on below it, and the model reads it all the same. A host that cannot say
+// for a moment is asked again, and with one from before the question the message
+// follows the turn. It is never lost.
+func TestAMessageIsStoredWhereTheUserLooks(t *testing.T) {
+	busy := connect.NewError(connect.CodeUnavailable, errors.New("no database"))
+	for name, one := range map[string]struct {
+		anchor func(asked int) (string, error)
+		parent string
+		asked  int
+	}{
+		"on another branch": {func(int) (string, error) { return "x", nil }, "x", 1},
+		"a busy host": {func(asked int) (string, error) {
+			if asked < 3 {
+				return "", busy
+			}
+			return "x", nil
+		}, "x", 3},
+		"an older host": {func(int) (string, error) { return "", nil }, "a1", 1},
+		"a host that says no": {func(int) (string, error) {
+			return "", connect.NewError(connect.CodeInvalidArgument, errors.New("no"))
+		}, "a1", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.exec(`INSERT INTO messages (id, role, content, user_id, topic_id) VALUES ('x', 'assistant', 'shown', 'u', 'tpc')`)
+			w.anchor = one.anchor
+			w.replies = []reply{says("", `read {}`), says("done")}
+			var once sync.Once
+			w.tools["read"] = func(ctx context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+				once.Do(func() { w.steer("more") })
+				return gives("x")(ctx, r, receive)
+			}
+			w.start(w.request())
+			w.engine()
+			w.finished("done", "done")
+			w.equal(w.sent(1), "system: Be brief.\nuser: hi\nassistant:  +1\ntool: x\nuser: more")
+			w.is(fmt.Sprintf("%q", one.parent), `SELECT to_json(parent_id) FROM messages WHERE content = 'more'`)
+			w.is(`"more"`, `SELECT to_json(above.content) FROM messages m JOIN messages above ON above.id = m.parent_id WHERE m.content = 'done'`)
+			w.equal(w.anchored, one.asked)
+		})
+	}
 }
 
 // The next request after the results of calls that run elsewhere carries no

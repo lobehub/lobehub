@@ -72,8 +72,11 @@ type world struct {
 	images    []string
 	refreshed []object
 	// looked are the questions of what changed without a call, answered by facts.
-	looked    []object
-	facts     func(question object) (object, error)
+	looked []object
+	facts  func(question object) (object, error)
+	// anchor says what a message that joins follows, or that nobody knows.
+	anchor    func(asked int) (string, error)
+	anchored  int
 	noFiles   bool
 	snapshots map[string]object
 
@@ -185,6 +188,19 @@ func (w *world) internal(r *loopv1.ExecuteToolRequest, receive func(*loopv1.Exec
 	defer w.mu.Unlock()
 	arguments, state := must(js.Parse(r.GetArgumentsJson())).(object), object(nil)
 	switch r.GetApiName() {
+	case "anchor_user_message":
+		w.anchored++
+		state = js.Obj()
+		if w.anchor != nil {
+			reply, err := w.anchor(w.anchored)
+			if err != nil {
+				return err
+			}
+			if reply == "" {
+				return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Result{Result: &loopv1.ToolResult{Content: "Unknown internal call"}}})
+			}
+			state.Set("parentId", reply)
+		}
 	case "check_context_sources":
 		out := []any{}
 		for _, id := range list(arguments.Get("ids")) {

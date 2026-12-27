@@ -610,6 +610,42 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
       );
     });
 
+    // The message is stored below the answer the user reads, where the next
+    // question finds it.
+    it.each([0, 1])('takes in what the user says below answer %i', async (index) => {
+      const requests = await compare(
+        () => ({
+          act: async (stage) => {
+            await stage.until('done');
+            await regenerate(stage);
+            await stage.until('done');
+            await stage.send({ prompt: 'And now?' });
+          },
+          during: {
+            n1: async () => {
+              await show(db, 'question', index);
+              await players.queue('STEER be brief');
+            },
+          },
+          read: treeOf,
+          script: {
+            ALPHA: [
+              ...once,
+              { calls: [search('n1')], text: 'new one' },
+              { calls: [search('n2'), search('n2b')], text: 'new two' },
+              { text: 'new answer' },
+              { text: 'later' },
+            ],
+          },
+          send,
+        }),
+        { ALPHA: 6 },
+      );
+      for (const { body } of requests.slice(3)) expect(body).toContain('STEER be brief');
+      expect(requests[5].body).toContain('new answer');
+      expect(requests[5].body.includes('old answer')).toBe(index === 0);
+    });
+
     it('is followed after an approval', async () => {
       await compare(
         () => ({
@@ -745,27 +781,26 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
       const requests = await compare(
         () => ({
           ...unstored,
+          act: async ({ send, until }) => {
+            await until('done');
+            await send({ prompt: 'And now?' });
+          },
           during: {
             '1a': async () => {
               await toOthers('S1', metadata);
               await players.queue('STEER be brief');
             },
           },
-          // The previous engine stores what joins below whatever is shown, Go
-          // below the answer of the run.
-          read: async (db) => {
-            const { messages, ...tree } = await treeOf(db);
-            return {
-              ...tree,
-              messages: messages.map((row) => (row.steerRunOf ? { ...row, parent: '' } : row)),
-            };
-          },
-          script: { ALPHA: [...steps] },
+          read: treeOf,
+          script: { ALPHA: [...steps, { text: 'S4' }] },
         }),
-        { ALPHA: 3 },
+        { ALPHA: 4 },
       );
-      for (const { body } of requests) expect(body).not.toContain('NOT FOR YOU');
+      for (const { body } of requests.slice(0, 3)) expect(body).not.toContain('NOT FOR YOU');
       expect(requests[2].body).toContain('STEER be brief');
+      // It is stored where the user looked, below what somebody wrote meanwhile.
+      for (const text of ['NOT FOR YOU', 'STEER be brief', 'S3'])
+        expect(requests[3].body).toContain(text);
     });
 
     it.each([

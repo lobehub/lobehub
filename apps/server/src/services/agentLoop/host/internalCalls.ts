@@ -4,10 +4,12 @@ import { nanoid } from '@lobechat/utils';
 import { decodeJwt } from 'jose';
 import { z } from 'zod';
 
+import { MessageModel } from '@/database/models/message';
 import type { LobeChatDatabase } from '@/database/type';
 import { fileEnv } from '@/envs/file';
 import type { LoopDeployment } from '@/server/modules/AgentLoop/configuration';
 import { ServerBlobStore } from '@/server/modules/AgentRuntime/adapters/ServerBlobStore';
+import { createUserTurnAnchor } from '@/server/services/aiAgent/pipeline/resolveUserMessageParentId';
 import { revokedContextSources } from '@/server/services/contextReplay';
 import { archiveToolResultIfNeeded } from '@/server/services/toolExecution/archiveToolResult';
 import {
@@ -25,18 +27,21 @@ import { SealError } from './seal';
 /** `ExecuteToolRequest.identifier` of calls Go makes for itself. */
 export const INTERNAL_IDENTIFIER = 'lobehub-internal';
 
+const ANCHOR_USER_MESSAGE = 'anchor_user_message';
 const CHECK_SOURCES = 'check_context_sources';
 const LOOK_AGAIN = 'look_again';
 const REFRESH_MATERIALS = 'refresh_materials';
 const SIGN_DEVICE_RUN = 'sign_device_run';
 
 /**
- * Answered anew each time, and never kept: three ask for the state of this very
- * moment, and the answer of the fourth is a secret.
+ * Answered anew each time, and never kept: one answer is a secret, and the others
+ * are about the state of this very moment.
  */
 export const isUnkept = ({ apiName, identifier }: { apiName: string; identifier: string }) =>
   identifier === INTERNAL_IDENTIFIER &&
-  [CHECK_SOURCES, LOOK_AGAIN, REFRESH_MATERIALS, SIGN_DEVICE_RUN].includes(apiName);
+  [ANCHOR_USER_MESSAGE, CHECK_SOURCES, LOOK_AGAIN, REFRESH_MATERIALS, SIGN_DEVICE_RUN].includes(
+    apiName,
+  );
 
 const lookArguments = z.object({
   documentReads: z
@@ -165,9 +170,31 @@ async function refreshMaterials(
   }
 }
 
+/**
+ * Where a message of the user that joins the turn now is stored: at the end of
+ * the branch the user looks at, as `injectQueuedFollowUp` does it.
+ */
+async function anchorUserMessage({ db, operation }: UnkeptCall) {
+  const { appContext, threadId, topicId, userId, workspaceId } = operation;
+  if (!topicId) return { content: '', state: {}, success: true };
+  const parentId = await createUserTurnAnchor(
+    new MessageModel(db, userId, workspaceId ?? undefined),
+    {
+      allowShareVisitor: false,
+      groupId: appContext?.groupId ?? undefined,
+      threadId: threadId ?? null,
+      topicId,
+    },
+  ).resolveParentId();
+  return { content: '', state: { parentId }, success: true };
+}
+
 export function answerUnkept(services: UnkeptServices, unkept: Omit<InternalCall, 'db'>) {
   const call = { ...unkept, db: services.db };
   switch (call.request.apiName) {
+    case ANCHOR_USER_MESSAGE: {
+      return anchorUserMessage(call);
+    }
     case LOOK_AGAIN: {
       return lookAround(services, call);
     }

@@ -552,6 +552,9 @@ func (p *player) internal(request *loopv1.ExecuteToolRequest) (object, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	switch request.GetApiName() {
+	case "anchor_user_message":
+		// No request shows where a message is stored.
+		return js.Obj(), nil
 	case "check_context_sources":
 	case "refresh_materials":
 		return p.merged()
