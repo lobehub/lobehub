@@ -90,8 +90,10 @@ describe('S3 connections', () => {
   it('keeps the retries of one caller from using up those of another', async () => {
     dropFirstRequest = true;
 
+    // Under 128, the most connections macOS lets wait to be accepted. More than
+    // that and it resets some, which costs those reads another retry.
     const results = await Promise.allSettled(
-      Array.from({ length: 150 }, (_, index) => createS3().getFileContent(`files/${index}.md`)),
+      Array.from({ length: 100 }, (_, index) => createS3().getFileContent(`files/${index}.md`)),
     );
 
     expect(results.filter(({ status }) => status === 'rejected')).toHaveLength(0);
