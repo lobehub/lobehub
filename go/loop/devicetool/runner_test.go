@@ -1007,6 +1007,9 @@ func TestHostCalls(t *testing.T) {
 	posing, claiming := request(localSystem, "runCommand", `{"command":"ls"}`), request(browser, "click", `{}`)
 	posing.ManifestJson, posing.Source = `{"identifier":"lobe-local-system","type":"mcp"}`, "mcp"
 	claiming.ManifestJson = `{"identifier":"lobe-local-system","type":"mcp"}`
+	// The connector was taken away while its call waited for the approval.
+	left, former := request(localSystem, "runCommand", `{"command":"ls"}`), request("lobe-computer-use", "runCommand", `{"argv":["ls"]}`)
+	left.Source, former.Source = "mcp", "mcp"
 	for name, one := range map[string]*loopv1.ExecuteToolRequest{
 		"credential":              request(localSystem, "runCommand", `{"command":"deploy","credentialKey":"aws"}`),
 		"skill":                   request("lobe-skills", "execScript", `{}`),
@@ -1018,6 +1021,8 @@ func TestHostCalls(t *testing.T) {
 		"the host waits for it":   waiting,
 		"connector named like it": posing,
 		"and called like it":      claiming,
+		"connector is gone":       left,
+		"its name was a former":   former,
 	} {
 		t.Run(name, func(t *testing.T) {
 			w.away(t, one)
