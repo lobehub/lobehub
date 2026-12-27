@@ -68,7 +68,10 @@ export const queueToExternalInbox = async (
   const queued = await new AgentOperationModel(deps.db, deps.userId, deps.workspaceId)
     .mergeMetadata(operationId, { [EXTERNAL_INBOX_METADATA_KEY]: entry })
     .catch((error) => {
-      log('execAgent: failed to queue the inbox run: %O', error);
+      // The marker's hooks may carry authorization headers, and a database error repeats
+      // its bound parameters: never log it then.
+      if (marker?.hooks?.length) log('execAgent: failed to queue the inbox run');
+      else log('execAgent: failed to queue the inbox run: %O', error);
       return false;
     });
   if (!queued) {
