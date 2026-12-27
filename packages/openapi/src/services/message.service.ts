@@ -12,6 +12,7 @@ import {
   assertCanViewTopicTargets,
   createConversationViewFilter,
 } from '@/server/routers/lambda/_helpers/conversationResourceGuard';
+import { redactTopicMetadata } from '@/server/routers/lambda/_helpers/topicMetadataAccess';
 import { FileService as CoreFileService } from '@/server/services/file';
 
 import { BaseService } from '../common/base.service';
@@ -98,6 +99,16 @@ export class MessageService extends BaseService {
       return [] as MessageResponse[];
     }
 
+    const topicById = new Map(
+      messages.flatMap(({ topic }) => (topic ? [[topic.id, topic as TopicItem]] : [])),
+    );
+    const topics = new Map(
+      (await redactTopicMetadata(this.guardCtx, [...topicById.values()])).map((topic) => [
+        topic.id,
+        projectPublicTopic(topic),
+      ]),
+    );
+
     return await Promise.all(
       messages.map(async (message) => {
         return {
@@ -116,7 +127,7 @@ export class MessageService extends BaseService {
             }) ?? [],
           ),
           session: message.session ? projectPublicSession(message.session as SessionItem) : null,
-          topic: message.topic ? projectPublicTopic(message.topic as TopicItem) : null,
+          topic: (message.topic && topics.get(message.topic.id)) ?? null,
         };
       }),
     );

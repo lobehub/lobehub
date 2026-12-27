@@ -26,6 +26,7 @@ vi.mock('@/database/core/db-adaptor', () => ({
   }),
 }));
 
+const { recentRouter } = await import('../recent');
 const { topicRouter } = await import('./index');
 
 /** A member once rebuilt the ids of others' private agents from the workspace-wide topic list. */
@@ -72,6 +73,10 @@ describe('topic.getTopics keeps private agents of other members hidden', () => {
         id: `build-${ownerId}`,
         metadata: {
           boundDeviceId: 'device-shared',
+          credentialAllowances: {
+            [privateAgentId]: { TOKEN: { allowedAt: '2026-12-01T00:00:00Z' } },
+          } as any,
+          credentialRequests: [{ agentId: privateAgentId, id: 'card', keys: ['TOKEN'] }] as any,
           editingAgentId: privateAgentId,
           editingGroupId: privateGroupId,
           openedBy: { agentId: privateAgentId, at: '2026-12-01T00:00:00Z', topicId: 'tpc-parent' },
@@ -113,6 +118,8 @@ describe('topic.getTopics keeps private agents of other members hidden', () => {
     const { items } = await member.getTopics({ agentId: sharedAgentId });
     const visible = {
       boundDeviceId: 'device-shared',
+      credentialAllowances: {},
+      credentialRequests: [],
       openedBy: { at: '2026-12-01T00:00:00Z', topicId: 'tpc-parent' },
     };
 
@@ -121,6 +128,12 @@ describe('topic.getTopics keeps private agents of other members hidden', () => {
     expect(byId(await member.queryTopics(), 'build').metadata).toEqual(visible);
     const { topic } = await member.getTopicTranscript({ topicId: `build-${ownerId}` });
     expect(topic.metadata).toEqual(visible);
+
+    const recents = await recentRouter
+      .createCaller({ userId: memberId, workspaceId } as any)
+      .getAll();
+    expect(byId(recents, 'build').metadata).toEqual(visible);
+    expect(JSON.stringify(recents)).not.toContain(privateAgentId);
   });
 
   it('refuses the topics of a private group', async () => {

@@ -14,12 +14,19 @@ interface MetadataViewer {
 
 const metadataOf = (row: object) => (row as { metadata?: ChatTopicMetadata | null }).metadata;
 
+/** The agents a topic's credential cards and allowances name. */
+const credentialAgentIds = (metadata?: ChatTopicMetadata | null): string[] => [
+  ...(metadata?.credentialRequests ?? []).map(({ agentId }) => agentId),
+  ...Object.keys(metadata?.credentialAllowances ?? {}),
+];
+
 /**
  * Remove from topic metadata the agents and groups the caller may not view.
  *
  * Access to a topic covers its own agent and group. Its metadata can also name others: the agent
- * or group a builder conversation configured, and the agent of the topic it was opened from. In a
- * workspace those may be another member's private ones, whose ids must not be readable here.
+ * or group a builder conversation configured, the agent of the topic it was opened from, and the
+ * agents that asked for keys in it. In a workspace those may be another member's private ones,
+ * whose ids must not be readable here.
  */
 export const redactTopicMetadata = async <T extends object>(
   { db, userId, workspaceId }: MetadataViewer,
@@ -34,6 +41,7 @@ export const redactTopicMetadata = async <T extends object>(
     if (metadata?.editingAgentId) agentIds.add(metadata.editingAgentId);
     if (metadata?.openedBy?.agentId) agentIds.add(metadata.openedBy.agentId);
     if (metadata?.editingGroupId) groupIds.add(metadata.editingGroupId);
+    for (const id of credentialAgentIds(metadata)) agentIds.add(id);
   }
   if (agentIds.size === 0 && groupIds.size === 0) return rows;
 
@@ -65,7 +73,8 @@ export const redactTopicMetadata = async <T extends object>(
     const metadata = metadataOf(row);
     if (!metadata) return row;
     const { editingAgentId, editingGroupId, openedBy } = metadata;
-    if (![editingAgentId, editingGroupId, openedBy?.agentId].some(hidden)) return row;
+    const references = [editingAgentId, editingGroupId, openedBy?.agentId];
+    if (![...references, ...credentialAgentIds(metadata)].some(hidden)) return row;
 
     const redacted = { ...metadata };
     if (hidden(editingAgentId)) delete redacted.editingAgentId;
@@ -73,6 +82,16 @@ export const redactTopicMetadata = async <T extends object>(
     if (openedBy && hidden(openedBy.agentId)) {
       const { agentId: _, ...rest } = openedBy;
       redacted.openedBy = rest;
+    }
+    if (metadata.credentialRequests) {
+      redacted.credentialRequests = metadata.credentialRequests.filter(
+        ({ agentId }) => !hidden(agentId),
+      );
+    }
+    if (metadata.credentialAllowances) {
+      redacted.credentialAllowances = Object.fromEntries(
+        Object.entries(metadata.credentialAllowances).filter(([agentId]) => !hidden(agentId)),
+      );
     }
     return { ...row, metadata: redacted };
   });
