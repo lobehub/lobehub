@@ -29,7 +29,10 @@ vi.mock('@/server/services/deviceGateway/deviceChannels', () => ({
 
 const { auvRuntime } = await import('../auv');
 
-const computerUse = { ok: true, systemInfo: { supportedTools: [AuvIdentifier] } } as const;
+// What installed desktop apps and CLIs advertise and match; a literal, so a rename of the tool
+// cannot change it.
+const DEVICE_TOOL_NAME = 'lobe-computer-use';
+const computerUse = { ok: true, systemInfo: { supportedTools: [DEVICE_TOOL_NAME] } } as const;
 const noComputerUse = { ok: true, systemInfo: { arch: 'arm64' } } as const;
 const noConnection = { ok: false, reason: 'NO_CAPABLE_CONNECTION' } as const;
 
@@ -44,7 +47,7 @@ describe('auvRuntime', () => {
     vi.clearAllMocks();
     readDeviceSystemInfoMock.mockResolvedValue({
       ok: true,
-      systemInfo: { supportedTools: [AuvIdentifier] },
+      systemInfo: { supportedTools: [DEVICE_TOOL_NAME] },
     });
     resolveDeviceClientKindMock.mockResolvedValue('desktop');
     executeToolCallMock.mockResolvedValue({ content: 'ok', success: true });
@@ -116,7 +119,7 @@ describe('auvRuntime', () => {
       {
         apiName: AuvApiName.runCommand,
         arguments: JSON.stringify(args),
-        identifier: AuvIdentifier,
+        identifier: DEVICE_TOOL_NAME,
       },
       undefined,
     );

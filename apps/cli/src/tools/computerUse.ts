@@ -58,7 +58,7 @@ export const resolveComputerUseDevice = async (
 };
 
 /**
- * Runs one `lobe-computer-use` tool call with the device's `auv` binary and
+ * Runs one Computer Use tool call with the device's `auv` binary and
  * returns the same tool result the desktop app does.
  */
 export const executeComputerUseCall = async (
