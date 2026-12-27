@@ -72,7 +72,7 @@ interface WakeRecordsProps {
  * was right. Read-only history: nothing here takes part in the settings form or its Save.
  */
 export const WakeRecords = ({ active = true, disabled, source }: WakeRecordsProps) => {
-  const { t: _t } = useTranslation('agent');
+  const { ready, t: _t } = useTranslation('agent');
   const t = _t as (key: string, options?: Record<string, unknown>) => string;
   const [filters, setFiltersState] = useState<WakeRecordFilters>(NO_FILTERS);
   const [page, setPage] = useState(1);
@@ -100,6 +100,9 @@ export const WakeRecords = ({ active = true, disabled, source }: WakeRecordsProp
   const total = data?.total ?? 0;
   const filtered =
     filters.outcome || filters.followupOnly || filters.unmarkedOnly || filters.flaggedOnly;
+
+  // Shown outside the Agent pages, the copy may still be on its way: never render its keys.
+  if (!ready) return null;
 
   return (
     <Flexbox gap={16}>
