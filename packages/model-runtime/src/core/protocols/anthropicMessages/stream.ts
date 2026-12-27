@@ -2,7 +2,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import type { Stream } from '@anthropic-ai/sdk/streaming';
 import type { ChatCitationItem, ChatMessageError } from '@lobechat/types';
 
-import { parseClaudeModelId } from '../../../providers/anthropic/modelId';
+import { parseClaudeModelId, withoutClaudeIdPrefix } from '../../../providers/anthropic/modelId';
 import type { ChatStreamCallbacks } from '../../../types';
 import { AgentRuntimeErrorType } from '../../../types/error';
 import { eventCallbacksStage, modelEventStage, sseEncoderStage } from '../../streams/events';
@@ -34,7 +34,7 @@ const openClaudeThinkingBlock = (
   context: StreamContext,
   payload?: ChatPayloadForTransformStream,
 ): StreamProtocolChunk[] => {
-  if (!payload?.model || !parseClaudeModelId(payload.model)) return [];
+  if (!payload?.model || !parseClaudeModelId(withoutClaudeIdPrefix(payload.model))) return [];
 
   context.claudeThinkingBlocks = (context.claudeThinkingBlocks ?? 0) + 1;
   return context.claudeThinkingBlocks > 1

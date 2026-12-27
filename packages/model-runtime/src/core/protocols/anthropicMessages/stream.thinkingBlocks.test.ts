@@ -90,6 +90,14 @@ describe('AnthropicStream thinking blocks', () => {
     expect(reasoning.signature).toBeFalsy();
   });
 
+  it('recognizes a Claude model a relay renamed', async () => {
+    const reasoning = await storedReasoning(
+      [...thinkingBlock(0, 'One.', 'sig-1'), ...thinkingBlock(1, 'Two.', 'sig-2')],
+      'aws-claude-opus-5-5',
+    );
+    expect(reasoning?.signature).toBeFalsy();
+  });
+
   it('leaves other models on the Anthropic protocol alone', async () => {
     const reasoning = await storedReasoning(
       [...thinkingBlock(0, 'First. ', 'sig-1'), ...thinkingBlock(1, 'Second.', 'sig-2')],

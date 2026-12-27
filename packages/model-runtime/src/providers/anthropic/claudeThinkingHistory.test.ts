@@ -34,6 +34,42 @@ describe('normalizeClaudeThinkingHistoryMessages', () => {
     expect(message.tool_calls).toEqual([toolCall('call-1')]);
   });
 
+  it.each(['aws-claude-opus-5-5', 'relay/claude-opus-5-6'])(
+    'replays the thinking of a Claude model a relay renamed (%s)',
+    (model) => {
+      const [message] = normalize([
+        {
+          content: 'done',
+          model,
+          reasoning: { content: 'thought', signature: CLAUDE_SIGNATURE },
+          role: 'assistant',
+        },
+      ]);
+      expect(message.content).toEqual([
+        { signature: CLAUDE_SIGNATURE, thinking: 'thought', type: 'thinking' },
+        { text: 'done', type: 'text' },
+      ]);
+    },
+  );
+
+  it('drops a Claude block whose signature was withdrawn', () => {
+    const [message] = normalize([
+      {
+        content: [
+          { signature: CLAUDE_SIGNATURE, thinking: 'first', type: 'thinking' },
+          { text: 'done', type: 'text' },
+          { signature: '', thinking: 'second', type: 'thinking' },
+        ],
+        provider: 'anthropic',
+        role: 'assistant',
+      },
+    ]);
+    expect(message.content).toEqual([
+      { signature: CLAUDE_SIGNATURE, thinking: 'first', type: 'thinking' },
+      { text: 'done', type: 'text' },
+    ]);
+  });
+
   describe('cross-provider history is never sent as a Claude signature', () => {
     it.each([
       { label: 'a DeepSeek model', model: 'deepseek-v4-pro', provider: 'deepseek' },
