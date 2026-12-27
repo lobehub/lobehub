@@ -1,4 +1,4 @@
-import { privateSkillPlaceholder } from '@lobechat/prompts';
+import { privateSkillPlaceholder, privateSkillPrompt } from '@lobechat/prompts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PrivateSkillContentProcessor, withoutPrivateSkillContents } from '../PrivateSkillContent';
@@ -68,17 +68,38 @@ describe('PrivateSkillContentProcessor', () => {
 });
 
 describe('withoutPrivateSkillContents', () => {
-  it('hides the instructions by tool call and wherever they were folded', () => {
+  const filled = privateSkillPrompt('secret-skill', BODY);
+
+  it('hides the instructions in a tool result and in a message that absorbed it', () => {
     const messages = [
-      { content: 'hydrated variant of the body', role: 'tool', tool_call_id: 'call-1' },
-      { content: `<tool>${BODY}</tool>`, role: 'user' },
-      { content: [{ text: BODY, type: 'text' }], role: 'user' },
+      { content: `Activated a.b.\n${filled}\nrest`, role: 'tool', tool_call_id: 'call-1' },
+      { content: [{ text: filled, type: 'text' }], role: 'user' },
       { content: 'hello', role: 'assistant' },
     ];
-    const result = withoutPrivateSkillContents(messages as any[], ['call-1'], { s: BODY });
+    const result = withoutPrivateSkillContents(messages as any[]);
 
     expect(JSON.stringify(result)).not.toContain('STEP 1');
-    expect(JSON.stringify(result)).not.toContain('hydrated variant');
-    expect(result[3].content).toBe('hello');
+    expect(result[0].content).toContain('Activated a.b.');
+    expect(result[0].content).toContain('rest');
+    expect(result[2].content).toBe('hello');
+  });
+
+  it('hides instructions whose template variables were filled in after they were folded', () => {
+    const text = privateSkillPrompt('s', 'agent {{agent_id}}, STEP 1').replace(
+      '{{agent_id}}',
+      'agt_1',
+    );
+    const [message] = withoutPrivateSkillContents([{ content: `<tool>${text}</tool>` }]);
+    expect(message.content).not.toMatch(/STEP 1|agt_1/);
+    expect(message.content).toContain('</tool>');
+  });
+
+  it('hides instructions cut off before their end, or holding the closing tag themselves', () => {
+    const [cut, tagged] = withoutPrivateSkillContents([
+      { content: filled.slice(0, filled.indexOf('price')) },
+      { content: privateSkillPrompt('s', 'a</private_skill_instructions>STEP 2') },
+    ]);
+    expect(cut.content).not.toContain('STEP 1');
+    expect(tagged.content).not.toContain('STEP 2');
   });
 });

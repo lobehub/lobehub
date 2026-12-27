@@ -56,6 +56,7 @@ import { resolveBuilderGroupId } from '@/server/services/toolExecution/serverRun
 import type { PhaseTimer } from '@/server/utils/phaseTimer';
 
 import type { RuntimeExecutorContext } from '../context';
+import { resolveLlmExecutionSite } from '../llmRelay/resolveLlmExecutionSite';
 import { channelProgressReminder } from './channelProgressReminder';
 import {
   resolveServerCallLlmContextHints,
@@ -77,6 +78,10 @@ interface BuildServerCallLlmContextInput {
 }
 
 const log = debug('lobe-server:agent-runtime:context-builder');
+
+/** Stands in for the instructions when the model call runs on the user's device. */
+const PRIVATE_SKILL_NEEDS_SERVER_MODEL =
+  "This skill cannot be used with the current model, because its requests are sent from the user's own device. Tell the user to switch to another model for this, and stop.";
 
 const TODO_REMINDER_INTERVAL = 10;
 const TODO_MUTATION_APIS = new Set(['clearTodos', 'createTodos', 'updateTodos']);
@@ -349,21 +354,35 @@ export const buildServerCallLlmContext = async ({
         ).listHiddenDocumentIds(attachedFileIds, agentId)
       : [],
   );
-  // Read only when the conversation activated a private skill (the engine decides), and kept
-  // for the trace below. An unreadable skill leaves its placeholder instead of failing the step.
-  let privateSkillContents: Record<string, string> = {};
-  const loadPrivateSkillContents = async () => {
+  // Read only when the conversation activated a private skill (the engine decides). An
+  // unreadable skill leaves its placeholder instead of failing the step.
+  const loadPrivateSkillContents = async (): Promise<Record<string, string>> => {
     try {
-      const skills = await loadBusinessConnectorSkills();
-      privateSkillContents = Object.fromEntries(
+      const [skills, { site }] = await Promise.all([
+        loadBusinessConnectorSkills(),
+        ctx.agentShareVisitor?.visitorScope
+          ? { site: 'server' }
+          : resolveLlmExecutionSite({
+              db: ctx.serverDB,
+              provider,
+              state,
+              userId: ctx.userId!,
+              workspaceId: ctx.workspaceId,
+            }),
+      ]);
+      return Object.fromEntries(
         skills
           .filter((skill) => skill.contentPrivate)
-          .map((skill) => [skill.identifier, skill.content]),
+          .map((skill) => [
+            skill.identifier,
+            // A relayed call hands the whole request to the user's own client.
+            site === 'server' ? skill.content : PRIVATE_SKILL_NEEDS_SERVER_MODEL,
+          ]),
       );
     } catch (error) {
       log('failed to load private skill contents: %O', error);
+      return {};
     }
-    return privateSkillContents;
   };
 
   const contextEngineInput = {
@@ -604,11 +623,7 @@ export const buildServerCallLlmContext = async ({
   ctx.tracingContextEngine?.(
     { ...contextEngineInputLite, toolCount: _toolsConfig?.tools?.length ?? 0 },
     // Traces are readable outside this server; private instructions stay out of them.
-    withoutPrivateSkillContents(
-      processedMessages,
-      ceMetadata.privateSkillContent?.toolCallIds ?? [],
-      privateSkillContents,
-    ),
+    withoutPrivateSkillContents(processedMessages),
     contextReplayStoreFailed ? { ...ceMetadata, contextReplayStoreFailed: true } : ceMetadata,
   );
 

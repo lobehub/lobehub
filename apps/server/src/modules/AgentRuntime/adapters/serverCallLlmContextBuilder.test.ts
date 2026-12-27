@@ -2,6 +2,7 @@ import type { AgentState, AgentWorldSnapshot, CallLLMPayload } from '@lobechat/a
 import { CloudSandboxIdentifier } from '@lobechat/builtin-tool-cloud-sandbox';
 import { ChannelApiName, ChannelIdentifier } from '@lobechat/const';
 import type { ResolvedToolSet } from '@lobechat/context-engine';
+import { privateSkillPrompt } from '@lobechat/prompts';
 import type { ContextReplaySnapshot } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -23,6 +24,7 @@ const resolveSandboxSessionConfigMock = vi.hoisted(() => vi.fn());
 const sandboxContextGetMock = vi.hoisted(() => vi.fn());
 const loadContextReplaysMock = vi.hoisted(() => vi.fn());
 const loadBusinessConnectorSkillsMock = vi.hoisted(() => vi.fn());
+const resolveLlmExecutionSiteMock = vi.hoisted(() => vi.fn());
 const topicFindByIdMock = vi.hoisted(() => vi.fn());
 const getCurrentExecutionBindingMock = vi.hoisted(() => vi.fn());
 
@@ -84,6 +86,10 @@ vi.mock('@/server/services/contextReplay', async (importOriginal) => ({
   loadContextReplays: loadContextReplaysMock,
 }));
 
+vi.mock('../llmRelay/resolveLlmExecutionSite', () => ({
+  resolveLlmExecutionSite: resolveLlmExecutionSiteMock,
+}));
+
 vi.mock('@/server/services/businessConnectorSkills', () => ({
   loadBusinessConnectorSkills: loadBusinessConnectorSkillsMock,
 }));
@@ -134,6 +140,7 @@ const tooling = {
 beforeEach(() => {
   vi.clearAllMocks();
   topicFindByIdMock.mockReset();
+  resolveLlmExecutionSiteMock.mockReset().mockResolvedValue({ site: 'server' });
   getCurrentExecutionBindingMock
     .mockReset()
     .mockResolvedValue({ agentDeviceId: null, topicDeviceId: null });
@@ -965,7 +972,11 @@ describe('private skills', () => {
       expect(contents).toEqual({ 'private-skill': 'internal steps' });
       return {
         messages: [
-          { content: contents['private-skill'], role: 'tool', tool_call_id: 'call-1' },
+          {
+            content: privateSkillPrompt('private-skill', contents['private-skill']),
+            role: 'tool',
+            tool_call_id: 'call-1',
+          },
           { content: 'hi', role: 'user' },
         ],
         metadata: { privateSkillContent: { toolCallIds: ['call-1'] } },
@@ -986,6 +997,28 @@ describe('private skills', () => {
     expect(tracingContextEngine).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(tracingContextEngine.mock.calls)).not.toContain('internal steps');
     expect(tracingContextEngine.mock.calls[0][0]).not.toHaveProperty('loadPrivateSkillContents');
+  });
+
+  it('keeps the instructions off a call that runs on the user device', async () => {
+    resolveLlmExecutionSiteMock.mockResolvedValue({ site: 'client' });
+    loadBusinessConnectorSkillsMock.mockResolvedValue([
+      { content: 'internal steps', contentPrivate: true, identifier: 'private-skill' },
+    ]);
+    serverMessagesEngineMock.mockImplementation(async ({ loadPrivateSkillContents }) => ({
+      messages: [{ content: JSON.stringify(await loadPrivateSkillContents()), role: 'user' }],
+      metadata: {},
+    }));
+
+    const result = await buildServerCallLlmContext({
+      ctx: createCtx(),
+      llmPayload,
+      model: 'model',
+      provider: 'ollama',
+      state,
+      tooling,
+    });
+    expect(result.processedMessages[0].content).not.toContain('internal steps');
+    expect(result.processedMessages[0].content).toContain('switch to another model');
   });
 
   it('goes on with the placeholder when the skills cannot be read', async () => {

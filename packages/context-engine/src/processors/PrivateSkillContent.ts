@@ -1,4 +1,8 @@
-import { privateSkillPlaceholder, privateSkillPrompt } from '@lobechat/prompts';
+import {
+  hidePrivateSkillPrompt,
+  privateSkillPlaceholder,
+  privateSkillPrompt,
+} from '@lobechat/prompts';
 import debug from 'debug';
 
 import { BaseProcessor } from '../base/BaseProcessor';
@@ -14,8 +18,6 @@ declare module '../types' {
 }
 
 const log = debug('context-engine:processor:PrivateSkillContentProcessor');
-
-const PRIVATE_CONTENT_NOTE = '[private skill instructions]';
 
 /** Reads the instructions of private skills, keyed by skill identifier. */
 export type LoadPrivateSkillContents = () => Promise<Readonly<Record<string, string>>>;
@@ -114,34 +116,19 @@ export class PrivateSkillContentProcessor extends BaseProcessor {
   }
 }
 
-/**
- * A copy of the built request without private instructions, for traces and logs.
- *
- * Results are found by tool call, since template variables may have changed the text; the
- * verbatim replacement covers results a group transform folded into another message.
- */
-export const withoutPrivateSkillContents = <T extends { content?: unknown; tool_call_id?: string }>(
-  messages: T[],
-  toolCallIds: readonly string[],
-  contents: Readonly<Record<string, string>>,
-): T[] => {
-  if (toolCallIds.length === 0) return messages;
-  const ids = new Set(toolCallIds);
-  const bodies = Object.values(contents).filter(Boolean);
-  const hide = (text: string) =>
-    bodies.reduce((result, body) => result.replaceAll(body, PRIVATE_CONTENT_NOTE), text);
-
-  return messages.map((message) => {
-    if (message.tool_call_id && ids.has(message.tool_call_id))
-      return { ...message, content: PRIVATE_CONTENT_NOTE };
-    if (typeof message.content === 'string') return { ...message, content: hide(message.content) };
+/** A copy of the built request without private instructions, for traces and logs. */
+export const withoutPrivateSkillContents = <T extends { content?: unknown }>(messages: T[]): T[] =>
+  messages.map((message) => {
+    if (typeof message.content === 'string')
+      return { ...message, content: hidePrivateSkillPrompt(message.content) };
     if (Array.isArray(message.content))
       return {
         ...message,
         content: message.content.map((part) =>
-          typeof part?.text === 'string' ? { ...part, text: hide(part.text) } : part,
+          typeof part?.text === 'string'
+            ? { ...part, text: hidePrivateSkillPrompt(part.text) }
+            : part,
         ),
       };
     return message;
   });
-};
