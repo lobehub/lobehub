@@ -1,0 +1,113 @@
+import Foundation
+
+public enum PressPhase: String, Codable, Sendable { case down, up }
+
+/// A message on the `input` or `pointer` DataChannel (protocol.ts `inputSchema`); `s` orders them.
+public enum InputMessage: Equatable, Sendable {
+  public struct Point: Codable, Equatable, Sendable { public var x, y: Double }
+  public struct Touch: Codable, Equatable, Sendable {
+    public enum Phase: String, Codable, Sendable { case down, move, up }
+    public var phase: Phase
+    public var points: [Point]
+    public var s: Int
+  }
+  public struct Mouse: Codable, Equatable, Sendable {
+    public enum Button: String, Codable, Sendable { case left, right, middle }
+    public var button: Button
+    public var phase: PressPhase
+    public var s: Int
+    public var x, y: Double
+  }
+  public struct MouseMove: Codable, Equatable, Sendable {
+    public var s: Int
+    public var x, y: Double
+  }
+  public struct Wheel: Codable, Equatable, Sendable {
+    public var dx, dy: Double
+    public var s: Int
+    public var x, y: Double
+  }
+  public struct Key: Codable, Equatable, Sendable {
+    /// `KeyboardEvent.code`: the physical key.
+    public var code: String
+    public var phase: PressPhase
+    public var s: Int
+  }
+  public struct DeviceButton: Codable, Equatable, Sendable {
+    public enum Name: String, Codable, Sendable { case appSwitch, back, home, lock, siri, volumeDown, volumeUp }
+    public var name: Name
+    public var phase: PressPhase
+    public var s: Int
+  }
+
+  case touch(Touch)
+  case mouse(Mouse)
+  case mouseMove(MouseMove)
+  case wheel(Wheel)
+  case key(Key)
+  case button(DeviceButton)
+}
+
+extension InputMessage: Codable {
+  public init(from decoder: Decoder) throws {
+    let t = try decoder.container(keyedBy: AnyKey.self).decode(String.self, forKey: AnyKey("t"))
+    switch t {
+    case "touch": self = .touch(try .init(from: decoder))
+    case "mouse": self = .mouse(try .init(from: decoder))
+    case "mouse-move": self = .mouseMove(try .init(from: decoder))
+    case "wheel": self = .wheel(try .init(from: decoder))
+    case "key": self = .key(try .init(from: decoder))
+    case "button": self = .button(try .init(from: decoder))
+    default: throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "unknown input \(t)"))
+    }
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var c = encoder.container(keyedBy: AnyKey.self)
+    let (t, payload): (String, any Encodable) =
+      switch self {
+      case let .touch(p): ("touch", p)
+      case let .mouse(p): ("mouse", p)
+      case let .mouseMove(p): ("mouse-move", p)
+      case let .wheel(p): ("wheel", p)
+      case let .key(p): ("key", p)
+      case let .button(p): ("button", p)
+      }
+    try c.encode(t, forKey: AnyKey("t"))
+    try payload.encode(to: encoder)
+  }
+}
+
+extension InputMessage: Validated {
+  var isValid: Bool {
+    switch self {
+    case let .touch(p): (1...2).contains(p.points.count) && p.points.allSatisfy { isUnit($0.x) && isUnit($0.y) }
+    case let .mouse(p): isUnit(p.x) && isUnit(p.y)
+    case let .mouseMove(p): isUnit(p.x) && isUnit(p.y)
+    case let .wheel(p): p.dx.isFinite && p.dy.isFinite && isUnit(p.x) && isUnit(p.y)
+    case let .key(p): p.code.within(32)
+    case .button: true
+    }
+  }
+}
+
+/// The viewer's receiver report on the `stats` DataChannel (protocol.ts `statsSchema`).
+public struct StatsReport: Codable, Equatable, Sendable, Validated {
+  /// Change in one-way delay over the interval; positive means queues are growing.
+  public var delayGradientMs: Double
+  public var intervalMs: Double
+  public var lost: Int
+  public var receivedBytes: Int
+  public var receivedPackets: Int
+  public var t: String
+
+  var isValid: Bool {
+    t == "rx" && delayGradientMs.isFinite && intervalMs > 0 && lost >= 0 && receivedBytes >= 0
+      && receivedPackets >= 0
+  }
+}
+
+extension StreamProtocol {
+  public static func parseInput(_ data: Data) -> InputMessage? { parse(InputMessage.self, data) }
+  public static func parseStats(_ data: Data) -> StatsReport? { parse(StatsReport.self, data) }
+}
