@@ -93,6 +93,7 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
   commandFooter: css`
     display: flex;
+    flex-shrink: 0;
     gap: ${densityVars.sectionGap};
     align-items: center;
     justify-content: center;
@@ -117,6 +118,33 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
 
     &[data-closing='true'] {
       animation: ${slideUp} 0.15s ease-out forwards;
+    }
+
+    &[data-wide='true'] {
+      width: min(1040px, 92vw);
+      height: min(620px, 78vh);
+      max-height: min(620px, 78vh);
+
+      @media (width <= 819px) {
+        width: min(680px, 92vw);
+        height: auto;
+        max-height: min(560px, 76vh);
+      }
+    }
+
+    &[data-wide='true'] [cmdk-list] {
+      flex: 0 0 44%;
+
+      min-width: 0;
+      height: 100%;
+      max-height: none;
+      border-inline-end: 1px solid ${cssVar.colorBorderSecondary};
+
+      @media (width <= 819px) {
+        flex: 1;
+        max-height: 400px;
+        border-inline-end: none;
+      }
     }
 
     [cmdk-input] {
@@ -215,6 +243,7 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
   inputWrapper: css`
     display: flex;
+    flex-shrink: 0;
     gap: 8px;
     align-items: center;
 
@@ -319,6 +348,20 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
 
     &[data-closing='true'] {
       animation: ${fadeOut} 0.15s ease-out forwards;
+    }
+  `,
+  splitBody: css`
+    overflow: hidden;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  `,
+  splitBodyWide: css`
+    flex-direction: row;
+
+    @media (width <= 819px) {
+      flex-direction: column;
     }
   `,
   skeleton: css`

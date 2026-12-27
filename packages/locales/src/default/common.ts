@@ -93,6 +93,7 @@ export default {
   'cmdk.filter.more': 'More',
   'cmdk.filter.scopeAgent': 'This agent',
   'cmdk.filter.scopeAll': 'All scope',
+  'cmdk.filter.scopeAllAgents': 'All agents',
   'cmdk.filter.sortNewest': 'Newest',
   'cmdk.filter.sortRelevance': 'Relevance',
   'cmdk.filter.time30d': 'Last 30 days',
@@ -182,6 +183,14 @@ export default {
   'cmdk.pages': 'Pages',
 
   'cmdk.painting': 'Image',
+
+  'cmdk.preview.earlierHidden': 'Earlier messages not shown',
+  'cmdk.preview.emptyHint': 'Hover or select a topic to preview',
+  'cmdk.preview.error': 'Failed to load topic preview',
+  'cmdk.preview.laterHidden': 'Later messages not shown',
+  'cmdk.preview.latestMessages': 'Latest messages',
+  'cmdk.preview.matchedMessages': 'Matched messages',
+  'cmdk.preview.noMessages': 'No messages in this topic yet',
 
   'cmdk.resource': 'Library',
 

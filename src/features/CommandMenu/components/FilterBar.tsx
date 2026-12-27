@@ -1,11 +1,15 @@
 import { type DropdownItem, DropdownMenu, Icon } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { ArrowDownUpIcon, BotIcon, ChevronDownIcon, ClockIcon, GlobeIcon } from 'lucide-react';
+import { ArrowDownUpIcon, CheckIcon, ChevronDownIcon, ClockIcon, GlobeIcon } from 'lucide-react';
 import { memo, type MouseEvent, type RefObject, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import AgentAvatar from '@/components/AgentAvatar';
+import { useFetchAgentList } from '@/hooks/useFetchAgentList';
+
 import { useCommandMenuContext } from '../CommandMenuContext';
+import { useScopedAgents } from '../hooks/useScopedAgents';
 import type { ValidSearchType } from '../utils/queryParser';
 import {
   getPrimaryFilterTypes,
@@ -16,6 +20,9 @@ import {
 } from '../utils/searchFilters';
 
 const MENU_POSITIONER_PROPS = { style: { zIndex: 10_000 } } as const;
+const AGENT_MENU_POPUP_PROPS = {
+  style: { maxHeight: 280, minWidth: 200, overflowY: 'auto' as const },
+};
 
 const TIME_RANGE_LABEL_KEY: Record<TimeRangePreset, string> = {
   '30d': 'cmdk.filter.time30d',
@@ -26,6 +33,12 @@ const TIME_RANGE_LABEL_KEY: Record<TimeRangePreset, string> = {
 };
 
 const styles = stylex.create({
+  agentName: {
+    overflow: 'hidden',
+    maxWidth: 120,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
   bar: {
     display: 'flex',
     flexShrink: 0,
@@ -121,9 +134,8 @@ const FilterBar = memo<FilterBarProps>(({ onFilterChange, onRestoreFocus, portal
   const { t } = useTranslation('common');
   const {
     activeAgentId,
-    clearAgentScope,
     detectedAgentId,
-    restoreAgentScope,
+    setScopedAgentId,
     setSortMode,
     setTimeRangePreset,
     setTypeFilter,
@@ -131,6 +143,8 @@ const FilterBar = memo<FilterBarProps>(({ onFilterChange, onRestoreFocus, portal
     timeRangePreset,
     typeFilter,
   } = useCommandMenuContext();
+  const { activeAgent, options: agentOptions } = useScopedAgents(activeAgentId, detectedAgentId);
+  useFetchAgentList();
 
   const isAgentScoped = Boolean(activeAgentId);
   const primaryTypes = getPrimaryFilterTypes(isAgentScoped);
@@ -175,6 +189,44 @@ const FilterBar = memo<FilterBarProps>(({ onFilterChange, onRestoreFocus, portal
         },
       })),
     [onFilterChange, onRestoreFocus, setTimeRangePreset, t],
+  );
+
+  const agentItems = useMemo<DropdownItem[]>(
+    () => [
+      {
+        extra: !activeAgentId ? <Icon icon={CheckIcon} /> : undefined,
+        icon: <Icon icon={GlobeIcon} />,
+        key: 'all',
+        label: t('cmdk.filter.scopeAllAgents'),
+        onClick: () => {
+          onFilterChange();
+          setScopedAgentId(undefined);
+          onRestoreFocus();
+        },
+      },
+      ...(agentOptions.length > 0 ? [{ type: 'divider' as const }] : []),
+      ...agentOptions.map((agent) => ({
+        extra: activeAgentId === agent.id ? <Icon icon={CheckIcon} /> : undefined,
+        icon: (
+          <AgentAvatar
+            agentId={agent.id}
+            avatar={agent.avatar}
+            background={agent.backgroundColor}
+            name={agent.name}
+            shape="square"
+            size={16}
+          />
+        ),
+        key: agent.id,
+        label: agent.name,
+        onClick: () => {
+          onFilterChange();
+          setScopedAgentId(agent.id);
+          onRestoreFocus();
+        },
+      })),
+    ],
+    [activeAgentId, agentOptions, onFilterChange, onRestoreFocus, setScopedAgentId, t],
   );
 
   const sortItems = useMemo<DropdownItem[]>(
@@ -263,22 +315,39 @@ const FilterBar = memo<FilterBarProps>(({ onFilterChange, onRestoreFocus, portal
           </button>
         </DropdownMenu>
 
-        {detectedAgentId && (
-          <button
-            aria-pressed={isAgentScoped}
-            type="button"
-            {...stylex.props(styles.chip, isAgentScoped && styles.chipActive)}
-            onMouseDown={keepInputFocus}
-            onClick={() => {
-              onFilterChange();
-              if (isAgentScoped) clearAgentScope();
-              else restoreAgentScope();
-              onRestoreFocus();
-            }}
+        {(detectedAgentId || agentOptions.length > 0) && (
+          <DropdownMenu
+            items={agentItems}
+            placement="bottomRight"
+            popupProps={AGENT_MENU_POPUP_PROPS}
+            portalProps={portalProps}
+            positionerProps={MENU_POSITIONER_PROPS}
           >
-            <Icon icon={isAgentScoped ? BotIcon : GlobeIcon} />
-            <span>{isAgentScoped ? t('cmdk.filter.scopeAgent') : t('cmdk.filter.scopeAll')}</span>
-          </button>
+            <button
+              aria-label={activeAgent ? activeAgent.name : t('cmdk.filter.scopeAllAgents')}
+              data-testid="cmdk-agent-scope-select"
+              type="button"
+              {...stylex.props(styles.chip, isAgentScoped && styles.chipActive)}
+              onMouseDown={keepInputFocus}
+            >
+              {activeAgent ? (
+                <AgentAvatar
+                  agentId={activeAgent.id}
+                  avatar={activeAgent.avatar}
+                  background={activeAgent.backgroundColor}
+                  name={activeAgent.name}
+                  shape="square"
+                  size={14}
+                />
+              ) : (
+                <Icon icon={GlobeIcon} />
+              )}
+              <span {...stylex.props(styles.agentName)}>
+                {activeAgent ? activeAgent.name : t('cmdk.filter.scopeAllAgents')}
+              </span>
+              <Icon icon={ChevronDownIcon} />
+            </button>
+          </DropdownMenu>
         )}
 
         <DropdownMenu

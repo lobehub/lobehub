@@ -19,7 +19,7 @@ import {
   Target,
   Users,
 } from 'lucide-react';
-import { memo, type ReactNode, useLayoutEffect } from 'react';
+import { memo, type ReactNode, useLayoutEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
@@ -46,6 +46,7 @@ import { markdownToTxt } from '@/utils/markdownToTxt';
 import type { CommandMenuResultClick } from './analytics';
 import { CommandItem, HighlightedText } from './components';
 import { styles } from './styles';
+import type { TopicPreviewTarget } from './types';
 import { goalResultStatusKey } from './utils/goalResults';
 import { shouldShowMarketplaceFallback } from './utils/marketplaceFallback';
 import {
@@ -56,6 +57,7 @@ import { buildMessageSearchSnippet, formatSearchResultDate } from './utils/messa
 import { type ValidSearchType } from './utils/queryParser';
 import { getResultGroupOrder } from './utils/resultGroupOrder';
 import { taskResultStatusKey } from './utils/taskResults';
+import { getMergedTopicItemValue } from './utils/topicPreviewTarget';
 import { createVisibleResultPositionMap } from './utils/visibleResultPosition';
 
 interface SearchResultsProps {
@@ -63,6 +65,13 @@ interface SearchResultsProps {
   isRefreshing: boolean;
   onClearFilters: () => void;
   onClose: () => void;
+  onHoverValue?: (value: string) => void;
+  onPreviewItemMapChange?: (
+    map: Map<string, TopicPreviewTarget>,
+    firstTarget: TopicPreviewTarget | undefined,
+    firstKey: string | undefined,
+  ) => void;
+  onPreviewTargetChange?: (target: TopicPreviewTarget | undefined) => void;
   onResultClick: (input: CommandMenuResultClick) => void;
   onRetry: () => void;
   onSearchAllScope: () => void;
@@ -91,6 +100,9 @@ const SearchResults = memo<SearchResultsProps>(
     isRefreshing,
     onClearFilters,
     onClose,
+    onHoverValue,
+    onPreviewItemMapChange,
+    onPreviewTargetChange,
     onResultClick,
     onRetry,
     onSearchAllScope,
@@ -546,6 +558,77 @@ const SearchResults = memo<SearchResultsProps>(
       onVisibleResultCountChange(visibleResultCount);
     }, [onVisibleResultCountChange, visibleResultCount]);
 
+    const previewData = useMemo(() => {
+      const map = new Map<string, TopicPreviewTarget>();
+      let firstKey: string | undefined;
+      let firstTarget: TopicPreviewTarget | undefined;
+
+      if (searchError) {
+        return { firstKey, firstTarget, map };
+      }
+
+      const defaultName = t('defaultAgent');
+      const untitledTopic = t('cmdk.search.untitledTopic');
+      const register = (key: string, target: TopicPreviewTarget) => {
+        map.set(key, target);
+        if (!firstTarget) {
+          firstTarget = target;
+          firstKey = key;
+        }
+      };
+
+      if (mergedTopicResults && mergedTopicResults.length > 0) {
+        for (const item of mergedTopicResults) {
+          const itemValue = getMergedTopicItemValue(item);
+          register(itemValue, {
+            agentAvatar: item.agent?.avatar,
+            agentBackground: item.agent?.backgroundColor,
+            agentId: item.agentId,
+            agentName: item.agent ? agentDisplayName(item.agent, defaultName) : undefined,
+            aroundMessageId: item.matchedMessage?.id,
+            highlightQuery: searchQuery,
+            title: item.title,
+            topicId: item.id,
+          });
+        }
+        return { firstKey, firstTarget, map };
+      }
+
+      for (const type of getResultGroupOrder(Boolean(activeAgentId))) {
+        if (type !== 'topic' && type !== 'message') continue;
+        for (const result of results) {
+          if (result.type !== type) continue;
+          const itemValue = getItemValue(result);
+          if (result.type === 'topic') {
+            register(itemValue, {
+              agentAvatar: result.agent?.avatar,
+              agentBackground: result.agent?.backgroundColor,
+              agentId: result.agentId,
+              agentName: result.agent ? agentDisplayName(result.agent, defaultName) : undefined,
+              highlightQuery: searchQuery,
+              title: result.title,
+              topicId: result.id,
+            });
+          } else if (result.topicId) {
+            register(itemValue, {
+              agentId: result.agentId,
+              agentName: result.role === 'assistant' ? result.description || undefined : undefined,
+              aroundMessageId: result.id,
+              highlightQuery: searchQuery,
+              title: result.topicTitle || untitledTopic,
+              topicId: result.topicId,
+            });
+          }
+        }
+      }
+
+      return { firstKey, firstTarget, map };
+    }, [activeAgentId, mergedTopicResults, results, searchError, searchQuery, t]);
+
+    useLayoutEffect(() => {
+      onPreviewItemMapChange?.(previewData.map, previewData.firstTarget, previewData.firstKey);
+    }, [onPreviewItemMapChange, previewData]);
+
     const hasFilterActive = Boolean(activeAgentId || typeFilter || timeRangePreset !== 'all');
 
     // Error state must surface visibly instead of masquerading as empty results.
@@ -648,6 +731,9 @@ const SearchResults = memo<SearchResultsProps>(
         highlightedTitle
       );
 
+      const itemValue = getItemValue(result);
+      const previewTarget = previewData.map.get(itemValue);
+
       return (
         <CommandItem
           forceMount
@@ -657,9 +743,17 @@ const SearchResults = memo<SearchResultsProps>(
           multilineDescription={isMessage}
           title={titleWithPrefix}
           trailingLabel={isMessage ? formatSearchResultDate(result.createdAt) : undefined}
-          value={getItemValue(result)}
+          value={itemValue}
           variant="detailed"
           onSelect={() => handleNavigate(result, visibleResultPositions.get(result) ?? 1)}
+          onMouseEnter={
+            previewTarget
+              ? () => {
+                  onHoverValue?.(itemValue);
+                  onPreviewTargetChange?.(previewTarget);
+                }
+              : undefined
+          }
         />
       );
     };
@@ -782,30 +876,42 @@ const SearchResults = memo<SearchResultsProps>(
         {/* Under the Topic chip, merge title and message-body hits into one row per topic */}
         {mergedTopicResults && mergedTopicResults.length > 0 ? (
           <Command.Group forceMount key="topic">
-            {mergedTopicResults.map((item, index) => (
-              <CommandItem
-                forceMount
-                icon={<MessageSquare size={ICON_SIZE.sm} />}
-                key={item.id}
-                multilineDescription={Boolean(item.matchedMessage)}
-                title={<HighlightedText query={searchQuery} text={item.title} />}
-                value={`search-result topic ${item.id} ${item.title}`}
-                variant="detailed"
-                description={
-                  item.matchedMessage ? (
-                    renderMessageSubtitle(item.matchedMessage)
-                  ) : item.agent ? (
-                    <Flexbox horizontal align="center" gap={6} style={{ minWidth: 0 }}>
-                      {renderTopicAgentIdentity(item.agent, item.agentId)}
-                    </Flexbox>
-                  ) : undefined
-                }
-                trailingLabel={formatSearchResultDate(
-                  item.matchedMessage?.createdAt ?? item.updatedAt,
-                )}
-                onSelect={() => handleNavigateMergedTopic(item, localResultCount + index + 1)}
-              />
-            ))}
+            {mergedTopicResults.map((item, index) => {
+              const itemValue = getMergedTopicItemValue(item);
+              const previewTarget = previewData.map.get(itemValue);
+              return (
+                <CommandItem
+                  forceMount
+                  icon={<MessageSquare size={ICON_SIZE.sm} />}
+                  key={item.id}
+                  multilineDescription={Boolean(item.matchedMessage)}
+                  title={<HighlightedText query={searchQuery} text={item.title} />}
+                  value={itemValue}
+                  variant="detailed"
+                  description={
+                    item.matchedMessage ? (
+                      renderMessageSubtitle(item.matchedMessage)
+                    ) : item.agent ? (
+                      <Flexbox horizontal align="center" gap={6} style={{ minWidth: 0 }}>
+                        {renderTopicAgentIdentity(item.agent, item.agentId)}
+                      </Flexbox>
+                    ) : undefined
+                  }
+                  trailingLabel={formatSearchResultDate(
+                    item.matchedMessage?.createdAt ?? item.updatedAt,
+                  )}
+                  onSelect={() => handleNavigateMergedTopic(item, localResultCount + index + 1)}
+                  onMouseEnter={
+                    previewTarget
+                      ? () => {
+                          onHoverValue?.(itemValue);
+                          onPreviewTargetChange?.(previewTarget);
+                        }
+                      : undefined
+                  }
+                />
+              );
+            })}
           </Command.Group>
         ) : (
           /* Render search results grouped by type without headers */

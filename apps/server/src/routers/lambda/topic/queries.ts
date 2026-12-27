@@ -26,6 +26,7 @@ import {
 } from '../_helpers/conversationResourceGuard';
 import { batchResolveAgentIdFromSessions, resolveContext } from '../_helpers/resolveContext';
 import { omitOthersTopicMetadata, redactTopicMetadata } from '../_helpers/topicMetadataAccess';
+import { readTopicPreview, topicPreviewInput } from '../_helpers/topicPreview';
 import { readTopicTranscript, topicTranscriptInput } from '../_helpers/topicTranscript';
 import { guardCtx, topicProcedure, topicSearchProcedure } from './procedures';
 
@@ -72,6 +73,14 @@ export const queryRouter = router({
       const [readable] = await redactTopicMetadata(guardCtx(ctx), [topic]);
       return readable;
     }),
+  getTopicPreview: topicProcedure
+    .input(topicPreviewInput)
+    .query(async ({ input, ctx }) =>
+      readTopicPreview(
+        { db: ctx.serverDB, userId: ctx.userId, workspaceId: ctx.workspaceId ?? undefined },
+        input,
+      ),
+    ),
   getTopicTranscript: topicProcedure
     .input(topicTranscriptInput)
     .query(async ({ input, ctx }) =>

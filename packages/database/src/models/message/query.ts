@@ -12,12 +12,18 @@ import {
   runTimedSinkStage as runTimedStage,
 } from '@lobechat/utils';
 import type { SQL } from 'drizzle-orm';
-import { and, asc, count, desc, eq, inArray, isNotNull, ne } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 
 import { messagePlugins, messages } from '../../schemas';
+import { notAutomatedPromptMessageRef } from '../../utils/searchableMessage';
 import { notShareVisitorMessage } from '../../utils/shareVisitor';
 import { nonNull } from '../utils/rows';
-import { resolveCursorPageWindow } from './cursorWindow';
+import {
+  createdAtIso,
+  messageStrictlyAfter,
+  messageStrictlyBefore,
+  resolveCursorPageWindow,
+} from './cursorWindow';
 import type { MessageLookupQueries } from './lookup';
 import type { MessagePageQueries } from './queryWithWhere';
 import type { MessageRowCache } from './rowCache';
@@ -28,9 +34,20 @@ import type {
   QueryMessagesOptions,
   QueryTopicByCursorParams,
   TopicMessagesByCursorResult,
+  TopicPreviewResult,
   TopicTranscriptResult,
 } from './types';
 import { toVisitorMessage } from './visitor';
+
+const DEFAULT_TOPIC_PREVIEW_LIMIT = 15;
+const MAX_TOPIC_PREVIEW_LIMIT = 30;
+const TOPIC_PREVIEW_CONTENT_MAX_CHARS = 1500;
+
+const truncatePreviewContent = (content: string | null): string => {
+  const text = content ?? '';
+  if (text.length <= TOPIC_PREVIEW_CONTENT_MAX_CHARS) return text;
+  return `${text.slice(0, TOPIC_PREVIEW_CONTENT_MAX_CHARS)}…`;
+};
 
 /** Default rounds per cursor page. */
 const DEFAULT_ROUND_LIMIT = 10;
@@ -424,6 +441,133 @@ export class MessageConversationQueries extends MessageScope {
         usage: usage ?? message.metadata?.usage ?? null,
       })),
       total: totalResult[0]?.count ?? 0,
+    };
+  };
+
+  /**
+   * Return a minimal read-only window of non-empty user/assistant messages for
+   * previewing a topic in search results. Centers around `aroundMessageId`
+   * when supplied and found; otherwise returns the latest messages.
+   */
+  queryTopicPreviewMessages = async ({
+    aroundMessageId,
+    limit = DEFAULT_TOPIC_PREVIEW_LIMIT,
+    topicId,
+  }: {
+    aroundMessageId?: string;
+    limit?: number;
+    topicId: string;
+  }): Promise<TopicPreviewResult> => {
+    const resolvedLimit = Math.min(MAX_TOPIC_PREVIEW_LIMIT, Math.max(1, limit));
+    const where = and(
+      this.ownership(),
+      eq(messages.topicId, topicId),
+      notShareVisitorMessage(),
+      notAutomatedPromptMessageRef(),
+      inArray(messages.role, ['user', 'assistant']),
+      sql`coalesce(btrim(${messages.content}), '') <> ''`,
+    );
+    const selectFields = {
+      agentId: messages.agentId,
+      content: messages.content,
+      createdAt: messages.createdAt,
+      id: messages.id,
+      role: messages.role,
+    };
+    const toPreviewMessage = (row: {
+      agentId: string | null;
+      content: string | null;
+      createdAt: Date;
+      id: string;
+      role: string;
+    }) => ({
+      agentId: row.agentId,
+      content: truncatePreviewContent(row.content),
+      createdAt: row.createdAt,
+      id: row.id,
+      role: row.role,
+    });
+
+    const totalPromise = this.db
+      .select({ count: count(messages.id) })
+      .from(messages)
+      .where(where);
+
+    if (aroundMessageId) {
+      const [[target], totalResult] = await Promise.all([
+        this.db
+          .select({ ...selectFields, createdAtIso })
+          .from(messages)
+          .where(and(where, eq(messages.id, aroundMessageId)))
+          .limit(1),
+        totalPromise,
+      ]);
+      const total = totalResult[0]?.count ?? 0;
+
+      if (target) {
+        const beforeLimit = Math.floor((resolvedLimit - 1) / 3);
+        const cursor = { createdAt: target.createdAtIso, id: target.id };
+        const beforeRows = await this.db
+          .select(selectFields)
+          .from(messages)
+          .where(and(where, messageStrictlyBefore(cursor)))
+          .orderBy(desc(messages.createdAt), desc(messages.id))
+          .limit(beforeLimit + 1);
+        const hasEarlier = beforeRows.length > beforeLimit;
+        const beforeItems = beforeRows.slice(0, beforeLimit).reverse();
+        const afterLimit = Math.max(0, resolvedLimit - 1 - beforeItems.length);
+        const afterRows = await this.db
+          .select(selectFields)
+          .from(messages)
+          .where(and(where, messageStrictlyAfter(cursor)))
+          .orderBy(asc(messages.createdAt), asc(messages.id))
+          .limit(afterLimit + 1);
+        const hasLater = afterRows.length > afterLimit;
+        const afterItems = afterRows.slice(0, afterLimit);
+
+        return {
+          hasEarlier,
+          hasLater,
+          items: [...beforeItems, target, ...afterItems].map(toPreviewMessage),
+          matchedMessageId: target.id,
+          total,
+        };
+      }
+
+      const latestRows = await this.db
+        .select(selectFields)
+        .from(messages)
+        .where(where)
+        .orderBy(desc(messages.createdAt), desc(messages.id))
+        .limit(resolvedLimit);
+      const items = latestRows.reverse().map(toPreviewMessage);
+      return {
+        hasEarlier: total > items.length,
+        hasLater: false,
+        items,
+        matchedMessageId: null,
+        total,
+      };
+    }
+
+    const [latestRows, totalResult] = await Promise.all([
+      this.db
+        .select(selectFields)
+        .from(messages)
+        .where(where)
+        .orderBy(desc(messages.createdAt), desc(messages.id))
+        .limit(resolvedLimit),
+      totalPromise,
+    ]);
+    const total = totalResult[0]?.count ?? 0;
+    const items = latestRows.reverse().map(toPreviewMessage);
+
+    return {
+      hasEarlier: total > items.length,
+      hasLater: false,
+      items,
+      matchedMessageId: null,
+      total,
     };
   };
 

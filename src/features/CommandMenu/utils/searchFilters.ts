@@ -41,6 +41,14 @@ export const getPrimaryFilterTypes = (
 ): readonly (ValidSearchType | undefined)[] =>
   isAgentScoped ? PRIMARY_FILTER_TYPES_AGENT : PRIMARY_FILTER_TYPES_GLOBAL;
 
+export const resolveTypeFilterForScope = (
+  current: ValidSearchType | undefined,
+  isAgentScoped: boolean,
+): ValidSearchType | undefined => {
+  if (!current || !isAgentScoped) return current;
+  return PRIMARY_FILTER_TYPES_AGENT.includes(current) ? current : undefined;
+};
+
 export const cycleTypeFilter = (
   current: ValidSearchType | undefined,
   isAgentScoped: boolean,
