@@ -9,6 +9,7 @@ import { TopicAutoSummaryService } from './index';
 const mocks = vi.hoisted(() => ({
   analyzeTopic: vi.fn(),
   generateObject: vi.fn(),
+  hasBudgetForModelCall: vi.fn(),
   isTopicAnalysisEnabled: vi.fn(),
   saveTopicAnalysis: vi.fn(),
   snapshotTopicUsage: vi.fn(),
@@ -18,6 +19,9 @@ const mocks = vi.hoisted(() => ({
   updateSummaryIfCurrent: vi.fn(),
 }));
 
+vi.mock('@/business/server/modelBudget', () => ({
+  hasBudgetForModelCall: mocks.hasBudgetForModelCall,
+}));
 vi.mock('@/business/server/topicAnalysis', () => ({
   analyzeTopic: mocks.analyzeTopic,
   isTopicAnalysisEnabled: mocks.isTopicAnalysisEnabled,
@@ -83,6 +87,7 @@ describe('TopicAutoSummaryService', () => {
       systemAgent: { topicAutoSummary: { enabled: true } },
     });
     mocks.generateObject.mockResolvedValue({ description: 'Next steps', summary: 'Combined' });
+    mocks.hasBudgetForModelCall.mockResolvedValue(true);
     mocks.resolveSystemAgentModelConfig.mockResolvedValue({
       model: 'deepseek-v4-flash',
       provider: 'deepseek',
@@ -202,13 +207,7 @@ describe('TopicAutoSummaryService', () => {
     expect(mocks.updateSummaryIfCurrent).not.toHaveBeenCalled();
   });
 
-  it.each([
-    'InvalidProviderAPIKey',
-    'InsufficientQuota',
-    'ModelNotFound',
-    'InsufficientBudgetForModel',
-    'ContentModeration',
-  ])(
+  it.each(['InvalidProviderAPIKey', 'InsufficientQuota', 'ModelNotFound', 'ContentModeration'])(
     'records a %s rejection so the topic is not re-dispatched until a new message',
     async (errorType) => {
       vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -352,6 +351,61 @@ describe('TopicAutoSummaryService', () => {
     expect(mocks.markSummaryFailed).toHaveBeenCalledWith(
       expect.objectContaining({ reason: 'RequestBlocked', topicId: 'topic-1' }),
     );
+  });
+
+  describe('without budget', () => {
+    it.each([['personal', undefined] as const, ['workspace', 'ws-1'] as const])(
+      'skips a %s topic before the model call and leaves it to be summarized later',
+      async (_scope, workspaceId) => {
+        mocks.hasBudgetForModelCall.mockResolvedValueOnce(false);
+        const summarize = () =>
+          new TopicAutoSummaryService(createDb(), 'user-1', workspaceId).summarize('topic-1');
+
+        expect(await summarize()).toEqual({ reason: 'insufficient-budget', summarized: false });
+        expect(mocks.generateObject).not.toHaveBeenCalled();
+        expect(mocks.markSummaryFailed).not.toHaveBeenCalled();
+
+        // The budget is back: the same snapshot is summarized.
+        expect(await summarize()).toEqual({ summarized: true });
+        const { messages } = mocks.generateObject.mock.calls[0][0];
+        expect(mocks.hasBudgetForModelCall).toHaveBeenLastCalledWith({
+          messages,
+          model: 'deepseek-v4-flash',
+          provider: 'deepseek',
+          userId: 'user-1',
+          workspaceId,
+        });
+      },
+    );
+
+    it.each(['FreePlanLimit', 'InsufficientBudgetForModel', 'SubscriptionPlanLimit'])(
+      'keeps the topic a candidate when the call itself is refused with %s',
+      async (errorType) => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        mocks.generateObject.mockRejectedValue({ errorType, provider: 'lobehub' });
+
+        const result = await new TopicAutoSummaryService(createDb(), 'user-1').summarize('topic-1');
+
+        expect(result).toEqual({ reason: 'insufficient-budget', summarized: false });
+        expect(mocks.markSummaryFailed).not.toHaveBeenCalled();
+      },
+    );
+
+    it('answers for the model the user picked, without reading any topic', async () => {
+      mocks.getUserSettings.mockResolvedValue({
+        systemAgent: { topicAutoSummary: { enabled: true, model: 'own', provider: 'acme' } },
+      });
+      mocks.hasBudgetForModelCall.mockResolvedValue(false);
+      const db = createDb();
+
+      expect(await new TopicAutoSummaryService(db, 'user-1', 'ws-1').hasBudget()).toBe(false);
+      expect(mocks.resolveSystemAgentModelConfig.mock.lastCall?.[0].taskConfig).toMatchObject({
+        model: 'own',
+        provider: 'acme',
+      });
+      expect(mocks.hasBudgetForModelCall.mock.lastCall?.[0]).not.toHaveProperty('messages');
+      expect(db.select).not.toHaveBeenCalled();
+    });
   });
 
   describe('analyze', () => {
