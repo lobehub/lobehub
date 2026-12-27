@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { getAgentPublicUrl } from './AgentSocialShare';
+import { getAgentPublicUrl } from './useAgentShareMenu';
 
 describe('getAgentPublicUrl', () => {
   it('points a published listing at its Community page', () => {

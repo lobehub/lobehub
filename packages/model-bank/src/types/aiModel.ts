@@ -433,13 +433,24 @@ export const pickReasoningConfig = (
  * the reasoning picks plus settings that topics do not pin.
  */
 export interface AiModelChatConfig extends AiModelReasoningConfig {
-  /** Replay historical reasoning. Set per model: agents and topics have no say. */
+  /**
+   * Let Claude drop replayed thinking it can no longer verify instead of failing the
+   * request. On when unset; no effect while historical reasoning is not replayed.
+   */
+  dropMismatchedThinking?: boolean;
+  /**
+   * Replay historical reasoning. Set per model: agents and topics have no say.
+   * Unset means the default, see `resolvePreserveThinkingSetting` in `@lobechat/mecha`.
+   */
   preserveThinking?: boolean;
 }
 
 export const AiModelChatConfigWriteSchema = z.intersection(
   AiModelReasoningConfigWriteSchema,
-  z.object({ preserveThinking: z.boolean().optional() }),
+  z.object({
+    dropMismatchedThinking: z.boolean().optional(),
+    preserveThinking: z.boolean().optional(),
+  }),
 ) as z.ZodType<AiModelChatConfig, AiModelChatConfig>;
 
 export const REASONING_MODES = ['standard', 'pro'] as const;

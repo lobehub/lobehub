@@ -376,6 +376,15 @@ describe('aiModelSelectors', () => {
       );
     });
 
+    it('loads the config for a thinking model that declares no control', () => {
+      const state = {
+        ...withModel([]),
+        enabledAiModels: [{ abilities: { reasoning: true }, id: 'm', providerId: 'p' }],
+      } as any;
+      expect(aiModelSelectors.isModelHasPreserveThinking('m', 'p')(state)).toBe(true);
+      expect(aiModelSelectors.isModelHasChatConfig('m', 'p')(state)).toBe(true);
+    });
+
     it('keeps preserveThinking out of the agent params form', () => {
       const only = withModel(['preserveThinking']);
       expect(aiModelSelectors.isModelHasExtendParams('m', 'p')(only)).toBe(false);
@@ -386,8 +395,30 @@ describe('aiModelSelectors', () => {
       expect(aiModelSelectors.isModelHasNonReasoningExtendParams('m', 'p')(mixed)).toBe(true);
     });
 
+    it('drops mismatched thinking until the user turns it off', () => {
+      const enabled = aiModelSelectors.isModelDropMismatchedThinkingEnabled('m', 'p');
+      expect(enabled(withModel([]))).toBe(true);
+      expect(enabled(withModel([], { preserveThinking: true }))).toBe(true);
+      expect(enabled(withModel([], { dropMismatchedThinking: false }))).toBe(false);
+    });
+
+    it('shows preserveThinking on until the user turns it off, except on the official provider', () => {
+      const enabled = (provider: string, saved?: object) =>
+        aiModelSelectors.isModelPreserveThinkingEnabled(
+          'm',
+          provider,
+        )({ modelReasoningConfigMap: saved ? { [`${provider}/m`]: saved } : {} } as any);
+
+      expect(enabled('p')).toBe(true);
+      expect(enabled('p', {})).toBe(true);
+      expect(enabled('p', { preserveThinking: false })).toBe(false);
+      expect(enabled('lobehub')).toBe(false);
+      expect(enabled('lobehub', { preserveThinking: true })).toBe(true);
+    });
+
     it('pins only the reasoning picks onto a new topic', () => {
       const state = withModel(['preserveThinking'], {
+        dropMismatchedThinking: false,
         preserveThinking: true,
         reasoningEffort: 'high',
       });

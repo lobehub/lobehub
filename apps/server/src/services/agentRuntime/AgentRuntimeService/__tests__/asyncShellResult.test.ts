@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { completeDeferredShell } from '../asyncShellResult';
 
@@ -115,6 +115,64 @@ describe('completeDeferredShell', () => {
 
     expect(findMessagePluginByToolCallId).toHaveBeenCalledWith('call_1', {
       stateContains: { asyncShell: { operationId: 'op_1' } },
+    });
+  });
+
+  describe('execution time', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const parkedAt = (waitedMs?: number) => ({
+      ...POLL_PLUGIN,
+      state: {
+        ...POLL_PLUGIN.state,
+        asyncShell: { ...POLL_PLUGIN.state.asyncShell, waitedMs },
+      },
+    });
+
+    it('records the whole wait: the parking step plus the time parked', async () => {
+      vi.useFakeTimers({ now: new Date('2026-01-01T00:00:07.000Z') });
+      const { deps, updateToolMessage } = buildDeps(parkedAt(55_000));
+
+      await completeDeferredShell(deps, {
+        operationId: 'op_1',
+        result: { content: 'ok', executionTimeMs: 61_500, success: true, toolCallId: 'call_1' },
+      });
+
+      expect(updateToolMessage.mock.calls[0][1].metadata).toEqual({
+        toolExecutionTimeMs: 62_000,
+        toolResultStop: false,
+        toolResultSuccess: true,
+      });
+    });
+
+    it("falls back to the device's figure for a row parked without the wait", async () => {
+      vi.useFakeTimers({ now: new Date('2026-01-01T00:00:07.000Z') });
+      const { deps, updateToolMessage } = buildDeps(parkedAt());
+
+      await completeDeferredShell(deps, {
+        operationId: 'op_1',
+        result: { content: 'ok', executionTimeMs: 61_500, success: true, toolCallId: 'call_1' },
+      });
+
+      expect(updateToolMessage.mock.calls[0][1].metadata.toolExecutionTimeMs).toBe(61_500);
+    });
+
+    it('records a command that outlived its deadline as failed, with its wait', async () => {
+      vi.useFakeTimers({ now: new Date('2026-01-01T00:30:00.000Z') });
+      const { deps, updateToolMessage } = buildDeps(parkedAt(55_000));
+
+      await completeDeferredShell(deps, {
+        operationId: 'op_1',
+        reason: 'timeout',
+        result: { content: null, success: false, toolCallId: 'call_1' },
+      });
+
+      expect(updateToolMessage.mock.calls[0][1].metadata).toMatchObject({
+        toolExecutionTimeMs: 1_855_000,
+        toolResultSuccess: false,
+      });
     });
   });
 

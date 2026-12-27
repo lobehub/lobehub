@@ -324,9 +324,10 @@ describe('HeterogeneousPersistenceHandler', () => {
         },
       });
 
-      await expect(h.handler.ingest(staleIngestInput())).rejects.toThrow(
-        /current operation is op-OTHER/,
-      );
+      await expect(h.handler.ingest(staleIngestInput())).rejects.toMatchObject({
+        activeOperationId: 'op-OTHER',
+        message: expect.stringMatching(/current operation is op-OTHER/),
+      });
       expect(isOperationLiveOnTopic).not.toHaveBeenCalled();
     });
 

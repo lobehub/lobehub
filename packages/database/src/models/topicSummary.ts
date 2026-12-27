@@ -46,8 +46,8 @@ export interface TopicSummaryCandidate {
 }
 
 // Mirrors `DEFAULT_TOPIC_AUTO_SUMMARY_SYSTEM_AGENT_ITEM.enabled`: users who have
-// never touched the setting are opted out, so the missing-value default is false.
-const isTopicAutoSummaryEnabled = sql<boolean>`COALESCE((${userSettings.systemAgent}->'topicAutoSummary'->>'enabled')::boolean, false) = true`;
+// never touched the setting are opted in; only an explicit `enabled: false` opts out.
+const isTopicAutoSummaryEnabled = sql<boolean>`COALESCE((${userSettings.systemAgent}->'topicAutoSummary'->>'enabled')::boolean, true) = true`;
 const SYSTEM_TOPIC_TRIGGERS = [
   CHANNEL_TOPIC_TRIGGER,
   'cron',
@@ -61,6 +61,8 @@ export const topicSummaryEligibleMessage = and(
   isNotNull(messages.content),
   ne(messages.content, ''),
   inArray(messages.role, ['assistant', 'user']),
+  // Main conversation only: a chatty sub-agent thread would push it out of the bounded transcript.
+  isNull(messages.threadId),
   // A message sitting in the recycle bin must neither feed nor date the summary.
   notTrashed(messages.isDeleted),
 );
@@ -187,7 +189,8 @@ export class TopicSummaryModel {
         description: input.description,
         historySummary: input.summary,
         metadata: mergeAutoSummaryMetadata(marker),
-        updatedAt: new Date(),
+        // Background bookkeeping must not move the conversation to the top of the user's list.
+        updatedAt: sql`${topics.updatedAt}`,
       })
       .where(
         and(
@@ -232,6 +235,7 @@ export class TopicSummaryModel {
       .set({
         // Merge into the existing marker: `summarizedAt` from an earlier summary survives.
         metadata: sql`jsonb_set(COALESCE(${topics.metadata}, '{}'::jsonb), '{autoSummary}', COALESCE(${topics.metadata}->'autoSummary', '{}'::jsonb) || ${JSON.stringify(failure)}::jsonb)`,
+        updatedAt: sql`${topics.updatedAt}`,
       })
       .where(
         and(

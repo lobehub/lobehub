@@ -361,23 +361,89 @@ describe('resolveModelParams', () => {
           ...overrides,
         });
 
-      it.each([undefined, true, false])('resolves a saved value of %s', async (value) => {
+      it.each([
+        { expected: true, value: undefined },
+        { expected: true, value: true },
+        { expected: false, value: false },
+      ])('resolves a saved value of $value to $expected', async ({ expected, value }) => {
         const facts = await resolveModelParams(request(), saved(value));
-        expect(facts.shouldReplayAssistantReasoning).toBe(value === true);
-        expect(facts.preserveThinkingForPayload).toBe(value);
-        expect(facts.resolvedExtendParams?.preserveThinking).toBe(value);
+        expect(facts.shouldReplayAssistantReasoning).toBe(expected);
+        expect(facts.preserveThinkingForPayload).toBe(expected);
+        expect(facts.resolvedExtendParams?.preserveThinking).toBe(expected);
       });
+
+      it.each([
+        { expected: undefined, value: undefined },
+        { expected: true, value: true },
+        { expected: false, value: false },
+      ])(
+        'has no default on the official provider: a saved $value resolves to $expected',
+        async ({ expected, value }) => {
+          const facts = await resolveModelParams(
+            request({ provider: 'lobehub' }),
+            saved(value, { listModelCards: () => [{ ...replayCard, providerId: 'lobehub' }] }),
+          );
+          expect(facts.shouldReplayAssistantReasoning).toBe(expected === true);
+          expect(facts.preserveThinkingForPayload).toBe(expected);
+        },
+      );
+
+      it('has no default when only another provider lists the model', async () => {
+        const facts = await resolveModelParams(
+          request({ provider: 'aggregator' }),
+          saved(undefined),
+        );
+        expect(facts.shouldReplayAssistantReasoning).toBe(false);
+        expect(facts.preserveThinkingForPayload).toBeUndefined();
+      });
+
+      it('defaults on for a custom thinking model', async () => {
+        const facts = await resolveModelParams(
+          request({ model: 'my-model' }),
+          saved(undefined, {
+            getUserModelRow: async () => ({ abilities: { reasoning: true } }),
+          }),
+        );
+        expect(facts.shouldReplayAssistantReasoning).toBe(true);
+      });
+
+      it.each([
+        { drop: undefined, expected: true, model: 'claude-opus-5-6', preserve: true },
+        { drop: false, expected: undefined, model: 'claude-opus-5-6', preserve: true },
+        { drop: true, expected: undefined, model: 'claude-opus-5-6', preserve: false },
+        { drop: undefined, expected: undefined, model: 'claude-sonnet-4-5', preserve: true },
+      ])(
+        'resolves dropMismatchedThinking $drop on $model with replay $preserve',
+        async ({ drop, expected, model, preserve }) => {
+          const source = saved(undefined, {
+            getModelReasoningConfig: async () => ({
+              dropMismatchedThinking: drop,
+              preserveThinking: preserve,
+            }),
+            listModelCards: () => [
+              { abilities: { reasoning: true }, id: model, providerId: 'anthropic' },
+            ],
+          });
+          const run = request({ model, provider: 'anthropic' });
+          const live = await resolveModelParams(run, source);
+          expect(live.resolvedExtendParams?.dropMismatchedThinking).toBe(expected);
+
+          const facts = await readFrozenModelFacts(run, source);
+          const frozen = await resolveModelParams(run, createFrozenModelParamsProviders(facts));
+          expect(frozen.resolvedExtendParams?.dropMismatchedThinking).toBe(expected);
+        },
+      );
 
       it('ignores a value left over in the agent config', async () => {
         // The agent field no longer exists, but stored configs may still carry it.
         const chatConfig = { preserveThinking: true } as LobeAgentChatConfig;
         const facts = await resolveModelParams(
           request({ agent: { chatConfig, id: 'agt_1', subAgentChatConfigOverride: chatConfig } }),
-          saved(undefined),
+          saved(false),
         );
         expect(facts.shouldReplayAssistantReasoning).toBe(false);
-        expect(facts.preserveThinkingForPayload).toBeUndefined();
-        expect(facts.resolvedExtendParams).not.toHaveProperty('preserveThinking');
+        expect(facts.preserveThinkingForPayload).toBe(false);
+        expect(facts.resolvedExtendParams?.preserveThinking).toBe(false);
       });
 
       it.each([
@@ -385,6 +451,7 @@ describe('resolveModelParams', () => {
         { expected: false, override: false, savedValue: true },
         // `null` names no choice, and still keeps the user's setting out of the run.
         { expected: undefined, override: null, savedValue: true },
+        { expected: undefined, override: null, savedValue: undefined },
         { expected: true, override: undefined, savedValue: true },
       ])(
         'lets a run override of $override decide over a saved $savedValue',
@@ -406,13 +473,59 @@ describe('resolveModelParams', () => {
         expect(facts.shouldReplayAssistantReasoning).toBe(true);
       });
 
-      it('is ignored for a model that does not declare the param', async () => {
+      it('is ignored for a model that does not think', async () => {
         const facts = await resolveModelParams(
           request(),
           saved(true, { listModelCards: () => cards }),
         );
         expect(facts.shouldReplayAssistantReasoning).toBe(false);
         expect(facts.preserveThinkingForPayload).toBeUndefined();
+      });
+
+      it('applies to a thinking model whose card declares nothing', async () => {
+        const thinkingCard = { ...cards[0], abilities: { reasoning: true } };
+        const facts = await resolveModelParams(
+          request(),
+          saved(true, { listModelCards: () => [thinkingCard] }),
+        );
+        expect(facts.shouldReplayAssistantReasoning).toBe(true);
+        expect(facts.resolvedExtendParams?.preserveThinking).toBe(true);
+
+        // The user's own abilities replace the card's.
+        const turnedOff = await resolveModelParams(
+          request(),
+          saved(true, {
+            getUserModelRow: async () => ({ abilities: { functionCall: true } }),
+            listModelCards: () => [thinkingCard],
+          }),
+        );
+        expect(turnedOff.shouldReplayAssistantReasoning).toBe(false);
+      });
+
+      it('is ignored when only another provider lists the model', async () => {
+        const facts = await resolveModelParams(
+          request({ provider: 'aggregator' }),
+          saved(true, {
+            listModelCards: () => [{ ...replayCard, abilities: { reasoning: true } }],
+          }),
+        );
+        expect(facts.shouldReplayAssistantReasoning).toBe(false);
+      });
+
+      it('applies to a custom model known only from the user row, frozen or live', async () => {
+        const custom = { model: 'my-model', provider: 'my-relay' };
+        const source = saved(true, {
+          getUserModelRow: async () => ({ abilities: { reasoning: true } }),
+        });
+        expect(
+          (await resolveModelParams(request(custom), source)).shouldReplayAssistantReasoning,
+        ).toBe(true);
+
+        const facts = await readFrozenModelFacts(request(custom), source);
+        const frozen = createFrozenModelParamsProviders(facts);
+        expect(
+          (await resolveModelParams(request(custom), frozen)).shouldReplayAssistantReasoning,
+        ).toBe(true);
       });
 
       it('reaches a topic that pinned its effort, and never comes from the pin', async () => {
@@ -433,7 +546,7 @@ describe('resolveModelParams', () => {
 
         const stray = await resolveModelParams(
           request(),
-          saved(undefined, pin({ preserveThinking: true })),
+          saved(false, pin({ preserveThinking: true })),
         );
         expect(stray.shouldReplayAssistantReasoning).toBe(false);
       });
@@ -452,6 +565,18 @@ describe('resolveModelParams', () => {
         const frozen = await resolveModelParams(request(), createFrozenModelParamsProviders(facts));
         expect(frozen.shouldReplayAssistantReasoning).toBe(true);
       });
+
+      it.each([undefined, false])(
+        'resolves the same from a frozen run (saved %s)',
+        async (value) => {
+          const facts = await readFrozenModelFacts(request(), saved(value));
+          const frozen = await resolveModelParams(
+            request(),
+            createFrozenModelParamsProviders(facts),
+          );
+          expect(frozen.shouldReplayAssistantReasoning).toBe(value === undefined);
+        },
+      );
     });
 
     it('forces replay for DeepSeek thinking models unless V4 thinking is disabled', async () => {

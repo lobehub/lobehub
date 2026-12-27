@@ -184,7 +184,13 @@ const transformOpenAIStream = (
       return { data: chunk, id: chunk.id, type: 'data' };
     }
 
-    const item = chunk.choices[0];
+    let item = chunk.choices[0];
+
+    // A refusal arrives in its own field. Treat it as content so every path below shows it;
+    // skip it when content is present, so a provider that mirrors the refusal shows it once.
+    if (item?.delta?.refusal && !item.delta.content) {
+      item = { ...item, delta: { ...item.delta, content: item.delta.refusal } };
+    }
 
     if (item && typeof item.delta?.tool_calls === 'object' && item.delta.tool_calls?.length > 0) {
       // tools calling

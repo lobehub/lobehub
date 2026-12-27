@@ -72,6 +72,11 @@ export const imageUrlToBase64 = async (
     // Also cap the stream inside ssrfSafeFetch. It truncates silently, so allow one extra
     // byte for readBlobWithLimit to detect the overflow and reject.
     const res = await ssrfFetch(imageUrl, init, { maxContentLength: maxBytes + 1 });
+    // The body of a 403 / 404 is an error page, never the media.
+    if (!res.ok) {
+      await res.body?.cancel();
+      throw new Error(`Failed to download file: HTTP ${res.status}`);
+    }
 
     const blob = await readBlobWithLimit(res, maxBytes, 'imageUrlToBase64');
     const arrayBuffer = await blob.arrayBuffer();

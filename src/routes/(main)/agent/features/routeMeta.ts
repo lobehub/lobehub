@@ -6,18 +6,17 @@ import {
   FileUserIcon,
   GitBranchIcon,
   GraduationCapIcon,
+  IdCardIcon,
   InboxIcon,
   KeyRoundIcon,
   LibraryBigIcon,
   MailIcon,
   MessageSquare,
-  MessageSquareHeartIcon,
   MessagesSquareIcon,
   MonitorSmartphoneIcon,
   PackageCheckIcon,
   RadioTowerIcon,
   ScrollTextIcon,
-  SpeechIcon,
   UsersIcon,
   WebhookIcon,
   WrenchIcon,
@@ -46,14 +45,9 @@ const TopicsDynamicMeta = lazy(() =>
     default: module.TopicsDynamicMeta,
   })),
 );
-const SpeakingDynamicMeta = lazy(() =>
+const CharacterDynamicMeta = lazy(() =>
   import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
-    default: module.SpeakingDynamicMeta,
-  })),
-);
-const OpeningDynamicMeta = lazy(() =>
-  import('@/features/RouteMeta/AgentDynamicMeta').then((module) => ({
-    default: module.OpeningDynamicMeta,
+    default: module.CharacterDynamicMeta,
   })),
 );
 const GraphDynamicMeta = lazy(() =>
@@ -313,18 +307,11 @@ export const agentSelfLearningRouteMeta = routeMeta({
   titleKey: 'navigation.selfLearning',
 });
 
-export const agentSpeakingRouteMeta = routeMeta({
-  DynamicMeta: SpeakingDynamicMeta,
-  icon: SpeechIcon,
+export const agentCharacterRouteMeta = routeMeta({
+  DynamicMeta: CharacterDynamicMeta,
+  icon: IdCardIcon,
   Skeleton: createSurfaceSkeleton('form'),
-  titleKey: 'navigation.speaking',
-});
-
-export const agentOpeningRouteMeta = routeMeta({
-  DynamicMeta: OpeningDynamicMeta,
-  icon: MessageSquareHeartIcon,
-  Skeleton: createSurfaceSkeleton('form'),
-  titleKey: 'navigation.opening',
+  titleKey: 'navigation.character',
 });
 
 export const agentGraphRouteMeta = routeMeta({

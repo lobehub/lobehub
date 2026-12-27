@@ -5,7 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getTestDB } from '@/database/core/getTestDB';
 import {
   agents,
+  agentsToSessions,
+  chatGroups,
   messages,
+  sessions,
   threads,
   topics,
   trashItems,
@@ -134,6 +137,137 @@ describe('topic routes answer their documented payloads', () => {
   });
 });
 
+describe('GET / filtered by agent', () => {
+  const AGENT = 'agt_topic_route';
+  const OTHER_AGENT = 'agt_topic_route_other';
+  const SESSION = 'ssn_topic_route';
+
+  const topic = (id: string, values: Partial<typeof topics.$inferInsert> = {}) => ({
+    id,
+    title: id,
+    userId: USER,
+    ...values,
+  });
+  const listOf = async (agentId: string) => {
+    const list = await json(await request(`/?agentId=${agentId}`));
+    return { ids: list.topics.map(({ id }: { id: string }) => id).sort(), total: list.total };
+  };
+
+  beforeEach(async () => {
+    await db.insert(agents).values([
+      { id: AGENT, userId: USER },
+      { id: OTHER_AGENT, userId: USER },
+    ]);
+  });
+
+  // Regression: the filter went through `agents_to_sessions` alone, so an agent
+  // without a legacy session always answered an empty list.
+  it('finds the topics of an agent that has no legacy session', async () => {
+    await db
+      .insert(topics)
+      .values([
+        topic('tpc_own_1', { agentId: AGENT }),
+        topic('tpc_own_2', { agentId: AGENT }),
+        topic('tpc_other', { agentId: OTHER_AGENT }),
+      ]);
+
+    expect(await listOf(AGENT)).toEqual({ ids: ['tpc_own_1', 'tpc_own_2'], total: 2 });
+  });
+
+  it('also finds legacy topics that carry only the session of the agent', async () => {
+    await db.insert(sessions).values({ id: SESSION, userId: USER });
+    await db.insert(agentsToSessions).values({ agentId: AGENT, sessionId: SESSION, userId: USER });
+    await db.insert(topics).values([
+      topic('tpc_legacy', { sessionId: SESSION }),
+      topic('tpc_own', { agentId: AGENT }),
+      // Stamped with its own agent: the shared session must not pull it in.
+      topic('tpc_other', { agentId: OTHER_AGENT, sessionId: SESSION }),
+    ]);
+
+    expect(await listOf(AGENT)).toEqual({ ids: ['tpc_legacy', 'tpc_own'], total: 2 });
+  });
+
+  it('leaves out share visitor and Channel run topics, as the app list does', async () => {
+    await db
+      .insert(topics)
+      .values([
+        topic('tpc_own', { agentId: AGENT, trigger: 'chat' }),
+        topic('tpc_visitor', { agentId: AGENT, senderId: 'visitor' }),
+        topic('tpc_channel', { agentId: AGENT, trigger: 'channel' }),
+      ]);
+
+    expect(await listOf(AGENT)).toEqual({ ids: ['tpc_own'], total: 1 });
+  });
+
+  it('answers an empty list for an agent the caller does not have', async () => {
+    expect(await listOf('agt_topic_route_missing')).toEqual({ ids: [], total: 0 });
+  });
+});
+
+describe('GET / without an agent filter', () => {
+  const GROUP = 'cg_topic_route';
+
+  const listOf = async (query = '') => {
+    const list = await json(await request(`/${query}`));
+    return { ids: list.topics.map(({ id }: { id: string }) => id).sort(), total: list.total };
+  };
+
+  beforeEach(async () => {
+    await db.insert(chatGroups).values({ id: GROUP, userId: USER });
+    // `TOPIC`, from the outer setup, has no trigger.
+    await db.insert(topics).values([
+      { id: 'tpc_chat', trigger: 'chat', userId: USER },
+      { id: 'tpc_cron', trigger: 'cron', userId: USER },
+      { id: 'tpc_visitor', senderId: 'visitor', userId: USER },
+      { id: 'tpc_visitor_chat', senderId: 'visitor', trigger: 'chat', userId: USER },
+      { id: 'tpc_channel', trigger: 'channel', userId: USER },
+      { groupId: GROUP, id: 'tpc_group', userId: USER },
+      { groupId: GROUP, id: 'tpc_group_visitor', senderId: 'visitor', userId: USER },
+      { groupId: GROUP, id: 'tpc_group_channel', trigger: 'channel', userId: USER },
+    ]);
+  });
+
+  // Regression: only the agent filter left these out.
+  it('leaves out share visitor and Channel run topics, as the app lists do', async () => {
+    expect(await listOf()).toEqual({
+      ids: ['tpc_chat', 'tpc_cron', 'tpc_group', TOPIC].sort(),
+      total: 4,
+    });
+    expect(await listOf(`?groupId=${GROUP}`)).toEqual({ ids: ['tpc_group'], total: 1 });
+    expect(await listOf('?isInbox=true')).toEqual({
+      ids: ['tpc_chat', 'tpc_cron', TOPIC].sort(),
+      total: 3,
+    });
+  });
+
+  // Regression: `NOT IN` is never true for NULL, so topics without a trigger went too.
+  it('keeps topics without a trigger under excludeTriggers', async () => {
+    expect(await listOf('?excludeTriggers=cron&excludeTriggers=eval')).toEqual({
+      ids: ['tpc_chat', 'tpc_group', TOPIC].sort(),
+      total: 3,
+    });
+  });
+
+  // Regression: a lone value reaches the schema as a string and answered 400.
+  it('takes a single trigger, repeated triggers or a comma-separated list', async () => {
+    const withoutCron = { ids: ['tpc_chat', 'tpc_group', TOPIC].sort(), total: 3 };
+    expect(await listOf('?excludeTriggers=cron')).toEqual(withoutCron);
+    expect(await listOf('?excludeTriggers=cron,eval')).toEqual(withoutCron);
+
+    const chatAndCron = { ids: ['tpc_chat', 'tpc_cron'], total: 2 };
+    expect(await listOf('?includeTriggers=chat')).toEqual({ ids: ['tpc_chat'], total: 1 });
+    expect(await listOf('?includeTriggers=chat,cron')).toEqual(chatAndCron);
+    expect(await listOf('?includeTriggers=chat&includeTriggers=cron')).toEqual(chatAndCron);
+  });
+
+  it('answers only the named triggers under includeTriggers, never a Channel run', async () => {
+    expect(await listOf('?includeTriggers=chat&includeTriggers=channel')).toEqual({
+      ids: ['tpc_chat'],
+      total: 1,
+    });
+  });
+});
+
 describe('workspace topics the caller may not view', () => {
   const OTHER = 'topic-route-other';
   const WS = 'ws_topic_route';
@@ -180,5 +314,13 @@ describe('workspace topics the caller may not view', () => {
     const list = await json(await request('/', { workspaceId: WS }));
 
     expect(list.topics.map((topic: { id: string }) => topic.id)).toEqual([SHARED]);
+  });
+
+  it('GET /?agentId does not count the topics of an agent the caller cannot view', async () => {
+    const list = await json(
+      await request('/?agentId=agt_topic_route_private', { workspaceId: WS }),
+    );
+
+    expect(list).toMatchObject({ topics: [], total: 0 });
   });
 });

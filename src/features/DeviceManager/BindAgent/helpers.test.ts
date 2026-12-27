@@ -63,7 +63,7 @@ describe('resolveAgentManagedDeviceVisibility', () => {
     ).toBeUndefined();
   });
 
-  it('uses public for a manager configuring a published workspace agent', () => {
+  it('always uses public for any workspace agent surface (workspace cloud devices are shared)', () => {
     expect(
       resolveAgentManagedDeviceVisibility({
         agentVisibility: 'public',
@@ -71,9 +71,6 @@ describe('resolveAgentManagedDeviceVisibility', () => {
         isWorkspaceAgent: true,
       }),
     ).toBe('public');
-  });
-
-  it('uses private when a manager creates the machine for their own environment', () => {
     expect(
       resolveAgentManagedDeviceVisibility({
         agentVisibility: 'public',
@@ -81,23 +78,20 @@ describe('resolveAgentManagedDeviceVisibility', () => {
         isWorkspaceAgent: true,
         scope: 'self',
       }),
-    ).toBe('private');
-  });
-
-  it('uses private for a private workspace agent or a member-only override', () => {
+    ).toBe('public');
     expect(
       resolveAgentManagedDeviceVisibility({
         agentVisibility: 'private',
         canManageAgent: true,
         isWorkspaceAgent: true,
       }),
-    ).toBe('private');
+    ).toBe('public');
     expect(
       resolveAgentManagedDeviceVisibility({
         agentVisibility: 'public',
         canManageAgent: false,
         isWorkspaceAgent: true,
       }),
-    ).toBe('private');
+    ).toBe('public');
   });
 });

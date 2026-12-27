@@ -9,7 +9,7 @@ import {
 
 import { matchesDeviceSearch, normalizeDeviceSearch } from './deviceSearch';
 
-export type DeviceTab = 'cloud' | 'own' | 'private';
+export type DeviceTab = 'cloud' | 'own' | 'private' | 'usage';
 
 interface DeviceListFilterOptions {
   /** Which device pool this list manages (`workspace` splits own devices into public vs private tabs). */
@@ -22,6 +22,8 @@ interface ResolveDeviceTabsInput {
   pickedTab?: DeviceTab;
   privateCount: number;
   scope: DeviceScope;
+  /** Whether the dedicated managed-device Usage tab is enabled for this scope. */
+  showUsageTab?: boolean;
 }
 
 export interface ResolvedDeviceTabs {
@@ -44,11 +46,18 @@ export const resolveDeviceTabs = ({
   pickedTab,
   privateCount,
   scope,
+  showUsageTab = false,
 }: ResolveDeviceTabsInput): ResolvedDeviceTabs => {
   if (scope === 'personal') {
-    const hasTabs = managedCount > 0 && ownCount > 0;
-    const availableTabs: DeviceTab[] = hasTabs ? ['cloud', 'own'] : [];
-    const defaultTab: DeviceTab = managedCount > 0 ? 'cloud' : 'own';
+    const baseTabs: DeviceTab[] =
+      managedCount > 0 && ownCount > 0
+        ? ['cloud', 'own']
+        : showUsageTab
+          ? [managedCount > 0 || ownCount === 0 ? 'cloud' : 'own']
+          : [];
+    const availableTabs: DeviceTab[] = showUsageTab ? [...baseTabs, 'usage'] : baseTabs;
+    const hasTabs = availableTabs.length > 1;
+    const defaultTab: DeviceTab = managedCount > 0 ? 'cloud' : ownCount > 0 ? 'own' : 'cloud';
     const activeTab =
       hasTabs && pickedTab && availableTabs.includes(pickedTab) ? pickedTab : defaultTab;
 
@@ -56,16 +65,21 @@ export const resolveDeviceTabs = ({
   }
 
   const hasAnyOwn = ownCount > 0 || privateCount > 0;
-  const availableTabs: DeviceTab[] = !hasAnyOwn
-    ? []
-    : managedCount > 0
+  const baseTabs: DeviceTab[] = hasAnyOwn
+    ? managedCount > 0
       ? ['cloud', 'own', 'private']
-      : ['own', 'private'];
-  const defaultTab: DeviceTab = managedCount > 0 ? 'cloud' : ownCount > 0 ? 'own' : 'private';
+      : ['own', 'private']
+    : showUsageTab
+      ? ['cloud']
+      : [];
+  const availableTabs: DeviceTab[] = showUsageTab ? [...baseTabs, 'usage'] : baseTabs;
+  const hasTabs = availableTabs.length > 1;
+  const defaultTab: DeviceTab =
+    managedCount > 0 ? 'cloud' : ownCount > 0 ? 'own' : privateCount > 0 ? 'private' : 'cloud';
   const activeTab =
-    hasAnyOwn && pickedTab && availableTabs.includes(pickedTab) ? pickedTab : defaultTab;
+    hasTabs && pickedTab && availableTabs.includes(pickedTab) ? pickedTab : defaultTab;
 
-  return { activeTab, availableTabs, hasTabs: hasAnyOwn };
+  return { activeTab, availableTabs, hasTabs };
 };
 
 /**

@@ -60,6 +60,7 @@ import type {
   ResponseCreateParamsWithPromptCacheKey,
 } from './factoryOptions';
 import { generateObject as runGenerateObject } from './generateObject';
+import { inlineRejectedImages } from './inlineRejectedImages';
 import { listOpenAICompatibleModels } from './models';
 import { createOpenAICompatibleSpeech } from './textToSpeech';
 
@@ -322,97 +323,111 @@ export const createOpenAICompatibleRuntime = <T extends Record<string, any> = an
       this.baseURL = targetBaseURL;
     }
 
-    async chat({ responseMode, ...payload }: ChatStreamPayload, options?: ChatMethodOptions) {
+    async chat(payload: ChatStreamPayload, options?: ChatMethodOptions) {
       try {
-        const log = debug(`${this.logPrefix}:chat`);
-        const inputStartAt = Date.now();
-
-        log('chat called with model: %s, stream: %s', payload.model, payload.stream ?? true);
-
-        // Normalize tool parameter schemas before they fan out to the
-        // Chat-Completions / Responses paths. User MCP tools may emit boolean
-        // sub-schemas (`items: true`) or array properties missing `type`, which
-        // upstream validators (OpenAI/DeepSeek, Gemini) reject.
-        if (payload.tools) payload.tools = normalizeToolsParameters(payload.tools as any) as any;
-
-        let processedPayload: any = payload;
-        const userApiMode = (payload as any).apiMode as string | undefined;
-        const modelId = (payload as any).model as string | undefined;
-
-        const instanceChat = ((this._options as any).chatCompletion || {}) as {
-          useResponse?: boolean;
-          useResponseModels?: Array<string | RegExp>;
-        };
-        const flagUseResponse =
-          instanceChat.useResponse ?? (chatCompletion ? chatCompletion.useResponse : undefined);
-        const flagUseResponseModels =
-          instanceChat.useResponseModels ?? chatCompletion?.useResponseModels;
-
-        // Determine if should use Responses API
-        const shouldUseResponses = this.shouldUseResponsesAPI({
-          context: 'chat',
-          flagUseResponse,
-          flagUseResponseModels,
-          model: modelId,
-          userApiMode,
-        });
-
-        if (shouldUseResponses) {
-          processedPayload = { ...payload, apiMode: 'responses' } as any;
-        } else if (
-          options?.toolActivationPlan &&
-          (readChannelToolResultAnchoring(this._options) ??
-            chatCompletion?.anchorToolsInToolResults?.({
-              baseURL: this.baseURL,
-              model: payload.model,
-              options: this._options,
-            }))
-        ) {
-          payload = await anchorToolsInToolResults(payload, options.toolActivationPlan);
-          processedPayload = payload;
+        try {
+          return await this.sendChat(payload, options);
+        } catch (error) {
+          if (options?.signal?.aborted) throw error;
+          const messages = await inlineRejectedImages(error, payload.messages);
+          if (!messages || options?.signal?.aborted) throw error;
+          return await this.sendChat({ ...payload, messages }, options);
         }
-
-        // Pre-flight: abort doomed requests before invoking handlePayload so
-        // providers don't waste a round-trip to upstream just to get a 400.
-        // See .
-        if (chatCompletion?.contextPreFlight) {
-          const { models: preFlightModels, ...preFlightOptions } = chatCompletion.contextPreFlight;
-          assertContextWithinWindow(processedPayload, preFlightModels, preFlightOptions);
-        }
-
-        // Then perform factory-level processing
-        const handledPayload = chatCompletion?.handlePayload
-          ? chatCompletion.handlePayload(processedPayload, this._options)
-          : ({
-              ...processedPayload,
-              stream: processedPayload.stream ?? true,
-            } as OpenAI.ChatCompletionCreateParamsStreaming);
-
-        if ((handledPayload as any).apiMode === 'responses') {
-          return await chatViaResponses(
-            this.context,
-            factory,
-            processedPayload,
-            options,
-            payload.model,
-          );
-        }
-
-        // `handlePayload` may have retargeted the base URL for this model.
-        this.syncClientWithPayloadBaseURL();
-
-        return await chatViaChatCompletions(this.context, factory, {
-          handledPayload,
-          inputStartAt,
-          log,
-          options,
-          payload,
-          processedPayload,
-          responseMode,
-        });
       } catch (error) {
         throw this.handleError(error);
       }
+    }
+
+    private async sendChat(
+      { responseMode, ...payload }: ChatStreamPayload,
+      options?: ChatMethodOptions,
+    ) {
+      const log = debug(`${this.logPrefix}:chat`);
+      const inputStartAt = Date.now();
+
+      log('chat called with model: %s, stream: %s', payload.model, payload.stream ?? true);
+
+      // Normalize tool parameter schemas before they fan out to the
+      // Chat-Completions / Responses paths. User MCP tools may emit boolean
+      // sub-schemas (`items: true`) or array properties missing `type`, which
+      // upstream validators (OpenAI/DeepSeek, Gemini) reject.
+      if (payload.tools) payload.tools = normalizeToolsParameters(payload.tools as any) as any;
+
+      let processedPayload: any = payload;
+      const userApiMode = (payload as any).apiMode as string | undefined;
+      const modelId = (payload as any).model as string | undefined;
+
+      const instanceChat = ((this._options as any).chatCompletion || {}) as {
+        useResponse?: boolean;
+        useResponseModels?: Array<string | RegExp>;
+      };
+      const flagUseResponse =
+        instanceChat.useResponse ?? (chatCompletion ? chatCompletion.useResponse : undefined);
+      const flagUseResponseModels =
+        instanceChat.useResponseModels ?? chatCompletion?.useResponseModels;
+
+      // Determine if should use Responses API
+      const shouldUseResponses = this.shouldUseResponsesAPI({
+        context: 'chat',
+        flagUseResponse,
+        flagUseResponseModels,
+        model: modelId,
+        userApiMode,
+      });
+
+      if (shouldUseResponses) {
+        processedPayload = { ...payload, apiMode: 'responses' } as any;
+      } else if (
+        options?.toolActivationPlan &&
+        (readChannelToolResultAnchoring(this._options) ??
+          chatCompletion?.anchorToolsInToolResults?.({
+            baseURL: this.baseURL,
+            model: payload.model,
+            options: this._options,
+          }))
+      ) {
+        payload = await anchorToolsInToolResults(payload, options.toolActivationPlan);
+        processedPayload = payload;
+      }
+
+      // Pre-flight: abort doomed requests before invoking handlePayload so
+      // providers don't waste a round-trip to upstream just to get a 400.
+      // See .
+      if (chatCompletion?.contextPreFlight) {
+        const { models: preFlightModels, ...preFlightOptions } = chatCompletion.contextPreFlight;
+        assertContextWithinWindow(processedPayload, preFlightModels, preFlightOptions);
+      }
+
+      // Then perform factory-level processing
+      const handledPayload = chatCompletion?.handlePayload
+        ? chatCompletion.handlePayload(processedPayload, this._options)
+        : ({
+            ...processedPayload,
+            stream: processedPayload.stream ?? true,
+          } as OpenAI.ChatCompletionCreateParamsStreaming);
+
+      if ((handledPayload as any).apiMode === 'responses') {
+        return await chatViaResponses(
+          this.context,
+          factory,
+          processedPayload,
+          options,
+          payload.model,
+        );
+      }
+
+      // `handlePayload` may have retargeted the base URL for this model.
+      this.syncClientWithPayloadBaseURL();
+
+      return await chatViaChatCompletions(this.context, factory, {
+        handledPayload,
+        inputStartAt,
+        log,
+        options,
+        payload,
+        processedPayload,
+        responseMode,
+      });
     }
 
     async createImage(payload: CreateImagePayload, options?: CreateImageMethodOptions) {

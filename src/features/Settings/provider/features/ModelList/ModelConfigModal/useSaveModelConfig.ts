@@ -4,7 +4,7 @@ import { useCallback } from 'react';
 
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
 
-import { pickModelConfigFormValues, pickPreserveThinkingChange } from './utils';
+import { pickModelConfigFormValues, pickThinkingHistoryChanges } from './utils';
 
 interface SaveModelConfigOptions {
   /** Save only the user's own settings, for a model whose definition they cannot edit. */
@@ -44,10 +44,10 @@ export const useSaveModelConfig = (
           await updateAiModelsConfig(id, provider, data);
       }
 
-      const preserveThinking = pickPreserveThinkingChange(values);
+      const thinkingHistory = pickThinkingHistoryChanges(values, { model: id, provider });
       // The modal shows the failure itself, so the store must not toast it as well.
-      if (preserveThinking !== undefined)
-        await updateModelReasoningConfig(id, provider, { preserveThinking }, { silent: true });
+      if (thinkingHistory)
+        await updateModelReasoningConfig(id, provider, thinkingHistory, { silent: true });
     },
     [
       id,

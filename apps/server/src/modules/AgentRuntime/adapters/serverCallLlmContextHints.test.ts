@@ -418,11 +418,11 @@ describe('resolveServerCallLlmContextHints - model-instance reasoning config', (
     { preserveThinking: undefined, provider: 'meta', replay: true },
     { preserveThinking: false, provider: 'meta', replay: true },
     { preserveThinking: true, provider: 'meta', replay: true },
-    { preserveThinking: undefined, provider: 'openai', replay: false },
+    { preserveThinking: undefined, provider: 'openai', replay: true },
     { preserveThinking: false, provider: 'openai', replay: false },
-    { preserveThinking: true, provider: 'openai', replay: false },
+    { preserveThinking: true, provider: 'openai', replay: true },
   ])(
-    'should preserve opaque Meta replay without changing other providers ($provider, preserveThinking=$preserveThinking)',
+    'should always replay for Meta and follow the saved choice elsewhere ($provider, preserveThinking=$preserveThinking)',
     async ({ preserveThinking, provider, replay }) => {
       const model = 'muse-spark-1.3';
       getModelReasoningConfigMock.mockResolvedValue({ preserveThinking });

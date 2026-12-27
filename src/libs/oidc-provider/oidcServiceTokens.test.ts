@@ -205,6 +205,23 @@ describe('accepting a token of the service', () => {
     });
   });
 
+  it('takes no token as a login that names its user in another claim than sub', async () => {
+    const { validateOIDCJWT } = await load();
+    const claims = {
+      aud: 'urn:lobehub:other-service',
+      iss: INTERNAL_ISSUER,
+      purpose: 'other-service-request',
+      sub: undefined,
+      user_id: 'user-1',
+    };
+
+    for (const key of [mainKey, internalKey])
+      await expect(validateOIDCJWT(await sign(key, claims))).rejects.toMatchObject({
+        code: 'UNAUTHORIZED',
+        message: 'JWT token is missing user ID (sub)',
+      });
+  });
+
   it('checks internal tokens with the keys of the service', async () => {
     const { signInternalJWT, validateInternalJWT } = await load();
 

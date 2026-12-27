@@ -151,6 +151,53 @@ describe('message routes answer their documented payloads', () => {
   });
 });
 
+describe('GET / with a keyword', () => {
+  const VISITOR_TOPIC = 'tpc_message_route_visitor';
+
+  const search = async (query: string) => {
+    const list = await json(await request(`/?keyword=pelican&${query}`));
+    return { ids: list.messages.map(({ id }: { id: string }) => id).sort(), total: list.total };
+  };
+
+  beforeEach(async () => {
+    // A visitor's topic and a Channel run both carry the caller's `userId`.
+    await db.insert(topics).values([
+      { id: VISITOR_TOPIC, senderId: 'visitor', userId: USER },
+      { id: 'tpc_message_route_channel', trigger: 'channel', userId: USER },
+    ]);
+    const message = (id: string, topicId: string | null) => ({
+      content: `pelican ${id}`,
+      id,
+      role: 'user' as const,
+      topicId,
+      userId: USER,
+    });
+    await db
+      .insert(messages)
+      .values([
+        message('msg_search_own', TOPIC),
+        message('msg_search_no_topic', null),
+        message('msg_search_visitor', VISITOR_TOPIC),
+        message('msg_search_channel', 'tpc_message_route_channel'),
+      ]);
+  });
+
+  // Regression: the search across conversations matched on ownership alone.
+  it('leaves out share visitor and Channel run messages, as the app search does', async () => {
+    expect(await search(`userId=${USER}`)).toEqual({
+      ids: ['msg_search_no_topic', 'msg_search_own'],
+      total: 2,
+    });
+  });
+
+  it('still searches a conversation the caller names', async () => {
+    expect(await search(`topicId=${VISITOR_TOPIC}`)).toEqual({
+      ids: ['msg_search_visitor'],
+      total: 1,
+    });
+  });
+});
+
 describe('workspace messages of a conversation the caller may not view', () => {
   const OTHER = 'message-route-other';
   const WS = 'ws_message_route';

@@ -35,6 +35,7 @@ export type HeteroErrorKind =
   // environment
   | 'cli_not_found'
   | 'working_directory_not_found'
+  | 'cli_crashed'
   // provider
   | 'model_unavailable'
   | 'agent_failed';
@@ -251,6 +252,18 @@ export const HETERO_ERROR_SPECS: Record<HeteroErrorKind, HeteroErrorSpec> = {
     numericId: 8002,
     retryable: false,
     severity: 'warning',
+  },
+
+  cli_crashed: {
+    attribution: 'harness',
+    category: 'environment',
+    countAsFailure: true,
+    description:
+      'The CLI process exited in the middle of a run without saying why (`… exited unexpectedly (code 9, signal null)`).',
+    kind: 'cli_crashed',
+    numericId: 8003,
+    retryable: false,
+    severity: 'error',
   },
 
   // ─── 9xxx Provider ────────────────────────────────────────────────────

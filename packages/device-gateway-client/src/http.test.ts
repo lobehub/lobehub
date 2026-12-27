@@ -194,6 +194,20 @@ describe('GatewayHttpClient', () => {
       });
     });
 
+    it("keeps the device's own execution time", async () => {
+      mockFetch({
+        json: vi.fn().mockResolvedValue({ content: 'ok', executionTimeMs: 42, success: true }),
+        ok: true,
+      });
+
+      const result = await client.executeToolCall(
+        { userId: 'user-1' },
+        { apiName: 'readFile', arguments: '{}', identifier: 'test' },
+      );
+
+      expect(result.deviceExecutionTime).toBe(42);
+    });
+
     it('surfaces the failure text when the device fails with empty content', async () => {
       // `typeof '' === 'string'` used to short-circuit the error fallback, so a
       // device api with no handler reached the model as an empty, successful-
@@ -921,6 +935,34 @@ describe('GatewayHttpClient', () => {
       expect(JSON.parse((init as any).body)).toMatchObject({
         channel: 'desktop',
         method: 'getAppUpdateState',
+      });
+    });
+
+    it('reports the connection that answered and addresses it in a later call', async () => {
+      const answered = { channel: 'desktop', connectionId: 'app-1' };
+      mockFetch({
+        json: vi.fn().mockResolvedValue({ client: answered, data: {}, success: true }),
+        ok: true,
+      });
+
+      const created = await client.invokeRpc(
+        { deviceId: 'device-1', userId: 'user-1' },
+        { method: 'createDeviceSecretRequest' },
+      );
+      expect(created.client).toEqual(answered);
+
+      await client.invokeRpc(
+        {
+          connectionId: created.client?.connectionId,
+          deviceId: 'device-1',
+          userId: 'user-1',
+        },
+        { method: 'deliverDeviceSecret' },
+      );
+      const [, init] = vi.mocked(fetch).mock.calls[1];
+      expect(JSON.parse((init as any).body)).toMatchObject({
+        connectionId: 'app-1',
+        method: 'deliverDeviceSecret',
       });
     });
 

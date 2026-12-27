@@ -49,6 +49,75 @@ describe('heterogeneous message errors', () => {
       rateLimitType: 'seven_day',
     });
   });
+  it.each([
+    [
+      'deepseek-harness',
+      'ACP request failed (session/prompt): llm-deepseek: no API key for provider route "deepseek-official"',
+      'H1001',
+    ],
+    ['codex', 'Missing environment variable: `OPENAI_API_KEY`.', 'H1001'],
+    [
+      'codex',
+      'stream disconnected before completion: Empty response received. Please retry.',
+      'H5001',
+    ],
+    ['codex', 'exceeded retry limit, last status: 429 Too Many Requests', 'H3002'],
+    [
+      'claude-code',
+      'Error: --resume requires a valid session ID or session title when used with --print.',
+      'H7001',
+    ],
+    ['pi', 'Pi RPC produced no events for 600000ms', 'H5001'],
+    ['deepseek-harness', 'DeepSeek Harness ACP exited unexpectedly (code 9, signal null)', 'H8003'],
+    [
+      'deepseek-harness',
+      'getaddrinfo ENOTFOUND api.example.com\nDeepSeek Harness ACP exited unexpectedly (code 1, signal null)',
+      'H5001',
+    ],
+    ['claude-code', 'Not logged in · Please run /login', 'H1001'],
+    ['claude-code', 'API Error: 402 Credit balance is too low', 'H2002'],
+    ['antigravity', 'ACP request timed out: session/new', 'H5001'],
+    ['claude-code', 'fetch failed', 'H5001'],
+    [
+      'deepseek-harness',
+      'ACP request failed (session/resume): Invalid params: session is not resumable: 00000000-0000',
+      'H7001',
+    ],
+    ['deepseek-harness', 'spawn dsh ENOENT', 'H8001'],
+    [
+      'claude-code',
+      "There's an issue with the selected model (gpt-6.3-astra). It may not exist or you may not have access to it.",
+      'H9001',
+    ],
+    [
+      'codex',
+      "The 'gpt-6' model is not supported when using Codex with a ChatGPT account.",
+      'H9001',
+    ],
+  ])('classifies a bare %s failure by its text: %s', (agentType, message, errorRef) => {
+    const result = toHeterogeneousRunError({ message, type: 'AgentRuntimeError' }, agentType);
+    expect(result).toMatchObject({ errorRef, message, type: 'HeteroAgentRuntimeError' });
+    expect(normalizeHeterogeneousMessageError(result)).toEqual(result);
+  });
+  it('gives a sign-in failure recognized by its text what the guide card shows', () => {
+    const message = 'Not logged in · Please run /login';
+    expect(
+      toHeterogeneousRunError({ message, type: 'AgentRuntimeError' }, 'claude-code').body,
+    ).toMatchObject({
+      code: 'auth_required',
+      command: 'claude',
+      docsUrl: expect.stringContaining('http'),
+      stderr: message,
+    });
+  });
+  it('leaves text that only mentions a cause in the fallback', () => {
+    expect(
+      toHeterogeneousRunError(
+        { message: 'The script printed "fetch failed" and stopped', type: 'AgentRuntimeError' },
+        'claude-code',
+      ),
+    ).toMatchObject({ errorRef: 'H9002' });
+  });
   it('does not classify temporary throttling as exhausted quota', () => {
     const error = {
       type: 'AgentRuntimeError' as const,

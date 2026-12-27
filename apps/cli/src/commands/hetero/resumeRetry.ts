@@ -23,6 +23,8 @@ const MISSING_SESSION_PATTERNS = [
   // Codex reports a missing saved thread (exec and app-server alike) as
   // "thread/resume failed: no rollout found for thread id <id>".
   /no rollout found/i,
+  // Claude Code refuses an id that is not one of its own before it looks for the session.
+  /--resume requires a valid session id/i,
 ] as const;
 
 const CONTEXT_OVERFLOW_PATTERNS = [
@@ -46,6 +48,7 @@ const STRUCTURED_MISSING_SESSION_AGENTS = new Set([
   'copilot',
   'cursor',
   'cursor-acp',
+  'deepseek-harness',
   'devin',
   'droid',
   'droid-acp',
@@ -53,6 +56,17 @@ const STRUCTURED_MISSING_SESSION_AGENTS = new Set([
 ]);
 
 const NON_LOAD_ACP_ERROR_PREFIX = /^ACP request failed \((?!session\/(?:load|resume)\))/i;
+
+/**
+ * Whether an event shows the agent already did something. A fresh attempt after
+ * that would replay work, so it rules out a retry without `--resume`.
+ */
+export const isAgentOutputEvent = (event: { type: string }): boolean =>
+  event.type === 'stream_chunk' ||
+  event.type.startsWith('tool_') ||
+  event.type === 'background_task' ||
+  event.type === 'agent_intervention_request' ||
+  event.type === 'caller_tool_request';
 
 export const shouldRetryWithoutResume = (
   agentType: string,

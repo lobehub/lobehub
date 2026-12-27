@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
-import { messages, topics, users, userSettings } from '../../schemas';
+import { messages, threads, topics, users, userSettings } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { TopicSummaryModel } from '../topicSummary';
 
@@ -11,7 +11,7 @@ const db: LobeChatDatabase = await getTestDB();
 const model = new TopicSummaryModel(db);
 const userId = 'topic-summary-user';
 const otherUserId = 'topic-summary-other';
-// Never touched the setting — the feature is opt-in, so this user stays out.
+// Never touched the setting — the feature is default-on, so this user is included.
 const unsetUserId = 'topic-summary-unset';
 const now = new Date('2026-07-31T12:00:00.000Z');
 
@@ -29,7 +29,7 @@ describe('TopicSummaryModel', () => {
     await db.delete(users);
   });
 
-  it('lists only opted-in, stale candidates inside the rolling lookback window', async () => {
+  it('lists default-on, stale candidates inside the rolling lookback window and excludes explicit opt-outs', async () => {
     await db.insert(userSettings).values({
       id: otherUserId,
       systemAgent: { topicAutoSummary: { enabled: false } },
@@ -90,7 +90,59 @@ describe('TopicSummaryModel', () => {
       topicCreatedAfter: new Date('2026-07-30T12:00:00Z'),
     });
 
-    expect(result.map(({ id }) => id)).toEqual(['eligible']);
+    expect(result.map(({ id }) => id)).toEqual(['eligible', 'unset']);
+  });
+
+  it('reads the main conversation only, so thread messages neither date nor queue a topic', async () => {
+    const mainAt = new Date('2026-07-31T10:00:00Z');
+    const threadAt = new Date('2026-07-31T10:30:00Z');
+    const createdAt = new Date('2026-07-31T00:00:00Z');
+    await db.insert(topics).values([
+      { createdAt, id: 'with-thread', userId },
+      { createdAt, id: 'thread-only', userId },
+    ]);
+    await db.insert(threads).values([
+      { id: 'thread-a', topicId: 'with-thread', type: 'isolation', userId },
+      { id: 'thread-b', topicId: 'thread-only', type: 'isolation', userId },
+    ]);
+    const say = (id: string, topicId: string, updatedAt: Date, threadId?: string) => ({
+      content: id,
+      id,
+      role: 'assistant',
+      threadId,
+      topicId,
+      updatedAt,
+      userId,
+    });
+    await db
+      .insert(messages)
+      .values([
+        say('m-main', 'with-thread', mainAt),
+        say('m-thread', 'with-thread', threadAt, 'thread-a'),
+        say('m-thread-only', 'thread-only', threadAt, 'thread-b'),
+      ]);
+    const list = () =>
+      model.listCandidates({
+        idleBefore: new Date('2026-07-31T11:00:00Z'),
+        limit: 20,
+        topicCreatedAfter: new Date('2026-07-30T12:00:00Z'),
+      });
+
+    expect(await list()).toEqual([
+      expect.objectContaining({ id: 'with-thread', lastMessageUpdatedAt: mainAt }),
+    ]);
+
+    // The newer thread message must not mark the main snapshot as stale either.
+    expect(
+      await model.updateSummaryIfCurrent({
+        description: 'd',
+        lastMessageId: 'm-main',
+        lastMessageUpdatedAt: mainAt,
+        summary: 's',
+        topicId: 'with-thread',
+      }),
+    ).toBe(true);
+    expect(await list()).toEqual([]);
   });
 
   it('skips a topic whose watermark matches its latest message', async () => {
@@ -555,6 +607,27 @@ describe('TopicSummaryModel', () => {
         summarizedAt: before.metadata?.autoSummary?.summarizedAt,
       });
       expect(after.metadata?.autoSummary?.failedAt).toEqual(expect.any(String));
+    });
+
+    it('leaves the topic updatedAt alone, for a failure and for a summary', async () => {
+      const updatedAt = new Date('2026-07-31T10:00:00Z');
+      const readUpdatedAt = async () => {
+        const [row] = await db
+          .select({ updatedAt: topics.updatedAt })
+          .from(topics)
+          .where(eq(topics.id, 'rejected'));
+        return row.updatedAt;
+      };
+      await db.update(topics).set({ updatedAt }).where(eq(topics.id, 'rejected'));
+      const snapshot = { lastMessageId: 'm-1', lastMessageUpdatedAt: at, topicId: 'rejected' };
+
+      expect(await model.markSummaryFailed({ ...snapshot, reason: 'ModelNotFound' })).toBe(true);
+      expect(await readUpdatedAt()).toEqual(updatedAt);
+
+      expect(
+        await model.updateSummaryIfCurrent({ ...snapshot, description: 'd', summary: 's' }),
+      ).toBe(true);
+      expect(await readUpdatedAt()).toEqual(updatedAt);
     });
 
     it('clears the failure once a summary is written', async () => {

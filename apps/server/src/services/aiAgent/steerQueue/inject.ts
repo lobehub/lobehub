@@ -171,16 +171,14 @@ export const injectQueuedFollowUp = async (
       content: request.prompt,
       editorData: request.userMessage?.editorData,
       groupId,
-      metadata: {
-        ...buildUserTurnMetadata({
-          agentSender,
-          // Sent when typed, in the run's timezone, not when the run took it.
-          sentAt: buildSentAt(followUpsSentAt(joining), state.world?.userTimezone),
-          steer: true,
-          trigger: request.trigger ?? RequestTrigger.Chat,
-        }),
+      metadata: buildUserTurnMetadata({
+        agentSender,
+        // Sent when typed, in the run's timezone, not when the run took it.
+        sentAt: buildSentAt(followUpsSentAt(joining), state.world?.userTimezone),
+        steer: true,
         steerOperationId: operationId,
-      },
+        trigger: request.trigger ?? RequestTrigger.Chat,
+      }),
       parentId,
       role: 'user',
       threadId: scope.threadId ?? undefined,

@@ -1,3 +1,5 @@
+import type { ChatTopicStatus } from '@lobechat/types';
+import { chatTopicStatusSchema, isRetiredTopicStatus, TOPIC_STATUSES } from '@lobechat/types';
 import type { ToolAnnotations } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
@@ -93,6 +95,7 @@ export const toolScopes = (tool: McpToolDefinition): string[] => {
 
 const AGENT_SUMMARY_FIELDS = [
   'id',
+  'name',
   'title',
   'description',
   'avatar',
@@ -145,7 +148,9 @@ const summarizeRun = (run: Run) => ({
 
 /** Read a topic and its latest `messageLimit` messages, oldest first. */
 export const readTopic = async (ctx: McpCallContext, topicId: string, messageLimit: number) => {
-  const topic = await new TopicService(ctx.db, ctx.userId, ctx.workspaceId).getTopicById(topicId);
+  const topic = await new TopicService(ctx.db, ctx.userId, ctx.workspaceId).getTopicById(topicId, {
+    liveStatus: true,
+  });
   const messageService = new MessageService(ctx.db, ctx.userId, ctx.workspaceId);
   // The service pages oldest first; a long conversation is read from its tail.
   let { messages, total } = await messageService.getMessages({ limit: messageLimit, topicId });
@@ -164,6 +169,8 @@ export const readTopic = async (ctx: McpCallContext, topicId: string, messageLim
       'title',
       'agentId',
       'groupId',
+      'favorite',
+      'status',
       'createdAt',
       'updatedAt',
       'messageCount',
@@ -177,16 +184,35 @@ export const getAgent = async (ctx: McpCallContext, agentId: string) => {
   return agent;
 };
 
+/**
+ * The statuses listed when none is asked for: every one the app does not label
+ * "Archived". Its sidebar hides archived topics by default too, pinned or not.
+ */
+const UNARCHIVED_TOPIC_STATUSES = TOPIC_STATUSES.filter((status) => !isRetiredTopicStatus(status));
+
 export const searchTopics = async (
   ctx: McpCallContext,
-  query: { agentId?: string; keyword?: string; limit: number },
+  {
+    statuses = UNARCHIVED_TOPIC_STATUSES,
+    ...query
+  }: { agentId?: string; keyword?: string; limit: number; statuses?: ChatTopicStatus[] },
 ) => {
   const { topics, total } = await new TopicService(ctx.db, ctx.userId, ctx.workspaceId).getTopics(
     query,
+    { liveStatus: true, statuses },
   );
   return {
     topics: topics.map((topic) =>
-      pick(topic, ['id', 'title', 'agentId', 'groupId', 'messageCount', 'updatedAt']),
+      pick(topic, [
+        'id',
+        'title',
+        'agentId',
+        'groupId',
+        'favorite',
+        'status',
+        'messageCount',
+        'updatedAt',
+      ]),
     ),
     total,
   };
@@ -222,7 +248,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   defineTool({
     annotations: READ_ONLY,
     description:
-      'List the agents you can run in LobeHub, newest first. Filter by a keyword in the title. Use an `id` from here with `run_agent`.',
+      'List the agents you can run in LobeHub, newest first. `name` is what an agent is called, `title` its role; an agent without a `name` goes by its `title`. Filter by a keyword in either. Use an `id` from here with `run_agent`.',
     inputSchema: z.object({ keyword, limit: limit(100, 20) }),
     name: 'list_agents',
     permissions: [AGENT_READ],
@@ -297,11 +323,18 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   defineTool({
     annotations: READ_ONLY,
     description:
-      'Find conversations (topics) by a keyword in their title, newest first; narrow to one agent with `agentId`. Read one with `get_topic`.',
+      'Find conversations (topics), pinned ones (`favorite`) first, then newest. Filter by a keyword in the title, by agent (`agentId`) or by status (`statuses`). Archived topics are left out, of `total` too, unless `statuses` names `completed` and `archived`. Read one with `get_topic`.',
     inputSchema: z.object({
       agentId: z.string().min(1).optional(),
       keyword,
       limit: limit(100, 20),
+      statuses: z
+        .array(chatTopicStatusSchema)
+        .min(1)
+        .optional()
+        .describe(
+          'Only topics in one of these statuses; every status but `completed` and `archived` when omitted. `running`: an agent is working in it; `waitingForHuman`: it waits for an answer or approval; `scheduled`: it continues by itself later; `failed`: its last run failed; `unread`: it finished and nobody has opened it yet; `active`: idle; `completed` and `archived`: archived, pass both to list what was put away.',
+        ),
     }),
     name: 'search_topics',
     permissions: [TOPIC_READ],
@@ -321,7 +354,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   defineTool({
     annotations: READ_ONLY,
     description:
-      'Search message text across every conversation you can read — in a workspace, that includes other members’ conversations. Each hit names its `topicId`; read the whole conversation with `get_topic`.',
+      'Search message text across every conversation you can read — in a workspace, that includes other members’ conversations. Conversations with visitors of a shared agent and an agent’s runs in a Channel are left out. Each hit names its `topicId`; read the whole conversation with `get_topic`.',
     inputSchema: z.object({
       keyword: z.string().trim().min(1).max(100),
       limit: limit(100, 20),

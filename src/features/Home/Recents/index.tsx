@@ -14,8 +14,8 @@ import {
   Icon,
   Spin,
 } from '@lobehub/ui';
-import { Hash, LucideCheck, MoreHorizontalIcon } from 'lucide-react';
-import { memo, Suspense, useMemo } from 'react';
+import { Hash, LucideCheck, MoreHorizontalIcon, PlusIcon } from 'lucide-react';
+import { memo, Suspense, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useSidebarSectionMenuItems } from '@/features/HomeSidebar/Body/useSidebarSectionMenuItems';
@@ -24,7 +24,11 @@ import SectionTitle, {
   useSectionTriggerStyle,
 } from '@/features/NavPanel/components/SectionTitle';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
+import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { useActiveTabKey } from '@/hooks/useActiveTabKey';
+import { usePermission } from '@/hooks/usePermission';
 import { useGlobalStore } from '@/store/global';
+import { SidebarTabKey } from '@/store/global/initialState';
 import { systemStatusSelectors } from '@/store/global/selectors';
 import { useHomeStore } from '@/store/home';
 import { homeRecentSelectors } from '@/store/home/selectors';
@@ -32,6 +36,7 @@ import { createRecentQueryKey } from '@/store/home/slices/recent/initialState';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/slices/auth/selectors';
 
+import { FOCUS_HOME_COMPOSER_STATE } from '../composerFocus';
 import RecentsList from './List';
 
 interface RecentsProps {
@@ -39,7 +44,7 @@ interface RecentsProps {
 }
 
 const Recents = memo<RecentsProps>(({ itemKey }) => {
-  const { t } = useTranslation('common');
+  const { t } = useTranslation(['common', 'topic']);
   const sectionTriggerStyle = useSectionTriggerStyle();
   const isLogin = useUserStore(authSelectors.isLogin);
   const recentPageSize = useGlobalStore(systemStatusSelectors.recentPageSize);
@@ -50,6 +55,16 @@ const Recents = memo<RecentsProps>(({ itemKey }) => {
   const refreshRecents = useHomeStore((s) => s.refreshRecents);
   const updateSystemStatus = useGlobalStore((s) => s.updateSystemStatus);
   const sectionMenuItems = useSidebarSectionMenuItems(itemKey);
+  const navigate = useWorkspaceAwareNavigate();
+  const isHome = useActiveTabKey() === SidebarTabKey.Home;
+  const { allowed: canCreateTopic } = usePermission('create_content');
+
+  // The conversations listed here belong to different agents, so a new one starts
+  // at the Home composer, where the agent is picked.
+  const handleNewTopic = useCallback(() => {
+    // Already on Home: only the focus is needed, not another history entry.
+    navigate('/', { replace: isHome, state: FOCUS_HOME_COMPOSER_STATE });
+  }, [isHome, navigate]);
 
   const dropdownMenu = useMemo(() => {
     const pageSizeOptions = [5, 10, 15, 20];
@@ -92,7 +107,10 @@ const Recents = memo<RecentsProps>(({ itemKey }) => {
                 {syncStatus.isValidating && items && <Spin size="small" variant="network" />}
               </Flexbox>
             </AccordionTrigger>
-            <div
+            <Flexbox
+              horizontal
+              align="center"
+              gap={2}
               className={cx(
                 'accordion-action',
                 accordionStyles.action,
@@ -108,7 +126,17 @@ const Recents = memo<RecentsProps>(({ itemKey }) => {
                   title={t('more')}
                 />
               </DropdownMenu>
-            </div>
+              {canCreateTopic && (
+                <ActionIcon
+                  aria-label={t('newTopic', { ns: 'topic' })}
+                  icon={PlusIcon}
+                  size={'small'}
+                  style={{ flex: 'none' }}
+                  title={t('newTopic', { ns: 'topic' })}
+                  onClick={handleNewTopic}
+                />
+              )}
+            </Flexbox>
           </AccordionHeader>
         </ContextMenuTrigger>
         <AccordionPanel>

@@ -3,6 +3,8 @@ import { CHANNEL_CLI_INSTRUCTIONS } from '@lobechat/prompts';
 import { ChatErrorType } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { HeteroSandboxSpawnError } from '@/server/services/heterogeneousAgent/sandboxSpawnError';
+
 import { resolveDeviceDispatchError } from '../../helpers/deviceDispatchError';
 import { humanizeHeteroDispatchError } from '../../helpers/heteroErrors';
 import type { ExecRunContext } from '../../types';
@@ -879,13 +881,13 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
     expect(mocks.readDeviceSystemInfo).not.toHaveBeenCalled();
   });
 
-  it('never routes a device-only provider to the cloud sandbox', async () => {
+  it.each(['amp', 'codex'] as const)('never routes %s to the cloud sandbox', async (type) => {
     const { deps } = createDeps();
 
     const result = await dispatchHeteroAgent(
       deps,
-      createCtx({ executionTarget: 'sandbox', heterogeneousProvider: { type: 'amp' } }),
-      createInput('amp'),
+      createCtx({ executionTarget: 'sandbox', heterogeneousProvider: { type } }),
+      createInput(type),
     );
 
     expect(mocks.spawnHeteroSandbox).not.toHaveBeenCalled();
@@ -1001,8 +1003,13 @@ describe('dispatchHeteroAgent — cloud sandbox', () => {
     const marketService = { market: { creds: { list: vi.fn().mockResolvedValue({ data: [] }) } } };
     const credentialMissing =
       'CLAUDE_CODE_OAUTH_TOKEN 未设置。请先在凭证管理中添加该凭证后再运行 claude-code。';
-    const spawnFailure = async (ctx: ExecRunContext, detail = credentialMissing) => {
-      mocks.spawnHeteroSandbox.mockRejectedValueOnce(new Error(detail));
+    const spawnFailure = async (
+      ctx: ExecRunContext,
+      failure: Error | string = credentialMissing,
+    ) => {
+      mocks.spawnHeteroSandbox.mockRejectedValueOnce(
+        typeof failure === 'string' ? new Error(failure) : failure,
+      );
       const { deps } = createDeps({ getMarketService: vi.fn().mockResolvedValue(marketService) });
       await dispatchHeteroAgent(deps, ctx, createInput('claude-code'));
       await vi.waitFor(() => expect(mocks.finalizeHeteroDispatchError).toHaveBeenCalled());
@@ -1044,6 +1051,41 @@ describe('dispatchHeteroAgent — cloud sandbox', () => {
         { executionTarget: 'sandbox', heterogeneousProvider: { type: 'claude-code' } },
         { canUseDevice: false },
       );
+
+    it('keeps the code and status of a refused spawn, not its text', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const params = await spawnFailure(
+        sandboxAgent(),
+        new HeteroSandboxSpawnError({
+          code: 'sandbox_capacity_exceeded',
+          message: 'No sandbox for user_secret',
+          name: 'MarketAPIError',
+          status: 503,
+        }),
+      );
+
+      expect(params.dispatch).toEqual({
+        agentType: 'claude-code',
+        errorCode: 'sandbox_capacity_exceeded',
+        httpStatus: 503,
+        stage: 'sandbox_spawn',
+      });
+      expect(consoleError).toHaveBeenCalledWith(
+        '[hetero:sandbox-spawn]',
+        expect.objectContaining({ errorCode: 'sandbox_capacity_exceeded', httpStatus: 503 }),
+      );
+      expect(JSON.stringify(consoleError.mock.calls)).not.toContain('user_secret');
+      consoleError.mockRestore();
+    });
+
+    it('drops a code that is really free-form text', async () => {
+      const params = await spawnFailure(
+        sandboxAgent(),
+        new HeteroSandboxSpawnError({ message: 'x', name: 'token abc is invalid' }),
+      );
+
+      expect(params.dispatch).toEqual({ agentType: 'claude-code', stage: 'sandbox_spawn' });
+    });
 
     it('reads the credential from English wording too', async () => {
       const params = await spawnFailure(

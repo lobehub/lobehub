@@ -27,6 +27,11 @@ describe('requestCredsInput', () => {
     ]);
   });
 
+  it('uses no keyword OpenAI rejects when the tool is declared inside the history', () => {
+    // 400 Invalid schema for 'input[1].tools[2].parameters': Unimplemented keys: ["uniqueItems"]
+    expect(JSON.stringify(CredsManifest.api)).not.toContain('uniqueItems');
+  });
+
   it('no longer offers an API that takes credential values as arguments', () => {
     expect(CredsManifest.api.map((item) => item.name)).not.toContain('saveCreds');
     for (const api of CredsManifest.api) {
@@ -103,7 +108,10 @@ describe('requestCredsInput — T-675 form-bypass guidance', () => {
   });
 
   it('renders the credential name in the manual path when provided', () => {
-    const result = buildRequestCredsInputResult({ key: 'gitlab-selfhosted', name: 'Self-hosted GitLab PAT' }, false);
+    const result = buildRequestCredsInputResult(
+      { key: 'gitlab-selfhosted', name: 'Self-hosted GitLab PAT' },
+      false,
+    );
 
     expect(result.content).toContain('("Self-hosted GitLab PAT")');
   });

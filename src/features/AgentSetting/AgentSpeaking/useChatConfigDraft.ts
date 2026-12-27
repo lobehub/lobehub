@@ -24,8 +24,8 @@ export const useChatConfigDraft = (key: 'speakingStyle' | 'workingStatusText') =
     if (unconfirmed.current === undefined) setDraft(saved);
   }, [saved]);
 
-  const commit = async () => {
-    const next = draft.trim();
+  const save = async (value: string) => {
+    const next = value.trim();
     setDraft(next);
     if (disabled || !agentId) return;
     if (next === saved && unconfirmed.current === undefined) return;
@@ -39,5 +39,5 @@ export const useChatConfigDraft = (key: 'speakingStyle' | 'workingStatusText') =
     }
   };
 
-  return { commit, disabled, draft, setDraft };
+  return { commit: () => save(draft), disabled, draft, save, setDraft };
 };

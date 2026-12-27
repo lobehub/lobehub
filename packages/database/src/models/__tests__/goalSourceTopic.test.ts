@@ -20,7 +20,9 @@ const goalId = 'goal-topic-goal';
 const createdAt = new Date('2026-12-26T10:00:00.000Z');
 const MINUTE = 60_000;
 
-const goal = (overrides: Partial<{ agentId: string | null; createdAt: Date; id: string }> = {}) => ({
+const goal = (
+  overrides: Partial<{ agentId: string | null; createdAt: Date; id: string }> = {},
+) => ({
   agentId,
   createdAt,
   id: goalId,
@@ -159,9 +161,7 @@ describe('findGoalCreatingTopicId', () => {
       workspaceId,
     });
 
-    expect(
-      await findGoalCreatingTopicId(db, { userId: owner, workspaceId }, goal()),
-    ).toBe(topicId);
+    expect(await findGoalCreatingTopicId(db, { userId: owner, workspaceId }, goal())).toBe(topicId);
     expect(await findGoalCreatingTopicId(db, { userId: owner }, goal())).toBeUndefined();
   });
 });
