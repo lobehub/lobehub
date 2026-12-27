@@ -60,6 +60,23 @@ describe('useHighlightSave', () => {
     expect(onSaved).toHaveBeenCalledWith('after', '2024-01-02T00:00:00.000Z');
   });
 
+  it('saves under the lock id of this edit session', async () => {
+    mockUpdateDocument.mockResolvedValue({});
+    const { result } = renderHook(() =>
+      useHighlightSave({
+        content: 'before',
+        documentId: 'doc-1',
+        lockOwnerId: 'page:me',
+        onSaveStart: () => vi.fn(),
+      }),
+    );
+
+    act(() => result.current.handleChange('after'));
+    await act(() => result.current.handleSave());
+
+    expect(mockUpdateDocument.mock.calls[0][0]).toMatchObject({ lockOwnerId: 'page:me' });
+  });
+
   it('starts the commit before the write is awaited', async () => {
     let answer: (value: unknown) => void = () => {};
     mockUpdateDocument.mockImplementation(() => new Promise((resolve) => (answer = resolve)));

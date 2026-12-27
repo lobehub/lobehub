@@ -90,6 +90,8 @@ const takeRefusedDraft = (documentId: string, updatedAt?: Date) => {
 export interface UseHighlightSaveParams {
   content: string;
   documentId: string;
+  /** This edit session's lock id: the server refuses a save while another session holds the lock. */
+  lockOwnerId?: string;
   /**
    * Called when a write starts; returns the commit for its confirmed result.
    * The caller captures what the write belongs to (e.g. the active identity)
@@ -108,6 +110,7 @@ export interface UseHighlightSaveResult {
 export const useHighlightSave = ({
   content,
   documentId,
+  lockOwnerId,
   onSaveStart,
   updatedAt,
 }: UseHighlightSaveParams): UseHighlightSaveResult => {
@@ -118,6 +121,7 @@ export const useHighlightSave = ({
 
   const bufferRef = useRef(buffer);
   const documentIdRef = useRef(documentId);
+  const lockOwnerIdRef = useRef(lockOwnerId);
   const onSaveStartRef = useRef(onSaveStart);
   const expectedUpdatedAtRef = useRef(updatedAt);
   const baseContentRef = useRef(content);
@@ -125,6 +129,7 @@ export const useHighlightSave = ({
   const tRef = useRef(t);
   bufferRef.current = buffer;
   documentIdRef.current = documentId;
+  lockOwnerIdRef.current = lockOwnerId;
   onSaveStartRef.current = onSaveStart;
   tRef.current = t;
 
@@ -149,6 +154,7 @@ export const useHighlightSave = ({
         id: documentIdRef.current,
         saveSource: source,
         ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}),
+        ...(lockOwnerIdRef.current ? { lockOwnerId: lockOwnerIdRef.current } : {}),
       });
       setSaveStatus(documentIdRef.current, 'saved', new Date(result?.updatedAt ?? Date.now()));
       if (result?.updatedAt) {

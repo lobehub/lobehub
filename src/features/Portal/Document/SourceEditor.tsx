@@ -1,11 +1,18 @@
 'use client';
 
-import { memo, useCallback, useEffect } from 'react';
+import { Flexbox } from '@lobehub/ui';
+import { memo, useCallback, useEffect, useState } from 'react';
 
+import NotFound from '@/components/404';
+import AsyncError from '@/components/AsyncError';
 import CodeEditorPane from '@/components/CodeEditorPane';
+import { ArticleSkeleton } from '@/components/Skeleton';
+import { EditingIndicator } from '@/features/EditLock';
+import { createLockOwnerId } from '@/features/PageEditor/useDocumentLock';
 import { useDocumentStore } from '@/store/document';
 
 import { useHighlightSave } from './useHighlightSave';
+import { useSourceFileLock } from './useSourceFileLock';
 
 interface SourceEditorProps {
   documentId: string;
@@ -18,10 +25,18 @@ interface SourceEditorProps {
  */
 const SourceEditor = memo<SourceEditorProps>(({ documentId, readOnly }) => {
   const useFetchDocumentDetail = useDocumentStore((s) => s.useFetchDocumentDetail);
-  const { data: detail } = useFetchDocumentDetail(documentId);
+  const { data: detail, error, mutate } = useFetchDocumentDetail(documentId);
 
   // Nothing to edit until the text is here: an empty editor would save over it.
-  if (!detail) return null;
+  if (!detail) {
+    if (error) return <AsyncError error={error} variant={'page'} onRetry={() => void mutate()} />;
+    if (detail === null) return <NotFound />;
+    return (
+      <Flexbox padding={24}>
+        <ArticleSkeleton rows={8} />
+      </Flexbox>
+    );
+  }
 
   return (
     <LoadedSourceEditor
@@ -29,6 +44,7 @@ const SourceEditor = memo<SourceEditorProps>(({ documentId, readOnly }) => {
       documentId={documentId}
       filename={detail.filename ?? ''}
       readOnly={readOnly}
+      shared={!!detail.workspaceId && detail.visibility !== 'private'}
       updatedAt={detail.updatedAt}
     />
   );
@@ -39,11 +55,13 @@ SourceEditor.displayName = 'SourceEditor';
 interface LoadedSourceEditorProps extends SourceEditorProps {
   content: string;
   filename: string;
+  shared: boolean;
   updatedAt?: Date;
 }
 
 const LoadedSourceEditor = memo<LoadedSourceEditorProps>(
-  ({ content, documentId, filename, readOnly, updatedAt }) => {
+  ({ content, documentId, filename, readOnly, shared, updatedAt }) => {
+    const [lockOwnerId] = useState(() => createLockOwnerId(documentId, false));
     const beginDocumentDetailPatch = useDocumentStore((s) => s.beginDocumentDetailPatch);
     // Captured when the save starts, so a save that settles after an account /
     // workspace switch never lands in the new identity's replica.
@@ -56,8 +74,17 @@ const LoadedSourceEditor = memo<LoadedSourceEditorProps>(
     const { editingValue, handleChange, handleSave } = useHighlightSave({
       content,
       documentId,
+      lockOwnerId: shared ? lockOwnerId : undefined,
       onSaveStart,
       updatedAt,
+    });
+
+    const { editable, holderId, pending } = useSourceFileLock({
+      documentId,
+      isDirty: editingValue !== content,
+      ownerId: lockOwnerId,
+      readOnly,
+      shared,
     });
 
     // Mirror the live buffer into the document store so consumers outside this
@@ -81,14 +108,21 @@ const LoadedSourceEditor = memo<LoadedSourceEditorProps>(
     }, [content, dispatchDocument, docExists, documentId, editingValue]);
 
     return (
-      <CodeEditorPane
-        showStatusBar
-        filePath={filename}
-        readOnly={readOnly}
-        value={editingValue}
-        onChange={handleChange}
-        onSave={readOnly ? undefined : handleSave}
-      />
+      <>
+        {(holderId || pending) && (
+          <Flexbox paddingBlock={8} paddingInline={16}>
+            <EditingIndicator holderId={holderId} pending={pending} />
+          </Flexbox>
+        )}
+        <CodeEditorPane
+          showStatusBar
+          filePath={filename}
+          readOnly={!editable}
+          value={editingValue}
+          onChange={handleChange}
+          onSave={editable ? handleSave : undefined}
+        />
+      </>
     );
   },
 );

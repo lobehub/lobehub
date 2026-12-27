@@ -2,9 +2,11 @@ import type { DocumentCommentThread } from '@lobechat/types';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
+import { cacheScope } from '@/libs/replica';
+
 interface HandoffState {
   /**
-   * Root comments by document that I wrote or answered beside a conversation and have not put
+   * Root comments by identity and document that I wrote or answered beside a conversation and have not put
    * into its input: a comment by itself reaches people, never the agent.
    */
   handoff: Record<string, string[]>;
@@ -20,13 +22,19 @@ export const useHandoffStore = create<HandoffState>()(
 
 const NONE: string[] = [];
 
-export const handoffOf = (documentId: string) => (s: HandoffState) => s.handoff[documentId] ?? NONE;
+/** Apart by account and workspace: another person signed in here must not see what I left open. */
+const keyOf = (documentId: string, scope: string) => `${scope}/${documentId}`;
+
+export const handoffOf = (documentId: string, scope: string) => (s: HandoffState) =>
+  s.handoff[keyOf(documentId, scope)] ?? NONE;
 
 const write = (documentId: string, update: (ids: string[]) => string[]) =>
   useHandoffStore.setState((s) => {
-    const next = update(handoffOf(documentId)(s));
-    const { [documentId]: _, ...rest } = s.handoff;
-    return { handoff: next.length > 0 ? { ...rest, [documentId]: next } : rest };
+    const scope = cacheScope.get();
+    const key = keyOf(documentId, scope);
+    const next = update(handoffOf(documentId, scope)(s));
+    const { [key]: _, ...rest } = s.handoff;
+    return { handoff: next.length > 0 ? { ...rest, [key]: next } : rest };
   });
 
 export const handoffActions = {

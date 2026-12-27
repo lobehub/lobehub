@@ -8,6 +8,7 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { DocumentCommentsState } from '@/features/PageEditor/DocumentComments/useDocumentCommentsState';
+import { cacheScope } from '@/libs/replica';
 
 import { handoffActions, handoffOf, remainingHandoff, useHandoffStore } from './handoffStore';
 import { useHandoffTarget } from './handoffTarget';
@@ -24,7 +25,7 @@ const HandoffStrip = ({ comments }: { comments: DocumentCommentsState }) => {
   const { t } = useTranslation('chat');
   const { documentId, documentThreads, listThreads } = comments;
   const target = useHandoffTarget();
-  const marked = useHandoffStore(handoffOf(documentId));
+  const marked = useHandoffStore(handoffOf(documentId, cacheScope.use()));
   const { handOff, pending } = useHandoff(documentId);
   const allLoaded =
     !comments.hasMoreListThreads &&
