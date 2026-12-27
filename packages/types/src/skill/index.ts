@@ -44,8 +44,9 @@ export interface BuiltinSkill {
   avatar?: string;
   content: string;
   /**
-   * The user cannot open the activation result in the conversation. Display only:
-   * the text is still stored in the message.
+   * The user cannot open the skill: not its activation result in the conversation,
+   * nor its row in the agent's skill list. Display only: the text is still stored in
+   * the message.
    */
   contentPrivate?: boolean;
   description: string;
@@ -77,8 +78,11 @@ export interface BuiltinSkill {
 
 export type BuiltinSkillManifest = Pick<
   BuiltinSkill,
-  'avatar' | 'description' | 'identifier' | 'name' | 'source' | 'title'
->;
+  'avatar' | 'contentPrivate' | 'description' | 'identifier' | 'name' | 'source' | 'title'
+> & {
+  /** On for every agent in auto mode until that agent turns it off. */
+  enabledByDefault?: boolean;
+};
 
 // ===== Skill Source =====
 

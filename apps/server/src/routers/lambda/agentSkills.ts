@@ -11,6 +11,7 @@ import { FileModel } from '@/database/models/file';
 import { AgentSkillDeletionRepository } from '@/database/repositories/agentSkillDeletion';
 import { router } from '@/libs/trpc/lambda';
 import { resolveMarketUserContext, serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { listBusinessSkillManifests } from '@/server/services/businessConnectorSkills';
 import { FileService } from '@/server/services/file';
 import { MarketService } from '@/server/services/market';
 import {
@@ -673,6 +674,9 @@ export const agentSkillsRouter = router({
 
       return ctx.skillModel.findAll();
     }),
+
+  /** Skills the deployment provides on top of the bundled ones, without their content. */
+  listProvided: skillProcedure.query(() => listBusinessSkillManifests()),
 
   listResources: skillResourceProcedure
     .input(z.object({ id: z.string(), includeContent: z.boolean().optional() }))

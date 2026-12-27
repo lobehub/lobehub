@@ -1,4 +1,5 @@
 import type {
+  BuiltinSkillManifest,
   CreateSkillInput,
   GitHubSkillBatchInput,
   GitHubSkillDiscovery,
@@ -66,6 +67,11 @@ class AgentSkillService {
 
   async importFromMarket(identifier: string): Promise<SkillImportResult | undefined> {
     return lambdaClient.agentSkills.importFromMarket.mutate({ identifier });
+  }
+
+  /** Skills the server provides on top of the bundled ones, without their content. */
+  async listProvided(): Promise<BuiltinSkillManifest[]> {
+    return lambdaClient.agentSkills.listProvided.query();
   }
 
   /**
