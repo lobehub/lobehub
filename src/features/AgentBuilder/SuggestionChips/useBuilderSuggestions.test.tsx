@@ -100,6 +100,46 @@ describe('useBuilderSuggestions', () => {
     });
   });
 
+  it.each(['agent', 'group'] as const)(
+    'omits maxItems only for Anthropic and caps %s suggestions locally',
+    async (mode) => {
+      const suggestions = ['A', 'B', 'C', 'D'].map((title) => ({ prompt: title, title }));
+      const generate = vi.mocked(aiChatService.generateJSON);
+      generate.mockResolvedValueOnce({ data: { suggestions } } as GenerateJSONResult);
+      const { result, rerender } = renderHook(
+        (provider: string) =>
+          useBuilderSuggestions({
+            ...baseParams,
+            mode,
+            model: 'claude-sonnet-5-5',
+            provider,
+            targetId: provider,
+          }),
+        { initialProps: 'anthropic' },
+      );
+
+      await waitFor(() => expect(result.current.suggestions).toEqual(suggestions.slice(0, 3)));
+      const schema = generate.mock.calls[0][0].schema;
+      expect(schema).not.toHaveProperty('schema.properties.suggestions.maxItems');
+      expect(schema).toMatchObject({
+        schema: {
+          properties: {
+            suggestions: { items: { required: ['title', 'prompt'] }, type: 'array' },
+          },
+          required: ['suggestions'],
+        },
+        strict: true,
+      });
+
+      rerender('openrouter');
+      await waitFor(() => expect(generate).toHaveBeenCalledTimes(2));
+      expect(generate.mock.calls[1][0].schema).toHaveProperty(
+        'schema.properties.suggestions.maxItems',
+        3,
+      );
+    },
+  );
+
   it('does not regenerate when autosave updates context for the same target', async () => {
     const { rerender, result } = renderHook((props) => useBuilderSuggestions(props), {
       initialProps: baseParams,
