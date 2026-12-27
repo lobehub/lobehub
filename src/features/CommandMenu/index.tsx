@@ -150,11 +150,15 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
     [isTopicPreviewMode],
   );
 
-  const handleHoverValue = useCallback((nextValue: string) => {
-    setSelection((current) =>
-      current.value === nextValue ? current : { ...current, value: nextValue },
-    );
-  }, []);
+  const handleHoverValue = useCallback(
+    (nextValue: string) => {
+      if (!isTopicPreviewMode) return;
+      setSelection((current) =>
+        current.value === nextValue ? current : { ...current, value: nextValue },
+      );
+    },
+    [isTopicPreviewMode],
+  );
 
   const handlePreviewTargetChange = useCallback(
     (nextTarget: TopicPreviewTarget | undefined) => {

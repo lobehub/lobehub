@@ -9,6 +9,15 @@ export const getMergedTopicItemValue = (
   item: Pick<MergedTopicSearchResult, 'id' | 'title'>,
 ): string => `search-result topic ${item.id} ${item.title}`.trim();
 
+/**
+ * Builds the trimmed cmdk item value shared between local generation-topic
+ * rows in SearchResults and the preview/selection reconciliation map.
+ */
+export const getLocalGenerationTopicItemValue = (
+  kind: 'image' | 'video',
+  item: { id: string; title: string },
+): string => `local-${kind}-topic ${item.id} ${item.title}`.trim();
+
 export interface CommandSelectionState {
   previewTarget: TopicPreviewTarget | undefined;
   value: string;

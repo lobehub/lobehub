@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { TopicPreviewTarget } from '../types';
 import {
   computeMatchedPreviewScrollTop,
+  getLocalGenerationTopicItemValue,
   getMergedTopicItemValue,
   lookupPreviewTarget,
   reconcilePreviewSelection,
@@ -28,6 +29,20 @@ describe('getMergedTopicItemValue', () => {
       'search-result topic tpc_1 Hello',
     );
     expect(getMergedTopicItemValue({ id: 'tpc_1', title: '' })).toBe('search-result topic tpc_1');
+  });
+});
+
+describe('getLocalGenerationTopicItemValue', () => {
+  it('formats and trims image and video local topic item values', () => {
+    expect(getLocalGenerationTopicItemValue('image', { id: 'img_1', title: 'Poster' })).toBe(
+      'local-image-topic img_1 Poster',
+    );
+    expect(getLocalGenerationTopicItemValue('video', { id: 'vid_1', title: '' })).toBe(
+      'local-video-topic vid_1',
+    );
+    expect(getLocalGenerationTopicItemValue('video', { id: 'vid_2', title: 'Draft   ' })).toBe(
+      'local-video-topic vid_2 Draft',
+    );
   });
 });
 
@@ -122,6 +137,46 @@ describe('reconcilePreviewSelection', () => {
     ).toEqual({
       previewTarget: undefined,
       value: 'msg_no_topic',
+    });
+  });
+
+  it('preserves local generation-topic selection when server conversation results arrive', () => {
+    const localImageKey = getLocalGenerationTopicItemValue('image', {
+      id: 'img_1',
+      title: 'Poster Draft',
+    });
+    const localVideoKey = getLocalGenerationTopicItemValue('video', {
+      id: 'vid_1',
+      title: 'Launch Clip',
+    });
+    const withServerTopics = new Map<string, TopicPreviewTarget | undefined>([
+      [localImageKey, undefined],
+      [localVideoKey, undefined],
+      ['a', targetA],
+    ]);
+
+    expect(
+      reconcilePreviewSelection(
+        { previewTarget: undefined, value: localImageKey },
+        withServerTopics,
+        localImageKey,
+        undefined,
+      ),
+    ).toEqual({
+      previewTarget: undefined,
+      value: localImageKey,
+    });
+
+    expect(
+      reconcilePreviewSelection(
+        { previewTarget: targetA, value: localVideoKey.toLowerCase() },
+        withServerTopics,
+        localImageKey,
+        undefined,
+      ),
+    ).toEqual({
+      previewTarget: undefined,
+      value: localVideoKey.toLowerCase(),
     });
   });
 });

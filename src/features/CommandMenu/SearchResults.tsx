@@ -57,7 +57,10 @@ import { buildMessageSearchSnippet, formatSearchResultDate } from './utils/messa
 import { type ValidSearchType } from './utils/queryParser';
 import { getResultGroupOrder } from './utils/resultGroupOrder';
 import { taskResultStatusKey } from './utils/taskResults';
-import { getMergedTopicItemValue } from './utils/topicPreviewTarget';
+import {
+  getLocalGenerationTopicItemValue,
+  getMergedTopicItemValue,
+} from './utils/topicPreviewTarget';
 import { createVisibleResultPositionMap } from './utils/visibleResultPosition';
 
 interface SearchResultsProps {
@@ -469,47 +472,53 @@ const SearchResults = memo<SearchResultsProps>(
       onSetTypeFilter(type);
     };
 
-    const localImageTopicResults: LocalGenerationTopicResult[] =
-      menuContext === 'painting'
-        ? (imageTopics || [])
-            .filter((topic) => {
-              const title = topic.title || tImage('topic.untitled');
-              return title.toLowerCase().includes(searchQuery.toLowerCase());
-            })
-            .sort((a, b) => {
-              if (a.id === activeImageTopicId) return -1;
-              if (b.id === activeImageTopicId) return 1;
-              return b.updatedAt.getTime() - a.updatedAt.getTime();
-            })
-            .slice(0, 8)
-            .map((topic) => ({
-              createdAt: topic.createdAt,
-              id: topic.id,
-              title: topic.title || tImage('topic.untitled'),
-              updatedAt: topic.updatedAt,
-            }))
-        : [];
+    const localImageTopicResults: LocalGenerationTopicResult[] = useMemo(
+      () =>
+        menuContext === 'painting'
+          ? (imageTopics || [])
+              .filter((topic) => {
+                const title = topic.title || tImage('topic.untitled');
+                return title.toLowerCase().includes(searchQuery.toLowerCase());
+              })
+              .sort((a, b) => {
+                if (a.id === activeImageTopicId) return -1;
+                if (b.id === activeImageTopicId) return 1;
+                return b.updatedAt.getTime() - a.updatedAt.getTime();
+              })
+              .slice(0, 8)
+              .map((topic) => ({
+                createdAt: topic.createdAt,
+                id: topic.id,
+                title: topic.title || tImage('topic.untitled'),
+                updatedAt: topic.updatedAt,
+              }))
+          : [],
+      [activeImageTopicId, imageTopics, menuContext, searchQuery, tImage],
+    );
 
-    const localVideoTopicResults: LocalGenerationTopicResult[] =
-      menuContext === 'video'
-        ? (videoTopics || [])
-            .filter((topic) => {
-              const title = topic.title || tVideo('topic.untitled');
-              return title.toLowerCase().includes(searchQuery.toLowerCase());
-            })
-            .sort((a, b) => {
-              if (a.id === activeVideoTopicId) return -1;
-              if (b.id === activeVideoTopicId) return 1;
-              return b.updatedAt.getTime() - a.updatedAt.getTime();
-            })
-            .slice(0, 8)
-            .map((topic) => ({
-              createdAt: topic.createdAt,
-              id: topic.id,
-              title: topic.title || tVideo('topic.untitled'),
-              updatedAt: topic.updatedAt,
-            }))
-        : [];
+    const localVideoTopicResults: LocalGenerationTopicResult[] = useMemo(
+      () =>
+        menuContext === 'video'
+          ? (videoTopics || [])
+              .filter((topic) => {
+                const title = topic.title || tVideo('topic.untitled');
+                return title.toLowerCase().includes(searchQuery.toLowerCase());
+              })
+              .sort((a, b) => {
+                if (a.id === activeVideoTopicId) return -1;
+                if (b.id === activeVideoTopicId) return 1;
+                return b.updatedAt.getTime() - a.updatedAt.getTime();
+              })
+              .slice(0, 8)
+              .map((topic) => ({
+                createdAt: topic.createdAt,
+                id: topic.id,
+                title: topic.title || tVideo('topic.untitled'),
+                updatedAt: topic.updatedAt,
+              }))
+          : [],
+      [activeVideoTopicId, menuContext, searchQuery, tVideo, videoTopics],
+    );
 
     const hasLocalTopicResults =
       localImageTopicResults.length > 0 || localVideoTopicResults.length > 0;
@@ -579,6 +588,13 @@ const SearchResults = memo<SearchResultsProps>(
         }
       };
 
+      for (const item of localImageTopicResults) {
+        register(getLocalGenerationTopicItemValue('image', item), undefined);
+      }
+      for (const item of localVideoTopicResults) {
+        register(getLocalGenerationTopicItemValue('video', item), undefined);
+      }
+
       if (mergedTopicResults && mergedTopicResults.length > 0) {
         for (const item of mergedTopicResults) {
           const itemValue = getMergedTopicItemValue(item);
@@ -597,7 +613,6 @@ const SearchResults = memo<SearchResultsProps>(
       }
 
       for (const type of getResultGroupOrder(Boolean(activeAgentId))) {
-        if (type !== 'topic' && type !== 'message') continue;
         for (const result of results) {
           if (result.type !== type) continue;
           const itemValue = getItemValue(result);
@@ -611,7 +626,7 @@ const SearchResults = memo<SearchResultsProps>(
               title: result.title,
               topicId: result.id,
             });
-          } else if (result.topicId) {
+          } else if (result.type === 'message' && result.topicId) {
             register(itemValue, {
               agentId: result.agentId,
               agentName: result.role === 'assistant' ? result.description || undefined : undefined,
@@ -627,7 +642,16 @@ const SearchResults = memo<SearchResultsProps>(
       }
 
       return { firstKey, firstTarget, map };
-    }, [activeAgentId, mergedTopicResults, results, searchError, searchQuery, t]);
+    }, [
+      activeAgentId,
+      localImageTopicResults,
+      localVideoTopicResults,
+      mergedTopicResults,
+      results,
+      searchError,
+      searchQuery,
+      t,
+    ]);
 
     useLayoutEffect(() => {
       onPreviewItemMapChange?.(previewData.map, previewData.firstTarget, previewData.firstKey);
@@ -803,13 +827,14 @@ const SearchResults = memo<SearchResultsProps>(
           <Command.Group forceMount>
             {localImageTopicResults.map((result, index) => {
               const formattedDate = dayjs(result.updatedAt).format('MMM D, YYYY');
+              const itemValue = getLocalGenerationTopicItemValue('image', result);
               return (
                 <CommandItem
                   forceMount
                   description={formattedDate}
                   icon={<MessageSquare size={ICON_SIZE.sm} />}
                   key={`image-topic-${result.id}`}
-                  value={`local-image-topic ${result.id} ${result.title}`}
+                  value={itemValue}
                   variant="detailed"
                   title={
                     <>
@@ -826,6 +851,10 @@ const SearchResults = memo<SearchResultsProps>(
                       {result.title}
                     </>
                   }
+                  onMouseEnter={() => {
+                    onHoverValue?.(itemValue);
+                    onPreviewTargetChange?.(undefined);
+                  }}
                   onSelect={() => {
                     onResultClick({ position: index + 1, resultType: 'imageTopic' });
                     navigate(`/image?topic=${result.id}`);
@@ -841,13 +870,14 @@ const SearchResults = memo<SearchResultsProps>(
           <Command.Group forceMount>
             {localVideoTopicResults.map((result, index) => {
               const formattedDate = dayjs(result.updatedAt).format('MMM D, YYYY');
+              const itemValue = getLocalGenerationTopicItemValue('video', result);
               return (
                 <CommandItem
                   forceMount
                   description={formattedDate}
                   icon={<MessageSquare size={ICON_SIZE.sm} />}
                   key={`video-topic-${result.id}`}
-                  value={`local-video-topic ${result.id} ${result.title}`}
+                  value={itemValue}
                   variant="detailed"
                   title={
                     <>
@@ -864,6 +894,10 @@ const SearchResults = memo<SearchResultsProps>(
                       {result.title}
                     </>
                   }
+                  onMouseEnter={() => {
+                    onHoverValue?.(itemValue);
+                    onPreviewTargetChange?.(undefined);
+                  }}
                   onSelect={() => {
                     onResultClick({
                       position: localImageTopicResults.length + index + 1,
