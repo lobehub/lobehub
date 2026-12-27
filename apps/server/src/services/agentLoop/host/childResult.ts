@@ -10,13 +10,18 @@ import {
   type ToolResult,
   ToolResultSchema,
 } from '@lobechat/proto/loop/signal';
-import type { GroupMemberAnchorMetadata } from '@lobechat/types';
-import { and, eq, sql } from 'drizzle-orm';
+import {
+  type GroupMemberAnchorMetadata,
+  MessageGroupType,
+  type UIChatMessage,
+} from '@lobechat/types';
+import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 
 import { AgentOperationModel } from '@/database/models/agentOperation';
 import { MessageModel } from '@/database/models/message';
-import { agentOperations, messagePlugins, messages } from '@/database/schemas';
+import { agentOperations, messageGroups, messagePlugins, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { getRunIdentity, readRunHistory } from '@/server/modules/AgentRuntime/runHistory';
 import {
   completeGroupActionMember,
   fillGroupTool,
@@ -42,7 +47,7 @@ import type {
   SubAgentBridgeParams,
 } from '@/server/services/agentRuntime/types';
 
-import { type Heard, heardFromGroup, memberMessages } from './memberMessages';
+import { memberMessages } from './memberMessages';
 import { type HostOperation, isEnded } from './operation';
 import { materialsAfterChild, type RefreshServices } from './refresh';
 import type { ToolReplyMetadata } from './reply';
@@ -160,6 +165,61 @@ function bridge(
 
 type Bridge = ReturnType<typeof bridge>;
 
+/** Messages of others for the parent. */
+interface Heard {
+  messages: UIChatMessage[];
+  /**
+   * Set when they are the whole conversation, which takes the place of what the
+   * parent has: the time before it was read.
+   */
+  wholeAt?: number;
+}
+
+const loadTree =
+  ({ model }: Bridge, { threadId, topicId }: HostOperation) =>
+  () =>
+    model.queryTopicMessageTree({ threadId, topicId: topicId! });
+
+/**
+ * The conversation as the supervisor's next step in the previous engine reads
+ * it, once a member has put some of it into a summary. Any other change by a
+ * member adds to the conversation, and is told by itself.
+ */
+async function summarizedConversation(
+  { db }: ChildResultServices,
+  target: Bridge,
+  parent: HostOperation,
+  scope: TurnScope,
+  groupToolMessageId: string,
+): Promise<Heard | undefined> {
+  const call = await target.model.findById(groupToolMessageId);
+  if (!call) return;
+  const { threadId } = parent;
+  // The supervisor waits since the call, so a later summary is not its own.
+  const [summary] = await db
+    .select({ id: messageGroups.id })
+    .from(messageGroups)
+    .innerJoin(messages, eq(messages.messageGroupId, messageGroups.id))
+    .where(
+      and(
+        eq(messageGroups.topicId, parent.topicId!),
+        eq(messageGroups.type, MessageGroupType.Compression),
+        gt(messageGroups.updatedAt, call.createdAt),
+        threadId ? eq(messages.threadId, threadId) : isNull(messages.threadId),
+      ),
+    )
+    .limit(1);
+  if (!summary) return;
+  const wholeAt = Date.now();
+  const state = operationState(parent, scope);
+  const history = await readRunHistory(
+    await target.deps.queryMessagesFromDB(state),
+    getRunIdentity(state),
+    { loadTree: loadTree(target, parent), threadId },
+  );
+  return { messages: history, wholeAt };
+}
+
 function resultOf(
   dispatchId: string,
   startedAtMs: number,
@@ -249,11 +309,6 @@ interface EndedChild {
   startedAtMs: number;
 }
 
-const loadTree =
-  ({ model }: Bridge, { threadId, topicId }: HostOperation) =>
-  () =>
-    model.queryTopicMessageTree({ threadId, topicId: topicId! });
-
 async function reportMember(
   services: ChildResultServices,
   parent: HostOperation,
@@ -268,14 +323,18 @@ async function reportMember(
   const signalId = childSignal(operationId);
   // Of several members the action itself tells what each one said.
   const speaks = alone && mode === 'in_group' && onComplete === 'resume';
-  const said = speaks
-    ? await memberMessages(
+  let said: Heard | undefined;
+  if (speaks) {
+    said = await summarizedConversation(services, target, parent, scope, groupToolMessageId);
+    said ??= {
+      messages: await memberMessages(
         target.deps.queryMessagesFromDB,
         operationState(parent, scope),
         member,
         loadTree(target, parent),
-      )
-    : undefined;
+      ),
+    };
+  }
   const taken = await hand(services, parent, signalId, dispatchId, startedAtMs, target, said);
   if (!taken || alone) return;
   const { content, pluginState } = taken;
@@ -444,16 +503,7 @@ async function finishGroup(services: ChildResultServices, dispatchId: string, sc
     parentOperationId: parent.id,
   });
   const { toolMessageId } = group;
-  const { deps, model } = target;
-  // Only a summary of one of the members takes the row out of the conversation.
-  const said = (await model.findById(toolMessageId))?.messageGroupId
-    ? await heardFromGroup(
-        deps.queryMessagesFromDB,
-        operationState(parent, scope),
-        toolMessageId,
-        loadTree(target, parent),
-      )
-    : undefined;
+  const said = await summarizedConversation(services, target, parent, scope, toolMessageId);
   const signalId = `tool_result:group:${dispatchId}`;
   await hand(services, parent, signalId, dispatchId, Date.now(), target, said);
 }

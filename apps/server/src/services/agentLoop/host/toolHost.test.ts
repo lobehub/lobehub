@@ -13,7 +13,13 @@ import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MessageModel } from '@/database/models/message';
-import { agentOperations, chatGroups, messagePlugins, messages } from '@/database/schemas';
+import {
+  agentOperations,
+  chatGroups,
+  messageGroups,
+  messagePlugins,
+  messages,
+} from '@/database/schemas';
 import { ServerBlobStore } from '@/server/modules/AgentRuntime/adapters/ServerBlobStore';
 import { completeDeferredShell } from '@/server/services/agentRuntime/AgentRuntimeService/asyncShellResult';
 import { hookDispatcher } from '@/server/services/agentRuntime/hooks';
@@ -678,6 +684,41 @@ describe('a group action', () => {
       await report(other, early, 2);
     });
     expect(sent(early)).toEqual([first, last, 'dispatch']);
+  });
+
+  it('hands over the whole conversation when a member summarized some of it', async () => {
+    const accepted = async () => create(SignalResponseSchema, { status: SignalStatus.ACCEPTED });
+    const store = memoryStore();
+    const summarize = async (id: string, updatedAt: Date) => {
+      const group = { content: `summary ${id}`, id, topicId: ids.topic, type: 'compression' };
+      await db.insert(messageGroups).values({ ...group, updatedAt, userId: ids.user });
+      await db.insert(messages).values({
+        content: `before ${id}`,
+        messageGroupId: id,
+        role: 'user',
+        topicId: ids.topic,
+        userId: ids.user,
+      });
+    };
+    const heard = async () => {
+      const signal = vi.fn((_request: any) => accepted());
+      await start(store, signal, () => report(store, signal, 0));
+      await report(store, signal, 2);
+      const { messagesJson, metadataJson } = signal.mock.calls.at(-1)![0].kind.value;
+      return { ...parse(metadataJson), messages: messagesJson && parse(messagesJson) };
+    };
+
+    // One the supervisor had when it made the call.
+    await summarize('older', new Date(Date.now() - 3_600_000));
+    expect(await heard()).toEqual({ mergeState: true, messages: '' });
+
+    await summarize('newer', new Date(Date.now() + 1000));
+    const { messages: whole, wholeConversationAt } = await heard();
+    expect(wholeConversationAt).toEqual(expect.any(Number));
+    expect(whole.map(({ content }: { content: string }) => content)).toEqual([
+      'summary older',
+      'summary newer',
+    ]);
   });
 
   it('fails at once when no member can start', async () => {

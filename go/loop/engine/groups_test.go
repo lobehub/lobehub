@@ -111,6 +111,32 @@ func aMemberSummarizes(t *testing.T, first, last string) {
 	w.is(`"m2"`, `SELECT parent_id FROM messages WHERE id = (SELECT parent_id FROM messages WHERE content = 'x')`)
 }
 
+// The summary has only what came before the calls. The calls are still there,
+// without the results that arrived together with it.
+func TestAMemberSummarizesTheHistory(t *testing.T) {
+	w := newWorld(t)
+	w.replies = []reply{says("", `read {}`, `write {}`), says("done")}
+	w.tools["read"] = gives("x")
+	w.tools["write"] = func(_ context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+		return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Deferred{Deferred: &loopv1.Deferred{Reason: "child", ChildTurnId: "op2"}}})
+	}
+	w.start(w.request())
+	w.engine()
+	event(w, (*loopv1.TurnEvent).GetParked)
+	var rows []string
+	w.ok(w.sql.QueryRow(context.Background(), `SELECT array_agg(id ORDER BY metadata #>> '{loopAction,actionId}') FROM messages WHERE role = 'tool'`).Scan(&rows))
+	w.signal("r", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_ToolResult{ToolResult: &loopv1.ToolResult{
+		DispatchId: "a1/1", Content: "spoke", Success: true, MetadataJson: `{"mergeState":true,"wholeConversationAt":1}`,
+		MessagesJson: fmt.Sprintf(`[{"id":"g1","role":"compressedGroup","content":"They met."},{"id":"a1","role":"assistantGroup","content":"","children":[{"id":"a1","content":"","tools":[
+			{"id":"c1","identifier":"files","apiName":"read","arguments":"{}","type":"builtin","result_msg_id":%q,"result":{"id":%[1]q,"content":""}},
+			{"id":"c2","identifier":"files","apiName":"write","arguments":"{}","type":"builtin","result_msg_id":%q,"result":{"id":%[2]q,"content":"","state":{"status":"pending"}}}]}]}]`, rows[0], rows[1]),
+	}}})
+	w.finished("done", "done")
+	w.equal(strings.Contains(w.sent(1), "They met."), true)
+	w.equal(strings.HasSuffix(w.sent(1), "\nassistant:  +2\ntool: x\ntool: spoke"), true)
+	w.is(fmt.Sprintf("%q", rows[1]), `SELECT parent_id FROM messages WHERE content = 'done'`)
+}
+
 func TestMembersOfAGroup(t *testing.T) {
 	w := newWorld(t)
 	w.replies = []reply{says("", `write {}`), says("done")}

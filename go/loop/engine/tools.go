@@ -945,7 +945,18 @@ func (t *turn) finishCalls(s *step) {
 		}
 	}
 	if len(s.Reread) > 0 {
-		t.rebase(s.Reread)
+		// It was read before the calls had their results.
+		talk := transcript.Transcript{Base: s.Reread}
+		for _, r := range s.Runs {
+			row, result := t.rowOf(r.Row), js.Obj()
+			for _, key := range []string{"content", "metadata", "pluginError", "pluginIntervention", "pluginState", "updatedAt"} {
+				if value := row.Get(key); !js.IsUndefined(value) {
+					result.Set(key, value)
+				}
+			}
+			talk.Settle(r.Row, result)
+		}
+		t.rebase(talk.Base)
 	}
 	if len(s.Runs) > 1 || slices.ContainsFunc(s.Runs, outside) {
 		ids := make([]string, len(s.Runs))
@@ -964,9 +975,11 @@ func (t *turn) finishCalls(s *step) {
 			t.Round.Next = r.Row
 		}
 	}
-	if len(s.Reread) > 0 {
-		// The calls are in the summary.
-		t.Round.Next, s.Reread = str(obj(s.Reread[len(s.Reread)-1]).Get("id")), nil
+	if last := len(s.Reread) - 1; last >= 0 {
+		if t.rowOf(t.Round.Next) == nil {
+			t.Round.Next = str(obj(s.Reread[last]).Get("id")) // The calls are in the summary.
+		}
+		s.Reread = nil
 	}
 	t.resumed()
 }

@@ -1,9 +1,8 @@
 import type { UIChatMessage } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
-import { heardFromGroup, memberMessages } from './memberMessages';
+import { memberMessages } from './memberMessages';
 
-const state = { origin: {} } as never;
 let time = 0;
 const row = (id: string, role: string, parentId: string | null, more: object = {}) =>
   ({
@@ -25,7 +24,7 @@ const by = (operationId: string, agentId = operationId) => ({
 });
 
 const said = async (rows: UIChatMessage[], operationId: string, groupToolMessageId = 'speak') =>
-  (await memberMessages(async () => rows, state, { groupToolMessageId, operationId })).messages;
+  memberMessages(async () => rows, { origin: {} } as never, { groupToolMessageId, operationId });
 
 describe('what a member said', () => {
   const start = () => [
@@ -78,24 +77,5 @@ describe('what a member said', () => {
     expect((await said(rows, 'two', 'speak2')).map(({ id }) => id)).toEqual(['other']);
     expect((await said(rows, 'one')).map(({ id }) => id)).toEqual(['first']);
     expect(await said(rows, 'gone')).toEqual([]);
-  });
-
-  it('is the whole conversation once a summary has the steps of the supervisor', async () => {
-    const summary = row('summary', 'compressedGroup', null);
-    const rows = [
-      summary,
-      row('goes on', 'assistant', 'supervisor', by('one')),
-      row('other', 'assistant', 'supervisor', by('two')),
-    ];
-    const whole = { messages: rows.map(({ id }) => ({ id })), wholeAt: expect.any(Number) };
-    const member = { groupToolMessageId: 'speak', operationId: 'two' };
-    expect(await memberMessages(async () => rows, state, member)).toMatchObject(whole);
-    expect(await heardFromGroup(async () => rows, state, 'speak')).toMatchObject(whole);
-
-    // An older summary changes nothing.
-    const later = [summary, ...start(), row('answer', 'assistant', 'supervisor', by('two'))];
-    const heard = await memberMessages(async () => later, state, member);
-    expect(heard).toEqual({ messages: [expect.objectContaining({ id: 'answer' })] });
-    expect(await heardFromGroup(async () => later, state, 'speak')).toBeUndefined();
   });
 });

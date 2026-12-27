@@ -47,7 +47,11 @@ const { database, model, startsFirst } = vi.hoisted(() => {
   return {
     database: { current: undefined as unknown },
     /** A smaller window makes a run summarize its history. */
-    model: { contextWindowTokens: undefined as number | undefined },
+    model: {
+      contextWindowTokens: undefined as number | undefined,
+      /** Has the smaller window by itself. Otherwise every model has it. */
+      id: undefined as string | undefined,
+    },
     /** Members start side by side, and are listed by who came first. */
     startsFirst: vi.fn(async (_agentId: string) => {}),
   };
@@ -61,7 +65,9 @@ vi.mock('@lobechat/model-runtime', async (importOriginal) => {
   return {
     ...actual,
     getModelPropertyWithFallback: async (...args: [string, never, string?]) =>
-      (args[1] === 'contextWindowTokens' && model.contextWindowTokens) ||
+      (args[1] === 'contextWindowTokens' &&
+        args[0] === (model.id ?? args[0]) &&
+        model.contextWindowTokens) ||
       actual.getModelPropertyWithFallback(...args),
   };
 });
@@ -203,7 +209,7 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
   });
   afterEach(() => {
     vi.restoreAllMocks();
-    model.contextWindowTokens = undefined;
+    model.contextWindowTokens = model.id = undefined;
   });
 
   interface Play extends Omit<Scenario, 'replies'> {
@@ -446,10 +452,21 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
         expect(continued.body).toContain(text);
     });
 
-    it('give the supervisor its own steps back after a broadcast', async () => {
+    it.each([
+      ['after a broadcast', {}],
+      ['after one of them summarized it', { window: 60_000 }],
+    ])('give the supervisor its own steps back %s', async (_, { window }: { window?: number }) => {
+      model.id = 'gpt-4o-mini';
+      const { prepare, send } = inGroup;
       await compare(
         () => ({
           ...inGroup,
+          prepare: async (db) => {
+            await prepare(db);
+            await db.update(agents).set({ model: 'gpt-4o-mini' }).where(eq(agents.id, alphaId));
+          },
+          send: { ...send, prompt: `question ${window ? words(30_000) : ''}` },
+          window,
           script: {
             ALPHA: [{ text: 'alpha says' }],
             BETA: [
@@ -473,7 +490,7 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
             ],
           },
         }),
-        { ALPHA: 1, BETA: 1, SUPERVISOR: 4 },
+        { ALPHA: 1, BETA: 1, SUPERVISOR: 4, ...(window && { summary: 1 }) },
       );
     });
   });
