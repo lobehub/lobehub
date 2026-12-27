@@ -224,6 +224,9 @@ describe('group members answering at the same time', () => {
       await runGroup({ long: ['a1'], shown });
 
       expect(summaryRequests).toHaveLength(1);
+      // Alpha summarizes its own first step, not the one Beta is still working on.
+      expect(summaryRequests[0]).toContain('alpha one');
+      expect(summaryRequests[0]).not.toContain('beta one');
       expect(requests.ALPHA).toEqual([
         ['Q1', 'S1'],
         ['Q1', 'S1', ...step('a1')],
@@ -246,6 +249,9 @@ describe('group members answering at the same time', () => {
       await runGroup({ long: ['a1', 'b1'], shown });
 
       expect(summaryRequests).toHaveLength(2);
+      // Alpha summarizes its own first step, not the one Beta is still working on.
+      expect(summaryRequests[0]).toContain('alpha one');
+      expect(summaryRequests[0]).not.toContain('beta one');
       expect(requests.ALPHA.slice(2)).toEqual([
         ['SUMMARY', 'S1', ...step('a2', 'a2b')],
         ['SUMMARY', 'S1', ...step('a2', 'a2b'), ...step('a3', 'a3b')],
