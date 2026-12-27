@@ -37,6 +37,7 @@ export const qwen4ChatModels: AIChatModelCard[] = [
     releasedAt: '2026-11-16',
     // Thinking is forced on for Max models newer than 3.8 (isThinkingForcedQwenModel), so no `none` level.
     settings: {
+      extendParams: ['preserveThinking'],
       reasoningEffort: { default: 'high', levels: ['low', 'high', 'xhigh'] },
     },
     type: 'chat',

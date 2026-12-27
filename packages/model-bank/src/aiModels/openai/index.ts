@@ -80,7 +80,7 @@ export const openaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-09-29',
     settings: {
-      extendParams: ['textVerbosity'],
+      extendParams: ['textVerbosity', 'preserveThinking'],
       reasoningEffort: { default: 'medium', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
       searchImpl: 'params',
     },
@@ -148,7 +148,7 @@ export const openaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-10-26',
     settings: {
-      extendParams: ['textVerbosity'],
+      extendParams: ['textVerbosity', 'preserveThinking'],
       reasoningEffort: {
         default: 'medium',
         levels: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
@@ -216,7 +216,7 @@ export const openaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-09-03',
     settings: {
-      extendParams: ['textVerbosity'],
+      extendParams: ['textVerbosity', 'preserveThinking'],
       reasoningEffort: { default: 'medium', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
       searchImpl: 'params',
     },
@@ -286,7 +286,7 @@ export const openaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-09-22',
     settings: {
-      extendParams: ['textVerbosity'],
+      extendParams: ['textVerbosity', 'preserveThinking'],
       reasoningEffort: {
         default: 'medium',
         levels: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
@@ -356,7 +356,7 @@ export const openaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-09-22',
     settings: {
-      extendParams: ['textVerbosity'],
+      extendParams: ['textVerbosity', 'preserveThinking'],
       reasoningEffort: {
         default: 'medium',
         levels: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
@@ -452,7 +452,7 @@ export const openaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-07-09',
     settings: {
-      extendParams: ['reasoningMode', 'textVerbosity'],
+      extendParams: ['reasoningMode', 'textVerbosity', 'preserveThinking'],
       reasoningEffort: {
         default: 'medium',
         levels: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
@@ -522,7 +522,7 @@ export const openaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-07-09',
     settings: {
-      extendParams: ['reasoningMode', 'textVerbosity'],
+      extendParams: ['reasoningMode', 'textVerbosity', 'preserveThinking'],
       reasoningEffort: {
         default: 'medium',
         levels: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
@@ -592,7 +592,7 @@ export const openaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-07-09',
     settings: {
-      extendParams: ['reasoningMode', 'textVerbosity'],
+      extendParams: ['reasoningMode', 'textVerbosity', 'preserveThinking'],
       reasoningEffort: {
         default: 'medium',
         levels: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
@@ -652,7 +652,7 @@ export const openaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-04-23',
     settings: {
-      extendParams: ['textVerbosity'],
+      extendParams: ['textVerbosity', 'preserveThinking'],
       reasoningEffort: { levels: ['none', 'low', 'medium', 'high', 'xhigh'] },
       searchImpl: 'params',
     },
@@ -700,7 +700,7 @@ export const openaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-04-23',
     settings: {
-      extendParams: ['textVerbosity'],
+      extendParams: ['textVerbosity', 'preserveThinking'],
       reasoningEffort: { levels: ['medium', 'high', 'xhigh'] },
       searchImpl: 'params',
     },
@@ -757,7 +757,7 @@ export const openaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-03-05',
     settings: {
-      extendParams: ['textVerbosity'],
+      extendParams: ['textVerbosity', 'preserveThinking'],
       reasoningEffort: { levels: ['none', 'low', 'medium', 'high', 'xhigh'] },
       searchImpl: 'params',
     },
@@ -804,7 +804,7 @@ export const openaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-03-05',
     settings: {
-      extendParams: ['textVerbosity'],
+      extendParams: ['textVerbosity', 'preserveThinking'],
       reasoningEffort: { levels: ['medium', 'high', 'xhigh'] },
       searchImpl: 'params',
     },
@@ -837,7 +837,7 @@ export const openaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-03-18',
     settings: {
-      extendParams: ['textVerbosity'],
+      extendParams: ['textVerbosity', 'preserveThinking'],
       reasoningEffort: { levels: ['none', 'low', 'medium', 'high', 'xhigh'] },
       searchImpl: 'params',
     },
@@ -870,7 +870,7 @@ export const openaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-03-18',
     settings: {
-      extendParams: ['textVerbosity'],
+      extendParams: ['textVerbosity', 'preserveThinking'],
       reasoningEffort: { levels: ['none', 'low', 'medium', 'high', 'xhigh'] },
       searchImpl: 'params',
     },
@@ -927,6 +927,7 @@ export const openaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-02-05',
     settings: {
+      extendParams: ['preserveThinking'],
       reasoningEffort: { levels: ['low', 'medium', 'high', 'xhigh'] },
       searchImpl: 'params',
     },
@@ -959,7 +960,7 @@ export const openaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2025-12-11',
     settings: {
-      extendParams: ['textVerbosity'],
+      extendParams: ['textVerbosity', 'preserveThinking'],
       reasoningEffort: { levels: ['none', 'low', 'medium', 'high', 'xhigh'] },
       searchImpl: 'params',
     },
@@ -989,6 +990,7 @@ export const openaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2025-12-11',
     settings: {
+      extendParams: ['preserveThinking'],
       reasoningEffort: { levels: ['medium', 'high', 'xhigh'] },
       searchImpl: 'params',
     },
@@ -1074,7 +1076,7 @@ export const openaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2025-10-06',
     settings: {
-      extendParams: ['textVerbosity'],
+      extendParams: ['textVerbosity', 'preserveThinking'],
       searchImpl: 'params',
     },
     type: 'chat',
@@ -1139,7 +1141,7 @@ export const openaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2025-08-07',
     settings: {
-      extendParams: ['textVerbosity'],
+      extendParams: ['textVerbosity', 'preserveThinking'],
       reasoningEffort: { levels: ['minimal', 'low', 'medium', 'high'] },
       searchImpl: 'params',
     },

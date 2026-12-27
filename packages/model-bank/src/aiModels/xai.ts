@@ -58,6 +58,7 @@ const xaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-09-21',
     settings: {
+      extendParams: ['preserveThinking'],
       reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high', 'xhigh'] },
       searchImpl: 'params',
     },
@@ -122,6 +123,7 @@ const xaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-08-12',
     settings: {
+      extendParams: ['preserveThinking'],
       reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high', 'xhigh'] },
       searchImpl: 'params',
     },
@@ -187,6 +189,7 @@ const xaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-07-08',
     settings: {
+      extendParams: ['preserveThinking'],
       reasoningEffort: { levels: ['low', 'medium', 'high'] },
       searchImpl: 'params',
     },
@@ -248,6 +251,7 @@ const xaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-05-01',
     settings: {
+      extendParams: ['preserveThinking'],
       reasoningEffort: { levels: ['none', 'low', 'medium', 'high'] },
       searchImpl: 'params',
     },
@@ -352,6 +356,7 @@ const xaiChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-03-09',
     settings: {
+      extendParams: ['preserveThinking'],
       searchImpl: 'params',
     },
     type: 'chat',
