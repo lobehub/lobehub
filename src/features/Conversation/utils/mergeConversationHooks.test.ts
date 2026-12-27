@@ -50,6 +50,21 @@ describe('mergeConversationHooks', () => {
     expect(order).toEqual(['a', 'b']);
   });
 
+  it('does not hold back a settled handler until a slow one before it finishes', async () => {
+    let finishSlow!: () => void;
+    const slow = vi.fn(() => new Promise<void>((resolve) => (finishSlow = resolve)));
+    const next = vi.fn();
+
+    const settled = mergeConversationHooks(
+      { onAssistantTurnSettled: slow },
+      { onAssistantTurnSettled: next },
+    ).onAssistantTurnSettled?.('msg-1', { reason: 'completed' });
+
+    expect(next).toHaveBeenCalledTimes(1);
+    finishSlow();
+    await settled;
+  });
+
   it('short-circuits onBeforeSendMessage chain on first false', async () => {
     const first = vi.fn(async () => undefined);
     const second = vi.fn(async () => false);

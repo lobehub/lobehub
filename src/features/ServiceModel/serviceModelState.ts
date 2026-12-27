@@ -26,6 +26,7 @@ const ENABLED_FLAG_SLOTS = new Set<UserServiceModelConfigKey>([
   'channelRouting',
   'followUpAction',
   'inputCompletion',
+  'nextMessageSuggestion',
   'promptRewrite',
   'topicAutoSummary',
 ]);
