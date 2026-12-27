@@ -1370,6 +1370,38 @@ describe('HeterogeneousAgentCtr', () => {
       expect(dshPromptMock).toHaveBeenCalledWith('follow project rules\n\nnext turn');
     });
 
+    it('reports a lost dsh session as recoverable so the client starts a new one', async () => {
+      const send = vi.fn();
+      mockGetAllWindows.mockReturnValue([{ isDestroyed: () => false, webContents: { send } }]);
+      dshPromptMock.mockImplementationOnce(async function* () {
+        yield { data: {}, operationId: 'op-dsh', stepIndex: 0, timestamp: 0, type: 'error' };
+        throw new AcpRpcResponseError('session/resume', {
+          code: -32_602,
+          message: 'Invalid params: session is not resumable: dsh-prev',
+        });
+      });
+      const ctr = new HeterogeneousAgentCtr(createAgentAppOptions(appStoragePath) as any);
+      const { sessionId } = await ctr.startSession({
+        agentType: 'deepseek-harness',
+        command: '',
+        cwd: '/workspace',
+        resumeSessionId: 'dsh-prev',
+      });
+
+      await expect(
+        ctr.sendPrompt({ operationId: 'op-dsh', prompt: 'next turn', sessionId }),
+      ).rejects.toThrow(/new conversation will start/);
+
+      expect(send).toHaveBeenCalledWith('heteroAgentSessionError', {
+        error: expect.objectContaining({
+          agentType: 'deepseek-harness',
+          code: 'resume_thread_not_found',
+          resumeSessionId: 'dsh-prev',
+        }),
+        sessionId,
+      });
+    });
+
     it('records the harness session id so the next turn resumes it', async () => {
       mockGetAllWindows.mockReturnValue([]);
       dshSpawnMock.mockImplementationOnce((options: { onSessionId: (id: string) => void }) => ({

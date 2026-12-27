@@ -39,6 +39,7 @@ import {
   isCursorAcpSessionNotFoundError,
   isDevinAcpSessionNotFoundError,
   isDroidAcpSessionNotFoundError,
+  isDshAcpSessionNotFoundError,
   TraeAcpSession,
 } from '@lobechat/heterogeneous-agents/spawn';
 import type {
@@ -281,6 +282,20 @@ export const getAcpResumeError = (
       },
       message:
         'The saved Cursor session cannot be loaded through ACP, so a new conversation will start.',
+      resumeSessionId: session.resumeSessionId,
+      stderr: error.message,
+      workingDirectory: session.cwd,
+    };
+  }
+
+  if (session.agentType === 'deepseek-harness' && isDshAcpSessionNotFoundError(error)) {
+    return {
+      agentType: 'deepseek-harness',
+      code: HeterogeneousAgentSessionErrorCode.ResumeThreadNotFound,
+      command: session.command,
+      details: { code: error.rpcError.code, message: error.rpcError.message },
+      message:
+        'The saved DeepSeek Harness session could not be found, so a new conversation will start.',
       resumeSessionId: session.resumeSessionId,
       stderr: error.message,
       workingDirectory: session.cwd,

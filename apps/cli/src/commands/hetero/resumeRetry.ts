@@ -46,6 +46,7 @@ const STRUCTURED_MISSING_SESSION_AGENTS = new Set([
   'copilot',
   'cursor',
   'cursor-acp',
+  'deepseek-harness',
   'devin',
   'droid',
   'droid-acp',
@@ -53,6 +54,17 @@ const STRUCTURED_MISSING_SESSION_AGENTS = new Set([
 ]);
 
 const NON_LOAD_ACP_ERROR_PREFIX = /^ACP request failed \((?!session\/(?:load|resume)\))/i;
+
+/**
+ * Whether an event shows the agent already did something. A fresh attempt after
+ * that would replay work, so it rules out a retry without `--resume`.
+ */
+export const isAgentOutputEvent = (event: { type: string }): boolean =>
+  event.type === 'stream_chunk' ||
+  event.type.startsWith('tool_') ||
+  event.type === 'background_task' ||
+  event.type === 'agent_intervention_request' ||
+  event.type === 'caller_tool_request';
 
 export const shouldRetryWithoutResume = (
   agentType: string,
