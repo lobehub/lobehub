@@ -117,6 +117,8 @@ export interface SkillVersionOrigin {
   kind: 'agent' | 'editor' | 'fork' | 'import' | 'migration' | 'rollback' | 'system';
   /** The operation the write ran in, when one did. */
   operationId?: string;
+  /** What the write changed for the user, in plain words: the line the version history shows. */
+  summary?: string;
 }
 
 // ===== Parsed Skill =====

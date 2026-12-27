@@ -295,6 +295,7 @@ export class AgentSignalSelfReviewBriefService {
           bodyMarkdown: toolInput.bodyMarkdown,
           description: toolInput.description,
           origin: { agentId: brief.agentId ?? undefined, kind: 'system' },
+          summary: toolInput.summary,
           updateReason: 'Applied an approved self-review proposal.',
         });
 

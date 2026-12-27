@@ -17,7 +17,8 @@ export const isPreserveThinkingAlwaysOn = (model: string, provider: string): boo
   // independently of the user's visible-thinking preference.
   provider === ModelProvider.Meta;
 
-const isClaudeModel = (model: string) => /(?:^|[./])claude-/i.test(model.trim());
+/** Relays prefix the id freely (`aws-claude-…`), so any mention counts. */
+const isClaudeModel = (model: string) => /claude/i.test(model);
 
 export interface PreserveThinkingModelFacts {
   extendParams?: readonly string[] | null;
@@ -29,8 +30,9 @@ export interface PreserveThinkingModelFacts {
 
 /**
  * Whether the user chooses if earlier reasoning is sent back to this model. The
- * settings form and the request resolver share this rule, so the switch never
- * shows without an effect on the request, nor the other way round.
+ * settings form and the request resolver share this rule, so a request follows
+ * exactly the models that show the switch. What an upstream does with the
+ * reasoning is up to its runtime: some have no field for it and drop it.
  */
 export const isPreserveThinkingConfigurable = ({
   extendParams,

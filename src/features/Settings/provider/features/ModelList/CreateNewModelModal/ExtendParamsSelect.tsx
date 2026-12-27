@@ -356,7 +356,9 @@ const ExtendParamsSelect = memo<ExtendParamsSelectProps>(({ model, value, onChan
 
   const placeholder = String(t('providerModels.item.modelConfig.extendParams.placeholder'));
   const handleChange = (val: ExtendParamsType[]) => {
-    onChange?.(normalizeExtendParamsValue(val, definitionMap));
+    const picked = normalizeExtendParamsValue(val, definitionMap);
+    // Not picked here any more, but a model that declared it keeps its switch.
+    onChange?.(value?.includes('preserveThinking') ? [...picked, 'preserveThinking'] : picked);
   };
 
   return (

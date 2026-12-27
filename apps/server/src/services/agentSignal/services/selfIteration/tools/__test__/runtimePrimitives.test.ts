@@ -320,4 +320,45 @@ describe('createResourceRuntimePrimitives', () => {
     expect(result).toMatchObject({ skillId: 'skl_1', skillVersion: 4 });
     expect(result).not.toHaveProperty('historyId');
   });
+
+  it('publishes the summary of a skill write with its version', async () => {
+    const skillDocumentService = createSkillDocumentService({
+      readSkillTargetSnapshot: vi.fn().mockResolvedValue({
+        agentDocumentId: 'skl_1',
+        contentHash: 'sha256:before',
+        documentId: 'skl_1',
+        managed: true,
+        writable: true,
+      }),
+    });
+    const service = createResourceRuntimePrimitives({
+      agentId: 'agent_1',
+      db: {} as LobeChatDatabase,
+      memoryReason: (count) => `reason ${count}`,
+      skillDocumentService,
+      userId: 'user_1',
+    }) as unknown as TestResourceRuntime;
+
+    await service.createSkillIfAbsent({
+      bodyMarkdown: 'Use concise support steps.',
+      idempotencyKey: 'skill_create_1',
+      name: 'support-skill',
+      summary: '按固定步骤回复客服问题。',
+      userId: 'user_1',
+    });
+    await service.replaceSkillContentCAS({
+      bodyMarkdown: 'Updated',
+      idempotencyKey: 'skill_replace_1',
+      skillDocumentId: 'skl_1',
+      summary: '退款问题会先核对订单，再给答复。',
+      userId: 'user_1',
+    });
+
+    expect(skillDocumentService.createSkill).toHaveBeenCalledWith(
+      expect.objectContaining({ summary: '按固定步骤回复客服问题。' }),
+    );
+    expect(skillDocumentService.replaceSkillIndex).toHaveBeenCalledWith(
+      expect.objectContaining({ summary: '退款问题会先核对订单，再给答复。' }),
+    );
+  });
 });
