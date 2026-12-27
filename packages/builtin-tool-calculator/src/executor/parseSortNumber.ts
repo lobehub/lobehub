@@ -7,7 +7,10 @@
  * Common grouping separators are normalized before parsing.
  */
 export function parseSortNumber(num: number | string): number {
-  if (typeof num === 'number') return num;
+  if (typeof num === 'number') {
+    if (Number.isNaN(num)) throw new Error(`Invalid number: ${num}`);
+    return num;
+  }
 
   const text = num.trim();
   let normalized = text;
@@ -20,7 +23,7 @@ export function parseSortNumber(num: number | string): number {
     normalized = text.replace(/[ _]/g, '');
   }
 
-  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(normalized)) {
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(normalized)) {
     throw new Error(`Invalid number: ${num}`);
   }
   const parsed = Number(normalized);
