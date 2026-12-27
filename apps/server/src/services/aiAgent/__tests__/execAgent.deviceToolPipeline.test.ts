@@ -274,7 +274,7 @@ describe('AiAgentService.execAgent - device tool pipeline ()', () => {
     mockQueryDeviceList.mockResolvedValue([
       { deviceId: 'dev-1', hostname: 'Mac', online: true, platform: 'darwin' },
     ]);
-    mockQueryDeviceSystemInfo.mockResolvedValue({ supportedTools: [AuvManifest.identifier] });
+    mockQueryDeviceSystemInfo.mockResolvedValue({ supportedTools: ['lobe-computer-use'] });
     mockGetAgentConfig.mockResolvedValue(
       createBaseAgentConfig({
         agencyConfig: { executionTarget: 'local' },
@@ -291,7 +291,7 @@ describe('AiAgentService.execAgent - device tool pipeline ()', () => {
   it.each([
     { discoverable: false, supportedTools: undefined },
     { discoverable: false, supportedTools: [] },
-    { discoverable: true, supportedTools: [AuvManifest.identifier] },
+    { discoverable: true, supportedTools: ['lobe-computer-use'] },
   ])(
     'gates default Computer Use discovery on reported support $supportedTools',
     async ({ discoverable, supportedTools }) => {
@@ -310,23 +310,26 @@ describe('AiAgentService.execAgent - device tool pipeline ()', () => {
     },
   );
 
-  it('keeps explicitly disabled Computer Use out even on a supporting device', async () => {
-    const { deviceGateway } = await import('@/server/services/deviceGateway');
-    vi.spyOn(deviceGateway, 'isConfigured', 'get').mockReturnValue(true);
-    mockQueryDeviceList.mockResolvedValue([
-      { deviceId: 'dev-1', hostname: 'Mac', online: true, platform: 'darwin' },
-    ]);
-    mockQueryDeviceSystemInfo.mockResolvedValue({ supportedTools: [AuvManifest.identifier] });
-    mockGetAgentConfig.mockResolvedValue(
-      createBaseAgentConfig({
-        agencyConfig: { executionTarget: 'local' },
-        plugins: [{ identifier: AuvManifest.identifier, mode: 'disabled' }],
-      }),
-    );
-    await service.execAgent({ agentId: 'agent-1', prompt: 'Hello', deviceId: 'dev-1' });
-    const map = mockCreateOperation.mock.calls[0][0].toolSet.manifestMap;
-    expect(map[AuvManifest.identifier]).toBeUndefined();
-  });
+  it.each([AuvManifest.identifier, 'lobe-computer-use'])(
+    'keeps Computer Use disabled as %s out even on a supporting device',
+    async (savedId) => {
+      const { deviceGateway } = await import('@/server/services/deviceGateway');
+      vi.spyOn(deviceGateway, 'isConfigured', 'get').mockReturnValue(true);
+      mockQueryDeviceList.mockResolvedValue([
+        { deviceId: 'dev-1', hostname: 'Mac', online: true, platform: 'darwin' },
+      ]);
+      mockQueryDeviceSystemInfo.mockResolvedValue({ supportedTools: ['lobe-computer-use'] });
+      mockGetAgentConfig.mockResolvedValue(
+        createBaseAgentConfig({
+          agencyConfig: { executionTarget: 'local' },
+          plugins: [{ identifier: savedId, mode: 'disabled' }],
+        }),
+      );
+      await service.execAgent({ agentId: 'agent-1', prompt: 'Hello', deviceId: 'dev-1' });
+      const map = mockCreateOperation.mock.calls[0][0].toolSet.manifestMap;
+      expect(map[AuvManifest.identifier]).toBeUndefined();
+    },
+  );
 
   describe('deviceContext forwarded to createServerAgentToolsEngine', () => {
     it('should pass deviceContext when gateway is configured', async () => {

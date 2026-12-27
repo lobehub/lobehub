@@ -29,7 +29,7 @@ export const remoteViewerFilePrompt =
 
 /**
  * Computer Use for an external agent is a CLI in its own shell (AUV), not a
- * tool LobeHub mounts. The `lobe-computer-use` builtin needs per-call approval,
+ * tool LobeHub mounts. The `builtin-computer-use` builtin needs per-call approval,
  * which the `lobehub_search` / `lobehub_exec` bridge cannot show, so it is not
  * offered there; and Claude Code's own instructions say computer use comes from
  * `mcp__computer-use__*` tools, so without this rule it concluded it had none

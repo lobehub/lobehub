@@ -5,6 +5,7 @@ import {
   withAuvCommandHint,
 } from '@lobechat/builtin-tool-auv';
 import { BRANDING_NAME } from '@lobechat/business-const';
+import { COMPUTER_USE_IDENTIFIER } from '@lobechat/device-control/computer-use';
 import type { DeviceClient } from '@lobechat/types';
 
 import { deviceGateway } from '@/server/services/deviceGateway';
@@ -72,11 +73,11 @@ export const auvRuntime: ServerRuntimeRegistration = {
        * Triggering workflow:
        *
        * `BuiltinToolsExecutor.execute`
-       *   -> `lobe-computer-use/runCommand`
+       *   -> `builtin-computer-use/runCommand`
        *     -> {@link deviceGateway.executeToolCall}
        *
        * Upstream:
-       * - Server-side builtin tool execution for `lobe-computer-use/runCommand`
+       * - Server-side builtin tool execution for `builtin-computer-use/runCommand`
        *
        * Downstream:
        * - {@link deviceGateway.readDeviceSystemInfo}, per client kind
@@ -100,7 +101,7 @@ export const auvRuntime: ServerRuntimeRegistration = {
               {
                 apiName: AuvApiName.runCommand,
                 arguments: JSON.stringify(params ?? {}),
-                identifier: AuvIdentifier,
+                identifier: COMPUTER_USE_IDENTIFIER,
               },
               context.executionTimeoutMs,
             ),
@@ -123,11 +124,11 @@ export const auvRuntime: ServerRuntimeRegistration = {
 
         // The desktop app comes first: it owns its daemon and the OS permissions.
         const desktop = await readFrom('desktop');
-        if (desktop.ok && desktop.systemInfo.supportedTools?.includes(AuvIdentifier)) {
+        if (desktop.ok && desktop.systemInfo.supportedTools?.includes(COMPUTER_USE_IDENTIFIER)) {
           return dispatch(['desktop']);
         }
         const cli = await readFrom('cli');
-        if (cli.ok && cli.systemInfo.supportedTools?.includes(AuvIdentifier)) {
+        if (cli.ok && cli.systemInfo.supportedTools?.includes(COMPUTER_USE_IDENTIFIER)) {
           return dispatch(['cli']);
         }
 
