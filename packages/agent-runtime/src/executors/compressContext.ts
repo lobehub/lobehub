@@ -279,6 +279,7 @@ export const compressContext =
     );
 
     let createdGroupId: string | undefined;
+    const startedAt = Date.now();
 
     try {
       const visibleIds = new Set(contextReplayMessageIds(messages));
@@ -526,8 +527,12 @@ export const compressContext =
         if (cost) newState.cost = cost;
       }
 
+      const durationMs = Date.now() - startedAt;
+      newState.usage = UsageCounter.accumulateCompression(newState.usage, durationMs);
+
       events.push({
         ...(payload.cache && { cache: payload.cache }),
+        durationMs,
         ...(fallbackFrom.length > 0 && { fallbackFrom }),
         groupId: compressionResult.messageGroupId,
         model: summaryAttempt.model,
@@ -600,7 +605,9 @@ export const compressContext =
         state.host?.hooks,
       );
 
-      events.push({ error, type: 'compression_error' });
+      const durationMs = Date.now() - startedAt;
+      newState.usage = UsageCounter.accumulateCompression(newState.usage, durationMs);
+      events.push({ durationMs, error, type: 'compression_error' });
 
       return skippedResult(instructionParentId);
     }

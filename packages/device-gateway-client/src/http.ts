@@ -57,6 +57,12 @@ export interface DeviceStatusResult {
 /** Result envelope returned by a tunneled device tool call. */
 export interface DeviceToolCallResult {
   content: string;
+  /**
+   * Wall time the tool took on the device, by the device's own clock (its
+   * `executionTimeMs`). Absent when the device is too old to report it or the
+   * call never reached one.
+   */
+  deviceExecutionTime?: number;
   error?: string;
   /** Structured availability context for callers that can choose whether to retry. */
   errorData?: DeviceUnavailableErrorData;
@@ -306,6 +312,9 @@ export class GatewayHttpClient {
       // against a device with no browser handler and reading nothing back each
       // time. Every other failure path here puts the failure text in `content`.
       content: deviceContent || (typeof data.error === 'string' ? data.error : ''),
+      ...(typeof data.executionTimeMs === 'number' && {
+        deviceExecutionTime: data.executionTimeMs,
+      }),
       error: data.error,
       state: data.state,
       success: data.success ?? true,

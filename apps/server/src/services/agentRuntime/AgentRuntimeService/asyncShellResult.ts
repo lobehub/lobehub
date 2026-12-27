@@ -1,4 +1,4 @@
-import type { ToolRunResult } from '@lobechat/agent-runtime';
+import { toolResultMetadata, type ToolRunResult } from '@lobechat/agent-runtime';
 import {
   observeCommandOutput,
   settleShellBackgroundTask,
@@ -119,6 +119,8 @@ interface AsyncShellPluginState {
     operationId?: string;
     startedAt?: string;
     timeoutMs?: number;
+    /** Time the parking step had already waited (absent on rows parked before it was recorded). */
+    waitedMs?: number;
   };
   backgroundTask?: ShellBackgroundTask;
   status?: string;
@@ -173,6 +175,20 @@ const timeoutContent = (commandId?: string, timeoutMs?: number): string => {
     `Command did not finish within ${waited}${shell}. ` +
     'It may still be running on the device — use getCommandOutput to check on it, or killCommand to stop it.'
   );
+};
+
+/**
+ * How long the run waited for this command, dispatch to answer, as the server
+ * saw it: the same span `toolExecutionTimeMs` covers for a synchronous call.
+ * The device's own figure is only a floor, for a row that cannot tell.
+ */
+const parkedShellExecutionTime = (
+  asyncShell: NonNullable<AsyncShellPluginState['asyncShell']>,
+  deviceTimeMs = 0,
+): number => {
+  const parkedAt = Date.parse(asyncShell.startedAt ?? '');
+  const parkedMs = Number.isNaN(parkedAt) ? 0 : Math.max(0, Date.now() - parkedAt);
+  return Math.max(parkedMs + (asyncShell.waitedMs ?? 0), deviceTimeMs);
 };
 
 /** What the model sees when the command produced no text of its own. */
@@ -321,7 +337,7 @@ export async function completeDeferredShell(
       (timedOut
         ? { message: 'Command did not finish within its wait window.', type: 'timeout' }
         : undefined),
-    executionTime: result.executionTimeMs,
+    executionTime: parkedShellExecutionTime(pluginState.asyncShell, result.executionTimeMs),
     state: {
       // The device's own command state (stdout/stderr/output files) is what the
       // tool card renders; the park's bookkeeping and the outcome win over it.
@@ -374,6 +390,7 @@ export async function completeDeferredShell(
 
   const backfill = await deps.messageModel.updateToolMessage(plugin.id, {
     content: persistedContent,
+    metadata: toolResultMetadata(controlled.result),
     pluginError: controlled.result.error ?? null,
     pluginState: controlled.result.state,
     onlyIfEmpty: true,
