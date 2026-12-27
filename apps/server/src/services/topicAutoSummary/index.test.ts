@@ -2,6 +2,7 @@ import { StructuredOutputError } from '@lobechat/model-runtime';
 import OpenAI from 'openai';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as TopicSummaryModule from '@/database/models/topicSummary';
 import type { LobeChatDatabase } from '@/database/type';
 
 import { TopicAutoSummaryService } from './index';
@@ -32,12 +33,12 @@ vi.mock('@/database/models/topicAnalysis', () => ({
     snapshotTopicUsage = mocks.snapshotTopicUsage;
   },
 }));
-vi.mock('@/database/models/topicSummary', () => ({
+vi.mock('@/database/models/topicSummary', async (importOriginal) => ({
+  ...(await importOriginal<typeof TopicSummaryModule>()),
   TopicSummaryModel: class {
     markSummaryFailed = mocks.markSummaryFailed;
     updateSummaryIfCurrent = mocks.updateSummaryIfCurrent;
   },
-  topicSummaryEligibleMessage: undefined,
 }));
 vi.mock('@/database/models/user', () => ({
   UserModel: class {
@@ -61,7 +62,7 @@ const createDb = (
         content: 'What is next?',
         id: 'message-1',
         role: 'user',
-        updatedAt: new Date('2026-07-31T10:00:00Z'),
+        updatedAt: '2026-07-31T10:00:00.000000Z',
       },
     ],
   ],
@@ -219,7 +220,7 @@ describe('TopicAutoSummaryService', () => {
       expect(result).toEqual({ reason: 'provider-rejected', summarized: false });
       expect(mocks.markSummaryFailed).toHaveBeenCalledWith({
         lastMessageId: 'message-1',
-        lastMessageUpdatedAt: new Date('2026-07-31T10:00:00Z'),
+        lastMessageUpdatedAt: '2026-07-31T10:00:00.000000Z',
         reason: errorType,
         topicId: 'topic-1',
       });
@@ -265,7 +266,7 @@ describe('TopicAutoSummaryService', () => {
       expect(result).toEqual({ reason: 'provider-rejected', summarized: false });
       expect(mocks.markSummaryFailed).toHaveBeenCalledWith({
         lastMessageId: 'message-1',
-        lastMessageUpdatedAt: new Date('2026-07-31T10:00:00Z'),
+        lastMessageUpdatedAt: '2026-07-31T10:00:00.000000Z',
         reason,
         topicId: 'topic-1',
       });
@@ -455,7 +456,7 @@ describe('TopicAutoSummaryService', () => {
       );
       expect(mocks.saveTopicAnalysis).toHaveBeenCalledWith({
         lastMessageId: 'message-1',
-        lastMessageUpdatedAt: new Date('2026-07-31T10:00:00Z'),
+        lastMessageUpdatedAt: '2026-07-31T10:00:00.000000Z',
         result: analysis,
         topicId: 'topic-1',
         usage,
