@@ -14,6 +14,9 @@ interface ComposioAuthItemProps {
 const ComposioAuthItem = memo<ComposioAuthItemProps>(({ server }) => {
   const { t } = useTranslation('auth');
   const [isRevoking, setIsRevoking] = useState(false);
+  // The tag hides itself when its close button is clicked, which only asks to
+  // confirm here: a new one takes its place until the connection is gone
+  const [closeClicks, setCloseClicks] = useState(0);
 
   const removeComposioConnection = useToolStore((s) => s.removeComposioConnection);
 
@@ -67,7 +70,14 @@ const ComposioAuthItem = memo<ComposioAuthItemProps>(({ server }) => {
   };
 
   return (
-    <Tag closable={canRevoke} onClose={handleRevoke}>
+    <Tag
+      closable={canRevoke}
+      key={closeClicks}
+      onClose={() => {
+        setCloseClicks((count) => count + 1);
+        handleRevoke();
+      }}
+    >
       <Flexbox horizontal align="center" gap={4} style={{ opacity: isRevoking ? 0.5 : 1 }}>
         {renderIcon()}
         {serverType?.label || server.label}
