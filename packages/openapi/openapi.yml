@@ -9038,6 +9038,8 @@ components:
           properties:
             enableResponseApi:
               type: boolean
+            sendImagesAsBase64:
+              type: boolean
           additionalProperties: false
         fetchOnClient:
           type:
@@ -64733,6 +64735,10 @@ paths:
                     enableResponseApi:
                       description: "OpenAI-compatible providers: call the Responses API instead of
                         Chat Completions."
+                      type: boolean
+                    sendImagesAsBase64:
+                      description: "Claude-format requests: send images inline as base64 instead of as
+                        URLs the provider downloads."
                       type: boolean
                   additionalProperties: false
                 fetchOnClient:
