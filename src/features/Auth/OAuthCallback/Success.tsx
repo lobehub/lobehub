@@ -7,7 +7,6 @@ import { useSearchParams } from 'react-router';
 
 import { ICON_DISPLAY_SIZE } from '@/const/iconSize';
 import {
-  LOBEHUB_SKILL_ACCOUNT_FAILURE_MESSAGE,
   LOBEHUB_SKILL_ACCOUNT_SUCCESS_MESSAGE,
   LOBEHUB_SKILL_AUTH_SUCCESS_MESSAGE,
 } from '@/const/skillConnection';
@@ -26,19 +25,20 @@ const SuccessPage = memo(() => {
     // Check if this is a LobeHub Skill OAuth callback
     const provider = searchParams.get('provider');
 
+    const isAccountFlow = searchParams.get('flow') === 'account';
+
+    // The failure page says so itself
+    if (failed && isAccountFlow) return;
+
     if (provider && window.opener) {
-      const accountMessage = failed
-        ? LOBEHUB_SKILL_ACCOUNT_FAILURE_MESSAGE
-        : LOBEHUB_SKILL_ACCOUNT_SUCCESS_MESSAGE;
       // Notify parent window that the OAuth ended; a first connection reads the
       // provider's status then, whichever way it went
       window.opener.postMessage(
         {
           provider,
-          type:
-            searchParams.get('flow') === 'account'
-              ? accountMessage
-              : LOBEHUB_SKILL_AUTH_SUCCESS_MESSAGE,
+          type: isAccountFlow
+            ? LOBEHUB_SKILL_ACCOUNT_SUCCESS_MESSAGE
+            : LOBEHUB_SKILL_AUTH_SUCCESS_MESSAGE,
         },
         window.location.origin,
       );
