@@ -814,7 +814,7 @@ export interface AgentState {
     pendingCallIds?: string[];
     /**
      * Results that carried something new so far: a call's first result, or one
-     * that differs from that call's previous result. A repeat is only stale
+     * that differs from every earlier result of that call. A repeat is only stale
      * when this has not moved since the call last ran.
      */
     novelResults?: number;
@@ -826,11 +826,12 @@ export interface AgentState {
      * between two reads (which resets `counts` every turn) is still caught.
      * `resultKey` identifies the result (its tool message id, else the call
      * id): a repeat only counts while that result is still in `messages`, not
-     * after compression folded it.
+     * after compression folded it. `seen` holds the hashes of its different
+     * results once there is more than one.
      */
     staleResults?: Record<
       string,
-      { hash: string; novel: number; resultKey?: string; stale: number }
+      { hash: string; novel: number; resultKey?: string; seen?: string[]; stale: number }
     >;
     /**
      * Set on the turn the guard cut short. The run still lands in `status:
