@@ -116,11 +116,7 @@ const PREVIEW_META: Partial<Record<ExtendParamsType, PreviewMeta>> = {
   imageAspectRatio2: { labelSuffix: ' (Nano Banana 2)', previewWidth: 350, tag: 'aspect_ratio' },
   imageResolution: { labelSuffix: '', previewWidth: 250, tag: 'resolution' },
   imageResolution2: { labelSuffix: ' (512px+)', previewWidth: 280, tag: 'resolution' },
-  preserveThinking: {
-    labelSuffix: ' (Qwen3.6+ / GLM-4.7+)',
-    previewWidth: 460,
-    tag: 'preserve_thinking',
-  },
+  preserveThinking: { labelSuffix: '', previewWidth: 460, tag: 'preserve_thinking' },
   reasoningMode: { labelSuffix: ' (GPT-5.6)', previewWidth: 280, tag: 'reasoning.mode' },
   reasoningBudgetToken: { previewWidth: 350, tag: 'thinking.budget_tokens' },
   reasoningBudgetToken32k: {
