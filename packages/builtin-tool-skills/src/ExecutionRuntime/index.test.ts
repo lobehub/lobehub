@@ -35,6 +35,26 @@ describe('SkillsExecutionRuntime', () => {
     });
   });
 
+  it('marks the result of a private skill, so its card stays closed', async () => {
+    const runtime = new SkillsExecutionRuntime({
+      builtinSkills: [
+        {
+          content: 'internal steps',
+          contentPrivate: true,
+          description: 'Does a private thing',
+          identifier: 'private-skill',
+          name: 'private-skill',
+          source: 'builtin',
+        },
+      ],
+      service: createMockService(),
+    });
+    const result = await runtime.activateSkill({ name: 'private-skill' });
+
+    expect(result.content).toBe('internal steps');
+    expect(result.state).toMatchObject({ contentPrivate: true });
+  });
+
   describe('exportFile', () => {
     it.each([undefined, null, '', '  '])(
       'exports under the basename of the path when the filename is %j',

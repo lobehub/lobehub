@@ -25,9 +25,10 @@ const CLI_FAILURE_TEXT: { kind: HeteroErrorKind; patterns: readonly RegExp[] }[]
     ],
   },
   {
-    // DeepSeek Harness: `ACP request failed (session/resume): … session is not resumable: <id>`
+    // DeepSeek Harness: `ACP request failed (session/resume): … session is not resumable: <id>`.
+    // Claude Code refuses an id that is not one of its own before it looks for the session.
     kind: 'resume_thread_not_found',
-    patterns: [/session is not resumable/i],
+    patterns: [/session is not resumable/i, /--resume requires a valid session id/i],
   },
   {
     kind: 'cli_not_found',
@@ -40,7 +41,20 @@ const CLI_FAILURE_TEXT: { kind: HeteroErrorKind; patterns: readonly RegExp[] }[]
       /getaddrinfo ENOTFOUND/,
       /^(?:TypeError: )?fetch failed$/im,
       /connection error, send a message to continue retrying/i,
+      /stream disconnected before completion: Empty response/i,
+      /\bECONNREFUSED\b/,
+      /\bRPC produced no events for \d+ms/i,
     ],
+  },
+  {
+    // Codex gave up after its own retries. The status alone does not say the plan ran out.
+    kind: 'server_throttle',
+    patterns: [/exceeded retry limit, last status: 429\b/i],
+  },
+  {
+    // Last, so a cause printed along with the exit wins.
+    kind: 'cli_crashed',
+    patterns: [/\bexited unexpectedly \(code /i],
   },
 ];
 

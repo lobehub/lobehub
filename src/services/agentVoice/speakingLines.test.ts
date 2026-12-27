@@ -9,7 +9,7 @@ import {
   SPEAKING_LINES_MAX_PICKED,
   toSpeakingLines,
   writeSpeakingLines,
-} from './composeStyle';
+} from './speakingLines';
 
 vi.mock('@/services/aiChat', () => ({ aiChatService: { generateJSON: vi.fn() } }));
 

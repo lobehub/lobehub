@@ -299,6 +299,15 @@ export class FileService {
     return isExist && !!url?.startsWith(keyPrefix) && (await this.isStoredFileAvailable(url));
   }
 
+  /**
+   * The contents among `fileHashes` recorded under `keyPrefix`, in one query. Unlike
+   * {@link isContentStored} it does not ask storage about each object, so use it for
+   * contents something already references.
+   */
+  public async findContentsRecorded(fileHashes: string[], keyPrefix: string): Promise<Set<string>> {
+    return this.fileModel.findHashesStoredUnder(fileHashes, keyPrefix);
+  }
+
   private async isStoredFileAvailable(url: string): Promise<boolean> {
     try {
       await this.getFileMetadata(url);

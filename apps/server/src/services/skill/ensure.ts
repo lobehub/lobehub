@@ -13,6 +13,7 @@ import pMap from 'p-map';
 import { z } from 'zod';
 
 import { AgentSkillModel } from '@/database/models/agentSkill';
+import { loadBusinessConnectorSkills } from '@/server/services/businessConnectorSkills';
 import { MarketService } from '@/server/services/market';
 
 import { SkillImportError } from './errors';
@@ -106,8 +107,18 @@ const findAfterFailedImport = async (
 export const ensureMarketSkills = async (
   identifiers: string[],
   { marketService, skillImporter, skillModel }: EnsureMarketSkillsDependencies,
-): Promise<EnsureMarketSkillResult[]> =>
-  pMap(
+): Promise<EnsureMarketSkillResult[]> => {
+  // An agent's switch for one of these is an entry in its plugins. Answering
+  // `notSkill` would make the client delete it, which turns the skill back on.
+  let businessIds: Promise<Set<string>> | undefined;
+  const isBusinessSkill = async (identifier: string) => {
+    businessIds ??= loadBusinessConnectorSkills().then(
+      (skills) => new Set(skills.map((skill) => skill.identifier)),
+    );
+    return (await businessIds).has(identifier);
+  };
+
+  return pMap(
     identifiers,
     async (identifier): Promise<EnsureMarketSkillResult> => {
       // Clients send the ids an agent saved, which may predate a tool's rename.
@@ -115,6 +126,7 @@ export const ensureMarketSkills = async (
         return { identifier, status: 'skipped' };
 
       try {
+        if (await isBusinessSkill(identifier)) return { identifier, status: 'skipped' };
         const existing = await skillModel.findByIdentifier(identifier);
         if (existing) {
           return existing.source === 'market'
@@ -168,6 +180,7 @@ export const ensureMarketSkills = async (
     },
     { concurrency: 4 },
   );
+};
 
 export interface EnsureAgentPluginMarketSkillsParams {
   db: LobeChatDatabase;

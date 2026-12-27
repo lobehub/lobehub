@@ -588,7 +588,7 @@
   "settings.agentDeviceOnly": "仅设备",
   "settings.agentDeviceWorkingDirectory": "没有项目目录，将使用 Agent 原有的工作目录：{{path}}",
   "settings.agentDevices": "成员 Agent 的设备",
-  "settings.agentDevicesHint": "这些 Agent 会在自己的设备上运行，不参与上方的顺序。设备上没有项目目录时，使用 Agent 原有的工作目录；设备离线时，Claude Code、Codex 会改用云端沙箱，只能在设备上运行的 Agent 会停下并提示原因。",
+  "settings.agentDevicesHint": "这些 Agent 会在自己的设备上运行，不参与上方的顺序。设备上没有项目目录时，使用 Agent 原有的工作目录；设备离线时，Claude Code 会改用云端沙箱，只能在设备上运行的 Agent 会停下并提示原因。",
   "settings.cloudSandboxGroup": "云端沙箱",
   "settings.configureSandbox": "配置",
   "settings.createdAt": "创建于 {{date}}",

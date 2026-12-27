@@ -60,6 +60,8 @@ export enum RequestTrigger {
   MultimodalAnalysis = 'multimodal_analysis',
   /** Text-to-music generation from a music generation topic. */
   Music = 'music',
+  /** The user's predicted next message, shown in the empty input after a reply. */
+  NextMessageSuggestion = 'next_message_suggestion',
   Notify = 'notify',
   Onboarding = 'onboarding',
   Openapi = 'openapi',
@@ -308,6 +310,8 @@ export const AgentRuntimeErrorType = {
   ModelNotFound: 'ModelNotFound',
 
   PermissionDenied: 'PermissionDenied',
+  /** The provider or relay only serves certain client apps, such as official coding clients. */
+  UnsupportedClient: 'UnsupportedClient',
   ExceededContextWindow: 'ExceededContextWindow',
 
   InvalidProviderAPIKey: 'InvalidProviderAPIKey',

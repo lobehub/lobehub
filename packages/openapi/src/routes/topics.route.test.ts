@@ -248,6 +248,18 @@ describe('GET / without an agent filter', () => {
     });
   });
 
+  // Regression: a lone value reaches the schema as a string and answered 400.
+  it('takes a single trigger, repeated triggers or a comma-separated list', async () => {
+    const withoutCron = { ids: ['tpc_chat', 'tpc_group', TOPIC].sort(), total: 3 };
+    expect(await listOf('?excludeTriggers=cron')).toEqual(withoutCron);
+    expect(await listOf('?excludeTriggers=cron,eval')).toEqual(withoutCron);
+
+    const chatAndCron = { ids: ['tpc_chat', 'tpc_cron'], total: 2 };
+    expect(await listOf('?includeTriggers=chat')).toEqual({ ids: ['tpc_chat'], total: 1 });
+    expect(await listOf('?includeTriggers=chat,cron')).toEqual(chatAndCron);
+    expect(await listOf('?includeTriggers=chat&includeTriggers=cron')).toEqual(chatAndCron);
+  });
+
   it('answers only the named triggers under includeTriggers, never a Channel run', async () => {
     expect(await listOf('?includeTriggers=chat&includeTriggers=channel')).toEqual({
       ids: ['tpc_chat'],
@@ -286,7 +298,20 @@ describe('workspace topics the caller may not view', () => {
         userId: OTHER,
         workspaceId: WS,
       },
-      { id: SHARED, title: 'Shared', userId: OTHER, workspaceId: WS },
+      {
+        id: SHARED,
+        metadata: {
+          boundDeviceId: 'device-shared',
+          openedBy: {
+            agentId: 'agt_topic_route_private',
+            at: '2026-12-01T00:00:00Z',
+            topicId: HIDDEN,
+          },
+        },
+        title: 'Shared',
+        userId: OTHER,
+        workspaceId: WS,
+      },
     ]);
   });
 
@@ -302,6 +327,18 @@ describe('workspace topics the caller may not view', () => {
     const list = await json(await request('/', { workspaceId: WS }));
 
     expect(list.topics.map((topic: { id: string }) => topic.id)).toEqual([SHARED]);
+  });
+
+  it('never names an agent the caller cannot view in the metadata of a topic they can', async () => {
+    const metadata = {
+      boundDeviceId: 'device-shared',
+      openedBy: { at: '2026-12-01T00:00:00Z', topicId: HIDDEN },
+    };
+
+    const list = await json(await request('/', { workspaceId: WS }));
+    expect(list.topics[0].metadata).toEqual(metadata);
+    const topic = await json(await request(`/${SHARED}`, { workspaceId: WS }));
+    expect(topic.metadata).toEqual(metadata);
   });
 
   it('GET /?agentId does not count the topics of an agent the caller cannot view', async () => {

@@ -77,12 +77,17 @@ export interface ConnectorAccountFlowResult {
   outcome: 'created' | 'reauthorized' | 'matchedExisting';
 }
 
+/**
+ * Whether another account can be added: a Composio app, or an HTTP MCP server
+ * signed in to with OAuth, added by hand or installed from the marketplace.
+ */
 export const supportsMultipleConnectorAccounts = (
   connector: Pick<ConnectorWithTools, 'authKind' | 'mcpConnectionType' | 'metadata' | 'sourceType'>,
 ): boolean =>
   connector.authKind === 'oauth2' &&
   (!!connector.metadata?.composio ||
-    (connector.sourceType === 'custom' && connector.mcpConnectionType === 'http'));
+    ((connector.sourceType === 'custom' || connector.sourceType === 'marketplace') &&
+      connector.mcpConnectionType === 'http'));
 
 export const isConnectorLinkNameConflict = (error: unknown): boolean => {
   const candidate = error as {

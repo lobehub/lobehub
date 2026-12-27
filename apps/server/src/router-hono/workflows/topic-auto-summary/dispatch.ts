@@ -1,7 +1,9 @@
 import type { WorkflowContext } from '@upstash/workflow';
+import pMap from 'p-map';
 
-import { TopicSummaryModel } from '@/database/models/topicSummary';
+import { type TopicSummaryCandidate, TopicSummaryModel } from '@/database/models/topicSummary';
 import { getServerDB } from '@/database/server';
+import { TopicAutoSummaryService } from '@/server/services/topicAutoSummary';
 import { parseWorkflowDate, runStep } from '@/server/workflows/step';
 import {
   type DispatchTopicAutoSummaryPayload,
@@ -16,9 +18,34 @@ const MAX_IDLE_MINUTES = 7 * 24 * 60;
 const MAX_LOOKBACK_HOURS = 7 * 24;
 const HARD_MAX_TOPICS = 2000;
 const HARD_MAX_PAGE_SIZE = 200;
+const BUDGET_CHECK_CONCURRENCY = 10;
 
 const boundedInteger = (value: number | undefined, fallback: number, max: number) =>
   Math.min(Math.max(Math.floor(value ?? fallback), 1), max);
+
+type Payer = Pick<TopicSummaryCandidate, 'userId' | 'workspaceId'>;
+
+const payerKeyOf = ({ userId, workspaceId }: Payer) => `${userId}:${workspaceId ?? ''}`;
+
+/** Keys of the payers on this page with nothing left to spend, each checked once. */
+const findPayersWithoutBudget = async (candidates: Payer[]): Promise<string[]> => {
+  const db = await getServerDB();
+  const payers = new Map(candidates.map((candidate) => [payerKeyOf(candidate), candidate]));
+  const checked = await pMap(
+    payers,
+    async ([key, { userId, workspaceId }]) => {
+      const service = new TopicAutoSummaryService(db, userId, workspaceId ?? undefined);
+      // One payer's failed check must not stop the page; the execute step checks again.
+      const hasBudget = await service.hasBudget().catch((error) => {
+        console.error('[topic-auto-summary] budget check failed for %s:', key, error);
+        return true;
+      });
+      return hasBudget ? [] : [key];
+    },
+    { concurrency: BUDGET_CHECK_CONCURRENCY },
+  );
+  return checked.flat();
+};
 
 export const dispatchTopicAutoSummary = async (
   context: WorkflowContext<DispatchTopicAutoSummaryPayload>,
@@ -95,8 +122,19 @@ export const dispatchTopicAutoSummary = async (
 
   const candidates = await listCandidates(payload.cursor, Math.min(pageSize, remaining));
 
+  // A topic skipped here stays a candidate for later runs, so it must not count towards `maxTopics`:
+  // the oldest topics come first, and a backlog without budget would use up every run.
+  const withoutBudget = new Set(
+    candidates.length > 0
+      ? await runStep(context, 'topic-auto-summary:check-budget', () =>
+          findPayersWithoutBudget(candidates),
+        )
+      : [],
+  );
+  const scheduled = candidates.filter((candidate) => !withoutBudget.has(payerKeyOf(candidate)));
+
   await Promise.all(
-    candidates.map((candidate) =>
+    scheduled.map((candidate) =>
       runStep(context, `topic-auto-summary:schedule:${candidate.id}`, () =>
         TopicAutoSummaryWorkflow.triggerExecute({
           force: payload.force,
@@ -108,7 +146,7 @@ export const dispatchTopicAutoSummary = async (
     ),
   );
 
-  const nextProcessed = processed + candidates.length;
+  const nextProcessed = processed + scheduled.length;
   const last = candidates.at(-1);
   const hasNextPage =
     candidates.length === Math.min(pageSize, remaining) && nextProcessed < maxTopics;
@@ -125,7 +163,12 @@ export const dispatchTopicAutoSummary = async (
     );
   }
 
-  return { hasNextPage, processed: nextProcessed, scheduled: candidates.length };
+  return {
+    hasNextPage,
+    processed: nextProcessed,
+    scheduled: scheduled.length,
+    skippedWithoutBudget: candidates.length - scheduled.length,
+  };
 };
 
 export const dispatchTopicAutoSummaryOptions = {
