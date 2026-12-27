@@ -1,3 +1,4 @@
+import { isPreserveThinkingConfigurable } from '@lobechat/mecha/preserveThinking';
 import {
   ActionIcon,
   confirmModal,
@@ -120,7 +121,14 @@ const ModelItem = memo<ModelItemProps>(
 
     const canEditModel = modelEditable && canManageProvider;
     // Personal settings need no right to edit the model itself.
-    const hasPreferences = !!settings?.extendParams?.includes('preserveThinking');
+    const hasPreferences =
+      type === 'chat' &&
+      isPreserveThinkingConfigurable({
+        extendParams: settings?.extendParams,
+        model: id,
+        provider: activeAiProvider ?? '',
+        reasoning: abilities?.reasoning,
+      });
     const canConfigure = canEditModel || hasPreferences;
 
     const Actions =

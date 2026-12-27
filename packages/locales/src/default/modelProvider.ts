@@ -282,8 +282,6 @@ export default {
     'For Gemini 3 image generation models; controls resolution of generated images.',
   'providerModels.item.modelConfig.extendParams.options.imageResolution2.hint':
     'For Gemini 3.1 Flash Image models; controls resolution of generated images (supports 512px).',
-  'providerModels.item.modelConfig.extendParams.options.preserveThinking.hint':
-    'For Qwen3.6 Plus, GLM-5 and GLM-4.7; sends historical assistant reasoning back to model context (preserve_thinking / clear_thinking=false).',
   'providerModels.item.modelConfig.extendParams.options.reasoningBudgetToken.hint':
     'For Claude, Qwen3 and similar; controls token budget for reasoning.',
   'providerModels.item.modelConfig.extendParams.options.reasoningBudgetToken32k.hint':
@@ -322,7 +320,7 @@ export default {
   'providerModels.item.modelConfig.imageOutput.title': 'Supports image generation',
   'providerModels.item.modelConfig.modalTitle': 'Custom model configuration',
   'providerModels.item.modelConfig.preserveThinking.extra':
-    'Send earlier reasoning back to the model as context. May use more tokens. Applies to all your agents and topics that use this model.',
+    'Send earlier reasoning back to the model as context, if its API accepts it. May use more tokens. Applies to all your agents and topics that use this model.',
   'providerModels.item.modelConfig.preserveThinking.title': 'Preserve historical thinking',
   'providerModels.item.modelConfig.reasoning.extra':
     "This configuration will enable the model's deep thinking capabilities, and the specific effects depend entirely on the model itself. Please test whether this model has usable deep thinking abilities.",

@@ -71,6 +71,8 @@ export interface ModelParamsProviders {
 }
 
 export interface ResolvedModelExtendParamList {
+  /** Whether the user's saved choice on replaying earlier reasoning applies to the model. */
+  canConfigurePreserveThinking: boolean;
   /** Card matched by id across any provider (aggregation fallback). */
   canonicalModelCard?: ModelCardFacts;
   /** Card for exactly `provider` / `model`. */
