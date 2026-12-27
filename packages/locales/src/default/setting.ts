@@ -5179,6 +5179,10 @@ When I am ___, I need ___
   'workspaceSetting.devices.connectTitlePrivate': 'Add private device',
   'workspaceSetting.devices.connectTitlePublic': 'Add public device',
   'workspaceSetting.devices.empty': 'No workspace devices yet.',
+  'workspaceSetting.devices.emptyOwn':
+    'No shared self-hosted devices yet. Connect one via CLI or publish a personal device to this workspace.',
+  'workspaceSetting.devices.emptyPrivate':
+    'No personal devices yet. Personal devices are visible only to you and don’t count toward the workspace server limit.',
   'workspaceSetting.devices.enrollDesc':
     'Run this on the machine you want to share with the workspace:',
   'workspaceSetting.devices.enrolledBy': 'Enrolled by {{name}}',
@@ -5188,6 +5192,9 @@ When I am ___, I need ___
   'workspaceSetting.devices.heroTitle': 'No device connected',
   'workspaceSetting.devices.orConnectOwn': 'Or connect your own server',
   'workspaceSetting.devices.sections.own': 'Self-hosted devices',
+  'workspaceSetting.devices.sections.private': 'Personal devices',
+  'workspaceSetting.devices.sections.privateHint':
+    'Private devices visible only to you — not counted toward the workspace self-hosted server limit',
   'workspaceSetting.devices.offline': 'Offline',
   'workspaceSetting.devices.online': 'Online',
   'workspaceSetting.devices.readonlyHint':

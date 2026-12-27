@@ -3,6 +3,7 @@ import { ModelProvider } from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { testProvider } from '../../providerTestUtils';
+import { LobeOpenAI } from '../openai';
 import { LobeHunyuanAI, params } from './index';
 
 testProvider({
@@ -41,6 +42,44 @@ describe('LobeHunyuanAI', () => {
 
       expect(result).toBeInstanceOf(Response);
     });
+  });
+});
+
+describe('Hy "off" effort on the wire', () => {
+  const messages = [{ content: 'Hello', role: 'user' as const }];
+
+  const chatEffort = async (runtime: any, model: string, reasoning_effort: any) => {
+    const create = vi
+      .spyOn(runtime['client'].chat.completions, 'create')
+      .mockResolvedValue(new ReadableStream() as any);
+    await runtime.chat({ messages, model, reasoning_effort });
+    return (create.mock.lastCall![0] as any).reasoning_effort;
+  };
+
+  it('sends none as no_think to Hy models only', async () => {
+    expect(await chatEffort(instance, 'hy3', 'none')).toBe('no_think');
+    expect(await chatEffort(instance, 'hy4-flash', 'none')).toBe('no_think');
+    expect(await chatEffort(instance, 'hy3', 'high')).toBe('high');
+    expect(await chatEffort(instance, 'deepseek-v4-pro', 'none')).toBe('none');
+  });
+
+  it('covers a Hy model behind an OpenAI-compatible relay', async () => {
+    const relay = new LobeOpenAI({ apiKey: 'test', baseURL: 'https://relay.example.com/v1' });
+    expect(await chatEffort(relay, 'hy3', 'none')).toBe('no_think');
+    expect(await chatEffort(relay, 'tencent/hy3', 'none')).toBe('none');
+  });
+
+  it('covers structured output', async () => {
+    const create = vi
+      .spyOn(instance['client'].chat.completions, 'create')
+      .mockResolvedValue({ choices: [{ message: { content: '{}' } }] } as any);
+    await instance.generateObject!({
+      messages,
+      model: 'hy3',
+      reasoning_effort: 'none',
+      schema: { name: 'x', schema: { properties: {}, type: 'object' } },
+    } as any);
+    expect((create.mock.calls[0][0] as any).reasoning_effort).toBe('no_think');
   });
 });
 

@@ -2010,7 +2010,6 @@ export default {
   'reasoningEffort.levels.max': 'Max',
   'reasoningEffort.levels.medium': 'Medium',
   'reasoningEffort.levels.minimal': 'Minimal',
-  'reasoningEffort.levels.no_think': 'Off',
   'reasoningEffort.levels.none': 'Off',
   'reasoningEffort.levels.xhigh': 'Extra high',
   'reasoningEffort.mode.pro': 'Pro',
