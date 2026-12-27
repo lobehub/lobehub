@@ -7,9 +7,10 @@
  * Runs like parity.integration.test.ts.
  */
 import { eq } from 'drizzle-orm';
+import Redis from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { agents, agentSkills, messages, threads } from '@/database/schemas';
+import { agents, agentSkills, messages } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { listFollowUps } from '@/server/services/aiAgent/steerQueue/followUps';
 import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
@@ -80,7 +81,7 @@ describe.skipIf(!redisUrl)('whole runs of both engines', () => {
   let players: Players;
 
   beforeAll(async () => {
-    players = await openPlayers(database, redisUrl!);
+    players = await openPlayers(database, redisUrl!, new Redis(redisUrl!));
     db = players.db;
   }, 300_000);
 

@@ -8,7 +8,6 @@ import path from 'node:path';
 
 import { getTestDatabaseUrl, getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
-import Redis from 'ioredis';
 import { expect, vi } from 'vitest';
 
 import {
@@ -42,10 +41,19 @@ import { openWorker } from './worker.testHelper';
 
 export const scope = { threadId: null, topicId, userId };
 
-export async function openPlayers(database: { current: unknown }, redisUrl: string) {
+interface RedisClient {
+  del: (...keys: string[]) => Promise<number>;
+  disconnect: () => void;
+  keys: (pattern: string) => Promise<string[]>;
+}
+
+export async function openPlayers(
+  database: { current: unknown },
+  redisUrl: string,
+  redis: RedisClient,
+) {
   const db = await getTestDB();
   database.current = db;
-  const redis = new Redis(redisUrl);
   const vendor = await openVendor();
   const worker = await openWorker({ databaseUrl: await getTestDatabaseUrl(), db, redisUrl });
   let played = 0;
@@ -225,6 +233,7 @@ export async function openPlayers(database: { current: unknown }, redisUrl: stri
       );
     expect(actual.requests).toEqual(expected.requests);
     expect(actual.stored).toEqual(expected.stored);
+    return expected;
   };
 
   /** Sends a message while a run is at work or waits. */
