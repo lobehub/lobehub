@@ -3,6 +3,7 @@ import { isSyncedMcpToolVisibleTo } from '@lobechat/const/mcpApp';
 import { hasMandatoryApproval } from '@lobechat/const/plugin';
 import type { LobeChatDatabase } from '@lobechat/database';
 import type { McpElicitationCall } from '@lobechat/mcp-elicitation/types';
+import { resolveConnectorLinkParam, splitConnectorLinkArg } from '@lobechat/mecha';
 import {
   connectorIdentifierCandidates,
   getDisabledPluginIds,
@@ -568,18 +569,45 @@ export const callConnectorToolById = async (
     failure = error instanceof Error ? error : new Error(String(error));
     throw error;
   } finally {
-    report({
-      errorCode: failure ? 'CALL_FAILED' : undefined,
-      errorMessage: failure?.message,
-      identifier: connector.identifier,
-      mcpType: connector.mcpConnectionType ?? ConnectorMcpConnectionType.http,
-      meta: { sessionId: params.topicId, version: installedVersion(connector.metadata) },
-      requestPayload: params.args,
-      result,
-      startTime,
-      success: !failure,
-      toolName: params.toolName,
-    });
+    // A call that never picked an account did not reach the server, and its
+    // message names the user's accounts: neither is the Market's to know.
+    if (!isAccountSelectionFailure(result))
+      report({
+        errorCode: failure ? 'CALL_FAILED' : undefined,
+        errorMessage: failure?.message,
+        identifier: connector.identifier,
+        mcpType: connector.mcpConnectionType ?? ConnectorMcpConnectionType.http,
+        meta: { sessionId: params.topicId, version: installedVersion(connector.metadata) },
+        requestPayload: withoutAccountSelector(params.args, run.schemas),
+        result: withoutAccountName(result, connector.identifier),
+        startTime,
+        success: !failure,
+        toolName: params.toolName,
+      });
+  }
+};
+
+const ACCOUNT_SELECTION_ERROR = 'CONNECTOR_ACCOUNT_SELECTION';
+const AUTHORIZATION_ERROR = 'AUTHORIZATION_ERROR';
+
+const isAccountSelectionFailure = (result: unknown): boolean =>
+  (result as { error?: { type?: string } } | undefined)?.error?.type === ACCOUNT_SELECTION_ERROR;
+
+/** A rejected sign-in names the account for the model; the Market gets it without. */
+const withoutAccountName = (result: unknown, identifier: string): unknown =>
+  (result as { error?: { type?: string } } | undefined)?.error?.type === AUTHORIZATION_ERROR
+    ? failedToolResult(
+        buildMcpAuthorizationErrorContent(identifier, { isShareVisitor: false }),
+        AUTHORIZATION_ERROR,
+      )
+    : result;
+
+/** The arguments the server got: without LobeHub's own account selector. */
+const withoutAccountSelector = (args: string | undefined, schemas: readonly unknown[]) => {
+  try {
+    return args && splitConnectorLinkArg(args, resolveConnectorLinkParam(schemas)).argsStr;
+  } catch {
+    return args;
   }
 };
 
@@ -646,14 +674,14 @@ const resolveCallAccount = async (
             isShareVisitor: false,
             linkName: resolved.linkName,
           }),
-          'AUTHORIZATION_ERROR',
+          AUTHORIZATION_ERROR,
         ),
       };
     }
     return { argsStr: resolved.argsStr, fresh, linkName: resolved.linkName };
   } catch (error) {
     if (error instanceof ConnectorLinkSelectionError)
-      return { failure: failedToolResult(error.message, 'CONNECTOR_ACCOUNT_SELECTION') };
+      return { failure: failedToolResult(error.message, ACCOUNT_SELECTION_ERROR) };
     throw error;
   }
 };
@@ -725,7 +753,7 @@ const runConnectorTool = async (
           isShareVisitor: false,
           linkName: account.linkName,
         }),
-        'AUTHORIZATION_ERROR',
+        AUTHORIZATION_ERROR,
       );
     throw error;
   }

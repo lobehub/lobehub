@@ -464,11 +464,25 @@ describe('connectorRouter.startOAuth client registration', () => {
     }
   });
 
-  it('rejects add on a non-custom connector and reauthorization of an unknown account', async () => {
+  it('adds an account to a marketplace connector', async () => {
+    stubAuthorizationServer(vercelMetadata);
     connectorModelMock.findById.mockResolvedValue({
       id: CONNECTOR_ID,
       userId: 'me',
       sourceType: 'marketplace',
+      mcpConnectionType: 'http',
+      mcpServerUrl: 'https://mcp.example.com/mcp',
+    });
+    const caller = connectorRouter.createCaller({ serverDB: {}, userId: 'me' } as any);
+    await caller.startOAuth({ id: CONNECTOR_ID, link: { mode: 'add' } });
+    expect(mocks.saveState.mock.calls.at(-1)?.[1].linkTarget).toEqual({ kind: 'new' });
+  });
+
+  it('rejects add on a builtin connector and reauthorization of an unknown account', async () => {
+    connectorModelMock.findById.mockResolvedValue({
+      id: CONNECTOR_ID,
+      userId: 'me',
+      sourceType: 'builtin',
       mcpConnectionType: 'http',
       mcpServerUrl: 'https://mcp.example.com/mcp',
     });

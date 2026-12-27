@@ -70,11 +70,12 @@ export const connectorAccountProcedures = {
 
       if (
         input.link?.mode === 'add' &&
-        (connector.sourceType !== 'custom' || connector.mcpConnectionType !== 'http')
+        (!['custom', 'marketplace'].includes(connector.sourceType) ||
+          connector.mcpConnectionType !== 'http')
       )
         throw new TRPCError({
           code: 'BAD_REQUEST',
-          message: 'Multiple accounts require a custom HTTP connector',
+          message: 'Multiple accounts require an HTTP connector',
         });
       const links = (await loadConnectorLinksMap([connector], ctx)).get(connector.id) ?? [];
       const linkTarget =

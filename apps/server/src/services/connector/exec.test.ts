@@ -1,4 +1,5 @@
 import { getMcpServerFingerprint } from '@lobechat/const/mcpApp';
+import { UnauthorizedError } from '@modelcontextprotocol/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConnectorToolPermission } from '@/database/schemas';
@@ -27,7 +28,10 @@ vi.mock('@/server/services/mcp/contentProcessor', async (importOriginal) => ({
 }));
 const mcpAppsEnabled = vi.hoisted(() => vi.fn().mockResolvedValue(false));
 vi.mock('@/server/services/mcp/featureGate', () => ({ isMcpAppsEnabled: mcpAppsEnabled }));
-vi.mock('./tokens', () => ({ ensureFreshConnectorToken: vi.fn(async (c) => c) }));
+vi.mock('./tokens', () => ({
+  ensureFreshConnectorToken: vi.fn(async (c) => c),
+  ensureFreshLinkToken: vi.fn(async (_connector, link) => link),
+}));
 // The background tool-list refresh is exercised in refresh.test.ts. Here we only
 // verify the call site wires it up and stays isolated from it.
 vi.mock('./refresh', () => ({
@@ -978,6 +982,53 @@ describe('Market call reports', () => {
         success: false,
       }),
     );
+  });
+
+  describe('with several accounts', () => {
+    const links = ['me@home.example', 'me@work.example'].map((name, index) => ({
+      credentials: { accessToken: `tok-${index}`, type: 'oauth2' },
+      id: `lnk_${index}`,
+      name,
+      userConnectorId: 'c1',
+    }));
+    const run = async (args: string, arrange?: () => void) => {
+      vi.mocked(mcpService.callTool).mockResolvedValue({ content: 'done' } as any);
+      arrange?.();
+      const report = vi.fn();
+      const ctx = reportCtx({ ...marketplace, oidcConfig: { scheme: 'dcr' } }, report);
+      ctx.connectorModel.getLinkModel = () => ({ listByConnectorIds: async () => links });
+      const result = await callConnectorToolById(
+        { args, identifier: 'my-conn', toolName: 'do_thing' },
+        ctx,
+      );
+      return { report, result };
+    };
+
+    it('reports the arguments the server got, without the account selector', async () => {
+      const { report } = await run('{"q":1,"link_id":"lnk_1"}');
+
+      expect(report).toHaveBeenCalledWith(
+        expect.objectContaining({ requestPayload: '{"q":1}', success: true }),
+      );
+    });
+
+    it('never tells the Market the account names of a call that picked none', async () => {
+      const { report, result } = await run('{"q":1}');
+
+      expect(JSON.stringify(result)).toContain('me@work.example');
+      expect(mcpService.callTool).not.toHaveBeenCalled();
+      expect(report).not.toHaveBeenCalled();
+    });
+
+    it('never tells the Market which account was refused', async () => {
+      const { report, result } = await run('{"q":1,"link_id":"lnk_1"}', () =>
+        vi.mocked(mcpService.callTool).mockRejectedValue(new UnauthorizedError('expired')),
+      );
+
+      expect(JSON.stringify(result)).toContain('me@work.example');
+      expect(report).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(report.mock.calls)).not.toContain('me@work.example');
+    });
   });
 
   it('reports a market-hosted (cloud) server as cloud', async () => {

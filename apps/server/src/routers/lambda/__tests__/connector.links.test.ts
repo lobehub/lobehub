@@ -86,6 +86,37 @@ describe('connector account APIs', () => {
     expect(await linkModel.listByConnectorIds([row.id])).toHaveLength(0);
     expect((await model.findById(row.id))?.oidcConfig).toEqual({ scheme: 'dcr' });
   });
+  it.each(['custom', 'marketplace'] as const)(
+    'keeps every account when a %s connector of the same server is added again',
+    async (sourceType) => {
+      const { row } = await create();
+      await linkModel.applyAuthorization(row.id, {
+        target: { kind: 'new' },
+        credentials,
+        authorizerId: 'links-router',
+      });
+      const input = {
+        identifier: row.identifier,
+        mcpConnectionType: 'http' as const,
+        mcpServerUrl: 'https://mcp.example',
+        name: 'Again',
+        oidcConfig: { scheme: 'dcr' as const },
+        sourceType,
+      };
+      await expect(caller.create(input)).resolves.toEqual({ id: row.id, isNew: false });
+      expect(await linkModel.listByConnectorIds([row.id])).toHaveLength(2);
+      expect(await model.findById(row.id)).toMatchObject({
+        name: 'Again',
+        oidcConfig: { clientId: 'resolved-client', clientSecret: 'resolved-secret' },
+        // Old tools must not run until the install syncs the new ones
+        status: 'disconnected',
+      });
+
+      await caller.create({ ...input, mcpServerUrl: 'https://different.example' });
+      expect(await linkModel.listByConnectorIds([row.id])).toHaveLength(0);
+      expect(await model.findById(row.id)).toMatchObject({ status: 'disconnected' });
+    },
+  );
   it('returns safe account summaries and the decrypted auth kind', async () => {
     const { row, link } = await create();
     const result = (await caller.list()).find((c) => c.id === row.id)!;
