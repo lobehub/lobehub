@@ -133,6 +133,7 @@ import { mergePartialPersistedMessages, resolveSendResponseMessages } from '../p
 import { resolveExistingTopicForRun } from '../resolveExistingTopic';
 import { resolveAssistantRunModel } from './assistantRunModel';
 import { type ContextCompressionOptions, executeContextCompression } from './compression';
+import { mergeTopicMetadata } from './mergeTopicMetadata';
 import { getOptimisticMessageMedia } from './optimisticMessageMedia';
 import { buildPersistedSelectionContent } from './persistedSelectionContent';
 import { findRunningBlockingOp } from './queueBlockingOp';
@@ -1106,20 +1107,13 @@ export class ConversationLifecycleActionImpl {
         ? await resolvePendingSandboxSelection(operationContext.agentId)
         : undefined;
     const sandboxInstanceMetadata = toSandboxTopicMetadata(pendingSandboxSelection);
-    const builderTarget = resolveBuilderTarget(operationContext, this.#get());
     /** First-send persistence bypasses turnSetup, so both runtime paths must carry the effort snapshot. */
-    const optimisticTopicMetadata =
-      newTopicReasoningSnapshot ||
-      sandboxInstanceMetadata ||
-      builderTarget.editingAgentId ||
-      builderTarget.editingGroupId
-        ? {
-            ...workingDirectoryMetadata,
-            ...sandboxInstanceMetadata,
-            ...newTopicReasoningSnapshot,
-            ...builderTarget,
-          }
-        : workingDirectoryMetadata;
+    const optimisticTopicMetadata = mergeTopicMetadata(
+      workingDirectoryMetadata,
+      sandboxInstanceMetadata,
+      newTopicReasoningSnapshot,
+      resolveBuilderTarget(operationContext, this.#get()),
+    );
 
     // The sidebar row was already inserted (title + model) before the awaits
     // above; the cwd/repos metadata only resolves here, so patch it on now.
