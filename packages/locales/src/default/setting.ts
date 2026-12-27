@@ -2084,7 +2084,7 @@ export default {
   'settingAgent.speakingStyle.lines.retry': 'Try again',
   'settingAgent.speakingStyle.lines.settingUp': 'Writing its working status and opening to match…',
   'settingAgent.speakingStyle.lines.setupFailed':
-    'The speaking style is saved, but the working status and opening did not come back.',
+    'The speaking style is saved, but the working status and opening were not.',
   'settingAgent.speakingStyle.lines.styleHeading': 'It sounds like this:',
   'settingAgent.speakingStyle.lines.undo': 'Restore previous setup',
   'settingAgent.speakingStyle.placeholder':

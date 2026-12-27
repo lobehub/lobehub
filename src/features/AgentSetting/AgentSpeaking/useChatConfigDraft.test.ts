@@ -5,6 +5,7 @@ import { useChatConfigDraft } from './useChatConfigDraft';
 
 const state = vi.hoisted(() => ({
   disabled: false,
+  id: 'agent-a',
   speakingStyle: undefined as string | undefined,
   updateChatConfig: vi.fn(),
 }));
@@ -14,7 +15,7 @@ vi.mock('../store', () => ({
     selector({
       config: { chatConfig: { speakingStyle: state.speakingStyle } },
       disabled: state.disabled,
-      id: 'agent-a',
+      id: state.id,
     }),
 }));
 
@@ -26,6 +27,7 @@ vi.mock('@/store/agent', () => ({
 describe('useChatConfigDraft', () => {
   beforeEach(() => {
     state.disabled = false;
+    state.id = 'agent-a';
     state.updateChatConfig.mockReset();
     state.speakingStyle = '短句';
   });
@@ -66,6 +68,32 @@ describe('useChatConfigDraft', () => {
     rerender();
 
     expect(result.current.draft).toBe('毒舌');
+  });
+
+  it('keeps a text still being typed when another value is saved, then saves the text', async () => {
+    const { rerender, result } = renderHook(() => useChatConfigDraft('speakingStyle'));
+
+    act(() => result.current.setDraft('冷幽'));
+    state.speakingStyle = '毒舌';
+    rerender();
+    expect(result.current.draft).toBe('冷幽');
+
+    await act(() => result.current.commit());
+    expect(state.updateChatConfig).toHaveBeenCalledWith(
+      'agent-a',
+      { speakingStyle: '冷幽' },
+      { rethrow: true },
+    );
+  });
+
+  it('never carries a text over to another agent', () => {
+    const { rerender, result } = renderHook(() => useChatConfigDraft('speakingStyle'));
+
+    act(() => result.current.setDraft('冷幽默'));
+    state.id = 'agent-b';
+    rerender();
+
+    expect(result.current.draft).toBe('短句');
   });
 
   it.each([

@@ -61,7 +61,7 @@ const SpeakingLines = memo<Omit<SpeakingLinesParams, 'heading'>>((props) => {
           </>
         )}
         {canUndo && (
-          <Button icon={Undo2} size={'small'} type={'text'} onClick={undo}>
+          <Button icon={Undo2} size={'small'} type={'text'} onClick={() => void undo()}>
             {t('settingAgent.speakingStyle.lines.undo')}
           </Button>
         )}

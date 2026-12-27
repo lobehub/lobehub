@@ -1,4 +1,4 @@
-import type { AgentSpeakingLinesResult } from '@lobechat/prompts';
+import type { AgentSpeakingLinesResult, AgentVoiceSetupResult } from '@lobechat/prompts';
 import { useEffect, useRef, useState } from 'react';
 
 import { useAgentStore } from '@/store/agent';
@@ -50,6 +50,8 @@ export const useSpeakingLines = ({ agentId, heading, onApply, style }: SpeakingL
   }>();
   const seen = useRef<string[]>([]);
   const request = useRef<AbortController>(undefined);
+  // Written but not saved: another try saves it instead of writing a new one.
+  const unsaved = useRef<{ before: VoiceFields; setup: AgentVoiceSetupResult }>(undefined);
 
   useEffect(() => () => request.current?.abort(), []);
 
@@ -102,21 +104,27 @@ export const useSpeakingLines = ({ agentId, heading, onApply, style }: SpeakingL
 
   const setUp = async (voice: { lines: string[]; typing: string }, saved?: Promise<void>) => {
     const controller = startRequest();
-    const before = readFields();
     setStatus('settingUp');
     try {
-      const setup = await writeVoiceSetup(
-        { ...about(), ...voice, openingMessage: withOpening ? before.openingMessage : undefined },
-        controller,
-      );
+      if (!unsaved.current) {
+        const before = readFields();
+        const setup = await writeVoiceSetup(
+          { ...about(), ...voice, openingMessage: withOpening ? before.openingMessage : undefined },
+          controller,
+        );
+        if (controller.signal.aborted) return;
+        unsaved.current = { before, setup };
+      }
       // A second save would cancel the first one while it is still on its way.
       await saved;
       if (controller.signal.aborted) return;
-      setStatus('idle');
       await updateConfig(
         agentId,
-        composeVoicePatch({ before, now: readFields(), setup, withOpening }),
+        composeVoicePatch({ ...unsaved.current, now: readFields(), withOpening }),
+        { rethrow: true },
       );
+      unsaved.current = undefined;
+      if (!controller.signal.aborted) setStatus('idle');
     } catch (error) {
       if (controller.signal.aborted) return;
       console.error('Failed to set up the voice:', error);
@@ -127,16 +135,25 @@ export const useSpeakingLines = ({ agentId, heading, onApply, style }: SpeakingL
   const apply = () => {
     if (!candidates) return;
     const voice = { lines: picked, typing: candidates.typing };
+    unsaved.current = undefined;
     setApplied({ before: readFields(), ...voice });
     setCandidates(undefined);
     void setUp(voice, onApply(composeSpeakingStyle({ heading, ...voice })));
   };
 
-  const undo = () => {
+  const undo = async () => {
     if (!applied) return;
-    void updateConfig(agentId, composeVoiceRestore(applied.before, withOpening));
+    unsaved.current = undefined;
     setApplied(undefined);
     setStatus('idle');
+    try {
+      await updateConfig(agentId, composeVoiceRestore(applied.before, withOpening), {
+        rethrow: true,
+      });
+    } catch {
+      // Already reported by the store; the way back stays for another try.
+      setApplied(applied);
+    }
   };
 
   const close = () => {

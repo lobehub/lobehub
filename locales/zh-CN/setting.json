@@ -2307,7 +2307,7 @@
   "settingAgent.speakingStyle.lines.refresh": "换一批",
   "settingAgent.speakingStyle.lines.retry": "重试",
   "settingAgent.speakingStyle.lines.settingUp": "正在照这几句写工作状态和开场…",
-  "settingAgent.speakingStyle.lines.setupFailed": "说话风格已保存，工作状态和开场没写出来。",
+  "settingAgent.speakingStyle.lines.setupFailed": "说话风格已保存，工作状态和开场没写好。",
   "settingAgent.speakingStyle.lines.styleHeading": "听起来像这样：",
   "settingAgent.speakingStyle.lines.undo": "恢复原来的设置",
   "settingAgent.speakingStyle.placeholder": "它怎么打字、常说什么，例如：短句，用空格断开，不写句号。「诶等等 这个数哪来的」",

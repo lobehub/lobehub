@@ -76,18 +76,30 @@ describe('useSpeakingLines', () => {
     expect(state.updateConfig).not.toHaveBeenCalled();
 
     await act(async () => styleSaved());
-    expect(state.updateConfig).toHaveBeenCalledWith('agent-a', {
-      chatConfig: { workingStatusText: '翻仓库找反例' },
-      openingMessage: '论文丢过来',
-      openingQuestions: ['看看 [[论文链接]]'],
-    });
+    expect(state.updateConfig).toHaveBeenCalledWith(
+      'agent-a',
+      {
+        chatConfig: { workingStatusText: '翻仓库找反例' },
+        openingMessage: '论文丢过来',
+        openingQuestions: ['看看 [[论文链接]]'],
+      },
+      { rethrow: true },
+    );
 
-    act(() => result.current.undo());
-    expect(state.updateConfig).toHaveBeenLastCalledWith('agent-a', {
-      chatConfig: { speakingStyle: '旧风格', workingStatusText: '忙' },
-      openingMessage: '我是苏芒。',
-      openingQuestions: [],
-    });
+    state.updateConfig.mockRejectedValueOnce(new Error('network'));
+    await act(() => result.current.undo());
+    expect(result.current.canUndo).toBe(true);
+
+    await act(() => result.current.undo());
+    expect(state.updateConfig).toHaveBeenLastCalledWith(
+      'agent-a',
+      {
+        chatConfig: { speakingStyle: '旧风格', workingStatusText: '忙' },
+        openingMessage: '我是苏芒。',
+        openingQuestions: [],
+      },
+      { rethrow: true },
+    );
     expect(result.current.canUndo).toBe(false);
   });
 
@@ -101,6 +113,23 @@ describe('useSpeakingLines', () => {
 
     expect(state.writeSetup.mock.calls[1][0]).toMatchObject({ lines: ['行吧'], typing: '短句' });
     expect(state.updateConfig).toHaveBeenCalledTimes(1);
+    expect(result.current.status).toBe('idle');
+  });
+
+  it('saves the same setup again when only the save failed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    // The store keeps showing what it could not save.
+    state.updateConfig.mockImplementationOnce(async (_, patch) => {
+      state.config = patch;
+      throw new Error('network');
+    });
+    const result = await pickAndApply(vi.fn().mockResolvedValue(undefined));
+    expect(result.current.status).toBe('setupFailed');
+
+    await act(async () => result.current.retrySetUp());
+
+    expect(state.writeSetup).toHaveBeenCalledTimes(1);
+    expect(state.updateConfig.mock.calls[1]).toEqual(state.updateConfig.mock.calls[0]);
     expect(result.current.status).toBe('idle');
   });
 });

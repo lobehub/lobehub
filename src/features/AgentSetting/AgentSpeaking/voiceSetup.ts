@@ -12,6 +12,7 @@ import {
   RequestTrigger,
   WORKING_STATUS_TEXT_MAX_LENGTH,
 } from '@lobechat/types';
+import isEqual from 'fast-deep-equal';
 import type { PartialDeep } from 'type-fest';
 
 import { aiChatService } from '@/services/aiChat';
@@ -77,7 +78,10 @@ export const writeVoiceSetup = async (
 interface VoicePatchParams {
   /** The fields when the writing began. */
   before: VoiceFields;
-  /** The fields now; what the user typed in the meantime is theirs. */
+  /**
+   * The fields now; what the user typed in the meantime is theirs. After a save that failed they
+   * may already show the setup, which still has to be saved.
+   */
   now: VoiceFields;
   setup: AgentVoiceSetupResult;
   /** Off for the agent that opens no conversation of its own. */
@@ -94,13 +98,16 @@ export const composeVoicePatch = ({
   setup,
   withOpening,
 }: VoicePatchParams): PartialDeep<LobeAgentConfig> => ({
-  ...(setup.workingStatus && now.workingStatusText === before.workingStatusText
+  ...(setup.workingStatus &&
+  [before.workingStatusText, setup.workingStatus].includes(now.workingStatusText)
     ? { chatConfig: { workingStatusText: setup.workingStatus } }
     : {}),
-  ...(withOpening && now.openingMessage === before.openingMessage
+  ...(withOpening && [before.openingMessage, setup.openingMessage].includes(now.openingMessage)
     ? { openingMessage: setup.openingMessage }
     : {}),
-  ...(withOpening && setup.openingQuestions.length > 0 && now.openingQuestions.length === 0
+  ...(withOpening &&
+  setup.openingQuestions.length > 0 &&
+  (now.openingQuestions.length === 0 || isEqual(now.openingQuestions, setup.openingQuestions))
     ? { openingQuestions: setup.openingQuestions }
     : {}),
 });

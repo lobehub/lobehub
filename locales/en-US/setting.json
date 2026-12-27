@@ -2308,7 +2308,7 @@
   "settingAgent.speakingStyle.lines.refresh": "Show others",
   "settingAgent.speakingStyle.lines.retry": "Try again",
   "settingAgent.speakingStyle.lines.settingUp": "Writing its working status and opening to match…",
-  "settingAgent.speakingStyle.lines.setupFailed": "The speaking style is saved, but the working status and opening did not come back.",
+  "settingAgent.speakingStyle.lines.setupFailed": "The speaking style is saved, but the working status and opening were not.",
   "settingAgent.speakingStyle.lines.styleHeading": "It sounds like this:",
   "settingAgent.speakingStyle.lines.undo": "Restore previous setup",
   "settingAgent.speakingStyle.placeholder": "How it types and what it often says, e.g. short, lowercase, no full stops. \"wait, where is this number from\"",
