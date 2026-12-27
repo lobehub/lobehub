@@ -102,6 +102,17 @@ typedef NS_ENUM(NSInteger, LHVideoCodec) {
 @property(nonatomic, readonly) NSInteger layer;
 @end
 
+/** A display only this process sees windows on (private CGVirtualDisplay), HiDPI; it goes away with
+ `close` or the process. nil where macOS does not allow one. */
+@interface LHVirtualDisplay : NSObject
+- (nullable instancetype)initWithWidth:(NSUInteger)width height:(NSUInteger)height name:(NSString *)name;
+@property(nonatomic, readonly) CGDirectDisplayID displayId;
+/** Global points; CGRectNull once closed. */
+@property(nonatomic, readonly) CGRect bounds;
+@property(nonatomic, readonly) CGSize pixels;
+- (void)close;
+@end
+
 /** Tells when accessibility reports a window of a process created, moved, resized, retitled,
  minimized or focused. Needs Accessibility; `started` is NO without it. */
 @interface LHWindowObserver : NSObject

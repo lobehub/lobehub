@@ -152,6 +152,7 @@ public enum ControlMessage: Equatable, Sendable {
   case windowOpened(WindowOpened)
   case windowClosed(WindowRef)
   case windowFrame(WindowFrameChanged)
+  case windowPlacement(WindowPlacement)
 }
 
 extension ControlMessage: Codable {
@@ -196,6 +197,7 @@ extension ControlMessage: Codable {
     case "window-opened": self = .windowOpened(try .init(from: decoder))
     case "window-closed": self = .windowClosed(try .init(from: decoder))
     case "window-frame": self = .windowFrame(try .init(from: decoder))
+    case "window-placement": self = .windowPlacement(try .init(from: decoder))
     default:
       throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "unknown control type \(type)"))
     }
@@ -241,6 +243,7 @@ extension ControlMessage: Codable {
     case .windowOpened: "window-opened"
     case .windowClosed: "window-closed"
     case .windowFrame: "window-frame"
+    case .windowPlacement: "window-placement"
     }
   }
 
@@ -277,6 +280,7 @@ extension ControlMessage: Codable {
     case let .windowStream(p): p
     case let .windowOpened(p): p
     case let .windowFrame(p): p
+    case let .windowPlacement(p): p
     }
   }
 

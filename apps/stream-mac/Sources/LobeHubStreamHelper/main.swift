@@ -60,7 +60,7 @@ let runtime = HelperRuntime(
   ending: { viewers.endAll(reason: $0) },
   exit: { code in exit(code) })
 box.runtime = runtime
-let menuBar = HelperMenuBar(disconnect: { runtime.endSession($0) })
+let menuBar = HelperMenuBar(disconnect: { runtime.endSession($0) }, takeBack: { runtime.takeBackWindows() })
 runtime.onIndicator = { indicator in DispatchQueue.main.async { menuBar.show(indicator) } }
 sessions.requestConsent = { viewerDeviceId, viewerName, credential in
   await runtime.requestConsent(viewerDeviceId: viewerDeviceId, viewerName: viewerName, credential: credential)

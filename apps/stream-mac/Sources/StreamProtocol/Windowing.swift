@@ -66,6 +66,17 @@ extension ControlMessage {
     public var window: WindowEntry
     public init(window: WindowEntry, frame: WindowFrame, parentId: Int? = nil) { self.window = window; self.frame = frame; self.parentId = parentId }
   }
+  /// publisher → viewer: where streamed windows are. `virtual`: on a display of their own, side by side;
+  /// `in-place`: where they were (no virtual display), so hovering and scrolling may reach a window
+  /// in front of the one meant.
+  public struct WindowPlacement: Codable, Equatable, Sendable {
+    public enum Mode: String, Codable, Sendable {
+      case virtual
+      case inPlace = "in-place"
+    }
+    public var mode: Mode
+    public init(mode: Mode) { self.mode = mode }
+  }
   /// publisher → viewer: a streamed window moved or changed size.
   public struct WindowFrameChanged: Codable, Equatable, Sendable {
     public var frame: WindowFrame
@@ -90,6 +101,7 @@ extension ControlMessage {
       return windowId(p.windowId) && (0...Int(UInt32.max)).contains(p.ssrc) && p.width > 0 && p.height > 0
     case let .windowOpened(p): return p.window.isValid && p.frame.isValid && (p.parentId.map(windowId) ?? true)
     case let .windowFrame(p): return windowId(p.windowId) && p.frame.isValid
+    case .windowPlacement: return true
     default: return nil
     }
   }

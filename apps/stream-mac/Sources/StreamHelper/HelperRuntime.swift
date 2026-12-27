@@ -15,6 +15,12 @@ public protocol SessionHost: AnyObject, Sendable {
   var onChange: (@Sendable () -> Void)? { get set }
   func end(sessionId: String)
   func endAll(reason: String)
+  /// The streamed windows go back where they were and stop streaming.
+  func takeBackWindows()
+}
+
+public extension SessionHost {
+  func takeBackWindows() {}
 }
 
 public struct ConsentResult: Equatable, Sendable {
@@ -104,6 +110,9 @@ public final class HelperRuntime: @unchecked Sendable {
 
   /// Disconnects one viewer, from the helper's menu bar item.
   public func endSession(_ sessionId: String) { queue.async { self.sessions.end(sessionId: sessionId) } }
+
+  /// The menu bar's Take Back Windows.
+  public func takeBackWindows() { queue.async { self.sessions.takeBackWindows() } }
 
   /// Whether `viewerDeviceId` may stream this Mac: the app asks its user (or knows the viewer);
   /// without the app only a viewer holding a credential the app issued earlier gets in.

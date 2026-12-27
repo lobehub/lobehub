@@ -6,9 +6,11 @@ import StreamHelper
 final class HelperMenuBar: NSObject {
   private var item: NSStatusItem?
   private let disconnect: (String) -> Void
+  private let takeBack: () -> Void
 
-  init(disconnect: @escaping (String) -> Void) {
+  init(disconnect: @escaping (String) -> Void, takeBack: @escaping () -> Void) {
     self.disconnect = disconnect
+    self.takeBack = takeBack
   }
 
   /// Call on the main thread.
@@ -40,8 +42,14 @@ final class HelperMenuBar: NSObject {
       all.representedObject = indicator.sessions.map(\.id)
       menu.addItem(all)
     }
+    menu.addItem(.separator())
+    let back = NSMenuItem(title: String(localized: "Take Back Windows"), action: #selector(takeBackWindows(_:)), keyEquivalent: "")
+    back.target = self
+    menu.addItem(back)
     item.menu = menu
   }
+
+  @objc private func takeBackWindows(_ sender: NSMenuItem) { takeBack() }
 
   @objc private func disconnectOne(_ sender: NSMenuItem) {
     if let id = sender.representedObject as? String { disconnect(id) }

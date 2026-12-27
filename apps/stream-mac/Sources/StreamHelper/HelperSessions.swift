@@ -88,6 +88,10 @@ public final class HelperSessions: SessionHost, @unchecked Sendable {
     queue.async { if let session = self.sessions[sessionId] { self.finish(session, reason: "disconnected_on_host", notifyPeer: true) } }
   }
 
+  public func takeBackWindows() {
+    queue.async { for session in self.sessions.values { session.publisher?.takeBackWindows() } }
+  }
+
   /// Ends every session and returns once each publisher has closed (re-locking the Mac it unlocked,
   /// letting go of held keys): the helper may exit right after.
   public func endAll(reason: String) {

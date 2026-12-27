@@ -92,6 +92,7 @@ public final class DesktopPublisher: @unchecked Sendable {
   private var windowStreams: WindowStreams!
   /// Input for windows streamed on their own, when no window or desktop is selected.
   private var windowInput: PointerKeyboard?
+  private var raisedWindow: UInt32?
 
   public init(session: PublisherSession, options: DesktopPublisherOptions) {
     self.session = session
@@ -132,6 +133,12 @@ public final class DesktopPublisher: @unchecked Sendable {
       self?.clipboardQueue.async { self?.clipboard.onMessage(data, binary: binary) }
     }
     session.onFiles = { [weak self] data, binary in self?.files.onMessage(data, binary: binary) }
+  }
+
+  /// The person at this Mac took the streamed windows back (menu bar): they return where they were
+  /// and stop streaming; the viewer closes them.
+  public func takeBackWindows() {
+    queue.async { self.windowStreams.closeAll(notify: true) }
   }
 
   public func close() {
@@ -477,6 +484,11 @@ public final class DesktopPublisher: @unchecked Sendable {
   private func applyInput(_ message: InputMessage) {
     if let windowId = message.windowId.map(UInt32.init) {
       guard desktopAllowed, let input = windowInput ?? active?.input, windowStreams.frame(of: windowId) != nil else { return }
+      // Without a virtual display windows overlap: the one the input is for goes in front first.
+      if windowStreams.inPlace, raisedWindow != windowId {
+        raisedWindow = windowId
+        _ = LHWindows.focusWindow(windowId)
+      }
       InputBridge.apply(message, to: input, map: { [windowStreams] x, y in
         windowStreams?.frame(of: windowId).map { InputBridge.windowPoint($0, x, y) }
       }, onPress: { _ = LHWindows.focusWindow(windowId) })

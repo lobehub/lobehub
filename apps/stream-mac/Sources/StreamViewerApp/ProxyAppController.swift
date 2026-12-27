@@ -18,6 +18,8 @@ public final class ProxyAppController: NSObject {
   private var started = false
   /// Windows the person closed here: a list that still has them (closing takes a moment) does not reopen them.
   private var closedHere: Set<Int> = []
+  /// The other Mac has no virtual display for the windows.
+  private var limited = false
   public var onEnded: ((String?) -> Void)?
 
   public init(link: ViewerLinkClient, deviceId: String, bundleId: String, relayOnly: Bool, windows: [Int]) {
@@ -93,6 +95,9 @@ public final class ProxyAppController: NSObject {
         open(opened.window.id, title: opened.window.title)
       }
     case let .windowFrame(change): fusion[change.windowId]?.follow(change.frame)
+    case let .windowPlacement(placement):
+      limited = placement.mode == .inPlace
+      for window in fusion.values { window.setLimited(limited) }
     case let .windowClosed(ref):
       fusion.removeValue(forKey: ref.windowId)?.close()
     case let .consent(consent) where consent.state == .denied:
@@ -105,6 +110,7 @@ public final class ProxyAppController: NSObject {
     guard fusion[windowId] == nil else { return }
     let window = FusionWindow(windowId: windowId, title: title)
     if let parent { window.attach(to: parent) }
+    if limited { window.setLimited(true) }
     window.onInput = { [session] in session.input($0) }
     window.onResized = { [weak self] size in
       self?.send(.resizeWindow(.init(windowId: windowId, width: Double(size.width), height: Double(size.height))))

@@ -98,6 +98,11 @@ const windowingSchemas = [
   }),
   z.object({ type: z.literal('window-closed'), windowId }),
   z.object({ frame: windowFrame, type: z.literal('window-frame'), windowId }),
+  /**
+   * Where streamed windows are: `virtual` on a display of their own, side by side; `in-place`
+   * where they were (no virtual display), so hover and scroll may reach a window in front.
+   */
+  z.object({ mode: z.enum(['virtual', 'in-place']), type: z.literal('window-placement') }),
 ] as const;
 
 const deviceScreenSchema = z.object({

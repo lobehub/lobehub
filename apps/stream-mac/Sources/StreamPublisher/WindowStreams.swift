@@ -62,9 +62,16 @@ final class WindowStreams: @unchecked Sendable {
   /// The main source's share of the budget, which the publisher applies to its own capture.
   var onMainShare: ((Int) -> Void)?
 
-  init(session: PublisherSession, queue: DispatchQueue) {
+  private let placement: WindowPlacement
+  private var sentPlacement: WindowPlacement.Mode?
+
+  /// Streamed windows are on a display of their own; when not, the one getting input is raised.
+  var inPlace: Bool { placement.mode == .inPlace }
+
+  init(session: PublisherSession, queue: DispatchQueue, placement: WindowPlacement = .live()) {
     self.session = session
     self.queue = queue
+    self.placement = placement
     tracker = WindowTracker(queue: queue, streamed: { [weak self] in
       self.map { Dictionary(uniqueKeysWithValues: $0.streams.map { ($0.key, $0.value.frame) }) } ?? [:]
     }, onEvent: { [weak self] event in self?.tracked(event) })
@@ -78,21 +85,37 @@ final class WindowStreams: @unchecked Sendable {
     guard streams[windowId] == nil else { return }
     var frame = CGRect.zero
     guard LHWindows.frameOfWindow(windowId, frame: &frame, title: nil) else { throw Failure.gone }
-    guard let ssrc = takeSsrc() else { throw Failure.tooMany }
-    guard session.addStream(ssrc: ssrc, codec: options.codec) else { throw Failure.ssrc }
+    // Its app is followed before anything else: a window it opens while this one's capture starts is news.
+    let owner = LHWindows.owner(ofWindow: windowId)
+    if owner > 0 {
+      owners[windowId] = owner
+      tracker.follow(Set(owners.values))
+    }
+    guard let ssrc = takeSsrc() else {
+      forget(windowId)
+      throw Failure.tooMany
+    }
+    guard session.addStream(ssrc: ssrc, codec: options.codec) else {
+      forget(windowId)
+      throw Failure.ssrc
+    }
     do {
       let capture = try makeCapture(windowId, ssrc: ssrc, frame: frame, options: options, bitrate: share(of: windowId, adding: true))
       streams[windowId] = Stream(windowId: windowId, ssrc: ssrc, options: options, capture: capture, frame: frame)
     } catch {
       session.removeStream(ssrc: ssrc)
+      forget(windowId)
       throw error
     }
     rebalance()
     startWatching()
-    let owner = LHWindows.owner(ofWindow: windowId)
-    if owner > 0 { owners[windowId] = owner }
-    tracker.follow(Set(owners.values))
+    // The viewer places its window where this one was; moving it onto the virtual display is not news.
     session.sendControl(.windowFrame(.init(windowId: Int(windowId), frame: .init(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height))))
+    if let landed = placement.adopt(windowId) { streams[windowId]?.frame = landed }
+    if sentPlacement != placement.mode {
+      sentPlacement = placement.mode
+      session.sendControl(.windowPlacement(.init(mode: placement.mode == .virtual ? .virtual : .inPlace)))
+    }
   }
 
   /// Stops streaming it; `notify` tells the viewer it is gone (the window closed on this Mac).
@@ -100,16 +123,17 @@ final class WindowStreams: @unchecked Sendable {
     guard let stream = streams.removeValue(forKey: windowId) else { return }
     stream.capture.close()
     session.removeStream(ssrc: stream.ssrc)
+    placement.release(windowId)
     if focused == windowId { focused = nil }
-    owners[windowId] = nil
-    tracker.follow(Set(owners.values))
+    forget(windowId)
     if notify { session.sendControl(.windowClosed(.init(windowId: Int(windowId)))) }
     if streams.isEmpty { timer?.cancel(); timer = nil }
     rebalance()
   }
 
-  func closeAll() {
-    for windowId in Array(streams.keys) { close(windowId, notify: false) }
+  func closeAll(notify: Bool = false) {
+    for windowId in Array(streams.keys) { close(windowId, notify: notify) }
+    placement.releaseAll()
     tracker.stop()
   }
 
@@ -142,6 +166,11 @@ final class WindowStreams: @unchecked Sendable {
   }
 
   // MARK: -
+
+  private func forget(_ windowId: UInt32) {
+    owners[windowId] = nil
+    tracker.follow(Set(owners.values))
+  }
 
   /// A new window of a followed app: the viewer's proxy for that app decides to show it.
   private func tracked(_ event: WindowTracker.Event) {

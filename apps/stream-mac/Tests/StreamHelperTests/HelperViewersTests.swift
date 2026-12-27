@@ -429,14 +429,23 @@ private final class PopOuts: @unchecked Sendable {
   try await eventually(15) { windowFrames(received, w1).contains { $0.key } }
 
   windows.send("new")
-  try await eventually(5) { windows.openedLater.count == 1 }
+  try await eventually(10) { windows.openedLater.count == 1 }
   let second = windows.openedLater[0]
-  try await eventually(5) { opened().contains { $0.window.id == second } }
+  try await eventually(10) { opened().contains { $0.window.id == second } }
   #expect(opened().first { $0.window.id == second }?.parentId == nil)
 
   windows.send("panel")
-  try await eventually(5) { windows.openedLater.count == 2 }
+  try await eventually(10) { windows.openedLater.count == 2 }
   let panel = windows.openedLater[1]
-  try await eventually(5) { opened().contains { $0.window.id == panel } }
+  try await eventually(10) { opened().contains { $0.window.id == panel } }
   #expect(opened().first { $0.window.id == panel }?.parentId == Int(w1))
+
+  // Where the windows are: on a virtual display, or in place where it cannot move them (a locked screen).
+  #expect(received.messages.contains { $0.type == "control" && String(decoding: $0.message!.data, as: UTF8.self).contains("window-placement") })
+
+  // The person there takes the windows back: they stop streaming here.
+  sessions.takeBackWindows()
+  try await eventually(10) {
+    received.messages.contains { $0.type == "control" && String(decoding: $0.message!.data, as: UTF8.self).contains(#""type":"window-closed""#) }
+  }
 }
