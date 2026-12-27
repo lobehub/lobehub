@@ -116,6 +116,7 @@ describe('ChatGPTOAuthService', () => {
         accessToken: 'access-token',
         accountId: 'account-id',
         expiresIn: 3600,
+        idToken,
         refreshToken: 'refresh-token',
         scope: undefined,
         tokenType: 'bearer',
