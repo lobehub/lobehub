@@ -210,7 +210,8 @@ export const getVerificationKeys = async (token: string) => {
   if (authEnv.OIDC_SERVICE_URL) return getServedKeys(token);
   if (!oidcServiceClient(TokenService)) return getConfiguredKeys();
 
-  const own = await getConfiguredKeys();
+  // Without logins of its own, a server needs no key.
+  const own = authEnv.JWKS_KEY ? await getConfiguredKeys() : [];
   const { kid } = peek(token);
   const ownKeys = own.flatMap(({ keys }) => keys);
   // Without an id, only the signature tells whose key it is.
