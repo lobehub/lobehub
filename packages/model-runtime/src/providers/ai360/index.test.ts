@@ -555,5 +555,42 @@ describe('LobeAi360AI - custom features', () => {
       const calledPayload = (instance['client'].chat.completions.create as any).mock.calls[0][0];
       expect(calledPayload.messages).toEqual([]);
     });
+
+    it('should keep generateObject with tools non-streaming to match chatCompletion.handlePayload', async () => {
+      const createMock = vi.spyOn(instance['client'].chat.completions, 'create').mockResolvedValue({
+        choices: [
+          {
+            message: {
+              tool_calls: [
+                {
+                  function: { arguments: '{"city":"Beijing"}', name: 'get_weather' },
+                  id: 'call_360',
+                  type: 'function',
+                },
+              ],
+            },
+          },
+        ],
+      } as any);
+
+      const result = await instance.generateObject({
+        messages: [{ content: 'Weather in Beijing', role: 'user' }],
+        model: '360gpt-pro',
+        tools: [
+          {
+            function: {
+              name: 'get_weather',
+              parameters: { properties: { city: { type: 'string' } }, type: 'object' },
+            },
+            type: 'function',
+          },
+        ],
+      });
+
+      const calledPayload = createMock.mock.calls[0][0] as any;
+      expect(calledPayload.stream).toBeUndefined();
+      expect(calledPayload.stream_options).toBeUndefined();
+      expect(result).toEqual([{ arguments: { city: 'Beijing' }, name: 'get_weather' }]);
+    });
   });
 });

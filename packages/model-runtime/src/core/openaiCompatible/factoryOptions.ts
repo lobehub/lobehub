@@ -35,9 +35,11 @@ export type ConstructorOptions<T extends Record<string, any> = any> = LobeClient
 export type OpenAIExtraParams = { prompt_cache_key?: string; safety_identifier?: string };
 export type ChatCompletionCreateParamsWithPromptCacheKey = Omit<
   OpenAI.ChatCompletionCreateParamsNonStreaming,
-  'reasoning_effort'
-> &
-  Pick<OpenAIExtraParams, 'prompt_cache_key'> &
+  'reasoning_effort' | 'stream'
+> & {
+  stream?: boolean | null;
+  stream_options?: OpenAI.ChatCompletionStreamOptions | null;
+} & Pick<OpenAIExtraParams, 'prompt_cache_key'> &
   Pick<GenerateObjectPayload, 'reasoning_effort'>;
 export type ResponseCreateParamsWithPromptCacheKey = (
   OpenAI.Responses.ResponseCreateParamsStreaming | OpenAI.Responses.ResponseCreateParams
