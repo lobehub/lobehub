@@ -2304,7 +2304,7 @@
   "settingAgent.speakingStyle.lines.refresh": "换一批",
   "settingAgent.speakingStyle.lines.styleHeading": "听起来像这样：",
   "settingAgent.speakingStyle.lines.undo": "恢复原来的风格",
-  "settingAgent.speakingStyle.placeholder": "语气、用词、口头禅，例如：短句，嘴硬心软，偶尔来一句冷幽默",
+  "settingAgent.speakingStyle.placeholder": "它怎么打字、常说什么，例如：短句，用空格断开，不写句号。「诶等等 这个数哪来的」",
   "settingAgent.speakingStyle.tone": "说话风格",
   "settingAgent.submit": "更新助理信息",
   "settingAgent.tag.desc": "助理标签将在市场中展示",
