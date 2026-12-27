@@ -112,6 +112,26 @@ export const composeVoicePatch = ({
     : {}),
 });
 
+/** Whether a setup would find an empty field to fill. */
+export const lacksVoiceSetup = (now: VoiceFields, withOpening: boolean): boolean =>
+  !now.workingStatusText ||
+  (withOpening && (!now.openingMessage || now.openingQuestions.length === 0));
+
+/** What to save when nobody asked to replace anything: only the fields that are still empty. */
+export const composeMissingVoice = ({
+  now,
+  setup,
+  withOpening,
+}: Omit<VoicePatchParams, 'before'>): PartialDeep<LobeAgentConfig> => ({
+  ...(setup.workingStatus && !now.workingStatusText
+    ? { chatConfig: { workingStatusText: setup.workingStatus } }
+    : {}),
+  ...(withOpening && !now.openingMessage ? { openingMessage: setup.openingMessage } : {}),
+  ...(withOpening && setup.openingQuestions.length > 0 && now.openingQuestions.length === 0
+    ? { openingQuestions: setup.openingQuestions }
+    : {}),
+});
+
 /** Puts every field back in one save: two at once for the same agent cancel each other. */
 export const composeVoiceRestore = (
   { openingMessage, openingQuestions, speakingStyle, workingStatusText }: VoiceFields,

@@ -494,7 +494,7 @@ export default {
     'Use letters, digits or underscores, and a name no other sticker has.',
   'characterCard.emojis.title': 'Stickers',
   'characterCard.emptyHint':
-    'One sheet with every angle, its expressions and the things it carries, drawn from its current avatar.',
+    'One sheet with every angle, its expressions and the things it carries, drawn from its current avatar. How it talks and opens a conversation is filled in too, where that is still empty.',
   'characterCard.emptyUploadHint':
     'Upload a character sheet: every angle, its expressions and the things it carries.',
   'characterCard.gender.female': 'Female',
@@ -523,7 +523,9 @@ export default {
   'characterCard.traits.placeholder': 'Personality tags, e.g. sharp-tongued',
   'characterCard.traits.remove': 'Delete {{name}}',
   'characterCard.upload': 'Upload picture',
-  'characterCard.writing': 'Writing its habits and the things it carries…',
+  'characterCard.voiceFailed':
+    'How it talks could not be written. The card goes on without it, and you can try again below.',
+  'characterCard.writing': 'Writing how it talks, its habits and the things it carries…',
   'characterCard.zodiac.aquarius': 'Aquarius',
   'characterCard.zodiac.aries': 'Aries',
   'characterCard.zodiac.cancer': 'Cancer',

@@ -8,11 +8,7 @@ export {
   artworkBackdropColor,
   isAgentAvatarStyle,
 } from './avatarStyles';
-export {
-  buildCharacterSheetPrompt,
-  CHARACTER_SHEET_PAPER_COLOR,
-  type CharacterSheetPromptInput,
-} from './characterSheet';
+export { buildCharacterSheetPrompt, type CharacterSheetPromptInput } from './characterSheet';
 
 export type AgentArtworkKind = 'avatar' | 'background';
 export type AgentArtworkComposition = 'avatar' | 'fullBody';

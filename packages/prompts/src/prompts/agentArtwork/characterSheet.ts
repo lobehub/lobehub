@@ -2,12 +2,6 @@ import type { AgentProfile } from '@lobechat/types';
 
 import { escapeXmlAttr, escapeXmlContent } from '../search/xmlEscape';
 
-/**
- * The card is this colour too, so a sheet drawn on it has no visible edge. The page fades the
- * image border, which covers the small drift of a real model.
- */
-export const CHARACTER_SHEET_PAPER_COLOR = '#f4f2eb';
-
 const SYSTEM_ROLE_LIMIT = 1200;
 
 export interface CharacterSheetPromptInput {
@@ -30,7 +24,11 @@ const LAYOUT_DIRECTION = `Layout, on one landscape canvas:
 - Bottom right corner: one row of five plain round colour swatches taken from the character.
 Leave clear empty space between all of them; nothing overlaps or touches the canvas edge.`;
 
-const CANVAS_DIRECTION = `The whole background is one flat, uniform colour, exactly ${CHARACTER_SHEET_PAPER_COLOR}: no gradient, no texture, no panels, no frames, no scenery. Draw no words, letters, numbers, labels, arrows, logos or signatures anywhere. Face, hair, body, outfit and accessories are identical in every drawing.`;
+/**
+ * The card is printed on the paper of its sheet: it has to be the same everywhere for the drawing to
+ * have no edge, and pale enough for dark text. Models fall back to cream unless told otherwise.
+ */
+const CANVAS_DIRECTION = `The whole background is one flat, uniform, very pale tint that belongs to this character: take the main colour of the outfit and dilute it until it is almost white, with every RGB channel above 215. A black or grey outfit gives a pale cool grey. Never cream, beige or ivory, unless the outfit itself is yellow or brown. The colour is the same in all four corners: no gradient, no texture, no panels, no frames, no scenery. Draw no words, letters, numbers, labels, arrows, logos or signatures anywhere. Face, hair, body, outfit and accessories are identical in every drawing.`;
 
 /** The landscape character sheet: angles, expressions, props and palette of one character. */
 export const buildCharacterSheetPrompt = ({

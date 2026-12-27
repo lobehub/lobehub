@@ -5,7 +5,8 @@ import { RefreshCw, Undo2, WandSparkles } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { canPickLine, SPEAKING_LINES_MAX_PICKED } from './composeStyle';
+import { canPickLine, SPEAKING_LINES_MAX_PICKED } from '@/services/agentVoice/speakingLines';
+
 import { type SpeakingLinesParams, useSpeakingLines } from './useSpeakingLines';
 
 /** Offers lines the agent could say, and sets up its whole voice from the ones the user picks. */

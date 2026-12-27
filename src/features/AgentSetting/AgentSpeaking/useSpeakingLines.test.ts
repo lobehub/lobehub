@@ -1,9 +1,10 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type * as ComposeStyle from './composeStyle';
+import type * as ComposeStyle from '@/services/agentVoice/speakingLines';
+import type * as VoiceSetup from '@/services/agentVoice/voiceSetup';
+
 import { useSpeakingLines } from './useSpeakingLines';
-import type * as VoiceSetup from './voiceSetup';
 
 const state = vi.hoisted(() => ({
   config: {} as Record<string, unknown>,
@@ -27,11 +28,11 @@ vi.mock('@/store/agent/selectors', () => ({
 vi.mock('@/store/global/helpers', () => ({
   globalHelpers: { getCurrentLanguage: () => 'zh-CN' },
 }));
-vi.mock('./composeStyle', async (original) => ({
+vi.mock('@/services/agentVoice/speakingLines', async (original) => ({
   ...(await original<typeof ComposeStyle>()),
   writeSpeakingLines: state.writeLines,
 }));
-vi.mock('./voiceSetup', async (original) => ({
+vi.mock('@/services/agentVoice/voiceSetup', async (original) => ({
   ...(await original<typeof VoiceSetup>()),
   writeVoiceSetup: state.writeSetup,
 }));

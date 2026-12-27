@@ -1,19 +1,19 @@
 import type { AgentSpeakingLinesResult, AgentVoiceSetupResult } from '@lobechat/prompts';
 import { useEffect, useRef, useState } from 'react';
 
+import { composeSpeakingStyle, writeSpeakingLines } from '@/services/agentVoice/speakingLines';
+import {
+  composeVoicePatch,
+  composeVoiceRestore,
+  type VoiceFields,
+  writeVoiceSetup,
+} from '@/services/agentVoice/voiceSetup';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors, builtinAgentSelectors } from '@/store/agent/selectors';
 import { globalHelpers } from '@/store/global/helpers';
 
 import { useStoreApi } from '../store';
 import { selectors } from '../store/selectors';
-import { composeSpeakingStyle, writeSpeakingLines } from './composeStyle';
-import {
-  composeVoicePatch,
-  composeVoiceRestore,
-  type VoiceFields,
-  writeVoiceSetup,
-} from './voiceSetup';
 
 export interface SpeakingLinesParams {
   agentId: string;

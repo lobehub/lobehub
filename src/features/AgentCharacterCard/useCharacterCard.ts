@@ -13,7 +13,12 @@ import { styleReferencesForArtworkStyle } from '@/features/ArtworkStudio';
 import { useAppOrigin } from '@/hooks/useAppOrigin';
 import { resolveArtworkReferenceSource } from '@/services/artworkGeneration';
 import { useAgentStore } from '@/store/agent';
-import { agentArtworkSelectors, agentSelectors } from '@/store/agent/selectors';
+import {
+  agentArtworkSelectors,
+  agentByIdSelectors,
+  agentSelectors,
+  builtinAgentSelectors,
+} from '@/store/agent/selectors';
 import { useAiInfraStore } from '@/store/aiInfra';
 import { aiProviderSelectors } from '@/store/aiInfra/selectors';
 import { useFileStore } from '@/store/file';
@@ -38,6 +43,8 @@ export const useCharacterCard = () => {
   const generation = useAgentStore(agentArtworkSelectors.generationByAgentId(agentId));
   const cancelGeneration = useAgentStore((s) => s.cancelAgentArtworkGeneration);
   const generateCard = useAgentStore((s) => s.generateAgentCharacterCard);
+  const withOpening = !useAgentStore(builtinAgentSelectors.isInboxAgent);
+  const withStyle = useAgentStore(agentByIdSelectors.isAgentSystemRoleAppliedById(agentId));
   const updateProfile = useAgentStore((s) => s.updateAgentProfileById);
   const uploadWithProgress = useFileStore((s) => s.uploadWithProgress);
   const canGenerate = useAiInfraStore(
@@ -65,9 +72,15 @@ export const useCharacterCard = () => {
       await generateCard({
         id: agentId,
         locale: globalHelpers.getCurrentLanguage(),
+        onVoiceFailed: () => toast.error(t('characterCard.voiceFailed')),
         referenceImageUrl,
         style,
         styleReferenceImageUrls: styleReferencesForArtworkStyle(style, appOrigin),
+        voice: {
+          heading: t('settingAgent.speakingStyle.lines.styleHeading'),
+          withOpening,
+          withStyle,
+        },
       });
     } catch {
       // Without a sheet the card itself shows the failure; an existing one stays in view.
@@ -113,5 +126,6 @@ export const useCharacterCard = () => {
     save,
     upload,
     uploading,
+    writing: !!generation?.writing,
   };
 };

@@ -7,6 +7,17 @@ import {
 import type { AgentProfile } from '@lobechat/types';
 import { omitBy } from 'es-toolkit/compat';
 
+import {
+  autoPickLines,
+  composeSpeakingStyle,
+  writeSpeakingLines,
+} from '@/services/agentVoice/speakingLines';
+import {
+  composeMissingVoice,
+  lacksVoiceSetup,
+  type VoiceFields,
+  writeVoiceSetup,
+} from '@/services/agentVoice/voiceSetup';
 import { generateArtworkImage } from '@/services/artworkGeneration';
 import {
   isCharacterTextIncomplete,
@@ -38,10 +49,21 @@ interface GenerateAgentCharacterCardInput {
   id: string;
   /** Language the card is written in. */
   locale: string;
+  /** Told when the voice could not be written; the card goes on without it. */
+  onVoiceFailed?: () => void;
   /** The agent's own artwork. Without one a new character is designed in `style`. */
   referenceImageUrl?: string;
   style: AgentArtworkStyle;
   styleReferenceImageUrls?: string[];
+  /** How the agent talks is written too, where that is still empty. */
+  voice: {
+    /** Stands above the sample lines in the speaking style. */
+    heading: string;
+    /** Off for the agent that opens no conversation of its own. */
+    withOpening: boolean;
+    /** Off for the agent that never reads a speaking style. */
+    withStyle: boolean;
+  };
 }
 
 type Setter = StoreSetter<AgentStore>;
@@ -167,15 +189,67 @@ export class AgentArtworkActionImpl {
   };
 
   /**
-   * Writes whatever text the character card still lacks, then draws its sheet from that text, so
-   * the habits and objects in the notes are the ones in the picture. Text already there is kept.
+   * Fills the empty voice fields: the speaking style from lines written for the agent, then what it
+   * shows while it works and how it opens a conversation. Anything already there is kept.
+   */
+  #writeMissingVoice = async (
+    id: string,
+    locale: string,
+    { heading, withOpening, withStyle }: GenerateAgentCharacterCardInput['voice'],
+    controller: AbortController,
+  ): Promise<void> => {
+    const readAgent = () => this.#get().agentMap[id] ?? {};
+    const readFields = (): VoiceFields => {
+      const { chatConfig, openingMessage, openingQuestions } = readAgent();
+      return {
+        openingMessage: openingMessage?.trim() ?? '',
+        openingQuestions: (openingQuestions ?? []).filter((item) => item !== undefined),
+        speakingStyle: chatConfig?.speakingStyle?.trim() ?? '',
+        workingStatusText: chatConfig?.workingStatusText?.trim() ?? '',
+      };
+    };
+    const { description, name, systemRole, title } = readAgent();
+    const about = { agentId: id, description, locale, name, systemRole, title };
+    const save = (config: Parameters<AgentStore['updateAgentConfigById']>[1]) =>
+      this.#get().updateAgentConfigById(id, config, { rethrow: true, showErrorMessage: false });
+
+    const lacksStyle = () => withStyle && !readFields().speakingStyle;
+    if (!lacksStyle() && !lacksVoiceSetup(readFields(), withOpening)) return;
+    this.#setGenerationState(id, { kind: 'sheet', status: 'generating', writing: true });
+
+    // A style of the user's own holds both how it types and its lines.
+    let voice = { lines: [] as string[], typing: readFields().speakingStyle };
+    if (!voice.typing) {
+      const written = await writeSpeakingLines(about, controller);
+      controller.signal.throwIfAborted();
+      voice = { lines: autoPickLines(written, heading), typing: written.typing };
+      if (lacksStyle())
+        await save({ chatConfig: { speakingStyle: composeSpeakingStyle({ heading, ...voice }) } });
+      controller.signal.throwIfAborted();
+    }
+
+    if (!lacksVoiceSetup(readFields(), withOpening)) return;
+    const setup = await writeVoiceSetup(
+      { ...about, ...voice, openingMessage: readFields().openingMessage },
+      controller,
+    );
+    controller.signal.throwIfAborted();
+    await save(composeMissingVoice({ now: readFields(), setup, withOpening }));
+  };
+
+  /**
+   * Writes the voice the agent still lacks, then whatever text the character card lacks, then draws
+   * its sheet from that text, so the habits and objects in the notes are the ones in the picture.
+   * Text already there is kept.
    */
   generateAgentCharacterCard = ({
     id,
     locale,
+    onVoiceFailed,
     referenceImageUrl,
     style,
     styleReferenceImageUrls,
+    voice,
   }: GenerateAgentCharacterCardInput): Promise<string | undefined> =>
     this.#runGeneration(id, 'sheet', async (job) => {
       const { signal } = job.controller;
@@ -192,7 +266,19 @@ export class AgentArtworkActionImpl {
         };
       };
 
+      // The voice comes first: the card explains who talks like that. The two are not saved at the
+      // same time, because each save brings back the whole agent.
+      try {
+        await this.#writeMissingVoice(id, locale, voice, job.controller);
+      } catch (error) {
+        signal.throwIfAborted();
+        console.error('Failed to write the voice of the agent:', error);
+        onVoiceFailed?.();
+      }
+      signal.throwIfAborted();
+
       if (isCharacterTextIncomplete(readAgent().profile)) {
+        this.#setGenerationState(id, { kind: 'sheet', status: 'generating', writing: true });
         const written = await writeCharacterCardText(
           { ...readAgent(), agentId: id, locale },
           job.controller,
@@ -203,6 +289,7 @@ export class AgentArtworkActionImpl {
         signal.throwIfAborted();
       }
 
+      this.#setGenerationState(id, { kind: 'sheet', status: 'generating' });
       const url = await generateArtworkImage({
         buildPrompt: (references) =>
           buildCharacterSheetPrompt({
