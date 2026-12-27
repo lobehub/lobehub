@@ -283,6 +283,7 @@
   "metaCard.pr.merged": "Merged",
   "metaCard.pr.open": "Open",
   "newTopic": "New topic",
+  "openAgent": "Open {{name}}",
   "pinned": "Pinned",
   "projectStatus.failed_one": "{{count}} failed topic",
   "projectStatus.failed_other": "{{count}} failed topics",

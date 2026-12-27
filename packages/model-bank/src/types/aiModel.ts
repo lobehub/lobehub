@@ -433,7 +433,10 @@ export const pickReasoningConfig = (
  * the reasoning picks plus settings that topics do not pin.
  */
 export interface AiModelChatConfig extends AiModelReasoningConfig {
-  /** Replay historical reasoning. Set per model: agents and topics have no say. */
+  /**
+   * Replay historical reasoning. Set per model: agents and topics have no say.
+   * Unset means the default, see `resolvePreserveThinkingSetting` in `@lobechat/mecha`.
+   */
   preserveThinking?: boolean;
 }
 

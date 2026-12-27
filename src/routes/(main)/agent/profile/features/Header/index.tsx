@@ -6,12 +6,10 @@ import isEqual from 'fast-deep-equal';
 import type { TFunction } from 'i18next';
 import {
   BotMessageSquareIcon,
-  Download,
   MoreHorizontal,
   Settings2Icon,
   Share2Icon,
   Trash,
-  UploadCloud,
   UserRound,
   UsersIcon,
 } from 'lucide-react';
@@ -50,8 +48,8 @@ import { sanitizeFileName } from '@/utils/sanitizeFileName';
 
 import { selectors as profileSelectors, useProfileStore } from '../store';
 import AgentForkTag from './AgentForkTag';
-import AgentSocialShare from './AgentSocialShare';
 import AgentVersionReviewTag from './AgentVersionReviewTag';
+import { useAgentShareMenu } from './useAgentShareMenu';
 
 type HeaderTranslation = TFunction<
   readonly ['setting', 'chat', 'file', 'common', 'agent'],
@@ -297,6 +295,17 @@ const Header = memo<HeaderProps>(({ active = 'profile' }) => {
     navigate(`/agent/${activeAgentId}/share`);
   }, [activeAgentId, navigate]);
 
+  const shareMenuItems = useAgentShareMenu({
+    onExportMarkdown: handleExportMarkdown,
+    onOpenShare: canShareAgent ? handleOpenShare : undefined,
+    publish: showMarketSubmission
+      ? {
+          disabled: !canSubmitToMarket || marketSubmission.isSubmitting,
+          onClick: marketSubmission.open,
+        }
+      : undefined,
+  });
+
   const menuItems = useMemo(() => {
     const businessTransferMenuItems = transferMenuItems ?? [];
 
@@ -335,27 +344,6 @@ const Header = memo<HeaderProps>(({ active = 'profile' }) => {
           }
         : null,
       showConfigEntries ? { type: 'divider' as const } : null,
-      showMarketSubmission
-        ? {
-            disabled: !canSubmitToMarket || marketSubmission.isSubmitting,
-            icon: <Icon icon={UploadCloud} />,
-            key: 'submit-to-market',
-            label: t('marketSubmission.entry'),
-            onClick: marketSubmission.open,
-          }
-        : null,
-      {
-        children: [
-          {
-            key: 'export-markdown',
-            label: t('pageEditor.menu.export.markdown', { ns: 'file' }),
-            onClick: handleExportMarkdown,
-          },
-        ],
-        icon: <Icon icon={Download} />,
-        key: 'export',
-        label: t('pageEditor.menu.export', { ns: 'file' }),
-      },
       copyAgentIdItem,
       importMenuItem ? { type: 'divider' as const } : null,
       importMenuItem,
@@ -406,18 +394,13 @@ const Header = memo<HeaderProps>(({ active = 'profile' }) => {
     authorName,
     canConfigure,
     canManage,
-    canSubmitToMarket,
     copyAgentIdItem,
     createdAt,
     dateLocale,
-    handleExportMarkdown,
     handleDelete,
     isInbox,
-    marketSubmission.isSubmitting,
-    marketSubmission.open,
     navigate,
     openAdvancedSettings,
-    showMarketSubmission,
     showPermissionPageEntry,
     t,
     importMenuItem,
@@ -446,17 +429,15 @@ const Header = memo<HeaderProps>(({ active = 'profile' }) => {
       }
       right={
         <Flexbox horizontal align={'center'} gap={4}>
-          {/* Posts the agent's public Community page; disabled until it is published. */}
-          {showMarketSubmission && <AgentSocialShare />}
-          {canShareAgent && (
+          {/* Everything that hands the agent to others; the menu beside it manages it. */}
+          <DropdownMenu items={shareMenuItems}>
             <ActionIcon
               icon={Share2Icon}
               size={headerActionSmallSize}
-              title={t('share.entry', { ns: 'agent' })}
+              title={t('share', { ns: 'common' })}
               tooltipProps={{ placement: 'bottom' }}
-              onClick={handleOpenShare}
             />
-          )}
+          </DropdownMenu>
           <DropdownMenu items={menuItems}>
             <ActionIcon icon={MoreHorizontal} size={headerActionSmallSize} />
           </DropdownMenu>

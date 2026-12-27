@@ -1,4 +1,4 @@
-import type { FileAccessScope } from '@lobechat/types';
+import type { AgentShareFileProvenance, FileAccessScope } from '@lobechat/types';
 import { FileSource, LIBRARY_HIDDEN_FILE_SOURCES, ordinaryFileAccessScope } from '@lobechat/types';
 import { and, eq, exists, inArray, isNull, notExists, notInArray, or, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
@@ -89,6 +89,14 @@ export const fileMatchesAccessScope = (metadata: AnyPgColumn, accessScope: FileA
         sql`${metadata} -> 'agentShare' ->> 'visitorUserId' = ${accessScope.visitorUserId}`,
       )
     : notAgentShareFile(metadata);
+
+/** What to stamp on a row written under this scope; an ordinary row carries nothing. */
+export const fileProvenanceOf = (
+  accessScope?: FileAccessScope,
+): AgentShareFileProvenance | undefined =>
+  accessScope?.type === 'agentShare'
+    ? { shareId: accessScope.shareId, visitorUserId: accessScope.visitorUserId }
+    : undefined;
 
 /** Match a file-derived document against the caller's explicit access scope. */
 export const fileReferenceMatchesAccessScope = (

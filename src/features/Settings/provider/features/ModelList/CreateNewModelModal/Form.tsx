@@ -1,3 +1,4 @@
+import { isPreserveThinkingConfigurable } from '@lobechat/mecha/preserveThinking';
 import { Checkbox, Input, Select } from '@lobehub/ui';
 import { Form, type FormInstance, type FormValues, useForm, useWatch } from '@lobehub/ui/form';
 import type { AiModelType, AiProviderModelListItem, ExtendParamsType } from 'model-bank';
@@ -49,7 +50,8 @@ const ModelConfigForm = memo<ModelConfigFormProps>(
     // The id is typed in the form while creating a model.
     const currentModelId = useWatch(formInstance, 'id') as string | undefined;
 
-    // Follows the params ticked in the form, so declaring support shows the choice right away.
+    // Follows the form, so ticking deep thinking shows the choice right away.
+    const reasoning = useWatch(formInstance, 'abilities.reasoning') as boolean | undefined;
     const extendParams = useWatch(formInstance, 'settings.extendParams') as
       ExtendParamsType[] | undefined;
 
@@ -73,7 +75,8 @@ const ModelConfigForm = memo<ModelConfigFormProps>(
     const modelId = initialValues?.id;
     const preserveThinkingField = modelId &&
       provider &&
-      extendParams?.includes('preserveThinking') && (
+      currentType === 'chat' &&
+      isPreserveThinkingConfigurable({ extendParams, model: modelId, provider, reasoning }) && (
         <Form.Field
           desc={t('providerModels.item.modelConfig.preserveThinking.extra')}
           label={t('providerModels.item.modelConfig.preserveThinking.title')}

@@ -16,6 +16,8 @@ import type { MarketService } from '@/server/services/market';
 import { createSandboxService } from '@/server/services/sandbox';
 import type { SandboxSessionConfig } from '@/server/services/sandbox/session';
 
+import { HeteroSandboxSpawnError } from './sandboxSpawnError';
+
 const log = debug('lobe-server:hetero-sandbox-runner');
 
 const shellQuote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
@@ -283,7 +285,5 @@ export async function spawnHeteroSandbox(params: SandboxRunParams): Promise<void
     timeout: 600_000,
   });
 
-  if (!result.success) {
-    throw new Error(result.error?.message || 'Failed to spawn heterogeneous sandbox');
-  }
+  if (!result.success) throw new HeteroSandboxSpawnError(result.error);
 }

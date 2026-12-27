@@ -164,4 +164,19 @@ describe('MessageModel.queryCompressedGroupMembers', () => {
 
     expect(page).toEqual({ messages: [] });
   });
+
+  it('reads the group for a conversation that includes share visitors', async () => {
+    await seedGroup(2);
+    const withVisitors = new MessageModel(serverDB, userId, undefined, undefined, {
+      includeShareVisitor: true,
+    });
+
+    const page = await withVisitors.queryCompressedGroupMembers({
+      groupId,
+      topicId,
+      untilId: idOf(1),
+    });
+
+    expect(page.messages.map(({ id }) => id)).toContain(idOf(1));
+  });
 });

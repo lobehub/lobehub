@@ -11,7 +11,7 @@ const db: LobeChatDatabase = await getTestDB();
 const model = new TopicSummaryModel(db);
 const userId = 'topic-summary-user';
 const otherUserId = 'topic-summary-other';
-// Never touched the setting — the feature is opt-in, so this user stays out.
+// Never touched the setting — the feature is default-on, so this user is included.
 const unsetUserId = 'topic-summary-unset';
 const now = new Date('2026-07-31T12:00:00.000Z');
 
@@ -29,7 +29,7 @@ describe('TopicSummaryModel', () => {
     await db.delete(users);
   });
 
-  it('lists only opted-in, stale candidates inside the rolling lookback window', async () => {
+  it('lists default-on, stale candidates inside the rolling lookback window and excludes explicit opt-outs', async () => {
     await db.insert(userSettings).values({
       id: otherUserId,
       systemAgent: { topicAutoSummary: { enabled: false } },
@@ -90,7 +90,7 @@ describe('TopicSummaryModel', () => {
       topicCreatedAfter: new Date('2026-07-30T12:00:00Z'),
     });
 
-    expect(result.map(({ id }) => id)).toEqual(['eligible']);
+    expect(result.map(({ id }) => id)).toEqual(['eligible', 'unset']);
   });
 
   it('skips a topic whose watermark matches its latest message', async () => {
@@ -555,6 +555,27 @@ describe('TopicSummaryModel', () => {
         summarizedAt: before.metadata?.autoSummary?.summarizedAt,
       });
       expect(after.metadata?.autoSummary?.failedAt).toEqual(expect.any(String));
+    });
+
+    it('leaves the topic updatedAt alone, for a failure and for a summary', async () => {
+      const updatedAt = new Date('2026-07-31T10:00:00Z');
+      const readUpdatedAt = async () => {
+        const [row] = await db
+          .select({ updatedAt: topics.updatedAt })
+          .from(topics)
+          .where(eq(topics.id, 'rejected'));
+        return row.updatedAt;
+      };
+      await db.update(topics).set({ updatedAt }).where(eq(topics.id, 'rejected'));
+      const snapshot = { lastMessageId: 'm-1', lastMessageUpdatedAt: at, topicId: 'rejected' };
+
+      expect(await model.markSummaryFailed({ ...snapshot, reason: 'ModelNotFound' })).toBe(true);
+      expect(await readUpdatedAt()).toEqual(updatedAt);
+
+      expect(
+        await model.updateSummaryIfCurrent({ ...snapshot, description: 'd', summary: 's' }),
+      ).toBe(true);
+      expect(await readUpdatedAt()).toEqual(updatedAt);
     });
 
     it('clears the failure once a summary is written', async () => {

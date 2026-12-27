@@ -448,6 +448,10 @@ components:
           type:
             - string
             - "null"
+        name:
+          type:
+            - string
+            - "null"
         params:
           anyOf:
             - type: object
@@ -488,6 +492,7 @@ components:
         - description
         - id
         - model
+        - name
         - params
         - personal
         - plugins
@@ -546,6 +551,10 @@ components:
           type:
             - string
             - "null"
+        name:
+          type:
+            - string
+            - "null"
         params:
           anyOf:
             - type: object
@@ -594,6 +603,7 @@ components:
         - description
         - id
         - model
+        - name
         - params
         - personal
         - plugins
@@ -8348,7 +8358,6 @@ components:
           type: string
           enum:
             - none
-            - no_think
             - minimal
             - low
             - medium
@@ -21736,6 +21745,7 @@ paths:
                       description: Reviews pull requests and explains the risky parts.
                       id: agt_6sQwJ3dVbX1m
                       model: gpt-5.1
+                      name: null
                       params:
                         temperature: 0.3
                       personal: false
@@ -21926,6 +21936,7 @@ paths:
                   description: Reviews pull requests and explains the risky parts.
                   id: agt_6sQwJ3dVbX1m
                   model: gpt-5.1
+                  name: null
                   params:
                     temperature: 0.3
                   personal: false
@@ -65206,7 +65217,6 @@ paths:
                   type: string
                   enum:
                     - none
-                    - no_think
                     - minimal
                     - low
                     - medium
@@ -81995,7 +82005,6 @@ paths:
                   type: string
                   enum:
                     - none
-                    - no_think
                     - minimal
                     - low
                     - medium

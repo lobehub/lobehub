@@ -136,7 +136,7 @@ export interface GeneralAgentConfig {
      * compression threshold). 0 keeps only the latest user message.
      */
     keepRecentTokens?: number;
-    /** Model's max context window token count (default: 128k) */
+    /** Model's max context window token count (default: 1M) */
     maxWindowToken?: number;
     /** Explicit threshold after a compression summary exists; default 0.65 reserves prompt headroom. */
     recompressionThresholdRatio?: number;

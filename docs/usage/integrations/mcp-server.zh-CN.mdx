@@ -94,11 +94,11 @@ claude mcp add --transport http lobehub https://mcp.lobehub.com/mcp \
 
 | 工具                     | 作用                                        | 需要的 scope                  |
 | ---------------------- | ----------------------------------------- | -------------------------- |
-| `list_agents`          | 列出你可以运行的助理，可按标题关键词筛选                      | `agent:read`               |
+| `list_agents`          | 列出你可以运行的助理，可按名称或标题关键词筛选                   | `agent:read`               |
 | `get_agent`            | 读取一个助理的配置                                 | `agent:read`               |
 | `run_agent`            | 给助理发送消息并运行它；返回回复，仍在运行时返回运行 ID             | `run:write`、`model:invoke` |
 | `get_run`              | 查询 `run_agent` 启动的运行的状态和回复                | `run:read`                 |
-| `search_topics`        | 按标题关键词查找对话                                | `chat:read`                |
+| `search_topics`        | 按标题关键词、助理或状态查找对话，置顶的排在最前                  | `chat:read`                |
 | `get_topic`            | 读取一个对话及其最近的消息                             | `chat:read`                |
 | `search_messages`      | 在你可读的对话中搜索消息内容（工作区内包括所有成员的对话）             | `chat:read`                |
 | `list_files`           | 列出你的文件                                    | `file:read`                |

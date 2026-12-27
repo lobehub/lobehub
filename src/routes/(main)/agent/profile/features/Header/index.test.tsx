@@ -8,6 +8,7 @@ import Header from './index';
 
 const mocks = vi.hoisted(() => ({
   copyToClipboard: vi.fn(),
+  marketTags: { status: null as string | null },
   marketSubmission: { isSubmitting: false, isUnderReview: false, open: vi.fn(), revision: 0 },
   /** The options the header last passed to the submission hook. */
   marketSubmissionOptions: undefined as { getPrompt: () => unknown } | undefined,
@@ -26,7 +27,7 @@ const mocks = vi.hoisted(() => ({
       description: 'Test description',
       tags: ['test'],
       title: 'Test Agent',
-    },
+    } as { description: string; marketIdentifier?: string; tags: string[]; title: string },
     createdAt: undefined as Date | undefined,
     systemRole: 'You are helpful.',
     visibility: 'public' as 'private' | 'public',
@@ -97,6 +98,12 @@ const renderMenuItems = (items: MockDropdownItem[]) =>
       </div>
     ));
 
+/** The two menus of the header: everything that hands the agent out, then its management. */
+const getShareMenu = () =>
+  screen.getByTestId('share-menu-icon').closest('[data-testid="header-menu"]')!;
+const getActionsMenu = () =>
+  screen.getAllByTestId('header-menu').find((menu) => menu !== getShareMenu())!;
+
 const getLatestExportedBlob = () => vi.mocked(URL.createObjectURL).mock.calls.at(-1)?.[0] as Blob;
 
 vi.mock('@lobehub/ui', async (importOriginal) => ({
@@ -108,9 +115,9 @@ vi.mock('@lobehub/ui', async (importOriginal) => ({
   }: PropsWithChildren<{
     items?: MockDropdownItem[];
   }>) => (
-    <div>
+    <div data-testid="header-menu">
       {children}
-      <div data-testid="agent-profile-menu">{renderMenuItems(items)}</div>
+      {renderMenuItems(items)}
     </div>
   ),
 }));
@@ -142,10 +149,9 @@ vi.mock('lucide-react', async (importOriginal) => ({
   ...(await importOriginal<typeof LucideReact>()),
   BotMessageSquareIcon: () => null,
   Circle: () => null,
-  Download: () => null,
   MoreHorizontal: () => null,
   Settings2Icon: () => null,
-  Share2Icon: () => <span data-testid="share-entry-icon" />,
+  Share2Icon: () => <span data-testid="share-menu-icon" />,
   Trash: () => null,
 }));
 
@@ -275,6 +281,10 @@ vi.mock('./AgentForkTag', () => ({
   default: () => null,
 }));
 
+vi.mock('./useAgentMarketTags', () => ({
+  useAgentMarketTags: () => ({ forkSource: null, isUnderReview: false, ...mocks.marketTags }),
+}));
+
 vi.mock('./AgentStatusTag', () => ({
   default: () => <span>Unpublished</span>,
 }));
@@ -286,6 +296,8 @@ vi.mock('@/services/marketApi', () => ({
 describe('Agent profile Header', () => {
   beforeEach(() => {
     mocks.marketSubmission.isUnderReview = false;
+    mocks.marketTags.status = null;
+    mocks.agentState.meta = { ...mocks.agentState.meta, marketIdentifier: undefined };
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:agent-profile');
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
@@ -321,12 +333,27 @@ describe('Agent profile Header', () => {
       expect(screen.queryByText('Unpublished')).toBeNull();
     });
 
-    it('keeps publishing inside the collapsed actions menu, not directly in the header', () => {
+    it('keeps publishing and exporting in the share menu, apart from the management actions', () => {
       render(<Header />);
 
-      const entry = screen.getByRole('button', { name: 'marketSubmission.entry' });
-      expect(screen.getByTestId('agent-profile-menu')).toContainElement(entry);
-      expect(entry).toBeVisible();
+      for (const name of ['marketSubmission.title', 'settingAgent.export.markdown']) {
+        const entry = screen.getByRole('button', { name });
+        expect(getShareMenu()).toContainElement(entry);
+        expect(getActionsMenu()).not.toContainElement(entry);
+      }
+      expect(getActionsMenu()).toContainElement(
+        screen.getByRole('button', { name: 'agent.copyId' }),
+      );
+    });
+
+    it('offers the social post only once the Community page is public', () => {
+      const { rerender } = render(<Header />);
+      expect(screen.queryByText('shareModal.social.agent.entry')).toBeNull();
+
+      mocks.marketTags.status = 'published';
+      mocks.agentState.meta = { ...mocks.agentState.meta, marketIdentifier: 'my-agent' };
+      rerender(<Header key="published" />);
+      expect(getShareMenu()).toContainElement(screen.getByText('shareModal.social.agent.entry'));
     });
 
     it('submits the prompt from the mounted Instruction editor', () => {
@@ -361,14 +388,14 @@ describe('Agent profile Header', () => {
     it('offers submission independently of the share rollout flag', () => {
       mocks.serverConfigState.featureFlags.enableAgentShare = false;
       render(<Header />);
-      expect(screen.getByText('marketSubmission.entry')).toBeEnabled();
+      expect(screen.getByText('marketSubmission.title')).toBeEnabled();
     });
 
     it.each(['builtin', 'heterogeneous'] as const)('hides submission for %s agents', (kind) => {
       mocks.agentState.isBuiltinAgent = kind === 'builtin';
       mocks.agentState.isCurrentAgentHeterogeneous = kind === 'heterogeneous';
       render(<Header />);
-      expect(screen.queryByText('marketSubmission.entry')).toBeNull();
+      expect(screen.queryByText('marketSubmission.title')).toBeNull();
     });
 
     it.each(['role', 'resource', 'lock'] as const)(
@@ -378,7 +405,7 @@ describe('Agent profile Header', () => {
         mocks.resourceAccess.canManageResource = kind !== 'resource';
         mocks.profileState.lockState.lockedByOther = kind === 'lock';
         render(<Header />);
-        expect(screen.getByText('marketSubmission.entry')).toBeDisabled();
+        expect(screen.getByText('marketSubmission.title')).toBeDisabled();
       },
     );
   });
@@ -391,7 +418,7 @@ describe('Agent profile Header', () => {
     it('offers no share entry by default', () => {
       render(<Header />);
 
-      expect(screen.queryByTestId('share-entry-icon')).toBeNull();
+      expect(screen.queryByText('share.entry')).toBeNull();
     });
 
     it('hides the share entry while the capability is still unresolved', () => {
@@ -399,7 +426,7 @@ describe('Agent profile Header', () => {
 
       render(<Header />);
 
-      expect(screen.queryByTestId('share-entry-icon')).toBeNull();
+      expect(screen.queryByText('share.entry')).toBeNull();
     });
 
     it('offers the share entry when the deployment reports it visible', () => {
@@ -407,7 +434,7 @@ describe('Agent profile Header', () => {
 
       render(<Header />);
 
-      expect(screen.getByTestId('share-entry-icon')).toBeInTheDocument();
+      expect(getShareMenu()).toContainElement(screen.getByText('share.entry'));
     });
 
     // Share settings are a sibling tab of the profile group, so the entry
@@ -417,7 +444,7 @@ describe('Agent profile Header', () => {
 
       render(<Header />);
 
-      fireEvent.click(screen.getByTestId('share-entry-icon'));
+      fireEvent.click(screen.getByText('share.entry'));
 
       expect(mocks.navigate).toHaveBeenCalledWith('/agent/agent-1/share');
     });
@@ -462,15 +489,6 @@ describe('Agent profile Header', () => {
       expect(screen.getByTestId('nav-header-left').style.paddingInlineStart).toBe('8px');
     },
   );
-
-  it('should show the markdown export action', () => {
-    render(<Header />);
-
-    expect(screen.getByRole('button', { name: 'pageEditor.menu.export' })).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'pageEditor.menu.export.markdown' }),
-    ).toBeInTheDocument();
-  });
 
   it('copies the Agent ID from the actions menu', async () => {
     render(<Header />);
@@ -520,7 +538,7 @@ describe('Agent profile Header', () => {
   it('should export the current agent profile as markdown', async () => {
     render(<Header />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'pageEditor.menu.export.markdown' }));
+    fireEvent.click(screen.getByRole('button', { name: 'settingAgent.export.markdown' }));
 
     await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled());
 
@@ -538,7 +556,7 @@ describe('Agent profile Header', () => {
 
     render(<Header />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'pageEditor.menu.export.markdown' }));
+    fireEvent.click(screen.getByRole('button', { name: 'settingAgent.export.markdown' }));
 
     await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled());
 
@@ -559,7 +577,7 @@ describe('Agent profile Header', () => {
 
     render(<Header />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'pageEditor.menu.export.markdown' }));
+    fireEvent.click(screen.getByRole('button', { name: 'settingAgent.export.markdown' }));
 
     await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled());
 
@@ -573,7 +591,7 @@ describe('Agent profile Header', () => {
 
     render(<Header />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'pageEditor.menu.export.markdown' }));
+    fireEvent.click(screen.getByRole('button', { name: 'settingAgent.export.markdown' }));
 
     await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled());
 

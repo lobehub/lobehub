@@ -1,3 +1,4 @@
+import { isPreserveThinkingConfigurable } from '@lobechat/mecha/preserveThinking';
 import type { FormValues } from '@lobehub/ui/form';
 import isEqual from 'fast-deep-equal';
 import type { AiModelReasoningEffortSettings, UpdateAiModelParams } from 'model-bank/aiModel';
@@ -14,11 +15,24 @@ const EDITABLE_ABILITIES = [
 
 /**
  * The user's changed choice on replaying earlier reasoning, or `undefined` when there
- * is nothing to save: it was not touched, or the model no longer declares the param.
+ * is nothing to save: it was not touched, or the edited model has no such choice.
  */
-export const pickPreserveThinkingChange = (values: FormValues): boolean | undefined => {
+export const pickPreserveThinkingChange = (
+  values: FormValues,
+  { model, provider }: { model: string; provider: string },
+): boolean | undefined => {
+  const abilities = (values.abilities ?? {}) as { reasoning?: boolean };
   const settings = (values.settings ?? {}) as { extendParams?: string[] | null };
-  if (!settings.extendParams?.includes('preserveThinking')) return;
+  if (
+    values.type !== 'chat' ||
+    !isPreserveThinkingConfigurable({
+      extendParams: settings.extendParams,
+      model,
+      provider,
+      reasoning: abilities.reasoning,
+    })
+  )
+    return;
 
   return typeof values.preserveThinking === 'boolean' ? values.preserveThinking : undefined;
 };

@@ -134,27 +134,27 @@ describe('pickModelConfigFormValues', () => {
 });
 
 describe('pickPreserveThinkingChange', () => {
-  const settings = { extendParams: ['preserveThinking'] };
+  const target = { model: 'my-model', provider: 'my-relay' };
+  const thinking = { abilities: { reasoning: true }, type: 'chat' };
 
   it.each([true, false])('returns a changed value of %s', (preserveThinking) => {
-    expect(pickPreserveThinkingChange({ preserveThinking, settings })).toBe(preserveThinking);
+    expect(pickPreserveThinkingChange({ ...thinking, preserveThinking }, target)).toBe(
+      preserveThinking,
+    );
   });
 
   it('returns nothing when the choice was not touched', () => {
-    expect(pickPreserveThinkingChange({ settings })).toBeUndefined();
+    expect(pickPreserveThinkingChange(thinking, target)).toBeUndefined();
   });
 
-  it('returns nothing once the model stopped declaring the param', () => {
-    expect(
-      pickPreserveThinkingChange({ preserveThinking: true, settings: { extendParams: [] } }),
-    ).toBeUndefined();
+  it('returns nothing once the model was edited to have no thinking', () => {
+    const values = { ...thinking, abilities: { reasoning: false }, preserveThinking: true };
+    expect(pickPreserveThinkingChange(values, target)).toBeUndefined();
   });
 
   it('stays out of the shared model row', () => {
     expect(
-      JSON.stringify(
-        pickModelConfigFormValues({ ...formValues, preserveThinking: true, settings }),
-      ),
+      JSON.stringify(pickModelConfigFormValues({ ...formValues, preserveThinking: true })),
     ).not.toContain('"preserveThinking":');
   });
 });
