@@ -1,3 +1,5 @@
+import type { SkillResourceMeta, SkillResourceTreeNode } from '@lobechat/types';
+import { zipSync } from 'fflate';
 import { sha256 } from 'js-sha256';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -143,6 +145,62 @@ describe('SkillResourceService', () => {
       const tree = await service.listResources(resources);
 
       expect(tree.map((n) => n.name)).toEqual(['a.txt', 'm.txt', 'z.txt']);
+    });
+  });
+
+  describe('listResources with content', () => {
+    const contentOf = (nodes: SkillResourceTreeNode[]): Record<string, string | undefined> =>
+      Object.assign(
+        {},
+        ...nodes.map((node) =>
+          node.type === 'file' ? { [node.path]: node.content } : contentOf(node.children ?? []),
+        ),
+      );
+    /** `count` notes and an image, stored one by one and in a zip. */
+    const storePackage = (count: number) => {
+      const files: Record<string, Buffer> = { 'cover.png': Buffer.from([0x89, 0x50]) };
+      for (let i = 0; i < count; i++) files[`notes/${i}.md`] = Buffer.from(`# 笔记 ${i}`);
+      const objects = new Map<string, Uint8Array>([
+        ['zip-hash', zipSync({ 'SKILL.md': Buffer.from('body'), ...files })],
+      ]);
+      const resources: Record<string, SkillResourceMeta> = {};
+      for (const [path, data] of Object.entries(files)) {
+        objects.set(sha256(data), data);
+        resources[path] = { fileHash: sha256(data), size: data.length };
+      }
+      mockGetFileByteArrayByHash.mockClear();
+      mockGetFileByteArrayByHash.mockImplementation(async (hash) => {
+        const data = objects.get(hash);
+        if (!data) throw new Error(`missing ${hash}`);
+        return data;
+      });
+      return { objects, resources };
+    };
+
+    it('reads the text files of a large skill from its zip at once', async () => {
+      const { resources } = storePackage(40);
+      const service = new SkillResourceService({} as any, 'user-1');
+
+      const content = contentOf(await service.listResources(resources, true, 'zip-hash'));
+
+      expect(mockGetFileByteArrayByHash).toHaveBeenCalledExactlyOnceWith('zip-hash');
+      expect(content['notes/39.md']).toBe('# 笔记 39');
+      expect(Object.values(content).filter(Boolean)).toHaveLength(40);
+      expect(content).toHaveProperty(['cover.png'], undefined);
+    });
+
+    it('still shows the other files when one cannot be read', async () => {
+      const { objects, resources } = storePackage(2);
+      objects.delete(resources['notes/0.md'].fileHash);
+      const service = new SkillResourceService({} as any, 'user-1');
+
+      const content = contentOf(await service.listResources(resources, true, 'zip-hash'));
+
+      expect(content).toEqual({
+        'cover.png': undefined,
+        'notes/0.md': undefined,
+        'notes/1.md': '# 笔记 1',
+      });
     });
   });
 

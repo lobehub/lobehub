@@ -13,6 +13,7 @@ import { SKILL_FILE_PREFIX } from '@/database/repositories/skillZip';
 import { FileService } from '@/server/services/file';
 
 import { SkillResourceError } from './errors';
+import { createPackageReader, PACKAGE_READ_CONCURRENCY } from './packageReader';
 
 const log = debug('lobe-chat:service:skill-resource');
 
@@ -147,10 +148,13 @@ export class SkillResourceService {
   /**
    * Build resource directory tree structure
    * When includeContent is true, also fetches text file contents (binary files are skipped)
+   *
+   * @param zipFileHash - The package's zip, which many contents are read from at once
    */
   async listResources(
     resources: Record<string, SkillResourceMeta>,
     includeContent?: boolean,
+    zipFileHash?: string | null,
   ): Promise<SkillResourceTreeNode[]> {
     const paths = Object.keys(resources);
     log(
@@ -162,7 +166,7 @@ export class SkillResourceService {
     log('listResources: built tree with %d root nodes', tree.length);
 
     if (includeContent) {
-      await this.populateContent(tree, resources);
+      await this.populateContent(tree, resources, zipFileHash);
     }
 
     return tree;
@@ -176,12 +180,14 @@ export class SkillResourceService {
   private async populateContent(
     nodes: SkillResourceTreeNode[],
     resources: Record<string, SkillResourceMeta>,
+    zipFileHash?: string | null,
   ): Promise<void> {
-    const fileNodes: SkillResourceTreeNode[] = [];
+    const textFiles: { meta: SkillResourceMeta; node: SkillResourceTreeNode }[] = [];
     const collectFiles = (items: SkillResourceTreeNode[]) => {
       for (const node of items) {
         if (node.type === 'file') {
-          fileNodes.push(node);
+          const meta = resources[node.path];
+          if (meta && isTextMimeType(getMimeType(node.path))) textFiles.push({ meta, node });
         } else if (node.children) {
           collectFiles(node.children);
         }
@@ -189,20 +195,21 @@ export class SkillResourceService {
     };
     collectFiles(nodes);
 
-    await Promise.all(
-      fileNodes.map(async (node) => {
-        const meta = resources[node.path];
-        if (!meta) return;
-
-        const mimeType = getMimeType(node.path);
-        if (!isTextMimeType(mimeType)) return;
-
+    const read = await createPackageReader({
+      files: textFiles.map(({ meta }) => meta),
+      readByHash: (hash) => this.fileService.getFileByteArrayByHash(hash),
+      zipFileHash,
+    });
+    await pMap(
+      textFiles,
+      async ({ meta, node }) => {
         try {
-          node.content = await this.fileService.getFileContentByHash(meta.fileHash);
+          node.content = Buffer.from(await read(meta)).toString('utf8');
         } catch (error) {
           log('populateContent: failed to read content for %s: %o', node.path, error);
         }
-      }),
+      },
+      { concurrency: PACKAGE_READ_CONCURRENCY },
     );
   }
 

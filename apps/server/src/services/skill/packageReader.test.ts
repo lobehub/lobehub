@@ -2,7 +2,7 @@ import { zipSync } from 'fflate';
 import { sha256 } from 'js-sha256';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { MAX_FILES_READ_ONE_BY_ONE, readPackageFiles } from './readPackageFiles';
+import { createPackageReader, MAX_FILES_READ_ONE_BY_ONE } from './packageReader';
 
 const encode = (text: string) => new TextEncoder().encode(text);
 
@@ -35,25 +35,39 @@ const createPackage = (count: number, options: { folder?: string } = {}) => {
   return { files, objects, readByHash, resources };
 };
 
-const byPath = (result: { data: Uint8Array; path: string }[]) =>
-  Object.fromEntries(result.map(({ data, path }) => [path, Buffer.from(data).toString()]));
+/** Reads every file of the package as text, by path. */
+const readAll = async ({ readByHash, resources }: ReturnType<typeof createPackage>) => {
+  const read = await createPackageReader({
+    files: Object.values(resources),
+    readByHash,
+    zipFileHash: 'zip-hash',
+  });
+  return Object.fromEntries(
+    await Promise.all(
+      Object.entries(resources).map(
+        async ([path, meta]) => [path, Buffer.from(await read(meta)).toString()] as const,
+      ),
+    ),
+  );
+};
 
 const textOf = (files: Record<string, Uint8Array>) =>
   Object.fromEntries(
     Object.entries(files).map(([path, data]) => [path, Buffer.from(data).toString()]),
   );
 
-describe('readPackageFiles', () => {
+describe('createPackageReader', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
   it('reads up to 25 files one by one', async () => {
-    const { files, readByHash, resources } = createPackage(MAX_FILES_READ_ONE_BY_ONE);
+    const pkg = createPackage(MAX_FILES_READ_ONE_BY_ONE);
+    const { files, readByHash } = pkg;
 
-    const result = await readPackageFiles({ readByHash, resources, zipFileHash: 'zip-hash' });
+    const result = await readAll(pkg);
 
-    expect(byPath(result)).toEqual(textOf(files));
+    expect(result).toEqual(textOf(files));
     expect(readByHash).toHaveBeenCalledTimes(25);
     expect(readByHash).not.toHaveBeenCalledWith('zip-hash');
   });
@@ -61,25 +75,27 @@ describe('readPackageFiles', () => {
   it.each([undefined, 'notes-skill/'])(
     'reads more than 25 files out of the zip in one read (folder: %s)',
     async (folder) => {
-      const { files, readByHash, resources } = createPackage(26, { folder });
+      const pkg = createPackage(26, { folder });
+      const { files, readByHash } = pkg;
 
-      const result = await readPackageFiles({ readByHash, resources, zipFileHash: 'zip-hash' });
+      const result = await readAll(pkg);
 
-      expect(byPath(result)).toEqual(textOf(files));
+      expect(result).toEqual(textOf(files));
       expect(readByHash).toHaveBeenCalledExactlyOnceWith('zip-hash');
     },
   );
 
   it('reads one by one what the zip does not hold as recorded', async () => {
-    const { objects, readByHash, resources } = createPackage(30);
+    const pkg = createPackage(30);
+    const { objects, readByHash, resources } = pkg;
     // Same size as the entry in the zip, other content.
     const other = encode('# Note X');
     objects.set(sha256(other), other);
     resources['notes/3.md'] = { fileHash: sha256(other), size: other.length };
 
-    const result = await readPackageFiles({ readByHash, resources, zipFileHash: 'zip-hash' });
+    const result = await readAll(pkg);
 
-    expect(byPath(result)['notes/3.md']).toBe('# Note X');
+    expect(result['notes/3.md']).toBe('# Note X');
     expect(readByHash.mock.calls.map(([hash]) => hash)).toEqual(['zip-hash', sha256(other)]);
   });
 
@@ -88,13 +104,14 @@ describe('readPackageFiles', () => {
     ['is damaged', encode('not a zip')],
   ])('reads one by one when the zip %s', async (_, zip) => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { files, objects, readByHash, resources } = createPackage(30);
+    const pkg = createPackage(30);
+    const { files, objects } = pkg;
     if (zip) objects.set('zip-hash', zip);
     else objects.delete('zip-hash');
 
-    const result = await readPackageFiles({ readByHash, resources, zipFileHash: 'zip-hash' });
+    const result = await readAll(pkg);
 
-    expect(byPath(result)).toEqual(textOf(files));
+    expect(result).toEqual(textOf(files));
     expect(log).toHaveBeenCalledOnce();
   });
 });

@@ -5,6 +5,7 @@ import { agents } from '@lobechat/database/schemas';
 import type { SkillResourceMeta, SkillVersionOrigin, SkillVisibility } from '@lobechat/types';
 import { and, eq } from 'drizzle-orm';
 import matter from 'gray-matter';
+import pMap from 'p-map';
 
 import {
   AgentSkillRegistryModel,
@@ -21,9 +22,9 @@ import { appEnv } from '@/envs/app';
 import { canPerformResourceAction } from '@/server/services/resourcePermission';
 import { safeMatterOptions } from '@/server/utils/safeMatterOptions';
 
+import { createPackageReader, PACKAGE_READ_CONCURRENCY } from '../skill/packageReader';
 import { renderSkillIndexContent, validateSkillName } from '../skillManagement/frontmatter';
 import { packSkillArchive } from '../userSkill/archive';
-import { readPackageFiles } from './readPackageFiles';
 import { skillRegistryStorage } from './storage';
 
 /** Times an update is re-applied on a newer version before it gives up as STALE. */
@@ -209,15 +210,20 @@ export class SkillRegistryService {
   };
 
   /** Reads files of a package back, by path; `zipFileHash` is the zip that holds them all. */
-  private readFiles = (
+  private readFiles = async (
     resources: Record<string, SkillResourceMeta> | null,
     zipFileHash?: string | null,
-  ): Promise<{ data: Uint8Array; path: string }[]> =>
-    readPackageFiles({
+  ): Promise<{ data: Uint8Array; path: string }[]> => {
+    const files = Object.entries(resources ?? {});
+    const read = await createPackageReader({
+      files: files.map(([, meta]) => meta),
       readByHash: (hash) => skillRegistryStorage.readByHash(this.owner(), hash),
-      resources: resources ?? {},
       zipFileHash,
     });
+    return pMap(files, async ([path, meta]) => ({ data: await read(meta), path }), {
+      concurrency: PACKAGE_READ_CONCURRENCY,
+    });
+  };
 
   // ========== Agent-owned skills ==========
 
