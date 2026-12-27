@@ -669,6 +669,19 @@ describe('/mcp tools', () => {
     const read = await callJson(client, 'get_topic', { topicId: 'tpc_server_run' });
     expect(read.data.topic).toMatchObject({ favorite: false, status: 'running' });
 
+    // Archived topics (`completed` in the app's data) stay out until asked for, pinned or not.
+    await serverDB
+      .insert(topics)
+      .values([
+        topic('tpc_completed', { favorite: true, status: 'completed' }),
+        topic('tpc_archived', { status: 'archived' }),
+      ]);
+    expect(await search({})).toMatchObject({ ids: all.ids, total: 4 });
+    expect(await search({ statuses: ['completed', 'archived'] })).toMatchObject({
+      ids: ['tpc_archived', 'tpc_completed'],
+      total: 2,
+    });
+
     const unknown = await client.callTool({
       arguments: { statuses: ['paused'] },
       name: 'search_topics',
