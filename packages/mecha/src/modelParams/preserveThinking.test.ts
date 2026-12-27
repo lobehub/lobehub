@@ -4,6 +4,7 @@ import {
   isDropMismatchedThinkingConfigurable,
   isPreserveThinkingAlwaysOn,
   isPreserveThinkingConfigurable,
+  resolvePreserveThinkingSetting,
 } from './preserveThinking';
 
 const configurable = (
@@ -84,5 +85,19 @@ describe('isDropMismatchedThinkingConfigurable', () => {
 
   it('follows the card on the branding provider', () => {
     expect(canDrop('lobehub', 'claude-opus-5-6')).toBe(false);
+  });
+});
+
+describe('resolvePreserveThinkingSetting', () => {
+  it.each([
+    ['openai', 'gpt-6.3-astra', true],
+    ['my-relay', 'my-thinking-model', true],
+    ['lobehub', 'gpt-6.3-astra', undefined],
+    ['anthropic', 'claude-opus-5-6', undefined],
+    ['my-relay', 'aws-claude-opus-5', undefined],
+  ])('resolves an unset choice on %s / %s to %s', (provider, model, expected) => {
+    expect(resolvePreserveThinkingSetting(undefined, { model, provider })).toBe(expected);
+    expect(resolvePreserveThinkingSetting(true, { model, provider })).toBe(true);
+    expect(resolvePreserveThinkingSetting(false, { model, provider })).toBe(false);
   });
 });

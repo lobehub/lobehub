@@ -85,4 +85,13 @@ describe('buildUserTurnMetadata', () => {
       buildUserTurnMetadata({ hasMentionedAgents: false, selectedToolIds: [] }),
     ).not.toHaveProperty('selectedToolIds');
   });
+
+  it('names the operation a steered message joined, or that it joined none', () => {
+    expect(buildUserTurnMetadata({ steer: true, steerOperationId: 'op' })).toEqual({
+      steer: true,
+      steerOperationId: 'op',
+    });
+    expect(buildUserTurnMetadata({ steer: true })).toEqual({ steer: true, steerOperationId: null });
+    expect(buildUserTurnMetadata({ steerOperationId: 'op' })).toEqual({});
+  });
 });

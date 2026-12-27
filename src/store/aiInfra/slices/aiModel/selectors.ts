@@ -1,4 +1,7 @@
-import { isPreserveThinkingConfigurable } from '@lobechat/mecha/preserveThinking';
+import {
+  isPreserveThinkingConfigurable,
+  resolvePreserveThinkingSetting,
+} from '@lobechat/mecha/preserveThinking';
 import type { AiProviderModelListItem } from 'model-bank';
 import {
   AiModelSourceEnum,
@@ -225,9 +228,13 @@ const modelReasoningConfig = (id: string, provider: string) => (s: AIProviderSto
 const modelReasoningPin = (id: string, provider: string) => (s: AIProviderStoreState) =>
   pickReasoningConfig(modelReasoningConfig(id, provider)(s));
 
+/** The value a run uses: the saved choice, else the same default the server applies. */
 const isModelPreserveThinkingEnabled =
   (id: string, provider: string) => (s: AIProviderStoreState) =>
-    !!modelReasoningConfig(id, provider)(s)?.preserveThinking;
+    !!resolvePreserveThinkingSetting(modelReasoningConfig(id, provider)(s)?.preserveThinking, {
+      model: id,
+      provider,
+    });
 
 /** On until the user turns it off, like the server applies it. */
 const isModelDropMismatchedThinkingEnabled =

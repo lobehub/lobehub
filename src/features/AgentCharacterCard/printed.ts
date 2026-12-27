@@ -15,4 +15,7 @@ export const printed = stylex.createTheme(paper, {
   outlineFocus: 'rgb(34 38 42 / 45%)',
   outlineHover: 'rgb(34 38 42 / 18%)',
   secondary: '#4d5a5c',
+  // A tint of the accent: see-through ink turns grey on coloured paper.
+  tag: '#a04214',
+  tagFill: 'rgb(207 90 31 / 12%)',
 });

@@ -126,6 +126,13 @@ export interface MessageTransport {
   getToolMessage: (id: string) => Promise<RuntimeToolMessage | undefined>;
   query: (params?: QueryMessagesInput, options?: QueryMessagesOptions) => Promise<UIChatMessage[]>;
   /**
+   * Which summary each compressed message of a conversation is in, by message id.
+   * `query` returns summaries folded for display, which leaves some members out.
+   */
+  queryMessageGroupIds?: (
+    params: Required<Pick<QueryMessagesInput, 'topicId'>> & Pick<QueryMessagesInput, 'threadId'>,
+  ) => Promise<Map<string, string>>;
+  /**
    * The host reads the conversation back into `state.messages` at the start of
    * every step, replacing whatever the previous step left there. An executor
    * may then skip re-reading the whole topic after its own writes, since that

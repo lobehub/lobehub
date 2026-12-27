@@ -173,6 +173,21 @@ describe('client-writable message metadata', () => {
     });
   });
 
+  it('never lets a client name the run a steered message joined', () => {
+    const forgedSteer = { custom: 1, steer: true, steerOperationId: 'op' };
+    const joinedNone = { steer: true, steerOperationId: null };
+    expect(ClientMessageMetadataSchema.parse({ steer: true, steerOperationId: 'op' })).toEqual(
+      joinedNone,
+    );
+    expect(ClientMessageMetadataSchema.parse({ steer: true })).toEqual(joinedNone);
+    expect(ClientMessageMetadataSchema.parse({ steerOperationId: 'op' })).toEqual({});
+    expect(omitServerOwnedMessageMetadata(forgedSteer)).toEqual({ custom: 1, ...joinedNone });
+    expect(omitServerOwnedMessageMetadata({ custom: 1, steerOperationId: 'op' })).toEqual({
+      custom: 1,
+    });
+    expect(MessageMetadataSchema.parse(joinedNone)).toEqual(joinedNone);
+  });
+
   it('drops agentSender from a message.update payload', () => {
     const parsed = UpdateMessageParamsSchema.parse({
       content: 'edited',

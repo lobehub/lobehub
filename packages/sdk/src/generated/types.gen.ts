@@ -179,6 +179,7 @@ export type Agent = {
     description: string | null;
     id: string;
     model: string | null;
+    name: string | null;
     params: {
         [key: string]: unknown;
     } | null;
@@ -208,6 +209,7 @@ export type AgentDetail = {
     description: string | null;
     id: string;
     model: string | null;
+    name: string | null;
     params: {
         [key: string]: unknown;
     } | null;

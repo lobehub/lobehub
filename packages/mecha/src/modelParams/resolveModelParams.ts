@@ -23,6 +23,7 @@ import {
   isDropMismatchedThinkingConfigurable,
   isPreserveThinkingAlwaysOn,
   isPreserveThinkingConfigurable,
+  resolvePreserveThinkingSetting,
 } from './preserveThinking';
 import type {
   FrozenModelFacts,
@@ -355,7 +356,7 @@ export const resolveModelParams = async (
   const { preserveThinkingOverride } = request.agent;
   const preserveThinkingConfigured =
     preserveThinkingOverride === undefined
-      ? modelChatConfig?.preserveThinking
+      ? resolvePreserveThinkingSetting(modelChatConfig?.preserveThinking, { model, provider })
       : (preserveThinkingOverride ?? undefined);
   // A model with an effort control always resolves, so its card default is sent
   // even when nothing else is configured.
