@@ -23,6 +23,14 @@ public struct ConsentResult: Equatable, Sendable {
   public init(granted: Bool, credential: String?) { self.granted = granted; self.credential = credential }
 }
 
+/// What the helper's own menu bar item shows: who is viewing this Mac, while LobeHub is not there to
+/// show it in its streaming indicator (quit, restarting, or crashed, for up to the grace period).
+public struct HelperIndicator: Equatable, Sendable {
+  public var appPresent: Bool
+  public var sessions: [PublishingSession]
+  public var visible: Bool { !appPresent && !sessions.isEmpty }
+}
+
 /// The helper's side of the link to LobeHub's main process, under the process model approved for
 /// the stream host daemon: follow the app's sign-in, ask it for consent (or, while it is away, admit
 /// only known unattended viewers), mirror the sessions into its streaming indicator, and outlive it
@@ -53,6 +61,10 @@ public final class HelperRuntime: @unchecked Sendable {
   private var retiring = false
   private var exited = false
   private var graceTimer: DispatchWorkItem?
+  private var lastIndicator: HelperIndicator?
+
+  /// The menu bar item's contents changed. Called on the runtime's queue.
+  public var onIndicator: (@Sendable (HelperIndicator) -> Void)?
 
   public init(socketPath: String, helperVersion: String, gateway: GatewayConnector, sessions: SessionHost,
               graceAfterAppLeaves: TimeInterval = 120, peers: PeerCheck = .anyone,
@@ -87,6 +99,9 @@ public final class HelperRuntime: @unchecked Sendable {
   }
 
   public var hasApp: Bool { queue.sync { app != nil } }
+
+  /// Disconnects one viewer, from the helper's menu bar item.
+  public func endSession(_ sessionId: String) { queue.async { self.sessions.end(sessionId: sessionId) } }
 
   /// Whether `viewerDeviceId` may stream this Mac: the app asks its user (or knows the viewer);
   /// without the app only a viewer holding a credential the app issued earlier gets in.
@@ -144,6 +159,7 @@ public final class HelperRuntime: @unchecked Sendable {
       graceTimer?.cancel()
       send(.gatewayStatus(ready: ready), to: link)
       send(.publishing(sessions.publishing), to: link)
+      indicate()
       return
     }
     guard link === app else { return }
@@ -194,6 +210,7 @@ public final class HelperRuntime: @unchecked Sendable {
     pending = [:]
     pendingViewers = [:]
     startGrace()
+    indicate()
   }
 
   private func startGrace() {
@@ -213,8 +230,16 @@ public final class HelperRuntime: @unchecked Sendable {
     if let app { send(.gatewayStatus(ready: next), to: app) }
   }
 
+  private func indicate() {
+    let next = HelperIndicator(appPresent: app != nil, sessions: sessions.publishing)
+    guard next != lastIndicator else { return }
+    lastIndicator = next
+    onIndicator?(next)
+  }
+
   private func sessionsChanged() {
     if let app { send(.publishing(sessions.publishing), to: app) }
+    indicate()
     if retiring && sessions.publishing.isEmpty { finish() }
   }
 

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import StreamGateway
 import StreamHelper
@@ -55,6 +56,8 @@ let runtime = HelperRuntime(
   ending: { viewers.endAll(reason: $0) },
   exit: { code in exit(code) })
 box.runtime = runtime
+let menuBar = HelperMenuBar(disconnect: { runtime.endSession($0) })
+runtime.onIndicator = { indicator in DispatchQueue.main.async { menuBar.show(indicator) } }
 sessions.requestConsent = { viewerDeviceId, viewerName, credential in
   await runtime.requestConsent(viewerDeviceId: viewerDeviceId, viewerName: viewerName, credential: credential)
 }
@@ -72,4 +75,7 @@ do {
   exit(1)
 }
 
-dispatchMain()
+// An accessory app (LSUIElement in the bundle): no Dock icon, but a menu bar item when needed.
+let application = NSApplication.shared
+application.setActivationPolicy(.accessory)
+application.run()

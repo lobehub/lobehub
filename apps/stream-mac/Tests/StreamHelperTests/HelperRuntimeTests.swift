@@ -186,3 +186,39 @@ private let config = #"{"type":"gateway","config":{"deviceId":"studio","gatewayU
                              sessions: FakeSessions(), exit: { _ in })
   #expect(throws: HelperError.alreadyRunning) { try second.start() }
 }
+
+private final class IndicatorRecorder: @unchecked Sendable {
+  private let lock = NSLock()
+  private var states: [HelperIndicator] = []
+  func record(_ state: HelperIndicator) { lock.withLock { states.append(state) } }
+  var last: HelperIndicator? { lock.withLock { states.last } }
+}
+
+@Test func showsWhoIsViewingInItsOwnMenuBarItemOnlyWhileTheAppIsAway() async throws {
+  let h = try Harness()
+  defer { h.runtime.shutdown() }
+  let shown = IndicatorRecorder()
+  h.runtime.onIndicator = { shown.record($0) }
+  let app = try await h.attach()
+  h.sessions.setLive([.init(id: "s1", source: nil, startedAt: 1, viewerName: "Air")])
+  try await eventually { shown.last?.sessions.map(\.id) == ["s1"] }
+  #expect(shown.last?.visible == false) // the app's own indicator shows it
+  app.close()
+  try await eventually { shown.last?.visible == true }
+  #expect(shown.last?.sessions.map(\.viewerName) == ["Air"])
+  _ = try await h.attach()
+  try await eventually { shown.last?.visible == false }
+}
+
+@Test func disconnectsAViewerFromItsMenuBarItem() async throws {
+  let h = try Harness()
+  defer { h.runtime.shutdown() }
+  let shown = IndicatorRecorder()
+  h.runtime.onIndicator = { shown.record($0) }
+  h.sessions.setLive([.init(id: "s1", source: nil, startedAt: 1, viewerName: "Air"),
+                      .init(id: "s2", source: nil, startedAt: 2, viewerName: "iPad")])
+  try await eventually { shown.last?.visible == true }
+  h.runtime.endSession("s1")
+  try await eventually { shown.last?.sessions.map(\.id) == ["s2"] }
+  #expect(h.sessions.ended == ["s1"])
+}
