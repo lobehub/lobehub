@@ -90,7 +90,7 @@ export default class StreamingCtr extends ControllerModule {
    */
   @IpcMethod()
   async restartApp() {
-    relaunchApp(this.app);
+    relaunchApp(this.app, { restartStreamHost: true });
   }
 
   @IpcMethod()

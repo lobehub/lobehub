@@ -1,10 +1,13 @@
 #!/bin/bash
 # Runs the live gateway test against a Device Gateway checkout started locally with wrangler:
-#   scripts/live-gateway-test.sh <path to a device-gateway checkout with node_modules>
+#   scripts/live-gateway-test.sh <path to a device-gateway checkout with node_modules> [command…]
 # Generates a throwaway RS256 keypair, starts `wrangler dev --local` with its public key, signs a
-# desktop-shaped token for a test user, runs the test, then stops wrangler.
+# desktop-shaped token for a test user, runs the Swift live test (or the given command, with
+# STREAM_GATEWAY_URL / _TOKEN / _USER set), then stops wrangler.
 set -euo pipefail
-GATEWAY_DIR="$(cd "${1:?usage: live-gateway-test.sh <device-gateway checkout>}" && pwd)"
+CALLER_DIR="$(pwd)"
+GATEWAY_DIR="$(cd "${1:?usage: live-gateway-test.sh <device-gateway checkout> [command…]}" && pwd)"
+shift
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PORT="${PORT:-8791}"
 WORK="$(mktemp -d)"
@@ -30,6 +33,11 @@ for _ in $(seq 1 60); do
   sleep 0.5
 done
 
-cd "$ROOT"
-STREAM_GATEWAY_URL="http://127.0.0.1:$PORT" STREAM_GATEWAY_TOKEN="$(cat "$WORK/token")" STREAM_GATEWAY_USER="live-user" \
+export STREAM_GATEWAY_URL="http://127.0.0.1:$PORT" STREAM_GATEWAY_TOKEN="$(cat "$WORK/token")" STREAM_GATEWAY_USER="live-user"
+if [ $# -gt 0 ]; then
+  cd "$CALLER_DIR"
+  "$@"
+else
+  cd "$ROOT"
   swift test --filter twoHelpersNegotiateThroughTheGateway
+fi

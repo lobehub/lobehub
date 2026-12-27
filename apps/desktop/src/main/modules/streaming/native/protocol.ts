@@ -1,0 +1,92 @@
+import { z } from 'zod';
+
+// The local link between LobeHub's main process and the native streaming helper
+// (apps/stream-mac, StreamHelper): newline-delimited JSON over a unix socket in userData. The
+// process model is the one approved for the stream host daemon: the app starts the helper detached,
+// keeps it fed with the sign-in and the unattended viewers, answers its consent requests, and on
+// quit says whether it is coming back. Swift mirrors these shapes; both sides test the fixtures in
+// __fixtures__/helper-protocol.
+
+/** Bumped whenever a message changes shape; an app and a helper that disagree do not talk. */
+export const NATIVE_HELPER_PROTOCOL = 1;
+
+const gatewayConfigSchema = z.object({
+  deviceId: z.string().min(1),
+  gatewayUrl: z.string().min(1),
+  serverUrl: z.string().min(1),
+  token: z.string().min(1),
+  userId: z.string().min(1),
+});
+/** What the helper needs to connect to Device Gateway as this device. */
+export type HelperGatewayConfig = z.infer<typeof gatewayConfigSchema>;
+
+const unattendedViewerSchema = z.object({
+  grantedAt: z.number(),
+  hash: z.string(),
+  name: z.string(),
+});
+
+const sourceSchema = z.union([
+  z.object({ kind: z.literal('display') }),
+  z.object({ kind: z.enum(['android', 'simulator', 'window']), name: z.string() }),
+]);
+
+/** App → helper. */
+export const appToHelperSchema = z.discriminatedUnion('type', [
+  z.object({ appVersion: z.string(), protocol: z.number().int(), type: z.literal('hello') }),
+  /** Signed in (or the token was refreshed); absent when signed out. */
+  z.object({ config: gatewayConfigSchema.optional(), type: z.literal('gateway') }),
+  /** The unattended viewers allowed on this Mac (hashes only), for when the app is away. */
+  z.object({ type: z.literal('viewers'), viewers: z.record(z.string(), unattendedViewerSchema) }),
+  z.object({
+    credential: z.string().optional(),
+    granted: z.boolean(),
+    requestId: z.number().int(),
+    type: z.literal('consent-result'),
+  }),
+  z.object({ sessionId: z.string(), type: z.literal('end-session') }),
+  /** The app is restarting (update, relaunch): keep the sessions until it is back. */
+  z.object({ type: z.literal('keep') }),
+  /** The user quit the app: end every session and exit. */
+  z.object({ type: z.literal('stop') }),
+  /** The app runs newer code: exit once no session is live, so the app starts a new helper. */
+  z.object({ type: z.literal('retire') }),
+]);
+export type AppToHelper = z.infer<typeof appToHelperSchema>;
+
+/** Helper → app. */
+export const helperToAppSchema = z.discriminatedUnion('type', [
+  z.object({
+    helperVersion: z.string(),
+    pid: z.number().int(),
+    protocol: z.number().int(),
+    type: z.literal('welcome'),
+  }),
+  /** Whether the helper's own gateway connection is up, i.e. stream opens can reach it. */
+  z.object({ ready: z.boolean(), type: z.literal('gateway-status') }),
+  z.object({
+    credential: z.string().optional(),
+    requestId: z.number().int(),
+    type: z.literal('consent-request'),
+    viewerDeviceId: z.string(),
+    viewerName: z.string(),
+  }),
+  z.object({
+    sessions: z.array(
+      z.object({
+        id: z.string(),
+        source: sourceSchema.optional(),
+        startedAt: z.number(),
+        viewerName: z.string(),
+      }),
+    ),
+    type: z.literal('publishing'),
+  }),
+  z.object({ type: z.literal('local-network-denied') }),
+]);
+export type HelperToApp = z.infer<typeof helperToAppSchema>;
+
+export const parseHelperMessage = (value: unknown): HelperToApp | undefined => {
+  const result = helperToAppSchema.safeParse(value);
+  return result.success ? result.data : undefined;
+};

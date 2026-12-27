@@ -12,6 +12,8 @@ let package = Package(
     .library(name: "StreamProtocol", targets: ["StreamProtocol"]),
     .library(name: "StreamTransport", targets: ["StreamTransport"]),
     .library(name: "StreamGateway", targets: ["StreamGateway"]),
+    .library(name: "StreamHelper", targets: ["StreamHelper"]),
+    .executable(name: "LobeHubStreamHelper", targets: ["LobeHubStreamHelper"]),
   ],
   targets: [
     .target(name: "StreamProtocol"),
@@ -25,8 +27,11 @@ let package = Package(
       ]
     ),
     .target(name: "StreamGateway"),
+    .target(name: "StreamHelper", dependencies: ["StreamGateway"]),
+    .executableTarget(name: "LobeHubStreamHelper", dependencies: ["StreamHelper"]),
     .testTarget(name: "StreamProtocolTests", dependencies: ["StreamProtocol"]),
     .testTarget(name: "StreamGatewayTests", dependencies: ["StreamGateway"]),
+    .testTarget(name: "StreamHelperTests", dependencies: ["StreamHelper"]),
     .testTarget(
       name: "StreamTransportTests",
       dependencies: ["StreamTransport", "StreamProtocol"],
