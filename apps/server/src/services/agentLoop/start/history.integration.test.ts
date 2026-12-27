@@ -18,6 +18,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { MessageModel } from '@/database/models/message';
 import { agents, messageGroups, messagePlugins, messages, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import type * as SubAgentRunsModule from '@/server/services/aiAgent/subAgentRuns';
 import { ToolExecutionService } from '@/server/services/toolExecution';
 
 import {
@@ -33,7 +34,7 @@ import {
 import { openPlayers, type Players } from './players.testHelper';
 import type { Reply } from './vendor.testHelper';
 
-const { database, model } = vi.hoisted(() => {
+const { database, model, startsFirst } = vi.hoisted(() => {
   process.env.KEY_VAULTS_SECRET = 'ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA=';
   // The stand-in for the vendors listens on this machine.
   process.env.SSRF_ALLOW_PRIVATE_IP_ADDRESS = '1';
@@ -47,6 +48,8 @@ const { database, model } = vi.hoisted(() => {
     database: { current: undefined as unknown },
     /** A smaller window makes a run summarize its history. */
     model: { contextWindowTokens: undefined as number | undefined },
+    /** Members start side by side, and are listed by who came first. */
+    startsFirst: vi.fn(async (_agentId: string) => {}),
   };
 });
 vi.mock('@/database/core/db-adaptor', () => ({
@@ -63,18 +66,29 @@ vi.mock('@lobechat/model-runtime', async (importOriginal) => {
   };
 });
 
+vi.mock('@/server/services/aiAgent/subAgentRuns', async (importOriginal) => {
+  const actual = await importOriginal<typeof SubAgentRunsModule>();
+  const execAgentMember: typeof actual.execAgentMember = async (deps, params, ...rest) => {
+    await startsFirst(params.agentId);
+    return actual.execAgentMember(deps, params, ...rest);
+  };
+  return { ...actual, execAgentMember };
+});
+
 const { LOOP_INTEROP_REDIS_URL: redisUrl } = process.env;
 
 const groupId = 'cg_flow';
 const alphaId = 'agt_flow_alpha';
 const betaId = 'agt_flow_beta';
 type Speaker = 'ALPHA' | 'BETA' | 'CHILD' | 'SUPERVISOR';
-/** Whose request it is. One for a summary knows the agent or not, a sub-agent never does. */
+/** Whose request it is. One for a summary knows the agent or not. */
 const speakerOf = (body: string) => {
   const { input, messages: asked = input } = JSON.parse(body);
-  if (JSON.stringify(asked.at(-1)).includes('[Context compression]')) return 'summary';
-  const role = ['SUPERVISOR', 'ALPHA', 'BETA'].find((name) => body.includes(`ROLE_${name}`));
-  return role ?? (body.includes('Child task') ? 'CHILD' : 'summary');
+  const isAsked = (text: string) => (message: { role: string }) =>
+    message.role === 'user' && JSON.stringify(message).includes(text);
+  if (isAsked('[Context compression]')(asked.at(-1))) return 'summary';
+  if (asked.some(isAsked('Child task'))) return 'CHILD';
+  return ['SUPERVISOR', 'ALPHA', 'BETA'].find((name) => body.includes(`ROLE_${name}`)) ?? 'summary';
 };
 
 const search = (id: string, args = {}) => ({
@@ -111,7 +125,9 @@ const treeOf = async (db: LobeChatDatabase) => {
         const metadata = row.metadata as Record<string, unknown> | null;
         const plugin = plugins.find(({ id }) => id === row.id);
         const above = rows.find(({ id }) => id === row.parentId);
-        const state = Object.entries(plugin?.state ?? {}).filter(([key]) => !/^total/.test(key));
+        const state = Object.entries(plugin?.state ?? {}).filter(
+          ([key]) => !key.startsWith('total'),
+        );
         return {
           agentId: row.agentId,
           content: row.content,
@@ -164,6 +180,9 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
   afterAll(() => players?.close());
 
   beforeEach(() => {
+    startsFirst.mockImplementation(async (id) => {
+      if (id === betaId) await until(() => isRunning(alphaId));
+    });
     // Members really answer. Every other tool does at once.
     const { executeTool } = ToolExecutionService.prototype;
     vi.spyOn(ToolExecutionService.prototype, 'executeTool').mockImplementation(async function (
@@ -198,6 +217,12 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
   const compare = async (scenario: () => Play, asked: Partial<Record<string, number>>) => {
     const { requests } = await players.compare(() => {
       const { agent, during = {}, script, toolResults = {}, window, ...rest } = scenario();
+      // The first member answers once the other one is there as well.
+      if (script.ALPHA && script.BETA)
+        script.ALPHA[0] = {
+          ...script.ALPHA[0],
+          meanwhile: () => until(() => isRunning(betaId)),
+        };
       duringTool = during;
       toolResult = toolResults;
       model.contextWindowTokens = window;
@@ -232,6 +257,8 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
     });
   const all = async (...statuses: string[]) =>
     (await operationsOf(db)).every(({ status }) => statuses.includes(status));
+  const isRunning = async (id: string) =>
+    (await operationsOf(db)).some((run) => run.agentId === id);
   const said = async (content: string) => (await rowsOf(db)).some((row) => row.content === content);
   const approve = async ({ send, waitingCalls }: Stage, id: string, inGroup = false) => {
     const { messageId, toolCallId } = (await waitingCalls()).find((one) => one.toolCallId === id)!;
@@ -253,7 +280,13 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
       ])
         await db
           .update(agents)
-          .set({ chatConfig: { searchMode: 'auto' }, systemRole: `ROLE_${title}`, title })
+          .set({
+            chatConfig: { searchMode: 'auto' },
+            systemRole: `ROLE_${title}`,
+            title,
+            // The model is told of the one that changed last first.
+            updatedAt: new Date(id === alphaId ? '2026-03-02' : '2026-03-01'),
+          })
           .where(and(eq(agents.id, id), eq(agents.userId, userId)));
     },
     read: treeOf,
@@ -354,13 +387,20 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
                 }),
                 a3: start('a3', () => until(() => started.has('b2'))),
                 // Alpha has its summary, and is at work again.
-                b1: start('b1', () => until(() => summaries === 1 && started.has('a3'))),
+                b1: start('b1', async () => {
+                  await until(() => summaries === 1 && started.has('a3'));
+                  started.add('b1 done');
+                }),
+                // A row has the time its tool ended in the previous engine, and
+                // the time it began in Go. Results are in a summary by that.
+                b1b: () => until(() => started.has('b1 done')),
                 b2: start('b2', () => {}),
+                b2b: () => until(() => started.has('b2')),
               },
               script: threeSteps(),
               toolResults: {
                 a1: words(14_000),
-                ...(who === 'both' && { b1: words(14_000) }),
+                ...(who === 'both' && { b2: words(14_000) }),
               },
               window: 60_000,
             };
@@ -445,6 +485,7 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
       return send({
         parentMessageId: question.id,
         prompt: 'question',
+        resume: true,
         userInterventionConfig: { approvalMode: manual ? 'manual' : 'headless' },
       });
     };
@@ -697,9 +738,12 @@ describe.skipIf(!redisUrl)('the history a run reads, on both engines', () => {
       await stage.until('done');
       await move();
       const [question] = await rowsOf(db);
+      // The page turns to the new answer.
+      await show(db, 'question', 1);
       const again = await stage.send({
         parentMessageId: question.id,
         prompt: 'question',
+        resume: true,
         userInterventionConfig,
       });
       await stage.until('done');
