@@ -161,6 +161,47 @@ describe('refineErrorCode', () => {
       ).toBeUndefined();
     });
 
+    it.each([AgentRuntimeErrorType.RateLimitExceeded, AgentRuntimeErrorType.QuotaLimitReached])(
+      'keeps a platform-provider quota failure on %s',
+      (errorType) => {
+        const message = 'You exceeded your current quota, please check your plan.';
+        expect(refineErrorCode({ errorType, message, provider: 'lobehub' })).toBeUndefined();
+        expect(refineErrorCode({ errorType, message, provider: 'google' })).toBe(
+          AgentRuntimeErrorType.InsufficientQuota,
+        );
+      },
+    );
+
+    it.each([
+      '429 Tokens per minute: token limit reached, retry in 12s',
+      '429 TPM token limit reached',
+      'Maximum output token limit reached',
+      'Context token limit reached',
+    ])('does not read a short-window or length cap as a quota failure: %s', (message) => {
+      expect(
+        refineErrorCode({ errorType: AgentRuntimeErrorType.RateLimitExceeded, message }),
+      ).toBeUndefined();
+    });
+
+    it.each([
+      '429 {"error":{"message":"API key token quota exceeded (10004021/10000000 tokens in the last 0h)"}}',
+      '429 API key monthly spending limit exceeded: 205,46 / 200,00',
+      '429 Your credit balance is running low for account <org-1>, please recharge immediately',
+    ])('routes an exhausted provider account to InsufficientQuota: %s', (message) => {
+      expect(refineErrorCode({ errorType: AgentRuntimeErrorType.RateLimitExceeded, message })).toBe(
+        AgentRuntimeErrorType.InsufficientQuota,
+      );
+    });
+
+    it('routes an exhausted account token allowance to InsufficientQuota', () => {
+      expect(
+        refineErrorCode({
+          errorType: AgentRuntimeErrorType.RateLimitExceeded,
+          message: '429 Daily token limit reached for your plan',
+        }),
+      ).toBe(AgentRuntimeErrorType.InsufficientQuota);
+    });
+
     it('keeps an upstream overload QuotaLimitReached message out of InsufficientQuota', () => {
       expect(
         refineErrorCode({

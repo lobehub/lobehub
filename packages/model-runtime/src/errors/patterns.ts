@@ -209,10 +209,6 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
   },
   {
     code: AgentRuntimeErrorType.InsufficientQuota,
-    match: sub('API key monthly spending limit', { caseInsensitive: true }),
-  },
-  {
-    code: AgentRuntimeErrorType.InsufficientQuota,
     match: sub('monthly usage limit', { caseInsensitive: true }),
     note: 'Ollama Cloud monthly usage cap',
   },
@@ -230,7 +226,12 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
   },
   {
     code: AgentRuntimeErrorType.InsufficientQuota,
-    match: sub('token limit reached', { caseInsensitive: true }),
+    match: {
+      kind: 'regex',
+      value:
+        /^(?!.*(?:per[ -]?minute|\bTPM\b|\b(?:context|input|max|maximum|output)\b)).*token limit reached/is,
+    },
+    note: 'account token allowance; per-minute, context and output caps are not billing failures',
   },
   {
     code: AgentRuntimeErrorType.InsufficientQuota,

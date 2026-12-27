@@ -3,6 +3,7 @@ import {
   ChatErrorType,
   type ILobeAgentRuntimeErrorType,
 } from '@lobechat/types';
+import { ModelProvider } from 'model-bank';
 
 import { matchErrorPattern } from './match';
 
@@ -113,17 +114,18 @@ export const refineErrorCode = (
   if (!errorType || !PATTERN_REFINABLE_CODES.has(errorType)) return undefined;
 
   const matched = matchErrorPattern({ errorType, message, provider });
-  const accepted =
-    matched &&
-    (!QUOTA_ONLY_REFINABLE_CODES.has(errorType) ||
-      matched.code === AgentRuntimeErrorType.InsufficientQuota)
-      ? matched
-      : undefined;
+  if (
+    QUOTA_ONLY_REFINABLE_CODES.has(errorType) &&
+    // On the platform's own provider the exhausted account is ours, not the user's.
+    (matched?.code !== AgentRuntimeErrorType.InsufficientQuota ||
+      provider === ModelProvider.LobeHub)
+  )
+    return undefined;
   // The generic bucket says less than the dedicated type a CLI failure already has.
   const demotesCliError =
     errorType === AgentRuntimeErrorType.HeteroAgentRuntimeError &&
-    accepted?.code === AgentRuntimeErrorType.AgentRuntimeError;
-  if (accepted && accepted.code !== errorType && !demotesCliError) return accepted.code;
+    matched?.code === AgentRuntimeErrorType.AgentRuntimeError;
+  if (matched && matched.code !== errorType && !demotesCliError) return matched.code;
 
   if (STATUS_REFINABLE_CODES.has(errorType)) {
     const byStatus = codeFromHttpStatus(httpStatus ?? leadingStatusFromMessage(message));
