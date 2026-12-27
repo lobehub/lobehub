@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useFeatureNavItems } from './useFeatureNavItems';
 
 const mocks = vi.hoisted(() => ({
-  enableProjects: false,
   workspaceSlug: null as null | string,
 }));
 
@@ -22,14 +21,7 @@ vi.mock('@/hooks/useNavLayout', () => ({
       ...(mocks.workspaceSlug
         ? [{ icon: Target, key: 'goals', title: 'Goals', url: '/goals' }]
         : []),
-      // `useNavLayout` hides projects while the lab is off.
-      {
-        hidden: !mocks.enableProjects,
-        icon: FolderKanban,
-        key: 'project',
-        title: 'Projects',
-        url: '/projects',
-      },
+      { icon: FolderKanban, key: 'project', title: 'Projects', url: '/projects' },
     ],
   }),
 }));
@@ -41,7 +33,6 @@ vi.mock('@/business/client/hooks/useActiveWorkspaceSlug', () => ({
 const keysOf = () => renderHook(() => useFeatureNavItems()).result.current.map((i) => i.key);
 
 beforeEach(() => {
-  mocks.enableProjects = false;
   mocks.workspaceSlug = null;
 });
 
@@ -49,23 +40,16 @@ describe('useFeatureNavItems', () => {
   it('keeps the desktop destinations the tab bar does not cover, in sidebar order', () => {
     // Search has the home search bar; home / community live in the tab bar;
     // items desktop hides stay hidden.
-    expect(keysOf()).toEqual(['tasks', 'pages']);
-  });
-
-  it('adds projects only while the projects lab is on', () => {
-    mocks.enableProjects = true;
-
     expect(keysOf()).toEqual(['tasks', 'project', 'pages']);
   });
 
   it('adds the workspace settings entry inside a workspace', () => {
     mocks.workspaceSlug = 'acme';
 
-    expect(keysOf()).toEqual(['tasks', 'goals', 'pages', 'settings']);
+    expect(keysOf()).toEqual(['tasks', 'goals', 'project', 'pages', 'settings']);
   });
 
   it('gives every item a destination the shortcut can navigate to', () => {
-    mocks.enableProjects = true;
     mocks.workspaceSlug = 'acme';
 
     const items = renderHook(() => useFeatureNavItems()).result.current;

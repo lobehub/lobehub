@@ -8,10 +8,7 @@ import { Navigate, useParams } from 'react-router';
 import { useProjectDefaultChannel } from '@/business/client/channel/useProjectDefaultChannel';
 import AsyncError from '@/components/AsyncError';
 import { RouteLoading } from '@/components/Skeleton/RouteSegment';
-import ProjectDisabled from '@/features/Projects/ProjectDisabled';
 import { useCurrentProjectDetail, useProjectByRef, useProjectStore } from '@/store/project';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
 
 import ProjectComposer, { type ProjectComposerRequest } from './ProjectComposer';
 
@@ -57,7 +54,6 @@ const styles = createStaticStyles(({ css }) => ({
 const ProjectWorkspace = memo(() => {
   const { t } = useTranslation('project');
   const { projectId } = useParams<{ projectId: string }>();
-  const enabled = useUserStore(labPreferSelectors.enableProjects);
   const detail = useCurrentProjectDetail(projectId);
   const { error, revalidate } = useProjectStore((s) => s.useFetchProjectDetail)(projectId);
   // The list row is enough to find the channel; the detail can come later.
@@ -68,7 +64,6 @@ const ProjectWorkspace = memo(() => {
   );
   const [composerRequest, setComposerRequest] = useState<ProjectComposerRequest>();
 
-  if (!enabled) return <ProjectDisabled />;
   if (project && defaultChannel.channelId)
     return <Navigate replace relative={'path'} to={`channels/${defaultChannel.channelId}`} />;
   if (error && !detail)

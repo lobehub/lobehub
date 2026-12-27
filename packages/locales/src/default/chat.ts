@@ -1394,9 +1394,6 @@ export default {
   'messageAction.advanced': 'Advanced',
   'messageAction.copyMessageId': 'Copy message ID',
   'messageAction.copyOperationId': 'Copy operation ID',
-  'messageAction.saveAsEvalCase.label': 'Save as eval case',
-  'messageAction.saveAsEvalCase.notCapturable':
-    'This answer has no user turn before it, so it cannot be captured as a case.',
   'messageAction.delAndRegenerate': 'Delete and regenerate',
   'messageAction.regenerateAlreadyRunning': 'This message is already being regenerated.',
   'messageAction.interrupted': 'Interrupted',

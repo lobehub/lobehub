@@ -324,8 +324,6 @@
   "directories.topicsSkipped": "Directory linked. {{count}} topics were left out because they run in another directory or on another device, belong to another project, are still running, or no longer exist.",
   "directories.unavailable": "Device is offline or the directory is unavailable. Reconnect and retry.",
   "directories.untitled": "Untitled topic",
-  "disabled.action": "Enable in Labs",
-  "disabled.title": "Project workspaces are an alpha experiment",
   "environment.configure": "Configure environment",
   "environment.none": "No environment — start in an empty folder",
   "goals.create": "Create goal",

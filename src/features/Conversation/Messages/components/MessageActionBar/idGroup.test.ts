@@ -46,17 +46,4 @@ describe('withIdGroup', () => {
   it('is appended when the menu has no Delete', () => {
     expect(withIdGroup([], { flat: false })).toEqual(['divider', nested]);
   });
-
-  it('keeps the other advanced actions out of the flat list', () => {
-    const advanced = ['saveAsEvalCase'];
-    expect(withIdGroup([], { advanced, flat: true })).toEqual([
-      'divider',
-      'copyMessageId',
-      'copyOperationId',
-    ]);
-    expect(withIdGroup([], { advanced, flat: false })).toEqual([
-      'divider',
-      { children: ['copyMessageId', 'copyOperationId', 'saveAsEvalCase'], key: 'advanced' },
-    ]);
-  });
 });

@@ -4,8 +4,6 @@ import * as stylex from '@stylexjs/stylex';
 
 import ProjectAvatar from '@/features/Projects/ProjectAvatar';
 import { projectListItemSelector, useProjectStore } from '@/store/project';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
 
 const styles = stylex.create({
   chip: {
@@ -45,9 +43,8 @@ interface TaskProjectChipProps {
  */
 const TaskProjectChip = ({ projectId }: TaskProjectChipProps) => {
   const project = useProjectStore(projectListItemSelector(projectId));
-  const enabled = useUserStore(labPreferSelectors.enableProjects);
 
-  if (!enabled || !project) return null;
+  if (!project) return null;
 
   return (
     <span data-testid={'task-project-chip'} title={project.name} {...stylex.props(styles.chip)}>

@@ -7,7 +7,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useTaskProjectChoice } from './useTaskProjectChoice';
 
 const state = vi.hoisted(() => ({
-  enabled: true,
   fetch: vi.fn(),
   projects: undefined as { id: string; name: string }[] | undefined,
   sync: { error: undefined as unknown, isValidating: false },
@@ -24,16 +23,7 @@ vi.mock('@/store/project', () => ({
     }),
 }));
 
-vi.mock('@/store/user', () => ({
-  useUserStore: (selector: (s: unknown) => unknown) => selector({}),
-}));
-
-vi.mock('@/store/user/selectors', () => ({
-  labPreferSelectors: { enableProjects: () => state.enabled },
-}));
-
 beforeEach(() => {
-  state.enabled = true;
   state.fetch.mockClear();
   state.projects = [{ id: 'p1', name: 'Apollo' }];
   state.sync = { error: undefined, isValidating: false };
@@ -55,21 +45,15 @@ describe('useTaskProjectChoice', () => {
     expect(result.current.createProjectId).toBeUndefined();
   });
 
-  it('keeps the page project while Projects is off, but never a hidden choice', () => {
-    state.enabled = false;
-    const scoped = renderHook(() => useTaskProjectChoice('p1'));
+  it('keeps the page project without a picker, but never fetches or sends a hidden choice', () => {
+    const scoped = renderHook(() => useTaskProjectChoice('p1', false));
     expect(scoped.result.current.createProjectId).toBe('p1');
 
-    const unscoped = renderHook(() => useTaskProjectChoice());
+    const unscoped = renderHook(() => useTaskProjectChoice(undefined, false));
     act(() => unscoped.result.current.setProjectChoice('p1'));
     expect(unscoped.result.current.createProjectId).toBeUndefined();
     expect(state.fetch).toHaveBeenCalledWith(false);
-  });
-
-  it('does not fetch or send for a composer without a picker', () => {
-    const { result } = renderHook(() => useTaskProjectChoice(undefined, false));
-    expect(state.fetch).toHaveBeenCalledWith(false);
-    expect(result.current.createProjectId).toBeUndefined();
+    expect(state.fetch).not.toHaveBeenCalledWith(true);
   });
 
   it('drops a restored choice once a fresh list proves it is gone', () => {

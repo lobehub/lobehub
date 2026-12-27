@@ -7,7 +7,6 @@ import { useShowAgentIdentity } from './useShowAgentIdentity';
 
 const mocks = vi.hoisted(() => ({
   serverState: { serverConfig: { agentIdentityProviders: [] as string[] } },
-  userState: { preference: { lab: { enableAgentIdentity: false } } },
 }));
 
 const accountService = vi.hoisted(() => ({ list: vi.fn(async () => [] as unknown[]) }));
@@ -25,17 +24,6 @@ vi.mock('@/store/serverConfig/selectors', () => ({
   },
 }));
 
-vi.mock('@/store/user', () => ({
-  useUserStore: (selector: (state: typeof mocks.userState) => unknown) => selector(mocks.userState),
-}));
-
-vi.mock('@/store/user/selectors', () => ({
-  labPreferSelectors: {
-    enableAgentIdentity: (state: typeof mocks.userState) =>
-      state.preference.lab.enableAgentIdentity,
-  },
-}));
-
 const wrapper = ({ children }: { children: ReactNode }) => (
   <SWRConfig value={{ dedupingInterval: 0, provider: () => new Map() }}>{children}</SWRConfig>
 );
@@ -43,37 +31,25 @@ const wrapper = ({ children }: { children: ReactNode }) => (
 describe('useShowAgentIdentity', () => {
   beforeEach(() => {
     accountService.list.mockClear();
-    mocks.userState.preference.lab.enableAgentIdentity = false;
     mocks.serverState.serverConfig.agentIdentityProviders = [];
   });
 
-  it('needs the Labs toggle even with a provider configured', () => {
-    mocks.serverState.serverConfig.agentIdentityProviders = ['agent-mail'];
-
-    const { result } = renderHook(() => useShowAgentIdentity('agt_1'), { wrapper });
-
-    expect(result.current).toBe(false);
-  });
-
-  it('shows with the Labs toggle on and a provider configured', () => {
-    mocks.userState.preference.lab.enableAgentIdentity = true;
+  it('shows with a provider configured, without asking for the agent’s addresses', () => {
     mocks.serverState.serverConfig.agentIdentityProviders = ['agent-mail'];
 
     const { result } = renderHook(() => useShowAgentIdentity('agt_1'), { wrapper });
 
     expect(result.current).toBe(true);
+    expect(accountService.list).not.toHaveBeenCalled();
   });
 
   it('hides when the deployment has no provider and the agent owns no address', () => {
-    mocks.userState.preference.lab.enableAgentIdentity = true;
-
     const { result } = renderHook(() => useShowAgentIdentity('agt_1'), { wrapper });
 
     expect(result.current).toBe(false);
   });
 
   it('stays reachable for an agent that already owns an address, even with no provider', async () => {
-    mocks.userState.preference.lab.enableAgentIdentity = true;
     accountService.list.mockResolvedValueOnce([
       { id: 'acc_1', identifier: 'toby@lobe.id', status: 'active' },
     ]);

@@ -6,7 +6,6 @@ import Projects from './index';
 
 const mocks = vi.hoisted(() => ({
   canManage: true,
-  enableProjects: () => true,
   openCreateProjectModal: vi.fn(),
   projects: [] as { id: string; name: string; slug?: string }[] | undefined,
 }));
@@ -25,13 +24,9 @@ vi.mock('@/features/Projects/CreateProjectModal', () => ({
 vi.mock('@/features/Projects/useCanManageProject', () => ({
   useCanManageProject: () => mocks.canManage,
 }));
-vi.mock('@/store/user/selectors', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  labPreferSelectors: { enableProjects: mocks.enableProjects },
-}));
-// Only the Projects lab flag is on; other reads (e.g. interface density) fall back to defaults.
+// Every read (e.g. interface density) falls back to its default.
 vi.mock('@/store/user', () => ({
-  useUserStore: (selector: unknown) => (selector === mocks.enableProjects ? true : undefined),
+  useUserStore: () => undefined,
 }));
 vi.mock('@/store/project', () => ({
   useLoadedProjectList: () => mocks.projects,

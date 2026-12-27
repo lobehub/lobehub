@@ -14,7 +14,6 @@ const mocks = vi.hoisted(() => ({
   memberDirectory: [] as string[],
   navigate: vi.fn(),
   projects: undefined as { id: string; name: string }[] | undefined,
-  projectsEnabled: true,
   taskDetailMap: {} as Record<string, unknown>,
 }));
 
@@ -144,7 +143,6 @@ vi.mock('@/store/user', () => ({
 }));
 
 vi.mock('@/store/user/selectors', () => ({
-  labPreferSelectors: { enableProjects: () => mocks.projectsEnabled },
   userGeneralSettingsSelectors: { interfaceDensity: () => 'loose' },
 }));
 
@@ -176,7 +174,6 @@ describe('AgentTaskItem', () => {
     mocks.fetchTaskDetail.mockReset();
     mocks.navigate.mockClear();
     mocks.projects = [{ id: 'proj_a', name: 'Alpha' }];
-    mocks.projectsEnabled = true;
     mocks.taskDetailMap = {};
   });
 
@@ -246,14 +243,9 @@ describe('AgentTaskItem', () => {
       expect(screen.getByText('Hourly trend update')).toBeInTheDocument();
     });
 
-    it('renders no badge until the list loads, or while the Projects lab is off', () => {
+    it('renders no badge until the list loads', () => {
       mocks.projects = undefined;
-      const { rerender } = render(<AgentTaskItem task={withProject('proj_a')} />);
-      expect(screen.queryByTestId('task-project-chip')).not.toBeInTheDocument();
-
-      mocks.projects = [{ id: 'proj_a', name: 'Alpha' }];
-      mocks.projectsEnabled = false;
-      rerender(<AgentTaskItem task={withProject('proj_a')} variant="compact" />);
+      render(<AgentTaskItem task={withProject('proj_a')} />);
       expect(screen.queryByTestId('task-project-chip')).not.toBeInTheDocument();
     });
   });

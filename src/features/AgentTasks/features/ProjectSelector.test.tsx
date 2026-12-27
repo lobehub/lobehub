@@ -12,7 +12,6 @@ const state = vi.hoisted(() => ({
   allowed: true,
   confirmModal: vi.fn(),
   moveTaskTreeToProject: vi.fn(),
-  enabled: true,
   projects: undefined as { avatar?: string; id: string; name: string }[] | undefined,
   revalidate: vi.fn(),
   sync: { error: undefined as unknown, isHydrated: true, isValidating: false },
@@ -109,7 +108,6 @@ vi.mock('@/store/user', () => ({
 }));
 
 vi.mock('@/store/user/selectors', () => ({
-  labPreferSelectors: { enableProjects: () => state.enabled },
   userGeneralSettingsSelectors: { interfaceDensity: () => 'loose' },
 }));
 
@@ -136,7 +134,6 @@ const activeOption = () => document.querySelector('[data-active]')?.textContent;
 
 beforeEach(() => {
   state.allowed = true;
-  state.enabled = true;
   state.projects = [
     { id: 'p1', name: 'Apollo' },
     { id: 'p2', name: 'Website Redesign' },
@@ -309,12 +306,6 @@ describe('ProjectSelector', () => {
     open();
     fireEvent.click(screen.getByText('taskProject.none'));
     await waitFor(() => expect(state.updateTask).toHaveBeenCalled());
-  });
-
-  it('renders nothing while Projects is off', () => {
-    state.enabled = false;
-    render(<Host initial="p1" />);
-    expect(screen.queryByTestId('trigger')).not.toBeInTheDocument();
   });
 
   it('is read-only without write permission', () => {
