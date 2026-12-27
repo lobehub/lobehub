@@ -883,6 +883,7 @@ describe('matchErrorPattern — 2026-12 production residue', () => {
       'The requested model is temporarily unavailable',
       AgentRuntimeErrorType.ProviderServiceUnavailable,
     ],
+    ['The service is temporarily unavailable.', AgentRuntimeErrorType.ProviderServiceUnavailable],
     ['gpt-6.3-astra 暂停供应', AgentRuntimeErrorType.ProviderServiceUnavailable],
     [
       'The stream was interrupted by a temporary service issue',
@@ -944,7 +945,6 @@ describe('matchErrorPattern — 2026-12 production residue', () => {
       'Requests are temporarily paused after a content safety refusal. Please try again later.',
       AgentRuntimeErrorType.ProviderContentPolicyViolation,
     ],
-    ['400 请求参数或格式无效', AgentRuntimeErrorType.InvalidRequestFormat],
     [
       'The image data you provided does not represent a valid image',
       AgentRuntimeErrorType.InvalidRequestFormat,
@@ -981,9 +981,26 @@ describe('matchErrorPattern — 2026-12 production residue', () => {
     '400 Unsupported chat parameter: reasoning_effort',
     '400 `temperature` is deprecated for this model.',
     '400 The request was rejected by the upstream service.',
+    '400 请求参数或格式无效',
+    '400 Invalid Anthropic Messages API request',
+    '400 Invalid JSON data',
+    '400 Upstream rejected request as invalid',
+    '400 The model rejected this request',
+    '400 Unsupported or invalid Responses field',
+    '400 The request parameter messages is invalid',
+    '404 The /v1/completions endpoint has been deprecated, use /v1/chat/completions',
   ])('keeps %j in the fallback', (message) => {
     expect(refineErrorCode({ errorType: AgentRuntimeErrorType.ProviderBizError, message })).toBe(
       AgentRuntimeErrorType.UpstreamHttpError,
     );
+  });
+
+  it('does not read a quoted outage of something else as the provider being down', () => {
+    expect(
+      refineErrorCode({
+        errorType: AgentRuntimeErrorType.ProviderBizError,
+        message: 'Tool image_search is temporarily unavailable',
+      }),
+    ).toBeUndefined();
   });
 });

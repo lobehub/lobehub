@@ -18,7 +18,8 @@ const wordings = (
  * Provider and relay wordings harvested from the 2026-12 production residue.
  *
  * Left out on purpose: messages caused by how we build the request (unsupported schema keywords
- * or parameters). They stay in the fallback until the request is fixed.
+ * or parameters), and the ones that only say the request is invalid. `InvalidRequestFormat` blames
+ * the user and is not counted as a failure, so labelling them would hide our own bugs.
  */
 export const PROVIDER_WORDING_PATTERNS: ErrorPattern[] = [
   ...wordings(AgentRuntimeErrorType.InsufficientQuota, [
@@ -64,8 +65,8 @@ export const PROVIDER_WORDING_PATTERNS: ErrorPattern[] = [
     '该模型已下架',
     'unknown provider for model',
     'no longer available on OpenRouter',
-    // The status keeps a 400 about a deprecated parameter out.
-    /^4(?:04|10)\b.*\b(?:deprecated|retired|no longer available)\b/is,
+    // The status keeps a 400 about a deprecated parameter out; the lookahead, a retired address.
+    /^4(?:04|10)\b(?!.*\b(?:endpoint|host|path|route|url)\b).*\b(?:deprecated|retired|no longer available)\b/is,
     /\bunsupported model\b(?!\s+(?:capabilit|config|feature|option|param|setting))/i,
   ]),
   // NIM answers an unknown model with 404 and a retired one with 410. The reason sits in
@@ -78,7 +79,8 @@ export const PROVIDER_WORDING_PATTERNS: ErrorPattern[] = [
   ...wordings(AgentRuntimeErrorType.ProviderServiceUnavailable, [
     'An upstream recovery check is in progress',
     'Модель перегружена',
-    'is temporarily unavailable',
+    // Names what is down, so a quoted "… is temporarily unavailable" about something else stays out.
+    /\b(?:model|service)\b[^\n.]{0,60}\bis temporarily unavailable\b/i,
     'Model is unavailable',
     '服务当前繁忙',
     'maintenance_mode',
@@ -102,16 +104,7 @@ export const PROVIDER_WORDING_PATTERNS: ErrorPattern[] = [
     'repeated moderation flags',
     "I'm sorry, I can't help with that request",
   ]),
-  ...wordings(AgentRuntimeErrorType.InvalidRequestFormat, [
-    '请求参数或格式无效',
-    'does not represent a valid image',
-    'Invalid Anthropic Messages API request',
-    'Invalid JSON data',
-    'Upstream rejected request as invalid',
-    'The model rejected this request',
-    'Unsupported or invalid Responses field',
-    'The request parameter messages is invalid',
-  ]),
+  ...wordings(AgentRuntimeErrorType.InvalidRequestFormat, ['does not represent a valid image']),
   ...wordings(AgentRuntimeErrorType.UpstreamGatewayError, [
     'The request body was not received in time',
   ]),
