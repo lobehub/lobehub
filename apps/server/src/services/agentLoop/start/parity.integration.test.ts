@@ -485,6 +485,25 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
       const effort = sent(await compare(route, picked(route, pick, thinking)));
       expect(effort).toBe(pick === 'high' ? 'high' : undefined);
     });
+    it.each(efforts)('picked %s where the vendor is asked for Responses', async (pick, wire) => {
+      const route = ['openai', 'hy4-flash'] as const;
+      const requests = await compare(route, (place) => {
+        const scenario = picked(route, pick, saved)(place);
+        return {
+          ...scenario,
+          prepare: async () => {
+            await scenario.prepare!();
+            await place.db
+              .update(aiProviders)
+              .set({ config: { enableResponseApi: true } })
+              .where(eq(aiProviders.userId, place.userId));
+          },
+        };
+      });
+      const { input, reasoning } = JSON.parse(requests[0].body);
+      expect(input).toBeDefined();
+      expect(reasoning?.effort).toBe(wire === 'no_think' ? 'none' : wire);
+    });
     it('goes by the ID that a channel sends', async () => {
       const { apiType, options } = serving;
       const route = ['lobehub', 'my-model'] as const;
