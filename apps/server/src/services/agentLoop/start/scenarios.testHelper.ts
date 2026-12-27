@@ -70,7 +70,7 @@ export interface Scenario {
 const call = (id: string, name: string, args: unknown): Reply => ({ calls: [{ args, id, name }] });
 const activate = (id: string, ...identifiers: string[]) =>
   call(id, 'lobe-activator____activateTools', { identifiers });
-const calculate = (id: string): Reply => ({
+export const calculate = (id: string): Reply => ({
   ...call(id, 'builtin-calculator____calculate', { expression: '6 * 7' }),
   text: 'Let me calculate.',
 });
@@ -136,7 +136,7 @@ const past = async (
 };
 
 /** Two finished rounds, one of them with a tool. */
-const earlier = (place: Place) => {
+export const earlier = (place: Place) => {
   const tool = {
     apiName: 'calculate',
     arguments: '{"expression":"1 + 1"}',
@@ -201,7 +201,11 @@ const pixel = Buffer.from(
   'base64',
 );
 /** Without content it is a picture. */
-const addFile = async ({ db, id, userId, vendor }: Place, name: string, content?: string) => {
+export const addFile = async (
+  { db, id, userId, vendor }: Place,
+  name: string,
+  content?: string,
+) => {
   const fileId = id(`file_${name.split('.')[0]}`);
   const type = content === undefined ? 'image/png' : 'text/plain';
   const key = `files/${fileId}/${name}`;
@@ -322,7 +326,7 @@ const say = async ({ agentId, db, id, userId }: Place, content: string, minutes 
 };
 
 /** More than a request may have before older messages are summarized. */
-const tooLong = { text: 'far away '.repeat(50_000), tokens: 100_000 };
+export const tooLong = { text: 'far away '.repeat(50_000), tokens: 100_000 };
 
 const addSkill = ({ db, userId }: Place) =>
   db.insert(agentSkills).values({
@@ -994,6 +998,25 @@ export const scenarios: Record<string, (place: Place) => Scenario> = {
         ...calculate('call_0'),
         meanwhile: () => say(place, 'And 7.', 1).then(() => {}),
       },
+      answer,
+    ],
+    showing: true,
+  }),
+  'a summarized topic referred to that goes on': (place) => ({
+    agent: agentMode,
+    prepare: async () => {
+      const prompt = await say(place, 'I like 6.');
+      const { db, id } = place;
+      const autoSummary = { summarizedAt: new Date(now.getTime() + 30_000).toISOString() };
+      await db
+        .update(topics)
+        .set({ historySummary: 'They like 6.', metadata: { autoSummary } as never })
+        .where(eq(topics.id, id('tpc_numbers')));
+      await say(place, 'And 7.', 1);
+      return { prompt };
+    },
+    replies: [
+      { ...calculate('call_0'), meanwhile: () => say(place, 'And 8.', 2).then(() => {}) },
       answer,
     ],
     showing: true,

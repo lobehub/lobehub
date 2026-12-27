@@ -31,7 +31,18 @@ import type * as SandboxContext from '@/server/modules/Mecha/ContextEngineering/
 import { AiAgentService } from '@/server/services/aiAgent';
 
 import type * as Look from './look';
-import { answer, basics, now, type Place, type Scenario, scenarios } from './scenarios.testHelper';
+import {
+  addFile,
+  answer,
+  basics,
+  calculate,
+  earlier,
+  now,
+  type Place,
+  type Scenario,
+  scenarios,
+  tooLong,
+} from './scenarios.testHelper';
 import { openVendor } from './vendor.testHelper';
 import { openWorker } from './worker.testHelper';
 
@@ -514,6 +525,111 @@ describe.skipIf(!redisUrl)('requests of both engines', () => {
       } finally {
         Object.assign(serving, { apiType, options });
       }
+    });
+  });
+
+  /** A model the user added, with what they said of it. */
+  const custom = async (
+    { db, userId }: Place,
+    [providerId, id]: Route,
+    row: Partial<typeof aiModels.$inferInsert>,
+  ) => {
+    await db
+      .insert(aiModels)
+      .values({ enabled: true, id, providerId, source: 'custom', type: 'chat', ...row, userId });
+  };
+
+  // Images go out as addresses. A vendor that cannot open one says so, and gets
+  // the same request once more with the image in it.
+  describe('an image the vendor cannot download', { timeout: 120_000 }, () => {
+    const refused = { status: 400, text: 'Failed to download image from https://files.test/a.png' };
+    const shown =
+      (replies: Scenario['replies'], gone = false) =>
+      (place: Place): Scenario => ({
+        prepare: async () => {
+          const fileIds = [await addFile(place, 'new.png')];
+          if (gone) place.vendor.files.clear();
+          return { fileIds };
+        },
+        replies,
+      });
+    it.each([
+      ['openai', 'gpt-4o'],
+      ['openai', 'gpt-5'],
+      ['qwen', 'qwen3-vl-plus'],
+    ] as const)('%s %s', async (...route) => {
+      const [first, second, ...more] = await compare(route, shown([refused, answer]));
+      expect(first.body).not.toContain('data:image');
+      expect(second.body).toContain('data:image/png;base64,');
+      expect(more).toEqual([]);
+    });
+    it('gets no address again of an image that is gone', async () => {
+      const [first, second] = await compare(vendors[1], shown([refused, answer], true));
+      const linked = /"image_url":\{[^}]*"url":"http/;
+      expect(first.body).toMatch(linked);
+      expect(second.body).not.toMatch(linked);
+    });
+  });
+
+  describe('a model of the user that thinks', { timeout: 120_000 }, () => {
+    const thought =
+      (route: Route, preserveThinking?: boolean) =>
+      (place: Place): Scenario => ({
+        prepare: async () => {
+          await earlier(place);
+          await place.db
+            .update(messages)
+            .set({ reasoning: { content: 'They are polite.' } })
+            .where(and(eq(messages.topicId, place.topicId), eq(messages.role, 'assistant')));
+          await custom(place, route, {
+            abilities: { functionCall: true, reasoning: true },
+            config: { chatConfig: { preserveThinking } },
+          });
+        },
+        replies: [calculate('call_0'), answer],
+      });
+    it.each([
+      ['qwen', 'qwen3.7-mine', true],
+      ['zhipu', 'glm-5-mine', true],
+      ['cerebras', 'mine', true],
+      ['groq', 'mine', true],
+      // It has no field for the thinking of others.
+      ['openai', 'mine', false],
+      // It checks that its thinking still fits the history.
+      ['openai', 'claude-mine', false],
+    ] as const)('%s %s', async (provider, model, replays) => {
+      const route = [provider, model] as const;
+      const kept = await compare(route, thought(route, true));
+      expect(kept[0].body.includes('They are polite.')).toBe(replays);
+      const dropped = await compare(route, thought(route, false));
+      expect(dropped[0].body).not.toContain('They are polite.');
+      await compare(route, thought(route));
+    });
+  });
+
+  // Half of the window may be used before older messages are summarized.
+  describe('a model whose window only the user knows', { timeout: 120_000 }, () => {
+    const route = ['anthropic', 'my-claude'] as const;
+    const grown =
+      (contextWindowTokens: number | null, summaries: number) =>
+      (place: Place): Scenario => ({
+        prepare: async () => {
+          await earlier(place);
+          await custom(place, route, { contextWindowTokens });
+        },
+        replies: [
+          { ...calculate('call_0'), ...tooLong },
+          ...(summaries ? [{ text: 'They calculated.' }] : []),
+          answer,
+        ],
+        summaries,
+      });
+    it.each([
+      ['as large as they said', 150_000, 1],
+      ['a million when they said nothing', null, 0],
+      ['a million when they said zero', 0, 0],
+    ] as const)('is %s', async (_name, window, summaries) => {
+      await compare(route, grown(window, summaries));
     });
   });
 
