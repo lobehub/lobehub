@@ -21,6 +21,8 @@ import {
 // Create a mathjs instance with all functions
 const math = create(all);
 
+const decimalPattern = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
 /**
  * Calculator Tool Executor
  *
@@ -211,8 +213,12 @@ class CalculatorExecutor
 
       // Convert all numbers to actual numbers for comparison
       const parsedNumbers = numbers.map((num) => {
-        const parsed = typeof num === 'string' ? parseFloat(num) : num;
-        if (isNaN(parsed)) {
+        if (typeof num === 'string' && !decimalPattern.test(num.trim())) {
+          throw new Error(`Invalid number: ${num}`);
+        }
+
+        const parsed = typeof num === 'string' ? Number(num) : num;
+        if (!Number.isFinite(parsed)) {
           throw new Error(`Invalid number: ${num}`);
         }
         return parsed;

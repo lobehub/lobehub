@@ -576,15 +576,42 @@ describe('Calculator Sorting', () => {
       expect(result.content).toContain('At least 2 numbers are required');
     });
 
-    it('should handle invalid number strings', async () => {
+    it.each([
+      'invalid',
+      '1,234.50',
+      '12,000.00',
+      '2.480,00',
+      '12abc',
+      '0x10',
+      '1e',
+      '',
+      '   ',
+      'Infinity',
+      '1e309',
+      Infinity,
+      NaN,
+    ])(
+      'rejects invalid or non-finite input %o without returning a partial ranking',
+      async (input) => {
+        const result = await calculatorExecutor.sort({ numbers: ['3.14', input, '2.718'] });
+
+        expect(result.success).toBe(false);
+        expect(result.error?.type).toBe('ComparisonError');
+        expect(result.content).toContain(`Invalid number: ${input}`);
+        expect(result.state).toBeUndefined();
+      },
+    );
+
+    it('sorts signed decimals and scientific notation alongside numbers', async () => {
       const result = await calculatorExecutor.sort({
-        numbers: ['3.14', 'invalid', '2.718'],
+        numbers: [' -123.45 ', '+.5', '1.5e3', '2E-2', '12.', 3],
+        reverse: true,
       });
 
-      expect(result.success).toBe(false);
-      expect(result.error?.type).toBe('ComparisonError');
-      expect(result.content).toContain('Invalid number: invalid');
+      expect(result.success).toBe(true);
+      expect(result.state?.sorted).toEqual(['1500', '12', '3', '0.5', '0.02', '-123.45']);
     });
+
     it('should preserve state information', async () => {
       const result = await calculatorExecutor.sort({
         numbers: [3.14, 2.718],
