@@ -1809,7 +1809,7 @@ export default class HeterogeneousAgentCtr {
       }
 
       const message = this.getErrorMessage(error) || 'DeepSeek Harness execution failed';
-      const sessionError: HeterogeneousAgentSessionError = {
+      const sessionError: HeterogeneousAgentSessionError = getAcpResumeError(error, session) ?? {
         agentType: 'deepseek-harness',
         code: /DEEPSEEK_API_KEY|api key|401|unauthorized/i.test(message)
           ? HeterogeneousAgentSessionErrorCode.AuthRequired
