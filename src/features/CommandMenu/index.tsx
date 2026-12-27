@@ -141,13 +141,14 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
       firstTarget: TopicPreviewTarget | undefined,
       firstKey: string | undefined,
     ) => {
+      if (!isTopicPreviewMode) return;
       previewMapRef.current = map;
       setPreviewTarget((current) => reconcilePreviewTarget(current, map, firstTarget));
       if (firstKey) {
         setValue((current) => resolvePreviewSelectionValue(current, map, firstKey));
       }
     },
-    [],
+    [isTopicPreviewMode],
   );
 
   useEffect(() => {

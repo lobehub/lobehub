@@ -12,6 +12,7 @@ const samplePayload: TopicPreviewPayload = {
   hasLater: false,
   items: [
     {
+      agentId: 'agt_1',
       content: 'hello',
       createdAt: new Date('2026-12-20T00:00:00.000Z'),
       id: 'msg_1',
@@ -20,6 +21,8 @@ const samplePayload: TopicPreviewPayload = {
   ],
   matchedMessageId: null,
   topic: {
+    agentId: 'agt_1',
+    groupId: null,
     id: 'tpc_1',
     title: 'Topic 1',
     updatedAt: new Date('2026-12-20T00:00:00.000Z'),
