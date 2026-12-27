@@ -1,3 +1,4 @@
+import type { SkillChangeType } from '@lobechat/builtin-tool-skills';
 import {
   type AgentSkillDetail,
   type AgentSkillSummary,
@@ -19,6 +20,12 @@ const toSummary = (skill: RegistrySkill): AgentSkillSummary => ({
 
 const filePaths = (skill: RegistrySkill) => Object.keys(skill.resources ?? {}).sort();
 
+/** Carries the change type into the version note — the history the next run reads. */
+const withChangeType = (changeType?: SkillChangeType, note?: string) => {
+  if (!changeType) return note;
+  return note ? `${changeType}: ${note}` : changeType;
+};
+
 const toWriteResult = (skill: RegistrySkill): AgentSkillWriteResult => ({
   ...toSummary(skill),
   files: filePaths(skill),
@@ -37,9 +44,9 @@ const toDetail = (skill: RegistrySkillDetail): AgentSkillDetail => ({
   body: skill.content ?? '',
   files: [...(skill.files ?? [])].sort((a, b) => a.path.localeCompare(b.path)),
   versions: (skill.versions ?? []).map((item) => ({
-    ...(item.origin?.changeType ? { changeType: item.origin.changeType } : {}),
     createdAt: item.createdAt ? new Date(item.createdAt).toISOString() : undefined,
     note: item.note,
+    summary: item.summary,
     version: item.version,
   })),
 });
@@ -54,7 +61,7 @@ const toDetail = (skill: RegistrySkillDetail): AgentSkillDetail => ({
 export const createSkillAuthoringService = (
   service: SkillRegistryService,
 ): SkillAuthoringService => ({
-  createSkill: async ({ agentId, body, description, files, name, note, origin }) =>
+  createSkill: async ({ agentId, body, description, files, name, note, origin, summary }) =>
     withUrl(
       service,
       await service.createAgentSkill({
@@ -65,6 +72,7 @@ export const createSkillAuthoringService = (
         name,
         note,
         origin,
+        summary,
       }),
     ),
   getSkill: async ({ agentId, id, name }) =>
@@ -87,6 +95,7 @@ export const createSkillAuthoringService = (
     name,
     note,
     origin,
+    summary,
   }) =>
     withUrl(
       service,
@@ -96,8 +105,9 @@ export const createSkillAuthoringService = (
         body,
         description,
         files,
-        note,
-        origin: changeType && origin ? { ...origin, changeType } : origin,
+        note: withChangeType(changeType, note),
+        origin,
+        summary,
         target: { id, name },
       }),
     ),

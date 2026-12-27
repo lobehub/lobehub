@@ -27,6 +27,7 @@ import { resolveVaultGitHubToken, workspaceOwned } from '@/server/services/skill
 import { releaseSkillZips } from '@/server/services/skill/zipStorage';
 import { renderSkillIndexContent } from '@/server/services/skillManagement/frontmatter';
 import { SkillRegistryError, SkillRegistryService } from '@/server/services/skillRegistry';
+import { toReadableVersionNote } from '@/server/services/skillRegistry/versionNote';
 
 import { assertWorkspaceRowManageable } from './_helpers/assertWorkspaceRowManageable';
 
@@ -364,7 +365,8 @@ export const agentSkillsRouter = router({
           versions: (skill.versions ?? []).map((version) => ({
             createdAt: version.createdAt,
             id: version.id,
-            note: version.note,
+            // What people read: clients show `note`, so the summary takes its place.
+            note: version.summary || toReadableVersionNote(version.note),
             origin: version.origin,
             version: version.version,
           })),

@@ -1,0 +1,1 @@
+ALTER TABLE "agent_skill_versions" ADD COLUMN IF NOT EXISTS "summary" text;

@@ -25,7 +25,6 @@ import { safeMatterOptions } from '@/server/utils/safeMatterOptions';
 import { renderSkillIndexContent, validateSkillName } from '../skillManagement/frontmatter';
 import { packSkillArchive } from '../userSkill/archive';
 import { skillRegistryStorage } from './storage';
-import { toReadableVersionNote } from './versionNote';
 
 /** Storage reads one package rebuild runs at once. */
 const STORAGE_READ_CONCURRENCY = 5;
@@ -258,11 +257,7 @@ export class SkillRegistryService {
         }
       });
     }
-    if (options.includeVersions)
-      detail.versions = (await this.model.listVersions(skill.id)).map((version) => ({
-        ...version,
-        note: toReadableVersionNote(version.note),
-      }));
+    if (options.includeVersions) detail.versions = await this.model.listVersions(skill.id);
     return detail;
   };
 
@@ -312,6 +307,7 @@ export class SkillRegistryService {
     name: string;
     note?: string;
     origin?: SkillVersionOrigin;
+    summary?: string;
   }): Promise<RegistrySkill> => {
     const { visibility } = await this.resolveAgent(params.agentId, 'write');
     let name: string;
@@ -328,7 +324,7 @@ export class SkillRegistryService {
     if (params.origin?.kind === 'agent' && !params.note?.trim())
       throw new SkillRegistryError(
         'INVALID',
-        'A new skill needs a note: one plain sentence on what the skill does for the user.',
+        'A new skill needs a note: one line on why this version exists.',
       );
 
     if (await this.model.findOwned(params.agentId, { name }))
@@ -352,6 +348,7 @@ export class SkillRegistryService {
         name,
         note: params.note,
         origin: params.origin,
+        summary: params.summary,
         visibility,
       });
     } catch (error) {
@@ -379,6 +376,7 @@ export class SkillRegistryService {
     files?: SkillFileEdits;
     note?: string;
     origin?: SkillVersionOrigin;
+    summary?: string;
     target: { id?: string; name?: string };
   }): Promise<RegistrySkill> => {
     await this.resolveAgent(params.agentId, 'write');
@@ -398,7 +396,7 @@ export class SkillRegistryService {
     if (params.origin?.kind === 'agent' && !params.note?.trim())
       throw new SkillRegistryError(
         'INVALID',
-        'A skill update needs a note: one plain sentence on what the skill does differently.',
+        'A skill update needs a note: one line on why this version exists.',
       );
 
     const upserts = params.files?.upsert ?? [];
@@ -446,6 +444,7 @@ export class SkillRegistryService {
         droppedZips,
         note: params.note,
         origin: params.origin,
+        summary: params.summary,
       });
       if (result !== 'stale') {
         if (!result) throw new SkillRegistryError('NOT_FOUND', `Skill not found: ${target.id}`);

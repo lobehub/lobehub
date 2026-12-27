@@ -60,7 +60,7 @@ describe('createSkillAuthoringService', () => {
     expect(createAgentSkill.mock.calls[0][0].files).toEqual([own]);
   });
 
-  it('records the change type in the version origin and leaves the note as written', async () => {
+  it('records the change type in the version note', async () => {
     const { service, updateAgentSkill } = createRegistry();
 
     await createSkillAuthoringService(service).updateSkill({
@@ -68,19 +68,10 @@ describe('createSkillAuthoringService', () => {
       changeType: 'generalize',
       name: 'weekly-report',
       note: 'merged two rules',
-      origin: { agentId: 'agent-1', kind: 'agent', operationId: 'op-1' },
     });
 
     expect(updateAgentSkill).toHaveBeenCalledWith(
-      expect.objectContaining({
-        note: 'merged two rules',
-        origin: {
-          agentId: 'agent-1',
-          changeType: 'generalize',
-          kind: 'agent',
-          operationId: 'op-1',
-        },
-      }),
+      expect.objectContaining({ note: 'generalize: merged two rules' }),
     );
   });
 

@@ -49,8 +49,11 @@ export interface PublishVersionInput extends SkillPackage {
    * caller to release once it has committed (see `pruneSkillVersions`).
    */
   droppedZips?: string[];
+  /** Why this version exists, for whoever changes the skill next. */
   note?: string;
   origin?: SkillVersionOrigin;
+  /** What changed for the user, shown in the version history. */
+  summary?: string;
 }
 
 export interface CreateOwnedSkillInput extends PublishVersionInput {
@@ -144,14 +147,14 @@ export interface MoveToAgentParams {
 /** Version metadata without the package, for history lists. */
 export type SkillVersionSummary = Pick<
   AgentSkillVersionItem,
-  'createdAt' | 'id' | 'note' | 'origin' | 'skillId' | 'version' | 'zipFileHash'
+  'createdAt' | 'id' | 'note' | 'origin' | 'skillId' | 'summary' | 'version' | 'zipFileHash'
 >;
 
 /**
- * The note of a version revised several times inside one operation: every
+ * The note or summary of a version revised several times inside one operation: every
  * reason its writes gave, oldest first, without repeating one.
  */
-const mergeVersionNotes = (existing?: string | null, incoming?: string): string | null => {
+const mergeVersionText = (existing?: string | null, incoming?: string): string | null => {
   const next = incoming?.trim();
   if (!existing) return next || null;
   if (!next || existing.includes(next)) return existing;
@@ -295,7 +298,7 @@ export class AgentSkillRegistryModel {
    *
    * One operation publishes one version. A write from the same agent in the
    * same operation as the version it is based on revises that version in place
-   * (package, note) instead of publishing another, so a run that rewrites a
+   * (package, note, summary) instead of publishing another, so a run that rewrites a
    * skill three times on its way to the final package still leaves one version
    * behind — the number it reports is the version the operation is building,
    * not a count of calls. A pinned version is a contract with a reader and is
@@ -398,7 +401,7 @@ export class AgentSkillRegistryModel {
     input: PublishVersionInput,
   ) => {
     const [published] = await tx
-      .select({ note: agentSkillVersions.note })
+      .select({ note: agentSkillVersions.note, summary: agentSkillVersions.summary })
       .from(agentSkillVersions)
       .where(and(eq(agentSkillVersions.skillId, skillId), eq(agentSkillVersions.version, version)))
       .limit(1);
@@ -408,9 +411,10 @@ export class AgentSkillRegistryModel {
       .set({
         content: input.content,
         manifest: input.manifest,
-        note: mergeVersionNotes(published?.note, input.note),
+        note: mergeVersionText(published?.note, input.note),
         origin: input.origin ?? null,
         resources: input.resources,
+        summary: mergeVersionText(published?.summary, input.summary),
         zipFileHash: input.zipFileHash ?? null,
       })
       .where(and(eq(agentSkillVersions.skillId, skillId), eq(agentSkillVersions.version, version)));
@@ -431,6 +435,7 @@ export class AgentSkillRegistryModel {
         origin: input.origin ?? null,
         resources: input.resources,
         skillId,
+        summary: input.summary ?? null,
         version,
         zipFileHash: input.zipFileHash ?? null,
       }),
@@ -768,6 +773,7 @@ export class AgentSkillRegistryModel {
         note: agentSkillVersions.note,
         origin: agentSkillVersions.origin,
         skillId: agentSkillVersions.skillId,
+        summary: agentSkillVersions.summary,
         version: agentSkillVersions.version,
         zipFileHash: agentSkillVersions.zipFileHash,
       })

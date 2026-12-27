@@ -321,7 +321,7 @@ describe('createResourceRuntimePrimitives', () => {
     expect(result).not.toHaveProperty('historyId');
   });
 
-  it('publishes the summary of a skill write as its version note', async () => {
+  it('publishes the summary of a skill write with its version', async () => {
     const skillDocumentService = createSkillDocumentService({
       readSkillTargetSnapshot: vi.fn().mockResolvedValue({
         agentDocumentId: 'skl_1',
@@ -355,10 +355,10 @@ describe('createResourceRuntimePrimitives', () => {
     });
 
     expect(skillDocumentService.createSkill).toHaveBeenCalledWith(
-      expect.objectContaining({ note: '按固定步骤回复客服问题。' }),
+      expect.objectContaining({ summary: '按固定步骤回复客服问题。' }),
     );
     expect(skillDocumentService.replaceSkillIndex).toHaveBeenCalledWith(
-      expect.objectContaining({ updateReason: '退款问题会先核对订单，再给答复。' }),
+      expect.objectContaining({ summary: '退款问题会先核对订单，再给答复。' }),
     );
   });
 });

@@ -99,7 +99,7 @@ export interface SkillCreateInput extends SkillBaseInput {
   description?: string;
   /** Stable skill name. */
   name?: string;
-  /** What the skill does for the user, shown as the note of its first version. */
+  /** What the skill does for the user, shown in the version history. */
   summary?: string;
   /** Optional title. */
   title?: string;
@@ -115,7 +115,7 @@ export interface SkillRefineInput extends SkillBaseInput {
   patch?: string;
   /** Writable managed skill agent document id. */
   skillDocumentId: string;
-  /** What changes for the user, shown as the note of the new version. */
+  /** What changes for the user, shown in the version history. */
   summary?: string;
 }
 

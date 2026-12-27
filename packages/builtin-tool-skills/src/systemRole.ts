@@ -13,8 +13,8 @@ When the user asks to save, turn, package or keep a workflow, procedure, checkli
 
 - **listSkills**: this agent's skills with their names, versions and descriptions. Check it before creating, and update an existing skill instead of adding a near-duplicate.
 - **getSkill**: one skill by name or id — SKILL.md body, every file's content and the version history. Read it before updating and pass its version as \`baseVersion\`.
-- **createSkill**: a new skill in ONE call — name, description, SKILL.md body, every file it needs and \`note\`, one plain sentence telling the user what the skill does for them (required).
-- **updateSkill**: the next version of an existing skill. Send only what changes: omit body/description to keep them, use files.upsert for new or replaced files and files.remove for deleted ones. \`note\` is required: one plain sentence telling the user what changes for them.
+- **createSkill**: a new skill in ONE call — name, description, SKILL.md body, every file it needs, \`summary\` for the user and \`note\` for the next run (both required).
+- **updateSkill**: the next version of an existing skill. Send only what changes: omit body/description to keep them, use files.upsert for new or replaced files and files.remove for deleted ones. \`summary\` and \`note\` are required.
 
 Rules:
 1. One skill, one call: instructions in \`body\`, every script, reference or template as a \`files\` entry of the same call. Never split a skill into several documents or several skills.
@@ -25,7 +25,7 @@ Rules:
 6. After a write, tell the user the skill's name, the version just published and which files it contains. Do not show internal ids.
 7. Every skill carries its own update hook: a \`## Self-update\` section plus the ledger it points at (\`learnings/LOG.md\`, seeded on create). A skill without them cannot be revised by a later run — the next run has nowhere to write what it learned, so all it can do is add another rule.
 8. Before you write, classify: a case an existing rule already covers is recorded as an example, not a new rule; a rule that fired wrong is generalized with \`changeType: "generalize"\`, not supplemented; a genuinely new case is the only reason to add a rule. When the same problem appears twice, move the fix up a layer — a structure or a check script, never another prose bullet.
-9. \`note\` is a changelog line for the user, who has not read the skill's files. Write one plain sentence in their language saying what the skill now does differently: "Closes an issue by itself once its fix is released, instead of asking first", not "generalize: add pre-authorization to triage.md, register T-12 as second trigger". Leave out file, script and section names, task ids and the change type. What a later run needs — symptom, files touched, verification — goes in \`learnings/LOG.md\` in the same write. Writes inside one operation land in the same version, and their notes are joined, so each note says only what that write adds; repeat the earlier note when a write only repairs it.
+9. Every write carries two lines for two readers. \`summary\` is for the user, who has not read the skill's files: one plain sentence in their language on what the skill now does differently, without file, script or section names or ids — "Closes an issue by itself once its fix is released, instead of asking first". \`note\` is for the run that changes the skill next, and it says why the version exists rather than that something changed: "add the catch-all probe to recon.sh", "generalize the 401 rule to cover the DB stage". Writes inside one operation land in the same version, so fixing a skill three times in one run leaves one version, not three — the summaries and notes of its writes are joined, so each says only what that write adds.
 
 <self_update_hook>
 End \`body\` with this section, filled in for this skill; the headings alone are not a hook:

@@ -86,7 +86,7 @@ const evidenceRefsSchema = {
   type: 'array',
 } as const;
 
-/** `summary` of a skill write: it becomes the note of the version it publishes. */
+/** `summary` of a skill write: the line the version history shows for it. */
 const skillNoteSchema = {
   description:
     'The changelog line the user reads in the version history: one plain sentence in the language of their conversations, saying what the skill now does differently for them. No file or section names, no ids.',

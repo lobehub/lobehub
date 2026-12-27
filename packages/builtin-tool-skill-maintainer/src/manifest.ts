@@ -80,11 +80,7 @@ export const SkillMaintainerManifest: BuiltinToolManifest = {
         properties: {
           bodyMarkdown: skillBodyMarkdownProperty,
           description: { type: 'string' },
-          reason: {
-            description:
-              'The changelog line the user reads in the version history: one plain sentence in their language on what the skill now does differently. No file or section names, no ids.',
-            type: 'string',
-          },
+          reason: { type: 'string' },
           ...skillTargetProperties,
         },
         required: ['bodyMarkdown'],

@@ -192,7 +192,13 @@ export const agentSkillVersions = pgTable(
     zipFileHash: varchar('zip_file_hash', { length: 64 }).references(() => globalFiles.hashId, {
       onDelete: 'set null',
     }),
-    /** Release note shown in the version history. */
+    /**
+     * What changed for the user, in plain words: the line the version history
+     * shows, e.g. "Closes an issue by itself once its fix is released". Null on
+     * versions written without one; the history then shows `note`.
+     */
+    summary: text('summary'),
+    /** Why the version exists, for whoever changes the skill next: technical, may name files. */
     note: text('note'),
     origin: jsonb('origin').$type<SkillVersionOrigin>(),
 

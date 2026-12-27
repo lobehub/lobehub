@@ -254,10 +254,11 @@ export interface ListSkillsState {
 export type GetSkillArgs = AgentSkillTarget;
 
 export interface AgentSkillVersionItem {
-  /** What kind of change the agent said it made. Absent on versions that did not say. */
-  changeType?: string;
   createdAt?: string;
+  /** Why the version exists, for the run that changes the skill next. */
   note?: string | null;
+  /** What changed for the user. */
+  summary?: string | null;
   version: number;
 }
 
@@ -280,8 +281,10 @@ export interface CreateSkillArgs {
   files?: AgentSkillFile[];
   /** Lowercase, digits and hyphens, e.g. `weekly-report`. */
   name: string;
-  /** Required: one plain sentence for the user, shown in the version history. */
+  /** Required: one line on why this version exists, for the run that changes the skill next. */
   note: string;
+  /** What the skill does for the user, in plain words; the version history shows it. Required of the model; released clients send none. */
+  summary?: string;
 }
 
 /** What a write leaves behind: the skill and the version just published. */
@@ -302,7 +305,7 @@ export type CreateSkillState = AgentSkillWriteState;
 
 /**
  * What kind of change an update makes. Guidance rather than a gate: the registry
- * records it in the version's origin, so the history says whether a rule was
+ * records it in the version note, so the history says whether a rule was
  * generalized or one more case was only appended.
  */
 export const SKILL_CHANGE_TYPES = ['generalize', 'example', 'correct'] as const;
@@ -318,7 +321,7 @@ export interface UpdateSkillArgs extends AgentSkillTarget {
    * Which change this is: `generalize` rewrites a rule so it covers both the old
    * and the new case, `example` appends a case an existing rule already covers,
    * `correct` fixes instructions that were wrong or unverifiable. Recorded in the
-   * version's origin, never in the note; never enforced.
+   * version note; never enforced.
    */
   changeType?: SkillChangeType;
   description?: string;
@@ -329,11 +332,13 @@ export interface UpdateSkillArgs extends AgentSkillTarget {
     upsert?: AgentSkillFile[];
   };
   /**
-   * Required: the changelog line people read in the version history, one plain
-   * sentence on what the skill does differently. Writes inside one operation
-   * revise that operation's version, so the note says what this write adds to it.
+   * Required: one line on why this version exists, for the run that changes
+   * the skill next. Writes inside one operation revise that operation's version, so
+   * the note says what this write adds to it.
    */
   note: string;
+  /** What changes for the user, in plain words; the version history shows it. Required of the model; released clients send none. */
+  summary?: string;
 }
 
 export type UpdateSkillState = AgentSkillWriteState;
