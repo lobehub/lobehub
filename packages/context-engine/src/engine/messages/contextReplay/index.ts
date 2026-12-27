@@ -85,6 +85,7 @@ const structuralProcessors = new Set([
   'VerifyMessageProcessor',
   'TaskCallbackMessageProcessor',
   'RevokedDocumentResultFilter',
+  'PrivateSkillContentProcessor',
   'SupervisorRoleRestoreProcessor',
   'CompressedGroupRoleTransformProcessor',
   'GroupOrchestrationFilterProcessor',

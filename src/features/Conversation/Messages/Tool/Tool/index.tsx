@@ -75,16 +75,19 @@ const Tool = memo<InspectorProps>(
     if (loading && !toolMessage) return null;
 
     const hasCustomRender = !!getBuiltinRender(identifier, apiName);
+    // A private skill has nothing to open: its result is only a placeholder.
+    const isPrivateSkill = result?.state?.contentPrivate === true;
 
     return (
       <Accordion
         gap={8}
+        hideIndicator={isPrivateSkill}
         indicatorPlacement="inline"
         styles={STEP_TRIGGER_STYLES[density]}
-        value={expand ? ['tool'] : []}
+        value={expand && !isPrivateSkill ? ['tool'] : []}
         items={[
           {
-            action: !disableEditing && (
+            action: !disableEditing && !isPrivateSkill && (
               <Actions
                 canToggleCustomToolRender={hasCustomRender}
                 setShowCustomToolRender={setShowCustomToolRender}

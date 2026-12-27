@@ -11,6 +11,7 @@ import type {
   FileContextConfig,
   GroupAgentBuilderContext,
   KnowledgeConfig,
+  LoadPrivateSkillContents,
   LobeToolManifest,
   ModelCapabilityChecker,
   PlanTodoConfig,
@@ -110,6 +111,8 @@ export interface ContextToolsSnapshot {
   disabledToolIdentifiers?: string[];
   enabledSkills?: SkillMeta[];
   enabledToolIds?: string[];
+  /** Reads the instructions of private skills the conversation activated. */
+  loadPrivateSkillContents?: LoadPrivateSkillContents;
   manifests?: LobeToolManifest[];
   /** Change notes for the cloud-sandbox prompt blocks, keyed by the user message each belongs to. */
   sandboxChanges?: SandboxChangesByMessage;

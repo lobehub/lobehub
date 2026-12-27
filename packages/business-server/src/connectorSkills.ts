@@ -7,7 +7,8 @@ import type { BuiltinSkill } from '@lobechat/types';
  *
  * At runtime they behave like builtin skills: the server lists them in a run's
  * skill pool, `activateSkill` returns their content and the agent-document
- * file view shows them. They never reach client-side skill listings, and a run
+ * file view shows them. One with `contentPrivate` keeps its content from every
+ * client: only model requests carry it. They never reach client-side skill listings, and a run
  * only gets one when {@link resolveBusinessConnectorSkillIds} offers it. The
  * open-source build has none.
  *
@@ -24,11 +25,15 @@ export interface BusinessConnectorSkillContext {
    * `@/business/server/platformAgents`); empty for any other agent.
    */
   agentSkillIds?: string[];
+  /** The running agent's builtin slug, e.g. `inbox` for the default agent. */
+  agentSlug?: string;
   /**
    * The run has the cloud sandbox tool (`lobe-cloud-sandbox`) enabled, where
    * connector CLIs are given the user's credentials.
    */
   cloudSandboxAvailable: boolean;
+  /** The run can use Computer Use (`lobe-computer-use`) on a connected computer. */
+  computerUseAvailable?: boolean;
   db: LobeChatDatabase;
   /**
    * Whether the agent has the connector of `identifier` on: the same two-state

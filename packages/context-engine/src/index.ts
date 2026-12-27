@@ -55,6 +55,7 @@ export { resolveInputTokenRatio } from '@lobechat/token-estimator';
 export { isWithholdableContextSource } from './engine/messages/contextReplay/access';
 export type {
   DocumentRead,
+  LoadPrivateSkillContents,
   PlaceholderValue,
   PlaceholderValueMap,
   RevokedDocumentReads,
@@ -76,6 +77,7 @@ export {
   ToolCallProcessor,
   ToolMessageReorder,
   withholdRevokedDocumentReads,
+  withoutPrivateSkillContents,
 } from './processors';
 export {
   collectCompressionResources,

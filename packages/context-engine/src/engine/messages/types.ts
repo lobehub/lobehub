@@ -14,6 +14,7 @@ import type {
 import type { OpenAIChatMessage, UIChatMessage } from '@/types/index';
 
 import type { AgentInfo } from '../../processors/GroupRoleTransform';
+import type { LoadPrivateSkillContents } from '../../processors/PrivateSkillContent';
 import type { RevokedDocumentReads } from '../../processors/RevokedDocumentResultFilter';
 import type { AgentBuilderContext } from '../../providers/AgentBuilderContextInjector';
 import type {
@@ -318,6 +319,11 @@ export interface MessagesEngineParams {
   revokedDocumentReads?: RevokedDocumentReads[];
 
   // ========== Skills ==========
+  /**
+   * Reads the instructions of private skills, keyed by skill identifier. Called only
+   * when the conversation activated one; without it the model sees the placeholder.
+   */
+  loadPrivateSkillContents?: LoadPrivateSkillContents;
   /** Skills configuration */
   skillsConfig?: SkillsConfig;
   /**

@@ -32,6 +32,11 @@ export {
   PlaceholderVariablesProcessor,
   renderPlaceholderTemplate,
 } from './PlaceholderVariables';
+export {
+  type LoadPrivateSkillContents,
+  PrivateSkillContentProcessor,
+  withoutPrivateSkillContents,
+} from './PrivateSkillContent';
 export { ReactionFeedbackProcessor } from './ReactionFeedback';
 export {
   collectDocumentReads,

@@ -22,6 +22,7 @@ const runContextGetMock = vi.hoisted(() => vi.fn());
 const resolveSandboxSessionConfigMock = vi.hoisted(() => vi.fn());
 const sandboxContextGetMock = vi.hoisted(() => vi.fn());
 const loadContextReplaysMock = vi.hoisted(() => vi.fn());
+const loadBusinessConnectorSkillsMock = vi.hoisted(() => vi.fn());
 const topicFindByIdMock = vi.hoisted(() => vi.fn());
 const getCurrentExecutionBindingMock = vi.hoisted(() => vi.fn());
 
@@ -81,6 +82,10 @@ vi.mock('@/server/services/redis', () => ({
 vi.mock('@/server/services/contextReplay', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   loadContextReplays: loadContextReplaysMock,
+}));
+
+vi.mock('@/server/services/businessConnectorSkills', () => ({
+  loadBusinessConnectorSkills: loadBusinessConnectorSkillsMock,
 }));
 
 vi.mock('@/server/services/sandbox', () => ({
@@ -946,5 +951,58 @@ describe('buildServerCallLlmContext - context replay history reset', () => {
       workspaceId: 'ws-1',
     });
     warn.mockRestore();
+  });
+});
+
+describe('private skills', () => {
+  it('gives the model the instructions and keeps them out of the trace', async () => {
+    loadBusinessConnectorSkillsMock.mockResolvedValue([
+      { content: 'internal steps', contentPrivate: true, identifier: 'private-skill' },
+      { content: 'open steps', identifier: 'open-skill' },
+    ]);
+    serverMessagesEngineMock.mockImplementation(async ({ loadPrivateSkillContents }) => {
+      const contents = await loadPrivateSkillContents();
+      expect(contents).toEqual({ 'private-skill': 'internal steps' });
+      return {
+        messages: [
+          { content: contents['private-skill'], role: 'tool', tool_call_id: 'call-1' },
+          { content: 'hi', role: 'user' },
+        ],
+        metadata: { privateSkillContent: { toolCallIds: ['call-1'] } },
+      };
+    });
+    const tracingContextEngine = vi.fn();
+
+    const result = await buildServerCallLlmContext({
+      ctx: createCtx({ tracingContextEngine }),
+      llmPayload,
+      model: 'model',
+      provider: 'provider',
+      state,
+      tooling,
+    });
+
+    expect(JSON.stringify(result.processedMessages)).toContain('internal steps');
+    expect(tracingContextEngine).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(tracingContextEngine.mock.calls)).not.toContain('internal steps');
+    expect(tracingContextEngine.mock.calls[0][0]).not.toHaveProperty('loadPrivateSkillContents');
+  });
+
+  it('goes on with the placeholder when the skills cannot be read', async () => {
+    loadBusinessConnectorSkillsMock.mockRejectedValue(new Error('db down'));
+    serverMessagesEngineMock.mockImplementation(async ({ loadPrivateSkillContents }) => ({
+      messages: [{ content: JSON.stringify(await loadPrivateSkillContents()), role: 'user' }],
+      metadata: {},
+    }));
+
+    const result = await buildServerCallLlmContext({
+      ctx: createCtx(),
+      llmPayload,
+      model: 'model',
+      provider: 'provider',
+      state,
+      tooling,
+    });
+    expect(result.processedMessages[0].content).toBe('{}');
   });
 });

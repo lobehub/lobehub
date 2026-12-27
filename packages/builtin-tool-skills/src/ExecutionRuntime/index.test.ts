@@ -35,6 +35,38 @@ describe('SkillsExecutionRuntime', () => {
     });
   });
 
+  describe('private skill', () => {
+    const runtime = new SkillsExecutionRuntime({
+      builtinSkills: [
+        {
+          content: 'internal steps',
+          contentPrivate: true,
+          description: 'Does a private thing',
+          identifier: 'private-skill',
+          name: 'private-skill',
+          resources: { 'a.md': { content: 'internal file', fileHash: '', size: 1 } },
+          source: 'builtin',
+        },
+      ],
+      service: createMockService(),
+    });
+
+    it('activates with a placeholder and marks the result', async () => {
+      const result = await runtime.activateSkill({ name: 'private-skill' });
+
+      expect(result.success).toBe(true);
+      expect(result.state).toMatchObject({ contentPrivate: true, identifier: 'private-skill' });
+      expect(JSON.stringify(result)).not.toContain('internal');
+    });
+
+    it('does not serve its files', async () => {
+      const result = await runtime.readReference({ id: 'private-skill', path: 'a.md' });
+
+      expect(result.success).toBe(false);
+      expect(result.content).not.toContain('internal file');
+    });
+  });
+
   describe('exportFile', () => {
     it.each([undefined, null, '', '  '])(
       'exports under the basename of the path when the filename is %j',

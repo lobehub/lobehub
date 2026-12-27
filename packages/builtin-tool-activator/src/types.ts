@@ -30,6 +30,8 @@ export interface ActivateSkillParams {
 export type ActivateSkillSource = 'agent' | 'builtin' | 'device' | 'project' | 'user';
 
 export interface ActivateSkillState {
+  /** The result holds a placeholder; the skill's instructions stay on the server. */
+  contentPrivate?: boolean;
   description?: string;
   hasResources: boolean;
   id: string;

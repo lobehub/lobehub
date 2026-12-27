@@ -14,6 +14,7 @@ import {
   skillChangesByMessage,
   skillsFromSnapshot,
   withContextReplays,
+  withoutPrivateSkillContents,
 } from '@lobechat/context-engine';
 import { gatherContextFacts } from '@lobechat/mecha';
 import type { ChatStreamPayload } from '@lobechat/model-runtime';
@@ -31,6 +32,7 @@ import {
   type RuntimeAdditionalContextFragment,
   type UIChatMessage,
 } from '@lobechat/types';
+import debug from 'debug';
 
 import { AgentDocumentModel } from '@/database/models/agentDocuments';
 import { serverMessagesEngine } from '@/server/modules/Mecha/ContextEngineering';
@@ -42,6 +44,7 @@ import { createSandboxContextResolver } from '@/server/modules/Mecha/ContextEngi
 import { resolveServerSkillIndex } from '@/server/modules/Mecha/ContextEngineering/providers/skillIndex';
 import { resolveConversationDocumentScope } from '@/server/services/agentDocuments/conversationScope';
 import { readRunAdditionalContexts } from '@/server/services/aiAgent/runContext';
+import { loadBusinessConnectorSkills } from '@/server/services/businessConnectorSkills';
 import {
   loadContextReplays,
   logContextLoss,
@@ -72,6 +75,8 @@ interface BuildServerCallLlmContextInput {
   timer?: PhaseTimer;
   tooling: ServerCallLlmTooling;
 }
+
+const log = debug('lobe-server:agent-runtime:context-builder');
 
 const TODO_REMINDER_INTERVAL = 10;
 const TODO_MUTATION_APIS = new Set(['clearTodos', 'createTodos', 'updateTodos']);
@@ -344,6 +349,23 @@ export const buildServerCallLlmContext = async ({
         ).listHiddenDocumentIds(attachedFileIds, agentId)
       : [],
   );
+  // Read only when the conversation activated a private skill (the engine decides), and kept
+  // for the trace below. An unreadable skill leaves its placeholder instead of failing the step.
+  let privateSkillContents: Record<string, string> = {};
+  const loadPrivateSkillContents = async () => {
+    try {
+      const skills = await loadBusinessConnectorSkills();
+      privateSkillContents = Object.fromEntries(
+        skills
+          .filter((skill) => skill.contentPrivate)
+          .map((skill) => [skill.identifier, skill.content]),
+      );
+    } catch (error) {
+      log('failed to load private skill contents: %O', error);
+    }
+    return privateSkillContents;
+  };
+
   const contextEngineInput = {
     ...(replayContext && {
       contextReplay: {
@@ -410,6 +432,7 @@ export const buildServerCallLlmContext = async ({
     agentDocumentChanges: facts.agentDocumentChanges,
     agentDocuments: facts.agentDocuments,
     revokedDocumentReads: facts.revokedDocumentReads,
+    loadPrivateSkillContents,
     // Identity lives on the agent row, not in the prompt text — inject it so
     // the model introduces itself by the user-given name.
     agentIdentity: {
@@ -574,12 +597,18 @@ export const buildServerCallLlmContext = async ({
 
   const {
     messages: _inputMsgs,
+    loadPrivateSkillContents: _loadPrivateSkillContents,
     toolsConfig: _toolsConfig,
     ...contextEngineInputLite
   } = contextEngineInput;
   ctx.tracingContextEngine?.(
     { ...contextEngineInputLite, toolCount: _toolsConfig?.tools?.length ?? 0 },
-    processedMessages,
+    // Traces are readable outside this server; private instructions stay out of them.
+    withoutPrivateSkillContents(
+      processedMessages,
+      ceMetadata.privateSkillContent?.toolCallIds ?? [],
+      privateSkillContents,
+    ),
     contextReplayStoreFailed ? { ...ceMetadata, contextReplayStoreFailed: true } : ceMetadata,
   );
 

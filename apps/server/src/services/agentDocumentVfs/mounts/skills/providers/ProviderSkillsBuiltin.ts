@@ -22,7 +22,8 @@ export class ProviderSkillsBuiltin implements SkillMountProvider {
   private async loadSkills(): Promise<BuiltinSkill[]> {
     // A failed business load still leaves the builtin skills browsable.
     const business = await loadBusinessConnectorSkills().catch(() => []);
-    return [...builtinSkills, ...business];
+    // A private skill's instructions are for the model only, never for a file view.
+    return [...builtinSkills, ...business.filter((skill) => !skill.contentPrivate)];
   }
 
   async get(input: SkillMountProviderRequest): Promise<SkillMountNode> {

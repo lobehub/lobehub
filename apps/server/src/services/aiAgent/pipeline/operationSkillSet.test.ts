@@ -182,6 +182,17 @@ describe('buildOperationSkillSet — business connector skills', () => {
     );
   });
 
+  it('never puts the instructions of a private skill in the pool, even when selected', async () => {
+    business.loadBusinessConnectorSkills.mockResolvedValue([
+      { ...business.skills[0], contentPrivate: true },
+    ]);
+    business.resolveBusinessConnectorSkillIds.mockResolvedValue({ offered: [SKILL], withheld: [] });
+
+    const skillSet = await build({ selectedSkillIds: [SKILL] });
+    expect(skillSet?.skills.map((skill) => skill.identifier)).toContain(SKILL);
+    expect(JSON.stringify(skillSet)).not.toContain('Use the example CLI.');
+  });
+
   it('does not list a business skill nobody offered or turned on', async () => {
     business.resolveBusinessConnectorSkillIds.mockResolvedValue({ offered: [], withheld: [] });
 
@@ -200,14 +211,17 @@ describe('buildOperationSkillSet — business connector skills', () => {
     business.resolveBusinessConnectorSkillIds.mockResolvedValue({ offered: [], withheld: [] });
 
     await build({
-      agentConfig: { chatConfig: { skillActivateMode: 'manual' }, plugins: [] },
+      agentConfig: { chatConfig: { skillActivateMode: 'manual' }, plugins: [], slug: 'inbox' },
       cloudSandboxAvailable: false,
+      computerUseAvailable: true,
       shareGate: { skillGrants: [] },
     });
     expect(business.resolveBusinessConnectorSkillIds).toHaveBeenCalledWith(
       expect.objectContaining({
         agentSkillIds: [],
+        agentSlug: 'inbox',
         cloudSandboxAvailable: false,
+        computerUseAvailable: true,
         isShareRun: true,
         skillActivateMode: 'manual',
         userId: 'user-1',

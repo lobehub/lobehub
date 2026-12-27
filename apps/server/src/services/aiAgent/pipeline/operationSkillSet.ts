@@ -55,6 +55,8 @@ export interface OperationSkillSetInput {
    * business connector skill decision ({@link resolveConnectorSkillIds}).
    */
   cloudSandboxAvailable?: boolean;
+  /** The run can activate Computer Use on a connected computer. */
+  computerUseAvailable?: boolean;
   /** Tri-state disabled plugin identifiers — excluded from the skill pool. */
   disabledPluginIds: string[];
   executionPlan: ToolDiscoveryResult['executionPlan'];
@@ -125,7 +127,9 @@ export const resolveConnectorSkillIds = async (
     agentId?: string;
     /** The running platform agent's `skills`; empty for any other agent. */
     agentSkillIds: string[];
+    agentSlug?: string;
     cloudSandboxAvailable: boolean;
+    computerUseAvailable?: boolean;
     isConnectorEnabled: (identifier: string) => boolean;
     isShareRun: boolean;
     skillActivateMode?: 'auto' | 'manual';
@@ -165,6 +169,7 @@ export const buildOperationSkillSet = async (
     agentPlugins,
     autoSkillIds,
     cloudSandboxAvailable,
+    computerUseAvailable,
     disabledPluginIds,
     executionPlan,
     prompt,
@@ -186,7 +191,9 @@ export const buildOperationSkillSet = async (
       resolveConnectorSkillIds(deps, skills, {
         agentId: resolvedAgentId,
         agentSkillIds,
+        agentSlug: agentConfig.slug ?? undefined,
         cloudSandboxAvailable: cloudSandboxAvailable ?? false,
+        computerUseAvailable: computerUseAvailable ?? false,
         // The agent's connector switch, read the way the Tools page writes it.
         isConnectorEnabled: (identifier) =>
           getConnectorMode(agentConfig.plugins, identifier, agentConfig.chatConfig) === 'auto',
@@ -244,7 +251,9 @@ export const buildOperationSkillSet = async (
       ...getAgentScopedBuiltinSkills(agentConfig.slug),
       ...(await businessSkillsPromise),
     ].map((s) => ({
-      content: injectedSkillIds.has(s.identifier) ? s.content : undefined,
+      // A private skill is never injected from here: the set is persisted with the run and
+      // the message. It loads through `activateSkill`, like an unselected one.
+      content: injectedSkillIds.has(s.identifier) && !s.contentPrivate ? s.content : undefined,
       description: s.description,
       identifier: s.identifier,
       name: s.name,

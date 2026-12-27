@@ -1,3 +1,4 @@
+export { privateSkillPlaceholder, privateSkillPrompt } from './privateSkill';
 export { buildResourcesTreeText, resourcesTreePrompt } from './resourcesTree';
 
 export type SkillSource = 'builtin' | 'device' | 'project' | 'user';
