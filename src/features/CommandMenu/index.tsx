@@ -130,7 +130,7 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
   const dialogContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const previewMapRef = useRef<Map<string, TopicPreviewTarget> | null>(null);
+  const previewMapRef = useRef<Map<string, TopicPreviewTarget | undefined> | null>(null);
   // Keep cmdk selection value and preview target atomic so Enter and the preview pane never diverge
   const [selection, setSelection] = useState<CommandSelectionState>({
     previewTarget: undefined,
@@ -139,7 +139,7 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
 
   const handlePreviewItemMapChange = useCallback(
     (
-      map: Map<string, TopicPreviewTarget>,
+      map: Map<string, TopicPreviewTarget | undefined>,
       firstTarget: TopicPreviewTarget | undefined,
       firstKey: string | undefined,
     ) => {
@@ -294,10 +294,11 @@ const CommandMenuContent = memo<CommandMenuContentProps>(({ isClosing, onClose }
           }}
           onValueChange={(next) => {
             const mapped = lookupPreviewTarget(previewMapRef.current, next);
-            setSelection((current) => ({
-              previewTarget: mapped ?? current.previewTarget,
-              value: next,
-            }));
+            setSelection((current) =>
+              current.value === next && current.previewTarget === mapped
+                ? current
+                : { previewTarget: mapped, value: next },
+            );
           }}
         >
           <CommandInput

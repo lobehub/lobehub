@@ -67,7 +67,7 @@ interface SearchResultsProps {
   onClose: () => void;
   onHoverValue?: (value: string) => void;
   onPreviewItemMapChange?: (
-    map: Map<string, TopicPreviewTarget>,
+    map: Map<string, TopicPreviewTarget | undefined>,
     firstTarget: TopicPreviewTarget | undefined,
     firstKey: string | undefined,
   ) => void;
@@ -559,9 +559,10 @@ const SearchResults = memo<SearchResultsProps>(
     }, [onVisibleResultCountChange, visibleResultCount]);
 
     const previewData = useMemo(() => {
-      const map = new Map<string, TopicPreviewTarget>();
+      const map = new Map<string, TopicPreviewTarget | undefined>();
       let firstKey: string | undefined;
       let firstTarget: TopicPreviewTarget | undefined;
+      let hasFirst = false;
 
       if (searchError) {
         return { firstKey, firstTarget, map };
@@ -569,9 +570,10 @@ const SearchResults = memo<SearchResultsProps>(
 
       const defaultName = t('defaultAgent');
       const untitledTopic = t('cmdk.search.untitledTopic');
-      const register = (key: string, target: TopicPreviewTarget) => {
+      const register = (key: string, target: TopicPreviewTarget | undefined) => {
         map.set(key, target);
-        if (!firstTarget) {
+        if (!hasFirst) {
+          hasFirst = true;
           firstTarget = target;
           firstKey = key;
         }
@@ -618,6 +620,8 @@ const SearchResults = memo<SearchResultsProps>(
               title: result.topicTitle || untitledTopic,
               topicId: result.topicId,
             });
+          } else {
+            register(itemValue, undefined);
           }
         }
       }
@@ -732,6 +736,7 @@ const SearchResults = memo<SearchResultsProps>(
       );
 
       const itemValue = getItemValue(result);
+      const hasPreviewEntry = previewData.map.has(itemValue);
       const previewTarget = previewData.map.get(itemValue);
 
       return (
@@ -747,7 +752,7 @@ const SearchResults = memo<SearchResultsProps>(
           variant="detailed"
           onSelect={() => handleNavigate(result, visibleResultPositions.get(result) ?? 1)}
           onMouseEnter={
-            previewTarget
+            hasPreviewEntry
               ? () => {
                   onHoverValue?.(itemValue);
                   onPreviewTargetChange?.(previewTarget);

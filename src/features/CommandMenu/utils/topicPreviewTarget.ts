@@ -28,16 +28,31 @@ const isSamePreviewTarget = (
   );
 };
 
+const hasPreviewKey = (
+  map: ReadonlyMap<string, TopicPreviewTarget | undefined>,
+  value: string,
+): boolean => {
+  const trimmed = value.trim();
+  if (map.has(trimmed)) return true;
+
+  const lower = trimmed.toLowerCase();
+  for (const key of map.keys()) {
+    if (key.trim().toLowerCase() === lower) return true;
+  }
+
+  return false;
+};
+
 /**
  * Keeps the controlled cmdk selection pointing at an existing preview item so
  * keyboard arrows continue firing `onValueChange` even before any mouse hover.
  */
 export const resolvePreviewSelectionValue = (
   currentValue: string,
-  map: ReadonlyMap<string, TopicPreviewTarget>,
+  map: ReadonlyMap<string, TopicPreviewTarget | undefined>,
   firstKey: string | undefined,
 ): string => {
-  if (map.has(currentValue.trim())) return currentValue;
+  if (hasPreviewKey(map, currentValue)) return currentValue;
   return firstKey ?? currentValue;
 };
 
@@ -46,13 +61,12 @@ export const resolvePreviewSelectionValue = (
  * case-insensitive scan if an exact key match misses.
  */
 export const lookupPreviewTarget = (
-  map: ReadonlyMap<string, TopicPreviewTarget> | null,
+  map: ReadonlyMap<string, TopicPreviewTarget | undefined> | null,
   value: string,
 ): TopicPreviewTarget | undefined => {
   if (!map) return undefined;
   const trimmed = value.trim();
-  const exact = map.get(trimmed);
-  if (exact) return exact;
+  if (map.has(trimmed)) return map.get(trimmed);
 
   const lower = trimmed.toLowerCase();
   for (const [key, target] of map.entries()) {
@@ -69,12 +83,14 @@ export const lookupPreviewTarget = (
  */
 export const reconcilePreviewSelection = (
   current: CommandSelectionState,
-  map: ReadonlyMap<string, TopicPreviewTarget>,
+  map: ReadonlyMap<string, TopicPreviewTarget | undefined>,
   firstKey: string | undefined,
   firstTarget: TopicPreviewTarget | undefined,
 ): CommandSelectionState => {
   const nextValue = resolvePreviewSelectionValue(current.value, map, firstKey);
-  const rawTarget = lookupPreviewTarget(map, nextValue) ?? firstTarget;
+  const rawTarget = hasPreviewKey(map, nextValue)
+    ? lookupPreviewTarget(map, nextValue)
+    : firstTarget;
   const nextTarget = isSamePreviewTarget(current.previewTarget, rawTarget)
     ? current.previewTarget
     : rawTarget;

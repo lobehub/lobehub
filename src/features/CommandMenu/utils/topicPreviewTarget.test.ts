@@ -90,6 +90,40 @@ describe('reconcilePreviewSelection', () => {
       value: 'a',
     });
   });
+
+  it('keeps selection on a topic-less message entry with undefined previewTarget', () => {
+    const withTopiclessFirst = new Map<string, TopicPreviewTarget | undefined>([
+      ['msg_no_topic', undefined],
+      ['a', targetA],
+    ]);
+    expect(
+      reconcilePreviewSelection(
+        { previewTarget: targetA, value: '' },
+        withTopiclessFirst,
+        'msg_no_topic',
+        undefined,
+      ),
+    ).toEqual({
+      previewTarget: undefined,
+      value: 'msg_no_topic',
+    });
+
+    const withTopiclessSecond = new Map<string, TopicPreviewTarget | undefined>([
+      ['a', targetA],
+      ['msg_no_topic', undefined],
+    ]);
+    expect(
+      reconcilePreviewSelection(
+        { previewTarget: targetA, value: 'msg_no_topic' },
+        withTopiclessSecond,
+        'a',
+        targetA,
+      ),
+    ).toEqual({
+      previewTarget: undefined,
+      value: 'msg_no_topic',
+    });
+  });
 });
 
 describe('resolvePreviewSelectionValue', () => {
@@ -123,6 +157,15 @@ describe('lookupPreviewTarget', () => {
     expect(lookupPreviewTarget(map, keyQ3.toLowerCase())).toBe(targetB);
     expect(lookupPreviewTarget(null, keyQ4)).toBeUndefined();
     expect(lookupPreviewTarget(map, 'missing')).toBeUndefined();
+  });
+
+  it('returns undefined for an explicit undefined entry without falling through', () => {
+    const mixed = new Map<string, TopicPreviewTarget | undefined>([
+      ['search-result message m1', undefined],
+      ['SEARCH-RESULT MESSAGE M1', targetA],
+    ]);
+    expect(lookupPreviewTarget(mixed, '  search-result message m1  ')).toBeUndefined();
+    expect(lookupPreviewTarget(mixed, 'SEARCH-RESULT MESSAGE M1')).toBe(targetA);
   });
 });
 
