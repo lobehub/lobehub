@@ -8,6 +8,11 @@ export {
   artworkBackdropColor,
   isAgentAvatarStyle,
 } from './avatarStyles';
+export {
+  buildCharacterSheetPrompt,
+  CHARACTER_SHEET_PAPER_COLOR,
+  type CharacterSheetPromptInput,
+} from './characterSheet';
 
 export type AgentArtworkKind = 'avatar' | 'background';
 export type AgentArtworkComposition = 'avatar' | 'fullBody';
@@ -71,6 +76,10 @@ const CUT_OUT_STYLE_OVERRIDES: Record<SharedArtworkStyle, string> = {
 const BACKGROUND_STYLE_OVERRIDES: Partial<Record<AgentArtworkStyle, string>> = {
   lobe: 'Render it as a soft 3D cartoon world with smooth rounded matte forms, playful proportions, and one vivid saturated dominant color filling the frame.',
 };
+
+/** A character style in words, without the backdrop clause each preset ends with. */
+export const characterStyleDirectionOf = (style: AgentArtworkStyle): string =>
+  isAgentAvatarStyle(style) ? styleDirectionOf(style) : CUT_OUT_STYLE_OVERRIDES[style];
 
 const styleDirectionOf = (style: AgentArtworkStyle): string =>
   isAgentAvatarStyle(style)
@@ -280,9 +289,7 @@ export const buildAgentArtworkPrompt = (input: AgentArtworkPromptInput): string 
   const styleDirection =
     input.kind === 'background'
       ? (BACKGROUND_STYLE_OVERRIDES[style] ?? styleDirectionOf(style))
-      : isAgentAvatarStyle(style)
-        ? styleDirectionOf(style)
-        : CUT_OUT_STYLE_OVERRIDES[style];
+      : characterStyleDirectionOf(style);
 
   const styleReferenceCount = countStyleReferences(input.styleReferenceImageUrls);
   const styleReferenceDirection = buildStyleReferenceDirection(

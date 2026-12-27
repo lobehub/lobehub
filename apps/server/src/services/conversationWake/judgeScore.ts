@@ -14,6 +14,8 @@ const KIND_BY_POLICY: Record<string, BotWakeJudgeKind> = {
 
 /** Decisions the routing model made, whose score is the one that counts. */
 const ROUTING_REASONS = new Set([
+  // People were talking to each other: the routing model was asked, and overruled.
+  'human-exchange',
   'not-chosen',
   'routing-deferred',
   'routing-selected',

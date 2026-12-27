@@ -224,6 +224,25 @@ describe('resolveTopicReferences', () => {
     expect(result![0].summary).toBe('Has summary');
   });
 
+  it('adds the messages sent after the summary was written', async () => {
+    const lookup = vi.fn().mockResolvedValue({
+      historySummary: 'Day one',
+      summarizedAt: '2026-07-31T11:00:00.000Z',
+      title: 'T',
+    });
+    const old = { content: 'covered', createdAt: Date.parse('2026-07-31T10:00:00Z'), role: 'user' };
+    const newer = { content: 'day three', createdAt: new Date('2026-08-02'), role: 'user' };
+    const resolve = (lookupMessages: () => Promise<any>) =>
+      resolveTopicReferences([{ content: '<refer_topic id="t1" />' }], lookup, lookupMessages);
+    const summaryOnly = [{ summary: 'Day one', topicId: 't1', topicTitle: 'T' }];
+
+    expect(await resolve(async () => [old, newer])).toEqual([
+      { ...summaryOnly[0], recentMessages: [{ content: 'day three', role: 'user' }] },
+    ]);
+    expect(await resolve(async () => [old])).toEqual(summaryOnly);
+    expect(await resolve(() => Promise.reject(new Error('offline')))).toEqual(summaryOnly);
+  });
+
   it('should fall through to no-context when lookupMessages returns empty', async () => {
     const lookup = vi.fn().mockResolvedValue({ historySummary: null, title: 'T' });
     const lookupMessages = vi.fn().mockResolvedValue([]);

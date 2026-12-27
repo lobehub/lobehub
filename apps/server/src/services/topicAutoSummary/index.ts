@@ -1,4 +1,4 @@
-import { TRACING_SCENARIOS } from '@lobechat/const';
+import { getTopicAutoSummaryPick, TRACING_SCENARIOS } from '@lobechat/const';
 import type { TracingOptions } from '@lobechat/llm-generation-tracing';
 import {
   chainTopicAutoSummary,
@@ -99,7 +99,7 @@ export class TopicAutoSummaryService {
     const { config, historySummary, latest, transcript } = loaded.context;
 
     const { model, provider } = await resolveSystemAgentModelConfig({
-      taskConfig: config,
+      taskConfig: getTopicAutoSummaryPick(config),
       taskKey: 'topicAutoSummary',
     });
     const failureContext = this.failureContext('summarize', topicId, model, provider);
@@ -188,7 +188,7 @@ export class TopicAutoSummaryService {
     const { config, historySummary, latest, transcript } = loaded.context;
 
     const { model, provider } = await resolveSystemAgentModelConfig({
-      taskConfig: config,
+      taskConfig: getTopicAutoSummaryPick(config),
       taskKey: 'topicAutoSummary',
     });
     let result: Awaited<ReturnType<typeof analyzeTopic>>;
@@ -255,7 +255,7 @@ export class TopicAutoSummaryService {
       topicId,
     });
 
-  /** Shared opt-in, ownership and visitor guards, then the bounded recent transcript. */
+  /** Shared default-on opt-out, ownership and visitor guards, then the bounded recent transcript. */
   private loadContext = async (
     topicId: string,
     force?: boolean,
@@ -263,9 +263,9 @@ export class TopicAutoSummaryService {
     const settings = await new UserModel(this.db, this.userId).getUserSettings();
     const systemAgent = settings?.systemAgent as Partial<UserSystemAgentConfig> | undefined;
     const config = systemAgent?.topicAutoSummary as Partial<SystemAgentItem> | undefined;
-    // Opt-in, so an absent setting means disabled — the dispatch query filters on
-    // the same default, and this guard also covers replays that skip dispatch.
-    if (!force && config?.enabled !== true) return { reason: 'disabled' };
+    // Default-on: only an explicit `enabled: false` opts out — the dispatch query
+    // filters on the same default, and this guard also covers replays that skip dispatch.
+    if (!force && config?.enabled === false) return { reason: 'disabled' };
 
     const ownership = this.workspaceId
       ? eq(messages.workspaceId, this.workspaceId)

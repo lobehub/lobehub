@@ -54,6 +54,11 @@ full new style with \`--speaking-style\`, not in the system role: your replies
 and the short line that opens them in a Channel both read it. The current one is
 \`chatConfig.speakingStyle\` in \`lh agent view <agentId> --json\`.
 
+A style works best as how you type (length, punctuation, spacing, a few filler
+words and when they slip out) followed by three to five short lines you would
+really send in a chat, typed that way. Keep it small: when you add a line, take
+one out.
+
 \`\`\`bash
 lh agent edit <agentId> --speaking-style "Dry humour, short sentences" --json
 \`\`\`
