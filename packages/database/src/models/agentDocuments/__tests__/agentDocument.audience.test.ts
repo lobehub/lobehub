@@ -12,6 +12,7 @@ import {
   knowledgeBases,
   users,
 } from '../../../schemas';
+import { DOCUMENT_FOLDER_TYPE } from '../../../schemas/file';
 import type { LobeChatDatabase } from '../../../type';
 import { AgentDocumentModel, PolicyLoad } from '../agentDocument';
 
@@ -229,5 +230,38 @@ describe('AgentDocumentModel audience', () => {
       const stranger = new AgentDocumentModel(db, strangerId);
       expect(await stranger.listPrivateDocumentIds([secret.documentId])).toEqual([]);
     });
+  });
+});
+
+describe('AgentDocumentModel tree checks', () => {
+  it('finds the parent of a private document, in a shared conversation too', async () => {
+    const folder = await own.create(agentId, 'projects', '', {
+      fileType: DOCUMENT_FOLDER_TYPE,
+      title: 'projects',
+    });
+    const child = await own.create(agentId, 'plan.md', 'plan', { parentId: folder.documentId });
+    await own.updateToolLoadRule(child.id, { audience: 'private' });
+
+    expect(await own.findParentDocumentId(agentId, child.documentId)).toBe(folder.documentId);
+    expect(await shared.findParentDocumentId(agentId, child.documentId)).toBe(folder.documentId);
+    expect(await shared.findParentDocumentId(agentId, folder.documentId)).toBeNull();
+    expect(await shared.findParentDocumentId(agentId, 'docs_missing')).toBeNull();
+  });
+
+  it('reports a private document below a root only to a shared conversation', async () => {
+    const folder = await own.create(agentId, 'plans', '', {
+      fileType: DOCUMENT_FOLDER_TYPE,
+      title: 'plans',
+    });
+    const child = await own.create(agentId, 'secret.md', 'secret', {
+      parentId: folder.documentId,
+    });
+    await own.updateToolLoadRule(child.id, { audience: 'private' });
+
+    expect(await shared.hasHiddenDescendants(agentId, folder.documentId)).toBe(true);
+    expect(await own.hasHiddenDescendants(agentId, folder.documentId)).toBe(false);
+
+    await own.updateToolLoadRule(child.id, { audience: 'all' });
+    expect(await shared.hasHiddenDescendants(agentId, folder.documentId)).toBe(false);
   });
 });

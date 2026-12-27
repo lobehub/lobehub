@@ -476,8 +476,6 @@ export default {
   'characterCard.catchphrase': 'Catchphrase',
   'characterCard.catchphrasePlaceholder': 'The line it always says',
   'characterCard.clear': 'Clear',
-  'characterCard.desc':
-    'What this agent looks like, what it carries, and the line it always says. Click any text to edit it.',
   'characterCard.drawing':
     'Drawing the character sheet, about a minute. You can look at other pages, but keep this window open.',
   'characterCard.emptyHint':
@@ -2054,6 +2052,7 @@ export default {
   'settingAgent.speakingStyle.label': 'Speaking style',
   'settingAgent.speakingStyle.placeholder':
     'Tone, wording, catchphrases, e.g. Short sentences, dry humor, no small talk',
+  'settingAgent.speakingStyle.tone': 'Tone',
   'settingAgent.submit': 'Update agent',
   'settingAgent.tag.desc': 'Agent tags will be displayed in the Marketplace',
   'settingAgent.tag.placeholder': 'Enter tag',

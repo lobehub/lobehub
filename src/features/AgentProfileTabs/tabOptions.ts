@@ -241,7 +241,7 @@ const AGENT_PROFILE_TAB_GROUPS: {
  * Sidebar sections for the visible tabs; a section with nothing to open is left out.
  *
  * `flat` lists every tab in one untitled section, for an agent with too few pages for headings to
- * help (a hosted agent: profile, opening, engine and its inbox).
+ * help (a hosted agent: profile, character card, opening, engine and its inbox).
  */
 export const groupAgentProfileTabOptions = (
   options: AgentProfileTabOption[],

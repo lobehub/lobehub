@@ -347,6 +347,11 @@ export const agentPageChildren: RouteObject[] = [
     handle: { meta: agentCharacterRouteMeta },
     path: 'character',
   },
+  // The speaking style used to be a page of its own; it now sits below the character card.
+  {
+    element: redirectElement('../character'),
+    path: 'speaking',
+  },
   {
     element: dynamicElement(
       () => import('@/routes/(main)/agent/opening'),

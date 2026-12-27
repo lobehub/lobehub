@@ -197,6 +197,8 @@ export class AgentArtworkActionImpl {
         );
         signal.throwIfAborted();
         await this.updateAgentProfileById(id, { ...written, ...readAgent().profile });
+        // Saving is not tied to this job: stop here when it was cancelled meanwhile.
+        signal.throwIfAborted();
       }
 
       const url = await generateArtworkImage({

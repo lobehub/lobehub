@@ -45,6 +45,8 @@ export const useCharacterCard = () => {
   );
   const [uploading, setUploading] = useState(false);
 
+  const failed = generation?.kind === 'sheet' && generation.status === 'error';
+
   const save = (patch: Partial<AgentProfile>) => updateProfile(agentId, patch);
 
   const generate = async () => {
@@ -68,7 +70,10 @@ export const useCharacterCard = () => {
         styleReferenceImageUrls: styleReferencesForArtworkStyle(style, appOrigin),
       });
     } catch {
-      // The agent store owns the error state shown on the card.
+      // Without a sheet the card itself shows the failure; an existing one stays in view.
+      if (!profile?.characterSheet) return;
+      toast.error(t('settingAgent.artwork.generateFailed'));
+      await cancelGeneration(agentId);
     }
   };
 
@@ -83,6 +88,8 @@ export const useCharacterCard = () => {
       const result = await uploadWithProgress({ file, ref: { kind: 'agent', type: 'avatar' } });
       if (!result?.url) throw new Error('Upload returned no URL');
       await save({ characterSheet: result.url });
+      // A failed generation is settled by this picture; its message would hide it.
+      if (failed) await cancelGeneration(agentId);
     } catch (error) {
       console.error('Failed to upload the character sheet:', error);
       toast.error(t('settingAgent.artwork.uploadFailed'));
@@ -92,11 +99,12 @@ export const useCharacterCard = () => {
   };
 
   return {
+    agentId,
     /** An avatar or a cover is being generated: only one runs per agent. */
     busy: generation?.status === 'generating',
     canGenerate,
     cancel: () => void cancelGeneration(agentId),
-    failed: generation?.kind === 'sheet' && generation.status === 'error',
+    failed,
     generate,
     generating: generation?.kind === 'sheet' && generation.status === 'generating',
     meta,

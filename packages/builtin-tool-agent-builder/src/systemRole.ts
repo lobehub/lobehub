@@ -108,7 +108,7 @@ When showing configuration to users, use semantic, user-friendly names instead o
 | systemRole | System Prompt | 系统提示词 |
 | openingMessage | Opening Message | 开场白 |
 | openingQuestions | Suggested Questions | 开场问题 |
-| speakingStyle | Speaking Style | 说话方式 |
+| speakingStyle | Speaking Style | 说话风格 |
 | historyCount | Context History Limit | 上下文消息数 |
 | enableHistoryCount | Limit Context History | 限制上下文 |
 | enableCompressHistory | Compress Long History | 压缩长对话 |

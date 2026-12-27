@@ -490,6 +490,19 @@ describe('generateAgentCharacterCard', () => {
     expect(profile).not.toHaveProperty('mbti');
   });
 
+  it('does not start the drawing when it was cancelled while the text was being saved', async () => {
+    useAgentStore.setState({
+      updateAgentMetaById: vi.fn(async () => {
+        await useAgentStore.getState().cancelAgentArtworkGeneration('agent-a');
+      }),
+    });
+
+    await useAgentStore.getState().generateAgentCharacterCard(request);
+
+    expect(imageService.createImage).not.toHaveBeenCalled();
+    expect(useAgentStore.getState().agentArtworkGenerationMap).toEqual({});
+  });
+
   it('keeps the written text when the drawing fails, so a retry only draws', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.mocked(imageService.createImage).mockRejectedValueOnce(new Error('No quota'));

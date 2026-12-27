@@ -638,7 +638,7 @@ describe('permission tab', () => {
   });
 });
 
-describe('opening and graph tabs', () => {
+describe('character card, opening and graph tabs', () => {
   const base = {
     labels,
     mailSupported: false,

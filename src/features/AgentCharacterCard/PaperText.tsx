@@ -2,7 +2,7 @@
 
 import type { StyleXStyles } from '@stylexjs/stylex';
 import * as stylex from '@stylexjs/stylex';
-import { memo, useEffect, useState } from 'react';
+import { memo, useRef, useState } from 'react';
 
 import { sx } from '@/styles/sx';
 
@@ -46,8 +46,8 @@ const styles = stylex.create({
     outlineWidth: '1px',
     outlineColor: {
       'default': 'transparent',
-      ':focus-within': 'rgb(34 38 42 / 45%)',
-      ':hover': 'rgb(34 38 42 / 18%)',
+      ':focus-within': paper.outlineFocus,
+      ':hover': paper.outlineHover,
     },
   },
   static: { overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' },
@@ -66,29 +66,32 @@ interface PaperTextProps {
 /** Text printed on the card and edited where it stands; saved when the field is left. */
 export const PaperText = memo<PaperTextProps>(
   ({ label, maxLength, onSave, placeholder, readOnly, value = '', xstyle }) => {
-    // Only while editing or after a failed save: otherwise the saved value shows as it changes.
+    // While editing, and until the server has it: `value` changes at once and goes back when the
+    // save fails, so matching it does not mean the text is safe.
     const [draft, setDraft] = useState<string>();
+    const sending = useRef<string>(undefined);
     const text = draft ?? value;
-
-    useEffect(() => {
-      setDraft((current) => (current === value ? undefined : current));
-    }, [value]);
 
     if (readOnly) return value ? <div {...sx(styles.static, xstyle)}>{value}</div> : null;
 
     const save = async () => {
       if (draft === undefined) return;
       const next = draft.trim();
+      // Already on its way: `value` matches, and the answer decides what happens to the draft.
+      if (next === sending.current) return;
       if (next === value) {
         setDraft(undefined);
         return;
       }
       setDraft(next);
+      sending.current = next;
       try {
         await onSave(next);
         setDraft((current) => (current === next ? undefined : current));
       } catch {
         // The store has reported it; the text stays, and leaving the field again sends it again.
+      } finally {
+        if (sending.current === next) sending.current = undefined;
       }
     };
 
