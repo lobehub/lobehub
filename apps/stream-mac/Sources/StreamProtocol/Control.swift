@@ -18,6 +18,8 @@ public enum ControlMessage: Equatable, Sendable {
     public var unattendedCredential: String?
     public var viewerName: String
     public var viewport: Viewport?
+    /// The viewer can stream several windows at once (Windowing.swift).
+    public var windows: Bool?
   }
   public struct Select: Codable, Equatable, Sendable { public var source: StreamSource }
   public struct Audio: Codable, Equatable, Sendable {
@@ -41,6 +43,8 @@ public enum ControlMessage: Equatable, Sendable {
     public var scale: Bool?
     public var simulators: [SimulatorEntry]
     public var simulatorsUnavailableReason: String?
+    /// The publisher can stream several windows at once; absent from publishers that predate it.
+    public var windows: Bool?
     public init(display: Display, simulators: [SimulatorEntry], simulatorsUnavailableReason: String? = nil,
                 quality: Bool? = true, scale: Bool? = true) {
       self.display = display; self.simulators = simulators
@@ -135,6 +139,19 @@ public enum ControlMessage: Equatable, Sendable {
   case cursor(Cursor)
   case unlockResult(UnlockResult)
   case error(ErrorMessage)
+  case openWindow(WindowRef)
+  case closeWindow(WindowRef)
+  case focusWindow(WindowRef)
+  case resizeWindow(ResizeWindow)
+  case windowAction(WindowAction)
+  case launchApp(AppRef)
+  case quitApp(AppRef)
+  case appIcon(AppRef)
+  case appIconData(AppIconData)
+  case windowStream(WindowStream)
+  case windowOpened(WindowOpened)
+  case windowClosed(WindowRef)
+  case windowFrame(WindowFrameChanged)
 }
 
 extension ControlMessage: Codable {
@@ -166,6 +183,19 @@ extension ControlMessage: Codable {
     case "cursor": self = .cursor(try .init(from: decoder))
     case "unlock-result": self = .unlockResult(try .init(from: decoder))
     case "error": self = .error(try .init(from: decoder))
+    case "open-window": self = .openWindow(try .init(from: decoder))
+    case "close-window": self = .closeWindow(try .init(from: decoder))
+    case "focus-window": self = .focusWindow(try .init(from: decoder))
+    case "resize-window": self = .resizeWindow(try .init(from: decoder))
+    case "window-action": self = .windowAction(try .init(from: decoder))
+    case "launch-app": self = .launchApp(try .init(from: decoder))
+    case "quit-app": self = .quitApp(try .init(from: decoder))
+    case "app-icon": self = .appIcon(try .init(from: decoder))
+    case "app-icon-data": self = .appIconData(try .init(from: decoder))
+    case "window-stream": self = .windowStream(try .init(from: decoder))
+    case "window-opened": self = .windowOpened(try .init(from: decoder))
+    case "window-closed": self = .windowClosed(try .init(from: decoder))
+    case "window-frame": self = .windowFrame(try .init(from: decoder))
     default:
       throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "unknown control type \(type)"))
     }
@@ -198,6 +228,19 @@ extension ControlMessage: Codable {
     case .cursor: "cursor"
     case .unlockResult: "unlock-result"
     case .error: "error"
+    case .openWindow: "open-window"
+    case .closeWindow: "close-window"
+    case .focusWindow: "focus-window"
+    case .resizeWindow: "resize-window"
+    case .windowAction: "window-action"
+    case .launchApp: "launch-app"
+    case .quitApp: "quit-app"
+    case .appIcon: "app-icon"
+    case .appIconData: "app-icon-data"
+    case .windowStream: "window-stream"
+    case .windowOpened: "window-opened"
+    case .windowClosed: "window-closed"
+    case .windowFrame: "window-frame"
     }
   }
 
@@ -226,6 +269,14 @@ extension ControlMessage: Codable {
     case let .cursor(p): p
     case let .unlockResult(p): p
     case let .error(p): p
+    case let .openWindow(p), let .closeWindow(p), let .focusWindow(p), let .windowClosed(p): p
+    case let .resizeWindow(p): p
+    case let .windowAction(p): p
+    case let .launchApp(p), let .quitApp(p), let .appIcon(p): p
+    case let .appIconData(p): p
+    case let .windowStream(p): p
+    case let .windowOpened(p): p
+    case let .windowFrame(p): p
     }
   }
 
@@ -238,7 +289,8 @@ extension ControlMessage: Codable {
 
 extension ControlMessage: Validated {
   var isValid: Bool {
-    switch self {
+    if let windowing = windowingIsValid { return windowing }
+    return switch self {
     case let .dropHover(p): isUnit(p.x) && isUnit(p.y)
     case let .dropTarget(p): (p.app?.within(256) ?? true) && (p.rect?.isValid ?? true)
     case let .hello(p):
@@ -260,6 +312,7 @@ extension ControlMessage: Validated {
       p.height > 0 && p.height <= 512 && (0...512).contains(p.hotX) && (0...512).contains(p.hotY)
         && p.id.within(64, atLeast: 1) && (p.png?.within(262_144) ?? true)
         && p.sourceWidth > 0 && p.sourceWidth <= 65_536 && p.width > 0 && p.width <= 512
+    default: true
     }
   }
 }

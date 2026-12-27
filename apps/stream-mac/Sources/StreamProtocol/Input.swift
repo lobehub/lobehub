@@ -19,27 +19,36 @@ public enum InputMessage: Equatable, Sendable {
     public var phase: PressPhase
     public var s: Int
     public var x, y: Double
-    public init(button: Button, phase: PressPhase, x: Double, y: Double, s: Int = 0) {
-      self.button = button; self.phase = phase; self.x = x; self.y = y; self.s = s
+    /// The streamed window the picture coordinates belong to; absent: the selected source.
+    public var windowId: Int?
+    public init(button: Button, phase: PressPhase, x: Double, y: Double, s: Int = 0, windowId: Int? = nil) {
+      self.button = button; self.phase = phase; self.x = x; self.y = y; self.s = s; self.windowId = windowId
     }
   }
   public struct MouseMove: Codable, Equatable, Sendable {
     public var s: Int
     public var x, y: Double
-    public init(x: Double, y: Double, s: Int = 0) { self.x = x; self.y = y; self.s = s }
+    public var windowId: Int?
+    public init(x: Double, y: Double, s: Int = 0, windowId: Int? = nil) { self.x = x; self.y = y; self.s = s; self.windowId = windowId }
   }
   public struct Wheel: Codable, Equatable, Sendable {
     public var dx, dy: Double
     public var s: Int
     public var x, y: Double
-    public init(dx: Double, dy: Double, x: Double, y: Double, s: Int = 0) { self.dx = dx; self.dy = dy; self.x = x; self.y = y; self.s = s }
+    public var windowId: Int?
+    public init(dx: Double, dy: Double, x: Double, y: Double, s: Int = 0, windowId: Int? = nil) {
+      self.dx = dx; self.dy = dy; self.x = x; self.y = y; self.s = s; self.windowId = windowId
+    }
   }
   public struct Key: Codable, Equatable, Sendable {
     /// `KeyboardEvent.code`: the physical key.
     public var code: String
     public var phase: PressPhase
     public var s: Int
-    public init(code: String, phase: PressPhase, s: Int = 0) { self.code = code; self.phase = phase; self.s = s }
+    public var windowId: Int?
+    public init(code: String, phase: PressPhase, s: Int = 0, windowId: Int? = nil) {
+      self.code = code; self.phase = phase; self.s = s; self.windowId = windowId
+    }
   }
   public struct DeviceButton: Codable, Equatable, Sendable {
     public enum Name: String, Codable, Sendable { case appSwitch, back, home, lock, siri, volumeDown, volumeUp }
@@ -87,14 +96,16 @@ extension InputMessage: Codable {
   }
 }
 
+private func validWindow(_ id: Int?) -> Bool { id.map { $0 > 0 && $0 <= Int(UInt32.max) } ?? true }
+
 extension InputMessage: Validated {
   var isValid: Bool {
     switch self {
     case let .touch(p): (1...2).contains(p.points.count) && p.points.allSatisfy { isUnit($0.x) && isUnit($0.y) }
-    case let .mouse(p): isUnit(p.x) && isUnit(p.y)
-    case let .mouseMove(p): isUnit(p.x) && isUnit(p.y)
-    case let .wheel(p): p.dx.isFinite && p.dy.isFinite && isUnit(p.x) && isUnit(p.y)
-    case let .key(p): p.code.within(32)
+    case let .mouse(p): isUnit(p.x) && isUnit(p.y) && validWindow(p.windowId)
+    case let .mouseMove(p): isUnit(p.x) && isUnit(p.y) && validWindow(p.windowId)
+    case let .wheel(p): p.dx.isFinite && p.dy.isFinite && isUnit(p.x) && isUnit(p.y) && validWindow(p.windowId)
+    case let .key(p): p.code.within(32) && validWindow(p.windowId)
     case .button: true
     }
   }

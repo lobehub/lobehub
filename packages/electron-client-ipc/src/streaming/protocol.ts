@@ -39,12 +39,60 @@ export type StreamAndroidEntry = z.infer<typeof androidEntry>;
 
 const windowEntry = z.object({
   app: z.string().max(200),
+  /** The app's bundle id, which names its proxy app on a native viewer; absent from older publishers. */
+  bundleId: z.string().max(255).optional(),
   id: z.number().int().positive(),
   title: z.string().max(500),
 });
 export type StreamWindowEntry = z.infer<typeof windowEntry>;
 
 const points = z.number().finite().min(0).max(8192);
+
+// Multi-window streaming: a viewer that says `windows: true` in hello may stream several windows at
+// once, each on its own SSRC of the one video track. Ids are CGWindowIDs.
+const windowId = z.number().int().positive().max(0xff_ff_ff_ff);
+const bundleId = z.string().min(1).max(255);
+const screenPoints = z.number().finite().min(-65_536).max(65_536);
+const windowSize = z.number().finite().positive().max(65_536);
+/** A window's frame in the publisher's global screen points, y down. */
+const windowFrame = z.object({
+  height: windowSize,
+  width: windowSize,
+  x: screenPoints,
+  y: screenPoints,
+});
+export type StreamWindowFrame = z.infer<typeof windowFrame>;
+
+const windowingSchemas = [
+  // viewer → publisher: stream this window too (answered with `window-stream`), stop streaming it,
+  // bring it to the front, give it this size, press one of its title bar buttons.
+  z.object({ type: z.literal('open-window'), windowId }),
+  z.object({ type: z.literal('close-window'), windowId }),
+  z.object({ type: z.literal('focus-window'), windowId }),
+  z.object({ height: windowSize, type: z.literal('resize-window'), width: windowSize, windowId }),
+  z.object({
+    action: z.enum(['close', 'minimize', 'zoom']),
+    type: z.literal('window-action'),
+    windowId,
+  }),
+  // viewer → publisher: start or quit an app, ask for its icon.
+  z.object({ bundleId, type: z.literal('launch-app') }),
+  z.object({ bundleId, type: z.literal('quit-app') }),
+  z.object({ bundleId, type: z.literal('app-icon') }),
+  // publisher → viewer
+  z.object({ bundleId, png: z.string().max(524_288), type: z.literal('app-icon-data') }),
+  z.object({
+    codec: z.enum(['h264', 'hevc']),
+    height: z.number().int().positive(),
+    ssrc: z.number().int().min(0).max(0xff_ff_ff_ff),
+    type: z.literal('window-stream'),
+    width: z.number().int().positive(),
+    windowId,
+  }),
+  z.object({ frame: windowFrame, type: z.literal('window-opened'), window: windowEntry }),
+  z.object({ type: z.literal('window-closed'), windowId }),
+  z.object({ frame: windowFrame, type: z.literal('window-frame'), windowId }),
+] as const;
 
 const deviceScreenSchema = z.object({
   height: points.positive(),
@@ -123,6 +171,8 @@ const controlSchema = z.discriminatedUnion('type', [
     type: z.literal('hello'),
     unattendedCredential: z.string().max(128).optional(),
     viewerName: z.string().max(200),
+    /** The viewer can stream several windows at once. */
+    windows: z.boolean().optional(),
     /** The viewer's screen in pixels: the main display is never captured larger than this. */
     viewport: z
       .object({
@@ -159,6 +209,8 @@ const controlSchema = z.discriminatedUnion('type', [
     simulators: z.array(simulatorEntry),
     simulatorsUnavailableReason: z.string().optional(),
     type: z.literal('sources'),
+    /** The publisher can stream several windows at once; absent from publishers that predate it. */
+    windows: z.boolean().optional(),
   }),
   z.object({
     codec: z.enum(['h264', 'hevc']),
@@ -199,6 +251,7 @@ const controlSchema = z.discriminatedUnion('type', [
     type: z.literal('unlock-result'),
   }),
   z.object({ code: z.string(), message: z.string(), type: z.literal('error') }),
+  ...windowingSchemas,
 ]);
 export type ControlMessage = z.infer<typeof controlSchema>;
 
@@ -215,15 +268,24 @@ const inputSchema = z.discriminatedUnion('t', [
     phase: pressPhase,
     s: z.number().int(),
     t: z.literal('mouse'),
+    /** The streamed window the coordinates belong to; absent: the selected source. */
+    windowId: windowId.optional(),
     x: unit,
     y: unit,
   }),
-  z.object({ s: z.number().int(), t: z.literal('mouse-move'), x: unit, y: unit }),
+  z.object({
+    s: z.number().int(),
+    t: z.literal('mouse-move'),
+    windowId: windowId.optional(),
+    x: unit,
+    y: unit,
+  }),
   z.object({
     dx: z.number().finite(),
     dy: z.number().finite(),
     s: z.number().int(),
     t: z.literal('wheel'),
+    windowId: windowId.optional(),
     x: unit,
     y: unit,
   }),
@@ -233,6 +295,7 @@ const inputSchema = z.discriminatedUnion('t', [
     phase: pressPhase,
     s: z.number().int(),
     t: z.literal('key'),
+    windowId: windowId.optional(),
   }),
   z.object({
     // `back` and `appSwitch` exist on Android only; a Simulator ignores them.
