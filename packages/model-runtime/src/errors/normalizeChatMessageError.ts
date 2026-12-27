@@ -190,20 +190,18 @@ const classifyForbidden = (formatted: ChatMessageError): ChatMessageError | unde
 };
 
 /**
- * On the platform's own provider the upstream account and its limits belong to LobeHub, so an
- * exhausted balance or a rate limit there is ours to fix. The adapters assign these types from
- * the upstream reply without knowing whose key it was. A user's own LobeHub allowance has
- * separate codes (`FreePlanLimit`, `SubscriptionPlanLimit`, …) and stays on the user.
+ * On the platform's own provider the exhausted upstream account belongs to LobeHub, so the user
+ * cannot fix it: file it with the provider like any other failure of that channel. The adapters
+ * assign the type from the upstream reply without knowing whose key it was. A user's own LobeHub
+ * allowance has separate codes (`FreePlanLimit`, `SubscriptionPlanLimit`, …) and stays on the user.
  */
-const platformLimitOverride = (
+const platformQuotaOverride = (
   code: string,
   provider: string | undefined,
-): Partial<ChatMessageError> | undefined => {
-  if (provider !== ModelProvider.LobeHub) return undefined;
-  if (code === AgentRuntimeErrorType.InsufficientQuota)
-    return { attribution: 'harness', countAsFailure: true, severity: 'error' };
-  if (code === AgentRuntimeErrorType.RateLimitExceeded) return { attribution: 'harness' };
-};
+): Partial<ChatMessageError> | undefined =>
+  provider === ModelProvider.LobeHub && code === AgentRuntimeErrorType.InsufficientQuota
+    ? { attribution: 'provider', countAsFailure: true, severity: 'error' }
+    : undefined;
 
 const enrichWithSpec = (formatted: ChatMessageError): ChatMessageError => {
   // Generic `ProviderBizError` is re-derived from the message / HTTP status into
@@ -240,7 +238,7 @@ const enrichWithSpec = (formatted: ChatMessageError): ChatMessageError => {
     numericId: spec.numericId,
     retryable: spec.retryable,
     severity: spec.severity,
-    ...platformLimitOverride(spec.code, provider),
+    ...platformQuotaOverride(spec.code, provider),
     type,
   };
 };

@@ -58,31 +58,29 @@ describe('normalizeChatMessageError', () => {
     it.each([
       { code: 'insufficient_quota', message: 'You exceeded your current quota' },
       { message: 'Your prepayment credits are depleted.' },
-    ])('files an exhausted upstream account under us, not the user: $message', (error) => {
-      const ours = viaAdapter('lobehub', error);
-      expect(ours).toMatchObject({
-        attribution: 'harness',
-        countAsFailure: true,
-        type: 'InsufficientQuota',
-      });
-      expect(normalizeChatMessageError(ours)).toMatchObject({
-        attribution: 'harness',
-        countAsFailure: true,
-      });
-      expect(viaAdapter('openai', error)).toMatchObject({
-        attribution: 'user',
-        countAsFailure: false,
-        type: 'InsufficientQuota',
-      });
-    });
+    ])(
+      'files an exhausted upstream account under the provider, not the user: $message',
+      (error) => {
+        const ours = viaAdapter('lobehub', error);
+        expect(ours).toMatchObject({
+          attribution: 'provider',
+          countAsFailure: true,
+          type: 'InsufficientQuota',
+        });
+        expect(normalizeChatMessageError(ours)).toMatchObject({
+          attribution: 'provider',
+          countAsFailure: true,
+        });
+        expect(viaAdapter('openai', error)).toMatchObject({
+          attribution: 'user',
+          countAsFailure: false,
+          type: 'InsufficientQuota',
+        });
+      },
+    );
 
-    it('files an upstream rate limit under us', () => {
-      const error = { message: 'Too many requests, slow down' };
-      expect(viaAdapter('lobehub', error)).toMatchObject({
-        attribution: 'harness',
-        type: 'RateLimitExceeded',
-      });
-      expect(viaAdapter('openai', error)).toMatchObject({
+    it.each(['lobehub', 'openai'])('files an upstream rate limit under the provider: %s', (id) => {
+      expect(viaAdapter(id, { message: 'Too many requests, slow down' })).toMatchObject({
         attribution: 'provider',
         type: 'RateLimitExceeded',
       });
