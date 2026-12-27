@@ -54,6 +54,11 @@ import {
 } from './_helpers/shareVisitorTargetGuard';
 import { readTopicPreviews, topicPreviewsInputSchema } from './_helpers/topicPreviews';
 import { basicContextSchema } from './_schema/context';
+import {
+  clientMetadataSchema,
+  heterogeneousToolStateSnapshotSchema,
+  messageBatchOperationSchema,
+} from './_schema/messageMutation';
 
 const { logTiming, runTimedStage } = createTimingHelpers('lobe-server:chat:lobehub:timing');
 
@@ -111,34 +116,6 @@ const messageAnalyticsSchema = z.object({
   startDate: z.string().optional(),
   topicId: z.string().optional(),
 });
-
-const heterogeneousToolStateSnapshotSchema = z.object({
-  operationId: z.string().min(1),
-  snapshotSeq: z.number().int().positive(),
-});
-
-const messageBatchOperationSchema = z.discriminatedUnion('type', [
-  z.object({
-    message: CreateNewMessageParamsSchema,
-    type: z.literal('createMessage'),
-  }),
-  z.object({
-    id: z.string(),
-    type: z.literal('updateMessage'),
-    value: UpdateMessageParamsSchema,
-  }),
-  z.object({
-    id: z.string(),
-    type: z.literal('updateToolMessage'),
-    value: z.object({
-      content: z.string().optional(),
-      heterogeneousToolState: heterogeneousToolStateSnapshotSchema.optional(),
-      metadata: z.object({}).passthrough().optional(),
-      pluginError: z.any().optional(),
-      pluginState: z.record(z.string(), z.any()).optional(),
-    }),
-  }),
-]);
 
 export const messageRouter = router({
   assertToolDispatch: messageProcedure
@@ -1160,7 +1137,7 @@ export const messageRouter = router({
           value: z.object({
             content: z.string().optional(),
             heterogeneousToolState: heterogeneousToolStateSnapshotSchema.optional(),
-            metadata: z.object({}).passthrough().optional(),
+            metadata: clientMetadataSchema.optional(),
             pluginError: z.any().optional(),
             pluginState: z.object({}).passthrough().optional(),
           }),
