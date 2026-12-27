@@ -3,11 +3,11 @@
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
-import AgentSpeaking from '@/features/AgentSetting/AgentSpeaking';
+import AgentCharacterCard from '@/features/AgentCharacterCard';
 import AgentSettingsPage from '@/features/AgentSettingsPage';
 import ResourceConfigAccessGate from '@/features/ResourcePermission/ResourceConfigAccessGate';
 
-const AgentSpeakingPage = () => {
+const AgentCharacterPage = () => {
   const { t } = useTranslation('setting');
   const { aid } = useParams<{ aid: string }>();
 
@@ -17,11 +17,11 @@ const AgentSpeakingPage = () => {
       resourceId={aid}
       resourceType="agent"
     >
-      <AgentSettingsPage title={t('settingAgent.speakingStyle.label')}>
-        <AgentSpeaking />
+      <AgentSettingsPage bleed title={t('agentTab.character')}>
+        <AgentCharacterCard />
       </AgentSettingsPage>
     </ResourceConfigAccessGate>
   );
 };
 
-export default AgentSpeakingPage;
+export default AgentCharacterPage;

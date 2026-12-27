@@ -211,6 +211,36 @@ describe('compressContext executor', () => {
     );
   });
 
+  it.each([
+    ['completed', 'summary', 'compression_complete'],
+    ['failed', '', 'compression_error'],
+  ])('records how long a %s compression held the run', async (_label, content, type) => {
+    vi.useFakeTimers({ now: 0 });
+    try {
+      const history = [{ content: 'keep me', id: 'history', role: 'user' }];
+      messagesQuery.mockResolvedValue(history);
+      compressionCreateGroup.mockResolvedValue({
+        messageGroupId: 'group-123',
+        messagesToSummarize: history,
+      });
+      llmStream.mockImplementation(async () => {
+        vi.setSystemTime(88_000);
+        return { content };
+      });
+      const state = createState({
+        messages: history,
+        usage: { ...createUsage(), compression: { count: 1, totalTimeMs: 2000 } },
+      });
+
+      const result = await compressContext(host)(createInstruction(state.messages), state);
+
+      expect(result.events).toEqual([expect.objectContaining({ durationMs: 88_000, type })]);
+      expect(result.newState.usage.compression).toEqual({ count: 2, totalTimeMs: 90_000 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('compresses db messages and preserves a trailing user follow-up outside the group', async () => {
     const preservedMessage = {
       content: 'continue with this exact instruction',
@@ -311,6 +341,7 @@ describe('compressContext executor', () => {
     expect((result.nextContext?.payload as any).compressedMessages).toBeUndefined();
     expect((result.nextContext?.payload as any).parentMessageId).toBeUndefined();
     expect(result.events).toContainEqual({
+      durationMs: expect.any(Number),
       groupId: 'group-123',
       model: 'gpt-4',
       parentMessageId: undefined,

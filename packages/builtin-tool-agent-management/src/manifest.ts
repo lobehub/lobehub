@@ -3,7 +3,7 @@ import { type BuiltinToolManifest, SPEAKING_STYLE_MAX_LENGTH } from '@lobechat/t
 import { systemPrompt } from './systemRole';
 import { AgentManagementApiName, AgentManagementIdentifier } from './types';
 
-const SPEAKING_STYLE_DESCRIPTION = `How the agent talks: tone, wording, catchphrases, e.g. "Dry humour, short sentences". Only the style, not duties or rules. The agent's replies and the short line that opens a reply in a group chat both follow it. At most ${SPEAKING_STYLE_MAX_LENGTH} characters; an empty string removes it.`;
+const SPEAKING_STYLE_DESCRIPTION = `How the agent talks. Two parts work best: how it types (length, punctuation, spacing, the few filler words it uses and when), then three to five short lines it would really send in a chat, typed that way. Lines shape the voice far more than adjectives do. Only the style, not duties, looks or rules. The agent's replies and the short line that opens a reply in a group chat both follow it. At most ${SPEAKING_STYLE_MAX_LENGTH} characters; an empty string removes it.`;
 
 // An agent has two identity fields. Described as "display name", `title` took
 // the name whenever a user renamed an agent, and its role was lost.

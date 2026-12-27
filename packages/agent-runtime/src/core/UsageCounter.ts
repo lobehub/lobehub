@@ -196,6 +196,20 @@ export class UsageCounter {
   }
 
   /**
+   * Count one context compression and the time it held the run. Its summary
+   * request goes through `accumulateLLM` as well; this only tracks the time,
+   * which no assistant message records.
+   */
+  static accumulateCompression(usage: Usage | undefined, durationMs: number): Usage {
+    const newUsage = usage ? structuredClone(usage) : this.createDefaultUsage();
+    newUsage.compression = {
+      count: (newUsage.compression?.count ?? 0) + 1,
+      totalTimeMs: (newUsage.compression?.totalTimeMs ?? 0) + durationMs,
+    };
+    return newUsage;
+  }
+
+  /**
    * Accumulate tool usage and cost
    * @param params - Accumulation parameters
    * @param params.usage - Current usage statistics (optional, will be created if not provided)

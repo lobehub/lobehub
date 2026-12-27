@@ -283,6 +283,7 @@
   "metaCard.pr.merged": "已合并",
   "metaCard.pr.open": "开放中",
   "newTopic": "新话题",
+  "openAgent": "打开 {{name}}",
   "pinned": "已置顶",
   "projectStatus.failed_one": "{{count}} 个错误话题",
   "projectStatus.failed_other": "{{count}} 个错误话题",

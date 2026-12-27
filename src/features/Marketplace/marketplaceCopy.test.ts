@@ -60,19 +60,16 @@ describe('Marketplace page copy', () => {
     }
   });
 
-  it('names the Marketplace as the place an agent is published before social sharing', () => {
-    const hint = (locale: string) => readNs(locale, 'chat')['shareModal.social.agent.disabledHint'];
+  it('names the Marketplace as the place an agent is published to', () => {
+    const publish = (locale: string) => readNs(locale, 'setting')['marketSubmission.title'];
 
     // The entry carries the same name as Lobot's Market.
     expect(readNs('en-US', 'common')['tab.marketplace']).toBe('Marketplace');
     expect(readNs('zh-CN', 'common')['tab.marketplace']).toBe('市场');
-    expect(hint('en-US')).toContain('Marketplace');
-    expect(hint('zh-CN')).toContain('市场');
-    for (const locale of locales) {
-      const value = hint(locale);
-      // 社群 alone is the old "Community" name; 社群媒體 is social media, which the hint names.
-      if (value) expect(value, locale).not.toMatch(/Community|社区|社群(?!媒體)/);
-    }
+    expect(publish('en-US')).toContain('Marketplace');
+    expect(publish('zh-CN')).toContain('市场');
+    for (const locale of locales)
+      expect(publish(locale), locale).not.toMatch(/Community|社区|社群/);
   });
 
   it('uses plural collection names for the English Marketplace tabs', () => {

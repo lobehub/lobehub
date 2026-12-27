@@ -132,6 +132,7 @@ export class MarketSandboxProvider implements SandboxProvider {
 
       return {
         error: getToolAccessDeniedError(error, (error as Error).message) || {
+          ...readRequestFailure(error),
           message: (error as Error).message,
           name: (error as Error).name,
         },
@@ -214,6 +215,21 @@ export class MarketSandboxProvider implements SandboxProvider {
     }
   }
 }
+
+/** What a failed Market request reports beside its text: its HTTP status, and its own code. */
+const readRequestFailure = (error: unknown): { code?: string; status?: number } => {
+  const { cause, code, status } = error as {
+    cause?: { code?: unknown };
+    code?: unknown;
+    status?: unknown;
+  };
+  // A request that never got an answer carries its reason on the cause, e.g. `ECONNRESET`.
+  const reason = code ?? cause?.code;
+  return {
+    ...(typeof reason === 'string' && { code: reason }),
+    ...(typeof status === 'number' && { status }),
+  };
+};
 
 export const redactSandboxParams = (params: Record<string, unknown>) => {
   const hasCommand = typeof params.command === 'string';

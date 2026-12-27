@@ -194,6 +194,20 @@ describe('GatewayHttpClient', () => {
       });
     });
 
+    it("keeps the device's own execution time", async () => {
+      mockFetch({
+        json: vi.fn().mockResolvedValue({ content: 'ok', executionTimeMs: 42, success: true }),
+        ok: true,
+      });
+
+      const result = await client.executeToolCall(
+        { userId: 'user-1' },
+        { apiName: 'readFile', arguments: '{}', identifier: 'test' },
+      );
+
+      expect(result.deviceExecutionTime).toBe(42);
+    });
+
     it('surfaces the failure text when the device fails with empty content', async () => {
       // `typeof '' === 'string'` used to short-circuit the error fallback, so a
       // device api with no handler reached the model as an empty, successful-
