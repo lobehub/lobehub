@@ -63,7 +63,7 @@ export const openaiGpt63ChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-12-11',
     settings: {
-      extendParams: ['textVerbosity', 'preserveThinking'],
+      extendParams: ['textVerbosity'],
       reasoningEffort: { default: 'medium', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
       searchImpl: 'params',
     },

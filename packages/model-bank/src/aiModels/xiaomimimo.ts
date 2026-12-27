@@ -32,7 +32,7 @@ const xiaomimimoChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-09-22',
     settings: {
-      extendParams: ['enableReasoning', 'preserveThinking'],
+      extendParams: ['enableReasoning'],
       searchImpl: 'params',
     },
     type: 'chat',
@@ -67,7 +67,7 @@ const xiaomimimoChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-09-22',
     settings: {
-      extendParams: ['enableReasoning', 'preserveThinking'],
+      extendParams: ['enableReasoning'],
       searchImpl: 'params',
     },
     type: 'chat',
@@ -102,7 +102,7 @@ const xiaomimimoChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-09-22',
     settings: {
-      extendParams: ['enableReasoning', 'preserveThinking'],
+      extendParams: ['enableReasoning'],
       searchImpl: 'params',
     },
     type: 'chat',
@@ -133,7 +133,7 @@ const xiaomimimoChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-04-22',
     settings: {
-      extendParams: ['enableReasoning', 'preserveThinking'],
+      extendParams: ['enableReasoning'],
       searchImpl: 'params',
     },
     type: 'chat',
@@ -166,7 +166,7 @@ const xiaomimimoChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-04-22',
     settings: {
-      extendParams: ['enableReasoning', 'preserveThinking'],
+      extendParams: ['enableReasoning'],
       searchImpl: 'params',
     },
     type: 'chat',

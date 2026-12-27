@@ -1,9 +1,7 @@
-import { BRANDING_PROVIDER } from '@lobechat/business-const/branding';
 import {
   isDeepSeekThinkingEligibleModel,
   isDeepSeekV4FamilyModel,
 } from '@lobechat/model-runtime/providers/deepseek/modelId';
-import { isKimiAlwaysPreserveThinkingModel } from '@lobechat/model-runtime/providers/moonshot/modelId';
 import {
   applyModelExtendParams,
   resolveEffectiveReasoningChatConfig,
@@ -16,12 +14,16 @@ import {
   type AiModelReasoningConfig,
   type ExtendParamsType,
   pickReasoningConfig,
-  resolvePreserveThinkingSetting,
   resolveReasoningEffortLevel,
   resolveReasoningEffortSettings,
 } from 'model-bank';
 import { ModelProvider } from 'model-bank/modelProvider';
 
+import {
+  isPreserveThinkingAlwaysOn,
+  isPreserveThinkingConfigurable,
+  resolvePreserveThinkingSetting,
+} from './preserveThinking';
 import type {
   FrozenModelFacts,
   MediaCapabilities,
@@ -45,6 +47,9 @@ const attempt = async <T>(
     return undefined;
   }
 };
+
+const isNonEmptyRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length > 0;
 
 const matchesModel = (card: ModelCardFacts, model: string) =>
   card.id === model || card.deploymentName === model;
@@ -110,7 +115,20 @@ export const resolveModelExtendParamList = async (
     ),
   );
 
+  // A non-empty user abilities object replaces the card's abilities.
+  const abilities = isNonEmptyRecord(userModelRow?.abilities)
+    ? userModelRow.abilities
+    : modelCard?.abilities;
+
   return {
+    // Only the provider's own facts count: params and abilities of another provider's
+    // card say nothing about this upstream, and the settings show no switch for them.
+    canConfigurePreserveThinking: isPreserveThinkingConfigurable({
+      extendParams: userModelRow?.extendParams ?? modelCard?.extendParams,
+      model,
+      provider,
+      reasoning: abilities?.reasoning === true,
+    }),
     canonicalModelCard,
     modelCard,
     modelExtendParams,
@@ -159,15 +177,17 @@ const resolveModelChatConfig = async (
   request: ModelParamsRequest,
   providers: ModelParamsProviders,
   {
-    modelExtendParams,
+    canConfigurePreserveThinking,
     modelHasReasoningControls,
-  }: Pick<ResolvedModelExtendParamList, 'modelExtendParams' | 'modelHasReasoningControls'>,
+  }: Pick<
+    ResolvedModelExtendParamList,
+    'canConfigurePreserveThinking' | 'modelHasReasoningControls'
+  >,
 ): Promise<AiModelChatConfig | undefined> => {
-  const declaresPreserveThinking = !!modelExtendParams?.includes('preserveThinking');
   const pin = modelHasReasoningControls
     ? await resolveTopicReasoningPin(request, providers)
     : undefined;
-  const needsUserConfig = declaresPreserveThinking || (modelHasReasoningControls && !pin);
+  const needsUserConfig = canConfigurePreserveThinking || (modelHasReasoningControls && !pin);
   const userConfig = needsUserConfig
     ? await attempt('modelReasoningConfig', () =>
         providers.getModelReasoningConfig?.(request.model, request.provider),
@@ -175,7 +195,7 @@ const resolveModelChatConfig = async (
     : undefined;
   if (!pin) return userConfig;
 
-  const preserveThinking = declaresPreserveThinking ? userConfig?.preserveThinking : undefined;
+  const preserveThinking = canConfigurePreserveThinking ? userConfig?.preserveThinking : undefined;
   return {
     ...pickReasoningConfig(pin),
     ...(preserveThinking === undefined ? {} : { preserveThinking }),
@@ -196,15 +216,15 @@ export const readFrozenModelFacts = async (
 ): Promise<FrozenModelFacts> => {
   const { model, provider } = request;
   const {
+    canConfigurePreserveThinking,
     canonicalModelCard,
     modelCard,
-    modelExtendParams,
     modelHasReasoningControls,
     modelReasoningEffort,
     userModelRow,
   } = await resolveModelExtendParamList(request, providers);
   const reasoningConfig = await resolveModelChatConfig(request, providers, {
-    modelExtendParams,
+    canConfigurePreserveThinking,
     modelHasReasoningControls,
   });
 
@@ -284,9 +304,6 @@ export const createFrozenModelParamsProviders = (facts: FrozenModelFacts): Model
   };
 };
 
-const isNonEmptyRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length > 0;
-
 /**
  * Decide the model parameters of an LLM call from the agent's chat config,
  * the model's cards and the user's per-model settings. The rules — what a
@@ -302,6 +319,7 @@ export const resolveModelParams = async (
   const chatConfig: LobeAgentChatConfig | undefined = request.agent.chatConfig ?? undefined;
   const extendParamList = await resolveModelExtendParamList(request, providers);
   const {
+    canConfigurePreserveThinking,
     canonicalModelCard,
     modelCard,
     modelExtendParams,
@@ -323,24 +341,15 @@ export const resolveModelParams = async (
     undefined;
 
   const modelChatConfig = await resolveModelChatConfig(request, providers, {
-    modelExtendParams,
+    canConfigurePreserveThinking,
     modelHasReasoningControls,
   });
 
   const subAgentChatConfigOverride = request.agent.subAgentChatConfigOverride ?? undefined;
   const { preserveThinkingOverride } = request.agent;
-  // The default needs the provider's own declaration (user row or card). Params inherited
-  // from another provider's card say nothing about this upstream, and the settings page
-  // shows no switch for them.
-  const declaresPreserveThinking = !!(
-    userModelRow?.extendParams ?? modelCard?.extendParams
-  )?.includes('preserveThinking');
-  const savedPreserveThinking = modelChatConfig?.preserveThinking;
   const preserveThinkingConfigured =
     preserveThinkingOverride === undefined
-      ? declaresPreserveThinking
-        ? resolvePreserveThinkingSetting(savedPreserveThinking, provider)
-        : savedPreserveThinking
+      ? resolvePreserveThinkingSetting(modelChatConfig?.preserveThinking, provider)
       : (preserveThinkingOverride ?? undefined);
   // A model with an effort control always resolves, so its card default is sent
   // even when nothing else is configured.
@@ -353,12 +362,6 @@ export const resolveModelParams = async (
         })
       : undefined;
 
-  const modelSupportsPreserveThinkingFromCard =
-    Array.isArray(modelExtendParams) && modelExtendParams.includes('preserveThinking');
-  // Kimi K2.7+ Code has preserved thinking always active and cannot opt out.
-  const kimiForcesPreserveThinking =
-    (provider === 'moonshot' || provider === BRANDING_PROVIDER) &&
-    isKimiAlwaysPreserveThinkingModel(model);
   // DeepSeek V4 / reasoner thinking models MUST replay the real assistant
   // reasoning: their Anthropic-compatible API rejects an assistant tool-call
   // turn whose thinking block is missing, and a placeholder block makes the
@@ -372,23 +375,14 @@ export const resolveModelParams = async (
       'none';
   const deepseekForcesPreserveThinking =
     isDeepSeekThinkingEligibleModel(model) && !deepseekV4ThinkingDisabled;
-  // Meta always uses Responses with stateless encrypted reasoning replay; the
-  // opaque continuation state must survive history building and tool loops
-  // independently of the user's visible-thinking preference.
-  const metaForcesPreserveThinking = provider === ModelProvider.Meta;
-  const modelForcesPreserveThinking =
-    kimiForcesPreserveThinking || deepseekForcesPreserveThinking || metaForcesPreserveThinking;
-  const modelSupportsPreserveThinking =
-    modelForcesPreserveThinking || modelSupportsPreserveThinkingFromCard;
-
-  const shouldReplayAssistantReasoning =
-    (modelForcesPreserveThinking || preserveThinkingConfigured === true) &&
-    modelSupportsPreserveThinking;
-  const preserveThinkingForPayload = modelForcesPreserveThinking
-    ? true
-    : modelSupportsPreserveThinking && typeof preserveThinkingConfigured === 'boolean'
-      ? preserveThinkingConfigured
-      : undefined;
+  const chosenPreserveThinking = canConfigurePreserveThinking
+    ? preserveThinkingConfigured
+    : undefined;
+  const preserveThinkingForPayload =
+    deepseekForcesPreserveThinking || isPreserveThinkingAlwaysOn(model, provider)
+      ? true
+      : chosenPreserveThinking;
+  const shouldReplayAssistantReasoning = preserveThinkingForPayload === true;
 
   const resolvedModelExtendParams = effectiveChatConfig
     ? applyModelExtendParams({
@@ -396,7 +390,7 @@ export const resolveModelParams = async (
         extendParams: modelExtendParams as ExtendParamsType[] | undefined,
         imageResolutions: modelImageResolutions,
         model,
-        preserveThinking: preserveThinkingConfigured,
+        preserveThinking: chosenPreserveThinking,
         reasoningEffort: modelReasoningEffort,
       })
     : undefined;

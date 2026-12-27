@@ -35,7 +35,6 @@ const zhipuChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-11-23',
     settings: {
-      extendParams: ['preserveThinking'],
       reasoningEffort: { controlsThinking: true, default: 'max', levels: ['low', 'high', 'max'] },
       searchImpl: 'params',
     },
@@ -68,7 +67,6 @@ const zhipuChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-08-14',
     settings: {
-      extendParams: ['preserveThinking'],
       reasoningEffort: { controlsThinking: true, default: 'max', levels: ['low', 'high', 'max'] },
       searchImpl: 'params',
     },
@@ -137,7 +135,7 @@ const zhipuChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-06-17',
     settings: {
-      extendParams: ['enableReasoning', 'preserveThinking'],
+      extendParams: ['enableReasoning'],
       reasoningEffort: { default: 'max', levels: ['high', 'max'] },
       searchImpl: 'params',
     },
@@ -168,7 +166,7 @@ const zhipuChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-03-27',
     settings: {
-      extendParams: ['enableReasoning', 'preserveThinking'],
+      extendParams: ['enableReasoning'],
       searchImpl: 'params',
     },
     type: 'chat',
@@ -228,7 +226,7 @@ const zhipuChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-03-15',
     settings: {
-      extendParams: ['enableReasoning', 'preserveThinking'],
+      extendParams: ['enableReasoning'],
       searchImpl: 'params',
     },
     type: 'chat',
@@ -316,7 +314,7 @@ const zhipuChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-01-19',
     settings: {
-      extendParams: ['enableReasoning', 'preserveThinking'],
+      extendParams: ['enableReasoning'],
       searchImpl: 'params',
     },
     type: 'chat',
@@ -345,7 +343,7 @@ const zhipuChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-01-19',
     settings: {
-      extendParams: ['enableReasoning', 'preserveThinking'],
+      extendParams: ['enableReasoning'],
       searchImpl: 'params',
     },
     type: 'chat',

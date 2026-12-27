@@ -23,7 +23,12 @@ const PreserveThinkingField = memo<PreserveThinkingFieldProps>(
       aiModelSelectors.isModelPreserveThinkingEnabled(modelId, provider),
     );
 
-    return <Checkbox checked={value ?? saved} onChange={onChange} />;
+    // Until the saved choice arrives, `saved` is only the default.
+    const loaded = useAiInfraStore(
+      aiModelSelectors.isModelReasoningConfigLoaded(modelId, provider),
+    );
+
+    return <Checkbox checked={value ?? (loaded && saved)} disabled={!loaded} onChange={onChange} />;
   },
 );
 

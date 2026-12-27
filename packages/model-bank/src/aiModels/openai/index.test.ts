@@ -15,7 +15,7 @@ describe('openai chat model cards', () => {
       maxOutput: 128_000,
       releasedAt: '2026-10-26',
       settings: {
-        extendParams: ['textVerbosity', 'preserveThinking'],
+        extendParams: ['textVerbosity'],
         reasoningEffort: {
           default: 'medium',
           levels: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],

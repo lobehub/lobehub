@@ -173,7 +173,7 @@ const qwenChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-04-21',
     settings: {
-      extendParams: ['enableReasoning', 'reasoningBudgetToken', 'preserveThinking'],
+      extendParams: ['enableReasoning', 'reasoningBudgetToken'],
     },
     type: 'chat',
   },
@@ -1834,7 +1834,7 @@ const qwenChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-04-16',
     settings: {
-      extendParams: ['enableReasoning', 'reasoningBudgetToken', 'preserveThinking'],
+      extendParams: ['enableReasoning', 'reasoningBudgetToken'],
       searchImpl: 'params',
     },
     type: 'chat',

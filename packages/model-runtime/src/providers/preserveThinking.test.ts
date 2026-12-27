@@ -2,7 +2,6 @@
 import { LOBE_DEFAULT_MODEL_LIST } from 'model-bank';
 import { describe, expect, it, vi } from 'vitest';
 
-import { processMultiProviderModelList } from '../utils/modelParse';
 import {
   createSignatureChannelId,
   createSignatureScope,
@@ -13,10 +12,12 @@ import { LobeMinimaxCodingPlanAI } from './minimaxCodingPlan';
 import { LobeOpenAI } from './openai';
 import { isResponsesAPIModel } from './openai/modelId';
 import { LobeQwenAI } from './qwen';
+import { supportsPreserveThinkingParam } from './qwen/modelId';
 import { LobeSuperGrokAI } from './superGrok';
 import { LobeXAI } from './xai';
 import { LobeXiaomiMiMoAI } from './xiaomimimo';
 import { LobeZhipuAI } from './zhipu';
+import { supportsClearThinkingParam } from './zhipu/modelId';
 
 vi.mock('@lobechat/business-model-bank/model-config', () => ({
   loadModels: vi.fn().mockResolvedValue([]),
@@ -24,10 +25,10 @@ vi.mock('@lobechat/business-model-bank/model-config', () => ({
 
 const API_KEY = 'test-key';
 
-const declaringModels = (providerId: string) =>
+const thinkingModels = (providerId: string) =>
   LOBE_DEFAULT_MODEL_LIST.filter(
     (model) =>
-      model.providerId === providerId && model.settings?.extendParams?.includes('preserveThinking'),
+      model.providerId === providerId && model.type === 'chat' && model.abilities?.reasoning,
   ).map((model) => model.id);
 
 /** The second request of a tool call: the first step's reasoning is in the history. */
@@ -62,17 +63,17 @@ const captureRequest = async (Runtime: any, payload: any) => {
   return { chat: chat.mock.calls[0]?.[0] as any, responses: responses.mock.calls[0]?.[0] as any };
 };
 
-/**
- * A card that declares `preserveThinking` shows the user a switch, so the runtime behind
- * it must put the replayed reasoning on the wire for every such model.
- */
-describe('models that declare preserveThinking replay earlier reasoning', () => {
+/** Every thinking model shows the user a switch; these runtimes must honor it for each one. */
+describe('thinking models replay earlier reasoning', () => {
   describe.each([
     ['openai', LobeOpenAI, 'https://api.openai.com/v1'],
     ['xai', LobeXAI, 'https://api.x.ai/v1'],
     ['supergrok', LobeSuperGrokAI, 'https://api.x.ai/v1'],
   ])('%s sends the encrypted reasoning item', (providerId, Runtime, baseURL) => {
-    const models = declaringModels(providerId);
+    const models = thinkingModels(providerId).filter(
+      // Chat Completions has no field for OpenAI reasoning.
+      (id) => providerId !== 'openai' || isResponsesAPIModel(id),
+    );
 
     it('has models to check', () => expect(models.length).toBeGreaterThan(0));
 
@@ -114,19 +115,14 @@ describe('models that declare preserveThinking replay earlier reasoning', () => 
     });
   });
 
-  it('only offers the switch on OpenAI models that run on the Responses API', () => {
-    // Chat Completions has no field for OpenAI reasoning, so the switch would do nothing there.
-    expect(declaringModels('openai').filter((id) => !isResponsesAPIModel(id))).toEqual([]);
-  });
-
   describe.each([
-    ['qwen', LobeQwenAI, { preserve_thinking: true }],
-    ['zhipu', LobeZhipuAI, { thinking: { clear_thinking: false } }],
-    ['minimax', LobeMinimaxOpenAI, {}],
-    ['minimaxcodingplan', LobeMinimaxCodingPlanAI, {}],
-    ['xiaomimimo', LobeXiaomiMiMoAI, {}],
-  ])('%s sends the reasoning text', (providerId, Runtime, expected) => {
-    const models = declaringModels(providerId);
+    ['qwen', LobeQwenAI],
+    ['zhipu', LobeZhipuAI],
+    ['minimax', LobeMinimaxOpenAI],
+    ['minimaxcodingplan', LobeMinimaxCodingPlanAI],
+    ['xiaomimimo', LobeXiaomiMiMoAI],
+  ])('%s sends the reasoning text', (providerId, Runtime) => {
+    const models = thinkingModels(providerId);
 
     it('has models to check', () => expect(models.length).toBeGreaterThan(0));
 
@@ -140,22 +136,46 @@ describe('models that declare preserveThinking replay earlier reasoning', () => 
       expect(assistant.reasoning_content ?? assistant.reasoning_details?.[0]?.text).toBe(
         'I should check the weather',
       );
-      expect(chat).toMatchObject(expected);
+      expect(chat.preserve_thinking).toBe(
+        providerId === 'qwen' && supportsPreserveThinkingParam(model) ? true : undefined,
+      );
+      expect(chat.thinking?.clear_thinking).toBe(
+        providerId === 'zhipu' && supportsClearThinkingParam(model) ? false : undefined,
+      );
       expect(chat).not.toHaveProperty('preserveThinking');
     });
   });
 
-  it.each(['MiniMax-M4', 'mimo-v2.6-pro', 'qwen4-max'])(
-    'offers %s on LobeBase but not on gateways whose route drops the reasoning',
-    async (id) => {
-      const declares = async (provider: 'aihubmix' | 'lobebase' | 'newapi') => {
-        const [model] = await processMultiProviderModelList([{ id }], provider);
-        return !!model.settings?.extendParams?.includes('preserveThinking');
-      };
+  it.each([
+    ['qwen4-max', true],
+    ['qwen3.6-plus', true],
+    ['kimi-k2.6', true],
+    ['kimi-k3', true],
+    ['my-deployment', true],
+    ['qwen3.5-plus', false],
+    ['qwen3-max', false],
+    ['qwen-plus', false],
+    ['qwq-plus', false],
+    ['kimi-k2.5', false],
+    ['deepseek-v4-pro', false],
+    ['glm-5.2', false],
+    ['MiniMax-M2.5', false],
+  ])('DashScope takes preserve_thinking for %s: %s', (model, expected) => {
+    expect(supportsPreserveThinkingParam(model)).toBe(expected);
+  });
 
-      expect(await declares('lobebase')).toBe(true);
-      expect(await declares('newapi')).toBe(false);
-      expect(await declares('aihubmix')).toBe(false);
-    },
-  );
+  it.each([
+    ['glm-5.4', true],
+    ['glm-5-turbo', true],
+    ['glm-4.7-flashx', true],
+    ['accounts/fireworks/models/glm-5p2', true],
+    ['my-deployment', true],
+    ['glm-4.6', false],
+    ['glm-4.5-air', false],
+    ['glm-4.6v', false],
+    ['glm-5v-turbo', false],
+    ['glm-z1-air', false],
+  ])('Z.ai takes clear_thinking for %s: %s', (model, expected) => {
+    expect(supportsClearThinkingParam(model)).toBe(expected);
+  });
 });

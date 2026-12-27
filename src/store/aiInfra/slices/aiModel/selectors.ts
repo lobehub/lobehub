@@ -1,10 +1,13 @@
+import {
+  isPreserveThinkingConfigurable,
+  resolvePreserveThinkingSetting,
+} from '@lobechat/mecha/preserveThinking';
 import type { AiProviderModelListItem } from 'model-bank';
 import {
   AiModelSourceEnum,
   getChatCardImageResolutions,
   pickReasoningConfig,
   resolveChatImageResolutions,
-  resolvePreserveThinkingSetting,
   resolveReasoningEffortSettings,
 } from 'model-bank/aiModel';
 
@@ -178,8 +181,14 @@ const isModelHasReasoningMode = (id: string, provider: string) => (s: AIProvider
 const isModelHasReasoningControls = (id: string, provider: string) => (s: AIProviderStoreState) =>
   !!modelReasoningEffortSettings(id, provider)(s) || isModelHasReasoningMode(id, provider)(s);
 
+/** Whether the user can choose to send earlier reasoning back to the model. */
 const isModelHasPreserveThinking = (id: string, provider: string) => (s: AIProviderStoreState) =>
-  !!modelExtendParams(id, provider)(s)?.includes('preserveThinking');
+  isPreserveThinkingConfigurable({
+    extendParams: modelExtendParams(id, provider)(s),
+    model: id,
+    provider,
+    reasoning: isModelSupportReasoning(id, provider)(s),
+  });
 
 /**
  * Whether the user can save any chat setting on this model instance
@@ -306,6 +315,7 @@ export const aiModelSelectors = {
   isModelHasChatConfig,
   isModelHasExtendParams,
   isModelHasNonReasoningExtendParams,
+  isModelHasPreserveThinking,
   isModelHasReasoningControls,
   isModelHasReasoningMode,
   isModelPreserveThinkingEnabled,

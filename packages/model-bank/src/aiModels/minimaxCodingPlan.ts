@@ -23,7 +23,6 @@ const minimaxCodingPlanChatModels: AIChatModelCard[] = [
     releasedAt: '2026-12-03',
     settings: {
       disabledParams: ['temperature'],
-      extendParams: ['preserveThinking'],
       reasoningEffort: { default: 'max', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
     },
     type: 'chat',
@@ -48,7 +47,6 @@ const minimaxCodingPlanChatModels: AIChatModelCard[] = [
     releasedAt: '2026-10-19',
     settings: {
       disabledParams: ['temperature'],
-      extendParams: ['preserveThinking'],
       reasoningEffort: { default: 'max', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
     },
     type: 'chat',

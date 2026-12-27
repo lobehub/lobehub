@@ -388,19 +388,20 @@ describe('resolveModelParams', () => {
         },
       );
 
-      it('has no default when only another provider declares the param', async () => {
-        const params = (value?: boolean) =>
-          resolveModelParams(request({ provider: 'aggregator' }), saved(value));
-        expect((await params()).shouldReplayAssistantReasoning).toBe(false);
-        expect((await params()).preserveThinkingForPayload).toBeUndefined();
-        expect((await params(true)).shouldReplayAssistantReasoning).toBe(true);
+      it('has no default when only another provider lists the model', async () => {
+        const facts = await resolveModelParams(
+          request({ provider: 'aggregator' }),
+          saved(undefined),
+        );
+        expect(facts.shouldReplayAssistantReasoning).toBe(false);
+        expect(facts.preserveThinkingForPayload).toBeUndefined();
       });
 
-      it('defaults on for a custom model whose row declares the param', async () => {
+      it('defaults on for a custom thinking model', async () => {
         const facts = await resolveModelParams(
           request({ model: 'my-model' }),
           saved(undefined, {
-            getUserModelRow: async () => ({ extendParams: ['preserveThinking'] }),
+            getUserModelRow: async () => ({ abilities: { reasoning: true } }),
           }),
         );
         expect(facts.shouldReplayAssistantReasoning).toBe(true);
@@ -445,13 +446,59 @@ describe('resolveModelParams', () => {
         expect(facts.shouldReplayAssistantReasoning).toBe(true);
       });
 
-      it('is ignored for a model that does not declare the param', async () => {
+      it('is ignored for a model that does not think', async () => {
         const facts = await resolveModelParams(
           request(),
           saved(true, { listModelCards: () => cards }),
         );
         expect(facts.shouldReplayAssistantReasoning).toBe(false);
         expect(facts.preserveThinkingForPayload).toBeUndefined();
+      });
+
+      it('applies to a thinking model whose card declares nothing', async () => {
+        const thinkingCard = { ...cards[0], abilities: { reasoning: true } };
+        const facts = await resolveModelParams(
+          request(),
+          saved(true, { listModelCards: () => [thinkingCard] }),
+        );
+        expect(facts.shouldReplayAssistantReasoning).toBe(true);
+        expect(facts.resolvedExtendParams?.preserveThinking).toBe(true);
+
+        // The user's own abilities replace the card's.
+        const turnedOff = await resolveModelParams(
+          request(),
+          saved(true, {
+            getUserModelRow: async () => ({ abilities: { functionCall: true } }),
+            listModelCards: () => [thinkingCard],
+          }),
+        );
+        expect(turnedOff.shouldReplayAssistantReasoning).toBe(false);
+      });
+
+      it('is ignored when only another provider lists the model', async () => {
+        const facts = await resolveModelParams(
+          request({ provider: 'aggregator' }),
+          saved(true, {
+            listModelCards: () => [{ ...replayCard, abilities: { reasoning: true } }],
+          }),
+        );
+        expect(facts.shouldReplayAssistantReasoning).toBe(false);
+      });
+
+      it('applies to a custom model known only from the user row, frozen or live', async () => {
+        const custom = { model: 'my-model', provider: 'my-relay' };
+        const source = saved(true, {
+          getUserModelRow: async () => ({ abilities: { reasoning: true } }),
+        });
+        expect(
+          (await resolveModelParams(request(custom), source)).shouldReplayAssistantReasoning,
+        ).toBe(true);
+
+        const facts = await readFrozenModelFacts(request(custom), source);
+        const frozen = createFrozenModelParamsProviders(facts);
+        expect(
+          (await resolveModelParams(request(custom), frozen)).shouldReplayAssistantReasoning,
+        ).toBe(true);
       });
 
       it('reaches a topic that pinned its effort, and never comes from the pin', async () => {
