@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ChatCompletionTool, OpenAIChatMessage, UserMessageContentPart } from '../../types';
 import * as imageToBase64Module from '../../utils/imageToBase64';
+import { RemoteBinaryTooLargeError } from '../../utils/readBlobWithLimit';
 import { serializeScopedSignature, type SignatureScope } from '../../utils/signatureScope';
 import { isPublicExternalUrl, parseDataUri, validateExternalUrl } from '../../utils/uriParser';
 import {
@@ -188,6 +189,33 @@ describe('google contextBuilders', () => {
       });
 
       expect(imageToBase64Module.imageUrlToBase64).toHaveBeenCalledWith(imageUrl);
+    });
+
+    it.each([
+      ['image', { image_url: { url: 'http://example.com/a' }, type: 'image_url' }],
+      ['video', { video_url: { url: 'http://example.com/a' }, type: 'video_url' }],
+      ['audio', { audio_url: { url: 'http://example.com/a' }, type: 'audio_url' }],
+    ])('should replace %s that cannot be downloaded with text', async (kind, part) => {
+      vi.mocked(parseDataUri).mockReturnValueOnce({ base64: null, mimeType: null, type: 'url' });
+      vi.spyOn(imageToBase64Module, 'imageUrlToBase64').mockRejectedValueOnce(
+        new Error('Failed to download file: HTTP 404'),
+      );
+
+      expect(await buildGooglePart(part as UserMessageContentPart)).toEqual({
+        text: `[${kind} omitted: the ${kind} could not be downloaded]`,
+        thoughtSignature: GEMINI_MAGIC_THOUGHT_SIGNATURE,
+      });
+    });
+
+    it('should still report a file over the download limit', async () => {
+      vi.mocked(parseDataUri).mockReturnValueOnce({ base64: null, mimeType: null, type: 'url' });
+      vi.spyOn(imageToBase64Module, 'imageUrlToBase64').mockRejectedValueOnce(
+        new RemoteBinaryTooLargeError(10),
+      );
+
+      await expect(buildGooglePart(createImagePart('http://example.com/a'))).rejects.toThrow(
+        RemoteBinaryTooLargeError,
+      );
     });
 
     it('should use fileData for external URL images on gemini-3+', async () => {
