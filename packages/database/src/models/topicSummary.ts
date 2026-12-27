@@ -23,6 +23,7 @@ import {
 
 import { messages, topics, userSettings } from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import { HIDDEN_SYSTEM_TOPIC_TRIGGERS } from '../utils/searchableMessage';
 import { notShareVisitorTopic } from '../utils/shareVisitor';
 import { notTrashed } from '../utils/softDelete';
 import { CHANNEL_TOPIC_TRIGGER } from '../utils/topicVisibility';
@@ -72,6 +73,9 @@ export const toTimestamptz = (iso: string) => sql<Date>`${iso}::timestamptz`;
 // never touched the setting are opted in; only an explicit `enabled: false` opts out.
 const isTopicAutoSummaryEnabled = sql<boolean>`COALESCE((${userSettings.systemAgent}->'topicAutoSummary'->>'enabled')::boolean, true) = true`;
 const SYSTEM_TOPIC_TRIGGERS = [
+  // Background topics nobody reads or searches: a summary of them is money spent for no reader, and
+  // the nightly batch of them would take run slots from real conversations.
+  ...HIDDEN_SYSTEM_TOPIC_TRIGGERS,
   CHANNEL_TOPIC_TRIGGER,
   'cron',
   'eval',
