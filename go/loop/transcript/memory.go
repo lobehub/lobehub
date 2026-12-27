@@ -78,9 +78,10 @@ func (m *Memory) Find(messageID string) *js.Object {
 
 // Merge is mergePersistedMessages: the memory after LobeHub read the rows of the
 // conversation, oldest first. After the message that is not stored come the
-// results of the calls of the turn as they are stored, and what the user wrote.
-// Everything else stays as it is, and what others wrote is left out.
-func (m *Memory) Merge(rows []any) *Memory {
+// results of the calls of the turn as they are stored, and the messages that
+// joined it. Everything else stays as it is, and what others wrote, or wrote to
+// others, is left out.
+func (m *Memory) Merge(rows []any, turnID string) *Memory {
 	messages := m.Messages()
 	prompt := lastPrompt(messages)
 	known, own := map[any]bool{}, map[any]bool{}
@@ -113,12 +114,25 @@ func (m *Memory) Merge(rows []any) *Memory {
 				messages[place] = row
 			}
 			at = max(at, place)
-		} else if role == "user" || role == "tool" && calls[[2]any{obj(row).Get("parentId"), obj(row).Get("tool_call_id")}] {
+		} else if role == "user" && joinedTurn(obj(row), turnID, own) || role == "tool" && calls[[2]any{obj(row).Get("parentId"), obj(row).Get("tool_call_id")}] {
 			at++
 			messages = slices.Insert(messages, at, row)
 		}
 	}
 	return m.with(messages)
+}
+
+// joinedTurn reports whether a message of a user joined this turn. Older rows
+// do not name the turn, so they have to follow a message of it.
+func joinedTurn(message *js.Object, turnID string, own map[any]bool) bool {
+	metadata := obj(message.Get("metadata"))
+	if metadata.Get("steer") != true {
+		return false
+	}
+	if of := metadata.Get("steerOperationId"); js.Truthy(of) {
+		return of == turnID
+	}
+	return own[message.Get("parentId")]
 }
 
 // Without is the memory without messages that were added.

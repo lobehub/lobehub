@@ -256,7 +256,7 @@ func (t *turn) reread(ids ...string) {
 	if t.memory == nil {
 		return
 	}
-	t.keepMemory(t.memory.Without(ids...).Merge(t.talk.Flat()))
+	t.keepMemory(t.memory.Without(ids...).Merge(t.talk.Flat(), t.id))
 }
 
 // keepMemory replaces the messages in memory, and saves what changed.

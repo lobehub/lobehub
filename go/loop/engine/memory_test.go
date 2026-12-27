@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -77,6 +78,72 @@ func TestAnInstructionThatIsNotStored(t *testing.T) {
 				t.Fatalf("got  %s\nwant %s", got, c.want)
 			}
 		})
+	}
+}
+
+// Somebody can write in the same conversation at any time: a question of their
+// own, or a message to another run. Beside an instruction that is not stored the
+// turn takes in only what was sent to it, wherever it hears of the rest.
+func TestWhatIsSentToOthersStaysOut(t *testing.T) {
+	const (
+		start = "system: Be brief.\nuser: hi\nuser: Compute."
+		done  = "\nassistant:  +2\ntool: x\ntool: spoke"
+	)
+	waits := func(w *world) {
+		w.replies = []reply{says("", `read {}`, `write {}`), says("done")}
+		w.tools["read"] = gives("x")
+		w.tools["write"] = func(_ context.Context, r *loopv1.ExecuteToolRequest, receive func(*loopv1.ExecuteToolEvent) error) error {
+			return receive(&loopv1.ExecuteToolEvent{Kind: &loopv1.ExecuteToolEvent_Deferred{Deferred: &loopv1.Deferred{Reason: "child", ChildTurnId: "op2"}}})
+		}
+	}
+	answer := func(w *world, metadata, messages string) {
+		event(w, (*loopv1.TurnEvent).GetParked)
+		w.signal("r", &loopv1.SignalRequest{Kind: &loopv1.SignalRequest_ToolResult{ToolResult: &loopv1.ToolResult{
+			DispatchId: "a1/1", Content: "spoke", Success: true, MetadataJson: metadata, MessagesJson: messages,
+		}}})
+	}
+	const member = `{"id":"m1","role":"assistant","content":"m1 says","agentId":"helper","parentId":"q","metadata":{"orchestrationRole":"member"}}`
+	for kind, other := range map[string]string{
+		"a question":                 `{"id":"x","role":"user","content":"not for you","parentId":"q"}`,
+		"a message to another run":   `{"id":"x","role":"user","content":"not for you","parentId":"a1","metadata":{"steer":true,"steerOperationId":"op2"}}`,
+		"an older one, below others": `{"id":"x","role":"user","content":"not for you","parentId":"m1","metadata":{"steer":true}}`,
+	} {
+		for source, play := range map[string]func(w *world){
+			"stored while the turn began": func(w *world) {
+				r := instructed(w.request())
+				head, tail, _ := strings.Cut(r.Context.MaterialsJson, `"storedMessages":[`)
+				at := strings.Index(tail, `}],`) + 1
+				r.Context.MaterialsJson = head + `"storedMessages":[` + tail[:at] + "," + other + tail[at:]
+				w.start(r)
+				w.engine()
+				answer(w, `{"mergeState":true}`, "")
+			},
+			"told by a member": func(w *world) {
+				w.start(instructed(w.request()))
+				w.engine()
+				answer(w, `{"mergeState":true}`, "["+member+","+other+"]")
+			},
+			"read again with the whole conversation": func(w *world) {
+				w.start(instructed(w.request()))
+				w.engine()
+				event(w, (*loopv1.TurnEvent).GetParked)
+				var rows []string
+				w.ok(w.sql.QueryRow(context.Background(), `SELECT array_agg(id ORDER BY metadata #>> '{loopAction,actionId}') FROM messages WHERE role = 'tool'`).Scan(&rows))
+				own := fmt.Sprintf(`{"id":"a1","role":"assistantGroup","parentId":"q","content":"","children":[{"id":"a1","content":"","tools":[
+					{"id":"call_read_0","identifier":"files","apiName":"read","arguments":"{}","type":"builtin","result_msg_id":%q,"result":{"id":%[1]q,"content":""}},
+					{"id":"call_write_1","identifier":"files","apiName":"write","arguments":"{}","type":"builtin","result_msg_id":%q,"result":{"id":%[2]q,"content":""}}]}]}`, rows[0], rows[1])
+				answer(w, `{"mergeState":true,"wholeConversationAt":1}`, `[{"id":"q","role":"user","content":"hi"},`+own+","+member+","+other+"]")
+			},
+		} {
+			t.Run(kind+" "+source, func(t *testing.T) {
+				w := newWorld(t)
+				w.exec(`INSERT INTO messages (id, role, content, user_id, topic_id) VALUES ('m1', 'assistant', 'm1 says', 'u', 'tpc'), ('x', 'user', 'not for you', 'u', 'tpc')`)
+				waits(w)
+				play(w)
+				w.finished("done", "done")
+				w.equal(w.sent(1), start+done)
+			})
+		}
 	}
 }
 

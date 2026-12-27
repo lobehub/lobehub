@@ -115,8 +115,8 @@ func TestMemoryOfAConversation(t *testing.T) {
 	// What joined follows the last message of the turn, also when the results were
 	// stored in another order.
 	m.Put(js.Obj("id", "t2", "role", "tool"))
-	rows = append(rows[:3], parsed(t, `[{"id":"t2","role":"tool"},{"id":"t1","role":"tool"},{"id":"u","role":"user"}]`)...)
-	if got := shapes(m.Merge(rows).Added); got != "assistant:a1 tool:t1 tool:t2 user:u " {
+	rows = append(rows[:3], parsed(t, `[{"id":"t2","role":"tool"},{"id":"t1","role":"tool"},{"id":"u","role":"user","metadata":{"steer":true,"steerOperationId":"op"}}]`)...)
+	if got := shapes(m.Merge(rows, "op").Added); got != "assistant:a1 tool:t1 tool:t2 user:u " {
 		t.Fatal(got)
 	}
 	if got := shapes(after.Without("t1").Messages()); got != "compressedGroup:g user:- assistant:a1 " {
@@ -137,7 +137,7 @@ func TestMemoryIsWhatLobeHubMakesOfIt(t *testing.T) {
 		var got any
 		switch name {
 		case "merge":
-			got = m.Merge(list(args[1])).Messages()
+			got = m.Merge(list(args[1]), js.AsString(args[2])).Messages()
 		case "compress":
 			ids := []any{}
 			for _, message := range m.Compress(js.Obj("id", "summary"), list(args[1]), list(args[2]), Rows(list(args[0]))).Messages() {

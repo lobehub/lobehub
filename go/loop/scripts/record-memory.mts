@@ -84,8 +84,23 @@ const conversation = () => {
       () => step(true, calls()),
       () => step(true, calls()),
       () => {
-        const row = { id: id('u'), role: 'user' };
-        return { held: chance(0.5) ? [row] : [], rows: [{ ...row, stored: true }] };
+        const [metadata, joined] = pick<[Any, boolean]>([
+          [{ steer: true, steerOperationId: 'run' }, true],
+          [{ steer: true, steerOperationId: 'run' }, true],
+          [{ steer: true, steerOperationId: 'another' }, false],
+          [{ steer: true }, true],
+          [{ steer: true }, false],
+          [{ steerOperationId: 'run' }, false],
+          [undefined, false],
+        ]);
+        const row = {
+          id: id('u'),
+          metadata,
+          // Whatever it is, it can be stored below an answer of the run.
+          parentId: joined || chance(0.5) ? held.at(-1)?.id : pick(rows)?.id,
+          role: 'user',
+        };
+        return { held: joined && chance(0.5) ? [row] : [], rows: [{ ...row, stored: true }] };
       },
       // Somebody else answers at the same time.
       () => ({ held: [], rows: step(false, calls()).rows }),
@@ -116,8 +131,8 @@ for (let n = 0; n < count; n++) {
   const { held, rows } = conversation();
   write(
     'merge',
-    [held, rows],
-    mergePersistedMessages(structuredClone(held), structuredClone(rows)),
+    [held, rows, 'run'],
+    mergePersistedMessages(structuredClone(held), structuredClone(rows), 'run'),
   );
 
   const stored = held.filter((message) => message.id);
