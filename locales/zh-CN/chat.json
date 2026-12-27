@@ -308,7 +308,6 @@
   "codexLogin.modal.error.failed": "Codex 登录失败，请重试。",
   "codexLogin.modal.open": "打开 OpenAI 页面",
   "codexLogin.modal.retry": "重新获取验证码",
-  "codexLogin.modal.sharedHint": "在多人共用的云主机上运行时，能操作那台主机的人可能读到一份临时访问凭证，最长 10 天有效。",
   "codexLogin.modal.title": "登录 Codex",
   "codexLogin.modal.waiting": "等待你完成登录…",
   "codexLogin.notice.expired.desc": "重新登录后即可继续运行。",

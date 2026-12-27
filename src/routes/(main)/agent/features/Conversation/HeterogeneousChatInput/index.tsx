@@ -3,7 +3,8 @@
 import { HETEROGENEOUS_TYPE_LABELS } from '@lobechat/heterogeneous-agents';
 import { isHeteroSelectorAvailable, isManagedCloudDevice } from '@lobechat/types';
 import { type ChatInputActionsProps } from '@lobehub/editor/react';
-import { Alert, Button, Flexbox } from '@lobehub/ui';
+import { Codex } from '@lobehub/icons';
+import { Alert, type AlertProps, Button, Flexbox } from '@lobehub/ui';
 import { memo, type ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -60,22 +61,27 @@ const blockedRightActions: ActionKeys[] = [];
  * the composer's floating stack: above the run-status tray, and with no inline
  * padding or width cap of its own so its edges land on the input's edges.
  */
-const GuardBanner = memo<{ action?: ReactNode; hint?: string; title: string }>(
-  ({ title, hint, action }) => (
-    <Flexbox paddingBlock={'0 8px'}>
-      <Alert
-        action={action}
-        type={'secondary'}
-        title={
-          <Flexbox horizontal align={'baseline'} gap={6} style={{ flexWrap: 'wrap' }}>
-            <span>{title}</span>
-            {hint && <span style={{ fontWeight: 400, opacity: 0.75 }}>{hint}</span>}
-          </Flexbox>
-        }
-      />
-    </Flexbox>
-  ),
-);
+const GuardBanner = memo<{
+  action?: ReactNode;
+  hint?: string;
+  /** Replaces the warning triangle, for a notice about one product. */
+  icon?: AlertProps['icon'];
+  title: string;
+}>(({ title, hint, icon, action }) => (
+  <Flexbox paddingBlock={'0 8px'}>
+    <Alert
+      action={action}
+      icon={icon}
+      type={'secondary'}
+      title={
+        <Flexbox horizontal align={'baseline'} gap={6} style={{ flexWrap: 'wrap' }}>
+          <span>{title}</span>
+          {hint && <span style={{ fontWeight: 400, opacity: 0.75 }}>{hint}</span>}
+        </Flexbox>
+      }
+    />
+  </Flexbox>
+));
 
 GuardBanner.displayName = 'GuardBanner';
 
@@ -351,6 +357,7 @@ const HeterogeneousChatInput = memo(() => {
     codexNotice && (
       <GuardBanner
         hint={t(`codexLogin.notice.${codexNotice}.desc`)}
+        icon={Codex.Color}
         title={t(`codexLogin.notice.${codexNotice}.title`)}
         action={
           codexNotice !== 'updateRequired' && (

@@ -88,7 +88,6 @@ const Content = () => {
         block
         disabled={state.step !== 'code'}
         icon={ExternalLinkIcon}
-        variant={'primary'}
         onClick={() => {
           if (state.step === 'code') window.open(state.verificationUri, '_blank', 'noopener');
         }}
@@ -101,20 +100,15 @@ const Content = () => {
           {t('codexLogin.modal.waiting')}
         </Text>
       </Flexbox>
-      <Flexbox gap={4}>
-        <Text fontSize={12} type={'secondary'}>
-          <Trans
-            i18nKey={'codexLogin.modal.enableHint'}
-            ns={'chat'}
-            components={{
-              settings: <a href={CHATGPT_SECURITY_URL} rel={'noreferrer'} target={'_blank'} />,
-            }}
-          />
-        </Text>
-        <Text fontSize={12} type={'secondary'}>
-          {t('codexLogin.modal.sharedHint')}
-        </Text>
-      </Flexbox>
+      <Text fontSize={12} type={'secondary'}>
+        <Trans
+          i18nKey={'codexLogin.modal.enableHint'}
+          ns={'chat'}
+          components={{
+            settings: <a href={CHATGPT_SECURITY_URL} rel={'noreferrer'} target={'_blank'} />,
+          }}
+        />
+      </Text>
     </Flexbox>
   );
 };

@@ -497,8 +497,6 @@ export default {
   'codexLogin.modal.error.failed': "Couldn't sign in to Codex. Try again.",
   'codexLogin.modal.open': 'Open the OpenAI page',
   'codexLogin.modal.retry': 'Get a new code',
-  'codexLogin.modal.sharedHint':
-    'On a cloud machine you share, people who can operate it may be able to read a temporary access token, valid for up to 10 days, while your run is on.',
   'codexLogin.modal.title': 'Sign in to Codex',
   'codexLogin.modal.waiting': 'Waiting for you to sign in…',
   'codexLogin.notice.expired.desc': 'Sign in again to keep running Codex.',
