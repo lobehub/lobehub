@@ -48,13 +48,13 @@ export const DEFAULT_FOLLOW_UP_ACTION_SYSTEM_AGENT_ITEM: SystemAgentItem = {
   provider: DEFAULT_MINI_SYSTEM_AGENT_ITEM.provider,
 };
 
-// Opt-in: summarizing runs unattended in the background and spends the user's
-// own budget, so it stays off until they turn it on. Model/provider follow the
-// branded defaults rather than a hardcoded pair, so the deployment's own
+// Default-on: summarizing runs unattended in the background and spends the user's
+// own budget, so users can explicitly opt out by setting enabled: false. Model/provider
+// follow the branded defaults rather than a hardcoded pair, so the deployment's own
 // gateway resolves the credentials instead of a per-provider server env key.
 export const DEFAULT_TOPIC_AUTO_SUMMARY_SYSTEM_AGENT_ITEM: SystemAgentItem = {
   ...DEFAULT_SYSTEM_AGENT_ITEM,
-  enabled: false,
+  enabled: true,
 };
 
 // Speech-to-text is only usable where the provider implements transcription, so the default

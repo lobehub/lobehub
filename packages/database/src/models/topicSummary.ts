@@ -46,8 +46,8 @@ export interface TopicSummaryCandidate {
 }
 
 // Mirrors `DEFAULT_TOPIC_AUTO_SUMMARY_SYSTEM_AGENT_ITEM.enabled`: users who have
-// never touched the setting are opted out, so the missing-value default is false.
-const isTopicAutoSummaryEnabled = sql<boolean>`COALESCE((${userSettings.systemAgent}->'topicAutoSummary'->>'enabled')::boolean, false) = true`;
+// never touched the setting are opted in; only an explicit `enabled: false` opts out.
+const isTopicAutoSummaryEnabled = sql<boolean>`COALESCE((${userSettings.systemAgent}->'topicAutoSummary'->>'enabled')::boolean, true) = true`;
 const SYSTEM_TOPIC_TRIGGERS = [
   CHANNEL_TOPIC_TRIGGER,
   'cron',

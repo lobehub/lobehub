@@ -23,8 +23,8 @@ describe('resolveSlotState', () => {
     });
   });
 
-  it('reads the system defaults of opt-in tasks as off', () => {
-    expect(resolveSlotState({}, defaults, 'topicAutoSummary').kind).toBe('off');
+  it('reads the system defaults: topic auto summary on, other opt-in tasks off', () => {
+    expect(resolveSlotState({}, defaults, 'topicAutoSummary').kind).toBe('follow');
     expect(resolveSlotState({}, defaults, 'inputCompletion').kind).toBe('off');
     expect(resolveSlotState({}, defaults, 'followUpAction').kind).toBe('off');
     expect(resolveSlotState({}, defaults, 'promptRewrite').kind).toBe('follow');

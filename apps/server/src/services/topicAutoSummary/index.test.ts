@@ -112,8 +112,20 @@ describe('TopicAutoSummaryService', () => {
     });
   });
 
-  it('skips a user who never opted in', async () => {
+  it('summarizes a user who never touched the setting', async () => {
     mocks.getUserSettings.mockResolvedValue({});
+    const service = new TopicAutoSummaryService(createDb(), 'user-1');
+
+    const result = await service.summarize('topic-1');
+
+    expect(result).toEqual({ summarized: true });
+    expect(mocks.generateObject).toHaveBeenCalled();
+  });
+
+  it('skips a user who explicitly opted out', async () => {
+    mocks.getUserSettings.mockResolvedValue({
+      systemAgent: { topicAutoSummary: { enabled: false } },
+    });
     const service = new TopicAutoSummaryService(createDb(), 'user-1');
 
     const result = await service.summarize('topic-1');
@@ -383,8 +395,10 @@ describe('TopicAutoSummaryService', () => {
       expect(mocks.generateObject).not.toHaveBeenCalled();
     });
 
-    it('applies the same opt-in and visitor guards as the summary', async () => {
-      mocks.getUserSettings.mockResolvedValue({});
+    it('applies the same opt-out and visitor guards as the summary', async () => {
+      mocks.getUserSettings.mockResolvedValue({
+        systemAgent: { topicAutoSummary: { enabled: false } },
+      });
       expect(await new TopicAutoSummaryService(createDb(), 'user-1').analyze('topic-1')).toEqual({
         analyzed: false,
         reason: 'disabled',
