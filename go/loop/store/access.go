@@ -111,22 +111,52 @@ func given(value string) *string {
 // makes a connector for it. Whether an API needs approval is up to its
 // manifest: LobeHub does not apply that setting to builtin tools.
 func (s *Store) Disabled(ctx context.Context, scope *loopv1.TurnScope, identifier, api string) (bool, error) {
-	rows, err := db.New(s.pool).ReadConnectors(ctx, db.ReadConnectorsParams{
-		AgentID: scope.GetAgentId(), TopicID: scope.GetTopicId(), UserID: scope.GetUserId(), WorkspaceID: given(scope.GetWorkspaceId()),
-		Identifier: identifier, ApiName: api,
-	})
-	if err != nil || len(rows) == 0 {
-		return false, err
+	names := []string{CurrentTool(identifier)}
+	if names[0] == ComputerUse {
+		names = append(names, FormerComputerUse)
 	}
-	picked := rows[0]
-	if !picked.Bound {
-		// Connectors of the user carry a longer name, so this one is the shared
-		// MCP server if there is any.
-		if at := slices.IndexFunc(rows, func(r db.ReadConnectorsRow) bool { return !r.Own }); at >= 0 && rows[at].Callable {
-			picked = rows[at]
+	var best *db.ReadConnectorsRow
+	for _, name := range names {
+		rows, err := db.New(s.pool).ReadConnectors(ctx, db.ReadConnectorsParams{
+			AgentID: scope.GetAgentId(), TopicID: scope.GetTopicId(), UserID: scope.GetUserId(), WorkspaceID: given(scope.GetWorkspaceId()),
+			Identifier: name, ApiName: api,
+		})
+		if err != nil {
+			return false, err
+		}
+		if len(rows) == 0 {
+			continue
+		}
+		picked := rows[0]
+		if name == identifier && !picked.Bound {
+			// Connectors of the user carry a longer name, so this one is the shared
+			// MCP server if there is any.
+			if at := slices.IndexFunc(rows, func(r db.ReadConnectorsRow) bool { return !r.Own }); at >= 0 && rows[at].Callable {
+				picked = rows[at]
+			}
+		}
+		// A server of just this name comes before what a tool was called.
+		if best == nil || name == identifier && picked.Callable {
+			best = &picked
 		}
 	}
-	return picked.Permission == "disabled", nil
+	return best != nil && best.Permission == "disabled", nil
+}
+
+// Computer Use has another name than before. Agents, connectors and calls keep
+// the one they were made with, and devices only know the former.
+const (
+	ComputerUse       = "builtin-computer-use"
+	FormerComputerUse = "lobe-computer-use"
+)
+
+// CurrentTool is what a device tool is called now, like
+// `normalizeBuiltinToolIdentifier`.
+func CurrentTool(identifier string) string {
+	if identifier == FormerComputerUse {
+		return ComputerUse
+	}
+	return identifier
 }
 
 // Changed reports whether LobeHub may refuse a builtin device tool that it gave
@@ -151,10 +181,11 @@ func (s *Store) Changed(ctx context.Context, scope *loopv1.TurnScope, identifier
 	}
 	listed := false
 	plugins, _ := js.AsArray(parse(row.Plugins))
+	is := func(name any) bool { return CurrentTool(js.AsString(name)) == CurrentTool(identifier) }
 	for _, entry := range plugins {
-		if entry == identifier {
+		if is(entry) {
 			listed = true
-		} else if o := js.AsObject(entry); o.Get("identifier") == identifier {
+		} else if o := js.AsObject(entry); is(o.Get("identifier")) {
 			if o.Get("mode") == "disabled" {
 				return true, nil
 			}

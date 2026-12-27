@@ -1084,6 +1084,26 @@ func TestATurnThatAnswersAnEarlierOne(t *testing.T) {
 	w.is(`"done"`, `SELECT content FROM messages WHERE id = 'a2'`)
 }
 
+// The tool got another name while the call waited.
+func TestAnEarlierCallKeepsTheFormerNameOfItsTool(t *testing.T) {
+	w := newWorld(t)
+	w.replies = []reply{says("done")}
+	w.tools["remove"] = gives("removed")
+	r := w.earlier()
+	w.exec(`UPDATE message_plugins SET identifier = 'old-files'`)
+	r.Context.MaterialsJson = strings.ReplaceAll(r.Context.MaterialsJson, `"identifier":"files","apiName"`, `"identifier":"old-files","apiName"`)
+	r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `"input":{`, `"input":{"renamedTools":{"old-files":"files"},`, 1)
+	r.Toolset.Tools[0].Executor = "device"
+	w.start(r)
+	w.engine()
+	w.finished("done", "done")
+	w.equal(len(w.calls), 1)
+	call := w.calls[0]
+	w.equal(call.GetIdentifier(), "old-files")
+	w.equal(obj(must(js.Parse(call.GetRuntimeJson()))).Get("device") != nil, true)
+	w.equal(apiOf(obj(must(js.Parse(call.GetManifestJson()))), js.Obj("apiName", "remove")) != nil, true)
+}
+
 // The result of the earlier call is still there for the next worker.
 func TestATurnThatAnswersAnEarlierOneChangesWorkers(t *testing.T) {
 	w := newWorld(t)

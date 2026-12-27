@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 
@@ -21,10 +22,11 @@ const (
 	repeatLimit         = 20 // the same call, in a row
 	burstLimit          = 50 // calls in one reply
 	ignoredRefusalLimit = 2  // replies in a row with refused calls
+	mostSeenResults     = 20 // different results remembered of a call, the latest
 )
 
 // OverLimit is a call that must not run: its API used up its calls for the
-// run, or, when Stale, it keeps returning the same result.
+// run, or, when Stale, it keeps returning nothing new.
 type OverLimit struct {
 	ID    string
 	Stale bool
@@ -34,7 +36,7 @@ type OverLimit struct {
 func (o OverLimit) explain(call *js.Object) string {
 	api, limit := js.String(call.Get("apiName")), js.String(o.Limit)
 	if o.Stale {
-		return "Tool call not executed: " + api + " was already called with these exact arguments " + limit + " times in a row that returned the same result, and nothing else changed in between. Its result is in the conversation above. Do not call it again with these arguments: use that result, try a different approach, or answer now with what you have."
+		return "Tool call not executed: " + api + " was already called with these same arguments " + limit + " times in a row without returning anything new, and nothing else changed in between. Its results are in the conversation above. Do not call it again with these arguments: use those results, try a different approach, or answer now with what you have."
 	}
 	return "Tool call rejected: " + api + " has reached its limit of " + limit + " calls in this reply. The call was not executed, and further calls will be rejected too. Do not call it again: answer now with the results you already have, and say plainly if they do not cover the request."
 }
@@ -66,7 +68,7 @@ func LimitCalls(calls []any, manifests, guard *js.Object, messages []any, aborte
 		if !ok {
 			continue
 		}
-		key := string(js.Stringify([]any{call.Get("identifier"), call.Get("apiName")}))
+		key := apiKey(call)
 		used := number(apiCalls.Get(key)) + 1
 		if apiCalls.Set(key, used); used > limit {
 			refused = append(refused, OverLimit{ID: js.String(call.Get("id")), Limit: limit})
@@ -100,12 +102,15 @@ func LimitCalls(calls []any, manifests, guard *js.Object, messages []any, aborte
 		rounds = number(guard.Get("overBudgetRounds")) + 1
 	}
 	var limits Limits
+	failing := stuck(guard, calls)
 	switch {
 	case aborted:
 	case repeated:
 		limits.Stop = fmt.Sprintf("Stopped after the same tool call was requested %d consecutive times.", repeatLimit)
 	case len(calls) > burstLimit:
 		limits.Stop = fmt.Sprintf("Stopped after %d tool calls were requested in one turn (limit %d).", len(calls), burstLimit)
+	case failing != "":
+		limits.Stop = failing
 	case rounds > ignoredRefusalLimit && refused[0].Stale:
 		limits.Stop = text("Stopped after ", refusedCalls[0].Get("apiName"), " kept being called with the same arguments although it returned the same result each time.")
 	case rounds > ignoredRefusalLimit:
@@ -118,6 +123,9 @@ func LimitCalls(calls []any, manifests, guard *js.Object, messages []any, aborte
 	next := js.Obj("counts", counts)
 	if apiCalls.Len() > 0 {
 		next.Set("apiCalls", apiCalls)
+	}
+	if streaks := guard.Get("errorStreaks"); js.Truthy(streaks) {
+		next.Set("errorStreaks", streaks)
 	}
 	if rounds > 0 {
 		next.Set("overBudgetRounds", rounds)
@@ -179,6 +187,33 @@ func signature(call *js.Object) string {
 		arguments = js.Trim(arguments)
 	}
 	return string(js.Stringify([]any{call.Get("identifier"), call.Get("apiName"), arguments}))
+}
+
+// resultKey names a call by what it runs. Next to a command, the words for the
+// reader are no part of that. Elsewhere a description can be the content.
+func resultKey(call *js.Object) string {
+	value, _ := js.Parse(js.AsString(call.Get("arguments")))
+	if arguments := js.AsObject(value); arguments.Has("argv") || arguments.Has("code") || arguments.Has("command") {
+		call = call.With("arguments", string(js.Stringify(arguments.Without("description", "reasoning"))))
+	}
+	return shortHash(signature(call))
+}
+
+// numbers finds what may be a number with decimals: in "1.25.3" there is none.
+var numbers = regexp.MustCompile(`[0-9.]+`)
+
+var decimals = regexp.MustCompile(`^[0-9]+\.[0-9]{2,}$`)
+
+// roundDecimals leaves one decimal, so that a measurement which wobbles stays
+// the same. Whole numbers carry the progress of a job.
+func roundDecimals(s string) string {
+	return numbers.ReplaceAllStringFunc(s, func(found string) string {
+		if !decimals.MatchString(found) {
+			return found
+		}
+		value, _ := strconv.ParseFloat(found, 64)
+		return js.String(js.Round(value*10) / 10)
+	})
 }
 
 func sortKeys(value any, order *collate.Collator) any {
@@ -244,6 +279,7 @@ func visibleResults(messages []any) []toolResult {
 		if !ok {
 			source = string(js.Stringify(coalesce(content, nil)))
 		}
+		source = roundDecimals(source)
 		if len(urls) > 0 {
 			source = string(js.Stringify([]any{source, urls}))
 		}
@@ -271,8 +307,8 @@ func visibleResults(messages []any) []toolResult {
 	return results
 }
 
-// resultHistory remembers, for each call, its last result and how often it came
-// back unchanged while no other call brought anything new.
+// resultHistory remembers, for each call, its results and how often it brought
+// one of them again while no other call brought anything new.
 type resultHistory struct {
 	entries *js.Object
 	novel   float64
@@ -305,15 +341,27 @@ func recordResults(guard *js.Object, messages []any) *resultHistory {
 		}
 	}
 	for _, result := range slices.Backward(latest) {
-		key := shortHash(signature(result.call))
+		key := resultKey(result.call)
 		previous := js.AsObject(h.entries.Get(key))
-		stale := 0.0
-		if previous.Get("hash") != result.hash {
-			h.novel++
-		} else if h.isVisible(previous) && number(previous.Get("novel")) == h.novel {
-			stale = number(previous.Get("stale")) + 1
+		seen := slices.Clone(array(previous.Get("seen")))
+		if len(seen) == 0 && previous != nil {
+			seen = []any{previous.Get("hash")}
 		}
-		h.entries.Set(key, js.Obj("hash", result.hash, "novel", h.novel, "resultKey", result.key, "stale", stale))
+		stale := 0.0
+		if at := slices.Index(seen, any(result.hash)); at < 0 {
+			h.novel++
+		} else {
+			seen = slices.Delete(seen, at, at+1)
+			if h.isVisible(previous) && number(previous.Get("novel")) == h.novel {
+				stale = number(previous.Get("stale")) + 1
+			}
+		}
+		seen = append(seen, result.hash)
+		entry := js.Obj("hash", result.hash, "novel", h.novel, "resultKey", result.key)
+		if len(seen) > 1 {
+			entry.Set("seen", seen[max(0, len(seen)-mostSeenResults):])
+		}
+		h.entries.Set(key, entry.Set("stale", stale))
 	}
 	return h
 }
@@ -325,7 +373,7 @@ func (h *resultHistory) isVisible(entry *js.Object) bool {
 
 // repeats is how often the call was made when nothing has changed since.
 func (h *resultHistory) repeats(call *js.Object) (float64, bool) {
-	entry := js.AsObject(h.entries.Get(shortHash(signature(call))))
+	entry := js.AsObject(h.entries.Get(resultKey(call)))
 	if entry == nil || !h.isVisible(entry) || number(entry.Get("novel")) != h.novel {
 		return math.NaN(), false
 	}

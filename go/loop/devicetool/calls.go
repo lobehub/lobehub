@@ -10,12 +10,13 @@ import (
 
 	"github.com/lobehub/lobehub/go/agent/js"
 	loopv1 "github.com/lobehub/lobehub/go/gen/lobehub/loop/v1"
+	"github.com/lobehub/lobehub/go/loop/store"
 )
 
 const (
 	localSystem = "lobe-local-system"
 	browser     = "lobe-browser"
-	computerUse = "lobe-computer-use"
+	computerUse = store.ComputerUse
 	deviceMCP   = "lobe-device-mcp"
 	devicePick  = "lobe-remote-device"
 	documents   = "lobe-agent-documents"
@@ -30,6 +31,8 @@ var builtins = map[string][]string{
 	localSystem: {"readFile", "searchFiles", "moveFiles", "writeFile", "editFile", "runCommand", "getCommandOutput", "killCommand", "grepContent", "globFiles"},
 	browser:     {"navigate", "snapshot", "click", "fill", "press", "scroll", "setViewport", "screenshot", "readPage", "listTabs", "switchTab", "closeTab"},
 	computerUse: {"runCommand"},
+	// A call from before the tool had its name.
+	store.FormerComputerUse: {"runCommand"},
 }
 
 // directoryKey is the argument that carries the working directory. Other calls
@@ -53,6 +56,8 @@ type facts struct {
 }
 
 func (f *facts) mcp() bool { return builtins[f.identifier] == nil }
+
+func (f *facts) usesComputer() bool { return store.CurrentTool(f.identifier) == computerUse }
 
 // runs reports whether the call is one of a shell command.
 func (f *facts) runs() bool { return f.identifier == localSystem && f.api == "runCommand" }
@@ -113,7 +118,7 @@ func (f *facts) answer(arguments string) *js.Object {
 		return mcpNotShared(f.identifier)
 	case barred:
 		return notShared(f.identifier, f.api)
-	case f.id == "" && f.identifier == computerUse:
+	case f.id == "" && f.usesComputer():
 		return failure("Error", "activeDeviceId is required for AUV device proxy execution")
 	case f.id != "" && f.identifier == browser && f.scope.GetAgentId() == "":
 		return failure("Error", "agentId is required for Browser device proxy execution")
@@ -222,8 +227,9 @@ func (c *call) plainCall(ctx context.Context) deviceCall {
 	case c.identifier == browser:
 		args := spread(c.args).Set("__agentId", c.scope.GetAgentId()).Set("__topicId", c.scope.GetTopicId())
 		return deviceCall{browser, c.api, args}
-	case c.identifier == computerUse:
-		return deviceCall{computerUse, c.api, c.args}
+	case c.usesComputer():
+		// Devices match this name exactly.
+		return deviceCall{store.FormerComputerUse, c.api, c.args}
 	case c.mcp():
 		return deviceCall{deviceMCP, "execute", c.ticket(c.MCPKey, c.until.UnixMilli())}
 	}

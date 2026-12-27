@@ -43,11 +43,18 @@ const databaseOf = (managed: boolean) => ({
 });
 
 let sent: any;
+let asked: any;
 let reply: { body?: unknown; status?: number };
+let help: { body?: unknown; status?: number };
 globalThis.fetch = (async (target: any, init: any) => {
   const url = String(target);
   const body = init?.body ? JSON.parse(init.body) : {};
   if (url.endsWith('/api/device/tool-call')) {
+    // The names of the commands are asked for after a call that got one wrong.
+    if (sent && body.toolCall.arguments === '{"argv":["invoke","--help"]}') {
+      asked = body.toolCall;
+      return new Response(JSON.stringify(help.body), { status: help.status ?? 200 });
+    }
     sent = body.toolCall;
     return new Response(JSON.stringify(reply.body), { status: reply.status ?? 200 });
   }
@@ -162,9 +169,10 @@ const contextOf = (input: any, more: any) => ({
 });
 
 const call = async (input: any) => {
-  sent = undefined;
+  sent = asked = undefined;
   reply = input.reply;
-  const payload = { apiName: input.api, arguments: input.arguments, id: 'tc1', identifier: input.identifier, type: input.identifier.startsWith('lobe-') ? 'builtin' : 'mcp' };
+  help = input.help ?? {};
+  const payload = { apiName: input.api, arguments: input.arguments, id: 'tc1', identifier: input.identifier, type: input.identifier === 'tools' ? 'mcp' : 'builtin' };
   const builtins = new BuiltinToolsExecutor(undefined, 'u1');
   // With a database the whole service would want a whole conversation in it.
   const shared = (input.scope.workspaceId || input.scope.visitor) && input.shared && input.device.id;
@@ -172,7 +180,7 @@ const call = async (input: any) => {
   const service = new ToolExecutionService({ builtinToolsExecutor: executor, mcpService: undefined });
   const result = await service.executeTool(payload, contextOf(input, {}));
   const { content, error, state, success } = result;
-  return { result: { content, error, state, success }, sent: sent && { apiName: sent.apiName, arguments: JSON.parse(sent.arguments.trim() || 'null'), identifier: sent.identifier } };
+  return { result: { content, error, state, success }, ...(asked && { asked: { apiName: asked.apiName, identifier: asked.identifier } }), sent: sent && { apiName: sent.apiName, arguments: JSON.parse(sent.arguments.trim() || 'null'), identifier: sent.identifier } };
 };
 
 const visitorOf = () => ({
@@ -186,11 +194,31 @@ const deviceOf = () => ({
 });
 const stepOf = () => ({ ...maybe({ model: () => 'gpt', provider: () => 'openai', discoveredAgentFiles: discovered }, 0.5) });
 
+// Calls from before the tool had its name.
+const FormerAuv = { ...AuvManifest, identifier: 'lobe-computer-use' };
+const COMMANDS = ['input.type', 'input.typeText', 'screen.', 'app', 'window.list.all', 'é'];
+const wrongCommand = () => {
+  const text = `error: unknown invoke command ${pick(COMMANDS)}; use \`auv invoke --help\``;
+  return pick([
+    () => ({ content: JSON.stringify({ argv: ['invoke', 'x'], exitCode: 2, stderr: text }), error: { message: text }, success: false }),
+    () => ({ content: '', error: text, success: false }), () => ({ content: 'exit 2', error: text, success: false }), () => ({ content: null, error: { message: text }, success: false }),
+    () => ({ content: text, success: false }), () => ({ content: text, success: true }), () => ({ content: '', error: { message: 'no display' }, success: false }),
+  ])();
+};
+const helpText = () => ['Commands:', '                       macOS    Linux    Windows', ...some(7, () => pick([
+  '  display.list         yes      yes      yes      List connected displays.', '  application.activate yes      no       yes      Bring it to the front.', '  input.typeText       yes      partial  Type text.',
+  '  input.click          yes', '  overlay.outline      yes', '  scan.run             no', '  Window.Move          yes', '  help                 Print help', '   deep.er             yes', '  auv invoke screen.findText --help', '  window.close', '  input.key\u00A0yes', '  a_b.c1\tyes',
+]))].join(pick(['\n', '\n', '\n', '\r\n', '\u2028']));
+const helpReply = () => pick([
+  () => ({ body: { content: JSON.stringify({ argv: ['invoke', '--help'], exitCode: 0, output: helpText() }), success: true } }), () => ({ body: { content: JSON.stringify({ exitCode: 0, output: helpText() }), success: true } }),
+  () => ({ body: { content: helpText(), success: true } }), () => ({ body: { content: JSON.stringify({ output: 5 }), success: true } }), () => ({ body: { content: 'null', success: true } }), () => ({ body: { content: helpText(), error: 'no', success: false } }), () => ({ body: { content: '' } }), () => ({ status: 500, body: {} }),
+])();
+
 const mcp = { api: [{ name: 'run', parameters: { required: ['x'], type: 'object' } }], identifier: 'tools', mcpParams: { args: [], command: 'server', name: 'tools', type: 'stdio' } };
 
 (async () => {
   for (let i = 0; i < rounds * 100; i++) {
-    const manifest = pick([LocalSystemManifest, LocalSystemManifest, LocalSystemManifest, LocalSystemManifest, BrowserManifest, AuvManifest, mcp]);
+    const manifest = pick([LocalSystemManifest, LocalSystemManifest, LocalSystemManifest, LocalSystemManifest, BrowserManifest, AuvManifest, FormerAuv, mcp]);
     const api = chance(0.03) ? 'nothing' : manifest === LocalSystemManifest && chance(0.45) ? 'runCommand' : pick(manifest.api as any[]).name;
     const scope = scopeOf();
     const device = deviceOf();
@@ -201,6 +229,10 @@ const mcp = { api: [{ name: 'run', parameters: { required: ['x'], type: 'object'
       reply: chance(0.06) && manifest !== mcp ? { status: 503, body: { content: '桌面设备不在线', error: 'DEVICE_OFFLINE', success: false } } : { body: answer(api) },
       scope: manifest === mcp && scope.workspaceId ? { agentId: 'a1', topicId: 't1' } : scope, shared: chance(0.8), step: stepOf(),
     };
+    if (api === 'runCommand' && (manifest === AuvManifest || manifest === FormerAuv) && !input.reply.status) {
+      Object.assign(input, { help: helpReply() });
+      if (chance(0.7)) input.reply = { body: wrongCommand() };
+    }
     if ('visitor' in input.scope) {
       Object.assign(input, { managed: chance(0.5) });
       // A client from before the fence.

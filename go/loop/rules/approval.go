@@ -173,9 +173,11 @@ func (p *Policy) present(key string) string {
 	return key
 }
 
-// tool is the present identifier of a tool.
-func (p *Policy) tool(identifier string) string {
-	if name, ok := p.Renamed.Get(identifier).(string); ok {
+func (p *Policy) tool(identifier string) string { return CurrentTool(p.Renamed, identifier) }
+
+// CurrentTool is the present identifier of a tool that may have had another.
+func CurrentTool(renamed *js.Object, identifier string) string {
+	if name, ok := renamed.Get(identifier).(string); ok {
 		return name
 	}
 	return identifier

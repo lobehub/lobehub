@@ -23,6 +23,9 @@ type canned struct {
 	online bool
 	reply  *js.Object
 	sent   *device.Request
+	// help answers the call that asks for the names of the commands.
+	help  *js.Object
+	asked *device.Request
 }
 
 func (g *canned) Lookup(_ context.Context, target device.Target) (device.Info, error) {
@@ -30,6 +33,13 @@ func (g *canned) Lookup(_ context.Context, target device.Target) (device.Info, e
 }
 
 func (g *canned) Dispatch(_ context.Context, request device.Request) (device.Result, error) {
+	if g.sent != nil && string(request.Arguments) == `{"argv":["invoke","--help"]}` {
+		g.asked = &request
+		if g.help == nil {
+			return device.Result{Status: "offline"}, nil
+		}
+		return device.Result{Status: "completed", Result: js.Stringify(g.help)}, nil
+	}
 	g.sent = &request
 	return device.Result{Status: "completed", Result: js.Stringify(g.reply)}, nil
 }
@@ -111,6 +121,9 @@ func atRecorded(t *testing.T, state any) any {
 func runCall(t *testing.T, in *js.Object) any {
 	scope, reply := scopeOf(js.AsObject(in.Get("scope"))), js.AsObject(in.Get("reply"))
 	gateway := &canned{online: !js.Truthy(reply.Get("status")), reply: js.AsObject(reply.Get("body"))}
+	if help := js.AsObject(in.Get("help")); !js.Truthy(help.Get("status")) {
+		gateway.help = js.AsObject(help.Get("body"))
+	}
 	owner := Enrollment{UserID: "u1"}
 	if js.AsObject(in.Get("device")).Get("scope") != "personal" {
 		owner.WorkspaceID = scope.GetWorkspaceId()
@@ -158,6 +171,12 @@ func runCall(t *testing.T, in *js.Object) any {
 			}
 		}
 		out.Set("result", js.Obj("content", result.Get("content"), "error", result.Get("error"), "state", result.Get("state"), "success", last.GetResult().GetSuccess()))
+	}
+	if gateway.asked != nil {
+		if gateway.asked.DispatchID == gateway.sent.DispatchID {
+			t.Error("two calls have one name")
+		}
+		out.Set("asked", js.Obj("apiName", gateway.asked.ToolName, "identifier", gateway.asked.Identifier))
 	}
 	if gateway.sent != nil {
 		arguments, _ := js.Parse(string(gateway.sent.Arguments))

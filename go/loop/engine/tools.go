@@ -65,6 +65,10 @@ type run struct {
 	Millis  float64 `json:"millis,omitempty"`
 	Cost    float64 `json:"cost,omitempty"`
 	Success bool    `json:"success,omitempty"`
+	// Refused is set when a policy or a person kept the call or its result
+	// back, which says nothing about the call. Error is what else went wrong.
+	Refused bool   `json:"refused,omitempty"`
+	Error   string `json:"error,omitempty"`
 }
 
 const (
@@ -350,9 +354,14 @@ func (t *turn) denied(reason string) error {
 	return &failure{js.Obj("errorType", "PermissionDenied", "message", reason)}
 }
 
+// currentTool is the present name of the tool of a call. A call can have waited
+// for its approval since the tool had another one.
+func (t *turn) currentTool(call object) string {
+	return rules.CurrentTool(obj(t.plan.input().Get("renamedTools")), js.String(call.Get("identifier")))
+}
+
 func (t *turn) executor(call object) string {
-	name := js.String(call.Get("identifier"))
-	if tool := t.plan.known[name]; tool != nil && tool.GetExecutor() != "" {
+	if tool := t.plan.known[t.currentTool(call)]; tool != nil && tool.GetExecutor() != "" {
 		return tool.GetExecutor()
 	}
 	return "server"
@@ -388,7 +397,9 @@ func (t *turn) toolRequest(s *step, i int) *loopv1.ExecuteToolRequest {
 	call, r := obj(s.Calls[i]), s.Runs[i]
 	identifier := js.String(call.Get("identifier"))
 	manifest, onDevice := "", t.executor(call) == "device"
-	if tool := t.plan.known[identifier]; onDevice || tool == nil || tool.GetManifestJson() != "" {
+	if tool := t.plan.known[identifier]; onDevice {
+		manifest = string(js.Stringify(t.manifest(call.With("identifier", t.currentTool(call)))))
+	} else if tool == nil || tool.GetManifestJson() != "" {
 		manifest = string(js.Stringify(t.manifest(call)))
 	}
 	facts := t.toolFacts(s, i)
@@ -592,6 +603,13 @@ func (t *turn) settle(ctx context.Context, s *step, at int, from *loopv1.ToolRes
 		return nil
 	}
 	blocked := more.Get("resultBlocked") == true
+	r.Refused, r.Error = blocked || rules.IsBlocked(result), ""
+	if countsAsRun(r) {
+		if !js.Truthy(result.Get("success")) {
+			r.Error = rules.ErrorOf(result)
+		}
+		result = rules.NoteFailure(t.Guard, call, result)
+	}
 	result = seen.Show(result, blocked, js.Truthy(rules.EffectiveManifests(t.runState()).Get("builtin-skills")))
 	r.Status, r.Success = settled, js.Truthy(result.Get("success"))
 	r.Millis, _ = result.Get("executionTime").(float64)
@@ -914,6 +932,9 @@ func (t *turn) cancelled(s *step) {
 // waited. The previous engine parked the run then.
 func outside(r *run) bool { return r.Reason != "" && r.Reason != "client" && !r.Held }
 
+// countsAsRun reports whether the result of a call says how its tool does.
+func countsAsRun(r *run) bool { return !r.Refused && !outside(r) }
+
 // finishCalls adds up a step whose calls are all settled.
 func (t *turn) finishCalls(s *step) {
 	order := make([]int, len(s.Runs))
@@ -921,15 +942,20 @@ func (t *turn) finishCalls(s *step) {
 		order[r.Order] = i
 	}
 	var done []rules.ToolDone
+	var outcomes []rules.ToolOutcome
 	for _, i := range order {
 		r, call := s.Runs[i], obj(s.Calls[i])
 		// A call that somebody else went on with does not count as one of the turn.
 		if !outside(r) {
 			t.countTool(call, r.Millis, r.Success, r.Cost)
 		}
+		if countsAsRun(r) {
+			outcomes = append(outcomes, rules.ToolOutcome{Call: call, Success: r.Success, Error: r.Error})
+		}
 		result := js.Obj("success", r.Success, "state", t.rowOf(r.Row).Get("pluginState"))
 		done = append(done, rules.ToolDone{Call: call, Result: result})
 	}
+	t.Guard = rules.CountFailures(t.Guard, outcomes)
 	activated, found := rules.Unlock(t.runState(), done, t.Step)
 	t.Activated, t.Found, t.Unresolved = activated, found, 0
 	for i := range t.writes {

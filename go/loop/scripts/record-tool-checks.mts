@@ -31,11 +31,13 @@ const make = (n: number) => {
   const id = (name: string) => `${name}${n}`;
   const workspace = chance(0.7) ? id('w') : null;
   const owner = () => (chance(0.85) ? 'me' : 'peer');
-  const identifier = 'lobe-local-system';
+  // One of the tools was renamed. What is saved can have either name.
+  const names = pick([['lobe-local-system'], ['lobe-local-system'], ['builtin-computer-use', 'lobe-computer-use']]);
+  const identifier = pick(names);
   const connectors = Array.from({ length: pick([0, 1, 1, 2, 3, 4]) }, () => {
     const home = chance(0.75) ? workspace : null;
     return {
-      agent_id: chance(0.15) ? id(pick(['a', 'a', 'b'])) : null, id: uuid(), identifier: chance(0.93) ? identifier : 'lobe-browser',
+      agent_id: chance(0.15) ? id(pick(['a', 'a', 'b'])) : null, id: uuid(), identifier: chance(0.93) ? pick(names) : 'lobe-browser',
       mcp_connection_type: pick([null, null, null, 'stdio', 'cloud', 'http']), mcp_server_url: chance(0.15) ? 'https://mcp.test' : null,
       metadata: pick([null, null, {}, { mountedByAgentId: id('a') }, { mountedByAgentId: id('b') }, { agentEval: { datasetId: 'd' } }]),
       name: 'c', source_type: 'builtin', status: 'connected', user_id: owner(), visibility: chance(0.4) ? 'private' : 'public', workspace_id: home,
@@ -46,7 +48,7 @@ const make = (n: number) => {
   const target = () => pick([undefined, null, 'auto', 'device', 'device', 'local', 'sandbox', 'none']);
   const agency = () => ({ boundDeviceId: device(), executionTarget: target(), ...(chance(0.4) && { executionTargetSelectionPolicy: pick(['fixed', 'member']) }) });
   const entry = () => {
-    const name = pick([identifier, identifier, 'lobe-browser', 'other']);
+    const name = pick([pick(names), pick(names), 'lobe-browser', 'other']);
     return chance(0.4) ? name : { identifier: name, mode: pick([undefined, 'pinned', 'auto', 'disabled']) };
   };
   const agents = ['a', 'b'].map((name) => ({
