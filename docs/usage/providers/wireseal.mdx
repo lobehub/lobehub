@@ -1,0 +1,52 @@
+---
+title: Using Wireseal in LobeHub
+description: >-
+  Learn how to configure Wireseal as an OpenAI-compatible AI gateway in LobeHub
+  using the UI or self-hosted environment variables.
+tags:
+  - LobeHub
+  - Wireseal
+  - API Key
+  - Provider Configuration
+---
+
+# Using Wireseal in LobeHub
+
+[Wireseal](https://wireseal.dev/) is an open-source AI gateway ([github.com/arshiaxbt/wireseal](https://github.com/arshiaxbt/wireseal)) that unifies recurring zero-card free AI tiers and `0%`-markup BYOK providers behind OpenAI-compatible (`/v1/chat/completions`, `/v1/responses`) and Anthropic-compatible (`/v1/messages`) endpoints at `https://api.wireseal.dev/v1`, with live model discovery at `/v1/models` and optional Ed25519 cryptographic receipts.
+
+This guide explains how to connect Wireseal to LobeHub as a custom OpenAI-compatible provider.
+
+<Steps>
+  ### Step 1: Create a Wireseal API Key
+
+  - Sign in at [wireseal.dev/keys](https://wireseal.dev/keys) and connect your preferred zero-card OAuth or BYOK upstreams (or self-host the gateway).
+  - Create a scoped API key (prefix `wsl_live_`) and store it securely.
+
+  ### Step 2: Add Wireseal in LobeHub
+
+  - Open **App Settings → AI Providers** and click **Add Custom Provider** (OpenAI-compatible).
+  - Set **API Proxy URL** to `https://api.wireseal.dev/v1`.
+  - Paste your Wireseal API key into the **API Key** field.
+  - Fetch available models from `/v1/models`, or add model IDs manually such as `wireseal/never-stop`, `wireseal/auto`, `deepseek/deepseek-v4.1-flash-1214`, or `qwen/qwen4-35b-a3b`.
+  - Select a model in the connectivity check dropdown and click **Check** to verify the connection.
+</Steps>
+
+## Self-Hosted Environment Variables
+
+For self-hosted LobeHub deployments, you can also configure Wireseal via OpenAI-compatible environment variables:
+
+```bash
+OPENAI_PROXY_URL=https://api.wireseal.dev/v1
+OPENAI_API_KEY=wsl_live_your_api_key
+OPENAI_MODEL_LIST="wireseal/never-stop,wireseal/auto,deepseek/deepseek-v4.1-flash-1214,qwen/qwen4-35b-a3b"
+```
+
+## Remote MCP Server
+
+Wireseal also provides a Streamable HTTP MCP server at `https://api.wireseal.dev/mcp` (OAuth 2.1 PKCE or Bearer token).
+
+## Resources
+
+- [Wireseal Developer Documentation](https://wireseal.dev/developers)
+- [Live Model Catalog (`/v1/models`)](https://api.wireseal.dev/v1/models)
+- [Wireseal GitHub Repository](https://github.com/arshiaxbt/wireseal)

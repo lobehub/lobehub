@@ -1,0 +1,51 @@
+---
+title: 在 LobeHub 中使用 Wireseal
+description: >-
+  了解如何通过界面或自托管环境变量在 LobeHub 中将 Wireseal 配置为 OpenAI 兼容的 AI 网关。
+tags:
+  - LobeHub
+  - Wireseal
+  - API Key
+  - Provider Configuration
+---
+
+# 在 LobeHub 中使用 Wireseal
+
+[Wireseal](https://wireseal.dev/) 是一个开源 AI 网关（[github.com/arshiaxbt/wireseal](https://github.com/arshiaxbt/wireseal)），将免信用卡免费 AI 额度与零加价 BYOK 服务商统一到 `https://api.wireseal.dev/v1` 的 OpenAI 兼容（`/v1/chat/completions`、`/v1/responses`）与 Anthropic 兼容（`/v1/messages`）接口后面，支持通过 `/v1/models` 实时发现模型，并提供可选的 Ed25519 加密回执。
+
+本指南介绍如何将 Wireseal 作为自定义 OpenAI 兼容服务商接入 LobeHub。
+
+<Steps>
+  ### 步骤 1：创建 Wireseal API 密钥
+
+  - 登录 [wireseal.dev/keys](https://wireseal.dev/keys) 并连接免信用卡 OAuth 或 BYOK 上游（或自托管网关）。
+  - 创建一个作用域 API 密钥（前缀 `wsl_live_`）并妥善保存。
+
+  ### 步骤 2：在 LobeHub 中添加 Wireseal
+
+  - 打开 **应用设置 → AI 服务商**，点击 **添加自定义服务商**（OpenAI 兼容）。
+  - 将 **API 代理地址** 设置为 `https://api.wireseal.dev/v1`。
+  - 在 **API Key** 输入框中填入您的 Wireseal API 密钥。
+  - 点击从 `/v1/models` 获取可用模型列表，或手动添加如 `wireseal/never-stop`、`wireseal/auto`、`deepseek/deepseek-v4.1-flash-1214`、`qwen/qwen4-35b-a3b` 等模型 ID。
+  - 在连通性检查下拉框中选择一个模型，点击 **检查** 验证连接。
+</Steps>
+
+## 自托管环境变量
+
+对于自托管的 LobeHub 部署，也可以通过 OpenAI 兼容环境变量配置 Wireseal：
+
+```bash
+OPENAI_PROXY_URL=https://api.wireseal.dev/v1
+OPENAI_API_KEY=wsl_live_your_api_key
+OPENAI_MODEL_LIST="wireseal/never-stop,wireseal/auto,deepseek/deepseek-v4.1-flash-1214,qwen/qwen4-35b-a3b"
+```
+
+## 远程 MCP 服务器
+
+Wireseal 还在 `https://api.wireseal.dev/mcp` 提供 Streamable HTTP MCP 服务（支持 OAuth 2.1 PKCE 或 Bearer 令牌）。
+
+## 参考资料
+
+- [Wireseal 开发者文档](https://wireseal.dev/developers)
+- [实时模型目录（`/v1/models`）](https://api.wireseal.dev/v1/models)
+- [Wireseal GitHub 仓库](https://github.com/arshiaxbt/wireseal)
