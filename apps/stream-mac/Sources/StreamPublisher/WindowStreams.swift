@@ -25,10 +25,13 @@ final class WindowStreams: @unchecked Sendable {
   private final class Stream {
     let windowId: UInt32
     let ssrc: UInt32
+    let options: Options
+    /// Which capture is current: a replaced one that reports stopping is not the window closing.
+    var generation = 0
     var capture: ScreenCapture
     var frame: CGRect
-    init(windowId: UInt32, ssrc: UInt32, capture: ScreenCapture, frame: CGRect) {
-      self.windowId = windowId; self.ssrc = ssrc; self.capture = capture; self.frame = frame
+    init(windowId: UInt32, ssrc: UInt32, options: Options, capture: ScreenCapture, frame: CGRect) {
+      self.windowId = windowId; self.ssrc = ssrc; self.options = options; self.capture = capture; self.frame = frame
     }
   }
 
@@ -72,13 +75,14 @@ final class WindowStreams: @unchecked Sendable {
     guard session.addStream(ssrc: ssrc, codec: options.codec) else { throw Failure.ssrc }
     do {
       let capture = try makeCapture(windowId, ssrc: ssrc, frame: frame, options: options, bitrate: share(of: windowId, adding: true))
-      streams[windowId] = Stream(windowId: windowId, ssrc: ssrc, capture: capture, frame: frame)
+      streams[windowId] = Stream(windowId: windowId, ssrc: ssrc, options: options, capture: capture, frame: frame)
     } catch {
       session.removeStream(ssrc: ssrc)
       throw error
     }
     rebalance()
     startWatching()
+    session.sendControl(.windowFrame(.init(windowId: Int(windowId), frame: .init(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height))))
   }
 
   /// Stops streaming it; `notify` tells the viewer it is gone (the window closed on this Mac).
@@ -152,7 +156,8 @@ final class WindowStreams: @unchecked Sendable {
     onMainShare?(shares.main)
   }
 
-  private func makeCapture(_ windowId: UInt32, ssrc: UInt32, frame: CGRect, options: Options, bitrate: Int) throws -> ScreenCapture {
+  private func makeCapture(_ windowId: UInt32, ssrc: UInt32, frame: CGRect, options: Options, bitrate: Int,
+                           generation: Int = 0) throws -> ScreenCapture {
     let displayFrame = ScreenCapture.mainDisplayFrame
     let size = CaptureSize.fitWindow(frame: frame, displayPixelWidth: Int(ScreenCapture.mainDisplayPixels.width),
                                      displayWidth: displayFrame.width, scale: options.scale, viewport: options.viewport, maxShortSide: nil)
@@ -167,8 +172,24 @@ final class WindowStreams: @unchecked Sendable {
         }
         session.sendStream(ssrc: ssrc, encoded.data, paramSets: encoded.key ? encoded.paramSets : [], captureUs: encoded.captureUs)
       },
-      onStopped: { [weak self] _ in self?.queue.async { self?.close(windowId, notify: true) } },
+      onStopped: { [weak self] _ in
+        self?.queue.async {
+          guard let self, self.streams[windowId]?.generation == generation else { return }
+          self.close(windowId, notify: true)
+        }
+      },
       onAudio: nil)
+  }
+
+  private func reopen(_ stream: Stream) {
+    let bitrate = Self.allocate(total: total, windows: windowIds, focused: focused).windows[stream.windowId] ?? total / 4
+    guard let capture = try? makeCapture(stream.windowId, ssrc: stream.ssrc, frame: stream.frame, options: stream.options,
+                                         bitrate: bitrate, generation: stream.generation + 1)
+    else { return }
+    let old = stream.capture
+    stream.generation += 1
+    stream.capture = capture
+    old.close()
   }
 
   private func startWatching() {
@@ -192,7 +213,8 @@ final class WindowStreams: @unchecked Sendable {
       stream.frame = frame
       session.sendControl(.windowFrame(.init(windowId: Int(stream.windowId),
                                              frame: .init(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height))))
-      if resized { stream.capture.requestKeyframe() }
+      // A new size reopens the capture at it; the viewer stretches the last frame meanwhile.
+      if resized { reopen(stream) }
     }
   }
 }

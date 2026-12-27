@@ -174,6 +174,29 @@ public final class DesktopPublisher: @unchecked Sendable {
       guard desktopAllowed, windowStreams.frame(of: UInt32(ref.windowId)) != nil else { return }
       _ = LHWindows.focusWindow(UInt32(ref.windowId))
       windowStreams.focus(UInt32(ref.windowId))
+    case let .resizeWindow(request):
+      guard desktopAllowed, windowStreams.frame(of: UInt32(request.windowId)) != nil else { return }
+      _ = WindowControl.resize(request)
+    case let .windowAction(request):
+      guard desktopAllowed, windowStreams.frame(of: UInt32(request.windowId)) != nil else { return }
+      _ = WindowControl.perform(request)
+    case let .quitApp(app):
+      guard desktopAllowed else { return }
+      WindowControl.quit(bundleId: app.bundleId)
+    case let .appIcon(app):
+      guard desktopAllowed, let png = WindowControl.icon(bundleId: app.bundleId) else { return }
+      session.sendControl(.appIconData(.init(bundleId: app.bundleId, png: png)))
+    case let .launchApp(app):
+      guard hello?.windows == true else { return }
+      // Opening a proxy app from the Dock: the app comes up there, then its windows are listed.
+      withConsent { [self] in
+        guard WindowControl.launch(bundleId: app.bundleId) else {
+          sendError("app_unavailable", "That app is not on the streamed Mac.")
+          sendWindows()
+          return
+        }
+        queue.asyncAfter(deadline: .now() + 1.2) { [weak self] in self?.sendWindows() }
+      }
     default: break
     }
   }
@@ -403,15 +426,19 @@ public final class DesktopPublisher: @unchecked Sendable {
     }
     do {
       let windows = try LHWindows.list()
-      session.sendControl(.windows(.init(windows: windows.map { Self.entry(app: $0.app, id: Int($0.windowId), title: $0.title) })))
+      session.sendControl(.windows(.init(windows: windows.map {
+        Self.entry(app: $0.app, id: Int($0.windowId), title: $0.title, bundleId: $0.bundleId)
+      })))
     } catch {
       session.sendControl(.windows(.init(windows: [])))
       sendError("windows_unavailable", error.localizedDescription)
     }
   }
 
-  static func entry(app: String, id: Int, title: String) -> WindowEntry {
-    WindowEntry(app: app.prefix(utf16: 200), id: id, title: title.prefix(utf16: 500))
+  static func entry(app: String, id: Int, title: String, bundleId: String? = nil) -> WindowEntry {
+    var entry = WindowEntry(app: app.prefix(utf16: 200), id: id, title: title.prefix(utf16: 500))
+    entry.bundleId = bundleId.flatMap { $0.isEmpty ? nil : $0.prefix(utf16: 255) }
+    return entry
   }
 
   private func setQuality(_ next: StreamQuality) {

@@ -303,3 +303,64 @@ private func windowFrames(_ received: Received, _ windowId: UInt32) -> [ViewerLi
     ra.messages.contains { $0.type == "control" && String(decoding: $0.message!.data, as: UTF8.self).contains("window-closed") }
   }
 }
+
+@Test func aWindowListGoesToTheAppThatAskedAndAPopOutBringsTheAppsIcon() async throws {
+  let windows = try TestWindows(count: 1)
+  defer { windows.stop() }
+  let w1 = UInt32(try #require(windows.ids.first))
+  let relay = FakeRelay()
+  let viewers = HelperViewers(send: { relay.fromViewer($0) })
+  viewers.bindAddress = "127.0.0.1"
+  let sessions = HelperSessions(send: { relay.fromPublisher($0) }, makeOptions: {
+    DesktopPublisherOptions(requestConsent: { _, _ in ConsentAnswer(granted: false) }, openInput: { _ in nil })
+  })
+  sessions.bindAddress = "127.0.0.1"
+  sessions.requestConsent = { _, _, _ in ConsentResult(granted: true, credential: nil) }
+  relay.viewers = viewers
+  relay.sessions = sessions
+  defer { sessions.endAll(reason: "test"); viewers.endAll(reason: "test") }
+  let popOuts = PopOuts()
+  viewers.onPopOut = { popOuts.add($0) }
+  let path = NSTemporaryDirectory() + "lh-v-\(UUID().uuidString.prefix(6)).sock"
+  let server = try FrameServer(path: path, queue: viewers.queue, admit: { _ in true }) { viewers.attach($0) }
+  defer { server.close() }
+  func connect(_ label: String) throws -> (FrameSocket, Received) {
+    let app = try #require(FrameSocket.connect(path: path, queue: DispatchQueue(label: label)))
+    let received = Received()
+    app.onFrame = { received.add($0) }
+    app.start()
+    return (app, received)
+  }
+  func control(_ json: String) -> ViewerLinkFrame { ViewerLinkMessage(type: "control", message: JSONObject(Data(json.utf8))).frame() }
+  func lists(_ received: Received) -> Int {
+    received.messages.filter { $0.type == "control" && String(decoding: $0.message!.data, as: UTF8.self).contains(#""type":"windows""#) }.count
+  }
+  let (a, ra) = try connect("whole")
+  let (b, rb) = try connect("proxy")
+  defer { a.close(); b.close() }
+  a.send(ViewerLinkMessage(type: "open", deviceId: "air").frame())
+  try await eventually(15) { ra.messages.contains { $0.type == "control-open" } }
+  b.send(ViewerLinkMessage(type: "open", deviceId: "air", main: false).frame())
+  try await eventually(10) { rb.messages.contains { $0.type == "control-open" } }
+  b.send(control(#"{"type":"hello","protocol":1,"viewerName":"Studio","decoders":{"h264":true,"hevc":true},"windows":true}"#))
+  b.send(control(#"{"type":"open-window","windowId":\#(w1)}"#)) // asks for consent, granted
+  try await eventually(15) { windowFrames(rb, w1).contains { $0.key } }
+
+  b.send(control(#"{"type":"list-windows"}"#))
+  try await eventually(5) { lists(rb) == 1 }
+  try await Task.sleep(for: .milliseconds(300))
+  #expect(lists(ra) == 0)
+
+  b.send(ViewerLinkMessage(type: "pop-out", windowId: Int(w1), bundleId: "com.apple.finder", appName: "Finder", name: "Air").frame())
+  try await eventually(5) { !popOuts.all.isEmpty }
+  let popOut = try #require(popOuts.all.first)
+  #expect(popOut.deviceId == "air" && popOut.macName == "Air" && popOut.bundleId == "com.apple.finder" && popOut.windowId == Int(w1))
+  #expect(popOut.icon.map { $0.starts(with: [0x89, 0x50, 0x4e, 0x47]) } == true) // a PNG
+}
+
+private final class PopOuts: @unchecked Sendable {
+  private let lock = NSLock()
+  private var items: [HelperViewers.PopOut] = []
+  func add(_ item: HelperViewers.PopOut) { lock.withLock { items.append(item) } }
+  var all: [HelperViewers.PopOut] { lock.withLock { items } }
+}

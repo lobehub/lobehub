@@ -1,0 +1,131 @@
+import AppKit
+import StreamLink
+import StreamProtocol
+
+/// A remote app as a local one (design "代理 app"): its windows on the remote Mac become fusion
+/// windows here, under this app's own name and Dock icon. Opened from the Dock or Spotlight it starts
+/// the remote app and takes its windows; opened for a popped-out window it takes that one. ⌘Q quits
+/// the remote app. New windows of the app are picked up as they appear.
+public final class ProxyAppController: NSObject {
+  public let session: RemoteSession
+  private let link: ViewerLinkClient
+  private let deviceId: String
+  private let bundleId: String
+  private let relayOnly: Bool
+  private var fusion: [Int: FusionWindow] = [:]
+  private var asked: Set<Int>
+  private var refresh: Timer?
+  private var started = false
+  /// Windows the person closed here: a list that still has them (closing takes a moment) does not reopen them.
+  private var closedHere: Set<Int> = []
+  public var onEnded: ((String?) -> Void)?
+
+  /// How often the remote app's windows are listed, to pick up new ones.
+  static let refreshInterval: TimeInterval = 2
+
+  public init(link: ViewerLinkClient, deviceId: String, bundleId: String, relayOnly: Bool, windows: [Int]) {
+    self.link = link
+    self.deviceId = deviceId
+    self.bundleId = bundleId
+    self.relayOnly = relayOnly
+    asked = Set(windows)
+    session = RemoteSession(link: link)
+    super.init()
+    session.setSound(false)
+    link.onControlOpen = { [weak self] in DispatchQueue.main.async { self?.connected() } }
+    link.onControl = { [weak self] control in DispatchQueue.main.async { self?.control(control) } }
+    link.onWindowVideo = { [weak self] windowId, unit in DispatchQueue.main.async { self?.fusion[Int(windowId)]?.show(unit) } }
+    link.onState = { [weak self] state, reason in
+      guard state == "ended" else { return }
+      DispatchQueue.main.async { self?.ended(reason) }
+    }
+    link.onClose = { [weak self] in DispatchQueue.main.async { self?.ended("helper_gone") } }
+  }
+
+  public func start() { link.open(deviceId: deviceId, relayOnly: relayOnly, main: false) }
+
+  /// Another window of this app was popped out while it runs.
+  public func take(windowId: Int) {
+    guard started else {
+      asked.insert(windowId)
+      return
+    }
+    open(windowId)
+  }
+
+  /// The Dock icon was clicked with no window here: bring the app up there (it opens a window).
+  public func reopen() { send(.launchApp(.init(bundleId: bundleId))) }
+
+  /// ⌘Q: quits the remote app, then this one.
+  public func quitRemote() {
+    send(.quitApp(.init(bundleId: bundleId)))
+    session.close()
+  }
+
+  // MARK: -
+
+  private func connected() {
+    started = true
+    let screen = NSScreen.main?.frame.size ?? CGSize(width: 1440, height: 900)
+    let scale = NSScreen.main?.backingScaleFactor ?? 2
+    let hello: [String: Any] = [
+      "type": "hello", "protocol": 1, "viewerName": Host.current().localizedName ?? "Mac",
+      "decoders": ["h264": true, "hevc": true], "windows": true,
+      "viewport": ["width": Int(screen.width * scale), "height": Int(screen.height * scale)],
+    ]
+    if let data = try? JSONSerialization.data(withJSONObject: hello), let message = StreamProtocol.parseControl(data) { send(message) }
+    if asked.isEmpty {
+      reopen()
+    } else {
+      for windowId in asked { open(windowId) }
+    }
+    refresh = Timer.scheduledTimer(withTimeInterval: Self.refreshInterval, repeats: true) { [weak self] _ in
+      self?.send(.listWindows)
+    }
+  }
+
+  private func control(_ message: ControlMessage) {
+    switch message {
+    case let .windows(list):
+      let mine = list.windows.filter { $0.bundleId == bundleId }
+      closedHere.formIntersection(mine.map(\.id))
+      for window in mine where fusion[window.id] == nil && !closedHere.contains(window.id) { open(window.id, title: window.title) }
+    case let .windowFrame(change): fusion[change.windowId]?.follow(change.frame)
+    case let .windowClosed(ref):
+      fusion.removeValue(forKey: ref.windowId)?.close()
+    case let .consent(consent) where consent.state == .denied:
+      ended("consent_denied")
+    default: break
+    }
+  }
+
+  private func open(_ windowId: Int, title: String = "") {
+    guard fusion[windowId] == nil else { return }
+    let window = FusionWindow(windowId: windowId, title: title)
+    window.onInput = { [session] in session.input($0) }
+    window.onResized = { [weak self] size in
+      self?.send(.resizeWindow(.init(windowId: windowId, width: Double(size.width), height: Double(size.height))))
+    }
+    window.onFocus = { [weak self] in
+      self?.send(.focusWindow(.init(windowId: windowId)))
+      self?.session.setInStream(true)
+    }
+    window.onCloseRemote = { [weak self] in
+      self?.closedHere.insert(windowId)
+      self?.send(.windowAction(.init(windowId: windowId, action: .close)))
+    }
+    window.onNeedKeyframe = { [link] in link.requestKeyframe(windowId: windowId) }
+    window.onQuit = { NSApp.terminate(nil) }
+    fusion[windowId] = window
+    send(.openWindow(.init(windowId: windowId)))
+  }
+
+  private func ended(_ reason: String?) {
+    refresh?.invalidate()
+    for window in fusion.values { window.close() }
+    fusion = [:]
+    onEnded?(reason)
+  }
+
+  private func send(_ message: ControlMessage) { link.send(message) }
+}

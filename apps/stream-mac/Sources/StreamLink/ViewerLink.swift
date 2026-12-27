@@ -124,11 +124,19 @@ public struct ViewerLinkMessage: Codable, Equatable, Sendable {
   public var link: String?
   /// control and input: the wire message, as JSON.
   public var message: JSONObject?
+  /// pop-out (app → helper): the window to give its own app, the app it belongs to, and the Mac's
+  /// name for that app's proxy.
+  public var windowId: Int?
+  public var bundleId: String?
+  public var appName: String?
+  public var name: String?
 
   public init(type: String, deviceId: String? = nil, relayOnly: Bool? = nil, main: Bool? = nil, state: String? = nil,
-              reason: String? = nil, link: String? = nil, message: JSONObject? = nil) {
+              reason: String? = nil, link: String? = nil, message: JSONObject? = nil, windowId: Int? = nil,
+              bundleId: String? = nil, appName: String? = nil, name: String? = nil) {
     self.type = type; self.deviceId = deviceId; self.relayOnly = relayOnly; self.main = main; self.state = state
     self.reason = reason; self.link = link; self.message = message
+    self.windowId = windowId; self.bundleId = bundleId; self.appName = appName; self.name = name
   }
 
   public func frame() -> ViewerLinkFrame { .message((try? JSONEncoder().encode(self)) ?? Data("{}".utf8)) }

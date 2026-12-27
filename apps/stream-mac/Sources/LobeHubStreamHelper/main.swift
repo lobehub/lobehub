@@ -90,6 +90,30 @@ runtime.onOpenViewer = { deviceId, name, relayOnly in
     }
   }
 }
+viewers.onPopOut = { request in
+  DispatchQueue.main.async {
+    do {
+      let spec = ProxyApps.Spec(deviceId: request.deviceId, macName: request.macName, bundleId: request.bundleId,
+                                appName: request.appName, icon: request.icon)
+      let identifier = ProxyApps.bundleIdentifier(spec)
+      if !NSRunningApplication.runningApplications(withBundleIdentifier: identifier).isEmpty {
+        // Already open: it takes the window as it is (remaking it under a running copy would not).
+        DistributedNotificationCenter.default().postNotificationName(
+          .init("com.lobehub.remote.pop-out"), object: identifier, userInfo: ["windowId": request.windowId], deliverImmediately: true)
+        return
+      }
+      let app = try proxies.ensure(spec)
+      let configuration = NSWorkspace.OpenConfiguration()
+      configuration.arguments = ["--window", "\(request.windowId)"]
+      configuration.activates = true
+      NSWorkspace.shared.openApplication(at: app, configuration: configuration) { _, error in
+        if let error { log("could not open \(spec.displayName): \(error.localizedDescription)") }
+      }
+    } catch {
+      log("could not make the app for \(request.appName): \(error)")
+    }
+  }
+}
 let viewerServer: FrameServer
 do {
   try runtime.start()

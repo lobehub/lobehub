@@ -32,10 +32,29 @@ public final class HelperViewers: @unchecked Sendable {
     var windowLinks: [UInt32: Set<ObjectIdentifier>] = [:]
     /// Which window each window stream's SSRC carries (window-stream).
     var ssrcWindow: [UInt32: UInt32] = [:]
+    /// Links waiting for a window list (list-windows, launch-app), in order: each list goes to the next.
+    var windowsAskers: [ObjectIdentifier] = []
     init(id: String, peer: String, relayOnly: Bool) { self.id = id; self.peer = peer; self.relayOnly = relayOnly }
   }
 
   public var log: (@Sendable (String) -> Void)?
+
+  /// A window to give its own app on this Mac: what the helper needs to make that app's proxy.
+  public struct PopOut: Sendable {
+    public var deviceId: String
+    public var macName: String
+    public var bundleId: String
+    public var appName: String
+    public var windowId: Int
+    /// The app's icon (PNG), when the remote Mac sent it in time.
+    public var icon: Data?
+  }
+
+  /// Called on the viewers' queue once the icon arrived or the wait ended.
+  public var onPopOut: (@Sendable (PopOut) -> Void)?
+  /// How long a pop-out waits for the remote app's icon.
+  public var iconWait: TimeInterval = 2
+  private var iconWaits: [String: [(PopOut) -> Void]] = [:]
   /// macOS refused this helper's traffic on the local network while a session could only connect
   /// there: LobeHub guides the person here to Local Network in System Settings.
   public var onLocalNetworkDenied: (@Sendable () -> Void)?
@@ -105,7 +124,16 @@ public final class HelperViewers: @unchecked Sendable {
         }
       case "input":
         if let data = message.message?.data, let input = try? JSONDecoder().decode(InputMessage.self, from: data) { viewer.sendInput(input) }
-      case "keyframe": viewer.requestKeyframe()
+      case "keyframe":
+        if let windowId = message.windowId.map(UInt32.init) {
+          if let ssrc = session.ssrcWindow.first(where: { $0.value == windowId })?.key { viewer.requestKeyframe(ssrc: ssrc) }
+        } else {
+          viewer.requestKeyframe()
+        }
+      case "pop-out":
+        guard let windowId = message.windowId, let bundleId = message.bundleId else { return }
+        popOut(PopOut(deviceId: session.peer, macName: message.name ?? session.peer, bundleId: bundleId,
+                      appName: message.appName ?? bundleId, windowId: windowId), viewer: viewer)
       case "close": finish(session, reason: "viewer_closed", notifyPeer: true)
       default: break
       }
@@ -121,6 +149,9 @@ public final class HelperViewers: @unchecked Sendable {
   /// open, and a link joining a window already streamed gets a keyframe instead. True when handled.
   private func routeWindow(_ control: ControlMessage, from key: ObjectIdentifier, in session: Session, viewer: ViewerSession) -> Bool {
     switch control {
+    case .listWindows, .launchApp:
+      session.windowsAskers.append(key)
+      return false
     case let .openWindow(ref):
       let windowId = UInt32(ref.windowId)
       let already = !(session.windowLinks[windowId]?.isEmpty ?? true)
@@ -218,8 +249,17 @@ public final class HelperViewers: @unchecked Sendable {
     viewer.onControl = { [weak self] control in
       let frame = ViewerLinkMessage(type: "control", message: JSONObject(StreamProtocol.encode(control))).frame()
       self?.queue.async {
-        self?.windowControl(id, control)
-        self?.forward(id, frame)
+        guard let self else { return }
+        self.windowControl(id, control)
+        // A window list goes to the app that asked for it; the rest to every app.
+        if case .windows = control, let session = self.sessions[id], !session.windowsAskers.isEmpty {
+          let asker = session.windowsAskers.removeFirst()
+          if let link = session.links[asker] {
+            link.send(frame)
+            return
+          }
+        }
+        self.forward(id, frame)
       }
     }
     viewer.onStreamUnit = { [weak self] ssrc, received in
@@ -288,7 +328,32 @@ public final class HelperViewers: @unchecked Sendable {
     case let .windowClosed(ref):
       session.ssrcWindow = session.ssrcWindow.filter { $0.value != UInt32(ref.windowId) }
       session.windowLinks[UInt32(ref.windowId)] = nil
+    case let .appIconData(icon):
+      let png = Data(base64Encoded: icon.png)
+      for finish in iconWaits.removeValue(forKey: icon.bundleId) ?? [] {
+        finish(PopOut(deviceId: "", macName: "", bundleId: icon.bundleId, appName: "", windowId: 0, icon: png))
+      }
     default: break
+    }
+  }
+
+  /// Asks the remote Mac for the app's icon, then hands the pop-out on with it (or without, after
+  /// `iconWait`), once.
+  private func popOut(_ request: PopOut, viewer: ViewerSession) {
+    var done = false
+    let finish: (PopOut) -> Void = { [weak self] arrived in
+      guard !done else { return }
+      done = true
+      var result = request
+      result.icon = arrived.icon
+      self?.onPopOut?(result)
+    }
+    iconWaits[request.bundleId, default: []].append(finish)
+    viewer.sendControl(.appIcon(.init(bundleId: request.bundleId)))
+    queue.asyncAfter(deadline: .now() + iconWait) { [weak self] in
+      guard let self else { return }
+      iconWaits[request.bundleId] = nil
+      finish(request)
     }
   }
 

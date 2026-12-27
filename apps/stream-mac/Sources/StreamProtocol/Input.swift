@@ -162,6 +162,17 @@ extension InputMessage {
     }
   }
 
+  /// The same input aimed at a streamed window (nil: the selected source); touch and buttons stay.
+  public func aimed(at windowId: Int?) -> InputMessage {
+    switch self {
+    case var .mouse(p): p.windowId = windowId; return .mouse(p)
+    case var .mouseMove(p): p.windowId = windowId; return .mouseMove(p)
+    case var .wheel(p): p.windowId = windowId; return .wheel(p)
+    case var .key(p): p.windowId = windowId; return .key(p)
+    case .touch, .button: return self
+    }
+  }
+
   /// The streamed window the input is aimed at; nil: the selected source.
   public var windowId: Int? {
     switch self {

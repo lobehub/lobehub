@@ -29,6 +29,16 @@ public final class ViewerLinkClient: @unchecked Sendable {
     socket.start()
   }
 
+  /// Asks for a keyframe of one window's stream (its picture failed to decode).
+  public func requestKeyframe(windowId: Int) {
+    socket.send(ViewerLinkMessage(type: "keyframe", windowId: windowId).frame())
+  }
+
+  /// Gives a remote window its own app here (the helper makes that app's proxy and opens it there).
+  public func popOut(windowId: Int, bundleId: String, appName: String, macName: String) {
+    socket.send(ViewerLinkMessage(type: "pop-out", windowId: windowId, bundleId: bundleId, appName: appName, name: macName).frame())
+  }
+
   /// `main` false: this app shows windows only and gets no frames of the selected source.
   public func open(deviceId: String, relayOnly: Bool = false, main: Bool = true) {
     socket.send(ViewerLinkMessage(type: "open", deviceId: deviceId, relayOnly: relayOnly ? true : nil, main: main ? nil : false).frame())

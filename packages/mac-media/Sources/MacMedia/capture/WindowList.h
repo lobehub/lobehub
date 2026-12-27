@@ -30,4 +30,11 @@ bool WindowAtPoint(CGPoint point, WindowInfo *window);
 // Brings the window and its app to the front so typed keys reach it. Needs Accessibility.
 bool FocusWindow(uint32_t windowId);
 
+enum class WindowAction { Close, Minimize, Zoom };
+
+/** Moves and resizes a window through accessibility; `frame` in global points, origin top left. */
+bool SetWindowFrame(uint32_t windowId, CGRect frame);
+/** Presses its close, minimize or zoom button. */
+bool PerformWindowAction(uint32_t windowId, WindowAction action);
+
 }  // namespace lobestream

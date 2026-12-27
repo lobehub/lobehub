@@ -232,6 +232,11 @@ static constexpr int kAudioBitrate = 64'000;
 }
 
 + (BOOL)focusWindow:(uint32_t)windowId { return FocusWindow(windowId); }
++ (BOOL)setFrameOfWindow:(uint32_t)windowId frame:(CGRect)frame { return SetWindowFrame(windowId, frame); }
++ (BOOL)performAction:(NSInteger)action onWindow:(uint32_t)windowId {
+  if (action < 0 || action > 2) return NO;
+  return PerformWindowAction(windowId, (WindowAction)action);
+}
 @end
 
 @implementation LHPasteboard {

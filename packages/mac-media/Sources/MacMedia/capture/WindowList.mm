@@ -110,6 +110,61 @@ bool WindowAtPoint(CGPoint point, WindowInfo *window) {
   return found;
 }
 
+/** Runs `body` with the accessibility element of the window, when there is one. */
+static bool WithAXWindow(uint32_t windowId, bool (^body)(AXUIElementRef app, AXUIElementRef window)) {
+  int pid = OwnerPid(windowId);
+  if (pid <= 0) return false;
+  AXUIElementRef app = AXUIElementCreateApplication(pid);
+  if (!app) return false;
+  bool done = false;
+  CFArrayRef windows = nullptr;
+  if (AXUIElementCopyAttributeValue(app, kAXWindowsAttribute, (CFTypeRef *)&windows) == kAXErrorSuccess && windows) {
+    for (CFIndex i = 0; i < CFArrayGetCount(windows); i++) {
+      AXUIElementRef window = (AXUIElementRef)CFArrayGetValueAtIndex(windows, i);
+      CGWindowID candidate = 0;
+      if (_AXUIElementGetWindow(window, &candidate) != kAXErrorSuccess || candidate != windowId) continue;
+      done = body(app, window);
+      break;
+    }
+    CFRelease(windows);
+  }
+  CFRelease(app);
+  return done;
+}
+
+bool SetWindowFrame(uint32_t windowId, CGRect frame) {
+  return WithAXWindow(windowId, ^bool(AXUIElementRef, AXUIElementRef window) {
+    CGPoint origin = frame.origin;
+    CGSize size = frame.size;
+    AXValueRef position = AXValueCreate((AXValueType)kAXValueCGPointType, &origin);
+    AXValueRef extent = AXValueCreate((AXValueType)kAXValueCGSizeType, &size);
+    // Size, move, size again: a window that cannot grow where it is grows after the move.
+    bool sized = AXUIElementSetAttributeValue(window, kAXSizeAttribute, extent) == kAXErrorSuccess;
+    bool moved = AXUIElementSetAttributeValue(window, kAXPositionAttribute, position) == kAXErrorSuccess;
+    AXUIElementSetAttributeValue(window, kAXSizeAttribute, extent);
+    CFRelease(position);
+    CFRelease(extent);
+    return sized || moved;
+  });
+}
+
+bool PerformWindowAction(uint32_t windowId, WindowAction action) {
+  return WithAXWindow(windowId, ^bool(AXUIElementRef, AXUIElementRef window) {
+    CFStringRef attribute = action == WindowAction::Close ? kAXCloseButtonAttribute
+                            : action == WindowAction::Minimize ? kAXMinimizeButtonAttribute
+                                                               : kAXZoomButtonAttribute;
+    AXUIElementRef button = nullptr;
+    if (AXUIElementCopyAttributeValue(window, attribute, (CFTypeRef *)&button) != kAXErrorSuccess || !button) {
+      // No button (a panel): minimizing still works through the attribute.
+      return action == WindowAction::Minimize &&
+             AXUIElementSetAttributeValue(window, kAXMinimizedAttribute, kCFBooleanTrue) == kAXErrorSuccess;
+    }
+    bool pressed = AXUIElementPerformAction(button, kAXPressAction) == kAXErrorSuccess;
+    CFRelease(button);
+    return pressed;
+  });
+}
+
 bool FocusWindow(uint32_t windowId) {
   int pid = OwnerPid(windowId);
   if (pid <= 0) return false;

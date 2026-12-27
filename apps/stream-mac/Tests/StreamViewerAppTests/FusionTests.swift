@@ -1,0 +1,20 @@
+import CoreGraphics
+import StreamProtocol
+import Testing
+@testable import StreamViewerApp
+
+private let screen = CGRect(x: 0, y: 25, width: 1440, height: 875) // visible frame under a menu bar
+
+@Test func aRemoteWindowLandsAtTheSamePlaceFromTheTopLeft() {
+  let frame = FusionWindow.localFrame(WindowFrame(x: 100, y: 80, width: 500, height: 300), screen: screen)
+  #expect(frame == CGRect(x: 100, y: 900 - 80 - 300, width: 500, height: 300))
+}
+
+@Test func aRemoteWindowOffThisScreenIsKeptOnIt() {
+  // Further right and lower than this screen reaches (a bigger remote display).
+  let frame = FusionWindow.localFrame(WindowFrame(x: 2400, y: 1300, width: 600, height: 400), screen: screen)
+  #expect(frame == CGRect(x: 1440 - 600, y: 25, width: 600, height: 400))
+  // Larger than this screen: shrunk to it.
+  let big = FusionWindow.localFrame(WindowFrame(x: 0, y: 0, width: 3000, height: 2000), screen: screen)
+  #expect(big == screen)
+}

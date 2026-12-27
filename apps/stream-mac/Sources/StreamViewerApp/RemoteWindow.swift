@@ -21,6 +21,7 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
   private var framesShown = 0
   private var keyUpMonitor: Any?
   private var unlockShown = false
+  private var selectedOnce = false
   public private(set) var state = "opening"
   public var onEnded: ((String?) -> Void)?
 
@@ -83,6 +84,10 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     link.onClose = { [weak self] in DispatchQueue.main.async { self?.stateChanged("ended", "helper_gone") } }
     controls.onSelect = { [weak self] source in self?.send(["type": "select", "source": Self.json(source)]) }
     controls.onListWindows = { [weak self] in self?.send(["type": "list-windows"]) }
+    controls.onPopOut = { [weak self] entry in
+      guard let self, let bundleId = entry.bundleId else { return }
+      self.link.popOut(windowId: entry.id, bundleId: bundleId, appName: entry.app, macName: self.window.title)
+    }
     controls.onQuality = { [weak self] quality in self?.send(["type": "quality"].merging(Self.json(quality)) { a, _ in a }) }
     controls.onSound = { [weak self] on in
       self?.session.setSound(on)
@@ -103,14 +108,18 @@ public final class RemoteWindow: NSObject, NSWindowDelegate {
     let scale = window.backingScaleFactor
     send([
       "type": "hello", "protocol": 1, "viewerName": Host.current().localizedName ?? "Mac",
-      "decoders": ["h264": true, "hevc": true],
+      "decoders": ["h264": true, "hevc": true], "windows": true,
       "viewport": ["width": Int(size.width * scale), "height": Int(size.height * scale)],
     ])
   }
 
   private func control(_ message: ControlMessage) {
     switch message {
-    case .sources: send(["type": "select", "source": ["kind": "display"]])
+    case .sources:
+      // Another app of this session (a proxy) said hello too: what is shown here stays.
+      guard !selectedOnce else { return }
+      selectedOnce = true
+      send(["type": "select", "source": ["kind": "display"]])
     case let .selected(selected):
       if selected.width > 0, selected.height > 0 {
         window.contentAspectRatio = NSSize(width: selected.width, height: selected.height)

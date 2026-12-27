@@ -12,6 +12,15 @@ public final class RemoteView: NSView {
   /// Files dropped on the picture, and where (0..1 from the top left).
   public var onDropFiles: (([URL], CGPoint) -> Void)?
 
+  /// Set for one streamed window (a fusion window): input carries it, the picture fills the view
+  /// (the window is the picture's size), and a drag starting in the top `localDragBand` points moves
+  /// this local window instead of the remote one.
+  public var windowId: Int? {
+    didSet { display.videoGravity = windowId == nil ? .resizeAspect : .resize }
+  }
+  public var localDragBand: CGFloat = 0
+  private var pendingDown: NSEvent?
+
   private let display = AVSampleBufferDisplayLayer()
   private let builder = SampleBuilder()
   private var pictureSize = CGSize(width: 16, height: 10)
@@ -67,9 +76,15 @@ public final class RemoteView: NSView {
 
   // MARK: - Input
 
-  private var mapper: InputMapper { InputMapper(picture: pictureSize, view: bounds.size) }
+  private var mapper: InputMapper { InputMapper(picture: windowId == nil ? pictureSize : bounds.size, view: bounds.size) }
 
   private func point(_ event: NSEvent) -> CGPoint? { mapper.normalized(convert(event.locationInWindow, from: nil)) }
+
+  private func emit(_ message: InputMessage) { onInput?(message.aimed(at: windowId)) }
+
+  private func inDragBand(_ event: NSEvent) -> Bool {
+    localDragBand > 0 && convert(event.locationInWindow, from: nil).y >= bounds.height - localDragBand
+  }
 
   private func button(_ event: NSEvent) -> InputMessage.Mouse.Button {
     switch event.type {
@@ -81,22 +96,46 @@ public final class RemoteView: NSView {
 
   private func press(_ event: NSEvent, _ phase: PressPhase) {
     guard let p = point(event) else { return }
-    onInput?(.mouse(.init(button: button(event), phase: phase, x: p.x, y: p.y)))
+    emit(.mouse(.init(button: button(event), phase: phase, x: p.x, y: p.y)))
   }
 
   private func move(_ event: NSEvent) {
     guard let p = point(event) else { return }
-    onInput?(.mouseMove(.init(x: p.x, y: p.y)))
+    emit(.mouseMove(.init(x: p.x, y: p.y)))
   }
 
-  public override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(self); press(event, .down) }
-  public override func mouseUp(with event: NSEvent) { press(event, .up) }
+  public override func mouseDown(with event: NSEvent) {
+    window?.makeFirstResponder(self)
+    // In the title bar: a click goes to the remote window (its buttons), a drag moves this one.
+    if inDragBand(event) {
+      pendingDown = event
+      return
+    }
+    press(event, .down)
+  }
+
+  public override func mouseUp(with event: NSEvent) {
+    if let down = pendingDown {
+      pendingDown = nil
+      press(down, .down)
+    }
+    press(event, .up)
+  }
   public override func rightMouseDown(with event: NSEvent) { press(event, .down) }
   public override func rightMouseUp(with event: NSEvent) { press(event, .up) }
   public override func otherMouseDown(with event: NSEvent) { press(event, .down) }
   public override func otherMouseUp(with event: NSEvent) { press(event, .up) }
   public override func mouseMoved(with event: NSEvent) { move(event) }
-  public override func mouseDragged(with event: NSEvent) { move(event) }
+  public override func mouseDragged(with event: NSEvent) {
+    if let down = pendingDown {
+      let start = down.locationInWindow, now = event.locationInWindow
+      guard hypot(now.x - start.x, now.y - start.y) > 3 else { return }
+      pendingDown = nil
+      window?.performDrag(with: down)
+      return
+    }
+    move(event)
+  }
   public override func rightMouseDragged(with event: NSEvent) { move(event) }
   public override func otherMouseDragged(with event: NSEvent) { move(event) }
 
@@ -104,7 +143,7 @@ public final class RemoteView: NSView {
     guard let p = point(event) else { return }
     // Pixels when the device has them (trackpad), lines otherwise, the way a browser reports deltas.
     let scale: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 16
-    onInput?(.wheel(.init(dx: -event.scrollingDeltaX * scale, dy: -event.scrollingDeltaY * scale, x: p.x, y: p.y)))
+    emit(.wheel(.init(dx: -event.scrollingDeltaX * scale, dy: -event.scrollingDeltaY * scale, x: p.x, y: p.y)))
   }
 
   public override func keyDown(with event: NSEvent) { key(event, .down) }
@@ -127,7 +166,7 @@ public final class RemoteView: NSView {
   private func key(_ event: NSEvent, _ phase: PressPhase) {
     if event.isARepeat, phase == .down { return }
     guard let code = InputMapper.code(forKeyCode: event.keyCode) else { return }
-    onInput?(.key(.init(code: code, phase: phase)))
+    emit(.key(.init(code: code, phase: phase)))
   }
 
   /// A key up AppKit does not deliver while ⌘ is held; the window's event monitor hands it over.
@@ -156,7 +195,7 @@ public final class RemoteView: NSView {
 
   /// Lets go of every modifier held when the window loses focus, so none stays down on the remote.
   public func releaseModifiers() {
-    for keyCode in pressedModifiers { if let code = InputMapper.code(forKeyCode: keyCode) { onInput?(.key(.init(code: code, phase: .up))) } }
+    for keyCode in pressedModifiers { if let code = InputMapper.code(forKeyCode: keyCode) { emit(.key(.init(code: code, phase: .up))) } }
     pressedModifiers = []
   }
 }

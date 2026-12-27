@@ -1,9 +1,11 @@
 import AppKit
 import StreamViewerApp
 
-// The viewer app for one remote Mac (design "代理 app"): opens it through the native helper's viewer
-// link and shows its desktop. A generated copy carries its Mac in Info.plist (LHRemoteDeviceId,
-// LHRemoteName, LHViewerSocket); for development the same come as --device, --name, --socket.
+// The viewer app for one remote Mac or one of its apps (design "代理 app"). A generated copy carries
+// what it stands for in Info.plist: LHRemoteDeviceId, LHRemoteName, LHViewerSocket, and for an app
+// LHRemoteBundleId; for development the same come as --device, --name, --socket, --bundle. With a
+// bundle id it shows that app's windows as local windows (--window <id> picks one to start with);
+// without, the Mac's whole screen.
 
 func setting(_ flag: String, _ key: String) -> String? {
   if let index = CommandLine.arguments.firstIndex(of: flag), index + 1 < CommandLine.arguments.count {
@@ -12,8 +14,19 @@ func setting(_ flag: String, _ key: String) -> String? {
   return Bundle.main.object(forInfoDictionaryKey: key) as? String
 }
 
+func argumentValues(_ flag: String) -> [String] {
+  CommandLine.arguments.indices.compactMap { index in
+    CommandLine.arguments[index] == flag && index + 1 < CommandLine.arguments.count ? CommandLine.arguments[index + 1] : nil
+  }
+}
+
+/// Posted by the helper when another window of a running proxy's app is popped out; the object is
+/// the proxy's bundle id.
+let popOutNotification = Notification.Name("com.lobehub.remote.pop-out")
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
   var remote: RemoteWindow?
+  var proxy: ProxyAppController?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     guard let deviceId = setting("--device", "LHRemoteDeviceId"), let socket = setting("--socket", "LHViewerSocket") else {
@@ -24,14 +37,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       fail("LobeHub is not running its streaming helper.")
       return
     }
-    let remote = RemoteWindow(link: link, deviceId: deviceId, name: setting("--name", "LHRemoteName") ?? deviceId,
-                              relayOnly: CommandLine.arguments.contains("--relay-only"))
-    self.remote = remote
-    remote.start()
+    let name = setting("--name", "LHRemoteName") ?? deviceId
+    let relayOnly = CommandLine.arguments.contains("--relay-only")
+    if let bundleId = setting("--bundle", "LHRemoteBundleId") {
+      installMenu()
+      let proxy = ProxyAppController(link: link, deviceId: deviceId, bundleId: bundleId, relayOnly: relayOnly,
+                                     windows: argumentValues("--window").compactMap(Int.init))
+      proxy.onEnded = { [weak self] reason in self?.ended(reason, name: name) }
+      self.proxy = proxy
+      DistributedNotificationCenter.default().addObserver(forName: popOutNotification, object: Bundle.main.bundleIdentifier, queue: .main) { note in
+        if let windowId = note.userInfo?["windowId"] as? Int { proxy.take(windowId: windowId) }
+      }
+      proxy.start()
+    } else {
+      let remote = RemoteWindow(link: link, deviceId: deviceId, name: name, relayOnly: relayOnly)
+      self.remote = remote
+      remote.start()
+    }
     NSApp.activate()
   }
 
-  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { proxy == nil }
+
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+    if !hasVisibleWindows { proxy?.reopen() }
+    return true
+  }
+
+  @objc func quitRemoteApp(_ sender: Any?) {
+    proxy?.quitRemote()
+    NSApp.terminate(nil)
+  }
+
+  /// A proxy shows its app's name in the menu bar, with Quit quitting the remote app.
+  private func installMenu() {
+    let title = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? ProcessInfo.processInfo.processName
+    let menu = NSMenu()
+    let appItem = NSMenuItem()
+    let appMenu = NSMenu(title: title)
+    appMenu.addItem(withTitle: String(localized: "Quit \(title)"), action: #selector(quitRemoteApp(_:)), keyEquivalent: "q").target = self
+    appItem.submenu = appMenu
+    menu.addItem(appItem)
+    NSApp.mainMenu = menu
+  }
+
+  private func ended(_ reason: String?, name: String) {
+    guard reason != nil, reason != "viewer_closed" else {
+      NSApp.terminate(nil)
+      return
+    }
+    let alert = NSAlert()
+    alert.messageText = String(localized: "\(name) is no longer connected.")
+    alert.informativeText = reason ?? ""
+    alert.runModal()
+    NSApp.terminate(nil)
+  }
 
   private func fail(_ message: String) {
     let alert = NSAlert()

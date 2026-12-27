@@ -9,10 +9,13 @@ final class RemoteControls: NSObject, NSMenuDelegate {
   var onListWindows: (() -> Void)?
   var onQuality: ((StreamQuality) -> Void)?
   var onSound: ((Bool) -> Void)?
+  /// A window picked to become its own app here.
+  var onPopOut: ((WindowEntry) -> Void)?
 
   private let source = NSPopUpButton(frame: .zero, pullsDown: false)
   private let quality = NSPopUpButton(frame: .zero, pullsDown: false)
   private let sound = NSButton(checkboxWithTitle: String(localized: "Sound"), target: nil, action: nil)
+  private let popOut = NSPopUpButton(frame: .zero, pullsDown: true)
   private var windows: [WindowEntry] = []
   private var selected: StreamSource = .display
 
@@ -36,7 +39,11 @@ final class RemoteControls: NSObject, NSMenuDelegate {
     sound.state = .on
     sound.target = self
     sound.action = #selector(soundToggled)
-    let stack = NSStackView(views: [source, quality, sound])
+    popOut.controlSize = .small
+    popOut.menu?.delegate = self
+    popOut.target = self
+    popOut.action = #selector(popOutPicked)
+    let stack = NSStackView(views: [source, popOut, quality, sound])
     stack.spacing = 8
     stack.edgeInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 10)
     stack.frame = NSRect(x: 0, y: 0, width: 400, height: 28)
@@ -67,6 +74,13 @@ final class RemoteControls: NSObject, NSMenuDelegate {
       source.addItem(withTitle: String(title.prefix(80)))
       source.lastItem?.representedObject = window.id
     }
+    popOut.removeAllItems()
+    popOut.addItem(withTitle: String(localized: "Pop Out"))
+    for window in windows where window.bundleId != nil {
+      let title = window.title.isEmpty ? window.app : "\(window.app) — \(window.title)"
+      popOut.addItem(withTitle: String(title.prefix(80)))
+      popOut.lastItem?.representedObject = window.id
+    }
     switch selected {
     case let .window(windowId):
       if let item = source.itemArray.first(where: { ($0.representedObject as? Int) == windowId }) { source.select(item) }
@@ -77,6 +91,11 @@ final class RemoteControls: NSObject, NSMenuDelegate {
   @objc private func sourcePicked() {
     guard let id = source.selectedItem?.representedObject as? Int else { return }
     onSelect?(id == 0 ? .display : .window(windowId: id))
+  }
+
+  @objc private func popOutPicked() {
+    guard let id = popOut.selectedItem?.representedObject as? Int, let window = windows.first(where: { $0.id == id }) else { return }
+    onPopOut?(window)
   }
 
   @objc private func qualityPicked() { onQuality?(Self.qualities[max(0, quality.indexOfSelectedItem)].1) }

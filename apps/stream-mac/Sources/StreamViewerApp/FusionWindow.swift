@@ -1,0 +1,119 @@
+import AppKit
+import StreamLink
+import StreamProtocol
+
+/// One remote window as a local one (design "融合窗口"): borderless, its content the remote window's
+/// picture with that window's own title bar and buttons; shadow and corners are drawn here. A drag on
+/// the title bar moves it here; a resize here resizes the remote window; ⌘W closes the remote window.
+public final class FusionWindow: NSObject, NSWindowDelegate {
+  /// A borderless window that can still be the key window and take keys.
+  final class Panel: NSWindow {
+    var onCommandKey: ((String) -> Bool)?
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+      if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, let key = event.charactersIgnoringModifiers,
+         onCommandKey?(key) == true { return true }
+      return super.performKeyEquivalent(with: event)
+    }
+  }
+
+  /// The remote title bar's height, where a drag moves the local window.
+  static let titleBand: CGFloat = 28
+
+  public let windowId: Int
+  public let window: NSWindow
+  public let view: RemoteView
+  public var onInput: ((InputMessage) -> Void)?
+  public var onResized: ((CGSize) -> Void)?
+  public var onFocus: (() -> Void)?
+  public var onCloseRemote: (() -> Void)?
+  /// ⌘Q: quit the remote app.
+  public var onQuit: (() -> Void)?
+  public var onNeedKeyframe: (() -> Void)?
+  /// The remote window's last frame (global points, top left), to follow its moves.
+  private var remoteFrame: WindowFrame?
+
+  public init(windowId: Int, title: String) {
+    self.windowId = windowId
+    view = RemoteView(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
+    let panel = Panel(contentRect: view.frame, styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
+    window = panel
+    super.init()
+    view.windowId = windowId
+    view.localDragBand = Self.titleBand
+    view.wantsLayer = true
+    view.layer?.cornerRadius = 10
+    view.layer?.masksToBounds = true
+    window.contentView = view
+    window.title = title
+    window.hasShadow = true
+    window.isOpaque = false
+    window.backgroundColor = .clear
+    window.delegate = self
+    window.isReleasedWhenClosed = false
+    window.minSize = NSSize(width: 160, height: 80)
+    view.onInput = { [weak self] in self?.onInput?($0) }
+    view.onNeedKeyframe = { [weak self] in self?.onNeedKeyframe?() }
+    panel.onCommandKey = { [weak self] key in
+      switch key {
+      case "w": self?.onCloseRemote?()
+      case "q": self?.onQuit?()
+      default: return false
+      }
+      return true
+    }
+  }
+
+  public func show(_ unit: ViewerLinkVideo) { view.show(unit) }
+
+  /// The remote window's frame: the first places and sizes this window, later ones move it by as
+  /// much as the remote one moved (an app moving its own window), and size it when not resizing here.
+  public func follow(_ frame: WindowFrame) {
+    defer { remoteFrame = frame }
+    guard let previous = remoteFrame else {
+      place(frame)
+      window.makeKeyAndOrderFront(nil)
+      window.makeFirstResponder(view)
+      return
+    }
+    var local = window.frame
+    local.origin.x += frame.x - previous.x
+    local.origin.y -= frame.y - previous.y
+    if !window.inLiveResize {
+      local.origin.y += local.height - frame.height
+      local.size = CGSize(width: frame.width, height: frame.height)
+    }
+    window.setFrame(local, display: true)
+  }
+
+  public func close() {
+    window.delegate = nil
+    window.close()
+  }
+
+  /// Where a remote frame goes on this Mac: the same place from the top left of the main screen,
+  /// kept on screen.
+  static func localFrame(_ frame: WindowFrame, screen: CGRect) -> CGRect {
+    let width = min(frame.width, screen.width), height = min(frame.height, screen.height)
+    let x = min(max(screen.minX + frame.x, screen.minX), screen.maxX - width)
+    let y = min(max(screen.maxY - frame.y - height, screen.minY), screen.maxY - height)
+    return CGRect(x: x, y: y, width: width, height: height)
+  }
+
+  private func place(_ frame: WindowFrame) {
+    let screen = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+    window.setFrame(Self.localFrame(frame, screen: screen), display: true)
+  }
+
+  // MARK: - NSWindowDelegate
+
+  public func windowDidEndLiveResize(_ notification: Notification) { onResized?(window.frame.size) }
+  public func windowDidBecomeKey(_ notification: Notification) { onFocus?() }
+  public func windowDidResignKey(_ notification: Notification) { view.releaseModifiers() }
+
+  public func windowShouldClose(_ sender: NSWindow) -> Bool {
+    onCloseRemote?()
+    return false
+  }
+}

@@ -28,9 +28,9 @@ private func makeTemplate(in dir: URL, version: String) throws -> URL {
   return app
 }
 
-private func iconPng() -> Data {
+private func iconPng(_ color: NSColor = .systemBlue) -> Data {
   let image = NSImage(size: NSSize(width: 256, height: 256), flipped: false) { rect in
-    NSColor.systemBlue.setFill()
+    color.setFill()
     NSBezierPath(roundedRect: rect, xRadius: 50, yRadius: 50).fill()
     return true
   }
@@ -80,6 +80,15 @@ private func run(_ tool: String, _ args: [String]) throws -> Int32 {
   #expect(!hasQuarantine(app.path) && !hasQuarantine(app.appendingPathComponent("Contents/MacOS/LobeHub Remote").path))
   #expect(try run("/usr/bin/codesign", ["--verify", "--strict", "--deep", app.path]) == 0)
   #expect(Set(proxies.cdhashes) == Set(try ProxyApps.cdhashes(app)) && proxies.cdhashes.count == 3) // nc has three slices
+
+  // The same icon again keeps it; a new one makes it again.
+  let made = try FileManager.default.attributesOfItem(atPath: app.appendingPathComponent("Contents/Info.plist").path)[.modificationDate] as? Date
+  try proxies.ensure(spec)
+  #expect(try FileManager.default.attributesOfItem(atPath: app.appendingPathComponent("Contents/Info.plist").path)[.modificationDate] as? Date == made)
+  var recolored = spec
+  recolored.icon = iconPng(.systemRed)
+  try proxies.ensure(recolored)
+  #expect(try FileManager.default.attributesOfItem(atPath: app.appendingPathComponent("Contents/Info.plist").path)[.modificationDate] as? Date != made)
 
   // The Mac's own viewer is named for the Mac.
   let screen = try proxies.ensure(.init(deviceId: "D3V1CE-studio-42", macName: "Studio"))

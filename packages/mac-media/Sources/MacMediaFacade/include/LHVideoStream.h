@@ -109,6 +109,10 @@ typedef NS_ENUM(NSInteger, LHVideoCodec) {
                 title:(NSString *_Nullable *_Nullable)title NS_SWIFT_NAME(frameOfWindow(_:frame:title:));
 /** Brings the window and its app to the front. Needs Accessibility. */
 + (BOOL)focusWindow:(uint32_t)windowId NS_SWIFT_NAME(focusWindow(_:));
+/** Moves and resizes a window (global points, origin top left) through accessibility. */
++ (BOOL)setFrameOfWindow:(uint32_t)windowId frame:(CGRect)frame NS_SWIFT_NAME(setFrame(ofWindow:frame:));
+/** Presses a window's close (0), minimize (1) or zoom (2) button. */
++ (BOOL)performAction:(NSInteger)action onWindow:(uint32_t)windowId NS_SWIFT_NAME(perform(_:onWindow:));
 @end
 
 /**

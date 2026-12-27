@@ -33,6 +33,8 @@ public final class ProxyApps: @unchecked Sendable {
     public var deviceId: String
     public var bundleId: String?
     public var templateVersion: String
+    /// FNV-1a of the icon it was made with, so the same icon does not make it again.
+    public var iconDigest: String?
   }
 
   public enum Failure: Error, CustomStringConvertible {
@@ -74,8 +76,8 @@ public final class ProxyApps: @unchecked Sendable {
     let url = root.appendingPathComponent(Self.folderName(spec.macName), isDirectory: true)
       .appendingPathComponent(Self.folderName(spec.displayName) + ".app", isDirectory: true)
     let recorded = lock.withLock { records[url.path] }
-    if spec.icon == nil, let recorded, recorded.templateVersion == version, recorded.deviceId == spec.deviceId,
-       recorded.bundleId == spec.bundleId, FileManager.default.fileExists(atPath: url.path) {
+    if let recorded, recorded.templateVersion == version, recorded.deviceId == spec.deviceId, recorded.bundleId == spec.bundleId,
+       spec.icon.map({ Self.digest($0) == recorded.iconDigest }) ?? true, FileManager.default.fileExists(atPath: url.path) {
       return url
     }
     try make(spec, at: url, version: version)
@@ -89,6 +91,12 @@ public final class ProxyApps: @unchecked Sendable {
     guard let bundle = spec.bundleId else { return "com.lobehub.remote.\(mac)" }
     let safe = bundle.map { $0.isLetter || $0.isNumber || $0 == "." || $0 == "-" ? $0 : "-" }
     return "com.lobehub.remote.\(mac).\(String(safe))"
+  }
+
+  static func digest(_ data: Data) -> String {
+    var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+    for byte in data { hash = (hash ^ UInt64(byte)) &* 0x100_0000_01b3 }
+    return String(hash, radix: 16)
   }
 
   static func folderName(_ name: String) -> String {
@@ -131,7 +139,8 @@ public final class ProxyApps: @unchecked Sendable {
     }
     let cdhashes = try Self.cdhashes(url)
     lock.withLock {
-      records[url.path] = Record(path: url.path, cdhashes: cdhashes, deviceId: spec.deviceId, bundleId: spec.bundleId, templateVersion: version)
+      records[url.path] = Record(path: url.path, cdhashes: cdhashes, deviceId: spec.deviceId, bundleId: spec.bundleId,
+                                 templateVersion: version, iconDigest: spec.icon.map(Self.digest))
     }
     save()
     // Spotlight and Launch Services learn about it now rather than on their next scan.
