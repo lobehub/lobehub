@@ -315,6 +315,14 @@ void lsp_close(lsp_publisher *publisher) {
 
 void lsp_destroy(lsp_publisher *publisher) {
   lsp_close(publisher);
+  // resetCallbacks waits for a callback in flight, so none reaches "user" after this returns.
+  guarded([&] {
+    for (auto &channel : publisher->channels)
+      if (channel) channel->resetCallbacks();
+    if (publisher->video) publisher->video->resetCallbacks();
+    if (publisher->audio) publisher->audio->resetCallbacks();
+    publisher->pc->resetCallbacks();
+  });
   for (auto &channel : publisher->channels) channel.reset();
   publisher->video.reset();
   publisher->audio.reset();

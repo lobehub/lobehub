@@ -26,7 +26,8 @@ public enum ControlMessage: Equatable, Sendable {
   }
   public struct Hinge: Codable, Equatable, Sendable { public var angle: Double }
   public struct Unlock: Codable, Equatable, Sendable { public var password: String }
-  public struct Ping: Codable, Equatable, Sendable { public var t: Double }
+  public struct Ping: Codable, Equatable, Sendable { public var t: Double
+    public init(t: Double) { self.t = t } }
   public struct Sources: Codable, Equatable, Sendable {
     public struct Display: Codable, Equatable, Sendable {
       public var available: Bool

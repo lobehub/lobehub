@@ -21,7 +21,7 @@ let libraries: [Target] = [
   ),
   .target(name: "StreamGateway"),
   .target(name: "StreamHelper", dependencies: ["StreamGateway", "StreamPublisher", "StreamProtocol"]),
-  .target(name: "StreamViewer", dependencies: ["StreamProtocol"]),
+  .target(name: "StreamViewer", dependencies: ["StreamProtocol", "StreamPublisher", "CPublisherPeer"]),
   // The publisher's PeerConnection on libdatachannel's C++ API: the C API has no pacing handler and
   // cannot keep one RTP config per codec on a track.
   .target(
@@ -41,7 +41,7 @@ let executables: [Target] = [
   .executableTarget(name: "LobeHubStreamHelper", dependencies: ["StreamHelper"]),
   .executableTarget(
     name: "LobeHubStreamLoopback",
-    dependencies: ["StreamPublisher", "StreamProtocol"],
+    dependencies: ["StreamPublisher", "StreamProtocol", "StreamViewer"],
     // A test tool driven from one stdin thread and one frame timer; strict concurrency adds nothing.
     swiftSettings: [.swiftLanguageMode(.v5)],
     linkerSettings: ["CoreMedia", "CoreVideo", "VideoToolbox"].map { .linkedFramework($0) }
@@ -53,7 +53,7 @@ let tests: [Target] = [
   .testTarget(name: "StreamGatewayTests", dependencies: ["StreamGateway"]),
   .testTarget(name: "StreamHelperTests", dependencies: ["StreamHelper", "StreamGateway", "StreamPublisher"]),
   .testTarget(name: "StreamPublisherTests", dependencies: ["StreamPublisher"]),
-  .testTarget(name: "StreamViewerTests", dependencies: ["StreamViewer"]),
+  .testTarget(name: "StreamViewerTests", dependencies: ["StreamViewer", "StreamPublisher", "StreamProtocol"]),
   .testTarget(
     name: "StreamTransportTests",
     dependencies: ["StreamTransport", "StreamProtocol"],

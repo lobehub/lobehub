@@ -5,6 +5,7 @@ import StreamPublisher
 // Test tool for the interop tests in apps/desktop .../native/__tests__: a Swift PublisherSession whose
 // signaling is JSON lines on stdin/stdout, reporting what reaches it as {"event": …} lines.
 //   (no flag)   publishes a synthetic VideoToolbox picture (publisherInterop.integration.test.ts)
+//   --viewer    answers as a Swift ViewerSession instead (nativeViewerInterop.integration.test.ts)
 //   --desktop   runs the real DesktopPublisher on this Mac's screen, with input recorded instead of
 //               injected (desktopPublisher.integration.test.ts)
 
@@ -19,6 +20,8 @@ func emit(_ object: [String: Any]) {
 
 let environment = ProcessInfo.processInfo.environment
 if let level = environment["LOBEHUB_RTC_LOG"].flatMap(Int32.init) { PublisherSession.log(level: level) }
+
+if CommandLine.arguments.contains("--viewer") { runViewer() }
 
 // LOBEHUB_BIND_ADDRESS=127.0.0.1 keeps ICE on loopback, which the Application Firewall leaves alone.
 guard let session = PublisherSession(iceServers: [], bindAddress: environment["LOBEHUB_BIND_ADDRESS"]) else {

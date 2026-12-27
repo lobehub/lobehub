@@ -4,12 +4,14 @@ public enum PressPhase: String, Codable, Sendable { case down, up }
 
 /// A message on the `input` or `pointer` DataChannel (protocol.ts `inputSchema`); `s` orders them.
 public enum InputMessage: Equatable, Sendable {
-  public struct Point: Codable, Equatable, Sendable { public var x, y: Double }
+  public struct Point: Codable, Equatable, Sendable { public var x, y: Double
+    public init(x: Double, y: Double) { self.x = x; self.y = y } }
   public struct Touch: Codable, Equatable, Sendable {
     public enum Phase: String, Codable, Sendable { case down, move, up }
     public var phase: Phase
     public var points: [Point]
     public var s: Int
+    public init(phase: Phase, points: [Point], s: Int = 0) { self.phase = phase; self.points = points; self.s = s }
   }
   public struct Mouse: Codable, Equatable, Sendable {
     public enum Button: String, Codable, Sendable { case left, right, middle }
@@ -17,27 +19,34 @@ public enum InputMessage: Equatable, Sendable {
     public var phase: PressPhase
     public var s: Int
     public var x, y: Double
+    public init(button: Button, phase: PressPhase, x: Double, y: Double, s: Int = 0) {
+      self.button = button; self.phase = phase; self.x = x; self.y = y; self.s = s
+    }
   }
   public struct MouseMove: Codable, Equatable, Sendable {
     public var s: Int
     public var x, y: Double
+    public init(x: Double, y: Double, s: Int = 0) { self.x = x; self.y = y; self.s = s }
   }
   public struct Wheel: Codable, Equatable, Sendable {
     public var dx, dy: Double
     public var s: Int
     public var x, y: Double
+    public init(dx: Double, dy: Double, x: Double, y: Double, s: Int = 0) { self.dx = dx; self.dy = dy; self.x = x; self.y = y; self.s = s }
   }
   public struct Key: Codable, Equatable, Sendable {
     /// `KeyboardEvent.code`: the physical key.
     public var code: String
     public var phase: PressPhase
     public var s: Int
+    public init(code: String, phase: PressPhase, s: Int = 0) { self.code = code; self.phase = phase; self.s = s }
   }
   public struct DeviceButton: Codable, Equatable, Sendable {
     public enum Name: String, Codable, Sendable { case appSwitch, back, home, lock, siri, volumeDown, volumeUp }
     public var name: Name
     public var phase: PressPhase
     public var s: Int
+    public init(name: Name, phase: PressPhase, s: Int = 0) { self.name = name; self.phase = phase; self.s = s }
   }
 
   case touch(Touch)
@@ -127,6 +136,18 @@ extension InputMessage {
     case let .wheel(p): p.s
     case let .key(p): p.s
     case let .button(p): p.s
+    }
+  }
+
+  /// A copy stamped with sequence number `s`.
+  public func sequenced(_ s: Int) -> InputMessage {
+    switch self {
+    case var .touch(p): p.s = s; return .touch(p)
+    case var .mouse(p): p.s = s; return .mouse(p)
+    case var .mouseMove(p): p.s = s; return .mouseMove(p)
+    case var .wheel(p): p.s = s; return .wheel(p)
+    case var .key(p): p.s = s; return .key(p)
+    case var .button(p): p.s = s; return .button(p)
     }
   }
 
