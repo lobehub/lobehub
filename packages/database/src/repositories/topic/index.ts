@@ -198,6 +198,8 @@ export class TopicRepository {
               projectWorkingDirectoryId: source.projectWorkingDirectoryId,
               provider: source.provider,
               sessionId: source.sessionId,
+              // A copy of a private conversation is no more visible than its source.
+              visibility: source.visibility,
               title: edit.title || source.title,
             },
           ),
