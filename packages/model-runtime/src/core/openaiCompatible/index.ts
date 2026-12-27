@@ -233,7 +233,10 @@ export const createOpenAICompatibleRuntime = <T extends Record<string, any> = an
     }
 
     private shouldUseResponsesAPI(params: ShouldUseResponsesAPIParams) {
-      return shouldUseResponsesAPI(params, this.logPrefix);
+      return shouldUseResponsesAPI(
+        { responsesApiUnsupported: factory.responsesApiUnsupported, ...params },
+        this.logPrefix,
+      );
     }
 
     /** What the protocol modules read; built per call so it always reflects current state. */
@@ -372,6 +375,13 @@ export const createOpenAICompatibleRuntime = <T extends Record<string, any> = an
           processedPayload = payload;
         }
 
+        if (!shouldUseResponses && factory.responsesApiUnsupported && userApiMode) {
+          // A caller-supplied `apiMode` (e.g. a persisted Responses switch) must not reach an
+          // endpoint that has no Responses API.
+          const { apiMode: _apiMode, ...rest } = processedPayload as any;
+          processedPayload = rest;
+        }
+
         // Pre-flight: abort doomed requests before invoking handlePayload so
         // providers don't waste a round-trip to upstream just to get a 400.
         // See .
@@ -388,7 +398,7 @@ export const createOpenAICompatibleRuntime = <T extends Record<string, any> = an
               stream: processedPayload.stream ?? true,
             } as OpenAI.ChatCompletionCreateParamsStreaming);
 
-        if ((handledPayload as any).apiMode === 'responses') {
+        if (!factory.responsesApiUnsupported && (handledPayload as any).apiMode === 'responses') {
           return await chatViaResponses(
             this.context,
             factory,
