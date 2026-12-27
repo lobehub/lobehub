@@ -15,6 +15,32 @@ describe('normalizeChatMessageError', () => {
     },
   );
 
+  it('upgrades a quota message carried by RateLimitExceeded to user-side InsufficientQuota', () => {
+    const result = normalizeChatMessageError({
+      errorType: 'RateLimitExceeded',
+      message: 'You exceeded your current quota, please check your plan and billing details.',
+    });
+    expect(result).toMatchObject({
+      attribution: 'user',
+      category: 'quota',
+      numericId: 2001,
+      type: 'InsufficientQuota',
+    });
+  });
+
+  it('keeps Google prepayment billing errors on the user-side InsufficientQuota', () => {
+    const result = normalizeChatMessageError({
+      errorType: 'ProviderBizError',
+      message: 'Your prepayment credits are depleted. Please manage your project and billing.',
+    });
+    expect(result).toMatchObject({
+      attribution: 'user',
+      category: 'quota',
+      numericId: 2001,
+      type: 'InsufficientQuota',
+    });
+  });
+
   it('keeps an HTTP 429 rate limit without a quota code', () => {
     const error = {
       error: { code: 'rate_limit_exceeded', status: 429 },

@@ -142,6 +142,50 @@ describe('refineErrorCode', () => {
       ).toBe(AgentRuntimeErrorType.ProviderNetworkError);
     });
 
+    it('routes a quota message carried by RateLimitExceeded to InsufficientQuota', () => {
+      expect(
+        refineErrorCode({
+          errorType: AgentRuntimeErrorType.RateLimitExceeded,
+          message:
+            '429 you (VBoarder2026) have reached your monthly usage limit, upgrade for higher limits',
+        }),
+      ).toBe(AgentRuntimeErrorType.InsufficientQuota);
+    });
+
+    it('keeps a real rate-limit message on RateLimitExceeded', () => {
+      expect(
+        refineErrorCode({
+          errorType: AgentRuntimeErrorType.RateLimitExceeded,
+          message: '429 Provider returned error',
+        }),
+      ).toBeUndefined();
+    });
+
+    it('keeps an upstream overload QuotaLimitReached message out of InsufficientQuota', () => {
+      expect(
+        refineErrorCode({
+          errorType: AgentRuntimeErrorType.QuotaLimitReached,
+          message: '当前分组 default 上游模型 gemini-4-neon 负载已饱和，请稍后再试！',
+        }),
+      ).toBeUndefined();
+    });
+
+    it('routes Google prepayment billing errors to InsufficientQuota', () => {
+      expect(
+        refineErrorCode({
+          errorType: AgentRuntimeErrorType.ProviderBizError,
+          message:
+            'Your prepayment credits are depleted. Please go to AI Studio to manage your project and billing.',
+        }),
+      ).toBe(AgentRuntimeErrorType.InsufficientQuota);
+      expect(
+        refineErrorCode({
+          errorType: AgentRuntimeErrorType.ProviderBizError,
+          message: 'This API method requires billing to be enabled. Please enable billing.',
+        }),
+      ).toBe(AgentRuntimeErrorType.InsufficientQuota);
+    });
+
     it('routes a rolling weekly cap to InsufficientQuota (not the 429 rate-limit fallback)', () => {
       expect(
         refineErrorCode({

@@ -27,6 +27,8 @@ const PATTERN_REFINABLE_CODES = new Set<string>([
   AgentRuntimeErrorType.AgentRuntimeError,
   AgentRuntimeErrorType.HeteroAgentRuntimeError,
   AgentRuntimeErrorType.ProviderBizError,
+  AgentRuntimeErrorType.RateLimitExceeded,
+  AgentRuntimeErrorType.QuotaLimitReached,
   AgentRuntimeErrorType.UpstreamHttpError,
   String(ChatErrorType.InternalServerError),
 ]);
@@ -39,6 +41,17 @@ const PATTERN_REFINABLE_CODES = new Set<string>([
  * code rather than being recast with provider retry/failure semantics.
  */
 const STATUS_REFINABLE_CODES = new Set<string>([AgentRuntimeErrorType.ProviderBizError]);
+
+/**
+ * `RateLimitExceeded` and its deprecated `QuotaLimitReached` alias are mostly
+ * short-window capacity failures. Only upgrade them when the message proves a
+ * long-term account quota/billing failure (`InsufficientQuota`); any other
+ * pattern match must not recast a rate limit as a provider biz error.
+ */
+const QUOTA_ONLY_REFINABLE_CODES = new Set<string>([
+  AgentRuntimeErrorType.RateLimitExceeded,
+  AgentRuntimeErrorType.QuotaLimitReached,
+]);
 
 /**
  * Last-resort mapping from a bare HTTP status to a code, used only when the
@@ -100,11 +113,17 @@ export const refineErrorCode = (
   if (!errorType || !PATTERN_REFINABLE_CODES.has(errorType)) return undefined;
 
   const matched = matchErrorPattern({ errorType, message, provider });
+  const accepted =
+    matched &&
+    (!QUOTA_ONLY_REFINABLE_CODES.has(errorType) ||
+      matched.code === AgentRuntimeErrorType.InsufficientQuota)
+      ? matched
+      : undefined;
   // The generic bucket says less than the dedicated type a CLI failure already has.
   const demotesCliError =
     errorType === AgentRuntimeErrorType.HeteroAgentRuntimeError &&
-    matched?.code === AgentRuntimeErrorType.AgentRuntimeError;
-  if (matched && matched.code !== errorType && !demotesCliError) return matched.code;
+    accepted?.code === AgentRuntimeErrorType.AgentRuntimeError;
+  if (accepted && accepted.code !== errorType && !demotesCliError) return accepted.code;
 
   if (STATUS_REFINABLE_CODES.has(errorType)) {
     const byStatus = codeFromHttpStatus(httpStatus ?? leadingStatusFromMessage(message));
