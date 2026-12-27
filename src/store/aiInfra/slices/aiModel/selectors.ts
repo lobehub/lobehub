@@ -231,10 +231,10 @@ const modelReasoningPin = (id: string, provider: string) => (s: AIProviderStoreS
 /** The value a run uses: the saved choice, else the same default the server applies. */
 const isModelPreserveThinkingEnabled =
   (id: string, provider: string) => (s: AIProviderStoreState) =>
-    !!resolvePreserveThinkingSetting(modelReasoningConfig(id, provider)(s)?.preserveThinking, {
-      model: id,
+    !!resolvePreserveThinkingSetting(
+      modelReasoningConfig(id, provider)(s)?.preserveThinking,
       provider,
-    });
+    );
 
 /** On until the user turns it off, like the server applies it. */
 const isModelDropMismatchedThinkingEnabled =

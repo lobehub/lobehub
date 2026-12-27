@@ -1,8 +1,5 @@
 import { BRANDING_PROVIDER } from '@lobechat/business-const/branding';
-import {
-  isClaudeModel,
-  isPrefixCheckedClaudeModel,
-} from '@lobechat/model-runtime/providers/anthropic/modelId';
+import { isPrefixCheckedClaudeModel } from '@lobechat/model-runtime/providers/anthropic/modelId';
 import { isDeepSeekThinkingEligibleModel } from '@lobechat/model-runtime/providers/deepseek/modelId';
 import { isKimiAlwaysPreserveThinkingModel } from '@lobechat/model-runtime/providers/moonshot/modelId';
 import { ModelProvider } from 'model-bank/modelProvider';
@@ -65,11 +62,9 @@ export const isDropMismatchedThinkingConfigurable = (facts: PreserveThinkingMode
 /**
  * Whether a model with this choice replays earlier reasoning: what the user
  * saved, else on. The branding provider has no default, since its deployment
- * decides how each model is served; `undefined` sends nothing. Claude is not on
- * by default either: it can refuse a history whose thinking no longer matches.
+ * decides how each model is served; `undefined` sends nothing.
  */
 export const resolvePreserveThinkingSetting = (
   saved: boolean | undefined,
-  { model, provider }: { model: string; provider: string },
-): boolean | undefined =>
-  saved ?? (provider === BRANDING_PROVIDER || isClaudeModel(model) ? undefined : true);
+  provider: string,
+): boolean | undefined => saved ?? (provider === BRANDING_PROVIDER ? undefined : true);
