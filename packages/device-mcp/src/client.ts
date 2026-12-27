@@ -8,6 +8,7 @@ import {
   resolveMcpUiToolMeta,
 } from '@lobechat/const/mcpApp';
 import {
+  McpCallNotStartedError,
   McpElicitationClient,
   type McpElicitationContinuation,
   type McpElicitationHost,
@@ -405,6 +406,7 @@ export class MCPClient {
   private readonly elicitation: McpElicitationClient;
 
   private transport: Transport;
+  private initialized = false;
   private stderrLogs: string[] = [];
   private isStdio: boolean = false;
   /**
@@ -793,6 +795,7 @@ export class MCPClient {
         onprogress: options.onProgress,
         ...(this.singleDispatch?.signal && { signal: this.singleDispatch.signal }),
       });
+      this.initialized = true;
     } catch (error) {
       // If this is a STDIO connection and we have stderr logs, enhance the error
       if (this.isStdio && this.stderrLogs.length > 0) {
@@ -841,6 +844,14 @@ export class MCPClient {
 
   async disconnect() {
     await this.mcp.close();
+  }
+
+  /**
+   * Whether the session was established and has since ended: its process exited
+   * or it was disconnected. It never comes back; a new client is needed.
+   */
+  isClosed(): boolean {
+    return this.initialized && this.mcp.transport === undefined;
   }
 
   getProtocolEra() {
@@ -990,6 +1001,12 @@ export class MCPClient {
       timeoutMs?: number;
     } = {},
   ): Promise<ToolCallResult> {
+    // Checked before anything is sent, so this call can safely run on another
+    // session. The SDK's own "Not connected" can't tell that: it is also raised
+    // by a later round of a call whose first round already reached the server.
+    // A continuation is such a later round, so it is never marked as unstarted.
+    if (!options.continuation && this.isClosed()) throw new McpCallNotStartedError();
+
     const invoke = options.host
       ? () =>
           this.elicitation.callToolInteractively(

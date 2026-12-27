@@ -934,13 +934,13 @@ describe('dispatchHeteroAgent — local CLI agents', () => {
     expect(mocks.readDeviceSystemInfo).not.toHaveBeenCalled();
   });
 
-  it('never routes a device-only provider to the cloud sandbox', async () => {
+  it.each(['amp', 'codex'] as const)('never routes %s to the cloud sandbox', async (type) => {
     const { deps } = createDeps();
 
     const result = await dispatchHeteroAgent(
       deps,
-      createCtx({ executionTarget: 'sandbox', heterogeneousProvider: { type: 'amp' } }),
-      createInput('amp'),
+      createCtx({ executionTarget: 'sandbox', heterogeneousProvider: { type } }),
+      createInput(type),
     );
 
     expect(mocks.spawnHeteroSandbox).not.toHaveBeenCalled();

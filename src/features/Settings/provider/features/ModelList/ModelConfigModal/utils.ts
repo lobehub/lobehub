@@ -1,7 +1,14 @@
-import { isPreserveThinkingConfigurable } from '@lobechat/mecha/preserveThinking';
+import {
+  isDropMismatchedThinkingConfigurable,
+  isPreserveThinkingConfigurable,
+} from '@lobechat/mecha/preserveThinking';
 import type { FormValues } from '@lobehub/ui/form';
 import isEqual from 'fast-deep-equal';
-import type { AiModelReasoningEffortSettings, UpdateAiModelParams } from 'model-bank/aiModel';
+import type {
+  AiModelChatConfig,
+  AiModelReasoningEffortSettings,
+  UpdateAiModelParams,
+} from 'model-bank/aiModel';
 import { AiModelSourceEnum } from 'model-bank/aiModel';
 
 const EDITABLE_ABILITIES = [
@@ -14,27 +21,32 @@ const EDITABLE_ABILITIES = [
 ] as const;
 
 /**
- * The user's changed choice on replaying earlier reasoning, or `undefined` when there
- * is nothing to save: it was not touched, or the edited model has no such choice.
+ * The user's changed choices on replaying earlier reasoning, or `undefined` when there
+ * is nothing to save: none was touched, or the edited model has no such choice.
  */
-export const pickPreserveThinkingChange = (
+export const pickThinkingHistoryChanges = (
   values: FormValues,
   { model, provider }: { model: string; provider: string },
-): boolean | undefined => {
+): Pick<AiModelChatConfig, 'dropMismatchedThinking' | 'preserveThinking'> | undefined => {
+  if (values.type !== 'chat') return;
+
   const abilities = (values.abilities ?? {}) as { reasoning?: boolean };
   const settings = (values.settings ?? {}) as { extendParams?: string[] | null };
-  if (
-    values.type !== 'chat' ||
-    !isPreserveThinkingConfigurable({
-      extendParams: settings.extendParams,
-      model,
-      provider,
-      reasoning: abilities.reasoning,
-    })
-  )
-    return;
+  const facts = {
+    extendParams: settings.extendParams,
+    model,
+    provider,
+    reasoning: abilities.reasoning,
+  };
+  const { dropMismatchedThinking, preserveThinking } = values;
+  const changes = {
+    ...(typeof dropMismatchedThinking === 'boolean' &&
+      isDropMismatchedThinkingConfigurable(facts) && { dropMismatchedThinking }),
+    ...(typeof preserveThinking === 'boolean' &&
+      isPreserveThinkingConfigurable(facts) && { preserveThinking }),
+  };
 
-  return typeof values.preserveThinking === 'boolean' ? values.preserveThinking : undefined;
+  return Object.keys(changes).length > 0 ? changes : undefined;
 };
 
 /**

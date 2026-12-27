@@ -494,7 +494,7 @@ export default {
     'Use letters, digits or underscores, and a name no other sticker has.',
   'characterCard.emojis.title': 'Stickers',
   'characterCard.emptyHint':
-    'One sheet with every angle, its expressions and the things it carries, drawn from its current avatar.',
+    'One sheet with every angle, its expressions and the things it carries, drawn from its current avatar. How it talks, how it opens a conversation and its cover are filled in too, where they are still empty.',
   'characterCard.emptyUploadHint':
     'Upload a character sheet: every angle, its expressions and the things it carries.',
   'characterCard.gender.female': 'Female',
@@ -523,7 +523,9 @@ export default {
   'characterCard.traits.placeholder': 'Personality tags, e.g. sharp-tongued',
   'characterCard.traits.remove': 'Delete {{name}}',
   'characterCard.upload': 'Upload picture',
-  'characterCard.writing': 'Writing its habits and the things it carries…',
+  'characterCard.voiceFailed':
+    'How it talks could not be written. The card goes on without it, and you can try again below.',
+  'characterCard.writing': 'Writing how it talks, its habits and the things it carries…',
   'characterCard.zodiac.aquarius': 'Aquarius',
   'characterCard.zodiac.aries': 'Aries',
   'characterCard.zodiac.cancer': 'Cancer',
@@ -1354,6 +1356,7 @@ export default {
   'devices.sections.cloudHint': 'Persistent files · sleeps when idle at no cost',
   'devices.sections.cloudQuotaFullHint': 'Cloud machine limit reached for your current plan',
   'devices.sections.own': 'Self-hosted servers',
+  'devices.sections.usage': 'Usage',
   'devices.spec.cores': '{{count}} vCPU',
   'devices.spec.gib': '{{count}} GiB',
   'devices.share.alreadyShared': 'Shared',
@@ -2077,15 +2080,19 @@ export default {
   'settingAgent.speakingStyle.hint':
     'How it sounds when it talks to people. It changes the wording, not the work.',
   'settingAgent.speakingStyle.label': 'Speaking style',
-  'settingAgent.speakingStyle.lines.apply': 'Write into speaking style',
+  'settingAgent.speakingStyle.lines.apply': 'Set it up with these',
   'settingAgent.speakingStyle.lines.close': 'Close',
   'settingAgent.speakingStyle.lines.failed': 'No lines came back. Try again.',
   'settingAgent.speakingStyle.lines.generate': 'Suggest lines it would say',
   'settingAgent.speakingStyle.lines.pick':
-    'Pick up to {{count}} lines that sound right. It will talk like them.',
+    'Pick up to {{count}} lines that sound right. Its speaking style, replying text and opening will all follow them.',
   'settingAgent.speakingStyle.lines.refresh': 'Show others',
+  'settingAgent.speakingStyle.lines.retry': 'Try again',
+  'settingAgent.speakingStyle.lines.settingUp': 'Writing its replying text and opening to match…',
+  'settingAgent.speakingStyle.lines.setupFailed':
+    'The speaking style is saved, but the replying text and opening were not.',
   'settingAgent.speakingStyle.lines.styleHeading': 'It sounds like this:',
-  'settingAgent.speakingStyle.lines.undo': 'Restore previous style',
+  'settingAgent.speakingStyle.lines.undo': 'Restore previous setup',
   'settingAgent.speakingStyle.placeholder':
     'How it types and what it often says, e.g. short, lowercase, no full stops. "wait, where is this number from"',
   'settingAgent.speakingStyle.tone': 'Speaking style',
@@ -2398,9 +2405,11 @@ export default {
   'settingOpening.openingQuestions.title': 'Opening questions',
   'settingOpening.title': 'Opening settings',
   'settingOpening.workingStatusText.desc':
-    'Shown in place of "Working" while this agent replies, e.g. on a channel\'s typing line. Leave empty for the default',
+    'Shown above the input of a group chat while this agent replies. Separate several with "|" and each reply shows a random one. Leave empty to show "Working".',
   'settingOpening.workingStatusText.placeholder': 'Working',
-  'settingOpening.workingStatusText.title': 'Working status',
+  'settingOpening.workingStatusText.preview': 'In a group chat',
+  'settingOpening.workingStatusText.previewRandom': 'In a group chat, a random one per reply',
+  'settingOpening.workingStatusText.title': 'Replying text',
   'settingPlugin.title': 'Tool list',
   'settingGraphRuntime.enabled.desc':
     'Route this agent through the graph runtime using the snapshot stored below.',
@@ -3849,6 +3858,7 @@ When I am ___, I need ___
   'workspace.billingPage.usage.activity.model': 'Model',
   'workspace.billingPage.usage.activity.viewAll': 'View all',
   'workspace.billingPage.usage.activity.viewAllTitle': 'All recent activity',
+  'workspace.billingPage.usage.aiSpend': 'AI spend',
   'workspace.billingPage.usage.at': 'When',
   'workspace.billingPage.usage.breakdownTitle': 'Usage breakdown',
   'workspace.billingPage.usage.byMemberTitle': 'Spend by member',
@@ -3859,6 +3869,7 @@ When I am ___, I need ___
   'workspace.billingPage.usage.categories.musicGeneration': 'Music generation',
   'workspace.billingPage.usage.categories.tts': 'Text to speech',
   'workspace.billingPage.usage.categories.videoGeneration': 'Video generation',
+  'workspace.billingPage.usage.deviceSpend': 'Cloud device',
   'workspace.billingPage.usage.empty':
     'No spend yet. Spend appears here once members start using models.',
   'workspace.billingPage.usage.logsTitle': 'Recent activity',

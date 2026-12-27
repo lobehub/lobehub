@@ -12,6 +12,9 @@ export const SHEET_IMAGE_STYLE: CSSProperties = {
   width: '100%',
 };
 
+/** Under a sheet that shows no paper of its own, and until its colour has been read. */
+export const DEFAULT_PAPER_COLOR = '#f1f3f5';
+
 type Rgba = ArrayLike<number>;
 
 /** Corners of one flat background differ by a few levels of compression noise, not more. */
@@ -59,8 +62,8 @@ const readPaperColor = async (url: string, signal: AbortSignal) => {
 };
 
 /**
- * Image models miss the paper colour they were asked for by a few levels, enough to see a box
- * around the drawing. The card takes the colour the sheet really has instead.
+ * Each sheet is drawn on a pale tint of its character's own colour. The card takes that colour, so
+ * the drawing has no visible edge.
  */
 export const useSheetPaperColor = (url?: string): string | undefined => {
   const [paper, setPaper] = useState<{ color?: string; url: string }>();

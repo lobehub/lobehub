@@ -120,6 +120,29 @@ describe('convertChatCompletionToolToResponseTool', () => {
     });
   });
 
+  it('declares an array with uniqueItems non-strict and keeps the constraint', () => {
+    const parameters = {
+      properties: {
+        filter: {
+          properties: {
+            tags: { items: { type: 'string' }, type: 'array', uniqueItems: true },
+          },
+          type: 'object',
+        },
+      },
+      required: ['filter'],
+      type: 'object',
+    };
+
+    expect(convertChatCompletionToolToResponseTool(tool(parameters))).toEqual({
+      description: 'test tool',
+      name: 'test____tool',
+      parameters,
+      strict: false,
+      type: 'function',
+    });
+  });
+
   it('treats property names and enum values as data, not keywords', () => {
     const parameters = {
       properties: {

@@ -3,11 +3,15 @@ import { MarketAPIError } from '@lobehub/market-sdk';
 import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { generateTrustedClientToken } from '@/libs/trusted-client';
+import { TrustedClientUnavailableError } from '@/libs/trusted-client/errors';
+
 import { agentGroupRouter } from './agentGroup';
 
 const { mockMarketSDK } = vi.hoisted(() => ({
   mockMarketSDK: {
     agentGroups: {
+      createAgentGroup: vi.fn(),
       deprecate: vi.fn(),
       getAgentGroupDetail: vi.fn(),
     },
@@ -52,9 +56,7 @@ vi.mock('@/libs/trpc/lambda/middleware', () => ({
 }));
 
 vi.mock('@/libs/trusted-client', () => ({
-  generateTrustedClientToken: vi.fn(function () {
-    return 'trust-token';
-  }),
+  generateTrustedClientToken: vi.fn(async () => 'trust-token'),
 }));
 
 describe('agentGroupRouter.forkAgentGroup', () => {
@@ -127,6 +129,38 @@ describe('agentGroupRouter.checkOwnership', () => {
       isOwner: true,
       originalGroup: null,
     });
+  });
+});
+
+describe('agentGroupRouter without a trusted client token', () => {
+  const caller = agentGroupRouter.createCaller({ serverDB: {}, userId: 'user-1' } as any);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockMarketSDK.agentGroups.getAgentGroupDetail.mockResolvedValue({
+      group: { identifier: 'my-group', name: 'My Group', ownerId: 999 },
+    });
+    vi.mocked(generateTrustedClientToken).mockRejectedValueOnce(
+      new TrustedClientUnavailableError(),
+    );
+  });
+
+  it('does not report "not the owner"', async () => {
+    await expect(caller.checkOwnership({ identifier: 'my-group' })).rejects.toMatchObject({
+      code: 'SERVICE_UNAVAILABLE',
+    });
+  });
+
+  it('does not publish a second copy', async () => {
+    await expect(
+      caller.publishOrCreate({
+        description: 'd',
+        identifier: 'my-group',
+        memberAgents: [],
+        name: 'My Group',
+      }),
+    ).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+    expect(mockMarketSDK.agentGroups.createAgentGroup).not.toHaveBeenCalled();
   });
 });
 

@@ -230,6 +230,8 @@
   "providerModels.item.modelConfig.deployName.title": "模型部署名称",
   "providerModels.item.modelConfig.displayName.placeholder": "请输入模型的展示名称，例如 ChatGPT、GPT-4 等",
   "providerModels.item.modelConfig.displayName.title": "模型展示名称",
+  "providerModels.item.modelConfig.dropMismatchedThinking.extra": "对话前文变化后，让 Claude 丢弃失效的思考，避免请求报错。需要接口支持 thinking-binding-controls-2026-08-01 beta，不支持时请关闭。",
+  "providerModels.item.modelConfig.dropMismatchedThinking.title": "自动丢弃不匹配的思考",
   "providerModels.item.modelConfig.extendParams.extra": "选择模型支持的扩展参数。将鼠标悬停在选项上可预览控制项。配置错误可能导致请求失败。",
   "providerModels.item.modelConfig.extendParams.options.disableContextCaching.hint": "适用于 Claude 模型；可降低成本并加快响应速度。",
   "providerModels.item.modelConfig.extendParams.options.enableAdaptiveThinking.hint": "适用于 Claude Opus 4.6；切换自适应思维的开启或关闭。",

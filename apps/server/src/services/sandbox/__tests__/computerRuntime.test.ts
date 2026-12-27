@@ -73,6 +73,36 @@ describe.each(['runCommand', 'executeCode', 'getCommandOutput'] as const)(
   },
 );
 
+describe('CloudSandbox file calls in a new sandbox', () => {
+  const runtimeWith = (result: object) =>
+    new CloudSandboxExecutionRuntime({
+      callTool: vi.fn().mockResolvedValue({ sessionExpiredAndRecreated: true, ...result }),
+      exportAndUploadFile: vi.fn(),
+    });
+
+  it('says why the file is missing', async () => {
+    const runtime = runtimeWith({
+      error: { message: 'File not found: /work/kit/gen.py' },
+      result: null,
+      success: false,
+    });
+
+    const result = await runtime.editFile({ path: '/work/kit/gen.py', replace: 'b', search: 'a' });
+
+    expect(result.success).toBe(false);
+    expect(result.content).toContain('sandbox session expired and was recreated');
+    expect(result.content).toContain('File not found: /work/kit/gen.py');
+  });
+
+  it('says why a folder is empty', async () => {
+    const runtime = runtimeWith({ result: { files: [], totalCount: 0 }, success: true });
+
+    const result = await runtime.listFiles({ directoryPath: '/work' });
+
+    expect(result.content).toContain('sandbox session expired and was recreated');
+  });
+});
+
 describe('ComputerRuntime command status mapping', () => {
   it('uses command result success when command transport succeeds with non-zero exit code', async () => {
     const runtime = new TestComputerRuntime({

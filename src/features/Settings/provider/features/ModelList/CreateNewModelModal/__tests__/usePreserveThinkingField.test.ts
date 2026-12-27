@@ -25,8 +25,15 @@ describe('usePreserveThinkingField', () => {
     expect(field({})).toMatchObject({ checked: false, disabled: true, loadError: undefined });
   });
 
-  it('is off when nothing is saved', () => {
-    expect(field({ 'p/m': {} })).toMatchObject({ checked: false, disabled: false });
+  it('is on when nothing is saved', () => {
+    expect(field({ 'p/m': {} })).toMatchObject({ checked: true, disabled: false });
+  });
+
+  it('stays off when the user turned it off', () => {
+    expect(field({ 'p/m': { preserveThinking: false } })).toMatchObject({
+      checked: false,
+      disabled: false,
+    });
   });
 
   it('offers a retry when the saved choice failed to load', () => {

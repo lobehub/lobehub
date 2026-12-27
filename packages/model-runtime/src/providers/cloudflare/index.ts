@@ -96,6 +96,7 @@ export class LobeCloudflareAI implements LobeRuntimeAI {
       model,
       tools,
       apiMode: _,
+      dropMismatchedThinking: _dropMismatchedThinking,
       preserveThinking: _preserveThinking,
       ...restPayload
     } = payload;

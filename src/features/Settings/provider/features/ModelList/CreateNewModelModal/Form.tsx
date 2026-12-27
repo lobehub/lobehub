@@ -1,4 +1,7 @@
-import { isPreserveThinkingConfigurable } from '@lobechat/mecha/preserveThinking';
+import {
+  isDropMismatchedThinkingConfigurable,
+  isPreserveThinkingConfigurable,
+} from '@lobechat/mecha/preserveThinking';
 import { Checkbox, Input, Select } from '@lobehub/ui';
 import { Form, type FormInstance, type FormValues, useForm, useWatch } from '@lobehub/ui/form';
 import type { AiModelType, AiProviderModelListItem, ExtendParamsType } from 'model-bank';
@@ -6,8 +9,10 @@ import { memo, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import MaxTokenSlider from '@/components/MaxTokenSlider';
+import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
 import { type ChatModelCard } from '@/types/llm';
 
+import DropMismatchedThinkingField from './DropMismatchedThinkingField';
 import ExtendParamsSelect from './ExtendParamsSelect';
 import PreserveThinkingField from './PreserveThinkingField';
 import ReasoningEffortSettingsField from './ReasoningEffortSettingsField';
@@ -73,17 +78,39 @@ const ModelConfigForm = memo<ModelConfigFormProps>(
     }, []);
 
     const modelId = initialValues?.id;
-    const preserveThinkingField = modelId &&
+    const savedPreserveThinking = useAiInfraStore(
+      aiModelSelectors.isModelPreserveThinkingEnabled(modelId ?? '', provider ?? ''),
+    );
+    const preservesThinking =
+      (useWatch(formInstance, 'preserveThinking') as boolean | undefined) ?? savedPreserveThinking;
+    const thinkingFacts = modelId &&
       provider &&
-      currentType === 'chat' &&
-      isPreserveThinkingConfigurable({ extendParams, model: modelId, provider, reasoning }) && (
+      currentType === 'chat' && { extendParams, model: modelId, provider, reasoning };
+    const preserveThinkingField = thinkingFacts &&
+      isPreserveThinkingConfigurable(thinkingFacts) && (
         <Form.Field
           desc={t('providerModels.item.modelConfig.preserveThinking.extra')}
           label={t('providerModels.item.modelConfig.preserveThinking.title')}
           layout={'horizontal'}
           name={'preserveThinking'}
         >
-          <PreserveThinkingField modelId={modelId} provider={provider} />
+          <PreserveThinkingField modelId={thinkingFacts.model} provider={thinkingFacts.provider} />
+        </Form.Field>
+      );
+    // It only acts on replayed thinking, so it has nothing to offer while replay is off.
+    const dropMismatchedThinkingField = thinkingFacts &&
+      preservesThinking &&
+      isDropMismatchedThinkingConfigurable(thinkingFacts) && (
+        <Form.Field
+          desc={t('providerModels.item.modelConfig.dropMismatchedThinking.extra')}
+          label={t('providerModels.item.modelConfig.dropMismatchedThinking.title')}
+          layout={'horizontal'}
+          name={'dropMismatchedThinking'}
+        >
+          <DropMismatchedThinkingField
+            modelId={thinkingFacts.model}
+            provider={thinkingFacts.provider}
+          />
         </Form.Field>
       );
 
@@ -91,6 +118,7 @@ const ModelConfigForm = memo<ModelConfigFormProps>(
       return (
         <Form form={formInstance} layout={'vertical'} style={{ marginTop: 16 }}>
           {preserveThinkingField}
+          {dropMismatchedThinkingField}
         </Form>
       );
 
@@ -175,6 +203,7 @@ const ModelConfigForm = memo<ModelConfigFormProps>(
             <ReasoningEffortSettingsField disabled={disabled} />
           </Form.Field>
           {preserveThinkingField}
+          {dropMismatchedThinkingField}
           <Form.Field
             desc={t('providerModels.item.modelConfig.functionCall.extra')}
             label={t('providerModels.item.modelConfig.functionCall.title')}

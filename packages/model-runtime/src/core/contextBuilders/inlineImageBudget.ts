@@ -56,6 +56,8 @@ export type InlineImageNormalizer = (
 ) => Promise<InlineImage>;
 
 export interface InlineImageOptions extends InlineImageBudgetOptions {
+  /** Gives up on an image whose download takes longer. */
+  downloadTimeoutMs?: number;
   /** Replaces an image that cannot be downloaded with text instead of failing the request. */
   omitUnavailable?: boolean;
 }
@@ -218,7 +220,7 @@ const normalize = async (image: InlineImage, options: InlineImageBudgetOptions) 
 
 const resolveImage = async (
   url: string,
-  options: InlineImageBudgetOptions,
+  options: InlineImageOptions,
 ): Promise<InlineImage | undefined> => {
   const dataUri = splitBase64DataUri(url);
   if (dataUri) return normalize(dataUri, options);
@@ -226,7 +228,14 @@ const resolveImage = async (
   // Leave anything else to the block builder, which reports invalid URLs.
   if (!isRemoteUrl(url)) return undefined;
 
-  const load = async () => normalize(await imageUrlToBase64(url), options);
+  const { downloadTimeoutMs } = options;
+  const load = async () =>
+    normalize(
+      await (downloadTimeoutMs
+        ? imageUrlToBase64(url, { signal: AbortSignal.timeout(downloadTimeoutMs) })
+        : imageUrlToBase64(url)),
+      options,
+    );
 
   return inlineImageCache.get(
     `inline:${options.maxLongEdge}:${options.maxImageBase64Bytes}:${url}`,

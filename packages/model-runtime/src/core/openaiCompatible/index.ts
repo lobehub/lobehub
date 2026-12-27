@@ -330,7 +330,7 @@ export const createOpenAICompatibleRuntime = <T extends Record<string, any> = an
         } catch (error) {
           if (options?.signal?.aborted) throw error;
           const messages = await inlineRejectedImages(error, payload.messages);
-          if (!messages) throw error;
+          if (!messages || options?.signal?.aborted) throw error;
           return await this.sendChat({ ...payload, messages }, options);
         }
       } catch (error) {

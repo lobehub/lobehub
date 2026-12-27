@@ -70,11 +70,12 @@ export const connectorAccountProcedures = {
 
       if (
         input.link?.mode === 'add' &&
-        (connector.sourceType !== 'custom' || connector.mcpConnectionType !== 'http')
+        (!['custom', 'marketplace'].includes(connector.sourceType) ||
+          connector.mcpConnectionType !== 'http')
       )
         throw new TRPCError({
           code: 'BAD_REQUEST',
-          message: 'Multiple accounts require a custom HTTP connector',
+          message: 'Multiple accounts require an HTTP connector',
         });
       const links = (await loadConnectorLinksMap([connector], ctx)).get(connector.id) ?? [];
       const linkTarget =
@@ -82,7 +83,10 @@ export const connectorAccountProcedures = {
           ? { kind: 'new' as const }
           : input.link?.mode === 'reauthorize'
             ? { kind: 'existing' as const, linkId: input.link.linkId }
-            : links.length
+            : // Without a target, only a sole account is known to be the one meant. With
+              // several, the identity signed in decides, and an unknown one is added:
+              // it must not take over the stored account of someone else.
+              links.length === 1
               ? { kind: 'existing' as const, linkId: links[0].id }
               : { kind: 'new' as const };
       if (linkTarget.kind === 'existing' && !links.some((link) => link.id === linkTarget.linkId))

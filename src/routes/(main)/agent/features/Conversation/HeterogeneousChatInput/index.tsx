@@ -19,12 +19,7 @@ import { contextSelectors, useConversationStore } from '@/features/Conversation/
 import { useProviderBindingValidation } from '@/features/HeterogeneousAgent/hooks/useProviderBinding';
 import { useManagedDeviceWake } from '@/features/WorkingDirectory/sources/useManagedDeviceWake';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
-import {
-  isExecutionTargetUnselected,
-  isHeterogeneousSandboxExecutionAvailable,
-  isProjectDirectoryTargetDecided,
-  resolveExecutionTarget,
-} from '@/helpers/executionTarget';
+import { resolveExecutionTarget } from '@/helpers/executionTarget';
 import { resolveProviderBindingGuard } from '@/helpers/providerBinding';
 import { useEffectiveAgencyConfig } from '@/hooks/useEffectiveAgencyConfig';
 import { useRemoteAgentDeviceGuard } from '@/hooks/useRemoteAgentDeviceGuard';
@@ -32,6 +27,7 @@ import { useChatStore } from '@/store/chat';
 import { useProjectDirectoryStore } from '@/store/projectWorkingDirectory';
 
 import ApiModeModelBar from './ApiModeModelBar';
+import { resolveDeviceSelectionGap } from './deviceSelectionGap';
 import HeteroPlus from './HeteroPlus';
 import ScheduledSendChip from './ScheduledSendChip';
 import { shouldShowHeteroModelSelector } from './shouldShowHeteroModelSelector';
@@ -132,15 +128,6 @@ const HeterogeneousChatInput = memo(() => {
   });
   const { error: apiBindingValidationError, isReady: isApiBindingStateReady } =
     useProviderBindingValidation(providerType, providerApiConfig);
-  const deviceOnlyTargetMissing =
-    !!providerType &&
-    !isHeterogeneousSandboxExecutionAvailable(providerType) &&
-    executionTarget === 'none';
-  // A blank conversation staged in a project directory already has its machine:
-  // the first send pins that directory's device (`resolveProjectDirectoryRun`),
-  // and the picker shown here is the staged one, whose selections only rewrite
-  // `pendingNewTopicDirectory`. Requiring an agent-level device pick would leave
-  // Send blocked with no way to clear it.
   const stagedProjectDirectoryId = useChatStore(
     stagedProjectDirectoryIdSelector(agentId, scopeTopicId),
   );
@@ -151,14 +138,13 @@ const HeterogeneousChatInput = memo(() => {
           .find((directory) => directory.id === stagedProjectDirectoryId)?.deviceId
       : undefined,
   );
-  // Nothing stored: `local` is only the desktop fallback, not a choice the user
-  // made. Ask for one rather than running on whichever machine opened the chat —
-  // unless the project directory already answered that question.
-  const executionTargetUnselected =
-    !!providerType &&
-    isExecutionTargetUnselected(agencyConfig, executionTarget) &&
-    !isProjectDirectoryTargetDecided(agencyConfig, stagedProjectDirectoryDeviceId);
-  const deviceSelectionRequired = deviceOnlyTargetMissing || executionTargetUnselected;
+  const deviceSelectionGap = resolveDeviceSelectionGap({
+    agencyConfig,
+    executionTarget,
+    providerType,
+    stagedDirectoryDeviceId: stagedProjectDirectoryDeviceId,
+  });
+  const deviceSelectionRequired = !!deviceSelectionGap;
 
   const showHeteroModel =
     !isApiAuth &&
@@ -395,7 +381,7 @@ const HeterogeneousChatInput = memo(() => {
   const renderDeviceSelectionGuard = () => {
     if (!deviceSelectionRequired) return null;
 
-    if (executionTargetUnselected)
+    if (deviceSelectionGap === 'unselected')
       return (
         <GuardBanner
           hint={t('heteroAgent.executionTarget.selectRequired.desc')}

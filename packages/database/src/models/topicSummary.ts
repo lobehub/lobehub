@@ -61,6 +61,8 @@ export const topicSummaryEligibleMessage = and(
   isNotNull(messages.content),
   ne(messages.content, ''),
   inArray(messages.role, ['assistant', 'user']),
+  // Main conversation only: a chatty sub-agent thread would push it out of the bounded transcript.
+  isNull(messages.threadId),
   // A message sitting in the recycle bin must neither feed nor date the summary.
   notTrashed(messages.isDeleted),
 );

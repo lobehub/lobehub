@@ -266,6 +266,10 @@ export default {
   'providerModels.item.modelConfig.displayName.placeholder':
     'Please enter the display name of the model, e.g., ChatGPT, GPT-4, etc.',
   'providerModels.item.modelConfig.displayName.title': 'Model display name',
+  'providerModels.item.modelConfig.dropMismatchedThinking.extra':
+    "When earlier context changes, let Claude drop the thinking it can no longer verify instead of failing the request. The endpoint must support the thinking-binding-controls-2026-08-01 beta; turn this off if it doesn't.",
+  'providerModels.item.modelConfig.dropMismatchedThinking.title':
+    'Automatically drop mismatched thinking',
   'providerModels.item.modelConfig.extendParams.extra':
     'Choose extended parameters supported by the model. Hover an option to preview controls. Incorrect configs may cause request failures.',
   'providerModels.item.modelConfig.extendParams.options.disableContextCaching.hint':
