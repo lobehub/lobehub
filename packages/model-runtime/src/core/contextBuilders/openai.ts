@@ -95,9 +95,11 @@ const convertAudioContent = async (
   throw new TypeError(`Invalid audio URL: ${content.audio_url.url}`);
 };
 
+/** Mistral's own `thinking` part holds a list of text parts and must reach the wire. */
 export const isInternalThinkingContentPart = (
   content: OpenAICompatibleContentPart,
-): content is Extract<UserMessageContentPart, { type: 'thinking' }> => content.type === 'thinking';
+): content is Extract<UserMessageContentPart, { type: 'thinking' }> =>
+  content.type === 'thinking' && !Array.isArray(content.thinking);
 
 const isEmptyTextContentPart = (content: OpenAICompatibleContentPart) =>
   content.type === 'text' && !(content as { text?: string }).text;
@@ -122,6 +124,25 @@ export const filterOutgoingContentParts = (msg: any, parts: OpenAICompatibleCont
 
   return msg.tool_calls?.length ? null : '';
 };
+
+/** The text of an assistant turn's earlier reasoning, in either of LobeHub's shapes. */
+export const getReasoningText = (message: any): string | undefined => {
+  if (message.role !== 'assistant') return undefined;
+
+  return message.reasoning_content || message.reasoning?.content || undefined;
+};
+
+/**
+ * Replays earlier reasoning as the `reasoning` string of an assistant message,
+ * for an upstream (Cerebras, Groq) that has that field and no `reasoning_content`.
+ */
+export const withReasoningField = (messages: OpenAIChatMessage[]): OpenAIChatMessage[] =>
+  messages.map((message) => {
+    const { reasoning: _, reasoning_content: __, ...rest } = message as any;
+    const reasoning = getReasoningText(message);
+
+    return reasoning ? { ...rest, reasoning } : rest;
+  });
 
 /**
  * Removes earlier reasoning from the messages, for an upstream whose request has
