@@ -58,6 +58,8 @@ const time = (value: Date | string) => new Date(value).getTime();
  * instruction, and in a workspace the feedback on it. An untouched comment of the owner's own is
  * left out, so they can comment without confirming again. An edited one is not: any member may
  * edit a comment and the row does not say who did. Nor does a brief say who replied to it.
+ * Names of subtasks and sibling tasks are not in it: the prompt of a run with the keys leaves them
+ * out in a workspace, so renaming one needs no new confirmation.
  */
 export const hashTaskContent = (task: AllowanceTask, context: TaskPromptContext): string => {
   const ownerId = taskCredentialOwnerId(task);

@@ -8,6 +8,7 @@ import {
 } from '@lobechat/prompts';
 import type {
   TaskItem,
+  TaskRunTrigger,
   TaskTopicHandoff,
   VerifyCheckResultMetadata,
   WorkspaceData,
@@ -40,7 +41,7 @@ import {
 } from '@/server/services/goal/recoveryPolicy';
 import { resolveTaskAcceptance } from '@/server/services/verify/taskAcceptanceResolution';
 
-import type { TaskPromptContext } from './credentialAllowance';
+import { taskRunCredentialMetadata } from './credentialAllowance';
 
 /** Cap on unresolved checks carried into the next round's prompt. */
 const MAX_GOAL_FAILED_CHECKS = 8;
@@ -305,9 +306,9 @@ export interface BuiltTaskPrompt {
   /** The Task carries an active Acceptance, so the builder needs the evidence
    * tool mounted for the whole run — it submits while it works. */
   acceptanceEnabled: boolean;
-  /** What people wrote around the Task, as this prompt carries it: the Task's
-   * credential allowance is checked against it. */
-  context: TaskPromptContext;
+  /** What the run's operation carries so its tools may use the keys allowed on the Task, empty
+   * when it gets none. Decided here because the prompt itself depends on it. */
+  credentialMetadata: Record<string, unknown>;
   /** Merged, deduplicated list of fileIds (task instruction + all comments)
    * to forward to execAgent so files arrive as multimodal inputs. */
   fileIds: string[];
@@ -324,7 +325,7 @@ export interface BuiltTaskPrompt {
 export async function buildTaskPrompt(
   task: TaskItem,
   deps: BuildTaskPromptDeps,
-  extraPrompt?: string,
+  { extraPrompt, trigger = 'manual' }: { extraPrompt?: string; trigger?: TaskRunTrigger } = {},
 ): Promise<BuiltTaskPrompt> {
   const { briefModel, db, taskModel, taskTopicModel, userId, workspaceId } = deps;
 
@@ -509,6 +510,13 @@ export async function buildTaskPrompt(
     ? await buildRoundMarksPrompt(db, reviewId, { userId, workspaceId }).catch(() => undefined)
     : undefined;
 
+  // Checked against the very rows this prompt is rendered from, not a later read.
+  const credentialMetadata = taskRunCredentialMetadata(task, {
+    context: { briefs, comments, parent: parentTaskContext },
+    extraPrompt,
+    trigger,
+  });
+
   const prompt = buildTaskRunPrompt({
     ...(goalLoop ? { goalLoop } : {}),
     ...(goalMarks ? { goalMarks } : {}),
@@ -555,6 +563,8 @@ export async function buildTaskPrompt(
       }),
     },
     extraPrompt: [reviewMarks, extraPrompt].filter(Boolean).join('\n\n') || undefined,
+    // Other members can rename those tasks, which the allowance does not notice.
+    omitRelatedTaskNames: !!task.workspaceId && Object.keys(credentialMetadata).length > 0,
     parentTask: parentTaskContext,
     task: {
       assigneeAgentId: task.assigneeAgentId,
@@ -618,7 +628,7 @@ export async function buildTaskPrompt(
 
   return {
     acceptanceEnabled: verifyEnabled,
-    context: { briefs, comments, parent: parentTaskContext },
+    credentialMetadata,
     fileIds: allFileIds,
     prompt,
   };

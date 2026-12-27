@@ -32,7 +32,6 @@ import { createTaskRunHooks } from '@/server/services/task/runHooks';
 import { readTaskSkillIds } from '@/server/services/userSkill';
 
 import { buildTaskPrompt } from './buildTaskPrompt';
-import { taskRunCredentialMetadata } from './credentialAllowance';
 import {
   isSameTopicExecution,
   resolveRunDeviceId,
@@ -282,7 +281,7 @@ export class TaskRunnerService {
 
       const {
         acceptanceEnabled,
-        context: promptContext,
+        credentialMetadata,
         fileIds: attachmentFileIds,
         prompt,
       } = await buildTaskPrompt(
@@ -295,7 +294,7 @@ export class TaskRunnerService {
           userId: this.userId,
           workspaceId: this.workspaceId,
         },
-        extraPrompt,
+        { extraPrompt, trigger },
       );
 
       if (task.status !== 'running') {
@@ -446,11 +445,7 @@ export class TaskRunnerService {
             {
               ...taskRunMetadata(task.id, trigger),
               // Keys the responsible person allowed on the Task, for a tick of the Task as it is.
-              ...taskRunCredentialMetadata(task, {
-                context: promptContext,
-                extraPrompt,
-                trigger,
-              }),
+              ...credentialMetadata,
             },
           );
           await onOperationCreated?.(operationId);

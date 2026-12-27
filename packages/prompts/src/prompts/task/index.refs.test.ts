@@ -51,4 +51,38 @@ describe('task identity in model output', () => {
     );
     expect(result.match(/◀ current/g)).toHaveLength(1);
   });
+  it('lists related tasks without names, not as unnamed, when asked to leave them out', () => {
+    const input = {
+      parentTask: {
+        id: 'task_parent',
+        identifier: 'T-1',
+        instruction: 'Parent',
+        subtasks: [{ ...task, id: 'task_other', identifier: 'T-13', name: 'Sibling' }, task],
+      },
+      task: {
+        ...task,
+        subtasks: [
+          {
+            blockedBy: 'T-13',
+            blockedById: 'task_other',
+            id: 'task_sub',
+            identifier: 'T-14',
+            name: 'Child',
+            status: 'backlog',
+          },
+        ],
+      },
+    };
+    const lineOf = (prompt: string, id: string) =>
+      prompt.split('\n').find((line) => line.trim().startsWith(`${id} `));
+
+    const named = buildTaskRunPrompt(input);
+    expect(lineOf(named, 'T-13')).toContain('backlog Sibling');
+    expect(lineOf(named, 'T-14')).toContain('backlog Child');
+
+    const result = buildTaskRunPrompt({ ...input, omitRelatedTaskNames: true });
+    expect(result).not.toMatch(/Sibling|Child|unnamed/);
+    expect(lineOf(result, 'T-13')).toMatch(/backlog$/);
+    expect(lineOf(result, 'T-14')).toMatch(/backlog ← blocks: T-13 \(id: task_other\)$/);
+  });
 });
