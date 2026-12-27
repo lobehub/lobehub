@@ -34,6 +34,7 @@ export const transformResponseToStream = (data: OpenAI.ChatCompletion) =>
         choices: choices.map((choice: OpenAI.ChatCompletion.Choice) => ({
           delta: {
             content: choice.message.content,
+            ...(choice.message.refusal ? { refusal: choice.message.refusal } : {}),
             role: choice.message.role,
             tool_calls: choice.message.tool_calls?.map(
               (tool, index): OpenAI.ChatCompletionChunk.Choice.Delta.ToolCall => {

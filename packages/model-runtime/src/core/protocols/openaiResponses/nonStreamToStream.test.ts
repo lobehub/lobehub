@@ -1,8 +1,10 @@
 // @vitest-environment node
 import type OpenAI from 'openai';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import { readStreamChunk } from '../../streams/utils';
 import { transformResponseAPIToStream } from './nonStreamToStream';
+import { OpenAIResponsesStream } from './stream';
 
 const createInputOnlyUsage = () => ({
   total_tokens: 5,
@@ -70,6 +72,34 @@ describe('nonStreamToStream', () => {
           type: 'response.completed',
         },
       ]);
+    });
+
+    it('shows every refusal part of a non-streaming response', async () => {
+      const onFinal = vi.fn();
+      const stream = transformResponseAPIToStream({
+        id: 'resp_refusal',
+        output: [
+          {
+            content: [
+              { refusal: 'I cannot help', type: 'refusal' },
+              { refusal: ' with that request.', type: 'refusal' },
+            ],
+            id: 'msg_1',
+            role: 'assistant',
+            status: 'completed',
+            type: 'message',
+          },
+        ],
+        status: 'completed',
+      } as OpenAI.Responses.Response);
+
+      await readStreamChunk(
+        OpenAIResponsesStream(stream, { callbacks: { onFinal }, enableStreaming: false }),
+      );
+
+      expect(onFinal).toHaveBeenCalledWith(
+        expect.objectContaining({ text: 'I cannot help with that request.' }),
+      );
     });
 
     it('should handle Response API without message output', async () => {
