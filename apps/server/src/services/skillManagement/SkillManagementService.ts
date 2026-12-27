@@ -192,7 +192,10 @@ export class SkillManagementService {
     // The programmatic writers (Agent Signal self-iteration and self-review) leave
     // no human behind: a skill without a reason and an update hook is one a later
     // run cannot revise, so both are required at the write, not just in the prompt.
-    if (!note) throw new Error('A new skill needs a note: one line on why this version exists.');
+    if (!note)
+      throw new Error(
+        'A new skill needs a note: one plain sentence on what the skill does for the user.',
+      );
     // A converted document keeps its own body: the section is required of skills
     // that are authored here, not of content written before they became skills.
     if (!source && origin.kind !== 'editor' && !hasSelfUpdateSection(input.bodyMarkdown))

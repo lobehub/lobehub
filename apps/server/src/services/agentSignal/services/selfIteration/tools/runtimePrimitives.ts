@@ -102,7 +102,7 @@ export const createResourceRuntimePrimitives = ({
         bodyMarkdown: input.bodyMarkdown ?? '',
         description: input.description ?? 'Agent Signal managed skill.',
         name: input.name ?? input.title ?? 'agent-signal-skill',
-        note: 'Created by Agent Signal self-iteration.',
+        note: input.summary?.trim() || 'Created by Agent Signal self-iteration.',
         origin,
         title: input.title ?? input.name ?? 'Agent Signal skill',
       });
@@ -125,7 +125,7 @@ export const createResourceRuntimePrimitives = ({
         agentId,
         bodyMarkdown: input.bodyMarkdown ?? '',
         origin,
-        updateReason: 'Refined by Agent Signal self-iteration.',
+        updateReason: input.summary?.trim() || 'Refined by Agent Signal self-iteration.',
       });
 
       if (!result) throw new Error('Skill target not found');

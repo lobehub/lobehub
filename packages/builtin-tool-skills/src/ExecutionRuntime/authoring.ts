@@ -223,7 +223,10 @@ export class SkillAuthoringRuntime {
       if (skill.versions.length > 0)
         lines.push(
           '<versions>',
-          ...skill.versions.map((item) => `v${item.version}${item.note ? `: ${item.note}` : ''}`),
+          ...skill.versions.map(
+            (item) =>
+              `v${item.version}${item.changeType ? ` (${item.changeType})` : ''}${item.note ? `: ${item.note}` : ''}`,
+          ),
           '</versions>',
         );
       lines.push('</skill>', `To change it, call updateSkill with baseVersion ${skill.version}.`);
@@ -252,7 +255,7 @@ export class SkillAuthoringRuntime {
     const note = isFilled(args.note) ? args.note.trim() : undefined;
     if (!note)
       return this.invalidResult(
-        'Pass note: one line on why this version exists (required; it is what the version history shows).',
+        'Pass note: one plain sentence for the user on what the skill does differently (required; it is what the version history shows).',
       );
 
     try {
@@ -293,7 +296,7 @@ export class SkillAuthoringRuntime {
     const note = isFilled(args.note) ? args.note.trim() : undefined;
     if (!note)
       return this.invalidResult(
-        'Pass note: one line on why this version exists (required; it is what the version history shows).',
+        'Pass note: one plain sentence for the user on what the skill does differently (required; it is what the version history shows).',
       );
 
     try {

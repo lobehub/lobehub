@@ -112,6 +112,8 @@ export type SkillForkSource =
 export interface SkillVersionOrigin {
   /** The agent that wrote it from a conversation, when one did. */
   agentId?: string;
+  /** What kind of change the agent said it made, e.g. `generalize`. */
+  changeType?: string;
   /** For `rollback`: the version whose content this one republishes. */
   fromVersion?: number;
   kind: 'agent' | 'editor' | 'fork' | 'import' | 'migration' | 'rollback' | 'system';

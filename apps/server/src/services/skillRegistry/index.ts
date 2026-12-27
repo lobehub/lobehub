@@ -25,6 +25,7 @@ import { safeMatterOptions } from '@/server/utils/safeMatterOptions';
 import { renderSkillIndexContent, validateSkillName } from '../skillManagement/frontmatter';
 import { packSkillArchive } from '../userSkill/archive';
 import { skillRegistryStorage } from './storage';
+import { toReadableVersionNote } from './versionNote';
 
 /** Storage reads one package rebuild runs at once. */
 const STORAGE_READ_CONCURRENCY = 5;
@@ -257,7 +258,11 @@ export class SkillRegistryService {
         }
       });
     }
-    if (options.includeVersions) detail.versions = await this.model.listVersions(skill.id);
+    if (options.includeVersions)
+      detail.versions = (await this.model.listVersions(skill.id)).map((version) => ({
+        ...version,
+        note: toReadableVersionNote(version.note),
+      }));
     return detail;
   };
 
@@ -323,7 +328,7 @@ export class SkillRegistryService {
     if (params.origin?.kind === 'agent' && !params.note?.trim())
       throw new SkillRegistryError(
         'INVALID',
-        'A new skill needs a note: one line on why this version exists.',
+        'A new skill needs a note: one plain sentence on what the skill does for the user.',
       );
 
     if (await this.model.findOwned(params.agentId, { name }))
@@ -393,7 +398,7 @@ export class SkillRegistryService {
     if (params.origin?.kind === 'agent' && !params.note?.trim())
       throw new SkillRegistryError(
         'INVALID',
-        'A skill update needs a note: one line on why this version exists.',
+        'A skill update needs a note: one plain sentence on what the skill does differently.',
       );
 
     const upserts = params.files?.upsert ?? [];

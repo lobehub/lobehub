@@ -155,14 +155,9 @@ const fileSchema = {
   type: 'object',
 } as const;
 
-const noteProperty = {
-  description: 'One short line on why this version exists, shown in the version history.',
-  type: 'string',
-} as const;
-
 const requiredNoteProperty = {
   description:
-    'Required. One short line on why this version exists, shown in the version history — what this write adds, e.g. "add the catch-all endpoint probe to recon.sh".',
+    'Required. The changelog line the user reads in the version history. One plain sentence in the language the user speaks with you (in a run with no user present, the language of the skill description), saying what the skill now does differently for them, e.g. "Closes an issue by itself once its fix is released, instead of asking first". No file, script or section names, no task or issue ids, no names of internal steps: those belong in learnings/LOG.md. Earlier notes may be technical; do not copy their style.',
   type: 'string',
 } as const;
 
@@ -232,7 +227,7 @@ export const skillAuthoringApis: LobeChatPluginApi[] = [
     description: [
       "Publish the next version of one of this agent's skills (by name or id). Send only what changes: a new body and/or description, files.upsert to add or replace files, files.remove to delete them; everything else is kept. Pass baseVersion from getSkill; edits to parts nobody changed since are applied on the latest version, but if a newer version changed the body, description or a file you edit, the call fails as stale and you must read it again.",
       'Say which change this is in changeType: generalizing is the default when a rule fired wrong, appending an example is right when the rule already covers the case. An update that only appends a rule without reshaping the old one should be rare — when the rule count keeps growing while hits stay flat, the skill is enumerating cases instead of learning a judgment.',
-      'One operation publishes one version: a write based on the version this same operation just published revises that version instead of adding another, so a run that fixes a skill three times leaves one version, not three. note is required on every write — it is the reason the version exists, and the next run reads it.',
+      'One operation publishes one version: a write based on the version this same operation just published revises that version instead of adding another, so a run that fixes a skill three times leaves one version, not three. note is required on every write — it is the changelog line the user reads, so write it for them and keep the technical record in learnings/LOG.md.',
     ].join('\n\n'),
     name: SkillsApiName.updateSkill,
     parameters: {
@@ -251,7 +246,7 @@ export const skillAuthoringApis: LobeChatPluginApi[] = [
         },
         changeType: {
           description:
-            'Which change this is. generalize: rewrite a rule so it covers both the old and the new case — the default when a rule fired wrong. example: append a case an existing rule already covers, adding no rule. correct: fix instructions that were wrong or unverifiable. Recorded in the version note; not enforced.',
+            'Which change this is. generalize: rewrite a rule so it covers both the old and the new case — the default when a rule fired wrong. example: append a case an existing rule already covers, adding no rule. correct: fix instructions that were wrong or unverifiable. Recorded beside the version, so do not repeat it in note; not enforced.',
           enum: [...SKILL_CHANGE_TYPES],
           type: 'string',
         },

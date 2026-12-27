@@ -295,7 +295,7 @@ export class AgentSignalSelfReviewBriefService {
           bodyMarkdown: toolInput.bodyMarkdown,
           description: toolInput.description,
           origin: { agentId: brief.agentId ?? undefined, kind: 'system' },
-          updateReason: 'Applied an approved self-review proposal.',
+          updateReason: toolInput.summary?.trim() || 'Applied an approved self-review proposal.',
         });
 
         if (!result) throw new Error('Skill target not found');

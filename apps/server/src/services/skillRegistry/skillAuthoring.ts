@@ -1,4 +1,3 @@
-import type { SkillChangeType } from '@lobechat/builtin-tool-skills';
 import {
   type AgentSkillDetail,
   type AgentSkillSummary,
@@ -20,12 +19,6 @@ const toSummary = (skill: RegistrySkill): AgentSkillSummary => ({
 
 const filePaths = (skill: RegistrySkill) => Object.keys(skill.resources ?? {}).sort();
 
-/** Carries the change type into the version note — the history the next run reads. */
-const withChangeType = (changeType?: SkillChangeType, note?: string) => {
-  if (!changeType) return note;
-  return note ? `${changeType}: ${note}` : changeType;
-};
-
 const toWriteResult = (skill: RegistrySkill): AgentSkillWriteResult => ({
   ...toSummary(skill),
   files: filePaths(skill),
@@ -44,6 +37,7 @@ const toDetail = (skill: RegistrySkillDetail): AgentSkillDetail => ({
   body: skill.content ?? '',
   files: [...(skill.files ?? [])].sort((a, b) => a.path.localeCompare(b.path)),
   versions: (skill.versions ?? []).map((item) => ({
+    ...(item.origin?.changeType ? { changeType: item.origin.changeType } : {}),
     createdAt: item.createdAt ? new Date(item.createdAt).toISOString() : undefined,
     note: item.note,
     version: item.version,
@@ -102,8 +96,8 @@ export const createSkillAuthoringService = (
         body,
         description,
         files,
-        note: withChangeType(changeType, note),
-        origin,
+        note,
+        origin: changeType && origin ? { ...origin, changeType } : origin,
         target: { id, name },
       }),
     ),
