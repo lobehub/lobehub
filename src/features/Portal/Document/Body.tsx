@@ -25,8 +25,9 @@ import {
   parseSkillMarkdownFrontmatterFields,
 } from '@/utils/skillMarkdown';
 
-import AnnotationBar from './Annotation/AnnotationBar';
-import AnnotationLayer from './Annotation/AnnotationLayer';
+import CommentDock from './Comments/CommentDock';
+import DocumentComments from './Comments/DocumentComments';
+import { PanelCommentsProvider } from './Comments/PanelComments';
 import { useDocumentViewFullPage, useResolvedDocumentId } from './documentViewContext';
 import EditorCanvas from './EditorCanvas';
 import SkillFrontmatterCard from './SkillFrontmatterCard';
@@ -34,12 +35,14 @@ import SourceEditor from './SourceEditor';
 import TodoList from './TodoList';
 
 const styles = stylex.create({
-  // Annotation notes are placed against the text and scroll with it.
+  // An open comment is placed against the text and scrolls with it.
   content: {
     position: 'relative',
     overflow: 'auto',
     flex: '1',
     paddingInline: densityTokens['--lobe-density-card-padding'],
+    // What is brought into view stays clear of the comment box's fade.
+    scrollPaddingBlockEnd: 28,
   },
   // Width is handled by WideScreenContainer; keep only the scroll host.
   contentFull: { position: 'relative', overflow: 'auto', flex: '1' },
@@ -177,7 +180,7 @@ const SkillFrontmatterBlock = memo<SkillFrontmatterBlockProps>(({ documentId, fr
 const DocumentBody = memo(() => {
   const documentId = useResolvedDocumentId();
   const fullPage = useDocumentViewFullPage();
-  // One instance for the body and the annotation layer: each `useEditor` call creates its own.
+  // One instance for the body and its comments: each `useEditor` call creates its own.
   const editor = useEditor();
   const [skillFrontmatter, contentFormat] = useDocumentStore((s) =>
     documentId
@@ -236,42 +239,52 @@ const DocumentBody = memo(() => {
     );
   if (!documentMeta) return <FileNotFound />;
 
-  const annotating = renderMode.mode === 'editor' && documentId;
+  const commentable = renderMode.mode === 'editor';
+  const comments = commentable && <DocumentComments bodyEmpty={!documentMeta.content?.trim()} />;
 
   return (
-    <Flexbox flex={1} height={'100%'} style={{ overflow: 'hidden', position: 'relative' }}>
-      {/* Above the scroll host, so the plan page-size notice stays in view. */}
-      {(renderMode.mode === 'editor' || renderMode.mode === 'highlight') && (
-        <Flexbox paddingInline={16}>
-          <CharLimitBanner documentId={documentId} />
-        </Flexbox>
-      )}
-      <div
-        ref={scrollRef}
-        {...stylex.props(
-          fullPage ? styles.contentFull : styles.content,
-          !fullPage && tocVisible && styles.contentWithToc(TOC_RAIL_GUTTER),
+    <PanelCommentsProvider
+      documentId={commentable ? documentId : undefined}
+      editor={editor}
+      scrollRef={scrollRef}
+    >
+      <Flexbox flex={1} height={'100%'} style={{ overflow: 'hidden', position: 'relative' }}>
+        {/* Above the scroll host, so the plan page-size notice stays in view. */}
+        {(renderMode.mode === 'editor' || renderMode.mode === 'highlight') && (
+          <Flexbox paddingInline={16}>
+            <CharLimitBanner documentId={documentId} />
+          </Flexbox>
         )}
-      >
-        {fullPage && renderMode.mode !== 'file' ? (
-          <WideScreenContainer>{editorContent}</WideScreenContainer>
-        ) : (
-          editorContent
+        <div
+          ref={scrollRef}
+          {...stylex.props(
+            fullPage ? styles.contentFull : styles.content,
+            !fullPage && tocVisible && styles.contentWithToc(TOC_RAIL_GUTTER),
+          )}
+        >
+          {fullPage && renderMode.mode !== 'file' ? (
+            <WideScreenContainer>
+              {editorContent}
+              {comments}
+            </WideScreenContainer>
+          ) : (
+            <>
+              {editorContent}
+              {comments}
+            </>
+          )}
+        </div>
+        {renderMode.mode === 'editor' && (
+          <TableOfContents
+            contentRef={scrollRef}
+            scrollRef={scrollRef}
+            onVisibleChange={setTocVisible}
+          />
         )}
-        {annotating && (
-          <AnnotationLayer documentId={documentId} editor={editor} scrollRef={scrollRef} />
-        )}
-      </div>
-      {renderMode.mode === 'editor' && (
-        <TableOfContents
-          contentRef={scrollRef}
-          scrollRef={scrollRef}
-          onVisibleChange={setTocVisible}
-        />
-      )}
-      {renderMode.mode !== 'file' && <TodoList />}
-      {annotating && <AnnotationBar documentId={documentId} />}
-    </Flexbox>
+        {renderMode.mode !== 'file' && <TodoList />}
+        {commentable && <CommentDock />}
+      </Flexbox>
+    </PanelCommentsProvider>
   );
 });
 

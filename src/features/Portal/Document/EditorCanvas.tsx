@@ -4,13 +4,15 @@ import type { IEditor } from '@lobehub/editor';
 import { memo } from 'react';
 
 import { EditorCanvas as SharedEditorCanvas } from '@/features/EditorCanvas';
+import { useDocumentComments } from '@/features/PageEditor/DocumentComments/context';
+import { useAddCommentItem } from '@/features/PageEditor/EditorCanvas/useAddCommentItem';
 
-import { useAnnotateItem } from './Annotation/useAnnotateItem';
 import { useResolvedDocumentId } from './documentViewContext';
 
 const EditorCanvas = memo<{ editor: IEditor }>(({ editor }) => {
   const documentId = useResolvedDocumentId();
-  const annotateItem = useAnnotateItem(editor, documentId);
+  const commentable = !!useDocumentComments();
+  const commentItem = useAddCommentItem(editor, commentable ? documentId : undefined);
 
   return (
     // The panel is for reading; the full page edits.
@@ -19,7 +21,7 @@ const EditorCanvas = memo<{ editor: IEditor }>(({ editor }) => {
       documentId={documentId}
       editable={false}
       editor={editor}
-      readonlySelectionItems={annotateItem}
+      readonlySelectionItems={commentItem}
       sourceType="notebook"
     />
   );

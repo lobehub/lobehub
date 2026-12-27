@@ -28,7 +28,7 @@ const createInput = () => {
 };
 
 const MESSAGE =
-  '看下我在<refer_document name="行程安排" id="adoc-1" />上的 1 条标注：\n1. 「早市」：为什么';
+  '看下<refer_document name="行程安排" id="adoc-1" />上的 1 条评论：\n1. 「早市」：为什么';
 
 describe('appendToInput', () => {
   it('shows the document as its chip and fills an empty input from its first line', async () => {
@@ -36,7 +36,7 @@ describe('appendToInput', () => {
     await input.append(MESSAGE);
 
     expect(input.paragraphs()).toEqual([
-      ['看下我在', '<refer-document adoc-1>', '上的 1 条标注：'],
+      ['看下', '<refer-document adoc-1>', '上的 1 条评论：'],
       ['1. 「早市」：为什么'],
     ]);
   });

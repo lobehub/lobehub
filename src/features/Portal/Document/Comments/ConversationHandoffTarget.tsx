@@ -5,9 +5,9 @@ import type { PropsWithChildren } from 'react';
 import { mountedConversationInput } from '@/features/Conversation/ChatInput/mountedInputs';
 
 import { appendToInput } from './appendToInput';
-import { type AnnotationTarget, AnnotationTargetContext } from './target';
+import { type HandoffTarget, HandoffTargetContext } from './handoffTarget';
 
-const addToConversationInput: AnnotationTarget = (text) => {
+const addToConversationInput: HandoffTarget = (text) => {
   const input = mountedConversationInput();
   const lexical = input?.instance.getLexicalEditor();
   if (!input || !lexical) return false;
@@ -16,7 +16,7 @@ const addToConversationInput: AnnotationTarget = (text) => {
   return true;
 };
 
-/** For a panel that opens beside a conversation: annotations go to that conversation's input. */
-export const ConversationAnnotationTarget = ({ children }: PropsWithChildren) => (
-  <AnnotationTargetContext value={addToConversationInput}>{children}</AnnotationTargetContext>
+/** For a panel that opens beside a conversation: comments go to that conversation's input. */
+export const ConversationHandoffTarget = ({ children }: PropsWithChildren) => (
+  <HandoffTargetContext value={addToConversationInput}>{children}</HandoffTargetContext>
 );

@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DocumentBody from './Body';
@@ -74,16 +75,23 @@ vi.mock('@/services/document', () => ({
   },
 }));
 
-vi.mock('./Annotation/AnnotationBar', () => ({
-  default: () => <div data-testid="annotation-bar" />,
+vi.mock('./Comments/CommentDock', () => ({
+  default: () => <div data-testid="comment-dock" />,
 }));
 
-const mockEditors = vi.hoisted(() => ({ body: undefined as unknown, layer: undefined as unknown }));
+vi.mock('./Comments/DocumentComments', () => ({
+  default: () => <div data-testid="document-comments" />,
+}));
 
-vi.mock('./Annotation/AnnotationLayer', () => ({
-  default: ({ editor }: { editor: unknown }) => {
-    mockEditors.layer = editor;
-    return <div data-testid="annotation-layer" />;
+const mockEditors = vi.hoisted(() => ({
+  body: undefined as unknown,
+  comments: undefined as unknown,
+}));
+
+vi.mock('./Comments/PanelComments', () => ({
+  PanelCommentsProvider: ({ children, editor }: { children: ReactNode; editor: unknown }) => {
+    mockEditors.comments = editor;
+    return children;
   },
 }));
 
@@ -220,20 +228,20 @@ describe('DocumentBody', () => {
     vi.useRealTimers();
   });
 
-  it('takes annotations on a page', () => {
+  it('takes comments on a page', () => {
     mockDocumentMeta.current = { content: '# hi', filename: 'note.md' };
     render(<DocumentBody />);
 
-    expect(screen.getByTestId('annotation-layer')).toBeDefined();
-    expect(screen.getByTestId('annotation-bar')).toBeDefined();
+    expect(screen.getByTestId('document-comments')).toBeDefined();
+    expect(screen.getByTestId('comment-dock')).toBeDefined();
   });
 
-  it('reads annotations from the editor that shows the page', () => {
+  it('finds commented text in the editor that shows the page', () => {
     mockDocumentMeta.current = { content: '# Title', filename: 'doc.md' };
     render(<DocumentBody />);
 
     expect(mockEditors.body).toBeTruthy();
-    expect(mockEditors.layer).toBe(mockEditors.body);
+    expect(mockEditors.comments).toBe(mockEditors.body);
   });
 
   it('opens a source file read-only', () => {
@@ -241,6 +249,7 @@ describe('DocumentBody', () => {
     render(<DocumentBody />);
 
     expect(screen.getByTestId('highlight-editor')).toHaveAttribute('readonly');
+    expect(screen.queryByTestId('comment-dock')).toBeNull();
   });
 
   it('keeps the cached document on screen when the background refresh fails', () => {
