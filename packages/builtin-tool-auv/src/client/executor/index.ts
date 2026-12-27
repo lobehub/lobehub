@@ -1,6 +1,7 @@
 import type { BuiltinToolResult } from '@lobechat/types';
 import { BaseExecutor } from '@lobechat/types';
 
+import { withAuvCommandHint } from '../../commands';
 import { AuvApiName, AuvIdentifier, type AuvRunCommandParams } from '../../types';
 
 class AuvExecutor extends BaseExecutor<typeof AuvApiName> {
@@ -15,7 +16,7 @@ class AuvExecutor extends BaseExecutor<typeof AuvApiName> {
     try {
       const { electronAuvService } = await import('@/services/electron/auv');
       const result = await electronAuvService.runCommand(params);
-      return {
+      return withAuvCommandHint({
         content: JSON.stringify(result),
         ...(result.exitCode !== 0 && {
           error: {
@@ -26,7 +27,7 @@ class AuvExecutor extends BaseExecutor<typeof AuvApiName> {
         }),
         state: result,
         success: result.exitCode === 0,
-      };
+      });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       return {

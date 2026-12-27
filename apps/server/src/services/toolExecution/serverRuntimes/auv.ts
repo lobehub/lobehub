@@ -1,4 +1,4 @@
-import { AuvApiName, AuvIdentifier } from '@lobechat/builtin-tool-auv';
+import { AuvApiName, AuvIdentifier, withAuvCommandHint } from '@lobechat/builtin-tool-auv';
 import { BRANDING_NAME } from '@lobechat/business-const';
 import type { DeviceClient } from '@lobechat/types';
 
@@ -81,23 +81,26 @@ export const auvRuntime: ServerRuntimeRegistration = {
       runCommand: async (args: unknown) => {
         const workspaceId = await getDeviceWorkspaceId();
         const dispatch = async (clientKinds: DeviceClient[]) =>
-          withoutDeviceReplay(
-            await executeAuthorizedDeviceToolCall(
-              context.serverDB,
-              {
-                clientKinds,
-                deviceId: context.activeDeviceId!,
-                operationId: context.operationId,
-                userId: context.userId!,
-                visitor: context.agentShareVisitor,
-                workspaceId,
-              },
-              {
-                apiName: AuvApiName.runCommand,
-                arguments: JSON.stringify(args ?? {}),
-                identifier: AuvIdentifier,
-              },
-              context.executionTimeoutMs,
+          // Added here, not on the device, so installed clients answer with it too.
+          withAuvCommandHint(
+            withoutDeviceReplay(
+              await executeAuthorizedDeviceToolCall(
+                context.serverDB,
+                {
+                  clientKinds,
+                  deviceId: context.activeDeviceId!,
+                  operationId: context.operationId,
+                  userId: context.userId!,
+                  visitor: context.agentShareVisitor,
+                  workspaceId,
+                },
+                {
+                  apiName: AuvApiName.runCommand,
+                  arguments: JSON.stringify(args ?? {}),
+                  identifier: AuvIdentifier,
+                },
+                context.executionTimeoutMs,
+              ),
             ),
           );
         // Ask each client separately: one device can hold the desktop app and

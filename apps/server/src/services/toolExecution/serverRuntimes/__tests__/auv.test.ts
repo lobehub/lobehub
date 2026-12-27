@@ -70,6 +70,20 @@ describe('auvRuntime', () => {
     expect(executeToolCallMock).not.toHaveBeenCalled();
   });
 
+  it('answers a guessed command name with the commands that exist', async () => {
+    const stderr = 'error: unknown invoke command input.type; use `auv invoke --help`';
+    executeToolCallMock.mockResolvedValue({ content: '{}', error: stderr, success: false });
+
+    const runtime = auvRuntime.factory(baseContext);
+    const result = await runtime.runCommand({ argv: ['invoke', 'input.type', 'hello'] });
+
+    expect(result).toMatchObject({
+      content: expect.stringContaining('input.* commands: input.focusText, input.typeText'),
+      error: { kind: 'stop', message: stderr },
+      success: false,
+    });
+  });
+
   it('proxies runCommand to the active desktop device', async () => {
     const context: ToolExecutionContext = {
       ...baseContext,

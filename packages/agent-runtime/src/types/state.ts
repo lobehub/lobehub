@@ -795,6 +795,13 @@ export interface AgentState {
     apiCalls?: Record<string, number>;
     counts: Record<string, number>;
     /**
+     * APIs whose latest call failed, keyed by tool identity without arguments:
+     * how many turns in a row they failed with the same (normalized) error.
+     * Written by the tool executors; dropped as soon as the API succeeds.
+     * `uninterrupted` starts over when any other tool call succeeds.
+     */
+    errorStreaks?: Record<string, { count: number; error: string; uninterrupted: number }>;
+    /**
      * Consecutive LLM turns that asked for a budgeted API past its budget.
      * Each of those turns got a rejected tool result; the run stops once the
      * model has ignored that feedback too many turns in a row.
