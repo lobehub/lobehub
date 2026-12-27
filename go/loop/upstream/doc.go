@@ -72,7 +72,10 @@
 //   - 409 with "Loop-Gateway: route" and {"route": ModelRoute}, in protobuf's
 //     JSON form, when the body has to be built for another channel. The request
 //     comes again with the same Loop-Llm-Call-Id, and the rest of the turn uses
-//     that route. Nothing may have been charged.
+//     that route. Nothing may have been charged. With {"inlineImages": true}
+//     beside the route the vendor could not download an image: the body is built
+//     again for that route with the images in it, and the turn keeps the route
+//     it had.
 //   - any other status with "Loop-Gateway: refusal" and the error the previous
 //     engine threw: {"errorType": …, "error": {"message": …}, "provider": …}.
 //     It reaches the user as it is.

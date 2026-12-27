@@ -26,6 +26,7 @@ latest (`terminationGracePeriodSeconds: 3600`).
 | `manifest_json`                                                         | The definition Go stores. Empty only for a builtin tool of the catalog. It holds no connection                   |
 | `deadline_ms`                                                           | Absolute Unix ms. At the deadline the tool is cancelled. 0 means none, see below                                 |
 | `runtime_json`                                                          | `{"run": string, "step": ToolStepFacts}`                                                                         |
+| `internal`                                                              | A question of the engine itself, see Internal calls. A call of the model never has it                            |
 | `continuation`, `answer_json`                                           | Returned from a `Deferred`. Empty on a first call                                                                |
 
 ### runtime\_json
@@ -194,21 +195,23 @@ so the user's route has to check it first.
 
 ## Internal calls
 
-`identifier: "lobehub-internal"`. Not offered to the model. Same envelope, no
-hooks.
+`internal: true`: the engine asks for itself. Not offered to the model. Same
+envelope, no hooks. The identifier `lobehub-internal` that Go sends along gives
+no rights: a connector can have that name too, and its tools run as any other.
 
 | `api_name`              | `arguments_json`                                                                                         | Result                                                                                                                                                  |
 | ----------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `archive_tool_result`   | `{identifier, apiName, content}` of the device tool. `tool_call_id` is its call                          | `content` is the text for the model. When the archive fails it is only cut                                                                              |
 | `save_generated_image`  | `{data, mimeType?}`, base64                                                                              | `state_json` is `{fileId, url}`                                                                                                                         |
 | `upload_device_image`   | `{path, cwd?, deviceId, deviceWorkspaceId?, result}`. `result` is what the device answered to `readFile` | The `content` and `state_json` to use instead. They stay the same when the image cannot be read                                                         |
+| `anchor_user_message`   | `{}`                                                                                                     | `state_json` is `{parentId}`: the message that a message of the user joining now follows, the last one of the branch the user looks at                  |
 | `check_context_sources` | `{ids: string[]}`                                                                                        | `state_json` is `{revoked: string[]}`                                                                                                                   |
 | `sign_device_run`       | `{deviceId}`                                                                                             | `content` is `{token?, server, expiresAtMs?}`, what `lh` signs in with in a command on the device. No token for a visitor, or when none could be signed |
 | `refresh_materials`     | `{patches: object[]}`: every `materials_patch_json` that calls of one batch gave, in the order they came | `state_json` is `{materialsPatch}`, to apply after them                                                                                                 |
 | `look_again`            | See below                                                                                                | `state_json` is `{materialsPatch?}`, to apply before the request is made. Without it nothing is different                                               |
 
-`sign_device_run` is also evaluated on every request, and its answer is not kept
-here. The token must not reach a row, a log or a Trace.
+`sign_device_run` and `anchor_user_message` are also evaluated on every request,
+and their answers are not kept here. The token must not reach a row, a log or a Trace.
 
 `check_context_sources` is evaluated on every request, also on a repeated one.
 It answers `Unavailable` when it cannot tell. Then nothing may be sent to a

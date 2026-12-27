@@ -273,26 +273,34 @@ func TestTheTraceOfACompression(t *testing.T) {
 	}
 }
 
-// A summary has one error for every reply without text.
-// Somebody deletes a message that the summary was going to cover.
+// Somebody deletes a message that the summary was going to cover. The worker
+// that finds out may be the one after the one that decided on the summary.
 func TestTheTraceOfASummaryWithoutItsMessages(t *testing.T) {
-	w := newWorld(t)
-	trace := w.record()
-	w.look = func(u Update) {
-		if u.Kind == "claimed" {
-			w.exec(`DELETE FROM messages WHERE id = 'h03'`)
-		}
+	for _, cut := range []int{0, 1} {
+		t.Run(fmt.Sprint(cut), func(t *testing.T) {
+			w := newWorld(t)
+			w.cut, w.revive = cut, true
+			trace := w.record()
+			w.look = func(u Update) {
+				if u.Kind == "claimed" {
+					w.exec(`DELETE FROM messages WHERE id = 'h03'`)
+				}
+			}
+			w.start(w.long(says("done")))
+			w.engine()
+			w.finished("done", "done")
+			w.is(`0`, `SELECT count(*) FROM message_groups`)
+			got := trace()
+			event := at(got, "steps", 1, "events", 0)
+			w.equal(at(event, "type"), "compression_error")
+			w.equal(at(event, "error", "message"), "Compression selection is unavailable or already grouped")
+			w.equal(strings.Count(string(js.Stringify(got)), `"compression_error"`), 1)
+			w.is(`1`, `SELECT usage -> 'compression' -> 'count' FROM agent_operations WHERE id = 'op'`)
+		})
 	}
-	w.start(w.long(says("done")))
-	w.engine()
-	w.finished("done", "done")
-	w.is(`0`, `SELECT count(*) FROM message_groups`)
-	event := at(trace(), "steps", 1, "events", 0)
-	w.equal(at(event, "type"), "compression_error")
-	w.equal(at(event, "error", "message"), "Compression selection is unavailable or already grouped")
-	w.is(`1`, `SELECT usage -> 'compression' -> 'count' FROM agent_operations WHERE id = 'op'`)
 }
 
+// A summary has one error for every reply without text.
 func TestTheTraceOfAnEmptySummary(t *testing.T) {
 	thought := provider.Completion{Thinking: "hm"}
 	salvaged := provider.Completion{Content: "hm", AnswerFromThinking: true}

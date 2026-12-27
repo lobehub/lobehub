@@ -212,6 +212,12 @@ func (t *turn) openSummary(ctx context.Context, plan *rules.SummaryPlan, began i
 	return true, nil
 }
 
+// opensSummary reports that the next change of the database is to open the
+// summary under way.
+func (t *turn) opensSummary() bool {
+	return t.Summary != nil && len(t.writes) > 0 && t.writes[0].Group != nil && t.writes[0].Group.ID == t.Summary.ID
+}
+
 // summarize asks for the summary in one way.
 func (t *turn) summarize(ctx context.Context, plan *rules.SummaryPlan, way rules.Attempt, messages []any) (*provider.Completion, error) {
 	if t.leaving() {

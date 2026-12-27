@@ -313,7 +313,11 @@ func (t *turn) resume(ctx context.Context) error {
 	if t.claim.Phase == ledger.Sealed {
 		return t.commitEnd(ctx)
 	}
-	if err := t.flush(ctx); err != nil {
+	if err := t.flush(ctx); errors.Is(err, store.ErrGone) && t.opensSummary() {
+		// Somebody deleted one of its messages. The step decides again, and
+		// goes on without a summary when it cannot be had.
+		t.Summary, t.writes = nil, nil
+	} else if err != nil {
 		return err
 	}
 	// Nobody knows what became of a request that the last worker made.
