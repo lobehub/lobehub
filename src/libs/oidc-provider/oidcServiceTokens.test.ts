@@ -46,9 +46,13 @@ const LOGIN_KEYS = {
 
 const now = () => Math.floor(Date.now() / 1000);
 
-const sign = async (key: typeof mainKey, claims: Record<string, unknown>) =>
+const sign = async (
+  key: typeof mainKey,
+  claims: Record<string, unknown>,
+  header: { kid?: string } = { kid: key.kid },
+) =>
   new SignJWT({ exp: now() + 60, iat: now(), sub: 'user-1', ...claims })
-    .setProtectedHeader({ alg: 'RS256', kid: key.kid })
+    .setProtectedHeader({ alg: 'RS256', ...header })
     .sign(await importJWK(key.jwk, 'RS256'));
 
 const load = async () => ({
@@ -455,6 +459,22 @@ describe('a service that only signs internal tokens', () => {
       validateOIDCJWT(await sign(own, { iss: 'https://app.example.com/oidc' })),
     ).resolves.toMatchObject({ userId: 'user-1' });
     expect(service.getLoginKeys).not.toHaveBeenCalled();
+  });
+
+  it('takes its own logins from before keys had ids while the service does not answer', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    service.getLoginKeys.mockRejectedValue(new Error('unavailable'));
+    const { validateOIDCJWT } = await load();
+
+    await expect(validateOIDCJWT(await sign(own, {}, {}))).resolves.toMatchObject({
+      userId: 'user-1',
+    });
+    expect(service.getLoginKeys).not.toHaveBeenCalled();
+
+    // Another key may be one of the service, so the token is not called invalid.
+    await expect(validateOIDCJWT(await sign(mainKey, {}, {}))).rejects.toMatchObject({
+      name: 'TokenKeysUnavailableError',
+    });
   });
 
   it('does not call an internal token invalid when the keys cannot be fetched', async () => {

@@ -3,11 +3,11 @@
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
-import AgentOpening from '@/features/AgentSetting/AgentOpening';
+import AgentCharacterCard from '@/features/AgentCharacterCard';
 import AgentSettingsPage from '@/features/AgentSettingsPage';
 import ResourceConfigAccessGate from '@/features/ResourcePermission/ResourceConfigAccessGate';
 
-const AgentOpeningPage = () => {
+const AgentCharacterPage = () => {
   const { t } = useTranslation('setting');
   const { aid } = useParams<{ aid: string }>();
 
@@ -17,11 +17,11 @@ const AgentOpeningPage = () => {
       resourceId={aid}
       resourceType="agent"
     >
-      <AgentSettingsPage title={t('agentTab.opening')}>
-        <AgentOpening />
+      <AgentSettingsPage bleed title={t('agentTab.character')}>
+        <AgentCharacterCard />
       </AgentSettingsPage>
     </ResourceConfigAccessGate>
   );
 };
 
-export default AgentOpeningPage;
+export default AgentCharacterPage;

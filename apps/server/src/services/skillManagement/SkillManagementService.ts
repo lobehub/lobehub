@@ -208,6 +208,7 @@ export class SkillManagementService {
       name,
       note,
       origin,
+      summary: input.summary?.trim() || undefined,
     });
 
     const detail: SkillDetail = {
@@ -318,6 +319,7 @@ export class SkillManagementService {
       description: input.description,
       note: input.updateReason,
       origin: input.origin ?? { kind: 'system' },
+      summary: input.summary?.trim() || undefined,
       target: { id: resolved.skill.id },
     });
 

@@ -2,6 +2,7 @@ import { TokenService } from '@lobechat/proto/oidc';
 import type { JSONWebKeySet, JWK, JWK_RSA_Public, JWTPayload, JWTVerifyOptions } from 'jose';
 import {
   calculateJwkThumbprint,
+  compactVerify,
   createLocalJWKSet,
   decodeJwt,
   decodeProtectedHeader,
@@ -188,6 +189,18 @@ const getServedKeys = async (token: string) => {
   return served;
 };
 
+const isSignedByOneOf = async (keys: JWK[], token: string) => {
+  for (const key of keys) {
+    try {
+      await compactVerify(token, await importJWK(key, 'RS256'));
+      return true;
+    } catch {
+      // Another key may have signed it.
+    }
+  }
+  return false;
+};
+
 /**
  * The keys to check a token with: those of the OIDC service in a deployment that has one, else
  * `JWKS_KEY`. A deployment that has the service sign only internal tokens needs both, as the logins
@@ -199,7 +212,9 @@ export const getVerificationKeys = async (token: string) => {
 
   const own = await getConfiguredKeys();
   const { kid } = peek(token);
-  if (kid && own.some(({ keys }) => hasKey(keys, kid))) return own;
+  const ownKeys = own.flatMap(({ keys }) => keys);
+  // Without an id, only the signature tells whose key it is.
+  if (kid ? hasKey(ownKeys, kid) : await isSignedByOneOf(ownKeys, token)) return own;
   return [...own, ...(await getServedKeys(token))];
 };
 

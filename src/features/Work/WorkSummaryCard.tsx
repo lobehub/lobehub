@@ -318,7 +318,7 @@ interface WorkSummaryCardProps {
   onOpen?: (item: WorkSummaryItem) => void;
   /**
    * Draw an artboard's first screens on its `card`. It loads the board as the
-   * signed-in user, so share visitors must not get it.
+   * signed-in user, unless an `ArtboardSourceContext` around it reads it another way.
    */
   previewArtboard?: boolean;
   /**

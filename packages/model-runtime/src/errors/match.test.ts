@@ -393,6 +393,14 @@ describe('matchErrorPattern — second residue convergence round', () => {
       AgentRuntimeErrorType.RemoteMediaDownloadTimeout,
     ],
     [
+      '400 .messages[58].content[1]: Failed to download image from https://files.example.com/f/file_1',
+      AgentRuntimeErrorType.RemoteMediaDownloadTimeout,
+    ],
+    [
+      '400 Изображение должно быть передано безопасным HTTPS URL или небольшим data:image payload.',
+      AgentRuntimeErrorType.RemoteMediaDownloadTimeout,
+    ],
+    [
       'Exceeded maximum number of images (50) allowed in the request.',
       AgentRuntimeErrorType.ExceededImageLimit,
     ],

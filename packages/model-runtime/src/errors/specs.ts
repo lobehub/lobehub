@@ -363,7 +363,7 @@ export const ERROR_CODE_SPECS: SpecMap = {
     retryable: false,
     routeFallback: true,
     countAsFailure: false,
-    description: 'Provider timed out while downloading a remote image or file URL.',
+    description: 'Provider could not download a remote image or file URL.',
   },
   [AgentRuntimeErrorType.ClientLlmExecutorLost]: {
     code: AgentRuntimeErrorType.ClientLlmExecutorLost,

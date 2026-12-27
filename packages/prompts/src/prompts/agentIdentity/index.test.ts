@@ -45,4 +45,12 @@ describe('agentIdentityPrompt', () => {
     expect(result).toContain('<name>A &lt;&amp;&gt; B</name>');
     expect(result).not.toContain('<name>A <&> B</name>');
   });
+
+  it('covers how the agent types, and keeps samples and handed-over text apart from it', () => {
+    const prompt = speakingStylePrompt('短句');
+
+    expect(prompt).toContain('how you type');
+    expect(prompt).toContain('not a script');
+    expect(prompt).toContain('full standard punctuation');
+  });
 });

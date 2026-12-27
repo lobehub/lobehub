@@ -176,6 +176,7 @@ export const injectQueuedFollowUp = async (
         // Sent when typed, in the run's timezone, not when the run took it.
         sentAt: buildSentAt(followUpsSentAt(joining), state.world?.userTimezone),
         steer: true,
+        steerOperationId: operationId,
         trigger: request.trigger ?? RequestTrigger.Chat,
       }),
       parentId,

@@ -1,3 +1,6 @@
+/** Whether an id names a Claude model. Relays prefix it freely (`aws-claude-…`), so any mention counts. */
+export const isClaudeModel = (model: string): boolean => /claude/i.test(model);
+
 export type ClaudeModelIdSource = 'anthropic' | 'bedrock' | 'openRouter';
 export type ClaudeModelVersionSeparator = '-' | '.';
 

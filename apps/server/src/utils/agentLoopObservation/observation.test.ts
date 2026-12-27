@@ -335,6 +335,7 @@ describe('agentLoopObservation', () => {
             status: 'done',
             stepCount: 12,
             usage: {
+              compression: { count: 1, totalTimeMs: 88_000 },
               humanInteraction: { totalWaitingTimeMs: 3000 },
               llm: { apiCalls: 6, processingTimeMs: 40_000, tokens: { input: 1000, output: 200 } },
               tools: {
@@ -355,6 +356,7 @@ describe('agentLoopObservation', () => {
 
     const run = loggedLines(info).find((line) => line.event === 'agent.run')!;
     expect(run).toMatchObject({
+      compression: { calls: 1, ms: 88_000 },
       cost: 0.5,
       humanWaitMs: 3000,
       llm: { calls: 6, inputTokens: 1000, ms: 40_000, outputTokens: 200 },

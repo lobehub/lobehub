@@ -78,11 +78,11 @@ const PageEditorSkeleton = ({ chrome = 'page', panelOpen }: PageEditorSkeletonPr
           >
             <Flexbox gap={16} paddingBlock={16}>
               <div style={{ height: ICON_BUTTON_HEIGHT }} />
-              <SkeletonBar height={44} width={320} />
+              <SkeletonBar height={32} width={240} />
             </Flexbox>
             {/* The loaded body's first line sits 10px above `DocumentIdMode`'s own
                 skeleton; match the loaded page, which is what replaces this. */}
-            <div style={{ paddingBlock: '14px 24px' }}>
+            <div style={{ paddingBlock: '18px 24px' }}>
               <ArticleSkeleton rows={8} />
             </div>
           </Flexbox>

@@ -5,7 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getTestDB } from '@/database/core/getTestDB';
 import {
   agents,
+  agentsToSessions,
   messages,
+  sessions,
   threads,
   topics,
   trashItems,
@@ -134,6 +136,73 @@ describe('topic routes answer their documented payloads', () => {
   });
 });
 
+describe('GET / filtered by agent', () => {
+  const AGENT = 'agt_topic_route';
+  const OTHER_AGENT = 'agt_topic_route_other';
+  const SESSION = 'ssn_topic_route';
+
+  const topic = (id: string, values: Partial<typeof topics.$inferInsert> = {}) => ({
+    id,
+    title: id,
+    userId: USER,
+    ...values,
+  });
+  const listOf = async (agentId: string) => {
+    const list = await json(await request(`/?agentId=${agentId}`));
+    return { ids: list.topics.map(({ id }: { id: string }) => id).sort(), total: list.total };
+  };
+
+  beforeEach(async () => {
+    await db.insert(agents).values([
+      { id: AGENT, userId: USER },
+      { id: OTHER_AGENT, userId: USER },
+    ]);
+  });
+
+  // Regression: the filter went through `agents_to_sessions` alone, so an agent
+  // without a legacy session always answered an empty list.
+  it('finds the topics of an agent that has no legacy session', async () => {
+    await db
+      .insert(topics)
+      .values([
+        topic('tpc_own_1', { agentId: AGENT }),
+        topic('tpc_own_2', { agentId: AGENT }),
+        topic('tpc_other', { agentId: OTHER_AGENT }),
+      ]);
+
+    expect(await listOf(AGENT)).toEqual({ ids: ['tpc_own_1', 'tpc_own_2'], total: 2 });
+  });
+
+  it('also finds legacy topics that carry only the session of the agent', async () => {
+    await db.insert(sessions).values({ id: SESSION, userId: USER });
+    await db.insert(agentsToSessions).values({ agentId: AGENT, sessionId: SESSION, userId: USER });
+    await db.insert(topics).values([
+      topic('tpc_legacy', { sessionId: SESSION }),
+      topic('tpc_own', { agentId: AGENT }),
+      // Stamped with its own agent: the shared session must not pull it in.
+      topic('tpc_other', { agentId: OTHER_AGENT, sessionId: SESSION }),
+    ]);
+
+    expect(await listOf(AGENT)).toEqual({ ids: ['tpc_legacy', 'tpc_own'], total: 2 });
+  });
+
+  it('leaves out share visitor and Channel run topics, as the app list does', async () => {
+    await db
+      .insert(topics)
+      .values([
+        topic('tpc_own', { agentId: AGENT, trigger: 'chat' }),
+        topic('tpc_visitor', { agentId: AGENT, senderId: 'visitor' }),
+        topic('tpc_channel', { agentId: AGENT, trigger: 'channel' }),
+      ]);
+
+    expect(await listOf(AGENT)).toEqual({ ids: ['tpc_own'], total: 1 });
+  });
+
+  it('answers an empty list for an agent the caller does not have', async () => {
+    expect(await listOf('agt_topic_route_missing')).toEqual({ ids: [], total: 0 });
+  });
+});
+
 describe('workspace topics the caller may not view', () => {
   const OTHER = 'topic-route-other';
   const WS = 'ws_topic_route';
@@ -180,5 +249,13 @@ describe('workspace topics the caller may not view', () => {
     const list = await json(await request('/', { workspaceId: WS }));
 
     expect(list.topics.map((topic: { id: string }) => topic.id)).toEqual([SHARED]);
+  });
+
+  it('GET /?agentId does not count the topics of an agent the caller cannot view', async () => {
+    const list = await json(
+      await request('/?agentId=agt_topic_route_private', { workspaceId: WS }),
+    );
+
+    expect(list).toMatchObject({ topics: [], total: 0 });
   });
 });
