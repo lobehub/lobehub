@@ -38,6 +38,7 @@ typedef NS_ENUM(NSInteger, LHVideoCodec) {
                                bitrate:(NSInteger)bitrate
                                onFrame:(void (^)(LHEncodedFrame *frame))onFrame
                                onEvent:(void (^)(NSDictionary<NSString *, id> *event))onEvent
+                               onAudio:(void (^_Nullable)(NSData *opusPacket, double captureUs))onAudio
                                  error:(NSError **)error NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 
@@ -48,6 +49,32 @@ typedef NS_ENUM(NSInteger, LHVideoCodec) {
 - (void)close;
 
 @property(nonatomic, readonly) NSInteger encoderDropped;
+/** 20 ms Opus packets encoded from what the Mac plays (given onAudio). */
+@property(nonatomic, readonly) NSInteger audioPackets;
+@end
+
+/** The system cursor's current shape. */
+@interface LHCursorShape : NSObject
+/** Identifies the shape; the same shape has the same hash. */
+@property(nonatomic, readonly) NSString *shapeHash;
+@property(nonatomic, readonly) double hotX;
+@property(nonatomic, readonly) double hotY;
+@property(nonatomic, readonly) double width;
+@property(nonatomic, readonly) double height;
+/** PNG; empty when the shape is the one "knownHash" named. */
+@property(nonatomic, readonly) NSData *png;
++ (nullable LHCursorShape *)currentKnowing:(nullable NSString *)knownHash NS_SWIFT_NAME(current(knowing:));
+@end
+
+/** The session lock and the display's sleep. */
+@interface LHScreenLock : NSObject
+@property(class, nonatomic, readonly) BOOL isLocked;
+@property(class, nonatomic, readonly) BOOL isDisplayAsleep;
+/** Wakes the display as a key press would. */
++ (void)declareUserActivity;
++ (void)typeText:(NSString *)text;
++ (void)tapKey:(uint16_t)keyCode;
++ (void)lock;
 @end
 
 /** The main display and the Screen Recording permission. */

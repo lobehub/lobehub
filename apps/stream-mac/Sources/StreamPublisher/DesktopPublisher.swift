@@ -69,6 +69,11 @@ public final class DesktopPublisher: @unchecked Sendable {
   private var link: StreamLink?
   private var lastEncoderReportMs = -Double.infinity
   private var closed = false
+  /// The viewer's sound switch, once it has used it; until then the desktop has sound.
+  private var audioChoice: Bool?
+  private let audioGate = AudioGate()
+  private lazy var cursor = CursorWatch(queue: queue) { [weak self] message in self?.session.sendControl(message) }
+  private lazy var screenLock = ScreenLockGuard(queue: queue) { [weak self] message in self?.session.sendControl(message) }
 
   public init(session: PublisherSession, options: DesktopPublisherOptions) {
     self.session = session
@@ -84,6 +89,7 @@ public final class DesktopPublisher: @unchecked Sendable {
       closed = true
       generation += 1
       closeActive()
+      screenLock.close()
     }
   }
 
@@ -100,6 +106,10 @@ public final class DesktopPublisher: @unchecked Sendable {
     case let .select(selection): select(selection.source)
     case .listWindows: sendWindows()
     case let .quality(next): setQuality(next)
+    case let .audio(choice):
+      audioChoice = choice.enabled
+      applyAudio()
+    case let .unlock(request): unlockScreen(request.password)
     default: break
     }
   }
@@ -138,10 +148,24 @@ public final class DesktopPublisher: @unchecked Sendable {
   }
 
   private func openSelected(_ source: StreamSource) {
+    let current = generation
+    let screenLock = screenLock
+    // A sleeping display lists nothing to capture: wake it first, off the control queue.
+    Task {
+      await screenLock.wakeForCapture()
+      self.queue.async {
+        guard !self.closed, current == self.generation else { return }
+        self.openNow(source)
+      }
+    }
+  }
+
+  private func openNow(_ source: StreamSource) {
     closeActive()
     do {
       active = try open(source)
       announce(source)
+      activateExtras(source)
     } catch let failure as SourceFailure {
       sendError(failure.code, failure.message)
     } catch {
@@ -192,7 +216,11 @@ public final class DesktopPublisher: @unchecked Sendable {
         selected.announce(width: frame.width, height: frame.height)
         session.sendVideo(frame.data, codec: codec, paramSets: frame.key ? frame.paramSets : [], captureUs: frame.captureUs)
       },
-      onStopped: { [weak self] message in self?.queue.async { self?.captureStopped(source, message) } })
+      onStopped: { [weak self] message in self?.queue.async { self?.captureStopped(source, message) } },
+      onAudio: { [session, audioGate] packet, captureUs in
+        // Captured with the picture and only gated here, so the switch takes effect at once.
+        if audioGate.enabled { session.sendAudio(packet, captureUs: captureUs) }
+      })
 
     var input: PointerKeyboard?
     var watcher: DispatchSourceTimer?
@@ -261,6 +289,8 @@ public final class DesktopPublisher: @unchecked Sendable {
   private func closeActive() {
     guard let current = active else { return }
     active = nil
+    cursor.stop()
+    audioGate.enabled = false
     current.watcher?.cancel()
     current.capture.close()
     current.input?.close()
@@ -331,6 +361,35 @@ public final class DesktopPublisher: @unchecked Sendable {
     }
   }
 
+  /// Cursor, lock screen and sound follow the source that just opened.
+  private func activateExtras(_ source: StreamSource) {
+    screenLock.watch()
+    var width = ScreenCapture.mainDisplayFrame.width
+    if case let .window(windowId) = source {
+      var frame = CGRect.zero
+      if LHWindows.frameOfWindow(UInt32(windowId), frame: &frame, title: nil) { width = frame.width }
+    }
+    cursor.watch(sourceWidth: width)
+    applyAudio()
+  }
+
+  /// The desktop's sound is captured with its picture; the switch only gates it.
+  private func applyAudio() {
+    guard active != nil else { return }
+    let enabled = audioChoice ?? true
+    audioGate.enabled = enabled
+    session.sendControl(.audio(.init(enabled: enabled)))
+  }
+
+  /// The password is the desktop's key: typed only for a viewer already shown the desktop.
+  private func unlockScreen(_ password: String) {
+    guard desktopAllowed, active != nil, SystemInput.hasAccessibilityAccess else {
+      session.sendControl(.unlockResult(.init(outcome: .notAllowed)))
+      return
+    }
+    screenLock.unlock(password)
+  }
+
   private func sendError(_ code: String, _ message: String) {
     session.sendControl(.error(.init(code: code, message: message)))
   }
@@ -363,4 +422,14 @@ private final class SelectedOnce: @unchecked Sendable {
 
 private extension UInt64 {
   var ms: Double { Double(self) / 1_000_000 }
+}
+
+/// Whether captured sound goes out; read on the audio queue, set on the control queue.
+private final class AudioGate: @unchecked Sendable {
+  private let lock = NSLock()
+  private var value = false
+  var enabled: Bool {
+    get { lock.withLock { value } }
+    set { lock.withLock { value = newValue } }
+  }
 }

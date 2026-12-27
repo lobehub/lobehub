@@ -32,7 +32,8 @@ public final class ScreenCapture: @unchecked Sendable {
   /// `onStopped` reports capture ending on its own (the window closed, the display went away).
   public init(target: Target, width: Int, height: Int, codec: VideoCodec, bitrate: Int,
               onFrame: @escaping @Sendable (Frame) -> Void,
-              onStopped: @escaping @Sendable (String) -> Void) throws {
+              onStopped: @escaping @Sendable (String) -> Void,
+              onAudio: (@Sendable (_ opusPacket: Data, _ captureUs: Int64) -> Void)? = nil) throws {
     self.codec = codec
     let windowId: UInt32 = if case let .window(id) = target { id } else { 0 }
     do {
@@ -46,7 +47,8 @@ public final class ScreenCapture: @unchecked Sendable {
         },
         onEvent: { event in
           if event["type"] as? String == "stopped" { onStopped(event["message"] as? String ?? "capture stopped") }
-        })
+        },
+        onAudio: onAudio.map { handler in { packet, captureUs in handler(packet, Int64(captureUs)) } })
     } catch {
       throw Failure(description: error.localizedDescription)
     }
@@ -57,6 +59,7 @@ public final class ScreenCapture: @unchecked Sendable {
   public func requestKeyframe() { stream.requestKeyframe() }
   public func setBitrate(_ bitsPerSecond: Int) { stream.setBitrate(bitsPerSecond) }
   public var encoderDropped: Int { stream.encoderDropped }
+  public var audioPackets: Int { stream.audioPackets }
   /// No frame arrives after it returns.
   public func close() { stream.close() }
 

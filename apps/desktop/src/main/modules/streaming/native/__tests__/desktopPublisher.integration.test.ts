@@ -22,10 +22,14 @@ const connect = async (env: Record<string, string> = {}) => {
   const ready = await tool.waitFor('ready');
   const control: Sent[] = [];
   const units: ReceivedAccessUnit[] = [];
+  const audio = { packets: 0 };
   let open = false;
   viewer = new ViewerSession({
     iceServers: [],
     onAccessUnit: (unit) => units.push(unit),
+    onAudio: () => {
+      audio.packets++;
+    },
     onControl: (message) => control.push(message),
     onControlOpen: () => {
       open = true;
@@ -42,12 +46,12 @@ const connect = async (env: Record<string, string> = {}) => {
   });
   const of = <T extends Sent['type']>(type: T) =>
     control.filter((message): message is Extract<Sent, { type: T }> => message.type === type);
-  return { control, of, screenRecording: ready.screenRecording === true, units, viewer };
+  return { audio, control, of, screenRecording: ready.screenRecording === true, units, viewer };
 };
 
 describe.skipIf(!loopbackAvailable)('Swift desktop publisher ↔ Electron viewer', () => {
   it('lists, asks, and streams the desktop and then one window, with input and quality', async (ctx) => {
-    const { of, screenRecording, units, viewer } = await connect();
+    const { audio, of, screenRecording, units, viewer } = await connect();
     if (!screenRecording) ctx.skip(); // the terminal running the tests has no Screen Recording
 
     await until(() => of('sources').length > 0);
@@ -75,6 +79,23 @@ describe.skipIf(!loopbackAvailable)('Swift desktop publisher ↔ Electron viewer
     expect(selected.height).toBeLessThanOrEqual(800);
     expect(selected.width % 2).toBe(0);
     await until(() => units.some((unit) => unit.codec === 'h265' && unit.key));
+
+    // Sound, the lock screen and the cursor follow the source that opened.
+    await until(() => of('audio').some((message) => message.enabled));
+    await until(() => audio.packets > 5, 5000);
+    await until(() => of('screen-lock').length > 0);
+    expect(of('screen-lock')[0].locked).toBe(false);
+    await until(() => of('cursor').length > 0);
+    const cursor = of('cursor')[0];
+    expect(cursor.sourceWidth).toBeGreaterThan(0);
+    expect(cursor.png).toEqual(expect.any(String));
+    // The viewer's switch stops the sound at once.
+    viewer.sendControl({ enabled: false, type: 'audio' });
+    await until(() => of('audio').some((message) => !message.enabled));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const silenced = audio.packets;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(audio.packets).toBe(silenced);
 
     viewer.sendInput({ t: 'mouse-move', x: 0.25, y: 0.75 });
     await tool!.waitFor('pointer-applied');
@@ -129,7 +150,7 @@ describe.skipIf(!loopbackAvailable)('Swift desktop publisher ↔ Electron viewer
   }, 40_000);
 
   it('streams nothing when the person at the Mac says no', async (ctx) => {
-    const { of, screenRecording, units, viewer } = await connect({
+    const { audio, of, screenRecording, units, viewer } = await connect({
       LOBEHUB_LOOPBACK_CONSENT: 'deny',
     });
     if (!screenRecording) ctx.skip();
@@ -141,5 +162,10 @@ describe.skipIf(!loopbackAvailable)('Swift desktop publisher ↔ Electron viewer
     await until(() => of('windows').length > 0);
     expect(of('windows')[0].windows).toEqual([]);
     expect(units.filter((unit) => unit.key)).toEqual([]);
+    expect(audio.packets).toBe(0);
+    // The password is the desktop's key: a viewer not shown the desktop may not type it.
+    viewer.sendControl({ password: 'hunter2', type: 'unlock' });
+    await until(() => of('unlock-result').length > 0);
+    expect(of('unlock-result')[0].outcome).toBe('not_allowed');
   }, 20_000);
 });

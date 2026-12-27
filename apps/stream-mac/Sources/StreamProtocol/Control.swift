@@ -19,7 +19,10 @@ public enum ControlMessage: Equatable, Sendable {
     public var viewport: Viewport?
   }
   public struct Select: Codable, Equatable, Sendable { public var source: StreamSource }
-  public struct Audio: Codable, Equatable, Sendable { public var enabled: Bool }
+  public struct Audio: Codable, Equatable, Sendable {
+    public var enabled: Bool
+    public init(enabled: Bool) { self.enabled = enabled }
+  }
   public struct Hinge: Codable, Equatable, Sendable { public var angle: Double }
   public struct Unlock: Codable, Equatable, Sendable { public var password: String }
   public struct Ping: Codable, Equatable, Sendable { public var t: Double }
@@ -79,12 +82,19 @@ public enum ControlMessage: Equatable, Sendable {
     public var credential: String
     public init(credential: String) { self.credential = credential }
   }
-  public struct ScreenLock: Codable, Equatable, Sendable { public var locked: Bool }
+  public struct ScreenLock: Codable, Equatable, Sendable {
+    public var locked: Bool
+    public init(locked: Bool) { self.locked = locked }
+  }
   public struct Cursor: Codable, Equatable, Sendable {
     public var height, hotX, hotY: Double
     public var id: String
     public var png: String?
     public var sourceWidth, width: Double
+    public init(height: Double, hotX: Double, hotY: Double, id: String, png: String?, sourceWidth: Double, width: Double) {
+      self.height = height; self.hotX = hotX; self.hotY = hotY; self.id = id; self.png = png
+      self.sourceWidth = sourceWidth; self.width = width
+    }
   }
   public struct UnlockResult: Codable, Equatable, Sendable {
     public enum Outcome: String, Codable, Sendable {
@@ -93,6 +103,7 @@ public enum ControlMessage: Equatable, Sendable {
       case notAllowed = "not_allowed"
     }
     public var outcome: Outcome
+    public init(outcome: Outcome) { self.outcome = outcome }
   }
   public struct ErrorMessage: Codable, Equatable, Sendable { public var code, message: String
     public init(code: String, message: String) { self.code = code; self.message = message } }

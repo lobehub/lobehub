@@ -2,7 +2,10 @@
 
 #include <memory>
 
+#import "Cursor.h"
 #import "DisplayInput.h"
+#import "OpusEncoder.h"
+#import "ScreenLock.h"
 #import "DisplaySource.h"
 #import "VideoEncoder.h"
 #import "WindowList.h"
@@ -38,9 +41,13 @@ static NSData *ToData(const std::vector<uint8_t> &bytes) { return [NSData dataWi
 }
 @end
 
+static constexpr int kAudioBitrate = 64'000;
+
 @implementation LHVideoStream {
   std::unique_ptr<DisplaySource> _source;
   std::unique_ptr<VideoEncoder> _encoder;
+  // Declared after _source: the source is stopped (no more PCM) before the encoder goes.
+  std::unique_ptr<OpusEncoder> _audioEncoder;
   BOOL _closed;
 }
 
@@ -51,6 +58,7 @@ static NSData *ToData(const std::vector<uint8_t> &bytes) { return [NSData dataWi
                                bitrate:(NSInteger)bitrate
                                onFrame:(void (^)(LHEncodedFrame *))onFrame
                                onEvent:(void (^)(NSDictionary<NSString *, id> *))onEvent
+                               onAudio:(void (^)(NSData *, double))onAudio
                                  error:(NSError **)error {
   if (!(self = [super init])) return nil;
   if (width < 2 || height < 2) {
@@ -66,8 +74,22 @@ static NSData *ToData(const std::vector<uint8_t> &bytes) { return [NSData dataWi
     frameHandler([[LHEncodedFrame alloc] initWithFrame:std::move(frame)]);
   });
   _source = std::make_unique<DisplaySource>((int)width, (int)height, windowId);
-  VideoEncoder *encoder = _encoder.get();
   std::string message;
+  if (onAudio) {
+    void (^audioHandler)(NSData *, double) = [onAudio copy];
+    _audioEncoder = std::make_unique<OpusEncoder>(kAudioBitrate, [audioHandler](EncodedAudio &&packet) {
+      audioHandler([NSData dataWithBytes:packet.data.data() length:packet.data.size()], packet.captureUs);
+    });
+    if (!_audioEncoder->Init(&message)) {
+      if (error) *error = MakeError(message);
+      return nil;
+    }
+    OpusEncoder *audioEncoder = _audioEncoder.get();
+    _source->SetAudioHandler([audioEncoder](const float *pcm, size_t frames, double captureUs) {
+      audioEncoder->Push(pcm, frames, captureUs);
+    });
+  }
+  VideoEncoder *encoder = _encoder.get();
   bool started = _source->Start(
       [encoder](CVPixelBufferRef pixels, double captureUs) { encoder->Encode(pixels, captureUs); },
       [eventHandler](NSDictionary *event) { eventHandler(event); }, &message);
@@ -92,6 +114,7 @@ static NSData *ToData(const std::vector<uint8_t> &bytes) { return [NSData dataWi
 }
 
 - (NSInteger)encoderDropped { return _encoder ? _encoder->droppedFrames() : 0; }
+- (NSInteger)audioPackets { return _audioEncoder ? _audioEncoder->packets() : 0; }
 
 - (void)close {
   if (_closed) return;
@@ -127,6 +150,30 @@ static NSData *ToData(const std::vector<uint8_t> &bytes) { return [NSData dataWi
   _input->Close();
   _input.reset();
 }
+@end
+
+@implementation LHCursorShape
++ (nullable LHCursorShape *)currentKnowing:(nullable NSString *)knownHash {
+  CursorShape shape;
+  if (!ReadCurrentCursor(knownHash ? std::string(knownHash.UTF8String) : std::string(), &shape)) return nil;
+  LHCursorShape *out = [[LHCursorShape alloc] init];
+  out->_shapeHash = [NSString stringWithUTF8String:shape.hash.c_str()] ?: @"";
+  out->_hotX = shape.hotX;
+  out->_hotY = shape.hotY;
+  out->_width = shape.width;
+  out->_height = shape.height;
+  out->_png = [NSData dataWithBytes:shape.png.data() length:shape.png.size()];
+  return out;
+}
+@end
+
+@implementation LHScreenLock
++ (BOOL)isLocked { return IsScreenLocked(); }
++ (BOOL)isDisplayAsleep { return CGDisplayIsAsleep(CGMainDisplayID()); }
++ (void)declareUserActivity { DeclareUserActivity(); }
++ (void)typeText:(NSString *)text { TypeText(std::string(text.UTF8String ?: "")); }
++ (void)tapKey:(uint16_t)keyCode { TapKey(keyCode); }
++ (void)lock { LockScreen(); }
 @end
 
 @implementation LHDisplay
