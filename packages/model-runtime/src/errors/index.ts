@@ -9,6 +9,7 @@ export { isModelRefusalFinishReason, ModelRefusalError } from './modelRefusal';
 export {
   extractErrorMessage,
   normalizeChatMessageError,
+  type NormalizeChatMessageErrorOptions,
   PLAN_GATE_PATTERN,
 } from './normalizeChatMessageError';
 export { ERROR_PATTERNS, type ErrorPattern } from './patterns';

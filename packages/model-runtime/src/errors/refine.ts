@@ -86,6 +86,8 @@ const leadingStatusFromMessage = (message: string | undefined): number | undefin
 };
 
 export interface RefineErrorInput {
+  /** The provider the run was configured with, when `provider` may name the upstream behind it. */
+  configuredProvider?: string;
   /** The errorType the adapter assigned (only `ProviderBizError` is refined). */
   errorType?: string;
   /** Structured HTTP status from the upstream response, if known. */
@@ -110,7 +112,7 @@ export interface RefineErrorInput {
 export const refineErrorCode = (
   input: RefineErrorInput,
 ): ILobeAgentRuntimeErrorType | undefined => {
-  const { errorType, httpStatus, message, provider } = input;
+  const { configuredProvider, errorType, httpStatus, message, provider } = input;
   if (!errorType || !PATTERN_REFINABLE_CODES.has(errorType)) return undefined;
 
   const matched = matchErrorPattern({ errorType, message, provider });
@@ -118,7 +120,7 @@ export const refineErrorCode = (
     QUOTA_ONLY_REFINABLE_CODES.has(errorType) &&
     // On the platform's own provider the exhausted account is ours, not the user's.
     (matched?.code !== AgentRuntimeErrorType.InsufficientQuota ||
-      provider === ModelProvider.LobeHub)
+      (configuredProvider ?? provider) === ModelProvider.LobeHub)
   )
     return undefined;
   // The generic bucket says less than the dedicated type a CLI failure already has.

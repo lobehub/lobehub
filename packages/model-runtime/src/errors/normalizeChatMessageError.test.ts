@@ -86,6 +86,48 @@ describe('normalizeChatMessageError', () => {
       });
     });
 
+    describe('when the error names the upstream the router reached', () => {
+      const quota = 'You exceeded your current quota';
+
+      it.each(['InsufficientQuota', 'ProviderBizError'])(
+        'keeps an exhausted account off the user, on every later pass: %s',
+        (errorType) => {
+          const first = normalizeChatMessageError(
+            { error: { message: quota }, errorType, provider: 'azure' },
+            { configuredProvider: 'lobehub' },
+          );
+          const expected = {
+            attribution: 'provider',
+            body: { configuredProvider: 'lobehub', provider: 'azure' },
+            countAsFailure: true,
+            type: 'InsufficientQuota',
+          };
+          expect(first).toMatchObject(expected);
+          expect(normalizeChatMessageError(first)).toMatchObject(expected);
+        },
+      );
+
+      it('keeps a rate limit a rate limit, on every later pass', () => {
+        const first = normalizeChatMessageError(
+          { error: { message: quota }, errorType: 'QuotaLimitReached', provider: 'google' },
+          { configuredProvider: 'lobehub' },
+        );
+        const expected = { attribution: 'provider', type: 'QuotaLimitReached' };
+        expect(first).toMatchObject(expected);
+        expect(normalizeChatMessageError(first)).toMatchObject(expected);
+      });
+
+      it("leaves a user's own provider on the user", () => {
+        const error = { error: { message: quota }, errorType: 'RateLimitExceeded' };
+        const result = normalizeChatMessageError(
+          { ...error, provider: 'azure' },
+          { configuredProvider: 'azure' },
+        );
+        expect(result).toMatchObject({ attribution: 'user', type: 'InsufficientQuota' });
+        expect(result.body).not.toHaveProperty('configuredProvider');
+      });
+    });
+
     it.each(['FreePlanLimit', 'SubscriptionPlanLimit', 'InsufficientBudgetForModel'])(
       "leaves the user's own LobeHub allowance on the user: %s",
       (errorType) => {
