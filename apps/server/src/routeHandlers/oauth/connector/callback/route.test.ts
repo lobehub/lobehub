@@ -88,6 +88,13 @@ vi.mock('@/database/models/workspaceMember', () => ({
     return { getMember: mockGetMember };
   }),
 }));
+const composio = vi.hoisted(() => ({ finish: vi.fn(), readFlow: vi.fn() }));
+vi.mock('@/server/services/composio/accounts', () => ({
+  finishComposioAccountFlow: composio.finish,
+}));
+vi.mock('@/server/services/redis', () => ({
+  redisService: { connectorOAuth: { readComposioFlow: composio.readFlow } },
+}));
 const mockSaveCompletion = vi.hoisted(() => vi.fn());
 vi.mock('@/server/services/connector/stateStore', () => ({
   consumeConnectorOAuthState: mockConsume,
@@ -120,6 +127,7 @@ const makeReq = (query = 'code=abc&state=xyz', headers: Record<string, string> =
 beforeEach(() => {
   vi.clearAllMocks();
   scheduled.length = 0;
+  composio.readFlow.mockResolvedValue(null);
   mockListLinks.mockResolvedValue([]);
   mockApplyAuthorization
     .mockReset()
@@ -587,5 +595,64 @@ describe('SDK v2 OAuth callback regressions', () => {
     const response = await GET(makeReq());
     expect(response.status).toBe(200);
     expect(await response.text()).toContain('Authorization failed.');
+  });
+});
+
+describe('connector OAuth callback for a Composio account', () => {
+  const flow = { connectedAccountId: 'ca_2', connectorId: 'c1', lobeUserId: 'u1' };
+  const visit = async (query = 'state=xyz&status=success&connectedAccountId=ca_forged') =>
+    (await GET(makeReq(query))).text();
+
+  beforeEach(() => {
+    composio.readFlow.mockResolvedValue(flow);
+    composio.finish.mockReset().mockResolvedValue({
+      connectorId: 'c1',
+      linkId: 'lnk_2',
+      outcome: 'created',
+      status: 'finished',
+    });
+  });
+
+  it('stores the account the flow was started for and reports it', async () => {
+    const body = await visit();
+    expect(body).toContain('"success":true');
+    expect(body).toContain('"linkId":"lnk_2"');
+    // The account comes from the flow, not from the address
+    expect(composio.finish).toHaveBeenCalledWith({}, 'xyz', flow);
+    expect(mockConsume).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['another account', { user: { id: 'u2' } }, 'started by another LobeHub account'],
+    ['a signed-out browser', null, 'Sign in to LobeHub in this browser'],
+  ])('stores nothing for %s', async (_, session, message) => {
+    mockGetSession.mockResolvedValue(session);
+    expect(await visit()).toContain(message);
+    expect(composio.finish).not.toHaveBeenCalled();
+  });
+
+  it('waits for Composio to report the account connected', async () => {
+    vi.useFakeTimers();
+    try {
+      composio.finish.mockResolvedValueOnce({ status: 'pending' });
+      const page = visit();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(await page).toContain('"success":true');
+      expect(composio.finish).toHaveBeenCalledTimes(2);
+
+      composio.finish.mockResolvedValue({ status: 'pending' });
+      const never = visit();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await never).toContain('authorization_incomplete');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reports a sign-in Composio or the user ended', async () => {
+    expect(await visit('state=xyz&status=failed')).toContain('authorization_failed');
+    expect(composio.finish).not.toHaveBeenCalled();
+    composio.finish.mockResolvedValue({ reason: 'connector_not_found', status: 'failed' });
+    expect(await visit()).toContain('connector_not_found');
   });
 });

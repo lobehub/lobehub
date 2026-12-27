@@ -5,6 +5,7 @@ import type { ConnectorModel, DecryptedConnector } from '@/database/models/conne
 import type { ConnectorMetadata } from '@/database/schemas';
 import { ConnectorStatus } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
+import { holdsComposioAccount } from '@/database/utils/composioAccounts';
 import { hasWorkspaceScopedPermission } from '@/server/services/workspacePermission';
 
 import { isWorkspaceNonOwner } from './assertWorkspaceRowManageable';
@@ -72,7 +73,7 @@ export async function upsertConnectorEntry(
   }
   const accountIsTeammatePrivate =
     !!accountId &&
-    row?.metadata?.composio?.connectedAccountId !== accountId &&
+    !holdsComposioAccount(row?.metadata?.composio, accountId) &&
     (await ctx.connectorModel.isComposioAccountPrivateToTeammate(accountId));
   // The projection is workspace-wide, so it is no source of truth for a
   // private row's account: copying its block (with the linker it attributes

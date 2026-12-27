@@ -254,6 +254,7 @@ describe('composio connections replica', () => {
 
     expect(useToolStore.getState().composioServers).toEqual([]);
     expect(mocks.deleteConnection).toHaveBeenCalledWith({
+      allAccounts: true,
       connectedAccountId: 'ca_gmail',
       identifier: 'gmail',
     });

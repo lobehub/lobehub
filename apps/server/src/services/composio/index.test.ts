@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   connectorPickLegacyMirrors: vi.fn(),
   connectorQuery: vi.fn(),
   connectorQueryByIdentifiers: vi.fn(),
+  connectorToolQuery: vi.fn(),
   connectorToolQueryAll: vi.fn(),
   isClientAvailable: vi.fn(),
   isComposioNotFound: vi.fn(),
@@ -35,6 +36,7 @@ vi.mock('@/database/models/connectorTool', () => ({
   ConnectorToolModel: vi.fn().mockImplementation(function () {
     return {
       queryAllByConnectorIds: mocks.connectorToolQueryAll,
+      queryByConnector: mocks.connectorToolQuery,
     };
   }),
 }));
@@ -74,6 +76,7 @@ const pluginRow = (
 });
 
 const activeConnectorRow = (overrides: Record<string, any> = {}) => ({
+  createdAt: new Date(1),
   id: 'conn-gmail',
   identifier: 'gmail',
   isEnabled: true,
@@ -82,6 +85,7 @@ const activeConnectorRow = (overrides: Record<string, any> = {}) => ({
     composio: { appSlug: 'GMAIL', connectedAccountId: 'ca-connector', status: 'ACTIVE' },
   },
   name: 'Gmail',
+  userId: 'user-1',
   ...overrides,
 });
 
@@ -100,6 +104,7 @@ beforeEach(() => {
   mocks.connectorPickLegacyMirrors.mockImplementation(async (mirrors: unknown[]) => mirrors);
   mocks.connectorQuery.mockResolvedValue([]);
   mocks.connectorQueryByIdentifiers.mockResolvedValue([]);
+  mocks.connectorToolQuery.mockResolvedValue([]);
   mocks.connectorToolQueryAll.mockResolvedValue([]);
   mockPlugins([]);
 });
@@ -521,5 +526,119 @@ describe('ComposioService.executeComposioTool', () => {
     expect(result.success).toBe(false);
     expect(result.error?.code).toBe('COMPOSIO_CONFIG_NOT_FOUND');
     expect(mocks.toolsExecute).not.toHaveBeenCalled();
+  });
+});
+
+describe('ComposioService with several accounts', () => {
+  const twoAccounts = (extra: Record<string, unknown> = {}) =>
+    activeConnectorRow({
+      metadata: {
+        composio: {
+          accounts: [
+            {
+              authConfigId: 'ac',
+              connectedAccountId: 'ca-work',
+              createdAt: 2,
+              linkedByUserId: 'colleague',
+              linkId: 'lnk_work',
+              name: 'Work',
+              status: 'ACTIVE',
+              ...extra,
+            },
+          ],
+          appSlug: 'GMAIL',
+          connectedAccountId: 'ca-connector',
+          linkedByUserId: 'user-1',
+          status: 'ACTIVE',
+        },
+      },
+    });
+  const tool = {
+    description: 'Send',
+    inputSchema: { properties: { to: { type: 'string' } }, required: ['to'], type: 'object' },
+    toolName: 'GMAIL_SEND',
+    userConnectorId: 'conn-gmail',
+  };
+  const execute = (args: Record<string, unknown>, options = {}) =>
+    service().executeComposioTool({
+      args,
+      identifier: 'gmail',
+      toolSlug: 'GMAIL_SEND',
+      ...options,
+    });
+
+  beforeEach(() => {
+    mocks.connectorToolQueryAll.mockResolvedValue([tool]);
+    mocks.connectorToolQuery.mockResolvedValue([tool]);
+    mocks.connectorQuery.mockResolvedValue([twoAccounts()]);
+    mocks.connectorQueryByIdentifiers.mockResolvedValue([twoAccounts()]);
+    mocks.toolsExecute.mockResolvedValue({ data: 'sent' });
+  });
+
+  it('asks the model for an account, and hides the names from a share visitor', async () => {
+    const [manifest] = await service().getComposioManifests({});
+    const { parameters } = manifest.api[0] as any;
+    expect(parameters.required).toEqual(['to', 'link_id']);
+    expect(parameters.properties.link_id.description).toContain('"link_name":"Work"');
+
+    const [shared] = await service().getComposioManifests({}, { isShareVisitor: true });
+    const description = (shared.api[0] as any).parameters.properties.link_id.description;
+    expect(description).toContain('Account 2');
+    expect(description).not.toContain('Work');
+  });
+
+  it('leaves the tools of a single account unchanged', async () => {
+    mocks.connectorQuery.mockResolvedValue([activeConnectorRow()]);
+    const [manifest] = await service().getComposioManifests({});
+    expect(manifest.api[0].parameters).toEqual(tool.inputSchema);
+  });
+
+  it('runs the named account as the member who linked it, without the selector', async () => {
+    const result = await execute({ link_id: 'lnk_work', to: 'a@b.c' });
+    expect(result.success).toBe(true);
+    expect(mocks.toolsExecute).toHaveBeenCalledWith(
+      'GMAIL_SEND',
+      expect.objectContaining({
+        arguments: { to: 'a@b.c' },
+        connectedAccountId: 'ca-work',
+        userId: 'colleague',
+      }),
+    );
+  });
+
+  it.each([
+    ['none is named', { to: 'a@b.c' }, 'link_id is required'],
+    ['the named one is gone', { link_id: 'lnk_gone' }, 'no longer exists'],
+  ])('refuses to pick an account when %s', async (_, args, message) => {
+    const result = await execute(args);
+    expect(result).toMatchObject({
+      error: { code: 'COMPOSIO_ACCOUNT_SELECTION' },
+      success: false,
+    });
+    expect(result.content).toContain(message);
+    expect(mocks.toolsExecute).not.toHaveBeenCalled();
+  });
+
+  it('refuses a failed account instead of using a working one', async () => {
+    mocks.connectorQueryByIdentifiers.mockResolvedValue([twoAccounts({ status: 'FAILED' })]);
+    const result = await execute({ link_id: 'lnk_work' });
+    expect(result.content).toContain("Account 'Work' is no longer authorized");
+    expect(mocks.toolsExecute).not.toHaveBeenCalled();
+  });
+
+  it('refuses a call naming a removed account when one other is left', async () => {
+    mocks.connectorQueryByIdentifiers.mockResolvedValue([activeConnectorRow()]);
+    const result = await execute({ link_id: 'lnk_work', to: 'a@b.c' });
+    expect(result.content).toContain('no longer exists');
+    expect(mocks.toolsExecute).not.toHaveBeenCalled();
+  });
+
+  it('marks only the account Composio no longer knows, and names it to the model', async () => {
+    mocks.toolsExecute.mockRejectedValue(
+      Object.assign(new Error('gone'), { code: 'CONNECTED_ACCOUNT_NOT_FOUND' }),
+    );
+    const result = await execute({ link_id: 'lnk_work' });
+    expect(mocks.markComposioUnavailable).toHaveBeenCalledWith('conn-gmail', 'ca-work');
+    expect(result.content).toContain("account 'Work' failed");
   });
 });

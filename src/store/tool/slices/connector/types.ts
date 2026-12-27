@@ -78,11 +78,11 @@ export interface ConnectorAccountFlowResult {
 }
 
 export const supportsMultipleConnectorAccounts = (
-  connector: Pick<ConnectorWithTools, 'authKind' | 'mcpConnectionType' | 'sourceType'>,
+  connector: Pick<ConnectorWithTools, 'authKind' | 'mcpConnectionType' | 'metadata' | 'sourceType'>,
 ): boolean =>
   connector.authKind === 'oauth2' &&
-  connector.sourceType === 'custom' &&
-  connector.mcpConnectionType === 'http';
+  (!!connector.metadata?.composio ||
+    (connector.sourceType === 'custom' && connector.mcpConnectionType === 'http'));
 
 export const isConnectorLinkNameConflict = (error: unknown): boolean => {
   const candidate = error as {

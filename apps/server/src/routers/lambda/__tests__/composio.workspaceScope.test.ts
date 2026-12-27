@@ -73,6 +73,8 @@ describe('composioRouter — workspace scoping (workspace-agent connector bug)',
       // The shared row only (the lookup a create of a new row uses).
       findScopedByIdentifier: vi.fn().mockResolvedValue(null),
       delete: vi.fn().mockResolvedValue(undefined),
+      // Every row here holds one account, so removing it removes the connection.
+      getComposioAccountModel: () => ({ remove: async () => 'last' }),
       // By default the account a write names is held by the row the write
       // resolves (the implementation is read without recording a lookup call).
       queryComposioAccountHolders: vi.fn(async () => {

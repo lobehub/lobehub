@@ -459,6 +459,16 @@ export class ComposioStoreActionImpl {
     this.#markLocalWrite();
   };
 
+  /**
+   * Re-read the connections after an account of one was added, signed in again
+   * or removed through its connector: this list shows each app's first account,
+   * which may be another one now.
+   */
+  refreshComposioConnections = async (): Promise<void> => {
+    this.#markLocalWrite();
+    await this.#connections.fetch(CONNECTIONS_PARAMS, { fresh: true });
+  };
+
   removeComposioConnection = async (identifier: string): Promise<void> => {
     const { composioServers } = this.#get();
     const server = composioServers.find((s) => s.identifier === identifier);
@@ -470,6 +480,7 @@ export class ComposioStoreActionImpl {
     if (server) {
       try {
         await lambdaClient.composio.deleteConnection.mutate({
+          allAccounts: true,
           connectedAccountId: server.connectedAccountId,
           identifier,
         });

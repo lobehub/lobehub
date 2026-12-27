@@ -1,0 +1,219 @@
+// @vitest-environment node
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { getTestDB } from '@/database/core/getTestDB';
+import { ConnectorModel } from '@/database/models/connector';
+import { users } from '@/database/schemas';
+import type { ComposioAccountFlow } from '@/server/services/redis/connectorOAuth';
+
+import { composioRouter } from '../composio';
+import { connectorRouter } from '../connector';
+
+const composio = vi.hoisted(() => ({
+  delete: vi.fn(),
+  get: vi.fn(),
+  link: vi.fn(),
+}));
+vi.mock('@/libs/composio', () => ({
+  getComposioClient: () => ({
+    authConfigs: { list: async () => ({ items: [{ id: 'ac_1', toolkit: { slug: 'gmail' } }] }) },
+    connectedAccounts: composio,
+  }),
+  isComposioClientAvailable: () => true,
+}));
+vi.mock('@/libs/trpc/lambda/middleware', () => ({
+  serverDatabase: async (opts: any) => opts.next({ ctx: opts.ctx }),
+}));
+vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
+  KeyVaultsGateKeeper: {
+    initWithEnvKey: async () => ({
+      decrypt: async (s: string) => ({ plaintext: s }),
+      encrypt: async (s: string) => s,
+    }),
+  },
+}));
+const store = vi.hoisted(() => ({ completions: new Map(), flows: new Map() }));
+vi.mock('@/server/services/redis', () => ({
+  redisService: {
+    connectorOAuth: {
+      deleteComposioFlow: async (id: string) => void store.flows.delete(id),
+      readCompletion: async (id: string) => store.completions.get(id) ?? null,
+      readComposioFlow: async (id: string) => store.flows.get(id) ?? null,
+      saveComposioFlow: async (id: string, flow: unknown) => void store.flows.set(id, flow),
+      saveCompletion: async (id: string, value: unknown) => {
+        store.completions.set(id, value);
+        return true;
+      },
+    },
+  },
+}));
+
+const db = await getTestDB();
+const model = new ConnectorModel(db, 'owner');
+const ctx = { serverDB: db, userId: 'owner' } as never;
+const caller = connectorRouter.createCaller(ctx);
+const composioCaller = composioRouter.createCaller(ctx);
+
+const create = () =>
+  model.create({
+    identifier: 'gmail',
+    metadata: {
+      composio: {
+        appSlug: 'gmail',
+        authConfigId: 'ac_1',
+        connectedAccountId: 'ca_1',
+        linkedByUserId: 'owner',
+        status: 'ACTIVE',
+      },
+    },
+    name: 'Gmail',
+    sourceType: 'marketplace',
+    status: 'connected',
+  });
+const accountsOf = async (id: string) =>
+  (await caller.list())
+    .find((c) => c.id === id)
+    ?.links?.map((link) => [link.name, 'status' in link && link.status]);
+/** Connect a further account to the end. */
+const connect = async (id: string, accountId: string, displayName?: string) => {
+  composio.link.mockResolvedValueOnce({ id: accountId, redirectUrl: 'https://composio.example' });
+  composio.get.mockResolvedValue({ state: { val: { displayName } }, status: 'ACTIVE' });
+  const { flowId } = await caller.startOAuth({ id, link: { mode: 'add' } });
+  return caller.oauthResult({ flowId: flowId! });
+};
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  store.completions.clear();
+  store.flows.clear();
+  vi.stubEnv('APP_URL', 'https://app.example.com');
+  await db.delete(users);
+  await db.insert(users).values([{ fullName: 'Owner', id: 'owner' }, { id: 'other' }]);
+});
+afterAll(async () => {
+  vi.unstubAllEnvs();
+  await db.delete(users);
+});
+
+describe('accounts of a Composio connector', () => {
+  it('lists the account of a connection made before there could be several', async () => {
+    const { id } = await create();
+    const row = (await caller.list()).find((c) => c.id === id);
+    expect(row).toMatchObject({
+      authKind: 'oauth2',
+      links: [{ authorizedByName: 'Owner', id: 'lnk_default', name: 'Default' }],
+    });
+  });
+
+  it('leaves the connector alone until the sign-in finished', async () => {
+    const { id } = await create();
+    composio.link.mockResolvedValue({ id: 'ca_2', redirectUrl: 'https://composio.example/s' });
+    composio.get.mockResolvedValue({ status: 'INITIATED' });
+
+    const started = await caller.startOAuth({ id, link: { mode: 'add' } });
+    // What the desktop window checks: a state it can wait for, and our own callback
+    const start = new URL(started.authorizationUrl);
+    expect(start.searchParams.get('state')).toBe(started.flowId);
+    expect(started.callbackUrl).toMatch(/\/oauth\/connector\/callback$/);
+    const [userId, authConfigId, options] = composio.link.mock.calls[0];
+    expect([userId, authConfigId, options.allowMultiple]).toEqual(['owner', 'ac_1', true]);
+    expect(options.callbackUrl).toBe(`${started.callbackUrl}?state=${started.flowId}`);
+
+    await expect(caller.oauthResult({ flowId: started.flowId! })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    expect(await accountsOf(id)).toEqual([['Default', 'connected']]);
+    expect((await model.findById(id))?.status).toBe('connected');
+  });
+
+  it('adds the account once Composio connected it, named after it', async () => {
+    const { id } = await create();
+    expect(await connect(id, 'ca_2', 'work@acme.com')).toMatchObject({ outcome: 'created' });
+    expect(await accountsOf(id)).toEqual([
+      ['Default', 'connected'],
+      ['work@acme.com', 'connected'],
+    ]);
+  });
+
+  it("does not tell or finish another user's flow", async () => {
+    const { id } = await create();
+    composio.link.mockResolvedValue({ id: 'ca_2', redirectUrl: 'https://composio.example' });
+    composio.get.mockResolvedValue({ status: 'ACTIVE' });
+    const { flowId } = await caller.startOAuth({ id, link: { mode: 'add' } });
+
+    const other = connectorRouter.createCaller({ serverDB: db, userId: 'other' } as never);
+    await expect(other.oauthResult({ flowId: flowId! })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    expect(await accountsOf(id)).toHaveLength(1);
+  });
+
+  it('signs the chosen account in again and drops its old authorization', async () => {
+    const { id } = await create();
+    await connect(id, 'ca_2', 'Work');
+    composio.link.mockResolvedValue({ id: 'ca_new', redirectUrl: 'https://composio.example' });
+    const { flowId } = await caller.startOAuth({
+      id,
+      link: { linkId: 'lnk_default', mode: 'reauthorize' },
+    });
+    expect(await caller.oauthResult({ flowId: flowId! })).toEqual({
+      linkId: 'lnk_default',
+      outcome: 'reauthorized',
+    });
+    expect(composio.delete.mock.calls).toEqual([['ca_1']]);
+    expect((await model.queryComposioAccountHolders('ca_new')).map((r) => r.id)).toEqual([id]);
+  });
+
+  it('drops the new authorization when the connector is gone by then', async () => {
+    const { id } = await create();
+    composio.link.mockResolvedValue({ id: 'ca_2', redirectUrl: 'https://composio.example' });
+    composio.get.mockResolvedValue({ status: 'ACTIVE' });
+    const { flowId } = await caller.startOAuth({ id, link: { mode: 'add' } });
+    await model.delete(id);
+
+    await expect(caller.oauthResult({ flowId: flowId! })).rejects.toThrow();
+    expect(composio.delete).toHaveBeenCalledWith('ca_2');
+    expect((store.flows as Map<string, ComposioAccountFlow>).size).toBe(0);
+  });
+
+  it('removes one account at Composio too, and the app with the last one', async () => {
+    const { id } = await create();
+    const { linkId } = await connect(id, 'ca_2', 'Work');
+
+    await caller.deleteLink({ id, linkId: 'lnk_default' });
+    expect(composio.delete.mock.calls).toEqual([['ca_1']]);
+    expect(await accountsOf(id)).toEqual([['Work', 'connected']]);
+
+    await caller.deleteLink({ id, linkId });
+    expect(composio.delete.mock.calls).toEqual([['ca_1'], ['ca_2']]);
+    expect(await model.findById(id)).toBeNull();
+  });
+
+  it('removes every account with the connector', async () => {
+    const { id } = await create();
+    await connect(id, 'ca_2');
+    await caller.delete({ id });
+    expect(composio.delete.mock.calls.flat().sort()).toEqual(['ca_1', 'ca_2']);
+  });
+
+  it('removes just the account an older client names, and all when asked to', async () => {
+    const { id } = await create();
+    await connect(id, 'ca_2', 'Work');
+    await connect(id, 'ca_3', 'Home');
+
+    await composioCaller.deleteConnection({ connectedAccountId: 'ca_1', identifier: 'gmail' });
+    expect(composio.delete.mock.calls).toEqual([['ca_1']]);
+    expect(await accountsOf(id)).toEqual([
+      ['Work', 'connected'],
+      ['Home', 'connected'],
+    ]);
+
+    await composioCaller.deleteConnection({
+      allAccounts: true,
+      connectedAccountId: 'ca_2',
+      identifier: 'gmail',
+    });
+    expect(composio.delete.mock.calls.flat()).toEqual(['ca_1', 'ca_2', 'ca_3']);
+    expect(await model.findById(id)).toBeNull();
+  });
+});

@@ -1,0 +1,181 @@
+import type { ConnectorLinkProfile } from '@lobechat/types';
+import { TRPCError } from '@trpc/server';
+
+import { ConnectorModel, type DecryptedConnector } from '@/database/models/connector';
+import type {
+  ConnectorLinkAuthorizationResult,
+  ConnectorLinkTarget,
+} from '@/database/models/connectorLink';
+import type { LobeChatDatabase } from '@/database/type';
+import { getComposioClient } from '@/libs/composio';
+import { canFinishConnectorOAuth } from '@/server/services/connector/oauthCallbackAccess';
+import { getAppConnectorOAuthIdentity } from '@/server/services/connector/oauthIdentity';
+import {
+  generateConnectorOAuthState,
+  saveConnectorOAuthCompletion,
+} from '@/server/services/connector/stateStore';
+import { redisService } from '@/server/services/redis';
+import type { ComposioAccountFlow } from '@/server/services/redis/connectorOAuth';
+
+import { resolveComposioAuthConfigId } from './authConfig';
+
+const COMPOSIO_START_PATH = '/api/composio/oauth/start';
+
+/**
+ * Remove accounts at Composio, best-effort: one already gone, or Composio
+ * being unavailable, must not keep the local connection from being removed.
+ */
+export const deleteRemoteComposioAccounts = async (
+  connectedAccountIds: string[],
+): Promise<void> => {
+  for (const id of new Set(connectedAccountIds)) {
+    try {
+      await getComposioClient().connectedAccounts.delete(id);
+    } catch (error) {
+      console.warn('[Composio] Failed to delete remote connection:', error);
+    }
+  }
+};
+
+/**
+ * Start connecting a further account to a Composio connector, or signing one
+ * of its accounts in again. Nothing is written to the connector until the
+ * sign-in finished ({@link finishComposioAccountFlow}): the connected accounts
+ * keep working meanwhile, and an abandoned sign-in leaves no trace on it.
+ *
+ * It ends at the page MCP connectors end at, so every client that can connect
+ * an account of those, the desktop app's own window included, can do this too.
+ */
+export const startComposioAccountFlow = async (params: {
+  connector: DecryptedConnector;
+  linkTarget: ConnectorLinkTarget;
+  userId: string;
+  workspaceId?: string;
+}): Promise<{ authorizationUrl: string; callbackUrl: string; flowId: string }> => {
+  const { connector, linkTarget, userId, workspaceId } = params;
+  const appSlug = connector.metadata?.composio?.appSlug;
+  if (!appSlug)
+    throw new TRPCError({ code: 'BAD_REQUEST', message: 'Connector is not a Composio connection' });
+
+  const composioClient = getComposioClient();
+  const authConfigId = await resolveComposioAuthConfigId(composioClient, {
+    appSlug,
+    identifier: connector.identifier,
+  });
+  const flowId = generateConnectorOAuthState();
+  const { callbackUrl } = getAppConnectorOAuthIdentity();
+  const finishUrl = new URL(callbackUrl);
+  finishUrl.searchParams.set('state', flowId);
+
+  const request = await composioClient.connectedAccounts.link(userId, authConfigId, {
+    allowMultiple: true,
+    callbackUrl: finishUrl.toString(),
+  });
+  if (!request.redirectUrl)
+    throw new TRPCError({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'Composio returned no authorization page',
+    });
+
+  await redisService.connectorOAuth.saveComposioFlow(flowId, {
+    authConfigId,
+    connectedAccountId: request.id,
+    connectorId: connector.id,
+    linkTarget,
+    lobeUserId: userId,
+    redirectUrl: request.redirectUrl,
+    workspaceId,
+  });
+
+  // The desktop window recognises the end of a flow by the `state` it started
+  // with, which Composio's page does not carry: start at our own address.
+  const startUrl = new URL(COMPOSIO_START_PATH, callbackUrl);
+  startUrl.searchParams.set('state', flowId);
+  return { authorizationUrl: startUrl.toString(), callbackUrl, flowId };
+};
+
+/** What Composio calls the account it connected, when it knows (`Connected as …`). */
+const readProfile = (account: { state?: unknown }): ConnectorLinkProfile | undefined => {
+  const displayName = (account.state as { val?: { displayName?: unknown } } | undefined)?.val
+    ?.displayName;
+  if (typeof displayName !== 'string' || !displayName.trim()) return;
+  return { name: displayName.trim() };
+};
+
+export type ComposioAccountFlowResult =
+  | ({ connectorId: string; status: 'finished' } & ConnectorLinkAuthorizationResult)
+  | { reason: string; status: 'failed' }
+  | { status: 'pending' };
+
+/**
+ * Store the account of a flow once Composio reports it connected. The callback
+ * page and a window that never heard from it may both call this for one flow,
+ * at the same time or again: the account is stored once.
+ *
+ * The caller has verified that the signed-in user is `flow.lobeUserId`.
+ */
+export const finishComposioAccountFlow = async (
+  db: LobeChatDatabase,
+  flowId: string,
+  flow: ComposioAccountFlow,
+): Promise<ComposioAccountFlowResult> => {
+  const account = await getComposioClient().connectedAccounts.get(flow.connectedAccountId);
+  if (['EXPIRED', 'FAILED', 'INACTIVE', 'REVOKED'].includes(account.status)) {
+    await redisService.connectorOAuth.deleteComposioFlow(flowId);
+    await deleteRemoteComposioAccounts([flow.connectedAccountId]);
+    return { reason: 'authorization_failed', status: 'failed' };
+  }
+  if (account.status !== 'ACTIVE') return { status: 'pending' };
+
+  const connectorModel = new ConnectorModel(db, flow.lobeUserId, flow.workspaceId);
+  const connector = await connectorModel.findById(flow.connectorId);
+  // An account signed in for a connector that is gone, or no longer the user's
+  // to change, belongs to nothing: do not leave it authorized at Composio.
+  const abandon = async (reason: string): Promise<ComposioAccountFlowResult> => {
+    await redisService.connectorOAuth.deleteComposioFlow(flowId);
+    if ((await connectorModel.queryComposioAccountHolders(flow.connectedAccountId)).length === 0)
+      await deleteRemoteComposioAccounts([flow.connectedAccountId]);
+    return { reason, status: 'failed' };
+  };
+  if (!connector?.metadata?.composio) return abandon('connector_not_found');
+  if (
+    !(await canFinishConnectorOAuth(db, {
+      connector,
+      userId: flow.lobeUserId,
+      workspaceId: flow.workspaceId,
+    }))
+  )
+    return abandon('workspace_forbidden');
+  if (
+    flow.linkTarget.kind === 'existing' &&
+    !(await connectorModel.getComposioAccountModel().has(connector.id, flow.linkTarget.linkId))
+  )
+    return abandon('account_not_found');
+
+  const { replacedAccountId, ...result } = await connectorModel
+    .getComposioAccountModel()
+    .applyAuthorization(connector.id, {
+      authConfigId: flow.authConfigId,
+      authorizerId: flow.lobeUserId,
+      connectedAccountId: flow.connectedAccountId,
+      profile: readProfile(account),
+      target: flow.linkTarget,
+    });
+  if (
+    replacedAccountId &&
+    (await connectorModel.queryComposioAccountHolders(replacedAccountId)).length === 0
+  )
+    await deleteRemoteComposioAccounts([replacedAccountId]);
+
+  // The account is stored: a window that misses the callback only loses its
+  // toast if this fails, and the flow expires by itself.
+  await saveConnectorOAuthCompletion(flowId, {
+    connectorId: connector.id,
+    lobeUserId: flow.lobeUserId,
+    workspaceId: flow.workspaceId,
+    ...result,
+  }).catch((error) => console.warn('[Composio] Failed to record the finished flow:', error));
+  await redisService.connectorOAuth.deleteComposioFlow(flowId).catch(() => {});
+
+  return { connectorId: connector.id, status: 'finished', ...result };
+};

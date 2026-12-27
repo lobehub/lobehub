@@ -4,14 +4,26 @@ import type { SQL } from 'drizzle-orm';
 import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import pMap from 'p-map';
 
-import type { ConnectorCredentials, NewUserConnector, UserConnectorItem } from '../schemas';
-import { agentEvalDatasets, ConnectorStatus, userConnectors, userConnectorTools } from '../schemas';
+import type {
+  ConnectorCredentials,
+  ConnectorStatus,
+  NewUserConnector,
+  UserConnectorItem,
+} from '../schemas';
+import { agentEvalDatasets, userConnectors, userConnectorTools } from '../schemas';
 import type { LobeChatDatabase, Transaction } from '../type';
+import {
+  holdsComposioAccount,
+  holdsComposioAccountSQL,
+  listComposioAccounts,
+  mergeComposioConnection,
+} from '../utils/composioAccounts';
 import {
   buildWorkspacePayload,
   buildWorkspaceWhere,
   normalizeWorkspaceId,
 } from '../utils/workspace';
+import { ComposioAccountModel } from './composioAccount';
 import { EvalConnectorUpdateError, normalizeEvalConnectorPatch } from './connectorEval';
 import {
   type BaseIdentifierScope,
@@ -148,6 +160,8 @@ export class ConnectorModel {
 
   getLinkModel = () =>
     new ConnectorLinkModel(this.db, this.userId, this.workspaceId, this.gateKeeper);
+
+  getComposioAccountModel = () => new ComposioAccountModel(this.db, this.userId, this.workspaceId);
 
   /** Serialize refresh state changes with account writes, reauthorization and deletion. */
   withOAuthRefreshLock = <T>(
@@ -790,8 +804,8 @@ export class ConnectorModel {
 
     if (rows.length === 0) return null;
     if (composioAccountId) {
-      const holdsAccount = rows.find(
-        (row) => row.metadata?.composio?.connectedAccountId === composioAccountId,
+      const holdsAccount = rows.find((row) =>
+        holdsComposioAccount(row.metadata?.composio, composioAccountId),
       );
       return holdsAccount ?? rows.find((row) => row.visibility !== 'private') ?? null;
     }
@@ -838,7 +852,7 @@ export class ConnectorModel {
           workspaceId
             ? eq(userConnectors.workspaceId, workspaceId)
             : and(eq(userConnectors.userId, this.userId), isNull(userConnectors.workspaceId)),
-          sql`${userConnectors.metadata} -> 'composio' ->> 'connectedAccountId' = ${composioAccountId}`,
+          holdsComposioAccountSQL(userConnectors.metadata, sql`${composioAccountId}::text`),
         ),
       )
       .orderBy(asc(userConnectors.id));
@@ -905,17 +919,12 @@ export class ConnectorModel {
       ? eq(userConnectors.workspaceId, workspaceId)
       : and(eq(userConnectors.userId, this.userId), isNull(userConnectors.workspaceId));
 
-    const accountId = sql<
-      string | null
-    >`${userConnectors.metadata} -> 'composio' ->> 'connectedAccountId'`;
     const rows = await this.db
       .select({
         agentId: userConnectors.agentId,
-        connectedAccountId: accountId,
+        createdAt: userConnectors.createdAt,
         identifier: userConnectors.identifier,
-        linkedByUserId: sql<
-          string | null
-        >`${userConnectors.metadata} -> 'composio' ->> 'linkedByUserId'`,
+        metadata: userConnectors.metadata,
         userId: userConnectors.userId,
       })
       .from(userConnectors)
@@ -924,18 +933,23 @@ export class ConnectorModel {
           scope,
           or(
             inArray(userConnectors.identifier, [...new Set(mirrors.map((m) => m.identifier))]),
-            inArray(accountId, [...new Set(mirrors.map((m) => m.connectedAccountId))]),
+            ...[...new Set(mirrors.map((m) => m.connectedAccountId))].map((id) =>
+              holdsComposioAccountSQL(userConnectors.metadata, sql`${id}::text`),
+            ),
           ),
-          sql`COALESCE(${accountId}, '') <> ''`,
+          sql`COALESCE(${userConnectors.metadata} -> 'composio' ->> 'connectedAccountId', '') <> ''`,
         ),
       );
 
     const isMirrorOf = (mirror: ComposioPluginMirror, row: (typeof rows)[number]) =>
-      (row.connectedAccountId === mirror.connectedAccountId &&
-        (row.linkedByUserId ?? row.userId) === mirror.ownerUserId) ||
-      (row.identifier === mirror.identifier &&
-        !row.agentId &&
-        (row.userId === mirror.ownerUserId || row.linkedByUserId === mirror.ownerUserId));
+      listComposioAccounts(row).some(
+        (account) =>
+          (account.connectedAccountId === mirror.connectedAccountId &&
+            account.ownerUserId === mirror.ownerUserId) ||
+          (row.identifier === mirror.identifier &&
+            !row.agentId &&
+            (row.userId === mirror.ownerUserId || account.ownerUserId === mirror.ownerUserId)),
+      );
 
     return mirrors.filter((mirror) => !rows.some((row) => isMirrorOf(mirror, row)));
   };
@@ -953,6 +967,7 @@ export class ConnectorModel {
       .where(and(this.sharedBaseScope(), inArray(userConnectors.identifier, identifiers)));
   };
 
+  /** One reference per connected account, a connector's first account first. */
   queryComposioReferencesByIdentifiers = async (
     identifiers: string[],
   ): Promise<ComposioConnectorReference[]> => {
@@ -960,6 +975,7 @@ export class ConnectorModel {
 
     const rows = await this.db
       .select({
+        createdAt: userConnectors.createdAt,
         id: userConnectors.id,
         isEnabled: userConnectors.isEnabled,
         metadata: userConnectors.metadata,
@@ -969,7 +985,7 @@ export class ConnectorModel {
       .from(userConnectors)
       .where(and(this.sharedBaseScope(), inArray(userConnectors.identifier, identifiers)));
 
-    return rows.map(toComposioConnectorReference);
+    return rows.flatMap(toComposioConnectorReferences);
   };
 
   findById = async (
@@ -1058,6 +1074,17 @@ export class ConnectorModel {
         normalized.credentials = null;
         normalized.tokenExpiresAt = null;
       }
+      if (normalized.metadata?.composio) {
+        // The other accounts are only ever changed by `ComposioAccountModel`: a
+        // writer that read the row before one was added must not drop it.
+        normalized.metadata = {
+          ...normalized.metadata,
+          composio: mergeComposioConnection(
+            current.metadata?.composio,
+            normalized.metadata.composio,
+          ),
+        };
+      }
       await tx
         .update(userConnectors)
         .set({
@@ -1088,69 +1115,29 @@ export class ConnectorModel {
    * - The caller has already normalized provider-specific error semantics
    *
    * Returns:
-   * - `true` when a scoped Composio connector was transitioned to FAILED/error
+   * - `true` when that account of a scoped Composio connector was marked FAILED;
+   *   the connector itself only turns to `error` with no other account left active
    * - `false` for missing rows or non-Composio connectors
    */
-  markComposioConnectionUnavailable = async (
-    id: string,
-    connectedAccountId: string,
-  ): Promise<boolean> => {
-    const [connector] = await this.db
-      .select({ metadata: userConnectors.metadata })
-      .from(userConnectors)
-      .where(and(eq(userConnectors.id, id), this.ownership()))
-      .limit(1);
-    const composio = connector?.metadata?.composio;
-    if (!connector || !composio) return false;
-
-    const updated = await this.db
-      .update(userConnectors)
-      .set({
-        metadata: {
-          ...connector.metadata,
-          composio: { ...composio, status: 'FAILED' },
-        },
-        status: ConnectorStatus.error,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(userConnectors.id, id),
-          this.ownership(),
-          sql`${userConnectors.metadata}->'composio'->>'connectedAccountId' = ${connectedAccountId}`,
-        ),
-      )
-      .returning({ id: userConnectors.id });
-
-    return updated.length > 0;
-  };
+  markComposioConnectionUnavailable = (id: string, connectedAccountId: string): Promise<boolean> =>
+    this.getComposioAccountModel().markUnavailable(id, connectedAccountId);
 }
 
 // ── Private helpers ───────────────────────────────────────────────────────────
 
-const toComposioConnectorReference = ({
-  id,
-  isEnabled,
-  metadata,
-  status,
-  userId,
-}: Pick<UserConnectorItem, 'id' | 'isEnabled' | 'metadata' | 'status' | 'userId'>) => {
-  const composio = metadata?.composio;
-  return {
-    ...(composio
-      ? {
-          composio: {
-            appSlug: composio.appSlug,
-            connectedAccountId: composio.connectedAccountId,
-            ownerUserId: composio.linkedByUserId ?? userId,
-            status: composio.status,
-          },
-        }
-      : {}),
-    id,
-    isEnabled,
-    status,
-  } satisfies ComposioConnectorReference;
+const toComposioConnectorReferences = (
+  row: Pick<UserConnectorItem, 'createdAt' | 'id' | 'isEnabled' | 'metadata' | 'status' | 'userId'>,
+): ComposioConnectorReference[] => {
+  const reference = { id: row.id, isEnabled: row.isEnabled, status: row.status };
+  const appSlug = row.metadata?.composio?.appSlug;
+  if (!appSlug) return [reference];
+
+  const accounts = listComposioAccounts(row);
+  if (accounts.length === 0) return [reference];
+  return accounts.map(({ connectedAccountId, ownerUserId, status }) => ({
+    ...reference,
+    composio: { appSlug, connectedAccountId, ownerUserId, status },
+  }));
 };
 
 async function encryptCredentials(credentials: string, gateKeeper?: GateKeeper): Promise<string> {

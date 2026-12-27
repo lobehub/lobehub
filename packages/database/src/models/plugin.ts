@@ -4,7 +4,11 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { InstalledPluginItem, NewInstalledPlugin } from '../schemas';
 import { userConnectors, userInstalledPlugins } from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import { holdsComposioAccountSQL } from '../utils/composioAccounts';
 import { buildWorkspaceWhere } from '../utils/workspace';
+
+/** The Composio account a projection row mirrors. */
+const mirroredAccountId = sql`${userInstalledPlugins.customParams} -> 'composio' ->> 'connectedAccountId'`;
 
 export class PluginModel {
   private userId: string;
@@ -102,8 +106,7 @@ export class PluginModel {
             AND ${userConnectors.visibility} = 'private'
             AND ${userConnectors.agentId} IS NULL
             AND ${userConnectors.workspaceId} IS NOT DISTINCT FROM ${userInstalledPlugins.workspaceId}
-            AND ${userConnectors.metadata} -> 'composio' ->> 'connectedAccountId'
-              = ${userInstalledPlugins.customParams} -> 'composio' ->> 'connectedAccountId'
+            AND ${holdsComposioAccountSQL(userConnectors.metadata, mirroredAccountId)}
         )`,
       ),
     );
@@ -162,8 +165,7 @@ export class PluginModel {
                   AND ${userConnectors.visibility} = 'private'
                   AND ${userConnectors.userId} <> ${this.userId}
                   AND ${userConnectors.workspaceId} IS NOT DISTINCT FROM ${userInstalledPlugins.workspaceId}
-                  AND ${userConnectors.metadata} -> 'composio' ->> 'connectedAccountId'
-                    = ${userInstalledPlugins.customParams} -> 'composio' ->> 'connectedAccountId'
+                  AND ${holdsComposioAccountSQL(userConnectors.metadata, mirroredAccountId)}
               )`
             : undefined,
         ),

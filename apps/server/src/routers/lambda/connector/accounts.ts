@@ -8,6 +8,15 @@ import {
   ConnectorLinkNameTakenError,
   ConnectorLinkNotFoundError,
 } from '@/database/models/connectorLink';
+import {
+  listComposioAccounts,
+  listSelectableComposioAccounts,
+} from '@/database/utils/composioAccounts';
+import {
+  deleteRemoteComposioAccounts,
+  finishComposioAccountFlow,
+  startComposioAccountFlow,
+} from '@/server/services/composio/accounts';
 import { loadConnectorLinksMap } from '@/server/services/connector/links';
 import {
   buildAuthorizationUrl,
@@ -22,9 +31,12 @@ import {
   readConnectorOAuthCompletion,
   saveConnectorOAuthState,
 } from '@/server/services/connector/stateStore';
+import { redisService } from '@/server/services/redis';
 import { sanitizeReturnTo } from '@/server/services/scm/scope';
 
+import { findComposioAccountConflict } from '../_helpers/composioAccountBinding';
 import { assertConnectorMaintainable } from '../_helpers/connectorManagePolicy';
+import { deleteConnectorEntirely } from '../_helpers/deleteConnector';
 import { connectorProcedure, connectorWriteProcedure } from './procedures';
 
 /** The connector holding account `linkId`; NOT_FOUND when either is out of reach. */
@@ -34,7 +46,10 @@ const findAccountConnector = async (
   linkId: string,
 ) => {
   const connector = await ctx.connectorModel.findById(id);
-  if (!connector || !(await ctx.connectorLinkModel.findById(id, linkId)))
+  const exists = connector?.metadata?.composio
+    ? listComposioAccounts(connector).some((account) => account.linkId === linkId)
+    : connector && (await ctx.connectorLinkModel.findById(id, linkId));
+  if (!connector || !exists)
     throw new TRPCError({ code: 'NOT_FOUND', message: 'Connector account not found' });
   return connector;
 };
@@ -64,6 +79,23 @@ export const connectorAccountProcedures = {
       if (!connector) throw new TRPCError({ code: 'NOT_FOUND', message: 'Connector not found' });
       // Re-authorizing replaces the stored OAuth credentials with the caller's.
       await assertConnectorMaintainable(ctx, connector);
+      if (connector.metadata?.composio) {
+        const accounts = listSelectableComposioAccounts(connector);
+        const linkId =
+          input.link?.mode === 'reauthorize'
+            ? input.link.linkId
+            : input.link
+              ? undefined
+              : accounts[0]?.linkId;
+        if (linkId && !accounts.some((account) => account.linkId === linkId))
+          throw new TRPCError({ code: 'NOT_FOUND', message: 'Connector account not found' });
+        return startComposioAccountFlow({
+          connector,
+          linkTarget: linkId ? { kind: 'existing', linkId } : { kind: 'new' },
+          userId: ctx.userId,
+          workspaceId: ctx.workspaceId ?? undefined,
+        });
+      }
       if (!connector.mcpServerUrl) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Connector has no MCP server URL' });
       }
@@ -194,12 +226,20 @@ export const connectorAccountProcedures = {
   oauthResult: connectorProcedure
     .input(z.object({ flowId: z.string() }))
     .query(async ({ input, ctx }) => {
+      const isOwnFlow = (flow: { lobeUserId: string; workspaceId?: string }) =>
+        flow.lobeUserId === ctx.userId && (flow.workspaceId ?? null) === (ctx.workspaceId ?? null);
       const result = await readConnectorOAuthCompletion(input.flowId);
-      if (
-        !result ||
-        result.lobeUserId !== ctx.userId ||
-        (result.workspaceId ?? null) !== (ctx.workspaceId ?? null)
-      )
+      if (!result) {
+        // A Composio sign-in whose window never came back to the callback page:
+        // Composio knows whether it finished.
+        const flow = await redisService.connectorOAuth.readComposioFlow(input.flowId);
+        if (flow && isOwnFlow(flow)) {
+          const finished = await finishComposioAccountFlow(ctx.serverDB, input.flowId, flow);
+          if (finished.status === 'finished')
+            return { linkId: finished.linkId, outcome: finished.outcome };
+        }
+      }
+      if (!result || !isOwnFlow(result))
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Authorization result not found' });
       return { linkId: result.linkId, outcome: result.outcome };
     }),
@@ -216,7 +256,10 @@ export const connectorAccountProcedures = {
       const connector = await findAccountConnector(ctx, input.id, input.linkId);
       await assertConnectorMaintainable(ctx, connector);
       try {
-        await ctx.connectorLinkModel.rename(input.id, input.linkId, input.name);
+        const model = connector.metadata?.composio
+          ? ctx.connectorModel.getComposioAccountModel()
+          : ctx.connectorLinkModel;
+        await model.rename(input.id, input.linkId, input.name);
       } catch (error) {
         if (error instanceof ConnectorLinkNameTakenError)
           throw new TRPCError({ code: 'CONFLICT', message: error.message });
@@ -231,6 +274,24 @@ export const connectorAccountProcedures = {
     .mutation(async ({ input, ctx }) => {
       const connector = await findAccountConnector(ctx, input.id, input.linkId);
       await assertConnectorMaintainable(ctx, connector);
-      await ctx.connectorLinkModel.remove(input.id, input.linkId);
+      if (!connector.metadata?.composio) {
+        await ctx.connectorLinkModel.remove(input.id, input.linkId);
+        return;
+      }
+
+      const account = listComposioAccounts(connector).find((item) => item.linkId === input.linkId);
+      if (!account) return;
+      const conflict = await findComposioAccountConflict(
+        ctx,
+        connector,
+        account.connectedAccountId,
+      );
+      const removed = await ctx.connectorModel
+        .getComposioAccountModel()
+        .remove(connector.id, account.connectedAccountId);
+      // An app without an account is not connected: the connection goes whole
+      if (removed === 'last') await deleteConnectorEntirely(ctx, connector);
+      else if (removed === 'removed' && !conflict)
+        await deleteRemoteComposioAccounts([account.connectedAccountId]);
     }),
 };

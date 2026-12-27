@@ -545,12 +545,7 @@ export class ConnectorActionImpl {
     link: { mode: 'add' } | { mode: 'reauthorize'; linkId: string },
     options: ConnectorAccountFlowOptions = {},
   ): Promise<ConnectorAccountFlowResult> => {
-    const linksOf = () =>
-      [
-        ...(this.#get().connectors ?? []),
-        ...(this.#get().agentBoundConnectors ?? []),
-        ...Object.values(this.#get().agentConnectors ?? {}).flat(),
-      ].find((c) => c.id === connectorId)?.links ?? [];
+    const linksOf = () => this.#findConnector(connectorId)?.links ?? [];
     const before = linksOf();
     let flowId: string | undefined;
     try {
@@ -571,7 +566,7 @@ export class ConnectorActionImpl {
         options.signal,
         link.mode === 'add',
       );
-      await this.#refreshConnectorLists();
+      await this.#refreshAfterAccountChange(connectorId);
       // The callback's own report, else the server's record of the flow (the
       // native window reports success alone), else the lists' difference: the
       // record is a fallback whose absence never fails a stored authorization
@@ -593,7 +588,7 @@ export class ConnectorActionImpl {
       // message: the window then reads as closed or never reporting back,
       // although the callback stored the account. The server recorded how the
       // flow ended, so ask it before calling the authorization lost.
-      const recovered = await this.#recoverAccountAuthorization(error, flowId);
+      const recovered = await this.#recoverAccountAuthorization(connectorId, error, flowId);
       if (recovered) return recovered;
       // Server rejections (a 403, an OAuth server that refuses registration)
       // carry the reason the caller shows; only the window flow is an OAuth error.
@@ -604,6 +599,7 @@ export class ConnectorActionImpl {
   };
 
   #recoverAccountAuthorization = async (
+    connectorId: string,
     error: unknown,
     flowId: string | undefined,
   ): Promise<ConnectorAccountFlowResult | undefined> => {
@@ -615,7 +611,7 @@ export class ConnectorActionImpl {
     } catch {
       return; // no completion recorded: the authorization did not finish
     }
-    await this.#refreshConnectorLists();
+    await this.#refreshAfterAccountChange(connectorId);
     return result;
   };
 
@@ -631,8 +627,36 @@ export class ConnectorActionImpl {
 
   /** Remove an account and refresh its connector, including last-account disconnection. */
   removeConnectorAccount = async (connectorId: string, linkId: string): Promise<void> => {
+    const connector = this.#findConnector(connectorId);
     await lambdaClient.connector.deleteLink.mutate({ id: connectorId, linkId });
+    await this.#refreshAfterAccountChange(connectorId, connector);
+  };
+
+  #findConnector = (id: string): ConnectorWithTools | undefined => {
+    const { agentBoundConnectors, agentConnectors, connectors } = this.#get();
+    return [
+      ...(connectors ?? []),
+      ...(agentBoundConnectors ?? []),
+      ...Object.values(agentConnectors ?? {}).flat(),
+    ].find((c) => c.id === id);
+  };
+
+  /**
+   * A Composio app also has an entry in the Composio list, made from its first
+   * account. The app goes with its last account, and its entry with it.
+   */
+  #refreshAfterAccountChange = async (
+    connectorId: string,
+    before = this.#findConnector(connectorId),
+  ): Promise<void> => {
     await this.#refreshConnectorLists();
+    if (!before?.metadata?.composio || before.agentId) return;
+    if (this.#findConnector(connectorId))
+      // The account change is stored either way: a failed re-read is not its failure
+      await this.#get()
+        .refreshComposioConnections()
+        .catch(() => {});
+    else this.#get().forgetComposioConnection(before.identifier);
   };
 
   /**

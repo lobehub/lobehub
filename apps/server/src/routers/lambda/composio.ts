@@ -9,7 +9,6 @@ import {
   requireWorkspaceRoleWhenScoped,
   wsCompatProcedure,
 } from '@/business/server/trpc-middlewares/workspaceAuth';
-import { getServerComposioAuthConfigId } from '@/config/composio';
 import { AgentModel } from '@/database/models/agent';
 import { ConnectorModel } from '@/database/models/connector';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
@@ -25,8 +24,13 @@ import { listComposioToolkitTools } from '@/libs/composio/toolkitTools';
 import { inferCrudType } from '@/libs/mcp/utils';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { deleteRemoteComposioAccounts } from '@/server/services/composio/accounts';
+import { resolveComposioAuthConfigId } from '@/server/services/composio/authConfig';
 
-import { findComposioAccountConflict } from './_helpers/composioAccountBinding';
+import {
+  findComposioAccountConflict,
+  listExclusiveComposioAccountIds,
+} from './_helpers/composioAccountBinding';
 import {
   redactForeignComposioLinks,
   removeComposioProjection,
@@ -310,31 +314,10 @@ export const composioRouter = router({
 
       const callbackUrl = `${process.env.APP_URL || process.env.NEXTAUTH_URL || ''}/api/composio/oauth/callback`;
 
-      // Prefer a pre-configured auth config (e.g. a custom/white-label config
-      // created in the Composio dashboard), pinned per toolkit via env. Falls
-      // back to discovering an existing config for this toolkit, and finally to
-      // auto-creating a Composio-managed one.
-      let authConfigId = getServerComposioAuthConfigId(identifier);
-      if (!authConfigId) {
-        const authConfigs = await (ctx.composioClient.authConfigs as any).list();
-        let authConfig = authConfigs?.items?.find(
-          (c: any) => c.toolkit?.slug?.toLowerCase() === appSlug.toLowerCase(),
-        );
-        if (!authConfig) {
-          authConfig = await (ctx.composioClient.authConfigs as any).create(appSlug, {
-            name: appSlug,
-            type: 'use_composio_managed_auth',
-          });
-        }
-        authConfigId = authConfig.id;
-      }
-
-      if (!authConfigId) {
-        throw new TRPCError({
-          code: 'INTERNAL_SERVER_ERROR',
-          message: `Failed to resolve a Composio auth config for "${appSlug}".`,
-        });
-      }
+      const authConfigId = await resolveComposioAuthConfigId(ctx.composioClient, {
+        appSlug,
+        identifier,
+      });
 
       // Composio-managed OAuth auth configs no longer support `initiate`; use
       // `link` (POST /api/v3/connected_accounts/link) to get the redirect URL.
@@ -343,7 +326,8 @@ export const composioRouter = router({
       // account for the same (user entity, auth config) unless this is set. An
       // agent connector is intentionally a *separate* account from the user's
       // (and from other agents'), all under the same Composio user entity but
-      // distinguished by connectedAccountId — so agent links must allow multiple.
+      // distinguished by connectedAccountId — so agent links must allow multiple,
+      // as must a connection that keeps further accounts beside the one linked here.
       // Personal connections keep the default (one account per auth config), so
       // the account being replaced is removed first. Best-effort: the prior link
       // has likely expired already.
@@ -357,7 +341,13 @@ export const composioRouter = router({
       const connReq = await (ctx.composioClient.connectedAccounts as any).link(
         userId,
         authConfigId,
-        { callbackUrl, ...(agentId ? { allowMultiple: true } : {}) },
+        {
+          callbackUrl,
+          ...(agentId ||
+          (replacesConnectedAccountId && existing?.metadata?.composio?.accounts?.length)
+            ? { allowMultiple: true }
+            : {}),
+        },
       );
 
       let rawTools: any[] = [];
@@ -455,6 +445,11 @@ export const composioRouter = router({
     .input(
       z.object({
         agentId: z.string().optional(),
+        /**
+         * Disconnect the app with every account it holds. A caller that knows
+         * one account per connection omits it, and removes just the one it names.
+         */
+        allAccounts: z.boolean().optional(),
         connectedAccountId: z.string(),
         identifier: z.string(),
       }),
@@ -464,11 +459,19 @@ export const composioRouter = router({
       // can't grief another member's Composio connection. The row holding this
       // account is the one removed below.
       const existing = await resolveComposioWriteTarget(ctx, input);
-      try {
-        await (ctx.composioClient.connectedAccounts as any).delete(input.connectedAccountId);
-      } catch (error) {
-        console.warn('[Composio] Failed to delete remote connection:', error);
+      if (existing && !input.allAccounts) {
+        const removed = await ctx.connectorModel
+          .getComposioAccountModel()
+          .remove(existing.id, input.connectedAccountId);
+        if (removed === 'removed') {
+          await deleteRemoteComposioAccounts([input.connectedAccountId]);
+          return { success: true };
+        }
       }
+      await deleteRemoteComposioAccounts([
+        input.connectedAccountId,
+        ...(await listExclusiveComposioAccountIds(ctx, existing)),
+      ]);
 
       // Agent connections have no plugin-table row; only remove the base plugin
       // projection for personal connections.
@@ -558,7 +561,15 @@ export const composioRouter = router({
           visibility: existing?.visibility,
         });
       }
-      if (existing) await ctx.connectorModel.delete(existing.id);
+      if (existing) {
+        // The caller removes the first account at Composio itself; it does not
+        // know of the further ones, which would stay authorized there.
+        const first = existing.metadata?.composio?.connectedAccountId;
+        await deleteRemoteComposioAccounts(
+          (await listExclusiveComposioAccountIds(ctx, existing)).filter((id) => id !== first),
+        );
+        await ctx.connectorModel.delete(existing.id);
+      }
       return { success: true };
     }),
 

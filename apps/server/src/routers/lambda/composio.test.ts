@@ -52,6 +52,8 @@ vi.mock('@/database/models/plugin', () => ({
 vi.mock('@/database/models/connector', () => ({
   ConnectorModel: vi.fn().mockImplementation(function () {
     return {
+      // Every row here holds one account, so removing it removes the connection.
+      getComposioAccountModel: () => ({ remove: async () => 'last' }),
       create: mocks.connectorCreate,
       createUnlessIdentifierHeld: mocks.connectorCreateUnlessIdentifierHeld,
       delete: mocks.connectorDelete,

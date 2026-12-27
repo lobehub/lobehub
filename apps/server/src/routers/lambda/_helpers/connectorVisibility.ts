@@ -1,8 +1,9 @@
-import type { ConnectorVisibility } from '@lobechat/types';
+import type { ComposioConnectorMetadata, ConnectorVisibility } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 
 import type { AgentModel } from '@/database/models/agent';
 import type { ConnectorModel } from '@/database/models/connector';
+import { readComposioAccounts } from '@/database/utils/composioAccounts';
 
 import { canManageWorkspaceConnectors } from './connectorManagePolicy';
 
@@ -69,7 +70,7 @@ export const resolveVisibilityChange = async (
     id: string;
     identifier: string;
     metadata?: {
-      composio?: { connectedAccountId?: string; linkedByUserId?: string };
+      composio?: ComposioConnectorMetadata;
       mountedByAgentId?: string;
     } | null;
     userId: string;
@@ -90,11 +91,11 @@ export const resolveVisibilityChange = async (
       message: 'Only the member who added this connector can change who it is shared with',
     });
   }
-  const composio = target.metadata?.composio;
   if (
     requested === 'private' &&
-    composio?.connectedAccountId &&
-    (composio.linkedByUserId ?? target.userId) !== ctx.userId
+    readComposioAccounts(target.metadata?.composio).some(
+      (account) => (account.linkedByUserId ?? target.userId) !== ctx.userId,
+    )
   ) {
     throw new TRPCError({
       code: 'FORBIDDEN',

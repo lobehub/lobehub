@@ -2,6 +2,8 @@ import { TRPCError } from '@trpc/server';
 
 import type { ConnectorModel } from '@/database/models/connector';
 import type { PluginModel } from '@/database/models/plugin';
+import type { ConnectorMetadata } from '@/database/schemas';
+import { readComposioAccounts } from '@/database/utils/composioAccounts';
 
 import { assertConnectorMaintainable } from './connectorManagePolicy';
 
@@ -77,4 +79,21 @@ export const findComposioAccountConflict = async (
       throw error;
     }
   }
+};
+
+/**
+ * The Composio accounts of a connector being removed that go with it. One
+ * other rows hold too is left alone when the caller may not act on it: the
+ * remote delete would reach those rows.
+ */
+export const listExclusiveComposioAccountIds = async (
+  ctx: ComposioAccountCtx,
+  target: { id: string; metadata?: ConnectorMetadata | null } | null,
+): Promise<string[]> => {
+  const ids: string[] = [];
+  for (const { connectedAccountId } of readComposioAccounts(target?.metadata?.composio)) {
+    if (!(await findComposioAccountConflict(ctx, target, connectedAccountId)))
+      ids.push(connectedAccountId);
+  }
+  return ids;
 };

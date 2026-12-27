@@ -10,9 +10,17 @@ import type { ConnectorVisibility } from './apiKey';
  * management and list display.
  */
 export interface ComposioConnectorMetadata {
+  /**
+   * Further accounts of the same app. The fields of this block hold the first
+   * account, which readers older than several accounts know alone. While any
+   * account is `ACTIVE`, the one in these fields is.
+   */
+  accounts?: ComposioAccountRecord[];
   appSlug: string;
   authConfigId: string;
   connectedAccountId: string;
+  /** When the account was connected (ms). Absent on connections older than several accounts. */
+  createdAt?: number;
   /**
    * The user entity that LINKED this connected account
    * (`connectedAccounts.link(linkedByUserId, …)`). This is the Composio entity
@@ -23,8 +31,24 @@ export interface ComposioConnectorMetadata {
    * this field existed; runtime falls back to the row creator for those.
    */
   linkedByUserId?: string;
+  /** Selector id of the account (`lnk_…`), unique within the connector. */
+  linkId?: string;
+  /** What the user calls the account, unique within the connector. */
+  name?: string;
   redirectUrl?: string;
   /** 'PENDING' | 'ACTIVE' | 'FAILED' — Composio-side connection status */
+  status: string;
+}
+
+/** One further account of a Composio connection ({@link ComposioConnectorMetadata.accounts}). */
+export interface ComposioAccountRecord {
+  authConfigId: string;
+  connectedAccountId: string;
+  createdAt: number;
+  linkedByUserId?: string;
+  linkId: string;
+  name: string;
+  /** 'ACTIVE' | 'FAILED'. An authorization still in progress is not stored here. */
   status: string;
 }
 

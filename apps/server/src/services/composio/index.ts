@@ -1,6 +1,11 @@
 import { COMPOSIO_APP_TYPES } from '@lobechat/const';
 import type { LobeToolManifest } from '@lobechat/context-engine';
 import type { LobeChatDatabase } from '@lobechat/database';
+import {
+  injectConnectorLinkParam,
+  isConnectorLinkParam,
+  resolveConnectorLinkParam,
+} from '@lobechat/mecha';
 import type { CustomPluginParams, ResolvedConnectorRef } from '@lobechat/types';
 import debug from 'debug';
 
@@ -12,10 +17,19 @@ import {
 import { ConnectorToolModel } from '@/database/models/connectorTool';
 import { PluginModel } from '@/database/models/plugin';
 import {
+  type ComposioAccount,
+  listComposioAccounts,
+  listSelectableComposioAccounts,
+} from '@/database/utils/composioAccounts';
+import {
   getComposioClient,
   isComposioClientAvailable,
   isComposioConnectedAccountNotFoundError,
 } from '@/libs/composio';
+import {
+  ConnectorLinkSelectionError,
+  selectConnectorLink,
+} from '@/server/services/connector/links';
 import { type ToolExecutionResult } from '@/server/services/toolExecution/types';
 
 import { selectLegacyComposioMirrors, VALID_COMPOSIO_IDENTIFIERS } from './legacyMirrors';
@@ -31,6 +45,8 @@ export interface ComposioToolExecuteParams {
   agentId?: string;
   args: Record<string, any>;
   identifier: string;
+  /** A share visitor's run: account names are the owner's and never shown. */
+  isShareVisitor?: boolean;
   toolSlug: string;
   /**
    * The topic the run writes into. A private agent's own topic lets it use its
@@ -48,6 +64,16 @@ export interface ComposioServiceOptions {
    * Composio connectors being invisible at runtime).
    */
   workspaceId?: string;
+}
+
+export interface ResolvedComposioCall {
+  /** Name of the account to tell the model, when the connection has several. */
+  accountName?: string;
+  /** The tool's own arguments, without the account selector. */
+  args: Record<string, unknown>;
+  connectedAccountId: string;
+  connector?: ResolvedConnectorRef;
+  ownerUserId: string;
 }
 
 /**
@@ -102,7 +128,8 @@ export class ComposioService {
   }
 
   async executeComposioTool(params: ComposioToolExecuteParams): Promise<ToolExecutionResult> {
-    const { identifier, toolSlug, args, agentId, topicId } = params;
+    const { identifier, toolSlug, args, agentId, isShareVisitor, topicId } = params;
+    let accountName: string | undefined;
     let resolvedConnectedAccountId: string | undefined;
     let resolvedConnector: ResolvedConnectorRef | undefined;
 
@@ -139,7 +166,11 @@ export class ComposioService {
     }
 
     try {
-      const account = await this.resolveComposioAccount(identifier, { agentId, topicId });
+      const account = await this.resolveComposioAccount(
+        identifier,
+        { agentId, topicId },
+        { args, isShareVisitor },
+      );
       if (!account) {
         return {
           content: `Composio configuration not found for server "${identifier}"`,
@@ -154,6 +185,7 @@ export class ComposioService {
       const { connectedAccountId, ownerUserId } = account;
       resolvedConnectedAccountId = connectedAccountId;
       resolvedConnector = account.connector;
+      accountName = account.accountName;
 
       log(
         'executeComposioTool: calling Composio API with connectedAccountId=%s, ownerUserId=%s',
@@ -163,7 +195,7 @@ export class ComposioService {
 
       const composioClient = getComposioClient();
       const result = await (composioClient.tools as any).execute(toolSlug, {
-        arguments: args,
+        arguments: account.args,
         connectedAccountId,
         // Toolkit version resolves to "latest"; allow manual execution without a
         // pinned version (Composio otherwise throws ComposioToolVersionRequiredError).
@@ -199,6 +231,13 @@ export class ComposioService {
 
       return { content: resultContent, success: true };
     } catch (error) {
+      if (error instanceof ConnectorLinkSelectionError) {
+        return {
+          content: error.message,
+          error: { code: 'COMPOSIO_ACCOUNT_SELECTION', message: error.message },
+          success: false,
+        };
+      }
       const err = error as Error;
       if (
         resolvedConnectedAccountId &&
@@ -226,7 +265,9 @@ export class ComposioService {
       );
 
       return {
-        content: err.message,
+        content: accountName
+          ? `The call using account '${accountName}' failed. Do not switch to another account without the user's consent. ${err.message}`
+          : err.message,
         error: { code: 'COMPOSIO_ERROR', message: err.message },
         success: false,
       };
@@ -251,30 +292,42 @@ export class ComposioService {
    * Every path that runs a Composio account resolves it here (the agent
    * runtime and the manual `tools.composio.executeAction`), so a connector the
    * caller may not use is not served from its plugin mirror on any of them.
+   *
+   * With several accounts, the call's arguments name the one it runs on;
+   * `args` comes back without that selector. Throws
+   * {@link ConnectorLinkSelectionError} when they name none, or one that cannot
+   * run, instead of picking another person's mailbox for the model.
    */
   async resolveComposioAccount(
     identifier: string,
     target: ConnectorRunTarget,
-  ): Promise<
-    | {
-        connectedAccountId: string;
-        connector?: ResolvedConnectorRef;
-        ownerUserId: string;
-      }
-    | undefined
-  > {
+    call: { args?: Record<string, unknown>; isShareVisitor?: boolean } = {},
+  ): Promise<ResolvedComposioCall | undefined> {
+    const args = call.args ?? {};
     if (this.connectorModel) {
       const [connector] = await this.connectorModel.resolveByIdentifiers([identifier], target);
-      const composio = connector?.metadata?.composio;
-      if (composio?.connectedAccountId) {
+      if (connector?.metadata?.composio?.connectedAccountId) {
+        const ref = {
+          id: connector.id,
+          userId: connector.userId,
+          workspaceId: connector.workspaceId,
+        };
+        const accounts = listSelectableComposioAccounts(connector);
+        // One account needs no selector, unless a conversation that saw several
+        // still names one: then it must be the one that is left.
+        if (accounts.length > 1 || Object.keys(args).some(isConnectorLinkParam)) {
+          const tools = await this.connectorToolModel!.queryByConnector(connector.id);
+          const param = resolveConnectorLinkParam(tools.map((tool) => tool.inputSchema));
+          if (accounts.length > 1 || (accounts.length > 0 && Object.hasOwn(args, param)))
+            return { ...this.selectAccount(accounts, args, param, call), connector: ref };
+        }
+
+        const [first] = listComposioAccounts(connector);
         return {
-          connectedAccountId: composio.connectedAccountId,
-          connector: {
-            id: connector.id,
-            userId: connector.userId,
-            workspaceId: connector.workspaceId,
-          },
-          ownerUserId: composio.linkedByUserId ?? connector.userId ?? this.userId!,
+          args,
+          connectedAccountId: first.connectedAccountId,
+          connector: ref,
+          ownerUserId: first.ownerUserId,
         };
       }
     }
@@ -286,7 +339,25 @@ export class ComposioService {
       this.connectorModel,
     );
     if (!mirror) return undefined;
-    return { connectedAccountId: mirror.connectedAccountId, ownerUserId: mirror.ownerUserId };
+    return { args, connectedAccountId: mirror.connectedAccountId, ownerUserId: mirror.ownerUserId };
+  }
+
+  private selectAccount(
+    accounts: ComposioAccount[],
+    args: Record<string, unknown>,
+    param: string,
+    { isShareVisitor }: { isShareVisitor?: boolean },
+  ): Omit<ResolvedComposioCall, 'connector'> {
+    const { argsStr, link, linkName } = selectConnectorLink(
+      accounts.map((account) => ({ account, id: account.linkId, name: account.name })),
+      { argsStr: JSON.stringify(args), isShareVisitor, param },
+    );
+    const { connectedAccountId, ownerUserId, status } = link.account;
+    if (status !== 'ACTIVE')
+      throw new ConnectorLinkSelectionError(
+        `Account '${linkName}' is no longer authorized. Ask the user to re-authorize it in Settings > Connectors. Do not switch to another account without the user's consent.`,
+      );
+    return { accountName: linkName, args: JSON.parse(argsStr), connectedAccountId, ownerUserId };
   }
 
   /**
@@ -304,6 +375,8 @@ export class ComposioService {
        */
       connectors?: Promise<readonly DecryptedConnector[] | undefined>;
       identifiers?: string[];
+      /** A share visitor's run: accounts are numbered, their names are the owner's. */
+      isShareVisitor?: boolean;
       /**
        * The installed plugins the caller already read this turn. In personal
        * scope every such row is this user's, so the legacy mirrors below are
@@ -363,15 +436,27 @@ export class ComposioService {
             const appType = COMPOSIO_APP_TYPES.find((t) => t.identifier === connector.identifier);
             const label = connector.name || appType?.label || connector.identifier;
 
+            const accounts = listSelectableComposioAccounts(connector).map((account, index) => ({
+              id: account.linkId,
+              name: options?.isShareVisitor ? `Account ${index + 1}` : account.name,
+            }));
+            const param = resolveConnectorLinkParam(connectorTools.map((t) => t.inputSchema));
+
             manifests.push({
-              api: connectorTools.map((t) => ({
-                description: t.description ?? '',
-                name: t.toolName,
-                parameters: (t.inputSchema ?? { properties: {}, type: 'object' }) as Record<
+              api: connectorTools.map((t) => {
+                const parameters = (t.inputSchema ?? { properties: {}, type: 'object' }) as Record<
                   string,
                   unknown
-                >,
-              })),
+                >;
+                return {
+                  description: t.description ?? '',
+                  name: t.toolName,
+                  parameters:
+                    accounts.length > 1
+                      ? injectConnectorLinkParam(parameters, accounts, param)
+                      : parameters,
+                };
+              }),
               author: 'Composio',
               homepage: 'https://composio.dev',
               identifier: connector.identifier,

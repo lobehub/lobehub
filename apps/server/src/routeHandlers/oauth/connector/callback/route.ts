@@ -16,6 +16,7 @@ import {
 import { validateOIDCJWT } from '@/libs/oidc-provider/jwt';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { withNoStore } from '@/server/routeHandlers/middleware/cacheControl';
+import { finishComposioAccountFlow } from '@/server/services/composio/accounts';
 import { resolveLinkIdentity } from '@/server/services/connector/identity';
 import {
   discoverConnectorAuthorizationServerMetadata,
@@ -32,9 +33,16 @@ import {
 import { syncConnectorToolsById } from '@/server/services/connector/sync';
 import { tokensToCredentials } from '@/server/services/connector/tokens';
 import { scheduleRefreshByConnector } from '@/server/services/inboundWebhook/lifecycle';
+import { redisService } from '@/server/services/redis';
+import type { ComposioAccountFlow } from '@/server/services/redis/connectorOAuth';
 import type { RouteRequest } from '@/server/utils/routeRequest';
 
 const log = debug('lobe-server:connector:oauth-callback');
+
+const SIGN_IN_REQUIRED =
+  'Sign in to LobeHub in this browser with the account that started the authorization, then reload this page.';
+const STARTED_BY_ANOTHER_ACCOUNT =
+  'This authorization was started by another LobeHub account. Start it again from your own account.';
 
 const targetOrigins = (): string[] => {
   try {
@@ -143,12 +151,56 @@ const resolveCallbackUserId = async (req: RouteRequest): Promise<string | null> 
   return session?.user?.id ?? null;
 };
 
+/** Composio reports an account connected before it sends the browser back; allow it a moment. */
+const COMPOSIO_STATUS_ATTEMPTS = 5;
+const COMPOSIO_STATUS_INTERVAL_MS = 1000;
+
+/**
+ * The end of a Composio sign-in started from a connector's accounts. Composio
+ * exchanged the tokens itself and appends its own parameters; which account is
+ * stored is read from the flow, never from the URL.
+ */
+const finishComposioFlow = async (
+  req: RouteRequest,
+  flowId: string,
+  flow: ComposioAccountFlow,
+): Promise<Response> => {
+  try {
+    const userId = await resolveCallbackUserId(req);
+    if (!userId) return renderFailure(SIGN_IN_REQUIRED);
+    if (flow.lobeUserId !== userId) {
+      log('Composio flow of user=%s finished by another account', flow.lobeUserId);
+      return renderFailure(STARTED_BY_ANOTHER_ACCOUNT);
+    }
+
+    for (let attempt = 1; ; attempt++) {
+      const result = await finishComposioAccountFlow(serverDB, flowId, flow);
+      if (result.status === 'finished') {
+        const { connectorId, linkId, outcome } = result;
+        return renderResultPage({ connectorId, linkId, outcome, success: true });
+      }
+      if (result.status === 'failed') return renderFailure(result.reason);
+      if (attempt >= COMPOSIO_STATUS_ATTEMPTS) return renderFailure('authorization_incomplete');
+      await new Promise((resolve) => setTimeout(resolve, COMPOSIO_STATUS_INTERVAL_MS));
+    }
+  } catch (error) {
+    return renderFailure(error instanceof Error ? error.message : 'internal_error', error);
+  }
+};
+
 const connectorOAuthCallback = async (req: RouteRequest) => {
   const searchParams = req.nextUrl.searchParams;
   const code = searchParams.get('code');
   const state = searchParams.get('state');
   const iss = searchParams.get('iss') ?? undefined;
   const oauthError = searchParams.get('error');
+
+  const composioFlow = state
+    ? await redisService.connectorOAuth.readComposioFlow(state).catch(() => null)
+    : null;
+  if (state && composioFlow && !oauthError && searchParams.get('status') !== 'failed')
+    return finishComposioFlow(req, state, composioFlow);
+  if (composioFlow && !oauthError) return renderFailure('authorization_failed');
 
   if (oauthError) {
     const description = searchParams.get('error_description');
@@ -164,9 +216,7 @@ const connectorOAuthCallback = async (req: RouteRequest) => {
     // the state is used up, so signing in and reloading this page still completes it.
     const userId = await resolveCallbackUserId(req);
     if (!userId) {
-      return renderFailure(
-        'Sign in to LobeHub in this browser with the account that started the authorization, then reload this page.',
-      );
+      return renderFailure(SIGN_IN_REQUIRED);
     }
 
     const payload = await consumeConnectorOAuthState(state);
@@ -175,9 +225,7 @@ const connectorOAuthCallback = async (req: RouteRequest) => {
     }
     if (payload.lobeUserId !== userId) {
       log('state for user=%s finished by another account', payload.lobeUserId);
-      return renderFailure(
-        'This authorization was started by another LobeHub account. Start it again from your own account.',
-      );
+      return renderFailure(STARTED_BY_ANOTHER_ACCOUNT);
     }
 
     const gateKeeper = await KeyVaultsGateKeeper.initWithEnvKey();

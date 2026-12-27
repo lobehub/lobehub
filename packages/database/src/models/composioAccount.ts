@@ -1,0 +1,264 @@
+import type {
+  ComposioAccountRecord,
+  ComposioConnectorMetadata,
+  ConnectorLinkProfile,
+} from '@lobechat/types';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+
+import { ConnectorStatus, userConnectors, userInstalledPlugins } from '../schemas';
+import type { LobeChatDatabase, Transaction } from '../type';
+import { readComposioAccounts, writeComposioAccounts } from '../utils/composioAccounts';
+import { idGenerator } from '../utils/idGenerator';
+import { normalizeWorkspaceId } from '../utils/workspace';
+import {
+  allocateLinkName,
+  type ConnectorLinkAuthorizationResult,
+  ConnectorLinkNameTakenError,
+  ConnectorLinkNotFoundError,
+  type ConnectorLinkTarget,
+  deriveLinkDisplayName,
+} from './connectorLink';
+import { connectorAccessScope } from './connectorScope';
+
+export interface ComposioAccountAuthorization {
+  authConfigId: string;
+  authorizerId: string;
+  connectedAccountId: string;
+  profile?: ConnectorLinkProfile | null;
+  target: ConnectorLinkTarget;
+}
+
+/** The row status an account list stands for: working while any account is. */
+const toConnectorStatus = (accounts: ComposioAccountRecord[]) => {
+  if (accounts.some((account) => account.status === 'ACTIVE')) return ConnectorStatus.connected;
+  return accounts.some((account) => account.status === 'FAILED')
+    ? ConnectorStatus.error
+    : ConnectorStatus.disconnected;
+};
+
+/**
+ * The accounts of Composio connectors, kept in the row's `metadata.composio`.
+ *
+ * Every change locks the connector row, re-reads its accounts and writes them
+ * back in one transaction, so two accounts connected at once both stay. The
+ * same transaction moves the legacy plugin projection along when the
+ * connection's first account changes: clients list the app from it.
+ */
+export class ComposioAccountModel {
+  constructor(
+    private db: LobeChatDatabase,
+    private userId: string,
+    private workspaceId?: string,
+  ) {}
+
+  /**
+   * `change` returns the accounts to store, or none to leave the row as it is.
+   * An empty list is refused: a connection without accounts is removed whole,
+   * by its caller.
+   */
+  private mutate = <T>(
+    connectorId: string,
+    change: (accounts: ComposioAccountRecord[]) => {
+      accounts?: ComposioAccountRecord[];
+      result: T;
+    },
+  ): Promise<T> =>
+    this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(userConnectors)
+        .where(
+          and(
+            eq(userConnectors.id, connectorId),
+            connectorAccessScope(tx, { userId: this.userId, workspaceId: this.workspaceId }),
+          ),
+        )
+        .for('update');
+      const composio = row?.metadata?.composio;
+      if (!row || !composio) throw new ConnectorLinkNotFoundError('Composio connection not found');
+
+      const before = readComposioAccounts(composio, row.createdAt.getTime());
+      const { accounts, result } = change(before);
+      if (!accounts) return result;
+      if (accounts.length === 0)
+        throw new Error('A Composio connection keeps at least one account');
+
+      const next = writeComposioAccounts(composio, accounts);
+      await tx
+        .update(userConnectors)
+        .set({
+          metadata: { ...row.metadata, composio: next },
+          status: toConnectorStatus(accounts),
+          updatedAt: new Date(),
+        })
+        .where(eq(userConnectors.id, row.id));
+
+      if (
+        !row.agentId &&
+        (next.connectedAccountId !== composio.connectedAccountId || next.status !== composio.status)
+      )
+        await this.moveProjection(
+          tx,
+          row.identifier,
+          before.map((account) => account.connectedAccountId),
+          { ...next, linkedByUserId: next.linkedByUserId ?? row.userId },
+        );
+      return result;
+    });
+
+  /** Point the projection rows of this connection at its current first account. */
+  private moveProjection = async (
+    tx: Transaction,
+    identifier: string,
+    previousAccountIds: string[],
+    {
+      appSlug,
+      authConfigId,
+      connectedAccountId,
+      linkedByUserId,
+      status,
+    }: ComposioConnectorMetadata,
+  ) => {
+    if (previousAccountIds.length === 0) return;
+    const workspaceId = normalizeWorkspaceId(this.workspaceId);
+    const composio = JSON.stringify({
+      appSlug,
+      authConfigId,
+      connectedAccountId,
+      linkedByUserId,
+      status,
+    });
+    await tx
+      .update(userInstalledPlugins)
+      .set({
+        customParams: sql`jsonb_set(${userInstalledPlugins.customParams}, '{composio}', ${composio}::jsonb)`,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(userInstalledPlugins.identifier, identifier),
+          workspaceId
+            ? eq(userInstalledPlugins.workspaceId, workspaceId)
+            : and(
+                eq(userInstalledPlugins.userId, this.userId),
+                isNull(userInstalledPlugins.workspaceId),
+              ),
+          inArray(
+            sql`${userInstalledPlugins.customParams} -> 'composio' ->> 'connectedAccountId'`,
+            previousAccountIds,
+          ),
+        ),
+      );
+  };
+
+  /**
+   * Store one finished authorization. Finishing the same one twice (the
+   * callback and the window asking for the result) stores it once. Composio
+   * reports no identity that tells two accounts apart for certain, so signing
+   * in to a connected account again adds a second entry. Returns the account
+   * the authorization replaced, for the caller to remove at Composio.
+   */
+  applyAuthorization = (
+    connectorId: string,
+    { target, ...params }: ComposioAccountAuthorization,
+  ): Promise<ConnectorLinkAuthorizationResult & { replacedAccountId?: string }> =>
+    this.mutate<ConnectorLinkAuthorizationResult & { replacedAccountId?: string }>(
+      connectorId,
+      (accounts) => {
+        const outcome = target.kind === 'new' ? 'created' : 'reauthorized';
+        const stored = accounts.find(
+          (account) => account.connectedAccountId === params.connectedAccountId,
+        );
+        if (stored) return { result: { linkId: stored.linkId, outcome } };
+
+        const values = {
+          authConfigId: params.authConfigId,
+          connectedAccountId: params.connectedAccountId,
+          linkedByUserId: params.authorizerId,
+          status: 'ACTIVE',
+        };
+        if (target.kind === 'existing') {
+          const current = accounts.find((account) => account.linkId === target.linkId);
+          if (!current) throw new ConnectorLinkNotFoundError('Connector account no longer exists');
+          return {
+            accounts: accounts.map((account) =>
+              account === current ? { ...current, ...values } : account,
+            ),
+            result: {
+              linkId: current.linkId,
+              outcome,
+              replacedAccountId: current.connectedAccountId,
+            },
+          };
+        }
+
+        const created: ComposioAccountRecord = {
+          ...values,
+          createdAt: Date.now(),
+          linkId: idGenerator('connectorLinks'),
+          name: allocateLinkName(
+            accounts.map((account) => account.name),
+            deriveLinkDisplayName(params.profile),
+          ),
+        };
+        return {
+          accounts: [...accounts, created],
+          result: { linkId: created.linkId, outcome },
+        };
+      },
+    );
+
+  has = (connectorId: string, linkId: string): Promise<boolean> =>
+    this.mutate(connectorId, (accounts) => ({
+      result: accounts.some((account) => account.linkId === linkId),
+    }));
+
+  rename = (connectorId: string, linkId: string, name: string): Promise<void> =>
+    this.mutate(connectorId, (accounts) => {
+      if (!accounts.some((account) => account.linkId === linkId))
+        throw new ConnectorLinkNotFoundError('Connector account not found');
+      if (accounts.some((account) => account.linkId !== linkId && account.name === name))
+        throw new ConnectorLinkNameTakenError('An account with this name already exists');
+      return {
+        accounts: accounts.map((account) =>
+          account.linkId === linkId ? { ...account, name } : account,
+        ),
+        result: undefined,
+      };
+    });
+
+  /**
+   * Remove one of several accounts. `last` when it is the only one: nothing is
+   * changed then, as the connection goes with it.
+   */
+  remove = (
+    connectorId: string,
+    connectedAccountId: string,
+  ): Promise<'last' | 'missing' | 'removed'> =>
+    this.mutate<'last' | 'missing' | 'removed'>(connectorId, (accounts) => {
+      const remaining = accounts.filter(
+        (account) => account.connectedAccountId !== connectedAccountId,
+      );
+      if (remaining.length === accounts.length) return { result: 'missing' };
+      if (remaining.length === 0) return { result: 'last' };
+      return { accounts: remaining, result: 'removed' };
+    });
+
+  /** Mark one account as gone at Composio; the others keep the connection working. */
+  markUnavailable = (connectorId: string, connectedAccountId: string): Promise<boolean> =>
+    this.mutate<boolean>(connectorId, (accounts) =>
+      accounts.some((account) => account.connectedAccountId === connectedAccountId)
+        ? {
+            accounts: accounts.map((account) =>
+              account.connectedAccountId === connectedAccountId
+                ? { ...account, status: 'FAILED' }
+                : account,
+            ),
+            result: true,
+          }
+        : { result: false },
+    ).catch((error) => {
+      if (error instanceof ConnectorLinkNotFoundError) return false;
+      throw error;
+    });
+}

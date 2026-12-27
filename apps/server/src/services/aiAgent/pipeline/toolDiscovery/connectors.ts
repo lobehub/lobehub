@@ -9,6 +9,7 @@ import {
 } from '@/database/models/connector';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
 import type { UserConnectorToolItem } from '@/database/schemas';
+import { listSelectableComposioAccounts } from '@/database/utils/composioAccounts';
 import { patchManifestWithPermissions } from '@/libs/mcp/connectorPermissionCheck';
 import type { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import {
@@ -46,12 +47,20 @@ export const buildOwnershipNote = async (
   anonymous = false,
 ): Promise<string | undefined> => {
   try {
+    const linksOf = (connector: DecryptedConnector) => {
+      if (!connector.metadata?.composio) return connector.links ?? [];
+      // Only several accounts need telling apart; one is its connector's own
+      const accounts = listSelectableComposioAccounts(connector);
+      return accounts.length > 1
+        ? accounts.map(({ name, ownerUserId }) => ({ name, userId: ownerUserId }))
+        : [];
+    };
     const borrowed = collectBorrowedConnectors(
-      connectors.filter((c) => !c.links?.length),
+      connectors.filter((c) => linksOf(c).length === 0),
       deps.userId!,
     );
     for (const connector of connectors) {
-      for (const [index, link] of (connector.links ?? []).entries()) {
+      for (const [index, link] of linksOf(connector).entries()) {
         if (!link.userId || link.userId === deps.userId) continue;
         borrowed.push({
           authorizerId: link.userId,
