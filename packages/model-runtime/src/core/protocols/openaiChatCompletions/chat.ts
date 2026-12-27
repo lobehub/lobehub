@@ -105,6 +105,7 @@ export const chatViaChatCompletions = async (
     // Strip LobeHub-internal fields that should never reach downstream APIs.
     const {
       apiMode: _apiMode,
+      dropMismatchedThinking: _dropMismatchedThinking,
       preserveThinking: _preserveThinking,
       ...cleanProcessedPayload
     } = processedPayload as any;
@@ -134,7 +135,12 @@ export const chatViaChatCompletions = async (
     // Remove LobeHub-internal fields before sending to downstream API.
     // `preserveThinking` is only consumed by Qwen/Zhipu handlePayload (which runs above)
     // and must not leak to other providers' APIs as an unknown parameter.
-    const { apiMode: _, preserveThinking: _pt, ...cleanedPayload } = postPayload as any;
+    const {
+      apiMode: _,
+      dropMismatchedThinking: _dmt,
+      preserveThinking: _pt,
+      ...cleanedPayload
+    } = postPayload as any;
     const finalPayload = {
       ...cleanedPayload,
       ...(cleanedPayload.reasoning_effort && {

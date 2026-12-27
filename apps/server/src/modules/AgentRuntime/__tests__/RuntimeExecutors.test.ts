@@ -121,8 +121,8 @@ vi.mock('@lobechat/model-runtime', async () => {
   const { cacheTTLToSeconds } =
     await import('../../../../../../packages/model-runtime/src/core/protocols/anthropicMessages/resolveCacheTTL');
   const errorCodeSpecs = {
-    RemoteMediaDownloadTimeout: {
-      code: 'RemoteMediaDownloadTimeout',
+    RemoteMediaDownloadFailed: {
+      code: 'RemoteMediaDownloadFailed',
       retryable: false,
     },
   };
@@ -5237,15 +5237,14 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
     });
 
     it.each(['lobehub', 'azure'])(
-      'should not retry a %s remote media download timeout after routing ends',
+      'should not retry a %s remote media download failure after routing ends',
       async (provider) => {
-        const mediaDownloadTimeout = {
+        const mediaDownloadFailure = {
           error: {
             code: 'invalid_value',
             error: {
               code: 'invalid_value',
-              message:
-                'Unable to download content from the provided URL before the timeout. Check that the URL is publicly accessible and responds promptly, or upload the file and provide a file_id instead.',
+              message: 'Failed to download image from https://files.example.com/a.png',
               param: 'url',
               type: 'invalid_request_error',
             },
@@ -5253,10 +5252,10 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
             status: 400,
             type: 'invalid_request_error',
           },
-          errorType: 'RemoteMediaDownloadTimeout',
+          errorType: 'RemoteMediaDownloadFailed',
           provider: 'azure',
         };
-        const mockChat = vi.fn().mockRejectedValue(mediaDownloadTimeout);
+        const mockChat = vi.fn().mockRejectedValue(mediaDownloadFailure);
 
         vi.mocked(initModelRuntimeFromDB).mockResolvedValue({ chat: mockChat } as any);
 
@@ -5273,7 +5272,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
           type: 'call_llm' as const,
         };
 
-        await expect(executors.call_llm!(instruction, state)).rejects.toEqual(mediaDownloadTimeout);
+        await expect(executors.call_llm!(instruction, state)).rejects.toEqual(mediaDownloadFailure);
 
         expect(mockChat).toHaveBeenCalledTimes(1);
         expect(

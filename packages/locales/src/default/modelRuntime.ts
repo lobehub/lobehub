@@ -101,6 +101,8 @@ export default {
     'The provider returned no image for this request. Try rephrasing the request, or choose a model that supports image generation.',
   RemoteMediaDownloadTimeout:
     'The provider timed out while downloading an attached image or file. Please try again.',
+  RemoteMediaDownloadFailed:
+    'The provider could not fetch an attached image or file from its link. Please upload it again, or remove it and retry.',
   ProviderServiceUnavailable:
     'The provider is temporarily overloaded or unavailable. Please try again shortly.',
   ProviderStreamInterrupted:

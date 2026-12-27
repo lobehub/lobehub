@@ -395,6 +395,13 @@ describe('aiModelSelectors', () => {
       expect(aiModelSelectors.isModelHasNonReasoningExtendParams('m', 'p')(mixed)).toBe(true);
     });
 
+    it('drops mismatched thinking until the user turns it off', () => {
+      const enabled = aiModelSelectors.isModelDropMismatchedThinkingEnabled('m', 'p');
+      expect(enabled(withModel([]))).toBe(true);
+      expect(enabled(withModel([], { preserveThinking: true }))).toBe(true);
+      expect(enabled(withModel([], { dropMismatchedThinking: false }))).toBe(false);
+    });
+
     it('shows preserveThinking on until the user turns it off, except on the official provider', () => {
       const enabled = (provider: string, saved?: object) =>
         aiModelSelectors.isModelPreserveThinkingEnabled(
@@ -411,6 +418,7 @@ describe('aiModelSelectors', () => {
 
     it('pins only the reasoning picks onto a new topic', () => {
       const state = withModel(['preserveThinking'], {
+        dropMismatchedThinking: false,
         preserveThinking: true,
         reasoningEffort: 'high',
       });

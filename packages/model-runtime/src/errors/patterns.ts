@@ -1,40 +1,9 @@
-import type { ILobeAgentRuntimeErrorType } from '@lobechat/types';
 import { AgentRuntimeErrorType } from '@lobechat/types';
 
-/**
- * One entry in the pattern registry.
- *
- * Patterns are matched against the upstream error message via either substring
- * inclusion or regex test. Substring matching is the default and preferred form
- * because it's cheap, debuggable, and resilient to whitespace.
- *
- * A pattern can be scoped to a specific `provider` or upstream `errorType` when
- * the same substring could otherwise produce false positives across providers.
- */
-export interface ErrorPattern {
-  /** Code produced when this pattern matches. */
-  code: ILobeAgentRuntimeErrorType;
+import { type ErrorPattern, sub } from './patternEntry';
+import { PROVIDER_WORDING_PATTERNS } from './providerWordings';
 
-  /** Optional upstream errorType scope. When set, only matches errors carrying that errorType. */
-  errorType?: string;
-
-  /** Match rule. */
-  match:
-    | { kind: 'substring'; value: string; caseInsensitive?: boolean }
-    | { kind: 'regex'; value: RegExp };
-
-  /** Short note on origin / why the pattern is here. */
-  note?: string;
-
-  /** Optional provider scope (single key or list). When set, only matches errors from that provider. */
-  provider?: string | string[];
-}
-
-const sub = (value: string, opts?: { caseInsensitive?: boolean }): ErrorPattern['match'] => ({
-  kind: 'substring',
-  value,
-  caseInsensitive: opts?.caseInsensitive,
-});
+export type { ErrorPattern } from './patternEntry';
 
 /**
  * Source of truth for upstream-message-driven error classification.
@@ -765,15 +734,56 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
     }),
     note: 'OpenAI-compatible remote media fetch timed out before inference.',
   },
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // RemoteMediaDownloadFailed — the provider cannot fetch the URL, or takes no
+  // URL at all. The same URL fails again; inlining the media is what helps.
+  // ─────────────────────────────────────────────────────────────────────────
   {
-    code: AgentRuntimeErrorType.RemoteMediaDownloadTimeout,
-    match: sub('Failed to download image from http', { caseInsensitive: true }),
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: sub('Failed to download image from', { caseInsensitive: true }),
     note: 'DeepSeek: ".messages[N].content[M]: Failed to download image from <url>".',
   },
   {
-    code: AgentRuntimeErrorType.RemoteMediaDownloadTimeout,
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
     match: { kind: 'regex', value: /HTTPS URL\b.*\bdata:image\b/i },
     note: 'Relays that refuse the image URL and ask for a safe HTTPS URL or a small data:image payload.',
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: sub('Remote image URLs are not supported'),
+    note: 'refuseless / moha: images must be sent inline.',
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: sub('image URLs are not currently supported'),
+    note: 'Ollama cloud requires base64',
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: sub('unsupported image_url scheme'),
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: sub('Не удалось безопасно загрузить изображение'),
+    note: 'Russian relay: could not safely load the image',
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: sub('Failed to download multimodal content'),
+    note: 'Qwen',
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: { kind: 'regex', value: /failed to download file\b/i },
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: sub('failed to download or process media content', { caseInsensitive: true }),
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: sub('Unable to download the file. Please verify the URL and try again.'),
   },
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -1317,6 +1327,10 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
     note: 'Azure OpenAI Chat Completions: "Too many images in request: <count>, maximum allowed: <limit>."',
   },
 
+  // Further provider wordings, grouped by code. After the sections above so their narrower rules
+  // win, and before the generic request / gateway / HTTP buckets below.
+  ...PROVIDER_WORDING_PATTERNS,
+
   // ─────────────────────────────────────────────────────────────────────────
   // InvalidRequestFormat — provider rejected as malformed
   // ─────────────────────────────────────────────────────────────────────────
@@ -1330,11 +1344,6 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
   },
   { code: AgentRuntimeErrorType.InvalidRequestFormat, match: sub('无效的请求') },
   { code: AgentRuntimeErrorType.InvalidRequestFormat, match: sub('未正常接收到prompt参数') },
-  {
-    code: AgentRuntimeErrorType.InvalidRequestFormat,
-    match: sub('image URLs are not currently supported'),
-    note: 'Ollama cloud requires base64',
-  },
   {
     code: AgentRuntimeErrorType.InvalidRequestFormat,
     match: sub('Expecting property name enclosed in double quotes'),
@@ -1465,18 +1474,6 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
     code: AgentRuntimeErrorType.InvalidRequestFormat,
     match: sub('function_declarations'),
     note: 'custom gemini proxies mangle tool schema; lobehub-native schema bug fixed in #14740',
-  },
-  {
-    code: AgentRuntimeErrorType.InvalidRequestFormat,
-    match: sub('error getting file type: failed to download file'),
-  },
-  {
-    code: AgentRuntimeErrorType.InvalidRequestFormat,
-    match: sub('failed to download or process media content', { caseInsensitive: true }),
-  },
-  {
-    code: AgentRuntimeErrorType.InvalidRequestFormat,
-    match: sub('Unable to download the file. Please verify the URL and try again.'),
   },
   {
     code: AgentRuntimeErrorType.InvalidRequestFormat,

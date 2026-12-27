@@ -2,6 +2,7 @@ import { AgentRuntimeErrorType, ChatErrorType } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
 import { isUserSideError, matchErrorPattern } from './match';
+import { refineErrorCode } from './refine';
 import { ERROR_CODE_SPECS, formatErrorRef, getErrorCodeSpec, parseErrorRef } from './specs';
 import { CATEGORY_NUMERIC_PREFIX } from './taxonomy';
 
@@ -394,12 +395,17 @@ describe('matchErrorPattern — second residue convergence round', () => {
     ],
     [
       '400 .messages[58].content[1]: Failed to download image from https://files.example.com/f/file_1',
-      AgentRuntimeErrorType.RemoteMediaDownloadTimeout,
+      AgentRuntimeErrorType.RemoteMediaDownloadFailed,
     ],
     [
       '400 Изображение должно быть передано безопасным HTTPS URL или небольшим data:image payload.',
-      AgentRuntimeErrorType.RemoteMediaDownloadTimeout,
+      AgentRuntimeErrorType.RemoteMediaDownloadFailed,
     ],
+    [
+      '400 Remote image URLs are not supported. Send images inline as base64 data: URLs',
+      AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    ],
+    ['400 Failed to download multimodal content', AgentRuntimeErrorType.RemoteMediaDownloadFailed],
     [
       'Exceeded maximum number of images (50) allowed in the request.',
       AgentRuntimeErrorType.ExceededImageLimit,
@@ -518,15 +524,15 @@ describe('matchErrorPattern — gateway user/upstream residues by category', () 
         ['Request body too large for deepseek-r1 model', AgentRuntimeErrorType.RequestBodyTooLarge],
         [
           'error getting file type: failed to download file from https://example.com/a.png',
-          AgentRuntimeErrorType.InvalidRequestFormat,
+          AgentRuntimeErrorType.RemoteMediaDownloadFailed,
         ],
         [
           'error getting file type: failed to download file, status code: 404',
-          AgentRuntimeErrorType.InvalidRequestFormat,
+          AgentRuntimeErrorType.RemoteMediaDownloadFailed,
         ],
         [
           'Unable to download the file. Please verify the URL and try again.',
-          AgentRuntimeErrorType.InvalidRequestFormat,
+          AgentRuntimeErrorType.RemoteMediaDownloadFailed,
         ],
         [
           'The request is invalid for this endpoint. Check your model name, messages, tools, and parameters.',
@@ -846,5 +852,155 @@ describe('2026-09 production residue — second harvest', () => {
     ]) {
       expect(matchErrorPattern({ message, provider: 'lobehub' })).toBeUndefined();
     }
+  });
+});
+
+describe('matchErrorPattern — 2026-12 production residue', () => {
+  const cases: [string, string][] = [
+    [
+      '403 Astra 系列（gpt-6.3-astra / gpt-6-astra）今日份已用光',
+      AgentRuntimeErrorType.InsufficientQuota,
+    ],
+    ['403 Account is debtor', AgentRuntimeErrorType.InsufficientQuota],
+    [
+      '403 Free benefits are not available from this network',
+      AgentRuntimeErrorType.InsufficientQuota,
+    ],
+    ['Upstream rate limit exceeded', AgentRuntimeErrorType.RateLimitExceeded],
+    [
+      'An upstream recovery check is in progress; availability has not been confirmed',
+      AgentRuntimeErrorType.ProviderServiceUnavailable,
+    ],
+    [
+      'LLM stream error: Модель перегружена — повторите запрос через несколько секунд.',
+      AgentRuntimeErrorType.ProviderServiceUnavailable,
+    ],
+    [
+      '400 Upstream request failed: Model is unavailable.',
+      AgentRuntimeErrorType.ProviderServiceUnavailable,
+    ],
+    [
+      'The requested model is temporarily unavailable',
+      AgentRuntimeErrorType.ProviderServiceUnavailable,
+    ],
+    ['The service is temporarily unavailable.', AgentRuntimeErrorType.ProviderServiceUnavailable],
+    ['gpt-6.3-astra 暂停供应', AgentRuntimeErrorType.ProviderServiceUnavailable],
+    [
+      'The stream was interrupted by a temporary service issue',
+      AgentRuntimeErrorType.ProviderStreamInterrupted,
+    ],
+    ['当前分组 default 不支持模型 gpt-6', AgentRuntimeErrorType.NoAvailableChannel],
+    [
+      '404 Example Model 4 was deprecated. Switch to Example Model 5.',
+      AgentRuntimeErrorType.ModelNotFound,
+    ],
+    ['410 The model has been retired', AgentRuntimeErrorType.ModelNotFound],
+    ['400 模型不存在', AgentRuntimeErrorType.ModelNotFound],
+    ['unknown provider for model example-1', AgentRuntimeErrorType.ModelNotFound],
+    ['Unsupported model: example-1', AgentRuntimeErrorType.ModelNotFound],
+    [
+      '400 example-1 is not supported on /v1/responses',
+      AgentRuntimeErrorType.CapabilityNotSupported,
+    ],
+    [
+      '400 example-1 does not support chat completions',
+      AgentRuntimeErrorType.CapabilityNotSupported,
+    ],
+    [
+      'API key not valid. Please pass a valid API key.',
+      AgentRuntimeErrorType.InvalidProviderAPIKey,
+    ],
+    ['401 missing or invalid bearer token', AgentRuntimeErrorType.InvalidProviderAPIKey],
+    [
+      '403 本站 OpenAI 模型仅支持最新官方交互式编程客户端使用，请升级客户端至最新版本后重试',
+      AgentRuntimeErrorType.PermissionDenied,
+    ],
+    [
+      '400 我们检测到您的客户端存在异常，请使用标准 Claude Code 客户端请求',
+      AgentRuntimeErrorType.PermissionDenied,
+    ],
+    ['403 Invite more friends to unlock this model.', AgentRuntimeErrorType.PermissionDenied],
+    ['This model is unavailable in your region', AgentRuntimeErrorType.LocationNotSupportError],
+    [
+      'Content policy check failed. Please revise your prompt.',
+      AgentRuntimeErrorType.ProviderContentPolicyViolation,
+    ],
+    [
+      'Content policy check failed (sexual content). Please revise your prompt.',
+      AgentRuntimeErrorType.ProviderContentPolicyViolation,
+    ],
+    [
+      '400 Request blocked by content policy.',
+      AgentRuntimeErrorType.ProviderContentPolicyViolation,
+    ],
+    [
+      '400 This request violates our usage policy and has been rejected.',
+      AgentRuntimeErrorType.ProviderContentPolicyViolation,
+    ],
+    [
+      '403 Sexual content involving minors is not allowed on this API.',
+      AgentRuntimeErrorType.ProviderContentPolicyViolation,
+    ],
+    [
+      'Requests are temporarily paused after a content safety refusal. Please try again later.',
+      AgentRuntimeErrorType.ProviderContentPolicyViolation,
+    ],
+    [
+      'The image data you provided does not represent a valid image',
+      AgentRuntimeErrorType.InvalidRequestFormat,
+    ],
+    ['400 The request body was not received in time.', AgentRuntimeErrorType.UpstreamGatewayError],
+  ];
+
+  it.each(cases)('classifies %j', (message, expected) => {
+    for (const errorType of [
+      AgentRuntimeErrorType.ProviderBizError,
+      AgentRuntimeErrorType.UpstreamHttpError,
+    ])
+      expect(refineErrorCode({ errorType, message })).toBe(expected);
+  });
+
+  it.each(['404 status code (no body)', '410 status code (no body)'])(
+    'reads a bodyless %j as a missing model on NVIDIA only',
+    (message) => {
+      const errorType = AgentRuntimeErrorType.ProviderBizError;
+      expect(refineErrorCode({ errorType, message, provider: 'nvidia' })).toBe(
+        AgentRuntimeErrorType.ModelNotFound,
+      );
+      expect(refineErrorCode({ errorType, message, provider: 'openai' })).toBe(
+        AgentRuntimeErrorType.UpstreamHttpError,
+      );
+    },
+  );
+
+  // These come from how we build the request. A pattern would hide the bug from the failure count.
+  it.each([
+    `400 Invalid schema for 'input[3].tools[1].parameters': Unimplemented keys: ["uniqueItems"]`,
+    '400 tools[451].input_schema: more than 256 KiB of keys and strings in total',
+    '400 unknown parameter `thinking`',
+    '400 Unsupported chat parameter: reasoning_effort',
+    '400 `temperature` is deprecated for this model.',
+    '400 The request was rejected by the upstream service.',
+    '400 请求参数或格式无效',
+    '400 Invalid Anthropic Messages API request',
+    '400 Invalid JSON data',
+    '400 Upstream rejected request as invalid',
+    '400 The model rejected this request',
+    '400 Unsupported or invalid Responses field',
+    '400 The request parameter messages is invalid',
+    '404 The /v1/completions endpoint has been deprecated, use /v1/chat/completions',
+  ])('keeps %j in the fallback', (message) => {
+    expect(refineErrorCode({ errorType: AgentRuntimeErrorType.ProviderBizError, message })).toBe(
+      AgentRuntimeErrorType.UpstreamHttpError,
+    );
+  });
+
+  it('does not read a quoted outage of something else as the provider being down', () => {
+    expect(
+      refineErrorCode({
+        errorType: AgentRuntimeErrorType.ProviderBizError,
+        message: 'Tool image_search is temporarily unavailable',
+      }),
+    ).toBeUndefined();
   });
 });

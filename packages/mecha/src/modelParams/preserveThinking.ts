@@ -1,5 +1,8 @@
 import { BRANDING_PROVIDER } from '@lobechat/business-const/branding';
-import { isClaudeModel } from '@lobechat/model-runtime/providers/anthropic/modelId';
+import {
+  isClaudeModel,
+  isPrefixCheckedClaudeModel,
+} from '@lobechat/model-runtime/providers/anthropic/modelId';
 import { isDeepSeekThinkingEligibleModel } from '@lobechat/model-runtime/providers/deepseek/modelId';
 import { isKimiAlwaysPreserveThinkingModel } from '@lobechat/model-runtime/providers/moonshot/modelId';
 import { ModelProvider } from 'model-bank/modelProvider';
@@ -47,10 +50,17 @@ export const isPreserveThinkingConfigurable = ({
   // The branding provider picks its models one by one through their cards.
   if (provider === BRANDING_PROVIDER) return false;
 
-  // Newer Claude models verify that replayed thinking still matches the history
-  // before it, which the Anthropic runtime does not handle yet.
-  return !!reasoning && !isClaudeModel(model);
+  return !!reasoning;
 };
+
+/**
+ * Whether the user chooses if Claude may drop replayed thinking that no longer
+ * matches the conversation before it. Only the models that run this check take
+ * the option, and it means nothing where earlier reasoning is not replayed.
+ * @see https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks
+ */
+export const isDropMismatchedThinkingConfigurable = (facts: PreserveThinkingModelFacts): boolean =>
+  isPreserveThinkingConfigurable(facts) && isPrefixCheckedClaudeModel(facts.model);
 
 /**
  * Whether a model with this choice replays earlier reasoning: what the user

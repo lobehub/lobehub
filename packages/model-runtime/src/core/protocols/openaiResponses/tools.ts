@@ -127,6 +127,7 @@ export const stripChatCompletionParameters = (payload: Partial<ChatStreamPayload
     apiMode: _apiMode,
     frequency_penalty: _frequency,
     presence_penalty: _presence,
+    dropMismatchedThinking: _dropMismatched,
     preserveThinking: _thinking,
     ...rest
   } = payload;

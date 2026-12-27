@@ -318,8 +318,10 @@ export const AgentRuntimeErrorType = {
   ProviderServiceUnavailable: 'ProviderServiceUnavailable',
   /** Network timeout / connection drop talking to the provider. */
   ProviderNetworkError: 'ProviderNetworkError',
-  /** Provider timed out while downloading a remote image or file URL. */
+  /** Provider timed out while downloading a remote image or file URL; the next attempt may pass. */
   RemoteMediaDownloadTimeout: 'RemoteMediaDownloadTimeout',
+  /** Provider cannot fetch a remote image or file URL, or takes none; the same URL fails again. */
+  RemoteMediaDownloadFailed: 'RemoteMediaDownloadFailed',
   /** Proxy/router has no channel for the requested model (key pool exhausted, no upstream). */
   NoAvailableChannel: 'NoAvailableChannel',
   /** Upstream content-moderation / safety filter rejected the input or output. */
