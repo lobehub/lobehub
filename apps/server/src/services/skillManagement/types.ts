@@ -125,6 +125,8 @@ export interface CreateSkillInput {
   origin?: SkillVersionOrigin;
   /** Existing hinted document binding id from `agent_documents.id` to convert, when present. */
   sourceAgentDocumentId?: string;
+  /** What the skill does for the user, shown in the version history of a registry skill. */
+  summary?: string;
   /** Human-readable skill title. */
   title: string;
 }
@@ -141,6 +143,8 @@ export interface ReplaceSkillIndexInput extends SkillTargetInput {
   description?: string;
   /** Who wrote a registry version; defaults to `{ kind: 'system' }`. */
   origin?: SkillVersionOrigin;
+  /** What changes for the user, shown in the version history of a registry skill. */
+  summary?: string;
   /** Optional reason stored by later history/audit tasks (the version note for registry skills). */
   updateReason?: string;
 }
