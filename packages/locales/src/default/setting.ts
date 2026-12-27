@@ -1354,6 +1354,7 @@ export default {
   'devices.sections.cloudHint': 'Persistent files · sleeps when idle at no cost',
   'devices.sections.cloudQuotaFullHint': 'Cloud machine limit reached for your current plan',
   'devices.sections.own': 'Self-hosted servers',
+  'devices.sections.usage': 'Usage',
   'devices.spec.cores': '{{count}} vCPU',
   'devices.spec.gib': '{{count}} GiB',
   'devices.share.alreadyShared': 'Shared',

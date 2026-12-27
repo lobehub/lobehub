@@ -974,6 +974,7 @@
   "devices.sections.cloudHint": "文件持久保留 · 空闲休眠不计费",
   "devices.sections.cloudQuotaFullHint": "当前套餐云主机数量已达上限",
   "devices.sections.own": "自有服务器",
+  "devices.sections.usage": "用量",
   "devices.share.alreadyShared": "已共享",
   "devices.share.badge": "已共享到 {{count}} 个工作区",
   "devices.share.confirm": "共享",

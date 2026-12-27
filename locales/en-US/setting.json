@@ -975,6 +975,7 @@
   "devices.sections.cloudHint": "Persistent files · sleeps when idle at no cost",
   "devices.sections.cloudQuotaFullHint": "Cloud machine limit reached for your current plan",
   "devices.sections.own": "Self-hosted servers",
+  "devices.sections.usage": "Usage",
   "devices.share.alreadyShared": "Shared",
   "devices.share.badge": "Shared to {{count}} workspaces",
   "devices.share.confirm": "Share",

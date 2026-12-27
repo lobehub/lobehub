@@ -20,6 +20,7 @@ import {
   ChevronRightIcon,
   CloudIcon,
   FolderCogIcon,
+  GaugeIcon,
   LaptopIcon,
   type LucideIcon,
   MonitorDownIcon,
@@ -501,15 +502,19 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
   const handleRefresh = () => {
     void mutate();
     setUsageRefreshKey((k) => k + 1);
-    if (managedCount > 0) void refreshManagedDeviceQuota();
+    if (managedCount > 0 || (isWorkspace && isManagedFeatured)) void refreshManagedDeviceQuota();
   };
+  const showUsageTab =
+    showManagedDeviceCreate && (managedCount > 0 || (isWorkspace && isManagedFeatured));
   const { activeTab, availableTabs, hasTabs } = resolveDeviceTabs({
     managedCount,
     ownCount,
     pickedTab,
     privateCount,
     scope,
+    showUsageTab,
   });
+  const isUsageTab = activeTab === 'usage';
   // Self-hosted workspace tabs already partition by visibility; only the Cloud
   // tab mixes public and private machines and needs the visibility dropdown.
   const showVisibilityFilter = isWorkspace && activeTab === 'cloud' && managedCount > 0;
@@ -535,7 +540,7 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       style={{ flex: 'none', maxWidth: '100%' }}
       wrap={'wrap'}
     >
-      {showSearch && (
+      {!isUsageTab && showSearch && (
         <SearchBar
           allowClear
           aria-label={t('devices.search.placeholder')}
@@ -670,17 +675,25 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
       };
     }
 
+    if (tabKey === 'private') {
+      return {
+        icon: <Icon icon={LaptopIcon} />,
+        key: 'private',
+        label: (
+          <Tooltip title={t('workspaceSetting.devices.sections.privateHint')}>
+            <Flexbox horizontal align={'center'} gap={6}>
+              {t('workspaceSetting.devices.sections.private')}
+              <span className={styles.sectionCount}>{privateTabCountLabel}</span>
+            </Flexbox>
+          </Tooltip>
+        ),
+      };
+    }
+
     return {
-      icon: <Icon icon={LaptopIcon} />,
-      key: 'private',
-      label: (
-        <Tooltip title={t('workspaceSetting.devices.sections.privateHint')}>
-          <Flexbox horizontal align={'center'} gap={6}>
-            {t('workspaceSetting.devices.sections.private')}
-            <span className={styles.sectionCount}>{privateTabCountLabel}</span>
-          </Flexbox>
-        </Tooltip>
-      ),
+      icon: <Icon icon={GaugeIcon} />,
+      key: 'usage',
+      label: t('devices.sections.usage'),
     };
   });
 
@@ -737,7 +750,16 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
     />
   );
 
-  const list = (
+  const usagePanel = (
+    <Flexbox data-testid={'device-usage-tab-panel'} gap={16}>
+      <ManagedDeviceUsageSummary refreshKey={usageRefreshKey} scope={scope} />
+      <ManagedDeviceMemberUsage refreshKey={usageRefreshKey} scope={scope} />
+    </Flexbox>
+  );
+
+  const list = isUsageTab ? (
+    usagePanel
+  ) : (
     <AsyncBoundary
       data={boundary.data}
       empty={emptyState}
@@ -770,8 +792,6 @@ const DeviceManager = memo<DeviceManagerProps>((props) => {
                   )}
                 </Flexbox>
               )}
-              <ManagedDeviceUsageSummary refreshKey={usageRefreshKey} scope={scope} />
-              <ManagedDeviceMemberUsage refreshKey={usageRefreshKey} scope={scope} />
               <DeviceGrid>
                 {managedDevices.map(renderDevice)}
                 {companionCard}
