@@ -308,6 +308,8 @@ export const AgentRuntimeErrorType = {
   ModelNotFound: 'ModelNotFound',
 
   PermissionDenied: 'PermissionDenied',
+  /** The provider or relay only serves certain client apps, such as official coding clients. */
+  UnsupportedClient: 'UnsupportedClient',
   ExceededContextWindow: 'ExceededContextWindow',
 
   InvalidProviderAPIKey: 'InvalidProviderAPIKey',
