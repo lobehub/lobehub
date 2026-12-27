@@ -52,9 +52,10 @@ export const connectorOAuth = {
     }
   },
 
-  async deleteComposioFlow(flowId: string): Promise<void> {
+  /** `true` for the one caller that ended the flow. */
+  async deleteComposioFlow(flowId: string): Promise<boolean> {
     const redis = await getClient();
-    await redis?.del(RedisKeys.integrations.composioAccountFlow(flowId));
+    return !!(await redis?.del(RedisKeys.integrations.composioAccountFlow(flowId)));
   },
 
   /**

@@ -48,7 +48,7 @@ const store = vi.hoisted(() => ({ completions: new Map(), flows: new Map() }));
 vi.mock('@/server/services/redis', () => ({
   redisService: {
     connectorOAuth: {
-      deleteComposioFlow: async (id: string) => void store.flows.delete(id),
+      deleteComposioFlow: async (id: string) => store.flows.delete(id),
       readCompletion: async (id: string) => store.completions.get(id) ?? null,
       readComposioFlow: async (id: string) => store.flows.get(id) ?? null,
       saveComposioFlow: async (id: string, flow: unknown) => void store.flows.set(id, flow),
@@ -175,6 +175,20 @@ describe('accounts of a Composio connector', () => {
     await abandonComposioAccountFlow(db, flowId!, flow);
     expect(composio.delete.mock.calls).toEqual([['ca_2']]);
     await expect(finish(flowId!)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(await accountsOf(id)).toHaveLength(1);
+  });
+
+  it('does not bring back a removed account when a second callback runs late', async () => {
+    const { id } = await create();
+    composio.link.mockResolvedValue({ id: 'ca_2', redirectUrl: 'https://composio.example' });
+    composio.get.mockResolvedValue({ status: 'ACTIVE' });
+    const { flowId } = await caller.startOAuth({ id, link: { mode: 'add' } });
+    const flow = store.flows.get(flowId!);
+    const first = await finishComposioAccountFlow(db, flowId!, flow);
+    if (first.status !== 'finished') throw new Error('not finished');
+    await removeComposioLink(helperCtx, id, first.linkId);
+
+    expect(await finishComposioAccountFlow(db, flowId!, flow)).toEqual(first);
     expect(await accountsOf(id)).toHaveLength(1);
   });
 

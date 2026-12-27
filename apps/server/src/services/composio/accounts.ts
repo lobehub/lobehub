@@ -16,6 +16,7 @@ import { canFinishConnectorOAuth } from '@/server/services/connector/oauthCallba
 import { getAppConnectorOAuthIdentity } from '@/server/services/connector/oauthIdentity';
 import {
   generateConnectorOAuthState,
+  readConnectorOAuthCompletion,
   saveConnectorOAuthCompletion,
 } from '@/server/services/connector/stateStore';
 import { redisService } from '@/server/services/redis';
@@ -206,6 +207,15 @@ export const finishComposioAccountFlow = async (
   )
     return abandon('account_not_found');
 
+  // One caller stores the account. A second one running late could otherwise
+  // bring back an account the user has removed in between.
+  if (!(await redisService.connectorOAuth.deleteComposioFlow(flowId))) {
+    const completion = await readConnectorOAuthCompletion(flowId);
+    if (!completion) return { status: 'pending' };
+    const { connectorId, linkId, outcome } = completion;
+    return { connectorId, linkId, outcome, status: 'finished' };
+  }
+
   const applied = await connectorModel
     .getComposioAccountModel()
     .applyAuthorization(connector.id, {
@@ -215,8 +225,10 @@ export const finishComposioAccountFlow = async (
       profile: readProfile(account),
       target: flow.linkTarget,
     })
-    .catch((error) => {
+    .catch(async (error) => {
       if (error instanceof ConnectorLinkNotFoundError) return undefined;
+      // Not stored: reloading the callback page tries again
+      await redisService.connectorOAuth.saveComposioFlow(flowId, flow).catch(() => {});
       throw error;
     });
   // The connector or the account was removed since the checks above
@@ -233,14 +245,13 @@ export const finishComposioAccountFlow = async (
   );
 
   // The account is stored: a window that misses the callback only loses its
-  // toast if this fails, and the flow expires by itself.
+  // toast if this fails.
   await saveConnectorOAuthCompletion(flowId, {
     connectorId: connector.id,
     lobeUserId: flow.lobeUserId,
     workspaceId: flow.workspaceId,
     ...result,
   }).catch((error) => console.warn('[Composio] Failed to record the finished flow:', error));
-  await redisService.connectorOAuth.deleteComposioFlow(flowId).catch(() => {});
 
   return { connectorId: connector.id, status: 'finished', ...result };
 };
