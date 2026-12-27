@@ -74,6 +74,10 @@ export class CodexHostedLoginService {
     return account?.enabled ? toAccountView(account) : undefined;
   };
 
+  /** Whether the login is kept on this account, also while the person has it turned off. */
+  isKeptOn = async (accountId: string): Promise<boolean> =>
+    (await this.model.find())?.id === accountId;
+
   start = async (): Promise<DeviceCodeResponse> => this.oauth.initiateDeviceCode(OAUTH_CONFIG);
 
   poll = async (

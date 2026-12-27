@@ -280,7 +280,7 @@ export const agentQuotaRouter = router({
       // Deleting the row alone would leave the login LobeHub keeps on it valid at OpenAI.
       if (!account.workspaceId && account.provider === 'codex') {
         const hostedLogin = new CodexHostedLoginService(ctx.serverDB, ctx.userId);
-        if ((await hostedLogin.getAccount())?.id === account.id) await hostedLogin.signOut();
+        if (await hostedLogin.isKeptOn(account.id)) await hostedLogin.signOut();
       }
       return ctx.accountModel.delete(input.id);
     }),

@@ -537,12 +537,15 @@ describe('run credential', () => {
 describe('hosted Codex login', () => {
   const credential = { provider: 'codex', secret: { token: 'tok', type: 'chatgpt-auth-tokens' } };
   const issue = vi.fn();
+  const isDeviceSignedIn = vi.fn();
 
   beforeEach(() => {
+    isDeviceSignedIn.mockReset().mockResolvedValue(true);
     issue.mockReset().mockResolvedValue({ credential });
     mocks.prepareCodexHostedLogin.mockResolvedValue({
       accountId: 'acc-1',
       clientKinds: ['cli'],
+      isDeviceSignedIn,
       issue,
       supportsCollaborationMode: false,
     });
@@ -579,6 +582,26 @@ describe('hosted Codex login', () => {
     const [request] = mocks.dispatchAgentRun.mock.calls[0];
     expect(request.runCredential).toBe(planCredential);
     expect(request.args ?? []).not.toContain('--codex-app-server');
+  });
+
+  it("keeps a run that chose the device's own login on it, while the device has one", async () => {
+    mocks.resolveDeviceAgentRunAccountDefault.mockResolvedValue(DEVICE_LOGIN_RUN_ACCOUNT_ID);
+    const { deps } = createDeps();
+    await dispatch(deps, { agentType: 'codex' });
+    await runScheduledWork();
+
+    expect(issue).not.toHaveBeenCalled();
+    expect(mocks.dispatchAgentRun.mock.calls[0][0]).not.toHaveProperty('runCredential');
+    const record = mocks.mergeMetadata.mock.calls[0][1][RUN_ACCOUNT_METADATA_KEY];
+    expect(record).toMatchObject({ source: 'device-login' });
+
+    // On a device with no login that choice only turned the plan down.
+    isDeviceSignedIn.mockResolvedValue(false);
+    await dispatch(deps, { agentType: 'codex' });
+    await runScheduledWork();
+    expect(mocks.dispatchAgentRun).toHaveBeenLastCalledWith(
+      expect.objectContaining({ runCredential: credential }),
+    );
   });
 
   it('fails the run with the reason instead of falling back to another login', async () => {

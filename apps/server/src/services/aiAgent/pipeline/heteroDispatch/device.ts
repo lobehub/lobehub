@@ -325,6 +325,7 @@ export const dispatchToCliDevice = async (
   const hostedCodexLogin = await traceHeteroStage('device codex_hosted_login', () =>
     prepareCodexHostedLogin(deps, {
       device: boundDevice,
+      deviceWorkspaceId: cliDeviceWorkspaceId,
       heteroType,
       heterogeneousProvider,
       readSystemInfo: (clientKinds) =>
@@ -495,6 +496,7 @@ export const dispatchToCliDevice = async (
   // with its own identity (a managed cloud computer) or its owner's login (a computer the requester
   // connected themselves), so any other device gets nothing.
   let planPurchaseId: string | undefined;
+  let choseDeviceLogin = false;
   const [planCredential, credentialTicket] = authorizationError
     ? []
     : await Promise.all([
@@ -514,7 +516,8 @@ export const dispatchToCliDevice = async (
             topicModel: deps.topicModel,
           });
           // An explicit choice of the device's own login names no plan to describe or skip.
-          planPurchaseId = accountId === DEVICE_LOGIN_RUN_ACCOUNT_ID ? undefined : accountId;
+          choseDeviceLogin = accountId === DEVICE_LOGIN_RUN_ACCOUNT_ID;
+          planPurchaseId = choseDeviceLogin ? undefined : accountId;
           return resolveDeviceAgentRunCredential({
             ...scope,
             ...(accountId ? { accountId } : {}),
@@ -535,8 +538,13 @@ export const dispatchToCliDevice = async (
         ),
       ]);
 
-  // The person's own hosted login, only when no plan pays for this run.
-  const useHostedLogin = !authorizationError && !planCredential && !!hostedCodexLogin;
+  // The person's own hosted login, only when no plan pays for this run. Choosing the device's own
+  // login keeps the run on it, unless the device has none: that choice then only turned a plan down.
+  const useHostedLogin =
+    !authorizationError &&
+    !planCredential &&
+    !!hostedCodexLogin &&
+    !(choseDeviceLogin && (await hostedCodexLogin.isDeviceSignedIn()));
   const hosted = useHostedLogin
     ? await traceHeteroStage('device codex_hosted_login_issue', hostedCodexLogin.issue)
     : undefined;

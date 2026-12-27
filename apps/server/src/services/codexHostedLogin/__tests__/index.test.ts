@@ -162,6 +162,13 @@ describe('poll', () => {
   });
 });
 
+it('knows the account that holds the login, also while it is turned off', async () => {
+  holdLogin({ account: { enabled: false }, expiresAt: Date.now() + 9 * DAY });
+  expect(await service().getAccount()).toBeUndefined();
+  expect(await service().isKeptOn('acc-1')).toBe(true);
+  expect(await service().isKeptOn('acc-2')).toBe(false);
+});
+
 it('signs out here even when the provider cannot be reached', async () => {
   model.remove.mockResolvedValue([{ accessToken: 'a', refreshToken: 'refresh-1' }]);
   fetchMock.mockRejectedValue(new Error('offline'));

@@ -11,6 +11,7 @@ import {
   CodexHostedLoginExpiredError,
   CodexHostedLoginService,
 } from '@/server/services/codexHostedLogin';
+import { isCodexSignedInOnDevice } from '@/server/services/codexHostedLogin/deviceLogin';
 
 import { type AgentRunSystemInfoRead, probeAgentRunRuntimes } from '../codexDeviceRuntime';
 import type { HeteroDispatchDeps, HeteroDispatchInput } from './types';
@@ -21,6 +22,8 @@ export interface CodexHostedLoginDispatch {
   accountId: string;
   /** The connection that said it takes a hosted login; the run is pinned to it. */
   clientKinds?: DeviceClient[];
+  /** Whether the device has a Codex login of its own, for a run that explicitly chose it. */
+  isDeviceSignedIn: () => Promise<boolean>;
   /** The credential to send, or why this run cannot go out. */
   issue: () => Promise<{ credential: AgentRunCredential } | { error: string }>;
   supportsCollaborationMode: boolean;
@@ -35,7 +38,9 @@ export interface CodexHostedLoginDispatch {
 export const prepareCodexHostedLogin = async (
   deps: Pick<HeteroDispatchDeps, 'db' | 'includeShareVisitor' | 'userId'>,
   params: {
-    device?: { identitySource?: string | null } | null;
+    device?: { id: string; identitySource?: string | null } | null;
+    /** The workspace the device belongs to; absent for a personal one. */
+    deviceWorkspaceId?: string;
     heteroType: HeteroDispatchInput['heteroType'];
     heterogeneousProvider: HeteroDispatchInput['heterogeneousProvider'];
     readSystemInfo: (clientKinds: DeviceClient[]) => Promise<AgentRunSystemInfoRead>;
@@ -59,6 +64,12 @@ export const prepareCodexHostedLogin = async (
   return {
     accountId: account.id,
     clientKinds,
+    isDeviceSignedIn: () =>
+      isCodexSignedInOnDevice(
+        deps.db,
+        { userId: deps.userId, workspaceId: params.deviceWorkspaceId },
+        device.id,
+      ),
     issue: async () => {
       // Only the app-server runtime takes the login, and it cannot honor these.
       const unsupported = getCodexAppServerUnsupportedArgs(

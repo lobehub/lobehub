@@ -101,6 +101,16 @@ describe('HostedAgentLoginModel', () => {
     expect((await rows()).map((r) => r.externalAccountId)).toEqual(['ext-b']);
   });
 
+  it('keeps one login when two accounts sign in at the same time', async () => {
+    const saved = await Promise.all([
+      model.save(identity('a'), credentials('a')),
+      model.save(identity('b'), credentials('b')),
+    ]);
+
+    expect(await rows()).toHaveLength(1);
+    expect(saved.flatMap((s) => s.replaced)).toHaveLength(1);
+  });
+
   it('keeps the row and routing mode of an account a device already reported', async () => {
     const reported = await new AgentProviderAccountModel(serverDB, userId).upsertByIdentity(
       'codex',

@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 
@@ -88,6 +88,10 @@ export class HostedAgentLoginModel {
   ): Promise<{ account: SafeAccount; replaced: QuotaAccountCredentials[] }> => {
     const encrypted = await this.encrypt(credentials);
     return this.db.transaction(async (tx) => {
+      // Row locks only cover logins already here: two first sign-ins at once would both stay.
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext(${`hosted-agent-login:${this.userId}:${this.provider}`}))`,
+      );
       const replaced = await this.removeAll(tx, identity.externalAccountId);
       const now = new Date();
       const value = {

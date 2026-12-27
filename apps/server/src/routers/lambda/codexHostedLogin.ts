@@ -10,15 +10,12 @@ import { z } from 'zod';
 
 import { isDeviceAgentCoveredByPlan } from '@/business/server/deviceAgentPlanCoverage';
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
-import {
-  AgentProviderAccountLoginModel,
-  AgentProviderAccountModel,
-} from '@/database/models/agentQuota';
 import { DeviceModel } from '@/database/models/device';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { probeAgentRunRuntimes } from '@/server/services/aiAgent/pipeline/codexDeviceRuntime';
 import { CodexHostedLoginService } from '@/server/services/codexHostedLogin';
+import { isCodexSignedInOnDevice } from '@/server/services/codexHostedLogin/deviceLogin';
 import { deviceGateway } from '@/server/services/deviceGateway';
 
 /**
@@ -84,24 +81,19 @@ export const codexHostedLoginRouter = router({
         )
           return 'plan';
 
-        const [logins, accounts, probe] = await Promise.all([
-          new AgentProviderAccountLoginModel(
-            ctx.serverDB,
-            ctx.userId,
-            deviceScope.workspaceId,
-          ).listByDevice(device.id),
-          new AgentProviderAccountModel(ctx.serverDB, ctx.userId, deviceScope.workspaceId).list(),
+        const [deviceSignedIn, probe] = await Promise.all([
+          isCodexSignedInOnDevice(ctx.serverDB, deviceScope, device.id),
           probeAgentRunRuntimes((clientKinds) =>
             deviceGateway.readDeviceSystemInfo(ctx.userId, deviceId, deviceScope.workspaceId, {
               clientKinds,
             }),
           ),
         ]);
-        const codexIds = new Set(accounts.filter((a) => a.provider === 'codex').map((a) => a.id));
-        const deviceSignedIn = logins.some((login) => codexIds.has(login.accountId));
         const supported = probe.runtimes?.includes(CODEX_HOSTED_LOGIN_RUNTIME);
 
         if (account && !account.expired && supported !== false) return 'hosted';
+        // Runs there take the hosted login before the machine's own, so they need a new one.
+        if (account?.expired && supported) return 'signed-out';
         if (deviceSignedIn) return 'device';
         // No answer, or a client that cannot take the login: signing in would change nothing yet.
         if (!supported) return account && supported === false ? 'update-required' : 'unknown';

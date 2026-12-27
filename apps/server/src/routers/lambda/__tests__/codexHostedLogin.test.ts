@@ -85,6 +85,12 @@ describe('codexHostedLogin.status on a device', () => {
     expect(await status()).toBe('hosted');
     mocks.getAccount.mockResolvedValue({ ...account, expired: true });
     expect(await status()).toBe('signed-out');
+
+    // A run would still take the hosted login first, unless the client cannot.
+    mocks.listByDevice.mockResolvedValue([{ accountId: 'codex-row' }]);
+    expect(await status()).toBe('signed-out');
+    runtimes('codex-app-server-v1');
+    expect(await status()).toBe('device');
   });
 
   it('asks for an update only when a login is there that the client cannot take', async () => {

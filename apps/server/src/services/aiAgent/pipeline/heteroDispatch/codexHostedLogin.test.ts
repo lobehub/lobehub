@@ -22,7 +22,7 @@ vi.mock('@/server/services/codexHostedLogin', () => {
 const { CodexHostedLoginExpiredError } = await import('@/server/services/codexHostedLogin');
 
 const readSystemInfo = vi.fn();
-const cloudDevice = { identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE };
+const cloudDevice = { id: 'row-1', identitySource: MANAGED_CLOUD_DEVICE_IDENTITY_SOURCE };
 const secret = { accountId: 'a', expiresAt: 'x', token: 't', type: 'chatgpt-auth-tokens' };
 
 const prepare = (
@@ -60,7 +60,7 @@ describe('prepareCodexHostedLogin', () => {
   it.each([
     ['another agent', { heteroType: 'claude-code' }, {}],
     ['API auth', { heterogeneousProvider: { authMode: 'api', type: 'codex' } }, {}],
-    ["the person's own computer", { device: { identitySource: 'machine-id' } }, {}],
+    ["the person's own computer", { device: { id: 'row-2', identitySource: 'machine-id' } }, {}],
     ['an unknown device', { device: undefined }, {}],
     ['a share visitor', {}, { includeShareVisitor: true }],
   ])('stays out of a run of %s', async (_name, params, deps) => {
