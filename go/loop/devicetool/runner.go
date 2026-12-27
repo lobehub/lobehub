@@ -161,6 +161,10 @@ func (c *call) ours() bool {
 	switch {
 	case c.device.Get("hosted") == true:
 		return false
+	case !c.mcp() && c.manifest.Get("type") != "builtin":
+		// A connector can have the name of a built-in tool. Its server gets the
+		// call, whose approval followed the rules of the connector.
+		return false
 	case !c.device.Has("sandbox") || !c.device.Has("binding"):
 		// The host did not say what it asks of the device. Do not guess: the
 		// owner may want a sandbox.

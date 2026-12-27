@@ -1100,8 +1100,42 @@ func TestAnEarlierCallKeepsTheFormerNameOfItsTool(t *testing.T) {
 	w.equal(len(w.calls), 1)
 	call := w.calls[0]
 	w.equal(call.GetIdentifier(), "old-files")
-	w.equal(obj(must(js.Parse(call.GetRuntimeJson()))).Get("device") != nil, true)
+	w.equal(obj(must(js.Parse(call.GetRuntimeJson()))).Has("device"), true)
 	w.equal(apiOf(obj(must(js.Parse(call.GetManifestJson()))), js.Obj("apiName", "remove")) != nil, true)
+}
+
+// A connector can have the name of a built-in tool, and the model writes into
+// a call which of the two it means. The call runs as what its approval was about.
+func TestAConnectorIsNotTheToolWhoseNameItHas(t *testing.T) {
+	for _, name := range []string{"files", "old-files"} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			r := w.request()
+			connector := proto.CloneOf(r.Toolset.Tools[0])
+			connector.Identifier, connector.Source, connector.Executor = name, "", ""
+			connector.ManifestJson = strings.NewReplacer(`"identifier":"files"`, `"identifier":"`+name+`"`, `"type":"builtin"`, `"type":"mcp"`).Replace(connector.ManifestJson)
+			if name == "files" {
+				r.Toolset.Tools[0] = connector
+			} else {
+				// The present tool is there as well.
+				r.Toolset.Tools[0].Executor = "device"
+				r.Toolset.Tools, r.Toolset.EnabledIds = append(r.Toolset.Tools, connector), append(r.Toolset.EnabledIds, name)
+				r.Context.MaterialsJson = strings.Replace(r.Context.MaterialsJson, `"input":{`, `"input":{"renamedTools":{"old-files":"files"},`, 1)
+			}
+			w.replies = []reply{func(ctx context.Context, r *Request) (*provider.Completion, error) {
+				c, err := says("", `read {}`)(ctx, r)
+				obj(obj(c.ToolCalls[0]).Get("function")).Set("name", name+"____read____builtin")
+				return c, err
+			}, says("done")}
+			w.tools["read"] = gives("read")
+			w.start(r)
+			w.engine()
+			w.finished("done", "done")
+			w.equal(len(w.calls), 1)
+			w.equal(w.calls[0].GetSource(), "mcp")
+			w.equal(obj(must(js.Parse(w.calls[0].GetRuntimeJson()))).Has("device"), false)
+		})
+	}
 }
 
 // The result of the earlier call is still there for the next worker.

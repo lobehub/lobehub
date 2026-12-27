@@ -148,7 +148,7 @@ func runCall(t *testing.T, in *js.Object) any {
 	var last *loopv1.ExecuteToolEvent
 	err := r.ExecuteTool(t.Context(), &loopv1.ExecuteToolRequest{
 		TurnId: "op1", DispatchId: "d-1", Scope: scope, Identifier: js.AsString(in.Get("identifier")), ApiName: js.AsString(in.Get("api")), Source: source,
-		ArgumentsJson: js.AsString(in.Get("arguments")), ManifestJson: string(js.Stringify(in.Get("manifest"))), RuntimeJson: string(js.Stringify(runtime)),
+		ArgumentsJson: js.AsString(in.Get("arguments")), ManifestJson: string(js.Stringify(js.Obj("type", "builtin").Assign(js.AsObject(in.Get("manifest"))))), RuntimeJson: string(js.Stringify(runtime)),
 		DeadlineMs: time.Now().Add(time.Minute).UnixMilli(),
 	}, func(event *loopv1.ExecuteToolEvent) error { last = event; return nil })
 	if err != nil {

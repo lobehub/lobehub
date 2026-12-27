@@ -1,5 +1,6 @@
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { type AgentState, resolveRunRootAgentId } from '@lobechat/agent-runtime';
+import type { LobeToolManifest } from '@lobechat/context-engine';
 import type { ApprovalSchema, CompressionSchema, DeviceSchema } from '@lobechat/proto/loop/input';
 import { type Plan, PlanSchema } from '@lobechat/proto/loop/signal';
 import {
@@ -133,15 +134,18 @@ export function deviceOf(state: AgentState): MessageInitShape<typeof DeviceSchem
 
 /**
  * The engine calls the device itself for these. It hands a call back when only
- * this server can make it. The one that picks a device runs here.
+ * this server can make it. The one that picks a device runs here. A connector
+ * can have the name of a built-in tool, and runs on its own server.
  */
-const runsOnDevice = (id: string) =>
-  isDeviceToolIdentifier(id) && !REMOTE_DEVICE_TOOL_IDENTIFIERS.has(id);
+const runsOnDevice = (id: string, manifest?: LobeToolManifest) =>
+  isDeviceToolIdentifier(id) &&
+  !REMOTE_DEVICE_TOOL_IDENTIFIERS.has(id) &&
+  manifest?.type === 'builtin';
 
 export function toolOf(state: AgentState, id: string) {
   const { executorMap, manifestMap, sourceMap } = state.operationToolSet!;
   return {
-    executor: executorMap?.[id] ?? (runsOnDevice(id) ? 'device' : ''),
+    executor: executorMap?.[id] ?? (runsOnDevice(id, manifestMap[id]) ? 'device' : ''),
     identifier: id,
     manifestJson: inlineManifest(withoutConnection(manifestMap[id])),
     source: sourceMap?.[id] ?? '',

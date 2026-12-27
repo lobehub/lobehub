@@ -183,7 +183,7 @@ func request(identifier, api, arguments string, facts ...any) *loopv1.ExecuteToo
 	return &loopv1.ExecuteToolRequest{
 		TurnId: "op1", DispatchId: "call-1", ToolCallId: "toolu_1", Identifier: identifier, ApiName: api, ArgumentsJson: arguments, Source: "builtin",
 		Scope: &loopv1.TurnScope{UserId: "alice", AgentId: "agt", TopicId: "tpc"}, DeadlineMs: time.Now().Add(20 * time.Second).UnixMilli(),
-		RuntimeJson: string(js.Stringify(js.Obj("device", own, "step", js.Obj()))),
+		RuntimeJson: string(js.Stringify(js.Obj("device", own, "step", js.Obj()))), ManifestJson: `{"type":"builtin"}`,
 	}
 }
 
@@ -1003,6 +1003,10 @@ func TestHostCalls(t *testing.T) {
 	unbound.RuntimeJson = `{"device":{"id":"laptop","sandbox":false}}`
 	waiting := request(localSystem, "runCommand", `{"command":"ls"}`)
 	waiting.Continuation = []byte("sealed by the host")
+	// The approval of these followed the rules of the connector.
+	posing, claiming := request(localSystem, "runCommand", `{"command":"ls"}`), request(browser, "click", `{}`)
+	posing.ManifestJson, posing.Source = `{"identifier":"lobe-local-system","type":"mcp"}`, "mcp"
+	claiming.ManifestJson = `{"identifier":"lobe-local-system","type":"mcp"}`
 	for name, one := range map[string]*loopv1.ExecuteToolRequest{
 		"credential":              request(localSystem, "runCommand", `{"command":"deploy","credentialKey":"aws"}`),
 		"skill":                   request("lobe-skills", "execScript", `{}`),
@@ -1012,6 +1016,8 @@ func TestHostCalls(t *testing.T) {
 		"nobody knows of sandbox": unsaid,
 		"nobody knows the start":  unbound,
 		"the host waits for it":   waiting,
+		"connector named like it": posing,
+		"and called like it":      claiming,
 	} {
 		t.Run(name, func(t *testing.T) {
 			w.away(t, one)
