@@ -187,7 +187,7 @@ const transformOpenAIStream = (
     let item = chunk.choices[0];
 
     // A refusal arrives in its own field. Treat it as content so every path below shows it;
-    // skip it when content is present, because some proxies mirror the refusal there.
+    // skip it when content is present, so a provider that mirrors the refusal shows it once.
     if (item?.delta?.refusal && !item.delta.content) {
       item = { ...item, delta: { ...item.delta, content: item.delta.refusal } };
     }
