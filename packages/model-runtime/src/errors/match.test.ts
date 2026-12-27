@@ -395,12 +395,17 @@ describe('matchErrorPattern — second residue convergence round', () => {
     ],
     [
       '400 .messages[58].content[1]: Failed to download image from https://files.example.com/f/file_1',
-      AgentRuntimeErrorType.RemoteMediaDownloadTimeout,
+      AgentRuntimeErrorType.RemoteMediaDownloadFailed,
     ],
     [
       '400 Изображение должно быть передано безопасным HTTPS URL или небольшим data:image payload.',
-      AgentRuntimeErrorType.RemoteMediaDownloadTimeout,
+      AgentRuntimeErrorType.RemoteMediaDownloadFailed,
     ],
+    [
+      '400 Remote image URLs are not supported. Send images inline as base64 data: URLs',
+      AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    ],
+    ['400 Failed to download multimodal content', AgentRuntimeErrorType.RemoteMediaDownloadFailed],
     [
       'Exceeded maximum number of images (50) allowed in the request.',
       AgentRuntimeErrorType.ExceededImageLimit,
@@ -519,15 +524,15 @@ describe('matchErrorPattern — gateway user/upstream residues by category', () 
         ['Request body too large for deepseek-r1 model', AgentRuntimeErrorType.RequestBodyTooLarge],
         [
           'error getting file type: failed to download file from https://example.com/a.png',
-          AgentRuntimeErrorType.InvalidRequestFormat,
+          AgentRuntimeErrorType.RemoteMediaDownloadFailed,
         ],
         [
           'error getting file type: failed to download file, status code: 404',
-          AgentRuntimeErrorType.InvalidRequestFormat,
+          AgentRuntimeErrorType.RemoteMediaDownloadFailed,
         ],
         [
           'Unable to download the file. Please verify the URL and try again.',
-          AgentRuntimeErrorType.InvalidRequestFormat,
+          AgentRuntimeErrorType.RemoteMediaDownloadFailed,
         ],
         [
           'The request is invalid for this endpoint. Check your model name, messages, tools, and parameters.',

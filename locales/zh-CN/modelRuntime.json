@@ -54,6 +54,7 @@
   "ProviderStreamInterrupted": "模型服务商在回复完成前断开了连接，通常是临时问题，请重试。",
   "QuotaLimitReached": "抱歉，此密钥的令牌使用量或请求次数已达到配额限制。请增加密钥配额或稍后重试。",
   "RateLimitExceeded": "抱歉，此密钥的令牌使用量或请求次数已达到速率限制。请稍后重试或增加密钥配额。",
+  "RemoteMediaDownloadFailed": "提供商无法通过链接获取附加的图片或文件。请重新上传，或移除后重试。",
   "RemoteMediaDownloadTimeout": "提供商下载附加的图片或文件时超时。请重试。",
   "RequestBodyTooLarge": "这次请求超过模型提供商允许的大小。请压缩对话或减少附加内容后重试。",
   "StateStorePersistError": "对话状态存储的临时问题中断了此操作。请重试；如果问题仍然存在，请联系支持。",

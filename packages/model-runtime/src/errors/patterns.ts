@@ -734,15 +734,56 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
     }),
     note: 'OpenAI-compatible remote media fetch timed out before inference.',
   },
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // RemoteMediaDownloadFailed — the provider cannot fetch the URL, or takes no
+  // URL at all. The same URL fails again; inlining the media is what helps.
+  // ─────────────────────────────────────────────────────────────────────────
   {
-    code: AgentRuntimeErrorType.RemoteMediaDownloadTimeout,
-    match: sub('Failed to download image from http', { caseInsensitive: true }),
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: sub('Failed to download image from', { caseInsensitive: true }),
     note: 'DeepSeek: ".messages[N].content[M]: Failed to download image from <url>".',
   },
   {
-    code: AgentRuntimeErrorType.RemoteMediaDownloadTimeout,
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
     match: { kind: 'regex', value: /HTTPS URL\b.*\bdata:image\b/i },
     note: 'Relays that refuse the image URL and ask for a safe HTTPS URL or a small data:image payload.',
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: sub('Remote image URLs are not supported'),
+    note: 'refuseless / moha: images must be sent inline.',
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: sub('image URLs are not currently supported'),
+    note: 'Ollama cloud requires base64',
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: sub('unsupported image_url scheme'),
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: sub('Не удалось безопасно загрузить изображение'),
+    note: 'Russian relay: could not safely load the image',
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: sub('Failed to download multimodal content'),
+    note: 'Qwen',
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: { kind: 'regex', value: /failed to download file\b/i },
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: sub('failed to download or process media content', { caseInsensitive: true }),
+  },
+  {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    match: sub('Unable to download the file. Please verify the URL and try again.'),
   },
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -1305,11 +1346,6 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
   { code: AgentRuntimeErrorType.InvalidRequestFormat, match: sub('未正常接收到prompt参数') },
   {
     code: AgentRuntimeErrorType.InvalidRequestFormat,
-    match: sub('image URLs are not currently supported'),
-    note: 'Ollama cloud requires base64',
-  },
-  {
-    code: AgentRuntimeErrorType.InvalidRequestFormat,
     match: sub('Expecting property name enclosed in double quotes'),
   },
   { code: AgentRuntimeErrorType.InvalidRequestFormat, match: sub('Expecting value:') },
@@ -1438,18 +1474,6 @@ export const ERROR_PATTERNS: ErrorPattern[] = [
     code: AgentRuntimeErrorType.InvalidRequestFormat,
     match: sub('function_declarations'),
     note: 'custom gemini proxies mangle tool schema; lobehub-native schema bug fixed in #14740',
-  },
-  {
-    code: AgentRuntimeErrorType.InvalidRequestFormat,
-    match: sub('error getting file type: failed to download file'),
-  },
-  {
-    code: AgentRuntimeErrorType.InvalidRequestFormat,
-    match: sub('failed to download or process media content', { caseInsensitive: true }),
-  },
-  {
-    code: AgentRuntimeErrorType.InvalidRequestFormat,
-    match: sub('Unable to download the file. Please verify the URL and try again.'),
   },
   {
     code: AgentRuntimeErrorType.InvalidRequestFormat,

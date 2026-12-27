@@ -105,14 +105,14 @@ describe('refineErrorCode', () => {
   });
 
   describe('message-pattern pass', () => {
-    it('classifies media download failures as InvalidRequestFormat', () => {
+    it('classifies media download failures as RemoteMediaDownloadFailed', () => {
       expect(
         refineErrorCode({
           errorType: AgentRuntimeErrorType.ProviderBizError,
           httpStatus: 400,
           message: 'failed to download or process media content',
         }),
-      ).toBe(AgentRuntimeErrorType.InvalidRequestFormat);
+      ).toBe(AgentRuntimeErrorType.RemoteMediaDownloadFailed);
     });
 
     it('reclassifies a rate-limit message into RateLimitExceeded', () => {

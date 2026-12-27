@@ -360,10 +360,10 @@ export const ERROR_CODE_SPECS: SpecMap = {
     severity: 'warning',
     attribution: 'system',
     httpStatus: 500,
-    retryable: false,
+    retryable: true,
     routeFallback: true,
     countAsFailure: false,
-    description: 'Provider could not download a remote image or file URL.',
+    description: 'Provider timed out while downloading a remote image or file URL.',
   },
   [AgentRuntimeErrorType.ClientLlmExecutorLost]: {
     code: AgentRuntimeErrorType.ClientLlmExecutorLost,
@@ -403,6 +403,18 @@ export const ERROR_CODE_SPECS: SpecMap = {
     countAsFailure: false,
     description:
       'Provider closed the stream before sending a terminal event (stop / usage / error).',
+  },
+  [AgentRuntimeErrorType.RemoteMediaDownloadFailed]: {
+    code: AgentRuntimeErrorType.RemoteMediaDownloadFailed,
+    numericId: 6010,
+    category: 'network',
+    severity: 'warning',
+    attribution: 'system',
+    httpStatus: 500,
+    retryable: false,
+    routeFallback: true,
+    countAsFailure: false,
+    description: 'Provider could not fetch a remote image or file URL, or accepts none.',
   },
   // —— Cloud-only ——
 
