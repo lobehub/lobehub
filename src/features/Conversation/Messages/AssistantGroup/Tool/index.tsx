@@ -134,9 +134,10 @@ const Tool = memo<GroupToolProps>(({ assistantMessageId, disableEditing, id }) =
 
   if (!tool) return null;
 
-  // A private skill has nothing to open: its result is a placeholder, and the title already
-  // says which skill was activated.
-  const isPrivateSkill = result?.state?.contentPrivate === true;
+  // The user may not open a private skill; the title already says which one was activated.
+  const isPrivateSkill =
+    result?.state?.contentPrivate === true ||
+    result?.state?.activatedSkills?.some((skill: any) => skill?.contentPrivate);
   const isToolDetailExpand =
     !isPrivateSkill && (forceShowStreamingRender || showToolRender || showDebug);
   // Once the call is done, its result has its own way into the panel.

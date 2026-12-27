@@ -251,9 +251,7 @@ export const buildOperationSkillSet = async (
       ...getAgentScopedBuiltinSkills(agentConfig.slug),
       ...(await businessSkillsPromise),
     ].map((s) => ({
-      // A private skill is never injected from here: the set is persisted with the run and
-      // the message. It loads through `activateSkill`, like an unselected one.
-      content: injectedSkillIds.has(s.identifier) && !s.contentPrivate ? s.content : undefined,
+      content: injectedSkillIds.has(s.identifier) ? s.content : undefined,
       description: s.description,
       identifier: s.identifier,
       name: s.name,

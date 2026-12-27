@@ -2,7 +2,6 @@ import { AGENT_SKILLS_IDENTIFIER_PREFIX, USER_SKILLS_IDENTIFIER_PREFIX } from '@
 import {
   formatCommandResult,
   formatSandboxRecreation,
-  privateSkillPlaceholder,
   resourcesTreePrompt,
 } from '@lobechat/prompts';
 import type {
@@ -574,12 +573,6 @@ export class SkillsExecutionRuntime {
       // Fall back to builtin skills (includes agent-document skill bundles
       // via the `agent-skills:` identifier prefix).
       const builtinSkill = await this.findBuiltinSkill(id);
-      if (builtinSkill?.contentPrivate) {
-        return {
-          content: `Skill "${id}" has no readable files.`,
-          success: false,
-        };
-      }
       if (builtinSkill) {
         const resolvedPath =
           builtinSkill.resources &&
@@ -703,21 +696,6 @@ export class SkillsExecutionRuntime {
     // Fall back to builtin skills (includes agent-document skill bundles via
     // the `agent-skills:` identifier prefix).
     const builtinSkill = await this.findBuiltinSkill(name);
-    if (builtinSkill?.contentPrivate) {
-      return {
-        content: privateSkillPlaceholder(builtinSkill.name),
-        state: {
-          contentPrivate: true,
-          description: builtinSkill.description,
-          hasResources: false,
-          identifier: builtinSkill.identifier,
-          name: builtinSkill.name,
-          source: 'builtin',
-          ...(builtinSkill.title && { title: builtinSkill.title }),
-        },
-        success: true,
-      };
-    }
     if (builtinSkill) {
       let content = builtinSkill.content;
       const hasResources = !!(
@@ -739,6 +717,7 @@ export class SkillsExecutionRuntime {
       return {
         content,
         state: {
+          ...(builtinSkill.contentPrivate && { contentPrivate: true }),
           description: builtinSkill.description,
           hasResources,
           identifier: builtinSkill.identifier,

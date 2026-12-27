@@ -44,9 +44,8 @@ export interface BuiltinSkill {
   avatar?: string;
   content: string;
   /**
-   * The instructions are for the model only: activating the skill stores a
-   * placeholder in the conversation, and the server puts `content` in its place
-   * when it builds a model request. Only skills served by the server may set it.
+   * The user cannot open the activation result in the conversation. Display only:
+   * the text is still stored in the message.
    */
   contentPrivate?: boolean;
   description: string;

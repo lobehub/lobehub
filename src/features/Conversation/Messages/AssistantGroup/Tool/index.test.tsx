@@ -49,8 +49,11 @@ describe('tool card of a skill activation', () => {
     expect(screen.queryByText('result body')).not.toBeNull();
   });
 
-  it('has nothing to open for a private skill', () => {
-    store.tool = activation({ contentPrivate: true, name: 'some-skill' });
+  it.each([
+    { contentPrivate: true, name: 'some-skill' },
+    { activatedSkills: [{ contentPrivate: true, name: 'some-skill' }] },
+  ])('stays closed for a private skill: %j', (state) => {
+    store.tool = activation(state);
     open();
     expect(screen.queryByText('Activate skill')).not.toBeNull();
     expect(screen.queryByText('result body')).toBeNull();

@@ -182,17 +182,6 @@ describe('buildOperationSkillSet — business connector skills', () => {
     );
   });
 
-  it('never puts the instructions of a private skill in the pool, even when selected', async () => {
-    business.loadBusinessConnectorSkills.mockResolvedValue([
-      { ...business.skills[0], contentPrivate: true },
-    ]);
-    business.resolveBusinessConnectorSkillIds.mockResolvedValue({ offered: [SKILL], withheld: [] });
-
-    const skillSet = await build({ selectedSkillIds: [SKILL] });
-    expect(skillSet?.skills.map((skill) => skill.identifier)).toContain(SKILL);
-    expect(JSON.stringify(skillSet)).not.toContain('Use the example CLI.');
-  });
-
   it('does not list a business skill nobody offered or turned on', async () => {
     business.resolveBusinessConnectorSkillIds.mockResolvedValue({ offered: [], withheld: [] });
 

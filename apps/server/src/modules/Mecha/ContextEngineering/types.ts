@@ -12,7 +12,6 @@ import type {
   FileContent,
   GroupAgentBuilderContext,
   KnowledgeBaseInfo,
-  LoadPrivateSkillContents,
   LobeToolManifest,
   PlanTodoConfig,
   ProjectInstructionFile,
@@ -102,8 +101,6 @@ export interface ServerMessagesEngineParams {
   agentDocuments?: AgentContextDocument[];
   /** Agent-document change notes keyed by the user message each belongs to */
   agentDocumentChanges?: AgentDocumentChangesByMessage;
-  /** Reads the instructions of private skills the conversation activated */
-  loadPrivateSkillContents?: LoadPrivateSkillContents;
   /** Documents deleted or disabled since earlier turns read them, per reading agent */
   revokedDocumentReads?: RevokedDocumentReads[];
   /** Immutable expertise captured when the operation started. */

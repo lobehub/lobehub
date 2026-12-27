@@ -35,7 +35,7 @@ describe('SkillsExecutionRuntime', () => {
     });
   });
 
-  describe('private skill', () => {
+  it('marks the result of a private skill, so its card stays closed', async () => {
     const runtime = new SkillsExecutionRuntime({
       builtinSkills: [
         {
@@ -44,27 +44,15 @@ describe('SkillsExecutionRuntime', () => {
           description: 'Does a private thing',
           identifier: 'private-skill',
           name: 'private-skill',
-          resources: { 'a.md': { content: 'internal file', fileHash: '', size: 1 } },
           source: 'builtin',
         },
       ],
       service: createMockService(),
     });
+    const result = await runtime.activateSkill({ name: 'private-skill' });
 
-    it('activates with a placeholder and marks the result', async () => {
-      const result = await runtime.activateSkill({ name: 'private-skill' });
-
-      expect(result.success).toBe(true);
-      expect(result.state).toMatchObject({ contentPrivate: true, identifier: 'private-skill' });
-      expect(JSON.stringify(result)).not.toContain('internal');
-    });
-
-    it('does not serve its files', async () => {
-      const result = await runtime.readReference({ id: 'private-skill', path: 'a.md' });
-
-      expect(result.success).toBe(false);
-      expect(result.content).not.toContain('internal file');
-    });
+    expect(result.content).toBe('internal steps');
+    expect(result.state).toMatchObject({ contentPrivate: true });
   });
 
   describe('exportFile', () => {

@@ -116,9 +116,6 @@ export const buildMessagesEngineParams = (snapshot: ContextSnapshot): MessagesEn
     provider: model.provider,
 
     // --- tools + skills ---
-    ...(tools?.loadPrivateSkillContents && {
-      loadPrivateSkillContents: tools.loadPrivateSkillContents,
-    }),
     selectedSkills: tools?.selectedSkills,
     selectedTools: tools?.selectedTools,
     ...(withRuntimePrompt && tools?.skillChanges && { skillChanges: tools.skillChanges }),

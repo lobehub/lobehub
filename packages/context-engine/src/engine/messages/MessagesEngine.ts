@@ -23,7 +23,6 @@ import {
   MessageContentProcessor,
   PlaceholderMessageFilterProcessor,
   PlaceholderVariablesProcessor,
-  PrivateSkillContentProcessor,
   ReactionFeedbackProcessor,
   RevokedDocumentResultFilter,
   StaleToolResultTrimProcessor,
@@ -235,7 +234,6 @@ export class MessagesEngine {
       skillChanges,
       sandboxChanges,
       revokedDocumentReads,
-      loadPrivateSkillContents,
       planTodo,
       userMemory,
       initialContext,
@@ -651,9 +649,6 @@ export class MessagesEngine {
       // rows there) and BEFORE the group role transforms below, which fold
       // other members' results into user text and drop `plugin`.
       new RevokedDocumentResultFilter({ revokedDocumentReads }),
-      // Private skills: the conversation holds a placeholder, the model gets the
-      // instructions. Same position constraints as the filter above.
-      new PrivateSkillContentProcessor({ load: loadPrivateSkillContents }),
       // Supervisor role restore
       new SupervisorRoleRestoreProcessor(),
       // Compressed group role transform

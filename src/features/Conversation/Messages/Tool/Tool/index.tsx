@@ -75,8 +75,10 @@ const Tool = memo<InspectorProps>(
     if (loading && !toolMessage) return null;
 
     const hasCustomRender = !!getBuiltinRender(identifier, apiName);
-    // A private skill has nothing to open: its result is only a placeholder.
-    const isPrivateSkill = result?.state?.contentPrivate === true;
+    // The user may not open a private skill.
+    const isPrivateSkill =
+      result?.state?.contentPrivate === true ||
+      result?.state?.activatedSkills?.some((skill: any) => skill?.contentPrivate);
 
     return (
       <Accordion
