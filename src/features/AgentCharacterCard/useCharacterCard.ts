@@ -97,19 +97,22 @@ export const useCharacterCard = () => {
     }
 
     // No sheet: it failed or was cancelled.
-    if (!sheet || resolveAgentBackground(meta.backgroundColor)) return;
+    if (!sheet) return;
+    // Drawing the sheet takes a minute, and a cover may have been uploaded in the meantime.
+    const current = agentSelectors.getAgentMetaById(agentId)(useAgentStore.getState());
+    if (resolveAgentBackground(current.backgroundColor)) return;
     try {
       await generateArtwork({
-        backgroundIdentity: resolveArtworkReferenceSource(meta.backgroundColor, appOrigin).text,
-        description: meta.description,
+        backgroundIdentity: resolveArtworkReferenceSource(current.backgroundColor, appOrigin).text,
+        description: current.description,
         id: agentId,
         kind: 'background',
-        name: meta.name,
+        name: current.name,
         // The cover belongs to the character that was just drawn.
         referenceImageUrl: referenceImageUrl ?? sheet,
         style,
         systemRole,
-        title: meta.title,
+        title: current.title,
       });
     } catch {
       // The cover shows the failure itself, with a way to try again.

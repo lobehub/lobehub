@@ -145,10 +145,11 @@ describe('buildAgentArtworkPrompt', () => {
   });
 
   it('paints an empty place on covers, whatever the style asks of a character', () => {
-    for (const style of AGENT_ARTWORK_STYLES) {
+    for (const style of [...AGENT_ARTWORK_STYLES, ...AGENT_AVATAR_STYLES]) {
       const prompt = buildAgentArtworkPrompt({ id: 'agent-1', kind: 'background', style });
 
       expect(prompt).toContain('The place is empty: no people');
+      expect(prompt).not.toMatch(/portrait|doll|oversized head|simplified fac|eyes/);
       expect(prompt).not.toContain('character archetype');
       expect(prompt).not.toContain('solid-color background');
     }

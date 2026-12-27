@@ -1,6 +1,11 @@
 import { escapeXmlAttr, escapeXmlContent } from '../search/xmlEscape';
 import type { AgentAvatarStyle } from './avatarStyles';
-import { AVATAR_STYLE_DIRECTIONS, isAgentAvatarStyle, keyColorOf } from './avatarStyles';
+import {
+  AVATAR_STYLE_COVER_DIRECTIONS,
+  AVATAR_STYLE_DIRECTIONS,
+  isAgentAvatarStyle,
+  keyColorOf,
+} from './avatarStyles';
 
 export {
   AGENT_AVATAR_STYLES,
@@ -69,7 +74,7 @@ const CUT_OUT_STYLE_OVERRIDES: Record<SharedArtworkStyle, string> = {
  * no person portrait" frame. Cover generation swaps in these style-only
  * variants where the avatar wording would fight the cover composition.
  */
-const BACKGROUND_STYLE_OVERRIDES: Partial<Record<AgentArtworkStyle, string>> = {
+const BACKGROUND_STYLE_DIRECTIONS: Record<SharedArtworkStyle, string> = {
   anime:
     'Render it as a hand-painted background plate from a premium Japanese anime film: luminous sky, layered depth, soft light, and rich painted detail.',
   lineArt:
@@ -112,6 +117,11 @@ export const pickCoverPlace = (): string =>
  */
 const buildCoverCompositionDirection = (place?: string): string =>
   `${place ? `Paint this place: ${place}.` : 'Paint one place that fits this agent, with depth, light and weather.'} It is shown as a banner six times as wide as it is tall, cut from the middle of this canvas: keep what is worth seeing in the middle third of the height, spread across the whole width, and let the top and bottom be more of the same scenery. Keep the lower left calm. It is scenery only, seen from a distance: nothing stands close to the viewer, no desk, furniture, computer, papers or tools. The place is empty: no people, faces, figures or silhouettes of anyone, near or far. No words, letters, logo, frame or border.`;
+
+const coverStyleDirectionOf = (style: AgentArtworkStyle): string =>
+  isAgentAvatarStyle(style)
+    ? `Render it as ${AVATAR_STYLE_COVER_DIRECTIONS[style]}. The medium fills the whole canvas, edge to edge.`
+    : BACKGROUND_STYLE_DIRECTIONS[style];
 
 /** A character style in words, without the backdrop clause each preset ends with. */
 export const characterStyleDirectionOf = (style: AgentArtworkStyle): string =>
@@ -325,9 +335,7 @@ export const buildAgentArtworkPrompt = (input: AgentArtworkPromptInput): string 
   const style = input.style ?? DEFAULT_AGENT_ARTWORK_STYLE;
   const composition = input.composition ?? 'avatar';
   const styleDirection =
-    input.kind === 'background'
-      ? (BACKGROUND_STYLE_OVERRIDES[style] ?? styleDirectionOf(style))
-      : characterStyleDirectionOf(style);
+    input.kind === 'background' ? coverStyleDirectionOf(style) : characterStyleDirectionOf(style);
 
   const styleReferenceCount = countStyleReferences(input.styleReferenceImageUrls);
   const styleReferenceDirection = buildStyleReferenceDirection(

@@ -61,6 +61,18 @@ describe('useCharacterCard', () => {
     expect(generateAgentArtwork).not.toHaveBeenCalled();
   });
 
+  it('keeps a cover that was uploaded while the sheet was being drawn', async () => {
+    generateAgentCharacterCard.mockImplementation(async () => {
+      useAgentStore.setState({
+        agentMap: { 'agent-a': { backgroundColor: 'https://example.com/uploaded.png' } },
+      });
+      return SHEET;
+    });
+    await generateWith({ name: 'Coco' });
+
+    expect(generateAgentArtwork).not.toHaveBeenCalled();
+  });
+
   it('draws no cover when the sheet was cancelled or failed', async () => {
     generateAgentCharacterCard.mockResolvedValueOnce(undefined);
     await generateWith({});

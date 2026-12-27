@@ -307,6 +307,12 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
             ref: { kind: 'agent', type: 'avatar' },
           });
           if (!result?.url) throw new Error('Upload returned no URL');
+          // A cover that began generating during the upload would replace the user's own picture.
+          const running = agentArtworkSelectors.generationByAgentId(agentId)(
+            useAgentStore.getState(),
+          );
+          if (running?.kind === 'background')
+            void cancelAgentArtworkGeneration(agentId).catch(console.error);
           onBackgroundChange(result.url);
         } catch (error) {
           console.error('Failed to upload agent artwork:', error);
@@ -315,7 +321,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
           setBackgroundUploading(false);
         }
       },
-      [canEdit, onBackgroundChange, t, uploadWithProgress],
+      [agentId, canEdit, cancelAgentArtworkGeneration, onBackgroundChange, t, uploadWithProgress],
     );
 
     const generateArtwork = useCallback(
