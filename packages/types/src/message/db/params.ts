@@ -32,6 +32,16 @@ export interface QueryMessageParams {
    */
   before?: { createdAt: Date; id: string };
   current?: number;
+  /**
+   * Return the original members of a compression group whose summary is still
+   * being generated instead of the pending group node. A pending group only
+   * carries the `...` placeholder until compression finalizes it; sending that
+   * placeholder as history makes a run started mid-compression lose the
+   * conversation it compressed. Model-facing history reads set this; UI reads
+   * leave it off so they keep rendering the in-progress group. Finalized
+   * groups are still returned only as their summary.
+   */
+  expandPendingCompressionGroups?: boolean;
   groupId?: string | null;
   /** Same opt-in as `includeFileWorks`, for `artboard` work summaries. */
   includeArtboardWorks?: boolean;
