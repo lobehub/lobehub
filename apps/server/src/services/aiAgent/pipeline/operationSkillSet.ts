@@ -55,8 +55,6 @@ export interface OperationSkillSetInput {
    * business connector skill decision ({@link resolveConnectorSkillIds}).
    */
   cloudSandboxAvailable?: boolean;
-  /** The run can activate Computer Use on a connected computer. */
-  computerUseAvailable?: boolean;
   /** Tri-state disabled plugin identifiers — excluded from the skill pool. */
   disabledPluginIds: string[];
   executionPlan: ToolDiscoveryResult['executionPlan'];
@@ -127,9 +125,7 @@ export const resolveConnectorSkillIds = async (
     agentId?: string;
     /** The running platform agent's `skills`; empty for any other agent. */
     agentSkillIds: string[];
-    agentSlug?: string;
     cloudSandboxAvailable: boolean;
-    computerUseAvailable?: boolean;
     isConnectorEnabled: (identifier: string) => boolean;
     isShareRun: boolean;
     skillActivateMode?: 'auto' | 'manual';
@@ -169,7 +165,6 @@ export const buildOperationSkillSet = async (
     agentPlugins,
     autoSkillIds,
     cloudSandboxAvailable,
-    computerUseAvailable,
     disabledPluginIds,
     executionPlan,
     prompt,
@@ -191,9 +186,7 @@ export const buildOperationSkillSet = async (
       resolveConnectorSkillIds(deps, skills, {
         agentId: resolvedAgentId,
         agentSkillIds,
-        agentSlug: agentConfig.slug ?? undefined,
         cloudSandboxAvailable: cloudSandboxAvailable ?? false,
-        computerUseAvailable: computerUseAvailable ?? false,
         // The agent's connector switch, read the way the Tools page writes it.
         isConnectorEnabled: (identifier) =>
           getConnectorMode(agentConfig.plugins, identifier, agentConfig.chatConfig) === 'auto',

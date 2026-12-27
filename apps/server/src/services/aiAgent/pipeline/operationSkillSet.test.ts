@@ -200,17 +200,14 @@ describe('buildOperationSkillSet — business connector skills', () => {
     business.resolveBusinessConnectorSkillIds.mockResolvedValue({ offered: [], withheld: [] });
 
     await build({
-      agentConfig: { chatConfig: { skillActivateMode: 'manual' }, plugins: [], slug: 'inbox' },
+      agentConfig: { chatConfig: { skillActivateMode: 'manual' }, plugins: [] },
       cloudSandboxAvailable: false,
-      computerUseAvailable: true,
       shareGate: { skillGrants: [] },
     });
     expect(business.resolveBusinessConnectorSkillIds).toHaveBeenCalledWith(
       expect.objectContaining({
         agentSkillIds: [],
-        agentSlug: 'inbox',
         cloudSandboxAvailable: false,
-        computerUseAvailable: true,
         isShareRun: true,
         skillActivateMode: 'manual',
         userId: 'user-1',

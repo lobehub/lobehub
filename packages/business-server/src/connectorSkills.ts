@@ -24,15 +24,11 @@ export interface BusinessConnectorSkillContext {
    * `@/business/server/platformAgents`); empty for any other agent.
    */
   agentSkillIds?: string[];
-  /** The running agent's builtin slug, e.g. `inbox` for the default agent. */
-  agentSlug?: string;
   /**
    * The run has the cloud sandbox tool (`lobe-cloud-sandbox`) enabled, where
    * connector CLIs are given the user's credentials.
    */
   cloudSandboxAvailable: boolean;
-  /** The run can use Computer Use (`lobe-computer-use`) on a connected computer. */
-  computerUseAvailable?: boolean;
   db: LobeChatDatabase;
   /**
    * Whether the agent has the connector of `identifier` on: the same two-state
