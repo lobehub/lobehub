@@ -237,6 +237,77 @@ describe('AgentArtworkAction', () => {
     );
   });
 
+  describe('what a cover shows', () => {
+    const drawCover = async (extra: object = {}) => {
+      vi.mocked(generationTopicService.createTopic).mockResolvedValue('topic-1');
+      vi.mocked(imageService.createImage).mockResolvedValue({
+        data: { generations: [{ asyncTaskId: 'task-1', id: 'generation-1' }] },
+        success: true,
+      } as never);
+      vi.mocked(generationService.getGenerationStatus).mockResolvedValue({
+        generation: { asset: { url: 'https://example.com/background.webp' } },
+        status: AsyncTaskStatus.Success,
+      } as never);
+      useAgentStore.setState({
+        agentMap: {
+          [input.id]: {
+            profile: { characterNotes: [{ description: 'One a win', title: 'Plums' }] },
+          },
+        },
+        updateAgentMetaById: vi.fn().mockResolvedValue(undefined),
+      });
+      await useAgentStore
+        .getState()
+        .generateAgentArtwork({ ...input, kind: 'background', ...extra });
+
+      return vi.mocked(imageService.createImage).mock.calls[0]?.[0].params.prompt;
+    };
+
+    it('comes from the character card', async () => {
+      vi.mocked(aiChatService.generateJSON).mockResolvedValue({
+        data: { places: [' a plum orchard after rain '] },
+        tracingId: 'tracing-1',
+      });
+
+      expect(await drawCover()).toContain('Paint this place: a plum orchard after rain.');
+      const [{ messages, tracing }] = vi.mocked(aiChatService.generateJSON).mock.calls[0];
+      expect(messages[1].content).toContain('Plums');
+      expect(tracing).toMatchObject({
+        scenario: 'agent_cover_place',
+        schemaName: 'AgentCoverPlace',
+      });
+    });
+
+    it('comes from the words of the user when there are any', async () => {
+      const prompt = await drawCover({ direction: 'an observatory in the snow' });
+
+      expect(aiChatService.generateJSON).not.toHaveBeenCalled();
+      expect(prompt).toContain('an observatory in the snow');
+      expect(prompt).not.toContain('Paint this place');
+    });
+
+    it.each([
+      ['the answer is empty', () => Promise.resolve({ data: { places: [] } })],
+      ['the model fails', () => Promise.reject(new Error('No quota'))],
+    ])('is still a place when %s', async (_, answer) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.mocked(aiChatService.generateJSON).mockImplementation(answer as never);
+
+      expect(await drawCover()).toMatch(/Paint this place: \w/);
+    });
+
+    it('is not drawn when it was cancelled while the place was chosen', async () => {
+      vi.mocked(aiChatService.generateJSON).mockImplementation(async () => {
+        await useAgentStore.getState().cancelAgentArtworkGeneration(input.id);
+        throw new DOMException('Aborted', 'AbortError');
+      });
+      await drawCover();
+
+      expect(imageService.createImage).not.toHaveBeenCalled();
+      expect(useAgentStore.getState().agentArtworkGenerationMap[input.id]).toBeUndefined();
+    });
+  });
+
   it('attaches every style reference when the model has no image input cap', async () => {
     vi.mocked(getAiInfraStoreState).mockReturnValue({
       enabledImageModelList: [

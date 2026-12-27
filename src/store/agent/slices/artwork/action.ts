@@ -3,7 +3,6 @@ import {
   buildAgentArtworkPrompt,
   buildCharacterSheetPrompt,
   characterStyleDirectionOf,
-  pickCoverPlace,
 } from '@lobechat/prompts';
 import type { AgentProfile } from '@lobechat/types';
 import { omitBy } from 'es-toolkit/compat';
@@ -24,6 +23,7 @@ import {
   isCharacterTextIncomplete,
   writeCharacterCardText,
 } from '@/services/artworkGeneration/characterCardText';
+import { writeCoverPlace } from '@/services/artworkGeneration/coverPlace';
 import { generationService } from '@/services/generation';
 import type { StoreSetter } from '@/store/types';
 
@@ -146,9 +146,26 @@ export class AgentArtworkActionImpl {
 
   generateAgentArtwork = (input: GenerateAgentArtworkInput): Promise<string | undefined> =>
     this.#runGeneration(input.id, input.kind, async (job) => {
+      // The user's own words say what to paint; otherwise the character card does.
+      const coverPlace =
+        input.kind === 'background' && !input.direction?.trim()
+          ? await writeCoverPlace(
+              {
+                agentId: input.id,
+                description: input.description,
+                name: input.name,
+                profile: this.#get().agentMap[input.id]?.profile ?? undefined,
+                systemRole: input.systemRole,
+                title: input.title,
+              },
+              job.controller,
+            )
+          : undefined;
+      job.controller.signal.throwIfAborted();
+
       const url = await generateArtworkImage({
         buildPrompt: (references) =>
-          buildAgentArtworkPrompt({ coverPlace: pickCoverPlace(), ...input, ...references }),
+          buildAgentArtworkPrompt({ coverPlace, ...input, ...references }),
         composition: input.composition,
         kind: input.kind,
         onGenerationCreated: (generationId) => {

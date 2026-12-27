@@ -1,10 +1,6 @@
 'use client';
 
-import {
-  AGENT_ARTWORK_STYLES,
-  type AgentArtworkStyle,
-  DEFAULT_AGENT_ARTWORK_STYLE,
-} from '@lobechat/prompts';
+import type { AgentArtworkStyle } from '@lobechat/prompts';
 import {
   ActionIcon,
   Button,
@@ -12,8 +8,6 @@ import {
   createStaticStyles,
   cssVar,
   cx,
-  type DropdownItem,
-  DropdownMenu,
   Flexbox,
   Icon,
   Spin,
@@ -21,8 +15,8 @@ import {
   toast,
   Tooltip,
 } from '@lobehub/ui';
-import { Check, ImageIcon, MoreHorizontal, Trash2, UploadIcon, WandSparkles } from 'lucide-react';
-import { memo, useCallback, useId, useRef, useState } from 'react';
+import { ImageIcon, Trash2, UploadIcon, WandSparkles } from 'lucide-react';
+import { memo, type ReactElement, useCallback, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
@@ -33,20 +27,25 @@ import {
   openAgentArtworkStudio,
   styleReferencesForArtworkStyle,
 } from '@/features/AgentArtworkStudio';
-import { useTransparentArtwork } from '@/features/AgentArtworkStudio/useTransparentArtwork';
 import { createAgentPersonaTab } from '@/features/ChiefAgent/PersonaTab';
 import { useAppOrigin } from '@/hooks/useAppOrigin';
 import { resolveArtworkReferenceSource } from '@/services/artworkGeneration';
 import { useAgentStore } from '@/store/agent';
-import { agentArtworkSelectors } from '@/store/agent/selectors';
+import { agentArtworkSelectors, agentSelectors } from '@/store/agent/selectors';
 import { useAiInfraStore } from '@/store/aiInfra';
 import { aiProviderSelectors } from '@/store/aiInfra/selectors';
 import { useFileStore } from '@/store/file';
 import { densityVars } from '@/styles/densityVars';
 
+import { type CoverCharacter, CoverGenerator, type CoverRequest } from './CoverGenerator';
+import { CHARACTER_STYLE } from './coverStyles';
 import { avatarRemountKey, openFilePicker, resolveAgentBackground } from './utils';
 
 const MAX_ARTWORK_SIZE = 1024 * 1024;
+/** Long enough to look at the new cover before deciding. */
+const RESTORE_DURATION = 15_000;
+/** For an agent with neither a picture nor a preset to follow. */
+const FALLBACK_COVER_STYLE: AgentArtworkStyle = 'anime';
 
 const styles = createStaticStyles(({ css }) => ({
   avatar: css`
@@ -131,7 +130,12 @@ const styles = createStaticStyles(({ css }) => ({
     transition: opacity ${cssVar.motionDurationFast};
 
     .agent-background:hover &,
-    .agent-background:focus-within & {
+    .agent-background:focus-within &,
+    &[data-open='true'] {
+      opacity: 1;
+    }
+
+    @media (hover: none) {
       opacity: 1;
     }
   `,
@@ -145,7 +149,12 @@ const styles = createStaticStyles(({ css }) => ({
     transition: opacity ${cssVar.motionDurationFast};
 
     .agent-background:hover &,
-    .agent-background:focus-within & {
+    .agent-background:focus-within &,
+    &[data-open='true'] {
+      opacity: 1;
+    }
+
+    @media (hover: none) {
       opacity: 1;
     }
   `,
@@ -231,8 +240,8 @@ interface AgentProfileArtworkProps {
   canEdit: boolean;
   /** The colour of the printed card it opens; without one it is part of the page. */
   cardColor?: string;
-  /** The look generated artwork starts with. */
-  defaultStyle?: AgentArtworkStyle;
+  /** The preset the character was drawn with, when it is known. */
+  characterStyle?: AgentArtworkStyle;
   description?: string | null;
   /** How far in the avatar stands, to line up with the text below it. */
   inset?: string;
@@ -252,7 +261,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
     background,
     canEdit,
     cardColor,
-    defaultStyle = DEFAULT_AGENT_ARTWORK_STYLE,
+    characterStyle,
     description,
     inset,
     locale,
@@ -266,7 +275,6 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
     const { t } = useTranslation('setting');
     const appOrigin = useAppOrigin();
     const uploadWithProgress = useFileStore((s) => s.uploadWithProgress);
-    const { toTransparentAvatar } = useTransparentArtwork();
     const canGenerate = useAiInfraStore(
       (state) => aiProviderSelectors.enabledImageModelList(state).length > 0,
     );
@@ -276,7 +284,22 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
     const backgroundInputRef = useRef<HTMLInputElement>(null);
     const backgroundInputId = useId();
     const [backgroundUploading, setBackgroundUploading] = useState(false);
-    const [artworkStyle, setArtworkStyle] = useState<AgentArtworkStyle>(defaultStyle);
+    const characterSheet = useAgentStore(
+      (s) => agentSelectors.getAgentProfileById(agentId)(s)?.characterSheet,
+    );
+    const [picked, setPicked] = useState<Partial<CoverRequest>>({});
+    const [generatorOpen, setGeneratorOpen] = useState(false);
+    const avatarSource = resolveArtworkReferenceSource(storedAvatar, appOrigin);
+    const characterImage =
+      avatarSource.imageUrl ?? resolveArtworkReferenceSource(characterSheet, appOrigin).imageUrl;
+    const character: CoverCharacter | undefined =
+      characterStyle || characterImage
+        ? { hasCard: !!characterSheet, image: characterImage, style: characterStyle }
+        : undefined;
+    const coverRequest: CoverRequest = {
+      direction: picked.direction ?? '',
+      style: picked.style ?? (character ? CHARACTER_STYLE : FALLBACK_COVER_STYLE),
+    };
     const generating = generation?.status === 'generating' ? generation.kind : null;
     const generationError = generation?.status === 'error' ? generation.kind : null;
     const backgroundGenerationActive = generation?.kind === 'background';
@@ -324,114 +347,59 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
       [agentId, canEdit, cancelAgentArtworkGeneration, onBackgroundChange, t, uploadWithProgress],
     );
 
-    const generateArtwork = useCallback(
-      async (kind: 'avatar' | 'background', style: AgentArtworkStyle) => {
-        if (!canEdit || !canGenerate) return;
+    const generateCover = async ({ direction, style: pickedStyle }: CoverRequest) => {
+      if (!canEdit || !canGenerate) return;
 
-        const avatarSource = resolveArtworkReferenceSource(storedAvatar, appOrigin);
-        const backgroundSource = resolveArtworkReferenceSource(background, appOrigin);
+      const style =
+        pickedStyle === CHARACTER_STYLE ? (characterStyle ?? FALLBACK_COVER_STYLE) : pickedStyle;
 
-        try {
-          await generateAgentArtwork({
-            avatarIdentity: avatarSource.text,
-            backgroundIdentity: backgroundSource.text,
-            description,
-            finalize: kind === 'avatar' ? toTransparentAvatar : undefined,
-            id: agentId,
-            kind,
-            name,
-            referenceImageUrl:
-              kind === 'background' ? avatarSource.imageUrl : backgroundSource.imageUrl,
-            style,
-            // A cover belongs to its avatar; the samples of a style would take the avatar's place.
-            styleReferenceImageUrls:
-              kind === 'background' && avatarSource.imageUrl
-                ? undefined
-                : styleReferencesForArtworkStyle(style, appOrigin),
-            systemRole,
-            title,
-          });
-        } catch {
-          // The Agent store owns the persistent error state rendered below.
-        }
-      },
-      [
-        agentId,
-        appOrigin,
-        background,
-        canEdit,
-        canGenerate,
-        description,
-        generateAgentArtwork,
-        name,
-        storedAvatar,
-        systemRole,
-        title,
-        toTransparentAvatar,
-      ],
-    );
-
-    // The generate buttons fire directly with the remembered style; the style
-    // menu lives behind a separate "…" trigger beside them. Picking a style
-    // there also generates, and the pick is remembered for both artwork kinds
-    // so avatar and cover stay one system.
-    const buildStyleItems = useCallback(
-      (kind: 'avatar' | 'background'): DropdownItem[] =>
-        AGENT_ARTWORK_STYLES.map((style) => ({
-          icon: style === artworkStyle ? Check : undefined,
-          key: style,
-          label: t(`artworkStudio.style.${style}`),
-          onClick: () => {
-            setArtworkStyle(style);
-            void generateArtwork(kind, style);
-          },
-        })),
-      [artworkStyle, generateArtwork, t],
-    );
-
-    // On the existing-cover hover bar every artwork action folds into the one
-    // "…" menu: regenerate, the style presets, and remove.
-    const buildBackgroundMenuItems = useCallback((): DropdownItem[] => {
-      const items: DropdownItem[] = [];
-
-      if (canGenerate) {
-        items.push(
-          {
-            icon: WandSparkles,
-            key: 'generate',
-            label: t('settingAgent.artwork.background.generate'),
-            onClick: () => void generateArtwork('background', artworkStyle),
-          },
-          {
-            children: buildStyleItems('background'),
-            key: 'styles',
-            label: t('settingAgent.artwork.styleMenu'),
-            type: 'group',
-          },
-        );
-      }
-
-      if (backgroundUrl) {
-        if (items.length > 0) items.push({ type: 'divider' });
-        items.push({
-          danger: true,
-          icon: Trash2,
-          key: 'remove',
-          label: t('settingAgent.artwork.background.remove'),
-          onClick: () => onBackgroundChange(null),
+      try {
+        const cover = await generateAgentArtwork({
+          avatarIdentity: avatarSource.text,
+          backgroundIdentity: resolveArtworkReferenceSource(background, appOrigin).text,
+          description,
+          direction,
+          followReferenceStyle: pickedStyle === CHARACTER_STYLE && !characterStyle,
+          id: agentId,
+          kind: 'background',
+          name,
+          referenceImageUrl: characterImage,
+          style,
+          // A cover belongs to its character; the samples of a style would take the avatar's place.
+          styleReferenceImageUrls: characterImage
+            ? undefined
+            : styleReferencesForArtworkStyle(style, appOrigin),
+          systemRole,
+          title,
         });
+        if (cover && backgroundUrl)
+          toast.success({
+            actions: [
+              {
+                label: t('settingAgent.artwork.background.restore'),
+                onClick: () => onBackgroundChange(backgroundUrl),
+              },
+            ],
+            duration: RESTORE_DURATION,
+            title: t('settingAgent.artwork.background.replaced'),
+          });
+      } catch {
+        // The Agent store owns the persistent error state rendered below.
       }
+    };
 
-      return items;
-    }, [
-      artworkStyle,
-      backgroundUrl,
-      buildStyleItems,
-      canGenerate,
-      generateArtwork,
-      onBackgroundChange,
-      t,
-    ]);
+    const renderCoverGenerator = (trigger: ReactElement) => (
+      <CoverGenerator
+        character={character}
+        hasCover={!!backgroundUrl}
+        request={coverRequest}
+        onChange={setPicked}
+        onGenerate={(request) => void generateCover(request)}
+        onOpenChange={setGeneratorOpen}
+      >
+        {trigger}
+      </CoverGenerator>
+    );
 
     return (
       <div style={{ paddingBlockEnd: 36, position: 'relative' }}>
@@ -473,19 +441,34 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
             <Center className={styles.generationFeedback}>
               <Flexbox align={'center'} gap={10}>
                 <Text>{t('settingAgent.artwork.generateFailed')}</Text>
-                <Button
-                  icon={WandSparkles}
-                  size={'small'}
-                  onClick={() => void generateArtwork('background', artworkStyle)}
-                >
-                  {t('settingAgent.artwork.retry')}
-                </Button>
+                <Flexbox horizontal gap={8}>
+                  <Button
+                    icon={WandSparkles}
+                    size={'small'}
+                    onClick={() => void generateCover(coverRequest)}
+                  >
+                    {t('settingAgent.artwork.retry')}
+                  </Button>
+                  {/* The message lies over the cover that is still there. */}
+                  <Button
+                    size={'small'}
+                    variant={'ghost'}
+                    onClick={() => void cancelAgentArtworkGeneration(agentId)}
+                  >
+                    {t(
+                      backgroundUrl
+                        ? 'settingAgent.artwork.background.keep'
+                        : 'settingAgent.artwork.background.later',
+                    )}
+                  </Button>
+                </Flexbox>
               </Flexbox>
             </Center>
           ) : null}
           {isEmpty && canEdit ? (
             <Center
               className={cx(styles.emptyBackgroundActions, cardColor && styles.cardEmptyActions)}
+              data-open={generatorOpen}
             >
               <Flexbox align={'center'} gap={8}>
                 <Text className={styles.emptyBackgroundHint}>
@@ -500,25 +483,13 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
                   >
                     {t('settingAgent.artwork.background.upload')}
                   </Button>
-                  {canGenerate ? (
-                    <>
-                      <Button
-                        icon={WandSparkles}
-                        loading={generating === 'background'}
-                        size={'small'}
-                        onClick={() => void generateArtwork('background', artworkStyle)}
-                      >
-                        {t('settingAgent.artwork.background.generate')}
-                      </Button>
-                      <DropdownMenu items={() => buildStyleItems('background')}>
-                        <Button
-                          aria-label={t('settingAgent.artwork.styleMenu')}
-                          icon={MoreHorizontal}
-                          size={'small'}
-                        />
-                      </DropdownMenu>
-                    </>
-                  ) : null}
+                  {canGenerate
+                    ? renderCoverGenerator(
+                        <Button disabled={!!generating} icon={WandSparkles} size={'small'}>
+                          {t('settingAgent.artwork.background.generate')}
+                        </Button>,
+                      )
+                    : null}
                 </Flexbox>
               </Flexbox>
             </Center>
@@ -527,9 +498,22 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
             <Flexbox
               horizontal
               className={cx(styles.backgroundActions, cardColor && styles.cardBackgroundActions)}
+              data-open={generatorOpen}
               gap={2}
               style={{ display: backgroundUrl ? undefined : 'none' }}
             >
+              {canGenerate
+                ? renderCoverGenerator(
+                    <Button
+                      disabled={!!generating}
+                      icon={WandSparkles}
+                      size={'small'}
+                      variant={'ghost'}
+                    >
+                      {t('settingAgent.artwork.background.regenerate')}
+                    </Button>,
+                  )
+                : null}
               <Tooltip title={t('settingAgent.artwork.background.upload')}>
                 <ActionIcon
                   icon={UploadIcon}
@@ -537,10 +521,8 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
                   onClick={openBackgroundFilePicker}
                 />
               </Tooltip>
-              <Tooltip title={t('more', { ns: 'common' })}>
-                <DropdownMenu items={() => buildBackgroundMenuItems()}>
-                  <ActionIcon icon={MoreHorizontal} loading={generating === 'background'} />
-                </DropdownMenu>
+              <Tooltip title={t('settingAgent.artwork.background.remove')}>
+                <ActionIcon icon={Trash2} onClick={() => onBackgroundChange(null)} />
               </Tooltip>
             </Flexbox>
           ) : null}
@@ -649,4 +631,4 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
 
 AgentProfileArtwork.displayName = 'AgentProfileArtwork';
 
-export { resolveAgentBackground } from './utils';
+export { resolveAgentBackground, resolveArtworkStyle } from './utils';
