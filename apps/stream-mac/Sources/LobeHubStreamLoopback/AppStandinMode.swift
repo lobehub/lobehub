@@ -6,7 +6,8 @@ import StreamHelper
 // supervisor does, so a packaged and signed helper can be driven where no LobeHub build runs (the
 // two-Mac test). Signed by the helper's team it is admitted like the app. From the environment:
 // STANDIN_VERSION (the helper's --version), and STANDIN_GATEWAY_URL, STANDIN_TOKEN, STANDIN_USER,
-// STANDIN_DEVICE for the sign-in. Every consent request is granted. Reports what the helper says as
+// STANDIN_DEVICE for the sign-in; STANDIN_OPEN_VIEWER="<deviceId>|<name>" asks for that Mac's viewer app
+// once the gateway is ready. Every consent request is granted. Reports what the helper says as
 // {"event": …} lines; stdin closing stops the helper.
 
 func runAppStandin(_ socketPath: String) -> Never {
@@ -43,6 +44,7 @@ func runAppStandin(_ socketPath: String) -> Never {
     send(.gateway(HelperGatewayConfig(deviceId: device, gatewayUrl: url, serverUrl: env["STANDIN_SERVER_URL"] ?? url, token: token, userId: user)))
   }
   Thread.detachNewThread {
+    var openedViewer = false
     var buffer = Data()
     var chunk = [UInt8](repeating: 0, count: 65536)
     while true {
@@ -53,9 +55,16 @@ func runAppStandin(_ socketPath: String) -> Never {
         let line = buffer[buffer.startIndex..<newline]
         buffer.removeSubrange(buffer.startIndex...newline)
         if let object = try? JSONSerialization.jsonObject(with: line) { emit(["event": ["type": "helper", "message": object]]) }
-        if let message = try? JSONDecoder().decode(HelperToApp.self, from: line),
-           case let .consentRequest(requestId, _, _, _) = message {
+        switch try? JSONDecoder().decode(HelperToApp.self, from: line) {
+        case let .consentRequest(requestId, _, _, _):
           send(.consentResult(requestId: requestId, granted: true, credential: nil))
+        case .gatewayStatus(ready: true):
+          if let target = env["STANDIN_OPEN_VIEWER"], !openedViewer {
+            openedViewer = true
+            let parts = target.split(separator: "|", maxSplits: 1).map(String.init)
+            send(.openViewer(deviceId: parts[0], name: parts.count > 1 ? parts[1] : parts[0], relayOnly: nil))
+          }
+        default: break
         }
       }
     }

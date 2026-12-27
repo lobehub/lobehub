@@ -59,7 +59,17 @@ describe('createNativeStreaming', () => {
     });
   });
 
-  it('opens another Mac in a new native viewer attached to the helper', () => {
+  it('asks the helper to open the viewer app it makes for another Mac', () => {
+    const { deps, native } = make();
+    const openViewer = vi.spyOn(native.supervisor, 'openViewer').mockReturnValue(true);
+    expect(native.openViewer({ deviceId: 'air', deviceName: 'Air', relayOnly: true })).toEqual({
+      sessionId: 'native:air',
+    });
+    expect(openViewer).toHaveBeenCalledWith({ deviceId: 'air', name: 'Air', relayOnly: true });
+    expect(deps.openApp).not.toHaveBeenCalled();
+  });
+
+  it('opens the viewer template directly while there is no helper to ask', () => {
     const { deps, native } = make();
     expect(native.openViewer({ deviceId: 'air', deviceName: 'Air', relayOnly: true })).toEqual({
       sessionId: 'native:air',

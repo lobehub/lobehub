@@ -67,11 +67,34 @@ sessions.requestConsent = { viewerDeviceId, viewerName, credential in
 }
 
 let viewerSocket = (socket as NSString).deletingLastPathComponent + "/viewer.sock"
+// The viewer template sits beside this helper in LobeHub.app/Contents/Helpers.
+let template = ProcessInfo.processInfo.environment["LOBEHUB_REMOTE_TEMPLATE"].map { URL(fileURLWithPath: $0) }
+  ?? Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("LobeHub Remote.app")
+let proxies = ProxyApps(
+  template: template,
+  root: ProcessInfo.processInfo.environment["LOBEHUB_REMOTE_APPS"].map { URL(fileURLWithPath: $0) } ?? ProxyApps.defaultRoot,
+  registry: URL(fileURLWithPath: (socket as NSString).deletingLastPathComponent).appendingPathComponent("proxy-apps.json"),
+  viewerSocket: viewerSocket)
+runtime.onOpenViewer = { deviceId, name, relayOnly in
+  DispatchQueue.main.async {
+    do {
+      let app = try proxies.ensure(.init(deviceId: deviceId, macName: name))
+      let configuration = NSWorkspace.OpenConfiguration()
+      configuration.arguments = relayOnly ? ["--relay-only"] : []
+      configuration.activates = true
+      NSWorkspace.shared.openApplication(at: app, configuration: configuration) { _, error in
+        if let error { log("could not open the viewer of \(name): \(error.localizedDescription)") }
+      }
+    } catch {
+      log("could not make the viewer of \(name): \(error)")
+    }
+  }
+}
 let viewerServer: FrameServer
 do {
   try runtime.start()
   let peers = PeerCheck.forThisProcess()
-  viewerServer = try FrameServer(path: viewerSocket, queue: viewers.queue, admit: { peers.allows(socket: $0) }) { viewers.attach($0) }
+  viewerServer = try FrameServer(path: viewerSocket, queue: viewers.queue, admit: { peers.allows(socket: $0, cdhashes: proxies.cdhashes) }) { viewers.attach($0) }
 } catch HelperError.alreadyRunning {
   exit(0)
 } catch {

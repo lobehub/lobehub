@@ -45,6 +45,13 @@ export const appToHelperSchema = z.discriminatedUnion('type', [
     type: z.literal('consent-result'),
   }),
   z.object({ sessionId: z.string(), type: z.literal('end-session') }),
+  /** Show another Mac: the helper makes (or refreshes) its viewer app and opens it. */
+  z.object({
+    deviceId: z.string().min(1),
+    name: z.string(),
+    relayOnly: z.boolean().optional(),
+    type: z.literal('open-viewer'),
+  }),
   /** The app is restarting (update, relaunch): keep the sessions until it is back. */
   z.object({ type: z.literal('keep') }),
   /** The user quit the app: end every session and exit. */

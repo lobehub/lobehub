@@ -1,0 +1,153 @@
+import AppKit
+import Foundation
+import Testing
+@testable import StreamHelper
+import StreamLink
+
+private func temporary() -> URL {
+  let url = FileManager.default.temporaryDirectory.appendingPathComponent("lh-proxy-\(UUID().uuidString.prefix(8))", isDirectory: true)
+  try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+  return url
+}
+
+/// A template like LobeHub Remote.app whose executable is a copy of nc, so a made app can connect to
+/// a socket by itself; quarantined like a downloaded copy.
+private func makeTemplate(in dir: URL, version: String) throws -> URL {
+  let app = dir.appendingPathComponent("LobeHub Remote.app", isDirectory: true)
+  try? FileManager.default.removeItem(at: app)
+  let macos = app.appendingPathComponent("Contents/MacOS", isDirectory: true)
+  try FileManager.default.createDirectory(at: macos, withIntermediateDirectories: true)
+  try FileManager.default.copyItem(at: URL(fileURLWithPath: "/usr/bin/nc"), to: macos.appendingPathComponent("LobeHub Remote"))
+  let info: NSDictionary = ["CFBundleExecutable": "LobeHub Remote", "CFBundleIdentifier": "com.lobehub.remote",
+                            "CFBundlePackageType": "APPL", "LHTemplateVersion": version]
+  info.write(to: app.appendingPathComponent("Contents/Info.plist"), atomically: true)
+  let flag = Data("0081;00000000;Safari;".utf8)
+  for path in [app.path, macos.appendingPathComponent("LobeHub Remote").path] {
+    _ = flag.withUnsafeBytes { setxattr(path, "com.apple.quarantine", $0.baseAddress, flag.count, 0, 0) }
+  }
+  return app
+}
+
+private func iconPng() -> Data {
+  let image = NSImage(size: NSSize(width: 256, height: 256), flipped: false) { rect in
+    NSColor.systemBlue.setFill()
+    NSBezierPath(roundedRect: rect, xRadius: 50, yRadius: 50).fill()
+    return true
+  }
+  let rep = NSBitmapImageRep(data: image.tiffRepresentation!)!
+  return rep.representation(using: .png, properties: [:])!
+}
+
+private final class Decisions: @unchecked Sendable {
+  private let lock = NSLock()
+  private var items: [Bool] = []
+  func add(_ item: Bool) { lock.withLock { items.append(item) } }
+  var all: [Bool] { lock.withLock { items } }
+}
+
+private func hasQuarantine(_ path: String) -> Bool { getxattr(path, "com.apple.quarantine", nil, 0, 0, 0) >= 0 }
+
+private func run(_ tool: String, _ args: [String]) throws -> Int32 {
+  let process = Process()
+  process.executableURL = URL(fileURLWithPath: tool)
+  process.arguments = args
+  process.standardOutput = FileHandle.nullDevice
+  process.standardError = FileHandle.nullDevice
+  try process.run()
+  process.waitUntilExit()
+  return process.terminationStatus
+}
+
+@Test func aProxyAppIsNamedSignedUnquarantinedAndBadged() throws {
+  let dir = temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let template = try makeTemplate(in: dir, version: "1")
+  let proxies = ProxyApps(template: template, root: dir.appendingPathComponent("Remote"), registry: dir.appendingPathComponent("proxy-apps.json"),
+                          viewerSocket: "/tmp/viewer.sock")
+  let spec = ProxyApps.Spec(deviceId: "D3V1CE-studio-42", macName: "Studio", bundleId: "com.apple.dt.Xcode", appName: "Xcode", icon: iconPng())
+  let app = try proxies.ensure(spec)
+
+  #expect(app.path.hasSuffix("Remote/Studio/Xcode — Studio.app"))
+  let info = try #require(NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist")) as? [String: Any])
+  #expect(info["CFBundleIdentifier"] as? String == "com.lobehub.remote.d3v1cestudio.com.apple.dt.Xcode")
+  #expect(info["CFBundleDisplayName"] as? String == "Xcode — Studio")
+  #expect(info["LHRemoteDeviceId"] as? String == "D3V1CE-studio-42")
+  #expect(info["LHRemoteBundleId"] as? String == "com.apple.dt.Xcode")
+  #expect(info["LHViewerSocket"] as? String == "/tmp/viewer.sock")
+  #expect(info["CFBundleIconFile"] as? String == "AppIcon")
+  let icon = try #require(NSImage(contentsOf: app.appendingPathComponent("Contents/Resources/AppIcon.icns")))
+  #expect(icon.representations.map(\.pixelsWide).max() ?? 0 >= 512)
+  #expect(!hasQuarantine(app.path) && !hasQuarantine(app.appendingPathComponent("Contents/MacOS/LobeHub Remote").path))
+  #expect(try run("/usr/bin/codesign", ["--verify", "--strict", "--deep", app.path]) == 0)
+  #expect(Set(proxies.cdhashes) == Set(try ProxyApps.cdhashes(app)) && proxies.cdhashes.count == 3) // nc has three slices
+
+  // The Mac's own viewer is named for the Mac.
+  let screen = try proxies.ensure(.init(deviceId: "D3V1CE-studio-42", macName: "Studio"))
+  #expect(screen.path.hasSuffix("Remote/Studio/Studio.app"))
+  #expect((NSDictionary(contentsOf: screen.appendingPathComponent("Contents/Info.plist"))?["CFBundleIdentifier"] as? String) == "com.lobehub.remote.d3v1cestudio")
+}
+
+@Test func aProxyAppIsMadeAgainOnlyWhenTheTemplateChanges() throws {
+  let dir = temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let registry = dir.appendingPathComponent("proxy-apps.json")
+  var template = try makeTemplate(in: dir, version: "1")
+  let spec = ProxyApps.Spec(deviceId: "air", macName: "Air")
+  let first = ProxyApps(template: template, root: dir.appendingPathComponent("Remote"), registry: registry, viewerSocket: "/tmp/v.sock")
+  let app = try first.ensure(spec)
+  let made = try FileManager.default.attributesOfItem(atPath: app.appendingPathComponent("Contents/Info.plist").path)[.modificationDate] as? Date
+
+  // A later helper launch with the same template keeps it.
+  let again = ProxyApps(template: template, root: dir.appendingPathComponent("Remote"), registry: registry, viewerSocket: "/tmp/v.sock")
+  #expect(again.cdhashes == first.cdhashes)
+  try again.ensure(spec)
+  let kept = try FileManager.default.attributesOfItem(atPath: app.appendingPathComponent("Contents/Info.plist").path)[.modificationDate] as? Date
+  #expect(kept == made)
+
+  // LobeHub updated its template: made again from the new one.
+  template = try makeTemplate(in: dir, version: "2")
+  let updated = ProxyApps(template: template, root: dir.appendingPathComponent("Remote"), registry: registry, viewerSocket: "/tmp/v.sock")
+  try updated.ensure(spec)
+  #expect((NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist"))?["LHTemplateVersion"] as? String) == "2")
+  #expect(try run("/usr/bin/codesign", ["--verify", "--strict", app.path]) == 0)
+}
+
+@Test func theViewerSocketAdmitsAProxyAppByItsCdhashAndNothingElseAdHoc() async throws {
+  let dir = temporary()
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let proxies = ProxyApps(template: try makeTemplate(in: dir, version: "1"), root: dir.appendingPathComponent("Remote"),
+                          registry: dir.appendingPathComponent("proxy-apps.json"), viewerSocket: "/tmp/v.sock")
+  let app = try proxies.ensure(.init(deviceId: "air", macName: "Air"))
+  // Another ad-hoc program: the same nc, signed here but never recorded.
+  let stranger = dir.appendingPathComponent("stranger")
+  try FileManager.default.copyItem(at: URL(fileURLWithPath: "/usr/bin/nc"), to: stranger)
+  #expect(try run("/usr/bin/codesign", ["--force", "--sign", "-", stranger.path]) == 0)
+
+  let check = PeerCheck.team("ZZZZZZZZZZ")
+  let decisions = Decisions()
+  let path = NSTemporaryDirectory() + "lh-pc-\(UUID().uuidString.prefix(6)).sock"
+  let server = try FrameServer(path: path, queue: DispatchQueue(label: "pc"), admit: { fd in
+    let allowed = check.allows(socket: fd, cdhashes: proxies.cdhashes)
+    decisions.add(allowed)
+    return allowed
+  }) { _ in }
+  defer { server.close() }
+
+  func connect(_ executable: URL) throws -> Process {
+    let process = Process()
+    process.executableURL = executable
+    process.arguments = ["-U", path]
+    process.standardInput = Pipe()
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
+    try process.run()
+    return process
+  }
+  let proxy = try connect(app.appendingPathComponent("Contents/MacOS/LobeHub Remote"))
+  defer { proxy.terminate() }
+  try await eventually(5) { decisions.all.count == 1 }
+  let other = try connect(stranger)
+  defer { other.terminate() }
+  try await eventually(5) { decisions.all.count == 2 }
+  #expect(decisions.all == [true, false])
+}

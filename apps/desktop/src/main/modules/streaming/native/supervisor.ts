@@ -75,6 +75,13 @@ export class NativeHelperSupervisor {
     this.link?.send({ sessionId, type: 'end-session' });
   }
 
+  /** Asks the helper to open the viewer app of another Mac; false while there is no helper to ask. */
+  openViewer(params: { deviceId: string; name: string; relayOnly?: boolean }) {
+    if (!this.link) return false;
+    this.link.send({ ...params, type: 'open-viewer' });
+    return true;
+  }
+
   /** On quit: `restarting` keeps the helper's sessions for the app that comes back. */
   prepareQuit(restarting: boolean) {
     if (this.quitting) return;

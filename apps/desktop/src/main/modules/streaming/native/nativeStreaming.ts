@@ -70,13 +70,23 @@ export const createNativeStreaming = (deps: NativeStreamingDeps) => {
         connectionStatus,
         setGateway: (config) => supervisor.setGateway(config),
       }),
-    /** Shows another Mac in the native viewer, which opens it through the helper. */
+    /**
+     * Shows another Mac in its viewer app, which the helper makes for it (named for the Mac, in
+     * ~/Applications/LobeHub Remote); without a helper yet, the template opens it directly.
+     */
     openViewer: (params: { deviceId: string; deviceName?: string; relayOnly?: boolean }) => {
+      const name = params.deviceName ?? params.deviceId;
+      const asked = supervisor.openViewer({
+        deviceId: params.deviceId,
+        name,
+        ...(params.relayOnly ? { relayOnly: true } : {}),
+      });
+      if (asked) return { sessionId: `native:${params.deviceId}` };
       deps.openApp(
         nativeViewerOpenArgs({
           app: nativeViewerAppPath(deps.resourcesPath, deps.env),
           deviceId: params.deviceId,
-          name: params.deviceName ?? params.deviceId,
+          name,
           relayOnly: params.relayOnly,
           socket: viewerSocketPath(deps.userDataDir),
         }),

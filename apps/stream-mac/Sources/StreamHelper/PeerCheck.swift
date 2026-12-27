@@ -21,8 +21,9 @@ public enum PeerCheck: Equatable, Sendable {
     return .team(team)
   }
 
-  /// Whether the process at the other end of the connected unix socket `fd` passes.
-  public func allows(socket fd: Int32) -> Bool {
+  /// Whether the process at the other end of the connected unix socket `fd` passes: signed by the
+  /// team, or one of `cdhashes` (the ad-hoc proxy apps this helper made).
+  public func allows(socket fd: Int32, cdhashes: [String] = []) -> Bool {
     guard case let .team(team) = self else { return true }
     var token = audit_token_t()
     var length = socklen_t(MemoryLayout<audit_token_t>.size)
@@ -32,7 +33,9 @@ public enum PeerCheck: Equatable, Sendable {
     guard SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributeAudit: tokenData] as CFDictionary, [], &code) == errSecSuccess,
           let code else { return false }
     var requirement: SecRequirement?
-    let text = "anchor apple generic and certificate leaf[subject.OU] = \"\(team)\""
+    let text = ([team.isEmpty ? nil : "(anchor apple generic and certificate leaf[subject.OU] = \"\(team)\")"] + cdhashes.map { "cdhash H\"\($0)\"" })
+      .compactMap { $0 }.joined(separator: " or ")
+    guard !text.isEmpty else { return false }
     guard SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess, let requirement else { return false }
     return SecCodeCheckValidity(code, [], requirement) == errSecSuccess
   }
