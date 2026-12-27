@@ -112,6 +112,13 @@ func TestMemoryOfAConversation(t *testing.T) {
 	if got := shapes(after.History) + "| " + shapes(after.Added); got != "compressedGroup:g user:- | assistant:a1 tool:t1 " {
 		t.Fatal(got)
 	}
+	// What joined follows the last message of the turn, also when the results were
+	// stored in another order.
+	m.Put(js.Obj("id", "t2", "role", "tool"))
+	rows = append(rows[:3], parsed(t, `[{"id":"t2","role":"tool"},{"id":"t1","role":"tool"},{"id":"u","role":"user"}]`)...)
+	if got := shapes(m.Merge(rows).Added); got != "assistant:a1 tool:t1 tool:t2 user:u " {
+		t.Fatal(got)
+	}
 	if got := shapes(after.Without("t1").Messages()); got != "compressedGroup:g user:- assistant:a1 " {
 		t.Fatal(got)
 	}
