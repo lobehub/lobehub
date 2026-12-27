@@ -2,6 +2,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import type { Stream } from '@anthropic-ai/sdk/streaming';
 import type { ChatCitationItem, ChatMessageError } from '@lobechat/types';
 
+import { parseClaudeModelId } from '../../../providers/anthropic/modelId';
 import type { ChatStreamCallbacks } from '../../../types';
 import { AgentRuntimeErrorType } from '../../../types/error';
 import { eventCallbacksStage, modelEventStage, sseEncoderStage } from '../../streams/events';
@@ -21,6 +22,25 @@ import {
 } from '../../streams/protocol';
 import { recordProviderReportedCost } from '../../streams/providerReportedCost';
 import { convertAnthropicUsage } from '../../usageConverters';
+
+/**
+ * A reply is stored with one reasoning text and one signature. Claude checks each signature
+ * against its own block and wants a run of blocks back whole, so a reply with several blocks
+ * cannot be replayed from that: sending the joined text under the last signature is a 400. An
+ * empty signature withdraws the one already streamed, and the reply is replayed without thinking.
+ * @see https://platform.claude.com/docs/en/build-with-claude/thinking/reference/blocks#send-thinking-blocks-back
+ */
+const openClaudeThinkingBlock = (
+  context: StreamContext,
+  payload?: ChatPayloadForTransformStream,
+): StreamProtocolChunk[] => {
+  if (!payload?.model || !parseClaudeModelId(payload.model)) return [];
+
+  context.claudeThinkingBlocks = (context.claudeThinkingBlocks ?? 0) + 1;
+  return context.claudeThinkingBlocks > 1
+    ? [{ data: '', id: context.id, type: 'reasoning_signature' }]
+    : [];
+};
 
 export const transformAnthropicStream = (
   chunk: Anthropic.MessageStreamEvent,
@@ -102,11 +122,13 @@ export const transformAnthropicStream = (
     case 'content_block_start': {
       switch (chunk.content_block.type) {
         case 'redacted_thinking': {
-          return {
+          const redacted: StreamProtocolChunk = {
             data: chunk.content_block.data,
             id: context.id,
             type: 'flagged_reasoning_signature',
           };
+          const withdrawn = openClaudeThinkingBlock(context, payload);
+          return withdrawn.length > 0 ? [redacted, ...withdrawn] : redacted;
         }
 
         case 'text': {
@@ -165,6 +187,12 @@ export const transformAnthropicStream = (
 
         case 'thinking': {
           const thinkingChunk = chunk.content_block;
+          const withdrawn = openClaudeThinkingBlock(context, payload);
+          if (withdrawn.length > 0)
+            return [
+              { data: thinkingChunk.thinking ?? '', id: context.id, type: 'reasoning' },
+              ...withdrawn,
+            ];
 
           // if there is signature in the thinking block, return both thinking and signature
           if (!!thinkingChunk.signature) {
@@ -212,7 +240,7 @@ export const transformAnthropicStream = (
 
         case 'signature_delta': {
           return {
-            data: chunk.delta.signature,
+            data: (context.claudeThinkingBlocks ?? 0) > 1 ? '' : chunk.delta.signature,
             id: context.id,
             type: 'reasoning_signature',
           };
