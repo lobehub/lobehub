@@ -18,6 +18,16 @@ const AGENT_OPTIONS = {
   timeout: 60_000,
 };
 
+const REQUEST_HANDLER_OPTIONS = {
+  httpAgent: AGENT_OPTIONS,
+  httpsAgent: AGENT_OPTIONS,
+  // Drops a request that has moved no data for this long. Without it, stalled
+  // requests keep their place in the pool and can block every other caller.
+  // Do not add `connectionTimeout`: it also counts time spent waiting for a
+  // free connection, so it fails healthy requests when the pool is busy.
+  socketTimeout: 120_000,
+};
+
 let sharedRequestHandler: S3Client['config']['requestHandler'] | undefined;
 
 /**
@@ -44,10 +54,7 @@ export const createS3Client = ({
     region,
     // refs: https://github.com/lobehub/lobe-chat/pull/5479
     requestChecksumCalculation: 'WHEN_REQUIRED',
-    requestHandler: sharedRequestHandler ?? {
-      httpAgent: AGENT_OPTIONS,
-      httpsAgent: AGENT_OPTIONS,
-    },
+    requestHandler: sharedRequestHandler ?? REQUEST_HANDLER_OPTIONS,
     responseChecksumValidation: 'WHEN_REQUIRED',
   });
   sharedRequestHandler ??= client.config.requestHandler;

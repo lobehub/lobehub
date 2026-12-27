@@ -105,6 +105,7 @@ describe('S3', () => {
         requestHandler: {
           httpAgent: { keepAlive: true, maxSockets: 256, timeout: 60_000 },
           httpsAgent: { keepAlive: true, maxSockets: 256, timeout: 60_000 },
+          socketTimeout: 120_000,
         },
         responseChecksumValidation: 'WHEN_REQUIRED',
       });
@@ -234,6 +235,7 @@ describe('FileS3', () => {
         requestHandler: {
           httpAgent: { keepAlive: true, maxSockets: 256, timeout: 60_000 },
           httpsAgent: { keepAlive: true, maxSockets: 256, timeout: 60_000 },
+          socketTimeout: 120_000,
         },
         responseChecksumValidation: 'WHEN_REQUIRED',
       });
