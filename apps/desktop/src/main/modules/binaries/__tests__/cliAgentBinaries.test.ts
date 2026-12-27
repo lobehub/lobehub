@@ -316,6 +316,25 @@ describe('cliAgentBinaries', () => {
       });
     });
 
+    it.each([
+      { banner: 'gemini 0.55.1', command: 'gemini', spec: 'geminiCliBinary', version: '0.55.1' },
+      { banner: 'qwen 0.21.12', command: 'qwen', spec: 'qwenCodeBinary', version: '0.21.12' },
+    ] as const)(
+      'still detects $command from a product-named version banner',
+      async ({ banner, command, spec, version }) => {
+        callExecFile(`/Users/test/.local/bin/${command}\n`);
+        callExecFile(banner);
+
+        const binaries = await import('../cliAgentBinaries');
+
+        await expect(binaries[spec].detect()).resolves.toMatchObject({
+          available: true,
+          path: `/Users/test/.local/bin/${command}`,
+          version,
+        });
+      },
+    );
+
     it('detects OpenCode through the shared command/version probe', async () => {
       callExecFile('/Users/test/.opencode/bin/opencode\n');
       callExecFile('1.18.3');
