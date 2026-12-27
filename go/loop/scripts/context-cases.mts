@@ -644,10 +644,10 @@ export class Cases {
     const group = () => ({ role: 'assistantGroup', children: this.some(2, () => ({ ...this.opt(0.8, { createdAt: () => at(within()) }), tools: this.some(2, () => ({ ...post(), result: this.pick([null, {}, { createdAt: at(within()) }, { createdAt: at(within()) }]) })) })) });
     const properties = this.pick([{ progress: { type: 'string' } }, { progress: { type: 'string' } }, { progress: { type: 'string' } }, { content: {} }]);
     return {
-      manifest: this.pick([...Array(8).fill({ api: [{ name: 'askUser' }, { name: 'postMessage', parameters: { properties } }] }), { api: [] }, { api: [{ name: 'postMessage', parameters: {} }] }, null]) ?? undefined,
+      manifest: this.pick([...Array.from({ length: 8 }, () => ({ api: [{ name: 'askUser' }, { name: 'postMessage', parameters: { properties } }] })), { api: [] }, { api: [{ name: 'postMessage', parameters: {} }] }, null]) ?? undefined,
       messages: this.some(3, () => this.pick([row, row, group, () => ({ role: 'user', content: 'go on' })])()),
       now: start + within() * 60_000,
-      startedAt: this.pick([...Array(10).fill(new Date(start).toISOString()), undefined, 'soon']),
+      startedAt: this.pick([...Array.from({ length: 10 }, () => new Date(start).toISOString()), undefined, 'soon']),
     };
   };
 

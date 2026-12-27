@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/lobehub/lobehub/go/agent/js"
+	rows "github.com/lobehub/lobehub/go/loop/transcript"
 )
 
 func modelOf(value any) Model {
@@ -74,7 +75,19 @@ func TestCompression(t *testing.T) {
 			}
 			out := js.Obj("attempts", attempts, "groupIds", list(plan.SourceGroupIDs), "hasKept", hasKept, "instruction", instruction, "messageIds", list(plan.MessageIDs))
 			if len(attempts) > 0 {
-				out.Set("messages", plan.Messages(array(in.Get("stored")), "new")).Set("parentId", coalesce(plan.ParentID, nil))
+				messages := plan.Messages(array(in.Get("stored")), "new")
+				// The engine keeps its own list while a message in it is not stored.
+				if current := messagesOf(in); rows.Unstored(current) {
+					stored := array(in.Get("stored"))
+					group := js.AsObject(find(stored, "id", "new"))
+					// Unlike a database, the made up one can still show what was summarized.
+					taken := slices.DeleteFunc(list(plan.MessageIDs), func(id any) bool { return find(stored, "id", id) != nil })
+					memory := &rows.Memory{History: current}
+					messages = memory.Compress(group, taken, list(plan.SourceGroupIDs), array(in.Get("rows"))).Messages()
+					// Only its place is asked for here. A database would fill in the row.
+					messages[slices.IndexFunc(messages, func(message any) bool { return get(message, "id") == "new" })] = group
+				}
+				out.Set("messages", messages).Set("parentId", coalesce(plan.ParentID, nil))
 			}
 			return out, nil
 		},
