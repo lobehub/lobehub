@@ -17,6 +17,10 @@ const ComposioAuthItem = memo<ComposioAuthItemProps>(({ server }) => {
 
   const removeComposioConnection = useToolStore((s) => s.removeComposioConnection);
 
+  // How many accounts go is read from the connectors, which nothing else on this
+  // page loads: ask to confirm only once that is known
+  const { error } = useToolStore((s) => s.useFetchConnectors)(true);
+  const canRevoke = useToolStore((s) => s.isConnectorsInit) || !!error;
   const accountsNote = useDisconnectAccountsNote(server.identifier);
 
   // Get server type configuration (icons, etc.)
@@ -63,7 +67,7 @@ const ComposioAuthItem = memo<ComposioAuthItemProps>(({ server }) => {
   };
 
   return (
-    <Tag closable onClose={handleRevoke}>
+    <Tag closable={canRevoke} onClose={handleRevoke}>
       <Flexbox horizontal align="center" gap={4} style={{ opacity: isRevoking ? 0.5 : 1 }}>
         {renderIcon()}
         {serverType?.label || server.label}
