@@ -145,7 +145,11 @@ describe.skipIf(!databaseUrl || !redisUrl)('tools when processes stop', { timeou
     starts = [];
     await startWorker();
     await seed(db);
-    const keys = await redis.keys(`loop:host:${deploymentId}:*`);
+    const keys = [
+      ...(await redis.keys(`loop:host:${deploymentId}:*`)),
+      // A test that was cut short leaves what it queued.
+      ...(await redis.keys(`*:follow_ups*:${ids.user}:${ids.topic}:*`)),
+    ];
     if (keys.length) await redis.del(...keys);
   });
   afterEach(async () => {
