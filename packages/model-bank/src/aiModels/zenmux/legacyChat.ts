@@ -60,7 +60,6 @@ export const zenmuxLegacyChatModels: AIChatModelCard[] = [
   },
   {
     abilities: {
-      functionCall: true,
       imageOutput: true,
       reasoning: true,
       vision: true,
