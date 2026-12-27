@@ -3970,7 +3970,7 @@ describe('RuntimeExecutors', { timeout: 60_000 }, () => {
 
       // Mock query to return messages from database
       mockMessageModel.query = vi.fn().mockResolvedValue([
-        { id: 'msg-1', content: 'Hello', role: 'user' },
+        { id: 'msg-1', metadata: { steer: true, steerOperationId: 'op-123' }, role: 'user' },
         { id: 'msg-2', content: 'Response', role: 'assistant', tool_calls: [] },
         { id: 'tool-msg-1', content: 'Tool result 1', role: 'tool', tool_call_id: 'tool-call-1' },
         { id: 'tool-msg-2', content: 'Tool result 2', role: 'tool', tool_call_id: 'tool-call-2' },

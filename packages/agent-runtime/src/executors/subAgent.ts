@@ -160,7 +160,7 @@ const formatBatchResultContent = (
     .join('\n\n');
 
 const queryMessages = (host: AgentRuntimeHost, state: AgentState) =>
-  rereadMessages(host, state.messages, {
+  rereadMessages(host, state, {
     agentId: host.operation.agentId ?? state.origin?.agentId,
     groupId: host.operation.groupId ?? state.origin?.groupId ?? undefined,
     threadId: host.operation.threadId ?? state.origin?.threadId,

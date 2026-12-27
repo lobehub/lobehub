@@ -1,5 +1,6 @@
 import {
   type AgentState,
+  getRunIdentity,
   hasNonPersistedMessage,
   mergePersistedMessages,
   omitToolWorkRegistration,
@@ -10,7 +11,7 @@ import type { MessageRowCache } from '@/database/models/message';
 import { visitorFileOwner } from '@/database/utils/visitorFile';
 import { RUNTIME_HISTORY_WINDOW } from '@/server/modules/AgentRuntime/historyWindow';
 import { projectIsolatedVisitorMessages } from '@/server/modules/AgentRuntime/isolatedVisitorMessages';
-import { getRunIdentity, readRunHistory } from '@/server/modules/AgentRuntime/runHistory';
+import { readRunHistory } from '@/server/modules/AgentRuntime/runHistory';
 import { FileService } from '@/server/services/file';
 import { resolveRunWorkAccessScope } from '@/server/services/workRegistration';
 
@@ -235,7 +236,11 @@ export async function refreshMessagesFromDB(
 ): Promise<AgentState['messages']> {
   const dbMessages = await deps.queryMessagesFromDB(state);
   if (hasNonPersistedMessage(state.messages)) {
-    return mergePersistedMessages(state.messages, dbMessages as AgentState['messages']);
+    return mergePersistedMessages(
+      state.messages,
+      dbMessages as AgentState['messages'],
+      getRunIdentity(state),
+    );
   }
 
   return (await readRunMessages(deps, state, dbMessages)) as AgentState['messages'];

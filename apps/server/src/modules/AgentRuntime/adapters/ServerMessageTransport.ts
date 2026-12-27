@@ -3,6 +3,7 @@ import type {
   MessageTransport,
   QueryMessagesInput,
   QueryMessagesOptions,
+  RunIdentity,
   RuntimeMessageRef,
   RuntimeToolMessage,
   UpdateToolMessageInput,
@@ -25,7 +26,7 @@ import {
   isMidOperationReferenceMissingError,
 } from '../messagePersistErrors';
 import { unwrapPgError } from '../pgError';
-import { readRunHistory, type RunIdentity, selectRunRows } from '../runHistory';
+import { readRunHistory, selectRunRows } from '../runHistory';
 
 /**
  * Server {@link MessageTransport} adapter — delegates to `MessageModel` (DB).

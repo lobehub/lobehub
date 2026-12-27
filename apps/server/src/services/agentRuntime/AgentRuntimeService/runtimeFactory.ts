@@ -3,6 +3,7 @@ import {
   AgentRuntime,
   findInMessages,
   GeneralChatAgent,
+  getRunIdentity,
   resolveRunRootAgentId,
 } from '@lobechat/agent-runtime';
 import {
@@ -18,7 +19,6 @@ import { RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 
 import { AgentInboxModel } from '@/database/models/agentInbox';
-import { getRunIdentity } from '@/server/modules/AgentRuntime/runHistory';
 import {
   createRuntimeExecutors,
   type RuntimeExecutorContext,

@@ -1,4 +1,5 @@
 import type { AgentState } from '../types';
+import { findRunRowIds, type RunIdentity } from './runRows';
 
 type RuntimeMessage = AgentState['messages'][number];
 
@@ -30,19 +31,23 @@ export const hasNonPersistedMessage = (messages: unknown): boolean =>
  * Only this run's part of the conversation, the messages after the non-persisted
  * one, is updated:
  * - results of the run's own tool calls are added, or replaced when already held;
- * - user messages stored since the run started (a follow-up that joined it) are added.
+ * - follow-ups that joined the run since it started are added.
  *
  * Everything else stays as it is: the prompt and its position, the history the
  * run started from, and the run's own answers exactly as the model wrote them
  * (tool names, thought signatures). Other runs' answers in the same conversation,
- * such as members replying in parallel, are left out.
+ * such as members replying in parallel, are left out, and so are the user messages
+ * that opened them: `rows` is the whole conversation, where anyone may have written
+ * while this run was waiting.
  *
  * @param current - The run's in-memory list; must satisfy {@link hasNonPersistedMessage}.
  * @param rows - Stored rows of the conversation, oldest first, not folded for display.
+ * @param run - The run the list belongs to; see {@link findRunRowIds}.
  */
 export const mergePersistedMessages = (
   current: AgentState['messages'],
   rows: AgentState['messages'],
+  run: RunIdentity,
 ): AgentState['messages'] => {
   const merged: RuntimeMessage[] = [...current];
   const promptIndex = merged.findLastIndex(
@@ -66,6 +71,8 @@ export const mergePersistedMessages = (
   const historyIds = new Set(current.slice(0, promptIndex + 1).map((message) => message.id));
   const rowsSinceStart = rows.slice(rows.findLastIndex((row) => historyIds.has(row.id)) + 1);
 
+  const runRowIds = new Set(findRunRowIds(rows, run));
+
   // Position of the newest of the run's messages seen so far; a new row goes after it.
   let cursor = promptIndex;
   for (const row of rowsSinceStart) {
@@ -74,7 +81,7 @@ export const mergePersistedMessages = (
       if (row.role === 'tool') merged[index] = row;
       cursor = Math.max(cursor, index);
     } else if (
-      row.role === 'user' ||
+      (row.role === 'user' && runRowIds.has(row.id)) ||
       (row.role === 'tool' && ownCallIds.get(row.parentId)?.has(row.tool_call_id))
     ) {
       merged.splice(++cursor, 0, row);
@@ -94,7 +101,9 @@ export const mergePersistedMessages = (
  * reasons, and then nothing would be left of it.
  *
  * Another run of the conversation may have compressed shared history meanwhile. Its
- * summary then stands in for that history here too.
+ * summary then stands in for that history here too. A summary of that run's own steps
+ * does not: the list may hold the first of them, the empty answer a member replying in
+ * parallel started with, but the work in it was never part of this run.
  *
  * @param current - The run's in-memory list from before the compression.
  * @param compressed - The list after compression: summaries plus the rows left out of them.
@@ -116,13 +125,25 @@ export const applyCompressionToMessages = (
   );
   const summaryIds = new Set(summaries.map((summary) => summary.id));
   const summarizedIds = new Set([...own.messageIds, ...(own.sourceGroupIds ?? [])]);
+  // The members of an earlier summary move to the one that replaces it.
+  const storedSummaryIdOf = (message: RuntimeMessage): string | undefined =>
+    storedGroupIds.get(message.role === 'compressedGroup' ? message.lastMessageId : message.id);
+
+  // Shared history always has a user message, or the summary that replaced it.
+  const sharedSummaryIds = new Set(
+    current
+      .filter(({ id, role }) => id && (role === 'user' || role === 'compressedGroup'))
+      .map((message) => storedSummaryIdOf(message)),
+  );
 
   const summaryIdOf = (message: RuntimeMessage): string | undefined => {
     if (isNonPersistedMessage(message) || remainingIds.has(message.id)) return;
+    const storedId = storedSummaryIdOf(message);
     const id = summarizedIds.has(message.id)
       ? own.messageGroupId
-      : // The members of an earlier summary move to the one that replaces it.
-        storedGroupIds.get(message.role === 'compressedGroup' ? message.lastMessageId : message.id);
+      : storedId === own.messageGroupId || sharedSummaryIds.has(storedId)
+        ? storedId
+        : undefined;
     return id && summaryIds.has(id) ? id : undefined;
   };
 

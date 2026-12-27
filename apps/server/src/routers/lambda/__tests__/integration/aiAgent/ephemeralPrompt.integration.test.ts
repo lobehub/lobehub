@@ -193,11 +193,12 @@ describe('a run driven by a prompt that is not stored', () => {
     async () => {
       vi.spyOn(AgentRuntimeService.prototype as any, 'injectQueuedFollowUp').mockImplementation(
         async (...args: any[]) => {
-          const [, stepIndex, state] = args;
+          const [operationId, stepIndex, state] = args;
           if (state.messages.at(-1)?.tool_call_id !== 'call_1b' || stepIndex === 0) return;
           const row = await new MessageModel(testDB, userId).create({
             agentId: state.origin.agentId,
             content: 'STEER',
+            metadata: { steer: true, steerOperationId: operationId },
             role: 'user',
             topicId,
           });

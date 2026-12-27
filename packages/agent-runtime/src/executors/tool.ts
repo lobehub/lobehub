@@ -572,7 +572,7 @@ export const callTool =
       }
       const newState = structuredClone(state);
       if (execution.resultPersisted) {
-        newState.messages = await rereadMessages(host, state.messages, {
+        newState.messages = await rereadMessages(host, state, {
           agentId: runContext.agentId,
           groupId: runContext.groupId,
           threadId: runContext.threadId,
@@ -1128,7 +1128,7 @@ export const callToolsBatch =
     } else {
       newState.messages = await rereadMessages(
         host,
-        state.messages,
+        state,
         {
           agentId: state.origin?.agentId,
           groupId: state.origin?.groupId,

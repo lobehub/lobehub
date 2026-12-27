@@ -71,9 +71,18 @@ const result = (id: string, callId: string, content = `result ${callId}`) => ({
 });
 
 describe('mergePersistedMessages', () => {
+  const run = { assistantMessageId: 's1', operationId: 'op' };
+  const merge = (current: any[], rows: any[]) => mergePersistedMessages(current, rows, run);
+  const steer = {
+    content: 'also do this',
+    id: 'steer',
+    metadata: { steer: true, steerOperationId: 'op' },
+    role: 'user',
+  };
+
   it('adds the results of the run and keeps everything else untouched', () => {
     const current = [q1, a1, prompt, step];
-    const merged = mergePersistedMessages(current, [
+    const merged = merge(current, [
       stored(q1),
       stored(a1),
       storedStep,
@@ -88,7 +97,7 @@ describe('mergePersistedMessages', () => {
 
   it('takes over a result that was rewritten after the run stored it', () => {
     expect(
-      mergePersistedMessages(
+      merge(
         [prompt, step, result('t1', 'c1', 'started'), result('t2', 'c2')],
         [storedStep, result('t1', 'c1', 'finished'), result('t2', 'c2')],
       ),
@@ -96,11 +105,10 @@ describe('mergePersistedMessages', () => {
   });
 
   it('adds a follow-up at the position it was stored', () => {
-    const steer = { content: 'also do this', id: 'steer', role: 'user' };
     const next = { content: 'ok', id: 's2', role: 'assistant' };
 
     expect(
-      mergePersistedMessages(
+      merge(
         [q1, prompt, step, result('t1', 'c1'), next],
         [stored(q1), storedStep, result('t1', 'c1'), result('t2', 'c2'), steer, stored(next)],
       ),
@@ -108,13 +116,15 @@ describe('mergePersistedMessages', () => {
   });
 
   it('adds a follow-up that joins before the first answer', () => {
-    const steer = { content: 'also do this', id: 'steer', role: 'user' };
     const placeholder = { content: '...', id: 's1', role: 'assistant' };
 
-    expect(
-      mergePersistedMessages([q1, a1, prompt], [stored(q1), stored(a1), placeholder, steer]),
-    ).toEqual([q1, a1, prompt, steer]);
-    expect(mergePersistedMessages([prompt], [placeholder, steer])).toEqual([prompt, steer]);
+    expect(merge([q1, a1, prompt], [stored(q1), stored(a1), placeholder, steer])).toEqual([
+      q1,
+      a1,
+      prompt,
+      steer,
+    ]);
+    expect(merge([prompt], [placeholder, steer])).toEqual([prompt, steer]);
   });
 
   it("leaves out other runs' answers and history the run did not start from", () => {
@@ -122,7 +132,7 @@ describe('mergePersistedMessages', () => {
     const other = { content: 'B', id: 'b1', role: 'assistant', tools: [{ id: 'other' }] };
 
     expect(
-      mergePersistedMessages(
+      merge(
         [q1, prompt, step],
         [skipped, stored(q1), storedStep, other, result('t9', 'other'), result('t1', 'c1')],
       ),
@@ -135,11 +145,31 @@ describe('mergePersistedMessages', () => {
     const otherResult = { ...result('t9', 'c1', 'for B'), parentId: 'b1' };
 
     expect(
-      mergePersistedMessages(
-        [q1, prompt, step],
-        [stored(q1), storedStep, other, otherResult, result('t1', 'c1')],
-      ),
+      merge([q1, prompt, step], [stored(q1), storedStep, other, otherResult, result('t1', 'c1')]),
     ).toEqual([q1, prompt, step, result('t1', 'c1')]);
+  });
+
+  it('leaves out messages other people or turns wrote meanwhile', () => {
+    const current = [q1, prompt, step];
+    const write = (metadata?: Record<string, unknown>) => ({
+      content: 'not for this run',
+      id: 'new',
+      metadata,
+      parentId: 's1',
+      role: 'user',
+    });
+
+    // A new turn, a message that joined another run, and one sent now.
+    for (const metadata of [
+      undefined,
+      { steer: true, steerOperationId: 'op-2' },
+      { steer: true, steerOperationId: null },
+    ])
+      expect(merge(current, [stored(q1), storedStep, write(metadata)])).toEqual(current);
+
+    // Steered in before the operation was recorded: known by the answer it follows.
+    const legacy = write({ steer: true });
+    expect(merge(current, [stored(q1), storedStep, legacy])).toEqual([...current, legacy]);
   });
 });
 
@@ -235,5 +265,21 @@ describe('applyCompressionToMessages', () => {
         stored: { a1: 'g0', b1: 'g9', q1: 'g0', s1: 'g1', t1: 'g1' },
       }),
     ).toEqual([shared, prompt, summary, next]);
+  });
+
+  it("leaves out another run's summary of its own steps", () => {
+    // The empty answer a member replying in parallel started with, held since the start.
+    const placeholder = { content: '...', id: 'b1', role: 'assistant' };
+    const theirs = { ...summary, id: 'g9' };
+    expect(
+      apply(
+        [q1, placeholder, prompt, step, first, next],
+        [q1, theirs, summary, next],
+        ['s1', 't1'],
+        {
+          stored: { b1: 'g9', s1: 'g1', t1: 'g1' },
+        },
+      ),
+    ).toEqual([q1, placeholder, prompt, summary, next]);
   });
 });

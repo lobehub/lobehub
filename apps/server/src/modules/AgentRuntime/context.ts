@@ -1,4 +1,8 @@
-import { type AgentState, type SandboxContextSnapshot } from '@lobechat/agent-runtime';
+import {
+  type AgentState,
+  type RunIdentity,
+  type SandboxContextSnapshot,
+} from '@lobechat/agent-runtime';
 import type { SkillIndexSnapshot } from '@lobechat/context-engine';
 import type { AgentDocumentIndexSnapshot } from '@lobechat/context-engine/agent-document';
 import {
@@ -21,7 +25,6 @@ import type {
 } from '@/server/services/agentRuntime/types';
 import { type ToolExecutionService } from '@/server/services/toolExecution';
 
-import type { RunIdentity } from './runHistory';
 import { type IStreamEventManager } from './types';
 
 export interface RuntimeExecutorContext {
