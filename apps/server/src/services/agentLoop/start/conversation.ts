@@ -20,6 +20,7 @@ export const readConversation = (
 ) =>
   refreshMessagesFromDB(
     {
+      messageModel,
       queryMessagesFromDB: (from: AgentState) =>
         queryMessagesFromDB({ messageModel, serverDB: db, userId } as never, from),
     } as never,
@@ -43,7 +44,35 @@ export async function hydrateConversation(deps: ConversationDeps, state: AgentSt
  */
 export async function storedMessages(deps: ConversationDeps, state: AgentState) {
   if (!hasNonPersistedMessage(state.messages)) return;
-  return messagesBefore({ ...state, messages: await readConversation(deps, state) });
+  // By themselves: beside the other one they would only be added to what is there.
+  const alone = { ...state, messages: [] };
+  return messagesBefore({ ...state, messages: await readConversation(deps, alone) });
+}
+
+/** A message of another member, and the ID of the one it stands behind. */
+export interface Overheard {
+  after?: string;
+  message: AgentState['messages'][number];
+}
+
+/**
+ * The previous engine started another run after a decision, which read the
+ * conversation as of then: with its own steps, and with the members of the group
+ * that finished while it waited. Returns what it reads, and what of that others
+ * wrote since the turn began, which the engine does not have yet.
+ */
+export async function continueConversation(deps: ConversationDeps, state: AgentState) {
+  const { assistantMessageId: _first, ...origin } = state.origin ?? {};
+  const now = { ...state, createdAt: new Date().toISOString(), messages: [], origin };
+  const messages = await readConversation(deps, now);
+  // Only members answer beside each other, see `getRunIdentity`.
+  if (origin.lineage?.orchestrationRole !== 'member') return { messages, overheard: [] };
+  const known = await readConversation(deps, { ...state, messages: [] });
+  const knownIds = new Set(known.map(({ id }) => id));
+  const overheard: Overheard[] = messages.flatMap((message, index) =>
+    knownIds.has(message.id) ? [] : [{ after: messages[index - 1]?.id, message }],
+  );
+  return { messages, overheard };
 }
 
 /** Without the row the turn answers in. The engine adds it when it is filled. */

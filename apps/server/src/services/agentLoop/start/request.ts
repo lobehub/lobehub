@@ -26,6 +26,7 @@ import { sealToolRun, toolRunFacts, withoutConnection } from '../host/runtime';
 import { hasServerHook } from '../hostHooks';
 import { inlineManifest, toolCatalog } from '../toolCatalog';
 import type { CollectedRun } from './collect';
+import type { Overheard } from './conversation';
 import { buildMaterials } from './materials';
 import { buildPolicy, mentionedIds } from './policy';
 import { liveFacts } from './refresh';
@@ -239,14 +240,16 @@ const compressionOf = async (
 
 /**
  * What a turn goes on with after somebody decided, where the previous engine
- * started another run. The conversation stays as the engine has it.
+ * started another run. The conversation stays as the engine has it, with what
+ * other members of the group added to it since.
  */
 export async function buildPlan({
   db,
   deployment,
   hookTypes,
+  overheard = [],
   run,
-}: Omit<ContextRequest, 'snapshots'>): Promise<Plan> {
+}: Omit<ContextRequest, 'snapshots'> & { overheard?: Overheard[] }): Promise<Plan> {
   const { state } = run;
   // Only the start has the conversation.
   const [{ input, storedMessages: _stored, ...materials }, route, compression] = await Promise.all([
@@ -258,7 +261,11 @@ export async function buildPlan({
   const toolset = toolsetOf(state);
   return create(PlanSchema, {
     compression,
-    materialsJson: JSON.stringify({ ...materials, input: facts }),
+    materialsJson: JSON.stringify({
+      ...materials,
+      input: facts,
+      ...(overheard.length > 0 && { overheard }),
+    }),
     maxSteps: state.maxSteps ?? 0,
     resultMaxLength: state.world?.agent?.chatConfig?.toolResultMaxLength ?? 0,
     route,

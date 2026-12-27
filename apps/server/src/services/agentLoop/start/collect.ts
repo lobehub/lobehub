@@ -72,8 +72,14 @@ export interface CollectedRun {
   tooling: ServerCallLlmTooling;
 }
 
-/** The state the previous engine would create this operation with. */
-export async function buildRunState(source: RunSource): Promise<AgentState> {
+/**
+ * The state the previous engine would create this operation with. `readMessages`
+ * is how that run comes to its conversation.
+ */
+export async function buildRunState(
+  source: RunSource,
+  readMessages: typeof hydrateConversation = hydrateConversation,
+): Promise<AgentState> {
   const { agent, deps, operationId, operationTaskId, params, runFacts, turn } = source;
   const { shareGate } = agent;
   const runContext = { ...buildRunContext(params, agent, turn, runFacts), runByGo: true };
@@ -145,7 +151,7 @@ export async function buildRunState(source: RunSource): Promise<AgentState> {
     }),
     slots,
   ) as AgentState;
-  await hydrateConversation(deps, state);
+  await readMessages(deps, state);
   await bindActivatedDevice(
     {
       computeDeviceContext: (current: AgentState, messages?: UIChatMessage[]) =>

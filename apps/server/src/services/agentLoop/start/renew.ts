@@ -12,6 +12,7 @@ import type { InternalExecAgentParams } from '@/server/services/aiAgent/types';
 import type { HostOperation } from '../host/operation';
 import { askOf, openAsk, type TurnAsk, turnDeps, updateAsk } from './ask';
 import { buildRunState, collectContext, type RunSource } from './collect';
+import { continueConversation, type Overheard } from './conversation';
 import { followUpSettingsOf, noteFollowUpSettings } from './followUpSettings';
 import { acceptedTurn, storedHooks } from './launch';
 import { buildPlan } from './request';
@@ -147,9 +148,20 @@ export async function renew(
   if (!sealed) throw new Error('The turn does not say what was asked');
   const ask = await openAsk(deployment, operation.id, sealed);
   const source = await renewedSource(db, operation, ask, request);
-  const state = await buildRunState(source);
+  let overheard: Overheard[] = [];
+  const state = await buildRunState(source, async (deps, state) => {
+    const read = await continueConversation(deps, state);
+    if (read.messages.length > 0) state.messages = read.messages;
+    overheard = read.overheard;
+  });
   const run = await collectContext(source.deps, state, nothingAdded);
-  const plan = await buildPlan({ db, deployment, hookTypes: storedHooks(operation), run });
+  const plan = await buildPlan({
+    db,
+    deployment,
+    hookTypes: storedHooks(operation),
+    overheard,
+    run,
+  });
   const deviceId = state.binding?.device?.id;
   return {
     keep: async () => {

@@ -261,7 +261,16 @@ async function reportMember(
   // Of several members the action itself tells what each one said.
   const speaks = alone && mode === 'in_group' && onComplete === 'resume';
   const said = speaks
-    ? await memberMessages(target.deps.queryMessagesFromDB, operationState(parent, scope), member)
+    ? await memberMessages(
+        target.deps.queryMessagesFromDB,
+        operationState(parent, scope),
+        member,
+        () =>
+          target.model.queryTopicMessageTree({
+            threadId: parent.threadId,
+            topicId: parent.topicId!,
+          }),
+      )
     : undefined;
   const taken = await hand(services, parent, signalId, dispatchId, startedAtMs, target, said);
   if (!taken || alone) return;

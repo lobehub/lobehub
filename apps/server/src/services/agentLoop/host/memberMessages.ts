@@ -1,6 +1,11 @@
 import type { AgentState } from '@lobechat/agent-runtime';
-import { parse } from '@lobechat/conversation-flow';
 import type { UIChatMessage } from '@lobechat/types';
+
+import {
+  getRunIdentity,
+  readRunHistory,
+  type ReadRunHistoryOptions,
+} from '@/server/modules/AgentRuntime/runHistory';
 
 interface SpokenMember {
   groupToolMessageId: string;
@@ -20,6 +25,7 @@ export async function memberMessages(
   /** Of the supervisor. */
   state: AgentState,
   { groupToolMessageId, operationId }: SpokenMember,
+  loadTree?: ReadRunHistoryOptions['loadTree'],
 ): Promise<UIChatMessage[]> {
   const rows = await readRows(state);
   const byId = new Map(rows.map((row) => [row.id, row]));
@@ -40,6 +46,9 @@ export async function memberMessages(
   const root = answers.map(rootOf).find((id) => id !== undefined);
   if (!root) return [];
   const said = new Set(rows.filter((row) => rootOf(row) === root).map(({ id }) => id));
-  const { flatList } = parse(rows, undefined, { threadId: state.origin?.threadId });
-  return flatList.filter(({ id }) => said.has(id));
+  const history = await readRunHistory(rows, getRunIdentity(state), {
+    loadTree,
+    threadId: state.origin?.threadId,
+  });
+  return history.filter(({ id }) => said.has(id));
 }
