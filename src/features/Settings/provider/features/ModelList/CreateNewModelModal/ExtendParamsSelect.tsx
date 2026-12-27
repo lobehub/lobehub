@@ -35,10 +35,6 @@ const EXTEND_PARAMS_OPTIONS: ExtendParamsOption[] = [
     key: 'enableAdaptiveThinking',
   },
   {
-    hintKey: 'providerModels.item.modelConfig.extendParams.options.preserveThinking.hint',
-    key: 'preserveThinking',
-  },
-  {
     hintKey: 'providerModels.item.modelConfig.extendParams.options.reasoningBudgetToken.hint',
     key: 'reasoningBudgetToken',
   },
@@ -116,7 +112,6 @@ const PREVIEW_META: Partial<Record<ExtendParamsType, PreviewMeta>> = {
   imageAspectRatio2: { labelSuffix: ' (Nano Banana 2)', previewWidth: 350, tag: 'aspect_ratio' },
   imageResolution: { labelSuffix: '', previewWidth: 250, tag: 'resolution' },
   imageResolution2: { labelSuffix: ' (512px+)', previewWidth: 280, tag: 'resolution' },
-  preserveThinking: { labelSuffix: '', previewWidth: 460, tag: 'preserve_thinking' },
   reasoningMode: { labelSuffix: ' (GPT-5.6)', previewWidth: 280, tag: 'reasoning.mode' },
   reasoningBudgetToken: { previewWidth: 350, tag: 'thinking.budget_tokens' },
   reasoningBudgetToken32k: {
@@ -262,7 +257,6 @@ const ExtendParamsSelect = memo<ExtendParamsSelectProps>(({ model, value, onChan
       disableContextCaching: <Switch checked disabled />,
       enableAdaptiveThinking: <Switch checked disabled />,
       enableReasoning: <Switch checked disabled />,
-      preserveThinking: <Switch checked disabled />,
       imageAspectRatio: <ImageAspectRatioSelect value="1:1" />,
       imageAspectRatio2: <ImageAspectRatio2Select value="1:1" />,
       imageResolution: <ImageResolutionSlider value="1K" />,
@@ -374,7 +368,8 @@ const ExtendParamsSelect = memo<ExtendParamsSelectProps>(({ model, value, onChan
         placeholder={placeholder}
         popupMatchSelectWidth={false}
         style={{ width: '100%' }}
-        value={value}
+        // Saved lists may still name a param that is no longer picked here.
+        value={value && normalizeExtendParamsValue(value, definitionMap)}
         optionRender={(option) => {
           const def = definitionMap.get(option.value as ExtendParamsType);
           if (!def) return option.label;

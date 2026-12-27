@@ -739,13 +739,6 @@ export const processModelList = async (
 };
 
 /**
- * Vendors whose earlier reasoning is only replayed by their own runtime. New API and
- * AiHubMix serve them through the generic OpenAI route, which drops it, so the
- * `preserveThinking` switch would do nothing there.
- */
-const VENDOR_RUNTIME_REPLAY_PROVIDERS = new Set(['minimax', 'qwen', 'xiaomimimo']);
-
-/**
  * Process model list for mixed providers
  * @param modelList Model list
  * @param providerid Optional provider ID, used to get its local configuration file
@@ -794,19 +787,6 @@ export const processMultiProviderModelList = async (
         includeKnownExtendParams,
         includeSearchSettings,
       });
-
-      if (
-        processedModel?.settings?.extendParams &&
-        (providerid === 'aihubmix' || providerid === 'newapi') &&
-        VENDOR_RUNTIME_REPLAY_PROVIDERS.has(detectedProvider)
-      ) {
-        processedModel.settings = {
-          ...processedModel.settings,
-          extendParams: processedModel.settings.extendParams.filter(
-            (param) => param !== 'preserveThinking',
-          ),
-        };
-      }
 
       if (processedModel && includeSearchSettings && providerLocalModelConfig?.settings) {
         const localSettings = providerLocalModelConfig.settings as AiModelSettings | undefined;

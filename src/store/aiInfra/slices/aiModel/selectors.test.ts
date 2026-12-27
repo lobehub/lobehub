@@ -376,6 +376,15 @@ describe('aiModelSelectors', () => {
       );
     });
 
+    it('loads the config for a thinking model that declares no control', () => {
+      const state = {
+        ...withModel([]),
+        enabledAiModels: [{ abilities: { reasoning: true }, id: 'm', providerId: 'p' }],
+      } as any;
+      expect(aiModelSelectors.isModelHasPreserveThinking('m', 'p')(state)).toBe(true);
+      expect(aiModelSelectors.isModelHasChatConfig('m', 'p')(state)).toBe(true);
+    });
+
     it('keeps preserveThinking out of the agent params form', () => {
       const only = withModel(['preserveThinking']);
       expect(aiModelSelectors.isModelHasExtendParams('m', 'p')(only)).toBe(false);

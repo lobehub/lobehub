@@ -63,7 +63,7 @@ export const openaiGpt62ChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-11-17',
     settings: {
-      extendParams: ['textVerbosity', 'preserveThinking'],
+      extendParams: ['textVerbosity'],
       reasoningEffort: { default: 'medium', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
       searchImpl: 'params',
     },
@@ -131,7 +131,7 @@ export const openaiGpt62ChatModels: AIChatModelCard[] = [
     },
     releasedAt: '2026-11-17',
     settings: {
-      extendParams: ['textVerbosity', 'preserveThinking'],
+      extendParams: ['textVerbosity'],
       reasoningEffort: { default: 'medium', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
       searchImpl: 'params',
     },

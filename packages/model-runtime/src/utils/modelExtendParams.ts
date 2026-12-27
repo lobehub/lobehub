@@ -226,8 +226,8 @@ export const applyModelExtendParams = (ctx: ApplyModelExtendParamsContext): Mode
     extendParams.enabledContextCaching = false;
   }
 
-  // Preserve historical thinking content (provider support required)
-  if (modelExtendParams.includes('preserveThinking') && typeof preserveThinking === 'boolean') {
+  // The caller already decided whether the choice applies to the model.
+  if (typeof preserveThinking === 'boolean') {
     extendParams.preserveThinking = preserveThinking;
   }
 

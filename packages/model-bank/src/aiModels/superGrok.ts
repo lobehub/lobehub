@@ -26,7 +26,6 @@ const superGrokChatModels: AIChatModelCard[] = [
     knowledgeCutoff: '2026-05',
     releasedAt: '2026-09-21',
     settings: {
-      extendParams: ['preserveThinking'],
       reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high', 'xhigh'] },
       searchImpl: 'params',
     },
@@ -51,7 +50,6 @@ const superGrokChatModels: AIChatModelCard[] = [
     knowledgeCutoff: '2026-02',
     releasedAt: '2026-08-12',
     settings: {
-      extendParams: ['preserveThinking'],
       reasoningEffort: { default: 'high', levels: ['low', 'medium', 'high', 'xhigh'] },
       searchImpl: 'params',
     },
@@ -75,7 +73,6 @@ const superGrokChatModels: AIChatModelCard[] = [
     id: 'grok-4.5',
     releasedAt: '2026-07-08',
     settings: {
-      extendParams: ['preserveThinking'],
       reasoningEffort: { levels: ['low', 'medium', 'high'] },
       searchImpl: 'params',
     },

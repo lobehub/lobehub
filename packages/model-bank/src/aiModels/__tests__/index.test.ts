@@ -386,7 +386,7 @@ describe('recent direct-provider models', () => {
         maxOutput: 128_000,
         releasedAt,
         settings: {
-          extendParams: ['textVerbosity', 'preserveThinking'],
+          extendParams: ['textVerbosity'],
           reasoningEffort: { default: 'medium', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
           searchImpl: 'params',
         },
@@ -420,7 +420,7 @@ describe('recent direct-provider models', () => {
       knowledgeCutoff: '2026-04',
       maxOutput: 128_000,
       settings: {
-        extendParams: ['textVerbosity', 'preserveThinking'],
+        extendParams: ['textVerbosity'],
         reasoningEffort: { default: 'medium', levels: ['low', 'medium', 'high', 'xhigh', 'max'] },
       },
     });

@@ -1,0 +1,53 @@
+import { BRANDING_PROVIDER } from '@lobechat/business-const/branding';
+import { isDeepSeekThinkingEligibleModel } from '@lobechat/model-runtime/providers/deepseek/modelId';
+import { isKimiAlwaysPreserveThinkingModel } from '@lobechat/model-runtime/providers/moonshot/modelId';
+import { ModelProvider } from 'model-bank/modelProvider';
+
+/**
+ * Models that reject or misread a history without their earlier reasoning, so
+ * it is sent whatever the user chose. DeepSeek is not listed here: a V4 model
+ * stops needing it once its thinking is disabled.
+ */
+export const isPreserveThinkingAlwaysOn = (model: string, provider: string): boolean =>
+  // Kimi K2.7+ Code has preserved thinking always active and cannot opt out.
+  ((provider === ModelProvider.Moonshot || provider === BRANDING_PROVIDER) &&
+    isKimiAlwaysPreserveThinkingModel(model)) ||
+  // Meta always uses Responses with stateless encrypted reasoning replay; the
+  // opaque continuation state must survive history building and tool loops
+  // independently of the user's visible-thinking preference.
+  provider === ModelProvider.Meta;
+
+const isClaudeModel = (model: string) => /(?:^|[./])claude-/i.test(model.trim());
+
+export interface PreserveThinkingModelFacts {
+  extendParams?: readonly string[] | null;
+  model: string;
+  provider: string;
+  /** The model's `reasoning` ability. */
+  reasoning?: boolean | null;
+}
+
+/**
+ * Whether the user chooses if earlier reasoning is sent back to this model. The
+ * settings form and the request resolver share this rule, so the switch never
+ * shows without an effect on the request, nor the other way round.
+ */
+export const isPreserveThinkingConfigurable = ({
+  extendParams,
+  model,
+  provider,
+  reasoning,
+}: PreserveThinkingModelFacts): boolean => {
+  if (isPreserveThinkingAlwaysOn(model, provider) || isDeepSeekThinkingEligibleModel(model))
+    return false;
+
+  // Cards and model rows written while this was an extend param still declare it.
+  if (extendParams?.includes('preserveThinking')) return true;
+
+  // The branding provider picks its models one by one through their cards.
+  if (provider === BRANDING_PROVIDER) return false;
+
+  // Newer Claude models verify that replayed thinking still matches the history
+  // before it, which the Anthropic runtime does not handle yet.
+  return !!reasoning && !isClaudeModel(model);
+};

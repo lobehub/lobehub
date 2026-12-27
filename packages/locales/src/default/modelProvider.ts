@@ -282,8 +282,6 @@ export default {
     'For Gemini 3 image generation models; controls resolution of generated images.',
   'providerModels.item.modelConfig.extendParams.options.imageResolution2.hint':
     'For Gemini 3.1 Flash Image models; controls resolution of generated images (supports 512px).',
-  'providerModels.item.modelConfig.extendParams.options.preserveThinking.hint':
-    'For models that can read their earlier reasoning, such as GPT, Grok, GLM, Qwen, MiniMax and MiMo; sends historical assistant reasoning back to model context.',
   'providerModels.item.modelConfig.extendParams.options.reasoningBudgetToken.hint':
     'For Claude, Qwen3 and similar; controls token budget for reasoning.',
   'providerModels.item.modelConfig.extendParams.options.reasoningBudgetToken32k.hint':
