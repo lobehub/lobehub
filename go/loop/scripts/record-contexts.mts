@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 
-import { Cases, SKILL_TEXT } from './context-cases.mts';
+import { Cases, effortRequests, SKILL_TEXT } from './context-cases.mts';
 import { legacy } from './legacy-modules.mts';
 
 type Any = any;
@@ -68,6 +68,15 @@ const helper = async (name: string, args: Any, run: (...args: Any[]) => unknown)
   }
   process.stdout.write(`${JSON.stringify({ args: given, helper: name, out })}\n`);
 };
+const modelParams = (request: Any, facts: Any) =>
+  helper('modelParams', [request, facts], async (given, facts) => {
+    const { capabilities, enableAgentMode, historyCount, modelDisplayName, modelKnowledgeCutoff, preserveThinkingForPayload, resolvedExtendParams, shouldReplayAssistantReasoning, stream } =
+      await resolveModelParams(given, createFrozenModelParamsProviders(facts));
+    return {
+      capabilities: Object.fromEntries(Object.entries(capabilities).map(([key, can]: Any) => [key, can(given.model, given.provider)])),
+      enableAgentMode, historyCount, modelDisplayName, modelKnowledgeCutoff, preserveThinkingForPayload, resolvedExtendParams, shouldReplayAssistantReasoning, stream,
+    };
+  });
 /** Calls the small functions with the history a conversation ended with. */
 const helpers = async (cases: Cases, messages: Any[], snapshots: Any) => {
   const step = cases.int(21);
@@ -89,14 +98,7 @@ const helpers = async (cases: Cases, messages: Any[], snapshots: Any) => {
     await helper('skillRoutes', [`${cases.some(5, cases.address, 1).join(' ')} ${cases.pick(['', '', 'install'])}`], (given) => extractSkillImportRoutes(given).map((route: Any) => [route.method, route.url, route.identifier ?? route.type ?? '']));
   for (let i = 0; i < 5; i++) {
     const [request, facts] = cases.modelRequest();
-    await helper('modelParams', [request, facts], async (given, facts) => {
-      const { capabilities, enableAgentMode, historyCount, modelDisplayName, modelKnowledgeCutoff, preserveThinkingForPayload, resolvedExtendParams, shouldReplayAssistantReasoning, stream } =
-        await resolveModelParams(given, createFrozenModelParamsProviders(facts));
-      return {
-        capabilities: Object.fromEntries(Object.entries(capabilities).map(([key, can]: Any) => [key, can(given.model, given.provider)])),
-        enableAgentMode, historyCount, modelDisplayName, modelKnowledgeCutoff, preserveThinkingForPayload, resolvedExtendParams, shouldReplayAssistantReasoning, stream,
-      };
-    });
+    await modelParams(request, facts);
   }
 };
 /** What a request says about the tools activated since the run started. */
@@ -339,4 +341,5 @@ const cases = new Cases(Number(seed));
 for (let i = 0; i < Number(count); i++) await conversation(cases, `${seed}.${i}`);
 for (let i = 0; i < Math.max(1, Number(count) / 100); i++) await libraries(cases);
 if (Number(count) >= 100) await limits(cases);
+for (const [request, facts] of effortRequests()) await modelParams(request, facts);
 process.stderr.write(`${JSON.stringify({ dateDifferences, stages: Object.fromEntries(stages) }, null, 1)}\n`);

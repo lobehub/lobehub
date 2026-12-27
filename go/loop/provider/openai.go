@@ -67,6 +67,11 @@ type openAIRuntime struct {
 	alsoResponses *regexp.Regexp
 }
 
+// hyModel finds Tencent's own ids of the Hy models, which spell the effort
+// "none" their own way in Chat Completions (`toWireReasoningEffort`). It goes by
+// the ID that is sent, whoever serves the model.
+var hyModel = regexp.MustCompile(`(?i)^hy\d`)
+
 // badInput is an error the TypeScript runtime throws before the request.
 func badInput(message string) error {
 	return &RefusedError{Type: "AgentRuntimeError", Message: message}
@@ -178,6 +183,9 @@ func (c *conversion) openAI(runtime openAIRuntime, payload, plan *js.Object) (*R
 	body := handled.Without("apiMode", "preserveThinking").Set("messages", messages)
 	if !runtime.noUser {
 		body.Set("user", c.user())
+	}
+	if body.Get("reasoning_effort") == "none" && hyModel.MatchString(c.requestModel(requested, model)) {
+		body.Set("reasoning_effort", "no_think")
 	}
 	c.setCacheKey(runtime, body)
 	usage := js.Undefined

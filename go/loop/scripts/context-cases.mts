@@ -43,6 +43,25 @@ const MODELS: [string, string][] = [
 const ZONES = ['Asia/Shanghai', 'America/New_York', 'UTC', 'Asia/Kolkata', 'Europe/London', '+05:30', '-0330', 'Local', 'Pacific/Chatham'];
 const MESSAGE_FIELDS = ['parentId', 'threadId', 'groupId', 'topicId'];
 
+/** Settings of a custom model from when "off" was still "no_think". */
+const SAVED_EFFORTS: Any[] = [
+  { controlsThinking: true, default: 'no_think', levels: ['no_think', 'low', 'high'] }, { levels: ['no_think', 'low', 'high'] },
+  { default: 'high', levels: ['no_think', 'none', 'high'] }, { controlsThinking: true, levels: ['no_think'] }, { default: 'no_think', levels: ['low', 'high'] },
+];
+/** Every way to have picked an effort, on every way to have declared it. */
+export const effortRequests = (): [Any, Any][] => {
+  const now = [undefined, { default: 'high', levels: ['none', 'low', 'high'] }, { controlsThinking: true, default: 'none', levels: ['none', 'high'] }];
+  const model = 'hy4-flash';
+  return [...now, ...SAVED_EFFORTS].flatMap((own) => [undefined, { default: 'no_think', levels: ['no_think', 'high'] }, { default: 'none', levels: ['none', 'high'] }].flatMap((other) =>
+    ['no_think', 'none', undefined, 'high'].flatMap((reasoningEffort) => ['card', 'row'].map((from): [Any, Any] => [
+      { agent: { chatConfig: {} }, model, provider: 'my-provider' },
+      {
+        cards: [{ id: model, providerId: 'my-provider', ...(from === 'card' && { reasoningEffort: own }) }, { id: model, providerId: 'hunyuan', reasoningEffort: other }],
+        model, provider: 'my-provider', reasoningConfig: { reasoningEffort }, ...(from === 'row' && { userModelRow: { reasoningEffort: own } }),
+      },
+    ]))));
+};
+
 export class Cases {
   private state: number;
   private serial = 0;
@@ -595,10 +614,10 @@ export class Cases {
     const provider = this.pick(['openai', 'lobehub', 'moonshot', 'deepseek', 'meta', 'anthropic', 'my-provider']);
     const params = ['enableReasoning', 'reasoningBudgetToken', 'reasoningBudgetToken32k', 'reasoningBudgetToken80k', 'enableAdaptiveThinking', 'disableContextCaching', 'preserveThinking', 'textVerbosity', 'thinking', 'thinkingBudget', 'reasoningMode', 'urlContext', 'imageAspectRatio', 'imageAspectRatio2', 'imageResolution', 'imageResolution2'];
     const extend = () => this.pick<unknown>([[], null, params.filter(() => this.chance(0.3)), params.filter(() => this.chance(0.15)), ['preserveThinking']]);
-    const effort = () => this.pick<unknown>([null, { levels: ['low', 'medium', 'high'] }, { controlsThinking: true, levels: ['none', 'low', 'high', 'max'], ...this.opt(0.5, { default: () => this.pick(['none', 'high', 'xhigh']) }) }, { controlsThinking: true, default: 'high', levels: ['high', 'max'] }, { levels: [] }]);
+    const effort = () => this.pick<unknown>([null, { levels: ['low', 'medium', 'high'] }, { controlsThinking: true, levels: ['none', 'low', 'high', 'max'], ...this.opt(0.5, { default: () => this.pick(['none', 'high', 'xhigh']) }) }, { controlsThinking: true, default: 'high', levels: ['high', 'max'] }, { levels: [] }, ...SAVED_EFFORTS]);
     const abilities = () => this.pick<unknown>([{}, null, this.opt(0.5, { audio: () => this.chance(0.5), functionCall: () => this.chance(0.5), video: () => this.chance(0.5), vision: () => this.chance(0.7) })]);
     const card = (): Any => ({ id: this.pick([model, model, 'other']), providerId: this.pick([provider, provider, 'openai', 'azure']), ...this.opt(0.5, { abilities, deploymentName: () => this.pick([model, null]), displayName: () => this.pick(['Name', null]), extendParams: extend, imageResolutions: () => this.pick([[], ['1K', '8K'], null]), knowledgeCutoff: () => this.pick(['2026-01', null]), reasoningEffort: effort }) });
-    const picks = () => this.opt(0.4, { preserveThinking: () => this.chance(0.5), reasoningEffort: () => this.pick(['none', 'low', 'high', 'max', 'xhigh', null]), reasoningMode: () => this.pick(['pro', 'standard']) });
+    const picks = () => this.opt(0.4, { preserveThinking: () => this.chance(0.5), reasoningEffort: () => this.pick(['none', 'no_think', 'low', 'high', 'max', 'xhigh', null]), reasoningMode: () => this.pick(['pro', 'standard']) });
     const chatConfig = () => this.opt(0.5, {
       disableContextCaching: () => this.chance(0.5), enableAdaptiveThinking: () => this.pick([true, false, null]), enableAgentMode: () => this.chance(0.5), enableReasoning: () => this.pick([true, true, false, null]), enableStreaming: () => this.chance(0.5), historyCount: () => this.pick([0, 5, null]),
       imageAspectRatio: () => '16:9', imageAspectRatio2: () => '4:1', imageResolution: () => this.pick(['1K', '4K', '8K']), imageResolution2: () => '512px', reasoningBudgetToken: () => this.pick([0, 2048]), reasoningBudgetToken32k: () => 4096, reasoningBudgetToken80k: () => this.pick([0, 8192]),

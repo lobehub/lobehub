@@ -148,6 +148,15 @@ func modelCapabilities(request, row, card, canonical object) object {
 	)
 }
 
+// effortName is normalizeReasoningEffortLevel: what was saved before "off" had
+// one name everywhere still says "no_think".
+func effortName(level any) any {
+	if level == "no_think" {
+		return "none"
+	}
+	return level
+}
+
 // effortSettings is the reasoning effort control of a model with its default
 // filled in: its own, that of the same model elsewhere, or the middle level.
 func effortSettings(own object, same []any) object {
@@ -155,11 +164,21 @@ func effortSettings(own object, same []any) object {
 		own = find(same, func(settings object) bool { return settings != nil })
 	}
 	levels := list(own.Get("levels"))
+	if slices.Contains(levels, any("no_think")) {
+		var named []any
+		for _, level := range levels {
+			if level = effortName(level); !slices.Contains(named, level) {
+				named = append(named, level)
+			}
+		}
+		levels = named
+		own = own.With("levels", levels)
+	}
 	if len(levels) == 0 {
 		return nil
 	}
 	for _, settings := range append([]any{own}, same...) {
-		if level := obj(settings).Get("default"); js.Truthy(level) && slices.Contains(levels, level) {
+		if level := effortName(obj(settings).Get("default")); js.Truthy(level) && slices.Contains(levels, level) {
 			return own.With("default", level)
 		}
 	}
@@ -167,6 +186,7 @@ func effortSettings(own object, same []any) object {
 }
 
 func effortLevel(settings object, picked any) any {
+	picked = effortName(picked)
 	if js.Truthy(picked) && slices.Contains(list(settings.Get("levels")), picked) {
 		return picked
 	}

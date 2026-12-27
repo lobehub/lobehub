@@ -560,6 +560,22 @@ const vendorSet = (vendor: string): CallSet => {
     )) : []),
   };
 };
+/** How a request says that a model must not think, by the model that gets it. */
+if (api === 'efforts') {
+  const mapped = { 'gpt-5.5': 'hy3', 'hy3': 'ep-1', 'hy4-flash': 'tencent/hy3', 'my-model': 'HY4-flash' };
+  const models = ['hy3', 'hy4-flash', 'Hy3-preview', 'tencent/hy3', 'hy-3', 'deepseek-v4-pro', 'gpt-5.5', 'my-model'];
+  let index = 0;
+  for (const [apiType, provider] of [['openai', 'lobehub'], ['hunyuan', 'hunyuan'], ['openrouter', 'openrouter'], ['newapi', 'newapi']])
+    for (const model of models)
+      for (const modelIdMapping of [undefined, mapped])
+        for (const apiMode of [undefined, 'responses'])
+          for (const reasoning_effort of ['none', 'high', undefined]) {
+            const payload = { apiMode, messages: [{ content: 'Hello', role: 'user' }], model, reasoning_effort };
+            const route = { apiType, options: { baseURL: 'https://relay.test/v1', modelIdMapping }, provider };
+            process.stdout.write(JSON.stringify({ v: 1, name: `efforts-${index}`, op: 'op_synthetic', seq: index++, step: 0, call: 1, kind: 'turn', payload, options: {}, route, assets: {}, env: MODULE_ENV }) + '\n');
+          }
+  process.exit(0);
+}
 const vendors = VENDORS[api];
 let set = SETS[api];
 if (!set && !vendors) throw new Error(`unknown call set ${api}`);
