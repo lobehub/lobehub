@@ -342,7 +342,12 @@ export const buildAnthropicMessages = async (
   } = {},
 ): Promise<Anthropic.Messages.MessageParam[]> => {
   // Every image is inlined as base64, so keep the request under the body limit first.
-  const oaiMessages = await inlineImagesWithinBudget(inputMessages, options.imageBudget);
+  // One dead link must not fail the request: the image stays in the history, so every later
+  // turn would fail as well.
+  const oaiMessages = await inlineImagesWithinBudget(inputMessages, {
+    ...options.imageBudget,
+    omitUnavailable: true,
+  });
   const messages: Anthropic.Messages.MessageParam[] = [];
 
   // === Two-pass strategy to guarantee tool_use / tool_result pairing ===
