@@ -22,12 +22,11 @@ import { appEnv } from '@/envs/app';
 import { canPerformResourceAction } from '@/server/services/resourcePermission';
 import { safeMatterOptions } from '@/server/utils/safeMatterOptions';
 
+import { createPackageReader, PACKAGE_READ_CONCURRENCY } from '../skill/packageReader';
 import { renderSkillIndexContent, validateSkillName } from '../skillManagement/frontmatter';
 import { packSkillArchive } from '../userSkill/archive';
 import { skillRegistryStorage } from './storage';
 
-/** Storage reads one package rebuild runs at once. */
-const STORAGE_READ_CONCURRENCY = 5;
 /** Times an update is re-applied on a newer version before it gives up as STALE. */
 const UPDATE_REBASE_ATTEMPTS = 3;
 
@@ -171,6 +170,8 @@ export class SkillRegistryService {
    */
   private buildPackage = async (params: {
     body: string;
+    /** Files of the version this one replaces; those it keeps are not stored again. */
+    current?: Record<string, SkillResourceMeta> | null;
     description: string;
     files: { data: Uint8Array | string; path: string }[];
     name: string;
@@ -195,6 +196,7 @@ export class SkillRegistryService {
               Buffer.from(typeof file.data === 'string' ? file.data : file.data),
             ]),
           ),
+          params.current,
         )
       : {};
 
@@ -207,21 +209,21 @@ export class SkillRegistryService {
     };
   };
 
-  /** Reads every file of the current package back, by path. */
+  /** Reads files of a package back, by path; `zipFileHash` is the zip that holds them all. */
   private readFiles = async (
     resources: Record<string, SkillResourceMeta> | null,
-  ): Promise<{ data: Uint8Array; path: string }[]> =>
-    pMap(
-      Object.entries(resources ?? {}),
-      async ([path, meta]) => ({
-        data:
-          meta.content !== undefined
-            ? new TextEncoder().encode(meta.content)
-            : await skillRegistryStorage.readByHash(this.owner(), meta.fileHash),
-        path,
-      }),
-      { concurrency: STORAGE_READ_CONCURRENCY },
-    );
+    zipFileHash?: string | null,
+  ): Promise<{ data: Uint8Array; path: string }[]> => {
+    const files = Object.entries(resources ?? {});
+    const read = await createPackageReader({
+      files: files.map(([, meta]) => meta),
+      readByHash: (hash) => skillRegistryStorage.readByHash(this.owner(), hash),
+      zipFileHash,
+    });
+    return pMap(files, async ([path, meta]) => ({ data: await read(meta), path }), {
+      concurrency: PACKAGE_READ_CONCURRENCY,
+    });
+  };
 
   // ========== Agent-owned skills ==========
 
@@ -249,13 +251,15 @@ export class SkillRegistryService {
     const detail: RegistrySkillDetail = { ...skill };
     if (options.includeFiles) {
       const decoder = new TextDecoder('utf-8', { fatal: true });
-      detail.files = (await this.readFiles(skill.resources)).map(({ data, path }) => {
-        try {
-          return { content: decoder.decode(data), path };
-        } catch {
-          return { content: '', path };
-        }
-      });
+      detail.files = (await this.readFiles(skill.resources, skill.zipFileHash)).map(
+        ({ data, path }) => {
+          try {
+            return { content: decoder.decode(data), path };
+          } catch {
+            return { content: '', path };
+          }
+        },
+      );
     }
     if (options.includeVersions) detail.versions = await this.model.listVersions(skill.id);
     return detail;
@@ -426,7 +430,7 @@ export class SkillRegistryService {
         if (!target.resources?.[path])
           throw new SkillRegistryError('INVALID', `Skill file "${path}" does not exist.`);
 
-      const current = await this.readFiles(target.resources);
+      const current = await this.readFiles(target.resources, target.zipFileHash);
       const byPath = new Map<string, Uint8Array | string>(current.map((f) => [f.path, f.data]));
       for (const path of params.files?.remove ?? []) byPath.delete(path);
       for (const file of upserts) byPath.set(file.path, file.content);
@@ -434,6 +438,7 @@ export class SkillRegistryService {
       const pkg = await this.buildPackage({
         body: params.body ?? target.content ?? '',
         description: params.description ?? target.description,
+        current: target.resources,
         files: [...byPath.entries()].map(([path, data]) => ({ data, path })),
         name: target.name,
       });

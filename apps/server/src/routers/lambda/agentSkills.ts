@@ -686,7 +686,11 @@ export const agentSkillsRouter = router({
         return [];
       }
 
-      return ctx.skillResourceService.listResources(skill.resources, input.includeContent);
+      return ctx.skillResourceService.listResources(
+        skill.resources,
+        input.includeContent,
+        skill.zipFileHash,
+      );
     }),
 
   readResource: skillResourceProcedure
