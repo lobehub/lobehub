@@ -6,8 +6,8 @@ class RAGService {
     return lambdaClient.document.parseFileContent.mutate({ id, skipExist });
   };
 
-  createParseFileTask = async (id: string, skipExist?: boolean) => {
-    return lambdaClient.chunk.createParseFileTask.mutate({ id, skipExist });
+  createParseFileTask = async (id: string, skipExist?: boolean, transcribeVideo = false) => {
+    return lambdaClient.chunk.createParseFileTask.mutate({ id, skipExist, transcribeVideo });
   };
 
   retryParseFile = async (id: string) => {
@@ -26,8 +26,8 @@ class RAGService {
     return lambdaClient.chunk.semanticSearchForChat.mutate(params, { signal });
   };
 
-  getFileContents = async (fileIds: string[], signal?: AbortSignal, toolMessageId?: string) => {
-    return lambdaClient.chunk.getFileContents.mutate({ fileIds, toolMessageId }, { signal });
+  getFileContents = async (fileIds: string[], signal?: AbortSignal) => {
+    return lambdaClient.chunk.getFileContents.mutate({ fileIds }, { signal });
   };
 
   deleteMessageRagQuery = async (id: string) => {

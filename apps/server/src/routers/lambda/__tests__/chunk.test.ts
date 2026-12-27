@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AsyncTaskModel } from '@/database/models/asyncTask';
 import { ChunkModel } from '@/database/models/chunk';
@@ -7,9 +7,10 @@ import { DocumentModel } from '@/database/models/document';
 import { EmbeddingModel } from '@/database/models/embedding';
 import { FileModel } from '@/database/models/file';
 import { MessageModel } from '@/database/models/message';
+import { router } from '@/libs/trpc/lambda';
 import { ChunkService } from '@/server/services/chunk';
 import { DocumentService } from '@/server/services/document';
-import { FileService } from '@/server/services/file';
+import { AsyncTaskStatus } from '@/types/asyncTask';
 
 import { chunkRouter } from '../chunk';
 
@@ -28,12 +29,13 @@ vi.mock('@/database/models/file', () => ({ FileModel: vi.fn() }));
 vi.mock('@/database/models/message', () => ({ MessageModel: vi.fn() }));
 vi.mock('@/server/services/chunk', () => ({ ChunkService: vi.fn() }));
 vi.mock('@/server/services/document', () => ({ DocumentService: vi.fn() }));
-vi.mock('@/server/services/file', () => ({ FileService: vi.fn() }));
 vi.mock('@/database/server', () => ({ getServerDB: vi.fn() }));
 
 describe('chunkRouter.getFileContents — ID branching', () => {
   const userId = 'user_test';
   let mockCtx: any;
+  const queue = vi.fn().mockResolvedValue('task_new');
+  const tasks = { delete: vi.fn(), findById: vi.fn() };
   let documentModelMock: any;
   let fileModelMock: any;
   let documentServiceMock: any;
@@ -55,7 +57,7 @@ describe('chunkRouter.getFileContents — ID branching', () => {
       return documentServiceMock;
     });
     vi.mocked(AsyncTaskModel).mockImplementation(function () {
-      return {} as any;
+      return tasks as any;
     });
     vi.mocked(ChunkModel).mockImplementation(function () {
       return {} as any;
@@ -67,7 +69,7 @@ describe('chunkRouter.getFileContents — ID branching', () => {
       return {} as any;
     });
     vi.mocked(ChunkService).mockImplementation(function () {
-      return {} as any;
+      return { enqueueFileParse: queue } as any;
     });
 
     mockCtx = {
@@ -84,182 +86,53 @@ describe('chunkRouter.getFileContents — ID branching', () => {
     };
   });
 
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
-  it('does not issue a preview for an inaccessible video', async () => {
-    const sign = vi.fn();
-    vi.mocked(FileService).mockImplementation(function () {
-      return { createPreSignedUrlForPreview: sign } as any;
-    });
+  it('requires explicit opt-in even if the saved MIME differs from the upload', async () => {
+    fileModelMock.findById.mockResolvedValue({ fileType: 'video/mp4', id: 'file_clip' });
     const caller = chunkRouter.createCaller(mockCtx);
-    await expect(caller.getVideoPreview({ id: 'missing' })).resolves.toBeNull();
-    expect(sign).not.toHaveBeenCalled();
-  });
+    await caller.createParseFileTask({ id: 'file_clip' });
+    expect(queue).not.toHaveBeenCalled();
 
-  it.each(['pending', 'processing'])(
-    'checks the header before reporting a %s preview',
-    async (status) => {
-      vi.stubEnv('VIDEO_TRANSCRIPTION_COMMAND', '/opt/transcribe');
-      fileModelMock.findById.mockResolvedValue({
-        fileType: 'video/mp2t',
-        name: 'lesson.ts',
-        size: 4096,
-        url: 'key.ts',
-        chunkTaskId: 'task',
-      });
-      vi.mocked(AsyncTaskModel).mockImplementation(function () {
-        return {
-          findById: vi.fn().mockResolvedValue({ status, createdAt: new Date() }),
-        } as any;
-      });
-      const video = new Uint8Array(377);
-      video[0] = video[188] = video[376] = 0x47;
-      const read = vi
-        .fn()
-        .mockResolvedValueOnce(Buffer.from('export const x = 1;'.padEnd(377)))
-        .mockResolvedValueOnce(video);
-      vi.mocked(FileService).mockImplementation(function () {
-        return {
-          getFileByteArray: read,
-          getFileMetadata: vi
-            .fn()
-            .mockRejectedValue(Object.assign(new Error('Preview missing'), { name: 'NotFound' })),
-        } as any;
-      });
-      const caller = chunkRouter.createCaller(mockCtx);
-      expect(await caller.getVideoPreview({ id: 'source', includeStatus: true })).toBeNull();
-      expect(await caller.getVideoPreview({ id: 'vid', includeStatus: true })).toEqual({
-        status: 'pending',
-      });
-      expect(await caller.getVideoPreview({ id: 'vid' })).toBeNull();
-      expect(read).toHaveBeenCalledTimes(2);
-    },
-  );
-
-  it('checks only sync bytes when the file opens before the parse task exists', async () => {
-    vi.stubEnv('VIDEO_TRANSCRIPTION_COMMAND', '/opt/transcribe');
-    fileModelMock.findById.mockResolvedValue({
-      fileType: 'video/mp2t',
-      name: 'lesson.ts',
-      url: 'key.ts',
-      createdAt: new Date(),
-      size: 120000000,
-    });
-    const header = new Uint8Array(377);
-    header[0] = header[188] = header[376] = 0x47;
-    const read = vi.fn().mockResolvedValueOnce(header).mockResolvedValueOnce(new Uint8Array(377));
-    vi.mocked(FileService).mockImplementation(function () {
-      return {
-        getFileByteArray: read,
-        getFileMetadata: vi
-          .fn()
-          .mockRejectedValue(Object.assign(new Error('Missing'), { name: 'NoSuchKey' })),
-      } as any;
-    });
-    const caller = chunkRouter.createCaller(mockCtx);
-    const input = { id: 'vid', includeStatus: true };
-    expect(await caller.getVideoPreview(input)).toEqual({ status: 'pending' });
-    expect(read).toHaveBeenCalledWith('key.ts', { prefixBytes: 377, maxBytes: 377 });
-    expect(await caller.getVideoPreview(input)).toBeNull();
-  });
-
-  it('waits on a preview HEAD 403 only while a video task is active', async () => {
-    vi.stubEnv('VIDEO_TRANSCRIPTION_COMMAND', '/opt/transcribe');
-    fileModelMock.findById.mockResolvedValue({
-      chunkTaskId: 'task',
-      fileType: 'video/mp2t',
-      name: 'example.ts',
-      size: 4096,
-      url: 'example.ts',
-    });
-    const findById = vi
-      .fn()
-      .mockResolvedValueOnce({ createdAt: new Date(), status: 'processing' })
-      .mockResolvedValueOnce({ createdAt: new Date(), status: 'success' });
-    vi.mocked(AsyncTaskModel).mockImplementation(function () {
-      return { findById } as unknown as AsyncTaskModel;
-    });
-    const denied = Object.assign(new Error('Preview denied'), {
-      $metadata: { httpStatusCode: 403 },
-    });
-    const video = new Uint8Array(377);
-    video[0] = video[188] = video[376] = 0x47;
-    const read = vi
-      .fn()
-      .mockResolvedValueOnce(Buffer.from('export const x = 1;'.padEnd(377)))
-      .mockResolvedValueOnce(video)
-      .mockResolvedValueOnce(video)
-      .mockRejectedValueOnce(new Error('Source denied'));
-    vi.mocked(FileService).mockImplementation(function () {
-      return {
-        getFileByteArray: read,
-        getFileMetadata: vi.fn().mockRejectedValue(denied),
-      } as unknown as FileService;
-    });
-
-    const caller = chunkRouter.createCaller(mockCtx);
-    const input = { id: 'example', includeStatus: true };
-    await expect(caller.getVideoPreview(input)).resolves.toBeNull();
-    expect(read).toHaveBeenCalledWith('example.ts', { prefixBytes: 377, maxBytes: 377 });
-    await expect(caller.getVideoPreview(input)).resolves.toEqual({ status: 'pending' });
-    await expect(caller.getVideoPreview(input)).rejects.toThrow('Preview denied');
-    await expect(caller.getVideoPreview(input)).rejects.toThrow('Source denied');
-  });
-
-  it.each([0, 60_001])('reports disabled transcription for a %d ms old video', async (age) => {
-    vi.stubEnv('VIDEO_TRANSCRIPTION_COMMAND', undefined);
-    fileModelMock.findById.mockResolvedValue({
-      createdAt: new Date(Date.now() - age),
-      fileType: 'video/mp2t',
-      name: 'lesson.ts',
-      size: 4096,
-      url: 'key.ts',
-    });
-    const video = new Uint8Array(377);
-    video[0] = video[188] = video[376] = 0x47;
-    const read = vi
-      .fn()
-      .mockResolvedValueOnce(Buffer.from('export const x = 1;'.padEnd(377)))
-      .mockResolvedValueOnce(video);
-    vi.mocked(FileService).mockImplementation(function () {
-      return {
-        getFileByteArray: read,
-        getFileMetadata: vi
-          .fn()
-          .mockRejectedValue(Object.assign(new Error('Missing'), { name: 'NoSuchKey' })),
-      } as unknown as FileService;
-    });
-    const caller = chunkRouter.createCaller(mockCtx);
-    const input = { id: 'vid', includeStatus: true };
-    await expect(caller.getVideoPreview(input)).resolves.toBeNull();
-    await expect(caller.getVideoPreview(input)).rejects.toMatchObject({
-      code: 'PRECONDITION_FAILED',
-    });
-  });
-
-  it('signs only the private derivative of the current file', async () => {
-    vi.stubEnv('VIDEO_TRANSCRIPTION_COMMAND', undefined);
-    fileModelMock.findById.mockResolvedValue({
-      fileType: 'video/mp2t',
-      name: 'lesson.ts',
-      url: 'key.ts',
-    });
-    const sign = vi.fn().mockResolvedValue('signed');
-    vi.mocked(FileService).mockImplementation(function () {
-      return {
-        createPreSignedUrlForPreview: sign,
-        getFileMetadata: vi.fn().mockResolvedValue({ contentLength: 123 }),
-      } as any;
-    });
-    const caller = chunkRouter.createCaller(mockCtx);
-    expect(await caller.getVideoPreview({ id: 'vid' })).toBe('signed');
-    expect(sign).toHaveBeenCalledWith(
-      expect.stringMatching(/^video-previews\/[a-f0-9]{64}\.mp4$/),
-      3 * 3600,
+    await caller.createParseFileTask({ id: 'file_clip', transcribeVideo: true });
+    expect(queue).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'file_clip' }),
+      expect.objectContaining({ transcribeVideo: true }),
     );
   });
+
+  it('only retries a previously failed video transcription', async () => {
+    const file = { fileType: 'video/mp4', id: 'file_clip' };
+    const caller = chunkRouter.createCaller(mockCtx);
+    fileModelMock.findById.mockResolvedValue(file);
+    await caller.retryParseFileTask({ id: file.id });
+    fileModelMock.findById.mockResolvedValue({ ...file, chunkTaskId: 'task' });
+    tasks.findById.mockResolvedValue({ status: AsyncTaskStatus.Processing });
+    await caller.retryParseFileTask({ id: file.id });
+    expect(tasks.delete).not.toHaveBeenCalled();
+    expect(queue).not.toHaveBeenCalled();
+
+    tasks.findById.mockResolvedValue({ status: AsyncTaskStatus.Error });
+    await caller.retryParseFileTask({ id: file.id });
+    expect(queue).toHaveBeenCalledTimes(1);
+    expect(tasks.delete).toHaveBeenCalledWith('task');
+  });
+
+  it.each(['createParseFileTask', 'retryParseFileTask'] as const)(
+    'requires both file and model permissions for %s on videos',
+    async (method) => {
+      fileModelMock.findById.mockResolvedValue({ fileType: 'video/webm', id: 'file_clip' });
+      for (const scope of ['file:read', 'model:invoke']) {
+        const caller = router({ chunk: chunkRouter }).createCaller({
+          ...mockCtx,
+          apiKeyScopes: ['knowledge:write', scope],
+        });
+        const request = { id: 'file_clip', transcribeVideo: true };
+        await expect(caller.chunk[method](request)).rejects.toMatchObject({
+          code: 'FORBIDDEN',
+          message: 'Video indexing requires file:read and model:invoke.',
+        });
+      }
+    },
+  );
 
   it('reads docs_* directly from documents table without touching files', async () => {
     documentModelMock.findById.mockResolvedValue({

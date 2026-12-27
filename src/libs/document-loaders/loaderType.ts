@@ -1,4 +1,4 @@
-import { isChunkingUnsupported } from '@/utils/isChunkingUnsupported';
+import { isChunkingUnsupported, isTranscriptVideo } from '@/utils/isChunkingUnsupported';
 
 import { SUPPORT_TEXT_LIST } from './file';
 import { SUPPORTED_LANGUAGES, type SupportedLanguage } from './splitter/separators';
@@ -6,8 +6,7 @@ import { type FileLoaderType } from './types';
 
 /**
  * Resolve which built-in chunking loader handles a file, by filename.
- * This is the single source of truth `ChunkingLoader.partitionContent` dispatches on:
- * `undefined` means the chunking task is guaranteed to fail.
+ * Video transcription bypasses the built-in document loaders.
  */
 export const getChunkingLoaderType = (filename: string): FileLoaderType | undefined => {
   const name = filename.split(/[/\\]/).at(-1) ?? '';
@@ -44,16 +43,19 @@ export const getChunkingLoaderType = (filename: string): FileLoaderType | undefi
 };
 
 /**
- * Whether a file is eligible for chunking. Uses the parser's own registry when the
- * filename is known, and only falls back to the MIME heuristic when it is not.
+ * Document eligibility follows the loader registry. Video transcription can send
+ * the file to a provider, so only an explicit chunk action may start it.
  */
 export const isChunkingSupported = ({
+  automatic = false,
   fileType,
   name,
 }: {
+  automatic?: boolean;
   fileType?: string | null;
   name?: string | null;
 }): boolean => {
+  if (isTranscriptVideo(fileType)) return !automatic;
   if (name) return !!getChunkingLoaderType(name);
 
   return !isChunkingUnsupported(fileType ?? '');

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isChunkingUnsupported } from './isChunkingUnsupported';
+import { isChunkingUnsupported, isTranscriptVideo } from './isChunkingUnsupported';
 
 describe('isChunkingUnsupported', () => {
   it('should return true for image file types', () => {
@@ -39,5 +39,17 @@ describe('isChunkingUnsupported', () => {
     expect(isChunkingUnsupported('image-x-custom')).toBe(true);
     expect(isChunkingUnsupported('video-custom')).toBe(true);
     expect(isChunkingUnsupported('audio-special')).toBe(true);
+  });
+});
+
+describe('isTranscriptVideo', () => {
+  it('enables native video indexing without opting chat attachments into transcription', () => {
+    for (const mime of ['video/mp4', 'video/webm']) {
+      expect(isTranscriptVideo(mime)).toBe(true);
+      expect(isChunkingUnsupported(mime)).toBe(true);
+    }
+    for (const mime of ['audio/webm', 'video/mp2t', 'video/mp4x', 'video/quicktime', '']) {
+      expect(isTranscriptVideo(mime)).toBe(false);
+    }
   });
 });

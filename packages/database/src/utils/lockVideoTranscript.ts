@@ -1,3 +1,4 @@
+import { VIDEO_TRANSCRIPT_MIME_TYPES } from '@lobechat/utils/isChunkingUnsupported';
 import { and, eq, inArray, type SQL, sql } from 'drizzle-orm';
 
 import { documents, files } from '../schemas';
@@ -15,7 +16,7 @@ export const lockVideoTranscripts = async (tx: LockDB, condition: SQL, scope?: S
   const videos = await tx
     .select({ id: files.id, lock: sql`pg_advisory_xact_lock(${key})` })
     .from(files)
-    .where(and(condition, scope, eq(files.fileType, 'video/mp2t')))
+    .where(and(condition, scope, inArray(files.fileType, VIDEO_TRANSCRIPT_MIME_TYPES)))
     .orderBy(key);
   if (!videos.length) return;
 

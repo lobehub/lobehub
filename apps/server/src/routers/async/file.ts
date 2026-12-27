@@ -1,8 +1,7 @@
 import { ASYNC_TASK_TIMEOUT } from '@lobechat/business-config/server';
 import { RequestTrigger } from '@lobechat/types';
-import { isTransportStreamHeader } from '@lobechat/utils/transportStream';
+import { isTranscriptVideo } from '@lobechat/utils/isChunkingUnsupported';
 import { TRPCError } from '@trpc/server';
-import { eq } from 'drizzle-orm';
 import { chunk } from 'es-toolkit/compat';
 import pMap from 'p-map';
 import { z } from 'zod';
@@ -13,16 +12,15 @@ import { AsyncTaskModel } from '@/database/models/asyncTask';
 import { ChunkModel } from '@/database/models/chunk';
 import { EmbeddingModel } from '@/database/models/embedding';
 import { FileModel } from '@/database/models/file';
-import { files, type NewChunkItem, type NewEmbeddingsItem } from '@/database/schemas';
+import { type NewChunkItem, type NewEmbeddingsItem } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { fileEnv } from '@/envs/file';
 import { asyncAuthedProcedure, asyncRouter as router } from '@/libs/trpc/async';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import { ChunkService } from '@/server/services/chunk';
-import { getVideoTranscriber, readTransportStream } from '@/server/services/chunk/videoTranscript';
+import { transcribeVideo } from '@/server/services/chunk/videoTranscript';
 import { DocumentService } from '@/server/services/document';
 import { FileService } from '@/server/services/file';
-import { videoPreviewKey } from '@/server/services/file/videoPreview';
 import { isSharedLimitFailure, toAsyncTaskErrorType } from '@/server/services/fileParse/failure';
 import { resolveFileEmbeddingModel } from '@/server/services/knowledgeBase/fileEmbeddingModel';
 import { type IAsyncTaskError } from '@/types/asyncTask';
@@ -301,8 +299,8 @@ export const fileRouter = router({
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'File not found' });
       }
 
-      const transcriber = getVideoTranscriber(file);
-      if (!transcriber && file.size > MAX_FILE_PARSE_SIZE) {
+      const video = isTranscriptVideo(file.fileType);
+      if (file.size > MAX_FILE_PARSE_SIZE) {
         await asyncTaskModel.update(input.taskId, {
           error: new AsyncTaskError(
             AsyncTaskErrorType.FileTooLargeToParse,
@@ -335,9 +333,9 @@ export const fileRouter = router({
       }
 
       const parse = async (slot: ParseSlot) => {
-        let content: Uint8Array | undefined;
+        let content: Uint8Array;
         try {
-          if (!transcriber) content = await fileService.getFileByteArray(file.url);
+          content = await fileService.getFileByteArray(file.url, { maxBytes: MAX_FILE_PARSE_SIZE });
         } catch (e) {
           console.error(e);
           const errorCode = (e as any).Code;
@@ -370,8 +368,6 @@ export const fileRouter = router({
           throw e;
         }
 
-        if (!transcriber && !content) return;
-
         const asyncTask = await asyncTaskModel.findById(input.taskId);
 
         if (!asyncTask)
@@ -382,11 +378,11 @@ export const fileRouter = router({
 
           // Once the wait has given up the task is recorded as failed: the work behind it must not
           // write chunks or a success status over that afterwards.
-          let expired = false;
+          const controller = new AbortController();
           let timeoutTimer: NodeJS.Timeout | undefined;
           const timeoutPromise = new Promise((_, reject) => {
             timeoutTimer = setTimeout(() => {
-              expired = true;
+              controller.abort();
               reject(
                 new AsyncTaskError(
                   AsyncTaskErrorType.Timeout,
@@ -396,7 +392,7 @@ export const fileRouter = router({
             }, ASYNC_TASK_TIMEOUT);
           });
           const assertNotExpired = () => {
-            if (expired) {
+            if (controller.signal.aborted) {
               throw new AsyncTaskError(
                 AsyncTaskErrorType.Timeout,
                 'chunking task is timeout, please try again',
@@ -404,8 +400,6 @@ export const fileRouter = router({
             }
           };
 
-          let videoContent: string | undefined;
-          let frameEmbeddings: { embedding: number[]; index: number; model: string }[] | undefined;
           const chunkingPromise = async () => {
             // The task was created before it queued for a slot, and the stale-task watchdog
             // expires tasks by `createdAt`. Restart that clock now that parsing really begins,
@@ -416,60 +410,7 @@ export const fileRouter = router({
               status: AsyncTaskStatus.Processing,
             });
 
-            const partition = async () => {
-              if (transcriber) {
-                const result = await readTransportStream(
-                  (signal) => fileService.getFileStream(file.url, signal),
-                  file.size,
-                  transcriber,
-                  input.taskId,
-                  async (stream, signal) => {
-                    assertNotExpired();
-                    const current = await fileModel.findById(input.fileId);
-                    if (
-                      !current ||
-                      current.url !== file.url ||
-                      current.chunkTaskId !== input.taskId
-                    )
-                      throw new Error('Video task is no longer current');
-                    const key = videoPreviewKey(file.url);
-                    const uploaded = await fileService.uploadStream(key, stream, 'video/mp4', {
-                      abortSignal: signal,
-                      private: true,
-                    });
-                    // Permanent deletion can complete during upload. The object is shared
-                    // across users, so only reclaim it after the final reference disappears.
-                    const owner = await ctx.serverDB.query.files.findFirst({
-                      columns: { id: true },
-                      where: eq(files.url, file.url),
-                    });
-                    if (!owner) {
-                      if (uploaded?.versionId && uploaded.versionId !== 'null')
-                        await fileService.deleteFile(key, { versionId: uploaded.versionId });
-                      else if (uploaded?.etag)
-                        await fileService.deleteFile(key, { etag: uploaded.etag });
-                      throw new Error('Video source was removed during processing');
-                    }
-                  },
-                );
-                assertNotExpired();
-                if ('document' in result) {
-                  videoContent = result.document.content;
-                  frameEmbeddings = result.frameEmbeddings;
-                  return { chunks: result.chunks };
-                }
-                content = result.content;
-              }
-
-              if (!content) throw new Error('No file content available');
-              if (
-                !transcriber &&
-                file.fileType === 'video/mp2t' &&
-                /\.ts$/i.test(file.name) &&
-                isTransportStreamHeader(content)
-              )
-                throw new Error('Video transcription is not configured');
-
+            const partitionDocument = async () => {
               // parse file to document record first (for detailed content viewing)
               try {
                 await documentService.parseFile(input.fileId);
@@ -493,8 +434,31 @@ export const fileRouter = router({
                 filename: file.name,
               });
             };
-            const chunkResult: Awaited<ReturnType<ChunkService['chunkContent']>> =
-              await partition();
+            let chunkResult: Awaited<ReturnType<ChunkService['chunkContent']>>;
+            let videoContent: string | undefined;
+            if (video) {
+              // The file may have been replaced or deleted while waiting for a parse slot.
+              const current = await fileModel.findById(input.fileId);
+              if (
+                current?.chunkTaskId !== input.taskId ||
+                current.url !== file.url ||
+                current.fileType !== file.fileType
+              ) {
+                throw new Error('Video task is no longer current');
+              }
+              const transcript = await transcribeVideo({
+                bytes: content,
+                db: ctx.serverDB,
+                fileType: file.fileType,
+                signal: controller.signal,
+                userId: ctx.userId,
+                workspaceId,
+              });
+              videoContent = transcript.content;
+              chunkResult = { chunks: transcript.chunks };
+            } else {
+              chunkResult = await partitionDocument();
+            }
 
             assertNotExpired();
 
@@ -524,7 +488,6 @@ export const fileRouter = router({
                 taskId: input.taskId,
                 url: file.url,
                 content: sanitizeUTF8(videoContent),
-                frameEmbeddings,
                 items: chunks,
                 assertActive: assertNotExpired,
               });

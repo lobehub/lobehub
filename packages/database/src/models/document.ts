@@ -49,6 +49,7 @@ import {
 import type { LobeChatDatabase } from '../type';
 import { documentMatchesAccessScope } from '../utils/documentVisibility';
 import { notFileBackedPlaceholder } from '../utils/fileBackedPlaceholder';
+import { buildFileTransferUpdate } from '../utils/fileTransfer';
 import {
   fileReferenceMatchesAccessScope,
   notAgentShareFileReference,
@@ -153,7 +154,7 @@ export class DocumentModel {
       buildWorkspaceWhere(scope, documents),
       // Older video parse caches could have a broader visibility than their source.
       or(
-        sql`${documents.metadata}->>'source' IS DISTINCT FROM 'video-transcript'`,
+        sql`COALESCE(${documents.metadata}->>'source', '') <> 'video-transcript'`,
         exists(
           this.db
             .select({ id: files.id })
@@ -515,9 +516,8 @@ export class DocumentModel {
       .from(documents)
       // A file can legitimately own more than one document: `parseDocument`
       // writes a page-editor copy next to the parse cache `parseFile` writes.
-      // Prefer the transcript over any legacy TypeScript cache. Otherwise pick the oldest
-      // explicitly instead of leaving the choice to the
-      // query plan, so repeated lookups keep returning the same content.
+      // Prefer a timed transcript to an edited page. Otherwise pick the oldest
+      // document explicitly so repeated lookups return the same content.
       // `created_at` carries no uniqueness guarantee, so `id` breaks ties.
       // An agent-document upload's empty placeholder row holds no text, so it is
       // never the file's parse result; skipping it lets `parseFile` run.
@@ -947,7 +947,7 @@ export class DocumentModel {
       // document subtree in workspace scope.
       await (trx as LobeChatDatabase)
         .update(files)
-        .set({ ...ownershipUpdate, ...visibilityUpdate })
+        .set({ ...buildFileTransferUpdate(ownershipUpdate), ...visibilityUpdate })
         .where(inArray(files.parentId, ids));
 
       // History reads filter on the denormalized scope. A workspace target

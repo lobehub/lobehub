@@ -426,7 +426,11 @@ describe('resource manager store actions', () => {
       expect(mockForgetSnapshot).toHaveBeenCalledTimes(1);
     });
 
-    it('should chunk search hits that live outside the listed folder', async () => {
+    it.each([
+      ['application/pdf', 'report.pdf'],
+      ['video/mp4', 'lesson.mp4'],
+      ['video/webm', 'demo.webm'],
+    ])('manually chunks %s search hits outside the listed folder', async (fileType, name) => {
       const parseFilesToChunks = vi.fn().mockResolvedValue(undefined);
       const params = { pageSize: 50, q: 'report' } as any;
       useResourceManagerStore.setState({
@@ -437,9 +441,9 @@ describe('resource manager store actions', () => {
             items: [
               {
                 createdAt: new Date('2026-01-01T00:00:00Z'),
-                fileType: 'application/pdf',
+                fileType,
                 id: 'hit-1',
-                name: 'report.pdf',
+                name,
                 size: 0,
                 sourceType: 'file',
                 updatedAt: new Date('2026-01-01T00:00:00Z'),
@@ -455,9 +459,39 @@ describe('resource manager store actions', () => {
       });
       useFileStore.setState({ parseFilesToChunks } as any);
 
-      await useResourceManagerStore.getState().onActionClick('batchChunking');
+      const confirmVideos = vi.fn();
+      await useResourceManagerStore.getState().onActionClick('batchChunking', confirmVideos);
 
-      expect(parseFilesToChunks).toHaveBeenCalledWith(['hit-1'], { skipExist: true });
+      if (fileType.startsWith('video')) {
+        expect(parseFilesToChunks).not.toHaveBeenCalled();
+        expect(confirmVideos).toHaveBeenCalledOnce();
+        await confirmVideos.mock.calls[0][0]();
+      } else {
+        expect(confirmVideos).not.toHaveBeenCalled();
+      }
+      expect(parseFilesToChunks).toHaveBeenCalledWith(['hit-1'], {
+        skipExist: true,
+        transcribeVideoIds: new Set(fileType.startsWith('video') ? ['hit-1'] : []),
+      });
+    });
+
+    it('waits for consent when select-all includes unloaded rows that could be videos', async () => {
+      const parseFilesToChunks = vi.fn();
+      useFileStore.setState({ parseFilesToChunks });
+      mockResolveSelectionIds.mockResolvedValue({ ids: ['unloaded'], total: 1 });
+      useResourceManagerStore.setState({ selectAllState: 'all' });
+
+      const confirmVideos = vi.fn();
+      await useResourceManagerStore.getState().onActionClick('batchChunking', confirmVideos);
+
+      expect(confirmVideos).toHaveBeenCalledOnce();
+      expect(parseFilesToChunks).not.toHaveBeenCalled();
+      expect(useResourceManagerStore.getState().selectAllState).toBe('all');
+      await confirmVideos.mock.calls[0][0]();
+      expect(parseFilesToChunks).toHaveBeenCalledWith(['unloaded'], {
+        skipExist: true,
+        transcribeVideoIds: new Set(['unloaded']),
+      });
     });
   });
 });

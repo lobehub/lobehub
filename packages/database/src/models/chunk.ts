@@ -1,5 +1,6 @@
 import { CUSTOM_DOCUMENT_FILE_TYPE } from '@lobechat/const';
 import type { ChunkMetadata, FileChunk } from '@lobechat/types';
+import { VIDEO_TRANSCRIPT_MIME_TYPES } from '@lobechat/utils/isChunkingUnsupported';
 import {
   and,
   asc,
@@ -25,18 +26,11 @@ import {
   knowledgeBaseFiles,
   messageQueryChunks,
   unstructuredChunks,
-  videoFrameEmbeddings,
 } from '../schemas';
 import type { LobeChatDatabase } from '../type';
 import { insertInBatches } from '../utils/batchInsert';
 import { lockVideoTranscript } from '../utils/lockVideoTranscript';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
-
-interface FrameScope {
-  callerAgentVisibility?: 'private' | 'public' | null;
-  fileIds: string[];
-  model: string;
-}
 
 export class ChunkModel {
   private userId: string;
@@ -101,14 +95,12 @@ export class ChunkModel {
     taskId,
     url,
     items,
-    frameEmbeddings,
     content,
     assertActive,
   }: {
     assertActive: () => void;
     content: string;
     fileId: string;
-    frameEmbeddings?: { embedding: number[]; index: number; model: string }[];
     items: NewChunkItem[];
     taskId: string;
     url: string;
@@ -125,7 +117,7 @@ export class ChunkModel {
           and(
             eq(files.id, fileId),
             eq(files.chunkTaskId, taskId),
-            eq(files.fileType, 'video/mp2t'),
+            inArray(files.fileType, VIDEO_TRANSCRIPT_MIME_TYPES),
             eq(files.url, url),
             buildWorkspaceWhere(scope, files),
           ),
@@ -190,28 +182,16 @@ export class ChunkModel {
           ),
         );
       await tx.delete(embeddings).where(inArray(embeddings.chunkId, previous));
-      await tx.delete(videoFrameEmbeddings).where(inArray(videoFrameEmbeddings.chunkId, previous));
       await tx.update(chunks).set({ type: 'VideoCitation' }).where(inArray(chunks.id, previous));
       const model = new ChunkModel(
         tx as unknown as LobeChatDatabase,
         file.userId,
         file.workspaceId ?? undefined,
       );
-      const created = await model.bulkCreate(
+      await model.bulkCreate(
         items.map((item) => ({ ...item, userId: file.userId, workspaceId: file.workspaceId })),
         fileId,
       );
-      if (frameEmbeddings?.length) {
-        // INSERT RETURNING does not guarantee the order of rows.
-        const ids = new Map(created.map((row) => [row.index, row.id]));
-        await tx.insert(videoFrameEmbeddings).values(
-          frameEmbeddings.map(({ embedding, index, model }) => {
-            const chunkId = ids.get(index);
-            if (!chunkId) throw new Error('Missing video frame chunk');
-            return { chunkId, embedding, model };
-          }),
-        );
-      }
       assertActive();
     });
   };
@@ -369,7 +349,10 @@ export class ChunkModel {
         and(
           this.ownership(),
           or(
-            and(isNull(fileChunks.fileId), sql`${chunks.metadata}->>'startTime' IS NULL`),
+            and(
+              isNull(fileChunks.fileId),
+              sql`COALESCE(${chunks.metadata}->>'startTime', '') = ''`,
+            ),
             and(this.fileChunksOwnership(), this.fileOwnership()),
           ),
           restrictedKnowledgeBaseIds?.length
@@ -397,57 +380,6 @@ export class ChunkModel {
     }));
   };
 
-  private frameFilter = ({ callerAgentVisibility, fileIds, model }: FrameScope) =>
-    and(
-      inArray(fileChunks.fileId, fileIds),
-      buildWorkspaceWhere(
-        { callerAgentVisibility, userId: this.userId, workspaceId: this.workspaceId },
-        files,
-      ),
-      this.ownership(),
-      this.fileChunksOwnership(),
-      eq(files.fileType, 'video/mp2t'),
-      eq(videoFrameEmbeddings.model, model),
-    );
-
-  // Check the same scope before starting the optional local query encoder.
-  hasVideoFrames = async (scope: FrameScope) => {
-    if (!scope.fileIds.length) return false;
-    const [row] = await this.db
-      .select({ id: chunks.id })
-      .from(videoFrameEmbeddings)
-      .innerJoin(chunks, eq(chunks.id, videoFrameEmbeddings.chunkId))
-      .innerJoin(fileChunks, eq(chunks.id, fileChunks.chunkId))
-      .innerJoin(files, eq(files.id, fileChunks.fileId))
-      .where(this.frameFilter(scope))
-      .limit(1);
-    return !!row;
-  };
-
-  searchVideoFrames = async (args: FrameScope & { embedding: number[]; topK: number }) => {
-    if (!args.fileIds.length) return [];
-    const similarity = sql<number>`1 - (${cosineDistance(videoFrameEmbeddings.embedding, args.embedding)})`;
-    const rows = await this.db
-      .select({
-        fileId: files.id,
-        fileName: files.name,
-        id: chunks.id,
-        index: chunks.index,
-        metadata: chunks.metadata,
-        similarity,
-        text: chunks.text,
-        type: chunks.type,
-      })
-      .from(videoFrameEmbeddings)
-      .innerJoin(chunks, eq(chunks.id, videoFrameEmbeddings.chunkId))
-      .innerJoin(fileChunks, eq(chunks.id, fileChunks.chunkId))
-      .innerJoin(files, eq(files.id, fileChunks.fileId))
-      .where(this.frameFilter(args))
-      .orderBy(desc(similarity), asc(chunks.index), asc(chunks.id))
-      .limit(args.topK);
-    return rows.map((row) => ({ ...row, metadata: row.metadata as ChunkMetadata }));
-  };
-
   // Search only timed chunks of the same authorized files as the dense retriever.
   // Literal matching preserves identifiers such as image_map and does not treat "_" as a wildcard.
   searchVideoKeywords = async ({
@@ -462,7 +394,9 @@ export class ChunkModel {
     topK: number;
   }) => {
     if (!fileIds.length || !terms.length) return [];
-    const text = sql`lower(replace(replace(${chunks.text}, ${'\nOCR: '}, ' '), '] OCR: ', '] '))`;
+    // Do not count numbers in the generated time label as transcript matches.
+    const timeLabel = /^\[[0-9]{2,}:[0-9]{2}:[0-9]{2}–[0-9]{2,}:[0-9]{2}:[0-9]{2}\] /.source;
+    const text = sql`lower(regexp_replace(${chunks.text}, ${timeLabel}, ''))`;
     const matches = terms.map(
       (term, i) =>
         sql`case when strpos(${text}, ${term}) > 0 then ${i === 0 ? terms.length + 1 : 1}::int else 0 end`,
@@ -489,8 +423,8 @@ export class ChunkModel {
           buildWorkspaceWhere(scope, files),
           this.ownership(),
           this.fileChunksOwnership(),
-          eq(files.fileType, 'video/mp2t'),
-          sql`${chunks.metadata}->>'startTime' IS NOT NULL`,
+          inArray(files.fileType, VIDEO_TRANSCRIPT_MIME_TYPES),
+          sql`COALESCE(${chunks.metadata}->>'startTime', '') <> ''`,
           sql`${score} > 0`,
         ),
       )

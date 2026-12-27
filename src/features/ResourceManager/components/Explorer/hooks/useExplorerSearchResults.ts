@@ -6,6 +6,8 @@ import { getExplorerSearchParams, sortFileList } from '@/features/ResourceManage
 import type { AsyncTaskStatus } from '@/types/asyncTask';
 import { type FileListItem } from '@/types/files';
 
+import { useCheckTaskStatus } from '../useCheckTaskStatus';
+
 /**
  * Rows of the explorer's search overlay, or `searchParams: null` while no
  * keyword is typed.
@@ -48,6 +50,8 @@ export const useExplorerSearchResults = () => {
     }));
     return sortFileList(mapped, sorter, sortType, { groupFolders: Boolean(libraryId) }) ?? [];
   }, [libraryId, rawData, sorter, sortType]);
+
+  useCheckTaskStatus(data, searchKey);
 
   // Hits beyond the first page used to be unreachable: the overlay never asked
   // for the next page, so a keyword matching hundreds of files showed 50.

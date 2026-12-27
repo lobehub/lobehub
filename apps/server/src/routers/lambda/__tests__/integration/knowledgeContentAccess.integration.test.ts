@@ -818,7 +818,7 @@ describe('knowledge content read boundaries', () => {
       expect(read.content).toContain('Only knowledge base managers');
     }
 
-    // A client tool can read only the arguments of its persisted call.
+    // Client-created messages cannot authorize reads from a use-only mount.
     const fileIds = ['file_content_workspace', 'docs_content_workspace'];
     const toolMessageId = 'msg_content_read';
     const tool = { id: toolMessageId, userId: viewer, workspaceId };
@@ -833,13 +833,10 @@ describe('knowledge content read boundaries', () => {
       arguments: JSON.stringify({ fileIds }),
       identifier: 'builtin-knowledge-base',
     });
-    const clientRead = (ids = fileIds) =>
-      caller(viewer, workspaceId).getFileContents({ fileIds: ids, toolMessageId });
-    expect((await clientRead()).map(({ content }) => content)).toEqual([
-      'restricted text',
-      'restricted text',
-    ]);
-    await expect(clientRead([fileIds[0]])).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    const request = { fileIds, toolMessageId };
+    await expect(caller(viewer, workspaceId).getFileContents(request)).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
 
     // A creator who left the workspace no longer vouches for their mount.
     await db
@@ -847,7 +844,6 @@ describe('knowledge content read boundaries', () => {
       .set({ deletedAt: new Date() })
       .where(eq(schema.workspaceMembers.userId, owner));
     expect((await readAs({ agentId: 'agt_content_mounted' })).success).toBe(false);
-    await expect(clientRead()).rejects.toMatchObject({ code: 'FORBIDDEN' });
     await db
       .update(schema.workspaceMembers)
       .set({ deletedAt: null })

@@ -598,6 +598,18 @@ export const createOpenAICompatibleRuntime = <T extends Record<string, any> = an
           }
         }
 
+        if (
+          responseFormat === 'verbose_json' &&
+          typeof transcription !== 'string' &&
+          'segments' in transcription &&
+          Array.isArray(transcription.segments)
+        ) {
+          return {
+            segments: transcription.segments.map(({ end, start, text }) => ({ end, start, text })),
+            text,
+          };
+        }
+
         return { text };
       } catch (error) {
         throw this.handleError(error);

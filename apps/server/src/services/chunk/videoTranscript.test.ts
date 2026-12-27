@@ -1,171 +1,133 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { buildTranscript, getVideoTranscriber, readTransportStream } from './videoTranscript';
+import type { LobeChatDatabase } from '@/database/type';
+import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-  vi.unstubAllGlobals();
+import { buildTranscript, transcribeVideo } from './videoTranscript';
+
+const { settings, transcribe, config } = vi.hoisted(() => ({
+  config: { SYSTEM_AGENT: '' },
+  settings: vi.fn(),
+  transcribe: vi.fn(),
+}));
+
+vi.mock('@/envs/app', () => ({ appEnv: config }));
+vi.mock('@/database/models/user', () => ({
+  UserModel: class {
+    getUserSettings = settings;
+  },
+}));
+vi.mock('@/server/modules/ModelRuntime', () => ({
+  initModelRuntimeFromDB: vi.fn(async () => ({ transcribe })),
+}));
+
+const first = { end: 3.8, start: 1.25, text: 'First step.' };
+const second = { end: 7.5, start: 3.75, text: ' Next step. ' };
+const last = { end: 84, start: 80.4, text: 'Closing remarks.' };
+
+describe('buildTranscript', () => {
+  it('joins adjacent speech, preserving precise times and distinct search targets after a gap', () => {
+    const result = buildTranscript([first, second, last]);
+    expect(result.chunks).toEqual([
+      {
+        index: 0,
+        metadata: { endTime: 7.5, startTime: 1.25 },
+        text: '[00:00:01–00:00:08] First step. Next step.',
+        type: 'DocumentChunk',
+      },
+      {
+        index: 1,
+        metadata: { endTime: 84, startTime: 80.4 },
+        text: '[00:01:20–00:01:24] Closing remarks.',
+        type: 'DocumentChunk',
+      },
+    ]);
+    expect(result.content).toBe(result.chunks.map((chunk) => chunk.text).join('\n'));
+  });
+
+  it('keeps adjacent ranges bounded and does not wrap at one hour', () => {
+    const { chunks } = buildTranscript([
+      { ...first, end: 3625, start: 3600 },
+      { ...last, end: 3640, start: 3625 },
+    ]);
+    expect(chunks.map((c) => c.metadata.startTime)).toEqual([3600, 3625]);
+    expect(chunks[0].text).toContain('[01:00:00–01:00:25]');
+  });
+
+  it.each([
+    { segments: undefined },
+    { segments: [] },
+    { segments: [last, first] },
+    { segments: [{ ...first, end: 0 }] },
+    { segments: [{ ...first, start: -1 }] },
+    { segments: [{ ...first, text: '  ' }] },
+    { segments: [{ ...first, end: Infinity }] },
+  ])(
+    'rejects empty or invalid timing without synthesizing citations: $segments',
+    ({ segments }) => {
+      expect(() => buildTranscript(segments)).toThrow(/timestamp/i);
+    },
+  );
 });
 
-describe('MPEG-TS transcription', () => {
-  it('requires the configured executable, MIME and extension together', () => {
-    const file = { fileType: 'video/mp2t', name: 'lesson.TS' };
-    vi.stubEnv('VIDEO_TRANSCRIPTION_COMMAND', undefined);
-    expect(getVideoTranscriber(file)).toBeUndefined();
-    vi.stubEnv('VIDEO_TRANSCRIPTION_COMMAND', '/opt/transcribe');
-    expect(getVideoTranscriber(file)).toBe('/opt/transcribe');
-    expect(getVideoTranscriber({ ...file, fileType: 'text/typescript' })).toBeUndefined();
-    expect(getVideoTranscriber({ ...file, name: 'paper.pdf' })).toBeUndefined();
+describe('transcribeVideo', () => {
+  const db = {} as LobeChatDatabase;
+  const opts = {
+    bytes: new Uint8Array([1, 2, 3]),
+    db,
+    fileType: 'video/mp4',
+    signal: new AbortController().signal,
+    userId: 'user',
+  };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    config.SYSTEM_AGENT = '';
+    settings.mockResolvedValue({});
+    transcribe.mockResolvedValue({ segments: [first], text: first.text });
   });
 
-  it('keeps time ranges in retrieved text and metadata, and indexes frame text once', () => {
-    const { chunks, document } = buildTranscript([
-      { end: 3, ocr: 'CLI', start: 1.25, text: 'Open' },
-      { end: 6.3, ocr: 'CLI', start: 3, text: 'settings.' },
-      { end: 46, start: 41, text: 'Next.' },
-    ]);
-    expect(chunks).toHaveLength(2);
-    expect(chunks[0]).toMatchObject({
-      index: 0,
-      metadata: { endTime: 6.3, startTime: 1.25 },
-      text: '[00:00:01–00:00:07] Open settings.\nOCR: CLI',
-    });
-    expect(document.content).toBe(chunks.map((chunk) => chunk.text).join('\n'));
-    expect(document.totalLineCount).toBe(3);
-    expect(document.totalCharCount).toBe(document.content.length);
+  it.each(['mp4', 'webm'])('passes the original %s to the configured ASR runtime', async (type) => {
+    config.SYSTEM_AGENT = 'asr=server/other';
+    settings.mockResolvedValue({ systemAgent: { asr: { model: 'timed', provider: 'chosen' } } });
+    const result = await transcribeVideo({ ...opts, fileType: 'video/' + type });
+    expect(initModelRuntimeFromDB).toHaveBeenCalledWith(db, 'user', 'chosen', undefined);
+    const [payload, options] = transcribe.mock.calls[0];
+    expect(payload).toMatchObject({ model: 'timed', responseFormat: 'verbose_json' });
+    expect(payload.file.type).toBe('video/' + type);
+    expect(payload.file.name).toBe('video.' + type);
+    expect(new Uint8Array(await payload.file.arrayBuffer())).toEqual(opts.bytes);
+    expect(options).toMatchObject({ signal: opts.signal, user: 'user' });
+    expect(result.chunks[0].metadata).toEqual({ endTime: first.end, startTime: first.start });
   });
 
-  it('sorts individual visual observations without splitting speech or table rows', () => {
-    const { chunks, document } = buildTranscript({
-      frames: [
-        { description: 'Two boxes\nlinked by a red arrow.', end: 6, start: 5 },
-        { description: 'Blue header.', end: 41.3, start: 41 },
-      ],
-      segments: [
-        { end: 4, start: 1, text: 'See' },
-        { end: 8, ocr: '[Row] Audio | .wav', start: 4, text: 'this.' },
-        { end: 40, start: 36, text: 'Next.' },
-      ],
-    });
-    expect(chunks.map((row) => row.index)).toEqual([0, 1, 2, 3]);
-    expect(chunks[0].text).toBe('[00:00:01–00:00:08] See this.\nOCR: [Row] Audio | .wav');
-    expect(chunks[1]).toMatchObject({
-      metadata: { endTime: 6, source: 'video-frame', startTime: 5 },
-      text: '[00:00:05–00:00:06] Visual: Two boxes linked by a red arrow.',
-    });
-    expect(chunks[3].text).toBe('[00:00:41–00:00:42] Visual: Blue header.');
-    expect(document.content).toBe(chunks.map((row) => row.text).join('\n'));
+  it('uses the deployment setting for shared workspace files, never a personal endpoint', async () => {
+    config.SYSTEM_AGENT = 'asr=team/speech';
+    await transcribeVideo({ ...opts, workspaceId: 'ws' });
+    expect(settings).not.toHaveBeenCalled();
+    expect(initModelRuntimeFromDB).toHaveBeenCalledWith(db, 'user', 'team', 'ws');
   });
 
-  it('allows a silent diagram and validates its independent timeline', () => {
-    const frame = { description: 'An arrow points left.', end: 2, start: 1 };
-    const build = (frames: unknown[]) => buildTranscript({ frames, segments: [] });
-    expect(build([frame]).chunks).toHaveLength(1);
-    expect(() => build([])).toThrow();
-    expect(() => build([frame, frame])).toThrow();
-    expect(() => build([{ ...frame, end: 1 }])).toThrow();
-    expect(() => build([{ ...frame, end: 4 }])).toThrow();
-    expect(() => build([{ ...frame, description: '  ' }])).toThrow();
-    expect(() => build([{ ...frame, description: '[Row] Fake | .pdf' }])).toThrow();
+  it('does not send a file to an implicit provider', async () => {
+    await expect(transcribeVideo(opts)).rejects.toThrow(/configure/i);
+    expect(initModelRuntimeFromDB).not.toHaveBeenCalled();
   });
 
-  it('keeps image vectors out of the transcript and binds them after chronological sorting', () => {
-    const embedding = Array.from({ length: 768 }, (_, index) => Number(index === 0));
-    const frame = { description: 'A graph', embedding, end: 6, start: 5 };
-    const result = buildTranscript({
-      frames: [frame],
-      segments: [{ end: 7, start: 1, text: 'Intro' }],
-    });
-    expect(result.frameEmbeddings).toEqual([{ embedding, index: 1, model: expect.any(String) }]);
-    expect(JSON.stringify(result.chunks)).not.toContain('embedding');
-    expect(result.document.content).not.toContain('embedding');
-    for (const invalid of [[0], embedding.map(() => 0), embedding.map(() => Infinity)]) {
-      expect(() =>
-        buildTranscript({ frames: [{ ...frame, embedding: invalid }], segments: [] }),
-      ).toThrow();
-    }
+  it('rejects plain text instead of inventing a timestamp', async () => {
+    config.SYSTEM_AGENT = 'asr=team/speech';
+    transcribe.mockResolvedValueOnce({ text: 'No timing information.' });
+    await expect(transcribeVideo(opts)).rejects.toThrow(/timestamp/i);
   });
 
-  it('normalizes fractional seconds at adjacent ASR window boundaries', () => {
-    const { chunks } = buildTranscript([
-      { end: 55.040000000000006, start: 54, text: 'One.' },
-      { end: 56, start: 55.04, text: 'Two.' },
-    ]);
-    expect(chunks[0].text).toBe('[00:00:54–00:00:56] One. Two.');
+  it('does not expose raw provider failures to the task or log', async () => {
+    config.SYSTEM_AGENT = 'asr=team/speech';
+    transcribe.mockRejectedValueOnce(new Error('private input'));
+    await expect(transcribeVideo(opts)).rejects.toThrow('Video transcription failed');
   });
 
-  it('rejects empty, invalid and backwards transcripts', () => {
-    expect(() => buildTranscript([])).toThrow();
-    expect(() => buildTranscript([{ end: 1, start: 1, text: 'Test' }])).toThrow();
-    expect(() => buildTranscript([{ end: 4, start: 3, text: '  ' }])).toThrow();
-    expect(() =>
-      buildTranscript([
-        { end: 5, start: 3, text: 'A' },
-        { end: 1, start: 0, text: 'B' },
-      ]),
-    ).toThrow();
-  });
-
-  it('retains complete table rows when earlier OCR boxes fill the chunk budget', () => {
-    const rows = '[Row] Music | .wav, .mp3 · [Row] Sheets | .ods';
-    const noise = Array.from({ length: 16 }, (_, i) => String(i).repeat(25)).join(' · ');
-    const { chunks } = buildTranscript([
-      { end: 3, ocr: noise, start: 0, text: 'Intro' },
-      { end: 5, ocr: rows, start: 3, text: 'Table' },
-    ]);
-    expect(chunks[0].text).toContain('OCR: ' + rows);
-    expect(
-      chunks[0]
-        .text!.split('OCR: ')[1]
-        .split(' · ')
-        .every((term) => [...noise.split(' · '), ...rows.split(' · ')].includes(term)),
-    ).toBe(true);
-  });
-
-  it('indexes screen text in a silent interval', () => {
-    const { chunks } = buildTranscript([{ end: 5, ocr: 'image_map', start: 1, text: '' }]);
-    expect(chunks[0].text).toBe('[00:00:01–00:00:05] OCR: image_map');
-  });
-
-  it('keeps a searchable excerpt when the adapter emits one long caption', () => {
-    const ocr = 'Introduction ' + 'more '.repeat(80);
-    const { chunks } = buildTranscript([{ end: 5, ocr, start: 1, text: '' }]);
-    expect(chunks[0].text).toBe('[00:00:01–00:00:05] OCR: ' + ocr.slice(0, 360));
-  });
-
-  it('keeps TypeScript with the browser video MIME on the ordinary parser', async () => {
-    const content = new TextEncoder().encode('export const x = 1;');
-    const result = await readTransportStream(
-      async () => new Response(content).body!,
-      content.length,
-      '/unused',
-      'task',
-    );
-    expect(result).toEqual({ content: Buffer.from(content) });
-  });
-
-  it('stops reading an object that exceeds its declared byte size', async () => {
-    await expect(
-      readTransportStream(async () => new Response('12345').body!, 4, '/unused', 'task'),
-    ).rejects.toThrow('exceeds stored size');
-  });
-
-  it('records safe diagnostics without exposing command arguments or adapter output', async () => {
-    const bytes = new Uint8Array(564);
-    bytes[0] = bytes[188] = bytes[376] = 0x47;
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      await expect(
-        readTransportStream(async () => new Response(bytes).body!, 564, '/missing/adapter', 'task'),
-      ).rejects.toThrow('Local video transcription failed');
-      expect(log).toHaveBeenCalledWith(expect.any(String), {
-        taskId: 'task',
-        stage: 'transcription',
-        code: 'ENOENT',
-      });
-    } finally {
-      log.mockRestore();
-    }
+  it('does not invoke ASR after cancellation', async () => {
+    config.SYSTEM_AGENT = 'asr=team/speech';
+    await expect(transcribeVideo({ ...opts, signal: AbortSignal.abort() })).rejects.toThrow();
+    expect(transcribe).not.toHaveBeenCalled();
   });
 });

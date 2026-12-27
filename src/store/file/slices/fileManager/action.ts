@@ -365,7 +365,9 @@ export class FileManageActionImpl {
       if (!result) return;
       await this.#get().refreshFileList({ revalidateResources: true });
 
-      if (isChunkingSupported({ fileType: item.file.type, name: item.file.name })) {
+      if (
+        isChunkingSupported({ automatic: true, fileType: item.file.type, name: item.file.name })
+      ) {
         await this.#get().parseFilesToChunks([result.id], { skipExist: false });
       }
     } catch (error) {
@@ -423,15 +425,20 @@ export class FileManageActionImpl {
     await this.#get().refreshFileList();
   };
 
-  parseFilesToChunks = async (ids: string[], params?: { skipExist?: boolean }): Promise<void> => {
+  parseFilesToChunks = async (
+    ids: string[],
+    params?: { skipExist?: boolean; transcribeVideoIds?: ReadonlySet<string> },
+  ): Promise<void> => {
     const chunkTargetIds = await this.#resolveChunkTargetIds(ids);
     // toggle file ids
     this.#get().toggleParsingIds(chunkTargetIds);
 
     // parse files
-    const pools = chunkTargetIds.map(async (id) => {
+    const pools = chunkTargetIds.map(async (id, index) => {
       try {
-        await ragService.createParseFileTask(id, params?.skipExist);
+        // Selection uses resource IDs, while a parsed file can have a different backing ID.
+        const transcribeVideo = params?.transcribeVideoIds?.has(ids[index]) ?? false;
+        await ragService.createParseFileTask(id, params?.skipExist, transcribeVideo);
       } catch (e) {
         console.error(e);
       }
@@ -551,7 +558,7 @@ export class FileManageActionImpl {
     const fileIdsToEmbed = uploadResults
       .filter(
         ({ file, fileId }) =>
-          fileId && isChunkingSupported({ fileType: file.type, name: file.name }),
+          fileId && isChunkingSupported({ automatic: true, fileType: file.type, name: file.name }),
       )
       .map(({ fileId }) => fileId!);
 
@@ -864,7 +871,8 @@ export class FileManageActionImpl {
       const fileIdsToEmbed = uploadResults
         .filter(
           ({ file, fileId }) =>
-            fileId && isChunkingSupported({ fileType: file.type, name: file.name }),
+            fileId &&
+            isChunkingSupported({ automatic: true, fileType: file.type, name: file.name }),
         )
         .map(({ fileId }) => fileId!);
 

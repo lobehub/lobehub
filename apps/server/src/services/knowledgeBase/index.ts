@@ -21,7 +21,6 @@ import { isFileBackedPlaceholder } from '@/database/utils/fileBackedPlaceholder'
 import { readOriginalCharCount } from '@/database/utils/parsedDocument';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
-import { FRAME_MODEL, getFrameQueryEncoder } from '@/server/services/chunk/videoEmbedding';
 import { DocumentService } from '@/server/services/document';
 import { resolveEnterpriseContentScopes } from '@/server/services/enterpriseKnowledge/contentAccess';
 import { createFtsSearchRepo } from '@/server/services/ftsSearch';
@@ -208,22 +207,6 @@ export class KnowledgeBaseSearchService {
       });
     };
 
-    const imagePath = async (): Promise<SemanticSearchChunk[]> => {
-      const encode = getFrameQueryEncoder();
-      if (!encode || !input.query.trim()) return [];
-      const scope = {
-        callerAgentVisibility: this.callerAgentVisibility,
-        fileIds: await fileScope,
-        model: FRAME_MODEL,
-      };
-      if (!scope.fileIds.length || !(await this.chunkModel.hasVideoFrames(scope))) return [];
-      return this.chunkModel.searchVideoFrames({
-        ...scope,
-        embedding: await encode(input.query),
-        topK: 3,
-      });
-    };
-
     // Path 1: vector search over file chunks
     const vectorPath = async (): Promise<SemanticSearchChunk[]> => {
       const { model, provider } = await resolveFileEmbeddingModel(
@@ -279,23 +262,17 @@ export class KnowledgeBaseSearchService {
       return hits.filter((hit) => !hit.fileId || allowed.has(hit.fileId));
     };
 
-    const [vectorResult, bm25Result, keywordResult, imageResult] = await Promise.allSettled([
+    const [vectorResult, bm25Result, keywordResult] = await Promise.allSettled([
       vectorPath(),
       bm25Path(),
       keywordPath(),
-      imagePath(),
     ]);
-    if (imageResult.status === 'rejected') {
-      // Encoder errors may contain the question or local paths.
-      console.warn('[KnowledgeBaseSearchService] Frame retrieval unavailable.');
-    }
 
     const chunks = fuseVideoResults<SemanticSearchChunk>(
       vectorResult.status === 'fulfilled' ? vectorResult.value : [],
       keywordResult.status === 'fulfilled' ? keywordResult.value : [],
       topK,
       input.query,
-      imageResult.status === 'fulfilled' ? imageResult.value : [],
     );
     const documents: FtsSearchKnowledgeBaseDocumentHit[] =
       bm25Result.status === 'fulfilled' ? bm25Result.value : [];

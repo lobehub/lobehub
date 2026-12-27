@@ -2,7 +2,7 @@
 
 import { ActionIcon, confirmModal, cssVar, Flexbox, toast } from '@lobehub/ui';
 import { BookMinusIcon, FileBoxIcon, Trash2Icon } from 'lucide-react';
-import { memo } from 'react';
+import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
@@ -19,7 +19,7 @@ import { knowledgeBaseSelectors, useKnowledgeBaseStore } from '@/store/library';
 import { useHeaderActionSize } from '@/styles/density';
 
 import AddButton from '../../Header/AddButton';
-import BatchActionsDropdown from '../ToolBar/BatchActionsDropdown';
+import BatchActionsDropdown, { type MultiSelectActionType } from '../ToolBar/BatchActionsDropdown';
 import SortDropdown from '../ToolBar/SortDropdown';
 import SourceFilter from '../ToolBar/SourceFilter';
 import ViewSwitcher from '../ToolBar/ViewSwitcher';
@@ -40,7 +40,7 @@ const Header = memo(() => {
   const [
     libraryId,
     category,
-    onActionClick,
+    runAction,
     resolveSelectedResourceIds,
     selectAllState,
     selectFileIds,
@@ -57,6 +57,21 @@ const Header = memo(() => {
     s.viewMode,
   ]);
   const { allowed: canEditResources, reason } = usePermission('edit_own_content');
+  const onActionClick = useCallback(
+    (type: MultiSelectActionType) => {
+      if (type !== 'batchChunking') return runAction(type);
+      return runAction(type, (start) => {
+        confirmModal({
+          cancelText: t('cancel', { ns: 'common' }),
+          content: t('video.batchTranscribe', { ns: 'file' }),
+          okText: t('FileManager.actions.batchChunking'),
+          onOk: start,
+          title: t('FileManager.actions.batchChunking'),
+        });
+      });
+    },
+    [runAction, t],
+  );
   const isMobile = useIsMobile();
   const total = useFileStore((s) => s.total);
   const selectCount = getExplorerSelectedCount({

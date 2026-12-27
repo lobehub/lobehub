@@ -1,11 +1,13 @@
+import { isTranscriptVideo } from '@lobechat/utils/isChunkingUnsupported';
 import { cssVar, Drawer, Flexbox } from '@lobehub/ui';
 import { memo, useCallback, useState } from 'react';
 
 import dynamic from '@/libs/next/dynamic';
-import { fileManagerSelectors, useFileStore } from '@/store/file';
+import { useFileStore } from '@/store/file';
 
 import Content from './Content';
 import { VideoSeekContext } from './TimestampedText';
+import { useChunkFile } from './useChunkFile';
 
 const FileViewer = dynamic(() => import('@/features/FileViewer'), { ssr: false });
 
@@ -18,7 +20,7 @@ const ChunkDrawer = memo(() => {
     !!s.chunkDetailId,
     s.closeChunkDrawer,
   ]);
-  const file = useFileStore(fileManagerSelectors.getFileByChunkTargetId(fileId));
+  const file = useChunkFile(fileId);
 
   const [seek, setSeek] = useState<{ fileId: string; startTime: number }>();
   const onSeek = useCallback(
@@ -27,7 +29,7 @@ const ChunkDrawer = memo(() => {
     },
     [fileId],
   );
-  const isVideo = file?.fileType === 'video/mp2t';
+  const isVideo = isTranscriptVideo(file?.fileType);
 
   return (
     <Drawer

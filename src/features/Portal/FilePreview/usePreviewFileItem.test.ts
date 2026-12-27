@@ -98,8 +98,8 @@ describe('usePreviewFileItem', () => {
     ['loading', { isLoading: true }],
     ['showing a newer version', { editor: latest, isLoading: false }],
   ])('keeps a timestamp on the cited video while the editor is %s', (_, editorState) => {
-    portalFile = { fileId: 'file_recording', name: 'lecture.ts', videoSeek: { startTime: 0 } };
-    const video = { id: 'file_recording', name: 'lecture.ts', url: 'https://cdn/lecture.ts' };
+    portalFile = { fileId: 'file_recording', name: 'lecture.webm', videoSeek: { startTime: 0 } };
+    const video = { id: 'file_recording', name: 'lecture.webm', url: 'https://cdn/lecture.webm' };
     useFetchKnowledgeItem.mockReturnValue({ data: video, isLoading: false });
     useBusinessFileEditor.mockReturnValue(editorState);
 

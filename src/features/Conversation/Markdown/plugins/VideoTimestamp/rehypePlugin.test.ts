@@ -77,17 +77,20 @@ describe('answer video timestamps', () => {
     ).toBeUndefined();
   });
 
-  it('matches a raw tool result before the server projects it', () => {
-    const chunk = {
-      fileId: 'file_a',
-      id: 'c1',
-      metadata: { startTime: 1821.7, endTime: 1851.64 },
-      fileName: 'lesson.ts',
-    };
-    expect(find('00:30:21–00:30:52', [{ ...result, pluginState: { chunks: [chunk] } }])).toEqual(
-      citation,
-    );
-  });
+  it.each(['lesson.mp4', 'lesson.webm', undefined])(
+    'matches a raw tool result for %s before projection',
+    (fileName) => {
+      const chunk = {
+        fileId: 'file_a',
+        id: 'c1',
+        metadata: { startTime: 1821.7, endTime: 1851.64 },
+        fileName,
+      };
+      expect(find('00:30:21–00:30:52', [{ ...result, pluginState: { chunks: [chunk] } }])).toEqual(
+        citation,
+      );
+    },
+  );
 
   it('rewrites time ranges in prose but leaves links and code blocks intact', () => {
     const text = { type: 'text', value: 'See [00:30:21–00:30:52] and 04:52.' };

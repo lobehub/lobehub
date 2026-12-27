@@ -454,7 +454,22 @@ const MasonryFileItem = memo<MasonryFileItemProps>(
                 return <WebpageFileItem contentPreview={contentPreview} name={name} url={url} />;
               }
               case isVideo && !!url: {
-                return <VideoFileItem isInView={isInView} name={name} size={size} url={url} />;
+                return (
+                  <VideoFileItem
+                    chunkCount={chunkCount}
+                    chunkingError={chunkingError}
+                    chunkingStatus={chunkingStatus}
+                    embeddingError={embeddingError}
+                    embeddingStatus={embeddingStatus}
+                    fileType={fileType}
+                    finishEmbedding={finishEmbedding}
+                    id={chunkTargetId}
+                    isInView={isInView}
+                    name={name}
+                    size={size}
+                    url={url}
+                  />
+                );
               }
               case isAudio && !!url: {
                 return <AudioFileItem isInView={isInView} name={name} size={size} url={url} />;

@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 
 import { fuseVideoResults, videoSearchTerms } from './videoSearch';
 
-const hit = (id: string, index: number, fileId = 'lecture') => ({
+const hit = (id: string, index: number, fileId = 'recording') => ({
   fileId,
-  fileName: 'sample.ts',
+  fileName: 'sample.webm',
   id,
   index,
   metadata: { endTime: index * 30 + 30, startTime: index * 30 },
@@ -17,10 +17,12 @@ const hit = (id: string, index: number, fileId = 'lecture') => ({
 describe('video hybrid search', () => {
   it('preserves identifiers and segments Chinese questions', () => {
     const terms = videoSearchTerms('怎样用 image_map 做布局识别？');
-    expect(terms).not.toContain('怎样');
     expect(terms).toEqual(expect.arrayContaining(['image_map', '布局', '识别']));
     expect(videoSearchTerms('  % _   ')).toEqual([]);
     expect(videoSearchTerms('image_map')).toEqual(['image_map']);
+    const many = videoSearchTerms('lots of words '.repeat(1000) + 'sensitive');
+    expect(many.length).toBeLessThanOrEqual(12);
+    expect(many.every((term) => term.length <= 512 && !term.includes('sensitive'))).toBe(true);
   });
 
   it('gives dual hits priority, keeps lexical-only results and caps by topK', () => {
@@ -45,19 +47,13 @@ describe('video hybrid search', () => {
     expect(videoSearchTerms("What’s the speaker's name?")[0]).toBe("what’s the speaker's name?");
   });
 
-  it('ranks an exact slide term above generic words that match another chapter', () => {
-    const page = hit('OCR: [Row] Product images | .png, .jpg', 40);
-    const other = hit('Common document types', 10);
-    const dense = [other, ...Array.from({ length: 16 }, (_, i) => hit(String(i), i)), page];
-    for (const query of [
-      "What document types are in 'Product images'?",
-      'Product images extensions',
-    ]) {
-      expect(fuseVideoResults(dense, [page, other], 1, query)[0].id).toBe(page.id);
-    }
-    expect(
-      fuseVideoResults(dense, [hit('OCR: File names', 2), other], 1, 'Find “File names”')[0].id,
-    ).toBe('OCR: File names');
+  it('ranks a quoted phrase above incidental matches from a longer question', () => {
+    const phrase = hit('Team approval', 40);
+    const other = hit('Team schedule', 10);
+    const dense = [other, ...Array.from({ length: 16 }, (_, i) => hit(String(i), i)), phrase];
+    expect(fuseVideoResults(dense, [phrase, other], 1, 'When is “team approval” due?')[0].id).toBe(
+      phrase.id,
+    );
   });
 
   it('keeps complementary adjacent speech and preserves other files', () => {
@@ -65,14 +61,24 @@ describe('video hybrid search', () => {
     expect(fuseVideoResults(items, items, 5).map((item) => item.id)).toEqual(['a', 'b', 'c']);
   });
 
-  it('deduplicates only identical adjacent content, ignoring timecode prefixes', () => {
+  it('keeps separate occurrences of the same words at different times', () => {
     const items = [hit('[00:00:00–00:00:30] repeated', 0), hit('[00:00:30–00:01:00] repeated', 1)];
-    expect(fuseVideoResults(items, items, 5)).toHaveLength(1);
+    expect(fuseVideoResults(items, items, 5)).toHaveLength(2);
   });
 
-  it('uses semantic relevance to break lexical ties between repeated frames', () => {
-    const first = hit('Opening frame with logs', 15);
-    const second = hit('Detailed frame with logs', 16);
+  it('normalizes keyword ranks when the vector provider is offline', () => {
+    const items = [
+      { ...hit('one', 1), similarity: 14 },
+      { ...hit('two', 2), similarity: 1 },
+    ];
+    const hits = fuseVideoResults([], items, 2, 'one');
+    expect(hits.map((row) => row.id)).toEqual(['one', 'two']);
+    expect(hits.every((row) => row.similarity <= 1 && row.similarity > 0)).toBe(true);
+  });
+
+  it('uses semantic relevance to break lexical ties between excerpts', () => {
+    const first = hit('Opening statement with logs', 15);
+    const second = hit('Detailed statement with logs', 16);
     const dense = [...Array.from({ length: 19 }, (_, i) => hit(String(i), i * 3)), second];
     expect(fuseVideoResults(dense, [first, second], 1, 'Show “logs”')[0].id).toBe(second.id);
   });
@@ -85,31 +91,6 @@ describe('video hybrid search', () => {
         .map((c) => c.id)
         .slice(0, 2),
     ).toEqual(['0', '1']);
-  });
-
-  it('fuses image ranks independently and keeps text-only searches stable', () => {
-    const scene = hit('diagram', 2);
-    const page = hit('manual', 1);
-    const other = hit('other scene', 4);
-    expect(fuseVideoResults([], [], 2, 'red arrow', [scene, other])).toMatchObject([
-      { id: 'diagram' },
-      { id: 'other scene' },
-    ]);
-    const result = fuseVideoResults([page, scene], [], 3, 'blue graph', [scene, other]);
-    expect(result.map((item) => item.id)).toEqual(['diagram', 'manual', 'other scene']);
-    expect(result.every((item) => item.similarity > 0 && item.similarity <= 1)).toBe(true);
-    expect(fuseVideoResults([page], [], 1, 'manual', [])).toEqual([page]);
-  });
-
-  it('includes a strong pixel match for a color cue missing from the captions', () => {
-    const generic = Array.from({ length: 5 }, (_, index) => hit('A code sample ' + index, index));
-    const selected = hit('IDE', 12);
-    const frames = [selected, hit('Editor', 15)];
-    const ranked = fuseVideoResults(generic, generic, 3, 'blue highlighted lines of code', frames);
-    expect(ranked.map((row) => row.id)).toContain(selected.id);
-    expect(fuseVideoResults(generic, generic, 1, 'A code sample 0', frames)[0].id).toBe(
-      generic[0].id,
-    );
   });
 
   it('does not alter plain vector results without keyword hits', () => {

@@ -50,6 +50,7 @@ import {
 } from '../schemas';
 import type { LobeChatDatabase, Transaction } from '../type';
 import { resolveMissingFileRecordName } from '../utils/fileRecordName';
+import { buildFileTransferUpdate } from '../utils/fileTransfer';
 import { buildFileCategoryFilter } from '../utils/fileTypeCategory';
 import {
   fileMatchesAccessScope,
@@ -917,7 +918,11 @@ export class FileModel {
 
       await trx
         .update(files)
-        .set({ ...ownershipUpdate, ...visibilityUpdate, updatedAt: new Date() })
+        .set({
+          ...buildFileTransferUpdate(ownershipUpdate),
+          ...visibilityUpdate,
+          updatedAt: new Date(),
+        })
         .where(eq(files.id, fileId));
 
       await trx

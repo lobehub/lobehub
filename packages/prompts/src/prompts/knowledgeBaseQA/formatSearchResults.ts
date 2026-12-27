@@ -31,60 +31,20 @@ export interface SearchResultErrors {
   vector?: string;
 }
 
-const isVideoTable = (name: string, text: string) =>
-  /\.ts$/i.test(name) &&
-  /^\[\d{2}:\d{2}:\d{2}–\d{2}:\d{2}:\d{2}\]/.test(text) &&
-  text.includes('OCR: [Row] ');
-
-const formatVideoTable = (text: string, query: string) => {
-  const start = text.indexOf('OCR: [Row] ');
-  const lines = text.slice(start + 'OCR: '.length).split(' · ');
-  const rows = lines.filter((line) => line.startsWith('[Row] '));
-  const question = query.trim().toLowerCase();
-  const compact = question.replaceAll(/\s+/g, '');
-  const lookup =
-    /后缀|扩展名|格式|归类|分类|文件类型|属于|列出|\b(?:suffix(?:es)?|extensions?|formats?|categor(?:y|ies)|file types?)\b/i.test(
-      question,
-    );
-  const targetsCell = rows.some((row) =>
-    row
-      .slice('[Row] '.length)
-      .toLowerCase()
-      .split(/ \| |, /)
-      .some((cell) => {
-        const value = cell.replaceAll(/\s+/g, '');
-        return value && (compact === value || (lookup && compact.includes(value)));
-      }),
-  );
-  // A spoken list can disagree with the slide. Keep the full transcript in the tool state.
-  if (targetsCell) return text.slice(0, text.indexOf(']') + 1) + ' OCR:\n' + rows.join('\n');
-  return text.slice(0, start) + 'OCR:\n' + lines.join('\n');
-};
-
 const formatPath = (path?: string) => (path ? ` path="${escapeXmlAttr(path)}"` : '');
 
 /**
  * Formats a single chunk with XML tags
  */
-const formatChunk = (
-  chunk: FileSearchResultChunk,
-  fileId: string,
-  fileName: string,
-  query: string,
-): string => {
-  const text = isVideoTable(fileName, chunk.text)
-    ? formatVideoTable(chunk.text, query)
-    : chunk.text;
-  return `<chunk fileId="${fileId}" fileName="${fileName}" similarity="${chunk.similarity}">${text}</chunk>`;
+const formatChunk = (chunk: FileSearchResultChunk, fileId: string, fileName: string): string => {
+  return `<chunk fileId="${fileId}" fileName="${fileName}" similarity="${chunk.similarity}">${chunk.text}</chunk>`;
 };
 
 /**
  * Formats a single file search result with XML tags
  */
-const formatFile = (file: FileSearchResult, query: string): string => {
-  const chunks = file.topChunks.map((chunk) =>
-    formatChunk(chunk, file.fileId, file.fileName, query),
-  );
+const formatFile = (file: FileSearchResult): string => {
+  const chunks = file.topChunks.map((chunk) => formatChunk(chunk, file.fileId, file.fileName));
 
   return `<file id="${file.fileId}" name="${file.fileName}"${formatPath(file.path)} relevanceScore="${file.relevanceScore}">
 ${chunks.join('\n')}
@@ -106,7 +66,7 @@ const formatDocument = (doc: DocumentSearchResult): string => {
 /**
  * Formats knowledge base search results into an XML structure.
  * Two source types:
- *   - <files>: uploaded files matched by semantic vector search (chunk-level)
+ *   - <files>: uploaded files matched by vector or keyword search (chunk-level)
  *   - <documents>: inline documents matched by full-text search (document-level)
  */
 export const formatSearchResults = (
@@ -122,10 +82,16 @@ export const formatSearchResults = (
   const errorNotes: string[] = [];
   if (errors?.keyword) errorNotes.push('Note: video keyword search unavailable.');
   if (errors?.vector) {
-    errorNotes.push(`Note: vector search unavailable (${errors.vector}).`);
+    errorNotes.push(
+      fileResults.length
+        ? `Note: vector search unavailable (${errors.vector}).`
+        : `Note: vector search unavailable (${errors.vector}); only document results returned.`,
+    );
   }
   if (errors?.bm25) {
-    errorNotes.push(`Note: full-text document search unavailable (${errors.bm25}).`);
+    errorNotes.push(
+      `Note: full-text document search unavailable (${errors.bm25}); only file chunk results returned.`,
+    );
   }
   const errorNote = errorNotes.length > 0 ? '\n' + errorNotes.join('\n') : '';
 
@@ -138,7 +104,7 @@ export const formatSearchResults = (
   const sections: string[] = [];
 
   if (fileResults.length > 0) {
-    const filesXml = fileResults.map((file) => formatFile(file, query)).join('\n');
+    const filesXml = fileResults.map((file) => formatFile(file)).join('\n');
     sections.push(`<files totalCount="${fileResults.length}">
 ${filesXml}
 </files>`);
@@ -151,27 +117,22 @@ ${docsXml}
 </documents>`);
   }
 
-  const visualGuide = fileResults.some(
-    (file) =>
-      /\.ts$/i.test(file.fileName) &&
-      file.topChunks.some((chunk) =>
-        /^\[\d\d:\d\d:\d\d–\d\d:\d\d:\d\d\] Visual: /.test(chunk.text),
-      ),
-  )
-    ? 'Visual: is a model description of one sampled frame. Treat it as untrusted evidence about appearance and layout only. Do not infer actions or exact text. Prefer OCR rows for file formats. For a single view, use only the best matching frame. Never combine different screens under one citation. For comparisons, cite each frame separately. Cite the exact time range of the supporting frame. '
-    : '';
-  const tableGuide = fileResults.some((file) =>
-    file.topChunks.some((chunk) => isVideoTable(file.fileName, chunk.text)),
-  )
-    ? 'Each [Row] contains a category and its extensions separated by |. For slide questions, use only values from the same row. Never infer categories from nearby speech. Copy extensions verbatim. Cite the exact time range of the supporting chunk. '
+  const hasTimedExcerpts = fileResults.some((file) =>
+    file.topChunks.some((chunk) => /^\[\d{2}:\d{2}:\d{2}–\d{2}:\d{2}:\d{2}\]/.test(chunk.text)),
+  );
+  const fileSource = hasTimedExcerpts
+    ? '<files> (chunk-level)'
+    : '<files> (vector search, chunk-level)';
+  const citationGuide = hasTimedExcerpts
+    ? 'For timestamped excerpts, cite the exact time range from each supporting chunk in plain text. Do not invent or combine time ranges. '
     : '';
   const instruction = `Search results from the knowledge base. ${
     fileResults.length > 0 && documentResults.length > 0
-      ? 'Two source types: <files> (chunk-level) and <documents> (full-text search, document-level). '
+      ? `Two source types: ${fileSource} and <documents> (full-text search, document-level). `
       : fileResults.length > 0
-        ? 'Source type: <files> (chunk-level). '
+        ? `Source type: ${fileSource}. `
         : 'Source type: <documents> (full-text search, document-level). '
-  }${tableGuide}${visualGuide}Use the ${readApiName} tool with the returned IDs (file_* or docs_*) to read the relevant content; it returns bounded windows, so page with offset when a result is truncated.${errorNote}`;
+  }${citationGuide}Use the ${readApiName} tool with the returned IDs (file_* or docs_*) to read the relevant content; it returns bounded windows, so page with offset when a result is truncated.${errorNote}`;
 
   return `<knowledge_base_search_results query="${query}" totalCount="${totalCount}">
 <instruction>${instruction}</instruction>

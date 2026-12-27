@@ -105,19 +105,9 @@ const DERIVED_DOCUMENT_SOURCE_TYPES = new Set(['file', 'web']);
 const MAX_PARENT_DEPTH = 64;
 
 interface RagService {
-  getFileContents: (
-    fileIds: string[],
-    signal?: AbortSignal,
-    toolMessageId?: string,
-  ) => Promise<FileContentResult[]>;
+  getFileContents: (fileIds: string[], signal?: AbortSignal) => Promise<FileContentResult[]>;
   semanticSearchForChat: (
-    params: {
-      agentId?: string;
-      knowledgeIds?: string[];
-      query: string;
-      toolMessageId?: string;
-      topK: number;
-    },
+    params: { agentId?: string; knowledgeIds?: string[]; query: string; topK: number },
     signal?: AbortSignal,
   ) => Promise<{
     chunks: any[];
@@ -394,7 +384,6 @@ export class KnowledgeBaseExecutionRuntime {
       const result = await this.ragService.semanticSearchForChat(
         {
           ...(options?.agentId && { agentId: options.agentId }),
-          ...(options?.messageId && { toolMessageId: options.messageId }),
           knowledgeIds: options?.knowledgeBaseIds,
           query,
           topK,
@@ -457,7 +446,7 @@ export class KnowledgeBaseExecutionRuntime {
 
   async readKnowledge(
     args: ReadKnowledgeArgs,
-    options?: { messageId?: string; signal?: AbortSignal },
+    options?: { signal?: AbortSignal },
   ): Promise<BuiltinServerRuntimeOutput> {
     try {
       const { fileIds, limit, offset } = args;
@@ -466,11 +455,7 @@ export class KnowledgeBaseExecutionRuntime {
         return { content: 'Error: No file IDs provided', success: false };
       }
 
-      const fileContents = await this.ragService.getFileContents(
-        fileIds,
-        options?.signal,
-        options?.messageId,
-      );
+      const fileContents = await this.ragService.getFileContents(fileIds, options?.signal);
 
       // Return one bounded window per file rather than the whole document: a
       // whole-file read is the single largest context item in KB conversations

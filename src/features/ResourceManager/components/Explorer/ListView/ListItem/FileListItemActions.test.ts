@@ -55,6 +55,30 @@ describe('FileListItemActions', () => {
     expect(screen.getByTestId('row-menu')).toBeInTheDocument();
   });
 
+  it.each(['video/mp4', 'video/webm'])(
+    'starts transcription of %s only after a click',
+    (fileType) => {
+      const parseFiles = vi.fn();
+      render(
+        React.createElement(FileListItemActions, {
+          ...baseProps,
+          fileId: 'file_video',
+          fileType,
+          id: 'docs_video',
+          isSupportedForChunking: true,
+          parseFiles,
+        }),
+      );
+
+      expect(parseFiles).not.toHaveBeenCalled();
+      expect(screen.getByTitle('file:video.transcribeTooltip')).toBeInTheDocument();
+      fireEvent.click(screen.getByText('file:video.transcribe'));
+      expect(parseFiles).toHaveBeenCalledWith(['file_video'], {
+        transcribeVideoIds: new Set(['file_video']),
+      });
+    },
+  );
+
   it('uses fileId for initial chunk parsing when the resource id is a document id', () => {
     const parseFiles = vi.fn();
 

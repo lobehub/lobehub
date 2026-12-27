@@ -1,4 +1,5 @@
 import { type ChatFileChunk } from '@lobechat/types';
+import { isTranscriptVideo } from '@lobechat/utils/isChunkingUnsupported';
 import { Center, Flexbox, Text, Tooltip } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
@@ -20,8 +21,9 @@ const ChunkItem = memo<ChunkItemProps>(
   ({ id, fileId, similarity, text, filename, fileType, startTime }) => {
     const isDarkMode = useIsDark();
     const openFilePreview = useOpenConversationFilePreview();
-    const cue =
-      fileType === 'video/mp2t' ? readVideoTimestamp(text, startTime ?? undefined) : undefined;
+    const cue = isTranscriptVideo(fileType)
+      ? readVideoTimestamp(text, startTime ?? undefined)
+      : undefined;
     const citation = { chunkId: id, chunkText: text, fileId };
 
     return (

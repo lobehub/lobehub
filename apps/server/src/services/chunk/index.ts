@@ -1,4 +1,6 @@
 import { type LobeChatDatabase } from '@lobechat/database';
+import type { FileItem } from '@lobechat/database/schemas';
+import { isTranscriptVideo } from '@lobechat/utils/isChunkingUnsupported';
 
 import { FILE_PARSE_SIZE_LIMIT_ERROR_MESSAGE, MAX_FILE_PARSE_SIZE } from '@/const/file';
 import { AsyncTaskModel } from '@/database/models/asyncTask';
@@ -12,8 +14,6 @@ import {
   AsyncTaskStatus,
   AsyncTaskType,
 } from '@/types/asyncTask';
-
-import { getVideoTranscriber } from './videoTranscript';
 
 export class ChunkService {
   private userId: string;
@@ -84,22 +84,26 @@ export class ChunkService {
     return asyncTaskId;
   }
 
-  /**
-   * parse file to chunks with async task
-   */
+  // Legacy document-only callers do not authorize sending media to an ASR provider.
   async asyncParseFileToChunks(fileId: string, skipExist?: boolean) {
-    const result = await this.fileModel.findById(fileId);
+    const file = await this.fileModel.findById(fileId);
+    if (file) return this.enqueueFileParse(file, { skipExist });
+  }
 
-    if (!result) return;
+  async enqueueFileParse(
+    file: Pick<FileItem, 'chunkTaskId' | 'fileType' | 'id' | 'name' | 'size'>,
+    options: { skipExist?: boolean; transcribeVideo?: boolean },
+  ) {
+    if (options.skipExist && file.chunkTaskId) return;
+    if (
+      isTranscriptVideo(file.fileType)
+        ? !options.transcribeVideo
+        : !getChunkingLoaderType(file.name)
+    )
+      return;
 
-    // skip if already exist chunk tasks
-    if (skipExist && result.chunkTaskId) return;
-
-    // No chunking loader can parse this format (e.g. `.dwg`): creating a task would only
-    // surface a retryable "Chunking failed" for a limitation retrying cannot fix.
-    if (!getChunkingLoaderType(result.name)) return;
-
-    const tooLarge = result.size > MAX_FILE_PARSE_SIZE && !getVideoTranscriber(result);
+    const fileId = file.id;
+    const tooLarge = file.size > MAX_FILE_PARSE_SIZE;
     const asyncTaskId = await this.asyncTaskModel.create({
       status: tooLarge ? AsyncTaskStatus.Error : AsyncTaskStatus.Processing,
       type: AsyncTaskType.Chunking,

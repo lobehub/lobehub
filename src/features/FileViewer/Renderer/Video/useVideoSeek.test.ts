@@ -12,7 +12,7 @@ const setup = () => {
   const play = vi.spyOn(video, 'play').mockResolvedValue(undefined);
   const { result, rerender } = renderHook(
     ({ fileId, seek }: { fileId: string; seek?: VideoSeek }) =>
-      useVideoSeek(fileId, '/preview.mp4', seek),
+      useVideoSeek(fileId, '/lesson.webm', seek),
     { initialProps: { fileId: 'a' } as { fileId: string; seek?: VideoSeek } },
   );
   result.current.current = video;
@@ -35,25 +35,6 @@ describe('useVideoSeek', () => {
     expect(video.currentTime).toBe(0);
     expect(play).toHaveBeenCalledTimes(3);
   });
-
-  it.each([true, false])(
-    'restores position and paused=%s after renewing a signed URL',
-    (paused) => {
-      const seek = { startTime: 30.4 };
-      const video = document.createElement('video');
-      const play = vi.spyOn(video, 'play').mockResolvedValue(undefined);
-      const { result, rerender } = renderHook(
-        (url: string) => useVideoSeek('a', url, seek, { position: 75.3, paused, seek }),
-        { initialProps: 'old' },
-      );
-      result.current.current = video;
-      rerender('new');
-      Object.defineProperty(video, 'duration', { value: 180 });
-      video.dispatchEvent(new Event('loadedmetadata'));
-      expect(video.currentTime).toBe(75.3);
-      expect(play).toHaveBeenCalledTimes(paused ? 0 : 1);
-    },
-  );
 
   it('does not autoplay a normal preview or apply a pending jump to a different file', () => {
     const { play, rerender, video } = setup();

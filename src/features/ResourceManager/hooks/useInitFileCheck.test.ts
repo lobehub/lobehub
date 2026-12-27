@@ -11,7 +11,8 @@ import { useInitFileCheck } from './useInitFileCheck';
 
 /** Neither the knowledge item nor the document row has loaded yet (a cold reload). */
 const fileState = {
-  useFetchKnowledgeItem: vi.fn(() => ({ data: undefined, isLoading: true })),
+  useFetchKnowledgeItem:
+    vi.fn<() => { data?: { fileType: string; sourceType: string }; isLoading: boolean }>(),
 };
 
 vi.mock('@/store/file', () => ({
@@ -45,6 +46,20 @@ describe('useInitFileCheck', () => {
     expect(result.current.isItemMissing).toBe(false);
     expect(result.current.isOpeningItem).toBe(true);
   });
+
+  it.each(['video/mp4', 'video/webm'])(
+    'opens a parsed %s as a file, even under its document id',
+    (fileType) => {
+      fileState.useFetchKnowledgeItem.mockReturnValue({
+        data: { fileType, sourceType: 'document' },
+        isLoading: false,
+      });
+
+      renderHook(() => useInitFileCheck('docs_recording'), { wrapper });
+
+      expect(useResourceManagerStore.getState().mode).toBe('editor');
+    },
+  );
 
   it('reports a file whose lookup settled without a row as missing', () => {
     fileState.useFetchKnowledgeItem.mockReturnValue({ data: undefined, isLoading: false });

@@ -8,6 +8,7 @@ import { and, count, desc, eq, inArray, ne, notInArray, or, sql, sum } from 'dri
 import type { NewDocument, NewFile, NewKnowledgeBase } from '../schemas';
 import { documents, files, knowledgeBaseFiles, knowledgeBases } from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import { buildFileTransferUpdate } from '../utils/fileTransfer';
 import { isUserKnowledgeBase } from '../utils/knowledgeBaseType';
 import { lockVideoTranscripts } from '../utils/lockVideoTranscript';
 import { notTrashed } from '../utils/softDelete';
@@ -535,7 +536,7 @@ export class KnowledgeBaseModel {
       if (fileIds.length > 0) {
         await trx
           .update(files)
-          .set({ ...ownershipUpdate, ...visibilityUpdate, updatedAt: now })
+          .set({ ...buildFileTransferUpdate(ownershipUpdate), ...visibilityUpdate, updatedAt: now })
           .where(inArray(files.id, fileIds));
       }
 

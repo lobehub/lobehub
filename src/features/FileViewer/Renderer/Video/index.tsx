@@ -3,10 +3,10 @@
 import { Center } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
-import { memo, type ReactEventHandler } from 'react';
+import { memo } from 'react';
 
 import { type VideoSeek } from '../../videoTimestamp';
-import { useVideoSeek, type VideoResume } from './useVideoSeek';
+import { useVideoSeek } from './useVideoSeek';
 
 const CONTROLS = '::-webkit-media-controls-panel';
 
@@ -43,14 +43,12 @@ const styles = stylex.create({
 
 interface VideoViewerProps {
   fileId: string;
-  onMediaError?: ReactEventHandler<HTMLVideoElement>;
-  resume?: VideoResume;
   seek?: VideoSeek;
   url: string | null;
 }
 
-const VideoViewer = memo<VideoViewerProps>(({ fileId, seek, url, onMediaError, resume }) => {
-  const ref = useVideoSeek(fileId, url, seek, resume);
+const VideoViewer = memo<VideoViewerProps>(({ fileId, seek, url }) => {
+  const ref = useVideoSeek(fileId, url, seek);
   if (!url) return null;
 
   return (
@@ -62,7 +60,6 @@ const VideoViewer = memo<VideoViewerProps>(({ fileId, seek, url, onMediaError, r
         ref={ref}
         src={url}
         width={'100%'}
-        onError={onMediaError}
       />
     </Center>
   );

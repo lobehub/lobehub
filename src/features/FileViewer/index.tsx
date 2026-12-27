@@ -20,7 +20,6 @@ import MSDocViewer from './Renderer/MSDoc';
 import type { PDFViewerProps } from './Renderer/PDF';
 import { preloadPDFRenderer } from './Renderer/PDF/loader';
 import VideoViewer from './Renderer/Video';
-import { TransportStream } from './Renderer/Video/TransportStream';
 import { type VideoSeek } from './videoTimestamp';
 
 // File type definitions
@@ -203,18 +202,6 @@ const FileViewer = memo<FileViewerProps>((props) => {
   }
 
   // Video files
-  if (fileType === 'video/mp2t' && /\.ts$/i.test(name)) {
-    return (
-      <TransportStream
-        fileId={props.fileId ?? id}
-        fileName={name}
-        key={id}
-        seek={props.videoSeek}
-        url={url}
-      />
-    );
-  }
-
   if (matchesFileType(fileType, name, VIDEO_EXTENSIONS, VIDEO_MIME_TYPES)) {
     return <VideoViewer fileId={id} seek={props.videoSeek} url={url} />;
   }

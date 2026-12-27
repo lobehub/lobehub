@@ -350,14 +350,14 @@ describe('search-result projectors', () => {
             chunks: [
               {
                 id: 'c',
-                fileName: 'lesson.ts',
+                fileName: 'interview.mp4',
                 fileId: 'file_a',
                 metadata: { startTime: 0, endTime: 29.8 },
                 text: 'Transcript',
               },
               {
                 id: 'other',
-                fileName: 'lesson.ts',
+                fileName: 'interview.mp4',
                 fileId: 'file_b',
                 text: 'Source code',
                 metadata: { startTime: 0, endTime: 29.8 },
@@ -365,7 +365,7 @@ describe('search-result projectors', () => {
               {
                 id: 'hidden',
                 fileId: 'file_a',
-                fileName: 'lesson.ts',
+                fileName: 'interview.mp4',
                 metadata: { startTime: 0, endTime: 29.8 },
               },
             ],
@@ -382,6 +382,40 @@ describe('search-result projectors', () => {
     },
   );
 
+  it('recognizes timed chunks by their metadata and rejects invalid bounds', () => {
+    const chunk = {
+      fileId: 'file_a',
+      id: 'cue',
+      fileName: 'recording.webm',
+      metadata: { startTime: 2.2, endTime: 10 },
+    };
+    const [projected] = projectToolViewModels(
+      [
+        searchMessage('lobe-knowledge-base', 'searchKnowledgeBase', {
+          chunks: [
+            chunk,
+            { ...chunk, id: 'missing', metadata: {} },
+            { ...chunk, id: 'backward', metadata: { startTime: 5, endTime: 2 } },
+            { ...chunk, id: 'infinite', metadata: { startTime: 0, endTime: Infinity } },
+            {
+              ...chunk,
+              id: 'renamed',
+              fileName: 'renamed',
+              metadata: { startTime: 10, endTime: 20 },
+            },
+          ],
+        }),
+      ],
+      getToolProjector,
+    );
+    expect(projected.pluginState).toEqual({
+      videoCitations: [
+        { chunkId: 'cue', fileId: 'file_a', startTime: 2.2, endTime: 10 },
+        { chunkId: 'renamed', fileId: 'file_a', startTime: 10, endTime: 20 },
+      ],
+    });
+  });
+
   it('omits video citations when only a document made the shortlist', () => {
     const [projected] = projectToolViewModels(
       [
@@ -389,7 +423,7 @@ describe('search-result projectors', () => {
           chunks: [
             {
               fileId: 'file_a',
-              fileName: 'lesson.ts',
+              fileName: 'interview.mp4',
               id: 'hidden',
               metadata: { startTime: 0, endTime: 29.8 },
             },

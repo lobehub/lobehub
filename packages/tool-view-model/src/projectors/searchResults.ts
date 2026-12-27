@@ -102,7 +102,6 @@ export const getVideoCitations = (state: unknown): VideoCitation[] => {
   const citations: VideoCitation[] = [];
   for (const row of rows) {
     if (!isRecord(row)) continue;
-    if (raw && (typeof row.fileName !== 'string' || !/\.ts$/i.test(row.fileName))) continue;
     const times = raw ? row.metadata : row;
     if (!isRecord(times)) continue;
     const { startTime, endTime } = times;

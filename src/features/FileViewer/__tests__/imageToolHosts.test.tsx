@@ -46,7 +46,7 @@ vi.mock('@/store/file', () => ({
           ? { isLoading: true }
           : {
               data: openCitation.mock.lastCall
-                ? { ...file, fileType: 'video/mp2t', id: 'file_video', name: 'lecture.ts' }
+                ? { ...file, fileType: 'video/mp4', id: 'file_video', name: 'lecture.mp4' }
                 : file,
             },
     }),
@@ -117,7 +117,7 @@ describe('conversation file preview', () => {
     const { rerender } = render(<PortalFilePreview />);
     expect(screen.getByText('Loading slides')).toBeInTheDocument();
 
-    openCitation({ fileId: 'file_video', name: 'lecture.ts', videoSeek: { startTime: 0 } });
+    openCitation({ fileId: 'file_video', name: 'lecture.mp4', videoSeek: { startTime: 0 } });
     rerender(<PortalFilePreview />);
     expect(screen.queryByText('Loading slides')).toBeNull();
     expect(screen.getByRole('status')).toBeInTheDocument();
@@ -126,7 +126,7 @@ describe('conversation file preview', () => {
     isFetching = false;
     rerender(<PortalFilePreview />);
     expect(screen.getByTestId('file-viewer')).toBeInTheDocument();
-    expect(viewerProps.at(-1)).toMatchObject({ name: 'lecture.ts', videoSeek: { startTime: 0 } });
+    expect(viewerProps.at(-1)).toMatchObject({ name: 'lecture.mp4', videoSeek: { startTime: 0 } });
   });
 
   it('switches from the editor to the player for an answer timestamp without a transcript', async () => {
@@ -146,20 +146,20 @@ describe('conversation file preview', () => {
     openCitation({ fileId: 'file_video', videoSeek: { startTime: 42 } });
     rerender(<PortalFilePreview />);
     expect(screen.getByTestId('file-viewer')).toBeInTheDocument();
-    expect(viewerProps.at(-1)).toMatchObject({ name: 'lecture.ts', videoSeek: { startTime: 42 } });
+    expect(viewerProps.at(-1)).toMatchObject({ name: 'lecture.mp4', videoSeek: { startTime: 42 } });
   });
 
   it('opens the player at the citation and keeps its transcript available', async () => {
     const { default: ChunkItem } =
       await import('@/features/Conversation/Messages/components/FileChunks/ChunkItem');
     const { default: PortalFilePreview } = await import('@/features/Portal/FilePreview/Body');
-    const video = { ...file, fileType: 'video/mp2t', id: 'file_video', name: 'lecture.ts' };
+    const video = { ...file, fileType: 'video/mp4', id: 'file_video', name: 'lecture.mp4' };
     const text = '[00:02:02–00:02:25] Example';
     const chunk = {
       startTime: 122.7,
       fileId: video.id,
       fileType: video.fileType,
-      fileUrl: '/lecture.ts',
+      fileUrl: '/lecture.mp4',
       filename: video.name,
       id: 'chunk',
       index: 1,

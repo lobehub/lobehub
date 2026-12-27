@@ -724,10 +724,8 @@ export default {
     'This audio could not be played in the browser. Download it to listen.',
   'preview.downloadFile': 'Download file',
   'preview.playAt': 'Play video at {{time}}',
-  'preview.preparingVideo': 'Preparing the video preview. You can leave this page.',
   'preview.raw': 'Raw',
   'preview.render': 'Preview',
-  'preview.videoUnavailable': 'Video preview unavailable. Try loading it again.',
   'preview.unsupportedFileAndContact':
     'This file format is not currently supported for online preview. If you have a request for previewing, feel free to <1>contact us</1>.',
   'resource': 'Resource',
@@ -830,4 +828,9 @@ export default {
   'uploadDock.uploadStatus.processing': 'Uploading',
   'uploadDock.uploadStatus.success': 'Upload completed',
   'uploadDock.uploadStatus.uploading': 'Uploading',
+  'video.batchTranscribe':
+    'Batch chunking sends selected MP4 and WebM videos to the configured speech-to-text provider for transcription.',
+  'video.transcribe': 'Transcribe',
+  'video.transcribeTooltip':
+    'Send this video to the configured speech-to-text provider to make its speech searchable.',
 };

@@ -99,6 +99,11 @@ export const createGoogleTranscription = async (
 ): Promise<ASRResponse & { usageMetadata?: GenerateContentResponseUsageMetadata }> => {
   const { file, fileName, model, language, prompt } = payload;
 
+  // This adapter only returns plain text. Reject timed video before uploading it.
+  if (file.type.startsWith('video/') && payload.responseFormat === 'verbose_json') {
+    throw new Error('This transcription adapter does not return timestamps.');
+  }
+
   const mimeType = file.type || guessMimeFromName(fileName ?? (file as File).name) || 'audio/mp3';
 
   const audioPart: Part =
