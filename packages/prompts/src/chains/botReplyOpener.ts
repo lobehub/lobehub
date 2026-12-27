@@ -1,6 +1,6 @@
 import type { OpenAIChatMessage } from '@lobechat/types';
 
-export const BOT_REPLY_OPENER_PROMPT_VERSION = 'v6';
+export const BOT_REPLY_OPENER_PROMPT_VERSION = 'v7';
 
 export const BOT_REPLY_PLACEMENTS = ['channel', 'thread'] as const;
 export type BotReplyPlacement = (typeof BOT_REPLY_PLACEMENTS)[number];
@@ -56,7 +56,7 @@ Never restate or list back what the question covers ("This involves A, B and C �
 export const openerSpeakingStyleSection = (speakingStyle: string | undefined) => {
   const style = speakingStyle?.trim();
   if (!style) return;
-  return `Your voice: write "ack" the way you talk, described below. The voice changes only the wording of "ack": every rule on whether to acknowledge, its length and its content still holds. A catchphrase in it belongs only where it answers this very message: most openings carry none, and one that would talk back to someone simply asking for something is wrong. "title" stays plain.\n"""\n${style}\n"""`;
+  return `Your voice: write "ack" the way you talk, described below. The voice decides the wording of "ack", down to its punctuation, spacing and filler words, and replaces the wording of every example sentence above: those only show what to say, so do not open with their "Got it" or "收到" unless the voice does. Every rule on whether to acknowledge, its length and its content still holds. Lines given in the voice are samples of how you sound, not a script: one belongs in "ack" only where it answers this very message, most openings carry none and start without a filler word too, and one that would talk back to someone simply asking for something is wrong. "title" stays plain.\n"""\n${style}\n"""`;
 };
 
 /** What an Agent asked together with others is told, so their openings divide the work. */
@@ -116,8 +116,6 @@ const buildState = (input: BotReplyOpenerInput): string => {
       `Your agent is named ${agentName || '(unnamed)'}${agentTitle ? ` (title: ${agentTitle})` : ''}`,
     );
   }
-  const voice = openerSpeakingStyleSection(input.agent?.speakingStyle);
-  if (voice) sections.push(voice);
   sections.push(
     input.canOpenThread
       ? 'You are in the main channel and may move the conversation into a new thread.'
@@ -127,6 +125,9 @@ const buildState = (input: BotReplyOpenerInput): string => {
   const coAddressed = input.coAddressed?.length ? coAddressedSection(input.coAddressed) : undefined;
   if (coAddressed) sections.push(coAddressed);
   if (input.notAddressed) sections.push(NOT_ADDRESSED);
+  // After the example sentences: a voice stated before them loses to their wording.
+  const voice = openerSpeakingStyleSection(input.agent?.speakingStyle);
+  if (voice) sections.push(voice);
   if (input.recentMessages?.length) {
     sections.push(`Earlier messages (oldest first):\n${input.recentMessages.join('\n')}`);
   }

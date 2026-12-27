@@ -2071,6 +2071,15 @@ export default {
   'settingAgent.speakingStyle.hint':
     'How it sounds when it talks to people. It changes the wording, not the work.',
   'settingAgent.speakingStyle.label': 'Speaking style',
+  'settingAgent.speakingStyle.lines.apply': 'Write into speaking style',
+  'settingAgent.speakingStyle.lines.close': 'Close',
+  'settingAgent.speakingStyle.lines.failed': 'No lines came back. Try again.',
+  'settingAgent.speakingStyle.lines.generate': 'Suggest lines it would say',
+  'settingAgent.speakingStyle.lines.pick':
+    'Pick up to {{count}} lines that sound right. It will talk like them.',
+  'settingAgent.speakingStyle.lines.refresh': 'Show others',
+  'settingAgent.speakingStyle.lines.styleHeading': 'It sounds like this:',
+  'settingAgent.speakingStyle.lines.undo': 'Restore previous style',
   'settingAgent.speakingStyle.placeholder':
     'Tone, wording, catchphrases, e.g. Short sentences, dry humor, no small talk',
   'settingAgent.speakingStyle.tone': 'Speaking style',

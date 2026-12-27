@@ -104,7 +104,7 @@ describe('application generation chains', () => {
       recentMessages: ['alice: deploy failed again'],
     });
 
-    expect(BOT_REPLY_OPENER_PROMPT_VERSION).toBe('v6');
+    expect(BOT_REPLY_OPENER_PROMPT_VERSION).toBe('v7');
     expect(BOT_REPLY_OPENER_JSON_SCHEMA.name).toBe('bot_reply_opener');
     expect(BOT_REPLY_OPENER_JSON_SCHEMA.schema.required).toEqual([
       'acknowledge',
@@ -136,6 +136,18 @@ describe('application generation chains', () => {
     expect(state('嘴硬心软')).toContain('嘴硬心软');
     expect(state('  ')).not.toContain('Your voice');
     expect(state()).not.toContain('Your voice');
+  });
+
+  it('states the voice after the example sentences, so their wording does not win', () => {
+    const state = chainBotReplyOpener({
+      ackPlacement: 'before-thread',
+      agent: { name: '苏芒', speakingStyle: '不写句号' },
+      canOpenThread: true,
+      message: 'hi',
+    }).messages[1].content as string;
+
+    expect(state.indexOf('不写句号')).toBeGreaterThan(state.indexOf('收到，我来看看'));
+    expect(state).toContain('do not open with their "Got it" or "收到"');
   });
 
   it('tells the bot reply opener when a thread is not available', () => {
