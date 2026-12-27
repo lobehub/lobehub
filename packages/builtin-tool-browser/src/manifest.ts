@@ -71,7 +71,7 @@ export const BrowserManifest: BuiltinToolManifest = {
         properties: {
           oldText: {
             description:
-              'Code editors only: replace this exact passage, which must occur once, with text. Omit to replace the whole document.',
+              'Only for a code editor ref (marked [code-editor=monaco] in the snapshot): replace this exact passage, which must occur once, with text. Leave it out for every other field — the call is refused there, and text always replaces the whole value.',
             type: 'string',
           },
           ref: {

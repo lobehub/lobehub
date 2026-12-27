@@ -406,6 +406,13 @@ describe('generateAgentCharacterCard', () => {
     locale: 'en-US',
     referenceImageUrl: 'https://example.com/avatar.png',
     style: 'anime' as const,
+    voice: { heading: 'It says things like:', withOpening: true, withStyle: true },
+  };
+  /** Nothing left to write about how it talks. */
+  const voiced = {
+    chatConfig: { speakingStyle: '诶 你先别信', workingStatusText: '翻反例呢' },
+    openingMessage: '说吧 哪句不对劲',
+    openingQuestions: ['帮我挑挑这份方案的毛病'],
   };
   const sentPrompt = () => {
     const [params] = vi.mocked(imageService.createImage).mock.calls[0];
@@ -427,7 +434,7 @@ describe('generateAgentCharacterCard', () => {
       status: AsyncTaskStatus.Success,
     } as never);
     useAgentStore.setState({
-      agentMap: { 'agent-a': { name: 'Coco', profile: { mbti: 'INTJ' } } },
+      agentMap: { 'agent-a': { ...voiced, name: 'Coco', profile: { mbti: 'INTJ' } } },
       updateAgentMetaById: vi.fn(async (id: string, meta: object) => {
         useAgentStore.setState((s) => ({
           agentMap: { ...s.agentMap, [id]: { ...s.agentMap[id], ...meta } },
@@ -453,7 +460,7 @@ describe('generateAgentCharacterCard', () => {
 
   it('writes the text from how the agent talks', async () => {
     useAgentStore.setState({
-      agentMap: { 'agent-a': { chatConfig: { speakingStyle: '诶 你先别信' }, name: 'Coco' } },
+      agentMap: { 'agent-a': { ...voiced, name: 'Coco' } },
     } as never);
 
     await useAgentStore.getState().generateAgentCharacterCard(request);
@@ -466,6 +473,7 @@ describe('generateAgentCharacterCard', () => {
     useAgentStore.setState({
       agentMap: {
         'agent-a': {
+          ...voiced,
           profile: {
             catchphrase: 'Mine',
             characterNotes: [{ description: 'Red.', title: 'Scarf' }],
@@ -481,6 +489,129 @@ describe('generateAgentCharacterCard', () => {
 
     expect(aiChatService.generateJSON).not.toHaveBeenCalled();
     expect(sentPrompt()).toContain('Scarf: Red.');
+  });
+
+  describe('the voice', () => {
+    const answers: Record<string, unknown> = {
+      AgentSpeakingLines: {
+        lines: ['诶 这个数不对吧', '你先别急着信', '我去翻翻', '行 有戏', '啊？就这'],
+        typing: '不打句号',
+      },
+      AgentVoiceSetup: {
+        openingMessage: '来 说说哪句不对劲',
+        openingQuestions: ['查一下 [[论文链接]] 的结论', '怎么看一个实验靠不靠谱'],
+        workingStatus: '翻反例呢',
+      },
+    };
+    const asked = () =>
+      vi
+        .mocked(aiChatService.generateJSON)
+        .mock.calls.map(([params]) => (params as { schema: { name: string } }).schema.name);
+    const agent = () => useAgentStore.getState().agentMap['agent-a'];
+
+    beforeEach(() => {
+      vi.mocked(aiChatService.generateJSON).mockImplementation(async (params) => ({
+        data: answers[(params as { schema: { name: string } }).schema.name] ?? written,
+        tracingId: 'trace-1',
+      }));
+      useAgentStore.setState({
+        agentMap: { 'agent-a': { name: 'Coco' } },
+        updateAgentConfigById: vi.fn(async (id: string, config: object) => {
+          useAgentStore.setState((s) => {
+            const before = s.agentMap[id];
+            const { chatConfig, ...rest } = config as typeof voiced;
+            return {
+              agentMap: {
+                ...s.agentMap,
+                [id]: {
+                  ...before,
+                  ...rest,
+                  chatConfig: { ...before?.chatConfig, ...chatConfig },
+                },
+              },
+            } as never;
+          });
+        }),
+      });
+    });
+
+    it('is written before the card, which then follows it', async () => {
+      await useAgentStore.getState().generateAgentCharacterCard(request);
+
+      expect(asked()).toEqual(['AgentSpeakingLines', 'AgentVoiceSetup', 'AgentCharacterCard']);
+      expect(agent()).toMatchObject({
+        chatConfig: {
+          speakingStyle:
+            '不打句号\n\nIt says things like:\n诶 这个数不对吧\n你先别急着信\n我去翻翻\n行 有戏',
+          workingStatusText: '翻反例呢',
+        },
+        openingMessage: '来 说说哪句不对劲',
+        openingQuestions: ['查一下 [[论文链接]] 的结论', '怎么看一个实验靠不靠谱'],
+        profile: { characterSheet: 'https://example.com/sheet.webp' },
+      });
+      const [{ messages }] = vi.mocked(aiChatService.generateJSON).mock.calls[2];
+      expect(JSON.stringify(messages)).toContain('诶 这个数不对吧');
+    });
+
+    it('fills only what is empty', async () => {
+      useAgentStore.setState({
+        agentMap: { 'agent-a': { ...voiced, chatConfig: {} } },
+      } as never);
+
+      await useAgentStore.getState().generateAgentCharacterCard(request);
+
+      expect(agent()).toMatchObject({
+        chatConfig: { workingStatusText: '翻反例呢' },
+        openingMessage: voiced.openingMessage,
+        openingQuestions: voiced.openingQuestions,
+      });
+      expect(agent()?.chatConfig?.speakingStyle).toContain('不打句号');
+    });
+
+    it('follows a style of the user’s own', async () => {
+      const chatConfig = { speakingStyle: '像老北京' };
+      useAgentStore.setState({ agentMap: { 'agent-a': { chatConfig } } } as never);
+
+      await useAgentStore.getState().generateAgentCharacterCard(request);
+
+      expect(asked()).toEqual(['AgentVoiceSetup', 'AgentCharacterCard']);
+      expect(agent()?.chatConfig).toEqual({ ...chatConfig, workingStatusText: '翻反例呢' });
+    });
+
+    it('saves no style or opening for an agent that has no use for them', async () => {
+      await useAgentStore.getState().generateAgentCharacterCard({
+        ...request,
+        voice: { ...request.voice, withOpening: false, withStyle: false },
+      });
+
+      expect(agent()?.chatConfig).toEqual({ workingStatusText: '翻反例呢' });
+      expect(agent()).not.toHaveProperty('openingMessage');
+    });
+
+    it('does not stop the card when it cannot be written', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.mocked(aiChatService.generateJSON).mockRejectedValueOnce(new Error('No quota'));
+      const onVoiceFailed = vi.fn();
+
+      await useAgentStore.getState().generateAgentCharacterCard({ ...request, onVoiceFailed });
+
+      expect(onVoiceFailed).toHaveBeenCalledOnce();
+      expect(agent()?.profile?.characterSheet).toBe('https://example.com/sheet.webp');
+    });
+
+    it('is not saved after the generation was cancelled', async () => {
+      const onVoiceFailed = vi.fn();
+      vi.mocked(aiChatService.generateJSON).mockImplementationOnce(async () => {
+        await useAgentStore.getState().cancelAgentArtworkGeneration('agent-a');
+        return { data: answers.AgentSpeakingLines, tracingId: 'trace-1' };
+      });
+
+      await useAgentStore.getState().generateAgentCharacterCard({ ...request, onVoiceFailed });
+
+      expect(useAgentStore.getState().updateAgentConfigById).not.toHaveBeenCalled();
+      expect(imageService.createImage).not.toHaveBeenCalled();
+      expect(onVoiceFailed).not.toHaveBeenCalled();
+    });
   });
 
   it('keeps text edited while the sheet was being drawn', async () => {

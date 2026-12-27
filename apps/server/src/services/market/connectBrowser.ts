@@ -97,7 +97,7 @@ const exchange = async (
   browser: string,
   handoff: { intent: string } | { receipt: string },
 ) => {
-  const trustToken = generateTrustedClientToken({
+  const trustToken = await generateTrustedClientToken({
     email: session.user.email,
     name: session.user.name || undefined,
     userId: session.user.id,

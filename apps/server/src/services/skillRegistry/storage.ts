@@ -25,10 +25,12 @@ export const skillRegistryStorage = {
     owner: StorageOwner,
     zipHash: string,
     files: Map<string, Buffer>,
+    current?: Record<string, SkillResourceMeta> | null,
   ): Promise<Record<string, SkillResourceMeta>> =>
     new SkillResourceService(owner.db, owner.userId, owner.workspaceId).storeResources(
       zipHash,
       files,
+      current,
     ),
 
   /** Deletes the zips of dropped versions that nothing else uses. */

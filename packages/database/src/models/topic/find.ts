@@ -307,6 +307,7 @@ export const queryByKeyword = async (
         and(
           ctx.ownership(),
           ctx.notShareVisitor(),
+          ctx.visibleParents(),
           notChannelTopic(),
           scopeCondition,
           onlyMineCondition,
@@ -330,6 +331,7 @@ export const queryByKeyword = async (
             : sql`${messages.content} @@@ ${bm25Query}`,
           ctx.ownership(),
           ctx.notShareVisitor(),
+          ctx.visibleParents(),
           notChannelTopic(),
           scopeCondition,
           onlyMineCondition,
@@ -392,6 +394,7 @@ export const countTopics = async (
       genWhere([
         ctx.ownership(),
         ctx.notShareVisitor(),
+        ctx.visibleParents(),
         notChannelTopic(),
         agentCondition,
         params?.containerId ? ctx.matchContainer(params.containerId) : undefined,
@@ -422,7 +425,7 @@ export const rank = async (
       title: topics.title,
     })
     .from(topics)
-    .where(and(ctx.ownership(), ctx.notShareVisitor(), notChannelTopic()))
+    .where(and(ctx.ownership(), ctx.notShareVisitor(), ctx.visibleParents(), notChannelTopic()))
     .leftJoin(messages, eq(topics.id, messages.topicId))
     .groupBy(topics.id)
     .orderBy(desc(sql`count`))
@@ -464,6 +467,7 @@ export const queryRecent = async (ctx: TopicModelContext, limit: number = 12) =>
       and(
         ctx.ownership(),
         ctx.notShareVisitor(),
+        ctx.visibleParents(),
         notChannelTopic(),
         or(
           // Group topics: has groupId

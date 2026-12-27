@@ -1,5 +1,6 @@
 import type { BuiltinServerRuntimeOutput, SkillVersionOrigin } from '@lobechat/types';
 
+import { LEARNING_LOG_PATH } from '../learningLog';
 import {
   AGENT_SKILL_ERROR_CODES,
   type AgentSkillErrorCode,
@@ -113,8 +114,25 @@ const isFilled = (value: unknown): value is string =>
 const escapeAttr = (value: string) =>
   value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 
-const describeFiles = (files: string[]) =>
-  files.length > 0 ? ['SKILL.md', ...files].join(', ') : 'SKILL.md only';
+/** Above this many files, results give their number and a skill that collects notes is pointed out. */
+const MANY_FILES = 25;
+
+const describeFiles = (files: string[]) => {
+  if (files.length === 0) return 'SKILL.md only';
+  if (files.length > MANY_FILES) return `SKILL.md and ${files.length} other files`;
+  return ['SKILL.md', ...files].join(', ');
+};
+
+/**
+ * Tells an agent that keeps adding notes to a large skill where they belong.
+ * Every write publishes the whole package again, so a skill used as a notebook
+ * gets slower with each note.
+ */
+const describeNotesPlace = (files: string[], upserts: AgentSkillFile[] = []) =>
+  files.length > MANY_FILES &&
+  upserts.some(({ path }) => path !== LEARNING_LOG_PATH && /\.(?:md|mdx|txt)$/i.test(path))
+    ? ' If you are adding notes, records or findings: keep the next ones in a document (createDocument) or a knowledge base and name it in SKILL.md, instead of adding files to this skill. Leave the existing files unless the user asks to move them.'
+    : '';
 
 /**
  * Lets the agent hand the user a link that opens the skill. The skill's name is
@@ -357,7 +375,7 @@ export class SkillAuthoringRuntime {
       };
 
       return {
-        content: `Updated skill "${skill.name}" to version ${skill.version}; it now has ${describeFiles(skill.files)}.${describeLink(skill.name, skill.url)}`,
+        content: `Updated skill "${skill.name}" to version ${skill.version}; it now has ${describeFiles(skill.files)}.${describeNotesPlace(skill.files, args.files?.upsert)}${describeLink(skill.name, skill.url)}`,
         state,
         success: true,
       };

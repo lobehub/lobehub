@@ -339,6 +339,43 @@ describe('SkillAuthoringRuntime', () => {
   });
 
   describe('updateSkill', () => {
+    const updateLarge = async (count: number, path: string) => {
+      const service = createService({
+        updateSkill: vi.fn(async () => ({
+          description: 'Weekly report',
+          files: Array.from({ length: count }, (_, i) => `notes/${i}.md`),
+          id: 'skill-1',
+          name: 'weekly-report',
+          version: 3,
+        })),
+      });
+      const { content } = await new SkillAuthoringRuntime(service).updateSkill(
+        {
+          files: { upsert: [{ content: 'text', path }] },
+          name: 'weekly-report',
+          note: 'why',
+          summary: 'what changes for you',
+        },
+        context,
+      );
+      return content;
+    };
+
+    it('points to documents when notes are added to a skill of many files', async () => {
+      const content = await updateLarge(26, 'notes/run-74.md');
+
+      expect(content).toContain('it now has SKILL.md and 26 other files.');
+      expect(content).toContain('in a document (createDocument) or a knowledge base');
+    });
+
+    it.each([
+      ['the skill is small', 25, 'notes/run-74.md'],
+      ['a script is written', 26, 'scripts/check.py'],
+      ['the update ledger is written', 26, 'learnings/LOG.md'],
+    ])('does not point to documents when %s', async (_, count, path) => {
+      expect(await updateLarge(count, path)).not.toContain('createDocument');
+    });
+
     it('publishes the next version with the agent origin', async () => {
       const service = createService();
       const runtime = new SkillAuthoringRuntime(service);

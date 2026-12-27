@@ -45,7 +45,7 @@ beforeEach(async () => {
       .onConflictDoNothing();
   });
   vi.spyOn(skillRegistryStorage, 'readByHash').mockImplementation(async (_owner, hash) => {
-    const bytes = objects.get(`blob:${hash}`);
+    const bytes = objects.get(`blob:${hash}`) ?? objects.get(`skills/zip/${hash}.zip`);
     if (!bytes) throw new Error(`missing ${hash}`);
     return bytes;
   });
@@ -168,6 +168,47 @@ describe('SkillRegistryService', () => {
       [2, 'simplify'],
       [1, 'first version'],
     ]);
+  });
+
+  it('updates a skill of many files from its zip, storing only what changed', async () => {
+    const files = Array.from({ length: 40 }, (_, i) => ({
+      content: `# Note ${i}`,
+      path: `learnings/${i}.md`,
+    }));
+    const v1 = await service().createAgentSkill({
+      agentId,
+      body: 'Read the notes.',
+      description: 'Notes',
+      files,
+      name: 'notes',
+    });
+    vi.mocked(skillRegistryStorage.readByHash).mockClear();
+
+    const v2 = await service().updateAgentSkill({
+      agentId,
+      files: {
+        remove: ['learnings/0.md'],
+        upsert: [{ content: '# Note 1, again', path: 'learnings/1.md' }],
+      },
+      target: { id: v1.id },
+    });
+
+    expect(skillRegistryStorage.readByHash).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      v1.zipFileHash,
+    );
+    // What the new package keeps is recognised from the version it replaces.
+    expect(vi.mocked(skillRegistryStorage.storeFiles).mock.lastCall?.[3]).toEqual(v1.resources);
+
+    vi.mocked(skillRegistryStorage.readByHash).mockClear();
+    const detail = await service().getAgentSkill(agentId, { id: v1.id }, { includeFiles: true });
+    expect(skillRegistryStorage.readByHash).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      v2.zipFileHash,
+    );
+    expect(detail.files).toHaveLength(39);
+    expect(detail.files).toContainEqual({ content: '# Note 1, again', path: 'learnings/1.md' });
+    expect(detail.files).toContainEqual({ content: '# Note 39', path: 'learnings/39.md' });
   });
 
   it('refuses an update built on an older version', async () => {

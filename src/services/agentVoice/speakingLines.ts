@@ -16,6 +16,9 @@ import { systemAgentSelectors } from '@/store/user/selectors';
 /** A style made of more lines than this reads as a phrase book, and the agent recites it. */
 export const SPEAKING_LINES_MAX_PICKED = 5;
 
+/** Lines taken when nobody picks: enough to hear a voice, with room for the user to add one. */
+const AUTO_PICKED = 4;
+
 /** Keeps only what can be shown; models do not always honour the schema. */
 export const toSpeakingLines = (
   result: Partial<AgentSpeakingLinesResult> | null | undefined,
@@ -74,3 +77,14 @@ export const canPickLine = (
   lines.length < SPEAKING_LINES_MAX_PICKED &&
   composeSpeakingStyle({ heading, lines: [...lines, line], typing }).length <=
     SPEAKING_STYLE_MAX_LENGTH;
+
+/** Takes the first lines that fit, for a voice set up without the user picking. */
+export const autoPickLines = (result: AgentSpeakingLinesResult, heading: string): string[] => {
+  const picked: string[] = [];
+  for (const line of result.lines) {
+    if (picked.length === AUTO_PICKED) break;
+    if (canPickLine(line, { heading, lines: picked, typing: result.typing })) picked.push(line);
+  }
+
+  return picked;
+};

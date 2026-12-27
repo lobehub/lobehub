@@ -23,6 +23,8 @@ vi.mock('@/store/agent', () => ({
     selector({ updateAgentChatConfigById: state.updateChatConfig }),
 }));
 
+vi.mock('./WorkingStatusPreview', () => ({ default: () => null }));
+
 describe('WorkingStatusText', () => {
   beforeEach(() => {
     state.disabled = false;
@@ -56,6 +58,20 @@ describe('WorkingStatusText', () => {
     expect(state.updateChatConfig).toHaveBeenCalledWith(
       'agent-a',
       { workingStatusText: '' },
+      { rethrow: true },
+    );
+  });
+
+  it('saves several texts one separator style, without blanks and repeats', () => {
+    render(<WorkingStatusText />);
+    const input = screen.getByPlaceholderText('settingOpening.workingStatusText.placeholder');
+
+    fireEvent.change(input, { target: { value: '写稿中｜ A/B 测试中 || 写稿中' } });
+    fireEvent.blur(input);
+
+    expect(state.updateChatConfig).toHaveBeenCalledWith(
+      'agent-a',
+      { workingStatusText: '写稿中 | A/B 测试中' },
       { rethrow: true },
     );
   });

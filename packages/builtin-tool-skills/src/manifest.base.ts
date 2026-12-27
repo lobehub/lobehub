@@ -237,6 +237,7 @@ export const skillAuthoringApis: LobeChatPluginApi[] = [
   },
   {
     description: [
+      'Use this to change how the work is done: instructions, scripts, templates. Not for what a run found or did: records, progress, notes and documentation go into documents (createDocument) or a knowledge base, not into a new file of a skill.',
       "Publish the next version of one of this agent's skills (by name or id). Send only what changes: a new body and/or description, files.upsert to add or replace files, files.remove to delete them; everything else is kept. Pass baseVersion from getSkill; edits to parts nobody changed since are applied on the latest version, but if a newer version changed the body, description or a file you edit, the call fails as stale and you must read it again.",
       'Say which change this is in changeType: generalizing is the default when a rule fired wrong, appending an example is right when the rule already covers the case. An update that only appends a rule without reshaping the old one should be rare — when the rule count keeps growing while hits stay flat, the skill is enumerating cases instead of learning a judgment.',
       'One operation publishes one version: a write based on the version this same operation just published revises that version instead of adding another, so a run that fixes a skill three times leaves one version, not three. summary and note are required on every write: summary tells the user what changed for them, note tells the next run why the version exists.',
@@ -275,7 +276,8 @@ export const skillAuthoringApis: LobeChatPluginApi[] = [
               type: 'array',
             },
             upsert: {
-              description: 'Files to add, or to replace by path, with their full content.',
+              description:
+                'Files to add, or to replace by path, with their full content. Only files the instructions use; never one per run or finding.',
               items: fileSchema,
               type: 'array',
             },
